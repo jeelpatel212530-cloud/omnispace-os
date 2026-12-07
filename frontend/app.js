@@ -1,0 +1,512 @@
+const state = {
+  tenantId: "horizon-univ",
+  role: "CENTRAL_ADMIN",
+  selectedSpaceId: null,
+  data: null,
+};
+
+function toast(msg, isErr = false) {
+  const el = document.getElementById("toast");
+  el.textContent = msg;
+  el.style.borderColor = isErr ? "#ef4444" : "#3b82f6";
+  el.classList.remove("hidden");
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => el.classList.add("hidden"), 4000);
+}
+
+async function api(url, opts = {}) {
+  const res = await fetch(url, {
+    headers: { "Content-Type": "application/json" },
+    ...opts,
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(`${res.status}: ${body.detail || res.statusText}`);
+  }
+  return body;
+}
+
+function showBox(id, obj) {
+  const el = document.getElementById(id);
+  el.textContent = typeof obj === "string" ? obj : JSON.stringify(obj, null, 2);
+  el.classList.remove("hidden");
+}
+
+async function refreshState() {
+  try {
+    state.data = await api(`/api/v1/state?tenant_id=${encodeURIComponent(state.tenantId)}`);
+    renderAll();
+  } catch (err) {
+    toast(err.message, true);
+  }
+}
+
+function renderAll() {
+  const d = state.data;
+  if (!d) return;
+
+  // Sync top selectors & persistence status badge
+  document.getElementById("tierSelect").value = d.active_org.deployment_tier;
+  document.getElementById("wifiToggle").checked = Boolean(d.active_org.wifi_polling_enabled);
+  document.getElementById("aiModeSelect").value = d.active_org.ai_copilot_mode;
+  const dbBadge = document.getElementById("dbBadge");
+  if (dbBadge && d.persistence) {
+    dbBadge.textContent = d.persistence.backend === "neon_postgresql" ? "DB: Neon PostgreSQL" : "DB: Local SQLite";
+  }
+  if (d.buildings[0]) {
+    document.getElementById("bldgModeSelect").value = d.buildings[0].operational_mode;
+  }
+
+  // KPIs
+  const counts = { AVAILABLE: 0, OCCUPIED: 0, GHOST_CANDIDATE: 0, MAINTENANCE_ACTIVE: 0 };
+  d.spaces.forEach((s) => { counts[s.live_state] = (counts[s.live_state] || 0) + 1; });
+  document.getElementById("kpiRow").innerHTML = `
+    <div class="kpi"><div class="label">Total Spaces (${d.active_org.tenant_id})</div><div class="val">${d.spaces.length}</div></div>
+    <div class="kpi"><div class="label">Available (Green)</div><div class="val" style="color:#10b981">${counts.AVAILABLE}</div></div>
+    <div class="kpi"><div class="label">Occupied (Blue)</div><div class="val" style="color:#3b82f6">${counts.OCCUPIED}</div></div>
+    <div class="kpi"><div class="label">Ghost Flagged (Amber)</div><div class="val" style="color:#f59e0b">${counts.GHOST_CANDIDATE}</div></div>
+    <div class="kpi"><div class="label">Maintenance (Red)</div><div class="val" style="color:#ef4444">${counts.MAINTENANCE_ACTIVE}</div></div>
+  `;
+
+  // Interactive SVG Floor Plan (auto-expands viewBox height when Grid Builder adds new rows)
+  const svg = document.getElementById("floorplanSvg");
+  const maxY = d.spaces.reduce((acc, s) => {
+    const r = s.rect || { x: 40, y: 40, w: 160, h: 120 };
+    return Math.max(acc, r.y + r.h);
+  }, 390);
+  svg.setAttribute("viewBox", `0 0 900 ${Math.max(420, maxY + 28)}`);
+  svg.innerHTML = d.spaces.map((s) => {
+    const r = s.rect || { x: 40, y: 40, w: 160, h: 120 };
+    const selStroke = s.space_id === state.selectedSpaceId ? "#ffffff" : "#1e293b";
+    const selWidth = s.space_id === state.selectedSpaceId ? 3 : 1.5;
+    const pin = s.open_work_orders > 0
+      ? `<circle cx="${r.x + r.w - 16}" cy="${r.y + 18}" r="9" fill="#ef4444" stroke="#fff" stroke-width="1.5"/><text x="${r.x + r.w - 16}" y="${r.y + 22}" text-anchor="middle" fill="#fff" font-size="11" font-weight="bold">!</text>`
+      : "";
+    const excl = s.bms_exclusion_zone
+      ? `<text x="${r.x + 10}" y="${r.y + r.h - 10}" fill="#fcd34d" font-size="10">BMS EXCLUDED</text>`
+      : "";
+    return `
+      <g class="room-group" data-space-id="${s.space_id}">
+        <rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" rx="8"
+              fill="${s.color_hex}33" stroke="${s.color_hex}" stroke-width="${selWidth}" />
+        <rect x="${r.x}" y="${r.y}" width="${r.w}" height="6" rx="2" fill="${s.color_hex}" />
+        <text x="${r.x + 10}" y="${r.y + 28}" fill="#f8fafc" font-size="14" font-weight="700">${s.code}</text>
+        <text x="${r.x + 10}" y="${r.y + 46}" fill="#cbd5e1" font-size="11">${s.name}</text>
+        <text x="${r.x + 10}" y="${r.y + 66}" fill="#94a3b8" font-size="11">Cap: ${s.capacity} • Devices: ${s.anon_device_count}</text>
+        <text x="${r.x + 10}" y="${r.y + 84}" fill="${s.color_hex}" font-size="10" font-weight="600">${s.live_state}</text>
+        ${excl}
+        ${pin}
+      </g>
+    `;
+  }).join("");
+
+  svg.querySelectorAll(".room-group").forEach((g) => {
+    g.addEventListener("click", () => {
+      state.selectedSpaceId = g.dataset.spaceId;
+      renderAll();
+      loadRoomInspector(state.selectedSpaceId);
+    });
+  });
+
+  if (state.selectedSpaceId && d.spaces.some((s) => s.space_id === state.selectedSpaceId)) {
+    loadRoomInspector(state.selectedSpaceId);
+  } else if (d.spaces[0]) {
+    state.selectedSpaceId = d.spaces[0].space_id;
+    loadRoomInspector(state.selectedSpaceId);
+  }
+
+  // Adapter Summary
+  const ad = d.adapters;
+  document.getElementById("adapterSummary").innerHTML = `
+    <div class="kv-item"><strong>Mode:</strong> ${ad.deployment_mode}</div>
+    <div class="kv-item"><strong>StorageAdapter:</strong> ${ad.storage_adapter}</div>
+    <div class="kv-item"><strong>AIInferenceAdapter:</strong> ${ad.ai_inference_adapter}</div>
+    <div class="kv-item"><strong>IngestionAdapter:</strong> ${ad.ingestion_adapter}</div>
+    <div class="kv-item"><strong>IP Protection:</strong> ${ad.ip_protection}</div>
+  `;
+
+  // Event Feed
+  document.getElementById("eventFeed").innerHTML = d.events.slice(0, 10).map((e) => `
+    <div class="item-row">
+      <span><strong>${e.event_type}</strong> — ${JSON.stringify(e.payload)}</span>
+    </div>
+  `).join("");
+
+  // Scheduler room dropdown
+  const schedSel = document.getElementById("schedRoomSelect");
+  schedSel.innerHTML = `<option value="">Auto-Match Best Room</option>` + d.spaces.map(
+    (s) => `<option value="${s.space_id}">${s.code} (${s.capacity} seats, ${s.live_state})</option>`
+  ).join("");
+
+  // Assets & Predictive Alerts
+  document.getElementById("assetList").innerHTML = d.assets.map((a) => `
+    <div class="item-row">
+      <div>
+        <strong>${a.name}</strong> (${a.category})<br/>
+        <span class="muted">Runtime: ${a.cumulative_runtime_hrs} / ${a.maintenance_threshold_hrs} hrs</span>
+      </div>
+      <span class="badge ${a.health_status}">${a.health_status}</span>
+    </div>
+  `).join("") || `<div class="muted">No assets indexed for this tenant.</div>`;
+
+  document.getElementById("alertList").innerHTML = d.predictive_alerts.map((al) => `
+    <div class="item-row">
+      <span>${al.message}</span>
+      <span class="badge ${al.severity}">${al.severity}</span>
+    </div>
+  `).join("") || `<div class="muted">Click "+25 Hr Verified Runtime Tick" to trigger predictive alerts.</div>`;
+
+  // Work Orders
+  document.getElementById("workOrderList").innerHTML = d.work_orders.map((w) => `
+    <div class="item-row">
+      <div>
+        <strong>${w.ticket_id} — ${w.space_code}</strong> (${w.assigned_role})<br/>
+        <span class="muted">${w.description} [${w.source}]</span>
+      </div>
+      ${w.status === "OPEN"
+        ? `<button class="btn secondary" onclick="resolveWO('${w.ticket_id}')">Resolve</button>`
+        : `<span class="badge HEALTHY">RESOLVED</span>`}
+    </div>
+  `).join("") || `<div class="muted">No active work orders. Trigger an EQUIPMENT_FAULT early release or ask the AI Co-Pilot!</div>`;
+
+  // Student / Employee Routing View
+  document.getElementById("routingList").innerHTML = d.schedules.map((ev) => {
+    const sp = d.spaces.find((s) => s.space_id === ev.space_id);
+    return `
+      <div class="item-row">
+        <div>
+          <strong>${ev.course_or_dept_code}</strong> (Priority ${ev.priority_weight})<br/>
+          <span class="muted">${sp ? `${sp.building_name} → ${sp.zone_name} → ${sp.code}` : ev.space_id} • Buffer: ${ev.buffer_mins}m</span>
+          ${ev.relocated_from ? `<div style="color:#fcd34d;font-size:0.74rem">Relocated from ${ev.relocated_from}</div>` : ""}
+        </div>
+        <span class="badge ${sp ? sp.live_state : "AVAILABLE"}">${ev.status}</span>
+      </div>
+    `;
+  }).join("");
+}
+
+async function loadRoomInspector(spaceId) {
+  const sp = state.data.spaces.find((s) => s.space_id === spaceId);
+  if (!sp) return;
+  const qr = await api(`/api/v1/telemetry/qr/${spaceId}?tenant_id=${state.tenantId}`).catch(() => null);
+  document.getElementById("roomInspector").innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center">
+      <strong>${sp.code} — ${sp.name}</strong>
+      <span class="badge ${sp.live_state}">${sp.live_state}</span>
+    </div>
+    <div class="muted" style="margin:6px 0">
+      ${sp.building_name} • ${sp.zone_name} • Capacity: ${sp.capacity} • Source: ${sp.state_source}
+    </div>
+    <div class="muted">Rotating QR Token: <code>${qr ? qr.rotating_qr_token : "N/A"}</code> (Zero-PII)</div>
+    <div class="inline-actions">
+      <button class="btn secondary" onclick="qrAct('${sp.space_id}', 'CHECK_IN')">QR Check-In</button>
+      <button class="btn" onclick="qrAct('${sp.space_id}', 'EARLY_RELEASE', 'FINISHED_EARLY')">End Session &amp; Release</button>
+      <button class="btn danger" onclick="qrAct('${sp.space_id}', 'EARLY_RELEASE', 'EQUIPMENT_FAULT')">Release (EQUIPMENT_FAULT)</button>
+    </div>
+  `;
+}
+
+window.qrAct = async (spaceId, action, reason = "FINISHED_EARLY") => {
+  try {
+    const res = await api("/api/v1/telemetry/qr-action", {
+      method: "POST",
+      body: JSON.stringify({ tenant_id: state.tenantId, role: state.role, space_id: spaceId, action, reason_code: reason }),
+    });
+    toast(res.auto_work_order
+      ? `Released ${res.room} & auto-created ticket ${res.auto_work_order.ticket_id}!`
+      : `QR ${action} applied to ${res.room}.`);
+    await refreshState();
+  } catch (err) { toast(err.message, true); }
+};
+
+window.resolveWO = async (ticketId) => {
+  try {
+    const res = await api(`/api/v1/work-orders/${ticketId}/resolve?tenant_id=${state.tenantId}&role=${state.role}`, { method: "POST" });
+    toast(`Resolved ${ticketId}; room reverted to ${res.reverted_space_state}.`);
+    await refreshState();
+  } catch (err) { toast(err.message, true); }
+};
+
+// Tabs
+document.querySelectorAll(".tab").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll(".tab").forEach((b) => b.classList.remove("active"));
+    document.querySelectorAll(".panel").forEach((p) => p.classList.remove("active"));
+    btn.classList.add("active");
+    document.getElementById(btn.dataset.tab).classList.add("active");
+  });
+});
+
+// Global selectors
+document.getElementById("tenantSelect").addEventListener("change", (e) => {
+  state.tenantId = e.target.value;
+  state.selectedSpaceId = null;
+  refreshState();
+});
+document.getElementById("roleSelect").addEventListener("change", (e) => {
+  state.role = e.target.value;
+  toast(`Switched active RBAC role to ${state.role}`);
+});
+document.getElementById("tierSelect").addEventListener("change", async (e) => {
+  await api("/api/v1/organization/settings", {
+    method: "PATCH",
+    body: JSON.stringify({ tenant_id: state.tenantId, deployment_tier: e.target.value }),
+  });
+  toast(`Switched DEPLOYMENT_MODE to ${e.target.value}`);
+  refreshState();
+});
+document.getElementById("btnResetDemo").addEventListener("click", async () => {
+  await api("/api/v1/persistence/reset", { method: "POST" });
+  toast("Reset persisted demo data to factory defaults.");
+  refreshState();
+});
+
+// Phase 1 actions
+document.getElementById("btnCloseWing").addEventListener("click", async () => {
+  try {
+    const zoneId = state.data.zones[0].zone_id;
+    const res = await api(`/api/v1/hierarchy/zones/${zoneId}/status`, {
+      method: "POST",
+      body: JSON.stringify({ tenant_id: state.tenantId, role: state.role, status: "MAINTENANCE_CLOSED" }),
+    });
+    showBox("cascadeOutput", res);
+    refreshState();
+  } catch (err) { toast(err.message, true); }
+});
+document.getElementById("btnReopenWing").addEventListener("click", async () => {
+  try {
+    const zoneId = state.data.zones[0].zone_id;
+    const res = await api(`/api/v1/hierarchy/zones/${zoneId}/status`, {
+      method: "POST",
+      body: JSON.stringify({ tenant_id: state.tenantId, role: state.role, status: "ACTIVE" }),
+    });
+    showBox("cascadeOutput", res);
+    refreshState();
+  } catch (err) { toast(err.message, true); }
+});
+document.getElementById("btnIssueGuest").addEventListener("click", async () => {
+  try {
+    const scope = state.data.spaces.slice(0, 2).map((s) => s.space_id);
+    const res = await api("/api/v1/auth/guest-tokens", {
+      method: "POST",
+      body: JSON.stringify({ tenant_id: state.tenantId, role: state.role, room_scope: scope, ttl_minutes: 120 }),
+    });
+    showBox("cascadeOutput", res);
+    toast(`Issued auto-expiring guest token ${res.token_id}`);
+  } catch (err) { toast(err.message, true); }
+});
+
+// Phase 2 actions
+document.getElementById("schedulerForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const fd = new FormData(e.target);
+  try {
+    const res = await api("/api/v1/scheduler/book", {
+      method: "POST",
+      body: JSON.stringify({
+        tenant_id: state.tenantId,
+        role: state.role,
+        course_code: fd.get("course_code"),
+        min_capacity: Number(fd.get("min_capacity")),
+        priority_weight: Number(fd.get("priority_weight")),
+        preferred_space_id: fd.get("preferred_space_id") || null,
+      }),
+    });
+    showBox("schedulerOutput", res);
+    toast(`Booked ${res.assigned_room} (${res.preempted_and_relocated.length} relocated)`);
+    refreshState();
+  } catch (err) { toast(err.message, true); }
+});
+
+document.getElementById("gridForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const fd = new FormData(e.target);
+  try {
+    // Pick a non-overlapping floor-plan slot below the existing seeded rows
+    const existing = (state.data && state.data.spaces) ? state.data.spaces : [];
+    const customIdx = existing.filter((s) => (s.rect && s.rect.y >= 400)).length;
+    const slotX = 28 + (customIdx % 4) * 215;
+    const slotY = 408 + Math.floor(customIdx / 4) * 140;
+    const res = await api("/api/v1/grid-builder/spaces", {
+      method: "POST",
+      body: JSON.stringify({
+        tenant_id: state.tenantId,
+        role: state.role,
+        code: fd.get("code"),
+        name: fd.get("name"),
+        capacity: Number(fd.get("capacity")),
+        type: fd.get("type"),
+        x: slotX, y: slotY, w: 195, h: 120,
+      }),
+    });
+    showBox("schedulerOutput", res);
+    toast(`Published ${res.code} to SVG Digital Twin!`);
+    refreshState();
+  } catch (err) { toast(err.message, true); }
+});
+
+document.getElementById("btnRunEtl").addEventListener("click", async () => {
+  try {
+    const res = await api("/api/v1/etl/sanitize-csv", {
+      method: "POST",
+      body: JSON.stringify({ tenant_id: state.tenantId, csv_text: document.getElementById("etlCsvInput").value }),
+    });
+    showBox("etlOutput", res);
+    toast(`Scrubbed ${res.dropped_pii_columns.length} PII cols + ${res.inline_pii_redactions} inline redactions`);
+  } catch (err) { toast(err.message, true); }
+});
+
+// Phase 3 actions
+document.getElementById("wifiToggle").addEventListener("change", async (e) => {
+  await api("/api/v1/organization/settings", {
+    method: "PATCH",
+    body: JSON.stringify({ tenant_id: state.tenantId, wifi_polling_enabled: e.target.checked }),
+  });
+  toast(`Optional Wi-Fi Polling ${e.target.checked ? "ENABLED" : "DISABLED"}`);
+  refreshState();
+});
+document.getElementById("bldgModeSelect").addEventListener("change", async (e) => {
+  const bldgId = state.data.buildings[0].building_id;
+  await api(`/api/v1/buildings/${bldgId}/mode`, {
+    method: "PATCH",
+    body: JSON.stringify({ tenant_id: state.tenantId, operational_mode: e.target.value }),
+  });
+  toast(`Building operational_mode set to ${e.target.value}`);
+  refreshState();
+});
+document.getElementById("btnEvalGhosts").addEventListener("click", async () => {
+  const res = await api(`/api/v1/telemetry/evaluate-ghosts?tenant_id=${state.tenantId}`, { method: "POST" });
+  showBox("ghostOutput", res);
+  refreshState();
+});
+document.getElementById("btnSendWebhook").addEventListener("click", async () => {
+  try {
+    const payload = JSON.parse(document.getElementById("webhookJson").value);
+    const res = await api(`/api/v1/telemetry/webhook?tenant_id=${state.tenantId}`, {
+      method: "POST", body: JSON.stringify(payload),
+    });
+    showBox("webhookOutput", res);
+    refreshState();
+  } catch (err) { showBox("webhookOutput", err.message); toast(err.message, true); }
+});
+document.getElementById("btnSendPiiWebhook").addEventListener("click", async () => {
+  try {
+    await api(`/api/v1/telemetry/webhook?tenant_id=${state.tenantId}`, {
+      method: "POST",
+      body: JSON.stringify({ space_id: "sp-sh201", student_name: "Aarav Patel", mac_address: "AA:BB:CC:11:22:33" }),
+    });
+  } catch (err) {
+    showBox("webhookOutput", { expected_zero_pii_rejection: err.message });
+    toast("Zero-PII policy blocked forbidden fields (HTTP 422)!");
+  }
+});
+
+// Phase 4 actions
+document.getElementById("btnRuntimeTick").addEventListener("click", async () => {
+  const res = await api(`/api/v1/assets/runtime-tick?tenant_id=${state.tenantId}&hours=25`, { method: "POST" });
+  toast(`Accumulated +25h runtime; ${res.new_alerts.length} predictive alert(s) generated.`);
+  refreshState();
+});
+
+// Phase 5 actions
+document.getElementById("aiModeSelect").addEventListener("change", async (e) => {
+  await api("/api/v1/organization/settings", {
+    method: "PATCH",
+    body: JSON.stringify({ tenant_id: state.tenantId, ai_copilot_mode: e.target.value }),
+  });
+  toast(`AI Co-Pilot mode set to ${e.target.value}`);
+  refreshState();
+});
+document.querySelectorAll(".chip").forEach((c) => {
+  c.addEventListener("click", () => {
+    document.getElementById("chatPrompt").value = c.dataset.prompt;
+    document.getElementById("chatForm").requestSubmit();
+  });
+});
+document.getElementById("chatForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const input = document.getElementById("chatPrompt");
+  const prompt = input.value.trim();
+  if (!prompt) return;
+  input.value = "";
+  const box = document.getElementById("chatHistory");
+  box.innerHTML += `<div class="msg user">${prompt}</div>`;
+  try {
+    const res = await api("/api/v1/copilot/chat", {
+      method: "POST",
+      body: JSON.stringify({ tenant_id: state.tenantId, role: state.role, prompt }),
+    });
+    const traces = res.tool_traces.map((t) => `[${t.rbac_status}] ${t.tool}(${JSON.stringify(t.args || {})})`).join(" → ");
+    box.innerHTML += `<div class="msg bot">${res.response}${traces ? `<div class="trace">Tool Trace: ${traces}</div>` : ""}</div>`;
+    refreshState();
+  } catch (err) {
+    box.innerHTML += `<div class="msg bot" style="border-color:#ef4444;color:#fca5a5">${err.message}</div>`;
+  }
+  box.scrollTop = box.scrollHeight;
+});
+
+document.getElementById("btnRunHoarding").addEventListener("click", async () => {
+  const res = await api(`/api/v1/analytics/space-hoarding?tenant_id=${state.tenantId}`, { method: "POST" });
+  showBox("analyticsOutput", res);
+});
+document.getElementById("btnRunRightSizing").addEventListener("click", async () => {
+  const res = await api(`/api/v1/analytics/right-sizing?tenant_id=${state.tenantId}`);
+  showBox("analyticsOutput", res);
+});
+document.getElementById("btnEvalBms").addEventListener("click", async () => {
+  const res = await api(`/api/v1/bms/evaluate?tenant_id=${state.tenantId}`);
+  showBox("bmsOutput", res);
+});
+document.getElementById("btnThrottleWetLab").addEventListener("click", async () => {
+  try {
+    const res = await api(`/api/v1/bms/spaces/sp-wet206/throttle?tenant_id=${state.tenantId}&role=${state.role}`, { method: "POST" });
+    showBox("bmsOutput", res);
+  } catch (err) { showBox("bmsOutput", { safeguard_enforced: err.message }); toast("Hard exclusion safeguard blocked Wet Lab!", true); }
+});
+document.getElementById("btnUnlockBms").addEventListener("click", async () => {
+  try {
+    const res = await api("/api/v1/bms/unlock", {
+      method: "POST",
+      body: JSON.stringify({ tenant_id: state.tenantId, role: state.role, pilot_ref: "EAST-BLOCK-VALIDATED-2026" }),
+    });
+    showBox("bmsOutput", res);
+    toast("Automated BMS throttling unlocked after validation.");
+  } catch (err) { toast(err.message, true); }
+});
+document.getElementById("btnThrottleSh201").addEventListener("click", async () => {
+  try {
+    const res = await api(`/api/v1/bms/spaces/sp-sh201/throttle?tenant_id=${state.tenantId}&role=${state.role}`, { method: "POST" });
+    showBox("bmsOutput", res);
+    toast("Throttled empty SH-201 HVAC/lighting!");
+  } catch (err) { showBox("bmsOutput", { blocked: err.message }); toast(err.message, true); }
+});
+document.getElementById("btnTriageUnack").addEventListener("click", async () => {
+  try {
+    await api(`/api/v1/triage/overlay?tenant_id=${state.tenantId}&role=${state.role}&acknowledged=false`);
+  } catch (err) { showBox("triageOutput", { statutory_gate_enforced: err.message }); }
+});
+document.getElementById("btnTriageAck").addEventListener("click", async () => {
+  try {
+    const res = await api(`/api/v1/triage/overlay?tenant_id=${state.tenantId}&role=${state.role}&acknowledged=true`);
+    showBox("triageOutput", res);
+  } catch (err) { toast(err.message, true); }
+});
+
+// Phase 6 actions
+document.getElementById("btnRunMigration").addEventListener("click", async () => {
+  try {
+    const res = await api("/api/v1/migration/snapshot", {
+      method: "POST",
+      body: JSON.stringify({ tenant_id: state.tenantId, role: state.role, target_tier: document.getElementById("migTargetTier").value }),
+    });
+    showBox("migrationOutput", res);
+    toast(`Generated ${res.snapshot_id} (Est. ${res.estimated_migration_window_mins} mins)`);
+  } catch (err) { toast(err.message, true); }
+});
+document.getElementById("btnPilotAudit").addEventListener("click", async () => {
+  const res = await api(`/api/v1/pilot/audit-report?tenant_id=${state.tenantId}`);
+  showBox("pilotOutput", res);
+  toast(res.headline_metric);
+});
+
+refreshState();

@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: omnispace-os
+    runtime: docker
+    plan: free
+    healthCheckPath: /api/health
+    envVars:
+      - key: DEPLOYMENT_MODE
+        value: SAAS
+      - key: AUTO_INIT_SQL
+        value: "true"
+      - key: DATABASE_URL
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: PORT
+        value: "8000"

@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OmniSpace — Institutional Operating System & AI Space Optimization</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo-dot"></span>
+      <div>
+        <h1>OmniSpace OS</h1>
+        <p class="subtitle">6-Phase Unified Institutional Operating System &amp; AI Space Optimization</p>
+      </div>
+    </div>
+    <div class="global-controls">
+      <label class="ctrl">
+        <span>Tenant (RLS)</span>
+        <select id="tenantSelect">
+          <option value="horizon-univ">Horizon University (BYOC)</option>
+          <option value="apex-coaching">Apex Coaching Institute (SaaS)</option>
+        </select>
+      </label>
+      <label class="ctrl">
+        <span>RBAC Role</span>
+        <select id="roleSelect">
+          <option value="CENTRAL_ADMIN">Central Admin (Full)</option>
+          <option value="FACILITY_MANAGER">Facility Manager</option>
+          <option value="INSTRUCTOR">Instructor</option>
+          <option value="STANDARD_USER">Student / Employee (Read-Only)</option>
+        </select>
+      </label>
+      <label class="ctrl">
+        <span>Deployment Tier</span>
+        <select id="tierSelect">
+          <option value="SAAS">Tier 1: Managed SaaS</option>
+          <option value="BYOC">Tier 2: Trusted BYOC</option>
+          <option value="ON_PREM">Tier 3: 100% On-Premise</option>
+        </select>
+      </label>
+      <div class="ctrl">
+        <span>Persistence</span>
+        <div style="display:flex;gap:6px;align-items:center">
+          <span id="dbBadge" class="badge HEALTHY">DB: Loading...</span>
+          <button id="btnResetDemo" class="btn" style="padding:5px 8px;font-size:0.74rem" title="Reset persisted demo state">Reset</button>
+          <button id="btnOpenE2E" class="btn primary" style="padding:5px 10px;font-size:0.74rem" title="Open Codex-style 6-Phase E2E Test Runner">Run E2E Suite</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <nav class="tabs" id="phaseTabs">
+    <button class="tab active" data-tab="tab-command">1. Live Digital Twin &amp; Hierarchy</button>
+    <button class="tab" data-tab="tab-scheduler">2. Grid Builder, ETL &amp; Scheduler</button>
+    <button class="tab" data-tab="tab-telemetry">3. Zero-PII Telemetry &amp; Ghost Engine</button>
+    <button class="tab" data-tab="tab-assets">4. Assets, Work Orders &amp; Routing</button>
+    <button class="tab" data-tab="tab-ai">5. AI Co-Pilot, Models &amp; BMS</button>
+    <button class="tab" data-tab="tab-devops">6. IP Hardening, Migration &amp; Pilot Audit</button>
+  </nav>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <main class="container">
+    <!-- TAB 1: LIVE DIGITAL TWIN & HIERARCHY (PHASES 1, 3, 4) -->
+    <section id="tab-command" class="panel active">
+      <div class="kpi-row" id="kpiRow"></div>
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-head">
+            <h2>Interactive SVG Digital Twin</h2>
+            <div class="legend">
+              <span class="dot green"></span>Available
+              <span class="dot blue"></span>Occupied
+              <span class="dot amber"></span>Ghost Candidate
+              <span class="dot red"></span>Maintenance
+            </div>
+          </div>
+          <svg id="floorplanSvg" viewBox="0 0 900 420" class="floorplan"></svg>
+          <div class="inline-actions">
+            <button class="btn danger" id="btnCloseWing">Cascade Close Wing A (Maintenance)</button>
+            <button class="btn secondary" id="btnReopenWing">Reopen Wing A</button>
+            <button class="btn" id="btnIssueGuest">Issue 2-Hr Guest Token</button>
+          </div>
+          <pre id="cascadeOutput" class="output-box hidden"></pre>
+        </div>
+
+        <div class="card">
+          <h2>Selected Room Inspector &amp; QR Door Plaque</h2>
+          <div id="roomInspector" class="inspector">Click any room on the floor plan to inspect live state, assets, and QR controls.</div>
+          <h3 class="mt">Environment-Agnostic Adapter Layer</h3>
+          <div id="adapterSummary" class="kv-list"></div>
+          <h3 class="mt">Live Event Stream</h3>
+          <div id="eventFeed" class="event-feed"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: GRID BUILDER, ETL & SCHEDULER (PHASE 2) -->
+    <section id="tab-scheduler" class="panel">
+      <div class="grid-2">
+        <div class="card">
+          <h2>Priority Preemption &amp; Transit-Aware Scheduler</h2>
+          <p class="muted">Test booking a Priority 100 Final Exam over a Priority 50 Lecture—watch the solver relocate the lower-priority class and enforce <code>buffer_mins + walk_time_mins</code>.</p>
+          <form id="schedulerForm" class="form-grid">
+            <label>Event / Course Code <input name="course_code" value="FINAL-EXAM-AI500" required /></label>
+            <label>Min Capacity <input name="min_capacity" type="number" value="120" required /></label>
+            <label>Priority Weight
+              <select name="priority_weight">
+                <option value="100">100 — University Final Exam / Board Seminar</option>
+                <option value="50">50 — Standard Lecture</option>
+                <option value="10">10 — Ad-Hoc Meeting</option>
+              </select>
+            </label>
+            <label>Preferred Room
+              <select name="preferred_space_id" id="schedRoomSelect"></select>
+            </label>
+            <button class="btn primary full" type="submit">Book with Constraint Solver &amp; Preemption</button>
+          </form>
+          <pre id="schedulerOutput" class="output-box hidden"></pre>
+
+          <h3 class="mt">2D Grid Builder (No-CAD Onboarding)</h3>
+          <form id="gridForm" class="form-grid">
+            <label>Room Code <input name="code" value="CR-209" required /></label>
+            <label>Room Name <input name="name" value="Smart Classroom 209" required /></label>
+            <label>Capacity <input name="capacity" type="number" value="60" /></label>
+            <label>Type
+              <select name="type">
+                <option value="classroom">Classroom</option>
+                <option value="seminar_hall">Seminar Hall</option>
+                <option value="computer_lab">Computer Lab</option>
+              </select>
+            </label>
+            <button class="btn full" type="submit">Snap &amp; Publish Normalized SVG Room</button>
+          </form>
+        </div>
+
+        <div class="card">
+          <h2>Sanitized Legacy CSV ETL Worker (GDPR &amp; DPDP Act)</h2>
+          <p class="muted">Automatically drops PII columns and regex-scrubs emails, phone numbers, Aadhaar, and PAN before indexing, while flagging "ghost rooms on paper".</p>
+          <textarea id="etlCsvInput" rows="7" class="code-area">course_code,room_code,time_slot,enrolled,student_name,instructor_email,phone_number,notes
+CS-101,LH-204,Mon 10:00,120,Aarav Patel,prof@univ.edu,9876543210,Contact 9825011223 Aadhaar 1234 5678 9012
+CS-102,LH-204,Mon 10:00,165,Priya Shah,dean@univ.edu,9123456789,Double booking &amp; overflow test
+ECON-99,SH-202,Tue 14:00,8,Rohan Mehta,rohan@univ.edu,9988776655,Ghost underutilized room
+HIST-50,OLD-999,Wed 11:00,30,Neha Joshi,neha@univ.edu,9000011111,Unmapped legacy code</textarea>
+          <button class="btn primary mt" id="btnRunEtl">Run Zero-PII Scrubber &amp; Anomaly Detector</button>
+          <pre id="etlOutput" class="output-box hidden"></pre>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: TELEMETRY & GHOST-ROOM ENGINE (PHASE 3) -->
+    <section id="tab-telemetry" class="panel">
+      <div class="grid-2">
+        <div class="card">
+          <h2>Opt-In Wi-Fi Polling &amp; Ghost-Room Evaluation</h2>
+          <div class="toggle-row">
+            <label><input type="checkbox" id="wifiToggle" /> Enable Optional Wi-Fi Router Polling (<code>organizations.wifi_polling_enabled</code>)</label>
+          </div>
+          <div class="form-grid mt">
+            <label>East Block Operational Mode
+              <select id="bldgModeSelect">
+                <option value="BASELINE_ONLY">BASELINE_ONLY (Passive Logging)</option>
+                <option value="SHADOW_RECOMMEND">SHADOW_RECOMMEND (Observe &amp; Recommend)</option>
+                <option value="ACTIVE_RELEASE">ACTIVE_RELEASE (T+10m Prompt, T+15m Auto-Release)</option>
+              </select>
+            </label>
+            <button class="btn primary" id="btnEvalGhosts">Run T+15 Min Ghost-Room Evaluation</button>
+          </div>
+          <pre id="ghostOutput" class="output-box hidden"></pre>
+        </div>
+
+        <div class="card">
+          <h2>Hardened Zero-PII IoT Webhook Tester</h2>
+          <p class="muted">Test sending a clean anonymous sensor payload vs. a forbidden payload containing PII (which must be rejected with HTTP 422).</p>
+          <textarea id="webhookJson" rows="6" class="code-area">{
+  "space_id": "sp-sh201",
+  "anon_device_count": 42,
+  "active_session_mins": 60
+}</textarea>
+          <div class="inline-actions mt">
+            <button class="btn primary" id="btnSendWebhook">Send Clean Zero-PII Payload</button>
+            <button class="btn danger" id="btnSendPiiWebhook">Test Forbidden PII Rejection (422)</button>
+          </div>
+          <pre id="webhookOutput" class="output-box hidden"></pre>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 4: ASSETS, WORK ORDERS & STUDENT ROUTING (PHASE 4) -->
+    <section id="tab-assets" class="panel">
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-head">
+            <h2>Equipment Runtime &amp; Predictive Alerts</h2>
+            <button class="btn primary" id="btnRuntimeTick">+25 Hr Verified Runtime Tick</button>
+          </div>
+          <div id="assetList" class="stack"></div>
+          <h3 class="mt">Predictive Maintenance Alerts</h3>
+          <div id="alertList" class="stack"></div>
+        </div>
+
+        <div class="card">
+          <h2>Floor-Plan Work Orders &amp; Student Routing View</h2>
+          <div id="workOrderList" class="stack"></div>
+          <h3 class="mt">Personalized Daily Routing View (Read-Only)</h3>
+          <div id="routingList" class="stack"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 5: AI CO-PILOT, ANALYTICS MODELS & BMS (PHASE 5) -->
+    <section id="tab-ai" class="panel">
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-head">
+            <h2>Conversational AI Co-Pilot (RBAC-Scoped)</h2>
+            <select id="aiModeSelect">
+              <option value="LOCAL_BUILT_IN">Built-In Tool Agent (100% Free)</option>
+              <option value="GEMINI_FREE_API">Gemini Free API (if key set)</option>
+              <option value="COPILOT_DISABLED">Tier 3 CPU-Only (Co-Pilot Disabled)</option>
+            </select>
+          </div>
+          <div class="chip-row">
+            <button class="chip" data-prompt="Find three available seminar halls in the East Block for 80 attendees tomorrow at 2 PM and assign A/V prep to the tech team">Seminar + A/V Prep</button>
+            <button class="chip" data-prompt="Run space hoarding analysis and release idle labs">Space-Hoarding Broker</button>
+            <button class="chip" data-prompt="Report broken AC in LH-204 and release the room">Broken AC Fault Hook</button>
+            <button class="chip" data-prompt="Evaluate BMS energy savings">BMS Energy Savings</button>
+            <button class="chip" data-prompt="Run predictive right-sizing on schedules">Predictive Right-Sizing</button>
+          </div>
+          <div class="chat-box" id="chatHistory"></div>
+          <form id="chatForm" class="chat-input-row">
+            <input id="chatPrompt" placeholder="Ask OmniSpace AI Co-Pilot to query rooms, run models, or dispatch work orders..." required />
+            <button class="btn primary" type="submit">Send</button>
+          </form>
+        </div>
+
+        <div class="card">
+          <h2>Statistical Models, Safeguarded BMS &amp; Emergency Triage</h2>
+          <div class="inline-actions">
+            <button class="btn" id="btnRunHoarding">Run Space-Hoarding Broker</button>
+            <button class="btn" id="btnRunRightSizing">Run Predictive Right-Sizing</button>
+            <button class="btn secondary" id="btnEvalBms">Evaluate BMS (Recommend-Only)</button>
+          </div>
+          <pre id="analyticsOutput" class="output-box hidden"></pre>
+
+          <h3 class="mt">BMS Safeguard &amp; Validation Controls</h3>
+          <div class="inline-actions">
+            <button class="btn danger" id="btnThrottleWetLab">Test Throttle Wet Lab (423 Hard Block)</button>
+            <button class="btn" id="btnUnlockBms">Validate &amp; Unlock Automated BMS</button>
+            <button class="btn primary" id="btnThrottleSh201">Throttle Empty SH-201</button>
+          </div>
+          <pre id="bmsOutput" class="output-box hidden"></pre>
+
+          <h3 class="mt">Supplementary Emergency Triage View</h3>
+          <div class="inline-actions">
+            <button class="btn danger" id="btnTriageUnack">Open Without Disclaimer (428 Block)</button>
+            <button class="btn secondary" id="btnTriageAck">Acknowledge Statutory Disclaimer &amp; View</button>
+          </div>
+          <pre id="triageOutput" class="output-box hidden"></pre>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 6: IP HARDENING, MIGRATION & PILOT AUDIT (PHASE 6) -->
+    <section id="tab-devops" class="panel">
+      <div class="grid-2">
+        <div class="card">
+          <h2>Under-1-Hour Cross-Tier Migration (<code>omnispace-migrate</code>)</h2>
+          <p class="muted">Export an authenticated, tenant-scoped PostgreSQL + TimescaleDB snapshot from Tier 1 Managed Cloud to Tier 2 BYOC or Tier 3 Local Server.</p>
+          <div class="inline-actions">
+            <select id="migTargetTier">
+              <option value="BYOC">Target: Tier 2 (BYOC Private VPC)</option>
+              <option value="ON_PREM">Target: Tier 3 (100% Air-Gapped On-Prem)</option>
+            </select>
+            <button class="btn primary" id="btnRunMigration">Generate Encrypted Snapshot</button>
+          </div>
+          <pre id="migrationOutput" class="output-box hidden"></pre>
+        </div>
+
+        <div class="card">
+          <h2>Single-Block Pilot Audited Report</h2>
+          <p class="muted">Compares two-week manual spot-check baselines against Shadow Mode recommendations for the Registrar &amp; IT Head.</p>
+          <button class="btn primary" id="btnPilotAudit">Generate "Wasted Room-Hours Recovered" Report</button>
+          <pre id="pilotOutput" class="output-box hidden"></pre>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- CODEX-STYLE 6-PHASE E2E TEST RUNNER MODAL -->
+  <div id="e2eModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="e2eTitle">
+    <div class="modal-shell">
+      <div class="modal-head">
+        <div>
+          <h2 id="e2eTitle" style="margin:0;font-size:1.08rem">OmniSpace 6-Phase Exhaustive E2E Test Runner</h2>
+          <p class="muted" style="margin:2px 0 0;font-size:0.78rem">Runs 23 multi-assertion live browser scenarios across Phases 1–6 (RLS, RBAC, ETL, Preemption, Telemetry, Work Orders, Co-Pilot, BMS Guards, Triage, Migration &amp; Audit).</p>
+        </div>
+        <button id="btnCloseE2E" class="btn" style="padding:5px 10px">Close</button>
+      </div>
+      <div class="modal-toolbar">
+        <select id="e2ePhaseFilter">
+          <option value="ALL">All 6 Phases (23 Multi-Check Scenarios)</option>
+          <option value="1">Phase 1 — RLS, RBAC, Hierarchy &amp; Adapters</option>
+          <option value="2">Phase 2 — Grid Builder, Zero-PII ETL &amp; Preemption</option>
+          <option value="3">Phase 3 — QR Plaques, Webhooks &amp; Ghost Engine</option>
+          <option value="4">Phase 4 — Assets, Runtime Alerts &amp; Work Orders</option>
+          <option value="5">Phase 5 — AI Co-Pilot, Models, BMS &amp; Triage</option>
+          <option value="6">Phase 6 — Migration, Pilot Audit &amp; Persistence</option>
+        </select>
+        <label class="e2e-check"><input type="checkbox" id="e2eResetBefore" checked /> Reset demo state before run (clean baseline)</label>
+        <div style="display:flex;gap:8px;margin-left:auto">
+          <button id="btnStartE2E" class="btn primary">Run Scenarios</button>
+          <button id="btnCopyE2EReport" class="btn secondary" disabled>Copy Report</button>
+        </div>
+      </div>
+      <div class="e2e-summary">
+        <div class="e2e-stat"><span class="muted">Total</span><strong id="e2eTotal">0</strong></div>
+        <div class="e2e-stat"><span class="muted">Passed</span><strong id="e2ePass" style="color:#10b981">0</strong></div>
+        <div class="e2e-stat"><span class="muted">Failed</span><strong id="e2eFail" style="color:#ef4444">0</strong></div>
+        <div class="e2e-stat"><span class="muted">Duration</span><strong id="e2eDur">0 ms</strong></div>
+        <div class="e2e-progress-wrap"><div id="e2eProgressBar" class="e2e-progress-bar"></div></div>
+      </div>
+      <div id="e2eLogList" class="e2e-log-list">
+        <div class="muted" style="padding:12px">Click <strong>Run Scenarios</strong> to execute the live 6-phase browser suite.</div>
+      </div>
+    </div>
+  </div>
+
+  <script src="/static/app.js"></script>
+  <script src="/static/e2e_modal.js"></script>
+</body>
+</html>
