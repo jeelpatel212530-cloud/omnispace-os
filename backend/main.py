@@ -12,15 +12,24 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import secrets
+import urllib.parse
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
+from backend.auth import (
+    AuthError,
+    AuthManager,
+    SESSION_COOKIE_NAME,
+    STATE_COOKIE_NAME,
+    load_local_dotenv,
+)
 from backend.core import (
     OmniSpaceStore,
     PermissionDeniedError,
@@ -28,6 +37,8 @@ from backend.core import (
     ZeroPIIViolationError,
 )
 from backend.persistence import PersistenceManager
+
+load_local_dotenv()
 from backend.engines import (
     AICopilotAgent,
     AdapterRegistry,
@@ -56,6 +67,7 @@ store = OmniSpaceStore()
 persistence = PersistenceManager()
 if not persistence.load_store(store):
     persistence.save_store(store)
+auth_manager = AuthManager(persistence)
 rbac = RBACEnforcer(store)
 hierarchy_engine = HierarchyCascadeEngine(store, rbac)
 grid_engine = GridBuilderNormalizer(store, rbac)
@@ -100,6 +112,8 @@ if FRONTEND_DIR.exists():
 
 
 def _handle_err(exc: Exception) -> None:
+    if isinstance(exc, AuthError):
+        raise HTTPException(status_code=401, detail=str(exc))
     if isinstance(exc, PermissionDeniedError):
         raise HTTPException(status_code=403, detail=str(exc))
     if isinstance(exc, TenantIsolationError):
@@ -117,6 +131,17 @@ def _handle_err(exc: Exception) -> None:
     if isinstance(exc, CopilotDisabledError):
         raise HTTPException(status_code=503, detail=str(exc))
     raise HTTPException(status_code=400, detail=str(exc))
+
+
+def _current_session(request: Request) -> Optional[Dict[str, Any]]:
+    return auth_manager.get_session_from_headers_and_cookies(
+        request.headers.get("authorization"),
+        request.cookies.get(SESSION_COOKIE_NAME),
+    )
+
+
+def _resolve_actor(request: Request, tenant_id: str, role: str) -> Tuple[str, str]:
+    return auth_manager.resolve_actor(_current_session(request), tenant_id, role)
 
 
 # ------------------------------------------------------------------
@@ -222,13 +247,121 @@ def serve_index() -> FileResponse:
     return FileResponse(str(FRONTEND_DIR / "index.html"))
 
 
+class UserRoleUpdateReq(BaseModel):
+    role: str
+    tenant_id: Optional[str] = None
+
+
 @app.get("/api/health")
-def health() -> Dict[str, Any]:
+def health(request: Request) -> Dict[str, Any]:
     return {
         "status": "ok",
         "app": "OmniSpace Unified 6-Phase Web App",
         "persistence": persistence.status(),
+        "auth": auth_manager.status_summary(str(request.base_url)),
     }
+
+
+# ------------------------------------------------------------------
+# Google OAuth 2.0 (OIDC) & Self-Issued JWT Session Endpoints
+# ------------------------------------------------------------------
+@app.get("/api/auth/status")
+def auth_status(request: Request) -> Dict[str, Any]:
+    return auth_manager.status_summary(str(request.base_url))
+
+
+@app.get("/api/auth/login")
+def auth_login(request: Request) -> RedirectResponse:
+    if not auth_manager.is_configured():
+        return RedirectResponse(url="/?auth_error=Google+OAuth+is+not+configured+yet", status_code=302)
+    state = secrets.token_urlsafe(24)
+    redirect_uri = auth_manager.resolve_redirect_uri(str(request.base_url))
+    login_url = auth_manager.build_login_url(state=state, redirect_uri=redirect_uri)
+    resp = RedirectResponse(url=login_url, status_code=302)
+    is_https = redirect_uri.startswith("https://")
+    resp.set_cookie(
+        key=STATE_COOKIE_NAME,
+        value=state,
+        max_age=600,
+        httponly=True,
+        samesite="lax",
+        secure=is_https,
+    )
+    return resp
+
+
+@app.get("/api/auth/callback")
+def auth_callback(
+    request: Request,
+    code: Optional[str] = Query(None),
+    state: Optional[str] = Query(None),
+    error: Optional[str] = Query(None),
+) -> RedirectResponse:
+    if error:
+        return RedirectResponse(url=f"/?auth_error={urllib.parse.quote(error)}", status_code=302)
+    expected_state = request.cookies.get(STATE_COOKIE_NAME)
+    if not code or not state or not expected_state or not secrets.compare_digest(state, expected_state):
+        return RedirectResponse(url="/?auth_error=Invalid+OAuth+state+or+missing+code", status_code=302)
+    redirect_uri = auth_manager.resolve_redirect_uri(str(request.base_url))
+    try:
+        profile = auth_manager.exchange_code_for_profile(code=code, redirect_uri=redirect_uri)
+        user = auth_manager.upsert_login_user(profile)
+        jwt_token = auth_manager.issue_session_token(user)
+        store.emit_event(user["tenant_id"], "USER_SSO_LOGIN", {"role": user["role"], "provider": "google_oidc"})
+        resp = RedirectResponse(url="/?auth=success", status_code=302)
+        is_https = redirect_uri.startswith("https://")
+        resp.set_cookie(
+            key=SESSION_COOKIE_NAME,
+            value=jwt_token,
+            max_age=86400 * 7,
+            httponly=True,
+            samesite="lax",
+            secure=is_https,
+        )
+        resp.delete_cookie(STATE_COOKIE_NAME)
+        return resp
+    except Exception as exc:
+        return RedirectResponse(url=f"/?auth_error={urllib.parse.quote(str(exc)[:180])}", status_code=302)
+
+
+@app.get("/api/auth/me")
+def auth_me(request: Request) -> Dict[str, Any]:
+    session = _current_session(request)
+    return {
+        "authenticated": session is not None,
+        "user": session,
+        "auth_configured": auth_manager.is_configured(),
+        "require_auth": auth_manager.require_auth,
+    }
+
+
+@app.post("/api/auth/logout")
+def auth_logout() -> JSONResponse:
+    resp = JSONResponse({"status": "logged_out"})
+    resp.delete_cookie(SESSION_COOKIE_NAME)
+    return resp
+
+
+@app.get("/api/auth/users")
+def auth_list_users(request: Request) -> Dict[str, Any]:
+    session = _current_session(request)
+    if not session or session.get("role") != "CENTRAL_ADMIN":
+        raise HTTPException(status_code=403, detail="CENTRAL_ADMIN session required to view users.")
+    return {"users": persistence.list_users()}
+
+
+@app.patch("/api/auth/users/{email}")
+def auth_update_user_role(email: str, req: UserRoleUpdateReq, request: Request) -> Dict[str, Any]:
+    session = _current_session(request)
+    if not session or session.get("role") != "CENTRAL_ADMIN":
+        raise HTTPException(status_code=403, detail="CENTRAL_ADMIN session required to update roles.")
+    try:
+        if req.tenant_id:
+            store._assert_tenant(req.tenant_id)
+        updated = auth_manager.update_user_role(email, req.role, req.tenant_id)
+        return {"user": updated}
+    except Exception as exc:
+        _handle_err(exc)
 
 
 @app.get("/api/v1/persistence/status")
@@ -302,17 +435,19 @@ def update_org_settings(req: OrgSettingsReq) -> Dict[str, Any]:
 
 
 @app.post("/api/v1/hierarchy/zones/{zone_id}/status")
-def cascade_zone(zone_id: str, req: ZoneCascadeReq) -> Dict[str, Any]:
+def cascade_zone(zone_id: str, req: ZoneCascadeReq, request: Request) -> Dict[str, Any]:
     try:
-        return hierarchy_engine.set_zone_status(req.tenant_id, req.role, zone_id, req.status)
+        tenant_id, role = _resolve_actor(request, req.tenant_id, req.role)
+        return hierarchy_engine.set_zone_status(tenant_id, role, zone_id, req.status)
     except Exception as exc:
         _handle_err(exc)
 
 
 @app.post("/api/v1/auth/guest-tokens")
-def create_guest_token(req: GuestTokenReq) -> Dict[str, Any]:
+def create_guest_token(req: GuestTokenReq, request: Request) -> Dict[str, Any]:
     try:
-        return rbac.issue_guest_token(req.tenant_id, req.role, req.room_scope, req.ttl_minutes, req.label)
+        tenant_id, role = _resolve_actor(request, req.tenant_id, req.role)
+        return rbac.issue_guest_token(tenant_id, role, req.room_scope, req.ttl_minutes, req.label)
     except Exception as exc:
         _handle_err(exc)
 
@@ -321,10 +456,11 @@ def create_guest_token(req: GuestTokenReq) -> Dict[str, Any]:
 # Phase 2 Endpoints: Grid Builder, Sanitized Legacy ETL, Scheduler
 # ------------------------------------------------------------------
 @app.post("/api/v1/grid-builder/spaces")
-def publish_grid_space(req: GridSpaceReq) -> Dict[str, Any]:
+def publish_grid_space(req: GridSpaceReq, request: Request) -> Dict[str, Any]:
     try:
+        tenant_id, role = _resolve_actor(request, req.tenant_id, req.role)
         return grid_engine.add_grid_space(
-            req.tenant_id, req.role, req.code, req.name, req.type,
+            tenant_id, role, req.code, req.name, req.type,
             req.capacity, req.x, req.y, req.w, req.h, req.has_projector, req.exam_grade,
         )
     except Exception as exc:
@@ -340,10 +476,11 @@ def run_sanitized_etl(req: ETLReq) -> Dict[str, Any]:
 
 
 @app.post("/api/v1/scheduler/book")
-def book_schedule(req: ScheduleBookReq) -> Dict[str, Any]:
+def book_schedule(req: ScheduleBookReq, request: Request) -> Dict[str, Any]:
     try:
+        tenant_id, role = _resolve_actor(request, req.tenant_id, req.role)
         return scheduler_engine.book_with_preemption(
-            req.tenant_id, req.role, req.course_code, req.min_capacity,
+            tenant_id, role, req.course_code, req.min_capacity,
             req.priority_weight, req.buffer_mins, req.require_projector,
             req.require_exam_grade, req.preferred_space_id,
         )
@@ -363,13 +500,14 @@ def get_qr_plaque(space_id: str, tenant_id: str = Query("horizon-univ")) -> Dict
 
 
 @app.post("/api/v1/telemetry/qr-action")
-def perform_qr_action(req: QRActionReq) -> Dict[str, Any]:
+def perform_qr_action(req: QRActionReq, request: Request) -> Dict[str, Any]:
     try:
-        res = telemetry_engine.qr_action(req.tenant_id, req.role, req.space_id, req.action, req.reason_code)
+        tenant_id, role = _resolve_actor(request, req.tenant_id, req.role)
+        res = telemetry_engine.qr_action(tenant_id, role, req.space_id, req.action, req.reason_code)
         # Automatic Phase 4 EQUIPMENT_FAULT hook
         if req.action == "EARLY_RELEASE" and req.reason_code == "EQUIPMENT_FAULT":
             wo = asset_wo_engine.create_work_order(
-                req.tenant_id, req.role, req.space_id,
+                tenant_id, role, req.space_id,
                 f"Auto-triggered by Instructor Early Release (EQUIPMENT_FAULT)",
                 source="EQUIPMENT_FAULT_HOOK",
             )
@@ -418,16 +556,18 @@ def trigger_runtime_tick(tenant_id: str = Query("horizon-univ"), hours: float = 
 
 
 @app.post("/api/v1/work-orders")
-def create_wo(req: WorkOrderReq) -> Dict[str, Any]:
+def create_wo(req: WorkOrderReq, request: Request) -> Dict[str, Any]:
     try:
-        return asset_wo_engine.create_work_order(req.tenant_id, req.role, req.space_id, req.description, req.asset_id)
+        tenant_id, role = _resolve_actor(request, req.tenant_id, req.role)
+        return asset_wo_engine.create_work_order(tenant_id, role, req.space_id, req.description, req.asset_id)
     except Exception as exc:
         _handle_err(exc)
 
 
 @app.post("/api/v1/work-orders/{ticket_id}/resolve")
-def resolve_wo(ticket_id: str, tenant_id: str = Query("horizon-univ"), role: str = Query("CENTRAL_ADMIN")) -> Dict[str, Any]:
+def resolve_wo(ticket_id: str, request: Request, tenant_id: str = Query("horizon-univ"), role: str = Query("CENTRAL_ADMIN")) -> Dict[str, Any]:
     try:
+        tenant_id, role = _resolve_actor(request, tenant_id, role)
         return asset_wo_engine.resolve_work_order(tenant_id, role, ticket_id)
     except Exception as exc:
         _handle_err(exc)
@@ -437,9 +577,10 @@ def resolve_wo(ticket_id: str, tenant_id: str = Query("horizon-univ"), role: str
 # Phase 5 Endpoints: AI Co-Pilot, Analytics Models, BMS, Triage
 # ------------------------------------------------------------------
 @app.post("/api/v1/copilot/chat")
-def copilot_chat(req: CopilotChatReq) -> Dict[str, Any]:
+def copilot_chat(req: CopilotChatReq, request: Request) -> Dict[str, Any]:
     try:
-        return copilot_agent.chat(req.tenant_id, req.role, req.prompt)
+        tenant_id, role = _resolve_actor(request, req.tenant_id, req.role)
+        return copilot_agent.chat(tenant_id, role, req.prompt)
     except Exception as exc:
         _handle_err(exc)
 
@@ -469,16 +610,18 @@ def eval_bms(tenant_id: str = Query("horizon-univ")) -> Dict[str, Any]:
 
 
 @app.post("/api/v1/bms/unlock")
-def unlock_bms(req: BMSUnlockReq) -> Dict[str, Any]:
+def unlock_bms(req: BMSUnlockReq, request: Request) -> Dict[str, Any]:
     try:
-        return bms_engine.unlock_automation(req.tenant_id, req.role, req.pilot_ref)
+        tenant_id, role = _resolve_actor(request, req.tenant_id, req.role)
+        return bms_engine.unlock_automation(tenant_id, role, req.pilot_ref)
     except Exception as exc:
         _handle_err(exc)
 
 
 @app.post("/api/v1/bms/spaces/{space_id}/throttle")
-def throttle_bms(space_id: str, tenant_id: str = Query("horizon-univ"), role: str = Query("CENTRAL_ADMIN")) -> Dict[str, Any]:
+def throttle_bms(space_id: str, request: Request, tenant_id: str = Query("horizon-univ"), role: str = Query("CENTRAL_ADMIN")) -> Dict[str, Any]:
     try:
+        tenant_id, role = _resolve_actor(request, tenant_id, role)
         return bms_engine.throttle_space(tenant_id, role, space_id)
     except Exception as exc:
         _handle_err(exc)
@@ -491,11 +634,13 @@ def triage_disclaimer() -> Dict[str, str]:
 
 @app.get("/api/v1/triage/overlay")
 def triage_overlay(
+    request: Request,
     tenant_id: str = Query("horizon-univ"),
     role: str = Query("CENTRAL_ADMIN"),
     acknowledged: bool = Query(False),
 ) -> Dict[str, Any]:
     try:
+        tenant_id, role = _resolve_actor(request, tenant_id, role)
         return triage_engine.get_overlay(tenant_id, role, acknowledged)
     except Exception as exc:
         _handle_err(exc)
@@ -505,9 +650,10 @@ def triage_overlay(
 # Phase 6 Endpoints: Cross-Tier Migration & Pilot Audit Report
 # ------------------------------------------------------------------
 @app.post("/api/v1/migration/snapshot")
-def migration_snapshot(req: MigrationReq) -> Dict[str, Any]:
+def migration_snapshot(req: MigrationReq, request: Request) -> Dict[str, Any]:
     try:
-        return phase6_engine.generate_encrypted_migration_snapshot(req.tenant_id, req.role, req.target_tier)
+        tenant_id, role = _resolve_actor(request, req.tenant_id, req.role)
+        return phase6_engine.generate_encrypted_migration_snapshot(tenant_id, role, req.target_tier)
     except Exception as exc:
         _handle_err(exc)
 

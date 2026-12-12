@@ -3,6 +3,7 @@ const state = {
   role: "CENTRAL_ADMIN",
   selectedSpaceId: null,
   data: null,
+  authUser: null,
 };
 
 function toast(msg, isErr = false) {
@@ -438,7 +439,66 @@ document.getElementById("chatForm").addEventListener("submit", async (e) => {
     });
     const traces = res.tool_traces.map((t) => `[${t.rbac_status}] ${t.tool}(${JSON.stringify(t.args || {})})`).join(" → ");
     box.innerHTML += `<div class="msg bot">${res.response}${traces ? `<div class="trace">Tool Trace: ${traces}</div>` : ""}</div>`;
-    refreshState();
+    async function loadAuthSession() {
+  const params = new URLSearchParams(window.location.search);
+  if (params.get("auth") === "success") {
+    toast("Signed in with Google successfully!");
+    window.history.replaceState({}, "", "/");
+  } else if (params.get("auth_error")) {
+    toast(`Sign-in error: ${params.get("auth_error")}`, true);
+    window.history.replaceState({}, "", "/");
+  }
+
+  try {
+    const me = await api("/api/auth/me");
+    state.authUser = me.authenticated ? me.user : null;
+    renderAuthControls(me);
+    if (state.authUser) {
+      state.tenantId = state.authUser.tenant_id;
+      state.role = state.authUser.role;
+      const tenantSel = document.getElementById("tenantSelect");
+      const roleSel = document.getElementById("roleSelect");
+      if (tenantSel) {
+        tenantSel.value = state.tenantId;
+        tenantSel.disabled = state.authUser.role !== "CENTRAL_ADMIN";
+      }
+      if (roleSel) {
+        roleSel.value = state.role;
+        roleSel.disabled = state.authUser.role !== "CENTRAL_ADMIN";
+      }
+    }
+  } catch (_err) {
+    // Non-blocking fallback to demo mode
+  }
+}
+
+function renderAuthControls(me) {
+  const wrap = document.getElementById("authControls");
+  if (!wrap) return;
+  if (me && me.authenticated && me.user) {
+    const u = me.user;
+    const label = u.name || u.email;
+    wrap.innerHTML = `
+      <span class="badge HEALTHY" title="${u.email} (${u.role})">${label} • ${u.role}</span>
+      <button id="btnGoogleLogout" class="btn" style="padding:5px 8px;font-size:0.74rem">Sign out</button>
+    `;
+    document.getElementById("btnGoogleLogout").addEventListener("click", async () => {
+      await api("/api/auth/logout", { method: "POST" });
+      state.authUser = null;
+      const tenantSel = document.getElementById("tenantSelect");
+      const roleSel = document.getElementById("roleSelect");
+      if (tenantSel) tenantSel.disabled = false;
+      if (roleSel) roleSel.disabled = false;
+      toast("Signed out.");
+      await loadAuthSession();
+      refreshState();
+    });
+  } else {
+    wrap.innerHTML = `<a id="btnGoogleLogin" href="/api/auth/login" class="btn primary" style="padding:5px 10px;font-size:0.74rem;text-decoration:none;display:inline-flex;align-items:center;gap:5px">Sign in with Google</a>`;
+  }
+}
+
+loadAuthSession().then(() => refreshState());
   } catch (err) {
     box.innerHTML += `<div class="msg bot" style="border-color:#ef4444;color:#fca5a5">${err.message}</div>`;
   }

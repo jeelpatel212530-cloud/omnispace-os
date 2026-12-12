@@ -14,7 +14,7 @@ import json
 import os
 import sqlite3
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 try:
     import psycopg  # type: ignore
@@ -74,6 +74,20 @@ class PersistenceManager:
                             );
                             """
                         )
+                        cur.execute(
+                            """
+                            CREATE TABLE IF NOT EXISTS omnispace_users (
+                                email TEXT PRIMARY KEY,
+                                sub TEXT NOT NULL,
+                                name TEXT NOT NULL,
+                                picture TEXT NOT NULL DEFAULT '',
+                                tenant_id TEXT NOT NULL DEFAULT 'horizon-univ',
+                                role TEXT NOT NULL DEFAULT 'STANDARD_USER',
+                                provider TEXT NOT NULL DEFAULT 'google_oidc',
+                                last_login_at TEXT NOT NULL
+                            );
+                            """
+                        )
                         if os.getenv("AUTO_INIT_SQL", "false").lower() == "true":
                             self._apply_relational_schema(cur)
                 self.backend = "neon_postgresql"
@@ -91,6 +105,20 @@ class PersistenceManager:
                     state_key TEXT PRIMARY KEY,
                     payload TEXT NOT NULL,
                     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                );
+                """
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS omnispace_users (
+                    email TEXT PRIMARY KEY,
+                    sub TEXT NOT NULL,
+                    name TEXT NOT NULL,
+                    picture TEXT NOT NULL DEFAULT '',
+                    tenant_id TEXT NOT NULL DEFAULT 'horizon-univ',
+                    role TEXT NOT NULL DEFAULT 'STANDARD_USER',
+                    provider TEXT NOT NULL DEFAULT 'google_oidc',
+                    last_login_at TEXT NOT NULL
                 );
                 """
             )
@@ -188,3 +216,131 @@ class PersistenceManager:
     def reset_store(self, store: Any) -> None:
         store.__init__()
         self.save_store(store)
+
+    # ------------------------------------------------------------------
+    # Durable User & Institutional RBAC Directory (Neon PG + SQLite)
+    # ------------------------------------------------------------------
+    def _row_to_user(self, row: Any) -> Dict[str, Any]:
+        return {
+            "email": row[0],
+            "sub": row[1],
+            "name": row[2],
+            "picture": row[3],
+            "tenant_id": row[4],
+            "role": row[5],
+            "provider": row[6],
+            "last_login_at": row[7],
+        }
+
+    def upsert_user(self, user: Dict[str, Any]) -> None:
+        params = (
+            user["email"].strip().lower(),
+            user["sub"],
+            user["name"],
+            user.get("picture", ""),
+            user.get("tenant_id", "horizon-univ"),
+            user.get("role", "STANDARD_USER"),
+            user.get("provider", "google_oidc"),
+            user["last_login_at"],
+        )
+        if self.backend == "neon_postgresql" and psycopg is not None:
+            try:
+                with psycopg.connect(self.database_url, autocommit=True) as conn:
+                    with conn.cursor() as cur:
+                        cur.execute(
+                            """
+                            INSERT INTO omnispace_users (email, sub, name, picture, tenant_id, role, provider, last_login_at)
+                            VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+                            ON CONFLICT (email)
+                            DO UPDATE SET
+                                sub = EXCLUDED.sub,
+                                name = EXCLUDED.name,
+                                picture = EXCLUDED.picture,
+                                tenant_id = EXCLUDED.tenant_id,
+                                role = EXCLUDED.role,
+                                provider = EXCLUDED.provider,
+                                last_login_at = EXCLUDED.last_login_at;
+                            """,
+                            params,
+                        )
+                return
+            except Exception as exc:
+                self.last_error = f"Neon user upsert failed ({exc}); fell back to SQLite."
+                self.backend = "sqlite"
+                self._init_backend()
+
+        with sqlite3.connect(str(self.sqlite_path)) as conn:
+            conn.execute(
+                """
+                INSERT INTO omnispace_users (email, sub, name, picture, tenant_id, role, provider, last_login_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(email)
+                DO UPDATE SET
+                    sub = excluded.sub,
+                    name = excluded.name,
+                    picture = excluded.picture,
+                    tenant_id = excluded.tenant_id,
+                    role = excluded.role,
+                    provider = excluded.provider,
+                    last_login_at = excluded.last_login_at;
+                """,
+                params,
+            )
+            conn.commit()
+
+    def get_user(self, email: str) -> Optional[Dict[str, Any]]:
+        norm = email.strip().lower()
+        if not norm:
+            return None
+        if self.backend == "neon_postgresql" and psycopg is not None:
+            try:
+                with psycopg.connect(self.database_url, autocommit=True) as conn:
+                    with conn.cursor() as cur:
+                        cur.execute(
+                            "SELECT email, sub, name, picture, tenant_id, role, provider, last_login_at FROM omnispace_users WHERE email = %s;",
+                            (norm,),
+                        )
+                        row = cur.fetchone()
+                        return self._row_to_user(row) if row else None
+            except Exception as exc:
+                self.last_error = f"Neon user read failed ({exc}); fell back to SQLite."
+                self.backend = "sqlite"
+                self._init_backend()
+
+        with sqlite3.connect(str(self.sqlite_path)) as conn:
+            cur = conn.execute(
+                "SELECT email, sub, name, picture, tenant_id, role, provider, last_login_at FROM omnispace_users WHERE email = ?;",
+                (norm,),
+            )
+            row = cur.fetchone()
+            return self._row_to_user(row) if row else None
+
+    def list_users(self) -> List[Dict[str, Any]]:
+        if self.backend == "neon_postgresql" and psycopg is not None:
+            try:
+                with psycopg.connect(self.database_url, autocommit=True) as conn:
+                    with conn.cursor() as cur:
+                        cur.execute(
+                            "SELECT email, sub, name, picture, tenant_id, role, provider, last_login_at FROM omnispace_users ORDER BY last_login_at DESC;"
+                        )
+                        return [self._row_to_user(r) for r in cur.fetchall()]
+            except Exception as exc:
+                self.last_error = f"Neon user list failed ({exc}); fell back to SQLite."
+                self.backend = "sqlite"
+                self._init_backend()
+
+        with sqlite3.connect(str(self.sqlite_path)) as conn:
+            cur = conn.execute(
+                "SELECT email, sub, name, picture, tenant_id, role, provider, last_login_at FROM omnispace_users ORDER BY last_login_at DESC;"
+            )
+            return [self._row_to_user(r) for r in cur.fetchall()]
+
+    def update_user_role(self, email: str, role: str, tenant_id: Optional[str] = None) -> Optional[Dict[str, Any]]:
+        user = self.get_user(email)
+        if not user:
+            return None
+        user["role"] = role
+        if tenant_id:
+            user["tenant_id"] = tenant_id
+        self.upsert_user(user)
+        return user
