@@ -1326,7 +1326,10 @@ class AICopilotAgent:
         payload = json.dumps({
             "systemInstruction": {"parts": [{"text": system_text}]},
             "contents": [{"parts": [{"text": user_text}]}],
-            "generationConfig": {"temperature": 0.3, "maxOutputTokens": 2048},
+            "generationConfig": {
+                "thinkingConfig": {"thinkingLevel": "LOW"},
+                "maxOutputTokens": 4096,
+            },
         }).encode()
 
         errors: List[str] = []
