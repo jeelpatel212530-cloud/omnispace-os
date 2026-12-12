@@ -1256,8 +1256,8 @@ class AICopilotAgent:
         return record
 
     def gemini_status(self) -> Dict[str, Any]:
-        primary_model = os.getenv("GEMINI_MODEL", "gemini-3.8-flash").strip() or "gemini-3.8-flash"
-        fallback_model = "gemini-3.5-flash-lite" if primary_model != "gemini-3.5-flash-lite" else "gemini-3.6-flash"
+        primary_model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip() or "gemini-3.5-flash-lite"
+        fallback_model = "gemini-3.1-flash-lite" if primary_model != "gemini-3.1-flash-lite" else "gemini-3.6-flash"
         return {
             "configured": bool(os.getenv("GEMINI_API_KEY", "").strip()),
             "model": primary_model,
@@ -1307,7 +1307,7 @@ class AICopilotAgent:
             status["model"],
             status["fallback_model"],
             "gemini-3.6-flash",
-            "gemini-4-hydrogen",
+            "gemini-3.8-flash",
         ]))
         ctx = self._build_zero_pii_context(tenant_id, role)
         system_text = (
@@ -1342,7 +1342,7 @@ class AICopilotAgent:
                 method="POST",
             )
             try:
-                with urllib.request.urlopen(req, timeout=15) as resp:
+                with urllib.request.urlopen(req, timeout=25) as resp:
                     data = json.loads(resp.read().decode())
                     text = (
                         data.get("candidates", [{}])[0]
@@ -1359,7 +1359,7 @@ class AICopilotAgent:
                 continue
             except Exception as exc:
                 errors.append(f"{type(exc).__name__} on {model}")
-                break
+                continue
         return None, models_to_try[0], "; ".join(errors) or "unknown error"
 
 

@@ -46,8 +46,8 @@ class TestAICopilotGeminiUpgrade(unittest.TestCase):
             os.environ.pop("GEMINI_MODEL", None)
             st = self.copilot.gemini_status()
             self.assertFalse(st["configured"])
-            self.assertEqual(st["model"], "gemini-3.8-flash")
-            self.assertEqual(st["fallback_model"], "gemini-3.5-flash-lite")
+            self.assertEqual(st["model"], "gemini-3.5-flash-lite")
+            self.assertEqual(st["fallback_model"], "gemini-3.1-flash-lite")
             self.assertTrue(st["zero_pii_enforced"])
 
         with patch.dict(os.environ, {"GEMINI_MODEL": "gemini-3.6-flash"}, clear=False):
