@@ -46,13 +46,13 @@ class TestAICopilotGeminiUpgrade(unittest.TestCase):
             os.environ.pop("GEMINI_MODEL", None)
             st = self.copilot.gemini_status()
             self.assertFalse(st["configured"])
-            self.assertEqual(st["model"], "gemini-2.5-flash")
-            self.assertEqual(st["fallback_model"], "gemini-2.0-flash")
+            self.assertEqual(st["model"], "gemini-3.8-flash")
+            self.assertEqual(st["fallback_model"], "gemini-3.5-flash-lite")
             self.assertTrue(st["zero_pii_enforced"])
 
-        with patch.dict(os.environ, {"GEMINI_MODEL": "gemini-2.5-flash-lite"}, clear=False):
+        with patch.dict(os.environ, {"GEMINI_MODEL": "gemini-3.6-flash"}, clear=False):
             st2 = self.copilot.gemini_status()
-            self.assertEqual(st2["model"], "gemini-2.5-flash-lite")
+            self.assertEqual(st2["model"], "gemini-3.6-flash")
 
     def test_zero_pii_context_contains_only_anonymized_metrics(self) -> None:
         ctx = self.copilot._build_zero_pii_context("horizon-univ", "CENTRAL_ADMIN")
@@ -68,17 +68,17 @@ class TestAICopilotGeminiUpgrade(unittest.TestCase):
             with patch.object(
                 self.copilot,
                 "_call_gemini_free",
-                return_value=("Campus has 5 available spaces including SH-201.", "gemini-2.5-flash", None),
+                return_value=("Campus has 5 available spaces including SH-201.", "gemini-3.8-flash", None),
             ):
                 res = self.copilot.chat("horizon-univ", "CENTRAL_ADMIN", "Give me a live campus briefing")
                 self.assertEqual(res["llm_provider"], "gemini")
-                self.assertEqual(res["llm_model"], "gemini-2.5-flash")
+                self.assertEqual(res["llm_model"], "gemini-3.8-flash")
                 self.assertIn("SH-201", res["response"])
 
             with patch.object(
                 self.copilot,
                 "_call_gemini_free",
-                return_value=(None, "gemini-2.5-flash", "HTTP 429 on gemini-2.5-flash"),
+                return_value=(None, "gemini-3.8-flash", "HTTP 429 on gemini-3.8-flash"),
             ):
                 res_fb = self.copilot.chat("horizon-univ", "CENTRAL_ADMIN", "Give me a live campus briefing")
                 self.assertEqual(res_fb["llm_provider"], "local_built_in")
@@ -91,7 +91,7 @@ class TestAICopilotGeminiUpgrade(unittest.TestCase):
             with patch.object(
                 self.copilot,
                 "_call_gemini_free",
-                return_value=("BMS recommends eco-standby across empty non-excluded rooms.", "gemini-2.5-flash", None),
+                return_value=("BMS recommends eco-standby across empty non-excluded rooms.", "gemini-3.8-flash", None),
             ) as mock_call:
                 res = self.copilot.chat("horizon-univ", "CENTRAL_ADMIN", "Evaluate BMS energy savings")
                 self.assertEqual(res["llm_provider"], "gemini")

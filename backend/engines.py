@@ -1256,8 +1256,8 @@ class AICopilotAgent:
         return record
 
     def gemini_status(self) -> Dict[str, Any]:
-        primary_model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip() or "gemini-2.5-flash"
-        fallback_model = "gemini-2.0-flash" if primary_model != "gemini-2.0-flash" else "gemini-2.5-flash"
+        primary_model = os.getenv("GEMINI_MODEL", "gemini-3.8-flash").strip() or "gemini-3.8-flash"
+        fallback_model = "gemini-3.5-flash-lite" if primary_model != "gemini-3.5-flash-lite" else "gemini-3.6-flash"
         return {
             "configured": bool(os.getenv("GEMINI_API_KEY", "").strip()),
             "model": primary_model,
@@ -1303,7 +1303,12 @@ class AICopilotAgent:
         tool_summary: Optional[str] = None,
     ) -> Tuple[Optional[str], str, Optional[str]]:
         status = self.gemini_status()
-        models_to_try = [status["model"], status["fallback_model"]]
+        models_to_try = list(dict.fromkeys([
+            status["model"],
+            status["fallback_model"],
+            "gemini-3.6-flash",
+            "gemini-4-hydrogen",
+        ]))
         ctx = self._build_zero_pii_context(tenant_id, role)
         system_text = (
             "You are OmniSpace AI Operations Co-Pilot for an institutional campus. "
@@ -1324,7 +1329,7 @@ class AICopilotAgent:
             "generationConfig": {"temperature": 0.3, "maxOutputTokens": 350},
         }).encode()
 
-        last_err: Optional[str] = None
+        errors: List[str] = []
         for model in models_to_try:
             url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
             req = urllib.request.Request(
@@ -1348,14 +1353,14 @@ class AICopilotAgent:
                     )
                     if text:
                         return text, model, None
-                    last_err = f"empty response from {model}"
+                    errors.append(f"empty response from {model}")
             except urllib.error.HTTPError as exc:
-                last_err = f"HTTP {exc.code} on {model}"
+                errors.append(f"HTTP {exc.code} on {model}")
                 continue
             except Exception as exc:
-                last_err = f"{type(exc).__name__} on {model}"
+                errors.append(f"{type(exc).__name__} on {model}")
                 break
-        return None, models_to_try[0], last_err or "unknown error"
+        return None, models_to_try[0], "; ".join(errors) or "unknown error"
 
 
 # ==============================================================================
