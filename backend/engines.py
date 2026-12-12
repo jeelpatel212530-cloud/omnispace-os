@@ -1326,7 +1326,7 @@ class AICopilotAgent:
         payload = json.dumps({
             "systemInstruction": {"parts": [{"text": system_text}]},
             "contents": [{"parts": [{"text": user_text}]}],
-            "generationConfig": {"temperature": 0.3, "maxOutputTokens": 350},
+            "generationConfig": {"temperature": 0.3, "maxOutputTokens": 2048},
         }).encode()
 
         errors: List[str] = []
@@ -1344,13 +1344,10 @@ class AICopilotAgent:
             try:
                 with urllib.request.urlopen(req, timeout=25) as resp:
                     data = json.loads(resp.read().decode())
-                    text = (
-                        data.get("candidates", [{}])[0]
-                        .get("content", {})
-                        .get("parts", [{}])[0]
-                        .get("text", "")
-                        .strip()
-                    )
+                    parts = data.get("candidates", [{}])[0].get("content", {}).get("parts", [])
+                    text = "".join(
+                        p.get("text", "") for p in parts if isinstance(p, dict) and not p.get("thought")
+                    ).strip()
                     if text:
                         return text, model, None
                     errors.append(f"empty response from {model}")
