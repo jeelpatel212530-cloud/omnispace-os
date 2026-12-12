@@ -17,6 +17,7 @@ function toast(msg, isErr = false) {
 
 async function api(url, opts = {}) {
   const res = await fetch(url, {
+    credentials: "same-origin",
     headers: { "Content-Type": "application/json" },
     ...opts,
   });
@@ -37,6 +38,7 @@ async function refreshState() {
   try {
     state.data = await api(`/api/v1/state?tenant_id=${encodeURIComponent(state.tenantId)}`);
     renderAll();
+    await loadOrgDirectory();
   } catch (err) {
     toast(err.message, true);
   }
@@ -472,19 +474,58 @@ document.getElementById("chatForm").addEventListener("submit", async (e) => {
   }
 }
 
+function formatRoleBadge(role) {
+  const map = {
+    CENTRAL_ADMIN: "★ Admin",
+    FACILITY_MANAGER: "Manager",
+    INSTRUCTOR: "Teacher",
+    STANDARD_USER: "Member",
+  };
+  return `<span class="role-badge ${role}">${map[role] || role}</span>`;
+}
+
 function renderAuthControls(me) {
   const wrap = document.getElementById("authControls");
+  const visWrap = document.getElementById("roleVisibilityWrap");
+  const visToggle = document.getElementById("myRoleVisibilityToggle");
+  const roleText = document.getElementById("myRoleLabelText");
   if (!wrap) return;
   if (me && me.authenticated && me.user) {
     const u = me.user;
     const label = u.name || u.email;
+    const initials = (label || "U").trim().charAt(0).toUpperCase();
+    const avatar = u.picture
+      ? `<img class="user-avatar" src="${u.picture}" alt="${initials}" referrerpolicy="no-referrer" />`
+      : `<span class="user-avatar">${initials}</span>`;
     wrap.innerHTML = `
-      <span class="badge HEALTHY" title="${u.email} (${u.role})">${label} • ${u.role}</span>
+      <div class="user-pill" title="${u.email}">
+        ${avatar}
+        <span class="user-name">${label}</span>
+        ${formatRoleBadge(u.role)}
+      </div>
       <button id="btnGoogleLogout" class="btn" style="padding:5px 8px;font-size:0.74rem">Sign out</button>
     `;
+    if (visWrap && visToggle) {
+      visWrap.classList.remove("hidden");
+      visToggle.checked = u.show_role_publicly !== false;
+      const shortLabel = { CENTRAL_ADMIN: "Admin", FACILITY_MANAGER: "Facility Manager", INSTRUCTOR: "Teacher", STANDARD_USER: "Member" }[u.role] || u.role;
+      if (roleText) roleText.textContent = shortLabel;
+      visToggle.onchange = async (e) => {
+        try {
+          await api("/api/auth/me/visibility", {
+            method: "PATCH",
+            body: JSON.stringify({ show_role_publicly: e.target.checked }),
+          });
+          state.authUser.show_role_publicly = e.target.checked;
+          toast(e.target.checked ? "Your role badge is now visible to your organization." : "Your role badge is now hidden from other members.");
+          loadOrgDirectory();
+        } catch (err) { toast(err.message, true); }
+      };
+    }
     document.getElementById("btnGoogleLogout").addEventListener("click", async () => {
       await api("/api/auth/logout", { method: "POST" });
       state.authUser = null;
+      if (visWrap) visWrap.classList.add("hidden");
       const tenantSel = document.getElementById("tenantSelect");
       const roleSel = document.getElementById("roleSelect");
       if (tenantSel) tenantSel.disabled = false;
@@ -494,9 +535,67 @@ function renderAuthControls(me) {
       refreshState();
     });
   } else {
+    if (visWrap) visWrap.classList.add("hidden");
     wrap.innerHTML = `<a id="btnGoogleLogin" href="/api/auth/login" class="btn primary" style="padding:5px 10px;font-size:0.74rem;text-decoration:none;display:inline-flex;align-items:center;gap:5px">Sign in with Google</a>`;
   }
 }
+
+async function loadOrgDirectory() {
+  const box = document.getElementById("orgDirectory");
+  if (!box) return;
+  try {
+    const res = await api(`/api/auth/directory?tenant_id=${encodeURIComponent(state.tenantId)}`);
+    const members = res.members || [];
+    const isAdmin = Boolean(state.authUser && state.authUser.role === "CENTRAL_ADMIN");
+    if (!members.length) {
+      box.innerHTML = `<div class="muted">No visible Admins, Managers, or Teachers in this organization yet.</div>`;
+      return;
+    }
+    box.innerHTML = members.map((m) => {
+      const initials = (m.name || "U").trim().charAt(0).toUpperCase();
+      const avatar = m.picture
+        ? `<img class="user-avatar" src="${m.picture}" alt="${initials}" referrerpolicy="no-referrer" />`
+        : `<span class="user-avatar">${initials}</span>`;
+      const hiddenTag = !m.show_role_publicly ? `<span class="muted" style="font-size:0.7rem">(Hidden from org)</span>` : "";
+      const adminRolePicker = isAdmin && m.email && !m.is_self
+        ? `<select style="padding:3px 6px;font-size:0.72rem" onchange="updateMemberRole('${m.email}', this.value)">
+             <option value="CENTRAL_ADMIN" ${m.role === "CENTRAL_ADMIN" ? "selected" : ""}>Admin</option>
+             <option value="FACILITY_MANAGER" ${m.role === "FACILITY_MANAGER" ? "selected" : ""}>Manager</option>
+             <option value="INSTRUCTOR" ${m.role === "INSTRUCTOR" ? "selected" : ""}>Teacher</option>
+             <option value="STANDARD_USER" ${m.role === "STANDARD_USER" ? "selected" : ""}>Member</option>
+           </select>`
+        : "";
+      return `
+        <div class="item-row">
+          <div style="display:flex;align-items:center;gap:8px">
+            ${avatar}
+            <div>
+              <strong>${m.name}${m.is_self ? " (You)" : ""}</strong> ${hiddenTag}
+              ${m.email ? `<div class="muted" style="font-size:0.72rem">${m.email}</div>` : ""}
+            </div>
+          </div>
+          <div style="display:flex;align-items:center;gap:6px">
+            ${formatRoleBadge(m.role)}
+            ${adminRolePicker}
+          </div>
+        </div>
+      `;
+    }).join("");
+  } catch (_err) {
+    box.innerHTML = `<div class="muted">Organization directory unavailable.</div>`;
+  }
+}
+
+window.updateMemberRole = async (email, newRole) => {
+  try {
+    await api(`/api/auth/users/${encodeURIComponent(email)}`, {
+      method: "PATCH",
+      body: JSON.stringify({ role: newRole, tenant_id: state.tenantId }),
+    });
+    toast(`Updated ${email} to ${newRole}.`);
+    loadOrgDirectory();
+  } catch (err) { toast(err.message, true); }
+};
 
 loadAuthSession().then(() => refreshState());
   } catch (err) {

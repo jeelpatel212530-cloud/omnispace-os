@@ -247,9 +247,11 @@ class AuthManager:
         if existing:
             role = "CENTRAL_ADMIN" if email in self.admin_emails else existing["role"]
             tenant_id = existing["tenant_id"]
+            show_role_publicly = bool(existing.get("show_role_publicly", True))
         else:
             role = "CENTRAL_ADMIN" if email in self.admin_emails else "STANDARD_USER"
             tenant_id = default_tenant
+            show_role_publicly = True
 
         user_record = {
             "email": email,
@@ -260,6 +262,7 @@ class AuthManager:
             "role": role,
             "provider": "google_oidc",
             "last_login_at": iso_now(),
+            "show_role_publicly": show_role_publicly,
         }
         self.persistence.upsert_user(user_record)
         return user_record
@@ -292,13 +295,14 @@ class AuthManager:
         claims = verify_jwt(token, self.jwt_secret)
         if not claims:
             return None
-        # Refresh role/tenant from durable user store if updated by an admin
+        # Refresh role/tenant/visibility from durable user store if updated
         db_user = self.persistence.get_user(claims.get("email", ""))
         if db_user:
             claims["role"] = db_user["role"]
             claims["tenant_id"] = db_user["tenant_id"]
             claims["name"] = db_user["name"]
             claims["picture"] = db_user.get("picture", "")
+            claims["show_role_publicly"] = bool(db_user.get("show_role_publicly", True))
         return claims
 
     def resolve_actor(
@@ -330,6 +334,41 @@ class AuthManager:
         if not updated:
             raise AuthError(f"User '{email}' not found.")
         return updated
+
+    def get_org_directory(self, tenant_id: str, viewer_session: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
+        """
+        Returns same-organization staff (Admin, Manager, Teacher) who permitted their role
+        to be displayed. CENTRAL_ADMIN viewers also see hidden/all org members for management.
+        """
+        viewer_is_admin = bool(viewer_session and viewer_session.get("role") == "CENTRAL_ADMIN")
+        viewer_email = (viewer_session or {}).get("email", "").lower()
+        visible_roles = {"CENTRAL_ADMIN", "FACILITY_MANAGER", "INSTRUCTOR"}
+        role_labels = {
+            "CENTRAL_ADMIN": "Admin",
+            "FACILITY_MANAGER": "Facility Manager",
+            "INSTRUCTOR": "Teacher / Instructor",
+            "STANDARD_USER": "Member",
+        }
+        members = []
+        for u in self.persistence.list_users(tenant_id=tenant_id):
+            is_self = u["email"].lower() == viewer_email
+            permitted = bool(u.get("show_role_publicly", True))
+            if not viewer_is_admin and not is_self:
+                if not permitted or u["role"] not in visible_roles:
+                    continue
+            entry: Dict[str, Any] = {
+                "name": u["name"],
+                "picture": u.get("picture", ""),
+                "tenant_id": u["tenant_id"],
+                "role": u["role"],
+                "role_label": role_labels.get(u["role"], u["role"]),
+                "show_role_publicly": permitted,
+                "is_self": is_self,
+            }
+            if viewer_is_admin or is_self:
+                entry["email"] = u["email"]
+            members.append(entry)
+        return members
 
     def status_summary(self, request_base_url: str = "") -> Dict[str, Any]:
         return {

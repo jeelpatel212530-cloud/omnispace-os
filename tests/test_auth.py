@@ -71,6 +71,28 @@ class TestOmniSpaceAuth(unittest.TestCase):
             with self.assertRaises(AuthError):
                 am.update_user_role("student@horizon.edu", "INVALID_ROLE")
 
+            # Opt-in same-organization directory visibility (Admin, Manager, Teacher)
+            mgr = am.upsert_login_user({"sub": "g-3", "email": "mgr@horizon.edu", "name": "Facility Mgr"})
+            am.update_user_role("mgr@horizon.edu", "FACILITY_MANAGER", "horizon-univ")
+            other_org = am.upsert_login_user({"sub": "g-4", "email": "boss@apex.edu", "name": "Apex Boss"}, default_tenant="apex-coaching")
+            am.update_user_role("boss@apex.edu", "CENTRAL_ADMIN", "apex-coaching")
+
+            # Regular member sees permitted Admin, Manager, Teacher in SAME org only (no emails, no cross-org)
+            dir_public = am.get_org_directory("horizon-univ", viewer_session=None)
+            names = {m["name"] for m in dir_public}
+            self.assertIn("Admin", names)
+            self.assertIn("Facility Mgr", names)
+            self.assertIn("Student", names)  # promoted to INSTRUCTOR above
+            self.assertNotIn("Apex Boss", names)
+            self.assertTrue(all("email" not in m for m in dir_public))
+
+            # Manager opts out of showing role publicly -> hidden from regular members, still visible to Admin
+            pm.update_user_visibility("mgr@horizon.edu", False)
+            dir_after_hide = am.get_org_directory("horizon-univ", viewer_session=None)
+            self.assertNotIn("Facility Mgr", {m["name"] for m in dir_after_hide})
+            dir_admin_view = am.get_org_directory("horizon-univ", viewer_session={"email": "admin@horizon.edu", "role": "CENTRAL_ADMIN"})
+            self.assertIn("Facility Mgr", {m["name"] for m in dir_admin_view})
+
 
 if __name__ == "__main__":
     unittest.main()

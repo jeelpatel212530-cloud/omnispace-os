@@ -181,6 +181,85 @@ select, input, textarea {
 .badge.CRITICAL, .badge.FAULTY, .badge.MAINTENANCE_ACTIVE { background: rgba(239,68,68,0.2); color: #fca5a5; }
 .badge.OCCUPIED { background: rgba(59,130,246,0.2); color: #93c5fd; }
 
+/* Role Badges & SSO User Pill */
+.role-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 99px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.role-badge.CENTRAL_ADMIN {
+  background: linear-gradient(135deg, rgba(245,158,11,0.28), rgba(234,179,8,0.16));
+  color: #fde68a;
+  border: 1px solid rgba(245,158,11,0.6);
+  box-shadow: 0 0 10px rgba(245,158,11,0.18);
+}
+.role-badge.FACILITY_MANAGER {
+  background: rgba(6,182,212,0.2);
+  color: #67e8f9;
+  border: 1px solid rgba(6,182,212,0.5);
+}
+.role-badge.INSTRUCTOR {
+  background: rgba(168,85,247,0.2);
+  color: #d8b4fe;
+  border: 1px solid rgba(168,85,247,0.5);
+}
+.role-badge.STANDARD_USER {
+  background: rgba(148,163,184,0.18);
+  color: #cbd5e1;
+  border: 1px solid rgba(148,163,184,0.4);
+}
+.user-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  background: #0d1629;
+  border: 1px solid var(--border);
+  border-radius: 99px;
+  padding: 3px 9px 3px 4px;
+}
+.user-avatar {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  object-fit: cover;
+  background: #1d3258;
+  color: #fff;
+  font-size: 0.72rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.user-name {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: #f8fafc;
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dir-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.78rem;
+  color: #cbd5e1;
+  background: #0d1527;
+  border: 1px solid #1e2d4d;
+  border-radius: 8px;
+  padding: 7px 10px;
+  margin-bottom: 10px;
+  cursor: pointer;
+}
+
 .chip-row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
 .chip {
   background: #17233d; color: #93c5fd; border: 1px solid #2b4270;

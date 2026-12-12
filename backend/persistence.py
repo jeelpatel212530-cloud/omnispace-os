@@ -84,9 +84,13 @@ class PersistenceManager:
                                 tenant_id TEXT NOT NULL DEFAULT 'horizon-univ',
                                 role TEXT NOT NULL DEFAULT 'STANDARD_USER',
                                 provider TEXT NOT NULL DEFAULT 'google_oidc',
-                                last_login_at TEXT NOT NULL
+                                last_login_at TEXT NOT NULL,
+                                show_role_publicly BOOLEAN NOT NULL DEFAULT TRUE
                             );
                             """
+                        )
+                        cur.execute(
+                            "ALTER TABLE omnispace_users ADD COLUMN IF NOT EXISTS show_role_publicly BOOLEAN NOT NULL DEFAULT TRUE;"
                         )
                         if os.getenv("AUTO_INIT_SQL", "false").lower() == "true":
                             self._apply_relational_schema(cur)
@@ -118,10 +122,14 @@ class PersistenceManager:
                     tenant_id TEXT NOT NULL DEFAULT 'horizon-univ',
                     role TEXT NOT NULL DEFAULT 'STANDARD_USER',
                     provider TEXT NOT NULL DEFAULT 'google_oidc',
-                    last_login_at TEXT NOT NULL
+                    last_login_at TEXT NOT NULL,
+                    show_role_publicly INTEGER NOT NULL DEFAULT 1
                 );
                 """
             )
+            cols = {r[1] for r in conn.execute("PRAGMA table_info(omnispace_users);").fetchall()}
+            if "show_role_publicly" not in cols:
+                conn.execute("ALTER TABLE omnispace_users ADD COLUMN show_role_publicly INTEGER NOT NULL DEFAULT 1;")
             conn.commit()
         self.backend = "sqlite"
 
@@ -230,27 +238,30 @@ class PersistenceManager:
             "role": row[5],
             "provider": row[6],
             "last_login_at": row[7],
+            "show_role_publicly": bool(row[8]) if len(row) > 8 else True,
         }
 
     def upsert_user(self, user: Dict[str, Any]) -> None:
-        params = (
-            user["email"].strip().lower(),
-            user["sub"],
-            user["name"],
-            user.get("picture", ""),
-            user.get("tenant_id", "horizon-univ"),
-            user.get("role", "STANDARD_USER"),
-            user.get("provider", "google_oidc"),
-            user["last_login_at"],
-        )
+        show_pub = bool(user.get("show_role_publicly", True))
         if self.backend == "neon_postgresql" and psycopg is not None:
             try:
+                params_pg = (
+                    user["email"].strip().lower(),
+                    user["sub"],
+                    user["name"],
+                    user.get("picture", ""),
+                    user.get("tenant_id", "horizon-univ"),
+                    user.get("role", "STANDARD_USER"),
+                    user.get("provider", "google_oidc"),
+                    user["last_login_at"],
+                    show_pub,
+                )
                 with psycopg.connect(self.database_url, autocommit=True) as conn:
                     with conn.cursor() as cur:
                         cur.execute(
                             """
-                            INSERT INTO omnispace_users (email, sub, name, picture, tenant_id, role, provider, last_login_at)
-                            VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+                            INSERT INTO omnispace_users (email, sub, name, picture, tenant_id, role, provider, last_login_at, show_role_publicly)
+                            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
                             ON CONFLICT (email)
                             DO UPDATE SET
                                 sub = EXCLUDED.sub,
@@ -259,9 +270,10 @@ class PersistenceManager:
                                 tenant_id = EXCLUDED.tenant_id,
                                 role = EXCLUDED.role,
                                 provider = EXCLUDED.provider,
-                                last_login_at = EXCLUDED.last_login_at;
+                                last_login_at = EXCLUDED.last_login_at,
+                                show_role_publicly = EXCLUDED.show_role_publicly;
                             """,
-                            params,
+                            params_pg,
                         )
                 return
             except Exception as exc:
@@ -269,11 +281,22 @@ class PersistenceManager:
                 self.backend = "sqlite"
                 self._init_backend()
 
+        params_sq = (
+            user["email"].strip().lower(),
+            user["sub"],
+            user["name"],
+            user.get("picture", ""),
+            user.get("tenant_id", "horizon-univ"),
+            user.get("role", "STANDARD_USER"),
+            user.get("provider", "google_oidc"),
+            user["last_login_at"],
+            1 if show_pub else 0,
+        )
         with sqlite3.connect(str(self.sqlite_path)) as conn:
             conn.execute(
                 """
-                INSERT INTO omnispace_users (email, sub, name, picture, tenant_id, role, provider, last_login_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO omnispace_users (email, sub, name, picture, tenant_id, role, provider, last_login_at, show_role_publicly)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(email)
                 DO UPDATE SET
                     sub = excluded.sub,
@@ -282,9 +305,10 @@ class PersistenceManager:
                     tenant_id = excluded.tenant_id,
                     role = excluded.role,
                     provider = excluded.provider,
-                    last_login_at = excluded.last_login_at;
+                    last_login_at = excluded.last_login_at,
+                    show_role_publicly = excluded.show_role_publicly;
                 """,
-                params,
+                params_sq,
             )
             conn.commit()
 
@@ -297,7 +321,7 @@ class PersistenceManager:
                 with psycopg.connect(self.database_url, autocommit=True) as conn:
                     with conn.cursor() as cur:
                         cur.execute(
-                            "SELECT email, sub, name, picture, tenant_id, role, provider, last_login_at FROM omnispace_users WHERE email = %s;",
+                            "SELECT email, sub, name, picture, tenant_id, role, provider, last_login_at, show_role_publicly FROM omnispace_users WHERE email = %s;",
                             (norm,),
                         )
                         row = cur.fetchone()
@@ -309,20 +333,26 @@ class PersistenceManager:
 
         with sqlite3.connect(str(self.sqlite_path)) as conn:
             cur = conn.execute(
-                "SELECT email, sub, name, picture, tenant_id, role, provider, last_login_at FROM omnispace_users WHERE email = ?;",
+                "SELECT email, sub, name, picture, tenant_id, role, provider, last_login_at, show_role_publicly FROM omnispace_users WHERE email = ?;",
                 (norm,),
             )
             row = cur.fetchone()
             return self._row_to_user(row) if row else None
 
-    def list_users(self) -> List[Dict[str, Any]]:
+    def list_users(self, tenant_id: Optional[str] = None) -> List[Dict[str, Any]]:
         if self.backend == "neon_postgresql" and psycopg is not None:
             try:
                 with psycopg.connect(self.database_url, autocommit=True) as conn:
                     with conn.cursor() as cur:
-                        cur.execute(
-                            "SELECT email, sub, name, picture, tenant_id, role, provider, last_login_at FROM omnispace_users ORDER BY last_login_at DESC;"
-                        )
+                        if tenant_id:
+                            cur.execute(
+                                "SELECT email, sub, name, picture, tenant_id, role, provider, last_login_at, show_role_publicly FROM omnispace_users WHERE tenant_id = %s ORDER BY last_login_at DESC;",
+                                (tenant_id,),
+                            )
+                        else:
+                            cur.execute(
+                                "SELECT email, sub, name, picture, tenant_id, role, provider, last_login_at, show_role_publicly FROM omnispace_users ORDER BY last_login_at DESC;"
+                            )
                         return [self._row_to_user(r) for r in cur.fetchall()]
             except Exception as exc:
                 self.last_error = f"Neon user list failed ({exc}); fell back to SQLite."
@@ -330,9 +360,15 @@ class PersistenceManager:
                 self._init_backend()
 
         with sqlite3.connect(str(self.sqlite_path)) as conn:
-            cur = conn.execute(
-                "SELECT email, sub, name, picture, tenant_id, role, provider, last_login_at FROM omnispace_users ORDER BY last_login_at DESC;"
-            )
+            if tenant_id:
+                cur = conn.execute(
+                    "SELECT email, sub, name, picture, tenant_id, role, provider, last_login_at, show_role_publicly FROM omnispace_users WHERE tenant_id = ? ORDER BY last_login_at DESC;",
+                    (tenant_id,),
+                )
+            else:
+                cur = conn.execute(
+                    "SELECT email, sub, name, picture, tenant_id, role, provider, last_login_at, show_role_publicly FROM omnispace_users ORDER BY last_login_at DESC;"
+                )
             return [self._row_to_user(r) for r in cur.fetchall()]
 
     def update_user_role(self, email: str, role: str, tenant_id: Optional[str] = None) -> Optional[Dict[str, Any]]:
@@ -342,5 +378,13 @@ class PersistenceManager:
         user["role"] = role
         if tenant_id:
             user["tenant_id"] = tenant_id
+        self.upsert_user(user)
+        return user
+
+    def update_user_visibility(self, email: str, show_role_publicly: bool) -> Optional[Dict[str, Any]]:
+        user = self.get_user(email)
+        if not user:
+            return None
+        user["show_role_publicly"] = bool(show_role_publicly)
         self.upsert_user(user)
         return user

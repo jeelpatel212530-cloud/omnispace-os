@@ -252,6 +252,10 @@ class UserRoleUpdateReq(BaseModel):
     tenant_id: Optional[str] = None
 
 
+class RoleVisibilityReq(BaseModel):
+    show_role_publicly: bool
+
+
 @app.get("/api/health")
 def health(request: Request) -> Dict[str, Any]:
     return {
@@ -283,6 +287,7 @@ def auth_login(request: Request) -> RedirectResponse:
         key=STATE_COOKIE_NAME,
         value=state,
         max_age=600,
+        path="/",
         httponly=True,
         samesite="lax",
         secure=is_https,
@@ -314,11 +319,12 @@ def auth_callback(
             key=SESSION_COOKIE_NAME,
             value=jwt_token,
             max_age=86400 * 7,
+            path="/",
             httponly=True,
             samesite="lax",
             secure=is_https,
         )
-        resp.delete_cookie(STATE_COOKIE_NAME)
+        resp.delete_cookie(STATE_COOKIE_NAME, path="/")
         return resp
     except Exception as exc:
         return RedirectResponse(url=f"/?auth_error={urllib.parse.quote(str(exc)[:180])}", status_code=302)
@@ -335,10 +341,37 @@ def auth_me(request: Request) -> Dict[str, Any]:
     }
 
 
+@app.patch("/api/auth/me/visibility")
+def auth_update_my_visibility(req: RoleVisibilityReq, request: Request) -> Dict[str, Any]:
+    session = _current_session(request)
+    if not session:
+        raise HTTPException(status_code=401, detail="Sign in required to update role visibility.")
+    updated = persistence.update_user_visibility(session["email"], req.show_role_publicly)
+    if not updated:
+        raise HTTPException(status_code=404, detail="User record not found.")
+    return {"user": updated}
+
+
+@app.get("/api/auth/directory")
+def auth_org_directory(request: Request, tenant_id: str = Query("horizon-univ")) -> Dict[str, Any]:
+    try:
+        session = _current_session(request)
+        # Non-admin signed-in users can only view their own organization's directory
+        if session and session.get("role") != "CENTRAL_ADMIN":
+            tenant_id = session.get("tenant_id", tenant_id)
+        store._assert_tenant(tenant_id)
+        return {
+            "tenant_id": tenant_id,
+            "members": auth_manager.get_org_directory(tenant_id, viewer_session=session),
+        }
+    except Exception as exc:
+        _handle_err(exc)
+
+
 @app.post("/api/auth/logout")
 def auth_logout() -> JSONResponse:
     resp = JSONResponse({"status": "logged_out"})
-    resp.delete_cookie(SESSION_COOKIE_NAME)
+    resp.delete_cookie(SESSION_COOKIE_NAME, path="/")
     return resp
 
 

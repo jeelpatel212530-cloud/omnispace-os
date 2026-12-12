@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>OmniSpace — Institutional Operating System & AI Space Optimization</title>
-  <link rel="stylesheet" href="/static/styles.css" />
+  <link rel="stylesheet" href="/static/styles.css?v=2" />
 </head>
 <body>
   <header class="topbar">
@@ -95,6 +95,14 @@
         <div class="card">
           <h2>Selected Room Inspector &amp; QR Door Plaque</h2>
           <div id="roomInspector" class="inspector">Click any room on the floor plan to inspect live state, assets, and QR controls.</div>
+          <h3 class="mt">Organization Team &amp; Role Visibility</h3>
+          <div id="roleVisibilityWrap" class="hidden">
+            <label class="dir-toggle">
+              <input type="checkbox" id="myRoleVisibilityToggle" />
+              <span>Show my role badge (<strong id="myRoleLabelText">Admin</strong>) to people in my organization</span>
+            </label>
+          </div>
+          <div id="orgDirectory" class="stack"></div>
           <h3 class="mt">Environment-Agnostic Adapter Layer</h3>
           <div id="adapterSummary" class="kv-list"></div>
           <h3 class="mt">Live Event Stream</h3>
@@ -334,7 +342,7 @@ HIST-50,OLD-999,Wed 11:00,30,Neha Joshi,neha@univ.edu,9000011111,Unmapped legacy
     </div>
   </div>
 
-  <script src="/static/app.js"></script>
-  <script src="/static/e2e_modal.js"></script>
+  <script src="/static/app.js?v=2"></script>
+  <script src="/static/e2e_modal.js?v=2"></script>
 </body>
 </html>
