@@ -441,7 +441,89 @@ document.getElementById("chatForm").addEventListener("submit", async (e) => {
     });
     const traces = res.tool_traces.map((t) => `[${t.rbac_status}] ${t.tool}(${JSON.stringify(t.args || {})})`).join(" → ");
     box.innerHTML += `<div class="msg bot">${res.response}${traces ? `<div class="trace">Tool Trace: ${traces}</div>` : ""}</div>`;
-    async function loadAuthSession() {
+    refreshState();
+  } catch (err) {
+    box.innerHTML += `<div class="msg bot" style="border-color:#ef4444;color:#fca5a5">${err.message}</div>`;
+  }
+  box.scrollTop = box.scrollHeight;
+});
+
+document.getElementById("btnRunHoarding").addEventListener("click", async () => {
+  const res = await api(`/api/v1/analytics/space-hoarding?tenant_id=${state.tenantId}`, { method: "POST" });
+  showBox("analyticsOutput", res);
+});
+document.getElementById("btnRunRightSizing").addEventListener("click", async () => {
+  const res = await api(`/api/v1/analytics/right-sizing?tenant_id=${state.tenantId}`);
+  showBox("analyticsOutput", res);
+});
+document.getElementById("btnEvalBms").addEventListener("click", async () => {
+  const res = await api(`/api/v1/bms/evaluate?tenant_id=${state.tenantId}`);
+  showBox("bmsOutput", res);
+});
+document.getElementById("btnThrottleWetLab").addEventListener("click", async () => {
+  try {
+    const res = await api(`/api/v1/bms/spaces/sp-wet206/throttle?tenant_id=${state.tenantId}&role=${state.role}`, { method: "POST" });
+    showBox("bmsOutput", res);
+  } catch (err) { showBox("bmsOutput", { safeguard_enforced: err.message }); toast("Hard exclusion safeguard blocked Wet Lab!", true); }
+});
+document.getElementById("btnUnlockBms").addEventListener("click", async () => {
+  try {
+    const res = await api("/api/v1/bms/unlock", {
+      method: "POST",
+      body: JSON.stringify({ tenant_id: state.tenantId, role: state.role, pilot_ref: "EAST-BLOCK-VALIDATED-2026" }),
+    });
+    showBox("bmsOutput", res);
+    toast("Automated BMS throttling unlocked after validation.");
+  } catch (err) { toast(err.message, true); }
+});
+document.getElementById("btnThrottleSh201").addEventListener("click", async () => {
+  try {
+    const res = await api(`/api/v1/bms/spaces/sp-sh201/throttle?tenant_id=${state.tenantId}&role=${state.role}`, { method: "POST" });
+    showBox("bmsOutput", res);
+    toast("Throttled empty SH-201 HVAC/lighting!");
+  } catch (err) { showBox("bmsOutput", { blocked: err.message }); toast(err.message, true); }
+});
+document.getElementById("btnTriageUnack").addEventListener("click", async () => {
+  try {
+    await api(`/api/v1/triage/overlay?tenant_id=${state.tenantId}&role=${state.role}&acknowledged=false`);
+  } catch (err) { showBox("triageOutput", { statutory_gate_enforced: err.message }); }
+});
+document.getElementById("btnTriageAck").addEventListener("click", async () => {
+  try {
+    const res = await api(`/api/v1/triage/overlay?tenant_id=${state.tenantId}&role=${state.role}&acknowledged=true`);
+    showBox("triageOutput", res);
+  } catch (err) { toast(err.message, true); }
+});
+
+// Phase 6 actions
+document.getElementById("btnRunMigration").addEventListener("click", async () => {
+  try {
+    const res = await api("/api/v1/migration/snapshot", {
+      method: "POST",
+      body: JSON.stringify({ tenant_id: state.tenantId, role: state.role, target_tier: document.getElementById("migTargetTier").value }),
+    });
+    showBox("migrationOutput", res);
+    toast(`Generated ${res.snapshot_id} (Est. ${res.estimated_migration_window_mins} mins)`);
+  } catch (err) { toast(err.message, true); }
+});
+document.getElementById("btnPilotAudit").addEventListener("click", async () => {
+  const res = await api(`/api/v1/pilot/audit-report?tenant_id=${state.tenantId}`);
+  showBox("pilotOutput", res);
+  toast(res.headline_metric);
+});
+
+// Google OAuth SSO Session & Same-Organization Role Directory
+function formatRoleBadge(role) {
+  const map = {
+    CENTRAL_ADMIN: "★ Admin",
+    FACILITY_MANAGER: "Manager",
+    INSTRUCTOR: "Teacher",
+    STANDARD_USER: "Member",
+  };
+  return `<span class="role-badge ${role}">${map[role] || role}</span>`;
+}
+
+async function loadAuthSession() {
   const params = new URLSearchParams(window.location.search);
   if (params.get("auth") === "success") {
     toast("Signed in with Google successfully!");
@@ -472,16 +554,6 @@ document.getElementById("chatForm").addEventListener("submit", async (e) => {
   } catch (_err) {
     // Non-blocking fallback to demo mode
   }
-}
-
-function formatRoleBadge(role) {
-  const map = {
-    CENTRAL_ADMIN: "★ Admin",
-    FACILITY_MANAGER: "Manager",
-    INSTRUCTOR: "Teacher",
-    STANDARD_USER: "Member",
-  };
-  return `<span class="role-badge ${role}">${map[role] || role}</span>`;
 }
 
 function renderAuthControls(me) {
@@ -598,74 +670,3 @@ window.updateMemberRole = async (email, newRole) => {
 };
 
 loadAuthSession().then(() => refreshState());
-  } catch (err) {
-    box.innerHTML += `<div class="msg bot" style="border-color:#ef4444;color:#fca5a5">${err.message}</div>`;
-  }
-  box.scrollTop = box.scrollHeight;
-});
-
-document.getElementById("btnRunHoarding").addEventListener("click", async () => {
-  const res = await api(`/api/v1/analytics/space-hoarding?tenant_id=${state.tenantId}`, { method: "POST" });
-  showBox("analyticsOutput", res);
-});
-document.getElementById("btnRunRightSizing").addEventListener("click", async () => {
-  const res = await api(`/api/v1/analytics/right-sizing?tenant_id=${state.tenantId}`);
-  showBox("analyticsOutput", res);
-});
-document.getElementById("btnEvalBms").addEventListener("click", async () => {
-  const res = await api(`/api/v1/bms/evaluate?tenant_id=${state.tenantId}`);
-  showBox("bmsOutput", res);
-});
-document.getElementById("btnThrottleWetLab").addEventListener("click", async () => {
-  try {
-    const res = await api(`/api/v1/bms/spaces/sp-wet206/throttle?tenant_id=${state.tenantId}&role=${state.role}`, { method: "POST" });
-    showBox("bmsOutput", res);
-  } catch (err) { showBox("bmsOutput", { safeguard_enforced: err.message }); toast("Hard exclusion safeguard blocked Wet Lab!", true); }
-});
-document.getElementById("btnUnlockBms").addEventListener("click", async () => {
-  try {
-    const res = await api("/api/v1/bms/unlock", {
-      method: "POST",
-      body: JSON.stringify({ tenant_id: state.tenantId, role: state.role, pilot_ref: "EAST-BLOCK-VALIDATED-2026" }),
-    });
-    showBox("bmsOutput", res);
-    toast("Automated BMS throttling unlocked after validation.");
-  } catch (err) { toast(err.message, true); }
-});
-document.getElementById("btnThrottleSh201").addEventListener("click", async () => {
-  try {
-    const res = await api(`/api/v1/bms/spaces/sp-sh201/throttle?tenant_id=${state.tenantId}&role=${state.role}`, { method: "POST" });
-    showBox("bmsOutput", res);
-    toast("Throttled empty SH-201 HVAC/lighting!");
-  } catch (err) { showBox("bmsOutput", { blocked: err.message }); toast(err.message, true); }
-});
-document.getElementById("btnTriageUnack").addEventListener("click", async () => {
-  try {
-    await api(`/api/v1/triage/overlay?tenant_id=${state.tenantId}&role=${state.role}&acknowledged=false`);
-  } catch (err) { showBox("triageOutput", { statutory_gate_enforced: err.message }); }
-});
-document.getElementById("btnTriageAck").addEventListener("click", async () => {
-  try {
-    const res = await api(`/api/v1/triage/overlay?tenant_id=${state.tenantId}&role=${state.role}&acknowledged=true`);
-    showBox("triageOutput", res);
-  } catch (err) { toast(err.message, true); }
-});
-
-// Phase 6 actions
-document.getElementById("btnRunMigration").addEventListener("click", async () => {
-  try {
-    const res = await api("/api/v1/migration/snapshot", {
-      method: "POST",
-      body: JSON.stringify({ tenant_id: state.tenantId, role: state.role, target_tier: document.getElementById("migTargetTier").value }),
-    });
-    showBox("migrationOutput", res);
-    toast(`Generated ${res.snapshot_id} (Est. ${res.estimated_migration_window_mins} mins)`);
-  } catch (err) { toast(err.message, true); }
-});
-document.getElementById("btnPilotAudit").addEventListener("click", async () => {
-  const res = await api(`/api/v1/pilot/audit-report?tenant_id=${state.tenantId}`);
-  showBox("pilotOutput", res);
-  toast(res.headline_metric);
-});
-
-refreshState();
