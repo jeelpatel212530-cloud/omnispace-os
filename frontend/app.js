@@ -52,6 +52,16 @@ function renderAll() {
   document.getElementById("tierSelect").value = d.active_org.deployment_tier;
   document.getElementById("wifiToggle").checked = Boolean(d.active_org.wifi_polling_enabled);
   document.getElementById("aiModeSelect").value = d.active_org.ai_copilot_mode;
+  const gemBadge = document.getElementById("geminiStatusBadge");
+  if (gemBadge && d.ai_copilot) {
+    if (d.ai_copilot.configured) {
+      gemBadge.textContent = `Gemini Connected (${d.ai_copilot.model})`;
+      gemBadge.className = "badge HEALTHY";
+    } else {
+      gemBadge.textContent = "Gemini Key Not Set";
+      gemBadge.className = "badge WARNING";
+    }
+  }
   const dbBadge = document.getElementById("dbBadge");
   if (dbBadge && d.persistence) {
     dbBadge.textContent = d.persistence.backend === "neon_postgresql" ? "DB: Neon PostgreSQL" : "DB: Local SQLite";
@@ -440,7 +450,8 @@ document.getElementById("chatForm").addEventListener("submit", async (e) => {
       body: JSON.stringify({ tenant_id: state.tenantId, role: state.role, prompt }),
     });
     const traces = res.tool_traces.map((t) => `[${t.rbac_status}] ${t.tool}(${JSON.stringify(t.args || {})})`).join(" → ");
-    box.innerHTML += `<div class="msg bot">${res.response}${traces ? `<div class="trace">Tool Trace: ${traces}</div>` : ""}</div>`;
+    const engineTag = res.llm_provider === "gemini" ? `Gemini (${res.llm_model})` : "Built-In Engine";
+    box.innerHTML += `<div class="msg bot">${res.response}<div class="trace">Engine: ${engineTag}${traces ? ` • Tool Trace: ${traces}` : ""}</div></div>`;
     refreshState();
   } catch (err) {
     box.innerHTML += `<div class="msg bot" style="border-color:#ef4444;color:#fca5a5">${err.message}</div>`;

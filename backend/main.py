@@ -263,6 +263,7 @@ def health(request: Request) -> Dict[str, Any]:
         "app": "OmniSpace Unified 6-Phase Web App",
         "persistence": persistence.status(),
         "auth": auth_manager.status_summary(str(request.base_url)),
+        "ai_copilot": copilot_agent.gemini_status(),
     }
 
 
@@ -417,6 +418,7 @@ def get_state(tenant_id: str = Query("horizon-univ")) -> Dict[str, Any]:
         org = store._assert_tenant(tenant_id)
         return {
             "persistence": persistence.status(),
+            "ai_copilot": copilot_agent.gemini_status(),
             "organizations": list(store.organizations.values()),
             "active_org": org,
             "adapters": AdapterRegistry.describe_tier(

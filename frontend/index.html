@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>OmniSpace — Institutional Operating System & AI Space Optimization</title>
-  <link rel="stylesheet" href="/static/styles.css?v=3" />
+  <link rel="stylesheet" href="/static/styles.css?v=4" />
 </head>
 <body>
   <header class="topbar">
@@ -230,13 +230,17 @@ HIST-50,OLD-999,Wed 11:00,30,Neha Joshi,neha@univ.edu,9000011111,Unmapped legacy
         <div class="card">
           <div class="card-head">
             <h2>Conversational AI Co-Pilot (RBAC-Scoped)</h2>
-            <select id="aiModeSelect">
-              <option value="LOCAL_BUILT_IN">Built-In Tool Agent (100% Free)</option>
-              <option value="GEMINI_FREE_API">Gemini Free API (if key set)</option>
-              <option value="COPILOT_DISABLED">Tier 3 CPU-Only (Co-Pilot Disabled)</option>
-            </select>
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+              <span id="geminiStatusBadge" class="badge">Gemini: Checking...</span>
+              <select id="aiModeSelect">
+                <option value="LOCAL_BUILT_IN">Built-In Tool Agent (100% Free)</option>
+                <option value="GEMINI_FREE_API">Gemini Free API (Live LLM)</option>
+                <option value="COPILOT_DISABLED">Tier 3 CPU-Only (Co-Pilot Disabled)</option>
+              </select>
+            </div>
           </div>
           <div class="chip-row">
+            <button class="chip" data-prompt="Give me a live zero-PII executive summary of campus occupancy and any maintenance bottlenecks">Live Campus Briefing</button>
             <button class="chip" data-prompt="Find three available seminar halls in the East Block for 80 attendees tomorrow at 2 PM and assign A/V prep to the tech team">Seminar + A/V Prep</button>
             <button class="chip" data-prompt="Run space hoarding analysis and release idle labs">Space-Hoarding Broker</button>
             <button class="chip" data-prompt="Report broken AC in LH-204 and release the room">Broken AC Fault Hook</button>
@@ -342,7 +346,7 @@ HIST-50,OLD-999,Wed 11:00,30,Neha Joshi,neha@univ.edu,9000011111,Unmapped legacy
     </div>
   </div>
 
-  <script src="/static/app.js?v=3"></script>
-  <script src="/static/e2e_modal.js?v=3"></script>
+  <script src="/static/app.js?v=4"></script>
+  <script src="/static/e2e_modal.js?v=4"></script>
 </body>
 </html>

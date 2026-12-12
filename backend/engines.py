@@ -1181,12 +1181,31 @@ class AICopilotAgent:
                 answer_parts.append(f"Auto-created Red maintenance ticket {wo['ticket_id']} assigned to {wo['assigned_role']}.")
 
         else:
-            # Optional free Gemini API fallback if configured, otherwise helpful summary
-            gemini_key = os.getenv("GEMINI_API_KEY")
+            # Open-ended conversational query: use live Gemini Free API if configured
+            gemini_key = os.getenv("GEMINI_API_KEY", "").strip()
             if mode == "GEMINI_FREE_API" and gemini_key:
-                reply = self._call_gemini_free(gemini_key, tenant_id, q)
-                answer_parts.append(reply)
-                tool_traces.append({"tool": "gemini_free_api", "rbac_status": "ALLOWED"})
+                reply, used_model, err = self._call_gemini_free(gemini_key, tenant_id, role, q)
+                if reply:
+                    answer_parts.append(reply)
+                    tool_traces.append({
+                        "tool": "gemini_free_api",
+                        "args": {"model": used_model, "zero_pii": True},
+                        "rbac_status": "ALLOWED",
+                    })
+                else:
+                    answer_parts.append(
+                        f"Gemini API temporarily unavailable ({err}); local RBAC tool engine remains active."
+                    )
+                    tool_traces.append({
+                        "tool": "gemini_free_api",
+                        "args": {"model": used_model, "fallback": "local_built_in"},
+                        "rbac_status": "FALLBACK",
+                    })
+            elif mode == "GEMINI_FREE_API" and not gemini_key:
+                answer_parts.append(
+                    "GEMINI_API_KEY is not configured in the environment yet. Add it in Render (or .env) to enable live Gemini responses, "
+                    "or use built-in RBAC commands like 'Find available seminar halls for 80 attendees' or 'Evaluate BMS energy savings'."
+                )
             else:
                 answer_parts.append(
                     "I can execute RBAC-scoped campus operations for you. Try asking: "
@@ -1194,33 +1213,149 @@ class AICopilotAgent:
                     "'Run space hoarding analysis', 'Evaluate BMS energy savings', or 'Report broken AC in LH-204'."
                 )
 
+        base_response = " ".join(answer_parts)
+        llm_provider = "local_built_in"
+        llm_model = "deterministic_rbac_v1"
+
+        # If Gemini Free API is active and a deterministic RBAC tool already ran, let Gemini synthesize a natural summary
+        gemini_key = os.getenv("GEMINI_API_KEY", "").strip()
+        if mode == "GEMINI_FREE_API" and gemini_key:
+            already_called_gemini = any(t.get("tool") == "gemini_free_api" for t in tool_traces)
+            if already_called_gemini:
+                gem_trace = next(t for t in tool_traces if t.get("tool") == "gemini_free_api")
+                if gem_trace.get("rbac_status") == "ALLOWED":
+                    llm_provider = "gemini"
+                    llm_model = gem_trace.get("args", {}).get("model", self.gemini_status()["model"])
+            elif tool_traces:
+                reply, used_model, _err = self._call_gemini_free(
+                    gemini_key, tenant_id, role, q, tool_summary=base_response
+                )
+                if reply:
+                    base_response = reply
+                    llm_provider = "gemini"
+                    llm_model = used_model
+                    tool_traces.append({
+                        "tool": "gemini_synthesis",
+                        "args": {"model": used_model, "zero_pii": True},
+                        "rbac_status": "ALLOWED",
+                    })
+
         record = {
             "timestamp": iso_now(),
             "tenant_id": tenant_id,
             "role": role,
             "ai_copilot_mode": mode,
+            "llm_provider": llm_provider,
+            "llm_model": llm_model,
             "prompt": q,
             "tool_traces": tool_traces,
-            "response": " ".join(answer_parts),
+            "response": base_response,
         }
         self.store.copilot_audit.insert(0, record)
         self.store.copilot_audit = self.store.copilot_audit[:40]
         return record
 
-    def _call_gemini_free(self, api_key: str, tenant_id: str, prompt: str) -> str:
+    def gemini_status(self) -> Dict[str, Any]:
+        primary_model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip() or "gemini-2.5-flash"
+        fallback_model = "gemini-2.0-flash" if primary_model != "gemini-2.0-flash" else "gemini-2.5-flash"
+        return {
+            "configured": bool(os.getenv("GEMINI_API_KEY", "").strip()),
+            "model": primary_model,
+            "fallback_model": fallback_model,
+            "zero_pii_enforced": True,
+        }
+
+    def _build_zero_pii_context(self, tenant_id: str, role: str) -> str:
+        org = self.store._assert_tenant(tenant_id)
         spaces = self.store.get_enriched_spaces(tenant_id)
-        ctx = ", ".join(f"{s['code']}({s['live_state']},{s['capacity']} seats)" for s in spaces)
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key={api_key}"
-        body = json.dumps({
-            "contents": [{"parts": [{"text": f"You are OmniSpace AI Co-Pilot. Live zero-PII campus state: {ctx}. User query: {prompt}"}]}]
+        counts = defaultdict(int)
+        space_lines = []
+        for s in spaces:
+            counts[s["live_state"]] += 1
+            excl = ",BMS_EXCLUDED" if s.get("bms_exclusion_zone") else ""
+            wo_tag = f",open_WO:{s['open_work_orders']}" if s.get("open_work_orders") else ""
+            space_lines.append(
+                f"{s['code']}({s['type']},{s['live_state']},cap:{s['capacity']},anon_dev:{s['anon_device_count']}{excl}{wo_tag})"
+            )
+        open_wos = sum(
+            1 for w in self.store.work_orders.values()
+            if w["tenant_id"] == tenant_id and w.get("status") == "OPEN"
+        )
+        active_scheds = sum(
+            1 for ev in self.store.schedules.values()
+            if ev["tenant_id"] == tenant_id and ev.get("status") == "ACTIVE"
+        )
+        alerts_cnt = sum(1 for a in self.store.predictive_alerts if a["tenant_id"] == tenant_id)
+        return (
+            f"Org={org['name']} ({tenant_id}) | Role={role} | BMS={org.get('bms_mode', 'RECOMMEND_ONLY')} | "
+            f"Summary: total={len(spaces)}, available={counts['AVAILABLE']}, occupied={counts['OCCUPIED']}, "
+            f"ghost={counts['GHOST_CANDIDATE']}, maintenance={counts['MAINTENANCE_ACTIVE']}, "
+            f"active_schedules={active_scheds}, open_work_orders={open_wos}, predictive_alerts={alerts_cnt}. "
+            f"Spaces: {'; '.join(space_lines)}"
+        )
+
+    def _call_gemini_free(
+        self,
+        api_key: str,
+        tenant_id: str,
+        role: str,
+        prompt: str,
+        tool_summary: Optional[str] = None,
+    ) -> Tuple[Optional[str], str, Optional[str]]:
+        status = self.gemini_status()
+        models_to_try = [status["model"], status["fallback_model"]]
+        ctx = self._build_zero_pii_context(tenant_id, role)
+        system_text = (
+            "You are OmniSpace AI Operations Co-Pilot for an institutional campus. "
+            "Follow strict Zero-PII privacy (never ask for or invent personal names, emails, or IDs). "
+            "Be concise (2-4 sentences), cite exact room codes, capacities, and counts from the live snapshot, "
+            "and preserve any ticket IDs or RBAC blocks from executed tools."
+        )
+        user_text = f"Live zero-PII campus snapshot:\n{ctx}\n\nUser request: {prompt}"
+        if tool_summary:
+            user_text += (
+                f"\n\nExecuted RBAC tool output (preserve all ticket IDs, room codes, and any RBAC denial exactly):\n"
+                f"{tool_summary}"
+            )
+
+        payload = json.dumps({
+            "systemInstruction": {"parts": [{"text": system_text}]},
+            "contents": [{"parts": [{"text": user_text}]}],
+            "generationConfig": {"temperature": 0.3, "maxOutputTokens": 350},
         }).encode()
-        req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"}, method="POST")
-        try:
-            with urllib.request.urlopen(req, timeout=12) as resp:
-                data = json.loads(resp.read().decode())
-                return data["candidates"][0]["content"]["parts"][0]["text"]
-        except Exception as exc:
-            return f"Gemini API fallback unavailable ({exc}); local RBAC tool engine remains active."
+
+        last_err: Optional[str] = None
+        for model in models_to_try:
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+            req = urllib.request.Request(
+                url,
+                data=payload,
+                headers={
+                    "Content-Type": "application/json",
+                    "x-goog-api-key": api_key,
+                },
+                method="POST",
+            )
+            try:
+                with urllib.request.urlopen(req, timeout=15) as resp:
+                    data = json.loads(resp.read().decode())
+                    text = (
+                        data.get("candidates", [{}])[0]
+                        .get("content", {})
+                        .get("parts", [{}])[0]
+                        .get("text", "")
+                        .strip()
+                    )
+                    if text:
+                        return text, model, None
+                    last_err = f"empty response from {model}"
+            except urllib.error.HTTPError as exc:
+                last_err = f"HTTP {exc.code} on {model}"
+                continue
+            except Exception as exc:
+                last_err = f"{type(exc).__name__} on {model}"
+                break
+        return None, models_to_try[0], last_err or "unknown error"
 
 
 # ==============================================================================
