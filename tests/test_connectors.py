@@ -157,6 +157,19 @@ class TestStage4PilotConnectors(unittest.TestCase):
         report = self.phase6.generate_pilot_audit_report("horizon-univ")
         self.assertGreater(report["spot_checks_logged"], 10)
 
+    def test_building_wayfinding_navigation_and_corridors(self) -> None:
+        wf = self.store.get_building_wayfinding("horizon-univ", "bldg-east")
+        nav = wf["navigation_links"]
+        self.assertIn("google.com/maps/dir/", nav["google_maps_walking"])
+        self.assertIn("maps.apple.com/", nav["apple_maps"])
+        self.assertIn("waze.com/ul", nav["waze"])
+        self.assertIn("openstreetmap.org/directions", nav["openstreetmap"])
+        self.assertTrue(nav["geo_uri"].startswith("geo:"))
+        self.assertGreaterEqual(len(wf["corridor_rooms"]), 5)
+        sides = {r["corridor_side"] for r in wf["corridor_rooms"]}
+        self.assertEqual(sides, {"LEFT", "RIGHT"})
+        self.assertTrue(any(t["to_building_id"] == "bldg-west" for t in wf["inter_building_transit"]))
+
 
 if __name__ == "__main__":
     unittest.main()

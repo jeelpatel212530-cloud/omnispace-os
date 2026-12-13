@@ -154,6 +154,64 @@ select, input, textarea {
 .room-group { cursor: pointer; }
 .room-group:hover .room-card-bg { stroke: #ffffff; stroke-width: 2.5; }
 
+/* Building View & Campus Wayfinding */
+.bldg-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 12px;
+}
+.bldg-card {
+  background: #0d1527;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px 14px;
+  cursor: pointer;
+  text-align: left;
+  color: var(--text);
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+.bldg-card:hover { border-color: var(--primary); background: #13203b; }
+.bldg-card.active {
+  border-color: var(--primary);
+  background: rgba(59, 130, 246, 0.16);
+  box-shadow: 0 0 0 1px rgba(59, 130, 246, 0.35);
+}
+.wayfinding-banner {
+  background: rgba(14, 165, 233, 0.12);
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  border-radius: 10px;
+  padding: 10px 14px;
+  font-size: 0.84rem;
+  color: #e0f2fe;
+  margin-bottom: 12px;
+  line-height: 1.5;
+}
+.nav-btn-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.nav-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  text-decoration: none;
+  background: var(--surface-2);
+  color: #f8fafc;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 9px 10px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.nav-btn:hover { border-color: var(--primary); background: #1c2c4d; }
+.nav-btn.google { border-color: rgba(59, 130, 246, 0.6); background: rgba(59, 130, 246, 0.18); }
+.nav-btn.apple { border-color: rgba(148, 163, 184, 0.6); background: rgba(148, 163, 184, 0.14); }
+.nav-btn.waze { border-color: rgba(56, 189, 248, 0.6); background: rgba(56, 189, 248, 0.14); }
+.nav-btn.osm { border-color: rgba(16, 185, 129, 0.6); background: rgba(16, 185, 129, 0.14); }
+
 .inline-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .btn {
   background: var(--surface-2);

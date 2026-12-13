@@ -470,7 +470,8 @@ def get_state(tenant_id: str = Query("horizon-univ")) -> Dict[str, Any]:
             "adapters": AdapterRegistry.describe_tier(
                 org["deployment_tier"], org["ai_copilot_mode"], org["wifi_polling_enabled"]
             ),
-            "buildings": store.list_by_tenant(store.buildings, tenant_id),
+            "buildings": [store.enrich_building(b) for b in store.list_by_tenant(store.buildings, tenant_id)],
+            "building_transit_matrix": [t for t in store.building_transit_matrix if t["tenant_id"] == tenant_id],
             "floors": store.list_by_tenant(store.floors, tenant_id),
             "zones": store.list_by_tenant(store.zones, tenant_id),
             "spaces": store.get_enriched_spaces(tenant_id),
@@ -614,6 +615,14 @@ def set_building_mode(building_id: str, req: BuildingModeReq) -> Dict[str, Any]:
         bldg["operational_mode"] = req.operational_mode
         store.emit_event(req.tenant_id, "BUILDING_MODE_CHANGED", {"building": bldg["name"], "mode": req.operational_mode})
         return bldg
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.get("/api/v1/buildings/{building_id}/wayfinding")
+def get_building_wayfinding(building_id: str, tenant_id: str = Query("horizon-univ")) -> Dict[str, Any]:
+    try:
+        return store.get_building_wayfinding(tenant_id, building_id)
     except Exception as exc:
         _handle_err(exc)
 

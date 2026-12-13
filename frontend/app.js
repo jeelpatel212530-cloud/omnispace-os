@@ -3,6 +3,9 @@ const state = {
   role: "CENTRAL_ADMIN",
   selectedSpaceId: null,
   selectedFloorKey: "ALL",
+  selectedWayfindingBuildingId: null,
+  selectedWayfindingFloor: "ALL",
+  wayfindingTargetSpaceId: null,
   data: null,
   authUser: null,
 };
@@ -213,6 +216,304 @@ function renderFloorWiseDigitalTwin(d) {
   });
 }
 
+function switchActiveTab(tabId) {
+  document.querySelectorAll(".tab").forEach((b) => b.classList.toggle("active", b.dataset.tab === tabId));
+  document.querySelectorAll(".panel").forEach((p) => p.classList.toggle("active", p.id === tabId));
+}
+
+window.openBuildingWayfinding = (buildingId, spaceId = null) => {
+  state.selectedWayfindingBuildingId = buildingId;
+  state.wayfindingTargetSpaceId = spaceId;
+  if (spaceId && state.data) {
+    const sp = state.data.spaces.find((s) => s.space_id === spaceId);
+    state.selectedWayfindingFloor = sp ? (sp.floor_name || "Floor 1") : "ALL";
+  } else {
+    state.selectedWayfindingFloor = "ALL";
+  }
+  switchActiveTab("tab-wayfinding");
+  if (state.data) renderBuildingWayfinding(state.data);
+};
+
+function buildExternalNavLinks(bldg) {
+  const lat = Number(bldg.latitude ?? 23.0365);
+  const lng = Number(bldg.longitude ?? 72.5462);
+  const qName = encodeURIComponent(bldg.name || "Campus Building");
+  const qLabel = encodeURIComponent(`${bldg.name || "Campus Building"}, ${bldg.address || ""}`);
+  return {
+    lat,
+    lng,
+    googleWalk: `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}&travelmode=walking`,
+    googleDrive: `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}&travelmode=driving`,
+    apple: `https://maps.apple.com/?daddr=${lat},${lng}&dirflg=w&q=${qName}`,
+    waze: `https://waze.com/ul?ll=${lat},${lng}&navigate=yes`,
+    osm: `https://www.openstreetmap.org/directions?to=${lat}%2C${lng}`,
+    geo: `geo:${lat},${lng}?q=${lat},${lng}(${qLabel})`,
+  };
+}
+
+function renderBuildingWayfinding(d) {
+  const strip = document.getElementById("wayfindingBuildingStrip");
+  const svg = document.getElementById("corridorMapSvg");
+  if (!strip || !svg || !d || !d.buildings || !d.buildings.length) return;
+
+  if (!state.selectedWayfindingBuildingId || !d.buildings.some((b) => b.building_id === state.selectedWayfindingBuildingId)) {
+    state.selectedWayfindingBuildingId = d.buildings[0].building_id;
+  }
+  const bldg = d.buildings.find((b) => b.building_id === state.selectedWayfindingBuildingId) || d.buildings[0];
+  const allBldgSpaces = d.spaces.filter((s) => s.building_id === bldg.building_id).sort((a, b) => a.code.localeCompare(b.code));
+
+  strip.innerHTML = d.buildings.map((b) => {
+    const bSpaces = d.spaces.filter((s) => s.building_id === b.building_id);
+    const avail = bSpaces.filter((s) => s.live_state === "AVAILABLE").length;
+    const isActive = b.building_id === bldg.building_id;
+    return `
+      <button type="button" class="bldg-card ${isActive ? "active" : ""}" data-bldg-id="${escapeSvg(b.building_id)}">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+          <strong style="font-size:0.94rem">${escapeSvg(b.name)}</strong>
+          <span class="badge AVAILABLE">${avail}/${bSpaces.length} free</span>
+        </div>
+        <div class="muted" style="font-size:0.76rem;margin-top:4px">${escapeSvg(b.entrance_landmark || b.address || "")}</div>
+      </button>
+    `;
+  }).join("");
+  strip.querySelectorAll(".bldg-card").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.selectedWayfindingBuildingId = btn.dataset.bldgId;
+      state.selectedWayfindingFloor = "ALL";
+      state.wayfindingTargetSpaceId = null;
+      renderBuildingWayfinding(state.data);
+    });
+  });
+
+  const titleEl = document.getElementById("wayfindingBldgTitle");
+  const subEl = document.getElementById("wayfindingBldgSub");
+  if (titleEl) titleEl.textContent = `${bldg.name} — Corridor & Room Map`;
+  if (subEl) subEl.textContent = bldg.corridor_layout || "Central corridor with rooms on left & right sides.";
+
+  const nav = buildExternalNavLinks(bldg);
+  const metaBox = document.getElementById("wayfindingMetaBox");
+  if (metaBox) {
+    metaBox.innerHTML = `
+      <div style="font-weight:700;font-size:0.95rem;margin-bottom:4px">${escapeSvg(bldg.name)}</div>
+      <div class="muted" style="margin-bottom:6px">${escapeSvg(bldg.address || "")}</div>
+      <div style="font-size:0.8rem;margin-bottom:4px"><strong>Main Entrance:</strong> ${escapeSvg(bldg.entrance_landmark || "Main Lobby")}</div>
+      <div style="font-size:0.8rem;margin-bottom:4px"><strong>Accessibility &amp; Lifts:</strong> ${escapeSvg(bldg.accessibility_notes || "Main elevator & ramp")}</div>
+      <div class="muted" style="font-size:0.75rem">GPS: <code>${nav.lat.toFixed(5)}, ${nav.lng.toFixed(5)}</code></div>
+    `;
+  }
+  const navBox = document.getElementById("wayfindingNavLinks");
+  if (navBox) {
+    navBox.innerHTML = `
+      <a class="nav-btn google" target="_blank" rel="noopener" href="${nav.googleWalk}">Google Maps (Walk)</a>
+      <a class="nav-btn google" target="_blank" rel="noopener" href="${nav.googleDrive}">Google Maps (Drive)</a>
+      <a class="nav-btn apple" target="_blank" rel="noopener" href="${nav.apple}">Apple Maps</a>
+      <a class="nav-btn waze" target="_blank" rel="noopener" href="${nav.waze}">Waze Navigation</a>
+      <a class="nav-btn osm" target="_blank" rel="noopener" href="${nav.osm}">OpenStreetMap</a>
+      <a class="nav-btn" href="${nav.geo}">Default Mobile Maps</a>
+      <button type="button" class="nav-btn" style="grid-column:1/-1" id="btnCopyBldgCoords">Copy Building Address &amp; GPS Coordinates</button>
+    `;
+    document.getElementById("btnCopyBldgCoords")?.addEventListener("click", async () => {
+      const txt = `${bldg.name} — ${bldg.address || ""} (${nav.lat.toFixed(5)}, ${nav.lng.toFixed(5)})`;
+      try {
+        await navigator.clipboard.writeText(txt);
+        toast("Copied building address & GPS coordinates!");
+      } catch (_e) {
+        toast(txt);
+      }
+    });
+  }
+
+  const floorNames = Array.from(new Set(allBldgSpaces.map((s) => s.floor_name || "Floor 1"))).sort((a, b) => {
+    const na = parseInt((a.match(/\d+/) || ["0"])[0], 10);
+    const nb = parseInt((b.match(/\d+/) || ["0"])[0], 10);
+    return na - nb;
+  });
+  if (state.selectedWayfindingFloor !== "ALL" && !floorNames.includes(state.selectedWayfindingFloor)) {
+    state.selectedWayfindingFloor = "ALL";
+  }
+  const floorBar = document.getElementById("wayfindingFloorBar");
+  if (floorBar) {
+    floorBar.innerHTML = [
+      `<button type="button" class="floor-pill ${state.selectedWayfindingFloor === "ALL" ? "active" : ""}" data-wf-floor="ALL">All Floors (${allBldgSpaces.length} rooms)</button>`,
+      ...floorNames.map((fn) => {
+        const cnt = allBldgSpaces.filter((s) => (s.floor_name || "Floor 1") === fn).length;
+        return `<button type="button" class="floor-pill ${state.selectedWayfindingFloor === fn ? "active" : ""}" data-wf-floor="${escapeSvg(fn)}">${escapeSvg(fn)} (${cnt})</button>`;
+      }),
+    ].join("");
+    floorBar.querySelectorAll(".floor-pill").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.selectedWayfindingFloor = btn.dataset.wfFloor;
+        renderBuildingWayfinding(state.data);
+      });
+    });
+  }
+
+  const visibleSpaces = state.selectedWayfindingFloor === "ALL"
+    ? allBldgSpaces
+    : allBldgSpaces.filter((s) => (s.floor_name || "Floor 1") === state.selectedWayfindingFloor);
+
+  const svgW = 960;
+  const leftX = 24;
+  const roomW = 334;
+  const corridorX = 384;
+  const corridorW = 192;
+  const corridorCenterX = corridorX + corridorW / 2;
+  const rightX = 602;
+  const roomH = 114;
+  const rowGap = 20;
+  const entryY = 20;
+  const entryH = 66;
+  const startY = entryY + entryH + 28;
+  const pairCount = Math.max(1, Math.ceil(visibleSpaces.length / 2));
+  const corridorBottomY = startY + pairCount * roomH + (pairCount - 1) * rowGap + 24;
+  const totalH = Math.max(500, corridorBottomY + 26);
+
+  let targetRoomMeta = null;
+  const roomSvgs = [];
+  const distMarkers = [];
+
+  for (let rowIdx = 0; rowIdx < pairCount; rowIdx++) {
+    const rowY = startY + rowIdx * (roomH + rowGap);
+    const doorMidY = rowY + roomH / 2;
+    const distM = (rowIdx + 1) * 14;
+    distMarkers.push(`
+      <circle cx="${corridorCenterX}" cy="${doorMidY}" r="16" fill="#0f1b33" stroke="#2c426b" stroke-width="1.2" />
+      <text x="${corridorCenterX}" y="${doorMidY + 4}" text-anchor="middle" fill="#94a3b8" font-size="10.5" font-weight="700">${distM}m</text>
+    `);
+  }
+
+  visibleSpaces.forEach((s, idx) => {
+    const isLeft = idx % 2 === 0;
+    const rowIdx = Math.floor(idx / 2);
+    const doorNum = rowIdx + 1;
+    const distM = doorNum * 14;
+    const x = isLeft ? leftX : rightX;
+    const y = startY + rowIdx * (roomH + rowGap);
+    const doorMidY = y + roomH / 2;
+    const isTarget = s.space_id === state.wayfindingTargetSpaceId;
+    const strokeColor = isTarget ? "#38bdf8" : s.color_hex;
+    const strokeW = isTarget ? 3.2 : 1.5;
+
+    const doorX = isLeft ? (x + roomW - 4) : (x - 8);
+    const sideLabel = isLeft ? `LEFT • Door #${doorNum}` : `RIGHT • Door #${doorNum}`;
+
+    if (isTarget) {
+      targetRoomMeta = { space: s, isLeft, doorNum, distM, doorMidY, doorEdgeX: isLeft ? (x + roomW) : x };
+    }
+
+    roomSvgs.push(`
+      <g class="room-group" data-wf-space="${escapeSvg(s.space_id)}">
+        <rect class="room-card-bg" x="${x}" y="${y}" width="${roomW}" height="${roomH}" rx="10"
+              fill="${s.color_hex}22" stroke="${strokeColor}" stroke-width="${strokeW}" />
+        <rect x="${x}" y="${y}" width="${roomW}" height="6" rx="3" fill="${s.color_hex}" />
+        <rect x="${doorX}" y="${doorMidY - 16}" width="12" height="32" rx="3" fill="#080e1c" stroke="${strokeColor}" stroke-width="1.5" />
+        <text x="${x + 14}" y="${y + 30}" fill="#f8fafc" font-size="17" font-weight="800">${escapeSvg(s.code)}</text>
+        <text x="${x + roomW - 14}" y="${y + 28}" text-anchor="end" fill="#94a3b8" font-size="10.5" font-weight="700">${escapeSvg(sideLabel)}</text>
+        <text x="${x + 14}" y="${y + 52}" fill="#e2e8f0" font-size="12.5" font-weight="500">${escapeSvg(truncateSvg(s.name, 34))}</text>
+        <text x="${x + 14}" y="${y + 74}" fill="#94a3b8" font-size="11.5">${escapeSvg(s.floor_name || "Floor 1")}  •  Cap: ${s.capacity}  •  Devices: ${s.anon_device_count}</text>
+        <text x="${x + 14}" y="${y + roomH - 12}" fill="${s.color_hex}" font-size="10.5" font-weight="700">${escapeSvg(s.live_state.replace(/_/g, " "))}</text>
+        <text x="${x + roomW - 14}" y="${y + roomH - 12}" text-anchor="end" fill="#64748b" font-size="10.5">~${distM}m from Lift</text>
+      </g>
+    `);
+  });
+
+  const routeSvg = targetRoomMeta
+    ? `
+      <polyline points="${corridorCenterX},${entryY + entryH} ${corridorCenterX},${targetRoomMeta.doorMidY} ${targetRoomMeta.doorEdgeX},${targetRoomMeta.doorMidY}"
+                fill="none" stroke="#38bdf8" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="10 7" />
+      <circle cx="${corridorCenterX}" cy="${entryY + entryH}" r="6" fill="#38bdf8" />
+      <circle cx="${targetRoomMeta.doorEdgeX}" cy="${targetRoomMeta.doorMidY}" r="7" fill="#38bdf8" stroke="#fff" stroke-width="2" />
+    `
+    : "";
+
+  svg.setAttribute("viewBox", `0 0 ${svgW} ${totalH}`);
+  svg.innerHTML = `
+    <rect x="${corridorX}" y="${entryY + entryH - 4}" width="${corridorW}" height="${corridorBottomY - (entryY + entryH - 4)}" rx="12"
+          fill="#0d182d" stroke="#243a61" stroke-width="1.5" />
+    <line x1="${corridorCenterX}" y1="${entryY + entryH + 10}" x2="${corridorCenterX}" y2="${corridorBottomY - 18}"
+          stroke="#1e3357" stroke-width="2" stroke-dasharray="8 8" />
+    <text x="${corridorCenterX}" y="${corridorBottomY - 6}" text-anchor="middle" fill="#64748b" font-size="11" font-weight="700">CENTRAL WALKING CORRIDOR</text>
+
+    <rect x="${corridorX - 64}" y="${entryY}" width="${corridorW + 128}" height="${entryH}" rx="12"
+          fill="#13274a" stroke="#3b82f6" stroke-width="1.8" />
+    <text x="${corridorCenterX}" y="${entryY + 26}" text-anchor="middle" fill="#f8fafc" font-size="13.5" font-weight="800">MAIN ENTRANCE • ELEVATOR &amp; STAIRS</text>
+    <text x="${corridorCenterX}" y="${entryY + 47}" text-anchor="middle" fill="#93c5fd" font-size="11">${escapeSvg(truncateSvg(bldg.entrance_landmark || "Start Here", 44))}</text>
+
+    <text x="${leftX + roomW / 2}" y="${entryY + 44}" text-anchor="middle" fill="#64748b" font-size="11.5" font-weight="700">← LEFT SIDE OF CORRIDOR</text>
+    <text x="${rightX + roomW / 2}" y="${entryY + 44}" text-anchor="middle" fill="#64748b" font-size="11.5" font-weight="700">RIGHT SIDE OF CORRIDOR →</text>
+
+    ${distMarkers.join("")}
+    ${roomSvgs.join("")}
+    ${routeSvg}
+  `;
+
+  svg.querySelectorAll("[data-wf-space]").forEach((g) => {
+    g.addEventListener("click", () => {
+      state.wayfindingTargetSpaceId = g.dataset.wfSpace;
+      renderBuildingWayfinding(state.data);
+    });
+  });
+
+  const banner = document.getElementById("wayfindingDirectionsBanner");
+  if (banner) {
+    if (targetRoomMeta) {
+      const sp = targetRoomMeta.space;
+      const sideWord = targetRoomMeta.isLeft ? "LEFT" : "RIGHT";
+      banner.innerHTML = `
+        <strong>Step-by-Step Route to ${escapeSvg(sp.code)} (${escapeSvg(sp.name)}):</strong><br/>
+        1. Enter <strong>${escapeSvg(bldg.name)}</strong> via <strong>${escapeSvg(bldg.entrance_landmark || "Main Entrance")}</strong>.<br/>
+        2. Take the Central Elevator or Stairs to <strong>${escapeSvg(sp.floor_name || "Floor 1")}</strong>.<br/>
+        3. Walk straight ~<strong>${targetRoomMeta.distM}m</strong> down the Central Corridor — <strong>${escapeSvg(sp.code)}</strong> is <strong>Door #${targetRoomMeta.doorNum} on your ${sideWord}</strong>.
+      `;
+    } else {
+      banner.textContent = "Click any room on the left or right corridor (or search on the right) to highlight step-by-step indoor directions from the Main Entrance & Elevator.";
+    }
+  }
+
+  const searchEl = document.getElementById("wayfindingRoomSearch");
+  const resBox = document.getElementById("wayfindingRoomResults");
+  if (resBox) {
+    const q = (searchEl ? searchEl.value : "").trim().toLowerCase();
+    const matches = d.spaces.filter((s) => {
+      if (!q) return s.building_id === bldg.building_id;
+      return (
+        s.code.toLowerCase().includes(q) ||
+        s.name.toLowerCase().includes(q) ||
+        (s.building_name || "").toLowerCase().includes(q) ||
+        (s.floor_name || "").toLowerCase().includes(q)
+      );
+    }).slice(0, 12);
+    resBox.innerHTML = matches.map((s) => `
+      <div class="item-row">
+        <div>
+          <strong>${escapeSvg(s.code)}</strong> — ${escapeSvg(s.name)}<br/>
+          <span class="muted">${escapeSvg(s.building_name)} • ${escapeSvg(s.floor_name || "Floor 1")}</span>
+        </div>
+        <button type="button" class="btn secondary" style="padding:5px 9px;font-size:0.75rem" onclick="openBuildingWayfinding('${s.building_id}', '${s.space_id}')">Locate</button>
+      </div>
+    `).join("") || `<div class="muted">No matching rooms found.</div>`;
+  }
+
+  const transitBox = document.getElementById("wayfindingTransitList");
+  if (transitBox) {
+    const links = (d.building_transit_matrix || []).filter(
+      (t) => t.from_building_id === bldg.building_id && t.to_building_id !== bldg.building_id
+    );
+    transitBox.innerHTML = links.map((t) => {
+      const dest = d.buildings.find((b) => b.building_id === t.to_building_id);
+      return `
+        <div class="item-row">
+          <div>
+            <strong>${escapeSvg(dest ? dest.name : t.to_building_id)}</strong><br/>
+            <span class="muted">~${t.walk_time_mins} min campus walk from ${escapeSvg(bldg.name)}</span>
+          </div>
+          <button type="button" class="btn" style="padding:5px 9px;font-size:0.75rem" onclick="openBuildingWayfinding('${t.to_building_id}')">View Building</button>
+        </div>
+      `;
+    }).join("") || `<div class="muted">Single-building campus — all rooms are inside ${escapeSvg(bldg.name)}.</div>`;
+  }
+}
+
 function renderAll() {
   const d = state.data;
   if (!d) return;
@@ -347,6 +648,7 @@ function renderAll() {
     if (prevBldg && d.buildings.some((b) => b.building_id === prevBldg)) qrBldgSel.value = prevBldg;
   }
   updateHomeQrRoleVisibility();
+  renderBuildingWayfinding(d);
 }
 
 function canUseHomeQrScanner() {
@@ -412,6 +714,7 @@ async function loadRoomInspector(spaceId) {
       <button class="btn secondary" onclick="qrAct('${sp.space_id}', 'CHECK_IN')">QR Check-In</button>
       <button class="btn" onclick="qrAct('${sp.space_id}', 'EARLY_RELEASE', 'FINISHED_EARLY')">End Session &amp; Release</button>
       <button class="btn danger" onclick="qrAct('${sp.space_id}', 'EARLY_RELEASE', 'EQUIPMENT_FAULT')">Release (EQUIPMENT_FAULT)</button>
+      <button class="btn primary" onclick="openBuildingWayfinding('${sp.building_id}', '${sp.space_id}')">View Building &amp; Navigate</button>
     </div>
     ${adminPrintLinks}
   `;
@@ -449,10 +752,17 @@ document.querySelectorAll(".tab").forEach((btn) => {
 });
 
 // Global selectors
+document.getElementById("wayfindingRoomSearch")?.addEventListener("input", () => {
+  if (state.data) renderBuildingWayfinding(state.data);
+});
+
 document.getElementById("tenantSelect").addEventListener("change", (e) => {
   state.tenantId = e.target.value;
   state.selectedSpaceId = null;
   state.selectedFloorKey = "ALL";
+  state.selectedWayfindingBuildingId = null;
+  state.selectedWayfindingFloor = "ALL";
+  state.wayfindingTargetSpaceId = null;
   refreshState();
 });
 document.getElementById("roleSelect").addEventListener("change", (e) => {

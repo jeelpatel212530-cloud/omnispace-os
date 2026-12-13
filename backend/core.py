@@ -257,6 +257,103 @@ class OmniSpaceStore:
             result.append(s)
         return sorted(result, key=lambda x: x["code"])
 
+    DEFAULT_BUILDING_WAYFINDING: Dict[str, Dict[str, Any]] = {
+        "bldg-east": {
+            "address": "East Academic Block, Horizon University Campus, Ahmedabad, Gujarat 380015",
+            "latitude": 23.0365,
+            "longitude": 72.5462,
+            "entrance_landmark": "Main Glass Atrium (East Gate — 2 min walk from Campus Bus Bay)",
+            "accessibility_notes": "Step-free ramp at East Gate • Elevators A & B at Central Lobby",
+            "corridor_layout": "Central Spine Corridor — Lecture & Seminar Halls on Left, Labs & Core Rooms on Right",
+        },
+        "bldg-west": {
+            "address": "West Science Annex, Horizon University Campus, Ahmedabad, Gujarat 380015",
+            "latitude": 23.0381,
+            "longitude": 72.5428,
+            "entrance_landmark": "West Courtyard Archway (Opposite Library Lawn)",
+            "accessibility_notes": "Ground-level accessible entry • Wide corridor to West Overflow Hall",
+            "corridor_layout": "Single-Spine Corridor — Halls along North & South sides",
+        },
+        "bldg-apex": {
+            "address": "Apex Tower A, SG Highway, Ahmedabad, Gujarat 380054",
+            "latitude": 23.0469,
+            "longitude": 72.5076,
+            "entrance_landmark": "SG Highway Front Lobby (Next to Reception Desk)",
+            "accessibility_notes": "Twin passenger lifts to all coaching floors • Ramp at Main Drop-off",
+            "corridor_layout": "Central Reception Corridor — JEE Wing Left, NEET Wing Right",
+        },
+    }
+
+    def enrich_building(self, bldg: Dict[str, Any]) -> Dict[str, Any]:
+        enriched = copy.deepcopy(bldg)
+        defaults = self.DEFAULT_BUILDING_WAYFINDING.get(enriched.get("building_id", ""), {
+            "address": f"{enriched.get('name', 'Campus Building')}, Ahmedabad, Gujarat",
+            "latitude": 23.0365,
+            "longitude": 72.5462,
+            "entrance_landmark": "Main Building Entrance & Reception Desk",
+            "accessibility_notes": "Step-free entrance & main lobby elevator access",
+            "corridor_layout": "Central Corridor with Left & Right Wing Rooms",
+        })
+        for k, v in defaults.items():
+            enriched.setdefault(k, v)
+        return enriched
+
+    def get_building_wayfinding(self, tenant_id: str, building_id: str) -> Dict[str, Any]:
+        bldg = self.enrich_building(self.get_by_tenant(self.buildings, tenant_id, building_id))
+        lat = float(bldg["latitude"])
+        lng = float(bldg["longitude"])
+        label = f"{bldg['name']}, {bldg['address']}"
+        import urllib.parse
+        q_label = urllib.parse.quote(label)
+        q_name = urllib.parse.quote(bldg["name"])
+        nav_links = {
+            "google_maps_walking": f"https://www.google.com/maps/dir/?api=1&destination={lat},{lng}&travelmode=walking",
+            "google_maps_driving": f"https://www.google.com/maps/dir/?api=1&destination={lat},{lng}&travelmode=driving",
+            "apple_maps": f"https://maps.apple.com/?daddr={lat},{lng}&dirflg=w&q={q_name}",
+            "waze": f"https://waze.com/ul?ll={lat},{lng}&navigate=yes",
+            "openstreetmap": f"https://www.openstreetmap.org/directions?to={lat}%2C{lng}",
+            "geo_uri": f"geo:{lat},{lng}?q={lat},{lng}({q_label})",
+        }
+        spaces = [s for s in self.get_enriched_spaces(tenant_id) if s["building_id"] == building_id]
+        corridor_rooms = []
+        for idx, sp in enumerate(spaces):
+            side = "LEFT" if idx % 2 == 0 else "RIGHT"
+            door_num = (idx // 2) + 1
+            corridor_rooms.append({
+                "space_id": sp["space_id"],
+                "code": sp["code"],
+                "name": sp["name"],
+                "floor_name": sp.get("floor_name", "Floor 1"),
+                "zone_name": sp.get("zone_name", ""),
+                "capacity": sp["capacity"],
+                "live_state": sp["live_state"],
+                "color_hex": sp["color_hex"],
+                "corridor_side": side,
+                "door_order": door_num,
+                "approx_meters_from_lift": door_num * 14,
+                "step_by_step": (
+                    f"Enter via {bldg['entrance_landmark']} -> "
+                    f"Head to {sp.get('floor_name', 'Floor 1')} via Central Stairs/Elevator -> "
+                    f"Walk ~{door_num * 14}m down Central Corridor -> "
+                    f"{sp['code']} ({sp['name']}) is door #{door_num} on your {side}."
+                ),
+            })
+        transit = [
+            {
+                "to_building_id": t["to_building_id"],
+                "to_building_name": self.buildings.get(t["to_building_id"], {}).get("name", t["to_building_id"]),
+                "walk_time_mins": t["walk_time_mins"],
+            }
+            for t in self.building_transit_matrix
+            if t["tenant_id"] == tenant_id and t["from_building_id"] == building_id and t["to_building_id"] != building_id
+        ]
+        return {
+            "building": bldg,
+            "navigation_links": nav_links,
+            "corridor_rooms": corridor_rooms,
+            "inter_building_transit": transit,
+        }
+
     # ------------------------------------------------------------------
     # Seed realistic multi-tenant institutional data
     # ------------------------------------------------------------------
@@ -294,7 +391,7 @@ class OmniSpaceStore:
             "camp-ap-1": {"campus_id": "camp-ap-1", "tenant_id": "apex-coaching", "name": "SG Highway Center", "status": "ACTIVE"},
         }
 
-        # Buildings (with pilot operational_mode)
+        # Buildings (with pilot operational_mode & wayfinding navigation metadata)
         self.buildings = {
             "bldg-east": {
                 "building_id": "bldg-east",
@@ -303,6 +400,7 @@ class OmniSpaceStore:
                 "name": "East Academic Block",
                 "operational_mode": "SHADOW_RECOMMEND",
                 "status": "ACTIVE",
+                **self.DEFAULT_BUILDING_WAYFINDING["bldg-east"],
             },
             "bldg-west": {
                 "building_id": "bldg-west",
@@ -311,6 +409,7 @@ class OmniSpaceStore:
                 "name": "West Science Annex",
                 "operational_mode": "ACTIVE_RELEASE",
                 "status": "ACTIVE",
+                **self.DEFAULT_BUILDING_WAYFINDING["bldg-west"],
             },
             "bldg-apex": {
                 "building_id": "bldg-apex",
@@ -319,6 +418,7 @@ class OmniSpaceStore:
                 "name": "Apex Tower A",
                 "operational_mode": "ACTIVE_RELEASE",
                 "status": "ACTIVE",
+                **self.DEFAULT_BUILDING_WAYFINDING["bldg-apex"],
             },
         }
 

@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>OmniSpace — Institutional Operating System & AI Space Optimization</title>
-  <link rel="stylesheet" href="/static/styles.css?v=5" />
+  <link rel="stylesheet" href="/static/styles.css?v=6" />
 </head>
 <body>
   <header class="topbar">
@@ -59,6 +59,7 @@
 
   <nav class="tabs" id="phaseTabs">
     <button class="tab active" data-tab="tab-command">1. Live Digital Twin &amp; Hierarchy</button>
+    <button class="tab" data-tab="tab-wayfinding">Building View &amp; Navigation</button>
     <button class="tab" data-tab="tab-scheduler">2. Grid Builder, ETL &amp; Scheduler</button>
     <button class="tab" data-tab="tab-telemetry">3. Zero-PII Telemetry &amp; Ghost Engine</button>
     <button class="tab" data-tab="tab-assets">4. Assets, Work Orders &amp; Routing</button>
@@ -168,6 +169,52 @@
             <button type="button" class="btn secondary" id="btnPrintBlockQr">Print Block Sheet</button>
           </div>
           <pre id="homeQrPrinterOutput" class="output-box hidden"></pre>
+        </div>
+      </div>
+    </section>
+
+    <!-- DEDICATED BUILDING VIEW & CAMPUS WAYFINDING -->
+    <section id="tab-wayfinding" class="panel">
+      <div class="card" style="margin-bottom:16px">
+        <div class="card-head" style="margin-bottom:8px">
+          <div>
+            <h2 style="margin:0">Campus Building Directory &amp; Multi-Building Selector</h2>
+            <p class="muted" style="margin:3px 0 0">Pick a building to get turn-by-turn external maps (Google Maps, Apple Maps, Waze, OpenStreetMap) and an indoor corridor map with rooms on each side.</p>
+          </div>
+        </div>
+        <div id="wayfindingBuildingStrip" class="bldg-strip"></div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h2 id="wayfindingBldgTitle" style="margin:0">Building Corridor Map</h2>
+              <p id="wayfindingBldgSub" class="muted" style="margin:3px 0 0">Click any room along the left or right corridor to highlight walking directions from the main entrance &amp; elevator.</p>
+            </div>
+            <div class="legend">
+              <span class="dot green"></span>Available
+              <span class="dot blue"></span>Occupied
+              <span class="dot amber"></span>Ghost
+              <span class="dot red"></span>Maint
+            </div>
+          </div>
+          <div id="wayfindingFloorBar" class="floor-filter-bar"></div>
+          <div id="wayfindingDirectionsBanner" class="wayfinding-banner">Select any room below (or search on the right) to get step-by-step newbie corridor directions from the building entrance.</div>
+          <svg id="corridorMapSvg" viewBox="0 0 960 560" class="floorplan"></svg>
+        </div>
+
+        <div class="card">
+          <h2>Navigate to This Building</h2>
+          <div id="wayfindingMetaBox" class="inspector"></div>
+          <div id="wayfindingNavLinks" class="nav-btn-grid mt"></div>
+
+          <h3 class="mt">Quick Room Finder (For New Visitors)</h3>
+          <input id="wayfindingRoomSearch" placeholder="Type room code or name (e.g. LH-204, Lab, Seminar)..." style="width:100%;margin-bottom:8px" />
+          <div id="wayfindingRoomResults" class="stack" style="max-height:210px"></div>
+
+          <h3 class="mt">Walking Times to Other Campus Buildings</h3>
+          <div id="wayfindingTransitList" class="stack" style="max-height:160px"></div>
         </div>
       </div>
     </section>
@@ -453,7 +500,7 @@ END:VCALENDAR</textarea>
     </div>
   </div>
 
-  <script src="/static/app.js?v=7"></script>
-  <script src="/static/e2e_modal.js?v=7"></script>
+  <script src="/static/app.js?v=8"></script>
+  <script src="/static/e2e_modal.js?v=8"></script>
 </body>
 </html>
