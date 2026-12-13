@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>OmniSpace — Institutional Operating System & AI Space Optimization</title>
-  <link rel="stylesheet" href="/static/styles.css?v=10" />
+  <link rel="stylesheet" href="/static/styles.css?v=11" />
 </head>
 <body>
   <header class="topbar">
@@ -57,6 +57,7 @@
           <span id="dbBadge" class="badge HEALTHY">DB: Loading...</span>
           <button id="btnResetDemo" class="btn" style="padding:5px 8px;font-size:0.74rem" title="Reset persisted demo state">Reset</button>
           <button id="btnOpenE2E" class="btn primary" style="padding:5px 10px;font-size:0.74rem" title="Open Codex-style 6-Phase E2E Test Runner">Run E2E Suite</button>
+          <button id="btnOpenPersonalControl" class="btn personal-ctrl-btn hidden" type="button" title="Open your dedicated Personal Admin Control Console">Personal Admin Control</button>
         </div>
       </div>
       <div class="ctrl">
@@ -529,6 +530,89 @@ END:VCALENDAR</textarea>
         <pre id="govBadgeOutput" class="output-box hidden"></pre>
       </div>
 
+      <!-- DEDICATED PERSONAL ADMIN CONTROL CONSOLE (MASTER OWNER & CHOSEN MASTER ADMIN ONLY) -->
+      <div id="govPersonalControlSection" class="hidden" style="margin-bottom:16px">
+        <div class="card personal-control-shell">
+          <div class="card-head" style="margin-bottom:8px">
+            <div style="display:flex;align-items:center;gap:12px">
+              <img id="personalControlAvatar" class="badge-tile-img" src="/static/badges/shadow-wolf.svg" alt="Personal Command Badge" />
+              <div>
+                <h2 id="personalControlTitle" style="margin:0">Personal Admin Control</h2>
+                <p id="personalControlSubtitle" class="muted" style="margin:3px 0 0">Strict top-down command chain: Master Owner (Immutable) → Chosen Master Admins → Platform &amp; On-Prem Admins.</p>
+              </div>
+            </div>
+            <span id="personalControlTierBadge" class="badge AVAILABLE">TIER 0 • IMMUTABLE</span>
+          </div>
+          <div class="command-chain-bar">
+            <div class="chain-node owner"><strong>1. Master Owner (Shadow Wolf)</strong><span>Immutable • Chooses/Removes Master Admins &amp; All Lower Admins</span></div>
+            <div class="chain-arrow">→</div>
+            <div class="chain-node master"><strong>2. Chosen Master Admins</strong><span>Cannot Touch Owner or Peer Master Admins • Manages Admins Below</span></div>
+            <div class="chain-arrow">→</div>
+            <div class="chain-node lower"><strong>3. Platform &amp; On-Prem Admins</strong><span>Affiliated with Own Org Only • Cannot Manage Master/Platform Admins</span></div>
+          </div>
+
+          <div class="grid-2 mt">
+            <div class="card" style="background:#0a1222">
+              <div class="card-head">
+                <div>
+                  <h3 style="margin:0">Chosen Master Admins</h3>
+                  <p id="personalMasterAdminsHint" class="muted" style="margin:3px 0 0;font-size:0.78rem">Exclusively chosen, suspended, or removed by Master Owner.</p>
+                </div>
+                <span id="personalMasterAdminsScopeBadge" class="badge AVAILABLE">Owner Exclusive</span>
+              </div>
+              <div id="personalMasterAdminList" class="stack" style="max-height:260px"></div>
+
+              <form id="personalAddMasterAdminForm" class="form-grid mt hidden">
+                <label>Full Name <input name="display_name" placeholder="e.g. Devansh Patel" required /></label>
+                <label>Email (Optional) <input name="email" type="email" placeholder="devansh@omnispace.io" /></label>
+                <label class="full">Role / Specialty <input name="title" value="Chosen Master Admin — Service Provider Team" /></label>
+                <button type="submit" class="btn primary full">Choose &amp; Appoint Master Admin</button>
+              </form>
+
+              <div id="personalMasterAdminGuardBox" class="mt hidden">
+                <p class="muted" style="font-size:0.78rem;margin-bottom:8px">As a chosen Master Admin, you <strong>cannot</strong> modify/demote the Master Owner or add/remove other Master Admins — test the strict top-down guard below:</p>
+                <div class="inline-actions">
+                  <button type="button" class="btn danger" id="btnPersonalTestDemoteOwner">Test Touch Master Owner (403)</button>
+                  <button type="button" class="btn danger" id="btnPersonalTestAddMaster">Test Add Master Admin (403)</button>
+                  <button type="button" class="btn danger" id="btnPersonalTestRemovePeer">Test Remove Peer Master Admin (403)</button>
+                </div>
+              </div>
+              <pre id="personalMasterAdminOutput" class="output-box hidden mt"></pre>
+            </div>
+
+            <div class="card" style="background:#0a1222">
+              <div class="card-head">
+                <div>
+                  <h3 style="margin:0">Admins Below You (Platform &amp; On-Prem)</h3>
+                  <p class="muted" style="margin:3px 0 0;font-size:0.78rem">Both Master Owner and chosen Master Admins can appoint, suspend, reactivate, or remove admins below them.</p>
+                </div>
+                <span class="badge AVAILABLE">Full Control</span>
+              </div>
+              <div id="personalLowerAdminList" class="stack" style="max-height:260px"></div>
+
+              <form id="personalAddLowerAdminForm" class="form-grid mt">
+                <label>Full Name <input name="display_name" placeholder="e.g. Riya Shah" required /></label>
+                <label>Admin Type
+                  <select name="admin_type">
+                    <option value="PLATFORM_ADMIN">Platform Administrator</option>
+                    <option value="ON_PREM_ADMIN">On-Premise Administrator</option>
+                  </select>
+                </label>
+                <label>Org Affiliation
+                  <select name="org_id">
+                    <option value="horizon-univ">Horizon University (East Academic Block)</option>
+                    <option value="apex-coaching">Apex JEE/NEET Coaching Institute</option>
+                  </select>
+                </label>
+                <label>Deployment Scope <input name="deployment_scope" value="Regional Cloud / Edge Node" /></label>
+                <button type="submit" class="btn secondary full">Appoint Admin Below You</button>
+              </form>
+              <pre id="personalLowerAdminOutput" class="output-box hidden mt"></pre>
+            </div>
+          </div>
+        </div>
+      </div>
+
       <!-- PANEL A: MASTER OWNER DASHBOARD (PLATFORM-LEVEL ONLY) -->
       <div id="govMasterOwnerSection" class="hidden">
         <div class="grid-2" style="margin-bottom:16px">
@@ -768,7 +852,7 @@ END:VCALENDAR</textarea>
     </div>
   </div>
 
-  <script src="/static/app.js?v=12"></script>
+  <script src="/static/app.js?v=14"></script>
   <script src="/static/e2e_modal.js?v=10"></script>
 </body>
 </html>

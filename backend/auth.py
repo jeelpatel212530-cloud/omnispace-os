@@ -125,7 +125,7 @@ class AuthManager:
         self.require_auth = os.getenv("REQUIRE_AUTH", "false").strip().lower() == "true"
         raw_admins = os.getenv("ADMIN_EMAILS", "")
         self.admin_emails = {e.strip().lower() for e in raw_admins.split(",") if e.strip()}
-        self.master_owner_email = os.getenv("MASTER_OWNER_EMAIL", "").strip().lower()
+        self.master_owner_email = os.getenv("MASTER_OWNER_EMAIL", "jeelpatel212530@gmail.com").strip().lower()
         self._oidc_cache: Optional[Dict[str, str]] = None
 
     def is_configured(self) -> bool:
@@ -298,13 +298,20 @@ class AuthManager:
         if not claims:
             return None
         # Refresh role/tenant/visibility from durable user store if updated
-        db_user = self.persistence.get_user(claims.get("email", ""))
+        email = str(claims.get("email", "")).strip().lower()
+        is_master = bool(self.master_owner_email and email == self.master_owner_email)
+        db_user = self.persistence.get_user(email)
         if db_user:
-            claims["role"] = db_user["role"]
+            if is_master and db_user.get("role") != "MASTER_OWNER":
+                self.persistence.update_user_role(email, "MASTER_OWNER", db_user.get("tenant_id"))
+                db_user["role"] = "MASTER_OWNER"
+            claims["role"] = "MASTER_OWNER" if is_master else db_user["role"]
             claims["tenant_id"] = db_user["tenant_id"]
             claims["name"] = db_user["name"]
             claims["picture"] = db_user.get("picture", "")
             claims["show_role_publicly"] = bool(db_user.get("show_role_publicly", True))
+        elif is_master:
+            claims["role"] = "MASTER_OWNER"
         return claims
 
     def resolve_actor(
@@ -346,6 +353,8 @@ class AuthManager:
         viewer_email = (viewer_session or {}).get("email", "").lower()
         visible_roles = {"CENTRAL_ADMIN", "FACILITY_MANAGER", "INSTRUCTOR"}
         role_labels = {
+            "MASTER_OWNER": "Master Owner (Shadow Wolf)",
+            "MASTER_ADMIN": "Master Admin",
             "CENTRAL_ADMIN": "Admin",
             "FACILITY_MANAGER": "Facility Manager",
             "INSTRUCTOR": "Teacher / Instructor",

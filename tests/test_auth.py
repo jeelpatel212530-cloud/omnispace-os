@@ -93,6 +93,14 @@ class TestOmniSpaceAuth(unittest.TestCase):
             dir_admin_view = am.get_org_directory("horizon-univ", viewer_session={"email": "admin@horizon.edu", "role": "CENTRAL_ADMIN"})
             self.assertIn("Facility Mgr", {m["name"] for m in dir_admin_view})
 
+            # Platform creator email automatically receives MASTER_OWNER role (even if listed in ADMIN_EMAILS)
+            am.admin_emails.add("jeelpatel212530@gmail.com")
+            owner = am.upsert_login_user({"sub": "g-owner", "email": "jeelpatel212530@gmail.com", "name": "Jeel Patel"})
+            self.assertEqual(owner["role"], "MASTER_OWNER")
+            owner_tok = am.issue_session_token(owner)
+            owner_sess = am.get_session_from_headers_and_cookies(f"Bearer {owner_tok}", None)
+            self.assertEqual(owner_sess["role"], "MASTER_OWNER")
+
 
 if __name__ == "__main__":
     unittest.main()

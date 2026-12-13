@@ -998,6 +998,54 @@ class BadgeLogoUpdateReq(BaseModel):
     emblem_name: Optional[str] = None
 
 
+class MasterAdminCreateReq(BaseModel):
+    role: str = "MASTER_OWNER"
+    display_name: str
+    email: str = ""
+    title: str = "Chosen Master Admin — Service Provider Team"
+
+
+class MasterAdminStatusReq(BaseModel):
+    role: str = "MASTER_OWNER"
+    status: str  # ACTIVE | SUSPENDED
+
+
+@app.get("/api/v1/governance/personal-control")
+def get_personal_admin_control(request: Request, role: str = Query("MASTER_OWNER")) -> Dict[str, Any]:
+    try:
+        _, resolved_role = _resolve_actor(request, "horizon-univ", role)
+        return governance_engine.get_personal_admin_control(resolved_role)
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.post("/api/v1/governance/master-admins")
+def add_master_admin(req: MasterAdminCreateReq, request: Request) -> Dict[str, Any]:
+    try:
+        _, resolved_role = _resolve_actor(request, "horizon-univ", req.role)
+        return governance_engine.add_master_admin(resolved_role, req.display_name, req.email, req.title)
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.patch("/api/v1/governance/master-admins/{master_admin_id}/status")
+def update_master_admin_status(master_admin_id: str, req: MasterAdminStatusReq, request: Request) -> Dict[str, Any]:
+    try:
+        _, resolved_role = _resolve_actor(request, "horizon-univ", req.role)
+        return governance_engine.update_master_admin_status(resolved_role, master_admin_id, req.status)
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.delete("/api/v1/governance/master-admins/{master_admin_id}")
+def remove_master_admin(master_admin_id: str, request: Request, role: str = Query("MASTER_OWNER")) -> Dict[str, Any]:
+    try:
+        _, resolved_role = _resolve_actor(request, "horizon-univ", role)
+        return governance_engine.remove_master_admin(resolved_role, master_admin_id)
+    except Exception as exc:
+        _handle_err(exc)
+
+
 @app.get("/api/v1/governance/master-owner/dashboard")
 def get_master_owner_dashboard(request: Request, role: str = Query("MASTER_OWNER")) -> Dict[str, Any]:
     try:

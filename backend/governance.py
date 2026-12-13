@@ -184,7 +184,7 @@ def build_default_role_badges() -> Dict[str, Dict[str, Any]]:
 
 def build_default_governance_state(organizations: Dict[str, Dict[str, Any]]) -> Dict[str, Any]:
     """Create initial persistent governance state with privacy-by-default settings."""
-    owner_email = os.getenv("MASTER_OWNER_EMAIL", "owner@omnispace.platform").strip().lower()
+    owner_email = os.getenv("MASTER_OWNER_EMAIL", "jeelpatel212530@gmail.com").strip().lower()
     now = iso_now()
 
     master_owner = {
@@ -235,7 +235,36 @@ def build_default_governance_state(organizations: Dict[str, Dict[str, Any]]) -> 
         },
     }
 
-    # Service Provider Team (Master Owner + authorised team members organisations may optionally choose)
+    # Chosen Master Admins (exclusively appointed/managed/removed by Master Owner;
+    # cannot touch Master Owner or peer Master Admins, can manage Platform & On-Prem Admins below them)
+    master_admins: Dict[str, Dict[str, Any]] = {
+        "madm-01": {
+            "master_admin_id": "madm-01",
+            "provider_id": "sp-team-infra",
+            "display_name": "Rohan Kulkarni",
+            "email": "rohan.kulkarni@omnispace.io",
+            "title": "Chosen Master Admin — Deployment & Security Engineer",
+            "role": "MASTER_ADMIN",
+            "status": "ACTIVE",
+            "appointed_by": "MASTER_OWNER",
+            "appointed_at": now,
+            "updated_at": now,
+        },
+        "madm-02": {
+            "master_admin_id": "madm-02",
+            "provider_id": "sp-team-ops",
+            "display_name": "Ananya Deshmukh",
+            "email": "ananya.deshmukh@omnispace.io",
+            "title": "Chosen Master Admin — Institutional Onboarding Specialist",
+            "role": "MASTER_ADMIN",
+            "status": "ACTIVE",
+            "appointed_by": "MASTER_OWNER",
+            "appointed_at": now,
+            "updated_at": now,
+        },
+    }
+
+    # Service Provider Team (Master Owner + chosen Master Admins organisations may optionally appoint)
     service_provider_team: Dict[str, Dict[str, Any]] = {
         "sp-master-owner": {
             "provider_id": "sp-master-owner",
@@ -248,7 +277,7 @@ def build_default_governance_state(organizations: Dict[str, Dict[str, Any]]) -> 
         "sp-team-infra": {
             "provider_id": "sp-team-infra",
             "display_name": "Rohan Kulkarni",
-            "title": "Authorised Service Provider — Deployment & Security Engineer",
+            "title": "Chosen Master Admin — Deployment & Security Engineer",
             "is_master_owner": False,
             "status": "ACTIVE",
             "added_at": now,
@@ -256,7 +285,7 @@ def build_default_governance_state(organizations: Dict[str, Dict[str, Any]]) -> 
         "sp-team-ops": {
             "provider_id": "sp-team-ops",
             "display_name": "Ananya Deshmukh",
-            "title": "Authorised Service Provider — Institutional Onboarding Specialist",
+            "title": "Chosen Master Admin — Institutional Onboarding Specialist",
             "is_master_owner": False,
             "status": "ACTIVE",
             "added_at": now,
@@ -370,6 +399,7 @@ def build_default_governance_state(organizations: Dict[str, Dict[str, Any]]) -> 
 
     return {
         "master_owner": master_owner,
+        "master_admins": master_admins,
         "platform_admins": platform_admins,
         "service_provider_team": service_provider_team,
         "org_workspaces": org_workspaces,
@@ -393,6 +423,28 @@ class GovernanceEngine:
         if not isinstance(gov, dict) or "master_owner" not in gov:
             gov = build_default_governance_state(self.store.organizations)
             self.store.governance_state = gov
+        if "master_admins" not in gov or not isinstance(gov.get("master_admins"), dict):
+            now = iso_now()
+            seeded_ma: Dict[str, Dict[str, Any]] = {}
+            idx = 1
+            for pid, sp in gov.get("service_provider_team", {}).items():
+                if sp.get("is_master_owner"):
+                    continue
+                mid = f"madm-{idx:02d}"
+                seeded_ma[mid] = {
+                    "master_admin_id": mid,
+                    "provider_id": pid,
+                    "display_name": sp.get("display_name", mid),
+                    "email": "",
+                    "title": sp.get("title", "Chosen Master Admin"),
+                    "role": "MASTER_ADMIN",
+                    "status": sp.get("status", "ACTIVE"),
+                    "appointed_by": "MASTER_OWNER",
+                    "appointed_at": sp.get("added_at", now),
+                    "updated_at": now,
+                }
+                idx += 1
+            gov["master_admins"] = seeded_ma
         badges = gov.setdefault("role_badges", build_default_role_badges())
         for role_key, default_meta in DEFAULT_ROLE_BADGES.items():
             if role_key not in badges:
@@ -446,6 +498,12 @@ class GovernanceEngine:
         if actor_role != "MASTER_OWNER":
             raise PermissionDeniedError(
                 f"Platform Governance Violation: Role '{actor_role}' is denied. Exclusive MASTER_OWNER authority required."
+            )
+
+    def assert_master_level(self, actor_role: str) -> None:
+        if actor_role not in SERVICE_PROVIDER_ROLES:
+            raise PermissionDeniedError(
+                f"Hierarchy Violation: Role '{actor_role}' is denied. Only MASTER_OWNER or a chosen MASTER_ADMIN can manage admins below them."
             )
 
     def assert_immutable_master_owner(self, target_id: str, actor_role: str, attempted_action: str) -> None:
@@ -534,11 +592,13 @@ class GovernanceEngine:
         return {
             "master_owner": copy.deepcopy(gov["master_owner"]),
             "fundamental_principle": "You own and control the platform, not the organisations operating on it.",
+            "master_admins": sorted(copy.deepcopy(list(gov["master_admins"].values())), key=lambda x: x["master_admin_id"]),
             "platform_admins": sorted(sanitized_admins, key=lambda x: x["admin_id"]),
             "service_provider_team": list(gov["service_provider_team"].values()),
             "organisation_registry": org_registry,
             "platform_audit_log": gov["platform_audit_log"][:25],
             "privacy_boundaries": {
+                "can_manage_master_admins": True,
                 "can_manage_platform_admins": True,
                 "can_view_org_private_data": False,
                 "can_view_org_members_by_default": False,
@@ -546,6 +606,146 @@ class GovernanceEngine:
                 "can_view_admin_residential_address": False,
             },
         }
+
+    # ------------------------------------------------------------------
+    # 1B. Dedicated Personal Admin Control (Master Owner & Chosen Master Admin)
+    # ------------------------------------------------------------------
+    def get_personal_admin_control(self, actor_role: str) -> Dict[str, Any]:
+        """
+        Dedicated Personal Admin Control payload for MASTER_OWNER and chosen MASTER_ADMIN:
+        - MASTER_OWNER: Full exclusive control over chosen MASTER_ADMINs AND admins below them
+          (PLATFORM_ADMIN, ON_PREM_ADMIN). Immutable against all admins.
+        - MASTER_ADMIN: Full control over admins below them (PLATFORM_ADMIN, ON_PREM_ADMIN).
+          Strictly blocked from touching MASTER_OWNER or adding/suspending/removing peer MASTER_ADMINs.
+        - All lower roles: Blocked (HTTP 403).
+        """
+        self.assert_master_level(actor_role)
+        gov = self._ensure_state()
+        sanitized_lower = sorted(
+            [self.sanitize_admin_for_master_owner(a) for a in gov["platform_admins"].values()],
+            key=lambda x: x["admin_id"],
+        )
+        master_admins_list = sorted(
+            copy.deepcopy(list(gov["master_admins"].values())),
+            key=lambda x: x["master_admin_id"],
+        )
+        is_owner = actor_role == "MASTER_OWNER"
+        return {
+            "actor_role": actor_role,
+            "console_title": (
+                "Master Owner — Personal Admin Control (Shadow Wolf)"
+                if is_owner
+                else "Master Admin — Personal Admin Control"
+            ),
+            "command_tier": "TIER_0_MASTER_OWNER" if is_owner else "TIER_1_MASTER_ADMIN",
+            "badge": copy.deepcopy(gov["role_badges"].get(actor_role, {})),
+            "master_owner": copy.deepcopy(gov["master_owner"]),
+            "capabilities": {
+                "can_choose_or_remove_master_admins": is_owner,
+                "can_manage_lower_admins": True,
+                "can_touch_master_owner": False,
+                "can_modify_peer_master_admins": is_owner,
+                "org_private_data_blocked_by_default": True,
+            },
+            "master_admins": master_admins_list,
+            "lower_admins": sanitized_lower,
+            "platform_audit_log": gov["platform_audit_log"][:15],
+        }
+
+    def add_master_admin(
+        self,
+        actor_role: str,
+        display_name: str,
+        email: str = "",
+        title: str = "Chosen Master Admin — Service Provider Team",
+    ) -> Dict[str, Any]:
+        """Exclusively allows MASTER_OWNER to choose/appoint a new MASTER_ADMIN."""
+        self.assert_master_owner(actor_role)
+        clean_name = display_name.strip()
+        if not clean_name:
+            raise ValueError("Master Admin display_name is required.")
+        gov = self._ensure_state()
+        mid = f"madm-{str(uuid.uuid4())[:6]}"
+        pid = f"sp-{str(uuid.uuid4())[:6]}"
+        now = iso_now()
+        clean_title = title.strip() or "Chosen Master Admin — Service Provider Team"
+        record = {
+            "master_admin_id": mid,
+            "provider_id": pid,
+            "display_name": clean_name,
+            "email": email.strip().lower(),
+            "title": clean_title,
+            "role": "MASTER_ADMIN",
+            "status": "ACTIVE",
+            "appointed_by": "MASTER_OWNER",
+            "appointed_at": now,
+            "updated_at": now,
+        }
+        gov["master_admins"][mid] = record
+        gov["service_provider_team"][pid] = {
+            "provider_id": pid,
+            "display_name": clean_name,
+            "title": clean_title,
+            "is_master_owner": False,
+            "status": "ACTIVE",
+            "added_at": now,
+        }
+        self._log_platform_event(
+            actor_role,
+            "MASTER_ADMIN_CHOSEN",
+            f"Master Owner chose {clean_name} as MASTER_ADMIN ({clean_title}).",
+        )
+        return copy.deepcopy(record)
+
+    def update_master_admin_status(
+        self,
+        actor_role: str,
+        master_admin_id: str,
+        status: str,
+    ) -> Dict[str, Any]:
+        """Exclusively allows MASTER_OWNER to suspend or reactivate a chosen MASTER_ADMIN."""
+        self.assert_immutable_master_owner(master_admin_id, actor_role, f"change status to {status} for")
+        self.assert_master_owner(actor_role)
+        norm_status = status.strip().upper()
+        if norm_status not in {"ACTIVE", "SUSPENDED"}:
+            raise ValueError("status must be 'ACTIVE' or 'SUSPENDED'.")
+        gov = self._ensure_state()
+        ma = gov["master_admins"].get(master_admin_id)
+        if not ma:
+            raise TenantIsolationError(f"Chosen Master Admin '{master_admin_id}' not found.")
+        ma["status"] = norm_status
+        ma["updated_at"] = iso_now()
+        pid = ma.get("provider_id")
+        if pid and pid in gov["service_provider_team"]:
+            gov["service_provider_team"][pid]["status"] = norm_status
+        self._log_platform_event(
+            actor_role,
+            f"MASTER_ADMIN_{norm_status}",
+            f"Master Owner set chosen MASTER_ADMIN {ma['display_name']} status to {norm_status}.",
+        )
+        return copy.deepcopy(ma)
+
+    def remove_master_admin(self, actor_role: str, master_admin_id: str) -> Dict[str, Any]:
+        """Exclusively allows MASTER_OWNER to remove a chosen MASTER_ADMIN."""
+        self.assert_immutable_master_owner(master_admin_id, actor_role, "remove")
+        self.assert_master_owner(actor_role)
+        gov = self._ensure_state()
+        ma = gov["master_admins"].pop(master_admin_id, None)
+        if not ma:
+            raise TenantIsolationError(f"Chosen Master Admin '{master_admin_id}' not found.")
+        pid = ma.get("provider_id")
+        if pid:
+            gov["service_provider_team"].pop(pid, None)
+            for grant in gov["org_service_provider_grants"].values():
+                if grant.get("provider_id") == pid and grant.get("status") == "ACTIVE":
+                    grant["status"] = "REVOKED"
+                    grant["revoked_at"] = iso_now()
+        self._log_platform_event(
+            actor_role,
+            "MASTER_ADMIN_REMOVED",
+            f"Master Owner removed chosen MASTER_ADMIN {ma['display_name']}.",
+        )
+        return {"removed": True, "master_admin_id": master_admin_id, "display_name": ma["display_name"]}
 
     def add_platform_admin(
         self,
@@ -559,7 +759,7 @@ class GovernanceEngine:
         share_email_with_owner: bool = False,
         share_contact_with_owner: bool = False,
     ) -> Dict[str, Any]:
-        self.assert_master_owner(actor_role)
+        self.assert_master_level(actor_role)
         norm_type = admin_type.strip().upper()
         if norm_type not in PLATFORM_ADMIN_TYPES:
             raise ValueError(f"admin_type must be one of {sorted(PLATFORM_ADMIN_TYPES)}.")
@@ -587,6 +787,7 @@ class GovernanceEngine:
             "share_email_with_owner": bool(share_email_with_owner),
             "share_contact_with_owner": bool(share_contact_with_owner),
             "keep_address_private": True,
+            "appointed_by": actor_role,
             "appointed_at": now,
             "updated_at": now,
         }
@@ -594,7 +795,7 @@ class GovernanceEngine:
         self._log_platform_event(
             actor_role,
             "PLATFORM_ADMIN_APPOINTED",
-            f"Appointed {clean_name} as {norm_type} (Affiliation: {org_name}).",
+            f"{actor_role} appointed {clean_name} as {norm_type} (Affiliation: {org_name}).",
         )
         return self.sanitize_admin_for_master_owner(record)
 
@@ -605,11 +806,15 @@ class GovernanceEngine:
         status: str,
     ) -> Dict[str, Any]:
         self.assert_immutable_master_owner(admin_id, actor_role, f"change status to {status} for")
-        self.assert_master_owner(actor_role)
+        gov = self._ensure_state()
+        if admin_id in gov["master_admins"]:
+            raise PermissionDeniedError(
+                "Hierarchy Violation: Chosen Master Admins can only be modified by the MASTER_OWNER via Master Admin controls."
+            )
+        self.assert_master_level(actor_role)
         norm_status = status.strip().upper()
         if norm_status not in {"ACTIVE", "SUSPENDED"}:
             raise ValueError("status must be 'ACTIVE' or 'SUSPENDED'.")
-        gov = self._ensure_state()
         admin = gov["platform_admins"].get(admin_id)
         if not admin:
             raise TenantIsolationError(f"Platform administrator '{admin_id}' not found.")
@@ -618,21 +823,25 @@ class GovernanceEngine:
         self._log_platform_event(
             actor_role,
             f"PLATFORM_ADMIN_{norm_status}",
-            f"Set {admin['display_name']} ({admin['admin_type']}) status to {norm_status}.",
+            f"{actor_role} set {admin['display_name']} ({admin['admin_type']}) status to {norm_status}.",
         )
         return self.sanitize_admin_for_master_owner(admin)
 
     def remove_platform_admin(self, actor_role: str, admin_id: str) -> Dict[str, Any]:
         self.assert_immutable_master_owner(admin_id, actor_role, "remove")
-        self.assert_master_owner(actor_role)
         gov = self._ensure_state()
+        if admin_id in gov["master_admins"]:
+            raise PermissionDeniedError(
+                "Hierarchy Violation: Chosen Master Admins can only be removed by the MASTER_OWNER."
+            )
+        self.assert_master_level(actor_role)
         admin = gov["platform_admins"].pop(admin_id, None)
         if not admin:
             raise TenantIsolationError(f"Platform administrator '{admin_id}' not found.")
         self._log_platform_event(
             actor_role,
             "PLATFORM_ADMIN_REMOVED",
-            f"Removed {admin['display_name']} ({admin['admin_type']}, Affiliation: {admin['org_name']}).",
+            f"{actor_role} removed {admin['display_name']} ({admin['admin_type']}, Affiliation: {admin['org_name']}).",
         )
         return {"removed": True, "admin_id": admin_id, "display_name": admin["display_name"]}
 

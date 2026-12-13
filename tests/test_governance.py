@@ -54,12 +54,84 @@ class TestMasterOwnerAndOrgGovernance(unittest.TestCase):
         removed = self.gov.remove_platform_admin("MASTER_OWNER", created["admin_id"])
         self.assertTrue(removed["removed"])
 
-    def test_non_master_owner_blocked_from_platform_admin_management(self) -> None:
-        for role in ("MASTER_ADMIN", "PLATFORM_ADMIN", "ON_PREM_ADMIN", "CENTRAL_ADMIN", "FACILITY_MANAGER", "INSTRUCTOR"):
+    def test_non_master_roles_blocked_from_admin_management(self) -> None:
+        # MASTER_ADMIN cannot access Master Owner Dashboard or choose/remove Master Admins
+        with self.assertRaises(PermissionDeniedError):
+            self.gov.get_master_owner_dashboard("MASTER_ADMIN")
+        with self.assertRaises(PermissionDeniedError):
+            self.gov.add_master_admin("MASTER_ADMIN", "Unauthorized Peer")
+
+        # All roles below MASTER_ADMIN are blocked from Personal Admin Control and all admin CRUD
+        for role in ("PLATFORM_ADMIN", "ON_PREM_ADMIN", "CENTRAL_ADMIN", "FACILITY_MANAGER", "INSTRUCTOR", "STANDARD_USER"):
             with self.assertRaises(PermissionDeniedError):
                 self.gov.get_master_owner_dashboard(role)
             with self.assertRaises(PermissionDeniedError):
+                self.gov.get_personal_admin_control(role)
+            with self.assertRaises(PermissionDeniedError):
+                self.gov.add_master_admin(role, "Unauthorized Master")
+            with self.assertRaises(PermissionDeniedError):
                 self.gov.add_platform_admin(role, "Unauthorized", "PLATFORM_ADMIN", "horizon-univ")
+
+    def test_personal_admin_control_and_master_admin_hierarchy(self) -> None:
+        # Tier 0: Master Owner Personal Admin Control
+        owner_ctrl = self.gov.get_personal_admin_control("MASTER_OWNER")
+        self.assertEqual(owner_ctrl["command_tier"], "TIER_0_MASTER_OWNER")
+        self.assertTrue(owner_ctrl["capabilities"]["can_choose_or_remove_master_admins"])
+        self.assertTrue(owner_ctrl["capabilities"]["can_manage_lower_admins"])
+
+        # Master Owner chooses, suspends, reactivates, and removes a Master Admin
+        chosen = self.gov.add_master_admin(
+            "MASTER_OWNER", "Devansh Patel", "devansh@omnispace.io", "Lead Master Admin"
+        )
+        self.assertEqual(chosen["role"], "MASTER_ADMIN")
+        self.assertEqual(chosen["status"], "ACTIVE")
+        self.assertIn(chosen["provider_id"], self.store.governance_state["service_provider_team"])
+
+        susp_ma = self.gov.update_master_admin_status("MASTER_OWNER", chosen["master_admin_id"], "SUSPENDED")
+        self.assertEqual(susp_ma["status"], "SUSPENDED")
+        self.assertEqual(
+            self.store.governance_state["service_provider_team"][chosen["provider_id"]]["status"], "SUSPENDED"
+        )
+
+        react_ma = self.gov.update_master_admin_status("MASTER_OWNER", chosen["master_admin_id"], "ACTIVE")
+        self.assertEqual(react_ma["status"], "ACTIVE")
+
+        # Tier 1: Chosen Master Admin Personal Admin Control
+        ma_ctrl = self.gov.get_personal_admin_control("MASTER_ADMIN")
+        self.assertEqual(ma_ctrl["command_tier"], "TIER_1_MASTER_ADMIN")
+        self.assertFalse(ma_ctrl["capabilities"]["can_choose_or_remove_master_admins"])
+        self.assertTrue(ma_ctrl["capabilities"]["can_manage_lower_admins"])
+
+        # Master Admin CANNOT touch Master Owner or peer Master Admins
+        with self.assertRaises(PermissionDeniedError):
+            self.gov.attempt_modify_master_owner("MASTER_ADMIN", "remove")
+        with self.assertRaises(PermissionDeniedError):
+            self.gov.update_master_admin_status("MASTER_ADMIN", chosen["master_admin_id"], "SUSPENDED")
+        with self.assertRaises(PermissionDeniedError):
+            self.gov.remove_master_admin("MASTER_ADMIN", chosen["master_admin_id"])
+        with self.assertRaises(PermissionDeniedError):
+            self.gov.remove_platform_admin("MASTER_ADMIN", chosen["master_admin_id"])
+
+        # Master Admin CAN appoint, suspend, reactivate, and remove admins below them
+        lower = self.gov.add_platform_admin(
+            actor_role="MASTER_ADMIN",
+            display_name="Riya Shah",
+            admin_type="ON_PREM_ADMIN",
+            org_id="apex-coaching",
+            deployment_scope="Edge Node West",
+        )
+        self.assertEqual(lower["admin_type"], "ON_PREM_ADMIN")
+        lower_susp = self.gov.update_platform_admin_status("MASTER_ADMIN", lower["admin_id"], "SUSPENDED")
+        self.assertEqual(lower_susp["status"], "SUSPENDED")
+        lower_act = self.gov.update_platform_admin_status("MASTER_ADMIN", lower["admin_id"], "ACTIVE")
+        self.assertEqual(lower_act["status"], "ACTIVE")
+        lower_rem = self.gov.remove_platform_admin("MASTER_ADMIN", lower["admin_id"])
+        self.assertTrue(lower_rem["removed"])
+
+        # Master Owner removes chosen Master Admin -> also synced out of service_provider_team
+        rem_ma = self.gov.remove_master_admin("MASTER_OWNER", chosen["master_admin_id"])
+        self.assertTrue(rem_ma["removed"])
+        self.assertNotIn(chosen["provider_id"], self.store.governance_state["service_provider_team"])
 
     def test_admin_voluntary_contact_sharing_and_permanent_address_privacy(self) -> None:
         # Master Owner cannot read or overwrite admin self-privacy profile

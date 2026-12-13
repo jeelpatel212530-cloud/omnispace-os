@@ -1454,14 +1454,16 @@ async function loadAuthSession() {
       state.role = state.authUser.role;
       const tenantSel = document.getElementById("tenantSelect");
       const roleSel = document.getElementById("roleSelect");
+      const canSwitch = ["CENTRAL_ADMIN", "MASTER_OWNER"].includes(state.authUser.role);
       if (tenantSel) {
         tenantSel.value = state.tenantId;
-        tenantSel.disabled = state.authUser.role !== "CENTRAL_ADMIN";
+        tenantSel.disabled = !canSwitch;
       }
       if (roleSel) {
         roleSel.value = state.role;
-        roleSel.disabled = state.authUser.role !== "CENTRAL_ADMIN";
+        roleSel.disabled = !canSwitch;
       }
+      renderTopbarRoleBadge();
     }
   } catch (_err) {
     // Non-blocking fallback to demo mode
@@ -1492,7 +1494,7 @@ function renderAuthControls(me) {
     if (visWrap && visToggle) {
       visWrap.classList.remove("hidden");
       visToggle.checked = u.show_role_publicly !== false;
-      const shortLabel = { CENTRAL_ADMIN: "Admin", FACILITY_MANAGER: "Facility Manager", INSTRUCTOR: "Teacher", STANDARD_USER: "Member" }[u.role] || u.role;
+      const shortLabel = { MASTER_OWNER: "Shadow Wolf (Master Owner)", MASTER_ADMIN: "Master Admin", CENTRAL_ADMIN: "Admin", FACILITY_MANAGER: "Facility Manager", INSTRUCTOR: "Teacher", STANDARD_USER: "Member" }[u.role] || u.role;
       if (roleText) roleText.textContent = shortLabel;
       visToggle.onchange = async (e) => {
         try {
@@ -1584,6 +1586,108 @@ window.updateMemberRole = async (email, newRole) => {
 // ------------------------------------------------------------------
 // Master Owner & Organisation Admin Governance (3-Tier RBAC UI)
 // ------------------------------------------------------------------
+function updatePersonalControlTopbarBtn() {
+  const btn = document.getElementById("btnOpenPersonalControl");
+  if (!btn) return;
+  const isMaster = ["MASTER_OWNER", "MASTER_ADMIN"].includes(state.role);
+  btn.classList.toggle("hidden", !isMaster);
+  btn.classList.toggle("is-master-admin", state.role === "MASTER_ADMIN");
+  if (isMaster) {
+    const b = state.roleBadges[state.role] || {};
+    const icon = b.logo_url ? `<img class="role-badge-icon" src="${escapeSvg(b.logo_url)}" alt="" />` : "";
+    const label = state.role === "MASTER_OWNER" ? "Personal Admin Control" : "Master Admin Control";
+    btn.innerHTML = `${icon}<span>${label}</span>`;
+  }
+}
+
+async function loadPersonalAdminControl() {
+  const sec = document.getElementById("govPersonalControlSection");
+  if (!sec) return;
+  if (!["MASTER_OWNER", "MASTER_ADMIN"].includes(state.role)) {
+    sec.classList.add("hidden");
+    return;
+  }
+  sec.classList.remove("hidden");
+  try {
+    const data = await api(`/api/v1/governance/personal-control?role=${encodeURIComponent(state.role)}`);
+    const isOwner = state.role === "MASTER_OWNER";
+    const avatar = document.getElementById("personalControlAvatar");
+    const title = document.getElementById("personalControlTitle");
+    const sub = document.getElementById("personalControlSubtitle");
+    const tierBadge = document.getElementById("personalControlTierBadge");
+    const maHint = document.getElementById("personalMasterAdminsHint");
+    const maScopeBadge = document.getElementById("personalMasterAdminsScopeBadge");
+    const maList = document.getElementById("personalMasterAdminList");
+    const maForm = document.getElementById("personalAddMasterAdminForm");
+    const maGuard = document.getElementById("personalMasterAdminGuardBox");
+    const lowerList = document.getElementById("personalLowerAdminList");
+
+    if (avatar && data.badge && data.badge.logo_url) avatar.src = data.badge.logo_url;
+    if (title) title.textContent = data.console_title || "Personal Admin Control";
+    if (sub) {
+      sub.textContent = isOwner
+        ? "You are the immutable Master Owner (Shadow Wolf). Choose, suspend, or remove Master Admins and manage all admins below you. No Master Admin can touch you."
+        : "You are a chosen Master Admin. You can appoint, suspend, or remove Platform & On-Prem Admins below you, but you cannot touch the Master Owner or peer Master Admins.";
+    }
+    if (tierBadge) {
+      tierBadge.textContent = isOwner ? "TIER 0 • IMMUTABLE MASTER OWNER" : "TIER 1 • CHOSEN MASTER ADMIN";
+      tierBadge.className = isOwner ? "badge AVAILABLE" : "badge OCCUPIED";
+    }
+    if (maHint) {
+      maHint.textContent = isOwner
+        ? "Exclusively choose, suspend, reactivate, or remove Master Admins."
+        : "Read-only roster. Only Master Owner can add, suspend, or remove Master Admins.";
+    }
+    if (maScopeBadge) {
+      maScopeBadge.textContent = isOwner ? "Owner Exclusive Control" : "Read-Only (Owner Only)";
+      maScopeBadge.className = isOwner ? "badge AVAILABLE" : "badge WARNING";
+    }
+    if (maForm) maForm.classList.toggle("hidden", !isOwner);
+    if (maGuard) maGuard.classList.toggle("hidden", isOwner);
+
+    if (maList) {
+      maList.innerHTML = (data.master_admins || []).map((m) => `
+        <div class="item-row" style="align-items:flex-start">
+          <div>
+            <strong>${escapeSvg(m.display_name)}</strong>
+            <span style="margin-left:6px">${formatRoleBadge("MASTER_ADMIN")}</span>
+            <span class="badge ${m.status === "ACTIVE" ? "AVAILABLE" : "MAINTENANCE_ACTIVE"}" style="margin-left:4px">${escapeSvg(m.status)}</span>
+            <div class="muted" style="font-size:0.74rem;margin-top:3px">${escapeSvg(m.title || "Chosen Master Admin")}${m.email ? ` • ${escapeSvg(m.email)}` : ""}</div>
+          </div>
+          ${isOwner ? `
+          <div style="display:flex;flex-direction:column;gap:5px">
+            <button type="button" class="btn ${m.status === "ACTIVE" ? "" : "secondary"}" style="padding:4px 8px;font-size:0.72rem" onclick="toggleMasterAdminStatus('${m.master_admin_id}', '${m.status === "ACTIVE" ? "SUSPENDED" : "ACTIVE"}')">
+              ${m.status === "ACTIVE" ? "Suspend" : "Reactivate"}
+            </button>
+            <button type="button" class="btn danger" style="padding:4px 8px;font-size:0.72rem" onclick="removeMasterAdminById('${m.master_admin_id}')">Remove</button>
+          </div>` : `<span class="badge WARNING">Protected</span>`}
+        </div>
+      `).join("") || `<div class="muted">No chosen Master Admins yet.</div>`;
+    }
+
+    if (lowerList) {
+      lowerList.innerHTML = (data.lower_admins || []).map((a) => `
+        <div class="item-row" style="align-items:flex-start">
+          <div>
+            <strong>${escapeSvg(a.display_name)}</strong>
+            <span style="margin-left:6px">${formatRoleBadge(a.admin_type)}</span>
+            <span class="badge ${a.status === "ACTIVE" ? "AVAILABLE" : "MAINTENANCE_ACTIVE"}" style="margin-left:4px">${escapeSvg(a.status)}</span>
+            <div class="muted" style="font-size:0.74rem;margin-top:3px">Org: <strong>${escapeSvg(a.org_name)}</strong> • ${escapeSvg(a.deployment_scope)}</div>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:5px">
+            <button type="button" class="btn ${a.status === "ACTIVE" ? "" : "secondary"}" style="padding:4px 8px;font-size:0.72rem" onclick="togglePlatformAdminStatus('${a.admin_id}', '${a.status === "ACTIVE" ? "SUSPENDED" : "ACTIVE"}')">
+              ${a.status === "ACTIVE" ? "Suspend" : "Reactivate"}
+            </button>
+            <button type="button" class="btn danger" style="padding:4px 8px;font-size:0.72rem" onclick="removePlatformAdminById('${a.admin_id}')">Remove</button>
+          </div>
+        </div>
+      `).join("") || `<div class="muted">No Platform / On-Prem Admins registered yet.</div>`;
+    }
+  } catch (err) {
+    toast(err.message, true);
+  }
+}
+
 async function loadGovernanceView() {
   const roleBadge = document.getElementById("govActiveRoleBadge");
   const ownerSec = document.getElementById("govMasterOwnerSection");
@@ -1596,6 +1700,7 @@ async function loadGovernanceView() {
 
   const role = state.role;
   renderTopbarRoleBadge();
+  updatePersonalControlTopbarBtn();
   renderBadgeGalleryAndControls();
   if (roleBadge) {
     roleBadge.innerHTML = `${formatRoleBadge(role)} <span class="muted" style="margin-left:6px;font-size:0.74rem">Org: ${escapeSvg(state.tenantId)}</span>`;
@@ -1606,6 +1711,7 @@ async function loadGovernanceView() {
   adminPrivSec.classList.toggle("hidden", !["PLATFORM_ADMIN", "ON_PREM_ADMIN"].includes(role));
   if (masterAdminActions) masterAdminActions.classList.toggle("hidden", role !== "MASTER_ADMIN");
 
+  await loadPersonalAdminControl();
   if (role === "MASTER_OWNER") {
     await loadMasterOwnerDashboard();
   }
@@ -2105,8 +2211,123 @@ document.getElementById("btnTestLockedBadgeEdit")?.addEventListener("click", asy
   }
 });
 
+// Dedicated Personal Admin Control handlers (Master Owner & Chosen Master Admin)
+document.getElementById("btnOpenPersonalControl")?.addEventListener("click", async () => {
+  switchActiveTab("tab-governance");
+  await loadGovernanceView();
+  const sec = document.getElementById("govPersonalControlSection");
+  if (sec) sec.scrollIntoView({ behavior: "smooth", block: "start" });
+});
+
+window.toggleMasterAdminStatus = async (masterAdminId, newStatus) => {
+  try {
+    const res = await api(`/api/v1/governance/master-admins/${encodeURIComponent(masterAdminId)}/status`, {
+      method: "PATCH",
+      body: JSON.stringify({ role: state.role, status: newStatus }),
+    });
+    showBox("personalMasterAdminOutput", { updated_master_admin: res });
+    toast(`Updated Master Admin ${res.display_name} to ${newStatus}.`);
+    loadGovernanceView();
+  } catch (err) {
+    showBox("personalMasterAdminOutput", { error: err.message });
+    toast(err.message, true);
+  }
+};
+
+window.removeMasterAdminById = async (masterAdminId) => {
+  try {
+    const res = await api(`/api/v1/governance/master-admins/${encodeURIComponent(masterAdminId)}?role=${encodeURIComponent(state.role)}`, {
+      method: "DELETE",
+    });
+    showBox("personalMasterAdminOutput", res);
+    toast(`Removed Master Admin ${res.display_name}.`);
+    loadGovernanceView();
+  } catch (err) {
+    showBox("personalMasterAdminOutput", { error: err.message });
+    toast(err.message, true);
+  }
+};
+
+document.getElementById("personalAddMasterAdminForm")?.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const fd = new FormData(e.target);
+  try {
+    const res = await api("/api/v1/governance/master-admins", {
+      method: "POST",
+      body: JSON.stringify({
+        role: state.role,
+        display_name: fd.get("display_name"),
+        email: fd.get("email") || "",
+        title: fd.get("title") || "Chosen Master Admin — Service Provider Team",
+      }),
+    });
+    showBox("personalMasterAdminOutput", { chosen_master_admin: res });
+    toast(`Chose ${res.display_name} as Master Admin!`);
+    e.target.reset();
+    loadGovernanceView();
+  } catch (err) {
+    showBox("personalMasterAdminOutput", { error: err.message });
+    toast(err.message, true);
+  }
+});
+
+document.getElementById("personalAddLowerAdminForm")?.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const fd = new FormData(e.target);
+  try {
+    const res = await api("/api/v1/governance/platform-admins", {
+      method: "POST",
+      body: JSON.stringify({
+        role: state.role,
+        display_name: fd.get("display_name"),
+        admin_type: fd.get("admin_type"),
+        org_id: fd.get("org_id"),
+        deployment_scope: fd.get("deployment_scope"),
+      }),
+    });
+    showBox("personalLowerAdminOutput", { appointed_admin: res });
+    toast(`Appointed ${res.display_name} (${res.admin_type}) below you.`);
+    e.target.reset();
+    loadGovernanceView();
+  } catch (err) {
+    showBox("personalLowerAdminOutput", { error: err.message });
+    toast(err.message, true);
+  }
+});
+
+document.getElementById("btnPersonalTestDemoteOwner")?.addEventListener("click", async () => {
+  try {
+    await api(`/api/v1/governance/master-owner/guard?role=${encodeURIComponent(state.role)}&action=demote`, { method: "POST" });
+  } catch (err) {
+    showBox("personalMasterAdminOutput", { hierarchy_guard_enforced: true, detail: err.message });
+    toast("Blocked (403): Master Admin cannot touch Master Owner!");
+  }
+});
+
+document.getElementById("btnPersonalTestAddMaster")?.addEventListener("click", async () => {
+  try {
+    await api("/api/v1/governance/master-admins", {
+      method: "POST",
+      body: JSON.stringify({ role: state.role, display_name: "Unauthorized Peer" }),
+    });
+  } catch (err) {
+    showBox("personalMasterAdminOutput", { hierarchy_guard_enforced: true, detail: err.message });
+    toast("Blocked (403): Only Master Owner can choose Master Admins!");
+  }
+});
+
+document.getElementById("btnPersonalTestRemovePeer")?.addEventListener("click", async () => {
+  try {
+    await api(`/api/v1/governance/master-admins/madm-01?role=${encodeURIComponent(state.role)}`, { method: "DELETE" });
+  } catch (err) {
+    showBox("personalMasterAdminOutput", { hierarchy_guard_enforced: true, detail: err.message });
+    toast("Blocked (403): Only Master Owner can remove Master Admins!");
+  }
+});
+
 loadAuthSession().then(async () => {
   await loadRoleBadges();
+  updatePersonalControlTopbarBtn();
   refreshState();
   loadGovernanceView();
 });
