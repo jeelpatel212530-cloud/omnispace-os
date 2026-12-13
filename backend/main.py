@@ -19,7 +19,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -61,6 +61,11 @@ from backend.engines import (
     SpaceHoardingBroker,
     TelemetryAndGhostRoomEngine,
 )
+from backend.connectors import (
+    CalendarICSConnector,
+    QRPlaqueRenderer,
+    WiFiSNMPCollector,
+)
 
 # Initialize unified store with Double-Safety Persistence (Neon PostgreSQL + SQLite fallback)
 store = OmniSpaceStore()
@@ -84,6 +89,9 @@ copilot_agent = AICopilotAgent(
     hoarding_engine, right_sizing_engine, bms_engine,
 )
 phase6_engine = Phase6DeploymentAndAuditEngine(store, rbac)
+calendar_connector = CalendarICSConnector(store, rbac)
+qr_plaque_renderer = QRPlaqueRenderer(store)
+wifi_snmp_collector = WiFiSNMPCollector(store, rbac)
 
 app = FastAPI(
     title="OmniSpace Institutional Operating System (6-Phase Unified Web App)",
@@ -239,6 +247,30 @@ class MigrationReq(BaseModel):
     target_tier: str = "BYOC"
 
 
+class ICSImportReq(BaseModel):
+    tenant_id: str
+    role: str
+    ics_text: Optional[str] = None
+    ics_url: Optional[str] = None
+    source_label: str = "google_calendar_ics"
+    default_priority: int = 50
+
+
+class APMappingReq(BaseModel):
+    tenant_id: str
+    role: str
+    ap_id: str
+    space_id: str
+
+
+class PilotSpotCheckReq(BaseModel):
+    tenant_id: str
+    role: str
+    space_id: str
+    manual_spot_check_empty: bool
+    wasted_hours_recovered: float = 1.5
+
+
 # ------------------------------------------------------------------
 # Frontend Entry & Health
 # ------------------------------------------------------------------
@@ -264,6 +296,12 @@ def health(request: Request) -> Dict[str, Any]:
         "persistence": persistence.status(),
         "auth": auth_manager.status_summary(str(request.base_url)),
         "ai_copilot": copilot_agent.gemini_status(),
+        "connectors": {
+            "calendar_ics": True,
+            "qr_plaques_svg_png": True,
+            "wifi_snmp_collector": True,
+            "connector_key_required": bool(os.getenv("CONNECTOR_API_KEY", "").strip()),
+        },
     }
 
 
@@ -697,6 +735,124 @@ def migration_snapshot(req: MigrationReq, request: Request) -> Dict[str, Any]:
 def pilot_audit_report(tenant_id: str = Query("horizon-univ")) -> Dict[str, Any]:
     try:
         return phase6_engine.generate_pilot_audit_report(tenant_id)
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.post("/api/v1/pilot/spot-check")
+def log_pilot_spot_check(req: PilotSpotCheckReq, request: Request) -> Dict[str, Any]:
+    try:
+        tenant_id, role = _resolve_actor(request, req.tenant_id, req.role)
+        return wifi_snmp_collector.record_pilot_spot_check(
+            tenant_id, role, req.space_id, req.manual_spot_check_empty, req.wasted_hours_recovered,
+        )
+    except Exception as exc:
+        _handle_err(exc)
+
+
+# ------------------------------------------------------------------
+# Stage 4 Endpoints: Google Calendar/ICS Sync, Printable QR Plaques, SNMP/Wi-Fi
+# ------------------------------------------------------------------
+@app.post("/api/v1/connectors/calendar/ics-import")
+def import_calendar_ics(req: ICSImportReq, request: Request) -> Dict[str, Any]:
+    try:
+        tenant_id, role = _resolve_actor(request, req.tenant_id, req.role)
+        raw_ics = (req.ics_text or "").strip()
+        if not raw_ics and req.ics_url:
+            raw_ics = calendar_connector.fetch_ics_url(req.ics_url)
+        if not raw_ics:
+            raise ValueError("Provide either 'ics_text' or 'ics_url'.")
+        return calendar_connector.import_ics(
+            tenant_id, role, raw_ics, source_label=req.source_label, default_priority=req.default_priority,
+        )
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.get("/api/v1/connectors/calendar/export.ics")
+def export_calendar_ics(tenant_id: str = Query("horizon-univ")) -> Response:
+    try:
+        ics_data = calendar_connector.export_tenant_ics(tenant_id)
+        return Response(
+            content=ics_data,
+            media_type="text/calendar; charset=utf-8",
+            headers={"Content-Disposition": f'attachment; filename="omnispace-{tenant_id}.ics"'},
+        )
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.get("/api/v1/connectors/qr-plaque/{space_id}.svg")
+def get_qr_plaque_svg(space_id: str, request: Request, tenant_id: str = Query("horizon-univ")) -> Response:
+    try:
+        svg = qr_plaque_renderer.render_door_plaque_svg(tenant_id, space_id, str(request.base_url))
+        return Response(content=svg, media_type="image/svg+xml; charset=utf-8")
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.get("/api/v1/connectors/qr-plaque/{space_id}.png")
+def get_qr_plaque_png(space_id: str, request: Request, tenant_id: str = Query("horizon-univ")) -> Response:
+    try:
+        png = qr_plaque_renderer.render_door_plaque_png(tenant_id, space_id, str(request.base_url))
+        return Response(
+            content=png,
+            media_type="image/png",
+            headers={"Content-Disposition": f'inline; filename="omnispace-{space_id}-qr.png"'},
+        )
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.get("/api/v1/connectors/qr-plaques/sheet.html")
+def get_qr_plaques_sheet(
+    request: Request,
+    tenant_id: str = Query("horizon-univ"),
+    building_id: Optional[str] = Query(None),
+) -> HTMLResponse:
+    try:
+        doc = qr_plaque_renderer.render_block_plaques_html(tenant_id, str(request.base_url), building_id)
+        return HTMLResponse(content=doc)
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.get("/api/v1/connectors/wifi-snmp/mappings")
+def list_wifi_snmp_mappings(tenant_id: str = Query("horizon-univ")) -> Dict[str, Any]:
+    try:
+        return {"tenant_id": tenant_id, "mappings": wifi_snmp_collector.list_ap_mappings(tenant_id)}
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.post("/api/v1/connectors/wifi-snmp/mappings")
+def upsert_wifi_snmp_mapping(req: APMappingReq, request: Request) -> Dict[str, Any]:
+    try:
+        tenant_id, role = _resolve_actor(request, req.tenant_id, req.role)
+        return wifi_snmp_collector.upsert_ap_mapping(tenant_id, role, req.ap_id, req.space_id)
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.post("/api/v1/connectors/wifi-snmp/ingest")
+def ingest_wifi_snmp(payload: Dict[str, Any], request: Request, tenant_id: str = Query("horizon-univ")) -> Dict[str, Any]:
+    try:
+        return wifi_snmp_collector.ingest_ap_readings(
+            tenant_id, payload, connector_key=request.headers.get("x-connector-key"),
+        )
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.get("/api/v1/connectors/wifi-snmp/collector-script")
+def download_snmp_collector_script(request: Request, tenant_id: str = Query("horizon-univ")) -> PlainTextResponse:
+    try:
+        script = wifi_snmp_collector.generate_collector_script(tenant_id, str(request.base_url))
+        return PlainTextResponse(
+            content=script,
+            media_type="text/x-python; charset=utf-8",
+            headers={"Content-Disposition": f'attachment; filename="omnispace_snmp_collector_{tenant_id}.py"'},
+        )
     except Exception as exc:
         _handle_err(exc)
 

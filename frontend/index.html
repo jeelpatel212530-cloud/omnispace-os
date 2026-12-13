@@ -200,6 +200,52 @@ HIST-50,OLD-999,Wed 11:00,30,Neha Joshi,neha@univ.edu,9000011111,Unmapped legacy
           <pre id="webhookOutput" class="output-box hidden"></pre>
         </div>
       </div>
+
+      <div class="grid-2 mt">
+        <div class="card">
+          <h2>Google Calendar / ICS Timetable Sync</h2>
+          <p class="muted">Import a Google Calendar / Registrar <code>.ics</code> feed (or paste raw ICS). Strips <code>ORGANIZER</code>/<code>ATTENDEE</code> PII and maps room codes automatically.</p>
+          <label style="display:block;font-size:0.8rem;margin-bottom:8px">Live ICS URL (optional)
+            <input id="icsUrlInput" placeholder="https://calendar.google.com/calendar/ical/.../basic.ics" style="width:100%;margin-top:4px" />
+          </label>
+          <textarea id="icsTextInput" rows="6" class="code-area">BEGIN:VCALENDAR
+VERSION:2.0
+BEGIN:VEVENT
+UID:pilot-cs410-2026@horizon.edu
+DTSTART:20261214T090000Z
+DTEND:20261214T110000Z
+SUMMARY:CS-410 Distributed Systems (Prof. prof@horizon.edu)
+LOCATION:East Block - SH-201
+ORGANIZER;CN=Dr. Sharma:mailto:sharma@horizon.edu
+ATTENDEE:mailto:student1@horizon.edu
+END:VEVENT
+END:VCALENDAR</textarea>
+          <div class="inline-actions mt">
+            <button class="btn primary" id="btnImportIcs">Sync .ICS Timetable</button>
+            <button class="btn secondary" id="btnExportIcs">Export .ICS Feed</button>
+          </div>
+          <pre id="icsOutput" class="output-box hidden"></pre>
+        </div>
+
+        <div class="card">
+          <h2>SNMP / Wi-Fi AP Collector &amp; Printable QR Plaques</h2>
+          <p class="muted">Batch-ingest integer-only AP client counts (Cisco/Aruba/UniFi) or print real scannable SVG/PNG QR door plaques for a 2-week single-block shadow pilot.</p>
+          <textarea id="snmpBatchJson" rows="6" class="code-area">{
+  "readings": [
+    {"ap_id": "AP-EAST-LH204", "bsnAPIfLoadNumOfClients": 94},
+    {"ap_id": "AP-EAST-SH201", "num_sta": 18},
+    {"ap_id": "AP-EAST-SH202", "client_count": 0}
+  ]
+}</textarea>
+          <div class="inline-actions mt">
+            <button class="btn primary" id="btnSendSnmpBatch">Ingest AP Batch</button>
+            <button class="btn danger" id="btnSendSnmpMac">Test MAC Rejection (422)</button>
+            <button class="btn" id="btnDownloadSnmpScript">Download LAN Collector (.py)</button>
+            <button class="btn secondary" id="btnOpenQrSheet">Print Block QR Plaques</button>
+          </div>
+          <pre id="snmpOutput" class="output-box hidden"></pre>
+        </div>
+      </div>
     </section>
 
     <!-- TAB 4: ASSETS, WORK ORDERS & STUDENT ROUTING (PHASE 4) -->
@@ -346,7 +392,7 @@ HIST-50,OLD-999,Wed 11:00,30,Neha Joshi,neha@univ.edu,9000011111,Unmapped legacy
     </div>
   </div>
 
-  <script src="/static/app.js?v=4"></script>
-  <script src="/static/e2e_modal.js?v=4"></script>
+  <script src="/static/app.js?v=5"></script>
+  <script src="/static/e2e_modal.js?v=5"></script>
 </body>
 </html>

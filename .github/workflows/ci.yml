@@ -1,0 +1,49 @@
+name: OmniSpace CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  verify:
+    name: Python Tests & JS Syntax Check
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Python syntax check (py_compile)
+        run: python -m py_compile backend/*.py tests/*.py
+
+      - name: Run all Python unit tests
+        run: python -m unittest discover -s tests -p "test_*.py" -v
+
+      - name: Verify FastAPI application import
+        run: |
+          python -c "from backend.main import app; assert app.title; print('FastAPI app OK:', app.title, '| Routes:', len(app.routes))"
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Frontend JavaScript syntax check
+        run: |
+          node --check frontend/app.js
+          node --check frontend/e2e_modal.js
+          echo "All frontend JS files passed syntax check."

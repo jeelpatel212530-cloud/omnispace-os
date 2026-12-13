@@ -202,6 +202,7 @@ async function loadRoomInspector(spaceId) {
   const sp = state.data.spaces.find((s) => s.space_id === spaceId);
   if (!sp) return;
   const qr = await api(`/api/v1/telemetry/qr/${spaceId}?tenant_id=${state.tenantId}`).catch(() => null);
+  const q = `tenant_id=${encodeURIComponent(state.tenantId)}`;
   document.getElementById("roomInspector").innerHTML = `
     <div style="display:flex;justify-content:space-between;align-items:center">
       <strong>${sp.code} — ${sp.name}</strong>
@@ -215,6 +216,11 @@ async function loadRoomInspector(spaceId) {
       <button class="btn secondary" onclick="qrAct('${sp.space_id}', 'CHECK_IN')">QR Check-In</button>
       <button class="btn" onclick="qrAct('${sp.space_id}', 'EARLY_RELEASE', 'FINISHED_EARLY')">End Session &amp; Release</button>
       <button class="btn danger" onclick="qrAct('${sp.space_id}', 'EARLY_RELEASE', 'EQUIPMENT_FAULT')">Release (EQUIPMENT_FAULT)</button>
+    </div>
+    <div class="inline-actions" style="margin-top:8px">
+      <a class="btn" style="text-decoration:none" target="_blank" href="/api/v1/connectors/qr-plaque/${sp.space_id}.svg?${q}">Print Door Plaque (SVG)</a>
+      <a class="btn" style="text-decoration:none" target="_blank" href="/api/v1/connectors/qr-plaque/${sp.space_id}.png?${q}">Download QR (PNG)</a>
+      <a class="btn secondary" style="text-decoration:none" target="_blank" href="/api/v1/connectors/qr-plaques/sheet.html?${q}&building_id=${encodeURIComponent(sp.building_id)}">Block Print Sheet</a>
     </div>
   `;
 }
@@ -414,6 +420,58 @@ document.getElementById("btnSendPiiWebhook").addEventListener("click", async () 
   }
 });
 
+// Stage 4 Pilot Connector actions (Calendar/ICS, SNMP/Wi-Fi, Printable QR Plaques)
+document.getElementById("btnImportIcs").addEventListener("click", async () => {
+  try {
+    const icsUrl = document.getElementById("icsUrlInput").value.trim();
+    const icsText = document.getElementById("icsTextInput").value.trim();
+    const res = await api("/api/v1/connectors/calendar/ics-import", {
+      method: "POST",
+      body: JSON.stringify({
+        tenant_id: state.tenantId,
+        role: state.role,
+        ics_url: icsUrl || null,
+        ics_text: icsUrl ? null : icsText,
+      }),
+    });
+    showBox("icsOutput", res);
+    toast(`ICS synced: ${res.imported} imported, ${res.updated} updated (${res.pii_properties_dropped} PII lines stripped).`);
+    refreshState();
+  } catch (err) { showBox("icsOutput", err.message); toast(err.message, true); }
+});
+document.getElementById("btnExportIcs").addEventListener("click", () => {
+  window.open(`/api/v1/connectors/calendar/export.ics?tenant_id=${encodeURIComponent(state.tenantId)}`, "_blank");
+});
+document.getElementById("btnSendSnmpBatch").addEventListener("click", async () => {
+  try {
+    const payload = JSON.parse(document.getElementById("snmpBatchJson").value);
+    const res = await api(`/api/v1/connectors/wifi-snmp/ingest?tenant_id=${encodeURIComponent(state.tenantId)}`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+    showBox("snmpOutput", res);
+    toast(`SNMP/Wi-Fi batch updated ${res.rooms_updated} room(s) (Zero-PII verified).`);
+    refreshState();
+  } catch (err) { showBox("snmpOutput", err.message); toast(err.message, true); }
+});
+document.getElementById("btnSendSnmpMac").addEventListener("click", async () => {
+  try {
+    await api(`/api/v1/connectors/wifi-snmp/ingest?tenant_id=${encodeURIComponent(state.tenantId)}`, {
+      method: "POST",
+      body: JSON.stringify({ readings: [{ ap_id: "AP-EAST-SH201", client_count: 5, client_mac: "AA:BB:CC:DD:EE:FF" }] }),
+    });
+  } catch (err) {
+    showBox("snmpOutput", { expected_zero_pii_rejection: err.message });
+    toast("Zero-PII policy blocked MAC address in SNMP payload (HTTP 422)!");
+  }
+});
+document.getElementById("btnDownloadSnmpScript").addEventListener("click", () => {
+  window.open(`/api/v1/connectors/wifi-snmp/collector-script?tenant_id=${encodeURIComponent(state.tenantId)}`, "_blank");
+});
+document.getElementById("btnOpenQrSheet").addEventListener("click", () => {
+  window.open(`/api/v1/connectors/qr-plaques/sheet.html?tenant_id=${encodeURIComponent(state.tenantId)}`, "_blank");
+});
+
 // Phase 4 actions
 document.getElementById("btnRuntimeTick").addEventListener("click", async () => {
   const res = await api(`/api/v1/assets/runtime-tick?tenant_id=${state.tenantId}&hours=25`, { method: "POST" });
@@ -542,6 +600,10 @@ async function loadAuthSession() {
   } else if (params.get("auth_error")) {
     toast(`Sign-in error: ${params.get("auth_error")}`, true);
     window.history.replaceState({}, "", "/");
+  } else if (params.get("qr_room")) {
+    if (params.get("tenant")) state.tenantId = params.get("tenant");
+    state.selectedSpaceId = params.get("qr_room");
+    toast(`Loaded room from QR Door Plaque (${state.selectedSpaceId}).`);
   }
 
   try {
