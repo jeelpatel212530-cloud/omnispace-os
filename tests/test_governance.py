@@ -342,5 +342,122 @@ class TestMasterOwnerAndOrgGovernance(unittest.TestCase):
         self.assertEqual(reset_wolf["emblem_name"], "Shadow Wolf")
 
 
+    def test_custom_roles_crud_duplicate_deactivate_preview_and_assignment(self) -> None:
+        before_platform_audit_len = len(self.gov.get_master_owner_dashboard("MASTER_OWNER")["platform_audit_log"])
+
+        dash = self.gov.get_org_custom_roles_dashboard("CENTRAL_ADMIN", "horizon-univ", "horizon-univ")
+        self.assertTrue(dash["master_owner_blocked"])
+        self.assertTrue(dash["allow_multiple_custom_roles"])
+        self.assertGreaterEqual(len(dash["permission_catalog"]), 14)
+        self.assertTrue(any(r["name"] == "Class Representative (CR)" for r in dash["roles"]))
+
+        # Create custom role (ACR) with granular Allow/Deny permissions
+        acr = self.gov.create_org_custom_role(
+            actor_role="CENTRAL_ADMIN",
+            actor_tenant_id="horizon-univ",
+            target_tenant_id="horizon-univ",
+            name="Assistant Class Representative (ACR)",
+            description="Assists CR for Section B only.",
+            scope_label="CS-2026 Section B",
+            permissions={
+                "view_specific_info": "ALLOW",
+                "manage_attendance": "ALLOW",
+                "communicate_selected_members": "ALLOW",
+                "delete_info": "DENY",
+                "invite_manage_members": "DENY",
+            },
+        )
+        self.assertEqual(acr["permissions"]["view_specific_info"], "ALLOW")
+        self.assertEqual(acr["permissions"]["delete_info"], "DENY")
+        self.assertEqual(acr["permissions"]["invite_manage_members"], "DENY")
+
+        # Preview role permissions before assigning
+        preview = self.gov.preview_org_custom_role("CENTRAL_ADMIN", "horizon-univ", "horizon-univ", acr["role_id"])
+        self.assertEqual(preview["allowed_count"], 3)
+        self.assertIn("Attendance Management", preview["visible_modules"])
+        self.assertNotIn("Member Management", preview["visible_modules"])
+
+        # Duplicate & Edit role
+        dup = self.gov.duplicate_org_custom_role("CENTRAL_ADMIN", "horizon-univ", "horizon-univ", acr["role_id"])
+        self.assertIn("(Copy)", dup["name"])
+        edited = self.gov.update_org_custom_role(
+            "CENTRAL_ADMIN", "horizon-univ", "horizon-univ", dup["role_id"],
+            name="Department Coordinator",
+            permissions={"view_specific_info": "ALLOW", "access_reports_analytics": "ALLOW"},
+        )
+        self.assertEqual(edited["name"], "Department Coordinator")
+
+        # Assign multiple custom roles + explicit individual DENY override (immediate effect)
+        assigned = self.gov.assign_member_custom_roles(
+            actor_role="CENTRAL_ADMIN",
+            actor_tenant_id="horizon-univ",
+            target_tenant_id="horizon-univ",
+            member_id="mem-hz-02",
+            custom_role_ids=[acr["role_id"], edited["role_id"]],
+            individual_permissions={"communicate_selected_members": "DENY"},
+        )
+        eff = assigned["effective"]
+        self.assertIn("manage_attendance", eff["allowed_keys"])
+        self.assertIn("access_reports_analytics", eff["allowed_keys"])
+        # Individual DENY overrides role ALLOW immediately
+        self.assertNotIn("communicate_selected_members", eff["allowed_keys"])
+
+        # Deactivating a role immediately removes its permissions from effective access
+        self.gov.set_org_custom_role_status("CENTRAL_ADMIN", "horizon-univ", "horizon-univ", edited["role_id"], "INACTIVE")
+        dash_after_deact = self.gov.get_org_custom_roles_dashboard("CENTRAL_ADMIN", "horizon-univ", "horizon-univ")
+        mem_after = next(m for m in dash_after_deact["members"] if m["member_id"] == "mem-hz-02")
+        self.assertNotIn("access_reports_analytics", mem_after["effective"]["allowed_keys"])
+
+        # Disabling multi-role policy blocks assigning 2 roles to a member
+        self.gov.update_org_multi_role_policy("CENTRAL_ADMIN", "horizon-univ", "horizon-univ", False)
+        with self.assertRaises(ValueError):
+            self.gov.assign_member_custom_roles(
+                "CENTRAL_ADMIN", "horizon-univ", "horizon-univ", "mem-hz-02", [acr["role_id"], edited["role_id"]]
+            )
+
+        # Deleting a custom role immediately revokes it from assigned members
+        deleted = self.gov.delete_org_custom_role("CENTRAL_ADMIN", "horizon-univ", "horizon-univ", acr["role_id"])
+        self.assertTrue(deleted["deleted"])
+        self.assertEqual(deleted["revoked_from_members"], 1)
+
+        # Permission change history recorded privately; ZERO events leaked to Master Owner audit log
+        dash_final = self.gov.get_org_custom_roles_dashboard("CENTRAL_ADMIN", "horizon-univ", "horizon-univ")
+        actions = [h["action"] for h in dash_final["permission_change_history"]]
+        self.assertIn("CUSTOM_ROLE_CREATED", actions)
+        self.assertIn("CUSTOM_ROLE_DUPLICATED", actions)
+        self.assertIn("MEMBER_CUSTOM_ROLES_ASSIGNED", actions)
+        self.assertIn("CUSTOM_ROLE_DELETED", actions)
+        after_platform_audit_len = len(self.gov.get_master_owner_dashboard("MASTER_OWNER")["platform_audit_log"])
+        self.assertEqual(before_platform_audit_len, after_platform_audit_len)
+
+    def test_custom_roles_security_master_owner_blocked_and_no_escalation(self) -> None:
+        # Even if org voluntarily appoints Master Owner as Service Provider, Master Owner & Master Admin
+        # MUST remain strictly blocked from inspecting, creating, editing, or assigning org custom roles.
+        self.gov.appoint_service_provider(
+            "CENTRAL_ADMIN", "horizon-univ", "horizon-univ", "sp-master-owner", ["technical_support", "view_org_members"]
+        )
+        for role in ("MASTER_OWNER", "MASTER_ADMIN", "FACILITY_MANAGER", "INSTRUCTOR", "STANDARD_USER"):
+            with self.assertRaises(PermissionDeniedError):
+                self.gov.get_org_custom_roles_dashboard(role, "horizon-univ", "horizon-univ")
+            with self.assertRaises(PermissionDeniedError):
+                self.gov.create_org_custom_role(role, "horizon-univ", "horizon-univ", "Blocked Role")
+            with self.assertRaises(PermissionDeniedError):
+                self.gov.assign_member_custom_roles(role, "horizon-univ", "horizon-univ", "mem-hz-02", ["crole-cr"])
+
+        # Cross-organisation custom role access & cross-org role assignment blocked (HTTP 403)
+        with self.assertRaises(PermissionDeniedError):
+            self.gov.get_org_custom_roles_dashboard("CENTRAL_ADMIN", "horizon-univ", "apex-coaching")
+        with self.assertRaises(PermissionDeniedError):
+            self.gov.assign_member_custom_roles("CENTRAL_ADMIN", "horizon-univ", "horizon-univ", "mem-hz-02", ["crole-att"])
+
+        # Platform/Master Owner escalation permissions strictly blocked
+        for bad_perm in ("modify_master_owner", "manage_platform_admins", "cross_org_access"):
+            with self.assertRaises(PermissionDeniedError):
+                self.gov.create_org_custom_role(
+                    "CENTRAL_ADMIN", "horizon-univ", "horizon-univ", "Escalation Test",
+                    permissions={bad_perm: "ALLOW"},
+                )
+
+
 if __name__ == "__main__":
     unittest.main()

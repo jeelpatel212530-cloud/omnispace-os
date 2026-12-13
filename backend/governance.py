@@ -178,6 +178,262 @@ ALLOWED_LOGO_PREFIXES = (
 )
 
 
+# ------------------------------------------------------------------
+# Section 6: Granular Custom Role Permission Catalog (Org-Scoped Only)
+# ------------------------------------------------------------------
+ORG_CUSTOM_PERMISSION_CATALOG: List[Dict[str, Any]] = [
+    {
+        "key": "view_specific_info",
+        "category": "Information & Records",
+        "label": "View specific information",
+        "description": "View assigned class, batch, or department details and schedules.",
+        "module": "Assigned Class & Dept Info",
+    },
+    {
+        "key": "add_new_info",
+        "category": "Information & Records",
+        "label": "Add new information",
+        "description": "Create new records, notices, or class/department updates.",
+        "module": "Information & Records",
+    },
+    {
+        "key": "edit_existing_info",
+        "category": "Information & Records",
+        "label": "Edit existing information",
+        "description": "Modify existing records or announcements within assigned scope.",
+        "module": "Information & Records",
+    },
+    {
+        "key": "delete_info",
+        "category": "Information & Records",
+        "label": "Delete information",
+        "description": "Delete records or announcements within assigned scope.",
+        "module": "Information & Records",
+    },
+    {
+        "key": "approve_reject_requests",
+        "category": "Requests & Tasks",
+        "label": "Approve or reject requests",
+        "description": "Approve or decline room, leave, or internal member requests.",
+        "module": "Requests & Approvals",
+    },
+    {
+        "key": "manage_assigned_tasks",
+        "category": "Requests & Tasks",
+        "label": "Manage assigned tasks",
+        "description": "Create, assign, and track class or departmental activities and tasks.",
+        "module": "Assigned Tasks & Activities",
+    },
+    {
+        "key": "manage_assigned_classes_depts",
+        "category": "Classes, Departments & Attendance",
+        "label": "Manage assigned classes or departments",
+        "description": "Coordinate sections, timetables, and operations for assigned classes/departments only.",
+        "module": "Classes & Departments",
+    },
+    {
+        "key": "view_attendance_records",
+        "category": "Classes, Departments & Attendance",
+        "label": "View attendance records",
+        "description": "View attendance logs and participation summaries for assigned groups.",
+        "module": "Attendance Records",
+    },
+    {
+        "key": "manage_attendance",
+        "category": "Classes, Departments & Attendance",
+        "label": "Manage attendance",
+        "description": "Submit, update, or verify attendance records for assigned classes.",
+        "module": "Attendance Management",
+    },
+    {
+        "key": "view_exam_records",
+        "category": "Examinations & Assessments",
+        "label": "View examination records",
+        "description": "View exam schedules, seating plans, and assessment logs.",
+        "module": "Examination Records",
+    },
+    {
+        "key": "manage_exam_activities",
+        "category": "Examinations & Assessments",
+        "label": "Manage examination-related activities",
+        "description": "Coordinate exam halls, invigilation rosters, and assessment workflows.",
+        "module": "Examination Coordination",
+    },
+    {
+        "key": "communicate_selected_members",
+        "category": "Communication & Analytics",
+        "label": "Communicate with selected members",
+        "description": "Send announcements or messages to assigned classmates, teachers, or teams.",
+        "module": "Group Communications",
+    },
+    {
+        "key": "access_reports_analytics",
+        "category": "Communication & Analytics",
+        "label": "Access reports and analytics",
+        "description": "View operational reports and space/attendance analytics for assigned scope.",
+        "module": "Reports & Analytics",
+    },
+    {
+        "key": "invite_manage_members",
+        "category": "Member Administration (Explicit Opt-In)",
+        "label": "Invite or manage other members",
+        "description": "Invite or manage members within this organisation (explicit opt-in; never grants platform or cross-org authority).",
+        "module": "Member Management",
+    },
+]
+
+ORG_CUSTOM_PERMISSION_KEYS = {p["key"] for p in ORG_CUSTOM_PERMISSION_CATALOG}
+ORG_CUSTOM_PERMISSION_BY_KEY = {p["key"]: p for p in ORG_CUSTOM_PERMISSION_CATALOG}
+
+# Hard-blocked platform/cross-org escalation keys that can NEVER exist in any org custom role
+FORBIDDEN_CUSTOM_ROLE_PERMISSIONS = {
+    "modify_master_owner",
+    "override_master_owner",
+    "manage_master_admins",
+    "manage_platform_admins",
+    "cross_org_access",
+    "access_other_organisations",
+    "modify_platform_settings",
+}
+
+
+def _normalize_custom_role_permissions(raw_perms: Optional[Dict[str, Any]]) -> Dict[str, str]:
+    """Normalizes every catalog permission to explicit 'ALLOW' or 'DENY'; blocks any forbidden/unknown escalation."""
+    normalized = {k: "DENY" for k in ORG_CUSTOM_PERMISSION_KEYS}
+    if not raw_perms:
+        return normalized
+    if not isinstance(raw_perms, dict):
+        raise ValueError("permissions must be a mapping of permission_key -> 'ALLOW' | 'DENY' (or boolean).")
+    for k, v in raw_perms.items():
+        key = str(k).strip()
+        if key in FORBIDDEN_CUSTOM_ROLE_PERMISSIONS:
+            raise PermissionDeniedError(
+                f"Security Policy Violation: Custom roles cannot grant platform or cross-organisation permission '{key}'."
+            )
+        if key not in ORG_CUSTOM_PERMISSION_KEYS:
+            raise PermissionDeniedError(
+                f"Security Policy Violation: Unknown or unauthorized permission '{key}' cannot be granted in an organisational custom role."
+            )
+        if isinstance(v, bool):
+            normalized[key] = "ALLOW" if v else "DENY"
+        else:
+            val = str(v).strip().upper()
+            if val not in {"ALLOW", "DENY"}:
+                raise ValueError(f"Permission '{key}' must be 'ALLOW' or 'DENY'.")
+            normalized[key] = val
+    return normalized
+
+
+def build_default_org_custom_roles(organizations: Dict[str, Dict[str, Any]], now: str) -> Dict[str, Dict[str, Dict[str, Any]]]:
+    """Seeds realistic organisation-specific custom roles (CR, HOD, Exam Coordinator, Attendance Manager, Senior Teacher)."""
+    roles: Dict[str, Dict[str, Dict[str, Any]]] = {tid: {} for tid in organizations}
+    if "horizon-univ" in roles:
+        roles["horizon-univ"] = {
+            "crole-cr": {
+                "role_id": "crole-cr",
+                "tenant_id": "horizon-univ",
+                "name": "Class Representative (CR)",
+                "description": "Student representative for an assigned class section. Can view class info, submit attendance updates, communicate with classmates, and coordinate class tasks — zero access to other classes, org settings, or admin controls.",
+                "scope_label": "Assigned Class Only (CS-2026 Section A)",
+                "status": "ACTIVE",
+                "permissions": _normalize_custom_role_permissions({
+                    "view_specific_info": "ALLOW",
+                    "manage_attendance": "ALLOW",
+                    "communicate_selected_members": "ALLOW",
+                    "manage_assigned_tasks": "ALLOW",
+                }),
+                "created_by_role": "CENTRAL_ADMIN",
+                "created_at": now,
+                "updated_at": now,
+            },
+            "crole-hod": {
+                "role_id": "crole-hod",
+                "tenant_id": "horizon-univ",
+                "name": "Head of Department (HOD)",
+                "description": "Departmental academic lead with approval, timetable, attendance, exam visibility, and analytics authority strictly within their assigned department.",
+                "scope_label": "Computer Science Department",
+                "status": "ACTIVE",
+                "permissions": _normalize_custom_role_permissions({
+                    "view_specific_info": "ALLOW",
+                    "add_new_info": "ALLOW",
+                    "edit_existing_info": "ALLOW",
+                    "approve_reject_requests": "ALLOW",
+                    "manage_assigned_classes_depts": "ALLOW",
+                    "view_attendance_records": "ALLOW",
+                    "view_exam_records": "ALLOW",
+                    "communicate_selected_members": "ALLOW",
+                    "manage_assigned_tasks": "ALLOW",
+                    "access_reports_analytics": "ALLOW",
+                }),
+                "created_by_role": "CENTRAL_ADMIN",
+                "created_at": now,
+                "updated_at": now,
+            },
+            "crole-exam": {
+                "role_id": "crole-exam",
+                "tenant_id": "horizon-univ",
+                "name": "Examination Coordinator",
+                "description": "Coordinates exam halls, schedules, and assessment workflows without modifying org settings or member rosters.",
+                "scope_label": "East Academic Block Examinations",
+                "status": "ACTIVE",
+                "permissions": _normalize_custom_role_permissions({
+                    "view_specific_info": "ALLOW",
+                    "approve_reject_requests": "ALLOW",
+                    "view_exam_records": "ALLOW",
+                    "manage_exam_activities": "ALLOW",
+                    "communicate_selected_members": "ALLOW",
+                    "access_reports_analytics": "ALLOW",
+                }),
+                "created_by_role": "CENTRAL_ADMIN",
+                "created_at": now,
+                "updated_at": now,
+            },
+        }
+    if "apex-coaching" in roles:
+        roles["apex-coaching"] = {
+            "crole-att": {
+                "role_id": "crole-att",
+                "tenant_id": "apex-coaching",
+                "name": "Attendance Manager",
+                "description": "Manages daily batch attendance records and parent/student attendance alerts.",
+                "scope_label": "JEE / NEET Batches",
+                "status": "ACTIVE",
+                "permissions": _normalize_custom_role_permissions({
+                    "view_specific_info": "ALLOW",
+                    "view_attendance_records": "ALLOW",
+                    "manage_attendance": "ALLOW",
+                    "communicate_selected_members": "ALLOW",
+                    "access_reports_analytics": "ALLOW",
+                }),
+                "created_by_role": "CENTRAL_ADMIN",
+                "created_at": now,
+                "updated_at": now,
+            },
+            "crole-sr-teacher": {
+                "role_id": "crole-sr-teacher",
+                "tenant_id": "apex-coaching",
+                "name": "Senior Teacher",
+                "description": "Senior faculty lead for assigned coaching batches with syllabus, attendance, and test oversight.",
+                "scope_label": "Physics & Biology Batches",
+                "status": "ACTIVE",
+                "permissions": _normalize_custom_role_permissions({
+                    "view_specific_info": "ALLOW",
+                    "add_new_info": "ALLOW",
+                    "edit_existing_info": "ALLOW",
+                    "manage_assigned_classes_depts": "ALLOW",
+                    "view_attendance_records": "ALLOW",
+                    "view_exam_records": "ALLOW",
+                    "communicate_selected_members": "ALLOW",
+                    "manage_assigned_tasks": "ALLOW",
+                }),
+                "created_by_role": "CENTRAL_ADMIN",
+                "created_at": now,
+                "updated_at": now,
+            },
+        }
+    return roles
+
+
 def build_default_role_badges() -> Dict[str, Dict[str, Any]]:
     return copy.deepcopy(DEFAULT_ROLE_BADGES)
 
@@ -407,6 +663,19 @@ def build_default_governance_state(organizations: Dict[str, Dict[str, Any]]) -> 
         "org_service_provider_grants": org_service_provider_grants,
         "platform_audit_log": platform_audit_log,
         "org_private_activity": org_private_activity,
+        "org_custom_roles": build_default_org_custom_roles(organizations, now),
+        "org_permission_history": {
+            tid: [
+                {
+                    "id": f"phist-{tid}-init",
+                    "timestamp": now,
+                    "actor_role": "CENTRAL_ADMIN",
+                    "action": "CUSTOM_ROLES_INITIALIZED",
+                    "summary": "Organisation custom role & granular permission engine initialized (isolated from Master Owner).",
+                }
+            ]
+            for tid in organizations
+        },
         "role_badges": build_default_role_badges(),
     }
 
@@ -463,8 +732,19 @@ class GovernanceEngine:
                     "internal_notes": "Strictly isolated institutional workspace.",
                     "updated_at": iso_now(),
                 }
+            gov["org_workspaces"][tid].setdefault("allow_multiple_custom_roles", True)
             gov["org_members"].setdefault(tid, [])
+            for m in gov["org_members"][tid]:
+                m.setdefault("custom_role_ids", [])
+                m.setdefault("individual_permissions", {})
             gov["org_private_activity"].setdefault(tid, [])
+        if "org_custom_roles" not in gov or not isinstance(gov.get("org_custom_roles"), dict):
+            gov["org_custom_roles"] = build_default_org_custom_roles(self.store.organizations, iso_now())
+        if "org_permission_history" not in gov or not isinstance(gov.get("org_permission_history"), dict):
+            gov["org_permission_history"] = {tid: [] for tid in self.store.organizations}
+        for tid in self.store.organizations:
+            gov["org_custom_roles"].setdefault(tid, {})
+            gov["org_permission_history"].setdefault(tid, [])
         return gov
 
     def _log_platform_event(self, actor_role: str, action: str, summary: str) -> None:
@@ -1389,3 +1669,444 @@ class GovernanceEngine:
             f"{actor_role} restored default emblem ({default_badge['emblem_name']}) for {norm_target}.",
         )
         return copy.deepcopy(default_badge)
+
+    # ------------------------------------------------------------------
+    # 6. Organisation Custom Roles & Granular Permission Management
+    # ------------------------------------------------------------------
+    def _assert_org_custom_role_admin(
+        self,
+        actor_role: str,
+        actor_tenant_id: str,
+        target_tenant_id: str,
+    ) -> None:
+        """
+        Enforces strict Section 6D & 6E security boundaries:
+        - MASTER_OWNER and MASTER_ADMIN are STRICTLY BLOCKED from inspecting, creating,
+          editing, duplicating, deactivating, deleting, or assigning ANY org's internal custom roles.
+        - Only authorised affiliated Organisation Admins (CENTRAL_ADMIN, PLATFORM_ADMIN, ON_PREM_ADMIN)
+          belonging to `target_tenant_id` may manage custom roles for that organisation.
+        - Cross-organisation access is strictly blocked (HTTP 403).
+        """
+        self.store._assert_tenant(target_tenant_id)
+        if actor_role in SERVICE_PROVIDER_ROLES:
+            raise PermissionDeniedError(
+                f"Master Owner / Service Provider Restriction: Role '{actor_role}' is strictly forbidden from "
+                f"creating, modifying, inspecting, or managing organisation '{target_tenant_id}' internal custom roles "
+                f"or individual permission configurations."
+            )
+        if actor_role not in ORG_AFFILIATED_ADMIN_ROLES:
+            raise PermissionDeniedError(
+                f"Role Authority Violation: Role '{actor_role}' cannot create, modify, or assign organisational custom roles."
+            )
+        if actor_tenant_id != target_tenant_id:
+            raise PermissionDeniedError(
+                f"Organisational Isolation Violation: Custom roles are strictly confined to their own organisation. "
+                f"Admin from '{actor_tenant_id}' cannot access custom roles of '{target_tenant_id}'."
+            )
+
+    def _log_org_permission_change(
+        self,
+        tenant_id: str,
+        actor_role: str,
+        action: str,
+        summary: str,
+    ) -> None:
+        """Records custom role & permission changes strictly in the organisation's private history (ZERO Master Owner visibility)."""
+        gov = self._ensure_state()
+        hist = gov["org_permission_history"].setdefault(tenant_id, [])
+        hist.insert(0, {
+            "id": f"phist-{str(uuid.uuid4())[:8]}",
+            "timestamp": iso_now(),
+            "actor_role": actor_role,
+            "action": action,
+            "summary": summary,
+        })
+        gov["org_permission_history"][tenant_id] = hist[:100]
+        self._log_org_private_event(tenant_id, action, summary)
+
+    def _compute_role_preview_payload(self, role: Dict[str, Any]) -> Dict[str, Any]:
+        perms = role.get("permissions", {})
+        allowed = []
+        denied = []
+        modules_set = []
+        for item in ORG_CUSTOM_PERMISSION_CATALOG:
+            key = item["key"]
+            if perms.get(key) == "ALLOW" and role.get("status") == "ACTIVE":
+                allowed.append(item)
+                if item["module"] not in modules_set:
+                    modules_set.append(item["module"])
+            else:
+                denied.append(item)
+        return {
+            "role_id": role["role_id"],
+            "tenant_id": role["tenant_id"],
+            "name": role["name"],
+            "description": role.get("description", ""),
+            "scope_label": role.get("scope_label", "Assigned Scope Only"),
+            "status": role.get("status", "ACTIVE"),
+            "allowed_permissions": allowed,
+            "denied_permissions": denied,
+            "allowed_count": len(allowed),
+            "denied_count": len(denied),
+            "visible_modules": modules_set,
+            "hard_security_guarantees": [
+                "Confined strictly to this organisation (zero cross-organisation access).",
+                "Cannot override Master Owner platform-level authority or manage platform/master admins.",
+                "Cannot exceed the authority of the Organisation Admin who created or assigned it.",
+                "Invisible to Master Owner — managed independently by this organisation.",
+            ],
+        }
+
+    def compute_member_effective_permissions(self, tenant_id: str, member: Dict[str, Any]) -> Dict[str, Any]:
+        """Computes live effective Allow/Deny permissions & visible modules from active custom roles + individual overrides."""
+        gov = self._ensure_state()
+        org_roles = gov["org_custom_roles"].get(tenant_id, {})
+        assigned_ids = [rid for rid in member.get("custom_role_ids", []) if rid in org_roles]
+        active_roles = [org_roles[rid] for rid in assigned_ids if org_roles[rid].get("status") == "ACTIVE"]
+        indiv = member.get("individual_permissions", {}) or {}
+
+        effective: Dict[str, str] = {k: "DENY" for k in ORG_CUSTOM_PERMISSION_KEYS}
+        sources: Dict[str, str] = {k: "Default Deny" for k in ORG_CUSTOM_PERMISSION_KEYS}
+
+        for key in ORG_CUSTOM_PERMISSION_KEYS:
+            granted_by = [r["name"] for r in active_roles if r.get("permissions", {}).get(key) == "ALLOW"]
+            if granted_by:
+                effective[key] = "ALLOW"
+                sources[key] = f"Role: {', '.join(granted_by)}"
+            if key in indiv:
+                override_val = str(indiv[key]).upper()
+                if override_val == "DENY":
+                    effective[key] = "DENY"
+                    sources[key] = "Individual Override (DENY)"
+                elif override_val == "ALLOW":
+                    effective[key] = "ALLOW"
+                    sources[key] = "Individual Override (ALLOW)"
+
+        allowed_keys = [k for k in ORG_CUSTOM_PERMISSION_BY_KEY if effective[k] == "ALLOW"]
+        denied_keys = [k for k in ORG_CUSTOM_PERMISSION_BY_KEY if effective[k] != "ALLOW"]
+        visible_modules: List[str] = []
+        for k in allowed_keys:
+            mod = ORG_CUSTOM_PERMISSION_BY_KEY[k]["module"]
+            if mod not in visible_modules:
+                visible_modules.append(mod)
+
+        return {
+            "effective_permissions": effective,
+            "permission_sources": sources,
+            "allowed_keys": allowed_keys,
+            "denied_keys": denied_keys,
+            "visible_modules": visible_modules,
+            "assigned_role_names": [
+                f"{org_roles[rid]['name']}{' (Inactive)' if org_roles[rid].get('status') != 'ACTIVE' else ''}"
+                for rid in assigned_ids
+            ],
+        }
+
+    def get_org_custom_roles_dashboard(
+        self,
+        actor_role: str,
+        actor_tenant_id: str,
+        target_tenant_id: str,
+    ) -> Dict[str, Any]:
+        """Returns the complete Role & Permission Management Dashboard for an Organisation Admin."""
+        self._assert_org_custom_role_admin(actor_role, actor_tenant_id, target_tenant_id)
+        gov = self._ensure_state()
+        org_roles = gov["org_custom_roles"][target_tenant_id]
+        members = gov["org_members"][target_tenant_id]
+        ws = gov["org_workspaces"][target_tenant_id]
+
+        enriched_roles = []
+        for role in org_roles.values():
+            assigned_count = sum(1 for m in members if role["role_id"] in m.get("custom_role_ids", []))
+            preview = self._compute_role_preview_payload(role)
+            r_copy = copy.deepcopy(role)
+            r_copy["assigned_member_count"] = assigned_count
+            r_copy["allowed_count"] = preview["allowed_count"]
+            r_copy["denied_count"] = preview["denied_count"]
+            r_copy["visible_modules"] = preview["visible_modules"]
+            enriched_roles.append(r_copy)
+
+        enriched_members = []
+        for m in members:
+            m_copy = copy.deepcopy(m)
+            m_copy["effective"] = self.compute_member_effective_permissions(target_tenant_id, m)
+            enriched_members.append(m_copy)
+
+        return {
+            "tenant_id": target_tenant_id,
+            "allow_multiple_custom_roles": bool(ws.get("allow_multiple_custom_roles", True)),
+            "permission_catalog": copy.deepcopy(ORG_CUSTOM_PERMISSION_CATALOG),
+            "roles": sorted(enriched_roles, key=lambda r: r["name"].lower()),
+            "members": enriched_members,
+            "permission_change_history": copy.deepcopy(gov["org_permission_history"][target_tenant_id][:30]),
+            "master_owner_blocked": True,
+        }
+
+    def create_org_custom_role(
+        self,
+        actor_role: str,
+        actor_tenant_id: str,
+        target_tenant_id: str,
+        name: str,
+        description: str = "",
+        scope_label: str = "Assigned Scope Only",
+        permissions: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
+        self._assert_org_custom_role_admin(actor_role, actor_tenant_id, target_tenant_id)
+        clean_name = name.strip()
+        if not clean_name:
+            raise ValueError("Custom role name is required.")
+        gov = self._ensure_state()
+        org_roles = gov["org_custom_roles"][target_tenant_id]
+        if any(r["name"].strip().lower() == clean_name.lower() for r in org_roles.values()):
+            raise ValueError(f"A custom role named '{clean_name}' already exists in this organisation.")
+
+        norm_perms = _normalize_custom_role_permissions(permissions)
+        now = iso_now()
+        rid = f"crole-{str(uuid.uuid4())[:6]}"
+        record = {
+            "role_id": rid,
+            "tenant_id": target_tenant_id,
+            "name": clean_name,
+            "description": description.strip() or f"Custom organisational role: {clean_name}",
+            "scope_label": scope_label.strip() or "Assigned Scope Only",
+            "status": "ACTIVE",
+            "permissions": norm_perms,
+            "created_by_role": actor_role,
+            "created_at": now,
+            "updated_at": now,
+        }
+        org_roles[rid] = record
+        allowed_n = sum(1 for v in norm_perms.values() if v == "ALLOW")
+        self._log_org_permission_change(
+            target_tenant_id,
+            actor_role,
+            "CUSTOM_ROLE_CREATED",
+            f"Created custom role '{clean_name}' ({allowed_n} allowed / {len(norm_perms) - allowed_n} denied, scope: {record['scope_label']}).",
+        )
+        return copy.deepcopy(record)
+
+    def update_org_custom_role(
+        self,
+        actor_role: str,
+        actor_tenant_id: str,
+        target_tenant_id: str,
+        role_id: str,
+        name: Optional[str] = None,
+        description: Optional[str] = None,
+        scope_label: Optional[str] = None,
+        permissions: Optional[Dict[str, Any]] = None,
+        status: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        self._assert_org_custom_role_admin(actor_role, actor_tenant_id, target_tenant_id)
+        gov = self._ensure_state()
+        org_roles = gov["org_custom_roles"][target_tenant_id]
+        role = org_roles.get(role_id)
+        if not role:
+            raise TenantIsolationError(f"Custom role '{role_id}' not found in organisation '{target_tenant_id}'.")
+
+        if name is not None and name.strip():
+            clean_name = name.strip()
+            if any(r["role_id"] != role_id and r["name"].strip().lower() == clean_name.lower() for r in org_roles.values()):
+                raise ValueError(f"Another custom role named '{clean_name}' already exists in this organisation.")
+            role["name"] = clean_name
+        if description is not None:
+            role["description"] = description.strip()
+        if scope_label is not None and scope_label.strip():
+            role["scope_label"] = scope_label.strip()
+        if permissions is not None:
+            role["permissions"] = _normalize_custom_role_permissions(permissions)
+        if status is not None:
+            norm_status = status.strip().upper()
+            if norm_status not in {"ACTIVE", "INACTIVE"}:
+                raise ValueError("status must be 'ACTIVE' or 'INACTIVE'.")
+            role["status"] = norm_status
+        role["updated_at"] = iso_now()
+        allowed_n = sum(1 for v in role["permissions"].values() if v == "ALLOW")
+        self._log_org_permission_change(
+            target_tenant_id,
+            actor_role,
+            "CUSTOM_ROLE_UPDATED",
+            f"Updated custom role '{role['name']}' (status: {role['status']}, {allowed_n} allowed permissions; took effect immediately).",
+        )
+        return copy.deepcopy(role)
+
+    def duplicate_org_custom_role(
+        self,
+        actor_role: str,
+        actor_tenant_id: str,
+        target_tenant_id: str,
+        role_id: str,
+        new_name: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        self._assert_org_custom_role_admin(actor_role, actor_tenant_id, target_tenant_id)
+        gov = self._ensure_state()
+        org_roles = gov["org_custom_roles"][target_tenant_id]
+        src = org_roles.get(role_id)
+        if not src:
+            raise TenantIsolationError(f"Custom role '{role_id}' not found in organisation '{target_tenant_id}'.")
+        base_name = (new_name or f"{src['name']} (Copy)").strip()
+        candidate = base_name
+        suffix = 2
+        while any(r["name"].strip().lower() == candidate.lower() for r in org_roles.values()):
+            candidate = f"{base_name} {suffix}"
+            suffix += 1
+        now = iso_now()
+        new_id = f"crole-{str(uuid.uuid4())[:6]}"
+        dup = {
+            "role_id": new_id,
+            "tenant_id": target_tenant_id,
+            "name": candidate,
+            "description": src.get("description", ""),
+            "scope_label": src.get("scope_label", "Assigned Scope Only"),
+            "status": "ACTIVE",
+            "permissions": copy.deepcopy(src["permissions"]),
+            "created_by_role": actor_role,
+            "created_at": now,
+            "updated_at": now,
+        }
+        org_roles[new_id] = dup
+        self._log_org_permission_change(
+            target_tenant_id,
+            actor_role,
+            "CUSTOM_ROLE_DUPLICATED",
+            f"Duplicated custom role '{src['name']}' as '{candidate}'.",
+        )
+        return copy.deepcopy(dup)
+
+    def set_org_custom_role_status(
+        self,
+        actor_role: str,
+        actor_tenant_id: str,
+        target_tenant_id: str,
+        role_id: str,
+        status: str,
+    ) -> Dict[str, Any]:
+        return self.update_org_custom_role(
+            actor_role, actor_tenant_id, target_tenant_id, role_id, status=status
+        )
+
+    def delete_org_custom_role(
+        self,
+        actor_role: str,
+        actor_tenant_id: str,
+        target_tenant_id: str,
+        role_id: str,
+    ) -> Dict[str, Any]:
+        self._assert_org_custom_role_admin(actor_role, actor_tenant_id, target_tenant_id)
+        gov = self._ensure_state()
+        org_roles = gov["org_custom_roles"][target_tenant_id]
+        removed = org_roles.pop(role_id, None)
+        if not removed:
+            raise TenantIsolationError(f"Custom role '{role_id}' not found in organisation '{target_tenant_id}'.")
+        # Immediately revoke from all members holding this custom role
+        revoked_from = 0
+        for m in gov["org_members"][target_tenant_id]:
+            rids = m.get("custom_role_ids", [])
+            if role_id in rids:
+                m["custom_role_ids"] = [r for r in rids if r != role_id]
+                revoked_from += 1
+        self._log_org_permission_change(
+            target_tenant_id,
+            actor_role,
+            "CUSTOM_ROLE_DELETED",
+            f"Deleted custom role '{removed['name']}' (immediately revoked from {revoked_from} member(s)).",
+        )
+        return {"deleted": True, "role_id": role_id, "name": removed["name"], "revoked_from_members": revoked_from}
+
+    def preview_org_custom_role(
+        self,
+        actor_role: str,
+        actor_tenant_id: str,
+        target_tenant_id: str,
+        role_id: str,
+    ) -> Dict[str, Any]:
+        self._assert_org_custom_role_admin(actor_role, actor_tenant_id, target_tenant_id)
+        gov = self._ensure_state()
+        role = gov["org_custom_roles"][target_tenant_id].get(role_id)
+        if not role:
+            raise TenantIsolationError(f"Custom role '{role_id}' not found in organisation '{target_tenant_id}'.")
+        return self._compute_role_preview_payload(role)
+
+    def update_org_multi_role_policy(
+        self,
+        actor_role: str,
+        actor_tenant_id: str,
+        target_tenant_id: str,
+        allow_multiple_custom_roles: bool,
+    ) -> Dict[str, Any]:
+        self._assert_org_custom_role_admin(actor_role, actor_tenant_id, target_tenant_id)
+        gov = self._ensure_state()
+        ws = gov["org_workspaces"][target_tenant_id]
+        ws["allow_multiple_custom_roles"] = bool(allow_multiple_custom_roles)
+        ws["updated_at"] = iso_now()
+        self._log_org_permission_change(
+            target_tenant_id,
+            actor_role,
+            "MULTI_ROLE_POLICY_UPDATED",
+            f"Set allow_multiple_custom_roles = {ws['allow_multiple_custom_roles']}.",
+        )
+        return {"tenant_id": target_tenant_id, "allow_multiple_custom_roles": ws["allow_multiple_custom_roles"]}
+
+    def assign_member_custom_roles(
+        self,
+        actor_role: str,
+        actor_tenant_id: str,
+        target_tenant_id: str,
+        member_id: str,
+        custom_role_ids: List[str],
+        individual_permissions: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
+        """
+        Assigns one or multiple organisation custom roles + optional individual permission overrides
+        to a member. Takes effect immediately; strictly confined to `target_tenant_id`.
+        """
+        self._assert_org_custom_role_admin(actor_role, actor_tenant_id, target_tenant_id)
+        gov = self._ensure_state()
+        ws = gov["org_workspaces"][target_tenant_id]
+        org_roles = gov["org_custom_roles"][target_tenant_id]
+        members = gov["org_members"][target_tenant_id]
+        member = next((m for m in members if m["member_id"] == member_id), None)
+        if not member:
+            raise TenantIsolationError(f"Member '{member_id}' not found in organisation '{target_tenant_id}'.")
+
+        unique_ids = []
+        for rid in custom_role_ids:
+            if rid not in org_roles:
+                raise PermissionDeniedError(
+                    f"Organisational Role Isolation: Role '{rid}' does not belong to organisation '{target_tenant_id}'."
+                )
+            if rid not in unique_ids:
+                unique_ids.append(rid)
+
+        if not ws.get("allow_multiple_custom_roles", True) and len(unique_ids) > 1:
+            raise ValueError(
+                "This organisation's policy allows only 1 custom role per member. Enable multiple roles per member first."
+            )
+
+        clean_indiv: Dict[str, str] = {}
+        if individual_permissions is not None:
+            for k, v in individual_permissions.items():
+                key = str(k).strip()
+                if key in FORBIDDEN_CUSTOM_ROLE_PERMISSIONS or key not in ORG_CUSTOM_PERMISSION_KEYS:
+                    raise PermissionDeniedError(
+                        f"Security Policy Violation: Individual override '{key}' is not an allowed organisational permission."
+                    )
+                val = str(v).strip().upper()
+                if val in {"ALLOW", "DENY"}:
+                    clean_indiv[key] = val
+            member["individual_permissions"] = clean_indiv
+
+        member["custom_role_ids"] = unique_ids
+        effective = self.compute_member_effective_permissions(target_tenant_id, member)
+        role_names = [org_roles[rid]["name"] for rid in unique_ids]
+        self._log_org_permission_change(
+            target_tenant_id,
+            actor_role,
+            "MEMBER_CUSTOM_ROLES_ASSIGNED",
+            f"Assigned {member['display_name']} -> roles: {', '.join(role_names) if role_names else 'None'} "
+            f"({len(effective['allowed_keys'])} effective permissions; active immediately).",
+        )
+        out = copy.deepcopy(member)
+        out["effective"] = effective
+        return out

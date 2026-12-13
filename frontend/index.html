@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>OmniSpace — Institutional Operating System & AI Space Optimization</title>
-  <link rel="stylesheet" href="/static/styles.css?v=11" />
+  <link rel="stylesheet" href="/static/styles.css?v=12" />
 </head>
 <body>
   <header class="topbar">
@@ -659,6 +659,7 @@ END:VCALENDAR</textarea>
             <div id="govOrgRegistryList" class="stack" style="max-height:200px"></div>
             <div class="inline-actions mt">
               <button type="button" class="btn danger" id="btnTestOwnerFirewall">Test Accessing Active Org Private Data (Expect 403)</button>
+              <button type="button" class="btn danger" id="btnTestOwnerCustomRolesBlock">Test Inspect Org Custom Roles (Expect 403)</button>
               <button type="button" class="btn secondary" id="btnCheckOwnerScopedAccess">Check Voluntary Service Provider Scope</button>
             </div>
             <pre id="govFirewallOutput" class="output-box hidden"></pre>
@@ -788,6 +789,106 @@ END:VCALENDAR</textarea>
             <div id="govOrgActivityList" class="stack" style="max-height:170px"></div>
           </div>
         </div>
+
+        <!-- SECTION 6: CUSTOM ROLES & GRANULAR PERMISSION MANAGEMENT DASHBOARD (ORG ADMIN EXCLUSIVE) -->
+        <div id="govCustomRolesSection" class="hidden mt">
+          <div class="card custom-roles-shell">
+            <div class="card-head" style="margin-bottom:8px">
+              <div>
+                <h2 style="margin:0">Custom Roles &amp; Granular Permission Management</h2>
+                <p class="muted" style="margin:3px 0 0">Build your organisation's own internal hierarchy (CR, ACR, HOD, Attendance Manager, Exam Coordinator, Senior Teacher, etc.) with independent Allow/Deny controls. <strong>Strictly isolated from the Master Owner and other organisations.</strong></p>
+              </div>
+              <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+                <label class="dir-toggle" style="margin:0;padding:5px 10px">
+                  <input type="checkbox" id="crMultiRoleToggle" checked />
+                  <span>Allow multiple custom roles per member</span>
+                </label>
+                <span class="badge AVAILABLE">Org Exclusive • Master Owner Blocked</span>
+              </div>
+            </div>
+
+            <div class="grid-2 mt">
+              <!-- LEFT: ROLE STUDIO (CREATE / EDIT + PERMISSION CATEGORIES + ALLOW/DENY) -->
+              <div class="card" style="background:#0a1222">
+                <div class="card-head">
+                  <div>
+                    <h3 id="crEditorHeading" style="margin:0">1. Create Custom Role</h3>
+                    <p class="muted" style="margin:2px 0 0;font-size:0.76rem">Configure role name, description, assigned scope, and individual Allow/Deny permissions.</p>
+                  </div>
+                  <button type="button" class="btn" id="btnCrNewRole" style="padding:4px 9px;font-size:0.74rem">+ New Role</button>
+                </div>
+                <form id="crRoleForm" class="form-grid">
+                  <input type="hidden" id="crEditRoleId" value="" />
+                  <label>Role Name <input id="crRoleName" placeholder="e.g. Class Representative (CR), HOD, Supervisor" required /></label>
+                  <label>Assigned Scope <input id="crRoleScope" placeholder="e.g. Assigned Class Only (CS-2026A)" value="Assigned Scope Only" /></label>
+                  <label class="full">Role Description <input id="crRoleDesc" placeholder="What this role is responsible for and its exact boundaries..." /></label>
+                  <div class="full" style="display:flex;justify-content:space-between;align-items:center;margin-top:4px">
+                    <strong style="font-size:0.8rem;color:#cbd5e1">Granular Permission Categories (Allow / Deny)</strong>
+                    <div style="display:flex;gap:6px">
+                      <button type="button" class="btn" id="btnCrDenyAll" style="padding:3px 8px;font-size:0.72rem">Deny All (Least Privilege)</button>
+                      <button type="button" class="btn" id="btnCrAllowPresetCR" style="padding:3px 8px;font-size:0.72rem">Load CR Example</button>
+                    </div>
+                  </div>
+                  <div id="crPermissionCategories" class="full cr-cat-list"></div>
+                  <button type="submit" id="btnCrSaveRole" class="btn primary full">Create Custom Role</button>
+                </form>
+                <pre id="crEditorOutput" class="output-box hidden mt"></pre>
+              </div>
+
+              <!-- RIGHT: EXISTING ROLES, LIVE PREVIEW, MEMBER ASSIGNMENT & CHANGE HISTORY -->
+              <div style="display:flex;flex-direction:column;gap:14px">
+                <div class="card" style="background:#0a1222">
+                  <div class="card-head">
+                    <h3 style="margin:0">Existing Custom Roles (Edit • Duplicate • Deactivate • Delete • Preview)</h3>
+                    <span id="crRoleCountBadge" class="badge OCCUPIED">0 Roles</span>
+                  </div>
+                  <div id="crRoleList" class="stack" style="max-height:260px"></div>
+                </div>
+
+                <div class="card" style="background:#0a1222">
+                  <div class="card-head">
+                    <h3 style="margin:0">Preview Role Permissions (Before Assigning)</h3>
+                    <span id="crPreviewBadge" class="badge WARNING">Select a Role</span>
+                  </div>
+                  <div id="crPreviewBox" class="inspector">Click <strong>Preview</strong> on any custom role above to see exactly what it can access, cannot access, and which modules become visible.</div>
+                </div>
+
+                <div class="card" style="background:#0a1222">
+                  <div class="card-head">
+                    <h3 style="margin:0">Assign Custom Roles &amp; Individual Overrides to Members</h3>
+                    <span class="badge AVAILABLE">Immediate Effect</span>
+                  </div>
+                  <div class="form-grid">
+                    <label class="full">Select Organisation Member
+                      <select id="crAssignMemberSelect"></select>
+                    </label>
+                    <div class="full">
+                      <div class="muted" style="font-size:0.76rem;margin-bottom:5px">Assigned Custom Roles:</div>
+                      <div id="crAssignRoleCheckboxes" class="cr-assign-grid"></div>
+                    </div>
+                    <label>Optional Individual Permission Override
+                      <select id="crIndivPermKey"></select>
+                    </label>
+                    <label>Override Action
+                      <select id="crIndivPermEffect">
+                        <option value="">No Override (Use Role Default)</option>
+                        <option value="ALLOW">Explicit ALLOW (Grant to Member)</option>
+                        <option value="DENY">Explicit DENY (Block for Member)</option>
+                      </select>
+                    </label>
+                    <button type="button" id="btnCrSaveAssignment" class="btn secondary full">Save Member Role Assignment (Takes Effect Immediately)</button>
+                  </div>
+                  <div id="crMemberEffectiveBox" class="inspector mt"></div>
+                </div>
+
+                <div class="card" style="background:#0a1222">
+                  <h3 style="margin-top:0">Permission Change History (Org-Private • Zero Master Owner Visibility)</h3>
+                  <div id="crHistoryList" class="stack" style="max-height:170px"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
     </section>
   </main>
@@ -852,7 +953,7 @@ END:VCALENDAR</textarea>
     </div>
   </div>
 
-  <script src="/static/app.js?v=14"></script>
+  <script src="/static/app.js?v=15"></script>
   <script src="/static/e2e_modal.js?v=10"></script>
 </body>
 </html>

@@ -1727,8 +1727,10 @@ async function loadGovernanceView() {
       orgLocked.classList.add("hidden");
       orgGrid.classList.remove("hidden");
       renderOrgWorkspace(wsData);
+      await loadOrgCustomRolesDashboard();
     } else if (wsData.access_mode === "VOLUNTARY_SERVICE_PROVIDER") {
       orgGrid.classList.add("hidden");
+      document.getElementById("govCustomRolesSection")?.classList.add("hidden");
       orgLocked.classList.remove("hidden");
       orgLocked.style.borderColor = "#10b981";
       orgLockedMsg.innerHTML = `
@@ -1742,6 +1744,7 @@ async function loadGovernanceView() {
     }
   } catch (err) {
     orgGrid.classList.add("hidden");
+    document.getElementById("govCustomRolesSection")?.classList.add("hidden");
     orgLocked.classList.remove("hidden");
     orgLocked.style.borderColor = "#ef4444";
     orgLockedMsg.innerHTML = `
@@ -1995,6 +1998,15 @@ document.getElementById("btnTestOwnerFirewall")?.addEventListener("click", async
   } catch (err) {
     showBox("govFirewallOutput", { privacy_firewall_enforced: true, blocked_response: err.message });
     toast("Privacy Firewall confirmed: Master Owner blocked from org private data (403)!");
+  }
+});
+
+document.getElementById("btnTestOwnerCustomRolesBlock")?.addEventListener("click", async () => {
+  try {
+    await api(`/api/v1/governance/org/${encodeURIComponent(state.tenantId)}/custom-roles?tenant_id=${encodeURIComponent(state.tenantId)}&role=MASTER_OWNER`);
+  } catch (err) {
+    showBox("govFirewallOutput", { master_owner_custom_roles_restriction_enforced: true, blocked_response: err.message });
+    toast("Confirmed (403): Master Owner cannot inspect or manage any organisation's custom roles!");
   }
 });
 
@@ -2323,6 +2335,369 @@ document.getElementById("btnPersonalTestRemovePeer")?.addEventListener("click", 
     showBox("personalMasterAdminOutput", { hierarchy_guard_enforced: true, detail: err.message });
     toast("Blocked (403): Only Master Owner can remove Master Admins!");
   }
+});
+
+// ------------------------------------------------------------------
+// Section 6: Custom Roles & Granular Permission Management UI
+// ------------------------------------------------------------------
+const crState = {
+  dashboard: null,
+  draftPerms: {},
+  previewRoleId: null,
+};
+
+function buildEmptyDraftPerms(catalog) {
+  const out = {};
+  (catalog || []).forEach((p) => { out[p.key] = "DENY"; });
+  return out;
+}
+
+function renderCrPermissionCategories() {
+  const box = document.getElementById("crPermissionCategories");
+  if (!box || !crState.dashboard) return;
+  const catalog = crState.dashboard.permission_catalog || [];
+  const grouped = new Map();
+  catalog.forEach((p) => {
+    if (!grouped.has(p.category)) grouped.set(p.category, []);
+    grouped.get(p.category).push(p);
+  });
+
+  box.innerHTML = Array.from(grouped.entries()).map(([cat, items]) => `
+    <div class="cr-cat-card">
+      <div class="cr-cat-head">
+        <span>${escapeSvg(cat)}</span>
+        <span class="muted" style="font-size:0.7rem">${items.filter((i) => crState.draftPerms[i.key] === "ALLOW").length}/${items.length} Allowed</span>
+      </div>
+      ${items.map((p) => {
+        const val = crState.draftPerms[p.key] === "ALLOW" ? "ALLOW" : "DENY";
+        return `
+          <div class="cr-perm-row">
+            <div style="min-width:0">
+              <div style="font-size:0.78rem;font-weight:600">${escapeSvg(p.label)}</div>
+              <div class="muted" style="font-size:0.7rem">${escapeSvg(p.description)}</div>
+            </div>
+            <div class="cr-toggle-group">
+              <button type="button" class="cr-toggle-btn ${val === "ALLOW" ? "active-allow" : ""}" onclick="setCrDraftPerm('${p.key}', 'ALLOW')">ALLOW</button>
+              <button type="button" class="cr-toggle-btn ${val === "DENY" ? "active-deny" : ""}" onclick="setCrDraftPerm('${p.key}', 'DENY')">DENY</button>
+            </div>
+          </div>
+        `;
+      }).join("")}
+    </div>
+  `).join("");
+}
+
+window.setCrDraftPerm = (permKey, effect) => {
+  crState.draftPerms[permKey] = effect;
+  renderCrPermissionCategories();
+};
+
+function resetCrEditorForm() {
+  const editIdEl = document.getElementById("crEditRoleId");
+  const heading = document.getElementById("crEditorHeading");
+  const saveBtn = document.getElementById("btnCrSaveRole");
+  if (editIdEl) editIdEl.value = "";
+  if (heading) heading.textContent = "1. Create Custom Role";
+  if (saveBtn) saveBtn.textContent = "Create Custom Role";
+  const nameEl = document.getElementById("crRoleName");
+  const scopeEl = document.getElementById("crRoleScope");
+  const descEl = document.getElementById("crRoleDesc");
+  if (nameEl) nameEl.value = "";
+  if (scopeEl) scopeEl.value = "Assigned Scope Only";
+  if (descEl) descEl.value = "";
+  if (crState.dashboard) {
+    crState.draftPerms = buildEmptyDraftPerms(crState.dashboard.permission_catalog);
+    renderCrPermissionCategories();
+  }
+}
+
+window.editCustomRole = (roleId) => {
+  if (!crState.dashboard) return;
+  const role = (crState.dashboard.roles || []).find((r) => r.role_id === roleId);
+  if (!role) return;
+  document.getElementById("crEditRoleId").value = role.role_id;
+  document.getElementById("crEditorHeading").textContent = `Edit Custom Role — ${role.name}`;
+  document.getElementById("btnCrSaveRole").textContent = "Save Role Changes (Immediate Effect)";
+  document.getElementById("crRoleName").value = role.name || "";
+  document.getElementById("crRoleScope").value = role.scope_label || "Assigned Scope Only";
+  document.getElementById("crRoleDesc").value = role.description || "";
+  crState.draftPerms = { ...buildEmptyDraftPerms(crState.dashboard.permission_catalog), ...(role.permissions || {}) };
+  renderCrPermissionCategories();
+  toast(`Loaded '${role.name}' into Role Editor.`);
+};
+
+window.duplicateCustomRole = async (roleId) => {
+  try {
+    const res = await api(`/api/v1/governance/org/${encodeURIComponent(state.tenantId)}/custom-roles/${encodeURIComponent(roleId)}/duplicate`, {
+      method: "POST",
+      body: JSON.stringify({ tenant_id: state.tenantId, role: state.role }),
+    });
+    toast(`Duplicated role as '${res.name}'.`);
+    await loadOrgCustomRolesDashboard();
+  } catch (err) { toast(err.message, true); }
+};
+
+window.toggleCustomRoleStatus = async (roleId, newStatus) => {
+  try {
+    const res = await api(`/api/v1/governance/org/${encodeURIComponent(state.tenantId)}/custom-roles/${encodeURIComponent(roleId)}/status`, {
+      method: "PATCH",
+      body: JSON.stringify({ tenant_id: state.tenantId, role: state.role, status: newStatus }),
+    });
+    toast(`Set '${res.name}' to ${newStatus} (immediate effect).`);
+    await loadOrgCustomRolesDashboard();
+  } catch (err) { toast(err.message, true); }
+};
+
+window.deleteCustomRole = async (roleId) => {
+  try {
+    const res = await api(`/api/v1/governance/org/${encodeURIComponent(state.tenantId)}/custom-roles/${encodeURIComponent(roleId)}?tenant_id=${encodeURIComponent(state.tenantId)}&role=${encodeURIComponent(state.role)}`, {
+      method: "DELETE",
+    });
+    if (document.getElementById("crEditRoleId")?.value === roleId) resetCrEditorForm();
+    if (crState.previewRoleId === roleId) crState.previewRoleId = null;
+    toast(`Deleted role '${res.name}' (revoked from ${res.revoked_from_members} member(s)).`);
+    await loadOrgCustomRolesDashboard();
+  } catch (err) { toast(err.message, true); }
+};
+
+window.previewCustomRole = async (roleId) => {
+  crState.previewRoleId = roleId;
+  const box = document.getElementById("crPreviewBox");
+  const badge = document.getElementById("crPreviewBadge");
+  if (!box) return;
+  try {
+    const p = await api(`/api/v1/governance/org/${encodeURIComponent(state.tenantId)}/custom-roles/${encodeURIComponent(roleId)}/preview?tenant_id=${encodeURIComponent(state.tenantId)}&role=${encodeURIComponent(state.role)}`);
+    if (badge) {
+      badge.textContent = `${p.name} • ${p.status}`;
+      badge.className = p.status === "ACTIVE" ? "badge AVAILABLE" : "badge MAINTENANCE_ACTIVE";
+    }
+    box.innerHTML = `
+      <div style="font-weight:700">${escapeSvg(p.name)} <span class="muted" style="font-weight:400">(${escapeSvg(p.scope_label)})</span></div>
+      <div class="muted" style="font-size:0.76rem;margin-top:2px">${escapeSvg(p.description)}</div>
+      <div style="margin-top:6px;font-size:0.76rem"><strong>Visible Modules:</strong> ${p.visible_modules.length ? p.visible_modules.map((m) => `<span class="badge OCCUPIED" style="margin-right:4px">${escapeSvg(m)}</span>`).join("") : "<span class='muted'>None (No active permissions)</span>"}</div>
+      <div class="cr-preview-cols">
+        <div class="cr-preview-col" style="border-color:rgba(16,185,129,0.4)">
+          <strong style="color:#6ee7b7">Can Do (${p.allowed_count})</strong>
+          <ul>${p.allowed_permissions.map((x) => `<li>${escapeSvg(x.label)}</li>`).join("") || "<li class='muted'>None</li>"}</ul>
+        </div>
+        <div class="cr-preview-col" style="border-color:rgba(239,68,68,0.4)">
+          <strong style="color:#fca5a5">Cannot Do / Blocked (${p.denied_count})</strong>
+          <ul>${p.denied_permissions.map((x) => `<li>${escapeSvg(x.label)}</li>`).join("") || "<li class='muted'>None</li>"}</ul>
+        </div>
+      </div>
+      <div class="muted" style="font-size:0.71rem;margin-top:6px"><strong>Hard Guards:</strong> ${p.hard_security_guarantees.map((g) => escapeSvg(g)).join(" • ")}</div>
+    `;
+  } catch (err) {
+    box.textContent = err.message;
+  }
+};
+
+function renderCrMemberAssignmentPanel() {
+  const d = crState.dashboard;
+  if (!d) return;
+  const memSel = document.getElementById("crAssignMemberSelect");
+  const roleBox = document.getElementById("crAssignRoleCheckboxes");
+  const indivKeySel = document.getElementById("crIndivPermKey");
+  const effBox = document.getElementById("crMemberEffectiveBox");
+  if (!memSel || !roleBox || !effBox) return;
+
+  const prevMemId = memSel.value;
+  memSel.innerHTML = (d.members || []).map(
+    (m) => `<option value="${escapeSvg(m.member_id)}">${escapeSvg(m.display_name)} (${escapeSvg(m.department)})</option>`
+  ).join("");
+  if (prevMemId && (d.members || []).some((m) => m.member_id === prevMemId)) memSel.value = prevMemId;
+
+  if (indivKeySel && !indivKeySel.options.length) {
+    indivKeySel.innerHTML = (d.permission_catalog || []).map(
+      (p) => `<option value="${escapeSvg(p.key)}">${escapeSvg(p.category)} — ${escapeSvg(p.label)}</option>`
+    ).join("");
+  }
+
+  const member = (d.members || []).find((m) => m.member_id === memSel.value) || (d.members || [])[0];
+  if (!member) {
+    roleBox.innerHTML = `<span class="muted">No members in this organisation yet.</span>`;
+    effBox.innerHTML = `<span class="muted">Add a member above to assign custom roles.</span>`;
+    return;
+  }
+
+  const assignedSet = new Set(member.custom_role_ids || []);
+  const inputType = d.allow_multiple_custom_roles ? "checkbox" : "radio";
+  roleBox.innerHTML = (d.roles || []).map((r) => `
+    <label class="cr-assign-pill">
+      <input type="${inputType}" name="cr_assign_role" value="${escapeSvg(r.role_id)}" ${assignedSet.has(r.role_id) ? "checked" : ""} />
+      <span>${escapeSvg(r.name)}${r.status !== "ACTIVE" ? " (Inactive)" : ""}</span>
+    </label>
+  `).join("") || `<span class="muted">Create a custom role on the left first.</span>`;
+
+  const eff = member.effective || { allowed_keys: [], visible_modules: [], assigned_role_names: [] };
+  const overrides = member.individual_permissions || {};
+  const overrideText = Object.entries(overrides).map(([k, v]) => `${k}=${v}`).join(", ");
+  effBox.innerHTML = `
+    <div style="font-weight:700;font-size:0.82rem">Effective Access for ${escapeSvg(member.display_name)}</div>
+    <div class="muted" style="font-size:0.75rem;margin-top:3px">Assigned Custom Roles: <strong>${eff.assigned_role_names.length ? escapeSvg(eff.assigned_role_names.join(", ")) : "None"}</strong>${overrideText ? ` • Overrides: <code>${escapeSvg(overrideText)}</code>` : ""}</div>
+    <div style="margin-top:6px;font-size:0.75rem"><strong>Visible Modules (${eff.visible_modules.length}):</strong> ${eff.visible_modules.length ? eff.visible_modules.map((mod) => `<span class="badge AVAILABLE" style="margin-right:4px">${escapeSvg(mod)}</span>`).join("") : "<span class='muted'>No custom-role modules granted</span>"}</div>
+    <div class="muted" style="font-size:0.73rem;margin-top:4px">Active Permissions (${eff.allowed_keys.length}): <code>${eff.allowed_keys.length ? escapeSvg(eff.allowed_keys.join(", ")) : "None"}</code></div>
+  `;
+}
+
+async function loadOrgCustomRolesDashboard() {
+  const sec = document.getElementById("govCustomRolesSection");
+  if (!sec) return;
+  try {
+    const data = await api(
+      `/api/v1/governance/org/${encodeURIComponent(state.tenantId)}/custom-roles?tenant_id=${encodeURIComponent(state.tenantId)}&role=${encodeURIComponent(state.role)}`
+    );
+    crState.dashboard = data;
+    sec.classList.remove("hidden");
+    const multiToggle = document.getElementById("crMultiRoleToggle");
+    if (multiToggle) multiToggle.checked = Boolean(data.allow_multiple_custom_roles);
+
+    if (!Object.keys(crState.draftPerms).length) {
+      crState.draftPerms = buildEmptyDraftPerms(data.permission_catalog);
+    }
+    renderCrPermissionCategories();
+
+    const countBadge = document.getElementById("crRoleCountBadge");
+    if (countBadge) countBadge.textContent = `${(data.roles || []).length} Role(s)`;
+
+    const roleList = document.getElementById("crRoleList");
+    if (roleList) {
+      roleList.innerHTML = (data.roles || []).map((r) => `
+        <div class="item-row" style="align-items:flex-start">
+          <div style="min-width:0">
+            <strong>${escapeSvg(r.name)}</strong>
+            <span class="badge ${r.status === "ACTIVE" ? "AVAILABLE" : "MAINTENANCE_ACTIVE"}" style="margin-left:6px">${escapeSvg(r.status)}</span>
+            <div class="muted" style="font-size:0.73rem;margin-top:2px">Scope: ${escapeSvg(r.scope_label)} • <strong>${r.allowed_count}</strong> Allow / ${r.denied_count} Deny • ${r.assigned_member_count} member(s)</div>
+            <div class="muted" style="font-size:0.72rem;margin-top:2px">${escapeSvg(r.description)}</div>
+          </div>
+          <div style="display:flex;flex-wrap:wrap;gap:4px;justify-content:flex-end;max-width:210px">
+            <button type="button" class="btn" style="padding:3px 7px;font-size:0.7rem" onclick="previewCustomRole('${r.role_id}')">Preview</button>
+            <button type="button" class="btn" style="padding:3px 7px;font-size:0.7rem" onclick="editCustomRole('${r.role_id}')">Edit</button>
+            <button type="button" class="btn" style="padding:3px 7px;font-size:0.7rem" onclick="duplicateCustomRole('${r.role_id}')">Duplicate</button>
+            <button type="button" class="btn ${r.status === "ACTIVE" ? "" : "secondary"}" style="padding:3px 7px;font-size:0.7rem" onclick="toggleCustomRoleStatus('${r.role_id}', '${r.status === "ACTIVE" ? "INACTIVE" : "ACTIVE"}')">${r.status === "ACTIVE" ? "Deactivate" : "Activate"}</button>
+            <button type="button" class="btn danger" style="padding:3px 7px;font-size:0.7rem" onclick="deleteCustomRole('${r.role_id}')">Delete</button>
+          </div>
+        </div>
+      `).join("") || `<div class="muted">No custom roles created yet.</div>`;
+    }
+
+    renderCrMemberAssignmentPanel();
+
+    const histList = document.getElementById("crHistoryList");
+    if (histList) {
+      histList.innerHTML = (data.permission_change_history || []).map((h) => `
+        <div class="item-row">
+          <span><strong>${escapeSvg(h.action)}</strong> — ${escapeSvg(h.summary)}</span>
+        </div>
+      `).join("") || `<div class="muted">No permission changes recorded yet.</div>`;
+    }
+
+    if (crState.previewRoleId && (data.roles || []).some((r) => r.role_id === crState.previewRoleId)) {
+      await previewCustomRole(crState.previewRoleId);
+    } else if (data.roles && data.roles.length) {
+      await previewCustomRole(data.roles[0].role_id);
+    }
+  } catch (_err) {
+    sec.classList.add("hidden");
+  }
+}
+
+document.getElementById("btnCrNewRole")?.addEventListener("click", resetCrEditorForm);
+document.getElementById("btnCrDenyAll")?.addEventListener("click", () => {
+  if (!crState.dashboard) return;
+  crState.draftPerms = buildEmptyDraftPerms(crState.dashboard.permission_catalog);
+  renderCrPermissionCategories();
+});
+document.getElementById("btnCrAllowPresetCR")?.addEventListener("click", () => {
+  if (!crState.dashboard) return;
+  crState.draftPerms = {
+    ...buildEmptyDraftPerms(crState.dashboard.permission_catalog),
+    view_specific_info: "ALLOW",
+    manage_attendance: "ALLOW",
+    communicate_selected_members: "ALLOW",
+    manage_assigned_tasks: "ALLOW",
+  };
+  if (!document.getElementById("crEditRoleId")?.value) {
+    document.getElementById("crRoleName").value = "Assistant Class Representative (ACR)";
+    document.getElementById("crRoleScope").value = "Assigned Class Only (CS-2026 Section B)";
+    document.getElementById("crRoleDesc").value = "Assists CR with class info, attendance updates, classmate messages, and assigned class tasks only.";
+  }
+  renderCrPermissionCategories();
+});
+
+document.getElementById("crRoleForm")?.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const editId = document.getElementById("crEditRoleId")?.value?.trim();
+  const name = document.getElementById("crRoleName")?.value?.trim();
+  const scope_label = document.getElementById("crRoleScope")?.value?.trim() || "Assigned Scope Only";
+  const description = document.getElementById("crRoleDesc")?.value?.trim() || "";
+  try {
+    if (editId) {
+      const updated = await api(`/api/v1/governance/org/${encodeURIComponent(state.tenantId)}/custom-roles/${encodeURIComponent(editId)}`, {
+        method: "PATCH",
+        body: JSON.stringify({ tenant_id: state.tenantId, role: state.role, name, description, scope_label, permissions: crState.draftPerms }),
+      });
+      showBox("crEditorOutput", { updated_role: updated });
+      toast(`Updated custom role '${updated.name}' (took effect immediately).`);
+      crState.previewRoleId = updated.role_id;
+    } else {
+      const created = await api(`/api/v1/governance/org/${encodeURIComponent(state.tenantId)}/custom-roles`, {
+        method: "POST",
+        body: JSON.stringify({ tenant_id: state.tenantId, role: state.role, name, description, scope_label, permissions: crState.draftPerms }),
+      });
+      showBox("crEditorOutput", { created_role: created });
+      toast(`Created custom role '${created.name}'!`);
+      crState.previewRoleId = created.role_id;
+      resetCrEditorForm();
+    }
+    await loadOrgCustomRolesDashboard();
+  } catch (err) {
+    showBox("crEditorOutput", { error: err.message });
+    toast(err.message, true);
+  }
+});
+
+document.getElementById("crMultiRoleToggle")?.addEventListener("change", async (e) => {
+  try {
+    await api(`/api/v1/governance/org/${encodeURIComponent(state.tenantId)}/custom-roles-policy`, {
+      method: "PATCH",
+      body: JSON.stringify({ tenant_id: state.tenantId, role: state.role, allow_multiple_custom_roles: e.target.checked }),
+    });
+    toast(`Multi-role per member policy ${e.target.checked ? "ENABLED" : "RESTRICTED to 1 role"}.`);
+    await loadOrgCustomRolesDashboard();
+  } catch (err) { toast(err.message, true); }
+});
+
+document.getElementById("crAssignMemberSelect")?.addEventListener("change", renderCrMemberAssignmentPanel);
+
+document.getElementById("btnCrSaveAssignment")?.addEventListener("click", async () => {
+  const memberId = document.getElementById("crAssignMemberSelect")?.value;
+  if (!memberId || !crState.dashboard) return;
+  const selectedRoles = Array.from(document.querySelectorAll('#crAssignRoleCheckboxes input[name="cr_assign_role"]:checked')).map((el) => el.value);
+  const member = (crState.dashboard.members || []).find((m) => m.member_id === memberId);
+  const indivPerms = { ...(member && member.individual_permissions ? member.individual_permissions : {}) };
+  const overrideKey = document.getElementById("crIndivPermKey")?.value;
+  const overrideEff = document.getElementById("crIndivPermEffect")?.value;
+  if (overrideKey) {
+    if (overrideEff === "ALLOW" || overrideEff === "DENY") {
+      indivPerms[overrideKey] = overrideEff;
+    } else {
+      delete indivPerms[overrideKey];
+    }
+  }
+  try {
+    const res = await api(`/api/v1/governance/org/${encodeURIComponent(state.tenantId)}/members/${encodeURIComponent(memberId)}/custom-roles`, {
+      method: "PUT",
+      body: JSON.stringify({
+        tenant_id: state.tenantId,
+        role: state.role,
+        custom_role_ids: selectedRoles,
+        individual_permissions: indivPerms,
+      }),
+    });
+    toast(`Updated roles for ${res.display_name} (${res.effective.allowed_keys.length} active permissions; immediate effect).`);
+    await loadOrgCustomRolesDashboard();
+  } catch (err) { toast(err.message, true); }
 });
 
 loadAuthSession().then(async () => {

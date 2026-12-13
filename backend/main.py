@@ -1244,6 +1244,191 @@ def reset_role_badge(target_role: str, request: Request, role: str = Query("MAST
         _handle_err(exc)
 
 
+# ------------------------------------------------------------------
+# Section 6: Organisation Custom Roles & Granular Permission Management
+# ------------------------------------------------------------------
+class CustomRoleCreateReq(BaseModel):
+    tenant_id: str
+    role: str = "CENTRAL_ADMIN"
+    name: str
+    description: str = ""
+    scope_label: str = "Assigned Scope Only"
+    permissions: Dict[str, Any] = {}
+
+
+class CustomRoleUpdateReq(BaseModel):
+    tenant_id: str
+    role: str = "CENTRAL_ADMIN"
+    name: Optional[str] = None
+    description: Optional[str] = None
+    scope_label: Optional[str] = None
+    permissions: Optional[Dict[str, Any]] = None
+    status: Optional[str] = None
+
+
+class CustomRoleDuplicateReq(BaseModel):
+    tenant_id: str
+    role: str = "CENTRAL_ADMIN"
+    new_name: Optional[str] = None
+
+
+class CustomRoleStatusReq(BaseModel):
+    tenant_id: str
+    role: str = "CENTRAL_ADMIN"
+    status: str  # ACTIVE | INACTIVE
+
+
+class MemberCustomRolesAssignReq(BaseModel):
+    tenant_id: str
+    role: str = "CENTRAL_ADMIN"
+    custom_role_ids: List[str] = []
+    individual_permissions: Optional[Dict[str, Any]] = None
+
+
+class MultiRolePolicyReq(BaseModel):
+    tenant_id: str
+    role: str = "CENTRAL_ADMIN"
+    allow_multiple_custom_roles: bool = True
+
+
+@app.get("/api/v1/governance/org/{target_tenant_id}/custom-roles")
+def get_org_custom_roles(
+    target_tenant_id: str,
+    request: Request,
+    tenant_id: str = Query("horizon-univ"),
+    role: str = Query("CENTRAL_ADMIN"),
+) -> Dict[str, Any]:
+    try:
+        resolved_tenant, resolved_role = _resolve_actor(request, tenant_id, role)
+        return governance_engine.get_org_custom_roles_dashboard(resolved_role, resolved_tenant, target_tenant_id)
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.post("/api/v1/governance/org/{target_tenant_id}/custom-roles")
+def create_org_custom_role(target_tenant_id: str, req: CustomRoleCreateReq, request: Request) -> Dict[str, Any]:
+    try:
+        resolved_tenant, resolved_role = _resolve_actor(request, req.tenant_id, req.role)
+        return governance_engine.create_org_custom_role(
+            resolved_role, resolved_tenant, target_tenant_id,
+            req.name, req.description, req.scope_label, req.permissions,
+        )
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.patch("/api/v1/governance/org/{target_tenant_id}/custom-roles/{role_id}")
+def update_org_custom_role(
+    target_tenant_id: str,
+    role_id: str,
+    req: CustomRoleUpdateReq,
+    request: Request,
+) -> Dict[str, Any]:
+    try:
+        resolved_tenant, resolved_role = _resolve_actor(request, req.tenant_id, req.role)
+        return governance_engine.update_org_custom_role(
+            resolved_role, resolved_tenant, target_tenant_id, role_id,
+            name=req.name, description=req.description, scope_label=req.scope_label,
+            permissions=req.permissions, status=req.status,
+        )
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.post("/api/v1/governance/org/{target_tenant_id}/custom-roles/{role_id}/duplicate")
+def duplicate_org_custom_role(
+    target_tenant_id: str,
+    role_id: str,
+    req: CustomRoleDuplicateReq,
+    request: Request,
+) -> Dict[str, Any]:
+    try:
+        resolved_tenant, resolved_role = _resolve_actor(request, req.tenant_id, req.role)
+        return governance_engine.duplicate_org_custom_role(
+            resolved_role, resolved_tenant, target_tenant_id, role_id, req.new_name
+        )
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.patch("/api/v1/governance/org/{target_tenant_id}/custom-roles/{role_id}/status")
+def set_org_custom_role_status(
+    target_tenant_id: str,
+    role_id: str,
+    req: CustomRoleStatusReq,
+    request: Request,
+) -> Dict[str, Any]:
+    try:
+        resolved_tenant, resolved_role = _resolve_actor(request, req.tenant_id, req.role)
+        return governance_engine.set_org_custom_role_status(
+            resolved_role, resolved_tenant, target_tenant_id, role_id, req.status
+        )
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.delete("/api/v1/governance/org/{target_tenant_id}/custom-roles/{role_id}")
+def delete_org_custom_role(
+    target_tenant_id: str,
+    role_id: str,
+    request: Request,
+    tenant_id: str = Query("horizon-univ"),
+    role: str = Query("CENTRAL_ADMIN"),
+) -> Dict[str, Any]:
+    try:
+        resolved_tenant, resolved_role = _resolve_actor(request, tenant_id, role)
+        return governance_engine.delete_org_custom_role(resolved_role, resolved_tenant, target_tenant_id, role_id)
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.get("/api/v1/governance/org/{target_tenant_id}/custom-roles/{role_id}/preview")
+def preview_org_custom_role(
+    target_tenant_id: str,
+    role_id: str,
+    request: Request,
+    tenant_id: str = Query("horizon-univ"),
+    role: str = Query("CENTRAL_ADMIN"),
+) -> Dict[str, Any]:
+    try:
+        resolved_tenant, resolved_role = _resolve_actor(request, tenant_id, role)
+        return governance_engine.preview_org_custom_role(resolved_role, resolved_tenant, target_tenant_id, role_id)
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.put("/api/v1/governance/org/{target_tenant_id}/members/{member_id}/custom-roles")
+def assign_member_custom_roles(
+    target_tenant_id: str,
+    member_id: str,
+    req: MemberCustomRolesAssignReq,
+    request: Request,
+) -> Dict[str, Any]:
+    try:
+        resolved_tenant, resolved_role = _resolve_actor(request, req.tenant_id, req.role)
+        return governance_engine.assign_member_custom_roles(
+            resolved_role, resolved_tenant, target_tenant_id, member_id,
+            req.custom_role_ids, req.individual_permissions,
+        )
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.patch("/api/v1/governance/org/{target_tenant_id}/custom-roles-policy")
+def update_org_multi_role_policy(
+    target_tenant_id: str,
+    req: MultiRolePolicyReq,
+    request: Request,
+) -> Dict[str, Any]:
+    try:
+        resolved_tenant, resolved_role = _resolve_actor(request, req.tenant_id, req.role)
+        return governance_engine.update_org_multi_role_policy(
+            resolved_role, resolved_tenant, target_tenant_id, req.allow_multiple_custom_roles
+        )
+    except Exception as exc:
+        _handle_err(exc)
+
+
 @app.get("/api/v1/stream")
 async def sse_stream(tenant_id: str = Query("horizon-univ")) -> StreamingResponse:
     async def event_gen():
