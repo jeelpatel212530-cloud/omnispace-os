@@ -228,6 +228,7 @@ class OmniSpaceStore:
             state_label, color_hex = self.compute_live_color(tenant_id, s["space_id"])
             live = self.space_live_state.get(s["space_id"], {})
             bldg = self.buildings.get(s["building_id"], {})
+            flr = self.floors.get(s.get("floor_id", ""), {})
             zone = self.zones.get(s["zone_id"], {})
             room_assets = [
                 a for a in self.assets.values()
@@ -248,6 +249,7 @@ class OmniSpaceStore:
             s["ghost_candidate"] = bool(live.get("ghost_candidate", False))
             s["last_telemetry_at"] = live.get("last_telemetry_at")
             s["building_name"] = bldg.get("name", "")
+            s["floor_name"] = flr.get("name", "Floor 1")
             s["operational_mode"] = bldg.get("operational_mode", "SHADOW_RECOMMEND")
             s["zone_name"] = zone.get("name", "")
             s["asset_count"] = len(room_assets)

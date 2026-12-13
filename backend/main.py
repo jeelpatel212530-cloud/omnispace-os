@@ -471,6 +471,7 @@ def get_state(tenant_id: str = Query("horizon-univ")) -> Dict[str, Any]:
                 org["deployment_tier"], org["ai_copilot_mode"], org["wifi_polling_enabled"]
             ),
             "buildings": store.list_by_tenant(store.buildings, tenant_id),
+            "floors": store.list_by_tenant(store.floors, tenant_id),
             "zones": store.list_by_tenant(store.zones, tenant_id),
             "spaces": store.get_enriched_spaces(tenant_id),
             "schedules": store.list_by_tenant(store.schedules, tenant_id),

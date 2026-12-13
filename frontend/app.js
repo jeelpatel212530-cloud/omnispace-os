@@ -2,6 +2,7 @@ const state = {
   tenantId: "horizon-univ",
   role: "CENTRAL_ADMIN",
   selectedSpaceId: null,
+  selectedFloorKey: "ALL",
   data: null,
   authUser: null,
 };
@@ -44,6 +45,174 @@ async function refreshState() {
   }
 }
 
+function escapeSvg(val) {
+  return String(val ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function truncateSvg(val, maxLen) {
+  const s = String(val ?? "");
+  return s.length > maxLen ? `${s.slice(0, maxLen - 1)}…` : s;
+}
+
+function renderFloorWiseDigitalTwin(d) {
+  const svg = document.getElementById("floorplanSvg");
+  const filterBar = document.getElementById("floorFilterBar");
+  if (!svg) return;
+
+  // Group spaces floor-wise by (building_name + floor_name)
+  const floorMap = new Map();
+  (d.spaces || []).forEach((s) => {
+    const floorName = s.floor_name || "Floor 1";
+    const bldgName = s.building_name || "Campus Block";
+    const key = `${s.building_id || bldgName}::${s.floor_id || floorName}`;
+    if (!floorMap.has(key)) {
+      floorMap.set(key, {
+        key,
+        floorName,
+        bldgName,
+        spaces: [],
+      });
+    }
+    floorMap.get(key).spaces.push(s);
+  });
+
+  // Sort floors cleanly: Floor 1, Floor 2, ... then by building name
+  const floorGroups = Array.from(floorMap.values()).sort((a, b) => {
+    const na = parseInt((a.floorName.match(/\d+/) || ["0"])[0], 10);
+    const nb = parseInt((b.floorName.match(/\d+/) || ["0"])[0], 10);
+    if (na !== nb) return na - nb;
+    return a.bldgName.localeCompare(b.bldgName);
+  });
+
+  if (state.selectedFloorKey !== "ALL" && !floorGroups.some((g) => g.key === state.selectedFloorKey)) {
+    state.selectedFloorKey = "ALL";
+  }
+
+  // Render Floor Filter Pills
+  if (filterBar) {
+    const totalRooms = (d.spaces || []).length;
+    const pills = [
+      `<button type="button" class="floor-pill ${state.selectedFloorKey === "ALL" ? "active" : ""}" data-floor-key="ALL">All Floors (${totalRooms})</button>`,
+      ...floorGroups.map((g) => `
+        <button type="button" class="floor-pill ${state.selectedFloorKey === g.key ? "active" : ""}" data-floor-key="${escapeSvg(g.key)}">
+          ${escapeSvg(g.floorName)} — ${escapeSvg(g.bldgName)} (${g.spaces.length})
+        </button>
+      `),
+    ];
+    filterBar.innerHTML = pills.join("");
+    filterBar.querySelectorAll(".floor-pill").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.selectedFloorKey = btn.dataset.floorKey;
+        renderFloorWiseDigitalTwin(state.data);
+      });
+    });
+  }
+
+  const visibleGroups = state.selectedFloorKey === "ALL"
+    ? floorGroups
+    : floorGroups.filter((g) => g.key === state.selectedFloorKey);
+
+  // Guaranteed zero-overlap architectural grid constants (viewBox width = 960)
+  const svgW = 960;
+  const outerPad = 18;
+  const bandX = outerPad;
+  const bandW = svgW - outerPad * 2; // 924
+  const bandPadX = 18;
+  const headerH = 44;
+  const cols = 3;
+  const gapX = 16;
+  const gapY = 16;
+  const cardW = Math.floor((bandW - bandPadX * 2 - gapX * (cols - 1)) / cols); // 285
+  const cardH = 148;
+  const bandPadBottom = 18;
+  const bandGapY = 18;
+
+  let curY = outerPad;
+  const fragments = [];
+
+  visibleGroups.forEach((grp) => {
+    const rooms = [...grp.spaces].sort((a, b) => a.code.localeCompare(b.code));
+    const rows = Math.max(1, Math.ceil(rooms.length / cols));
+    const bandH = headerH + 14 + rows * cardH + (rows - 1) * gapY + bandPadBottom;
+
+    const availCount = rooms.filter((r) => r.live_state === "AVAILABLE").length;
+    const occCount = rooms.filter((r) => r.live_state === "OCCUPIED").length;
+    const maintCount = rooms.filter((r) => r.live_state === "MAINTENANCE_ACTIVE").length;
+    const statsText = `${rooms.length} room${rooms.length === 1 ? "" : "s"}  •  ${availCount} available  •  ${occCount} occupied${maintCount ? `  •  ${maintCount} maint` : ""}`;
+
+    // Floor Section Container & Header Bar
+    fragments.push(`
+      <g class="floor-band">
+        <rect x="${bandX}" y="${curY}" width="${bandW}" height="${bandH}" rx="12"
+              fill="#0c1426" stroke="#223456" stroke-width="1.25" />
+        <rect x="${bandX}" y="${curY}" width="${bandW}" height="${headerH}" rx="12"
+              fill="#111e38" />
+        <rect x="${bandX}" y="${curY + headerH - 10}" width="${bandW}" height="10" fill="#111e38" />
+        <line x1="${bandX}" y1="${curY + headerH}" x2="${bandX + bandW}" y2="${curY + headerH}" stroke="#223456" stroke-width="1" />
+        <rect x="${bandX + 14}" y="${curY + 11}" width="72" height="22" rx="11" fill="#1d355e" stroke="#3b82f6" stroke-width="1" />
+        <text x="${bandX + 50}" y="${curY + 26}" text-anchor="middle" fill="#e0f2fe" font-size="11.5" font-weight="700">${escapeSvg(grp.floorName)}</text>
+        <text x="${bandX + 98}" y="${curY + 27}" fill="#f8fafc" font-size="14" font-weight="700">${escapeSvg(grp.bldgName)}</text>
+        <text x="${bandX + bandW - 16}" y="${curY + 26}" text-anchor="end" fill="#94a3b8" font-size="11.5" font-weight="500">${escapeSvg(statsText)}</text>
+      </g>
+    `);
+
+    // Room Cards Grid inside this Floor Band
+    const gridStartY = curY + headerH + 14;
+    rooms.forEach((s, idx) => {
+      const col = idx % cols;
+      const row = Math.floor(idx / cols);
+      const x = bandX + bandPadX + col * (cardW + gapX);
+      const y = gridStartY + row * (cardH + gapY);
+      const isSelected = s.space_id === state.selectedSpaceId;
+      const strokeColor = isSelected ? "#ffffff" : s.color_hex;
+      const strokeW = isSelected ? 3 : 1.5;
+
+      const stateLabel = s.live_state.replace(/_/g, " ");
+      const pin = s.open_work_orders > 0
+        ? `<circle cx="${x + cardW - 18}" cy="${y + 24}" r="10" fill="#ef4444" stroke="#fff" stroke-width="1.5"/>
+           <text x="${x + cardW - 18}" y="${y + 28}" text-anchor="middle" fill="#fff" font-size="12" font-weight="800">!</text>`
+        : "";
+      const excl = s.bms_exclusion_zone
+        ? `<rect x="${x + cardW - 102}" y="${y + cardH - 27}" width="90" height="18" rx="9" fill="rgba(245,158,11,0.18)" stroke="rgba(245,158,11,0.55)" stroke-width="1" />
+           <text x="${x + cardW - 57}" y="${y + cardH - 14.5}" text-anchor="middle" fill="#fcd34d" font-size="9.5" font-weight="700">BMS EXCLUDED</text>`
+        : "";
+
+      fragments.push(`
+        <g class="room-group" data-space-id="${escapeSvg(s.space_id)}">
+          <rect class="room-card-bg" x="${x}" y="${y}" width="${cardW}" height="${cardH}" rx="10"
+                fill="${s.color_hex}24" stroke="${strokeColor}" stroke-width="${strokeW}" />
+          <rect x="${x}" y="${y}" width="${cardW}" height="7" rx="3" fill="${s.color_hex}" />
+          <text x="${x + 14}" y="${y + 34}" fill="#f8fafc" font-size="18" font-weight="800">${escapeSvg(s.code)}</text>
+          <text x="${x + 14}" y="${y + 56}" fill="#e2e8f0" font-size="13" font-weight="500">${escapeSvg(truncateSvg(s.name, 28))}</text>
+          <text x="${x + 14}" y="${y + 78}" fill="#94a3b8" font-size="12">Cap: ${s.capacity}  •  Devices: ${s.anon_device_count}</text>
+          <text x="${x + 14}" y="${y + 98}" fill="#64748b" font-size="11">${escapeSvg(truncateSvg(s.zone_name || s.type, 32))}</text>
+          <text x="${x + 14}" y="${y + cardH - 14}" fill="${s.color_hex}" font-size="11" font-weight="700">${escapeSvg(stateLabel)}</text>
+          ${excl}
+          ${pin}
+        </g>
+      `);
+    });
+
+    curY += bandH + bandGapY;
+  });
+
+  const totalH = Math.max(460, curY);
+  svg.setAttribute("viewBox", `0 0 ${svgW} ${totalH}`);
+  svg.innerHTML = fragments.join("");
+
+  svg.querySelectorAll(".room-group").forEach((g) => {
+    g.addEventListener("click", () => {
+      state.selectedSpaceId = g.dataset.spaceId;
+      renderFloorWiseDigitalTwin(state.data);
+      loadRoomInspector(state.selectedSpaceId);
+    });
+  });
+}
+
 function renderAll() {
   const d = state.data;
   if (!d) return;
@@ -81,45 +250,8 @@ function renderAll() {
     <div class="kpi"><div class="label">Maintenance (Red)</div><div class="val" style="color:#ef4444">${counts.MAINTENANCE_ACTIVE}</div></div>
   `;
 
-  // Interactive SVG Floor Plan (auto-expands viewBox height when Grid Builder adds new rows)
-  const svg = document.getElementById("floorplanSvg");
-  const maxY = d.spaces.reduce((acc, s) => {
-    const r = s.rect || { x: 40, y: 40, w: 160, h: 120 };
-    return Math.max(acc, r.y + r.h);
-  }, 390);
-  svg.setAttribute("viewBox", `0 0 900 ${Math.max(420, maxY + 28)}`);
-  svg.innerHTML = d.spaces.map((s) => {
-    const r = s.rect || { x: 40, y: 40, w: 160, h: 120 };
-    const selStroke = s.space_id === state.selectedSpaceId ? "#ffffff" : "#1e293b";
-    const selWidth = s.space_id === state.selectedSpaceId ? 3 : 1.5;
-    const pin = s.open_work_orders > 0
-      ? `<circle cx="${r.x + r.w - 16}" cy="${r.y + 18}" r="9" fill="#ef4444" stroke="#fff" stroke-width="1.5"/><text x="${r.x + r.w - 16}" y="${r.y + 22}" text-anchor="middle" fill="#fff" font-size="11" font-weight="bold">!</text>`
-      : "";
-    const excl = s.bms_exclusion_zone
-      ? `<text x="${r.x + 10}" y="${r.y + r.h - 10}" fill="#fcd34d" font-size="10">BMS EXCLUDED</text>`
-      : "";
-    return `
-      <g class="room-group" data-space-id="${s.space_id}">
-        <rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" rx="8"
-              fill="${s.color_hex}33" stroke="${s.color_hex}" stroke-width="${selWidth}" />
-        <rect x="${r.x}" y="${r.y}" width="${r.w}" height="6" rx="2" fill="${s.color_hex}" />
-        <text x="${r.x + 10}" y="${r.y + 28}" fill="#f8fafc" font-size="14" font-weight="700">${s.code}</text>
-        <text x="${r.x + 10}" y="${r.y + 46}" fill="#cbd5e1" font-size="11">${s.name}</text>
-        <text x="${r.x + 10}" y="${r.y + 66}" fill="#94a3b8" font-size="11">Cap: ${s.capacity} • Devices: ${s.anon_device_count}</text>
-        <text x="${r.x + 10}" y="${r.y + 84}" fill="${s.color_hex}" font-size="10" font-weight="600">${s.live_state}</text>
-        ${excl}
-        ${pin}
-      </g>
-    `;
-  }).join("");
-
-  svg.querySelectorAll(".room-group").forEach((g) => {
-    g.addEventListener("click", () => {
-      state.selectedSpaceId = g.dataset.spaceId;
-      renderAll();
-      loadRoomInspector(state.selectedSpaceId);
-    });
-  });
+  // Interactive Floor-Wise SVG Digital Twin (zero-overlap responsive grid)
+  renderFloorWiseDigitalTwin(d);
 
   if (state.selectedSpaceId && d.spaces.some((s) => s.space_id === state.selectedSpaceId)) {
     loadRoomInspector(state.selectedSpaceId);
@@ -273,7 +405,7 @@ async function loadRoomInspector(spaceId) {
       <span class="badge ${sp.live_state}">${sp.live_state}</span>
     </div>
     <div class="muted" style="margin:6px 0">
-      ${sp.building_name} • ${sp.zone_name} • Capacity: ${sp.capacity} • Source: ${sp.state_source}
+      ${sp.building_name} • ${sp.floor_name || "Floor 1"} • ${sp.zone_name} • Capacity: ${sp.capacity} • Source: ${sp.state_source}
     </div>
     <div class="muted">Rotating QR Token: <code>${qr ? qr.rotating_qr_token : "N/A"}</code> (Zero-PII)</div>
     <div class="inline-actions">
@@ -320,6 +452,7 @@ document.querySelectorAll(".tab").forEach((btn) => {
 document.getElementById("tenantSelect").addEventListener("change", (e) => {
   state.tenantId = e.target.value;
   state.selectedSpaceId = null;
+  state.selectedFloorKey = "ALL";
   refreshState();
 });
 document.getElementById("roleSelect").addEventListener("change", (e) => {
