@@ -883,11 +883,13 @@ document.getElementById("tenantSelect").addEventListener("change", (e) => {
   state.selectedWayfindingFloor = "ALL";
   state.wayfindingTargetSpaceId = null;
   refreshState();
+  loadGovernanceView();
 });
 document.getElementById("roleSelect").addEventListener("change", (e) => {
   state.role = e.target.value;
   updateHomeQrRoleVisibility();
   if (state.data && state.selectedSpaceId) loadRoomInspector(state.selectedSpaceId);
+  loadGovernanceView();
   toast(`Switched active RBAC role to ${state.role}`);
 });
 document.getElementById("tierSelect").addEventListener("change", async (e) => {
@@ -1511,4 +1513,451 @@ window.updateMemberRole = async (email, newRole) => {
   } catch (err) { toast(err.message, true); }
 };
 
-loadAuthSession().then(() => refreshState());
+// ------------------------------------------------------------------
+// Master Owner & Organisation Admin Governance (3-Tier RBAC UI)
+// ------------------------------------------------------------------
+async function loadGovernanceView() {
+  const roleBadge = document.getElementById("govActiveRoleBadge");
+  const ownerSec = document.getElementById("govMasterOwnerSection");
+  const adminPrivSec = document.getElementById("govAdminPrivacySection");
+  const orgLocked = document.getElementById("govOrgLockedNotice");
+  const orgLockedMsg = document.getElementById("govOrgLockedMessage");
+  const masterAdminActions = document.getElementById("govMasterAdminActions");
+  const orgGrid = document.getElementById("govOrgAdminGrid");
+  if (!ownerSec || !adminPrivSec || !orgGrid) return;
+
+  const role = state.role;
+  const isAffiliatedAdmin = ["CENTRAL_ADMIN", "PLATFORM_ADMIN", "ON_PREM_ADMIN"].includes(role);
+  if (roleBadge) {
+    roleBadge.textContent = `Active Role: ${role} • Org: ${state.tenantId}`;
+    roleBadge.className = role === "MASTER_OWNER" ? "badge AVAILABLE" : (isAffiliatedAdmin ? "badge OCCUPIED" : "badge WARNING");
+  }
+
+  ownerSec.classList.toggle("hidden", role !== "MASTER_OWNER");
+  adminPrivSec.classList.toggle("hidden", !["PLATFORM_ADMIN", "ON_PREM_ADMIN"].includes(role));
+  if (masterAdminActions) masterAdminActions.classList.toggle("hidden", role !== "MASTER_ADMIN");
+
+  if (role === "MASTER_OWNER") {
+    await loadMasterOwnerDashboard();
+  }
+  if (["PLATFORM_ADMIN", "ON_PREM_ADMIN"].includes(role)) {
+    await loadAdminSelfPrivacyForm();
+  }
+
+  try {
+    const wsData = await api(
+      `/api/v1/governance/org/${encodeURIComponent(state.tenantId)}/workspace?tenant_id=${encodeURIComponent(state.tenantId)}&role=${encodeURIComponent(role)}`
+    );
+    if (wsData.access_mode === "ORG_ADMIN") {
+      orgLocked.classList.add("hidden");
+      orgGrid.classList.remove("hidden");
+      renderOrgWorkspace(wsData);
+    } else if (wsData.access_mode === "VOLUNTARY_SERVICE_PROVIDER") {
+      orgGrid.classList.add("hidden");
+      orgLocked.classList.remove("hidden");
+      orgLocked.style.borderColor = "#10b981";
+      orgLockedMsg.innerHTML = `
+        <strong>Voluntary Service Provider Access Active (${escapeSvg(state.tenantId)})</strong><br/>
+        This organisation voluntarily appointed <strong>${escapeSvg(wsData.active_service_provider_grant.provider_name)}</strong> with scoped permissions:
+        <code>${escapeSvg(wsData.granted_permissions.join(", "))}</code>.<br/>
+        ${wsData.members_redacted
+          ? "Organisation member roster remains <strong>REDACTED</strong> because <code>view_org_members</code> was not granted."
+          : `Visible members (${wsData.members.length}): ${wsData.members.map((m) => escapeSvg(m.display_name)).join(", ")}`}
+      `;
+    }
+  } catch (err) {
+    orgGrid.classList.add("hidden");
+    orgLocked.classList.remove("hidden");
+    orgLocked.style.borderColor = "#ef4444";
+    orgLockedMsg.innerHTML = `
+      <strong>Access Denied by Organisational Privacy Firewall:</strong><br/>
+      <code>${escapeSvg(err.message)}</code><br/><br/>
+      Only <strong>Master Owner</strong> and <strong>Master Admin (Service Provider Team)</strong> are blocked by default. Switch <strong>RBAC Role</strong> to an affiliated organisation admin (<strong>Organisation Admin</strong>, <strong>Platform Admin</strong>, or <strong>On-Prem Admin</strong>) to manage this organisation's independent workspace or voluntarily appoint a Service Provider.
+    `;
+  }
+}
+
+async function loadMasterOwnerDashboard() {
+  try {
+    const dash = await api(`/api/v1/governance/master-owner/dashboard?role=${encodeURIComponent(state.role)}`);
+    const adminList = document.getElementById("govPlatformAdminList");
+    const regList = document.getElementById("govOrgRegistryList");
+    const spList = document.getElementById("govProviderTeamList");
+    const auditList = document.getElementById("govPlatformAuditList");
+
+    if (adminList) {
+      adminList.innerHTML = (dash.platform_admins || []).map((a) => `
+        <div class="item-row" style="align-items:flex-start">
+          <div>
+            <strong>${escapeSvg(a.display_name)}</strong>
+            <span class="role-badge ${a.admin_type}" style="margin-left:6px">${escapeSvg(a.admin_type)}</span>
+            <span class="badge ${a.status === "ACTIVE" ? "AVAILABLE" : "MAINTENANCE_ACTIVE"}" style="margin-left:4px">${escapeSvg(a.status)}</span>
+            <div class="muted" style="font-size:0.75rem;margin-top:3px">Affiliation: <strong>${escapeSvg(a.org_name)}</strong> • Scope: ${escapeSvg(a.deployment_scope)}</div>
+            <div class="muted" style="font-size:0.74rem;margin-top:2px">
+              Email: <code>${escapeSvg(a.email)}</code> • Contact: <code>${escapeSvg(a.phone)}</code> • Address: <code>${escapeSvg(a.residential_address)}</code>
+            </div>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:5px">
+            <button type="button" class="btn ${a.status === "ACTIVE" ? "" : "secondary"}" style="padding:4px 8px;font-size:0.72rem" onclick="togglePlatformAdminStatus('${a.admin_id}', '${a.status === "ACTIVE" ? "SUSPENDED" : "ACTIVE"}')">
+              ${a.status === "ACTIVE" ? "Suspend" : "Reactivate"}
+            </button>
+            <button type="button" class="btn danger" style="padding:4px 8px;font-size:0.72rem" onclick="removePlatformAdminById('${a.admin_id}')">Remove</button>
+          </div>
+        </div>
+      `).join("") || `<div class="muted">No platform administrators registered yet.</div>`;
+    }
+
+    if (regList) {
+      regList.innerHTML = (dash.organisation_registry || []).map((o) => `
+        <div class="item-row">
+          <div>
+            <strong>${escapeSvg(o.name)}</strong> (${escapeSvg(o.deployment_tier)})<br/>
+            <span class="muted" style="font-size:0.74rem">Private Data: <strong>${escapeSvg(o.private_data_access)}</strong> • Service Provider: ${escapeSvg(o.appointed_service_provider)}</span>
+          </div>
+          <span class="badge ${o.private_data_access.startsWith("BLOCKED") ? "MAINTENANCE_ACTIVE" : "AVAILABLE"}">${o.private_data_access.startsWith("BLOCKED") ? "ISOLATED" : "VOLUNTARY"}</span>
+        </div>
+      `).join("");
+    }
+
+    if (spList) {
+      spList.innerHTML = (dash.service_provider_team || []).map((p) => `
+        <div class="item-row">
+          <div>
+            <strong>${escapeSvg(p.display_name)}</strong>
+            <div class="muted" style="font-size:0.74rem">${escapeSvg(p.title)}</div>
+          </div>
+          <span class="badge ${p.is_master_owner ? "AVAILABLE" : "OCCUPIED"}">${p.is_master_owner ? "Master Owner" : "Team Member"}</span>
+        </div>
+      `).join("");
+    }
+
+    if (auditList) {
+      auditList.innerHTML = (dash.platform_audit_log || []).map((e) => `
+        <div class="item-row">
+          <span><strong>${escapeSvg(e.action)}</strong> — ${escapeSvg(e.summary)}</span>
+        </div>
+      `).join("");
+    }
+  } catch (err) {
+    toast(err.message, true);
+  }
+}
+
+async function loadAdminSelfPrivacyForm() {
+  const sel = document.getElementById("govPrivacyAdminSelect");
+  if (!sel || !sel.value) return;
+  try {
+    const prof = await api(
+      `/api/v1/governance/platform-admins/${encodeURIComponent(sel.value)}/self-privacy?role=${encodeURIComponent(state.role)}`
+    );
+    document.getElementById("govPrivEmail").value = prof.email || "";
+    document.getElementById("govPrivPhone").value = prof.phone || "";
+    document.getElementById("govPrivAddress").value = prof.residential_address || "";
+    document.getElementById("govPrivShareEmail").checked = Boolean(prof.share_email_with_owner);
+    document.getElementById("govPrivShareContact").checked = Boolean(prof.share_contact_with_owner);
+  } catch (err) {
+    showBox("govPrivacyOutput", { error: err.message });
+  }
+}
+
+function renderOrgWorkspace(wsData) {
+  const titleEl = document.getElementById("govOrgWsTitle");
+  const memList = document.getElementById("govOrgMembersList");
+  const actList = document.getElementById("govOrgActivityList");
+  const spBadge = document.getElementById("govSpStatusBadge");
+  const spCard = document.getElementById("govActiveSpCard");
+  const spSelect = document.getElementById("govSpSelect");
+  const permBox = document.getElementById("govSpPermCheckboxes");
+
+  if (titleEl) titleEl.textContent = wsData.workspace.workspace_name || "Independent Organisation Workspace";
+
+  if (memList) {
+    memList.innerHTML = (wsData.members || []).map((m) => `
+      <div class="item-row">
+        <div>
+          <strong>${escapeSvg(m.display_name)}</strong>
+          <span class="role-badge ${m.role}" style="margin-left:6px">${escapeSvg((wsData.role_labels && wsData.role_labels[m.role]) || m.role)}</span>
+          <div class="muted" style="font-size:0.74rem">${escapeSvg(m.email)} • ${escapeSvg(m.department)}</div>
+        </div>
+        <div style="display:flex;align-items:center;gap:6px">
+          <select style="padding:3px 6px;font-size:0.72rem" onchange="updateOrgWorkspaceMemberRole('${m.member_id}', this.value)">
+            <option value="CENTRAL_ADMIN" ${m.role === "CENTRAL_ADMIN" ? "selected" : ""}>Org Admin</option>
+            <option value="FACILITY_MANAGER" ${m.role === "FACILITY_MANAGER" ? "selected" : ""}>Manager</option>
+            <option value="INSTRUCTOR" ${m.role === "INSTRUCTOR" ? "selected" : ""}>Teacher</option>
+            <option value="STANDARD_USER" ${m.role === "STANDARD_USER" ? "selected" : ""}>Member</option>
+          </select>
+          <button type="button" class="btn danger" style="padding:4px 8px;font-size:0.72rem" onclick="removeOrgWorkspaceMember('${m.member_id}')">Remove</button>
+        </div>
+      </div>
+    `).join("") || `<div class="muted">No members in this organisation workspace yet.</div>`;
+  }
+
+  const grant = wsData.active_service_provider_grant;
+  if (spBadge) {
+    spBadge.textContent = grant ? `Appointed: ${grant.provider_name}` : "None Appointed (Isolated)";
+    spBadge.className = grant ? "badge AVAILABLE" : "badge WARNING";
+  }
+  if (spCard) {
+    spCard.innerHTML = grant
+      ? `<strong>Active Voluntary Appointment:</strong> ${escapeSvg(grant.provider_name)}<br/>
+         <span class="muted">${escapeSvg(grant.provider_title)}</span><br/>
+         <span style="font-size:0.78rem">Granted Permissions: <code>${escapeSvg(grant.granted_permissions.join(", "))}</code></span>`
+      : `<strong>No Service Provider Appointed.</strong><br/><span class="muted">Master Owner and all Service Provider team members have ZERO access to this organisation's private data.</span>`;
+  }
+
+  if (spSelect) {
+    spSelect.innerHTML = (wsData.available_service_providers || []).map(
+      (p) => `<option value="${escapeSvg(p.provider_id)}" ${grant && grant.provider_id === p.provider_id ? "selected" : ""}>${escapeSvg(p.display_name)} — ${escapeSvg(p.title)}</option>`
+    ).join("");
+  }
+
+  if (permBox) {
+    const grantedSet = new Set((grant && grant.granted_permissions) || []);
+    const catalog = wsData.service_provider_catalog || {};
+    permBox.innerHTML = Object.entries(catalog).map(([key, desc]) => `
+      <label class="gov-perm-item">
+        <input type="checkbox" name="sp_perm" value="${escapeSvg(key)}" ${grantedSet.has(key) ? "checked" : ""} />
+        <span><strong>${escapeSvg(key)}</strong> — <span class="muted">${escapeSvg(desc)}</span></span>
+      </label>
+    `).join("");
+  }
+
+  if (actList) {
+    actList.innerHTML = (wsData.private_activity || []).map((a) => `
+      <div class="item-row">
+        <span><strong>${escapeSvg(a.action)}</strong> — ${escapeSvg(a.summary)}</span>
+      </div>
+    `).join("") || `<div class="muted">No private organisation activity yet.</div>`;
+  }
+}
+
+window.togglePlatformAdminStatus = async (adminId, newStatus) => {
+  try {
+    await api(`/api/v1/governance/platform-admins/${encodeURIComponent(adminId)}/status`, {
+      method: "PATCH",
+      body: JSON.stringify({ role: state.role, status: newStatus }),
+    });
+    toast(`Updated platform administrator status to ${newStatus}.`);
+    loadGovernanceView();
+  } catch (err) { toast(err.message, true); }
+};
+
+window.removePlatformAdminById = async (adminId) => {
+  try {
+    await api(`/api/v1/governance/platform-admins/${encodeURIComponent(adminId)}?role=${encodeURIComponent(state.role)}`, {
+      method: "DELETE",
+    });
+    toast("Removed platform administrator.");
+    loadGovernanceView();
+  } catch (err) { toast(err.message, true); }
+};
+
+window.updateOrgWorkspaceMemberRole = async (memberId, newRole) => {
+  try {
+    await api(`/api/v1/governance/org/${encodeURIComponent(state.tenantId)}/members/${encodeURIComponent(memberId)}`, {
+      method: "PATCH",
+      body: JSON.stringify({ tenant_id: state.tenantId, role: state.role, member_role: newRole }),
+    });
+    toast("Updated member role silently (zero Master Owner notification).");
+    loadGovernanceView();
+  } catch (err) { toast(err.message, true); }
+};
+
+window.removeOrgWorkspaceMember = async (memberId) => {
+  try {
+    await api(`/api/v1/governance/org/${encodeURIComponent(state.tenantId)}/members/${encodeURIComponent(memberId)}?tenant_id=${encodeURIComponent(state.tenantId)}&role=${encodeURIComponent(state.role)}`, {
+      method: "DELETE",
+    });
+    toast("Removed member from organisation workspace (zero Master Owner notification).");
+    loadGovernanceView();
+  } catch (err) { toast(err.message, true); }
+};
+
+document.getElementById("btnRefreshGovernance")?.addEventListener("click", loadGovernanceView);
+
+document.getElementById("govAddAdminForm")?.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const fd = new FormData(e.target);
+  try {
+    const res = await api("/api/v1/governance/platform-admins", {
+      method: "POST",
+      body: JSON.stringify({
+        role: state.role,
+        display_name: fd.get("display_name"),
+        admin_type: fd.get("admin_type"),
+        org_id: fd.get("org_id"),
+        deployment_scope: fd.get("deployment_scope"),
+        email: fd.get("email") || "",
+        phone: fd.get("phone") || "",
+        share_email_with_owner: false,
+        share_contact_with_owner: false,
+      }),
+    });
+    toast(`Appointed ${res.display_name} (${res.admin_type}). Contact details private by default.`);
+    e.target.reset();
+    loadGovernanceView();
+  } catch (err) { toast(err.message, true); }
+});
+
+document.getElementById("govAddProviderForm")?.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const fd = new FormData(e.target);
+  try {
+    const res = await api("/api/v1/governance/service-provider-team", {
+      method: "POST",
+      body: JSON.stringify({ role: state.role, display_name: fd.get("display_name"), title: fd.get("title") }),
+    });
+    toast(`Added ${res.display_name} to Service Provider Team.`);
+    e.target.reset();
+    loadGovernanceView();
+  } catch (err) { toast(err.message, true); }
+});
+
+document.getElementById("btnTestOwnerFirewall")?.addEventListener("click", async () => {
+  try {
+    const res = await api(`/api/v1/governance/org/${encodeURIComponent(state.tenantId)}/workspace?tenant_id=${encodeURIComponent(state.tenantId)}&role=MASTER_OWNER`);
+    showBox("govFirewallOutput", { note: "Voluntary Service Provider appointment is active for this org — only granted scope returned:", response: res });
+  } catch (err) {
+    showBox("govFirewallOutput", { privacy_firewall_enforced: true, blocked_response: err.message });
+    toast("Privacy Firewall confirmed: Master Owner blocked from org private data (403)!");
+  }
+});
+
+document.getElementById("btnCheckOwnerScopedAccess")?.addEventListener("click", async () => {
+  try {
+    const res = await api(`/api/v1/governance/org/${encodeURIComponent(state.tenantId)}/workspace?tenant_id=${encodeURIComponent(state.tenantId)}&role=MASTER_OWNER&provider_id=sp-master-owner`);
+    showBox("govFirewallOutput", res);
+  } catch (err) {
+    showBox("govFirewallOutput", { status: "NO_VOLUNTARY_APPOINTMENT", detail: err.message });
+  }
+});
+
+document.getElementById("govPrivacyAdminSelect")?.addEventListener("change", loadAdminSelfPrivacyForm);
+document.getElementById("btnSaveAdminPrivacy")?.addEventListener("click", async () => {
+  const adminId = document.getElementById("govPrivacyAdminSelect").value;
+  try {
+    const res = await api(`/api/v1/governance/platform-admins/${encodeURIComponent(adminId)}/privacy`, {
+      method: "PATCH",
+      body: JSON.stringify({
+        role: state.role,
+        email: document.getElementById("govPrivEmail").value,
+        phone: document.getElementById("govPrivPhone").value,
+        residential_address: document.getElementById("govPrivAddress").value,
+        share_email_with_owner: document.getElementById("govPrivShareEmail").checked,
+        share_contact_with_owner: document.getElementById("govPrivShareContact").checked,
+      }),
+    });
+    showBox("govPrivacyOutput", { saved_master_owner_projection: res.master_owner_view });
+    toast("Privacy preferences saved! Residential address remains permanently private.");
+  } catch (err) { toast(err.message, true); }
+});
+
+document.getElementById("btnTestAdminDemoteOwner")?.addEventListener("click", async () => {
+  try {
+    await api(`/api/v1/governance/master-owner/guard?role=${encodeURIComponent(state.role)}&action=demote`, { method: "POST" });
+  } catch (err) {
+    showBox("govAdminGuardOutput", { master_owner_immutability_enforced: true, detail: err.message });
+    toast("Master Owner Immutability confirmed (HTTP 403)!");
+  }
+});
+
+document.getElementById("btnTestAdminCrossOrg")?.addEventListener("click", async () => {
+  const otherOrg = state.tenantId === "horizon-univ" ? "apex-coaching" : "horizon-univ";
+  try {
+    await api(`/api/v1/governance/org/${encodeURIComponent(otherOrg)}/workspace?tenant_id=${encodeURIComponent(state.tenantId)}&role=${encodeURIComponent(state.role)}`);
+  } catch (err) {
+    showBox("govAdminGuardOutput", { cross_org_isolation_enforced: true, attempted_target: otherOrg, detail: err.message });
+    toast(`Cross-org isolation blocked ${state.role} from ${otherOrg} (HTTP 403)!`);
+  }
+});
+
+document.getElementById("btnTestMasterAdminDemoteOwner")?.addEventListener("click", async () => {
+  try {
+    await api(`/api/v1/governance/master-owner/guard?role=MASTER_ADMIN&action=demote`, { method: "POST" });
+  } catch (err) {
+    showBox("govMasterAdminOutput", { master_owner_immutability_enforced: true, detail: err.message });
+    toast("Master Owner Immutability confirmed against Master Admin (HTTP 403)!");
+  }
+});
+
+document.getElementById("btnCheckMasterAdminScopedAccess")?.addEventListener("click", async () => {
+  try {
+    const res = await api(`/api/v1/governance/org/${encodeURIComponent(state.tenantId)}/workspace?tenant_id=${encodeURIComponent(state.tenantId)}&role=MASTER_ADMIN&provider_id=sp-team-infra`);
+    showBox("govMasterAdminOutput", res);
+  } catch (err) {
+    showBox("govMasterAdminOutput", { status: "NO_VOLUNTARY_APPOINTMENT", detail: err.message });
+    toast("Master Admin blocked by Organisational Privacy Firewall (403)!");
+  }
+});
+
+document.getElementById("govAddOrgMemberForm")?.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const fd = new FormData(e.target);
+  try {
+    const res = await api(`/api/v1/governance/org/${encodeURIComponent(state.tenantId)}/members`, {
+      method: "POST",
+      body: JSON.stringify({
+        tenant_id: state.tenantId,
+        role: state.role,
+        display_name: fd.get("display_name"),
+        email: fd.get("email"),
+        member_role: fd.get("member_role"),
+        department: fd.get("department"),
+      }),
+    });
+    showBox("govOrgOutput", { added_silently: res, master_owner_notified: false });
+    toast(`Added ${res.display_name} privately (zero Master Owner notification).`);
+    e.target.reset();
+    loadGovernanceView();
+  } catch (err) { toast(err.message, true); }
+});
+
+document.getElementById("govAppointSpForm")?.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const providerId = document.getElementById("govSpSelect").value;
+  const perms = Array.from(document.querySelectorAll('#govSpPermCheckboxes input[name="sp_perm"]:checked')).map((el) => el.value);
+  if (!perms.length) {
+    toast("Select at least one explicit permission to grant.", true);
+    return;
+  }
+  try {
+    const res = await api(`/api/v1/governance/org/${encodeURIComponent(state.tenantId)}/service-provider`, {
+      method: "POST",
+      body: JSON.stringify({
+        tenant_id: state.tenantId,
+        role: state.role,
+        provider_id: providerId,
+        granted_permissions: perms,
+      }),
+    });
+    showBox("govOrgOutput", { voluntary_appointment_saved: res });
+    toast(`Voluntarily appointed ${res.provider_name} with ${perms.length} scoped permission(s).`);
+    loadGovernanceView();
+  } catch (err) { toast(err.message, true); }
+});
+
+document.getElementById("btnRevokeSp")?.addEventListener("click", async () => {
+  try {
+    const res = await api(`/api/v1/governance/org/${encodeURIComponent(state.tenantId)}/service-provider?tenant_id=${encodeURIComponent(state.tenantId)}&role=${encodeURIComponent(state.role)}`, {
+      method: "DELETE",
+    });
+    showBox("govOrgOutput", res);
+    toast("Revoked Service Provider access. Full organisational isolation restored.");
+    loadGovernanceView();
+  } catch (err) { toast(err.message, true); }
+});
+
+document.getElementById("btnTestCrossOrg")?.addEventListener("click", async () => {
+  const otherOrg = state.tenantId === "horizon-univ" ? "apex-coaching" : "horizon-univ";
+  try {
+    await api(`/api/v1/governance/org/${encodeURIComponent(otherOrg)}/workspace?tenant_id=${encodeURIComponent(state.tenantId)}&role=${encodeURIComponent(state.role)}`);
+  } catch (err) {
+    showBox("govOrgOutput", { cross_org_isolation_enforced: true, attempted_target: otherOrg, detail: err.message });
+    toast(`Cross-org isolation confirmed: blocked access to ${otherOrg} (403)!`);
+  }
+});
+
+loadAuthSession().then(() => {
+  refreshState();
+  loadGovernanceView();
+});

@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>OmniSpace — Institutional Operating System & AI Space Optimization</title>
-  <link rel="stylesheet" href="/static/styles.css?v=7" />
+  <link rel="stylesheet" href="/static/styles.css?v=9" />
 </head>
 <body>
   <header class="topbar">
@@ -26,10 +26,18 @@
       <label class="ctrl">
         <span>RBAC Role</span>
         <select id="roleSelect">
-          <option value="CENTRAL_ADMIN">Central Admin (Full)</option>
-          <option value="FACILITY_MANAGER">Facility Manager</option>
-          <option value="INSTRUCTOR">Instructor</option>
-          <option value="STANDARD_USER">Student / Employee (Read-Only)</option>
+          <optgroup label="Platform / Service Provider Level (No Default Org Data)">
+            <option value="MASTER_OWNER">Master Owner (Platform Owner)</option>
+            <option value="MASTER_ADMIN">Master Admin (Service Provider Team)</option>
+          </optgroup>
+          <optgroup label="Organisation Level (Affiliated with Selected Org)">
+            <option value="CENTRAL_ADMIN" selected>Organisation Admin (Full Org)</option>
+            <option value="PLATFORM_ADMIN">Platform Administrator (Own Org)</option>
+            <option value="ON_PREM_ADMIN">On-Premise Administrator (Own Org)</option>
+            <option value="FACILITY_MANAGER">Manager (Facility Manager)</option>
+            <option value="INSTRUCTOR">Teacher (Instructor)</option>
+            <option value="STANDARD_USER">Authorised Member (Read-Only)</option>
+          </optgroup>
         </select>
       </label>
       <label class="ctrl">
@@ -65,6 +73,7 @@
     <button class="tab" data-tab="tab-assets">4. Assets, Work Orders &amp; Routing</button>
     <button class="tab" data-tab="tab-ai">5. AI Co-Pilot, Models &amp; BMS</button>
     <button class="tab" data-tab="tab-devops">6. IP Hardening, Migration &amp; Pilot Audit</button>
+    <button class="tab" data-tab="tab-governance">Master Owner &amp; Org Governance</button>
   </nav>
 
   <div id="toast" class="toast hidden"></div>
@@ -459,6 +468,204 @@ END:VCALENDAR</textarea>
         </div>
       </div>
     </section>
+
+    <!-- MASTER OWNER & ORGANISATION ADMIN GOVERNANCE (3-TIER RBAC & PRIVACY FIREWALL) -->
+    <section id="tab-governance" class="panel">
+      <div class="card gov-principle-banner" style="margin-bottom:16px">
+        <div class="card-head" style="margin-bottom:6px">
+          <div>
+            <h2 style="margin:0">Master Owner &amp; Organisation Governance (Strict 3-Tier RBAC)</h2>
+            <p class="muted" style="margin:4px 0 0"><strong>Fundamental Principle:</strong> The Master Owner owns and controls the platform, <em>not</em> the organisations operating on it. Every organisation is strictly isolated by default.</p>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <span id="govActiveRoleBadge" class="badge AVAILABLE">Active Role: CENTRAL_ADMIN</span>
+            <button type="button" class="btn" id="btnRefreshGovernance">Refresh Governance View</button>
+          </div>
+        </div>
+        <div class="gov-tier-strip">
+          <div class="gov-tier-pill"><strong>Platform / Service Provider Level:</strong> Master Owner &amp; Master Admin Team (Blocked from Org Data by Default)</div>
+          <div class="gov-tier-pill"><strong>Organisation Level:</strong> Org Admin • Platform/On-Prem Admin (Own Org Only) • Teachers • Managers • Members</div>
+          <div class="gov-tier-pill"><strong>Voluntary Appointment:</strong> Orgs optionally appoint Master Owner / Master Admin with Scoped Permissions</div>
+        </div>
+      </div>
+
+      <!-- PANEL A: MASTER OWNER DASHBOARD (PLATFORM-LEVEL ONLY) -->
+      <div id="govMasterOwnerSection" class="hidden">
+        <div class="grid-2" style="margin-bottom:16px">
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h2 style="margin:0">Master Owner — Platform &amp; On-Prem Administrators</h2>
+                <p class="muted" style="margin:3px 0 0">View all registered administrators &amp; their organisational affiliation. Email/contact appear <em>only</em> if voluntarily shared; residential address is permanently private.</p>
+              </div>
+              <span class="badge AVAILABLE">Immutable Owner</span>
+            </div>
+            <div id="govPlatformAdminList" class="stack" style="max-height:360px"></div>
+
+            <h3 class="mt">Appoint Platform / On-Premise Administrator</h3>
+            <form id="govAddAdminForm" class="form-grid">
+              <label>Full Name <input name="display_name" placeholder="e.g. Siddharth Verma" required /></label>
+              <label>Administrator Type
+                <select name="admin_type">
+                  <option value="PLATFORM_ADMIN">Platform Administrator</option>
+                  <option value="ON_PREM_ADMIN">On-Premise Administrator</option>
+                </select>
+              </label>
+              <label>Organisational Affiliation
+                <select name="org_id" id="govAdminOrgSelect">
+                  <option value="horizon-univ">Horizon University (East Academic Block)</option>
+                  <option value="apex-coaching">Apex JEE/NEET Coaching Institute</option>
+                </select>
+              </label>
+              <label>Deployment Scope <input name="deployment_scope" value="Regional Cloud / Edge Node" /></label>
+              <label>Optional Email (Private by Default) <input name="email" type="email" placeholder="admin@org.edu" /></label>
+              <label>Optional Phone (Private by Default) <input name="phone" placeholder="+91-..." /></label>
+              <button type="submit" class="btn primary full">Appoint Administrator</button>
+            </form>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h2 style="margin:0">Organisational Privacy Firewall &amp; Registry</h2>
+                <p class="muted" style="margin:3px 0 0">High-level platform registry only. Private org records, teachers, managers, and members are strictly blocked unless voluntarily appointed.</p>
+              </div>
+              <span class="badge MAINTENANCE_ACTIVE">Org Data Blocked</span>
+            </div>
+            <div id="govOrgRegistryList" class="stack" style="max-height:200px"></div>
+            <div class="inline-actions mt">
+              <button type="button" class="btn danger" id="btnTestOwnerFirewall">Test Accessing Active Org Private Data (Expect 403)</button>
+              <button type="button" class="btn secondary" id="btnCheckOwnerScopedAccess">Check Voluntary Service Provider Scope</button>
+            </div>
+            <pre id="govFirewallOutput" class="output-box hidden"></pre>
+
+            <h3 class="mt">Authorised Service Provider Team Roster</h3>
+            <p class="muted" style="margin-top:0">Organisations can optionally choose you (Master Owner) or any authorised team member below.</p>
+            <div id="govProviderTeamList" class="stack" style="max-height:170px"></div>
+            <form id="govAddProviderForm" class="form-grid mt">
+              <label>Team Member Name <input name="display_name" placeholder="e.g. Kabir Shah" required /></label>
+              <label>Role / Specialty <input name="title" placeholder="e.g. Cloud Security Specialist" required /></label>
+              <button type="submit" class="btn full">Add to Service Provider Team</button>
+            </form>
+
+            <h3 class="mt">Platform-Level Audit Log (Zero Org Member Events)</h3>
+            <div id="govPlatformAuditList" class="stack" style="max-height:160px"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- PANEL B: PLATFORM / ON-PREM ADMIN PRIVACY CONTROLS -->
+      <div id="govAdminPrivacySection" class="hidden" style="margin-bottom:16px">
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h2 style="margin:0">Administrator Privacy-by-Default Controls</h2>
+                <p class="muted" style="margin:3px 0 0">Control whether the Master Owner can see your email or phone. Your residential address is always kept private.</p>
+              </div>
+              <span class="badge AVAILABLE">Admin Self-Control</span>
+            </div>
+            <div class="form-grid">
+              <label class="full">Select Your Administrator Profile
+                <select id="govPrivacyAdminSelect">
+                  <option value="padm-01">Aarav Mehta (PLATFORM_ADMIN — Horizon University)</option>
+                  <option value="padm-02">Priya Nair (ON_PREM_ADMIN — Apex Coaching)</option>
+                </select>
+              </label>
+              <label>Email ID <input id="govPrivEmail" type="email" /></label>
+              <label>Contact Phone <input id="govPrivPhone" /></label>
+              <label class="full">Residential Address (Permanently Private from Master Owner)
+                <input id="govPrivAddress" />
+              </label>
+              <label class="dir-toggle full"><input type="checkbox" id="govPrivShareEmail" /> Voluntarily share my Email ID with Master Owner</label>
+              <label class="dir-toggle full"><input type="checkbox" id="govPrivShareContact" /> Voluntarily share my Contact Phone with Master Owner</label>
+              <button type="button" class="btn primary full" id="btnSaveAdminPrivacy">Save My Privacy Preferences</button>
+            </div>
+            <pre id="govPrivacyOutput" class="output-box hidden"></pre>
+          </div>
+
+          <div class="card">
+            <h2>Master Owner Immutability &amp; Cross-Org Isolation Guard</h2>
+            <p class="muted">As an affiliated Platform/On-Prem Administrator, you have full independent access to your <strong>own</strong> organisation below, but you cannot modify/demote the Master Owner or access any <strong>other</strong> organisation's private workspace.</p>
+            <div class="inline-actions mt">
+              <button type="button" class="btn danger" id="btnTestAdminDemoteOwner">Test Demote Master Owner (Expect 403)</button>
+              <button type="button" class="btn danger" id="btnTestAdminCrossOrg">Test Read Other Org Data (Expect 403)</button>
+            </div>
+            <pre id="govAdminGuardOutput" class="output-box hidden"></pre>
+          </div>
+        </div>
+      </div>
+
+      <!-- PANEL C: ORGANISATION ADMIN INDEPENDENT WORKSPACE & VOLUNTARY SERVICE PROVIDER -->
+      <div id="govOrgWorkspaceSection">
+        <div id="govOrgLockedNotice" class="card hidden" style="border-color:#ef4444">
+          <h2 style="margin-top:0;color:#fca5a5">Organisational Privacy Firewall Active</h2>
+          <p id="govOrgLockedMessage" class="muted"></p>
+          <div id="govMasterAdminActions" class="inline-actions mt hidden">
+            <button type="button" class="btn danger" id="btnTestMasterAdminDemoteOwner">Test Demote Master Owner (Expect 403)</button>
+            <button type="button" class="btn secondary" id="btnCheckMasterAdminScopedAccess">Check Voluntary Team Appointment</button>
+          </div>
+          <pre id="govMasterAdminOutput" class="output-box hidden"></pre>
+        </div>
+
+        <div id="govOrgAdminGrid" class="grid-2 hidden">
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h2 id="govOrgWsTitle" style="margin:0">Independent Organisation Workspace</h2>
+                <p class="muted" style="margin:3px 0 0">Strictly isolated to your organisation. Adding, updating, or removing members sends <strong>zero notifications</strong> to the Master Owner.</p>
+              </div>
+              <span class="badge AVAILABLE">Zero Master Owner Alerts</span>
+            </div>
+
+            <div id="govOrgMembersList" class="stack" style="max-height:320px"></div>
+
+            <h3 class="mt">Add / Invite Organisation Member (Silent — Private to Org)</h3>
+            <form id="govAddOrgMemberForm" class="form-grid">
+              <label>Member Name <input name="display_name" placeholder="e.g. Prof. Meera Shah" required /></label>
+              <label>Email <input name="email" type="email" placeholder="meera@org.edu" required /></label>
+              <label>Organisation Role
+                <select name="member_role">
+                  <option value="INSTRUCTOR">Teacher (Instructor)</option>
+                  <option value="FACILITY_MANAGER">Manager (Facility Manager)</option>
+                  <option value="STANDARD_USER">Authorised Member</option>
+                  <option value="CENTRAL_ADMIN">Additional Organisation Admin</option>
+                </select>
+              </label>
+              <label>Department <input name="department" value="Academic Department" /></label>
+              <button type="submit" class="btn primary full">Add Member to Private Workspace</button>
+            </form>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h2 style="margin:0">Optional Service Provider Selection (Voluntary)</h2>
+                <p class="muted" style="margin:3px 0 0">Your organisation may optionally appoint the Master Owner or an authorised Service Provider team member with strictly scoped permissions. Revoke anytime.</p>
+              </div>
+              <span id="govSpStatusBadge" class="badge WARNING">None Appointed</span>
+            </div>
+            <div id="govActiveSpCard" class="inspector" style="margin-bottom:12px"></div>
+            <form id="govAppointSpForm" class="form-grid">
+              <label class="full">Select Service Provider (Optional)
+                <select id="govSpSelect" name="provider_id"></select>
+              </label>
+              <div class="full" style="font-size:0.8rem;color:#cbd5e1;font-weight:600">Explicit Permissions to Grant (Least Privilege):</div>
+              <div id="govSpPermCheckboxes" class="full gov-perm-grid"></div>
+              <button type="submit" class="btn primary full">Voluntarily Appoint Service Provider</button>
+            </form>
+            <div class="inline-actions mt">
+              <button type="button" class="btn danger" id="btnRevokeSp">Revoke Service Provider Access</button>
+              <button type="button" class="btn" id="btnTestCrossOrg">Test Cross-Org Isolation (Expect 403)</button>
+            </div>
+            <pre id="govOrgOutput" class="output-box hidden"></pre>
+
+            <h3 class="mt">Private Organisation Activity Log (Invisible to Master Owner)</h3>
+            <div id="govOrgActivityList" class="stack" style="max-height:170px"></div>
+          </div>
+        </div>
+      </div>
+    </section>
   </main>
 
   <!-- UNIVERSAL MAPS & NAVIGATION LAUNCHER MODAL (FOR EVERY ROOM & BUILDING) -->
@@ -521,7 +728,7 @@ END:VCALENDAR</textarea>
     </div>
   </div>
 
-  <script src="/static/app.js?v=9"></script>
-  <script src="/static/e2e_modal.js?v=9"></script>
+  <script src="/static/app.js?v=11"></script>
+  <script src="/static/e2e_modal.js?v=10"></script>
 </body>
 </html>

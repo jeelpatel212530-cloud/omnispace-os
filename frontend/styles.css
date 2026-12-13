@@ -453,3 +453,56 @@ select, input, textarea {
   margin-top: 5px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 0.73rem; color: #94a3b8; white-space: pre-wrap; word-break: break-word;
 }
+
+/* Master Owner & Organisation Governance (3-Tier RBAC) */
+.gov-principle-banner {
+  background: linear-gradient(135deg, rgba(29, 53, 94, 0.45), rgba(15, 25, 48, 0.9));
+  border-color: rgba(59, 130, 246, 0.45);
+}
+.gov-tier-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 8px;
+  margin-top: 10px;
+}
+.gov-tier-pill {
+  background: #0b1324;
+  border: 1px solid #24385e;
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 0.78rem;
+  color: #cbd5e1;
+}
+.gov-perm-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 6px;
+}
+.gov-perm-item {
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: center;
+  gap: 8px;
+  background: #0d1527;
+  border: 1px solid #1e2d4d;
+  border-radius: 8px;
+  padding: 7px 10px;
+  font-size: 0.78rem;
+  color: #e2e8f0 !important;
+  cursor: pointer;
+}
+.role-badge.MASTER_OWNER {
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.28), rgba(59, 130, 246, 0.22));
+  color: #a7f3d0;
+  border: 1px solid rgba(16, 185, 129, 0.6);
+}
+.role-badge.MASTER_ADMIN {
+  background: linear-gradient(135deg, rgba(168, 85, 247, 0.28), rgba(59, 130, 246, 0.22));
+  color: #e9d5ff;
+  border: 1px solid rgba(168, 85, 247, 0.6);
+}
+.role-badge.PLATFORM_ADMIN, .role-badge.ON_PREM_ADMIN {
+  background: rgba(59, 130, 246, 0.22);
+  color: #93c5fd;
+  border: 1px solid rgba(59, 130, 246, 0.55);
+}

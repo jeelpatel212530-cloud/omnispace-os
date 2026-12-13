@@ -66,6 +66,7 @@ from backend.connectors import (
     QRPlaqueRenderer,
     WiFiSNMPCollector,
 )
+from backend.governance import GovernanceEngine
 
 # Initialize unified store with Double-Safety Persistence (Neon PostgreSQL + SQLite fallback)
 store = OmniSpaceStore()
@@ -92,6 +93,7 @@ phase6_engine = Phase6DeploymentAndAuditEngine(store, rbac)
 calendar_connector = CalendarICSConnector(store, rbac)
 qr_plaque_renderer = QRPlaqueRenderer(store, rbac)
 wifi_snmp_collector = WiFiSNMPCollector(store, rbac)
+governance_engine = GovernanceEngine(store)
 
 app = FastAPI(
     title="OmniSpace Institutional Operating System (6-Phase Unified Web App)",
@@ -918,6 +920,249 @@ def download_snmp_collector_script(request: Request, tenant_id: str = Query("hor
             media_type="text/x-python; charset=utf-8",
             headers={"Content-Disposition": f'attachment; filename="omnispace_snmp_collector_{tenant_id}.py"'},
         )
+    except Exception as exc:
+        _handle_err(exc)
+
+
+# ------------------------------------------------------------------
+# Master Owner, Platform Governance & Organisation Isolation Endpoints
+# ------------------------------------------------------------------
+class PlatformAdminCreateReq(BaseModel):
+    role: str = "MASTER_OWNER"
+    display_name: str
+    admin_type: str = "PLATFORM_ADMIN"  # PLATFORM_ADMIN | ON_PREM_ADMIN
+    org_id: str = "horizon-univ"
+    deployment_scope: str = "Platform Infrastructure"
+    email: str = ""
+    phone: str = ""
+    share_email_with_owner: bool = False
+    share_contact_with_owner: bool = False
+
+
+class PlatformAdminStatusReq(BaseModel):
+    role: str = "MASTER_OWNER"
+    status: str  # ACTIVE | SUSPENDED
+
+
+class PlatformAdminPrivacyReq(BaseModel):
+    role: str = "PLATFORM_ADMIN"
+    share_email_with_owner: Optional[bool] = None
+    share_contact_with_owner: Optional[bool] = None
+    email: Optional[str] = None
+    phone: Optional[str] = None
+    residential_address: Optional[str] = None
+
+
+class ServiceProviderTeamReq(BaseModel):
+    role: str = "MASTER_OWNER"
+    display_name: str
+    title: str = "Authorised Service Provider Specialist"
+
+
+class OrgWorkspaceUpdateReq(BaseModel):
+    tenant_id: str
+    role: str = "CENTRAL_ADMIN"
+    workspace_name: Optional[str] = None
+    internal_notes: Optional[str] = None
+
+
+class OrgMemberCreateReq(BaseModel):
+    tenant_id: str
+    role: str = "CENTRAL_ADMIN"
+    display_name: str
+    email: str
+    member_role: str = "INSTRUCTOR"  # CENTRAL_ADMIN | FACILITY_MANAGER | INSTRUCTOR | STANDARD_USER
+    department: str = "General"
+    custom_permissions: Optional[List[str]] = None
+
+
+class OrgMemberUpdateReq(BaseModel):
+    tenant_id: str
+    role: str = "CENTRAL_ADMIN"
+    member_role: Optional[str] = None
+    permissions: Optional[List[str]] = None
+    department: Optional[str] = None
+
+
+class AppointServiceProviderReq(BaseModel):
+    tenant_id: str
+    role: str = "CENTRAL_ADMIN"
+    provider_id: str
+    granted_permissions: List[str]
+    appointed_by: str = "Organisation Admin"
+
+
+@app.get("/api/v1/governance/master-owner/dashboard")
+def get_master_owner_dashboard(request: Request, role: str = Query("MASTER_OWNER")) -> Dict[str, Any]:
+    try:
+        _, resolved_role = _resolve_actor(request, "horizon-univ", role)
+        return governance_engine.get_master_owner_dashboard(resolved_role)
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.post("/api/v1/governance/platform-admins")
+def add_platform_admin(req: PlatformAdminCreateReq, request: Request) -> Dict[str, Any]:
+    try:
+        _, resolved_role = _resolve_actor(request, req.org_id, req.role)
+        return governance_engine.add_platform_admin(
+            resolved_role, req.display_name, req.admin_type, req.org_id,
+            req.deployment_scope, req.email, req.phone,
+            req.share_email_with_owner, req.share_contact_with_owner,
+        )
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.patch("/api/v1/governance/platform-admins/{admin_id}/status")
+def update_platform_admin_status(admin_id: str, req: PlatformAdminStatusReq, request: Request) -> Dict[str, Any]:
+    try:
+        _, resolved_role = _resolve_actor(request, "horizon-univ", req.role)
+        return governance_engine.update_platform_admin_status(resolved_role, admin_id, req.status)
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.delete("/api/v1/governance/platform-admins/{admin_id}")
+def remove_platform_admin(admin_id: str, request: Request, role: str = Query("MASTER_OWNER")) -> Dict[str, Any]:
+    try:
+        _, resolved_role = _resolve_actor(request, "horizon-univ", role)
+        return governance_engine.remove_platform_admin(resolved_role, admin_id)
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.get("/api/v1/governance/platform-admins/{admin_id}/self-privacy")
+def get_admin_self_privacy(admin_id: str, request: Request, role: str = Query("PLATFORM_ADMIN")) -> Dict[str, Any]:
+    try:
+        _, resolved_role = _resolve_actor(request, "horizon-univ", role)
+        return governance_engine.get_admin_self_profile(resolved_role, admin_id)
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.patch("/api/v1/governance/platform-admins/{admin_id}/privacy")
+def update_admin_privacy(admin_id: str, req: PlatformAdminPrivacyReq, request: Request) -> Dict[str, Any]:
+    try:
+        _, resolved_role = _resolve_actor(request, "horizon-univ", req.role)
+        return governance_engine.update_admin_privacy_settings(
+            resolved_role, admin_id,
+            share_email_with_owner=req.share_email_with_owner,
+            share_contact_with_owner=req.share_contact_with_owner,
+            email=req.email,
+            phone=req.phone,
+            residential_address=req.residential_address,
+        )
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.post("/api/v1/governance/master-owner/guard")
+def test_master_owner_immutability(request: Request, role: str = Query("PLATFORM_ADMIN"), action: str = Query("demote")) -> Dict[str, Any]:
+    try:
+        _, resolved_role = _resolve_actor(request, "horizon-univ", role)
+        governance_engine.attempt_modify_master_owner(resolved_role, action)
+        return {"allowed": False}
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.post("/api/v1/governance/service-provider-team")
+def add_service_provider_team(req: ServiceProviderTeamReq, request: Request) -> Dict[str, Any]:
+    try:
+        _, resolved_role = _resolve_actor(request, "horizon-univ", req.role)
+        return governance_engine.add_service_provider_team_member(resolved_role, req.display_name, req.title)
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.get("/api/v1/governance/org/{target_tenant_id}/workspace")
+def get_org_workspace(
+    target_tenant_id: str,
+    request: Request,
+    tenant_id: str = Query("horizon-univ"),
+    role: str = Query("CENTRAL_ADMIN"),
+    provider_id: Optional[str] = Query(None),
+) -> Dict[str, Any]:
+    try:
+        resolved_tenant, resolved_role = _resolve_actor(request, tenant_id, role)
+        return governance_engine.get_org_workspace(resolved_role, resolved_tenant, target_tenant_id, provider_id)
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.patch("/api/v1/governance/org/{target_tenant_id}/workspace")
+def update_org_workspace(target_tenant_id: str, req: OrgWorkspaceUpdateReq, request: Request) -> Dict[str, Any]:
+    try:
+        resolved_tenant, resolved_role = _resolve_actor(request, req.tenant_id, req.role)
+        return governance_engine.update_org_workspace_settings(
+            resolved_role, resolved_tenant, target_tenant_id, req.workspace_name, req.internal_notes
+        )
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.post("/api/v1/governance/org/{target_tenant_id}/members")
+def add_org_member(target_tenant_id: str, req: OrgMemberCreateReq, request: Request) -> Dict[str, Any]:
+    try:
+        resolved_tenant, resolved_role = _resolve_actor(request, req.tenant_id, req.role)
+        return governance_engine.add_org_member(
+            resolved_role, resolved_tenant, target_tenant_id,
+            req.display_name, req.email, req.member_role, req.department, req.custom_permissions,
+        )
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.patch("/api/v1/governance/org/{target_tenant_id}/members/{member_id}")
+def update_org_member(target_tenant_id: str, member_id: str, req: OrgMemberUpdateReq, request: Request) -> Dict[str, Any]:
+    try:
+        resolved_tenant, resolved_role = _resolve_actor(request, req.tenant_id, req.role)
+        return governance_engine.update_org_member(
+            resolved_role, resolved_tenant, target_tenant_id, member_id,
+            role=req.member_role, permissions=req.permissions, department=req.department,
+        )
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.delete("/api/v1/governance/org/{target_tenant_id}/members/{member_id}")
+def remove_org_member(
+    target_tenant_id: str,
+    member_id: str,
+    request: Request,
+    tenant_id: str = Query("horizon-univ"),
+    role: str = Query("CENTRAL_ADMIN"),
+) -> Dict[str, Any]:
+    try:
+        resolved_tenant, resolved_role = _resolve_actor(request, tenant_id, role)
+        return governance_engine.remove_org_member(resolved_role, resolved_tenant, target_tenant_id, member_id)
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.post("/api/v1/governance/org/{target_tenant_id}/service-provider")
+def appoint_service_provider(target_tenant_id: str, req: AppointServiceProviderReq, request: Request) -> Dict[str, Any]:
+    try:
+        resolved_tenant, resolved_role = _resolve_actor(request, req.tenant_id, req.role)
+        return governance_engine.appoint_service_provider(
+            resolved_role, resolved_tenant, target_tenant_id,
+            req.provider_id, req.granted_permissions, req.appointed_by,
+        )
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.delete("/api/v1/governance/org/{target_tenant_id}/service-provider")
+def revoke_service_provider(
+    target_tenant_id: str,
+    request: Request,
+    tenant_id: str = Query("horizon-univ"),
+    role: str = Query("CENTRAL_ADMIN"),
+) -> Dict[str, Any]:
+    try:
+        resolved_tenant, resolved_role = _resolve_actor(request, tenant_id, role)
+        return governance_engine.revoke_service_provider(resolved_role, resolved_tenant, target_tenant_id)
     except Exception as exc:
         _handle_err(exc)
 

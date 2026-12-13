@@ -125,6 +125,7 @@ class AuthManager:
         self.require_auth = os.getenv("REQUIRE_AUTH", "false").strip().lower() == "true"
         raw_admins = os.getenv("ADMIN_EMAILS", "")
         self.admin_emails = {e.strip().lower() for e in raw_admins.split(",") if e.strip()}
+        self.master_owner_email = os.getenv("MASTER_OWNER_EMAIL", "").strip().lower()
         self._oidc_cache: Optional[Dict[str, str]] = None
 
     def is_configured(self) -> bool:
@@ -244,12 +245,13 @@ class AuthManager:
     def upsert_login_user(self, profile: Dict[str, Any], default_tenant: str = "horizon-univ") -> Dict[str, Any]:
         email = profile["email"].strip().lower()
         existing = self.persistence.get_user(email)
+        is_master = bool(self.master_owner_email and email == self.master_owner_email)
         if existing:
-            role = "CENTRAL_ADMIN" if email in self.admin_emails else existing["role"]
+            role = "MASTER_OWNER" if is_master else ("CENTRAL_ADMIN" if email in self.admin_emails else existing["role"])
             tenant_id = existing["tenant_id"]
             show_role_publicly = bool(existing.get("show_role_publicly", True))
         else:
-            role = "CENTRAL_ADMIN" if email in self.admin_emails else "STANDARD_USER"
+            role = "MASTER_OWNER" if is_master else ("CENTRAL_ADMIN" if email in self.admin_emails else "STANDARD_USER")
             tenant_id = default_tenant
             show_role_publicly = True
 
@@ -320,7 +322,7 @@ class AuthManager:
         if session:
             verified_role = session.get("role", "STANDARD_USER")
             verified_tenant = session.get("tenant_id", requested_tenant_id)
-            if verified_role == "CENTRAL_ADMIN":
+            if verified_role in ("CENTRAL_ADMIN", "MASTER_OWNER"):
                 return requested_tenant_id, requested_role
             return verified_tenant, verified_role
         if self.require_auth:

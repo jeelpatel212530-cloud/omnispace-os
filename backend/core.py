@@ -166,6 +166,7 @@ class OmniSpaceStore:
         self.event_feed: List[Dict[str, Any]] = []
         self.copilot_audit: List[Dict[str, Any]] = []
         self.triage_audit: List[Dict[str, Any]] = []
+        self.governance_state: Dict[str, Any] = {}
         self._seed_demo_data()
 
     # ------------------------------------------------------------------

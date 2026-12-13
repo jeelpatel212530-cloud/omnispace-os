@@ -43,6 +43,7 @@ STATE_KEYS = [
     "event_feed",
     "copilot_audit",
     "triage_audit",
+    "governance_state",
 ]
 
 
