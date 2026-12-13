@@ -90,7 +90,7 @@ copilot_agent = AICopilotAgent(
 )
 phase6_engine = Phase6DeploymentAndAuditEngine(store, rbac)
 calendar_connector = CalendarICSConnector(store, rbac)
-qr_plaque_renderer = QRPlaqueRenderer(store)
+qr_plaque_renderer = QRPlaqueRenderer(store, rbac)
 wifi_snmp_collector = WiFiSNMPCollector(store, rbac)
 
 app = FastAPI(
@@ -269,6 +269,14 @@ class PilotSpotCheckReq(BaseModel):
     space_id: str
     manual_spot_check_empty: bool
     wasted_hours_recovered: float = 1.5
+
+
+class QRScanReq(BaseModel):
+    tenant_id: str
+    role: str
+    qr_payload: str
+    action: str = "CHECK_IN"  # CHECK_IN | CLAIM_ADHOC | EARLY_RELEASE
+    reason_code: str = "FINISHED_EARLY"
 
 
 # ------------------------------------------------------------------
@@ -782,19 +790,54 @@ def export_calendar_ics(tenant_id: str = Query("horizon-univ")) -> Response:
         _handle_err(exc)
 
 
-@app.get("/api/v1/connectors/qr-plaque/{space_id}.svg")
-def get_qr_plaque_svg(space_id: str, request: Request, tenant_id: str = Query("horizon-univ")) -> Response:
+@app.post("/api/v1/connectors/qr-scan")
+def scan_qr_code(req: QRScanReq, request: Request) -> Dict[str, Any]:
+    """Dedicated Home Page QR Scanner endpoint (Admin, Faculty, Managers only)."""
     try:
-        svg = qr_plaque_renderer.render_door_plaque_svg(tenant_id, space_id, str(request.base_url))
+        tenant_id, role = _resolve_actor(request, req.tenant_id, req.role)
+        qr_plaque_renderer.assert_can_scan(role)
+        sp = qr_plaque_renderer.resolve_qr_scan_payload(tenant_id, req.qr_payload)
+        res = telemetry_engine.qr_action(tenant_id, role, sp["space_id"], req.action, req.reason_code)
+        if req.action == "EARLY_RELEASE" and req.reason_code == "EQUIPMENT_FAULT":
+            wo = asset_wo_engine.create_work_order(
+                tenant_id, role, sp["space_id"],
+                "Auto-triggered by Dedicated QR Scanner (EQUIPMENT_FAULT)",
+                source="EQUIPMENT_FAULT_HOOK",
+            )
+            res["auto_work_order"] = wo
+        res["space_id"] = sp["space_id"]
+        res["scanned_payload"] = req.qr_payload.strip()
+        res["scanned_by_role"] = role
+        return res
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.get("/api/v1/connectors/qr-plaque/{space_id}.svg")
+def get_qr_plaque_svg(
+    space_id: str,
+    request: Request,
+    tenant_id: str = Query("horizon-univ"),
+    role: str = Query("CENTRAL_ADMIN"),
+) -> Response:
+    try:
+        tenant_id, resolved_role = _resolve_actor(request, tenant_id, role)
+        svg = qr_plaque_renderer.render_door_plaque_svg(tenant_id, space_id, str(request.base_url), role=resolved_role)
         return Response(content=svg, media_type="image/svg+xml; charset=utf-8")
     except Exception as exc:
         _handle_err(exc)
 
 
 @app.get("/api/v1/connectors/qr-plaque/{space_id}.png")
-def get_qr_plaque_png(space_id: str, request: Request, tenant_id: str = Query("horizon-univ")) -> Response:
+def get_qr_plaque_png(
+    space_id: str,
+    request: Request,
+    tenant_id: str = Query("horizon-univ"),
+    role: str = Query("CENTRAL_ADMIN"),
+) -> Response:
     try:
-        png = qr_plaque_renderer.render_door_plaque_png(tenant_id, space_id, str(request.base_url))
+        tenant_id, resolved_role = _resolve_actor(request, tenant_id, role)
+        png = qr_plaque_renderer.render_door_plaque_png(tenant_id, space_id, str(request.base_url), role=resolved_role)
         return Response(
             content=png,
             media_type="image/png",
@@ -809,9 +852,13 @@ def get_qr_plaques_sheet(
     request: Request,
     tenant_id: str = Query("horizon-univ"),
     building_id: Optional[str] = Query(None),
+    role: str = Query("CENTRAL_ADMIN"),
 ) -> HTMLResponse:
     try:
-        doc = qr_plaque_renderer.render_block_plaques_html(tenant_id, str(request.base_url), building_id)
+        tenant_id, resolved_role = _resolve_actor(request, tenant_id, role)
+        doc = qr_plaque_renderer.render_block_plaques_html(
+            tenant_id, str(request.base_url), building_id, role=resolved_role
+        )
         return HTMLResponse(content=doc)
     except Exception as exc:
         _handle_err(exc)

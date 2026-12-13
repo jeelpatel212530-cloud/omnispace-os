@@ -109,6 +109,66 @@
           <div id="eventFeed" class="event-feed"></div>
         </div>
       </div>
+
+      <!-- ROLE-GATED HOME PAGE QR OPERATIONS HUB -->
+      <div id="homeQrOpsRow" class="grid-2 mt">
+        <div class="card" id="homeQrScannerCard">
+          <div class="card-head">
+            <h2>Dedicated QR Scanner</h2>
+            <span class="badge AVAILABLE">Admin • Faculty • Managers</span>
+          </div>
+          <p class="muted">Scan a room door plaque with your device camera or paste a QR URL, plaque token (<code>PLQ-...</code>), or room code to check in or release a room.</p>
+          <div style="position:relative;background:#020617;border:1px solid #1e293b;border-radius:10px;overflow:hidden;margin-bottom:10px">
+            <video id="qrCameraVideo" playsinline muted style="width:100%;max-height:220px;object-fit:cover;display:none"></video>
+            <div id="qrCameraStatus" class="muted" style="padding:14px;text-align:center;font-size:0.82rem">Camera idle. Click <strong>Start Camera</strong> or enter a room QR code below.</div>
+          </div>
+          <div class="inline-actions" style="margin-bottom:10px">
+            <button type="button" class="btn primary" id="btnStartQrCam">Start Camera</button>
+            <button type="button" class="btn" id="btnStopQrCam" disabled>Stop Camera</button>
+          </div>
+          <div class="form-grid">
+            <label>Scanned QR URL / Plaque Token / Room Code
+              <input id="homeQrPayloadInput" placeholder="e.g. LH-204, PLQ-LH-204-..., or plaque URL" />
+            </label>
+            <label>Action on Scan
+              <select id="homeQrActionSelect">
+                <option value="CHECK_IN|FINISHED_EARLY">Check In (Confirm Occupied)</option>
+                <option value="EARLY_RELEASE|FINISHED_EARLY">Early Release (Finished Early)</option>
+                <option value="EARLY_RELEASE|EQUIPMENT_FAULT">Early Release (Report Equipment Fault)</option>
+                <option value="CLAIM_ADHOC|FINISHED_EARLY">Claim Ad-Hoc Session</option>
+              </select>
+            </label>
+            <button type="button" class="btn secondary full" id="btnExecHomeQrScan">Execute QR Scan Action</button>
+          </div>
+          <pre id="homeQrScanOutput" class="output-box hidden"></pre>
+        </div>
+
+        <div class="card" id="homeQrPrinterCard">
+          <div class="card-head">
+            <h2>Dedicated QR Generator &amp; Printer</h2>
+            <span class="badge MAINTENANCE_ACTIVE">Admin Only</span>
+          </div>
+          <p class="muted">Generate live ISO/IEC 18004 scannable room QR plaques, download raw PNGs, or print a full-block sheet for campus doors.</p>
+          <div class="form-grid">
+            <label>Select Room
+              <select id="homeQrRoomSelect"></select>
+            </label>
+            <label>Block Sheet Scope
+              <select id="homeQrBuildingSelect"></select>
+            </label>
+          </div>
+          <div id="homeQrPreviewWrap" style="margin:12px 0;text-align:center;background:#0b1220;border:1px solid #1e293b;border-radius:10px;padding:12px">
+            <img id="homeQrPreviewImg" alt="Live Room QR Door Plaque Preview" style="max-width:210px;width:100%;height:auto;border-radius:8px;background:#fff" />
+          </div>
+          <div class="inline-actions">
+            <button type="button" class="btn primary" id="btnGenQrPreview">Refresh Preview</button>
+            <button type="button" class="btn" id="btnPrintQrSvg">Print Plaque (SVG)</button>
+            <button type="button" class="btn" id="btnDownloadQrPng">Download QR (PNG)</button>
+            <button type="button" class="btn secondary" id="btnPrintBlockQr">Print Block Sheet</button>
+          </div>
+          <pre id="homeQrPrinterOutput" class="output-box hidden"></pre>
+        </div>
+      </div>
     </section>
 
     <!-- TAB 2: GRID BUILDER, ETL & SCHEDULER (PHASE 2) -->
@@ -392,7 +452,7 @@ END:VCALENDAR</textarea>
     </div>
   </div>
 
-  <script src="/static/app.js?v=5"></script>
-  <script src="/static/e2e_modal.js?v=5"></script>
+  <script src="/static/app.js?v=6"></script>
+  <script src="/static/e2e_modal.js?v=6"></script>
 </body>
 </html>

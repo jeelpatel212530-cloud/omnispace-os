@@ -369,8 +369,47 @@ def render_qr_png_bytes(text: str, scale: int = 8, border: int = 4) -> bytes:
 class QRPlaqueRenderer:
     """Generates print-ready SVG door plaques, raw scannable PNGs, and block print sheets."""
 
-    def __init__(self, store: OmniSpaceStore) -> None:
+    def __init__(self, store: OmniSpaceStore, rbac: Optional[RBACEnforcer] = None) -> None:
         self.store = store
+        self.rbac = rbac or RBACEnforcer(store)
+
+    def assert_can_print(self, role: str) -> None:
+        """Dedicated QR Generator & Printer is restricted to CENTRAL_ADMIN only."""
+        self.rbac.check(role, "manage_pilot")
+
+    def assert_can_scan(self, role: str) -> None:
+        """Dedicated QR Scanner is restricted to Admin, Faculty (Instructor), and Facility Managers."""
+        self.rbac.check(role, "early_release")
+
+    def resolve_qr_scan_payload(self, tenant_id: str, qr_payload: str) -> Dict[str, Any]:
+        """Resolve a scanned QR URL, plaque/rotating token, space_id, or room code within tenant_id."""
+        self.store._assert_tenant(tenant_id)
+        raw = (qr_payload or "").strip()
+        if not raw:
+            raise ValueError("QR payload cannot be empty.")
+
+        if "qr_room=" in raw:
+            parsed = urllib.parse.urlparse(raw)
+            qs = urllib.parse.parse_qs(parsed.query)
+            qr_room = (qs.get("qr_room") or [""])[0].strip()
+            if qr_room:
+                return self.store.get_by_tenant(self.store.spaces, tenant_id, qr_room)
+
+        if raw in self.store.spaces and self.store.spaces[raw]["tenant_id"] == tenant_id:
+            return self.store.spaces[raw]
+
+        upper = raw.upper()
+        tenant_spaces = [s for s in self.store.spaces.values() if s["tenant_id"] == tenant_id]
+        for sp in tenant_spaces:
+            code = sp["code"].upper()
+            if upper == code or upper.startswith(f"PLQ-{code}-") or upper.startswith(f"QR-{code}-"):
+                return sp
+        for sp in tenant_spaces:
+            code = sp["code"].upper()
+            if re.search(rf"(?<![A-Z0-9]){re.escape(code)}(?![A-Z0-9])", upper):
+                return sp
+
+        raise ValueError(f"Could not match QR payload '{raw[:60]}' to any room in tenant '{tenant_id}'.")
 
     def build_checkin_url(self, tenant_id: str, space_id: str, base_url: str) -> Tuple[str, str]:
         sp = self.store.get_by_tenant(self.store.spaces, tenant_id, space_id)
@@ -384,7 +423,11 @@ class QRPlaqueRenderer:
         url = f"{clean_base}/?qr_room={urllib.parse.quote(space_id)}&tenant={urllib.parse.quote(tenant_id)}&plaque={plaque_token}"
         return url, plaque_token
 
-    def render_door_plaque_svg(self, tenant_id: str, space_id: str, base_url: str) -> str:
+    def render_door_plaque_svg(
+        self, tenant_id: str, space_id: str, base_url: str, role: Optional[str] = None
+    ) -> str:
+        if role is not None:
+            self.assert_can_print(role)
         org = self.store._assert_tenant(tenant_id)
         sp = self.store.get_by_tenant(self.store.spaces, tenant_id, space_id)
         bldg = self.store.buildings.get(sp["building_id"], {})
@@ -436,13 +479,23 @@ class QRPlaqueRenderer:
   <text x="210" y="567" text-anchor="middle" fill="#047857" font-family="monospace" font-size="9.5">Anonymous occupancy telemetry only • Plaque {token_esc}</text>
 </svg>'''
 
-    def render_door_plaque_png(self, tenant_id: str, space_id: str, base_url: str) -> bytes:
+    def render_door_plaque_png(
+        self, tenant_id: str, space_id: str, base_url: str, role: Optional[str] = None
+    ) -> bytes:
+        if role is not None:
+            self.assert_can_print(role)
         checkin_url, _ = self.build_checkin_url(tenant_id, space_id, base_url)
         return render_qr_png_bytes(checkin_url, scale=8, border=4)
 
     def render_block_plaques_html(
-        self, tenant_id: str, base_url: str, building_id: Optional[str] = None
+        self,
+        tenant_id: str,
+        base_url: str,
+        building_id: Optional[str] = None,
+        role: Optional[str] = None,
     ) -> str:
+        if role is not None:
+            self.assert_can_print(role)
         org = self.store._assert_tenant(tenant_id)
         spaces = self.store.get_enriched_spaces(tenant_id)
         if building_id:

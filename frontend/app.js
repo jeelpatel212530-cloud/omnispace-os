@@ -196,13 +196,77 @@ function renderAll() {
       </div>
     `;
   }).join("");
+
+  // Populate Home Page QR Generator/Printer selectors & apply role-based visibility
+  const qrRoomSel = document.getElementById("homeQrRoomSelect");
+  if (qrRoomSel) {
+    const prevRoom = qrRoomSel.value || state.selectedSpaceId || (d.spaces[0] && d.spaces[0].space_id) || "";
+    qrRoomSel.innerHTML = d.spaces.map(
+      (s) => `<option value="${s.space_id}">${s.code} — ${s.name} (${s.capacity} seats)</option>`
+    ).join("");
+    if (d.spaces.some((s) => s.space_id === prevRoom)) qrRoomSel.value = prevRoom;
+  }
+  const qrBldgSel = document.getElementById("homeQrBuildingSelect");
+  if (qrBldgSel) {
+    const prevBldg = qrBldgSel.value || "";
+    qrBldgSel.innerHTML = `<option value="">All Campus Blocks (${d.spaces.length} rooms)</option>` + d.buildings.map(
+      (b) => `<option value="${b.building_id}">${b.name}</option>`
+    ).join("");
+    if (prevBldg && d.buildings.some((b) => b.building_id === prevBldg)) qrBldgSel.value = prevBldg;
+  }
+  updateHomeQrRoleVisibility();
+}
+
+function canUseHomeQrScanner() {
+  return ["CENTRAL_ADMIN", "FACILITY_MANAGER", "INSTRUCTOR"].includes(state.role);
+}
+
+function canUseHomeQrPrinter() {
+  return state.role === "CENTRAL_ADMIN";
+}
+
+function buildPlaqueQuery() {
+  return `tenant_id=${encodeURIComponent(state.tenantId)}&role=${encodeURIComponent(state.role)}`;
+}
+
+function refreshHomeQrPreview() {
+  if (!canUseHomeQrPrinter()) return;
+  const roomSel = document.getElementById("homeQrRoomSelect");
+  const img = document.getElementById("homeQrPreviewImg");
+  if (!roomSel || !img || !roomSel.value) return;
+  img.src = `/api/v1/connectors/qr-plaque/${encodeURIComponent(roomSel.value)}.svg?${buildPlaqueQuery()}&_t=${Date.now()}`;
+}
+
+function updateHomeQrRoleVisibility() {
+  const row = document.getElementById("homeQrOpsRow");
+  const scanCard = document.getElementById("homeQrScannerCard");
+  const printCard = document.getElementById("homeQrPrinterCard");
+  const tab3SheetBtn = document.getElementById("btnOpenQrSheet");
+  const allowScan = canUseHomeQrScanner();
+  const allowPrint = canUseHomeQrPrinter();
+
+  if (scanCard) scanCard.classList.toggle("hidden", !allowScan);
+  if (printCard) printCard.classList.toggle("hidden", !allowPrint);
+  if (row) row.classList.toggle("hidden", !allowScan && !allowPrint);
+  if (tab3SheetBtn) tab3SheetBtn.classList.toggle("hidden", !allowPrint);
+
+  if (!allowScan) stopHomeQrCamera();
+  if (allowPrint) refreshHomeQrPreview();
 }
 
 async function loadRoomInspector(spaceId) {
   const sp = state.data.spaces.find((s) => s.space_id === spaceId);
   if (!sp) return;
   const qr = await api(`/api/v1/telemetry/qr/${spaceId}?tenant_id=${state.tenantId}`).catch(() => null);
-  const q = `tenant_id=${encodeURIComponent(state.tenantId)}`;
+  const q = buildPlaqueQuery();
+  const adminPrintLinks = canUseHomeQrPrinter()
+    ? `
+    <div class="inline-actions" style="margin-top:8px">
+      <a class="btn" style="text-decoration:none" target="_blank" href="/api/v1/connectors/qr-plaque/${sp.space_id}.svg?${q}">Print Door Plaque (SVG)</a>
+      <a class="btn" style="text-decoration:none" target="_blank" href="/api/v1/connectors/qr-plaque/${sp.space_id}.png?${q}">Download QR (PNG)</a>
+      <a class="btn secondary" style="text-decoration:none" target="_blank" href="/api/v1/connectors/qr-plaques/sheet.html?${q}&building_id=${encodeURIComponent(sp.building_id)}">Block Print Sheet</a>
+    </div>`
+    : "";
   document.getElementById("roomInspector").innerHTML = `
     <div style="display:flex;justify-content:space-between;align-items:center">
       <strong>${sp.code} — ${sp.name}</strong>
@@ -217,11 +281,7 @@ async function loadRoomInspector(spaceId) {
       <button class="btn" onclick="qrAct('${sp.space_id}', 'EARLY_RELEASE', 'FINISHED_EARLY')">End Session &amp; Release</button>
       <button class="btn danger" onclick="qrAct('${sp.space_id}', 'EARLY_RELEASE', 'EQUIPMENT_FAULT')">Release (EQUIPMENT_FAULT)</button>
     </div>
-    <div class="inline-actions" style="margin-top:8px">
-      <a class="btn" style="text-decoration:none" target="_blank" href="/api/v1/connectors/qr-plaque/${sp.space_id}.svg?${q}">Print Door Plaque (SVG)</a>
-      <a class="btn" style="text-decoration:none" target="_blank" href="/api/v1/connectors/qr-plaque/${sp.space_id}.png?${q}">Download QR (PNG)</a>
-      <a class="btn secondary" style="text-decoration:none" target="_blank" href="/api/v1/connectors/qr-plaques/sheet.html?${q}&building_id=${encodeURIComponent(sp.building_id)}">Block Print Sheet</a>
-    </div>
+    ${adminPrintLinks}
   `;
 }
 
@@ -264,6 +324,8 @@ document.getElementById("tenantSelect").addEventListener("change", (e) => {
 });
 document.getElementById("roleSelect").addEventListener("change", (e) => {
   state.role = e.target.value;
+  updateHomeQrRoleVisibility();
+  if (state.data && state.selectedSpaceId) loadRoomInspector(state.selectedSpaceId);
   toast(`Switched active RBAC role to ${state.role}`);
 });
 document.getElementById("tierSelect").addEventListener("change", async (e) => {
@@ -469,7 +531,152 @@ document.getElementById("btnDownloadSnmpScript").addEventListener("click", () =>
   window.open(`/api/v1/connectors/wifi-snmp/collector-script?tenant_id=${encodeURIComponent(state.tenantId)}`, "_blank");
 });
 document.getElementById("btnOpenQrSheet").addEventListener("click", () => {
-  window.open(`/api/v1/connectors/qr-plaques/sheet.html?tenant_id=${encodeURIComponent(state.tenantId)}`, "_blank");
+  if (!canUseHomeQrPrinter()) {
+    toast("QR Generator & Printer is restricted to Central Admin only.", true);
+    return;
+  }
+  window.open(`/api/v1/connectors/qr-plaques/sheet.html?${buildPlaqueQuery()}`, "_blank");
+});
+
+// Home Page Dedicated QR Scanner (Admin, Faculty, Managers) & Admin-Only QR Generator/Printer
+let qrCamStream = null;
+let qrScanTimer = null;
+
+function stopHomeQrCamera() {
+  if (qrScanTimer) {
+    clearInterval(qrScanTimer);
+    qrScanTimer = null;
+  }
+  if (qrCamStream) {
+    qrCamStream.getTracks().forEach((t) => t.stop());
+    qrCamStream = null;
+  }
+  const video = document.getElementById("qrCameraVideo");
+  const status = document.getElementById("qrCameraStatus");
+  const startBtn = document.getElementById("btnStartQrCam");
+  const stopBtn = document.getElementById("btnStopQrCam");
+  if (video) {
+    video.srcObject = null;
+    video.style.display = "none";
+  }
+  if (status) {
+    status.style.display = "block";
+    status.innerHTML = "Camera idle. Click <strong>Start Camera</strong> or enter a room QR code below.";
+  }
+  if (startBtn) startBtn.disabled = false;
+  if (stopBtn) stopBtn.disabled = true;
+}
+
+async function executeHomeQrScan(rawPayload) {
+  if (!canUseHomeQrScanner()) {
+    toast("Dedicated QR Scanner is restricted to Admin, Faculty, and Facility Managers.", true);
+    return;
+  }
+  const payload = (rawPayload || document.getElementById("homeQrPayloadInput").value || "").trim();
+  if (!payload) {
+    toast("Scan a QR plaque or enter a room code / plaque token first.", true);
+    return;
+  }
+  const [action, reasonCode] = (document.getElementById("homeQrActionSelect").value || "CHECK_IN|FINISHED_EARLY").split("|");
+  try {
+    const res = await api("/api/v1/connectors/qr-scan", {
+      method: "POST",
+      body: JSON.stringify({
+        tenant_id: state.tenantId,
+        role: state.role,
+        qr_payload: payload,
+        action,
+        reason_code: reasonCode || "FINISHED_EARLY",
+      }),
+    });
+    if (res.space_id) state.selectedSpaceId = res.space_id;
+    showBox("homeQrScanOutput", res);
+    toast(res.auto_work_order
+      ? `Scanned ${res.room}: released & auto-created ticket ${res.auto_work_order.ticket_id}!`
+      : `Scanned ${res.room}: ${action} applied (${state.role}).`);
+    await refreshState();
+  } catch (err) {
+    showBox("homeQrScanOutput", { error: err.message });
+    toast(err.message, true);
+  }
+}
+
+document.getElementById("btnStartQrCam")?.addEventListener("click", async () => {
+  if (!canUseHomeQrScanner()) {
+    toast("Dedicated QR Scanner is restricted to Admin, Faculty, and Facility Managers.", true);
+    return;
+  }
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    toast("Camera access is unavailable in this browser; paste a QR URL or room code below.", true);
+    return;
+  }
+  const video = document.getElementById("qrCameraVideo");
+  const status = document.getElementById("qrCameraStatus");
+  const startBtn = document.getElementById("btnStartQrCam");
+  const stopBtn = document.getElementById("btnStopQrCam");
+  try {
+    qrCamStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+    video.srcObject = qrCamStream;
+    await video.play();
+    video.style.display = "block";
+    startBtn.disabled = true;
+    stopBtn.disabled = false;
+    if ("BarcodeDetector" in window) {
+      status.textContent = "Camera active — point at an OmniSpace room QR door plaque...";
+      const detector = new window.BarcodeDetector({ formats: ["qr_code"] });
+      qrScanTimer = setInterval(async () => {
+        if (!qrCamStream || video.readyState < 2) return;
+        try {
+          const codes = await detector.detect(video);
+          if (codes && codes.length && codes[0].rawValue) {
+            const detected = codes[0].rawValue;
+            document.getElementById("homeQrPayloadInput").value = detected;
+            stopHomeQrCamera();
+            await executeHomeQrScan(detected);
+          }
+        } catch (_e) {}
+      }, 450);
+    } else {
+      status.textContent = "Camera preview active (native BarcodeDetector unsupported here — type/paste the plaque code below).";
+    }
+  } catch (err) {
+    stopHomeQrCamera();
+    toast(`Camera unavailable: ${err.message}`, true);
+  }
+});
+
+document.getElementById("btnStopQrCam")?.addEventListener("click", stopHomeQrCamera);
+document.getElementById("btnExecHomeQrScan")?.addEventListener("click", () => executeHomeQrScan());
+
+document.getElementById("homeQrRoomSelect")?.addEventListener("change", refreshHomeQrPreview);
+document.getElementById("btnGenQrPreview")?.addEventListener("click", () => {
+  refreshHomeQrPreview();
+  const sel = document.getElementById("homeQrRoomSelect");
+  if (sel && sel.value) {
+    showBox("homeQrPrinterOutput", {
+      status: "preview_ready",
+      space_id: sel.value,
+      role_gate: "CENTRAL_ADMIN_ONLY",
+      svg_url: `/api/v1/connectors/qr-plaque/${sel.value}.svg?${buildPlaqueQuery()}`,
+      png_url: `/api/v1/connectors/qr-plaque/${sel.value}.png?${buildPlaqueQuery()}`,
+    });
+  }
+});
+document.getElementById("btnPrintQrSvg")?.addEventListener("click", () => {
+  if (!canUseHomeQrPrinter()) return toast("Admin role required.", true);
+  const spaceId = document.getElementById("homeQrRoomSelect").value;
+  if (spaceId) window.open(`/api/v1/connectors/qr-plaque/${encodeURIComponent(spaceId)}.svg?${buildPlaqueQuery()}`, "_blank");
+});
+document.getElementById("btnDownloadQrPng")?.addEventListener("click", () => {
+  if (!canUseHomeQrPrinter()) return toast("Admin role required.", true);
+  const spaceId = document.getElementById("homeQrRoomSelect").value;
+  if (spaceId) window.open(`/api/v1/connectors/qr-plaque/${encodeURIComponent(spaceId)}.png?${buildPlaqueQuery()}`, "_blank");
+});
+document.getElementById("btnPrintBlockQr")?.addEventListener("click", () => {
+  if (!canUseHomeQrPrinter()) return toast("Admin role required.", true);
+  const bldgId = document.getElementById("homeQrBuildingSelect").value;
+  const bldgParam = bldgId ? `&building_id=${encodeURIComponent(bldgId)}` : "";
+  window.open(`/api/v1/connectors/qr-plaques/sheet.html?${buildPlaqueQuery()}${bldgParam}`, "_blank");
 });
 
 // Phase 4 actions

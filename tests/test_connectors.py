@@ -78,6 +78,38 @@ class TestStage4PilotConnectors(unittest.TestCase):
         self.assertIn("LH-204", sheet)
         self.assertNotIn("WH-101", sheet)
 
+    def test_qr_scanner_and_admin_only_printer_rbac(self) -> None:
+        base_url = "https://example.edu"
+        checkin_url, plaque_token = self.qr.build_checkin_url("horizon-univ", "sp-lh204", base_url)
+
+        # Payload resolution supports URL, plaque token, space_id, and room code
+        self.assertEqual(self.qr.resolve_qr_scan_payload("horizon-univ", checkin_url)["space_id"], "sp-lh204")
+        self.assertEqual(self.qr.resolve_qr_scan_payload("horizon-univ", plaque_token)["space_id"], "sp-lh204")
+        self.assertEqual(self.qr.resolve_qr_scan_payload("horizon-univ", "sp-lh204")["space_id"], "sp-lh204")
+        self.assertEqual(self.qr.resolve_qr_scan_payload("horizon-univ", "lh-204")["space_id"], "sp-lh204")
+
+        # Dedicated QR Scanner: Admin, Faculty (Instructor), Managers allowed; Student blocked
+        for allowed in ("CENTRAL_ADMIN", "INSTRUCTOR", "FACILITY_MANAGER"):
+            self.qr.assert_can_scan(allowed)
+        with self.assertRaises(PermissionDeniedError):
+            self.qr.assert_can_scan("STANDARD_USER")
+
+        # Dedicated QR Generator & Printer: Admin only; Manager, Faculty, Student blocked
+        svg = self.qr.render_door_plaque_svg("horizon-univ", "sp-lh204", base_url, role="CENTRAL_ADMIN")
+        self.assertIn("<svg", svg)
+        png = self.qr.render_door_plaque_png("horizon-univ", "sp-lh204", base_url, role="CENTRAL_ADMIN")
+        self.assertTrue(png.startswith(b"\x89PNG\r\n\x1a\n"))
+        sheet = self.qr.render_block_plaques_html("horizon-univ", base_url, role="CENTRAL_ADMIN")
+        self.assertIn("LH-204", sheet)
+
+        for blocked in ("FACILITY_MANAGER", "INSTRUCTOR", "STANDARD_USER"):
+            with self.assertRaises(PermissionDeniedError):
+                self.qr.render_door_plaque_svg("horizon-univ", "sp-lh204", base_url, role=blocked)
+            with self.assertRaises(PermissionDeniedError):
+                self.qr.render_door_plaque_png("horizon-univ", "sp-lh204", base_url, role=blocked)
+            with self.assertRaises(PermissionDeniedError):
+                self.qr.render_block_plaques_html("horizon-univ", base_url, role=blocked)
+
     def test_wifi_snmp_collector_and_spot_checks(self) -> None:
         res = self.wifi.ingest_ap_readings(
             "horizon-univ",
