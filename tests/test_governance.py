@@ -458,6 +458,146 @@ class TestMasterOwnerAndOrgGovernance(unittest.TestCase):
                     permissions={bad_perm: "ALLOW"},
                 )
 
+    def test_permission_inheritance_tri_state_8_level_conflict_resolution_and_backend_enforcement(self) -> None:
+        # 1. Seeded parent -> child inheritance (crole-cr -> crole-jcr)
+        jcr_prev = self.gov.preview_org_custom_role("CENTRAL_ADMIN", "horizon-univ", "horizon-univ", "crole-jcr")
+        self.assertEqual(jcr_prev["parent_role_name"], "Class Representative (CR)")
+        inherited_keys = {p["key"] for p in jcr_prev["inherited_permissions"]}
+        explicit_deny_keys = {p["key"] for p in jcr_prev["explicit_deny_permissions"]}
+        self.assertIn("view_specific_info", inherited_keys)
+        self.assertIn("manage_attendance", inherited_keys)
+        self.assertIn("delete_info", explicit_deny_keys)
+        self.assertIn("approve_reject_requests", explicit_deny_keys)
+
+        # 2. Cycle detection & cross-org parent role rejection
+        with self.assertRaises(ValueError):
+            self.gov.update_org_custom_role(
+                "CENTRAL_ADMIN", "horizon-univ", "horizon-univ", "crole-cr", parent_role_id="crole-jcr"
+            )
+        with self.assertRaises(ValueError):
+            self.gov.update_org_custom_role(
+                "CENTRAL_ADMIN", "horizon-univ", "horizon-univ", "crole-cr", parent_role_id="crole-cr"
+            )
+        with self.assertRaises(PermissionDeniedError):
+            self.gov.create_org_custom_role(
+                "CENTRAL_ADMIN", "horizon-univ", "horizon-univ", "Cross Org Child", parent_role_id="crole-att"
+            )
+
+        # 3. Create two roles to test all 8 conflict-resolution priority levels
+        role_a = self.gov.create_org_custom_role(
+            "CENTRAL_ADMIN", "horizon-univ", "horizon-univ",
+            name="Exam Coordinator Plus",
+            permissions={
+                "manage_exam_activities": "ALLOW",
+                "view_attendance_records": "ALLOW",
+                "access_reports_analytics": "ALLOW",
+            },
+        )
+        role_b = self.gov.create_org_custom_role(
+            "CENTRAL_ADMIN", "horizon-univ", "horizon-univ",
+            name="Restricted Class Helper",
+            parent_role_id="crole-cr",
+            permissions={
+                "view_attendance_records": "DENY",
+            },
+        )
+
+        # Priority 2: Org-level security restriction blocks access_reports_analytics org-wide
+        self.gov.update_org_security_restrictions(
+            "CENTRAL_ADMIN", "horizon-univ", "horizon-univ", ["access_reports_analytics"]
+        )
+
+        # Assign both Role A + Role B + individual overrides (Priority 3 DENY & Priority 5 ALLOW)
+        self.gov.assign_member_custom_roles(
+            "CENTRAL_ADMIN", "horizon-univ", "horizon-univ",
+            member_id="mem-hz-02",
+            custom_role_ids=[role_a["role_id"], role_b["role_id"]],
+            individual_permissions={
+                "manage_exam_activities": "DENY",
+                "edit_existing_info": "ALLOW",
+                "access_reports_analytics": "ALLOW",
+            },
+        )
+
+        ev = self.gov.get_member_permission_evaluation("CENTRAL_ADMIN", "horizon-univ", "horizon-univ", "mem-hz-02")
+        by_key = {row["key"]: row for row in ev["effective"]["evaluation"]}
+
+        # Priority 2: Org-Level Security Restriction beats Individual ALLOW + Role ALLOW
+        self.assertEqual(by_key["access_reports_analytics"]["decision"], "DENY")
+        self.assertEqual(by_key["access_reports_analytics"]["priority_level"], 2)
+        self.assertTrue(by_key["access_reports_analytics"]["has_conflict"])
+
+        # Priority 3: Explicit Individual DENY beats Explicit Role ALLOW
+        self.assertEqual(by_key["manage_exam_activities"]["decision"], "DENY")
+        self.assertEqual(by_key["manage_exam_activities"]["priority_level"], 3)
+        self.assertTrue(by_key["manage_exam_activities"]["has_conflict"])
+
+        # Priority 4: Explicit Role DENY (Role B) beats Explicit Role ALLOW (Role A)
+        self.assertEqual(by_key["view_attendance_records"]["decision"], "DENY")
+        self.assertEqual(by_key["view_attendance_records"]["priority_level"], 4)
+        self.assertTrue(by_key["view_attendance_records"]["has_conflict"])
+
+        # Priority 5: Explicit Individual ALLOW
+        self.assertEqual(by_key["edit_existing_info"]["decision"], "ALLOW")
+        self.assertEqual(by_key["edit_existing_info"]["priority_level"], 5)
+
+        # Priority 7: Inherited ALLOW from parent role (crole-cr -> Role B)
+        self.assertEqual(by_key["communicate_selected_members"]["decision"], "ALLOW")
+        self.assertEqual(by_key["communicate_selected_members"]["priority_level"], 7)
+        self.assertTrue(by_key["communicate_selected_members"]["is_inherited"])
+        self.assertIn("Class Representative (CR)", by_key["communicate_selected_members"]["source"])
+
+        # Priority 7 (Inherited DENY): crole-cr explicitly denies invite_manage_members -> inherited by Role B
+        self.assertEqual(by_key["invite_manage_members"]["decision"], "DENY")
+        self.assertEqual(by_key["invite_manage_members"]["priority_level"], 7)
+        self.assertEqual(by_key["invite_manage_members"]["winning_rule"], "INHERITED_DENY")
+
+        # Priority 8: Default DENY when no rule grants or denies permission
+        self.assertEqual(by_key["view_exam_records"]["decision"], "DENY")
+        self.assertEqual(by_key["view_exam_records"]["priority_level"], 8)
+        self.assertEqual(by_key["view_exam_records"]["winning_rule"], "DEFAULT_DENY")
+
+        # 4. Backend-level live enforcement (Section 7E)
+        ok = self.gov.enforce_member_permission(
+            "CENTRAL_ADMIN", "horizon-univ", "horizon-univ", "mem-hz-02", "communicate_selected_members"
+        )
+        self.assertTrue(ok["authorized"])
+        self.assertEqual(ok["priority_level"], 7)
+
+        for blocked_key in (
+            "modify_master_owner",
+            "access_reports_analytics",
+            "manage_exam_activities",
+            "view_attendance_records",
+            "invite_manage_members",
+        ):
+            with self.assertRaises(PermissionDeniedError):
+                self.gov.enforce_member_permission(
+                    "CENTRAL_ADMIN", "horizon-univ", "horizon-univ", "mem-hz-02", blocked_key
+                )
+
+        # Immediate revocation: deactivating parent role crole-cr immediately blocks inherited permission
+        self.gov.set_org_custom_role_status("CENTRAL_ADMIN", "horizon-univ", "horizon-univ", "crole-cr", "INACTIVE")
+        with self.assertRaises(PermissionDeniedError):
+            self.gov.enforce_member_permission(
+                "CENTRAL_ADMIN", "horizon-univ", "horizon-univ", "mem-hz-02", "communicate_selected_members"
+            )
+
+        # 5. Structured Permission Audit & History (Section 7F) — strictly org-private
+        audit = self.gov.get_org_permission_audit("CENTRAL_ADMIN", "horizon-univ", "horizon-univ")
+        self.assertTrue(audit["master_owner_blocked"])
+        self.assertGreaterEqual(len(audit["audit_entries"]), 3)
+        latest = audit["audit_entries"][0]
+        for field in ("actor_role", "authorized_by", "target_name", "permissions_granted", "permissions_denied", "timestamp"):
+            self.assertIn(field, latest)
+
+        # Master Owner & Master Admin are strictly blocked from audit & security restrictions
+        for m_role in ("MASTER_OWNER", "MASTER_ADMIN"):
+            with self.assertRaises(PermissionDeniedError):
+                self.gov.get_org_permission_audit(m_role, "horizon-univ", "horizon-univ")
+            with self.assertRaises(PermissionDeniedError):
+                self.gov.update_org_security_restrictions(m_role, "horizon-univ", "horizon-univ", [])
+
 
 if __name__ == "__main__":
     unittest.main()

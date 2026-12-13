@@ -1245,7 +1245,7 @@ def reset_role_badge(target_role: str, request: Request, role: str = Query("MAST
 
 
 # ------------------------------------------------------------------
-# Section 6: Organisation Custom Roles & Granular Permission Management
+# Section 6 & 7: Custom Roles, Inheritance, Explicit Deny & Conflict Resolution
 # ------------------------------------------------------------------
 class CustomRoleCreateReq(BaseModel):
     tenant_id: str
@@ -1253,6 +1253,7 @@ class CustomRoleCreateReq(BaseModel):
     name: str
     description: str = ""
     scope_label: str = "Assigned Scope Only"
+    parent_role_id: Optional[str] = None
     permissions: Dict[str, Any] = {}
 
 
@@ -1262,6 +1263,7 @@ class CustomRoleUpdateReq(BaseModel):
     name: Optional[str] = None
     description: Optional[str] = None
     scope_label: Optional[str] = None
+    parent_role_id: Optional[str] = None
     permissions: Optional[Dict[str, Any]] = None
     status: Optional[str] = None
 
@@ -1291,6 +1293,19 @@ class MultiRolePolicyReq(BaseModel):
     allow_multiple_custom_roles: bool = True
 
 
+class OrgSecurityRestrictionsReq(BaseModel):
+    tenant_id: str
+    role: str = "CENTRAL_ADMIN"
+    restricted_permissions: List[str] = []
+
+
+class EnforcePermissionReq(BaseModel):
+    tenant_id: str
+    role: str = "CENTRAL_ADMIN"
+    member_id: str
+    permission_key: str
+
+
 @app.get("/api/v1/governance/org/{target_tenant_id}/custom-roles")
 def get_org_custom_roles(
     target_tenant_id: str,
@@ -1312,6 +1327,7 @@ def create_org_custom_role(target_tenant_id: str, req: CustomRoleCreateReq, requ
         return governance_engine.create_org_custom_role(
             resolved_role, resolved_tenant, target_tenant_id,
             req.name, req.description, req.scope_label, req.permissions,
+            parent_role_id=req.parent_role_id,
         )
     except Exception as exc:
         _handle_err(exc)
@@ -1329,7 +1345,7 @@ def update_org_custom_role(
         return governance_engine.update_org_custom_role(
             resolved_role, resolved_tenant, target_tenant_id, role_id,
             name=req.name, description=req.description, scope_label=req.scope_label,
-            permissions=req.permissions, status=req.status,
+            permissions=req.permissions, status=req.status, parent_role_id=req.parent_role_id,
         )
     except Exception as exc:
         _handle_err(exc)
@@ -1425,6 +1441,67 @@ def update_org_multi_role_policy(
         return governance_engine.update_org_multi_role_policy(
             resolved_role, resolved_tenant, target_tenant_id, req.allow_multiple_custom_roles
         )
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.patch("/api/v1/governance/org/{target_tenant_id}/security-restrictions")
+def update_org_security_restrictions(
+    target_tenant_id: str,
+    req: OrgSecurityRestrictionsReq,
+    request: Request,
+) -> Dict[str, Any]:
+    try:
+        resolved_tenant, resolved_role = _resolve_actor(request, req.tenant_id, req.role)
+        return governance_engine.update_org_security_restrictions(
+            resolved_role, resolved_tenant, target_tenant_id, req.restricted_permissions
+        )
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.get("/api/v1/governance/org/{target_tenant_id}/members/{member_id}/permission-evaluation")
+def get_member_permission_evaluation(
+    target_tenant_id: str,
+    member_id: str,
+    request: Request,
+    tenant_id: str = Query("horizon-univ"),
+    role: str = Query("CENTRAL_ADMIN"),
+) -> Dict[str, Any]:
+    try:
+        resolved_tenant, resolved_role = _resolve_actor(request, tenant_id, role)
+        return governance_engine.get_member_permission_evaluation(
+            resolved_role, resolved_tenant, target_tenant_id, member_id
+        )
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.post("/api/v1/governance/org/{target_tenant_id}/enforce-permission")
+def enforce_member_permission(
+    target_tenant_id: str,
+    req: EnforcePermissionReq,
+    request: Request,
+) -> Dict[str, Any]:
+    try:
+        resolved_tenant, resolved_role = _resolve_actor(request, req.tenant_id, req.role)
+        return governance_engine.enforce_member_permission(
+            resolved_role, resolved_tenant, target_tenant_id, req.member_id, req.permission_key
+        )
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.get("/api/v1/governance/org/{target_tenant_id}/permission-audit")
+def get_org_permission_audit(
+    target_tenant_id: str,
+    request: Request,
+    tenant_id: str = Query("horizon-univ"),
+    role: str = Query("CENTRAL_ADMIN"),
+) -> Dict[str, Any]:
+    try:
+        resolved_tenant, resolved_role = _resolve_actor(request, tenant_id, role)
+        return governance_engine.get_org_permission_audit(resolved_role, resolved_tenant, target_tenant_id)
     except Exception as exc:
         _handle_err(exc)
 

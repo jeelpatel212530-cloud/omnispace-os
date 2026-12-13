@@ -2338,53 +2338,98 @@ document.getElementById("btnPersonalTestRemovePeer")?.addEventListener("click", 
 });
 
 // ------------------------------------------------------------------
-// Section 6: Custom Roles & Granular Permission Management UI
+// Section 6 & 7: Custom Roles, Tri-State Inheritance & 8-Level Conflict Resolution UI
 // ------------------------------------------------------------------
 const crState = {
   dashboard: null,
   draftPerms: {},
   previewRoleId: null,
+  evalFilter: "ALL",
 };
 
-function buildEmptyDraftPerms(catalog) {
+function buildEmptyDraftPerms(catalog, defaultState = "INHERIT") {
   const out = {};
-  (catalog || []).forEach((p) => { out[p.key] = "DENY"; });
+  (catalog || []).forEach((p) => { out[p.key] = defaultState; });
   return out;
+}
+
+function resolveDraftParentInherited(permKey) {
+  if (!crState.dashboard) return null;
+  const parentId = document.getElementById("crParentRoleSelect")?.value || "";
+  if (!parentId) return null;
+  const rolesById = new Map((crState.dashboard.roles || []).map((r) => [r.role_id, r]));
+  let curId = parentId;
+  const visited = new Set();
+  while (curId && !visited.has(curId)) {
+    visited.add(curId);
+    const parent = rolesById.get(curId);
+    if (!parent || parent.status !== "ACTIVE") break;
+    const eff = (parent.permissions || {})[permKey];
+    if (eff === "ALLOW" || eff === "DENY") {
+      return { effect: eff, fromName: parent.name };
+    }
+    curId = parent.parent_role_id || "";
+  }
+  return null;
+}
+
+function populateCrParentRoleSelect(excludeRoleId = "", selectedParentId = "") {
+  const sel = document.getElementById("crParentRoleSelect");
+  if (!sel || !crState.dashboard) return;
+  const roles = (crState.dashboard.roles || []).filter((r) => r.role_id !== excludeRoleId);
+  sel.innerHTML = `<option value="">None (Standalone Root Role)</option>` + roles.map(
+    (r) => `<option value="${escapeSvg(r.role_id)}">${escapeSvg(r.name)}${r.status !== "ACTIVE" ? " (Inactive)" : ""}</option>`
+  ).join("");
+  sel.value = selectedParentId || "";
 }
 
 function renderCrPermissionCategories() {
   const box = document.getElementById("crPermissionCategories");
   if (!box || !crState.dashboard) return;
   const catalog = crState.dashboard.permission_catalog || [];
+  const orgRestricted = new Set(crState.dashboard.org_security_restrictions || []);
   const grouped = new Map();
   catalog.forEach((p) => {
     if (!grouped.has(p.category)) grouped.set(p.category, []);
     grouped.get(p.category).push(p);
   });
 
-  box.innerHTML = Array.from(grouped.entries()).map(([cat, items]) => `
+  box.innerHTML = Array.from(grouped.entries()).map(([cat, items]) => {
+    const allowCnt = items.filter((i) => crState.draftPerms[i.key] === "ALLOW").length;
+    const denyCnt = items.filter((i) => crState.draftPerms[i.key] === "DENY").length;
+    return `
     <div class="cr-cat-card">
       <div class="cr-cat-head">
         <span>${escapeSvg(cat)}</span>
-        <span class="muted" style="font-size:0.7rem">${items.filter((i) => crState.draftPerms[i.key] === "ALLOW").length}/${items.length} Allowed</span>
+        <span class="muted" style="font-size:0.7rem">${allowCnt} Allow • ${denyCnt} Deny • ${items.length - allowCnt - denyCnt} Inherit</span>
       </div>
       ${items.map((p) => {
-        const val = crState.draftPerms[p.key] === "ALLOW" ? "ALLOW" : "DENY";
+        const raw = crState.draftPerms[p.key];
+        const val = (raw === "ALLOW" || raw === "DENY" || raw === "INHERIT") ? raw : "INHERIT";
+        const inh = val === "INHERIT" ? resolveDraftParentInherited(p.key) : null;
+        const inhBadge = inh
+          ? `<span class="cr-inh-pill">Inherits ${escapeSvg(inh.effect)} ← ${escapeSvg(inh.fromName)}</span>`
+          : (val === "INHERIT" ? `<span class="muted" style="font-size:0.66rem;margin-left:5px">(Default DENY)</span>` : "");
+        const orgWarn = orgRestricted.has(p.key)
+          ? `<span class="cr-conflict-pill">Org Restricted (P2)</span>`
+          : "";
         return `
           <div class="cr-perm-row">
             <div style="min-width:0">
-              <div style="font-size:0.78rem;font-weight:600">${escapeSvg(p.label)}</div>
+              <div style="font-size:0.78rem;font-weight:600">${escapeSvg(p.label)}${inhBadge}${orgWarn}</div>
               <div class="muted" style="font-size:0.7rem">${escapeSvg(p.description)}</div>
             </div>
             <div class="cr-toggle-group">
               <button type="button" class="cr-toggle-btn ${val === "ALLOW" ? "active-allow" : ""}" onclick="setCrDraftPerm('${p.key}', 'ALLOW')">ALLOW</button>
               <button type="button" class="cr-toggle-btn ${val === "DENY" ? "active-deny" : ""}" onclick="setCrDraftPerm('${p.key}', 'DENY')">DENY</button>
+              <button type="button" class="cr-toggle-btn ${val === "INHERIT" ? "active-inherit" : ""}" onclick="setCrDraftPerm('${p.key}', 'INHERIT')">INHERIT</button>
             </div>
           </div>
         `;
       }).join("")}
     </div>
-  `).join("");
+  `;
+  }).join("");
 }
 
 window.setCrDraftPerm = (permKey, effect) => {
@@ -2392,12 +2437,29 @@ window.setCrDraftPerm = (permKey, effect) => {
   renderCrPermissionCategories();
 };
 
+function renderCrOrgRestrictions() {
+  const grid = document.getElementById("crOrgRestrictionsGrid");
+  const badge = document.getElementById("crOrgRestrictBadge");
+  if (!grid || !crState.dashboard) return;
+  const restricted = new Set(crState.dashboard.org_security_restrictions || []);
+  if (badge) {
+    badge.textContent = `${restricted.size} Restricted Org-Wide`;
+    badge.className = restricted.size ? "badge MAINTENANCE_ACTIVE" : "badge AVAILABLE";
+  }
+  grid.innerHTML = (crState.dashboard.permission_catalog || []).map((p) => `
+    <label class="gov-perm-item" style="padding:5px 8px;font-size:0.73rem">
+      <input type="checkbox" name="cr_org_restrict" value="${escapeSvg(p.key)}" ${restricted.has(p.key) ? "checked" : ""} />
+      <span><strong>${escapeSvg(p.label)}</strong></span>
+    </label>
+  `).join("");
+}
+
 function resetCrEditorForm() {
   const editIdEl = document.getElementById("crEditRoleId");
   const heading = document.getElementById("crEditorHeading");
   const saveBtn = document.getElementById("btnCrSaveRole");
   if (editIdEl) editIdEl.value = "";
-  if (heading) heading.textContent = "1. Create Custom Role";
+  if (heading) heading.textContent = "1. Create Custom Role (Tri-State & Inheritance)";
   if (saveBtn) saveBtn.textContent = "Create Custom Role";
   const nameEl = document.getElementById("crRoleName");
   const scopeEl = document.getElementById("crRoleScope");
@@ -2406,7 +2468,8 @@ function resetCrEditorForm() {
   if (scopeEl) scopeEl.value = "Assigned Scope Only";
   if (descEl) descEl.value = "";
   if (crState.dashboard) {
-    crState.draftPerms = buildEmptyDraftPerms(crState.dashboard.permission_catalog);
+    populateCrParentRoleSelect("", "");
+    crState.draftPerms = buildEmptyDraftPerms(crState.dashboard.permission_catalog, "INHERIT");
     renderCrPermissionCategories();
   }
 }
@@ -2421,7 +2484,11 @@ window.editCustomRole = (roleId) => {
   document.getElementById("crRoleName").value = role.name || "";
   document.getElementById("crRoleScope").value = role.scope_label || "Assigned Scope Only";
   document.getElementById("crRoleDesc").value = role.description || "";
-  crState.draftPerms = { ...buildEmptyDraftPerms(crState.dashboard.permission_catalog), ...(role.permissions || {}) };
+  populateCrParentRoleSelect(role.role_id, role.parent_role_id || "");
+  crState.draftPerms = {
+    ...buildEmptyDraftPerms(crState.dashboard.permission_catalog, "INHERIT"),
+    ...(role.permissions || {}),
+  };
   renderCrPermissionCategories();
   toast(`Loaded '${role.name}' into Role Editor.`);
 };
@@ -2471,26 +2538,76 @@ window.previewCustomRole = async (roleId) => {
       badge.textContent = `${p.name} • ${p.status}`;
       badge.className = p.status === "ACTIVE" ? "badge AVAILABLE" : "badge MAINTENANCE_ACTIVE";
     }
+    const parentHtml = p.parent_role_name
+      ? `<span class="cr-inh-pill">Inherits from: ${escapeSvg(p.parent_role_name)}</span>`
+      : `<span class="muted" style="font-size:0.72rem;margin-left:6px">Standalone Root Role</span>`;
     box.innerHTML = `
-      <div style="font-weight:700">${escapeSvg(p.name)} <span class="muted" style="font-weight:400">(${escapeSvg(p.scope_label)})</span></div>
+      <div style="font-weight:700">${escapeSvg(p.name)} <span class="muted" style="font-weight:400">(${escapeSvg(p.scope_label)})</span> ${parentHtml}</div>
       <div class="muted" style="font-size:0.76rem;margin-top:2px">${escapeSvg(p.description)}</div>
-      <div style="margin-top:6px;font-size:0.76rem"><strong>Visible Modules:</strong> ${p.visible_modules.length ? p.visible_modules.map((m) => `<span class="badge OCCUPIED" style="margin-right:4px">${escapeSvg(m)}</span>`).join("") : "<span class='muted'>None (No active permissions)</span>"}</div>
+      <div style="margin-top:6px;font-size:0.76rem"><strong>Visible Modules:</strong> ${p.visible_modules.length ? p.visible_modules.map((m) => `<span class="badge OCCUPIED" style="margin-right:4px">${escapeSvg(m)}</span>`).join("") : "<span class='muted'>None (Default Deny)</span>"}</div>
       <div class="cr-preview-cols">
         <div class="cr-preview-col" style="border-color:rgba(16,185,129,0.4)">
-          <strong style="color:#6ee7b7">Can Do (${p.allowed_count})</strong>
-          <ul>${p.allowed_permissions.map((x) => `<li>${escapeSvg(x.label)}</li>`).join("") || "<li class='muted'>None</li>"}</ul>
+          <strong style="color:#6ee7b7">Effective Allow (${p.allowed_count} • ${p.inherited_count || 0} Inherited)</strong>
+          <ul>${(p.allowed_permissions || []).map((x) => `<li>${escapeSvg(x.label)}${x.is_inherited ? ` <span class="cr-inh-pill">← ${escapeSvg(x.source)}</span>` : ""}</li>`).join("") || "<li class='muted'>None</li>"}</ul>
         </div>
         <div class="cr-preview-col" style="border-color:rgba(239,68,68,0.4)">
-          <strong style="color:#fca5a5">Cannot Do / Blocked (${p.denied_count})</strong>
-          <ul>${p.denied_permissions.map((x) => `<li>${escapeSvg(x.label)}</li>`).join("") || "<li class='muted'>None</li>"}</ul>
+          <strong style="color:#fca5a5">Explicit Deny (${p.explicit_deny_count || 0}) &amp; Default Blocked (${p.denied_count})</strong>
+          <ul>${(p.explicit_deny_permissions || []).map((x) => `<li><strong style="color:#fca5a5">[EXPLICIT DENY]</strong> ${escapeSvg(x.label)}</li>`).join("")}${(p.denied_permissions || []).filter((x) => !(p.explicit_deny_permissions || []).some((e) => e.key === x.key)).slice(0, 6).map((x) => `<li class="muted">${escapeSvg(x.label)} (${escapeSvg(x.winning_rule || "DEFAULT_DENY")})</li>`).join("") || ""}</ul>
         </div>
       </div>
-      <div class="muted" style="font-size:0.71rem;margin-top:6px"><strong>Hard Guards:</strong> ${p.hard_security_guarantees.map((g) => escapeSvg(g)).join(" • ")}</div>
+      <div class="muted" style="font-size:0.71rem;margin-top:6px"><strong>Hard Guards:</strong> ${(p.hard_security_guarantees || []).map((g) => escapeSvg(g)).join(" • ")}</div>
     `;
   } catch (err) {
     box.textContent = err.message;
   }
 };
+
+function renderCrMemberEvaluationMatrix(member) {
+  const sumBox = document.getElementById("crEvalSummaryBadges");
+  const tbody = document.getElementById("crEvalTableBody");
+  if (!tbody) return;
+  const eff = (member && member.effective) || {};
+  const rows = eff.evaluation || [];
+  const summary = eff.summary || {};
+
+  if (sumBox) {
+    sumBox.innerHTML = `
+      <span class="badge AVAILABLE">${summary.allowed_count || 0} Allow</span>
+      <span class="badge OCCUPIED">${summary.inherited_allow_count || 0} Inherited</span>
+      <span class="badge MAINTENANCE_ACTIVE">${summary.explicit_deny_count || 0} Explicit Deny</span>
+      <span class="badge WARNING">${summary.conflict_count || 0} Conflict(s)</span>
+    `;
+  }
+
+  const filtered = rows.filter((r) => {
+    if (crState.evalFilter === "ALLOW") return r.decision === "ALLOW";
+    if (crState.evalFilter === "DENY") return r.decision === "DENY";
+    if (crState.evalFilter === "INHERITED") return Boolean(r.is_inherited);
+    if (crState.evalFilter === "CONFLICT") return Boolean(r.has_conflict);
+    return true;
+  });
+
+  tbody.innerHTML = filtered.map((r) => `
+    <tr class="${r.has_conflict ? "is-conflict" : ""}">
+      <td>
+        <strong>${escapeSvg(r.label)}</strong>
+        ${r.is_inherited ? `<span class="cr-inh-pill">Inherited</span>` : ""}
+        ${r.has_conflict ? `<span class="cr-conflict-pill">Conflict Resolved</span>` : ""}
+        <div class="muted" style="font-size:0.66rem">${escapeSvg(r.category)} • <code>${escapeSvg(r.key)}</code></div>
+      </td>
+      <td><span class="badge ${r.decision === "ALLOW" ? "AVAILABLE" : "MAINTENANCE_ACTIVE"}">${escapeSvg(r.decision)}</span></td>
+      <td>
+        <strong>P${escapeSvg(r.priority_level)}</strong>
+        <div class="muted" style="font-size:0.66rem">${escapeSvg(r.winning_rule)}</div>
+      </td>
+      <td>
+        <div><strong>${escapeSvg(r.source)}</strong></div>
+        <div class="muted" style="font-size:0.67rem">${escapeSvg(r.reason)}</div>
+        ${r.conflict_detail ? `<div style="color:#fcd34d;font-size:0.66rem;margin-top:2px">${escapeSvg(r.conflict_detail)}</div>` : ""}
+      </td>
+    </tr>
+  `).join("") || `<tr><td colspan="4" class="muted" style="text-align:center;padding:12px">No permissions match this filter.</td></tr>`;
+}
 
 function renderCrMemberAssignmentPanel() {
   const d = crState.dashboard;
@@ -2498,6 +2615,7 @@ function renderCrMemberAssignmentPanel() {
   const memSel = document.getElementById("crAssignMemberSelect");
   const roleBox = document.getElementById("crAssignRoleCheckboxes");
   const indivKeySel = document.getElementById("crIndivPermKey");
+  const enfPermSel = document.getElementById("crEnforcePermSelect");
   const effBox = document.getElementById("crMemberEffectiveBox");
   if (!memSel || !roleBox || !effBox) return;
 
@@ -2507,16 +2625,17 @@ function renderCrMemberAssignmentPanel() {
   ).join("");
   if (prevMemId && (d.members || []).some((m) => m.member_id === prevMemId)) memSel.value = prevMemId;
 
-  if (indivKeySel && !indivKeySel.options.length) {
-    indivKeySel.innerHTML = (d.permission_catalog || []).map(
-      (p) => `<option value="${escapeSvg(p.key)}">${escapeSvg(p.category)} — ${escapeSvg(p.label)}</option>`
-    ).join("");
-  }
+  const catalogOpts = (d.permission_catalog || []).map(
+    (p) => `<option value="${escapeSvg(p.key)}">${escapeSvg(p.category)} — ${escapeSvg(p.label)}</option>`
+  ).join("");
+  if (indivKeySel && !indivKeySel.options.length) indivKeySel.innerHTML = catalogOpts;
+  if (enfPermSel && !enfPermSel.options.length) enfPermSel.innerHTML = catalogOpts;
 
   const member = (d.members || []).find((m) => m.member_id === memSel.value) || (d.members || [])[0];
   if (!member) {
     roleBox.innerHTML = `<span class="muted">No members in this organisation yet.</span>`;
     effBox.innerHTML = `<span class="muted">Add a member above to assign custom roles.</span>`;
+    renderCrMemberEvaluationMatrix(null);
     return;
   }
 
@@ -2525,7 +2644,7 @@ function renderCrMemberAssignmentPanel() {
   roleBox.innerHTML = (d.roles || []).map((r) => `
     <label class="cr-assign-pill">
       <input type="${inputType}" name="cr_assign_role" value="${escapeSvg(r.role_id)}" ${assignedSet.has(r.role_id) ? "checked" : ""} />
-      <span>${escapeSvg(r.name)}${r.status !== "ACTIVE" ? " (Inactive)" : ""}</span>
+      <span>${escapeSvg(r.name)}${r.parent_role_name ? ` (↳ ${escapeSvg(r.parent_role_name)})` : ""}${r.status !== "ACTIVE" ? " (Inactive)" : ""}</span>
     </label>
   `).join("") || `<span class="muted">Create a custom role on the left first.</span>`;
 
@@ -2534,10 +2653,11 @@ function renderCrMemberAssignmentPanel() {
   const overrideText = Object.entries(overrides).map(([k, v]) => `${k}=${v}`).join(", ");
   effBox.innerHTML = `
     <div style="font-weight:700;font-size:0.82rem">Effective Access for ${escapeSvg(member.display_name)}</div>
-    <div class="muted" style="font-size:0.75rem;margin-top:3px">Assigned Custom Roles: <strong>${eff.assigned_role_names.length ? escapeSvg(eff.assigned_role_names.join(", ")) : "None"}</strong>${overrideText ? ` • Overrides: <code>${escapeSvg(overrideText)}</code>` : ""}</div>
+    <div class="muted" style="font-size:0.75rem;margin-top:3px">Assigned Custom Roles: <strong>${eff.assigned_role_names.length ? escapeSvg(eff.assigned_role_names.join(", ")) : "None"}</strong>${overrideText ? ` • Individual Overrides: <code>${escapeSvg(overrideText)}</code>` : ""}</div>
     <div style="margin-top:6px;font-size:0.75rem"><strong>Visible Modules (${eff.visible_modules.length}):</strong> ${eff.visible_modules.length ? eff.visible_modules.map((mod) => `<span class="badge AVAILABLE" style="margin-right:4px">${escapeSvg(mod)}</span>`).join("") : "<span class='muted'>No custom-role modules granted</span>"}</div>
-    <div class="muted" style="font-size:0.73rem;margin-top:4px">Active Permissions (${eff.allowed_keys.length}): <code>${eff.allowed_keys.length ? escapeSvg(eff.allowed_keys.join(", ")) : "None"}</code></div>
+    <div class="muted" style="font-size:0.73rem;margin-top:4px">Effective Permissions (${eff.allowed_keys.length}): <code>${eff.allowed_keys.length ? escapeSvg(eff.allowed_keys.join(", ")) : "None (Default Deny)"}</code></div>
   `;
+  renderCrMemberEvaluationMatrix(member);
 }
 
 async function loadOrgCustomRolesDashboard() {
@@ -2552,10 +2672,15 @@ async function loadOrgCustomRolesDashboard() {
     const multiToggle = document.getElementById("crMultiRoleToggle");
     if (multiToggle) multiToggle.checked = Boolean(data.allow_multiple_custom_roles);
 
+    const editId = document.getElementById("crEditRoleId")?.value || "";
+    const curParentVal = document.getElementById("crParentRoleSelect")?.value || "";
+    populateCrParentRoleSelect(editId, curParentVal);
+
     if (!Object.keys(crState.draftPerms).length) {
-      crState.draftPerms = buildEmptyDraftPerms(data.permission_catalog);
+      crState.draftPerms = buildEmptyDraftPerms(data.permission_catalog, "INHERIT");
     }
     renderCrPermissionCategories();
+    renderCrOrgRestrictions();
 
     const countBadge = document.getElementById("crRoleCountBadge");
     if (countBadge) countBadge.textContent = `${(data.roles || []).length} Role(s)`;
@@ -2567,7 +2692,8 @@ async function loadOrgCustomRolesDashboard() {
           <div style="min-width:0">
             <strong>${escapeSvg(r.name)}</strong>
             <span class="badge ${r.status === "ACTIVE" ? "AVAILABLE" : "MAINTENANCE_ACTIVE"}" style="margin-left:6px">${escapeSvg(r.status)}</span>
-            <div class="muted" style="font-size:0.73rem;margin-top:2px">Scope: ${escapeSvg(r.scope_label)} • <strong>${r.allowed_count}</strong> Allow / ${r.denied_count} Deny • ${r.assigned_member_count} member(s)</div>
+            ${r.parent_role_name ? `<span class="cr-inh-pill">Child of ${escapeSvg(r.parent_role_name)}</span>` : ""}
+            <div class="muted" style="font-size:0.73rem;margin-top:2px">Scope: ${escapeSvg(r.scope_label)} • <strong>${r.allowed_count}</strong> Allow (${r.inherited_count || 0} Inherited) / ${r.explicit_deny_count || 0} Explicit Deny • ${r.assigned_member_count} member(s)</div>
             <div class="muted" style="font-size:0.72rem;margin-top:2px">${escapeSvg(r.description)}</div>
           </div>
           <div style="display:flex;flex-wrap:wrap;gap:4px;justify-content:flex-end;max-width:210px">
@@ -2585,11 +2711,19 @@ async function loadOrgCustomRolesDashboard() {
 
     const histList = document.getElementById("crHistoryList");
     if (histList) {
-      histList.innerHTML = (data.permission_change_history || []).map((h) => `
-        <div class="item-row">
-          <span><strong>${escapeSvg(h.action)}</strong> — ${escapeSvg(h.summary)}</span>
-        </div>
-      `).join("") || `<div class="muted">No permission changes recorded yet.</div>`;
+      histList.innerHTML = (data.permission_change_history || []).map((h) => {
+        const gCnt = (h.permissions_granted || []).length;
+        const dCnt = (h.permissions_denied || []).length;
+        const meta = h.authorized_by
+          ? `<div class="muted" style="font-size:0.7rem;margin-top:2px">Authorized by: <strong>${escapeSvg(h.authorized_by)}</strong>${h.target_name ? ` • Target: ${escapeSvg(h.target_name)}` : ""} • +${gCnt} granted / -${dCnt} denied • ${escapeSvg((h.timestamp || "").replace("T", " ").slice(0, 19))}</div>`
+          : "";
+        return `
+          <div class="item-row" style="flex-direction:column;align-items:flex-start;gap:2px">
+            <span><strong>${escapeSvg(h.action)}</strong> — ${escapeSvg(h.summary)}</span>
+            ${meta}
+          </div>
+        `;
+      }).join("") || `<div class="muted">No permission changes recorded yet.</div>`;
     }
 
     if (crState.previewRoleId && (data.roles || []).some((r) => r.role_id === crState.previewRoleId)) {
@@ -2603,19 +2737,26 @@ async function loadOrgCustomRolesDashboard() {
 }
 
 document.getElementById("btnCrNewRole")?.addEventListener("click", resetCrEditorForm);
+document.getElementById("crParentRoleSelect")?.addEventListener("change", renderCrPermissionCategories);
+document.getElementById("btnCrInheritAll")?.addEventListener("click", () => {
+  if (!crState.dashboard) return;
+  crState.draftPerms = buildEmptyDraftPerms(crState.dashboard.permission_catalog, "INHERIT");
+  renderCrPermissionCategories();
+});
 document.getElementById("btnCrDenyAll")?.addEventListener("click", () => {
   if (!crState.dashboard) return;
-  crState.draftPerms = buildEmptyDraftPerms(crState.dashboard.permission_catalog);
+  crState.draftPerms = buildEmptyDraftPerms(crState.dashboard.permission_catalog, "DENY");
   renderCrPermissionCategories();
 });
 document.getElementById("btnCrAllowPresetCR")?.addEventListener("click", () => {
   if (!crState.dashboard) return;
   crState.draftPerms = {
-    ...buildEmptyDraftPerms(crState.dashboard.permission_catalog),
+    ...buildEmptyDraftPerms(crState.dashboard.permission_catalog, "INHERIT"),
     view_specific_info: "ALLOW",
     manage_attendance: "ALLOW",
     communicate_selected_members: "ALLOW",
     manage_assigned_tasks: "ALLOW",
+    delete_info: "DENY",
   };
   if (!document.getElementById("crEditRoleId")?.value) {
     document.getElementById("crRoleName").value = "Assistant Class Representative (ACR)";
@@ -2629,13 +2770,14 @@ document.getElementById("crRoleForm")?.addEventListener("submit", async (e) => {
   e.preventDefault();
   const editId = document.getElementById("crEditRoleId")?.value?.trim();
   const name = document.getElementById("crRoleName")?.value?.trim();
+  const parent_role_id = document.getElementById("crParentRoleSelect")?.value?.trim() || null;
   const scope_label = document.getElementById("crRoleScope")?.value?.trim() || "Assigned Scope Only";
   const description = document.getElementById("crRoleDesc")?.value?.trim() || "";
   try {
     if (editId) {
       const updated = await api(`/api/v1/governance/org/${encodeURIComponent(state.tenantId)}/custom-roles/${encodeURIComponent(editId)}`, {
         method: "PATCH",
-        body: JSON.stringify({ tenant_id: state.tenantId, role: state.role, name, description, scope_label, permissions: crState.draftPerms }),
+        body: JSON.stringify({ tenant_id: state.tenantId, role: state.role, name, description, scope_label, parent_role_id, permissions: crState.draftPerms }),
       });
       showBox("crEditorOutput", { updated_role: updated });
       toast(`Updated custom role '${updated.name}' (took effect immediately).`);
@@ -2643,7 +2785,7 @@ document.getElementById("crRoleForm")?.addEventListener("submit", async (e) => {
     } else {
       const created = await api(`/api/v1/governance/org/${encodeURIComponent(state.tenantId)}/custom-roles`, {
         method: "POST",
-        body: JSON.stringify({ tenant_id: state.tenantId, role: state.role, name, description, scope_label, permissions: crState.draftPerms }),
+        body: JSON.stringify({ tenant_id: state.tenantId, role: state.role, name, description, scope_label, parent_role_id, permissions: crState.draftPerms }),
       });
       showBox("crEditorOutput", { created_role: created });
       toast(`Created custom role '${created.name}'!`);
@@ -2655,6 +2797,18 @@ document.getElementById("crRoleForm")?.addEventListener("submit", async (e) => {
     showBox("crEditorOutput", { error: err.message });
     toast(err.message, true);
   }
+});
+
+document.getElementById("btnSaveOrgRestrictions")?.addEventListener("click", async () => {
+  const restricted = Array.from(document.querySelectorAll('#crOrgRestrictionsGrid input[name="cr_org_restrict"]:checked')).map((el) => el.value);
+  try {
+    const res = await api(`/api/v1/governance/org/${encodeURIComponent(state.tenantId)}/security-restrictions`, {
+      method: "PATCH",
+      body: JSON.stringify({ tenant_id: state.tenantId, role: state.role, restricted_permissions: restricted }),
+    });
+    toast(`Updated Priority 2 Org Security Restrictions (${res.org_security_restrictions.length} blocked org-wide).`);
+    await loadOrgCustomRolesDashboard();
+  } catch (err) { toast(err.message, true); }
 });
 
 document.getElementById("crMultiRoleToggle")?.addEventListener("change", async (e) => {
@@ -2669,6 +2823,18 @@ document.getElementById("crMultiRoleToggle")?.addEventListener("change", async (
 });
 
 document.getElementById("crAssignMemberSelect")?.addEventListener("change", renderCrMemberAssignmentPanel);
+
+document.getElementById("crEvalFilterBar")?.querySelectorAll("[data-eval-filter]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    crState.evalFilter = btn.dataset.evalFilter || "ALL";
+    document.getElementById("crEvalFilterBar").querySelectorAll("[data-eval-filter]").forEach((b) => {
+      b.classList.toggle("active", b.dataset.evalFilter === crState.evalFilter);
+    });
+    const memId = document.getElementById("crAssignMemberSelect")?.value;
+    const member = (crState.dashboard?.members || []).find((m) => m.member_id === memId);
+    renderCrMemberEvaluationMatrix(member || null);
+  });
+});
 
 document.getElementById("btnCrSaveAssignment")?.addEventListener("click", async () => {
   const memberId = document.getElementById("crAssignMemberSelect")?.value;
@@ -2695,9 +2861,40 @@ document.getElementById("btnCrSaveAssignment")?.addEventListener("click", async 
         individual_permissions: indivPerms,
       }),
     });
-    toast(`Updated roles for ${res.display_name} (${res.effective.allowed_keys.length} active permissions; immediate effect).`);
+    toast(`Updated roles for ${res.display_name} (${res.effective.allowed_keys.length} effective permissions; immediate effect).`);
     await loadOrgCustomRolesDashboard();
   } catch (err) { toast(err.message, true); }
+});
+
+document.getElementById("btnTestBackendEnforce")?.addEventListener("click", async () => {
+  const memberId = document.getElementById("crAssignMemberSelect")?.value;
+  const permKey = document.getElementById("crEnforcePermSelect")?.value;
+  if (!memberId || !permKey) return;
+  try {
+    const res = await api(`/api/v1/governance/org/${encodeURIComponent(state.tenantId)}/enforce-permission`, {
+      method: "POST",
+      body: JSON.stringify({ tenant_id: state.tenantId, role: state.role, member_id: memberId, permission_key: permKey }),
+    });
+    showBox("crEnforceOutput", res);
+    toast(`Backend Enforcement PASSED (200 OK): ${permKey} authorized via P${res.priority_level}.`);
+  } catch (err) {
+    showBox("crEnforceOutput", { backend_enforcement_blocked: true, member_id: memberId, permission_key: permKey, detail: err.message });
+    toast(`Backend Enforcement BLOCKED (403): ${permKey}`, true);
+  }
+});
+
+document.getElementById("btnTestBackendPlatformBlock")?.addEventListener("click", async () => {
+  const memberId = document.getElementById("crAssignMemberSelect")?.value;
+  if (!memberId) return;
+  try {
+    await api(`/api/v1/governance/org/${encodeURIComponent(state.tenantId)}/enforce-permission`, {
+      method: "POST",
+      body: JSON.stringify({ tenant_id: state.tenantId, role: state.role, member_id: memberId, permission_key: "modify_master_owner" }),
+    });
+  } catch (err) {
+    showBox("crEnforceOutput", { priority_1_platform_block_enforced: true, attempted_permission: "modify_master_owner", detail: err.message });
+    toast("Priority 1 Platform Security Block enforced (HTTP 403)!");
+  }
 });
 
 loadAuthSession().then(async () => {

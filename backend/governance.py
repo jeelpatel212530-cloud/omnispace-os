@@ -298,12 +298,18 @@ FORBIDDEN_CUSTOM_ROLE_PERMISSIONS = {
 
 
 def _normalize_custom_role_permissions(raw_perms: Optional[Dict[str, Any]]) -> Dict[str, str]:
-    """Normalizes every catalog permission to explicit 'ALLOW' or 'DENY'; blocks any forbidden/unknown escalation."""
-    normalized = {k: "DENY" for k in ORG_CUSTOM_PERMISSION_KEYS}
+    """
+    Normalizes every catalog permission to tri-state 'ALLOW' | 'DENY' | 'INHERIT'.
+    - Omitted permissions default to 'INHERIT' so they can inherit from a parent role
+      or fall through cleanly to Priority 8 (Default Deny) without triggering Priority 4
+      (Explicit Role DENY) across unrelated roles in multi-role assignments.
+    - Blocks any forbidden platform/cross-org escalation or unknown permission key.
+    """
+    normalized = {k: "INHERIT" for k in ORG_CUSTOM_PERMISSION_KEYS}
     if not raw_perms:
         return normalized
     if not isinstance(raw_perms, dict):
-        raise ValueError("permissions must be a mapping of permission_key -> 'ALLOW' | 'DENY' (or boolean).")
+        raise ValueError("permissions must be a mapping of permission_key -> 'ALLOW' | 'DENY' | 'INHERIT' (or boolean).")
     for k, v in raw_perms.items():
         key = str(k).strip()
         if key in FORBIDDEN_CUSTOM_ROLE_PERMISSIONS:
@@ -318,14 +324,14 @@ def _normalize_custom_role_permissions(raw_perms: Optional[Dict[str, Any]]) -> D
             normalized[key] = "ALLOW" if v else "DENY"
         else:
             val = str(v).strip().upper()
-            if val not in {"ALLOW", "DENY"}:
-                raise ValueError(f"Permission '{key}' must be 'ALLOW' or 'DENY'.")
+            if val not in {"ALLOW", "DENY", "INHERIT"}:
+                raise ValueError(f"Permission '{key}' must be 'ALLOW', 'DENY', or 'INHERIT'.")
             normalized[key] = val
     return normalized
 
 
 def build_default_org_custom_roles(organizations: Dict[str, Dict[str, Any]], now: str) -> Dict[str, Dict[str, Dict[str, Any]]]:
-    """Seeds realistic organisation-specific custom roles (CR, HOD, Exam Coordinator, Attendance Manager, Senior Teacher)."""
+    """Seeds realistic organisation-specific custom roles with parent-child inheritance (CR -> ACR, HOD, Exam Coordinator, etc.)."""
     roles: Dict[str, Dict[str, Dict[str, Any]]] = {tid: {} for tid in organizations}
     if "horizon-univ" in roles:
         roles["horizon-univ"] = {
@@ -335,12 +341,33 @@ def build_default_org_custom_roles(organizations: Dict[str, Dict[str, Any]], now
                 "name": "Class Representative (CR)",
                 "description": "Student representative for an assigned class section. Can view class info, submit attendance updates, communicate with classmates, and coordinate class tasks — zero access to other classes, org settings, or admin controls.",
                 "scope_label": "Assigned Class Only (CS-2026 Section A)",
+                "parent_role_id": None,
                 "status": "ACTIVE",
                 "permissions": _normalize_custom_role_permissions({
                     "view_specific_info": "ALLOW",
+                    "view_attendance_records": "ALLOW",
                     "manage_attendance": "ALLOW",
                     "communicate_selected_members": "ALLOW",
                     "manage_assigned_tasks": "ALLOW",
+                    "delete_info": "DENY",
+                    "invite_manage_members": "DENY",
+                }),
+                "created_by_role": "CENTRAL_ADMIN",
+                "created_at": now,
+                "updated_at": now,
+            },
+            "crole-jcr": {
+                "role_id": "crole-jcr",
+                "tenant_id": "horizon-univ",
+                "name": "Junior Class Representative (JCR)",
+                "description": "Child role inheriting class view, attendance, communication, and task permissions from Class Representative (CR), while explicitly restricting approvals, exam activities, and deletions.",
+                "scope_label": "Assigned Class Only (CS-2026 Section A — Junior Rep)",
+                "parent_role_id": "crole-cr",
+                "status": "ACTIVE",
+                "permissions": _normalize_custom_role_permissions({
+                    "approve_reject_requests": "DENY",
+                    "delete_info": "DENY",
+                    "manage_exam_activities": "DENY",
                 }),
                 "created_by_role": "CENTRAL_ADMIN",
                 "created_at": now,
@@ -352,6 +379,7 @@ def build_default_org_custom_roles(organizations: Dict[str, Dict[str, Any]], now
                 "name": "Head of Department (HOD)",
                 "description": "Departmental academic lead with approval, timetable, attendance, exam visibility, and analytics authority strictly within their assigned department.",
                 "scope_label": "Computer Science Department",
+                "parent_role_id": None,
                 "status": "ACTIVE",
                 "permissions": _normalize_custom_role_permissions({
                     "view_specific_info": "ALLOW",
@@ -375,6 +403,7 @@ def build_default_org_custom_roles(organizations: Dict[str, Dict[str, Any]], now
                 "name": "Examination Coordinator",
                 "description": "Coordinates exam halls, schedules, and assessment workflows without modifying org settings or member rosters.",
                 "scope_label": "East Academic Block Examinations",
+                "parent_role_id": None,
                 "status": "ACTIVE",
                 "permissions": _normalize_custom_role_permissions({
                     "view_specific_info": "ALLOW",
@@ -397,6 +426,7 @@ def build_default_org_custom_roles(organizations: Dict[str, Dict[str, Any]], now
                 "name": "Attendance Manager",
                 "description": "Manages daily batch attendance records and parent/student attendance alerts.",
                 "scope_label": "JEE / NEET Batches",
+                "parent_role_id": None,
                 "status": "ACTIVE",
                 "permissions": _normalize_custom_role_permissions({
                     "view_specific_info": "ALLOW",
@@ -415,6 +445,7 @@ def build_default_org_custom_roles(organizations: Dict[str, Dict[str, Any]], now
                 "name": "Senior Teacher",
                 "description": "Senior faculty lead for assigned coaching batches with syllabus, attendance, and test oversight.",
                 "scope_label": "Physics & Biology Batches",
+                "parent_role_id": None,
                 "status": "ACTIVE",
                 "permissions": _normalize_custom_role_permissions({
                     "view_specific_info": "ALLOW",
@@ -733,6 +764,7 @@ class GovernanceEngine:
                     "updated_at": iso_now(),
                 }
             gov["org_workspaces"][tid].setdefault("allow_multiple_custom_roles", True)
+            gov["org_workspaces"][tid].setdefault("org_security_restrictions", [])
             gov["org_members"].setdefault(tid, [])
             for m in gov["org_members"][tid]:
                 m.setdefault("custom_role_ids", [])
@@ -744,6 +776,8 @@ class GovernanceEngine:
             gov["org_permission_history"] = {tid: [] for tid in self.store.organizations}
         for tid in self.store.organizations:
             gov["org_custom_roles"].setdefault(tid, {})
+            for r in gov["org_custom_roles"][tid].values():
+                r.setdefault("parent_role_id", None)
             gov["org_permission_history"].setdefault(tid, [])
         return gov
 
@@ -1710,46 +1744,203 @@ class GovernanceEngine:
         actor_role: str,
         action: str,
         summary: str,
+        target_name: str = "",
+        permissions_granted: Optional[List[str]] = None,
+        permissions_denied: Optional[List[str]] = None,
     ) -> None:
-        """Records custom role & permission changes strictly in the organisation's private history (ZERO Master Owner visibility)."""
+        """
+        Records structured, auditable permission changes strictly in the organisation's private history
+        (ZERO Master Owner or Master Admin visibility).
+        """
         gov = self._ensure_state()
         hist = gov["org_permission_history"].setdefault(tenant_id, [])
         hist.insert(0, {
             "id": f"phist-{str(uuid.uuid4())[:8]}",
             "timestamp": iso_now(),
             "actor_role": actor_role,
+            "authorized_by": actor_role,
             "action": action,
+            "target_name": target_name,
+            "permissions_granted": list(permissions_granted or []),
+            "permissions_denied": list(permissions_denied or []),
             "summary": summary,
         })
-        gov["org_permission_history"][tenant_id] = hist[:100]
+        gov["org_permission_history"][tenant_id] = hist[:150]
         self._log_org_private_event(tenant_id, action, summary)
 
-    def _compute_role_preview_payload(self, role: Dict[str, Any]) -> Dict[str, Any]:
+    def _assert_valid_parent_role(
+        self,
+        org_roles: Dict[str, Dict[str, Any]],
+        role_id: Optional[str],
+        parent_role_id: Optional[str],
+        target_tenant_id: str,
+    ) -> Optional[str]:
+        """Validates parent role belongs to the same organisation and creates no inheritance cycles."""
+        if not parent_role_id:
+            return None
+        pid = str(parent_role_id).strip()
+        if not pid:
+            return None
+        if pid not in org_roles:
+            raise PermissionDeniedError(
+                f"Organisational Role Isolation: Parent role '{pid}' does not exist in organisation '{target_tenant_id}'."
+            )
+        if role_id and pid == role_id:
+            raise ValueError("A custom role cannot inherit from itself.")
+        # Cycle detection walking ancestors
+        visited = {role_id} if role_id else set()
+        curr: Optional[str] = pid
+        while curr:
+            if curr in visited:
+                raise ValueError("Circular role inheritance detected (a role cannot inherit from its own descendant).")
+            visited.add(curr)
+            curr_role = org_roles.get(curr)
+            curr = curr_role.get("parent_role_id") if curr_role else None
+        return pid
+
+    def _resolve_role_inherited_permission(
+        self,
+        org_roles: Dict[str, Dict[str, Any]],
+        role: Dict[str, Any],
+        key: str,
+    ) -> Dict[str, Any]:
+        """
+        Walks the active ancestor chain of `role` to find the nearest explicit 'ALLOW' or 'DENY'
+        when `role` itself leaves `key` as 'INHERIT'.
+        Returns {'decision': 'ALLOW'|'DENY'|None, 'source_role': str|None, 'chain': str}.
+        """
+        visited = {role["role_id"]}
+        chain = [role["name"]]
+        curr_pid = role.get("parent_role_id")
+        while curr_pid and curr_pid not in visited:
+            visited.add(curr_pid)
+            parent = org_roles.get(curr_pid)
+            if not parent:
+                break
+            chain.append(parent["name"])
+            if parent.get("status") == "ACTIVE":
+                p_val = str(parent.get("permissions", {}).get(key, "INHERIT")).upper()
+                if p_val in {"ALLOW", "DENY"}:
+                    return {
+                        "decision": p_val,
+                        "source_role": parent["name"],
+                        "chain": " → ".join(chain),
+                    }
+            curr_pid = parent.get("parent_role_id")
+        return {"decision": None, "source_role": None, "chain": " → ".join(chain)}
+
+    def _compute_role_preview_payload(
+        self,
+        role: Dict[str, Any],
+        org_roles: Optional[Dict[str, Dict[str, Any]]] = None,
+        org_restrictions: Optional[List[str]] = None,
+    ) -> Dict[str, Any]:
+        org_roles = org_roles or {}
+        restricted_set = set(org_restrictions or [])
         perms = role.get("permissions", {})
+        is_active = role.get("status") == "ACTIVE"
+        parent_id = role.get("parent_role_id")
+        parent_role = org_roles.get(parent_id) if parent_id else None
+
         allowed = []
         denied = []
+        inherited_allow = []
+        explicit_deny = []
         modules_set = []
+        evaluation_rows = []
+
         for item in ORG_CUSTOM_PERMISSION_CATALOG:
             key = item["key"]
-            if perms.get(key) == "ALLOW" and role.get("status") == "ACTIVE":
-                allowed.append(item)
+            raw_state = str(perms.get(key, "INHERIT")).upper()
+            row_copy = copy.deepcopy(item)
+            row_copy["configured_state"] = raw_state
+
+            if not is_active:
+                decision = "DENY"
+                rule = "ROLE_INACTIVE"
+                source = f"{role['name']} (Inactive)"
+                reason = "Role is currently deactivated; all permissions are suspended."
+                is_inh = False
+            elif key in restricted_set:
+                decision = "DENY"
+                rule = "ORG_SECURITY_RESTRICTION"
+                source = "Organisation Security Policy (Priority 2)"
+                reason = "Blocked by organisation-level security restriction (cannot be overridden by any custom role)."
+                is_inh = False
+            elif raw_state == "DENY":
+                decision = "DENY"
+                rule = "EXPLICIT_ROLE_DENY"
+                source = f"Role: {role['name']} (Explicit DENY)"
+                reason = f"Explicitly denied on {role['name']} (Priority 4 — overrides any lower-level Allow)."
+                is_inh = False
+            elif raw_state == "ALLOW":
+                decision = "ALLOW"
+                rule = "EXPLICIT_ROLE_ALLOW"
+                source = f"Role: {role['name']} (Explicit ALLOW)"
+                reason = f"Explicitly allowed on {role['name']} (Priority 6)."
+                is_inh = False
+            else:
+                inh = self._resolve_role_inherited_permission(org_roles, role, key)
+                if inh["decision"] == "ALLOW":
+                    decision = "ALLOW"
+                    rule = "INHERITED_ALLOW"
+                    source = f"Inherited from {inh['source_role']} ({inh['chain']})"
+                    reason = f"Inherited ALLOW from parent role '{inh['source_role']}' (Priority 7)."
+                    is_inh = True
+                elif inh["decision"] == "DENY":
+                    decision = "DENY"
+                    rule = "INHERITED_DENY"
+                    source = f"Inherited DENY from {inh['source_role']} ({inh['chain']})"
+                    reason = f"Inherited explicit DENY from parent role '{inh['source_role']}' (Priority 7)."
+                    is_inh = True
+                else:
+                    decision = "DENY"
+                    rule = "DEFAULT_DENY"
+                    source = "Default Deny (Priority 8)"
+                    reason = "No explicit or inherited grant; blocked under Default Deny security principle."
+                    is_inh = False
+
+            row_copy.update({
+                "decision": decision,
+                "winning_rule": rule,
+                "source": source,
+                "reason": reason,
+                "is_inherited": is_inh,
+            })
+            evaluation_rows.append(row_copy)
+
+            if decision == "ALLOW":
+                allowed.append(row_copy)
+                if is_inh:
+                    inherited_allow.append(row_copy)
                 if item["module"] not in modules_set:
                     modules_set.append(item["module"])
             else:
-                denied.append(item)
+                denied.append(row_copy)
+                if rule in {"EXPLICIT_ROLE_DENY", "INHERITED_DENY", "ORG_SECURITY_RESTRICTION"}:
+                    explicit_deny.append(row_copy)
+
         return {
             "role_id": role["role_id"],
             "tenant_id": role["tenant_id"],
             "name": role["name"],
             "description": role.get("description", ""),
             "scope_label": role.get("scope_label", "Assigned Scope Only"),
+            "parent_role_id": parent_id,
+            "parent_role_name": parent_role["name"] if parent_role else None,
             "status": role.get("status", "ACTIVE"),
             "allowed_permissions": allowed,
+            "inherited_permissions": inherited_allow,
+            "explicit_deny_permissions": explicit_deny,
             "denied_permissions": denied,
+            "evaluation": evaluation_rows,
             "allowed_count": len(allowed),
+            "inherited_count": len(inherited_allow),
+            "explicit_deny_count": len(explicit_deny),
             "denied_count": len(denied),
             "visible_modules": modules_set,
             "hard_security_guarantees": [
+                "Default Deny, Explicit Grant, Explicit Deny Takes Precedence (strict 8-level priority).",
                 "Confined strictly to this organisation (zero cross-organisation access).",
                 "Cannot override Master Owner platform-level authority or manage platform/master admins.",
                 "Cannot exceed the authority of the Organisation Admin who created or assigned it.",
@@ -1758,32 +1949,173 @@ class GovernanceEngine:
         }
 
     def compute_member_effective_permissions(self, tenant_id: str, member: Dict[str, Any]) -> Dict[str, Any]:
-        """Computes live effective Allow/Deny permissions & visible modules from active custom roles + individual overrides."""
+        """
+        Computes live effective permissions using the strict Section 7C 8-Level Conflict Resolution Priority:
+          1. Platform-level security restrictions (always blocked; enforced in catalog & backend gate)
+          2. Organisation-level security restrictions (ws['org_security_restrictions'])
+          3. Explicit individual DENY permissions
+          4. Explicit role DENY permissions (across any active assigned role)
+          5. Explicit individual ALLOW permissions
+          6. Explicit role ALLOW permissions (across any active assigned role)
+          7. Inherited permissions (from parent roles; Inherited DENY overrides Inherited ALLOW)
+          8. Default DENY when no permission is granted
+        """
         gov = self._ensure_state()
+        ws = gov["org_workspaces"].get(tenant_id, {})
+        org_restrictions = set(ws.get("org_security_restrictions", []) or [])
         org_roles = gov["org_custom_roles"].get(tenant_id, {})
         assigned_ids = [rid for rid in member.get("custom_role_ids", []) if rid in org_roles]
         active_roles = [org_roles[rid] for rid in assigned_ids if org_roles[rid].get("status") == "ACTIVE"]
         indiv = member.get("individual_permissions", {}) or {}
+        member_active = str(member.get("status", "ACTIVE")).upper() == "ACTIVE"
 
-        effective: Dict[str, str] = {k: "DENY" for k in ORG_CUSTOM_PERMISSION_KEYS}
-        sources: Dict[str, str] = {k: "Default Deny" for k in ORG_CUSTOM_PERMISSION_KEYS}
+        effective: Dict[str, str] = {}
+        sources: Dict[str, str] = {}
+        evaluation: List[Dict[str, Any]] = []
 
-        for key in ORG_CUSTOM_PERMISSION_KEYS:
-            granted_by = [r["name"] for r in active_roles if r.get("permissions", {}).get(key) == "ALLOW"]
-            if granted_by:
-                effective[key] = "ALLOW"
-                sources[key] = f"Role: {', '.join(granted_by)}"
-            if key in indiv:
-                override_val = str(indiv[key]).upper()
-                if override_val == "DENY":
-                    effective[key] = "DENY"
-                    sources[key] = "Individual Override (DENY)"
-                elif override_val == "ALLOW":
-                    effective[key] = "ALLOW"
-                    sources[key] = "Individual Override (ALLOW)"
+        explicit_allow_count = 0
+        inherited_allow_count = 0
+        explicit_deny_count = 0
+        org_restricted_count = 0
+        conflict_count = 0
 
-        allowed_keys = [k for k in ORG_CUSTOM_PERMISSION_BY_KEY if effective[k] == "ALLOW"]
-        denied_keys = [k for k in ORG_CUSTOM_PERMISSION_BY_KEY if effective[k] != "ALLOW"]
+        for item in ORG_CUSTOM_PERMISSION_CATALOG:
+            key = item["key"]
+            indiv_val = str(indiv.get(key, "")).upper()
+
+            role_explicit_denies = [
+                r["name"] for r in active_roles
+                if str(r.get("permissions", {}).get(key, "INHERIT")).upper() == "DENY"
+            ]
+            role_explicit_allows = [
+                r["name"] for r in active_roles
+                if str(r.get("permissions", {}).get(key, "INHERIT")).upper() == "ALLOW"
+            ]
+            inherited_denies = []
+            inherited_allows = []
+            for r in active_roles:
+                raw_st = str(r.get("permissions", {}).get(key, "INHERIT")).upper()
+                if raw_st == "INHERIT":
+                    inh = self._resolve_role_inherited_permission(org_roles, r, key)
+                    if inh["decision"] == "DENY":
+                        inherited_denies.append(f"{inh['source_role']} (via {r['name']})")
+                    elif inh["decision"] == "ALLOW":
+                        inherited_allows.append(f"{inh['source_role']} (via {r['name']})")
+
+            allow_signals: List[str] = []
+            if indiv_val == "ALLOW":
+                allow_signals.append("Individual ALLOW")
+            if role_explicit_allows:
+                allow_signals.append(f"Role ALLOW ({', '.join(role_explicit_allows)})")
+            if inherited_allows:
+                allow_signals.append(f"Inherited ALLOW ({', '.join(inherited_allows)})")
+
+            deny_signals: List[str] = []
+            if key in org_restrictions:
+                deny_signals.append("Organisation Security Restriction")
+            if indiv_val == "DENY":
+                deny_signals.append("Individual DENY")
+            if role_explicit_denies:
+                deny_signals.append(f"Role DENY ({', '.join(role_explicit_denies)})")
+            if inherited_denies:
+                deny_signals.append(f"Inherited DENY ({', '.join(inherited_denies)})")
+
+            has_conflict = bool(allow_signals and deny_signals)
+            conflict_detail = ""
+            is_inherited = False
+
+            if not member_active:
+                decision = "DENY"
+                priority_level = 1
+                winning_rule = "MEMBER_INACTIVE"
+                source = "Member Account Suspended/Inactive"
+                reason = "Member account is not active; all permissions are revoked immediately."
+                has_conflict = False
+            elif key in org_restrictions:
+                decision = "DENY"
+                priority_level = 2
+                winning_rule = "ORG_SECURITY_RESTRICTION"
+                source = "Organisation Security Restriction"
+                reason = "Blocked by Priority 2 Organisation-level security restriction (cannot be overridden by roles or individual grants)."
+                org_restricted_count += 1
+                explicit_deny_count += 1
+            elif indiv_val == "DENY":
+                decision = "DENY"
+                priority_level = 3
+                winning_rule = "EXPLICIT_INDIVIDUAL_DENY"
+                source = "Individual Restriction (Explicit DENY)"
+                reason = "Blocked by Priority 3 Explicit Individual DENY (overrides all role and inherited grants)."
+                explicit_deny_count += 1
+            elif role_explicit_denies:
+                decision = "DENY"
+                priority_level = 4
+                winning_rule = "EXPLICIT_ROLE_DENY"
+                source = f"Role DENY: {', '.join(role_explicit_denies)}"
+                reason = f"Blocked by Priority 4 Explicit Role DENY on {', '.join(role_explicit_denies)} (takes precedence over Allow from other roles)."
+                explicit_deny_count += 1
+            elif indiv_val == "ALLOW":
+                decision = "ALLOW"
+                priority_level = 5
+                winning_rule = "EXPLICIT_INDIVIDUAL_ALLOW"
+                source = "Individual Grant (Explicit ALLOW)"
+                reason = "Granted by Priority 5 Explicit Individual ALLOW (no higher-priority restriction present)."
+                explicit_allow_count += 1
+            elif role_explicit_allows:
+                decision = "ALLOW"
+                priority_level = 6
+                winning_rule = "EXPLICIT_ROLE_ALLOW"
+                source = f"Role: {', '.join(role_explicit_allows)}"
+                reason = f"Granted by Priority 6 Explicit Role ALLOW via {', '.join(role_explicit_allows)}."
+                explicit_allow_count += 1
+            elif inherited_denies:
+                decision = "DENY"
+                priority_level = 7
+                winning_rule = "INHERITED_DENY"
+                source = f"Inherited DENY: {', '.join(inherited_denies)}"
+                reason = f"Blocked by Priority 7 Inherited DENY from {', '.join(inherited_denies)} (overrides Inherited ALLOW)."
+                is_inherited = True
+                explicit_deny_count += 1
+            elif inherited_allows:
+                decision = "ALLOW"
+                priority_level = 7
+                winning_rule = "INHERITED_ALLOW"
+                source = f"Inherited: {', '.join(inherited_allows)}"
+                reason = f"Granted by Priority 7 Inherited ALLOW from {', '.join(inherited_allows)}."
+                is_inherited = True
+                inherited_allow_count += 1
+            else:
+                decision = "DENY"
+                priority_level = 8
+                winning_rule = "DEFAULT_DENY"
+                source = "Default Deny"
+                reason = "No explicit or inherited grant found; blocked by Priority 8 Default Deny."
+
+            if has_conflict:
+                conflict_count += 1
+                if decision == "DENY":
+                    conflict_detail = f"Conflict resolved to DENY ({winning_rule}): {'; '.join(deny_signals)} overrode {'; '.join(allow_signals)}."
+                else:
+                    conflict_detail = f"Conflict resolved to ALLOW ({winning_rule}): {'; '.join(allow_signals)} overrode lower-priority {'; '.join(deny_signals)}."
+
+            effective[key] = decision
+            sources[key] = source
+            evaluation.append({
+                "key": key,
+                "label": item["label"],
+                "category": item["category"],
+                "module": item["module"],
+                "decision": decision,
+                "priority_level": priority_level,
+                "winning_rule": winning_rule,
+                "source": source,
+                "reason": reason,
+                "is_inherited": is_inherited,
+                "has_conflict": has_conflict,
+                "conflict_detail": conflict_detail,
+            })
+
+        allowed_keys = [r["key"] for r in evaluation if r["decision"] == "ALLOW"]
+        denied_keys = [r["key"] for r in evaluation if r["decision"] != "ALLOW"]
         visible_modules: List[str] = []
         for k in allowed_keys:
             mod = ORG_CUSTOM_PERMISSION_BY_KEY[k]["module"]
@@ -1800,6 +2132,26 @@ class GovernanceEngine:
                 f"{org_roles[rid]['name']}{' (Inactive)' if org_roles[rid].get('status') != 'ACTIVE' else ''}"
                 for rid in assigned_ids
             ],
+            "evaluation": evaluation,
+            "summary": {
+                "allowed_count": len(allowed_keys),
+                "explicit_allow_count": explicit_allow_count,
+                "inherited_allow_count": inherited_allow_count,
+                "explicit_deny_count": explicit_deny_count,
+                "org_restricted_count": org_restricted_count,
+                "conflict_count": conflict_count,
+                "denied_count": len(denied_keys),
+            },
+            "priority_order": [
+                "1. Platform-level security restrictions",
+                "2. Organisation-level security restrictions",
+                "3. Explicit individual DENY permissions",
+                "4. Explicit role DENY permissions",
+                "5. Explicit individual ALLOW permissions",
+                "6. Explicit role ALLOW permissions",
+                "7. Inherited permissions (Inherited DENY > Inherited ALLOW)",
+                "8. Default DENY when no permission is granted",
+            ],
         }
 
     def get_org_custom_roles_dashboard(
@@ -1814,14 +2166,18 @@ class GovernanceEngine:
         org_roles = gov["org_custom_roles"][target_tenant_id]
         members = gov["org_members"][target_tenant_id]
         ws = gov["org_workspaces"][target_tenant_id]
+        org_restrictions = list(ws.get("org_security_restrictions", []) or [])
 
         enriched_roles = []
         for role in org_roles.values():
             assigned_count = sum(1 for m in members if role["role_id"] in m.get("custom_role_ids", []))
-            preview = self._compute_role_preview_payload(role)
+            preview = self._compute_role_preview_payload(role, org_roles, org_restrictions)
             r_copy = copy.deepcopy(role)
+            r_copy["parent_role_name"] = preview["parent_role_name"]
             r_copy["assigned_member_count"] = assigned_count
             r_copy["allowed_count"] = preview["allowed_count"]
+            r_copy["inherited_count"] = preview["inherited_count"]
+            r_copy["explicit_deny_count"] = preview["explicit_deny_count"]
             r_copy["denied_count"] = preview["denied_count"]
             r_copy["visible_modules"] = preview["visible_modules"]
             enriched_roles.append(r_copy)
@@ -1835,10 +2191,11 @@ class GovernanceEngine:
         return {
             "tenant_id": target_tenant_id,
             "allow_multiple_custom_roles": bool(ws.get("allow_multiple_custom_roles", True)),
+            "org_security_restrictions": org_restrictions,
             "permission_catalog": copy.deepcopy(ORG_CUSTOM_PERMISSION_CATALOG),
             "roles": sorted(enriched_roles, key=lambda r: r["name"].lower()),
             "members": enriched_members,
-            "permission_change_history": copy.deepcopy(gov["org_permission_history"][target_tenant_id][:30]),
+            "permission_change_history": copy.deepcopy(gov["org_permission_history"][target_tenant_id][:40]),
             "master_owner_blocked": True,
         }
 
@@ -1851,6 +2208,7 @@ class GovernanceEngine:
         description: str = "",
         scope_label: str = "Assigned Scope Only",
         permissions: Optional[Dict[str, Any]] = None,
+        parent_role_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         self._assert_org_custom_role_admin(actor_role, actor_tenant_id, target_tenant_id)
         clean_name = name.strip()
@@ -1861,6 +2219,7 @@ class GovernanceEngine:
         if any(r["name"].strip().lower() == clean_name.lower() for r in org_roles.values()):
             raise ValueError(f"A custom role named '{clean_name}' already exists in this organisation.")
 
+        valid_parent = self._assert_valid_parent_role(org_roles, None, parent_role_id, target_tenant_id)
         norm_perms = _normalize_custom_role_permissions(permissions)
         now = iso_now()
         rid = f"crole-{str(uuid.uuid4())[:6]}"
@@ -1870,6 +2229,7 @@ class GovernanceEngine:
             "name": clean_name,
             "description": description.strip() or f"Custom organisational role: {clean_name}",
             "scope_label": scope_label.strip() or "Assigned Scope Only",
+            "parent_role_id": valid_parent,
             "status": "ACTIVE",
             "permissions": norm_perms,
             "created_by_role": actor_role,
@@ -1877,12 +2237,17 @@ class GovernanceEngine:
             "updated_at": now,
         }
         org_roles[rid] = record
-        allowed_n = sum(1 for v in norm_perms.values() if v == "ALLOW")
+        granted = [k for k, v in norm_perms.items() if v == "ALLOW"]
+        denied = [k for k, v in norm_perms.items() if v == "DENY"]
+        parent_note = f", inherits from '{org_roles[valid_parent]['name']}'" if valid_parent else ""
         self._log_org_permission_change(
             target_tenant_id,
             actor_role,
             "CUSTOM_ROLE_CREATED",
-            f"Created custom role '{clean_name}' ({allowed_n} allowed / {len(norm_perms) - allowed_n} denied, scope: {record['scope_label']}).",
+            f"Created custom role '{clean_name}' ({len(granted)} explicit ALLOW, {len(denied)} explicit DENY{parent_note}; scope: {record['scope_label']}).",
+            target_name=clean_name,
+            permissions_granted=granted,
+            permissions_denied=denied,
         )
         return copy.deepcopy(record)
 
@@ -1897,6 +2262,7 @@ class GovernanceEngine:
         scope_label: Optional[str] = None,
         permissions: Optional[Dict[str, Any]] = None,
         status: Optional[str] = None,
+        parent_role_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         self._assert_org_custom_role_admin(actor_role, actor_tenant_id, target_tenant_id)
         gov = self._ensure_state()
@@ -1914,6 +2280,10 @@ class GovernanceEngine:
             role["description"] = description.strip()
         if scope_label is not None and scope_label.strip():
             role["scope_label"] = scope_label.strip()
+        if parent_role_id is not None:
+            role["parent_role_id"] = self._assert_valid_parent_role(
+                org_roles, role_id, parent_role_id, target_tenant_id
+            )
         if permissions is not None:
             role["permissions"] = _normalize_custom_role_permissions(permissions)
         if status is not None:
@@ -1922,12 +2292,16 @@ class GovernanceEngine:
                 raise ValueError("status must be 'ACTIVE' or 'INACTIVE'.")
             role["status"] = norm_status
         role["updated_at"] = iso_now()
-        allowed_n = sum(1 for v in role["permissions"].values() if v == "ALLOW")
+        granted = [k for k, v in role["permissions"].items() if v == "ALLOW"]
+        denied = [k for k, v in role["permissions"].items() if v == "DENY"]
         self._log_org_permission_change(
             target_tenant_id,
             actor_role,
             "CUSTOM_ROLE_UPDATED",
-            f"Updated custom role '{role['name']}' (status: {role['status']}, {allowed_n} allowed permissions; took effect immediately).",
+            f"Updated custom role '{role['name']}' (status: {role['status']}, {len(granted)} explicit ALLOW / {len(denied)} explicit DENY; took effect immediately).",
+            target_name=role["name"],
+            permissions_granted=granted,
+            permissions_denied=denied,
         )
         return copy.deepcopy(role)
 
@@ -1959,6 +2333,7 @@ class GovernanceEngine:
             "name": candidate,
             "description": src.get("description", ""),
             "scope_label": src.get("scope_label", "Assigned Scope Only"),
+            "parent_role_id": src.get("parent_role_id"),
             "status": "ACTIVE",
             "permissions": copy.deepcopy(src["permissions"]),
             "created_by_role": actor_role,
@@ -1971,6 +2346,9 @@ class GovernanceEngine:
             actor_role,
             "CUSTOM_ROLE_DUPLICATED",
             f"Duplicated custom role '{src['name']}' as '{candidate}'.",
+            target_name=candidate,
+            permissions_granted=[k for k, v in dup["permissions"].items() if v == "ALLOW"],
+            permissions_denied=[k for k, v in dup["permissions"].items() if v == "DENY"],
         )
         return copy.deepcopy(dup)
 
@@ -1999,6 +2377,10 @@ class GovernanceEngine:
         removed = org_roles.pop(role_id, None)
         if not removed:
             raise TenantIsolationError(f"Custom role '{role_id}' not found in organisation '{target_tenant_id}'.")
+        # Detach any child roles that inherited from the deleted role
+        for child in org_roles.values():
+            if child.get("parent_role_id") == role_id:
+                child["parent_role_id"] = None
         # Immediately revoke from all members holding this custom role
         revoked_from = 0
         for m in gov["org_members"][target_tenant_id]:
@@ -2011,6 +2393,7 @@ class GovernanceEngine:
             actor_role,
             "CUSTOM_ROLE_DELETED",
             f"Deleted custom role '{removed['name']}' (immediately revoked from {revoked_from} member(s)).",
+            target_name=removed["name"],
         )
         return {"deleted": True, "role_id": role_id, "name": removed["name"], "revoked_from_members": revoked_from}
 
@@ -2023,10 +2406,12 @@ class GovernanceEngine:
     ) -> Dict[str, Any]:
         self._assert_org_custom_role_admin(actor_role, actor_tenant_id, target_tenant_id)
         gov = self._ensure_state()
-        role = gov["org_custom_roles"][target_tenant_id].get(role_id)
+        org_roles = gov["org_custom_roles"][target_tenant_id]
+        role = org_roles.get(role_id)
         if not role:
             raise TenantIsolationError(f"Custom role '{role_id}' not found in organisation '{target_tenant_id}'.")
-        return self._compute_role_preview_payload(role)
+        org_restrictions = list(gov["org_workspaces"][target_tenant_id].get("org_security_restrictions", []) or [])
+        return self._compute_role_preview_payload(role, org_roles, org_restrictions)
 
     def update_org_multi_role_policy(
         self,
@@ -2045,8 +2430,43 @@ class GovernanceEngine:
             actor_role,
             "MULTI_ROLE_POLICY_UPDATED",
             f"Set allow_multiple_custom_roles = {ws['allow_multiple_custom_roles']}.",
+            target_name=target_tenant_id,
         )
         return {"tenant_id": target_tenant_id, "allow_multiple_custom_roles": ws["allow_multiple_custom_roles"]}
+
+    def update_org_security_restrictions(
+        self,
+        actor_role: str,
+        actor_tenant_id: str,
+        target_tenant_id: str,
+        restricted_permissions: List[str],
+    ) -> Dict[str, Any]:
+        """
+        Configures Priority 2 Organisation-Level Security Restrictions.
+        Any permission placed here is hard-denied for EVERY member in the organisation,
+        even if granted by an explicit role ALLOW or explicit individual ALLOW.
+        """
+        self._assert_org_custom_role_admin(actor_role, actor_tenant_id, target_tenant_id)
+        clean: List[str] = []
+        for k in restricted_permissions or []:
+            key = str(k).strip()
+            if key not in ORG_CUSTOM_PERMISSION_KEYS:
+                raise ValueError(f"Unknown organisational permission '{key}' cannot be added to org security restrictions.")
+            if key not in clean:
+                clean.append(key)
+        gov = self._ensure_state()
+        ws = gov["org_workspaces"][target_tenant_id]
+        ws["org_security_restrictions"] = clean
+        ws["updated_at"] = iso_now()
+        self._log_org_permission_change(
+            target_tenant_id,
+            actor_role,
+            "ORG_SECURITY_RESTRICTIONS_UPDATED",
+            f"Updated Priority 2 org-level hard restrictions ({len(clean)} blocked: {', '.join(clean) if clean else 'None'}).",
+            target_name=target_tenant_id,
+            permissions_denied=clean,
+        )
+        return {"tenant_id": target_tenant_id, "org_security_restrictions": clean}
 
     def assign_member_custom_roles(
         self,
@@ -2100,13 +2520,112 @@ class GovernanceEngine:
         member["custom_role_ids"] = unique_ids
         effective = self.compute_member_effective_permissions(target_tenant_id, member)
         role_names = [org_roles[rid]["name"] for rid in unique_ids]
+        indiv_granted = [k for k, v in member.get("individual_permissions", {}).items() if v == "ALLOW"]
+        indiv_denied = [k for k, v in member.get("individual_permissions", {}).items() if v == "DENY"]
         self._log_org_permission_change(
             target_tenant_id,
             actor_role,
             "MEMBER_CUSTOM_ROLES_ASSIGNED",
             f"Assigned {member['display_name']} -> roles: {', '.join(role_names) if role_names else 'None'} "
-            f"({len(effective['allowed_keys'])} effective permissions; active immediately).",
+            f"({len(effective['allowed_keys'])} effective ALLOW, {effective['summary']['conflict_count']} conflict(s) resolved; active immediately).",
+            target_name=member["display_name"],
+            permissions_granted=effective["allowed_keys"],
+            permissions_denied=indiv_denied,
         )
         out = copy.deepcopy(member)
         out["effective"] = effective
         return out
+
+    def get_member_permission_evaluation(
+        self,
+        actor_role: str,
+        actor_tenant_id: str,
+        target_tenant_id: str,
+        member_id: str,
+    ) -> Dict[str, Any]:
+        """Returns the full Section 7G permission evaluation matrix for a specific member."""
+        self._assert_org_custom_role_admin(actor_role, actor_tenant_id, target_tenant_id)
+        gov = self._ensure_state()
+        members = gov["org_members"][target_tenant_id]
+        member = next((m for m in members if m["member_id"] == member_id), None)
+        if not member:
+            raise TenantIsolationError(f"Member '{member_id}' not found in organisation '{target_tenant_id}'.")
+        eff = self.compute_member_effective_permissions(target_tenant_id, member)
+        return {
+            "tenant_id": target_tenant_id,
+            "member_id": member["member_id"],
+            "display_name": member["display_name"],
+            "department": member.get("department", ""),
+            "status": member.get("status", "ACTIVE"),
+            "assigned_role_names": eff["assigned_role_names"],
+            "individual_permissions": copy.deepcopy(member.get("individual_permissions", {})),
+            "effective": eff,
+        }
+
+    def enforce_member_permission(
+        self,
+        actor_role: str,
+        actor_tenant_id: str,
+        target_tenant_id: str,
+        member_id: str,
+        permission_key: str,
+    ) -> Dict[str, Any]:
+        """
+        Section 7E Backend-Level Permission Enforcement Gate.
+        Performs live server-side revalidation of tenant isolation, platform security restrictions
+        (Priority 1), organisation restrictions (Priority 2), explicit Deny rules (Priorities 3-4),
+        explicit Allow rules (Priorities 5-6), inheritance (Priority 7), and Default Deny (Priority 8).
+        Raises PermissionDeniedError (HTTP 403) on any unauthorized or bypassed action.
+        """
+        self._assert_org_custom_role_admin(actor_role, actor_tenant_id, target_tenant_id)
+        key = str(permission_key).strip()
+        if key in FORBIDDEN_CUSTOM_ROLE_PERMISSIONS:
+            raise PermissionDeniedError(
+                f"Backend Enforcement Blocked (Priority 1 — PLATFORM_SECURITY_RESTRICTION): "
+                f"Permission '{key}' is permanently forbidden at the platform security layer."
+            )
+        if key not in ORG_CUSTOM_PERMISSION_KEYS:
+            raise PermissionDeniedError(
+                f"Backend Enforcement Blocked (Priority 8 — DEFAULT_DENY): "
+                f"Unknown permission '{key}' is denied by default."
+            )
+        gov = self._ensure_state()
+        member = next((m for m in gov["org_members"][target_tenant_id] if m["member_id"] == member_id), None)
+        if not member:
+            raise TenantIsolationError(f"Member '{member_id}' not found in organisation '{target_tenant_id}'.")
+
+        eff = self.compute_member_effective_permissions(target_tenant_id, member)
+        row = next(r for r in eff["evaluation"] if r["key"] == key)
+        if row["decision"] != "ALLOW":
+            raise PermissionDeniedError(
+                f"Backend Enforcement Blocked (Priority {row['priority_level']} — {row['winning_rule']}): "
+                f"Member '{member['display_name']}' is DENIED '{key}'. Source: {row['source']}. Reason: {row['reason']}"
+            )
+        return {
+            "authorized": True,
+            "tenant_id": target_tenant_id,
+            "member_id": member["member_id"],
+            "member_name": member["display_name"],
+            "permission_key": key,
+            "decision": "ALLOW",
+            "priority_level": row["priority_level"],
+            "winning_rule": row["winning_rule"],
+            "source": row["source"],
+            "reason": row["reason"],
+            "verified_at": iso_now(),
+        }
+
+    def get_org_permission_audit(
+        self,
+        actor_role: str,
+        actor_tenant_id: str,
+        target_tenant_id: str,
+    ) -> Dict[str, Any]:
+        """Returns the organisation's private structured permission audit trail (strictly blocked for Master Owner/Admin)."""
+        self._assert_org_custom_role_admin(actor_role, actor_tenant_id, target_tenant_id)
+        gov = self._ensure_state()
+        return {
+            "tenant_id": target_tenant_id,
+            "master_owner_blocked": True,
+            "audit_entries": copy.deepcopy(gov["org_permission_history"][target_tenant_id][:60]),
+        }
