@@ -491,18 +491,70 @@ select, input, textarea {
   color: #e2e8f0 !important;
   cursor: pointer;
 }
+.role-badge-icon {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  object-fit: cover;
+  flex-shrink: 0;
+  background: #060b16;
+}
 .role-badge.MASTER_OWNER {
-  background: linear-gradient(135deg, rgba(16, 185, 129, 0.28), rgba(59, 130, 246, 0.22));
-  color: #a7f3d0;
-  border: 1px solid rgba(16, 185, 129, 0.6);
+  background: linear-gradient(135deg, rgba(6, 20, 44, 0.95), rgba(14, 116, 144, 0.35));
+  color: #bae6fd;
+  border: 1px solid rgba(56, 189, 248, 0.85);
+  box-shadow: 0 0 14px rgba(56, 189, 248, 0.35);
 }
 .role-badge.MASTER_ADMIN {
-  background: linear-gradient(135deg, rgba(168, 85, 247, 0.28), rgba(59, 130, 246, 0.22));
+  background: linear-gradient(135deg, rgba(168, 85, 247, 0.28), rgba(59, 130, 246, 0.24));
   color: #e9d5ff;
-  border: 1px solid rgba(168, 85, 247, 0.6);
+  border: 1px solid rgba(192, 132, 252, 0.7);
+  box-shadow: 0 0 10px rgba(168, 85, 247, 0.25);
 }
-.role-badge.PLATFORM_ADMIN, .role-badge.ON_PREM_ADMIN {
+.role-badge.PLATFORM_ADMIN {
   background: rgba(59, 130, 246, 0.22);
   color: #93c5fd;
   border: 1px solid rgba(59, 130, 246, 0.55);
+}
+.role-badge.ON_PREM_ADMIN {
+  background: rgba(20, 184, 166, 0.2);
+  color: #5eead4;
+  border: 1px solid rgba(45, 212, 191, 0.55);
+}
+.badge-gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+  gap: 10px;
+}
+.badge-tile {
+  background: #0b1324;
+  border: 1px solid #1e2d4d;
+  border-radius: 10px;
+  padding: 10px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.badge-tile.is-wolf {
+  border-color: rgba(56, 189, 248, 0.7);
+  background: radial-gradient(circle at left, rgba(14, 165, 233, 0.16), #081020 75%);
+  box-shadow: 0 0 16px rgba(14, 165, 233, 0.18);
+}
+.badge-tile-img {
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  object-fit: cover;
+  flex-shrink: 0;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  background: #040812;
+}
+.badge-tile.is-wolf .badge-tile-img {
+  border-color: #38bdf8;
+  box-shadow: 0 0 12px rgba(56, 189, 248, 0.5);
+}
+.gov-logo-customizer {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
 }

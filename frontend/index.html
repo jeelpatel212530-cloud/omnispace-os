@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>OmniSpace — Institutional Operating System & AI Space Optimization</title>
-  <link rel="stylesheet" href="/static/styles.css?v=9" />
+  <link rel="stylesheet" href="/static/styles.css?v=10" />
 </head>
 <body>
   <header class="topbar">
@@ -25,20 +25,23 @@
       </label>
       <label class="ctrl">
         <span>RBAC Role</span>
-        <select id="roleSelect">
-          <optgroup label="Platform / Service Provider Level (No Default Org Data)">
-            <option value="MASTER_OWNER">Master Owner (Platform Owner)</option>
-            <option value="MASTER_ADMIN">Master Admin (Service Provider Team)</option>
-          </optgroup>
-          <optgroup label="Organisation Level (Affiliated with Selected Org)">
-            <option value="CENTRAL_ADMIN" selected>Organisation Admin (Full Org)</option>
-            <option value="PLATFORM_ADMIN">Platform Administrator (Own Org)</option>
-            <option value="ON_PREM_ADMIN">On-Premise Administrator (Own Org)</option>
-            <option value="FACILITY_MANAGER">Manager (Facility Manager)</option>
-            <option value="INSTRUCTOR">Teacher (Instructor)</option>
-            <option value="STANDARD_USER">Authorised Member (Read-Only)</option>
-          </optgroup>
-        </select>
+        <div style="display:flex;align-items:center;gap:6px">
+          <span id="topbarRoleBadge"></span>
+          <select id="roleSelect">
+            <optgroup label="Platform / Service Provider Level (No Default Org Data)">
+              <option value="MASTER_OWNER">Master Owner (Shadow Wolf)</option>
+              <option value="MASTER_ADMIN">Master Admin (Service Provider Team)</option>
+            </optgroup>
+            <optgroup label="Organisation Level (Affiliated with Selected Org)">
+              <option value="CENTRAL_ADMIN" selected>Organisation Admin (Full Org)</option>
+              <option value="PLATFORM_ADMIN">Platform Administrator (Own Org)</option>
+              <option value="ON_PREM_ADMIN">On-Premise Administrator (Own Org)</option>
+              <option value="FACILITY_MANAGER">Manager (Facility Manager)</option>
+              <option value="INSTRUCTOR">Teacher (Instructor)</option>
+              <option value="STANDARD_USER">Authorised Member (Read-Only)</option>
+            </optgroup>
+          </select>
+        </div>
       </label>
       <label class="ctrl">
         <span>Deployment Tier</span>
@@ -489,6 +492,43 @@ END:VCALENDAR</textarea>
         </div>
       </div>
 
+      <!-- SPECIAL ROLE BADGES & MASTER-ONLY LOGO CUSTOMIZER -->
+      <div class="card" style="margin-bottom:16px">
+        <div class="card-head" style="margin-bottom:8px">
+          <div>
+            <h2 style="margin:0">Special Role Badges &amp; Master Logo Controls</h2>
+            <p class="muted" style="margin:3px 0 0">Every role carries a distinct institutional badge — <strong>Shadow Wolf</strong> for Master Owner, plus dedicated crests for Master Admin, Admins, Managers, Teachers, and Members. <strong>Only Master Owner &amp; Master Admins</strong> can change their badge logos.</p>
+          </div>
+          <span id="govBadgePolicyChip" class="badge WARNING">Logo Edit: Master Only</span>
+        </div>
+        <div id="govBadgeGallery" class="badge-gallery"></div>
+        <div id="govBadgeCustomizer" class="gov-logo-customizer hidden">
+          <div class="form-grid">
+            <label>Target Badge to Customize
+              <select id="govBadgeTargetSelect"></select>
+            </label>
+            <label>Emblem Title (Optional)
+              <input id="govBadgeEmblemName" placeholder="e.g. Shadow Wolf" />
+            </label>
+            <label>Upload Custom Logo (PNG / SVG / WebP)
+              <input id="govBadgeFileInput" type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" />
+            </label>
+            <label>Or Paste Image URL (https:// or /static/badges/...)
+              <input id="govBadgeUrlInput" placeholder="/static/badges/shadow-wolf.svg or https://..." />
+            </label>
+          </div>
+          <div class="inline-actions mt">
+            <button type="button" class="btn primary" id="btnSaveBadgeLogo">Save Custom Badge Logo</button>
+            <button type="button" class="btn secondary" id="btnResetBadgeLogo">Reset to Default Emblem</button>
+          </div>
+        </div>
+        <div id="govBadgeLockedRow" class="inline-actions mt hidden">
+          <span class="muted" style="font-size:0.78rem">Badge logos are locked for non-Master roles. Only Master Owner &amp; Master Admins may customize their own logos.</span>
+          <button type="button" class="btn danger" id="btnTestLockedBadgeEdit" style="padding:5px 10px;font-size:0.74rem">Test Unauthorized Logo Edit (Expect 403)</button>
+        </div>
+        <pre id="govBadgeOutput" class="output-box hidden"></pre>
+      </div>
+
       <!-- PANEL A: MASTER OWNER DASHBOARD (PLATFORM-LEVEL ONLY) -->
       <div id="govMasterOwnerSection" class="hidden">
         <div class="grid-2" style="margin-bottom:16px">
@@ -728,7 +768,7 @@ END:VCALENDAR</textarea>
     </div>
   </div>
 
-  <script src="/static/app.js?v=11"></script>
+  <script src="/static/app.js?v=12"></script>
   <script src="/static/e2e_modal.js?v=10"></script>
 </body>
 </html>

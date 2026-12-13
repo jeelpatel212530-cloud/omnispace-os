@@ -92,6 +92,95 @@ SERVICE_PROVIDER_PERMISSION_CATALOG: Dict[str, str] = {
     "view_org_members": "View organisation member roster (explicit opt-in only)",
 }
 
+DEFAULT_ROLE_BADGES: Dict[str, Dict[str, Any]] = {
+    "MASTER_OWNER": {
+        "role": "MASTER_OWNER",
+        "label": "Master Owner",
+        "emblem_name": "Shadow Wolf",
+        "logo_url": "/static/badges/shadow-wolf.svg",
+        "default_logo_url": "/static/badges/shadow-wolf.svg",
+        "tier": "Platform Owner",
+        "customizable": True,
+    },
+    "MASTER_ADMIN": {
+        "role": "MASTER_ADMIN",
+        "label": "Master Admin",
+        "emblem_name": "Service Provider Crest",
+        "logo_url": "/static/badges/master-admin.svg",
+        "default_logo_url": "/static/badges/master-admin.svg",
+        "tier": "Service Provider Team",
+        "customizable": True,
+    },
+    "PLATFORM_ADMIN": {
+        "role": "PLATFORM_ADMIN",
+        "label": "Platform Admin",
+        "emblem_name": "Cloud Control Shield",
+        "logo_url": "/static/badges/platform-admin.svg",
+        "default_logo_url": "/static/badges/platform-admin.svg",
+        "tier": "Affiliated Org Admin",
+        "customizable": False,
+    },
+    "ON_PREM_ADMIN": {
+        "role": "ON_PREM_ADMIN",
+        "label": "On-Prem Admin",
+        "emblem_name": "Edge Fortress Shield",
+        "logo_url": "/static/badges/on-prem-admin.svg",
+        "default_logo_url": "/static/badges/on-prem-admin.svg",
+        "tier": "Affiliated Org Admin",
+        "customizable": False,
+    },
+    "CENTRAL_ADMIN": {
+        "role": "CENTRAL_ADMIN",
+        "label": "Org Admin",
+        "emblem_name": "Institutional Crown",
+        "logo_url": "/static/badges/org-admin.svg",
+        "default_logo_url": "/static/badges/org-admin.svg",
+        "tier": "Organisation Level",
+        "customizable": False,
+    },
+    "FACILITY_MANAGER": {
+        "role": "FACILITY_MANAGER",
+        "label": "Manager",
+        "emblem_name": "Operations Gear",
+        "logo_url": "/static/badges/manager.svg",
+        "default_logo_url": "/static/badges/manager.svg",
+        "tier": "Organisation Level",
+        "customizable": False,
+    },
+    "INSTRUCTOR": {
+        "role": "INSTRUCTOR",
+        "label": "Teacher",
+        "emblem_name": "Academic Crest",
+        "logo_url": "/static/badges/teacher.svg",
+        "default_logo_url": "/static/badges/teacher.svg",
+        "tier": "Organisation Level",
+        "customizable": False,
+    },
+    "STANDARD_USER": {
+        "role": "STANDARD_USER",
+        "label": "Member",
+        "emblem_name": "Verified Member",
+        "logo_url": "/static/badges/member.svg",
+        "default_logo_url": "/static/badges/member.svg",
+        "tier": "Organisation Level",
+        "customizable": False,
+    },
+}
+
+ALLOWED_LOGO_PREFIXES = (
+    "/static/badges/",
+    "https://",
+    "data:image/png;base64,",
+    "data:image/jpeg;base64,",
+    "data:image/jpg;base64,",
+    "data:image/webp;base64,",
+    "data:image/svg+xml;base64,",
+)
+
+
+def build_default_role_badges() -> Dict[str, Dict[str, Any]]:
+    return copy.deepcopy(DEFAULT_ROLE_BADGES)
+
 
 def build_default_governance_state(organizations: Dict[str, Dict[str, Any]]) -> Dict[str, Any]:
     """Create initial persistent governance state with privacy-by-default settings."""
@@ -288,6 +377,7 @@ def build_default_governance_state(organizations: Dict[str, Dict[str, Any]]) -> 
         "org_service_provider_grants": org_service_provider_grants,
         "platform_audit_log": platform_audit_log,
         "org_private_activity": org_private_activity,
+        "role_badges": build_default_role_badges(),
     }
 
 
@@ -303,6 +393,10 @@ class GovernanceEngine:
         if not isinstance(gov, dict) or "master_owner" not in gov:
             gov = build_default_governance_state(self.store.organizations)
             self.store.governance_state = gov
+        badges = gov.setdefault("role_badges", build_default_role_badges())
+        for role_key, default_meta in DEFAULT_ROLE_BADGES.items():
+            if role_key not in badges:
+                badges[role_key] = copy.deepcopy(default_meta)
         # Ensure every registered organization has an isolated workspace entry
         for tid, org in self.store.organizations.items():
             if tid not in gov["org_workspaces"]:
@@ -1013,3 +1107,76 @@ class GovernanceEngine:
         return self._assert_org_workspace_access(
             actor_role, actor_tenant_id, target_tenant_id, required_permission, provider_id
         )
+
+    # ------------------------------------------------------------------
+    # 5. Special Role Badges & Master-Only Logo Customization
+    # ------------------------------------------------------------------
+    def get_role_badges(self) -> Dict[str, Any]:
+        """Returns all role badge definitions (Shadow Wolf for Master Owner + appropriate crests for all roles)."""
+        gov = self._ensure_state()
+        return {
+            "badges": copy.deepcopy(gov["role_badges"]),
+            "customizable_roles": sorted(SERVICE_PROVIDER_ROLES),
+        }
+
+    def _assert_can_customize_badge(self, actor_role: str, target_role: str) -> str:
+        norm_target = target_role.strip().upper()
+        if actor_role not in SERVICE_PROVIDER_ROLES:
+            raise PermissionDeniedError(
+                f"Badge Logo Policy: Only Master Owner and Master Admins are allowed to change badge logos. "
+                f"Role '{actor_role}' is blocked."
+            )
+        if norm_target not in SERVICE_PROVIDER_ROLES:
+            raise PermissionDeniedError(
+                f"Badge Logo Policy: Role '{norm_target}' uses a locked system emblem. "
+                f"Only MASTER_OWNER and MASTER_ADMIN logos can be customized."
+            )
+        if norm_target == "MASTER_OWNER" and actor_role != "MASTER_OWNER":
+            raise PermissionDeniedError(
+                "Immutable Master Owner Protection: Only the Master Owner can change the Master Owner (Shadow Wolf) logo."
+            )
+        return norm_target
+
+    def update_role_badge_logo(
+        self,
+        actor_role: str,
+        target_role: str,
+        logo_url: str,
+        emblem_name: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Allows ONLY MASTER_OWNER / MASTER_ADMIN to customize their own badge logo."""
+        norm_target = self._assert_can_customize_badge(actor_role, target_role)
+        clean_url = (logo_url or "").strip()
+        if not clean_url or not clean_url.startswith(ALLOWED_LOGO_PREFIXES):
+            raise ValueError(
+                "Invalid logo_url. Must be a safe /static/badges/... path, https:// URL, or base64 PNG/JPEG/WEBP/SVG data URI."
+            )
+        if len(clean_url) > 350_000:
+            raise ValueError("Logo file is too large (max 350 KB encoded). Please use a smaller PNG/WebP/SVG.")
+
+        gov = self._ensure_state()
+        badge = gov["role_badges"][norm_target]
+        badge["logo_url"] = clean_url
+        if emblem_name is not None and emblem_name.strip():
+            badge["emblem_name"] = emblem_name.strip()[:48]
+        badge["updated_at"] = iso_now()
+        self._log_platform_event(
+            actor_role,
+            "BADGE_LOGO_UPDATED",
+            f"{actor_role} updated badge logo for {norm_target} ({badge['emblem_name']}).",
+        )
+        return copy.deepcopy(badge)
+
+    def reset_role_badge_logo(self, actor_role: str, target_role: str) -> Dict[str, Any]:
+        """Restores the default emblem (e.g. Shadow Wolf for Master Owner)."""
+        norm_target = self._assert_can_customize_badge(actor_role, target_role)
+        gov = self._ensure_state()
+        default_badge = copy.deepcopy(DEFAULT_ROLE_BADGES[norm_target])
+        default_badge["updated_at"] = iso_now()
+        gov["role_badges"][norm_target] = default_badge
+        self._log_platform_event(
+            actor_role,
+            "BADGE_LOGO_RESET",
+            f"{actor_role} restored default emblem ({default_badge['emblem_name']}) for {norm_target}.",
+        )
+        return copy.deepcopy(default_badge)

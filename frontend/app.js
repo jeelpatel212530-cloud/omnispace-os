@@ -8,6 +8,16 @@ const state = {
   wayfindingTargetSpaceId: null,
   data: null,
   authUser: null,
+  roleBadges: {
+    MASTER_OWNER: { role: "MASTER_OWNER", label: "Master Owner", emblem_name: "Shadow Wolf", logo_url: "/static/badges/shadow-wolf.svg", customizable: true },
+    MASTER_ADMIN: { role: "MASTER_ADMIN", label: "Master Admin", emblem_name: "Service Provider Crest", logo_url: "/static/badges/master-admin.svg", customizable: true },
+    PLATFORM_ADMIN: { role: "PLATFORM_ADMIN", label: "Platform Admin", emblem_name: "Cloud Control Shield", logo_url: "/static/badges/platform-admin.svg", customizable: false },
+    ON_PREM_ADMIN: { role: "ON_PREM_ADMIN", label: "On-Prem Admin", emblem_name: "Edge Fortress Shield", logo_url: "/static/badges/on-prem-admin.svg", customizable: false },
+    CENTRAL_ADMIN: { role: "CENTRAL_ADMIN", label: "Org Admin", emblem_name: "Institutional Crown", logo_url: "/static/badges/org-admin.svg", customizable: false },
+    FACILITY_MANAGER: { role: "FACILITY_MANAGER", label: "Manager", emblem_name: "Operations Gear", logo_url: "/static/badges/manager.svg", customizable: false },
+    INSTRUCTOR: { role: "INSTRUCTOR", label: "Teacher", emblem_name: "Academic Crest", logo_url: "/static/badges/teacher.svg", customizable: false },
+    STANDARD_USER: { role: "STANDARD_USER", label: "Member", emblem_name: "Verified Member", logo_url: "/static/badges/member.svg", customizable: false },
+  },
 };
 
 function toast(msg, isErr = false) {
@@ -1352,15 +1362,73 @@ document.getElementById("btnPilotAudit").addEventListener("click", async () => {
   toast(res.headline_metric);
 });
 
-// Google OAuth SSO Session & Same-Organization Role Directory
-function formatRoleBadge(role) {
-  const map = {
-    CENTRAL_ADMIN: "★ Admin",
-    FACILITY_MANAGER: "Manager",
-    INSTRUCTOR: "Teacher",
-    STANDARD_USER: "Member",
-  };
-  return `<span class="role-badge ${role}">${map[role] || role}</span>`;
+// Google OAuth SSO Session, Special Role Badges & Same-Organization Role Directory
+function formatRoleBadge(role, customLabel = null) {
+  const b = (state.roleBadges && state.roleBadges[role]) || null;
+  const label = customLabel || (b ? (role === "MASTER_OWNER" ? `${b.emblem_name} • ${b.label}` : b.label) : role);
+  const icon = b && b.logo_url
+    ? `<img class="role-badge-icon" src="${escapeSvg(b.logo_url)}" alt="${escapeSvg(b.emblem_name || label)}" />`
+    : "";
+  return `<span class="role-badge ${escapeSvg(role)}" title="${escapeSvg(b ? b.emblem_name : label)}">${icon}<span>${escapeSvg(label)}</span></span>`;
+}
+
+function renderTopbarRoleBadge() {
+  const el = document.getElementById("topbarRoleBadge");
+  if (el) el.innerHTML = formatRoleBadge(state.role);
+}
+
+async function loadRoleBadges() {
+  try {
+    const res = await api("/api/v1/governance/badges");
+    if (res && res.badges) state.roleBadges = res.badges;
+  } catch (_err) {}
+  renderTopbarRoleBadge();
+  renderBadgeGalleryAndControls();
+}
+
+function renderBadgeGalleryAndControls() {
+  const gallery = document.getElementById("govBadgeGallery");
+  const customizer = document.getElementById("govBadgeCustomizer");
+  const lockedRow = document.getElementById("govBadgeLockedRow");
+  const policyChip = document.getElementById("govBadgePolicyChip");
+  const targetSel = document.getElementById("govBadgeTargetSelect");
+  if (!gallery) return;
+
+  const order = ["MASTER_OWNER", "MASTER_ADMIN", "PLATFORM_ADMIN", "ON_PREM_ADMIN", "CENTRAL_ADMIN", "FACILITY_MANAGER", "INSTRUCTOR", "STANDARD_USER"];
+  gallery.innerHTML = order.map((rk) => {
+    const b = state.roleBadges[rk];
+    if (!b) return "";
+    const isWolf = rk === "MASTER_OWNER";
+    return `
+      <div class="badge-tile ${isWolf ? "is-wolf" : ""}">
+        <img class="badge-tile-img" src="${escapeSvg(b.logo_url)}" alt="${escapeSvg(b.emblem_name)}" />
+        <div style="min-width:0">
+          <div>${formatRoleBadge(rk)}</div>
+          <div class="muted" style="font-size:0.72rem;margin-top:4px">${escapeSvg(b.emblem_name)} • ${b.customizable ? "Master Customizable" : "Locked System Crest"}</div>
+        </div>
+      </div>
+    `;
+  }).join("");
+
+  const isMasterRole = ["MASTER_OWNER", "MASTER_ADMIN"].includes(state.role);
+  if (customizer) customizer.classList.toggle("hidden", !isMasterRole);
+  if (lockedRow) lockedRow.classList.toggle("hidden", isMasterRole);
+  if (policyChip) {
+    policyChip.textContent = isMasterRole ? `Logo Edit Unlocked (${state.role})` : "Logo Edit Locked (Master Only)";
+    policyChip.className = isMasterRole ? "badge AVAILABLE" : "badge WARNING";
+  }
+  if (isMasterRole && targetSel) {
+    const editable = state.role === "MASTER_OWNER" ? ["MASTER_OWNER", "MASTER_ADMIN"] : ["MASTER_ADMIN"];
+    const prev = targetSel.value;
+    targetSel.innerHTML = editable.map((rk) => {
+      const b = state.roleBadges[rk];
+      return `<option value="${rk}">${escapeSvg(b.label)} (${escapeSvg(b.emblem_name)})</option>`;
+    }).join("");
+    if (editable.includes(prev)) targetSel.value = prev;
+    const activeB = state.roleBadges[targetSel.value];
+    const nameEl = document.getElementById("govBadgeEmblemName");
+    if (activeB && nameEl) nameEl.value = activeB.emblem_name || "";
+  }
 }
 
 async function loadAuthSession() {
@@ -1527,10 +1595,11 @@ async function loadGovernanceView() {
   if (!ownerSec || !adminPrivSec || !orgGrid) return;
 
   const role = state.role;
-  const isAffiliatedAdmin = ["CENTRAL_ADMIN", "PLATFORM_ADMIN", "ON_PREM_ADMIN"].includes(role);
+  renderTopbarRoleBadge();
+  renderBadgeGalleryAndControls();
   if (roleBadge) {
-    roleBadge.textContent = `Active Role: ${role} • Org: ${state.tenantId}`;
-    roleBadge.className = role === "MASTER_OWNER" ? "badge AVAILABLE" : (isAffiliatedAdmin ? "badge OCCUPIED" : "badge WARNING");
+    roleBadge.innerHTML = `${formatRoleBadge(role)} <span class="muted" style="margin-left:6px;font-size:0.74rem">Org: ${escapeSvg(state.tenantId)}</span>`;
+    roleBadge.className = "";
   }
 
   ownerSec.classList.toggle("hidden", role !== "MASTER_OWNER");
@@ -1590,7 +1659,7 @@ async function loadMasterOwnerDashboard() {
         <div class="item-row" style="align-items:flex-start">
           <div>
             <strong>${escapeSvg(a.display_name)}</strong>
-            <span class="role-badge ${a.admin_type}" style="margin-left:6px">${escapeSvg(a.admin_type)}</span>
+            <span style="margin-left:6px">${formatRoleBadge(a.admin_type)}</span>
             <span class="badge ${a.status === "ACTIVE" ? "AVAILABLE" : "MAINTENANCE_ACTIVE"}" style="margin-left:4px">${escapeSvg(a.status)}</span>
             <div class="muted" style="font-size:0.75rem;margin-top:3px">Affiliation: <strong>${escapeSvg(a.org_name)}</strong> • Scope: ${escapeSvg(a.deployment_scope)}</div>
             <div class="muted" style="font-size:0.74rem;margin-top:2px">
@@ -1626,7 +1695,7 @@ async function loadMasterOwnerDashboard() {
             <strong>${escapeSvg(p.display_name)}</strong>
             <div class="muted" style="font-size:0.74rem">${escapeSvg(p.title)}</div>
           </div>
-          <span class="badge ${p.is_master_owner ? "AVAILABLE" : "OCCUPIED"}">${p.is_master_owner ? "Master Owner" : "Team Member"}</span>
+          ${formatRoleBadge(p.is_master_owner ? "MASTER_OWNER" : "MASTER_ADMIN")}
         </div>
       `).join("");
     }
@@ -1676,7 +1745,7 @@ function renderOrgWorkspace(wsData) {
       <div class="item-row">
         <div>
           <strong>${escapeSvg(m.display_name)}</strong>
-          <span class="role-badge ${m.role}" style="margin-left:6px">${escapeSvg((wsData.role_labels && wsData.role_labels[m.role]) || m.role)}</span>
+          <span style="margin-left:6px">${formatRoleBadge(m.role, (wsData.role_labels && wsData.role_labels[m.role]) || null)}</span>
           <div class="muted" style="font-size:0.74rem">${escapeSvg(m.email)} • ${escapeSvg(m.department)}</div>
         </div>
         <div style="display:flex;align-items:center;gap:6px">
@@ -1957,7 +2026,87 @@ document.getElementById("btnTestCrossOrg")?.addEventListener("click", async () =
   }
 });
 
-loadAuthSession().then(() => {
+// Special Role Badges & Master-Only Logo Customizer handlers
+document.getElementById("govBadgeTargetSelect")?.addEventListener("change", (e) => {
+  const b = state.roleBadges[e.target.value];
+  const nameEl = document.getElementById("govBadgeEmblemName");
+  if (b && nameEl) nameEl.value = b.emblem_name || "";
+});
+
+document.getElementById("btnSaveBadgeLogo")?.addEventListener("click", async () => {
+  const targetRole = document.getElementById("govBadgeTargetSelect")?.value;
+  const emblemName = document.getElementById("govBadgeEmblemName")?.value?.trim() || null;
+  const urlInput = document.getElementById("govBadgeUrlInput")?.value?.trim() || "";
+  const fileInput = document.getElementById("govBadgeFileInput");
+  const file = fileInput && fileInput.files && fileInput.files[0];
+
+  const submitLogo = async (logoUrl) => {
+    try {
+      const updated = await api(`/api/v1/governance/badges/${encodeURIComponent(targetRole)}`, {
+        method: "PATCH",
+        body: JSON.stringify({ role: state.role, logo_url: logoUrl, emblem_name: emblemName }),
+      });
+      state.roleBadges[targetRole] = updated;
+      renderTopbarRoleBadge();
+      renderBadgeGalleryAndControls();
+      showBox("govBadgeOutput", { updated_badge: updated });
+      toast(`Updated ${updated.label} badge logo (${updated.emblem_name})!`);
+      if (fileInput) fileInput.value = "";
+      await loadGovernanceView();
+      await loadOrgDirectory();
+    } catch (err) {
+      showBox("govBadgeOutput", { error: err.message });
+      toast(err.message, true);
+    }
+  };
+
+  if (file) {
+    if (file.size > 240 * 1024) {
+      toast("Please choose a logo image under 240 KB (PNG, SVG, or WebP).", true);
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => submitLogo(String(reader.result || ""));
+    reader.readAsDataURL(file);
+  } else if (urlInput) {
+    await submitLogo(urlInput);
+  } else {
+    toast("Upload an image file or paste a logo URL first.", true);
+  }
+});
+
+document.getElementById("btnResetBadgeLogo")?.addEventListener("click", async () => {
+  const targetRole = document.getElementById("govBadgeTargetSelect")?.value;
+  try {
+    const reset = await api(`/api/v1/governance/badges/${encodeURIComponent(targetRole)}/reset?role=${encodeURIComponent(state.role)}`, {
+      method: "POST",
+    });
+    state.roleBadges[targetRole] = reset;
+    renderTopbarRoleBadge();
+    renderBadgeGalleryAndControls();
+    showBox("govBadgeOutput", { restored_default_badge: reset });
+    toast(`Restored default ${reset.emblem_name} badge for ${reset.label}.`);
+    await loadGovernanceView();
+  } catch (err) {
+    showBox("govBadgeOutput", { error: err.message });
+    toast(err.message, true);
+  }
+});
+
+document.getElementById("btnTestLockedBadgeEdit")?.addEventListener("click", async () => {
+  try {
+    await api(`/api/v1/governance/badges/MASTER_ADMIN`, {
+      method: "PATCH",
+      body: JSON.stringify({ role: state.role, logo_url: "/static/badges/shadow-wolf.svg" }),
+    });
+  } catch (err) {
+    showBox("govBadgeOutput", { master_only_logo_policy_enforced: true, detail: err.message });
+    toast("Badge Logo Policy enforced: non-Master role blocked (403)!");
+  }
+});
+
+loadAuthSession().then(async () => {
+  await loadRoleBadges();
   refreshState();
   loadGovernanceView();
 });

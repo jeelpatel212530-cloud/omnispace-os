@@ -992,6 +992,12 @@ class AppointServiceProviderReq(BaseModel):
     appointed_by: str = "Organisation Admin"
 
 
+class BadgeLogoUpdateReq(BaseModel):
+    role: str = "MASTER_OWNER"
+    logo_url: str
+    emblem_name: Optional[str] = None
+
+
 @app.get("/api/v1/governance/master-owner/dashboard")
 def get_master_owner_dashboard(request: Request, role: str = Query("MASTER_OWNER")) -> Dict[str, Any]:
     try:
@@ -1163,6 +1169,29 @@ def revoke_service_provider(
     try:
         resolved_tenant, resolved_role = _resolve_actor(request, tenant_id, role)
         return governance_engine.revoke_service_provider(resolved_role, resolved_tenant, target_tenant_id)
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.get("/api/v1/governance/badges")
+def list_role_badges() -> Dict[str, Any]:
+    return governance_engine.get_role_badges()
+
+
+@app.patch("/api/v1/governance/badges/{target_role}")
+def update_role_badge(target_role: str, req: BadgeLogoUpdateReq, request: Request) -> Dict[str, Any]:
+    try:
+        _, resolved_role = _resolve_actor(request, "horizon-univ", req.role)
+        return governance_engine.update_role_badge_logo(resolved_role, target_role, req.logo_url, req.emblem_name)
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.post("/api/v1/governance/badges/{target_role}/reset")
+def reset_role_badge(target_role: str, request: Request, role: str = Query("MASTER_OWNER")) -> Dict[str, Any]:
+    try:
+        _, resolved_role = _resolve_actor(request, "horizon-univ", role)
+        return governance_engine.reset_role_badge_logo(resolved_role, target_role)
     except Exception as exc:
         _handle_err(exc)
 

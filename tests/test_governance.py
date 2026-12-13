@@ -232,6 +232,43 @@ class TestMasterOwnerAndOrgGovernance(unittest.TestCase):
         with self.assertRaises(PermissionDeniedError):
             self.gov.get_org_workspace("MASTER_ADMIN", "apex-coaching", "apex-coaching", "sp-team-infra")
 
+    def test_role_badges_shadow_wolf_and_master_only_logo_customization(self) -> None:
+        badges = self.gov.get_role_badges()["badges"]
+        self.assertEqual(badges["MASTER_OWNER"]["emblem_name"], "Shadow Wolf")
+        self.assertEqual(badges["MASTER_OWNER"]["logo_url"], "/static/badges/shadow-wolf.svg")
+        self.assertTrue(badges["MASTER_OWNER"]["customizable"])
+        self.assertTrue(badges["MASTER_ADMIN"]["customizable"])
+        for locked_role in ("PLATFORM_ADMIN", "ON_PREM_ADMIN", "CENTRAL_ADMIN", "FACILITY_MANAGER", "INSTRUCTOR", "STANDARD_USER"):
+            self.assertIn(locked_role, badges)
+            self.assertFalse(badges[locked_role]["customizable"])
+
+        # Non-master roles are strictly blocked from changing ANY logo
+        for role in ("PLATFORM_ADMIN", "ON_PREM_ADMIN", "CENTRAL_ADMIN", "FACILITY_MANAGER", "INSTRUCTOR", "STANDARD_USER"):
+            with self.assertRaises(PermissionDeniedError):
+                self.gov.update_role_badge_logo(role, "MASTER_ADMIN", "/static/badges/shadow-wolf.svg")
+            with self.assertRaises(PermissionDeniedError):
+                self.gov.update_role_badge_logo(role, role, "/static/badges/shadow-wolf.svg")
+
+        # MASTER_ADMIN can change MASTER_ADMIN logo, but CANNOT change MASTER_OWNER (Shadow Wolf) or locked roles
+        updated_ma = self.gov.update_role_badge_logo(
+            "MASTER_ADMIN", "MASTER_ADMIN", "data:image/png;base64,iVBORw0KGgo=", "Alpha Crest"
+        )
+        self.assertEqual(updated_ma["logo_url"], "data:image/png;base64,iVBORw0KGgo=")
+        self.assertEqual(updated_ma["emblem_name"], "Alpha Crest")
+        with self.assertRaises(PermissionDeniedError):
+            self.gov.update_role_badge_logo("MASTER_ADMIN", "MASTER_OWNER", "data:image/png;base64,iVBORw0KGgo=")
+        with self.assertRaises(PermissionDeniedError):
+            self.gov.update_role_badge_logo("MASTER_ADMIN", "CENTRAL_ADMIN", "data:image/png;base64,iVBORw0KGgo=")
+
+        # MASTER_OWNER can customize Shadow Wolf logo and reset back to default
+        custom_wolf = self.gov.update_role_badge_logo(
+            "MASTER_OWNER", "MASTER_OWNER", "data:image/png;base64,iVBORw0KGgo=", "Shadow Wolf Prime"
+        )
+        self.assertEqual(custom_wolf["emblem_name"], "Shadow Wolf Prime")
+        reset_wolf = self.gov.reset_role_badge_logo("MASTER_OWNER", "MASTER_OWNER")
+        self.assertEqual(reset_wolf["logo_url"], "/static/badges/shadow-wolf.svg")
+        self.assertEqual(reset_wolf["emblem_name"], "Shadow Wolf")
+
 
 if __name__ == "__main__":
     unittest.main()
