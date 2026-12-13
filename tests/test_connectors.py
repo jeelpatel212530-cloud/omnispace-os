@@ -161,7 +161,9 @@ class TestStage4PilotConnectors(unittest.TestCase):
         wf = self.store.get_building_wayfinding("horizon-univ", "bldg-east")
         nav = wf["navigation_links"]
         self.assertIn("google.com/maps/dir/", nav["google_maps_walking"])
+        self.assertIn("google.com/maps/dir/", nav["google_maps_transit"])
         self.assertIn("maps.apple.com/", nav["apple_maps"])
+        self.assertIn("maps.apple.com/", nav["apple_maps_driving"])
         self.assertIn("waze.com/ul", nav["waze"])
         self.assertIn("openstreetmap.org/directions", nav["openstreetmap"])
         self.assertTrue(nav["geo_uri"].startswith("geo:"))
@@ -169,6 +171,12 @@ class TestStage4PilotConnectors(unittest.TestCase):
         sides = {r["corridor_side"] for r in wf["corridor_rooms"]}
         self.assertEqual(sides, {"LEFT", "RIGHT"})
         self.assertTrue(any(t["to_building_id"] == "bldg-west" for t in wf["inter_building_transit"]))
+
+        room_nav = self.store.get_space_navigation("horizon-univ", "sp-lh204")
+        self.assertEqual(room_nav["code"], "LH-204")
+        self.assertIn("google.com/maps/dir/", room_nav["navigation_links"]["google_maps_walking"])
+        self.assertIn("maps.apple.com/", room_nav["navigation_links"]["apple_maps"])
+        self.assertTrue(room_nav["navigation_links"]["geo_uri"].startswith("geo:"))
 
 
 if __name__ == "__main__":

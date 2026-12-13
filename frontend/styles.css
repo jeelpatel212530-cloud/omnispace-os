@@ -211,6 +211,12 @@ select, input, textarea {
 .nav-btn.apple { border-color: rgba(148, 163, 184, 0.6); background: rgba(148, 163, 184, 0.14); }
 .nav-btn.waze { border-color: rgba(56, 189, 248, 0.6); background: rgba(56, 189, 248, 0.14); }
 .nav-btn.osm { border-color: rgba(16, 185, 129, 0.6); background: rgba(16, 185, 129, 0.14); }
+.nav-btn.bing { border-color: rgba(20, 184, 166, 0.6); background: rgba(20, 184, 166, 0.14); }
+.nav-btn.here { border-color: rgba(99, 102, 241, 0.6); background: rgba(99, 102, 241, 0.14); }
+.nav-btn.mappls { border-color: rgba(245, 158, 11, 0.6); background: rgba(245, 158, 11, 0.14); }
+.nav-btn.yandex { border-color: rgba(239, 68, 68, 0.55); background: rgba(239, 68, 68, 0.14); }
+.svg-nav-btn { cursor: pointer; }
+.svg-nav-btn:hover rect { fill: #2563eb; stroke: #93c5fd; }
 
 .inline-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .btn {

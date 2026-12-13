@@ -298,22 +298,69 @@ class OmniSpaceStore:
             enriched.setdefault(k, v)
         return enriched
 
-    def get_building_wayfinding(self, tenant_id: str, building_id: str) -> Dict[str, Any]:
-        bldg = self.enrich_building(self.get_by_tenant(self.buildings, tenant_id, building_id))
-        lat = float(bldg["latitude"])
-        lng = float(bldg["longitude"])
-        label = f"{bldg['name']}, {bldg['address']}"
+    @staticmethod
+    def build_all_map_links(lat: float, lng: float, name: str, address: str = "") -> Dict[str, str]:
         import urllib.parse
-        q_label = urllib.parse.quote(label)
-        q_name = urllib.parse.quote(bldg["name"])
-        nav_links = {
+        full_label = f"{name}, {address}".strip(", ")
+        q_label = urllib.parse.quote(full_label)
+        q_name = urllib.parse.quote(name)
+        return {
             "google_maps_walking": f"https://www.google.com/maps/dir/?api=1&destination={lat},{lng}&travelmode=walking",
             "google_maps_driving": f"https://www.google.com/maps/dir/?api=1&destination={lat},{lng}&travelmode=driving",
+            "google_maps_transit": f"https://www.google.com/maps/dir/?api=1&destination={lat},{lng}&travelmode=transit",
             "apple_maps": f"https://maps.apple.com/?daddr={lat},{lng}&dirflg=w&q={q_name}",
+            "apple_maps_driving": f"https://maps.apple.com/?daddr={lat},{lng}&dirflg=d&q={q_name}",
             "waze": f"https://waze.com/ul?ll={lat},{lng}&navigate=yes",
             "openstreetmap": f"https://www.openstreetmap.org/directions?to={lat}%2C{lng}",
             "geo_uri": f"geo:{lat},{lng}?q={lat},{lng}({q_label})",
         }
+
+    def get_space_navigation(self, tenant_id: str, space_id: str) -> Dict[str, Any]:
+        sp = next((s for s in self.get_enriched_spaces(tenant_id) if s["space_id"] == space_id), None)
+        if not sp:
+            raise TenantIsolationError(f"Record '{space_id}' not found in tenant '{tenant_id}'.")
+        bldg = self.enrich_building(self.get_by_tenant(self.buildings, tenant_id, sp["building_id"]))
+        bldg_spaces = sorted(
+            [s for s in self.get_enriched_spaces(tenant_id) if s["building_id"] == sp["building_id"]],
+            key=lambda x: x["code"],
+        )
+        idx = next((i for i, s in enumerate(bldg_spaces) if s["space_id"] == space_id), 0)
+        side = "LEFT" if idx % 2 == 0 else "RIGHT"
+        door_num = (idx // 2) + 1
+        dist_m = door_num * 14
+        lat = round(float(bldg["latitude"]) + (0.00003 * door_num), 6)
+        lng = round(float(bldg["longitude"]) + (-0.00003 if side == "LEFT" else 0.00003), 6)
+        room_title = f"{sp['code']} ({sp['name']}) - {bldg['name']}"
+        return {
+            "space_id": sp["space_id"],
+            "code": sp["code"],
+            "name": sp["name"],
+            "building_id": bldg["building_id"],
+            "building_name": bldg["name"],
+            "floor_name": sp.get("floor_name", "Floor 1"),
+            "zone_name": sp.get("zone_name", ""),
+            "address": bldg["address"],
+            "entrance_landmark": bldg["entrance_landmark"],
+            "accessibility_notes": bldg["accessibility_notes"],
+            "latitude": lat,
+            "longitude": lng,
+            "corridor_side": side,
+            "door_order": door_num,
+            "approx_meters_from_lift": dist_m,
+            "step_by_step": (
+                f"Enter {bldg['name']} via {bldg['entrance_landmark']} -> "
+                f"Take Central Stairs/Elevator to {sp.get('floor_name', 'Floor 1')} -> "
+                f"Walk ~{dist_m}m down Central Corridor -> "
+                f"{sp['code']} ({sp['name']}) is Door #{door_num} on your {side}."
+            ),
+            "navigation_links": self.build_all_map_links(lat, lng, room_title, bldg["address"]),
+        }
+
+    def get_building_wayfinding(self, tenant_id: str, building_id: str) -> Dict[str, Any]:
+        bldg = self.enrich_building(self.get_by_tenant(self.buildings, tenant_id, building_id))
+        lat = float(bldg["latitude"])
+        lng = float(bldg["longitude"])
+        nav_links = self.build_all_map_links(lat, lng, bldg["name"], bldg["address"])
         spaces = [s for s in self.get_enriched_spaces(tenant_id) if s["building_id"] == building_id]
         corridor_rooms = []
         for idx, sp in enumerate(spaces):

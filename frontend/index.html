@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>OmniSpace — Institutional Operating System & AI Space Optimization</title>
-  <link rel="stylesheet" href="/static/styles.css?v=6" />
+  <link rel="stylesheet" href="/static/styles.css?v=7" />
 </head>
 <body>
   <header class="topbar">
@@ -461,6 +461,27 @@ END:VCALENDAR</textarea>
     </section>
   </main>
 
+  <!-- UNIVERSAL MAPS & NAVIGATION LAUNCHER MODAL (FOR EVERY ROOM & BUILDING) -->
+  <div id="navModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="navModalTitle">
+    <div class="modal-shell" style="width:min(680px,95vw)">
+      <div class="modal-head">
+        <div>
+          <h2 id="navModalTitle" style="margin:0;font-size:1.08rem">Navigate with Any Map App</h2>
+          <p id="navModalSub" class="muted" style="margin:3px 0 0;font-size:0.8rem"></p>
+        </div>
+        <button id="btnCloseNavModal" type="button" class="btn" style="padding:5px 10px">Close</button>
+      </div>
+      <div style="padding:16px 20px;overflow-y:auto">
+        <div id="navModalIndoorGuide" class="wayfinding-banner"></div>
+        <div id="navModalLinks" class="nav-btn-grid"></div>
+        <div class="inline-actions" style="margin-top:12px;justify-content:space-between">
+          <button id="btnNavModalCorridor" type="button" class="btn primary">Open Indoor Corridor Map</button>
+          <button id="btnNavModalCopy" type="button" class="btn secondary">Copy Address, GPS &amp; Directions</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- CODEX-STYLE 6-PHASE E2E TEST RUNNER MODAL -->
   <div id="e2eModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="e2eTitle">
     <div class="modal-shell">
@@ -500,7 +521,7 @@ END:VCALENDAR</textarea>
     </div>
   </div>
 
-  <script src="/static/app.js?v=8"></script>
-  <script src="/static/e2e_modal.js?v=8"></script>
+  <script src="/static/app.js?v=9"></script>
+  <script src="/static/e2e_modal.js?v=9"></script>
 </body>
 </html>

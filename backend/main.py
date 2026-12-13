@@ -627,6 +627,14 @@ def get_building_wayfinding(building_id: str, tenant_id: str = Query("horizon-un
         _handle_err(exc)
 
 
+@app.get("/api/v1/spaces/{space_id}/navigation")
+def get_space_navigation(space_id: str, tenant_id: str = Query("horizon-univ")) -> Dict[str, Any]:
+    try:
+        return store.get_space_navigation(tenant_id, space_id)
+    except Exception as exc:
+        _handle_err(exc)
+
+
 @app.post("/api/v1/telemetry/evaluate-ghosts")
 def evaluate_ghosts(tenant_id: str = Query("horizon-univ")) -> Dict[str, Any]:
     try:

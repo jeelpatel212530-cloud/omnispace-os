@@ -180,9 +180,14 @@ function renderFloorWiseDigitalTwin(d) {
            <text x="${x + cardW - 18}" y="${y + 28}" text-anchor="middle" fill="#fff" font-size="12" font-weight="800">!</text>`
         : "";
       const excl = s.bms_exclusion_zone
-        ? `<rect x="${x + cardW - 102}" y="${y + cardH - 27}" width="90" height="18" rx="9" fill="rgba(245,158,11,0.18)" stroke="rgba(245,158,11,0.55)" stroke-width="1" />
-           <text x="${x + cardW - 57}" y="${y + cardH - 14.5}" text-anchor="middle" fill="#fcd34d" font-size="9.5" font-weight="700">BMS EXCLUDED</text>`
+        ? `<rect x="${x + cardW - 186}" y="${y + cardH - 29}" width="86" height="20" rx="10" fill="rgba(245,158,11,0.18)" stroke="rgba(245,158,11,0.55)" stroke-width="1" />
+           <text x="${x + cardW - 143}" y="${y + cardH - 15.5}" text-anchor="middle" fill="#fcd34d" font-size="9" font-weight="700">BMS EXCL</text>`
         : "";
+      const navBtn = `
+        <g class="svg-nav-btn" data-nav-space="${escapeSvg(s.space_id)}">
+          <rect x="${x + cardW - 92}" y="${y + cardH - 29}" width="80" height="20" rx="10" fill="rgba(59,130,246,0.22)" stroke="#3b82f6" stroke-width="1" />
+          <text x="${x + cardW - 52}" y="${y + cardH - 15.5}" text-anchor="middle" fill="#e0f2fe" font-size="9.5" font-weight="700">Navigate ↗</text>
+        </g>`;
 
       fragments.push(`
         <g class="room-group" data-space-id="${escapeSvg(s.space_id)}">
@@ -193,8 +198,9 @@ function renderFloorWiseDigitalTwin(d) {
           <text x="${x + 14}" y="${y + 56}" fill="#e2e8f0" font-size="13" font-weight="500">${escapeSvg(truncateSvg(s.name, 28))}</text>
           <text x="${x + 14}" y="${y + 78}" fill="#94a3b8" font-size="12">Cap: ${s.capacity}  •  Devices: ${s.anon_device_count}</text>
           <text x="${x + 14}" y="${y + 98}" fill="#64748b" font-size="11">${escapeSvg(truncateSvg(s.zone_name || s.type, 32))}</text>
-          <text x="${x + 14}" y="${y + cardH - 14}" fill="${s.color_hex}" font-size="11" font-weight="700">${escapeSvg(stateLabel)}</text>
+          <text x="${x + 14}" y="${y + cardH - 14}" fill="${s.color_hex}" font-size="10.5" font-weight="700">${escapeSvg(truncateSvg(stateLabel, 14))}</text>
           ${excl}
+          ${navBtn}
           ${pin}
         </g>
       `);
@@ -207,6 +213,12 @@ function renderFloorWiseDigitalTwin(d) {
   svg.setAttribute("viewBox", `0 0 ${svgW} ${totalH}`);
   svg.innerHTML = fragments.join("");
 
+  svg.querySelectorAll("[data-nav-space]").forEach((btn) => {
+    btn.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      openNavModalForRoom(btn.dataset.navSpace);
+    });
+  });
   svg.querySelectorAll(".room-group").forEach((g) => {
     g.addEventListener("click", () => {
       state.selectedSpaceId = g.dataset.spaceId;
@@ -234,22 +246,111 @@ window.openBuildingWayfinding = (buildingId, spaceId = null) => {
   if (state.data) renderBuildingWayfinding(state.data);
 };
 
-function buildExternalNavLinks(bldg) {
-  const lat = Number(bldg.latitude ?? 23.0365);
-  const lng = Number(bldg.longitude ?? 72.5462);
-  const qName = encodeURIComponent(bldg.name || "Campus Building");
-  const qLabel = encodeURIComponent(`${bldg.name || "Campus Building"}, ${bldg.address || ""}`);
+function buildExternalNavLinks(target) {
+  const lat = Number(target.latitude ?? 23.0365);
+  const lng = Number(target.longitude ?? 72.5462);
+  const name = target.label || target.name || "Campus Destination";
+  const address = target.address || "";
+  const qName = encodeURIComponent(name);
+  const qLabel = encodeURIComponent(`${name}${address ? ", " + address : ""}`);
   return {
     lat,
     lng,
     googleWalk: `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}&travelmode=walking`,
     googleDrive: `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}&travelmode=driving`,
-    apple: `https://maps.apple.com/?daddr=${lat},${lng}&dirflg=w&q=${qName}`,
+    googleTransit: `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}&travelmode=transit`,
+    appleWalk: `https://maps.apple.com/?daddr=${lat},${lng}&dirflg=w&q=${qName}`,
+    appleDrive: `https://maps.apple.com/?daddr=${lat},${lng}&dirflg=d&q=${qName}`,
     waze: `https://waze.com/ul?ll=${lat},${lng}&navigate=yes`,
     osm: `https://www.openstreetmap.org/directions?to=${lat}%2C${lng}`,
     geo: `geo:${lat},${lng}?q=${lat},${lng}(${qLabel})`,
   };
 }
+
+function renderNavProviderButtonsHtml(nav) {
+  return `
+    <a class="nav-btn google" target="_blank" rel="noopener" href="${nav.googleWalk}">Google Maps (Walk)</a>
+    <a class="nav-btn google" target="_blank" rel="noopener" href="${nav.googleDrive}">Google Maps (Drive)</a>
+    <a class="nav-btn google" target="_blank" rel="noopener" href="${nav.googleTransit}">Google Maps (Transit)</a>
+    <a class="nav-btn apple" target="_blank" rel="noopener" href="${nav.appleWalk}">Apple Maps (Walk)</a>
+    <a class="nav-btn apple" target="_blank" rel="noopener" href="${nav.appleDrive}">Apple Maps (Drive)</a>
+    <a class="nav-btn waze" target="_blank" rel="noopener" href="${nav.waze}">Waze Navigation</a>
+    <a class="nav-btn osm" target="_blank" rel="noopener" href="${nav.osm}">OpenStreetMap</a>
+    <a class="nav-btn" href="${nav.geo}">Any Installed Maps App (geo:)</a>
+  `;
+}
+
+function openUniversalNavModal({ title, subtitle, indoorHtml, nav, buildingId, spaceId, copyText }) {
+  const modal = document.getElementById("navModal");
+  if (!modal) return;
+  document.getElementById("navModalTitle").textContent = title;
+  document.getElementById("navModalSub").textContent = subtitle;
+  document.getElementById("navModalIndoorGuide").innerHTML = indoorHtml;
+  document.getElementById("navModalLinks").innerHTML = renderNavProviderButtonsHtml(nav);
+  const corrBtn = document.getElementById("btnNavModalCorridor");
+  corrBtn.onclick = () => {
+    modal.classList.add("hidden");
+    openBuildingWayfinding(buildingId, spaceId || null);
+  };
+  const copyBtn = document.getElementById("btnNavModalCopy");
+  copyBtn.onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(copyText);
+      toast("Copied address, GPS & indoor directions!");
+    } catch (_e) {
+      toast(copyText);
+    }
+  };
+  modal.classList.remove("hidden");
+}
+
+window.openNavModalForBuilding = (buildingId) => {
+  if (!state.data) return;
+  const bldg = state.data.buildings.find((b) => b.building_id === buildingId);
+  if (!bldg) return;
+  const nav = buildExternalNavLinks(bldg);
+  openUniversalNavModal({
+    title: `Navigate to ${bldg.name}`,
+    subtitle: `${bldg.address || ""} • GPS: ${nav.lat.toFixed(5)}, ${nav.lng.toFixed(5)}`,
+    indoorHtml: `<strong>Main Entrance:</strong> ${escapeSvg(bldg.entrance_landmark || "Main Lobby")}<br/><strong>Accessibility &amp; Lifts:</strong> ${escapeSvg(bldg.accessibility_notes || "Main elevator & ramp")}`,
+    nav,
+    buildingId: bldg.building_id,
+    spaceId: null,
+    copyText: `${bldg.name} — ${bldg.address || ""} (${nav.lat.toFixed(5)}, ${nav.lng.toFixed(5)}) | Entrance: ${bldg.entrance_landmark || ""}`,
+  });
+};
+
+window.openNavModalForRoom = (spaceId) => {
+  if (!state.data) return;
+  const sp = state.data.spaces.find((s) => s.space_id === spaceId);
+  if (!sp) return;
+  const bldg = state.data.buildings.find((b) => b.building_id === sp.building_id) || state.data.buildings[0];
+  const bldgSpaces = state.data.spaces.filter((s) => s.building_id === sp.building_id).sort((a, b) => a.code.localeCompare(b.code));
+  const idx = Math.max(0, bldgSpaces.findIndex((s) => s.space_id === spaceId));
+  const side = idx % 2 === 0 ? "LEFT" : "RIGHT";
+  const doorNum = Math.floor(idx / 2) + 1;
+  const distM = doorNum * 14;
+  const lat = Number(((bldg.latitude ?? 23.0365) + 0.00003 * doorNum).toFixed(6));
+  const lng = Number(((bldg.longitude ?? 72.5462) + (side === "LEFT" ? -0.00003 : 0.00003)).toFixed(6));
+  const nav = buildExternalNavLinks({ latitude: lat, longitude: lng, label: `${sp.code} (${sp.name}) - ${bldg.name}`, address: bldg.address });
+  const stepText = `Enter ${bldg.name} via ${bldg.entrance_landmark || "Main Entrance"} -> Take Elevator/Stairs to ${sp.floor_name || "Floor 1"} -> Walk ~${distM}m down Central Corridor -> ${sp.code} is Door #${doorNum} on your ${side}.`;
+  openUniversalNavModal({
+    title: `Navigate to ${sp.code} — ${sp.name}`,
+    subtitle: `${bldg.name} • ${sp.floor_name || "Floor 1"} • ${bldg.address || ""} • GPS: ${lat.toFixed(5)}, ${lng.toFixed(5)}`,
+    indoorHtml: `<strong>Indoor Corridor Directions:</strong><br/>1. Enter <strong>${escapeSvg(bldg.name)}</strong> via <strong>${escapeSvg(bldg.entrance_landmark || "Main Entrance")}</strong>.<br/>2. Go to <strong>${escapeSvg(sp.floor_name || "Floor 1")}</strong> via Central Stairs/Elevator.<br/>3. Walk ~<strong>${distM}m</strong> down Central Corridor — <strong>${escapeSvg(sp.code)}</strong> is <strong>Door #${doorNum} on your ${side}</strong>.`,
+    nav,
+    buildingId: bldg.building_id,
+    spaceId: sp.space_id,
+    copyText: `${sp.code} (${sp.name}), ${bldg.name}, ${sp.floor_name || "Floor 1"} (${lat.toFixed(5)}, ${lng.toFixed(5)}) | ${stepText}`,
+  });
+};
+
+document.getElementById("btnCloseNavModal")?.addEventListener("click", () => {
+  document.getElementById("navModal")?.classList.add("hidden");
+});
+document.getElementById("navModal")?.addEventListener("click", (e) => {
+  if (e.target && e.target.id === "navModal") e.target.classList.add("hidden");
+});
 
 function renderBuildingWayfinding(d) {
   const strip = document.getElementById("wayfindingBuildingStrip");
@@ -267,13 +368,16 @@ function renderBuildingWayfinding(d) {
     const avail = bSpaces.filter((s) => s.live_state === "AVAILABLE").length;
     const isActive = b.building_id === bldg.building_id;
     return `
-      <button type="button" class="bldg-card ${isActive ? "active" : ""}" data-bldg-id="${escapeSvg(b.building_id)}">
+      <div class="bldg-card ${isActive ? "active" : ""}" data-bldg-id="${escapeSvg(b.building_id)}">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
           <strong style="font-size:0.94rem">${escapeSvg(b.name)}</strong>
           <span class="badge AVAILABLE">${avail}/${bSpaces.length} free</span>
         </div>
         <div class="muted" style="font-size:0.76rem;margin-top:4px">${escapeSvg(b.entrance_landmark || b.address || "")}</div>
-      </button>
+        <div style="margin-top:8px;display:flex;gap:6px">
+          <button type="button" class="btn primary" style="padding:4px 10px;font-size:0.74rem" onclick="event.stopPropagation(); openNavModalForBuilding('${b.building_id}')">Navigate (Maps) ↗</button>
+        </div>
+      </div>
     `;
   }).join("");
   strip.querySelectorAll(".bldg-card").forEach((btn) => {
@@ -304,12 +408,7 @@ function renderBuildingWayfinding(d) {
   const navBox = document.getElementById("wayfindingNavLinks");
   if (navBox) {
     navBox.innerHTML = `
-      <a class="nav-btn google" target="_blank" rel="noopener" href="${nav.googleWalk}">Google Maps (Walk)</a>
-      <a class="nav-btn google" target="_blank" rel="noopener" href="${nav.googleDrive}">Google Maps (Drive)</a>
-      <a class="nav-btn apple" target="_blank" rel="noopener" href="${nav.apple}">Apple Maps</a>
-      <a class="nav-btn waze" target="_blank" rel="noopener" href="${nav.waze}">Waze Navigation</a>
-      <a class="nav-btn osm" target="_blank" rel="noopener" href="${nav.osm}">OpenStreetMap</a>
-      <a class="nav-btn" href="${nav.geo}">Default Mobile Maps</a>
+      ${renderNavProviderButtonsHtml(nav)}
       <button type="button" class="nav-btn" style="grid-column:1/-1" id="btnCopyBldgCoords">Copy Building Address &amp; GPS Coordinates</button>
     `;
     document.getElementById("btnCopyBldgCoords")?.addEventListener("click", async () => {
@@ -411,8 +510,12 @@ function renderBuildingWayfinding(d) {
         <text x="${x + roomW - 14}" y="${y + 28}" text-anchor="end" fill="#94a3b8" font-size="10.5" font-weight="700">${escapeSvg(sideLabel)}</text>
         <text x="${x + 14}" y="${y + 52}" fill="#e2e8f0" font-size="12.5" font-weight="500">${escapeSvg(truncateSvg(s.name, 34))}</text>
         <text x="${x + 14}" y="${y + 74}" fill="#94a3b8" font-size="11.5">${escapeSvg(s.floor_name || "Floor 1")}  •  Cap: ${s.capacity}  •  Devices: ${s.anon_device_count}</text>
-        <text x="${x + 14}" y="${y + roomH - 12}" fill="${s.color_hex}" font-size="10.5" font-weight="700">${escapeSvg(s.live_state.replace(/_/g, " "))}</text>
-        <text x="${x + roomW - 14}" y="${y + roomH - 12}" text-anchor="end" fill="#64748b" font-size="10.5">~${distM}m from Lift</text>
+        <text x="${x + 14}" y="${y + roomH - 12}" fill="${s.color_hex}" font-size="10.5" font-weight="700">${escapeSvg(truncateSvg(s.live_state.replace(/_/g, " "), 15))}</text>
+        <text x="${x + roomW - 92}" y="${y + roomH - 12}" text-anchor="end" fill="#64748b" font-size="10">~${distM}m</text>
+        <g class="svg-nav-btn" data-wf-nav="${escapeSvg(s.space_id)}">
+          <rect x="${x + roomW - 84}" y="${y + roomH - 27}" width="72" height="20" rx="10" fill="rgba(59,130,246,0.22)" stroke="#3b82f6" stroke-width="1" />
+          <text x="${x + roomW - 48}" y="${y + roomH - 13.5}" text-anchor="middle" fill="#e0f2fe" font-size="9.5" font-weight="700">Maps ↗</text>
+        </g>
       </g>
     `);
   });
@@ -447,6 +550,12 @@ function renderBuildingWayfinding(d) {
     ${routeSvg}
   `;
 
+  svg.querySelectorAll("[data-wf-nav]").forEach((btn) => {
+    btn.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      openNavModalForRoom(btn.dataset.wfNav);
+    });
+  });
   svg.querySelectorAll("[data-wf-space]").forEach((g) => {
     g.addEventListener("click", () => {
       state.wayfindingTargetSpaceId = g.dataset.wfSpace;
@@ -489,7 +598,10 @@ function renderBuildingWayfinding(d) {
           <strong>${escapeSvg(s.code)}</strong> — ${escapeSvg(s.name)}<br/>
           <span class="muted">${escapeSvg(s.building_name)} • ${escapeSvg(s.floor_name || "Floor 1")}</span>
         </div>
-        <button type="button" class="btn secondary" style="padding:5px 9px;font-size:0.75rem" onclick="openBuildingWayfinding('${s.building_id}', '${s.space_id}')">Locate</button>
+        <div style="display:flex;gap:6px">
+          <button type="button" class="btn secondary" style="padding:5px 8px;font-size:0.74rem" onclick="openBuildingWayfinding('${s.building_id}', '${s.space_id}')">Corridor</button>
+          <button type="button" class="btn primary" style="padding:5px 8px;font-size:0.74rem" onclick="openNavModalForRoom('${s.space_id}')">Navigate ↗</button>
+        </div>
       </div>
     `).join("") || `<div class="muted">No matching rooms found.</div>`;
   }
@@ -507,7 +619,10 @@ function renderBuildingWayfinding(d) {
             <strong>${escapeSvg(dest ? dest.name : t.to_building_id)}</strong><br/>
             <span class="muted">~${t.walk_time_mins} min campus walk from ${escapeSvg(bldg.name)}</span>
           </div>
-          <button type="button" class="btn" style="padding:5px 9px;font-size:0.75rem" onclick="openBuildingWayfinding('${t.to_building_id}')">View Building</button>
+          <div style="display:flex;gap:6px">
+            <button type="button" class="btn" style="padding:5px 8px;font-size:0.74rem" onclick="openBuildingWayfinding('${t.to_building_id}')">Corridor</button>
+            <button type="button" class="btn primary" style="padding:5px 8px;font-size:0.74rem" onclick="openNavModalForBuilding('${t.to_building_id}')">Navigate ↗</button>
+          </div>
         </div>
       `;
     }).join("") || `<div class="muted">Single-building campus — all rooms are inside ${escapeSvg(bldg.name)}.</div>`;
@@ -622,10 +737,13 @@ function renderAll() {
       <div class="item-row">
         <div>
           <strong>${ev.course_or_dept_code}</strong> (Priority ${ev.priority_weight})<br/>
-          <span class="muted">${sp ? `${sp.building_name} → ${sp.zone_name} → ${sp.code}` : ev.space_id} • Buffer: ${ev.buffer_mins}m</span>
+          <span class="muted">${sp ? `${sp.building_name} → ${sp.floor_name || "Floor 1"} → ${sp.code}` : ev.space_id} • Buffer: ${ev.buffer_mins}m</span>
           ${ev.relocated_from ? `<div style="color:#fcd34d;font-size:0.74rem">Relocated from ${ev.relocated_from}</div>` : ""}
         </div>
-        <span class="badge ${sp ? sp.live_state : "AVAILABLE"}">${ev.status}</span>
+        <div style="display:flex;align-items:center;gap:6px">
+          ${sp ? `<button type="button" class="btn primary" style="padding:4px 8px;font-size:0.72rem" onclick="openNavModalForRoom('${sp.space_id}')">Navigate ↗</button>` : ""}
+          <span class="badge ${sp ? sp.live_state : "AVAILABLE"}">${ev.status}</span>
+        </div>
       </div>
     `;
   }).join("");
@@ -714,7 +832,8 @@ async function loadRoomInspector(spaceId) {
       <button class="btn secondary" onclick="qrAct('${sp.space_id}', 'CHECK_IN')">QR Check-In</button>
       <button class="btn" onclick="qrAct('${sp.space_id}', 'EARLY_RELEASE', 'FINISHED_EARLY')">End Session &amp; Release</button>
       <button class="btn danger" onclick="qrAct('${sp.space_id}', 'EARLY_RELEASE', 'EQUIPMENT_FAULT')">Release (EQUIPMENT_FAULT)</button>
-      <button class="btn primary" onclick="openBuildingWayfinding('${sp.building_id}', '${sp.space_id}')">View Building &amp; Navigate</button>
+      <button class="btn primary" onclick="openNavModalForRoom('${sp.space_id}')">Navigate to Room (Maps) ↗</button>
+      <button class="btn" onclick="openBuildingWayfinding('${sp.building_id}', '${sp.space_id}')">Building Corridor Map</button>
     </div>
     ${adminPrintLinks}
   `;
