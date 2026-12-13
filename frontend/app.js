@@ -1402,9 +1402,10 @@ function renderBadgeGalleryAndControls() {
     return `
       <div class="badge-tile ${isWolf ? "is-wolf" : ""}">
         <img class="badge-tile-img" src="${escapeSvg(b.logo_url)}" alt="${escapeSvg(b.emblem_name)}" />
-        <div style="min-width:0">
-          <div>${formatRoleBadge(rk)}</div>
-          <div class="muted" style="font-size:0.72rem;margin-top:4px">${escapeSvg(b.emblem_name)} • ${b.customizable ? "Master Customizable" : "Locked System Crest"}</div>
+        <div class="badge-tile-body">
+          ${formatRoleBadge(rk, b.label)}
+          <div class="badge-tile-emblem">${escapeSvg(b.emblem_name)}</div>
+          <div class="badge-tile-meta ${b.customizable ? "is-custom" : ""}">${b.customizable ? "Master Customizable" : "Locked System Crest"}</div>
         </div>
       </div>
     `;

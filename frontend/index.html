@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>OmniSpace — Institutional Operating System & AI Space Optimization</title>
-  <link rel="stylesheet" href="/static/styles.css?v=13" />
+  <link rel="stylesheet" href="/static/styles.css?v=14" />
 </head>
 <body>
   <header class="topbar">
@@ -69,15 +69,39 @@
     </div>
   </header>
 
-  <nav class="tabs" id="phaseTabs">
-    <button class="tab active" data-tab="tab-command">1. Live Digital Twin &amp; Hierarchy</button>
-    <button class="tab" data-tab="tab-wayfinding">Building View &amp; Navigation</button>
-    <button class="tab" data-tab="tab-scheduler">2. Grid Builder, ETL &amp; Scheduler</button>
-    <button class="tab" data-tab="tab-telemetry">3. Zero-PII Telemetry &amp; Ghost Engine</button>
-    <button class="tab" data-tab="tab-assets">4. Assets, Work Orders &amp; Routing</button>
-    <button class="tab" data-tab="tab-ai">5. AI Co-Pilot, Models &amp; BMS</button>
-    <button class="tab" data-tab="tab-devops">6. IP Hardening, Migration &amp; Pilot Audit</button>
-    <button class="tab" data-tab="tab-governance">Master Owner &amp; Org Governance</button>
+  <nav class="tabs" id="phaseTabs" aria-label="OmniSpace Navigation">
+    <button class="tab active" data-tab="tab-command">
+      <span class="tab-num">1</span>
+      <span class="tab-text"><strong>Live Digital Twin</strong><small>Hierarchy &amp; QR Ops</small></span>
+    </button>
+    <button class="tab" data-tab="tab-scheduler">
+      <span class="tab-num">2</span>
+      <span class="tab-text"><strong>Grid, ETL &amp; Scheduler</strong><small>No-CAD &amp; Preemption</small></span>
+    </button>
+    <button class="tab" data-tab="tab-telemetry">
+      <span class="tab-num">3</span>
+      <span class="tab-text"><strong>Zero-PII Telemetry</strong><small>Ghost Engine &amp; Sync</small></span>
+    </button>
+    <button class="tab" data-tab="tab-assets">
+      <span class="tab-num">4</span>
+      <span class="tab-text"><strong>Assets &amp; Routing</strong><small>Work Orders &amp; Alerts</small></span>
+    </button>
+    <button class="tab" data-tab="tab-ai">
+      <span class="tab-num">5</span>
+      <span class="tab-text"><strong>AI Co-Pilot &amp; BMS</strong><small>Models &amp; Triage</small></span>
+    </button>
+    <button class="tab" data-tab="tab-devops">
+      <span class="tab-num">6</span>
+      <span class="tab-text"><strong>Migration &amp; Audit</strong><small>IP Hardening &amp; Pilot</small></span>
+    </button>
+    <button class="tab tab-module-map" data-tab="tab-wayfinding">
+      <span class="tab-num tab-num-map">MAP</span>
+      <span class="tab-text"><strong>Building View</strong><small>Corridors &amp; Maps</small></span>
+    </button>
+    <button class="tab tab-module-gov" data-tab="tab-governance">
+      <span class="tab-num tab-num-gov">GOV</span>
+      <span class="tab-text"><strong>Master Owner &amp; Org</strong><small>RBAC, Badges &amp; Roles</small></span>
+    </button>
   </nav>
 
   <div id="toast" class="toast hidden"></div>
@@ -1025,7 +1049,7 @@ END:VCALENDAR</textarea>
     </div>
   </div>
 
-  <script src="/static/app.js?v=16"></script>
+  <script src="/static/app.js?v=17"></script>
   <script src="/static/e2e_modal.js?v=10"></script>
 </body>
 </html>
