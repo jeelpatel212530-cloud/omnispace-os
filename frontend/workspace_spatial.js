@@ -101,11 +101,16 @@
       el.innerHTML = `<div class="muted">No cloud/on-prem connections configured yet.</div>`;
       return;
     }
+    const statusBadgeClass = (st) => {
+      if (st === "HEALTHY" || st === "ACTIVE") return "AVAILABLE";
+      if (st === "FAILED" || st === "UNREACHABLE") return "MAINTENANCE_ACTIVE";
+      return "WARNING";
+    };
     el.innerHTML = conns.map((c) => `
       <div class="list-item" style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px;border:1px solid #1e293b;border-radius:8px;background:#0a1222">
         <div>
-          <strong>${esc(c.name)}</strong> <span class="badge OCCUPIED">${esc(c.provider)}</span> ${c.is_primary ? '<span class="badge AVAILABLE">PRIMARY</span>' : ""}
-          <div class="muted" style="font-size:0.75rem">Bucket/Container: <code>${esc(c.bucket_or_container || "isolated-default")}</code> • Scope: ${esc(c.storage_scope)} • BYO DB: ${c.dedicated_db_configured ? "Yes" : "No"} • CMEK Encrypted: ${c.credentials_encrypted_with_cmek ? "Yes" : "N/A"}</div>
+          <strong>${esc(c.name)}</strong> <span class="badge OCCUPIED">${esc(c.provider)}</span> <span class="badge ${statusBadgeClass(c.status)}">${esc(c.status || "UNVERIFIED")}</span> ${c.is_primary ? '<span class="badge AVAILABLE">PRIMARY</span>' : ""}
+          <div class="muted" style="font-size:0.75rem">Bucket/Container: <code>${esc(c.bucket_or_container || "isolated-default")}</code> • Scope: ${esc(c.storage_scope)} • Creds: ${esc(c.credential_type || (c.credentials_encrypted_with_cmek ? "CONFIGURED" : "NONE"))} • CMEK Encrypted: ${c.credentials_encrypted_with_cmek ? "Yes" : "N/A"}</div>
         </div>
         <button type="button" class="btn" data-test-conn="${esc(c.connection_id)}" style="padding:4px 8px;font-size:0.72rem">Test</button>
       </div>
@@ -113,11 +118,16 @@
     el.querySelectorAll("[data-test-conn]").forEach((btn) => {
       btn.addEventListener("click", async () => {
         const cid = btn.getAttribute("data-test-conn");
+        btn.disabled = true;
+        btn.textContent = "Testing...";
         try {
           const r = await apiReq(`/api/v1/storage/${currentTenant()}/connections/${cid}/test?tenant_id=${encodeURIComponent(currentTenant())}&role=${encodeURIComponent(currentRole())}`, { method: "POST" });
-          showBox("ovStorageOutput", r, false);
+          showBox("ovStorageOutput", r, r.status !== "HEALTHY");
+          refreshOrgVaultTab();
         } catch (e) {
           showBox("ovStorageOutput", e.message, true);
+          btn.disabled = false;
+          btn.textContent = "Test";
         }
       });
     });
@@ -531,6 +541,17 @@
         const fd = new FormData(stForm);
         const prov = String(fd.get("provider") || "AWS");
         const regOrAcct = String(fd.get("region_or_acct") || "");
+        const ak = String(fd.get("aws_access_key_id") || "").trim();
+        const sk = String(fd.get("aws_secret_access_key") || "").trim();
+        const st = String(fd.get("aws_session_token") || "").trim();
+        let credentials = null;
+        if (ak || sk || st) {
+          credentials = {
+            access_key_id: ak,
+            secret_access_key: sk,
+          };
+          if (st) credentials.session_token = st;
+        }
         try {
           const r = await apiReq(`/api/v1/storage/${currentTenant()}/connections`, {
             method: "POST",
@@ -541,11 +562,13 @@
               provider: prov,
               storage_scope: prov === "ON_PREMISE" ? "ON_PREMISE" : "ORG_CLOUD",
               bucket_or_container: fd.get("bucket_or_container"),
-              region: prov === "AWS" ? regOrAcct : "",
+              region: prov === "AWS" || prov === "S3_COMPATIBLE" ? regOrAcct : "",
               storage_account: prov === "AZURE" ? regOrAcct : "",
               project_id: prov === "GCP" ? regOrAcct : "",
               endpoint_url: fd.get("endpoint_url") || "",
               dedicated_db_dsn: fd.get("dedicated_db_dsn") || "",
+              auth_mode: st ? "IAM_ROLE_STS" : (ak ? "SCOPED_ACCESS_KEYS" : ""),
+              credentials,
             }),
           });
           showBox("ovStorageOutput", r, false);

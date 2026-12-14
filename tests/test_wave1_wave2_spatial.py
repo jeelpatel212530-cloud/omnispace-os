@@ -138,10 +138,14 @@ class TestWave1Wave2Spatial(unittest.TestCase):
                 project_id=proj,
             )
             self.assertEqual(conn["provider"], prov)
+            self.assertEqual(conn["status"], "UNVERIFIED")
             test_res = self.storage.test_storage_connection(
                 "CENTRAL_ADMIN", "horizon-univ", "horizon-univ", conn["connection_id"]
             )
-            self.assertEqual(test_res["status"], "HEALTHY")
+            self.assertEqual(test_res["status"], "UNVERIFIED")
+            self.assertFalse(test_res["provider_connectivity_verified"])
+            self.assertTrue(test_res["cmek_decryption_verified"])
+            self.assertTrue(test_res["ssrf_guard_passed"])
 
         item = self.storage.add_personal_vault_item(
             actor_role="STANDARD_USER",

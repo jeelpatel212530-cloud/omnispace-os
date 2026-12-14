@@ -1786,10 +1786,17 @@ def test_org_storage_connection(
     request: Request,
     tenant_id: str = Query("horizon-univ"),
     role: str = Query("CENTRAL_ADMIN"),
+    verify_mode: str = Query("live"),
 ) -> Dict[str, Any]:
     try:
         resolved_tenant, resolved_role = _resolve_actor(request, tenant_id, role)
-        return storage_engine.test_storage_connection(resolved_role, resolved_tenant, target_tenant_id, connection_id)
+        return storage_engine.test_storage_connection(
+            resolved_role,
+            resolved_tenant,
+            target_tenant_id,
+            connection_id,
+            verify_mode=verify_mode,
+        )
     except Exception as exc:
         _handle_err(exc)
 

@@ -1088,8 +1088,8 @@ END:VCALENDAR</textarea>
             <span class="badge AVAILABLE">AWS • Azure • GCP • On-Prem</span>
           </div>
           <div id="ovStorageList" class="stack" style="max-height:240px"></div>
-          <form id="ovAddStorageForm" class="form-grid mt">
-            <label>Connection Label <input name="name" placeholder="e.g. Campus AWS S3 Vault" required /></label>
+          <form id="ovAddStorageForm" class="form-grid mt" autocomplete="off">
+            <label>Connection Label <input name="name" placeholder="e.g. Campus AWS S3 QA Vault" required /></label>
             <label>Provider
               <select name="provider">
                 <option value="AWS">AWS (S3 / RDS / KMS)</option>
@@ -1099,10 +1099,16 @@ END:VCALENDAR</textarea>
                 <option value="ON_PREMISE">On-Premise (MinIO / NAS / Self-Hosted DB)</option>
               </select>
             </label>
-            <label>Bucket / Container / Share <input name="bucket_or_container" placeholder="e.g. horizon-org-vault" required /></label>
+            <label>Bucket / Container / Share <input name="bucket_or_container" placeholder="e.g. omnispace-qa-bucket" required /></label>
             <label>Region / Account / Project <input name="region_or_acct" placeholder="e.g. ap-south-1 or gcp-project-id" /></label>
             <label>Custom Endpoint URL (Optional) <input name="endpoint_url" placeholder="e.g. https://minio.campus.local:9000" /></label>
-            <label>Dedicated DB DSN (Encrypted, Optional) <input name="dedicated_db_dsn" placeholder="postgresql://user:pass@host:5432/org_db" /></label>
+            <label>Dedicated DB DSN (Encrypted, Optional) <input name="dedicated_db_dsn" type="password" autocomplete="new-password" placeholder="postgresql://user:pass@host:5432/org_db" /></label>
+            <div class="full" style="border-top:1px solid #1e293b;padding-top:8px;margin-top:2px;font-size:0.78rem;color:#94a3b8">
+              <strong>Live AWS / S3 Verification Credentials</strong> (encrypted under tenant CMEK, never returned by API — use narrowly scoped, short-lived STS credentials on a dedicated QA bucket)
+            </div>
+            <label>AWS Access Key ID <input name="aws_access_key_id" type="password" autocomplete="new-password" placeholder="ASIA... (STS temp key) or AKIA..." /></label>
+            <label>AWS Secret Access Key <input name="aws_secret_access_key" type="password" autocomplete="new-password" placeholder="Stored encrypted with tenant CMEK" /></label>
+            <label class="full">AWS STS Session Token (Recommended — Short-Lived) <input name="aws_session_token" type="password" autocomplete="new-password" placeholder="Optional for static keys; required for short-lived STS credentials" /></label>
             <button type="submit" class="btn primary full">Save Encrypted Cloud / On-Prem Connection</button>
           </form>
           <pre id="ovStorageOutput" class="output-box hidden mt"></pre>

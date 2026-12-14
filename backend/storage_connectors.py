@@ -14,6 +14,14 @@ import urllib.parse
 import uuid
 from typing import Any, Dict, List, Optional
 
+from backend.aws_probe import (
+    HttpTransport,
+    _default_http_transport,
+    extract_aws_credentials,
+    validate_aws_region,
+    validate_s3_bucket_name,
+    verify_aws_connection,
+)
 from backend.core import PermissionDeniedError, TenantIsolationError, iso_now
 from backend.tenant_vault import TenantVaultEngine
 
@@ -71,6 +79,7 @@ SUPPORTED_CLOUD_PROVIDERS = {
 
 METADATA_BLOCKED_HOSTS = {
     "169.254.169.254",
+    "fd00:ec2::254",
     "metadata.google.internal",
     "metadata.goog",
     "100.100.100.200",
@@ -116,10 +125,17 @@ class StorageAndOrgProvisioningEngine:
     3. Per-member encrypted Personal Data Vaults scoped to (tenant_id, owner_email).
     """
 
-    def __init__(self, store: Any, vault: TenantVaultEngine, persistence: Any = None) -> None:
+    def __init__(
+        self,
+        store: Any,
+        vault: TenantVaultEngine,
+        persistence: Any = None,
+        http_transport: Optional[HttpTransport] = None,
+    ) -> None:
         self.store = store
         self.vault = vault
         self.persistence = persistence
+        self.http_transport: HttpTransport = http_transport or _default_http_transport
         self._ensure_initialized()
 
     def _ensure_initialized(self) -> None:
@@ -151,10 +167,11 @@ class StorageAndOrgProvisioningEngine:
                 "auth_mode": SUPPORTED_CLOUD_PROVIDERS[default_provider]["auth_modes"][0],
                 "dedicated_db_configured": False,
                 "encrypted_credentials": None,
-                "status": "ACTIVE",
+                "credential_type": "NONE",
+                "status": "ACTIVE" if default_provider == "OMNISPACE_MANAGED_ISOLATED" else "UNVERIFIED",
                 "is_primary": True,
                 "created_at": iso_now(),
-                "last_tested_at": iso_now(),
+                "last_tested_at": iso_now() if default_provider == "OMNISPACE_MANAGED_ISOLATED" else None,
             }
         ]
 
@@ -367,14 +384,44 @@ class StorageAndOrgProvisioningEngine:
         if fields["endpoint_url"]:
             _validate_endpoint_ssrf(fields["endpoint_url"], allow_private_lan=(prov == "ON_PREMISE"))
 
+        if prov == "AWS":
+            fields["bucket_or_container"] = validate_s3_bucket_name(fields["bucket_or_container"])
+            if not fields["endpoint_url"]:
+                fields["region"] = validate_aws_region(fields["region"])
+        elif prov == "S3_COMPATIBLE":
+            fields["bucket_or_container"] = validate_s3_bucket_name(fields["bucket_or_container"])
+
         if dedicated_db_dsn.strip():
             dsn_low = dedicated_db_dsn.strip().lower()
             if not dsn_low.startswith(("postgres://", "postgresql://", "sqlite:///")):
                 raise ValueError("Dedicated database DSN must be a PostgreSQL or SQLite connection string.")
 
-        secret_bundle: Dict[str, Any] = {}
+        normalized_creds: Optional[Dict[str, Any]] = None
+        credential_type = "NONE"
         if credentials:
-            secret_bundle["credentials"] = credentials
+            if prov in ("AWS", "S3_COMPATIBLE"):
+                ak, sk, st = extract_aws_credentials(credentials)
+                if (ak and not sk) or (sk and not ak):
+                    raise ValueError(
+                        f"{prov} credentials require both 'access_key_id' and 'secret_access_key' (plus optional 'session_token')."
+                    )
+                if ak and sk:
+                    normalized_creds = {
+                        "access_key_id": ak,
+                        "secret_access_key": sk,
+                    }
+                    if st:
+                        normalized_creds["session_token"] = st
+                        credential_type = "TEMPORARY_STS"
+                    else:
+                        credential_type = "STATIC_ACCESS_KEY"
+            else:
+                normalized_creds = dict(credentials)
+                credential_type = "CONFIGURED"
+
+        secret_bundle: Dict[str, Any] = {}
+        if normalized_creds:
+            secret_bundle["credentials"] = normalized_creds
         if dedicated_db_dsn.strip():
             secret_bundle["dedicated_db_dsn"] = dedicated_db_dsn.strip()
 
@@ -390,6 +437,7 @@ class StorageAndOrgProvisioningEngine:
             for c in conns:
                 c["is_primary"] = False
 
+        is_local_managed = prov == "OMNISPACE_MANAGED_ISOLATED"
         record = {
             "connection_id": conn_id,
             "tenant_id": target_tenant_id,
@@ -404,16 +452,18 @@ class StorageAndOrgProvisioningEngine:
             "auth_mode": auth_mode.strip().upper() or spec["auth_modes"][0],
             "dedicated_db_configured": bool(dedicated_db_dsn.strip()),
             "encrypted_credentials": enc_creds,
-            "status": "CONNECTED",
+            "credential_type": credential_type,
+            "status": "ACTIVE" if is_local_managed else "UNVERIFIED",
             "is_primary": bool(set_primary or len(conns) == 0),
             "created_at": iso_now(),
-            "last_tested_at": iso_now(),
+            "last_tested_at": iso_now() if is_local_managed else None,
         }
         conns.append(record)
         self.store.emit_event(target_tenant_id, "STORAGE_CONNECTION_ADDED", {
             "connection_id": conn_id,
             "provider": prov,
             "storage_scope": record["storage_scope"],
+            "credential_type": credential_type,
         })
         return self._public_connection_view(record)
 
@@ -423,6 +473,7 @@ class StorageAndOrgProvisioningEngine:
         actor_tenant_id: str,
         target_tenant_id: str,
         connection_id: str,
+        verify_mode: str = "live",
     ) -> Dict[str, Any]:
         self._ensure_initialized()
         self.vault.assert_tenant_content_access(
@@ -434,20 +485,92 @@ class StorageAndOrgProvisioningEngine:
         if not conn:
             raise TenantIsolationError(f"Storage connection '{connection_id}' not found in tenant '{target_tenant_id}'.")
 
+        prov = conn["provider"].strip().upper()
+        endpoint_url = (conn.get("endpoint_url") or "").strip()
+        if endpoint_url:
+            _validate_endpoint_ssrf(endpoint_url, allow_private_lan=(prov == "ON_PREMISE"))
+
         cmek_ok = True
+        decrypted_creds: Optional[Dict[str, Any]] = None
         if conn.get("encrypted_credentials"):
             # Verify tenant CMEK can cleanly decrypt stored credentials
-            self.vault.decrypt_tenant_json(target_tenant_id, conn["encrypted_credentials"])
-        conn["last_tested_at"] = iso_now()
-        conn["status"] = "HEALTHY"
+            bundle = self.vault.decrypt_tenant_json(target_tenant_id, conn["encrypted_credentials"])
+            if isinstance(bundle, dict):
+                decrypted_creds = bundle.get("credentials")
+
+        checked_at = iso_now()
+        conn["last_tested_at"] = checked_at
+
+        if prov == "OMNISPACE_MANAGED_ISOLATED":
+            conn["status"] = "HEALTHY"
+            return {
+                "connection_id": connection_id,
+                "tenant_id": target_tenant_id,
+                "provider": prov,
+                "status": "HEALTHY",
+                "provider_connectivity_verified": True,
+                "verification_mode": "LOCAL_ISOLATED_VAULT",
+                "cmek_decryption_verified": cmek_ok,
+                "ssrf_guard_passed": True,
+                "checks": {"local_tenant_vault": {"ok": True}},
+                "detail": "OmniSpace isolated tenant storage vault verified.",
+                "checked_at": checked_at,
+            }
+
+        if prov in ("AWS", "S3_COMPATIBLE"):
+            probe = verify_aws_connection(
+                provider=prov,
+                bucket=conn.get("bucket_or_container", ""),
+                region=conn.get("region", ""),
+                endpoint_url=endpoint_url,
+                credentials=decrypted_creds,
+                verify_mode=verify_mode,
+                transport=self.http_transport,
+            )
+            conn["status"] = probe["status"]
+            self.store.emit_event(target_tenant_id, "STORAGE_CONNECTION_TESTED", {
+                "connection_id": connection_id,
+                "provider": prov,
+                "status": probe["status"],
+                "provider_connectivity_verified": probe["provider_connectivity_verified"],
+                "credential_type": probe["credential_type"],
+            })
+            result = {
+                "connection_id": connection_id,
+                "tenant_id": target_tenant_id,
+                "provider": prov,
+                "status": probe["status"],
+                "provider_connectivity_verified": probe["provider_connectivity_verified"],
+                "verification_mode": probe["verification_mode"],
+                "credential_type": probe["credential_type"],
+                "cmek_decryption_verified": cmek_ok,
+                "ssrf_guard_passed": True,
+                "checks": probe["checks"],
+                "detail": probe["detail"],
+                "checked_at": checked_at,
+            }
+            if "security_recommendation" in probe:
+                result["security_recommendation"] = probe["security_recommendation"]
+            return result
+
+        # AZURE, GCP, ON_PREMISE: CMEK decryption & SSRF validated, but no live provider SDK probe yet.
+        # Never falsely report HEALTHY without an actual provider check.
+        conn["status"] = "UNVERIFIED"
         return {
             "connection_id": connection_id,
             "tenant_id": target_tenant_id,
-            "provider": conn["provider"],
-            "status": "HEALTHY",
+            "provider": prov,
+            "status": "UNVERIFIED",
+            "provider_connectivity_verified": False,
+            "verification_mode": "CMEK_ONLY_NO_LIVE_PROBE",
             "cmek_decryption_verified": cmek_ok,
             "ssrf_guard_passed": True,
-            "checked_at": conn["last_tested_at"],
+            "checks": {},
+            "detail": (
+                f"Tenant CMEK decryption and SSRF checks passed, but live provider connectivity "
+                f"verification is not yet implemented for {prov}."
+            ),
+            "checked_at": checked_at,
         }
 
     def delete_storage_connection(
