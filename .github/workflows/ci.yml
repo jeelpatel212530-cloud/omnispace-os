@@ -47,4 +47,7 @@ jobs:
           node --check frontend/app.js
           node --check frontend/e2e_modal.js
           node --check frontend/workspace_spatial.js
+          node --check frontend/vertical_and_upgrades.js
+          node --check frontend/kiosk.js
+          node --check frontend/sw.js
           echo "All frontend JS files passed syntax check."

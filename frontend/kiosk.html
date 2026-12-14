@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OmniSpace Room Kiosk</title>
+  <link rel="manifest" href="/manifest.json" />
+  <meta name="theme-color" content="#0ea5e9" />
+  <link rel="stylesheet" href="/static/styles.css?v=14" />
+  <style>
+    body { background:#020617; color:#f8fafc; margin:0; font-family:system-ui,-apple-system,sans-serif; }
+    .kiosk-wrap { max-width:920px; margin:0 auto; padding:20px; }
+    .kiosk-hero { border-radius:16px; padding:24px; border:2px solid #1e293b; background:#0f172a; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:16px; }
+    .kiosk-status-pill { font-size:1.1rem; font-weight:700; padding:10px 18px; border-radius:999px; letter-spacing:0.04em; }
+    .kiosk-actions { display:grid; grid-template-columns:repeat(auto-fit,minmax(190px,1fr)); gap:12px; margin-top:18px; }
+    .kiosk-btn { padding:16px; font-size:1rem; font-weight:700; border-radius:12px; border:1px solid #334155; cursor:pointer; color:#fff; background:#1e293b; }
+    .kiosk-btn.primary { background:#0284c7; border-color:#38bdf8; }
+    .kiosk-btn.success { background:#059669; border-color:#34d399; }
+    .kiosk-btn.danger { background:#dc2626; border-color:#f87171; }
+    .kiosk-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); gap:16px; margin-top:18px; }
+    .kiosk-card { background:#0f172a; border:1px solid #1e293b; border-radius:14px; padding:18px; }
+    .kiosk-banner { margin-top:12px; padding:10px 14px; border-radius:10px; font-size:0.88rem; }
+  </style>
+</head>
+<body>
+  <div class="kiosk-wrap">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;flex-wrap:wrap;gap:8px">
+      <div>
+        <strong style="font-size:1.1rem">OmniSpace Room Kiosk</strong>
+        <span id="kioskVerticalBadge" class="badge OCCUPIED" style="margin-left:8px">Loading...</span>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center">
+        <span id="kioskNetBadge" class="badge AVAILABLE">Online • Live SSE</span>
+        <span id="kioskQueueBadge" class="badge WARNING">Queued: 0</span>
+        <a href="/" class="btn" style="text-decoration:none;padding:5px 10px;font-size:0.78rem">Main Console</a>
+      </div>
+    </div>
+
+    <div id="kioskHero" class="kiosk-hero">
+      <div>
+        <h1 id="kioskRoomCode" style="margin:0;font-size:2.2rem">Loading Room...</h1>
+        <p id="kioskRoomMeta" class="muted" style="margin:6px 0 0;font-size:0.95rem"></p>
+      </div>
+      <div id="kioskStatusPill" class="kiosk-status-pill" style="background:#10b981;color:#022c22">AVAILABLE</div>
+    </div>
+
+    <div class="kiosk-actions">
+      <button id="btnKioskCheckIn" class="kiosk-btn primary" type="button">One-Tap QR Check-In</button>
+      <button id="btnKioskRelease" class="kiosk-btn success" type="button">Early Release / Ready</button>
+      <button id="btnKioskTurnover" class="kiosk-btn" type="button">Mark Turnover Complete</button>
+      <button id="btnKioskFault" class="kiosk-btn danger" type="button">One-Tap Report Fault</button>
+    </div>
+
+    <div id="kioskToast" class="kiosk-banner hidden" style="background:#0c4a6e;border:1px solid #38bdf8"></div>
+
+    <div class="kiosk-grid">
+      <div class="kiosk-card">
+        <h3 style="margin-top:0">Current &amp; Next Session</h3>
+        <div id="kioskBookingsBox" class="muted">Loading schedule...</div>
+      </div>
+      <div class="kiosk-card">
+        <h3 style="margin-top:0">Open Faults &amp; Maintenance SLA</h3>
+        <div id="kioskWorkOrdersBox" class="muted">None</div>
+      </div>
+    </div>
+
+    <div class="kiosk-card" style="margin-top:16px">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <h3 style="margin:0">Offline Action Queue (Idempotent Auto-Sync)</h3>
+        <button id="btnKioskSyncNow" class="btn secondary" type="button">Sync Queue Now</button>
+      </div>
+      <div id="kioskQueueList" class="muted" style="margin-top:10px;font-size:0.84rem">No pending offline actions.</div>
+    </div>
+  </div>
+  <script src="/static/kiosk.js?v=1"></script>
+</body>
+</html>

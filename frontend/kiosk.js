@@ -1,0 +1,188 @@
+/* OmniSpace Room Kiosk Mode — Live SSE + Idempotent Offline Queue */
+(() => {
+  const parts = window.location.pathname.split("/").filter(Boolean);
+  const tenantId = parts[1] || "horizon-univ";
+  const spaceId = parts[2] || "sp-lh204";
+  const QUEUE_KEY = `omnispace_kiosk_queue_${tenantId}_${spaceId}`;
+  const CACHE_KEY = `omnispace_kiosk_status_${tenantId}_${spaceId}`;
+
+  let sse = null;
+  let retryMs = 1000;
+
+  const $ = (id) => document.getElementById(id);
+
+  function showToast(msg, isErr = false) {
+    const el = $("kioskToast");
+    if (!el) return;
+    el.textContent = msg;
+    el.style.background = isErr ? "#450a0a" : "#0c4a6e";
+    el.style.borderColor = isErr ? "#ef4444" : "#38bdf8";
+    el.classList.remove("hidden");
+  }
+
+  function loadQueue() {
+    try {
+      return JSON.parse(localStorage.getItem(QUEUE_KEY) || "[]");
+    } catch {
+      return [];
+    }
+  }
+
+  function saveQueue(q) {
+    localStorage.setItem(QUEUE_KEY, JSON.stringify(q));
+    renderQueue();
+  }
+
+  function renderQueue() {
+    const q = loadQueue();
+    const badge = $("kioskQueueBadge");
+    if (badge) badge.textContent = `Queued: ${q.length}`;
+    const list = $("kioskQueueList");
+    if (!list) return;
+    if (!q.length) {
+      list.textContent = "No pending offline actions. All room operations are synced.";
+      return;
+    }
+    list.innerHTML = q
+      .map(
+        (item) =>
+          `<div style="padding:6px 0;border-bottom:1px solid #1e293b"><strong>${item.action_type}</strong> — <code>${item.idempotency_key}</code> <span class="muted">(${item.client_timestamp})</span></div>`
+      )
+      .join("");
+  }
+
+  function renderStatus(data) {
+    if (!data || !data.space) return;
+    const sp = data.space;
+    $("kioskVerticalBadge").textContent = data.vertical_display_name || data.vertical_id;
+    $("kioskRoomCode").textContent = `${sp.code} — ${sp.name}`;
+    $("kioskRoomMeta").textContent = `${sp.building_name || ""} • ${sp.floor_name || ""} • Capacity: ${sp.capacity} • Zero-PII Count: ${sp.anon_device_count}`;
+    const pill = $("kioskStatusPill");
+    pill.textContent = sp.live_state || "AVAILABLE";
+    pill.style.background = sp.color_hex || "#10b981";
+    pill.style.color = "#020617";
+    $("kioskHero").style.borderColor = sp.color_hex || "#10b981";
+
+    const bookingsBox = $("kioskBookingsBox");
+    const cur = data.current_booking;
+    const nxt = data.next_booking;
+    bookingsBox.innerHTML = `
+      <div style="margin-bottom:8px"><strong>Current:</strong> ${cur ? `${cur.course_or_dept_code} (${cur.start_time.slice(11, 16)}–${cur.end_time.slice(11, 16)})` : "Open / Unscheduled"}</div>
+      <div><strong>Next:</strong> ${nxt ? `${nxt.course_or_dept_code} (${nxt.start_time.slice(11, 16)}–${nxt.end_time.slice(11, 16)})` : "No upcoming booking"}</div>
+    `;
+
+    const woBox = $("kioskWorkOrdersBox");
+    const wos = data.open_work_orders || [];
+    woBox.innerHTML = wos.length
+      ? wos.map((w) => `<div style="margin-bottom:6px"><strong>${w.ticket_id}</strong> (${w.sla_status || w.status}): ${w.description}</div>`).join("")
+      : "No active maintenance work orders.";
+  }
+
+  async function fetchStatus() {
+    try {
+      const res = await fetch(`/api/v1/kiosk/${encodeURIComponent(tenantId)}/${encodeURIComponent(spaceId)}/status`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      localStorage.setItem(CACHE_KEY, JSON.stringify(data));
+      renderStatus(data);
+    } catch {
+      const cached = localStorage.getItem(CACHE_KEY);
+      if (cached) renderStatus(JSON.parse(cached));
+    }
+  }
+
+  async function enqueueOrExecute(actionType, payload = {}) {
+    const item = {
+      action_type: actionType,
+      idempotency_key: `kiosk-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      payload,
+      client_timestamp: new Date().toISOString(),
+    };
+    const q = loadQueue();
+    q.push(item);
+    saveQueue(q);
+    if (navigator.onLine) {
+      await syncQueue();
+    } else {
+      showToast(`Offline mode: queued ${actionType} (${item.idempotency_key}) for automatic sync.`);
+    }
+  }
+
+  async function syncQueue() {
+    const q = loadQueue();
+    if (!q.length) return;
+    try {
+      const res = await fetch(`/api/v1/kiosk/${encodeURIComponent(tenantId)}/${encodeURIComponent(spaceId)}/sync`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ actions: q }),
+      });
+      if (!res.ok) throw new Error(`Sync failed (${res.status})`);
+      const out = await res.json();
+      saveQueue([]);
+      showToast(`Synced ${out.processed_count} action(s) (${out.deduplicated_count} deduplicated).`);
+      await fetchStatus();
+    } catch (err) {
+      showToast(`Offline sync deferred (${err.message}). Queue preserved in localStorage.`, true);
+    }
+  }
+
+  function connectSSE() {
+    if (sse) sse.close();
+    const badge = $("kioskNetBadge");
+    try {
+      sse = new EventSource(`/api/v1/stream/${encodeURIComponent(tenantId)}`);
+      sse.onopen = () => {
+        retryMs = 1000;
+        if (badge) {
+          badge.textContent = "Online • Live SSE";
+          badge.className = "badge AVAILABLE";
+        }
+      };
+      sse.onmessage = () => fetchStatus();
+      ["QR_ACTION", "ROOM_TURNOVER_COMPLETE", "WORK_ORDER_CREATED", "WORK_ORDER_RESOLVED", "SLA_ESCALATION_ALERT"].forEach((ev) => {
+        sse.addEventListener(ev, () => fetchStatus());
+      });
+      sse.onerror = () => {
+        sse.close();
+        if (badge) {
+          badge.textContent = navigator.onLine ? "Reconnecting SSE..." : "Offline (Queue Active)";
+          badge.className = "badge WARNING";
+        }
+        setTimeout(connectSSE, retryMs);
+        retryMs = Math.min(retryMs * 2, 30000);
+      };
+    } catch {
+      // Fallback gracefully
+    }
+  }
+
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.register("/sw.js").catch(() => undefined);
+  }
+
+  window.addEventListener("online", () => {
+    syncQueue();
+    connectSSE();
+  });
+  window.addEventListener("offline", () => {
+    const badge = $("kioskNetBadge");
+    if (badge) {
+      badge.textContent = "Offline (Queue Active)";
+      badge.className = "badge WARNING";
+    }
+  });
+
+  $("btnKioskCheckIn").addEventListener("click", () => enqueueOrExecute("QR_CHECK_IN"));
+  $("btnKioskRelease").addEventListener("click", () => enqueueOrExecute("EARLY_RELEASE", { reason_code: "FINISHED_EARLY" }));
+  $("btnKioskTurnover").addEventListener("click", () => enqueueOrExecute("TURNOVER_COMPLETE"));
+  $("btnKioskFault").addEventListener("click", () => {
+    const desc = window.prompt("Describe the room fault (zero PII/PHI):", "HVAC / AV Equipment Fault") || "Kiosk Fault Report";
+    enqueueOrExecute("REPORT_FAULT", { description: desc, priority: "HIGH", sla_category: "classroom_ac_fault" });
+  });
+  $("btnKioskSyncNow").addEventListener("click", () => syncQueue());
+
+  renderQueue();
+  fetchStatus();
+  connectSSE();
+})();

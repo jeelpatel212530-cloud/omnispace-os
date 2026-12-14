@@ -1,0 +1,449 @@
+/* OmniSpace Phase 1 (Vertical Blueprint Hydration) + Phase 2 (Upgrades 1-5) UI Controller */
+(() => {
+  const $ = (id) => document.getElementById(id);
+
+  let activeVerticalProfile = null;
+  let sseSource = null;
+  let sseRetryMs = 1200;
+  let sseTenant = null;
+
+  function currentTenant() {
+    return ($("tenantSelect") && $("tenantSelect").value) || "horizon-univ";
+  }
+
+  function currentRole() {
+    return ($("roleSelect") && $("roleSelect").value) || "CENTRAL_ADMIN";
+  }
+
+  async function api(url, opts = {}) {
+    const res = await fetch(url, {
+      headers: { "Content-Type": "application/json", ...(opts.headers || {}) },
+      ...opts,
+    });
+    const text = await res.text();
+    let data = {};
+    try {
+      data = text ? JSON.parse(text) : {};
+    } catch {
+      data = { raw: text };
+    }
+    if (!res.ok) {
+      throw new Error(data.detail || `HTTP ${res.status}`);
+    }
+    return data;
+  }
+
+  function setOutput(id, obj) {
+    const el = $(id);
+    if (!el) return;
+    el.textContent = typeof obj === "string" ? obj : JSON.stringify(obj, null, 2);
+    el.classList.remove("hidden");
+  }
+
+  // ------------------------------------------------------------------
+  // PHASE 1: Dynamic Frontend Hydration from /api/v1/org/{tenant_id}/vertical-profile
+  // ------------------------------------------------------------------
+  function applyVerticalHydration(profile) {
+    activeVerticalProfile = profile;
+    const bp = profile.blueprint || profile;
+    const term = bp.terminology || {};
+
+    // Update topbar badge
+    const vBadge = $("verticalActiveBadge");
+    if (vBadge) {
+      vBadge.textContent = `Vertical: ${bp.display_name || profile.vertical_id}`;
+    }
+
+    // Update vertical selector
+    const vSel = $("voVerticalSelect");
+    if (vSel && vSel.value !== profile.vertical_id) {
+      vSel.value = profile.vertical_id;
+    }
+
+    // Relabel & show/hide tabs dynamically
+    const hiddenSet = new Set(bp.hidden_tabs || []);
+    const tabBtns = document.querySelectorAll("#phaseTabs .tab");
+    tabBtns.forEach((btn) => {
+      const tid = btn.getAttribute("data-tab");
+      if (!tid || tid === "tab-vertical-ops" || tid === "tab-command" || tid === "tab-governance") {
+        btn.style.display = "";
+      } else {
+        btn.style.display = hiddenSet.has(tid) ? "none" : "";
+      }
+      if (tid === "tab-scheduler" && term.tab_scheduler_title) {
+        const strong = btn.querySelector("strong");
+        if (strong) strong.textContent = term.tab_scheduler_title;
+      }
+      if (tid === "tab-assets" && term.tab_assets_title) {
+        const strong = btn.querySelector("strong");
+        if (strong) strong.textContent = term.tab_assets_title;
+      }
+    });
+
+    // Update role dropdown option labels to match org vertical while preserving backend role values
+    const roleSelect = $("roleSelect");
+    if (roleSelect && Array.isArray(bp.default_roles)) {
+      const mapByCode = {};
+      bp.default_roles.forEach((r) => {
+        if (r.code && !mapByCode[r.code]) mapByCode[r.code] = r.label || r.title;
+      });
+      Array.from(roleSelect.options).forEach((opt) => {
+        if (mapByCode[opt.value]) {
+          opt.textContent = mapByCode[opt.value];
+        }
+      });
+    }
+
+    // Non-dismissible High-Rise Statutory Refuge-Floor Emergency Overlay
+    const refugeBanner = $("highRiseRefugeBanner");
+    if (refugeBanner) {
+      const rules = bp.safeguard_rules || {};
+      const mandatory = Boolean(rules.mandatory_non_dismissible_refuge_overlay || rules.mandatory_refuge_floor_overlay);
+      if (mandatory) {
+        refugeBanner.classList.remove("hidden");
+        refugeBanner.innerHTML =
+          `<strong>STATUTORY HIGH-RISE SAFETY OVERLAY (NON-DISMISSIBLE):</strong> ${rules.refuge_floor_notice || "Refuge Floors & Fire Stair Cores are pinned across 2D/3D Digital Twins."}`;
+      } else {
+        refugeBanner.classList.add("hidden");
+      }
+    }
+
+    // Render Vertical Summary, KPI Cards, Suggested Roles, and 3D Legend Icons
+    const summaryEl = $("voVerticalSummary");
+    if (summaryEl) {
+      const rolesHtml = (bp.default_roles || [])
+        .map((r) => `<span class="badge OCCUPIED" style="margin:2px">${r.label || r.title}</span>`)
+        .join(" ");
+      const customHtml = (bp.suggested_custom_roles || [])
+        .map((r) => `<span class="badge AVAILABLE" style="margin:2px">${r.name}</span>`)
+        .join(" ");
+      const legendHtml = Object.entries(bp.legend_icons_3d || {})
+        .map(([k, v]) => `<span class="badge" style="margin:2px;background:#0f172a;border:1px solid #334155">${k}: ${v}</span>`)
+        .join(" ");
+      const kpiHtml = (bp.kpi_cards || [])
+        .map((c) => `<div style="padding:8px 10px;border:1px solid #1e293b;border-radius:8px;background:#0a1222"><strong>${c.label}</strong><div class="muted" style="font-size:0.75rem">${c.key || c.metric || ""}</div></div>`)
+        .join("");
+
+      summaryEl.innerHTML = `
+        <div style="margin-bottom:8px"><strong>Active Vertical:</strong> ${bp.display_name || profile.vertical_id} (<code>${profile.vertical_id}</code>)</div>
+        <div style="margin-bottom:8px"><strong>Terminology:</strong> Spaces → <em>${term.space_plural || "Spaces"}</em> • Occupants → <em>${term.occupant_plural || "Occupants"}</em> • Bookings → <em>${term.booking_label || "Bookings"}</em> • Tickets → <em>${term.ticket_label || "Tickets"}</em></div>
+        <div style="margin-bottom:8px"><strong>Auto-Assigned Roles:</strong><br/>${rolesHtml}</div>
+        <div style="margin-bottom:8px"><strong>Pre-Seeded Custom Role Templates (8-Level Conflict Validated):</strong><br/>${customHtml}</div>
+        <div style="margin-bottom:8px"><strong>3D Digital Twin Legend Icons:</strong><br/>${legendHtml}</div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;margin-top:8px">${kpiHtml}</div>
+      `;
+    }
+  }
+
+  async function loadVerticalProfile() {
+    try {
+      const profile = await api(`/api/v1/org/${encodeURIComponent(currentTenant())}/vertical-profile`);
+      applyVerticalHydration(profile);
+    } catch (err) {
+      console.warn("Vertical profile hydration skipped:", err);
+    }
+  }
+
+  // ------------------------------------------------------------------
+  // UPGRADE 1: Live Tenant-Isolated SSE Subscription with Exponential Backoff
+  // ------------------------------------------------------------------
+  function connectTenantSSE(tenantId) {
+    if (sseSource && sseTenant === tenantId && sseSource.readyState !== EventSource.CLOSED) {
+      return;
+    }
+    if (sseSource) {
+      sseSource.close();
+      sseSource = null;
+    }
+    sseTenant = tenantId;
+    const badge = $("sseLiveBadge");
+    try {
+      sseSource = new EventSource(`/api/v1/stream/${encodeURIComponent(tenantId)}`);
+      sseSource.onopen = () => {
+        sseRetryMs = 1200;
+        if (badge) {
+          badge.textContent = "Live SSE: Connected";
+          badge.className = "badge AVAILABLE";
+        }
+      };
+      const onLiveEvt = (ev) => {
+        try {
+          const parsed = JSON.parse(ev.data);
+          if (parsed.event_type === "HEARTBEAT" || parsed.event_type === "STREAM_CONNECTED") return;
+          const liveBox = $("voSseFeed");
+          if (liveBox) {
+            const row = document.createElement("div");
+            row.style.cssText = "padding:6px 8px;border-bottom:1px solid #1e293b;font-size:0.78rem";
+            row.innerHTML = `<strong>${parsed.event_type}</strong> <span class="muted">${(parsed.timestamp || "").slice(11, 19)}</span> — <code>${JSON.stringify(parsed.payload || {}).slice(0, 120)}</code>`;
+            liveBox.prepend(row);
+            while (liveBox.children.length > 20) liveBox.removeChild(liveBox.lastChild);
+          }
+          // Trigger live UI refresh if app.js exposes loadState
+          if (typeof window.refreshOmniSpaceState === "function") {
+            window.refreshOmniSpaceState();
+          }
+        } catch {
+          // ignore parse noise
+        }
+      };
+      sseSource.onmessage = onLiveEvt;
+      [
+        "QR_ACTION", "GHOST_ROOM_RELEASED", "GATEPASS_SCANNED", "GATE_CAPACITY_ALERT",
+        "PARKING_CAPACITY_ALERT", "SLA_ESCALATION_ALERT", "SUSTAINABILITY_SAVINGS_LOGGED",
+        "VERTICAL_PROFILE_UPDATED", "ROOM_TURNOVER_COMPLETE", "WORK_ORDER_CREATED",
+      ].forEach((evName) => sseSource.addEventListener(evName, onLiveEvt));
+
+      sseSource.onerror = () => {
+        if (sseSource) sseSource.close();
+        if (badge) {
+          badge.textContent = "Live SSE: Reconnecting...";
+          badge.className = "badge WARNING";
+        }
+        const delay = sseRetryMs;
+        sseRetryMs = Math.min(sseRetryMs * 2, 30000);
+        setTimeout(() => {
+          if (currentTenant() === tenantId) connectTenantSSE(tenantId);
+        }, delay);
+      };
+    } catch {
+      if (badge) badge.textContent = "Live SSE: Offline";
+    }
+  }
+
+  // ------------------------------------------------------------------
+  // UPGRADE 2, 3, 4, 5: Load Operations Console Data
+  // ------------------------------------------------------------------
+  async function loadGatepasses() {
+    const tid = currentTenant();
+    const data = await api(`/api/v1/gatepasses/${encodeURIComponent(tid)}`);
+    const tel = data.telemetry || {};
+    const telBox = $("voGateTelemetry");
+    if (telBox) {
+      const gates = Object.values(tel.gates || {}).map(
+        (g) => `<span class="badge AVAILABLE" style="margin:2px">${g.label}: ${g.active_visitor_count}/${g.gate_capacity}</span>`
+      ).join(" ");
+      const bays = Object.values(tel.parking_bays || {}).map(
+        (b) => `<span class="badge OCCUPIED" style="margin:2px">${b.label}: ${b.occupied_slots}/${b.total_slots}</span>`
+      ).join(" ");
+      telBox.innerHTML = `<div><strong>Zero-PII Gate Headcounts:</strong> ${gates}</div><div style="margin-top:6px"><strong>Parking Bays:</strong> ${bays}</div>`;
+    }
+    const list = $("voGatepassList");
+    if (list) {
+      const rows = data.gatepasses || [];
+      list.innerHTML = rows.length
+        ? rows.map((p) => `
+            <div style="padding:8px;border:1px solid #1e293b;border-radius:8px;background:#0a1222;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+              <div>
+                <strong>${p.visitor_badge_ref}</strong> <span class="badge ${p.status === "checked_in" ? "AVAILABLE" : "OCCUPIED"}">${p.status}</span>
+                <div class="muted" style="font-size:0.74rem">${p.pass_type} • Gate: ${p.gate_id} • Valid until: ${(p.valid_until || "").slice(0, 16)}</div>
+                <code style="font-size:0.7rem">${p.qr_token}</code>
+              </div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap">
+                ${p.status === "requested" ? `<button class="btn secondary" data-gp-approve="${p.pass_id}" style="padding:4px 8px;font-size:0.72rem">Approve</button>` : ""}
+                ${p.status === "approved" ? `<button class="btn primary" data-gp-scan="${p.qr_token}" data-gp-act="CHECK_IN" style="padding:4px 8px;font-size:0.72rem">Scan Check-In</button>` : ""}
+                ${p.status === "checked_in" ? `<button class="btn" data-gp-scan="${p.qr_token}" data-gp-act="CHECK_OUT" style="padding:4px 8px;font-size:0.72rem">Scan Check-Out</button>` : ""}
+                <a class="btn" href="/api/v1/gatepasses/${encodeURIComponent(tid)}/${encodeURIComponent(p.pass_id)}/qr.png" target="_blank" style="padding:4px 8px;font-size:0.72rem;text-decoration:none">QR PNG</a>
+              </div>
+            </div>
+          `).join("")
+        : `<div class="muted">No visitor/contractor/delivery gatepasses yet. Create one below.</div>`;
+    }
+  }
+
+  async function loadSlaAndRoster() {
+    const tid = currentTenant();
+    const [pol, roster] = await Promise.all([
+      api(`/api/v1/sla/${encodeURIComponent(tid)}/policy`),
+      api(`/api/v1/sla/${encodeURIComponent(tid)}/roster`),
+    ]);
+    const box = $("voRosterBox");
+    if (box) {
+      const sup = roster.primary_supervisor;
+      const timers = Object.entries(pol.timers_minutes || {})
+        .slice(0, 6)
+        .map(([k, v]) => `<span class="badge WARNING" style="margin:2px">${k}: ${v}m</span>`)
+        .join(" ");
+      box.innerHTML = `
+        <div><strong>On-Duty Shift Supervisor:</strong> ${sup ? `${sup.person_name} (${sup.role_title}, ${sup.start_hour}:00–${sup.end_hour}:00 UTC)` : "None"}</div>
+        <div style="margin-top:6px"><strong>Active SLA Timers:</strong><br/>${timers}</div>
+      `;
+    }
+  }
+
+  async function loadSustainability() {
+    const tid = currentTenant();
+    const data = await api(`/api/v1/sustainability/${encodeURIComponent(tid)}/dashboard`);
+    const box = $("voEsgSummary");
+    if (box && data.totals) {
+      const t = data.totals;
+      const locked = (data.hard_locked_critical_zones || [])
+        .map((s) => `<span class="badge MAINTENANCE_ACTIVE" style="margin:2px">LOCKED: ${s.code} (${s.type})</span>`)
+        .join(" ");
+      box.innerHTML = `
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;margin-bottom:8px">
+          <div style="padding:8px;border:1px solid #1e293b;border-radius:8px;background:#0a1222"><div class="muted" style="font-size:0.72rem">Logged kWh Saved</div><strong>${t.logged_kwh_saved} kWh</strong></div>
+          <div style="padding:8px;border:1px solid #1e293b;border-radius:8px;background:#0a1222"><div class="muted" style="font-size:0.72rem">CO₂ Avoided</div><strong>${t.logged_co2_avoided_kg} kg</strong></div>
+          <div style="padding:8px;border:1px solid #1e293b;border-radius:8px;background:#0a1222"><div class="muted" style="font-size:0.72rem">Live Shaveable Peak</div><strong>${t.live_throttleable_peak_kw} kW</strong></div>
+          <div style="padding:8px;border:1px solid #1e293b;border-radius:8px;background:#0a1222"><div class="muted" style="font-size:0.72rem">Est. Monthly ROI</div><strong>₹${t.estimated_monthly_cost_saved_inr}</strong></div>
+        </div>
+        <div><strong>Hard BMS Protected Zones (Never Throttled):</strong><br/>${locked || "None"}</div>
+      `;
+    }
+  }
+
+  async function refreshAllVerticalOps() {
+    await loadVerticalProfile();
+    connectTenantSSE(currentTenant());
+    try {
+      await Promise.all([loadGatepasses(), loadSlaAndRoster(), loadSustainability()]);
+    } catch (err) {
+      console.warn("Vertical ops load:", err);
+    }
+  }
+
+  // ------------------------------------------------------------------
+  // Event Wiring
+  // ------------------------------------------------------------------
+  function bindEvents() {
+    const tenantSel = $("tenantSelect");
+    if (tenantSel) {
+      tenantSel.addEventListener("change", () => setTimeout(refreshAllVerticalOps, 120));
+    }
+
+    const btnSaveVertical = $("btnVoApplyVertical");
+    if (btnSaveVertical) {
+      btnSaveVertical.addEventListener("click", async () => {
+        try {
+          const vid = $("voVerticalSelect").value;
+          const res = await api(`/api/v1/org/${encodeURIComponent(currentTenant())}/vertical-profile`, {
+            method: "PATCH",
+            body: JSON.stringify({
+              tenant_id: currentTenant(),
+              role: currentRole(),
+              vertical_id: vid,
+              auto_seed_custom_roles: true,
+            }),
+          });
+          applyVerticalHydration(res);
+          setOutput("voVerticalOutput", {
+            vertical_id: res.vertical_id,
+            display_name: res.display_name,
+            seeded_custom_roles: res.seeded_custom_roles,
+            safeguard_rules: res.safeguard_rules,
+          });
+        } catch (err) {
+          setOutput("voVerticalOutput", `Error: ${err.message}`);
+        }
+      });
+    }
+
+    const gpForm = $("voGatepassForm");
+    if (gpForm) {
+      gpForm.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const fd = new FormData(gpForm);
+        try {
+          const res = await api(`/api/v1/gatepasses/${encodeURIComponent(currentTenant())}`, {
+            method: "POST",
+            body: JSON.stringify({
+              tenant_id: currentTenant(),
+              role: currentRole(),
+              visitor_label: fd.get("visitor_label"),
+              pass_type: fd.get("pass_type"),
+              host_label: fd.get("host_label"),
+              gate_id: fd.get("gate_id") || "MAIN_GATE",
+              parking_bay_id: fd.get("parking_bay_id") || null,
+              valid_minutes: Number(fd.get("valid_minutes") || 120),
+              auto_approve: false,
+            }),
+          });
+          setOutput("voGatepassOutput", res);
+          gpForm.reset();
+          await loadGatepasses();
+        } catch (err) {
+          setOutput("voGatepassOutput", `Error: ${err.message}`);
+        }
+      });
+    }
+
+    const gpList = $("voGatepassList");
+    if (gpList) {
+      gpList.addEventListener("click", async (e) => {
+        const approveId = e.target.getAttribute("data-gp-approve");
+        const scanTok = e.target.getAttribute("data-gp-scan");
+        const scanAct = e.target.getAttribute("data-gp-act");
+        try {
+          if (approveId) {
+            const out = await api(`/api/v1/gatepasses/${encodeURIComponent(currentTenant())}/${encodeURIComponent(approveId)}/approve`, {
+              method: "POST",
+              body: JSON.stringify({ tenant_id: currentTenant(), role: currentRole(), approver: currentRole() }),
+            });
+            setOutput("voGatepassOutput", out);
+            await loadGatepasses();
+          } else if (scanTok) {
+            const out = await api(`/api/v1/gatepasses/${encodeURIComponent(currentTenant())}/scan`, {
+              method: "POST",
+              body: JSON.stringify({ tenant_id: currentTenant(), qr_token: scanTok, action: scanAct || "CHECK_IN" }),
+            });
+            setOutput("voGatepassOutput", out);
+            await loadGatepasses();
+          }
+        } catch (err) {
+          setOutput("voGatepassOutput", `Error: ${err.message}`);
+        }
+      });
+    }
+
+    const btnWatchdog = $("btnVoRunSlaWatchdog");
+    if (btnWatchdog) {
+      btnWatchdog.addEventListener("click", async () => {
+        try {
+          const out = await api(`/api/v1/sla/${encodeURIComponent(currentTenant())}/watchdog`, { method: "POST" });
+          setOutput("voSlaOutput", out);
+        } catch (err) {
+          setOutput("voSlaOutput", `Error: ${err.message}`);
+        }
+      });
+    }
+
+    const btnLogEsg = $("btnVoLogEsg");
+    if (btnLogEsg) {
+      btnLogEsg.addEventListener("click", async () => {
+        try {
+          const spId = $("voEsgSpaceInput").value.trim() || "sp-sh201";
+          const out = await api(`/api/v1/sustainability/${encodeURIComponent(currentTenant())}/record`, {
+            method: "POST",
+            body: JSON.stringify({
+              tenant_id: currentTenant(),
+              role: currentRole(),
+              space_id: spId,
+              idle_hours: 2.0,
+            }),
+          });
+          setOutput("voEsgOutput", out);
+          await loadSustainability();
+        } catch (err) {
+          setOutput("voEsgOutput", `Error: ${err.message}`);
+        }
+      });
+    }
+
+    const btnOpenKiosk = $("btnVoOpenKiosk");
+    if (btnOpenKiosk) {
+      btnOpenKiosk.addEventListener("click", () => {
+        const spId = ($("voKioskSpaceInput") && $("voKioskSpaceInput").value.trim()) || "sp-lh204";
+        window.open(`/kiosk/${encodeURIComponent(currentTenant())}/${encodeURIComponent(spId)}`, "_blank");
+      });
+    }
+  }
+
+  // Register lightweight Service Worker for offline-first PWA shell
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.register("/sw.js").catch(() => undefined);
+  }
+
+  window.addEventListener("DOMContentLoaded", () => {
+    bindEvents();
+    refreshAllVerticalOps();
+  });
+})();

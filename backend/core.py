@@ -22,12 +22,18 @@ from typing import Any, Dict, List, Optional, Tuple
 
 PII_FORBIDDEN_KEYS = {
     "name", "full_name", "student_name", "employee_name", "faculty_name",
+    "patient_name", "patient_id", "mrn", "diagnosis", "medical_record",
+    "visitor_name", "visitor_phone", "visitor_email", "dob", "date_of_birth",
+    "national_id", "license_plate",
     "email", "email_address", "phone", "phone_number", "mobile",
     "mac", "mac_address", "aadhaar", "aadhaar_no", "ssn", "pan", "pan_no",
     "user_id", "student_id", "employee_id", "roll_no", "ip_address",
 }
 
-HARD_EXCLUDED_SPACE_TYPES = {"wet_lab", "cold_storage", "server_room"}
+HARD_EXCLUDED_SPACE_TYPES = {
+    "wet_lab", "cold_storage", "server_room",
+    "icu", "operating_theatre", "ot", "negative_pressure_room",
+}
 
 ROLE_PERMISSIONS: Dict[str, Dict[str, Any]] = {
     "CENTRAL_ADMIN": {
@@ -179,6 +185,15 @@ class OmniSpaceStore:
         self.spatial_opt_in: Dict[str, bool] = {}
         self.emergency_access_grants: Dict[str, Dict[str, Any]] = {}
         self.security_audit_log: List[Dict[str, Any]] = []
+        self.org_vertical_profiles: Dict[str, Dict[str, Any]] = {}
+        self.gatepasses: Dict[str, Dict[str, Any]] = {}
+        self.gate_parking_telemetry: Dict[str, Dict[str, Any]] = {}
+        self.shift_rosters: Dict[str, List[Dict[str, Any]]] = {}
+        self.sla_policies: Dict[str, Dict[str, Any]] = {}
+        self.sla_audit_log: List[Dict[str, Any]] = []
+        self.sustainability_logs: List[Dict[str, Any]] = []
+        self.kiosk_sync_ids: Dict[str, Dict[str, Any]] = {}
+        self._event_listeners: List[Any] = []
         self._seed_demo_data()
 
     # ------------------------------------------------------------------
@@ -201,16 +216,26 @@ class OmniSpaceStore:
             raise TenantIsolationError(f"Record '{item_id}' not found in tenant '{tenant_id}'.")
         return row
 
+    def register_event_listener(self, listener: Any) -> None:
+        if listener not in self._event_listeners:
+            self._event_listeners.append(listener)
+
     def emit_event(self, tenant_id: str, event_type: str, payload: Dict[str, Any]) -> Dict[str, Any]:
         evt = {
             "id": str(uuid.uuid4())[:8],
             "tenant_id": tenant_id,
             "event_type": event_type,
+            "space_id": payload.get("space_id") if isinstance(payload, dict) else None,
             "timestamp": iso_now(),
             "payload": payload,
         }
         self.event_feed.insert(0, evt)
-        self.event_feed = self.event_feed[:120]
+        self.event_feed = self.event_feed[:160]
+        for listener in list(self._event_listeners):
+            try:
+                listener(evt)
+            except Exception:
+                pass
         return evt
 
     def compute_live_color(self, tenant_id: str, space_id: str) -> Tuple[str, str]:

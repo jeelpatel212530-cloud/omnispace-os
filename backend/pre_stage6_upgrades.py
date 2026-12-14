@@ -1,0 +1,1144 @@
+"""
+OmniSpace Pre-Stage 6 High-Impact Platform Upgrades (Upgrades 1-5).
+
+1. RealtimeEventBroker: Tenant-isolated SSE push broker with heartbeats and thread-safe fan-out.
+2. VisitorGatepassAndParkingEngine: Pure-Python QR gatepasses (reusing backend/connectors.py),
+   lifecycle enforcement, automatic expiry, and zero-PII gate/parking capacity alerts.
+3. SLAEscalationAndShiftEngine: Vertical/priority SLA timers, shift/roster awareness,
+   and automated breach watchdog escalating to on-duty supervisors with immutable audit trail.
+4. SustainabilityTelemetryEngine: Zone-level kWh saved, peak load shaved, and CO2 avoided,
+   strictly respecting hard BMS locks (ICU, OT, Negative-Pressure, Wet Labs, Cold Storage, Server Rooms).
+5. KioskActionEngine: Room Kiosk live state + idempotent offline action queue sync.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import copy
+import hashlib
+import hmac
+import json
+import threading
+import uuid
+from datetime import datetime, timedelta, timezone
+from typing import Any, AsyncGenerator, Dict, List, Optional, Tuple
+
+from backend.connectors import render_qr_png_bytes
+from backend.core import (
+    HARD_EXCLUDED_SPACE_TYPES,
+    OmniSpaceStore,
+    PermissionDeniedError,
+    TenantIsolationError,
+    ZeroPIIViolationError,
+    iso_now,
+    utc_now,
+    validate_zero_pii,
+)
+from backend.engines import (
+    AssetAndWorkOrderEngine,
+    BMSExclusionViolationError,
+    RBACEnforcer,
+    TelemetryAndGhostRoomEngine,
+)
+from backend.vertical_blueprints import VerticalBlueprintEngine, redact_phi_text
+
+
+# ==============================================================================
+# UPGRADE 1: Real-Time Tenant-Isolated Event Push (SSE Broker)
+# ==============================================================================
+
+class RealtimeEventBroker:
+    """
+    Lightweight, tenant-isolated Server-Sent Events (SSE) broker.
+    Supports thread-safe fan-out from synchronous FastAPI routes into async SSE streams.
+    """
+
+    def __init__(self, store: OmniSpaceStore) -> None:
+        self.store = store
+        self._lock = threading.Lock()
+        self._subscribers: Dict[str, List[Tuple[asyncio.AbstractEventLoop, asyncio.Queue]]] = {}
+        self.store.register_event_listener(self.publish_event)
+
+    def publish_event(self, evt: Dict[str, Any]) -> None:
+        tenant_id = evt.get("tenant_id")
+        if not tenant_id:
+            return
+        with self._lock:
+            subs = list(self._subscribers.get(tenant_id, []))
+        for loop, queue in subs:
+            try:
+                if not loop.is_closed():
+                    loop.call_soon_threadsafe(self._safe_put, queue, copy.deepcopy(evt))
+            except Exception:
+                pass
+
+    @staticmethod
+    def _safe_put(queue: asyncio.Queue, evt: Dict[str, Any]) -> None:
+        try:
+            if queue.full():
+                try:
+                    queue.get_nowait()
+                except asyncio.QueueEmpty:
+                    pass
+            queue.put_nowait(evt)
+        except Exception:
+            pass
+
+    def emit_structured(
+        self,
+        tenant_id: str,
+        event_type: str,
+        space_id: Optional[str] = None,
+        payload: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
+        body = dict(payload or {})
+        if space_id is not None:
+            body.setdefault("space_id", space_id)
+        return self.store.emit_event(tenant_id, event_type, body)
+
+    def active_subscriber_count(self, tenant_id: Optional[str] = None) -> int:
+        with self._lock:
+            if tenant_id:
+                return len(self._subscribers.get(tenant_id, []))
+            return sum(len(v) for v in self._subscribers.values())
+
+    async def stream_tenant_events(
+        self,
+        tenant_id: str,
+        heartbeat_seconds: float = 15.0,
+        max_events: Optional[int] = None,
+        include_recent: int = 3,
+    ) -> AsyncGenerator[str, None]:
+        self.store._assert_tenant(tenant_id)
+        loop = asyncio.get_running_loop()
+        queue: asyncio.Queue = asyncio.Queue(maxsize=100)
+        entry = (loop, queue)
+        with self._lock:
+            self._subscribers.setdefault(tenant_id, []).append(entry)
+
+        sent = 0
+        try:
+            # Initial connection handshake frame
+            hello = {
+                "event_type": "STREAM_CONNECTED",
+                "tenant_id": tenant_id,
+                "space_id": None,
+                "payload": {"status": "connected", "protocol": "sse"},
+                "timestamp": iso_now(),
+            }
+            yield f"event: STREAM_CONNECTED\ndata: {json.dumps(hello)}\n\n"
+            sent += 1
+            if max_events is not None and sent >= max_events:
+                return
+
+            # Replay up to `include_recent` recent tenant-only events
+            if include_recent > 0:
+                recent = [e for e in self.store.event_feed if e.get("tenant_id") == tenant_id][:include_recent]
+                for ev in reversed(recent):
+                    ev_type = ev.get("event_type", "EVENT")
+                    yield f"event: {ev_type}\ndata: {json.dumps(ev)}\n\n"
+                    sent += 1
+                    if max_events is not None and sent >= max_events:
+                        return
+
+            while True:
+                try:
+                    evt = await asyncio.wait_for(queue.get(), timeout=heartbeat_seconds)
+                    if evt.get("tenant_id") != tenant_id:
+                        continue
+                    ev_type = evt.get("event_type", "EVENT")
+                    yield f"event: {ev_type}\ndata: {json.dumps(evt)}\n\n"
+                    sent += 1
+                    if max_events is not None and sent >= max_events:
+                        return
+                except asyncio.TimeoutError:
+                    hb = {
+                        "event_type": "HEARTBEAT",
+                        "tenant_id": tenant_id,
+                        "space_id": None,
+                        "payload": {"alive": True},
+                        "timestamp": iso_now(),
+                    }
+                    yield f": heartbeat {hb['timestamp']}\nevent: HEARTBEAT\ndata: {json.dumps(hb)}\n\n"
+                    sent += 1
+                    if max_events is not None and sent >= max_events:
+                        return
+        finally:
+            with self._lock:
+                subs = self._subscribers.get(tenant_id, [])
+                if entry in subs:
+                    subs.remove(entry)
+
+
+# ==============================================================================
+# UPGRADE 2: Visitor, Gatepass & Parking Management Module
+# ==============================================================================
+
+VALID_PASS_TYPES = {"visitor", "contractor", "delivery", "vip_guest"}
+VALID_PASS_STATES = {"requested", "approved", "checked_in", "checked_out", "expired", "revoked"}
+
+
+class VisitorGatepassAndParkingEngine:
+    """
+    Time-bound, host-approved QR gatepasses + zero-PII gate & parking occupancy tracking.
+    Reuses pure-Python QR generator from backend.connectors.
+    """
+
+    def __init__(self, store: OmniSpaceStore, broker: RealtimeEventBroker) -> None:
+        self.store = store
+        self.broker = broker
+
+    def _ensure_telemetry(self, tenant_id: str) -> Dict[str, Any]:
+        self.store._assert_tenant(tenant_id)
+        if tenant_id not in self.store.gate_parking_telemetry:
+            self.store.gate_parking_telemetry[tenant_id] = {
+                "tenant_id": tenant_id,
+                "gates": {
+                    "MAIN_GATE": {
+                        "gate_id": "MAIN_GATE",
+                        "label": "Main Entry Gatehouse",
+                        "active_visitor_count": 4,
+                        "gate_capacity": 25,
+                        "updated_at": iso_now(),
+                    },
+                    "SERVICE_GATE": {
+                        "gate_id": "SERVICE_GATE",
+                        "label": "Delivery & Contractor Gate",
+                        "active_visitor_count": 2,
+                        "gate_capacity": 15,
+                        "updated_at": iso_now(),
+                    },
+                },
+                "parking_bays": {
+                    "VISITOR_LOT_A": {
+                        "bay_id": "VISITOR_LOT_A",
+                        "label": "Visitor Parking Lot A",
+                        "occupied_slots": 12,
+                        "total_slots": 20,
+                        "updated_at": iso_now(),
+                    },
+                },
+            }
+        return self.store.gate_parking_telemetry[tenant_id]
+
+    def _sign_pass(self, pass_id: str, tenant_id: str) -> str:
+        msg = f"{pass_id}:{tenant_id}".encode("utf-8")
+        return hmac.new(self.store.secret_key.encode("utf-8"), msg, hashlib.sha256).hexdigest()[:16]
+
+    def create_gatepass(
+        self,
+        tenant_id: str,
+        role: str,
+        visitor_label: str,
+        pass_type: str = "visitor",
+        host_label: str = "Campus Host",
+        destination_space_id: Optional[str] = None,
+        gate_id: str = "MAIN_GATE",
+        parking_bay_id: Optional[str] = None,
+        valid_minutes: int = 120,
+        valid_until_iso: Optional[str] = None,
+        auto_approve: bool = False,
+    ) -> Dict[str, Any]:
+        self.store._assert_tenant(tenant_id)
+        ptype = pass_type.strip().lower()
+        if ptype not in VALID_PASS_TYPES:
+            raise ValueError(f"Invalid pass_type '{pass_type}'. Allowed: {sorted(VALID_PASS_TYPES)}")
+        if destination_space_id:
+            self.store.get_by_tenant(self.store.spaces, tenant_id, destination_space_id)
+
+        now = utc_now()
+        if valid_until_iso:
+            valid_until = datetime.fromisoformat(valid_until_iso.replace("Z", "+00:00"))
+            if valid_until.tzinfo is None:
+                valid_until = valid_until.replace(tzinfo=timezone.utc)
+        else:
+            valid_until = now + timedelta(minutes=max(5, min(int(valid_minutes), 1440 * 7)))
+
+        pass_id = f"gp-{uuid.uuid4().hex[:8]}"
+        sig = self._sign_pass(pass_id, tenant_id)
+        qr_token = f"OSGP1|{pass_id}|{tenant_id}|{sig}"
+        status = "approved" if (auto_approve and role in ("CENTRAL_ADMIN", "FACILITY_MANAGER")) else "requested"
+
+        record = {
+            "pass_id": pass_id,
+            "tenant_id": tenant_id,
+            "visitor_badge_ref": visitor_label.strip() or "Guest Pass",
+            "pass_type": ptype,
+            "host_label": host_label.strip() or "Host",
+            "destination_space_id": destination_space_id,
+            "gate_id": gate_id.strip().upper() or "MAIN_GATE",
+            "parking_bay_id": parking_bay_id.strip().upper() if parking_bay_id else None,
+            "status": status,
+            "qr_token": qr_token,
+            "valid_from": now.isoformat(),
+            "valid_until": valid_until.isoformat(),
+            "approved_by": role if status == "approved" else None,
+            "checked_in_at": None,
+            "checked_out_at": None,
+            "created_at": now.isoformat(),
+        }
+        self.store.gatepasses[pass_id] = record
+        self.broker.emit_structured(
+            tenant_id,
+            "GATEPASS_CREATED",
+            space_id=destination_space_id,
+            payload={"pass_id": pass_id, "pass_type": ptype, "status": status, "gate_id": record["gate_id"]},
+        )
+        return copy.deepcopy(record)
+
+    def approve_gatepass(self, tenant_id: str, role: str, pass_id: str, approver: str = "Host Admin") -> Dict[str, Any]:
+        if role not in ("CENTRAL_ADMIN", "FACILITY_MANAGER", "INSTRUCTOR"):
+            raise PermissionDeniedError(f"Role '{role}' cannot approve gatepasses.")
+        rec = self.store.get_by_tenant(self.store.gatepasses, tenant_id, pass_id)
+        if rec["status"] != "requested":
+            raise ValueError(f"Gatepass '{pass_id}' is in state '{rec['status']}', expected 'requested'.")
+        rec["status"] = "approved"
+        rec["approved_by"] = approver
+        rec["approved_at"] = iso_now()
+        self.broker.emit_structured(
+            tenant_id,
+            "GATEPASS_APPROVED",
+            space_id=rec.get("destination_space_id"),
+            payload={"pass_id": pass_id, "gate_id": rec["gate_id"], "status": "approved"},
+        )
+        return copy.deepcopy(rec)
+
+    def revoke_gatepass(self, tenant_id: str, role: str, pass_id: str, reason: str = "Revoked by host") -> Dict[str, Any]:
+        if role not in ("CENTRAL_ADMIN", "FACILITY_MANAGER"):
+            raise PermissionDeniedError(f"Role '{role}' cannot revoke gatepasses.")
+        rec = self.store.get_by_tenant(self.store.gatepasses, tenant_id, pass_id)
+        was_checked_in = rec["status"] == "checked_in"
+        rec["status"] = "revoked"
+        rec["revoked_reason"] = reason
+        rec["revoked_at"] = iso_now()
+        if was_checked_in:
+            self._adjust_zero_pii_counts(tenant_id, rec["gate_id"], rec.get("parking_bay_id"), delta=-1)
+        self.broker.emit_structured(
+            tenant_id,
+            "GATEPASS_REVOKED",
+            space_id=rec.get("destination_space_id"),
+            payload={"pass_id": pass_id, "status": "revoked"},
+        )
+        return copy.deepcopy(rec)
+
+    def _adjust_zero_pii_counts(
+        self,
+        tenant_id: str,
+        gate_id: str,
+        parking_bay_id: Optional[str],
+        delta: int,
+    ) -> List[Dict[str, Any]]:
+        tel = self._ensure_telemetry(tenant_id)
+        alerts: List[Dict[str, Any]] = []
+        gate = tel["gates"].setdefault(
+            gate_id,
+            {"gate_id": gate_id, "label": gate_id, "active_visitor_count": 0, "gate_capacity": 25, "updated_at": iso_now()},
+        )
+        gate["active_visitor_count"] = max(0, int(gate["active_visitor_count"]) + delta)
+        gate["updated_at"] = iso_now()
+        validate_zero_pii(gate)
+
+        if gate["gate_capacity"] > 0 and (gate["active_visitor_count"] / gate["gate_capacity"]) >= 0.9:
+            alert = {
+                "alert_type": "GATE_CAPACITY_ALERT",
+                "gate_id": gate_id,
+                "active_visitor_count": gate["active_visitor_count"],
+                "gate_capacity": gate["gate_capacity"],
+                "utilization_pct": round(gate["active_visitor_count"] / gate["gate_capacity"] * 100.0, 1),
+            }
+            alerts.append(alert)
+            self.broker.emit_structured(tenant_id, "GATE_CAPACITY_ALERT", payload=alert)
+
+        if parking_bay_id:
+            bay = tel["parking_bays"].setdefault(
+                parking_bay_id,
+                {"bay_id": parking_bay_id, "label": parking_bay_id, "occupied_slots": 0, "total_slots": 20, "updated_at": iso_now()},
+            )
+            bay["occupied_slots"] = max(0, int(bay["occupied_slots"]) + delta)
+            bay["updated_at"] = iso_now()
+            validate_zero_pii(bay)
+            if bay["total_slots"] > 0 and (bay["occupied_slots"] / bay["total_slots"]) >= 0.9:
+                p_alert = {
+                    "alert_type": "PARKING_CAPACITY_ALERT",
+                    "bay_id": parking_bay_id,
+                    "occupied_slots": bay["occupied_slots"],
+                    "total_slots": bay["total_slots"],
+                    "utilization_pct": round(bay["occupied_slots"] / bay["total_slots"] * 100.0, 1),
+                }
+                alerts.append(p_alert)
+                self.broker.emit_structured(tenant_id, "PARKING_CAPACITY_ALERT", payload=p_alert)
+        return alerts
+
+    def scan_gatepass(
+        self,
+        tenant_id: str,
+        qr_token_or_pass_id: str,
+        action: str = "CHECK_IN",
+        now_override: Optional[datetime] = None,
+    ) -> Dict[str, Any]:
+        self.store._assert_tenant(tenant_id)
+        raw = qr_token_or_pass_id.strip()
+        if raw.startswith("OSGP1|"):
+            parts = raw.split("|")
+            if len(parts) != 4:
+                raise ValueError("Malformed QR gatepass token.")
+            _, pass_id, tok_tenant, sig = parts
+            if tok_tenant != tenant_id:
+                raise TenantIsolationError("Gatepass belongs to a different organization.")
+            expected = self._sign_pass(pass_id, tenant_id)
+            if not hmac.compare_digest(sig, expected):
+                raise PermissionDeniedError("Invalid gatepass cryptographic signature.")
+        else:
+            pass_id = raw
+
+        rec = self.store.get_by_tenant(self.store.gatepasses, tenant_id, pass_id)
+        now = now_override or utc_now()
+        valid_until = datetime.fromisoformat(rec["valid_until"].replace("Z", "+00:00"))
+        if valid_until.tzinfo is None:
+            valid_until = valid_until.replace(tzinfo=timezone.utc)
+
+        act = action.strip().upper()
+        if act == "CHECK_IN":
+            if rec["status"] in ("revoked", "checked_out", "expired"):
+                raise ValueError(f"Gatepass '{pass_id}' cannot check in from state '{rec['status']}'.")
+            if now > valid_until:
+                rec["status"] = "expired"
+                self.broker.emit_structured(
+                    tenant_id,
+                    "GATEPASS_EXPIRED",
+                    space_id=rec.get("destination_space_id"),
+                    payload={"pass_id": pass_id, "gate_id": rec["gate_id"]},
+                )
+                return {"accepted": False, "reason": "Gatepass has expired.", "gatepass": copy.deepcopy(rec), "alerts": []}
+            if rec["status"] != "approved":
+                raise ValueError(f"Gatepass '{pass_id}' must be approved before check-in (current: '{rec['status']}').")
+            rec["status"] = "checked_in"
+            rec["checked_in_at"] = now.isoformat()
+            alerts = self._adjust_zero_pii_counts(tenant_id, rec["gate_id"], rec.get("parking_bay_id"), delta=1)
+        elif act == "CHECK_OUT":
+            if rec["status"] != "checked_in":
+                raise ValueError(f"Gatepass '{pass_id}' is not currently checked in (current: '{rec['status']}').")
+            rec["status"] = "checked_out"
+            rec["checked_out_at"] = now.isoformat()
+            alerts = self._adjust_zero_pii_counts(tenant_id, rec["gate_id"], rec.get("parking_bay_id"), delta=-1)
+        else:
+            raise ValueError("action must be CHECK_IN or CHECK_OUT.")
+
+        # Emit strictly zero-PII scan event
+        self.broker.emit_structured(
+            tenant_id,
+            "GATEPASS_SCANNED",
+            space_id=rec.get("destination_space_id"),
+            payload={
+                "pass_id": pass_id,
+                "pass_type": rec["pass_type"],
+                "action": act,
+                "status": rec["status"],
+                "gate_id": rec["gate_id"],
+            },
+        )
+        return {
+            "accepted": True,
+            "action": act,
+            "gatepass": copy.deepcopy(rec),
+            "alerts": alerts,
+            "telemetry": copy.deepcopy(self._ensure_telemetry(tenant_id)),
+        }
+
+    def render_gatepass_qr_png(self, tenant_id: str, pass_id: str) -> bytes:
+        rec = self.store.get_by_tenant(self.store.gatepasses, tenant_id, pass_id)
+        return render_qr_png_bytes(rec["qr_token"], scale=6, border=4)
+
+    def list_gatepasses(self, tenant_id: str) -> Dict[str, Any]:
+        passes = self.store.list_by_tenant(self.store.gatepasses, tenant_id)
+        now = utc_now()
+        for p in passes:
+            if p["status"] in ("requested", "approved"):
+                vu = datetime.fromisoformat(p["valid_until"].replace("Z", "+00:00"))
+                if vu.tzinfo is None:
+                    vu = vu.replace(tzinfo=timezone.utc)
+                if now > vu:
+                    p["status"] = "expired"
+                    self.store.gatepasses[p["pass_id"]]["status"] = "expired"
+        return {
+            "tenant_id": tenant_id,
+            "gatepasses": sorted(passes, key=lambda x: x["created_at"], reverse=True),
+            "telemetry": copy.deepcopy(self._ensure_telemetry(tenant_id)),
+        }
+
+    def update_gate_parking_telemetry(
+        self,
+        tenant_id: str,
+        payload: Dict[str, Any],
+    ) -> Dict[str, Any]:
+        self.store._assert_tenant(tenant_id)
+        validate_zero_pii(payload)
+        tel = self._ensure_telemetry(tenant_id)
+        alerts: List[Dict[str, Any]] = []
+
+        if "gate_id" in payload:
+            gid = str(payload["gate_id"]).upper()
+            gate = tel["gates"].setdefault(
+                gid, {"gate_id": gid, "label": gid, "active_visitor_count": 0, "gate_capacity": 25}
+            )
+            if "active_visitor_count" in payload:
+                gate["active_visitor_count"] = max(0, int(payload["active_visitor_count"]))
+            if "gate_capacity" in payload:
+                gate["gate_capacity"] = max(1, int(payload["gate_capacity"]))
+            gate["updated_at"] = iso_now()
+            if gate["active_visitor_count"] / gate["gate_capacity"] >= 0.9:
+                al = {
+                    "alert_type": "GATE_CAPACITY_ALERT",
+                    "gate_id": gid,
+                    "active_visitor_count": gate["active_visitor_count"],
+                    "gate_capacity": gate["gate_capacity"],
+                }
+                alerts.append(al)
+                self.broker.emit_structured(tenant_id, "GATE_CAPACITY_ALERT", payload=al)
+
+        if "bay_id" in payload:
+            bid = str(payload["bay_id"]).upper()
+            bay = tel["parking_bays"].setdefault(
+                bid, {"bay_id": bid, "label": bid, "occupied_slots": 0, "total_slots": 20}
+            )
+            if "occupied_slots" in payload:
+                bay["occupied_slots"] = max(0, int(payload["occupied_slots"]))
+            if "total_slots" in payload:
+                bay["total_slots"] = max(1, int(payload["total_slots"]))
+            bay["updated_at"] = iso_now()
+            if bay["occupied_slots"] / bay["total_slots"] >= 0.9:
+                al = {
+                    "alert_type": "PARKING_CAPACITY_ALERT",
+                    "bay_id": bid,
+                    "occupied_slots": bay["occupied_slots"],
+                    "total_slots": bay["total_slots"],
+                }
+                alerts.append(al)
+                self.broker.emit_structured(tenant_id, "PARKING_CAPACITY_ALERT", payload=al)
+
+        return {"tenant_id": tenant_id, "telemetry": copy.deepcopy(tel), "alerts": alerts}
+
+
+# ==============================================================================
+# UPGRADE 3: SLA Escalation Engine & Shift/Roster Awareness
+# ==============================================================================
+
+DEFAULT_SLA_TIMERS_MINS: Dict[str, int] = {
+    "icu_biomed_fault": 15,
+    "high_rise_elevator_outage": 20,
+    "classroom_ac_fault": 240,
+    "sterilization_turnover": 30,
+    "security_gate_fault": 30,
+    "critical": 15,
+    "high": 45,
+    "medium": 240,
+    "low": 720,
+}
+
+
+class SLAEscalationAndShiftEngine:
+    """
+    Vertical/priority SLA timers, shift/roster on-duty resolution,
+    and SLA breach watchdog with immutable audit logging and SSE escalation pushes.
+    """
+
+    def __init__(self, store: OmniSpaceStore, broker: RealtimeEventBroker) -> None:
+        self.store = store
+        self.broker = broker
+
+    def _ensure_sla_policy(self, tenant_id: str) -> Dict[str, Any]:
+        self.store._assert_tenant(tenant_id)
+        pol = self.store.sla_policies.get(tenant_id)
+        if not pol or "timers_minutes" not in pol:
+            timers = copy.deepcopy(DEFAULT_SLA_TIMERS_MINS)
+            if pol and isinstance(pol.get("sla_mins_by_priority"), dict):
+                for k, v in pol["sla_mins_by_priority"].items():
+                    timers[str(k).strip().lower()] = int(v)
+            self.store.sla_policies[tenant_id] = {
+                "tenant_id": tenant_id,
+                "timers_minutes": timers,
+                "updated_at": iso_now(),
+            }
+        return self.store.sla_policies[tenant_id]
+
+    def _ensure_roster(self, tenant_id: str) -> List[Dict[str, Any]]:
+        self.store._assert_tenant(tenant_id)
+        if tenant_id not in self.store.shift_rosters:
+            self.store.shift_rosters[tenant_id] = [
+                {
+                    "shift_id": f"sh-{tenant_id[:4]}-day-sup",
+                    "tenant_id": tenant_id,
+                    "person_name": "Shift Supervisor (Day Operations)",
+                    "role_title": "On-Duty Operations Supervisor",
+                    "department": "Facilities & Engineering",
+                    "start_hour": 6,
+                    "end_hour": 18,
+                    "is_supervisor": True,
+                    "escalation_tier": 1,
+                    "active": True,
+                },
+                {
+                    "shift_id": f"sh-{tenant_id[:4]}-night-sup",
+                    "tenant_id": tenant_id,
+                    "person_name": "Shift Supervisor (Night Operations)",
+                    "role_title": "On-Duty Night Supervisor",
+                    "department": "Facilities & Engineering",
+                    "start_hour": 18,
+                    "end_hour": 6,
+                    "is_supervisor": True,
+                    "escalation_tier": 1,
+                    "active": True,
+                },
+                {
+                    "shift_id": f"sh-{tenant_id[:4]}-chief-esc",
+                    "tenant_id": tenant_id,
+                    "person_name": "Chief Operations Director",
+                    "role_title": "Tier-2 Escalation Authority",
+                    "department": "Executive Operations",
+                    "start_hour": 0,
+                    "end_hour": 24,
+                    "is_supervisor": True,
+                    "escalation_tier": 2,
+                    "active": True,
+                },
+            ]
+        return self.store.shift_rosters[tenant_id]
+
+    def get_sla_policy(self, tenant_id: str) -> Dict[str, Any]:
+        return copy.deepcopy(self._ensure_sla_policy(tenant_id))
+
+    def update_sla_policy(self, tenant_id: str, role: str, timers_minutes: Dict[str, int]) -> Dict[str, Any]:
+        if role not in ("CENTRAL_ADMIN", "FACILITY_MANAGER"):
+            raise PermissionDeniedError(f"Role '{role}' cannot modify SLA policies.")
+        pol = self._ensure_sla_policy(tenant_id)
+        for k, v in timers_minutes.items():
+            pol["timers_minutes"][str(k).strip().lower()] = max(1, int(v))
+        pol["updated_at"] = iso_now()
+        return copy.deepcopy(pol)
+
+    def add_shift(
+        self,
+        tenant_id: str,
+        role: str,
+        person_name: str,
+        role_title: str,
+        department: str = "Operations",
+        start_hour: int = 8,
+        end_hour: int = 16,
+        is_supervisor: bool = False,
+        escalation_tier: int = 1,
+    ) -> Dict[str, Any]:
+        if role not in ("CENTRAL_ADMIN", "FACILITY_MANAGER"):
+            raise PermissionDeniedError(f"Role '{role}' cannot manage shift rosters.")
+        roster = self._ensure_roster(tenant_id)
+        shift = {
+            "shift_id": f"sh-{uuid.uuid4().hex[:8]}",
+            "tenant_id": tenant_id,
+            "person_name": person_name.strip(),
+            "role_title": role_title.strip(),
+            "department": department.strip(),
+            "start_hour": int(start_hour) % 24,
+            "end_hour": 24 if int(end_hour) == 24 else int(end_hour) % 24,
+            "is_supervisor": bool(is_supervisor),
+            "escalation_tier": max(1, int(escalation_tier)),
+            "active": True,
+        }
+        roster.append(shift)
+        return copy.deepcopy(shift)
+
+    @staticmethod
+    def _is_hour_in_shift(hour: int, start_hour: int, end_hour: int) -> bool:
+        if start_hour == 0 and end_hour == 24:
+            return True
+        if start_hour == end_hour:
+            return True
+        if start_hour < end_hour:
+            return start_hour <= hour < end_hour
+        # Overnight wrap-around (e.g. 18 -> 6)
+        return hour >= start_hour or hour < end_hour
+
+    def get_on_duty_roster(self, tenant_id: str, at_time: Optional[datetime] = None) -> Dict[str, Any]:
+        roster = self._ensure_roster(tenant_id)
+        now = at_time or utc_now()
+        hr = now.hour
+        on_duty = [
+            copy.deepcopy(s) for s in roster
+            if s.get("active", True) and self._is_hour_in_shift(hr, int(s["start_hour"]), int(s["end_hour"]))
+        ]
+        supervisors = sorted(
+            [s for s in on_duty if s.get("is_supervisor")],
+            key=lambda x: x.get("escalation_tier", 1),
+        )
+        return {
+            "tenant_id": tenant_id,
+            "evaluated_at": now.isoformat(),
+            "evaluated_hour_utc": hr,
+            "on_duty_staff": on_duty,
+            "primary_supervisor": supervisors[0] if supervisors else None,
+            "escalation_chain": supervisors,
+            "all_shifts": copy.deepcopy(roster),
+        }
+
+    def resolve_sla_minutes(self, tenant_id: str, category: str = "", priority: str = "medium") -> int:
+        pol = self._ensure_sla_policy(tenant_id)["timers_minutes"]
+        cat_key = category.strip().lower().replace(" ", "_").replace("-", "_")
+        if cat_key and cat_key in pol:
+            return int(pol[cat_key])
+        prio_key = priority.strip().lower()
+        return int(pol.get(prio_key, 240))
+
+    def attach_sla_to_work_order(
+        self,
+        tenant_id: str,
+        ticket_id: str,
+        category: str = "",
+        priority: str = "medium",
+        custom_sla_minutes: Optional[int] = None,
+        created_at_override: Optional[datetime] = None,
+    ) -> Dict[str, Any]:
+        wo = self.store.get_by_tenant(self.store.work_orders, tenant_id, ticket_id)
+        mins = int(custom_sla_minutes) if custom_sla_minutes is not None else self.resolve_sla_minutes(tenant_id, category, priority)
+        base_time = created_at_override or utc_now()
+        due_at = base_time + timedelta(minutes=mins)
+        wo["sla_category"] = category or priority
+        wo["priority"] = priority.upper()
+        wo["sla_minutes"] = mins
+        wo["sla_due_at"] = due_at.isoformat()
+        wo["sla_status"] = "ON_TRACK"
+        wo["escalation_level"] = 0
+        wo["acknowledged_at"] = None
+        wo["escalated_to"] = None
+        return copy.deepcopy(wo)
+
+    def acknowledge_work_order(self, tenant_id: str, role: str, ticket_id: str, actor_name: str = "On-Duty Staff") -> Dict[str, Any]:
+        wo = self.store.get_by_tenant(self.store.work_orders, tenant_id, ticket_id)
+        wo["acknowledged_at"] = iso_now()
+        wo["acknowledged_by"] = actor_name
+        if wo.get("sla_status") == "ON_TRACK":
+            wo["sla_status"] = "ACKNOWLEDGED"
+        self.broker.emit_structured(
+            tenant_id,
+            "WORK_ORDER_ACKNOWLEDGED",
+            space_id=wo.get("space_id"),
+            payload={"ticket_id": ticket_id, "acknowledged_by": actor_name, "role": role},
+        )
+        return copy.deepcopy(wo)
+
+    def run_sla_watchdog(
+        self,
+        tenant_id: str,
+        now_override: Optional[datetime] = None,
+    ) -> Dict[str, Any]:
+        self.store._assert_tenant(tenant_id)
+        now = now_override or utc_now()
+        duty = self.get_on_duty_roster(tenant_id, at_time=now)
+        chain = duty["escalation_chain"]
+        escalated: List[Dict[str, Any]] = []
+
+        for wo in self.store.work_orders.values():
+            if wo.get("tenant_id") != tenant_id:
+                continue
+            if wo.get("status") not in ("OPEN", "IN_PROGRESS"):
+                continue
+            due_iso = wo.get("sla_due_at")
+            if not due_iso:
+                continue
+            due_dt = datetime.fromisoformat(due_iso.replace("Z", "+00:00"))
+            if due_dt.tzinfo is None:
+                due_dt = due_dt.replace(tzinfo=timezone.utc)
+
+            if now > due_dt and not wo.get("acknowledged_at"):
+                next_level = int(wo.get("escalation_level", 0)) + 1
+                target = chain[min(next_level - 1, len(chain) - 1)] if chain else {
+                    "person_name": "Default Operations Escalation",
+                    "role_title": "Supervisor",
+                    "shift_id": "default",
+                }
+                wo["escalation_level"] = next_level
+                wo["sla_status"] = "BREACHED_ESCALATED"
+                wo["escalated_to"] = target["person_name"]
+                wo["last_escalated_at"] = now.isoformat()
+
+                audit_entry = {
+                    "audit_id": f"sla-{uuid.uuid4().hex[:8]}",
+                    "tenant_id": tenant_id,
+                    "ticket_id": wo["ticket_id"],
+                    "space_id": wo.get("space_id"),
+                    "sla_category": wo.get("sla_category", "general"),
+                    "sla_minutes": wo.get("sla_minutes"),
+                    "escalation_level": next_level,
+                    "escalated_to": target["person_name"],
+                    "escalated_role": target.get("role_title", "Supervisor"),
+                    "shift_id": target.get("shift_id"),
+                    "breached_by_mins": round((now - due_dt).total_seconds() / 60.0, 1),
+                    "timestamp": now.isoformat(),
+                    "immutable": True,
+                }
+                self.store.sla_audit_log.insert(0, audit_entry)
+                escalated.append(audit_entry)
+
+                self.broker.emit_structured(
+                    tenant_id,
+                    "SLA_ESCALATION_ALERT",
+                    space_id=wo.get("space_id"),
+                    payload={
+                        "ticket_id": wo["ticket_id"],
+                        "sla_category": wo.get("sla_category"),
+                        "escalation_level": next_level,
+                        "escalated_to": target["person_name"],
+                        "breached_by_mins": audit_entry["breached_by_mins"],
+                    },
+                )
+
+        return {
+            "tenant_id": tenant_id,
+            "checked_at": now.isoformat(),
+            "escalated_count": len(escalated),
+            "escalations": escalated,
+            "on_duty_supervisor": duty["primary_supervisor"],
+            "audit_log": [a for a in self.store.sla_audit_log if a["tenant_id"] == tenant_id][:25],
+        }
+
+
+# ==============================================================================
+# UPGRADE 4: Zone-Level Energy, Carbon & Sustainability Telemetry
+# ==============================================================================
+
+DEFAULT_GRID_EMISSION_FACTOR_KG_PER_KWH = 0.716  # India CEA weighted average kg CO2 / kWh
+
+
+class SustainabilityTelemetryEngine:
+    """
+    Computes and stores zone/floor/building energy savings, peak load shaved,
+    and CO2 avoided while strictly honoring hard BMS locks.
+    """
+
+    def __init__(
+        self,
+        store: OmniSpaceStore,
+        vertical_engine: VerticalBlueprintEngine,
+        broker: RealtimeEventBroker,
+    ) -> None:
+        self.store = store
+        self.vertical_engine = vertical_engine
+        self.broker = broker
+
+    def _is_hard_locked(self, tenant_id: str, space: Dict[str, Any]) -> bool:
+        locked_types = self.vertical_engine.get_hard_bms_locked_types(tenant_id) | HARD_EXCLUDED_SPACE_TYPES
+        return bool(space.get("bms_exclusion_zone")) or str(space.get("type", "")).lower() in locked_types
+
+    def record_zone_savings(
+        self,
+        tenant_id: str,
+        role: str,
+        space_id: str,
+        idle_hours: float = 1.0,
+        hvac_kw: float = 3.2,
+        lighting_kw: float = 0.6,
+        grid_emission_factor: Optional[float] = None,
+    ) -> Dict[str, Any]:
+        if role not in ("CENTRAL_ADMIN", "FACILITY_MANAGER"):
+            raise PermissionDeniedError(f"Role '{role}' cannot execute BMS sustainability actions.")
+        sp = self.store.get_by_tenant(self.store.spaces, tenant_id, space_id)
+        if self._is_hard_locked(tenant_id, sp):
+            raise BMSExclusionViolationError(
+                f"HARD BMS LOCK: Space '{sp['code']}' ({sp['type']}) is a protected critical zone and can NEVER be throttled."
+            )
+
+        ef = float(grid_emission_factor) if grid_emission_factor is not None else DEFAULT_GRID_EMISSION_FACTOR_KG_PER_KWH
+        hrs = max(0.1, float(idle_hours))
+        peak_kw = round(max(0.0, float(hvac_kw)) + max(0.0, float(lighting_kw)), 3)
+        kwh_saved = round(peak_kw * hrs, 3)
+        co2_avoided_kg = round(kwh_saved * ef, 3)
+
+        entry = {
+            "log_id": f"esg-{uuid.uuid4().hex[:8]}",
+            "tenant_id": tenant_id,
+            "building_id": sp.get("building_id"),
+            "floor_id": sp.get("floor_id"),
+            "zone_id": sp.get("zone_id"),
+            "space_id": space_id,
+            "space_code": sp.get("code"),
+            "idle_hours": hrs,
+            "kwh_saved": kwh_saved,
+            "peak_load_shaved_kw": peak_kw,
+            "co2_avoided_kg": co2_avoided_kg,
+            "grid_emission_factor": ef,
+            "timestamp": iso_now(),
+        }
+        self.store.sustainability_logs.insert(0, entry)
+        self.broker.emit_structured(
+            tenant_id,
+            "SUSTAINABILITY_SAVINGS_LOGGED",
+            space_id=space_id,
+            payload={
+                "space_code": sp.get("code"),
+                "kwh_saved": kwh_saved,
+                "peak_load_shaved_kw": peak_kw,
+                "co2_avoided_kg": co2_avoided_kg,
+            },
+        )
+        return copy.deepcopy(entry)
+
+    def get_sustainability_dashboard(
+        self,
+        tenant_id: str,
+        grid_emission_factor: Optional[float] = None,
+    ) -> Dict[str, Any]:
+        self.store._assert_tenant(tenant_id)
+        ef = float(grid_emission_factor) if grid_emission_factor is not None else DEFAULT_GRID_EMISSION_FACTOR_KG_PER_KWH
+        spaces = self.store.get_enriched_spaces(tenant_id)
+        logs = [l for l in self.store.sustainability_logs if l.get("tenant_id") == tenant_id]
+
+        zone_summary: Dict[str, Dict[str, Any]] = {}
+        building_summary: Dict[str, Dict[str, Any]] = {}
+        locked_spaces: List[Dict[str, Any]] = []
+        live_throttleable_kw = 0.0
+
+        for sp in spaces:
+            locked = self._is_hard_locked(tenant_id, sp)
+            zid = sp.get("zone_id") or "zone-default"
+            bid = sp.get("building_id") or "bldg-default"
+            z_entry = zone_summary.setdefault(zid, {
+                "zone_id": zid,
+                "zone_name": sp.get("zone_name") or zid,
+                "building_id": bid,
+                "floor_id": sp.get("floor_id"),
+                "kwh_saved": 0.0,
+                "peak_load_shaved_kw": 0.0,
+                "co2_avoided_kg": 0.0,
+                "locked_critical_spaces": 0,
+                "eligible_idle_spaces": 0,
+            })
+            b_entry = building_summary.setdefault(bid, {
+                "building_id": bid,
+                "building_name": sp.get("building_name") or bid,
+                "kwh_saved": 0.0,
+                "peak_load_shaved_kw": 0.0,
+                "co2_avoided_kg": 0.0,
+            })
+
+            if locked:
+                z_entry["locked_critical_spaces"] += 1
+                locked_spaces.append({"space_id": sp["space_id"], "code": sp["code"], "type": sp["type"]})
+            elif not sp.get("is_occupied"):
+                z_entry["eligible_idle_spaces"] += 1
+                est_kw = 3.8
+                live_throttleable_kw += est_kw
+                # Baseline 1-hour idle projection if no manual log yet
+                z_entry["peak_load_shaved_kw"] = round(z_entry["peak_load_shaved_kw"] + est_kw, 2)
+
+        total_kwh = 0.0
+        total_co2 = 0.0
+        total_peak_logged = 0.0
+        for l in logs:
+            kwh = float(l.get("kwh_saved", 0.0))
+            co2 = float(l.get("co2_avoided_kg", 0.0))
+            pk = float(l.get("peak_load_shaved_kw", 0.0))
+            total_kwh += kwh
+            total_co2 += co2
+            total_peak_logged += pk
+            zid = l.get("zone_id")
+            bid = l.get("building_id")
+            if zid in zone_summary:
+                zone_summary[zid]["kwh_saved"] = round(zone_summary[zid]["kwh_saved"] + kwh, 2)
+                zone_summary[zid]["co2_avoided_kg"] = round(zone_summary[zid]["co2_avoided_kg"] + co2, 2)
+            if bid in building_summary:
+                building_summary[bid]["kwh_saved"] = round(building_summary[bid]["kwh_saved"] + kwh, 2)
+                building_summary[bid]["peak_load_shaved_kw"] = round(building_summary[bid]["peak_load_shaved_kw"] + pk, 2)
+                building_summary[bid]["co2_avoided_kg"] = round(building_summary[bid]["co2_avoided_kg"] + co2, 2)
+
+        # Include live projected daily savings from eligible idle rooms
+        projected_daily_kwh = round(live_throttleable_kw * 2.5, 2)
+        projected_daily_co2 = round(projected_daily_kwh * ef, 2)
+
+        return {
+            "tenant_id": tenant_id,
+            "grid_emission_factor_kg_per_kwh": ef,
+            "totals": {
+                "logged_kwh_saved": round(total_kwh, 2),
+                "logged_co2_avoided_kg": round(total_co2, 2),
+                "live_throttleable_peak_kw": round(live_throttleable_kw, 2),
+                "projected_daily_kwh_saved": projected_daily_kwh,
+                "projected_daily_co2_avoided_kg": projected_daily_co2,
+                "estimated_monthly_cost_saved_inr": round((total_kwh + projected_daily_kwh * 22) * 9.5, 2),
+            },
+            "hard_locked_critical_zones": locked_spaces,
+            "by_zone": list(zone_summary.values()),
+            "by_building": list(building_summary.values()),
+            "recent_logs": copy.deepcopy(logs[:20]),
+        }
+
+
+# ==============================================================================
+# UPGRADE 5: Offline-First PWA & Room Kiosk Action Engine
+# ==============================================================================
+
+class KioskActionEngine:
+    """
+    Powers /kiosk/{tenant_id}/{space_id} with live zero-PII room status,
+    one-tap QR check-in / fault reporting, and idempotent offline queue replay.
+    """
+
+    def __init__(
+        self,
+        store: OmniSpaceStore,
+        telemetry_engine: TelemetryAndGhostRoomEngine,
+        asset_wo_engine: AssetAndWorkOrderEngine,
+        vertical_engine: VerticalBlueprintEngine,
+        sla_engine: SLAEscalationAndShiftEngine,
+        broker: RealtimeEventBroker,
+    ) -> None:
+        self.store = store
+        self.telemetry_engine = telemetry_engine
+        self.asset_wo_engine = asset_wo_engine
+        self.vertical_engine = vertical_engine
+        self.sla_engine = sla_engine
+        self.broker = broker
+
+    def get_kiosk_status(self, tenant_id: str, space_id: str) -> Dict[str, Any]:
+        self.store._assert_tenant(tenant_id)
+        sp = next((s for s in self.store.get_enriched_spaces(tenant_id) if s["space_id"] == space_id), None)
+        if not sp:
+            raise TenantIsolationError(f"Space '{space_id}' not found in tenant '{tenant_id}'.")
+
+        vprofile = self.vertical_engine.get_vertical_profile(tenant_id)
+        room_schedules = sorted(
+            [
+                sc for sc in self.store.schedules.values()
+                if sc.get("tenant_id") == tenant_id and sc.get("space_id") == space_id and sc.get("status") == "ACTIVE"
+            ],
+            key=lambda x: x.get("start_time", ""),
+        )
+        open_wos = [
+            {
+                "ticket_id": w["ticket_id"],
+                "description": redact_phi_text(w.get("description", "")) if vprofile["vertical_id"] == "healthcare" else w.get("description", ""),
+                "status": w["status"],
+                "sla_status": w.get("sla_status", "ON_TRACK"),
+                "sla_due_at": w.get("sla_due_at"),
+            }
+            for w in self.store.work_orders.values()
+            if w.get("tenant_id") == tenant_id and w.get("space_id") == space_id and w.get("status") in ("OPEN", "IN_PROGRESS")
+        ]
+        qr_info = self.telemetry_engine.generate_qr_token(tenant_id, space_id)
+
+        bp = vprofile.get("blueprint", vprofile)
+        return {
+            "tenant_id": tenant_id,
+            "vertical_id": vprofile["vertical_id"],
+            "vertical_display_name": bp.get("display_name", vprofile["vertical_id"]),
+            "terminology": bp.get("terminology", {}),
+            "space": sp,
+            "current_booking": room_schedules[0] if room_schedules else None,
+            "next_booking": room_schedules[1] if len(room_schedules) > 1 else None,
+            "open_work_orders": open_wos,
+            "qr_token": qr_info["rotating_qr_token"],
+            "stream_url": f"/api/v1/stream/{tenant_id}",
+            "timestamp": iso_now(),
+        }
+
+    def execute_kiosk_action(
+        self,
+        tenant_id: str,
+        space_id: str,
+        action_type: str,
+        idempotency_key: str,
+        payload: Optional[Dict[str, Any]] = None,
+        client_timestamp: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        self.store._assert_tenant(tenant_id)
+        self.store.get_by_tenant(self.store.spaces, tenant_id, space_id)
+        ikey = idempotency_key.strip()
+        if not ikey:
+            raise ValueError("idempotency_key is required for kiosk actions.")
+
+        tenant_syncs = self.store.kiosk_sync_ids.setdefault(tenant_id, {})
+        if ikey in tenant_syncs:
+            return {
+                "deduplicated": True,
+                "idempotency_key": ikey,
+                "result": copy.deepcopy(tenant_syncs[ikey]),
+            }
+
+        act = action_type.strip().upper()
+        data = dict(payload or {})
+        vprofile = self.vertical_engine.get_vertical_profile(tenant_id)
+
+        if act == "QR_CHECK_IN":
+            res = self.telemetry_engine.qr_action(tenant_id, "INSTRUCTOR", space_id, "CHECK_IN")
+        elif act == "EARLY_RELEASE":
+            res = self.telemetry_engine.qr_action(
+                tenant_id, "INSTRUCTOR", space_id, "EARLY_RELEASE",
+                reason_code=str(data.get("reason_code", "FINISHED_EARLY")),
+            )
+        elif act == "REPORT_FAULT":
+            desc = str(data.get("description", "Kiosk one-tap fault report")).strip()
+            if vprofile["vertical_id"] == "healthcare":
+                desc = redact_phi_text(desc)
+            wo = self.asset_wo_engine.create_work_order(
+                tenant_id, "FACILITY_MANAGER", space_id, desc, source="ROOM_KIOSK"
+            )
+            cat = str(data.get("sla_category", "classroom_ac_fault"))
+            prio = str(data.get("priority", "HIGH"))
+            wo = self.sla_engine.attach_sla_to_work_order(tenant_id, wo["ticket_id"], category=cat, priority=prio)
+            res = {"work_order": wo}
+        elif act == "TURNOVER_COMPLETE":
+            live = self.store.space_live_state.setdefault(space_id, {"space_id": space_id, "tenant_id": tenant_id})
+            live["is_occupied"] = False
+            live["ghost_candidate"] = False
+            live["state_source"] = "KIOSK_TURNOVER"
+            live["last_telemetry_at"] = iso_now()
+            self.broker.emit_structured(
+                tenant_id,
+                "ROOM_TURNOVER_COMPLETE",
+                space_id=space_id,
+                payload={"space_id": space_id, "status": "READY"},
+            )
+            res = {"space_id": space_id, "turnover_status": "READY"}
+        else:
+            raise ValueError(f"Unsupported kiosk action_type '{action_type}'.")
+
+        stored = {
+            "idempotency_key": ikey,
+            "action_type": act,
+            "space_id": space_id,
+            "client_timestamp": client_timestamp or iso_now(),
+            "synced_at": iso_now(),
+            "outcome": res,
+        }
+        tenant_syncs[ikey] = stored
+        return {"deduplicated": False, "idempotency_key": ikey, "result": copy.deepcopy(stored)}
+
+    def sync_offline_queue(
+        self,
+        tenant_id: str,
+        space_id: str,
+        actions: List[Dict[str, Any]],
+    ) -> Dict[str, Any]:
+        # Sort chronologically by client_timestamp if provided
+        ordered = sorted(actions, key=lambda x: str(x.get("client_timestamp", "")))
+        results = []
+        processed = 0
+        deduplicated = 0
+        for item in ordered:
+            r = self.execute_kiosk_action(
+                tenant_id=tenant_id,
+                space_id=space_id,
+                action_type=str(item.get("action_type", "")),
+                idempotency_key=str(item.get("idempotency_key", "")),
+                payload=item.get("payload"),
+                client_timestamp=item.get("client_timestamp"),
+            )
+            if r["deduplicated"]:
+                deduplicated += 1
+            else:
+                processed += 1
+            results.append(r)
+        return {
+            "tenant_id": tenant_id,
+            "space_id": space_id,
+            "processed_count": processed,
+            "deduplicated_count": deduplicated,
+            "results": results,
+        }

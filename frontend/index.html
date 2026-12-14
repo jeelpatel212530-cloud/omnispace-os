@@ -4,6 +4,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>OmniSpace — Institutional Operating System & AI Space Optimization</title>
+  <link rel="manifest" href="/manifest.json" />
+  <meta name="theme-color" content="#0ea5e9" />
   <link rel="stylesheet" href="/static/styles.css?v=14" />
 </head>
 <body>
@@ -53,8 +55,10 @@
       </label>
       <div class="ctrl">
         <span>Persistence</span>
-        <div style="display:flex;gap:6px;align-items:center">
+        <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
           <span id="dbBadge" class="badge HEALTHY">DB: Loading...</span>
+          <span id="verticalActiveBadge" class="badge OCCUPIED">Vertical: Academic</span>
+          <span id="sseLiveBadge" class="badge WARNING">Live SSE: Connecting...</span>
           <button id="btnResetDemo" class="btn" style="padding:5px 8px;font-size:0.74rem" title="Reset persisted demo state">Reset</button>
           <button id="btnOpenE2E" class="btn primary" style="padding:5px 10px;font-size:0.74rem" title="Open Codex-style 6-Phase E2E Test Runner">Run E2E Suite</button>
           <button id="btnOpenPersonalControl" class="btn personal-ctrl-btn hidden" type="button" title="Open your dedicated Personal Admin Control Console">Personal Admin Control</button>
@@ -110,8 +114,13 @@
       <span class="tab-num" style="background:#7c3aed;color:#fff">3D AI</span>
       <span class="tab-text"><strong>Campus &amp; Spatial AI</strong><small>CoE, 3D Twin &amp; 7B</small></span>
     </button>
+    <button class="tab" data-tab="tab-vertical-ops">
+      <span class="tab-num" style="background:#059669;color:#fff">OPS</span>
+      <span class="tab-text"><strong>Vertical &amp; Ops</strong><small>Gatepass, SLA &amp; ESG</small></span>
+    </button>
   </nav>
 
+  <div id="highRiseRefugeBanner" class="hidden" style="background:#7f1d1d;color:#fef2f2;border-bottom:2px solid #ef4444;padding:10px 20px;font-size:0.84rem;text-align:center"></div>
   <div id="toast" class="toast hidden"></div>
 
   <main class="container">
@@ -1372,6 +1381,99 @@ END:VCALENDAR</textarea>
         <pre id="s5Tier3Output" class="output-box hidden mt"></pre>
       </div>
     </section>
+
+    <!-- PRE-STAGE 6: MULTI-VERTICAL BLUEPRINT ENGINE + GATEPASS, SLA, ESG, LIVE SSE & ROOM KIOSK -->
+    <section id="tab-vertical-ops" class="panel">
+      <div class="card" style="margin-bottom:16px">
+        <div class="card-head">
+          <div>
+            <h2 style="margin:0">Config-Driven Multi-Vertical Blueprint Engine &amp; Dynamic UI Hydration</h2>
+            <p class="muted" style="margin:3px 0 0">Switch organisation vertical to automatically tailor terminology, roles, custom role templates (8-level conflict validated), tabs, KPI cards, 3D legend icons, and programmatic backend safeguards.</p>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <select id="voVerticalSelect">
+              <option value="academic">Academic — Univ / College / Coaching</option>
+              <option value="corporate">MNC / Corporate — Offices &amp; Tech Parks</option>
+              <option value="healthcare">Hospitals &amp; Healthcare (Zero-PHI + Hard ICU/OT Lock)</option>
+              <option value="housing_society">Housing Societies &amp; Gated Communities</option>
+              <option value="high_rise">Large High-Rises &amp; Mixed-Use Towers</option>
+            </select>
+            <button type="button" class="btn primary" id="btnVoApplyVertical">Apply Vertical Blueprint</button>
+          </div>
+        </div>
+        <div id="voVerticalSummary" class="inspector mt">Loading vertical profile...</div>
+        <pre id="voVerticalOutput" class="output-box hidden mt"></pre>
+      </div>
+
+      <div class="grid-2" style="margin-bottom:16px">
+        <div class="card">
+          <div class="card-head">
+            <h2 style="margin:0">Visitor, Contractor &amp; Delivery QR Gatepass + Parking</h2>
+            <span class="badge AVAILABLE">Zero-PII Telemetry</span>
+          </div>
+          <div id="voGateTelemetry" class="inspector" style="margin-bottom:10px">Loading gate &amp; parking counts...</div>
+          <div id="voGatepassList" class="stack" style="max-height:220px"></div>
+          <form id="voGatepassForm" class="form-grid mt">
+            <label>Visitor / Delivery Label <input name="visitor_label" placeholder="e.g. Guest Badge #402" required /></label>
+            <label>Pass Type
+              <select name="pass_type">
+                <option value="visitor">Visitor</option>
+                <option value="contractor">Contractor</option>
+                <option value="delivery">Delivery</option>
+                <option value="vip_guest">VIP Guest</option>
+              </select>
+            </label>
+            <label>Host Name / Dept <input name="host_label" value="Campus Host" /></label>
+            <label>Entry Gate <input name="gate_id" value="MAIN_GATE" /></label>
+            <label>Parking Bay (Optional) <input name="parking_bay_id" placeholder="VISITOR_LOT_A" /></label>
+            <label>Valid Duration (mins) <input name="valid_minutes" type="number" value="120" /></label>
+            <button type="submit" class="btn primary full">Request Time-Bound QR Gatepass</button>
+          </form>
+          <pre id="voGatepassOutput" class="output-box hidden mt"></pre>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h2 style="margin:0">SLA Escalation Engine &amp; Shift/Roster Awareness</h2>
+            <button type="button" class="btn danger" id="btnVoRunSlaWatchdog">Run SLA Watchdog</button>
+          </div>
+          <div id="voRosterBox" class="inspector" style="margin-bottom:10px">Loading shift roster...</div>
+          <pre id="voSlaOutput" class="output-box hidden mt"></pre>
+
+          <h3 class="mt">Live Tenant-Isolated SSE Push Stream</h3>
+          <div id="voSseFeed" class="stack" style="max-height:200px;background:#020617;border:1px solid #1e293b;border-radius:8px;padding:8px">
+            <div class="muted" style="font-size:0.78rem">Listening on <code>/api/v1/stream/{tenant_id}</code>...</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-head">
+            <h2 style="margin:0">Zone-Level Energy, Carbon &amp; ESG Sustainability Telemetry</h2>
+            <span class="badge AVAILABLE">Hard BMS Locks Enforced</span>
+          </div>
+          <div id="voEsgSummary" class="inspector">Loading ESG metrics...</div>
+          <div class="inline-actions mt">
+            <input id="voEsgSpaceInput" value="sp-sh201" placeholder="Space ID (e.g. sp-sh201 or sp-wet206)" style="flex:1" />
+            <button type="button" class="btn primary" id="btnVoLogEsg">Log 2-Hr Idle Savings</button>
+          </div>
+          <pre id="voEsgOutput" class="output-box hidden mt"></pre>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h2 style="margin:0">Offline-First PWA &amp; Room Kiosk Mode</h2>
+            <span class="badge OCCUPIED">Idempotent Offline Sync</span>
+          </div>
+          <p class="muted">Launch a dedicated door-mounted Room Kiosk view with live SSE room status, one-tap QR check-in, one-tap fault reporting, and automatic offline queue sync on reconnect.</p>
+          <div class="inline-actions mt">
+            <input id="voKioskSpaceInput" value="sp-lh204" placeholder="Space ID (e.g. sp-lh204)" style="flex:1" />
+            <button type="button" class="btn primary" id="btnVoOpenKiosk">Open Room Kiosk (/kiosk)</button>
+          </div>
+        </div>
+      </div>
+    </section>
   </main>
 
   <!-- UNIVERSAL MAPS & NAVIGATION LAUNCHER MODAL (FOR EVERY ROOM & BUILDING) -->
@@ -1437,5 +1539,6 @@ END:VCALENDAR</textarea>
   <script src="/static/app.js?v=17"></script>
   <script src="/static/e2e_modal.js?v=10"></script>
   <script src="/static/workspace_spatial.js?v=1"></script>
+  <script src="/static/vertical_and_upgrades.js?v=1"></script>
 </body>
 </html>

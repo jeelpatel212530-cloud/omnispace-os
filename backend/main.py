@@ -71,6 +71,14 @@ from backend.tenant_vault import TenantVaultEngine
 from backend.storage_connectors import StorageAndOrgProvisioningEngine
 from backend.org_workspace import OrgWorkspaceEngine
 from backend.spatial_ai import SpatialAIEngine
+from backend.vertical_blueprints import VerticalBlueprintEngine
+from backend.pre_stage6_upgrades import (
+    KioskActionEngine,
+    RealtimeEventBroker,
+    SLAEscalationAndShiftEngine,
+    SustainabilityTelemetryEngine,
+    VisitorGatepassAndParkingEngine,
+)
 
 # Initialize unified store with Double-Safety Persistence (Neon PostgreSQL + SQLite fallback)
 store = OmniSpaceStore()
@@ -102,6 +110,14 @@ tenant_vault = TenantVaultEngine(store)
 storage_engine = StorageAndOrgProvisioningEngine(store, tenant_vault, persistence=persistence)
 org_workspace_engine = OrgWorkspaceEngine(store, tenant_vault)
 spatial_ai_engine = SpatialAIEngine(store, tenant_vault)
+vertical_engine = VerticalBlueprintEngine(store, tenant_vault, governance_engine)
+realtime_broker = RealtimeEventBroker(store)
+gatepass_engine = VisitorGatepassAndParkingEngine(store, realtime_broker)
+sla_engine = SLAEscalationAndShiftEngine(store, realtime_broker)
+sustainability_engine = SustainabilityTelemetryEngine(store, vertical_engine, realtime_broker)
+kiosk_engine = KioskActionEngine(
+    store, telemetry_engine, asset_wo_engine, vertical_engine, sla_engine, realtime_broker
+)
 
 app = FastAPI(
     title="OmniSpace Institutional Operating System (6-Phase Unified Web App)",
@@ -2164,18 +2180,438 @@ def download_spatial_training_dataset(
         _handle_err(exc)
 
 
+# ------------------------------------------------------------------
+# Pre-Stage 6 Phase 1: Config-Driven Multi-Vertical Blueprint Engine
+# ------------------------------------------------------------------
+class VerticalProfileUpdateReq(BaseModel):
+    tenant_id: str
+    role: str = "CENTRAL_ADMIN"
+    vertical_id: Optional[str] = None
+    terminology_overrides: Optional[Dict[str, str]] = None
+    visible_tabs_override: Optional[List[str]] = None
+    hidden_tabs_override: Optional[List[str]] = None
+    kpi_cards_override: Optional[List[Dict[str, Any]]] = None
+    safeguard_overrides: Optional[Dict[str, Any]] = None
+    auto_seed_custom_roles: bool = True
+
+
+@app.get("/api/v1/vertical-blueprints")
+def list_vertical_blueprints() -> Dict[str, Any]:
+    return {"verticals": vertical_engine.list_blueprints()}
+
+
+@app.get("/api/v1/org/{target_tenant_id}/vertical-profile")
+def get_org_vertical_profile(target_tenant_id: str) -> Dict[str, Any]:
+    try:
+        return vertical_engine.get_vertical_profile(target_tenant_id)
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.patch("/api/v1/org/{target_tenant_id}/vertical-profile")
+def update_org_vertical_profile(
+    target_tenant_id: str, req: VerticalProfileUpdateReq, request: Request
+) -> Dict[str, Any]:
+    try:
+        resolved_tenant, resolved_role = _resolve_actor(request, req.tenant_id, req.role)
+        if resolved_tenant != target_tenant_id and resolved_role != "MASTER_OWNER":
+            raise PermissionDeniedError("Cross-tenant vertical profile modification is forbidden.")
+        custom_overrides: Dict[str, Any] = {}
+        if req.terminology_overrides:
+            custom_overrides["terminology"] = req.terminology_overrides
+        if req.visible_tabs_override:
+            custom_overrides["visible_tabs"] = req.visible_tabs_override
+        if req.hidden_tabs_override:
+            custom_overrides["hidden_tabs"] = req.hidden_tabs_override
+        if req.kpi_cards_override:
+            custom_overrides["kpi_cards"] = req.kpi_cards_override
+        if req.safeguard_overrides:
+            custom_overrides["safeguard_rules"] = req.safeguard_overrides
+        return vertical_engine.update_vertical_profile(
+            actor_role=resolved_role,
+            actor_tenant_id=resolved_tenant,
+            target_tenant_id=target_tenant_id,
+            vertical_id=req.vertical_id or vertical_engine.get_vertical_profile(target_tenant_id)["vertical_id"],
+            custom_overrides=custom_overrides or None,
+            auto_seed_roles=req.auto_seed_custom_roles,
+        )
+    except Exception as exc:
+        _handle_err(exc)
+
+
+# ------------------------------------------------------------------
+# Pre-Stage 6 Upgrade 1: Tenant-Isolated Real-Time SSE Push Broker
+# ------------------------------------------------------------------
+@app.get("/api/v1/stream/{target_tenant_id}")
+async def sse_stream_tenant(
+    target_tenant_id: str,
+    request: Request,
+    heartbeat_seconds: float = Query(15.0, ge=1.0, le=60.0),
+    max_events: Optional[int] = Query(None, ge=1, le=500),
+) -> StreamingResponse:
+    try:
+        session = _current_session(request)
+        if session and session.get("role") not in ("CENTRAL_ADMIN", "MASTER_OWNER"):
+            if session.get("tenant_id") != target_tenant_id:
+                raise PermissionDeniedError("Cross-tenant SSE stream subscription denied.")
+        store._assert_tenant(target_tenant_id)
+        return StreamingResponse(
+            realtime_broker.stream_tenant_events(
+                target_tenant_id,
+                heartbeat_seconds=heartbeat_seconds,
+                max_events=max_events,
+            ),
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache",
+                "Connection": "keep-alive",
+                "X-Accel-Buffering": "no",
+            },
+        )
+    except Exception as exc:
+        _handle_err(exc)
+
+
 @app.get("/api/v1/stream")
-async def sse_stream(tenant_id: str = Query("horizon-univ")) -> StreamingResponse:
-    async def event_gen():
-        last_id = None
-        for _ in range(30):
-            events = [e for e in store.event_feed if e["tenant_id"] == tenant_id]
-            top = events[0] if events else None
-            if top and top["id"] != last_id:
-                last_id = top["id"]
-                yield f"data: {json.dumps(top)}\n\n"
-            await asyncio.sleep(2)
-    return StreamingResponse(event_gen(), media_type="text/event-stream")
+async def sse_stream(
+    tenant_id: str = Query("horizon-univ"),
+    max_events: Optional[int] = Query(None, ge=1, le=500),
+) -> StreamingResponse:
+    try:
+        store._assert_tenant(tenant_id)
+        return StreamingResponse(
+            realtime_broker.stream_tenant_events(tenant_id, max_events=max_events),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
+    except Exception as exc:
+        _handle_err(exc)
+
+
+# ------------------------------------------------------------------
+# Pre-Stage 6 Upgrade 2: Visitor, Gatepass & Parking Management
+# ------------------------------------------------------------------
+class GatepassCreateReq(BaseModel):
+    tenant_id: str
+    role: str = "CENTRAL_ADMIN"
+    visitor_label: str
+    pass_type: str = "visitor"
+    host_label: str = "Campus Host"
+    destination_space_id: Optional[str] = None
+    gate_id: str = "MAIN_GATE"
+    parking_bay_id: Optional[str] = None
+    valid_minutes: int = 120
+    valid_until_iso: Optional[str] = None
+    auto_approve: bool = False
+
+
+class GatepassActionReq(BaseModel):
+    tenant_id: str
+    role: str = "CENTRAL_ADMIN"
+    approver: str = "Host Admin"
+    reason: str = "Revoked"
+
+
+class GatepassScanReq(BaseModel):
+    tenant_id: str
+    qr_token: str
+    action: str = "CHECK_IN"  # CHECK_IN | CHECK_OUT
+
+
+@app.get("/api/v1/gatepasses/{target_tenant_id}")
+def list_tenant_gatepasses(target_tenant_id: str) -> Dict[str, Any]:
+    try:
+        return gatepass_engine.list_gatepasses(target_tenant_id)
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.post("/api/v1/gatepasses/{target_tenant_id}")
+def create_tenant_gatepass(
+    target_tenant_id: str, req: GatepassCreateReq, request: Request
+) -> Dict[str, Any]:
+    try:
+        resolved_tenant, resolved_role = _resolve_actor(request, req.tenant_id, req.role)
+        if resolved_tenant != target_tenant_id:
+            raise TenantIsolationError("Cross-tenant gatepass creation denied.")
+        return gatepass_engine.create_gatepass(
+            target_tenant_id, resolved_role, req.visitor_label, req.pass_type,
+            req.host_label, req.destination_space_id, req.gate_id,
+            req.parking_bay_id, req.valid_minutes, req.valid_until_iso, req.auto_approve,
+        )
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.post("/api/v1/gatepasses/{target_tenant_id}/{pass_id}/approve")
+def approve_tenant_gatepass(
+    target_tenant_id: str, pass_id: str, req: GatepassActionReq, request: Request
+) -> Dict[str, Any]:
+    try:
+        resolved_tenant, resolved_role = _resolve_actor(request, req.tenant_id, req.role)
+        if resolved_tenant != target_tenant_id:
+            raise TenantIsolationError("Cross-tenant gatepass approval denied.")
+        return gatepass_engine.approve_gatepass(target_tenant_id, resolved_role, pass_id, req.approver)
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.post("/api/v1/gatepasses/{target_tenant_id}/{pass_id}/revoke")
+def revoke_tenant_gatepass(
+    target_tenant_id: str, pass_id: str, req: GatepassActionReq, request: Request
+) -> Dict[str, Any]:
+    try:
+        resolved_tenant, resolved_role = _resolve_actor(request, req.tenant_id, req.role)
+        if resolved_tenant != target_tenant_id:
+            raise TenantIsolationError("Cross-tenant gatepass revocation denied.")
+        return gatepass_engine.revoke_gatepass(target_tenant_id, resolved_role, pass_id, req.reason)
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.post("/api/v1/gatepasses/{target_tenant_id}/scan")
+def scan_tenant_gatepass(target_tenant_id: str, req: GatepassScanReq) -> Dict[str, Any]:
+    try:
+        if req.tenant_id != target_tenant_id:
+            raise TenantIsolationError("Cross-tenant gatepass scan denied.")
+        return gatepass_engine.scan_gatepass(target_tenant_id, req.qr_token, req.action)
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.get("/api/v1/gatepasses/{target_tenant_id}/{pass_id}/qr.png")
+def get_gatepass_qr_png(target_tenant_id: str, pass_id: str) -> Response:
+    try:
+        png = gatepass_engine.render_gatepass_qr_png(target_tenant_id, pass_id)
+        return Response(content=png, media_type="image/png")
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.post("/api/v1/gatepasses/{target_tenant_id}/telemetry")
+def update_gate_parking_telemetry(target_tenant_id: str, payload: Dict[str, Any]) -> Dict[str, Any]:
+    try:
+        return gatepass_engine.update_gate_parking_telemetry(target_tenant_id, payload)
+    except Exception as exc:
+        _handle_err(exc)
+
+
+# ------------------------------------------------------------------
+# Pre-Stage 6 Upgrade 3: SLA Escalation Engine & Shift/Roster
+# ------------------------------------------------------------------
+class SLAPolicyUpdateReq(BaseModel):
+    tenant_id: str
+    role: str = "CENTRAL_ADMIN"
+    timers_minutes: Dict[str, int]
+
+
+class ShiftCreateReq(BaseModel):
+    tenant_id: str
+    role: str = "CENTRAL_ADMIN"
+    person_name: str
+    role_title: str
+    department: str = "Operations"
+    start_hour: int = 8
+    end_hour: int = 16
+    is_supervisor: bool = False
+    escalation_tier: int = 1
+
+
+class WorkOrderSLAReq(BaseModel):
+    tenant_id: str
+    role: str = "CENTRAL_ADMIN"
+    space_id: str
+    description: str
+    category: str = "classroom_ac_fault"
+    priority: str = "MEDIUM"
+    custom_sla_minutes: Optional[int] = None
+
+
+@app.get("/api/v1/sla/{target_tenant_id}/policy")
+def get_tenant_sla_policy(target_tenant_id: str) -> Dict[str, Any]:
+    try:
+        return sla_engine.get_sla_policy(target_tenant_id)
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.put("/api/v1/sla/{target_tenant_id}/policy")
+def update_tenant_sla_policy(
+    target_tenant_id: str, req: SLAPolicyUpdateReq, request: Request
+) -> Dict[str, Any]:
+    try:
+        resolved_tenant, resolved_role = _resolve_actor(request, req.tenant_id, req.role)
+        if resolved_tenant != target_tenant_id:
+            raise TenantIsolationError("Cross-tenant SLA policy update denied.")
+        return sla_engine.update_sla_policy(target_tenant_id, resolved_role, req.timers_minutes)
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.get("/api/v1/sla/{target_tenant_id}/roster")
+def get_tenant_roster(target_tenant_id: str) -> Dict[str, Any]:
+    try:
+        return sla_engine.get_on_duty_roster(target_tenant_id)
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.post("/api/v1/sla/{target_tenant_id}/roster")
+def add_tenant_shift(target_tenant_id: str, req: ShiftCreateReq, request: Request) -> Dict[str, Any]:
+    try:
+        resolved_tenant, resolved_role = _resolve_actor(request, req.tenant_id, req.role)
+        if resolved_tenant != target_tenant_id:
+            raise TenantIsolationError("Cross-tenant shift roster update denied.")
+        return sla_engine.add_shift(
+            target_tenant_id, resolved_role, req.person_name, req.role_title,
+            req.department, req.start_hour, req.end_hour, req.is_supervisor, req.escalation_tier,
+        )
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.post("/api/v1/sla/{target_tenant_id}/work-orders")
+def create_sla_work_order(target_tenant_id: str, req: WorkOrderSLAReq, request: Request) -> Dict[str, Any]:
+    try:
+        resolved_tenant, resolved_role = _resolve_actor(request, req.tenant_id, req.role)
+        if resolved_tenant != target_tenant_id:
+            raise TenantIsolationError("Cross-tenant work order creation denied.")
+        wo = asset_wo_engine.create_work_order(target_tenant_id, resolved_role, req.space_id, req.description)
+        return sla_engine.attach_sla_to_work_order(
+            target_tenant_id, wo["ticket_id"], req.category, req.priority, req.custom_sla_minutes
+        )
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.post("/api/v1/sla/{target_tenant_id}/work-orders/{ticket_id}/acknowledge")
+def ack_sla_work_order(
+    target_tenant_id: str,
+    ticket_id: str,
+    request: Request,
+    tenant_id: str = Query("horizon-univ"),
+    role: str = Query("FACILITY_MANAGER"),
+    actor_name: str = Query("On-Duty Staff"),
+) -> Dict[str, Any]:
+    try:
+        resolved_tenant, resolved_role = _resolve_actor(request, tenant_id, role)
+        if resolved_tenant != target_tenant_id:
+            raise TenantIsolationError("Cross-tenant work order acknowledgement denied.")
+        return sla_engine.acknowledge_work_order(target_tenant_id, resolved_role, ticket_id, actor_name)
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.post("/api/v1/sla/{target_tenant_id}/watchdog")
+def run_tenant_sla_watchdog(target_tenant_id: str) -> Dict[str, Any]:
+    try:
+        return sla_engine.run_sla_watchdog(target_tenant_id)
+    except Exception as exc:
+        _handle_err(exc)
+
+
+# ------------------------------------------------------------------
+# Pre-Stage 6 Upgrade 4: Zone-Level Energy, Carbon & ESG Telemetry
+# ------------------------------------------------------------------
+class SustainabilityRecordReq(BaseModel):
+    tenant_id: str
+    role: str = "FACILITY_MANAGER"
+    space_id: str
+    idle_hours: float = 1.5
+    hvac_kw: float = 3.2
+    lighting_kw: float = 0.6
+    grid_emission_factor: Optional[float] = None
+
+
+@app.get("/api/v1/sustainability/{target_tenant_id}/dashboard")
+def get_tenant_sustainability(
+    target_tenant_id: str,
+    grid_emission_factor: Optional[float] = Query(None),
+) -> Dict[str, Any]:
+    try:
+        return sustainability_engine.get_sustainability_dashboard(target_tenant_id, grid_emission_factor)
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.post("/api/v1/sustainability/{target_tenant_id}/record")
+def record_tenant_sustainability(
+    target_tenant_id: str, req: SustainabilityRecordReq, request: Request
+) -> Dict[str, Any]:
+    try:
+        resolved_tenant, resolved_role = _resolve_actor(request, req.tenant_id, req.role)
+        if resolved_tenant != target_tenant_id:
+            raise TenantIsolationError("Cross-tenant sustainability logging denied.")
+        return sustainability_engine.record_zone_savings(
+            target_tenant_id, resolved_role, req.space_id, req.idle_hours,
+            req.hvac_kw, req.lighting_kw, req.grid_emission_factor,
+        )
+    except Exception as exc:
+        _handle_err(exc)
+
+
+# ------------------------------------------------------------------
+# Pre-Stage 6 Upgrade 5: Offline-First PWA & Room Kiosk Mode
+# ------------------------------------------------------------------
+class KioskActionReq(BaseModel):
+    action_type: str  # QR_CHECK_IN | EARLY_RELEASE | REPORT_FAULT | TURNOVER_COMPLETE
+    idempotency_key: str
+    payload: Optional[Dict[str, Any]] = None
+    client_timestamp: Optional[str] = None
+
+
+class KioskOfflineSyncReq(BaseModel):
+    actions: List[Dict[str, Any]]
+
+
+@app.get("/manifest.json")
+def serve_pwa_manifest() -> FileResponse:
+    return FileResponse(str(FRONTEND_DIR / "manifest.json"), media_type="application/manifest+json")
+
+
+@app.get("/sw.js")
+def serve_service_worker() -> FileResponse:
+    return FileResponse(
+        str(FRONTEND_DIR / "sw.js"),
+        media_type="application/javascript",
+        headers={"Service-Worker-Allowed": "/"},
+    )
+
+
+@app.get("/kiosk/{target_tenant_id}/{space_id}")
+def serve_room_kiosk(target_tenant_id: str, space_id: str) -> FileResponse:
+    try:
+        store.get_by_tenant(store.spaces, target_tenant_id, space_id)
+        return FileResponse(str(FRONTEND_DIR / "kiosk.html"))
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.get("/api/v1/kiosk/{target_tenant_id}/{space_id}/status")
+def get_room_kiosk_status(target_tenant_id: str, space_id: str) -> Dict[str, Any]:
+    try:
+        return kiosk_engine.get_kiosk_status(target_tenant_id, space_id)
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.post("/api/v1/kiosk/{target_tenant_id}/{space_id}/action")
+def post_room_kiosk_action(target_tenant_id: str, space_id: str, req: KioskActionReq) -> Dict[str, Any]:
+    try:
+        return kiosk_engine.execute_kiosk_action(
+            target_tenant_id, space_id, req.action_type,
+            req.idempotency_key, req.payload, req.client_timestamp,
+        )
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.post("/api/v1/kiosk/{target_tenant_id}/{space_id}/sync")
+def sync_room_kiosk_queue(target_tenant_id: str, space_id: str, req: KioskOfflineSyncReq) -> Dict[str, Any]:
+    try:
+        return kiosk_engine.sync_offline_queue(target_tenant_id, space_id, req.actions)
+    except Exception as exc:
+        _handle_err(exc)
 
 
 if __name__ == "__main__":

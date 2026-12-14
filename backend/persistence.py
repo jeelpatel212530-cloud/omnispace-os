@@ -56,6 +56,14 @@ STATE_KEYS = [
     "spatial_opt_in",
     "emergency_access_grants",
     "security_audit_log",
+    "org_vertical_profiles",
+    "gatepasses",
+    "gate_parking_telemetry",
+    "shift_rosters",
+    "sla_policies",
+    "sla_audit_log",
+    "sustainability_logs",
+    "kiosk_sync_ids",
 ]
 
 
