@@ -67,6 +67,10 @@ from backend.connectors import (
     WiFiSNMPCollector,
 )
 from backend.governance import GovernanceEngine
+from backend.tenant_vault import TenantVaultEngine
+from backend.storage_connectors import StorageAndOrgProvisioningEngine
+from backend.org_workspace import OrgWorkspaceEngine
+from backend.spatial_ai import SpatialAIEngine
 
 # Initialize unified store with Double-Safety Persistence (Neon PostgreSQL + SQLite fallback)
 store = OmniSpaceStore()
@@ -94,6 +98,10 @@ calendar_connector = CalendarICSConnector(store, rbac)
 qr_plaque_renderer = QRPlaqueRenderer(store, rbac)
 wifi_snmp_collector = WiFiSNMPCollector(store, rbac)
 governance_engine = GovernanceEngine(store)
+tenant_vault = TenantVaultEngine(store)
+storage_engine = StorageAndOrgProvisioningEngine(store, tenant_vault, persistence=persistence)
+org_workspace_engine = OrgWorkspaceEngine(store, tenant_vault)
+spatial_ai_engine = SpatialAIEngine(store, tenant_vault)
 
 app = FastAPI(
     title="OmniSpace Institutional Operating System (6-Phase Unified Web App)",
@@ -1502,6 +1510,656 @@ def get_org_permission_audit(
     try:
         resolved_tenant, resolved_role = _resolve_actor(request, tenant_id, role)
         return governance_engine.get_org_permission_audit(resolved_role, resolved_tenant, target_tenant_id)
+    except Exception as exc:
+        _handle_err(exc)
+
+
+# ------------------------------------------------------------------
+# Wave 1: Multi-Org Provisioning, CMEK Vault, Cloud/On-Prem/Personal Storage,
+# Zero-Visibility Firewall, Audited Break-Glass & Org Workspace Endpoints
+# ------------------------------------------------------------------
+class OrgProvisionReq(BaseModel):
+    name: str
+    deployment_tier: str = "BYOC"
+    preferred_cloud: str = "AWS"
+    tenant_id: Optional[str] = None
+    campus_name: Optional[str] = None
+    admin_email: Optional[str] = None
+
+
+class CMEKConfigReq(BaseModel):
+    tenant_id: str
+    role: str = "CENTRAL_ADMIN"
+    kms_provider: str = "AWS_KMS"
+    kms_key_uri: str
+    passphrase: Optional[str] = None
+    emergency_access_enabled: Optional[bool] = None
+
+
+class EmergencyGrantReq(BaseModel):
+    tenant_id: str
+    role: str = "CENTRAL_ADMIN"
+    grantee_role: str = "MASTER_ADMIN"
+    grantee_id: str = ""
+    reason: str
+    scopes: List[str] = ["workspace_read"]
+    ttl_minutes: int = 30
+    approved_by: str = "Organisation Admin"
+
+
+class StorageConnectionCreateReq(BaseModel):
+    tenant_id: str
+    role: str = "CENTRAL_ADMIN"
+    name: str
+    provider: str = "AWS"  # AWS | AZURE | GCP | S3_COMPATIBLE | ON_PREMISE
+    storage_scope: str = "ORG_CLOUD"  # ORG_CLOUD | ON_PREMISE | PERSONAL_VAULT
+    bucket_or_container: str = ""
+    region: str = ""
+    endpoint_url: str = ""
+    storage_account: str = ""
+    project_id: str = ""
+    auth_mode: str = ""
+    credentials: Optional[Dict[str, Any]] = None
+    dedicated_db_dsn: str = ""
+    set_primary: bool = False
+
+
+class PersonalVaultItemReq(BaseModel):
+    tenant_id: str
+    role: str = "STANDARD_USER"
+    owner_id: str
+    requester_id: str
+    title: str
+    content: str
+    category: str = "NOTE"
+    storage_connection_id: Optional[str] = None
+
+
+class WorkflowSchemaUpdateReq(BaseModel):
+    tenant_id: str
+    role: str = "CENTRAL_ADMIN"
+    stages: Optional[List[str]] = None
+    priorities: Optional[List[str]] = None
+    item_types: Optional[List[str]] = None
+    custom_fields: Optional[List[Dict[str, Any]]] = None
+
+
+class ReadingMaterialCreateReq(BaseModel):
+    tenant_id: str
+    role: str = "CENTRAL_ADMIN"
+    title: str
+    summary: str = ""
+    category: str = "READING"
+    discipline: str = "General"
+    resource_url: str = ""
+    storage_target: str = "ORG_CLOUD"
+    tags: List[str] = []
+    uploaded_by: str = "Org Admin"
+
+
+class OrgTaskCreateReq(BaseModel):
+    tenant_id: str
+    role: str = "CENTRAL_ADMIN"
+    title: str
+    description: str = ""
+    item_type: str = "TASK"
+    stage: Optional[str] = None
+    priority: str = "MEDIUM"
+    assignee: str = "Unassigned"
+    due_date: str = ""
+    linked_material_ids: List[str] = []
+    custom_values: Dict[str, Any] = {}
+    checklist: List[Dict[str, Any]] = []
+    created_by: str = "Org Admin"
+
+
+class OrgTaskUpdateReq(BaseModel):
+    tenant_id: str
+    role: str = "CENTRAL_ADMIN"
+    stage: Optional[str] = None
+    priority: Optional[str] = None
+    assignee: Optional[str] = None
+    custom_values: Optional[Dict[str, Any]] = None
+    submission: Optional[Dict[str, Any]] = None
+
+
+class OrgProfileUpdateReq(BaseModel):
+    tenant_id: str
+    role: str = "CENTRAL_ADMIN"
+    display_name: Optional[str] = None
+    tagline: Optional[str] = None
+    about_summary: Optional[str] = None
+    website_url: Optional[str] = None
+    whatsapp_links: Optional[List[Dict[str, str]]] = None
+    social_links: Optional[Dict[str, Any]] = None
+
+
+@app.post("/api/v1/orgs/provision")
+def provision_new_org(req: OrgProvisionReq) -> Dict[str, Any]:
+    try:
+        return storage_engine.provision_organization(
+            name=req.name,
+            deployment_tier=req.deployment_tier,
+            preferred_cloud=req.preferred_cloud,
+            tenant_id=req.tenant_id,
+            campus_name=req.campus_name,
+            admin_email=req.admin_email,
+        )
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.get("/api/v1/vault/{target_tenant_id}/status")
+def get_tenant_vault_status(
+    target_tenant_id: str,
+    request: Request,
+    tenant_id: str = Query("horizon-univ"),
+    role: str = Query("CENTRAL_ADMIN"),
+) -> Dict[str, Any]:
+    try:
+        resolved_tenant, resolved_role = _resolve_actor(request, tenant_id, role)
+        return tenant_vault.get_vault_status(resolved_role, resolved_tenant, target_tenant_id)
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.put("/api/v1/vault/{target_tenant_id}/cmek")
+def configure_tenant_cmek(target_tenant_id: str, req: CMEKConfigReq, request: Request) -> Dict[str, Any]:
+    try:
+        resolved_tenant, resolved_role = _resolve_actor(request, req.tenant_id, req.role)
+        return tenant_vault.configure_cmek(
+            resolved_role, resolved_tenant, target_tenant_id,
+            req.kms_provider, req.kms_key_uri, req.passphrase, req.emergency_access_enabled,
+        )
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.post("/api/v1/vault/{target_tenant_id}/rotate-key")
+def rotate_tenant_cmek_key(
+    target_tenant_id: str,
+    request: Request,
+    tenant_id: str = Query("horizon-univ"),
+    role: str = Query("CENTRAL_ADMIN"),
+) -> Dict[str, Any]:
+    try:
+        resolved_tenant, resolved_role = _resolve_actor(request, tenant_id, role)
+        return tenant_vault.rotate_tenant_key(resolved_role, resolved_tenant, target_tenant_id)
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.post("/api/v1/vault/{target_tenant_id}/emergency-grants")
+def issue_tenant_emergency_grant(target_tenant_id: str, req: EmergencyGrantReq, request: Request) -> Dict[str, Any]:
+    try:
+        resolved_tenant, resolved_role = _resolve_actor(request, req.tenant_id, req.role)
+        return tenant_vault.issue_emergency_grant(
+            resolved_role, resolved_tenant, target_tenant_id,
+            req.grantee_role, req.reason, req.scopes, req.ttl_minutes, req.approved_by, req.grantee_id,
+        )
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.delete("/api/v1/vault/{target_tenant_id}/emergency-grants/{grant_id}")
+def revoke_tenant_emergency_grant(
+    target_tenant_id: str,
+    grant_id: str,
+    request: Request,
+    tenant_id: str = Query("horizon-univ"),
+    role: str = Query("CENTRAL_ADMIN"),
+) -> Dict[str, Any]:
+    try:
+        resolved_tenant, resolved_role = _resolve_actor(request, tenant_id, role)
+        return tenant_vault.revoke_emergency_grant(resolved_role, resolved_tenant, target_tenant_id, grant_id)
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.post("/api/v1/vault/{target_tenant_id}/backup")
+def export_tenant_encrypted_backup(
+    target_tenant_id: str,
+    request: Request,
+    tenant_id: str = Query("horizon-univ"),
+    role: str = Query("CENTRAL_ADMIN"),
+) -> Dict[str, Any]:
+    try:
+        resolved_tenant, resolved_role = _resolve_actor(request, tenant_id, role)
+        return tenant_vault.export_encrypted_backup(resolved_role, resolved_tenant, target_tenant_id)
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.get("/api/v1/storage/{target_tenant_id}/connections")
+def list_org_storage_connections(
+    target_tenant_id: str,
+    request: Request,
+    tenant_id: str = Query("horizon-univ"),
+    role: str = Query("CENTRAL_ADMIN"),
+    emergency_grant_id: Optional[str] = Query(None),
+) -> Dict[str, Any]:
+    try:
+        resolved_tenant, resolved_role = _resolve_actor(request, tenant_id, role)
+        return storage_engine.list_storage_connections(
+            resolved_role, resolved_tenant, target_tenant_id, emergency_grant_id=emergency_grant_id
+        )
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.post("/api/v1/storage/{target_tenant_id}/connections")
+def add_org_storage_connection(
+    target_tenant_id: str, req: StorageConnectionCreateReq, request: Request
+) -> Dict[str, Any]:
+    try:
+        resolved_tenant, resolved_role = _resolve_actor(request, req.tenant_id, req.role)
+        return storage_engine.add_storage_connection(
+            resolved_role, resolved_tenant, target_tenant_id,
+            req.name, req.provider, req.storage_scope, req.bucket_or_container,
+            req.region, req.endpoint_url, req.storage_account, req.project_id,
+            req.auth_mode, req.credentials, req.dedicated_db_dsn, req.set_primary,
+        )
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.post("/api/v1/storage/{target_tenant_id}/connections/{connection_id}/test")
+def test_org_storage_connection(
+    target_tenant_id: str,
+    connection_id: str,
+    request: Request,
+    tenant_id: str = Query("horizon-univ"),
+    role: str = Query("CENTRAL_ADMIN"),
+) -> Dict[str, Any]:
+    try:
+        resolved_tenant, resolved_role = _resolve_actor(request, tenant_id, role)
+        return storage_engine.test_storage_connection(resolved_role, resolved_tenant, target_tenant_id, connection_id)
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.delete("/api/v1/storage/{target_tenant_id}/connections/{connection_id}")
+def delete_org_storage_connection(
+    target_tenant_id: str,
+    connection_id: str,
+    request: Request,
+    tenant_id: str = Query("horizon-univ"),
+    role: str = Query("CENTRAL_ADMIN"),
+) -> Dict[str, Any]:
+    try:
+        resolved_tenant, resolved_role = _resolve_actor(request, tenant_id, role)
+        return storage_engine.delete_storage_connection(resolved_role, resolved_tenant, target_tenant_id, connection_id)
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.get("/api/v1/storage/{target_tenant_id}/personal-vault")
+def list_personal_vault(
+    target_tenant_id: str,
+    request: Request,
+    owner_id: str = Query(...),
+    requester_id: str = Query(...),
+    tenant_id: str = Query("horizon-univ"),
+    role: str = Query("STANDARD_USER"),
+) -> Dict[str, Any]:
+    try:
+        resolved_tenant, resolved_role = _resolve_actor(request, tenant_id, role)
+        return storage_engine.list_personal_vault_items(
+            resolved_role, resolved_tenant, target_tenant_id, owner_id, requester_id
+        )
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.post("/api/v1/storage/{target_tenant_id}/personal-vault")
+def add_personal_vault(
+    target_tenant_id: str, req: PersonalVaultItemReq, request: Request
+) -> Dict[str, Any]:
+    try:
+        resolved_tenant, resolved_role = _resolve_actor(request, req.tenant_id, req.role)
+        return storage_engine.add_personal_vault_item(
+            resolved_role, resolved_tenant, target_tenant_id,
+            req.owner_id, req.requester_id, req.title, req.content, req.category, req.storage_connection_id,
+        )
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.get("/api/v1/org-workspace/{target_tenant_id}")
+def get_org_workspace_content(
+    target_tenant_id: str,
+    request: Request,
+    tenant_id: str = Query("horizon-univ"),
+    role: str = Query("CENTRAL_ADMIN"),
+    emergency_grant_id: Optional[str] = Query(None),
+) -> Dict[str, Any]:
+    try:
+        resolved_tenant, resolved_role = _resolve_actor(request, tenant_id, role)
+        return org_workspace_engine.get_workspace_bundle(
+            resolved_role, resolved_tenant, target_tenant_id, emergency_grant_id=emergency_grant_id
+        )
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.put("/api/v1/org-workspace/{target_tenant_id}/workflow-schema")
+def update_org_workflow_schema(
+    target_tenant_id: str, req: WorkflowSchemaUpdateReq, request: Request
+) -> Dict[str, Any]:
+    try:
+        resolved_tenant, resolved_role = _resolve_actor(request, req.tenant_id, req.role)
+        return org_workspace_engine.update_workflow_schema(
+            resolved_role, resolved_tenant, target_tenant_id,
+            req.stages, req.priorities, req.item_types, req.custom_fields,
+        )
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.post("/api/v1/org-workspace/{target_tenant_id}/materials")
+def add_org_reading_material(
+    target_tenant_id: str, req: ReadingMaterialCreateReq, request: Request
+) -> Dict[str, Any]:
+    try:
+        resolved_tenant, resolved_role = _resolve_actor(request, req.tenant_id, req.role)
+        return org_workspace_engine.add_reading_material(
+            resolved_role, resolved_tenant, target_tenant_id,
+            req.title, req.summary, req.category, req.discipline, req.resource_url,
+            req.storage_target, req.tags, req.uploaded_by,
+        )
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.delete("/api/v1/org-workspace/{target_tenant_id}/materials/{material_id}")
+def delete_org_reading_material(
+    target_tenant_id: str,
+    material_id: str,
+    request: Request,
+    tenant_id: str = Query("horizon-univ"),
+    role: str = Query("CENTRAL_ADMIN"),
+) -> Dict[str, Any]:
+    try:
+        resolved_tenant, resolved_role = _resolve_actor(request, tenant_id, role)
+        return org_workspace_engine.delete_reading_material(resolved_role, resolved_tenant, target_tenant_id, material_id)
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.post("/api/v1/org-workspace/{target_tenant_id}/tasks")
+def create_org_task(target_tenant_id: str, req: OrgTaskCreateReq, request: Request) -> Dict[str, Any]:
+    try:
+        resolved_tenant, resolved_role = _resolve_actor(request, req.tenant_id, req.role)
+        return org_workspace_engine.create_task(
+            resolved_role, resolved_tenant, target_tenant_id,
+            req.title, req.description, req.item_type, req.stage, req.priority,
+            req.assignee, req.due_date, req.linked_material_ids, req.custom_values,
+            req.checklist, req.created_by,
+        )
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.patch("/api/v1/org-workspace/{target_tenant_id}/tasks/{task_id}")
+def update_org_task(
+    target_tenant_id: str, task_id: str, req: OrgTaskUpdateReq, request: Request
+) -> Dict[str, Any]:
+    try:
+        resolved_tenant, resolved_role = _resolve_actor(request, req.tenant_id, req.role)
+        return org_workspace_engine.update_task(
+            resolved_role, resolved_tenant, target_tenant_id, task_id,
+            req.stage, req.priority, req.assignee, req.custom_values, req.submission,
+        )
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.get("/api/v1/org-profile/{target_tenant_id}")
+def get_tenant_org_profile(
+    target_tenant_id: str,
+    request: Request,
+    tenant_id: str = Query("horizon-univ"),
+    role: str = Query("CENTRAL_ADMIN"),
+    emergency_grant_id: Optional[str] = Query(None),
+) -> Dict[str, Any]:
+    try:
+        resolved_tenant, resolved_role = _resolve_actor(request, tenant_id, role)
+        return org_workspace_engine.get_org_profile(
+            resolved_role, resolved_tenant, target_tenant_id, emergency_grant_id=emergency_grant_id
+        )
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.put("/api/v1/org-profile/{target_tenant_id}")
+def update_tenant_org_profile(
+    target_tenant_id: str, req: OrgProfileUpdateReq, request: Request
+) -> Dict[str, Any]:
+    try:
+        resolved_tenant, resolved_role = _resolve_actor(request, req.tenant_id, req.role)
+        return org_workspace_engine.update_org_profile(
+            resolved_role, resolved_tenant, target_tenant_id,
+            req.display_name, req.tagline, req.about_summary, req.website_url,
+            req.whatsapp_links, req.social_links,
+        )
+    except Exception as exc:
+        _handle_err(exc)
+
+
+# ------------------------------------------------------------------
+# Wave 2 + Stage 5.1-5.4: Multi-Discipline, CoE, Outdoor Areas,
+# 3D Scene, Text-to-Campus, 2D Blueprint Extractor & Tier 3 Spatial-7B
+# ------------------------------------------------------------------
+class DisciplineCreateReq(BaseModel):
+    tenant_id: str
+    role: str = "CENTRAL_ADMIN"
+    name: str
+    code: str
+    head_title: str = "Head of Discipline"
+    color: str = "#38BDF8"
+    building_ids: List[str] = []
+
+
+class CoECreateReq(BaseModel):
+    tenant_id: str
+    role: str = "CENTRAL_ADMIN"
+    name: str
+    discipline_id: Optional[str] = None
+    building_id: Optional[str] = None
+    focus_areas: List[str] = []
+    capacity: int = 40
+
+
+class CampusAreaCreateReq(BaseModel):
+    tenant_id: str
+    role: str = "CENTRAL_ADMIN"
+    name: str
+    area_type: str = "garden"  # garden | canteen | cafeteria | open_air_theatre | sports_complex | auditorium | library
+    capacity: int = 100
+    operating_hours: str = "06:00 - 21:00"
+    outdoor: Optional[bool] = None
+    discipline_id: Optional[str] = None
+    coe_id: Optional[str] = None
+    coords_3d: Optional[Dict[str, float]] = None
+
+
+class BuildingCreateReq(BaseModel):
+    tenant_id: str
+    role: str = "CENTRAL_ADMIN"
+    name: str
+    floors_count: int = 2
+    discipline_id: Optional[str] = None
+    address: str = ""
+
+
+class SpatialPromptReq(BaseModel):
+    tenant_id: str
+    role: str = "CENTRAL_ADMIN"
+    prompt: str
+    auto_publish: bool = False
+
+
+class BlueprintExtractReq(BaseModel):
+    tenant_id: str
+    role: str = "CENTRAL_ADMIN"
+    filename: str = "campus-blueprint.png"
+    blueprint_notes: str = ""
+    blueprint_base64: str = ""
+    auto_publish: bool = False
+
+
+class SpatialPublishReq(BaseModel):
+    tenant_id: str
+    role: str = "CENTRAL_ADMIN"
+    layout: Dict[str, Any]
+    source_type: str = "BLUEPRINT_2D"
+    source_prompt: str = ""
+    blueprint_fingerprint: str = ""
+
+
+class Tier3SpatialConfigReq(BaseModel):
+    tenant_id: str
+    role: str = "CENTRAL_ADMIN"
+    training_opt_in: Optional[bool] = None
+    local_llm_url: Optional[str] = None
+    local_llm_model: Optional[str] = None
+
+
+@app.get("/api/v1/campus/{target_tenant_id}/overview")
+def get_campus_overview(
+    target_tenant_id: str,
+    request: Request,
+    tenant_id: str = Query("horizon-univ"),
+    role: str = Query("CENTRAL_ADMIN"),
+) -> Dict[str, Any]:
+    try:
+        resolved_tenant, resolved_role = _resolve_actor(request, tenant_id, role)
+        return spatial_ai_engine.get_campus_overview(resolved_role, resolved_tenant, target_tenant_id)
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.post("/api/v1/campus/{target_tenant_id}/disciplines")
+def create_campus_discipline(
+    target_tenant_id: str, req: DisciplineCreateReq, request: Request
+) -> Dict[str, Any]:
+    try:
+        resolved_tenant, resolved_role = _resolve_actor(request, req.tenant_id, req.role)
+        return spatial_ai_engine.add_discipline(
+            resolved_role, resolved_tenant, target_tenant_id,
+            req.name, req.code, req.head_title, req.color, req.building_ids,
+        )
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.post("/api/v1/campus/{target_tenant_id}/coes")
+def create_campus_coe(target_tenant_id: str, req: CoECreateReq, request: Request) -> Dict[str, Any]:
+    try:
+        resolved_tenant, resolved_role = _resolve_actor(request, req.tenant_id, req.role)
+        return spatial_ai_engine.add_coe(
+            resolved_role, resolved_tenant, target_tenant_id,
+            req.name, req.discipline_id, req.building_id, req.focus_areas, req.capacity,
+        )
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.post("/api/v1/campus/{target_tenant_id}/areas")
+def create_campus_area(target_tenant_id: str, req: CampusAreaCreateReq, request: Request) -> Dict[str, Any]:
+    try:
+        resolved_tenant, resolved_role = _resolve_actor(request, req.tenant_id, req.role)
+        return spatial_ai_engine.add_campus_area(
+            resolved_role, resolved_tenant, target_tenant_id,
+            req.name, req.area_type, req.capacity, req.operating_hours,
+            req.outdoor, req.discipline_id, req.coe_id, req.coords_3d,
+        )
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.post("/api/v1/campus/{target_tenant_id}/buildings")
+def create_campus_building(target_tenant_id: str, req: BuildingCreateReq, request: Request) -> Dict[str, Any]:
+    try:
+        resolved_tenant, resolved_role = _resolve_actor(request, req.tenant_id, req.role)
+        return spatial_ai_engine.add_building(
+            resolved_role, resolved_tenant, target_tenant_id,
+            req.name, req.floors_count, req.discipline_id, req.address,
+        )
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.get("/api/v1/spatial/{target_tenant_id}/scene-3d")
+def get_spatial_3d_scene(target_tenant_id: str) -> Dict[str, Any]:
+    try:
+        return spatial_ai_engine.get_3d_scene(target_tenant_id)
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.post("/api/v1/spatial/{target_tenant_id}/generate-from-prompt")
+def generate_spatial_from_prompt(target_tenant_id: str, req: SpatialPromptReq, request: Request) -> Dict[str, Any]:
+    try:
+        resolved_tenant, resolved_role = _resolve_actor(request, req.tenant_id, req.role)
+        return spatial_ai_engine.generate_campus_from_prompt(
+            resolved_role, resolved_tenant, target_tenant_id, req.prompt, req.auto_publish
+        )
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.post("/api/v1/spatial/{target_tenant_id}/extract-blueprint")
+def extract_spatial_blueprint(target_tenant_id: str, req: BlueprintExtractReq, request: Request) -> Dict[str, Any]:
+    try:
+        resolved_tenant, resolved_role = _resolve_actor(request, req.tenant_id, req.role)
+        return spatial_ai_engine.extract_from_blueprint(
+            resolved_role, resolved_tenant, target_tenant_id,
+            req.filename, req.blueprint_notes, req.blueprint_base64, req.auto_publish,
+        )
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.post("/api/v1/spatial/{target_tenant_id}/publish")
+def publish_spatial_layout(target_tenant_id: str, req: SpatialPublishReq, request: Request) -> Dict[str, Any]:
+    try:
+        resolved_tenant, resolved_role = _resolve_actor(request, req.tenant_id, req.role)
+        return spatial_ai_engine.publish_spatial_layout(
+            resolved_role, resolved_tenant, target_tenant_id,
+            req.layout, req.source_type, req.source_prompt, req.blueprint_fingerprint,
+        )
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.put("/api/v1/spatial/{target_tenant_id}/tier3-config")
+def configure_tier3_spatial(target_tenant_id: str, req: Tier3SpatialConfigReq, request: Request) -> Dict[str, Any]:
+    try:
+        resolved_tenant, resolved_role = _resolve_actor(request, req.tenant_id, req.role)
+        return spatial_ai_engine.configure_tier3_training(
+            resolved_role, resolved_tenant, target_tenant_id,
+            req.training_opt_in, req.local_llm_url, req.local_llm_model,
+        )
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.get("/api/v1/spatial/{target_tenant_id}/training-dataset.jsonl")
+def download_spatial_training_dataset(
+    target_tenant_id: str,
+    request: Request,
+    tenant_id: str = Query("horizon-univ"),
+    role: str = Query("CENTRAL_ADMIN"),
+) -> PlainTextResponse:
+    try:
+        resolved_tenant, resolved_role = _resolve_actor(request, tenant_id, role)
+        jsonl = spatial_ai_engine.export_training_dataset_jsonl(resolved_role, resolved_tenant, target_tenant_id)
+        return PlainTextResponse(
+            content=jsonl,
+            media_type="application/x-ndjson; charset=utf-8",
+            headers={"Content-Disposition": f'attachment; filename="omnispace-spatial-7b-{target_tenant_id}.jsonl"'},
+        )
     except Exception as exc:
         _handle_err(exc)
 

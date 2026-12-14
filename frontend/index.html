@@ -102,6 +102,14 @@
       <span class="tab-num tab-num-gov">GOV</span>
       <span class="tab-text"><strong>Master Owner &amp; Org</strong><small>RBAC, Badges &amp; Roles</small></span>
     </button>
+    <button class="tab" data-tab="tab-org-vault">
+      <span class="tab-num" style="background:#0284c7;color:#fff">VAULT</span>
+      <span class="tab-text"><strong>Org Vault &amp; Cloud</strong><small>CMEK, Tasks &amp; Profile</small></span>
+    </button>
+    <button class="tab" data-tab="tab-spatial-stage5">
+      <span class="tab-num" style="background:#7c3aed;color:#fff">3D AI</span>
+      <span class="tab-text"><strong>Campus &amp; Spatial AI</strong><small>CoE, 3D Twin &amp; 7B</small></span>
+    </button>
   </nav>
 
   <div id="toast" class="toast hidden"></div>
@@ -987,6 +995,383 @@ END:VCALENDAR</textarea>
         </div>
       </div>
     </section>
+
+    <!-- WAVE 1 + WAVE 2: MULTI-TENANT ORG VAULT, CLOUD/ON-PREM STORAGE, CMEK, TASKS, MATERIALS & PRIVATE ORG PROFILE -->
+    <section id="tab-org-vault" class="panel">
+      <div class="card" style="margin-bottom:16px">
+        <div class="card-head" style="margin-bottom:6px">
+          <div>
+            <h2 style="margin:0">Multi-Tenant Org Vault, Cloud Storage, CMEK &amp; Private Workspace</h2>
+            <p class="muted" style="margin:4px 0 0">Per-organisation database &amp; storage isolation (AWS, Azure, GCP, On-Premise &amp; Personal Vaults) with tenant-controlled CMEK encryption. <strong>Master Owner &amp; Master Admins are blocked (403) by default</strong> unless granted audited, time-bound break-glass access.</p>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <span id="ovFirewallBadge" class="badge AVAILABLE">Zero-Visibility Firewall</span>
+            <button type="button" class="btn" id="btnRefreshOrgVault">Refresh Vault</button>
+          </div>
+        </div>
+        <div id="ovLockedBanner" class="inspector hidden" style="border-color:#ef4444;color:#fca5a5;margin-top:8px"></div>
+      </div>
+
+      <div class="grid-2" style="margin-bottom:16px">
+        <div class="card">
+          <div class="card-head">
+            <h2 style="margin:0">1. Provision New Concurrent Organisation</h2>
+            <span class="badge AVAILABLE">Isolated Tenant DB</span>
+          </div>
+          <p class="muted">Spin up another independent organisation at the same time with its own isolated SQLite/Postgres vault partition, CMEK envelope key, and cloud preference.</p>
+          <form id="ovProvisionOrgForm" class="form-grid">
+            <label>Organisation Name <input name="name" placeholder="e.g. Solaris Institute of Technology" required /></label>
+            <label>Campus Name <input name="campus_name" placeholder="e.g. Solaris Main Campus" /></label>
+            <label>Deployment Tier
+              <select name="deployment_tier">
+                <option value="BYOC">Tier 2: Trusted BYOC</option>
+                <option value="SAAS">Tier 1: Managed SaaS</option>
+                <option value="ON_PREM">Tier 3: 100% On-Premise</option>
+              </select>
+            </label>
+            <label>Preferred Cloud / Infra
+              <select name="preferred_cloud">
+                <option value="AWS">Amazon Web Services (AWS)</option>
+                <option value="AZURE">Microsoft Azure</option>
+                <option value="GCP">Google Cloud Platform (GCP)</option>
+                <option value="ON_PREMISE">On-Premise (MinIO / NAS / Local DB)</option>
+              </select>
+            </label>
+            <button type="submit" class="btn primary full">Provision Isolated Organisation</button>
+          </form>
+          <pre id="ovProvisionOutput" class="output-box hidden mt"></pre>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h2 style="margin:0">2. Tenant-Controlled Encryption Keys (CMEK / BYOK)</h2>
+            <span class="badge OCCUPIED">Envelope AEAD</span>
+          </div>
+          <div id="ovVaultSummary" class="inspector">Loading tenant vault summary...</div>
+          <form id="ovCmekForm" class="form-grid mt">
+            <label>KMS Provider
+              <select name="kms_provider">
+                <option value="AWS_KMS">AWS KMS</option>
+                <option value="AZURE_KEY_VAULT">Azure Key Vault</option>
+                <option value="GCP_CLOUD_KMS">Google Cloud KMS</option>
+                <option value="HASHICORP_VAULT">HashiCorp Vault (On-Prem)</option>
+                <option value="TENANT_MANAGED_KEY">Tenant-Managed Local Key</option>
+              </select>
+            </label>
+            <label>KMS Key URI / ARN
+              <input name="kms_key_uri" placeholder="arn:aws:kms:ap-south-1:123456:key/org-cmek" required />
+            </label>
+            <button type="submit" class="btn primary full">Update CMEK Provider</button>
+          </form>
+          <div class="inline-actions mt">
+            <button type="button" class="btn secondary" id="btnOvRotateKey">Rotate Envelope Key</button>
+            <button type="button" class="btn" id="btnOvExportBackup">Export Encrypted Backup</button>
+            <button type="button" class="btn danger" id="btnOvIssueBreakGlass">Issue Audited Break-Glass (30m)</button>
+          </div>
+          <pre id="ovVaultOutput" class="output-box hidden mt"></pre>
+        </div>
+      </div>
+
+      <div class="grid-2" style="margin-bottom:16px">
+        <div class="card">
+          <div class="card-head">
+            <h2 style="margin:0">3. Bring-Your-Own Cloud &amp; On-Premise Connections</h2>
+            <span class="badge AVAILABLE">AWS • Azure • GCP • On-Prem</span>
+          </div>
+          <div id="ovStorageList" class="stack" style="max-height:240px"></div>
+          <form id="ovAddStorageForm" class="form-grid mt">
+            <label>Connection Label <input name="name" placeholder="e.g. Campus AWS S3 Vault" required /></label>
+            <label>Provider
+              <select name="provider">
+                <option value="AWS">AWS (S3 / RDS / KMS)</option>
+                <option value="AZURE">Microsoft Azure (Blob / Postgres / Key Vault)</option>
+                <option value="GCP">Google Cloud (GCS / Cloud SQL / KMS)</option>
+                <option value="S3_COMPATIBLE">S3-Compatible (Cloudflare R2 / Backblaze B2)</option>
+                <option value="ON_PREMISE">On-Premise (MinIO / NAS / Self-Hosted DB)</option>
+              </select>
+            </label>
+            <label>Bucket / Container / Share <input name="bucket_or_container" placeholder="e.g. horizon-org-vault" required /></label>
+            <label>Region / Account / Project <input name="region_or_acct" placeholder="e.g. ap-south-1 or gcp-project-id" /></label>
+            <label>Custom Endpoint URL (Optional) <input name="endpoint_url" placeholder="e.g. https://minio.campus.local:9000" /></label>
+            <label>Dedicated DB DSN (Encrypted, Optional) <input name="dedicated_db_dsn" placeholder="postgresql://user:pass@host:5432/org_db" /></label>
+            <button type="submit" class="btn primary full">Save Encrypted Cloud / On-Prem Connection</button>
+          </form>
+          <pre id="ovStorageOutput" class="output-box hidden mt"></pre>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h2 style="margin:0">4. Personal Data Storage Vault (Per-Member Private)</h2>
+            <span class="badge OCCUPIED">Owner-Scoped CMEK</span>
+          </div>
+          <div class="inline-actions" style="margin-bottom:10px">
+            <input id="ovPersonalOwnerInput" value="member@horizon.edu" placeholder="Member email / ID" style="flex:1" />
+            <button type="button" class="btn" id="btnLoadPersonalVault">Load Personal Vault</button>
+          </div>
+          <div id="ovPersonalVaultList" class="stack" style="max-height:200px"></div>
+          <form id="ovAddPersonalForm" class="form-grid mt">
+            <label>Item Title <input name="title" placeholder="e.g. Personal Lecture Notes" required /></label>
+            <label>Category
+              <select name="category">
+                <option value="notes">Notes</option>
+                <option value="files">Files</option>
+                <option value="bookmarks">Bookmarks</option>
+                <option value="drafts">Drafts</option>
+              </select>
+            </label>
+            <label class="full">Private Content (Encrypted with Org CMEK) <textarea name="content" rows="2" placeholder="Stored strictly in your personal vault..." required></textarea></label>
+            <button type="submit" class="btn secondary full">Save to Personal Vault</button>
+          </form>
+        </div>
+      </div>
+
+      <div class="grid-2" style="margin-bottom:16px">
+        <div class="card">
+          <div class="card-head">
+            <h2 style="margin:0">5. Reading Materials &amp; Course Library</h2>
+            <span class="badge AVAILABLE">Encrypted Org Library</span>
+          </div>
+          <div id="ovMaterialsList" class="stack" style="max-height:220px"></div>
+          <form id="ovAddMaterialForm" class="form-grid mt">
+            <label>Material Title <input name="title" placeholder="e.g. Distributed Systems Handbook" required /></label>
+            <label>Discipline / Dept <input name="discipline" placeholder="e.g. Computer Science" value="General" /></label>
+            <label>Category
+              <select name="category">
+                <option value="reading_material">Reading Material</option>
+                <option value="syllabus">Syllabus</option>
+                <option value="lab_manual">Lab Manual</option>
+                <option value="handbook">Handbook / SOP</option>
+              </select>
+            </label>
+            <label>Storage Target
+              <select name="storage_target">
+                <option value="ORG_CLOUD">Org Cloud Storage</option>
+                <option value="ON_PREMISE">On-Premise NAS</option>
+                <option value="PERSONAL">Personal Vault</option>
+              </select>
+            </label>
+            <label class="full">Resource URL / Path (Optional) <input name="resource_url" placeholder="s3://org-bucket/materials/handbook.pdf or https://..." /></label>
+            <label class="full">Summary / Notes <textarea name="summary" rows="2" placeholder="Key topics covered in this reading material..."></textarea></label>
+            <button type="submit" class="btn primary full">Add Reading Material</button>
+          </form>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h2 style="margin:0">6. Customizable Tasks, Assignments &amp; Workflows</h2>
+            <span class="badge OCCUPIED">Custom Stages &amp; Fields</span>
+          </div>
+          <div class="inline-actions" style="margin-bottom:10px">
+            <input id="ovWorkflowStagesInput" placeholder="Backlog, In Progress, Review, Completed" style="flex:1" />
+            <button type="button" class="btn" id="btnSaveWorkflowStages">Save Stages</button>
+          </div>
+          <div id="ovTasksList" class="stack" style="max-height:200px"></div>
+          <form id="ovAddTaskForm" class="form-grid mt">
+            <label>Task / Assignment Title <input name="title" placeholder="e.g. Lab 4 Microservices Assignment" required /></label>
+            <label>Work Item Type
+              <select name="item_type">
+                <option value="assignment">Assignment</option>
+                <option value="task">Task</option>
+                <option value="project">Project</option>
+                <option value="checklist">Checklist</option>
+              </select>
+            </label>
+            <label>Assignee / Group <input name="assignee" placeholder="e.g. CS-2026 Batch or Dr. Rao" /></label>
+            <label>Due Date <input name="due_date" placeholder="e.g. 2026-12-20" /></label>
+            <label>Priority
+              <select name="priority">
+                <option value="Medium">Medium</option>
+                <option value="High">High</option>
+                <option value="Critical">Critical</option>
+                <option value="Low">Low</option>
+              </select>
+            </label>
+            <label>Custom Field Note <input name="custom_note" placeholder="Rubric, department tag, or custom attribute" /></label>
+            <button type="submit" class="btn primary full">Create Task / Assignment</button>
+          </form>
+        </div>
+      </div>
+
+      <!-- DEDICATED TENANT-PRIVATE ORG PROFILE, ABOUT US, WHATSAPP & SOCIAL MEDIA LINKS -->
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h2 style="margin:0">7. Organisation Profile, About Summary, WhatsApp &amp; Social Media Links</h2>
+            <p class="muted" style="margin:3px 0 0">Strictly private to your organisation (encrypted with your tenant CMEK — Master Owner &amp; other organisations cannot view it).</p>
+          </div>
+          <span class="badge AVAILABLE">Tenant-Private Only</span>
+        </div>
+        <div class="grid-2 mt">
+          <form id="ovOrgProfileForm" class="form-grid">
+            <label>Display Name <input id="ovProfName" placeholder="e.g. Horizon University" required /></label>
+            <label>Tagline <input id="ovProfTagline" placeholder="e.g. Excellence in Engineering &amp; Research" /></label>
+            <label class="full">Short About Us Summary <textarea id="ovProfAbout" rows="3" placeholder="Brief description of your organisation, mission, and campuses..."></textarea></label>
+            <label>WhatsApp Group / Channel Label <input id="ovProfWaLabel" placeholder="e.g. Student Notices Group" /></label>
+            <label>WhatsApp Invite / Link URL <input id="ovProfWaUrl" placeholder="Paste your organisation WhatsApp invite link" /></label>
+            <label>Official Website <input id="ovProfWebsite" placeholder="https://your-org.edu" /></label>
+            <label>LinkedIn <input id="ovProfLinkedin" placeholder="https://linkedin.com/school/..." /></label>
+            <label>Instagram <input id="ovProfInstagram" placeholder="https://instagram.com/..." /></label>
+            <label>YouTube <input id="ovProfYoutube" placeholder="https://youtube.com/@..." /></label>
+            <label>X / Twitter <input id="ovProfTwitter" placeholder="https://x.com/..." /></label>
+            <label>Facebook <input id="ovProfFacebook" placeholder="https://facebook.com/..." /></label>
+            <label class="full">GitHub / Developer Portal <input id="ovProfGithub" placeholder="https://github.com/..." /></label>
+            <button type="submit" class="btn primary full">Save Private Organisation Profile &amp; Links</button>
+          </form>
+          <div>
+            <h3 style="margin-top:0">Live Organisation Card (Visible Only Inside This Org)</h3>
+            <div id="ovProfilePreview" class="inspector">Save your organisation profile to preview it here.</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- STAGE 5 (5.1 - 5.4) + MULTI-DISCIPLINE, CoE, BUILDINGS & OUTDOOR AREAS -->
+    <section id="tab-spatial-stage5" class="panel">
+      <div class="card" style="margin-bottom:16px">
+        <div class="card-head" style="margin-bottom:6px">
+          <div>
+            <h2 style="margin:0">Stage 5: Interactive 3D Campus Twin, Multi-Discipline &amp; CoE Hierarchy, Blueprint AI &amp; Spatial-7B</h2>
+            <p class="muted" style="margin:4px 0 0">House multiple disciplines, Centers of Excellence (CoE), multiple buildings, and campus areas (gardens, canteen, cafeteria, open-air theatre, sports complex) — add manually, generate from text (5.2), extract from 2D blueprints (5.3), or log opt-in zero-PII pairs for your own <strong>OmniSpace-Spatial-7B</strong> GPU model (5.4).</p>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <span id="s5Tier3Badge" class="badge OCCUPIED">Tier 3: 0 Pairs</span>
+            <button type="button" class="btn" id="btnS5Refresh">Refresh 3D Campus</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- STAGE 5.1: INTERACTIVE 3D CAMPUS DIGITAL TWIN -->
+      <div class="card" style="margin-bottom:16px">
+        <div class="card-head">
+          <div>
+            <h2 style="margin:0">Stage 5.1 — Interactive 3D Campus Digital Twin</h2>
+            <p class="muted" style="margin:2px 0 0">Drag on the canvas to orbit the 3D campus — displays multi-story buildings with live occupancy colors alongside gardens, canteen, cafeteria, open-air theatre, and sports complex.</p>
+          </div>
+          <div class="inline-actions">
+            <button type="button" class="btn" id="btnS5RotateLeft">Rotate Left</button>
+            <button type="button" class="btn" id="btnS5RotateRight">Rotate Right</button>
+          </div>
+        </div>
+        <canvas id="spatial3dCanvas" width="1040" height="420" style="width:100%;height:420px;border-radius:10px;background:#020617;border:1px solid #1e293b;cursor:grab"></canvas>
+        <div id="s5LegendStrip" class="inline-actions mt"></div>
+      </div>
+
+      <!-- STAGE 5.2 & 5.3: TEXT-TO-CAMPUS & 2D BLUEPRINT -> 3D IMPORTER -->
+      <div class="grid-2" style="margin-bottom:16px">
+        <div class="card">
+          <div class="card-head">
+            <h2 style="margin:0">Stage 5.2 — Text-to-Campus &amp; Building AI</h2>
+            <span class="badge AVAILABLE">Natural Language -&gt; JSON</span>
+          </div>
+          <p class="muted">Describe disciplines, CoEs, multi-story buildings, and outdoor facilities (gardens, canteen, cafeteria, open-air theatre, sports complex) to generate a structured 3D layout.</p>
+          <textarea id="s5PromptInput" rows="4" class="code-area">Build a 3-floor Innovation &amp; Robotics CoE block with 6 labs, an Engineering discipline wing, a Central Botanical Garden, Student Cafeteria, Open-Air Theatre (450 seats), and Indoor Sports Complex.</textarea>
+          <div class="inline-actions mt">
+            <button type="button" class="btn" id="btnS5GenerateDraft">Generate Draft JSON</button>
+            <button type="button" class="btn primary" id="btnS5GeneratePublish">Generate &amp; Publish to 3D Twin</button>
+          </div>
+          <pre id="s5PromptOutput" class="output-box hidden mt"></pre>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h2 style="margin:0">Stage 5.3 — 2D Blueprint Upload -&gt; 3D &amp; Campus Importer</h2>
+            <span class="badge OCCUPIED">Blueprint -&gt; Hierarchy</span>
+          </div>
+          <p class="muted">Upload a 2D campus master plan or floor blueprint (PNG, JPG, SVG, PDF, or JSON) with optional legend notes to auto-extract buildings, rooms, CoEs, gardens, canteen, OAT, and sports zones.</p>
+          <div class="form-grid">
+            <label class="full">Upload Blueprint File
+              <input id="s5BlueprintFile" type="file" accept=".png,.jpg,.jpeg,.svg,.pdf,.json,.txt" />
+            </label>
+            <label class="full">Blueprint Legend / Annotations (Optional)
+              <textarea id="s5BlueprintNotes" rows="3" placeholder="e.g. Block B (3 floors), AI CoE Lab, Botanical Garden, Main Canteen, Open-Air Theatre, Cricket &amp; Basketball Sports Complex"></textarea>
+            </label>
+          </div>
+          <div class="inline-actions mt">
+            <button type="button" class="btn" id="btnS5ExtractDraft">Extract Blueprint Preview</button>
+            <button type="button" class="btn primary" id="btnS5ExtractPublish">Extract &amp; Publish to 3D Twin</button>
+          </div>
+          <pre id="s5BlueprintOutput" class="output-box hidden mt"></pre>
+        </div>
+      </div>
+
+      <!-- MANUAL BUILDERS: DISCIPLINES, CoEs, BUILDINGS & OUTDOOR AREAS -->
+      <div class="grid-2" style="margin-bottom:16px">
+        <div class="card">
+          <h2 style="margin-top:0">Disciplines &amp; Centers of Excellence (CoE)</h2>
+          <div id="s5DisciplinesList" class="stack" style="max-height:150px"></div>
+          <form id="s5AddDisciplineForm" class="form-grid mt">
+            <label>Discipline Name <input name="name" placeholder="e.g. Biotechnology &amp; Life Sciences" required /></label>
+            <label>Code <input name="code" placeholder="e.g. BIO" required /></label>
+            <button type="submit" class="btn secondary full">+ Add Discipline</button>
+          </form>
+          <h3 class="mt">Centers of Excellence (CoE)</h3>
+          <div id="s5CoesList" class="stack" style="max-height:150px"></div>
+          <form id="s5AddCoeForm" class="form-grid mt">
+            <label>CoE Name <input name="name" placeholder="e.g. CoE for Autonomous Robotics" required /></label>
+            <label>Focus Areas (comma-separated) <input name="focus_areas" placeholder="Robotics, Edge AI, Drones" /></label>
+            <button type="submit" class="btn secondary full">+ Add Center of Excellence</button>
+          </form>
+        </div>
+
+        <div class="card">
+          <h2 style="margin-top:0">Buildings &amp; Outdoor / Common Areas</h2>
+          <form id="s5AddBuildingForm" class="form-grid">
+            <label>New Building Name <input name="name" placeholder="e.g. West Research Tower" required /></label>
+            <label>Floors <input name="floors_count" type="number" min="1" max="20" value="3" /></label>
+            <button type="submit" class="btn primary full">+ Add Building to Campus</button>
+          </form>
+          <h3 class="mt">Gardens, Canteen, Cafeteria, OAT &amp; Sports Complex</h3>
+          <div id="s5AreasList" class="stack" style="max-height:190px"></div>
+          <form id="s5AddAreaForm" class="form-grid mt">
+            <label>Area Name <input name="name" placeholder="e.g. Lotus Meditation Garden" required /></label>
+            <label>Facility Type
+              <select name="area_type">
+                <option value="garden">Garden / Botanical Park</option>
+                <option value="canteen">Canteen</option>
+                <option value="cafeteria">Cafeteria / Food Court</option>
+                <option value="open_air_theatre">Open-Air Theatre (OAT)</option>
+                <option value="sports_complex">Sports Complex / Stadium</option>
+                <option value="auditorium">Auditorium</option>
+                <option value="library">Central Library</option>
+                <option value="plaza">Campus Plaza</option>
+                <option value="hostel">Hostel / Residence</option>
+              </select>
+            </label>
+            <label>Capacity <input name="capacity" type="number" value="200" /></label>
+            <label>Operating Hours <input name="operating_hours" value="06:00 - 21:00" /></label>
+            <button type="submit" class="btn secondary full">+ Add Outdoor / Common Area</button>
+          </form>
+        </div>
+      </div>
+
+      <!-- STAGE 5.4: PROPRIETARY TIER 3 MODEL (OmniSpace-Spatial-7B / Qwen2.5-VL-7B QLoRA) -->
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h2 style="margin:0">Stage 5.4 — Proprietary Tier 3 Model (<code>OmniSpace-Spatial-7B</code> • Qwen2.5-VL-7B QLoRA)</h2>
+            <p class="muted" style="margin:3px 0 0">Opt-in zero-PII logger for verified <code>(blueprint / prompt -&gt; Campus JSON)</code> training pairs + local <code>vLLM</code> / <code>Ollama</code> inference hook for your own GPU hardware. Run <code>scripts/train_omnispace_spatial_7b.py</code> on a 16–24GB VRAM GPU to fine-tune.</p>
+          </div>
+          <span class="badge AVAILABLE">Hardware Ready</span>
+        </div>
+        <div class="form-grid mt">
+          <label class="dir-toggle full">
+            <input type="checkbox" id="s5TrainingOptInToggle" />
+            <span><strong>Opt-In:</strong> Log verified zero-PII <code>(blueprint / prompt -&gt; Campus JSON)</code> pairs for Qwen2.5-VL-7B QLoRA fine-tuning</span>
+          </label>
+          <label>Local Tier 3 Inference Endpoint (vLLM / Ollama OpenAI-compatible)
+            <input id="s5LocalLlmUrl" placeholder="http://localhost:8000/v1/chat/completions" />
+          </label>
+          <label>Local Fine-Tuned Model Name
+            <input id="s5LocalLlmModel" value="omnispace-spatial-7b" placeholder="omnispace-spatial-7b" />
+          </label>
+        </div>
+        <div class="inline-actions mt">
+          <button type="button" class="btn primary" id="btnS5SaveTier3Config">Save Tier 3 Spatial-7B Config</button>
+          <button type="button" class="btn secondary" id="btnS5DownloadDataset">Export Qwen2.5-VL-7B JSONL Dataset</button>
+        </div>
+        <pre id="s5Tier3Output" class="output-box hidden mt"></pre>
+      </div>
+    </section>
   </main>
 
   <!-- UNIVERSAL MAPS & NAVIGATION LAUNCHER MODAL (FOR EVERY ROOM & BUILDING) -->
@@ -1051,5 +1436,6 @@ END:VCALENDAR</textarea>
 
   <script src="/static/app.js?v=17"></script>
   <script src="/static/e2e_modal.js?v=10"></script>
+  <script src="/static/workspace_spatial.js?v=1"></script>
 </body>
 </html>

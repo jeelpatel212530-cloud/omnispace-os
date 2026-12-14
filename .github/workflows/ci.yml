@@ -28,7 +28,7 @@ jobs:
           pip install -r requirements.txt
 
       - name: Python syntax check (py_compile)
-        run: python -m py_compile backend/*.py tests/*.py
+        run: python -m py_compile backend/*.py scripts/train_omnispace_spatial_7b.py tests/*.py
 
       - name: Run all Python unit tests
         run: python -m unittest discover -s tests -p "test_*.py" -v
@@ -46,4 +46,5 @@ jobs:
         run: |
           node --check frontend/app.js
           node --check frontend/e2e_modal.js
+          node --check frontend/workspace_spatial.js
           echo "All frontend JS files passed syntax check."

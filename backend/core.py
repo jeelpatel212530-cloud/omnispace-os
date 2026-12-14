@@ -167,6 +167,18 @@ class OmniSpaceStore:
         self.copilot_audit: List[Dict[str, Any]] = []
         self.triage_audit: List[Dict[str, Any]] = []
         self.governance_state: Dict[str, Any] = {}
+        self.tenant_vaults: Dict[str, Dict[str, Any]] = {}
+        self.storage_connections: Dict[str, List[Dict[str, Any]]] = {}
+        self.personal_vaults: Dict[str, List[Dict[str, Any]]] = {}
+        self.org_workspaces_data: Dict[str, Dict[str, Any]] = {}
+        self.org_profiles: Dict[str, Dict[str, Any]] = {}
+        self.disciplines: Dict[str, Dict[str, Any]] = {}
+        self.centers_of_excellence: Dict[str, Dict[str, Any]] = {}
+        self.campus_areas: Dict[str, Dict[str, Any]] = {}
+        self.spatial_training_pairs: List[Dict[str, Any]] = []
+        self.spatial_opt_in: Dict[str, bool] = {}
+        self.emergency_access_grants: Dict[str, Dict[str, Any]] = {}
+        self.security_audit_log: List[Dict[str, Any]] = []
         self._seed_demo_data()
 
     # ------------------------------------------------------------------

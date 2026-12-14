@@ -322,14 +322,19 @@ class AuthManager:
     ) -> Tuple[str, str]:
         """
         Enforce JWT RBAC + tenant scoping:
-        - If authenticated as non-admin, lock tenant_id and role to verified JWT claims.
-        - If authenticated as CENTRAL_ADMIN, allow simulating tenants/roles for admin & E2E testing.
+        - MASTER_OWNER / MASTER_ADMIN stay locked to their verified platform role
+          so they cannot silently impersonate an org CENTRAL_ADMIN to bypass the
+          zero-visibility firewall on tenant content.
+        - Non-admin org members are locked to their verified JWT tenant_id and role.
+        - If authenticated as CENTRAL_ADMIN, allow org-scoped operations.
         - If unauthenticated and REQUIRE_AUTH=true, reject with AuthError.
         """
         if session:
             verified_role = session.get("role", "STANDARD_USER")
             verified_tenant = session.get("tenant_id", requested_tenant_id)
-            if verified_role in ("CENTRAL_ADMIN", "MASTER_OWNER"):
+            if verified_role in ("MASTER_OWNER", "MASTER_ADMIN"):
+                return requested_tenant_id, verified_role
+            if verified_role == "CENTRAL_ADMIN":
                 return requested_tenant_id, requested_role
             return verified_tenant, verified_role
         if self.require_auth:

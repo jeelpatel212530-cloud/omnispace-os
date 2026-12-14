@@ -1,0 +1,308 @@
+import base64
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from backend.core import OmniSpaceStore, PermissionDeniedError
+from backend.org_workspace import OrgWorkspaceEngine
+from backend.persistence import PersistenceManager
+from backend.spatial_ai import SpatialAIEngine
+from backend.storage_connectors import StorageAndOrgProvisioningEngine
+from backend.tenant_vault import TenantVaultEngine, redact_sensitive_payload
+from scripts.train_omnispace_spatial_7b import validate_dataset_jsonl
+
+
+class TestWave1Wave2Spatial(unittest.TestCase):
+    def setUp(self):
+        self.store = OmniSpaceStore()
+        self.vault = TenantVaultEngine(self.store)
+        self.storage = StorageAndOrgProvisioningEngine(self.store, self.vault)
+        self.workspace = OrgWorkspaceEngine(self.store, self.vault)
+        self.spatial = SpatialAIEngine(self.store, self.vault)
+
+    def test_zero_visibility_blocks_master_owner_and_master_admin_by_default(self):
+        for role in ("MASTER_OWNER", "MASTER_ADMIN"):
+            with self.assertRaises(PermissionDeniedError):
+                self.workspace.get_workspace_bundle(role, "horizon-univ", "horizon-univ")
+
+            with self.assertRaises(PermissionDeniedError):
+                self.workspace.get_org_profile(role, "horizon-univ", "horizon-univ")
+
+            with self.assertRaises(PermissionDeniedError):
+                self.storage.list_storage_connections(role, "horizon-univ", "horizon-univ")
+
+            with self.assertRaises(PermissionDeniedError):
+                self.spatial.get_campus_overview(role, "horizon-univ", "horizon-univ")
+
+    def test_break_glass_grant_and_instant_revocation(self):
+        grant = self.vault.issue_emergency_grant(
+            actor_role="CENTRAL_ADMIN",
+            actor_tenant_id="horizon-univ",
+            target_tenant_id="horizon-univ",
+            grantee_role="MASTER_OWNER",
+            reason="Incident debugging approved by Org Admin",
+            scopes=["workspace_read", "org_profile_read", "storage_read"],
+            ttl_minutes=30,
+        )
+        self.assertEqual(grant["status"], "ACTIVE")
+
+        ws = self.workspace.get_workspace_bundle(
+            "MASTER_OWNER", "horizon-univ", "horizon-univ", emergency_grant_id=grant["grant_id"]
+        )
+        self.assertEqual(ws["tenant_id"], "horizon-univ")
+
+        revoked = self.vault.revoke_emergency_grant(
+            actor_role="CENTRAL_ADMIN",
+            actor_tenant_id="horizon-univ",
+            target_tenant_id="horizon-univ",
+            grant_id=grant["grant_id"],
+        )
+        self.assertEqual(revoked["status"], "REVOKED")
+
+        with self.assertRaises(PermissionDeniedError):
+            self.workspace.get_workspace_bundle(
+                "MASTER_OWNER", "horizon-univ", "horizon-univ", emergency_grant_id=grant["grant_id"]
+            )
+
+    def test_cmek_envelope_encryption_rotation_and_backup(self):
+        cfg = self.vault.configure_cmek(
+            actor_role="CENTRAL_ADMIN",
+            actor_tenant_id="horizon-univ",
+            target_tenant_id="horizon-univ",
+            kms_provider="AWS_KMS",
+            kms_key_uri="alias/horizon-org-cmek",
+        )
+        self.assertEqual(cfg["kms_provider"], "AWS_KMS")
+        v1 = cfg["key_version"]
+
+        payload = {"title": "Confidential Syllabus", "note": "Keep encrypted"}
+        envelope_v1 = self.vault.encrypt_tenant_json("horizon-univ", payload, context_label="test:v1")
+        self.assertIn("ciphertext", envelope_v1["envelope"])
+        self.assertNotIn("Confidential Syllabus", json.dumps(envelope_v1))
+
+        rot = self.vault.rotate_tenant_key("CENTRAL_ADMIN", "horizon-univ", "horizon-univ")
+        self.assertEqual(rot["key_version"], v1 + 1)
+
+        decrypted = self.vault.decrypt_tenant_json("horizon-univ", envelope_v1)
+        self.assertEqual(decrypted["title"], "Confidential Syllabus")
+
+        backup = self.vault.export_encrypted_backup("CENTRAL_ADMIN", "horizon-univ", "horizon-univ")
+        self.assertEqual(backup["tenant_id"], "horizon-univ")
+        self.assertFalse(backup["contains_plaintext_kek"])
+        self.assertFalse(backup["contains_plaintext_tenant_data"])
+        self.assertIn("encrypted_payload", backup)
+        self.assertIn("ciphertext_sha256", backup)
+
+        redacted = redact_sensitive_payload({"token": "demo-val", "safe_field": "ok"})
+        self.assertEqual(redacted["token"], "[REDACTED]")
+        self.assertEqual(redacted["safe_field"], "ok")
+
+    def test_concurrent_org_provisioning_and_isolated_sqlite_partition(self):
+        created = self.storage.provision_organization(
+            name="Solaris Institute of Technology",
+            deployment_tier="BYOC",
+            preferred_cloud="GCP",
+            campus_name="Solaris Innovation Campus",
+        )
+        tid = created["organization"]["tenant_id"]
+        self.assertIn(tid, self.store.organizations)
+        self.assertEqual(self.store.organizations[tid]["preferred_cloud"], "GCP")
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            db_path = Path(tmpdir) / "omnispace.db"
+            pm = PersistenceManager(sqlite_path=str(db_path))
+            pm.save_store(self.store)
+            tenant_db = Path(tmpdir) / "tenants" / f"{tid}.db"
+            self.assertTrue(tenant_db.exists(), f"Expected isolated DB at {tenant_db}")
+
+    def test_cloud_connectors_and_personal_vault_isolation(self):
+        providers = [
+            ("AWS", "ORG_CLOUD", "horizon-s3-vault", "ap-south-1", "", "", ""),
+            ("AZURE", "ORG_CLOUD", "horizon-blob-container", "centralindia", "", "horizonacct", ""),
+            ("GCP", "ORG_CLOUD", "horizon-gcs-bucket", "asia-south1", "", "", "horizon-gcp-proj"),
+            ("ON_PREMISE", "ON_PREMISE", "campus-nas-share", "local-dc", "https://minio.campus.local:9000", "", ""),
+        ]
+        for prov, scope, bucket, region, endpoint, acct, proj in providers:
+            conn = self.storage.add_storage_connection(
+                actor_role="CENTRAL_ADMIN",
+                actor_tenant_id="horizon-univ",
+                target_tenant_id="horizon-univ",
+                name=f"{prov} Primary",
+                provider=prov,
+                storage_scope=scope,
+                bucket_or_container=bucket,
+                region=region,
+                endpoint_url=endpoint,
+                storage_account=acct,
+                project_id=proj,
+            )
+            self.assertEqual(conn["provider"], prov)
+            test_res = self.storage.test_storage_connection(
+                "CENTRAL_ADMIN", "horizon-univ", "horizon-univ", conn["connection_id"]
+            )
+            self.assertEqual(test_res["status"], "HEALTHY")
+
+        item = self.storage.add_personal_vault_item(
+            actor_role="STANDARD_USER",
+            actor_tenant_id="horizon-univ",
+            target_tenant_id="horizon-univ",
+            owner_id="alice@horizon.edu",
+            requester_id="alice@horizon.edu",
+            title="Thesis Notes",
+            content="Private research draft",
+            category="NOTE",
+        )
+        self.assertEqual(item["title"], "Thesis Notes")
+
+        own_list = self.storage.list_personal_vault_items(
+            "STANDARD_USER", "horizon-univ", "horizon-univ", "alice@horizon.edu", "alice@horizon.edu"
+        )
+        self.assertEqual(len(own_list["items"]), 1)
+        self.assertEqual(own_list["items"][0]["content"], "Private research draft")
+
+        with self.assertRaises(PermissionDeniedError):
+            self.storage.list_personal_vault_items(
+                "STANDARD_USER", "horizon-univ", "horizon-univ", "alice@horizon.edu", "bob@horizon.edu"
+            )
+
+    def test_materials_custom_tasks_and_private_org_profile(self):
+        mat = self.workspace.add_reading_material(
+            actor_role="INSTRUCTOR",
+            actor_tenant_id="horizon-univ",
+            target_tenant_id="horizon-univ",
+            title="Distributed Systems Lecture Notes",
+            summary="Consensus, Raft, and Paxos overview",
+            category="READING",
+            discipline="Computer Science",
+            resource_url="",
+            storage_target="ORG_CLOUD",
+        )
+        self.assertEqual(mat["title"], "Distributed Systems Lecture Notes")
+
+        schema = self.workspace.update_workflow_schema(
+            actor_role="CENTRAL_ADMIN",
+            actor_tenant_id="horizon-univ",
+            target_tenant_id="horizon-univ",
+            stages=["Draft", "Assigned", "Peer Review", "Graded"],
+            priorities=["Low", "Medium", "High", "Urgent"],
+            item_types=["assignment", "lab", "capstone"],
+            custom_fields=[{"key": "rubric", "label": "Rubric", "type": "text"}],
+        )
+        self.assertEqual(schema["stages"], ["Draft", "Assigned", "Peer Review", "Graded"])
+
+        task = self.workspace.create_task(
+            actor_role="INSTRUCTOR",
+            actor_tenant_id="horizon-univ",
+            target_tenant_id="horizon-univ",
+            title="Capstone Architecture Review",
+            item_type="capstone",
+            stage="Assigned",
+            priority="High",
+            assignee="CS-2026 Team A",
+            custom_values={"rubric": "v2-rubric"},
+        )
+        self.assertEqual(task["stage"], "Assigned")
+
+        updated_task = self.workspace.update_task(
+            actor_role="INSTRUCTOR",
+            actor_tenant_id="horizon-univ",
+            target_tenant_id="horizon-univ",
+            task_id=task["task_id"],
+            stage="Peer Review",
+            submission={"submitted_by": "Team A", "note": "Uploaded architecture deck"},
+        )
+        self.assertEqual(updated_task["stage"], "Peer Review")
+
+        prof = self.workspace.update_org_profile(
+            actor_role="CENTRAL_ADMIN",
+            actor_tenant_id="horizon-univ",
+            target_tenant_id="horizon-univ",
+            display_name="Horizon University",
+            tagline="Multi-Disciplinary Excellence",
+            about_summary="Autonomous technical university with 4 CoEs and green campus.",
+            whatsapp_links=[],
+            social_links={},
+        )
+        self.assertEqual(prof["display_name"], "Horizon University")
+
+        with self.assertRaises(PermissionDeniedError):
+            self.workspace.get_org_profile("CENTRAL_ADMIN", "apex-coaching", "horizon-univ")
+
+    def test_stage5_campus_hierarchy_3d_prompt_blueprint_and_tier3_7b_dataset(self):
+        d = self.spatial.add_discipline("CENTRAL_ADMIN", "horizon-univ", "horizon-univ", "Biotechnology", "BIO")
+        self.assertEqual(d["code"], "BIO")
+
+        coe = self.spatial.add_coe(
+            "CENTRAL_ADMIN", "horizon-univ", "horizon-univ", "CoE for Quantum Computing", focus_areas=["Qubits", "Cryo"]
+        )
+        self.assertIn("Quantum", coe["name"])
+
+        bldg = self.spatial.add_building("CENTRAL_ADMIN", "horizon-univ", "horizon-univ", "West Innovation Tower", 4)
+        self.assertEqual(bldg["building"]["name"], "West Innovation Tower")
+
+        for area_name, area_type in [
+            ("Lotus Botanical Garden", "garden"),
+            ("North Canteen", "canteen"),
+            ("Central Cafeteria", "cafeteria"),
+            ("Amphitheatre OAT", "open_air_theatre"),
+            ("Olympic Sports Complex", "sports_complex"),
+        ]:
+            area = self.spatial.add_campus_area(
+                "CENTRAL_ADMIN", "horizon-univ", "horizon-univ", area_name, area_type, capacity=300
+            )
+            self.assertEqual(area["area_type"], area_type)
+
+        scene = self.spatial.get_3d_scene("horizon-univ")
+        self.assertGreaterEqual(len(scene["buildings_3d"]), 2)
+        self.assertGreaterEqual(len(scene["campus_areas_3d"]), 5)
+
+        t3 = self.spatial.configure_tier3_training(
+            actor_role="CENTRAL_ADMIN",
+            actor_tenant_id="horizon-univ",
+            target_tenant_id="horizon-univ",
+            training_opt_in=True,
+            local_llm_url="",
+            local_llm_model="omnispace-spatial-7b",
+        )
+        self.assertTrue(t3["training_opt_in"])
+
+        prompt_text = (
+            "Build a 3-floor Robotics CoE building with 4 labs, a Botanical Garden, "
+            "Main Canteen, Open-Air Theatre, and Indoor Sports Complex. Contact admin@horizon.edu."
+        )
+        draft = self.spatial.generate_campus_from_prompt(
+            "CENTRAL_ADMIN", "horizon-univ", "horizon-univ", prompt_text, auto_publish=True
+        )
+        self.assertIn("draft_layout", draft)
+        self.assertTrue(draft["published"])
+        self.assertGreaterEqual(len(draft["draft_layout"]["campus_areas"]), 3)
+
+        fake_svg = b"<svg><text>Block C 2 Floors Cafeteria Garden Open Air Theatre Sports Complex AI CoE</text></svg>"
+        bp = self.spatial.extract_from_blueprint(
+            actor_role="CENTRAL_ADMIN",
+            actor_tenant_id="horizon-univ",
+            target_tenant_id="horizon-univ",
+            filename="campus_masterplan.svg",
+            blueprint_notes="Include AI CoE, Student Cafeteria, Botanical Garden, Open-Air Theatre, Sports Complex",
+            blueprint_base64=base64.b64encode(fake_svg).decode("ascii"),
+            auto_publish=True,
+        )
+        self.assertTrue(bp["published"])
+        self.assertGreaterEqual(len(bp["draft_layout"]["campus_areas"]), 3)
+
+        jsonl_text = self.spatial.export_training_dataset_jsonl("CENTRAL_ADMIN", "horizon-univ", "horizon-univ")
+        lines = [ln for ln in jsonl_text.strip().splitlines() if ln.strip()]
+        self.assertGreaterEqual(len(lines), 2)
+        self.assertNotIn("admin@horizon.edu", jsonl_text)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            ds_path = Path(tmpdir) / "spatial_7b_dataset.jsonl"
+            ds_path.write_text(jsonl_text, encoding="utf-8")
+            report = validate_dataset_jsonl(ds_path)
+            self.assertEqual(report["valid_examples"], len(lines))
+            self.assertEqual(report["invalid_examples"], 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

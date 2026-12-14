@@ -44,6 +44,18 @@ STATE_KEYS = [
     "copilot_audit",
     "triage_audit",
     "governance_state",
+    "tenant_vaults",
+    "storage_connections",
+    "personal_vaults",
+    "org_workspaces_data",
+    "org_profiles",
+    "disciplines",
+    "centers_of_excellence",
+    "campus_areas",
+    "spatial_training_pairs",
+    "spatial_opt_in",
+    "emergency_access_grants",
+    "security_audit_log",
 ]
 
 
@@ -185,6 +197,51 @@ class PersistenceManager:
                 (serialized,),
             )
             conn.commit()
+        self.save_tenant_vault_partitions(store)
+
+    def ensure_tenant_isolated_db(self, tenant_id: str) -> Path:
+        """Create a physically isolated per-tenant SQLite vault DB for local/on-prem isolation."""
+        safe_tid = "".join(c if (c.isalnum() or c in ("-", "_")) else "_" for c in tenant_id)
+        tenants_dir = self.sqlite_path.parent / "tenants"
+        tenants_dir.mkdir(parents=True, exist_ok=True)
+        db_path = tenants_dir / f"{safe_tid}.db"
+        with sqlite3.connect(str(db_path)) as conn:
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS tenant_encrypted_vault (
+                    partition_key TEXT PRIMARY KEY,
+                    ciphertext_payload TEXT NOT NULL,
+                    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                );
+                """
+            )
+            conn.commit()
+        return db_path
+
+    def save_tenant_vault_partitions(self, store: Any) -> None:
+        """Mirror each organization's encrypted vault data into its own isolated per-tenant DB."""
+        for tid in list(getattr(store, "organizations", {}).keys()):
+            try:
+                db_path = self.ensure_tenant_isolated_db(tid)
+                bundle = {
+                    "tenant_vault": getattr(store, "tenant_vaults", {}).get(tid),
+                    "org_workspace_encrypted": getattr(store, "org_workspaces_data", {}).get(tid),
+                    "org_profile_encrypted": getattr(store, "org_profiles", {}).get(tid),
+                    "storage_connections": getattr(store, "storage_connections", {}).get(tid, []),
+                }
+                with sqlite3.connect(str(db_path)) as conn:
+                    conn.execute(
+                        """
+                        INSERT INTO tenant_encrypted_vault (partition_key, ciphertext_payload, updated_at)
+                        VALUES ('vault_snapshot', ?, CURRENT_TIMESTAMP)
+                        ON CONFLICT(partition_key)
+                        DO UPDATE SET ciphertext_payload = excluded.ciphertext_payload, updated_at = CURRENT_TIMESTAMP;
+                        """,
+                        (json.dumps(bundle),),
+                    )
+                    conn.commit()
+            except Exception:
+                continue
 
     def load_store(self, store: Any) -> bool:
         raw: Optional[Any] = None
