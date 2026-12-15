@@ -623,10 +623,11 @@
       ctx.lineWidth = 1.1;
       ctx.stroke();
       if (labelQueue) {
+        const riserLabel = r.code || r.label || r.id || "RISER";
         labelQueue.push({
           sx: footPt.sx,
           sy: footPt.sy + 12,
-          text: r.code,
+          text: riserLabel,
           kind: "RISER",
           color: r.color || "#38bdf8",
           priority: 95,
@@ -732,9 +733,11 @@
     const bh = 15;
 
     labelQueue.forEach((lbl) => {
+      const labelText = lbl.text == null ? "" : String(lbl.text).trim();
+      if (!labelText) return;
       const isCompact = lbl.kind === "WASHROOM" || lbl.kind === "STORAGE" || lbl.kind === "UTILITY" || lbl.kind === "RISER";
       ctx.font = isCompact ? "bold 9.5px system-ui, sans-serif" : "bold 10.5px system-ui, sans-serif";
-      const tw = ctx.measureText(lbl.text).width;
+      const tw = ctx.measureText(labelText).width;
       const bw = tw + padX * 2;
       const x0 = lbl.sx - bw / 2;
       const y0 = lbl.sy - bh / 2;
@@ -764,7 +767,7 @@
       ctx.fillStyle = lbl.isSelected ? "#0f172a" : "#f8fafc";
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.fillText(lbl.text, lbl.sx, lbl.sy);
+      ctx.fillText(labelText, lbl.sx, lbl.sy);
     });
   }
 

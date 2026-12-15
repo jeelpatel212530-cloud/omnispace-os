@@ -324,6 +324,9 @@ class TestWave1Wave2Spatial(unittest.TestCase):
         for b in buildings:
             self.assertIn("structural_risers", b)
             self.assertGreaterEqual(len(b["structural_risers"]), 3)
+            for riser in b["structural_risers"]:
+                self.assertTrue(str(riser.get("code") or "").strip(), f"Missing riser code in {riser}")
+                self.assertTrue(str(riser.get("label") or "").strip(), f"Missing riser label in {riser}")
             fp = {
                 "x": b["origin"]["x"],
                 "z": b["origin"]["z"],

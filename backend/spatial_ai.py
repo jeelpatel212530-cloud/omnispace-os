@@ -1020,9 +1020,9 @@ class SpatialAIEngine:
                     "total_height": round(len(b_floors) * floor_height + 0.4, 2),
                 },
                 "structural_risers": [
-                    {"id": "plumbing-main", "label": "Plumbing & Drain Stack", "x": east_wc_x, "z": bz, "color": "#06B6D4"},
-                    {"id": "mep-elec", "label": "HV/LV Electrical & UPS Riser", "x": west_core_x, "z": round(bz - 0.55, 2), "color": "#A855F7"},
-                    {"id": "elv-pit", "label": "Elevator Pit & Core Shaft", "x": west_core_x, "z": round(bz - 3.6, 2), "color": "#94A3B8"},
+                    {"id": "plumbing-main", "code": "PLUMB-STACK", "label": "Plumbing & Drain Stack", "x": east_wc_x, "z": bz, "color": "#06B6D4"},
+                    {"id": "mep-elec", "code": "MEP-RISER", "label": "HV/LV Electrical & UPS Riser", "x": west_core_x, "z": round(bz - 0.55, 2), "color": "#A855F7"},
+                    {"id": "elv-pit", "code": "ELV-PIT", "label": "Elevator Pit & Core Shaft", "x": west_core_x, "z": round(bz - 3.6, 2), "color": "#94A3B8"},
                 ],
                 "floor_count": max(1, len(b_floors)),
                 "washrooms_count": total_washrooms,
