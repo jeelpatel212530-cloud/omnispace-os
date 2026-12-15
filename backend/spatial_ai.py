@@ -44,6 +44,119 @@ AREA_TYPE_CATALOG = {
     "hostel": {"label": "Residential Hostel Block", "outdoor": False, "color": "#EC4899", "default_h": 9.0},
 }
 
+# Detailed Architectural Profiles for all 5 Organization Verticals
+VERTICAL_ARCHITECTURE_TEMPLATES: Dict[str, Dict[str, Any]] = {
+    "academic": {
+        "label": "Academic Campus Block",
+        "facade_color": "#1E3A5F",
+        "slab_color": "#334155",
+        "corridor_color": "#475569",
+        "roof_style": "academic_parapet",
+        "washroom_spec": {"men_stalls": 4, "women_stalls": 4, "accessible_stalls": 1, "sinks_each": 3},
+        "floor_room_presets": [
+            {"code_prefix": "LH", "name": "Lecture Hall", "type": "lecture_hall", "capacity": 120, "furniture": "lecture_rows", "color": "#10B981"},
+            {"code_prefix": "CR", "name": "Smart Classroom", "type": "classroom", "capacity": 60, "furniture": "desk_rows", "color": "#3B82F6"},
+            {"code_prefix": "LAB", "name": "Innovation Computer Lab", "type": "computer_lab", "capacity": 50, "furniture": "lab_benches", "color": "#0EA5E9"},
+            {"code_prefix": "FAC", "name": "Faculty & HOD Cabin", "type": "faculty_office", "capacity": 12, "furniture": "office_desks", "color": "#8B5CF6"},
+        ],
+    },
+    "corporate": {
+        "label": "Corporate Tech Tower",
+        "facade_color": "#1E293B",
+        "slab_color": "#334155",
+        "corridor_color": "#475569",
+        "roof_style": "glass_curtain",
+        "washroom_spec": {"men_stalls": 4, "women_stalls": 4, "accessible_stalls": 1, "sinks_each": 4},
+        "floor_room_presets": [
+            {"code_prefix": "BRD", "name": "Executive Boardroom", "type": "boardroom", "capacity": 20, "furniture": "conference_table", "color": "#6366F1"},
+            {"code_prefix": "HDK", "name": "Hybrid Hot-Desk Pod", "type": "hot_desk", "capacity": 48, "furniture": "hot_desks", "color": "#10B981"},
+            {"code_prefix": "FOC", "name": "Focus & AV Booths", "type": "focus_pod", "capacity": 16, "furniture": "office_desks", "color": "#3B82F6"},
+            {"code_prefix": "SRV", "name": "IT / AV Server Core", "type": "server_room", "capacity": 4, "furniture": "server_racks", "color": "#EF4444", "bms_locked": True},
+        ],
+    },
+    "healthcare": {
+        "label": "Hospital Clinical Wing",
+        "facade_color": "#134E4A",
+        "slab_color": "#1E293B",
+        "corridor_color": "#334155",
+        "roof_style": "clinical_cleanroom",
+        "washroom_spec": {"men_stalls": 3, "women_stalls": 3, "accessible_stalls": 2, "sinks_each": 4, "scrub_station": True},
+        "floor_room_presets": [
+            {"code_prefix": "ICU", "name": "ICU Critical Care Bay", "type": "icu", "capacity": 12, "furniture": "hospital_beds", "color": "#EF4444", "bms_locked": True},
+            {"code_prefix": "OT", "name": "Operating Theatre", "type": "operating_theatre", "capacity": 8, "furniture": "ot_table", "color": "#DC2626", "bms_locked": True},
+            {"code_prefix": "WRD", "name": "General Patient Ward", "type": "ward", "capacity": 24, "furniture": "hospital_beds", "color": "#10B981"},
+            {"code_prefix": "OPD", "name": "OPD Consultation & Nurse Station", "type": "opd_clinic", "capacity": 18, "furniture": "nurse_station", "color": "#3B82F6"},
+        ],
+    },
+    "housing_society": {
+        "label": "Residential Society Tower",
+        "facade_color": "#3B2F4A",
+        "slab_color": "#334155",
+        "corridor_color": "#475569",
+        "roof_style": "residential_terrace",
+        "washroom_spec": {"men_stalls": 2, "women_stalls": 2, "accessible_stalls": 1, "sinks_each": 2, "common_lobby_wc": True},
+        "floor_room_presets": [
+            {"code_prefix": "FLT-A", "name": "3BHK Residence Suite A", "type": "flat_unit", "capacity": 6, "furniture": "apartment_suite", "color": "#10B981"},
+            {"code_prefix": "FLT-B", "name": "2BHK Residence Suite B", "type": "flat_unit", "capacity": 4, "furniture": "apartment_suite", "color": "#3B82F6"},
+            {"code_prefix": "CLB", "name": "Clubhouse & Community Lounge", "type": "clubhouse", "capacity": 40, "furniture": "lounge_seating", "color": "#F59E0B"},
+            {"code_prefix": "GYM", "name": "Fitness & Utility Wing", "type": "gym", "capacity": 25, "furniture": "gym_equipment", "color": "#8B5CF6"},
+        ],
+    },
+    "high_rise": {
+        "label": "Mixed-Use High-Rise Tower",
+        "facade_color": "#0F2942",
+        "slab_color": "#334155",
+        "corridor_color": "#475569",
+        "roof_style": "helipad_crown",
+        "washroom_spec": {"men_stalls": 5, "women_stalls": 5, "accessible_stalls": 2, "sinks_each": 5},
+        "floor_room_presets": [
+            {"code_prefix": "OFC", "name": "Commercial Tenant Floor Bay", "type": "office_floor", "capacity": 80, "furniture": "hot_desks", "color": "#3B82F6"},
+            {"code_prefix": "SKY", "name": "Sky-Lobby & Concierge", "type": "sky_lobby", "capacity": 50, "furniture": "lounge_seating", "color": "#10B981"},
+            {"code_prefix": "MEP", "name": "Mechanical & Chiller Core", "type": "mechanical_floor", "capacity": 6, "furniture": "mechanical_chiller", "color": "#F59E0B", "bms_locked": True},
+            {"code_prefix": "RFG", "name": "Statutory Fire Refuge Zone", "type": "refuge_floor", "capacity": 150, "furniture": "refuge_zone", "color": "#EF4444", "bms_locked": True},
+        ],
+    },
+}
+
+
+def _infer_furniture_type(space_type: str, vertical_id: str) -> str:
+    st = str(space_type or "").lower()
+    if "icu" in st or "ward" in st:
+        return "hospital_beds"
+    if st in ("operating_theatre", "ot") or "theatre" in st:
+        return "ot_table"
+    if "opd" in st or "clinic" in st or "pharmacy" in st or "diagnostics" in st:
+        return "nurse_station"
+    if "lecture" in st or "auditorium" in st or "seminar" in st:
+        return "lecture_rows"
+    if "lab" in st:
+        return "lab_benches"
+    if "boardroom" in st or "conference" in st:
+        return "conference_table"
+    if "hot_desk" in st or "office_floor" in st:
+        return "hot_desks"
+    if "server" in st or "cold_storage" in st:
+        return "server_racks"
+    if "refuge" in st:
+        return "refuge_zone"
+    if "mechanical" in st:
+        return "mechanical_chiller"
+    if "flat" in st or "villa" in st or "hostel" in st:
+        return "apartment_suite"
+    if "gym" in st:
+        return "gym_equipment"
+    if "clubhouse" in st or "sky_lobby" in st or "lounge" in st:
+        return "lounge_seating"
+    if vertical_id == "healthcare":
+        return "hospital_beds"
+    if vertical_id == "corporate":
+        return "hot_desks"
+    if vertical_id == "housing_society":
+        return "apartment_suite"
+    if vertical_id == "high_rise":
+        return "hot_desks"
+    return "desk_rows"
+
 
 def _scrub_training_pii(text: str) -> str:
     """Strip emails, phone numbers, and personal names before logging training pairs."""
@@ -415,55 +528,276 @@ class SpatialAIEngine:
         return {"building": copy.deepcopy(bldg), "floors": created_floors}
 
     # ------------------------------------------------------------------
-    # Stage 5.1: 3D Digital Twin Scene JSON (Buildings + Floors + Rooms + Outdoor Areas)
+    # Stage 5.1: 3D Digital Twin Scene JSON (Detailed Rooms + Washrooms + Cores for All Verticals)
     # ------------------------------------------------------------------
     def get_3d_scene(self, tenant_id: str) -> Dict[str, Any]:
         self._ensure_initialized()
-        self.store._assert_tenant(tenant_id)
+        org = self.store._assert_tenant(tenant_id)
+        saved_vp = getattr(self.store, "org_vertical_profiles", {}).get(tenant_id, {})
+        vertical_id = str(saved_vp.get("vertical_id") or org.get("vertical_id") or "academic").lower()
+        if vertical_id not in VERTICAL_ARCHITECTURE_TEMPLATES:
+            vertical_id = "academic"
+        v_arch = VERTICAL_ARCHITECTURE_TEMPLATES[vertical_id]
+
         buildings = self.store.list_by_tenant(self.store.buildings, tenant_id)
         floors = self.store.list_by_tenant(self.store.floors, tenant_id)
         spaces = self.store.get_enriched_spaces(tenant_id)
         areas = [copy.deepcopy(a) for a in self.store.campus_areas.values() if a["tenant_id"] == tenant_id]
 
         bldg_scenes = []
+        floor_height = 4.2
+        bldg_w = 18.0
+        bldg_d = 12.6
+        corridor_d = 2.2
+        core_w = 3.0
+        wc_w = 3.6
+        usable_w = bldg_w - core_w - wc_w - 0.8
+
         for idx, b in enumerate(buildings):
-            b_floors = [f for f in floors if f["building_id"] == b["building_id"]]
+            b_floors = sorted(
+                [f for f in floors if f["building_id"] == b["building_id"]],
+                key=lambda fl: int(fl.get("level", 1)),
+            )
             if not b_floors:
-                b_floors = [{"floor_id": f"flr-v-{idx}", "name": "Floor 1", "level": 1}]
+                b_floors = [{"floor_id": f"flr-v-{idx}-1", "name": "Floor 1", "level": 1}]
             b_spaces = [s for s in spaces if s["building_id"] == b["building_id"]]
-            bx = float(-16 + (idx % 3) * 20)
-            bz = float(-12 + (idx // 3) * 16)
-            rooms_3d = []
-            for r_idx, sp in enumerate(b_spaces):
-                rect = sp.get("rect", {})
-                flr_idx = next((fi for fi, fl in enumerate(b_floors) if fl["floor_id"] == sp.get("floor_id")), 0)
-                rx = bx - 7.0 + (float(rect.get("x", (r_idx % 3) * 220)) / 900.0) * 14.0
-                rz = bz - 4.0 + (float(rect.get("y", (r_idx // 3) * 180)) / 420.0) * 8.0
-                rw = max(2.2, (float(rect.get("w", 180)) / 900.0) * 13.0)
-                rd = max(2.0, (float(rect.get("h", 140)) / 420.0) * 7.5)
-                rooms_3d.append({
-                    "space_id": sp["space_id"],
-                    "code": sp["code"],
-                    "name": sp["name"],
-                    "type": sp["type"],
-                    "capacity": sp["capacity"],
-                    "live_state": sp["live_state"],
-                    "color_hex": sp["color_hex"],
+            bx = float(-14 + (idx % 2) * 26)
+            bz = float(-10 + (idx // 2) * 20)
+
+            rooms_3d: List[Dict[str, Any]] = []
+            floors_architecture: List[Dict[str, Any]] = []
+            total_washrooms = 0
+
+            for flr_idx, fl in enumerate(b_floors):
+                y_base = round(flr_idx * floor_height, 2)
+                fl_spaces = [s for s in b_spaces if s.get("floor_id") == fl["floor_id"]]
+                if not fl_spaces and flr_idx == 0 and b_spaces:
+                    # Catch any spaces without matching floor_id on ground floor
+                    fl_spaces = [s for s in b_spaces if not any(bf["floor_id"] == s.get("floor_id") for bf in b_floors)]
+
+                # Build clean architectural room entries (real spaces first; if floor has none, seed vertical presets)
+                floor_room_specs: List[Dict[str, Any]] = []
+                if fl_spaces:
+                    for sp in fl_spaces:
+                        floor_room_specs.append({
+                            "space_id": sp["space_id"],
+                            "code": sp["code"],
+                            "name": sp["name"],
+                            "type": sp["type"],
+                            "capacity": sp["capacity"],
+                            "live_state": sp["live_state"],
+                            "color_hex": sp["color_hex"],
+                            "bms_exclusion_zone": bool(sp.get("bms_exclusion_zone", False)),
+                            "furniture_type": _infer_furniture_type(sp["type"], vertical_id),
+                            "is_template_room": False,
+                        })
+                else:
+                    presets = v_arch["floor_room_presets"]
+                    for p_idx, preset in enumerate(presets):
+                        fl_num = flr_idx + 1
+                        floor_room_specs.append({
+                            "space_id": f"arch-{b['building_id'][-5:]}-f{fl_num}-{p_idx + 1}",
+                            "code": f"{preset['code_prefix']}-{fl_num}0{p_idx + 1}",
+                            "name": f"{preset['name']} {fl_num}0{p_idx + 1}",
+                            "type": preset["type"],
+                            "capacity": preset["capacity"],
+                            "live_state": "AVAILABLE",
+                            "color_hex": preset["color"],
+                            "bms_exclusion_zone": bool(preset.get("bms_locked", False)),
+                            "furniture_type": preset["furniture"],
+                            "is_template_room": True,
+                        })
+
+                # Lay out rooms cleanly in North & South wings flanking the central corridor
+                north_rooms = [r for i, r in enumerate(floor_room_specs) if i % 2 == 0]
+                south_rooms = [r for i, r in enumerate(floor_room_specs) if i % 2 == 1]
+                wing_start_x = bx - (bldg_w / 2.0) + core_w + 0.4
+                wing_depth = (bldg_d - corridor_d - 1.0) / 2.0
+                north_z = bz - (corridor_d / 2.0) - (wing_depth / 2.0) - 0.15
+                south_z = bz + (corridor_d / 2.0) + (wing_depth / 2.0) + 0.15
+
+                floor_rooms_3d: List[Dict[str, Any]] = []
+                for wing_name, wing_list, wz, door_side in (
+                    ("NORTH", north_rooms, north_z, "SOUTH"),
+                    ("SOUTH", south_rooms, south_z, "NORTH"),
+                ):
+                    count = max(1, len(wing_list))
+                    slot_w = usable_w / count
+                    for w_idx, rspec in enumerate(wing_list):
+                        rx = wing_start_x + slot_w * (w_idx + 0.5)
+                        rw = max(2.2, slot_w - 0.35)
+                        room_obj = {
+                            "space_id": rspec["space_id"],
+                            "code": rspec["code"],
+                            "name": rspec["name"],
+                            "type": rspec["type"],
+                            "capacity": rspec["capacity"],
+                            "live_state": rspec["live_state"],
+                            "color_hex": rspec["color_hex"],
+                            "floor_index": flr_idx,
+                            "floor_name": fl.get("name", f"Floor {flr_idx + 1}"),
+                            "bms_exclusion_zone": rspec["bms_exclusion_zone"],
+                            "wing": wing_name,
+                            "door_side": door_side,
+                            "furniture_type": rspec["furniture_type"],
+                            "is_template_room": rspec["is_template_room"],
+                            "box": {
+                                "x": round(rx, 2),
+                                "y": round(y_base + 0.3, 2),
+                                "z": round(wz, 2),
+                                "w": round(rw, 2),
+                                "h": 3.1,
+                                "d": round(wing_depth, 2),
+                            },
+                        }
+                        floor_rooms_3d.append(room_obj)
+                        rooms_3d.append(room_obj)
+
+                # Dedicated Washroom Plumbing Core (East End of every floor for all building types)
+                wc_x = bx + (bldg_w / 2.0) - (wc_w / 2.0) - 0.2
+                wc_spec = v_arch["washroom_spec"]
+                fl_num = flr_idx + 1
+                washrooms = [
+                    {
+                        "washroom_id": f"wc-{b['building_id'][-5:]}-f{fl_num}-m",
+                        "code": f"WC-M{fl_num}",
+                        "name": f"Men's Washroom (F{fl_num})",
+                        "gender_type": "MEN",
+                        "floor_index": flr_idx,
+                        "floor_name": fl.get("name", f"Floor {fl_num}"),
+                        "fixtures": f"{wc_spec['men_stalls']} stalls • {wc_spec['sinks_each']} basins • vent core",
+                        "color_hex": "#06B6D4",
+                        "door_side": "WEST",
+                        "box": {
+                            "x": round(wc_x, 2),
+                            "y": round(y_base + 0.3, 2),
+                            "z": round(north_z, 2),
+                            "w": round(wc_w - 0.3, 2),
+                            "h": 3.0,
+                            "d": round(wing_depth, 2),
+                        },
+                    },
+                    {
+                        "washroom_id": f"wc-{b['building_id'][-5:]}-f{fl_num}-f",
+                        "code": f"WC-F{fl_num}",
+                        "name": f"Women's Washroom (F{fl_num})",
+                        "gender_type": "WOMEN",
+                        "floor_index": flr_idx,
+                        "floor_name": fl.get("name", f"Floor {fl_num}"),
+                        "fixtures": f"{wc_spec['women_stalls']} stalls • {wc_spec['sinks_each']} basins • vent core",
+                        "color_hex": "#14B8A6",
+                        "door_side": "WEST",
+                        "box": {
+                            "x": round(wc_x, 2),
+                            "y": round(y_base + 0.3, 2),
+                            "z": round(south_z, 2),
+                            "w": round(wc_w - 0.3, 2),
+                            "h": 3.0,
+                            "d": round(wing_depth, 2),
+                        },
+                    },
+                    {
+                        "washroom_id": f"wc-{b['building_id'][-5:]}-f{fl_num}-acc",
+                        "code": f"WC-A{fl_num}",
+                        "name": f"Accessible / Unisex WC (F{fl_num})",
+                        "gender_type": "ACCESSIBLE",
+                        "floor_index": flr_idx,
+                        "floor_name": fl.get("name", f"Floor {fl_num}"),
+                        "fixtures": f"{wc_spec['accessible_stalls']} ADA cabin • grab rails • emergency pull-cord",
+                        "color_hex": "#0284C7",
+                        "door_side": "WEST",
+                        "box": {
+                            "x": round(wc_x, 2),
+                            "y": round(y_base + 0.3, 2),
+                            "z": round(bz, 2),
+                            "w": round(wc_w - 0.3, 2),
+                            "h": 3.0,
+                            "d": round(corridor_d - 0.25, 2),
+                        },
+                    },
+                ]
+                total_washrooms += len(washrooms)
+
+                # Dedicated Elevator & Fire Stairwell Core (West End of every floor)
+                core_x = bx - (bldg_w / 2.0) + (core_w / 2.0) + 0.2
+                vertical_core = [
+                    {
+                        "core_id": f"elv-{b['building_id'][-5:]}-f{fl_num}",
+                        "code": f"ELV-{fl_num}",
+                        "name": f"Main Elevator Bank (F{fl_num})",
+                        "core_type": "ELEVATOR",
+                        "color_hex": "#64748B",
+                        "box": {
+                            "x": round(core_x, 2),
+                            "y": round(y_base + 0.3, 2),
+                            "z": round(north_z, 2),
+                            "w": round(core_w - 0.3, 2),
+                            "h": 3.4,
+                            "d": round(wing_depth, 2),
+                        },
+                    },
+                    {
+                        "core_id": f"str-{b['building_id'][-5:]}-f{fl_num}",
+                        "code": f"STAIR-{fl_num}",
+                        "name": f"Pressurized Fire Stairwell (F{fl_num})",
+                        "core_type": "STAIRWELL",
+                        "color_hex": "#94A3B8",
+                        "box": {
+                            "x": round(core_x, 2),
+                            "y": round(y_base + 0.3, 2),
+                            "z": round(south_z, 2),
+                            "w": round(core_w - 0.3, 2),
+                            "h": 3.4,
+                            "d": round(wing_depth, 2),
+                        },
+                    },
+                ]
+
+                floors_architecture.append({
                     "floor_index": flr_idx,
-                    "floor_name": sp.get("floor_name", f"Floor {flr_idx + 1}"),
-                    "bms_exclusion_zone": bool(sp.get("bms_exclusion_zone", False)),
-                    "box": {"x": round(rx, 2), "y": round(flr_idx * 3.8 + 1.6, 2), "z": round(rz, 2), "w": round(rw, 2), "h": 3.2, "d": round(rd, 2)},
+                    "floor_name": fl.get("name", f"Floor {fl_num}"),
+                    "y_base": y_base,
+                    "is_refuge_floor": vertical_id == "high_rise" and flr_idx == len(b_floors) - 1,
+                    "slab_box": {"x": bx, "y": y_base, "z": bz, "w": bldg_w, "h": 0.32, "d": bldg_d},
+                    "corridor_box": {
+                        "x": round(bx - 0.25, 2),
+                        "y": round(y_base + 0.32, 2),
+                        "z": bz,
+                        "w": round(bldg_w - wc_w - 0.4, 2),
+                        "h": 0.08,
+                        "d": corridor_d,
+                    },
+                    "rooms": floor_rooms_3d,
+                    "washrooms": washrooms,
+                    "vertical_core": vertical_core,
                 })
+
             bldg_scenes.append({
                 "building_id": b["building_id"],
                 "name": b["name"],
+                "vertical_id": vertical_id,
+                "architecture_label": v_arch["label"],
+                "facade_color": v_arch["facade_color"],
+                "slab_color": v_arch["slab_color"],
+                "corridor_color": v_arch["corridor_color"],
+                "roof_style": v_arch["roof_style"],
                 "origin": {"x": bx, "z": bz},
+                "footprint": {
+                    "w": bldg_w,
+                    "d": bldg_d,
+                    "floor_height": floor_height,
+                    "total_height": round(len(b_floors) * floor_height + 0.4, 2),
+                },
                 "floor_count": max(1, len(b_floors)),
+                "washrooms_count": total_washrooms,
                 "rooms": rooms_3d,
+                "floors_architecture": floors_architecture,
             })
 
         return {
             "tenant_id": tenant_id,
+            "vertical_id": vertical_id,
+            "vertical_architecture_label": v_arch["label"],
             "buildings_3d": bldg_scenes,
             "campus_areas_3d": areas,
             "disciplines_count": sum(1 for d in self.store.disciplines.values() if d["tenant_id"] == tenant_id),

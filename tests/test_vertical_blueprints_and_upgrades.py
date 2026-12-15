@@ -294,6 +294,33 @@ class TestVerticalBlueprintsAndPreStage6Upgrades(unittest.TestCase):
         self.assertTrue((FRONTEND_DIR / "kiosk.js").exists())
         self.assertTrue((FRONTEND_DIR / "vertical_and_upgrades.js").exists())
 
+    def test_3d_scene_detailed_rooms_and_washrooms_for_all_verticals(self) -> None:
+        from backend.spatial_ai import SpatialAIEngine
+
+        spatial = SpatialAIEngine(self.store, self.vault)
+        for vid in ("academic", "corporate", "healthcare", "housing_society", "high_rise"):
+            self.verticals.update_vertical_profile(
+                "CENTRAL_ADMIN", "horizon-univ", "horizon-univ", vertical_id=vid, auto_seed_roles=False
+            )
+            scene = spatial.get_3d_scene("horizon-univ")
+            self.assertEqual(scene["vertical_id"], vid)
+            self.assertTrue(scene["buildings_3d"], f"No buildings for {vid}")
+            for bldg in scene["buildings_3d"]:
+                self.assertEqual(bldg["vertical_id"], vid)
+                self.assertGreaterEqual(bldg["washrooms_count"], 3)
+                self.assertTrue(bldg["floors_architecture"])
+                for fl in bldg["floors_architecture"]:
+                    self.assertIn("slab_box", fl)
+                    self.assertIn("corridor_box", fl)
+                    self.assertTrue(fl["rooms"], f"Missing rooms on floor for {vid}")
+                    wc_types = {wc["gender_type"] for wc in fl["washrooms"]}
+                    self.assertEqual(wc_types, {"MEN", "WOMEN", "ACCESSIBLE"})
+                    core_types = {c["core_type"] for c in fl["vertical_core"]}
+                    self.assertEqual(core_types, {"ELEVATOR", "STAIRWELL"})
+                    for rm in fl["rooms"]:
+                        self.assertIn("furniture_type", rm)
+                        self.assertIn("door_side", rm)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -133,6 +133,11 @@
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;margin-top:8px">${kpiHtml}</div>
       `;
     }
+
+    // Refresh 3D architectural model so building rooms & washrooms match the active vertical
+    if (typeof window.refreshOmniSpace3D === "function") {
+      window.refreshOmniSpace3D();
+    }
   }
 
   async function loadVerticalProfile() {
@@ -433,6 +438,101 @@
       btnOpenKiosk.addEventListener("click", () => {
         const spId = ($("voKioskSpaceInput") && $("voKioskSpaceInput").value.trim()) || "sp-lh204";
         window.open(`/kiosk/${encodeURIComponent(currentTenant())}/${encodeURIComponent(spId)}`, "_blank");
+      });
+    }
+
+    // Stage 6: Automated DB Snapshot & Restore Verifier
+    const btnSnap = $("btnS6CreateSnapshot");
+    if (btnSnap) {
+      btnSnap.addEventListener("click", async () => {
+        try {
+          const res = await fetchJSON("/api/v1/ops/db-snapshot", {
+            method: "POST",
+            body: JSON.stringify({ role: currentRole(), label: "ui_manual" }),
+          });
+          setOutput("s6BackupOutput", res);
+        } catch (err) {
+          setOutput("s6BackupOutput", `Error: ${err.message}`);
+        }
+      });
+    }
+    const btnVerify = $("btnS6VerifyRestore");
+    if (btnVerify) {
+      btnVerify.addEventListener("click", async () => {
+        try {
+          const res = await fetchJSON("/api/v1/ops/db-verify-restore", {
+            method: "POST",
+            body: JSON.stringify({ role: currentRole() }),
+          });
+          setOutput("s6BackupOutput", res);
+        } catch (err) {
+          setOutput("s6BackupOutput", `Error: ${err.message}`);
+        }
+      });
+    }
+    const btnSec = $("btnS6SecurityStatus");
+    if (btnSec) {
+      btnSec.addEventListener("click", async () => {
+        try {
+          const res = await fetchJSON("/api/v1/ops/security-status");
+          setOutput("s6BackupOutput", res);
+        } catch (err) {
+          setOutput("s6BackupOutput", `Error: ${err.message}`);
+        }
+      });
+    }
+
+    // Stage 6: Outbound Notification Dispatch Channels
+    const ntfForm = $("s6NotifyConfigForm");
+    if (ntfForm) {
+      ntfForm.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const fd = new FormData(ntfForm);
+        const whUrl = String(fd.get("webhook_url") || "").trim();
+        const smtpHost = String(fd.get("smtp_host") || "").trim();
+        const toEmails = String(fd.get("to_emails") || "").split(",").map((s) => s.trim()).filter(Boolean);
+        const waUrl = String(fd.get("whatsapp_url") || "").trim();
+        try {
+          const res = await fetchJSON(`/api/v1/notifications/${encodeURIComponent(currentTenant())}/config`, {
+            method: "PUT",
+            body: JSON.stringify({
+              tenant_id: currentTenant(),
+              role: currentRole(),
+              enabled: true,
+              webhook: { enabled: Boolean(whUrl), url: whUrl, signing_secret: String(fd.get("webhook_secret") || "") },
+              email: { enabled: Boolean(smtpHost && toEmails.length), smtp_host: smtpHost, to_emails: toEmails },
+              whatsapp: { enabled: Boolean(waUrl), api_url: waUrl, recipient_id: String(fd.get("whatsapp_recipient") || "") },
+            }),
+          });
+          setOutput("s6NotifyOutput", res);
+        } catch (err) {
+          setOutput("s6NotifyOutput", `Error: ${err.message}`);
+        }
+      });
+    }
+    const btnTestNtf = $("btnS6TestNotify");
+    if (btnTestNtf) {
+      btnTestNtf.addEventListener("click", async () => {
+        try {
+          const res = await fetchJSON(`/api/v1/notifications/${encodeURIComponent(currentTenant())}/test`, {
+            method: "POST",
+            body: JSON.stringify({ tenant_id: currentTenant(), role: currentRole() }),
+          });
+          setOutput("s6NotifyOutput", res);
+        } catch (err) {
+          setOutput("s6NotifyOutput", `Error: ${err.message}`);
+        }
+      });
+    }
+    const btnLogNtf = $("btnS6LoadNotifyLog");
+    if (btnLogNtf) {
+      btnLogNtf.addEventListener("click", async () => {
+        try {
+          const res = await fetchJSON(`/api/v1/notifications/${encodeURIComponent(currentTenant())}/log?tenant_id=${encodeURIComponent(currentTenant())}&role=${encodeURIComponent(currentRole())}`);
+          setOutput("s6NotifyOutput", res);
+        } catch (err) {
+          setOutput("s6NotifyOutput", `Error: ${err.message}`);
+        }
       });
     }
   }

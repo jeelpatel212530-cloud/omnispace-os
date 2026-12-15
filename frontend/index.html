@@ -512,6 +512,22 @@ END:VCALENDAR</textarea>
           <pre id="pilotOutput" class="output-box hidden"></pre>
         </div>
       </div>
+
+      <div class="card mt">
+        <div class="card-head">
+          <div>
+            <h2 style="margin:0">Stage 6: Automated DB Snapshot &amp; Restore Integrity Verifier</h2>
+            <p class="muted" style="margin:3px 0 0">Capture SHA-256 checksummed Neon PostgreSQL / SQLite snapshots and run isolated dry-run restore checks without mutating live state.</p>
+          </div>
+          <span class="badge HEALTHY">SHA-256 Verified</span>
+        </div>
+        <div class="inline-actions mt">
+          <button type="button" class="btn primary" id="btnS6CreateSnapshot">Capture DB Snapshot</button>
+          <button type="button" class="btn secondary" id="btnS6VerifyRestore">Run Dry-Run Restore Check</button>
+          <button type="button" class="btn" id="btnS6SecurityStatus">Inspect Security &amp; Rate-Limit Policy</button>
+        </div>
+        <pre id="s6BackupOutput" class="output-box hidden mt"></pre>
+      </div>
     </section>
 
     <!-- MASTER OWNER & ORGANISATION ADMIN GOVERNANCE (3-TIER RBAC & PRIVACY FIREWALL) -->
@@ -1257,18 +1273,43 @@ END:VCALENDAR</textarea>
 
       <!-- STAGE 5.1: INTERACTIVE 3D CAMPUS DIGITAL TWIN -->
       <div class="card" style="margin-bottom:16px">
-        <div class="card-head">
+        <div class="card-head" style="flex-wrap:wrap;gap:10px">
           <div>
-            <h2 style="margin:0">Stage 5.1 — Interactive 3D Campus Digital Twin</h2>
-            <p class="muted" style="margin:2px 0 0">Drag on the canvas to orbit the 3D campus — displays multi-story buildings with live occupancy colors alongside gardens, canteen, cafeteria, open-air theatre, and sports complex.</p>
+            <h2 style="margin:0">Stage 5.1 — Interactive 3D Architectural Digital Twin</h2>
+            <p class="muted" style="margin:2px 0 0">Drag horizontally (Left/Right) &amp; vertically (Top/Bottom) to orbit 360°, or scroll to zoom. Displays detailed floor-by-floor rooms, corridors, washrooms (WC-M/F/ADA), elevator/stair cores, and outdoor areas across all 5 org verticals.</p>
           </div>
-          <div class="inline-actions">
-            <button type="button" class="btn" id="btnS5RotateLeft">Rotate Left</button>
-            <button type="button" class="btn" id="btnS5RotateRight">Rotate Right</button>
+          <div class="inline-actions" style="flex-wrap:wrap;gap:6px">
+            <button type="button" class="btn" id="btnS5RotateLeft" title="Rotate Left (Yaw)">⟲ Left</button>
+            <button type="button" class="btn" id="btnS5RotateRight" title="Rotate Right (Yaw)">⟳ Right</button>
+            <button type="button" class="btn" id="btnS5TiltTop" title="Rotate Up Toward Top View (Pitch)">▲ Tilt Top</button>
+            <button type="button" class="btn" id="btnS5TiltBottom" title="Rotate Down Toward Bottom Underside View (Pitch)">▼ Tilt Bottom</button>
+            <button type="button" class="btn secondary" id="btnS5ViewTop" title="Top-Down Architectural Floorplan">Top Plan</button>
+            <button type="button" class="btn secondary" id="btnS5ViewIso" title="3D Isometric Architectural View">Iso 3D</button>
+            <button type="button" class="btn secondary" id="btnS5ViewBottom" title="Bottom Structural &amp; Plumbing Core View">Bottom View</button>
+            <button type="button" class="btn" id="btnS5ZoomIn" title="Zoom In">+</button>
+            <button type="button" class="btn" id="btnS5ZoomOut" title="Zoom Out">−</button>
+            <button type="button" class="btn" id="btnS5ResetView" title="Reset 3D Camera">Reset</button>
           </div>
         </div>
-        <canvas id="spatial3dCanvas" width="1040" height="420" style="width:100%;height:420px;border-radius:10px;background:#020617;border:1px solid #1e293b;cursor:grab"></canvas>
-        <div id="s5LegendStrip" class="inline-actions mt"></div>
+        <div class="inline-actions" style="margin-bottom:10px;flex-wrap:wrap;gap:12px;font-size:0.8rem">
+          <label style="display:inline-flex;align-items:center;gap:6px">
+            <span>Floor View:</span>
+            <select id="s5FloorFilter" style="padding:4px 8px;font-size:0.78rem">
+              <option value="ALL">All Floors (Stacked)</option>
+            </select>
+          </label>
+          <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer">
+            <input type="checkbox" id="s5CutawayToggle" checked />
+            <span>Cutaway Interior (Rooms &amp; Furniture)</span>
+          </label>
+          <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer">
+            <input type="checkbox" id="s5ShowWashroomsToggle" checked />
+            <span>Show Washrooms (WC) &amp; Elevator/Stair Cores</span>
+          </label>
+        </div>
+        <canvas id="spatial3dCanvas" width="1120" height="540" style="width:100%;height:540px;border-radius:10px;background:#020617;border:1px solid #1e293b;cursor:grab;touch-action:none"></canvas>
+        <div id="s5SelectedInspector" class="inspector mt" style="font-size:0.82rem">Click any room, washroom (WC-M / WC-F / WC-ADA), elevator/stair core, or outdoor area in the 3D model to inspect its architecture &amp; live status.</div>
+        <div id="s5LegendStrip" class="inline-actions mt" style="flex-wrap:wrap;gap:14px"></div>
       </div>
 
       <!-- STAGE 5.2 & 5.3: TEXT-TO-CAMPUS & 2D BLUEPRINT -> 3D IMPORTER -->
@@ -1479,6 +1520,42 @@ END:VCALENDAR</textarea>
           </div>
         </div>
       </div>
+
+      <div class="card mt">
+        <div class="card-head">
+          <div>
+            <h2 style="margin:0">Stage 6: Real Outbound Notification Dispatch (Webhook / Email / WhatsApp)</h2>
+            <p class="muted" style="margin:3px 0 0">Configure SSRF-guarded outbound alerts for SLA breach escalations, host gatepass approvals, and ghost-room auto-release notices (Zero-PII sanitized).</p>
+          </div>
+          <span class="badge AVAILABLE">Live Dispatch</span>
+        </div>
+        <form id="s6NotifyConfigForm" class="form-grid mt">
+          <label>Webhook URL (Slack / Discord / Teams)
+            <input name="webhook_url" placeholder="Incoming webhook URL" />
+          </label>
+          <label>Webhook HMAC Secret (Optional)
+            <input name="webhook_secret" type="password" placeholder="Optional HMAC-SHA256 signing secret" />
+          </label>
+          <label>SMTP Host (Email Alerts)
+            <input name="smtp_host" placeholder="smtp.gmail.com" />
+          </label>
+          <label>Alert Recipient Email(s) (comma-separated)
+            <input name="to_emails" placeholder="facilities@org.edu, security@org.edu" />
+          </label>
+          <label>WhatsApp Cloud / Twilio Webhook URL
+            <input name="whatsapp_url" placeholder="WhatsApp Cloud API or Twilio webhook URL" />
+          </label>
+          <label>WhatsApp Recipient ID / Group
+            <input name="whatsapp_recipient" placeholder="9198XXXXXXXX" />
+          </label>
+          <div class="inline-actions full">
+            <button type="submit" class="btn primary">Save Notification Channels</button>
+            <button type="button" class="btn secondary" id="btnS6TestNotify">Send Test Alert</button>
+            <button type="button" class="btn" id="btnS6LoadNotifyLog">View Dispatch Log</button>
+          </div>
+        </form>
+        <pre id="s6NotifyOutput" class="output-box hidden mt"></pre>
+      </div>
     </section>
   </main>
 
@@ -1542,9 +1619,9 @@ END:VCALENDAR</textarea>
     </div>
   </div>
 
-  <script src="/static/app.js?v=17"></script>
+  <script src="/static/app.js?v=18"></script>
   <script src="/static/e2e_modal.js?v=10"></script>
-  <script src="/static/workspace_spatial.js?v=1"></script>
-  <script src="/static/vertical_and_upgrades.js?v=1"></script>
+  <script src="/static/workspace_spatial.js?v=3"></script>
+  <script src="/static/vertical_and_upgrades.js?v=2"></script>
 </body>
 </html>
