@@ -446,7 +446,7 @@
     if (btnSnap) {
       btnSnap.addEventListener("click", async () => {
         try {
-          const res = await fetchJSON("/api/v1/ops/db-snapshot", {
+          const res = await api("/api/v1/ops/db-snapshot", {
             method: "POST",
             body: JSON.stringify({ role: currentRole(), label: "ui_manual" }),
           });
@@ -460,7 +460,7 @@
     if (btnVerify) {
       btnVerify.addEventListener("click", async () => {
         try {
-          const res = await fetchJSON("/api/v1/ops/db-verify-restore", {
+          const res = await api("/api/v1/ops/db-verify-restore", {
             method: "POST",
             body: JSON.stringify({ role: currentRole() }),
           });
@@ -474,7 +474,7 @@
     if (btnSec) {
       btnSec.addEventListener("click", async () => {
         try {
-          const res = await fetchJSON("/api/v1/ops/security-status");
+          const res = await api("/api/v1/ops/security-status");
           setOutput("s6BackupOutput", res);
         } catch (err) {
           setOutput("s6BackupOutput", `Error: ${err.message}`);
@@ -493,7 +493,7 @@
         const toEmails = String(fd.get("to_emails") || "").split(",").map((s) => s.trim()).filter(Boolean);
         const waUrl = String(fd.get("whatsapp_url") || "").trim();
         try {
-          const res = await fetchJSON(`/api/v1/notifications/${encodeURIComponent(currentTenant())}/config`, {
+          const res = await api(`/api/v1/notifications/${encodeURIComponent(currentTenant())}/config`, {
             method: "PUT",
             body: JSON.stringify({
               tenant_id: currentTenant(),
@@ -514,7 +514,7 @@
     if (btnTestNtf) {
       btnTestNtf.addEventListener("click", async () => {
         try {
-          const res = await fetchJSON(`/api/v1/notifications/${encodeURIComponent(currentTenant())}/test`, {
+          const res = await api(`/api/v1/notifications/${encodeURIComponent(currentTenant())}/test`, {
             method: "POST",
             body: JSON.stringify({ tenant_id: currentTenant(), role: currentRole() }),
           });
@@ -528,7 +528,7 @@
     if (btnLogNtf) {
       btnLogNtf.addEventListener("click", async () => {
         try {
-          const res = await fetchJSON(`/api/v1/notifications/${encodeURIComponent(currentTenant())}/log?tenant_id=${encodeURIComponent(currentTenant())}&role=${encodeURIComponent(currentRole())}`);
+          const res = await api(`/api/v1/notifications/${encodeURIComponent(currentTenant())}/log?tenant_id=${encodeURIComponent(currentTenant())}&role=${encodeURIComponent(currentRole())}`);
           setOutput("s6NotifyOutput", res);
         } catch (err) {
           setOutput("s6NotifyOutput", `Error: ${err.message}`);

@@ -72,7 +72,20 @@ def run_e2e_suite() -> int:
     try:
         _wait_for_health(base_url)
         with sync_playwright() as p:
-            browser = p.chromium.launch(headless=True)
+            browser = None
+            last_err = None
+            for launch_kwargs in (
+                {"headless": True},
+                {"headless": True, "channel": "chromium"},
+                {"headless": True, "channel": "chrome"},
+            ):
+                try:
+                    browser = p.chromium.launch(**launch_kwargs)
+                    break
+                except Exception as exc:
+                    last_err = exc
+            if browser is None:
+                raise last_err
             context = browser.new_context(viewport={"width": 1440, "height": 900})
             page = context.new_page()
 
