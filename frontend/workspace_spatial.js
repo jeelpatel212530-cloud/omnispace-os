@@ -229,9 +229,13 @@
   let s5Yaw = 0.62;      // Horizontal orbit angle (radians)
   let s5Pitch = 0.56;    // Vertical tilt: +1.48 = Top Plan, 0 = Eye-Level, -1.48 = Bottom Underside
   let s5Zoom = 1.05;     // Camera zoom scale
+  let s5PanX = 0;        // Screen-space pan X (Shift+Drag or Right-Drag)
+  let s5PanY = 0;        // Screen-space pan Y
   let s5FloorFilter = "ALL";
   let s5Cutaway = true;
+  let s5ExplodeFloors = false;
   let s5ShowWashrooms = true;
+  let s5ShowUtilities = true;
   let s5SceneCache = null;
   let s5HitRegions = [];
   let s5SelectedKey = null;
@@ -282,24 +286,35 @@
   window.refreshOmniSpace3D = refreshSpatialStage5Tab;
 
   function populateFloorFilter(scene) {
+    if (!scene) return;
     const sel = $("s5FloorFilter");
-    if (!sel || !scene) return;
     let maxFloors = 1;
     (scene.buildings_3d || []).forEach((b) => {
       if ((b.floor_count || 1) > maxFloors) maxFloors = b.floor_count;
     });
-    const prev = sel.value || "ALL";
-    let html = `<option value="ALL">All Floors (Stacked)</option>`;
-    for (let i = 0; i < maxFloors; i++) {
-      html += `<option value="${i}">Floor ${i + 1} Only</option>`;
+    if (sel) {
+      const prev = sel.value || "ALL";
+      let html = `<option value="ALL">All Floors (Stacked)</option>`;
+      for (let i = 0; i < maxFloors; i++) {
+        html += `<option value="${i}">Floor ${i + 1} Only</option>`;
+      }
+      sel.innerHTML = html;
+      if (prev !== "ALL" && Number(prev) < maxFloors) {
+        sel.value = prev;
+        s5FloorFilter = prev;
+      } else {
+        sel.value = "ALL";
+        s5FloorFilter = "ALL";
+      }
     }
-    sel.innerHTML = html;
-    if (prev !== "ALL" && Number(prev) < maxFloors) {
-      sel.value = prev;
-      s5FloorFilter = prev;
-    } else {
-      sel.value = "ALL";
-      s5FloorFilter = "ALL";
+    const bSel = $("s5UnitBuildingSelect");
+    if (bSel) {
+      const prevB = bSel.value;
+      const bldgs = scene.buildings_3d || [];
+      bSel.innerHTML = bldgs.length
+        ? bldgs.map((b) => `<option value="${esc(b.building_id)}">${esc(b.name)} (${b.floor_count || 1}F)</option>`).join("")
+        : `<option value="">No buildings yet</option>`;
+      if (prevB && bldgs.some((b) => b.building_id === prevB)) bSel.value = prevB;
     }
   }
 
@@ -396,17 +411,43 @@
       return;
     }
 
-    if (item.kind !== "ROOM") return;
-    const hw = w / 2 - 0.25;
-    const hd = d / 2 - 0.25;
+    if (item.kind !== "ROOM" && item.kind !== "STORAGE" && item.kind !== "UTILITY") return;
+    const hw = Math.max(0.25, w / 2 - 0.22);
+    const hd = Math.max(0.2, d / 2 - 0.2);
 
     // Corridor-facing door opening highlight
-    const doorZ = item.door_side === "SOUTH" ? z + d / 2 : z - d / 2;
-    drawLine3D(ctx, x - 0.42, fy + 0.05, doorZ, x + 0.42, fy + 0.05, doorZ, cx, cy, scale, "#fde047", 2.5);
+    if (item.door_side === "NORTH" || item.door_side === "SOUTH") {
+      const doorZ = item.door_side === "SOUTH" ? z + d / 2 : z - d / 2;
+      drawLine3D(ctx, x - 0.42, fy + 0.05, doorZ, x + 0.42, fy + 0.05, doorZ, cx, cy, scale, "#fde047", 2.5);
+    } else if (item.kind === "STORAGE" || item.kind === "UTILITY") {
+      drawLine3D(ctx, x + w / 2, fy + 0.05, z - 0.22, x + w / 2, fy + 0.05, z + 0.22, cx, cy, scale, "#fde047", 2.2);
+    }
 
-    // Vertical-accurate interior furniture blueprints
-    if (ftype === "hospital_beds") {
-      // 2x2 clinical bed rectangles
+    // Realistic interior schematics for Storages, MEP Utilities & Vertical Rooms
+    if (ftype === "storage_racks" || ftype === "archive_vault") {
+      for (let i = -1; i <= 1; i++) {
+        const sx = x + i * (hw * 0.55);
+        drawLine3D(ctx, sx, fy, z - hd * 0.85, sx, fy, z + hd * 0.85, cx, cy, scale, "rgba(254,243,199,0.85)", 1.8);
+      }
+      drawLine3D(ctx, x - hw * 0.75, fy, z, x + hw * 0.75, fy, z, cx, cy, scale, "rgba(251,191,36,0.55)", 1.0);
+    } else if (ftype === "cold_storage") {
+      drawLine3D(ctx, x - hw * 0.7, fy, z - hd * 0.7, x + hw * 0.7, fy, z + hd * 0.7, cx, cy, scale, "#bae6fd", 1.6);
+      drawLine3D(ctx, x + hw * 0.7, fy, z - hd * 0.7, x - hw * 0.7, fy, z + hd * 0.7, cx, cy, scale, "#bae6fd", 1.6);
+      drawLine3D(ctx, x - hw * 0.8, fy, z, x + hw * 0.8, fy, z, cx, cy, scale, "#38bdf8", 1.6);
+    } else if (ftype === "electrical_panel" || ftype === "ups_battery") {
+      drawLine3D(ctx, x - hw * 0.65, fy, z - hd * 0.5, x + hw * 0.15, fy, z, cx, cy, scale, "#fde047", 2.0);
+      drawLine3D(ctx, x + hw * 0.15, fy, z, x - hw * 0.15, fy, z, cx, cy, scale, "#fde047", 2.0);
+      drawLine3D(ctx, x - hw * 0.15, fy, z, x + hw * 0.65, fy, z + hd * 0.5, cx, cy, scale, "#fde047", 2.0);
+    } else if (ftype === "hvac_ahu" || ftype === "pump_room") {
+      drawLine3D(ctx, x - hw * 0.75, fy, z - hd * 0.4, x + hw * 0.75, fy, z - hd * 0.4, cx, cy, scale, "#a7f3d0", 1.8);
+      drawLine3D(ctx, x - hw * 0.75, fy, z + hd * 0.4, x + hw * 0.75, fy, z + hd * 0.4, cx, cy, scale, "#a7f3d0", 1.8);
+      drawLine3D(ctx, x, fy, z - hd * 0.65, x, fy, z + hd * 0.65, cx, cy, scale, "#34d399", 1.6);
+    } else if (ftype === "server_racks") {
+      for (let r = -1; r <= 1; r++) {
+        const rz = z + r * (hd * 0.55);
+        drawLine3D(ctx, x - hw * 0.65, fy, rz, x + hw * 0.65, fy, rz, cx, cy, scale, "#c4b5fd", 2.2);
+      }
+    } else if (ftype === "hospital_beds") {
       [-0.45, 0.45].forEach((ox) => {
         [-0.45, 0.45].forEach((oz) => {
           const bx = x + ox * hw;
@@ -415,7 +456,6 @@
         });
       });
     } else if (ftype === "ot_table") {
-      // Operating table + sterile cross
       drawLine3D(ctx, x - 0.55, fy, z, x + 0.55, fy, z, cx, cy, scale, "#fecaca", 2.6);
       drawLine3D(ctx, x, fy, z - 0.45, x, fy, z + 0.45, cx, cy, scale, "#fecaca", 2.6);
     } else if (ftype === "conference_table") {
@@ -425,15 +465,12 @@
       const p4 = project3D(x - hw * 0.55, fy, z + hd * 0.3, cx, cy, scale);
       drawQuad(ctx, [p1, p2, p3, p4], "rgba(226,232,240,0.45)", "rgba(255,255,255,0.75)", 1);
     } else if (ftype === "apartment_suite") {
-      // Internal partition cross for residential flat
       drawLine3D(ctx, x, fy, z - hd, x, fy, z + hd * 0.5, cx, cy, scale, "rgba(241,245,249,0.75)", 1.3);
       drawLine3D(ctx, x - hw, fy, z, x + hw * 0.5, fy, z, cx, cy, scale, "rgba(241,245,249,0.75)", 1.3);
     } else if (ftype === "refuge_zone") {
-      // High-rise statutory refuge safety diagonal hatching
       drawLine3D(ctx, x - hw, fy, z - hd, x + hw, fy, z + hd, cx, cy, scale, "#fef08a", 1.8);
       drawLine3D(ctx, x + hw, fy, z - hd, x - hw, fy, z + hd, cx, cy, scale, "#fef08a", 1.8);
     } else {
-      // Desk rows / lab benches / hot-desks
       for (let r = -1; r <= 1; r++) {
         const rz = z + r * (hd * 0.52);
         drawLine3D(ctx, x - hw * 0.72, fy, rz, x + hw * 0.72, fy, rz, cx, cy, scale, "rgba(226,232,240,0.68)", 1.5);
@@ -445,7 +482,7 @@
     const { x, y, z, w, h, d, color } = item;
     const hw = w / 2;
     const hd = d / 2;
-    const cutawayRoom = s5Cutaway && (item.kind === "ROOM" || item.kind === "WASHROOM" || item.kind === "CORE");
+    const cutawayRoom = s5Cutaway && (item.kind === "ROOM" || item.kind === "WASHROOM" || item.kind === "CORE" || item.kind === "STORAGE" || item.kind === "UTILITY");
     const drawH = cutawayRoom ? Math.min(h, 1.35) : h;
 
     const p = [
@@ -514,11 +551,17 @@
     if (item.label) {
       const labelY = s5Pitch < -0.25 ? y - 0.35 : y + drawH + 0.32;
       const anchor = project3D(x, labelY, z, cx, cy, scale);
-      ctx.font = item.kind === "WASHROOM" ? "bold 9.5px system-ui, sans-serif" : "bold 10.5px system-ui, sans-serif";
+      const isCompact = item.kind === "WASHROOM" || item.kind === "STORAGE" || item.kind === "UTILITY";
+      ctx.font = isCompact ? "bold 9.5px system-ui, sans-serif" : "bold 10.5px system-ui, sans-serif";
       const tw = ctx.measureText(item.label).width;
       const padX = 5;
       const bh = 15;
-      ctx.fillStyle = isSelected ? "rgba(250,204,21,0.95)" : (item.kind === "WASHROOM" ? "rgba(8,145,178,0.92)" : "rgba(2,6,23,0.82)");
+      let pillBg = "rgba(2,6,23,0.84)";
+      if (isSelected) pillBg = "rgba(250,204,21,0.95)";
+      else if (item.kind === "WASHROOM") pillBg = "rgba(8,145,178,0.92)";
+      else if (item.kind === "STORAGE") pillBg = "rgba(180,83,9,0.92)";
+      else if (item.kind === "UTILITY") pillBg = "rgba(109,40,217,0.92)";
+      ctx.fillStyle = pillBg;
       ctx.beginPath();
       ctx.roundRect(anchor.sx - tw / 2 - padX, anchor.sy - bh / 2, tw + padX * 2, bh, 4);
       ctx.fill();
@@ -553,8 +596,8 @@
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, cssW, cssH);
 
-    const cx = cssW / 2;
-    const cy = cssH * 0.54;
+    const cx = cssW / 2 + s5PanX;
+    const cy = cssH * 0.54 + s5PanY;
     const scale = 12.2 * s5Zoom;
     s5HitRegions = [];
 
@@ -586,10 +629,13 @@
       });
     });
 
-    // 2. Detailed Multi-Floor Building Architecture (Slabs, Corridors, Rooms, Washrooms, Elevator/Stair Cores)
+    // 2. Detailed Multi-Floor Building Architecture (Slabs, Columns, Corridors, Rooms, Storages, Utilities, Washrooms, Cores)
     let totalWashrooms = 0;
     let totalRooms = 0;
+    let totalStorages = 0;
+    let totalUtilities = 0;
     const buildingHeaders = [];
+    const explodeStep = s5ExplodeFloors && s5FloorFilter === "ALL" ? 3.4 : 0;
 
     (scene.buildings_3d || []).forEach((b) => {
       const floorsArch = b.floors_architecture || [];
@@ -610,17 +656,35 @@
 
       floorsArch.forEach((fl) => {
         if (s5FloorFilter !== "ALL" && Number(s5FloorFilter) !== fl.floor_index) return;
+        const yLift = fl.floor_index * explodeStep;
 
         // Floor Slab
         const sb = fl.slab_box;
         pushBox({
           kind: "SLAB",
           clickable: false,
-          x: sb.x, y: sb.y, z: sb.z, w: sb.w, h: sb.h, d: sb.d,
+          x: sb.x, y: sb.y + yLift, z: sb.z, w: sb.w, h: sb.h, d: sb.d,
           color: fl.is_refuge_floor ? "#7f1d1d" : (b.slab_color || "#334155"),
           stroke: fl.is_refuge_floor ? "#ef4444" : "#64748b",
           alphaTop: 0.88,
           alphaBottom: 0.92,
+        });
+
+        // Structural Perimeter Columns (realistic RCC architectural pillars)
+        const colH = s5Cutaway ? 1.5 : fp.floor_height - 0.32;
+        const colOffsetsX = [-sb.w / 2 + 0.35, 0, sb.w / 2 - 0.35];
+        const colOffsetsZ = [-sb.d / 2 + 0.35, sb.d / 2 - 0.35];
+        colOffsetsX.forEach((ox) => {
+          colOffsetsZ.forEach((oz) => {
+            pushBox({
+              kind: "COLUMN",
+              clickable: false,
+              x: sb.x + ox, y: sb.y + sb.h + yLift, z: sb.z + oz, w: 0.42, h: colH, d: 0.42,
+              color: "#64748b",
+              stroke: "rgba(203,213,225,0.65)",
+              alphaTop: 0.95,
+            });
+          });
         });
 
         // Central Corridor Strip
@@ -628,28 +692,52 @@
         pushBox({
           kind: "CORRIDOR",
           clickable: false,
-          x: cb.x, y: cb.y, z: cb.z, w: cb.w, h: cb.h, d: cb.d,
+          x: cb.x, y: cb.y + yLift, z: cb.z, w: cb.w, h: cb.h, d: cb.d,
           color: b.corridor_color || "#475569",
           stroke: "#94a3b8",
           alphaTop: 0.92,
         });
 
-        // Detailed Rooms
+        // Detailed Rooms + Custom Placed Storages & Utilities
         (fl.rooms || []).forEach((r) => {
-          totalRooms += 1;
+          const ucat = String(r.unit_category || "ROOM").toUpperCase();
+          if ((ucat === "STORAGE" || ucat === "UTILITY") && !s5ShowUtilities) return;
+          if (ucat === "STORAGE") totalStorages += 1;
+          else if (ucat === "UTILITY") totalUtilities += 1;
+          else totalRooms += 1;
           const bx = r.box;
           pushBox({
-            kind: "ROOM",
+            kind: ucat,
             hitKey: `room:${r.space_id}`,
             clickable: true,
             meta: Object.assign({ building_name: b.name, vertical_id: b.vertical_id }, r),
-            x: bx.x, y: bx.y, z: bx.z, w: bx.w, h: bx.h, d: bx.d,
-            color: r.bms_exclusion_zone ? "#EF4444" : (r.color_hex || "#10B981"),
+            x: bx.x, y: bx.y + yLift, z: bx.z, w: bx.w, h: bx.h, d: bx.d,
+            color: r.bms_exclusion_zone ? "#EF4444" : (r.color_hex || (ucat === "STORAGE" ? "#D97706" : ucat === "UTILITY" ? "#7C3AED" : "#10B981")),
             door_side: r.door_side,
             furniture_type: r.furniture_type,
             label: `${r.code}${r.bms_exclusion_zone ? " 🔒" : ""}`,
           });
         });
+
+        // Dedicated Floor MEP Utilities & Supply Storages
+        if (s5ShowUtilities) {
+          (fl.utilities_and_storages || []).forEach((us) => {
+            const ucat = String(us.unit_category || "UTILITY").toUpperCase();
+            if (ucat === "STORAGE") totalStorages += 1;
+            else totalUtilities += 1;
+            const bx = us.box;
+            pushBox({
+              kind: ucat,
+              hitKey: `us:${us.unit_id}`,
+              clickable: true,
+              meta: Object.assign({ building_name: b.name, vertical_id: b.vertical_id }, us),
+              x: bx.x, y: bx.y + yLift, z: bx.z, w: bx.w, h: bx.h, d: bx.d,
+              color: us.color_hex || (ucat === "STORAGE" ? "#D97706" : "#7C3AED"),
+              furniture_type: us.furniture_type,
+              label: `${us.code}${us.bms_exclusion_zone ? " ⚡" : ""}`,
+            });
+          });
+        }
 
         // Dedicated Washrooms (Men, Women, Accessible/Unisex) & Elevator/Stair Cores
         if (s5ShowWashrooms) {
@@ -660,7 +748,7 @@
               hitKey: `wc:${wc.washroom_id}`,
               clickable: true,
               meta: Object.assign({ building_name: b.name, vertical_id: b.vertical_id }, wc),
-              x: bx.x, y: bx.y, z: bx.z, w: bx.w, h: bx.h, d: bx.d,
+              x: bx.x, y: bx.y + yLift, z: bx.z, w: bx.w, h: bx.h, d: bx.d,
               color: wc.color_hex || "#06B6D4",
               gender_type: wc.gender_type,
               label: wc.code,
@@ -673,7 +761,7 @@
               hitKey: `core:${vc.core_id}`,
               clickable: true,
               meta: Object.assign({ building_name: b.name, vertical_id: b.vertical_id }, vc),
-              x: bx.x, y: bx.y, z: bx.z, w: bx.w, h: bx.h, d: bx.d,
+              x: bx.x, y: bx.y + yLift, z: bx.z, w: bx.w, h: bx.h, d: bx.d,
               color: vc.color_hex || "#64748B",
               core_type: vc.core_type,
               label: vc.code,
@@ -682,8 +770,9 @@
         }
       });
 
+      const maxExplodeLift = Math.max(0, (b.floor_count || 1) - 1) * explodeStep;
       const visibleTopY = s5FloorFilter === "ALL"
-        ? fp.total_height + 1.0
+        ? fp.total_height + maxExplodeLift + 1.0
         : (Number(s5FloorFilter) + 1) * fp.floor_height + 0.6;
       buildingHeaders.push({
         name: `${b.name} (${b.architecture_label || b.vertical_id || "Building"})`,
@@ -716,10 +805,10 @@
     });
 
     // 3D Camera Orientation HUD (Top-Left)
-    const yawDeg = Math.round(((s5Yaw * 180) / Math.PI) % 360);
+    const yawDeg = Math.round((((s5Yaw * 180) / Math.PI) % 360 + 360) % 360);
     const pitchDeg = Math.round((s5Pitch * 180) / Math.PI);
-    const viewMode = pitchDeg > 55 ? "TOP PLAN" : (pitchDeg < -18 ? "BOTTOM UNDERSIDE" : "3D ISO");
-    const hudText = `${viewMode}  •  Yaw ${yawDeg}°  •  Pitch ${pitchDeg}°  •  Zoom ${s5Zoom.toFixed(2)}x  •  Vertical: ${(scene.vertical_id || "academic").toUpperCase()}`;
+    const viewMode = pitchDeg > 55 ? "TOP PLAN" : (pitchDeg < -18 ? "BOTTOM UNDERSIDE" : (Math.abs(pitchDeg) <= 12 ? "FRONT ELEVATION" : "3D ISO"));
+    const hudText = `${viewMode}  •  Yaw ${yawDeg}°  •  Pitch ${pitchDeg}°  •  Zoom ${s5Zoom.toFixed(2)}x${s5ExplodeFloors ? "  •  EXPLODED" : ""}  •  ${(scene.vertical_id || "academic").toUpperCase()}`;
     ctx.font = "600 11px system-ui, sans-serif";
     const hudW = ctx.measureText(hudText).width + 18;
     ctx.fillStyle = "rgba(15,23,42,0.88)";
@@ -734,14 +823,52 @@
     ctx.textBaseline = "middle";
     ctx.fillText(hudText, 21, 24);
 
+    // Live 3D Orientation Compass Gizmo (Top-Right — shows E, UP, N axes rotating in real time)
+    const gx = cssW - 48;
+    const gy = 48;
+    const gr = 24;
+    ctx.fillStyle = "rgba(15,23,42,0.86)";
+    ctx.beginPath();
+    ctx.arc(gx, gy, gr + 8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = "#334155";
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    const cosY = Math.cos(s5Yaw), sinY = Math.sin(s5Yaw);
+    const cosP = Math.cos(s5Pitch), sinP = Math.sin(s5Pitch);
+    const axes = [
+      { vx: 1, vy: 0, vz: 0, lbl: "E", col: "#f87171" },
+      { vx: 0, vy: 1, vz: 0, lbl: "UP", col: "#4ade80" },
+      { vx: 0, vy: 0, vz: -1, lbl: "N", col: "#38bdf8" },
+    ];
+    axes.forEach((ax) => {
+      const rx = ax.vx * cosY - ax.vz * sinY;
+      const rz = ax.vx * sinY + ax.vz * cosY;
+      const ry2 = ax.vy * cosP - rz * sinP;
+      const ex = gx + rx * gr;
+      const ey = gy - ry2 * gr;
+      ctx.beginPath();
+      ctx.moveTo(gx, gy);
+      ctx.lineTo(ex, ey);
+      ctx.strokeStyle = ax.col;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.font = "bold 9px system-ui, sans-serif";
+      ctx.fillStyle = ax.col;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(ax.lbl, gx + rx * (gr + 6), gy - ry2 * (gr + 6));
+    });
+
     if ($("s5LegendStrip")) {
       $("s5LegendStrip").innerHTML =
         `<span><strong>Vertical:</strong> ${esc(scene.vertical_architecture_label || scene.vertical_id || "Academic")}</span>` +
         `<span><strong>Buildings:</strong> ${(scene.buildings_3d || []).length}</span>` +
-        `<span><strong>Rooms Shown:</strong> ${totalRooms}</span>` +
-        `<span><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#06B6D4;margin-right:4px"></span><strong>Washrooms (WC-M/F/ADA):</strong> ${totalWashrooms}</span>` +
-        `<span><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#64748B;margin-right:4px"></span><strong>Elevator &amp; Stair Cores</strong></span>` +
-        `<span><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#EF4444;margin-right:4px"></span><strong>BMS Locked / Critical</strong></span>` +
+        `<span><strong>Rooms:</strong> ${totalRooms}</span>` +
+        `<span><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#D97706;margin-right:4px"></span><strong>Storages:</strong> ${totalStorages}</span>` +
+        `<span><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#7C3AED;margin-right:4px"></span><strong>MEP Utilities:</strong> ${totalUtilities}</span>` +
+        `<span><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#06B6D4;margin-right:4px"></span><strong>Washrooms:</strong> ${totalWashrooms}</span>` +
+        `<span><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:#EF4444;margin-right:4px"></span><strong>BMS Locked</strong></span>` +
         `<span><strong>Outdoor Areas:</strong> ${(scene.campus_areas_3d || []).length}</span>`;
     }
   }
@@ -759,6 +886,12 @@
       el.innerHTML =
         `<strong>${esc(m.name)}</strong> <span class="badge OCCUPIED">${esc(m.code)}</span>` +
         ` — <span>${esc(m.building_name)} • Vertical Circulation Core (${esc(m.core_type)})</span>`;
+    } else if (item.kind === "STORAGE" || item.kind === "UTILITY") {
+      el.innerHTML =
+        `<strong>${esc(m.name)}</strong> <span class="badge WARNING">${esc(m.code)}</span> <span class="badge OCCUPIED">${esc(item.kind)} • ${esc(m.type || m.utility_type || "core")}</span>` +
+        `${m.bms_exclusion_zone ? ' <span class="badge MAINTENANCE_ACTIVE">HARD BMS LOCK</span>' : ""}` +
+        ` — <span>${esc(m.building_name)} • ${esc(m.floor_name)}</span>` +
+        `<div class="muted" style="margin-top:3px">Architecture Spec: ${esc(m.spec || ("Interior: " + (m.furniture_type || "utility") + (m.capacity != null ? " • Capacity: " + m.capacity : "")))}</div>`;
     } else if (item.kind === "ROOM") {
       el.innerHTML =
         `<strong>${esc(m.name)}</strong> <span class="badge AVAILABLE">${esc(m.code)}</span> <span class="badge OCCUPIED">${esc(m.type)}</span>` +
@@ -840,12 +973,13 @@
     if ($("btnS5RotateRight")) $("btnS5RotateRight").addEventListener("click", () => { s5Yaw += 0.28; render3DCampusCanvas(s5SceneCache); });
     if ($("btnS5TiltTop")) $("btnS5TiltTop").addEventListener("click", () => { s5Pitch = clampPitch(s5Pitch + 0.24); render3DCampusCanvas(s5SceneCache); });
     if ($("btnS5TiltBottom")) $("btnS5TiltBottom").addEventListener("click", () => { s5Pitch = clampPitch(s5Pitch - 0.24); render3DCampusCanvas(s5SceneCache); });
-    if ($("btnS5ViewTop")) $("btnS5ViewTop").addEventListener("click", () => { s5Pitch = 1.44; s5Yaw = 0.0; s5Zoom = 1.15; render3DCampusCanvas(s5SceneCache); });
-    if ($("btnS5ViewIso")) $("btnS5ViewIso").addEventListener("click", () => { s5Pitch = 0.56; s5Yaw = 0.62; s5Zoom = 1.05; render3DCampusCanvas(s5SceneCache); });
-    if ($("btnS5ViewBottom")) $("btnS5ViewBottom").addEventListener("click", () => { s5Pitch = -1.12; s5Yaw = 0.48; s5Zoom = 1.05; render3DCampusCanvas(s5SceneCache); });
+    if ($("btnS5ViewTop")) $("btnS5ViewTop").addEventListener("click", () => { s5Pitch = 1.44; s5Yaw = 0.0; s5Zoom = 1.15; s5PanX = 0; s5PanY = 0; render3DCampusCanvas(s5SceneCache); });
+    if ($("btnS5ViewIso")) $("btnS5ViewIso").addEventListener("click", () => { s5Pitch = 0.56; s5Yaw = 0.62; s5Zoom = 1.05; s5PanX = 0; s5PanY = 0; render3DCampusCanvas(s5SceneCache); });
+    if ($("btnS5ViewFront")) $("btnS5ViewFront").addEventListener("click", () => { s5Pitch = 0.04; s5Yaw = 0.0; s5Zoom = 1.12; s5PanX = 0; s5PanY = 0; render3DCampusCanvas(s5SceneCache); });
+    if ($("btnS5ViewBottom")) $("btnS5ViewBottom").addEventListener("click", () => { s5Pitch = -1.12; s5Yaw = 0.48; s5Zoom = 1.05; s5PanX = 0; s5PanY = 0; render3DCampusCanvas(s5SceneCache); });
     if ($("btnS5ZoomIn")) $("btnS5ZoomIn").addEventListener("click", () => { s5Zoom = clampZoom(s5Zoom + 0.16); render3DCampusCanvas(s5SceneCache); });
     if ($("btnS5ZoomOut")) $("btnS5ZoomOut").addEventListener("click", () => { s5Zoom = clampZoom(s5Zoom - 0.16); render3DCampusCanvas(s5SceneCache); });
-    if ($("btnS5ResetView")) $("btnS5ResetView").addEventListener("click", () => { s5Yaw = 0.62; s5Pitch = 0.56; s5Zoom = 1.05; s5SelectedKey = null; render3DCampusCanvas(s5SceneCache); });
+    if ($("btnS5ResetView")) $("btnS5ResetView").addEventListener("click", () => { s5Yaw = 0.62; s5Pitch = 0.56; s5Zoom = 1.05; s5PanX = 0; s5PanY = 0; s5SelectedKey = null; render3DCampusCanvas(s5SceneCache); });
 
     if ($("s5FloorFilter")) {
       $("s5FloorFilter").addEventListener("change", (e) => {
@@ -859,36 +993,94 @@
         render3DCampusCanvas(s5SceneCache);
       });
     }
+    if ($("s5ExplodeFloorsToggle")) {
+      $("s5ExplodeFloorsToggle").addEventListener("change", (e) => {
+        s5ExplodeFloors = Boolean(e.target.checked);
+        render3DCampusCanvas(s5SceneCache);
+      });
+    }
     if ($("s5ShowWashroomsToggle")) {
       $("s5ShowWashroomsToggle").addEventListener("change", (e) => {
         s5ShowWashrooms = Boolean(e.target.checked);
         render3DCampusCanvas(s5SceneCache);
       });
     }
+    if ($("s5ShowUtilitiesToggle")) {
+      $("s5ShowUtilitiesToggle").addEventListener("change", (e) => {
+        s5ShowUtilities = Boolean(e.target.checked);
+        render3DCampusCanvas(s5SceneCache);
+      });
+    }
 
-    // Full 3D Orbit (Mouse & Touch: Left/Right Yaw + Top/Bottom Pitch + Wheel Zoom + Click Inspect)
+    // Exact Architectural Unit Builder (Add any Room, Storage, or Utility to any Floor)
+    const unitForm = $("s5AddUnitForm");
+    if (unitForm) {
+      unitForm.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const fd = new FormData(unitForm);
+        const wVal = fd.get("width_m");
+        const dVal = fd.get("depth_m");
+        try {
+          const res = await apiReq(`/api/v1/spatial/${encodeURIComponent(currentTenant())}/units`, {
+            method: "POST",
+            body: JSON.stringify({
+              tenant_id: currentTenant(),
+              role: currentRole(),
+              building_id: fd.get("building_id"),
+              floor_number: Number(fd.get("floor_number") || 1),
+              unit_category: fd.get("unit_category") || "ROOM",
+              space_type: fd.get("space_type") || "classroom",
+              code: fd.get("code"),
+              name: fd.get("name"),
+              wing: fd.get("wing") || "NORTH",
+              capacity: Number(fd.get("capacity") || 0),
+              width_m: wVal ? Number(wVal) : null,
+              depth_m: dVal ? Number(dVal) : null,
+              bms_exclusion_zone: Boolean(fd.get("bms_exclusion_zone")),
+            }),
+          });
+          showBox("s5AddUnitOutput", res, false);
+          notifyToast(`Placed ${res.code} (${res.unit_category}) into 3D Digital Twin.`, false);
+          unitForm.reset();
+          await refreshSpatialStage5Tab();
+        } catch (err) {
+          showBox("s5AddUnitOutput", err.message, true);
+          notifyToast(`Unit placement failed: ${err.message}`, true);
+        }
+      });
+    }
+
+    // Full 3D Orbit (Mouse & Touch: Left/Right Yaw + Top/Bottom Pitch + Shift/Right-Drag Pan + Wheel Zoom + Click Inspect)
     const c3d = $("spatial3dCanvas");
     if (c3d) {
       let dragging = false;
+      let panning = false;
       let moved = false;
       let lastX = 0;
       let lastY = 0;
 
+      c3d.addEventListener("contextmenu", (e) => e.preventDefault());
       c3d.addEventListener("mousedown", (e) => {
         dragging = true;
+        panning = e.button === 2 || e.shiftKey;
         moved = false;
         lastX = e.clientX;
         lastY = e.clientY;
-        c3d.style.cursor = "grabbing";
+        c3d.style.cursor = panning ? "move" : "grabbing";
       });
-      window.addEventListener("mouseup", () => { dragging = false; c3d.style.cursor = "grab"; });
+      window.addEventListener("mouseup", () => { dragging = false; panning = false; c3d.style.cursor = "grab"; });
       window.addEventListener("mousemove", (e) => {
         if (!dragging) return;
         const dx = e.clientX - lastX;
         const dy = e.clientY - lastY;
         if (Math.abs(dx) > 2 || Math.abs(dy) > 2) moved = true;
-        s5Yaw += dx * 0.01;
-        s5Pitch = clampPitch(s5Pitch + dy * 0.01);
+        if (panning) {
+          s5PanX += dx;
+          s5PanY += dy;
+        } else {
+          s5Yaw += dx * 0.01;
+          s5Pitch = clampPitch(s5Pitch + dy * 0.01);
+        }
         lastX = e.clientX;
         lastY = e.clientY;
         render3DCampusCanvas(s5SceneCache);

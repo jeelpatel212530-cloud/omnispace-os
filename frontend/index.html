@@ -1275,8 +1275,8 @@ END:VCALENDAR</textarea>
       <div class="card" style="margin-bottom:16px">
         <div class="card-head" style="flex-wrap:wrap;gap:10px">
           <div>
-            <h2 style="margin:0">Stage 5.1 — Interactive 3D Architectural Digital Twin</h2>
-            <p class="muted" style="margin:2px 0 0">Drag horizontally (Left/Right) &amp; vertically (Top/Bottom) to orbit 360°, or scroll to zoom. Displays detailed floor-by-floor rooms, corridors, washrooms (WC-M/F/ADA), elevator/stair cores, and outdoor areas across all 5 org verticals.</p>
+            <h2 style="margin:0">Stage 5.1 — Realistic 3D Architectural Digital Twin (Rooms, Storages &amp; Utilities)</h2>
+            <p class="muted" style="margin:2px 0 0">Drag horizontally (Left/Right) &amp; vertically (Top/Bottom) to orbit 360°, Shift+Drag (or Right-Drag) to pan, and scroll to zoom. Displays every room, storage vault, MEP utility shaft, washroom (WC-M/F/ADA), elevator/stair core, and structural column.</p>
           </div>
           <div class="inline-actions" style="flex-wrap:wrap;gap:6px">
             <button type="button" class="btn" id="btnS5RotateLeft" title="Rotate Left (Yaw)">⟲ Left</button>
@@ -1285,6 +1285,7 @@ END:VCALENDAR</textarea>
             <button type="button" class="btn" id="btnS5TiltBottom" title="Rotate Down Toward Bottom Underside View (Pitch)">▼ Tilt Bottom</button>
             <button type="button" class="btn secondary" id="btnS5ViewTop" title="Top-Down Architectural Floorplan">Top Plan</button>
             <button type="button" class="btn secondary" id="btnS5ViewIso" title="3D Isometric Architectural View">Iso 3D</button>
+            <button type="button" class="btn secondary" id="btnS5ViewFront" title="Eye-Level Front Elevation">Front Elev</button>
             <button type="button" class="btn secondary" id="btnS5ViewBottom" title="Bottom Structural &amp; Plumbing Core View">Bottom View</button>
             <button type="button" class="btn" id="btnS5ZoomIn" title="Zoom In">+</button>
             <button type="button" class="btn" id="btnS5ZoomOut" title="Zoom Out">−</button>
@@ -1300,16 +1301,91 @@ END:VCALENDAR</textarea>
           </label>
           <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer">
             <input type="checkbox" id="s5CutawayToggle" checked />
-            <span>Cutaway Interior (Rooms &amp; Furniture)</span>
+            <span>Cutaway Interior (Walls &amp; Furniture)</span>
+          </label>
+          <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer">
+            <input type="checkbox" id="s5ExplodeFloorsToggle" />
+            <span>Explode Floors (Inspect All Levels)</span>
           </label>
           <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer">
             <input type="checkbox" id="s5ShowWashroomsToggle" checked />
-            <span>Show Washrooms (WC) &amp; Elevator/Stair Cores</span>
+            <span>Washrooms &amp; Elevator/Stair Cores</span>
+          </label>
+          <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer">
+            <input type="checkbox" id="s5ShowUtilitiesToggle" checked />
+            <span>Storages &amp; Utilities (MEP)</span>
           </label>
         </div>
-        <canvas id="spatial3dCanvas" width="1120" height="540" style="width:100%;height:540px;border-radius:10px;background:#020617;border:1px solid #1e293b;cursor:grab;touch-action:none"></canvas>
-        <div id="s5SelectedInspector" class="inspector mt" style="font-size:0.82rem">Click any room, washroom (WC-M / WC-F / WC-ADA), elevator/stair core, or outdoor area in the 3D model to inspect its architecture &amp; live status.</div>
+        <canvas id="spatial3dCanvas" width="1120" height="560" style="width:100%;height:560px;border-radius:10px;background:#020617;border:1px solid #1e293b;cursor:grab;touch-action:none"></canvas>
+        <div id="s5SelectedInspector" class="inspector mt" style="font-size:0.82rem">Click any room, storage vault, MEP utility shaft, washroom (WC-M / WC-F / WC-ADA), elevator/stair core, or outdoor area in the 3D model to inspect its exact architecture &amp; live status.</div>
         <div id="s5LegendStrip" class="inline-actions mt" style="flex-wrap:wrap;gap:14px"></div>
+
+        <details style="margin-top:14px;border:1px solid #1e293b;border-radius:10px;padding:10px 14px;background:#0a1222">
+          <summary style="cursor:pointer;font-weight:600;color:#7dd3fc">+ Exact Architectural Unit Builder — Add Any Custom Room, Storage, or Utility to Any Floor</summary>
+          <p class="muted" style="margin:6px 0 10px;font-size:0.78rem">Match your organization's exact floor plan by placing individual rooms, cold/dry/archive storages, or MEP utilities (Electrical, HVAC AHU, UPS, Fire Pump, Server/IDF) on any building, floor, and wing.</p>
+          <form id="s5AddUnitForm" class="form-grid">
+            <label>Building
+              <select id="s5UnitBuildingSelect" name="building_id" required></select>
+            </label>
+            <label>Floor Number
+              <input name="floor_number" type="number" min="1" max="30" value="1" required />
+            </label>
+            <label>Unit Category
+              <select name="unit_category">
+                <option value="ROOM">Room / Hall / Ward / Flat</option>
+                <option value="STORAGE">Storage / Vault / Cold Store / Closet</option>
+                <option value="UTILITY">Utility / MEP (Electrical, HVAC, UPS, Pump)</option>
+              </select>
+            </label>
+            <label>Architectural Subtype
+              <select name="space_type">
+                <optgroup label="Rooms">
+                  <option value="classroom">Classroom / Seminar Room</option>
+                  <option value="lecture_hall">Lecture Hall / Auditorium</option>
+                  <option value="computer_lab">Computer / Robotics Lab</option>
+                  <option value="wet_lab">Wet Lab (BMS Locked)</option>
+                  <option value="boardroom">Conference / Boardroom</option>
+                  <option value="icu">Hospital ICU Bay (BMS Locked)</option>
+                  <option value="operating_theatre">Operating Theatre (BMS Locked)</option>
+                  <option value="flat_unit">Residential Flat / Suite</option>
+                </optgroup>
+                <optgroup label="Storages">
+                  <option value="storage_room">General Supply Storage</option>
+                  <option value="cold_storage">Cold Storage / Walk-In Cooler (BMS Locked)</option>
+                  <option value="archive_vault">Archive / Record Vault</option>
+                  <option value="equipment_store">Equipment / Lab Store</option>
+                  <option value="pharmacy_store">Medical / Pharmacy Store</option>
+                  <option value="janitor_closet">Janitor / Housekeeping Closet</option>
+                </optgroup>
+                <optgroup label="Utilities &amp; MEP">
+                  <option value="electrical_room">Electrical LT/HT Panel Room (BMS Locked)</option>
+                  <option value="hvac_ahu">HVAC AHU / Chiller Plant</option>
+                  <option value="ups_battery">UPS &amp; Battery Backup Room (BMS Locked)</option>
+                  <option value="fire_pump_room">Fire Pump &amp; Sprinkler Room (BMS Locked)</option>
+                  <option value="water_utility">Water Tank / RO Utility Room</option>
+                  <option value="telecom_idf">Telecom / BMS Server IDF Closet</option>
+                </optgroup>
+              </select>
+            </label>
+            <label>Code <input name="code" placeholder="e.g. COLD-101, AHU-2, LAB-304" required /></label>
+            <label>Display Name <input name="name" placeholder="e.g. Vaccine Cold Storage 101" required /></label>
+            <label>Wing
+              <select name="wing">
+                <option value="NORTH">North Wing</option>
+                <option value="SOUTH">South Wing</option>
+              </select>
+            </label>
+            <label>Capacity <input name="capacity" type="number" min="0" value="10" /></label>
+            <label>Width (m, optional) <input name="width_m" type="number" step="0.2" min="1.8" max="12" placeholder="Auto" /></label>
+            <label>Depth (m, optional) <input name="depth_m" type="number" step="0.2" min="1.8" max="8" placeholder="Auto" /></label>
+            <label class="dir-toggle full">
+              <input type="checkbox" name="bms_exclusion_zone" />
+              <span>Lock BMS Automation (Critical Safety / Cold-Chain / Electrical Exclusion)</span>
+            </label>
+            <button type="submit" class="btn primary full">Place Unit in 3D Architectural Twin</button>
+          </form>
+          <pre id="s5AddUnitOutput" class="output-box hidden mt"></pre>
+        </details>
       </div>
 
       <!-- STAGE 5.2 & 5.3: TEXT-TO-CAMPUS & 2D BLUEPRINT -> 3D IMPORTER -->
@@ -1621,7 +1697,7 @@ END:VCALENDAR</textarea>
 
   <script src="/static/app.js?v=18"></script>
   <script src="/static/e2e_modal.js?v=10"></script>
-  <script src="/static/workspace_spatial.js?v=3"></script>
-  <script src="/static/vertical_and_upgrades.js?v=2"></script>
+  <script src="/static/workspace_spatial.js?v=4"></script>
+  <script src="/static/vertical_and_upgrades.js?v=3"></script>
 </body>
 </html>

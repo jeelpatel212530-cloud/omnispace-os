@@ -119,8 +119,49 @@ VERTICAL_ARCHITECTURE_TEMPLATES: Dict[str, Dict[str, Any]] = {
 }
 
 
+STORAGE_SPACE_TYPES = {
+    "storage_room", "dry_storage", "cold_storage", "archive_vault",
+    "equipment_store", "pharmacy_store", "janitor_closet", "pantry_store",
+}
+
+UTILITY_SPACE_TYPES = {
+    "electrical_room", "hvac_ahu", "ups_battery", "fire_pump_room",
+    "water_utility", "generator_room", "telecom_idf", "waste_shaft",
+    "mechanical_floor", "server_room",
+}
+
+
+def _infer_unit_category(space_type: str, explicit_category: Optional[str] = None) -> str:
+    if explicit_category:
+        cat = str(explicit_category).strip().upper()
+        if cat in ("ROOM", "STORAGE", "UTILITY"):
+            return cat
+    st = str(space_type or "").lower()
+    if st in STORAGE_SPACE_TYPES or "storage" in st or "store" in st or "closet" in st or "archive" in st:
+        return "STORAGE"
+    if st in UTILITY_SPACE_TYPES or any(k in st for k in ("electrical", "hvac", "ahu", "ups", "pump", "water", "generator", "telecom", "utility", "mechanical", "server", "chiller")):
+        return "UTILITY"
+    return "ROOM"
+
+
 def _infer_furniture_type(space_type: str, vertical_id: str) -> str:
     st = str(space_type or "").lower()
+    if "cold_storage" in st:
+        return "cold_storage"
+    if "archive" in st or "vault" in st:
+        return "archive_vault"
+    if st in STORAGE_SPACE_TYPES or "storage" in st or "store" in st or "closet" in st:
+        return "storage_racks"
+    if "electrical" in st or "switchgear" in st:
+        return "electrical_panel"
+    if "ups" in st or "battery" in st or "generator" in st:
+        return "ups_battery"
+    if "pump" in st or "water" in st:
+        return "pump_room"
+    if "hvac" in st or "ahu" in st or "mechanical" in st or "chiller" in st:
+        return "hvac_ahu"
+    if "server" in st or "telecom" in st or "idf" in st:
+        return "server_racks"
     if "icu" in st or "ward" in st:
         return "hospital_beds"
     if st in ("operating_theatre", "ot") or "theatre" in st:
@@ -135,12 +176,8 @@ def _infer_furniture_type(space_type: str, vertical_id: str) -> str:
         return "conference_table"
     if "hot_desk" in st or "office_floor" in st:
         return "hot_desks"
-    if "server" in st or "cold_storage" in st:
-        return "server_racks"
     if "refuge" in st:
         return "refuge_zone"
-    if "mechanical" in st:
-        return "mechanical_chiller"
     if "flat" in st or "villa" in st or "hostel" in st:
         return "apartment_suite"
     if "gym" in st:
@@ -527,8 +564,123 @@ class SpatialAIEngine:
             self.store.disciplines[discipline_id].setdefault("building_ids", []).append(bldg_id)
         return {"building": copy.deepcopy(bldg), "floors": created_floors}
 
+    def add_architectural_unit(
+        self,
+        actor_role: str,
+        actor_tenant_id: str,
+        target_tenant_id: str,
+        building_id: str,
+        floor_number: int,
+        code: str,
+        name: str,
+        unit_category: str = "ROOM",
+        space_type: str = "classroom",
+        wing: str = "NORTH",
+        capacity: int = 40,
+        width_m: Optional[float] = None,
+        depth_m: Optional[float] = None,
+        bms_exclusion_zone: bool = False,
+        notes: str = "",
+    ) -> Dict[str, Any]:
+        """Add an exact custom room, storage, or utility unit to a specific building & floor for 1:1 architectural twinning."""
+        self._ensure_initialized()
+        self.vault.assert_tenant_content_access(
+            actor_role, actor_tenant_id, target_tenant_id,
+            action="add_architectural_unit", required_scope="campus_write", require_org_admin=True,
+        )
+        bldg = self.store.get_by_tenant(self.store.buildings, target_tenant_id, building_id)
+        b_floors = sorted(
+            [f for f in self.store.floors.values() if f["tenant_id"] == target_tenant_id and f["building_id"] == building_id],
+            key=lambda fl: int(fl.get("level", 1)),
+        )
+        fl_num = max(1, int(floor_number))
+        while len(b_floors) < fl_num:
+            nxt = len(b_floors) + 1
+            flr_id = f"flr-{building_id[-6:]}-{nxt}-{uuid.uuid4().hex[:4]}"
+            flr = {
+                "floor_id": flr_id,
+                "tenant_id": target_tenant_id,
+                "building_id": building_id,
+                "name": f"Floor {nxt}",
+                "level": nxt,
+                "status": "ACTIVE",
+            }
+            self.store.floors[flr_id] = flr
+            zone_id = f"zone-{building_id[-6:]}-{nxt}-{uuid.uuid4().hex[:4]}"
+            self.store.zones[zone_id] = {
+                "zone_id": zone_id,
+                "tenant_id": target_tenant_id,
+                "floor_id": flr_id,
+                "name": f"{bldg['name']} F{nxt} Wing",
+                "status": "ACTIVE",
+            }
+            b_floors.append(flr)
+
+        target_floor = b_floors[fl_num - 1]
+        zones_on_floor = [z for z in self.store.zones.values() if z["tenant_id"] == target_tenant_id and z["floor_id"] == target_floor["floor_id"]]
+        zone_id = zones_on_floor[0]["zone_id"] if zones_on_floor else f"zone-{building_id[-6:]}-{fl_num}"
+
+        norm_type = (space_type or "classroom").strip().lower()
+        norm_cat = _infer_unit_category(norm_type, unit_category)
+        norm_wing = str(wing or "NORTH").strip().upper()
+        if norm_wing not in ("NORTH", "SOUTH"):
+            norm_wing = "NORTH"
+        sp_id = f"sp-{uuid.uuid4().hex[:8]}"
+        sp_code = (code or f"{norm_cat[:3]}-{fl_num}01").strip().upper()
+        sp_name = (name or sp_code).strip()
+        auto_bms_lock = bool(bms_exclusion_zone) or norm_type in (
+            "wet_lab", "cold_storage", "server_room", "icu", "operating_theatre", "ot",
+            "electrical_room", "ups_battery", "fire_pump_room", "generator_room",
+        )
+        sp = {
+            "space_id": sp_id,
+            "tenant_id": target_tenant_id,
+            "building_id": building_id,
+            "floor_id": target_floor["floor_id"],
+            "zone_id": zone_id,
+            "code": sp_code,
+            "name": sp_name,
+            "type": norm_type,
+            "unit_category": norm_cat,
+            "wing_preference": norm_wing,
+            "custom_dimensions": {
+                "w": round(max(1.8, min(float(width_m), 12.0)), 2) if width_m else None,
+                "d": round(max(1.8, min(float(depth_m), 8.0)), 2) if depth_m else None,
+            },
+            "capacity": max(0, int(capacity)),
+            "exam_grade": norm_type in ("lecture_hall", "classroom", "seminar_hall"),
+            "has_projector": norm_cat == "ROOM" and norm_type not in ("wet_lab", "icu", "operating_theatre"),
+            "tags": [norm_cat.lower(), "custom_twin_unit"],
+            "svg_path_id": f"svg-{sp_id}",
+            "rect": {"x": 40, "y": 40, "w": 180, "h": 130},
+            "bms_relay_id": None,
+            "bms_exclusion_zone": auto_bms_lock,
+            "department": notes.strip() or norm_cat.title(),
+            "status": "ACTIVE",
+        }
+        self.store.spaces[sp_id] = sp
+        self.store.space_live_state[sp_id] = {
+            "space_id": sp_id,
+            "tenant_id": target_tenant_id,
+            "is_occupied": False,
+            "state_source": "MANUAL_TWIN",
+            "anon_device_count": 0,
+            "occupied_until": None,
+            "override_active": False,
+            "ghost_candidate": False,
+            "last_telemetry_at": iso_now(),
+        }
+        self.store.emit_event(target_tenant_id, "ARCHITECTURAL_UNIT_ADDED", {
+            "space_id": sp_id,
+            "code": sp_code,
+            "category": norm_cat,
+            "building": bldg["name"],
+            "floor": target_floor["name"],
+        })
+        return copy.deepcopy(sp)
+
     # ------------------------------------------------------------------
-    # Stage 5.1: 3D Digital Twin Scene JSON (Detailed Rooms + Washrooms + Cores for All Verticals)
+    # Stage 5.1: 3D Digital Twin Scene JSON (Detailed Rooms + Storages + Utilities + Washrooms + Cores)
     # ------------------------------------------------------------------
     def get_3d_scene(self, tenant_id: str) -> Dict[str, Any]:
         self._ensure_initialized()
@@ -579,14 +731,23 @@ class SpatialAIEngine:
                 floor_room_specs: List[Dict[str, Any]] = []
                 if fl_spaces:
                     for sp in fl_spaces:
+                        ucat = _infer_unit_category(sp["type"], sp.get("unit_category"))
+                        col = sp["color_hex"]
+                        if ucat == "STORAGE" and not sp.get("bms_exclusion_zone"):
+                            col = "#D97706"
+                        elif ucat == "UTILITY" and not sp.get("bms_exclusion_zone"):
+                            col = "#7C3AED"
                         floor_room_specs.append({
                             "space_id": sp["space_id"],
                             "code": sp["code"],
                             "name": sp["name"],
                             "type": sp["type"],
+                            "unit_category": ucat,
+                            "wing_preference": sp.get("wing_preference"),
+                            "custom_dimensions": sp.get("custom_dimensions") or {},
                             "capacity": sp["capacity"],
                             "live_state": sp["live_state"],
-                            "color_hex": sp["color_hex"],
+                            "color_hex": col,
                             "bms_exclusion_zone": bool(sp.get("bms_exclusion_zone", False)),
                             "furniture_type": _infer_furniture_type(sp["type"], vertical_id),
                             "is_template_room": False,
@@ -595,11 +756,15 @@ class SpatialAIEngine:
                     presets = v_arch["floor_room_presets"]
                     for p_idx, preset in enumerate(presets):
                         fl_num = flr_idx + 1
+                        ucat = _infer_unit_category(preset["type"])
                         floor_room_specs.append({
                             "space_id": f"arch-{b['building_id'][-5:]}-f{fl_num}-{p_idx + 1}",
                             "code": f"{preset['code_prefix']}-{fl_num}0{p_idx + 1}",
                             "name": f"{preset['name']} {fl_num}0{p_idx + 1}",
                             "type": preset["type"],
+                            "unit_category": ucat,
+                            "wing_preference": None,
+                            "custom_dimensions": {},
                             "capacity": preset["capacity"],
                             "live_state": "AVAILABLE",
                             "color_hex": preset["color"],
@@ -608,9 +773,20 @@ class SpatialAIEngine:
                             "is_template_room": True,
                         })
 
-                # Lay out rooms cleanly in North & South wings flanking the central corridor
-                north_rooms = [r for i, r in enumerate(floor_room_specs) if i % 2 == 0]
-                south_rooms = [r for i, r in enumerate(floor_room_specs) if i % 2 == 1]
+                # Lay out rooms, custom storages & utilities cleanly in North & South wings
+                north_rooms: List[Dict[str, Any]] = []
+                south_rooms: List[Dict[str, Any]] = []
+                for rspec in floor_room_specs:
+                    pref = rspec.get("wing_preference")
+                    if pref == "NORTH":
+                        north_rooms.append(rspec)
+                    elif pref == "SOUTH":
+                        south_rooms.append(rspec)
+                    elif len(north_rooms) <= len(south_rooms):
+                        north_rooms.append(rspec)
+                    else:
+                        south_rooms.append(rspec)
+
                 wing_start_x = bx - (bldg_w / 2.0) + core_w + 0.4
                 wing_depth = (bldg_d - corridor_d - 1.0) / 2.0
                 north_z = bz - (corridor_d / 2.0) - (wing_depth / 2.0) - 0.15
@@ -625,12 +801,15 @@ class SpatialAIEngine:
                     slot_w = usable_w / count
                     for w_idx, rspec in enumerate(wing_list):
                         rx = wing_start_x + slot_w * (w_idx + 0.5)
-                        rw = max(2.2, slot_w - 0.35)
+                        cdims = rspec.get("custom_dimensions") or {}
+                        rw = min(slot_w - 0.25, float(cdims["w"])) if cdims.get("w") else max(2.0, slot_w - 0.35)
+                        rd = min(wing_depth, float(cdims["d"])) if cdims.get("d") else wing_depth
                         room_obj = {
                             "space_id": rspec["space_id"],
                             "code": rspec["code"],
                             "name": rspec["name"],
                             "type": rspec["type"],
+                            "unit_category": rspec.get("unit_category", "ROOM"),
                             "capacity": rspec["capacity"],
                             "live_state": rspec["live_state"],
                             "color_hex": rspec["color_hex"],
@@ -647,7 +826,7 @@ class SpatialAIEngine:
                                 "z": round(wz, 2),
                                 "w": round(rw, 2),
                                 "h": 3.1,
-                                "d": round(wing_depth, 2),
+                                "d": round(rd, 2),
                             },
                         }
                         floor_rooms_3d.append(room_obj)
@@ -753,6 +932,53 @@ class SpatialAIEngine:
                     },
                 ]
 
+                # Dedicated Building Utilities & Floor Storage Core (MEP / Electrical / HVAC AHU / Supply Store)
+                util_x = round(core_x, 2)
+                utilities_and_storages = [
+                    {
+                        "unit_id": f"util-elec-{b['building_id'][-5:]}-f{fl_num}",
+                        "code": f"ELEC-{fl_num}",
+                        "name": f"Electrical Panel & UPS Shaft (F{fl_num})",
+                        "unit_category": "UTILITY",
+                        "utility_type": "electrical_room",
+                        "furniture_type": "electrical_panel",
+                        "floor_index": flr_idx,
+                        "floor_name": fl.get("name", f"Floor {fl_num}"),
+                        "spec": "LT/HT switchgear • BMS sub-meter • UPS backup bus • Fire-rated door",
+                        "color_hex": "#7C3AED",
+                        "bms_exclusion_zone": True,
+                        "box": {
+                            "x": util_x,
+                            "y": round(y_base + 0.3, 2),
+                            "z": round(bz - corridor_d * 0.26, 2),
+                            "w": round(core_w - 0.35, 2),
+                            "h": 2.9,
+                            "d": round(corridor_d * 0.46, 2),
+                        },
+                    },
+                    {
+                        "unit_id": f"store-flr-{b['building_id'][-5:]}-f{fl_num}",
+                        "code": f"STR-{fl_num}",
+                        "name": f"Floor Supply & Utility Storage (F{fl_num})",
+                        "unit_category": "STORAGE",
+                        "utility_type": "storage_room",
+                        "furniture_type": "storage_racks",
+                        "floor_index": flr_idx,
+                        "floor_name": fl.get("name", f"Floor {fl_num}"),
+                        "spec": "Heavy-duty shelving • Janitorial & spare inventory • Access-controlled",
+                        "color_hex": "#D97706",
+                        "bms_exclusion_zone": False,
+                        "box": {
+                            "x": util_x,
+                            "y": round(y_base + 0.3, 2),
+                            "z": round(bz + corridor_d * 0.26, 2),
+                            "w": round(core_w - 0.35, 2),
+                            "h": 2.9,
+                            "d": round(corridor_d * 0.46, 2),
+                        },
+                    },
+                ]
+
                 floors_architecture.append({
                     "floor_index": flr_idx,
                     "floor_name": fl.get("name", f"Floor {fl_num}"),
@@ -770,6 +996,7 @@ class SpatialAIEngine:
                     "rooms": floor_rooms_3d,
                     "washrooms": washrooms,
                     "vertical_core": vertical_core,
+                    "utilities_and_storages": utilities_and_storages,
                 })
 
             bldg_scenes.append({

@@ -1,0 +1,18 @@
+{
+  "base_url": "https://omnispace-os.onrender.com",
+  "tenant_id": "horizon-univ",
+  "building_id": "bldg-east",
+  "out_dir": "pilot_kit/output",
+  "dry_run": false,
+  "artifacts": [
+    "pilot_kit/output/qr_plaques_sheet.html",
+    "pilot_kit/output/sample_plaque_sp-lab205.png",
+    "pilot_kit/output/kiosk_urls.md"
+  ],
+  "health_status": "ok",
+  "pilot_room_count": 7,
+  "ics_import": {
+    "file": "pilot_kit/sample_block_timetable.ics",
+    "imported_count": 8
+  }
+}

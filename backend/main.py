@@ -2248,10 +2248,43 @@ def create_campus_building(target_tenant_id: str, req: BuildingCreateReq, reques
         _handle_err(exc)
 
 
+class ArchitecturalUnitCreateReq(BaseModel):
+    tenant_id: str
+    role: str = "CENTRAL_ADMIN"
+    building_id: str
+    floor_number: int = 1
+    code: str
+    name: str
+    unit_category: str = "ROOM"  # ROOM | STORAGE | UTILITY
+    space_type: str = "classroom"
+    wing: str = "NORTH"  # NORTH | SOUTH
+    capacity: int = 40
+    width_m: Optional[float] = None
+    depth_m: Optional[float] = None
+    bms_exclusion_zone: bool = False
+    notes: str = ""
+
+
 @app.get("/api/v1/spatial/{target_tenant_id}/scene-3d")
 def get_spatial_3d_scene(target_tenant_id: str) -> Dict[str, Any]:
     try:
         return spatial_ai_engine.get_3d_scene(target_tenant_id)
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.post("/api/v1/spatial/{target_tenant_id}/units")
+def create_spatial_architectural_unit(
+    target_tenant_id: str, req: ArchitecturalUnitCreateReq, request: Request
+) -> Dict[str, Any]:
+    try:
+        resolved_tenant, resolved_role = _resolve_actor(request, req.tenant_id, req.role)
+        return spatial_ai_engine.add_architectural_unit(
+            resolved_role, resolved_tenant, target_tenant_id,
+            req.building_id, req.floor_number, req.code, req.name,
+            req.unit_category, req.space_type, req.wing, req.capacity,
+            req.width_m, req.depth_m, req.bms_exclusion_zone, req.notes,
+        )
     except Exception as exc:
         _handle_err(exc)
 
