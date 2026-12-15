@@ -326,7 +326,7 @@
     } else if (preset === "BOTTOM") {
       s5Pitch = -1.22;
       s5Yaw = 0.42;
-      s5Zoom = 0.96;
+      s5Zoom = 0.84;
       if (s5FloorFilter !== "ALL") {
         s5FloorFilter = "ALL";
         if ($("s5FloorFilter")) $("s5FloorFilter").value = "ALL";
@@ -627,6 +627,8 @@
         labelQueue.push({
           sx: footPt.sx,
           sy: footPt.sy + 12,
+          anchorX: footPt.sx,
+          anchorY: footPt.sy,
           text: riserLabel,
           kind: "RISER",
           color: r.color || "#38bdf8",
@@ -724,13 +726,16 @@
     }
   }
 
-  function renderCollisionFreeLabels(ctx, labelQueue) {
+  function renderCollisionFreeLabels(ctx, labelQueue, cssW, cssH) {
     if (!labelQueue || !labelQueue.length) return;
     // Higher priority labels win; selected & outdoor/room labels stay legible without pill-soup overlaps
     labelQueue.sort((a, b) => b.priority - a.priority);
     const placed = [];
     const padX = 5;
     const bh = 15;
+    const marginX = 8;
+    const marginTop = 42;
+    const marginBottom = 8;
 
     labelQueue.forEach((lbl) => {
       const labelText = lbl.text == null ? "" : String(lbl.text).trim();
@@ -739,16 +744,43 @@
       ctx.font = isCompact ? "bold 9.5px system-ui, sans-serif" : "bold 10.5px system-ui, sans-serif";
       const tw = ctx.measureText(labelText).width;
       const bw = tw + padX * 2;
-      const x0 = lbl.sx - bw / 2;
-      const y0 = lbl.sy - bh / 2;
+
+      // Skip anchors that are far outside the visible viewport (e.g. zoomed/panned away)
+      if (cssW && cssH) {
+        if (lbl.sx < -bw || lbl.sx > cssW + bw || lbl.sy < -bh || lbl.sy > cssH + bh) return;
+      }
+
+      let x0 = lbl.sx - bw / 2;
+      let y0 = lbl.sy - bh / 2;
+      if (cssW && cssH) {
+        const maxX0 = Math.max(marginX, cssW - marginX - bw);
+        const maxY0 = Math.max(marginTop, cssH - marginBottom - bh);
+        x0 = Math.max(marginX, Math.min(maxX0, x0));
+        y0 = Math.max(marginTop, Math.min(maxY0, y0));
+      }
       const x1 = x0 + bw;
       const y1 = y0 + bh;
+      const cxLbl = x0 + bw / 2;
+      const cyLbl = y0 + bh / 2;
 
       if (!lbl.isSelected) {
         const collides = placed.some((r) => !(x1 + 2 < r.x0 || x0 - 2 > r.x1 || y1 + 2 < r.y0 || y0 - 2 > r.y1));
         if (collides) return;
       }
       placed.push({ x0, y0, x1, y1 });
+
+      // If a riser label was clamped inward from the viewport edge, draw a subtle leader line to its riser foot
+      if (lbl.kind === "RISER" && lbl.anchorX != null && lbl.anchorY != null) {
+        const movedDist = Math.hypot(cxLbl - lbl.sx, cyLbl - lbl.sy);
+        if (movedDist > 2) {
+          ctx.beginPath();
+          ctx.moveTo(lbl.anchorX, lbl.anchorY);
+          ctx.lineTo(cxLbl, cyLbl);
+          ctx.strokeStyle = lbl.color || "#38bdf8";
+          ctx.lineWidth = 1;
+          ctx.stroke();
+        }
+      }
 
       let pillBg = "rgba(2,6,23,0.86)";
       if (lbl.isSelected) pillBg = "rgba(250,204,21,0.96)";
@@ -767,7 +799,7 @@
       ctx.fillStyle = lbl.isSelected ? "#0f172a" : "#f8fafc";
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.fillText(labelText, lbl.sx, lbl.sy);
+      ctx.fillText(labelText, cxLbl, cyLbl);
     });
   }
 
@@ -796,7 +828,7 @@
     ctx.fillRect(0, 0, cssW, cssH);
 
     const cx = cssW / 2 + s5PanX;
-    const cy = cssH * (isTopView ? 0.48 : 0.54) + s5PanY;
+    const cy = cssH * (isTopView || isBottomView ? 0.48 : 0.54) + s5PanY;
     const scale = 12.2 * s5Zoom;
     s5HitRegions = [];
 
@@ -1023,17 +1055,22 @@
       (scene.buildings_3d || []).forEach((b) => drawFoundationUnderside(ctx, b, cx, cy, scale, labelQueue));
     }
 
-    // Render collision-free unit & riser labels as a clean final pass
-    renderCollisionFreeLabels(ctx, labelQueue);
+    // Render collision-free unit & riser labels as a clean final pass (viewport-clamped so labels never clip)
+    renderCollisionFreeLabels(ctx, labelQueue, cssW, cssH);
 
-    // Building title banners
+    // Building title banners (viewport-clamped so titles never clip off canvas edges)
     buildingHeaders.forEach((bh) => {
       const pt = project3D(bh.x, bh.y, bh.z, cx, cy, scale);
       ctx.font = "bold 11.5px system-ui, sans-serif";
       const tw = ctx.measureText(bh.name).width;
+      const bw = tw + 20;
+      const bhPx = 22;
+      if (pt.sx < -bw || pt.sx > cssW + bw || pt.sy < -bhPx || pt.sy > cssH + bhPx) return;
+      const bx0 = Math.max(10, Math.min(Math.max(10, cssW - bw - 10), pt.sx - bw / 2));
+      const by0 = Math.max(42, Math.min(Math.max(42, cssH - bhPx - 8), pt.sy - bhPx / 2));
       ctx.fillStyle = "rgba(15,23,42,0.92)";
       ctx.beginPath();
-      ctx.roundRect(pt.sx - tw / 2 - 10, pt.sy - 11, tw + 20, 22, 6);
+      ctx.roundRect(bx0, by0, bw, bhPx, 6);
       ctx.fill();
       ctx.strokeStyle = isBottomView ? "#22d3ee" : "#38bdf8";
       ctx.lineWidth = 1.2;
@@ -1041,7 +1078,7 @@
       ctx.fillStyle = "#e0f2fe";
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.fillText(bh.name, pt.sx, pt.sy);
+      ctx.fillText(bh.name, bx0 + bw / 2, by0 + bhPx / 2);
     });
 
     // 3D Camera Orientation HUD (Top-Left)
