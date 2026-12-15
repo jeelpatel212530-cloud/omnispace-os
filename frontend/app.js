@@ -8,6 +8,15 @@ const state = {
   wayfindingTargetSpaceId: null,
   data: null,
   authUser: null,
+  roleSwitch: {
+    eligible: false,
+    enabled: false,
+    verified_role: null,
+    can_assume_master_owner: false,
+    allowed_roles: [],
+  },
+  demoMasterIdentity: null,
+  demoRoleSwitchEnabled: true,
   roleBadges: {
     MASTER_OWNER: { role: "MASTER_OWNER", label: "Master Owner", emblem_name: "Shadow Wolf", logo_url: "/static/badges/shadow-wolf.svg", customizable: true },
     MASTER_ADMIN: { role: "MASTER_ADMIN", label: "Master Admin", emblem_name: "Service Provider Crest", logo_url: "/static/badges/master-admin.svg", customizable: true },
@@ -989,11 +998,164 @@ document.getElementById("tenantSelect").addEventListener("change", (e) => {
   refreshState();
   loadGovernanceView();
 });
-document.getElementById("roleSelect").addEventListener("change", (e) => {
-  state.role = e.target.value;
+function refreshViewsForRoleSwitch() {
+  renderTopbarRoleBadge();
+  updatePersonalControlTopbarBtn();
   updateHomeQrRoleVisibility();
   if (state.data && state.selectedSpaceId) loadRoomInspector(state.selectedSpaceId);
   loadGovernanceView();
+  loadOrgDirectory();
+  if (typeof window.refreshOrgVault === "function") window.refreshOrgVault();
+  if (typeof window.refreshOmniSpace3D === "function") window.refreshOmniSpace3D();
+}
+
+function applyRoleSwitchUI() {
+  const wrap = document.getElementById("masterRoleSwitchWrap");
+  const toggle = document.getElementById("masterRoleSwitchToggle");
+  const text = document.getElementById("masterRoleSwitchText");
+  const testingBadge = document.getElementById("masterTestingAsBadge");
+  const tenantSel = document.getElementById("tenantSelect");
+  const roleSel = document.getElementById("roleSelect");
+  const ownerOpt = roleSel ? roleSel.querySelector('option[value="MASTER_OWNER"]') : null;
+  const masterAdminOpt = roleSel ? roleSel.querySelector('option[value="MASTER_ADMIN"]') : null;
+
+  if (state.authUser) {
+    const verifiedRole = state.authUser.role;
+    const isMaster = ["MASTER_OWNER", "MASTER_ADMIN"].includes(verifiedRole);
+    const isCentralAdmin = verifiedRole === "CENTRAL_ADMIN";
+    const switchEnabled = Boolean(isMaster && state.roleSwitch && state.roleSwitch.enabled);
+
+    if (wrap) wrap.classList.toggle("hidden", !isMaster);
+    if (toggle) toggle.checked = switchEnabled;
+    if (text) text.textContent = switchEnabled ? "Role Test: ON" : "Role Test: OFF";
+
+    // Strictly hide & disable MASTER_OWNER for MASTER_ADMIN (and both master roles for CENTRAL_ADMIN)
+    if (ownerOpt) {
+      const blockOwner = verifiedRole !== "MASTER_OWNER";
+      ownerOpt.disabled = blockOwner;
+      ownerOpt.hidden = blockOwner;
+    }
+    if (masterAdminOpt) {
+      const blockMasterAdmin = !isMaster;
+      masterAdminOpt.disabled = blockMasterAdmin;
+      masterAdminOpt.hidden = blockMasterAdmin;
+    }
+
+    // Snap back if current role is no longer permitted
+    if (verifiedRole === "MASTER_ADMIN" && state.role === "MASTER_OWNER") {
+      state.role = "MASTER_ADMIN";
+    }
+    if (isMaster && !switchEnabled) {
+      state.role = verifiedRole;
+      state.tenantId = state.authUser.tenant_id;
+    } else if (!isMaster && !isCentralAdmin) {
+      state.role = verifiedRole;
+      state.tenantId = state.authUser.tenant_id;
+    }
+
+    const canSwitch = isMaster ? switchEnabled : isCentralAdmin;
+    if (tenantSel) {
+      tenantSel.value = state.tenantId;
+      tenantSel.disabled = !canSwitch;
+    }
+    if (roleSel) {
+      roleSel.value = state.role;
+      roleSel.disabled = !canSwitch;
+    }
+    if (testingBadge) {
+      const isTestingOther = isMaster && switchEnabled && state.role !== verifiedRole;
+      testingBadge.classList.toggle("hidden", !isTestingOther);
+      if (isTestingOther) testingBadge.textContent = `Testing as ${state.role}`;
+    }
+    return;
+  }
+
+  // Unauthenticated local demo mode
+  const isDemoMaster = Boolean(state.demoMasterIdentity);
+  if (wrap) wrap.classList.toggle("hidden", !isDemoMaster);
+  if (toggle) toggle.checked = Boolean(state.demoRoleSwitchEnabled);
+  if (text) text.textContent = state.demoRoleSwitchEnabled ? "Role Test: ON" : "Role Test: OFF";
+
+  if (ownerOpt) {
+    const blockOwner = state.demoMasterIdentity === "MASTER_ADMIN";
+    ownerOpt.disabled = blockOwner;
+    ownerOpt.hidden = blockOwner;
+  }
+  if (masterAdminOpt) {
+    masterAdminOpt.disabled = false;
+    masterAdminOpt.hidden = false;
+  }
+  if (roleSel) {
+    roleSel.disabled = isDemoMaster && !state.demoRoleSwitchEnabled;
+    roleSel.value = state.role;
+  }
+  if (tenantSel) {
+    tenantSel.disabled = isDemoMaster && !state.demoRoleSwitchEnabled;
+  }
+  if (testingBadge) {
+    const isTestingOther = isDemoMaster && state.demoRoleSwitchEnabled && state.role !== state.demoMasterIdentity;
+    testingBadge.classList.toggle("hidden", !isTestingOther);
+    if (isTestingOther) testingBadge.textContent = `Testing as ${state.role}`;
+  }
+}
+
+document.getElementById("masterRoleSwitchToggle")?.addEventListener("change", async (e) => {
+  const nextEnabled = Boolean(e.target.checked);
+  if (state.authUser) {
+    try {
+      const res = await api("/api/auth/me/role-switch", {
+        method: "PATCH",
+        body: JSON.stringify({ enabled: nextEnabled }),
+      });
+      state.roleSwitch = res.role_switch || state.roleSwitch;
+      if (!nextEnabled) {
+        state.role = state.authUser.role;
+        state.tenantId = state.authUser.tenant_id;
+      }
+      applyRoleSwitchUI();
+      refreshViewsForRoleSwitch();
+      if (!nextEnabled) refreshState();
+      toast(nextEnabled
+        ? `Role Testing Mode ENABLED (${state.authUser.role}). You can now switch to any permitted role.`
+        : `Role Testing Mode DISABLED. Locked back to ${state.authUser.role}.`);
+    } catch (err) {
+      e.target.checked = !nextEnabled;
+      toast(err.message, true);
+    }
+  } else if (state.demoMasterIdentity) {
+    state.demoRoleSwitchEnabled = nextEnabled;
+    if (!nextEnabled) {
+      state.role = state.demoMasterIdentity;
+    }
+    applyRoleSwitchUI();
+    refreshViewsForRoleSwitch();
+    toast(nextEnabled
+      ? `Demo Role Testing Mode ENABLED (${state.demoMasterIdentity}).`
+      : `Demo Role Testing Mode DISABLED. Locked to ${state.demoMasterIdentity}.`);
+  }
+});
+
+document.getElementById("roleSelect").addEventListener("change", (e) => {
+  const targetRole = e.target.value;
+  const verifiedRole = state.authUser ? state.authUser.role : state.demoMasterIdentity;
+  if (verifiedRole === "MASTER_ADMIN" && targetRole === "MASTER_OWNER") {
+    e.target.value = state.role;
+    toast("Blocked: MASTER_ADMIN cannot assume the MASTER_OWNER role.", true);
+    return;
+  }
+  if (state.authUser && state.authUser.role === "CENTRAL_ADMIN" && ["MASTER_OWNER", "MASTER_ADMIN"].includes(targetRole)) {
+    e.target.value = state.role;
+    toast("Blocked: Organisation Admin cannot assume a Master role.", true);
+    return;
+  }
+  if (!state.authUser && ["MASTER_OWNER", "MASTER_ADMIN"].includes(targetRole)) {
+    if (!(state.demoMasterIdentity === "MASTER_ADMIN" && targetRole === "MASTER_OWNER")) {
+      state.demoMasterIdentity = targetRole;
+    }
+  }
+  state.role = targetRole;
+  applyRoleSwitchUI();
+  refreshViewsForRoleSwitch();
   toast(`Switched active RBAC role to ${state.role}`);
 });
 document.getElementById("tierSelect").addEventListener("change", async (e) => {
@@ -1568,25 +1730,24 @@ async function loadAuthSession() {
   try {
     const me = await api("/api/auth/me");
     state.authUser = me.authenticated ? me.user : null;
+    state.roleSwitch = me.role_switch || {
+      eligible: false,
+      enabled: false,
+      verified_role: null,
+      can_assume_master_owner: false,
+      allowed_roles: [],
+    };
     renderAuthControls(me);
     if (state.authUser) {
+      state.demoMasterIdentity = null;
       state.tenantId = state.authUser.tenant_id;
       state.role = state.authUser.role;
-      const tenantSel = document.getElementById("tenantSelect");
-      const roleSel = document.getElementById("roleSelect");
-      const canSwitch = ["CENTRAL_ADMIN", "MASTER_OWNER"].includes(state.authUser.role);
-      if (tenantSel) {
-        tenantSel.value = state.tenantId;
-        tenantSel.disabled = !canSwitch;
-      }
-      if (roleSel) {
-        roleSel.value = state.role;
-        roleSel.disabled = !canSwitch;
-      }
-      renderTopbarRoleBadge();
     }
+    applyRoleSwitchUI();
+    renderTopbarRoleBadge();
   } catch (_err) {
     // Non-blocking fallback to demo mode
+    applyRoleSwitchUI();
   }
 }
 
@@ -1631,11 +1792,10 @@ function renderAuthControls(me) {
     document.getElementById("btnGoogleLogout").addEventListener("click", async () => {
       await api("/api/auth/logout", { method: "POST" });
       state.authUser = null;
+      state.roleSwitch = { eligible: false, enabled: false, verified_role: null, can_assume_master_owner: false, allowed_roles: [] };
+      state.demoMasterIdentity = null;
       if (visWrap) visWrap.classList.add("hidden");
-      const tenantSel = document.getElementById("tenantSelect");
-      const roleSel = document.getElementById("roleSelect");
-      if (tenantSel) tenantSel.disabled = false;
-      if (roleSel) roleSel.disabled = false;
+      applyRoleSwitchUI();
       toast("Signed out.");
       await loadAuthSession();
       refreshState();

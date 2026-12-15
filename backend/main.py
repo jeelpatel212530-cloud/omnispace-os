@@ -460,6 +460,10 @@ def auth_callback(
         return RedirectResponse(url=f"/?auth_error={urllib.parse.quote(str(exc)[:180])}", status_code=302)
 
 
+class RoleSwitchToggleReq(BaseModel):
+    enabled: bool
+
+
 @app.get("/api/auth/me")
 def auth_me(request: Request) -> Dict[str, Any]:
     session = _current_session(request)
@@ -468,7 +472,25 @@ def auth_me(request: Request) -> Dict[str, Any]:
         "user": session,
         "auth_configured": auth_manager.is_configured(),
         "require_auth": auth_manager.require_auth,
+        "role_switch": auth_manager.get_role_switch_policy(session),
     }
+
+
+@app.patch("/api/auth/me/role-switch")
+def auth_toggle_role_switch(req: RoleSwitchToggleReq, request: Request) -> Dict[str, Any]:
+    session = _current_session(request)
+    if not session:
+        raise HTTPException(status_code=401, detail="Sign in required to toggle Master Role-Switch mode.")
+    try:
+        policy = auth_manager.set_role_switch_enabled(session, req.enabled)
+        store.emit_event(
+            session.get("tenant_id", "horizon-univ"),
+            "MASTER_ROLE_SWITCH_TOGGLED",
+            {"verified_role": session.get("role"), "enabled": policy["enabled"]},
+        )
+        return {"role_switch": policy}
+    except Exception as exc:
+        _handle_err(exc)
 
 
 @app.patch("/api/auth/me/visibility")
@@ -486,8 +508,19 @@ def auth_update_my_visibility(req: RoleVisibilityReq, request: Request) -> Dict[
 def auth_org_directory(request: Request, tenant_id: str = Query("horizon-univ")) -> Dict[str, Any]:
     try:
         session = _current_session(request)
-        # Non-admin signed-in users can only view their own organization's directory
-        if session and session.get("role") != "CENTRAL_ADMIN":
+        # Non-admin signed-in users can only view their own organization's directory;
+        # Master Owner / Master Admin with role-switch enabled may inspect any tenant.
+        can_cross_tenant = bool(
+            session
+            and (
+                session.get("role") == "CENTRAL_ADMIN"
+                or (
+                    session.get("role") in ("MASTER_OWNER", "MASTER_ADMIN")
+                    and auth_manager.is_role_switch_enabled(session.get("email", ""))
+                )
+            )
+        )
+        if session and not can_cross_tenant:
             tenant_id = session.get("tenant_id", tenant_id)
         store._assert_tenant(tenant_id)
         return {
@@ -2426,7 +2459,7 @@ async def sse_stream_tenant(
 ) -> StreamingResponse:
     try:
         session = _current_session(request)
-        if session and session.get("role") not in ("CENTRAL_ADMIN", "MASTER_OWNER"):
+        if session and session.get("role") not in ("CENTRAL_ADMIN", "MASTER_OWNER", "MASTER_ADMIN"):
             if session.get("tenant_id") != target_tenant_id:
                 raise PermissionDeniedError("Cross-tenant SSE stream subscription denied.")
         store._assert_tenant(target_tenant_id)

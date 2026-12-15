@@ -6,7 +6,7 @@
   <title>OmniSpace — Institutional Operating System & AI Space Optimization</title>
   <link rel="manifest" href="/manifest.json" />
   <meta name="theme-color" content="#0ea5e9" />
-  <link rel="stylesheet" href="/static/styles.css?v=15" />
+  <link rel="stylesheet" href="/static/styles.css?v=16" />
 </head>
 <body>
   <header class="topbar">
@@ -25,9 +25,18 @@
           <option value="apex-coaching">Apex Coaching Institute (SaaS)</option>
         </select>
       </label>
-      <label class="ctrl">
-        <span>RBAC Role</span>
-        <div style="display:flex;align-items:center;gap:6px">
+      <div class="ctrl">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+          <span>RBAC Role</span>
+          <div id="masterRoleSwitchWrap" class="master-switch-wrap hidden" title="Master-Only Role Testing Mode: allow switching to any permitted role across OmniSpace">
+            <label class="master-switch-label" for="masterRoleSwitchToggle">
+              <input type="checkbox" id="masterRoleSwitchToggle" />
+              <span class="master-switch-slider"></span>
+              <span id="masterRoleSwitchText">Role Test: OFF</span>
+            </label>
+          </div>
+        </div>
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
           <span id="topbarRoleBadge"></span>
           <select id="roleSelect">
             <optgroup label="Platform / Service Provider Level (No Default Org Data)">
@@ -43,8 +52,9 @@
               <option value="STANDARD_USER">Authorised Member (Read-Only)</option>
             </optgroup>
           </select>
+          <span id="masterTestingAsBadge" class="master-testing-badge hidden"></span>
         </div>
-      </label>
+      </div>
       <label class="ctrl">
         <span>Deployment Tier</span>
         <select id="tierSelect">
@@ -1703,7 +1713,7 @@ END:VCALENDAR</textarea>
     </div>
   </div>
 
-  <script src="/static/app.js?v=18"></script>
+  <script src="/static/app.js?v=19"></script>
   <script src="/static/e2e_modal.js?v=10"></script>
   <script src="/static/workspace_spatial.js?v=5"></script>
   <script src="/static/vertical_and_upgrades.js?v=3"></script>

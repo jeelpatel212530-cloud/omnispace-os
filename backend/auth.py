@@ -24,8 +24,20 @@ import urllib.request
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-from backend.core import ROLE_PERMISSIONS, iso_now
+from backend.core import PermissionDeniedError, ROLE_PERMISSIONS, iso_now
 
+
+ALL_APP_ROLES = (
+    "MASTER_OWNER",
+    "MASTER_ADMIN",
+    "CENTRAL_ADMIN",
+    "PLATFORM_ADMIN",
+    "ON_PREM_ADMIN",
+    "FACILITY_MANAGER",
+    "INSTRUCTOR",
+    "STANDARD_USER",
+)
+MASTER_ROLES = ("MASTER_OWNER", "MASTER_ADMIN")
 
 DEFAULT_OIDC_ISSUER = "https://accounts.google.com"
 GOOGLE_FALLBACK_AUTH_ENDPOINT = "https://accounts.google.com/o/oauth2/v2/auth"
@@ -130,6 +142,7 @@ class AuthManager:
         self.admin_emails = {e.strip().lower() for e in raw_admins.split(",") if e.strip()}
         self.master_owner_email = os.getenv("MASTER_OWNER_EMAIL", "jeelpatel212530@gmail.com").strip().lower()
         self._oidc_cache: Optional[Dict[str, str]] = None
+        self._role_switch_enabled: Dict[str, bool] = {}
 
     def is_configured(self) -> bool:
         return bool(self.client_id and self.client_secret)
@@ -371,6 +384,48 @@ class AuthManager:
             claims["role"] = "MASTER_OWNER"
         return claims
 
+    def is_role_switch_enabled(self, email: str) -> bool:
+        return bool(self._role_switch_enabled.get(str(email or "").strip().lower(), False))
+
+    def get_role_switch_policy(self, session: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+        if not session:
+            return {
+                "eligible": False,
+                "enabled": False,
+                "verified_role": None,
+                "can_assume_master_owner": False,
+                "allowed_roles": [],
+            }
+        verified_role = str(session.get("role", "STANDARD_USER"))
+        email = str(session.get("email", "")).strip().lower()
+        eligible = verified_role in MASTER_ROLES
+        enabled = self.is_role_switch_enabled(email) if eligible else False
+        if verified_role == "MASTER_OWNER":
+            allowed_roles = list(ALL_APP_ROLES)
+        elif verified_role == "MASTER_ADMIN":
+            allowed_roles = [r for r in ALL_APP_ROLES if r != "MASTER_OWNER"]
+        else:
+            allowed_roles = []
+        return {
+            "eligible": eligible,
+            "enabled": enabled,
+            "verified_role": verified_role,
+            "can_assume_master_owner": verified_role == "MASTER_OWNER",
+            "allowed_roles": allowed_roles,
+        }
+
+    def set_role_switch_enabled(self, session: Optional[Dict[str, Any]], enabled: bool) -> Dict[str, Any]:
+        if not session:
+            raise AuthError("Authentication required to toggle Master Role-Switch mode.")
+        verified_role = str(session.get("role", "STANDARD_USER"))
+        if verified_role not in MASTER_ROLES:
+            raise PermissionDeniedError(
+                "Only MASTER_OWNER and MASTER_ADMIN can enable or disable Role-Switch testing mode."
+            )
+        email = str(session.get("email", "")).strip().lower()
+        self._role_switch_enabled[email] = bool(enabled)
+        return self.get_role_switch_policy(session)
+
     def resolve_actor(
         self,
         session: Optional[Dict[str, Any]],
@@ -378,21 +433,45 @@ class AuthManager:
         requested_role: str,
     ) -> Tuple[str, str]:
         """
-        Enforce JWT RBAC + tenant scoping:
-        - MASTER_OWNER / MASTER_ADMIN stay locked to their verified platform role
-          so they cannot silently impersonate an org CENTRAL_ADMIN to bypass the
-          zero-visibility firewall on tenant content.
+        Enforce JWT RBAC + tenant scoping with opt-in Master Role-Switch testing mode:
+        - MASTER_OWNER: locked to MASTER_OWNER by default (preserving Zero-Visibility Firewall).
+          When Master Role-Switch toggle is ON, may migrate to any valid role in ALL_APP_ROLES
+          to inspect and test every feature across tenants.
+        - MASTER_ADMIN: locked to MASTER_ADMIN by default. When Master Role-Switch toggle is ON,
+          may migrate to any valid role EXCEPT MASTER_OWNER. Attempting to assume MASTER_OWNER
+          is ALWAYS blocked with PermissionDeniedError (HTTP 403).
+        - CENTRAL_ADMIN: allowed org-scoped operations, but cannot escalate to MASTER_OWNER
+          or MASTER_ADMIN (HTTP 403).
         - Non-admin org members are locked to their verified JWT tenant_id and role.
-        - If authenticated as CENTRAL_ADMIN, allow org-scoped operations.
         - If unauthenticated and REQUIRE_AUTH=true, reject with AuthError.
         """
         if session:
-            verified_role = session.get("role", "STANDARD_USER")
-            verified_tenant = session.get("tenant_id", requested_tenant_id)
-            if verified_role in ("MASTER_OWNER", "MASTER_ADMIN"):
-                return requested_tenant_id, verified_role
+            verified_role = str(session.get("role", "STANDARD_USER"))
+            verified_tenant = str(session.get("tenant_id", requested_tenant_id))
+            email = str(session.get("email", "")).strip().lower()
+            req_role = str(requested_role or "").strip()
+
+            if verified_role == "MASTER_OWNER":
+                if self.is_role_switch_enabled(email) and req_role:
+                    if req_role not in ALL_APP_ROLES:
+                        raise PermissionDeniedError(f"Invalid target role '{req_role}'.")
+                    return requested_tenant_id, req_role
+                return requested_tenant_id, "MASTER_OWNER"
+
+            if verified_role == "MASTER_ADMIN":
+                if req_role == "MASTER_OWNER":
+                    raise PermissionDeniedError("MASTER_ADMIN cannot assume the MASTER_OWNER role.")
+                if self.is_role_switch_enabled(email) and req_role:
+                    if req_role not in ALL_APP_ROLES:
+                        raise PermissionDeniedError(f"Invalid target role '{req_role}'.")
+                    return requested_tenant_id, req_role
+                return requested_tenant_id, "MASTER_ADMIN"
+
             if verified_role == "CENTRAL_ADMIN":
-                return requested_tenant_id, requested_role
+                if req_role in MASTER_ROLES:
+                    raise PermissionDeniedError("CENTRAL_ADMIN cannot escalate to a Master platform role.")
+                return requested_tenant_id, req_role or verified_role
+
             return verified_tenant, verified_role
         if self.require_auth:
             raise AuthError("Authentication required. Please sign in with Google.")
