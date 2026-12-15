@@ -42,11 +42,105 @@ async function api(url, opts = {}) {
   return body;
 }
 
-function showBox(id, obj) {
+function showBox(id, obj, isErr = false) {
   const el = document.getElementById(id);
+  if (!el) return;
+  el.style.borderColor = isErr ? "#ef4444" : "";
   el.textContent = typeof obj === "string" ? obj : JSON.stringify(obj, null, 2);
   el.classList.remove("hidden");
 }
+
+function parseFilenameFromDisposition(headerVal, fallback) {
+  if (!headerVal) return fallback;
+  const utf8Match = headerVal.match(/filename\*=UTF-8''([^;]+)/i);
+  if (utf8Match && utf8Match[1]) {
+    try { return decodeURIComponent(utf8Match[1].trim()); } catch (_e) {}
+  }
+  const plainMatch = headerVal.match(/filename="?([^";]+)"?/i);
+  if (plainMatch && plainMatch[1]) return plainMatch[1].trim();
+  return fallback;
+}
+
+function triggerBlobDownload(blob, filename) {
+  const objectUrl = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = objectUrl;
+  a.download = filename;
+  a.rel = "noopener";
+  a.style.display = "none";
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => {
+    a.remove();
+    URL.revokeObjectURL(objectUrl);
+  }, 1500);
+}
+
+async function downloadFromApi(url, {
+  buttonEl = null,
+  busyLabel = "Exporting...",
+  fallbackFilename = "download.bin",
+  outputBoxId = null,
+  method = "GET",
+  body = undefined,
+} = {}) {
+  const origLabel = buttonEl ? buttonEl.textContent : "";
+  if (buttonEl) {
+    buttonEl.disabled = true;
+    buttonEl.textContent = busyLabel;
+  }
+  try {
+    const fetchOpts = { method, credentials: "same-origin" };
+    if (body !== undefined) {
+      fetchOpts.headers = { "Content-Type": "application/json" };
+      fetchOpts.body = typeof body === "string" ? body : JSON.stringify(body);
+    }
+    const res = await fetch(url, fetchOpts);
+    if (!res.ok) {
+      const errText = await res.text();
+      let detail = errText || res.statusText;
+      try {
+        const parsed = JSON.parse(errText);
+        if (parsed && parsed.detail) detail = parsed.detail;
+      } catch (_e) {}
+      throw new Error(`${res.status}: ${detail}`);
+    }
+    const blob = await res.blob();
+    const filename = parseFilenameFromDisposition(
+      res.headers.get("Content-Disposition"),
+      fallbackFilename
+    );
+    triggerBlobDownload(blob, filename);
+    const result = {
+      status: "downloaded",
+      filename,
+      bytes: blob.size,
+      content_type: res.headers.get("Content-Type") || blob.type || "application/octet-stream",
+    };
+    if (outputBoxId) showBox(outputBoxId, result, false);
+    toast(`Downloaded ${filename} (${blob.size} bytes).`);
+    return { ...result, blob };
+  } catch (err) {
+    if (outputBoxId) showBox(outputBoxId, { error: err.message }, true);
+    toast(`Export failed: ${err.message}`, true);
+    return null;
+  } finally {
+    if (buttonEl) {
+      buttonEl.disabled = false;
+      buttonEl.textContent = origLabel;
+    }
+  }
+}
+
+function openUrlInNewTabOrSelf(url) {
+  const win = window.open(url, "_blank", "noopener");
+  if (!win) window.location.assign(url);
+}
+
+window.toast = toast;
+window.omnispaceParseFilename = parseFilenameFromDisposition;
+window.omnispaceTriggerBlobDownload = triggerBlobDownload;
+window.omnispaceDownloadFromApi = downloadFromApi;
 
 async function refreshState() {
   try {
@@ -1075,8 +1169,16 @@ document.getElementById("btnImportIcs").addEventListener("click", async () => {
     refreshState();
   } catch (err) { showBox("icsOutput", err.message); toast(err.message, true); }
 });
-document.getElementById("btnExportIcs").addEventListener("click", () => {
-  window.open(`/api/v1/connectors/calendar/export.ics?tenant_id=${encodeURIComponent(state.tenantId)}`, "_blank");
+document.getElementById("btnExportIcs").addEventListener("click", (e) => {
+  downloadFromApi(
+    `/api/v1/connectors/calendar/export.ics?tenant_id=${encodeURIComponent(state.tenantId)}`,
+    {
+      buttonEl: e.currentTarget,
+      busyLabel: "Exporting .ICS...",
+      fallbackFilename: `omnispace-${state.tenantId}.ics`,
+      outputBoxId: "icsOutput",
+    }
+  );
 });
 document.getElementById("btnSendSnmpBatch").addEventListener("click", async () => {
   try {
@@ -1101,15 +1203,23 @@ document.getElementById("btnSendSnmpMac").addEventListener("click", async () => 
     toast("Zero-PII policy blocked MAC address in SNMP payload (HTTP 422)!");
   }
 });
-document.getElementById("btnDownloadSnmpScript").addEventListener("click", () => {
-  window.open(`/api/v1/connectors/wifi-snmp/collector-script?tenant_id=${encodeURIComponent(state.tenantId)}`, "_blank");
+document.getElementById("btnDownloadSnmpScript").addEventListener("click", (e) => {
+  downloadFromApi(
+    `/api/v1/connectors/wifi-snmp/collector-script?tenant_id=${encodeURIComponent(state.tenantId)}`,
+    {
+      buttonEl: e.currentTarget,
+      busyLabel: "Downloading...",
+      fallbackFilename: `omnispace_snmp_collector_${state.tenantId}.py`,
+      outputBoxId: "snmpOutput",
+    }
+  );
 });
 document.getElementById("btnOpenQrSheet").addEventListener("click", () => {
   if (!canUseHomeQrPrinter()) {
     toast("QR Generator & Printer is restricted to Central Admin only.", true);
     return;
   }
-  window.open(`/api/v1/connectors/qr-plaques/sheet.html?${buildPlaqueQuery()}`, "_blank");
+  openUrlInNewTabOrSelf(`/api/v1/connectors/qr-plaques/sheet.html?${buildPlaqueQuery()}`);
 });
 
 // Home Page Dedicated QR Scanner (Admin, Faculty, Managers) & Admin-Only QR Generator/Printer
@@ -1239,18 +1349,27 @@ document.getElementById("btnGenQrPreview")?.addEventListener("click", () => {
 document.getElementById("btnPrintQrSvg")?.addEventListener("click", () => {
   if (!canUseHomeQrPrinter()) return toast("Admin role required.", true);
   const spaceId = document.getElementById("homeQrRoomSelect").value;
-  if (spaceId) window.open(`/api/v1/connectors/qr-plaque/${encodeURIComponent(spaceId)}.svg?${buildPlaqueQuery()}`, "_blank");
+  if (spaceId) openUrlInNewTabOrSelf(`/api/v1/connectors/qr-plaque/${encodeURIComponent(spaceId)}.svg?${buildPlaqueQuery()}`);
 });
-document.getElementById("btnDownloadQrPng")?.addEventListener("click", () => {
+document.getElementById("btnDownloadQrPng")?.addEventListener("click", (e) => {
   if (!canUseHomeQrPrinter()) return toast("Admin role required.", true);
   const spaceId = document.getElementById("homeQrRoomSelect").value;
-  if (spaceId) window.open(`/api/v1/connectors/qr-plaque/${encodeURIComponent(spaceId)}.png?${buildPlaqueQuery()}`, "_blank");
+  if (!spaceId) return toast("Select a room first.", true);
+  downloadFromApi(
+    `/api/v1/connectors/qr-plaque/${encodeURIComponent(spaceId)}.png?${buildPlaqueQuery()}`,
+    {
+      buttonEl: e.currentTarget,
+      busyLabel: "Downloading PNG...",
+      fallbackFilename: `omnispace-${spaceId}-qr.png`,
+      outputBoxId: "homeQrPrinterOutput",
+    }
+  );
 });
 document.getElementById("btnPrintBlockQr")?.addEventListener("click", () => {
   if (!canUseHomeQrPrinter()) return toast("Admin role required.", true);
   const bldgId = document.getElementById("homeQrBuildingSelect").value;
   const bldgParam = bldgId ? `&building_id=${encodeURIComponent(bldgId)}` : "";
-  window.open(`/api/v1/connectors/qr-plaques/sheet.html?${buildPlaqueQuery()}${bldgParam}`, "_blank");
+  openUrlInNewTabOrSelf(`/api/v1/connectors/qr-plaques/sheet.html?${buildPlaqueQuery()}${bldgParam}`);
 });
 
 // Phase 4 actions
