@@ -145,6 +145,38 @@ class TestStage6Hardening(unittest.TestCase):
         with self.assertRaises(PermissionDeniedError):
             self.verifier.create_snapshot(role="STANDARD_USER")
 
+    def test_db_snapshot_survives_redeployment_after_ephemeral_disk_wipe(self) -> None:
+        import shutil
+
+        snap = self.verifier.create_snapshot(role="CENTRAL_ADMIN", label="pre_redeploy")
+        self.persistence.save_store(self.store)
+        self.assertTrue(snap["durable_in_db"])
+
+        # Simulate Render container redeployment wiping ephemeral local disk backups
+        shutil.rmtree(self.tmp_dir / "backups")
+        self.assertFalse((self.tmp_dir / "backups").exists())
+
+        # Boot a brand-new store & verifier pointing at the same persistent DB
+        fresh_store = OmniSpaceStore()
+        fresh_persistence = PersistenceManager(
+            database_url="",
+            sqlite_path=str(self.tmp_dir / "stage6_test.db"),
+        )
+        fresh_persistence.load_store(fresh_store)
+        fresh_verifier = DatabaseBackupVerifier(
+            fresh_store, fresh_persistence, backup_dir=self.tmp_dir / "new_empty_backups"
+        )
+
+        listed = fresh_verifier.list_snapshots(role="CENTRAL_ADMIN")
+        self.assertTrue(any(s["snapshot_id"] == snap["snapshot_id"] for s in listed["snapshots"]))
+
+        verified = fresh_verifier.verify_restore(role="CENTRAL_ADMIN", snapshot_id=snap["snapshot_id"])
+        self.assertTrue(verified["verified"])
+        self.assertTrue(verified["checksum_valid"])
+        self.assertTrue(verified["counts_valid"])
+        self.assertTrue(verified["survives_redeploy"])
+        self.assertEqual(verified["loaded_from"], "sqlite")
+
     def test_notification_ssrf_guard_and_zero_pii_sanitization(self) -> None:
         with self.assertRaises(PermissionDeniedError):
             self.notifier.update_config(

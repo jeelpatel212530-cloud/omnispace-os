@@ -126,6 +126,20 @@ class PersistenceManager:
                             );
                             """
                         )
+                        cur.execute(
+                            """
+                            CREATE TABLE IF NOT EXISTS omnispace_db_snapshots (
+                                snapshot_id TEXT PRIMARY KEY,
+                                label TEXT NOT NULL,
+                                sha256 TEXT NOT NULL,
+                                size_bytes BIGINT NOT NULL,
+                                tenant_count INTEGER NOT NULL DEFAULT 0,
+                                space_count INTEGER NOT NULL DEFAULT 0,
+                                envelope_json JSONB NOT NULL,
+                                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                            );
+                            """
+                        )
                         if os.getenv("AUTO_INIT_SQL", "false").lower() == "true":
                             self._apply_relational_schema(cur)
                 self.backend = "neon_postgresql"
@@ -171,6 +185,20 @@ class PersistenceManager:
                     exp INTEGER NOT NULL,
                     reason TEXT NOT NULL DEFAULT 'logout',
                     revoked_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                );
+                """
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS omnispace_db_snapshots (
+                    snapshot_id TEXT PRIMARY KEY,
+                    label TEXT NOT NULL,
+                    sha256 TEXT NOT NULL,
+                    size_bytes INTEGER NOT NULL,
+                    tenant_count INTEGER NOT NULL DEFAULT 0,
+                    space_count INTEGER NOT NULL DEFAULT 0,
+                    envelope_json TEXT NOT NULL,
+                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
                 );
                 """
             )
@@ -530,3 +558,170 @@ class PersistenceManager:
         with sqlite3.connect(str(self.sqlite_path)) as conn:
             cur = conn.execute("SELECT 1 FROM omnispace_revoked_tokens WHERE jti = ?;", (jti,))
             return cur.fetchone() is not None
+
+    # ------------------------------------------------------------------
+    # Stage 6: Durable DB Backup Snapshots (Survives Render Redeploys)
+    # ------------------------------------------------------------------
+    def save_db_snapshot(self, envelope: Dict[str, Any]) -> Dict[str, Any]:
+        snap_id = str(envelope["snapshot_id"])
+        label = str(envelope.get("label", "scheduled"))
+        sha256 = str(envelope.get("sha256", ""))
+        tenant_count = int(envelope.get("tenant_count", 0))
+        space_count = int(envelope.get("space_count", 0))
+        created_at = str(envelope.get("created_at", ""))
+        serialized = json.dumps(envelope)
+        size_bytes = len(serialized.encode("utf-8"))
+
+        if self.backend == "neon_postgresql" and psycopg is not None:
+            try:
+                with psycopg.connect(self.database_url, autocommit=True) as conn:
+                    with conn.cursor() as cur:
+                        cur.execute(
+                            """
+                            INSERT INTO omnispace_db_snapshots
+                                (snapshot_id, label, sha256, size_bytes, tenant_count, space_count, envelope_json, created_at)
+                            VALUES (%s, %s, %s, %s, %s, %s, %s::jsonb, %s::timestamptz)
+                            ON CONFLICT (snapshot_id) DO UPDATE SET
+                                label = EXCLUDED.label,
+                                sha256 = EXCLUDED.sha256,
+                                size_bytes = EXCLUDED.size_bytes,
+                                tenant_count = EXCLUDED.tenant_count,
+                                space_count = EXCLUDED.space_count,
+                                envelope_json = EXCLUDED.envelope_json;
+                            """,
+                            (snap_id, label, sha256, size_bytes, tenant_count, space_count, serialized, created_at),
+                        )
+                        cur.execute(
+                            """
+                            DELETE FROM omnispace_db_snapshots
+                            WHERE snapshot_id NOT IN (
+                                SELECT snapshot_id FROM omnispace_db_snapshots
+                                ORDER BY created_at DESC LIMIT 50
+                            );
+                            """
+                        )
+                return {"storage": "neon_postgresql", "size_bytes": size_bytes}
+            except Exception as exc:
+                self.last_error = f"Neon snapshot write failed ({exc}); fell back to SQLite."
+                self.backend = "sqlite"
+                self._init_backend()
+
+        with sqlite3.connect(str(self.sqlite_path)) as conn:
+            conn.execute(
+                """
+                INSERT INTO omnispace_db_snapshots
+                    (snapshot_id, label, sha256, size_bytes, tenant_count, space_count, envelope_json, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(snapshot_id) DO UPDATE SET
+                    label = excluded.label,
+                    sha256 = excluded.sha256,
+                    size_bytes = excluded.size_bytes,
+                    tenant_count = excluded.tenant_count,
+                    space_count = excluded.space_count,
+                    envelope_json = excluded.envelope_json;
+                """,
+                (snap_id, label, sha256, size_bytes, tenant_count, space_count, serialized, created_at),
+            )
+            conn.execute(
+                """
+                DELETE FROM omnispace_db_snapshots
+                WHERE snapshot_id NOT IN (
+                    SELECT snapshot_id FROM omnispace_db_snapshots
+                    ORDER BY created_at DESC LIMIT 50
+                );
+                """
+            )
+            conn.commit()
+        return {"storage": "sqlite", "size_bytes": size_bytes}
+
+    def load_db_snapshot(self, snapshot_id: str) -> Optional[Dict[str, Any]]:
+        if not snapshot_id:
+            return None
+        if self.backend == "neon_postgresql" and psycopg is not None:
+            try:
+                with psycopg.connect(self.database_url, autocommit=True) as conn:
+                    with conn.cursor() as cur:
+                        cur.execute(
+                            "SELECT envelope_json FROM omnispace_db_snapshots WHERE snapshot_id = %s;",
+                            (snapshot_id,),
+                        )
+                        row = cur.fetchone()
+                        if row:
+                            raw = row[0]
+                            return json.loads(raw) if isinstance(raw, str) else raw
+                return None
+            except Exception as exc:
+                self.last_error = f"Neon snapshot read failed ({exc}); fell back to SQLite."
+                self.backend = "sqlite"
+                self._init_backend()
+
+        with sqlite3.connect(str(self.sqlite_path)) as conn:
+            cur = conn.execute(
+                "SELECT envelope_json FROM omnispace_db_snapshots WHERE snapshot_id = ?;",
+                (snapshot_id,),
+            )
+            row = cur.fetchone()
+            if row:
+                return json.loads(row[0]) if isinstance(row[0], str) else row[0]
+        return None
+
+    def list_db_snapshots(self, limit: int = 50) -> List[Dict[str, Any]]:
+        rows: List[Any] = []
+        if self.backend == "neon_postgresql" and psycopg is not None:
+            try:
+                with psycopg.connect(self.database_url, autocommit=True) as conn:
+                    with conn.cursor() as cur:
+                        cur.execute(
+                            """
+                            SELECT snapshot_id, label, sha256, size_bytes, tenant_count, space_count, created_at
+                            FROM omnispace_db_snapshots
+                            ORDER BY created_at DESC
+                            LIMIT %s;
+                            """,
+                            (int(limit),),
+                        )
+                        rows = cur.fetchall()
+                return [
+                    {
+                        "snapshot_id": r[0],
+                        "label": r[1],
+                        "sha256": r[2],
+                        "size_bytes": int(r[3]),
+                        "tenant_count": int(r[4]),
+                        "space_count": int(r[5]),
+                        "created_at": r[6].isoformat() if hasattr(r[6], "isoformat") else str(r[6]),
+                        "persistence_backend": "neon_postgresql",
+                        "durable_in_db": True,
+                    }
+                    for r in rows
+                ]
+            except Exception as exc:
+                self.last_error = f"Neon snapshot list failed ({exc}); fell back to SQLite."
+                self.backend = "sqlite"
+                self._init_backend()
+
+        with sqlite3.connect(str(self.sqlite_path)) as conn:
+            cur = conn.execute(
+                """
+                SELECT snapshot_id, label, sha256, size_bytes, tenant_count, space_count, created_at
+                FROM omnispace_db_snapshots
+                ORDER BY created_at DESC
+                LIMIT ?;
+                """,
+                (int(limit),),
+            )
+            rows = cur.fetchall()
+        return [
+            {
+                "snapshot_id": r[0],
+                "label": r[1],
+                "sha256": r[2],
+                "size_bytes": int(r[3]),
+                "tenant_count": int(r[4]),
+                "space_count": int(r[5]),
+                "created_at": str(r[6]),
+                "persistence_backend": "sqlite",
+                "durable_in_db": True,
+            }
+            for r in rows
+        ]
