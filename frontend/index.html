@@ -6,7 +6,7 @@
   <title>OmniSpace — Institutional Operating System & AI Space Optimization</title>
   <link rel="manifest" href="/manifest.json" />
   <meta name="theme-color" content="#0ea5e9" />
-  <link rel="stylesheet" href="/static/styles.css?v=14" />
+  <link rel="stylesheet" href="/static/styles.css?v=15" />
 </head>
 <body>
   <header class="topbar">
@@ -1275,48 +1275,56 @@ END:VCALENDAR</textarea>
       <div class="card" style="margin-bottom:16px">
         <div class="card-head" style="flex-wrap:wrap;gap:10px">
           <div>
-            <h2 style="margin:0">Stage 5.1 — Realistic 3D Architectural Digital Twin (Rooms, Storages &amp; Utilities)</h2>
-            <p class="muted" style="margin:2px 0 0">Drag horizontally (Left/Right) &amp; vertically (Top/Bottom) to orbit 360°, Shift+Drag (or Right-Drag) to pan, and scroll to zoom. Displays every room, storage vault, MEP utility shaft, washroom (WC-M/F/ADA), elevator/stair core, and structural column.</p>
-          </div>
-          <div class="inline-actions" style="flex-wrap:wrap;gap:6px">
-            <button type="button" class="btn" id="btnS5RotateLeft" title="Rotate Left (Yaw)">⟲ Left</button>
-            <button type="button" class="btn" id="btnS5RotateRight" title="Rotate Right (Yaw)">⟳ Right</button>
-            <button type="button" class="btn" id="btnS5TiltTop" title="Rotate Up Toward Top View (Pitch)">▲ Tilt Top</button>
-            <button type="button" class="btn" id="btnS5TiltBottom" title="Rotate Down Toward Bottom Underside View (Pitch)">▼ Tilt Bottom</button>
-            <button type="button" class="btn secondary" id="btnS5ViewTop" title="Top-Down Architectural Floorplan">Top Plan</button>
-            <button type="button" class="btn secondary" id="btnS5ViewIso" title="3D Isometric Architectural View">Iso 3D</button>
-            <button type="button" class="btn secondary" id="btnS5ViewFront" title="Eye-Level Front Elevation">Front Elev</button>
-            <button type="button" class="btn secondary" id="btnS5ViewBottom" title="Bottom Structural &amp; Plumbing Core View">Bottom View</button>
-            <button type="button" class="btn" id="btnS5ZoomIn" title="Zoom In">+</button>
-            <button type="button" class="btn" id="btnS5ZoomOut" title="Zoom Out">−</button>
-            <button type="button" class="btn" id="btnS5ResetView" title="Reset 3D Camera">Reset</button>
+            <h2 style="margin:0">Stage 5.1 — Realistic 3D Architectural Digital Twin (Top, Bottom, Iso &amp; Elevation Views)</h2>
+            <p class="muted" style="margin:2px 0 0">Switch cleanly between <strong>Top View</strong> (architectural plan), <strong>Bottom View</strong> (structural footings &amp; MEP/plumbing risers), <strong>Iso 3D</strong>, and <strong>Front / Side Elevations</strong>. Drag to orbit 360°, Shift+Drag (or Right-Drag) to pan, scroll to zoom.</p>
           </div>
         </div>
-        <div class="inline-actions" style="margin-bottom:10px;flex-wrap:wrap;gap:12px;font-size:0.8rem">
-          <label style="display:inline-flex;align-items:center;gap:6px">
-            <span>Floor View:</span>
-            <select id="s5FloorFilter" style="padding:4px 8px;font-size:0.78rem">
-              <option value="ALL">All Floors (Stacked)</option>
-            </select>
-          </label>
-          <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer">
-            <input type="checkbox" id="s5CutawayToggle" checked />
-            <span>Cutaway Interior (Walls &amp; Furniture)</span>
-          </label>
-          <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer">
-            <input type="checkbox" id="s5ExplodeFloorsToggle" />
-            <span>Explode Floors (Inspect All Levels)</span>
-          </label>
-          <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer">
-            <input type="checkbox" id="s5ShowWashroomsToggle" checked />
-            <span>Washrooms &amp; Elevator/Stair Cores</span>
-          </label>
-          <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer">
-            <input type="checkbox" id="s5ShowUtilitiesToggle" checked />
-            <span>Storages &amp; Utilities (MEP)</span>
-          </label>
+        <div class="s5-control-deck">
+          <div class="s5-ctrl-group">
+            <span class="s5-ctrl-label">Camera Views</span>
+            <div class="s5-btn-strip">
+              <button type="button" class="btn s5-view-btn" id="btnS5ViewTop" data-view-preset="TOP" title="Top-Down Architectural Floorplan View">Top View</button>
+              <button type="button" class="btn s5-view-btn" id="btnS5ViewBottom" data-view-preset="BOTTOM" title="Bottom Underside Structural &amp; MEP Riser View">Bottom View</button>
+              <button type="button" class="btn s5-view-btn active" id="btnS5ViewIso" data-view-preset="ISO" title="3D Isometric Architectural View">Iso 3D</button>
+              <button type="button" class="btn s5-view-btn" id="btnS5ViewFront" data-view-preset="FRONT" title="Eye-Level Front Elevation">Front</button>
+              <button type="button" class="btn s5-view-btn" id="btnS5ViewSide" data-view-preset="SIDE" title="Eye-Level Side Elevation">Side</button>
+            </div>
+          </div>
+          <div class="s5-ctrl-group">
+            <span class="s5-ctrl-label">Orbit, Tilt &amp; Zoom</span>
+            <div class="s5-btn-strip">
+              <button type="button" class="btn" id="btnS5RotateLeft" title="Rotate Left (Yaw)">⟲ Left</button>
+              <button type="button" class="btn" id="btnS5RotateRight" title="Rotate Right (Yaw)">⟳ Right</button>
+              <button type="button" class="btn" id="btnS5TiltTop" title="Tilt Toward Top View">▲ Top</button>
+              <button type="button" class="btn" id="btnS5TiltBottom" title="Tilt Toward Bottom View">▼ Bottom</button>
+              <button type="button" class="btn" id="btnS5ZoomIn" title="Zoom In">+</button>
+              <button type="button" class="btn" id="btnS5ZoomOut" title="Zoom Out">−</button>
+              <button type="button" class="btn" id="btnS5ResetView" title="Reset 3D Camera">Reset</button>
+            </div>
+          </div>
+          <div class="s5-ctrl-group">
+            <span class="s5-ctrl-label">Floor Level</span>
+            <div class="s5-btn-strip">
+              <div id="s5FloorPillBar" class="s5-floor-pills"></div>
+              <select id="s5FloorFilter" style="padding:4px 8px;font-size:0.76rem">
+                <option value="ALL">All Floors (Stacked)</option>
+              </select>
+            </div>
+          </div>
+          <div class="s5-ctrl-group">
+            <span class="s5-ctrl-label">Architectural Layers</span>
+            <div class="s5-toggle-strip">
+              <label><input type="checkbox" id="s5CutawayToggle" checked /><span>Cutaway</span></label>
+              <label><input type="checkbox" id="s5ExplodeFloorsToggle" /><span>Explode Floors</span></label>
+              <label><input type="checkbox" id="s5ShowWashroomsToggle" checked /><span>Washrooms &amp; Cores</span></label>
+              <label><input type="checkbox" id="s5ShowUtilitiesToggle" checked /><span>Storages &amp; MEP</span></label>
+            </div>
+          </div>
         </div>
-        <canvas id="spatial3dCanvas" width="1120" height="560" style="width:100%;height:560px;border-radius:10px;background:#020617;border:1px solid #1e293b;cursor:grab;touch-action:none"></canvas>
+        <div class="s5-canvas-wrap">
+          <canvas id="spatial3dCanvas" width="1120" height="560" style="width:100%;height:560px;display:block;cursor:grab;touch-action:none"></canvas>
+        </div>
+        <div id="s5ViewModeBanner" class="s5-view-hint"><strong>Iso 3D View:</strong> Viewing full campus masterplan in 3D isometric perspective. Click <strong>Top View</strong> for a clean single-floor architectural plan or <strong>Bottom View</strong> for translucent foundation footings &amp; vertical MEP/plumbing risers.</div>
         <div id="s5SelectedInspector" class="inspector mt" style="font-size:0.82rem">Click any room, storage vault, MEP utility shaft, washroom (WC-M / WC-F / WC-ADA), elevator/stair core, or outdoor area in the 3D model to inspect its exact architecture &amp; live status.</div>
         <div id="s5LegendStrip" class="inline-actions mt" style="flex-wrap:wrap;gap:14px"></div>
 
@@ -1697,7 +1705,7 @@ END:VCALENDAR</textarea>
 
   <script src="/static/app.js?v=18"></script>
   <script src="/static/e2e_modal.js?v=10"></script>
-  <script src="/static/workspace_spatial.js?v=4"></script>
+  <script src="/static/workspace_spatial.js?v=5"></script>
   <script src="/static/vertical_and_upgrades.js?v=3"></script>
 </body>
 </html>

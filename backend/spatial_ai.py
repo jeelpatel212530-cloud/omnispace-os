@@ -298,7 +298,7 @@ class SpatialAIEngine:
                 "operating_hours": "06:00 - 21:00",
                 "discipline_id": None,
                 "coe_id": None,
-                "coords_3d": {"x": -18, "y": 0, "z": 16, "w": 18, "d": 12, "h": 1.2},
+                "coords_3d": {"x": -17, "y": 0, "z": 11, "w": 14, "d": 9, "h": 1.2},
                 "color": "#22C55E",
                 "status": "ACTIVE",
                 "created_at": iso_now(),
@@ -313,7 +313,7 @@ class SpatialAIEngine:
                 "operating_hours": "07:30 - 22:00",
                 "discipline_id": None,
                 "coe_id": None,
-                "coords_3d": {"x": 22, "y": 0, "z": 14, "w": 14, "d": 10, "h": 4.2},
+                "coords_3d": {"x": 17, "y": 0, "z": 11, "w": 14, "d": 9, "h": 4.0},
                 "color": "#FB923C",
                 "status": "ACTIVE",
                 "created_at": iso_now(),
@@ -328,7 +328,7 @@ class SpatialAIEngine:
                 "operating_hours": "08:00 - 22:30",
                 "discipline_id": None,
                 "coe_id": None,
-                "coords_3d": {"x": 0, "y": 0, "z": 24, "w": 16, "d": 12, "h": 2.5},
+                "coords_3d": {"x": 0, "y": 0, "z": 11, "w": 14, "d": 9, "h": 2.4},
                 "color": "#A855F7",
                 "status": "ACTIVE",
                 "created_at": iso_now(),
@@ -343,7 +343,7 @@ class SpatialAIEngine:
                 "operating_hours": "05:30 - 21:30",
                 "discipline_id": None,
                 "coe_id": None,
-                "coords_3d": {"x": 26, "y": 0, "z": -14, "w": 20, "d": 16, "h": 3.5},
+                "coords_3d": {"x": 0, "y": 0, "z": 23, "w": 22, "d": 9, "h": 3.2},
                 "color": "#06B6D4",
                 "status": "ACTIVE",
                 "created_at": iso_now(),
@@ -713,8 +713,8 @@ class SpatialAIEngine:
             if not b_floors:
                 b_floors = [{"floor_id": f"flr-v-{idx}-1", "name": "Floor 1", "level": 1}]
             b_spaces = [s for s in spaces if s["building_id"] == b["building_id"]]
-            bx = float(-14 + (idx % 2) * 26)
-            bz = float(-10 + (idx // 2) * 20)
+            bx = float(-14 + (idx % 2) * 28)
+            bz = float(-11 + (idx // 2) * 20)
 
             rooms_3d: List[Dict[str, Any]] = []
             floors_architecture: List[Dict[str, Any]] = []
@@ -979,6 +979,8 @@ class SpatialAIEngine:
                     },
                 ]
 
+                corridor_w = round(bldg_w - core_w - wc_w - 0.5, 2)
+                corridor_x = round(bx + (core_w - wc_w) / 2.0, 2)
                 floors_architecture.append({
                     "floor_index": flr_idx,
                     "floor_name": fl.get("name", f"Floor {fl_num}"),
@@ -986,10 +988,10 @@ class SpatialAIEngine:
                     "is_refuge_floor": vertical_id == "high_rise" and flr_idx == len(b_floors) - 1,
                     "slab_box": {"x": bx, "y": y_base, "z": bz, "w": bldg_w, "h": 0.32, "d": bldg_d},
                     "corridor_box": {
-                        "x": round(bx - 0.25, 2),
+                        "x": corridor_x,
                         "y": round(y_base + 0.32, 2),
                         "z": bz,
-                        "w": round(bldg_w - wc_w - 0.4, 2),
+                        "w": corridor_w,
                         "h": 0.08,
                         "d": corridor_d,
                     },
@@ -999,6 +1001,8 @@ class SpatialAIEngine:
                     "utilities_and_storages": utilities_and_storages,
                 })
 
+            west_core_x = round(bx - (bldg_w / 2.0) + (core_w / 2.0) + 0.2, 2)
+            east_wc_x = round(bx + (bldg_w / 2.0) - (wc_w / 2.0) - 0.2, 2)
             bldg_scenes.append({
                 "building_id": b["building_id"],
                 "name": b["name"],
@@ -1015,11 +1019,46 @@ class SpatialAIEngine:
                     "floor_height": floor_height,
                     "total_height": round(len(b_floors) * floor_height + 0.4, 2),
                 },
+                "structural_risers": [
+                    {"id": "plumbing-main", "label": "Plumbing & Drain Stack", "x": east_wc_x, "z": bz, "color": "#06B6D4"},
+                    {"id": "mep-elec", "label": "HV/LV Electrical & UPS Riser", "x": west_core_x, "z": round(bz - 0.55, 2), "color": "#A855F7"},
+                    {"id": "elv-pit", "label": "Elevator Pit & Core Shaft", "x": west_core_x, "z": round(bz - 3.6, 2), "color": "#94A3B8"},
+                ],
                 "floor_count": max(1, len(b_floors)),
                 "washrooms_count": total_washrooms,
                 "rooms": rooms_3d,
                 "floors_architecture": floors_architecture,
             })
+
+        # Ensure legacy persisted outdoor areas never collide with building footprints
+        bldg_bounds = [
+            (
+                bs["origin"]["x"] - bs["footprint"]["w"] / 2.0 - 1.5,
+                bs["origin"]["x"] + bs["footprint"]["w"] / 2.0 + 1.5,
+                bs["origin"]["z"] - bs["footprint"]["d"] / 2.0 - 1.5,
+                bs["origin"]["z"] + bs["footprint"]["d"] / 2.0 + 1.5,
+            )
+            for bs in bldg_scenes
+        ]
+        repositioned_idx = 0
+        for a in areas:
+            c = a.get("coords_3d") or {}
+            ax, az = float(c.get("x", 0)), float(c.get("z", 12))
+            aw, ad = float(c.get("w", 14)), float(c.get("d", 9))
+            overlaps_bldg = any(
+                (ax + aw / 2.0 > bx0 and ax - aw / 2.0 < bx1 and az + ad / 2.0 > bz0 and az - ad / 2.0 < bz1)
+                for (bx0, bx1, bz0, bz1) in bldg_bounds
+            )
+            if overlaps_bldg:
+                a["coords_3d"] = {
+                    "x": float(-16 + (repositioned_idx % 3) * 16),
+                    "y": float(c.get("y", 0)),
+                    "z": float(23 + (repositioned_idx // 3) * 12),
+                    "w": min(aw, 20.0),
+                    "d": min(ad, 9.5),
+                    "h": float(c.get("h", 3.0)),
+                }
+                repositioned_idx += 1
 
         return {
             "tenant_id": tenant_id,

@@ -228,10 +228,12 @@
   // =========================================================================
   let s5Yaw = 0.62;      // Horizontal orbit angle (radians)
   let s5Pitch = 0.56;    // Vertical tilt: +1.48 = Top Plan, 0 = Eye-Level, -1.48 = Bottom Underside
-  let s5Zoom = 1.05;     // Camera zoom scale
+  let s5Zoom = 0.92;     // Camera zoom scale
   let s5PanX = 0;        // Screen-space pan X (Shift+Drag or Right-Drag)
   let s5PanY = 0;        // Screen-space pan Y
+  let s5ActivePreset = "ISO";
   let s5FloorFilter = "ALL";
+  let s5MaxFloors = 1;
   let s5Cutaway = true;
   let s5ExplodeFloors = false;
   let s5ShowWashrooms = true;
@@ -263,6 +265,91 @@
     return `rgba(${r},${g},${b},${alpha == null ? 1 : alpha})`;
   }
 
+  function syncS5ViewButtons() {
+    document.querySelectorAll(".s5-view-btn[data-view-preset]").forEach((btn) => {
+      btn.classList.toggle("active", btn.getAttribute("data-view-preset") === s5ActivePreset);
+    });
+    const banner = $("s5ViewModeBanner");
+    if (!banner) return;
+    const floorLabel = s5FloorFilter === "ALL" ? "All Floors (Stacked)" : `Floor ${Number(s5FloorFilter) + 1}`;
+    if (s5Pitch > 1.05) {
+      banner.innerHTML = `<strong>Top View (Architectural Plan — ${esc(floorLabel)}):</strong> Orthographic top-down layout with collision-free labels, interior furniture, doors, washrooms, and storages. Use the <strong>Floor Level</strong> pills above to step between floors.`;
+    } else if (s5Pitch < -0.35) {
+      banner.innerHTML = `<strong>Bottom View (Structural X-Ray &amp; MEP Underside):</strong> Translucent foundation plinth reveals RCC strip beams, column pad footings, and glowing vertical plumbing, electrical/UPS, and elevator core risers from beneath.`;
+    } else if (Math.abs(s5Pitch) <= 0.2) {
+      const elev = Math.abs(Math.sin(s5Yaw)) > 0.7 ? "Side Elevation" : "Front Elevation";
+      banner.innerHTML = `<strong>${elev}:</strong> Eye-level architectural facade &amp; floor-height profile. Toggle <strong>Explode Floors</strong> or drag vertically to inspect Top or Bottom views.`;
+    } else {
+      banner.innerHTML = `<strong>Iso 3D View (${esc(floorLabel)}):</strong> Full campus digital twin in isometric 3D. Click <strong>Top View</strong> for a crisp single-floor architectural plan or <strong>Bottom View</strong> for translucent foundation footings &amp; vertical MEP risers.`;
+    }
+  }
+
+  function renderFloorPills() {
+    const wrap = $("s5FloorPillBar");
+    if (!wrap) return;
+    let html = `<button type="button" class="btn${s5FloorFilter === "ALL" ? " active" : ""}" data-s5-floor="ALL">All</button>`;
+    for (let i = 0; i < s5MaxFloors; i++) {
+      const val = String(i);
+      html += `<button type="button" class="btn${s5FloorFilter === val ? " active" : ""}" data-s5-floor="${val}">F${i + 1}</button>`;
+    }
+    wrap.innerHTML = html;
+    wrap.querySelectorAll("[data-s5-floor]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        setS5FloorFilter(btn.getAttribute("data-s5-floor"));
+      });
+    });
+  }
+
+  function setS5FloorFilter(val) {
+    s5FloorFilter = String(val == null ? "ALL" : val);
+    const sel = $("s5FloorFilter");
+    if (sel) sel.value = s5FloorFilter;
+    renderFloorPills();
+    syncS5ViewButtons();
+    render3DCampusCanvas(s5SceneCache);
+  }
+
+  function applyS5ViewPreset(preset) {
+    s5ActivePreset = preset;
+    s5PanX = 0;
+    s5PanY = 0;
+    if (preset === "TOP") {
+      s5Pitch = 1.48;
+      s5Yaw = 0.0;
+      s5Zoom = 0.96;
+      // Auto-focus Floor 1 when switching to Top View from All Floors so multi-floor slabs & labels don't pile up
+      if (s5FloorFilter === "ALL" && s5MaxFloors > 1) {
+        s5FloorFilter = "0";
+        if ($("s5FloorFilter")) $("s5FloorFilter").value = "0";
+        renderFloorPills();
+      }
+    } else if (preset === "BOTTOM") {
+      s5Pitch = -1.22;
+      s5Yaw = 0.42;
+      s5Zoom = 0.96;
+      if (s5FloorFilter !== "ALL") {
+        s5FloorFilter = "ALL";
+        if ($("s5FloorFilter")) $("s5FloorFilter").value = "ALL";
+        renderFloorPills();
+      }
+    } else if (preset === "FRONT") {
+      s5Pitch = 0.04;
+      s5Yaw = 0.0;
+      s5Zoom = 1.02;
+    } else if (preset === "SIDE") {
+      s5Pitch = 0.06;
+      s5Yaw = Math.PI / 2;
+      s5Zoom = 1.0;
+    } else {
+      s5ActivePreset = "ISO";
+      s5Pitch = 0.56;
+      s5Yaw = 0.62;
+      s5Zoom = 0.92;
+    }
+    syncS5ViewButtons();
+    render3DCampusCanvas(s5SceneCache);
+  }
+
   async function refreshSpatialStage5Tab() {
     const tid = currentTenant();
     const role = currentRole();
@@ -273,6 +360,7 @@
       ]);
       s5SceneCache = scene;
       populateFloorFilter(scene);
+      syncS5ViewButtons();
       render3DCampusCanvas(scene);
       renderDisciplinesAndCoes(overview);
       renderCampusAreas(overview.campus_areas || []);
@@ -292,6 +380,7 @@
     (scene.buildings_3d || []).forEach((b) => {
       if ((b.floor_count || 1) > maxFloors) maxFloors = b.floor_count;
     });
+    s5MaxFloors = maxFloors;
     if (sel) {
       const prev = sel.value || "ALL";
       let html = `<option value="ALL">All Floors (Stacked)</option>`;
@@ -307,6 +396,7 @@
         s5FloorFilter = "ALL";
       }
     }
+    renderFloorPills();
     const bSel = $("s5UnitBuildingSelect");
     if (bSel) {
       const prevB = bSel.value;
@@ -478,10 +568,79 @@
     }
   }
 
-  function drawArchitecturalBox(ctx, item, cx, cy, scale) {
+  function drawFoundationUnderside(ctx, b, cx, cy, scale, labelQueue) {
+    const fp = b.footprint || { w: 18, d: 12.6, total_height: 8.6 };
+    const orig = b.origin || { x: 0, z: 0 };
+    const hw = fp.w / 2;
+    const hd = fp.d / 2;
+    const fy = -0.58;
+
+    // Translucent foundation perimeter outline
+    const c0 = project3D(orig.x - hw, fy, orig.z - hd, cx, cy, scale);
+    const c1 = project3D(orig.x + hw, fy, orig.z - hd, cx, cy, scale);
+    const c2 = project3D(orig.x + hw, fy, orig.z + hd, cx, cy, scale);
+    const c3 = project3D(orig.x - hw, fy, orig.z + hd, cx, cy, scale);
+    drawQuad(ctx, [c0, c1, c2, c3], "rgba(14,116,144,0.16)", "rgba(56,189,248,0.85)", 1.5);
+
+    // RCC Grade / Strip Foundation Beams (cross-braced grid)
+    const xBeams = [-hw + 0.4, 0, hw - 0.4];
+    const zBeams = [-hd + 0.4, 0, hd - 0.4];
+    xBeams.forEach((ox) => {
+      drawLine3D(ctx, orig.x + ox, fy, orig.z - hd + 0.4, orig.x + ox, fy, orig.z + hd - 0.4, cx, cy, scale, "rgba(56,189,248,0.62)", 2.0);
+    });
+    zBeams.forEach((oz) => {
+      drawLine3D(ctx, orig.x - hw + 0.4, fy, orig.z + oz, orig.x + hw - 0.4, fy, orig.z + oz, cx, cy, scale, "rgba(56,189,248,0.62)", 2.0);
+    });
+
+    // Column Pad Footings at beam intersections
+    xBeams.forEach((ox) => {
+      zBeams.forEach((oz) => {
+        const fx = orig.x + ox;
+        const fz = orig.z + oz;
+        const p0 = project3D(fx - 0.65, fy - 0.08, fz - 0.65, cx, cy, scale);
+        const p1 = project3D(fx + 0.65, fy - 0.08, fz - 0.65, cx, cy, scale);
+        const p2 = project3D(fx + 0.65, fy - 0.08, fz + 0.65, cx, cy, scale);
+        const p3 = project3D(fx - 0.65, fy - 0.08, fz + 0.65, cx, cy, scale);
+        drawQuad(ctx, [p0, p1, p2, p3], "rgba(56,189,248,0.34)", "#7dd3fc", 1.1);
+      });
+    });
+
+    // Glowing Vertical Plumbing, MEP Electrical & Elevator Shaft Risers
+    const risers = b.structural_risers || [
+      { code: "PLUMB-STACK", label: "Plumbing & Drain Stack", x: orig.x + hw - 1.3, z: orig.z, color: "#06B6D4" },
+      { code: "MEP-RISER", label: "Electrical & UPS Riser", x: orig.x - hw + 1.4, z: orig.z + hd * 0.25, color: "#A855F7" },
+      { code: "ELV-PIT", label: "Elevator Pit & Core Shaft", x: orig.x - hw + 1.4, z: orig.z - hd * 0.22, color: "#F59E0B" },
+    ];
+    risers.forEach((r) => {
+      const topY = Math.min(fp.total_height || 8.4, 12);
+      drawLine3D(ctx, r.x, fy - 0.35, r.z, r.x, topY, r.z, cx, cy, scale, r.color || "#38bdf8", 2.8);
+      const footPt = project3D(r.x, fy - 0.45, r.z, cx, cy, scale);
+      ctx.beginPath();
+      ctx.arc(footPt.sx, footPt.sy, 4.5, 0, Math.PI * 2);
+      ctx.fillStyle = r.color || "#38bdf8";
+      ctx.fill();
+      ctx.strokeStyle = "#f8fafc";
+      ctx.lineWidth = 1.1;
+      ctx.stroke();
+      if (labelQueue) {
+        labelQueue.push({
+          sx: footPt.sx,
+          sy: footPt.sy + 12,
+          text: r.code,
+          kind: "RISER",
+          color: r.color || "#38bdf8",
+          priority: 95,
+          isSelected: false,
+        });
+      }
+    });
+  }
+
+  function drawArchitecturalBox(ctx, item, cx, cy, scale, labelQueue) {
     const { x, y, z, w, h, d, color } = item;
     const hw = w / 2;
     const hd = d / 2;
+    const isBottomView = s5Pitch < -0.35;
     const cutawayRoom = s5Cutaway && (item.kind === "ROOM" || item.kind === "WASHROOM" || item.kind === "CORE" || item.kind === "STORAGE" || item.kind === "UTILITY");
     const drawH = cutawayRoom ? Math.min(h, 1.35) : h;
 
@@ -500,35 +659,36 @@
     const strokeCol = isSelected ? "#facc15" : (item.stroke || "rgba(226,232,240,0.55)");
     const strokeW = isSelected ? 2.2 : (item.kind === "SLAB" ? 1.1 : 1.0);
 
+    // In Bottom View, make floor slabs and plinth translucent x-ray so rooms & MEP risers remain clearly visible
+    const bottomSlabAlpha = isBottomView && (item.kind === "SLAB" || item.kind === "PLINTH" || item.kind === "CORRIDOR") ? 0.24 : null;
+
     // 6 faces with depth + directional shading (supports both Top and Bottom views cleanly!)
     const faces = [
-      { idx: [0, 3, 2, 1], shade: 0.48, alpha: item.alphaBottom || 0.92, role: "BOTTOM" },
-      { idx: [4, 5, 6, 7], shade: 1.08, alpha: cutawayRoom ? 0.16 : (item.alphaTop || 0.9), role: "TOP" },
-      { idx: [0, 1, 5, 4], shade: 0.72, alpha: cutawayRoom ? 0.56 : 0.78, role: "NORTH" },
-      { idx: [1, 2, 6, 5], shade: 0.85, alpha: cutawayRoom ? 0.56 : 0.82, role: "EAST" },
-      { idx: [2, 3, 7, 6], shade: 0.65, alpha: cutawayRoom ? 0.56 : 0.75, role: "SOUTH" },
-      { idx: [3, 0, 4, 7], shade: 0.78, alpha: cutawayRoom ? 0.56 : 0.8, role: "WEST" },
+      { idx: [0, 3, 2, 1], shade: 0.56, alpha: bottomSlabAlpha != null ? bottomSlabAlpha : (item.alphaBottom || 0.92), role: "BOTTOM" },
+      { idx: [4, 5, 6, 7], shade: 1.08, alpha: cutawayRoom ? 0.16 : (bottomSlabAlpha != null ? bottomSlabAlpha : (item.alphaTop || 0.9)), role: "TOP" },
+      { idx: [0, 1, 5, 4], shade: 0.72, alpha: cutawayRoom ? 0.54 : (bottomSlabAlpha != null ? 0.35 : 0.78), role: "NORTH" },
+      { idx: [1, 2, 6, 5], shade: 0.85, alpha: cutawayRoom ? 0.54 : (bottomSlabAlpha != null ? 0.35 : 0.82), role: "EAST" },
+      { idx: [2, 3, 7, 6], shade: 0.65, alpha: cutawayRoom ? 0.54 : (bottomSlabAlpha != null ? 0.35 : 0.75), role: "SOUTH" },
+      { idx: [3, 0, 4, 7], shade: 0.78, alpha: cutawayRoom ? 0.54 : (bottomSlabAlpha != null ? 0.35 : 0.8), role: "WEST" },
     ];
 
-    // Sort faces back-to-front by average projected depth
     faces.forEach((f) => {
       f.avgDepth = (p[f.idx[0]].depth + p[f.idx[1]].depth + p[f.idx[2]].depth + p[f.idx[3]].depth) / 4;
     });
     faces.sort((a, b) => a.avgDepth - b.avgDepth);
 
-    // Draw interior floor pad first if cutaway and viewing from above
-    if (cutawayRoom && s5Pitch >= -0.05) {
-      drawQuad(ctx, [p[0], p[1], p[2], p[3]], shadeHex(color, 0.88, 0.75), strokeCol, strokeW);
+    // Draw interior floor pad + furniture schematics (works in both Top/Iso and Bottom X-Ray views)
+    if (cutawayRoom) {
+      drawQuad(ctx, [p[0], p[1], p[2], p[3]], shadeHex(color, 0.88, isBottomView ? 0.42 : 0.75), strokeCol, strokeW);
       drawInteriorDetails(ctx, item, cx, cy, scale);
     }
 
     faces.forEach((f) => {
       if (cutawayRoom && f.role === "TOP") {
-        // Draw crisp open-top wall rim only so interior stays clear
         drawQuad(ctx, f.idx.map((i) => p[i]), null, isSelected ? "#facc15" : shadeHex(color, 1.35, 0.9), isSelected ? 2.2 : 1.3);
         return;
       }
-      if (cutawayRoom && f.role === "BOTTOM" && s5Pitch >= -0.05) {
+      if (cutawayRoom && f.role === "BOTTOM") {
         return; // Already painted as interior floor pad
       }
       const pts = f.idx.map((i) => p[i]);
@@ -547,40 +707,73 @@
       });
     }
 
-    // Crisp pill label
-    if (item.label) {
-      const labelY = s5Pitch < -0.25 ? y - 0.35 : y + drawH + 0.32;
+    // Queue crisp pill label for collision-free post-pass rendering
+    if (item.label && labelQueue) {
+      const labelY = isBottomView ? y - 0.15 : y + drawH + 0.28;
       const anchor = project3D(x, labelY, z, cx, cy, scale);
-      const isCompact = item.kind === "WASHROOM" || item.kind === "STORAGE" || item.kind === "UTILITY";
+      const basePriority = isSelected ? 200 : (item.kind === "AREA" ? 80 : (item.kind === "ROOM" ? 60 : (item.kind === "WASHROOM" || item.kind === "STORAGE" || item.kind === "UTILITY" ? 45 : 35)));
+      labelQueue.push({
+        sx: anchor.sx,
+        sy: anchor.sy,
+        text: item.label,
+        kind: item.kind,
+        priority: basePriority + (item.floorOrder || 0) * 5,
+        isSelected,
+      });
+    }
+  }
+
+  function renderCollisionFreeLabels(ctx, labelQueue) {
+    if (!labelQueue || !labelQueue.length) return;
+    // Higher priority labels win; selected & outdoor/room labels stay legible without pill-soup overlaps
+    labelQueue.sort((a, b) => b.priority - a.priority);
+    const placed = [];
+    const padX = 5;
+    const bh = 15;
+
+    labelQueue.forEach((lbl) => {
+      const isCompact = lbl.kind === "WASHROOM" || lbl.kind === "STORAGE" || lbl.kind === "UTILITY" || lbl.kind === "RISER";
       ctx.font = isCompact ? "bold 9.5px system-ui, sans-serif" : "bold 10.5px system-ui, sans-serif";
-      const tw = ctx.measureText(item.label).width;
-      const padX = 5;
-      const bh = 15;
-      let pillBg = "rgba(2,6,23,0.84)";
-      if (isSelected) pillBg = "rgba(250,204,21,0.95)";
-      else if (item.kind === "WASHROOM") pillBg = "rgba(8,145,178,0.92)";
-      else if (item.kind === "STORAGE") pillBg = "rgba(180,83,9,0.92)";
-      else if (item.kind === "UTILITY") pillBg = "rgba(109,40,217,0.92)";
+      const tw = ctx.measureText(lbl.text).width;
+      const bw = tw + padX * 2;
+      const x0 = lbl.sx - bw / 2;
+      const y0 = lbl.sy - bh / 2;
+      const x1 = x0 + bw;
+      const y1 = y0 + bh;
+
+      if (!lbl.isSelected) {
+        const collides = placed.some((r) => !(x1 + 2 < r.x0 || x0 - 2 > r.x1 || y1 + 2 < r.y0 || y0 - 2 > r.y1));
+        if (collides) return;
+      }
+      placed.push({ x0, y0, x1, y1 });
+
+      let pillBg = "rgba(2,6,23,0.86)";
+      if (lbl.isSelected) pillBg = "rgba(250,204,21,0.96)";
+      else if (lbl.kind === "WASHROOM") pillBg = "rgba(8,145,178,0.92)";
+      else if (lbl.kind === "STORAGE") pillBg = "rgba(180,83,9,0.92)";
+      else if (lbl.kind === "UTILITY") pillBg = "rgba(109,40,217,0.92)";
+      else if (lbl.kind === "RISER") pillBg = "rgba(15,23,42,0.94)";
+
       ctx.fillStyle = pillBg;
       ctx.beginPath();
-      ctx.roundRect(anchor.sx - tw / 2 - padX, anchor.sy - bh / 2, tw + padX * 2, bh, 4);
+      ctx.roundRect(x0, y0, bw, bh, 4);
       ctx.fill();
-      ctx.strokeStyle = isSelected ? "#fef08a" : "rgba(148,163,184,0.45)";
-      ctx.lineWidth = 0.8;
+      ctx.strokeStyle = lbl.isSelected ? "#fef08a" : (lbl.kind === "RISER" ? (lbl.color || "#38bdf8") : "rgba(148,163,184,0.45)");
+      ctx.lineWidth = lbl.kind === "RISER" ? 1.1 : 0.8;
       ctx.stroke();
-      ctx.fillStyle = isSelected ? "#0f172a" : "#f8fafc";
+      ctx.fillStyle = lbl.isSelected ? "#0f172a" : "#f8fafc";
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.fillText(item.label, anchor.sx, anchor.sy);
-    }
+      ctx.fillText(lbl.text, lbl.sx, lbl.sy);
+    });
   }
 
   function render3DCampusCanvas(scene) {
     const canvas = $("spatial3dCanvas");
     if (!canvas || !scene) return;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const cssW = canvas.clientWidth || 1040;
-    const cssH = canvas.clientHeight || 540;
+    const cssW = canvas.clientWidth || 1120;
+    const cssH = canvas.clientHeight || 560;
     if (canvas.width !== Math.round(cssW * dpr) || canvas.height !== Math.round(cssH * dpr)) {
       canvas.width = Math.round(cssW * dpr);
       canvas.height = Math.round(cssH * dpr);
@@ -589,29 +782,43 @@
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, cssW, cssH);
 
-    // Subtle radial architectural backdrop
+    const isBottomView = s5Pitch < -0.35;
+    const isTopView = s5Pitch > 1.05;
+
+    // Subtle radial architectural backdrop (blueprint cyan tint in Bottom X-Ray mode)
     const grad = ctx.createRadialGradient(cssW * 0.5, cssH * 0.45, 40, cssW * 0.5, cssH * 0.5, cssW * 0.72);
-    grad.addColorStop(0, "#0b1528");
+    grad.addColorStop(0, isBottomView ? "#071b2e" : "#0b1528");
     grad.addColorStop(1, "#020617");
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, cssW, cssH);
 
     const cx = cssW / 2 + s5PanX;
-    const cy = cssH * 0.54 + s5PanY;
+    const cy = cssH * (isTopView ? 0.48 : 0.54) + s5PanY;
     const scale = 12.2 * s5Zoom;
     s5HitRegions = [];
 
     // Ground architectural grid (y = 0)
-    ctx.strokeStyle = s5Pitch < 0 ? "rgba(56,189,248,0.16)" : "rgba(51,65,85,0.48)";
+    ctx.strokeStyle = isBottomView ? "rgba(56,189,248,0.18)" : "rgba(51,65,85,0.44)";
     ctx.lineWidth = 1;
     for (let g = -36; g <= 36; g += 6) {
-      drawLine3D(ctx, g, 0, -28, g, 0, 28, cx, cy, scale, ctx.strokeStyle, 1);
+      drawLine3D(ctx, g, 0, -28, g, 0, 32, cx, cy, scale, ctx.strokeStyle, 1);
       drawLine3D(ctx, -36, 0, g, 36, 0, g, cx, cy, scale, ctx.strokeStyle, 1);
     }
 
     const drawables = [];
+    const labelQueue = [];
+    const layerRankFor = (kind) => {
+      if (kind === "PLINTH") return 0;
+      if (kind === "AREA") return 1;
+      if (kind === "SLAB") return 2;
+      if (kind === "CORRIDOR") return 3;
+      if (kind === "COLUMN") return 4;
+      return 5;
+    };
     const pushBox = (obj) => {
       obj.depth = project3D(obj.x, obj.y + obj.h * 0.5, obj.z, cx, cy, scale).depth;
+      obj.floorOrder = obj.floorOrder == null ? -1 : obj.floorOrder;
+      obj.layerRank = layerRankFor(obj.kind);
       drawables.push(obj);
     };
 
@@ -620,6 +827,7 @@
       const c = a.coords_3d || { x: 0, y: 0, z: 18, w: 12, d: 8, h: 2 };
       pushBox({
         kind: "AREA",
+        floorOrder: -1,
         hitKey: `area:${a.area_id || a.name}`,
         clickable: true,
         meta: a,
@@ -643,31 +851,34 @@
       const fp = b.footprint || { w: 18, d: 12.6, floor_height: 4.2, total_height: 8.6 };
       const orig = b.origin || { x: 0, z: 0 };
 
-      // Structural Foundation Plinth (clearly visible when rotating to Bottom View!)
+      // Structural Foundation Plinth (translucent x-ray in Bottom View)
       pushBox({
         kind: "PLINTH",
+        floorOrder: -2,
         clickable: false,
         x: orig.x, y: -0.55, z: orig.z, w: fp.w + 0.8, h: 0.55, d: fp.d + 0.8,
         color: b.facade_color || "#1E293B",
         stroke: "#38bdf8",
         alphaTop: 0.85,
-        alphaBottom: 0.96,
+        alphaBottom: 0.94,
       });
 
       floorsArch.forEach((fl) => {
         if (s5FloorFilter !== "ALL" && Number(s5FloorFilter) !== fl.floor_index) return;
         const yLift = fl.floor_index * explodeStep;
+        const flOrd = fl.floor_index;
 
         // Floor Slab
         const sb = fl.slab_box;
         pushBox({
           kind: "SLAB",
+          floorOrder: flOrd,
           clickable: false,
           x: sb.x, y: sb.y + yLift, z: sb.z, w: sb.w, h: sb.h, d: sb.d,
           color: fl.is_refuge_floor ? "#7f1d1d" : (b.slab_color || "#334155"),
           stroke: fl.is_refuge_floor ? "#ef4444" : "#64748b",
           alphaTop: 0.88,
-          alphaBottom: 0.92,
+          alphaBottom: 0.9,
         });
 
         // Structural Perimeter Columns (realistic RCC architectural pillars)
@@ -678,6 +889,7 @@
           colOffsetsZ.forEach((oz) => {
             pushBox({
               kind: "COLUMN",
+              floorOrder: flOrd,
               clickable: false,
               x: sb.x + ox, y: sb.y + sb.h + yLift, z: sb.z + oz, w: 0.42, h: colH, d: 0.42,
               color: "#64748b",
@@ -691,6 +903,7 @@
         const cb = fl.corridor_box;
         pushBox({
           kind: "CORRIDOR",
+          floorOrder: flOrd,
           clickable: false,
           x: cb.x, y: cb.y + yLift, z: cb.z, w: cb.w, h: cb.h, d: cb.d,
           color: b.corridor_color || "#475569",
@@ -708,6 +921,7 @@
           const bx = r.box;
           pushBox({
             kind: ucat,
+            floorOrder: flOrd,
             hitKey: `room:${r.space_id}`,
             clickable: true,
             meta: Object.assign({ building_name: b.name, vertical_id: b.vertical_id }, r),
@@ -728,6 +942,7 @@
             const bx = us.box;
             pushBox({
               kind: ucat,
+              floorOrder: flOrd,
               hitKey: `us:${us.unit_id}`,
               clickable: true,
               meta: Object.assign({ building_name: b.name, vertical_id: b.vertical_id }, us),
@@ -745,6 +960,7 @@
             const bx = wc.box;
             pushBox({
               kind: "WASHROOM",
+              floorOrder: flOrd,
               hitKey: `wc:${wc.washroom_id}`,
               clickable: true,
               meta: Object.assign({ building_name: b.name, vertical_id: b.vertical_id }, wc),
@@ -758,6 +974,7 @@
             const bx = vc.box;
             pushBox({
               kind: "CORE",
+              floorOrder: flOrd,
               hitKey: `core:${vc.core_id}`,
               clickable: true,
               meta: Object.assign({ building_name: b.name, vertical_id: b.vertical_id }, vc),
@@ -777,25 +994,45 @@
       buildingHeaders.push({
         name: `${b.name} (${b.architecture_label || b.vertical_id || "Building"})`,
         x: orig.x,
-        y: s5Pitch < -0.25 ? -1.4 : visibleTopY,
-        z: orig.z,
+        y: isBottomView ? -1.45 : (isTopView ? visibleTopY : visibleTopY),
+        z: isTopView ? orig.z - fp.d / 2 - 1.35 : orig.z,
       });
     });
 
-    // Global painter's sort (back-to-front)
-    drawables.sort((a, b) => a.depth - b.depth);
-    drawables.forEach((item) => drawArchitecturalBox(ctx, item, cx, cy, scale));
+    // Architectural layer-ordered painter's sort prevents slab-over-room clipping in Top, Iso, and Bottom views
+    drawables.sort((a, b) => {
+      if (isBottomView) {
+        if (a.floorOrder !== b.floorOrder) return b.floorOrder - a.floorOrder;
+        if (a.layerRank !== b.layerRank) return b.layerRank - a.layerRank;
+        return a.depth - b.depth;
+      }
+      if (isTopView || s5Pitch > 0.22) {
+        if (a.floorOrder !== b.floorOrder) return a.floorOrder - b.floorOrder;
+        if (a.layerRank !== b.layerRank) return a.layerRank - b.layerRank;
+        return a.depth - b.depth;
+      }
+      return a.depth - b.depth;
+    });
+    drawables.forEach((item) => drawArchitecturalBox(ctx, item, cx, cy, scale, labelQueue));
+
+    // In Bottom View, paint translucent foundation strip beams, pad footings & glowing vertical risers on top of underside
+    if (isBottomView) {
+      (scene.buildings_3d || []).forEach((b) => drawFoundationUnderside(ctx, b, cx, cy, scale, labelQueue));
+    }
+
+    // Render collision-free unit & riser labels as a clean final pass
+    renderCollisionFreeLabels(ctx, labelQueue);
 
     // Building title banners
     buildingHeaders.forEach((bh) => {
       const pt = project3D(bh.x, bh.y, bh.z, cx, cy, scale);
-      ctx.font = "bold 12px system-ui, sans-serif";
+      ctx.font = "bold 11.5px system-ui, sans-serif";
       const tw = ctx.measureText(bh.name).width;
       ctx.fillStyle = "rgba(15,23,42,0.92)";
       ctx.beginPath();
       ctx.roundRect(pt.sx - tw / 2 - 10, pt.sy - 11, tw + 20, 22, 6);
       ctx.fill();
-      ctx.strokeStyle = "#38bdf8";
+      ctx.strokeStyle = isBottomView ? "#22d3ee" : "#38bdf8";
       ctx.lineWidth = 1.2;
       ctx.stroke();
       ctx.fillStyle = "#e0f2fe";
@@ -807,15 +1044,16 @@
     // 3D Camera Orientation HUD (Top-Left)
     const yawDeg = Math.round((((s5Yaw * 180) / Math.PI) % 360 + 360) % 360);
     const pitchDeg = Math.round((s5Pitch * 180) / Math.PI);
-    const viewMode = pitchDeg > 55 ? "TOP PLAN" : (pitchDeg < -18 ? "BOTTOM UNDERSIDE" : (Math.abs(pitchDeg) <= 12 ? "FRONT ELEVATION" : "3D ISO"));
-    const hudText = `${viewMode}  •  Yaw ${yawDeg}°  •  Pitch ${pitchDeg}°  •  Zoom ${s5Zoom.toFixed(2)}x${s5ExplodeFloors ? "  •  EXPLODED" : ""}  •  ${(scene.vertical_id || "academic").toUpperCase()}`;
+    const viewMode = pitchDeg > 58 ? "TOP PLAN" : (pitchDeg < -20 ? "BOTTOM X-RAY" : (Math.abs(pitchDeg) <= 12 ? (Math.abs(Math.sin(s5Yaw)) > 0.7 ? "SIDE ELEVATION" : "FRONT ELEVATION") : "3D ISO"));
+    const flTag = s5FloorFilter === "ALL" ? "ALL FLOORS" : `FLOOR ${Number(s5FloorFilter) + 1}`;
+    const hudText = `${viewMode}  •  ${flTag}  •  Yaw ${yawDeg}°  •  Pitch ${pitchDeg}°  •  Zoom ${s5Zoom.toFixed(2)}x${s5ExplodeFloors ? "  •  EXPLODED" : ""}`;
     ctx.font = "600 11px system-ui, sans-serif";
     const hudW = ctx.measureText(hudText).width + 18;
     ctx.fillStyle = "rgba(15,23,42,0.88)";
     ctx.beginPath();
     ctx.roundRect(12, 12, hudW, 24, 6);
     ctx.fill();
-    ctx.strokeStyle = "#334155";
+    ctx.strokeStyle = isBottomView ? "#22d3ee" : "#334155";
     ctx.lineWidth = 1;
     ctx.stroke();
     ctx.fillStyle = "#7dd3fc";
@@ -969,22 +1207,22 @@
 
     if ($("btnRefreshOrgVault")) $("btnRefreshOrgVault").addEventListener("click", refreshOrgVaultTab);
     if ($("btnS5Refresh")) $("btnS5Refresh").addEventListener("click", refreshSpatialStage5Tab);
-    if ($("btnS5RotateLeft")) $("btnS5RotateLeft").addEventListener("click", () => { s5Yaw -= 0.28; render3DCampusCanvas(s5SceneCache); });
-    if ($("btnS5RotateRight")) $("btnS5RotateRight").addEventListener("click", () => { s5Yaw += 0.28; render3DCampusCanvas(s5SceneCache); });
-    if ($("btnS5TiltTop")) $("btnS5TiltTop").addEventListener("click", () => { s5Pitch = clampPitch(s5Pitch + 0.24); render3DCampusCanvas(s5SceneCache); });
-    if ($("btnS5TiltBottom")) $("btnS5TiltBottom").addEventListener("click", () => { s5Pitch = clampPitch(s5Pitch - 0.24); render3DCampusCanvas(s5SceneCache); });
-    if ($("btnS5ViewTop")) $("btnS5ViewTop").addEventListener("click", () => { s5Pitch = 1.44; s5Yaw = 0.0; s5Zoom = 1.15; s5PanX = 0; s5PanY = 0; render3DCampusCanvas(s5SceneCache); });
-    if ($("btnS5ViewIso")) $("btnS5ViewIso").addEventListener("click", () => { s5Pitch = 0.56; s5Yaw = 0.62; s5Zoom = 1.05; s5PanX = 0; s5PanY = 0; render3DCampusCanvas(s5SceneCache); });
-    if ($("btnS5ViewFront")) $("btnS5ViewFront").addEventListener("click", () => { s5Pitch = 0.04; s5Yaw = 0.0; s5Zoom = 1.12; s5PanX = 0; s5PanY = 0; render3DCampusCanvas(s5SceneCache); });
-    if ($("btnS5ViewBottom")) $("btnS5ViewBottom").addEventListener("click", () => { s5Pitch = -1.12; s5Yaw = 0.48; s5Zoom = 1.05; s5PanX = 0; s5PanY = 0; render3DCampusCanvas(s5SceneCache); });
+    if ($("btnS5RotateLeft")) $("btnS5RotateLeft").addEventListener("click", () => { s5ActivePreset = "CUSTOM"; s5Yaw -= 0.28; syncS5ViewButtons(); render3DCampusCanvas(s5SceneCache); });
+    if ($("btnS5RotateRight")) $("btnS5RotateRight").addEventListener("click", () => { s5ActivePreset = "CUSTOM"; s5Yaw += 0.28; syncS5ViewButtons(); render3DCampusCanvas(s5SceneCache); });
+    if ($("btnS5TiltTop")) $("btnS5TiltTop").addEventListener("click", () => { s5ActivePreset = "CUSTOM"; s5Pitch = clampPitch(s5Pitch + 0.24); syncS5ViewButtons(); render3DCampusCanvas(s5SceneCache); });
+    if ($("btnS5TiltBottom")) $("btnS5TiltBottom").addEventListener("click", () => { s5ActivePreset = "CUSTOM"; s5Pitch = clampPitch(s5Pitch - 0.24); syncS5ViewButtons(); render3DCampusCanvas(s5SceneCache); });
+    if ($("btnS5ViewTop")) $("btnS5ViewTop").addEventListener("click", () => applyS5ViewPreset("TOP"));
+    if ($("btnS5ViewBottom")) $("btnS5ViewBottom").addEventListener("click", () => applyS5ViewPreset("BOTTOM"));
+    if ($("btnS5ViewIso")) $("btnS5ViewIso").addEventListener("click", () => applyS5ViewPreset("ISO"));
+    if ($("btnS5ViewFront")) $("btnS5ViewFront").addEventListener("click", () => applyS5ViewPreset("FRONT"));
+    if ($("btnS5ViewSide")) $("btnS5ViewSide").addEventListener("click", () => applyS5ViewPreset("SIDE"));
     if ($("btnS5ZoomIn")) $("btnS5ZoomIn").addEventListener("click", () => { s5Zoom = clampZoom(s5Zoom + 0.16); render3DCampusCanvas(s5SceneCache); });
     if ($("btnS5ZoomOut")) $("btnS5ZoomOut").addEventListener("click", () => { s5Zoom = clampZoom(s5Zoom - 0.16); render3DCampusCanvas(s5SceneCache); });
-    if ($("btnS5ResetView")) $("btnS5ResetView").addEventListener("click", () => { s5Yaw = 0.62; s5Pitch = 0.56; s5Zoom = 1.05; s5PanX = 0; s5PanY = 0; s5SelectedKey = null; render3DCampusCanvas(s5SceneCache); });
+    if ($("btnS5ResetView")) $("btnS5ResetView").addEventListener("click", () => { s5SelectedKey = null; setS5FloorFilter("ALL"); applyS5ViewPreset("ISO"); });
 
     if ($("s5FloorFilter")) {
       $("s5FloorFilter").addEventListener("change", (e) => {
-        s5FloorFilter = e.target.value;
-        render3DCampusCanvas(s5SceneCache);
+        setS5FloorFilter(e.target.value);
       });
     }
     if ($("s5CutawayToggle")) {
@@ -1078,8 +1316,10 @@
           s5PanX += dx;
           s5PanY += dy;
         } else {
+          s5ActivePreset = "CUSTOM";
           s5Yaw += dx * 0.01;
           s5Pitch = clampPitch(s5Pitch + dy * 0.01);
+          syncS5ViewButtons();
         }
         lastX = e.clientX;
         lastY = e.clientY;
@@ -1100,8 +1340,10 @@
         const dx = e.touches[0].clientX - lastX;
         const dy = e.touches[0].clientY - lastY;
         if (Math.abs(dx) > 2 || Math.abs(dy) > 2) moved = true;
+        s5ActivePreset = "CUSTOM";
         s5Yaw += dx * 0.01;
         s5Pitch = clampPitch(s5Pitch + dy * 0.01);
+        syncS5ViewButtons();
         lastX = e.touches[0].clientX;
         lastY = e.touches[0].clientY;
         render3DCampusCanvas(s5SceneCache);

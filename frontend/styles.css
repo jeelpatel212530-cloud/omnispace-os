@@ -940,3 +940,88 @@ select, input, textarea {
   padding-left: 16px;
 }
 .cr-preview-col li { margin-bottom: 3px; }
+
+/* Stage 5.1 — Structured 3D Architectural Twin Control Deck */
+.s5-control-deck {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 10px;
+  margin-bottom: 12px;
+  padding: 12px;
+  background: #0a1222;
+  border: 1px solid #1e2d4d;
+  border-radius: 10px;
+}
+.s5-ctrl-group {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+}
+.s5-ctrl-label {
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #7dd3fc;
+}
+.s5-btn-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.s5-btn-strip .btn {
+  padding: 5px 10px;
+  font-size: 0.76rem;
+  font-weight: 600;
+}
+.s5-view-btn.active {
+  background: linear-gradient(135deg, #0284c7, #2563eb);
+  border-color: #7dd3fc;
+  color: #ffffff;
+  box-shadow: 0 0 10px rgba(56, 189, 248, 0.35);
+}
+.s5-toggle-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  font-size: 0.77rem;
+  color: #cbd5e1;
+}
+.s5-toggle-strip label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  background: #0f1a30;
+  border: 1px solid #1e2d4d;
+  border-radius: 99px;
+  padding: 4px 10px;
+}
+.s5-toggle-strip label:hover {
+  border-color: #38bdf8;
+}
+.s5-floor-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  align-items: center;
+}
+.s5-canvas-wrap {
+  position: relative;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid #1e293b;
+  background: #020617;
+}
+.s5-view-hint {
+  margin-top: 8px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: rgba(14, 165, 233, 0.08);
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  font-size: 0.78rem;
+  color: #bae6fd;
+}

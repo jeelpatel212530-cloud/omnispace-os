@@ -307,6 +307,57 @@ class TestWave1Wave2Spatial(unittest.TestCase):
             self.assertEqual(report["valid_examples"], len(lines))
             self.assertEqual(report["invalid_examples"], 0)
 
+    def test_3d_scene_geometry_non_overlapping_and_structural_risers(self):
+        scene = self.spatial.get_3d_scene("horizon-univ")
+        buildings = scene["buildings_3d"]
+        areas = scene["campus_areas_3d"]
+        self.assertGreaterEqual(len(buildings), 1)
+        self.assertGreaterEqual(len(areas), 4)
+
+        def boxes_overlap(a, b, eps=0.05):
+            return (
+                abs(a["x"] - b["x"]) < (a["w"] + b["w"]) / 2.0 - eps
+                and abs(a["z"] - b["z"]) < (a["d"] + b["d"]) / 2.0 - eps
+            )
+
+        bldg_footprints = []
+        for b in buildings:
+            self.assertIn("structural_risers", b)
+            self.assertGreaterEqual(len(b["structural_risers"]), 3)
+            fp = {
+                "x": b["origin"]["x"],
+                "z": b["origin"]["z"],
+                "w": b["footprint"]["w"],
+                "d": b["footprint"]["d"],
+            }
+            bldg_footprints.append(fp)
+
+            for fl in b["floors_architecture"]:
+                cb = fl["corridor_box"]
+                for vc in fl.get("vertical_core", []):
+                    self.assertFalse(
+                        boxes_overlap(cb, vc["box"]),
+                        f"Corridor overlaps vertical core {vc['code']} on {fl['floor_name']}",
+                    )
+                for wc in fl.get("washrooms", []):
+                    self.assertFalse(
+                        boxes_overlap(cb, wc["box"]),
+                        f"Corridor overlaps washroom {wc['code']} on {fl['floor_name']}",
+                    )
+
+        for i, area in enumerate(areas):
+            ac = area["coords_3d"]
+            for fp in bldg_footprints:
+                self.assertFalse(
+                    boxes_overlap(ac, fp),
+                    f"Outdoor area {area['name']} overlaps building footprint",
+                )
+            for j in range(i + 1, len(areas)):
+                self.assertFalse(
+                    boxes_overlap(ac, areas[j]["coords_3d"]),
+                    f"Outdoor areas {area['name']} and {areas[j]['name']} overlap",
+                )
+
 
 if __name__ == "__main__":
     unittest.main()
