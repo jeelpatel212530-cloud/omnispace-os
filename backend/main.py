@@ -26,6 +26,7 @@ from pydantic import BaseModel
 from backend.auth import (
     AuthError,
     AuthManager,
+    REFRESH_COOKIE_NAME,
     SESSION_COOKIE_NAME,
     STATE_COOKIE_NAME,
     load_local_dotenv,
@@ -79,6 +80,13 @@ from backend.pre_stage6_upgrades import (
     SustainabilityTelemetryEngine,
     VisitorGatepassAndParkingEngine,
 )
+from backend.stage6_hardening import (
+    DatabaseBackupVerifier,
+    NotificationDispatcher,
+    SlidingWindowRateLimiter,
+    apply_security_headers,
+    build_cors_origins,
+)
 
 # Initialize unified store with Double-Safety Persistence (Neon PostgreSQL + SQLite fallback)
 store = OmniSpaceStore()
@@ -118,18 +126,57 @@ sustainability_engine = SustainabilityTelemetryEngine(store, vertical_engine, re
 kiosk_engine = KioskActionEngine(
     store, telemetry_engine, asset_wo_engine, vertical_engine, sla_engine, realtime_broker
 )
+rate_limiter = SlidingWindowRateLimiter()
+db_backup_verifier = DatabaseBackupVerifier(store, persistence)
+notification_dispatcher = NotificationDispatcher(store, realtime_broker)
 
 app = FastAPI(
     title="OmniSpace Institutional Operating System (6-Phase Unified Web App)",
     version="1.0.0",
 )
 
+CORS_ALLOWED_ORIGINS = build_cors_origins()
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=CORS_ALLOWED_ORIGINS,
+    allow_credentials=True,
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "X-Connector-Key", "X-Requested-With"],
 )
+
+
+@app.middleware("http")
+async def security_headers_and_rate_limit(request: Request, call_next):
+    client_ip = (
+        request.headers.get("x-forwarded-for", "").split(",")[0].strip()
+        or (request.client.host if request.client else "unknown")
+    )
+    is_https = (
+        request.url.scheme == "https"
+        or request.headers.get("x-forwarded-proto", "").lower() == "https"
+    )
+    rl = rate_limiter.check(client_ip, request.url.path, request.method)
+    if not rl["allowed"]:
+        resp = JSONResponse(
+            status_code=429,
+            content={
+                "detail": f"Rate limit exceeded for '{rl['bucket']}' bucket. Retry after {rl['reset_in']}s.",
+                "retry_after_seconds": rl["reset_in"],
+            },
+        )
+        resp.headers["Retry-After"] = str(rl["reset_in"])
+        resp.headers["X-RateLimit-Limit"] = str(rl["limit"])
+        resp.headers["X-RateLimit-Remaining"] = "0"
+        apply_security_headers(resp, is_https=is_https)
+        return resp
+
+    response = await call_next(request)
+    if not rl.get("exempt"):
+        response.headers["X-RateLimit-Limit"] = str(rl["limit"])
+        response.headers["X-RateLimit-Remaining"] = str(rl["remaining"])
+        response.headers["X-RateLimit-Reset"] = str(rl["reset_in"])
+    apply_security_headers(response, is_https=is_https)
+    return response
 
 
 @app.middleware("http")
@@ -385,6 +432,7 @@ def auth_callback(
         profile = auth_manager.exchange_code_for_profile(code=code, redirect_uri=redirect_uri)
         user = auth_manager.upsert_login_user(profile)
         jwt_token = auth_manager.issue_session_token(user)
+        refresh_token = auth_manager.issue_refresh_token(user)
         store.emit_event(user["tenant_id"], "USER_SSO_LOGIN", {"role": user["role"], "provider": "google_oidc"})
         resp = RedirectResponse(url="/?auth=success", status_code=302)
         is_https = redirect_uri.startswith("https://")
@@ -393,6 +441,15 @@ def auth_callback(
             value=jwt_token,
             max_age=86400 * 7,
             path="/",
+            httponly=True,
+            samesite="lax",
+            secure=is_https,
+        )
+        resp.set_cookie(
+            key=REFRESH_COOKIE_NAME,
+            value=refresh_token,
+            max_age=86400 * 30,
+            path="/api/auth",
             httponly=True,
             samesite="lax",
             secure=is_https,
@@ -442,10 +499,77 @@ def auth_org_directory(request: Request, tenant_id: str = Query("horizon-univ"))
 
 
 @app.post("/api/auth/logout")
-def auth_logout() -> JSONResponse:
-    resp = JSONResponse({"status": "logged_out"})
+def auth_logout(request: Request) -> JSONResponse:
+    auth_hdr = request.headers.get("authorization")
+    bearer = auth_hdr[7:].strip() if auth_hdr and auth_hdr.lower().startswith("bearer ") else None
+    revoked_access = auth_manager.revoke_jwt(bearer or request.cookies.get(SESSION_COOKIE_NAME), reason="logout")
+    revoked_refresh = auth_manager.revoke_jwt(request.cookies.get(REFRESH_COOKIE_NAME), reason="logout")
+    resp = JSONResponse({
+        "status": "logged_out",
+        "revoked_access_token": revoked_access,
+        "revoked_refresh_token": revoked_refresh,
+    })
     resp.delete_cookie(SESSION_COOKIE_NAME, path="/")
+    resp.delete_cookie(REFRESH_COOKIE_NAME, path="/api/auth")
     return resp
+
+
+class RefreshTokenReq(BaseModel):
+    refresh_token: Optional[str] = None
+
+
+@app.post("/api/auth/refresh")
+def auth_refresh_session(request: Request, req: Optional[RefreshTokenReq] = None) -> JSONResponse:
+    token = (req.refresh_token if req else None) or request.cookies.get(REFRESH_COOKIE_NAME)
+    if not token:
+        raise HTTPException(status_code=401, detail="Missing refresh token.")
+    try:
+        rotated = auth_manager.refresh_session(token)
+        is_https = (
+            request.url.scheme == "https"
+            or request.headers.get("x-forwarded-proto", "").lower() == "https"
+        )
+        resp = JSONResponse({
+            "status": "refreshed",
+            "access_token": rotated["access_token"],
+            "refresh_token": rotated["refresh_token"],
+            "user": rotated["user"],
+        })
+        resp.set_cookie(
+            key=SESSION_COOKIE_NAME,
+            value=rotated["access_token"],
+            max_age=86400 * 7,
+            path="/",
+            httponly=True,
+            samesite="lax",
+            secure=is_https,
+        )
+        resp.set_cookie(
+            key=REFRESH_COOKIE_NAME,
+            value=rotated["refresh_token"],
+            max_age=86400 * 30,
+            path="/api/auth",
+            httponly=True,
+            samesite="lax",
+            secure=is_https,
+        )
+        return resp
+    except Exception as exc:
+        _handle_err(exc)
+
+
+class RevokeTokenReq(BaseModel):
+    token: Optional[str] = None
+    reason: str = "manual_revoke"
+
+
+@app.post("/api/auth/revoke")
+def auth_revoke_token(request: Request, req: Optional[RevokeTokenReq] = None) -> Dict[str, Any]:
+    auth_hdr = request.headers.get("authorization")
+    bearer = auth_hdr[7:].strip() if auth_hdr and auth_hdr.lower().startswith("bearer ") else None
+    target = (req.token if req else None) or bearer or request.cookies.get(SESSION_COOKIE_NAME)
+    revoked = auth_manager.revoke_jwt(target, reason=(req.reason if req else "manual_revoke"))
+    return {"revoked": revoked}
 
 
 @app.get("/api/auth/users")
@@ -664,7 +788,18 @@ def get_space_navigation(space_id: str, tenant_id: str = Query("horizon-univ")) 
 @app.post("/api/v1/telemetry/evaluate-ghosts")
 def evaluate_ghosts(tenant_id: str = Query("horizon-univ")) -> Dict[str, Any]:
     try:
-        return telemetry_engine.run_ghost_room_evaluation(tenant_id)
+        res = telemetry_engine.run_ghost_room_evaluation(tenant_id)
+        actions = res.get("actions") or res.get("evaluated") or []
+        if actions:
+            notification_dispatcher.dispatch(
+                tenant_id,
+                "GHOST_ROOM_RELEASED",
+                f"Ghost-Room Evaluation ({len(actions)} space(s))",
+                f"Ghost-room engine processed {len(actions)} candidate room(s) for tenant {tenant_id}.",
+                data={"count": len(actions), "actions": actions[:5]},
+                severity="WARNING",
+            )
+        return res
     except Exception as exc:
         _handle_err(exc)
 
@@ -2341,11 +2476,20 @@ def create_tenant_gatepass(
         resolved_tenant, resolved_role = _resolve_actor(request, req.tenant_id, req.role)
         if resolved_tenant != target_tenant_id:
             raise TenantIsolationError("Cross-tenant gatepass creation denied.")
-        return gatepass_engine.create_gatepass(
+        gp = gatepass_engine.create_gatepass(
             target_tenant_id, resolved_role, req.visitor_label, req.pass_type,
             req.host_label, req.destination_space_id, req.gate_id,
             req.parking_bay_id, req.valid_minutes, req.valid_until_iso, req.auto_approve,
         )
+        notification_dispatcher.dispatch(
+            target_tenant_id,
+            "GATEPASS_REQUESTED",
+            f"Gatepass Requested: {gp.get('visitor_label', gp.get('pass_id'))}",
+            f"Host approval requested for {gp.get('pass_type', 'visitor')} pass at {gp.get('gate_id', 'MAIN_GATE')}.",
+            data={"pass_id": gp.get("pass_id"), "status": gp.get("status"), "gate_id": gp.get("gate_id")},
+            severity="INFO",
+        )
+        return gp
     except Exception as exc:
         _handle_err(exc)
 
@@ -2358,7 +2502,16 @@ def approve_tenant_gatepass(
         resolved_tenant, resolved_role = _resolve_actor(request, req.tenant_id, req.role)
         if resolved_tenant != target_tenant_id:
             raise TenantIsolationError("Cross-tenant gatepass approval denied.")
-        return gatepass_engine.approve_gatepass(target_tenant_id, resolved_role, pass_id, req.approver)
+        gp = gatepass_engine.approve_gatepass(target_tenant_id, resolved_role, pass_id, req.approver)
+        notification_dispatcher.dispatch(
+            target_tenant_id,
+            "GATEPASS_APPROVED",
+            f"Gatepass Approved: {gp.get('pass_id')}",
+            f"Host approved {gp.get('pass_type', 'visitor')} gatepass for {gp.get('gate_id', 'MAIN_GATE')}.",
+            data={"pass_id": gp.get("pass_id"), "status": gp.get("status"), "gate_id": gp.get("gate_id")},
+            severity="INFO",
+        )
+        return gp
     except Exception as exc:
         _handle_err(exc)
 
@@ -2512,7 +2665,18 @@ def ack_sla_work_order(
 @app.post("/api/v1/sla/{target_tenant_id}/watchdog")
 def run_tenant_sla_watchdog(target_tenant_id: str) -> Dict[str, Any]:
     try:
-        return sla_engine.run_sla_watchdog(target_tenant_id)
+        res = sla_engine.run_sla_watchdog(target_tenant_id)
+        escalated = res.get("escalated") or []
+        if escalated:
+            notification_dispatcher.dispatch(
+                target_tenant_id,
+                "SLA_BREACH_ESCALATION",
+                f"SLA Breach Escalation ({len(escalated)} ticket(s))",
+                f"SLA watchdog escalated {len(escalated)} overdue work order(s) to on-duty supervisors.",
+                data={"escalated_count": len(escalated), "tickets": escalated[:5]},
+                severity="CRITICAL",
+            )
+        return res
     except Exception as exc:
         _handle_err(exc)
 
@@ -2617,6 +2781,160 @@ def post_room_kiosk_action(target_tenant_id: str, space_id: str, req: KioskActio
 def sync_room_kiosk_queue(target_tenant_id: str, space_id: str, req: KioskOfflineSyncReq) -> Dict[str, Any]:
     try:
         return kiosk_engine.sync_offline_queue(target_tenant_id, space_id, req.actions)
+    except Exception as exc:
+        _handle_err(exc)
+
+
+# ------------------------------------------------------------------
+# Stage 6: Production Hardening, DB Backup Verifier & Outbound Notifications
+# ------------------------------------------------------------------
+class DBSnapshotReq(BaseModel):
+    role: str = "CENTRAL_ADMIN"
+    label: str = "manual"
+
+
+class DBVerifyRestoreReq(BaseModel):
+    role: str = "CENTRAL_ADMIN"
+    snapshot_id: Optional[str] = None
+
+
+class NotificationConfigUpdateReq(BaseModel):
+    tenant_id: str
+    role: str = "CENTRAL_ADMIN"
+    enabled: Optional[bool] = None
+    enabled_events: Optional[List[str]] = None
+    webhook: Optional[Dict[str, Any]] = None
+    email: Optional[Dict[str, Any]] = None
+    whatsapp: Optional[Dict[str, Any]] = None
+
+
+class NotificationTestReq(BaseModel):
+    tenant_id: str
+    role: str = "CENTRAL_ADMIN"
+    event_type: str = "TEST_NOTIFICATION"
+    title: str = "OmniSpace Stage 6 Test Alert"
+    message: str = "Verification ping from OmniSpace notification dispatcher."
+    severity: str = "INFO"
+
+
+@app.get("/api/v1/ops/security-status")
+def get_ops_security_status() -> Dict[str, Any]:
+    return {
+        "rate_limiting": {
+            "enabled": rate_limiter.enabled,
+            "default_rpm": rate_limiter.default_rpm,
+            "write_rpm": rate_limiter.write_rpm,
+            "auth_rpm": rate_limiter.auth_rpm,
+            "window_seconds": rate_limiter.window_seconds,
+        },
+        "cors_allowed_origins": CORS_ALLOWED_ORIGINS,
+        "security_headers": ["Content-Security-Policy", "X-Content-Type-Options", "X-Frame-Options", "Referrer-Policy", "Permissions-Policy", "Strict-Transport-Security"],
+        "jwt_refresh_and_revocation": True,
+        "persistence": persistence.status(),
+    }
+
+
+@app.post("/api/v1/ops/db-snapshot")
+def create_ops_db_snapshot(req: DBSnapshotReq, request: Request) -> Dict[str, Any]:
+    try:
+        _, resolved_role = _resolve_actor(request, "horizon-univ", req.role)
+        return db_backup_verifier.create_snapshot(role=resolved_role, label=req.label)
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.post("/api/v1/ops/db-verify-restore")
+def verify_ops_db_restore(req: DBVerifyRestoreReq, request: Request) -> Dict[str, Any]:
+    try:
+        _, resolved_role = _resolve_actor(request, "horizon-univ", req.role)
+        return db_backup_verifier.verify_restore(role=resolved_role, snapshot_id=req.snapshot_id)
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.get("/api/v1/ops/db-snapshots")
+def list_ops_db_snapshots(request: Request, role: str = Query("CENTRAL_ADMIN")) -> Dict[str, Any]:
+    try:
+        _, resolved_role = _resolve_actor(request, "horizon-univ", role)
+        return db_backup_verifier.list_snapshots(role=resolved_role)
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.get("/api/v1/notifications/{target_tenant_id}/config")
+def get_tenant_notification_config(
+    target_tenant_id: str,
+    request: Request,
+    tenant_id: str = Query("horizon-univ"),
+    role: str = Query("CENTRAL_ADMIN"),
+) -> Dict[str, Any]:
+    try:
+        resolved_tenant, _ = _resolve_actor(request, tenant_id, role)
+        if resolved_tenant != target_tenant_id:
+            raise TenantIsolationError("Cross-tenant notification config read denied.")
+        return notification_dispatcher.get_config(target_tenant_id, mask_secrets=True)
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.put("/api/v1/notifications/{target_tenant_id}/config")
+def update_tenant_notification_config(
+    target_tenant_id: str, req: NotificationConfigUpdateReq, request: Request
+) -> Dict[str, Any]:
+    try:
+        resolved_tenant, resolved_role = _resolve_actor(request, req.tenant_id, req.role)
+        if resolved_tenant != target_tenant_id:
+            raise TenantIsolationError("Cross-tenant notification config update denied.")
+        return notification_dispatcher.update_config(
+            target_tenant_id,
+            resolved_role,
+            {
+                "enabled": req.enabled,
+                "enabled_events": req.enabled_events,
+                "webhook": req.webhook,
+                "email": req.email,
+                "whatsapp": req.whatsapp,
+            },
+        )
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.post("/api/v1/notifications/{target_tenant_id}/test")
+def test_tenant_notification(
+    target_tenant_id: str, req: NotificationTestReq, request: Request
+) -> Dict[str, Any]:
+    try:
+        resolved_tenant, resolved_role = _resolve_actor(request, req.tenant_id, req.role)
+        if resolved_tenant != target_tenant_id:
+            raise TenantIsolationError("Cross-tenant notification test denied.")
+        if resolved_role not in ("CENTRAL_ADMIN", "FACILITY_MANAGER", "PLATFORM_ADMIN", "ON_PREM_ADMIN"):
+            raise PermissionDeniedError(f"Role '{resolved_role}' cannot dispatch test notifications.")
+        return notification_dispatcher.dispatch(
+            target_tenant_id,
+            req.event_type,
+            req.title,
+            req.message,
+            data={"triggered_by_role": resolved_role, "test": True},
+            severity=req.severity,
+        )
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.get("/api/v1/notifications/{target_tenant_id}/log")
+def get_tenant_notification_log(
+    target_tenant_id: str,
+    request: Request,
+    tenant_id: str = Query("horizon-univ"),
+    role: str = Query("CENTRAL_ADMIN"),
+    limit: int = Query(30, ge=1, le=120),
+) -> Dict[str, Any]:
+    try:
+        resolved_tenant, _ = _resolve_actor(request, tenant_id, role)
+        if resolved_tenant != target_tenant_id:
+            raise TenantIsolationError("Cross-tenant notification log read denied.")
+        return notification_dispatcher.list_log(target_tenant_id, limit=limit)
     except Exception as exc:
         _handle_err(exc)
 

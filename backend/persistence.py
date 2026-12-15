@@ -64,6 +64,9 @@ STATE_KEYS = [
     "sla_audit_log",
     "sustainability_logs",
     "kiosk_sync_ids",
+    "notification_configs",
+    "notification_dispatch_log",
+    "db_snapshots",
 ]
 
 
@@ -113,6 +116,16 @@ class PersistenceManager:
                         cur.execute(
                             "ALTER TABLE omnispace_users ADD COLUMN IF NOT EXISTS show_role_publicly BOOLEAN NOT NULL DEFAULT TRUE;"
                         )
+                        cur.execute(
+                            """
+                            CREATE TABLE IF NOT EXISTS omnispace_revoked_tokens (
+                                jti TEXT PRIMARY KEY,
+                                exp BIGINT NOT NULL,
+                                reason TEXT NOT NULL DEFAULT 'logout',
+                                revoked_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                            );
+                            """
+                        )
                         if os.getenv("AUTO_INIT_SQL", "false").lower() == "true":
                             self._apply_relational_schema(cur)
                 self.backend = "neon_postgresql"
@@ -151,6 +164,16 @@ class PersistenceManager:
             cols = {r[1] for r in conn.execute("PRAGMA table_info(omnispace_users);").fetchall()}
             if "show_role_publicly" not in cols:
                 conn.execute("ALTER TABLE omnispace_users ADD COLUMN show_role_publicly INTEGER NOT NULL DEFAULT 1;")
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS omnispace_revoked_tokens (
+                    jti TEXT PRIMARY KEY,
+                    exp INTEGER NOT NULL,
+                    reason TEXT NOT NULL DEFAULT 'logout',
+                    revoked_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                );
+                """
+            )
             conn.commit()
         self.backend = "sqlite"
 
@@ -454,3 +477,56 @@ class PersistenceManager:
         user["show_role_publicly"] = bool(show_role_publicly)
         self.upsert_user(user)
         return user
+
+    # ------------------------------------------------------------------
+    # Stage 6: Durable JWT Revocation List (Neon PG + SQLite)
+    # ------------------------------------------------------------------
+    def revoke_token(self, jti: str, exp: int, reason: str = "logout") -> None:
+        if not jti:
+            return
+        if self.backend == "neon_postgresql" and psycopg is not None:
+            try:
+                with psycopg.connect(self.database_url, autocommit=True) as conn:
+                    with conn.cursor() as cur:
+                        cur.execute(
+                            """
+                            INSERT INTO omnispace_revoked_tokens (jti, exp, reason, revoked_at)
+                            VALUES (%s, %s, %s, NOW())
+                            ON CONFLICT (jti) DO UPDATE SET reason = EXCLUDED.reason, revoked_at = NOW();
+                            """,
+                            (jti, int(exp), reason),
+                        )
+                return
+            except Exception as exc:
+                self.last_error = f"Neon revoke write failed ({exc}); fell back to SQLite."
+                self.backend = "sqlite"
+                self._init_backend()
+
+        with sqlite3.connect(str(self.sqlite_path)) as conn:
+            conn.execute(
+                """
+                INSERT INTO omnispace_revoked_tokens (jti, exp, reason, revoked_at)
+                VALUES (?, ?, ?, CURRENT_TIMESTAMP)
+                ON CONFLICT(jti) DO UPDATE SET reason = excluded.reason, revoked_at = CURRENT_TIMESTAMP;
+                """,
+                (jti, int(exp), reason),
+            )
+            conn.commit()
+
+    def is_token_revoked(self, jti: str) -> bool:
+        if not jti:
+            return False
+        if self.backend == "neon_postgresql" and psycopg is not None:
+            try:
+                with psycopg.connect(self.database_url, autocommit=True) as conn:
+                    with conn.cursor() as cur:
+                        cur.execute("SELECT 1 FROM omnispace_revoked_tokens WHERE jti = %s;", (jti,))
+                        return cur.fetchone() is not None
+            except Exception as exc:
+                self.last_error = f"Neon revoke check failed ({exc}); fell back to SQLite."
+                self.backend = "sqlite"
+                self._init_backend()
+
+        with sqlite3.connect(str(self.sqlite_path)) as conn:
+            cur = conn.execute("SELECT 1 FROM omnispace_revoked_tokens WHERE jti = ?;", (jti,))
+            return cur.fetchone() is not None

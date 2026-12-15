@@ -32,6 +32,7 @@ GOOGLE_FALLBACK_AUTH_ENDPOINT = "https://accounts.google.com/o/oauth2/v2/auth"
 GOOGLE_FALLBACK_TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token"
 GOOGLE_FALLBACK_USERINFO_ENDPOINT = "https://openidconnect.googleapis.com/v1/userinfo"
 SESSION_COOKIE_NAME = "omnispace_session"
+REFRESH_COOKIE_NAME = "omnispace_refresh"
 STATE_COOKIE_NAME = "omnispace_oauth_state"
 
 
@@ -61,10 +62,12 @@ def _b64url_decode(segment: str) -> bytes:
 
 
 def create_jwt(payload: Dict[str, Any], secret: str, ttl_seconds: int = 86400) -> str:
-    """Create a signed HS256 JWT."""
+    """Create a signed HS256 JWT with unique jti for revocation tracking."""
     now = int(time.time())
     header = {"alg": "HS256", "typ": "JWT"}
     claims = dict(payload)
+    claims.setdefault("jti", secrets.token_hex(12))
+    claims.setdefault("token_type", "access")
     claims.setdefault("iat", now)
     claims.setdefault("exp", now + ttl_seconds)
     claims.setdefault("iss", "omnispace-os")
@@ -279,10 +282,61 @@ class AuthManager:
                 "tenant_id": user["tenant_id"],
                 "role": user["role"],
                 "provider": user.get("provider", "google_oidc"),
+                "token_type": "access",
             },
             self.jwt_secret,
             ttl_seconds=ttl_seconds,
         )
+
+    def issue_refresh_token(self, user: Dict[str, Any], ttl_seconds: int = 86400 * 30) -> str:
+        return create_jwt(
+            {
+                "sub": user["sub"],
+                "email": user["email"],
+                "tenant_id": user["tenant_id"],
+                "role": user["role"],
+                "token_type": "refresh",
+            },
+            self.jwt_secret,
+            ttl_seconds=ttl_seconds,
+        )
+
+    def revoke_jwt(self, token: Optional[str], reason: str = "logout") -> bool:
+        if not token:
+            return False
+        claims = verify_jwt(token, self.jwt_secret)
+        if not claims:
+            return False
+        jti = str(claims.get("jti", "")).strip()
+        exp = int(claims.get("exp", int(time.time()) + 3600))
+        if jti and hasattr(self.persistence, "revoke_token"):
+            self.persistence.revoke_token(jti, exp, reason=reason)
+            return True
+        return False
+
+    def refresh_session(self, refresh_token: str) -> Dict[str, Any]:
+        claims = verify_jwt(refresh_token, self.jwt_secret)
+        if not claims or claims.get("token_type") != "refresh":
+            raise AuthError("Invalid or expired refresh token.")
+        jti = str(claims.get("jti", "")).strip()
+        if jti and hasattr(self.persistence, "is_token_revoked") and self.persistence.is_token_revoked(jti):
+            raise AuthError("Refresh token has been revoked.")
+        email = str(claims.get("email", "")).strip().lower()
+        user = self.persistence.get_user(email) or {
+            "sub": claims.get("sub", email),
+            "email": email,
+            "name": email.split("@")[0],
+            "picture": "",
+            "tenant_id": claims.get("tenant_id", "horizon-univ"),
+            "role": claims.get("role", "STANDARD_USER"),
+            "provider": "google_oidc",
+        }
+        # Rotate refresh token: revoke the used jti immediately
+        if jti and hasattr(self.persistence, "revoke_token"):
+            self.persistence.revoke_token(jti, int(claims.get("exp", int(time.time()) + 3600)), reason="rotated")
+        new_access = self.issue_session_token(user)
+        new_refresh = self.issue_refresh_token(user)
+        return {"access_token": new_access, "refresh_token": new_refresh, "user": user}
 
     def get_session_from_headers_and_cookies(
         self, auth_header: Optional[str], cookie_token: Optional[str]
@@ -295,7 +349,10 @@ class AuthManager:
         if not token:
             return None
         claims = verify_jwt(token, self.jwt_secret)
-        if not claims:
+        if not claims or claims.get("token_type") == "refresh":
+            return None
+        jti = str(claims.get("jti", "")).strip()
+        if jti and hasattr(self.persistence, "is_token_revoked") and self.persistence.is_token_revoked(jti):
             return None
         # Refresh role/tenant/visibility from durable user store if updated
         email = str(claims.get("email", "")).strip().lower()

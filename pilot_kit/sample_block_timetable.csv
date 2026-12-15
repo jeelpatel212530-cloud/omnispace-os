@@ -1,0 +1,9 @@
+course_code,room_code,day,start_time,end_time,expected_headcount,department,notes
+CS-301,LH-204,Monday,09:00,10:30,120,Computer Science,Core lecture
+MGT-210,SH-201,Monday,10:30,12:00,75,Management,Case study seminar
+ECON-210,SH-202,Monday,14:00,16:00,60,Economics,Ghost-room baseline watch
+PHY-220,SH-203,Tuesday,09:30,11:00,80,Physics,Problem-solving session
+ROB-401,LAB-205,Tuesday,13:30,16:30,42,Robotics,3h lab early-release watch
+BIO-305,WET-206,Wednesday,10:00,12:00,32,Biochemistry,BMS hard-excluded wet lab
+CS-410,LH-204,Thursday,11:00,13:00,135,Computer Science,Core lecture
+EXAM-CS300,WH-101,Friday,09:00,12:00,140,Examinations,Priority 100 exam slot

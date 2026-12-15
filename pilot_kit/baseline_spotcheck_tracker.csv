@@ -1,0 +1,7 @@
+date,time_slot,space_id,room_code,scheduled_course,shadow_recommended_release,manual_spot_check_empty,wasted_hours_recovered,kiosk_check_in_seen,observer_initials,notes
+2026-12-16,09:15,sp-lh204,LH-204,CS-301,false,false,0.0,true,JP,Occupied (~115 students)
+2026-12-16,10:45,sp-sh201,SH-201,MGT-210,false,false,0.0,true,JP,Occupied (~70 students)
+2026-12-16,14:20,sp-sh202,SH-202,ECON-210,true,true,2.0,false,JP,No-show confirmed empty after 15m grace window
+2026-12-17,09:45,sp-sh203,SH-203,PHY-220,true,true,1.5,false,JP,Class moved online without cancelling room
+2026-12-17,15:45,sp-lab205,LAB-205,ROB-401,true,true,0.75,true,JP,Instructor tapped Early Release on kiosk
+2026-12-18,10:15,sp-wet206,WET-206,BIO-305,false,false,0.0,true,JP,BMS lock verified (wet_lab excluded)
