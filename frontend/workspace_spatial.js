@@ -1214,12 +1214,26 @@
   }
 
   function renderTier3Config(t3) {
-    if ($("s5TrainingOptInToggle")) $("s5TrainingOptInToggle").checked = Boolean(t3.training_opt_in);
-    if ($("s5LocalLlmUrl")) $("s5LocalLlmUrl").value = t3.local_llm_url || "";
-    if ($("s5LocalLlmModel")) $("s5LocalLlmModel").value = t3.local_llm_model || "omnispace-spatial-7b";
+    const optIn = Boolean(t3.training_opt_in);
+    const url = t3.local_llm_url || "";
+    const model = t3.local_llm_model || "omnispace-spatial-7b";
+    const pairsCount = Number(t3.verified_training_pairs_count || 0);
+    if ($("s5TrainingOptInToggle")) $("s5TrainingOptInToggle").checked = optIn;
+    if ($("s5LocalLlmUrl")) $("s5LocalLlmUrl").value = url;
+    if ($("s5LocalLlmModel")) $("s5LocalLlmModel").value = model;
     if ($("s5Tier3Badge")) {
-      $("s5Tier3Badge").textContent = `${t3.verified_training_pairs_count || 0} Verified Pairs`;
-      $("s5Tier3Badge").className = t3.training_opt_in ? "badge AVAILABLE" : "badge WARNING";
+      $("s5Tier3Badge").textContent = `${pairsCount} Verified Pairs`;
+      $("s5Tier3Badge").className = optIn ? "badge AVAILABLE" : "badge WARNING";
+    }
+    const outEl = $("s5Tier3Output");
+    if (outEl && !outEl.classList.contains("hidden") && outEl.dataset.mode !== "export") {
+      showBox("s5Tier3Output", {
+        tenant_id: t3.tenant_id || currentTenant(),
+        training_opt_in: optIn,
+        local_llm_url: url,
+        local_llm_model: model,
+        verified_training_pairs_count: pairsCount,
+      }, false);
     }
   }
 
@@ -1890,6 +1904,7 @@
               local_llm_model: ($("s5LocalLlmModel") || {}).value || "omnispace-spatial-7b",
             }),
           });
+          if ($("s5Tier3Output")) $("s5Tier3Output").dataset.mode = "config";
           showBox("s5Tier3Output", r, false);
           renderTier3Config(r);
         } catch (err) {
@@ -1934,6 +1949,7 @@
           if (recordsCount === 0) {
             summary.note = "0 verified training pairs logged for this tenant yet. Enable Opt-In above and publish a layout to populate pairs.";
           }
+          if ($("s5Tier3Output")) $("s5Tier3Output").dataset.mode = "export";
           showBox("s5Tier3Output", summary, false);
           notifyToast(`Downloaded ${filename} (${recordsCount} record${recordsCount === 1 ? "" : "s"}, ${blob.size} bytes).`, false);
         } catch (err) {

@@ -1237,7 +1237,7 @@ document.getElementById("gridForm").addEventListener("submit", async (e) => {
     const existing = (state.data && state.data.spaces) ? state.data.spaces : [];
     const customIdx = existing.filter((s) => (s.rect && s.rect.y >= 400)).length;
     const slotX = 28 + (customIdx % 4) * 215;
-    const slotY = 408 + Math.floor(customIdx / 4) * 140;
+    const slotY = 404 + Math.floor(customIdx / 4) * 132;
     const res = await api("/api/v1/grid-builder/spaces", {
       method: "POST",
       body: JSON.stringify({
@@ -1247,11 +1247,14 @@ document.getElementById("gridForm").addEventListener("submit", async (e) => {
         name: fd.get("name"),
         capacity: Number(fd.get("capacity")),
         type: fd.get("type"),
-        x: slotX, y: slotY, w: 195, h: 120,
+        x: slotX, y: slotY, w: 195, h: 110,
       }),
     });
     showBox("schedulerOutput", res);
-    toast(`Published ${res.code} to SVG Digital Twin!`);
+    const gapMsg = res.spacing_check?.clear_spacing_confirmed
+      ? ` (clear spacing verified: ${res.spacing_check.min_clearance_px ?? 16}px gap)`
+      : "";
+    toast(`Published ${res.code} to SVG Digital Twin!${gapMsg}`);
     refreshState();
   } catch (err) { toast(err.message, true); }
 });

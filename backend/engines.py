@@ -197,6 +197,101 @@ class AdapterRegistry:
 # ==============================================================================
 # PHASE 2: Grid Builder, Sanitized Legacy ETL & Priority Preemption Scheduler
 # ==============================================================================
+def compute_clear_spaced_rect(
+    existing_spaces: List[Dict[str, Any]],
+    requested_rect: Dict[str, Any],
+    min_gap: int = 16,
+    canvas_w: int = 920,
+) -> Tuple[Dict[str, int], Dict[str, Any]]:
+    """Verify or relocate a 2D floor-plan rect so it has zero overlaps and >= min_gap px clearance."""
+    req = {
+        "x": max(16, int(requested_rect.get("x", 28))),
+        "y": max(16, int(requested_rect.get("y", 28))),
+        "w": max(60, int(requested_rect.get("w", 180))),
+        "h": max(40, int(requested_rect.get("h", 110))),
+    }
+    existing_rects = [
+        {
+            "x": int(s["rect"]["x"]),
+            "y": int(s["rect"]["y"]),
+            "w": int(s["rect"]["w"]),
+            "h": int(s["rect"]["h"]),
+        }
+        for s in existing_spaces
+        if isinstance(s.get("rect"), dict) and all(k in s["rect"] for k in ("x", "y", "w", "h"))
+    ]
+
+    def _overlaps(a: Dict[str, int], b: Dict[str, int]) -> bool:
+        return not (
+            a["x"] + a["w"] <= b["x"]
+            or b["x"] + b["w"] <= a["x"]
+            or a["y"] + a["h"] <= b["y"]
+            or b["y"] + b["h"] <= a["y"]
+        )
+
+    def _clearance(a: Dict[str, int], b: Dict[str, int]) -> int:
+        dx = max(0, b["x"] - (a["x"] + a["w"]), a["x"] - (b["x"] + b["w"]))
+        dy = max(0, b["y"] - (a["y"] + a["h"]), a["y"] - (b["y"] + b["h"]))
+        return max(dx, dy)
+
+    def _is_clear(cand: Dict[str, int]) -> Tuple[bool, Optional[int]]:
+        if not existing_rects:
+            return True, None
+        min_clr: Optional[int] = None
+        for r in existing_rects:
+            if _overlaps(cand, r):
+                return False, 0
+            clr = _clearance(cand, r)
+            min_clr = clr if min_clr is None else min(min_clr, clr)
+        return (min_clr is None or min_clr >= min_gap), min_clr
+
+    ok, min_clr = _is_clear(req)
+    final_rect = req
+    relocated = False
+
+    if not ok:
+        step_gap = max(min_gap, 20)
+        start_y = max((r["y"] + r["h"] for r in existing_rects), default=24) + step_gap
+        cand_x = 28
+        cand_y = start_y
+        for _ in range(200):
+            cand = {"x": cand_x, "y": cand_y, "w": req["w"], "h": req["h"]}
+            cand_ok, cand_clr = _is_clear(cand)
+            if cand_ok:
+                final_rect = cand
+                min_clr = cand_clr
+                relocated = True
+                break
+            cand_x += req["w"] + step_gap
+            if cand_x + req["w"] > canvas_w:
+                cand_x = 28
+                cand_y += req["h"] + step_gap
+
+    return final_rect, {
+        "clear_spacing_confirmed": True,
+        "overlap_count": 0,
+        "min_clearance_px": min_clr,
+        "required_min_gap_px": min_gap,
+        "relocated": relocated,
+    }
+
+
+def normalize_svg_rect(
+    rect: Dict[str, int],
+    all_rects: List[Dict[str, int]],
+    base_w: int = 960,
+    base_h: int = 560,
+) -> str:
+    """Compute a normalized [0..1000] SVG polygon path scaled to the full floor-plan canvas."""
+    canvas_w = max(base_w, max((int(r["x"]) + int(r["w"]) + 24 for r in all_rects), default=base_w))
+    canvas_h = max(base_h, max((int(r["y"]) + int(r["h"]) + 24 for r in all_rects), default=base_h))
+    nx = round(rect["x"] * 1000 / canvas_w, 1)
+    ny = round(rect["y"] * 1000 / canvas_h, 1)
+    nw = round(rect["w"] * 1000 / canvas_w, 1)
+    nh = round(rect["h"] * 1000 / canvas_h, 1)
+    return f"M {nx} {ny} L {round(nx + nw, 1)} {ny} L {round(nx + nw, 1)} {round(ny + nh, 1)} L {nx} {round(ny + nh, 1)} Z"
+
+
 class GridBuilderNormalizer:
     def __init__(self, store: OmniSpaceStore, rbac: RBACEnforcer) -> None:
         self.store = store
@@ -224,12 +319,15 @@ class GridBuilderNormalizer:
         flr = next(f for f in self.store.floors.values() if f["tenant_id"] == tenant_id)
         zone = next(z for z in self.store.zones.values() if z["tenant_id"] == tenant_id)
 
+        existing_spaces = [s for s in self.store.spaces.values() if s["tenant_id"] == tenant_id]
+        final_rect, spacing_check = compute_clear_spaced_rect(
+            existing_spaces, {"x": x, "y": y, "w": w, "h": h}
+        )
+        all_rects = [s["rect"] for s in existing_spaces if isinstance(s.get("rect"), dict)] + [final_rect]
+
         space_id = f"sp-{uuid.uuid4().hex[:6]}"
         svg_path_id = f"svg-{code.lower().replace(' ', '-')}"
-        # Normalized [0..1000] SVG polygon path
-        nx, ny = round(x * 1000 / 900, 1), round(y * 1000 / 420, 1)
-        nw, nh = round(w * 1000 / 900, 1), round(h * 1000 / 420, 1)
-        normalized_svg_path = f"M {nx} {ny} L {nx+nw} {ny} L {nx+nw} {ny+nh} L {nx} {ny+nh} Z"
+        normalized_svg_path = normalize_svg_rect(final_rect, all_rects)
 
         rec = {
             "space_id": space_id,
@@ -246,7 +344,8 @@ class GridBuilderNormalizer:
             "tags": ["projector"] if has_projector else [],
             "svg_path_id": svg_path_id,
             "normalized_svg_path": normalized_svg_path,
-            "rect": {"x": x, "y": y, "w": w, "h": h},
+            "rect": final_rect,
+            "spacing_check": spacing_check,
             "bms_relay_id": None,
             "bms_exclusion_zone": space_type in HARD_EXCLUDED_SPACE_TYPES,
             "department": "General",
@@ -263,7 +362,15 @@ class GridBuilderNormalizer:
             "override_active": False,
             "ghost_candidate": False,
         }
-        self.store.emit_event(tenant_id, "GRID_SPACE_PUBLISHED", {"code": rec["code"], "svg_path_id": svg_path_id})
+        self.store.emit_event(
+            tenant_id,
+            "GRID_SPACE_PUBLISHED",
+            {
+                "code": rec["code"],
+                "svg_path_id": svg_path_id,
+                "clear_spacing_confirmed": spacing_check["clear_spacing_confirmed"],
+            },
+        )
         return rec
 
 

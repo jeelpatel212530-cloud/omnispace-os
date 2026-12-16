@@ -373,6 +373,7 @@ class SpatialAIEngine:
             "spaces": self.store.get_enriched_spaces(target_tenant_id),
             "area_type_catalog": AREA_TYPE_CATALOG,
             "tier3_spatial_model": {
+                "tenant_id": target_tenant_id,
                 "local_llm_configured": bool(self.local_llm_url),
                 "local_llm_url": self.local_llm_url,
                 "local_llm_model": self.local_llm_model,
@@ -632,6 +633,16 @@ class SpatialAIEngine:
             "wet_lab", "cold_storage", "server_room", "icu", "operating_theatre", "ot",
             "electrical_room", "ups_battery", "fire_pump_room", "generator_room",
         )
+        from backend.engines import compute_clear_spaced_rect, normalize_svg_rect
+
+        existing_spaces = [s for s in self.store.spaces.values() if s["tenant_id"] == target_tenant_id]
+        final_rect, spacing_check = compute_clear_spaced_rect(
+            existing_spaces, {"x": 40, "y": 40, "w": 180, "h": 130}
+        )
+        normalized_svg_path = normalize_svg_rect(
+            final_rect,
+            [s["rect"] for s in existing_spaces if isinstance(s.get("rect"), dict)] + [final_rect],
+        )
         sp = {
             "space_id": sp_id,
             "tenant_id": target_tenant_id,
@@ -652,7 +663,9 @@ class SpatialAIEngine:
             "has_projector": norm_cat == "ROOM" and norm_type not in ("wet_lab", "icu", "operating_theatre"),
             "tags": [norm_cat.lower(), "custom_twin_unit"],
             "svg_path_id": f"svg-{sp_id}",
-            "rect": {"x": 40, "y": 40, "w": 180, "h": 130},
+            "normalized_svg_path": normalized_svg_path,
+            "rect": final_rect,
+            "spacing_check": spacing_check,
             "bms_relay_id": None,
             "bms_exclusion_zone": auto_bms_lock,
             "department": notes.strip() or norm_cat.title(),
@@ -1321,9 +1334,12 @@ class SpatialAIEngine:
             name=str(b_spec.get("name", "New Academic Block")),
             floors_count=int(b_spec.get("floors_count", 2)),
         )
+        from backend.engines import compute_clear_spaced_rect, normalize_svg_rect
+
         bldg = b_res["building"]
         floors = b_res["floors"]
         created_spaces = []
+        existing_spaces = [s for s in self.store.spaces.values() if s["tenant_id"] == target_tenant_id]
 
         for r in layout.get("rooms", []):
             flr_num = max(1, min(int(r.get("floor_number", 1)), len(floors)))
@@ -1331,6 +1347,13 @@ class SpatialAIEngine:
             zone_id = f"zone-{bldg['building_id'][-6:]}-{flr_num}"
             sp_id = f"sp-{uuid.uuid4().hex[:8]}"
             code = str(r.get("code", f"RM-{len(created_spaces)+101}")).upper()
+            final_rect, spacing_check = compute_clear_spaced_rect(
+                existing_spaces, r.get("rect", {"x": 40, "y": 40, "w": 200, "h": 140})
+            )
+            normalized_svg_path = normalize_svg_rect(
+                final_rect,
+                [s["rect"] for s in existing_spaces if isinstance(s.get("rect"), dict)] + [final_rect],
+            )
             sp = {
                 "space_id": sp_id,
                 "tenant_id": target_tenant_id,
@@ -1345,7 +1368,9 @@ class SpatialAIEngine:
                 "has_projector": bool(r.get("has_projector", True)),
                 "tags": ["blueprint_generated"],
                 "svg_path_id": f"svg-{sp_id}",
-                "rect": r.get("rect", {"x": 40, "y": 40, "w": 200, "h": 140}),
+                "normalized_svg_path": normalized_svg_path,
+                "rect": final_rect,
+                "spacing_check": spacing_check,
                 "bms_relay_id": None,
                 "bms_exclusion_zone": bool(r.get("bms_exclusion_zone", False)),
                 "department": "General",
@@ -1363,6 +1388,7 @@ class SpatialAIEngine:
                 "ghost_candidate": False,
                 "last_telemetry_at": iso_now(),
             }
+            existing_spaces.append(sp)
             created_spaces.append(sp)
 
         created_disciplines = []

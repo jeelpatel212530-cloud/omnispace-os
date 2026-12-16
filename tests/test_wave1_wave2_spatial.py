@@ -361,6 +361,113 @@ class TestWave1Wave2Spatial(unittest.TestCase):
                     f"Outdoor areas {area['name']} and {areas[j]['name']} overlap",
                 )
 
+    def test_grid_builder_cr209_clear_spacing_and_normalized_svg_bounds(self):
+        import re
+        from backend.engines import GridBuilderNormalizer, RBACEnforcer
+
+        rbac = RBACEnforcer(self.store)
+        grid = GridBuilderNormalizer(self.store, rbac)
+
+        # 1. Colliding coordinates must be auto-relocated with verified clear spacing
+        cr_colliding = grid.add_grid_space(
+            tenant_id="horizon-univ",
+            role="CENTRAL_ADMIN",
+            code="CR-209",
+            name="Classroom 209",
+            space_type="classroom",
+            capacity=45,
+            x=30,
+            y=30,
+            w=160,
+            h=120,
+        )
+        self.assertEqual(cr_colliding["svg_path_id"], "svg-cr-209")
+        sc1 = cr_colliding["spacing_check"]
+        self.assertTrue(sc1["clear_spacing_confirmed"])
+        self.assertEqual(sc1["overlap_count"], 0)
+        self.assertGreaterEqual(sc1["min_clearance_px"], 16)
+        self.assertTrue(sc1["relocated"])
+
+        # 2. Custom non-overlapping slot coordinates should stay clear and normalized within [0, 1000]
+        cr_custom = grid.add_grid_space(
+            tenant_id="horizon-univ",
+            role="CENTRAL_ADMIN",
+            code="CR-210",
+            name="Classroom 210",
+            space_type="classroom",
+            capacity=45,
+            x=28,
+            y=404,
+            w=195,
+            h=110,
+        )
+        sc2 = cr_custom["spacing_check"]
+        self.assertTrue(sc2["clear_spacing_confirmed"])
+        self.assertEqual(sc2["overlap_count"], 0)
+        self.assertGreaterEqual(sc2["min_clearance_px"], 16)
+
+        for rec in (cr_colliding, cr_custom):
+            nums = [float(n) for n in re.findall(r"-?\d+(?:\.\d+)?", rec["normalized_svg_path"])]
+            self.assertGreaterEqual(len(nums), 8)
+            for val in nums:
+                self.assertGreaterEqual(val, 0.0)
+                self.assertLessEqual(val, 1000.0)
+
+            r = rec["rect"]
+            for other_id, other in self.store.spaces.items():
+                if other["tenant_id"] != "horizon-univ" or other_id == rec["space_id"]:
+                    continue
+                o = other["rect"]
+                overlaps = not (
+                    r["x"] + r["w"] <= o["x"]
+                    or o["x"] + o["w"] <= r["x"]
+                    or r["y"] + r["h"] <= o["y"]
+                    or o["y"] + o["h"] <= r["y"]
+                )
+                self.assertFalse(overlaps, f"{rec['code']} overlaps existing space {other['code']}")
+
+    def test_stage5_tier3_badge_and_config_sync(self):
+        cfg_before = self.spatial.configure_tier3_training(
+            actor_role="CENTRAL_ADMIN",
+            actor_tenant_id="horizon-univ",
+            target_tenant_id="horizon-univ",
+            training_opt_in=True,
+            local_llm_url="",
+            local_llm_model="omnispace-spatial-7b",
+        )
+        self.assertEqual(cfg_before["verified_training_pairs_count"], 0)
+
+        self.spatial.generate_campus_from_prompt(
+            "CENTRAL_ADMIN", "horizon-univ", "horizon-univ",
+            "Build a 2-floor Innovation Block with 2 classrooms and a garden",
+            auto_publish=True,
+        )
+        self.spatial.extract_from_blueprint(
+            actor_role="CENTRAL_ADMIN",
+            actor_tenant_id="horizon-univ",
+            target_tenant_id="horizon-univ",
+            filename="wing_b.svg",
+            blueprint_notes="2-floor Annex Block with 2 labs and cafeteria",
+            blueprint_base64=base64.b64encode(b"<svg></svg>").decode("ascii"),
+            auto_publish=True,
+        )
+
+        overview = self.spatial.get_campus_overview("CENTRAL_ADMIN", "horizon-univ", "horizon-univ")
+        t3_overview = overview["tier3_spatial_model"]
+        t3_cfg = self.spatial.configure_tier3_training(
+            actor_role="CENTRAL_ADMIN",
+            actor_tenant_id="horizon-univ",
+            target_tenant_id="horizon-univ",
+        )
+        self.assertEqual(t3_overview["tenant_id"], "horizon-univ")
+        self.assertEqual(t3_overview["verified_training_pairs_count"], 2)
+        self.assertEqual(t3_overview["verified_training_pairs_count"], t3_cfg["verified_training_pairs_count"])
+
+        js_src = (Path(__file__).resolve().parents[1] / "frontend" / "workspace_spatial.js").read_text(encoding="utf-8")
+        self.assertIn('outEl.dataset.mode !== "export"', js_src)
+        self.assertIn('showBox("s5Tier3Output", {', js_src)
+        self.assertIn("verified_training_pairs_count: pairsCount", js_src)
+
 
 if __name__ == "__main__":
     unittest.main()
