@@ -1137,7 +1137,8 @@ class SpatialAIEngine:
     def _parse_layout_deterministic(self, instruction: str, source_name: str = "", raw_blueprint_text: str = "") -> Dict[str, Any]:
         """High-fidelity deterministic spatial parser preserving exact counts, names, capacities, blueprint labels, and disciplines."""
         svg_tokens = self._extract_svg_text_tokens(f"{instruction}\n{raw_blueprint_text}")
-        combined_raw = "\n".join([p for p in [instruction, raw_blueprint_text, " | ".join(svg_tokens)] if p and p.strip()])
+        clean_bp_text = re.sub(r"<[^>]+>", "\n", raw_blueprint_text or "")
+        combined_raw = "\n".join([p for p in [instruction, clean_bp_text, "\n".join(svg_tokens)] if p and p.strip()])
         normalized_text = self._replace_word_numbers(combined_raw)
         text_lower = f"{normalized_text} {source_name}".lower()
 
