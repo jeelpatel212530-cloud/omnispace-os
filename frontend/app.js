@@ -962,6 +962,7 @@ window.qrAct = async (spaceId, action, reason = "FINISHED_EARLY") => {
       ? `Released ${res.room} & auto-created ticket ${res.auto_work_order.ticket_id}!`
       : `QR ${action} applied to ${res.room}.`);
     await refreshState();
+    if (typeof window.refreshOmniSpace3D === "function") window.refreshOmniSpace3D();
   } catch (err) { toast(err.message, true); }
 };
 
@@ -980,6 +981,9 @@ document.querySelectorAll(".tab").forEach((btn) => {
     document.querySelectorAll(".panel").forEach((p) => p.classList.remove("active"));
     btn.classList.add("active");
     document.getElementById(btn.dataset.tab).classList.add("active");
+    if (btn.dataset.tab === "tab-governance" && typeof loadGovernanceView === "function") {
+      loadGovernanceView();
+    }
   });
 });
 
@@ -1444,6 +1448,7 @@ async function executeHomeQrScan(rawPayload) {
       ? `Scanned ${res.room}: released & auto-created ticket ${res.auto_work_order.ticket_id}!`
       : `Scanned ${res.room}: ${action} applied (${state.role}).`);
     await refreshState();
+    if (typeof window.refreshOmniSpace3D === "function") window.refreshOmniSpace3D();
   } catch (err) {
     showBox("homeQrScanOutput", { error: err.message });
     toast(err.message, true);
@@ -2942,6 +2947,9 @@ function renderCrMemberAssignmentPanel() {
   `;
   renderCrMemberEvaluationMatrix(member);
 }
+
+window.loadGovernanceView = loadGovernanceView;
+window.loadOrgCustomRolesDashboard = loadOrgCustomRolesDashboard;
 
 async function loadOrgCustomRolesDashboard() {
   const sec = document.getElementById("govCustomRolesSection");

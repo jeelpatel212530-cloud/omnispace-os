@@ -14,6 +14,7 @@ import json
 import os
 import secrets
 import urllib.parse
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -357,7 +358,10 @@ class QRScanReq(BaseModel):
 # ------------------------------------------------------------------
 @app.get("/")
 def serve_index() -> FileResponse:
-    return FileResponse(str(FRONTEND_DIR / "index.html"))
+    return FileResponse(
+        str(FRONTEND_DIR / "index.html"),
+        headers={"Cache-Control": "no-cache, no-store, must-revalidate"},
+    )
 
 
 class UserRoleUpdateReq(BaseModel):
@@ -2206,6 +2210,7 @@ class SpatialPublishReq(BaseModel):
     source_type: str = "BLUEPRINT_2D"
     source_prompt: str = ""
     blueprint_fingerprint: str = ""
+    repeat_mode: str = "upsert"
 
 
 class Tier3SpatialConfigReq(BaseModel):
@@ -2352,7 +2357,22 @@ def publish_spatial_layout(target_tenant_id: str, req: SpatialPublishReq, reques
         return spatial_ai_engine.publish_spatial_layout(
             resolved_role, resolved_tenant, target_tenant_id,
             req.layout, req.source_type, req.source_prompt, req.blueprint_fingerprint,
+            repeat_mode=req.repeat_mode,
         )
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.get("/api/v1/spatial/{target_tenant_id}/tier3-config")
+def get_tier3_spatial_config(
+    target_tenant_id: str,
+    request: Request,
+    tenant_id: str = Query("horizon-univ"),
+    role: str = Query("CENTRAL_ADMIN"),
+) -> Dict[str, Any]:
+    try:
+        resolved_tenant, resolved_role = _resolve_actor(request, tenant_id, role)
+        return spatial_ai_engine.get_tier3_config(resolved_role, resolved_tenant, target_tenant_id)
     except Exception as exc:
         _handle_err(exc)
 
@@ -2463,11 +2483,13 @@ async def sse_stream_tenant(
             if session.get("tenant_id") != target_tenant_id:
                 raise PermissionDeniedError("Cross-tenant SSE stream subscription denied.")
         store._assert_tenant(target_tenant_id)
+        last_event_id = request.headers.get("last-event-id") or request.query_params.get("last_event_id")
         return StreamingResponse(
             realtime_broker.stream_tenant_events(
                 target_tenant_id,
                 heartbeat_seconds=heartbeat_seconds,
                 max_events=max_events,
+                last_event_id=last_event_id,
             ),
             media_type="text/event-stream",
             headers={
@@ -2482,13 +2504,15 @@ async def sse_stream_tenant(
 
 @app.get("/api/v1/stream")
 async def sse_stream(
+    request: Request,
     tenant_id: str = Query("horizon-univ"),
     max_events: Optional[int] = Query(None, ge=1, le=500),
 ) -> StreamingResponse:
     try:
         store._assert_tenant(tenant_id)
+        last_event_id = request.headers.get("last-event-id") or request.query_params.get("last_event_id")
         return StreamingResponse(
-            realtime_broker.stream_tenant_events(tenant_id, max_events=max_events),
+            realtime_broker.stream_tenant_events(tenant_id, max_events=max_events, last_event_id=last_event_id),
             media_type="text/event-stream",
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )
@@ -2651,6 +2675,7 @@ class WorkOrderSLAReq(BaseModel):
     category: str = "classroom_ac_fault"
     priority: str = "MEDIUM"
     custom_sla_minutes: Optional[int] = None
+    backdate_minutes: Optional[int] = None
 
 
 @app.get("/api/v1/sla/{target_tenant_id}/policy")
@@ -2703,8 +2728,18 @@ def create_sla_work_order(target_tenant_id: str, req: WorkOrderSLAReq, request: 
         if resolved_tenant != target_tenant_id:
             raise TenantIsolationError("Cross-tenant work order creation denied.")
         wo = asset_wo_engine.create_work_order(target_tenant_id, resolved_role, req.space_id, req.description)
+        created_at_override = (
+            datetime.now(timezone.utc) - timedelta(minutes=int(req.backdate_minutes))
+            if req.backdate_minutes and int(req.backdate_minutes) > 0
+            else None
+        )
         return sla_engine.attach_sla_to_work_order(
-            target_tenant_id, wo["ticket_id"], req.category, req.priority, req.custom_sla_minutes
+            target_tenant_id,
+            wo["ticket_id"],
+            req.category,
+            req.priority,
+            req.custom_sla_minutes,
+            created_at_override=created_at_override,
         )
     except Exception as exc:
         _handle_err(exc)
@@ -2732,7 +2767,7 @@ def ack_sla_work_order(
 def run_tenant_sla_watchdog(target_tenant_id: str) -> Dict[str, Any]:
     try:
         res = sla_engine.run_sla_watchdog(target_tenant_id)
-        escalated = res.get("escalated") or []
+        escalated = res.get("escalations") or res.get("escalated") or []
         if escalated:
             notification_dispatcher.dispatch(
                 target_tenant_id,
@@ -2811,7 +2846,10 @@ def serve_service_worker() -> FileResponse:
     return FileResponse(
         str(FRONTEND_DIR / "sw.js"),
         media_type="application/javascript",
-        headers={"Service-Worker-Allowed": "/"},
+        headers={
+            "Service-Worker-Allowed": "/",
+            "Cache-Control": "no-cache, no-store, must-revalidate",
+        },
     )
 
 

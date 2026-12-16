@@ -1086,52 +1086,183 @@ class SpatialAIEngine:
     # ------------------------------------------------------------------
     # Stage 5.2 & 5.3: Text-to-Campus & 2D Blueprint -> Structured Campus JSON
     # ------------------------------------------------------------------
-    def _parse_layout_deterministic(self, instruction: str, source_name: str = "") -> Dict[str, Any]:
-        """Zero-cost deterministic spatial parser for offline/CI/fallback blueprint & prompt generation."""
-        text = f"{instruction} {source_name}".lower()
+    @staticmethod
+    def _replace_word_numbers(text: str) -> str:
+        word_map = {
+            "one": "1", "two": "2", "three": "3", "four": "4", "five": "5",
+            "six": "6", "seven": "7", "eight": "8", "nine": "9", "ten": "10",
+            "eleven": "11", "twelve": "12", "single": "1", "double": "2",
+        }
+        pattern = re.compile(r"\b(" + "|".join(word_map.keys()) + r")\b", re.IGNORECASE)
+        return pattern.sub(lambda m: word_map[m.group(1).lower()], text)
+
+    @staticmethod
+    def _extract_svg_text_tokens(raw_text: str) -> List[str]:
+        if "<text" not in raw_text.lower():
+            return []
+        tokens = re.findall(r"<text[^>]*>(.*?)</text>", raw_text, flags=re.IGNORECASE | re.DOTALL)
+        cleaned = []
+        for t in tokens:
+            val = re.sub(r"<[^>]+>", " ", t)
+            val = re.sub(r"\s+", " ", val).strip()
+            if val:
+                cleaned.append(val)
+        return cleaned
+
+    @staticmethod
+    def _infer_room_type_from_label(label: str) -> tuple[str, int, bool]:
+        low = label.lower()
+        if "wet lab" in low or "chemistry" in low or "chem lab" in low or "bio" in low:
+            return "wet_lab", 40, True
+        if "server" in low or "data center" in low or "idf" in low:
+            return "server_room", 8, True
+        if "icu" in low:
+            return "icu", 12, True
+        if "operating theatre" in low or re.search(r"\bot\b", low):
+            return "operating_theatre", 8, True
+        if "ward" in low:
+            return "ward", 24, False
+        if "lecture" in low or "amphitheatre" in low:
+            return "lecture_hall", 120, False
+        if "seminar" in low:
+            return "seminar_hall", 80, False
+        if "auditorium" in low:
+            return "auditorium", 300, False
+        if "boardroom" in low or "conference" in low:
+            return "boardroom", 20, False
+        if "lab" in low or "studio" in low or "workshop" in low:
+            return "computer_lab", 50, False
+        return "classroom", 60, False
+
+    def _parse_layout_deterministic(self, instruction: str, source_name: str = "", raw_blueprint_text: str = "") -> Dict[str, Any]:
+        """High-fidelity deterministic spatial parser preserving exact counts, names, capacities, blueprint labels, and disciplines."""
+        svg_tokens = self._extract_svg_text_tokens(f"{instruction}\n{raw_blueprint_text}")
+        combined_raw = "\n".join([p for p in [instruction, raw_blueprint_text, " | ".join(svg_tokens)] if p and p.strip()])
+        normalized_text = self._replace_word_numbers(combined_raw)
+        text_lower = f"{normalized_text} {source_name}".lower()
 
         # Detect building name
-        b_match = re.search(r"([A-Za-z0-9\s-]{3,36}(?:block|building|annex|tower|wing|center|centre|hall|complex))", instruction, re.IGNORECASE)
-        building_name = b_match.group(1).strip().title() if b_match else "Innovation & Academic Block"
+        b_match = re.search(
+            r"(?:building\s*[:=-]\s*)?([A-Za-z0-9][A-Za-z0-9\s&-]{2,42}(?:block|building|annex|tower|wing|center|centre|hall|complex|pavilion))",
+            instruction or combined_raw,
+            re.IGNORECASE,
+        )
+        building_name = b_match.group(1).strip() if b_match else "Innovation & Academic Block"
+        building_name = re.sub(
+            r"^(?:create|build|generate|design|add|make|new|for|the|a|an|\d+\s*[-]?\s*floor[s]?)\s+",
+            "",
+            building_name,
+            flags=re.IGNORECASE,
+        ).strip()
+        if not building_name:
+            building_name = "Innovation & Academic Block"
 
         # Detect floor count
-        fl_match = re.search(r"(\d+)\s*[-]?\s*floor", text)
-        floor_count = max(1, min(int(fl_match.group(1)), 8)) if fl_match else 2
+        fl_match = re.search(r"(\d+)\s*[-]?\s*(?:floor|storey|story|level)s?", text_lower)
+        floor_count = max(1, min(int(fl_match.group(1)), 12)) if fl_match else 2
 
-        # Detect rooms from prompt keywords
         rooms: List[Dict[str, Any]] = []
-        room_patterns = [
-            (r"(\d+)?\s*(?:(\d+)\s*[-]?\s*seat\s+)?lecture\s+hall", "lecture_hall", "Lecture Hall", 120, False),
-            (r"(\d+)?\s*(?:(\d+)\s*[-]?\s*seat\s+)?seminar\s+hall", "seminar_hall", "Seminar Hall", 80, False),
-            (r"(\d+)?\s*computer\s+lab", "computer_lab", "Computer Lab", 60, False),
-            (r"(\d+)?\s*(?:ai|robotics)\s+lab", "computer_lab", "AI & Robotics Lab", 50, False),
-            (r"(\d+)?\s*wet\s+lab", "wet_lab", "Wet Lab", 40, True),
-            (r"(\d+)?\s*server\s+room", "server_room", "Server Room", 8, True),
-            (r"(\d+)?\s*classroom", "classroom", "Classroom", 60, False),
-        ]
-        code_seq = 101
-        for pat, rtype, label, default_cap, bms_excl in room_patterns:
-            m = re.search(pat, text)
-            if m:
-                cnt = int(m.group(1)) if m.group(1) and m.group(1).isdigit() else 1
-                cnt = max(1, min(cnt, 6))
-                cap = default_cap
-                if len(m.groups()) >= 2 and m.group(2) and m.group(2).isdigit():
-                    cap = int(m.group(2))
-                for i in range(cnt):
-                    floor_num = (len(rooms) % floor_count) + 1
-                    rooms.append({
-                        "code": f"{rtype[:2].upper()}-{floor_num}{code_seq % 100:02d}",
-                        "name": f"{label} {i + 1}" if cnt > 1 else label,
-                        "type": rtype,
-                        "floor_number": floor_num,
-                        "capacity": cap,
-                        "bms_exclusion_zone": bms_excl,
-                        "has_projector": rtype not in ("wet_lab", "server_room"),
-                        "exam_grade": rtype in ("lecture_hall", "seminar_hall", "classroom"),
-                        "rect": {"x": 35 + (len(rooms) % 3) * 260, "y": 35 + (len(rooms) // 3) * 180, "w": 220, "h": 145},
-                    })
-                    code_seq += 1
+        seen_room_keys: set[str] = set()
+
+        def _append_room(code: str, name: str, rtype: str, cap: int, bms_excl: bool, floor_num: Optional[int] = None) -> None:
+            key = f"{code.upper()}::{name.strip().lower()}"
+            if key in seen_room_keys:
+                return
+            seen_room_keys.add(key)
+            flr = floor_num if floor_num is not None else ((len(rooms) % floor_count) + 1)
+            flr = max(1, min(flr, floor_count))
+            rooms.append({
+                "code": code.upper(),
+                "name": name.strip(),
+                "type": rtype,
+                "floor_number": flr,
+                "capacity": max(1, int(cap)),
+                "bms_exclusion_zone": bool(bms_excl),
+                "has_projector": rtype not in ("wet_lab", "server_room", "icu", "operating_theatre"),
+                "exam_grade": rtype in ("lecture_hall", "seminar_hall", "classroom"),
+                "rect": {"x": 35 + (len(rooms) % 3) * 260, "y": 35 + (len(rooms) // 3) * 180, "w": 220, "h": 145},
+            })
+
+        # Pass 1: Explicit labeled blueprint/prompt entries e.g.
+        # "LAB-101: Robotics Lab (40 seats)", "LH-201 - Main Lecture Hall (120)", "BIO-102 Bio Lab 36 seats"
+        explicit_pattern = re.compile(
+            r"\b([A-Z]{2,5}-\d{2,4}[A-Z]?)\s*(?:[:\-–|]\s*|\s+)([A-Za-z][A-Za-z0-9\s&/\-]{2,48}?)(?:\s*\(\s*(\d{1,4})\s*(?:seats?|cap|capacity|beds?)?\s*\)|\s+(\d{1,4})\s*(?:seats?|cap|capacity|beds?))?(?=[,;\n|]|$)",
+            re.IGNORECASE,
+        )
+        candidate_lines = [line.strip() for line in re.split(r"[\n;|]+", normalized_text) if line.strip()]
+        for token in svg_tokens:
+            if token not in candidate_lines:
+                candidate_lines.append(token)
+
+        for line in candidate_lines:
+            if re.match(r"^(?:discipline|disciplines|school|department|building|campus|area|coe)\s*:", line, re.IGNORECASE):
+                continue
+            for m in explicit_pattern.finditer(line):
+                raw_code = m.group(1).strip().upper()
+                raw_name = m.group(2).strip(" -:|,")
+                raw_cap = m.group(3) or m.group(4)
+                if len(raw_name) < 2:
+                    continue
+                rtype, default_cap, bms_excl = self._infer_room_type_from_label(f"{raw_code} {raw_name}")
+                cap = int(raw_cap) if raw_cap and raw_cap.isdigit() else default_cap
+                fl_digit_match = re.search(r"-(\d)\d{2}", raw_code)
+                fl_num = int(fl_digit_match.group(1)) if fl_digit_match and 1 <= int(fl_digit_match.group(1)) <= floor_count else None
+                _append_room(raw_code, raw_name, rtype, cap, bms_excl, floor_num=fl_num)
+
+        # Pass 2: Structured count + room type patterns (supports multi-occurrence finditer and generic "6 labs" / "six labs")
+        if not rooms:
+            room_patterns = [
+                (r"(?:(\d+)\s+)?(?:(\d+)\s*[-]?\s*seat\s+)?lecture\s+(?:halls?|theatres?|theaters?|rooms?)(?:\s*\(\s*(\d+)\s*(?:seats?|cap)?\s*\))?", "lecture_hall", "Lecture Hall", "LH", 120, False),
+                (r"(?:(\d+)\s+)?(?:(\d+)\s*[-]?\s*seat\s+)?seminar\s+(?:halls?|rooms?)(?:\s*\(\s*(\d+)\s*(?:seats?|cap)?\s*\))?", "seminar_hall", "Seminar Room", "SM", 80, False),
+                (r"(?:(\d+)\s+)?(?:(\d+)\s*[-]?\s*seat\s+)?(physics|chemistry|biology|biotech|biomedical|bio[\-\s]imaging|electronics|electrical|robotics|ai\s+computing|ai|machine\s+learning|data\s+science|cybersecurity|cloud|iot|research|innovation|computer|wet|dry|design|mechanical|materials|optics|photonics)\s+labs?(?:\s*\(\s*(\d+)\s*(?:seats?|cap)?\s*\))?", "computer_lab", "Lab", "LAB", 50, False),
+                (r"(?:(\d+)\s+)?(?:(\d+)\s*[-]?\s*seat\s+)?server\s+rooms?(?:\s*\(\s*(\d+)\s*(?:seats?|cap)?\s*\))?", "server_room", "Server Room", "SRV", 8, True),
+                (r"(?:(\d+)\s+)?(?:(\d+)\s*[-]?\s*seat\s+)?classrooms?(?:\s*\(\s*(\d+)\s*(?:seats?|cap)?\s*\))?", "classroom", "Classroom", "CR", 60, False),
+                (r"(?:(\d+)\s+)?(?:(\d+)\s*[-]?\s*seat\s+)?boardrooms?(?:\s*\(\s*(\d+)\s*(?:seats?|cap)?\s*\))?", "boardroom", "Boardroom", "BRD", 20, False),
+                (r"(?:(\d+)\s+)?(?:(\d+)\s*[-]?\s*seat\s+)?studios?(?:\s*\(\s*(\d+)\s*(?:seats?|cap)?\s*\))?", "computer_lab", "Design Studio", "STD", 40, False),
+                (r"(?:(\d+)\s+)?(?:(\d+)\s*[-]?\s*seat\s+)?workshops?(?:\s*\(\s*(\d+)\s*(?:seats?|cap)?\s*\))?", "wet_lab", "Workshop", "WKS", 35, False),
+            ]
+            code_seq = 1
+            for pat, rtype, label, prefix, default_cap, bms_excl in room_patterns:
+                for m in re.finditer(pat, text_lower):
+                    groups = m.groups()
+                    cnt = int(groups[0]) if groups[0] and groups[0].isdigit() else 1
+                    cnt = max(1, min(cnt, 24))
+                    cap = default_cap
+                    if len(groups) >= 2 and groups[1] and groups[1].isdigit():
+                        cap = int(groups[1])
+                    effective_label = label
+                    effective_rtype = rtype
+                    effective_bms = bms_excl
+                    if prefix == "LAB" and len(groups) >= 4:
+                        subtype = (groups[2] or "").strip()
+                        if groups[3] and groups[3].isdigit():
+                            cap = int(groups[3])
+                        if subtype:
+                            effective_label = f"{subtype.title()} Lab"
+                            if subtype in ("wet", "chemistry", "biology", "biotech"):
+                                effective_rtype = "wet_lab"
+                                effective_bms = True
+                                if cap == default_cap:
+                                    cap = 40
+                    elif len(groups) >= 3 and groups[2] and groups[2].isdigit():
+                        cap = int(groups[2])
+
+                    for i in range(cnt):
+                        floor_num = (len(rooms) % floor_count) + 1
+                        code = f"{prefix}-{floor_num}{code_seq:02d}"
+                        rname = f"{effective_label} {i + 1}" if cnt > 1 else effective_label
+                        _append_room(code, rname, effective_rtype, cap, effective_bms, floor_num=floor_num)
+                        code_seq += 1
+
+            # Catch generic "<N> labs" / "<N> <cap>-seat labs" when no typed lab matched
+            if not any("lab" in r["type"] or "lab" in r["name"].lower() for r in rooms):
+                for m in re.finditer(r"(\d+)\s+(?:(\d+)\s*[-]?\s*seat\s+)?labs?\b(?:\s*\(\s*(\d+)\s*(?:seats?|cap)?\s*\))?", text_lower):
+                    cnt = max(1, min(int(m.group(1)), 24))
+                    cap = int(m.group(2) or m.group(3) or 45)
+                    for i in range(cnt):
+                        floor_num = (len(rooms) % floor_count) + 1
+                        code = f"LAB-{floor_num}{i + 1:02d}"
+                        _append_room(code, f"Specialized Lab {i + 1}", "computer_lab", cap, False, floor_num=floor_num)
 
         if not rooms:
             rooms = [
@@ -1139,22 +1270,60 @@ class SpatialAIEngine:
                 {"code": "LAB-201", "name": "Innovation Lab 201", "type": "computer_lab", "floor_number": min(2, floor_count), "capacity": 60, "bms_exclusion_zone": False, "has_projector": True, "exam_grade": False, "rect": {"x": 320, "y": 40, "w": 220, "h": 150}},
             ]
 
-        # Detect Disciplines, CoEs & Outdoor/Common Areas
-        disciplines = []
+        # Detect Disciplines (explicit declarations first, then broad academic/industry catalog)
+        disciplines: List[Dict[str, str]] = []
+
+        def _add_disc(dname: str, dcode: Optional[str] = None) -> None:
+            clean_name = re.sub(r"\s+", " ", dname).strip(" .,:;-")
+            if not clean_name or len(clean_name) < 2:
+                return
+            code = (dcode or "".join(w[0] for w in re.findall(r"[A-Za-z]+", clean_name)[:4])).upper()[:6]
+            if len(code) < 2:
+                code = re.sub(r"[^A-Za-z]", "", clean_name)[:4].upper() or "DISC"
+            if not any(d["name"].lower() == clean_name.lower() or d["code"] == code for d in disciplines):
+                disciplines.append({"name": clean_name, "code": code})
+
+        for dm in re.finditer(r"(?:disciplines?)\s*[:=-]\s*([^\n.;|]+)", combined_raw, re.IGNORECASE):
+            for part in re.split(r",|\band\b|&|/", dm.group(1)):
+                p = part.strip()
+                if p:
+                    _add_disc(p)
+        for sm in re.finditer(r"\b((?:school|department|faculty)\s+of\s+[A-Za-z][A-Za-z\s&]{2,40}?)(?=[,.;\n|]|$|\bwith\b|\bhaving\b)", combined_raw, re.IGNORECASE):
+            _add_disc(sm.group(1).strip())
+
         for kw, dname, dcode in [
+            ("biotech", "Biotechnology & Life Sciences", "BIOT"),
+            ("biotechnology", "Biotechnology & Life Sciences", "BIOT"),
+            ("bioinformatics", "Bioinformatics & Genomics", "BIOI"),
+            ("computer science", "Computer Science & AI", "CSE"),
+            ("artificial intelligence", "Artificial Intelligence & Robotics", "AIR"),
+            ("robotics", "Robotics & Autonomous Systems", "ROBO"),
+            ("data science", "Data Science & Analytics", "DSCI"),
+            ("electronics", "Electronics & Communication", "ECE"),
+            ("mechanical", "Mechanical Engineering", "MECH"),
+            ("civil", "Civil & Infrastructure Engineering", "CIV"),
             ("engineering", "Engineering & Technology", "ENG"),
+            ("pharmacy", "Pharmaceutical Sciences", "PHRM"),
+            ("nursing", "Nursing & Allied Health", "NURS"),
             ("medicine", "Medical & Health Sciences", "MED"),
             ("medical", "Medical & Health Sciences", "MED"),
+            ("architecture", "Architecture & Urban Planning", "ARCH"),
+            ("design", "Industrial & Digital Design", "DES"),
+            ("physics", "Physical Sciences", "PHYS"),
+            ("chemistry", "Chemical Sciences", "CHEM"),
+            ("mathematics", "Mathematical Sciences", "MATH"),
+            ("economics", "Economics & Public Policy", "ECON"),
             ("management", "Management & Business", "MGMT"),
             ("science", "Applied Sciences", "SCI"),
             ("arts", "Arts & Humanities", "ARTS"),
             ("law", "School of Law", "LAW"),
         ]:
-            if kw in text and not any(d["code"] == dcode for d in disciplines):
-                disciplines.append({"name": dname, "code": dcode})
+            if re.search(r"\b" + re.escape(kw) + r"\b", text_lower):
+                if not any(kw in d["name"].lower() or d["code"] == dcode for d in disciplines):
+                    _add_disc(dname, dcode)
 
         coes = []
-        if "coe" in text or "center of excellence" in text or "centre of excellence" in text or "robotics" in text:
+        if "coe" in text_lower or "center of excellence" in text_lower or "centre of excellence" in text_lower or "robotics" in text_lower:
             coes.append({"name": f"{building_name} Center of Excellence", "focus_areas": ["Applied Research", "Innovation"], "capacity": 50})
 
         campus_areas = []
@@ -1174,7 +1343,7 @@ class SpatialAIEngine:
         ]
         seen_types = set()
         for kw, atype, aname, acap in area_keywords:
-            if kw in text and atype not in seen_types:
+            if kw in text_lower and atype not in seen_types:
                 seen_types.add(atype)
                 campus_areas.append({"name": aname, "area_type": atype, "capacity": acap})
 
@@ -1187,10 +1356,37 @@ class SpatialAIEngine:
             "campus_areas": campus_areas,
         }
 
-    def _call_local_tier3_spatial_llm(self, prompt: str, blueprint_b64: Optional[str] = None) -> Optional[Dict[str, Any]]:
+    def _get_configured_inference_target(self) -> Dict[str, Any]:
+        gemini_key = os.getenv("GEMINI_API_KEY", "").strip()
+        gemini_model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip() or "gemini-2.5-flash"
+        if self.local_llm_url:
+            return {
+                "configured_provider": "LOCAL_TIER3_OPENAI_COMPAT",
+                "configured_model": self.local_llm_model,
+                "local_llm_configured": True,
+                "gemini_configured": bool(gemini_key),
+                "gemini_model": gemini_model,
+            }
+        if gemini_key:
+            return {
+                "configured_provider": "GEMINI_LIVE_API",
+                "configured_model": gemini_model,
+                "local_llm_configured": False,
+                "gemini_configured": True,
+                "gemini_model": gemini_model,
+            }
+        return {
+            "configured_provider": "DETERMINISTIC_OFFLINE",
+            "configured_model": "omnispace-deterministic-parser-v2",
+            "local_llm_configured": False,
+            "gemini_configured": False,
+            "gemini_model": gemini_model,
+        }
+
+    def _call_local_tier3_spatial_llm(self, prompt: str, blueprint_b64: Optional[str] = None) -> tuple[Optional[Dict[str, Any]], Optional[str]]:
         """Route to local Tier 3 vLLM / Ollama OpenAI-compatible endpoint if configured."""
         if not self.local_llm_url:
-            return None
+            return None, "LOCAL_SPATIAL_LLM_URL not configured"
         endpoint = self.local_llm_url.rstrip("/")
         if not endpoint.endswith("/chat/completions"):
             endpoint = f"{endpoint}/v1/chat/completions"
@@ -1204,7 +1400,7 @@ class SpatialAIEngine:
             "model": self.local_llm_model,
             "temperature": 0.1,
             "messages": [
-                {"role": "system", "content": "Return strict OmniSpace Campus & Building JSON only."},
+                {"role": "system", "content": "Return strict OmniSpace Campus & Building JSON only with keys building, rooms, disciplines, centers_of_excellence, campus_areas."},
                 {"role": "user", "content": content_parts},
             ],
         }
@@ -1222,10 +1418,111 @@ class SpatialAIEngine:
             if match:
                 parsed = json.loads(match.group(0))
                 if "building" in parsed and "rooms" in parsed:
-                    return parsed
-        except Exception:
-            return None
-        return None
+                    return parsed, None
+            return None, "Local Tier 3 response missing required JSON schema"
+        except Exception as exc:
+            return None, f"Local Tier 3 request failed: {type(exc).__name__}"
+
+    def _call_gemini_spatial_llm(self, prompt: str, blueprint_b64: Optional[str] = None) -> tuple[Optional[Dict[str, Any]], Optional[str], str]:
+        """Route to Tier 2 Gemini API if GEMINI_API_KEY is configured."""
+        api_key = os.getenv("GEMINI_API_KEY", "").strip()
+        model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip() or "gemini-2.5-flash"
+        if not api_key:
+            return None, "GEMINI_API_KEY not configured", model
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
+        parts: List[Dict[str, Any]] = [
+            {
+                "text": (
+                    "Convert the following campus/blueprint description into strict JSON with keys: "
+                    "schema_version ('omnispace-campus-v5'), building ({name, floors_count}), "
+                    "rooms ([{code, name, type, floor_number, capacity, bms_exclusion_zone}]), "
+                    "disciplines ([{name, code}]), centers_of_excellence ([{name, focus_areas, capacity}]), "
+                    "campus_areas ([{name, area_type, capacity}]). Preserve exact counts, room codes, labels, capacities, and disciplines. "
+                    f"Input:\n{prompt}"
+                )
+            }
+        ]
+        if blueprint_b64 and not blueprint_b64.strip().startswith("<svg"):
+            parts.append({"inline_data": {"mime_type": "image/png", "data": blueprint_b64}})
+        payload = {
+            "contents": [{"role": "user", "parts": parts}],
+            "generationConfig": {"temperature": 0.1, "responseMimeType": "application/json"},
+        }
+        req = urllib.request.Request(
+            url,
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=20) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            raw_text = data["candidates"][0]["content"]["parts"][0]["text"]
+            match = re.search(r"\{[\s\S]*\}", raw_text)
+            if match:
+                parsed = json.loads(match.group(0))
+                if "building" in parsed and "rooms" in parsed:
+                    return parsed, None, model
+            return None, "Gemini response missing required JSON schema", model
+        except Exception as exc:
+            return None, f"Gemini API request failed: {type(exc).__name__}", model
+
+    def _run_spatial_inference(
+        self,
+        prompt: str,
+        fallback_provider: str,
+        source_name: str = "",
+        blueprint_b64: Optional[str] = None,
+        raw_blueprint_text: str = "",
+    ) -> Dict[str, Any]:
+        cfg = self._get_configured_inference_target()
+        fallback_reasons: List[str] = []
+
+        if self.local_llm_url:
+            layout, err = self._call_local_tier3_spatial_llm(prompt, blueprint_b64=blueprint_b64)
+            if layout:
+                return {
+                    "layout": layout,
+                    "configured_provider": cfg["configured_provider"],
+                    "configured_model": cfg["configured_model"],
+                    "provider_used": "LOCAL_TIER3_OMNISPACE_SPATIAL_7B",
+                    "model_used": self.local_llm_model,
+                    "inference_mode": "LIVE_LOCAL_LLM",
+                    "fallback_reason": None,
+                    "inference_timestamp": iso_now(),
+                }
+            if err:
+                fallback_reasons.append(err)
+
+        if cfg["gemini_configured"]:
+            layout, err, gem_model = self._call_gemini_spatial_llm(prompt, blueprint_b64=blueprint_b64)
+            if layout:
+                return {
+                    "layout": layout,
+                    "configured_provider": cfg["configured_provider"],
+                    "configured_model": cfg["configured_model"],
+                    "provider_used": "GEMINI_LIVE_API",
+                    "model_used": gem_model,
+                    "inference_mode": "LIVE_GEMINI",
+                    "fallback_reason": None,
+                    "inference_timestamp": iso_now(),
+                }
+            if err:
+                fallback_reasons.append(err)
+
+        if not fallback_reasons:
+            fallback_reasons.append("No live LLM endpoint (LOCAL_SPATIAL_LLM_URL or GEMINI_API_KEY) configured")
+        layout = self._parse_layout_deterministic(prompt, source_name=source_name, raw_blueprint_text=raw_blueprint_text)
+        return {
+            "layout": layout,
+            "configured_provider": cfg["configured_provider"],
+            "configured_model": cfg["configured_model"],
+            "provider_used": fallback_provider,
+            "model_used": "omnispace-deterministic-parser-v2",
+            "inference_mode": "DETERMINISTIC_FALLBACK",
+            "fallback_reason": "; ".join(fallback_reasons),
+            "inference_timestamp": iso_now(),
+        }
 
     def generate_campus_from_prompt(
         self,
@@ -1243,11 +1540,8 @@ class SpatialAIEngine:
         if not prompt.strip():
             raise ValueError("Provide an admin instruction describing the building, CoE, or campus areas.")
 
-        provider_used = "LOCAL_TIER3_OMNISPACE_SPATIAL_7B"
-        layout = self._call_local_tier3_spatial_llm(prompt)
-        if not layout:
-            provider_used = "DETERMINISTIC_SPATIAL_PARSER"
-            layout = self._parse_layout_deterministic(prompt)
+        inf = self._run_spatial_inference(prompt, fallback_provider="DETERMINISTIC_SPATIAL_PARSER")
+        layout = inf["layout"]
 
         published = None
         if auto_publish:
@@ -1257,7 +1551,13 @@ class SpatialAIEngine:
             )
         return {
             "tenant_id": target_tenant_id,
-            "provider_used": provider_used,
+            "configured_provider": inf["configured_provider"],
+            "configured_model": inf["configured_model"],
+            "provider_used": inf["provider_used"],
+            "model_used": inf["model_used"],
+            "inference_mode": inf["inference_mode"],
+            "fallback_reason": inf["fallback_reason"],
+            "inference_timestamp": inf["inference_timestamp"],
             "draft_layout": layout,
             "published": published,
         }
@@ -1280,15 +1580,28 @@ class SpatialAIEngine:
         if not filename.strip() and not blueprint_notes.strip() and not blueprint_base64.strip():
             raise ValueError("Upload a blueprint file or provide blueprint notes/SVG content.")
 
+        raw_blueprint_text = ""
+        if blueprint_base64.strip():
+            if "<svg" in blueprint_base64.lower() or "<text" in blueprint_base64.lower():
+                raw_blueprint_text = blueprint_base64
+            else:
+                try:
+                    import base64
+                    decoded = base64.b64decode(blueprint_base64.strip(), validate=False).decode("utf-8", errors="ignore")
+                    if "<svg" in decoded.lower() or "<text" in decoded.lower():
+                        raw_blueprint_text = decoded
+                except Exception:
+                    pass
+
         combined_hint = f"{filename} {blueprint_notes}".strip()
-        provider_used = "LOCAL_TIER3_OMNISPACE_SPATIAL_7B"
-        layout = self._call_local_tier3_spatial_llm(
-            f"Extract OmniSpace Campus JSON from blueprint '{filename}'. Notes: {blueprint_notes}",
+        inf = self._run_spatial_inference(
+            blueprint_notes.strip() or combined_hint,
+            fallback_provider="BLUEPRINT_STRUCTURED_EXTRACTOR",
+            source_name=filename,
             blueprint_b64=blueprint_base64 or None,
+            raw_blueprint_text=raw_blueprint_text,
         )
-        if not layout:
-            provider_used = "BLUEPRINT_STRUCTURED_EXTRACTOR"
-            layout = self._parse_layout_deterministic(combined_hint, source_name=filename)
+        layout = inf["layout"]
 
         blueprint_sha256 = hashlib.sha256(
             (blueprint_base64 or combined_hint).encode("utf-8")
@@ -1308,7 +1621,13 @@ class SpatialAIEngine:
             )
         return {
             "tenant_id": target_tenant_id,
-            "provider_used": provider_used,
+            "configured_provider": inf["configured_provider"],
+            "configured_model": inf["configured_model"],
+            "provider_used": inf["provider_used"],
+            "model_used": inf["model_used"],
+            "inference_mode": inf["inference_mode"],
+            "fallback_reason": inf["fallback_reason"],
+            "inference_timestamp": inf["inference_timestamp"],
             "draft_layout": layout,
             "published": published,
         }
@@ -1322,31 +1641,115 @@ class SpatialAIEngine:
         source_type: str = "BLUEPRINT_2D",
         source_prompt: str = "",
         blueprint_fingerprint: str = "",
+        repeat_mode: str = "upsert",
     ) -> Dict[str, Any]:
         self._ensure_initialized()
         self.vault.assert_tenant_content_access(
             actor_role, actor_tenant_id, target_tenant_id,
             action="publish_spatial_layout", required_scope="campus_write", require_org_admin=True,
         )
+        mode = (repeat_mode or "upsert").strip().lower()
+        if mode not in ("upsert", "create_new"):
+            mode = "upsert"
+
         b_spec = layout.get("building") or {}
-        b_res = self.add_building(
-            actor_role, actor_tenant_id, target_tenant_id,
-            name=str(b_spec.get("name", "New Academic Block")),
-            floors_count=int(b_spec.get("floors_count", 2)),
-        )
+        b_name = str(b_spec.get("name", "New Academic Block")).strip() or "New Academic Block"
+        req_floors = max(1, min(int(b_spec.get("floors_count", 2)), 12))
+
+        existing_bldg = None
+        if mode == "upsert":
+            existing_bldg = next(
+                (
+                    b for b in self.store.buildings.values()
+                    if b.get("tenant_id") == target_tenant_id
+                    and str(b.get("name", "")).strip().lower() == b_name.lower()
+                ),
+                None,
+            )
+
+        building_reused = False
+        if existing_bldg is not None:
+            building_reused = True
+            bldg = existing_bldg
+            floors = sorted(
+                [f for f in self.store.floors.values() if f["tenant_id"] == target_tenant_id and f["building_id"] == bldg["building_id"]],
+                key=lambda fl: int(fl.get("level", 1)),
+            )
+            while len(floors) < req_floors:
+                nxt = len(floors) + 1
+                flr_id = f"flr-{bldg['building_id'][-6:]}-{nxt}-{uuid.uuid4().hex[:4]}"
+                flr = {
+                    "floor_id": flr_id,
+                    "tenant_id": target_tenant_id,
+                    "building_id": bldg["building_id"],
+                    "name": f"Floor {nxt}",
+                    "level": nxt,
+                    "status": "ACTIVE",
+                }
+                self.store.floors[flr_id] = flr
+                zone_id = f"zone-{bldg['building_id'][-6:]}-{nxt}"
+                if zone_id not in self.store.zones:
+                    self.store.zones[zone_id] = {
+                        "zone_id": zone_id,
+                        "tenant_id": target_tenant_id,
+                        "floor_id": flr_id,
+                        "name": f"{bldg['name']} F{nxt} Primary Wing",
+                        "status": "ACTIVE",
+                    }
+                floors.append(flr)
+        else:
+            b_res = self.add_building(
+                actor_role, actor_tenant_id, target_tenant_id,
+                name=b_name,
+                floors_count=req_floors,
+            )
+            bldg = b_res["building"]
+            floors = b_res["floors"]
+
         from backend.engines import compute_clear_spaced_rect, normalize_svg_rect
 
-        bldg = b_res["building"]
-        floors = b_res["floors"]
         created_spaces = []
+        updated_spaces = []
         existing_spaces = [s for s in self.store.spaces.values() if s["tenant_id"] == target_tenant_id]
 
         for r in layout.get("rooms", []):
             flr_num = max(1, min(int(r.get("floor_number", 1)), len(floors)))
             flr = floors[flr_num - 1]
-            zone_id = f"zone-{bldg['building_id'][-6:]}-{flr_num}"
+            zones_on_flr = [z for z in self.store.zones.values() if z["tenant_id"] == target_tenant_id and z["floor_id"] == flr["floor_id"]]
+            zone_id = zones_on_flr[0]["zone_id"] if zones_on_flr else f"zone-{bldg['building_id'][-6:]}-{flr_num}"
+            code = str(r.get("code", f"RM-{len(created_spaces)+len(updated_spaces)+101}")).strip().upper()
+            r_name = str(r.get("name", code)).strip() or code
+            r_type = str(r.get("type", "classroom")).strip().lower()
+            r_cap = max(1, int(r.get("capacity", 50)))
+
+            matched_sp = None
+            if mode == "upsert":
+                matched_sp = next(
+                    (
+                        s for s in existing_spaces
+                        if s.get("building_id") == bldg["building_id"]
+                        and (
+                            str(s.get("code", "")).strip().upper() == code
+                            or str(s.get("name", "")).strip().lower() == r_name.lower()
+                        )
+                    ),
+                    None,
+                )
+
+            if matched_sp is not None:
+                matched_sp["floor_id"] = flr["floor_id"]
+                matched_sp["zone_id"] = zone_id
+                matched_sp["code"] = code
+                matched_sp["name"] = r_name
+                matched_sp["type"] = r_type
+                matched_sp["capacity"] = r_cap
+                matched_sp["exam_grade"] = bool(r.get("exam_grade", matched_sp.get("exam_grade", False)))
+                matched_sp["has_projector"] = bool(r.get("has_projector", matched_sp.get("has_projector", True)))
+                matched_sp["bms_exclusion_zone"] = bool(r.get("bms_exclusion_zone", matched_sp.get("bms_exclusion_zone", False)))
+                updated_spaces.append(matched_sp)
+                continue
+
             sp_id = f"sp-{uuid.uuid4().hex[:8]}"
-            code = str(r.get("code", f"RM-{len(created_spaces)+101}")).upper()
             final_rect, spacing_check = compute_clear_spaced_rect(
                 existing_spaces, r.get("rect", {"x": 40, "y": 40, "w": 200, "h": 140})
             )
@@ -1361,9 +1764,9 @@ class SpatialAIEngine:
                 "floor_id": flr["floor_id"],
                 "zone_id": zone_id,
                 "code": code,
-                "name": str(r.get("name", code)),
-                "type": str(r.get("type", "classroom")).lower(),
-                "capacity": max(1, int(r.get("capacity", 50))),
+                "name": r_name,
+                "type": r_type,
+                "capacity": r_cap,
                 "exam_grade": bool(r.get("exam_grade", False)),
                 "has_projector": bool(r.get("has_projector", True)),
                 "tags": ["blueprint_generated"],
@@ -1392,38 +1795,94 @@ class SpatialAIEngine:
             created_spaces.append(sp)
 
         created_disciplines = []
+        reused_disciplines = []
         for d in layout.get("disciplines", []):
-            created_disciplines.append(
-                self.add_discipline(
-                    actor_role, actor_tenant_id, target_tenant_id,
-                    name=str(d.get("name", "Discipline")),
-                    code=str(d.get("code", "DISC")),
-                    building_ids=[bldg["building_id"]],
+            d_name = str(d.get("name", "Discipline")).strip()
+            d_code = str(d.get("code", "DISC")).strip().upper()
+            existing_d = None
+            if mode == "upsert":
+                existing_d = next(
+                    (
+                        rec for rec in self.store.disciplines.values()
+                        if rec.get("tenant_id") == target_tenant_id
+                        and (
+                            str(rec.get("name", "")).strip().lower() == d_name.lower()
+                            or str(rec.get("code", "")).strip().upper() == d_code
+                        )
+                    ),
+                    None,
                 )
-            )
+            if existing_d is not None:
+                if bldg["building_id"] not in existing_d.setdefault("building_ids", []):
+                    existing_d["building_ids"].append(bldg["building_id"])
+                reused_disciplines.append(existing_d)
+            else:
+                created_disciplines.append(
+                    self.add_discipline(
+                        actor_role, actor_tenant_id, target_tenant_id,
+                        name=d_name,
+                        code=d_code,
+                        building_ids=[bldg["building_id"]],
+                    )
+                )
 
         created_coes = []
+        reused_coes = []
         for c in layout.get("centers_of_excellence", []):
-            created_coes.append(
-                self.add_coe(
-                    actor_role, actor_tenant_id, target_tenant_id,
-                    name=str(c.get("name", "Center of Excellence")),
-                    building_id=bldg["building_id"],
-                    focus_areas=list(c.get("focus_areas", [])),
-                    capacity=int(c.get("capacity", 50)),
+            c_name = str(c.get("name", "Center of Excellence")).strip()
+            existing_c = None
+            if mode == "upsert":
+                existing_c = next(
+                    (
+                        rec for rec in self.store.centers_of_excellence.values()
+                        if rec.get("tenant_id") == target_tenant_id
+                        and str(rec.get("name", "")).strip().lower() == c_name.lower()
+                    ),
+                    None,
                 )
-            )
+            if existing_c is not None:
+                existing_c["capacity"] = max(1, int(c.get("capacity", existing_c.get("capacity", 50))))
+                existing_c["building_id"] = bldg["building_id"]
+                reused_coes.append(existing_c)
+            else:
+                created_coes.append(
+                    self.add_coe(
+                        actor_role, actor_tenant_id, target_tenant_id,
+                        name=c_name,
+                        building_id=bldg["building_id"],
+                        focus_areas=list(c.get("focus_areas", [])),
+                        capacity=int(c.get("capacity", 50)),
+                    )
+                )
 
         created_areas = []
+        reused_areas = []
         for a in layout.get("campus_areas", []):
-            created_areas.append(
-                self.add_campus_area(
-                    actor_role, actor_tenant_id, target_tenant_id,
-                    name=str(a.get("name", "Campus Area")),
-                    area_type=str(a.get("area_type", "garden")),
-                    capacity=int(a.get("capacity", 100)),
+            a_name = str(a.get("name", "Campus Area")).strip()
+            a_type = str(a.get("area_type", "garden")).strip().lower()
+            existing_a = None
+            if mode == "upsert":
+                existing_a = next(
+                    (
+                        rec for rec in self.store.campus_areas.values()
+                        if rec.get("tenant_id") == target_tenant_id
+                        and str(rec.get("name", "")).strip().lower() == a_name.lower()
+                        and str(rec.get("area_type", "")).strip().lower() == a_type
+                    ),
+                    None,
                 )
-            )
+            if existing_a is not None:
+                existing_a["capacity"] = max(1, int(a.get("capacity", existing_a.get("capacity", 100))))
+                reused_areas.append(existing_a)
+            else:
+                created_areas.append(
+                    self.add_campus_area(
+                        actor_role, actor_tenant_id, target_tenant_id,
+                        name=a_name,
+                        area_type=a_type,
+                        capacity=int(a.get("capacity", 100)),
+                    )
+                )
 
         # Stage 5.4: Log verified training pair ONLY if tenant explicitly opted in
         training_pair_logged = False
@@ -1441,24 +1900,64 @@ class SpatialAIEngine:
             self.store.spatial_training_pairs.insert(0, pair)
             training_pair_logged = True
 
+        publish_mode = "UPDATED_EXISTING" if (building_reused or updated_spaces) else "CREATED_NEW"
         self.store.emit_event(target_tenant_id, "SPATIAL_LAYOUT_PUBLISHED", {
             "building": bldg["name"],
+            "publish_mode": publish_mode,
             "rooms_created": len(created_spaces),
+            "rooms_updated": len(updated_spaces),
             "areas_created": len(created_areas),
             "training_pair_logged": training_pair_logged,
         })
         return {
-            "building": bldg,
+            "building": copy.deepcopy(bldg),
+            "repeat_mode": mode,
+            "publish_mode": publish_mode,
+            "building_reused": building_reused,
             "spaces_created": len(created_spaces),
+            "spaces_updated": len(updated_spaces),
             "disciplines_created": len(created_disciplines),
+            "disciplines_reused": len(reused_disciplines),
             "coes_created": len(created_coes),
+            "coes_reused": len(reused_coes),
             "campus_areas_created": len(created_areas),
+            "campus_areas_reused": len(reused_areas),
             "training_pair_logged": training_pair_logged,
+            "verified_training_pairs_count": sum(
+                1 for p in self.store.spatial_training_pairs if p.get("tenant_id") == target_tenant_id
+            ),
         }
 
     # ------------------------------------------------------------------
     # Stage 5.4: Opt-In Toggle & Qwen2.5-VL-7B JSONL Dataset Exporter
     # ------------------------------------------------------------------
+    def get_tier3_config(
+        self,
+        actor_role: str,
+        actor_tenant_id: str,
+        target_tenant_id: str,
+    ) -> Dict[str, Any]:
+        self._ensure_initialized()
+        self.vault.assert_tenant_content_access(
+            actor_role, actor_tenant_id, target_tenant_id,
+            action="get_tier3_config", required_scope="campus_read",
+        )
+        cfg = self._get_configured_inference_target()
+        return {
+            "tenant_id": target_tenant_id,
+            "training_opt_in": bool(self.store.spatial_opt_in.get(target_tenant_id, False)),
+            "local_llm_configured": cfg["local_llm_configured"],
+            "local_llm_url": self.local_llm_url,
+            "local_llm_model": self.local_llm_model,
+            "gemini_configured": cfg["gemini_configured"],
+            "gemini_model": cfg["gemini_model"],
+            "configured_provider": cfg["configured_provider"],
+            "configured_model": cfg["configured_model"],
+            "verified_training_pairs_count": sum(
+                1 for p in self.store.spatial_training_pairs if p.get("tenant_id") == target_tenant_id
+            ),
+        }
+
     def configure_tier3_training(
         self,
         actor_role: str,
@@ -1479,15 +1978,7 @@ class SpatialAIEngine:
             self.local_llm_url = local_llm_url.strip()
         if local_llm_model is not None and local_llm_model.strip():
             self.local_llm_model = local_llm_model.strip()
-        return {
-            "tenant_id": target_tenant_id,
-            "training_opt_in": bool(self.store.spatial_opt_in.get(target_tenant_id, False)),
-            "local_llm_url": self.local_llm_url,
-            "local_llm_model": self.local_llm_model,
-            "verified_training_pairs_count": sum(
-                1 for p in self.store.spatial_training_pairs if p.get("tenant_id") == target_tenant_id
-            ),
-        }
+        return self.get_tier3_config(actor_role, actor_tenant_id, target_tenant_id)
 
     def export_training_dataset_jsonl(
         self,

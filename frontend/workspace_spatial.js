@@ -109,12 +109,36 @@
   function renderVaultSummary(v) {
     const el = $("ovVaultSummary");
     if (!el) return;
-    const grants = (v.emergency_grants || []).filter((g) => g.status === "ACTIVE").length;
+    const activeGrants = (v.emergency_grants || []).filter((g) => g.status === "ACTIVE");
+    const grantsCount = typeof v.active_emergency_grants_count === "number" ? v.active_emergency_grants_count : activeGrants.length;
+    const policyEnabled = Boolean(v.emergency_access_policy_enabled);
+    const activeFlag = Boolean(v.emergency_access_enabled);
+    const grantsHtml = activeGrants.length
+      ? `<div style="margin-top:6px;display:flex;flex-wrap:wrap;gap:6px">` + activeGrants.map((g) =>
+          `<span class="badge WARNING" style="display:inline-flex;align-items:center;gap:6px">Grant ${esc(g.grant_id)} (${esc(g.scope || "READ_ONLY")})` +
+          ` <button type="button" class="btn secondary btn-revoke-grant" data-grant-id="${esc(g.grant_id)}" style="padding:2px 6px;font-size:0.72rem">Revoke</button></span>`
+        ).join("") + `</div>`
+      : "";
     el.innerHTML =
       `<div><strong>KMS Provider:</strong> ${esc(v.kms_provider)} &nbsp;|&nbsp; <strong>Key Version:</strong> v${esc(v.key_version)}</div>` +
       `<div><strong>KMS URI:</strong> <code>${esc(v.kms_key_uri)}</code></div>` +
       `<div><strong>Cipher:</strong> ${esc(v.encryption_algorithm)} &nbsp;|&nbsp; <strong>Master Admin Default:</strong> <span class="badge MAINTENANCE_ACTIVE">${esc(v.master_admin_access_default)}</span></div>` +
-      `<div><strong>Emergency Break-Glass:</strong> ${v.emergency_access_enabled ? "Enabled (" + grants + " active grants)" : "Disabled by Default"} &nbsp;|&nbsp; <strong>Audit Events:</strong> ${(v.security_audit_log || []).length}</div>`;
+      `<div><strong>Emergency Break-Glass Active:</strong> <span class="badge ${activeFlag ? "WARNING" : "AVAILABLE"}">${activeFlag ? "ACTIVE (" + grantsCount + " active grant" + (grantsCount === 1 ? "" : "s") + ")" : "INACTIVE (0 active grants)"}</span> &nbsp;|&nbsp; <strong>Break-Glass Policy:</strong> ${policyEnabled ? "Permitted" : "Disabled"} &nbsp;|&nbsp; <strong>Audit Events:</strong> ${(v.security_audit_log || []).length}</div>` +
+      grantsHtml;
+    el.querySelectorAll(".btn-revoke-grant").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const gid = btn.getAttribute("data-grant-id");
+        if (!gid) return;
+        try {
+          const tid = currentTenant();
+          const res = await apiReq(`/api/v1/vault/${encodeURIComponent(tid)}/emergency-grants/${encodeURIComponent(gid)}?tenant_id=${encodeURIComponent(tid)}&role=${encodeURIComponent(currentRole())}`, { method: "DELETE" });
+          notifyToast(`Revoked emergency grant ${gid}. Active flag: ${res.emergency_access_enabled ? "ON" : "OFF"}.`, false);
+          await refreshOrgVaultTab();
+        } catch (err) {
+          notifyToast(`Revoke failed: ${err.message}`, true);
+        }
+      });
+    });
   }
 
   function renderStorageConnections(conns) {
@@ -354,9 +378,10 @@
     const tid = currentTenant();
     const role = currentRole();
     try {
-      const [overview, scene] = await Promise.all([
+      const [overview, scene, t3Direct] = await Promise.all([
         apiReq(`/api/v1/campus/${tid}/overview?tenant_id=${encodeURIComponent(tid)}&role=${encodeURIComponent(role)}`),
         apiReq(`/api/v1/spatial/${tid}/scene-3d`),
+        apiReq(`/api/v1/spatial/${tid}/tier3-config?tenant_id=${encodeURIComponent(tid)}&role=${encodeURIComponent(role)}`).catch(() => null),
       ]);
       s5SceneCache = scene;
       populateFloorFilter(scene);
@@ -364,7 +389,7 @@
       render3DCampusCanvas(scene);
       renderDisciplinesAndCoes(overview);
       renderCampusAreas(overview.campus_areas || []);
-      renderTier3Config(overview.tier3_spatial_model || {});
+      renderTier3Config(t3Direct || overview.tier3_spatial_model || {});
     } catch (err) {
       if ($("s5LegendStrip")) {
         $("s5LegendStrip").textContent = `Zero-Visibility / Access Notice: ${err.message}`;
@@ -1232,10 +1257,14 @@
         training_opt_in: optIn,
         local_llm_url: url,
         local_llm_model: model,
+        configured_provider: t3.configured_provider || "deterministic-fallback",
+        configured_model: t3.configured_model || model,
         verified_training_pairs_count: pairsCount,
       }, false);
     }
   }
+
+  window.refreshOmniSpace3D = refreshSpatialStage5Tab;
 
   // =========================================================================
   // EVENT WIRING

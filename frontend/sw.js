@@ -1,14 +1,14 @@
-/* OmniSpace Lightweight Service Worker (Offline-First Shell Caching) */
-const CACHE_NAME = "omnispace-shell-v1";
+/* OmniSpace Lightweight Service Worker (Network-First Freshness + Offline Fallback) */
+const CACHE_NAME = "omnispace-shell-v2";
 const SHELL_ASSETS = [
   "/",
   "/manifest.json",
-  "/static/styles.css?v=14",
-  "/static/app.js?v=17",
-  "/static/e2e_modal.js?v=10",
-  "/static/workspace_spatial.js?v=1",
-  "/static/vertical_and_upgrades.js?v=1",
-  "/static/kiosk.js?v=1",
+  "/static/styles.css?v=20261216",
+  "/static/app.js?v=20261216",
+  "/static/e2e_modal.js?v=20261216",
+  "/static/workspace_spatial.js?v=20261216",
+  "/static/vertical_and_upgrades.js?v=20261216",
+  "/static/kiosk.js?v=20261216",
   "/static/badges/shadow-wolf.svg",
 ];
 
@@ -37,8 +37,14 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Network-first for API JSON, cache-fallback for offline resilience
-  if (url.pathname.startsWith("/api/")) {
+  // Always prefer fresh network for API JSON, HTML documents, and static JS/CSS; fall back to cache only when offline
+  if (
+    url.pathname.startsWith("/api/") ||
+    req.mode === "navigate" ||
+    url.pathname === "/" ||
+    url.pathname.startsWith("/kiosk/") ||
+    url.pathname.startsWith("/static/")
+  ) {
     event.respondWith(
       fetch(req)
         .then((res) => {
@@ -53,7 +59,7 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Cache-first with network fallback for static shell & kiosk pages
+  // Fallback for other static media/icons
   event.respondWith(
     caches.match(req).then((cached) => {
       if (cached) return cached;

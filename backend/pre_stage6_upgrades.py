@@ -108,6 +108,7 @@ class RealtimeEventBroker:
         heartbeat_seconds: float = 15.0,
         max_events: Optional[int] = None,
         include_recent: int = 3,
+        last_event_id: Optional[str] = None,
     ) -> AsyncGenerator[str, None]:
         self.store._assert_tenant(tenant_id)
         loop = asyncio.get_running_loop()
@@ -117,6 +118,13 @@ class RealtimeEventBroker:
             self._subscribers.setdefault(tenant_id, []).append(entry)
 
         sent = 0
+        sent_ids: set[str] = set()
+        if last_event_id:
+            sent_ids.add(str(last_event_id).strip())
+
+        def _evt_id(ev: Dict[str, Any]) -> str:
+            return str(ev.get("id") or f"{ev.get('event_type', 'EVT')}:{ev.get('timestamp', '')}")
+
         try:
             # Initial connection handshake frame
             hello = {
@@ -131,12 +139,27 @@ class RealtimeEventBroker:
             if max_events is not None and sent >= max_events:
                 return
 
-            # Replay up to `include_recent` recent tenant-only events
+            # Replay up to `include_recent` recent tenant-only events (skipping already-delivered Last-Event-ID)
             if include_recent > 0:
-                recent = [e for e in self.store.event_feed if e.get("tenant_id") == tenant_id][:include_recent]
-                for ev in reversed(recent):
+                recent = list(reversed([e for e in self.store.event_feed if e.get("tenant_id") == tenant_id][:include_recent]))
+                if last_event_id:
+                    trimmed = []
+                    seen_anchor = False
+                    for ev in recent:
+                        eid = _evt_id(ev)
+                        if eid == str(last_event_id).strip():
+                            seen_anchor = True
+                            continue
+                        if seen_anchor:
+                            trimmed.append(ev)
+                    recent = trimmed if seen_anchor else [ev for ev in recent if _evt_id(ev) not in sent_ids]
+                for ev in recent:
+                    eid = _evt_id(ev)
+                    if eid in sent_ids:
+                        continue
+                    sent_ids.add(eid)
                     ev_type = ev.get("event_type", "EVENT")
-                    yield f"event: {ev_type}\ndata: {json.dumps(ev)}\n\n"
+                    yield f"id: {eid}\nevent: {ev_type}\ndata: {json.dumps(ev)}\n\n"
                     sent += 1
                     if max_events is not None and sent >= max_events:
                         return
@@ -146,8 +169,14 @@ class RealtimeEventBroker:
                     evt = await asyncio.wait_for(queue.get(), timeout=heartbeat_seconds)
                     if evt.get("tenant_id") != tenant_id:
                         continue
+                    eid = _evt_id(evt)
+                    if eid in sent_ids:
+                        continue
+                    sent_ids.add(eid)
+                    if len(sent_ids) > 500:
+                        sent_ids = set(list(sent_ids)[-250:])
                     ev_type = evt.get("event_type", "EVENT")
-                    yield f"event: {ev_type}\ndata: {json.dumps(evt)}\n\n"
+                    yield f"id: {eid}\nevent: {ev_type}\ndata: {json.dumps(evt)}\n\n"
                     sent += 1
                     if max_events is not None and sent >= max_events:
                         return

@@ -171,21 +171,35 @@
           badge.className = "badge AVAILABLE";
         }
       };
+      const seenSseIds = window.__omnispaceSeenSseIds || (window.__omnispaceSeenSseIds = new Set());
       const onLiveEvt = (ev) => {
         try {
           const parsed = JSON.parse(ev.data);
           if (parsed.event_type === "HEARTBEAT" || parsed.event_type === "STREAM_CONNECTED") return;
+          const dedupKey = String(parsed.id || ev.lastEventId || `${parsed.event_type}:${parsed.timestamp || ""}:${JSON.stringify(parsed.payload || {})}`);
+          if (seenSseIds.has(dedupKey)) return;
+          seenSseIds.add(dedupKey);
+          if (seenSseIds.size > 400) {
+            const firstKey = seenSseIds.values().next().value;
+            if (firstKey) seenSseIds.delete(firstKey);
+          }
           const liveBox = $("voSseFeed");
           if (liveBox) {
             const row = document.createElement("div");
+            row.dataset.eventId = dedupKey;
             row.style.cssText = "padding:6px 8px;border-bottom:1px solid #1e293b;font-size:0.78rem";
             row.innerHTML = `<strong>${parsed.event_type}</strong> <span class="muted">${(parsed.timestamp || "").slice(11, 19)}</span> — <code>${JSON.stringify(parsed.payload || {}).slice(0, 120)}</code>`;
             liveBox.prepend(row);
             while (liveBox.children.length > 20) liveBox.removeChild(liveBox.lastChild);
           }
-          // Trigger live UI refresh if app.js exposes loadState
           if (typeof window.refreshOmniSpaceState === "function") {
             window.refreshOmniSpaceState();
+          }
+          if (
+            typeof window.refreshOmniSpace3D === "function" &&
+            ["QR_ACTION", "GHOST_ROOM_RELEASED", "ROOM_TURNOVER_COMPLETE"].includes(parsed.event_type)
+          ) {
+            window.refreshOmniSpace3D();
           }
         } catch {
           // ignore parse noise
@@ -193,7 +207,8 @@
       };
       sseSource.onmessage = onLiveEvt;
       [
-        "QR_ACTION", "GHOST_ROOM_RELEASED", "GATEPASS_SCANNED", "GATE_CAPACITY_ALERT",
+        "QR_ACTION", "GHOST_ROOM_RELEASED", "GATEPASS_CREATED", "GATEPASS_APPROVED",
+        "GATEPASS_REVOKED", "GATEPASS_EXPIRED", "GATEPASS_SCANNED", "GATE_CAPACITY_ALERT",
         "PARKING_CAPACITY_ALERT", "SLA_ESCALATION_ALERT", "SUSTAINABILITY_SAVINGS_LOGGED",
         "VERTICAL_PROFILE_UPDATED", "ROOM_TURNOVER_COMPLETE", "WORK_ORDER_CREATED",
       ].forEach((evName) => sseSource.addEventListener(evName, onLiveEvt));
@@ -330,6 +345,9 @@
             }),
           });
           applyVerticalHydration(res);
+          if (typeof window.loadGovernanceView === "function") {
+            await window.loadGovernanceView();
+          }
           setOutput("voVerticalOutput", {
             vertical_id: res.vertical_id,
             display_name: res.display_name,
