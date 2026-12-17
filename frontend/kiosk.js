@@ -5,11 +5,67 @@
   const spaceId = parts[2] || "sp-lh204";
   const QUEUE_KEY = `omnispace_kiosk_queue_${tenantId}_${spaceId}`;
   const CACHE_KEY = `omnispace_kiosk_status_${tenantId}_${spaceId}`;
+  const CROSS_TAB_CHANNEL = "omnispace_live_sync_v1";
+  const CROSS_TAB_STORAGE_KEY = "omnispace_live_sync_pulse";
+  const KIOSK_TAB_ID = `kiosk-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  let crossTabChannel = null;
 
   let sse = null;
   let retryMs = 1000;
 
   const $ = (id) => document.getElementById(id);
+
+  function broadcastKioskUpdate(eventType) {
+    const payload = {
+      tenant_id: tenantId,
+      event_type: eventType || "KIOSK_SYNC",
+      space_id: spaceId,
+      origin: KIOSK_TAB_ID,
+      nonce: `${KIOSK_TAB_ID}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      ts: Date.now(),
+    };
+    try {
+      if (crossTabChannel) crossTabChannel.postMessage(payload);
+    } catch {
+      // ignore BroadcastChannel errors
+    }
+    try {
+      localStorage.setItem(CROSS_TAB_STORAGE_KEY, JSON.stringify(payload));
+    } catch {
+      // ignore storage errors
+    }
+  }
+
+  function handleCrossTabMessage(msg) {
+    if (!msg || msg.origin === KIOSK_TAB_ID) return;
+    if (msg.tenant_id && msg.tenant_id !== tenantId) return;
+    fetchStatus();
+  }
+
+  if (typeof BroadcastChannel !== "undefined") {
+    try {
+      crossTabChannel = new BroadcastChannel(CROSS_TAB_CHANNEL);
+      crossTabChannel.onmessage = (ev) => handleCrossTabMessage(ev.data);
+    } catch {
+      crossTabChannel = null;
+    }
+  }
+  window.addEventListener("storage", (ev) => {
+    if (ev.key !== CROSS_TAB_STORAGE_KEY || !ev.newValue) return;
+    try {
+      handleCrossTabMessage(JSON.parse(ev.newValue));
+    } catch {
+      // ignore malformed storage value
+    }
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") {
+      fetchStatus();
+      if (!sse || sse.readyState === EventSource.CLOSED) {
+        connectSSE();
+      }
+    }
+  });
 
   function showToast(msg, isErr = false) {
     const el = $("kioskToast");
@@ -121,6 +177,7 @@
       const out = await res.json();
       saveQueue([]);
       showToast(`Synced ${out.processed_count} action(s) (${out.deduplicated_count} deduplicated).`);
+      broadcastKioskUpdate(q[q.length - 1]?.action_type || "KIOSK_SYNC");
       await fetchStatus();
     } catch (err) {
       showToast(`Offline sync deferred (${err.message}). Queue preserved in localStorage.`, true);

@@ -2493,7 +2493,7 @@ async def sse_stream_tenant(
             ),
             media_type="text/event-stream",
             headers={
-                "Cache-Control": "no-cache",
+                "Cache-Control": "no-cache, no-transform",
                 "Connection": "keep-alive",
                 "X-Accel-Buffering": "no",
             },
@@ -2514,7 +2514,11 @@ async def sse_stream(
         return StreamingResponse(
             realtime_broker.stream_tenant_events(tenant_id, max_events=max_events, last_event_id=last_event_id),
             media_type="text/event-stream",
-            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+            headers={
+                "Cache-Control": "no-cache, no-transform",
+                "Connection": "keep-alive",
+                "X-Accel-Buffering": "no",
+            },
         )
     except Exception as exc:
         _handle_err(exc)

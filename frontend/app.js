@@ -48,6 +48,13 @@ async function api(url, opts = {}) {
   if (!res.ok) {
     throw new Error(`${res.status}: ${body.detail || res.statusText}`);
   }
+  const method = String(opts.method || "GET").toUpperCase();
+  if (
+    ["POST", "PATCH", "PUT", "DELETE"].includes(method) &&
+    typeof window.notifyOmniSpaceCrossTab === "function"
+  ) {
+    window.notifyOmniSpaceCrossTab(state.tenantId, `API_${method}`, state.selectedSpaceId || null);
+  }
   return body;
 }
 

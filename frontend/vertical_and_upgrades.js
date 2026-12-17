@@ -150,8 +150,95 @@
   }
 
   // ------------------------------------------------------------------
-  // UPGRADE 1: Live Tenant-Isolated SSE Subscription with Exponential Backoff
+  // UPGRADE 1: Live Tenant-Isolated SSE + Native Chrome Cross-Tab Sync
   // ------------------------------------------------------------------
+  const CROSS_TAB_CHANNEL = "omnispace_live_sync_v1";
+  const CROSS_TAB_STORAGE_KEY = "omnispace_live_sync_pulse";
+  const TAB_INSTANCE_ID = `tab-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const seenCrossTabNonces = new Set();
+  let crossTabChannel = null;
+  let sharedRefreshTimer = null;
+  let sharedNeeds3DRefresh = false;
+
+  function scheduleLiveRefresh(needs3D) {
+    if (needs3D) sharedNeeds3DRefresh = true;
+    if (sharedRefreshTimer) clearTimeout(sharedRefreshTimer);
+    sharedRefreshTimer = setTimeout(() => {
+      const run3D = sharedNeeds3DRefresh;
+      sharedNeeds3DRefresh = false;
+      sharedRefreshTimer = null;
+      if (typeof window.refreshOmniSpaceState === "function") {
+        window.refreshOmniSpaceState();
+      }
+      if (run3D && typeof window.refreshOmniSpace3D === "function") {
+        window.refreshOmniSpace3D();
+      }
+    }, 120);
+  }
+
+  function handleCrossTabPulse(msg) {
+    if (!msg || msg.origin === TAB_INSTANCE_ID) return;
+    if (msg.tenant_id && msg.tenant_id !== currentTenant()) return;
+    const nonce = String(msg.nonce || "");
+    if (nonce && seenCrossTabNonces.has(nonce)) return;
+    if (nonce) {
+      seenCrossTabNonces.add(nonce);
+      if (seenCrossTabNonces.size > 300) {
+        const first = seenCrossTabNonces.values().next().value;
+        if (first) seenCrossTabNonces.delete(first);
+      }
+    }
+    scheduleLiveRefresh(true);
+  }
+
+  function notifyOmniSpaceCrossTab(tenantId, eventType, spaceId = null) {
+    const payload = {
+      tenant_id: tenantId || currentTenant(),
+      event_type: eventType || "STATE_UPDATED",
+      space_id: spaceId || null,
+      origin: TAB_INSTANCE_ID,
+      nonce: `${TAB_INSTANCE_ID}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      ts: Date.now(),
+    };
+    seenCrossTabNonces.add(payload.nonce);
+    try {
+      if (crossTabChannel) crossTabChannel.postMessage(payload);
+    } catch {
+      // ignore BroadcastChannel errors
+    }
+    try {
+      localStorage.setItem(CROSS_TAB_STORAGE_KEY, JSON.stringify(payload));
+    } catch {
+      // ignore storage quota/privacy mode errors
+    }
+  }
+  window.notifyOmniSpaceCrossTab = notifyOmniSpaceCrossTab;
+
+  if (typeof BroadcastChannel !== "undefined") {
+    try {
+      crossTabChannel = new BroadcastChannel(CROSS_TAB_CHANNEL);
+      crossTabChannel.onmessage = (ev) => handleCrossTabPulse(ev.data);
+    } catch {
+      crossTabChannel = null;
+    }
+  }
+  window.addEventListener("storage", (ev) => {
+    if (ev.key !== CROSS_TAB_STORAGE_KEY || !ev.newValue) return;
+    try {
+      handleCrossTabPulse(JSON.parse(ev.newValue));
+    } catch {
+      // ignore malformed storage value
+    }
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") {
+      scheduleLiveRefresh(true);
+      if (!sseSource || sseSource.readyState === EventSource.CLOSED) {
+        connectTenantSSE(currentTenant());
+      }
+    }
+  });
+
   function connectTenantSSE(tenantId) {
     if (sseSource && sseTenant === tenantId && sseSource.readyState !== EventSource.CLOSED) {
       return;
@@ -170,23 +257,6 @@
           badge.textContent = "Live SSE: Connected";
           badge.className = "badge AVAILABLE";
         }
-      };
-      let sseRefreshTimer = null;
-      let sseNeeds3DRefresh = false;
-      const scheduleSseRefresh = (needs3D) => {
-        if (needs3D) sseNeeds3DRefresh = true;
-        if (sseRefreshTimer) clearTimeout(sseRefreshTimer);
-        sseRefreshTimer = setTimeout(() => {
-          const run3D = sseNeeds3DRefresh;
-          sseNeeds3DRefresh = false;
-          sseRefreshTimer = null;
-          if (typeof window.refreshOmniSpaceState === "function") {
-            window.refreshOmniSpaceState();
-          }
-          if (run3D && typeof window.refreshOmniSpace3D === "function") {
-            window.refreshOmniSpace3D();
-          }
-        }, 120);
       };
       const SPATIAL_REFRESH_EVENTS = new Set([
         "QR_CHECK_IN", "QR_CLAIM_ADHOC", "EARLY_RELEASE", "QR_ACTION",
@@ -217,7 +287,11 @@
             liveBox.prepend(row);
             while (liveBox.children.length > 20) liveBox.removeChild(liveBox.lastChild);
           }
-          scheduleSseRefresh(SPATIAL_REFRESH_EVENTS.has(parsed.event_type));
+          const isSpatial = SPATIAL_REFRESH_EVENTS.has(parsed.event_type);
+          scheduleLiveRefresh(isSpatial);
+          if (isSpatial) {
+            notifyOmniSpaceCrossTab(tenantId, parsed.event_type, parsed.space_id || null);
+          }
         } catch {
           // ignore parse noise
         }

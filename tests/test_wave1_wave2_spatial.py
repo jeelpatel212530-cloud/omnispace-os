@@ -570,6 +570,158 @@ class TestWave1Wave2Spatial(unittest.TestCase):
             self.assertIn(f'"{ev_name}"', vert_js)
             self.assertIn(f'"{ev_name}"', kiosk_js)
 
+    def test_prompt_faithful_campus_building_area_and_coe_names(self):
+        prompt_one = (
+            "Build a 3-floor Quantum Research Block with 6 labs, a Lotus Botanical Garden, "
+            "North Canteen, and a 450-seat Sunset Open-Air Theatre, plus a CoE for Quantum Photonics"
+        )
+        res1 = self.spatial.generate_campus_from_prompt(
+            "CENTRAL_ADMIN", "horizon-univ", "horizon-univ", prompt_one, auto_publish=False
+        )
+        layout1 = res1["draft_layout"]
+        self.assertEqual(layout1["building"]["name"], "Quantum Research Block")
+        self.assertEqual(len(layout1["rooms"]), 6)
+
+        area_map = {a["area_type"]: a for a in layout1["campus_areas"]}
+        self.assertEqual(area_map["garden"]["name"], "Lotus Botanical Garden")
+        self.assertEqual(area_map["canteen"]["name"], "North Canteen")
+        self.assertEqual(area_map["open_air_theatre"]["name"], "Sunset Open-Air Theatre")
+        self.assertEqual(area_map["open_air_theatre"]["capacity"], 450)
+        self.assertTrue(
+            any("Quantum Photonics" in c["name"] for c in layout1["centers_of_excellence"]),
+            f"Expected Quantum Photonics CoE in {layout1['centers_of_excellence']}",
+        )
+
+        prompt_two = (
+            "Design a 2-floor campus building named Orion Science Tower with 3 seminar halls "
+            "and an Olympic Sports Complex"
+        )
+        res2 = self.spatial.generate_campus_from_prompt(
+            "CENTRAL_ADMIN", "horizon-univ", "horizon-univ", prompt_two, auto_publish=False
+        )
+        layout2 = res2["draft_layout"]
+        self.assertEqual(layout2["building"]["name"], "Orion Science Tower")
+        sports = next((a for a in layout2["campus_areas"] if a["area_type"] == "sports_complex"), None)
+        self.assertIsNotNone(sports)
+        self.assertEqual(sports["name"], "Olympic Sports Complex")
+
+    def test_blueprint_placement_preserved_through_publish_upsert_and_3d_scene(self):
+        bp_v1 = {
+            "building": {
+                "name": "Helios Photonics Center",
+                "floors_count": 2,
+                "origin": {"x": 24.5, "z": -18.0},
+                "address": "North Research Quad",
+            },
+            "rooms": [
+                {
+                    "code": "PH-101",
+                    "name": "Laser Optics Bay",
+                    "type": "wet_lab",
+                    "floor_number": 1,
+                    "capacity": 28,
+                    "rect": {"x": 28, "y": 32, "w": 180, "h": 115},
+                    "wing_preference": "south",
+                    "custom_dimensions": {"w": 12.0, "d": 8.5, "h": 4.2},
+                    "blueprint_box_3d": {"x": 20.5, "y": 2.1, "z": -22.0, "w": 12.0, "h": 4.2, "d": 8.5},
+                    "unit_category": "UTILITY",
+                },
+                {
+                    "code": "PH-102",
+                    "name": "Cryo Sensor Studio",
+                    "type": "computer_lab",
+                    "floor_number": 1,
+                    "capacity": 42,
+                    "rect": {"x": 230, "y": 32, "w": 180, "h": 115},
+                },
+                {
+                    "code": "PH-201",
+                    "name": "Quantum Seminar Suite",
+                    "type": "seminar_hall",
+                    "floor_number": 2,
+                    "capacity": 120,
+                    "rect": {"x": 28, "y": 32, "w": 180, "h": 115},
+                },
+            ],
+            "campus_areas": [
+                {
+                    "name": "Solar Courtyard Amphitheatre",
+                    "area_type": "open_air_theatre",
+                    "capacity": 450,
+                    "coords_3d": {"x": 45.0, "z": 12.0, "w": 22.0, "d": 16.0},
+                }
+            ],
+        }
+        res1 = self.spatial.extract_from_blueprint(
+            actor_role="CENTRAL_ADMIN",
+            actor_tenant_id="horizon-univ",
+            target_tenant_id="horizon-univ",
+            filename="helios_v1.json",
+            blueprint_notes=json.dumps(bp_v1),
+            auto_publish=True,
+        )
+        self.assertTrue(res1["published"])
+
+        ph101 = next(s for s in self.store.spaces.values() if s["tenant_id"] == "horizon-univ" and s["code"] == "PH-101")
+        ph102 = next(s for s in self.store.spaces.values() if s["tenant_id"] == "horizon-univ" and s["code"] == "PH-102")
+        ph201 = next(s for s in self.store.spaces.values() if s["tenant_id"] == "horizon-univ" and s["code"] == "PH-201")
+        self.assertEqual(ph101["rect"], {"x": 28, "y": 32, "w": 180, "h": 115})
+        self.assertFalse(ph101["spacing_check"]["relocated"])
+        self.assertTrue(ph101["spacing_check"]["blueprint_placement_preserved"])
+        self.assertEqual(ph101["wing_preference"], "SOUTH")
+        self.assertEqual(ph101["custom_dimensions"], {"w": 12.0, "d": 8.5, "h": 4.2})
+        self.assertEqual(ph101["unit_category"], "UTILITY")
+        self.assertEqual(ph102["rect"], {"x": 230, "y": 32, "w": 180, "h": 115})
+        self.assertEqual(ph201["rect"], {"x": 28, "y": 32, "w": 180, "h": 115})
+        self.assertFalse(ph201["spacing_check"]["relocated"])
+
+        scene = self.spatial.get_3d_scene("horizon-univ")
+        helios_3d = next(b for b in scene["buildings_3d"] if b["name"] == "Helios Photonics Center")
+        self.assertEqual(helios_3d["origin"], {"x": 24.5, "z": -18.0})
+        fl1 = next(f for f in helios_3d["floors_architecture"] if f["floor_number"] == 1)
+        ph101_3d = next(r for r in fl1["rooms"] if r["code"] == "PH-101")
+        self.assertEqual(ph101_3d["box"], {"x": 20.5, "y": 2.1, "z": -22.0, "w": 12.0, "h": 4.2, "d": 8.5})
+        solar_area = next(a for a in scene["campus_areas_3d"] if a["name"] == "Solar Courtyard Amphitheatre")
+        self.assertEqual(solar_area["coords_3d"]["x"], 45.0)
+        self.assertEqual(solar_area["coords_3d"]["z"], 12.0)
+
+        # Upsert re-publish updates rect and area coords_3d faithfully without relocating
+        bp_v2 = json.loads(json.dumps(bp_v1))
+        bp_v2["rooms"][0]["rect"] = {"x": 40, "y": 44, "w": 180, "h": 115}
+        bp_v2["campus_areas"][0]["coords_3d"] = {"x": 48.0, "z": 15.0, "w": 22.0, "d": 16.0}
+        res2 = self.spatial.extract_from_blueprint(
+            actor_role="CENTRAL_ADMIN",
+            actor_tenant_id="horizon-univ",
+            target_tenant_id="horizon-univ",
+            filename="helios_v2.json",
+            blueprint_notes=json.dumps(bp_v2),
+            auto_publish=True,
+        )
+        self.assertTrue(res2["published"])
+        ph101_up = next(s for s in self.store.spaces.values() if s["tenant_id"] == "horizon-univ" and s["code"] == "PH-101")
+        self.assertEqual(ph101_up["rect"], {"x": 40, "y": 44, "w": 180, "h": 115})
+        self.assertFalse(ph101_up["spacing_check"]["relocated"])
+        scene2 = self.spatial.get_3d_scene("horizon-univ")
+        solar_area2 = next(a for a in scene2["campus_areas_3d"] if a["name"] == "Solar Courtyard Amphitheatre")
+        self.assertEqual(solar_area2["coords_3d"]["x"], 48.0)
+        self.assertEqual(solar_area2["coords_3d"]["z"], 15.0)
+
+    def test_chrome_cross_tab_live_occupancy_sync_and_sse_headers(self):
+        root = Path(__file__).resolve().parents[1]
+        main_py = (root / "backend" / "main.py").read_text(encoding="utf-8")
+        app_js = (root / "frontend" / "app.js").read_text(encoding="utf-8")
+        vert_js = (root / "frontend" / "vertical_and_upgrades.js").read_text(encoding="utf-8")
+        kiosk_js = (root / "frontend" / "kiosk.js").read_text(encoding="utf-8")
+
+        self.assertGreaterEqual(main_py.count('"Cache-Control": "no-cache, no-transform"'), 2)
+        self.assertIn("window.notifyOmniSpaceCrossTab", app_js)
+        for src in (vert_js, kiosk_js):
+            self.assertIn("BroadcastChannel", src)
+            self.assertIn("omnispace_live_sync_v1", src)
+            self.assertIn("omnispace_live_sync_pulse", src)
+            self.assertIn("visibilitychange", src)
+            self.assertIn('"storage"', src)
+
 
 if __name__ == "__main__":
     unittest.main()
