@@ -676,8 +676,8 @@ class TelemetryAndGhostRoomEngine:
                 "booked": True,
                 "event_type": f"QR_{action}",
             })
-            self.store.emit_event(tenant_id, f"QR_{action}", {"space_id": space_id, "room": sp["code"]})
-            return {"room": sp["code"], "action": action, "live_state": "OCCUPIED"}
+            evt = self.store.emit_event(tenant_id, f"QR_{action}", {"space_id": space_id, "room": sp["code"]})
+            return {"room": sp["code"], "space_id": space_id, "action": action, "live_state": "OCCUPIED", "event_id": evt["id"]}
 
         if action == "EARLY_RELEASE":
             self.rbac.check(role, "early_release")
@@ -699,8 +699,8 @@ class TelemetryAndGhostRoomEngine:
                 "reason_code": reason_code,
             }
             self.store.override_events.insert(0, ovr)
-            self.store.emit_event(tenant_id, "EARLY_RELEASE", {"space_id": space_id, "room": sp["code"], "reason": reason_code})
-            return {"room": sp["code"], "action": action, "reason_code": reason_code, "override": ovr}
+            evt = self.store.emit_event(tenant_id, "EARLY_RELEASE", {"space_id": space_id, "room": sp["code"], "reason": reason_code})
+            return {"room": sp["code"], "space_id": space_id, "action": action, "reason_code": reason_code, "override": ovr, "event_id": evt["id"]}
 
         raise ValueError(f"Unsupported QR action: {action}")
 

@@ -20,6 +20,10 @@
   let fetchTimer = null;
   let fetchInFlight = false;
   let fetchPending = false;
+  let fetchSeq = 0;
+  let latestAppliedFetchSeq = 0;
+  let syncInFlight = false;
+  let syncPending = false;
   let lastSelfSyncAt = 0;
 
   let sse = null;
@@ -46,8 +50,7 @@
     return TENANT_WIDE_EVENTS.has(String(eventType || ""));
   }
 
-  function scheduleStatusFetch(delayMs = 150) {
-    if (Date.now() - lastSelfSyncAt < 650) return;
+  function scheduleStatusFetch(delayMs = 100) {
     if (fetchTimer) clearTimeout(fetchTimer);
     fetchTimer = setTimeout(() => {
       fetchTimer = null;
@@ -55,17 +58,19 @@
     }, delayMs);
   }
 
-  function broadcastKioskUpdate(eventType) {
+  function broadcastKioskUpdate(eventType, eventId = null) {
     const nonce = `${KIOSK_TAB_ID}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     const payload = {
       tenant_id: tenantId,
       event_type: eventType || "KIOSK_SYNC",
       space_id: spaceId,
+      event_id: eventId || null,
       origin: KIOSK_TAB_ID,
       nonce,
       ts: Date.now(),
     };
     rememberSyncKey(nonce);
+    if (eventId) rememberSyncKey(`evt:${eventId}`);
     try {
       if (crossTabChannel) crossTabChannel.postMessage(payload);
     } catch {
@@ -84,7 +89,7 @@
     if (msg.nonce && rememberSyncKey(msg.nonce)) return;
     if (msg.event_id && rememberSyncKey(`evt:${msg.event_id}`)) return;
     if (!isRelevantToThisRoom(msg.space_id || null, msg.event_type)) return;
-    scheduleStatusFetch(150);
+    scheduleStatusFetch(100);
   }
 
   if (typeof BroadcastChannel !== "undefined") {
@@ -185,12 +190,19 @@
       return;
     }
     fetchInFlight = true;
+    const reqSeq = ++fetchSeq;
     try {
-      const res = await fetch(`/api/v1/kiosk/${encodeURIComponent(tenantId)}/${encodeURIComponent(spaceId)}/status`);
+      const res = await fetch(
+        `/api/v1/kiosk/${encodeURIComponent(tenantId)}/${encodeURIComponent(spaceId)}/status`,
+        { cache: "no-store" }
+      );
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
-      localStorage.setItem(CACHE_KEY, JSON.stringify(data));
-      renderStatus(data);
+      if (reqSeq >= latestAppliedFetchSeq) {
+        latestAppliedFetchSeq = reqSeq;
+        localStorage.setItem(CACHE_KEY, JSON.stringify(data));
+        renderStatus(data);
+      }
     } catch {
       const cached = localStorage.getItem(CACHE_KEY);
       if (cached) renderStatus(JSON.parse(cached));
@@ -221,8 +233,14 @@
   }
 
   async function syncQueue() {
+    if (syncInFlight) {
+      syncPending = true;
+      return;
+    }
     const q = loadQueue();
     if (!q.length) return;
+    syncInFlight = true;
+    const sentKeys = new Set(q.map((item) => item.idempotency_key));
     try {
       const res = await fetch(`/api/v1/kiosk/${encodeURIComponent(tenantId)}/${encodeURIComponent(spaceId)}/sync`, {
         method: "POST",
@@ -231,17 +249,29 @@
       });
       if (!res.ok) throw new Error(`Sync failed (${res.status})`);
       const out = await res.json();
-      saveQueue([]);
+      const emittedIds = Array.isArray(out.emitted_event_ids) ? out.emitted_event_ids : [];
+      emittedIds.forEach((eid) => rememberSyncKey(`evt:${eid}`));
+      const remaining = loadQueue().filter((item) => !sentKeys.has(item.idempotency_key));
+      saveQueue(remaining);
       showToast(`Synced ${out.processed_count} action(s) (${out.deduplicated_count} deduplicated).`);
       lastSelfSyncAt = Date.now();
       if (fetchTimer) {
         clearTimeout(fetchTimer);
         fetchTimer = null;
       }
-      broadcastKioskUpdate(q[q.length - 1]?.action_type || "KIOSK_SYNC");
+      const lastEventId = emittedIds.length ? emittedIds[emittedIds.length - 1] : null;
+      broadcastKioskUpdate(q[q.length - 1]?.action_type || "KIOSK_SYNC", lastEventId);
       await fetchStatus();
     } catch (err) {
       showToast(`Offline sync deferred (${err.message}). Queue preserved in localStorage.`, true);
+    } finally {
+      syncInFlight = false;
+      if (syncPending || loadQueue().length > 0) {
+        syncPending = false;
+        if (navigator.onLine) {
+          await syncQueue();
+        }
+      }
     }
   }
 
@@ -253,7 +283,7 @@
       if (eventId && rememberSyncKey(`evt:${eventId}`)) return;
       const evSpaceId = parsed.space_id || (parsed.payload && parsed.payload.space_id) || null;
       if (!isRelevantToThisRoom(evSpaceId, parsed.event_type)) return;
-      scheduleStatusFetch(150);
+      scheduleStatusFetch(100);
     } catch {
       // ignore non-JSON SSE keepalives
     }
@@ -273,7 +303,7 @@
       };
       sse.onmessage = handleSseEvent;
       [
-        "QR_CHECK_IN", "QR_CLAIM_ADHOC", "EARLY_RELEASE", "QR_ACTION",
+        "QR_CHECK_IN", "QR_CLAIM_ADHOC", "EARLY_RELEASE", "QR_EARLY_RELEASE", "QR_ACTION",
         "IOT_WEBHOOK", "GHOST_EVALUATION", "GHOST_ROOM_RELEASED",
         "WIFI_SNMP_BATCH_INGESTED", "SCHEDULE_BOOKED", "ROOM_TURNOVER_COMPLETE",
         "WORK_ORDER_CREATED", "WORK_ORDER_RESOLVED", "SLA_ESCALATION_ALERT",

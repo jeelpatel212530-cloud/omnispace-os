@@ -1681,24 +1681,42 @@ class SpatialAIEngine:
                 found.append(cand)
                 matched_spans.append((start, end))
 
-        # 1-2. Explicit "Center of Excellence for/in/on <Topic>" and "CoE for/in/on <Topic>"
+        # Stop before trailing clause starters, building location phrases ("in Solaris Campus"), or sibling campus areas
+        trailing_stop = (
+            r"(?=[,.;\n|]|$"
+            r"|\s+(?:with|having|featuring|containing|including|plus|inside|within)\b"
+            r"|\s+(?:in|at)\s+(?:the\s+)?(?:[A-Za-z0-9&'\-]+\s+){0,3}(?:campus|building|block|tower|wing|annex|pavilion)\b"
+            r"|\s+(?:building|block|tower|wing|annex|pavilion)\b"
+            r"|\s+and\s+(?:a|an|the|\d+|(?:(?!and\b)[A-Za-z0-9&'\-]+\s+){0,3}"
+            r"(?:garden|lawn|canteen|cafeteria|food\s+court|open[-\s]air|amphitheat(?:re|er)|oat|"
+            r"sports?\s+(?:complex|arena)|auditorium|library|plaza|courtyard|parking|hostel|"
+            r"labs?|classrooms?|halls?|rooms?))\b)"
+        )
+
+        # 1-2. Explicit "Center of Excellence for/in/on/: <Topic>" and "CoE for/in/on/: <Topic>"
         for pat in (
-            r"\b((?:Center|Centre)\s+of\s+Excellence\s+(?:for|in|on)\s+[A-Za-z0-9][A-Za-z0-9\s&/\-]{1,48}?)(?=[,.;\n|]|$|\s+(?:with|having|plus|in|at|inside|within|campus|building|block|tower)\b|\s+and\s+(?:a|an|the)\b)",
-            r"\b(CoE\s+(?:for|in|on)\s+[A-Za-z0-9][A-Za-z0-9\s&/\-]{1,48}?)(?=[,.;\n|]|$|\s+(?:with|having|plus|in|at|inside|within|campus|building|block|tower)\b|\s+and\s+(?:a|an|the)\b)",
+            r"\b((?:Center|Centre)\s+of\s+Excellence\s+(?:for|in|on|of)\s+[A-Za-z0-9][A-Za-z0-9\s&/\-']{1,96}?)" + trailing_stop,
+            r"\b(CoE\s+(?:for|in|on|of)\s+[A-Za-z0-9][A-Za-z0-9\s&/\-']{1,96}?)" + trailing_stop,
+            r"\b((?:Center|Centre)\s+of\s+Excellence\s*(?::|-|named|called)\s*[A-Za-z0-9][A-Za-z0-9\s&/\-']{1,96}?)" + trailing_stop,
+            r"\b(CoE\s*(?::|-|named|called)\s*[A-Za-z0-9][A-Za-z0-9\s&/\-']{1,96}?)" + trailing_stop,
         ):
             for m in re.finditer(pat, text, re.IGNORECASE):
                 if not _overlaps_existing(m.start(), m.end()):
                     _add_coe_name(m.group(1), m.start(), m.end())
 
-        # 3-4. Prefix form "<Topic> Center of Excellence" / "<Topic> CoE" (skipping spans already matched above)
+        # 3-4. Prefix form "<Topic> Center of Excellence" / "<Topic> CoE" (preserving '&' and 'and' inside compound names)
         prefix_boundaries = {
-            "a", "an", "the", "and", "or", "with", "plus", "also", "having", "featuring",
+            "a", "an", "the", "or", "with", "plus", "also", "having", "featuring",
             "including", "build", "create", "generate", "design", "add", "make", "of",
             "for", "in", "at", "on", "to", "from", "new", "our", "my", "is", "are",
+            "labs", "lab", "rooms", "room", "halls", "hall", "classrooms", "classroom",
+            "floors", "floor", "storeys", "storey", "stories", "story", "levels", "level",
+            "building", "block", "tower", "wing", "campus", "garden", "canteen", "cafeteria",
+            "theatre", "theater", "oat", "complex", "auditorium", "library", "plaza", "hostel",
         }
         for pat in (
-            r"((?:[A-Za-z0-9][A-Za-z0-9&/\-]*\s+){1,4})((?:Center|Centre)\s+of\s+Excellence)\b",
-            r"((?:[A-Za-z0-9][A-Za-z0-9&/\-]*\s+){1,3})(CoE)\b",
+            r"((?:(?:[A-Za-z0-9][A-Za-z0-9&/\-']*|[&/])\s+){1,7})((?:Center|Centre)\s+of\s+Excellence)\b",
+            r"((?:(?:[A-Za-z0-9][A-Za-z0-9&/\-']*|[&/])\s+){1,7})(CoE)\b",
         ):
             for m in re.finditer(pat, text, re.IGNORECASE):
                 if _overlaps_existing(m.start(2), m.end(2)):
@@ -1707,9 +1725,11 @@ class SpatialAIEngine:
                 cut_idx = -1
                 for i, tok in enumerate(pre_tokens):
                     low_tok = tok.lower().strip(".,:;-")
-                    if low_tok in prefix_boundaries or re.fullmatch(r"\d+(?:-?floors?|-?storeys?|-?stories?|-?levels?)?", low_tok):
+                    if low_tok in prefix_boundaries or re.fullmatch(r"\d+(?:-?floors?|-?storeys?|-?stories?|-?levels?|-?seats?|-?seater)?", low_tok):
                         cut_idx = i
                 kept = pre_tokens[cut_idx + 1:]
+                while kept and kept[0].lower().strip(".,:;-") in ("and", "&", "/", "-", "or"):
+                    kept.pop(0)
                 if not kept:
                     continue
                 cand = " ".join(kept + [m.group(2).strip()])

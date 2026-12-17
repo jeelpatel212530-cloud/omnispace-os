@@ -39,16 +39,17 @@ function toast(msg, isErr = false) {
 }
 
 async function api(url, opts = {}) {
+  const method = String(opts.method || "GET").toUpperCase();
   const res = await fetch(url, {
     credentials: "same-origin",
     headers: { "Content-Type": "application/json" },
+    ...(method === "GET" ? { cache: "no-store" } : {}),
     ...opts,
   });
   const body = await res.json().catch(() => ({}));
   if (!res.ok) {
     throw new Error(`${res.status}: ${body.detail || res.statusText}`);
   }
-  const method = String(opts.method || "GET").toUpperCase();
   if (
     ["POST", "PATCH", "PUT", "DELETE"].includes(method) &&
     typeof window.notifyOmniSpaceCrossTab === "function"
@@ -64,7 +65,8 @@ async function api(url, opts = {}) {
       (body && (body.space_id || (body.booked_event && body.booked_event.space_id) || (body.work_order && body.work_order.space_id))) ||
       reqSpaceId ||
       null;
-    window.notifyOmniSpaceCrossTab(state.tenantId, `API_${method}`, resolvedSpaceId);
+    const resolvedEventId = (body && body.event_id) || null;
+    window.notifyOmniSpaceCrossTab(state.tenantId, `API_${method}`, resolvedSpaceId, resolvedEventId);
   }
   return body;
 }
@@ -169,13 +171,34 @@ window.omnispaceParseFilename = parseFilenameFromDisposition;
 window.omnispaceTriggerBlobDownload = triggerBlobDownload;
 window.omnispaceDownloadFromApi = downloadFromApi;
 
+let refreshStateInFlight = false;
+let refreshStatePending = false;
+let refreshStateSeq = 0;
+let latestAppliedStateSeq = 0;
+
 async function refreshState() {
+  if (refreshStateInFlight) {
+    refreshStatePending = true;
+    return;
+  }
+  refreshStateInFlight = true;
+  const reqSeq = ++refreshStateSeq;
   try {
-    state.data = await api(`/api/v1/state?tenant_id=${encodeURIComponent(state.tenantId)}`);
-    renderAll();
-    await loadOrgDirectory();
+    const nextData = await api(`/api/v1/state?tenant_id=${encodeURIComponent(state.tenantId)}`);
+    if (reqSeq >= latestAppliedStateSeq) {
+      latestAppliedStateSeq = reqSeq;
+      state.data = nextData;
+      renderAll();
+      await loadOrgDirectory();
+    }
   } catch (err) {
     toast(err.message, true);
+  } finally {
+    refreshStateInFlight = false;
+    if (refreshStatePending) {
+      refreshStatePending = false;
+      refreshState();
+    }
   }
 }
 window.refreshOmniSpaceState = refreshState;

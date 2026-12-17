@@ -840,8 +840,83 @@ class TestWave1Wave2Spatial(unittest.TestCase):
             self.assertIn("omnispace_live_sync_pulse", src)
             self.assertIn("visibilitychange", src)
             self.assertIn('"storage"', src)
-        for guard in ("isRelevantToThisRoom", "rememberSyncKey", "scheduleStatusFetch", "lastSelfSyncAt"):
+        for guard in ("isRelevantToThisRoom", "rememberSyncKey", "scheduleStatusFetch", "syncInFlight", "fetchSeq", "no-store"):
             self.assertIn(guard, kiosk_js)
+        self.assertNotIn("Date.now() - lastSelfSyncAt < 650", kiosk_js)
+        self.assertIn("refreshStateSeq", app_js)
+        self.assertIn('cache: "no-store"', app_js)
+        self.assertIn('"QR_EARLY_RELEASE"', kiosk_js)
+        self.assertIn('"QR_EARLY_RELEASE"', vert_js)
+
+    def test_coe_compound_and_long_names_not_truncated(self):
+        cases = [
+            (
+                "Build a 3-floor Quantum Research Block with 6 labs and an AI & Robotics CoE",
+                "AI & Robotics CoE",
+            ),
+            (
+                "Build a 3-floor Quantum Research Block with 6 labs and Quantum Computing and Photonics CoE",
+                "Quantum Computing and Photonics CoE",
+            ),
+            (
+                "Create a Center of Excellence for Artificial Intelligence & Autonomous Robotics in Solaris Campus with 4 labs",
+                "Center of Excellence for Artificial Intelligence & Autonomous Robotics",
+            ),
+            (
+                "Design a 2-floor Innovation Tower with 4 labs and a Center of Excellence for AI in Healthcare",
+                "Center of Excellence for AI in Healthcare",
+            ),
+            (
+                "Build a 3-floor Annex Block with 4 labs, Advanced Bio-Imaging & Nanotech Center of Excellence, and Lotus Botanical Garden",
+                "Advanced Bio-Imaging & Nanotech Center of Excellence",
+            ),
+            (
+                "Build a 2-floor Block B with 3 labs and CoE for Quantum Photonics and Robotics and North Canteen",
+                "CoE for Quantum Photonics and Robotics",
+            ),
+        ]
+        for prompt_text, expected_coe in cases:
+            res = self.spatial.generate_campus_from_prompt(
+                "CENTRAL_ADMIN", "horizon-univ", "horizon-univ", prompt_text, auto_publish=False
+            )
+            coes = res["draft_layout"]["centers_of_excellence"]
+            self.assertGreaterEqual(len(coes), 1, f"Missing CoE for prompt: {prompt_text}")
+            self.assertEqual(coes[0]["name"], expected_coe, f"Prompt: {prompt_text}")
+
+    def test_rapid_release_sync_returns_distinct_event_ids(self):
+        from backend.engines import AssetAndWorkOrderEngine, RBACEnforcer, TelemetryAndGhostRoomEngine
+        from backend.governance import GovernanceEngine
+        from backend.pre_stage6_upgrades import KioskActionEngine, RealtimeEventBroker, SLAEscalationAndShiftEngine
+        from backend.vertical_blueprints import VerticalBlueprintEngine
+
+        rbac = RBACEnforcer(self.store)
+        telemetry = TelemetryAndGhostRoomEngine(self.store, rbac)
+        assets_wo = AssetAndWorkOrderEngine(self.store, rbac)
+        broker = RealtimeEventBroker(self.store)
+        governance = GovernanceEngine(self.store)
+        vertical = VerticalBlueprintEngine(self.store, self.vault, governance)
+        sla = SLAEscalationAndShiftEngine(self.store, broker)
+        kiosk = KioskActionEngine(self.store, telemetry, assets_wo, vertical, sla, broker)
+
+        r1 = telemetry.qr_action("horizon-univ", "CENTRAL_ADMIN", "sp-lh204", "CHECK_IN")
+        r2 = telemetry.qr_action("horizon-univ", "CENTRAL_ADMIN", "sp-lh204", "EARLY_RELEASE", "FINISHED_EARLY")
+        self.assertTrue(r1.get("event_id"))
+        self.assertTrue(r2.get("event_id"))
+        self.assertNotEqual(r1["event_id"], r2["event_id"])
+
+        sync_out = kiosk.sync_offline_queue(
+            "horizon-univ",
+            "sp-lh204",
+            [
+                {"action_type": "QR_CHECK_IN", "idempotency_key": "rapid-1", "client_timestamp": "2026-12-17T10:00:00Z"},
+                {"action_type": "EARLY_RELEASE", "idempotency_key": "rapid-2", "payload": {"reason_code": "FINISHED_EARLY"}, "client_timestamp": "2026-12-17T10:00:01Z"},
+            ],
+        )
+        self.assertEqual(sync_out["processed_count"], 2)
+        self.assertEqual(len(sync_out["emitted_event_ids"]), 2)
+        self.assertEqual(len(set(sync_out["emitted_event_ids"])), 2)
+        status = kiosk.get_kiosk_status("horizon-univ", "sp-lh204")
+        self.assertEqual(status["space"]["live_state"], "AVAILABLE")
 
 
 if __name__ == "__main__":

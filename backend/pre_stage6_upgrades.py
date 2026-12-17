@@ -1118,26 +1118,28 @@ class KioskActionEngine:
             live["ghost_candidate"] = False
             live["state_source"] = "KIOSK_TURNOVER"
             live["last_telemetry_at"] = iso_now()
-            self.broker.emit_structured(
+            evt = self.broker.emit_structured(
                 tenant_id,
                 "ROOM_TURNOVER_COMPLETE",
                 space_id=space_id,
                 payload={"space_id": space_id, "status": "READY"},
             )
-            res = {"space_id": space_id, "turnover_status": "READY"}
+            res = {"space_id": space_id, "turnover_status": "READY", "event_id": evt["id"]}
         else:
             raise ValueError(f"Unsupported kiosk action_type '{action_type}'.")
 
+        emitted_event_id = res.get("event_id") if isinstance(res, dict) else None
         stored = {
             "idempotency_key": ikey,
             "action_type": act,
             "space_id": space_id,
+            "event_id": emitted_event_id,
             "client_timestamp": client_timestamp or iso_now(),
             "synced_at": iso_now(),
             "outcome": res,
         }
         tenant_syncs[ikey] = stored
-        return {"deduplicated": False, "idempotency_key": ikey, "result": copy.deepcopy(stored)}
+        return {"deduplicated": False, "idempotency_key": ikey, "event_id": emitted_event_id, "result": copy.deepcopy(stored)}
 
     def sync_offline_queue(
         self,
@@ -1150,6 +1152,7 @@ class KioskActionEngine:
         results = []
         processed = 0
         deduplicated = 0
+        emitted_event_ids: List[str] = []
         for item in ordered:
             r = self.execute_kiosk_action(
                 tenant_id=tenant_id,
@@ -1163,11 +1166,15 @@ class KioskActionEngine:
                 deduplicated += 1
             else:
                 processed += 1
+            eid = r.get("event_id") or (r.get("result") or {}).get("event_id")
+            if eid:
+                emitted_event_ids.append(str(eid))
             results.append(r)
         return {
             "tenant_id": tenant_id,
             "space_id": space_id,
             "processed_count": processed,
             "deduplicated_count": deduplicated,
+            "emitted_event_ids": emitted_event_ids,
             "results": results,
         }
