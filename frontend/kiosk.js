@@ -140,7 +140,12 @@
         }
       };
       sse.onmessage = () => fetchStatus();
-      ["QR_ACTION", "ROOM_TURNOVER_COMPLETE", "WORK_ORDER_CREATED", "WORK_ORDER_RESOLVED", "SLA_ESCALATION_ALERT"].forEach((ev) => {
+      [
+        "QR_CHECK_IN", "QR_CLAIM_ADHOC", "EARLY_RELEASE", "QR_ACTION",
+        "IOT_WEBHOOK", "GHOST_EVALUATION", "GHOST_ROOM_RELEASED",
+        "WIFI_SNMP_BATCH_INGESTED", "SCHEDULE_BOOKED", "ROOM_TURNOVER_COMPLETE",
+        "WORK_ORDER_CREATED", "WORK_ORDER_RESOLVED", "SLA_ESCALATION_ALERT",
+      ].forEach((ev) => {
         sse.addEventListener(ev, () => fetchStatus());
       });
       sse.onerror = () => {

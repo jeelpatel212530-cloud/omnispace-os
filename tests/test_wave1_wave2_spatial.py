@@ -468,6 +468,108 @@ class TestWave1Wave2Spatial(unittest.TestCase):
         self.assertIn('showBox("s5Tier3Output", {', js_src)
         self.assertIn("verified_training_pairs_count: pairsCount", js_src)
 
+    def test_prompt_six_labs_and_explicit_theatre_capacity_450(self):
+        prompts = [
+            "Build a 3-floor Quantum Research Block with 6 labs and a 450-seat open-air theatre",
+            "Build a 2-floor Innovation Wing with six labs and an open-air theatre (450 seats)",
+        ]
+        for prompt_text in prompts:
+            res = self.spatial.generate_campus_from_prompt(
+                "CENTRAL_ADMIN", "horizon-univ", "horizon-univ", prompt_text, auto_publish=False
+            )
+            layout = res["draft_layout"]
+            self.assertEqual(len(layout["rooms"]), 6, f"Expected 6 labs for prompt: {prompt_text}")
+            oat = next((a for a in layout["campus_areas"] if a["area_type"] == "open_air_theatre"), None)
+            self.assertIsNotNone(oat, f"Expected open_air_theatre for prompt: {prompt_text}")
+            self.assertEqual(oat["capacity"], 450, f"Expected capacity 450, got {oat['capacity']}")
+
+    def test_json_blueprint_extraction_preserves_exact_rooms_capacities_and_disciplines(self):
+        bp_payload = {
+            "building": {"name": "Helios Photonics Center", "floors_count": 3},
+            "rooms": [
+                {"code": "PH-101", "name": "Laser Optics Bay", "type": "wet_lab", "floor_number": 1, "capacity": 28},
+                {"code": "PH-204", "name": "Cryo Sensor Studio", "type": "computer_lab", "floor_number": 2, "capacity": 42},
+                {"code": "PH-301", "name": "Keynote Seminar Suite", "type": "seminar_hall", "floor_number": 3, "capacity": 135},
+            ],
+            "disciplines": [
+                {"name": "Quantum Photonics", "code": "QPH"},
+                {"name": "Cryogenic Systems", "code": "CRYO"},
+            ],
+            "campus_areas": [
+                {"name": "Solar Courtyard Amphitheatre", "area_type": "open_air_theatre", "capacity": 450},
+            ],
+        }
+        raw_json = json.dumps(bp_payload)
+        b64_json = base64.b64encode(raw_json.encode("utf-8")).decode("ascii")
+
+        for mode_label, notes, b64 in (
+            ("base64_file", "", b64_json),
+            ("raw_notes", raw_json, ""),
+        ):
+            res = self.spatial.extract_from_blueprint(
+                actor_role="CENTRAL_ADMIN",
+                actor_tenant_id="horizon-univ",
+                target_tenant_id="horizon-univ",
+                filename="helios_blueprint.json",
+                blueprint_notes=notes,
+                blueprint_base64=b64,
+                auto_publish=False,
+            )
+            self.assertEqual(res["provider_used"], "BLUEPRINT_JSON_DIRECT_PARSER", mode_label)
+            layout = res["draft_layout"]
+            self.assertEqual(layout["building"]["name"], "Helios Photonics Center")
+            self.assertEqual(layout["building"]["floors_count"], 3)
+            self.assertEqual([r["code"] for r in layout["rooms"]], ["PH-101", "PH-204", "PH-301"])
+            self.assertEqual([r["name"] for r in layout["rooms"]], ["Laser Optics Bay", "Cryo Sensor Studio", "Keynote Seminar Suite"])
+            self.assertEqual([r["capacity"] for r in layout["rooms"]], [28, 42, 135])
+            self.assertEqual([r["floor_number"] for r in layout["rooms"]], [1, 2, 3])
+            self.assertEqual(
+                [(d["name"], d["code"]) for d in layout["disciplines"]],
+                [("Quantum Photonics", "QPH"), ("Cryogenic Systems", "CRYO")],
+            )
+            self.assertEqual(layout["campus_areas"][0]["capacity"], 450)
+
+    def test_3d_scene_preserves_real_floor_numbers_for_floor2_only_building(self):
+        scene = self.spatial.get_3d_scene("horizon-univ")
+        self.assertEqual(scene["available_floors"], [1, 2])
+        east = next(b for b in scene["buildings_3d"] if b["building_id"] == "bldg-east")
+        west = next(b for b in scene["buildings_3d"] if b["building_id"] == "bldg-west")
+        self.assertEqual(east["floor_numbers"], [2])
+        self.assertEqual(west["floor_numbers"], [1])
+
+        east_fl = east["floors_architecture"][0]
+        self.assertEqual(east_fl["floor_number"], 2)
+        self.assertEqual(east_fl["floor_name"], "Floor 2")
+        self.assertEqual(east_fl["washrooms"][0]["code"], "WC-M2")
+        self.assertEqual(east_fl["vertical_core"][0]["code"], "ELV-2")
+        self.assertTrue(all(r["floor_number"] == 2 for r in east_fl["rooms"]))
+
+        ws_js = (Path(__file__).resolve().parents[1] / "frontend" / "workspace_spatial.js").read_text(encoding="utf-8")
+        self.assertIn("scene.available_floors", ws_js)
+        self.assertIn("s5AvailableFloors", ws_js)
+
+    def test_sse_live_occupancy_event_name_alignment_across_backend_and_frontend(self):
+        from backend.engines import RBACEnforcer, TelemetryAndGhostRoomEngine
+
+        rbac = RBACEnforcer(self.store)
+        telemetry = TelemetryAndGhostRoomEngine(self.store, rbac)
+        telemetry.qr_action("horizon-univ", "CENTRAL_ADMIN", "sp-lh204", "CHECK_IN")
+        telemetry.qr_action("horizon-univ", "CENTRAL_ADMIN", "sp-lh204", "EARLY_RELEASE", "FINISHED_EARLY")
+
+        emitted_types = [e["event_type"] for e in self.store.event_feed if e.get("tenant_id") == "horizon-univ"]
+        self.assertIn("QR_CHECK_IN", emitted_types)
+        self.assertIn("EARLY_RELEASE", emitted_types)
+
+        root = Path(__file__).resolve().parents[1]
+        app_js = (root / "frontend" / "app.js").read_text(encoding="utf-8")
+        vert_js = (root / "frontend" / "vertical_and_upgrades.js").read_text(encoding="utf-8")
+        kiosk_js = (root / "frontend" / "kiosk.js").read_text(encoding="utf-8")
+
+        self.assertIn("window.refreshOmniSpaceState = refreshState;", app_js)
+        for ev_name in ("QR_CHECK_IN", "EARLY_RELEASE", "IOT_WEBHOOK", "GHOST_EVALUATION"):
+            self.assertIn(f'"{ev_name}"', vert_js)
+            self.assertIn(f'"{ev_name}"', kiosk_js)
+
 
 if __name__ == "__main__":
     unittest.main()

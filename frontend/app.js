@@ -160,6 +160,7 @@ async function refreshState() {
     toast(err.message, true);
   }
 }
+window.refreshOmniSpaceState = refreshState;
 
 function escapeSvg(val) {
   return String(val ?? "")

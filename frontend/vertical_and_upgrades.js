@@ -171,6 +171,31 @@
           badge.className = "badge AVAILABLE";
         }
       };
+      let sseRefreshTimer = null;
+      let sseNeeds3DRefresh = false;
+      const scheduleSseRefresh = (needs3D) => {
+        if (needs3D) sseNeeds3DRefresh = true;
+        if (sseRefreshTimer) clearTimeout(sseRefreshTimer);
+        sseRefreshTimer = setTimeout(() => {
+          const run3D = sseNeeds3DRefresh;
+          sseNeeds3DRefresh = false;
+          sseRefreshTimer = null;
+          if (typeof window.refreshOmniSpaceState === "function") {
+            window.refreshOmniSpaceState();
+          }
+          if (run3D && typeof window.refreshOmniSpace3D === "function") {
+            window.refreshOmniSpace3D();
+          }
+        }, 120);
+      };
+      const SPATIAL_REFRESH_EVENTS = new Set([
+        "QR_CHECK_IN", "QR_CLAIM_ADHOC", "EARLY_RELEASE", "QR_ACTION",
+        "IOT_WEBHOOK", "GHOST_EVALUATION", "GHOST_ROOM_RELEASED",
+        "WIFI_SNMP_BATCH_INGESTED", "SCHEDULE_BOOKED", "HIERARCHY_CASCADE",
+        "GRID_SPACE_PUBLISHED", "SPATIAL_LAYOUT_PUBLISHED",
+        "ARCHITECTURAL_UNIT_ADDED", "WORK_ORDER_CREATED",
+        "WORK_ORDER_RESOLVED", "ROOM_TURNOVER_COMPLETE", "BMS_THROTTLE_EXECUTED",
+      ]);
       const seenSseIds = window.__omnispaceSeenSseIds || (window.__omnispaceSeenSseIds = new Set());
       const onLiveEvt = (ev) => {
         try {
@@ -192,25 +217,23 @@
             liveBox.prepend(row);
             while (liveBox.children.length > 20) liveBox.removeChild(liveBox.lastChild);
           }
-          if (typeof window.refreshOmniSpaceState === "function") {
-            window.refreshOmniSpaceState();
-          }
-          if (
-            typeof window.refreshOmniSpace3D === "function" &&
-            ["QR_ACTION", "GHOST_ROOM_RELEASED", "ROOM_TURNOVER_COMPLETE"].includes(parsed.event_type)
-          ) {
-            window.refreshOmniSpace3D();
-          }
+          scheduleSseRefresh(SPATIAL_REFRESH_EVENTS.has(parsed.event_type));
         } catch {
           // ignore parse noise
         }
       };
       sseSource.onmessage = onLiveEvt;
       [
-        "QR_ACTION", "GHOST_ROOM_RELEASED", "GATEPASS_CREATED", "GATEPASS_APPROVED",
-        "GATEPASS_REVOKED", "GATEPASS_EXPIRED", "GATEPASS_SCANNED", "GATE_CAPACITY_ALERT",
-        "PARKING_CAPACITY_ALERT", "SLA_ESCALATION_ALERT", "SUSTAINABILITY_SAVINGS_LOGGED",
-        "VERTICAL_PROFILE_UPDATED", "ROOM_TURNOVER_COMPLETE", "WORK_ORDER_CREATED",
+        "QR_CHECK_IN", "QR_CLAIM_ADHOC", "EARLY_RELEASE", "QR_ACTION",
+        "IOT_WEBHOOK", "GHOST_EVALUATION", "GHOST_ROOM_RELEASED",
+        "WIFI_SNMP_BATCH_INGESTED", "SCHEDULE_BOOKED", "HIERARCHY_CASCADE",
+        "GRID_SPACE_PUBLISHED", "SPATIAL_LAYOUT_PUBLISHED",
+        "ARCHITECTURAL_UNIT_ADDED", "WORK_ORDER_CREATED",
+        "WORK_ORDER_RESOLVED", "ROOM_TURNOVER_COMPLETE", "BMS_THROTTLE_EXECUTED",
+        "GATEPASS_CREATED", "GATEPASS_APPROVED", "GATEPASS_REVOKED",
+        "GATEPASS_EXPIRED", "GATEPASS_SCANNED", "GATE_CAPACITY_ALERT",
+        "PARKING_CAPACITY_ALERT", "SLA_ESCALATION_ALERT",
+        "SUSTAINABILITY_SAVINGS_LOGGED", "VERTICAL_PROFILE_UPDATED",
       ].forEach((evName) => sseSource.addEventListener(evName, onLiveEvt));
 
       sseSource.onerror = () => {

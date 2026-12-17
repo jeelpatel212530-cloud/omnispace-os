@@ -195,6 +195,20 @@ def _infer_furniture_type(space_type: str, vertical_id: str) -> str:
     return "desk_rows"
 
 
+def _resolve_floor_level(fl: Dict[str, Any], fallback: int = 1) -> int:
+    """Resolve the real architectural floor number from explicit level or floor name."""
+    raw_level = fl.get("level")
+    if raw_level is not None and str(raw_level).strip() != "":
+        try:
+            return max(1, int(raw_level))
+        except (TypeError, ValueError):
+            pass
+    m = re.search(r"(\d+)", str(fl.get("name", "")))
+    if m:
+        return max(1, int(m.group(1)))
+    return max(1, int(fallback))
+
+
 def _scrub_training_pii(text: str) -> str:
     """Strip emails, phone numbers, and personal names before logging training pairs."""
     cleaned = re.sub(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", "[EMAIL]", text)
@@ -710,6 +724,7 @@ class SpatialAIEngine:
         areas = [copy.deepcopy(a) for a in self.store.campus_areas.values() if a["tenant_id"] == tenant_id]
 
         bldg_scenes = []
+        all_floor_numbers: set[int] = set()
         floor_height = 4.2
         bldg_w = 18.0
         bldg_d = 12.6
@@ -721,7 +736,7 @@ class SpatialAIEngine:
         for idx, b in enumerate(buildings):
             b_floors = sorted(
                 [f for f in floors if f["building_id"] == b["building_id"]],
-                key=lambda fl: int(fl.get("level", 1)),
+                key=lambda fl: _resolve_floor_level(fl, 1),
             )
             if not b_floors:
                 b_floors = [{"floor_id": f"flr-v-{idx}-1", "name": "Floor 1", "level": 1}]
@@ -734,6 +749,9 @@ class SpatialAIEngine:
             total_washrooms = 0
 
             for flr_idx, fl in enumerate(b_floors):
+                fl_num = _resolve_floor_level(fl, flr_idx + 1)
+                all_floor_numbers.add(fl_num)
+                fl_name = fl.get("name") or f"Floor {fl_num}"
                 y_base = round(flr_idx * floor_height, 2)
                 fl_spaces = [s for s in b_spaces if s.get("floor_id") == fl["floor_id"]]
                 if not fl_spaces and flr_idx == 0 and b_spaces:
@@ -768,7 +786,6 @@ class SpatialAIEngine:
                 else:
                     presets = v_arch["floor_room_presets"]
                     for p_idx, preset in enumerate(presets):
-                        fl_num = flr_idx + 1
                         ucat = _infer_unit_category(preset["type"])
                         floor_room_specs.append({
                             "space_id": f"arch-{b['building_id'][-5:]}-f{fl_num}-{p_idx + 1}",
@@ -827,7 +844,8 @@ class SpatialAIEngine:
                             "live_state": rspec["live_state"],
                             "color_hex": rspec["color_hex"],
                             "floor_index": flr_idx,
-                            "floor_name": fl.get("name", f"Floor {flr_idx + 1}"),
+                            "floor_number": fl_num,
+                            "floor_name": fl_name,
                             "bms_exclusion_zone": rspec["bms_exclusion_zone"],
                             "wing": wing_name,
                             "door_side": door_side,
@@ -848,7 +866,6 @@ class SpatialAIEngine:
                 # Dedicated Washroom Plumbing Core (East End of every floor for all building types)
                 wc_x = bx + (bldg_w / 2.0) - (wc_w / 2.0) - 0.2
                 wc_spec = v_arch["washroom_spec"]
-                fl_num = flr_idx + 1
                 washrooms = [
                     {
                         "washroom_id": f"wc-{b['building_id'][-5:]}-f{fl_num}-m",
@@ -856,7 +873,8 @@ class SpatialAIEngine:
                         "name": f"Men's Washroom (F{fl_num})",
                         "gender_type": "MEN",
                         "floor_index": flr_idx,
-                        "floor_name": fl.get("name", f"Floor {fl_num}"),
+                        "floor_number": fl_num,
+                        "floor_name": fl_name,
                         "fixtures": f"{wc_spec['men_stalls']} stalls • {wc_spec['sinks_each']} basins • vent core",
                         "color_hex": "#06B6D4",
                         "door_side": "WEST",
@@ -875,7 +893,8 @@ class SpatialAIEngine:
                         "name": f"Women's Washroom (F{fl_num})",
                         "gender_type": "WOMEN",
                         "floor_index": flr_idx,
-                        "floor_name": fl.get("name", f"Floor {fl_num}"),
+                        "floor_number": fl_num,
+                        "floor_name": fl_name,
                         "fixtures": f"{wc_spec['women_stalls']} stalls • {wc_spec['sinks_each']} basins • vent core",
                         "color_hex": "#14B8A6",
                         "door_side": "WEST",
@@ -894,7 +913,8 @@ class SpatialAIEngine:
                         "name": f"Accessible / Unisex WC (F{fl_num})",
                         "gender_type": "ACCESSIBLE",
                         "floor_index": flr_idx,
-                        "floor_name": fl.get("name", f"Floor {fl_num}"),
+                        "floor_number": fl_num,
+                        "floor_name": fl_name,
                         "fixtures": f"{wc_spec['accessible_stalls']} ADA cabin • grab rails • emergency pull-cord",
                         "color_hex": "#0284C7",
                         "door_side": "WEST",
@@ -956,7 +976,8 @@ class SpatialAIEngine:
                         "utility_type": "electrical_room",
                         "furniture_type": "electrical_panel",
                         "floor_index": flr_idx,
-                        "floor_name": fl.get("name", f"Floor {fl_num}"),
+                        "floor_number": fl_num,
+                        "floor_name": fl_name,
                         "spec": "LT/HT switchgear • BMS sub-meter • UPS backup bus • Fire-rated door",
                         "color_hex": "#7C3AED",
                         "bms_exclusion_zone": True,
@@ -977,7 +998,8 @@ class SpatialAIEngine:
                         "utility_type": "storage_room",
                         "furniture_type": "storage_racks",
                         "floor_index": flr_idx,
-                        "floor_name": fl.get("name", f"Floor {fl_num}"),
+                        "floor_number": fl_num,
+                        "floor_name": fl_name,
                         "spec": "Heavy-duty shelving • Janitorial & spare inventory • Access-controlled",
                         "color_hex": "#D97706",
                         "bms_exclusion_zone": False,
@@ -996,7 +1018,8 @@ class SpatialAIEngine:
                 corridor_x = round(bx + (core_w - wc_w) / 2.0, 2)
                 floors_architecture.append({
                     "floor_index": flr_idx,
-                    "floor_name": fl.get("name", f"Floor {fl_num}"),
+                    "floor_number": fl_num,
+                    "floor_name": fl_name,
                     "y_base": y_base,
                     "is_refuge_floor": vertical_id == "high_rise" and flr_idx == len(b_floors) - 1,
                     "slab_box": {"x": bx, "y": y_base, "z": bz, "w": bldg_w, "h": 0.32, "d": bldg_d},
@@ -1038,6 +1061,7 @@ class SpatialAIEngine:
                     {"id": "elv-pit", "code": "ELV-PIT", "label": "Elevator Pit & Core Shaft", "x": west_core_x, "z": round(bz - 3.6, 2), "color": "#94A3B8"},
                 ],
                 "floor_count": max(1, len(b_floors)),
+                "floor_numbers": sorted({fa["floor_number"] for fa in floors_architecture}),
                 "washrooms_count": total_washrooms,
                 "rooms": rooms_3d,
                 "floors_architecture": floors_architecture,
@@ -1077,6 +1101,7 @@ class SpatialAIEngine:
             "tenant_id": tenant_id,
             "vertical_id": vertical_id,
             "vertical_architecture_label": v_arch["label"],
+            "available_floors": sorted(all_floor_numbers) if all_floor_numbers else [1],
             "buildings_3d": bldg_scenes,
             "campus_areas_3d": areas,
             "disciplines_count": sum(1 for d in self.store.disciplines.values() if d["tenant_id"] == tenant_id),
@@ -1133,6 +1158,218 @@ class SpatialAIEngine:
         if "lab" in low or "studio" in low or "workshop" in low:
             return "computer_lab", 50, False
         return "classroom", 60, False
+
+    @staticmethod
+    def _extract_area_capacity(text_lower: str, kw: str, default_cap: int) -> int:
+        """Extract explicit seat/person capacity near a campus area keyword (e.g. '450-seat open-air theatre' or 'open-air theatre (450 seats)')."""
+        pre_match = re.search(
+            r"(\d{1,5})\s*[-]?\s*(?:seat|seater|person|people|cap|capacity)?\s+" + re.escape(kw),
+            text_lower,
+        )
+        if pre_match:
+            return max(1, int(pre_match.group(1)))
+        post_match = re.search(
+            re.escape(kw)
+            + r"(?:\s+(?:theatre|theater|complex|hall|arena|center|centre|lawn|garden|\(oat\)))*"
+            + r"\s*(?:\(\s*(\d{1,5})\s*(?:seats?|seater|cap|capacity|people)?\s*\)|"
+            + r"(?:with|of|for|:|-)\s*(?:capacity\s*(?:of\s*)?)?(\d{1,5})\s*(?:seats?|seater|cap|capacity|people)?\b|"
+            + r"capacity\s*(?:of\s*)?(\d{1,5})\b)",
+            text_lower,
+        )
+        if post_match:
+            val = post_match.group(1) or post_match.group(2) or post_match.group(3)
+            if val:
+                return max(1, int(val))
+        return default_cap
+
+    @staticmethod
+    def _try_parse_json_blueprint(
+        blueprint_base64: str,
+        blueprint_notes: str,
+        filename: str = "",
+    ) -> Optional[Dict[str, Any]]:
+        """Directly parse structured JSON blueprints (base64 or raw text) without altering room names, capacities, or disciplines."""
+        import base64 as _b64
+
+        candidates: List[str] = []
+        raw_b64 = (blueprint_base64 or "").strip()
+        if raw_b64:
+            if raw_b64.startswith("{"):
+                candidates.append(raw_b64)
+            else:
+                payload_b64 = raw_b64.split(",", 1)[1] if ";base64," in raw_b64[:80] else raw_b64
+                try:
+                    decoded = _b64.b64decode(payload_b64, validate=False).decode("utf-8", errors="strict").strip()
+                    if decoded.startswith("{"):
+                        candidates.append(decoded)
+                except Exception:
+                    pass
+        raw_notes = (blueprint_notes or "").strip()
+        if raw_notes.startswith("{"):
+            candidates.append(raw_notes)
+
+        parsed: Optional[Dict[str, Any]] = None
+        for cand in candidates:
+            try:
+                obj = json.loads(cand)
+                if isinstance(obj, dict) and any(
+                    k in obj for k in ("rooms", "spaces", "building", "buildings", "floors", "disciplines", "campus_areas")
+                ):
+                    parsed = obj
+                    break
+            except Exception:
+                continue
+        if parsed is None:
+            return None
+
+        b_raw = parsed.get("building")
+        b_list = parsed.get("buildings") if isinstance(parsed.get("buildings"), list) else []
+        first_b = b_list[0] if b_list and isinstance(b_list[0], dict) else {}
+        if isinstance(b_raw, dict) and str(b_raw.get("name", "")).strip():
+            building_name = str(b_raw["name"]).strip()
+        elif isinstance(b_raw, str) and b_raw.strip():
+            building_name = b_raw.strip()
+        elif str(parsed.get("building_name", "")).strip():
+            building_name = str(parsed["building_name"]).strip()
+        elif str(first_b.get("name", "")).strip():
+            building_name = str(first_b["name"]).strip()
+        elif filename.strip():
+            stem = re.sub(r"\.json$", "", filename.strip(), flags=re.IGNORECASE)
+            building_name = stem.replace("_", " ").replace("-", " ").strip() or "Uploaded Blueprint Building"
+        else:
+            building_name = "Uploaded Blueprint Building"
+
+        raw_rooms: List[tuple[Dict[str, Any], Optional[int]]] = []
+        top_rooms = parsed.get("rooms") if isinstance(parsed.get("rooms"), list) else parsed.get("spaces")
+        if isinstance(top_rooms, list):
+            for r in top_rooms:
+                if isinstance(r, dict):
+                    raw_rooms.append((r, None))
+
+        floors_list = parsed.get("floors") if isinstance(parsed.get("floors"), list) else first_b.get("floors")
+        if isinstance(floors_list, list):
+            for f_idx, fl in enumerate(floors_list):
+                if not isinstance(fl, dict):
+                    continue
+                fl_num = _resolve_floor_level(
+                    {"level": fl.get("floor_number", fl.get("floor", fl.get("level"))), "name": fl.get("name", "")},
+                    f_idx + 1,
+                )
+                fl_rooms = fl.get("rooms") if isinstance(fl.get("rooms"), list) else fl.get("spaces")
+                if isinstance(fl_rooms, list):
+                    for r in fl_rooms:
+                        if isinstance(r, dict):
+                            raw_rooms.append((r, fl_num))
+
+        if not raw_rooms and isinstance(first_b.get("rooms") or first_b.get("spaces"), list):
+            for r in (first_b.get("rooms") or first_b.get("spaces") or []):
+                if isinstance(r, dict):
+                    raw_rooms.append((r, None))
+
+        normalized_rooms: List[Dict[str, Any]] = []
+        max_room_floor = 1
+        for idx, (r, inherited_fl) in enumerate(raw_rooms):
+            raw_code = str(r.get("code") or f"RM-{idx + 101}").strip()
+            raw_name = str(r.get("name") or raw_code).strip()
+            inferred_type, default_cap, default_bms = SpatialAIEngine._infer_room_type_from_label(f"{raw_code} {raw_name}")
+            raw_type = str(r.get("type") or r.get("space_type") or inferred_type).strip().lower()
+            raw_fl = r.get("floor_number", r.get("floor", r.get("level", inherited_fl)))
+            try:
+                fl_num = max(1, int(raw_fl)) if raw_fl is not None and str(raw_fl).strip() != "" else 1
+            except (TypeError, ValueError):
+                fl_num = inherited_fl or 1
+            max_room_floor = max(max_room_floor, fl_num)
+            raw_cap = r.get("capacity")
+            try:
+                cap = max(1, int(raw_cap)) if raw_cap is not None and str(raw_cap).strip() != "" else default_cap
+            except (TypeError, ValueError):
+                cap = default_cap
+            bms_excl = bool(r.get("bms_exclusion_zone", default_bms))
+            has_proj = bool(r.get("has_projector", raw_type not in ("wet_lab", "server_room", "icu", "operating_theatre")))
+            exam_grade = bool(r.get("exam_grade", raw_type in ("lecture_hall", "seminar_hall", "classroom")))
+            rect = r.get("rect") if isinstance(r.get("rect"), dict) else {
+                "x": 35 + (idx % 3) * 260,
+                "y": 35 + (idx // 3) * 180,
+                "w": 220,
+                "h": 145,
+            }
+            normalized_rooms.append({
+                "code": raw_code,
+                "name": raw_name,
+                "type": raw_type,
+                "floor_number": fl_num,
+                "capacity": cap,
+                "bms_exclusion_zone": bms_excl,
+                "has_projector": has_proj,
+                "exam_grade": exam_grade,
+                "rect": rect,
+            })
+
+        explicit_fc = None
+        for cand_fc in (
+            b_raw.get("floors_count") if isinstance(b_raw, dict) else None,
+            b_raw.get("floor_count") if isinstance(b_raw, dict) else None,
+            parsed.get("floors_count"),
+            parsed.get("floor_count"),
+            first_b.get("floors_count"),
+            len(floors_list) if isinstance(floors_list, list) and floors_list else None,
+        ):
+            if cand_fc is not None:
+                try:
+                    explicit_fc = int(cand_fc)
+                    break
+                except (TypeError, ValueError):
+                    pass
+        floors_count = max(1, min(max(explicit_fc or 1, max_room_floor), 12))
+
+        disciplines: List[Dict[str, str]] = []
+        for d in (parsed.get("disciplines") or []):
+            if isinstance(d, dict):
+                dname = str(d.get("name") or "").strip()
+                if not dname:
+                    continue
+                dcode = str(d.get("code") or "").strip().upper()
+                if not dcode:
+                    dcode = "".join(w[0] for w in re.findall(r"[A-Za-z]+", dname)[:4]).upper()[:6] or "DISC"
+                disciplines.append({"name": dname, "code": dcode})
+            elif isinstance(d, str) and d.strip():
+                dname = d.strip()
+                dcode = "".join(w[0] for w in re.findall(r"[A-Za-z]+", dname)[:4]).upper()[:6] or "DISC"
+                disciplines.append({"name": dname, "code": dcode})
+
+        coes: List[Dict[str, Any]] = []
+        for c in (parsed.get("centers_of_excellence") or parsed.get("coes") or []):
+            if isinstance(c, dict) and str(c.get("name") or "").strip():
+                coes.append({
+                    "name": str(c["name"]).strip(),
+                    "focus_areas": list(c.get("focus_areas") or []),
+                    "capacity": max(1, int(c.get("capacity", 50))),
+                })
+            elif isinstance(c, str) and c.strip():
+                coes.append({"name": c.strip(), "focus_areas": [], "capacity": 50})
+
+        campus_areas: List[Dict[str, Any]] = []
+        for a in (parsed.get("campus_areas") or parsed.get("areas") or []):
+            if isinstance(a, dict) and str(a.get("name") or "").strip():
+                atype = str(a.get("area_type") or a.get("type") or "garden").strip().lower()
+                try:
+                    acap = max(1, int(a.get("capacity", 100)))
+                except (TypeError, ValueError):
+                    acap = 100
+                campus_areas.append({
+                    "name": str(a["name"]).strip(),
+                    "area_type": atype,
+                    "capacity": acap,
+                })
+
+        return {
+            "schema_version": "omnispace-campus-v5",
+            "building": {"name": building_name, "floors_count": floors_count},
+            "rooms": normalized_rooms,
+            "disciplines": disciplines,
+            "centers_of_excellence": coes,
+            "campus_areas": campus_areas,
+        }
 
     def _parse_layout_deterministic(self, instruction: str, source_name: str = "", raw_blueprint_text: str = "") -> Dict[str, Any]:
         """High-fidelity deterministic spatial parser preserving exact counts, names, capacities, blueprint labels, and disciplines."""
@@ -1346,7 +1583,8 @@ class SpatialAIEngine:
         for kw, atype, aname, acap in area_keywords:
             if kw in text_lower and atype not in seen_types:
                 seen_types.add(atype)
-                campus_areas.append({"name": aname, "area_type": atype, "capacity": acap})
+                resolved_cap = self._extract_area_capacity(text_lower, kw, acap)
+                campus_areas.append({"name": aname, "area_type": atype, "capacity": resolved_cap})
 
         return {
             "schema_version": "omnispace-campus-v5",
@@ -1581,27 +1819,40 @@ class SpatialAIEngine:
         if not filename.strip() and not blueprint_notes.strip() and not blueprint_base64.strip():
             raise ValueError("Upload a blueprint file or provide blueprint notes/SVG content.")
 
-        raw_blueprint_text = ""
-        if blueprint_base64.strip():
-            if "<svg" in blueprint_base64.lower() or "<text" in blueprint_base64.lower():
-                raw_blueprint_text = blueprint_base64
-            else:
-                try:
-                    import base64
-                    decoded = base64.b64decode(blueprint_base64.strip(), validate=False).decode("utf-8", errors="ignore")
-                    if "<svg" in decoded.lower() or "<text" in decoded.lower():
-                        raw_blueprint_text = decoded
-                except Exception:
-                    pass
-
         combined_hint = f"{filename} {blueprint_notes}".strip()
-        inf = self._run_spatial_inference(
-            blueprint_notes.strip() or combined_hint,
-            fallback_provider="BLUEPRINT_STRUCTURED_EXTRACTOR",
-            source_name=filename,
-            blueprint_b64=blueprint_base64 or None,
-            raw_blueprint_text=raw_blueprint_text,
-        )
+        direct_json_layout = self._try_parse_json_blueprint(blueprint_base64, blueprint_notes, filename=filename)
+        if direct_json_layout is not None:
+            cfg = self._get_configured_inference_target()
+            inf = {
+                "layout": direct_json_layout,
+                "configured_provider": cfg["configured_provider"],
+                "configured_model": cfg["configured_model"],
+                "provider_used": "BLUEPRINT_JSON_DIRECT_PARSER",
+                "model_used": "omnispace-json-blueprint-parser-v1",
+                "inference_mode": "STRUCTURED_JSON_DIRECT",
+                "fallback_reason": None,
+                "inference_timestamp": iso_now(),
+            }
+        else:
+            raw_blueprint_text = ""
+            if blueprint_base64.strip():
+                if "<svg" in blueprint_base64.lower() or "<text" in blueprint_base64.lower():
+                    raw_blueprint_text = blueprint_base64
+                else:
+                    try:
+                        import base64
+                        decoded = base64.b64decode(blueprint_base64.strip(), validate=False).decode("utf-8", errors="ignore")
+                        if "<svg" in decoded.lower() or "<text" in decoded.lower():
+                            raw_blueprint_text = decoded
+                    except Exception:
+                        pass
+            inf = self._run_spatial_inference(
+                blueprint_notes.strip() or combined_hint,
+                fallback_provider="BLUEPRINT_STRUCTURED_EXTRACTOR",
+                source_name=filename,
+                blueprint_b64=blueprint_base64 or None,
+                raw_blueprint_text=raw_blueprint_text,
+            )
         layout = inf["layout"]
 
         blueprint_sha256 = hashlib.sha256(

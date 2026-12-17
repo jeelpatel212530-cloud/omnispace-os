@@ -520,9 +520,9 @@ class OmniSpaceStore:
 
         # Floors & Zones
         self.floors = {
-            "flr-e2": {"floor_id": "flr-e2", "tenant_id": "horizon-univ", "building_id": "bldg-east", "name": "Floor 2", "status": "ACTIVE"},
-            "flr-w1": {"floor_id": "flr-w1", "tenant_id": "horizon-univ", "building_id": "bldg-west", "name": "Floor 1", "status": "ACTIVE"},
-            "flr-a1": {"floor_id": "flr-a1", "tenant_id": "apex-coaching", "building_id": "bldg-apex", "name": "Floor 1", "status": "ACTIVE"},
+            "flr-e2": {"floor_id": "flr-e2", "tenant_id": "horizon-univ", "building_id": "bldg-east", "name": "Floor 2", "level": 2, "status": "ACTIVE"},
+            "flr-w1": {"floor_id": "flr-w1", "tenant_id": "horizon-univ", "building_id": "bldg-west", "name": "Floor 1", "level": 1, "status": "ACTIVE"},
+            "flr-a1": {"floor_id": "flr-a1", "tenant_id": "apex-coaching", "building_id": "bldg-apex", "name": "Floor 1", "level": 1, "status": "ACTIVE"},
         }
         self.zones = {
             "zone-ea": {"zone_id": "zone-ea", "tenant_id": "horizon-univ", "floor_id": "flr-e2", "name": "East Wing A (Lecture & Seminar)", "status": "ACTIVE"},

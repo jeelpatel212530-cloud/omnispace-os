@@ -258,6 +258,7 @@
   let s5ActivePreset = "ISO";
   let s5FloorFilter = "ALL";
   let s5MaxFloors = 1;
+  let s5AvailableFloors = [1];
   let s5Cutaway = true;
   let s5ExplodeFloors = false;
   let s5ShowWashrooms = true;
@@ -295,7 +296,7 @@
     });
     const banner = $("s5ViewModeBanner");
     if (!banner) return;
-    const floorLabel = s5FloorFilter === "ALL" ? "All Floors (Stacked)" : `Floor ${Number(s5FloorFilter) + 1}`;
+    const floorLabel = s5FloorFilter === "ALL" ? "All Floors (Stacked)" : `Floor ${s5FloorFilter}`;
     if (s5Pitch > 1.05) {
       banner.innerHTML = `<strong>Top View (Architectural Plan — ${esc(floorLabel)}):</strong> Orthographic top-down layout with collision-free labels, interior furniture, doors, washrooms, and storages. Use the <strong>Floor Level</strong> pills above to step between floors.`;
     } else if (s5Pitch < -0.35) {
@@ -312,10 +313,10 @@
     const wrap = $("s5FloorPillBar");
     if (!wrap) return;
     let html = `<button type="button" class="btn${s5FloorFilter === "ALL" ? " active" : ""}" data-s5-floor="ALL">All</button>`;
-    for (let i = 0; i < s5MaxFloors; i++) {
-      const val = String(i);
-      html += `<button type="button" class="btn${s5FloorFilter === val ? " active" : ""}" data-s5-floor="${val}">F${i + 1}</button>`;
-    }
+    s5AvailableFloors.forEach((fn) => {
+      const val = String(fn);
+      html += `<button type="button" class="btn${s5FloorFilter === val ? " active" : ""}" data-s5-floor="${val}">F${fn}</button>`;
+    });
     wrap.innerHTML = html;
     wrap.querySelectorAll("[data-s5-floor]").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -341,10 +342,11 @@
       s5Pitch = 1.48;
       s5Yaw = 0.0;
       s5Zoom = 0.96;
-      // Auto-focus Floor 1 when switching to Top View from All Floors so multi-floor slabs & labels don't pile up
-      if (s5FloorFilter === "ALL" && s5MaxFloors > 1) {
-        s5FloorFilter = "0";
-        if ($("s5FloorFilter")) $("s5FloorFilter").value = "0";
+      // Auto-focus the lowest real floor when switching to Top View from All Floors so multi-floor slabs & labels don't pile up
+      if (s5FloorFilter === "ALL" && s5AvailableFloors.length > 1) {
+        const firstFloor = String(s5AvailableFloors[0]);
+        s5FloorFilter = firstFloor;
+        if ($("s5FloorFilter")) $("s5FloorFilter").value = firstFloor;
         renderFloorPills();
       }
     } else if (preset === "BOTTOM") {
@@ -401,19 +403,38 @@
   function populateFloorFilter(scene) {
     if (!scene) return;
     const sel = $("s5FloorFilter");
-    let maxFloors = 1;
-    (scene.buildings_3d || []).forEach((b) => {
-      if ((b.floor_count || 1) > maxFloors) maxFloors = b.floor_count;
-    });
-    s5MaxFloors = maxFloors;
+    const floorSet = new Set();
+    if (Array.isArray(scene.available_floors) && scene.available_floors.length) {
+      scene.available_floors.forEach((fn) => {
+        const n = Number(fn);
+        if (Number.isFinite(n) && n >= 1) floorSet.add(n);
+      });
+    } else {
+      (scene.buildings_3d || []).forEach((b) => {
+        (b.floors_architecture || []).forEach((fl) => {
+          const n = fl.floor_number != null ? Number(fl.floor_number) : (Number(fl.floor_index || 0) + 1);
+          if (Number.isFinite(n) && n >= 1) floorSet.add(n);
+        });
+      });
+    }
+    if (!floorSet.size) {
+      let maxFloors = 1;
+      (scene.buildings_3d || []).forEach((b) => {
+        if ((b.floor_count || 1) > maxFloors) maxFloors = b.floor_count;
+      });
+      for (let i = 1; i <= maxFloors; i++) floorSet.add(i);
+    }
+    const floorNums = Array.from(floorSet).sort((a, b) => a - b);
+    s5AvailableFloors = floorNums;
+    s5MaxFloors = floorNums.length ? floorNums[floorNums.length - 1] : 1;
     if (sel) {
       const prev = sel.value || "ALL";
       let html = `<option value="ALL">All Floors (Stacked)</option>`;
-      for (let i = 0; i < maxFloors; i++) {
-        html += `<option value="${i}">Floor ${i + 1} Only</option>`;
-      }
+      floorNums.forEach((fn) => {
+        html += `<option value="${fn}">Floor ${fn} Only</option>`;
+      });
       sel.innerHTML = html;
-      if (prev !== "ALL" && Number(prev) < maxFloors) {
+      if (prev !== "ALL" && floorNums.includes(Number(prev))) {
         sel.value = prev;
         s5FloorFilter = prev;
       } else {
@@ -924,7 +945,8 @@
       });
 
       floorsArch.forEach((fl) => {
-        if (s5FloorFilter !== "ALL" && Number(s5FloorFilter) !== fl.floor_index) return;
+        const flNum = fl.floor_number != null ? Number(fl.floor_number) : (fl.floor_index + 1);
+        if (s5FloorFilter !== "ALL" && Number(s5FloorFilter) !== flNum) return;
         const yLift = fl.floor_index * explodeStep;
         const flOrd = fl.floor_index;
 
@@ -1048,9 +1070,12 @@
       });
 
       const maxExplodeLift = Math.max(0, (b.floor_count || 1) - 1) * explodeStep;
+      const matchedFl = s5FloorFilter === "ALL"
+        ? null
+        : floorsArch.find((fl) => (fl.floor_number != null ? Number(fl.floor_number) : (fl.floor_index + 1)) === Number(s5FloorFilter));
       const visibleTopY = s5FloorFilter === "ALL"
         ? fp.total_height + maxExplodeLift + 1.0
-        : (Number(s5FloorFilter) + 1) * fp.floor_height + 0.6;
+        : (matchedFl ? (matchedFl.floor_index + 1) * fp.floor_height + 0.6 : fp.total_height + 0.6);
       buildingHeaders.push({
         name: `${b.name} (${b.architecture_label || b.vertical_id || "Building"})`,
         x: orig.x,
@@ -1110,7 +1135,7 @@
     const yawDeg = Math.round((((s5Yaw * 180) / Math.PI) % 360 + 360) % 360);
     const pitchDeg = Math.round((s5Pitch * 180) / Math.PI);
     const viewMode = pitchDeg > 58 ? "TOP PLAN" : (pitchDeg < -20 ? "BOTTOM X-RAY" : (Math.abs(pitchDeg) <= 12 ? (Math.abs(Math.sin(s5Yaw)) > 0.7 ? "SIDE ELEVATION" : "FRONT ELEVATION") : "3D ISO"));
-    const flTag = s5FloorFilter === "ALL" ? "ALL FLOORS" : `FLOOR ${Number(s5FloorFilter) + 1}`;
+    const flTag = s5FloorFilter === "ALL" ? "ALL FLOORS" : `FLOOR ${s5FloorFilter}`;
     const hudText = `${viewMode}  •  ${flTag}  •  Yaw ${yawDeg}°  •  Pitch ${pitchDeg}°  •  Zoom ${s5Zoom.toFixed(2)}x${s5ExplodeFloors ? "  •  EXPLODED" : ""}`;
     ctx.font = "600 11px system-ui, sans-serif";
     const hudW = ctx.measureText(hudText).width + 18;
