@@ -180,27 +180,31 @@
     if (!msg || msg.origin === TAB_INSTANCE_ID) return;
     if (msg.tenant_id && msg.tenant_id !== currentTenant()) return;
     const nonce = String(msg.nonce || "");
-    if (nonce && seenCrossTabNonces.has(nonce)) return;
-    if (nonce) {
-      seenCrossTabNonces.add(nonce);
-      if (seenCrossTabNonces.size > 300) {
-        const first = seenCrossTabNonces.values().next().value;
-        if (first) seenCrossTabNonces.delete(first);
-      }
+    const evtKey = msg.event_id ? `evt:${msg.event_id}` : "";
+    if ((nonce && seenCrossTabNonces.has(nonce)) || (evtKey && seenCrossTabNonces.has(evtKey))) return;
+    if (nonce) seenCrossTabNonces.add(nonce);
+    if (evtKey) seenCrossTabNonces.add(evtKey);
+    while (seenCrossTabNonces.size > 300) {
+      const first = seenCrossTabNonces.values().next().value;
+      if (first) seenCrossTabNonces.delete(first);
+      else break;
     }
     scheduleLiveRefresh(true);
   }
 
-  function notifyOmniSpaceCrossTab(tenantId, eventType, spaceId = null) {
+  function notifyOmniSpaceCrossTab(tenantId, eventType, spaceId = null, eventId = null) {
+    const nonce = `${TAB_INSTANCE_ID}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     const payload = {
       tenant_id: tenantId || currentTenant(),
       event_type: eventType || "STATE_UPDATED",
       space_id: spaceId || null,
+      event_id: eventId || null,
       origin: TAB_INSTANCE_ID,
-      nonce: `${TAB_INSTANCE_ID}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      nonce,
       ts: Date.now(),
     };
-    seenCrossTabNonces.add(payload.nonce);
+    seenCrossTabNonces.add(nonce);
+    if (eventId) seenCrossTabNonces.add(`evt:${eventId}`);
     try {
       if (crossTabChannel) crossTabChannel.postMessage(payload);
     } catch {
@@ -290,7 +294,8 @@
           const isSpatial = SPATIAL_REFRESH_EVENTS.has(parsed.event_type);
           scheduleLiveRefresh(isSpatial);
           if (isSpatial) {
-            notifyOmniSpaceCrossTab(tenantId, parsed.event_type, parsed.space_id || null);
+            const evSpaceId = parsed.space_id || (parsed.payload && parsed.payload.space_id) || null;
+            notifyOmniSpaceCrossTab(tenantId, parsed.event_type, evSpaceId, dedupKey);
           }
         } catch {
           // ignore parse noise

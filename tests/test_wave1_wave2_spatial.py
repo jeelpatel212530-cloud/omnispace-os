@@ -587,10 +587,8 @@ class TestWave1Wave2Spatial(unittest.TestCase):
         self.assertEqual(area_map["canteen"]["name"], "North Canteen")
         self.assertEqual(area_map["open_air_theatre"]["name"], "Sunset Open-Air Theatre")
         self.assertEqual(area_map["open_air_theatre"]["capacity"], 450)
-        self.assertTrue(
-            any("Quantum Photonics" in c["name"] for c in layout1["centers_of_excellence"]),
-            f"Expected Quantum Photonics CoE in {layout1['centers_of_excellence']}",
-        )
+        self.assertEqual(len(layout1["centers_of_excellence"]), 1)
+        self.assertEqual(layout1["centers_of_excellence"][0]["name"], "CoE for Quantum Photonics")
 
         prompt_two = (
             "Design a 2-floor campus building named Orion Science Tower with 3 seminar halls "
@@ -604,6 +602,107 @@ class TestWave1Wave2Spatial(unittest.TestCase):
         sports = next((a for a in layout2["campus_areas"] if a["area_type"] == "sports_complex"), None)
         self.assertIsNotNone(sports)
         self.assertEqual(sports["name"], "Olympic Sports Complex")
+
+        prompt_three = (
+            "Build Block C with 2 floors, 3 seminar halls and Sunset Open-Air Theatre, "
+            "plus Horizon Food Court"
+        )
+        res3 = self.spatial.generate_campus_from_prompt(
+            "CENTRAL_ADMIN", "horizon-univ", "horizon-univ", prompt_three, auto_publish=False
+        )
+        layout3 = res3["draft_layout"]
+        self.assertEqual(layout3["building"]["name"], "Block C")
+        area_map3 = {a["area_type"]: a for a in layout3["campus_areas"]}
+        self.assertEqual(area_map3["open_air_theatre"]["name"], "Sunset Open-Air Theatre")
+        self.assertEqual(area_map3["cafeteria"]["name"], "Horizon Food Court")
+
+        prompt_four = (
+            "Create a Center of Excellence for AI in Solaris Campus with 2 labs, "
+            "a Botanical Garden and an Open-Air Theatre"
+        )
+        res4 = self.spatial.generate_campus_from_prompt(
+            "CENTRAL_ADMIN", "horizon-univ", "horizon-univ", prompt_four, auto_publish=False
+        )
+        layout4 = res4["draft_layout"]
+        self.assertEqual(layout4["building"]["name"], "Solaris Campus")
+        self.assertEqual(len(layout4["centers_of_excellence"]), 1)
+        self.assertEqual(layout4["centers_of_excellence"][0]["name"], "Center of Excellence for AI")
+        area_map4 = {a["area_type"]: a for a in layout4["campus_areas"]}
+        self.assertEqual(area_map4["garden"]["name"], "Botanical Garden")
+        self.assertEqual(area_map4["open_air_theatre"]["name"], "Open-Air Theatre")
+
+    def test_2d_rect_change_alone_repositions_3d_room_without_overlap(self):
+        bp_base = {
+            "building": {"name": "Meridian Design Wing", "floors_count": 1},
+            "rooms": [
+                {
+                    "code": "MD-101",
+                    "name": "Studio Alpha",
+                    "type": "classroom",
+                    "floor_number": 1,
+                    "capacity": 40,
+                    "rect": {"x": 40, "y": 30, "w": 180, "h": 110},
+                },
+                {
+                    "code": "MD-102",
+                    "name": "Studio Beta",
+                    "type": "classroom",
+                    "floor_number": 1,
+                    "capacity": 40,
+                    "rect": {"x": 580, "y": 250, "w": 180, "h": 110},
+                },
+            ],
+        }
+        self.spatial.extract_from_blueprint(
+            "CENTRAL_ADMIN", "horizon-univ", "horizon-univ",
+            filename="meridian_v1.json", blueprint_notes=json.dumps(bp_base), auto_publish=True,
+        )
+        scene1 = self.spatial.get_3d_scene("horizon-univ")
+        b1 = next(b for b in scene1["buildings_3d"] if b["name"] == "Meridian Design Wing")
+        fl1 = b1["floors_architecture"][0]
+        r1 = next(r for r in fl1["rooms"] if r["code"] == "MD-101")
+        self.assertEqual(r1["wing"], "NORTH")
+
+        # 1. Move 2D rect.x to the right only -> 3D box.x must shift right
+        bp_shift_x = json.loads(json.dumps(bp_base))
+        bp_shift_x["rooms"][0]["rect"] = {"x": 540, "y": 30, "w": 180, "h": 110}
+        self.spatial.extract_from_blueprint(
+            "CENTRAL_ADMIN", "horizon-univ", "horizon-univ",
+            filename="meridian_v2.json", blueprint_notes=json.dumps(bp_shift_x), auto_publish=True,
+        )
+        scene2 = self.spatial.get_3d_scene("horizon-univ")
+        b2 = next(b for b in scene2["buildings_3d"] if b["name"] == "Meridian Design Wing")
+        fl2 = b2["floors_architecture"][0]
+        r2 = next(r for r in fl2["rooms"] if r["code"] == "MD-101")
+        self.assertEqual(r2["wing"], "NORTH")
+        self.assertGreater(r2["box"]["x"], r1["box"]["x"] + 2.0)
+
+        # 2. Move 2D rect.y into the south half -> 3D wing flips to SOUTH and box.z increases
+        bp_shift_y = json.loads(json.dumps(bp_base))
+        bp_shift_y["rooms"][0]["rect"] = {"x": 80, "y": 260, "w": 180, "h": 110}
+        self.spatial.extract_from_blueprint(
+            "CENTRAL_ADMIN", "horizon-univ", "horizon-univ",
+            filename="meridian_v3.json", blueprint_notes=json.dumps(bp_shift_y), auto_publish=True,
+        )
+        scene3 = self.spatial.get_3d_scene("horizon-univ")
+        b3 = next(b for b in scene3["buildings_3d"] if b["name"] == "Meridian Design Wing")
+        fl3 = b3["floors_architecture"][0]
+        r3 = next(r for r in fl3["rooms"] if r["code"] == "MD-101")
+        self.assertEqual(r3["wing"], "SOUTH")
+        self.assertGreater(r3["box"]["z"], r1["box"]["z"] + 3.0)
+
+        def boxes_overlap(a, b, eps=0.05):
+            return (
+                abs(a["x"] - b["x"]) < (a["w"] + b["w"]) / 2.0 - eps
+                and abs(a["z"] - b["z"]) < (a["d"] + b["d"]) / 2.0 - eps
+            )
+
+        for room in fl3["rooms"]:
+            self.assertFalse(boxes_overlap(room["box"], fl3["corridor_box"]))
+            for vc in fl3["vertical_core"]:
+                self.assertFalse(boxes_overlap(room["box"], vc["box"]))
+            for wc in fl3["washrooms"]:
+                self.assertFalse(boxes_overlap(room["box"], wc["box"]))
 
     def test_blueprint_placement_preserved_through_publish_upsert_and_3d_scene(self):
         bp_v1 = {
@@ -707,6 +806,26 @@ class TestWave1Wave2Spatial(unittest.TestCase):
         self.assertEqual(solar_area2["coords_3d"]["z"], 15.0)
 
     def test_chrome_cross_tab_live_occupancy_sync_and_sse_headers(self):
+        from backend.engines import AssetAndWorkOrderEngine, RBACEnforcer, TelemetryAndGhostRoomEngine
+
+        rbac = RBACEnforcer(self.store)
+        telemetry = TelemetryAndGhostRoomEngine(self.store, rbac)
+        assets_wo = AssetAndWorkOrderEngine(self.store, rbac)
+
+        telemetry.qr_action("horizon-univ", "CENTRAL_ADMIN", "sp-lh204", "CHECK_IN")
+        telemetry.qr_action("horizon-univ", "CENTRAL_ADMIN", "sp-lh204", "EARLY_RELEASE", "FINISHED_EARLY")
+        telemetry.ingest_iot_webhook("horizon-univ", {"space_id": "sp-sh201", "anon_device_count": 12})
+        wo = assets_wo.create_work_order("horizon-univ", "CENTRAL_ADMIN", "sp-sh201", "Projector check")
+        assets_wo.resolve_work_order("horizon-univ", "CENTRAL_ADMIN", wo["ticket_id"])
+
+        recent = self.store.event_feed[:5]
+        by_type = {e["event_type"]: e for e in recent}
+        self.assertEqual(by_type["QR_CHECK_IN"]["space_id"], "sp-lh204")
+        self.assertEqual(by_type["EARLY_RELEASE"]["space_id"], "sp-lh204")
+        self.assertEqual(by_type["IOT_WEBHOOK"]["space_id"], "sp-sh201")
+        self.assertEqual(by_type["WORK_ORDER_CREATED"]["space_id"], "sp-sh201")
+        self.assertEqual(by_type["WORK_ORDER_RESOLVED"]["space_id"], "sp-sh201")
+
         root = Path(__file__).resolve().parents[1]
         main_py = (root / "backend" / "main.py").read_text(encoding="utf-8")
         app_js = (root / "frontend" / "app.js").read_text(encoding="utf-8")
@@ -721,6 +840,8 @@ class TestWave1Wave2Spatial(unittest.TestCase):
             self.assertIn("omnispace_live_sync_pulse", src)
             self.assertIn("visibilitychange", src)
             self.assertIn('"storage"', src)
+        for guard in ("isRelevantToThisRoom", "rememberSyncKey", "scheduleStatusFetch", "lastSelfSyncAt"):
+            self.assertIn(guard, kiosk_js)
 
 
 if __name__ == "__main__":

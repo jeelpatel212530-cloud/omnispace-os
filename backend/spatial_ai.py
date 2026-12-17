@@ -813,14 +813,37 @@ class SpatialAIEngine:
                         })
 
                 # Lay out rooms, custom storages & utilities cleanly in North & South wings
+                rects_on_floor = [
+                    r["rect"]
+                    for r in floor_room_specs
+                    if isinstance(r.get("rect"), dict) and "x" in r["rect"] and "y" in r["rect"]
+                ]
+                canvas_w_2d = max(
+                    900.0,
+                    max((float(rc["x"]) + float(rc.get("w", 180)) + 28.0 for rc in rects_on_floor), default=900.0),
+                )
+                canvas_h_2d = max(
+                    420.0,
+                    max((float(rc["y"]) + float(rc.get("h", 140)) + 32.0 for rc in rects_on_floor), default=420.0),
+                )
+                half_h_2d = canvas_h_2d / 2.0
+
                 north_rooms: List[Dict[str, Any]] = []
                 south_rooms: List[Dict[str, Any]] = []
                 for rspec in floor_room_specs:
                     pref = rspec.get("wing_preference")
+                    rc = rspec.get("rect")
+                    has_rc = isinstance(rc, dict) and "x" in rc and "y" in rc
                     if pref == "NORTH":
                         north_rooms.append(rspec)
                     elif pref == "SOUTH":
                         south_rooms.append(rspec)
+                    elif has_rc:
+                        cy_2d = float(rc["y"]) + float(rc.get("h", 140)) / 2.0
+                        if cy_2d < half_h_2d:
+                            north_rooms.append(rspec)
+                        else:
+                            south_rooms.append(rspec)
                     elif len(north_rooms) <= len(south_rooms):
                         north_rooms.append(rspec)
                     else:
@@ -836,11 +859,15 @@ class SpatialAIEngine:
                 wing_depth = (bldg_d - corridor_d - 1.0) / 2.0
                 north_z = bz - (corridor_d / 2.0) - (wing_depth / 2.0) - 0.15
                 south_z = bz + (corridor_d / 2.0) + (wing_depth / 2.0) + 0.15
+                north_z_min = bz - (bldg_d / 2.0) + 0.25
+                north_z_max = bz - (corridor_d / 2.0) - 0.25
+                south_z_min = bz + (corridor_d / 2.0) + 0.25
+                south_z_max = bz + (bldg_d / 2.0) - 0.25
 
                 floor_rooms_3d: List[Dict[str, Any]] = []
-                for wing_name, wing_list, wz, door_side in (
-                    ("NORTH", north_rooms, north_z, "SOUTH"),
-                    ("SOUTH", south_rooms, south_z, "NORTH"),
+                for wing_name, wing_list, wz, door_side, z_band_min, z_band_max in (
+                    ("NORTH", north_rooms, north_z, "SOUTH", north_z_min, north_z_max),
+                    ("SOUTH", south_rooms, south_z, "NORTH", south_z_min, south_z_max),
                 ):
                     count = max(1, len(wing_list))
                     slot_w = usable_w / count
@@ -850,6 +877,7 @@ class SpatialAIEngine:
                         rw = min(slot_w - 0.25, float(cdims["w"])) if cdims.get("w") else max(2.0, slot_w - 0.35)
                         rd = min(wing_depth, float(cdims["d"])) if cdims.get("d") else wing_depth
                         bp_box = rspec.get("blueprint_box_3d")
+                        rc = rspec.get("rect")
                         if isinstance(bp_box, dict) and "x" in bp_box and "z" in bp_box:
                             computed_box = {
                                 "x": round(float(bp_box["x"]), 2),
@@ -858,6 +886,42 @@ class SpatialAIEngine:
                                 "w": round(float(bp_box.get("w", rw)), 2),
                                 "h": round(float(bp_box.get("h", 3.1)), 2),
                                 "d": round(float(bp_box.get("d", rd)), 2),
+                            }
+                        elif isinstance(rc, dict) and "x" in rc and "y" in rc:
+                            rc_w = max(20.0, float(rc.get("w", 180.0)))
+                            rc_h = max(20.0, float(rc.get("h", 140.0)))
+                            cx_2d = float(rc["x"]) + rc_w / 2.0
+                            cy_2d = float(rc["y"]) + rc_h / 2.0
+                            norm_x = max(0.0, min(1.0, cx_2d / canvas_w_2d))
+                            if cdims.get("w"):
+                                rw_2d = min(usable_w - 0.4, max(1.8, float(cdims["w"])))
+                            else:
+                                prop_w = (rc_w / canvas_w_2d) * usable_w
+                                rw_2d = min(usable_w * 0.45, max(1.8, min(slot_w - 0.2, prop_w)))
+                            x_lo = wing_start_x + rw_2d / 2.0
+                            x_hi = wing_start_x + usable_w - rw_2d / 2.0
+                            rx_2d = x_lo + norm_x * max(0.0, x_hi - x_lo)
+
+                            max_band_d = max(1.6, (z_band_max - z_band_min) - 0.6)
+                            if cdims.get("d"):
+                                rd_2d = min(z_band_max - z_band_min, max(1.6, float(cdims["d"])))
+                            else:
+                                prop_d = (rc_h / max(1.0, half_h_2d)) * max_band_d
+                                rd_2d = min(max_band_d, max(1.8, prop_d))
+                            if wing_name == "NORTH":
+                                norm_y = max(0.0, min(1.0, cy_2d / max(1.0, half_h_2d)))
+                            else:
+                                norm_y = max(0.0, min(1.0, (cy_2d - half_h_2d) / max(1.0, half_h_2d)))
+                            z_lo = z_band_min + rd_2d / 2.0
+                            z_hi = z_band_max - rd_2d / 2.0
+                            rz_2d = z_lo + norm_y * max(0.0, z_hi - z_lo)
+                            computed_box = {
+                                "x": round(rx_2d, 2),
+                                "y": round(y_base + 0.3, 2),
+                                "z": round(rz_2d, 2),
+                                "w": round(rw_2d, 2),
+                                "h": 3.1,
+                                "d": round(rd_2d, 2),
                             }
                         else:
                             computed_box = {
@@ -1479,7 +1543,7 @@ class SpatialAIEngine:
 
         # 2. Explicit "named <Name>" / "called <Name>"
         m_named = re.search(
-            r"\b(?:building|block|tower|wing|center|centre|annex|pavilion|campus)\s+(?:named|called|titled)\s+[\"']?([A-Za-z0-9][A-Za-z0-9\s&'\-]{1,56}?)[\"']?(?=\s+(?:with|having|featuring|containing|including|for|on|of\s+\d)\b|[,.;\n|]|$)",
+            r"\b(?:building|block|tower|wing|center|centre|annex|pavilion|campus|structure|facility)\s+(?:named|called|titled)\s+[\"']?([A-Za-z0-9][A-Za-z0-9\s&'\-]{1,56}?)[\"']?(?=\s+(?:with|having|featuring|containing|including|for|on|of\s+\d)\b|[,.;\n|]|$)",
             primary_text,
             re.IGNORECASE,
         )
@@ -1488,17 +1552,23 @@ class SpatialAIEngine:
             if len(cand) >= 2:
                 return cand
 
-        # 3. Architectural noun phrase (prefer primary building nouns before hall/complex)
+        # 3. Architectural noun phrase (prefer primary building nouns before hall/complex/campus)
         for suffix_group in (
             r"(?:block|building|annex|tower|wing|center|centre|pavilion)",
             r"(?:hall|complex)",
+            r"(?:campus)",
         ):
             for m in re.finditer(
                 r"([A-Za-z0-9][A-Za-z0-9\s&'\-]{1,56}?\b" + suffix_group + r"\b)",
                 primary_text,
                 re.IGNORECASE,
             ):
-                cand = cls._clean_building_prefix(m.group(1))
+                # Do not treat 'Center of Excellence' / 'Centre of Excellence' as a building name
+                tail = primary_text[m.end():]
+                if re.match(r"\s+of\s+excellence\b", tail, re.IGNORECASE):
+                    continue
+                raw_cand = re.split(r"\b(?:in|at|inside|within|on)\s+(?:the\s+)?", m.group(1), flags=re.IGNORECASE)[-1]
+                cand = cls._clean_building_prefix(raw_cand)
                 low = cand.lower()
                 if suffix_group == r"(?:hall|complex)" and re.search(
                     r"\b(?:lecture|seminar|sports?|multi-?sport|indoor\s+sports?|outdoor\s+sports?|dining|mess|food)\s+(?:hall|complex)\b",
@@ -1507,8 +1577,21 @@ class SpatialAIEngine:
                     continue
                 if re.match(r"^\d+\s+", cand):
                     continue
-                if len(cand) >= 3 and low not in ("building", "block", "tower", "wing", "center", "centre", "hall", "complex"):
+                if len(cand) >= 3 and low not in (
+                    "building", "block", "tower", "wing", "center", "centre", "pavilion", "hall", "complex", "campus",
+                ):
                     return cand
+
+        # 4. Short identifier form such as "Block C", "Wing B", "Tower 4", "Building A"
+        m_ident = re.search(
+            r"\b((?:block|building|tower|wing|annex|pavilion)\s+[A-Z0-9][A-Za-z0-9\-]{0,12})\b",
+            primary_text,
+            re.IGNORECASE,
+        )
+        if m_ident:
+            cand = re.sub(r"\s+", " ", m_ident.group(1)).strip()
+            if not re.search(r"\b(?:with|having|for|and|of|the|a|an|named|called|titled)$", cand, re.IGNORECASE):
+                return cand
 
         return "Innovation & Academic Block"
 
@@ -1522,6 +1605,9 @@ class SpatialAIEngine:
             "sports_complex": r"(?:multi[-\s]?sport[s]?\s+complex|indoor\s+sports?\s+complex|outdoor\s+sports?\s+complex|sports?\s+(?:complex|arena|center|centre)|stadium)",
             "auditorium": r"(?:auditorium)",
             "library": r"(?:library)",
+            "plaza": r"(?:plaza|courtyard)",
+            "parking": r"(?:parking(?:\s+(?:zone|lot|deck|area))?)",
+            "hostel": r"(?:hostel(?:\s+block)?)",
         }
         head_pat = head_map.get(atype)
         if not head_pat or not combined_raw:
@@ -1538,31 +1624,36 @@ class SpatialAIEngine:
             if len(cand) >= 2:
                 return cand
 
-        # 2. Modifier words directly preceding the area head (e.g., "Lotus Botanical Garden", "Sunset Open-Air Theatre", "North Canteen")
-        stop_words = {
+        # 2. Modifier words directly preceding the area head (e.g., "Lotus Botanical Garden", "Sunset Open-Air Theatre", "Horizon Food Court")
+        boundary_words = {
             "a", "an", "the", "and", "or", "with", "plus", "also", "having", "featuring",
             "including", "build", "create", "generate", "design", "add", "make", "of",
             "for", "in", "at", "on", "to", "from", "new", "our", "my", "is", "are",
             "seat", "seats", "seater", "capacity", "cap",
+            "hall", "halls", "room", "rooms", "lab", "labs", "classroom", "classrooms",
+            "floor", "floors", "storey", "storeys", "story", "stories", "level", "levels",
+            "building", "block", "tower", "wing", "coe",
         }
         m_phrase = re.search(
-            r"((?:[A-Za-z][A-Za-z0-9&'\-]*\s+){0,3}" + head_pat + r")\b",
+            r"((?:[A-Za-z0-9][A-Za-z0-9&'\-]*\s+){0,4})(" + head_pat + r")\b",
             combined_raw,
             re.IGNORECASE,
         )
         if m_phrase:
-            tokens = m_phrase.group(1).strip().split()
-            while tokens and (
-                tokens[0].lower() in stop_words
-                or re.fullmatch(r"\d+(?:-?seats?|-?seater)?", tokens[0].lower())
-            ):
-                tokens.pop(0)
-            cand = " ".join(tokens).strip(" .,:;-\"'")
+            prefix_tokens = m_phrase.group(1).strip().split()
+            head_text = re.sub(r"\s+", " ", m_phrase.group(2)).strip(" .,:;-\"'")
+            # Discard everything up to and including the last connector/boundary/capacity token
+            cut_idx = -1
+            for i, tok in enumerate(prefix_tokens):
+                low_tok = tok.lower().strip(".,:;-")
+                if low_tok in boundary_words or re.fullmatch(r"\d+(?:-?seats?|-?seater)?", low_tok):
+                    cut_idx = i
+            kept_prefix = prefix_tokens[cut_idx + 1:]
+            cand = " ".join(kept_prefix + [head_text]).strip(" .,:;-\"'")
             bare_heads = {
                 "garden", "lawn", "canteen", "cafeteria", "food court",
-                "open-air theatre", "open air theatre", "open-air theater", "open air theater",
                 "oat", "amphitheatre", "amphitheater", "sports complex", "sport complex",
-                "stadium", "auditorium", "library",
+                "stadium", "auditorium", "library", "plaza", "courtyard", "parking", "hostel",
             }
             if cand and cand.lower() not in bare_heads:
                 return cand
@@ -1572,23 +1663,57 @@ class SpatialAIEngine:
     @classmethod
     def _extract_coe_names(cls, combined_raw: str, building_name: str, text_lower: str) -> List[Dict[str, Any]]:
         found: List[str] = []
+        matched_spans: List[tuple[int, int]] = []
+        text = combined_raw or ""
 
-        def _add_coe_name(raw: str) -> None:
+        def _overlaps_existing(start: int, end: int) -> bool:
+            return any(start < s_end and end > s_start for s_start, s_end in matched_spans)
+
+        def _add_coe_name(raw: str, start: int, end: int) -> None:
             cand = cls._clean_building_prefix(raw)
             cand = re.sub(r"\s+", " ", cand).strip(" .,:;-\"'")
             if len(cand) < 3:
                 return
-            if not any(existing.lower() == cand.lower() for existing in found):
+            low = cand.lower()
+            if low in ("coe", "center of excellence", "centre of excellence"):
+                return
+            if not any(existing.lower() == low for existing in found):
                 found.append(cand)
+                matched_spans.append((start, end))
 
+        # 1-2. Explicit "Center of Excellence for/in/on <Topic>" and "CoE for/in/on <Topic>"
         for pat in (
-            r"\b((?:Center|Centre)\s+of\s+Excellence\s+(?:for|in|on)\s+[A-Za-z0-9][A-Za-z0-9\s&/\-]{2,48}?)(?=[,.;\n|]|$|\bwith\b|\bhaving\b|\bbuilding\b|\bblock\b|\btower\b)",
-            r"\b(CoE\s+(?:for|in|on)\s+[A-Za-z0-9][A-Za-z0-9\s&/\-]{2,48}?)(?=[,.;\n|]|$|\bwith\b|\bhaving\b|\bbuilding\b|\bblock\b|\btower\b)",
-            r"\b([A-Za-z0-9][A-Za-z0-9\s&/\-]{1,36}?\s+(?:Center|Centre)\s+of\s+Excellence)\b",
-            r"\b([A-Za-z0-9][A-Za-z0-9\s&/\-]{1,30}?\s+CoE)\b",
+            r"\b((?:Center|Centre)\s+of\s+Excellence\s+(?:for|in|on)\s+[A-Za-z0-9][A-Za-z0-9\s&/\-]{1,48}?)(?=[,.;\n|]|$|\s+(?:with|having|plus|in|at|inside|within|campus|building|block|tower)\b|\s+and\s+(?:a|an|the)\b)",
+            r"\b(CoE\s+(?:for|in|on)\s+[A-Za-z0-9][A-Za-z0-9\s&/\-]{1,48}?)(?=[,.;\n|]|$|\s+(?:with|having|plus|in|at|inside|within|campus|building|block|tower)\b|\s+and\s+(?:a|an|the)\b)",
         ):
-            for m in re.finditer(pat, combined_raw or "", re.IGNORECASE):
-                _add_coe_name(m.group(1))
+            for m in re.finditer(pat, text, re.IGNORECASE):
+                if not _overlaps_existing(m.start(), m.end()):
+                    _add_coe_name(m.group(1), m.start(), m.end())
+
+        # 3-4. Prefix form "<Topic> Center of Excellence" / "<Topic> CoE" (skipping spans already matched above)
+        prefix_boundaries = {
+            "a", "an", "the", "and", "or", "with", "plus", "also", "having", "featuring",
+            "including", "build", "create", "generate", "design", "add", "make", "of",
+            "for", "in", "at", "on", "to", "from", "new", "our", "my", "is", "are",
+        }
+        for pat in (
+            r"((?:[A-Za-z0-9][A-Za-z0-9&/\-]*\s+){1,4})((?:Center|Centre)\s+of\s+Excellence)\b",
+            r"((?:[A-Za-z0-9][A-Za-z0-9&/\-]*\s+){1,3})(CoE)\b",
+        ):
+            for m in re.finditer(pat, text, re.IGNORECASE):
+                if _overlaps_existing(m.start(2), m.end(2)):
+                    continue
+                pre_tokens = m.group(1).strip().split()
+                cut_idx = -1
+                for i, tok in enumerate(pre_tokens):
+                    low_tok = tok.lower().strip(".,:;-")
+                    if low_tok in prefix_boundaries or re.fullmatch(r"\d+(?:-?floors?|-?storeys?|-?stories?|-?levels?)?", low_tok):
+                        cut_idx = i
+                kept = pre_tokens[cut_idx + 1:]
+                if not kept:
+                    continue
+                cand = " ".join(kept + [m.group(2).strip()])
+                _add_coe_name(cand, m.start(), m.end())
 
         if found:
             return [{"name": n, "focus_areas": ["Applied Research", "Innovation"], "capacity": 50} for n in found]
@@ -1780,14 +1905,20 @@ class SpatialAIEngine:
             ("lawn", "garden", "Central Campus Lawn", 180),
             ("canteen", "canteen", "Student Canteen", 220),
             ("cafeteria", "cafeteria", "Central Cafeteria", 300),
+            ("food court", "cafeteria", "Campus Food Court", 320),
             ("open-air", "open_air_theatre", "Open-Air Theatre (OAT)", 500),
             ("open air", "open_air_theatre", "Open-Air Theatre (OAT)", 500),
             ("oat", "open_air_theatre", "Open-Air Theatre (OAT)", 500),
             ("amphitheatre", "open_air_theatre", "Campus Amphitheatre", 450),
+            ("amphitheater", "open_air_theatre", "Campus Amphitheater", 450),
             ("sport", "sports_complex", "Multi-Sport Complex", 400),
             ("stadium", "sports_complex", "Sports Arena & Complex", 600),
             ("auditorium", "auditorium", "Main Auditorium", 550),
             ("library", "library", "Central Library", 250),
+            ("plaza", "plaza", "Student Plaza", 250),
+            ("courtyard", "plaza", "Campus Courtyard", 220),
+            ("parking", "parking", "Campus Parking Zone", 150),
+            ("hostel", "hostel", "Residential Hostel Block", 300),
         ]
         seen_types = set()
         for kw, atype, aname, acap in area_keywords:
@@ -2262,7 +2393,8 @@ class SpatialAIEngine:
                 matched_sp["exam_grade"] = bool(r.get("exam_grade", matched_sp.get("exam_grade", False)))
                 matched_sp["has_projector"] = bool(r.get("has_projector", matched_sp.get("has_projector", True)))
                 matched_sp["bms_exclusion_zone"] = bool(r.get("bms_exclusion_zone", matched_sp.get("bms_exclusion_zone", False)))
-                if isinstance(r.get("rect"), dict) and "x" in r["rect"] and "y" in r["rect"]:
+                has_rect_update = isinstance(r.get("rect"), dict) and "x" in r["rect"] and "y" in r["rect"]
+                if has_rect_update:
                     final_rect, spacing_check = _resolve_blueprint_rect(same_floor_spaces, r.get("rect"))
                     matched_sp["rect"] = final_rect
                     matched_sp["spacing_check"] = spacing_check
@@ -2272,10 +2404,14 @@ class SpatialAIEngine:
                     )
                 if wing_pref:
                     matched_sp["wing_preference"] = wing_pref
+                elif has_rect_update:
+                    matched_sp.pop("wing_preference", None)
                 if cdims:
                     matched_sp["custom_dimensions"] = copy.deepcopy(cdims)
                 if bp_box:
                     matched_sp["blueprint_box_3d"] = copy.deepcopy(bp_box)
+                elif has_rect_update:
+                    matched_sp.pop("blueprint_box_3d", None)
                 if unit_cat:
                     matched_sp["unit_category"] = _infer_unit_category(r_type, unit_cat)
                 updated_spaces.append(matched_sp)

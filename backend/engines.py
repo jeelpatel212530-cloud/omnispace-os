@@ -623,6 +623,7 @@ class PriorityPreemptionScheduler:
             "preempted_and_relocated": relocated,
         }
         self.store.emit_event(tenant_id, "SCHEDULE_BOOKED", {
+            "space_id": target["space_id"],
             "course": course_code,
             "room": target["code"],
             "priority": priority_weight,
@@ -675,7 +676,7 @@ class TelemetryAndGhostRoomEngine:
                 "booked": True,
                 "event_type": f"QR_{action}",
             })
-            self.store.emit_event(tenant_id, f"QR_{action}", {"room": sp["code"]})
+            self.store.emit_event(tenant_id, f"QR_{action}", {"space_id": space_id, "room": sp["code"]})
             return {"room": sp["code"], "action": action, "live_state": "OCCUPIED"}
 
         if action == "EARLY_RELEASE":
@@ -698,7 +699,7 @@ class TelemetryAndGhostRoomEngine:
                 "reason_code": reason_code,
             }
             self.store.override_events.insert(0, ovr)
-            self.store.emit_event(tenant_id, "EARLY_RELEASE", {"room": sp["code"], "reason": reason_code})
+            self.store.emit_event(tenant_id, "EARLY_RELEASE", {"space_id": space_id, "room": sp["code"], "reason": reason_code})
             return {"room": sp["code"], "action": action, "reason_code": reason_code, "override": ovr}
 
         raise ValueError(f"Unsupported QR action: {action}")
@@ -730,7 +731,7 @@ class TelemetryAndGhostRoomEngine:
             "booked": True,
             "event_type": "IOT_WEBHOOK",
         })
-        self.store.emit_event(tenant_id, "IOT_WEBHOOK", {"room": sp["code"], "anon_device_count": anon_count})
+        self.store.emit_event(tenant_id, "IOT_WEBHOOK", {"space_id": space_id, "room": sp["code"], "anon_device_count": anon_count})
         return {"status": "accepted", "zero_pii_verified": True, "room": sp["code"], "is_occupied": live["is_occupied"]}
 
     def run_ghost_room_evaluation(self, tenant_id: str) -> Dict[str, Any]:
@@ -897,7 +898,7 @@ class AssetAndWorkOrderEngine:
             "created_at": iso_now(),
         }
         self.store.work_orders[ticket_id] = wo
-        self.store.emit_event(tenant_id, "WORK_ORDER_CREATED", {"ticket_id": ticket_id, "room": sp["code"], "assigned_role": assigned_role})
+        self.store.emit_event(tenant_id, "WORK_ORDER_CREATED", {"space_id": space_id, "ticket_id": ticket_id, "room": sp["code"], "assigned_role": assigned_role})
         return wo
 
     def resolve_work_order(self, tenant_id: str, role: str, ticket_id: str) -> Dict[str, Any]:
@@ -909,7 +910,7 @@ class AssetAndWorkOrderEngine:
             asset = self.store.assets[wo["asset_id"]]
             asset["health_status"] = "HEALTHY"
         state_label, color_hex = self.store.compute_live_color(tenant_id, wo["space_id"])
-        self.store.emit_event(tenant_id, "WORK_ORDER_RESOLVED", {"ticket_id": ticket_id, "room": wo["space_code"], "reverted_state": state_label})
+        self.store.emit_event(tenant_id, "WORK_ORDER_RESOLVED", {"space_id": wo["space_id"], "ticket_id": ticket_id, "room": wo["space_code"], "reverted_state": state_label})
         return {"work_order": wo, "reverted_space_state": state_label, "color_hex": color_hex}
 
 
@@ -1121,7 +1122,7 @@ class SafeguardedBMSController:
                 f"409 Conflict: BMS throttle blocked — telemetry freshness for {sp['code']} is uncertain ({freshness_note})."
             )
 
-        self.store.emit_event(tenant_id, "BMS_THROTTLE_EXECUTED", {"room": sp["code"], "relay": sp["bms_relay_id"]})
+        self.store.emit_event(tenant_id, "BMS_THROTTLE_EXECUTED", {"space_id": space_id, "room": sp["code"], "relay": sp["bms_relay_id"]})
         return {
             "status": "THROTTLED",
             "room_code": sp["code"],

@@ -53,7 +53,18 @@ async function api(url, opts = {}) {
     ["POST", "PATCH", "PUT", "DELETE"].includes(method) &&
     typeof window.notifyOmniSpaceCrossTab === "function"
   ) {
-    window.notifyOmniSpaceCrossTab(state.tenantId, `API_${method}`, state.selectedSpaceId || null);
+    let reqSpaceId = null;
+    if (typeof opts.body === "string" && opts.body.trim().startsWith("{")) {
+      try {
+        const parsedReq = JSON.parse(opts.body);
+        if (parsedReq && parsedReq.space_id) reqSpaceId = parsedReq.space_id;
+      } catch (_e) {}
+    }
+    const resolvedSpaceId =
+      (body && (body.space_id || (body.booked_event && body.booked_event.space_id) || (body.work_order && body.work_order.space_id))) ||
+      reqSpaceId ||
+      null;
+    window.notifyOmniSpaceCrossTab(state.tenantId, `API_${method}`, resolvedSpaceId);
   }
   return body;
 }
