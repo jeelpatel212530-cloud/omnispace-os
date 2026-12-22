@@ -53,17 +53,36 @@ DEFAULT_WAKE_ALIASES = (
     "hey omni-space",
     "hey omny space",
     "hey omnie space",
+    "hey only space",
     "hey how many space",
     "hey how many spaces",
     "hey on my space",
+    "hey on the space",
+    "hey all my space",
     "hey army space",
+    "hey harmony space",
+    "hey homey space",
+    "hey hominy space",
+    "hey mini space",
     "ok omnispace",
     "ok omni space",
+    "ok only space",
     "okay omnispace",
     "okay omni space",
+    "okay only space",
     "omnispace",
     "omni space",
     "omni-space",
+)
+
+_DEFAULT_WAKE_REGEX = re.compile(
+    r"^\s*(?:(?:hey|ok|okay|hi)[\s,]+(?:"
+    r"omni[\s-]?spaces?|omny\s+spaces?|omnie\s+spaces?|only\s+spaces?|"
+    r"how\s+many\s+spaces?|on\s+(?:my|the)\s+spaces?|all\s+my\s+spaces?|"
+    r"army\s+spaces?|harmony\s+spaces?|homey\s+spaces?|hominy\s+spaces?|"
+    r"amni\s+spaces?|mini\s+spaces?|omnis?\s+spaces?"
+    r")|omni[\s-]?space)[\s,.:;!?-]*",
+    re.IGNORECASE,
 )
 
 VOICE_CONFIG_ADMIN_ROLES = frozenset({
@@ -115,13 +134,20 @@ def strip_wake_word(transcript: str, wake_word: str = DEFAULT_WAKE_WORD) -> Tupl
 
     lowered = raw.lower()
     for phrase in candidates:
-        pattern = re.compile(rf"^\s*{re.escape(phrase)}[\s,.:;!?-]*", re.IGNORECASE)
+        flexible = r"[\s,]+".join(re.escape(part) for part in phrase.split())
+        pattern = re.compile(rf"^\s*{flexible}[\s,.:;!?-]*", re.IGNORECASE)
         m = pattern.match(raw)
         if m:
             remainder = raw[m.end():].strip()
             return True, phrase, remainder
         if lowered == phrase:
             return True, phrase, ""
+
+    m_rx = _DEFAULT_WAKE_REGEX.match(raw)
+    if m_rx:
+        matched = re.sub(r"[\s,.:;!?-]+$", "", m_rx.group(0)).strip().lower()
+        remainder = raw[m_rx.end():].strip()
+        return True, matched, remainder
     return False, None, raw
 
 
@@ -476,20 +502,41 @@ class VoiceRecognitionEngine:
         for sp in spaces:
             code = sp["code"].lower()
             code_spaced = code.replace("-", " ")
-            if code in text_lower or code_spaced in text_lower:
+            code_compact = code.replace("-", "")
+            if code in text_lower or code_spaced in text_lower or code_compact in text_lower:
                 return sp
         # Match room name
         for sp in spaces:
             if sp["name"].lower() in text_lower:
                 return sp
+        # Fallback: unique 3-digit room number (e.g. STT heard "village 204" for "LH-204")
+        nums = re.findall(r"\b(\d{3})\b", text_lower)
+        for num in nums:
+            matches = [sp for sp in spaces if re.search(rf"(?:^|[-\s]){re.escape(num)}$", sp["code"])]
+            if len(matches) == 1:
+                return matches[0]
+        return None
+
+    @staticmethod
+    def _extract_named_target(ql: str, patterns: Tuple[str, ...]) -> Optional[str]:
+        """Return any explicit room/destination phrase named by the user (excluding 'this room' / 'here')."""
+        for pat in patterns:
+            m = re.search(pat, ql)
+            if m:
+                cand = re.sub(r"[?.!,]+$", "", m.group(1)).strip()
+                if cand and cand not in ("this room", "this space", "here", "current room", "the room", "room", "me"):
+                    return cand
         return None
 
     def _detect_ui_navigation(self, ql: str) -> Optional[Dict[str, Any]]:
-        nav_triggers = ("open ", "go to ", "show ", "switch to ", "navigate to tab", "take me to ")
+        # Direct 3D twin command even if leading verb was clipped by STT
+        if re.search(r"\b(?:3[\s-]?d|three\s+d|free\s+d)\s+twin\b|\barchitectural\s+twin\b", ql):
+            return {"type": "switch_tab", "tab_id": "tab-spatial-stage5", "label": "3D Architectural Twin"}
+        nav_triggers = ("open ", "go to ", "show ", "switch to ", "navigate to tab", "take me to ", "launch ", "view ", "load ")
         if not any(t in ql for t in nav_triggers):
             return None
         mapping = [
-            (("3d", "architectural", "spatial", "stage 5"), "tab-spatial-stage5", "3D Architectural Twin"),
+            (("3d", "3-d", "3 d", "three d", "free d", "architectural", "spatial", "stage 5"), "tab-spatial-stage5", "3D Architectural Twin"),
             (("building view", "campus map", "wayfinding"), "tab-wayfinding", "Building View & Wayfinding"),
             (("floor plan", "live twin", "dashboard", "home"), "tab-command", "Live Floor Plan Twin"),
             (("scheduler", "timetable", "calendar", "grid builder"), "tab-scheduler", "Scheduler & ETL"),
@@ -609,7 +656,14 @@ class VoiceRecognitionEngine:
             elif any(p in ql for p in ("direction", "where is", "how do i get to", "route to", "wayfinding to", "guide me to")):
                 self.rbac.check(self._ops_role(role), "read_spaces")
                 target = self._find_mentioned_space(tenant_id, ql)
-                if not target and space_id_context:
+                named_target = self._extract_named_target(
+                    ql,
+                    (
+                        r"(?:directions?(?:\s+(?:to|for))?|route\s+to|wayfinding\s+to|guide\s+me\s+to|how\s+do\s+i\s+get\s+to|where\s+is)\s+(.+)",
+                    ),
+                )
+                # Only fall back to the selected room when the user didn't name a different destination
+                if not target and not named_target and space_id_context:
                     target = next((s for s in self.store.get_enriched_spaces(tenant_id) if s["space_id"] == space_id_context), None)
                 intent = "WAYFINDING"
                 if target:
@@ -618,13 +672,30 @@ class VoiceRecognitionEngine:
                     indoor = nav.get("step_by_step", "")
                     response_text = f"Directions to {target['code']} ({target['name']}): {indoor}"
                     tool_traces.append({"tool": "space_wayfinding", "room": target["code"], "rbac_status": "ALLOWED"})
+                elif named_target:
+                    response_text = f"I couldn't match '{named_target}' to a room. Please repeat the room code, such as LH-204, SH-202, or LAB-205."
                 else:
-                    response_text = "Please name a room code such as LH-101, SH-202, or LAB-302 for walking directions."
+                    response_text = "Please name a room code such as LH-204, SH-202, or LAB-205 for walking directions."
 
             # 4. Direct Room Check-In / Claim (great for hands-free Kiosk)
-            elif re.search(r"\b(?:check\s*in|claim\s+room|claim\s+this|occupy)\b", ql):
+            elif (
+                re.search(r"\b(?:check[\s-]*in|check\s+into|checking\s+in|claim\s+room|claim\s+this|occupy)\b", ql)
+                or (
+                    source == "VOICE_KIOSK"
+                    and space_id_context
+                    and re.fullmatch(r"(?:check|checking|second|check\s+on|jack\s+in)[.!?]*", ql.strip())
+                )
+            ):
                 target = self._find_mentioned_space(tenant_id, ql)
-                if not target and space_id_context:
+                named_target = self._extract_named_target(
+                    ql,
+                    (
+                        r"(?:check[\s-]*in(?:\s+(?:to|at|for|in))?|check\s+into|checking\s+in(?:\s+(?:to|at|for))?|claim\s+room|occupy)\s+(.+)",
+                    ),
+                )
+                explicit_current_room = bool(re.search(r"\b(?:this\s+room|this\s+space|selected\s+room|current\s+room|here)\b", ql))
+                # Never mutate an unrelated selected room on the dashboard; only use space_id_context on a room kiosk or explicit "this room"
+                if not target and not named_target and space_id_context and (source == "VOICE_KIOSK" or explicit_current_room):
                     target = next((s for s in self.store.get_enriched_spaces(tenant_id) if s["space_id"] == space_id_context), None)
                 intent = "ROOM_CHECK_IN"
                 if target:
@@ -632,8 +703,10 @@ class VoiceRecognitionEngine:
                     refresh_state = True
                     response_text = f"Checked in to {res['room']}. Room status is now occupied."
                     tool_traces.append({"tool": "voice_check_in", "room": res["room"], "rbac_status": "ALLOWED"})
+                elif named_target:
+                    response_text = f"I couldn't match '{named_target}' to a room. Please repeat the room code, such as LH-204, before checking in."
                 else:
-                    response_text = "Which room would you like to check in to? Say for example, check in to LH-101."
+                    response_text = "Which room would you like to check in to? Say for example, check in to LH-204."
 
             # 5. Ghost-Room Check
             elif any(p in ql for p in ("ghost room", "ghost rooms", "ghost scan", "no-show", "no show")):

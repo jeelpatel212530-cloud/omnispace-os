@@ -497,7 +497,7 @@ class TestVoiceAssistantAll3Tiers(unittest.TestCase):
         self.assertIn("LOCAL_WHISPER", js_text)
         self.assertIn("LOCAL_PIPER", js_text)
         self.assertIn("hudTranscriptText", js_text)
-        self.assertIn("maxAlternatives = 3", js_text)
+        self.assertIn("maxAlternatives = 5", js_text)
 
     def test_11_spoken_distance_expansion_and_wake_phrase_aliases(self) -> None:
         # Wayfinding spoken response must spell out metres (never "~28m" which TTS reads as "28 minutes")
@@ -524,6 +524,7 @@ class TestVoiceAssistantAll3Tiers(unittest.TestCase):
         for variant in (
             "hey how many space campus status",
             "hey omni space, campus status",
+            "hey only space campus status",
         ):
             res = main_mod.execute_voice_command(
                 "horizon-univ",
@@ -551,6 +552,109 @@ class TestVoiceAssistantAll3Tiers(unittest.TestCase):
             _fake_request(),
         )
         self.assertEqual(ign["status"], "IGNORED_NO_WAKE_WORD")
+
+    def test_12_stt_mishearings_3d_kiosk_and_wayfinding_clarification(self) -> None:
+        # 1. 3D twin opens even with spaced/phonetic STT variants in hands-free mode
+        for phrase in (
+            "hey only space open 3 d twin",
+            "hey omni space, three d twin",
+            "hey how many space, open 3D twin",
+        ):
+            r3d = main_mod.execute_voice_command(
+                "horizon-univ",
+                main_mod.VoiceCommandReq(
+                    tenant_id="horizon-univ",
+                    role="CENTRAL_ADMIN",
+                    transcript=phrase,
+                    require_wake_word=True,
+                ),
+                _fake_request(),
+            )
+            self.assertEqual(r3d["status"], "OK")
+            self.assertEqual(r3d["intent"], "UI_NAVIGATION")
+            self.assertEqual(r3d["ui_action"]["tab_id"], "tab-spatial-stage5")
+
+        # 2. "village 204" resolves unique room number 204 (LH-204) instead of selected room (sp-sh201)
+        r_204 = main_mod.execute_voice_command(
+            "horizon-univ",
+            main_mod.VoiceCommandReq(
+                tenant_id="horizon-univ",
+                role="CENTRAL_ADMIN",
+                transcript="hey only space directions to village 204",
+                space_id_context="sp-sh201",
+            ),
+            _fake_request(),
+        )
+        self.assertEqual(r_204["intent"], "WAYFINDING")
+        self.assertEqual(r_204["ui_action"]["room_code"], "LH-204")
+
+        # 3. Unmatched named destination asks for clarification instead of opening selected room
+        r_unknown = main_mod.execute_voice_command(
+            "horizon-univ",
+            main_mod.VoiceCommandReq(
+                tenant_id="horizon-univ",
+                role="CENTRAL_ADMIN",
+                transcript="Hey OmniSpace, directions to village 999",
+                space_id_context="sp-sh201",
+            ),
+            _fake_request(),
+        )
+        self.assertEqual(r_unknown["intent"], "WAYFINDING")
+        self.assertIsNone(r_unknown["ui_action"])
+        self.assertIn("couldn't match", r_unknown["response"].lower())
+
+        # 4. Kiosk "second" / "check" mishearings check into the kiosk room; web "second" does not
+        for kiosk_phrase in ("second", "check"):
+            rk = main_mod.execute_voice_command(
+                "horizon-univ",
+                main_mod.VoiceCommandReq(
+                    tenant_id="horizon-univ",
+                    role="STANDARD_USER",
+                    transcript=kiosk_phrase,
+                    source="VOICE_KIOSK",
+                    space_id_context="sp-lh204",
+                ),
+                _fake_request(),
+            )
+            self.assertEqual(rk["intent"], "ROOM_CHECK_IN")
+            self.assertTrue(rk["refresh_state"])
+            self.assertIn("LH-204", rk["response"])
+
+        rw = main_mod.execute_voice_command(
+            "horizon-univ",
+            main_mod.VoiceCommandReq(
+                tenant_id="horizon-univ",
+                role="STANDARD_USER",
+                transcript="second",
+                source="VOICE_WEB",
+                space_id_context="sp-lh204",
+            ),
+            _fake_request(),
+        )
+        self.assertNotEqual(rw["intent"], "ROOM_CHECK_IN")
+
+        # 5. Misheard check-in room must NOT silently mark selected room (SH-201) occupied
+        sh201_before = main_mod.store.space_live_state["sp-sh201"]["is_occupied"]
+        for bad_checkin in (
+            "Hey OmniSpace, check in to village 999",
+            "Hey OmniSpace, check into elite 24",
+            "Hey OmniSpace, check in elite 24",
+        ):
+            r_bad = main_mod.execute_voice_command(
+                "horizon-univ",
+                main_mod.VoiceCommandReq(
+                    tenant_id="horizon-univ",
+                    role="CENTRAL_ADMIN",
+                    transcript=bad_checkin,
+                    source="VOICE_WEB",
+                    space_id_context="sp-sh201",
+                ),
+                _fake_request(),
+            )
+            self.assertEqual(r_bad["intent"], "ROOM_CHECK_IN")
+            self.assertFalse(r_bad["refresh_state"])
+            self.assertIn("couldn't match", r_bad["response"].lower())
+            self.assertEqual(main_mod.store.space_live_state["sp-sh201"]["is_occupied"], sh201_before)
 
 
 if __name__ == "__main__":

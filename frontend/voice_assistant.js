@@ -651,18 +651,33 @@
     rec.lang = (state.config && state.config.language) || "en-US";
     rec.interimResults = true;
     rec.continuous = false;
-    rec.maxAlternatives = 1;
+    rec.maxAlternatives = 5;
     state.recognition = rec;
 
     setMode("listening", "Listening...", "", "");
+
+    const commandHintRe = state.isKiosk
+      ? /\b(?:check[\s-]*in|checking|release|book|free|occupy|claim)\b/i
+      : /\b(?:omni[\s-]?space|only\s+space|3[\s-]?d|three\s+d|twin|direction|campus\s+status|check[\s-]*in|ghost)\b/i;
 
     let finalTranscript = "";
     rec.onresult = (event) => {
       let interim = "";
       for (let i = event.resultIndex; i < event.results.length; i++) {
-        const txt = event.results[i][0].transcript;
-        if (event.results[i].isFinal) finalTranscript += txt;
-        else interim += txt;
+        const res = event.results[i];
+        let txt = String((res[0] && res[0].transcript) || "");
+        if (res.isFinal) {
+          for (let a = 0; a < res.length; a++) {
+            const alt = String((res[a] && res[a].transcript) || "").trim();
+            if (commandHintRe.test(alt)) {
+              txt = alt;
+              break;
+            }
+          }
+          finalTranscript += txt;
+        } else {
+          interim += txt;
+        }
       }
       setMode("listening", "Listening...", finalTranscript || interim);
     };
@@ -707,10 +722,12 @@
     rec.lang = (state.config && state.config.language) || "en-US";
     rec.interimResults = false;
     rec.continuous = true;
-    rec.maxAlternatives = 3;
+    rec.maxAlternatives = 5;
     state.recognition = rec;
 
     setMode("wake");
+
+    const wakeHintRe = /\b(?:omni[\s-]?spaces?|omny\s+spaces?|only\s+spaces?|how\s+many\s+spaces?|on\s+(?:my|the)\s+spaces?|all\s+my\s+spaces?|army\s+spaces?|harmony\s+spaces?|homey\s+spaces?|hominy\s+spaces?|mini\s+spaces?)\b/i;
 
     rec.onresult = (event) => {
       for (let i = event.resultIndex; i < event.results.length; i++) {
@@ -719,7 +736,7 @@
         let bestPhrase = String((result[0] && result[0].transcript) || "").trim();
         for (let a = 0; a < result.length; a++) {
           const alt = String((result[a] && result[a].transcript) || "").trim();
-          if (/\b(?:omni[\s-]?space|omny\s+space|how\s+many\s+spaces?|on\s+my\s+space)\b/i.test(alt)) {
+          if (wakeHintRe.test(alt)) {
             bestPhrase = alt;
             break;
           }

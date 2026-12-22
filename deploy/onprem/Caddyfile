@@ -1,0 +1,32 @@
+# OmniSpace On-Premise Reverse Proxy (Caddy 2)
+# - Uses automatic Let's Encrypt TLS when OMNISPACE_DOMAIN is a public DNS name,
+#   or automatic internal self-signed CA TLS when OMNISPACE_DOMAIN is `localhost`
+#   or an internal campus hostname (e.g. `omnispace.campus.local`).
+
+{$OMNISPACE_DOMAIN:localhost} {
+    encode zstd gzip
+
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains"
+        X-Content-Type-Options "nosniff"
+        X-Frame-Options "DENY"
+        Referrer-Policy "strict-origin-when-cross-origin"
+        -Server
+    }
+
+    # Zero-buffering Server-Sent Events (SSE) for real-time occupancy, gatepass, and SLA alerts
+    handle /api/v1/stream/* {
+        reverse_proxy omnispace:8000 {
+            flush_interval -1
+            transport http {
+                read_timeout 3600s
+                write_timeout 3600s
+            }
+        }
+    }
+
+    # Main OmniSpace FastAPI application & static PWA assets
+    handle {
+        reverse_proxy omnispace:8000
+    }
+}
