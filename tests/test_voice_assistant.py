@@ -1,0 +1,502 @@
+"""
+Exhaustive test suite for OmniSpace 3-Tier Alexa-Style Voice Recognition.
+
+Covers:
+  - Tier 1 (SAAS): Browser Web Speech + Optional Gemini Multimodal Audio STT + Zero-PII
+  - Tier 2 (BYOC): Private VPC STT/TTS OpenAI-compatible endpoints + SSRF guard + browser fallback
+  - Tier 3 (ON_PREM): 100% Air-Gapped Local Whisper + Piper TTS + strict cloud URL/provider block + CPU-only fallback
+  - Wake-word detection/stripping ("hey omnispace" & custom wake words)
+  - Voice intents (UI navigation, campus briefing, wayfinding, direct check-in, ghost scan, Co-Pilot)
+  - RBAC enforcement, tenant isolation, Permissions-Policy microphone=(self), and frontend asset presence
+"""
+
+from __future__ import annotations
+
+import base64
+import io
+import json
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from fastapi import HTTPException
+from fastapi.responses import JSONResponse
+from starlette.requests import Request
+
+import backend.main as main_mod
+from backend.stage6_hardening import apply_security_headers
+
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def _mk_url(scheme: str, host: str, path: str = "") -> str:
+    return f"{scheme}://{host}{path}"
+
+
+def _fake_request(headers: dict[str, str] | None = None, query_string: str = "") -> Request:
+    raw_headers = [(k.lower().encode("latin-1"), v.encode("latin-1")) for k, v in (headers or {}).items()]
+    return Request(
+        {
+            "type": "http",
+            "method": "GET",
+            "path": "/",
+            "headers": raw_headers,
+            "query_string": query_string.encode("latin-1"),
+            "scheme": "http",
+            "server": ("testserver", 80),
+        }
+    )
+
+
+class _FakeHTTPResponse:
+    def __init__(self, body: bytes, content_type: str = "application/json") -> None:
+        self._buf = io.BytesIO(body)
+        self.headers = {"Content-Type": content_type}
+
+    def read(self) -> bytes:
+        return self._buf.read()
+
+    def __enter__(self) -> "_FakeHTTPResponse":
+        return self
+
+    def __exit__(self, *args) -> None:
+        return None
+
+
+class TestVoiceAssistantAll3Tiers(unittest.TestCase):
+    def setUp(self) -> None:
+        main_mod.store.__init__()
+
+    def _set_tier(self, tenant_id: str, tier: str, ai_mode: str | None = None) -> None:
+        main_mod.update_org_settings(
+            main_mod.OrgSettingsReq(tenant_id=tenant_id, deployment_tier=tier, ai_copilot_mode=ai_mode)
+        )
+
+    def test_01_health_state_and_permissions_policy(self) -> None:
+        resp = JSONResponse({"ok": True})
+        apply_security_headers(resp, is_https=False)
+        self.assertIn("microphone=(self)", resp.headers.get("Permissions-Policy", ""))
+
+        hdata = main_mod.health(_fake_request())
+        self.assertIn("voice_assistant", hdata)
+        self.assertEqual(set(hdata["voice_assistant"]["tiers_supported"]), {"SAAS", "BYOC", "ON_PREM"})
+
+        sdata = main_mod.get_state(tenant_id="horizon-univ")
+        self.assertIn("voice_config", sdata)
+        self.assertIn("voice_audit", sdata)
+        self.assertIn("voice_adapter", sdata["adapters"])
+
+    def test_02_all_three_tiers_default_configs(self) -> None:
+        # Tier 1: SAAS
+        self._set_tier("apex-coaching", "SAAS")
+        c1 = main_mod.get_voice_config("apex-coaching", _fake_request(), tenant_id="apex-coaching", role="CENTRAL_ADMIN")
+        self.assertEqual(c1["deployment_tier"], "SAAS")
+        self.assertTrue(c1["tier_adapter"]["external_cloud_allowed"])
+        self.assertEqual(c1["wake_word"], "hey omnispace")
+
+        # Tier 2: BYOC
+        self._set_tier("horizon-univ", "BYOC")
+        c2 = main_mod.get_voice_config("horizon-univ", _fake_request(), tenant_id="horizon-univ", role="CENTRAL_ADMIN")
+        self.assertEqual(c2["deployment_tier"], "BYOC")
+        self.assertIn("Private VPC", c2["tier_adapter"]["tier_label"])
+
+        # Tier 3: ON_PREM
+        self._set_tier("horizon-univ", "ON_PREM")
+        c3 = main_mod.get_voice_config("horizon-univ", _fake_request(), tenant_id="horizon-univ", role="CENTRAL_ADMIN")
+        self.assertEqual(c3["deployment_tier"], "ON_PREM")
+        self.assertFalse(c3["tier_adapter"]["external_cloud_allowed"])
+
+    def test_03_wake_word_detection_and_custom_wake_word(self) -> None:
+        # Ignored when require_wake_word=True and wake word missing
+        r_ign = main_mod.execute_voice_command(
+            "horizon-univ",
+            main_mod.VoiceCommandReq(
+                tenant_id="horizon-univ",
+                role="CENTRAL_ADMIN",
+                transcript="what is the campus status",
+                require_wake_word=True,
+            ),
+            _fake_request(),
+        )
+        self.assertEqual(r_ign["status"], "IGNORED_NO_WAKE_WORD")
+        self.assertFalse(r_ign["wake_word_detected"])
+
+        # Wake word only -> WAKE_ACK
+        r_ack = main_mod.execute_voice_command(
+            "horizon-univ",
+            main_mod.VoiceCommandReq(
+                tenant_id="horizon-univ",
+                role="CENTRAL_ADMIN",
+                transcript="Hey OmniSpace",
+                require_wake_word=True,
+            ),
+            _fake_request(),
+        )
+        self.assertEqual(r_ack["status"], "WAKE_ACK")
+        self.assertTrue(r_ack["wake_word_detected"])
+
+        # Customize wake word per tenant
+        upd = main_mod.update_voice_config(
+            "horizon-univ",
+            main_mod.VoiceConfigUpdateReq(tenant_id="horizon-univ", role="CENTRAL_ADMIN", wake_word="hey campus"),
+            _fake_request(),
+        )
+        self.assertEqual(upd["wake_word"], "hey campus")
+
+        body = main_mod.execute_voice_command(
+            "horizon-univ",
+            main_mod.VoiceCommandReq(
+                tenant_id="horizon-univ",
+                role="CENTRAL_ADMIN",
+                transcript="Hey Campus, campus status",
+                require_wake_word=True,
+            ),
+            _fake_request(),
+        )
+        self.assertEqual(body["status"], "OK")
+        self.assertTrue(body["wake_word_detected"])
+        self.assertEqual(body["matched_wake_word"], "hey campus")
+        self.assertEqual(body["intent"], "CAMPUS_BRIEFING")
+
+    def test_04_zero_pii_scrubbing_in_voice_transcript_and_audit(self) -> None:
+        data = main_mod.execute_voice_command(
+            "horizon-univ",
+            main_mod.VoiceCommandReq(
+                tenant_id="horizon-univ",
+                role="CENTRAL_ADMIN",
+                transcript="Hey OmniSpace, campus status for prof@univ.edu phone 9876543210 Aadhaar 1234 5678 9012 PAN ABCDE1234F",
+            ),
+            _fake_request(),
+        )
+        self.assertGreaterEqual(data["pii_redactions"], 4)
+        sanitized = data["transcript_sanitized"]
+        self.assertNotIn("prof@univ.edu", sanitized)
+        self.assertNotIn("9876543210", sanitized)
+        self.assertNotIn("1234 5678 9012", sanitized)
+        self.assertNotIn("ABCDE1234F", sanitized)
+        self.assertIn("[REDACTED_EMAIL]", sanitized)
+
+        audit = main_mod.get_voice_audit("horizon-univ", _fake_request(), tenant_id="horizon-univ", role="CENTRAL_ADMIN", limit=25)
+        self.assertGreaterEqual(audit["count"], 1)
+        self.assertNotIn("prof@univ.edu", audit["events"][0]["transcript_sanitized"])
+
+    def test_05_voice_intents_navigation_wayfinding_checkin_ghost_and_copilot(self) -> None:
+        # 1. UI Navigation (exact index.html tab IDs)
+        nav_cases = [
+            ("Hey OmniSpace, open 3D twin", "tab-spatial-stage5"),
+            ("Hey OmniSpace, go to building view", "tab-wayfinding"),
+            ("Hey OmniSpace, show voice settings", "tab-ai"),
+            ("Hey OmniSpace, open vault", "tab-org-vault"),
+        ]
+        for phrase, expected_tab in nav_cases:
+            d = main_mod.execute_voice_command(
+                "horizon-univ",
+                main_mod.VoiceCommandReq(tenant_id="horizon-univ", role="CENTRAL_ADMIN", transcript=phrase),
+                _fake_request(),
+            )
+            self.assertEqual(d["intent"], "UI_NAVIGATION")
+            self.assertEqual(d["ui_action"]["type"], "switch_tab")
+            self.assertEqual(d["ui_action"]["tab_id"], expected_tab)
+
+        # 2. Wayfinding
+        dw = main_mod.execute_voice_command(
+            "horizon-univ",
+            main_mod.VoiceCommandReq(
+                tenant_id="horizon-univ",
+                role="STANDARD_USER",
+                transcript="Hey OmniSpace, directions to LH-204",
+            ),
+            _fake_request(),
+        )
+        self.assertEqual(dw["intent"], "WAYFINDING")
+        self.assertEqual(dw["ui_action"]["type"], "open_nav")
+        self.assertEqual(dw["ui_action"]["room_code"], "LH-204")
+
+        # 3. Direct Check-In (Kiosk / Web)
+        dc = main_mod.execute_voice_command(
+            "horizon-univ",
+            main_mod.VoiceCommandReq(
+                tenant_id="horizon-univ",
+                role="CENTRAL_ADMIN",
+                transcript="Hey OmniSpace, check in to LH-204",
+                source="VOICE_KIOSK",
+            ),
+            _fake_request(),
+        )
+        self.assertEqual(dc["intent"], "ROOM_CHECK_IN")
+        self.assertTrue(dc["refresh_state"])
+
+        # 4. Ghost Room Scan
+        rg = main_mod.execute_voice_command(
+            "horizon-univ",
+            main_mod.VoiceCommandReq(
+                tenant_id="horizon-univ",
+                role="CENTRAL_ADMIN",
+                transcript="Hey OmniSpace, run ghost room scan",
+            ),
+            _fake_request(),
+        )
+        self.assertEqual(rg["intent"], "GHOST_ROOM_CHECK")
+
+        # 5. AI Co-Pilot delegation
+        ra = main_mod.execute_voice_command(
+            "horizon-univ",
+            main_mod.VoiceCommandReq(
+                tenant_id="horizon-univ",
+                role="CENTRAL_ADMIN",
+                transcript="Hey OmniSpace, evaluate BMS energy savings",
+            ),
+            _fake_request(),
+        )
+        self.assertEqual(ra["intent"], "COPILOT_DELEGATED")
+        self.assertTrue(bool(ra["spoken_response"]))
+
+    def test_06_rbac_and_tenant_isolation(self) -> None:
+        # STANDARD_USER blocked from updating voice config (403)
+        with self.assertRaises(HTTPException) as ctx:
+            main_mod.update_voice_config(
+                "horizon-univ",
+                main_mod.VoiceConfigUpdateReq(tenant_id="horizon-univ", role="STANDARD_USER", wake_word="hey hacked"),
+                _fake_request(),
+            )
+        self.assertEqual(ctx.exception.status_code, 403)
+
+        # Cross-tenant read blocked (404 TenantIsolationError)
+        with self.assertRaises(HTTPException) as ctx_iso:
+            main_mod.get_voice_config("apex-coaching", _fake_request(), tenant_id="horizon-univ", role="CENTRAL_ADMIN")
+        self.assertEqual(ctx_iso.exception.status_code, 404)
+
+        # Audit log is strictly tenant-isolated
+        main_mod.execute_voice_command(
+            "horizon-univ",
+            main_mod.VoiceCommandReq(tenant_id="horizon-univ", role="CENTRAL_ADMIN", transcript="Hey OmniSpace, campus status"),
+            _fake_request(),
+        )
+        audit_apex = main_mod.get_voice_audit("apex-coaching", _fake_request(), tenant_id="apex-coaching", role="CENTRAL_ADMIN", limit=25)
+        self.assertEqual(audit_apex["count"], 0)
+
+    def test_07_tier2_byoc_ssrf_guard_and_mocked_vpc_stt_tts(self) -> None:
+        self._set_tier("horizon-univ", "BYOC")
+
+        # SSRF guard blocks loopback & cloud metadata hosts
+        blocked_targets = [
+            _mk_url("http", "127.0.0.1:8000", "/v1/audio/transcriptions"),
+            _mk_url("http", "localhost:8000", "/v1/audio/transcriptions"),
+            _mk_url("http", "169.254.169.254", "/latest/meta-data/"),
+            _mk_url("http", "metadata.google.internal", "/computeMetadata/v1/"),
+        ]
+        for bad_url in blocked_targets:
+            with self.assertRaises(HTTPException) as ctx:
+                main_mod.update_voice_config(
+                    "horizon-univ",
+                    main_mod.VoiceConfigUpdateReq(
+                        tenant_id="horizon-univ",
+                        role="CENTRAL_ADMIN",
+                        stt_provider="VPC_OPENAI_COMPAT",
+                        stt_endpoint_url=bad_url,
+                    ),
+                    _fake_request(),
+                )
+            self.assertEqual(ctx.exception.status_code, 403, f"Expected 403 for {bad_url}")
+
+        # Valid Private VPC HTTPS endpoints allowed + bearer token masked
+        vpc_stt = _mk_url("https", "voice.vpc.horizon.internal", "/v1/audio/transcriptions")
+        vpc_tts = _mk_url("https", "voice.vpc.horizon.internal", "/v1/audio/speech")
+        r_ok = main_mod.update_voice_config(
+            "horizon-univ",
+            main_mod.VoiceConfigUpdateReq(
+                tenant_id="horizon-univ",
+                role="CENTRAL_ADMIN",
+                stt_provider="VPC_OPENAI_COMPAT",
+                tts_provider="VPC_OPENAI_COMPAT",
+                stt_endpoint_url=vpc_stt,
+                tts_endpoint_url=vpc_tts,
+                api_bearer_token="vpc-secret-token-123",
+            ),
+            _fake_request(),
+        )
+        self.assertEqual(r_ok["api_bearer_token"], "***configured***")
+
+        # Mocked VPC STT transcription + Zero-PII scrubbing
+        fake_stt_resp = _FakeHTTPResponse(json.dumps({"text": "Hey OmniSpace, status for user@corp.com"}).encode("utf-8"))
+        with patch("urllib.request.urlopen", return_value=fake_stt_resp):
+            dt = main_mod.transcribe_voice_audio(
+                "horizon-univ",
+                main_mod.VoiceTranscribeReq(
+                    tenant_id="horizon-univ",
+                    role="CENTRAL_ADMIN",
+                    audio_b64=base64.b64encode(b"RIFFfakewav").decode("ascii"),
+                    mime_type="audio/wav",
+                ),
+                _fake_request(),
+            )
+        self.assertEqual(dt["tier"], "BYOC")
+        self.assertEqual(dt["provider"], "VPC_OPENAI_COMPAT")
+        self.assertNotIn("user@corp.com", dt["transcript"])
+        self.assertIn("[REDACTED_EMAIL]", dt["transcript"])
+
+        # Mocked VPC TTS synthesis
+        fake_tts_resp = _FakeHTTPResponse(b"RIFFfakeaudiobytes", content_type="audio/wav")
+        with patch("urllib.request.urlopen", return_value=fake_tts_resp):
+            ds = main_mod.speak_voice_text(
+                "horizon-univ",
+                main_mod.VoiceSpeakReq(tenant_id="horizon-univ", role="CENTRAL_ADMIN", text="All rooms nominal."),
+                _fake_request(),
+            )
+        self.assertFalse(ds["use_browser_tts"])
+        self.assertEqual(ds["provider"], "VPC_OPENAI_COMPAT")
+        self.assertEqual(base64.b64decode(ds["audio_b64"]), b"RIFFfakeaudiobytes")
+
+    def test_08_tier3_onprem_airgap_guard_local_whisper_piper_and_cpu_fallback(self) -> None:
+        self._set_tier("horizon-univ", "ON_PREM", ai_mode="COPILOT_DISABLED")
+
+        # Air-gap guard blocks external cloud providers and public internet URLs
+        with self.assertRaises(HTTPException) as ctx_prov:
+            main_mod.update_voice_config(
+                "horizon-univ",
+                main_mod.VoiceConfigUpdateReq(tenant_id="horizon-univ", role="ON_PREM_ADMIN", stt_provider="GEMINI_AUDIO"),
+                _fake_request(),
+            )
+        self.assertEqual(ctx_prov.exception.status_code, 403)
+
+        with self.assertRaises(HTTPException) as ctx_url:
+            main_mod.update_voice_config(
+                "horizon-univ",
+                main_mod.VoiceConfigUpdateReq(
+                    tenant_id="horizon-univ",
+                    role="ON_PREM_ADMIN",
+                    stt_provider="LOCAL_WHISPER",
+                    stt_endpoint_url=_mk_url("https", "api.openai.com", "/v1/audio/transcriptions"),
+                ),
+                _fake_request(),
+            )
+        self.assertEqual(ctx_url.exception.status_code, 403)
+
+        # Allows local Docker service names & private LAN IPs
+        r_local = main_mod.update_voice_config(
+            "horizon-univ",
+            main_mod.VoiceConfigUpdateReq(
+                tenant_id="horizon-univ",
+                role="ON_PREM_ADMIN",
+                stt_provider="LOCAL_WHISPER",
+                tts_provider="LOCAL_PIPER",
+                stt_endpoint_url=_mk_url("http", "whisper-local:8000"),
+                tts_endpoint_url=_mk_url("http", "piper-tts:5000"),
+            ),
+            _fake_request(),
+        )
+        self.assertEqual(r_local["stt_provider"], "LOCAL_WHISPER")
+
+        r_lan = main_mod.update_voice_config(
+            "horizon-univ",
+            main_mod.VoiceConfigUpdateReq(
+                tenant_id="horizon-univ",
+                role="ON_PREM_ADMIN",
+                stt_endpoint_url=_mk_url("http", "192.168.1.50:8000"),
+            ),
+            _fake_request(),
+        )
+        self.assertIn("192.168.1.50", r_lan["stt_endpoint_url"])
+
+        # Mocked Local Whisper STT & Local Piper TTS
+        fake_whisper = _FakeHTTPResponse(json.dumps({"text": "Hey OmniSpace, find available rooms"}).encode("utf-8"))
+        with patch("urllib.request.urlopen", return_value=fake_whisper):
+            rt = main_mod.transcribe_voice_audio(
+                "horizon-univ",
+                main_mod.VoiceTranscribeReq(
+                    tenant_id="horizon-univ",
+                    role="ON_PREM_ADMIN",
+                    audio_b64=base64.b64encode(b"RIFFlanwav").decode("ascii"),
+                ),
+                _fake_request(),
+            )
+        self.assertTrue(rt["air_gapped"])
+        self.assertEqual(rt["provider"], "LOCAL_WHISPER")
+
+        fake_piper = _FakeHTTPResponse(b"RIFFpiperwav", content_type="audio/wav")
+        with patch("urllib.request.urlopen", return_value=fake_piper):
+            rs = main_mod.speak_voice_text(
+                "horizon-univ",
+                main_mod.VoiceSpeakReq(tenant_id="horizon-univ", role="ON_PREM_ADMIN", text="Room LH-204 is free."),
+                _fake_request(),
+            )
+        self.assertTrue(rs["air_gapped"])
+        self.assertEqual(rs["provider"], "LOCAL_PIPER")
+
+        # Works even in COPILOT_DISABLED CPU-only mode
+        rcmd = main_mod.execute_voice_command(
+            "horizon-univ",
+            main_mod.VoiceCommandReq(
+                tenant_id="horizon-univ",
+                role="ON_PREM_ADMIN",
+                transcript="Hey OmniSpace, find available rooms",
+            ),
+            _fake_request(),
+        )
+        self.assertEqual(rcmd["intent"], "ON_PREM_CPU_FALLBACK")
+        self.assertIn("CPU-only", rcmd["response"])
+
+    def test_09_tier1_saas_gemini_audio_and_browser_fallback(self) -> None:
+        self._set_tier("apex-coaching", "SAAS")
+
+        # Without GEMINI_API_KEY -> graceful fallback to browser Web Speech API
+        with patch.dict("os.environ", {"GEMINI_API_KEY": ""}, clear=False):
+            r_fb = main_mod.transcribe_voice_audio(
+                "apex-coaching",
+                main_mod.VoiceTranscribeReq(
+                    tenant_id="apex-coaching",
+                    role="CENTRAL_ADMIN",
+                    audio_b64=base64.b64encode(b"RIFFsaas").decode("ascii"),
+                ),
+                _fake_request(),
+            )
+        self.assertTrue(r_fb["fallback_to_browser"])
+        self.assertEqual(r_fb["provider"], "BROWSER_WEB_SPEECH")
+
+        # With GEMINI_API_KEY + stt_provider=GEMINI_AUDIO -> mocked Gemini Audio STT
+        with patch.dict("os.environ", {"GEMINI_API_KEY": "test-gemini-key"}, clear=False):
+            main_mod.update_voice_config(
+                "apex-coaching",
+                main_mod.VoiceConfigUpdateReq(tenant_id="apex-coaching", role="CENTRAL_ADMIN", stt_provider="GEMINI_AUDIO"),
+                _fake_request(),
+            )
+            fake_gem = _FakeHTTPResponse(
+                json.dumps({"candidates": [{"content": {"parts": [{"text": "Hey OmniSpace, campus status"}]}}]}).encode("utf-8")
+            )
+            with patch("urllib.request.urlopen", return_value=fake_gem):
+                r_gem = main_mod.transcribe_voice_audio(
+                    "apex-coaching",
+                    main_mod.VoiceTranscribeReq(
+                        tenant_id="apex-coaching",
+                        role="CENTRAL_ADMIN",
+                        audio_b64=base64.b64encode(b"RIFFsaas").decode("ascii"),
+                    ),
+                    _fake_request(),
+                )
+        self.assertEqual(r_gem["provider"], "GEMINI_AUDIO")
+        self.assertEqual(r_gem["transcript"], "Hey OmniSpace, campus status")
+
+    def test_10_frontend_voice_ui_and_assets_present(self) -> None:
+        idx = (ROOT / "frontend" / "index.html").read_text(encoding="utf-8")
+        self.assertIn('id="voiceTopbarBtn"', idx)
+        self.assertIn('id="voiceWakeToggleBtn"', idx)
+        self.assertIn('id="voiceConfigCard"', idx)
+        self.assertIn('id="voiceHudOverlay"', idx)
+        self.assertIn('/static/voice_assistant.js?v=20261216', idx)
+
+        kiosk = (ROOT / "frontend" / "kiosk.html").read_text(encoding="utf-8")
+        self.assertIn('/static/voice_assistant.js?v=20261216', kiosk)
+
+        sw = (ROOT / "frontend" / "sw.js").read_text(encoding="utf-8")
+        self.assertIn('/static/voice_assistant.js?v=20261216', sw)
+
+        js_text = (ROOT / "frontend" / "voice_assistant.js").read_text(encoding="utf-8")
+        self.assertIn("omnispaceVoice", js_text)
+        self.assertIn("VPC_OPENAI_COMPAT", js_text)
+        self.assertIn("LOCAL_WHISPER", js_text)
+        self.assertIn("LOCAL_PIPER", js_text)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -8,6 +8,7 @@ const SHELL_ASSETS = [
   "/static/e2e_modal.js?v=20261216",
   "/static/workspace_spatial.js?v=20261216",
   "/static/vertical_and_upgrades.js?v=20261216",
+  "/static/voice_assistant.js?v=20261216",
   "/static/kiosk.js?v=20261216",
   "/static/badges/shadow-wolf.svg",
 ];

@@ -1,0 +1,955 @@
+/* ==========================================================================
+   OmniSpace 3-Tier Alexa-Like Voice Assistant
+   Supports:
+     - Tier 1 (SAAS): Browser Web Speech API + Optional Gemini Multimodal Audio STT
+     - Tier 2 (BYOC): Private VPC STT/TTS endpoints + Browser fallback
+     - Tier 3 (ON_PREM): 100% Air-Gapped Local Whisper + Piper TTS + Offline Browser fallback
+   Works on both Main Dashboard (index.html) and Room Kiosk (kiosk.html).
+   ========================================================================== */
+(function () {
+  "use strict";
+
+  const SpeechRecognitionCtor =
+    window.SpeechRecognition || window.webkitSpeechRecognition || null;
+
+  const state = {
+    config: null,
+    tierAdapter: null,
+    auditEvents: [],
+    mode: "idle", // idle | wake | listening | processing | speaking | error
+    wakeWordActive: false,
+    recognition: null,
+    mediaRecorder: null,
+    recordedChunks: [],
+    recordingStream: null,
+    isRecordingAudio: false,
+    activeAudio: null,
+    muted: false,
+    isKiosk: window.location.pathname.startsWith("/kiosk/"),
+    kioskTenantId: null,
+    kioskSpaceId: null,
+    hudTimer: null,
+    restartTimer: null,
+  };
+
+  if (state.isKiosk) {
+    const parts = window.location.pathname.split("/").filter(Boolean);
+    // /kiosk/{tenant_id}/{space_id}
+    if (parts.length >= 3) {
+      state.kioskTenantId = decodeURIComponent(parts[1]);
+      state.kioskSpaceId = decodeURIComponent(parts[2]);
+    }
+  }
+
+  function getContext() {
+    if (state.isKiosk) {
+      return {
+        tenantId: state.kioskTenantId || "horizon-univ",
+        role: "STANDARD_USER",
+        spaceId: state.kioskSpaceId || null,
+        source: "VOICE_KIOSK",
+      };
+    }
+    if (typeof window.getOmniSpaceContext === "function") {
+      const ctx = window.getOmniSpaceContext();
+      return {
+        tenantId: ctx.tenantId || "horizon-univ",
+        role: ctx.role || "CENTRAL_ADMIN",
+        spaceId: ctx.spaceId || null,
+        source: "VOICE_WEB",
+      };
+    }
+    const tenantEl = document.getElementById("tenantSelect");
+    const roleEl = document.getElementById("roleSelect");
+    return {
+      tenantId: (tenantEl && tenantEl.value) || "horizon-univ",
+      role: (roleEl && roleEl.value) || "CENTRAL_ADMIN",
+      spaceId: null,
+      source: "VOICE_WEB",
+    };
+  }
+
+  function getAuthHeaders() {
+    const headers = { "Content-Type": "application/json" };
+    try {
+      const tok =
+        localStorage.getItem("omnispace_jwt") ||
+        localStorage.getItem("omnispace_token") ||
+        sessionStorage.getItem("omnispace_jwt");
+      if (tok) headers["Authorization"] = `Bearer ${tok}`;
+    } catch (_) {}
+    return headers;
+  }
+
+  async function apiRequest(url, options = {}) {
+    const res = await fetch(url, {
+      ...options,
+      headers: { ...getAuthHeaders(), ...(options.headers || {}) },
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const msg = data.detail || data.message || `HTTP ${res.status}`;
+      throw new Error(msg);
+    }
+    return data;
+  }
+
+  // ---- Alexa-Style Web Audio Chimes ----
+  let audioCtx = null;
+  function playChime(type) {
+    if (state.config && state.config.chimes_enabled === false) return;
+    if (state.muted) return;
+    try {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
+      if (!audioCtx) audioCtx = new AudioCtx();
+      if (audioCtx.state === "suspended") audioCtx.resume();
+
+      const now = audioCtx.currentTime;
+      const playTone = (freq, startOffset, duration, gainVal = 0.08) => {
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(freq, now + startOffset);
+        gain.gain.setValueAtTime(0.001, now + startOffset);
+        gain.gain.exponentialRampToValueAtTime(gainVal, now + startOffset + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + startOffset + duration);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start(now + startOffset);
+        osc.stop(now + startOffset + duration + 0.02);
+      };
+
+      if (type === "wake") {
+        // Ascending two-tone Alexa-like chime
+        playTone(587.33, 0.0, 0.14, 0.09); // D5
+        playTone(880.0, 0.09, 0.2, 0.09);  // A5
+      } else if (type === "done") {
+        // Soft descending confirmation chime
+        playTone(783.99, 0.0, 0.12, 0.07); // G5
+        playTone(523.25, 0.08, 0.16, 0.06); // C5
+      } else if (type === "error") {
+        playTone(311.13, 0.0, 0.18, 0.08);
+        playTone(233.08, 0.14, 0.22, 0.08);
+      }
+    } catch (_) {}
+  }
+
+  // ---- UI State & HUD Rendering ----
+  function setMode(mode, statusText, transcriptText, responseText) {
+    state.mode = mode;
+
+    // Topbar button & status
+    const topBtn = document.getElementById("voiceTopbarBtn");
+    const topStatus = document.getElementById("voiceTopbarStatus");
+    const wakeBtn = document.getElementById("voiceWakeToggleBtn");
+    const hud = document.getElementById("voiceHudOverlay");
+    const hudOrb = document.getElementById("voiceHudOrb");
+    const hudState = document.getElementById("voiceHudState");
+    const hudTranscript = document.getElementById("voiceHudTranscript");
+    const hudResponse = document.getElementById("voiceHudResponse");
+    const kioskOrb = document.getElementById("kioskVoiceOrb");
+    const kioskStatus = document.getElementById("kioskVoiceStatus");
+
+    const modeLabels = {
+      idle: "Voice Ready",
+      wake: `Listening for "${(state.config && state.config.wake_word) || "Hey OmniSpace"}"`,
+      listening: "Listening...",
+      processing: "Thinking...",
+      speaking: "Speaking...",
+      error: "Voice Notice",
+    };
+
+    const label = statusText || modeLabels[mode] || "Voice Ready";
+
+    if (topBtn) {
+      topBtn.dataset.voiceState = mode;
+      topBtn.className = `voice-topbar-btn voice-state-${mode}`;
+    }
+    if (topStatus) {
+      topStatus.textContent = label;
+    }
+    if (wakeBtn) {
+      wakeBtn.classList.toggle("active", state.wakeWordActive);
+      wakeBtn.textContent = state.wakeWordActive ? "Hands-Free: ON" : "Hands-Free";
+    }
+    if (kioskOrb) {
+      kioskOrb.className = `kiosk-voice-orb voice-state-${mode}`;
+    }
+    if (kioskStatus) {
+      kioskStatus.textContent = label;
+    }
+
+    if (hud) {
+      if (mode === "listening" || mode === "processing" || mode === "speaking" || mode === "error") {
+        hud.classList.remove("hidden");
+        if (state.hudTimer) {
+          clearTimeout(state.hudTimer);
+          state.hudTimer = null;
+        }
+      }
+      if (hudOrb) hudOrb.className = `voice-hud-orb voice-state-${mode}`;
+      if (hudState) hudState.textContent = label;
+      if (transcriptText !== undefined && hudTranscript) {
+        hudTranscript.textContent = transcriptText ? `"${transcriptText}"` : "";
+      }
+      if (responseText !== undefined && hudResponse) {
+        hudResponse.textContent = responseText || "";
+      }
+      if (mode === "idle" && !state.wakeWordActive) {
+        state.hudTimer = setTimeout(() => {
+          if (state.mode === "idle") hud.classList.add("hidden");
+        }, 4500);
+      }
+    }
+  }
+
+  function escapeHtml(str) {
+    return String(str || "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function renderVoiceConfigUI() {
+    const cfg = state.config;
+    if (!cfg) return;
+
+    const tierBadge = document.getElementById("voiceTierBadge");
+    const adapterInfo = document.getElementById("voiceAdapterInfo");
+    if (tierBadge) {
+      const tier = cfg.deployment_tier || (state.tierAdapter && state.tierAdapter.tier) || "SAAS";
+      tierBadge.textContent = `Tier: ${tier} • STT: ${cfg.stt_provider} • TTS: ${cfg.tts_provider}`;
+    }
+    const ta = cfg.tier_adapter || state.tierAdapter;
+    if (adapterInfo && ta) {
+      adapterInfo.textContent = `${ta.tier_label} — STT: ${ta.stt_adapter} | TTS: ${ta.tts_adapter} | ${ta.privacy_boundary}`;
+    }
+
+    const setVal = (id, val) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      if (el.type === "checkbox") el.checked = Boolean(val);
+      else el.value = val !== undefined && val !== null ? String(val) : "";
+    };
+
+    setVal("voiceEnabledInput", cfg.enabled);
+    setVal("voiceWakeWordInput", cfg.wake_word || "hey omnispace");
+    setVal("voiceLanguageInput", cfg.language || "en-US");
+    setVal("voiceSpeechRateInput", cfg.speech_rate || 1.0);
+    setVal("voiceSpeakResponsesInput", cfg.speak_responses);
+    setVal("voiceChimesEnabledInput", cfg.chimes_enabled);
+    setVal("voiceSttProviderInput", cfg.stt_provider || "BROWSER_WEB_SPEECH");
+    setVal("voiceTtsProviderInput", cfg.tts_provider || "BROWSER_SPEECH_SYNTHESIS");
+    setVal("voiceSttEndpointInput", cfg.stt_endpoint_url || "");
+    setVal("voiceTtsEndpointInput", cfg.tts_endpoint_url || "");
+    setVal("voiceSttModelInput", cfg.stt_model || "");
+    setVal("voiceTtsVoiceInput", cfg.tts_voice || "");
+    const rateLabel = document.getElementById("voiceSpeechRateVal");
+    if (rateLabel) rateLabel.textContent = `${Number(cfg.speech_rate || 1.0).toFixed(1)}x`;
+  }
+
+  function renderVoiceAuditUI() {
+    const listEl = document.getElementById("voiceAuditList");
+    if (!listEl) return;
+    const events = state.auditEvents || [];
+    if (!events.length) {
+      listEl.innerHTML = `<div class="muted small">No voice commands logged yet for this tenant. Say "Hey OmniSpace, what's the campus status?" or use the simulator above.</div>`;
+      return;
+    }
+    listEl.innerHTML = events
+      .slice(0, 12)
+      .map((ev) => {
+        const badgeClass = ev.rbac_blocked ? "MAINTENANCE_ACTIVE" : "AVAILABLE";
+        const piiNote =
+          ev.pii_redactions > 0
+            ? `<span class="badge WARNING">Zero-PII: ${ev.pii_redactions} redacted</span>`
+            : "";
+        return `
+          <div class="voice-audit-row">
+            <div class="voice-audit-head">
+              <span class="badge ${badgeClass}">${escapeHtml(ev.intent || ev.status)}</span>
+              <span class="muted small">${escapeHtml(ev.role)} • ${escapeHtml(ev.deployment_tier || ev.tier || "")} • ${escapeHtml(ev.source)}</span>
+              ${piiNote}
+            </div>
+            <div class="voice-audit-transcript"><strong>Heard:</strong> "${escapeHtml(ev.transcript_sanitized)}"</div>
+            <div class="voice-audit-reply muted small">${escapeHtml(ev.spoken_response || ev.response_preview || "")}</div>
+          </div>
+        `;
+      })
+      .join("");
+  }
+
+  // ---- Server Sync ----
+  async function loadVoiceConfig() {
+    const ctx = getContext();
+    try {
+      const data = await apiRequest(
+        `/api/v1/voice/${encodeURIComponent(ctx.tenantId)}/config?tenant_id=${encodeURIComponent(
+          ctx.tenantId
+        )}&role=${encodeURIComponent(ctx.role)}`
+      );
+      state.config = data.config || data;
+      state.tierAdapter = data.tier_adapter || null;
+      renderVoiceConfigUI();
+      if (!state.isKiosk) {
+        loadVoiceAudit();
+      }
+    } catch (err) {
+      console.warn("OmniSpace Voice config load failed:", err.message);
+    }
+  }
+
+  async function loadVoiceAudit() {
+    const ctx = getContext();
+    try {
+      const data = await apiRequest(
+        `/api/v1/voice/${encodeURIComponent(ctx.tenantId)}/audit?tenant_id=${encodeURIComponent(
+          ctx.tenantId
+        )}&role=${encodeURIComponent(ctx.role)}&limit=15`
+      );
+      state.auditEvents = data.events || [];
+      renderVoiceAuditUI();
+    } catch (_) {}
+  }
+
+  function syncFromState(dashboardState) {
+    if (!dashboardState) return;
+    if (dashboardState.voice_config) {
+      state.config = dashboardState.voice_config;
+      renderVoiceConfigUI();
+    }
+    if (Array.isArray(dashboardState.voice_audit)) {
+      state.auditEvents = dashboardState.voice_audit;
+      renderVoiceAuditUI();
+    }
+  }
+
+  // ---- TTS Playback (3-Tier: Server BYOC/Piper Audio or Browser SpeechSynthesis) ----
+  function stopSpeaking() {
+    try {
+      if (window.speechSynthesis) window.speechSynthesis.cancel();
+    } catch (_) {}
+    if (state.activeAudio) {
+      try {
+        state.activeAudio.pause();
+        state.activeAudio = null;
+      } catch (_) {}
+    }
+  }
+
+  async function speakText(text, speechRateOverride) {
+    if (!text || state.muted) return;
+    if (state.config && state.config.speak_responses === false) return;
+
+    stopSpeaking();
+    const ctx = getContext();
+    const rate = speechRateOverride || (state.config && state.config.speech_rate) || 1.0;
+    const provider = (state.config && state.config.tts_provider) || "BROWSER_SPEECH_SYNTHESIS";
+
+    if (provider === "DISABLED") return;
+
+    setMode("speaking", "Speaking...", undefined, text);
+
+    // Tier 2 (BYOC_HTTP_TTS) or Tier 3 (LOCAL_PIPER_TTS) server audio
+    if (provider === "VPC_OPENAI_COMPAT" || provider === "LOCAL_PIPER") {
+      try {
+        const ttsRes = await apiRequest(
+          `/api/v1/voice/${encodeURIComponent(ctx.tenantId)}/speak`,
+          {
+            method: "POST",
+            body: JSON.stringify({
+              tenant_id: ctx.tenantId,
+              role: ctx.role,
+              text: text,
+              voice: (state.config && state.config.tts_voice) || undefined,
+            }),
+          }
+        );
+        if (!ttsRes.use_browser_tts && ttsRes.audio_b64) {
+          const mime = ttsRes.mime_type || "audio/wav";
+          const audio = new Audio(`data:${mime};base64,${ttsRes.audio_b64}`);
+          audio.playbackRate = Math.max(0.5, Math.min(2.0, Number(rate) || 1.0));
+          state.activeAudio = audio;
+          audio.onended = () => {
+            state.activeAudio = null;
+            setMode(state.wakeWordActive ? "wake" : "idle");
+          };
+          audio.onerror = () => {
+            state.activeAudio = null;
+            speakWithBrowser(text, rate);
+          };
+          await audio.play();
+          return;
+        }
+      } catch (err) {
+        console.warn("Server TTS fallback to browser:", err.message);
+      }
+    }
+
+    speakWithBrowser(text, rate);
+  }
+
+  function speakWithBrowser(text, rate) {
+    if (!window.speechSynthesis) {
+      setMode(state.wakeWordActive ? "wake" : "idle");
+      return;
+    }
+    try {
+      const utter = new SpeechSynthesisUtterance(text);
+      utter.lang = (state.config && state.config.language) || "en-US";
+      utter.rate = Math.max(0.5, Math.min(2.0, Number(rate) || 1.0));
+      utter.onend = () => {
+        setMode(state.wakeWordActive ? "wake" : "idle");
+      };
+      utter.onerror = () => {
+        setMode(state.wakeWordActive ? "wake" : "idle");
+      };
+      window.speechSynthesis.speak(utter);
+    } catch (_) {
+      setMode(state.wakeWordActive ? "wake" : "idle");
+    }
+  }
+
+  // ---- Command Execution ----
+  async function executeVoiceCommand(transcript, requireWakeWord = false) {
+    const clean = String(transcript || "").trim();
+    if (!clean) return;
+    const ctx = getContext();
+
+    if (!requireWakeWord) {
+      setMode("processing", "Processing command...", clean, "");
+    }
+
+    try {
+      const res = await apiRequest(
+        `/api/v1/voice/${encodeURIComponent(ctx.tenantId)}/command`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            tenant_id: ctx.tenantId,
+            role: ctx.role,
+            transcript: clean,
+            source: ctx.source,
+            require_wake_word: Boolean(requireWakeWord),
+            space_id_context: ctx.spaceId || undefined,
+          }),
+        }
+      );
+
+      if (res.status === "IGNORED_NO_WAKE_WORD") {
+        // Silent ignore in continuous wake-word mode
+        return res;
+      }
+
+      if (res.status === "WAKE_ACK") {
+        playChime("wake");
+        setMode("listening", "Yes? Go ahead...", res.transcript_sanitized, res.response);
+        if (res.speak_responses && res.spoken_response) {
+          speakText(res.spoken_response, res.speech_rate);
+        }
+        return res;
+      }
+
+      if (res.rbac_blocked) {
+        playChime("error");
+      } else {
+        playChime("done");
+      }
+
+      const simOut = document.getElementById("voiceSimOutput");
+      if (simOut) {
+        simOut.classList.remove("hidden");
+        simOut.textContent = `[${res.tier} | ${res.intent}] ${res.response}`;
+      }
+
+      // Execute UI Navigation Action if returned
+      if (res.ui_action && res.ui_action.type === "switch_tab" && res.ui_action.tab_id) {
+        if (typeof window.omnispaceSwitchTab === "function") {
+          window.omnispaceSwitchTab(res.ui_action.tab_id);
+        }
+      } else if (res.ui_action && res.ui_action.type === "open_nav" && res.ui_action.space_id) {
+        if (typeof window.openNavModalForRoom === "function") {
+          window.openNavModalForRoom(res.ui_action.space_id);
+        }
+      }
+
+      // Refresh main dashboard or kiosk if state mutated
+      if (res.refresh_state) {
+        if (typeof window.refreshOmniSpaceState === "function") {
+          window.refreshOmniSpaceState();
+        } else if (state.isKiosk && typeof window.loadKiosk === "function") {
+          window.loadKiosk();
+        }
+      }
+
+      if (!state.isKiosk) loadVoiceAudit();
+
+      if (res.speak_responses && res.spoken_response) {
+        await speakText(res.spoken_response, res.speech_rate);
+      } else {
+        setMode(
+          state.wakeWordActive ? "wake" : "idle",
+          res.rbac_blocked ? "RBAC Blocked" : "Done",
+          res.transcript_sanitized,
+          res.response
+        );
+      }
+
+      return res;
+    } catch (err) {
+      playChime("error");
+      setMode("error", "Voice Error", clean, err.message);
+      const simOut = document.getElementById("voiceSimOutput");
+      if (simOut) {
+        simOut.classList.remove("hidden");
+        simOut.textContent = `Error: ${err.message}`;
+      }
+      return null;
+    }
+  }
+
+  // ---- Server-Side Audio Recording (Tier 1 Gemini Audio / Tier 2 BYOC / Tier 3 Local Whisper) ----
+  function shouldUseServerStt() {
+    const prov = (state.config && state.config.stt_provider) || "BROWSER_WEB_SPEECH";
+    return (
+      prov === "GEMINI_AUDIO" ||
+      prov === "VPC_OPENAI_COMPAT" ||
+      prov === "LOCAL_WHISPER"
+    );
+  }
+
+  async function startServerAudioCapture() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      setMode("error", "Microphone unavailable", "", "Browser microphone permission is required.");
+      return;
+    }
+    try {
+      stopSpeaking();
+      playChime("wake");
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      state.recordingStream = stream;
+      state.recordedChunks = [];
+      const mimeType = MediaRecorder.isTypeSupported("audio/webm")
+        ? "audio/webm"
+        : "audio/mp4";
+      const recorder = new MediaRecorder(stream, { mimeType });
+      state.mediaRecorder = recorder;
+      state.isRecordingAudio = true;
+
+      recorder.ondataavailable = (e) => {
+        if (e.data && e.data.size > 0) state.recordedChunks.push(e.data);
+      };
+      recorder.onstop = async () => {
+        state.isRecordingAudio = false;
+        if (state.recordingStream) {
+          state.recordingStream.getTracks().forEach((t) => t.stop());
+          state.recordingStream = null;
+        }
+        const blob = new Blob(state.recordedChunks, { type: mimeType });
+        await sendAudioToServerStt(blob, mimeType);
+      };
+
+      recorder.start();
+      setMode("listening", "Recording audio... Click orb to stop", "", "");
+
+      // Auto-stop after 8 seconds for Alexa-like command capture
+      setTimeout(() => {
+        if (state.isRecordingAudio && state.mediaRecorder && state.mediaRecorder.state === "recording") {
+          state.mediaRecorder.stop();
+        }
+      }, 8000);
+    } catch (err) {
+      playChime("error");
+      setMode("error", "Mic Access Denied", "", err.message);
+    }
+  }
+
+  function stopServerAudioCapture() {
+    if (state.mediaRecorder && state.mediaRecorder.state === "recording") {
+      state.mediaRecorder.stop();
+    }
+  }
+
+  async function sendAudioToServerStt(blob, mimeType) {
+    const ctx = getContext();
+    setMode("processing", "Transcribing audio...", "", "");
+    try {
+      const b64 = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onloadend = () => {
+          const dataUrl = String(reader.result || "");
+          resolve(dataUrl.includes(",") ? dataUrl.split(",")[1] : dataUrl);
+        };
+        reader.onerror = reject;
+        reader.readAsDataURL(blob);
+      });
+
+      const res = await apiRequest(
+        `/api/v1/voice/${encodeURIComponent(ctx.tenantId)}/transcribe`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            tenant_id: ctx.tenantId,
+            role: ctx.role,
+            audio_b64: b64,
+            mime_type: mimeType,
+            language: (state.config && state.config.language) || "en-US",
+          }),
+        }
+      );
+
+      if (res.transcript) {
+        await executeVoiceCommand(res.transcript, false);
+      } else {
+        setMode("error", "No speech detected", "", "Try speaking closer to your microphone.");
+      }
+    } catch (err) {
+      playChime("error");
+      setMode("error", "Transcription Failed", "", err.message);
+    }
+  }
+
+  // ---- Browser Web Speech API (Push-to-Talk & Continuous Alexa Wake Word) ----
+  function stopBrowserRecognition() {
+    if (state.restartTimer) {
+      clearTimeout(state.restartTimer);
+      state.restartTimer = null;
+    }
+    if (state.recognition) {
+      try {
+        state.recognition.onend = null;
+        state.recognition.stop();
+      } catch (_) {}
+      state.recognition = null;
+    }
+  }
+
+  function startBrowserPushToTalk() {
+    if (!SpeechRecognitionCtor) {
+      setMode(
+        "error",
+        "Web Speech Unsupported",
+        "",
+        "Use Chrome/Edge/Safari for live mic, or use the Voice Simulator in Tab 5."
+      );
+      return;
+    }
+    stopSpeaking();
+    stopBrowserRecognition();
+    playChime("wake");
+
+    const rec = new SpeechRecognitionCtor();
+    rec.lang = (state.config && state.config.language) || "en-US";
+    rec.interimResults = true;
+    rec.continuous = false;
+    rec.maxAlternatives = 1;
+    state.recognition = rec;
+
+    setMode("listening", "Listening...", "", "");
+
+    let finalTranscript = "";
+    rec.onresult = (event) => {
+      let interim = "";
+      for (let i = event.resultIndex; i < event.results.length; i++) {
+        const txt = event.results[i][0].transcript;
+        if (event.results[i].isFinal) finalTranscript += txt;
+        else interim += txt;
+      }
+      setMode("listening", "Listening...", finalTranscript || interim);
+    };
+
+    rec.onerror = (event) => {
+      playChime("error");
+      setMode("error", `Mic: ${event.error}`, "", "Check microphone permissions or use Voice Simulator.");
+    };
+
+    rec.onend = () => {
+      state.recognition = null;
+      if (finalTranscript.trim()) {
+        executeVoiceCommand(finalTranscript.trim(), false);
+      } else if (state.mode === "listening") {
+        setMode(state.wakeWordActive ? "wake" : "idle");
+      }
+      if (state.wakeWordActive) {
+        state.restartTimer = setTimeout(startContinuousWakeWord, 600);
+      }
+    };
+
+    try {
+      rec.start();
+    } catch (err) {
+      setMode("error", "Mic Busy", "", err.message);
+    }
+  }
+
+  function startContinuousWakeWord() {
+    if (!SpeechRecognitionCtor) {
+      state.wakeWordActive = false;
+      setMode(
+        "error",
+        "Hands-Free Unavailable",
+        "",
+        "Continuous wake-word listening requires Web Speech API (Chrome/Edge/Safari)."
+      );
+      return;
+    }
+    stopBrowserRecognition();
+    const rec = new SpeechRecognitionCtor();
+    rec.lang = (state.config && state.config.language) || "en-US";
+    rec.interimResults = false;
+    rec.continuous = true;
+    state.recognition = rec;
+
+    setMode("wake");
+
+    rec.onresult = (event) => {
+      for (let i = event.resultIndex; i < event.results.length; i++) {
+        if (!event.results[i].isFinal) continue;
+        const phrase = String(event.results[i][0].transcript || "").trim();
+        if (!phrase) continue;
+        // Send with require_wake_word=true so only "Hey OmniSpace ..." triggers
+        executeVoiceCommand(phrase, true);
+      }
+    };
+
+    rec.onerror = (event) => {
+      if (event.error === "not-allowed" || event.error === "service-not-allowed") {
+        state.wakeWordActive = false;
+        setMode("error", "Mic Permission Denied", "", "Allow microphone access for Hands-Free mode.");
+      }
+    };
+
+    rec.onend = () => {
+      state.recognition = null;
+      if (state.wakeWordActive) {
+        state.restartTimer = setTimeout(() => {
+          if (state.wakeWordActive && state.mode !== "listening") {
+            startContinuousWakeWord();
+          }
+        }, 450);
+      }
+    };
+
+    try {
+      rec.start();
+    } catch (_) {}
+  }
+
+  function togglePushToTalk() {
+    if (state.config && state.config.enabled === false) {
+      setMode("error", "Voice Disabled", "", "Enable Voice Assistant in Tab 5 (AI Co-Pilot).");
+      return;
+    }
+    if (state.isRecordingAudio) {
+      stopServerAudioCapture();
+      return;
+    }
+    if (state.mode === "listening") {
+      stopBrowserRecognition();
+      setMode(state.wakeWordActive ? "wake" : "idle");
+      return;
+    }
+    if (shouldUseServerStt()) {
+      startServerAudioCapture();
+    } else {
+      startBrowserPushToTalk();
+    }
+  }
+
+  function toggleWakeWordMode() {
+    if (state.config && state.config.enabled === false) {
+      setMode("error", "Voice Disabled", "", "Enable Voice Assistant in Tab 5 (AI Co-Pilot).");
+      return;
+    }
+    state.wakeWordActive = !state.wakeWordActive;
+    if (state.wakeWordActive) {
+      playChime("wake");
+      startContinuousWakeWord();
+    } else {
+      stopBrowserRecognition();
+      setMode("idle", "Voice Ready");
+    }
+  }
+
+  // ---- Kiosk Floating Orb Injection ----
+  function mountKioskVoiceWidget() {
+    if (!state.isKiosk || document.getElementById("kioskVoiceDock")) return;
+    const dock = document.createElement("div");
+    dock.id = "kioskVoiceDock";
+    dock.className = "kiosk-voice-dock";
+    dock.innerHTML = `
+      <button id="kioskVoiceOrb" type="button" class="kiosk-voice-orb voice-state-idle" title="Tap to speak to OmniSpace">
+        <span class="voice-orb-core"></span>
+      </button>
+      <div class="kiosk-voice-meta">
+        <div id="kioskVoiceStatus" class="kiosk-voice-status">Say "Hey OmniSpace" or Tap</div>
+        <div class="kiosk-voice-hint">Try: "Check in", "Release room", or "Book for 30 minutes"</div>
+      </div>
+    `;
+    document.body.appendChild(dock);
+
+    const hud = document.createElement("div");
+    hud.id = "voiceHudOverlay";
+    hud.className = "voice-hud-overlay hidden";
+    hud.innerHTML = `
+      <div class="voice-hud-card">
+        <div id="voiceHudOrb" class="voice-hud-orb voice-state-idle"></div>
+        <div class="voice-hud-body">
+          <div id="voiceHudState" class="voice-hud-state">Voice Ready</div>
+          <div id="voiceHudTranscript" class="voice-hud-transcript"></div>
+          <div id="voiceHudResponse" class="voice-hud-response"></div>
+        </div>
+        <button id="voiceHudClose" type="button" class="voice-hud-close" aria-label="Close">×</button>
+      </div>
+    `;
+    document.body.appendChild(hud);
+
+    document.getElementById("kioskVoiceOrb").addEventListener("click", togglePushToTalk);
+    document.getElementById("voiceHudClose").addEventListener("click", () => {
+      stopSpeaking();
+      hud.classList.add("hidden");
+    });
+  }
+
+  // ---- Dashboard Event Wiring ----
+  function bindDashboardControls() {
+    const topBtn = document.getElementById("voiceTopbarBtn");
+    const wakeBtn = document.getElementById("voiceWakeToggleBtn");
+    const hudClose = document.getElementById("voiceHudClose");
+    const hudMute = document.getElementById("voiceHudMute");
+    const configForm = document.getElementById("voiceConfigForm");
+    const simForm = document.getElementById("voiceSimForm");
+    const rateInput = document.getElementById("voiceSpeechRateInput");
+
+    if (topBtn) topBtn.addEventListener("click", togglePushToTalk);
+    if (wakeBtn) wakeBtn.addEventListener("click", toggleWakeWordMode);
+    if (hudClose) {
+      hudClose.addEventListener("click", () => {
+        stopSpeaking();
+        const hud = document.getElementById("voiceHudOverlay");
+        if (hud) hud.classList.add("hidden");
+      });
+    }
+    if (hudMute) {
+      hudMute.addEventListener("click", () => {
+        state.muted = !state.muted;
+        if (state.muted) stopSpeaking();
+        hudMute.textContent = state.muted ? "Unmute" : "Mute";
+      });
+    }
+    if (rateInput) {
+      rateInput.addEventListener("input", () => {
+        const lbl = document.getElementById("voiceSpeechRateVal");
+        if (lbl) lbl.textContent = `${Number(rateInput.value || 1).toFixed(1)}x`;
+      });
+    }
+
+    if (configForm) {
+      configForm.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const ctx = getContext();
+        const msgEl = document.getElementById("voiceConfigMsg");
+        const payload = {
+          tenant_id: ctx.tenantId,
+          role: ctx.role,
+          enabled: document.getElementById("voiceEnabledInput")?.checked,
+          wake_word: document.getElementById("voiceWakeWordInput")?.value.trim() || "hey omnispace",
+          language: document.getElementById("voiceLanguageInput")?.value.trim() || "en-US",
+          speech_rate: parseFloat(document.getElementById("voiceSpeechRateInput")?.value || "1.0"),
+          speak_responses: document.getElementById("voiceSpeakResponsesInput")?.checked,
+          chimes_enabled: document.getElementById("voiceChimesEnabledInput")?.checked,
+          stt_provider: document.getElementById("voiceSttProviderInput")?.value,
+          tts_provider: document.getElementById("voiceTtsProviderInput")?.value,
+          stt_endpoint_url: document.getElementById("voiceSttEndpointInput")?.value.trim() || "",
+          tts_endpoint_url: document.getElementById("voiceTtsEndpointInput")?.value.trim() || "",
+          stt_model: document.getElementById("voiceSttModelInput")?.value.trim() || "",
+          tts_voice: document.getElementById("voiceTtsVoiceInput")?.value.trim() || "",
+        };
+        const bearerVal = document.getElementById("voiceBearerTokenInput")?.value.trim();
+        if (bearerVal) payload.api_bearer_token = bearerVal;
+
+        try {
+          const res = await apiRequest(
+            `/api/v1/voice/${encodeURIComponent(ctx.tenantId)}/config`,
+            {
+              method: "PUT",
+              body: JSON.stringify(payload),
+            }
+          );
+          state.config = res.config || res;
+          renderVoiceConfigUI();
+          if (msgEl) {
+            msgEl.textContent = "Voice configuration saved for this tenant.";
+            msgEl.className = "small voice-msg-ok";
+          }
+        } catch (err) {
+          if (msgEl) {
+            msgEl.textContent = `Save failed: ${err.message}`;
+            msgEl.className = "small voice-msg-err";
+          }
+        }
+      });
+    }
+
+    if (simForm) {
+      simForm.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const inp = document.getElementById("voiceSimInput");
+        if (!inp || !inp.value.trim()) return;
+        await executeVoiceCommand(inp.value.trim(), false);
+      });
+    }
+
+    document.querySelectorAll(".voice-quick-chip").forEach((chip) => {
+      chip.addEventListener("click", () => {
+        const cmd = chip.getAttribute("data-voice-cmd") || chip.textContent;
+        const inp = document.getElementById("voiceSimInput");
+        if (inp) inp.value = cmd;
+        executeVoiceCommand(cmd, false);
+      });
+    });
+
+    // Reload config whenever tenant or role changes
+    const tenantEl = document.getElementById("tenantSelect");
+    const roleEl = document.getElementById("roleSelect");
+    if (tenantEl) tenantEl.addEventListener("change", () => setTimeout(loadVoiceConfig, 150));
+    if (roleEl) roleEl.addEventListener("change", () => setTimeout(loadVoiceConfig, 150));
+
+    // Keyboard shortcut: Alt+V for Push-to-Talk
+    document.addEventListener("keydown", (e) => {
+      if (e.altKey && (e.key === "v" || e.key === "V")) {
+        e.preventDefault();
+        togglePushToTalk();
+      }
+    });
+  }
+
+  function init() {
+    if (state.isKiosk) {
+      mountKioskVoiceWidget();
+    } else {
+      bindDashboardControls();
+    }
+    loadVoiceConfig();
+  }
+
+  window.omnispaceVoice = {
+    init,
+    loadVoiceConfig,
+    loadVoiceAudit,
+    syncFromState,
+    executeVoiceCommand,
+    togglePushToTalk,
+    toggleWakeWordMode,
+    speakText,
+    stopSpeaking,
+  };
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", init);
+  } else {
+    init();
+  }
+})();

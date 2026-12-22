@@ -80,6 +80,16 @@
           <a id="btnGoogleLogin" href="/api/auth/login" class="btn primary" style="padding:5px 10px;font-size:0.74rem;text-decoration:none;display:inline-flex;align-items:center;gap:5px">Sign in with Google</a>
         </div>
       </div>
+      <div class="ctrl">
+        <span>Voice Assistant (Alexa-Style)</span>
+        <div style="display:flex;gap:6px;align-items:center">
+          <button type="button" id="voiceTopbarBtn" class="voice-topbar-btn voice-state-idle" title="Alexa-style Voice Command (Alt+V)">
+            <span class="voice-orb-dot" aria-hidden="true"></span>
+            <span id="voiceTopbarStatus">Voice Ready</span>
+          </button>
+          <button type="button" id="voiceWakeToggleBtn" class="btn secondary voice-wake-btn" title="Toggle Always-On Wake Word (Hey OmniSpace)">Hands-Free</button>
+        </div>
+      </div>
     </div>
   </header>
 
@@ -495,6 +505,113 @@ END:VCALENDAR</textarea>
             <button class="btn secondary" id="btnTriageAck">Acknowledge Statutory Disclaimer &amp; View</button>
           </div>
           <pre id="triageOutput" class="output-box hidden"></pre>
+        </div>
+      </div>
+
+      <div class="card mt" id="voiceConfigCard">
+        <div class="card-head">
+          <div>
+            <h2>Alexa-Style Voice Recognition (All 3 Tiers)</h2>
+            <p class="muted small" id="voiceAdapterInfo">Tier-aware wake-word, STT, TTS, and Zero-PII voice command routing.</p>
+          </div>
+          <span class="badge AVAILABLE" id="voiceTierBadge">SAAS</span>
+        </div>
+
+        <div class="two-col">
+          <div>
+            <h3>Voice Engine Configuration</h3>
+            <form id="voiceConfigForm" class="form-stack">
+              <div class="inline-actions">
+                <label style="display:inline-flex;align-items:center;gap:6px">
+                  <input type="checkbox" id="voiceEnabledInput" checked /> Voice Enabled
+                </label>
+                <label style="display:inline-flex;align-items:center;gap:6px">
+                  <input type="checkbox" id="voiceSpeakResponsesInput" checked /> Speak Responses (TTS)
+                </label>
+                <label style="display:inline-flex;align-items:center;gap:6px">
+                  <input type="checkbox" id="voiceChimesEnabledInput" checked /> Alexa Chimes
+                </label>
+              </div>
+
+              <div class="two-col">
+                <label>Wake Word
+                  <input type="text" id="voiceWakeWordInput" value="hey omnispace" placeholder="hey omnispace" />
+                </label>
+                <label>Language (BCP-47)
+                  <input type="text" id="voiceLanguageInput" value="en-US" placeholder="en-US" />
+                </label>
+              </div>
+
+              <label>Speech Rate: <span id="voiceSpeechRateVal">1.0x</span>
+                <input type="range" id="voiceSpeechRateInput" min="0.6" max="1.6" step="0.05" value="1.0" />
+              </label>
+
+              <div class="two-col">
+                <label>STT Provider
+                  <select id="voiceSttProviderInput">
+                    <option value="BROWSER_WEB_SPEECH">BROWSER_WEB_SPEECH (Tier 1/2 Browser)</option>
+                    <option value="GEMINI_AUDIO">GEMINI_AUDIO (Tier 1 Cloud Audio)</option>
+                    <option value="VPC_OPENAI_COMPAT">VPC_OPENAI_COMPAT (Tier 2 Private VPC)</option>
+                    <option value="LOCAL_WHISPER">LOCAL_WHISPER (Tier 3 On-Prem LAN)</option>
+                    <option value="BROWSER_OFFLINE">BROWSER_OFFLINE (Tier 3 Air-Gapped)</option>
+                  </select>
+                </label>
+                <label>TTS Provider
+                  <select id="voiceTtsProviderInput">
+                    <option value="BROWSER_SPEECH_SYNTHESIS">BROWSER_SPEECH_SYNTHESIS (Browser)</option>
+                    <option value="VPC_OPENAI_COMPAT">VPC_OPENAI_COMPAT (Tier 2 Private VPC)</option>
+                    <option value="LOCAL_PIPER">LOCAL_PIPER (Tier 3 On-Prem LAN)</option>
+                    <option value="BROWSER_OFFLINE">BROWSER_OFFLINE (Tier 3 Air-Gapped)</option>
+                    <option value="DISABLED">DISABLED (Silent Mode)</option>
+                  </select>
+                </label>
+              </div>
+
+              <div class="two-col">
+                <label>Private / Local STT Endpoint (Tier 2/3)
+                  <input type="text" id="voiceSttEndpointInput" placeholder="Local Whisper or Private VPC STT URL" />
+                </label>
+                <label>Private / Local TTS Endpoint (Tier 2/3)
+                  <input type="text" id="voiceTtsEndpointInput" placeholder="Local Piper or Private VPC TTS URL" />
+                </label>
+              </div>
+
+              <div class="two-col">
+                <label>STT Model
+                  <input type="text" id="voiceSttModelInput" placeholder="whisper-1 or base.en" />
+                </label>
+                <label>TTS Voice
+                  <input type="text" id="voiceTtsVoiceInput" placeholder="alloy or en_US-lessac-medium" />
+                </label>
+              </div>
+
+              <label>Optional Bearer Token (Tier 2 VPC — write-only)
+                <input type="password" id="voiceBearerTokenInput" placeholder="Leave blank to keep existing" autocomplete="off" />
+              </label>
+
+              <div class="inline-actions">
+                <button type="submit" class="btn primary">Save Voice Config</button>
+                <span id="voiceConfigMsg" class="small muted"></span>
+              </div>
+            </form>
+          </div>
+
+          <div>
+            <h3>Voice Command Simulator &amp; Zero-PII Audit Log</h3>
+            <form id="voiceSimForm" class="inline-actions" style="margin-bottom:8px">
+              <input type="text" id="voiceSimInput" placeholder="Try: Hey OmniSpace, campus status" style="flex:1" />
+              <button type="submit" class="btn primary">Speak / Run</button>
+            </form>
+            <div class="inline-actions" style="flex-wrap:wrap;margin-bottom:10px">
+              <button type="button" class="btn secondary voice-quick-chip" data-voice-cmd="Hey OmniSpace, campus status">Campus status</button>
+              <button type="button" class="btn secondary voice-quick-chip" data-voice-cmd="Hey OmniSpace, directions to LH-204">Directions to LH-204</button>
+              <button type="button" class="btn secondary voice-quick-chip" data-voice-cmd="Hey OmniSpace, open 3D twin">Open 3D Twin</button>
+              <button type="button" class="btn secondary voice-quick-chip" data-voice-cmd="Hey OmniSpace, run ghost room scan">Ghost Room Scan</button>
+            </div>
+            <pre id="voiceSimOutput" class="output-box hidden"></pre>
+            <h4 class="mt">Recent Voice Audit Events</h4>
+            <div id="voiceAuditList" class="voice-audit-list"></div>
+          </div>
         </div>
       </div>
     </section>
@@ -1713,9 +1830,30 @@ END:VCALENDAR</textarea>
     </div>
   </div>
 
+  <div id="voiceHudOverlay" class="voice-hud-overlay hidden" role="dialog" aria-live="polite" aria-label="OmniSpace Voice Assistant">
+    <div class="voice-hud-card">
+      <div class="voice-hud-head">
+        <div class="voice-hud-title">
+          <span id="voiceHudOrb" class="voice-hud-orb voice-state-idle" aria-hidden="true"></span>
+          <div>
+            <strong>OmniSpace Voice</strong>
+            <div id="voiceHudState" class="muted small">Ready — say "Hey OmniSpace" or press Alt+V</div>
+          </div>
+        </div>
+        <div class="inline-actions">
+          <button type="button" id="voiceHudMute" class="btn secondary" style="padding:4px 8px;font-size:0.74rem">Mute</button>
+          <button type="button" id="voiceHudClose" class="btn secondary" style="padding:4px 8px;font-size:0.74rem">Close</button>
+        </div>
+      </div>
+      <div id="voiceHudTranscript" class="voice-hud-transcript"></div>
+      <div id="voiceHudResponse" class="voice-hud-response"></div>
+    </div>
+  </div>
+
   <script src="/static/app.js?v=20261216"></script>
   <script src="/static/e2e_modal.js?v=20261216"></script>
   <script src="/static/workspace_spatial.js?v=20261216"></script>
   <script src="/static/vertical_and_upgrades.js?v=20261216"></script>
+  <script src="/static/voice_assistant.js?v=20261216"></script>
 </body>
 </html>

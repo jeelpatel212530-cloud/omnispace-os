@@ -66,6 +66,8 @@ STATE_KEYS = [
     "kiosk_sync_ids",
     "notification_configs",
     "notification_dispatch_log",
+    "voice_configs",
+    "voice_audit_log",
     "db_snapshots",
 ]
 

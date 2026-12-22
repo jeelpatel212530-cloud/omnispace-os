@@ -387,6 +387,8 @@ function switchActiveTab(tabId) {
   document.querySelectorAll(".tab").forEach((b) => b.classList.toggle("active", b.dataset.tab === tabId));
   document.querySelectorAll(".panel").forEach((p) => p.classList.toggle("active", p.id === tabId));
 }
+window.omnispaceSwitchTab = switchActiveTab;
+window.getOmniSpaceContext = () => ({ tenantId: state.tenantId, role: state.role, spaceId: state.selectedSpaceId });
 
 window.openBuildingWayfinding = (buildingId, spaceId = null) => {
   state.selectedWayfindingBuildingId = buildingId;
@@ -838,6 +840,7 @@ function renderAll() {
     <div class="kv-item"><strong>StorageAdapter:</strong> ${ad.storage_adapter}</div>
     <div class="kv-item"><strong>AIInferenceAdapter:</strong> ${ad.ai_inference_adapter}</div>
     <div class="kv-item"><strong>IngestionAdapter:</strong> ${ad.ingestion_adapter}</div>
+    <div class="kv-item"><strong>VoiceAdapter:</strong> ${ad.voice_adapter || "3-Tier Alexa Voice Engine"}</div>
     <div class="kv-item"><strong>IP Protection:</strong> ${ad.ip_protection}</div>
   `;
 
@@ -922,6 +925,9 @@ function renderAll() {
   }
   updateHomeQrRoleVisibility();
   renderBuildingWayfinding(d);
+  if (window.omnispaceVoice && typeof window.omnispaceVoice.syncFromState === "function") {
+    window.omnispaceVoice.syncFromState(d);
+  }
 }
 
 function canUseHomeQrScanner() {

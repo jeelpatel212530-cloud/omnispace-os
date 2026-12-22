@@ -1,0 +1,171 @@
+# OmniSpace — Physical On-Premise & Optional Local GPU (Stage 5.4) Stack
+#
+# Quick start (CPU-only institutional server):
+#   1. cp deploy/onprem/.env.onprem.example deploy/onprem/.env.onprem
+#      (fill in strong passwords, JWT_SECRET, CONNECTOR_API_KEY, ADMIN_EMAILS)
+#   2. docker compose -f docker-compose.onprem.yml --env-file deploy/onprem/.env.onprem up -d --build
+#
+# Quick start WITH Stage 5.4 Local GPU vLLM server (requires NVIDIA Container Toolkit + 16-24GB VRAM):
+#   docker compose -f docker-compose.onprem.yml --env-file deploy/onprem/.env.onprem --profile gpu up -d --build
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: omnispace-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-omnispace}
+      POSTGRES_USER: ${POSTGRES_USER:-omnispace}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.onprem}
+    volumes:
+      - omnispace_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-omnispace} -d ${POSTGRES_DB:-omnispace}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - omnispace_internal
+
+  minio:
+    image: minio/minio:latest
+    container_name: omnispace-minio
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-omnispace-minio}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?Set MINIO_ROOT_PASSWORD in .env.onprem}
+    volumes:
+      - omnispace_minio_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "mc ready local || exit 0"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    networks:
+      - omnispace_internal
+
+  omnispace:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: omnispace-app
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    environment:
+      DEPLOYMENT_MODE: ON_PREM
+      AUTO_INIT_SQL: "true"
+      PORT: "8000"
+      DATABASE_URL: postgresql://${POSTGRES_USER:-omnispace}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-omnispace}
+      REQUIRE_AUTH: ${REQUIRE_AUTH:-true}
+      JWT_SECRET: ${JWT_SECRET:?Set a 64-char JWT_SECRET in .env.onprem}
+      CONNECTOR_API_KEY: ${CONNECTOR_API_KEY:?Set CONNECTOR_API_KEY in .env.onprem}
+      ADMIN_EMAILS: ${ADMIN_EMAILS:-admin@campus.local}
+      # Optional Google OAuth 2.0 (OIDC)
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      GOOGLE_REDIRECT_URI: ${GOOGLE_REDIRECT_URI:-}
+      OIDC_ISSUER: ${OIDC_ISSUER:-https://accounts.google.com}
+      # Optional Tier 2 Cloud Gemini fallback (leave blank for 100% air-gapped on-prem)
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.5-flash-lite}
+      # Optional Stage 5.4 Local GPU vLLM / Ollama endpoint
+      LOCAL_SPATIAL_LLM_URL: ${LOCAL_SPATIAL_LLM_URL:-}
+      LOCAL_SPATIAL_MODEL_NAME: ${LOCAL_SPATIAL_MODEL_NAME:-omnispace-spatial-7b}
+      # Optional Tier 3 Air-Gapped Local Voice (enable with `--profile voice`)
+      LOCAL_STT_URL: ${LOCAL_STT_URL:-}
+      LOCAL_STT_MODEL: ${LOCAL_STT_MODEL:-Systran/faster-whisper-small}
+      LOCAL_TTS_URL: ${LOCAL_TTS_URL:-}
+    healthcheck:
+      test: ["CMD-SHELL", "python3 -c 'import socket; s = socket.create_connection((\"localhost\", 8000), 3); s.close()'"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    networks:
+      - omnispace_internal
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: omnispace-proxy
+    restart: unless-stopped
+    depends_on:
+      omnispace:
+        condition: service_healthy
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      OMNISPACE_DOMAIN: ${OMNISPACE_DOMAIN:-localhost}
+    volumes:
+      - ./deploy/onprem/Caddyfile:/etc/caddy/Caddyfile:ro
+      - omnispace_caddy_data:/data
+      - omnispace_caddy_config:/config
+    networks:
+      - omnispace_internal
+
+  # Tier 3 Optional Air-Gapped Local Voice Stack (enable with `--profile voice`)
+  whisper-local:
+    image: fedirz/faster-whisper-server:latest-cpu
+    container_name: omnispace-whisper-local
+    profiles: ["voice"]
+    restart: unless-stopped
+    environment:
+      WHISPER__MODEL: ${LOCAL_STT_MODEL:-Systran/faster-whisper-small}
+    networks:
+      - omnispace_internal
+
+  piper-tts:
+    image: ghcr.io/matatonic/openedai-speech:latest
+    container_name: omnispace-piper-tts
+    profiles: ["voice"]
+    restart: unless-stopped
+    environment:
+      TTS_HOME: /app/voices
+    networks:
+      - omnispace_internal
+
+  # Stage 5.4 Optional Local GPU Inference Server (enable with `--profile gpu`)
+  vllm-spatial-7b:
+    image: vllm/vllm-openai:latest
+    container_name: omnispace-spatial-7b
+    profiles: ["gpu"]
+    restart: unless-stopped
+    ipc: host
+    volumes:
+      - ${SPATIAL_7B_MODEL_DIR:-./checkpoints/omnispace-spatial-7b-merged}:/model:ro
+    command:
+      - --model
+      - /model
+      - --served-model-name
+      - ${LOCAL_SPATIAL_MODEL_NAME:-omnispace-spatial-7b}
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8001"
+      - --max-model-len
+      - "4096"
+      - --gpu-memory-utilization
+      - "0.90"
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    networks:
+      - omnispace_internal
+
+volumes:
+  omnispace_pgdata:
+  omnispace_minio_data:
+  omnispace_caddy_data:
+  omnispace_caddy_config:
+
+networks:
+  omnispace_internal:
+    driver: bridge

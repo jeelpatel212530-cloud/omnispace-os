@@ -195,6 +195,8 @@ class OmniSpaceStore:
         self.kiosk_sync_ids: Dict[str, Dict[str, Any]] = {}
         self.notification_configs: Dict[str, Dict[str, Any]] = {}
         self.notification_dispatch_log: List[Dict[str, Any]] = []
+        self.voice_configs: Dict[str, Dict[str, Any]] = {}
+        self.voice_audit_log: List[Dict[str, Any]] = []
         self.db_snapshots: List[Dict[str, Any]] = []
         self._event_listeners: List[Any] = []
         self._seed_demo_data()

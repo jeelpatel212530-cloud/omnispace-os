@@ -88,6 +88,7 @@ from backend.stage6_hardening import (
     apply_security_headers,
     build_cors_origins,
 )
+from backend.voice_assistant import VoiceRecognitionEngine
 
 # Initialize unified store with Double-Safety Persistence (Neon PostgreSQL + SQLite fallback)
 store = OmniSpaceStore()
@@ -130,6 +131,9 @@ kiosk_engine = KioskActionEngine(
 rate_limiter = SlidingWindowRateLimiter()
 db_backup_verifier = DatabaseBackupVerifier(store, persistence)
 notification_dispatcher = NotificationDispatcher(store, realtime_broker)
+voice_engine = VoiceRecognitionEngine(
+    store, rbac, copilot_agent, scheduler_engine, telemetry_engine, asset_wo_engine, bms_engine
+)
 
 app = FastAPI(
     title="OmniSpace Institutional Operating System (6-Phase Unified Web App)",
@@ -381,6 +385,15 @@ def health(request: Request) -> Dict[str, Any]:
         "persistence": persistence.status(),
         "auth": auth_manager.status_summary(str(request.base_url)),
         "ai_copilot": copilot_agent.gemini_status(),
+        "voice_assistant": {
+            "enabled": True,
+            "tiers_supported": ["SAAS", "BYOC", "ON_PREM"],
+            "wake_word_default": "hey omnispace",
+            "adapters": {
+                t: VoiceRecognitionEngine.describe_tier_voice_adapter(t)
+                for t in ("SAAS", "BYOC", "ON_PREM")
+            },
+        },
         "connectors": {
             "calendar_ics": True,
             "qr_plaques_svg_png": True,
@@ -671,6 +684,8 @@ def get_state(tenant_id: str = Query("horizon-univ")) -> Dict[str, Any]:
             "guest_tokens": store.list_by_tenant(store.guest_tokens, tenant_id),
             "events": [e for e in store.event_feed if e["tenant_id"] == tenant_id][:20],
             "copilot_audit": [c for c in store.copilot_audit if c["tenant_id"] == tenant_id][:12],
+            "voice_config": voice_engine.get_config(tenant_id, mask_secrets=True),
+            "voice_audit": [v for v in store.voice_audit_log if v["tenant_id"] == tenant_id][:12],
         }
     except Exception as exc:
         _handle_err(exc)
@@ -3043,6 +3058,159 @@ def get_tenant_notification_log(
         if resolved_tenant != target_tenant_id:
             raise TenantIsolationError("Cross-tenant notification log read denied.")
         return notification_dispatcher.list_log(target_tenant_id, limit=limit)
+    except Exception as exc:
+        _handle_err(exc)
+
+
+# ------------------------------------------------------------------
+# Alexa-Style 3-Tier Voice Recognition & Hands-Free Assistant APIs
+# ------------------------------------------------------------------
+class VoiceConfigUpdateReq(BaseModel):
+    tenant_id: str
+    role: str = "CENTRAL_ADMIN"
+    enabled: Optional[bool] = None
+    wake_word: Optional[str] = None
+    continuous_listening_default: Optional[bool] = None
+    language: Optional[str] = None
+    speak_responses: Optional[bool] = None
+    chimes_enabled: Optional[bool] = None
+    speech_rate: Optional[float] = None
+    stt_provider: Optional[str] = None
+    tts_provider: Optional[str] = None
+    stt_endpoint_url: Optional[str] = None
+    tts_endpoint_url: Optional[str] = None
+    stt_model: Optional[str] = None
+    tts_voice: Optional[str] = None
+    api_bearer_token: Optional[str] = None
+
+
+class VoiceCommandReq(BaseModel):
+    tenant_id: str
+    role: str = "STANDARD_USER"
+    transcript: str
+    source: str = "VOICE_WEB"
+    require_wake_word: bool = False
+    space_id_context: Optional[str] = None
+
+
+class VoiceTranscribeReq(BaseModel):
+    tenant_id: str
+    role: str = "STANDARD_USER"
+    audio_b64: str
+    mime_type: str = "audio/webm"
+    language: str = "en-US"
+
+
+class VoiceSpeakReq(BaseModel):
+    tenant_id: str
+    role: str = "STANDARD_USER"
+    text: str
+    voice: Optional[str] = None
+
+
+@app.get("/api/v1/voice/{target_tenant_id}/config")
+def get_voice_config(
+    target_tenant_id: str,
+    request: Request,
+    tenant_id: str = Query("horizon-univ"),
+    role: str = Query("STANDARD_USER"),
+) -> Dict[str, Any]:
+    try:
+        resolved_tenant, _ = _resolve_actor(request, tenant_id, role)
+        if resolved_tenant != target_tenant_id:
+            raise TenantIsolationError("Cross-tenant voice configuration read denied.")
+        return voice_engine.get_config(target_tenant_id, mask_secrets=True)
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.put("/api/v1/voice/{target_tenant_id}/config")
+def update_voice_config(
+    target_tenant_id: str, req: VoiceConfigUpdateReq, request: Request
+) -> Dict[str, Any]:
+    try:
+        resolved_tenant, resolved_role = _resolve_actor(request, req.tenant_id, req.role)
+        if resolved_tenant != target_tenant_id:
+            raise TenantIsolationError("Cross-tenant voice configuration update denied.")
+        return voice_engine.update_config(
+            target_tenant_id,
+            resolved_role,
+            req.model_dump(exclude={"tenant_id", "role"}, exclude_none=True),
+        )
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.post("/api/v1/voice/{target_tenant_id}/command")
+def execute_voice_command(
+    target_tenant_id: str, req: VoiceCommandReq, request: Request
+) -> Dict[str, Any]:
+    try:
+        resolved_tenant, resolved_role = _resolve_actor(request, req.tenant_id, req.role)
+        if resolved_tenant != target_tenant_id:
+            raise TenantIsolationError("Cross-tenant voice command execution denied.")
+        return voice_engine.execute_voice_command(
+            target_tenant_id,
+            resolved_role,
+            req.transcript,
+            source=req.source,
+            require_wake_word=req.require_wake_word,
+            space_id_context=req.space_id_context,
+        )
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.post("/api/v1/voice/{target_tenant_id}/transcribe")
+def transcribe_voice_audio(
+    target_tenant_id: str, req: VoiceTranscribeReq, request: Request
+) -> Dict[str, Any]:
+    try:
+        resolved_tenant, resolved_role = _resolve_actor(request, req.tenant_id, req.role)
+        if resolved_tenant != target_tenant_id:
+            raise TenantIsolationError("Cross-tenant voice transcription denied.")
+        return voice_engine.transcribe_audio(
+            target_tenant_id,
+            resolved_role,
+            req.audio_b64,
+            mime_type=req.mime_type,
+            language=req.language,
+        )
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.post("/api/v1/voice/{target_tenant_id}/speak")
+def speak_voice_text(
+    target_tenant_id: str, req: VoiceSpeakReq, request: Request
+) -> Dict[str, Any]:
+    try:
+        resolved_tenant, resolved_role = _resolve_actor(request, req.tenant_id, req.role)
+        if resolved_tenant != target_tenant_id:
+            raise TenantIsolationError("Cross-tenant voice TTS denied.")
+        return voice_engine.synthesize_speech(
+            target_tenant_id,
+            resolved_role,
+            req.text,
+            voice=req.voice,
+        )
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@app.get("/api/v1/voice/{target_tenant_id}/audit")
+def get_voice_audit(
+    target_tenant_id: str,
+    request: Request,
+    tenant_id: str = Query("horizon-univ"),
+    role: str = Query("STANDARD_USER"),
+    limit: int = Query(25, ge=1, le=60),
+) -> Dict[str, Any]:
+    try:
+        resolved_tenant, _ = _resolve_actor(request, tenant_id, role)
+        if resolved_tenant != target_tenant_id:
+            raise TenantIsolationError("Cross-tenant voice audit read denied.")
+        return voice_engine.list_audit(target_tenant_id, limit=limit)
     except Exception as exc:
         _handle_err(exc)
 

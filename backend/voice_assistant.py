@@ -1,0 +1,878 @@
+"""
+OmniSpace 3-Tier Alexa-Style Voice Recognition & Hands-Free Assistant Engine.
+
+Supports all 3 OmniSpace Deployment Tiers with zero extra pip dependencies:
+- Tier 1 (SAAS — Managed SaaS):
+    Browser Web Speech API (SpeechRecognition + SpeechSynthesis) + optional
+    Gemini Cloud Multimodal Audio STT (via GEMINI_API_KEY) + Zero-PII scrubbing.
+- Tier 2 (BYOC — Trusted Bring-Your-Own-Cloud):
+    Private VPC STT/TTS endpoints (OpenAI-compatible / AWS Transcribe / Azure
+    Speech / Vertex Speech VPC proxies) with SSRF guard + browser fallback.
+- Tier 3 (ON_PREM — 100% On-Premise Air-Gapped LAN):
+    Local self-hosted Whisper (faster-whisper-server / whisper.cpp via
+    LOCAL_STT_URL) + local Piper TTS (via LOCAL_TTS_URL) + offline browser
+    fallback. Strictly blocks external cloud internet URLs in ON_PREM mode.
+"""
+
+from __future__ import annotations
+
+import base64
+import copy
+import ipaddress
+import json
+import os
+import re
+import urllib.error
+import urllib.parse
+import urllib.request
+import uuid
+from typing import Any, Dict, List, Optional, Tuple
+
+from backend.core import (
+    OmniSpaceStore,
+    PermissionDeniedError,
+    iso_now,
+)
+from backend.engines import (
+    AICopilotAgent,
+    AssetAndWorkOrderEngine,
+    CopilotDisabledError,
+    PriorityPreemptionScheduler,
+    RBACEnforcer,
+    SafeguardedBMSController,
+    SanitizedETLWorker,
+    TelemetryAndGhostRoomEngine,
+)
+
+
+SUPPORTED_TIERS = ("SAAS", "BYOC", "ON_PREM")
+DEFAULT_WAKE_WORD = "hey omnispace"
+DEFAULT_WAKE_ALIASES = ("hey omnispace", "ok omnispace", "okay omnispace", "omnispace")
+
+VOICE_CONFIG_ADMIN_ROLES = frozenset({
+    "MASTER_OWNER",
+    "MASTER_ADMIN",
+    "CENTRAL_ADMIN",
+    "FACILITY_MANAGER",
+    "PLATFORM_ADMIN",
+    "ON_PREM_ADMIN",
+})
+
+METADATA_BLOCKED_HOSTS = frozenset({
+    "localhost",
+    "127.0.0.1",
+    "0.0.0.0",
+    "::1",
+    "metadata.google.internal",
+    "169.254.169.254",
+})
+
+
+def scrub_transcript_pii(text: str) -> Tuple[str, int]:
+    """Strip emails, Aadhaar, phone numbers, and PANs from voice transcripts (Zero-PII)."""
+    cleaned = str(text or "")
+    redactions = 0
+    for pattern, token in (
+        (SanitizedETLWorker.EMAIL_RE, "[REDACTED_EMAIL]"),
+        (SanitizedETLWorker.AADHAAR_RE, "[REDACTED_AADHAAR]"),
+        (SanitizedETLWorker.PHONE_RE, "[REDACTED_PHONE]"),
+        (SanitizedETLWorker.PAN_RE, "[REDACTED_PAN]"),
+    ):
+        cleaned, count = pattern.subn(token, cleaned)
+        redactions += count
+    return cleaned.strip(), redactions
+
+
+def strip_wake_word(transcript: str, wake_word: str = DEFAULT_WAKE_WORD) -> Tuple[bool, Optional[str], str]:
+    """Detect and strip an Alexa-style wake phrase from the start of a transcript."""
+    raw = str(transcript or "").strip()
+    if not raw:
+        return False, None, ""
+
+    candidates = [wake_word.strip().lower()] if wake_word and wake_word.strip() else []
+    for alias in DEFAULT_WAKE_ALIASES:
+        if alias not in candidates:
+            candidates.append(alias)
+    # Match longest phrases first so "hey omnispace" wins over "omnispace"
+    candidates.sort(key=len, reverse=True)
+
+    lowered = raw.lower()
+    for phrase in candidates:
+        pattern = re.compile(rf"^\s*{re.escape(phrase)}[\s,.:;!?-]*", re.IGNORECASE)
+        m = pattern.match(raw)
+        if m:
+            remainder = raw[m.end():].strip()
+            return True, phrase, remainder
+        if lowered == phrase:
+            return True, phrase, ""
+    return False, None, raw
+
+
+def _format_spoken_text(text: str) -> str:
+    """Make an assistant response crisp and natural for spoken TTS playback."""
+    s = str(text or "").strip()
+    s = re.sub(r"https?://\S+", "", s)
+    s = re.sub(r"[`*_#<>|]", " ", s)
+    s = re.sub(r"\s+", " ", s).strip()
+    if len(s) > 420:
+        s = s[:417].rsplit(" ", 1)[0] + "..."
+    return s
+
+
+def _assert_byoc_voice_url(url: str) -> None:
+    """SSRF guard for Tier 2 BYOC VPC voice endpoints (blocks loopback & cloud metadata)."""
+    parsed = urllib.parse.urlparse(url.strip())
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        raise ValueError("BYOC voice endpoint URL must use http or https with a valid hostname.")
+    host = parsed.hostname.lower()
+    if host in METADATA_BLOCKED_HOSTS:
+        raise PermissionDeniedError(
+            f"BYOC SSRF guard blocked disallowed loopback/metadata host '{host}'."
+        )
+    try:
+        ip = ipaddress.ip_address(host)
+        if ip.is_loopback or ip.is_link_local or ip.is_unspecified or ip.is_multicast:
+            raise PermissionDeniedError(
+                f"BYOC SSRF guard blocked disallowed IP '{host}'."
+            )
+    except ValueError:
+        pass
+
+
+def _assert_onprem_local_url(url: str) -> None:
+    """Strict Air-Gap guard for Tier 3 ON_PREM voice endpoints (LAN / localhost / Docker only)."""
+    parsed = urllib.parse.urlparse(url.strip())
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        raise ValueError("On-Premise voice endpoint URL must use http or https with a valid hostname.")
+    host = parsed.hostname.lower()
+
+    if host in ("localhost", "127.0.0.1", "::1"):
+        return
+    # Single-label Docker / internal service names (e.g. whisper-local, piper-tts, ollama)
+    if "." not in host and re.fullmatch(r"[a-z0-9][a-z0-9_-]*", host):
+        return
+    if host.endswith((".local", ".lan", ".internal", ".corp", ".home")):
+        return
+
+    try:
+        ip = ipaddress.ip_address(host)
+        if ip.is_private or ip.is_loopback:
+            return
+    except ValueError:
+        pass
+
+    raise PermissionDeniedError(
+        f"Air-gap policy blocked external cloud voice URL '{host}' in Tier 3 ON_PREM mode. "
+        "Use a local LAN IP, localhost, .local domain, or Docker service name (e.g. http://whisper-local:8000)."
+    )
+
+
+def _encode_multipart_audio(
+    audio_bytes: bytes,
+    filename: str,
+    mime_type: str,
+    model: str,
+    language: str,
+) -> Tuple[bytes, str]:
+    """Build a standard RFC 7578 multipart/form-data payload using stdlib only."""
+    boundary = f"----OmniSpaceVoice{uuid.uuid4().hex[:12]}"
+    crlf = b"\r\n"
+    parts: List[bytes] = []
+
+    def _add_field(name: str, value: str) -> None:
+        parts.append(
+            f"--{boundary}\r\n"
+            f'Content-Disposition: form-data; name="{name}"\r\n\r\n'
+            f"{value}\r\n".encode("utf-8")
+        )
+
+    _add_field("model", model)
+    if language:
+        _add_field("language", language.split("-")[0])
+    _add_field("response_format", "json")
+
+    parts.append(
+        f"--{boundary}\r\n"
+        f'Content-Disposition: form-data; name="file"; filename="{filename}"\r\n'
+        f"Content-Type: {mime_type}\r\n\r\n".encode("utf-8")
+        + audio_bytes
+        + crlf
+    )
+    parts.append(f"--{boundary}--\r\n".encode("utf-8"))
+    return b"".join(parts), f"multipart/form-data; boundary={boundary}"
+
+
+class VoiceRecognitionEngine:
+    """
+    Alexa-like 3-Tier Voice Recognition, Wake-Word, Intent Router, and
+    Tier-Aware STT/TTS Adapter Engine.
+    """
+
+    def __init__(
+        self,
+        store: OmniSpaceStore,
+        rbac: RBACEnforcer,
+        copilot: AICopilotAgent,
+        scheduler: PriorityPreemptionScheduler,
+        telemetry: TelemetryAndGhostRoomEngine,
+        assets_wo: AssetAndWorkOrderEngine,
+        bms: SafeguardedBMSController,
+    ) -> None:
+        self.store = store
+        self.rbac = rbac
+        self.copilot = copilot
+        self.scheduler = scheduler
+        self.telemetry = telemetry
+        self.assets_wo = assets_wo
+        self.bms = bms
+
+    # ------------------------------------------------------------------
+    # Tier-Aware Adapter Descriptions & Configuration
+    # ------------------------------------------------------------------
+    @staticmethod
+    def describe_tier_voice_adapter(tier: str) -> Dict[str, Any]:
+        t = (tier or "BYOC").upper()
+        gemini_ready = bool(os.getenv("GEMINI_API_KEY", "").strip())
+        local_stt = os.getenv("LOCAL_STT_URL", "").strip()
+        local_tts = os.getenv("LOCAL_TTS_URL", "").strip()
+        byoc_stt = os.getenv("BYOC_VOICE_STT_URL", "").strip()
+        byoc_tts = os.getenv("BYOC_VOICE_TTS_URL", "").strip()
+
+        if t == "SAAS":
+            return {
+                "tier": "SAAS",
+                "tier_label": "Tier 1: Managed SaaS",
+                "stt_adapter": (
+                    "Browser Web Speech API + Optional Gemini Cloud Audio STT"
+                    if gemini_ready
+                    else "Browser Web Speech API (Zero-Cost Cloud-Ready)"
+                ),
+                "tts_adapter": "Browser Neural SpeechSynthesis (Zero-Latency)",
+                "wake_word_engine": "Continuous Browser Wake-Word Listener ('Hey OmniSpace')",
+                "privacy_boundary": "Zero-PII transcript scrubbing before logging or Cloud AI calls",
+                "external_cloud_allowed": True,
+                "server_stt_configured": gemini_ready,
+                "server_tts_configured": False,
+            }
+        if t == "BYOC":
+            return {
+                "tier": "BYOC",
+                "tier_label": "Tier 2: Trusted BYOC (Private VPC)",
+                "stt_adapter": (
+                    f"Private VPC STT Endpoint ({byoc_stt})"
+                    if byoc_stt
+                    else "Client Private VPC STT (AWS Transcribe / Azure Speech / Vertex / Whisper VPC) + Browser Fallback"
+                ),
+                "tts_adapter": (
+                    f"Private VPC TTS Endpoint ({byoc_tts})"
+                    if byoc_tts
+                    else "Client Private VPC TTS (Polly / Azure Neural / OpenAI-Compat) + Browser Fallback"
+                ),
+                "wake_word_engine": "Continuous Wake-Word Listener + Private VPC Audio Relay",
+                "privacy_boundary": "Data stays inside client VPC; SSRF guard blocks loopback/metadata",
+                "external_cloud_allowed": True,
+                "server_stt_configured": bool(byoc_stt),
+                "server_tts_configured": bool(byoc_tts),
+            }
+        return {
+            "tier": "ON_PREM",
+            "tier_label": "Tier 3: 100% On-Premise (Air-Gapped LAN)",
+            "stt_adapter": (
+                f"Local Air-Gapped Whisper LAN ({local_stt})"
+                if local_stt
+                else "Local Self-Hosted Whisper (faster-whisper / whisper.cpp on LAN) + Offline Fallback"
+            ),
+            "tts_adapter": (
+                f"Local Air-Gapped Piper TTS LAN ({local_tts})"
+                if local_tts
+                else "Local Self-Hosted Piper TTS (Air-Gapped LAN) + Offline Browser Fallback"
+            ),
+            "wake_word_engine": "100% Air-Gapped Local Wake-Word & LAN Audio Capture",
+            "privacy_boundary": "Strict Air-Gap: 0 external cloud calls; public internet URLs blocked",
+            "external_cloud_allowed": False,
+            "server_stt_configured": bool(local_stt),
+            "server_tts_configured": bool(local_tts),
+        }
+
+    def _default_config(self, tenant_id: str) -> Dict[str, Any]:
+        org = self.store._assert_tenant(tenant_id)
+        tier = org.get("deployment_tier", "BYOC").upper()
+        if tier == "SAAS":
+            stt_provider = "GEMINI_AUDIO" if os.getenv("GEMINI_API_KEY", "").strip() else "BROWSER_WEB_SPEECH"
+            tts_provider = "BROWSER_SPEECH_SYNTHESIS"
+            stt_url = ""
+            tts_url = ""
+            stt_model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip() or "gemini-3.5-flash-lite"
+        elif tier == "BYOC":
+            byoc_stt = os.getenv("BYOC_VOICE_STT_URL", "").strip()
+            byoc_tts = os.getenv("BYOC_VOICE_TTS_URL", "").strip()
+            stt_provider = "VPC_OPENAI_COMPAT" if byoc_stt else "BROWSER_WEB_SPEECH"
+            tts_provider = "VPC_OPENAI_COMPAT" if byoc_tts else "BROWSER_SPEECH_SYNTHESIS"
+            stt_url = byoc_stt
+            tts_url = byoc_tts
+            stt_model = os.getenv("BYOC_VOICE_STT_MODEL", "whisper-1").strip() or "whisper-1"
+        else:
+            local_stt = os.getenv("LOCAL_STT_URL", "").strip()
+            local_tts = os.getenv("LOCAL_TTS_URL", "").strip()
+            stt_provider = "LOCAL_WHISPER" if local_stt else "BROWSER_OFFLINE"
+            tts_provider = "LOCAL_PIPER" if local_tts else "BROWSER_OFFLINE"
+            stt_url = local_stt
+            tts_url = local_tts
+            stt_model = os.getenv("LOCAL_STT_MODEL", "Systran/faster-whisper-small").strip() or "Systran/faster-whisper-small"
+
+        return {
+            "tenant_id": tenant_id,
+            "enabled": True,
+            "deployment_tier": tier,
+            "wake_word": DEFAULT_WAKE_WORD,
+            "continuous_listening_default": False,
+            "language": "en-US",
+            "speak_responses": True,
+            "chimes_enabled": True,
+            "speech_rate": 1.05,
+            "stt_provider": stt_provider,
+            "tts_provider": tts_provider,
+            "stt_endpoint_url": stt_url,
+            "tts_endpoint_url": tts_url,
+            "stt_model": stt_model,
+            "tts_voice": "alloy",
+            "api_bearer_token": "",
+            "zero_pii_scrubbing": True,
+            "updated_at": iso_now(),
+        }
+
+    def get_config(self, tenant_id: str, mask_secrets: bool = True) -> Dict[str, Any]:
+        org = self.store._assert_tenant(tenant_id)
+        active_tier = org.get("deployment_tier", "BYOC").upper()
+        stored = self.store.voice_configs.get(tenant_id)
+        cfg = copy.deepcopy(stored) if stored else self._default_config(tenant_id)
+        # Always reflect current org deployment_tier dynamically
+        cfg["deployment_tier"] = active_tier
+        cfg["tier_adapter"] = self.describe_tier_voice_adapter(active_tier)
+        if mask_secrets and cfg.get("api_bearer_token"):
+            cfg["api_bearer_token"] = "***configured***"
+        return cfg
+
+    def update_config(self, tenant_id: str, role: str, updates: Dict[str, Any]) -> Dict[str, Any]:
+        org = self.store._assert_tenant(tenant_id)
+        if role not in VOICE_CONFIG_ADMIN_ROLES:
+            raise PermissionDeniedError(f"Role '{role}' cannot modify voice assistant configuration.")
+
+        active_tier = org.get("deployment_tier", "BYOC").upper()
+        cfg = copy.deepcopy(self.store.voice_configs.get(tenant_id) or self._default_config(tenant_id))
+        cfg["deployment_tier"] = active_tier
+
+        if "enabled" in updates and updates["enabled"] is not None:
+            cfg["enabled"] = bool(updates["enabled"])
+        if "wake_word" in updates and updates["wake_word"] is not None:
+            ww = str(updates["wake_word"]).strip().lower()
+            if len(ww) < 3 or len(ww) > 40:
+                raise ValueError("Wake word must be between 3 and 40 characters.")
+            cfg["wake_word"] = ww
+        if "continuous_listening_default" in updates and updates["continuous_listening_default"] is not None:
+            cfg["continuous_listening_default"] = bool(updates["continuous_listening_default"])
+        if "language" in updates and updates["language"] is not None:
+            cfg["language"] = str(updates["language"]).strip()[:16] or "en-US"
+        if "speak_responses" in updates and updates["speak_responses"] is not None:
+            cfg["speak_responses"] = bool(updates["speak_responses"])
+        if "chimes_enabled" in updates and updates["chimes_enabled"] is not None:
+            cfg["chimes_enabled"] = bool(updates["chimes_enabled"])
+        if "speech_rate" in updates and updates["speech_rate"] is not None:
+            rate = float(updates["speech_rate"])
+            cfg["speech_rate"] = max(0.6, min(1.8, round(rate, 2)))
+
+        if "stt_provider" in updates and updates["stt_provider"] is not None:
+            prov = str(updates["stt_provider"]).strip().upper()
+            if active_tier == "ON_PREM" and prov in ("GEMINI_AUDIO", "CLOUD_OPENAI"):
+                raise PermissionDeniedError(
+                    f"Air-gap policy blocked cloud STT provider '{prov}' in Tier 3 ON_PREM mode."
+                )
+            cfg["stt_provider"] = prov
+        if "tts_provider" in updates and updates["tts_provider"] is not None:
+            tprov = str(updates["tts_provider"]).strip().upper()
+            if active_tier == "ON_PREM" and tprov in ("CLOUD_OPENAI", "ELEVENLABS"):
+                raise PermissionDeniedError(
+                    f"Air-gap policy blocked cloud TTS provider '{tprov}' in Tier 3 ON_PREM mode."
+                )
+            cfg["tts_provider"] = tprov
+
+        for url_field in ("stt_endpoint_url", "tts_endpoint_url"):
+            if url_field in updates and updates[url_field] is not None:
+                url_val = str(updates[url_field]).strip()
+                if url_val:
+                    if active_tier == "ON_PREM":
+                        _assert_onprem_local_url(url_val)
+                    elif active_tier == "BYOC":
+                        _assert_byoc_voice_url(url_val)
+                    else:
+                        _assert_byoc_voice_url(url_val)
+                cfg[url_field] = url_val
+
+        if "stt_model" in updates and updates["stt_model"] is not None:
+            cfg["stt_model"] = str(updates["stt_model"]).strip()[:120]
+        if "tts_voice" in updates and updates["tts_voice"] is not None:
+            cfg["tts_voice"] = str(updates["tts_voice"]).strip()[:64]
+        if updates.get("api_bearer_token") and updates["api_bearer_token"] != "***configured***":
+            cfg["api_bearer_token"] = str(updates["api_bearer_token"]).strip()
+
+        cfg["updated_at"] = iso_now()
+        self.store.voice_configs[tenant_id] = cfg
+        self.store.emit_event(tenant_id, "VOICE_CONFIG_UPDATED", {
+            "tier": active_tier,
+            "wake_word": cfg["wake_word"],
+            "stt_provider": cfg["stt_provider"],
+            "tts_provider": cfg["tts_provider"],
+        })
+        return self.get_config(tenant_id, mask_secrets=True)
+
+    # ------------------------------------------------------------------
+    # Alexa-Style Voice Command Router (RBAC + Zero-PII + All 3 Tiers)
+    # ------------------------------------------------------------------
+    def _find_mentioned_space(self, tenant_id: str, text_lower: str) -> Optional[Dict[str, Any]]:
+        spaces = self.store.get_enriched_spaces(tenant_id)
+        # Match exact room code first (e.g. LH-101, SH-202, LAB-302, SR-001)
+        for sp in spaces:
+            code = sp["code"].lower()
+            code_spaced = code.replace("-", " ")
+            if code in text_lower or code_spaced in text_lower:
+                return sp
+        # Match room name
+        for sp in spaces:
+            if sp["name"].lower() in text_lower:
+                return sp
+        return None
+
+    def _detect_ui_navigation(self, ql: str) -> Optional[Dict[str, Any]]:
+        nav_triggers = ("open ", "go to ", "show ", "switch to ", "navigate to tab", "take me to ")
+        if not any(t in ql for t in nav_triggers):
+            return None
+        mapping = [
+            (("3d", "architectural", "spatial", "stage 5"), "tab-spatial-stage5", "3D Architectural Twin"),
+            (("building view", "campus map", "wayfinding"), "tab-wayfinding", "Building View & Wayfinding"),
+            (("floor plan", "live twin", "dashboard", "home"), "tab-command", "Live Floor Plan Twin"),
+            (("scheduler", "timetable", "calendar", "grid builder"), "tab-scheduler", "Scheduler & ETL"),
+            (("telemetry", "qr", "kiosk", "ghost"), "tab-telemetry", "Telemetry & Ghost Rooms"),
+            (("asset", "work order", "maintenance", "ticket"), "tab-assets", "Assets & Work Orders"),
+            (("copilot", "co-pilot", "bms", "energy", "voice settings", "triage"), "tab-ai", "AI Co-Pilot & Voice"),
+            (("compliance", "pilot", "migration", "audit", "license"), "tab-devops", "Compliance & Pilot"),
+            (("governance", "rbac", "roles", "master owner", "admin panel"), "tab-governance", "Governance & RBAC"),
+            (("vault", "cmek", "cloud storage", "org profile"), "tab-org-vault", "Org Vault & Cloud"),
+            (("vertical", "gatepass", "esg", "sla", "ops"), "tab-vertical-ops", "Vertical & Ops"),
+        ]
+        for keywords, tab_id, label in mapping:
+            if any(k in ql for k in keywords):
+                return {"type": "switch_tab", "tab_id": tab_id, "label": label}
+        return None
+
+    @staticmethod
+    def _ops_role(role: str) -> str:
+        """Map org-level infra admins (PLATFORM_ADMIN / ON_PREM_ADMIN) to CENTRAL_ADMIN for space/voice ops."""
+        if role in ("PLATFORM_ADMIN", "ON_PREM_ADMIN"):
+            return "CENTRAL_ADMIN"
+        return role
+
+    def execute_voice_command(
+        self,
+        tenant_id: str,
+        role: str,
+        transcript: str,
+        source: str = "VOICE_WEB",
+        require_wake_word: bool = False,
+        space_id_context: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        org = self.store._assert_tenant(tenant_id)
+        tier = org.get("deployment_tier", "BYOC").upper()
+        cfg = self.get_config(tenant_id, mask_secrets=True)
+
+        if not cfg.get("enabled", True):
+            raise ValueError("Voice assistant is currently disabled for this organization.")
+
+        scrubbed_raw, pii_redactions = scrub_transcript_pii(transcript)
+        wake_detected, matched_wake, command_text = strip_wake_word(scrubbed_raw, cfg.get("wake_word", DEFAULT_WAKE_WORD))
+
+        if require_wake_word and not wake_detected:
+            return {
+                "status": "IGNORED_NO_WAKE_WORD",
+                "wake_word_detected": False,
+                "expected_wake_word": cfg.get("wake_word", DEFAULT_WAKE_WORD),
+                "tier": tier,
+                "spoken_response": "",
+                "response": "",
+                "pii_redactions": pii_redactions,
+            }
+
+        if wake_detected and not command_text:
+            greeting = f"OmniSpace listening on {tier} tier. How can I help with your campus?"
+            return {
+                "status": "WAKE_ACK",
+                "wake_word_detected": True,
+                "matched_wake_word": matched_wake,
+                "tier": tier,
+                "intent": "WAKE_ONLY",
+                "spoken_response": greeting,
+                "response": greeting,
+                "tool_traces": [],
+                "ui_action": None,
+                "refresh_state": False,
+                "rbac_blocked": False,
+                "pii_redactions": pii_redactions,
+            }
+
+        q = command_text or scrubbed_raw
+        ql = q.lower()
+        intent = "COPILOT_DELEGATED"
+        ui_action: Optional[Dict[str, Any]] = None
+        refresh_state = False
+        rbac_blocked = False
+        tool_traces: List[Dict[str, Any]] = []
+        response_text = ""
+
+        try:
+            # 1. Voice-driven UI Navigation
+            nav_action = self._detect_ui_navigation(ql)
+            if nav_action:
+                intent = "UI_NAVIGATION"
+                ui_action = nav_action
+                response_text = f"Opening {nav_action['label']}."
+                tool_traces.append({"tool": "ui_navigate", "tab_id": nav_action["tab_id"], "rbac_status": "ALLOWED"})
+
+            # 2. Campus Status / Alexa Daily Briefing
+            elif any(p in ql for p in (
+                "campus status", "status briefing", "daily briefing", "campus summary",
+                "how many rooms", "room summary", "occupancy summary", "campus overview", "what's the status",
+            )):
+                self.rbac.check(self._ops_role(role), "read_spaces")
+                intent = "CAMPUS_BRIEFING"
+                spaces = self.store.get_enriched_spaces(tenant_id)
+                avail = sum(1 for s in spaces if s["live_state"] == "AVAILABLE")
+                occ = sum(1 for s in spaces if s["live_state"] == "OCCUPIED")
+                ghost = sum(1 for s in spaces if s["live_state"] == "GHOST_CANDIDATE")
+                maint = sum(1 for s in spaces if s["live_state"] == "MAINTENANCE_ACTIVE")
+                open_wos = sum(
+                    1 for w in self.store.work_orders.values()
+                    if w["tenant_id"] == tenant_id and w.get("status") == "OPEN"
+                )
+                response_text = (
+                    f"{org['name']} briefing on {tier} tier: {len(spaces)} total spaces — "
+                    f"{avail} available, {occ} occupied, {ghost} ghost candidate(s), "
+                    f"and {maint} in maintenance with {open_wos} open work order(s)."
+                )
+                tool_traces.append({
+                    "tool": "campus_briefing",
+                    "rbac_status": "ALLOWED",
+                    "counts": {"total": len(spaces), "available": avail, "occupied": occ, "ghost": ghost, "open_wos": open_wos},
+                })
+
+            # 3. Room Wayfinding & Directions
+            elif any(p in ql for p in ("direction", "where is", "how do i get to", "route to", "wayfinding to", "guide me to")):
+                self.rbac.check(self._ops_role(role), "read_spaces")
+                target = self._find_mentioned_space(tenant_id, ql)
+                if not target and space_id_context:
+                    target = next((s for s in self.store.get_enriched_spaces(tenant_id) if s["space_id"] == space_id_context), None)
+                intent = "WAYFINDING"
+                if target:
+                    nav = self.store.get_space_navigation(tenant_id, target["space_id"])
+                    ui_action = {"type": "open_nav", "space_id": target["space_id"], "room_code": target["code"]}
+                    indoor = nav.get("step_by_step", "")
+                    response_text = f"Directions to {target['code']} ({target['name']}): {indoor}"
+                    tool_traces.append({"tool": "space_wayfinding", "room": target["code"], "rbac_status": "ALLOWED"})
+                else:
+                    response_text = "Please name a room code such as LH-101, SH-202, or LAB-302 for walking directions."
+
+            # 4. Direct Room Check-In / Claim (great for hands-free Kiosk)
+            elif re.search(r"\b(?:check\s*in|claim\s+room|claim\s+this|occupy)\b", ql):
+                target = self._find_mentioned_space(tenant_id, ql)
+                if not target and space_id_context:
+                    target = next((s for s in self.store.get_enriched_spaces(tenant_id) if s["space_id"] == space_id_context), None)
+                intent = "ROOM_CHECK_IN"
+                if target:
+                    res = self.telemetry.qr_action(tenant_id, self._ops_role(role), target["space_id"], "CHECK_IN")
+                    refresh_state = True
+                    response_text = f"Checked in to {res['room']}. Room status is now occupied."
+                    tool_traces.append({"tool": "voice_check_in", "room": res["room"], "rbac_status": "ALLOWED"})
+                else:
+                    response_text = "Which room would you like to check in to? Say for example, check in to LH-101."
+
+            # 5. Ghost-Room Check
+            elif any(p in ql for p in ("ghost room", "ghost rooms", "ghost scan", "no-show", "no show")):
+                intent = "GHOST_ROOM_CHECK"
+                try:
+                    self.rbac.check(self._ops_role(role), "schedule_events")
+                    res = self.telemetry.run_ghost_room_evaluation(tenant_id)
+                    refresh_state = True
+                    cnt = len(res["evaluated_ghosts"])
+                    if cnt:
+                        rooms_txt = ", ".join(f"{g['room']} ({g['mode']})" for g in res["evaluated_ghosts"][:3])
+                        response_text = f"Ghost room scan evaluated {cnt} room(s): {rooms_txt}."
+                    else:
+                        response_text = "Ghost room scan complete. No unattended booked rooms detected right now."
+                    tool_traces.append({"tool": "run_ghost_room_evaluation", "rbac_status": "ALLOWED", "findings": cnt})
+                except PermissionDeniedError:
+                    # Standard users can still read current ghost candidates without mutating state
+                    self.rbac.check(self._ops_role(role), "read_spaces")
+                    ghosts = [s["code"] for s in self.store.get_enriched_spaces(tenant_id) if s["live_state"] == "GHOST_CANDIDATE"]
+                    response_text = (
+                        f"Currently flagged ghost candidate rooms: {', '.join(ghosts)}."
+                        if ghosts
+                        else "There are no ghost candidate rooms flagged right now."
+                    )
+                    tool_traces.append({"tool": "read_ghost_candidates", "rbac_status": "ALLOWED", "count": len(ghosts)})
+
+            # 6. Delegate to RBAC-enforced AI Co-Pilot (room search, BMS, hoarding, right-sizing, early release, fault reporting)
+            else:
+                # If a kiosk/context room is known and user says "release this room" or "report broken projector", inject room code
+                effective_prompt = q
+                if space_id_context and not self._find_mentioned_space(tenant_id, ql):
+                    ctx_sp = self.store.spaces.get(space_id_context)
+                    if ctx_sp and ctx_sp["tenant_id"] == tenant_id and re.search(r"\b(?:this room|release|broken|fault|ac|projector)\b", ql):
+                        effective_prompt = f"{q} in {ctx_sp['code']}"
+                try:
+                    cop = self.copilot.chat(tenant_id, self._ops_role(role), effective_prompt)
+                    response_text = cop["response"]
+                    tool_traces = cop.get("tool_traces", [])
+                    refresh_state = any(
+                        t.get("tool") in ("early_release_room", "create_work_order", "run_space_hoarding_broker")
+                        and t.get("rbac_status") == "ALLOWED"
+                        for t in tool_traces
+                    )
+                except CopilotDisabledError:
+                    # Tier 3 CPU-only fallback: still answer basic availability queries deterministically
+                    intent = "ON_PREM_CPU_FALLBACK"
+                    self.rbac.check(self._ops_role(role), "read_spaces")
+                    spaces = self.store.get_enriched_spaces(tenant_id)
+                    avail = [s for s in spaces if s["live_state"] == "AVAILABLE"]
+                    top = ", ".join(f"{s['code']} ({s['capacity']} seats)" for s in avail[:3])
+                    response_text = (
+                        f"On-Premise CPU-only voice mode active. {len(avail)} room(s) currently available"
+                        + (f": {top}." if top else ".")
+                    )
+                    tool_traces.append({"tool": "on_prem_cpu_fallback", "rbac_status": "ALLOWED"})
+
+        except PermissionDeniedError as exc:
+            rbac_blocked = True
+            intent = "RBAC_DENIED"
+            response_text = f"Access denied. {exc}"
+            tool_traces.append({"tool": "rbac_guard", "rbac_status": "DENIED", "reason": str(exc)})
+
+        spoken = _format_spoken_text(response_text)
+        audit_entry = {
+            "voice_event_id": f"vox-{uuid.uuid4().hex[:8]}",
+            "timestamp": iso_now(),
+            "tenant_id": tenant_id,
+            "deployment_tier": tier,
+            "role": role,
+            "source": source,
+            "wake_word_detected": wake_detected,
+            "matched_wake_word": matched_wake,
+            "intent": intent,
+            "transcript_sanitized": q,
+            "pii_redactions": pii_redactions,
+            "rbac_blocked": rbac_blocked,
+            "tool_traces": tool_traces,
+            "spoken_response": spoken,
+        }
+        self.store.voice_audit_log.insert(0, audit_entry)
+        self.store.voice_audit_log = self.store.voice_audit_log[:60]
+
+        self.store.emit_event(tenant_id, "VOICE_COMMAND_EXECUTED", {
+            "voice_event_id": audit_entry["voice_event_id"],
+            "tier": tier,
+            "intent": intent,
+            "rbac_blocked": rbac_blocked,
+            "pii_redactions": pii_redactions,
+        })
+
+        return {
+            "status": "DENIED" if rbac_blocked else "OK",
+            "voice_event_id": audit_entry["voice_event_id"],
+            "tier": tier,
+            "wake_word_detected": wake_detected,
+            "matched_wake_word": matched_wake,
+            "intent": intent,
+            "transcript_sanitized": q,
+            "pii_redactions": pii_redactions,
+            "rbac_blocked": rbac_blocked,
+            "response": response_text,
+            "spoken_response": spoken,
+            "tool_traces": tool_traces,
+            "ui_action": ui_action,
+            "refresh_state": refresh_state,
+            "speak_responses": cfg.get("speak_responses", True),
+            "speech_rate": cfg.get("speech_rate", 1.05),
+        }
+
+    # ------------------------------------------------------------------
+    # Tier-Aware Server Audio STT Proxy (SAAS Gemini / BYOC VPC / ON_PREM Whisper)
+    # ------------------------------------------------------------------
+    def transcribe_audio(
+        self,
+        tenant_id: str,
+        role: str,
+        audio_b64: str,
+        mime_type: str = "audio/webm",
+        language: str = "en-US",
+    ) -> Dict[str, Any]:
+        org = self.store._assert_tenant(tenant_id)
+        self.rbac.check(self._ops_role(role), "read_spaces")
+        tier = org.get("deployment_tier", "BYOC").upper()
+        cfg = self.store.voice_configs.get(tenant_id) or self._default_config(tenant_id)
+
+        if not audio_b64 or not str(audio_b64).strip():
+            raise ValueError("Missing base64-encoded audio payload.")
+        try:
+            audio_bytes = base64.b64decode(audio_b64.split(",")[-1], validate=False)
+        except Exception as exc:
+            raise ValueError(f"Invalid base64 audio payload: {exc}")
+        if len(audio_bytes) > 10 * 1024 * 1024:
+            raise ValueError("Audio clip exceeds 10 MB limit.")
+
+        # Tier 1 SAAS: Optional Gemini Multimodal Audio STT
+        if tier == "SAAS":
+            gemini_key = os.getenv("GEMINI_API_KEY", "").strip()
+            if cfg.get("stt_provider") == "GEMINI_AUDIO" and gemini_key:
+                model = cfg.get("stt_model") or self.copilot.gemini_status()["model"]
+                url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+                payload = json.dumps({
+                    "contents": [{
+                        "parts": [
+                            {"text": "Transcribe the user's spoken campus command verbatim in plain text with no commentary."},
+                            {"inlineData": {"mimeType": mime_type, "data": base64.b64encode(audio_bytes).decode("ascii")}},
+                        ]
+                    }]
+                }).encode("utf-8")
+                req = urllib.request.Request(
+                    url,
+                    data=payload,
+                    headers={"Content-Type": "application/json", "x-goog-api-key": gemini_key},
+                    method="POST",
+                )
+                with urllib.request.urlopen(req, timeout=20) as resp:
+                    data = json.loads(resp.read().decode("utf-8"))
+                    parts = data.get("candidates", [{}])[0].get("content", {}).get("parts", [])
+                    raw_text = "".join(p.get("text", "") for p in parts if isinstance(p, dict)).strip()
+                clean_text, redactions = scrub_transcript_pii(raw_text)
+                return {
+                    "tier": tier,
+                    "provider": "GEMINI_AUDIO",
+                    "model": model,
+                    "transcript": clean_text,
+                    "pii_redactions": redactions,
+                }
+            return {
+                "tier": tier,
+                "provider": "BROWSER_WEB_SPEECH",
+                "transcript": "",
+                "fallback_to_browser": True,
+                "note": "Tier 1 SAAS uses browser Web Speech API by default. Set GEMINI_API_KEY and stt_provider=GEMINI_AUDIO for server audio STT.",
+            }
+
+        # Tier 2 BYOC or Tier 3 ON_PREM: OpenAI-compatible /v1/audio/transcriptions
+        endpoint = (cfg.get("stt_endpoint_url") or "").strip()
+        if not endpoint:
+            return {
+                "tier": tier,
+                "provider": "BROWSER_OFFLINE" if tier == "ON_PREM" else "BROWSER_WEB_SPEECH",
+                "transcript": "",
+                "fallback_to_browser": True,
+                "note": (
+                    "No LOCAL_STT_URL configured; using offline browser fallback. Start --profile voice or configure local Whisper URL."
+                    if tier == "ON_PREM"
+                    else "No BYOC VPC STT endpoint configured; using browser fallback."
+                ),
+            }
+
+        if tier == "ON_PREM":
+            _assert_onprem_local_url(endpoint)
+        else:
+            _assert_byoc_voice_url(endpoint)
+
+        target_url = endpoint if endpoint.rstrip("/").endswith("/transcriptions") else endpoint.rstrip("/") + "/v1/audio/transcriptions"
+        ext = "wav" if "wav" in mime_type else ("mp3" if "mpeg" in mime_type else "webm")
+        body, content_type = _encode_multipart_audio(
+            audio_bytes,
+            filename=f"command.{ext}",
+            mime_type=mime_type,
+            model=cfg.get("stt_model") or "whisper-1",
+            language=language or cfg.get("language", "en-US"),
+        )
+        headers = {"Content-Type": content_type, "User-Agent": "OmniSpace-Voice/1.0"}
+        if cfg.get("api_bearer_token"):
+            headers["Authorization"] = f"Bearer {cfg['api_bearer_token']}"
+
+        req = urllib.request.Request(target_url, data=body, headers=headers, method="POST")
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            raw = resp.read().decode("utf-8")
+            parsed = json.loads(raw) if raw.strip().startswith("{") else {"text": raw.strip()}
+            raw_text = str(parsed.get("text", "")).strip()
+
+        clean_text, redactions = scrub_transcript_pii(raw_text)
+        return {
+            "tier": tier,
+            "provider": cfg.get("stt_provider") or ("LOCAL_WHISPER" if tier == "ON_PREM" else "VPC_OPENAI_COMPAT"),
+            "endpoint": target_url,
+            "transcript": clean_text,
+            "pii_redactions": redactions,
+            "air_gapped": tier == "ON_PREM",
+        }
+
+    # ------------------------------------------------------------------
+    # Tier-Aware TTS Synthesis Proxy (Browser / BYOC VPC / ON_PREM Piper)
+    # ------------------------------------------------------------------
+    def synthesize_speech(
+        self,
+        tenant_id: str,
+        role: str,
+        text: str,
+        voice: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        org = self.store._assert_tenant(tenant_id)
+        self.rbac.check(self._ops_role(role), "read_spaces")
+        tier = org.get("deployment_tier", "BYOC").upper()
+        cfg = self.store.voice_configs.get(tenant_id) or self._default_config(tenant_id)
+        spoken = _format_spoken_text(text)
+
+        endpoint = (cfg.get("tts_endpoint_url") or "").strip()
+        if tier == "SAAS" or not endpoint:
+            return {
+                "tier": tier,
+                "provider": "BROWSER_SPEECH_SYNTHESIS",
+                "use_browser_tts": True,
+                "spoken_text": spoken,
+                "speech_rate": cfg.get("speech_rate", 1.05),
+            }
+
+        if tier == "ON_PREM":
+            _assert_onprem_local_url(endpoint)
+        else:
+            _assert_byoc_voice_url(endpoint)
+
+        target_url = endpoint if endpoint.rstrip("/").endswith("/speech") else endpoint.rstrip("/") + "/v1/audio/speech"
+        payload = json.dumps({
+            "model": "tts-1",
+            "input": spoken,
+            "voice": voice or cfg.get("tts_voice", "alloy"),
+            "response_format": "wav",
+        }).encode("utf-8")
+        headers = {"Content-Type": "application/json", "User-Agent": "OmniSpace-Voice/1.0"}
+        if cfg.get("api_bearer_token"):
+            headers["Authorization"] = f"Bearer {cfg['api_bearer_token']}"
+
+        req = urllib.request.Request(target_url, data=payload, headers=headers, method="POST")
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            audio_bytes = resp.read()
+            ctype = resp.headers.get("Content-Type", "audio/wav")
+
+        return {
+            "tier": tier,
+            "provider": cfg.get("tts_provider") or ("LOCAL_PIPER" if tier == "ON_PREM" else "VPC_OPENAI_COMPAT"),
+            "use_browser_tts": False,
+            "mime_type": ctype,
+            "audio_b64": base64.b64encode(audio_bytes).decode("ascii"),
+            "spoken_text": spoken,
+            "air_gapped": tier == "ON_PREM",
+        }
+
+    def list_audit(self, tenant_id: str, limit: int = 25) -> Dict[str, Any]:
+        self.store._assert_tenant(tenant_id)
+        rows = [r for r in self.store.voice_audit_log if r["tenant_id"] == tenant_id][:limit]
+        return {"tenant_id": tenant_id, "count": len(rows), "events": rows}

@@ -172,16 +172,19 @@ class AdapterRegistry:
             storage = "Amazon S3 / Azure Blob (Multi-Tenant Logical Isolation)"
             ai = "Serverless Cloud AI Endpoints (Zero-Data-Retention)"
             ingestion = "Cloud Webhook Gateway (Google/M365 Calendar + Dynamic QR)"
+            voice = "Tier 1 Cloud Voice (Browser Web Speech + Optional Gemini Cloud Audio STT + Neural TTS)"
             ip = "Vendor-Managed Cloud Backend"
         elif tier == "BYOC":
             storage = "Client Private VPC S3 / Azure Blob / GCS (1-Click Terraform)"
             ai = "Client Private VPC Endpoints (AWS Bedrock / Azure OpenAI / Vertex AI)"
             ingestion = "Private VPC Webhooks + Optional Cloud Wi-Fi APIs"
+            voice = "Tier 2 Private VPC Voice (AWS Transcribe/Polly, Azure Speech, Vertex, or VPC Whisper + Browser Fallback)"
             ip = "Cython-Compiled Docker Containers + Remote License Verification"
         else:
             storage = "Local Self-Hosted MinIO Object Storage (Air-Gapped LAN)"
             ai = f"100% Local On-Premise ({ai_copilot_mode}: vLLM / Ollama / CPU-Only)"
             ingestion = "Local LAN Collectors (Opt-In SNMP Wi-Fi + BACnet/Modbus BMS)"
+            voice = "Tier 3 Air-Gapped LAN Voice (Local Self-Hosted Whisper STT + Piper TTS + Offline Fallback)"
             ip = "Cython-Compiled Containers + Hardware-Bound Offline Ed25519 License"
 
         return {
@@ -189,6 +192,7 @@ class AdapterRegistry:
             "storage_adapter": storage,
             "ai_inference_adapter": ai,
             "ingestion_adapter": ingestion,
+            "voice_adapter": voice,
             "wifi_polling_enabled": wifi_polling_enabled,
             "ip_protection": ip,
         }
