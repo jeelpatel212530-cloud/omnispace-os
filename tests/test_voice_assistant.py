@@ -656,6 +656,76 @@ class TestVoiceAssistantAll3Tiers(unittest.TestCase):
             self.assertIn("couldn't match", r_bad["response"].lower())
             self.assertEqual(main_mod.store.space_live_state["sp-sh201"]["is_occupied"], sh201_before)
 
+        # 6. Prefix conflict: LH-201 / Lecture Hall 201 must NEVER match SH-201 (and SH-204 must NEVER match LH-204)
+        for conflict_phrase in (
+            "Hey OmniSpace, directions to LH-201",
+            "Hey OmniSpace, directions to LH 201",
+            "Hey OmniSpace, directions to Lecture Hall 201",
+            "Hey OmniSpace, directions to SH-204",
+            "Hey OmniSpace, directions to Seminar Hall 204",
+        ):
+            r_conf = main_mod.execute_voice_command(
+                "horizon-univ",
+                main_mod.VoiceCommandReq(
+                    tenant_id="horizon-univ",
+                    role="CENTRAL_ADMIN",
+                    transcript=conflict_phrase,
+                    space_id_context="sp-sh201",
+                ),
+                _fake_request(),
+            )
+            self.assertEqual(r_conf["intent"], "WAYFINDING")
+            self.assertIsNone(r_conf["ui_action"], f"Should not match a conflicting room for: {conflict_phrase}")
+            self.assertIn("couldn't match", r_conf["response"].lower())
+
+        r_sh201_ok = main_mod.execute_voice_command(
+            "horizon-univ",
+            main_mod.VoiceCommandReq(
+                tenant_id="horizon-univ",
+                role="CENTRAL_ADMIN",
+                transcript="Hey OmniSpace, directions to SH-201",
+            ),
+            _fake_request(),
+        )
+        self.assertEqual(r_sh201_ok["ui_action"]["room_code"], "SH-201")
+
+        # 7. Spoken room-code normalization ("s h two oh one" -> SH-201, "l h two zero four" -> LH-204,
+        #    while "l h two oh one" still conflicts with SH-201 and asks for clarification)
+        r_sh_spoken = main_mod.execute_voice_command(
+            "horizon-univ",
+            main_mod.VoiceCommandReq(
+                tenant_id="horizon-univ",
+                role="CENTRAL_ADMIN",
+                transcript="Hey OmniSpace, directions to s h two oh one",
+            ),
+            _fake_request(),
+        )
+        self.assertEqual(r_sh_spoken["ui_action"]["room_code"], "SH-201")
+
+        r_lh_spoken = main_mod.execute_voice_command(
+            "horizon-univ",
+            main_mod.VoiceCommandReq(
+                tenant_id="horizon-univ",
+                role="CENTRAL_ADMIN",
+                transcript="Hey OmniSpace, directions to l h two zero four",
+            ),
+            _fake_request(),
+        )
+        self.assertEqual(r_lh_spoken["ui_action"]["room_code"], "LH-204")
+
+        r_lh201_spoken = main_mod.execute_voice_command(
+            "horizon-univ",
+            main_mod.VoiceCommandReq(
+                tenant_id="horizon-univ",
+                role="CENTRAL_ADMIN",
+                transcript="Hey OmniSpace, directions to l h two oh one",
+                space_id_context="sp-sh201",
+            ),
+            _fake_request(),
+        )
+        self.assertIsNone(r_lh201_spoken["ui_action"])
+        self.assertIn("couldn't match", r_lh201_spoken["response"].lower())
+
 
 if __name__ == "__main__":
     unittest.main()

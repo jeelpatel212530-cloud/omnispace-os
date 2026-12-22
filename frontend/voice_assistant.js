@@ -11,11 +11,14 @@
 
   const SpeechRecognitionCtor =
     window.SpeechRecognition || window.webkitSpeechRecognition || null;
+  const SpeechGrammarListCtor =
+    window.SpeechGrammarList || window.webkitSpeechGrammarList || null;
 
   const state = {
     config: null,
     tierAdapter: null,
     auditEvents: [],
+    knownRoomCodes: [],
     mode: "idle", // idle | wake | listening | processing | speaking | error
     wakeWordActive: false,
     recognition: null,
@@ -316,6 +319,11 @@
 
   function syncFromState(dashboardState) {
     if (!dashboardState) return;
+    if (Array.isArray(dashboardState.spaces)) {
+      state.knownRoomCodes = dashboardState.spaces
+        .map((s) => String((s && s.code) || "").trim())
+        .filter(Boolean);
+    }
     if (dashboardState.voice_config) {
       state.config = dashboardState.voice_config;
       renderVoiceConfigUI();
@@ -339,11 +347,26 @@
     }
   }
 
+  function finishSpeaking() {
+    setMode(state.wakeWordActive ? "wake" : "idle");
+    if (state.wakeWordActive && !state.recognition) {
+      state.restartTimer = setTimeout(() => {
+        if (state.wakeWordActive && state.mode !== "listening" && state.mode !== "speaking") {
+          startContinuousWakeWord();
+        }
+      }, 350);
+    }
+  }
+
   async function speakText(text, speechRateOverride, transcriptText) {
     if (!text || state.muted) return;
     if (state.config && state.config.speak_responses === false) return;
 
     stopSpeaking();
+    // Pause continuous wake-word mic while TTS speaks to prevent self-echo
+    if (state.wakeWordActive && state.recognition) {
+      stopBrowserRecognition();
+    }
     const ctx = getContext();
     const rate = speechRateOverride || (state.config && state.config.speech_rate) || 1.0;
     const provider = (state.config && state.config.tts_provider) || "BROWSER_SPEECH_SYNTHESIS";
@@ -374,7 +397,7 @@
           state.activeAudio = audio;
           audio.onended = () => {
             state.activeAudio = null;
-            setMode(state.wakeWordActive ? "wake" : "idle");
+            finishSpeaking();
           };
           audio.onerror = () => {
             state.activeAudio = null;
@@ -393,7 +416,7 @@
 
   function speakWithBrowser(text, rate) {
     if (!window.speechSynthesis) {
-      setMode(state.wakeWordActive ? "wake" : "idle");
+      finishSpeaking();
       return;
     }
     try {
@@ -401,14 +424,14 @@
       utter.lang = (state.config && state.config.language) || "en-US";
       utter.rate = Math.max(0.5, Math.min(2.0, Number(rate) || 1.0));
       utter.onend = () => {
-        setMode(state.wakeWordActive ? "wake" : "idle");
+        finishSpeaking();
       };
       utter.onerror = () => {
-        setMode(state.wakeWordActive ? "wake" : "idle");
+        finishSpeaking();
       };
       window.speechSynthesis.speak(utter);
     } catch (_) {
-      setMode(state.wakeWordActive ? "wake" : "idle");
+      finishSpeaking();
     }
   }
 
@@ -633,6 +656,57 @@
     }
   }
 
+  function applyVoiceGrammar(rec) {
+    if (!SpeechGrammarListCtor || !rec) return;
+    try {
+      const wake = (state.config && state.config.wake_word) || "hey omnispace";
+      const rooms = (state.knownRoomCodes || []).slice(0, 30);
+      const terms = [
+        wake,
+        "hey omnispace",
+        "campus status",
+        "open 3D twin",
+        "directions to",
+        "check in",
+        "release room",
+        "ghost room scan",
+        ...rooms,
+      ]
+        .map((t) => String(t).replace(/[;|#<>]/g, " ").trim())
+        .filter(Boolean);
+      if (!terms.length) return;
+      const grammar = `#JSGF V1.0; grammar omnispace; public <cmd> = ${terms.join(" | ")} ;`;
+      const list = new SpeechGrammarListCtor();
+      list.addFromString(grammar, 1);
+      rec.grammars = list;
+    } catch (_) {}
+  }
+
+  const WAKE_HINT_RE =
+    /\b(?:omni[\s-]?spaces?|omny\s+spaces?|only\s+spaces?|how\s+many\s+spaces?|on\s+(?:my|the)\s+spaces?|all\s+my\s+spaces?|army\s+spaces?|harmony\s+spaces?|homey\s+spaces?|hominy\s+spaces?|mini\s+spaces?)\b/i;
+  const ROOM_CODE_HINT_RE = /\b(?:lh|sh|lab|wet|srv|wh|cr|ap)[\s-]?\d{3}\b/i;
+  const KIOSK_CMD_HINT_RE = /\b(?:check[\s-]*in|checking|release|book|free|occupy|claim)\b/i;
+  const WEB_CMD_HINT_RE =
+    /\b(?:3[\s-]?d|three\s+d|twin|direction|campus\s+status|check[\s-]*in|ghost|building\s+view|vault)\b/i;
+
+  function pickBestAlternative(result, isWakeMode) {
+    let bestText = String((result[0] && result[0].transcript) || "").trim();
+    let bestScore = -1;
+    for (let a = 0; a < result.length; a++) {
+      const alt = String((result[a] && result[a].transcript) || "").trim();
+      if (!alt) continue;
+      let score = typeof result[a].confidence === "number" ? result[a].confidence : 0;
+      if (WAKE_HINT_RE.test(alt)) score += isWakeMode ? 4 : 1.5;
+      if (ROOM_CODE_HINT_RE.test(alt)) score += 3;
+      if (state.isKiosk ? KIOSK_CMD_HINT_RE.test(alt) : WEB_CMD_HINT_RE.test(alt)) score += 2;
+      if (score > bestScore) {
+        bestScore = score;
+        bestText = alt;
+      }
+    }
+    return bestText;
+  }
+
   function startBrowserPushToTalk() {
     if (!SpeechRecognitionCtor) {
       setMode(
@@ -652,33 +726,24 @@
     rec.interimResults = true;
     rec.continuous = false;
     rec.maxAlternatives = 5;
+    applyVoiceGrammar(rec);
     state.recognition = rec;
 
     setMode("listening", "Listening...", "", "");
 
-    const commandHintRe = state.isKiosk
-      ? /\b(?:check[\s-]*in|checking|release|book|free|occupy|claim)\b/i
-      : /\b(?:omni[\s-]?space|only\s+space|3[\s-]?d|three\s+d|twin|direction|campus\s+status|check[\s-]*in|ghost)\b/i;
-
     let finalTranscript = "";
+    let lastInterim = "";
     rec.onresult = (event) => {
       let interim = "";
       for (let i = event.resultIndex; i < event.results.length; i++) {
         const res = event.results[i];
-        let txt = String((res[0] && res[0].transcript) || "");
         if (res.isFinal) {
-          for (let a = 0; a < res.length; a++) {
-            const alt = String((res[a] && res[a].transcript) || "").trim();
-            if (commandHintRe.test(alt)) {
-              txt = alt;
-              break;
-            }
-          }
-          finalTranscript += txt;
+          finalTranscript += (finalTranscript ? " " : "") + pickBestAlternative(res, false);
         } else {
-          interim += txt;
+          interim += String((res[0] && res[0].transcript) || "");
         }
       }
+      if (interim.trim()) lastInterim = interim.trim();
       setMode("listening", "Listening...", finalTranscript || interim);
     };
 
@@ -689,8 +754,9 @@
 
     rec.onend = () => {
       state.recognition = null;
-      if (finalTranscript.trim()) {
-        executeVoiceCommand(finalTranscript.trim(), false);
+      const chosen = finalTranscript.trim() || lastInterim.trim();
+      if (chosen) {
+        executeVoiceCommand(chosen, false);
       } else if (state.mode === "listening") {
         setMode(state.wakeWordActive ? "wake" : "idle");
       }
@@ -723,24 +789,15 @@
     rec.interimResults = false;
     rec.continuous = true;
     rec.maxAlternatives = 5;
+    applyVoiceGrammar(rec);
     state.recognition = rec;
 
     setMode("wake");
 
-    const wakeHintRe = /\b(?:omni[\s-]?spaces?|omny\s+spaces?|only\s+spaces?|how\s+many\s+spaces?|on\s+(?:my|the)\s+spaces?|all\s+my\s+spaces?|army\s+spaces?|harmony\s+spaces?|homey\s+spaces?|hominy\s+spaces?|mini\s+spaces?)\b/i;
-
     rec.onresult = (event) => {
       for (let i = event.resultIndex; i < event.results.length; i++) {
         if (!event.results[i].isFinal) continue;
-        const result = event.results[i];
-        let bestPhrase = String((result[0] && result[0].transcript) || "").trim();
-        for (let a = 0; a < result.length; a++) {
-          const alt = String((result[a] && result[a].transcript) || "").trim();
-          if (wakeHintRe.test(alt)) {
-            bestPhrase = alt;
-            break;
-          }
-        }
+        const bestPhrase = pickBestAlternative(event.results[i], true);
         if (!bestPhrase) continue;
         // Send with require_wake_word=true so only wake-word phrases trigger
         executeVoiceCommand(bestPhrase, true);

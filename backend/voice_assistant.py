@@ -496,25 +496,87 @@ class VoiceRecognitionEngine:
     # ------------------------------------------------------------------
     # Alexa-Style Voice Command Router (RBAC + Zero-PII + All 3 Tiers)
     # ------------------------------------------------------------------
+    @staticmethod
+    def _normalize_spoken_room_codes(text_lower: str) -> str:
+        """Normalize STT room-code artifacts (e.g. 's h two oh one' -> 'sh 201', 'l h two zero four' -> 'lh 204')."""
+        s = text_lower
+        # Collapse spaced single-letter room prefixes spoken by STT
+        s = re.sub(r"\b(?:l|el|ell)\s+h\b", "lh", s)
+        s = re.sub(r"\b(?:s|es)\s+h\b", "sh", s)
+        s = re.sub(r"\bw\s+h\b", "wh", s)
+        s = re.sub(r"\bc\s+r\b", "cr", s)
+        s = re.sub(r"\bl\s+a\s+b\b", "lab", s)
+        # Convert spoken 3-digit triples like "two zero four" / "two oh one" -> "204" / "201"
+        digit_words = {
+            "zero": "0", "oh": "0", "o": "0",
+            "one": "1", "won": "1",
+            "two": "2", "to": "2", "too": "2",
+            "three": "3", "four": "4", "for": "4",
+            "five": "5", "six": "6", "seven": "7",
+            "eight": "8", "nine": "9",
+        }
+        dw_alt = "|".join(digit_words.keys())
+        s = re.sub(
+            rf"\b({dw_alt})\s+({dw_alt})\s+({dw_alt})\b",
+            lambda m: digit_words[m.group(1)] + digit_words[m.group(2)] + digit_words[m.group(3)],
+            s,
+        )
+        return s
+
     def _find_mentioned_space(self, tenant_id: str, text_lower: str) -> Optional[Dict[str, Any]]:
         spaces = self.store.get_enriched_spaces(tenant_id)
-        # Match exact room code first (e.g. LH-101, SH-202, LAB-302, SR-001)
+        normalized = self._normalize_spoken_room_codes(text_lower)
+        # Match exact room code first with word boundaries (e.g. LH-204, SH-201, LAB-205)
         for sp in spaces:
             code = sp["code"].lower()
-            code_spaced = code.replace("-", " ")
-            code_compact = code.replace("-", "")
-            if code in text_lower or code_spaced in text_lower or code_compact in text_lower:
-                return sp
-        # Match room name
+            for variant in (code, code.replace("-", " "), code.replace("-", "")):
+                if re.search(rf"\b{re.escape(variant)}\b", normalized):
+                    return sp
+        # Match full room name (e.g. "seminar hall 201", "lecture hall 204")
         for sp in spaces:
-            if sp["name"].lower() in text_lower:
+            if re.search(rf"\b{re.escape(sp['name'].lower())}\b", normalized):
                 return sp
-        # Fallback: unique 3-digit room number (e.g. STT heard "village 204" for "LH-204")
-        nums = re.findall(r"\b(\d{3})\b", text_lower)
-        for num in nums:
+
+        # Build set of known room-code prefixes (e.g. lh, sh, lab, wet, srv, wh, cr)
+        known_prefixes = {
+            m.group(1).lower()
+            for sp in spaces
+            for m in [re.match(r"^([a-zA-Z]+)[-\s]*\d+", sp["code"])]
+            if m
+        }
+        type_keywords = (
+            ("lecture hall", "lh"),
+            ("seminar hall", "sh"),
+            ("wet lab", "wet"),
+            ("server room", "srv"),
+            ("classroom", "cr"),
+            ("lab", "lab"),
+        )
+
+        # Fallback: unique 3-digit room number ONLY when no conflicting room prefix/type was spoken
+        # (e.g. "village 204" -> LH-204, but "LH-201" or "lecture hall 201" will NEVER match SH-201)
+        for m_num in re.finditer(r"(?<![a-z0-9])([a-z]{1,4}[-\s]*)?(\d{3})\b", normalized):
+            spoken_prefix = re.sub(r"[-\s]+$", "", (m_num.group(1) or "")).strip()
+            num = m_num.group(2)
             matches = [sp for sp in spaces if re.search(rf"(?:^|[-\s]){re.escape(num)}$", sp["code"])]
-            if len(matches) == 1:
-                return matches[0]
+            if len(matches) != 1:
+                continue
+            cand = matches[0]
+            cand_prefix_m = re.match(r"^([a-zA-Z]+)", cand["code"])
+            cand_prefix = cand_prefix_m.group(1).lower() if cand_prefix_m else ""
+            # Reject if user explicitly spoke a different known room prefix (e.g. "lh-201" vs "sh-201")
+            if spoken_prefix and spoken_prefix in known_prefixes and spoken_prefix != cand_prefix:
+                continue
+            # Reject if user spoke a conflicting room type phrase right before the number (e.g. "lecture hall 201")
+            before_num = normalized[:m_num.start(2)].strip()
+            conflict = False
+            for phrase, expected_pref in type_keywords:
+                if before_num.endswith(phrase) and expected_pref != cand_prefix:
+                    conflict = True
+                    break
+            if conflict:
+                continue
+            return cand
         return None
 
     @staticmethod
