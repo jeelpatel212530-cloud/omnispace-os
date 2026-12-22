@@ -496,6 +496,61 @@ class TestVoiceAssistantAll3Tiers(unittest.TestCase):
         self.assertIn("VPC_OPENAI_COMPAT", js_text)
         self.assertIn("LOCAL_WHISPER", js_text)
         self.assertIn("LOCAL_PIPER", js_text)
+        self.assertIn("hudTranscriptText", js_text)
+        self.assertIn("maxAlternatives = 3", js_text)
+
+    def test_11_spoken_distance_expansion_and_wake_phrase_aliases(self) -> None:
+        # Wayfinding spoken response must spell out metres (never "~28m" which TTS reads as "28 minutes")
+        dw = main_mod.execute_voice_command(
+            "horizon-univ",
+            main_mod.VoiceCommandReq(
+                tenant_id="horizon-univ",
+                role="STANDARD_USER",
+                transcript="Hey OmniSpace, directions to LH-204",
+            ),
+            _fake_request(),
+        )
+        self.assertEqual(dw["intent"], "WAYFINDING")
+        self.assertRegex(dw["spoken_response"], r"about \d+ metres")
+        self.assertNotRegex(dw["spoken_response"], r"\b\d+m\b")
+        self.assertIn("2 minute walk", dw["spoken_response"])
+        from backend.voice_assistant import _format_spoken_text
+        self.assertEqual(
+            _format_spoken_text("Walk ~28m down Central Corridor -> LH-204 is Door #2"),
+            "Walk about 28 metres down Central Corridor. LH-204 is Door 2",
+        )
+
+        # Common Chrome/Safari STT wake-word slips match in hands-free mode
+        for variant in (
+            "hey how many space campus status",
+            "hey omni space, campus status",
+        ):
+            res = main_mod.execute_voice_command(
+                "horizon-univ",
+                main_mod.VoiceCommandReq(
+                    tenant_id="horizon-univ",
+                    role="CENTRAL_ADMIN",
+                    transcript=variant,
+                    require_wake_word=True,
+                ),
+                _fake_request(),
+            )
+            self.assertEqual(res["status"], "OK")
+            self.assertTrue(res["wake_word_detected"])
+            self.assertEqual(res["intent"], "CAMPUS_BRIEFING")
+
+        # Unrelated speech is still ignored in hands-free mode
+        ign = main_mod.execute_voice_command(
+            "horizon-univ",
+            main_mod.VoiceCommandReq(
+                tenant_id="horizon-univ",
+                role="CENTRAL_ADMIN",
+                transcript="hello testing",
+                require_wake_word=True,
+            ),
+            _fake_request(),
+        )
+        self.assertEqual(ign["status"], "IGNORED_NO_WAKE_WORD")
 
 
 if __name__ == "__main__":

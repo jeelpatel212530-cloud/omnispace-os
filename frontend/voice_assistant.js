@@ -339,7 +339,7 @@
     }
   }
 
-  async function speakText(text, speechRateOverride) {
+  async function speakText(text, speechRateOverride, transcriptText) {
     if (!text || state.muted) return;
     if (state.config && state.config.speak_responses === false) return;
 
@@ -350,7 +350,7 @@
 
     if (provider === "DISABLED") return;
 
-    setMode("speaking", "Speaking...", undefined, text);
+    setMode("speaking", "Speaking...", transcriptText, text);
 
     // Tier 2 (BYOC_HTTP_TTS) or Tier 3 (LOCAL_PIPER_TTS) server audio
     if (provider === "VPC_OPENAI_COMPAT" || provider === "LOCAL_PIPER") {
@@ -443,11 +443,18 @@
         return res;
       }
 
+      const hudTranscriptText = res.transcript_sanitized || clean;
+      const ttsProvider = (state.config && state.config.tts_provider) || "BROWSER_SPEECH_SYNTHESIS";
+      const willSpeak =
+        Boolean(res.speak_responses && res.spoken_response) &&
+        !state.muted &&
+        ttsProvider !== "DISABLED";
+
       if (res.status === "WAKE_ACK") {
         playChime("wake");
-        setMode("listening", "Yes? Go ahead...", res.transcript_sanitized, res.response);
-        if (res.speak_responses && res.spoken_response) {
-          speakText(res.spoken_response, res.speech_rate);
+        setMode("listening", "Yes? Go ahead...", hudTranscriptText, res.response);
+        if (willSpeak) {
+          speakText(res.spoken_response, res.speech_rate, hudTranscriptText);
         }
         return res;
       }
@@ -486,13 +493,13 @@
 
       if (!state.isKiosk) loadVoiceAudit();
 
-      if (res.speak_responses && res.spoken_response) {
-        await speakText(res.spoken_response, res.speech_rate);
+      if (willSpeak) {
+        await speakText(res.spoken_response, res.speech_rate, hudTranscriptText);
       } else {
         setMode(
           state.wakeWordActive ? "wake" : "idle",
           res.rbac_blocked ? "RBAC Blocked" : "Done",
-          res.transcript_sanitized,
+          hudTranscriptText,
           res.response
         );
       }
@@ -700,6 +707,7 @@
     rec.lang = (state.config && state.config.language) || "en-US";
     rec.interimResults = false;
     rec.continuous = true;
+    rec.maxAlternatives = 3;
     state.recognition = rec;
 
     setMode("wake");
@@ -707,10 +715,18 @@
     rec.onresult = (event) => {
       for (let i = event.resultIndex; i < event.results.length; i++) {
         if (!event.results[i].isFinal) continue;
-        const phrase = String(event.results[i][0].transcript || "").trim();
-        if (!phrase) continue;
-        // Send with require_wake_word=true so only "Hey OmniSpace ..." triggers
-        executeVoiceCommand(phrase, true);
+        const result = event.results[i];
+        let bestPhrase = String((result[0] && result[0].transcript) || "").trim();
+        for (let a = 0; a < result.length; a++) {
+          const alt = String((result[a] && result[a].transcript) || "").trim();
+          if (/\b(?:omni[\s-]?space|omny\s+space|how\s+many\s+spaces?|on\s+my\s+space)\b/i.test(alt)) {
+            bestPhrase = alt;
+            break;
+          }
+        }
+        if (!bestPhrase) continue;
+        // Send with require_wake_word=true so only wake-word phrases trigger
+        executeVoiceCommand(bestPhrase, true);
       }
     };
 

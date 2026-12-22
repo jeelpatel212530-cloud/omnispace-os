@@ -47,7 +47,24 @@ from backend.engines import (
 
 SUPPORTED_TIERS = ("SAAS", "BYOC", "ON_PREM")
 DEFAULT_WAKE_WORD = "hey omnispace"
-DEFAULT_WAKE_ALIASES = ("hey omnispace", "ok omnispace", "okay omnispace", "omnispace")
+DEFAULT_WAKE_ALIASES = (
+    "hey omnispace",
+    "hey omni space",
+    "hey omni-space",
+    "hey omny space",
+    "hey omnie space",
+    "hey how many space",
+    "hey how many spaces",
+    "hey on my space",
+    "hey army space",
+    "ok omnispace",
+    "ok omni space",
+    "okay omnispace",
+    "okay omni space",
+    "omnispace",
+    "omni space",
+    "omni-space",
+)
 
 VOICE_CONFIG_ADMIN_ROLES = frozenset({
     "MASTER_OWNER",
@@ -112,6 +129,31 @@ def _format_spoken_text(text: str) -> str:
     """Make an assistant response crisp and natural for spoken TTS playback."""
     s = str(text or "").strip()
     s = re.sub(r"https?://\S+", "", s)
+    s = re.sub(r"\s*->\s*", ". ", s)
+    # Expand distance & duration abbreviations so TTS never reads "~28m" as "28 minutes"
+    s = re.sub(
+        r"~\s*(\d+(?:\.\d+)?)\s*m\b",
+        lambda m: f"about {m.group(1)} {'metre' if m.group(1) == '1' else 'metres'}",
+        s,
+    )
+    s = re.sub(
+        r"(?<![a-zA-Z])(\d+(?:\.\d+)?)\s*m\b",
+        lambda m: f"{m.group(1)} {'metre' if m.group(1) == '1' else 'metres'}",
+        s,
+    )
+    s = re.sub(
+        r"\b(\d+)\s*min\s+walk\b",
+        lambda m: f"{m.group(1)} minute walk",
+        s,
+        flags=re.IGNORECASE,
+    )
+    s = re.sub(
+        r"\b(\d+)\s*mins?\b",
+        lambda m: f"{m.group(1)} {'minute' if m.group(1) == '1' else 'minutes'}",
+        s,
+        flags=re.IGNORECASE,
+    )
+    s = re.sub(r"~\s*(\d+(?:\.\d+)?)", r"about \1", s)
     s = re.sub(r"[`*_#<>|]", " ", s)
     s = re.sub(r"\s+", " ", s).strip()
     if len(s) > 420:
