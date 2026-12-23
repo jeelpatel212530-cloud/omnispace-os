@@ -48,7 +48,12 @@ async function api(url, opts = {}) {
   });
   const body = await res.json().catch(() => ({}));
   if (!res.ok) {
-    throw new Error(`${res.status}: ${body.detail || res.statusText}`);
+    const err = new Error(`${res.status}: ${body.detail || res.statusText}`);
+    err.status = res.status;
+    const raHdr = res.headers && typeof res.headers.get === "function" ? res.headers.get("Retry-After") : null;
+    const raVal = Number(raHdr || body.retry_after_seconds || 0);
+    err.retryAfterSeconds = Number.isFinite(raVal) && raVal > 0 ? raVal : 0;
+    throw err;
   }
   if (
     ["POST", "PATCH", "PUT", "DELETE"].includes(method) &&
@@ -175,6 +180,9 @@ let refreshStateInFlight = false;
 let refreshStatePending = false;
 let refreshStateSeq = 0;
 let latestAppliedStateSeq = 0;
+const INITIAL_429_MAX_AUTO_RETRY_SECONDS = 15;
+let refreshStateRetryTimer = null;
+let refreshStateRetryCount = 0;
 
 async function refreshState() {
   if (refreshStateInFlight) {
@@ -187,12 +195,62 @@ async function refreshState() {
     const nextData = await api(`/api/v1/state?tenant_id=${encodeURIComponent(state.tenantId)}`);
     if (reqSeq >= latestAppliedStateSeq) {
       latestAppliedStateSeq = reqSeq;
+      refreshStateRetryCount = 0;
+      if (refreshStateRetryTimer) {
+        clearTimeout(refreshStateRetryTimer);
+        refreshStateRetryTimer = null;
+      }
+      const dbBadge = document.getElementById("dbBadge");
+      if (dbBadge) {
+        dbBadge.className = "badge HEALTHY";
+        dbBadge.style.cursor = "";
+        dbBadge.title = "";
+        dbBadge.onclick = null;
+      }
       state.data = nextData;
       renderAll();
       await loadOrgDirectory();
     }
   } catch (err) {
-    toast(err.message, true);
+    if (err && err.status === 429 && !state.data) {
+      const waitSec = err.retryAfterSeconds > 0 ? Math.ceil(err.retryAfterSeconds) : 2;
+      const dbBadge = document.getElementById("dbBadge");
+      if (waitSec <= INITIAL_429_MAX_AUTO_RETRY_SECONDS && refreshStateRetryCount < 1) {
+        refreshStateRetryCount += 1;
+        const retryMs = Math.max(500, waitSec * 1000 + 150);
+        if (dbBadge) {
+          dbBadge.textContent = `DB: Rate limited — retrying in ${waitSec}s...`;
+          dbBadge.className = "badge WARNING";
+          dbBadge.style.cursor = "";
+          dbBadge.title = "";
+          dbBadge.onclick = null;
+        }
+        if (refreshStateRetryTimer) clearTimeout(refreshStateRetryTimer);
+        refreshStateRetryTimer = setTimeout(() => {
+          refreshStateRetryTimer = null;
+          refreshState();
+        }, retryMs);
+        toast(`Rate limited on initial load — retrying automatically in ${waitSec}s.`, true);
+      } else {
+        if (dbBadge) {
+          dbBadge.textContent = `DB: Rate limited — wait ${waitSec}s & click to retry`;
+          dbBadge.className = "badge MAINTENANCE_ACTIVE";
+          dbBadge.style.cursor = "pointer";
+          dbBadge.title = "Click to retry loading dashboard state";
+          dbBadge.onclick = () => {
+            refreshStateRetryCount = 0;
+            dbBadge.onclick = null;
+            dbBadge.style.cursor = "";
+            dbBadge.textContent = "DB: Retrying...";
+            dbBadge.className = "badge WARNING";
+            refreshState();
+          };
+        }
+        toast(`Rate limited (Retry-After ${waitSec}s). Wait ${waitSec}s then click the DB badge to retry.`, true);
+      }
+    } else {
+      toast(err.message, true);
+    }
   } finally {
     refreshStateInFlight = false;
     if (refreshStatePending) {

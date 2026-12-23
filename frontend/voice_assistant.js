@@ -709,7 +709,7 @@
   }
 
   const WAKE_HINT_RE =
-    /\b(?:omni[\s-]?spaces?|omny\s+spaces?|only\s+spaces?|how\s+many\s+spaces?|on\s+(?:my|the|a)\s+spaces?|all\s+my\s+spaces?|army\s+spaces?|harmony\s+spaces?|homey\s+spaces?|hominy\s+spaces?|mini\s+spaces?|any\s+spaces?|honest\s+spaces?|emily\s+spaces?|i['’]?m\s+(?:in|a)\s+spaces?|hey\s+omni|space[\s-]?tractions?)\b/i;
+    /\b(?:omnis?[\s-]?spaces?|omny\s+spaces?|omnie\s+spaces?|amni\s+spaces?|only\s+spaces?|how\s+many\s+spaces?|on\s+(?:my|the|a)\s+spaces?|all\s+my\s+spaces?|army\s+spaces?|harmony\s+spaces?|homey\s+spaces?|hominy\s+spaces?|mini\s+spaces?|any\s+spaces?|honest\s+spaces?|emily\s+spaces?|own\s+spaces?|home\s+spaces?|am\s+i\s+spaces?|i['’]?m\s+(?:in|a)\s+spaces?|hey\s+omni|space[\s-]?tractions?)\b/i;
   const ROOM_CODE_HINT_RE = /\b(?:lh|sh|lab|wet|srv|wh|cr|ap)[\s-]?\d{3}\b/i;
   const KIOSK_CMD_HINT_RE = /\b(?:check[\s-]*in|release|book|free|occupy|claim)\b/i;
   const WEB_CMD_HINT_RE =
@@ -839,8 +839,14 @@
 
     setMode("wake");
 
-    let pendingInterim = "";
-    let pendingInterimAlts = [];
+    const INCOMPLETE_WAKE_CMD_RE =
+      /\b(?:open|show|go\s+to|switch\s+to|launch|view|load|directions?(?:\s+(?:to|for))?|route(?:\s+to)?|wayfinding(?:\s+to)?|navigate(?:\s+to)?|guide\s+me(?:\s+to)?|direct\s+me(?:\s+to)?|take\s+me(?:\s+to)?|walk(?:\s+to)?|where\s+is|find(?:\s+room)?|locate|check[\s-]*in(?:\s+(?:to|at|for|in))?|check\s+into|space[\s-]?tractions?(?:\s+(?:to|for))?)\s*$/i;
+    const SPLIT_JOIN_WINDOW_MS = 1500;
+
+    const interimSlots = new Map();
+    let splitWakePrefix = null; // { phrase, alts, at } when an incomplete wake command finalized early
+    let bestWakeInterim = "";
+    let bestWakeInterimAlts = [];
     let lastCommittedKey = "";
     let lastCommittedAt = 0;
 
@@ -860,18 +866,83 @@
       return Boolean(customWake && txt.toLowerCase().includes(customWake));
     }
 
+    function hasAnyWakeHint(phrase, alts) {
+      return matchesWakeHint(phrase) || (alts || []).some((a) => matchesWakeHint(a));
+    }
+
+    function combineSegments(segments) {
+      const valid = segments.filter((s) => s && s.phrase);
+      if (!valid.length) return { phrase: "", alts: [] };
+      const phrase = valid
+        .map((s) => String(s.phrase).trim())
+        .filter(Boolean)
+        .join(" ")
+        .replace(/\s+/g, " ")
+        .trim();
+      const alts = [];
+      if (phrase) alts.push(phrase);
+      if (valid.length === 1) {
+        for (const a of valid[0].alts || []) {
+          if (a && !alts.includes(a)) alts.push(a);
+        }
+      } else {
+        // Pair top alternatives from the first and last segments (bounded to 6)
+        const head = valid[0];
+        const midText = valid
+          .slice(1, -1)
+          .map((s) => s.phrase)
+          .join(" ");
+        const tail = valid[valid.length - 1];
+        const headOpts = [head.phrase, ...(head.alts || []).slice(0, 2)];
+        const tailOpts = [tail.phrase, ...(tail.alts || []).slice(0, 2)];
+        for (const h of headOpts) {
+          for (const t of tailOpts) {
+            const joined = [h, midText, t]
+              .filter(Boolean)
+              .join(" ")
+              .replace(/\s+/g, " ")
+              .trim();
+            if (joined && !alts.includes(joined)) alts.push(joined);
+            if (alts.length >= 6) break;
+          }
+          if (alts.length >= 6) break;
+        }
+      }
+      return { phrase, alts: alts.slice(0, 6) };
+    }
+
+    function buildPendingCombined(now) {
+      const parts = [];
+      if (splitWakePrefix && now - splitWakePrefix.at <= SPLIT_JOIN_WINDOW_MS) {
+        parts.push(splitWakePrefix);
+      }
+      const keys = Array.from(interimSlots.keys()).sort((a, b) => a - b);
+      for (const k of keys) {
+        const slot = interimSlots.get(k);
+        if (slot && now - slot.at <= SPLIT_JOIN_WINDOW_MS) {
+          parts.push(slot);
+        }
+      }
+      return combineSegments(parts);
+    }
+
     function commitUtterance(phrase, alts, isFinalCommit) {
-      const cleanPhrase = String(phrase || "").trim();
+      const cleanPhrase = String(phrase || "").replace(/\s+/g, " ").trim();
       if (!cleanPhrase) return;
       const now = Date.now();
       const key = cleanPhrase.toLowerCase();
-      // Deduplicate when Chrome emits isFinal right after our silence-settle interim commit
-      if (key === lastCommittedKey && now - lastCommittedAt < 2500) {
-        return;
+      // Deduplicate when Chrome emits isFinal (whole or split pieces) right after our silence-settle interim commit
+      if (now - lastCommittedAt < 2500 && lastCommittedKey) {
+        if (
+          key === lastCommittedKey ||
+          (lastCommittedKey.startsWith(key) && key.length >= 6) ||
+          (!matchesWakeHint(cleanPhrase) && lastCommittedKey.endsWith(key))
+        ) {
+          return;
+        }
       }
       const inFollowUp = now < state.wakeFollowUpUntil;
-      const anyWakeHint =
-        matchesWakeHint(cleanPhrase) || (alts || []).some((a) => matchesWakeHint(a));
+      const anyWakeHint = hasAnyWakeHint(cleanPhrase, alts);
       if (!isFinalCommit && !inFollowUp && !anyWakeHint) {
         return;
       }
@@ -887,31 +958,92 @@
 
     function flushPendingInterim() {
       clearInterimTimer();
-      if (!pendingInterim) return;
-      const phrase = pendingInterim;
-      const alts = pendingInterimAlts;
-      pendingInterim = "";
-      pendingInterimAlts = [];
-      commitUtterance(phrase, alts, false);
+      const now = Date.now();
+      const combined = buildPendingCombined(now);
+      const hadSplitFinal = Boolean(splitWakePrefix);
+      splitWakePrefix = null;
+      interimSlots.clear();
+
+      if (!combined.phrase && !bestWakeInterim) return;
+      const combinedHasWake = hasAnyWakeHint(combined.phrase, combined.alts);
+      const useFallback = !combinedHasWake && Boolean(bestWakeInterim);
+      const phrase = useFallback ? bestWakeInterim : combined.phrase;
+      const alts = useFallback ? bestWakeInterimAlts : combined.alts;
+      bestWakeInterim = "";
+      bestWakeInterimAlts = [];
+      commitUtterance(phrase, alts, hadSplitFinal && !useFallback);
     }
 
     rec.onresult = (event) => {
       if (state.mode === "speaking") return;
+      const now = Date.now();
       for (let i = event.resultIndex; i < event.results.length; i++) {
         const res = event.results[i];
-        const inFollowUp = Date.now() < state.wakeFollowUpUntil;
+        const inFollowUp = now < state.wakeFollowUpUntil;
         const alts = collectAlternatives(res);
         const bestPhrase = pickBestAlternative(res, !inFollowUp);
         if (!bestPhrase) continue;
+        const segHasWake = hasAnyWakeHint(bestPhrase, alts);
 
         if (res.isFinal) {
-          clearInterimTimer();
-          pendingInterim = "";
-          pendingInterimAlts = [];
-          commitUtterance(bestPhrase, alts, true);
+          interimSlots.delete(i);
+          const canJoinSplit =
+            splitWakePrefix &&
+            now - splitWakePrefix.at <= SPLIT_JOIN_WINDOW_MS &&
+            !segHasWake;
+
+          if (canJoinSplit) {
+            const joined = combineSegments([splitWakePrefix, { phrase: bestPhrase, alts }]);
+            clearInterimTimer();
+            splitWakePrefix = null;
+            interimSlots.clear();
+            bestWakeInterim = "";
+            bestWakeInterimAlts = [];
+            commitUtterance(joined.phrase, joined.alts, true);
+          } else {
+            // If a new wake phrase arrived while an older incomplete wake prefix was buffered, don't merge them
+            if (splitWakePrefix) {
+              const prev = splitWakePrefix;
+              splitWakePrefix = null;
+              if (prev.phrase.toLowerCase() !== bestPhrase.toLowerCase()) {
+                commitUtterance(prev.phrase, prev.alts, true);
+              }
+            }
+            if (!inFollowUp && segHasWake && INCOMPLETE_WAKE_CMD_RE.test(bestPhrase)) {
+              splitWakePrefix = { phrase: bestPhrase, alts, at: now };
+              bestWakeInterim = bestPhrase;
+              bestWakeInterimAlts = alts;
+              clearInterimTimer();
+              state.interimCommitTimer = setTimeout(flushPendingInterim, 1100);
+            } else {
+              clearInterimTimer();
+              interimSlots.clear();
+              bestWakeInterim = "";
+              bestWakeInterimAlts = [];
+              commitUtterance(bestPhrase, alts, true);
+            }
+          }
         } else {
-          pendingInterim = bestPhrase;
-          pendingInterimAlts = alts;
+          // If this interim starts a fresh wake phrase, drop unrelated prior slots and stale split prefixes
+          if (segHasWake) {
+            for (const k of Array.from(interimSlots.keys())) {
+              if (k < i) interimSlots.delete(k);
+            }
+            if (splitWakePrefix && splitWakePrefix.phrase.toLowerCase() !== bestPhrase.toLowerCase()) {
+              splitWakePrefix = null;
+            }
+          } else {
+            // Prune expired slots so unrelated older utterances are never joined
+            for (const [k, slot] of Array.from(interimSlots.entries())) {
+              if (now - slot.at > SPLIT_JOIN_WINDOW_MS) interimSlots.delete(k);
+            }
+          }
+          interimSlots.set(i, { phrase: bestPhrase, alts, at: now });
+          const combined = buildPendingCombined(now);
+          if (hasAnyWakeHint(combined.phrase, combined.alts)) {
+            bestWakeInterim = combined.phrase;
+            bestWakeInterimAlts = combined.alts;
+          }
           clearInterimTimer();
           state.interimCommitTimer = setTimeout(flushPendingInterim, 1100);
         }

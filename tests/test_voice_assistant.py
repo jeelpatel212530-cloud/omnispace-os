@@ -966,5 +966,72 @@ class TestVoiceAssistantAll3Tiers(unittest.TestCase):
         self.assertIn("state.interimCommitTimer = setTimeout(flushPendingInterim, 1100)", js_text)
 
 
+
+    def test_15_wake_hint_parity_interim_guard_and_429_retry(self):
+        """Regression guard for WAKE_HINT_RE parity, bestWakeInterim fallback, 429 retry, and preserved safety checks."""
+        import re
+        from backend.stage6_hardening import SlidingWindowRateLimiter
+        from backend.voice_assistant import strip_wake_word
+
+        root = Path(__file__).resolve().parent.parent
+        va_js = (root / "frontend" / "voice_assistant.js").read_text(encoding="utf-8")
+        app_js = (root / "frontend" / "app.js").read_text(encoding="utf-8")
+
+        # 1. WAKE_HINT_RE must match all backend-accepted wake-word mishearing variants
+        m = re.search(r"const WAKE_HINT_RE\s*=\s*/(.*)/([gimsuy]*);", va_js)
+        self.assertIsNotNone(m, "WAKE_HINT_RE missing from frontend/voice_assistant.js")
+        flags = re.I if "i" in m.group(2) else 0
+        wake_hint_re = re.compile(m.group(1), flags)
+        for sample in (
+            "hey omnie space open 3d twin",
+            "hey amni space open 3d twin",
+            "hey a mini space open 3d twin",
+            "hey own space open 3d twin",
+            "hey home space open 3d twin",
+            "hey am i space open 3d twin",
+            "hey omnis space open 3d twin",
+            "hey omni space open 3d twin",
+            "hey how many space open 3d twin",
+            "hey omni spacetractions to lh-204",
+        ):
+            be_ok, _, _ = strip_wake_word(sample)
+            self.assertTrue(be_ok, f"Backend should recognize wake word in: {sample}")
+            self.assertTrue(
+                bool(wake_hint_re.search(sample)),
+                f"Frontend WAKE_HINT_RE missed backend-accepted phrase: {sample}",
+            )
+
+        # 2. Split-result slot joining, incomplete-wake buffer, and bestWakeInterim fallback must be wired
+        self.assertIn("const interimSlots = new Map();", va_js)
+        self.assertIn("const INCOMPLETE_WAKE_CMD_RE =", va_js)
+        self.assertIn("const SPLIT_JOIN_WINDOW_MS = 1500;", va_js)
+        self.assertIn("let bestWakeInterim =", va_js)
+        self.assertIn("useFallback ? bestWakeInterim : combined.phrase", va_js)
+
+        # 3. app.js must honor server Retry-After up to 15s and show actionable click-to-retry when longer
+        self.assertIn("err.status = res.status;", app_js)
+        self.assertIn("err.retryAfterSeconds =", app_js)
+        self.assertIn("const INITIAL_429_MAX_AUTO_RETRY_SECONDS = 15;", app_js)
+        self.assertIn("waitSec <= INITIAL_429_MAX_AUTO_RETRY_SECONDS && refreshStateRetryCount < 1", app_js)
+        self.assertIn("const retryMs = Math.max(500, waitSec * 1000 + 150);", app_js)
+        self.assertIn("DB: Rate limited — wait ${waitSec}s & click to retry", app_js)
+
+        # 4. Production rate limiter defaults remain intact
+        rl = SlidingWindowRateLimiter(enabled=True)
+        self.assertEqual(rl.default_rpm, 180)
+        self.assertEqual(rl.write_rpm, 90)
+        self.assertEqual(rl.auth_rpm, 30)
+
+        # 5. Ambiguous and garbled check-ins still MUST NOT mutate room state
+        main_mod.store.space_live_state["sp-lh204"]["is_occupied"] = False
+        sh201_before = main_mod.store.space_live_state["sp-sh201"]["is_occupied"]
+        for bad_cmd in ("check in 128 204", "check in drainage 204", "check in lahs 204"):
+            res = main_mod.voice_engine.execute_voice_command("horizon-univ", "CENTRAL_ADMIN", bad_cmd)
+            self.assertFalse(res["refresh_state"], f"Should not mutate room on: {bad_cmd}")
+            self.assertIn("couldn't match", res["response"].lower())
+        self.assertFalse(main_mod.store.space_live_state["sp-lh204"]["is_occupied"])
+        self.assertEqual(main_mod.store.space_live_state["sp-sh201"]["is_occupied"], sh201_before)
+
+
 if __name__ == "__main__":
     unittest.main()
