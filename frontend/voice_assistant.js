@@ -139,14 +139,15 @@
     } catch (_) {}
   }
 
-  // ---- Client-Side Zero-PII Scrubber (mirrors backend SanitizedETLWorker) ----
+  // ---- Client-Side Zero-PII Scrubber (mirrors backend scrub_transcript_pii) ----
   function scrubPiiClient(text) {
     let s = String(text || "");
     s = s.replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, "[REDACTED_EMAIL]");
+    s = s.replace(/\b\d{4}[\s-]?\d{4}[\s-]?\d{4}[\s-]?\d{4}\b/g, "[REDACTED_CARD]");
     s = s.replace(/\b\d{4}[\s-]?\d{4}[\s-]?\d{4}\b/g, "[REDACTED_AADHAAR]");
-    s = s.replace(/\b[A-Z]{5}\d{4}[A-Z]\b/g, "[REDACTED_PAN]");
-    s = s.replace(/(?:\+91[\s-]?)?\b[6-9]\d{9}\b/g, "[REDACTED_PHONE]");
-    s = s.replace(/\b(?:\+?\d{1,3}[\s.-]?)?\(?\d{3}\)?[\s.-]\d{3}[\s.-]\d{4}\b/g, "[REDACTED_PHONE]");
+    s = s.replace(/(?:\+91[\s.-]?)?\b[6-9]\d{4}[\s.-]?\d{5}\b/g, "[REDACTED_PHONE]");
+    s = s.replace(/\b(?:\+?\d{1,3}[\s.-]?)?\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}\b/g, "[REDACTED_PHONE]");
+    s = s.replace(/\b[A-Za-z]{5}\d{4}[A-Za-z]\b/g, "[REDACTED_PAN]");
     return s;
   }
 
@@ -289,8 +290,8 @@
               <span class="muted small">${escapeHtml(ev.role)} • ${escapeHtml(ev.deployment_tier || ev.tier || "")} • ${escapeHtml(ev.source)}</span>
               ${piiNote}
             </div>
-            <div class="voice-audit-transcript"><strong>Heard:</strong> "${escapeHtml(ev.transcript_sanitized)}"</div>
-            <div class="voice-audit-reply muted small">${escapeHtml(ev.spoken_response || ev.response_preview || "")}</div>
+            <div class="voice-audit-transcript"><strong>Heard:</strong> "${escapeHtml(scrubPiiClient(ev.transcript_sanitized))}"</div>
+            <div class="voice-audit-reply muted small">${escapeHtml(scrubPiiClient(ev.spoken_response || ev.response_preview || ""))}</div>
           </div>
         `;
       })
@@ -367,7 +368,7 @@
         if (state.wakeWordActive && state.mode !== "listening" && state.mode !== "speaking") {
           startContinuousWakeWord();
         }
-      }, 350);
+      }, 150);
     }
   }
 
@@ -449,10 +450,13 @@
   }
 
   // ---- Command Execution ----
-  async function executeVoiceCommand(transcript, requireWakeWord = false) {
+  async function executeVoiceCommand(transcript, requireWakeWord = false, alternatives = []) {
     const clean = String(transcript || "").trim();
     if (!clean) return;
     const ctx = getContext();
+    const cleanAlts = Array.isArray(alternatives)
+      ? alternatives.map((a) => String(a || "").trim()).filter((a) => a && a !== clean).slice(0, 6)
+      : [];
 
     if (!requireWakeWord) {
       setMode("processing", "Processing command...", clean, "");
@@ -470,6 +474,7 @@
             source: ctx.source,
             require_wake_word: Boolean(requireWakeWord),
             space_id_context: ctx.spaceId || undefined,
+            alternatives: cleanAlts.length ? cleanAlts : undefined,
           }),
         }
       );
@@ -699,11 +704,20 @@
   }
 
   const WAKE_HINT_RE =
-    /\b(?:omni[\s-]?spaces?|omny\s+spaces?|only\s+spaces?|how\s+many\s+spaces?|on\s+(?:my|the)\s+spaces?|all\s+my\s+spaces?|army\s+spaces?|harmony\s+spaces?|homey\s+spaces?|hominy\s+spaces?|mini\s+spaces?)\b/i;
+    /\b(?:omni[\s-]?spaces?|omny\s+spaces?|only\s+spaces?|how\s+many\s+spaces?|on\s+(?:my|the|a)\s+spaces?|all\s+my\s+spaces?|army\s+spaces?|harmony\s+spaces?|homey\s+spaces?|hominy\s+spaces?|mini\s+spaces?|any\s+spaces?|honest\s+spaces?|emily\s+spaces?|i['’]?m\s+(?:in|a)\s+spaces?|hey\s+omni)\b/i;
   const ROOM_CODE_HINT_RE = /\b(?:lh|sh|lab|wet|srv|wh|cr|ap)[\s-]?\d{3}\b/i;
   const KIOSK_CMD_HINT_RE = /\b(?:check[\s-]*in|release|book|free|occupy|claim)\b/i;
   const WEB_CMD_HINT_RE =
-    /\b(?:3[\s-]?d|three\s+d|twin|direction|campus\s+status|check[\s-]*in|ghost|building\s+view|vault)\b/i;
+    /\b(?:3[\s-]?d|three\s+d|twin|direction|navigate|take\s+me|walk\s+to|locate|campus\s+status|check[\s-]*in|ghost|building\s+view|vault)\b/i;
+
+  function collectAlternatives(result) {
+    const out = [];
+    for (let a = 0; a < result.length; a++) {
+      const alt = String((result[a] && result[a].transcript) || "").trim();
+      if (alt && !out.includes(alt)) out.push(alt);
+    }
+    return out;
+  }
 
   function pickBestAlternative(result, isWakeMode) {
     let bestText = String((result[0] && result[0].transcript) || "").trim();
@@ -749,12 +763,20 @@
 
     let finalTranscript = "";
     let lastInterim = "";
+    let finalAlternatives = [];
     rec.onresult = (event) => {
       let interim = "";
       for (let i = event.resultIndex; i < event.results.length; i++) {
         const res = event.results[i];
         if (res.isFinal) {
-          finalTranscript += (finalTranscript ? " " : "") + pickBestAlternative(res, false);
+          const best = pickBestAlternative(res, false);
+          const alts = collectAlternatives(res);
+          if (!finalTranscript) {
+            finalAlternatives = alts;
+          } else {
+            finalAlternatives = alts.map((a) => `${finalTranscript} ${a}`);
+          }
+          finalTranscript += (finalTranscript ? " " : "") + best;
         } else {
           interim += String((res[0] && res[0].transcript) || "");
         }
@@ -772,18 +794,19 @@
       state.recognition = null;
       const chosen = finalTranscript.trim() || lastInterim.trim();
       if (chosen) {
-        executeVoiceCommand(chosen, false);
+        executeVoiceCommand(chosen, false, finalAlternatives);
       } else if (state.mode === "listening") {
         setMode(state.wakeWordActive ? "wake" : "idle");
       }
       if (state.wakeWordActive) {
-        state.restartTimer = setTimeout(startContinuousWakeWord, 600);
+        state.restartTimer = setTimeout(startContinuousWakeWord, 450);
       }
     };
 
     try {
       rec.start();
     } catch (err) {
+      state.recognition = null;
       setMode("error", "Mic Busy", "", err.message);
     }
   }
@@ -811,17 +834,19 @@
     setMode("wake");
 
     rec.onresult = (event) => {
+      if (state.mode === "speaking") return;
       for (let i = event.resultIndex; i < event.results.length; i++) {
         if (!event.results[i].isFinal) continue;
         const inFollowUp = Date.now() < state.wakeFollowUpUntil;
+        const alts = collectAlternatives(event.results[i]);
         const bestPhrase = pickBestAlternative(event.results[i], !inFollowUp);
         if (!bestPhrase) continue;
         if (inFollowUp) {
           state.wakeFollowUpUntil = 0;
-          executeVoiceCommand(bestPhrase, false);
+          executeVoiceCommand(bestPhrase, false, alts);
         } else {
-          // Send with require_wake_word=true so only wake-word phrases trigger
-          executeVoiceCommand(bestPhrase, true);
+          // Send all top alternatives so backend can match wake phrase, 3D nav, and exact room codes
+          executeVoiceCommand(bestPhrase, true, alts);
         }
       }
     };
@@ -837,16 +862,25 @@
       state.recognition = null;
       if (state.wakeWordActive) {
         state.restartTimer = setTimeout(() => {
-          if (state.wakeWordActive && state.mode !== "listening") {
+          if (state.wakeWordActive && state.mode !== "listening" && state.mode !== "speaking") {
             startContinuousWakeWord();
           }
-        }, 450);
+        }, 300);
       }
     };
 
     try {
       rec.start();
-    } catch (_) {}
+    } catch (_) {
+      state.recognition = null;
+      if (state.wakeWordActive) {
+        state.restartTimer = setTimeout(() => {
+          if (state.wakeWordActive && state.mode !== "listening" && state.mode !== "speaking") {
+            startContinuousWakeWord();
+          }
+        }, 600);
+      }
+    }
   }
 
   function togglePushToTalk() {
@@ -1022,7 +1056,7 @@
       chip.addEventListener("click", () => {
         const cmd = chip.getAttribute("data-voice-cmd") || chip.textContent;
         const inp = document.getElementById("voiceSimInput");
-        if (inp) inp.value = cmd;
+        if (inp) inp.value = scrubPiiClient(cmd);
         executeVoiceCommand(cmd, false);
       });
     });

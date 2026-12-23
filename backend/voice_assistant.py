@@ -75,15 +75,23 @@ DEFAULT_WAKE_ALIASES = (
     "omni-space",
 )
 
+_LEADING_FILLER = r"(?:(?:uh|um|oh|so|and|the|a|well|please)[\s,]+){0,2}"
 _DEFAULT_WAKE_REGEX = re.compile(
-    r"^\s*(?:(?:hey|ok|okay|hi)[\s,]+(?:"
+    rf"^\s*{_LEADING_FILLER}(?:(?:hey|ok|okay|hi|a)[\s,]+(?:"
     r"omni[\s-]?spaces?|omny\s+spaces?|omnie\s+spaces?|only\s+spaces?|"
-    r"how\s+many\s+spaces?|on\s+(?:my|the)\s+spaces?|all\s+my\s+spaces?|"
+    r"how\s+many\s+spaces?|on\s+(?:my|the|a)\s+spaces?|all\s+my\s+spaces?|"
     r"army\s+spaces?|harmony\s+spaces?|homey\s+spaces?|hominy\s+spaces?|"
-    r"amni\s+spaces?|mini\s+spaces?|omnis?\s+spaces?"
-    r")|omni[\s-]?space)[\s,.:;!?-]*",
+    r"amni\s+spaces?|a\s+mini\s+spaces?|mini\s+spaces?|any\s+spaces?|"
+    r"honest\s+spaces?|emily\s+spaces?|own\s+spaces?|home\s+spaces?|"
+    r"i['’]?m\s+(?:in|a)\s+spaces?|am\s+i\s+spaces?|omnis?\s+spaces?|omni"
+    r")|omni[\s-]?spaces?)[\s,.:;!?-]*",
     re.IGNORECASE,
 )
+
+_CARD_RE = re.compile(r"\b\d{4}[\s-]?\d{4}[\s-]?\d{4}[\s-]?\d{4}\b")
+_PAN_CI_RE = re.compile(r"\b[A-Za-z]{5}\d{4}[A-Za-z]\b")
+_PHONE_INDIA_SPACED_RE = re.compile(r"(?:\+91[\s.-]?)?\b[6-9]\d{4}[\s.-]?\d{5}\b")
+_PHONE_INTL_10_RE = re.compile(r"\b(?:\+?\d{1,3}[\s.-]?)?\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}\b")
 
 VOICE_CONFIG_ADMIN_ROLES = frozenset({
     "MASTER_OWNER",
@@ -105,14 +113,17 @@ METADATA_BLOCKED_HOSTS = frozenset({
 
 
 def scrub_transcript_pii(text: str) -> Tuple[str, int]:
-    """Strip emails, Aadhaar, phone numbers, and PANs from voice transcripts (Zero-PII)."""
+    """Strip emails, cards, Aadhaar, phone numbers (Indian/spaced/10-digit), and PANs from transcripts (Zero-PII)."""
     cleaned = str(text or "")
     redactions = 0
     for pattern, token in (
         (SanitizedETLWorker.EMAIL_RE, "[REDACTED_EMAIL]"),
+        (_CARD_RE, "[REDACTED_CARD]"),
         (SanitizedETLWorker.AADHAAR_RE, "[REDACTED_AADHAAR]"),
         (SanitizedETLWorker.PHONE_RE, "[REDACTED_PHONE]"),
-        (SanitizedETLWorker.PAN_RE, "[REDACTED_PAN]"),
+        (_PHONE_INDIA_SPACED_RE, "[REDACTED_PHONE]"),
+        (_PHONE_INTL_10_RE, "[REDACTED_PHONE]"),
+        (_PAN_CI_RE, "[REDACTED_PAN]"),
     ):
         cleaned, count = pattern.subn(token, cleaned)
         redactions += count
@@ -120,7 +131,7 @@ def scrub_transcript_pii(text: str) -> Tuple[str, int]:
 
 
 def strip_wake_word(transcript: str, wake_word: str = DEFAULT_WAKE_WORD) -> Tuple[bool, Optional[str], str]:
-    """Detect and strip an Alexa-style wake phrase from the start of a transcript."""
+    """Detect and strip an Alexa-style wake phrase from the start (or after brief leading filler) of a transcript."""
     raw = str(transcript or "").strip()
     if not raw:
         return False, None, ""
@@ -135,7 +146,7 @@ def strip_wake_word(transcript: str, wake_word: str = DEFAULT_WAKE_WORD) -> Tupl
     lowered = raw.lower()
     for phrase in candidates:
         flexible = r"[\s,]+".join(re.escape(part) for part in phrase.split())
-        pattern = re.compile(rf"^\s*{flexible}[\s,.:;!?-]*", re.IGNORECASE)
+        pattern = re.compile(rf"^\s*{_LEADING_FILLER}{flexible}[\s,.:;!?-]*", re.IGNORECASE)
         m = pattern.match(raw)
         if m:
             remainder = raw[m.end():].strip()
@@ -553,8 +564,12 @@ class VoiceRecognitionEngine:
             lambda m: digit_words[m.group(1)] + digit_words[m.group(2)] + digit_words[m.group(3)],
             s,
         )
-        # Collapse spaced digits right after a known prefix/room word (e.g. "lh 2 0 4" -> "lh 204")
-        s = re.sub(r"\b(lh|sh|lab|wet|srv|wh|cr|ap|room)\s+(\d)\s+(\d)\s+(\d)\b", r"\1 \2\3\4", s)
+        # Collapse spaced 3-digit room numbers after a prefix or preposition (e.g. "lh 2 0 4" or "to 2 0 4" -> "204")
+        s = re.sub(
+            r"\b(lh|sh|lab|wet|srv|wh|cr|ap|room|hall|to|for|at|number|no)\s+([1-9])\s+(\d)\s+(\d)\b",
+            r"\1 \2\3\4",
+            s,
+        )
         return s
 
     def _find_mentioned_space(self, tenant_id: str, text_lower: str, strict: bool = False) -> Optional[Dict[str, Any]]:
@@ -635,10 +650,13 @@ class VoiceRecognitionEngine:
         return None
 
     def _detect_ui_navigation(self, ql: str) -> Optional[Dict[str, Any]]:
-        # Direct 3D twin command even if leading verb was clipped by STT
+        # Direct 3D twin command even if leading verb was clipped or 'twin' was misheard by STT
         if (
-            re.search(r"\b(?:3[\s-]?d|three\s+d|free\s+d)\s+(?:architectural\s+)?(?:twin|view|map|campus|model)\b", ql)
-            or re.search(r"\b(?:architectural|spatial|campus)\s+twin\b", ql)
+            re.search(
+                r"\b(?:3[\s-]?d|three\s+d|free\s+d)\s+(?:architectural\s+)?(?:twin|view|map|campus|model|train|screen|spin|win|town)\b",
+                ql,
+            )
+            or re.search(r"\b(?:architectural|spatial|campus|treaty)\s+twin\b", ql)
             or re.fullmatch(r"(?:open\s+|show\s+|go\s+to\s+|view\s+|launch\s+)?(?:the\s+)?(?:3[\s-]?d|three\s+d|free\s+d)[.!?]*", ql.strip())
         ):
             return {"type": "switch_tab", "tab_id": "tab-spatial-stage5", "label": "3D Architectural Twin"}
@@ -663,6 +681,69 @@ class VoiceRecognitionEngine:
                 return {"type": "switch_tab", "tab_id": tab_id, "label": label}
         return None
 
+    _WAYFINDING_TRIGGERS = (
+        "direction", "where is", "how do i get to", "how to get to", "route to", "wayfinding to",
+        "guide me to", "direct me to", "navigate to", "take me to", "walk to", "locate ", "way to ",
+        "find room ", "show me room ",
+    )
+
+    def _select_best_candidate(
+        self,
+        tenant_id: str,
+        wake_word: str,
+        transcript: str,
+        alternatives: Optional[List[str]],
+        require_wake_word: bool,
+    ) -> Tuple[str, int, bool, Optional[str], str]:
+        """Score primary transcript + SpeechRecognition alternatives against wake word, rooms, and intents."""
+        raw_list: List[str] = [transcript]
+        for alt in (alternatives or []):
+            s = str(alt or "").strip()
+            if s and s not in raw_list:
+                raw_list.append(s)
+
+        best_tuple: Optional[Tuple[str, int, bool, Optional[str], str]] = None
+        best_score = -10_000
+
+        for idx, cand in enumerate(raw_list):
+            scrubbed, redactions = scrub_transcript_pii(cand)
+            wake_det, matched_w, cmd_text = strip_wake_word(scrubbed, wake_word)
+            if require_wake_word and not wake_det:
+                if best_tuple is None:
+                    best_tuple = (scrubbed, redactions, wake_det, matched_w, cmd_text)
+                continue
+
+            score = 0 if idx == 0 else -1
+            if wake_det:
+                score += 20
+            q_cand = (cmd_text or scrubbed).lower()
+            if q_cand:
+                score += 4
+                if self._detect_ui_navigation(q_cand):
+                    score += 12
+                elif any(p in q_cand for p in self._WAYFINDING_TRIGGERS):
+                    score += 10
+                elif any(p in q_cand for p in ("campus status", "status briefing", "daily briefing", "campus summary")):
+                    score += 10
+                elif re.search(r"\b(?:check[\s-]*in|check\s+into|checking\s+in|claim\s+room|claim\s+this|occupy)\b", q_cand):
+                    score += 10
+                elif any(p in q_cand for p in ("ghost room", "ghost rooms", "ghost scan", "no-show", "no show")):
+                    score += 10
+                if self._find_mentioned_space(tenant_id, q_cand, strict=True):
+                    score += 14
+                elif self._find_mentioned_space(tenant_id, q_cand, strict=False):
+                    score += 6
+
+            if score > best_score:
+                best_score = score
+                best_tuple = (scrubbed, redactions, wake_det, matched_w, cmd_text)
+
+        if best_tuple is None:
+            scrubbed, redactions = scrub_transcript_pii(transcript)
+            wake_det, matched_w, cmd_text = strip_wake_word(scrubbed, wake_word)
+            return scrubbed, redactions, wake_det, matched_w, cmd_text
+        return best_tuple
+
     @staticmethod
     def _ops_role(role: str) -> str:
         """Map org-level infra admins (PLATFORM_ADMIN / ON_PREM_ADMIN) to CENTRAL_ADMIN for space/voice ops."""
@@ -678,6 +759,7 @@ class VoiceRecognitionEngine:
         source: str = "VOICE_WEB",
         require_wake_word: bool = False,
         space_id_context: Optional[str] = None,
+        alternatives: Optional[List[str]] = None,
     ) -> Dict[str, Any]:
         org = self.store._assert_tenant(tenant_id)
         tier = org.get("deployment_tier", "BYOC").upper()
@@ -686,8 +768,13 @@ class VoiceRecognitionEngine:
         if not cfg.get("enabled", True):
             raise ValueError("Voice assistant is currently disabled for this organization.")
 
-        scrubbed_raw, pii_redactions = scrub_transcript_pii(transcript)
-        wake_detected, matched_wake, command_text = strip_wake_word(scrubbed_raw, cfg.get("wake_word", DEFAULT_WAKE_WORD))
+        scrubbed_raw, pii_redactions, wake_detected, matched_wake, command_text = self._select_best_candidate(
+            tenant_id,
+            cfg.get("wake_word", DEFAULT_WAKE_WORD),
+            transcript,
+            alternatives,
+            require_wake_word,
+        )
 
         if require_wake_word and not wake_detected:
             return {
@@ -763,16 +850,15 @@ class VoiceRecognitionEngine:
                 })
 
             # 3. Room Wayfinding & Directions
-            elif any(p in ql for p in (
-                "direction", "where is", "how do i get to", "route to", "wayfinding to",
-                "guide me to", "navigate to", "take me to", "walk to", "locate ",
-            )):
+            elif any(p in ql for p in self._WAYFINDING_TRIGGERS) or (
+                re.search(r"\b(?:find|show\s+me)\b", ql) and self._find_mentioned_space(tenant_id, ql, strict=False)
+            ):
                 self.rbac.check(self._ops_role(role), "read_spaces")
                 target = self._find_mentioned_space(tenant_id, ql, strict=False)
                 named_target = self._extract_named_target(
                     ql,
                     (
-                        r"(?:directions?(?:\s+(?:to|for))?|route\s+to|wayfinding\s+to|guide\s+me\s+to|navigate\s+to|take\s+me\s+to|walk\s+to|locate|how\s+do\s+i\s+get\s+to|where\s+is)\s+(.+)",
+                        r"(?:directions?(?:\s+(?:to|for))?|route\s+to|wayfinding\s+to|guide\s+me\s+to|direct\s+me\s+to|navigate\s+to|take\s+me\s+to|walk\s+to|locate|way\s+to|find\s+room|show\s+me\s+room|how\s+(?:do\s+i|to)\s+get\s+to|where\s+is)\s+(.+)",
                     ),
                 )
                 # Only fall back to the selected room when the user didn't name a different destination

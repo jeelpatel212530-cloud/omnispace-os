@@ -3091,6 +3091,7 @@ class VoiceCommandReq(BaseModel):
     source: str = "VOICE_WEB"
     require_wake_word: bool = False
     space_id_context: Optional[str] = None
+    alternatives: Optional[List[str]] = None
 
 
 class VoiceTranscribeReq(BaseModel):
@@ -3156,6 +3157,7 @@ def execute_voice_command(
             source=req.source,
             require_wake_word=req.require_wake_word,
             space_id_context=req.space_id_context,
+            alternatives=req.alternatives,
         )
     except Exception as exc:
         _handle_err(exc)

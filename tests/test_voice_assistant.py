@@ -791,6 +791,90 @@ class TestVoiceAssistantAll3Tiers(unittest.TestCase):
             self.assertEqual(r_dir["intent"], "WAYFINDING", f"Expected WAYFINDING for: {dir_phrase}")
             self.assertEqual(r_dir["ui_action"]["room_code"], "LH-204")
 
+    def test_13_multi_alternative_rescue_wake_fillers_and_strict_pii(self) -> None:
+        # 1. Backend rescues hands-free 3D & wayfinding from SpeechRecognition alternatives when primary misses wake word
+        r_3d_alt = main_mod.execute_voice_command(
+            "horizon-univ",
+            main_mod.VoiceCommandReq(
+                tenant_id="horizon-univ",
+                role="CENTRAL_ADMIN",
+                transcript="syllabus",
+                require_wake_word=True,
+                alternatives=["practical", "Hey OmniSpace, open 3D twin"],
+            ),
+            _fake_request(),
+        )
+        self.assertEqual(r_3d_alt["status"], "OK")
+        self.assertEqual(r_3d_alt["intent"], "UI_NAVIGATION")
+        self.assertEqual(r_3d_alt["ui_action"]["tab_id"], "tab-spatial-stage5")
+
+        r_dir_alt = main_mod.execute_voice_command(
+            "horizon-univ",
+            main_mod.VoiceCommandReq(
+                tenant_id="horizon-univ",
+                role="STANDARD_USER",
+                transcript="hey only space directions to village 204",
+                require_wake_word=True,
+                alternatives=["hey omni space directions to LH-204"],
+            ),
+            _fake_request(),
+        )
+        self.assertEqual(r_dir_alt["status"], "OK")
+        self.assertEqual(r_dir_alt["intent"], "WAYFINDING")
+        self.assertEqual(r_dir_alt["ui_action"]["room_code"], "LH-204")
+        self.assertIn("LH-204", r_dir_alt["transcript_sanitized"])
+
+        # 2. Leading filler words + phonetic wake slips + 3D STT slips + spaced digits
+        r_filler_3d = main_mod.execute_voice_command(
+            "horizon-univ",
+            main_mod.VoiceCommandReq(
+                tenant_id="horizon-univ",
+                role="CENTRAL_ADMIN",
+                transcript="so hey a mini space, open 3d train",
+                require_wake_word=True,
+            ),
+            _fake_request(),
+        )
+        self.assertEqual(r_filler_3d["intent"], "UI_NAVIGATION")
+        self.assertEqual(r_filler_3d["ui_action"]["tab_id"], "tab-spatial-stage5")
+
+        r_spaced = main_mod.execute_voice_command(
+            "horizon-univ",
+            main_mod.VoiceCommandReq(
+                tenant_id="horizon-univ",
+                role="STANDARD_USER",
+                transcript="um hey i'm in space, way to LH 2 0 4",
+                require_wake_word=True,
+            ),
+            _fake_request(),
+        )
+        self.assertEqual(r_spaced["intent"], "WAYFINDING")
+        self.assertEqual(r_spaced["ui_action"]["room_code"], "LH-204")
+
+        # 3. Expanded PII scrubbing (5+5 Indian phone, US phone, lowercase PAN, 16-digit card)
+        r_pii = main_mod.execute_voice_command(
+            "horizon-univ",
+            main_mod.VoiceCommandReq(
+                tenant_id="horizon-univ",
+                role="CENTRAL_ADMIN",
+                transcript="Hey OmniSpace, campus status phone 98765 43210 alt 555-123-4567 pan abcde1234f card 4111 2222 3333 4444",
+            ),
+            _fake_request(),
+        )
+        san = r_pii["transcript_sanitized"]
+        self.assertNotIn("98765 43210", san)
+        self.assertNotIn("555-123-4567", san)
+        self.assertNotIn("abcde1234f", san)
+        self.assertNotIn("4111 2222 3333 4444", san)
+        self.assertIn("[REDACTED_PHONE]", san)
+        self.assertIn("[REDACTED_PAN]", san)
+        self.assertIn("[REDACTED_CARD]", san)
+
+        # 4. Frontend sends alternatives & scrubs audit rows
+        js_text = (ROOT / "frontend" / "voice_assistant.js").read_text(encoding="utf-8")
+        self.assertIn("collectAlternatives", js_text)
+        self.assertIn("scrubPiiClient(ev.transcript_sanitized)", js_text)
+
 
 if __name__ == "__main__":
     unittest.main()
