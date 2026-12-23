@@ -34,6 +34,7 @@
     kioskSpaceId: null,
     hudTimer: null,
     restartTimer: null,
+    interimCommitTimer: null,
   };
 
   if (state.isKiosk) {
@@ -668,6 +669,10 @@
       clearTimeout(state.restartTimer);
       state.restartTimer = null;
     }
+    if (state.interimCommitTimer) {
+      clearTimeout(state.interimCommitTimer);
+      state.interimCommitTimer = null;
+    }
     if (state.recognition) {
       try {
         state.recognition.onend = null;
@@ -704,7 +709,7 @@
   }
 
   const WAKE_HINT_RE =
-    /\b(?:omni[\s-]?spaces?|omny\s+spaces?|only\s+spaces?|how\s+many\s+spaces?|on\s+(?:my|the|a)\s+spaces?|all\s+my\s+spaces?|army\s+spaces?|harmony\s+spaces?|homey\s+spaces?|hominy\s+spaces?|mini\s+spaces?|any\s+spaces?|honest\s+spaces?|emily\s+spaces?|i['’]?m\s+(?:in|a)\s+spaces?|hey\s+omni)\b/i;
+    /\b(?:omni[\s-]?spaces?|omny\s+spaces?|only\s+spaces?|how\s+many\s+spaces?|on\s+(?:my|the|a)\s+spaces?|all\s+my\s+spaces?|army\s+spaces?|harmony\s+spaces?|homey\s+spaces?|hominy\s+spaces?|mini\s+spaces?|any\s+spaces?|honest\s+spaces?|emily\s+spaces?|i['’]?m\s+(?:in|a)\s+spaces?|hey\s+omni|space[\s-]?tractions?)\b/i;
   const ROOM_CODE_HINT_RE = /\b(?:lh|sh|lab|wet|srv|wh|cr|ap)[\s-]?\d{3}\b/i;
   const KIOSK_CMD_HINT_RE = /\b(?:check[\s-]*in|release|book|free|occupy|claim)\b/i;
   const WEB_CMD_HINT_RE =
@@ -825,7 +830,8 @@
     stopBrowserRecognition();
     const rec = new SpeechRecognitionCtor();
     rec.lang = (state.config && state.config.language) || "en-US";
-    rec.interimResults = false;
+    // Enable interimResults so Chrome clips that stall without emitting isFinal still trigger after brief silence
+    rec.interimResults = true;
     rec.continuous = true;
     rec.maxAlternatives = 5;
     applyVoiceGrammar(rec);
@@ -833,25 +839,87 @@
 
     setMode("wake");
 
+    let pendingInterim = "";
+    let pendingInterimAlts = [];
+    let lastCommittedKey = "";
+    let lastCommittedAt = 0;
+
+    function clearInterimTimer() {
+      if (state.interimCommitTimer) {
+        clearTimeout(state.interimCommitTimer);
+        state.interimCommitTimer = null;
+      }
+    }
+
+    function matchesWakeHint(txt) {
+      if (!txt) return false;
+      if (WAKE_HINT_RE.test(txt)) return true;
+      const customWake = String((state.config && state.config.wake_word) || "")
+        .trim()
+        .toLowerCase();
+      return Boolean(customWake && txt.toLowerCase().includes(customWake));
+    }
+
+    function commitUtterance(phrase, alts, isFinalCommit) {
+      const cleanPhrase = String(phrase || "").trim();
+      if (!cleanPhrase) return;
+      const now = Date.now();
+      const key = cleanPhrase.toLowerCase();
+      // Deduplicate when Chrome emits isFinal right after our silence-settle interim commit
+      if (key === lastCommittedKey && now - lastCommittedAt < 2500) {
+        return;
+      }
+      const inFollowUp = now < state.wakeFollowUpUntil;
+      const anyWakeHint =
+        matchesWakeHint(cleanPhrase) || (alts || []).some((a) => matchesWakeHint(a));
+      if (!isFinalCommit && !inFollowUp && !anyWakeHint) {
+        return;
+      }
+      lastCommittedKey = key;
+      lastCommittedAt = now;
+      if (inFollowUp) {
+        state.wakeFollowUpUntil = 0;
+        executeVoiceCommand(cleanPhrase, false, alts);
+      } else {
+        executeVoiceCommand(cleanPhrase, true, alts);
+      }
+    }
+
+    function flushPendingInterim() {
+      clearInterimTimer();
+      if (!pendingInterim) return;
+      const phrase = pendingInterim;
+      const alts = pendingInterimAlts;
+      pendingInterim = "";
+      pendingInterimAlts = [];
+      commitUtterance(phrase, alts, false);
+    }
+
     rec.onresult = (event) => {
       if (state.mode === "speaking") return;
       for (let i = event.resultIndex; i < event.results.length; i++) {
-        if (!event.results[i].isFinal) continue;
+        const res = event.results[i];
         const inFollowUp = Date.now() < state.wakeFollowUpUntil;
-        const alts = collectAlternatives(event.results[i]);
-        const bestPhrase = pickBestAlternative(event.results[i], !inFollowUp);
+        const alts = collectAlternatives(res);
+        const bestPhrase = pickBestAlternative(res, !inFollowUp);
         if (!bestPhrase) continue;
-        if (inFollowUp) {
-          state.wakeFollowUpUntil = 0;
-          executeVoiceCommand(bestPhrase, false, alts);
+
+        if (res.isFinal) {
+          clearInterimTimer();
+          pendingInterim = "";
+          pendingInterimAlts = [];
+          commitUtterance(bestPhrase, alts, true);
         } else {
-          // Send all top alternatives so backend can match wake phrase, 3D nav, and exact room codes
-          executeVoiceCommand(bestPhrase, true, alts);
+          pendingInterim = bestPhrase;
+          pendingInterimAlts = alts;
+          clearInterimTimer();
+          state.interimCommitTimer = setTimeout(flushPendingInterim, 1100);
         }
       }
     };
 
     rec.onerror = (event) => {
+      clearInterimTimer();
       if (event.error === "not-allowed" || event.error === "service-not-allowed") {
         state.wakeWordActive = false;
         setMode("error", "Mic Permission Denied", "", "Allow microphone access for Hands-Free mode.");
@@ -859,6 +927,7 @@
     };
 
     rec.onend = () => {
+      flushPendingInterim();
       state.recognition = null;
       if (state.wakeWordActive) {
         state.restartTimer = setTimeout(() => {
@@ -872,6 +941,7 @@
     try {
       rec.start();
     } catch (_) {
+      clearInterimTimer();
       state.recognition = null;
       if (state.wakeWordActive) {
         state.restartTimer = setTimeout(() => {

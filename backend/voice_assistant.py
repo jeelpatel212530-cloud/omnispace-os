@@ -135,6 +135,9 @@ def strip_wake_word(transcript: str, wake_word: str = DEFAULT_WAKE_WORD) -> Tupl
     raw = str(transcript or "").strip()
     if not raw:
         return False, None, ""
+    # Unfuse fast-speech STT merges like 'hey omni spacetractions' -> 'hey omni space directions'
+    raw = re.sub(r"\b(omni[\s-]?)?space[\s-]?tractions?\b", lambda m: f"{m.group(1) or ''}space directions", raw, flags=re.IGNORECASE)
+    raw = re.sub(r"\b(omni[\s-]?)?space[\s-]?directions?\b", lambda m: f"{m.group(1) or ''}space directions", raw, flags=re.IGNORECASE)
 
     candidates = [wake_word.strip().lower()] if wake_word and wake_word.strip() else []
     for alias in DEFAULT_WAKE_ALIASES:
@@ -604,11 +607,17 @@ class VoiceRecognitionEngine:
         )
         strict_allowed_prev = {"", "room", "space", "number", "no", "to", "into", "at", "for", "in", "hall"}
 
+        # In strict mode (state-mutating check-in), never guess when multiple 3-digit numbers appear (e.g. "check in 128 204")
+        if strict and len(re.findall(r"\b\d{3}\b", normalized)) > 1:
+            return None
+
         # Fallback: unique 3-digit room number ONLY when no conflicting room prefix/type was spoken
-        # (e.g. "village 204" -> LH-204 for read-only wayfinding, but "LH-201" or "lecture hall 201" will NEVER match SH-201;
-        #  strict=True for state-mutating check-in also rejects garbled non-code words like "village 204" / "have age 204")
+        # (e.g. "have age 204" -> LH-204 for read-only wayfinding, but "LH-201", "ZZ-204", "ZZ 204", or "lecture hall 201"
+        #  will NEVER match; strict=True for state-mutating check-in also rejects garbled/numeric prefixes like "128 204")
         for m_num in re.finditer(r"(?<![a-z0-9])([a-z]{1,4}[-\s]*)?(\d{3})\b", normalized):
-            spoken_prefix = re.sub(r"[-\s]+$", "", (m_num.group(1) or "")).strip()
+            raw_prefix_span = m_num.group(1) or ""
+            has_hyphen = "-" in raw_prefix_span
+            spoken_prefix = re.sub(r"[-\s]+$", "", raw_prefix_span).strip()
             num = m_num.group(2)
             matches = [sp for sp in spaces if re.search(rf"(?:^|[-\s]){re.escape(num)}$", sp["code"])]
             if len(matches) != 1:
@@ -616,9 +625,13 @@ class VoiceRecognitionEngine:
             cand = matches[0]
             cand_prefix_m = re.match(r"^([a-zA-Z]+)", cand["code"])
             cand_prefix = cand_prefix_m.group(1).lower() if cand_prefix_m else ""
-            # Reject if user explicitly spoke a different known room prefix (e.g. "lh-201" vs "sh-201")
-            if spoken_prefix and spoken_prefix in known_prefixes and spoken_prefix != cand_prefix:
-                continue
+            # Reject if user spoke a different known prefix, an explicit hyphenated code (e.g. "zz-204"),
+            # or a consonant-only/code-like 2-3 letter token (e.g. "zz 204", "xx 204")
+            if spoken_prefix and spoken_prefix != cand_prefix:
+                if spoken_prefix in known_prefixes or has_hyphen:
+                    continue
+                if 2 <= len(spoken_prefix) <= 3 and not re.search(r"[aeiou]", spoken_prefix):
+                    continue
             # Reject if user spoke a conflicting room type phrase right before the number (e.g. "lecture hall [number] 201")
             before_num_raw = normalized[:m_num.start(2)].strip()
             before_num = re.sub(r"(?:\s+(?:room|number|no\.?|#))+$", "", before_num_raw).strip()
@@ -629,9 +642,9 @@ class VoiceRecognitionEngine:
                     break
             if conflict:
                 continue
-            # In strict mode (state-mutating check-in), reject stray/garbled words immediately before the number
+            # In strict mode (state-mutating check-in), reject stray/garbled words or numbers immediately before the room number
             if strict:
-                prev_word_m = re.search(r"([a-z]+)[\s-]*$", before_num_raw)
+                prev_word_m = re.search(r"([a-z0-9]+)[\s-]*$", before_num_raw)
                 prev_word = prev_word_m.group(1) if prev_word_m else ""
                 if prev_word not in strict_allowed_prev:
                     continue
@@ -861,8 +874,9 @@ class VoiceRecognitionEngine:
                         r"(?:directions?(?:\s+(?:to|for))?|route\s+to|wayfinding\s+to|guide\s+me\s+to|direct\s+me\s+to|navigate\s+to|take\s+me\s+to|walk\s+to|locate|way\s+to|find\s+room|show\s+me\s+room|how\s+(?:do\s+i|to)\s+get\s+to|where\s+is)\s+(.+)",
                     ),
                 )
-                # Only fall back to the selected room when the user didn't name a different destination
-                if not target and not named_target and space_id_context:
+                explicit_current_room = bool(re.search(r"\b(?:this\s+room|this\s+space|selected\s+room|current\s+room|here)\b", ql))
+                # Never silently open the selected room on the dashboard when the destination was lost (e.g. bare 'directions')
+                if not target and not named_target and space_id_context and (source == "VOICE_KIOSK" or explicit_current_room):
                     target = next((s for s in self.store.get_enriched_spaces(tenant_id) if s["space_id"] == space_id_context), None)
                 intent = "WAYFINDING"
                 if target:

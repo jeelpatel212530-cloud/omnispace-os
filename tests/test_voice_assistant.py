@@ -875,6 +875,96 @@ class TestVoiceAssistantAll3Tiers(unittest.TestCase):
         self.assertIn("collectAlternatives", js_text)
         self.assertIn("scrubPiiClient(ev.transcript_sanitized)", js_text)
 
+    def test_14_retest_pdf_regressions(self) -> None:
+        # 1. Ambiguous multi-number check-in ("check in 128 204") must NOT mutate LH-204 occupancy
+        main_mod.store.space_live_state["sp-lh204"]["is_occupied"] = False
+        sh201_before = main_mod.store.space_live_state["sp-sh201"]["is_occupied"]
+        for ambig in ("Hey OmniSpace, check in 128 204", "check in to 128 204", "check in 128204"):
+            r_amb = main_mod.execute_voice_command(
+                "horizon-univ",
+                main_mod.VoiceCommandReq(
+                    tenant_id="horizon-univ",
+                    role="CENTRAL_ADMIN",
+                    transcript=ambig,
+                    source="VOICE_WEB",
+                    space_id_context="sp-sh201",
+                    alternatives=["check in 128 204"],
+                ),
+                _fake_request(),
+            )
+            self.assertEqual(r_amb["intent"], "ROOM_CHECK_IN")
+            self.assertFalse(r_amb["refresh_state"], f"Ambiguous check-in must not mutate state: {ambig}")
+            self.assertFalse(main_mod.store.space_live_state["sp-lh204"]["is_occupied"])
+            self.assertEqual(main_mod.store.space_live_state["sp-sh201"]["is_occupied"], sh201_before)
+
+        # 2. Bare "directions" on dashboard must ask for a room code — NEVER fall back to selected room SH-201
+        r_bare = main_mod.execute_voice_command(
+            "horizon-univ",
+            main_mod.VoiceCommandReq(
+                tenant_id="horizon-univ",
+                role="CENTRAL_ADMIN",
+                transcript="Hey OmniSpace, directions",
+                source="VOICE_WEB",
+                space_id_context="sp-sh201",
+            ),
+            _fake_request(),
+        )
+        self.assertEqual(r_bare["intent"], "WAYFINDING")
+        self.assertIsNone(r_bare["ui_action"])
+        self.assertIn("please name a room code", r_bare["response"].lower())
+
+        # Explicit "directions to this room" still works when intended
+        r_this = main_mod.execute_voice_command(
+            "horizon-univ",
+            main_mod.VoiceCommandReq(
+                tenant_id="horizon-univ",
+                role="CENTRAL_ADMIN",
+                transcript="Hey OmniSpace, directions to this room",
+                source="VOICE_WEB",
+                space_id_context="sp-sh201",
+            ),
+            _fake_request(),
+        )
+        self.assertEqual(r_this["intent"], "WAYFINDING")
+        self.assertEqual(r_this["ui_action"]["room_code"], "SH-201")
+
+        # 3. Unknown room prefixes (ZZ-204, ZZ 204) must be rejected in WAYFINDING just like in ROOM_CHECK_IN
+        for bad_dir in ("Hey OmniSpace, directions to ZZ-204", "Hey OmniSpace, directions to ZZ 204"):
+            r_zz = main_mod.execute_voice_command(
+                "horizon-univ",
+                main_mod.VoiceCommandReq(
+                    tenant_id="horizon-univ",
+                    role="CENTRAL_ADMIN",
+                    transcript=bad_dir,
+                    source="VOICE_WEB",
+                    space_id_context="sp-sh201",
+                ),
+                _fake_request(),
+            )
+            self.assertEqual(r_zz["intent"], "WAYFINDING")
+            self.assertIsNone(r_zz["ui_action"], f"Unknown prefix should not match LH-204: {bad_dir}")
+            self.assertIn("couldn't match", r_zz["response"].lower())
+
+        # 4. Fast-speech "spacetractions" merge unfuses into wake + directions
+        r_merge = main_mod.execute_voice_command(
+            "horizon-univ",
+            main_mod.VoiceCommandReq(
+                tenant_id="horizon-univ",
+                role="STANDARD_USER",
+                transcript="hey omni spacetractions to LH-204",
+                require_wake_word=True,
+            ),
+            _fake_request(),
+        )
+        self.assertEqual(r_merge["status"], "OK")
+        self.assertEqual(r_merge["intent"], "WAYFINDING")
+        self.assertEqual(r_merge["ui_action"]["room_code"], "LH-204")
+
+        # 5. Hands-free continuous mode enables interim silence-settle commit so stalled Chrome clips still fire
+        js_text = (ROOT / "frontend" / "voice_assistant.js").read_text(encoding="utf-8")
+        self.assertIn("flushPendingInterim", js_text)
+        self.assertIn("state.interimCommitTimer = setTimeout(flushPendingInterim, 1100)", js_text)
+
 
 if __name__ == "__main__":
     unittest.main()
