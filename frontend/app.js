@@ -183,11 +183,48 @@ let latestAppliedStateSeq = 0;
 const INITIAL_429_MAX_AUTO_RETRY_SECONDS = 15;
 let refreshStateRetryTimer = null;
 let refreshStateRetryCount = 0;
+let refreshStateBlockedUntil = 0;
 
-async function refreshState() {
-  if (refreshStateInFlight) {
-    refreshStatePending = true;
+function clearRefreshRetryTimer() {
+  if (refreshStateRetryTimer) {
+    clearTimeout(refreshStateRetryTimer);
+    refreshStateRetryTimer = null;
+  }
+}
+
+function setRetryableDbBadge(label, title) {
+  const dbBadge = document.getElementById("dbBadge");
+  if (!dbBadge) return;
+  dbBadge.textContent = label;
+  dbBadge.className = "badge MAINTENANCE_ACTIVE";
+  dbBadge.style.cursor = "pointer";
+  dbBadge.title = title || "Click to retry loading dashboard state";
+  dbBadge.onclick = () => {
+    dbBadge.onclick = null;
+    dbBadge.style.cursor = "";
+    dbBadge.textContent = "DB: Retrying...";
+    dbBadge.className = "badge WARNING";
+    refreshState({ manual: true });
+  };
+}
+
+async function refreshState(opts = {}) {
+  const forceManual = Boolean(opts && opts.manual);
+  const now = Date.now();
+  // Coordinate all refresh paths (initial load, SSE live stream, visibilitychange) under one Retry-After cooldown
+  if (!forceManual && refreshStateBlockedUntil > now) {
     return;
+  }
+  if (refreshStateInFlight) {
+    if (forceManual || refreshStateBlockedUntil <= now) {
+      refreshStatePending = true;
+    }
+    return;
+  }
+  if (forceManual) {
+    refreshStateBlockedUntil = 0;
+    refreshStateRetryCount = 0;
+    clearRefreshRetryTimer();
   }
   refreshStateInFlight = true;
   const reqSeq = ++refreshStateSeq;
@@ -196,10 +233,8 @@ async function refreshState() {
     if (reqSeq >= latestAppliedStateSeq) {
       latestAppliedStateSeq = reqSeq;
       refreshStateRetryCount = 0;
-      if (refreshStateRetryTimer) {
-        clearTimeout(refreshStateRetryTimer);
-        refreshStateRetryTimer = null;
-      }
+      refreshStateBlockedUntil = 0;
+      clearRefreshRetryTimer();
       const dbBadge = document.getElementById("dbBadge");
       if (dbBadge) {
         dbBadge.className = "badge HEALTHY";
@@ -212,50 +247,61 @@ async function refreshState() {
       await loadOrgDirectory();
     }
   } catch (err) {
-    if (err && err.status === 429 && !state.data) {
+    if (err && err.status === 429) {
       const waitSec = err.retryAfterSeconds > 0 ? Math.ceil(err.retryAfterSeconds) : 2;
+      const retryMs = Math.max(500, waitSec * 1000 + 150);
+      const nextDeadline = Date.now() + retryMs;
+      // Always advance deadline monotonically and clear any earlier timer/pending refresh
+      refreshStateBlockedUntil = Math.max(refreshStateBlockedUntil, nextDeadline);
+      refreshStatePending = false;
+      clearRefreshRetryTimer();
+
+      const remainingMs = Math.max(500, refreshStateBlockedUntil - Date.now());
+      const remainingSec = Math.max(1, Math.ceil(Math.max(0, remainingMs - 150) / 1000));
       const dbBadge = document.getElementById("dbBadge");
-      if (waitSec <= INITIAL_429_MAX_AUTO_RETRY_SECONDS && refreshStateRetryCount < 1) {
-        refreshStateRetryCount += 1;
-        const retryMs = Math.max(500, waitSec * 1000 + 150);
-        if (dbBadge) {
-          dbBadge.textContent = `DB: Rate limited — retrying in ${waitSec}s...`;
-          dbBadge.className = "badge WARNING";
-          dbBadge.style.cursor = "";
-          dbBadge.title = "";
-          dbBadge.onclick = null;
-        }
-        if (refreshStateRetryTimer) clearTimeout(refreshStateRetryTimer);
-        refreshStateRetryTimer = setTimeout(() => {
-          refreshStateRetryTimer = null;
-          refreshState();
-        }, retryMs);
-        toast(`Rate limited on initial load — retrying automatically in ${waitSec}s.`, true);
-      } else {
-        if (dbBadge) {
-          dbBadge.textContent = `DB: Rate limited — wait ${waitSec}s & click to retry`;
-          dbBadge.className = "badge MAINTENANCE_ACTIVE";
-          dbBadge.style.cursor = "pointer";
-          dbBadge.title = "Click to retry loading dashboard state";
-          dbBadge.onclick = () => {
-            refreshStateRetryCount = 0;
-            dbBadge.onclick = null;
-            dbBadge.style.cursor = "";
-            dbBadge.textContent = "DB: Retrying...";
+      if (!state.data) {
+        if (remainingSec <= INITIAL_429_MAX_AUTO_RETRY_SECONDS && refreshStateRetryCount < 1) {
+          refreshStateRetryCount += 1;
+          if (dbBadge) {
+            dbBadge.textContent = `DB: Rate limited — retrying in ${remainingSec}s...`;
             dbBadge.className = "badge WARNING";
+            dbBadge.style.cursor = "";
+            dbBadge.title = "";
+            dbBadge.onclick = null;
+          }
+          refreshStateRetryTimer = setTimeout(() => {
+            refreshStateRetryTimer = null;
             refreshState();
-          };
+          }, remainingMs);
+          toast(`Rate limited on initial load — retrying automatically in ${remainingSec}s.`, true);
+        } else {
+          setRetryableDbBadge(
+            `DB: Rate limited — wait ${remainingSec}s & click to retry`,
+            "Click to retry loading dashboard state",
+          );
+          toast(`Rate limited (Retry-After ${remainingSec}s). Wait ${remainingSec}s then click the DB badge to retry.`, true);
         }
-        toast(`Rate limited (Retry-After ${waitSec}s). Wait ${waitSec}s then click the DB badge to retry.`, true);
+      } else {
+        toast(`Rate limited — pausing background refreshes for ${remainingSec}s.`, true);
       }
     } else {
-      toast(err.message, true);
+      if (!state.data) {
+        clearRefreshRetryTimer();
+        refreshStatePending = false;
+        const statusLabel = err && err.status
+          ? `DB: Unavailable (${err.status}) — click to retry`
+          : "DB: Connection error — click to retry";
+        setRetryableDbBadge(statusLabel, "Click to retry loading dashboard state");
+      }
+      toast((err && err.message) || "Failed to load dashboard state", true);
     }
   } finally {
     refreshStateInFlight = false;
     if (refreshStatePending) {
       refreshStatePending = false;
-      refreshState();
+      if (refreshStateBlockedUntil <= Date.now()) {
+        refreshState();
+      }
     }
   }
 }

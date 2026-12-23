@@ -578,16 +578,30 @@ class VoiceRecognitionEngine:
     def _find_mentioned_space(self, tenant_id: str, text_lower: str, strict: bool = False) -> Optional[Dict[str, Any]]:
         spaces = self.store.get_enriched_spaces(tenant_id)
         normalized = self._normalize_spoken_room_codes(text_lower)
-        # Match exact room code first with word boundaries (e.g. LH-204, SH-201, LAB-205)
+        # In strict mode (state-mutating check-in), never guess when multiple 3-digit numbers appear
+        # (e.g. "LH-204 and SH-201", "LH-204 128", "128 LH-204", "128 204")
+        if strict and len(re.findall(r"\b\d{3}\b", normalized)) > 1:
+            return None
+
+        # Collect all exact room code / full room name matches; reject ambiguity if >1 distinct room matches
+        exact_matches: List[Dict[str, Any]] = []
+        seen_ids = set()
         for sp in spaces:
             code = sp["code"].lower()
+            matched = False
             for variant in (code, code.replace("-", " "), code.replace("-", "")):
                 if re.search(rf"\b{re.escape(variant)}\b", normalized):
-                    return sp
-        # Match full room name (e.g. "seminar hall 201", "lecture hall 204")
-        for sp in spaces:
-            if re.search(rf"\b{re.escape(sp['name'].lower())}\b", normalized):
-                return sp
+                    matched = True
+                    break
+            if not matched and re.search(rf"\b{re.escape(sp['name'].lower())}\b", normalized):
+                matched = True
+            if matched and sp["space_id"] not in seen_ids:
+                seen_ids.add(sp["space_id"])
+                exact_matches.append(sp)
+        if len(exact_matches) == 1:
+            return exact_matches[0]
+        if len(exact_matches) > 1:
+            return None
 
         # Union tenant prefixes with standard campus room prefixes so cross-tenant conflicts (e.g. LH-101 vs AP-101) never collide
         baseline_prefixes = {"lh", "sh", "lab", "wet", "srv", "wh", "cr", "ap", "sr", "mr", "rm", "tr", "aud", "lib"}
@@ -694,6 +708,14 @@ class VoiceRecognitionEngine:
                 return {"type": "switch_tab", "tab_id": tab_id, "label": label}
         return None
 
+    _NEGATION_RE = re.compile(
+        r"\b(?:do\s+not|don't|dont|never|stop|cancel|abort|undo|forget|scratch)\b",
+        re.IGNORECASE,
+    )
+    _MUTATING_INTENT_RE = re.compile(
+        r"\b(?:check[\s-]*in|check\s+into|checking\s+in|claim\s+room|claim\s+this|occupy|release|book\s+for|work\s+order|throttle|report|broken|fault|damaged|projector|ac|hoard|idle|overflow|underutilized|ghost\s+scan|assign|prep|tech\s+team|maintenance|ticket)\b",
+        re.IGNORECASE,
+    )
     _WAYFINDING_TRIGGERS = (
         "direction", "where is", "how do i get to", "how to get to", "route to", "wayfinding to",
         "guide me to", "direct me to", "navigate to", "take me to", "walk to", "locate ", "way to ",
@@ -718,12 +740,28 @@ class VoiceRecognitionEngine:
         best_tuple: Optional[Tuple[str, int, bool, Optional[str], str]] = None
         best_score = -10_000
 
+        top_scrubbed, top_redactions = scrub_transcript_pii(raw_list[0])
+        top_wake, top_matched_w, top_cmd = strip_wake_word(top_scrubbed, wake_word)
+        top_q = (top_cmd or top_scrubbed).lower()
+        top_norm = self._normalize_spoken_room_codes(top_q)
+        top_is_negated = bool(self._NEGATION_RE.search(top_q))
+        top_is_mutating = bool(self._MUTATING_INTENT_RE.search(top_q))
+        top_is_ambiguous_mutation = top_is_mutating and len(re.findall(r"\b\d{3}\b", top_norm)) > 1
+        # Never promote a lower-ranked alternative over a negated or ambiguous mutating top transcript
+        if top_is_negated or top_is_ambiguous_mutation:
+            return top_scrubbed, top_redactions, top_wake, top_matched_w, top_cmd
+
         for idx, cand in enumerate(raw_list):
             scrubbed, redactions = scrub_transcript_pii(cand)
             wake_det, matched_w, cmd_text = strip_wake_word(scrubbed, wake_word)
             if require_wake_word and not wake_det:
                 if best_tuple is None:
                     best_tuple = (scrubbed, redactions, wake_det, matched_w, cmd_text)
+                continue
+
+            q_check = (cmd_text or scrubbed).lower()
+            # Never promote a lower-ranked mutating alternative when the top transcript was not mutating
+            if idx > 0 and self._MUTATING_INTENT_RE.search(q_check) and not top_is_mutating:
                 continue
 
             score = 0 if idx == 0 else -1
@@ -773,6 +811,7 @@ class VoiceRecognitionEngine:
         require_wake_word: bool = False,
         space_id_context: Optional[str] = None,
         alternatives: Optional[List[str]] = None,
+        allow_mutations: bool = True,
     ) -> Dict[str, Any]:
         org = self.store._assert_tenant(tenant_id)
         tier = org.get("deployment_tier", "BYOC").upper()
@@ -827,9 +866,15 @@ class VoiceRecognitionEngine:
         response_text = ""
 
         try:
+            # 0. Explicit negation of a state-mutating action (e.g. "do not check in to SH-201")
+            if self._NEGATION_RE.search(ql) and self._MUTATING_INTENT_RE.search(ql):
+                intent = "CANCELLED_ACTION"
+                refresh_state = False
+                response_text = "Okay, cancelled — no room changes were made."
+                tool_traces.append({"tool": "voice_negation_guard", "rbac_status": "ALLOWED"})
+
             # 1. Voice-driven UI Navigation
-            nav_action = self._detect_ui_navigation(ql)
-            if nav_action:
+            elif (nav_action := self._detect_ui_navigation(ql)):
                 intent = "UI_NAVIGATION"
                 ui_action = nav_action
                 response_text = f"Opening {nav_action['label']}."
@@ -890,9 +935,32 @@ class VoiceRecognitionEngine:
                 else:
                     response_text = "Please name a room code such as LH-204, SH-202, or LAB-205 for walking directions."
 
+            # 3b. Defense-in-depth: interim or split-joined voice calls (allow_mutations=False) may ONLY execute read-only nav/briefing/wayfinding
+            elif not allow_mutations:
+                intent = "READ_ONLY_GUARD"
+                refresh_state = False
+                response_text = "Please finish speaking your command before making room or maintenance changes."
+                tool_traces.append({"tool": "voice_read_only_guard", "rbac_status": "ALLOWED"})
+
             # 4. Direct Room Check-In / Claim (strict explicit intent — never mutate on stray kiosk words like 'second' or 'check')
             elif re.search(r"\b(?:check[\s-]*in|check\s+into|checking\s+in|claim\s+room|claim\s+this|occupy)\b", ql):
-                target = self._find_mentioned_space(tenant_id, ql, strict=True)
+                # Reject competing room matches across primary transcript + SpeechRecognition alternatives
+                competing_by_id: Dict[str, Dict[str, Any]] = {}
+                for raw_cand in [transcript, *(alternatives or [])]:
+                    s_cand = str(raw_cand or "").strip()
+                    if not s_cand:
+                        continue
+                    _, _, cand_cmd = strip_wake_word(s_cand, cfg.get("wake_word", DEFAULT_WAKE_WORD))
+                    cand_q = (cand_cmd or s_cand).lower()
+                    sp_cand = self._find_mentioned_space(tenant_id, cand_q, strict=True)
+                    if sp_cand:
+                        competing_by_id[sp_cand["space_id"]] = sp_cand
+
+                norm_ql = self._normalize_spoken_room_codes(ql)
+                multi_num_in_ql = len(re.findall(r"\b\d{3}\b", norm_ql)) > 1
+                competing_conflict = len(competing_by_id) > 1
+
+                target = None if (competing_conflict or multi_num_in_ql) else self._find_mentioned_space(tenant_id, ql, strict=True)
                 named_target = self._extract_named_target(
                     ql,
                     (
@@ -901,10 +969,15 @@ class VoiceRecognitionEngine:
                 )
                 explicit_current_room = bool(re.search(r"\b(?:this\s+room|this\s+space|selected\s+room|current\s+room|here)\b", ql))
                 # Never mutate an unrelated selected room on the dashboard; only use space_id_context on a room kiosk or explicit "this room"
-                if not target and not named_target and space_id_context and (source == "VOICE_KIOSK" or explicit_current_room):
+                if not target and not competing_conflict and not multi_num_in_ql and not named_target and space_id_context and (source == "VOICE_KIOSK" or explicit_current_room):
                     target = next((s for s in self.store.get_enriched_spaces(tenant_id) if s["space_id"] == space_id_context), None)
                 intent = "ROOM_CHECK_IN"
-                if target:
+                if competing_conflict:
+                    codes = ", ".join(sorted(sp["code"] for sp in competing_by_id.values()))
+                    response_text = f"I heard multiple rooms ({codes}). Please repeat the single room code you want to check in to."
+                elif multi_num_in_ql:
+                    response_text = "I couldn't match a single room — multiple rooms or room numbers were detected. Please repeat one room code, such as LH-204, before checking in."
+                elif target:
                     res = self.telemetry.qr_action(tenant_id, self._ops_role(role), target["space_id"], "CHECK_IN")
                     refresh_state = True
                     response_text = f"Checked in to {res['room']}. Room status is now occupied."
@@ -941,33 +1014,78 @@ class VoiceRecognitionEngine:
 
             # 6. Delegate to RBAC-enforced AI Co-Pilot (room search, BMS, hoarding, right-sizing, early release, fault reporting)
             else:
-                # If a kiosk/context room is known and user says "release this room" or "report broken projector", inject room code
                 effective_prompt = q
-                if space_id_context and not self._find_mentioned_space(tenant_id, ql):
+                is_hoarding_or_bms_or_rs = (
+                    any(w in ql for w in ("hoard", "idle", "overflow", "underutilized", "right-siz", "right siz", "predict", "timetable", "optimize"))
+                    or bool(re.search(r"\b(?:bms|hvac|energy|kwh|power)\b", ql))
+                )
+                is_room_search = (
+                    any(w in ql for w in ("find", "available", "seminar", "hall", "room"))
+                    and not re.search(r"\b(?:release|broken|fault|damaged)\b", ql)
+                )
+                is_voice_fault_or_release = (
+                    not is_hoarding_or_bms_or_rs
+                    and not is_room_search
+                    and bool(re.search(r"\b(?:release|broken|fault|ac|projector|damaged)\b", ql))
+                )
+                needs_room_clarification = False
+                if is_voice_fault_or_release:
+                    competing_by_id: Dict[str, Dict[str, Any]] = {}
+                    for raw_cand in [transcript, *(alternatives or [])]:
+                        s_cand = str(raw_cand or "").strip()
+                        if not s_cand:
+                            continue
+                        _, _, cand_cmd = strip_wake_word(s_cand, cfg.get("wake_word", DEFAULT_WAKE_WORD))
+                        cand_q = (cand_cmd or s_cand).lower()
+                        sp_cand = self._find_mentioned_space(tenant_id, cand_q, strict=True)
+                        if sp_cand:
+                            competing_by_id[sp_cand["space_id"]] = sp_cand
+                    norm_ql = self._normalize_spoken_room_codes(ql)
+                    multi_num_in_ql = len(re.findall(r"\b\d{3}\b", norm_ql)) > 1
+                    competing_conflict = len(competing_by_id) > 1
+                    target_sp = None if (competing_conflict or multi_num_in_ql) else self._find_mentioned_space(tenant_id, ql, strict=True)
+                    explicit_current_room = bool(re.search(r"\b(?:this\s+room|this\s+space|selected\s+room|current\s+room|here)\b", ql))
+                    if not target_sp and not competing_conflict and not multi_num_in_ql and space_id_context and (source == "VOICE_KIOSK" or explicit_current_room):
+                        ctx_sp = self.store.spaces.get(space_id_context)
+                        if ctx_sp and ctx_sp["tenant_id"] == tenant_id:
+                            target_sp = ctx_sp
+                    if competing_conflict or multi_num_in_ql:
+                        needs_room_clarification = True
+                        response_text = "I heard multiple rooms or room numbers. Please repeat a single room code, such as LH-204, before releasing or reporting a fault."
+                        tool_traces.append({"tool": "voice_room_clarification_guard", "rbac_status": "ALLOWED"})
+                    elif not target_sp:
+                        needs_room_clarification = True
+                        response_text = "Which room would you like to release or report a fault for? Please include a room code, such as LH-204."
+                        tool_traces.append({"tool": "voice_room_clarification_guard", "rbac_status": "ALLOWED"})
+                    elif target_sp["code"].lower() not in ql:
+                        effective_prompt = f"{q} in {target_sp['code']}"
+                elif space_id_context and not self._find_mentioned_space(tenant_id, ql):
                     ctx_sp = self.store.spaces.get(space_id_context)
-                    if ctx_sp and ctx_sp["tenant_id"] == tenant_id and re.search(r"\b(?:this room|release|broken|fault|ac|projector)\b", ql):
+                    if ctx_sp and ctx_sp["tenant_id"] == tenant_id and re.search(r"\bthis\s+room\b", ql):
                         effective_prompt = f"{q} in {ctx_sp['code']}"
-                try:
-                    cop = self.copilot.chat(tenant_id, self._ops_role(role), effective_prompt)
-                    response_text = cop["response"]
-                    tool_traces = cop.get("tool_traces", [])
-                    refresh_state = any(
-                        t.get("tool") in ("early_release_room", "create_work_order", "run_space_hoarding_broker")
-                        and t.get("rbac_status") == "ALLOWED"
-                        for t in tool_traces
-                    )
-                except CopilotDisabledError:
-                    # Tier 3 CPU-only fallback: still answer basic availability queries deterministically
-                    intent = "ON_PREM_CPU_FALLBACK"
-                    self.rbac.check(self._ops_role(role), "read_spaces")
-                    spaces = self.store.get_enriched_spaces(tenant_id)
-                    avail = [s for s in spaces if s["live_state"] == "AVAILABLE"]
-                    top = ", ".join(f"{s['code']} ({s['capacity']} seats)" for s in avail[:3])
-                    response_text = (
-                        f"On-Premise CPU-only voice mode active. {len(avail)} room(s) currently available"
-                        + (f": {top}." if top else ".")
-                    )
-                    tool_traces.append({"tool": "on_prem_cpu_fallback", "rbac_status": "ALLOWED"})
+
+                if not needs_room_clarification:
+                    try:
+                        cop = self.copilot.chat(tenant_id, self._ops_role(role), effective_prompt)
+                        response_text = cop["response"]
+                        tool_traces = cop.get("tool_traces", [])
+                        refresh_state = any(
+                            t.get("tool") in ("early_release_room", "create_work_order", "run_space_hoarding_broker")
+                            and t.get("rbac_status") == "ALLOWED"
+                            for t in tool_traces
+                        )
+                    except CopilotDisabledError:
+                        # Tier 3 CPU-only fallback: still answer basic availability queries deterministically
+                        intent = "ON_PREM_CPU_FALLBACK"
+                        self.rbac.check(self._ops_role(role), "read_spaces")
+                        spaces = self.store.get_enriched_spaces(tenant_id)
+                        avail = [s for s in spaces if s["live_state"] == "AVAILABLE"]
+                        top = ", ".join(f"{s['code']} ({s['capacity']} seats)" for s in avail[:3])
+                        response_text = (
+                            f"On-Premise CPU-only voice mode active. {len(avail)} room(s) currently available"
+                            + (f": {top}." if top else ".")
+                        )
+                        tool_traces.append({"tool": "on_prem_cpu_fallback", "rbac_status": "ALLOWED"})
 
         except PermissionDeniedError as exc:
             rbac_blocked = True

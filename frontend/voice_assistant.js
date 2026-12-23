@@ -35,6 +35,11 @@
     hudTimer: null,
     restartTimer: null,
     interimCommitTimer: null,
+    recognitionGen: 0,
+    lastCommittedKey: "",
+    lastCommittedAt: 0,
+    lastCancelledKey: "",
+    lastCancelledAt: 0,
   };
 
   if (state.isKiosk) {
@@ -451,7 +456,7 @@
   }
 
   // ---- Command Execution ----
-  async function executeVoiceCommand(transcript, requireWakeWord = false, alternatives = []) {
+  async function executeVoiceCommand(transcript, requireWakeWord = false, alternatives = [], options = {}) {
     const clean = String(transcript || "").trim();
     if (!clean) return;
     const ctx = getContext();
@@ -476,6 +481,7 @@
             require_wake_word: Boolean(requireWakeWord),
             space_id_context: ctx.spaceId || undefined,
             alternatives: cleanAlts.length ? cleanAlts : undefined,
+            allow_mutations: options && options.allowMutations === false ? false : true,
           }),
         }
       );
@@ -674,7 +680,10 @@
       state.interimCommitTimer = null;
     }
     if (state.recognition) {
+      state.recognitionGen += 1;
       try {
+        state.recognition.onresult = null;
+        state.recognition.onerror = null;
         state.recognition.onend = null;
         state.recognition.stop();
       } catch (_) {}
@@ -709,7 +718,7 @@
   }
 
   const WAKE_HINT_RE =
-    /\b(?:omnis?[\s-]?spaces?|omny\s+spaces?|omnie\s+spaces?|amni\s+spaces?|only\s+spaces?|how\s+many\s+spaces?|on\s+(?:my|the|a)\s+spaces?|all\s+my\s+spaces?|army\s+spaces?|harmony\s+spaces?|homey\s+spaces?|hominy\s+spaces?|mini\s+spaces?|any\s+spaces?|honest\s+spaces?|emily\s+spaces?|own\s+spaces?|home\s+spaces?|am\s+i\s+spaces?|i['’]?m\s+(?:in|a)\s+spaces?|hey\s+omni|space[\s-]?tractions?)\b/i;
+    /\b(?:omnis?[\s-]?spaces?|omny\s+spaces?|omnie\s+spaces?|amni\s+spaces?|only\s+spaces?|how\s+many\s+spaces?|on\s+(?:my|the|a)\s+spaces?|all\s+my\s+spaces?|army\s+spaces?|harmony\s+spaces?|homey\s+spaces?|hominy\s+spaces?|mini\s+spaces?|any\s+spaces?|honest\s+spaces?|emily\s+spaces?|own\s+spaces?|home\s+spaces?|am\s+i\s+spaces?|i['’]?m\s+(?:in|a)\s+spaces?|(?:hey|ok|okay|hi)\s+omni|space[\s-]?tractions?)\b/i;
   const ROOM_CODE_HINT_RE = /\b(?:lh|sh|lab|wet|srv|wh|cr|ap)[\s-]?\d{3}\b/i;
   const KIOSK_CMD_HINT_RE = /\b(?:check[\s-]*in|release|book|free|occupy|claim)\b/i;
   const WEB_CMD_HINT_RE =
@@ -724,12 +733,45 @@
     return out;
   }
 
+  const TOP_NEGATION_RE =
+    /\b(?:do\s+not|don['’]?t|dont|never|stop|cancel|abort|undo|forget|scratch|never\s*mind|disregard)\b/i;
+  const MUTATING_ALT_GUARD_RE =
+    /\b(?:check[\s-]*in|check\s+into|checking\s+in|claim\s+room|claim\s+this|occupy|release|book\s+for|work\s+order|throttle|report|broken|fault|damaged|projector|ac|hoard|idle|overflow|underutilized|ghost\s+scan|assign|prep|tech\s+team|maintenance|ticket|fix|repair)\b/i;
+
+  const SHARED_READ_ONLY_INTERIM_RE =
+    /\b(?:3d|three[\s-]*d|digital\s+twin|spatial|analytics|telemetry|governance|sustainability|bookings|audit|kiosk|dashboard|overview|live\s+twin|directions?(?:\s+(?:to|for))?|route\s+to|wayfinding(?:\s+to)?|guide\s+me(?:\s+to)?|direct\s+me(?:\s+to)?|navigate(?:\s+to)?|take\s+me(?:\s+to)?|walk\s+to|how\s+(?:do\s+i|to)\s+get\s+to|where\s+is|campus\s+status|status\s+briefing|daily\s+briefing|campus\s+summary|campus\s+overview|occupancy\s+summary)\b/i;
+
+  function isSharedReadOnlyInterim(txt) {
+    const s = String(txt || "").trim();
+    if (!s || TOP_NEGATION_RE.test(s) || MUTATING_ALT_GUARD_RE.test(s)) return false;
+    return SHARED_READ_ONLY_INTERIM_RE.test(s);
+  }
+
+  function hasMultipleRoomNumbers(txt) {
+    const nums = String(txt || "").match(/\b\d{3}\b/g);
+    return Boolean(nums && nums.length > 1);
+  }
+
   function pickBestAlternative(result, isWakeMode) {
-    let bestText = String((result[0] && result[0].transcript) || "").trim();
+    const topText = String((result[0] && result[0].transcript) || "").trim();
+    // Never promote a lower-ranked alternative over a negated or multi-number ambiguous top result
+    if (topText && (TOP_NEGATION_RE.test(topText) || hasMultipleRoomNumbers(topText))) {
+      return topText;
+    }
+    const topIsMutating = MUTATING_ALT_GUARD_RE.test(topText);
+    let bestText = topText;
     let bestScore = -1;
     for (let a = 0; a < result.length; a++) {
       const alt = String((result[a] && result[a].transcript) || "").trim();
       if (!alt) continue;
+      // Never promote a lower-ranked mutating alternative when the top result was not mutating
+      if (a > 0 && MUTATING_ALT_GUARD_RE.test(alt) && !topIsMutating) {
+        continue;
+      }
+      // Never promote a lower-ranked mutating alternative if it is itself negated or ambiguous
+      if (a > 0 && MUTATING_ALT_GUARD_RE.test(alt) && (TOP_NEGATION_RE.test(alt) || hasMultipleRoomNumbers(alt))) {
+        continue;
+      }
       let score = typeof result[a].confidence === "number" ? result[a].confidence : 0;
       if (WAKE_HINT_RE.test(alt)) score += isWakeMode ? 4 : 1.5;
       if (ROOM_CODE_HINT_RE.test(alt)) score += 3;
@@ -762,6 +804,7 @@
     rec.continuous = false;
     rec.maxAlternatives = 5;
     applyVoiceGrammar(rec);
+    const myGen = ++state.recognitionGen;
     state.recognition = rec;
 
     setMode("listening", "Listening...", "", "");
@@ -769,7 +812,9 @@
     let finalTranscript = "";
     let lastInterim = "";
     let finalAlternatives = [];
+    let hadError = false;
     rec.onresult = (event) => {
+      if (state.recognition !== rec || state.recognitionGen !== myGen) return;
       let interim = "";
       for (let i = event.resultIndex; i < event.results.length; i++) {
         const res = event.results[i];
@@ -786,20 +831,34 @@
           interim += String((res[0] && res[0].transcript) || "");
         }
       }
-      if (interim.trim()) lastInterim = interim.trim();
-      setMode("listening", "Listening...", finalTranscript || interim);
+      // Always update lastInterim (including clearing it when results are empty or revised away)
+      lastInterim = interim.trim();
+      setMode("listening", "Listening...", finalTranscript || lastInterim);
     };
 
     rec.onerror = (event) => {
+      if (state.recognition !== rec || state.recognitionGen !== myGen) return;
+      hadError = true;
+      finalTranscript = "";
+      lastInterim = "";
+      finalAlternatives = [];
       playChime("error");
       setMode("error", `Mic: ${event.error}`, "", "Check microphone permissions or use Voice Simulator.");
     };
 
     rec.onend = () => {
+      if (state.recognition !== rec || state.recognitionGen !== myGen) return;
+      rec.onresult = null;
+      rec.onerror = null;
+      rec.onend = null;
       state.recognition = null;
-      const chosen = finalTranscript.trim() || lastInterim.trim();
-      if (chosen) {
-        executeVoiceCommand(chosen, false, finalAlternatives);
+      const cleanFinal = finalTranscript.trim();
+      const cleanInterim = lastInterim.trim();
+      const interimCancelled = Boolean(cleanInterim && TOP_NEGATION_RE.test(cleanInterim));
+      if (!hadError && !interimCancelled && cleanFinal) {
+        executeVoiceCommand(cleanFinal, false, finalAlternatives, { allowMutations: true });
+      } else if (!hadError && cleanInterim && isSharedReadOnlyInterim(cleanInterim)) {
+        executeVoiceCommand(cleanInterim, false, [], { allowMutations: false });
       } else if (state.mode === "listening") {
         setMode(state.wakeWordActive ? "wake" : "idle");
       }
@@ -835,26 +894,37 @@
     rec.continuous = true;
     rec.maxAlternatives = 5;
     applyVoiceGrammar(rec);
+    const myGen = ++state.recognitionGen;
     state.recognition = rec;
 
     setMode("wake");
 
+    // Only buffer read-only navigation/wayfinding tails for split-result joining (never mutating check-in/release prefixes)
     const INCOMPLETE_WAKE_CMD_RE =
-      /\b(?:open|show|go\s+to|switch\s+to|launch|view|load|directions?(?:\s+(?:to|for))?|route(?:\s+to)?|wayfinding(?:\s+to)?|navigate(?:\s+to)?|guide\s+me(?:\s+to)?|direct\s+me(?:\s+to)?|take\s+me(?:\s+to)?|walk(?:\s+to)?|where\s+is|find(?:\s+room)?|locate|check[\s-]*in(?:\s+(?:to|at|for|in))?|check\s+into|space[\s-]?tractions?(?:\s+(?:to|for))?)\s*$/i;
+      /\b(?:open|show|go\s+to|switch\s+to|launch|view|load|directions?(?:\s+(?:to|for))?|route(?:\s+to)?|wayfinding(?:\s+to)?|navigate(?:\s+to)?|guide\s+me(?:\s+to)?|direct\s+me(?:\s+to)?|take\s+me(?:\s+to)?|walk(?:\s+to)?|where\s+is|find(?:\s+room)?|locate|space[\s-]?tractions?(?:\s+(?:to|for))?)\s*$/i;
+    const CANCEL_RE =
+      /\b(?:cancel|never\s*mind|forget\s+it|scratch\s+that|stop\s+that|abort|disregard|(?:do\s+not|don['’]?t|dont)\s+(?:do|check|book|release|open|report|claim|occupy))\b/i;
+    const MUTATING_VOICE_CMD_RE =
+      /\b(?:check[\s-]*in|check\s+into|checking\s+in|claim\s+room|claim\s+this|occupy|release|book\s+for|work\s+order|throttle|report|broken|fault|damaged|projector|ac|hoard|idle|overflow|underutilized|ghost\s+scan|assign|prep|tech\s+team|maintenance|ticket|fix|repair)\b/i;
+    // Strict read-only allowlist for unfinalized interims and split-result joins (never allow Co-Pilot or state mutations)
+    const READ_ONLY_INTERIM_OR_SPLIT_RE =
+      /\b(?:3d|three[\s-]*d|digital\s+twin|spatial|analytics|telemetry|governance|sustainability|bookings|audit|kiosk|dashboard|overview|live\s+twin|directions?(?:\s+(?:to|for))?|route\s+to|wayfinding(?:\s+to)?|guide\s+me(?:\s+to)?|direct\s+me(?:\s+to)?|navigate(?:\s+to)?|take\s+me(?:\s+to)?|walk\s+to|how\s+(?:do\s+i|to)\s+get\s+to|where\s+is|campus\s+status|status\s+briefing|daily\s+briefing|campus\s+summary|campus\s+overview|occupancy\s+summary)\b/i;
     const SPLIT_JOIN_WINDOW_MS = 1500;
 
     const interimSlots = new Map();
-    let splitWakePrefix = null; // { phrase, alts, at } when an incomplete wake command finalized early
-    let bestWakeInterim = "";
-    let bestWakeInterimAlts = [];
-    let lastCommittedKey = "";
-    let lastCommittedAt = 0;
+    let splitWakePrefix = null; // { phrase, alts, at } when an incomplete read-only wake command finalized early
 
     function clearInterimTimer() {
       if (state.interimCommitTimer) {
         clearTimeout(state.interimCommitTimer);
         state.interimCommitTimer = null;
       }
+    }
+
+    function clearBufferedUtterance() {
+      clearInterimTimer();
+      interimSlots.clear();
+      splitWakePrefix = null;
     }
 
     function matchesWakeHint(txt) {
@@ -870,9 +940,28 @@
       return matchesWakeHint(phrase) || (alts || []).some((a) => matchesWakeHint(a));
     }
 
+    function isCancelledPhrase(phrase, alts) {
+      return CANCEL_RE.test(phrase || "") || (alts || []).some((a) => CANCEL_RE.test(a || ""));
+    }
+
+    function isMutatingPhrase(phrase, alts) {
+      return (
+        MUTATING_VOICE_CMD_RE.test(phrase || "") ||
+        (alts || []).some((a) => MUTATING_VOICE_CMD_RE.test(a || ""))
+      );
+    }
+
+    function isStrictlyReadOnlyCommand(phrase, alts) {
+      if (isMutatingPhrase(phrase, alts)) return false;
+      return (
+        READ_ONLY_INTERIM_OR_SPLIT_RE.test(phrase || "") ||
+        (alts || []).some((a) => READ_ONLY_INTERIM_OR_SPLIT_RE.test(a || ""))
+      );
+    }
+
     function combineSegments(segments) {
       const valid = segments.filter((s) => s && s.phrase);
-      if (!valid.length) return { phrase: "", alts: [] };
+      if (!valid.length) return { phrase: "", alts: [], wasSplit: false };
       const phrase = valid
         .map((s) => String(s.phrase).trim())
         .filter(Boolean)
@@ -908,7 +997,12 @@
           if (alts.length >= 6) break;
         }
       }
-      return { phrase, alts: alts.slice(0, 6) };
+      const wasSplit = valid.length > 1;
+      // Split-result joining is strictly read-only allowlisted: never combine multiple segments into non-read-only or mutating commands
+      if (wasSplit && !isStrictlyReadOnlyCommand(phrase, alts)) {
+        return { phrase: "", alts: [], wasSplit: true };
+      }
+      return { phrase, alts: alts.slice(0, 6), wasSplit };
     }
 
     function buildPendingCombined(now) {
@@ -926,104 +1020,152 @@
       return combineSegments(parts);
     }
 
-    function commitUtterance(phrase, alts, isFinalCommit) {
+    function commitUtterance(phrase, alts, isFinalCommit, wasSplitJoin = false) {
       const cleanPhrase = String(phrase || "").replace(/\s+/g, " ").trim();
       if (!cleanPhrase) return;
       const now = Date.now();
       const key = cleanPhrase.toLowerCase();
-      // Deduplicate when Chrome emits isFinal (whole or split pieces) right after our silence-settle interim commit
-      if (now - lastCommittedAt < 2500 && lastCommittedKey) {
+
+      // Never submit cancelled utterances; suppress late isFinal replays of recently cancelled speech
+      if (isCancelledPhrase(cleanPhrase, alts)) {
+        state.lastCancelledKey = key;
+        state.lastCancelledAt = now;
+        return;
+      }
+      if (now - state.lastCancelledAt < 2500 && state.lastCancelledKey) {
         if (
-          key === lastCommittedKey ||
-          (lastCommittedKey.startsWith(key) && key.length >= 6) ||
-          (!matchesWakeHint(cleanPhrase) && lastCommittedKey.endsWith(key))
+          key === state.lastCancelledKey ||
+          state.lastCancelledKey.startsWith(key) ||
+          key.startsWith(state.lastCancelledKey)
         ) {
           return;
         }
       }
-      const inFollowUp = now < state.wakeFollowUpUntil;
-      const anyWakeHint = hasAnyWakeHint(cleanPhrase, alts);
-      if (!isFinalCommit && !inFollowUp && !anyWakeHint) {
+
+      // Unfinalized interims and split-joined commands are strictly allowlisted to read-only navigation/wayfinding/briefings
+      if ((!isFinalCommit || wasSplitJoin) && !isStrictlyReadOnlyCommand(cleanPhrase, alts)) {
         return;
       }
-      lastCommittedKey = key;
-      lastCommittedAt = now;
+
+      // Deduplicate when Chrome emits isFinal (whole or split pieces) right after our silence-settle interim commit
+      if (now - state.lastCommittedAt < 2500 && state.lastCommittedKey) {
+        if (
+          key === state.lastCommittedKey ||
+          (state.lastCommittedKey.startsWith(key) && key.length >= 6) ||
+          (!matchesWakeHint(cleanPhrase) && state.lastCommittedKey.endsWith(key))
+        ) {
+          return;
+        }
+      }
+
+      const inFollowUp = now < state.wakeFollowUpUntil;
+      const anyWakeHint = hasAnyWakeHint(cleanPhrase, alts);
+      if (!inFollowUp && !anyWakeHint) {
+        return;
+      }
+      state.lastCommittedKey = key;
+      state.lastCommittedAt = now;
+      const allowMutations = Boolean(isFinalCommit && !wasSplitJoin);
       if (inFollowUp) {
         state.wakeFollowUpUntil = 0;
-        executeVoiceCommand(cleanPhrase, false, alts);
+        executeVoiceCommand(cleanPhrase, false, alts, { allowMutations });
       } else {
-        executeVoiceCommand(cleanPhrase, true, alts);
+        executeVoiceCommand(cleanPhrase, true, alts, { allowMutations });
       }
     }
 
-    function flushPendingInterim() {
+    function flushPendingInterim(isFromEnd) {
       clearInterimTimer();
       const now = Date.now();
       const combined = buildPendingCombined(now);
-      const hadSplitFinal = Boolean(splitWakePrefix);
+      const hadOnlySplitFinal = Boolean(splitWakePrefix) && interimSlots.size === 0;
       splitWakePrefix = null;
       interimSlots.clear();
 
-      if (!combined.phrase && !bestWakeInterim) return;
-      const combinedHasWake = hasAnyWakeHint(combined.phrase, combined.alts);
-      const useFallback = !combinedHasWake && Boolean(bestWakeInterim);
-      const phrase = useFallback ? bestWakeInterim : combined.phrase;
-      const alts = useFallback ? bestWakeInterimAlts : combined.alts;
-      bestWakeInterim = "";
-      bestWakeInterimAlts = [];
-      commitUtterance(phrase, alts, hadSplitFinal && !useFallback);
+      if (!combined.phrase) return;
+      if (isCancelledPhrase(combined.phrase, combined.alts)) {
+        state.lastCancelledKey = combined.phrase.toLowerCase();
+        state.lastCancelledAt = now;
+        return;
+      }
+      // On recognition end/restart, never flush unfinalized non-read-only commands
+      if (isFromEnd && !hadOnlySplitFinal && !isStrictlyReadOnlyCommand(combined.phrase, combined.alts)) {
+        return;
+      }
+      commitUtterance(combined.phrase, combined.alts, hadOnlySplitFinal, Boolean(combined.wasSplit));
     }
 
     rec.onresult = (event) => {
+      if (state.recognition !== rec || state.recognitionGen !== myGen) return;
       if (state.mode === "speaking") return;
+      if (!event.results || event.results.length === 0) {
+        clearBufferedUtterance();
+        return;
+      }
       const now = Date.now();
       for (let i = event.resultIndex; i < event.results.length; i++) {
         const res = event.results[i];
         const inFollowUp = now < state.wakeFollowUpUntil;
         const alts = collectAlternatives(res);
         const bestPhrase = pickBestAlternative(res, !inFollowUp);
-        if (!bestPhrase) continue;
+        if (!bestPhrase) {
+          interimSlots.delete(i);
+          continue;
+        }
+
+        // Cancellation anywhere in the current revision immediately invalidates all buffered candidates
+        if (isCancelledPhrase(bestPhrase, alts)) {
+          const prevCombined = buildPendingCombined(now);
+          state.lastCancelledKey = (prevCombined.phrase || bestPhrase).toLowerCase();
+          state.lastCancelledAt = now;
+          clearBufferedUtterance();
+          continue;
+        }
+
         const segHasWake = hasAnyWakeHint(bestPhrase, alts);
+        const segIsMutating = isMutatingPhrase(bestPhrase, alts);
 
         if (res.isFinal) {
           interimSlots.delete(i);
           const canJoinSplit =
             splitWakePrefix &&
             now - splitWakePrefix.at <= SPLIT_JOIN_WINDOW_MS &&
-            !segHasWake;
+            !segHasWake &&
+            !segIsMutating;
 
           if (canJoinSplit) {
             const joined = combineSegments([splitWakePrefix, { phrase: bestPhrase, alts }]);
-            clearInterimTimer();
-            splitWakePrefix = null;
-            interimSlots.clear();
-            bestWakeInterim = "";
-            bestWakeInterimAlts = [];
-            commitUtterance(joined.phrase, joined.alts, true);
+            clearBufferedUtterance();
+            if (joined.phrase) commitUtterance(joined.phrase, joined.alts, true, true);
           } else {
-            // If a new wake phrase arrived while an older incomplete wake prefix was buffered, don't merge them
+            // Never join a non-wake mutating fragment onto a prior read-only wake prefix; invalidate stale prefix
             if (splitWakePrefix) {
               const prev = splitWakePrefix;
               splitWakePrefix = null;
-              if (prev.phrase.toLowerCase() !== bestPhrase.toLowerCase()) {
+              if (!segIsMutating && prev.phrase.toLowerCase() !== bestPhrase.toLowerCase()) {
                 commitUtterance(prev.phrase, prev.alts, true);
               }
             }
-            if (!inFollowUp && segHasWake && INCOMPLETE_WAKE_CMD_RE.test(bestPhrase)) {
+            if (
+              !inFollowUp &&
+              segHasWake &&
+              !segIsMutating &&
+              INCOMPLETE_WAKE_CMD_RE.test(bestPhrase)
+            ) {
               splitWakePrefix = { phrase: bestPhrase, alts, at: now };
-              bestWakeInterim = bestPhrase;
-              bestWakeInterimAlts = alts;
               clearInterimTimer();
-              state.interimCommitTimer = setTimeout(flushPendingInterim, 1100);
+              state.interimCommitTimer = setTimeout(() => flushPendingInterim(false), 1100);
             } else {
-              clearInterimTimer();
-              interimSlots.clear();
-              bestWakeInterim = "";
-              bestWakeInterimAlts = [];
+              clearBufferedUtterance();
               commitUtterance(bestPhrase, alts, true);
             }
           }
         } else {
+          // If a non-wake mutating fragment arrives after a prior wake prefix/slot, invalidate the buffer so they never combine
+          if (!segHasWake && segIsMutating && (splitWakePrefix || interimSlots.size > 0)) {
+            clearBufferedUtterance();
+            continue;
+          }
           // If this interim starts a fresh wake phrase, drop unrelated prior slots and stale split prefixes
           if (segHasWake) {
             for (const k of Array.from(interimSlots.keys())) {
@@ -1038,20 +1180,17 @@
               if (now - slot.at > SPLIT_JOIN_WINDOW_MS) interimSlots.delete(k);
             }
           }
+          // In-place revision of slot i always replaces any stale hypothesis (never resurrected by a fallback)
           interimSlots.set(i, { phrase: bestPhrase, alts, at: now });
-          const combined = buildPendingCombined(now);
-          if (hasAnyWakeHint(combined.phrase, combined.alts)) {
-            bestWakeInterim = combined.phrase;
-            bestWakeInterimAlts = combined.alts;
-          }
           clearInterimTimer();
-          state.interimCommitTimer = setTimeout(flushPendingInterim, 1100);
+          state.interimCommitTimer = setTimeout(() => flushPendingInterim(false), 1100);
         }
       }
     };
 
     rec.onerror = (event) => {
-      clearInterimTimer();
+      if (state.recognition !== rec || state.recognitionGen !== myGen) return;
+      clearBufferedUtterance();
       if (event.error === "not-allowed" || event.error === "service-not-allowed") {
         state.wakeWordActive = false;
         setMode("error", "Mic Permission Denied", "", "Allow microphone access for Hands-Free mode.");
@@ -1059,7 +1198,15 @@
     };
 
     rec.onend = () => {
-      flushPendingInterim();
+      if (state.recognition !== rec || state.recognitionGen !== myGen) return;
+      rec.onresult = null;
+      rec.onerror = null;
+      rec.onend = null;
+      if (state.wakeWordActive && state.mode !== "speaking") {
+        flushPendingInterim(true);
+      } else {
+        clearBufferedUtterance();
+      }
       state.recognition = null;
       if (state.wakeWordActive) {
         state.restartTimer = setTimeout(() => {
