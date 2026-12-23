@@ -6,7 +6,7 @@
   <title>OmniSpace Room Kiosk</title>
   <link rel="manifest" href="/manifest.json" />
   <meta name="theme-color" content="#0ea5e9" />
-  <link rel="stylesheet" href="/static/styles.css?v=14" />
+  <link rel="stylesheet" href="/static/styles.css?v=1dd4bf3ba02b" />
   <style>
     body { background:#020617; color:#f8fafc; margin:0; font-family:system-ui,-apple-system,sans-serif; }
     .kiosk-wrap { max-width:920px; margin:0 auto; padding:20px; }
@@ -29,8 +29,9 @@
         <strong style="font-size:1.1rem">OmniSpace Room Kiosk</strong>
         <span id="kioskVerticalBadge" class="badge OCCUPIED" style="margin-left:8px">Loading...</span>
       </div>
-      <div style="display:flex;gap:8px;align-items:center">
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
         <span id="kioskNetBadge" class="badge AVAILABLE">Online • Live SSE</span>
+        <span id="kioskLastSyncedBadge" class="badge" style="background:#0f172a;border:1px solid #334155;color:#cbd5e1">Last synced: --</span>
         <span id="kioskQueueBadge" class="badge WARNING">Queued: 0</span>
         <a href="/" class="btn" style="text-decoration:none;padding:5px 10px;font-size:0.78rem">Main Console</a>
       </div>
@@ -72,7 +73,7 @@
       <div id="kioskQueueList" class="muted" style="margin-top:10px;font-size:0.84rem">No pending offline actions.</div>
     </div>
   </div>
-  <script src="/static/kiosk.js?v=1"></script>
-  <script src="/static/voice_assistant.js?v=20261216"></script>
+  <script src="/static/kiosk.js?v=1dd4bf3ba02b"></script>
+  <script src="/static/voice_assistant.js?v=1dd4bf3ba02b"></script>
 </body>
 </html>

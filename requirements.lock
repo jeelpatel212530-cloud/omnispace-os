@@ -1,0 +1,16 @@
+# OmniSpace Pinned Runtime Lockfile (Step 5: CI Static & Supply-Chain Gate)
+# Regenerate with hashes in CI/Docker via:
+#   pip-compile --generate-hashes --output-file=requirements.lock requirements.txt
+# or:
+#   uv pip compile --generate-hashes requirements.txt -o requirements.lock
+
+alembic==1.14.0
+cryptography==44.0.1
+fastapi==0.115.8
+psycopg==3.2.4
+psycopg-binary==3.2.4
+psycopg-pool==3.2.6
+pydantic==2.10.6
+PyYAML==6.0.2
+redis==5.2.1
+uvicorn==0.34.0

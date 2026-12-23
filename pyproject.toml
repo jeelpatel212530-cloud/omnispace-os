@@ -1,0 +1,50 @@
+[project]
+name = "omnispace"
+version = "1.1.0"
+description = "OmniSpace Institutional Operating System (SaaS, BYOC & Air-Gapped On-Premise)"
+requires-python = ">=3.11"
+
+[tool.ruff]
+target-version = "py311"
+line-length = 120
+exclude = [
+    ".venv",
+    ".git",
+    "__pycache__",
+    "data",
+    "deploy",
+    "frontend",
+]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B", "S"]
+ignore = [
+    "E501",  # line length handled pragmatically in domain engines
+    "B008",  # FastAPI Depends()/Query() defaults in function signatures
+    "S101",  # assert allowed in tests
+    "S104",  # 0.0.0.0 bind required inside Docker containers
+    "S310",  # urllib.request audited by SSRF / air-gap guards
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S105", "S106", "S108"]
+
+[tool.mypy]
+python_version = "3.11"
+ignore_missing_imports = true
+warn_unused_ignores = true
+warn_redundant_casts = true
+no_implicit_optional = false
+check_untyped_defs = false
+exclude = [
+    "^\\.venv/",
+    "^tests/",
+]
+
+[tool.bandit]
+exclude_dirs = [".venv", "tests", "frontend", "data"]
+skips = ["B101", "B104", "B310"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

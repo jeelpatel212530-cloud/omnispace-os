@@ -1985,7 +1985,7 @@ class SpatialAIEngine:
         }
 
     def _call_local_tier3_spatial_llm(self, prompt: str, blueprint_b64: Optional[str] = None) -> tuple[Optional[Dict[str, Any]], Optional[str]]:
-        """Route to local Tier 3 vLLM / Ollama OpenAI-compatible endpoint if configured."""
+        """Route to local Tier 3 vLLM / Ollama OpenAI-compatible endpoint via SpatialGPUAdapter (timeout + concurrency + circuit breaker)."""
         if not self.local_llm_url:
             return None, "LOCAL_SPATIAL_LLM_URL not configured"
         endpoint = self.local_llm_url.rstrip("/")
@@ -2005,6 +2005,22 @@ class SpatialAIEngine:
                 {"role": "user", "content": content_parts},
             ],
         }
+        adapter = getattr(self, "gpu_adapter", None)
+        if adapter is not None:
+            data, err = adapter.invoke(body, override_url=endpoint)
+            if err or not isinstance(data, dict):
+                return None, f"Local Tier 3 GPU adapter degraded: {err or 'empty_response'}"
+            try:
+                raw_text = data["choices"][0]["message"]["content"]
+                match = re.search(r"\{[\s\S]*\}", raw_text)
+                if match:
+                    parsed = json.loads(match.group(0))
+                    if "building" in parsed and "rooms" in parsed:
+                        return parsed, None
+                return None, "Local Tier 3 response missing required JSON schema"
+            except Exception as exc:
+                return None, f"Local Tier 3 response parse failed: {type(exc).__name__}"
+
         req = urllib.request.Request(
             endpoint,
             data=json.dumps(body).encode("utf-8"),

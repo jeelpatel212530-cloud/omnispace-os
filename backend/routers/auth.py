@@ -1,0 +1,359 @@
+"""Authentication, RBAC, Persistent Role-Switch & Scoped Kiosk Device Tokens APIRouter (Steps 1, 4 & 5)."""
+
+from __future__ import annotations
+
+import secrets
+import urllib.parse
+from typing import Any, Dict, List, Optional
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.responses import JSONResponse, RedirectResponse
+from pydantic import BaseModel
+
+from backend.auth import REFRESH_COOKIE_NAME, SESSION_COOKIE_NAME, STATE_COOKIE_NAME
+from backend.core import PermissionDeniedError
+from backend.deps import (
+    auth_manager,
+    persistence,
+    rbac,
+    require_mutation_auth,
+    store,
+    _current_session,
+    _handle_err,
+    _resolve_actor,
+)
+
+router = APIRouter(dependencies=[Depends(require_mutation_auth)])
+
+
+class UserRoleUpdateReq(BaseModel):
+    role: str
+    tenant_id: Optional[str] = None
+
+
+class RoleVisibilityReq(BaseModel):
+    show_role_publicly: bool
+
+
+class RoleSwitchToggleReq(BaseModel):
+    enabled: bool
+
+
+class RefreshTokenReq(BaseModel):
+    refresh_token: Optional[str] = None
+
+
+class RevokeTokenReq(BaseModel):
+    token: Optional[str] = None
+    reason: str = "manual_revoke"
+
+
+class GuestTokenReq(BaseModel):
+    tenant_id: str
+    role: str
+    room_scope: List[str]
+    ttl_minutes: int = 120
+    label: str = "Visiting Faculty"
+
+
+class KioskDeviceTokenReq(BaseModel):
+    tenant_id: str
+    role: str = "CENTRAL_ADMIN"
+    space_id: str
+    zone_id: str = ""
+    label: str = "Room Kiosk"
+    ttl_days: int = 90
+
+
+@router.get("/api/auth/status")
+@router.get("/api/v1/auth/status")
+def auth_status(request: Request) -> Dict[str, Any]:
+    return auth_manager.status_summary(str(request.base_url))
+
+
+@router.get("/api/auth/login")
+@router.get("/api/v1/auth/login")
+def auth_login(request: Request) -> RedirectResponse:
+    if not auth_manager.is_configured():
+        return RedirectResponse(url="/?auth_error=Google+OAuth+is+not+configured+yet", status_code=302)
+    state = secrets.token_urlsafe(24)
+    redirect_uri = auth_manager.resolve_redirect_uri(str(request.base_url))
+    login_url = auth_manager.build_login_url(state=state, redirect_uri=redirect_uri)
+    resp = RedirectResponse(url=login_url, status_code=302)
+    is_https = redirect_uri.startswith("https://")
+    resp.set_cookie(
+        key=STATE_COOKIE_NAME,
+        value=state,
+        max_age=600,
+        path="/",
+        httponly=True,
+        samesite="lax",
+        secure=is_https,
+    )
+    return resp
+
+
+@router.get("/api/auth/callback")
+@router.get("/api/v1/auth/callback")
+def auth_callback(
+    request: Request,
+    code: Optional[str] = Query(None),
+    state: Optional[str] = Query(None),
+    error: Optional[str] = Query(None),
+) -> RedirectResponse:
+    if error:
+        return RedirectResponse(url=f"/?auth_error={urllib.parse.quote(error)}", status_code=302)
+    expected_state = request.cookies.get(STATE_COOKIE_NAME)
+    if not code or not state or not expected_state or not secrets.compare_digest(state, expected_state):
+        return RedirectResponse(url="/?auth_error=Invalid+OAuth+state+or+missing+code", status_code=302)
+    redirect_uri = auth_manager.resolve_redirect_uri(str(request.base_url))
+    try:
+        profile = auth_manager.exchange_code_for_profile(code=code, redirect_uri=redirect_uri)
+        user = auth_manager.upsert_login_user(profile)
+        jwt_token = auth_manager.issue_session_token(user)
+        refresh_token = auth_manager.issue_refresh_token(user)
+        store.emit_event(user["tenant_id"], "USER_SSO_LOGIN", {"role": user["role"], "provider": "google_oidc"})
+        resp = RedirectResponse(url="/?auth=success", status_code=302)
+        is_https = redirect_uri.startswith("https://")
+        resp.set_cookie(
+            key=SESSION_COOKIE_NAME,
+            value=jwt_token,
+            max_age=86400 * 7,
+            path="/",
+            httponly=True,
+            samesite="lax",
+            secure=is_https,
+        )
+        resp.set_cookie(
+            key=REFRESH_COOKIE_NAME,
+            value=refresh_token,
+            max_age=86400 * 30,
+            path="/api/auth",
+            httponly=True,
+            samesite="lax",
+            secure=is_https,
+        )
+        resp.delete_cookie(STATE_COOKIE_NAME, path="/")
+        return resp
+    except Exception as exc:
+        return RedirectResponse(url=f"/?auth_error={urllib.parse.quote(str(exc)[:180])}", status_code=302)
+
+
+@router.get("/api/auth/me")
+@router.get("/api/v1/auth/me")
+def auth_me(request: Request) -> Dict[str, Any]:
+    session = _current_session(request)
+    return {
+        "authenticated": session is not None,
+        "user": session,
+        "auth_configured": auth_manager.is_configured(),
+        "require_auth": auth_manager.require_auth,
+        "role_switch": auth_manager.get_role_switch_policy(session),
+    }
+
+
+@router.patch("/api/auth/me/role-switch")
+@router.patch("/api/v1/auth/me/role-switch")
+def auth_toggle_role_switch(req: RoleSwitchToggleReq, request: Request) -> Dict[str, Any]:
+    session = _current_session(request)
+    if not session:
+        raise HTTPException(status_code=401, detail="Sign in required to toggle Master Role-Switch mode.")
+    try:
+        policy = auth_manager.set_role_switch_enabled(session, req.enabled)
+        store.emit_event(
+            session.get("tenant_id", "horizon-univ"),
+            "MASTER_ROLE_SWITCH_TOGGLED",
+            {"verified_role": session.get("role"), "enabled": policy["enabled"]},
+        )
+        return {"role_switch": policy}
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@router.patch("/api/auth/me/visibility")
+@router.patch("/api/v1/auth/me/visibility")
+def auth_update_my_visibility(req: RoleVisibilityReq, request: Request) -> Dict[str, Any]:
+    session = _current_session(request)
+    if not session:
+        raise HTTPException(status_code=401, detail="Sign in required to update role visibility.")
+    updated = persistence.update_user_visibility(session["email"], req.show_role_publicly)
+    if not updated:
+        raise HTTPException(status_code=404, detail="User record not found.")
+    return {"user": updated}
+
+
+@router.get("/api/auth/directory")
+@router.get("/api/v1/auth/directory")
+def auth_org_directory(request: Request, tenant_id: str = Query("horizon-univ")) -> Dict[str, Any]:
+    try:
+        session = _current_session(request)
+        can_cross_tenant = bool(
+            session
+            and (
+                session.get("role") == "CENTRAL_ADMIN"
+                or (
+                    session.get("role") in ("MASTER_OWNER", "MASTER_ADMIN")
+                    and auth_manager.is_role_switch_enabled(session.get("email", ""))
+                )
+            )
+        )
+        if session and not can_cross_tenant:
+            tenant_id = session.get("tenant_id", tenant_id)
+        store._assert_tenant(tenant_id)
+        return {
+            "tenant_id": tenant_id,
+            "members": auth_manager.get_org_directory(tenant_id, viewer_session=session),
+        }
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@router.post("/api/auth/logout")
+@router.post("/api/v1/auth/logout")
+def auth_logout(request: Request) -> JSONResponse:
+    auth_hdr = request.headers.get("authorization")
+    bearer = auth_hdr[7:].strip() if auth_hdr and auth_hdr.lower().startswith("bearer ") else None
+    revoked_access = auth_manager.revoke_jwt(bearer or request.cookies.get(SESSION_COOKIE_NAME), reason="logout")
+    revoked_refresh = auth_manager.revoke_jwt(request.cookies.get(REFRESH_COOKIE_NAME), reason="logout")
+    resp = JSONResponse({
+        "status": "logged_out",
+        "revoked_access_token": revoked_access,
+        "revoked_refresh_token": revoked_refresh,
+    })
+    resp.delete_cookie(SESSION_COOKIE_NAME, path="/")
+    resp.delete_cookie(REFRESH_COOKIE_NAME, path="/api/auth")
+    return resp
+
+
+@router.post("/api/auth/refresh")
+@router.post("/api/v1/auth/refresh")
+def auth_refresh_session(request: Request, req: Optional[RefreshTokenReq] = None) -> JSONResponse:
+    token = (req.refresh_token if req else None) or request.cookies.get(REFRESH_COOKIE_NAME)
+    if not token:
+        raise HTTPException(status_code=401, detail="Missing refresh token.")
+    try:
+        rotated = auth_manager.refresh_session(token)
+        is_https = (
+            request.url.scheme == "https"
+            or request.headers.get("x-forwarded-proto", "").lower() == "https"
+        )
+        resp = JSONResponse({
+            "status": "refreshed",
+            "access_token": rotated["access_token"],
+            "refresh_token": rotated["refresh_token"],
+            "user": rotated["user"],
+        })
+        resp.set_cookie(
+            key=SESSION_COOKIE_NAME,
+            value=rotated["access_token"],
+            max_age=86400 * 7,
+            path="/",
+            httponly=True,
+            samesite="lax",
+            secure=is_https,
+        )
+        resp.set_cookie(
+            key=REFRESH_COOKIE_NAME,
+            value=rotated["refresh_token"],
+            max_age=86400 * 30,
+            path="/api/auth",
+            httponly=True,
+            samesite="lax",
+            secure=is_https,
+        )
+        return resp
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@router.post("/api/auth/revoke")
+@router.post("/api/v1/auth/revoke")
+def auth_revoke_token(request: Request, req: Optional[RevokeTokenReq] = None) -> Dict[str, Any]:
+    auth_hdr = request.headers.get("authorization")
+    bearer = auth_hdr[7:].strip() if auth_hdr and auth_hdr.lower().startswith("bearer ") else None
+    target = (req.token if req else None) or bearer or request.cookies.get(SESSION_COOKIE_NAME)
+    revoked = auth_manager.revoke_jwt(target, reason=(req.reason if req else "manual_revoke"))
+    return {"revoked": revoked}
+
+
+@router.get("/api/auth/users")
+@router.get("/api/v1/auth/users")
+def auth_list_users(request: Request) -> Dict[str, Any]:
+    session = _current_session(request)
+    if not session or session.get("role") != "CENTRAL_ADMIN":
+        raise HTTPException(status_code=403, detail="CENTRAL_ADMIN session required to view users.")
+    return {"users": persistence.list_users()}
+
+
+@router.patch("/api/auth/users/{email}")
+@router.patch("/api/v1/auth/users/{email}")
+def auth_update_user_role(email: str, req: UserRoleUpdateReq, request: Request) -> Dict[str, Any]:
+    session = _current_session(request)
+    if not session or session.get("role") != "CENTRAL_ADMIN":
+        raise HTTPException(status_code=403, detail="CENTRAL_ADMIN session required to update roles.")
+    try:
+        if req.tenant_id:
+            store._assert_tenant(req.tenant_id)
+        updated = auth_manager.update_user_role(email, req.role, req.tenant_id)
+        return {"user": updated}
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@router.post("/api/v1/auth/guest-tokens")
+def create_guest_token(req: GuestTokenReq, request: Request) -> Dict[str, Any]:
+    try:
+        tenant_id, role = _resolve_actor(request, req.tenant_id, req.role)
+        return rbac.issue_guest_token(tenant_id, role, req.room_scope, req.ttl_minutes, req.label)
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@router.post("/api/v1/auth/kiosk-tokens")
+def issue_kiosk_token(req: KioskDeviceTokenReq, request: Request) -> Dict[str, Any]:
+    try:
+        tenant_id, role = _resolve_actor(request, req.tenant_id, req.role)
+        if role not in ("CENTRAL_ADMIN", "FACILITY_MANAGER", "PLATFORM_ADMIN", "ON_PREM_ADMIN", "MASTER_OWNER"):
+            raise PermissionDeniedError(f"Role '{role}' cannot issue kiosk device tokens.")
+        sp = store.get_by_tenant(store.spaces, tenant_id, req.space_id)
+        return auth_manager.issue_kiosk_device_token(
+            tenant_id=tenant_id,
+            space_id=sp["space_id"],
+            zone_id=req.zone_id or sp.get("zone_id", ""),
+            label=req.label,
+            ttl_days=req.ttl_days,
+        )
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@router.get("/api/v1/auth/kiosk-tokens")
+def list_kiosk_tokens(
+    request: Request,
+    tenant_id: str = Query("horizon-univ"),
+    role: str = Query("CENTRAL_ADMIN"),
+) -> Dict[str, Any]:
+    try:
+        resolved_tenant, resolved_role = _resolve_actor(request, tenant_id, role)
+        if resolved_role not in ("CENTRAL_ADMIN", "FACILITY_MANAGER", "PLATFORM_ADMIN", "ON_PREM_ADMIN", "MASTER_OWNER"):
+            raise PermissionDeniedError(f"Role '{resolved_role}' cannot list kiosk device tokens.")
+        return {"tenant_id": resolved_tenant, "tokens": persistence.list_kiosk_tokens(resolved_tenant)}
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@router.delete("/api/v1/auth/kiosk-tokens/{token_id}")
+def revoke_kiosk_token(
+    token_id: str,
+    request: Request,
+    tenant_id: str = Query("horizon-univ"),
+    role: str = Query("CENTRAL_ADMIN"),
+) -> Dict[str, Any]:
+    try:
+        _, resolved_role = _resolve_actor(request, tenant_id, role)
+        if resolved_role not in ("CENTRAL_ADMIN", "FACILITY_MANAGER", "PLATFORM_ADMIN", "ON_PREM_ADMIN", "MASTER_OWNER"):
+            raise PermissionDeniedError(f"Role '{resolved_role}' cannot revoke kiosk device tokens.")
+        revoked = auth_manager.revoke_kiosk_device_token(token_id, reason="admin_revoked")
+        return {"token_id": token_id, "revoked": revoked}
+    except Exception as exc:
+        _handle_err(exc)

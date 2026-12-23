@@ -478,18 +478,19 @@ class TestVoiceAssistantAll3Tiers(unittest.TestCase):
         self.assertEqual(r_gem["transcript"], "Hey OmniSpace, campus status")
 
     def test_10_frontend_voice_ui_and_assets_present(self) -> None:
+        asset_v = json.loads((ROOT / "frontend" / "version.json").read_text(encoding="utf-8"))["version"]
         idx = (ROOT / "frontend" / "index.html").read_text(encoding="utf-8")
         self.assertIn('id="voiceTopbarBtn"', idx)
         self.assertIn('id="voiceWakeToggleBtn"', idx)
         self.assertIn('id="voiceConfigCard"', idx)
         self.assertIn('id="voiceHudOverlay"', idx)
-        self.assertIn('/static/voice_assistant.js?v=20261216', idx)
+        self.assertIn(f'/static/voice_assistant.js?v={asset_v}', idx)
 
         kiosk = (ROOT / "frontend" / "kiosk.html").read_text(encoding="utf-8")
-        self.assertIn('/static/voice_assistant.js?v=20261216', kiosk)
+        self.assertIn(f'/static/voice_assistant.js?v={asset_v}', kiosk)
 
         sw = (ROOT / "frontend" / "sw.js").read_text(encoding="utf-8")
-        self.assertIn('/static/voice_assistant.js?v=20261216', sw)
+        self.assertIn(f'/static/voice_assistant.js?v={asset_v}', sw)
 
         js_text = (ROOT / "frontend" / "voice_assistant.js").read_text(encoding="utf-8")
         self.assertIn("omnispaceVoice", js_text)

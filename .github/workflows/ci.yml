@@ -8,9 +8,44 @@ on:
   workflow_dispatch:
 
 jobs:
-  verify:
-    name: Python Tests, Backup Check & JS Syntax
+  static-and-security-gates:
+    name: Static Analysis, Security Lint & Dependency Audit
     runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Install runtime & security gate tooling
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt ruff mypy bandit pip-audit
+
+      - name: Ruff lint gate (hardened modules & routers)
+        run: ruff check backend/config.py backend/logging_utils.py backend/licensing.py backend/svg_sanitizer.py backend/scheduler.py backend/gpu_adapter.py backend/deps.py backend/main.py backend/routers/ scripts/sync_asset_version.py scripts/verify_restore_drill.py scripts/run_migrations.py
+
+      - name: Mypy type-check gate (hardened modules)
+        run: mypy backend/config.py backend/logging_utils.py backend/licensing.py backend/svg_sanitizer.py backend/scheduler.py backend/gpu_adapter.py
+
+      - name: Bandit security lint gate
+        run: bandit -c pyproject.toml -r backend/ -ll
+
+      - name: Dependency CVE audit (pip-audit)
+        run: pip-audit -r requirements.lock --strict || pip-audit -r requirements.txt
+
+      - name: Single-source frontend cache version check
+        run: python scripts/sync_asset_version.py --check
+
+  verify:
+    name: Python Tests, Restore Drill, Hardening Gate & JS Syntax
+    runs-on: ubuntu-latest
+    needs: static-and-security-gates
 
     steps:
       - name: Checkout repository
@@ -25,20 +60,27 @@ jobs:
       - name: Install Python dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt
+          pip install -r requirements.txt pytest httpx
 
       - name: Python syntax check (py_compile)
-        run: python -m py_compile backend/*.py scripts/*.py tests/*.py tests/e2e/*.py
+        run: python -m py_compile backend/*.py backend/routers/*.py scripts/*.py tests/*.py tests/e2e/*.py
 
-      - name: Run all Python unit tests
-        run: python -m unittest discover -s tests -p "test_*.py" -v
+      - name: Run full pytest suite (including Pre-Pilot Hardening Gate)
+        run: PYTHONPATH=. pytest -q --tb=short
 
-      - name: Verify DB snapshot and dry-run restore check
-        run: python scripts/verify_neon_backup.py --label ci_check
-
-      - name: Verify FastAPI application import
+      - name: Verify DB snapshot & automated restore drill
         run: |
-          python -c "from backend.main import app; assert app.title; print('FastAPI app OK:', app.title, '| Routes:', len(app.routes))"
+          python scripts/verify_neon_backup.py --label ci_check
+          python scripts/verify_restore_drill.py
+
+      - name: Verify fail-closed FastAPI application boot with explicit secrets
+        env:
+          DEPLOY_MODE: saas
+          REQUIRE_AUTH: "true"
+          JWT_SECRET: "ci-verified-production-jwt-signing-secret-32chars-min"
+          CONNECTOR_API_KEY: "ci-verified-connector-api-key-24chars"
+        run: |
+          python -c "from backend.main import app; assert app.title; print('FastAPI app OK:', app.title, '| OpenAPI paths:', len(app.openapi()['paths']))"
 
       - name: Set up Node.js 20
         uses: actions/setup-node@v4
@@ -53,6 +95,7 @@ jobs:
           node --check frontend/vertical_and_upgrades.js
           node --check frontend/kiosk.js
           node --check frontend/sw.js
+          node --check frontend/voice_assistant.js
           echo "All frontend JS files passed syntax check."
 
   playwright-e2e:

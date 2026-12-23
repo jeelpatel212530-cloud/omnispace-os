@@ -1,0 +1,267 @@
+"""Health, Liveness/Readiness, Persistence, Ops & Notifications APIRouter (Steps 5 & 6)."""
+
+from __future__ import annotations
+
+import os
+from typing import Any, Dict, List, Optional
+
+from fastapi import APIRouter, Depends, Query, Request
+from pydantic import BaseModel
+
+from backend.core import PermissionDeniedError, TenantIsolationError
+from backend.deps import (
+    CORS_ALLOWED_ORIGINS,
+    auth_manager,
+    background_scheduler,
+    copilot_agent,
+    db_backup_verifier,
+    gpu_adapter,
+    license_verifier,
+    notification_dispatcher,
+    persistence,
+    rate_limiter,
+    require_mutation_auth,
+    settings,
+    store,
+    _handle_err,
+    _resolve_actor,
+)
+from backend.voice_assistant import VoiceRecognitionEngine
+
+router = APIRouter(dependencies=[Depends(require_mutation_auth)])
+
+
+class DBSnapshotReq(BaseModel):
+    role: str = "CENTRAL_ADMIN"
+    label: str = "manual"
+
+
+class DBVerifyRestoreReq(BaseModel):
+    role: str = "CENTRAL_ADMIN"
+    snapshot_id: Optional[str] = None
+
+
+class NotificationConfigUpdateReq(BaseModel):
+    tenant_id: str
+    role: str = "CENTRAL_ADMIN"
+    enabled: Optional[bool] = None
+    enabled_events: Optional[List[str]] = None
+    webhook: Optional[Dict[str, Any]] = None
+    email: Optional[Dict[str, Any]] = None
+    whatsapp: Optional[Dict[str, Any]] = None
+
+
+class NotificationTestReq(BaseModel):
+    tenant_id: str
+    role: str = "CENTRAL_ADMIN"
+    event_type: str = "TEST_NOTIFICATION"
+    title: str = "OmniSpace Stage 6 Test Alert"
+    message: str = "Verification ping from OmniSpace notification dispatcher."
+    severity: str = "INFO"
+
+
+@router.get("/health/live")
+@router.get("/api/v1/health/live")
+def health_live() -> Dict[str, Any]:
+    """Cheap zero-DB liveness probe for container orchestrators."""
+    return {"status": "alive", "deploy_mode": settings.deploy_mode}
+
+
+@router.get("/health/ready")
+@router.get("/api/v1/health/ready")
+def health_ready() -> Dict[str, Any]:
+    """
+    Dual-mode readiness probe reporting:
+    - Generic Postgres/SQLite ping latency
+    - Redis reachability
+    - Scheduler last-run timestamps for SLA / ghost-room / backup jobs
+    - GPU inference status (healthy / degraded / disabled_cpu_only — never fatal)
+    - Ed25519 license status
+    """
+    db_ping = persistence.ping()
+    gpu_status = gpu_adapter.health_status()
+    sched_status = background_scheduler.status()
+    ready = bool(db_ping["db_ok"]) and db_ping["redis"] != "unreachable"
+    return {
+        "status": "ready" if ready else "degraded",
+        "ready": ready,
+        "deploy_mode": settings.deploy_mode,
+        "database": db_ping,
+        "redis": db_ping["redis"],
+        "scheduler": sched_status,
+        "gpu": gpu_status,
+        "license": license_verifier.status(),
+    }
+
+
+@router.get("/api/health")
+@router.get("/api/v1/health")
+def health(request: Request) -> Dict[str, Any]:
+    return {
+        "status": "ok",
+        "app": "OmniSpace Unified 6-Phase Web App",
+        "deploy_mode": settings.deploy_mode,
+        "persistence": persistence.status(),
+        "auth": auth_manager.status_summary(str(request.base_url)),
+        "ai_copilot": copilot_agent.gemini_status(),
+        "gpu": gpu_adapter.health_status(),
+        "scheduler": background_scheduler.status(),
+        "license": license_verifier.status(),
+        "voice_assistant": {
+            "enabled": True,
+            "tiers_supported": ["SAAS", "BYOC", "ON_PREM"],
+            "wake_word_default": "hey omnispace",
+            "adapters": {
+                t: VoiceRecognitionEngine.describe_tier_voice_adapter(t)
+                for t in ("SAAS", "BYOC", "ON_PREM")
+            },
+        },
+        "connectors": {
+            "calendar_ics": True,
+            "qr_plaques_svg_png": True,
+            "wifi_snmp_collector": True,
+            "connector_key_required": bool(os.getenv("CONNECTOR_API_KEY", "").strip()),
+        },
+    }
+
+
+@router.get("/api/v1/persistence/status")
+def persistence_status() -> Dict[str, Any]:
+    return persistence.status()
+
+
+@router.post("/api/v1/persistence/reset")
+def persistence_reset() -> Dict[str, Any]:
+    persistence.reset_store(store)
+    return {"status": "reset_complete", "persistence": persistence.status()}
+
+
+@router.get("/api/v1/ops/security-status")
+def get_ops_security_status() -> Dict[str, Any]:
+    return {
+        "rate_limiting": {
+            "enabled": rate_limiter.enabled,
+            "default_rpm": rate_limiter.default_rpm,
+            "write_rpm": rate_limiter.write_rpm,
+            "auth_rpm": rate_limiter.auth_rpm,
+            "window_seconds": rate_limiter.window_seconds,
+        },
+        "cors_allowed_origins": CORS_ALLOWED_ORIGINS,
+        "security_headers": [
+            "Content-Security-Policy",
+            "X-Content-Type-Options",
+            "X-Frame-Options",
+            "Referrer-Policy",
+            "Permissions-Policy",
+            "Strict-Transport-Security",
+        ],
+        "jwt_refresh_and_revocation": True,
+        "rls_role_audit": persistence.verify_rls_role_safety(),
+        "license": license_verifier.status(),
+        "persistence": persistence.status(),
+    }
+
+
+@router.post("/api/v1/ops/db-snapshot")
+def create_ops_db_snapshot(req: DBSnapshotReq, request: Request) -> Dict[str, Any]:
+    try:
+        _, resolved_role = _resolve_actor(request, "horizon-univ", req.role)
+        return db_backup_verifier.create_snapshot(role=resolved_role, label=req.label)
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@router.post("/api/v1/ops/db-verify-restore")
+def verify_ops_db_restore(req: DBVerifyRestoreReq, request: Request) -> Dict[str, Any]:
+    try:
+        _, resolved_role = _resolve_actor(request, "horizon-univ", req.role)
+        return db_backup_verifier.verify_restore(role=resolved_role, snapshot_id=req.snapshot_id)
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@router.get("/api/v1/ops/db-snapshots")
+def list_ops_db_snapshots(request: Request, role: str = Query("CENTRAL_ADMIN")) -> Dict[str, Any]:
+    try:
+        _, resolved_role = _resolve_actor(request, "horizon-univ", role)
+        return db_backup_verifier.list_snapshots(role=resolved_role)
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@router.get("/api/v1/notifications/{target_tenant_id}/config")
+def get_tenant_notification_config(
+    target_tenant_id: str,
+    request: Request,
+    tenant_id: str = Query("horizon-univ"),
+    role: str = Query("CENTRAL_ADMIN"),
+) -> Dict[str, Any]:
+    try:
+        resolved_tenant, _ = _resolve_actor(request, tenant_id, role)
+        if resolved_tenant != target_tenant_id:
+            raise TenantIsolationError("Cross-tenant notification config read denied.")
+        return notification_dispatcher.get_config(target_tenant_id, mask_secrets=True)
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@router.put("/api/v1/notifications/{target_tenant_id}/config")
+def update_tenant_notification_config(
+    target_tenant_id: str, req: NotificationConfigUpdateReq, request: Request
+) -> Dict[str, Any]:
+    try:
+        resolved_tenant, resolved_role = _resolve_actor(request, req.tenant_id, req.role)
+        if resolved_tenant != target_tenant_id:
+            raise TenantIsolationError("Cross-tenant notification config update denied.")
+        return notification_dispatcher.update_config(
+            target_tenant_id,
+            resolved_role,
+            {
+                "enabled": req.enabled,
+                "enabled_events": req.enabled_events,
+                "webhook": req.webhook,
+                "email": req.email,
+                "whatsapp": req.whatsapp,
+            },
+        )
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@router.post("/api/v1/notifications/{target_tenant_id}/test")
+def test_tenant_notification(
+    target_tenant_id: str, req: NotificationTestReq, request: Request
+) -> Dict[str, Any]:
+    try:
+        resolved_tenant, resolved_role = _resolve_actor(request, req.tenant_id, req.role)
+        if resolved_tenant != target_tenant_id:
+            raise TenantIsolationError("Cross-tenant notification test denied.")
+        if resolved_role not in ("CENTRAL_ADMIN", "FACILITY_MANAGER", "PLATFORM_ADMIN", "ON_PREM_ADMIN"):
+            raise PermissionDeniedError(f"Role '{resolved_role}' cannot dispatch test notifications.")
+        return notification_dispatcher.dispatch(
+            target_tenant_id,
+            req.event_type,
+            req.title,
+            req.message,
+            data={"triggered_by_role": resolved_role, "test": True},
+            severity=req.severity,
+        )
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@router.get("/api/v1/notifications/{target_tenant_id}/log")
+def get_tenant_notification_log(
+    target_tenant_id: str,
+    request: Request,
+    tenant_id: str = Query("horizon-univ"),
+    role: str = Query("CENTRAL_ADMIN"),
+    limit: int = Query(30, ge=1, le=120),
+) -> Dict[str, Any]:
+    try:
+        resolved_tenant, _ = _resolve_actor(request, tenant_id, role)
+        if resolved_tenant != target_tenant_id:
+            raise TenantIsolationError("Cross-tenant notification log read denied.")
+        return notification_dispatcher.list_log(target_tenant_id, limit=limit)
+    except Exception as exc:
+        _handle_err(exc)

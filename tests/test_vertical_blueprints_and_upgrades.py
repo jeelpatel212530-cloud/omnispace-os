@@ -266,7 +266,15 @@ class TestVerticalBlueprintsAndPreStage6Upgrades(unittest.TestCase):
     def test_fastapi_routes_and_pwa_assets_registered(self) -> None:
         from backend.main import app, FRONTEND_DIR
 
-        paths = {getattr(r, "path", "") for r in app.routes}
+        paths = set(app.openapi().get("paths", {}).keys())
+        for r in app.routes:
+            if getattr(r, "path", ""):
+                paths.add(r.path)
+            orig = getattr(r, "original_router", None)
+            if orig is not None:
+                for sub in getattr(orig, "routes", []) or []:
+                    if getattr(sub, "path", ""):
+                        paths.add(sub.path)
         required_paths = {
             "/api/v1/vertical-blueprints",
             "/api/v1/org/{target_tenant_id}/vertical-profile",

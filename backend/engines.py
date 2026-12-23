@@ -329,9 +329,13 @@ class GridBuilderNormalizer:
         )
         all_rects = [s["rect"] for s in existing_spaces if isinstance(s.get("rect"), dict)] + [final_rect]
 
+        from backend.svg_sanitizer import sanitize_room_label, sanitize_svg_path_d
+
+        clean_code = sanitize_room_label(code, max_len=32).upper()
+        clean_name = sanitize_room_label(name, max_len=120)
         space_id = f"sp-{uuid.uuid4().hex[:6]}"
-        svg_path_id = f"svg-{code.lower().replace(' ', '-')}"
-        normalized_svg_path = normalize_svg_rect(final_rect, all_rects)
+        svg_path_id = f"svg-{re.sub(r'[^a-z0-9_-]+', '-', clean_code.lower()).strip('-')}"
+        normalized_svg_path = sanitize_svg_path_d(normalize_svg_rect(final_rect, all_rects))
 
         rec = {
             "space_id": space_id,
@@ -339,8 +343,8 @@ class GridBuilderNormalizer:
             "building_id": bldg["building_id"],
             "floor_id": flr["floor_id"],
             "zone_id": zone["zone_id"],
-            "code": code.upper(),
-            "name": name,
+            "code": clean_code,
+            "name": clean_name,
             "type": space_type,
             "capacity": int(capacity),
             "exam_grade": bool(exam_grade),

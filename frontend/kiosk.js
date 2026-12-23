@@ -184,6 +184,14 @@
       : "No active maintenance work orders.";
   }
 
+  function updateLastSyncedBadge(isoTimestamp) {
+    const el = $("kioskLastSyncedBadge");
+    if (!el) return;
+    const ts = isoTimestamp || new Date().toISOString();
+    el.dataset.lastSynced = ts;
+    el.textContent = `Last synced: ${ts.slice(11, 19)} UTC`;
+  }
+
   async function fetchStatus() {
     if (fetchInFlight) {
       fetchPending = true;
@@ -202,6 +210,7 @@
         latestAppliedFetchSeq = reqSeq;
         localStorage.setItem(CACHE_KEY, JSON.stringify(data));
         renderStatus(data);
+        updateLastSyncedBadge(new Date().toISOString());
       }
     } catch {
       const cached = localStorage.getItem(CACHE_KEY);
@@ -241,10 +250,16 @@
     if (!q.length) return;
     syncInFlight = true;
     const sentKeys = new Set(q.map((item) => item.idempotency_key));
+    const batchIdempotencyKey = q.length === 1
+      ? q[0].idempotency_key
+      : `batch-${q.map((item) => item.idempotency_key).join(",").slice(0, 96)}`;
     try {
       const res = await fetch(`/api/v1/kiosk/${encodeURIComponent(tenantId)}/${encodeURIComponent(spaceId)}/sync`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "Idempotency-Key": batchIdempotencyKey,
+        },
         body: JSON.stringify({ actions: q }),
       });
       if (!res.ok) throw new Error(`Sync failed (${res.status})`);
@@ -253,6 +268,7 @@
       emittedIds.forEach((eid) => rememberSyncKey(`evt:${eid}`));
       const remaining = loadQueue().filter((item) => !sentKeys.has(item.idempotency_key));
       saveQueue(remaining);
+      updateLastSyncedBadge(new Date().toISOString());
       showToast(`Synced ${out.processed_count} action(s) (${out.deduplicated_count} deduplicated).`);
       lastSelfSyncAt = Date.now();
       if (fetchTimer) {

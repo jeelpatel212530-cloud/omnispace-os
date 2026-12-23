@@ -3,13 +3,19 @@ services:
     name: omnispace-os
     runtime: docker
     plan: free
-    healthCheckPath: /api/health
+    healthCheckPath: /health/ready
     envVars:
+      - key: DEPLOY_MODE
+        value: saas
       - key: DEPLOYMENT_MODE
         value: SAAS
+      - key: REQUIRE_AUTH
+        value: "true"
       - key: AUTO_INIT_SQL
         value: "true"
       - key: DATABASE_URL
+        sync: false
+      - key: REDIS_URL
         sync: false
       - key: GEMINI_API_KEY
         sync: false
@@ -25,7 +31,17 @@ services:
         value: https://accounts.google.com
       - key: JWT_SECRET
         sync: false
+      - key: CONNECTOR_API_KEY
+        sync: false
+      - key: OMNISPACE_LICENSE_PUBLIC_KEY_PATH
+        value: /app/deploy/keys/omnispace_license_pub.pem
       - key: ADMIN_EMAILS
         sync: false
+      - key: DB_POOL_MIN_SIZE
+        value: "2"
+      - key: DB_POOL_MAX_SIZE
+        value: "12"
+      - key: DB_POOL_TIMEOUT_SECONDS
+        value: "10"
       - key: PORT
         value: "8000"

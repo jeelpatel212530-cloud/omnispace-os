@@ -421,10 +421,13 @@ class TestQARemediation8Items(unittest.TestCase):
         reconnected = asyncio.run(_collect_stream(sav_evt["id"]))
         self.assertNotIn(sav_evt["id"], "".join(reconnected))
 
+        import uuid
+
+        idem_key = f"kiosk-dedup-qa-{uuid.uuid4().hex[:8]}"
         sync_req = main_mod.KioskOfflineSyncReq(
             actions=[
                 {
-                    "idempotency_key": "kiosk-dedup-qa-001",
+                    "idempotency_key": idem_key,
                     "action_type": "QR_CHECK_IN",
                     "payload": {},
                     "client_timestamp": "2026-12-16T10:00:00+00:00",
@@ -442,10 +445,14 @@ class TestQARemediation8Items(unittest.TestCase):
     # 8. Hosted form & cache freshness: no-cache HTML/SW + versioned assets
     # ------------------------------------------------------------------
     def test_08_cache_headers_and_aws_form_fields_present(self) -> None:
+        import json
+
         idx_resp = main_mod.serve_index()
         self.assertIn("no-cache", idx_resp.headers.get("cache-control", "").lower())
         idx_html = (main_mod.FRONTEND_DIR / "index.html").read_text(encoding="utf-8")
-        self.assertIn("?v=20261216", idx_html)
+        version_meta = json.loads((main_mod.FRONTEND_DIR / "version.json").read_text(encoding="utf-8"))
+        asset_v = version_meta["version"]
+        self.assertIn(f"?v={asset_v}", idx_html)
         for field_name in (
             'id="ovAddStorageForm"',
             'name="bucket_or_container"',
@@ -460,7 +467,7 @@ class TestQARemediation8Items(unittest.TestCase):
         sw_resp = main_mod.serve_service_worker()
         self.assertIn("no-cache", sw_resp.headers.get("cache-control", "").lower())
         sw_js = (main_mod.FRONTEND_DIR / "sw.js").read_text(encoding="utf-8")
-        self.assertIn("omnispace-shell-v2", sw_js)
+        self.assertIn(f"omnispace-shell-{asset_v}", sw_js)
 
 
 if __name__ == "__main__":

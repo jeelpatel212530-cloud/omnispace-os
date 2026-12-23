@@ -834,6 +834,8 @@ class WiFiSNMPCollector:
     def verify_connector_key(self, provided_key: Optional[str]) -> None:
         expected = os.getenv("CONNECTOR_API_KEY", "").strip()
         if not expected:
+            if os.getenv("REQUIRE_AUTH", "").strip().lower() == "true":
+                raise PermissionDeniedError("CONNECTOR_API_KEY is required when REQUIRE_AUTH=true.")
             return
         if not provided_key or not hmac.compare_digest(provided_key.strip(), expected):
             raise PermissionDeniedError("Invalid or missing X-Connector-Key header.")

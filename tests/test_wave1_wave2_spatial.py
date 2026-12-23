@@ -827,7 +827,11 @@ class TestWave1Wave2Spatial(unittest.TestCase):
         self.assertEqual(by_type["WORK_ORDER_RESOLVED"]["space_id"], "sp-sh201")
 
         root = Path(__file__).resolve().parents[1]
-        main_py = (root / "backend" / "main.py").read_text(encoding="utf-8")
+        main_py = (
+            (root / "backend" / "main.py").read_text(encoding="utf-8")
+            + "\n"
+            + (root / "backend" / "routers" / "kiosks.py").read_text(encoding="utf-8")
+        )
         app_js = (root / "frontend" / "app.js").read_text(encoding="utf-8")
         vert_js = (root / "frontend" / "vertical_and_upgrades.js").read_text(encoding="utf-8")
         kiosk_js = (root / "frontend" / "kiosk.js").read_text(encoding="utf-8")
