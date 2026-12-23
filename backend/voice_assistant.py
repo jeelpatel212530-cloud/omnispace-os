@@ -498,7 +498,7 @@ class VoiceRecognitionEngine:
     # ------------------------------------------------------------------
     @staticmethod
     def _normalize_spoken_room_codes(text_lower: str) -> str:
-        """Normalize STT room-code artifacts (e.g. 's h two oh one' -> 'sh 201', 'l h two zero four' -> 'lh 204')."""
+        """Normalize STT room-code artifacts (e.g. 's h two oh one' -> 'sh 201', 'two hundred four' -> '204')."""
         s = text_lower
         # Collapse spaced single-letter room prefixes spoken by STT
         s = re.sub(r"\b(?:l|el|ell)\s+h\b", "lh", s)
@@ -506,6 +506,38 @@ class VoiceRecognitionEngine:
         s = re.sub(r"\bw\s+h\b", "wh", s)
         s = re.sub(r"\bc\s+r\b", "cr", s)
         s = re.sub(r"\bl\s+a\s+b\b", "lab", s)
+        # Convert spoken hundreds like "two hundred [and] four" -> "204", "one hundred eleven" -> "111"
+        hundreds_ones = {
+            "one": 1, "two": 2, "three": 3, "four": 4, "five": 5,
+            "six": 6, "seven": 7, "eight": 8, "nine": 9,
+        }
+        teens_words = {
+            "ten": 10, "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14,
+            "fifteen": 15, "sixteen": 16, "seventeen": 17, "eighteen": 18, "nineteen": 19,
+        }
+        tens_words = {
+            "twenty": 20, "thirty": 30, "forty": 40, "fifty": 50,
+            "sixty": 60, "seventy": 70, "eighty": 80, "ninety": 90,
+        }
+        h_alt = "|".join(hundreds_ones.keys())
+        teens_alt = "|".join(teens_words.keys())
+        tens_alt = "|".join(tens_words.keys())
+
+        def _replace_hundred(m: re.Match) -> str:
+            base = hundreds_ones[m.group(1)] * 100
+            if m.group(2):
+                base += teens_words[m.group(2)]
+            elif m.group(3):
+                base += tens_words[m.group(3)] + (hundreds_ones[m.group(4)] if m.group(4) else 0)
+            elif m.group(5):
+                base += hundreds_ones[m.group(5)]
+            return str(base)
+
+        s = re.sub(
+            rf"\b({h_alt})\s+hundred(?:(?:\s+and)?\s+(?:({teens_alt})|({tens_alt})(?:[\s-]+({h_alt}))?|({h_alt})))?\b",
+            _replace_hundred,
+            s,
+        )
         # Convert spoken 3-digit triples like "two zero four" / "two oh one" -> "204" / "201"
         digit_words = {
             "zero": "0", "oh": "0", "o": "0",
@@ -521,9 +553,11 @@ class VoiceRecognitionEngine:
             lambda m: digit_words[m.group(1)] + digit_words[m.group(2)] + digit_words[m.group(3)],
             s,
         )
+        # Collapse spaced digits right after a known prefix/room word (e.g. "lh 2 0 4" -> "lh 204")
+        s = re.sub(r"\b(lh|sh|lab|wet|srv|wh|cr|ap|room)\s+(\d)\s+(\d)\s+(\d)\b", r"\1 \2\3\4", s)
         return s
 
-    def _find_mentioned_space(self, tenant_id: str, text_lower: str) -> Optional[Dict[str, Any]]:
+    def _find_mentioned_space(self, tenant_id: str, text_lower: str, strict: bool = False) -> Optional[Dict[str, Any]]:
         spaces = self.store.get_enriched_spaces(tenant_id)
         normalized = self._normalize_spoken_room_codes(text_lower)
         # Match exact room code first with word boundaries (e.g. LH-204, SH-201, LAB-205)
@@ -537,8 +571,9 @@ class VoiceRecognitionEngine:
             if re.search(rf"\b{re.escape(sp['name'].lower())}\b", normalized):
                 return sp
 
-        # Build set of known room-code prefixes (e.g. lh, sh, lab, wet, srv, wh, cr)
-        known_prefixes = {
+        # Union tenant prefixes with standard campus room prefixes so cross-tenant conflicts (e.g. LH-101 vs AP-101) never collide
+        baseline_prefixes = {"lh", "sh", "lab", "wet", "srv", "wh", "cr", "ap", "sr", "mr", "rm", "tr", "aud", "lib"}
+        known_prefixes = baseline_prefixes | {
             m.group(1).lower()
             for sp in spaces
             for m in [re.match(r"^([a-zA-Z]+)[-\s]*\d+", sp["code"])]
@@ -552,9 +587,11 @@ class VoiceRecognitionEngine:
             ("classroom", "cr"),
             ("lab", "lab"),
         )
+        strict_allowed_prev = {"", "room", "space", "number", "no", "to", "into", "at", "for", "in", "hall"}
 
         # Fallback: unique 3-digit room number ONLY when no conflicting room prefix/type was spoken
-        # (e.g. "village 204" -> LH-204, but "LH-201" or "lecture hall 201" will NEVER match SH-201)
+        # (e.g. "village 204" -> LH-204 for read-only wayfinding, but "LH-201" or "lecture hall 201" will NEVER match SH-201;
+        #  strict=True for state-mutating check-in also rejects garbled non-code words like "village 204" / "have age 204")
         for m_num in re.finditer(r"(?<![a-z0-9])([a-z]{1,4}[-\s]*)?(\d{3})\b", normalized):
             spoken_prefix = re.sub(r"[-\s]+$", "", (m_num.group(1) or "")).strip()
             num = m_num.group(2)
@@ -567,8 +604,9 @@ class VoiceRecognitionEngine:
             # Reject if user explicitly spoke a different known room prefix (e.g. "lh-201" vs "sh-201")
             if spoken_prefix and spoken_prefix in known_prefixes and spoken_prefix != cand_prefix:
                 continue
-            # Reject if user spoke a conflicting room type phrase right before the number (e.g. "lecture hall 201")
-            before_num = normalized[:m_num.start(2)].strip()
+            # Reject if user spoke a conflicting room type phrase right before the number (e.g. "lecture hall [number] 201")
+            before_num_raw = normalized[:m_num.start(2)].strip()
+            before_num = re.sub(r"(?:\s+(?:room|number|no\.?|#))+$", "", before_num_raw).strip()
             conflict = False
             for phrase, expected_pref in type_keywords:
                 if before_num.endswith(phrase) and expected_pref != cand_prefix:
@@ -576,6 +614,12 @@ class VoiceRecognitionEngine:
                     break
             if conflict:
                 continue
+            # In strict mode (state-mutating check-in), reject stray/garbled words immediately before the number
+            if strict:
+                prev_word_m = re.search(r"([a-z]+)[\s-]*$", before_num_raw)
+                prev_word = prev_word_m.group(1) if prev_word_m else ""
+                if prev_word not in strict_allowed_prev:
+                    continue
             return cand
         return None
 
@@ -592,7 +636,11 @@ class VoiceRecognitionEngine:
 
     def _detect_ui_navigation(self, ql: str) -> Optional[Dict[str, Any]]:
         # Direct 3D twin command even if leading verb was clipped by STT
-        if re.search(r"\b(?:3[\s-]?d|three\s+d|free\s+d)\s+twin\b|\barchitectural\s+twin\b", ql):
+        if (
+            re.search(r"\b(?:3[\s-]?d|three\s+d|free\s+d)\s+(?:architectural\s+)?(?:twin|view|map|campus|model)\b", ql)
+            or re.search(r"\b(?:architectural|spatial|campus)\s+twin\b", ql)
+            or re.fullmatch(r"(?:open\s+|show\s+|go\s+to\s+|view\s+|launch\s+)?(?:the\s+)?(?:3[\s-]?d|three\s+d|free\s+d)[.!?]*", ql.strip())
+        ):
             return {"type": "switch_tab", "tab_id": "tab-spatial-stage5", "label": "3D Architectural Twin"}
         nav_triggers = ("open ", "go to ", "show ", "switch to ", "navigate to tab", "take me to ", "launch ", "view ", "load ")
         if not any(t in ql for t in nav_triggers):
@@ -715,13 +763,16 @@ class VoiceRecognitionEngine:
                 })
 
             # 3. Room Wayfinding & Directions
-            elif any(p in ql for p in ("direction", "where is", "how do i get to", "route to", "wayfinding to", "guide me to")):
+            elif any(p in ql for p in (
+                "direction", "where is", "how do i get to", "route to", "wayfinding to",
+                "guide me to", "navigate to", "take me to", "walk to", "locate ",
+            )):
                 self.rbac.check(self._ops_role(role), "read_spaces")
-                target = self._find_mentioned_space(tenant_id, ql)
+                target = self._find_mentioned_space(tenant_id, ql, strict=False)
                 named_target = self._extract_named_target(
                     ql,
                     (
-                        r"(?:directions?(?:\s+(?:to|for))?|route\s+to|wayfinding\s+to|guide\s+me\s+to|how\s+do\s+i\s+get\s+to|where\s+is)\s+(.+)",
+                        r"(?:directions?(?:\s+(?:to|for))?|route\s+to|wayfinding\s+to|guide\s+me\s+to|navigate\s+to|take\s+me\s+to|walk\s+to|locate|how\s+do\s+i\s+get\s+to|where\s+is)\s+(.+)",
                     ),
                 )
                 # Only fall back to the selected room when the user didn't name a different destination
@@ -739,16 +790,9 @@ class VoiceRecognitionEngine:
                 else:
                     response_text = "Please name a room code such as LH-204, SH-202, or LAB-205 for walking directions."
 
-            # 4. Direct Room Check-In / Claim (great for hands-free Kiosk)
-            elif (
-                re.search(r"\b(?:check[\s-]*in|check\s+into|checking\s+in|claim\s+room|claim\s+this|occupy)\b", ql)
-                or (
-                    source == "VOICE_KIOSK"
-                    and space_id_context
-                    and re.fullmatch(r"(?:check|checking|second|check\s+on|jack\s+in)[.!?]*", ql.strip())
-                )
-            ):
-                target = self._find_mentioned_space(tenant_id, ql)
+            # 4. Direct Room Check-In / Claim (strict explicit intent — never mutate on stray kiosk words like 'second' or 'check')
+            elif re.search(r"\b(?:check[\s-]*in|check\s+into|checking\s+in|claim\s+room|claim\s+this|occupy)\b", ql):
+                target = self._find_mentioned_space(tenant_id, ql, strict=True)
                 named_target = self._extract_named_target(
                     ql,
                     (

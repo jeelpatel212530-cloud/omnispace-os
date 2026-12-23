@@ -21,6 +21,7 @@
     knownRoomCodes: [],
     mode: "idle", // idle | wake | listening | processing | speaking | error
     wakeWordActive: false,
+    wakeFollowUpUntil: 0,
     recognition: null,
     mediaRecorder: null,
     recordedChunks: [],
@@ -138,6 +139,17 @@
     } catch (_) {}
   }
 
+  // ---- Client-Side Zero-PII Scrubber (mirrors backend SanitizedETLWorker) ----
+  function scrubPiiClient(text) {
+    let s = String(text || "");
+    s = s.replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, "[REDACTED_EMAIL]");
+    s = s.replace(/\b\d{4}[\s-]?\d{4}[\s-]?\d{4}\b/g, "[REDACTED_AADHAAR]");
+    s = s.replace(/\b[A-Z]{5}\d{4}[A-Z]\b/g, "[REDACTED_PAN]");
+    s = s.replace(/(?:\+91[\s-]?)?\b[6-9]\d{9}\b/g, "[REDACTED_PHONE]");
+    s = s.replace(/\b(?:\+?\d{1,3}[\s.-]?)?\(?\d{3}\)?[\s.-]\d{3}[\s.-]\d{4}\b/g, "[REDACTED_PHONE]");
+    return s;
+  }
+
   // ---- UI State & HUD Rendering ----
   function setMode(mode, statusText, transcriptText, responseText) {
     state.mode = mode;
@@ -194,10 +206,11 @@
       if (hudOrb) hudOrb.className = `voice-hud-orb voice-state-${mode}`;
       if (hudState) hudState.textContent = label;
       if (transcriptText !== undefined && hudTranscript) {
-        hudTranscript.textContent = transcriptText ? `"${transcriptText}"` : "";
+        const safeTranscript = scrubPiiClient(transcriptText).trim();
+        hudTranscript.textContent = safeTranscript ? `"${safeTranscript}"` : "";
       }
       if (responseText !== undefined && hudResponse) {
-        hudResponse.textContent = responseText || "";
+        hudResponse.textContent = responseText ? scrubPiiClient(responseText) : "";
       }
       if (mode === "idle" && !state.wakeWordActive) {
         state.hudTimer = setTimeout(() => {
@@ -475,7 +488,9 @@
 
       if (res.status === "WAKE_ACK") {
         playChime("wake");
-        setMode("listening", "Yes? Go ahead...", hudTranscriptText, res.response);
+        // Allow the next utterance in hands-free mode without repeating the wake phrase
+        state.wakeFollowUpUntil = Date.now() + 12000;
+        setMode("listening", "Yes? Go ahead...", hudTranscriptText, res.spoken_response || res.response);
         if (willSpeak) {
           speakText(res.spoken_response, res.speech_rate, hudTranscriptText);
         }
@@ -488,10 +503,11 @@
         playChime("done");
       }
 
+      const displayResponse = res.spoken_response || res.response;
       const simOut = document.getElementById("voiceSimOutput");
       if (simOut) {
         simOut.classList.remove("hidden");
-        simOut.textContent = `[${res.tier} | ${res.intent}] ${res.response}`;
+        simOut.textContent = `[${res.tier} | ${res.intent}] ${scrubPiiClient(displayResponse)}`;
       }
 
       // Execute UI Navigation Action if returned
@@ -523,7 +539,7 @@
           state.wakeWordActive ? "wake" : "idle",
           res.rbac_blocked ? "RBAC Blocked" : "Done",
           hudTranscriptText,
-          res.response
+          displayResponse
         );
       }
 
@@ -534,7 +550,7 @@
       const simOut = document.getElementById("voiceSimOutput");
       if (simOut) {
         simOut.classList.remove("hidden");
-        simOut.textContent = `Error: ${err.message}`;
+        simOut.textContent = `Error: ${scrubPiiClient(err.message)}`;
       }
       return null;
     }
@@ -685,7 +701,7 @@
   const WAKE_HINT_RE =
     /\b(?:omni[\s-]?spaces?|omny\s+spaces?|only\s+spaces?|how\s+many\s+spaces?|on\s+(?:my|the)\s+spaces?|all\s+my\s+spaces?|army\s+spaces?|harmony\s+spaces?|homey\s+spaces?|hominy\s+spaces?|mini\s+spaces?)\b/i;
   const ROOM_CODE_HINT_RE = /\b(?:lh|sh|lab|wet|srv|wh|cr|ap)[\s-]?\d{3}\b/i;
-  const KIOSK_CMD_HINT_RE = /\b(?:check[\s-]*in|checking|release|book|free|occupy|claim)\b/i;
+  const KIOSK_CMD_HINT_RE = /\b(?:check[\s-]*in|release|book|free|occupy|claim)\b/i;
   const WEB_CMD_HINT_RE =
     /\b(?:3[\s-]?d|three\s+d|twin|direction|campus\s+status|check[\s-]*in|ghost|building\s+view|vault)\b/i;
 
@@ -797,10 +813,16 @@
     rec.onresult = (event) => {
       for (let i = event.resultIndex; i < event.results.length; i++) {
         if (!event.results[i].isFinal) continue;
-        const bestPhrase = pickBestAlternative(event.results[i], true);
+        const inFollowUp = Date.now() < state.wakeFollowUpUntil;
+        const bestPhrase = pickBestAlternative(event.results[i], !inFollowUp);
         if (!bestPhrase) continue;
-        // Send with require_wake_word=true so only wake-word phrases trigger
-        executeVoiceCommand(bestPhrase, true);
+        if (inFollowUp) {
+          state.wakeFollowUpUntil = 0;
+          executeVoiceCommand(bestPhrase, false);
+        } else {
+          // Send with require_wake_word=true so only wake-word phrases trigger
+          executeVoiceCommand(bestPhrase, true);
+        }
       }
     };
 
@@ -858,6 +880,7 @@
       playChime("wake");
       startContinuousWakeWord();
     } else {
+      state.wakeFollowUpUntil = 0;
       stopBrowserRecognition();
       setMode("idle", "Voice Ready");
     }
@@ -988,7 +1011,10 @@
         e.preventDefault();
         const inp = document.getElementById("voiceSimInput");
         if (!inp || !inp.value.trim()) return;
-        await executeVoiceCommand(inp.value.trim(), false);
+        const raw = inp.value.trim();
+        // Immediately redact any PII from the visible simulator input (Zero-PII HUD)
+        inp.value = scrubPiiClient(raw);
+        await executeVoiceCommand(raw, false);
       });
     }
 

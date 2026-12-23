@@ -498,6 +498,12 @@ class TestVoiceAssistantAll3Tiers(unittest.TestCase):
         self.assertIn("LOCAL_PIPER", js_text)
         self.assertIn("hudTranscriptText", js_text)
         self.assertIn("maxAlternatives = 5", js_text)
+        # HUD privacy & hands-free follow-up window
+        self.assertIn("function scrubPiiClient", js_text)
+        self.assertIn("scrubPiiClient(transcriptText)", js_text)
+        self.assertIn("inp.value = scrubPiiClient(raw)", js_text)
+        self.assertIn("wakeFollowUpUntil", js_text)
+        self.assertIn("res.spoken_response || res.response", js_text)
 
     def test_11_spoken_distance_expansion_and_wake_phrase_aliases(self) -> None:
         # Wayfinding spoken response must spell out metres (never "~28m" which TTS reads as "28 minutes")
@@ -603,42 +609,49 @@ class TestVoiceAssistantAll3Tiers(unittest.TestCase):
         self.assertIsNone(r_unknown["ui_action"])
         self.assertIn("couldn't match", r_unknown["response"].lower())
 
-        # 4. Kiosk "second" / "check" mishearings check into the kiosk room; web "second" does not
-        for kiosk_phrase in ("second", "check"):
-            rk = main_mod.execute_voice_command(
+        # 4. Kiosk anti-false-check-in: stray words ('second', 'check', 'checking') must NEVER trigger ROOM_CHECK_IN
+        lh204_before = main_mod.store.space_live_state["sp-lh204"]["is_occupied"]
+        for stray_kiosk in ("second", "check", "checking", "check on", "jack in"):
+            rk_stray = main_mod.execute_voice_command(
                 "horizon-univ",
                 main_mod.VoiceCommandReq(
                     tenant_id="horizon-univ",
                     role="STANDARD_USER",
-                    transcript=kiosk_phrase,
+                    transcript=stray_kiosk,
                     source="VOICE_KIOSK",
                     space_id_context="sp-lh204",
                 ),
                 _fake_request(),
             )
-            self.assertEqual(rk["intent"], "ROOM_CHECK_IN")
-            self.assertTrue(rk["refresh_state"])
-            self.assertIn("LH-204", rk["response"])
+            self.assertNotEqual(rk_stray["intent"], "ROOM_CHECK_IN", f"Stray kiosk phrase must not check in: {stray_kiosk}")
+            self.assertEqual(main_mod.store.space_live_state["sp-lh204"]["is_occupied"], lh204_before)
 
-        rw = main_mod.execute_voice_command(
-            "horizon-univ",
-            main_mod.VoiceCommandReq(
-                tenant_id="horizon-univ",
-                role="STANDARD_USER",
-                transcript="second",
-                source="VOICE_WEB",
-                space_id_context="sp-lh204",
-            ),
-            _fake_request(),
-        )
-        self.assertNotEqual(rw["intent"], "ROOM_CHECK_IN")
+        # Explicit kiosk check-in DOES check in to the kiosk room
+        for explicit_kiosk in ("Check in", "check-in"):
+            rk_ok = main_mod.execute_voice_command(
+                "horizon-univ",
+                main_mod.VoiceCommandReq(
+                    tenant_id="horizon-univ",
+                    role="STANDARD_USER",
+                    transcript=explicit_kiosk,
+                    source="VOICE_KIOSK",
+                    space_id_context="sp-lh204",
+                ),
+                _fake_request(),
+            )
+            self.assertEqual(rk_ok["intent"], "ROOM_CHECK_IN")
+            self.assertTrue(rk_ok["refresh_state"])
+            self.assertIn("LH-204", rk_ok["response"])
 
-        # 5. Misheard check-in room must NOT silently mark selected room (SH-201) occupied
+        # 5. Misheard / garbled check-in room must NOT silently mark selected room (SH-201) or fuzzy-matched LH-204 occupied
+        main_mod.store.space_live_state["sp-lh204"]["is_occupied"] = False
         sh201_before = main_mod.store.space_live_state["sp-sh201"]["is_occupied"]
         for bad_checkin in (
             "Hey OmniSpace, check in to village 999",
             "Hey OmniSpace, check into elite 24",
             "Hey OmniSpace, check in elite 24",
+            "Hey OmniSpace, check in to have age 204",
+            "Hey OmniSpace, check in to village 204",
         ):
             r_bad = main_mod.execute_voice_command(
                 "horizon-univ",
@@ -655,12 +668,15 @@ class TestVoiceAssistantAll3Tiers(unittest.TestCase):
             self.assertFalse(r_bad["refresh_state"])
             self.assertIn("couldn't match", r_bad["response"].lower())
             self.assertEqual(main_mod.store.space_live_state["sp-sh201"]["is_occupied"], sh201_before)
+            self.assertFalse(main_mod.store.space_live_state["sp-lh204"]["is_occupied"])
 
-        # 6. Prefix conflict: LH-201 / Lecture Hall 201 must NEVER match SH-201 (and SH-204 must NEVER match LH-204)
+        # 6. Prefix & room-type conflicts: LH-201 / Lecture Hall [number] 201 must NEVER match SH-201; LH-101 must NEVER match AP-101
         for conflict_phrase in (
             "Hey OmniSpace, directions to LH-201",
             "Hey OmniSpace, directions to LH 201",
             "Hey OmniSpace, directions to Lecture Hall 201",
+            "Hey OmniSpace, directions to Lecture Hall number 201",
+            "Hey OmniSpace, directions to Lecture Hall room 201",
             "Hey OmniSpace, directions to SH-204",
             "Hey OmniSpace, directions to Seminar Hall 204",
         ):
@@ -677,6 +693,19 @@ class TestVoiceAssistantAll3Tiers(unittest.TestCase):
             self.assertEqual(r_conf["intent"], "WAYFINDING")
             self.assertIsNone(r_conf["ui_action"], f"Should not match a conflicting room for: {conflict_phrase}")
             self.assertIn("couldn't match", r_conf["response"].lower())
+
+        # Cross-tenant baseline prefix guard (LH-101 must not falsely match AP-101 in apex-coaching)
+        r_apex_conf = main_mod.execute_voice_command(
+            "apex-coaching",
+            main_mod.VoiceCommandReq(
+                tenant_id="apex-coaching",
+                role="CENTRAL_ADMIN",
+                transcript="Hey OmniSpace, directions to LH-101",
+            ),
+            _fake_request(),
+        )
+        self.assertEqual(r_apex_conf["intent"], "WAYFINDING")
+        self.assertIsNone(r_apex_conf["ui_action"])
 
         r_sh201_ok = main_mod.execute_voice_command(
             "horizon-univ",
@@ -725,6 +754,42 @@ class TestVoiceAssistantAll3Tiers(unittest.TestCase):
         )
         self.assertIsNone(r_lh201_spoken["ui_action"])
         self.assertIn("couldn't match", r_lh201_spoken["response"].lower())
+
+        # 8. Spoken hundreds, direct 3D variants, and expanded voice directions triggers
+        for hundreds_phrase in (
+            "Hey OmniSpace, directions to LH two hundred four",
+            "Hey OmniSpace, directions to two hundred and four",
+        ):
+            r_h = main_mod.execute_voice_command(
+                "horizon-univ",
+                main_mod.VoiceCommandReq(tenant_id="horizon-univ", role="CENTRAL_ADMIN", transcript=hundreds_phrase),
+                _fake_request(),
+            )
+            self.assertEqual(r_h["intent"], "WAYFINDING")
+            self.assertEqual(r_h["ui_action"]["room_code"], "LH-204")
+
+        for nav_3d in ("Hey OmniSpace, 3D", "Hey OmniSpace, 3D view", "Hey OmniSpace, spatial twin", "Hey OmniSpace, take me to 3D twin"):
+            r_3d = main_mod.execute_voice_command(
+                "horizon-univ",
+                main_mod.VoiceCommandReq(tenant_id="horizon-univ", role="CENTRAL_ADMIN", transcript=nav_3d),
+                _fake_request(),
+            )
+            self.assertEqual(r_3d["intent"], "UI_NAVIGATION", f"Expected UI_NAVIGATION for: {nav_3d}")
+            self.assertEqual(r_3d["ui_action"]["tab_id"], "tab-spatial-stage5")
+
+        for dir_phrase in (
+            "Hey OmniSpace, navigate to LH-204",
+            "Hey OmniSpace, take me to LH-204",
+            "Hey OmniSpace, walk to LH-204",
+            "Hey OmniSpace, locate LH-204",
+        ):
+            r_dir = main_mod.execute_voice_command(
+                "horizon-univ",
+                main_mod.VoiceCommandReq(tenant_id="horizon-univ", role="STANDARD_USER", transcript=dir_phrase),
+                _fake_request(),
+            )
+            self.assertEqual(r_dir["intent"], "WAYFINDING", f"Expected WAYFINDING for: {dir_phrase}")
+            self.assertEqual(r_dir["ui_action"]["room_code"], "LH-204")
 
 
 if __name__ == "__main__":
