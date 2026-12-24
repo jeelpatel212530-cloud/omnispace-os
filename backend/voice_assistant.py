@@ -687,8 +687,10 @@ class VoiceRecognitionEngine:
             or re.fullmatch(r"(?:open\s+|show\s+|go\s+to\s+|view\s+|launch\s+)?(?:the\s+)?(?:3[\s-]?d|three\s+d|free\s+d)[.!?]*", ql.strip())
         ):
             return {"type": "switch_tab", "tab_id": "tab-spatial-stage5", "label": "3D Architectural Twin"}
-        nav_triggers = ("open ", "go to ", "show ", "switch to ", "navigate to tab", "take me to ", "launch ", "view ", "load ")
-        if not any(t in ql for t in nav_triggers):
+        if not re.search(
+            r"(?<![\w-])(?:open|go\s+to|show|switch\s+to|navigate\s+to\s+tab|take\s+me\s+to|launch|view|load)\s+",
+            ql,
+        ):
             return None
         mapping = [
             (("3d", "3-d", "3 d", "three d", "free d", "architectural", "spatial", "stage 5"), "tab-spatial-stage5", "3D Architectural Twin"),
@@ -709,13 +711,33 @@ class VoiceRecognitionEngine:
         return None
 
     _NEGATION_RE = re.compile(
-        r"(?:\b(?:do\s+not|don['’ʼ`]?t|dont|did\s+not|didn['’ʼ`]?t|will\s+not|won['’ʼ`]?t|cannot|can['’ʼ`]?t|never\s*mind|never|stop|cancel|abort|undo|forget|scratch|disregard|hold\s+on|belay|skip\s+that|nope|nah)\b|(?:^|[.!?;]\s*)no\s*,\s*)",
+        r"(?:\b(?:do\s+not|don['’‘ʼ`′]?t|dont|did\s+not|didn['’‘ʼ`′]?t|will\s+not|won['’‘ʼ`′]?t|would\s+not|wouldn['’‘ʼ`′]?t|wouldnt|should\s+not|shouldn['’‘ʼ`′]?t|shouldnt|could\s+not|couldn['’‘ʼ`′]?t|couldnt|must\s+not|mustn['’‘ʼ`′]?t|mustnt|cannot|can['’‘ʼ`′]?t|cant|never\s*mind|never|stop|cancel|abort|undo|forget|scratch|disregard|hold\s+(?:on|off)|belay|skip(?:\s+that)?|avoid|wait|nope|nah)\b|\bnot\s+(?:to\s+)?(?:check|claim|occupy|release|book|throttle|assign|close|reopen|lock|unlock|reset|report|scan|run|do|that|this|now)\b|\bno\b(?!\s*-?\s*shows?\b|\.?\s*\d))",
+        re.IGNORECASE,
+    )
+    _STANDALONE_CANCEL_RE = re.compile(
+        r"^\s*(?:please\s+)?(?:cancel(?:\s+(?:that|it|this))?|abort(?:\s+(?:that|it|this))?|never\s*mind|stop(?:\s+(?:that|it|this))?|undo(?:\s+(?:that|it|this))?|forget(?:\s+(?:that|it|this))?|scratch(?:\s+(?:that|it|this))?|disregard(?:\s+(?:that|it|this))?|hold\s+(?:on|off)|belay(?:\s+that)?|skip(?:\s+that)?|wait|nope|nah|no|don['’‘ʼ`′]?t|do\s+not)[.!?,\s]*$",
         re.IGNORECASE,
     )
     _MUTATING_INTENT_RE = re.compile(
-        r"\b(?:check[\s-]*in|check\s+into|checking\s+in|claim\s+room|claim\s+this|occupy|release|book(?:\s+for)?|work\s+order|throttle|report|broken|fault|damaged|projector|ac|hoard|idle|overflow|underutilized|ghost\s+(?:room\s+)?scan|ghost\s+rooms?|no[\s-]?show|assign|prep|tech\s+team|maintenance|ticket|fix|repair|close|reopen|lock|unlock|reset)\b",
+        r"\b(?:check[\s-]*in|check\s+into|checking\s+in|claim(?:\s+(?:room|this)|s|ing)?|occupy(?:ing)?|releas(?:e|ed|es|ing)|book(?:\s+for|ing|ed|s)?|work\s+orders?|throttl(?:e|ed|es|ing)|report(?:ing|ed|s)?|broken|fault(?:y|s)?|damaged?|not\s+working|hoard(?:ing|er|ers|s)?|idle|overflow|underutilized|ghost\s+(?:room\s+)?scans?|scan(?:ning|s)?\s+(?:for\s+)?ghost|ghost\s+rooms?|no[\s-]?shows?|assign(?:ing|ment|s)?|prep(?:are|aring|aration|ped|s)?|tech\s+team|maintenance|tickets?|fix(?:ing)?|repair(?:ing)?|close|reopen|lock|unlock|reset)\b",
         re.IGNORECASE,
     )
+    _READ_ONLY_EQUIP_SEARCH_RE = re.compile(
+        r"\b(?:find|search|available|availability|which|list|show|have|has|with|need)\b",
+        re.IGNORECASE,
+    )
+    _EQUIP_NOUN_RE = re.compile(r"\b(?:projector|ac)\b", re.IGNORECASE)
+
+    @classmethod
+    def _is_mutating_intent(cls, text: str) -> bool:
+        q = str(text or "").strip().lower()
+        if not q:
+            return False
+        if cls._MUTATING_INTENT_RE.search(q):
+            return True
+        if cls._EQUIP_NOUN_RE.search(q) and not cls._READ_ONLY_EQUIP_SEARCH_RE.search(q):
+            return True
+        return False
     _WAYFINDING_TRIGGERS = (
         "direction", "where is", "how do i get to", "how to get to", "route to", "wayfinding to",
         "guide me to", "direct me to", "navigate to", "take me to", "walk to", "locate ", "way to ",
@@ -745,7 +767,7 @@ class VoiceRecognitionEngine:
         top_q = (top_cmd or top_scrubbed).lower()
         top_norm = self._normalize_spoken_room_codes(top_q)
         top_is_negated = bool(self._NEGATION_RE.search(top_q))
-        top_is_mutating = bool(self._MUTATING_INTENT_RE.search(top_q))
+        top_is_mutating = self._is_mutating_intent(top_q)
         top_is_ambiguous_mutation = top_is_mutating and len(re.findall(r"\b\d{3}\b", top_norm)) > 1
 
         # If any candidate is negated while any candidate is mutating, return the negated candidate so it cancels safely
@@ -757,7 +779,7 @@ class VoiceRecognitionEngine:
             sc, rd = scrub_transcript_pii(cand)
             wk, mw, cm = strip_wake_word(sc, wake_word)
             qc = (cm or sc).lower()
-            if self._MUTATING_INTENT_RE.search(qc):
+            if self._is_mutating_intent(qc):
                 any_mutating = True
             if negated_candidate is None and self._NEGATION_RE.search(qc):
                 negated_candidate = (sc, rd, wk, mw, cm)
@@ -778,7 +800,7 @@ class VoiceRecognitionEngine:
 
             q_check = (cmd_text or scrubbed).lower()
             # Never promote a lower-ranked mutating alternative when the top transcript was not mutating
-            if idx > 0 and self._MUTATING_INTENT_RE.search(q_check):
+            if idx > 0 and self._is_mutating_intent(q_check):
                 continue
 
             score = 0 if idx == 0 else -1
@@ -883,8 +905,8 @@ class VoiceRecognitionEngine:
         response_text = ""
 
         try:
-            # 0. Explicit negation of a state-mutating action (e.g. "do not check in to SH-201")
-            if self._NEGATION_RE.search(ql) and self._MUTATING_INTENT_RE.search(ql):
+            # 0. Explicit negation of a state-mutating action or standalone cancel (e.g. "do not check in to SH-201", "cancel", "wait")
+            if (self._NEGATION_RE.search(ql) and self._is_mutating_intent(ql)) or self._STANDALONE_CANCEL_RE.match(ql):
                 intent = "CANCELLED_ACTION"
                 refresh_state = False
                 response_text = "Okay, cancelled — no room changes were made."
@@ -1037,13 +1059,16 @@ class VoiceRecognitionEngine:
                     or bool(re.search(r"\b(?:bms|hvac|energy|kwh|power)\b", ql))
                 )
                 is_room_search = (
-                    any(w in ql for w in ("find", "available", "seminar", "hall", "room"))
-                    and not re.search(r"\b(?:release|broken|fault|damaged)\b", ql)
+                    (
+                        any(w in ql for w in ("find", "available", "availability", "seminar", "hall", "room", "space", "spaces", "search"))
+                        or bool(re.search(r"\b(?:which|list|has|have|with)\b", ql))
+                    )
+                    and not re.search(r"\b(?:release|broken|fault|damaged|report|fix|repair|not\s+working)\b", ql)
                 )
                 is_voice_fault_or_release = (
                     not is_hoarding_or_bms_or_rs
                     and not is_room_search
-                    and bool(re.search(r"\b(?:release|broken|fault|ac|projector|damaged)\b", ql))
+                    and bool(re.search(r"\b(?:release|broken|fault|ac|projector|damaged|not\s+working)\b", ql))
                 )
                 needs_room_clarification = False
                 if is_voice_fault_or_release:
@@ -1080,6 +1105,9 @@ class VoiceRecognitionEngine:
                     ctx_sp = self.store.spaces.get(space_id_context)
                     if ctx_sp and ctx_sp["tenant_id"] == tenant_id and re.search(r"\bthis\s+room\b", ql):
                         effective_prompt = f"{q} in {ctx_sp['code']}"
+
+                if is_room_search and not any(w in ql for w in ("find", "available", "seminar", "hall", "room")):
+                    effective_prompt = f"find {effective_prompt}"
 
                 if not needs_room_clarification:
                     try:

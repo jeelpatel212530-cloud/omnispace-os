@@ -38,6 +38,22 @@ function toast(msg, isErr = false) {
   toast._t = setTimeout(() => el.classList.add("hidden"), 4000);
 }
 
+function parseRetryAfterSeconds(headerVal, bodyVal) {
+  const raw = headerVal == null ? "" : String(headerVal).trim();
+  if (raw) {
+    if (/^\d+(?:\.\d+)?$/.test(raw)) {
+      const sec = Number(raw);
+      if (Number.isFinite(sec) && sec >= 0) return sec;
+    }
+    const parsedMs = typeof Date.parse === "function" ? Date.parse(raw) : new Date(raw).getTime();
+    if (Number.isFinite(parsedMs)) {
+      return Math.max(0, (parsedMs - Date.now()) / 1000);
+    }
+  }
+  const bodySec = Number(bodyVal || 0);
+  return Number.isFinite(bodySec) && bodySec > 0 ? bodySec : 0;
+}
+
 async function api(url, opts = {}) {
   const method = String(opts.method || "GET").toUpperCase();
   const res = await fetch(url, {
@@ -51,8 +67,22 @@ async function api(url, opts = {}) {
     const err = new Error(`${res.status}: ${body.detail || res.statusText}`);
     err.status = res.status;
     const raHdr = res.headers && typeof res.headers.get === "function" ? res.headers.get("Retry-After") : null;
-    const raVal = Number(raHdr || body.retry_after_seconds || 0);
-    err.retryAfterSeconds = Number.isFinite(raVal) && raVal > 0 ? raVal : 0;
+    if (typeof parseRetryAfterSeconds === "function") {
+      err.retryAfterSeconds = parseRetryAfterSeconds(raHdr, body.retry_after_seconds);
+    } else {
+      const raw = raHdr == null ? "" : String(raHdr).trim();
+      let sec = 0;
+      if (raw && /^\d+(?:\.\d+)?$/.test(raw)) {
+        sec = Number(raw);
+      } else if (raw) {
+        const ms = typeof Date.parse === "function" ? Date.parse(raw) : new Date(raw).getTime();
+        if (Number.isFinite(ms)) sec = Math.max(0, (ms - Date.now()) / 1000);
+        else sec = Number(body.retry_after_seconds || 0);
+      } else {
+        sec = Number(body.retry_after_seconds || 0);
+      }
+      err.retryAfterSeconds = Number.isFinite(sec) && sec > 0 ? sec : 0;
+    }
     throw err;
   }
   if (
@@ -201,6 +231,15 @@ function setRetryableDbBadge(label, title) {
   dbBadge.style.cursor = "pointer";
   dbBadge.title = title || "Click to retry loading dashboard state";
   dbBadge.onclick = () => {
+    const now = Date.now();
+    if (refreshStateBlockedUntil > now) {
+      const remainingMs = Math.max(500, refreshStateBlockedUntil - now);
+      const remainingSec = Math.max(1, Math.ceil(Math.max(0, remainingMs - 150) / 1000));
+      dbBadge.textContent = `DB: Rate limited — wait ${remainingSec}s & click to retry`;
+      dbBadge.title = `Retry available in ${remainingSec}s`;
+      toast(`Rate limited — wait ${remainingSec}s before retrying.`, true);
+      return;
+    }
     dbBadge.onclick = null;
     dbBadge.style.cursor = "";
     dbBadge.textContent = "DB: Retrying...";
@@ -212,8 +251,17 @@ function setRetryableDbBadge(label, title) {
 async function refreshState(opts = {}) {
   const forceManual = Boolean(opts && opts.manual);
   const now = Date.now();
-  // Coordinate all refresh paths (initial load, SSE live stream, visibilitychange) under one Retry-After cooldown
-  if (!forceManual && refreshStateBlockedUntil > now) {
+  // Coordinate ALL refresh paths (including manual retry clicks) under one Retry-After cooldown
+  if (refreshStateBlockedUntil > now) {
+    if (forceManual) {
+      const remainingMs = Math.max(500, refreshStateBlockedUntil - now);
+      const remainingSec = Math.max(1, Math.ceil(Math.max(0, remainingMs - 150) / 1000));
+      setRetryableDbBadge(
+        `DB: Rate limited — wait ${remainingSec}s & click to retry`,
+        `Retry available in ${remainingSec}s`,
+      );
+      toast(`Rate limited — wait ${remainingSec}s before retrying.`, true);
+    }
     return;
   }
   if (refreshStateInFlight) {
@@ -308,10 +356,8 @@ async function refreshState(opts = {}) {
       const runManual = refreshStatePendingManual;
       refreshStatePending = false;
       refreshStatePendingManual = false;
-      if (runManual) {
-        refreshState({ manual: true });
-      } else if (refreshStateBlockedUntil <= Date.now()) {
-        refreshState();
+      if (refreshStateBlockedUntil <= Date.now()) {
+        refreshState(runManual ? { manual: true } : {});
       }
     }
   }

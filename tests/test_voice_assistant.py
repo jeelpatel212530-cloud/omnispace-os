@@ -1015,7 +1015,7 @@ class TestVoiceAssistantAll3Tiers(unittest.TestCase):
         self.assertIn("err.retryAfterSeconds =", app_js)
         self.assertIn("const INITIAL_429_MAX_AUTO_RETRY_SECONDS = 15;", app_js)
         self.assertIn("let refreshStateBlockedUntil = 0;", app_js)
-        self.assertIn("if (!forceManual && refreshStateBlockedUntil > now)", app_js)
+        self.assertIn("if (refreshStateBlockedUntil > now)", app_js)
         self.assertIn("DB: Rate limited — wait ${remainingSec}s & click to retry", app_js)
 
         # 4. Production rate limiter defaults remain intact
@@ -1222,7 +1222,7 @@ print(JSON.stringify(commandsSent));
         app_script = (
             f"const appSrc = readFile({json.dumps(app_path)});\n"
             + r"""
-const apiMatch = appSrc.match(/async function api\(url, opts = \{\}\) \{[\s\S]*?\n\}/);
+const apiMatch = appSrc.match(/function parseRetryAfterSeconds[\s\S]*?async function api\(url, opts = \{\}\) \{[\s\S]*?\n\}/);
 const refreshMatch = appSrc.match(/const INITIAL_429_MAX_AUTO_RETRY_SECONDS[\s\S]*?window\.refreshOmniSpaceState = refreshState;/);
 let nowMs = 50000;
 const DateOrig = Date;
@@ -1288,13 +1288,16 @@ function make200() {
   await flush();
   if (!mod.getState().data || fetchCalls !== 2) throw new Error("A recovery failed");
 
-  // B: Follow-up manual retry hits longer Retry-After (15s) -> earlier 7s timer cleared, stays in manual cooldown, blocks SSE at 7.2s, manual click recovers
+  // B: Early manual retry at +140ms is blocked during 7s cooldown; after 7s auto-retry hits 15s 429, blocks SSE at +7.2s, and manual click after 15s recovers
   mod.resetAll();
   timers = []; fetchCalls = 0; ctx.renderCount = 0;
   fetchResponses = [make429(7), make429(15), make200()];
   await mod.refreshState();
   nowMs += 140;
   await mod.refreshState({ manual: true });
+  if (fetchCalls !== 1) throw new Error("B manual retry bypassed 7s cooldown: fetchCalls=" + fetchCalls);
+  nowMs = timers[0].due; timers[0].cleared = true; timers[0].fn();
+  await flush();
   const activeTimersB = timers.filter(t => !t.cleared);
   if (activeTimersB.length !== 0 || !dbBadge.textContent.includes("15s") || typeof dbBadge.onclick !== "function") {
     throw new Error("B failed: expected 0 auto timers and 15s manual badge, got timers=" + JSON.stringify(activeTimersB) + " badge=" + dbBadge.textContent);
@@ -1302,6 +1305,7 @@ function make200() {
   nowMs += 7200;
   await mod.refreshState();
   if (fetchCalls !== 2) throw new Error("B premature fetch at 7.2s: fetchCalls=" + fetchCalls);
+  nowMs += 8000;
   dbBadge.onclick();
   await flush();
   if (!mod.getState().data || fetchCalls !== 3 || dbBadge.className !== "badge HEALTHY") throw new Error("B recovery failed");
@@ -1316,7 +1320,7 @@ function make200() {
     throw new Error("C failed: timers=" + activeTimersC.length + " badge=" + dbBadge.textContent);
   }
 
-  // D: Two 429s -> manual click -> 503 -> badge MUST NOT stay stuck on Retrying; click recovers on 200
+  // D: Two 429s -> wait for cooldown -> manual click -> 503 -> badge MUST NOT stay stuck on Retrying; click recovers on 200
   mod.resetAll();
   timers = []; fetchCalls = 0; ctx.renderCount = 0;
   fetchResponses = [make429(7), make429(7), make503(), make200()];
@@ -1324,6 +1328,7 @@ function make200() {
   nowMs = timers[0].due; timers[0].cleared = true; timers[0].fn();
   await flush();
   if (typeof dbBadge.onclick !== "function") throw new Error("D missing click after 2nd 429");
+  nowMs += 7200;
   dbBadge.onclick();
   await flush();
   if (dbBadge.textContent.includes("Retrying") || !dbBadge.textContent.includes("503") || typeof dbBadge.onclick !== "function") {
@@ -1335,13 +1340,14 @@ function make200() {
     throw new Error("D recovery failed: fetchCalls=" + fetchCalls + " class=" + dbBadge.className);
   }
 
-  // E: Two 429s -> manual click -> network error -> badge becomes clickable error state; click recovers on 200
+  // E: Two 429s -> wait for cooldown -> manual click -> network error -> badge becomes clickable error state; click recovers on 200
   mod.resetAll();
   timers = []; fetchCalls = 0; ctx.renderCount = 0;
   fetchResponses = [make429(7), make429(7), new TypeError("Failed to fetch"), make200()];
   await mod.refreshState();
   nowMs = timers[0].due; timers[0].cleared = true; timers[0].fn();
   await flush();
+  nowMs += 7200;
   dbBadge.onclick();
   await flush();
   if (dbBadge.textContent.includes("Retrying") || !dbBadge.textContent.includes("Connection error") || typeof dbBadge.onclick !== "function") {
@@ -2617,7 +2623,7 @@ function mkRes(txt, isFinal, extraAlts = []) {
         app_script = (
             f"const appSrc = readFile({json.dumps(app_path)});\n"
             + r"""
-const apiMatch = appSrc.match(/async function api\(url, opts = \{\}\) \{[\s\S]*?\n\}/);
+const apiMatch = appSrc.match(/function parseRetryAfterSeconds[\s\S]*?async function api\(url, opts = \{\}\) \{[\s\S]*?\n\}/);
 const refreshMatch = appSrc.match(/const INITIAL_429_MAX_AUTO_RETRY_SECONDS[\s\S]*?window\.refreshOmniSpaceState = refreshState;/);
 let nowMs = 80000;
 const DateOrig = Date;
@@ -2671,22 +2677,23 @@ function make200() {
   return { ok: true, status: 200, headers: { get: () => null }, json: () => Promise.resolve({ spaces: [] }) };
 }
 (async () => {
-  // 1. 429(42s) -> early manual click at +1s -> 429(7s) MUST keep monotonic ~41s cooldown, 0 auto timers, block SSE at +10s
-  fetchHandlers = [make429(42), make429(7), make200()];
+  // 1. 429(42s) -> early manual click at +1s MUST NOT bypass cooldown (fetchCalls stays 1, badge shows 41s & stays clickable); SSE blocked at +10s; click after 42s recovers
+  fetchHandlers = [make429(42), make200()];
   await mod.refreshState();
   nowMs += 1000;
   dbBadge.onclick();
   await flush();
   const active1 = timers.filter(t => !t.cleared);
-  if (active1.length !== 0 || !dbBadge.textContent.includes("41s") || typeof dbBadge.onclick !== "function") {
-    throw new Error("Monotonic cooldown failed: timers=" + active1.length + " badge=" + dbBadge.textContent);
+  if (fetchCalls !== 1 || active1.length !== 0 || !dbBadge.textContent.includes("41s") || typeof dbBadge.onclick !== "function") {
+    throw new Error("Cooldown enforcement failed: fetchCalls=" + fetchCalls + " timers=" + active1.length + " badge=" + dbBadge.textContent);
   }
   nowMs += 10000;
   await mod.refreshState();
-  if (fetchCalls !== 2) throw new Error("SSE bypassed monotonic cooldown: fetchCalls=" + fetchCalls);
+  if (fetchCalls !== 1) throw new Error("SSE bypassed cooldown: fetchCalls=" + fetchCalls);
+  nowMs += 31200;
   dbBadge.onclick();
   await flush();
-  if (!mod.getState().data || dbBadge.className !== "badge HEALTHY") throw new Error("Manual recovery failed");
+  if (!mod.getState().data || fetchCalls !== 2 || dbBadge.className !== "badge HEALTHY") throw new Error("Manual recovery after cooldown failed");
 
   // 2. Subsequent 503 & network error AFTER state.data is already loaded -> clickable retryable badge, clean recovery
   fetchHandlers = [make503(), new TypeError("Network down"), make200()];
@@ -2728,6 +2735,596 @@ function make200() {
         )
         out_app = subprocess.check_output([jsc_bin, "-e", app_script], text=True).strip()
         self.assertEqual(out_app, "CODEX_APP_RECOVERY_OK")
+
+    def test_23_codex_five_critical_remaining_failures(self):
+        """End-to-end JS + real backend + isolated SQLite regressions for all 5 critical Codex failures:
+        1. Cancelled wake session ('Hey Omni space' -> 'never mind' -> fault report without wake word)
+        2. Read-only projector search alternative selection not hijacked into fault report releasing LH-204
+        3. Restart replay with trailing period within 655ms creating strictly 1 work order
+        4. Negated ghost scans, hoarding, and A/V preparation commands leaving SQLite untouched
+        5. Dashboard retry click 61ms into a 20s 429 cooldown respecting the full 20s Retry-After window.
+        """
+        import json
+        import shutil
+        import subprocess
+        from backend import main as main_mod
+
+        # --- Failure 4 (Backend + SQLite): Negated ghost scans, hoarding, and A/V preparation ---
+        main_mod.store.space_live_state["sp-lh204"]["is_occupied"] = True
+        main_mod.store.space_live_state["sp-sh201"]["is_occupied"] = True
+        wo_before = len(main_mod.store.work_orders)
+        overflow_before = {
+            sid: st.get("is_overflow_pool")
+            for sid, st in main_mod.store.space_live_state.items()
+        }
+        ghost_before = {
+            sid: (st.get("is_occupied"), st.get("ghost_flagged"))
+            for sid, st in main_mod.store.space_live_state.items()
+        }
+        for neg_cmd in (
+            "Hey OmniSpace, don't run ghost scans",
+            "Hey OmniSpace, do not scan for ghost rooms",
+            "Hey OmniSpace, do not run space hoarding",
+            "Hey OmniSpace, don't run hoarding broker",
+            "Hey OmniSpace, do not prepare A/V for the seminar hall",
+            "Hey OmniSpace, cancel A/V preparation",
+            "Hey OmniSpace, skip ghost scans",
+            "Hey OmniSpace, hold off on space hoarding",
+        ):
+            r = main_mod.voice_engine.execute_voice_command(
+                tenant_id="horizon-univ",
+                role="CENTRAL_ADMIN",
+                transcript=neg_cmd,
+                source="VOICE_WEB",
+                require_wake_word=True,
+            )
+            self.assertEqual(r["intent"], "CANCELLED_ACTION", f"Expected CANCELLED_ACTION on {neg_cmd!r}")
+            self.assertFalse(r["refresh_state"], f"Must not refresh/mutate on {neg_cmd!r}")
+        self.assertEqual(len(main_mod.store.work_orders), wo_before)
+        self.assertEqual(
+            {sid: st.get("is_overflow_pool") for sid, st in main_mod.store.space_live_state.items()},
+            overflow_before,
+        )
+        self.assertEqual(
+            {sid: (st.get("is_occupied"), st.get("ghost_flagged")) for sid, st in main_mod.store.space_live_state.items()},
+            ghost_before,
+        )
+
+        # --- Failure 2 (Backend): Read-only projector search with competing mutating alt must NOT release LH-204 ---
+        for search_q in (
+            "Hey OmniSpace, find a room with a projector",
+            "Hey OmniSpace, which spaces have a projector",
+            "Hey OmniSpace, list rooms with a projector",
+        ):
+            r_search = main_mod.voice_engine.execute_voice_command(
+                tenant_id="horizon-univ",
+                role="CENTRAL_ADMIN",
+                transcript=search_q,
+                alternatives=["Hey OmniSpace, report broken projector in LH-204"],
+                source="VOICE_WEB",
+                require_wake_word=True,
+            )
+            self.assertFalse(r_search["refresh_state"], f"Read-only search mutated on {search_q!r}")
+            self.assertTrue(main_mod.store.space_live_state["sp-lh204"]["is_occupied"])
+            self.assertEqual(len(main_mod.store.work_orders), wo_before)
+
+        jsc_bin = "/System/Library/Frameworks/JavaScriptCore.framework/Versions/A/Helpers/jsc"
+        if not shutil.which(jsc_bin) and not Path(jsc_bin).exists():
+            self.skipTest("JavaScriptCore jsc not available")
+
+        # --- Failures 1, 2, 3 (Frontend voice_assistant.js -> Real Backend) ---
+        va_path = str(ROOT / "frontend" / "voice_assistant.js")
+        va_script = (
+            f"const vaSrc = readFile({json.dumps(va_path)});\n"
+            + r"""
+let nowMs = 200000;
+const DateOrig = Date;
+function FakeDate() { return new DateOrig(nowMs); }
+FakeDate.now = () => nowMs;
+let timers = [];
+let submitted = [];
+let recs = [];
+let domCb = null;
+class FakeRec { constructor() { recs.push(this); } start() {} stop() {} }
+const topBtn = { listeners: {}, dataset: {}, addEventListener(k, fn) { this.listeners[k] = fn; }, classList: { toggle() {} } };
+const wakeBtn = { listeners: {}, addEventListener(k, fn) { this.listeners[k] = fn; }, classList: { toggle() {} }, textContent: "" };
+const win = {
+  location: { pathname: "/" },
+  SpeechRecognition: FakeRec,
+  addEventListener: () => {},
+  getOmniSpaceContext: () => ({ tenantId: "horizon-univ", role: "CENTRAL_ADMIN", spaceId: null }),
+  refreshOmniSpaceState: () => {},
+};
+const doc = {
+  readyState: "loading",
+  getElementById: (id) => (id === "voiceTopbarBtn" ? topBtn : id === "voiceWakeToggleBtn" ? wakeBtn : null),
+  querySelectorAll: () => [],
+  addEventListener: (k, fn) => { if (k === "DOMContentLoaded") domCb = fn; },
+};
+let nextWakeAck = false;
+function fakeFetch(url, opts) {
+  if (String(url).includes("/command")) {
+    const body = JSON.parse(opts.body);
+    submitted.push(body);
+    if (nextWakeAck) {
+      nextWakeAck = false;
+      return Promise.resolve({ ok: true, json: () => Promise.resolve({ status: "WAKE_ACK", intent: "WAKE_ACK", response: "Yes?", spoken_response: "" }) });
+    }
+    return Promise.resolve({ ok: true, json: () => Promise.resolve({ status: "OK", intent: "OK", response: "ok", spoken_response: "" }) });
+  }
+  return Promise.resolve({ ok: true, json: () => Promise.resolve({ enabled: true, wake_word: "Hey OmniSpace", tts_provider: "NONE" }) });
+}
+function fakeSetTimeout(cb, ms) { const id = timers.length + 1; timers.push({ id, cb, ms, due: nowMs + ms, cleared: false }); return id; }
+function fakeClearTimeout(id) { const t = timers.find(x => x.id === id); if (t) t.cleared = true; }
+function runDueTimers() {
+  let progressed = true;
+  while (progressed) {
+    progressed = false;
+    for (const t of timers) {
+      if (!t.cleared && t.due <= nowMs) { t.cleared = true; t.cb(); progressed = true; }
+    }
+  }
+}
+new Function("window","document","fetch","setTimeout","clearTimeout","Date","localStorage","sessionStorage", vaSrc)(
+  win, doc, fakeFetch, fakeSetTimeout, fakeClearTimeout, FakeDate, { getItem: () => null }, { getItem: () => null }
+);
+async function flush() { for (let i = 0; i < 12; i++) await Promise.resolve(); }
+function mkRes(txt, isFinal, extraAlts = []) {
+  return Object.assign([{ transcript: txt, confidence: 0.92 }, ...extraAlts.map((t, i) => ({ transcript: t, confidence: 0.8 - i * 0.1 }))], { isFinal });
+}
+
+(async () => {
+  domCb(); await flush();
+  const out = {};
+
+  // Failure 1: "Hey Omni space" -> WAKE_ACK -> "never mind" -> "report broken projector in LH-204" (no wake word)
+  wakeBtn.listeners.click(); await flush();
+  let rec = recs[recs.length - 1];
+  submitted = [];
+  nextWakeAck = true;
+  rec.onresult({ resultIndex: 0, results: [mkRes("Hey Omni space", true)] });
+  await flush();
+  nowMs += 300;
+  rec.onresult({ resultIndex: 0, results: [mkRes("never mind", true)] });
+  await flush();
+  nowMs += 400;
+  rec.onresult({ resultIndex: 0, results: [mkRes("report broken projector in LH-204", true)] });
+  await flush();
+  out.cancelledWakeSession = submitted.slice();
+
+  // Failure 2: Read-only projector search top + broken projector fault alt -> must keep search
+  nowMs += 4000; submitted = [];
+  rec.onresult({
+    resultIndex: 0,
+    results: [mkRes("Hey OmniSpace, find a room with a projector", true, ["Hey OmniSpace, report broken projector in LH-204"])],
+  });
+  await flush();
+  out.altProjectorSearch = submitted.slice();
+
+  // Failure 3a: Hands-free restart replay with trailing period 655ms later -> strictly 1 submit
+  nowMs += 4000; submitted = [];
+  rec.onresult({ resultIndex: 0, results: [mkRes("Hey OmniSpace, report broken projector in LH-204", true)] });
+  await flush();
+  nowMs += 200; rec.onend();
+  nowMs += 350; runDueTimers(); await flush();
+  rec = recs[recs.length - 1];
+  nowMs += 105; // total 655ms
+  rec.onresult({ resultIndex: 0, results: [mkRes("Hey OmniSpace, report broken projector in LH-204.", true)] });
+  await flush();
+  out.restartTrailingPeriod = submitted.slice();
+
+  // Failure 3b: Push-to-talk replay with trailing period 655ms later -> strictly 1 submit
+  wakeBtn.listeners.click(); await flush();
+  nowMs += 4000; submitted = [];
+  topBtn.listeners.click();
+  rec = recs[recs.length - 1];
+  rec.onresult({ resultIndex: 0, results: [mkRes("report broken projector in LH-204", true)] });
+  rec.onend();
+  await flush();
+  nowMs += 655;
+  topBtn.listeners.click();
+  rec = recs[recs.length - 1];
+  rec.onresult({ resultIndex: 0, results: [mkRes("report broken projector in LH-204.", true)] });
+  rec.onend();
+  await flush();
+  out.pttTrailingPeriod = submitted.slice();
+
+  print(JSON.stringify(out));
+})().catch(e => { print("ERR:" + e); throw e; });
+"""
+        )
+        raw_va = subprocess.check_output([jsc_bin, "-e", va_script], text=True).strip()
+        va_data = json.loads(raw_va)
+
+        # Failure 1: Only the initial WAKE_ACK "Hey Omni space" should have been submitted; fault report MUST NOT fire
+        self.assertEqual([c["transcript"] for c in va_data["cancelledWakeSession"]], ["Hey Omni space"])
+
+        # Failure 2: Selected transcript is the read-only projector search; replaying against backend creates 0 WOs & keeps LH-204 occupied
+        self.assertEqual(len(va_data["altProjectorSearch"]), 1)
+        self.assertIn("find a room with a projector", va_data["altProjectorSearch"][0]["transcript"].lower())
+        main_mod.store.space_live_state["sp-lh204"]["is_occupied"] = True
+        wo_f2 = len(main_mod.store.work_orders)
+        r_f2 = main_mod.voice_engine.execute_voice_command(
+            tenant_id="horizon-univ",
+            role="CENTRAL_ADMIN",
+            transcript=va_data["altProjectorSearch"][0]["transcript"],
+            alternatives=va_data["altProjectorSearch"][0].get("alternatives"),
+            source="VOICE_WEB",
+            require_wake_word=True,
+        )
+        self.assertFalse(r_f2["refresh_state"])
+        self.assertTrue(main_mod.store.space_live_state["sp-lh204"]["is_occupied"])
+        self.assertEqual(len(main_mod.store.work_orders), wo_f2)
+
+        # Failure 3: Restart replay & PTT replay with trailing period within 655ms -> strictly 1 request each -> strictly 1 WO
+        self.assertEqual(len(va_data["restartTrailingPeriod"]), 1)
+        self.assertEqual(len(va_data["pttTrailingPeriod"]), 1)
+        main_mod.store.space_live_state["sp-lh204"]["is_occupied"] = True
+        wo_f3 = len(main_mod.store.work_orders)
+        for item in va_data["restartTrailingPeriod"]:
+            main_mod.voice_engine.execute_voice_command(
+                tenant_id="horizon-univ",
+                role="CENTRAL_ADMIN",
+                transcript=item["transcript"],
+                source="VOICE_WEB",
+                require_wake_word=True,
+            )
+        self.assertEqual(len(main_mod.store.work_orders), wo_f3 + 1)
+
+        # --- Failure 5 (Frontend app.js): Clicking retry 61ms into a 20s 429 cooldown ---
+        app_path = str(ROOT / "frontend" / "app.js")
+        app_script = (
+            f"const appSrc = readFile({json.dumps(app_path)});\n"
+            + r"""
+const apiMatch = appSrc.match(/function parseRetryAfterSeconds[\s\S]*?async function api\(url, opts = \{\}\) \{[\s\S]*?\n\}/);
+const refreshMatch = appSrc.match(/const INITIAL_429_MAX_AUTO_RETRY_SECONDS[\s\S]*?window\.refreshOmniSpaceState = refreshState;/);
+let nowMs = 300000;
+const DateOrig = Date;
+function FakeDate() { return new DateOrig(nowMs); }
+FakeDate.now = () => nowMs;
+let timers = [];
+let fetchCalls = 0;
+let fetchHandlers = [];
+let dbBadge = { textContent: "DB: Loading...", className: "badge HEALTHY", style: {}, title: "", onclick: null };
+const harness = `
+  let state = { tenantId: "horizon-univ", data: null };
+  function toast() {}
+  function renderAll() {}
+  async function loadOrgDirectory() {}
+  const document = { getElementById: (id) => (id === "dbBadge" ? dbBadge : null) };
+  const window = {};
+  let refreshStateInFlight = false;
+  let refreshStatePending = false;
+  let refreshStateSeq = 0;
+  let latestAppliedStateSeq = 0;
+  ${apiMatch[0]}
+  ${refreshMatch[0]}
+  return { refreshState, getState: () => state };
+`;
+function fakeSetTimeout(fn, ms) { const id = timers.length + 1; timers.push({ id, fn, ms, due: nowMs + ms, cleared: false }); return id; }
+function fakeClearTimeout(id) { const t = timers.find(x => x.id === id); if (t) t.cleared = true; }
+function fakeFetch() { fetchCalls += 1; const h = fetchHandlers.shift(); return Promise.resolve(h); }
+async function flush() { for (let i = 0; i < 10; i++) await Promise.resolve(); }
+const mod = new Function("fetch","setTimeout","clearTimeout","dbBadge","Date", harness)(
+  fakeFetch, fakeSetTimeout, fakeClearTimeout, dbBadge, FakeDate
+);
+function make429(ra) {
+  return {
+    ok: false, status: 429, statusText: "Too Many Requests",
+    headers: { get: (k) => (k.toLowerCase() === "retry-after" ? String(ra) : null) },
+    json: () => Promise.resolve({ detail: "Rate limit exceeded", retry_after_seconds: ra }),
+  };
+}
+function make200() {
+  return { ok: true, status: 200, headers: { get: () => null }, json: () => Promise.resolve({ spaces: [] }) };
+}
+(async () => {
+  fetchHandlers = [make429(20), make200()];
+  await mod.refreshState();
+  if (fetchCalls !== 1 || typeof dbBadge.onclick !== "function") {
+    throw new Error("Expected 1 fetch and clickable badge on 429(20s)");
+  }
+  // Click retry after just 61ms -> MUST NOT fire a second fetch
+  nowMs += 61;
+  dbBadge.onclick();
+  await flush();
+  if (fetchCalls !== 1 || typeof dbBadge.onclick !== "function" || !dbBadge.textContent.includes("20s")) {
+    throw new Error("Retry at 61ms bypassed 20s cooldown: fetchCalls=" + fetchCalls + " badge=" + dbBadge.textContent);
+  }
+  // Also blocked via direct refreshState({ manual: true }) at +5s
+  nowMs += 5000;
+  await mod.refreshState({ manual: true });
+  if (fetchCalls !== 1) throw new Error("Direct manual refresh bypassed 20s cooldown at +5s");
+  // After full 20s cooldown expires -> click succeeds cleanly
+  nowMs += 15150;
+  dbBadge.onclick();
+  await flush();
+  if (fetchCalls !== 2 || !mod.getState().data || dbBadge.className !== "badge HEALTHY") {
+    throw new Error("Recovery after 20s cooldown failed: fetchCalls=" + fetchCalls + " badge=" + dbBadge.textContent);
+  }
+  print("COOLDOWN_20S_61MS_OK");
+})().catch(e => { print("ERR:" + e); throw e; });
+"""
+        )
+        out_cd = subprocess.check_output([jsc_bin, "-e", app_script], text=True).strip()
+        self.assertEqual(out_cd, "COOLDOWN_20S_61MS_OK")
+
+    def test_24_codex_partial_and_failed_regressions(self):
+        """Regression tests for the 4 Codex partial/failed items:
+        1. Push-to-talk split mutations (including sparse resultIndex=1 and final+interim)
+        2. Negated and cancelled commands (curly apostrophes, standalone no/wait/shouldn't/cancel)
+        3. Indexed interim revisions (sparse PTT interims, index-ordered PTT join, hands-free earlier-interim + final)
+        4. HTTP-date Retry-After header parsing (future auto-retry, long cooldown, past date, invalid fallback)
+        """
+        import shutil
+        import subprocess
+        import backend.main as main_mod
+
+        main_mod.store.__init__()
+        sh201_before = main_mod.store.space_live_state["sp-sh201"]["is_occupied"]
+
+        # --- Backend negated & standalone cancel commands ---
+        for phrase in (
+            "don\u2019t check in to SH-201",
+            "don\u2018t check in to SH-201",
+            "shouldn\u2019t check in to SH-201",
+            "wouldn\u2019t release LH-204",
+            "cant check in to SH-201",
+            "no check in to SH-201",
+            "wait check in to SH-201",
+            "not check in to SH-201",
+            "cancel",
+            "never mind",
+            "hold off",
+            "wait",
+            "no",
+        ):
+            r = main_mod.voice_engine.execute_voice_command(
+                tenant_id="horizon-univ",
+                role="CENTRAL_ADMIN",
+                transcript=phrase,
+                source="VOICE_WEB",
+                require_wake_word=False,
+            )
+            self.assertEqual(r["intent"], "CANCELLED_ACTION", f"Expected CANCELLED_ACTION for {phrase!r}, got {r}")
+            self.assertFalse(r["refresh_state"], f"Cancelled phrase mutated state: {phrase!r}")
+
+        self.assertEqual(main_mod.store.space_live_state["sp-sh201"]["is_occupied"], sh201_before)
+
+        # Ensure 'no-show' ghost-room query and 'room no 204' wayfinding are NOT falsely cancelled
+        r_noshow = main_mod.voice_engine.execute_voice_command(
+            tenant_id="horizon-univ",
+            role="STANDARD_USER",
+            transcript="check no-show",
+            source="VOICE_WEB",
+            require_wake_word=False,
+        )
+        self.assertEqual(r_noshow["intent"], "GHOST_ROOM_CHECK")
+
+        r_roomno = main_mod.voice_engine.execute_voice_command(
+            tenant_id="horizon-univ",
+            role="STANDARD_USER",
+            transcript="directions to room no 204",
+            source="VOICE_WEB",
+            require_wake_word=False,
+        )
+        self.assertEqual(r_roomno["intent"], "WAYFINDING")
+        self.assertEqual(r_roomno["ui_action"]["room_code"], "LH-204")
+
+        jsc_bin = "/System/Library/Frameworks/JavaScriptCore.framework/Versions/A/Helpers/jsc"
+        if not shutil.which(jsc_bin) and not Path(jsc_bin).exists():
+            self.skipTest("JavaScriptCore jsc not available")
+
+        # --- Frontend voice_assistant.js: PTT split mutations, curly-apostrophe negation, indexed interims ---
+        va_path = str(ROOT / "frontend" / "voice_assistant.js")
+        va_script = (
+            f"const vaSrc = readFile({json.dumps(va_path)});\n"
+            + r"""
+let nowMs = 500000;
+const DateOrig = Date;
+function FakeDate() { return new DateOrig(nowMs); }
+FakeDate.now = () => nowMs;
+FakeDate.parse = DateOrig.parse.bind(DateOrig);
+let timers = [];
+let submitted = [];
+let recInstances = [];
+function fakeSetTimeout(fn, ms) { const id = timers.length + 1; timers.push({ id, fn, ms, due: nowMs + ms, cleared: false }); return id; }
+function fakeClearTimeout(id) { const t = timers.find(x => x.id === id); if (t) t.cleared = true; }
+class FakeSpeechRecognition {
+  constructor() { recInstances.push(this); }
+  start() {}
+  stop() {}
+}
+const fakeDoc = {
+  readyState: "complete",
+  getElementById: () => null,
+  querySelectorAll: () => [],
+  addEventListener: () => {},
+  body: { appendChild: () => {} },
+};
+const fakeWin = {
+  SpeechRecognition: FakeSpeechRecognition,
+  location: { pathname: "/" },
+  getOmniSpaceContext: () => ({ tenantId: "horizon-univ", role: "CENTRAL_ADMIN", spaceId: null }),
+  speechSynthesis: { cancel: () => {}, speak: () => {} },
+};
+function fakeFetch(url, opts) {
+  if (url.includes("/command")) {
+    const body = JSON.parse(opts.body);
+    submitted.push(body);
+    return Promise.resolve({
+      ok: true,
+      json: () => Promise.resolve({ status: "OK", intent: "OK", spoken_response: "OK", speak_responses: false }),
+    });
+  }
+  return Promise.resolve({
+    ok: true,
+    json: () => Promise.resolve({ config: { enabled: true, wake_word: "hey omnispace", speak_responses: false, chimes_enabled: false } }),
+  });
+}
+new Function("window", "document", "fetch", "setTimeout", "clearTimeout", "Date", "localStorage", "sessionStorage", "console", vaSrc)(
+  fakeWin, fakeDoc, fakeFetch, fakeSetTimeout, fakeClearTimeout, FakeDate,
+  { getItem: () => null }, { getItem: () => null }, { warn: () => {}, log: () => {}, error: () => {} }
+);
+function mkRes(transcript, isFinal) {
+  const arr = [{ transcript, confidence: 0.95 }];
+  arr.isFinal = isFinal;
+  return arr;
+}
+function runDue() {
+  for (const t of timers) {
+    if (!t.cleared && t.due <= nowMs) { t.cleared = true; t.fn(); }
+  }
+}
+
+// 1. PTT split mutation with sparse resultIndex=1: final "check in to" -> 200ms -> final "SH-201" at index 1 -> end
+submitted = [];
+fakeWin.omnispaceVoice.togglePushToTalk();
+let rec = recInstances[recInstances.length - 1];
+rec.onresult({ resultIndex: 0, results: [mkRes("check in to", true)] });
+nowMs += 200;
+const sparseMut = [];
+sparseMut[1] = mkRes("SH-201", true);
+rec.onresult({ resultIndex: 1, results: sparseMut });
+rec.onend();
+if (submitted.length !== 0) throw new Error("Sparse PTT split mutation submitted: " + JSON.stringify(submitted));
+
+// 2. PTT final + trailing interim mutation: final "check in to SH-201" + interim "or LH-204" -> end
+nowMs += 3000;
+submitted = [];
+fakeWin.omnispaceVoice.togglePushToTalk();
+rec = recInstances[recInstances.length - 1];
+rec.onresult({ resultIndex: 0, results: [mkRes("check in to SH-201", true), mkRes("or LH-204", false)] });
+rec.onend();
+if (submitted.length !== 0) throw new Error("PTT final+interim mutation submitted: " + JSON.stringify(submitted));
+
+// 3. PTT curly apostrophe negation: final "don’t check in to SH-201" -> end
+nowMs += 3000;
+submitted = [];
+fakeWin.omnispaceVoice.togglePushToTalk();
+rec = recInstances[recInstances.length - 1];
+rec.onresult({ resultIndex: 0, results: [mkRes("don\u2019t check in to SH-201", true)] });
+rec.onend();
+if (submitted.length !== 0) throw new Error("Curly apostrophe negation submitted: " + JSON.stringify(submitted));
+
+// 4. PTT indexed interim + final in index order (read-only): interim "open 3D" at 0 + final "twin" at 1 -> end
+nowMs += 3000;
+submitted = [];
+fakeWin.omnispaceVoice.togglePushToTalk();
+rec = recInstances[recInstances.length - 1];
+rec.onresult({ resultIndex: 0, results: [mkRes("open 3D", false)] });
+nowMs += 150;
+const sparseRo = [];
+sparseRo[1] = mkRes("twin", true);
+rec.onresult({ resultIndex: 1, results: sparseRo });
+rec.onend();
+if (submitted.length !== 1 || submitted[0].transcript !== "open 3D twin" || submitted[0].allow_mutations !== false) {
+  throw new Error("Indexed PTT read-only join failed: " + JSON.stringify(submitted));
+}
+
+// 5. Hands-free earlier interim + later final read-only join vs blocked mutation
+nowMs += 3000;
+submitted = [];
+fakeWin.omnispaceVoice.toggleWakeWordMode();
+rec = recInstances[recInstances.length - 1];
+rec.onresult({ resultIndex: 0, results: [mkRes("hey omnispace directions to", false)] });
+nowMs += 200;
+rec.onresult({ resultIndex: 1, results: [mkRes("hey omnispace directions to", false), mkRes("LH-204", true)] });
+if (submitted.length !== 1 || submitted[0].transcript !== "hey omnispace directions to LH-204" || submitted[0].allow_mutations !== false) {
+  throw new Error("Hands-free earlier-interim+final read-only join failed: " + JSON.stringify(submitted));
+}
+nowMs += 3000;
+submitted = [];
+rec.onresult({ resultIndex: 0, results: [mkRes("hey omnispace check in to", false)] });
+nowMs += 200;
+rec.onresult({ resultIndex: 1, results: [mkRes("hey omnispace check in to", false), mkRes("SH-201", true)] });
+nowMs += 1500;
+runDue();
+if (submitted.length !== 0) throw new Error("Hands-free earlier-interim+final mutation was not blocked: " + JSON.stringify(submitted));
+
+print("CODEX_VOICE_PARTIAL_FAILED_OK");
+"""
+        )
+        out_va = subprocess.check_output([jsc_bin, "-e", va_script], text=True).strip()
+        self.assertEqual(out_va, "CODEX_VOICE_PARTIAL_FAILED_OK")
+
+        # --- Frontend app.js: HTTP-date Retry-After handling ---
+        app_path = str(ROOT / "frontend" / "app.js")
+        app_script = (
+            f"const appSrc = readFile({json.dumps(app_path)});\n"
+            + r"""
+const apiMatch = appSrc.match(/function parseRetryAfterSeconds[\s\S]*?async function api\(url, opts = \{\}\) \{[\s\S]*?\n\}/);
+const refreshMatch = appSrc.match(/const INITIAL_429_MAX_AUTO_RETRY_SECONDS[\s\S]*?window\.refreshOmniSpaceState = refreshState;/);
+let nowMs = Date.UTC(2026, 11, 24, 15, 0, 0);
+const DateOrig = Date;
+function FakeDate(...args) { return args.length ? new DateOrig(...args) : new DateOrig(nowMs); }
+FakeDate.now = () => nowMs;
+FakeDate.parse = DateOrig.parse.bind(DateOrig);
+let timers = [];
+let fetchCalls = 0;
+let fetchHandlers = [];
+let dbBadge = { textContent: "DB: Loading...", className: "badge HEALTHY", style: {}, title: "", onclick: null };
+const harness = `
+  let state = { tenantId: "horizon-univ", data: null };
+  function toast() {}
+  function renderAll() {}
+  async function loadOrgDirectory() {}
+  const document = { getElementById: (id) => (id === "dbBadge" ? dbBadge : null) };
+  const window = {};
+  let refreshStateInFlight = false;
+  let refreshStatePending = false;
+  let refreshStateSeq = 0;
+  let latestAppliedStateSeq = 0;
+  ${apiMatch[0]}
+  ${refreshMatch[0]}
+  return { parseRetryAfterSeconds, refreshState, getState: () => state };
+`;
+function fakeSetTimeout(fn, ms) { const id = timers.length + 1; timers.push({ id, fn, ms, due: nowMs + ms, cleared: false }); return id; }
+function fakeClearTimeout(id) { const t = timers.find(x => x.id === id); if (t) t.cleared = true; }
+function fakeFetch() { fetchCalls += 1; const h = fetchHandlers.shift(); return Promise.resolve(h); }
+const mod = new Function("fetch","setTimeout","clearTimeout","dbBadge","Date", harness)(
+  fakeFetch, fakeSetTimeout, fakeClearTimeout, dbBadge, FakeDate
+);
+function make429Hdr(hdrVal, bodySec) {
+  return {
+    ok: false, status: 429, statusText: "Too Many Requests",
+    headers: { get: (k) => (k.toLowerCase() === "retry-after" ? hdrVal : null) },
+    json: () => Promise.resolve({ detail: "Rate limit exceeded", retry_after_seconds: bodySec }),
+  };
+}
+(async () => {
+  // Direct parser checks
+  const future8 = new DateOrig(nowMs + 8000).toUTCString();
+  const s8 = mod.parseRetryAfterSeconds(future8, 0);
+  if (Math.abs(s8 - 8) > 0.01) throw new Error("Expected 8s for future HTTP-date, got " + s8);
+  const past = "Thu, 01 Jan 1970 00:00:00 GMT";
+  const sPast = mod.parseRetryAfterSeconds(past, 9);
+  if (sPast !== 0) throw new Error("Expected 0s for past HTTP-date, got " + sPast);
+  const sInv = mod.parseRetryAfterSeconds("not-a-date", 6);
+  if (sInv !== 6) throw new Error("Expected fallback 6s for invalid Retry-After, got " + sInv);
+
+  // Future HTTP-date (+8s) -> schedules auto-retry at ~8150ms
+  fetchHandlers = [make429Hdr(future8, 0)];
+  await mod.refreshState();
+  if (timers.length !== 1 || Math.abs(timers[0].ms - 8150) > 250) {
+    throw new Error("Expected auto-retry timer ~8150ms for HTTP-date +8s, got " + JSON.stringify(timers));
+  }
+
+  // Long future HTTP-date (+25s) -> enforces manual cooldown without auto-retry
+  nowMs += 10000;
+  timers = [];
+  const future25 = new DateOrig(nowMs + 25000).toUTCString();
+  fetchHandlers = [make429Hdr(future25, 0)];
+  await mod.refreshState();
+  if (timers.length !== 0 || typeof dbBadge.onclick !== "function" || !dbBadge.textContent.includes("25s")) {
+    throw new Error("Expected 25s manual cooldown for long HTTP-date, got badge=" + dbBadge.textContent);
+  }
+  print("HTTP_DATE_RETRY_AFTER_OK");
+})().catch(e => { print("ERR:" + e); throw e; });
+"""
+        )
+        out_http = subprocess.check_output([jsc_bin, "-e", app_script], text=True).strip()
+        self.assertEqual(out_http, "HTTP_DATE_RETRY_AFTER_OK")
 
 
 if __name__ == "__main__":
