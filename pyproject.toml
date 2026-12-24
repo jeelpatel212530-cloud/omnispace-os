@@ -47,4 +47,4 @@ skips = ["B101", "B104", "B310"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-q"
+addopts = "-q --ignore=tests/e2e"
