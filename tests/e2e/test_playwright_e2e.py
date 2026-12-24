@@ -56,6 +56,10 @@ def run_e2e_suite() -> int:
     env = dict(os.environ)
     env["DATABASE_URL"] = ""
     env["OMNISPACE_SQLITE_PATH"] = str(Path(tmp_dir.name) / "e2e_playwright.db")
+    env["OMNISPACE_TESTING"] = "true"
+    env["REQUIRE_AUTH"] = "false"
+    env["JWT_SECRET"] = "e2e-playwright-verified-jwt-signing-secret-32chars"
+    env["CONNECTOR_API_KEY"] = "e2e-playwright-connector-key-24chars"
     env["RATE_LIMIT_ENABLED"] = "true"
     env["RATE_LIMIT_DEFAULT_RPM"] = "600"
     env["RATE_LIMIT_WRITE_RPM"] = "300"
