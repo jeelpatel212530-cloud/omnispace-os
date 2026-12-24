@@ -23,9 +23,9 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from backend.core import OmniSpaceStore
-from backend.persistence import PersistenceManager, STATE_KEYS
-from backend.stage6_hardening import DatabaseBackupVerifier
+from backend.core import OmniSpaceStore  # noqa: E402
+from backend.persistence import PersistenceManager, STATE_KEYS  # noqa: E402
+from backend.stage6_hardening import DatabaseBackupVerifier  # noqa: E402
 
 
 def run_restore_drill(label: str = "restore_drill", docker_pg: bool = False) -> dict:
@@ -77,12 +77,13 @@ def run_restore_drill(label: str = "restore_drill", docker_pg: bool = False) -> 
         schema_ok = required_tables.issubset(tables)
 
     docker_pg_verified = False
-    if docker_pg and shutil.which("docker"):
+    docker_bin = shutil.which("docker")
+    if docker_pg and docker_bin:
         cname = f"omnispace-restore-drill-{snap_id[-6:]}"
         try:
-            subprocess.run(
+            subprocess.run(  # noqa: S603
                 [
-                    "docker", "run", "-d", "--rm", "--name", cname,
+                    docker_bin, "run", "-d", "--rm", "--name", cname,
                     "-e", "POSTGRES_DB=omnispace_drill",
                     "-e", "POSTGRES_USER=omnispace_app",
                     "-e", "POSTGRES_PASSWORD=drill_ephemeral_pw",
@@ -94,7 +95,7 @@ def run_restore_drill(label: str = "restore_drill", docker_pg: bool = False) -> 
             )
             docker_pg_verified = True
         finally:
-            subprocess.run(["docker", "rm", "-f", cname], capture_output=True)
+            subprocess.run([docker_bin, "rm", "-f", cname], capture_output=True)  # noqa: S603
 
     passed = bool(checksum_ok and row_counts_ok and schema_ok)
     return {

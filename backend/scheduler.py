@@ -118,8 +118,15 @@ class BackgroundJobScheduler:
         if hasattr(self.persistence, "record_scheduler_run"):
             try:
                 self.persistence.record_scheduler_run(job_name, status=status)
-            except Exception:
-                pass
+            except Exception as exc:
+                log_event(
+                    self.logger,
+                    "scheduler_run_record_failed",
+                    level=logging.WARNING,
+                    job_name=job_name,
+                    worker_id=self.worker_id,
+                    error=str(exc),
+                )
 
         log_event(
             self.logger,

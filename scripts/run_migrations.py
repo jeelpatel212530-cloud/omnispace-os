@@ -7,6 +7,7 @@ Uses Alembic when installed, or applies the exact same versioned revision SQL di
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import sys
@@ -16,15 +17,16 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from db.migrations.versions import __file__ as _v_init  # noqa: F401
-
 
 def apply_migrations(database_url: str) -> dict:
     rev_mod_path = ROOT / "db" / "migrations" / "versions" / "0001_initial_rls_and_normalized_tables.py"
-    namespace: dict = {}
-    exec(rev_mod_path.read_text(encoding="utf-8"), {"__file__": str(rev_mod_path)}, namespace)
-    revision = namespace["revision"]
-    sql_text = namespace["get_upgrade_sql"]()
+    spec = importlib.util.spec_from_file_location("omnispace_migration_0001", rev_mod_path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"Unable to load migration module from {rev_mod_path}")
+    rev_mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(rev_mod)
+    revision = rev_mod.revision
+    sql_text = rev_mod.get_upgrade_sql()
 
     if not database_url:
         return {"status": "skipped_no_database_url", "revision": revision}

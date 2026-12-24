@@ -193,8 +193,11 @@ def _parse_xml_fields(body: bytes) -> Dict[str, str]:
     result: Dict[str, str] = {}
     if not body:
         return result
+    upper = body.upper()
+    if b"<!DOCTYPE" in upper or b"<!ENTITY" in upper:
+        return result
     try:
-        root = ET.fromstring(body)
+        root = ET.fromstring(body)  # nosec B314
     except ET.ParseError:
         return result
     for elem in root.iter():

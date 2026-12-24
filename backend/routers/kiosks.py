@@ -37,7 +37,7 @@ class GatepassCreateReq(BaseModel):
     tenant_id: str
     role: str = "CENTRAL_ADMIN"
     visitor_label: str
-    pass_type: str = "visitor"
+    pass_type: str = "visitor"  # noqa: S105
     host_label: str = "Campus Host"
     destination_space_id: Optional[str] = None
     gate_id: str = "MAIN_GATE"

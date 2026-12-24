@@ -20,8 +20,6 @@ from backend.auth import (
     load_local_dotenv,
 )
 
-load_local_dotenv()
-
 from backend.config import OmniSpaceSettings, load_settings
 from backend.connectors import CalendarICSConnector, QRPlaqueRenderer, WiFiSNMPCollector
 from backend.core import (
@@ -76,6 +74,7 @@ from backend.tenant_vault import TenantVaultEngine
 from backend.vertical_blueprints import VerticalBlueprintEngine
 from backend.voice_assistant import VoiceRecognitionEngine
 
+load_local_dotenv()
 
 FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
 settings: OmniSpaceSettings = load_settings()
@@ -140,7 +139,7 @@ tenant_vault = TenantVaultEngine(store)
 storage_engine = StorageAndOrgProvisioningEngine(store, tenant_vault, persistence=persistence)
 org_workspace_engine = OrgWorkspaceEngine(store, tenant_vault)
 spatial_ai_engine = SpatialAIEngine(store, tenant_vault)
-setattr(spatial_ai_engine, "gpu_adapter", gpu_adapter)
+spatial_ai_engine.gpu_adapter = gpu_adapter
 vertical_engine = VerticalBlueprintEngine(store, tenant_vault, governance_engine)
 realtime_broker = RealtimeEventBroker(store)
 gatepass_engine = VisitorGatepassAndParkingEngine(store, realtime_broker)

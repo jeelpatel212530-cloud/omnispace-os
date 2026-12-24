@@ -22,8 +22,8 @@ from typing import Any, Dict, Optional
 from backend.logging_utils import get_json_logger, log_event
 
 try:
-    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey  # type: ignore
-    from cryptography.hazmat.primitives import serialization  # type: ignore
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+    from cryptography.hazmat.primitives import serialization
 except ImportError:
     Ed25519PublicKey = None
     serialization = None
@@ -183,8 +183,8 @@ def _parse_public_key_bytes(raw: str) -> Optional[bytes]:
         raw_bytes = _b64url_decode(text)
         if len(raw_bytes) == 32:
             return raw_bytes
-    except Exception:
-        pass
+    except (ValueError, TypeError):
+        return None
     return None
 
 
