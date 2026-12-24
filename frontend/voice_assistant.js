@@ -809,27 +809,46 @@
 
     setMode("listening", "Listening...", "", "");
 
+    const finalSlots = new Map();
     let finalTranscript = "";
     let lastInterim = "";
     let finalAlternatives = [];
     let hadError = false;
     rec.onresult = (event) => {
-      if (state.recognition !== rec || state.recognitionGen !== myGen) return;
+      if (hadError || state.recognition !== rec || state.recognitionGen !== myGen) return;
       let interim = "";
+      if (!event.results || event.results.length === 0) {
+        lastInterim = "";
+        setMode("listening", "Listening...", finalTranscript);
+        return;
+      }
       for (let i = event.resultIndex; i < event.results.length; i++) {
         const res = event.results[i];
         if (res.isFinal) {
           const best = pickBestAlternative(res, false);
           const alts = collectAlternatives(res);
-          if (!finalTranscript) {
-            finalAlternatives = alts;
+          if (best) {
+            finalSlots.set(i, { text: best, alts });
           } else {
-            finalAlternatives = alts.map((a) => `${finalTranscript} ${a}`);
+            finalSlots.delete(i);
           }
-          finalTranscript += (finalTranscript ? " " : "") + best;
         } else {
-          interim += String((res[0] && res[0].transcript) || "");
+          interim += (interim ? " " : "") + String((res[0] && res[0].transcript) || "").trim();
         }
+      }
+      const orderedKeys = Array.from(finalSlots.keys()).sort((a, b) => a - b);
+      finalTranscript = orderedKeys.map((k) => finalSlots.get(k).text).join(" ").trim();
+      if (orderedKeys.length === 1) {
+        finalAlternatives = finalSlots.get(orderedKeys[0]).alts;
+      } else if (orderedKeys.length > 1) {
+        const prefix = orderedKeys
+          .slice(0, -1)
+          .map((k) => finalSlots.get(k).text)
+          .join(" ");
+        const tailAlts = finalSlots.get(orderedKeys[orderedKeys.length - 1]).alts;
+        finalAlternatives = tailAlts.map((a) => `${prefix} ${a}`);
+      } else {
+        finalAlternatives = [];
       }
       // Always update lastInterim (including clearing it when results are empty or revised away)
       lastInterim = interim.trim();
@@ -839,6 +858,8 @@
     rec.onerror = (event) => {
       if (state.recognition !== rec || state.recognitionGen !== myGen) return;
       hadError = true;
+      rec.onresult = null;
+      finalSlots.clear();
       finalTranscript = "";
       lastInterim = "";
       finalAlternatives = [];
@@ -854,9 +875,20 @@
       state.recognition = null;
       const cleanFinal = finalTranscript.trim();
       const cleanInterim = lastInterim.trim();
+      const wasSplitFinal = finalSlots.size > 1;
+      const hasTrailingInterim = Boolean(cleanInterim);
       const interimCancelled = Boolean(cleanInterim && TOP_NEGATION_RE.test(cleanInterim));
       if (!hadError && !interimCancelled && cleanFinal) {
-        executeVoiceCommand(cleanFinal, false, finalAlternatives, { allowMutations: true });
+        if (wasSplitFinal || hasTrailingInterim) {
+          // Split-final or incomplete (trailing-interim) PTT utterances are strictly read-only
+          if (isSharedReadOnlyInterim(cleanFinal) && !hasTrailingInterim) {
+            executeVoiceCommand(cleanFinal, false, finalAlternatives, { allowMutations: false });
+          } else if (state.mode === "listening") {
+            setMode(state.wakeWordActive ? "wake" : "idle");
+          }
+        } else {
+          executeVoiceCommand(cleanFinal, false, finalAlternatives, { allowMutations: true });
+        }
       } else if (!hadError && cleanInterim && isSharedReadOnlyInterim(cleanInterim)) {
         executeVoiceCommand(cleanInterim, false, [], { allowMutations: false });
       } else if (state.mode === "listening") {
@@ -913,6 +945,7 @@
 
     const interimSlots = new Map();
     let splitWakePrefix = null; // { phrase, alts, at } when an incomplete read-only wake command finalized early
+    let hadError = false;
 
     function clearInterimTimer() {
       if (state.interimCommitTimer) {
@@ -1096,29 +1129,52 @@
     }
 
     rec.onresult = (event) => {
-      if (state.recognition !== rec || state.recognitionGen !== myGen) return;
+      if (hadError || state.recognition !== rec || state.recognitionGen !== myGen) return;
       if (state.mode === "speaking") return;
       if (!event.results || event.results.length === 0) {
         clearBufferedUtterance();
         return;
       }
       const now = Date.now();
+      const inFollowUp = now < state.wakeFollowUpUntil;
+
+      // Pre-scan all slots in this event before committing so a same-event cancel
+      // (e.g. final check-in at index 0 followed by "cancel" at index 1) aborts the entire batch.
+      const entries = [];
+      let batchCancelled = false;
+      let firstNonCancelledPhrase = "";
+      let firstCancelledPhrase = "";
       for (let i = event.resultIndex; i < event.results.length; i++) {
         const res = event.results[i];
-        const inFollowUp = now < state.wakeFollowUpUntil;
         const alts = collectAlternatives(res);
         const bestPhrase = pickBestAlternative(res, !inFollowUp);
+        entries.push({ idx: i, res, alts, bestPhrase });
+        if (bestPhrase) {
+          if (isCancelledPhrase(bestPhrase, alts)) {
+            batchCancelled = true;
+            if (!firstCancelledPhrase) firstCancelledPhrase = bestPhrase;
+          } else if (!firstNonCancelledPhrase) {
+            firstNonCancelledPhrase = bestPhrase;
+          }
+        }
+      }
+
+      if (batchCancelled) {
+        const prevCombined = buildPendingCombined(now);
+        state.lastCancelledKey = (
+          firstNonCancelledPhrase ||
+          prevCombined.phrase ||
+          firstCancelledPhrase
+        ).toLowerCase();
+        state.lastCancelledAt = now;
+        clearBufferedUtterance();
+        return;
+      }
+
+      for (let pos = 0; pos < entries.length; pos++) {
+        const { idx: i, res, alts, bestPhrase } = entries[pos];
         if (!bestPhrase) {
           interimSlots.delete(i);
-          continue;
-        }
-
-        // Cancellation anywhere in the current revision immediately invalidates all buffered candidates
-        if (isCancelledPhrase(bestPhrase, alts)) {
-          const prevCombined = buildPendingCombined(now);
-          state.lastCancelledKey = (prevCombined.phrase || bestPhrase).toLowerCase();
-          state.lastCancelledAt = now;
-          clearBufferedUtterance();
           continue;
         }
 
@@ -1127,6 +1183,15 @@
 
         if (res.isFinal) {
           interimSlots.delete(i);
+          // If a later non-wake fragment follows in the same event (e.g. final check-in + interim "or LH-204"),
+          // do not commit the mutating segment while speech is still continuing.
+          const hasTrailingSameEventFragment = entries
+            .slice(pos + 1)
+            .some((next) => next.bestPhrase && !hasAnyWakeHint(next.bestPhrase, next.alts));
+          if (segIsMutating && hasTrailingSameEventFragment) {
+            clearBufferedUtterance();
+            continue;
+          }
           const canJoinSplit =
             splitWakePrefix &&
             now - splitWakePrefix.at <= SPLIT_JOIN_WINDOW_MS &&
@@ -1190,6 +1255,8 @@
 
     rec.onerror = (event) => {
       if (state.recognition !== rec || state.recognitionGen !== myGen) return;
+      hadError = true;
+      rec.onresult = null;
       clearBufferedUtterance();
       if (event.error === "not-allowed" || event.error === "service-not-allowed") {
         state.wakeWordActive = false;
@@ -1202,7 +1269,7 @@
       rec.onresult = null;
       rec.onerror = null;
       rec.onend = null;
-      if (state.wakeWordActive && state.mode !== "speaking") {
+      if (!hadError && state.wakeWordActive && state.mode !== "speaking") {
         flushPendingInterim(true);
       } else {
         clearBufferedUtterance();

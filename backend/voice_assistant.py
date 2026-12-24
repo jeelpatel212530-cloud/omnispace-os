@@ -709,7 +709,7 @@ class VoiceRecognitionEngine:
         return None
 
     _NEGATION_RE = re.compile(
-        r"\b(?:do\s+not|don't|dont|never|stop|cancel|abort|undo|forget|scratch)\b",
+        r"\b(?:do\s+not|don['’ʼ]?t|dont|never\s*mind|never|stop|cancel|abort|undo|forget|scratch|disregard)\b",
         re.IGNORECASE,
     )
     _MUTATING_INTENT_RE = re.compile(

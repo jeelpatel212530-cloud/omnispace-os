@@ -2150,5 +2150,204 @@ function mkAlts(list, isFinal) {
         self.assertTrue(any(t.get("tool") == "create_work_order" for t in typed_cop.get("tool_traces", [])))
         self.assertEqual(len(main_mod.store.work_orders), wo_typed_before + 1)
 
+    def test_21_ptt_split_trailing_curly_and_handsfree_cancel_abort(self):
+        """Regression tests for PTT split finals, PTT final+trailing interim, curly-apostrophe negation, hands-free same-event final+cancel, and late final after aborted error."""
+        import json
+        import shutil
+        import subprocess
+        from backend import main as main_mod
+
+        # 1. Backend curly-apostrophe negation (U+2019) must cancel and never occupy SH-201
+        main_mod.store.space_live_state["sp-sh201"]["is_occupied"] = False
+        for phrase in (
+            "don\u2019t check in to SH-201",
+            "Hey OmniSpace, don\u2019t check in to SH-201",
+            "never mind check in to SH-201",
+        ):
+            r_neg = main_mod.voice_engine.execute_voice_command(
+                tenant_id="horizon-univ",
+                role="CENTRAL_ADMIN",
+                transcript=phrase,
+                source="VOICE_WEB",
+                require_wake_word=False,
+            )
+            self.assertEqual(r_neg["intent"], "CANCELLED_ACTION", f"Expected CANCELLED_ACTION for {phrase!r}")
+            self.assertFalse(r_neg["refresh_state"])
+            self.assertFalse(main_mod.store.space_live_state["sp-sh201"]["is_occupied"])
+
+        # 2. Frontend JS behavioral regressions via JavaScriptCore (jsc)
+        jsc_bin = "/System/Library/Frameworks/JavaScriptCore.framework/Versions/A/Helpers/jsc"
+        if not shutil.which(jsc_bin) and not Path(jsc_bin).exists():
+            self.skipTest("JavaScriptCore jsc not available")
+
+        va_path = str(Path(__file__).resolve().parent.parent / "frontend" / "voice_assistant.js")
+        js_script = (
+            f"const vaSrc = readFile({json.dumps(va_path)});\n"
+            + r"""
+let nowMs = 90000;
+const DateOrig = Date;
+function FakeDate() { return new DateOrig(nowMs); }
+FakeDate.now = () => nowMs;
+let timers = [];
+let submitted = [];
+let recs = [];
+let domCb = null;
+class FakeRec { constructor() { recs.push(this); } start() {} stop() {} }
+const topBtn = { listeners: {}, dataset: {}, addEventListener(k, fn) { this.listeners[k] = fn; }, classList: { toggle() {} } };
+const wakeBtn = { listeners: {}, addEventListener(k, fn) { this.listeners[k] = fn; }, classList: { toggle() {} }, textContent: "" };
+const win = {
+  location: { pathname: "/" },
+  SpeechRecognition: FakeRec,
+  addEventListener: () => {},
+  getOmniSpaceContext: () => ({ tenantId: "horizon-univ", role: "CENTRAL_ADMIN", spaceId: null }),
+  refreshOmniSpaceState: () => {},
+};
+const doc = {
+  readyState: "loading",
+  getElementById: (id) => (id === "voiceTopbarBtn" ? topBtn : id === "voiceWakeToggleBtn" ? wakeBtn : null),
+  querySelectorAll: () => [],
+  addEventListener: (k, fn) => { if (k === "DOMContentLoaded") domCb = fn; },
+};
+function fakeFetch(url, opts) {
+  if (String(url).includes("/command")) {
+    submitted.push(JSON.parse(opts.body));
+    return Promise.resolve({ ok: true, json: () => Promise.resolve({ status: "OK", intent: "OK", response: "ok", spoken_response: "" }) });
+  }
+  return Promise.resolve({ ok: true, json: () => Promise.resolve({ enabled: true, wake_word: "Hey OmniSpace", tts_provider: "NONE" }) });
+}
+function fakeSetTimeout(cb, ms) { const id = timers.length + 1; timers.push({ id, cb, ms, due: nowMs + ms, cleared: false }); return id; }
+function fakeClearTimeout(id) { const t = timers.find(x => x.id === id); if (t) t.cleared = true; }
+function runDueTimers() {
+  for (const t of timers.filter(x => !x.cleared && x.due <= nowMs)) { t.cleared = true; t.cb(); }
+}
+new Function("window","document","fetch","setTimeout","clearTimeout","Date","localStorage","sessionStorage", vaSrc)(
+  win, doc, fakeFetch, fakeSetTimeout, fakeClearTimeout, FakeDate, { getItem: () => null }, { getItem: () => null }
+);
+async function flush() { for (let i = 0; i < 10; i++) await Promise.resolve(); }
+function mkRes(txt, isFinal) { return Object.assign([{ transcript: txt, confidence: 0.92 }], { isFinal }); }
+
+(async () => {
+  domCb(); await flush();
+  const out = {};
+
+  // Case 1: PTT split final: final "check in to" (idx 0) -> 200ms -> final "SH-201" (idx 1) -> end => MUST submit 0
+  submitted = [];
+  topBtn.listeners.click();
+  let rec = recs[recs.length - 1];
+  const pttFin0 = mkRes("check in to", true);
+  const pttFin1 = mkRes("SH-201", true);
+  rec.onresult({ resultIndex: 0, results: [pttFin0] });
+  nowMs += 200;
+  rec.onresult({ resultIndex: 1, results: [pttFin0, pttFin1] });
+  rec.onend();
+  await flush();
+  out.pttSplitFinalCheckin = submitted.slice();
+
+  // Case 1b: PTT split read-only final ("directions to" + "SH-201") still works with allow_mutations: false
+  submitted = [];
+  topBtn.listeners.click();
+  rec = recs[recs.length - 1];
+  const roFin0 = mkRes("directions to", true);
+  const roFin1 = mkRes("SH-201", true);
+  rec.onresult({ resultIndex: 0, results: [roFin0] });
+  nowMs += 200;
+  rec.onresult({ resultIndex: 1, results: [roFin0, roFin1] });
+  rec.onend();
+  await flush();
+  out.pttSplitFinalReadOnly = submitted.slice();
+
+  // Case 2: PTT final "check in to SH-201" + interim "or LH-204" -> end => MUST submit 0
+  submitted = [];
+  topBtn.listeners.click();
+  rec = recs[recs.length - 1];
+  rec.onresult({ resultIndex: 0, results: [mkRes("check in to SH-201", true), mkRes("or LH-204", false)] });
+  rec.onend();
+  await flush();
+  out.pttFinalPlusTrailingInterim = submitted.slice();
+
+  // Case 3: PTT final "don’t check in to SH-201" (curly apostrophe) -> end (verify backend cancels it)
+  submitted = [];
+  topBtn.listeners.click();
+  rec = recs[recs.length - 1];
+  rec.onresult({ resultIndex: 0, results: [mkRes("don\u2019t check in to SH-201", true)] });
+  rec.onend();
+  await flush();
+  out.pttCurlyNegation = submitted.slice();
+
+  // Case 4: Hands-free same-event final check-in followed by "cancel" in the same event => MUST submit 0
+  submitted = [];
+  wakeBtn.listeners.click(); await flush();
+  rec = recs[recs.length - 1];
+  rec.onresult({
+    resultIndex: 0,
+    results: [mkRes("hey Omni space check in to SH-201", true), mkRes("cancel", true)],
+  });
+  await flush();
+  out.hfSameEventFinalThenCancel = submitted.slice();
+
+  // Case 4b: Hands-free same-event final check-in followed by interim "or LH-204" => MUST submit 0
+  nowMs += 4000; submitted = [];
+  rec.onresult({
+    resultIndex: 0,
+    results: [mkRes("hey Omni space check in to SH-201", true), mkRes("or LH-204", false)],
+  });
+  await flush();
+  out.hfSameEventFinalPlusInterim = submitted.slice();
+
+  // Case 5: Hands-free late final 180ms after an "aborted" error => MUST submit 0
+  nowMs += 4000; submitted = [];
+  const savedOnResult = rec.onresult;
+  rec.onerror({ error: "aborted" });
+  const handlerDetached = rec.onresult === null;
+  nowMs += 180;
+  // Even if browser or test invokes cached handler reference 180ms after abort, MUST be ignored
+  savedOnResult({ resultIndex: 0, results: [mkRes("hey Omni space check in to SH-201", true)] });
+  rec.onend();
+  await flush();
+  out.hfLateFinalAfterAbort = submitted.slice();
+  out.hfHandlerDetached = handlerDetached;
+
+  // Verify restart after abort produces a working fresh recognizer
+  nowMs += 350; runDueTimers(); await flush();
+  submitted = [];
+  const recAfterRestart = recs[recs.length - 1];
+  recAfterRestart.onresult({ resultIndex: 0, results: [mkRes("hey Omni space check in to SH-201", true)] });
+  await flush();
+  out.hfFreshAfterRestart = submitted.slice();
+
+  print(JSON.stringify(out));
+})().catch(e => { print("ERR:" + e); throw e; });
+"""
+        )
+        raw = subprocess.check_output([jsc_bin, "-e", js_script], text=True).strip()
+        data = json.loads(raw)
+
+        self.assertEqual(data["pttSplitFinalCheckin"], [])
+        self.assertEqual(len(data["pttSplitFinalReadOnly"]), 1)
+        self.assertFalse(data["pttSplitFinalReadOnly"][0]["allow_mutations"])
+        self.assertEqual(data["pttFinalPlusTrailingInterim"], [])
+        self.assertEqual(data["hfSameEventFinalThenCancel"], [])
+        self.assertEqual(data["hfSameEventFinalPlusInterim"], [])
+        self.assertEqual(data["hfLateFinalAfterAbort"], [])
+        self.assertTrue(data["hfHandlerDetached"])
+        self.assertEqual(len(data["hfFreshAfterRestart"]), 1)
+
+        # Replay PTT curly-apostrophe submission against real backend -> MUST cancel & NOT occupy SH-201
+        main_mod.store.space_live_state["sp-sh201"]["is_occupied"] = False
+        for item in data["pttCurlyNegation"]:
+            res = main_mod.voice_engine.execute_voice_command(
+                tenant_id=item["tenant_id"],
+                role=item["role"],
+                transcript=item["transcript"],
+                alternatives=item.get("alternatives"),
+                source=item.get("source", "VOICE_WEB"),
+                require_wake_word=item.get("require_wake_word", False),
+                allow_mutations=item.get("allow_mutations", True),
+            )
+            self.assertEqual(res["intent"], "CANCELLED_ACTION")
+            self.assertFalse(res["refresh_state"])
+        self.assertFalse(main_mod.store.space_live_state["sp-sh201"]["is_occupied"])
+
+
 if __name__ == "__main__":
     unittest.main()
