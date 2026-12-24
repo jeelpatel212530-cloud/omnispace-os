@@ -1288,7 +1288,7 @@ function make200() {
   await flush();
   if (!mod.getState().data || fetchCalls !== 2) throw new Error("A recovery failed");
 
-  // B: Follow-up manual retry hits longer Retry-After (15s) -> earlier 7s timer MUST be cleared and superseded
+  // B: Follow-up manual retry hits longer Retry-After (15s) -> earlier 7s timer cleared, stays in manual cooldown, blocks SSE at 7.2s, manual click recovers
   mod.resetAll();
   timers = []; fetchCalls = 0; ctx.renderCount = 0;
   fetchResponses = [make429(7), make429(15), make200()];
@@ -1296,17 +1296,15 @@ function make200() {
   nowMs += 140;
   await mod.refreshState({ manual: true });
   const activeTimersB = timers.filter(t => !t.cleared);
-  if (activeTimersB.length !== 1 || activeTimersB[0].ms !== 15150) {
-    throw new Error("B failed: expected single 15150ms timer, got " + JSON.stringify(activeTimersB));
+  if (activeTimersB.length !== 0 || !dbBadge.textContent.includes("15s") || typeof dbBadge.onclick !== "function") {
+    throw new Error("B failed: expected 0 auto timers and 15s manual badge, got timers=" + JSON.stringify(activeTimersB) + " badge=" + dbBadge.textContent);
   }
   nowMs += 7200;
   await mod.refreshState();
   if (fetchCalls !== 2) throw new Error("B premature fetch at 7.2s: fetchCalls=" + fetchCalls);
-  nowMs = activeTimersB[0].due;
-  activeTimersB[0].cleared = true;
-  activeTimersB[0].fn();
+  dbBadge.onclick();
   await flush();
-  if (!mod.getState().data || fetchCalls !== 3) throw new Error("B recovery failed");
+  if (!mod.getState().data || fetchCalls !== 3 || dbBadge.className !== "badge HEALTHY") throw new Error("B recovery failed");
 
   // C: Long Retry-After (42s) -> 0 auto timers, actionable click-to-retry badge
   mod.resetAll();
@@ -2347,6 +2345,389 @@ function mkRes(txt, isFinal) { return Object.assign([{ transcript: txt, confiden
             self.assertEqual(res["intent"], "CANCELLED_ACTION")
             self.assertFalse(res["refresh_state"])
         self.assertFalse(main_mod.store.space_live_state["sp-sh201"]["is_occupied"])
+
+    def test_22_codex_five_fail_regressions(self):
+        """Comprehensive regressions for stale speech & split nav, negation & competing alternatives, restart & late-final protection, additional PTT cancellations, and manual cooldown & subsequent error recovery."""
+        import json
+        import shutil
+        import subprocess
+        from backend import main as main_mod
+
+        # --- Backend: Negation & Competing Alternatives ---
+        main_mod.store.space_live_state["sp-sh201"]["is_occupied"] = False
+        main_mod.store.space_live_state["sp-lh204"]["is_occupied"] = True
+        for neg_phrase in (
+            "Hey OmniSpace, don't run ghost room scan",
+            "Hey OmniSpace, don\u2019t throttle SH-201",
+            "Hey OmniSpace, no, check in to SH-201",
+            "Hey OmniSpace, never mind release LH-204",
+        ):
+            r = main_mod.voice_engine.execute_voice_command(
+                tenant_id="horizon-univ",
+                role="CENTRAL_ADMIN",
+                transcript=neg_phrase,
+                source="VOICE_WEB",
+                require_wake_word=True,
+            )
+            self.assertEqual(r["intent"], "CANCELLED_ACTION", f"Expected CANCELLED_ACTION for {neg_phrase!r}")
+            self.assertFalse(r["refresh_state"])
+        self.assertFalse(main_mod.store.space_live_state["sp-sh201"]["is_occupied"])
+        self.assertTrue(main_mod.store.space_live_state["sp-lh204"]["is_occupied"])
+
+        # Backend: Mutating top with invalid room LH-999 + lower valid alt SH-201 MUST NOT promote SH-201
+        r_no_promo = main_mod.voice_engine.execute_voice_command(
+            tenant_id="horizon-univ",
+            role="CENTRAL_ADMIN",
+            transcript="Hey OmniSpace, check in to LH-999",
+            alternatives=["Hey OmniSpace, check in to SH-201"],
+            source="VOICE_WEB",
+            require_wake_word=True,
+        )
+        self.assertFalse(r_no_promo["refresh_state"])
+        self.assertFalse(main_mod.store.space_live_state["sp-sh201"]["is_occupied"])
+
+        # Backend: Mutating top + lower negated alt MUST cancel
+        r_neg_alt = main_mod.voice_engine.execute_voice_command(
+            tenant_id="horizon-univ",
+            role="CENTRAL_ADMIN",
+            transcript="Hey OmniSpace, check in to SH-201",
+            alternatives=["Hey OmniSpace, don't check in to SH-201"],
+            source="VOICE_WEB",
+            require_wake_word=True,
+        )
+        self.assertEqual(r_neg_alt["intent"], "CANCELLED_ACTION")
+        self.assertFalse(r_neg_alt["refresh_state"])
+        self.assertFalse(main_mod.store.space_live_state["sp-sh201"]["is_occupied"])
+
+        jsc_bin = "/System/Library/Frameworks/JavaScriptCore.framework/Versions/A/Helpers/jsc"
+        if not shutil.which(jsc_bin) and not Path(jsc_bin).exists():
+            self.skipTest("JavaScriptCore jsc not available")
+
+        # --- Frontend voice_assistant.js: Stale speech, split nav, alternatives, restarts, PTT cancellations ---
+        va_path = str(ROOT / "frontend" / "voice_assistant.js")
+        va_script = (
+            f"const vaSrc = readFile({json.dumps(va_path)});\n"
+            + r"""
+let nowMs = 120000;
+const DateOrig = Date;
+function FakeDate() { return new DateOrig(nowMs); }
+FakeDate.now = () => nowMs;
+let timers = [];
+let submitted = [];
+let recs = [];
+let domCb = null;
+class FakeRec { constructor() { recs.push(this); } start() {} stop() {} }
+const topBtn = { listeners: {}, dataset: {}, addEventListener(k, fn) { this.listeners[k] = fn; }, classList: { toggle() {} } };
+const wakeBtn = { listeners: {}, addEventListener(k, fn) { this.listeners[k] = fn; }, classList: { toggle() {} }, textContent: "" };
+const win = {
+  location: { pathname: "/" },
+  SpeechRecognition: FakeRec,
+  addEventListener: () => {},
+  getOmniSpaceContext: () => ({ tenantId: "horizon-univ", role: "CENTRAL_ADMIN", spaceId: null }),
+  refreshOmniSpaceState: () => {},
+};
+const doc = {
+  readyState: "loading",
+  getElementById: (id) => (id === "voiceTopbarBtn" ? topBtn : id === "voiceWakeToggleBtn" ? wakeBtn : null),
+  querySelectorAll: () => [],
+  addEventListener: (k, fn) => { if (k === "DOMContentLoaded") domCb = fn; },
+};
+function fakeFetch(url, opts) {
+  if (String(url).includes("/command")) {
+    submitted.push(JSON.parse(opts.body));
+    return Promise.resolve({ ok: true, json: () => Promise.resolve({ status: "OK", intent: "OK", response: "ok", spoken_response: "" }) });
+  }
+  return Promise.resolve({ ok: true, json: () => Promise.resolve({ enabled: true, wake_word: "Hey OmniSpace", tts_provider: "NONE" }) });
+}
+function fakeSetTimeout(cb, ms) { const id = timers.length + 1; timers.push({ id, cb, ms, due: nowMs + ms, cleared: false }); return id; }
+function fakeClearTimeout(id) { const t = timers.find(x => x.id === id); if (t) t.cleared = true; }
+function runDueTimers() {
+  let progressed = true;
+  while (progressed) {
+    progressed = false;
+    for (const t of timers) {
+      if (!t.cleared && t.due <= nowMs) { t.cleared = true; t.cb(); progressed = true; }
+    }
+  }
+}
+new Function("window","document","fetch","setTimeout","clearTimeout","Date","localStorage","sessionStorage", vaSrc)(
+  win, doc, fakeFetch, fakeSetTimeout, fakeClearTimeout, FakeDate, { getItem: () => null }, { getItem: () => null }
+);
+async function flush() { for (let i = 0; i < 10; i++) await Promise.resolve(); }
+function mkRes(txt, isFinal, extraAlts = []) {
+  return Object.assign([{ transcript: txt, confidence: 0.92 }, ...extraAlts.map((t, i) => ({ transcript: t, confidence: 0.8 - i * 0.1 }))], { isFinal });
+}
+
+(async () => {
+  domCb(); await flush();
+  const out = {};
+
+  // 1. Stale speech & split navigation (hands-free)
+  wakeBtn.listeners.click(); await flush();
+  let rec = recs[recs.length - 1];
+
+  // 1a. Dangling incomplete prefix on onend -> 0 commands
+  submitted = [];
+  rec.onresult({ resultIndex: 0, results: [mkRes("hey omni space open", true)] });
+  nowMs += 300;
+  rec.onend();
+  nowMs += 400; runDueTimers(); await flush();
+  out.danglingPrefixOnEnd = submitted.slice();
+
+  // 1b. Abandoned splitWakePrefix replaced by new wake command -> only new command commits
+  nowMs += 4000; submitted = [];
+  rec = recs[recs.length - 1];
+  rec.onresult({ resultIndex: 0, results: [mkRes("hey omni space open", true)] });
+  nowMs += 200;
+  rec.onresult({ resultIndex: 1, results: [mkRes("hey omni space open", true), mkRes("hey omni space campus status", true)] });
+  await flush();
+  out.abandonedPrefix = submitted.slice();
+
+  // 1c. Split navigation for building view & vault
+  nowMs += 4000; submitted = [];
+  rec.onresult({ resultIndex: 0, results: [mkRes("hey omni space open", true)] });
+  nowMs += 200;
+  rec.onresult({ resultIndex: 1, results: [mkRes("hey omni space open", true), mkRes("building view", true)] });
+  await flush();
+  nowMs += 3000;
+  rec.onresult({ resultIndex: 0, results: [mkRes("hey omni space show", true)] });
+  nowMs += 200;
+  rec.onresult({ resultIndex: 1, results: [mkRes("hey omni space show", true), mkRes("vault", true)] });
+  await flush();
+  out.splitNavTabs = submitted.slice();
+
+  // 2. Competing alternatives in frontend pickBestAlternative
+  // 2a. Top mutating LH-999 + lower SH-201 -> must NOT promote SH-201
+  nowMs += 4000; submitted = [];
+  rec.onresult({ resultIndex: 0, results: [mkRes("hey omni space check in to LH-999", true, ["hey omni space check in to SH-201"])] });
+  await flush();
+  out.noPromoteInvalidTop = submitted.slice();
+
+  // 2b. Top mutating SH-201 + lower negated alt -> must cancel (0 commands)
+  nowMs += 4000; submitted = [];
+  rec.onresult({ resultIndex: 0, results: [mkRes("hey omni space check in to SH-201", true, ["hey omni space don't check in to SH-201"])] });
+  await flush();
+  out.lowerNegatedAlt = submitted.slice();
+
+  // 3. Restart & late-final protection
+  // 3a. Punctuation/spacing variant replay across restart -> deduplicated to 1
+  nowMs += 4000; submitted = [];
+  rec.onresult({ resultIndex: 0, results: [mkRes("hey omnispace check in to SH 201", true)] });
+  await flush();
+  nowMs += 100; rec.onend();
+  nowMs += 350; runDueTimers(); await flush();
+  rec = recs[recs.length - 1];
+  rec.onresult({ resultIndex: 0, results: [mkRes("hey omni space, check in to SH-201.", true)] });
+  await flush();
+  out.normalizedRestartDedupe = submitted.slice();
+
+  // 3b. Buffered interim aborted via onerror -> late final replay on restarted recognizer suppressed
+  nowMs += 4000; submitted = [];
+  rec.onresult({ resultIndex: 0, results: [mkRes("hey omni space check in to SH-201", false)] });
+  nowMs += 100;
+  rec.onerror({ error: "aborted" });
+  rec.onend();
+  nowMs += 350; runDueTimers(); await flush();
+  rec = recs[recs.length - 1];
+  rec.onresult({ resultIndex: 0, results: [mkRes("hey omni space check in to SH-201", true)] });
+  await flush();
+  out.abortedInterimLateReplay = submitted.slice();
+
+  // Turn off wake mode for PTT tests
+  wakeBtn.listeners.click(); await flush();
+
+  // 4. Additional PTT cancellation sequences + PTT split read-only nav
+  // 4a. PTT final -> empty retraction results:[] -> onend => 0 commands
+  submitted = [];
+  topBtn.listeners.click();
+  rec = recs[recs.length - 1];
+  rec.onresult({ resultIndex: 0, results: [mkRes("check in to SH-201", true)] });
+  rec.onresult({ resultIndex: 0, results: [] });
+  rec.onend();
+  await flush();
+  out.pttFinalThenEmptyRetract = submitted.slice();
+
+  // 4b. PTT final + interim "cancel" -> cleared interim -> onend => 0 commands
+  submitted = [];
+  topBtn.listeners.click();
+  rec = recs[recs.length - 1];
+  rec.onresult({ resultIndex: 0, results: [mkRes("check in to SH-201", true), mkRes("cancel", false)] });
+  rec.onresult({ resultIndex: 0, results: [mkRes("check in to SH-201", true)] });
+  rec.onend();
+  await flush();
+  out.pttCancelThenCleared = submitted.slice();
+
+  // 4c. PTT final curly negation blocked client-side => 0 commands
+  submitted = [];
+  topBtn.listeners.click();
+  rec = recs[recs.length - 1];
+  rec.onresult({ resultIndex: 0, results: [mkRes("don\u2019t check in to SH-201", true)] });
+  rec.onend();
+  await flush();
+  out.pttCurlyNegClientBlocked = submitted.slice();
+
+  // 4d. PTT final reverted to interim -> onend => 0 commands
+  submitted = [];
+  topBtn.listeners.click();
+  rec = recs[recs.length - 1];
+  rec.onresult({ resultIndex: 0, results: [mkRes("check in to SH-201", true)] });
+  rec.onresult({ resultIndex: 0, results: [mkRes("check in to SH-201", false)] });
+  rec.onend();
+  await flush();
+  out.pttFinalRevertedToInterim = submitted.slice();
+
+  // 4e. PTT split final "open" + interim "3D twin" -> read-only submit (allow_mutations: false)
+  submitted = [];
+  topBtn.listeners.click();
+  rec = recs[recs.length - 1];
+  rec.onresult({ resultIndex: 0, results: [mkRes("open", true), mkRes("3D twin", false)] });
+  rec.onend();
+  await flush();
+  out.pttSplitFinalInterimNav = submitted.slice();
+
+  print(JSON.stringify(out));
+})().catch(e => { print("ERR:" + e); throw e; });
+"""
+        )
+        raw_va = subprocess.check_output([jsc_bin, "-e", va_script], text=True).strip()
+        va_data = json.loads(raw_va)
+
+        self.assertEqual(va_data["danglingPrefixOnEnd"], [])
+        self.assertEqual([c["transcript"] for c in va_data["abandonedPrefix"]], ["hey omni space campus status"])
+        self.assertEqual(
+            [c["transcript"] for c in va_data["splitNavTabs"]],
+            ["hey omni space open building view", "hey omni space show vault"],
+        )
+        self.assertTrue(all(c["allow_mutations"] is False for c in va_data["splitNavTabs"]))
+        self.assertEqual(len(va_data["noPromoteInvalidTop"]), 1)
+        self.assertIn("LH-999", va_data["noPromoteInvalidTop"][0]["transcript"])
+        self.assertEqual(va_data["lowerNegatedAlt"], [])
+        self.assertEqual(len(va_data["normalizedRestartDedupe"]), 1)
+        self.assertEqual(va_data["abortedInterimLateReplay"], [])
+        self.assertEqual(va_data["pttFinalThenEmptyRetract"], [])
+        self.assertEqual(va_data["pttCancelThenCleared"], [])
+        self.assertEqual(va_data["pttCurlyNegClientBlocked"], [])
+        self.assertEqual(va_data["pttFinalRevertedToInterim"], [])
+        self.assertEqual(len(va_data["pttSplitFinalInterimNav"]), 1)
+        self.assertEqual(va_data["pttSplitFinalInterimNav"][0]["transcript"], "open 3D twin")
+        self.assertFalse(va_data["pttSplitFinalInterimNav"][0]["allow_mutations"])
+
+        # --- Frontend app.js: Manual cooldown monotonicity & subsequent error recovery ---
+        app_path = str(ROOT / "frontend" / "app.js")
+        app_script = (
+            f"const appSrc = readFile({json.dumps(app_path)});\n"
+            + r"""
+const apiMatch = appSrc.match(/async function api\(url, opts = \{\}\) \{[\s\S]*?\n\}/);
+const refreshMatch = appSrc.match(/const INITIAL_429_MAX_AUTO_RETRY_SECONDS[\s\S]*?window\.refreshOmniSpaceState = refreshState;/);
+let nowMs = 80000;
+const DateOrig = Date;
+function FakeDate() { return new DateOrig(nowMs); }
+FakeDate.now = () => nowMs;
+let timers = [];
+let fetchCalls = 0;
+let fetchHandlers = [];
+let dbBadge = { textContent: "DB: Loading...", className: "badge HEALTHY", style: {}, title: "", onclick: null };
+const harness = `
+  let state = { tenantId: "horizon-univ", data: null };
+  function toast() {}
+  function renderAll() {}
+  async function loadOrgDirectory() {}
+  const document = { getElementById: (id) => (id === "dbBadge" ? dbBadge : null) };
+  const window = {};
+  let refreshStateInFlight = false;
+  let refreshStatePending = false;
+  let refreshStateSeq = 0;
+  let latestAppliedStateSeq = 0;
+  ${apiMatch[0]}
+  ${refreshMatch[0]}
+  return { refreshState, getState: () => state, resetAll: () => { state.data = null; refreshStateRetryCount = 0; refreshStateBlockedUntil = 0; refreshStatePending = false; refreshStatePendingManual = false; clearRefreshRetryTimer(); dbBadge.textContent = "DB: Loading..."; dbBadge.onclick = null; } };
+`;
+function fakeSetTimeout(fn, ms) { const id = timers.length + 1; timers.push({ id, fn, ms, due: nowMs + ms, cleared: false }); return id; }
+function fakeClearTimeout(id) { const t = timers.find(x => x.id === id); if (t) t.cleared = true; }
+function fakeFetch() {
+  fetchCalls += 1;
+  const h = fetchHandlers.shift();
+  return typeof h === "function" ? h() : (h instanceof Error ? Promise.reject(h) : Promise.resolve(h));
+}
+async function flush() { for (let i = 0; i < 12; i++) await Promise.resolve(); }
+const mod = new Function("fetch","setTimeout","clearTimeout","dbBadge","Date", harness)(
+  fakeFetch, fakeSetTimeout, fakeClearTimeout, dbBadge, FakeDate
+);
+function make429(ra) {
+  return {
+    ok: false, status: 429, statusText: "Too Many Requests",
+    headers: { get: (k) => (k.toLowerCase() === "retry-after" ? String(ra) : null) },
+    json: () => Promise.resolve({ detail: "Rate limit exceeded", retry_after_seconds: ra }),
+  };
+}
+function make503() {
+  return {
+    ok: false, status: 503, statusText: "Service Unavailable",
+    headers: { get: () => null },
+    json: () => Promise.resolve({ detail: "Service Unavailable" }),
+  };
+}
+function make200() {
+  return { ok: true, status: 200, headers: { get: () => null }, json: () => Promise.resolve({ spaces: [] }) };
+}
+(async () => {
+  // 1. 429(42s) -> early manual click at +1s -> 429(7s) MUST keep monotonic ~41s cooldown, 0 auto timers, block SSE at +10s
+  fetchHandlers = [make429(42), make429(7), make200()];
+  await mod.refreshState();
+  nowMs += 1000;
+  dbBadge.onclick();
+  await flush();
+  const active1 = timers.filter(t => !t.cleared);
+  if (active1.length !== 0 || !dbBadge.textContent.includes("41s") || typeof dbBadge.onclick !== "function") {
+    throw new Error("Monotonic cooldown failed: timers=" + active1.length + " badge=" + dbBadge.textContent);
+  }
+  nowMs += 10000;
+  await mod.refreshState();
+  if (fetchCalls !== 2) throw new Error("SSE bypassed monotonic cooldown: fetchCalls=" + fetchCalls);
+  dbBadge.onclick();
+  await flush();
+  if (!mod.getState().data || dbBadge.className !== "badge HEALTHY") throw new Error("Manual recovery failed");
+
+  // 2. Subsequent 503 & network error AFTER state.data is already loaded -> clickable retryable badge, clean recovery
+  fetchHandlers = [make503(), new TypeError("Network down"), make200()];
+  await mod.refreshState();
+  if (!dbBadge.textContent.includes("503") || typeof dbBadge.onclick !== "function") {
+    throw new Error("Subsequent 503 not retryable: badge=" + dbBadge.textContent);
+  }
+  dbBadge.onclick();
+  await flush();
+  if (!dbBadge.textContent.includes("Connection error") || typeof dbBadge.onclick !== "function") {
+    throw new Error("Subsequent network error not retryable: badge=" + dbBadge.textContent);
+  }
+  dbBadge.onclick();
+  await flush();
+  if (dbBadge.className !== "badge HEALTHY") throw new Error("Subsequent error recovery failed");
+
+  // 3. Manual click while an in-flight request resolves to error never sticks on Retrying
+  mod.resetAll();
+  timers = []; fetchCalls = 0;
+  let resolveSlow;
+  const slowPromise = new Promise(r => { resolveSlow = r; });
+  fetchHandlers = [() => slowPromise, make200()];
+  const pSlow = mod.refreshState();
+  const pManualQueued = mod.refreshState({ manual: true });
+  resolveSlow(make503());
+  await pSlow;
+  await pManualQueued;
+  await flush();
+  if (dbBadge.textContent.includes("Retrying")) throw new Error("Stuck on Retrying after in-flight 503");
+  if (!mod.getState().data && typeof dbBadge.onclick === "function") {
+    dbBadge.onclick();
+    await flush();
+  }
+  if (!mod.getState().data || dbBadge.className !== "badge HEALTHY") throw new Error("In-flight manual recovery failed");
+
+  print("CODEX_APP_RECOVERY_OK");
+})().catch(e => { print("ERR:" + e); throw e; });
+"""
+        )
+        out_app = subprocess.check_output([jsc_bin, "-e", app_script], text=True).strip()
+        self.assertEqual(out_app, "CODEX_APP_RECOVERY_OK")
 
 
 if __name__ == "__main__":

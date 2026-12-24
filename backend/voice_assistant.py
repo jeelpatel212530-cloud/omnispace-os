@@ -709,11 +709,11 @@ class VoiceRecognitionEngine:
         return None
 
     _NEGATION_RE = re.compile(
-        r"\b(?:do\s+not|don['’ʼ]?t|dont|never\s*mind|never|stop|cancel|abort|undo|forget|scratch|disregard)\b",
+        r"(?:\b(?:do\s+not|don['’ʼ`]?t|dont|did\s+not|didn['’ʼ`]?t|will\s+not|won['’ʼ`]?t|cannot|can['’ʼ`]?t|never\s*mind|never|stop|cancel|abort|undo|forget|scratch|disregard|hold\s+on|belay|skip\s+that|nope|nah)\b|(?:^|[.!?;]\s*)no\s*,\s*)",
         re.IGNORECASE,
     )
     _MUTATING_INTENT_RE = re.compile(
-        r"\b(?:check[\s-]*in|check\s+into|checking\s+in|claim\s+room|claim\s+this|occupy|release|book\s+for|work\s+order|throttle|report|broken|fault|damaged|projector|ac|hoard|idle|overflow|underutilized|ghost\s+scan|assign|prep|tech\s+team|maintenance|ticket)\b",
+        r"\b(?:check[\s-]*in|check\s+into|checking\s+in|claim\s+room|claim\s+this|occupy|release|book(?:\s+for)?|work\s+order|throttle|report|broken|fault|damaged|projector|ac|hoard|idle|overflow|underutilized|ghost\s+(?:room\s+)?scan|ghost\s+rooms?|no[\s-]?show|assign|prep|tech\s+team|maintenance|ticket|fix|repair|close|reopen|lock|unlock|reset)\b",
         re.IGNORECASE,
     )
     _WAYFINDING_TRIGGERS = (
@@ -747,8 +747,25 @@ class VoiceRecognitionEngine:
         top_is_negated = bool(self._NEGATION_RE.search(top_q))
         top_is_mutating = bool(self._MUTATING_INTENT_RE.search(top_q))
         top_is_ambiguous_mutation = top_is_mutating and len(re.findall(r"\b\d{3}\b", top_norm)) > 1
-        # Never promote a lower-ranked alternative over a negated or ambiguous mutating top transcript
-        if top_is_negated or top_is_ambiguous_mutation:
+
+        # If any candidate is negated while any candidate is mutating, return the negated candidate so it cancels safely
+        any_mutating = top_is_mutating
+        negated_candidate: Optional[Tuple[str, int, bool, Optional[str], str]] = (
+            (top_scrubbed, top_redactions, top_wake, top_matched_w, top_cmd) if top_is_negated else None
+        )
+        for cand in raw_list[1:]:
+            sc, rd = scrub_transcript_pii(cand)
+            wk, mw, cm = strip_wake_word(sc, wake_word)
+            qc = (cm or sc).lower()
+            if self._MUTATING_INTENT_RE.search(qc):
+                any_mutating = True
+            if negated_candidate is None and self._NEGATION_RE.search(qc):
+                negated_candidate = (sc, rd, wk, mw, cm)
+        if negated_candidate is not None and any_mutating:
+            return negated_candidate
+
+        # Never promote a lower-ranked alternative over a negated, mutating, or ambiguous top transcript
+        if top_is_negated or top_is_ambiguous_mutation or top_is_mutating:
             return top_scrubbed, top_redactions, top_wake, top_matched_w, top_cmd
 
         for idx, cand in enumerate(raw_list):
@@ -761,7 +778,7 @@ class VoiceRecognitionEngine:
 
             q_check = (cmd_text or scrubbed).lower()
             # Never promote a lower-ranked mutating alternative when the top transcript was not mutating
-            if idx > 0 and self._MUTATING_INTENT_RE.search(q_check) and not top_is_mutating:
+            if idx > 0 and self._MUTATING_INTENT_RE.search(q_check):
                 continue
 
             score = 0 if idx == 0 else -1
