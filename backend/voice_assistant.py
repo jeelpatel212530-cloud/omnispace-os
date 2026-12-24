@@ -575,12 +575,24 @@ class VoiceRecognitionEngine:
         )
         return s
 
+    @staticmethod
+    def _has_ambiguous_room_numbers(normalized_lower: str) -> bool:
+        """Return True when >1 room-like 2-4 digit number appears (catches compact codes like SH201 128 and 2-digit extras like SH-201 12)."""
+        cleaned = re.sub(r"\b\d{1,2}:\d{2}\b", " ", normalized_lower)
+        cleaned = re.sub(
+            r"\b\d{1,4}\s*(?:minutes?|mins?|hours?|hrs?|seconds?|secs?|seats?|people|persons?|students?|capacity|am|pm|%|percent|degrees?|kwh|kw|metres?|meters?|ft|feet|floors?|floor)\b",
+            " ",
+            cleaned,
+        )
+        nums = [n for n in re.findall(r"\d+", cleaned) if 2 <= len(n) <= 4]
+        return len(nums) > 1
+
     def _find_mentioned_space(self, tenant_id: str, text_lower: str, strict: bool = False) -> Optional[Dict[str, Any]]:
         spaces = self.store.get_enriched_spaces(tenant_id)
         normalized = self._normalize_spoken_room_codes(text_lower)
-        # In strict mode (state-mutating check-in), never guess when multiple 3-digit numbers appear
-        # (e.g. "LH-204 and SH-201", "LH-204 128", "128 LH-204", "128 204")
-        if strict and len(re.findall(r"\b\d{3}\b", normalized)) > 1:
+        # In strict mode (state-mutating commands), never guess when multiple room-like numbers appear
+        # (e.g. "LH-204 and SH-201", "SH201 128", "SH-201 12", "LH-204 128", "128 204")
+        if strict and self._has_ambiguous_room_numbers(normalized):
             return None
 
         # Collect all exact room code / full room name matches; reject ambiguity if >1 distinct room matches
@@ -621,8 +633,8 @@ class VoiceRecognitionEngine:
         )
         strict_allowed_prev = {"", "room", "space", "number", "no", "to", "into", "at", "for", "in", "hall"}
 
-        # In strict mode (state-mutating check-in), never guess when multiple 3-digit numbers appear (e.g. "check in 128 204")
-        if strict and len(re.findall(r"\b\d{3}\b", normalized)) > 1:
+        # In strict mode (state-mutating commands), never guess when multiple room-like numbers appear
+        if strict and self._has_ambiguous_room_numbers(normalized):
             return None
 
         # Fallback: unique 3-digit room number ONLY when no conflicting room prefix/type was spoken
@@ -715,7 +727,7 @@ class VoiceRecognitionEngine:
         re.IGNORECASE,
     )
     _STANDALONE_CANCEL_RE = re.compile(
-        r"^\s*(?:please\s+)?(?:cancel(?:\s+(?:that|it|this))?|abort(?:\s+(?:that|it|this))?|never\s*mind|stop(?:\s+(?:that|it|this))?|undo(?:\s+(?:that|it|this))?|forget(?:\s+(?:that|it|this))?|scratch(?:\s+(?:that|it|this))?|disregard(?:\s+(?:that|it|this))?|hold\s+(?:on|off)|belay(?:\s+that)?|skip(?:\s+that)?|wait|nope|nah|no|don['’‘ʼ`′]?t|do\s+not)[.!?,\s]*$",
+        r"^\s*(?:please\s+)?(?:cancel(?:\s+(?:that|it|this))?|abort(?:\s+(?:that|it|this))?|never\s*mind|stop(?:\s+(?:that|it|this))?|undo(?:\s+(?:that|it|this))?|forget(?:\s+(?:that|it|this))?|scratch(?:\s+(?:that|it|this))?|disregard(?:\s+(?:that|it|this))?|hold\s+(?:on|off)|belay(?:\s+that)?|skip(?:\s+that)?|wait|nope|nah|no|not|don['’‘ʼ`′]?t|do\s+not)[.!?,\s]*$",
         re.IGNORECASE,
     )
     _MUTATING_INTENT_RE = re.compile(
@@ -768,7 +780,7 @@ class VoiceRecognitionEngine:
         top_norm = self._normalize_spoken_room_codes(top_q)
         top_is_negated = bool(self._NEGATION_RE.search(top_q))
         top_is_mutating = self._is_mutating_intent(top_q)
-        top_is_ambiguous_mutation = top_is_mutating and len(re.findall(r"\b\d{3}\b", top_norm)) > 1
+        top_is_ambiguous_mutation = top_is_mutating and self._has_ambiguous_room_numbers(top_norm)
 
         # If any candidate is negated while any candidate is mutating, return the negated candidate so it cancels safely
         any_mutating = top_is_mutating
@@ -905,8 +917,8 @@ class VoiceRecognitionEngine:
         response_text = ""
 
         try:
-            # 0. Explicit negation of a state-mutating action or standalone cancel (e.g. "do not check in to SH-201", "cancel", "wait")
-            if (self._NEGATION_RE.search(ql) and self._is_mutating_intent(ql)) or self._STANDALONE_CANCEL_RE.match(ql):
+            # 0. Explicit negation of a state-mutating or navigation action, or standalone cancel (e.g. "do not check in to SH-201", "do not open 3D view", "cancel", "not")
+            if (self._NEGATION_RE.search(ql) and (self._is_mutating_intent(ql) or self._detect_ui_navigation(ql))) or self._STANDALONE_CANCEL_RE.match(ql):
                 intent = "CANCELLED_ACTION"
                 refresh_state = False
                 response_text = "Okay, cancelled — no room changes were made."
@@ -996,7 +1008,7 @@ class VoiceRecognitionEngine:
                         competing_by_id[sp_cand["space_id"]] = sp_cand
 
                 norm_ql = self._normalize_spoken_room_codes(ql)
-                multi_num_in_ql = len(re.findall(r"\b\d{3}\b", norm_ql)) > 1
+                multi_num_in_ql = self._has_ambiguous_room_numbers(norm_ql)
                 competing_conflict = len(competing_by_id) > 1
 
                 target = None if (competing_conflict or multi_num_in_ql) else self._find_mentioned_space(tenant_id, ql, strict=True)
@@ -1058,17 +1070,27 @@ class VoiceRecognitionEngine:
                     any(w in ql for w in ("hoard", "idle", "overflow", "underutilized", "right-siz", "right siz", "predict", "timetable", "optimize"))
                     or bool(re.search(r"\b(?:bms|hvac|energy|kwh|power)\b", ql))
                 )
+                is_prep_or_wo = bool(
+                    re.search(
+                        r"\b(?:prep(?:are|aring|aration|ped|s)?|work\s+orders?|assign(?:ing|ment|s)?|tech\s+team|maintenance|tickets?)\b",
+                        ql,
+                    )
+                )
                 is_room_search = (
                     (
                         any(w in ql for w in ("find", "available", "availability", "seminar", "hall", "room", "space", "spaces", "search"))
                         or bool(re.search(r"\b(?:which|list|has|have|with)\b", ql))
                     )
+                    and not is_prep_or_wo
                     and not re.search(r"\b(?:release|broken|fault|damaged|report|fix|repair|not\s+working)\b", ql)
                 )
                 is_voice_fault_or_release = (
                     not is_hoarding_or_bms_or_rs
                     and not is_room_search
-                    and bool(re.search(r"\b(?:release|broken|fault|ac|projector|damaged|not\s+working)\b", ql))
+                    and (
+                        is_prep_or_wo
+                        or bool(re.search(r"\b(?:release|broken|fault|ac|projector|damaged|not\s+working)\b", ql))
+                    )
                 )
                 needs_room_clarification = False
                 if is_voice_fault_or_release:
@@ -1083,21 +1105,39 @@ class VoiceRecognitionEngine:
                         if sp_cand:
                             competing_by_id[sp_cand["space_id"]] = sp_cand
                     norm_ql = self._normalize_spoken_room_codes(ql)
-                    multi_num_in_ql = len(re.findall(r"\b\d{3}\b", norm_ql)) > 1
+                    multi_num_in_ql = self._has_ambiguous_room_numbers(norm_ql)
                     competing_conflict = len(competing_by_id) > 1
                     target_sp = None if (competing_conflict or multi_num_in_ql) else self._find_mentioned_space(tenant_id, ql, strict=True)
                     explicit_current_room = bool(re.search(r"\b(?:this\s+room|this\s+space|selected\s+room|current\s+room|here)\b", ql))
-                    if not target_sp and not competing_conflict and not multi_num_in_ql and space_id_context and (source == "VOICE_KIOSK" or explicit_current_room):
+                    # Detect an explicit unknown/unmatched room target (e.g. "ZZ-999" or "in room Alpha") so kiosk never falls back to its own room
+                    explicit_code_target = bool(
+                        re.search(r"\b(?:[a-z]{1,4}[-\s]*\d{2,4}|(?:room|hall|lab|space)\s+(?!here\b|now\b|early\b|please\b|for\b|with\b|today\b)[a-z0-9-]{2,16})\b", norm_ql)
+                    )
+                    named_action_target = self._extract_named_target(
+                        ql,
+                        (
+                            r"\b(?:release|prep(?:are)?)\s+(?:the\s+)?([a-z0-9][a-z0-9-]{1,20})\b",
+                            r"\b(?:in|for|at)\s+(?:room\s+)?([a-z]{1,4}[-\s]*\d{2,4}|room\s+[a-z0-9-]+)\b",
+                        ),
+                    )
+                    if named_action_target in ("early", "now", "please", "it", "this", "here", "today", "projector", "ac", "hall", "space", "lab", "all"):
+                        named_action_target = None
+                    explicit_unmatched_target = not target_sp and not explicit_current_room and (explicit_code_target or bool(named_action_target))
+                    if not target_sp and not competing_conflict and not multi_num_in_ql and not explicit_unmatched_target and space_id_context and (source == "VOICE_KIOSK" or explicit_current_room):
                         ctx_sp = self.store.spaces.get(space_id_context)
                         if ctx_sp and ctx_sp["tenant_id"] == tenant_id:
                             target_sp = ctx_sp
                     if competing_conflict or multi_num_in_ql:
                         needs_room_clarification = True
-                        response_text = "I heard multiple rooms or room numbers. Please repeat a single room code, such as LH-204, before releasing or reporting a fault."
+                        response_text = "I heard multiple rooms or room numbers. Please repeat a single room code, such as LH-204, before releasing, prepping, or reporting a fault."
+                        tool_traces.append({"tool": "voice_room_clarification_guard", "rbac_status": "ALLOWED"})
+                    elif explicit_unmatched_target:
+                        needs_room_clarification = True
+                        response_text = "I couldn't match that room code. Please repeat a valid room code, such as LH-204 or SH-201."
                         tool_traces.append({"tool": "voice_room_clarification_guard", "rbac_status": "ALLOWED"})
                     elif not target_sp:
                         needs_room_clarification = True
-                        response_text = "Which room would you like to release or report a fault for? Please include a room code, such as LH-204."
+                        response_text = "Which room would you like to release, prep, or report a fault for? Please include a room code, such as LH-204."
                         tool_traces.append({"tool": "voice_room_clarification_guard", "rbac_status": "ALLOWED"})
                     elif target_sp["code"].lower() not in ql:
                         effective_prompt = f"{q} in {target_sp['code']}"

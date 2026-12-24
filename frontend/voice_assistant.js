@@ -35,11 +35,15 @@
     hudTimer: null,
     restartTimer: null,
     interimCommitTimer: null,
+    followUpTimer: null,
+    isPushToTalkActive: false,
     recognitionGen: 0,
     lastCommittedKey: "",
     lastCommittedAt: 0,
     lastCancelledKey: "",
     lastCancelledAt: 0,
+    recentMutatingInterims: [],
+    suppressedReplayKeys: new Map(),
   };
 
   if (state.isKiosk) {
@@ -368,7 +372,11 @@
   }
 
   function finishSpeaking() {
-    setMode(state.wakeWordActive ? "wake" : "idle");
+    if (Date.now() < state.wakeFollowUpUntil) {
+      setMode("listening", "Yes? Go ahead...");
+    } else {
+      setMode(state.wakeWordActive ? "wake" : "idle");
+    }
     if (state.wakeWordActive && !state.recognition) {
       if (state.restartTimer) {
         clearTimeout(state.restartTimer);
@@ -376,7 +384,7 @@
       }
       state.restartTimer = setTimeout(() => {
         state.restartTimer = null;
-        if (state.wakeWordActive && state.mode !== "listening" && state.mode !== "speaking") {
+        if (state.wakeWordActive && !state.isPushToTalkActive && state.mode !== "speaking") {
           startContinuousWakeWord();
         }
       }, 150);
@@ -499,6 +507,10 @@
 
       if (res.intent === "CANCELLED_ACTION") {
         state.wakeFollowUpUntil = 0;
+        if (state.followUpTimer) {
+          clearTimeout(state.followUpTimer);
+          state.followUpTimer = null;
+        }
       }
 
       const hudTranscriptText = res.transcript_sanitized || clean;
@@ -512,6 +524,10 @@
         // If the user cancelled while WAKE_ACK was in flight, do not re-arm the follow-up window
         if (state.lastCancelledAt >= startedAt) {
           state.wakeFollowUpUntil = 0;
+          if (state.followUpTimer) {
+            clearTimeout(state.followUpTimer);
+            state.followUpTimer = null;
+          }
           if (state.mode === "listening") {
             setMode(state.wakeWordActive ? "wake" : "idle");
           }
@@ -521,6 +537,22 @@
         // Allow the next utterance in hands-free mode without repeating the wake phrase
         state.wakeFollowUpUntil = Date.now() + 12000;
         setMode("listening", "Yes? Go ahead...", hudTranscriptText, res.spoken_response || res.response);
+        if (state.followUpTimer) {
+          clearTimeout(state.followUpTimer);
+          state.followUpTimer = null;
+        }
+        state.followUpTimer = setTimeout(() => {
+          state.followUpTimer = null;
+          if (Date.now() >= state.wakeFollowUpUntil) {
+            state.wakeFollowUpUntil = 0;
+            if (state.mode === "listening" && !state.isPushToTalkActive) {
+              setMode(state.wakeWordActive ? "wake" : "idle");
+            }
+            if (state.wakeWordActive && !state.recognition && !state.isPushToTalkActive && state.mode !== "speaking") {
+              startContinuousWakeWord();
+            }
+          }
+        }, 12050);
         if (willSpeak) {
           speakText(res.spoken_response, res.speech_rate, hudTranscriptText);
         }
@@ -689,6 +721,7 @@
 
   // ---- Browser Web Speech API (Push-to-Talk & Continuous Alexa Wake Word) ----
   function stopBrowserRecognition() {
+    state.isPushToTalkActive = false;
     if (state.restartTimer) {
       clearTimeout(state.restartTimer);
       state.restartTimer = null;
@@ -805,15 +838,97 @@
     return false;
   }
 
+  const STANDALONE_NOT_RE = /^\s*not\s*[.!?\,\s]*$/i;
+  const REPLAY_SUPPRESSION_MS = 2500;
+  const RECENT_MUTATING_WINDOW_MS = 3000;
+
+  function isNegatedOrStandaloneNot(txt) {
+    const s = String(txt || "").trim();
+    if (!s) return false;
+    return TOP_NEGATION_RE.test(s) || STANDALONE_NOT_RE.test(s);
+  }
+
+  function keysOverlap(a, b) {
+    if (!a || !b) return false;
+    if (a === b) return true;
+    const bodyA = stripWakePrefixForKey(a);
+    const bodyB = stripWakePrefixForKey(b);
+    if (!bodyA || !bodyB) return false;
+    if (bodyA === bodyB) return true;
+    if (bodyA.length >= 6 && (bodyB.startsWith(bodyA) || bodyB.endsWith(bodyA))) return true;
+    if (bodyB.length >= 6 && (bodyA.startsWith(bodyB) || bodyA.endsWith(bodyB))) return true;
+    return false;
+  }
+
+  function pruneReplayState(now) {
+    state.recentMutatingInterims = state.recentMutatingInterims.filter(
+      (entry) => entry && now - entry.at <= RECENT_MUTATING_WINDOW_MS
+    );
+    for (const [k, exp] of Array.from(state.suppressedReplayKeys.entries())) {
+      if (now >= exp) state.suppressedReplayKeys.delete(k);
+    }
+  }
+
+  function recordMutatingInterim(text, now) {
+    const key = normalizeUtteranceKey(text);
+    if (!key || !isMutatingText(text)) return;
+    pruneReplayState(now);
+    const existing = state.recentMutatingInterims.find((e) => e.key === key);
+    if (existing) {
+      existing.at = now;
+    } else {
+      state.recentMutatingInterims.push({ key, at: now });
+    }
+  }
+
+  function suppressReplayKey(textOrKey, now, ttlMs = REPLAY_SUPPRESSION_MS) {
+    const key = normalizeUtteranceKey(textOrKey);
+    if (!key) return;
+    pruneReplayState(now);
+    state.suppressedReplayKeys.set(key, now + ttlMs);
+  }
+
+  function suppressRecentMutatingInterims(now, ttlMs = REPLAY_SUPPRESSION_MS) {
+    pruneReplayState(now);
+    for (const entry of state.recentMutatingInterims) {
+      if (entry && entry.key) {
+        state.suppressedReplayKeys.set(entry.key, now + ttlMs);
+      }
+    }
+    state.recentMutatingInterims = [];
+  }
+
+  function isSuppressedReplay(cleanPhrase, now) {
+    const key = normalizeUtteranceKey(cleanPhrase);
+    if (!key) return false;
+    pruneReplayState(now);
+    if (now - state.lastCancelledAt < REPLAY_SUPPRESSION_MS && state.lastCancelledKey) {
+      if (keysOverlap(key, state.lastCancelledKey)) return true;
+    }
+    for (const [supKey, exp] of state.suppressedReplayKeys.entries()) {
+      if (now < exp && keysOverlap(key, supKey)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   function isSharedReadOnlyInterim(txt) {
     const s = String(txt || "").trim();
-    if (!s || TOP_NEGATION_RE.test(s) || isMutatingText(s)) return false;
+    if (!s || isNegatedOrStandaloneNot(s) || isMutatingText(s)) return false;
     return SHARED_READ_ONLY_INTERIM_RE.test(s);
   }
 
   function hasMultipleRoomNumbers(txt) {
-    const nums = String(txt || "").match(/\b\d{3}\b/g);
-    return Boolean(nums && nums.length > 1);
+    const cleaned = String(txt || "")
+      .toLowerCase()
+      .replace(/\b\d{1,2}:\d{2}\b/g, " ")
+      .replace(
+        /\b\d{1,4}\s*(?:minutes?|mins?|hours?|hrs?|seconds?|secs?|seats?|people|persons?|students?|capacity|am|pm|%|percent|degrees?|kwh|kw|metres?|meters?|ft|feet|floors?|floor)\b/gi,
+        " "
+      );
+    const nums = (cleaned.match(/\d+/g) || []).filter((n) => n.length >= 2 && n.length <= 4);
+    return nums.length > 1;
   }
 
   function pickBestAlternative(result, isWakeMode) {
@@ -878,20 +993,35 @@
     applyVoiceGrammar(rec);
     const myGen = ++state.recognitionGen;
     state.recognition = rec;
+    state.isPushToTalkActive = true;
 
     setMode("listening", "Listening...", "", "");
 
     const finalSlots = new Map();
     const interimSlots = new Map();
+    const pttRetractedKeys = new Set();
     let finalTranscript = "";
     let lastInterim = "";
     let finalAlternatives = [];
     let hadError = false;
     let hadCancellation = false;
     let lastHeardText = "";
+
+    function recordPttRetraction(txt) {
+      const s = String(txt || "").trim();
+      if (s && isMutatingText(s)) {
+        const key = normalizeUtteranceKey(s);
+        if (key) pttRetractedKeys.add(key);
+      }
+    }
+
     rec.onresult = (event) => {
       if (hadError || state.recognition !== rec || state.recognitionGen !== myGen) return;
       if (!event.results || event.results.length === 0) {
+        for (const v of finalSlots.values()) recordPttRetraction(v && v.text);
+        for (const v of interimSlots.values()) recordPttRetraction(v);
+        recordPttRetraction(finalTranscript);
+        recordPttRetraction(lastInterim);
         finalSlots.clear();
         interimSlots.clear();
         finalTranscript = "";
@@ -902,15 +1032,23 @@
       }
       const startIdx = typeof event.resultIndex === "number" ? Math.max(0, event.resultIndex) : 0;
       for (const k of Array.from(finalSlots.keys())) {
-        if (k >= event.results.length) finalSlots.delete(k);
+        if (k >= event.results.length) {
+          recordPttRetraction(finalSlots.get(k) && finalSlots.get(k).text);
+          finalSlots.delete(k);
+        }
       }
       for (const k of Array.from(interimSlots.keys())) {
-        if (k >= event.results.length) interimSlots.delete(k);
+        if (k >= event.results.length) {
+          recordPttRetraction(interimSlots.get(k));
+          interimSlots.delete(k);
+        }
       }
       for (let i = 0; i < event.results.length; i++) {
         const res = event.results[i];
         if (!res) {
           if (i >= startIdx) {
+            recordPttRetraction(finalSlots.get(i) && finalSlots.get(i).text);
+            recordPttRetraction(interimSlots.get(i));
             finalSlots.delete(i);
             interimSlots.delete(i);
           }
@@ -922,7 +1060,7 @@
           const best = pickBestAlternative(res, false);
           if (best) {
             lastHeardText = best;
-            if (TOP_NEGATION_RE.test(best) || alts.some((a) => TOP_NEGATION_RE.test(a))) {
+            if (isNegatedOrStandaloneNot(best) || alts.some((a) => isNegatedOrStandaloneNot(a))) {
               hadCancellation = true;
             }
             finalSlots.set(i, { text: best, alts });
@@ -934,7 +1072,7 @@
           const topInterim = String((res[0] && res[0].transcript) || "").trim();
           if (topInterim) {
             lastHeardText = topInterim;
-            if (TOP_NEGATION_RE.test(topInterim) || alts.some((a) => TOP_NEGATION_RE.test(a))) {
+            if (isNegatedOrStandaloneNot(topInterim) || alts.some((a) => isNegatedOrStandaloneNot(a))) {
               hadCancellation = true;
             }
             interimSlots.set(i, topInterim);
@@ -966,11 +1104,14 @@
       if (state.recognition !== rec || state.recognitionGen !== myGen) return;
       hadError = true;
       rec.onresult = null;
+      state.isPushToTalkActive = false;
       state.wakeFollowUpUntil = 0;
+      const now = Date.now();
       const abortedText = (finalTranscript || lastInterim || lastHeardText).trim();
       if (abortedText) {
         state.lastCancelledKey = normalizeUtteranceKey(abortedText);
-        state.lastCancelledAt = Date.now();
+        state.lastCancelledAt = now;
+        suppressReplayKey(abortedText, now);
       }
       finalSlots.clear();
       interimSlots.clear();
@@ -987,6 +1128,7 @@
       rec.onerror = null;
       rec.onend = null;
       state.recognition = null;
+      state.isPushToTalkActive = false;
       const now = Date.now();
       const cleanFinal = finalTranscript.trim();
       const cleanInterim = lastInterim.trim();
@@ -994,15 +1136,22 @@
       const hasTrailingInterim = Boolean(cleanInterim);
       const finalCancelled = Boolean(
         cleanFinal &&
-          (TOP_NEGATION_RE.test(cleanFinal) || finalAlternatives.some((a) => TOP_NEGATION_RE.test(a)))
+          (isNegatedOrStandaloneNot(cleanFinal) || finalAlternatives.some((a) => isNegatedOrStandaloneNot(a)))
       );
-      const interimCancelled = Boolean(cleanInterim && TOP_NEGATION_RE.test(cleanInterim));
+      const interimCancelled = Boolean(cleanInterim && isNegatedOrStandaloneNot(cleanInterim));
+      const cleanFinalKey = normalizeUtteranceKey(cleanFinal);
+      const isPttRetractedReplay = Boolean(
+        cleanFinalKey &&
+          isMutatingText(cleanFinal) &&
+          Array.from(pttRetractedKeys).some((rk) => keysOverlap(cleanFinalKey, rk))
+      );
       if (hadError || hadCancellation || finalCancelled || interimCancelled) {
         state.wakeFollowUpUntil = 0;
         const cancelSeed = cleanFinal || cleanInterim || lastHeardText;
         if (cancelSeed) {
           state.lastCancelledKey = normalizeUtteranceKey(cancelSeed);
           state.lastCancelledAt = now;
+          suppressReplayKey(cancelSeed, now);
         }
         if (state.mode === "listening") {
           setMode(state.wakeWordActive ? "wake" : "idle");
@@ -1033,6 +1182,10 @@
           } else if (state.mode === "listening") {
             setMode(state.wakeWordActive ? "wake" : "idle");
           }
+        } else if (isPttRetractedReplay) {
+          if (state.mode === "listening") {
+            setMode(state.wakeWordActive ? "wake" : "idle");
+          }
         } else if (isDuplicateRecentCommit(cleanFinal, now, WAKE_HINT_RE.test(cleanFinal))) {
           if (state.mode === "listening") {
             setMode(state.wakeWordActive ? "wake" : "idle");
@@ -1060,7 +1213,7 @@
         }
         state.restartTimer = setTimeout(() => {
           state.restartTimer = null;
-          if (state.wakeWordActive && state.mode !== "listening" && state.mode !== "speaking") {
+          if (state.wakeWordActive && !state.isPushToTalkActive && state.mode !== "speaking") {
             startContinuousWakeWord();
           }
         }, 450);
@@ -1071,6 +1224,7 @@
       rec.start();
     } catch (err) {
       state.recognition = null;
+      state.isPushToTalkActive = false;
       setMode("error", "Mic Busy", "", err.message);
     }
   }
@@ -1097,7 +1251,11 @@
     const myGen = ++state.recognitionGen;
     state.recognition = rec;
 
-    setMode("wake");
+    if (Date.now() < state.wakeFollowUpUntil) {
+      setMode("listening", "Yes? Go ahead...");
+    } else {
+      setMode("wake");
+    }
 
     // Only buffer read-only navigation/wayfinding tails for split-result joining (never mutating check-in/release prefixes)
     const INCOMPLETE_WAKE_CMD_RE =
@@ -1139,7 +1297,7 @@
     }
 
     function isCancelledPhrase(phrase, alts) {
-      return CANCEL_RE.test(phrase || "") || (alts || []).some((a) => CANCEL_RE.test(a || ""));
+      return isNegatedOrStandaloneNot(phrase) || (alts || []).some((a) => isNegatedOrStandaloneNot(a));
     }
 
     function isMutatingPhrase(phrase, alts) {
@@ -1204,15 +1362,26 @@
     }
 
     function buildPendingCombined(now) {
-      const parts = [];
-      if (splitWakePrefix && now - splitWakePrefix.at <= SPLIT_JOIN_WINDOW_MS) {
-        parts.push(splitWakePrefix);
-      }
+      const rawParts = [];
+      if (splitWakePrefix) rawParts.push(splitWakePrefix);
       const keys = Array.from(interimSlots.keys()).sort((a, b) => a - b);
       for (const k of keys) {
         const slot = interimSlots.get(k);
-        if (slot && now - slot.at <= SPLIT_JOIN_WINDOW_MS) {
-          parts.push(slot);
+        if (slot) rawParts.push(slot);
+      }
+      if (!rawParts.length) return { phrase: "", alts: [], wasSplit: false };
+      const last = rawParts[rawParts.length - 1];
+      if (now - last.at > SPLIT_JOIN_WINDOW_MS) {
+        return { phrase: "", alts: [], wasSplit: false };
+      }
+      const parts = [last];
+      for (let idx = rawParts.length - 2; idx >= 0; idx--) {
+        const prev = rawParts[idx];
+        const next = parts[0];
+        if (next.at - prev.at <= SPLIT_JOIN_WINDOW_MS) {
+          parts.unshift(prev);
+        } else {
+          break;
         }
       }
       return combineSegments(parts);
@@ -1227,21 +1396,20 @@
       // Never submit cancelled utterances; close any active wake follow-up session and suppress late isFinal replays
       if (isCancelledPhrase(cleanPhrase, alts)) {
         state.wakeFollowUpUntil = 0;
+        if (state.followUpTimer) {
+          clearTimeout(state.followUpTimer);
+          state.followUpTimer = null;
+        }
         state.lastCancelledKey = key;
         state.lastCancelledAt = now;
+        suppressRecentMutatingInterims(now);
         if (state.mode === "listening") {
           setMode(state.wakeWordActive ? "wake" : "idle");
         }
         return;
       }
-      if (now - state.lastCancelledAt < 2500 && state.lastCancelledKey) {
-        if (
-          key === state.lastCancelledKey ||
-          state.lastCancelledKey.startsWith(key) ||
-          key.startsWith(state.lastCancelledKey)
-        ) {
-          return;
-        }
+      if (isSuppressedReplay(cleanPhrase, now)) {
+        return;
       }
 
       // Unfinalized interims and split-joined commands are strictly allowlisted to read-only navigation/wayfinding/briefings
@@ -1299,19 +1467,39 @@
       commitUtterance(combined.phrase, combined.alts, false, Boolean(combined.wasSplit || hadOnlySplitFinal));
     }
 
+    function suppressBufferedMutatingSlots(now, excludePhrase = "") {
+      const exKey = normalizeUtteranceKey(excludePhrase);
+      for (const slot of interimSlots.values()) {
+        if (slot && slot.phrase && isMutatingPhrase(slot.phrase, slot.alts)) {
+          const slotKey = normalizeUtteranceKey(slot.phrase);
+          if (!exKey || !keysOverlap(slotKey, exKey)) {
+            suppressReplayKey(slot.phrase, now);
+          }
+        }
+      }
+    }
+
     rec.onresult = (event) => {
       if (hadError || state.recognition !== rec || state.recognitionGen !== myGen) return;
       if (state.mode === "speaking") return;
+      const now = Date.now();
       if (!event.results || event.results.length === 0) {
+        suppressBufferedMutatingSlots(now);
+        suppressRecentMutatingInterims(now);
         clearBufferedUtterance();
         return;
       }
-      const now = Date.now();
       const inFollowUp = now < state.wakeFollowUpUntil;
 
       // Prune stale interim slots if event.results shrank
       for (const k of Array.from(interimSlots.keys())) {
-        if (k >= event.results.length) interimSlots.delete(k);
+        if (k >= event.results.length) {
+          const oldSlot = interimSlots.get(k);
+          if (oldSlot && isMutatingPhrase(oldSlot.phrase, oldSlot.alts)) {
+            suppressReplayKey(oldSlot.phrase, now);
+          }
+          interimSlots.delete(k);
+        }
       }
 
       // Pre-scan all slots in this event before committing so a same-event cancel
@@ -1324,6 +1512,10 @@
       for (let i = startIdx; i < event.results.length; i++) {
         const res = event.results[i];
         if (!res) {
+          const oldSlot = interimSlots.get(i);
+          if (oldSlot && isMutatingPhrase(oldSlot.phrase, oldSlot.alts)) {
+            suppressReplayKey(oldSlot.phrase, now);
+          }
           interimSlots.delete(i);
           continue;
         }
@@ -1342,11 +1534,18 @@
 
       if (batchCancelled) {
         state.wakeFollowUpUntil = 0;
+        if (state.followUpTimer) {
+          clearTimeout(state.followUpTimer);
+          state.followUpTimer = null;
+        }
         const prevCombined = buildPendingCombined(now);
-        state.lastCancelledKey = normalizeUtteranceKey(
-          firstNonCancelledPhrase || prevCombined.phrase || firstCancelledPhrase
-        );
+        const cancelSeed = firstNonCancelledPhrase || prevCombined.phrase || firstCancelledPhrase;
+        state.lastCancelledKey = normalizeUtteranceKey(cancelSeed);
         state.lastCancelledAt = now;
+        if (firstNonCancelledPhrase) suppressReplayKey(firstNonCancelledPhrase, now);
+        if (prevCombined.phrase) suppressReplayKey(prevCombined.phrase, now);
+        suppressBufferedMutatingSlots(now);
+        suppressRecentMutatingInterims(now);
         clearBufferedUtterance();
         if (state.mode === "listening") {
           setMode(state.wakeWordActive ? "wake" : "idle");
@@ -1357,6 +1556,10 @@
       for (let pos = 0; pos < entries.length; pos++) {
         const { idx: i, res, alts, bestPhrase } = entries[pos];
         if (!bestPhrase) {
+          const oldSlot = interimSlots.get(i);
+          if (oldSlot && isMutatingPhrase(oldSlot.phrase, oldSlot.alts)) {
+            suppressReplayKey(oldSlot.phrase, now);
+          }
           interimSlots.delete(i);
           if (interimSlots.size === 0 && !splitWakePrefix) clearInterimTimer();
           continue;
@@ -1366,6 +1569,14 @@
         const segIsMutating = isMutatingPhrase(bestPhrase, alts);
 
         if (res.isFinal) {
+          const replacedSlot = interimSlots.get(i);
+          if (replacedSlot && isMutatingPhrase(replacedSlot.phrase, replacedSlot.alts)) {
+            const prevKey = normalizeUtteranceKey(replacedSlot.phrase);
+            const newKey = normalizeUtteranceKey(bestPhrase);
+            if (!keysOverlap(newKey, prevKey)) {
+              suppressReplayKey(replacedSlot.phrase, now);
+            }
+          }
           interimSlots.delete(i);
           // If a later non-wake fragment follows in the same event (e.g. final check-in + interim "or LH-204"),
           // do not commit the mutating segment while speech is still continuing.
@@ -1373,6 +1584,8 @@
             .slice(pos + 1)
             .some((next) => next.bestPhrase && !hasAnyWakeHint(next.bestPhrase, next.alts));
           if (segIsMutating && hasTrailingSameEventFragment) {
+            suppressReplayKey(bestPhrase, now);
+            suppressBufferedMutatingSlots(now);
             clearBufferedUtterance();
             continue;
           }
@@ -1396,6 +1609,7 @@
               { phrase: bestPhrase, alts },
             ];
             const joined = combineSegments(joinParts);
+            suppressBufferedMutatingSlots(now, joined.phrase);
             clearBufferedUtterance();
             if (joined.phrase) commitUtterance(joined.phrase, joined.alts, true, true);
           } else {
@@ -1409,24 +1623,41 @@
               !segIsMutating &&
               INCOMPLETE_WAKE_CMD_RE.test(bestPhrase)
             ) {
+              suppressBufferedMutatingSlots(now, bestPhrase);
               splitWakePrefix = { phrase: bestPhrase, alts, at: now };
               clearInterimTimer();
-              state.interimCommitTimer = setTimeout(() => flushPendingInterim(false), 1100);
+              state.interimCommitTimer = setTimeout(() => flushPendingInterim(false), SPLIT_JOIN_WINDOW_MS);
             } else {
+              suppressBufferedMutatingSlots(now, bestPhrase);
               clearBufferedUtterance();
               commitUtterance(bestPhrase, alts, true);
             }
           }
         } else {
+          if (segIsMutating) {
+            recordMutatingInterim(bestPhrase, now);
+          }
           // If a non-wake mutating fragment arrives after a prior wake prefix/slot, invalidate the buffer so they never combine
           if (!segHasWake && segIsMutating && (splitWakePrefix || interimSlots.size > 0)) {
+            suppressReplayKey(bestPhrase, now);
+            suppressBufferedMutatingSlots(now);
             clearBufferedUtterance();
             continue;
           }
           // If this interim starts a fresh wake phrase, drop unrelated prior slots and stale split prefixes
           if (segHasWake) {
             for (const k of Array.from(interimSlots.keys())) {
-              if (k < i) interimSlots.delete(k);
+              if (k < i) {
+                const dropped = interimSlots.get(k);
+                if (dropped && isMutatingPhrase(dropped.phrase, dropped.alts)) {
+                  const dropKey = normalizeUtteranceKey(dropped.phrase);
+                  const curKey = normalizeUtteranceKey(bestPhrase);
+                  if (!keysOverlap(curKey, dropKey)) {
+                    suppressReplayKey(dropped.phrase, now);
+                  }
+                }
+                interimSlots.delete(k);
+              }
             }
             if (splitWakePrefix && normalizeUtteranceKey(splitWakePrefix.phrase) !== normalizeUtteranceKey(bestPhrase)) {
               splitWakePrefix = null;
@@ -1437,7 +1668,15 @@
               if (now - slot.at > SPLIT_JOIN_WINDOW_MS) interimSlots.delete(k);
             }
           }
-          // In-place revision of slot i always replaces any stale hypothesis (never resurrected by a fallback)
+          // In-place revision of slot i always replaces any stale hypothesis; suppress replaced mutating target
+          const prevSlot = interimSlots.get(i);
+          if (prevSlot && isMutatingPhrase(prevSlot.phrase, prevSlot.alts)) {
+            const prevKey = normalizeUtteranceKey(prevSlot.phrase);
+            const newKey = normalizeUtteranceKey(bestPhrase);
+            if (!keysOverlap(newKey, prevKey)) {
+              suppressReplayKey(prevSlot.phrase, now);
+            }
+          }
           interimSlots.set(i, { phrase: bestPhrase, alts, at: now });
           clearInterimTimer();
           state.interimCommitTimer = setTimeout(() => flushPendingInterim(false), 1100);
@@ -1450,6 +1689,10 @@
       hadError = true;
       rec.onresult = null;
       state.wakeFollowUpUntil = 0;
+      if (state.followUpTimer) {
+        clearTimeout(state.followUpTimer);
+        state.followUpTimer = null;
+      }
       const now = Date.now();
       const abortedCombined = buildPendingCombined(now);
       const abortedText =
@@ -1462,7 +1705,10 @@
       if (abortedText) {
         state.lastCancelledKey = normalizeUtteranceKey(abortedText);
         state.lastCancelledAt = now;
+        suppressReplayKey(abortedText, now);
       }
+      suppressBufferedMutatingSlots(now);
+      suppressRecentMutatingInterims(now);
       clearBufferedUtterance();
       if (event.error === "not-allowed" || event.error === "service-not-allowed") {
         state.wakeWordActive = false;
@@ -1490,7 +1736,7 @@
         }
         state.restartTimer = setTimeout(() => {
           state.restartTimer = null;
-          if (state.wakeWordActive && state.mode !== "listening" && state.mode !== "speaking") {
+          if (state.wakeWordActive && !state.isPushToTalkActive && state.mode !== "speaking") {
             startContinuousWakeWord();
           }
         }, 300);
@@ -1509,7 +1755,7 @@
         }
         state.restartTimer = setTimeout(() => {
           state.restartTimer = null;
-          if (state.wakeWordActive && state.mode !== "listening" && state.mode !== "speaking") {
+          if (state.wakeWordActive && !state.isPushToTalkActive && state.mode !== "speaking") {
             startContinuousWakeWord();
           }
         }, 600);
@@ -1549,6 +1795,10 @@
       startContinuousWakeWord();
     } else {
       state.wakeFollowUpUntil = 0;
+      if (state.followUpTimer) {
+        clearTimeout(state.followUpTimer);
+        state.followUpTimer = null;
+      }
       stopBrowserRecognition();
       setMode("idle", "Voice Ready");
     }
