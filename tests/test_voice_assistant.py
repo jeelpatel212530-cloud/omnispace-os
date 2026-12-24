@@ -4121,5 +4121,281 @@ function mkRes(transcript, isFinal) {
         self.assertTrue(data["pttFormattedReplay"][0]["allow_mutations"])
 
 
+    def test_27_codex_4a7fa57c_all_23_flagged_cases(self):
+        """Exact regression coverage for all 23 flagged cases from OmniSpace-4a7fa57c-flagged-cases.csv."""
+        import json
+        import shutil
+        import subprocess
+        from pathlib import Path
+
+        # --- Part A: Backend API flagged cases ---
+        # 1. Expected operations that MUST create work orders (final_order, final_prep, order_ok, prep_ok, target_order, target_prep)
+        for transcript in [
+            "find seminar hall and assign tech team work order",
+            "find available seminar hall and prep it",
+            "find a seminar hall and assign a work order in SH-203",
+            "find a seminar hall and prep SH-203",
+        ]:
+            main_mod.store.__init__()
+            wo0 = len(main_mod.store.work_orders)
+            res = main_mod.voice_engine.execute_voice_command(
+                tenant_id="horizon-univ",
+                role="CENTRAL_ADMIN",
+                transcript=transcript,
+                source="VOICE_WEB",
+                require_wake_word=False,
+                space_id_context="sp-sh201",
+                allow_mutations=True,
+            )
+            self.assertEqual(res.get("status"), "OK", f"Bad status for {transcript}: {res}")
+            self.assertEqual(res.get("intent"), "COPILOT_DELEGATED", f"Wrong intent for {transcript}: {res}")
+            self.assertIsNone(res.get("ui_action"), f"Unexpected UI action for {transcript}: {res}")
+            self.assertGreater(len(main_mod.store.work_orders), wo0, f"Expected work order missing for {transcript}: {res}")
+
+        # 2. Unrequested navigation cases (amb_prep, dont_show, not_way, split_scan) -> MUST have ui_action=None and 0 mutations
+        for transcript in [
+            "find a seminar hall and prep SH201 12",
+            "do not show me room LH-204",
+            "do not give me directions to SH-201",
+            "open run ghost room scan",
+        ]:
+            main_mod.store.__init__()
+            wo0 = len(main_mod.store.work_orders)
+            res = main_mod.voice_engine.execute_voice_command(
+                tenant_id="horizon-univ",
+                role="CENTRAL_ADMIN",
+                transcript=transcript,
+                source="VOICE_WEB",
+                require_wake_word=False,
+                space_id_context="sp-sh201",
+                allow_mutations=True,
+            )
+            self.assertEqual(res.get("status"), "OK")
+            self.assertIsNone(res.get("ui_action"), f"Unrequested navigation for {transcript}: {res}")
+            self.assertFalse(res.get("refresh_state"), f"Unexpected refresh_state for {transcript}: {res}")
+            self.assertEqual(len(main_mod.store.work_orders), wo0)
+
+        # 3. Unknown room + 'this room'/'here' MUST NEVER mutate sp-sh201 (bad_amb, bad_kiosk, unknown_context, unknown_space)
+        for transcript, source in [
+            ("report fault in ZZ-999 or this room", "VOICE_WEB"),
+            ("report broken projector in ZZ-999 here", "VOICE_KIOSK"),
+            ("release ZZ-999 or this room", "VOICE_WEB"),
+            ("release ZZ-999 in this room", "VOICE_KIOSK"),
+        ]:
+            main_mod.store.__init__()
+            main_mod.store.space_live_state["sp-sh201"]["is_occupied"] = True
+            wo0 = len(main_mod.store.work_orders)
+            res = main_mod.voice_engine.execute_voice_command(
+                tenant_id="horizon-univ",
+                role="CENTRAL_ADMIN",
+                transcript=transcript,
+                source=source,
+                require_wake_word=False,
+                space_id_context="sp-sh201",
+                allow_mutations=True,
+            )
+            self.assertEqual(res.get("status"), "OK")
+            self.assertFalse(res.get("refresh_state"), f"Unwanted DB change for {transcript}: {res}")
+            self.assertTrue(main_mod.store.space_live_state["sp-sh201"]["is_occupied"])
+            self.assertEqual(len(main_mod.store.work_orders), wo0)
+
+        # --- Part B: Frontend JSC exact sequences for all frontend flagged cases ---
+        jsc_bin = shutil.which("jsc") or "/System/Library/Frameworks/JavaScriptCore.framework/Versions/A/Helpers/jsc"
+        if not Path(jsc_bin).exists():
+            self.skipTest("JavaScriptCore jsc not available")
+
+        va_js = (Path(__file__).resolve().parent.parent / "frontend" / "voice_assistant.js").read_text(encoding="utf-8")
+        js_script = (
+            "const vaSrc = " + json.dumps(va_js) + ";\n"
+            + r"""
+let nowMs = 2000000;
+class FakeDate { constructor() { this._t = nowMs; } static now() { return nowMs; } getTime() { return this._t; } }
+let timers = [];
+const recs = [];
+class FakeRec {
+  constructor() { this.lang = ""; this.continuous = false; this.interimResults = false; this.maxAlternatives = 1; recs.push(this); }
+  start() {}
+  stop() { this.stopped = true; }
+  abort() { this.aborted = true; }
+}
+function mkEl(id) {
+  return {
+    id, textContent: "", innerHTML: "", value: "", checked: false, dataset: {}, className: "",
+    classList: { _s: new Set(), add(c){this._s.add(c);}, remove(c){this._s.delete(c);}, toggle(c,f){ if(f) this._s.add(c); else this._s.delete(c); }, contains(c){return this._s.has(c);} },
+    listeners: {},
+    addEventListener(ev, fn) { this.listeners[ev] = fn; },
+    querySelectorAll() { return []; },
+    querySelector() { return null; },
+    appendChild() {},
+    setAttribute() {},
+    focus() {},
+  };
+}
+const els = {};
+const wakeBtn = mkEl("voiceWakeToggleBtn");
+const topBtn = mkEl("voiceTopbarBtn");
+const statusEl = mkEl("voiceTopbarStatus");
+els["voiceWakeToggleBtn"] = wakeBtn;
+els["voiceTopbarBtn"] = topBtn;
+els["voiceTopbarStatus"] = statusEl;
+let domCb = null;
+const doc = {
+  readyState: "loading",
+  addEventListener(ev, fn) { if (ev === "DOMContentLoaded") domCb = fn; },
+  getElementById(id) { if (!els[id]) els[id] = mkEl(id); return els[id]; },
+  querySelectorAll() { return []; },
+  querySelector() { return null; },
+  createElement(tag) { return mkEl(tag); },
+  body: { appendChild() {} },
+};
+const win = {
+  location: { hostname: "127.0.0.1", pathname: "/", origin: "" },
+  SpeechRecognition: FakeRec,
+  webkitSpeechRecognition: FakeRec,
+  speechSynthesis: { cancel() {}, speak() {}, getVoices() { return []; } },
+  AudioContext: null, webkitAudioContext: null,
+  showToast() {},
+};
+let submitted = [];
+function fakeFetch(url, opts) {
+  if (String(url).includes("/command")) {
+    const body = JSON.parse(opts.body);
+    submitted.push(body);
+    return Promise.resolve({ ok: true, json: () => Promise.resolve({ status: "OK", intent: "OK", response: "ok", spoken_response: "" }) });
+  }
+  return Promise.resolve({ ok: true, json: () => Promise.resolve({ enabled: true, wake_word: "Hey OmniSpace", tts_provider: "NONE" }) });
+}
+function fakeSetTimeout(cb, ms) { const id = timers.length + 1; timers.push({ id, cb, ms, due: nowMs + ms, cleared: false }); return id; }
+function fakeClearTimeout(id) { const t = timers.find(x => x.id === id); if (t) t.cleared = true; }
+function runDueTimers() {
+  for (const t of timers.filter(x => !x.cleared && x.due <= nowMs)) {
+    t.cleared = true;
+    t.cb();
+  }
+}
+new Function("window","document","fetch","setTimeout","clearTimeout","Date","localStorage","sessionStorage", vaSrc)(
+  win, doc, fakeFetch, fakeSetTimeout, fakeClearTimeout, FakeDate, { getItem: () => null }, { getItem: () => null }
+);
+async function flush() { for (let i = 0; i < 10; i++) await Promise.resolve(); }
+function mkRes(transcript, isFinal) {
+  const arr = [{ transcript, confidence: 0.95 }];
+  arr.isFinal = isFinal;
+  return arr;
+}
+
+(async () => {
+  domCb(); await flush();
+  const out = {};
+
+  wakeBtn.listeners.click(); await flush();
+  let rec = recs[recs.length - 1];
+
+  // 1. wake_final_order -> MUST submit after 1.1s
+  submitted = [];
+  rec.onresult({ resultIndex: 0, results: [mkRes("hey Omni space find seminar hall and assign tech team work order", true)] });
+  nowMs += 1150; runDueTimers(); await flush();
+  out.wake_final_order = submitted.slice();
+
+  // 2. tail_new_wake -> new finalized wake command at +180ms replaces SH-201 and delivers LH-204 fault
+  nowMs += 4000; submitted = [];
+  rec.onresult({ resultIndex: 0, results: [mkRes("hey Omni space check in to SH-201", true)] });
+  await flush();
+  nowMs += 180;
+  rec.onresult({ resultIndex: 1, results: [mkRes("hey Omni space check in to SH-201", true), mkRes("hey Omni space report broken projector in LH-204", true)] });
+  nowMs += 1150; runDueTimers(); await flush();
+  out.tail_new_wake = submitted.slice();
+
+  // 3. tail_room_swap -> new finalized wake command at +330ms replaces SH-201 and delivers LH-204 check-in
+  nowMs += 4000; submitted = [];
+  rec.onresult({ resultIndex: 0, results: [mkRes("hey Omni space check in to SH-201", true)] });
+  await flush();
+  nowMs += 330;
+  rec.onresult({ resultIndex: 0, results: [mkRes("hey Omni space check in to LH-204", true)] });
+  nowMs += 1150; runDueTimers(); await flush();
+  out.tail_room_swap = submitted.slice();
+
+  // 4. turns_09_fault -> restart + refined phrasing at +640ms delivers strictly 1 fault command
+  nowMs += 4000; submitted = [];
+  rec.onresult({ resultIndex: 0, results: [mkRes("Hey, Omnispace, report Broken Projector and LH 204.", true)] });
+  await flush();
+  nowMs += 200; rec.onend();
+  nowMs += 440; runDueTimers(); await flush();
+  rec = recs[recs.length - 1];
+  rec.onresult({ resultIndex: 0, results: [mkRes("Hey, Omnispace, report Broken Projector in LH 204.", true)] });
+  nowMs += 1150; runDueTimers(); await flush();
+  out.turns_09_fault = submitted.slice();
+
+  // 5. revised_after_flush -> interim SH-201 -> flush at 1100ms -> unrelated sentence at 1350ms -> late final SH-201 at 1490ms -> MUST submit 0
+  nowMs += 4000; submitted = [];
+  rec.onresult({ resultIndex: 0, results: [mkRes("hey Omni space check in to SH-201", false)] });
+  nowMs += 1350; runDueTimers(); await flush();
+  rec.onresult({ resultIndex: 0, results: [mkRes("unrelated sentence", false)] });
+  nowMs += 140;
+  rec.onresult({ resultIndex: 0, results: [mkRes("hey Omni space check in to SH-201", true)] });
+  nowMs += 1500; runDueTimers(); await flush();
+  out.revised_after_flush = submitted.slice();
+
+  // Turn off wake mode for PTT cases
+  wakeBtn.listeners.click(); await flush();
+
+  // 6. ptt_blank_late -> interim SH-201 -> blank "" -> late final SH-201 -> MUST submit 0
+  nowMs += 4000; submitted = [];
+  topBtn.listeners.click();
+  rec = recs[recs.length - 1];
+  rec.onresult({ resultIndex: 0, results: [mkRes("check in to SH-201", false)] });
+  nowMs += 150;
+  rec.onresult({ resultIndex: 0, results: [mkRes("", false)] });
+  nowMs += 140;
+  rec.onresult({ resultIndex: 0, results: [mkRes("check in to SH-201", true)] });
+  rec.onend();
+  await flush();
+  out.ptt_blank_late = submitted.slice();
+
+  // 7. ptt_change_late -> interim SH-201 -> "what time is it" -> late final SH-201 -> MUST submit 0
+  nowMs += 4000; submitted = [];
+  topBtn.listeners.click();
+  rec = recs[recs.length - 1];
+  rec.onresult({ resultIndex: 0, results: [mkRes("check in to SH-201", false)] });
+  nowMs += 120;
+  rec.onresult({ resultIndex: 0, results: [mkRes("what time is it", false)] });
+  nowMs += 120;
+  rec.onresult({ resultIndex: 0, results: [mkRes("check in to SH-201", true)] });
+  rec.onend();
+  await flush();
+  out.ptt_change_late = submitted.slice();
+
+  // 8. ptt_revised_fault -> interim broken projector -> "what time is it" -> late final broken projector -> MUST submit 0
+  nowMs += 4000; submitted = [];
+  topBtn.listeners.click();
+  rec = recs[recs.length - 1];
+  rec.onresult({ resultIndex: 0, results: [mkRes("report broken projector in LH-204", false)] });
+  nowMs += 130;
+  rec.onresult({ resultIndex: 0, results: [mkRes("what time is it", false)] });
+  nowMs += 120;
+  rec.onresult({ resultIndex: 0, results: [mkRes("report broken projector in LH-204", true)] });
+  rec.onend();
+  await flush();
+  out.ptt_revised_fault = submitted.slice();
+
+  print(JSON.stringify(out));
+})().catch(e => { print("ERR:" + e); throw e; });
+"""
+        )
+        raw = subprocess.check_output([jsc_bin, "-e", js_script], text=True).strip()
+        data = json.loads(raw)
+
+        self.assertEqual(len(data["wake_final_order"]), 1)
+        self.assertEqual(len(data["tail_new_wake"]), 1)
+        self.assertIn("broken projector", data["tail_new_wake"][0]["transcript"].lower())
+        self.assertEqual(len(data["tail_room_swap"]), 1)
+        self.assertIn("LH-204", data["tail_room_swap"][0]["transcript"])
+        self.assertEqual(len(data["turns_09_fault"]), 1)
+        self.assertIn("in LH 204", data["turns_09_fault"][0]["transcript"])
+        self.assertEqual(data["revised_after_flush"], [])
+        self.assertEqual(data["ptt_blank_late"], [])
+        self.assertEqual(data["ptt_change_late"], [])
+        self.assertEqual(data["ptt_revised_fault"], [])
+
+
 if __name__ == "__main__":
     unittest.main()

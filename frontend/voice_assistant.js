@@ -812,10 +812,14 @@
     const tags = new Set();
     if (/\b(?:check[\s-]*in|check\s+into|checking\s+in|claim(?:\s+(?:room|this)|s|ing)?|occupy(?:ing)?)\b/.test(q)) tags.add("check_in");
     if (/\breleas(?:e|ed|es|ing)\b/.test(q)) tags.add("release");
-    if (/\b(?:broken|fault(?:y|s)?|damaged?|not\s+working|work\s+orders?|tickets?|fix(?:ing)?|repair(?:ing)?)\b/.test(q) || (/\breport(?:ing|ed|s)?\b/.test(q) && !/\b(?:status|summary|briefing)\b/.test(q))) tags.add("fault");
+    if (
+      /\b(?:broken|fault(?:y|s)?|damaged?|not\s+working|work\s+orders?|tickets?|fix(?:ing)?|repair(?:ing)?|prep(?:are|aring|aration|ped|s)?|assign(?:ing|ment|s)?|tech\s+team|maintenance)\b/.test(q) ||
+      (/\breport(?:ing|ed|s)?\b/.test(q) && !/\b(?:status|summary|briefing)\b/.test(q))
+    ) {
+      tags.add("maintenance");
+    }
     if (/\b(?:ghost\s+(?:room\s+)?scans?|scan(?:ning|s)?\s+(?:for\s+)?ghost|ghost\s+rooms?|no[\s-]?shows?)\b/.test(q)) tags.add("ghost_scan");
     if (/\b(?:hoard(?:ing|er|ers|s)?|throttl(?:e|ed|es|ing))\b/.test(q)) tags.add("hoarding_or_bms");
-    if (/\b(?:prep(?:are|aring|aration|ped|s)?|assign(?:ing|ment|s)?|tech\s+team)\b/.test(q)) tags.add("prep");
     return tags;
   }
 
@@ -1034,7 +1038,12 @@
       return;
     }
     if (state.pendingMutation) {
-      cancelPendingMutation(now, true);
+      const prevPending = state.pendingMutation;
+      // Replace prior pending mutation without stamping lastCancelledAt so the new command is not self-cancelled
+      cancelPendingMutation(now, false);
+      if (prevPending && prevPending.phrase && !keysOverlap(key, prevPending.key)) {
+        suppressReplayKey(prevPending.phrase, now);
+      }
     }
     const entry = {
       phrase: cleanPhrase,
@@ -1050,7 +1059,7 @@
       state.pendingMutation = null;
       const fireNow = Date.now();
       if (!state.wakeWordActive || state.isPushToTalkActive) return;
-      if (state.lastCancelledAt >= entry.scheduledAt) return;
+      if (state.lastCancelledAt > entry.scheduledAt) return;
       if (isSuppressedReplay(entry.phrase, fireNow)) return;
       if (isDuplicateRecentCommit(entry.phrase, entry.scheduledAt, WAKE_HINT_RE.test(entry.phrase))) {
         return;
@@ -1221,9 +1230,13 @@
           continue;
         }
         const alts = collectAlternatives(res);
+        const prevSlotText = (finalSlots.get(i) && finalSlots.get(i).text) || interimSlots.get(i) || "";
         if (res.isFinal) {
           interimSlots.delete(i);
           const best = pickBestAlternative(res, false);
+          if (prevSlotText && isMutatingText(prevSlotText) && (!best || !keysOverlap(normalizeUtteranceKey(best), normalizeUtteranceKey(prevSlotText)))) {
+            recordPttRetraction(prevSlotText);
+          }
           if (best) {
             lastHeardText = best;
             trackPttMutatingRevision(best);
@@ -1241,6 +1254,9 @@
         } else {
           finalSlots.delete(i);
           const topInterim = String((res[0] && res[0].transcript) || "").trim();
+          if (prevSlotText && isMutatingText(prevSlotText) && (!topInterim || !keysOverlap(normalizeUtteranceKey(topInterim), normalizeUtteranceKey(prevSlotText)))) {
+            recordPttRetraction(prevSlotText);
+          }
           if (topInterim) {
             lastHeardText = topInterim;
             trackPttMutatingRevision(topInterim);
@@ -1853,6 +1869,14 @@
             }
           }
         } else {
+          // If any recent mutating interim (even after an earlier flush) is superseded by a non-overlapping interim, suppress its late replay
+          const curInterimKey = normalizeUtteranceKey(bestPhrase);
+          pruneReplayState(now);
+          for (const prevMut of state.recentMutatingInterims) {
+            if (prevMut && prevMut.key && curInterimKey && !keysOverlap(curInterimKey, prevMut.key)) {
+              suppressReplayKey(prevMut.key, now);
+            }
+          }
           if (segIsMutating) {
             recordMutatingInterim(bestPhrase, now);
           }
