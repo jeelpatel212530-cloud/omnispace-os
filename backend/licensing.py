@@ -21,12 +21,15 @@ from typing import Any, Dict, Optional
 
 from backend.logging_utils import get_json_logger, log_event
 
+_Ed25519PublicKey: Any = None
 try:
-    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
-    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import (
+        Ed25519PublicKey as _CryptoEd25519PublicKey,
+    )
+
+    _Ed25519PublicKey = _CryptoEd25519PublicKey
 except ImportError:
-    Ed25519PublicKey = None
-    serialization = None
+    _Ed25519PublicKey = None
 
 
 # ---------------------------------------------------------------------------
@@ -133,9 +136,9 @@ def ed25519_verify(message: bytes, signature: bytes, public_key_bytes: bytes) ->
     """Verify an RFC 8032 Ed25519 signature."""
     if len(signature) != 64 or len(public_key_bytes) != 32:
         return False
-    if Ed25519PublicKey is not None:
+    if _Ed25519PublicKey is not None:
         try:
-            Ed25519PublicKey.from_public_bytes(public_key_bytes).verify(signature, message)
+            _Ed25519PublicKey.from_public_bytes(public_key_bytes).verify(signature, message)
             return True
         except Exception:
             return False
