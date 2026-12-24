@@ -44,6 +44,8 @@
     lastCancelledAt: 0,
     recentMutatingInterims: [],
     suppressedReplayKeys: new Map(),
+    pendingMutationTimer: null,
+    pendingMutation: null,
   };
 
   if (state.isKiosk) {
@@ -785,7 +787,9 @@
   }
 
   const TOP_NEGATION_RE =
-    /(?:\b(?:do\s+not|don['’‘ʼ`′]?t|dont|did\s+not|didn['’‘ʼ`′]?t|will\s+not|won['’‘ʼ`′]?t|would\s+not|wouldn['’‘ʼ`′]?t|wouldnt|should\s+not|shouldn['’‘ʼ`′]?t|shouldnt|could\s+not|couldn['’‘ʼ`′]?t|couldnt|must\s+not|mustn['’‘ʼ`′]?t|mustnt|cannot|can['’‘ʼ`′]?t|cant|never\s*mind|never|stop|cancel|abort|undo|forget|scratch|disregard|hold\s+(?:on|off)|belay|skip(?:\s+that)?|avoid|wait|nope|nah)\b|\bnot\s+(?:to\s+)?(?:check|claim|occupy|release|book|throttle|assign|close|reopen|lock|unlock|reset|report|scan|run|do|that|this|now)\b|\bno\b(?!\s*-?\s*shows?\b|\.?\s*\d))/i;
+    /(?:\b(?:do\s+not|don['’‘ʼ`′]?t|dont|did\s+not|didn['’‘ʼ`′]?t|will\s+not|won['’‘ʼ`′]?t|would\s+not|wouldn['’‘ʼ`′]?t|wouldnt|should\s+not|shouldn['’‘ʼ`′]?t|shouldnt|could\s+not|couldn['’‘ʼ`′]?t|couldnt|must\s+not|mustn['’‘ʼ`′]?t|mustnt|cannot|can['’‘ʼ`′]?t|cant|never\s*mind|never|stop|cancel|abort|undo|forget|scratch|disregard|hold\s+(?:on|off)|belay|skip(?:\s+that)?|avoid|wait|nope|nah)\b|\bnot\b(?!\s+(?:working|functioning|responding|turning|booting|cooling|heating|connecting|displaying|showing|available|occupied|empty|free)\b)|\bno\b(?!\s*-?\s*shows?\b|\.?\s*\d))/i;
+  const REVISION_MUTATION_RE =
+    /\b(?:actually|i\s+mean|i\s+meant|sorry|oops|instead|rather|make\s+that|change\s+that|correction)\b/i;
   const MUTATING_ALT_GUARD_RE =
     /\b(?:check[\s-]*in|check\s+into|checking\s+in|claim(?:\s+(?:room|this)|s|ing)?|occupy(?:ing)?|releas(?:e|ed|es|ing)|book(?:\s+for|ing|ed|s)?|work\s+orders?|throttl(?:e|ed|es|ing)|report(?:ing|ed|s)?|broken|fault(?:y|s)?|damaged?|not\s+working|hoard(?:ing|er|ers|s)?|idle|overflow|underutilized|ghost\s+(?:room\s+)?scans?|scan(?:ning|s)?\s+(?:for\s+)?ghost|ghost\s+rooms?|no[\s-]?shows?|assign(?:ing|ment|s)?|prep(?:are|aring|aration|ped|s)?|tech\s+team|maintenance|tickets?|fix(?:ing)?|repair(?:ing)?|close|reopen|lock|unlock|reset)\b/i;
   const READ_ONLY_EQUIP_SEARCH_RE =
@@ -803,13 +807,74 @@
     return false;
   }
 
+  function getMutatingActionTags(txt) {
+    const q = String(txt || "").toLowerCase();
+    const tags = new Set();
+    if (/\b(?:check[\s-]*in|check\s+into|checking\s+in|claim(?:\s+(?:room|this)|s|ing)?|occupy(?:ing)?)\b/.test(q)) tags.add("check_in");
+    if (/\breleas(?:e|ed|es|ing)\b/.test(q)) tags.add("release");
+    if (/\b(?:broken|fault(?:y|s)?|damaged?|not\s+working|work\s+orders?|tickets?|fix(?:ing)?|repair(?:ing)?)\b/.test(q) || (/\breport(?:ing|ed|s)?\b/.test(q) && !/\b(?:status|summary|briefing)\b/.test(q))) tags.add("fault");
+    if (/\b(?:ghost\s+(?:room\s+)?scans?|scan(?:ning|s)?\s+(?:for\s+)?ghost|ghost\s+rooms?|no[\s-]?shows?)\b/.test(q)) tags.add("ghost_scan");
+    if (/\b(?:hoard(?:ing|er|ers|s)?|throttl(?:e|ed|es|ing))\b/.test(q)) tags.add("hoarding_or_bms");
+    if (/\b(?:prep(?:are|aring|aration|ped|s)?|assign(?:ing|ment|s)?|tech\s+team)\b/.test(q)) tags.add("prep");
+    return tags;
+  }
+
+  function extractExplicitRoomCodes(txt) {
+    const norm = String(txt || "")
+      .toLowerCase()
+      .replace(/\b([a-z])\s*\.\s*([a-z])\s*\.?\s*(\d{2,4})\b/g, "$1$2$3")
+      .replace(/\b(l|s)\s+(h)\s*[-\s]*(\d{2,4})\b/g, "$1$2$3")
+      .replace(/\b(lh|sh|lab|wet|srv|wh|cr|ap|zz|ls)[\s-]+(\d{2,4})\b/g, "$1$2");
+    const codes = new Set();
+    const rx = /\b([a-z]{2,4})(\d{2,4})\b/g;
+    let m;
+    while ((m = rx.exec(norm)) !== null) {
+      codes.add(m[1] + m[2]);
+    }
+    return codes;
+  }
+
+  function isRevisedOrMultiActionMutation(phrase, alts) {
+    const candidates = [phrase, ...(Array.isArray(alts) ? alts : [])];
+    for (const c of candidates) {
+      const s = String(c || "").trim();
+      if (!s) continue;
+      if (isMutatingText(s) && REVISION_MUTATION_RE.test(s)) return true;
+      if (getMutatingActionTags(s).size > 1) return true;
+    }
+    return false;
+  }
+
+  function isMutatingTargetRevision(prevText, nextText) {
+    if (!isMutatingText(prevText) || !isMutatingText(nextText)) return false;
+    const prevCodes = extractExplicitRoomCodes(prevText);
+    const nextCodes = extractExplicitRoomCodes(nextText);
+    if (prevCodes.size > 0 && nextCodes.size > 0) {
+      const sameCode = Array.from(prevCodes).some((c) => nextCodes.has(c));
+      if (!sameCode) return true;
+    }
+    const prevTags = getMutatingActionTags(prevText);
+    const nextTags = getMutatingActionTags(nextText);
+    if (prevTags.size > 0 && nextTags.size > 0) {
+      const sameTag = Array.from(prevTags).some((t) => nextTags.has(t));
+      if (!sameTag) return true;
+    }
+    return false;
+  }
+
   function normalizeUtteranceKey(text) {
     return String(text || "")
       .toLowerCase()
       .replace(/['’‘ʼ`′]/g, "'")
       .replace(/\bomni[\s-]+space\b/g, "omnispace")
-      .replace(/\b(lh|sh|lab|wet|srv|wh|cr|ap)[\s-]+(\d{3})\b/g, "$1$2")
+      .replace(/\b([a-z])\s*\.\s*([a-z])\s*\.?\s*(\d{2,4})\b/g, "$1$2$3")
+      .replace(/\b(l|s)\s+(h)\s*[-\s]*(\d{2,4})\b/g, "$1$2$3")
+      .replace(/\b(lh|sh|lab|wet|srv|wh|cr|ap|zz|ls)[\s-]+(\d{2,4})\b/g, "$1$2")
+      .replace(/\b(?:checking\s+in(?:to|\s+to)?|check[\s-]+into|check[\s-]+in(?:\s+to)?)\b/g, "checkin")
+      .replace(/\bwork[\s-]+orders?\b/g, "workorder")
+      .replace(/\bno[\s-]+shows?\b/g, "noshow")
       .replace(/[^a-z0-9\s']/g, " ")
+      .replace(/\b(?:please|a|an|the|to|in|at|for)\b/g, " ")
       .replace(/\s+/g, " ")
       .trim();
   }
@@ -820,9 +885,11 @@
       .trim();
   }
 
+  const COMMIT_DEDUPE_WINDOW_MS = 2000;
+
   function isDuplicateRecentCommit(cleanPhrase, now, hasWakeHint) {
     const key = normalizeUtteranceKey(cleanPhrase);
-    if (!key || !state.lastCommittedKey || now - state.lastCommittedAt >= 2500) {
+    if (!key || !state.lastCommittedKey || now - state.lastCommittedAt >= COMMIT_DEDUPE_WINDOW_MS) {
       return false;
     }
     if (key === state.lastCommittedKey) return true;
@@ -913,6 +980,93 @@
     return false;
   }
 
+  const MUTATION_COMMIT_GRACE_MS = 1100;
+  const NAV_PREFIX_MUTATION_COLLISION_RE =
+    /^\s*(?:please\s+)?(?:open(?:\s+the)?|show(?:\s+(?:me|the))?|go\s+to(?:\s+the)?|switch\s+to(?:\s+the)?|launch(?:\s+the)?|view(?:\s+the)?|load(?:\s+the)?|directions?(?:\s+(?:to|for))?|route(?:\s+to)?|wayfinding(?:\s+to)?|navigate(?:\s+to)?)\b[\s,.:;!?-]*(?:the\s+)?(?:check[\s-]*in|check\s+into|checking\s+in|claim(?:\s+(?:room|this)|s|ing)?|occupy(?:ing)?|releas(?:e|ed|es|ing)|book(?:\s+for|ing|ed|s)?|report(?:ing|ed|s)?|broken|fault(?:y|s)?|throttl(?:e|ed|es|ing)|run\s+(?:a\s+)?(?:ghost|space\s+hoarding|hoarding)|ghost\s+(?:room\s+)?scans?|scan(?:ning|s)?\s+(?:for\s+)?ghost|hoard(?:ing|er|ers|s)?|assign(?:ing|ment|s)?|prep(?:are|aring|aration|ped|s)?|fix(?:ing)?|repair(?:ing)?|close|reopen|lock|unlock|reset)\b/i;
+
+  function stripLeadingWakePhrase(txt) {
+    let s = String(txt || "").trim();
+    const customWake = String((state.config && state.config.wake_word) || "")
+      .trim()
+      .replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    if (customWake) {
+      s = s.replace(new RegExp(`^${customWake}[\\s,.:;!?-]+`, "i"), "");
+    }
+    return s
+      .replace(
+        /^(?:(?:hey|ok|okay|hi)\s+)?(?:omnis?[\s-]?spaces?|omny\s+spaces?|omnie\s+spaces?|amni\s+spaces?|only\s+spaces?|how\s+many\s+spaces?|on\s+(?:my|the|a)\s+spaces?|all\s+my\s+spaces?|army\s+spaces?|harmony\s+spaces?|homey\s+spaces?|hominy\s+spaces?|mini\s+spaces?|any\s+spaces?|honest\s+spaces?|emily\s+spaces?|own\s+spaces?|home\s+spaces?|am\s+i\s+spaces?|i['’]?m\s+(?:in|a)\s+spaces?|omni)[\s,.:;!?-]+/i,
+        ""
+      )
+      .trim();
+  }
+
+  function isCombinedNavMutationSmuggling(phrase, alts) {
+    const candidates = [phrase, ...(Array.isArray(alts) ? alts : [])];
+    for (const c of candidates) {
+      const body = stripLeadingWakePhrase(c);
+      if (body && NAV_PREFIX_MUTATION_COLLISION_RE.test(body)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function cancelPendingMutation(now = Date.now(), suppress = true) {
+    if (state.pendingMutationTimer) {
+      clearTimeout(state.pendingMutationTimer);
+      state.pendingMutationTimer = null;
+    }
+    const pending = state.pendingMutation;
+    state.pendingMutation = null;
+    if (pending && suppress) {
+      state.lastCancelledKey = pending.key;
+      state.lastCancelledAt = now;
+      suppressReplayKey(pending.phrase, now);
+    }
+    return Boolean(pending);
+  }
+
+  function schedulePendingMutation(phrase, alts, inFollowUp, now = Date.now()) {
+    const cleanPhrase = String(phrase || "").replace(/\s+/g, " ").trim();
+    if (!cleanPhrase) return;
+    const key = normalizeUtteranceKey(cleanPhrase);
+    if (state.pendingMutation && keysOverlap(key, state.pendingMutation.key)) {
+      return;
+    }
+    if (state.pendingMutation) {
+      cancelPendingMutation(now, true);
+    }
+    const entry = {
+      phrase: cleanPhrase,
+      alts: Array.isArray(alts) ? alts.slice(0, 6) : [],
+      key,
+      inFollowUp: Boolean(inFollowUp),
+      scheduledAt: now,
+    };
+    state.pendingMutation = entry;
+    state.pendingMutationTimer = setTimeout(() => {
+      state.pendingMutationTimer = null;
+      if (state.pendingMutation !== entry) return;
+      state.pendingMutation = null;
+      const fireNow = Date.now();
+      if (!state.wakeWordActive || state.isPushToTalkActive) return;
+      if (state.lastCancelledAt >= entry.scheduledAt) return;
+      if (isSuppressedReplay(entry.phrase, fireNow)) return;
+      if (isDuplicateRecentCommit(entry.phrase, entry.scheduledAt, WAKE_HINT_RE.test(entry.phrase))) {
+        return;
+      }
+      state.lastCommittedKey = entry.key;
+      // Anchor dedupe timestamp to when the utterance finalized so the 1.1s cancel window never blocks deliberate repeats
+      state.lastCommittedAt = entry.scheduledAt;
+      if (entry.inFollowUp) {
+        state.wakeFollowUpUntil = 0;
+        executeVoiceCommand(entry.phrase, false, entry.alts, { allowMutations: true });
+      } else {
+        executeVoiceCommand(entry.phrase, true, entry.alts, { allowMutations: true });
+      }
+    }, MUTATION_COMMIT_GRACE_MS);
+  }
+
   function isSharedReadOnlyInterim(txt) {
     const s = String(txt || "").trim();
     if (!s || isNegatedOrStandaloneNot(s) || isMutatingText(s)) return false;
@@ -982,6 +1136,7 @@
       return;
     }
     stopSpeaking();
+    cancelPendingMutation(Date.now(), true);
     stopBrowserRecognition();
     playChime("wake");
 
@@ -1000,6 +1155,7 @@
     const finalSlots = new Map();
     const interimSlots = new Map();
     const pttRetractedKeys = new Set();
+    const pttSeenMutatingTexts = [];
     let finalTranscript = "";
     let lastInterim = "";
     let finalAlternatives = [];
@@ -1015,6 +1171,15 @@
       }
     }
 
+    function trackPttMutatingRevision(txt) {
+      const s = String(txt || "").trim();
+      if (!s || !isMutatingText(s)) return;
+      if (pttSeenMutatingTexts.some((prev) => isMutatingTargetRevision(prev, s))) {
+        hadCancellation = true;
+      }
+      pttSeenMutatingTexts.push(s);
+    }
+
     rec.onresult = (event) => {
       if (hadError || state.recognition !== rec || state.recognitionGen !== myGen) return;
       if (!event.results || event.results.length === 0) {
@@ -1024,6 +1189,7 @@
         recordPttRetraction(lastInterim);
         finalSlots.clear();
         interimSlots.clear();
+        pttSeenMutatingTexts.length = 0;
         finalTranscript = "";
         finalAlternatives = [];
         lastInterim = "";
@@ -1060,7 +1226,12 @@
           const best = pickBestAlternative(res, false);
           if (best) {
             lastHeardText = best;
-            if (isNegatedOrStandaloneNot(best) || alts.some((a) => isNegatedOrStandaloneNot(a))) {
+            trackPttMutatingRevision(best);
+            if (
+              isNegatedOrStandaloneNot(best) ||
+              alts.some((a) => isNegatedOrStandaloneNot(a)) ||
+              isRevisedOrMultiActionMutation(best, alts)
+            ) {
               hadCancellation = true;
             }
             finalSlots.set(i, { text: best, alts });
@@ -1072,7 +1243,12 @@
           const topInterim = String((res[0] && res[0].transcript) || "").trim();
           if (topInterim) {
             lastHeardText = topInterim;
-            if (isNegatedOrStandaloneNot(topInterim) || alts.some((a) => isNegatedOrStandaloneNot(a))) {
+            trackPttMutatingRevision(topInterim);
+            if (
+              isNegatedOrStandaloneNot(topInterim) ||
+              alts.some((a) => isNegatedOrStandaloneNot(a)) ||
+              isRevisedOrMultiActionMutation(topInterim, alts)
+            ) {
               hadCancellation = true;
             }
             interimSlots.set(i, topInterim);
@@ -1180,6 +1356,14 @@
               { allowMutations: false }
             );
           } else if (state.mode === "listening") {
+            setMode(state.wakeWordActive ? "wake" : "idle");
+          }
+        } else if (
+          isCombinedNavMutationSmuggling(cleanFinal, finalAlternatives) ||
+          isRevisedOrMultiActionMutation(cleanFinal, finalAlternatives)
+        ) {
+          suppressReplayKey(cleanFinal, now);
+          if (state.mode === "listening") {
             setMode(state.wakeWordActive ? "wake" : "idle");
           }
         } else if (isPttRetractedReplay) {
@@ -1395,6 +1579,7 @@
 
       // Never submit cancelled utterances; close any active wake follow-up session and suppress late isFinal replays
       if (isCancelledPhrase(cleanPhrase, alts)) {
+        cancelPendingMutation(now, true);
         state.wakeFollowUpUntil = 0;
         if (state.followUpTimer) {
           clearTimeout(state.followUpTimer);
@@ -1409,6 +1594,14 @@
         return;
       }
       if (isSuppressedReplay(cleanPhrase, now)) {
+        return;
+      }
+      if (
+        isCombinedNavMutationSmuggling(cleanPhrase, alts) ||
+        isRevisedOrMultiActionMutation(cleanPhrase, alts)
+      ) {
+        cancelPendingMutation(now, true);
+        suppressReplayKey(cleanPhrase, now);
         return;
       }
 
@@ -1427,9 +1620,13 @@
       if (!inFollowUp && !anyWakeHint) {
         return;
       }
+      const allowMutations = Boolean(isFinalCommit && !wasSplitJoin);
+      if (allowMutations && isMutatingText(cleanPhrase)) {
+        schedulePendingMutation(cleanPhrase, alts, inFollowUp, now);
+        return;
+      }
       state.lastCommittedKey = key;
       state.lastCommittedAt = now;
-      const allowMutations = Boolean(isFinalCommit && !wasSplitJoin);
       if (inFollowUp) {
         state.wakeFollowUpUntil = 0;
         executeVoiceCommand(cleanPhrase, false, alts, { allowMutations });
@@ -1484,6 +1681,7 @@
       if (state.mode === "speaking") return;
       const now = Date.now();
       if (!event.results || event.results.length === 0) {
+        cancelPendingMutation(now, true);
         suppressBufferedMutatingSlots(now);
         suppressRecentMutatingInterims(now);
         clearBufferedUtterance();
@@ -1533,6 +1731,7 @@
       }
 
       if (batchCancelled) {
+        cancelPendingMutation(now, true);
         state.wakeFollowUpUntil = 0;
         if (state.followUpTimer) {
           clearTimeout(state.followUpTimer);
@@ -1567,17 +1766,37 @@
 
         const segHasWake = hasAnyWakeHint(bestPhrase, alts);
         const segIsMutating = isMutatingPhrase(bestPhrase, alts);
+        // If a non-wake trailing fragment (e.g. "or LH-204") arrives while a hands-free write is in its grace window, cancel the pending write
+        if (state.pendingMutation && !segHasWake && !keysOverlap(normalizeUtteranceKey(bestPhrase), state.pendingMutation.key)) {
+          cancelPendingMutation(now, true);
+          state.wakeFollowUpUntil = 0;
+          if (state.followUpTimer) {
+            clearTimeout(state.followUpTimer);
+            state.followUpTimer = null;
+          }
+        }
 
         if (res.isFinal) {
           const replacedSlot = interimSlots.get(i);
+          let wasMutatingTargetRevision = false;
           if (replacedSlot && isMutatingPhrase(replacedSlot.phrase, replacedSlot.alts)) {
             const prevKey = normalizeUtteranceKey(replacedSlot.phrase);
             const newKey = normalizeUtteranceKey(bestPhrase);
             if (!keysOverlap(newKey, prevKey)) {
               suppressReplayKey(replacedSlot.phrase, now);
             }
+            if (isMutatingTargetRevision(replacedSlot.phrase, bestPhrase)) {
+              wasMutatingTargetRevision = true;
+              suppressReplayKey(bestPhrase, now);
+            }
           }
           interimSlots.delete(i);
+          if (wasMutatingTargetRevision) {
+            cancelPendingMutation(now, true);
+            suppressBufferedMutatingSlots(now);
+            clearBufferedUtterance();
+            continue;
+          }
           // If a later non-wake fragment follows in the same event (e.g. final check-in + interim "or LH-204"),
           // do not commit the mutating segment while speech is still continuing.
           const hasTrailingSameEventFragment = entries
@@ -1688,6 +1907,7 @@
       if (state.recognition !== rec || state.recognitionGen !== myGen) return;
       hadError = true;
       rec.onresult = null;
+      cancelPendingMutation(Date.now(), true);
       state.wakeFollowUpUntil = 0;
       if (state.followUpTimer) {
         clearTimeout(state.followUpTimer);
@@ -1794,6 +2014,7 @@
       playChime("wake");
       startContinuousWakeWord();
     } else {
+      cancelPendingMutation(Date.now(), true);
       state.wakeFollowUpUntil = 0;
       if (state.followUpTimer) {
         clearTimeout(state.followUpTimer);

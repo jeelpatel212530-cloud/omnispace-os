@@ -723,7 +723,11 @@ class VoiceRecognitionEngine:
         return None
 
     _NEGATION_RE = re.compile(
-        r"(?:\b(?:do\s+not|don['’‘ʼ`′]?t|dont|did\s+not|didn['’‘ʼ`′]?t|will\s+not|won['’‘ʼ`′]?t|would\s+not|wouldn['’‘ʼ`′]?t|wouldnt|should\s+not|shouldn['’‘ʼ`′]?t|shouldnt|could\s+not|couldn['’‘ʼ`′]?t|couldnt|must\s+not|mustn['’‘ʼ`′]?t|mustnt|cannot|can['’‘ʼ`′]?t|cant|never\s*mind|never|stop|cancel|abort|undo|forget|scratch|disregard|hold\s+(?:on|off)|belay|skip(?:\s+that)?|avoid|wait|nope|nah)\b|\bnot\s+(?:to\s+)?(?:check|claim|occupy|release|book|throttle|assign|close|reopen|lock|unlock|reset|report|scan|run|do|that|this|now)\b|\bno\b(?!\s*-?\s*shows?\b|\.?\s*\d))",
+        r"(?:\b(?:do\s+not|don['’‘ʼ`′]?t|dont|did\s+not|didn['’‘ʼ`′]?t|will\s+not|won['’‘ʼ`′]?t|would\s+not|wouldn['’‘ʼ`′]?t|wouldnt|should\s+not|shouldn['’‘ʼ`′]?t|shouldnt|could\s+not|couldn['’‘ʼ`′]?t|couldnt|must\s+not|mustn['’‘ʼ`′]?t|mustnt|cannot|can['’‘ʼ`′]?t|cant|never\s*mind|never|stop|cancel|abort|undo|forget|scratch|disregard|hold\s+(?:on|off)|belay|skip(?:\s+that)?|avoid|wait|nope|nah)\b|\bnot\b(?!\s+(?:working|functioning|responding|turning|booting|cooling|heating|connecting|displaying|showing|available|occupied|empty|free)\b)|\bno\b(?!\s*-?\s*shows?\b|\.?\s*\d))",
+        re.IGNORECASE,
+    )
+    _REVISION_MUTATION_RE = re.compile(
+        r"\b(?:actually|i\s+mean|i\s+meant|sorry|oops|instead|rather|make\s+that|change\s+that|correction)\b",
         re.IGNORECASE,
     )
     _STANDALONE_CANCEL_RE = re.compile(
@@ -732,6 +736,10 @@ class VoiceRecognitionEngine:
     )
     _MUTATING_INTENT_RE = re.compile(
         r"\b(?:check[\s-]*in|check\s+into|checking\s+in|claim(?:\s+(?:room|this)|s|ing)?|occupy(?:ing)?|releas(?:e|ed|es|ing)|book(?:\s+for|ing|ed|s)?|work\s+orders?|throttl(?:e|ed|es|ing)|report(?:ing|ed|s)?|broken|fault(?:y|s)?|damaged?|not\s+working|hoard(?:ing|er|ers|s)?|idle|overflow|underutilized|ghost\s+(?:room\s+)?scans?|scan(?:ning|s)?\s+(?:for\s+)?ghost|ghost\s+rooms?|no[\s-]?shows?|assign(?:ing|ment|s)?|prep(?:are|aring|aration|ped|s)?|tech\s+team|maintenance|tickets?|fix(?:ing)?|repair(?:ing)?|close|reopen|lock|unlock|reset)\b",
+        re.IGNORECASE,
+    )
+    _NAV_PREFIX_MUTATION_COLLISION_RE = re.compile(
+        r"^\s*(?:please\s+)?(?:open|show(?:\s+me)?|go\s+to|switch\s+to|launch|view|load|directions?(?:\s+(?:to|for))?|route\s+to|wayfinding(?:\s+to)?|navigate\s+to)\b[\s,.:;!?-]*(?:the\s+)?(?:check[\s-]*in|check\s+into|checking\s+in|claim(?:\s+(?:room|this)|s|ing)?|occupy(?:ing)?|releas(?:e|ed|es|ing)|book(?:\s+for|ing|ed|s)?|report(?:ing|ed|s)?|broken|fault(?:y|s)?|throttl(?:e|ed|es|ing)|run\s+(?:ghost|space\s+hoarding|hoarding)|ghost\s+(?:room\s+)?scans?|scan(?:ning|s)?\s+(?:for\s+)?ghost|hoard(?:ing|er|ers|s)?|assign(?:ing|ment|s)?|prep(?:are|aring|aration|ped|s)?|fix(?:ing)?|repair(?:ing)?|close|reopen|lock|unlock|reset)\b",
         re.IGNORECASE,
     )
     _READ_ONLY_EQUIP_SEARCH_RE = re.compile(
@@ -750,6 +758,74 @@ class VoiceRecognitionEngine:
         if cls._EQUIP_NOUN_RE.search(q) and not cls._READ_ONLY_EQUIP_SEARCH_RE.search(q):
             return True
         return False
+
+    @classmethod
+    def _mutating_action_tags(cls, text: str) -> set:
+        q = str(text or "").strip().lower()
+        tags = set()
+        if not q:
+            return tags
+        if re.search(r"\b(?:check[\s-]*in|check\s+into|checking\s+in|claim(?:\s+(?:room|this)|s|ing)?|occupy(?:ing)?)\b", q):
+            tags.add("check_in")
+        if re.search(r"\breleas(?:e|ed|es|ing)\b", q):
+            tags.add("release")
+        if re.search(r"\b(?:broken|fault(?:y|s)?|damaged?|not\s+working|work\s+orders?|tickets?|fix(?:ing)?|repair(?:ing)?)\b", q) or (
+            re.search(r"\breport(?:ing|ed|s)?\b", q) and not re.search(r"\b(?:status|summary|briefing)\b", q)
+        ):
+            tags.add("fault")
+        if re.search(r"\b(?:ghost\s+(?:room\s+)?scans?|scan(?:ning|s)?\s+(?:for\s+)?ghost|ghost\s+rooms?|no[\s-]?shows?)\b", q):
+            tags.add("ghost_scan")
+        if re.search(r"\b(?:hoard(?:ing|er|ers|s)?|throttl(?:e|ed|es|ing))\b", q):
+            tags.add("hoarding_or_bms")
+        if re.search(r"\b(?:prep(?:are|aring|aration|ped|s)?|assign(?:ing|ment|s)?|tech\s+team)\b", q):
+            tags.add("prep")
+        return tags
+
+    @classmethod
+    def _extract_explicit_room_code_tokens(cls, normalized_lower: str) -> set:
+        tokens = set()
+        for m in re.finditer(r"\b([a-z]{1,4})[-\s]*(\d{2,4})\b", normalized_lower):
+            prefix, num = m.group(1), m.group(2)
+            if prefix in ("to", "in", "at", "for", "room", "hall", "lab", "no", "num", "of", "and", "or", "the", "on", "by"):
+                continue
+            tokens.add(f"{prefix}-{num}")
+        return tokens
+
+    def _has_conflicting_mutating_alternatives(
+        self,
+        tenant_id: str,
+        wake_word: str,
+        raw_candidates: List[str],
+    ) -> Optional[str]:
+        known_ids: Dict[str, str] = {}
+        explicit_tokens = set()
+        action_tags = set()
+        any_mutating = False
+        for raw_cand in raw_candidates:
+            s_cand = str(raw_cand or "").strip()
+            if not s_cand:
+                continue
+            _, _, cand_cmd = strip_wake_word(s_cand, wake_word)
+            cand_q = (cand_cmd or s_cand).lower()
+            if self._is_mutating_intent(cand_q):
+                any_mutating = True
+            action_tags |= self._mutating_action_tags(cand_q)
+            norm_c = self._normalize_spoken_room_codes(cand_q)
+            explicit_tokens |= self._extract_explicit_room_code_tokens(norm_c)
+            sp_cand = self._find_mentioned_space(tenant_id, cand_q, strict=True)
+            if sp_cand:
+                known_ids[sp_cand["space_id"]] = sp_cand["code"]
+        if not any_mutating:
+            return None
+        if len(known_ids) > 1:
+            codes = ", ".join(sorted(known_ids.values()))
+            return f"I heard conflicting rooms ({codes}). Please repeat a single room code and command."
+        if len(explicit_tokens) > 1:
+            codes = ", ".join(sorted(t.upper() for t in explicit_tokens))
+            return f"I heard conflicting room codes ({codes}). Please repeat a single room code and command."
+        if len(action_tags) > 1:
+            return "I heard conflicting actions in that utterance. Please repeat a single command cleanly."
+        return None
     _WAYFINDING_TRIGGERS = (
         "direction", "where is", "how do i get to", "how to get to", "route to", "wayfinding to",
         "guide me to", "direct me to", "navigate to", "take me to", "walk to", "locate ", "way to ",
@@ -917,8 +993,12 @@ class VoiceRecognitionEngine:
         response_text = ""
 
         try:
-            # 0. Explicit negation of a state-mutating or navigation action, or standalone cancel (e.g. "do not check in to SH-201", "do not open 3D view", "cancel", "not")
-            if (self._NEGATION_RE.search(ql) and (self._is_mutating_intent(ql) or self._detect_ui_navigation(ql))) or self._STANDALONE_CANCEL_RE.match(ql):
+            # 0. Explicit negation/revision of a state-mutating or navigation action, or standalone cancel
+            if (
+                (self._NEGATION_RE.search(ql) and (self._is_mutating_intent(ql) or self._detect_ui_navigation(ql)))
+                or (self._is_mutating_intent(ql) and self._REVISION_MUTATION_RE.search(ql))
+                or self._STANDALONE_CANCEL_RE.match(ql)
+            ):
                 intent = "CANCELLED_ACTION"
                 refresh_state = False
                 response_text = "Okay, cancelled — no room changes were made."
@@ -930,6 +1010,13 @@ class VoiceRecognitionEngine:
                 ui_action = nav_action
                 response_text = f"Opening {nav_action['label']}."
                 tool_traces.append({"tool": "ui_navigate", "tab_id": nav_action["tab_id"], "rbac_status": "ALLOWED"})
+
+            # 1b. Block combined single-final nav-prefix + mutation or multi-action mutation collisions
+            elif self._NAV_PREFIX_MUTATION_COLLISION_RE.match(ql) or len(self._mutating_action_tags(ql)) > 1:
+                intent = "READ_ONLY_GUARD"
+                refresh_state = False
+                response_text = "I heard two commands combined together. Please repeat a single command, such as 'release LH-204' or 'open 3D twin'."
+                tool_traces.append({"tool": "voice_split_mutation_guard", "rbac_status": "ALLOWED"})
 
             # 2. Campus Status / Alexa Daily Briefing
             elif any(p in ql for p in (
@@ -993,8 +1080,15 @@ class VoiceRecognitionEngine:
                 response_text = "Please finish speaking your command before making room or maintenance changes."
                 tool_traces.append({"tool": "voice_read_only_guard", "rbac_status": "ALLOWED"})
 
+            # 3c. Reject conflicting room codes or conflicting mutating actions across SpeechRecognition alternatives
+            elif (alt_conflict := self._has_conflicting_mutating_alternatives(tenant_id, cfg.get("wake_word", DEFAULT_WAKE_WORD), [transcript, *(alternatives or [])])):
+                intent = "READ_ONLY_GUARD"
+                refresh_state = False
+                response_text = alt_conflict
+                tool_traces.append({"tool": "voice_alternative_conflict_guard", "rbac_status": "ALLOWED"})
+
             # 4. Direct Room Check-In / Claim (strict explicit intent — never mutate on stray kiosk words like 'second' or 'check')
-            elif re.search(r"\b(?:check[\s-]*in|check\s+into|checking\s+in|claim\s+room|claim\s+this|occupy)\b", ql):
+            elif re.search(r"\b(?:check[\s-]*in|check\s+into|checking\s+in|claim\s+room|claim\s+this|claim\s+[a-z0-9]|occupy)\b", ql):
                 # Reject competing room matches across primary transcript + SpeechRecognition alternatives
                 competing_by_id: Dict[str, Dict[str, Any]] = {}
                 for raw_cand in [transcript, *(alternatives or [])]:
@@ -1015,12 +1109,17 @@ class VoiceRecognitionEngine:
                 named_target = self._extract_named_target(
                     ql,
                     (
-                        r"(?:check[\s-]*in(?:\s+(?:to|at|for|in))?|check\s+into|checking\s+in(?:\s+(?:to|at|for))?|claim\s+room|occupy)\s+(.+)",
+                        r"(?:check[\s-]*in(?:\s+(?:to|at|for|in))?|check\s+into|checking\s+in(?:\s+(?:to|at|for))?|claim(?:\s+room)?|occupy)\s+(.+)",
+                        r"^([a-z]{1,4}[-\s]*\d{2,4})\b",
                     ),
                 )
+                explicit_code_target = bool(
+                    self._extract_explicit_room_code_tokens(norm_ql)
+                    or re.search(r"\b(?:room|hall|lab|space|auditorium)\s+(?!here\b|now\b|please\b|for\b|with\b|today\b)[a-z0-9-]{2,20}\b", norm_ql)
+                )
                 explicit_current_room = bool(re.search(r"\b(?:this\s+room|this\s+space|selected\s+room|current\s+room|here)\b", ql))
-                # Never mutate an unrelated selected room on the dashboard; only use space_id_context on a room kiosk or explicit "this room"
-                if not target and not competing_conflict and not multi_num_in_ql and not named_target and space_id_context and (source == "VOICE_KIOSK" or explicit_current_room):
+                # Never mutate an unrelated selected room on the dashboard or fall back to kiosk room when an unknown target was spoken
+                if not target and not competing_conflict and not multi_num_in_ql and not named_target and not explicit_code_target and space_id_context and (source == "VOICE_KIOSK" or explicit_current_room):
                     target = next((s for s in self.store.get_enriched_spaces(tenant_id) if s["space_id"] == space_id_context), None)
                 intent = "ROOM_CHECK_IN"
                 if competing_conflict:
@@ -1109,18 +1208,18 @@ class VoiceRecognitionEngine:
                     competing_conflict = len(competing_by_id) > 1
                     target_sp = None if (competing_conflict or multi_num_in_ql) else self._find_mentioned_space(tenant_id, ql, strict=True)
                     explicit_current_room = bool(re.search(r"\b(?:this\s+room|this\s+space|selected\s+room|current\s+room|here)\b", ql))
-                    # Detect an explicit unknown/unmatched room target (e.g. "ZZ-999" or "in room Alpha") so kiosk never falls back to its own room
+                    # Detect an explicit unknown/unmatched room target (e.g. "ZZ-999", "LS-204", "in North Hall", "Room Alpha") so kiosk never falls back to its own room
                     explicit_code_target = bool(
-                        re.search(r"\b(?:[a-z]{1,4}[-\s]*\d{2,4}|(?:room|hall|lab|space)\s+(?!here\b|now\b|early\b|please\b|for\b|with\b|today\b)[a-z0-9-]{2,16})\b", norm_ql)
+                        re.search(r"\b(?:[a-z]{1,4}[-\s]*\d{2,4}|(?:room|hall|lab|space|auditorium|building)\s+(?!here\b|now\b|early\b|please\b|for\b|with\b|today\b)[a-z0-9-]{2,20})\b", norm_ql)
                     )
                     named_action_target = self._extract_named_target(
                         ql,
                         (
-                            r"\b(?:release|prep(?:are)?)\s+(?:the\s+)?([a-z0-9][a-z0-9-]{1,20})\b",
-                            r"\b(?:in|for|at)\s+(?:room\s+)?([a-z]{1,4}[-\s]*\d{2,4}|room\s+[a-z0-9-]+)\b",
+                            r"\b(?:release|prep(?:are)?)\s+(?:the\s+)?([a-z0-9][a-z0-9\s-]{1,24})\b",
+                            r"\b(?:in|for|at)\s+(?:the\s+)?([a-z0-9][a-z0-9\s-]{1,24})\b",
                         ),
                     )
-                    if named_action_target in ("early", "now", "please", "it", "this", "here", "today", "projector", "ac", "hall", "space", "lab", "all"):
+                    if named_action_target in ("early", "now", "please", "it", "this", "here", "today", "projector", "ac", "hall", "space", "lab", "all", "this room", "this space", "current room", "the room", "room", "maintenance", "repair", "cleaning", "use", "class"):
                         named_action_target = None
                     explicit_unmatched_target = not target_sp and not explicit_current_room and (explicit_code_target or bool(named_action_target))
                     if not target_sp and not competing_conflict and not multi_num_in_ql and not explicit_unmatched_target and space_id_context and (source == "VOICE_KIOSK" or explicit_current_room):

@@ -1556,17 +1556,25 @@ function runDueTimers() {
   nowMs += 30;
   rec2.onresult(mkEvt("hey Omni space check in to SH-201", true));
   await flush();
+  const afterRestartBeforeWindow = submitted.slice();
+  nowMs += 1150;
+  runDueTimers();
+  await flush();
   const afterRestartAndStale = submitted.slice();
 
   // Case D: Intentional later command after dedupe window (+3000ms) -> MUST still execute!
   nowMs += 3000;
   rec2.onresult(mkEvt("hey Omni space check in to SH-201", true));
   await flush();
+  nowMs += 1150;
+  runDueTimers();
+  await flush();
   const afterIntentionalLater = submitted.slice();
 
   print(JSON.stringify({
     recsCount: recs.length,
     afterSplitCheckin,
+    afterRestartBeforeWindow,
     afterRestartAndStale,
     afterIntentionalLater,
   }));
@@ -1591,6 +1599,7 @@ function runDueTimers() {
             self.assertFalse(r_split.get("refresh_state"))
             self.assertFalse(main_mod.store.space_live_state["sp-lh204"]["is_occupied"])
             self.assertFalse(main_mod.store.space_live_state["sp-sh201"]["is_occupied"])
+        self.assertEqual(data["afterRestartBeforeWindow"], [], f"Mutating command fired before 1.1s cancel window: {data}")
         self.assertEqual(len(data["afterRestartAndStale"]), 1, f"Restart replay or stale handler leaked: {data}")
         self.assertEqual(data["afterRestartAndStale"][0]["transcript"], "hey Omni space check in to SH-201")
         self.assertEqual(len(data["afterIntentionalLater"]), 2, f"Intentional later command was suppressed: {data}")
@@ -1722,6 +1731,8 @@ function runDueTimers() {
   rec = recs[recs.length - 1];
   rec.onresult(mkEvt("hey Omni space report broken projector in LH-204", true));
   await flush();
+  out.finalBrokenProjBeforeWindow = submitted.slice();
+  nowMs += 1150; runDueTimers(); await flush();
   out.finalBrokenProj = submitted.slice();
 
   // 6. Legitimate split read-only navigation & wayfinding -> MUST submit with allow_mutations: false
@@ -1751,7 +1762,8 @@ function runDueTimers() {
         self.assertEqual(data["otherInterimAndSplitMutations"], [])
         self.assertEqual(data["cancelledBrokenProj"], [])
 
-        # Verify legitimate finalized broken projector submitted with allow_mutations=True
+        # Verify legitimate finalized broken projector waits for 1.1s window then submits with allow_mutations=True
+        self.assertEqual(data["finalBrokenProjBeforeWindow"], [])
         self.assertEqual(len(data["finalBrokenProj"]), 1)
         self.assertTrue(data["finalBrokenProj"][0]["allow_mutations"])
 
@@ -1870,6 +1882,12 @@ function fakeFetch(url, opts) {
 }
 function fakeSetTimeout(cb, ms) { const id = timers.length + 1; timers.push({ id, cb, ms, due: nowMs + ms, cleared: false }); return id; }
 function fakeClearTimeout(id) { const t = timers.find(x => x.id === id); if (t) t.cleared = true; }
+function runDueTimers() {
+  for (const t of timers.filter(x => !x.cleared && x.due <= nowMs)) {
+    t.cleared = true;
+    t.cb();
+  }
+}
 new Function("window","document","fetch","setTimeout","clearTimeout","Date","localStorage","sessionStorage", vaSrc)(
   win, doc, fakeFetch, fakeSetTimeout, fakeClearTimeout, FakeDate, { getItem: () => null }, { getItem: () => null }
 );
@@ -1904,6 +1922,8 @@ function mkAlts(list, isFinal) {
   nowMs += 4000; submitted = [];
   rec.onresult(mkAlts(["hey Omni space check in to 128 204", "hey Omni space check in to SH-201"], true));
   await flush();
+  out.topAmbiguousBeforeWindow = submitted.slice();
+  nowMs += 1150; runDueTimers(); await flush();
   out.topAmbiguous = submitted.slice();
 
   // Turn off wake mode before PTT tests
@@ -2000,7 +2020,8 @@ function mkAlts(list, isFinal) {
         self.assertEqual(data["pttCase2Empty"], [])
         self.assertEqual(data["pttUnfinalizedMutations"], [])
 
-        # Verify ambiguous top was NOT promoted to SH-201
+        # Verify ambiguous top waited for 1.1s window and was NOT promoted to SH-201
+        self.assertEqual(data["topAmbiguousBeforeWindow"], [])
         self.assertEqual(len(data["topAmbiguous"]), 1)
         self.assertIn("128 204", data["topAmbiguous"][0]["transcript"])
 
@@ -2317,6 +2338,8 @@ function mkRes(txt, isFinal) { return Object.assign([{ transcript: txt, confiden
   const recAfterRestart = recs[recs.length - 1];
   recAfterRestart.onresult({ resultIndex: 0, results: [mkRes("hey Omni space check in to SH-201", true)] });
   await flush();
+  out.hfFreshAfterRestartBeforeWindow = submitted.slice();
+  nowMs += 1150; runDueTimers(); await flush();
   out.hfFreshAfterRestart = submitted.slice();
 
   print(JSON.stringify(out));
@@ -2334,6 +2357,7 @@ function mkRes(txt, isFinal) { return Object.assign([{ transcript: txt, confiden
         self.assertEqual(data["hfSameEventFinalPlusInterim"], [])
         self.assertEqual(data["hfLateFinalAfterAbort"], [])
         self.assertTrue(data["hfHandlerDetached"])
+        self.assertEqual(data["hfFreshAfterRestartBeforeWindow"], [])
         self.assertEqual(len(data["hfFreshAfterRestart"]), 1)
 
         # Replay PTT curly-apostrophe submission against real backend -> MUST cancel & NOT occupy SH-201
@@ -2507,6 +2531,8 @@ function mkRes(txt, isFinal, extraAlts = []) {
   nowMs += 4000; submitted = [];
   rec.onresult({ resultIndex: 0, results: [mkRes("hey omni space check in to LH-999", true, ["hey omni space check in to SH-201"])] });
   await flush();
+  out.noPromoteInvalidTopBeforeWindow = submitted.slice();
+  nowMs += 1150; runDueTimers(); await flush();
   out.noPromoteInvalidTop = submitted.slice();
 
   // 2b. Top mutating SH-201 + lower negated alt -> must cancel (0 commands)
@@ -2525,6 +2551,7 @@ function mkRes(txt, isFinal, extraAlts = []) {
   rec = recs[recs.length - 1];
   rec.onresult({ resultIndex: 0, results: [mkRes("hey omni space, check in to SH-201.", true)] });
   await flush();
+  nowMs += 1150; runDueTimers(); await flush();
   out.normalizedRestartDedupe = submitted.slice();
 
   // 3b. Buffered interim aborted via onerror -> late final replay on restarted recognizer suppressed
@@ -2605,6 +2632,7 @@ function mkRes(txt, isFinal, extraAlts = []) {
             ["hey omni space open building view", "hey omni space show vault"],
         )
         self.assertTrue(all(c["allow_mutations"] is False for c in va_data["splitNavTabs"]))
+        self.assertEqual(va_data["noPromoteInvalidTopBeforeWindow"], [])
         self.assertEqual(len(va_data["noPromoteInvalidTop"]), 1)
         self.assertIn("LH-999", va_data["noPromoteInvalidTop"][0]["transcript"])
         self.assertEqual(va_data["lowerNegatedAlt"], [])
@@ -2911,6 +2939,7 @@ function mkRes(txt, isFinal, extraAlts = []) {
   nowMs += 105; // total 655ms
   rec.onresult({ resultIndex: 0, results: [mkRes("Hey OmniSpace, report broken projector in LH-204.", true)] });
   await flush();
+  nowMs += 1150; runDueTimers(); await flush();
   out.restartTrailingPeriod = submitted.slice();
 
   // Failure 3b: Push-to-talk replay with trailing period 655ms later -> strictly 1 submit
@@ -3508,10 +3537,12 @@ function mkRes(txt, isFinal) { return Object.assign([{ transcript: txt, confiden
   rec.onresult({ resultIndex: 0, results: [mkRes("hey omni space report broken projector in LH-204", true)] });
   await flush();
   out.gapFault1270 = submitted.slice();
-  // Control: deliberate repeat after >2.5s succeeds
+  // Control: deliberate repeat after >2.5s succeeds after 1.1s cancel window
   nowMs += 3000;
   rec.onresult({ resultIndex: 0, results: [mkRes("hey omni space report broken projector in LH-204", true)] });
   await flush();
+  out.gapFaultControlBeforeWindow = submitted.slice();
+  nowMs += 1150; runDueTimers(); await flush();
   out.gapFaultControl = submitted.slice();
 
   // 2a. retract_fault: interim fault -> results:[] -> late final replay
@@ -3640,6 +3671,7 @@ function mkRes(txt, isFinal) { return Object.assign([{ transcript: txt, confiden
         data = json.loads(raw)
 
         self.assertEqual(data["gapFault1270"], [])
+        self.assertEqual(data["gapFaultControlBeforeWindow"], [])
         self.assertEqual(len(data["gapFaultControl"]), 1)
         self.assertTrue(data["gapFaultControl"][0]["allow_mutations"])
         self.assertEqual(data["retractFault"], [])
@@ -3664,6 +3696,429 @@ function mkRes(txt, isFinal) { return Object.assign([{ transcript: txt, confiden
         self.assertEqual(len(data["pttEmptyNewTarget"]), 1)
         self.assertEqual(data["pttEmptyNewTarget"][0]["transcript"], "check in to LH-204")
         self.assertTrue(data["pttEmptyNewTarget"][0]["allow_mutations"])
+
+
+    def test_26_combined_open_release_and_next_callback_cancel_window(self):
+        """Regression suite for:
+        1. Single-final combined nav-prefix + mutating command ('open release LH-204', 'open check in to SH-201')
+           blocked in both backend and frontend (hands-free & PTT) with 0 DB mutations and preserved API response shape.
+        2. 1.1-second hands-free write cancellation window: next-callback 'cancel', 'never mind', 'not',
+           trailing fragment ('or LH-204'), empty retraction (results: []), and onerror abort pending writes cleanly;
+           uncancelled writes wait until 1100ms elapses and then deliver cleanly; read-only navigation stays instant.
+        3. Ordinary check-ins, explicit-room releases, and UI navigation continue working with preserved API responses.
+        """
+        import json
+        import shutil
+        import subprocess
+        from pathlib import Path
+
+        # --- Part A: Backend defense-in-depth + preserved API response shape ---
+        main_mod.store.space_live_state["sp-lh204"]["is_occupied"] = True
+        main_mod.store.space_live_state["sp-sh201"]["is_occupied"] = False
+        wo_before = len(main_mod.store.work_orders)
+
+        smuggled_cases = [
+            ("Hey OmniSpace, open release LH-204", True),
+            ("Hey OmniSpace, open check in to SH-201", True),
+            ("open release LH-204", False),
+            ("Hey OmniSpace, show release LH-204", True),
+            ("Hey OmniSpace, open report broken projector in LH-204", True),
+        ]
+        for transcript, req_wake in smuggled_cases:
+            res = main_mod.voice_engine.execute_voice_command(
+                tenant_id="horizon-univ",
+                role="CENTRAL_ADMIN",
+                transcript=transcript,
+                source="VOICE_WEB",
+                require_wake_word=req_wake,
+            )
+            self.assertEqual(res.get("status"), "OK", f"API status changed for {transcript}: {res}")
+            self.assertEqual(res.get("intent"), "READ_ONLY_GUARD", f"Smuggled mutation not guarded for {transcript}: {res}")
+            self.assertFalse(res.get("refresh_state"), f"refresh_state must be False for {transcript}: {res}")
+            self.assertIn("response", res)
+            self.assertIn("spoken_response", res)
+            self.assertTrue(any(t.get("tool") == "voice_split_mutation_guard" for t in res.get("tool_traces", [])))
+
+        # Verify 0 DB mutations occurred
+        self.assertTrue(main_mod.store.space_live_state["sp-lh204"]["is_occupied"])
+        self.assertFalse(main_mod.store.space_live_state["sp-sh201"]["is_occupied"])
+        self.assertEqual(len(main_mod.store.work_orders), wo_before)
+
+        # Positive controls on backend: ordinary check-in, explicit-room release, UI nav
+        res_nav = main_mod.voice_engine.execute_voice_command(
+            tenant_id="horizon-univ",
+            role="CENTRAL_ADMIN",
+            transcript="Hey OmniSpace, open 3D twin",
+            source="VOICE_WEB",
+            require_wake_word=True,
+        )
+        self.assertEqual(res_nav.get("status"), "OK")
+        self.assertEqual(res_nav.get("intent"), "UI_NAVIGATION")
+        self.assertFalse(res_nav.get("refresh_state"))
+
+        res_checkin = main_mod.voice_engine.execute_voice_command(
+            tenant_id="horizon-univ",
+            role="CENTRAL_ADMIN",
+            transcript="Hey OmniSpace, check in to SH-201",
+            source="VOICE_WEB",
+            require_wake_word=True,
+        )
+        self.assertEqual(res_checkin.get("status"), "OK")
+        self.assertEqual(res_checkin.get("intent"), "ROOM_CHECK_IN")
+        self.assertTrue(res_checkin.get("refresh_state"))
+        self.assertTrue(main_mod.store.space_live_state["sp-sh201"]["is_occupied"])
+
+        res_release = main_mod.voice_engine.execute_voice_command(
+            tenant_id="horizon-univ",
+            role="CENTRAL_ADMIN",
+            transcript="Hey OmniSpace, release LH-204",
+            source="VOICE_WEB",
+            require_wake_word=True,
+        )
+        self.assertEqual(res_release.get("status"), "OK")
+        self.assertEqual(res_release.get("intent"), "COPILOT_DELEGATED")
+        self.assertTrue(res_release.get("refresh_state"))
+        self.assertFalse(main_mod.store.space_live_state["sp-lh204"]["is_occupied"])
+
+        # --- Part A2: Trailing negations, revised commands, conflicting alternatives, and unknown kiosk targets ---
+        main_mod.store.space_live_state["sp-lh204"]["is_occupied"] = True
+        main_mod.store.space_live_state["sp-sh201"]["is_occupied"] = False
+        wo_a2 = len(main_mod.store.work_orders)
+
+        # Trailing negations & revised commands -> CANCELLED_ACTION / READ_ONLY_GUARD, 0 mutations
+        for bad_t, req_w in [
+            ("Hey OmniSpace, check in to SH-201 not", True),
+            ("Hey OmniSpace, release LH-204, not", True),
+            ("check in to SH-201 not", False),
+            ("Hey OmniSpace, check in to SH-201 actually check in to LH-204", True),
+            ("check in to SH-201 sorry LH-204", False),
+            ("Hey OmniSpace, check in to SH-201 release LH-204", True),
+        ]:
+            r_bad = main_mod.voice_engine.execute_voice_command(
+                tenant_id="horizon-univ",
+                role="CENTRAL_ADMIN",
+                transcript=bad_t,
+                source="VOICE_WEB",
+                require_wake_word=req_w,
+            )
+            self.assertEqual(r_bad.get("status"), "OK")
+            self.assertIn(r_bad.get("intent"), ("CANCELLED_ACTION", "READ_ONLY_GUARD"), f"Failed guard for {bad_t}: {r_bad}")
+            self.assertFalse(r_bad.get("refresh_state"), f"refresh_state leaked for {bad_t}: {r_bad}")
+
+        # Conflicting alternatives (action conflict + room code conflict including LS-204) -> READ_ONLY_GUARD, 0 mutations
+        for top_t, alts in [
+            ("Hey OmniSpace, check in to SH-201", ["Hey OmniSpace, release SH-201"]),
+            ("Hey OmniSpace, check in to LH-204", ["Hey OmniSpace, check in to LS-204"]),
+            ("Hey OmniSpace, release LH-204", ["Hey OmniSpace, release SH-201"]),
+        ]:
+            r_alt = main_mod.voice_engine.execute_voice_command(
+                tenant_id="horizon-univ",
+                role="CENTRAL_ADMIN",
+                transcript=top_t,
+                alternatives=alts,
+                source="VOICE_WEB",
+                require_wake_word=True,
+            )
+            self.assertEqual(r_alt.get("status"), "OK")
+            self.assertEqual(r_alt.get("intent"), "READ_ONLY_GUARD", f"Conflicting alts leaked for {top_t}/{alts}: {r_alt}")
+            self.assertFalse(r_alt.get("refresh_state"))
+
+        # Unknown kiosk targets MUST NEVER fall back to kiosk's own room (sp-lh204)
+        for kiosk_t in [
+            "claim ZZ-999",
+            "ZZ-999 check in",
+            "check in to LS-204",
+            "report broken projector in North Hall",
+            "release Room Alpha",
+        ]:
+            r_kiosk = main_mod.voice_engine.execute_voice_command(
+                tenant_id="horizon-univ",
+                role="CENTRAL_ADMIN",
+                transcript=kiosk_t,
+                source="VOICE_KIOSK",
+                require_wake_word=False,
+                space_id_context="sp-lh204",
+            )
+            self.assertEqual(r_kiosk.get("status"), "OK")
+            self.assertFalse(r_kiosk.get("refresh_state"), f"Unknown kiosk target mutated kiosk room for {kiosk_t}: {r_kiosk}")
+
+        self.assertTrue(main_mod.store.space_live_state["sp-lh204"]["is_occupied"])
+        self.assertFalse(main_mod.store.space_live_state["sp-sh201"]["is_occupied"])
+        self.assertEqual(len(main_mod.store.work_orders), wo_a2)
+
+        # Positive control: "projector not working" MUST STILL create a work order (not falsely negated)
+        r_proj = main_mod.voice_engine.execute_voice_command(
+            tenant_id="horizon-univ",
+            role="CENTRAL_ADMIN",
+            transcript="Hey OmniSpace, report projector not working in LH-204",
+            source="VOICE_WEB",
+            require_wake_word=True,
+        )
+        self.assertEqual(r_proj.get("status"), "OK")
+        self.assertNotEqual(r_proj.get("intent"), "CANCELLED_ACTION")
+        self.assertGreater(len(main_mod.store.work_orders), wo_a2)
+
+        # Positive control: room-less kiosk "check in" on unoccupied sp-sh201 still works
+        r_kiosk_ok = main_mod.voice_engine.execute_voice_command(
+            tenant_id="horizon-univ",
+            role="CENTRAL_ADMIN",
+            transcript="check in",
+            source="VOICE_KIOSK",
+            require_wake_word=False,
+            space_id_context="sp-sh201",
+        )
+        self.assertEqual(r_kiosk_ok.get("status"), "OK")
+        self.assertEqual(r_kiosk_ok.get("intent"), "ROOM_CHECK_IN")
+        self.assertTrue(r_kiosk_ok.get("refresh_state"))
+        self.assertTrue(main_mod.store.space_live_state["sp-sh201"]["is_occupied"])
+
+        # --- Part B: Frontend voice_assistant.js 1.1s cancellation window, revisions, PTT replays, & repeats ---
+        jsc_bin = shutil.which("jsc") or "/System/Library/Frameworks/JavaScriptCore.framework/Versions/A/Helpers/jsc"
+        if not Path(jsc_bin).exists():
+            self.skipTest("JavaScriptCore jsc not available")
+
+        va_js = (Path(__file__).resolve().parent.parent / "frontend" / "voice_assistant.js").read_text(encoding="utf-8")
+        js_script = (
+            "const vaSrc = " + json.dumps(va_js) + ";\n"
+            + r"""
+let nowMs = 1000000;
+class FakeDate { constructor() { this._t = nowMs; } static now() { return nowMs; } getTime() { return this._t; } }
+let timers = [];
+const recs = [];
+class FakeRec {
+  constructor() { this.lang = ""; this.continuous = false; this.interimResults = false; this.maxAlternatives = 1; recs.push(this); }
+  start() {}
+  stop() { this.stopped = true; }
+  abort() { this.aborted = true; }
+}
+function mkEl(id) {
+  return {
+    id, textContent: "", innerHTML: "", value: "", checked: false, dataset: {}, className: "",
+    classList: { _s: new Set(), add(c){this._s.add(c);}, remove(c){this._s.delete(c);}, toggle(c,f){ if(f) this._s.add(c); else this._s.delete(c); }, contains(c){return this._s.has(c);} },
+    listeners: {},
+    addEventListener(ev, fn) { this.listeners[ev] = fn; },
+    querySelectorAll() { return []; },
+    querySelector() { return null; },
+    appendChild() {},
+    setAttribute() {},
+    focus() {},
+  };
+}
+const els = {};
+const wakeBtn = mkEl("voiceWakeToggleBtn");
+const topBtn = mkEl("voiceTopbarBtn");
+const statusEl = mkEl("voiceTopbarStatus");
+els["voiceWakeToggleBtn"] = wakeBtn;
+els["voiceTopbarBtn"] = topBtn;
+els["voiceTopbarStatus"] = statusEl;
+let domCb = null;
+const doc = {
+  readyState: "loading",
+  addEventListener(ev, fn) { if (ev === "DOMContentLoaded") domCb = fn; },
+  getElementById(id) { if (!els[id]) els[id] = mkEl(id); return els[id]; },
+  querySelectorAll() { return []; },
+  querySelector() { return null; },
+  createElement(tag) { return mkEl(tag); },
+  body: { appendChild() {} },
+};
+const win = {
+  location: { hostname: "127.0.0.1", pathname: "/", origin: "" },
+  SpeechRecognition: FakeRec,
+  webkitSpeechRecognition: FakeRec,
+  speechSynthesis: { cancel() {}, speak() {}, getVoices() { return []; } },
+  AudioContext: null, webkitAudioContext: null,
+  showToast() {},
+};
+let submitted = [];
+function fakeFetch(url, opts) {
+  if (String(url).includes("/command")) {
+    const body = JSON.parse(opts.body);
+    submitted.push(body);
+    return Promise.resolve({ ok: true, json: () => Promise.resolve({ status: "OK", intent: "OK", response: "ok", spoken_response: "" }) });
+  }
+  return Promise.resolve({ ok: true, json: () => Promise.resolve({ enabled: true, wake_word: "Hey OmniSpace", tts_provider: "NONE" }) });
+}
+function fakeSetTimeout(cb, ms) { const id = timers.length + 1; timers.push({ id, cb, ms, due: nowMs + ms, cleared: false }); return id; }
+function fakeClearTimeout(id) { const t = timers.find(x => x.id === id); if (t) t.cleared = true; }
+function runDueTimers() {
+  for (const t of timers.filter(x => !x.cleared && x.due <= nowMs)) {
+    t.cleared = true;
+    t.cb();
+  }
+}
+new Function("window","document","fetch","setTimeout","clearTimeout","Date","localStorage","sessionStorage", vaSrc)(
+  win, doc, fakeFetch, fakeSetTimeout, fakeClearTimeout, FakeDate, { getItem: () => null }, { getItem: () => null }
+);
+async function flush() { for (let i = 0; i < 10; i++) await Promise.resolve(); }
+function mkRes(transcript, isFinal) {
+  const arr = [{ transcript, confidence: 0.95 }];
+  arr.isFinal = isFinal;
+  return arr;
+}
+
+(async () => {
+  domCb(); await flush();
+  const out = {};
+
+  // Enable hands-free wake word mode
+  wakeBtn.listeners.click(); await flush();
+  let rec = recs[recs.length - 1];
+
+  // 1. Combined single-final nav-prefix + mutation, trailing 'not', and revised command in hands-free -> 0 requests
+  submitted = [];
+  rec.onresult({ resultIndex: 0, results: [mkRes("Hey OmniSpace, open release LH-204", true)] });
+  nowMs += 1500; runDueTimers(); await flush();
+  rec.onresult({ resultIndex: 0, results: [mkRes("Hey OmniSpace, open check in to SH-201", true)] });
+  nowMs += 1500; runDueTimers(); await flush();
+  rec.onresult({ resultIndex: 0, results: [mkRes("Hey OmniSpace, check in to SH-201 not", true)] });
+  nowMs += 1500; runDueTimers(); await flush();
+  rec.onresult({ resultIndex: 0, results: [mkRes("Hey OmniSpace, check in to SH-201 actually check in to LH-204", true)] });
+  nowMs += 1500; runDueTimers(); await flush();
+  // In-place interim room revision in hands-free (SH-201 -> LH-204) -> 0 requests
+  rec.onresult({ resultIndex: 0, results: [mkRes("Hey OmniSpace, check in to SH-201", false)] });
+  nowMs += 200;
+  rec.onresult({ resultIndex: 0, results: [mkRes("Hey OmniSpace, check in to LH-204", true)] });
+  nowMs += 1500; runDueTimers(); await flush();
+  out.hfCombinedAndRevised = submitted.slice();
+
+  // 2. Next-callback 'cancel' (400ms after finalized write) -> MUST abort pending write (0 requests)
+  nowMs += 4000; submitted = [];
+  rec.onresult({ resultIndex: 0, results: [mkRes("Hey OmniSpace, release LH-204", true)] });
+  await flush();
+  nowMs += 400;
+  rec.onresult({ resultIndex: 0, results: [mkRes("cancel", true)] });
+  nowMs += 1500; runDueTimers(); await flush();
+  out.hfNextCallbackCancel = submitted.slice();
+
+  // 3. Next-callback 'never mind' (800ms after finalized write) -> MUST abort pending write
+  nowMs += 4000; submitted = [];
+  rec.onresult({ resultIndex: 0, results: [mkRes("Hey OmniSpace, check in to SH-201", true)] });
+  await flush();
+  nowMs += 800;
+  rec.onresult({ resultIndex: 0, results: [mkRes("never mind", false)] });
+  nowMs += 1500; runDueTimers(); await flush();
+  out.hfNextCallbackNeverMind = submitted.slice();
+
+  // 4. Next-callback 'not' (300ms after finalized write) -> MUST abort pending write
+  nowMs += 4000; submitted = [];
+  rec.onresult({ resultIndex: 0, results: [mkRes("Hey OmniSpace, report broken projector in LH-204", true)] });
+  await flush();
+  nowMs += 300;
+  rec.onresult({ resultIndex: 0, results: [mkRes("not", true)] });
+  nowMs += 1500; runDueTimers(); await flush();
+  out.hfNextCallbackNot = submitted.slice();
+
+  // 5. Next-callback trailing ambiguity fragment ('or LH-204' at +450ms) -> MUST abort pending write
+  nowMs += 4000; submitted = [];
+  rec.onresult({ resultIndex: 0, results: [mkRes("Hey OmniSpace, check in to SH-201", true)] });
+  await flush();
+  nowMs += 450;
+  rec.onresult({ resultIndex: 0, results: [mkRes("or LH-204", true)] });
+  nowMs += 1500; runDueTimers(); await flush();
+  out.hfNextCallbackTrailingFragment = submitted.slice();
+
+  // 6. Next-callback empty retraction results: [] (+350ms) -> MUST abort pending write
+  nowMs += 4000; submitted = [];
+  rec.onresult({ resultIndex: 0, results: [mkRes("Hey OmniSpace, release LH-204", true)] });
+  await flush();
+  nowMs += 350;
+  rec.onresult({ resultIndex: 0, results: [] });
+  nowMs += 1500; runDueTimers(); await flush();
+  out.hfNextCallbackEmptyRetract = submitted.slice();
+
+  // 7. Next-callback onerror (+250ms) -> MUST abort pending write
+  nowMs += 4000; submitted = [];
+  rec.onresult({ resultIndex: 0, results: [mkRes("Hey OmniSpace, check in to SH-201", true)] });
+  await flush();
+  nowMs += 250;
+  rec.onerror({ error: "aborted" });
+  rec.onend();
+  nowMs += 1500; runDueTimers(); await flush();
+  out.hfNextCallbackOnError = submitted.slice();
+
+  // 8. Uncancelled finalized write -> 0 at +500ms, 1 after +1150ms; legitimate repeat at +2200ms after speaking succeeds!
+  rec = recs[recs.length - 1];
+  nowMs += 4000; submitted = [];
+  rec.onresult({ resultIndex: 0, results: [mkRes("Hey OmniSpace, check in to SH-201", true)] });
+  await flush();
+  nowMs += 500; runDueTimers(); await flush();
+  out.hfUncancelledAt500ms = submitted.slice();
+  nowMs += 650; runDueTimers(); await flush();
+  out.hfUncancelledAt1150ms = submitted.slice();
+  // Legitimate repeat 1050ms after timer fired (2200ms after original utterance finalized) -> MUST NOT be suppressed!
+  nowMs += 1050;
+  rec.onresult({ resultIndex: 0, results: [mkRes("Hey OmniSpace, check in to SH-201", true)] });
+  await flush();
+  nowMs += 1150; runDueTimers(); await flush();
+  out.hfLegitimateRepeat = submitted.slice();
+
+  // 9. Read-only UI navigation -> instant delivery at 0ms (no 1.1s wait)
+  nowMs += 4000; submitted = [];
+  rec.onresult({ resultIndex: 0, results: [mkRes("Hey OmniSpace, open 3D twin", true)] });
+  await flush();
+  out.hfReadOnlyNavInstant = submitted.slice();
+
+  // 10. PTT safety: combined 'open release', trailing 'not', revised interim (SH-201 -> LH-204), and differently formatted replays
+  wakeBtn.listeners.click(); await flush();
+  nowMs += 4000; submitted = [];
+  topBtn.listeners.click();
+  rec = recs[recs.length - 1];
+  rec.onresult({ resultIndex: 0, results: [mkRes("open release LH-204", true)] });
+  rec.onend();
+  await flush();
+  topBtn.listeners.click();
+  rec = recs[recs.length - 1];
+  rec.onresult({ resultIndex: 0, results: [mkRes("check in to SH-201 not", true)] });
+  rec.onend();
+  await flush();
+  topBtn.listeners.click();
+  rec = recs[recs.length - 1];
+  rec.onresult({ resultIndex: 0, results: [mkRes("check in to SH-201", false)] });
+  rec.onresult({ resultIndex: 0, results: [mkRes("check in to LH-204", true)] });
+  rec.onend();
+  await flush();
+  out.pttBlockedCases = submitted.slice();
+
+  // Ordinary PTT check-in followed by differently formatted replay 600ms later -> strictly 1 submit!
+  nowMs += 4000; submitted = [];
+  topBtn.listeners.click();
+  rec = recs[recs.length - 1];
+  rec.onresult({ resultIndex: 0, results: [mkRes("check in to SH-201", true)] });
+  rec.onend();
+  await flush();
+  nowMs += 600;
+  topBtn.listeners.click();
+  rec = recs[recs.length - 1];
+  rec.onresult({ resultIndex: 0, results: [mkRes("Please check into S.H. 201.", true)] });
+  rec.onend();
+  await flush();
+  out.pttFormattedReplay = submitted.slice();
+
+  print(JSON.stringify(out));
+})().catch(e => { print("ERR:" + e); throw e; });
+"""
+        )
+        raw = subprocess.check_output([jsc_bin, "-e", js_script], text=True).strip()
+        data = json.loads(raw)
+
+        self.assertEqual(data["hfCombinedAndRevised"], [])
+        self.assertEqual(data["hfNextCallbackCancel"], [])
+        self.assertEqual(data["hfNextCallbackNeverMind"], [])
+        self.assertEqual(data["hfNextCallbackNot"], [])
+        self.assertEqual(data["hfNextCallbackTrailingFragment"], [])
+        self.assertEqual(data["hfNextCallbackEmptyRetract"], [])
+        self.assertEqual(data["hfNextCallbackOnError"], [])
+        self.assertEqual(data["hfUncancelledAt500ms"], [])
+        self.assertEqual(len(data["hfUncancelledAt1150ms"]), 1)
+        self.assertEqual(data["hfUncancelledAt1150ms"][0]["transcript"], "Hey OmniSpace, check in to SH-201")
+        self.assertTrue(data["hfUncancelledAt1150ms"][0]["allow_mutations"])
+        self.assertEqual(len(data["hfLegitimateRepeat"]), 2)
+        self.assertEqual(len(data["hfReadOnlyNavInstant"]), 1)
+        self.assertEqual(data["hfReadOnlyNavInstant"][0]["transcript"], "Hey OmniSpace, open 3D twin")
+        self.assertEqual(data["pttBlockedCases"], [])
+        self.assertEqual(len(data["pttFormattedReplay"]), 1)
+        self.assertEqual(data["pttFormattedReplay"][0]["transcript"], "check in to SH-201")
+        self.assertTrue(data["pttFormattedReplay"][0]["allow_mutations"])
 
 
 if __name__ == "__main__":
