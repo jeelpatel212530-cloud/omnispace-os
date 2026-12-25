@@ -327,7 +327,7 @@ def test_hand_written_sql_cannot_cross_institutions(url) -> None:
     assert db.rls_role_audit["safe"] and db.problems() == []
     with connect(url) as conn:
         conn.execute("INSERT INTO omnispace_state_store (state_key, payload) VALUES ('primary_snapshot', '{}')")
-        for table in ("omnispace_records", "omnispace_logs"):
+        for table in ("omnispace_records", "omnispace_logs", "omnispace_occupancy_hours"):
             assert conn.execute(f"SELECT count(*) FROM {table}").fetchone()[0] == 0, "nothing is visible before an institution is named"
         conn.execute("SELECT set_config('app.current_tenant_id', %s, false)", (OTHER,))
         for table in ("omnispace_records", "omnispace_logs", "omnispace_users"):
@@ -365,7 +365,7 @@ def test_two_workers_starting_together_move_the_old_text_once(url) -> None:
 
     old = json.loads(text)
     for store in [*at_once(4, start), start(0)]:
-        assert parts_that_differ({name: old[name] for name in store.shared_data}, store.shared_data) == []
+        assert parts_that_differ({**{name: old[name] for name in store.shared_data}, "occupancy_logs": []}, store.shared_data) == []
     with connect(url) as conn:
         assert conn.execute("SELECT max(seq) FROM omnispace_versions").fetchone()[0] == 1  # written exactly once
         assert conn.execute("SELECT payload::text, updated_at FROM omnispace_state_store").fetchone() == before
@@ -436,6 +436,8 @@ def test_back_up_wipe_and_restore_while_workers_run(url, site, tmp_path) -> None
             conn.execute("SELECT set_config('app.current_tenant_id', %s, false)", (tenant,))
             conn.execute("DELETE FROM omnispace_records")
             conn.execute("DELETE FROM omnispace_logs")
+            conn.execute("DELETE FROM omnispace_occupancy_hours")
+    assert before["tables"]["omnispace_occupancy_hours"] and home["tables"]["omnispace_occupancy_hours"]
     restore("--replace")
     assert content(db) == before
     assert "Before the backup 1" in [w["description"] for w in site.state()["work_orders"]]

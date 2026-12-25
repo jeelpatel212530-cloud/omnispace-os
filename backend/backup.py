@@ -46,6 +46,7 @@ TABLES = {
     "omnispace_revoked_tokens": ("jti", "exp", "reason", "revoked_at"),
     "omnispace_role_switch_state": ("email", "enabled", "updated_at"),
 }
+CLOSED = ("omnispace_occupancy_hours",)  # the database shows these only while their institution is named
 TIMES = {"created_at", "expires_at", "revoked_at", "updated_at"}
 YES_NO = {"show_role_publicly", "revoked", "enabled"}
 
@@ -94,12 +95,14 @@ def read_all(db: Session, institution: Optional[str] = None) -> Dict[str, Any]:
             [tenant, name, db.loads(body)]
             for name, body in db.execute("SELECT collection, body FROM omnispace_logs WHERE tenant_id = ? ORDER BY id", (tenant,)).fetchall()
         ]
-    db.name_institution(institution or "")
     for table, columns in TABLES.items():
         if institution and "tenant_id" not in columns:
             continue
-        where, params = ("WHERE tenant_id = ?", (institution,)) if institution else ("", ())
-        rows = db.execute(f"SELECT {', '.join(columns)} FROM {table} {where}", params).fetchall()  # noqa: S608  # nosec B608 - names from TABLES
+        rows = []
+        for owner in [institution] if institution else known if table in CLOSED else [""]:
+            db.name_institution(owner)
+            where, params = ("WHERE tenant_id = ?", (owner,)) if owner else ("", ())
+            rows += db.execute(f"SELECT {', '.join(columns)} FROM {table} {where}", params).fetchall()  # noqa: S608  # nosec B608 - names from TABLES
         content["tables"][table] = sorted(
             ([_plain(db, column, value) for column, value in zip(columns, row, strict=True)] for row in rows),
             key=lambda row: json.dumps(row, sort_keys=True),
@@ -204,7 +207,13 @@ def restore(
         organizations = {record_id: body for _, name, record_id, body in content["records"] if name == "organizations"}
         persistence.write(db, changes, organizations, new_epoch=True)
         for table, rows in content["tables"].items():
-            _restore_table(db, table, rows, institution)
+            if table in CLOSED:
+                for tenant in changes.institutions():
+                    db.name_institution(tenant)
+                    _restore_table(db, table, [row for row in rows if row[0] == tenant], tenant)
+                db.name_institution("")
+            else:
+                _restore_table(db, table, rows, institution)
         if _checksum(read_all(db, institution)) != _checksum(content):
             raise BackupError("The restored data is not identical to the backup, so nothing was changed.")
     return {
