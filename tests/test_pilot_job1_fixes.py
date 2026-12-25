@@ -160,7 +160,7 @@ def test_d4_lifespan_starts_and_stops_background_scheduler(monkeypatch: pytest.M
 
     async def _run() -> None:
         async with lifespan(app):
-            assert len(background_scheduler._tasks) == 3
+            assert len(background_scheduler._tasks) == len(background_scheduler.jobs)
             assert background_scheduler._stop_event is not None
         assert len(background_scheduler._tasks) == 0
         assert background_scheduler._stop_event is None

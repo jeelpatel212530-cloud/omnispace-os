@@ -28,7 +28,7 @@ import pytest
 from backend import backup
 from backend.auth import create_jwt
 from backend.core import OmniSpaceStore, iso_now, utc_now
-from backend.layout import parts_that_differ
+from backend.layout import PARTS, parts_that_differ
 from backend.persistence import PersistenceManager
 from tests.test_encryption_and_backup import OLD_CAMPUS, content, started
 from tests.test_saving import old_text
@@ -379,7 +379,7 @@ def test_two_workers_starting_together_move_the_old_text_once(url) -> None:
 
     old = json.loads(text)
     for store in [*at_once(4, start), start(0)]:
-        assert parts_that_differ({**{name: old[name] for name in store.shared_data}, "occupancy_logs": []}, store.shared_data) == []
+        assert parts_that_differ({**{name: old.get(name, PARTS[name].empty()) for name in store.shared_data}, "occupancy_logs": []}, store.shared_data) == []
     with connect(url) as conn:
         assert conn.execute("SELECT max(seq) FROM omnispace_versions").fetchone()[0] == 1  # written exactly once
         assert conn.execute("SELECT payload::text, updated_at FROM omnispace_state_store").fetchone() == before

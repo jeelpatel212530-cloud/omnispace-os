@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import logging
 import os
 import re
 import time
@@ -190,12 +191,18 @@ def __getattr__(name: str):
 
 
 async def _follow_other_workers() -> None:
-    """While someone here has a live screen open, look every second for changes made on other workers."""
+    """Every second: share the request counts, and while someone here has a live screen open, look for changes made on other workers."""
     while True:
         await asyncio.sleep(1)
-        if realtime_broker.active_subscriber_count():
-            with contextlib.suppress(DatabaseUnavailableError):  # it may be back in a second
+        try:
+            if persistence.backend != "sqlite" and rate_limiter.wants_to_share():  # a local file has only one worker
+                await run_in_threadpool(rate_limiter.share, persistence, auth_manager.jwt_secret)
+            if realtime_broker.active_subscriber_count():
                 await run_in_threadpool(persistence.refresh, store)
+        except DatabaseUnavailableError:
+            pass  # it may be back in a second
+        except Exception as exc:  # this must go on as long as the server runs
+            log_event(http_logger, "following_other_workers_failed", level=logging.ERROR, error=repr(exc))
 
 
 @asynccontextmanager

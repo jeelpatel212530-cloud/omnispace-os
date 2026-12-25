@@ -18,7 +18,7 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from fastapi import HTTPException, Request
 
-from backend import backup
+from backend import archive, backup
 from backend.auth import (
     AuthError,
     AuthManager,
@@ -150,7 +150,8 @@ governance_engine = GovernanceEngine(store)
 governance_engine.access_status = lambda tenant_id, role: platform_access.status_for(tenant_id, role)["status"]
 people = People(governance_engine, auth_manager, persistence)
 auth_manager.invite_only = settings.require_auth
-tenant_vault = TenantVaultEngine(store, make_backup=partial(backup.make, persistence))
+tenant_vault = TenantVaultEngine(
+    store, make_backup=partial(backup.make, persistence), make_move_file=partial(backup.make_move_file, persistence))
 storage_engine = StorageAndOrgProvisioningEngine(store, tenant_vault, persistence=persistence)
 org_workspace_engine = OrgWorkspaceEngine(store, tenant_vault)
 spatial_ai_engine = SpatialAIEngine(store, tenant_vault)
@@ -190,15 +191,33 @@ def _run_sla_job() -> Dict[str, Any]:
     escalated_total = 0
     for tid in _institutions():
         with persistence.change(store, tid):
-            res = sla_engine.run_sla_watchdog(tid)
-        escalated_total += len(res.get("escalations") or res.get("escalated") or [])
+            late = sla_engine.run_sla_watchdog(tid)["escalations"]
+            notify_late_repairs(tid, late)
+        escalated_total += len(late)
     return {"tenants_checked": len(store.organizations), "escalated": escalated_total}
+
+
+def notify_late_repairs(tenant_id: str, late: list) -> None:
+    """Tell the organisation about repairs that are past their time, once for each person they are passed on to."""
+    if not late:
+        return
+    notification_dispatcher.dispatch(
+        tenant_id,
+        "SLA_BREACH_ESCALATION",
+        "A repair is late" if len(late) == 1 else f"{len(late)} repairs are late",
+        "; ".join(
+            f"{store.spaces.get(e['space_id'], {}).get('code', 'A room')}, {round(e['breached_by_mins'])} minutes late, passed on to {e['escalated_to']}"
+            for e in late[:5]
+        ) + (f"; and {len(late) - 5} more" if len(late) > 5 else ""),
+        data={"escalated_count": len(late), "tickets": late[:5]},
+        severity="CRITICAL",
+    )
 
 
 def notify_ghost_rooms(tenant_id: str, ghosts: list) -> None:
     """Tell the organisation about rooms that look empty, once per class, whichever worker finds them."""
     told = {
-        event_id for sent in store.notification_dispatch_log if sent["tenant_id"] == tenant_id
+        event_id for sent in (*store.notification_dispatch_log, *store.waiting_messages.values()) if sent["tenant_id"] == tenant_id
         for event_id in sent["data"].get("event_ids", [])
     }
     fresh = [g for g in ghosts if g.get("event_id") not in told]
@@ -218,16 +237,14 @@ def _run_ghost_job() -> Dict[str, Any]:
     findings_total = 0
     for tid in _institutions():
         with persistence.change(store, tid):
-            ghosts = telemetry_engine.run_ghost_room_evaluation(tid).get("evaluated_ghosts") or []
-        findings_total += len(ghosts)
-        # Separate, because sending a message can take seconds and must not keep the institution waiting.
-        with persistence.change(store):
+            ghosts = telemetry_engine.run_ghost_room_evaluation(tid)["evaluated_ghosts"]
             notify_ghost_rooms(tid, ghosts)
+        findings_total += len(ghosts)
     return {"tenants_checked": len(store.organizations), "findings": findings_total}
 
 
 def _run_daily_backup_job() -> Dict[str, Any]:
-    removed = persistence.tidy(store)
+    removed = {"moved_to_archive": archive.move_old(persistence, store), **persistence.tidy(store)}
     if settings.backup_dir is None:
         return {**removed, "backup": "Not made here: BACKUP_DIR is not set. See README, Backups."}
     return {**removed, "backup": db_backup_verifier.daily()}
@@ -238,6 +255,7 @@ background_scheduler = BackgroundJobScheduler(
     sla_runner=_run_sla_job,
     ghost_runner=_run_ghost_job,
     backup_runner=_run_daily_backup_job,
+    message_runner=lambda: notification_dispatcher.send_waiting(persistence),
     sla_interval_seconds=settings.scheduler_sla_interval_seconds,
     ghost_interval_seconds=settings.scheduler_ghost_interval_seconds,
     backup_interval_seconds=settings.scheduler_backup_interval_seconds,
@@ -285,8 +303,8 @@ def _current_session(request: Request) -> Optional[Dict[str, Any]]:
 
 def _resolve_actor(request: Request, tenant_id: str, role: str) -> Tuple[str, str]:
     scope = getattr(request, "scope", None) or {}
-    if scope.get("method") == "GET" and b"tenant_id=" not in scope["query_string"]:
-        tenant_id = scope["path_params"].get("target_tenant_id", tenant_id)  # named in the address, so not the default
+    if scope.get("method") == "GET" and b"tenant_id=" not in scope.get("query_string", b""):
+        tenant_id = scope.get("path_params", {}).get("target_tenant_id", tenant_id)  # named in the address, so not the default
     session = _current_session(request)
     actor_tenant, actor_role = auth_manager.resolve_actor(session, tenant_id, role)
     return actor_tenant, platform_gate(request, session, actor_tenant, actor_role)

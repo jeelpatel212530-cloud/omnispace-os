@@ -8,6 +8,9 @@ module, and so does the daily job.
 
 Text that institutions keep encrypted stays encrypted inside the backup, so DATA_ENCRYPTION_SECRET is
 needed as well to read it after a restore.
+
+A move file is the same for one institution that goes to another server, for example its own. It opens
+with a key made for that one file, so the institution needs none of this server's secrets.
 """
 
 from __future__ import annotations
@@ -20,7 +23,7 @@ import os
 import secrets
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -31,7 +34,7 @@ from backend.governance import GovernanceEngine
 from backend.layout import Changes
 from backend.occupancy import HOURS_COLUMNS
 from backend.persistence import PersistenceManager
-from backend.tenant_vault import derive_key
+from backend.tenant_vault import TenantVaultEngine, derive_key, server_secret
 
 FORMAT = "omnispace-backup-1"
 
@@ -39,6 +42,7 @@ FORMAT = "omnispace-backup-1"
 TABLES = {
     "omnispace_users": ("email", "sub", "name", "picture", "tenant_id", "role", "provider", "last_login_at", "show_role_publicly", "account_id"),
     "omnispace_occupancy_hours": ("tenant_id", *HOURS_COLUMNS),
+    "omnispace_archive": ("tenant_id", "collection", "record_id", "body", "over_since"),
     "omnispace_kiosk_tokens": (
         "token_id", "tenant_id", "space_id", "zone_id", "token_hash", "label", "revoked", "revoked_reason", "created_at", "expires_at",
     ),
@@ -46,8 +50,9 @@ TABLES = {
     "omnispace_revoked_tokens": ("jti", "exp", "reason", "revoked_at"),
     "omnispace_role_switch_state": ("email", "enabled", "updated_at"),
 }
-CLOSED = ("omnispace_occupancy_hours",)  # the database shows these only while their institution is named
+CLOSED = ("omnispace_occupancy_hours", "omnispace_archive")  # the database shows these only while their institution is named
 TIMES = {"created_at", "expires_at", "revoked_at", "updated_at"}
+JSON = {"response_json", "body"}
 YES_NO = {"show_role_publicly", "revoked", "enabled"}
 
 
@@ -69,7 +74,7 @@ def backup_key() -> str:
 # Reading the database
 # ------------------------------------------------------------------
 def _plain(db: Session, column: str, value: Any) -> Any:
-    if column == "response_json":
+    if column in JSON:
         return db.loads(value)
     if column in YES_NO:
         return bool(value)
@@ -122,8 +127,28 @@ def make(persistence: PersistenceManager, institution: Optional[str] = None) -> 
     key = backup_key()
     with persistence.steady_view() as db:
         content = read_all(db, institution)
+    return _sealed(content, institution, key, "BACKUP_KEY")
+
+
+def make_move_file(persistence: PersistenceManager, institution: str) -> Tuple[Dict[str, Any], str]:
+    """The file, and the key that opens it. The key is shown once and kept nowhere."""
+    key = "-".join(base64.b32encode(secrets.token_bytes(20)).decode()[n:n + 4] for n in range(0, 32, 4))
+    with persistence.steady_view() as db:
+        content = read_all(db, institution)
+    _change_vaults(content, lambda vault: TenantVaultEngine.rewrapped(vault, server_secret(), key))
+    return _sealed(content, institution, key, "MOVE_KEY"), key
+
+
+def _change_vaults(content: Dict[str, Any], change: Callable[[Dict[str, Any]], Dict[str, Any]]) -> None:
+    for row in content["records"]:
+        if row[1] == "tenant_vaults":
+            row[3] = change(row[3])
+
+
+def _sealed(content: Dict[str, Any], institution: Optional[str], key: str, opens_with: str) -> Dict[str, Any]:
     header = {
         "format": FORMAT,
+        "opens_with": opens_with,
         "backup_id": f"bkp-{secrets.token_hex(5)}",
         "created_at": iso_now(),
         "institution": institution,  # None: everything
@@ -144,13 +169,20 @@ def open_backup(document: Dict[str, Any]) -> Dict[str, Any]:
     if document.get("format") != FORMAT:
         raise BackupError("This is not an OmniSpace backup file.")
     header = {name: value for name, value in document.items() if name not in ("salt", "nonce", "data")}
+    moving = document["opens_with"] == "MOVE_KEY"
+    key = os.getenv("MOVE_KEY", "").strip() if moving else backup_key()
+    if not key:
+        raise BackupError("This file moves an institution to another server. Set MOVE_KEY to the key that was shown when it was made.")
     try:
-        data = AESGCM(derive_key(backup_key(), bytes.fromhex(document["salt"]), "backup")).decrypt(
+        data = AESGCM(derive_key(key, bytes.fromhex(document["salt"]), "backup")).decrypt(
             bytes.fromhex(document["nonce"]), base64.b64decode(document["data"]), json.dumps(header, sort_keys=True).encode()
         )
     except InvalidTag:
-        raise BackupError("This backup cannot be opened. BACKUP_KEY is not the one it was made with, or the file was changed.") from None
-    return json.loads(gzip.decompress(data))
+        raise BackupError(f"This backup cannot be opened. {document['opens_with']} is not the one it was made with, or the file was changed.") from None
+    content = json.loads(gzip.decompress(data))
+    if moving:
+        _change_vaults(content, lambda vault: TenantVaultEngine.rewrapped(vault, key, server_secret()))
+    return content
 
 
 def write_file(document: Dict[str, Any], folder: Path) -> Path:
@@ -247,5 +279,5 @@ def _restore_table(db: Session, table: str, rows: List[List[Any]], institution: 
             raise BackupError(f"These people now belong to another institution, so nothing was changed: {', '.join(sorted(elsewhere))}.")
     db.many(
         f"INSERT INTO {table} ({', '.join(columns)}) VALUES ({', '.join('?' * len(columns))})",  # noqa: S608  # nosec B608 - names from TABLES
-        [[json.dumps(v) if column == "response_json" else v for column, v in zip(columns, row, strict=True)] for row in rows],
+        [[json.dumps(v) if column in JSON else v for column, v in zip(columns, row, strict=True)] for row in rows],
     )

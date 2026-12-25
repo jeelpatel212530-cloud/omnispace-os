@@ -1548,9 +1548,10 @@
             filename,
             bytes: blob.size,
             backup_id: r.backup_id,
-            key_version: r.key_version,
-            contains_plaintext_kek: r.contains_plaintext_kek,
-            ciphertext_sha256: r.ciphertext_sha256,
+            records: r.record_count,
+            log_entries: r.log_entry_count,
+            accounts: r.account_count,
+            sha256: r.sha256,
           }, false);
           notifyToast(`Downloaded ${filename} (${blob.size} bytes).`, false);
         } catch (err) {

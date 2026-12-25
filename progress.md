@@ -46,7 +46,7 @@ Gemini also began on the rooms part on 25 December at 22:00, because this file w
 | Part | State |
 |---|---|
 | Codex's 15 findings about access and accounts | Done: `tests/test_access_round1.py` |
-| Storage limits: archive for old records, messages with retries, shared request limits, late-repair message, real migration file | 2 of 6 done |
+| Storage limits: archive for old records, messages with retries, shared request limits, late-repair message, real file to move to an own server | Done: `test_archive`, `test_messages`, `test_request_limits`, `test_encryption_and_backup`. Screens for the archive and the sensor keys come with the screens part |
 | AI assistant, voice, energy, notifications | Not started |
 | Screens: right institution first, roles, daily jobs, plain words, phone | Not started |
 

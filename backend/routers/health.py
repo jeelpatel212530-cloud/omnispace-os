@@ -290,6 +290,7 @@ def test_tenant_notification(
             req.message,
             data={"triggered_by_role": resolved_role, "test": True},
             severity=req.severity,
+            at_once=True,
         )
     except Exception as exc:
         _handle_err(exc)

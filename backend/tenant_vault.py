@@ -133,9 +133,13 @@ class ProtectedDataLockedError(ValueError):
 class TenantVaultEngine:
     """Keeps each institution's keys, encrypts and decrypts with them, and refuses the platform's own people."""
 
-    def __init__(self, store: Any, make_backup: Optional[Callable[[str], Dict[str, Any]]] = None) -> None:
+    def __init__(
+        self, store: Any, make_backup: Optional[Callable[[str], Dict[str, Any]]] = None,
+        make_move_file: Optional[Callable[[str], Tuple[Dict[str, Any], str]]] = None,
+    ) -> None:
         self.store = store
-        self.make_backup = make_backup  # backend.backup.make for one institution; set in backend.deps
+        self.make_backup = make_backup  # both from backend.backup, for one institution; set in backend.deps
+        self.make_move_file = make_move_file
         for tenant_id in list(store.organizations):
             with contextlib.suppress(ProtectedDataLockedError):  # reported by problems()
                 self.ensure_tenant_vault(tenant_id)
@@ -168,13 +172,15 @@ class TenantVaultEngine:
         vault["keys"][str(version)] = self._wrap(vault, server_secret(), version, secrets.token_bytes(32))
         vault["key_version"], vault["rotated_at"] = version, iso_now()
 
-    def _wrap(self, vault: Dict[str, Any], secret: str, version: Any, key: bytes) -> Dict[str, str]:
-        return aead_encrypt(self._wrapping_key(vault, secret), key, aad=f"wrap:{vault['tenant_id']}:v{version}".encode())
+    @classmethod
+    def _wrap(cls, vault: Dict[str, Any], secret: str, version: Any, key: bytes) -> Dict[str, str]:
+        return aead_encrypt(cls._wrapping_key(vault, secret), key, aad=f"wrap:{vault['tenant_id']}:v{version}".encode())
 
-    def _unwrap(self, vault: Dict[str, Any], secret: str, version: Any) -> bytes:
+    @classmethod
+    def _unwrap(cls, vault: Dict[str, Any], secret: str, version: Any) -> bytes:
         aad = f"wrap:{vault['tenant_id']}:v{version}".encode()
         try:
-            return aead_decrypt(self._wrapping_key(vault, secret), vault["keys"][str(version)], aad=aad)
+            return aead_decrypt(cls._wrapping_key(vault, secret), vault["keys"][str(version)], aad=aad)
         except InvalidTag:
             raise ProtectedDataLockedError(
                 "This institution's protected data cannot be opened, because the server's encryption secret was "
@@ -188,9 +194,14 @@ class TenantVaultEngine:
             self._unwrap(vault, server_secret(), vault["key_version"])
             return False
         except ProtectedDataLockedError:
-            keys = {version: self._unwrap(vault, old_secret, version) for version in vault["keys"]}
-        vault["keys"] = {version: self._wrap(vault, server_secret(), version, key) for version, key in keys.items()}
+            vault["keys"] = self.rewrapped(vault, old_secret, server_secret())["keys"]
         return True
+
+    @classmethod
+    def rewrapped(cls, vault: Dict[str, Any], old_secret: str, new_secret: str) -> Dict[str, Any]:
+        """The same vault with its keys under another secret, for example to move to another server."""
+        keys = {version: cls._unwrap(vault, old_secret, version) for version in vault["keys"]}
+        return {**vault, "keys": {version: cls._wrap(vault, new_secret, version, key) for version, key in keys.items()}}
 
     def problems(self) -> List[str]:
         """What the operator should fix. Shown on the public readiness page, so it names nobody."""
@@ -422,6 +433,15 @@ class TenantVaultEngine:
             target_tenant_id, actor_role, actor_tenant_id, "KEY_ROTATED", "SUCCESS", {"key_version": vault["key_version"]},
         )
         return self.get_vault_status(actor_role, actor_tenant_id, target_tenant_id)
+
+    def export_move_file(self, actor_role: str, tenant_id: str) -> Tuple[Dict[str, Any], str]:
+        """Everything of the institution in a file for its own server, and the key that opens it."""
+        self.assert_tenant_content_access(
+            actor_role, tenant_id, tenant_id, action="export_move_file", required_scope="vault_backup", require_org_admin=True,
+        )
+        document, move_key = self.make_move_file(tenant_id)
+        self._record_audit(tenant_id, actor_role, tenant_id, "MOVE_FILE_EXPORTED", "SUCCESS", {"sha256": document["sha256"][:16]})
+        return document, move_key
 
     def export_encrypted_backup(
         self,

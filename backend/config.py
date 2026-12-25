@@ -54,7 +54,7 @@ def _is_test_runtime(env: Mapping[str, str]) -> bool:
     return False
 
 
-def _normalize_deploy_mode(raw: str) -> DeployMode:
+def normalize_deploy_mode(raw: str) -> DeployMode:
     val = (raw or "saas").strip().lower().replace("_", "").replace("-", "")
     if val in ("onprem", "onpremise"):
         return "onprem"
@@ -130,7 +130,7 @@ class OmniSpaceSettings(BaseModel):
     def from_env(cls, env: Optional[Mapping[str, str]] = None) -> "OmniSpaceSettings":
         src = env if env is not None else os.environ
         raw_mode = src.get("DEPLOY_MODE") or src.get("DEPLOYMENT_MODE") or "saas"
-        deploy_mode = _normalize_deploy_mode(raw_mode)
+        deploy_mode = normalize_deploy_mode(raw_mode)
         dev_mode = _parse_bool(src.get("OMNISPACE_DEV_MODE"), False)
         is_test = _is_test_runtime(src)
 

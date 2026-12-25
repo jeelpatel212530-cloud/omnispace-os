@@ -91,6 +91,7 @@ class Work:
         self.session: Optional[Session] = None
         self.held: Set[str] = set()
         # Slow things to do once this is saved, such as sending a message, so that nobody waits for them.
+        # They must also be done if the server stops before: see NotificationDispatcher.send_waiting().
         self.afterwards: List[Callable[[], Any]] = []
         self._turns: List[threading.Lock] = []
         try:
@@ -149,7 +150,7 @@ class Work:
             with contextlib.suppress(DatabaseUnavailableError):  # it is saved; the next request reads it
                 self.persistence.refresh(self.store)
         for task in self.afterwards if not refused else ():
-            self.persistence.later.submit(self.persistence.do_later, self.store, task)
+            self.persistence.later.submit(self.persistence.do_later, task)
 
     def _check(self, changes: Changes, institutions: Set[str], strict: bool) -> None:
         overtaken = set()
@@ -340,10 +341,10 @@ class PersistenceManager:
         finally:
             current_work.reset(token)
 
-    def do_later(self, store: Any, task: Callable[[], Any]) -> None:
+    @staticmethod
+    def do_later(task: Callable[[], Any]) -> None:
         try:
-            with self.change(store):
-                task()
+            task()
         except Exception as exc:
             log_event(logger, "task_after_saving_failed", level=logging.ERROR, error=str(exc))
 
@@ -394,7 +395,7 @@ class PersistenceManager:
     @staticmethod
     def delete_rows(session: Session, tenant_id: str) -> None:
         session.name_institution(tenant_id)
-        for table in ("omnispace_records", "omnispace_logs", "omnispace_occupancy_hours"):
+        for table in ("omnispace_records", "omnispace_logs", "omnispace_occupancy_hours", "omnispace_archive"):
             session.execute(f"DELETE FROM {table} WHERE tenant_id = ?", (tenant_id,))  # noqa: S608  # nosec B608 - names from above
 
     def _first_rows(self, store: Any, sample_data: bool) -> None:
@@ -433,6 +434,7 @@ class PersistenceManager:
         with transaction(self.database) as session:
             session.execute("DELETE FROM omnispace_revoked_tokens WHERE exp < ?", (int(now.timestamp()),))
             session.execute("DELETE FROM omnispace_idempotency_keys WHERE created_at < ?", (replays_before,))
+            session.execute("DELETE FROM omnispace_request_counts WHERE slot < ?", (int(now.timestamp()) // 10 - 60,))  # of workers that are gone
             tenants = [row[0] for row in session.execute("SELECT tenant_id FROM omnispace_versions").fetchall()]
         for tenant in tenants:
             with transaction(self.database, change=True) as session:
@@ -462,17 +464,56 @@ class PersistenceManager:
     # What is not kept in memory
     # ------------------------------------------------------------------
     @contextlib.contextmanager
-    def _of(self, tenant_id: str) -> Iterator[Session]:
-        """Read one institution's rows."""
+    def transaction_of(self, tenant_id: str) -> Iterator[Session]:
+        """One institution's own rows, as part of the change being made if there is one."""
         with self._db() as db:
             db.name_institution(tenant_id)
             yield db
             db.name_institution("")
 
     def usual_day(self, tenant_id: str, since_day: str) -> List[Tuple[Any, ...]]:
-        with self._of(tenant_id) as db:
+        with self.transaction_of(tenant_id) as db:
             rows = db.execute(occupancy.USUAL_DAY, (tenant_id, since_day)).fetchall()
         return [(space_id, hour, days, empty, round(float(devices), 2)) for space_id, hour, days, empty, devices in rows]
+
+    def add_to_archive(self, tenant_id: str, rows: List[Tuple[str, str, str, str]]) -> None:
+        """(collection, record id, content, over since). See backend/archive.py."""
+        with self.transaction_of(tenant_id) as db:
+            db.many(
+                "INSERT INTO omnispace_archive (tenant_id, collection, record_id, body, over_since) VALUES (?, ?, ?, ?, ?) "
+                "ON CONFLICT (tenant_id, collection, record_id) DO UPDATE SET body = excluded.body, over_since = excluded.over_since",
+                [(tenant_id, *row) for row in rows],
+            )
+
+    def delete_from_archive(self, tenant_id: str, name: str, over_before: str) -> None:
+        with self.transaction_of(tenant_id) as db:
+            db.execute("DELETE FROM omnispace_archive WHERE tenant_id = ? AND collection = ? AND over_since < ?", (tenant_id, name, over_before))
+
+    @staticmethod
+    def _archive_where(tenant_id: str, name: str, search: str) -> Tuple[str, List[Any]]:
+        where, params = "tenant_id = ? AND collection = ?", [tenant_id, name]
+        if search:
+            for special in "\\%_":
+                search = search.replace(special, f"\\{special}")
+            where, params = f"{where} AND LOWER(CAST(body AS TEXT)) LIKE ? ESCAPE '\\'", [*params, f"%{search.lower()}%"]
+        return where, params
+
+    def read_archive(self, tenant_id: str, name: str, search: str, after: Tuple[str, str], limit: int) -> List[Tuple[str, str, Any]]:
+        """Newest first, from just after the record `after` (over since, record id) on."""
+        where, params = self._archive_where(tenant_id, name, search)
+        if after[0]:
+            where, params = f"{where} AND (over_since, record_id) < (?, ?)", [*params, *after]
+        with self.transaction_of(tenant_id) as db:
+            rows = db.execute(
+                f"SELECT over_since, record_id, body FROM omnispace_archive WHERE {where} "  # noqa: S608  # nosec B608 - built above
+                "ORDER BY over_since DESC, record_id DESC LIMIT ?", [*params, limit],
+            ).fetchall()
+            return [(over_since, record_id, db.loads(body)) for over_since, record_id, body in rows]
+
+    def count_archive(self, tenant_id: str, name: str, search: str) -> int:
+        where, params = self._archive_where(tenant_id, name, search)
+        with self.transaction_of(tenant_id) as db:
+            return db.execute(f"SELECT COUNT(*) FROM omnispace_archive WHERE {where}", params).fetchone()[0]  # noqa: S608  # nosec B608
 
     # ------------------------------------------------------------------
     # Accounts, tokens and leases: tables of their own, always read from the database
@@ -620,6 +661,21 @@ class PersistenceManager:
                 "ON CONFLICT (tenant_id, idempotency_key) DO NOTHING",
                 (tenant_id, idempotency_key, json.dumps(response_payload)),
             )
+
+    # -- request limits ------------------------------------------------
+    def share_request_counts(self, worker: str, rows: List[Tuple[str, str, int, int]], names: List[str], first_slot: int) -> List[Tuple[str, int, int]]:
+        """Save this worker's counts, and read what the other workers counted for the same people: (who, slot, hits)."""
+        marks = ", ".join("?" * len(names)) or "''"
+        with self._db() as db:
+            db.many(
+                "INSERT INTO omnispace_request_counts (who, worker, slot, hits) VALUES (?, ?, ?, ?) "
+                "ON CONFLICT (who, slot, worker) DO UPDATE SET hits = excluded.hits", sorted(rows),
+            )
+            db.execute("DELETE FROM omnispace_request_counts WHERE worker = ? AND slot < ?", (worker, first_slot))
+            return [tuple(row) for row in db.execute(
+                "SELECT who, slot, SUM(hits) FROM omnispace_request_counts "  # noqa: S608  # nosec B608 - only question marks are added
+                f"WHERE worker <> ? AND slot >= ? AND who IN ({marks}) GROUP BY who, slot", (worker, first_slot, *names),
+            ).fetchall()]
 
     # -- who runs a background job -------------------------------------
     def try_acquire_scheduler_lease(self, job_name: str, holder_id: str, ttl_seconds: int) -> bool:

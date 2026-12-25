@@ -34,7 +34,7 @@ AREAS = {
     "state": "Rooms and timetable", "stream": "Live updates", "spaces": "Rooms and timetable",
     "buildings": "Rooms and timetable", "scheduler": "Rooms and timetable", "connectors": "Timetable and sensors",
     "telemetry": "Timetable and sensors", "spatial": "Campus models", "campus": "Campus models",
-    "gatepasses": "Visitor passes", "governance": "Members and roles", "auth": "Members and roles",
+    "gatepasses": "Visitor passes", "records": "Older records", "governance": "Members and roles", "auth": "Members and roles",
     "org-workspace": "Documents and tasks", "org-profile": "Institution profile", "org": "Institution profile", "organization": "Institution settings", "storage": "Storage settings",
     "vault": "Encryption settings", "sla": "Repairs and shifts", "work-orders": "Repairs and shifts",
     "notifications": "Notification settings", "copilot": "AI assistant", "voice": "Voice assistant",

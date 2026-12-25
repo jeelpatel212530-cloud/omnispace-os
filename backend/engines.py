@@ -156,11 +156,11 @@ class HierarchyCascadeEngine:
             room["status"] = status
         flagged_schedules = []
         now = utc_now()
-        for ev in self.store.schedules.values():
-            if ev["space_id"] in rooms and ev["status"] == "ACTIVE" and parse_iso(ev["end_time"]) > now:
-                ev["reallocation_required"] = closed
-                if closed:
-                    flagged_schedules.append(ev["course_or_dept_code"])
+        coming = self.store.classes_by_room(tenant_id, now, datetime.max.replace(tzinfo=timezone.utc))
+        for ev in (ev for space_id in rooms for ev in coming.get(space_id, ())):
+            ev["reallocation_required"] = closed
+            if closed:
+                flagged_schedules.append(ev["course_or_dept_code"])
 
         payload = {
             "zone_id": zone_id,
@@ -1016,10 +1016,8 @@ class AssetAndWorkOrderEngine:
         new_alerts = []
         states = self.store.room_states(tenant_id)
         now = utc_now()
-        exam_rooms = {
-            ev["space_id"] for ev in self.store.schedules.values()
-            if ev["tenant_id"] == tenant_id and ev["status"] == "ACTIVE" and ev["priority_weight"] >= 80 and parse_iso(ev["end_time"]) > now
-        }
+        coming = self.store.classes_by_room(tenant_id, now, datetime.max.replace(tzinfo=timezone.utc))
+        exam_rooms = {space_id for space_id, classes in coming.items() if any(ev["priority_weight"] >= 80 for ev in classes)}
 
         for asset in self.store.assets.values():
             if asset["tenant_id"] != tenant_id or not states[asset["space_id"]]["is_occupied"]:
@@ -1772,31 +1770,6 @@ class Phase6DeploymentAndAuditEngine:
     def __init__(self, store: OmniSpaceStore, rbac: RBACEnforcer) -> None:
         self.store = store
         self.rbac = rbac
-
-    def generate_encrypted_migration_snapshot(self, tenant_id: str, role: str, target_tier: str) -> Dict[str, Any]:
-        self.rbac.check(role, "manage_pilot")
-        org = self.store._assert_tenant(tenant_id)
-        bundle = {
-            "tenant_id": tenant_id,
-            "source_tier": org["deployment_tier"],
-            "target_tier": target_tier,
-            "exported_at": iso_now(),
-            "spaces_count": len(self.store.list_by_tenant(self.store.spaces, tenant_id)),
-            "schedules_count": len(self.store.list_by_tenant(self.store.schedules, tenant_id)),
-            "assets_count": len(self.store.list_by_tenant(self.store.assets, tenant_id)),
-        }
-        raw_bytes = json.dumps(bundle, sort_keys=True).encode()
-        sha256 = hashlib.sha256(raw_bytes).hexdigest()
-        sig = hmac.new(self.store.secret_key.encode(), raw_bytes, hashlib.sha256).hexdigest()
-        return {
-            "utility": "omnispace-migrate",
-            "snapshot_id": f"snap-{tenant_id}-{sha256[:8]}",
-            "estimated_migration_window_mins": 18,
-            "sla_under_1_hour": True,
-            "sha256_parity_digest": sha256,
-            "authenticated_mac": sig[:32],
-            "payload_summary": bundle,
-        }
 
     def generate_pilot_audit_report(self, tenant_id: str) -> Dict[str, Any]:
         org = self.store._assert_tenant(tenant_id)

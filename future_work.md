@@ -17,8 +17,8 @@ Found by testing on 25 December 2026. Tick an item only when a test proves it.
 - [x] Real encrypted backup outside the database, and a restore that is tested
 - [x] Encryption keys that do not sit next to the data
 
-- [ ] Old records move to an archive that can be searched; each institution sets how long they are kept
-- [ ] Messages are kept until they are delivered; late repairs send one; request limits count for all workers together
+- [x] Old records move to an archive that can be searched; each institution sets how long they are kept
+- [x] Messages are kept until they are delivered; late repairs send one; request limits count for all workers together
 
 **Access and accounts (Codex, 25 December)**
 - [x] Taking back access closes every open permission; two decisions on one request cannot both count
@@ -39,6 +39,8 @@ Found by testing on 25 December 2026. Tick an item only when a test proves it.
 
 **Screens**
 - [ ] Load the right institution first; no demo leftovers
+- [ ] New: older records (search, download, how long they are kept), sensor keys, choosing booking times, free rooms, edit buildings, a student's fault report
+- [ ] Timetable by date: `/state` still sends every class (2 s at 200,000 classes)
 - [ ] Each role sees only what it can use; plain words; works on a phone and with a keyboard
 
 **Outside the code**

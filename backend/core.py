@@ -22,7 +22,7 @@ from datetime import datetime, timedelta, timezone, tzinfo
 from typing import Any, Dict, List, Optional, Tuple
 from zoneinfo import ZoneInfo
 
-from backend.layout import PARTS, current_work, empty_data
+from backend.layout import PARTS, class_ids, current_work, empty_data
 from backend.occupancy import LOOK_BACK_DAYS, USUAL_DAY_COLUMNS, per_hour, usual_day
 
 STATE_COLOURS = {
@@ -331,6 +331,7 @@ class OmniSpaceStore:
         self.sustainability_logs: List[Dict[str, Any]] = []
         self.kiosk_sync_ids: Dict[str, Dict[str, Any]] = {}
         self.notification_configs: Dict[str, Dict[str, Any]] = {}
+        self.waiting_messages: Dict[str, Dict[str, Any]] = {}
         self.notification_dispatch_log: List[Dict[str, Any]] = []
         self.voice_configs: Dict[str, Dict[str, Any]] = {}
         self.voice_audit_log: List[Dict[str, Any]] = []
@@ -409,7 +410,8 @@ class OmniSpaceStore:
     def classes_by_room(self, tenant_id: str, start: datetime, end: datetime) -> Dict[str, List[Dict[str, Any]]]:
         """Classes that take up any time between start and end, grouped by room, earliest first."""
         rooms: Dict[str, List[Tuple[datetime, Dict[str, Any]]]] = defaultdict(list)
-        for ev in self.schedules.values():
+        for event_id in class_ids(self.schedules, tenant_id, start, end):
+            ev = self.schedules[event_id]
             if ev["tenant_id"] == tenant_id and ev["status"] == "ACTIVE":
                 begins = parse_iso(ev["start_time"])
                 if begins < end and parse_iso(ev["end_time"]) > start:

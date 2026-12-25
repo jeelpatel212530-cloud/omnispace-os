@@ -17,6 +17,7 @@ from __future__ import annotations
 
 from collections.abc import ItemsView, ValuesView
 from contextvars import ContextVar
+from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Dict, Iterable, Iterator, List, Tuple
 
 Row = Tuple[str, str, Any]  # institution, record id, content
@@ -54,6 +55,7 @@ class OwnRecords(dict):
 
     def __init__(self, shared: Dict[str, Any]) -> None:
         super().__init__(shared)
+        self.shared = shared
         self.touched: Dict[str, None] = {}  # a set that keeps its order, so new records are saved in the order they were made
 
     def __getitem__(self, key: str) -> Any:
@@ -185,6 +187,72 @@ class Records:
             elif key in data and self.institution(key, data[key]) == tenant:
                 del data[key]
         return data
+
+
+class Classes(dict):
+    """The timetable, with a list of which classes are on which day. Only Timetable.apply() makes one."""
+
+    by_day: Dict[Tuple[str, str], frozenset]  # (institution, UTC date) -> class ids
+
+    def _edited(self, *_args: Any, **_kwargs: Any) -> Any:
+        raise TypeError("The shared timetable is only changed by reading saved rows.")
+
+    __setitem__ = __delitem__ = update = pop = popitem = setdefault = clear = __ior__ = _edited  # type: ignore[assignment]
+
+
+def _utc_days(start: Any, end: Any) -> List[str]:
+    """The dates from one ISO time (or datetime) to another."""
+    first, last = (
+        (t if isinstance(t, datetime) else datetime.fromisoformat(t.replace("Z", "+00:00"))) for t in (start, end)
+    )
+    first, last = ((t if t.tzinfo else t.replace(tzinfo=timezone.utc)).astimezone(timezone.utc).date() for t in (first, last))
+    return [(first + timedelta(days=n)).isoformat() for n in range((last - first).days + 1)]
+
+
+class Timetable(Records):
+    """
+    The classes of a whole term can be hundreds of thousands. Nearly every request asks only for those
+    around now, so the days are kept in step with the rows, and class_ids() answers from them.
+    """
+
+    empty = Classes  # type: ignore[assignment]
+
+    def apply(self, data: Dict[str, Any], rows: Iterable[Row]) -> Dict[str, Any]:
+        rows = list(rows)
+        days: Dict[Tuple[str, str], set] = {}
+        old_days = getattr(data, "by_day", None)
+        if old_days is None:
+            old_days, before, changed = {}, {}, None  # first time: look at every class
+        else:
+            before, changed = data, {key for _, key, _ in rows}
+        now = Classes(super().apply(data, rows))
+        for key in now if changed is None else changed:
+            for table, add in ((before, False), (now, True)):
+                record = table.get(key)
+                if record:
+                    for day in _utc_days(record["start_time"], record["end_time"]):
+                        slot = (record["tenant_id"], day)
+                        ids = days.setdefault(slot, set(old_days.get(slot, ())))
+                        ids.add(key) if add else ids.discard(key)
+        now.by_day = {**old_days, **{slot: frozenset(ids) for slot, ids in days.items()}}
+        return now
+
+
+def class_ids(classes: Dict[str, Any], tenant_id: str, start: datetime, end: datetime) -> Iterable[str]:
+    """Ids of all classes that may take place between two times. Some may turn out not to: look at each."""
+    shared = getattr(classes, "shared", classes)
+    if not isinstance(shared, Classes) or not hasattr(shared, "by_day"):
+        return list(classes)
+    if end - start > timedelta(days=60):
+        first, last = _utc_days(start, start)[0], _utc_days(end, end)[0]
+        days = sorted(day for tenant, day in shared.by_day if tenant == tenant_id and first <= day <= last)
+    else:
+        days = _utc_days(start, end)
+    found: Dict[str, None] = {}
+    for day in days:
+        found.update(dict.fromkeys(shared.by_day.get((tenant_id, day), ())))
+    found.update(dict.fromkeys(getattr(classes, "touched", ())))  # made or moved by this very request
+    return [key for key in found if key in classes]
 
 
 class RecordsWithin:
@@ -398,7 +466,7 @@ COLLECTIONS: Dict[str, Any] = {
     "spaces": Records(_by_field, shared_with_reads=True),
     "ap_mappings": Records(_by_key),
     "space_live_state": Records(_by_field, shared_with_reads=True),
-    "schedules": Records(_by_field, shared_with_reads=True),
+    "schedules": Timetable(_by_field, shared_with_reads=True),
     "building_transit_matrix": ListPerInstitution(),
     "assets": Records(_by_field, shared_with_reads=True),
     "work_orders": Records(_by_field, shared_with_reads=True),
@@ -423,6 +491,7 @@ COLLECTIONS: Dict[str, Any] = {
     "sla_policies": Records(_by_key),
     "kiosk_sync_ids": RecordsWithin(),
     "notification_configs": Records(_by_key),
+    "waiting_messages": Records(_by_field),  # to be sent, or tried again
     "voice_configs": Records(_by_key),
 }
 

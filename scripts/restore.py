@@ -7,6 +7,10 @@ Put a backup file, or one institution out of it, back into a database.
 It works on an empty database. Where data already exists it stops, unless --replace says to overwrite
 it: with --institution only that institution, otherwise everything. The result is read back and compared
 with the backup; if anything differs, nothing is changed. Takes the file an admin downloaded as well.
+
+To take over an institution from another server, with the file and the key its admin got there:
+
+    MOVE_KEY=... DATA_ENCRYPTION_SECRET=... DATABASE_URL=... python scripts/restore.py omnispace-move-....json
 """
 
 from __future__ import annotations

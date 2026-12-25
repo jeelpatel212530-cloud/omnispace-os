@@ -1952,8 +1952,14 @@ document.getElementById("btnRunMigration").addEventListener("click", async () =>
       method: "POST",
       body: JSON.stringify({ tenant_id: state.tenantId, role: state.role, target_tier: document.getElementById("migTargetTier").value }),
     });
-    showBox("migrationOutput", res);
-    toast(`Generated ${res.snapshot_id} (Est. ${res.estimated_migration_window_mins} mins)`);
+    triggerBlobDownload(new Blob([JSON.stringify(res.file)], { type: "application/json" }), `omnispace-move-${state.tenantId}-${res.snapshot_id}.json`);
+    const s = res.summary;
+    const box = document.getElementById("migrationOutput");
+    box.classList.remove("hidden");
+    box.textContent = `Key for this file (shown only now): ${res.move_key}\n\n`
+      + `In the file: ${s.rooms} rooms, ${s.classes} classes, ${s.equipment} pieces of equipment, ${s.accounts} accounts, ${s.records} records in all.\n\n`
+      + res.steps.map((step, n) => `${n + 1}. ${step}`).join("\n");
+    toast("File saved. Write down the key before you leave this page.");
   } catch (err) { toast(err.message, true); }
 });
 document.getElementById("btnPilotAudit").addEventListener("click", async () => {

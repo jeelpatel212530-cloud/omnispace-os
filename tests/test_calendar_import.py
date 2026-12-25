@@ -110,7 +110,7 @@ class TestTimes(CalendarCase):
 class TestRepeats(CalendarCase):
     def repeat(self, rule: str, *lines: str, start: str | None = None) -> list[str]:
         for ev in self.rows():
-            del self.store.schedules[ev["event_id"]]
+            self.store.schedules = {k: v for k, v in self.store.schedules.items() if k != ev["event_id"]}
         start = start or f"DTSTART;TZID=Asia/Kolkata:{self.day(0)}T090000"
         self.imported(self.event(start, "DURATION:PT1H", f"RRULE:{rule}", *lines))
         return [t.split(":")[0] for t in self.times()]
@@ -187,7 +187,7 @@ class TestRooms(CalendarCase):
         for place in ("A101", "a101", "Room A101", "Arts Block - A101", "A101 - Room A101", "A101\\, Arts Block", "Arts Block (A101)"):
             self.imported(self.event(*self.slot(), room=place))
             self.assertEqual([ev["space_id"] for ev in self.rows()], ["A101"], place)
-            self.store.schedules.clear()
+            self.store.schedules = {}
         for place, word in (("Room", "Room"), ("LAB", "LAB"), ("LAB-1", "LAB-1"), ("A1011", "A1011"), ("", "which room"), ("A101, A102", "more than one")):
             self.assertIn(word, self.reason(*self.slot(), room=place), place)
 

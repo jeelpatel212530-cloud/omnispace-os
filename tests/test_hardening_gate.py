@@ -448,6 +448,7 @@ class TestStep3SchedulerGPUAndAirGappedDocker(unittest.TestCase):
                     sla_runner=_inc("sla"),
                     ghost_runner=_inc("ghost"),
                     backup_runner=_inc("backup"),
+                    message_runner=_inc("messages"),
                     worker_id=f"uvicorn-worker-{i}",
                     enabled=True,
                 )

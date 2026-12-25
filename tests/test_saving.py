@@ -200,7 +200,7 @@ def test_the_old_single_text_moves_into_rows_once_without_loss(db) -> None:
         session.execute("INSERT INTO omnispace_state_store (state_key, payload) VALUES ('primary_snapshot', ?)", (text,))
     old = json.loads(text)
     store = loaded(db)
-    in_memory = {name: old[name] for name in store.shared_data if name != "occupancy_logs"}
+    in_memory = {name: old.get(name, layout.PARTS[name].empty()) for name in store.shared_data if name != "occupancy_logs"}
     assert parts_that_differ({**in_memory, "occupancy_logs": []}, store.shared_data) == []
     with db._db() as session:  # sensor readings are only in the database: all of them, and added up per hour
         saved = [json.loads(body) for body, in session.execute("SELECT body FROM omnispace_logs WHERE collection = 'occupancy_logs' ORDER BY id")]

@@ -25,7 +25,7 @@ def open_store(tmp_path) -> tuple:
 
 
 def hours(db, room: str = "sp-sh201") -> list:
-    with db._of(HOME) as session:
+    with db.transaction_of(HOME) as session:
         rows = session.execute(f"SELECT {', '.join(HOURS_COLUMNS)} FROM omnispace_occupancy_hours WHERE space_id = ? ORDER BY day, hour", (room,))
         return [dict(zip(HOURS_COLUMNS, row, strict=True)) for row in rows.fetchall()]
 

@@ -120,7 +120,7 @@ class TestUnusedRooms(RoomCase):
 
     def test_a_missed_class_is_logged_once(self) -> None:
         def logged() -> int:
-            with main_mod.persistence._of(COLLEGE) as db:
+            with main_mod.persistence.transaction_of(COLLEGE) as db:
                 return db.execute("SELECT COUNT(*) FROM omnispace_logs WHERE tenant_id = ? AND collection = 'occupancy_logs'", (COLLEGE,)).fetchone()[0]
 
         self.add_class("A101", -30, 30)

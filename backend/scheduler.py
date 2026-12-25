@@ -4,6 +4,7 @@ OmniSpace Distributed-Lock Background Scheduler (Step 3).
 Runs periodic institutional maintenance jobs:
 - `sla_watchdog` (60s): evaluates overdue work orders across tenants
 - `ghost_room_eval` (300s): evaluates ghost rooms across tenants
+- `send_messages` (30s): sends what is still waiting, because the server stopped or the receiver did not answer
 - `daily_db_snapshot` (86400s): writes an encrypted backup file, checks it, and removes what is past its retention
 
 Multi-worker safety:
@@ -36,6 +37,7 @@ class BackgroundJobScheduler:
         sla_runner: Callable[[], Dict[str, Any]],
         ghost_runner: Callable[[], Dict[str, Any]],
         backup_runner: Callable[[], Dict[str, Any]],
+        message_runner: Callable[[], Dict[str, Any]],
         sla_interval_seconds: int = 60,
         ghost_interval_seconds: int = 300,
         backup_interval_seconds: int = 86400,
@@ -60,6 +62,13 @@ class BackgroundJobScheduler:
             "ghost_room_eval": {
                 "interval_seconds": max(15, int(ghost_interval_seconds)),
                 "runner": ghost_runner,
+                "last_run_at": None,
+                "last_status": "idle",
+                "run_count": 0,
+            },
+            "send_messages": {
+                "interval_seconds": 30,
+                "runner": message_runner,
                 "last_run_at": None,
                 "last_status": "idle",
                 "run_count": 0,

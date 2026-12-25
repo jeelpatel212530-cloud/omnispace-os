@@ -21,6 +21,7 @@ from backend.deps import (
     kiosk_cookie_name,
     kiosk_engine,
     notification_dispatcher,
+    notify_late_repairs,
     persistence,
     platform_access,
     realtime_broker,
@@ -421,16 +422,7 @@ def run_tenant_sla_watchdog(target_tenant_id: str, request: Request = None) -> D
     try:
         _authorize(request, target_tenant_id, OPS_ROLES)
         res = sla_engine.run_sla_watchdog(target_tenant_id)
-        escalated = res.get("escalations") or res.get("escalated") or []
-        if escalated:
-            notification_dispatcher.dispatch(
-                target_tenant_id,
-                "SLA_BREACH_ESCALATION",
-                f"SLA Breach Escalation ({len(escalated)} ticket(s))",
-                f"SLA watchdog escalated {len(escalated)} overdue work order(s) to on-duty supervisors.",
-                data={"escalated_count": len(escalated), "tickets": escalated[:5]},
-                severity="CRITICAL",
-            )
+        notify_late_repairs(target_tenant_id, res["escalations"])
         return res
     except Exception as exc:
         _handle_err(exc)

@@ -7,7 +7,7 @@ A complete, runnable, 100% free-to-host full-stack web application unifying all 
 3. **Privacy-First Telemetry & Ghost-Room Engine**: Rotating zero-PII QR door plaques, opt-in Wi-Fi router polling toggle, hardened zero-PII IoT webhook validator (rejects PII with HTTP `422`), and `BASELINE_ONLY` / `SHADOW_RECOMMEND` / `ACTIVE_RELEASE` ghost evaluation.
 4. **Equipment Inventory, Work Orders & Command UI**: Interactive 4-color SVG digital twin, room-indexed runtime tracker with predictive exam-risk alerts, automatic `EQUIPMENT_FAULT` ticket routing, and Student/Employee Routing View.
 5. **Embedded AI Co-Pilot, Statistical Models & Safeguarded BMS**: RBAC-scoped tool-calling AI Co-Pilot (works out-of-the-box for free with zero API key, plus optional free `GEMINI_API_KEY` or Tier 3 CPU-only disabled mode), Space-Hoarding Broker, Predictive Schedule Right-Sizing, Recommend-First BMS/HVAC with hard-coded `bms_exclusion_zone` safeguards (`423 Locked`), and Emergency Triage View (`428` statutory disclaimer gate).
-6. **IP Hardening, Cross-Tier Migration & Pilot Audit**: `omnispace-migrate` encrypted snapshot simulator (`< 1 hr` SLA) and Single-Block Pilot **"X Wasted Room-Hours Recovered"** report generator.
+6. **Move to Your Own Server & Pilot Audit**: one encrypted file that takes an institution to its own server with everything in it, and the Single-Block Pilot **"X Wasted Room-Hours Recovered"** report generator.
 
 ---
 
@@ -89,9 +89,17 @@ END $$;
 
 **Workers.** `WEB_CONCURRENCY` sets how many run (1 unless you change it, 2 on-premise). Each keeps a copy of the data in memory: allow 500 MB each for a campus of 1,500 rooms and 20,000 classes. Changes to one institution are made one at a time, across all workers. `WEB_CONCURRENCY` times `DB_POOL_MAX_SIZE` must stay below the database's connection limit.
 
-**Background jobs** (overdue repairs, empty rooms, the daily backup) run once per interval however many workers there are. With `ENABLE_EMBEDDED_SCHEDULER=false` a process leaves them to another one; the on-premise stack runs them in `omnispace-scheduler`.
+**Background jobs** (overdue repairs, empty rooms, messages that are still waiting, the daily archive and backup) run once per interval however many workers there are. With `ENABLE_EMBEDDED_SCHEDULER=false` a process leaves them to another one; the on-premise stack runs them in `omnispace-scheduler`.
 
-**Logs** keep the newest entries of each institution: 200,000 sensor counts, 10,000 energy entries, 5,000 security, repair-escalation, early-release, triage and spot-check entries, 1,000 assistant, voice, notification and training entries, 500 live events and 500 lines about the platform team's access, 100 equipment alerts. Older ones are removed once a day.
+**Old records.** Classes, visitor passes and guest codes 30 days after they are over, and repairs 90 days after they are finished, move to an archive once a day, so the daily data stays small and fast. Staff can search and download them (`GET /api/v1/records/{institution}/older`). They are deleted after 3 years, visitor passes and guest codes after 180 days, unless the institution's admin chooses otherwise (`PUT /api/v1/records/{institution}/keep`, 90 days to 10 years).
+
+**Sensor counts** are added up per room and hour as they arrive, and the hours are kept for 400 days. Advice about unused rooms comes from those, and only for hours seen on at least three different days.
+
+**Messages** (webhook, e-mail, WhatsApp) are saved together with the change they are about, and sent right after. One that does not arrive is tried again for about 17 hours; the log shows what is waiting. On an institution's own server (`DEPLOY_MODE=onprem`) they may also go to internal addresses.
+
+**Request limits** count per person, for all workers together.
+
+**Logs** keep the newest entries of each institution: 1,000,000 single sensor counts, 10,000 energy entries, 5,000 security, repair-escalation, early-release, triage and spot-check entries, 1,000 assistant, voice, notification and training entries, 500 live events and 500 lines about the platform team's access, 100 equipment alerts. Older ones are removed once a day.
 
 ### Encryption
 
@@ -117,6 +125,16 @@ BACKUP_KEY='...' DATABASE_URL='...' python scripts/restore.py /path/to/folder/om
 - The file an institution's admin downloads under *Vault* holds that institution's whole data and is restored the same way.
 - With `BACKUP_DIR` set, the daily job writes a backup there, proves it by restoring it into a temporary database, and keeps the newest 30. The on-premise stack uses the folder `backups` next to the compose file (`BACKUP_HOST_DIR`), which user 10001 must be able to write to: `mkdir backups && sudo chown 10001 backups`.
 - **Render's disk is emptied at every deploy**, so `BACKUP_DIR` is no use there. Run `scripts/backup.py` every day on another computer instead.
+
+### Moving an institution to its own server
+
+Its admin makes a file under *Migration*, and sees a key that opens only that file. On the new server, which has secrets of its own:
+
+```bash
+MOVE_KEY='the key' DATABASE_URL='...' DATA_ENCRYPTION_SECRET='...' python scripts/restore.py omnispace-move-....json
+```
+
+Neither server learns the other's secrets. Compare the numbers shown on both sides before the old copy is deleted.
 
 `python scripts/verify_restore_drill.py` checks that the present database can be backed up and restored, without changing it.
 

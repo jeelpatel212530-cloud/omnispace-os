@@ -275,9 +275,10 @@ class VisitorGatepassAndParkingEngine:
         return self.store.gate_parking_telemetry[tenant_id]
 
     def _known_gate(self, tenant_id: str, gate_id: str) -> Dict[str, Any]:
-        gate = self._ensure_telemetry(tenant_id)["gates"].get(gate_id)
+        gates = self._ensure_telemetry(tenant_id)["gates"]
+        gate = gates.get(gate_id)
         if not gate:
-            raise ValueError(f"There is no gate called {gate_id}.")
+            raise ValueError(f"There is no gate called {gate_id}. Yours are: {', '.join(sorted(gates))}.")
         return gate
 
     def _known_lot(self, tenant_id: str, bay_id: str) -> Dict[str, Any]:

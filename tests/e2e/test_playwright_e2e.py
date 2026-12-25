@@ -159,7 +159,7 @@ def run_e2e_suite() -> int:
             # ----------------------------------------------------------
             page.fill('#voGatepassForm input[name="visitor_label"]', "Playwright Guest #77")
             page.select_option('#voGatepassForm select[name="pass_type"]', "visitor")
-            page.fill('#voGatepassForm input[name="gate_id"]', "EAST_GATE")
+            page.fill('#voGatepassForm input[name="gate_id"]', "SERVICE_GATE")
             page.click('#voGatepassForm button[type="submit"]')
             page.wait_for_function(
                 "() => (document.getElementById('voGatepassOutput')?.textContent || '').includes('Playwright Guest #77')",

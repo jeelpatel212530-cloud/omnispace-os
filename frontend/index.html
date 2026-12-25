@@ -6,7 +6,7 @@
   <title>OmniSpace — Institutional Operating System & AI Space Optimization</title>
   <link rel="manifest" href="/manifest.json" />
   <meta name="theme-color" content="#0ea5e9" />
-  <link rel="stylesheet" href="/static/styles.css?v=a88796e9d64a" />
+  <link rel="stylesheet" href="/static/styles.css?v=e807f047570a" />
 </head>
 <body>
   <header class="topbar">
@@ -635,14 +635,14 @@ END:VCALENDAR</textarea>
     <section id="tab-devops" class="panel">
       <div class="grid-2">
         <div class="card">
-          <h2>Under-1-Hour Cross-Tier Migration (<code>omnispace-migrate</code>)</h2>
-          <p class="muted">Export an authenticated, tenant-scoped PostgreSQL + TimescaleDB snapshot from Tier 1 Managed Cloud to Tier 2 BYOC or Tier 3 Local Server.</p>
+          <h2>Move to your own server</h2>
+          <p class="muted">One encrypted file with everything that belongs to your institution, and a key that opens only this file. Put both on your own server or private cloud, and carry on there.</p>
           <div class="inline-actions">
             <select id="migTargetTier">
-              <option value="BYOC">Target: Tier 2 (BYOC Private VPC)</option>
-              <option value="ON_PREM">Target: Tier 3 (100% Air-Gapped On-Prem)</option>
+              <option value="BYOC">To our own private cloud</option>
+              <option value="ON_PREM">To a server on our campus</option>
             </select>
-            <button class="btn primary" id="btnRunMigration">Generate Encrypted Snapshot</button>
+            <button class="btn primary" id="btnRunMigration">Make the file</button>
           </div>
           <pre id="migrationOutput" class="output-box hidden"></pre>
         </div>
@@ -1871,11 +1871,11 @@ END:VCALENDAR</textarea>
     </div>
   </div>
 
-  <script src="/static/app.js?v=a88796e9d64a"></script>
-  <script src="/static/platform_access.js?v=a88796e9d64a"></script>
-  <script src="/static/e2e_modal.js?v=a88796e9d64a"></script>
-  <script src="/static/workspace_spatial.js?v=a88796e9d64a"></script>
-  <script src="/static/vertical_and_upgrades.js?v=a88796e9d64a"></script>
-  <script src="/static/voice_assistant.js?v=a88796e9d64a"></script>
+  <script src="/static/app.js?v=e807f047570a"></script>
+  <script src="/static/platform_access.js?v=e807f047570a"></script>
+  <script src="/static/e2e_modal.js?v=e807f047570a"></script>
+  <script src="/static/workspace_spatial.js?v=e807f047570a"></script>
+  <script src="/static/vertical_and_upgrades.js?v=e807f047570a"></script>
+  <script src="/static/voice_assistant.js?v=e807f047570a"></script>
 </body>
 </html>

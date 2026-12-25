@@ -212,11 +212,7 @@ class TestOmniSpaceAllSixPhases(unittest.TestCase):
         self.assertTrue(overlay["zero_pii"])
         self.assertIn("NOT a certified life-safety system", overlay["statutory_disclaimer"])
 
-    def test_phase6_migration_snapshot_and_pilot_audit_report(self) -> None:
-        snap = self.phase6.generate_encrypted_migration_snapshot("horizon-univ", "CENTRAL_ADMIN", "ON_PREM")
-        self.assertTrue(snap["sla_under_1_hour"])
-        self.assertEqual(len(snap["sha256_parity_digest"]), 64)
-
+    def test_phase6_pilot_audit_report(self) -> None:
         report = self.phase6.generate_pilot_audit_report("horizon-univ")
         self.assertGreater(report["wasted_room_hours_recovered"], 0)
         self.assertTrue(report["promotion_gate_passed"])

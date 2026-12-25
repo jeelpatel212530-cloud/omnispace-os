@@ -3,7 +3,7 @@ OmniSpace Stage 6: Production Hardening, Backups &
 Real Outbound Notification Dispatch (Zero extra pip dependencies).
 
 Provides:
-1. SlidingWindowRateLimiter: per-IP, route-bucket sliding-window API rate limiting
+1. SlidingWindowRateLimiter: request limits per person or address, shared by all workers,
    with standard X-RateLimit-* headers and HTTP 429 Retry-After.
 2. Strict Production CORS & Security Headers (CSP, HSTS, X-Frame-Options,
    X-Content-Type-Options, Referrer-Policy, Permissions-Policy).
@@ -31,18 +31,22 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
-from collections import deque
+from collections import Counter, deque
+from datetime import timedelta
 from email.message import EmailMessage
 from functools import partial
 from pathlib import Path
-from typing import Any, Deque, Dict, List, Optional, Tuple
+from typing import Any, Callable, Deque, Dict, Iterable, List, Optional, Set, Tuple
 
 from backend import backup
+from backend.config import normalize_deploy_mode
 from backend.core import (
     OmniSpaceStore,
     PII_FORBIDDEN_KEYS,
     PermissionDeniedError,
     iso_now,
+    parse_iso,
+    utc_now,
 )
 from backend.layout import current_work
 from backend.persistence import PersistenceManager
@@ -109,9 +113,14 @@ def apply_security_headers(response: Any, is_https: bool = False) -> None:
 # 2. Sliding-Window API Rate Limiter
 # ------------------------------------------------------------------
 class SlidingWindowRateLimiter:
-    """In-memory per-IP + route-bucket sliding-window rate limiter."""
+    """
+    How many requests one person (or one address) may make in a minute, counted for all workers together.
+    Every worker counts its own at once, and tells the others once a second through share(). So a limit can be
+    passed by at most what arrives within that second, and no request ever waits for the database.
+    """
 
     EXEMPT_PREFIXES = ("/static/", "/api/health", "/manifest.json", "/sw.js", "/api/v1/stream")
+    SLOT_SECONDS = 10  # what is told to the others is added up per ten seconds
 
     def __init__(
         self,
@@ -127,7 +136,8 @@ class SlidingWindowRateLimiter:
         self.auth_rpm = auth_rpm or int(os.getenv("RATE_LIMIT_AUTH_RPM", "30"))
         self.write_rpm = write_rpm or int(os.getenv("RATE_LIMIT_WRITE_RPM", "90"))
         self.window_seconds = window_seconds
-        self._buckets: Dict[str, Deque[float]] = {}
+        self.worker = uuid.uuid4().hex[:12]
+        self.reset()
 
     def classify(self, path: str, method: str) -> Tuple[str, int]:
         if path.startswith("/api/auth/"):
@@ -140,41 +150,61 @@ class SlidingWindowRateLimiter:
         return any(path == p or path.startswith(p) for p in self.EXEMPT_PREFIXES)
 
     def reset(self) -> None:
-        self._buckets.clear()
+        self._mine: Dict[str, Deque[float]] = {}  # who -> when their requests came to this worker
+        self._others: Dict[str, Dict[int, int]] = {}  # who -> slot -> requests that went to other workers
+        self._asked: Set[str] = set()  # who made a request since the last share()
 
     def check(self, client_ip: str, path: str, method: str, now: Optional[float] = None) -> Dict[str, Any]:
         if not self.enabled or self.is_exempt(path):
             return {"allowed": True, "exempt": True, "limit": self.default_rpm, "remaining": self.default_rpm, "reset_in": 0}
 
-        ts = now if now is not None else time.monotonic()
+        ts = now if now is not None else time.time()
         bucket_name, limit = self.classify(path, method)
         key = f"{client_ip}:{bucket_name}"
-        q = self._buckets.setdefault(key, deque())
-        cutoff = ts - self.window_seconds
-        while q and q[0] <= cutoff:
+        q = self._mine.setdefault(key, deque())
+        self._asked.add(key)
+        start = ts - self.window_seconds
+        while q and q[0] <= start:
             q.popleft()
-
-        if len(q) >= limit:
-            retry_after = max(1, int(self.window_seconds - (ts - q[0])))
-            return {
-                "allowed": False,
-                "exempt": False,
-                "bucket": bucket_name,
-                "limit": limit,
-                "remaining": 0,
-                "reset_in": retry_after,
-            }
-
-        q.append(ts)
-        remaining = max(0, limit - len(q))
+        elsewhere = {slot: hits for slot, hits in self._others.get(key, {}).items() if (slot + 1) * self.SLOT_SECONDS > start}
+        used = len(q) + sum(elsewhere.values())
+        allowed = used < limit
+        if allowed:
+            q.append(ts)
+            used += 1
+        oldest = min([*list(q)[:1], *(slot * self.SLOT_SECONDS for slot in elsewhere)])
         return {
-            "allowed": True,
+            "allowed": allowed,
             "exempt": False,
             "bucket": bucket_name,
             "limit": limit,
-            "remaining": remaining,
-            "reset_in": self.window_seconds,
+            "remaining": max(0, limit - used),
+            "reset_in": self.window_seconds if allowed else max(1, int(oldest + self.window_seconds - ts)),
         }
+
+    def wants_to_share(self) -> bool:
+        return bool(self._asked)
+
+    def share(self, persistence: Any, secret: str, now: Optional[float] = None) -> None:
+        """Tell the other workers how much was asked of this one, and hear the same from them."""
+        ts = now if now is not None else time.time()
+        first_slot = int((ts - self.window_seconds) // self.SLOT_SECONDS)
+        asked, self._asked = self._asked, set()
+        # Names and addresses stay here: the table only holds fingerprints of them.
+        names = {hmac.new(secret.encode(), key.encode(), hashlib.sha256).hexdigest()[:32]: key for key in asked}
+        rows = [
+            (name, self.worker, slot, hits)
+            for name, key in names.items()
+            for slot, hits in Counter(int(at // self.SLOT_SECONDS) for at in list(self._mine.get(key, ()))).items()
+        ]
+        heard: Dict[str, Dict[int, int]] = {key: {} for key in asked}
+        for name, slot, hits in persistence.share_request_counts(self.worker, rows, list(names), first_slot):
+            heard[names[name]][slot] = hits
+        self._others.update(heard)
+        for key, times in list(self._mine.items()):  # who has not been here for a minute
+            if key not in self._asked and (not times or times[-1] <= ts - self.window_seconds):
+                self._mine.pop(key, None)
+                self._others.pop(key, None)
 
 
 # ------------------------------------------------------------------
@@ -253,27 +283,39 @@ SUPPORTED_NOTIFICATION_EVENTS = {
     "TEST_NOTIFICATION",
 }
 
+# A message that did not arrive is tried again after these pauses, about 17 hours in all.
+TRY_AGAIN_AFTER = tuple(timedelta(minutes=m) for m in (1, 5, 15, 60, 240, 720))
+CLAIM = timedelta(minutes=2)  # longer than sending on all channels can take
+TOO_OLD = timedelta(hours=24)
+
 BLOCKED_HOSTS = frozenset({"localhost", "127.0.0.1", "0.0.0.0", "::1", "metadata.google.internal"})
 
 
 def _assert_safe_outbound_url(url: str) -> None:
-    """SSRF guard: allow only public http/https URLs (block loopback, private RFC1918, link-local IPs)."""
+    """
+    Allow only public http/https addresses, so that nobody can make this server call its own neighbours. On an
+    institution's own server its internal addresses are allowed too: its mail and chat servers live there.
+    """
     parsed = urllib.parse.urlparse(url.strip())
     if parsed.scheme not in ("http", "https") or not parsed.hostname:
         raise ValueError("Outbound webhook URL must use an http or https scheme with a valid hostname.")
     host = parsed.hostname.lower()
     if host in BLOCKED_HOSTS:
         raise PermissionDeniedError(f"SSRF guard blocked disallowed outbound host '{host}'.")
+    own_server = normalize_deploy_mode(os.getenv("DEPLOY_MODE", "")) == "onprem"
+
+    def blocked(ip: Any) -> bool:
+        never = ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast or ip.is_unspecified
+        return never or (ip.is_private and not own_server)
+
     try:
-        ip = ipaddress.ip_address(host)
-        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast:
+        if blocked(ipaddress.ip_address(host)):
             raise PermissionDeniedError(f"SSRF guard blocked private/internal IP '{host}'.")
     except ValueError:
         try:
             infos = socket.getaddrinfo(host, parsed.port or (443 if parsed.scheme == "https" else 80))
             for info in infos:
-                addr = ipaddress.ip_address(info[4][0])
-                if addr.is_private or addr.is_loopback or addr.is_link_local or addr.is_reserved:
+                if blocked(ipaddress.ip_address(info[4][0])):
                     raise PermissionDeniedError(f"SSRF guard blocked host '{host}' resolving to internal IP.")
         except socket.gaierror:
             pass
@@ -452,6 +494,7 @@ class NotificationDispatcher:
             "User-Agent": "OmniSpace-OS-Notifier/1.0",
             "X-OmniSpace-Event": envelope["event_type"],
             "X-OmniSpace-Tenant": envelope["tenant_id"],
+            "X-OmniSpace-Delivery": envelope["dispatch_id"],
         }
         secret = wh.get("signing_secret", "").strip()
         if secret:
@@ -463,7 +506,8 @@ class NotificationDispatcher:
             with urllib.request.urlopen(req, timeout=5) as resp:
                 return {"channel": "webhook", "status": "DELIVERED", "http_status": resp.status}
         except urllib.error.HTTPError as exc:
-            return {"channel": "webhook", "status": "FAILED", "http_status": exc.code, "error": str(exc.reason)}
+            refused = exc.code < 500 and exc.code not in (408, 429)  # it will say the same again
+            return {"channel": "webhook", "status": "FAILED", "http_status": exc.code, "error": str(exc.reason), "final": refused}
         except Exception as exc:
             return {"channel": "webhook", "status": "FAILED", "error": str(exc)[:180]}
 
@@ -495,7 +539,8 @@ class NotificationDispatcher:
                 server.send_message(msg)
             return {"channel": "email", "status": "DELIVERED", "recipients": len(to_emails)}
         except Exception as exc:
-            return {"channel": "email", "status": "FAILED", "error": str(exc)[:180]}
+            refused = isinstance(exc, smtplib.SMTPAuthenticationError) or isinstance(exc, smtplib.SMTPResponseException) and exc.smtp_code >= 500
+            return {"channel": "email", "status": "FAILED", "error": str(exc)[:180], "final": refused}
 
     def _send_whatsapp(self, wa: Dict[str, Any], envelope: Dict[str, Any]) -> Dict[str, Any]:
         api_url = wa.get("api_url", "").strip()
@@ -519,7 +564,8 @@ class NotificationDispatcher:
             with urllib.request.urlopen(req, timeout=5) as resp:
                 return {"channel": "whatsapp", "status": "DELIVERED", "http_status": resp.status}
         except urllib.error.HTTPError as exc:
-            return {"channel": "whatsapp", "status": "FAILED", "http_status": exc.code, "error": str(exc.reason)}
+            refused = exc.code < 500 and exc.code not in (408, 429)  # it will say the same again
+            return {"channel": "whatsapp", "status": "FAILED", "http_status": exc.code, "error": str(exc.reason), "final": refused}
         except Exception as exc:
             return {"channel": "whatsapp", "status": "FAILED", "error": str(exc)[:180]}
 
@@ -531,16 +577,15 @@ class NotificationDispatcher:
         message: str,
         data: Optional[Dict[str, Any]] = None,
         severity: str = "INFO",
+        at_once: bool = False,
     ) -> Dict[str, Any]:
+        """
+        Tell the institution about something. Inside a request or a job the message is saved together with
+        the change it is about, and sent right after that: if the server stops in between, or the receiver is
+        down, it is still there and send_waiting() sends it. `at_once` waits for the result, for a test message.
+        """
         self.store._assert_tenant(tenant_id)
-        work = current_work.get()
-        if work is not None and work.held:
-            # Sending can take seconds, and the whole institution would wait. Send once this change is saved.
-            work.afterwards.append(partial(self.dispatch, tenant_id, event_type, title, message, copy.deepcopy(data), severity))
-            return {"tenant_id": tenant_id, "event_type": event_type, "deliveries": []}
-        cfg = self._effective_config(tenant_id)
-
-        envelope = {
+        message_record = {
             "dispatch_id": f"ntf-{uuid.uuid4().hex[:10]}",
             "tenant_id": tenant_id,
             "event_type": event_type,
@@ -550,39 +595,92 @@ class NotificationDispatcher:
             "data": _sanitize_zero_pii_payload(data or {}),
             "timestamp": iso_now(),
         }
+        work = current_work.get()
+        if at_once or work is None or not self._channels(tenant_id, event_type):
+            return self._record(message_record, self._send(message_record))
+        self.store.waiting_messages[message_record["dispatch_id"]] = {
+            **message_record, "deliveries": [], "tries": 0, "next_try_at": message_record["timestamp"]}
+        work.afterwards.append(partial(self.deliver, work.persistence, tenant_id, message_record["dispatch_id"]))
+        return {**message_record, "deliveries": []}
 
-        deliveries: List[Dict[str, Any]] = []
-        if cfg.get("enabled", True) and event_type in cfg.get("enabled_events", []):
-            if cfg["webhook"].get("enabled") and cfg["webhook"].get("url"):
-                deliveries.append(self._send_webhook(cfg["webhook"], envelope))
-            if cfg["email"].get("enabled") and cfg["email"].get("smtp_host"):
-                deliveries.append(self._send_email(cfg["email"], envelope))
-            if cfg["whatsapp"].get("enabled") and cfg["whatsapp"].get("api_url"):
-                deliveries.append(self._send_whatsapp(cfg["whatsapp"], envelope))
+    def _channels(self, tenant_id: str, event_type: str) -> Dict[str, Callable[[Dict[str, Any]], Dict[str, Any]]]:
+        """The ways this institution wants to hear of this kind of event."""
+        cfg = self._effective_config(tenant_id)
+        if not cfg.get("enabled", True) or event_type not in cfg.get("enabled_events", []):
+            return {}
+        ways = (("webhook", "url", self._send_webhook), ("email", "smtp_host", self._send_email), ("whatsapp", "api_url", self._send_whatsapp))
+        return {name: partial(send, cfg[name]) for name, address, send in ways if cfg[name].get("enabled") and cfg[name].get(address)}
 
-        if not deliveries:
-            deliveries.append({
-                "channel": "sse_in_app",
-                "status": "DELIVERED_IN_APP_ONLY",
-                "note": "No external webhook/SMTP/WhatsApp channel enabled for this tenant.",
-            })
+    def _send(self, message: Dict[str, Any], already: Iterable[str] = ()) -> List[Dict[str, Any]]:
+        results = []
+        for name, send in self._channels(message["tenant_id"], message["event_type"]).items():
+            if name not in already:
+                try:
+                    results.append(send(message))
+                except (ValueError, PermissionDeniedError) as exc:  # an address that is not allowed will not be allowed later either
+                    results.append({"channel": name, "status": "FAILED", "error": str(exc)[:180], "final": True})
+        return results
 
-        record = {
-            **envelope,
-            "deliveries": deliveries,
-        }
+    def _record(self, message: Dict[str, Any], deliveries: List[Dict[str, Any]]) -> Dict[str, Any]:
+        """Write down for good what became of a message."""
+        record = {**message, "deliveries": deliveries or [{
+            "channel": "sse_in_app",
+            "status": "DELIVERED_IN_APP_ONLY",
+            "note": "No external webhook/SMTP/WhatsApp channel enabled for this tenant.",
+        }]}
         self.store.notification_dispatch_log.insert(0, record)
-
-        self.store.emit_event(tenant_id, "NOTIFICATION_DISPATCHED", {
-            "dispatch_id": record["dispatch_id"],
-            "event_type": event_type,
-            "severity": severity,
-            "title": title,
-            "channels": [d["channel"] for d in deliveries],
+        self.store.emit_event(message["tenant_id"], "NOTIFICATION_DISPATCHED", {
+            "dispatch_id": message["dispatch_id"],
+            "event_type": message["event_type"],
+            "severity": message["severity"],
+            "title": message["title"],
+            "channels": [d["channel"] for d in record["deliveries"]],
         })
         return record
+
+    def deliver(self, persistence: Any, tenant_id: str, dispatch_id: str) -> None:
+        """
+        Send one waiting message, and try again later whatever did not arrive. It is claimed first, so that
+        two workers do not both send it. Sending itself keeps nobody waiting. If the server stops between
+        sending and writing that down, the message goes out twice, with the same X-OmniSpace-Delivery.
+        """
+        with persistence.change(self.store, tenant_id):
+            waiting = self.store.waiting_messages.get(dispatch_id)
+            now = utc_now()
+            if waiting is None or parse_iso(waiting["next_try_at"]) > now:
+                return
+            waiting["tries"] += 1
+            waiting["next_try_at"] = (now + CLAIM).isoformat()
+            message = copy.deepcopy(waiting)
+        arrived = [d for d in message["deliveries"] if d["status"] == "DELIVERED"]
+        if now - parse_iso(message["timestamp"]) > TOO_OLD:  # for example out of a restored backup
+            results = [{"channel": "all", "status": "FAILED", "error": "Not sent: it was too old to be useful.", "final": True}]
+        else:
+            results = self._send(message, already=[d["channel"] for d in arrived])
+        with persistence.change(self.store, tenant_id):
+            waiting = self.store.waiting_messages.get(dispatch_id)
+            if waiting is None:
+                return
+            again = [d for d in results if d["status"] == "FAILED" and not d.pop("final", False)]
+            waiting["deliveries"] = arrived + results
+            if again and message["tries"] <= len(TRY_AGAIN_AFTER):
+                waiting["next_try_at"] = (utc_now() + TRY_AGAIN_AFTER[message["tries"] - 1]).isoformat()
+            else:
+                del self.store.waiting_messages[dispatch_id]
+                waiting.pop("next_try_at")
+                self._record(waiting, waiting.pop("deliveries"))
+
+    def send_waiting(self, persistence: Any) -> Dict[str, Any]:
+        """The regular round: everything that is due, several at a time so that one dead address does not hold up the rest."""
+        persistence.refresh(self.store)
+        due = [
+            (m["tenant_id"], m["dispatch_id"]) for m in self.store.waiting_messages.values() if parse_iso(m["next_try_at"]) <= utc_now()
+        ]
+        list(persistence.later.map(lambda m: self.deliver(persistence, *m), due))
+        return {"tried": len(due), "still_waiting": len(self.store.waiting_messages)}
 
     def list_log(self, tenant_id: str, limit: int = 30) -> Dict[str, Any]:
         self.store._assert_tenant(tenant_id)
         entries = [e for e in self.store.notification_dispatch_log if e["tenant_id"] == tenant_id][:limit]
-        return {"tenant_id": tenant_id, "count": len(entries), "dispatches": entries}
+        waiting = [m for m in self.store.waiting_messages.values() if m["tenant_id"] == tenant_id]
+        return {"tenant_id": tenant_id, "count": len(entries), "dispatches": entries, "waiting": waiting}

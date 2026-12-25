@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from backend import backup
-from backend.core import OmniSpaceStore, iso_now
+from backend.core import OmniSpaceStore, PermissionDeniedError, iso_now
 from backend.governance import GovernanceEngine
 from backend.org_workspace import OrgWorkspaceEngine
 from backend.persistence import PersistenceManager
@@ -285,3 +285,36 @@ def test_the_other_institutions_file_stays_closed_to_the_platform_team(filled) -
     for role, tenant in (("MASTER_OWNER", OLD_CAMPUS), ("CENTRAL_ADMIN", OTHER), ("FACILITY_MANAGER", OLD_CAMPUS)):
         with pytest.raises(PermissionDeniedError):
             vault.export_encrypted_backup(role, tenant, OLD_CAMPUS)
+
+
+# ------------------------------------------------------------------
+# Moving an institution to a server of its own
+# ------------------------------------------------------------------
+def test_an_institution_moves_to_another_server_without_this_servers_secrets(filled, tmp_path, monkeypatch) -> None:
+    document, move_key = backup.make_move_file(filled, HOME)
+    file = tmp_path / "move.json"
+    file.write_text(json.dumps(document))
+    assert move_key not in file.read_text() and SECRET not in file.read_text()
+
+    monkeypatch.delenv("BACKUP_KEY")  # the new server knows neither of the old one's secrets
+    new = {"DATA_ENCRYPTION_SECRET": NEW_SECRET, "OMNISPACE_TESTING": "true"}
+    target = tmp_path / "their-server.db"
+    for key, message in (("", "Set MOVE_KEY"), ("AAAA-" * 8, "MOVE_KEY is not the one")):
+        refused = run("restore.py", file, db=target, MOVE_KEY=key, **new)
+        assert refused.returncode == 1 and message in refused.stderr
+    done = run("restore.py", file, db=target, MOVE_KEY=move_key, **new)
+    assert done.returncode == 0 and "DATA_ENCRYPTION_SECRET" not in done.stdout, done.stderr
+
+    monkeypatch.setenv("DATA_ENCRYPTION_SECRET", NEW_SECRET)
+    store, vault, workspace, _ = started(open_db(tmp_path, "their-server"))
+    assert vault.problems() == [] and workspace.get_workspace_bundle("CENTRAL_ADMIN", HOME, HOME)["tasks"]
+    assert HOME in store.organizations and OLD_CAMPUS not in store.organizations
+
+
+def test_only_the_institutions_own_admin_gets_the_move_file(filled) -> None:
+    store = OmniSpaceStore()
+    filled.load_store(store)
+    vault = TenantVaultEngine(store, make_move_file=lambda tenant: pytest.fail("a file was made"))
+    for role in ("MASTER_OWNER", "MASTER_ADMIN", "FACILITY_MANAGER", "INSTRUCTOR"):
+        with pytest.raises(PermissionDeniedError):
+            vault.export_move_file(role, HOME)

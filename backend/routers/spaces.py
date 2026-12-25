@@ -5,9 +5,10 @@ from __future__ import annotations
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, Query, Request
-from fastapi.responses import PlainTextResponse
+from fastapi.responses import PlainTextResponse, Response
 from pydantic import BaseModel
 
+from backend import archive
 from backend.core import PermissionDeniedError, class_title
 from backend.deps import (
     asset_wo_engine,
@@ -792,7 +793,28 @@ def triage_overlay(
 def migration_snapshot(req: MigrationReq, request: Request) -> Dict[str, Any]:
     try:
         tenant_id, role = _resolve_actor(request, req.tenant_id, req.role)
-        return phase6_engine.generate_encrypted_migration_snapshot(tenant_id, role, req.target_tier)
+        rbac.check(role, "manage_pilot")
+        document, move_key = tenant_vault.export_move_file(role, tenant_id)
+        return {
+            "snapshot_id": document["backup_id"],
+            "target_tier": req.target_tier,
+            "file": document,
+            "move_key": move_key,
+            "summary": {
+                "rooms": len(store.list_by_tenant(store.spaces, tenant_id)),
+                "classes": len(store.list_by_tenant(store.schedules, tenant_id)),
+                "equipment": len(store.list_by_tenant(store.assets, tenant_id)),
+                "accounts": document["account_count"],
+                "records": document["record_count"],
+                "log_entries": document["log_entry_count"],
+            },
+            "steps": [
+                "Save the file, and keep the key somewhere else. The key is shown only now.",
+                "Install OmniSpace on the new server (see README, On-premise) with a DATA_ENCRYPTION_SECRET of its own.",
+                "There, run: MOVE_KEY='the key' python scripts/restore.py the-file.json",
+                "Sign in on the new server and compare the numbers above. Then ask us to delete the copy here.",
+            ],
+        }
     except Exception as exc:
         _handle_err(exc)
 
@@ -1294,6 +1316,62 @@ def rotate_tenant_cmek_key(
     try:
         resolved_tenant, resolved_role = _resolve_actor(request, tenant_id, role)
         return tenant_vault.rotate_tenant_key(resolved_role, resolved_tenant, target_tenant_id)
+    except Exception as exc:
+        _handle_err(exc)
+
+
+# ------------------------------------------------------------------
+# Old records: out of the daily data, still searchable (backend/archive.py)
+# ------------------------------------------------------------------
+@router.get("/api/v1/records/{target_tenant_id}/older")
+def find_older_records(
+    target_tenant_id: str, request: Request, kind: str = Query("schedules"), search: str = Query("", max_length=100),
+    before: str = Query("", max_length=200), limit: int = Query(50, ge=1, le=200),
+) -> Dict[str, Any]:
+    try:
+        _authorize(request, target_tenant_id, OPS_ROLES)
+        store._assert_tenant(target_tenant_id)
+        return archive.find(persistence, target_tenant_id, kind, search, before, limit)
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@router.get("/api/v1/records/{target_tenant_id}/older.csv")
+def download_older_records(target_tenant_id: str, request: Request, kind: str = Query("schedules")) -> Response:
+    try:
+        _authorize(request, target_tenant_id, OPS_ROLES)
+        text = archive.spreadsheet(persistence, store._assert_tenant(target_tenant_id), kind)
+        name = f"{target_tenant_id}-{kind.replace('_', '-')}.csv"
+        # The mark at the start tells Excel that names in Hindi or Gujarati are UTF-8.
+        return Response("\ufeff" + text, media_type="text/csv; charset=utf-8", headers={"Content-Disposition": f'attachment; filename="{name}"'})
+    except Exception as exc:
+        _handle_err(exc)
+
+
+class KeepDaysReq(BaseModel):
+    tenant_id: str
+    keep_days: Dict[str, int]
+
+
+@router.get("/api/v1/records/{target_tenant_id}/keep")
+def get_keep_days(target_tenant_id: str, request: Request) -> Dict[str, Any]:
+    try:
+        _authorize(request, target_tenant_id, OPS_ROLES)
+        return {
+            "keep_days": archive.keep_days(store._assert_tenant(target_tenant_id)),
+            "titles": {name: kind.title for name, kind in archive.KINDS.items()},
+        }
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@router.put("/api/v1/records/{target_tenant_id}/keep")
+def change_keep_days(target_tenant_id: str, req: KeepDaysReq, request: Request) -> Dict[str, Any]:
+    try:
+        _, role = _authorize(request, target_tenant_id, ORG_ADMIN_ROLES)
+        kept = archive.set_keep_days(store._assert_tenant(target_tenant_id), req.keep_days)
+        store.emit_event(target_tenant_id, "KEEP_DAYS_CHANGED", {"keep_days": kept, "by": role})
+        return {"keep_days": kept}
     except Exception as exc:
         _handle_err(exc)
 

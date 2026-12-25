@@ -147,7 +147,7 @@ class SQLite:
     def create_tables(self) -> None:
         sql = SCHEMA.read_text(encoding="utf-8").split(POSTGRES_ONLY)[0]
         for ours, theirs in (
-            ("BIGSERIAL PRIMARY KEY", "INTEGER PRIMARY KEY AUTOINCREMENT"), ("JSONB", "TEXT"), ("TIMESTAMPTZ", "TEXT"),
+            ("BIGSERIAL PRIMARY KEY", "INTEGER PRIMARY KEY AUTOINCREMENT"), ("CREATE UNLOGGED TABLE", "CREATE TABLE"), ("JSONB", "TEXT"), ("TIMESTAMPTZ", "TEXT"),
         ):
             sql = sql.replace(ours, theirs)
         raw = sqlite3.connect(str(self.path), timeout=LOCK_WAIT_SECONDS)

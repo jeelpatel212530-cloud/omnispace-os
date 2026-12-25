@@ -42,6 +42,17 @@ CREATE TABLE IF NOT EXISTS omnispace_occupancy_hours (
     PRIMARY KEY (tenant_id, day, space_id, hour)
 );
 
+-- Classes, repairs, visitor passes and guest codes that are long over (backend/archive.py).
+CREATE TABLE IF NOT EXISTS omnispace_archive (
+    tenant_id TEXT NOT NULL,
+    collection TEXT NOT NULL,
+    record_id TEXT NOT NULL,
+    body JSONB NOT NULL,
+    over_since TEXT NOT NULL,
+    PRIMARY KEY (tenant_id, collection, record_id)
+);
+CREATE INDEX IF NOT EXISTS omnispace_archive_by_age ON omnispace_archive (tenant_id, collection, over_since, record_id);
+
 -- The number of the last saved change per institution. epoch goes up when its data was replaced as a whole.
 CREATE TABLE IF NOT EXISTS omnispace_versions (
     tenant_id TEXT PRIMARY KEY,
@@ -103,6 +114,15 @@ CREATE TABLE IF NOT EXISTS omnispace_idempotency_keys (
     PRIMARY KEY (tenant_id, idempotency_key)
 );
 
+-- Requests per person or address in the last minute, as a fingerprint, so that limits count for all workers together.
+CREATE UNLOGGED TABLE IF NOT EXISTS omnispace_request_counts (
+    who TEXT NOT NULL,
+    worker TEXT NOT NULL,
+    slot BIGINT NOT NULL,
+    hits INTEGER NOT NULL,
+    PRIMARY KEY (who, slot, worker)
+);
+
 -- Which process runs a background job, so that only one does.
 CREATE TABLE IF NOT EXISTS omnispace_scheduler_leases (
     job_name TEXT PRIMARY KEY,
@@ -129,7 +149,7 @@ DECLARE
     named CONSTANT TEXT := 'COALESCE(current_setting(''app.current_tenant_id'', true), '''')';
 BEGIN
     -- An institution's data: nothing is visible until an institution is named.
-    FOREACH t IN ARRAY ARRAY['omnispace_records', 'omnispace_logs', 'omnispace_occupancy_hours'] LOOP
+    FOREACH t IN ARRAY ARRAY['omnispace_records', 'omnispace_logs', 'omnispace_occupancy_hours', 'omnispace_archive'] LOOP
         EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t);
         EXECUTE format('ALTER TABLE %I FORCE ROW LEVEL SECURITY', t);
         EXECUTE format('DROP POLICY IF EXISTS one_institution ON %I', t);

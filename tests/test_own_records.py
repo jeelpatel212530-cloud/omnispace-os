@@ -61,3 +61,61 @@ def test_json_and_comparison():
     own = OwnRecords(SHARED)
     assert json.loads(json.dumps(own)) == SHARED and own == SHARED
     assert "a" in repr(own)
+
+
+class TestDaysOfTheTimetable:
+    """class_ids() may offer too many classes, never too few, whatever happened to the timetable before."""
+
+    @staticmethod
+    def a_class(day: int, hours: float = 1, tenant: str = "t", hour: int = 23, zone: str = "+05:30") -> dict:
+        from datetime import datetime, timedelta
+
+        start = datetime.fromisoformat(f"2026-07-01T{hour:02d}:30:00{zone}") + timedelta(days=day)
+        return {"tenant_id": tenant, "start_time": start.isoformat(), "end_time": (start + timedelta(hours=hours)).isoformat()}
+
+    def test_the_days_follow_every_change(self):
+        import random
+        from datetime import datetime, timedelta, timezone
+
+        from backend.layout import Timetable, _by_field, class_ids
+
+        random.seed(4)
+        table, data = Timetable(_by_field), Timetable.empty()
+        everything: dict = {}
+        for _ in range(60):
+            rows = []
+            for _ in range(random.randint(1, 6)):
+                key = f"c{random.randint(0, 40)}"
+                gone = key in everything and random.random() < 0.3
+                record = None if gone else self.a_class(random.randint(0, 20), random.choice((1, 3, 30, 80)), random.choice("tu"), random.randint(0, 23), random.choice(("+05:30", "Z", "-08:00")))
+                old = everything.pop(key, None)
+                if old and (gone or old["tenant_id"] != record["tenant_id"]):
+                    rows.append((old["tenant_id"], key, None))
+                if record:
+                    rows.append((record["tenant_id"], key, record))
+                    everything[key] = record
+            data = table.apply(data, rows)
+            assert data == everything
+            start = datetime(2026, 7, 1, tzinfo=timezone.utc) + timedelta(hours=random.randint(0, 500))
+            for end in (start, start + timedelta(hours=24), start + timedelta(days=90)):
+                offered = set(class_ids(data, "t", start, end))
+                for key, c in everything.items():
+                    begins, ends = (datetime.fromisoformat(c[k].replace("Z", "+00:00")) for k in ("start_time", "end_time"))
+                    if c["tenant_id"] == "t" and begins <= end and ends >= start:
+                        assert key in offered
+
+    def test_a_request_sees_its_own_new_class_and_the_shared_one_is_protected(self):
+        from datetime import datetime, timedelta, timezone
+
+        import pytest
+
+        from backend.layout import OwnRecords, Timetable, _by_field, class_ids
+
+        shared = Timetable(_by_field).apply(Timetable.empty(), [("t", "a", self.a_class(0)), ("t", "b", self.a_class(9))])
+        own = OwnRecords(shared)
+        own["new"] = self.a_class(0)
+        own["b"].update(self.a_class(0))
+        now = datetime(2026, 7, 1, 18, tzinfo=timezone.utc)
+        assert set(class_ids(own, "t", now, now + timedelta(hours=1))) == {"a", "b", "new"}
+        with pytest.raises(TypeError):
+            shared["x"] = {}

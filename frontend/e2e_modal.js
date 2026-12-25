@@ -297,12 +297,12 @@
 
       // ===================== PHASE 6 =====================
       {
-        id: "P6-01", phase: "6", name: "Cross-tier encrypted migration snapshot (<1 hr SLA) & RBAC check",
+        id: "P6-01", phase: "6", name: "Encrypted file to move an institution to its own server",
         fn: async () => {
           const deny = await rawApi("/api/v1/migration/snapshot", { method: "POST", body: JSON.stringify({ tenant_id: "horizon-univ", role: "FACILITY_MANAGER", target_tier: "ON_PREM" }) });
           const ok = await rawApi("/api/v1/migration/snapshot", { method: "POST", body: JSON.stringify({ tenant_id: "horizon-univ", role: "CENTRAL_ADMIN", target_tier: "ON_PREM" }) });
-          assert(deny.status === 403 && ok.status === 200 && ok.body.sla_under_1_hour === true && ok.body.sha256_parity_digest.length === 64, "Migration snapshot failed");
-          return `Facility Mgr=403; Admin=${ok.body.snapshot_id} (${ok.body.estimated_migration_window_mins}m SLA, SHA-256 verified)`;
+          assert(deny.status === 403 && ok.status === 200 && ok.body.file.record_count > 0 && ok.body.move_key.length === 39, "Migration snapshot failed");
+          return `Facility Mgr=403; Admin=${ok.body.snapshot_id} (${ok.body.summary.records} records, encrypted)`;
         },
       },
       {

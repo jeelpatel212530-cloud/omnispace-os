@@ -29,6 +29,7 @@ import zlib
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
+from backend.archive import KINDS
 from backend.core import (
     OmniSpaceStore,
     PermissionDeniedError,
@@ -681,7 +682,10 @@ class CalendarICSConnector:
             if key in calendar.cancelled or (key[0], None) in calendar.cancelled:
                 cancel(ev)
 
+        too_old = now - timedelta(days=KINDS["schedules"].leaves_after_days)  # those are in the archive already
         for item in calendar.classes:
+            if item.end < too_old:
+                continue
             name, hidden = self._scrub_pii_text(item.name)
             location, hidden_too = self._scrub_pii_text(item.location)
             redactions += hidden + hidden_too
