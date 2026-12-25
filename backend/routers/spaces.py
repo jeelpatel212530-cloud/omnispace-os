@@ -419,7 +419,35 @@ class BuildingCreateReq(BaseModel):
     name: str
     floors_count: int = 2
     discipline_id: Optional[str] = None
-    address: str = ""
+    address: Optional[str] = None
+    latitude: Optional[float] = None
+    longitude: Optional[float] = None
+    entrance_landmark: Optional[str] = None
+    accessibility_notes: Optional[str] = None
+
+
+class BuildingEditReq(BaseModel):
+    """Only what is sent changes; null makes a detail unknown."""
+
+    tenant_id: str
+    name: Optional[str] = None
+    address: Optional[str] = None
+    latitude: Optional[float] = None
+    longitude: Optional[float] = None
+    entrance_landmark: Optional[str] = None
+    accessibility_notes: Optional[str] = None
+
+
+class UnitEditReq(BaseModel):
+    """Only what is sent changes."""
+
+    tenant_id: str
+    code: Optional[str] = None
+    name: Optional[str] = None
+    capacity: Optional[int] = None
+    space_type: Optional[str] = None
+    building_id: Optional[str] = None
+    floor_number: Optional[int] = None
 
 
 class ArchitecturalUnitCreateReq(BaseModel):
@@ -1558,8 +1586,29 @@ def create_campus_building(target_tenant_id: str, req: BuildingCreateReq, reques
         resolved_tenant, resolved_role = _resolve_actor(request, req.tenant_id, req.role)
         return spatial_ai_engine.add_building(
             resolved_role, resolved_tenant, target_tenant_id,
-            req.name, req.floors_count, req.discipline_id, req.address,
+            req.name, req.floors_count, req.discipline_id, address=req.address, latitude=req.latitude,
+            longitude=req.longitude, entrance_landmark=req.entrance_landmark, accessibility_notes=req.accessibility_notes,
         )
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@router.patch("/api/v1/campus/{target_tenant_id}/buildings/{building_id}")
+def edit_campus_building(target_tenant_id: str, building_id: str, req: BuildingEditReq, request: Request) -> Dict[str, Any]:
+    try:
+        tenant_id, role = _authorize(request, target_tenant_id)
+        return spatial_ai_engine.edit_building(
+            role, tenant_id, target_tenant_id, building_id, req.model_dump(exclude_unset=True, exclude={"tenant_id"}),
+        )
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@router.delete("/api/v1/campus/{target_tenant_id}/buildings/{building_id}")
+def delete_campus_building(target_tenant_id: str, building_id: str, request: Request) -> Dict[str, Any]:
+    try:
+        tenant_id, role = _authorize(request, target_tenant_id)
+        return spatial_ai_engine.delete_building(role, tenant_id, target_tenant_id, building_id)
     except Exception as exc:
         _handle_err(exc)
 
@@ -1585,6 +1634,26 @@ def create_spatial_architectural_unit(
             req.unit_category, req.space_type, req.wing, req.capacity,
             req.width_m, req.depth_m, req.bms_exclusion_zone, req.notes,
         )
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@router.patch("/api/v1/spatial/{target_tenant_id}/units/{space_id}")
+def edit_spatial_unit(target_tenant_id: str, space_id: str, req: UnitEditReq, request: Request) -> Dict[str, Any]:
+    try:
+        tenant_id, role = _authorize(request, target_tenant_id)
+        return spatial_ai_engine.edit_unit(
+            role, tenant_id, target_tenant_id, space_id, req.model_dump(exclude_unset=True, exclude={"tenant_id"}),
+        )
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@router.delete("/api/v1/spatial/{target_tenant_id}/units/{space_id}")
+def delete_spatial_unit(target_tenant_id: str, space_id: str, request: Request) -> Dict[str, Any]:
+    try:
+        tenant_id, role = _authorize(request, target_tenant_id)
+        return spatial_ai_engine.delete_unit(role, tenant_id, target_tenant_id, space_id)
     except Exception as exc:
         _handle_err(exc)
 

@@ -175,7 +175,7 @@ class TestAccountsAndRoles(AccessControlCase):
         body = {"name": "University of Delhi", "deployment_tier": "SAAS", "preferred_cloud": "AWS", "admin_email": "head@du.example"}
         first = self.call("POST", "/api/v1/orgs/provision", owner, body).json()
         second = self.call("POST", "/api/v1/orgs/provision", owner, {**body, "name": "University of Mumbai", "admin_email": "head@mu.example"}).json()
-        self.assertNotEqual(first["starter_space_id"], second["starter_space_id"])
+        self.assertNotEqual(first["organization"]["tenant_id"], second["organization"]["tenant_id"])
         invited = main_mod.governance_engine.find_invitation("head@du.example")
         self.assertEqual(invited, {"tenant_id": first["organization"]["tenant_id"], "role": "CENTRAL_ADMIN"})
 

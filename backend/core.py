@@ -33,6 +33,8 @@ STATE_COLOURS = {
 UNUSED_AFTER = timedelta(minutes=15)
 SIGNAL_SOURCES = ("QR_PLAQUE", "WIFI_SNMP", "IOT_WEBHOOK")
 OPEN_TICKET_STATES = ("OPEN", "IN_PROGRESS")
+MAX_CAPACITY = 5000
+BUILDING_DETAILS = ("address", "latitude", "longitude", "entrance_landmark", "accessibility_notes", "corridor_layout")
 
 PII_FORBIDDEN_KEYS = {
     "name", "full_name", "student_name", "employee_name", "faculty_name",
@@ -153,6 +155,10 @@ class PermissionDeniedError(Exception):
     """Raised when RBAC or guest token scope blocks an operation."""
 
 
+class ConflictError(Exception):
+    """The change clashes with something that is already there."""
+
+
 class ZeroPIIViolationError(Exception):
     """Raised when PII fields are detected in a zero-PII telemetry payload."""
 
@@ -204,6 +210,27 @@ def campus_when(start: Any, end: Any, org: Optional[Dict[str, Any]] = None) -> s
     return f"{first:%a} {first.day} {first:%b}, {first:%H:%M} to {until}"
 
 
+def corridor_rows(rooms: List[Dict[str, Any]]) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    """The rooms of one floor on each side of its corridor, in order: the upper and the lower half of the plan."""
+    rects = {id(r): r["rect"] for r in rooms if isinstance(r.get("rect"), dict) and "x" in r["rect"] and "y" in r["rect"]}
+    middle = max([420.0, *(float(rc["y"]) + float(rc.get("h", 140)) + 32.0 for rc in rects.values())]) / 2.0
+    upper: List[Dict[str, Any]] = []
+    lower: List[Dict[str, Any]] = []
+    for room in rooms:
+        rect, wing = rects.get(id(room)), room.get("wing_preference")
+        if wing in ("NORTH", "SOUTH"):
+            row = upper if wing == "NORTH" else lower
+        elif rect:
+            row = upper if float(rect["y"]) + float(rect.get("h", 140)) / 2.0 < middle else lower
+        else:
+            row = upper if len(upper) <= len(lower) else lower
+        row.append(room)
+    for row in (upper, lower):
+        if any(id(r) in rects for r in row):
+            row.sort(key=lambda r: (float(rects.get(id(r), {}).get("x", 0)), r["code"]))
+    return upper, lower
+
+
 def class_title(ev: Dict[str, Any]) -> str:
     return str(ev.get("title") or ev.get("course_or_dept_code") or "Booked")
 
@@ -212,6 +239,11 @@ def class_summary(ev: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
     if ev is None:
         return None
     return {"event_id": ev["event_id"], "title": class_title(ev), "start_time": ev["start_time"], "end_time": ev["end_time"]}
+
+
+def check_capacity(seats: int) -> None:
+    if not 1 <= seats <= MAX_CAPACITY:
+        raise ValueError(f"The number of seats must be between 1 and {MAX_CAPACITY}.")
 
 
 def utc_now() -> datetime:
@@ -517,19 +549,38 @@ class OmniSpaceStore:
         },
     }
 
+    def building_details(self, bldg: Dict[str, Any]) -> Dict[str, Any]:
+        """What people entered about a building. None means nobody has said."""
+        known = {**self.DEFAULT_BUILDING_WAYFINDING.get(bldg["building_id"], {}), **bldg}
+        details = {k: None if known.get(k) == "" else known.get(k) for k in BUILDING_DETAILS}
+        if bldg["building_id"] in self.DEFAULT_BUILDING_WAYFINDING:
+            return details
+        # Older versions filled these in by themselves, the same for every building.
+        org_name = self.organizations.get(bldg["tenant_id"], {}).get("name")
+        invented = {
+            "address": (f"{bldg['name']}, Campus", f"{org_name} Campus"),
+            "entrance_landmark": (f"{bldg['name']} Main Entrance", "Main Entrance Lobby"),
+            "accessibility_notes": ("Step-free entrance & main elevator",),
+            "corridor_layout": ("Central Corridor",),
+        }
+        details.update({k: None for k, values in invented.items() if details[k] in values})
+        if (details["latitude"], details["longitude"]) == (23.0365, 72.5462):
+            details["latitude"] = details["longitude"] = None
+        return details
+
     def enrich_building(self, bldg: Dict[str, Any]) -> Dict[str, Any]:
-        enriched = copy.deepcopy(bldg)
-        defaults = self.DEFAULT_BUILDING_WAYFINDING.get(enriched.get("building_id", ""), {
-            "address": f"{enriched.get('name', 'Campus Building')}, Ahmedabad, Gujarat",
-            "latitude": 23.0365,
-            "longitude": 72.5462,
-            "entrance_landmark": "Main Building Entrance & Reception Desk",
-            "accessibility_notes": "Step-free entrance & main lobby elevator access",
-            "corridor_layout": "Central Corridor with Left & Right Wing Rooms",
-        })
-        for k, v in defaults.items():
-            enriched.setdefault(k, v)
-        return enriched
+        return {**copy.deepcopy(bldg), **self.building_details(bldg)}
+
+    def check_room_code_is_free(self, tenant_id: str, code: str, space_id: Optional[str] = None) -> None:
+        for s in self.spaces.values():
+            if s["tenant_id"] == tenant_id and s["code"].upper() == code.upper() and s["space_id"] != space_id:
+                where = self.buildings.get(s["building_id"], {}).get("name", "another building")
+                raise ConflictError(f"There is already a room {s['code']} in {where}. Every room needs its own code.")
+
+    def check_building_name_is_free(self, tenant_id: str, name: str, building_id: Optional[str] = None) -> None:
+        for b in self.buildings.values():
+            if b["tenant_id"] == tenant_id and b["name"].strip().lower() == name.strip().lower() and b["building_id"] != building_id:
+                raise ConflictError(f"There is already a building called {b['name']}.")
 
     @staticmethod
     def build_all_map_links(lat: float, lng: float, name: str, address: str = "") -> Dict[str, str]:
@@ -548,76 +599,65 @@ class OmniSpaceStore:
             "geo_uri": f"geo:{lat},{lng}?q={lat},{lng}({q_label})",
         }
 
+    def _places(self, tenant_id: str, building_id: str) -> Dict[str, Tuple[Optional[str], Optional[int]]]:
+        """
+        For each room of a building: the side of the corridor and the number of the door, floor by floor.
+        Only for floors where the plan says where every room is; positions the app chose itself say nothing.
+        """
+        floors: Dict[str, List[Dict[str, Any]]] = defaultdict(list)
+        for s in self.spaces.values():
+            if s["tenant_id"] == tenant_id and s["building_id"] == building_id:
+                floors[s["floor_id"]].append(s)
+        places: Dict[str, Tuple[Optional[str], Optional[int]]] = {}
+        for rooms in floors.values():
+            drawn = all(r.get("rect") and r.get("spacing_check", {}).get("blueprint_placement_preserved", "spacing_check" not in r) for r in rooms)
+            for side, row in zip(("LEFT", "RIGHT"), corridor_rows(rooms), strict=True):
+                for number, room in enumerate(row, start=1):
+                    places[room["space_id"]] = (side, number) if drawn else (None, None)
+        return places
+
+    def _where(self, room: Dict[str, Any], building: Dict[str, Any], place: Tuple[Optional[str], Optional[int]]) -> Dict[str, Any]:
+        side, number = place
+        floor = self.floors.get(room.get("floor_id", ""), {}).get("name", "Floor 1")
+        words = [f"{room['code']} is in {building['name']}, {floor}."]
+        if building["entrance_landmark"]:
+            words.append(f"Entrance: {building['entrance_landmark']}.")
+        if side:
+            words.append(f"It is door {number} on the {side.lower()} of the corridor.")
+        return {"floor_name": floor, "corridor_side": side, "door_order": number, "step_by_step": " ".join(words)}
+
     def get_space_navigation(self, tenant_id: str, space_id: str) -> Dict[str, Any]:
-        sp = next((s for s in self.get_enriched_spaces(tenant_id) if s["space_id"] == space_id), None)
-        if not sp:
-            raise TenantIsolationError(f"Record '{space_id}' not found in tenant '{tenant_id}'.")
+        sp = self.get_by_tenant(self.spaces, tenant_id, space_id)
         bldg = self.enrich_building(self.get_by_tenant(self.buildings, tenant_id, sp["building_id"]))
-        bldg_spaces = sorted(
-            [s for s in self.get_enriched_spaces(tenant_id) if s["building_id"] == sp["building_id"]],
-            key=lambda x: x["code"],
-        )
-        idx = next((i for i, s in enumerate(bldg_spaces) if s["space_id"] == space_id), 0)
-        side = "LEFT" if idx % 2 == 0 else "RIGHT"
-        door_num = (idx // 2) + 1
-        dist_m = door_num * 14
-        lat = round(float(bldg["latitude"]) + (0.00003 * door_num), 6)
-        lng = round(float(bldg["longitude"]) + (-0.00003 if side == "LEFT" else 0.00003), 6)
-        room_title = f"{sp['code']} ({sp['name']}) - {bldg['name']}"
         return {
             "space_id": sp["space_id"],
             "code": sp["code"],
             "name": sp["name"],
             "building_id": bldg["building_id"],
             "building_name": bldg["name"],
-            "floor_name": sp.get("floor_name", "Floor 1"),
-            "zone_name": sp.get("zone_name", ""),
-            "address": bldg["address"],
-            "entrance_landmark": bldg["entrance_landmark"],
-            "accessibility_notes": bldg["accessibility_notes"],
-            "latitude": lat,
-            "longitude": lng,
-            "corridor_side": side,
-            "door_order": door_num,
-            "approx_meters_from_lift": dist_m,
-            "step_by_step": (
-                f"Enter {bldg['name']} via {bldg['entrance_landmark']} -> "
-                f"Take Central Stairs/Elevator to {sp.get('floor_name', 'Floor 1')} -> "
-                f"Walk ~{dist_m}m down Central Corridor -> "
-                f"{sp['code']} ({sp['name']}) is Door #{door_num} on your {side}."
-            ),
-            "navigation_links": self.build_all_map_links(lat, lng, room_title, bldg["address"]),
+            "zone_name": self.zones.get(sp["zone_id"], {}).get("name", ""),
+            **{k: bldg[k] for k in ("address", "entrance_landmark", "accessibility_notes", "latitude", "longitude")},
+            **self._where(sp, bldg, self._places(tenant_id, sp["building_id"])[space_id]),
+            "navigation_links": self._map_links(bldg, f"{sp['code']} ({sp['name']}) - {bldg['name']}"),
         }
+
+    def _map_links(self, bldg: Dict[str, Any], label: str) -> Optional[Dict[str, str]]:
+        if bldg["latitude"] is None or bldg["longitude"] is None:
+            return None
+        return self.build_all_map_links(bldg["latitude"], bldg["longitude"], label, bldg["address"] or "")
 
     def get_building_wayfinding(self, tenant_id: str, building_id: str) -> Dict[str, Any]:
         bldg = self.enrich_building(self.get_by_tenant(self.buildings, tenant_id, building_id))
-        lat = float(bldg["latitude"])
-        lng = float(bldg["longitude"])
-        nav_links = self.build_all_map_links(lat, lng, bldg["name"], bldg["address"])
-        spaces = [s for s in self.get_enriched_spaces(tenant_id) if s["building_id"] == building_id]
-        corridor_rooms = []
-        for idx, sp in enumerate(spaces):
-            side = "LEFT" if idx % 2 == 0 else "RIGHT"
-            door_num = (idx // 2) + 1
-            corridor_rooms.append({
-                "space_id": sp["space_id"],
-                "code": sp["code"],
-                "name": sp["name"],
-                "floor_name": sp.get("floor_name", "Floor 1"),
-                "zone_name": sp.get("zone_name", ""),
-                "capacity": sp["capacity"],
-                "live_state": sp["live_state"],
-                "color_hex": sp["color_hex"],
-                "corridor_side": side,
-                "door_order": door_num,
-                "approx_meters_from_lift": door_num * 14,
-                "step_by_step": (
-                    f"Enter via {bldg['entrance_landmark']} -> "
-                    f"Head to {sp.get('floor_name', 'Floor 1')} via Central Stairs/Elevator -> "
-                    f"Walk ~{door_num * 14}m down Central Corridor -> "
-                    f"{sp['code']} ({sp['name']}) is door #{door_num} on your {side}."
-                ),
-            })
+        places = self._places(tenant_id, building_id)
+        rooms = [
+            {
+                **{k: sp[k] for k in ("space_id", "code", "name", "zone_name", "capacity", "live_state", "color_hex")},
+                **self._where(sp, bldg, places[sp["space_id"]]),
+                "level": self.floors.get(sp["floor_id"], {}).get("level", 1),
+            }
+            for sp in self.get_enriched_spaces(tenant_id) if sp["building_id"] == building_id
+        ]
+        rooms.sort(key=lambda r: (r["level"], r["corridor_side"] or "", r["door_order"] or 0, r["code"]))
         transit = [
             {
                 "to_building_id": t["to_building_id"],
@@ -629,8 +669,8 @@ class OmniSpaceStore:
         ]
         return {
             "building": bldg,
-            "navigation_links": nav_links,
-            "corridor_rooms": corridor_rooms,
+            "navigation_links": self._map_links(bldg, bldg["name"]),
+            "corridor_rooms": rooms,
             "inter_building_transit": transit,
         }
 

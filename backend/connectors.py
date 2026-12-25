@@ -432,7 +432,9 @@ class QRPlaqueRenderer:
         return f"PLQ-{sp['code']}-{sig}"
 
     def _assert_plaque_token(self, tenant_id: str, sp: Dict[str, Any], provided: str) -> None:
-        if not hmac.compare_digest(self._plaque_token(tenant_id, sp).upper(), provided.upper()):
+        # Only the signature counts, so a printed code still works after the room gets another code.
+        expected = self._plaque_token(tenant_id, sp).rsplit("-", 1)[-1]
+        if not hmac.compare_digest(expected.upper(), provided.rsplit("-", 1)[-1].upper()):
             raise PermissionDeniedError("This door QR code is not valid. Print a new one for this room.")
 
     def _assert_rotating_token(self, tenant_id: str, sp: Dict[str, Any], provided: str) -> None:

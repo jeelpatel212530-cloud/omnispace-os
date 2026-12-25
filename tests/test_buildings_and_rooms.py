@@ -1,0 +1,192 @@
+"""Buildings and rooms: nothing invented, everything can be corrected, and one way to say where a room is."""
+
+from __future__ import annotations
+
+import json
+
+import backend.main as main_mod
+from tests.campus_case import COLLEGE, CampusCase
+
+
+class BuildingCase(CampusCase):
+    def add(self, name: str = "Library", who: dict | None = None, **extra):
+        return self.post(f"/api/v1/campus/{COLLEGE}/buildings", who or self.admin, name=name, **extra)
+
+    def added(self, name: str = "Library", **extra) -> str:
+        res = self.add(name, **extra)
+        self.assertEqual(res.status_code, 200, res.text)
+        return res.json()["building"]["building_id"]
+
+    def unit(self, code: str, building: str = "arts", **extra):
+        return self.post(f"/api/v1/spatial/{COLLEGE}/units", self.admin, **{"building_id": building, "code": code, "name": code, **extra})
+
+    def edit(self, kind: str, item: str, who: dict | None = None, **changes):
+        path = f"/api/v1/campus/{COLLEGE}/buildings/{item}" if kind == "building" else f"/api/v1/spatial/{COLLEGE}/units/{item}"
+        return self.call("PATCH", path, who or self.admin, {"tenant_id": COLLEGE, **changes})
+
+    def delete(self, kind: str, item: str, who: dict | None = None):
+        path = f"/api/v1/campus/{COLLEGE}/buildings/{item}" if kind == "building" else f"/api/v1/spatial/{COLLEGE}/units/{item}"
+        return self.call("DELETE", path, who or self.admin, tenant_id=COLLEGE)
+
+    def building(self, building_id: str) -> dict:
+        return next(b for b in self.state()["buildings"] if b["building_id"] == building_id)
+
+    def directions(self, room: str) -> dict:
+        res = self.call("GET", f"/api/v1/spaces/{room}/navigation", self.student, tenant_id=COLLEGE)
+        self.assertEqual(res.status_code, 200, res.text)
+        return res.json()
+
+
+class TestNewInstitution(CampusCase):
+    def test_it_starts_empty(self) -> None:
+        owner = self.login("MASTER_OWNER", email="owner@example.com")
+        made = self.call("POST", "/api/v1/orgs/provision", owner, {
+            "name": "Hill College", "deployment_tier": "SAAS", "preferred_cloud": "AWS", "admin_email": "head@hill.example"}).json()
+        tid = made["organization"]["tenant_id"]
+        for table in (self.store.buildings, self.store.floors, self.store.zones, self.store.spaces):
+            self.assertEqual([r for r in table.values() if r["tenant_id"] == tid], [])
+        self.assertFalse({"starter_building_id", "starter_space_id"} & set(made))
+        self.assertEqual((made["storage_connection"]["status"], made["storage_connection"]["bucket_or_container"]), ("UNVERIFIED", ""))
+        head = self.login("CENTRAL_ADMIN", tid, "head@hill.example")
+        self.assertEqual(self.call("GET", "/api/v1/state", head, tenant_id=tid).json()["spaces"], [])
+        workspace = json.dumps(main_mod.org_workspace_engine._load_ws(tid))
+        for invented in ("Handbook", "Audit"):
+            self.assertNotIn(invented, workspace)
+        scene = self.call("GET", f"/api/v1/spatial/{tid}/scene-3d", head)
+        self.assertEqual((scene.status_code, scene.json()["buildings_3d"]), (200, []))
+
+
+class TestBuildings(BuildingCase):
+    def test_what_nobody_entered_is_unknown(self) -> None:
+        building = self.building(self.added())
+        for unknown in ("latitude", "longitude", "address", "entrance_landmark", "accessibility_notes"):
+            self.assertIsNone(building[unknown], unknown)
+        nav = self.call("GET", f"/api/v1/buildings/{building['building_id']}/wayfinding", self.student, tenant_id=COLLEGE).json()
+        self.assertIsNone(nav["navigation_links"])
+        self.assertIsNone(self.directions("A101")["navigation_links"])
+
+    def test_details_invented_by_the_older_version_are_unknown_too(self) -> None:
+        self.store.buildings["arts"].update(
+            latitude=23.0365, longitude=72.5462, entrance_landmark="Arts Block Main Entrance", address="Arts Block, Campus",
+            accessibility_notes="Step-free entrance & main elevator", corridor_layout="Central Corridor")
+        self.assertEqual({self.building("arts")[k] for k in ("latitude", "longitude", "entrance_landmark", "address", "accessibility_notes")}, {None})
+        self.assertEqual(self.building("arts")["name"], "Arts Block")
+
+    def test_editing(self) -> None:
+        res = self.edit("building", "arts", name="Humanities", address="Gate 2", latitude=28.61, longitude=77.2, accessibility_notes="Ramp at the back")
+        self.assertEqual(res.status_code, 200, res.text)
+        building = self.building("arts")
+        self.assertEqual((building["name"], building["address"], building["latitude"], building["accessibility_notes"]), ("Humanities", "Gate 2", 28.61, "Ramp at the back"))
+        self.assertIn("28.61,77.2", self.directions("A101")["navigation_links"]["google_maps_walking"])
+        self.assertIsNone(self.edit("building", "arts", address=None).json()["address"])
+        self.assertEqual(self.building("arts")["latitude"], 28.61)
+
+    def test_refusals(self) -> None:
+        self.refused(self.add("arts block"), 409, "Arts Block")
+        self.refused(self.edit("building", "sci", name="Arts Block"), 409, "Arts Block")
+        self.assertEqual(self.edit("building", "sci", name="Science block").status_code, 200)
+        self.refused(self.edit("building", "sci", name=" "), 400, "name")
+        self.refused(self.edit("building", "sci", latitude=200, longitude=10), 400, "latitude")
+        self.refused(self.edit("building", "sci", latitude=20), 400, "both")
+        self.refused(self.add("Tower", floors_count=0), 400, "floors")
+        for who in (self.teacher, self.student):
+            self.assertEqual(self.edit("building", "arts", who, name="X").status_code, 403)
+            self.assertEqual(self.delete("building", "arts", who).status_code, 403)
+
+    def test_deleting(self) -> None:
+        self.refused(self.delete("building", "arts"), 409, "3 rooms")
+        library = self.added(floors_count=3)
+        self.assertEqual(self.delete("building", library).status_code, 200)
+        self.assertEqual([f for f in self.store.floors.values() if f["building_id"] == library], [])
+        self.assertEqual(self.delete("building", library).status_code, 404)
+        self.added()
+
+
+class TestRooms(BuildingCase):
+    def test_editing(self) -> None:
+        self.add_class("A101", 60, 120)
+        res = self.edit("room", "A101", code="H-1", name="Hall", capacity=90, space_type="seminar_hall", building_id="sci", floor_number=2)
+        self.assertEqual(res.status_code, 200, res.text)
+        room = self.room("H-1")
+        self.assertEqual((room["space_id"], room["name"], room["capacity"], room["type"], room["building_name"], room["floor_name"]),
+                         ("A101", "Hall", 90, "seminar_hall", "Science Block", "Floor 2"))
+        self.assertIsNotNone(room["next"])
+
+    def test_a_printed_door_code_still_works_after_renaming(self) -> None:
+        link, _ = main_mod.qr_plaque_renderer.build_checkin_url(COLLEGE, "A101", "http://x")
+        self.edit("room", "A101", code="H-1")
+        res = self.post("/api/v1/connectors/qr-scan", self.student, qr_payload=link)
+        self.assertEqual((res.status_code, res.json().get("room")), (200, "H-1"))
+
+    def test_codes_are_unique_and_capacity_is_real(self) -> None:
+        self.refused(self.unit("a101", "sci"), 409, "A101", "Arts Block")
+        self.refused(self.edit("room", "A102", code="A101"), 409, "A101")
+        self.assertEqual(self.edit("room", "A102", code="a102").status_code, 200)
+        for seats in (0, -5, 5001):
+            self.refused(self.unit("NEW-1", capacity=seats), 400, "5000")
+            self.refused(self.edit("room", "A101", capacity=seats), 400, "5000")
+        self.refused(self.unit("  "), 400, "code")
+        self.refused(self.edit("room", "A101", floor_number=0), 400, "floor")
+        self.refused(self.post("/api/v1/grid-builder/spaces", self.manager, code="A101", name="Again"), 409, "A101")
+        self.assertEqual(self.edit("room", "A101", self.teacher, name="X").status_code, 403)
+
+    def test_deleting(self) -> None:
+        event = self.add_class("A101", 60, 120)
+        self.refused(self.delete("room", "A101"), 409, "class")
+        self.store.schedules[event]["status"] = "CANCELLED"
+        ticket = self.post("/api/v1/work-orders", self.manager, space_id="A101", description="Leak").json()["ticket_id"]
+        self.refused(self.delete("room", "A101"), 409, "repair")
+        self.call("POST", f"/api/v1/work-orders/{ticket}/resolve", self.manager, tenant_id=COLLEGE)
+        self.add_class("A101", -120, -60)
+        self.assertEqual(self.delete("room", "A101").status_code, 200)
+        self.assertNotIn("A101", [s["code"] for s in self.state()["spaces"]])
+        self.assertNotIn("A101", self.store.space_live_state)
+        self.assertEqual(self.call("POST", "/api/v1/assets/runtime-tick", self.manager, tenant_id=COLLEGE).status_code, 200)
+        self.assertEqual(self.call("GET", "/api/v1/connectors/calendar/export.ics", self.admin, tenant_id=COLLEGE).status_code, 200)
+
+    def test_a_room_moved_out_of_a_closed_wing_is_open(self) -> None:
+        self.post("/api/v1/hierarchy/zones/arts-wing/status", self.manager, status="MAINTENANCE_CLOSED")
+        self.edit("room", "A101", building_id="sci")
+        self.assertEqual((self.room("A101")["live_state"], self.room("A102")["live_state"]), ("AVAILABLE", "MAINTENANCE_ACTIVE"))
+        self.edit("room", "S101", building_id="arts")
+        self.assertEqual(self.room("S101")["live_state"], "MAINTENANCE_ACTIVE")
+
+    def test_the_grid_builder_needs_a_building(self) -> None:
+        for table in (self.store.spaces, self.store.buildings):
+            for key in [k for k, v in table.items() if v["tenant_id"] == COLLEGE]:
+                del table[key]
+        self.refused(self.post("/api/v1/grid-builder/spaces", self.manager, code="N-1", name="N"), 400, "building")
+
+
+class TestWhereARoomIs(BuildingCase):
+    def test_without_positions_only_building_and_floor(self) -> None:
+        self.unit("A201", floor_number=2)
+        self.unit("A202", floor_number=2)
+        nav = self.directions(next(s["space_id"] for s in self.state()["spaces"] if s["code"] == "A202"))
+        self.assertEqual((nav["corridor_side"], nav["door_order"]), (None, None))
+        self.assertEqual(nav["step_by_step"], "A202 is in Arts Block, Floor 2.")
+
+    def test_with_a_drawn_plan_side_and_order_are_per_floor_and_the_same_everywhere(self) -> None:
+        def room(code: str, x: int, y: int, floor: int = 1) -> dict:
+            return {"code": code, "name": code, "capacity": 30, "floor_number": floor, "rect": {"x": x, "y": y, "w": 100, "h": 100}}
+
+        plan = {"building": {"name": "New Wing", "floors_count": 2}, "rooms": [
+            room("N-1", 20, 20), room("N-2", 200, 20), room("N-3", 20, 300), room("N-4", 20, 20, 2), room("N-5", 200, 300, 2)]}
+        res = self.post(f"/api/v1/spatial/{COLLEGE}/publish", self.admin, layout=plan)
+        self.assertEqual(res.status_code, 200, res.text)
+        building_id = res.json()["building"]["building_id"]
+        listed = self.call("GET", f"/api/v1/buildings/{building_id}/wayfinding", self.student, tenant_id=COLLEGE).json()["corridor_rooms"]
+        self.assertEqual([(r["code"], r["corridor_side"], r["door_order"]) for r in listed],
+                         [("N-1", "LEFT", 1), ("N-2", "LEFT", 2), ("N-3", "RIGHT", 1), ("N-4", "LEFT", 1), ("N-5", "RIGHT", 1)])
+        for r in listed:
+            nav = self.directions(r["space_id"])
+            self.assertEqual((nav["corridor_side"], nav["door_order"], nav["step_by_step"]), (r["corridor_side"], r["door_order"], r["step_by_step"]))
+            self.assertNotRegex(nav["step_by_step"], r"\d+ ?m\b")
+        self.assertEqual(listed[1]["step_by_step"], "N-2 is in New Wing, Floor 1. It is door 2 on the left of the corridor.")
+        self.unit("N-9", building_id)
+        first = self.directions(listed[0]["space_id"])
+        self.assertIsNone(first["door_order"])
+
+    def test_a_known_entrance_is_named(self) -> None:
+        self.edit("building", "arts", entrance_landmark="Clock tower")
+        self.assertEqual(self.directions("A101")["step_by_step"], "A101 is in Arts Block, Floor 1. Entrance: Clock tower.")

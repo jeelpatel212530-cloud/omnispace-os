@@ -34,6 +34,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from backend.core import (
     HARD_EXCLUDED_SPACE_TYPES,
+    MAX_CAPACITY,
     OPEN_TICKET_STATES,
     OmniSpaceStore,
     PermissionDeniedError,
@@ -42,6 +43,7 @@ from backend.core import (
     ZeroPIIViolationError,
     campus_timezone,
     campus_when,
+    check_capacity,
     class_title,
     iso_now,
     parse_campus_time,
@@ -59,7 +61,6 @@ STATUTORY_EMERGENCY_DISCLAIMER = (
 )
 
 VALID_OPERATIONAL_MODES = ("BASELINE_ONLY", "SHADOW_RECOMMEND", "ACTIVE_RELEASE")
-MAX_CAPACITY = 5000
 ZONE_STATES = ("ACTIVE", "MAINTENANCE_CLOSED")
 
 
@@ -329,10 +330,13 @@ class GridBuilderNormalizer:
     ) -> Dict[str, Any]:
         self.rbac.check(role, "write_spaces")
         self.store._assert_tenant(tenant_id)
-        # Pick first building/floor/zone in tenant
-        bldg = next(b for b in self.store.buildings.values() if b["tenant_id"] == tenant_id)
-        flr = next(f for f in self.store.floors.values() if f["tenant_id"] == tenant_id)
-        zone = next(z for z in self.store.zones.values() if z["tenant_id"] == tenant_id)
+        # The first building of the institution, and its first floor and wing
+        bldg = next((b for b in self.store.buildings.values() if b["tenant_id"] == tenant_id), None)
+        flr = next((f for f in self.store.floors.values() if bldg and f["building_id"] == bldg["building_id"]), None)
+        zone = next((z for z in self.store.zones.values() if flr and z["floor_id"] == flr["floor_id"]), None)
+        if not (bldg and flr and zone):
+            raise ValueError("Add a building first.")
+        check_capacity(int(capacity))
 
         existing_spaces = [s for s in self.store.spaces.values() if s["tenant_id"] == tenant_id]
         final_rect, spacing_check = compute_clear_spaced_rect(
@@ -343,7 +347,10 @@ class GridBuilderNormalizer:
         from backend.svg_sanitizer import sanitize_room_label, sanitize_svg_path_d
 
         clean_code = sanitize_room_label(code, max_len=32).upper()
-        clean_name = sanitize_room_label(name, max_len=120)
+        clean_name = sanitize_room_label(name, max_len=120) or clean_code
+        if not clean_code:
+            raise ValueError("Give the room a code.")
+        self.store.check_room_code_is_free(tenant_id, clean_code)
         space_id = f"sp-{uuid.uuid4().hex[:6]}"
         svg_path_id = f"svg-{re.sub(r'[^a-z0-9_-]+', '-', clean_code.lower()).strip('-')}"
         normalized_svg_path = sanitize_svg_path_d(normalize_svg_rect(final_rect, all_rects))
