@@ -20,6 +20,11 @@ class TestPart1FrontendFixes(unittest.TestCase):
         self.assertIn("w.sla_due_at", app_js, "Work order cards must display sla_due_at")
         self.assertIn("w.sla_status", app_js, "Work order cards must display sla_status")
 
+    def test_sse_stops_reconnecting_when_sign_in_gate_is_active(self) -> None:
+        v_js = (ROOT / "frontend" / "vertical_and_upgrades.js").read_text(encoding="utf-8")
+        self.assertIn("isSignedOutGateActive", v_js, "SSE controller must check sign-in gate before connecting/reconnecting")
+        self.assertIn("signInNotice", v_js, "SSE controller must inspect signInNotice visibility")
+
 
 if __name__ == "__main__":
     unittest.main()

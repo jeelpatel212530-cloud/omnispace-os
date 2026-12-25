@@ -238,8 +238,14 @@
       // ignore malformed storage value
     }
   });
+  function isSignedOutGateActive() {
+    const notice = $("signInNotice");
+    return Boolean(notice && !notice.classList.contains("hidden"));
+  }
+
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible") {
+      if (isSignedOutGateActive()) return;
       scheduleLiveRefresh(true);
       if (!sseSource || sseSource.readyState === EventSource.CLOSED) {
         connectTenantSSE(currentTenant());
@@ -248,6 +254,13 @@
   });
 
   function connectTenantSSE(tenantId) {
+    if (isSignedOutGateActive()) {
+      if (sseSource) {
+        sseSource.close();
+        sseSource = null;
+      }
+      return;
+    }
     if (sseSource && sseTenant === tenantId && sseSource.readyState !== EventSource.CLOSED) {
       return;
     }
@@ -321,7 +334,14 @@
 
       sseSource.onerror = () => {
         if (sseSource) sseSource.close();
-        if (document.body.classList.contains("institution-closed")) return;
+        sseSource = null;
+        if (isSignedOutGateActive() || document.body.classList.contains("institution-closed")) {
+          if (badge && isSignedOutGateActive()) {
+            badge.textContent = "Live SSE: Sign in required";
+            badge.className = "badge WARNING";
+          }
+          return;
+        }
         // The feed may have ended because the institution took back access; this shows the right screen.
         if (window.platformAccess?.isPlatform()) window.refreshOmniSpaceState?.();
         if (badge) {
@@ -331,7 +351,7 @@
         const delay = sseRetryMs;
         sseRetryMs = Math.min(sseRetryMs * 2, 30000);
         setTimeout(() => {
-          if (currentTenant() === tenantId) connectTenantSSE(tenantId);
+          if (!isSignedOutGateActive() && currentTenant() === tenantId) connectTenantSSE(tenantId);
         }, delay);
       };
     } catch {
@@ -421,6 +441,7 @@
   }
 
   async function refreshAllVerticalOps() {
+    if (isSignedOutGateActive()) return;
     await loadVerticalProfile();
     connectTenantSSE(currentTenant());
     try {
