@@ -472,7 +472,7 @@ class PersistenceManager:
     def usual_day(self, tenant_id: str, since_day: str) -> List[Tuple[Any, ...]]:
         with self._of(tenant_id) as db:
             rows = db.execute(occupancy.USUAL_DAY, (tenant_id, since_day)).fetchall()
-        return [(space_id, hour, days, empty, float(devices)) for space_id, hour, days, empty, devices in rows]
+        return [(space_id, hour, days, empty, round(float(devices), 2)) for space_id, hour, days, empty, devices in rows]
 
     # ------------------------------------------------------------------
     # Accounts, tokens and leases: tables of their own, always read from the database

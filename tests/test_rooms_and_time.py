@@ -119,11 +119,15 @@ class TestUnusedRooms(RoomCase):
         self.assertEqual(self.live("S101"), "GHOST_CANDIDATE")
 
     def test_a_missed_class_is_logged_once(self) -> None:
+        def logged() -> int:
+            with main_mod.persistence._of(COLLEGE) as db:
+                return db.execute("SELECT COUNT(*) FROM omnispace_logs WHERE tenant_id = ? AND collection = 'occupancy_logs'", (COLLEGE,)).fetchone()[0]
+
         self.add_class("A101", -30, 30)
+        before = logged()
         for _ in range(3):
             self.assertEqual(len(self.check_unused()), 1)
-        logged = [log for log in self.store.occupancy_logs if log["tenant_id"] == COLLEGE]
-        self.assertEqual(len(logged), 1)
+        self.assertEqual(logged() - before, 1)
 
     def test_a_building_that_only_measures_shows_no_flags(self) -> None:
         self.store.buildings["arts"]["operational_mode"] = "BASELINE_ONLY"

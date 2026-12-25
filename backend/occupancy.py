@@ -58,4 +58,4 @@ def usual_day(rows: Iterable[Tuple[Any, ...]]) -> List[Tuple[Any, ...]]:
             found = usual.setdefault((space_id, hour), [0, 0, 0.0])
             for n, add in enumerate((1, booked_empty == booked, booked_devices / booked)):
                 found[n] += add
-    return [(*key, days, empty, devices / days) for key, (days, empty, devices) in sorted(usual.items())]
+    return [(*key, days, empty, round(devices / days, 2)) for key, (days, empty, devices) in sorted(usual.items())]
