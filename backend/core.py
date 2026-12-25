@@ -187,6 +187,23 @@ def parse_iso(value: Any) -> datetime:
     return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
 
 
+def parse_campus_time(value: Any, org: Optional[Dict[str, Any]] = None) -> datetime:
+    """Read a time a person or a file gave: without a zone it means campus time. Returned in UTC."""
+    try:
+        dt = datetime.fromisoformat(str(value).strip().replace("Z", "+00:00"))
+    except ValueError:
+        raise ValueError(f"'{value}' is not a date and time. Write it like 2027-01-05T09:00.") from None
+    return (dt if dt.tzinfo else dt.replace(tzinfo=campus_timezone(org))).astimezone(timezone.utc)
+
+
+def campus_when(start: Any, end: Any, org: Optional[Dict[str, Any]] = None) -> str:
+    """A time span in words, in campus time: 'Tue 5 Jan, 09:00 to 10:30'."""
+    zone = campus_timezone(org)
+    first, last = parse_iso(start).astimezone(zone), parse_iso(end).astimezone(zone)
+    until = f"{last:%H:%M}" if last.date() == first.date() else f"{last:%a} {last.day} {last:%b}, {last:%H:%M}"
+    return f"{first:%a} {first.day} {first:%b}, {first:%H:%M} to {until}"
+
+
 def class_title(ev: Dict[str, Any]) -> str:
     return str(ev.get("title") or ev.get("course_or_dept_code") or "Booked")
 

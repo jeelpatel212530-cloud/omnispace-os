@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel
 
-from backend.core import PermissionDeniedError
+from backend.core import PermissionDeniedError, class_title
 from backend.deps import (
     asset_wo_engine,
     bms_engine,
@@ -35,6 +35,7 @@ from backend.deps import (
     ORG_ADMIN_ROLES,
     OPS_ROLES,
     PLATFORM_ROLES,
+    STAFF_ROLES,
     _authorize,
     _current_session,
     _handle_err,
@@ -90,9 +91,12 @@ class ScheduleBookReq(BaseModel):
     min_capacity: int
     priority_weight: int = 50
     buffer_mins: int = 10
-    require_projector: bool = True
+    require_projector: bool = False
     require_exam_grade: bool = False
     preferred_space_id: Optional[str] = None
+    start_time: Optional[str] = None
+    end_time: Optional[str] = None
+    title: Optional[str] = None
 
 
 class BuildingModeReq(BaseModel):
@@ -474,6 +478,15 @@ class VerticalProfileUpdateReq(BaseModel):
 # ------------------------------------------------------------------
 # Unified State Snapshot & Phase 1-6 Space / Ops Endpoints
 # ------------------------------------------------------------------
+def _classes_for(tenant_id: str, viewer_role: str) -> List[Dict[str, Any]]:
+    """The timetable. Students do not see the email address of whoever made a booking."""
+    classes = store.list_by_tenant(store.schedules, tenant_id)
+    for ev in classes:
+        ev["title"] = class_title(ev)
+        ev["created_by"] = ev.get("created_by") if viewer_role in STAFF_ROLES else None
+    return classes
+
+
 @router.get("/api/v1/state")
 def get_state(tenant_id: str = Query("horizon-univ"), request: Request = None) -> Dict[str, Any]:  # type: ignore[assignment]
     try:
@@ -495,7 +508,7 @@ def get_state(tenant_id: str = Query("horizon-univ"), request: Request = None) -
             "floors": store.list_by_tenant(store.floors, tenant_id),
             "zones": store.list_by_tenant(store.zones, tenant_id),
             "spaces": store.get_enriched_spaces(tenant_id),
-            "schedules": store.list_by_tenant(store.schedules, tenant_id),
+            "schedules": _classes_for(tenant_id, viewer_role),
             "assets": store.list_by_tenant(store.assets, tenant_id),
             "work_orders": store.list_by_tenant(store.work_orders, tenant_id),
             "predictive_alerts": [a for a in store.predictive_alerts if a["tenant_id"] == tenant_id],
@@ -575,7 +588,33 @@ def book_schedule(req: ScheduleBookReq, request: Request) -> Dict[str, Any]:
             tenant_id, role, req.course_code, req.min_capacity,
             req.priority_weight, req.buffer_mins, req.require_projector,
             req.require_exam_grade, req.preferred_space_id,
+            start_time=req.start_time, end_time=req.end_time, title=req.title, created_by=_session_email(request),
         )
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@router.get("/api/v1/scheduler/free-rooms")
+def find_free_rooms(
+    request: Request,
+    tenant_id: str = Query(...),
+    start_time: Optional[str] = Query(None),
+    end_time: Optional[str] = Query(None),
+    min_capacity: int = Query(1),
+    building_id: Optional[str] = Query(None),
+) -> Dict[str, Any]:
+    try:
+        _authorize(request, tenant_id)
+        return {"rooms": scheduler_engine.free_rooms(tenant_id, start_time, end_time, min_capacity, building_id)}
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@router.delete("/api/v1/scheduler/events/{event_id}")
+def cancel_booking(event_id: str, request: Request, tenant_id: str = Query(...)) -> Dict[str, Any]:
+    try:
+        _, role = _authorize(request, tenant_id)
+        return scheduler_engine.cancel(tenant_id, role, event_id, _session_email(request))
     except Exception as exc:
         _handle_err(exc)
 

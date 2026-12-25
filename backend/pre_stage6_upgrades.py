@@ -1058,16 +1058,6 @@ class KioskActionEngine:
             raise TenantIsolationError(f"Space '{space_id}' not found in tenant '{tenant_id}'.")
 
         vprofile = self.vertical_engine.get_vertical_profile(tenant_id)
-        room_schedules = sorted(
-            [
-                sc for sc in self.store.schedules.values()
-                if sc.get("tenant_id") == tenant_id and sc.get("space_id") == space_id and sc.get("status") == "ACTIVE"
-            ],
-            key=lambda x: x.get("start_time", ""),
-        )
-        now = utc_now()
-        current = next((s for s in room_schedules if parse_iso(s["start_time"]) <= now < parse_iso(s["end_time"])), None)
-        upcoming = next((s for s in room_schedules if parse_iso(s["start_time"]) > now), None)
         open_wos = [
             {
                 "ticket_id": w["ticket_id"],
@@ -1088,14 +1078,18 @@ class KioskActionEngine:
             "vertical_display_name": bp.get("display_name", vprofile["vertical_id"]),
             "terminology": bp.get("terminology", {}),
             "space": sp,
-            "current_booking": current,
-            "next_booking": upcoming,
+            "current_booking": self._booking(sp["now"]),
+            "next_booking": self._booking(sp["next"]),
             "timezone": campus_timezone_name(self.store.organizations.get(tenant_id)),
             "open_work_orders": open_wos,
             "qr_token": qr_info["rotating_qr_token"],
             "stream_url": f"/api/v1/stream/{tenant_id}",
             "timestamp": iso_now(),
         }
+
+    def _booking(self, summary: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+        """The whole class for the tablet, without the email address of whoever booked it."""
+        return {k: v for k, v in self.store.schedules[summary["event_id"]].items() if k != "created_by"} if summary else None
 
     def _is_outdated_tap(self, space_id: str, client_timestamp: Optional[str]) -> bool:
         """True for an offline tap that synced late, once newer information about the room exists."""
