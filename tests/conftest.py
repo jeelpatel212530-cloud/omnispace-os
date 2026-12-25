@@ -1,6 +1,12 @@
-"""Keep test data away from real data, and start every test with no accounts."""
+"""
+Keep test data away from real data, and start every test with no accounts.
+
+The app under test uses a temporary SQLite file, or with TEST_DATABASE_URL a new database on that
+PostgreSQL server, which is removed again. The database named in TEST_DATABASE_URL is not touched.
+"""
 
 import os
+import secrets
 import tempfile
 
 import pytest
@@ -8,6 +14,27 @@ import pytest
 os.environ.setdefault("OMNISPACE_TESTING", "true")
 if not os.environ.get("OMNISPACE_SQLITE_PATH"):
     os.environ["OMNISPACE_SQLITE_PATH"] = os.path.join(tempfile.mkdtemp(prefix="omnispace-tests-"), "test.db")
+
+SERVER = os.environ.get("TEST_DATABASE_URL", "")
+APP_DATABASE = f"st_app_{secrets.token_hex(5)}"
+
+
+def on_server(statement: str) -> None:
+    import psycopg
+
+    with psycopg.connect(SERVER, autocommit=True) as conn:
+        conn.execute(statement)
+
+
+os.environ["DATABASE_URL"] = ""  # never the developer's own
+if SERVER:
+    on_server(f"CREATE DATABASE {APP_DATABASE}")
+    os.environ["DATABASE_URL"] = f"{SERVER.rpartition('/')[0]}/{APP_DATABASE}"
+
+
+def pytest_unconfigure() -> None:
+    if SERVER:
+        on_server(f"DROP DATABASE IF EXISTS {APP_DATABASE} WITH (FORCE)")
 
 
 @pytest.fixture(autouse=True)
