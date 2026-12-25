@@ -688,6 +688,33 @@ class VoiceRecognitionEngine:
                     return cand
         return None
 
+    @staticmethod
+    def _clean_named_action_target(raw_target: Optional[str]) -> Optional[str]:
+        """Strip context phrases ('this room', 'here', etc.) and stopwords so unknown room names mixed with context are detected."""
+        if not raw_target:
+            return None
+        s = str(raw_target).strip().lower()
+        s = re.sub(
+            r"\b(?:(?:or|and)\s+)?(?:this\s+room|this\s+space|selected\s+room|current\s+room|the\s+room|here|there|now|today|early|please)\b",
+            " ",
+            s,
+        )
+        s = re.sub(r"[?.!,;:]+", " ", s)
+        s = re.sub(r"\s+", " ", s).strip()
+        for _ in range(3):
+            next_s = re.sub(r"^(?:the|a|an|in|at|for|to|of|or|and)\b\s*", "", s)
+            next_s = re.sub(r"\s*\b(?:or|and|in|at|for|to|of)$", "", next_s).strip()
+            if next_s == s:
+                break
+            s = next_s
+        if not s or s in (
+            "early", "now", "please", "it", "this", "here", "today", "projector", "ac",
+            "hall", "space", "lab", "room", "all", "maintenance", "repair", "cleaning",
+            "use", "class", "me", "my", "our", "av", "a/v", "tech", "tech team", "work", "work order",
+        ):
+            return None
+        return s
+
     def _detect_ui_navigation(self, ql: str) -> Optional[Dict[str, Any]]:
         # Direct 3D twin command even if leading verb was clipped or 'twin' was misheard by STT
         if (
@@ -1110,12 +1137,14 @@ class VoiceRecognitionEngine:
                 competing_conflict = len(competing_by_id) > 1
 
                 target = None if (competing_conflict or multi_num_in_ql) else self._find_mentioned_space(tenant_id, ql, strict=True)
-                named_target = self._extract_named_target(
-                    ql,
-                    (
-                        r"(?:check[\s-]*in(?:\s+(?:to|at|for|in))?|check\s+into|checking\s+in(?:\s+(?:to|at|for))?|claim(?:\s+room)?|occupy)\s+(.+)",
-                        r"^([a-z]{1,4}[-\s]*\d{2,4})\b",
-                    ),
+                named_target = self._clean_named_action_target(
+                    self._extract_named_target(
+                        ql,
+                        (
+                            r"(?:check[\s-]*in(?:\s+(?:to|at|for|in))?|check\s+into|checking\s+in(?:\s+(?:to|at|for))?|claim(?:\s+room)?|occupy)\s+(.+)",
+                            r"^([a-z]{1,4}[-\s]*\d{2,4})\b",
+                        ),
+                    )
                 )
                 explicit_code_target = bool(
                     self._extract_explicit_room_code_tokens(norm_ql)
@@ -1216,19 +1245,27 @@ class VoiceRecognitionEngine:
                     explicit_code_target = bool(
                         re.search(r"\b(?:[a-z]{1,4}[-\s]*\d{2,4}|(?:room|hall|lab|space|auditorium|building)\s+(?!here\b|now\b|early\b|please\b|for\b|with\b|today\b|and\b|or\b|to\b|in\b|at\b|is\b|that\b|which\b|it\b|the\b|of\b)[a-z0-9-]{2,20})\b", norm_ql)
                     )
-                    named_action_target = self._extract_named_target(
-                        ql,
-                        (
-                            r"\b(?:release|prep(?:are)?)\s+(?:the\s+)?([a-z0-9][a-z0-9\s-]{1,24})\b",
-                            r"\b(?:in|for|at)\s+(?:the\s+)?([a-z0-9][a-z0-9\s-]{1,24})\b",
-                        ),
+                    named_action_target = self._clean_named_action_target(
+                        self._extract_named_target(
+                            ql,
+                            (
+                                r"\b(?:release|prep(?:are)?)\s+(?:the\s+)?([a-z0-9][a-z0-9\s-]{1,36})\b",
+                                r"\b(?:in|for|at)\s+(?:the\s+)?([a-z0-9][a-z0-9\s-]{1,36})\b",
+                            ),
+                        )
                     )
-                    if named_action_target in ("early", "now", "please", "it", "this", "here", "today", "projector", "ac", "hall", "space", "lab", "all", "this room", "this space", "current room", "the room", "room", "maintenance", "repair", "cleaning", "use", "class"):
-                        named_action_target = None
+                    prep_named_target = self._clean_named_action_target(
+                        self._extract_named_target(
+                            ql,
+                            (r"\b(?:prep(?:are)?)\s+(?:the\s+)?([a-z0-9][a-z0-9\s-]{1,36})\b",),
+                        )
+                    )
                     is_find_and_prep = bool(re.search(r"\bfind\b.*\b(?:seminar|hall|room|lab|space)\b", ql)) and is_prep_or_wo
-                    # An explicit unknown room code (e.g. 'ZZ-999 or this room', 'ZZ-999 here') MUST NEVER fall back to space_id_context
+                    # An explicit unknown room code or name (even mixed with 'or this room' / 'here') MUST NEVER fall back to space_id_context
                     explicit_unmatched_target = not target_sp and (
-                        explicit_code_target or (not explicit_current_room and not is_find_and_prep and bool(named_action_target))
+                        explicit_code_target
+                        or (not is_find_and_prep and bool(named_action_target))
+                        or (is_find_and_prep and bool(prep_named_target))
                     )
                     if not target_sp and not competing_conflict and not multi_num_in_ql and not explicit_unmatched_target and not is_find_and_prep and space_id_context and (source == "VOICE_KIOSK" or explicit_current_room):
                         ctx_sp = self.store.spaces.get(space_id_context)

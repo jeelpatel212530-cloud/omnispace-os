@@ -1262,13 +1262,31 @@ class AICopilotAgent:
             if any(w in ql for w in ("assign", "prep", "tech team", "work order")):
                 try:
                     self.rbac.check_copilot_tool(role, "create_work_order")
-                    if matches:
+                    explicit_spaces: List[Dict[str, Any]] = []
+                    seen_explicit_ids = set()
+                    for sp in self.store.spaces.values():
+                        if sp["tenant_id"] != tenant_id:
+                            continue
+                        code = sp["code"].lower()
+                        matched = any(
+                            re.search(rf"\b{re.escape(variant)}\b", ql)
+                            for variant in (code, code.replace("-", " "), code.replace("-", ""))
+                        ) or bool(re.search(rf"\b{re.escape(sp['name'].lower())}\b", ql))
+                        if matched and sp["space_id"] not in seen_explicit_ids:
+                            seen_explicit_ids.add(sp["space_id"])
+                            explicit_spaces.append(sp)
+                    wo_space_id = (
+                        explicit_spaces[0]["space_id"]
+                        if len(explicit_spaces) == 1
+                        else (matches[0]["space_id"] if matches else None)
+                    )
+                    if wo_space_id:
                         wo = self.assets_wo.create_work_order(
-                            tenant_id, role, matches[0]["space_id"], f"A/V & seminar prep requested via AI Co-Pilot: {q}", source="AI_COPILOT"
+                            tenant_id, role, wo_space_id, f"A/V & seminar prep requested via AI Co-Pilot: {q}", source="AI_COPILOT"
                         )
                         tool_traces.append({
                             "tool": "create_work_order",
-                            "args": {"space_id": matches[0]["space_id"], "assigned_role": wo["assigned_role"]},
+                            "args": {"space_id": wo_space_id, "assigned_role": wo["assigned_role"]},
                             "rbac_status": "ALLOWED",
                             "ticket_id": wo["ticket_id"],
                         })

@@ -823,12 +823,64 @@
     return tags;
   }
 
-  function extractExplicitRoomCodes(txt) {
-    const norm = String(txt || "")
+  function normalizeSpokenRoomTokens(txt) {
+    let s = String(txt || "")
       .toLowerCase()
-      .replace(/\b([a-z])\s*\.\s*([a-z])\s*\.?\s*(\d{2,4})\b/g, "$1$2$3")
-      .replace(/\b(l|s)\s+(h)\s*[-\s]*(\d{2,4})\b/g, "$1$2$3")
-      .replace(/\b(lh|sh|lab|wet|srv|wh|cr|ap|zz|ls)[\s-]+(\d{2,4})\b/g, "$1$2");
+      .replace(/['’‘ʼ`′]/g, "'");
+    // Collapse dotted/spaced single-letter room prefixes (e.g. "s.h.", "s h", "l h")
+    s = s.replace(/\b([a-z])\s*\.\s*([a-z])\s*\.?(?=\s|\d|$)/g, "$1$2");
+    s = s.replace(/\b(?:l|el|ell)\s+h\b/g, "lh");
+    s = s.replace(/\b(?:s|es)\s+h\b/g, "sh");
+    s = s.replace(/\bw\s+h\b/g, "wh");
+    s = s.replace(/\bc\s+r\b/g, "cr");
+    s = s.replace(/\bl\s+a\s+b\b/g, "lab");
+    // Convert spoken hundreds (e.g. "two hundred and one" -> "201", "two hundred four" -> "204")
+    const hOnes = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9 };
+    const hTeens = { ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19 };
+    const hTens = { twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90 };
+    s = s.replace(
+      /\b(one|two|three|four|five|six|seven|eight|nine)\s+hundred(?:(?:\s+and)?\s+(?:(ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen)|(twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[\s-]+(one|two|three|four|five|six|seven|eight|nine))?|(one|two|three|four|five|six|seven|eight|nine)))?\b/g,
+      (_, h, teen, ten, tenOne, one) => {
+        let base = hOnes[h] * 100;
+        if (teen) base += hTeens[teen];
+        else if (ten) base += hTens[ten] + (tenOne ? hOnes[tenOne] : 0);
+        else if (one) base += hOnes[one];
+        return String(base);
+      }
+    );
+    // Convert spoken 3-digit triples (e.g. "two oh one" -> "201", "two zero four" -> "204")
+    const dWords = {
+      zero: "0", oh: "0", o: "0",
+      one: "1", won: "1",
+      two: "2", to: "2", too: "2",
+      three: "3", four: "4", for: "4",
+      five: "5", six: "6", seven: "7", eight: "8", nine: "9",
+    };
+    s = s.replace(
+      /\b(zero|oh|o|one|won|two|to|too|three|four|for|five|six|seven|eight|nine)\s+(zero|oh|o|one|won|two|to|too|three|four|for|five|six|seven|eight|nine)\s+(zero|oh|o|one|won|two|to|too|three|four|for|five|six|seven|eight|nine)\b/g,
+      (_, a, b, c) => dWords[a] + dWords[b] + dWords[c]
+    );
+    // Collapse spaced 3-digit room numbers after a prefix/preposition (e.g. "lh 2 0 4" -> "lh 204")
+    s = s.replace(
+      /\b(lh|sh|lab|wet|srv|wh|cr|ap|room|hall|to|into|for|at|in|number|no)\s+([1-9])\s+(\d)\s+(\d)\b/g,
+      "$1 $2$3$4"
+    );
+    // Map spoken room-type phrases to canonical room-code prefixes (e.g. "seminar hall 201" -> "sh201")
+    s = s.replace(/\bseminar\s+hall(?:\s+(?:room|number|no\.?|#))?\s+(\d{2,4})\b/g, "sh$1");
+    s = s.replace(/\blecture\s+hall(?:\s+(?:room|number|no\.?|#))?\s+(\d{2,4})\b/g, "lh$1");
+    s = s.replace(/\bwet\s+lab(?:\s+(?:room|number|no\.?|#))?\s+(\d{2,4})\b/g, "wet$1");
+    s = s.replace(/\bserver\s+room(?:\s+(?:room|number|no\.?|#))?\s+(\d{2,4})\b/g, "srv$1");
+    s = s.replace(/\bclassroom(?:\s+(?:room|number|no\.?|#))?\s+(\d{2,4})\b/g, "cr$1");
+    s = s.replace(/\blab(?:oratory)?(?:\s+(?:room|number|no\.?|#))?\s+(\d{2,4})\b/g, "lab$1");
+    // Collapse prefix + digits (e.g. "sh-201" / "sh 201" -> "sh201")
+    s = s.replace(/\b(lh|sh|lab|wet|srv|wh|cr|ap|zz|ls)[\s-]+(\d{2,4})\b/g, "$1$2");
+    // Normalize "room number 201" / "room no. 201" -> "room 201"
+    s = s.replace(/\broom\s+(?:number|no\.?|#)\s+(\d{2,4})\b/g, "room $1");
+    return s;
+  }
+
+  function extractExplicitRoomCodes(txt) {
+    const norm = normalizeSpokenRoomTokens(txt);
     const codes = new Set();
     const rx = /\b([a-z]{2,4})(\d{2,4})\b/g;
     let m;
@@ -836,6 +888,42 @@
       codes.add(m[1] + m[2]);
     }
     return codes;
+  }
+
+  function extractSemanticMutationSig(txt) {
+    const norm = normalizeSpokenRoomTokens(txt);
+    const tags = getMutatingActionTags(norm);
+    if (norm.includes("checkin")) tags.add("check_in");
+    if (norm.includes("workorder")) tags.add("maintenance");
+    if (norm.includes("noshow")) tags.add("ghost_scan");
+    const codes = new Set();
+    const nums = new Set();
+    let m;
+    const codeRx = /\b([a-z]{2,4})(\d{2,4})\b/g;
+    while ((m = codeRx.exec(norm)) !== null) {
+      codes.add(m[1] + m[2]);
+      if (m[2].length === 3) nums.add(m[2]);
+    }
+    const numRx = /\b(\d{3})\b/g;
+    while ((m = numRx.exec(norm)) !== null) {
+      nums.add(m[1]);
+    }
+    return { tags, codes, nums };
+  }
+
+  function semanticSignaturesOverlap(textA, textB) {
+    const sigA = extractSemanticMutationSig(textA);
+    const sigB = extractSemanticMutationSig(textB);
+    if (sigA.tags.size === 0 || sigB.tags.size === 0) return false;
+    const sharedTag = Array.from(sigA.tags).some((t) => sigB.tags.has(t));
+    if (!sharedTag) return false;
+    if (sigA.codes.size > 0 && sigB.codes.size > 0) {
+      return Array.from(sigA.codes).some((c) => sigB.codes.has(c));
+    }
+    if (sigA.nums.size > 0 && sigB.nums.size > 0) {
+      return Array.from(sigA.nums).some((n) => sigB.nums.has(n));
+    }
+    return false;
   }
 
   function isRevisedOrMultiActionMutation(phrase, alts) {
@@ -867,18 +955,13 @@
   }
 
   function normalizeUtteranceKey(text) {
-    return String(text || "")
-      .toLowerCase()
-      .replace(/['’‘ʼ`′]/g, "'")
+    return normalizeSpokenRoomTokens(text)
       .replace(/\bomni[\s-]+space\b/g, "omnispace")
-      .replace(/\b([a-z])\s*\.\s*([a-z])\s*\.?\s*(\d{2,4})\b/g, "$1$2$3")
-      .replace(/\b(l|s)\s+(h)\s*[-\s]*(\d{2,4})\b/g, "$1$2$3")
-      .replace(/\b(lh|sh|lab|wet|srv|wh|cr|ap|zz|ls)[\s-]+(\d{2,4})\b/g, "$1$2")
       .replace(/\b(?:checking\s+in(?:to|\s+to)?|check[\s-]+into|check[\s-]+in(?:\s+to)?)\b/g, "checkin")
       .replace(/\bwork[\s-]+orders?\b/g, "workorder")
       .replace(/\bno[\s-]+shows?\b/g, "noshow")
       .replace(/[^a-z0-9\s']/g, " ")
-      .replace(/\b(?:please|a|an|the|to|in|at|for)\b/g, " ")
+      .replace(/\b(?:please|a|an|the|to|in|at|for|and)\b/g, " ")
       .replace(/\s+/g, " ")
       .trim();
   }
@@ -906,6 +989,7 @@
     if (prevBody.length >= 6 && body.startsWith(prevBody)) return true;
     if (!hasWakeHint && body.length >= 6 && prevBody.endsWith(body)) return true;
     if (prevBody.length >= 6 && body.endsWith(prevBody)) return true;
+    if (semanticSignaturesOverlap(body, prevBody)) return true;
     return false;
   }
 
@@ -928,6 +1012,7 @@
     if (bodyA === bodyB) return true;
     if (bodyA.length >= 6 && (bodyB.startsWith(bodyA) || bodyB.endsWith(bodyA))) return true;
     if (bodyB.length >= 6 && (bodyA.startsWith(bodyB) || bodyA.endsWith(bodyB))) return true;
+    if (semanticSignaturesOverlap(bodyA, bodyB)) return true;
     return false;
   }
 
@@ -1030,11 +1115,15 @@
     return Boolean(pending);
   }
 
-  function schedulePendingMutation(phrase, alts, inFollowUp, now = Date.now()) {
+  function schedulePendingMutation(phrase, alts, inFollowUp, now = Date.now(), slotIndex = undefined) {
     const cleanPhrase = String(phrase || "").replace(/\s+/g, " ").trim();
     if (!cleanPhrase) return;
     const key = normalizeUtteranceKey(cleanPhrase);
     if (state.pendingMutation && keysOverlap(key, state.pendingMutation.key)) {
+      // Keep the existing pending timer (strictly 1 command) while adopting refined phrasing
+      state.pendingMutation.phrase = cleanPhrase;
+      state.pendingMutation.alts = Array.isArray(alts) ? alts.slice(0, 6) : state.pendingMutation.alts;
+      if (slotIndex !== undefined) state.pendingMutation.slotIndex = slotIndex;
       return;
     }
     if (state.pendingMutation) {
@@ -1051,6 +1140,7 @@
       key,
       inFollowUp: Boolean(inFollowUp),
       scheduledAt: now,
+      slotIndex,
     };
     state.pendingMutation = entry;
     state.pendingMutationTimer = setTimeout(() => {
@@ -1587,7 +1677,7 @@
       return combineSegments(parts);
     }
 
-    function commitUtterance(phrase, alts, isFinalCommit, wasSplitJoin = false) {
+    function commitUtterance(phrase, alts, isFinalCommit, wasSplitJoin = false, slotIndex = undefined) {
       const cleanPhrase = String(phrase || "").replace(/\s+/g, " ").trim();
       if (!cleanPhrase) return;
       const now = Date.now();
@@ -1638,7 +1728,7 @@
       }
       const allowMutations = Boolean(isFinalCommit && !wasSplitJoin);
       if (allowMutations && isMutatingText(cleanPhrase)) {
-        schedulePendingMutation(cleanPhrase, alts, inFollowUp, now);
+        schedulePendingMutation(cleanPhrase, alts, inFollowUp, now, slotIndex);
         return;
       }
       state.lastCommittedKey = key;
@@ -1705,7 +1795,15 @@
       }
       const inFollowUp = now < state.wakeFollowUpUntil;
 
-      // Prune stale interim slots if event.results shrank
+      // Prune stale interim slots (and cancel pending mutation) if event.results shrank
+      if (
+        state.pendingMutation &&
+        state.pendingMutation.slotIndex !== undefined &&
+        state.pendingMutation.slotIndex >= event.results.length
+      ) {
+        cancelPendingMutation(now, true);
+        suppressRecentMutatingInterims(now);
+      }
       for (const k of Array.from(interimSlots.keys())) {
         if (k >= event.results.length) {
           const oldSlot = interimSlots.get(k);
@@ -1776,6 +1874,13 @@
             suppressReplayKey(oldSlot.phrase, now);
           }
           interimSlots.delete(i);
+          if (
+            state.pendingMutation &&
+            (state.pendingMutation.slotIndex === undefined || state.pendingMutation.slotIndex === i)
+          ) {
+            cancelPendingMutation(now, true);
+            suppressRecentMutatingInterims(now);
+          }
           if (interimSlots.size === 0 && !splitWakePrefix) clearInterimTimer();
           continue;
         }
@@ -1865,7 +1970,7 @@
             } else {
               suppressBufferedMutatingSlots(now, bestPhrase);
               clearBufferedUtterance();
-              commitUtterance(bestPhrase, alts, true);
+              commitUtterance(bestPhrase, alts, true, false, i);
             }
           }
         } else {

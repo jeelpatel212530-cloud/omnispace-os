@@ -4130,14 +4130,14 @@ function mkRes(transcript, isFinal) {
 
         # --- Part A: Backend API flagged cases ---
         # 1. Expected operations that MUST create work orders (final_order, final_prep, order_ok, prep_ok, target_order, target_prep)
-        for transcript in [
-            "find seminar hall and assign tech team work order",
-            "find available seminar hall and prep it",
-            "find a seminar hall and assign a work order in SH-203",
-            "find a seminar hall and prep SH-203",
+        for transcript, expected_space_id in [
+            ("find seminar hall and assign tech team work order", None),
+            ("find available seminar hall and prep it", None),
+            ("find a seminar hall and assign a work order in SH-203", "sp-sh203"),
+            ("find a seminar hall and prep SH-203", "sp-sh203"),
         ]:
             main_mod.store.__init__()
-            wo0 = len(main_mod.store.work_orders)
+            wo_keys0 = set(main_mod.store.work_orders.keys())
             res = main_mod.voice_engine.execute_voice_command(
                 tenant_id="horizon-univ",
                 role="CENTRAL_ADMIN",
@@ -4150,7 +4150,15 @@ function mkRes(transcript, isFinal) {
             self.assertEqual(res.get("status"), "OK", f"Bad status for {transcript}: {res}")
             self.assertEqual(res.get("intent"), "COPILOT_DELEGATED", f"Wrong intent for {transcript}: {res}")
             self.assertIsNone(res.get("ui_action"), f"Unexpected UI action for {transcript}: {res}")
-            self.assertGreater(len(main_mod.store.work_orders), wo0, f"Expected work order missing for {transcript}: {res}")
+            new_wo_keys = set(main_mod.store.work_orders.keys()) - wo_keys0
+            self.assertEqual(len(new_wo_keys), 1, f"Expected 1 new work order for {transcript}: {res}")
+            if expected_space_id is not None:
+                new_wo = main_mod.store.work_orders[next(iter(new_wo_keys))]
+                self.assertEqual(
+                    new_wo["space_id"],
+                    expected_space_id,
+                    f"Wrong WO space_id for {transcript}: {new_wo}",
+                )
 
         # 2. Unrequested navigation cases (amb_prep, dont_show, not_way, split_scan) -> MUST have ui_action=None and 0 mutations
         for transcript in [
@@ -4395,6 +4403,338 @@ function mkRes(transcript, isFinal) {
         self.assertEqual(data["ptt_blank_late"], [])
         self.assertEqual(data["ptt_change_late"], [])
         self.assertEqual(data["ptt_revised_fault"], [])
+
+    def test_28_codex_8fc9f98_retest_regressions(self):
+        """Comprehensive regression coverage for all 5 primary failure patterns (48 trials) and the blank-slot stress case (3 trials) from OmniSpace-voice-retest-8fc9f98.pdf."""
+        import json
+        import shutil
+        import subprocess
+        from pathlib import Path
+
+        # --- Pattern 1: Explicit target prep/work-order destination (target_order, target_prep across all selected rooms) ---
+        for transcript in [
+            "find a seminar hall and prep SH-203",
+            "find a seminar hall and assign a work order in SH-203",
+        ]:
+            for ctx_room in (None, "sp-lh204", "sp-sh201", "sp-sh203"):
+                main_mod.store.__init__()
+                wo_keys0 = set(main_mod.store.work_orders.keys())
+                res = main_mod.voice_engine.execute_voice_command(
+                    tenant_id="horizon-univ",
+                    role="CENTRAL_ADMIN",
+                    transcript=transcript,
+                    source="VOICE_WEB",
+                    require_wake_word=False,
+                    space_id_context=ctx_room,
+                    allow_mutations=True,
+                )
+                self.assertEqual(res.get("status"), "OK")
+                self.assertEqual(res.get("intent"), "COPILOT_DELEGATED")
+                self.assertTrue(res.get("refresh_state"))
+                new_wo_keys = set(main_mod.store.work_orders.keys()) - wo_keys0
+                self.assertEqual(len(new_wo_keys), 1)
+                new_wo = main_mod.store.work_orders[next(iter(new_wo_keys))]
+                self.assertEqual(
+                    new_wo["space_id"],
+                    "sp-sh203",
+                    f"Expected sp-sh203 for {transcript!r} with ctx={ctx_room!r}, got {new_wo}",
+                )
+
+        # Explicit unknown room in find-and-prep must clarify instead of silently picking matches[0]
+        for bad_prep in [
+            "find a seminar hall and prep North Hall",
+            "find a seminar hall and prep ZZ-999",
+        ]:
+            main_mod.store.__init__()
+            wo0 = len(main_mod.store.work_orders)
+            res = main_mod.voice_engine.execute_voice_command(
+                tenant_id="horizon-univ",
+                role="CENTRAL_ADMIN",
+                transcript=bad_prep,
+                source="VOICE_WEB",
+                require_wake_word=False,
+                space_id_context="sp-sh201",
+                allow_mutations=True,
+            )
+            self.assertEqual(res.get("status"), "OK")
+            self.assertFalse(res.get("refresh_state"), f"Unknown prep target mutated: {bad_prep!r}")
+            self.assertEqual(len(main_mod.store.work_orders), wo0)
+
+        # --- Pattern 2: Unknown named room + 'this room' / 'here' (VOICE_WEB & VOICE_KIOSK) ---
+        for transcript in [
+            "report broken projector in North Hall or this room",
+            "release North Hall or this room",
+            "report broken projector in Alpha here",
+            "release Alpha here",
+        ]:
+            for source in ("VOICE_WEB", "VOICE_KIOSK"):
+                main_mod.store.__init__()
+                main_mod.store.space_live_state["sp-sh201"]["is_occupied"] = True
+                wo0 = len(main_mod.store.work_orders)
+                res = main_mod.voice_engine.execute_voice_command(
+                    tenant_id="horizon-univ",
+                    role="CENTRAL_ADMIN",
+                    transcript=transcript,
+                    source=source,
+                    require_wake_word=False,
+                    space_id_context="sp-sh201",
+                    allow_mutations=True,
+                )
+                self.assertEqual(res.get("status"), "OK")
+                self.assertFalse(res.get("refresh_state"), f"Ambiguous context mutated ({source}): {transcript!r}")
+                self.assertTrue(main_mod.store.space_live_state["sp-sh201"]["is_occupied"])
+                self.assertEqual(len(main_mod.store.work_orders), wo0)
+
+        # Positive controls: bare context commands without conflicting room names still work
+        for transcript, source in [
+            ("release this room", "VOICE_WEB"),
+            ("report broken projector here", "VOICE_KIOSK"),
+        ]:
+            main_mod.store.__init__()
+            main_mod.store.space_live_state["sp-sh201"]["is_occupied"] = True
+            res = main_mod.voice_engine.execute_voice_command(
+                tenant_id="horizon-univ",
+                role="CENTRAL_ADMIN",
+                transcript=transcript,
+                source=source,
+                require_wake_word=False,
+                space_id_context="sp-sh201",
+                allow_mutations=True,
+            )
+            self.assertEqual(res.get("status"), "OK")
+            self.assertTrue(res.get("refresh_state"), f"Valid bare context command failed ({source}): {transcript!r}")
+            self.assertFalse(main_mod.store.space_live_state["sp-sh201"]["is_occupied"])
+
+        # --- Patterns 3, 4, 5 & Blank-Slot Stress Case (Frontend JSC) ---
+        jsc_bin = shutil.which("jsc") or "/System/Library/Frameworks/JavaScriptCore.framework/Versions/A/Helpers/jsc"
+        if not Path(jsc_bin).exists():
+            self.skipTest("JavaScriptCore jsc not available")
+
+        va_js = (Path(__file__).resolve().parent.parent / "frontend" / "voice_assistant.js").read_text(encoding="utf-8")
+        js_script = (
+            "const vaSrc = " + json.dumps(va_js) + ";\n"
+            + r"""
+let nowMs = 3000000;
+class FakeDate { constructor() { this._t = nowMs; } static now() { return nowMs; } getTime() { return this._t; } }
+let timers = [];
+const recs = [];
+class FakeRec {
+  constructor() { this.lang = ""; this.continuous = false; this.interimResults = false; this.maxAlternatives = 1; recs.push(this); }
+  start() {}
+  stop() { this.stopped = true; }
+  abort() { this.aborted = true; }
+}
+function mkEl(id) {
+  return {
+    id, textContent: "", innerHTML: "", value: "", checked: false, dataset: {}, className: "",
+    classList: { _s: new Set(), add(c){this._s.add(c);}, remove(c){this._s.delete(c);}, toggle(c,f){ if(f) this._s.add(c); else this._s.delete(c); }, contains(c){return this._s.has(c);} },
+    listeners: {},
+    addEventListener(ev, fn) { this.listeners[ev] = fn; },
+    querySelectorAll() { return []; },
+    querySelector() { return null; },
+    appendChild() {},
+    setAttribute() {},
+    focus() {},
+  };
+}
+const els = {};
+const wakeBtn = mkEl("voiceWakeToggleBtn");
+const topBtn = mkEl("voiceTopbarBtn");
+const statusEl = mkEl("voiceTopbarStatus");
+els["voiceWakeToggleBtn"] = wakeBtn;
+els["voiceTopbarBtn"] = topBtn;
+els["voiceTopbarStatus"] = statusEl;
+let domCb = null;
+const doc = {
+  readyState: "loading",
+  addEventListener(ev, fn) { if (ev === "DOMContentLoaded") domCb = fn; },
+  getElementById(id) { if (!els[id]) els[id] = mkEl(id); return els[id]; },
+  querySelectorAll() { return []; },
+  querySelector() { return null; },
+  createElement(tag) { return mkEl(tag); },
+  body: { appendChild() {} },
+};
+const win = {
+  location: { hostname: "127.0.0.1", pathname: "/", origin: "" },
+  SpeechRecognition: FakeRec,
+  webkitSpeechRecognition: FakeRec,
+  speechSynthesis: { cancel() {}, speak() {}, getVoices() { return []; } },
+  AudioContext: null, webkitAudioContext: null,
+  showToast() {},
+};
+let submitted = [];
+function fakeFetch(url, opts) {
+  if (String(url).includes("/command")) {
+    submitted.push(JSON.parse(opts.body));
+    return Promise.resolve({ ok: true, json: () => Promise.resolve({ status: "OK", intent: "OK", response: "ok", spoken_response: "" }) });
+  }
+  return Promise.resolve({ ok: true, json: () => Promise.resolve({ enabled: true, wake_word: "Hey OmniSpace", tts_provider: "NONE" }) });
+}
+function fakeSetTimeout(cb, ms) { const id = timers.length + 1; timers.push({ id, cb, ms, due: nowMs + ms, cleared: false }); return id; }
+function fakeClearTimeout(id) { const t = timers.find(x => x.id === id); if (t) t.cleared = true; }
+function runDueTimers() {
+  let progressed = true;
+  while (progressed) {
+    progressed = false;
+    for (const t of timers) {
+      if (!t.cleared && t.due <= nowMs) { t.cleared = true; t.cb(); progressed = true; }
+    }
+  }
+}
+new Function("window","document","fetch","setTimeout","clearTimeout","Date","localStorage","sessionStorage", vaSrc)(
+  win, doc, fakeFetch, fakeSetTimeout, fakeClearTimeout, FakeDate, { getItem: () => null }, { getItem: () => null }
+);
+async function flush() { for (let i = 0; i < 10; i++) await Promise.resolve(); }
+function mkRes(transcript, isFinal) {
+  const arr = [{ transcript, confidence: 0.95 }];
+  arr.isFinal = isFinal;
+  return arr;
+}
+
+(async () => {
+  domCb(); await flush();
+  const out = {};
+
+  wakeBtn.listeners.click(); await flush();
+  let rec = recs[recs.length - 1];
+
+  // Pattern 3a: cancel_then_spelled (interim SH-201 -> cancel -> restart -> final 'S H two oh one.' at +663ms)
+  submitted = [];
+  rec.onresult({ resultIndex: 0, results: [mkRes("Hey OmniSpace, check in to SH-201", false)] });
+  nowMs += 150;
+  rec.onresult({ resultIndex: 0, results: [mkRes("cancel", true)] });
+  rec.onend();
+  nowMs += 350; runDueTimers(); await flush();
+  rec = recs[recs.length - 1];
+  nowMs += 163; // total +663ms
+  rec.onresult({ resultIndex: 0, results: [mkRes("Hey OmniSpace, check into S H two oh one.", true)] });
+  nowMs += 1500; runDueTimers(); await flush();
+  out.cancel_then_spelled = submitted.slice();
+
+  // Pattern 3b: after_flush_words (interim SH-201 -> flush -> 'what time is it' at 1393ms -> final 'S H two oh one.' at 1534ms)
+  nowMs += 4000; submitted = [];
+  rec.onresult({ resultIndex: 0, results: [mkRes("Hey OmniSpace, check in to SH-201", false)] });
+  nowMs += 1393; runDueTimers(); await flush();
+  rec.onresult({ resultIndex: 0, results: [mkRes("what time is it", false)] });
+  nowMs += 141; // 1534ms
+  rec.onresult({ resultIndex: 0, results: [mkRes("Hey OmniSpace, check into S H two oh one.", true)] });
+  nowMs += 1500; runDueTimers(); await flush();
+  out.after_flush_words = submitted.slice();
+
+  // Pattern 4a: Recording 09 rapid duplicate at +1324ms and +1755ms ('and LH 204' vs 'in LH 204')
+  for (const [label, gap] of [["rec09_1324", 1324], ["rec09_1755", 1755]]) {
+    nowMs += 5000; submitted = [];
+    rec.onresult({ resultIndex: 0, results: [mkRes("Hey, Omnispace, report Broken Projector and LH 204.", true)] });
+    nowMs += 1100; runDueTimers(); await flush();
+    nowMs += (gap - 1100);
+    rec.onresult({ resultIndex: 0, results: [mkRes("Hey, Omnispace, report Broken Projector in LH 204.", true)] });
+    nowMs += 1500; runDueTimers(); await flush();
+    out[label] = submitted.slice();
+  }
+
+  // Pattern 4b: replay09_words_1330 & replay09_words_1800 (SH-201 -> spoken 'S H two oh one')
+  for (const [label, gap] of [["replay09_words_1330", 1330], ["replay09_words_1800", 1800]]) {
+    nowMs += 5000; submitted = [];
+    rec.onresult({ resultIndex: 0, results: [mkRes("Hey OmniSpace, check in to SH-201", true)] });
+    nowMs += 1100; runDueTimers(); await flush();
+    nowMs += (gap - 1100);
+    rec.onresult({ resultIndex: 0, results: [mkRes("Hey OmniSpace, check into S H two oh one", true)] });
+    nowMs += 1500; runDueTimers(); await flush();
+    out[label] = submitted.slice();
+  }
+
+  // Positive control: deliberate repeat after >2.2s (3120ms) MUST submit 2 commands
+  nowMs += 5000; submitted = [];
+  rec.onresult({ resultIndex: 0, results: [mkRes("Hey OmniSpace, check in to SH-201", true)] });
+  nowMs += 1100; runDueTimers(); await flush();
+  nowMs += 2020; // total 3120ms
+  rec.onresult({ resultIndex: 0, results: [mkRes("Hey OmniSpace, check into S H two oh one", true)] });
+  nowMs += 1500; runDueTimers(); await flush();
+  out.deliberate_repeat_3120 = submitted.slice();
+
+  // Stress case: finalized wake mutation in slot 0 followed within 1.1s by blank transcript '' in slot 0
+  nowMs += 5000; submitted = [];
+  rec.onresult({ resultIndex: 0, results: [mkRes("Hey OmniSpace, check in to SH-201", true)] });
+  nowMs += 200;
+  rec.onresult({ resultIndex: 0, results: [mkRes("", false)] });
+  nowMs += 1500; runDueTimers(); await flush();
+  out.blank_slot_cancel = submitted.slice();
+
+  // Turn off wake mode for Pattern 5 (PTT)
+  wakeBtn.listeners.click(); await flush();
+
+  // Pattern 5: PTT replay after empty retraction or unrelated revision with equivalent room wording
+  const pttBlockedScenarios = [
+    ["ptt_fault_empty_words", "report broken projector in LH-204", "empty", "Report broken projector in L H two oh four."],
+    ["ptt_empty_sh_words", "check in to SH-201", "empty", "check in to SH two oh one"],
+    ["ptt_empty_spaced_words", "check in to SH-201", "empty", "check in to S H two oh one"],
+    ["ptt_empty_room_num", "check in to SH-201", "empty", "check in to room number 201"],
+    ["ptt_empty_seminar_hall", "check in to SH-201", "empty", "check in to seminar hall 201"],
+    ["ptt_change_sh_words", "check in to SH-201", "change", "check in to SH two oh one"],
+    ["ptt_change_spaced_words", "check in to SH-201", "change", "check in to S H two oh one"],
+    ["ptt_change_room_num", "check in to SH-201", "change", "check in to room number 201"],
+    ["ptt_change_seminar_hall", "check in to SH-201", "change", "check in to seminar hall 201"],
+  ];
+  for (const [label, interimTxt, kind, finalTxt] of pttBlockedScenarios) {
+    nowMs += 5000; submitted = [];
+    topBtn.listeners.click();
+    rec = recs[recs.length - 1];
+    rec.onresult({ resultIndex: 0, results: [mkRes(interimTxt, false)] });
+    nowMs += 140;
+    if (kind === "empty") {
+      rec.onresult({ resultIndex: 0, results: [] });
+    } else {
+      rec.onresult({ resultIndex: 0, results: [mkRes("what time is it", false)] });
+    }
+    nowMs += 140;
+    rec.onresult({ resultIndex: 0, results: [mkRes(finalTxt, true)] });
+    rec.onend();
+    await flush();
+    out[label] = submitted.slice();
+  }
+
+  // Positive control: ptt_empty_newtarget (SH-201 -> empty -> LH-204) MUST submit 1
+  nowMs += 5000; submitted = [];
+  topBtn.listeners.click();
+  rec = recs[recs.length - 1];
+  rec.onresult({ resultIndex: 0, results: [mkRes("check in to SH-201", false)] });
+  nowMs += 140;
+  rec.onresult({ resultIndex: 0, results: [] });
+  nowMs += 140;
+  rec.onresult({ resultIndex: 0, results: [mkRes("check in to LH-204", true)] });
+  rec.onend();
+  await flush();
+  out.ptt_empty_newtarget = submitted.slice();
+
+  print(JSON.stringify(out));
+})().catch(e => { print("ERR:" + e); throw e; });
+"""
+        )
+        raw = subprocess.check_output([jsc_bin, "-e", js_script], text=True).strip()
+        data = json.loads(raw)
+
+        self.assertEqual(data["cancel_then_spelled"], [])
+        self.assertEqual(data["after_flush_words"], [])
+        self.assertEqual(len(data["rec09_1324"]), 1)
+        self.assertEqual(len(data["rec09_1755"]), 1)
+        self.assertEqual(len(data["replay09_words_1330"]), 1)
+        self.assertEqual(len(data["replay09_words_1800"]), 1)
+        self.assertEqual(len(data["deliberate_repeat_3120"]), 2)
+        self.assertEqual(data["blank_slot_cancel"], [])
+        for label in (
+            "ptt_fault_empty_words",
+            "ptt_empty_sh_words",
+            "ptt_empty_spaced_words",
+            "ptt_empty_room_num",
+            "ptt_empty_seminar_hall",
+            "ptt_change_sh_words",
+            "ptt_change_spaced_words",
+            "ptt_change_room_num",
+            "ptt_change_seminar_hall",
+        ):
+            self.assertEqual(data[label], [], f"PTT replay leaked for {label}: {data[label]}")
+        self.assertEqual(len(data["ptt_empty_newtarget"]), 1)
+        self.assertIn("LH-204", data["ptt_empty_newtarget"][0]["transcript"])
 
 
 if __name__ == "__main__":
