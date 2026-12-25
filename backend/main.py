@@ -177,11 +177,11 @@ def __getattr__(name: str):
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    background_scheduler.start()
+    await background_scheduler.start()
     try:
         yield
     finally:
-        background_scheduler.stop()
+        await background_scheduler.stop()
 
 
 app = FastAPI(

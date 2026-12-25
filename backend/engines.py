@@ -746,8 +746,13 @@ class TelemetryAndGhostRoomEngine:
         """Evaluates booked rooms at T+15 min with zero devices / missing QR check-in."""
         org = self.store._assert_tenant(tenant_id)
         findings = []
+        now = utc_now()
         for ev in self.store.schedules.values():
             if ev["tenant_id"] != tenant_id or ev["status"] != "ACTIVE":
+                continue
+            starts = datetime.fromisoformat(str(ev["start_time"]).replace("Z", "+00:00"))
+            ends = datetime.fromisoformat(str(ev["end_time"]).replace("Z", "+00:00"))
+            if not (starts + timedelta(minutes=15) <= now < ends):
                 continue
             sp = self.store.spaces.get(ev["space_id"])
             if not sp:
@@ -783,7 +788,7 @@ class TelemetryAndGhostRoomEngine:
                         "mode": mode,
                         "action_taken": "SHADOW_RELEASE_RECOMMENDED logged (flagged Amber; room not auto-released)",
                     })
-                else:  # ACTIVE_RELEASE
+                elif mode == "ACTIVE_RELEASE":
                     live["ghost_candidate"] = False
                     live["is_occupied"] = False
                     live["state_source"] = "GHOST_AUTO_RELEASE"

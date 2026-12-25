@@ -8,6 +8,8 @@ auth/error dependencies for all bounded APIRouter modules.
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 from pathlib import Path
 from typing import Any, Dict, Optional, Tuple
 
@@ -85,6 +87,8 @@ startup_security_report = settings.validate_startup_security()
 
 # Initialize unified store & pooled persistence
 store = OmniSpaceStore()
+if settings.jwt_secret:
+    store.secret_key = hmac.new(settings.jwt_secret.encode(), b"omnispace-signing-v1", hashlib.sha256).hexdigest()
 persistence = PersistenceManager(
     database_url=settings.database_url,
     sqlite_path=settings.sqlite_path or None,

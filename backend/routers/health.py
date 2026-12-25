@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel
 
 from backend.core import PermissionDeniedError, TenantIsolationError
@@ -24,6 +24,7 @@ from backend.deps import (
     settings,
     store,
     _handle_err,
+    _current_session,
     _resolve_actor,
 )
 from backend.voice_assistant import VoiceRecognitionEngine
@@ -131,7 +132,10 @@ def persistence_status() -> Dict[str, Any]:
 
 
 @router.post("/api/v1/persistence/reset")
-def persistence_reset() -> Dict[str, Any]:
+def persistence_reset(request: Request) -> Dict[str, Any]:
+    session = _current_session(request)
+    if auth_manager.require_auth and (not session or session.get("role") != "MASTER_OWNER"):
+        raise HTTPException(status_code=403, detail="Reset is not available.")
     persistence.reset_store(store)
     return {"status": "reset_complete", "persistence": persistence.status()}
 

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import PlainTextResponse
@@ -88,7 +88,7 @@ class ScheduleBookReq(BaseModel):
 
 class BuildingModeReq(BaseModel):
     tenant_id: str
-    operational_mode: str
+    operational_mode: Literal["BASELINE_ONLY", "SHADOW_RECOMMEND", "ACTIVE_RELEASE"]
 
 
 class WorkOrderReq(BaseModel):
@@ -586,9 +586,12 @@ def book_schedule(req: ScheduleBookReq, request: Request) -> Dict[str, Any]:
 
 
 @router.patch("/api/v1/buildings/{building_id}/mode")
-def set_building_mode(building_id: str, req: BuildingModeReq) -> Dict[str, Any]:
+def set_building_mode(building_id: str, req: BuildingModeReq, request: Request) -> Dict[str, Any]:
     try:
-        bldg = store.get_by_tenant(store.buildings, req.tenant_id, building_id)
+        tenant_id, role = _resolve_actor(request, req.tenant_id, "CENTRAL_ADMIN")
+        if role not in ("CENTRAL_ADMIN", "FACILITY_MANAGER", "MASTER_OWNER"):
+            raise PermissionDeniedError(f"Role '{role}' cannot change building mode.")
+        bldg = store.get_by_tenant(store.buildings, tenant_id, building_id)
         bldg["operational_mode"] = req.operational_mode
         store.emit_event(req.tenant_id, "BUILDING_MODE_CHANGED", {"building": bldg["name"], "mode": req.operational_mode})
         return bldg

@@ -564,6 +564,12 @@ class PersistenceManager:
                 try:
                     with conn.cursor() as cur:
                         cur.execute("SELECT set_config('app.current_tenant_id', %s, true);", (clean_tid,))
+                        if self.pg_schema_initialized:
+                            cur.execute(
+                                "INSERT INTO identity.organizations (tenant_id, name, deployment_tier, license_key_hash) "
+                                "VALUES (%s, %s, 'SAAS', '') ON CONFLICT (tenant_id) DO NOTHING;",
+                                (clean_tid, clean_tid),
+                            )
                         yield cur
                     conn.commit()
                 except Exception:
@@ -1391,6 +1397,8 @@ class PersistenceManager:
                             raw = row[0]
                     conn.commit()
             except Exception as exc:
+                if os.getenv("ALLOW_SQLITE_FALLBACK", "").lower() != "true":
+                    raise RuntimeError("PostgreSQL read failed at startup; refusing to load demo data.") from exc
                 self.last_error = f"Neon read failed ({exc}); falling back to SQLite."
                 self.backend = "sqlite"
                 self._init_backend()

@@ -28,6 +28,15 @@
 
   let sse = null;
   let retryMs = 1000;
+  const TOKEN_KEY = `omnispace_kiosk_token_${tenantId}_${spaceId}`;
+  const setup = new URLSearchParams(window.location.hash.slice(1)).get("token");
+  if (setup) {
+    localStorage.setItem(TOKEN_KEY, setup);
+    history.replaceState(null, "", window.location.pathname);
+  }
+  const deviceHeaders = () => ({ "X-Kiosk-Token": localStorage.getItem(TOKEN_KEY) || "" });
+  let syncBackoffMs = 2000;
+  const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
   const $ = (id) => document.getElementById(id);
 
@@ -173,14 +182,14 @@
     const cur = data.current_booking;
     const nxt = data.next_booking;
     bookingsBox.innerHTML = `
-      <div style="margin-bottom:8px"><strong>Current:</strong> ${cur ? `${cur.course_or_dept_code} (${cur.start_time.slice(11, 16)}–${cur.end_time.slice(11, 16)})` : "Open / Unscheduled"}</div>
-      <div><strong>Next:</strong> ${nxt ? `${nxt.course_or_dept_code} (${nxt.start_time.slice(11, 16)}–${nxt.end_time.slice(11, 16)})` : "No upcoming booking"}</div>
+      <div style="margin-bottom:8px"><strong>Current:</strong> ${cur ? `${esc(cur.course_or_dept_code)} (${cur.start_time.slice(11, 16)}–${cur.end_time.slice(11, 16)})` : "Open / Unscheduled"}</div>
+      <div><strong>Next:</strong> ${nxt ? `${esc(nxt.course_or_dept_code)} (${nxt.start_time.slice(11, 16)}–${nxt.end_time.slice(11, 16)})` : "No upcoming booking"}</div>
     `;
 
     const woBox = $("kioskWorkOrdersBox");
     const wos = data.open_work_orders || [];
     woBox.innerHTML = wos.length
-      ? wos.map((w) => `<div style="margin-bottom:6px"><strong>${w.ticket_id}</strong> (${w.sla_status || w.status}): ${w.description}</div>`).join("")
+      ? wos.map((w) => `<div style="margin-bottom:6px"><strong>${w.ticket_id}</strong> (${w.sla_status || w.status}): ${esc(w.description)}</div>`).join("")
       : "No active maintenance work orders.";
   }
 
@@ -202,7 +211,7 @@
     try {
       const res = await fetch(
         `/api/v1/kiosk/${encodeURIComponent(tenantId)}/${encodeURIComponent(spaceId)}/status`,
-        { cache: "no-store" }
+        { cache: "no-store", headers: deviceHeaders() }
       );
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
@@ -259,6 +268,7 @@
         headers: {
           "Content-Type": "application/json",
           "Idempotency-Key": batchIdempotencyKey,
+          ...deviceHeaders(),
         },
         body: JSON.stringify({ actions: q }),
       });
@@ -269,8 +279,9 @@
       const remaining = loadQueue().filter((item) => !sentKeys.has(item.idempotency_key));
       saveQueue(remaining);
       updateLastSyncedBadge(new Date().toISOString());
-      showToast(`Synced ${out.processed_count} action(s) (${out.deduplicated_count} deduplicated).`);
+      showToast(`Synced ${out.processed_count ?? out.applied} action(s) (${out.deduplicated_count ?? out.deduplicated ?? 0} deduplicated).`);
       lastSelfSyncAt = Date.now();
+      syncBackoffMs = 2000;
       if (fetchTimer) {
         clearTimeout(fetchTimer);
         fetchTimer = null;
@@ -285,7 +296,8 @@
       if (syncPending || loadQueue().length > 0) {
         syncPending = false;
         if (navigator.onLine) {
-          await syncQueue();
+          setTimeout(syncQueue, syncBackoffMs);
+          syncBackoffMs = Math.min(syncBackoffMs * 2, 60000);
         }
       }
     }
