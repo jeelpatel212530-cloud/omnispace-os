@@ -478,6 +478,10 @@
     if (!clean) return;
     const startedAt = Date.now();
     const ctx = getContext();
+    const boundSpaceId =
+      options && Object.prototype.hasOwnProperty.call(options, "spaceIdContext")
+        ? options.spaceIdContext
+        : ctx.spaceId;
     const cleanAlts = Array.isArray(alternatives)
       ? alternatives.map((a) => String(a || "").trim()).filter((a) => a && a !== clean).slice(0, 6)
       : [];
@@ -497,7 +501,7 @@
             transcript: clean,
             source: ctx.source,
             require_wake_word: Boolean(requireWakeWord),
-            space_id_context: ctx.spaceId || undefined,
+            space_id_context: boundSpaceId || undefined,
             alternatives: cleanAlts.length ? cleanAlts : undefined,
             allow_mutations: options && options.allowMutations === false ? false : true,
           }),
@@ -647,6 +651,7 @@
         ? "audio/webm"
         : "audio/mp4";
       const recorder = new MediaRecorder(stream, { mimeType });
+      const capturedSpaceId = getCurrentSpaceId();
       state.mediaRecorder = recorder;
       state.isRecordingAudio = true;
 
@@ -660,7 +665,7 @@
           state.recordingStream = null;
         }
         const blob = new Blob(state.recordedChunks, { type: mimeType });
-        await sendAudioToServerStt(blob, mimeType);
+        await sendAudioToServerStt(blob, mimeType, capturedSpaceId);
       };
 
       recorder.start();
@@ -684,7 +689,7 @@
     }
   }
 
-  async function sendAudioToServerStt(blob, mimeType) {
+  async function sendAudioToServerStt(blob, mimeType, capturedSpaceId = getCurrentSpaceId()) {
     const ctx = getContext();
     setMode("processing", "Transcribing audio...", "", "");
     try {
@@ -713,7 +718,7 @@
       );
 
       if (res.transcript) {
-        await executeVoiceCommand(res.transcript, false);
+        await executeVoiceCommand(res.transcript, false, [], { spaceIdContext: capturedSpaceId });
       } else {
         setMode("error", "No speech detected", "", "Try speaking closer to your microphone.");
       }
@@ -1176,16 +1181,15 @@
     return Boolean(pending);
   }
 
-  function schedulePendingMutation(phrase, alts, inFollowUp, now = Date.now(), slotIndex = undefined) {
+  function schedulePendingMutation(phrase, alts, inFollowUp, now = Date.now(), slotIndex = undefined, capturedSpaceId = undefined) {
     const cleanPhrase = String(phrase || "").replace(/\s+/g, " ").trim();
     if (!cleanPhrase) return;
     const key = normalizeUtteranceKey(cleanPhrase);
-    const spaceId = getCurrentSpaceId();
+    const spaceId = capturedSpaceId !== undefined ? capturedSpaceId : getCurrentSpaceId();
     if (state.pendingMutation && keysOverlap(key, state.pendingMutation.key, spaceId, state.pendingMutation.spaceId)) {
-      // Keep the existing pending timer (strictly 1 command) while adopting refined phrasing
+      // Keep the existing pending timer and original bound room while adopting refined phrasing
       state.pendingMutation.phrase = cleanPhrase;
       state.pendingMutation.alts = Array.isArray(alts) ? alts.slice(0, 6) : state.pendingMutation.alts;
-      state.pendingMutation.spaceId = spaceId;
       if (slotIndex !== undefined) state.pendingMutation.slotIndex = slotIndex;
       return;
     }
@@ -1224,9 +1228,9 @@
       state.lastCommittedAt = entry.scheduledAt;
       if (entry.inFollowUp) {
         state.wakeFollowUpUntil = 0;
-        executeVoiceCommand(entry.phrase, false, entry.alts, { allowMutations: true });
+        executeVoiceCommand(entry.phrase, false, entry.alts, { allowMutations: true, spaceIdContext: entry.spaceId });
       } else {
-        executeVoiceCommand(entry.phrase, true, entry.alts, { allowMutations: true });
+        executeVoiceCommand(entry.phrase, true, entry.alts, { allowMutations: true, spaceIdContext: entry.spaceId });
       }
     }, MUTATION_COMMIT_GRACE_MS);
   }
@@ -1391,9 +1395,10 @@
           continue;
         }
         const alts = collectAlternatives(res);
-        const prevSlotObj = finalSlots.get(i) || interimSlots.get(i) || null;
+        const prevFinalSlot = finalSlots.get(i) || null;
+        const prevSlotObj = prevFinalSlot || interimSlots.get(i) || null;
         const prevSlotText = (prevSlotObj && prevSlotObj.text) || "";
-        const prevSlotSpaceId = (prevSlotObj && prevSlotObj.spaceId) || curSpaceId;
+        const prevSlotSpaceId = prevSlotObj && prevSlotObj.spaceId !== undefined ? prevSlotObj.spaceId : curSpaceId;
         if (res.isFinal) {
           interimSlots.delete(i);
           const best = pickBestAlternative(res, false);
@@ -1410,7 +1415,13 @@
             ) {
               hadCancellation = true;
             }
-            finalSlots.set(i, { text: best, alts, spaceId: curSpaceId });
+            const boundFinalSlotSpaceId =
+              prevFinalSlot &&
+              prevFinalSlot.spaceId !== undefined &&
+              keysOverlap(normalizeUtteranceKey(best), normalizeUtteranceKey(prevFinalSlot.text), prevFinalSlot.spaceId, prevFinalSlot.spaceId)
+                ? prevFinalSlot.spaceId
+                : curSpaceId;
+            finalSlots.set(i, { text: best, alts, spaceId: boundFinalSlotSpaceId });
           } else {
             finalSlots.delete(i);
           }
@@ -1462,13 +1473,19 @@
       state.isPushToTalkActive = false;
       state.wakeFollowUpUntil = 0;
       const now = Date.now();
-      const curSpaceId = getCurrentSpaceId();
+      const errFinalKeys = Array.from(finalSlots.keys()).sort((a, b) => a - b);
+      const errInterimKeys = Array.from(interimSlots.keys()).sort((a, b) => a - b);
+      const boundErrSpaceId = errFinalKeys.length
+        ? finalSlots.get(errFinalKeys[0]).spaceId
+        : errInterimKeys.length
+          ? interimSlots.get(errInterimKeys[0]).spaceId
+          : getCurrentSpaceId();
       const abortedText = (finalTranscript || lastInterim || lastHeardText).trim();
       if (abortedText) {
         state.lastCancelledKey = normalizeUtteranceKey(abortedText);
-        state.lastCancelledSpaceId = curSpaceId;
+        state.lastCancelledSpaceId = boundErrSpaceId;
         state.lastCancelledAt = now;
-        suppressReplayKey(abortedText, now, REPLAY_SUPPRESSION_MS, curSpaceId);
+        suppressReplayKey(abortedText, now, REPLAY_SUPPRESSION_MS, boundErrSpaceId);
       }
       finalSlots.clear();
       interimSlots.clear();
@@ -1488,6 +1505,15 @@
       state.isPushToTalkActive = false;
       const now = Date.now();
       const curSpaceId = getCurrentSpaceId();
+      const orderedFinalKeys = Array.from(finalSlots.keys()).sort((a, b) => a - b);
+      const orderedInterimKeys = Array.from(interimSlots.keys()).sort((a, b) => a - b);
+      const boundFinalSpaceId = orderedFinalKeys.length
+        ? finalSlots.get(orderedFinalKeys[0]).spaceId
+        : curSpaceId;
+      const boundInterimSpaceId = orderedInterimKeys.length
+        ? interimSlots.get(orderedInterimKeys[0]).spaceId
+        : curSpaceId;
+      const boundSpaceId = orderedFinalKeys.length ? boundFinalSpaceId : boundInterimSpaceId;
       const cleanFinal = finalTranscript.trim();
       const cleanInterim = lastInterim.trim();
       const wasSplitFinal = finalSlots.size > 1;
@@ -1501,16 +1527,16 @@
       const isPttRetractedReplay = Boolean(
         cleanFinalKey &&
           isMutatingText(cleanFinal) &&
-          Array.from(pttRetractedKeys.values()).some((rk) => keysOverlap(cleanFinalKey, rk.key, curSpaceId, rk.spaceId))
+          Array.from(pttRetractedKeys.values()).some((rk) => keysOverlap(cleanFinalKey, rk.key, boundFinalSpaceId, rk.spaceId))
       );
       if (hadError || hadCancellation || finalCancelled || interimCancelled) {
         state.wakeFollowUpUntil = 0;
         const cancelSeed = cleanFinal || cleanInterim || lastHeardText;
         if (cancelSeed) {
           state.lastCancelledKey = normalizeUtteranceKey(cancelSeed);
-          state.lastCancelledSpaceId = curSpaceId;
+          state.lastCancelledSpaceId = boundSpaceId;
           state.lastCancelledAt = now;
-          suppressReplayKey(cancelSeed, now, REPLAY_SUPPRESSION_MS, curSpaceId);
+          suppressReplayKey(cancelSeed, now, REPLAY_SUPPRESSION_MS, boundSpaceId);
         }
         if (state.mode === "listening") {
           setMode(state.wakeWordActive ? "wake" : "idle");
@@ -1528,16 +1554,16 @@
             !isMutatingText(cleanFinal) &&
             !isMutatingText(cleanInterim) &&
             isSharedReadOnlyInterim(combinedPtt) &&
-            !isDuplicateRecentCommit(combinedPtt, now, WAKE_HINT_RE.test(combinedPtt), curSpaceId)
+            !isDuplicateRecentCommit(combinedPtt, now, WAKE_HINT_RE.test(combinedPtt), boundSpaceId)
           ) {
             state.lastCommittedKey = normalizeUtteranceKey(combinedPtt);
-            state.lastCommittedSpaceId = curSpaceId;
+            state.lastCommittedSpaceId = boundSpaceId;
             state.lastCommittedAt = now;
             executeVoiceCommand(
               combinedPtt,
               false,
               hasTrailingInterim ? [] : finalAlternatives,
-              { allowMutations: false }
+              { allowMutations: false, spaceIdContext: boundSpaceId }
             );
           } else if (state.mode === "listening") {
             setMode(state.wakeWordActive ? "wake" : "idle");
@@ -1546,7 +1572,7 @@
           isCombinedNavMutationSmuggling(cleanFinal, finalAlternatives) ||
           isRevisedOrMultiActionMutation(cleanFinal, finalAlternatives)
         ) {
-          suppressReplayKey(cleanFinal, now, REPLAY_SUPPRESSION_MS, curSpaceId);
+          suppressReplayKey(cleanFinal, now, REPLAY_SUPPRESSION_MS, boundFinalSpaceId);
           if (state.mode === "listening") {
             setMode(state.wakeWordActive ? "wake" : "idle");
           }
@@ -1554,25 +1580,25 @@
           if (state.mode === "listening") {
             setMode(state.wakeWordActive ? "wake" : "idle");
           }
-        } else if (isDuplicateRecentCommit(cleanFinal, now, WAKE_HINT_RE.test(cleanFinal), curSpaceId)) {
+        } else if (isDuplicateRecentCommit(cleanFinal, now, WAKE_HINT_RE.test(cleanFinal), boundFinalSpaceId)) {
           if (state.mode === "listening") {
             setMode(state.wakeWordActive ? "wake" : "idle");
           }
         } else {
           state.lastCommittedKey = normalizeUtteranceKey(cleanFinal);
-          state.lastCommittedSpaceId = curSpaceId;
+          state.lastCommittedSpaceId = boundFinalSpaceId;
           state.lastCommittedAt = now;
-          executeVoiceCommand(cleanFinal, false, finalAlternatives, { allowMutations: true });
+          executeVoiceCommand(cleanFinal, false, finalAlternatives, { allowMutations: true, spaceIdContext: boundFinalSpaceId });
         }
       } else if (
         cleanInterim &&
         isSharedReadOnlyInterim(cleanInterim) &&
-        !isDuplicateRecentCommit(cleanInterim, now, WAKE_HINT_RE.test(cleanInterim), curSpaceId)
+        !isDuplicateRecentCommit(cleanInterim, now, WAKE_HINT_RE.test(cleanInterim), boundInterimSpaceId)
       ) {
         state.lastCommittedKey = normalizeUtteranceKey(cleanInterim);
-        state.lastCommittedSpaceId = curSpaceId;
+        state.lastCommittedSpaceId = boundInterimSpaceId;
         state.lastCommittedAt = now;
-        executeVoiceCommand(cleanInterim, false, [], { allowMutations: false });
+        executeVoiceCommand(cleanInterim, false, [], { allowMutations: false, spaceIdContext: boundInterimSpaceId });
       } else if (state.mode === "listening") {
         setMode(state.wakeWordActive ? "wake" : "idle");
       }
@@ -1810,7 +1836,7 @@
       }
       const allowMutations = Boolean(isFinalCommit && !wasSplitJoin);
       if (allowMutations && isMutatingText(cleanPhrase)) {
-        schedulePendingMutation(cleanPhrase, alts, inFollowUp, now, slotIndex);
+        schedulePendingMutation(cleanPhrase, alts, inFollowUp, now, slotIndex, curSpaceId);
         return;
       }
       state.lastCommittedKey = key;
@@ -1818,9 +1844,9 @@
       state.lastCommittedAt = now;
       if (inFollowUp) {
         state.wakeFollowUpUntil = 0;
-        executeVoiceCommand(cleanPhrase, false, alts, { allowMutations });
+        executeVoiceCommand(cleanPhrase, false, alts, { allowMutations, spaceIdContext: curSpaceId });
       } else {
-        executeVoiceCommand(cleanPhrase, true, alts, { allowMutations });
+        executeVoiceCommand(cleanPhrase, true, alts, { allowMutations, spaceIdContext: curSpaceId });
       }
     }
 

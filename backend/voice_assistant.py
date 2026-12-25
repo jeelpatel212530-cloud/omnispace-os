@@ -512,8 +512,11 @@ class VoiceRecognitionEngine:
     # ------------------------------------------------------------------
     @staticmethod
     def _normalize_spoken_room_codes(text_lower: str) -> str:
-        """Normalize STT room-code artifacts (e.g. 's h two oh one' -> 'sh 201', 'two hundred four' -> '204')."""
+        """Normalize STT room-code artifacts (e.g. 's.h. 203' -> 'sh 203', 's h two oh one' -> 'sh 201', 'two hundred four' -> '204')."""
         s = text_lower
+        # Collapse dotted single-letter room prefixes (e.g. 's.h. 203' -> 'sh 203', 'no. 204' -> 'no 204')
+        s = re.sub(r"\b([a-z])\s*\.\s*([a-z])\s*\.?(?=\s|\d|-|$)", r"\1\2", s)
+        s = re.sub(r"\bno\.\s*(\d)", r"no \1", s)
         # Collapse spaced single-letter room prefixes spoken by STT
         s = re.sub(r"\b(?:l|el|ell)\s+h\b", "lh", s)
         s = re.sub(r"\b(?:s|es)\s+h\b", "sh", s)
@@ -695,6 +698,7 @@ class VoiceRecognitionEngine:
         "av tech team", "a/v tech team", "maintenance team", "facilities", "facilities team",
         "it team", "support team", "staff", "team", "work", "work order", "ticket",
         "prep", "a/v prep", "av prep", "seminar", "seminar hall", "lecture hall",
+        "thanks", "thank you", "ok", "okay", "got it", "appreciate it", "cheers",
     })
     _CONTEXT_ROOM_PHRASE_RE = re.compile(
         r"\b(?:this\s+room|this\s+space|selected\s+room|current\s+room|the\s+room|here)\b",
@@ -708,7 +712,7 @@ class VoiceRecognitionEngine:
             return None
         s = str(raw_target).strip().lower()
         s = re.sub(
-            r"\b(?:(?:or|and)\s+)?(?:this\s+room|this\s+space|selected\s+room|current\s+room|the\s+room|here|there|now|today|early|please)\b",
+            r"\b(?:(?:or|and)\s+)?(?:this\s+room|this\s+space|selected\s+room|current\s+room|the\s+room|here|there|now|today|early|please|thank\s+you(?:\s+(?:so|very)\s+much)?|thanks(?:\s+a\s+lot)?|ok|okay|got\s+it|appreciate\s+it|cheers)\b",
             " ",
             s,
         )
@@ -728,28 +732,28 @@ class VoiceRecognitionEngine:
 
     @classmethod
     def _extract_mutating_destination(cls, ql: str, is_find_and_prep: bool = False) -> Optional[str]:
-        """Extract the full destination expression across commas and choice clauses (e.g. 'this room, or North Hall')."""
+        """Extract the full destination expression across commas, periods, and choice clauses (e.g. 'this room. Or North Hall.')."""
         if is_find_and_prep:
             return cls._extract_named_target(
                 ql,
                 (
-                    r"\bprep(?:are)?\s+(?:the\s+)?([^.!?\n]{1,100})",
-                    r"\b(?:work\s+orders?|tickets?|maintenance|a/?v\s*prep|assign(?:\s+(?:a|the))?(?:\s+(?:work\s+order|ticket|maintenance|a/?v\s*prep|prep))?)\s+(?:in|for|at|to)\s+(?:the\s+)?([^.!?\n]{1,100})",
+                    r"\bprep(?:are)?\s+(?:the\s+)?([^\n]{1,160})",
+                    r"\b(?:work\s+orders?|tickets?|maintenance|a/?v\s*prep|assign(?:\s+(?:a|the))?(?:\s+(?:work\s+order|ticket|maintenance|a/?v\s*prep|prep))?)\s+(?:in|for|at|to)\s+(?:the\s+)?([^\n]{1,160})",
                 ),
             )
         if re.search(r"\b(?:check[\s-]*in|check\s+into|checking\s+in|claim\s+room|claim\s+this|claim\s+[a-z0-9]|occupy)\b", ql):
             return cls._extract_named_target(
                 ql,
                 (
-                    r"(?:check[\s-]*in(?:\s+(?:to|at|for|in))?|check\s+into|checking\s+in(?:\s+(?:to|at|for))?|claim(?:\s+room)?|occupy)\s+([^.!?\n]{1,100})",
-                    r"^([a-z]{1,4}[-\s]*\d{2,4}(?:\s*(?:,|;|/|\bor\b|\band\b)\s*[^.!?\n]{1,60})?)",
+                    r"(?:check[\s-]*in(?:\s+(?:to|at|for|in))?|check\s+into|checking\s+in(?:\s+(?:to|at|for))?|claim(?:\s+room)?|occupy)\s+([^\n]{1,160})",
+                    r"^([a-z]{1,4}[-\s]*\d{2,4}(?:\s*(?:[,;/.!?—]|\bor\b|\band\b)\s*[^\n]{1,80})?)",
                 ),
             )
         return cls._extract_named_target(
             ql,
             (
-                r"\b(?:release|prep(?:are)?)\s+(?:the\s+)?([^.!?\n]{1,100})",
-                r"\b(?:in|for|at|to)\s+(?:the\s+)?([^.!?\n]{1,100})",
+                r"\b(?:release|prep(?:are)?)\s+(?:the\s+)?([^\n]{1,160})",
+                r"\b(?:in|for|at|to)\s+(?:the\s+)?([^\n]{1,160})",
             ),
         )
 
@@ -763,9 +767,13 @@ class VoiceRecognitionEngine:
         if not raw_dest:
             return False
         norm_dest = self._normalize_spoken_room_codes(str(raw_dest).lower())
+        norm_dest = re.sub(r"[.!?,;:\s]+$", "", norm_dest).strip()
         clauses = [
             c.strip()
-            for c in re.split(r"(?:\s*[,;/]\s*(?:or|and)\b\s*|\s+\b(?:or|and)\b\s+|\s*[,;/]\s*)", norm_dest)
+            for c in re.split(
+                r"(?:\s*[,;/.!?—]+\s*(?:or|and|vs\.?|versus)\b\s*|\s+\b(?:or|and|vs\.?|versus)\b\s+|\s*[,;/]\s*|\s*[.!?—]+\s+)",
+                norm_dest,
+            )
             if c and c.strip()
         ]
         if len(clauses) <= 1:
@@ -904,13 +912,19 @@ class VoiceRecognitionEngine:
         tenant_id: str,
         wake_word: str,
         raw_candidates: List[str],
+        space_id_context: Optional[str] = None,
+        source: str = "VOICE_WEB",
     ) -> Optional[str]:
         known_ids: Dict[str, str] = {}
         explicit_tokens = set()
         unresolved_named_targets = set()
         any_context_target = False
+        unresolved_context_target = False
         action_tags = set()
         any_mutating = False
+        ctx_space = self.store.spaces.get(space_id_context) if space_id_context else None
+        if ctx_space and ctx_space.get("tenant_id") != tenant_id:
+            ctx_space = None
         for raw_cand in raw_candidates:
             s_cand = str(raw_cand or "").strip()
             if not s_cand:
@@ -922,24 +936,31 @@ class VoiceRecognitionEngine:
                 any_mutating = True
             action_tags |= self._mutating_action_tags(cand_q)
             norm_c = self._normalize_spoken_room_codes(cand_q)
-            explicit_tokens |= self._extract_explicit_room_code_tokens(norm_c)
+            cand_explicit_tokens = self._extract_explicit_room_code_tokens(norm_c)
+            explicit_tokens |= cand_explicit_tokens
             sp_cand = self._find_mentioned_space(tenant_id, cand_q, strict=True)
             if sp_cand:
                 known_ids[sp_cand["space_id"]] = sp_cand["code"]
             if is_cand_mut:
-                if self._CONTEXT_ROOM_PHRASE_RE.search(cand_q):
-                    any_context_target = True
                 is_cand_find_prep = bool(re.search(r"\bfind\b.*\b(?:seminar|hall|room|lab|space)\b", cand_q)) and bool(
                     re.search(r"\b(?:prep(?:are|aring|aration|ped|s)?|work\s+orders?|assign(?:ing|ment|s)?|tech\s+team|maintenance|tickets?)\b", cand_q)
                 )
                 cand_dest = self._extract_mutating_destination(cand_q, is_find_and_prep=is_cand_find_prep)
+                cleaned_dest = None if sp_cand else self._clean_named_action_target(cand_dest)
+                if self._CONTEXT_ROOM_PHRASE_RE.search(cand_q):
+                    any_context_target = True
+                    if ctx_space:
+                        known_ids[ctx_space["space_id"]] = ctx_space["code"]
+                    else:
+                        unresolved_context_target = True
+                elif source == "VOICE_KIOSK" and not sp_cand and not cleaned_dest and not cand_explicit_tokens and not is_cand_find_prep and ctx_space:
+                    any_context_target = True
+                    known_ids[ctx_space["space_id"]] = ctx_space["code"]
                 if sp_cand:
                     if len(raw_candidates) > 1 and self._has_unresolved_room_choice(tenant_id, cand_dest, sp_cand):
                         unresolved_named_targets.add(cand_dest or cand_q)
-                else:
-                    cleaned_dest = self._clean_named_action_target(cand_dest)
-                    if cleaned_dest:
-                        unresolved_named_targets.add(cleaned_dest)
+                elif cleaned_dest:
+                    unresolved_named_targets.add(cleaned_dest)
         if not any_mutating:
             return None
         if len(known_ids) > 1:
@@ -948,6 +969,8 @@ class VoiceRecognitionEngine:
         if len(explicit_tokens) > 1:
             codes = ", ".join(sorted(t.upper() for t in explicit_tokens))
             return f"I heard conflicting room codes ({codes}). Please repeat a single room code and command."
+        if unresolved_context_target and (known_ids or explicit_tokens):
+            return "I heard conflicting room targets across recognition alternatives. Please repeat a single room code and command."
         if unresolved_named_targets and (known_ids or any_context_target):
             return "I heard conflicting room targets across recognition alternatives. Please repeat a single room code and command."
         if len(action_tags) > 1:
@@ -1206,7 +1229,7 @@ class VoiceRecognitionEngine:
                 tool_traces.append({"tool": "voice_read_only_guard", "rbac_status": "ALLOWED"})
 
             # 3c. Reject conflicting room codes or conflicting mutating actions across SpeechRecognition alternatives
-            elif (alt_conflict := self._has_conflicting_mutating_alternatives(tenant_id, cfg.get("wake_word", DEFAULT_WAKE_WORD), [transcript, *(alternatives or [])])):
+            elif (alt_conflict := self._has_conflicting_mutating_alternatives(tenant_id, cfg.get("wake_word", DEFAULT_WAKE_WORD), [transcript, *(alternatives or [])], space_id_context=space_id_context, source=source)):
                 intent = "READ_ONLY_GUARD"
                 refresh_state = False
                 response_text = alt_conflict

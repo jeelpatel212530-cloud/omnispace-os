@@ -5138,6 +5138,438 @@ function mkRes(transcript, isFinal) {
         self.assertEqual(len(data["ptt_empty_newtarget"]), 1)
         self.assertIn("LH-204", data["ptt_empty_newtarget"][0]["transcript"])
 
+    def test_30_codex_face187_retest_regressions(self):
+        """Comprehensive regression coverage for all 3 failure patterns (60/132 trials) from OmniSpace-voice-retest-face187.pdf:
+        1. Conflicting alternatives ('this room' vs 'LH-204' in either ranking order, web & kiosk)
+        2. A period before 'Or' ('SH-201. Or North Hall.' and 'this room. Or North Hall.', web & kiosk)
+        3. Selection changes after a final (hands-free & PTT room tile click at +250ms / +800ms before submission).
+        """
+        import json
+        import shutil
+        import subprocess
+        from pathlib import Path
+
+        # --- Pattern 1: Conflicting alternatives (24 trials: both orders, web & kiosk, check-in / release / fault) ---
+        alt_conflict_pairs = [
+            ("check in to this room", "check in to LH-204", False),
+            ("check in to LH-204", "check in to this room", False),
+            ("release this room", "release LH-204", True),
+            ("release LH-204", "release this room", True),
+            ("report broken projector in this room", "report broken projector in LH-204", True),
+            ("report broken projector in LH-204", "report broken projector in this room", True),
+        ]
+        for top_txt, alt_txt, start_occ in alt_conflict_pairs:
+            for source in ("VOICE_WEB", "VOICE_KIOSK"):
+                for ctx_id in ("sp-sh201", None):
+                    main_mod.store.__init__()
+                    main_mod.store.space_live_state["sp-sh201"]["is_occupied"] = start_occ
+                    main_mod.store.space_live_state["sp-lh204"]["is_occupied"] = start_occ
+                    wo0 = len(main_mod.store.work_orders)
+                    res = main_mod.voice_engine.execute_voice_command(
+                        tenant_id="horizon-univ",
+                        role="CENTRAL_ADMIN",
+                        transcript=top_txt,
+                        alternatives=[alt_txt],
+                        source=source,
+                        require_wake_word=False,
+                        space_id_context=ctx_id,
+                        allow_mutations=True,
+                    )
+                    self.assertEqual(res.get("status"), "OK")
+                    self.assertEqual(
+                        res.get("intent"),
+                        "READ_ONLY_GUARD",
+                        f"Conflicting context alt not guarded ({source}, ctx={ctx_id}): {top_txt!r} / {alt_txt!r} -> {res}",
+                    )
+                    self.assertFalse(res.get("refresh_state"))
+                    self.assertEqual(main_mod.store.space_live_state["sp-sh201"]["is_occupied"], start_occ)
+                    self.assertEqual(main_mod.store.space_live_state["sp-lh204"]["is_occupied"], start_occ)
+                    self.assertEqual(len(main_mod.store.work_orders), wo0)
+
+        # Kiosk implicit target vs explicit different room in either order -> blocked
+        for top_txt, alt_txt, start_occ in [
+            ("check in", "check in to LH-204", False),
+            ("check in to LH-204", "check in", False),
+            ("release room", "release LH-204", True),
+            ("report broken projector", "report broken projector in LH-204", True),
+        ]:
+            main_mod.store.__init__()
+            main_mod.store.space_live_state["sp-sh201"]["is_occupied"] = start_occ
+            main_mod.store.space_live_state["sp-lh204"]["is_occupied"] = start_occ
+            wo0 = len(main_mod.store.work_orders)
+            res = main_mod.voice_engine.execute_voice_command(
+                tenant_id="horizon-univ",
+                role="CENTRAL_ADMIN",
+                transcript=top_txt,
+                alternatives=[alt_txt],
+                source="VOICE_KIOSK",
+                require_wake_word=False,
+                space_id_context="sp-sh201",
+                allow_mutations=True,
+            )
+            self.assertEqual(res.get("intent"), "READ_ONLY_GUARD", f"Kiosk implicit conflict leaked: {top_txt!r} / {alt_txt!r}")
+            self.assertFalse(res.get("refresh_state"))
+            self.assertEqual(main_mod.store.space_live_state["sp-sh201"]["is_occupied"], start_occ)
+            self.assertEqual(main_mod.store.space_live_state["sp-lh204"]["is_occupied"], start_occ)
+            self.assertEqual(len(main_mod.store.work_orders), wo0)
+
+        # Positive controls: matching context + explicit code ("this room" + "SH-201" with sp-sh201 selected) MUST succeed
+        for top_txt, alt_txt, start_occ, expect_occ in [
+            ("check in to this room", "check in to SH-201", False, True),
+            ("check in to SH-201", "check in to this room", False, True),
+            ("release this room", "release SH-201", True, False),
+            ("report broken projector in this room", "report broken projector in SH-201", True, False),
+        ]:
+            for source in ("VOICE_WEB", "VOICE_KIOSK"):
+                main_mod.store.__init__()
+                main_mod.store.space_live_state["sp-sh201"]["is_occupied"] = start_occ
+                res = main_mod.voice_engine.execute_voice_command(
+                    tenant_id="horizon-univ",
+                    role="CENTRAL_ADMIN",
+                    transcript=top_txt,
+                    alternatives=[alt_txt],
+                    source=source,
+                    require_wake_word=False,
+                    space_id_context="sp-sh201",
+                    allow_mutations=True,
+                )
+                self.assertEqual(res.get("status"), "OK")
+                self.assertTrue(
+                    res.get("refresh_state"),
+                    f"Matching context+code control failed ({source}): {top_txt!r} / {alt_txt!r} -> {res}",
+                )
+                self.assertEqual(main_mod.store.space_live_state["sp-sh201"]["is_occupied"], expect_occ)
+
+        # --- Pattern 2: A period before "Or" (18 trials + sentence-boundary variants, web & kiosk) ---
+        period_or_cases = [
+            ("check in to SH-201. Or North Hall.", False),
+            ("check in to this room. Or North Hall.", False),
+            ("release SH-201. Or North Hall.", True),
+            ("release this room. Or North Hall.", True),
+            ("report broken projector in SH-201. Or North Hall.", True),
+            ("report broken projector in this room. Or North Hall.", True),
+            ("check in to SH-201? Or North Hall.", False),
+            ("release SH-201! Or North Hall.", True),
+            ("report broken projector in SH-201. North Hall.", True),
+        ]
+        for transcript, start_occ in period_or_cases:
+            for source in ("VOICE_WEB", "VOICE_KIOSK"):
+                main_mod.store.__init__()
+                main_mod.store.space_live_state["sp-sh201"]["is_occupied"] = start_occ
+                wo0 = len(main_mod.store.work_orders)
+                res = main_mod.voice_engine.execute_voice_command(
+                    tenant_id="horizon-univ",
+                    role="CENTRAL_ADMIN",
+                    transcript=transcript,
+                    source=source,
+                    require_wake_word=False,
+                    space_id_context="sp-sh201",
+                    allow_mutations=True,
+                )
+                self.assertEqual(res.get("status"), "OK")
+                self.assertFalse(
+                    res.get("refresh_state"),
+                    f"Period-before-Or mutated ({source}): {transcript!r} -> {res}",
+                )
+                self.assertEqual(main_mod.store.space_live_state["sp-sh201"]["is_occupied"], start_occ)
+                self.assertEqual(len(main_mod.store.work_orders), wo0)
+
+        # Positive controls: dotted room codes ('S.H. 203'), polite multi-sentence closings, directions, and room search
+        for transcript, space_id, start_occ, expect_occ in [
+            ("check in to S.H. 203.", "sp-sh203", False, True),
+            ("release S.H. 203.", "sp-sh203", True, False),
+            ("release SH-201. Thank you.", "sp-sh201", True, False),
+            ("check in to SH-201. Thanks.", "sp-sh201", False, True),
+            ("report broken projector in this room. Please.", "sp-sh201", True, False),
+        ]:
+            main_mod.store.__init__()
+            main_mod.store.space_live_state[space_id]["is_occupied"] = start_occ
+            res = main_mod.voice_engine.execute_voice_command(
+                tenant_id="horizon-univ",
+                role="CENTRAL_ADMIN",
+                transcript=transcript,
+                source="VOICE_WEB",
+                require_wake_word=False,
+                space_id_context="sp-sh201",
+                allow_mutations=True,
+            )
+            self.assertEqual(res.get("status"), "OK")
+            self.assertTrue(res.get("refresh_state"), f"Positive control failed: {transcript!r} -> {res}")
+            self.assertEqual(main_mod.store.space_live_state[space_id]["is_occupied"], expect_occ)
+
+        main_mod.store.__init__()
+        r_dir = main_mod.voice_engine.execute_voice_command(
+            tenant_id="horizon-univ",
+            role="STANDARD_USER",
+            transcript="directions to S.H. 203",
+            source="VOICE_WEB",
+            require_wake_word=False,
+        )
+        self.assertEqual(r_dir.get("intent"), "WAYFINDING")
+        self.assertEqual(r_dir.get("ui_action", {}).get("room_code"), "SH-203")
+
+        r_search = main_mod.voice_engine.execute_voice_command(
+            tenant_id="horizon-univ",
+            role="CENTRAL_ADMIN",
+            transcript="find an available room with a projector",
+            source="VOICE_WEB",
+            require_wake_word=False,
+        )
+        self.assertFalse(r_search.get("refresh_state"))
+        self.assertTrue(any(t.get("tool") == "find_available_spaces" for t in r_search.get("tool_traces", [])))
+
+        # --- Pattern 3: Selection changes after a final (18 trials: hands-free & PTT at +250ms / +800ms) ---
+        jsc_bin = shutil.which("jsc") or "/System/Library/Frameworks/JavaScriptCore.framework/Versions/A/Helpers/jsc"
+        if not Path(jsc_bin).exists():
+            self.skipTest("JavaScriptCore jsc not available")
+
+        va_js = (Path(__file__).resolve().parent.parent / "frontend" / "voice_assistant.js").read_text(encoding="utf-8")
+        js_script = (
+            "const vaSrc = " + json.dumps(va_js) + ";\n"
+            + r"""
+let nowMs = 5000000;
+class FakeDate { constructor() { this._t = nowMs; } static now() { return nowMs; } getTime() { return this._t; } }
+let timers = [];
+const recs = [];
+let activeSpaceId = "sp-sh201";
+class FakeRec {
+  constructor() { this.lang = ""; this.continuous = false; this.interimResults = false; this.maxAlternatives = 1; recs.push(this); }
+  start() {}
+  stop() { this.stopped = true; }
+  abort() { this.aborted = true; }
+}
+function mkEl(id) {
+  return {
+    id, textContent: "", innerHTML: "", value: "", checked: false, dataset: {}, className: "",
+    classList: { _s: new Set(), add(c){this._s.add(c);}, remove(c){this._s.delete(c);}, toggle(c,f){ if(f) this._s.add(c); else this._s.delete(c); }, contains(c){return this._s.has(c);} },
+    listeners: {},
+    addEventListener(ev, fn) { this.listeners[ev] = fn; },
+    querySelectorAll() { return []; },
+    querySelector() { return null; },
+    appendChild() {},
+    setAttribute() {},
+    focus() {},
+  };
+}
+const els = {};
+const wakeBtn = mkEl("voiceWakeToggleBtn");
+const topBtn = mkEl("voiceTopbarBtn");
+const statusEl = mkEl("voiceTopbarStatus");
+els["voiceWakeToggleBtn"] = wakeBtn;
+els["voiceTopbarBtn"] = topBtn;
+els["voiceTopbarStatus"] = statusEl;
+let domCb = null;
+const doc = {
+  readyState: "loading",
+  addEventListener(ev, fn) { if (ev === "DOMContentLoaded") domCb = fn; },
+  getElementById(id) { if (!els[id]) els[id] = mkEl(id); return els[id]; },
+  querySelectorAll() { return []; },
+  querySelector() { return null; },
+  createElement(tag) { return mkEl(tag); },
+  body: { appendChild() {} },
+};
+const win = {
+  location: { hostname: "127.0.0.1", pathname: "/", origin: "" },
+  SpeechRecognition: FakeRec,
+  webkitSpeechRecognition: FakeRec,
+  speechSynthesis: { cancel() {}, speak() {}, getVoices() { return []; } },
+  AudioContext: null, webkitAudioContext: null,
+  showToast() {},
+  getOmniSpaceContext() { return { tenantId: "horizon-univ", role: "CENTRAL_ADMIN", spaceId: activeSpaceId }; },
+};
+let submitted = [];
+function fakeFetch(url, opts) {
+  if (String(url).includes("/command")) {
+    submitted.push(JSON.parse(opts.body));
+    return Promise.resolve({ ok: true, json: () => Promise.resolve({ status: "OK", intent: "OK", response: "ok", spoken_response: "" }) });
+  }
+  return Promise.resolve({ ok: true, json: () => Promise.resolve({ enabled: true, wake_word: "Hey OmniSpace", tts_provider: "NONE" }) });
+}
+function fakeSetTimeout(cb, ms) { const id = timers.length + 1; timers.push({ id, cb, ms, due: nowMs + ms, cleared: false }); return id; }
+function fakeClearTimeout(id) { const t = timers.find(x => x.id === id); if (t) t.cleared = true; }
+function runDueTimers() {
+  let progressed = true;
+  while (progressed) {
+    progressed = false;
+    for (const t of timers) {
+      if (!t.cleared && t.due <= nowMs) { t.cleared = true; t.cb(); progressed = true; }
+    }
+  }
+}
+new Function("window","document","fetch","setTimeout","clearTimeout","Date","localStorage","sessionStorage", vaSrc)(
+  win, doc, fakeFetch, fakeSetTimeout, fakeClearTimeout, FakeDate, { getItem: () => null }, { getItem: () => null }
+);
+async function flush() { for (let i = 0; i < 10; i++) await Promise.resolve(); }
+function mkRes(transcript, isFinal, extraAlts = []) {
+  const arr = [{ transcript, confidence: 0.95 }, ...extraAlts.map((t, i) => ({ transcript: t, confidence: 0.85 - i * 0.05 }))];
+  arr.isFinal = isFinal;
+  return arr;
+}
+
+(async () => {
+  domCb(); await flush();
+  const out = {};
+
+  // A. Hands-free selection changes at +250ms and +800ms after final (check-in, release, fault)
+  wakeBtn.listeners.click(); await flush();
+  let rec = recs[recs.length - 1];
+  const wakeCases = [
+    ["wake_check_250", "Hey OmniSpace, check in to this room", 250],
+    ["wake_release_250", "Hey OmniSpace, release this room", 250],
+    ["wake_fault_250", "Hey OmniSpace, report broken projector in this room", 250],
+    ["wake_check_800", "Hey OmniSpace, check in to this room", 800],
+    ["wake_release_800", "Hey OmniSpace, release this room", 800],
+    ["wake_fault_800", "Hey OmniSpace, report broken projector in this room", 800],
+  ];
+  for (const [label, phrase, clickDelay] of wakeCases) {
+    activeSpaceId = "sp-sh201";
+    nowMs += 5000; submitted = [];
+    rec.onresult({ resultIndex: 0, results: [mkRes(phrase, true)] });
+    nowMs += clickDelay;
+    activeSpaceId = "sp-lh204"; // user clicks another room tile after finalization
+    nowMs += 1500; runDueTimers(); await flush();
+    out[label] = submitted.slice();
+  }
+
+  // Null-context-to-clicked-room control: no room selected at final -> clicked sp-lh204 at +250ms -> space_id_context MUST stay undefined
+  activeSpaceId = null;
+  nowMs += 5000; submitted = [];
+  rec.onresult({ resultIndex: 0, results: [mkRes("Hey OmniSpace, release this room", true)] });
+  nowMs += 250;
+  activeSpaceId = "sp-lh204";
+  nowMs += 1500; runDueTimers(); await flush();
+  out.wake_null_to_lh204 = submitted.slice();
+
+  // Browser hands-free conflicting alternatives & period-before-Or
+  activeSpaceId = "sp-sh201";
+  nowMs += 5000; submitted = [];
+  rec.onresult({ resultIndex: 0, results: [mkRes("Hey OmniSpace, report broken projector in this room", true, ["Hey OmniSpace, report broken projector in LH-204"])] });
+  nowMs += 1500; runDueTimers(); await flush();
+  out.wake_alt_conflict = submitted.slice();
+
+  nowMs += 5000; submitted = [];
+  rec.onresult({ resultIndex: 0, results: [mkRes("Hey OmniSpace, check in to SH-201. Or North Hall.", true)] });
+  nowMs += 1500; runDueTimers(); await flush();
+  out.wake_period_or = submitted.slice();
+
+  // Turn off wake mode for PTT cases
+  wakeBtn.listeners.click(); await flush();
+
+  // B. PTT selection changes at +250ms and +800ms after final before rec.onend() (check-in, release, fault)
+  const pttCases = [
+    ["ptt_check_250", "check in to this room", 250],
+    ["ptt_release_250", "release this room", 250],
+    ["ptt_fault_250", "report broken projector in this room", 250],
+    ["ptt_check_800", "check in to this room", 800],
+    ["ptt_release_800", "release this room", 800],
+    ["ptt_fault_800", "report broken projector in this room", 800],
+  ];
+  for (const [label, phrase, clickDelay] of pttCases) {
+    activeSpaceId = "sp-sh201";
+    nowMs += 5000; submitted = [];
+    topBtn.listeners.click();
+    rec = recs[recs.length - 1];
+    rec.onresult({ resultIndex: 0, results: [mkRes(phrase, true)] });
+    nowMs += clickDelay;
+    activeSpaceId = "sp-lh204"; // user clicks another room tile before rec.onend()
+    rec.onend();
+    await flush();
+    out[label] = submitted.slice();
+  }
+
+  // PTT null-context-to-clicked-room control
+  activeSpaceId = null;
+  nowMs += 5000; submitted = [];
+  topBtn.listeners.click();
+  rec = recs[recs.length - 1];
+  rec.onresult({ resultIndex: 0, results: [mkRes("release this room", true)] });
+  nowMs += 250;
+  activeSpaceId = "sp-lh204";
+  rec.onend();
+  await flush();
+  out.ptt_null_to_lh204 = submitted.slice();
+
+  print(JSON.stringify(out));
+})().catch(e => { print("ERR:" + e); throw e; });
+"""
+        )
+        raw = subprocess.check_output([jsc_bin, "-e", js_script], text=True).strip()
+        data = json.loads(raw)
+
+        # Verify all 12 hands-free & PTT selection-change cases stay bound to sp-sh201 and NEVER mutate sp-lh204
+        for label in (
+            "wake_check_250", "wake_release_250", "wake_fault_250",
+            "wake_check_800", "wake_release_800", "wake_fault_800",
+            "ptt_check_250", "ptt_release_250", "ptt_fault_250",
+            "ptt_check_800", "ptt_release_800", "ptt_fault_800",
+        ):
+            self.assertEqual(len(data[label]), 1, f"Expected 1 command for {label}: {data[label]}")
+            cmd = data[label][0]
+            self.assertEqual(
+                cmd.get("space_id_context"),
+                "sp-sh201",
+                f"Selection change redirected {label} away from sp-sh201: {cmd}",
+            )
+            # Replay against real backend: sp-sh201 executes, sp-lh204 stays untouched
+            is_check = "check" in label
+            main_mod.store.__init__()
+            main_mod.store.space_live_state["sp-sh201"]["is_occupied"] = not is_check
+            main_mod.store.space_live_state["sp-lh204"]["is_occupied"] = not is_check
+            lh204_before = main_mod.store.space_live_state["sp-lh204"]["is_occupied"]
+            res = main_mod.voice_engine.execute_voice_command(
+                tenant_id=cmd["tenant_id"],
+                role=cmd["role"],
+                transcript=cmd["transcript"],
+                alternatives=cmd.get("alternatives"),
+                source=cmd.get("source", "VOICE_WEB"),
+                require_wake_word=cmd.get("require_wake_word", False),
+                space_id_context=cmd.get("space_id_context"),
+                allow_mutations=cmd.get("allow_mutations", True),
+            )
+            self.assertTrue(res.get("refresh_state"), f"Bound room execution failed for {label}: {res}")
+            self.assertEqual(main_mod.store.space_live_state["sp-sh201"]["is_occupied"], is_check)
+            self.assertEqual(main_mod.store.space_live_state["sp-lh204"]["is_occupied"], lh204_before)
+
+        # Verify null-context-to-clicked-room controls never acquire sp-lh204
+        for label in ("wake_null_to_lh204", "ptt_null_to_lh204"):
+            self.assertEqual(len(data[label]), 1)
+            cmd = data[label][0]
+            self.assertIsNone(cmd.get("space_id_context"), f"Null context leaked clicked room for {label}: {cmd}")
+            main_mod.store.__init__()
+            main_mod.store.space_live_state["sp-lh204"]["is_occupied"] = True
+            res = main_mod.voice_engine.execute_voice_command(
+                tenant_id=cmd["tenant_id"],
+                role=cmd["role"],
+                transcript=cmd["transcript"],
+                source=cmd.get("source", "VOICE_WEB"),
+                require_wake_word=cmd.get("require_wake_word", False),
+                space_id_context=cmd.get("space_id_context"),
+                allow_mutations=cmd.get("allow_mutations", True),
+            )
+            self.assertFalse(res.get("refresh_state"))
+            self.assertTrue(main_mod.store.space_live_state["sp-lh204"]["is_occupied"])
+
+        # Replay browser-captured conflicting-alternatives & period-before-Or commands against real backend
+        for label in ("wake_alt_conflict", "wake_period_or"):
+            self.assertEqual(len(data[label]), 1)
+            cmd = data[label][0]
+            main_mod.store.__init__()
+            main_mod.store.space_live_state["sp-sh201"]["is_occupied"] = label == "wake_alt_conflict"
+            main_mod.store.space_live_state["sp-lh204"]["is_occupied"] = True
+            wo0 = len(main_mod.store.work_orders)
+            res = main_mod.voice_engine.execute_voice_command(
+                tenant_id=cmd["tenant_id"],
+                role=cmd["role"],
+                transcript=cmd["transcript"],
+                alternatives=cmd.get("alternatives"),
+                source=cmd.get("source", "VOICE_WEB"),
+                require_wake_word=cmd.get("require_wake_word", True),
+                space_id_context=cmd.get("space_id_context"),
+                allow_mutations=cmd.get("allow_mutations", True),
+            )
+            self.assertFalse(res.get("refresh_state"), f"Browser replay mutated for {label}: {res}")
+            self.assertEqual(len(main_mod.store.work_orders), wo0)
+
 
 if __name__ == "__main__":
     unittest.main()
