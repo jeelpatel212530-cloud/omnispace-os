@@ -3,22 +3,23 @@
 What is done, what is being done, and how to carry on. Updated after every step.
 Future work is in [future_work.md](future_work.md).
 
-**Last update:** 25 December 2026, 20:50 IST
+**Last update:** 25 December 2026, 22:35 IST
 
 ## Who does what
 
 | Who | Job |
 |---|---|
-| Claude | Code: fixes, storage, review and merging |
+| Claude | Writes the code, in this folder, in small commits on the branch `pilot-readiness` |
+| Gemini | Live Chrome testing, small error fixes, the PDF report with screenshots, and all documentation |
 | Codex | Independent test of the code |
-| Gemini | Live Chrome testing, the PDF report with screenshots, and all documentation |
 | Jeel | Decisions, approvals, sign-ins, secrets |
 
 ## Rules everyone follows
 
 - The live site stays suspended until the "Before launch" list in future_work.md is done.
 - The platform owner and master admins see nothing of an institution until its admin allows it.
-- Commit only when Jeel asks. Do not push: a push starts a deploy on Render.
+- Commit each finished step once its tests pass. Do not push: a push starts a deploy on Render.
+- One person writes in `backend/` and `frontend/` at a time. Gemini fixes small errors only after "Build ready for testing".
 - Never put passwords, keys or tokens in the code, in these files or in a chat.
 
 ## Done and saved in this folder
@@ -32,18 +33,24 @@ Future work is in [future_work.md](future_work.md).
 7. **Gemini's fixes** of 17:55 reviewed and merged: right-sizing without invented advice, one institution's analysis no longer wipes another's, safer assistant questions, demo names removed from screens, first phone layout fixes. Still to improve: sideways overflow is hidden rather than fixed, the wet-lab button reports "blocked" for any error, reporting a fault still releases the room.
 8. **Tests:** whole suite passing on SQLite and on PostgreSQL. Test tools are now in `requirements-dev.txt` (`pip install -r requirements-dev.txt` fixes the `httpx2` error).
 
-Four AI testers then used the test institution as its owner, its staff and students, an attacker and a usability reviewer. They found the list below.
+9. **Rooms, timetable, booking, calendar and CSV import, repairs, buildings, visitors:** rooms follow the timetable and the clock; booking with chosen times and no clashes; weekly classes and Indian time in calendar files; CSV that is checked first and then imported; anyone can report a fault and every repair has a due time; edit and delete buildings and rooms; nothing invented. Tests: `test_rooms_and_time`, `test_booking`, `test_calendar_import`, `test_csv_timetable`, `test_repairs`, `test_buildings_and_rooms`, `test_generated_plans`, `test_visitors_and_tablet`.
+10. **Storage:** one database row per record, each institution separated by the database itself, several workers, a change is saved completely or not at all, encrypted backups with a tested restore, keys outside the database. Tests: `test_saving`, `test_storage_postgres`, `test_encryption_and_backup`. Settings and upgrade steps: README.
+11. **Speed at campus size** (1,500 rooms, 20,000 classes, 180,000 sensor readings): a check-in took 1,225 ms, now about 9 ms on the server. Sensor readings are added up per room and hour and kept 400 days, no longer in memory.
 
-## In progress
+Four AI testers used the test institution (owner, staff and students, an attacker, a usability reviewer). Codex then tested access and accounts: 15 findings, in `codex_findings_round1.md` in the report folder.
+
+Gemini also began on the rooms part on 25 December at 22:00, because this file was out of date. Everything in that draft is covered by item 9. It is kept on the branch `gemini-rooms-draft`.
+
+## In progress, one after the other
 
 | Part | State |
 |---|---|
-| Rooms, timetable, booking, calendar import, repairs, buildings | Starting |
-| Storage: rows instead of one text, several workers, real backup | Starting |
-| AI assistant, voice, analytics, energy, notifications | Waiting for the first two |
-| Screens: right institution, roles, daily jobs, plain words, phone | Waiting for the first two |
+| Codex's 15 findings about access and accounts | Next |
+| Storage limits: archive for old records, messages with retries, shared request limits, late-repair message, real migration file | 2 of 6 done |
+| AI assistant, voice, energy, notifications | Not started |
+| Screens: right institution first, roles, daily jobs, plain words, phone | Not started |
 
-After each part: Claude reviews it, merges it, runs every test, saves it here. After all four: Codex tests, Gemini tests in Chrome and writes the documents, then commit.
+After each part: every test on SQLite and PostgreSQL, a live check with the test institution, a commit here, this file updated. Then Gemini runs its 79 checks (`05_Final_Build_Test_2026-12/test_plan.md` in the report folder) and Codex tests again.
 
 ## How to carry on in a new session
 
