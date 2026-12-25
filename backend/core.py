@@ -17,10 +17,22 @@ import json
 import os
 import secrets
 import uuid
+from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone, tzinfo
 from typing import Any, Dict, List, Optional, Tuple
 from zoneinfo import ZoneInfo
 
+
+STATE_COLOURS = {
+    "AVAILABLE": "#10B981",
+    "BOOKED": "#8B5CF6",  # a class is on, nobody has checked in
+    "OCCUPIED": "#3B82F6",
+    "GHOST_CANDIDATE": "#F59E0B",  # a class is on, but nobody came
+    "MAINTENANCE_ACTIVE": "#EF4444",
+}
+UNUSED_AFTER = timedelta(minutes=15)
+SIGNAL_SOURCES = ("QR_PLAQUE", "WIFI_SNMP", "IOT_WEBHOOK")
+OPEN_TICKET_STATES = ("OPEN", "IN_PROGRESS")
 
 PII_FORBIDDEN_KEYS = {
     "name", "full_name", "student_name", "employee_name", "faculty_name",
@@ -175,6 +187,16 @@ def parse_iso(value: Any) -> datetime:
     return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
 
 
+def class_title(ev: Dict[str, Any]) -> str:
+    return str(ev.get("title") or ev.get("course_or_dept_code") or "Booked")
+
+
+def class_summary(ev: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    if ev is None:
+        return None
+    return {"event_id": ev["event_id"], "title": class_title(ev), "start_time": ev["start_time"], "end_time": ev["end_time"]}
+
+
 def utc_now() -> datetime:
     return datetime.now(timezone.utc)
 
@@ -301,61 +323,133 @@ class OmniSpaceStore:
                 pass
         return evt
 
-    def compute_live_color(self, tenant_id: str, space_id: str) -> Tuple[str, str]:
-        """
-        4-color priority state machine:
-        Red (Maintenance Active) > Amber (Ghost Candidate) > Blue (Occupied) > Green (Available)
-        """
-        space = self.get_by_tenant(self.spaces, tenant_id, space_id)
-        live = self.space_live_state.get(space_id, {})
-        active_wo = any(
-            wo["tenant_id"] == tenant_id
-            and wo["space_id"] == space_id
-            and wo["status"] in ("OPEN", "IN_PROGRESS")
-            for wo in self.work_orders.values()
+    @staticmethod
+    def people_present(live: Dict[str, Any], now: datetime) -> bool:
+        """Somebody checked in, or a sensor saw people, and that has not run out yet."""
+        # Older versions marked a room as occupied because it was booked; that says nothing about people.
+        if not live.get("is_occupied") or live.get("state_source") in ("NATIVE_SCHEDULER", "PREEMPTION_REALLOCATION"):
+            return False
+        until = live.get("occupied_until")
+        return until is None or now < parse_iso(until)
+
+    def classes_by_room(self, tenant_id: str, start: datetime, end: datetime) -> Dict[str, List[Dict[str, Any]]]:
+        """Classes that take up any time between start and end, grouped by room, earliest first."""
+        rooms: Dict[str, List[Tuple[datetime, Dict[str, Any]]]] = defaultdict(list)
+        for ev in self.schedules.values():
+            if ev["tenant_id"] == tenant_id and ev["status"] == "ACTIVE":
+                begins = parse_iso(ev["start_time"])
+                if begins < end and parse_iso(ev["end_time"]) > start:
+                    rooms[ev["space_id"]].append((begins, ev))
+        return {room: [ev for _, ev in sorted(classes, key=lambda c: c[0])] for room, classes in rooms.items()}
+
+    def closed_rooms(self, tenant_id: str) -> set[str]:
+        """Rooms nobody can use: closed by staff, or with an open repair that closes the room."""
+        closed = {s["space_id"] for s in self.spaces.values() if s["tenant_id"] == tenant_id and s.get("status", "ACTIVE") != "ACTIVE"}
+        return closed | {
+            w["space_id"] for w in self.work_orders.values()
+            if w["tenant_id"] == tenant_id and w["status"] in OPEN_TICKET_STATES and w.get("closes_room", True)
+        }
+
+    def _watched_buildings(self, tenant_id: str) -> set[str]:
+        """Buildings where a sensor has reported or somebody has checked in. Elsewhere an empty room proves nothing."""
+        return {
+            s["building_id"] for s in self.spaces.values()
+            if s["tenant_id"] == tenant_id and (
+                self.space_live_state.get(s["space_id"], {}).get("signal_seen")
+                or self.space_live_state.get(s["space_id"], {}).get("state_source") in SIGNAL_SOURCES
+            )
+        }
+
+    def record_signal(self, space_id: str, source: str, occupied: bool, until: datetime, devices: int = 0) -> Dict[str, Any]:
+        """A check-in or a sensor reading, which holds until the given time."""
+        live = self.space_live_state[space_id]
+        live.update(
+            is_occupied=occupied, anon_device_count=devices, state_source=source, override_active=False,
+            occupied_until=until.isoformat(), last_telemetry_at=iso_now(), signal_seen=True,
         )
-        if space.get("status") == "MAINTENANCE_CLOSED" or active_wo:
-            return "MAINTENANCE_ACTIVE", "#EF4444"
-        if live.get("ghost_candidate"):
-            return "GHOST_CANDIDATE", "#F59E0B"
-        if live.get("is_occupied"):
-            return "OCCUPIED", "#3B82F6"
-        return "AVAILABLE", "#10B981"
+        return live
+
+    def log_occupancy(self, tenant_id: str, space_id: str, devices: int, booked: bool, event_type: str) -> None:
+        now = utc_now()
+        local = now.astimezone(campus_timezone(self.organizations.get(tenant_id)))
+        self.occupancy_logs.append({
+            "timestamp": now.isoformat(),
+            "tenant_id": tenant_id,
+            "space_id": space_id,
+            "day_of_week": local.strftime("%A"),
+            "hour": local.hour,
+            "anon_device_count": devices,
+            "booked": booked,
+            "event_type": event_type,
+        })
+
+    def room_states(self, tenant_id: str) -> Dict[str, Dict[str, Any]]:
+        """What every room is doing now, by room id, from one pass over the timetable."""
+        now = utc_now()
+        classes = self.classes_by_room(tenant_id, now, now + timedelta(hours=24))
+        closed = self.closed_rooms(tenant_id)
+        watched = self._watched_buildings(tenant_id)
+        states = {}
+        for room in self.spaces.values():
+            if room["tenant_id"] != tenant_id:
+                continue
+            space_id = room["space_id"]
+            coming = classes.get(space_id, [])
+            current = next((ev for ev in coming if parse_iso(ev["start_time"]) <= now), None)
+            following = next((ev for ev in coming if parse_iso(ev["start_time"]) > now), None)
+            present = self.people_present(self.space_live_state.get(space_id, {}), now)
+            unused = bool(
+                current and not present and space_id not in closed and room["building_id"] in watched
+                and parse_iso(current["start_time"]) + UNUSED_AFTER <= now
+            )
+            only_measuring = self.buildings.get(room["building_id"], {}).get("operational_mode") == "BASELINE_ONLY"
+            if space_id in closed:
+                label = "MAINTENANCE_ACTIVE"
+            elif present:
+                label = "OCCUPIED"
+            elif unused and not only_measuring:
+                label = "GHOST_CANDIDATE"
+            else:
+                label = "BOOKED" if current else "AVAILABLE"
+            states[space_id] = {
+                "live_state": label,
+                "color_hex": STATE_COLOURS[label],
+                "now": class_summary(current),
+                "next": class_summary(following),
+                "free_until": following["start_time"] if following and label == "AVAILABLE" else None,
+                "is_occupied": present,
+                "unused": unused,
+            }
+        return states
+
+    def compute_live_color(self, tenant_id: str, space_id: str) -> Tuple[str, str]:
+        self.get_by_tenant(self.spaces, tenant_id, space_id)
+        state = self.room_states(tenant_id)[space_id]
+        return state["live_state"], state["color_hex"]
 
     def get_enriched_spaces(self, tenant_id: str) -> List[Dict[str, Any]]:
-        spaces = self.list_by_tenant(self.spaces, tenant_id)
-        result = []
-        for s in spaces:
-            state_label, color_hex = self.compute_live_color(tenant_id, s["space_id"])
-            live = self.space_live_state.get(s["space_id"], {})
-            bldg = self.buildings.get(s["building_id"], {})
-            flr = self.floors.get(s.get("floor_id", ""), {})
-            zone = self.zones.get(s["zone_id"], {})
-            room_assets = [
-                a for a in self.assets.values()
-                if a["tenant_id"] == tenant_id and a["space_id"] == s["space_id"]
-            ]
-            open_wos = [
-                w for w in self.work_orders.values()
-                if w["tenant_id"] == tenant_id
-                and w["space_id"] == s["space_id"]
-                and w["status"] in ("OPEN", "IN_PROGRESS")
-            ]
-            s["live_state"] = state_label
-            s["color_hex"] = color_hex
-            s["is_occupied"] = bool(live.get("is_occupied", False))
+        states = self.room_states(tenant_id)
+        assets = Counter(a["space_id"] for a in self.assets.values() if a["tenant_id"] == tenant_id)
+        tickets = Counter(
+            w["space_id"] for w in self.work_orders.values() if w["tenant_id"] == tenant_id and w["status"] in OPEN_TICKET_STATES
+        )
+        result = self.list_by_tenant(self.spaces, tenant_id)
+        for s in result:
+            space_id = s["space_id"]
+            state = states[space_id]
+            live = self.space_live_state.get(space_id, {})
+            building = self.buildings.get(s["building_id"], {})
+            s.update({k: state[k] for k in ("live_state", "color_hex", "now", "next", "free_until", "is_occupied")})
             s["state_source"] = live.get("state_source", "CALENDAR_SYNC")
-            s["anon_device_count"] = int(live.get("anon_device_count", 0))
+            s["anon_device_count"] = int(live.get("anon_device_count", 0)) if state["is_occupied"] else 0
             s["override_active"] = bool(live.get("override_active", False))
-            s["ghost_candidate"] = bool(live.get("ghost_candidate", False))
             s["last_telemetry_at"] = live.get("last_telemetry_at")
-            s["building_name"] = bldg.get("name", "")
-            s["floor_name"] = flr.get("name", "Floor 1")
-            s["operational_mode"] = bldg.get("operational_mode", "SHADOW_RECOMMEND")
-            s["zone_name"] = zone.get("name", "")
-            s["asset_count"] = len(room_assets)
-            s["open_work_orders"] = len(open_wos)
-            result.append(s)
+            s["building_name"] = building.get("name", "")
+            s["floor_name"] = self.floors.get(s.get("floor_id", ""), {}).get("name", "Floor 1")
+            s["operational_mode"] = building.get("operational_mode", "SHADOW_RECOMMEND")
+            s["zone_name"] = self.zones.get(s["zone_id"], {}).get("name", "")
+            s["asset_count"] = assets[space_id]
+            s["open_work_orders"] = tickets[space_id]
         return sorted(result, key=lambda x: x["code"])
 
     DEFAULT_BUILDING_WAYFINDING: Dict[str, Dict[str, Any]] = {
@@ -694,16 +788,16 @@ class OmniSpaceStore:
         # Live occupancy states (zero PII, with telemetry freshness timestamps)
         now_iso = now.isoformat()
         self.space_live_state = {
-            "sp-lh204": {"space_id": "sp-lh204", "tenant_id": "horizon-univ", "is_occupied": True, "state_source": "WIFI_SNMP", "anon_device_count": 112, "occupied_until": (now + timedelta(hours=1)).isoformat(), "override_active": False, "ghost_candidate": False, "last_telemetry_at": now_iso},
-            "sp-sh201": {"space_id": "sp-sh201", "tenant_id": "horizon-univ", "is_occupied": False, "state_source": "QR_PLAQUE", "anon_device_count": 0, "occupied_until": None, "override_active": False, "ghost_candidate": False, "last_telemetry_at": now_iso},
-            "sp-sh202": {"space_id": "sp-sh202", "tenant_id": "horizon-univ", "is_occupied": False, "state_source": "WIFI_SNMP", "anon_device_count": 0, "occupied_until": (now + timedelta(minutes=45)).isoformat(), "override_active": False, "ghost_candidate": True, "last_telemetry_at": now_iso},
-            "sp-sh203": {"space_id": "sp-sh203", "tenant_id": "horizon-univ", "is_occupied": False, "state_source": "CALENDAR_SYNC", "anon_device_count": 0, "occupied_until": None, "override_active": False, "ghost_candidate": False, "last_telemetry_at": now_iso},
-            "sp-lab205": {"space_id": "sp-lab205", "tenant_id": "horizon-univ", "is_occupied": True, "state_source": "IOT_WEBHOOK", "anon_device_count": 34, "occupied_until": (now + timedelta(hours=2)).isoformat(), "override_active": False, "ghost_candidate": False, "last_telemetry_at": now_iso},
-            "sp-wet206": {"space_id": "sp-wet206", "tenant_id": "horizon-univ", "is_occupied": False, "state_source": "CALENDAR_SYNC", "anon_device_count": 0, "occupied_until": None, "override_active": False, "ghost_candidate": False, "last_telemetry_at": now_iso},
-            "sp-srv207": {"space_id": "sp-srv207", "tenant_id": "horizon-univ", "is_occupied": True, "state_source": "IOT_WEBHOOK", "anon_device_count": 2, "occupied_until": None, "override_active": False, "ghost_candidate": False, "last_telemetry_at": now_iso},
-            "sp-wh101": {"space_id": "sp-wh101", "tenant_id": "horizon-univ", "is_occupied": False, "state_source": "CALENDAR_SYNC", "anon_device_count": 0, "occupied_until": None, "override_active": False, "ghost_candidate": False, "last_telemetry_at": now_iso},
-            "sp-ap101": {"space_id": "sp-ap101", "tenant_id": "apex-coaching", "is_occupied": True, "state_source": "QR_PLAQUE", "anon_device_count": 0, "occupied_until": (now + timedelta(hours=1)).isoformat(), "override_active": False, "ghost_candidate": False, "last_telemetry_at": now_iso},
-            "sp-ap102": {"space_id": "sp-ap102", "tenant_id": "apex-coaching", "is_occupied": False, "state_source": "QR_PLAQUE", "anon_device_count": 0, "occupied_until": None, "override_active": False, "ghost_candidate": False, "last_telemetry_at": now_iso},
+            "sp-lh204": {"space_id": "sp-lh204", "tenant_id": "horizon-univ", "is_occupied": True, "state_source": "WIFI_SNMP", "anon_device_count": 112, "occupied_until": (now + timedelta(hours=1)).isoformat(), "override_active": False, "last_telemetry_at": now_iso},
+            "sp-sh201": {"space_id": "sp-sh201", "tenant_id": "horizon-univ", "is_occupied": False, "state_source": "QR_PLAQUE", "anon_device_count": 0, "occupied_until": None, "override_active": False, "last_telemetry_at": now_iso},
+            "sp-sh202": {"space_id": "sp-sh202", "tenant_id": "horizon-univ", "is_occupied": False, "state_source": "WIFI_SNMP", "anon_device_count": 0, "occupied_until": (now + timedelta(minutes=45)).isoformat(), "override_active": False, "last_telemetry_at": now_iso},
+            "sp-sh203": {"space_id": "sp-sh203", "tenant_id": "horizon-univ", "is_occupied": False, "state_source": "CALENDAR_SYNC", "anon_device_count": 0, "occupied_until": None, "override_active": False, "last_telemetry_at": now_iso},
+            "sp-lab205": {"space_id": "sp-lab205", "tenant_id": "horizon-univ", "is_occupied": True, "state_source": "IOT_WEBHOOK", "anon_device_count": 34, "occupied_until": (now + timedelta(hours=2)).isoformat(), "override_active": False, "last_telemetry_at": now_iso},
+            "sp-wet206": {"space_id": "sp-wet206", "tenant_id": "horizon-univ", "is_occupied": False, "state_source": "CALENDAR_SYNC", "anon_device_count": 0, "occupied_until": None, "override_active": False, "last_telemetry_at": now_iso},
+            "sp-srv207": {"space_id": "sp-srv207", "tenant_id": "horizon-univ", "is_occupied": True, "state_source": "IOT_WEBHOOK", "anon_device_count": 2, "occupied_until": None, "override_active": False, "last_telemetry_at": now_iso},
+            "sp-wh101": {"space_id": "sp-wh101", "tenant_id": "horizon-univ", "is_occupied": False, "state_source": "CALENDAR_SYNC", "anon_device_count": 0, "occupied_until": None, "override_active": False, "last_telemetry_at": now_iso},
+            "sp-ap101": {"space_id": "sp-ap101", "tenant_id": "apex-coaching", "is_occupied": True, "state_source": "QR_PLAQUE", "anon_device_count": 0, "occupied_until": (now + timedelta(hours=1)).isoformat(), "override_active": False, "last_telemetry_at": now_iso},
+            "sp-ap102": {"space_id": "sp-ap102", "tenant_id": "apex-coaching", "is_occupied": False, "state_source": "QR_PLAQUE", "anon_device_count": 0, "occupied_until": None, "override_active": False, "last_telemetry_at": now_iso},
         }
 
         # Seed Schedules (including active bookings & high-priority exam)

@@ -53,6 +53,7 @@ STATUTORY_EMERGENCY_DISCLAIMER = (
 )
 
 VALID_OPERATIONAL_MODES = ("BASELINE_ONLY", "SHADOW_RECOMMEND", "ACTIVE_RELEASE")
+ZONE_STATES = ("ACTIVE", "MAINTENANCE_CLOSED")
 
 
 class BMSExclusionViolationError(Exception):
@@ -97,7 +98,7 @@ class RBACEnforcer:
 
         perms = ROLE_PERMISSIONS.get(role)
         if not perms or not perms.get(permission, False):
-            raise PermissionDeniedError(f"Role '{role}' lacks required permission '{permission}'.")
+            raise PermissionDeniedError("You don't have permission to do this. Ask your organisation's admin.")
 
     def check_copilot_tool(self, role: str, tool_name: str) -> None:
         perms = ROLE_PERMISSIONS.get(role, {})
@@ -133,32 +134,27 @@ class HierarchyCascadeEngine:
 
     def set_zone_status(self, tenant_id: str, role: str, zone_id: str, status: str) -> Dict[str, Any]:
         self.rbac.check(role, "manage_hierarchy")
+        if status not in ZONE_STATES:
+            raise ValueError("A wing can only be open (ACTIVE) or closed (MAINTENANCE_CLOSED).")
         zone = self.store.get_by_tenant(self.store.zones, tenant_id, zone_id)
         zone["status"] = status
-        affected_spaces = []
+        closed = status == "MAINTENANCE_CLOSED"
+        rooms = {s["space_id"]: s for s in self.store.spaces.values() if s["tenant_id"] == tenant_id and s["zone_id"] == zone_id}
+        for room in rooms.values():
+            room["status"] = status
         flagged_schedules = []
-
-        for sp in self.store.spaces.values():
-            if sp["tenant_id"] == tenant_id and sp["zone_id"] == zone_id:
-                sp["status"] = status
-                affected_spaces.append(sp["code"])
-                live = self.store.space_live_state.get(sp["space_id"])
-                if live and status == "MAINTENANCE_CLOSED":
-                    live["is_occupied"] = False
-                    live["state_source"] = "HIERARCHY_CASCADE"
-                for ev in self.store.schedules.values():
-                    if ev["tenant_id"] == tenant_id and ev["space_id"] == sp["space_id"] and ev["status"] == "ACTIVE":
-                        if status == "MAINTENANCE_CLOSED":
-                            ev["reallocation_required"] = True
-                            flagged_schedules.append(ev["course_or_dept_code"])
-                        else:
-                            ev["reallocation_required"] = False
+        now = utc_now()
+        for ev in self.store.schedules.values():
+            if ev["space_id"] in rooms and ev["status"] == "ACTIVE" and parse_iso(ev["end_time"]) > now:
+                ev["reallocation_required"] = closed
+                if closed:
+                    flagged_schedules.append(ev["course_or_dept_code"])
 
         payload = {
             "zone_id": zone_id,
             "zone_name": zone["name"],
             "new_status": status,
-            "cascaded_spaces": affected_spaces,
+            "cascaded_spaces": [r["code"] for r in rooms.values()],
             "reallocation_flagged_events": flagged_schedules,
         }
         self.store.emit_event(tenant_id, "HIERARCHY_CASCADE", payload)
@@ -371,7 +367,6 @@ class GridBuilderNormalizer:
             "anon_device_count": 0,
             "occupied_until": None,
             "override_active": False,
-            "ghost_candidate": False,
         }
         self.store.emit_event(
             tenant_id,
@@ -665,74 +660,52 @@ class TelemetryAndGhostRoomEngine:
         }
 
     def qr_action(
-        self, tenant_id: str, role: str, space_id: str, action: str, reason_code: str = "FINISHED_EARLY"
+        self, tenant_id: str, role: str, space_id: str, action: str, reason_code: str = "FINISHED_EARLY", at_door: bool = False
     ) -> Dict[str, Any]:
+        """`at_door` means the caller scanned the signed code on this room's door."""
         sp = self.store.get_by_tenant(self.store.spaces, tenant_id, space_id)
-        live = self.store.space_live_state[space_id]
+        now = utc_now()
 
         if action in ("CHECK_IN", "CLAIM_ADHOC"):
-            live["is_occupied"] = True
-            live["state_source"] = "QR_PLAQUE"
-            live["ghost_candidate"] = False
-            live["override_active"] = False
-            live["occupied_until"] = (utc_now() + timedelta(hours=1)).isoformat()
-            live["last_telemetry_at"] = iso_now()
-            self.store.occupancy_logs.append({
-                "timestamp": iso_now(),
-                "tenant_id": tenant_id,
-                "space_id": space_id,
-                "day_of_week": utc_now().strftime("%A"),
-                "hour": utc_now().hour,
-                "anon_device_count": max(1, live.get("anon_device_count", 1)),
-                "booked": True,
-                "event_type": f"QR_{action}",
-            })
+            if not at_door and not ROLE_PERMISSIONS.get(role, {}).get("early_release"):
+                raise PermissionDeniedError("Scan the code on the room's door to check in.")
+            live = self.store.space_live_state[space_id]
+            devices = int(live.get("anon_device_count", 0)) if self.store.people_present(live, now) else 0
+            coming = self.store.classes_by_room(tenant_id, now, now + timedelta(hours=1)).get(space_id, [])
+            # A teacher often arrives while the previous class is still on, so a class about to start counts too.
+            theirs = [ev for ev in coming if parse_iso(ev["start_time"]) <= now + timedelta(minutes=15)]
+            if theirs:
+                until = parse_iso(theirs[-1]["end_time"])
+            else:
+                until = parse_iso(coming[0]["start_time"]) if coming else now + timedelta(hours=1)
+            self.store.record_signal(space_id, "QR_PLAQUE", True, until, devices)
+            self.store.log_occupancy(tenant_id, space_id, max(1, devices), bool(theirs), f"QR_{action}")
             evt = self.store.emit_event(tenant_id, f"QR_{action}", {"space_id": space_id, "room": sp["code"]})
             return {"room": sp["code"], "space_id": space_id, "action": action, "live_state": "OCCUPIED", "event_id": evt["id"]}
 
         if action == "EARLY_RELEASE":
             self.rbac.check(role, "early_release")
-            live["is_occupied"] = False
-            live["anon_device_count"] = 0
-            live["state_source"] = "EARLY_RELEASE_OVERRIDE"
-            live["override_active"] = True
-            live["ghost_candidate"] = False
-            live["last_telemetry_at"] = iso_now()
-            now_ts = utc_now()
-            active_ev = next(
-                (
-                    ev for ev in self.store.schedules.values()
-                    if ev.get("tenant_id") == tenant_id
-                    and ev.get("space_id") == space_id
-                    and ev.get("status") == "ACTIVE"
-                    and parse_iso(ev["start_time"]) <= now_ts < parse_iso(ev["end_time"])
-                ),
-                None,
+            self.store.space_live_state[space_id].update(
+                is_occupied=False, anon_device_count=0, state_source="EARLY_RELEASE_OVERRIDE", override_active=True,
+                last_telemetry_at=iso_now(),
             )
-            if active_ev:
-                ev_start = parse_iso(active_ev["start_time"])
-                ev_end = parse_iso(active_ev["end_time"])
-                sched_mins = max(15, int(round((ev_end - ev_start).total_seconds() / 60)))
-                act_mins = max(1, min(sched_mins, int(round((now_ts - ev_start).total_seconds() / 60))))
-                ev_id = active_ev["event_id"]
-                ev_course = active_ev.get("course_or_dept_code") or sp["code"]
-            else:
-                sched_mins = 60
-                act_mins = 0
-                ev_id = "adhoc-release"
-                ev_course = sp["code"]
-            ovr = {
-                "override_id": f"ovr-{uuid.uuid4().hex[:6]}",
-                "tenant_id": tenant_id,
-                "event_id": ev_id,
-                "space_id": space_id,
-                "course_or_dept_code": ev_course,
-                "scheduled_mins": sched_mins,
-                "actual_mins": act_mins,
-                "released_at": iso_now(),
-                "reason_code": reason_code,
-            }
-            self.store.override_events.insert(0, ovr)
+            ovr = None
+            for ev in self.store.classes_by_room(tenant_id, now, now).get(space_id, []):
+                ev["status"] = "RELEASED_EARLY"
+                ev["released_at"] = now.isoformat()
+                starts = parse_iso(ev["start_time"])
+                ovr = {
+                    "override_id": f"ovr-{uuid.uuid4().hex[:6]}",
+                    "tenant_id": tenant_id,
+                    "event_id": ev["event_id"],
+                    "space_id": space_id,
+                    "course_or_dept_code": ev["course_or_dept_code"],
+                    "scheduled_mins": round((parse_iso(ev["end_time"]) - starts).total_seconds() / 60),
+                    "actual_mins": round((now - starts).total_seconds() / 60),
+                    "released_at": now.isoformat(),
+                    "reason_code": reason_code,
+                }
+                self.store.override_events.insert(0, ovr)
             evt = self.store.emit_event(tenant_id, "EARLY_RELEASE", {"space_id": space_id, "room": sp["code"], "reason": reason_code})
             return {"room": sp["code"], "space_id": space_id, "action": action, "reason_code": reason_code, "override": ovr, "event_id": evt["id"]}
 
@@ -745,88 +718,39 @@ class TelemetryAndGhostRoomEngine:
         if not space_id:
             raise ValueError("Missing required field 'space_id'.")
         sp = self.store.get_by_tenant(self.store.spaces, tenant_id, space_id)
-        duration_mins = int(payload.get("active_session_mins", 60))
-        anon_count = int(payload.get("anon_device_count", 1))
-        live = self.store.space_live_state[space_id]
-        live["is_occupied"] = anon_count > 0
-        live["anon_device_count"] = anon_count
-        live["state_source"] = "IOT_WEBHOOK"
-        live["ghost_candidate"] = False
-        live["occupied_until"] = (utc_now() + timedelta(minutes=duration_mins)).isoformat()
-        live["last_telemetry_at"] = iso_now()
-
-        self.store.occupancy_logs.append({
-            "timestamp": iso_now(),
-            "tenant_id": tenant_id,
-            "space_id": space_id,
-            "day_of_week": utc_now().strftime("%A"),
-            "hour": utc_now().hour,
-            "anon_device_count": anon_count,
-            "booked": True,
-            "event_type": "IOT_WEBHOOK",
-        })
-        self.store.emit_event(tenant_id, "IOT_WEBHOOK", {"space_id": space_id, "room": sp["code"], "anon_device_count": anon_count})
-        return {"status": "accepted", "zero_pii_verified": True, "room": sp["code"], "is_occupied": live["is_occupied"]}
+        now = utc_now()
+        devices = int(payload.get("anon_device_count", 1))
+        until = now + timedelta(minutes=int(payload.get("active_session_mins", 60)))
+        self.store.record_signal(space_id, "IOT_WEBHOOK", devices > 0, until, devices)
+        booked = space_id in self.store.classes_by_room(tenant_id, now, now)
+        self.store.log_occupancy(tenant_id, space_id, devices, booked, "IOT_WEBHOOK")
+        self.store.emit_event(tenant_id, "IOT_WEBHOOK", {"space_id": space_id, "room": sp["code"], "anon_device_count": devices})
+        return {"status": "accepted", "zero_pii_verified": True, "room": sp["code"], "is_occupied": devices > 0}
 
     def run_ghost_room_evaluation(self, tenant_id: str) -> Dict[str, Any]:
-        """Evaluates classes that began at least 15 minutes ago and are still running, with no sign of use."""
+        """Classes that began at least 15 minutes ago and are still on, in a room where nobody has shown up."""
         org = self.store._assert_tenant(tenant_id)
-        now = utc_now()
         findings = []
-        for ev in self.store.schedules.values():
-            if ev["tenant_id"] != tenant_id or ev["status"] != "ACTIVE":
+        for space_id, state in self.store.room_states(tenant_id).items():
+            sp = self.store.spaces[space_id]
+            mode = self.store.buildings.get(sp["building_id"], {}).get("operational_mode")
+            if not state["unused"] or mode not in VALID_OPERATIONAL_MODES:
                 continue
-            starts, ends = parse_iso(ev["start_time"]), parse_iso(ev["end_time"])
-            if not (starts + timedelta(minutes=15) <= now < ends):
-                continue
-            sp = self.store.spaces.get(ev["space_id"])
-            if not sp:
-                continue
-            live = self.store.space_live_state[sp["space_id"]]
-            bldg = self.store.buildings[sp["building_id"]]
-            mode = bldg.get("operational_mode")
-
-            # Flag if booked but 0 devices and not checked in
-            if not live["is_occupied"] and live.get("anon_device_count", 0) == 0:
-                if mode == "BASELINE_ONLY":
-                    findings.append({
-                        "room": sp["code"],
-                        "event": ev["course_or_dept_code"],
-                        "event_id": ev["event_id"],
-                        "mode": mode,
-                        "action_taken": "LOGGED_BASELINE_ONLY (no public state change)",
-                    })
-                elif mode == "SHADOW_RECOMMEND":
-                    live["ghost_candidate"] = True
-                    self.store.occupancy_logs.append({
-                        "timestamp": iso_now(),
-                        "tenant_id": tenant_id,
-                        "space_id": sp["space_id"],
-                        "day_of_week": utc_now().strftime("%A"),
-                        "hour": utc_now().hour,
-                        "anon_device_count": 0,
-                        "booked": True,
-                        "event_type": "SHADOW_RELEASE_RECOMMENDED",
-                    })
-                    findings.append({
-                        "room": sp["code"],
-                        "event": ev["course_or_dept_code"],
-                        "event_id": ev["event_id"],
-                        "mode": mode,
-                        "action_taken": "SHADOW_RELEASE_RECOMMENDED logged (flagged Amber; room not auto-released)",
-                    })
-                elif mode == "ACTIVE_RELEASE":
-                    live["ghost_candidate"] = False
-                    live["is_occupied"] = False
-                    live["state_source"] = "GHOST_AUTO_RELEASE"
-                    ev["status"] = "RELEASED_GHOST"
-                    findings.append({
-                        "room": sp["code"],
-                        "event": ev["course_or_dept_code"],
-                        "event_id": ev["event_id"],
-                        "mode": mode,
-                        "action_taken": "AUTO_RELEASED at T+15 min after unconfirmed T+10 min prompt",
-                    })
+            ev = self.store.schedules[state["now"]["event_id"]]
+            if mode == "ACTIVE_RELEASE":
+                self.store.space_live_state[space_id]["state_source"] = "GHOST_AUTO_RELEASE"
+                ev["status"] = "RELEASED_GHOST"
+                taken = "AUTO_RELEASED at T+15 min after unconfirmed T+10 min prompt"
+            elif mode == "SHADOW_RECOMMEND":
+                taken = "SHADOW_RELEASE_RECOMMENDED logged (flagged Amber; room not auto-released)"
+                if not ev.get("flagged_unused_at"):  # one missed class is one record, however often this runs
+                    ev["flagged_unused_at"] = iso_now()
+                    self.store.log_occupancy(tenant_id, space_id, 0, True, "SHADOW_RELEASE_RECOMMENDED")
+            else:
+                taken = "LOGGED_BASELINE_ONLY (no public state change)"
+            findings.append({
+                "room": sp["code"], "event": ev["course_or_dept_code"], "event_id": ev["event_id"], "mode": mode, "action_taken": taken,
+            })
 
         self.store.emit_event(tenant_id, "GHOST_EVALUATION", {"findings": len(findings), "wifi_polling": org["wifi_polling_enabled"]})
         return {"wifi_polling_enabled": org["wifi_polling_enabled"], "evaluated_ghosts": findings}
@@ -853,12 +777,15 @@ class AssetAndWorkOrderEngine:
         self.store._assert_tenant(tenant_id)
         updated = []
         new_alerts = []
+        states = self.store.room_states(tenant_id)
+        now = utc_now()
+        exam_rooms = {
+            ev["space_id"] for ev in self.store.schedules.values()
+            if ev["tenant_id"] == tenant_id and ev["status"] == "ACTIVE" and ev["priority_weight"] >= 80 and parse_iso(ev["end_time"]) > now
+        }
 
         for asset in self.store.assets.values():
-            if asset["tenant_id"] != tenant_id:
-                continue
-            live = self.store.space_live_state.get(asset["space_id"], {})
-            if not live.get("is_occupied") or live.get("ghost_candidate"):
+            if asset["tenant_id"] != tenant_id or not states[asset["space_id"]]["is_occupied"]:
                 continue
 
             asset["cumulative_runtime_hrs"] = round(asset["cumulative_runtime_hrs"] + hours_increment, 1)
@@ -875,12 +802,7 @@ class AssetAndWorkOrderEngine:
 
             if asset["health_status"] in ("WARNING", "CRITICAL"):
                 sp = self.store.spaces[asset["space_id"]]
-                exam_risk = any(
-                    ev["tenant_id"] == tenant_id
-                    and ev["space_id"] == asset["space_id"]
-                    and ev["priority_weight"] >= 80
-                    for ev in self.store.schedules.values()
-                )
+                exam_risk = asset["space_id"] in exam_rooms
                 alert = {
                     "alert_id": f"alt-{uuid.uuid4().hex[:6]}",
                     "tenant_id": tenant_id,

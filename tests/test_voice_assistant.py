@@ -627,13 +627,13 @@ class TestVoiceAssistantAll3Tiers(unittest.TestCase):
             self.assertNotEqual(rk_stray["intent"], "ROOM_CHECK_IN", f"Stray kiosk phrase must not check in: {stray_kiosk}")
             self.assertEqual(main_mod.store.space_live_state["sp-lh204"]["is_occupied"], lh204_before)
 
-        # Explicit kiosk check-in DOES check in to the kiosk room
+        # Explicit check-in by staff at the kiosk DOES check in to the kiosk room (a student scans the door code instead)
         for explicit_kiosk in ("Check in", "check-in"):
             rk_ok = main_mod.execute_voice_command(
                 "horizon-univ",
                 main_mod.VoiceCommandReq(
                     tenant_id="horizon-univ",
-                    role="STANDARD_USER",
+                    role="INSTRUCTOR",
                     transcript=explicit_kiosk,
                     source="VOICE_KIOSK",
                     space_id_context="sp-lh204",

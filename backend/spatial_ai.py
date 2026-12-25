@@ -696,7 +696,6 @@ class SpatialAIEngine:
             "anon_device_count": 0,
             "occupied_until": None,
             "override_active": False,
-            "ghost_candidate": False,
             "last_telemetry_at": iso_now(),
         }
         self.store.emit_event(target_tenant_id, "ARCHITECTURAL_UNIT_ADDED", {
@@ -2526,7 +2525,6 @@ class SpatialAIEngine:
                 "anon_device_count": 0,
                 "occupied_until": None,
                 "override_active": False,
-                "ghost_candidate": False,
                 "last_telemetry_at": iso_now(),
             }
             existing_spaces.append(sp)

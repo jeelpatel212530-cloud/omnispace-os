@@ -280,7 +280,6 @@ class StorageAndOrgProvisioningEngine:
             "anon_device_count": 0,
             "occupied_until": None,
             "override_active": False,
-            "ghost_candidate": False,
             "last_telemetry_at": iso_now(),
         }
 

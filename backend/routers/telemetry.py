@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from backend.deps import (
     OPS_ROLES,
+    STAFF_ROLES,
     asset_wo_engine,
     calendar_connector,
     notify_ghost_rooms,
@@ -102,7 +103,7 @@ def get_qr_plaque(
     space_id: str, tenant_id: str = Query("horizon-univ"), request: Request = None  # type: ignore[assignment]
 ) -> Dict[str, Any]:
     try:
-        _authorize(request, tenant_id)
+        _authorize(request, tenant_id, STAFF_ROLES)  # with this code a student could check in from anywhere
         return telemetry_engine.generate_qr_token(tenant_id, space_id)
     except Exception as exc:
         _handle_err(exc)
@@ -193,9 +194,8 @@ def export_calendar_ics(tenant_id: str = Query("horizon-univ"), request: Request
 def scan_qr_code(req: QRScanReq, request: Request) -> Dict[str, Any]:
     try:
         tenant_id, role = _resolve_actor(request, req.tenant_id, req.role)
-        qr_plaque_renderer.assert_can_scan(role)
-        sp = qr_plaque_renderer.resolve_qr_scan_payload(tenant_id, req.qr_payload)
-        res = telemetry_engine.qr_action(tenant_id, role, sp["space_id"], req.action, req.reason_code)
+        sp = qr_plaque_renderer.resolve_qr_scan_payload(tenant_id, req.qr_payload, signed_only=role not in STAFF_ROLES)
+        res = telemetry_engine.qr_action(tenant_id, role, sp["space_id"], req.action, req.reason_code, at_door=True)
         if req.action == "EARLY_RELEASE" and req.reason_code == "EQUIPMENT_FAULT":
             wo = asset_wo_engine.create_work_order(
                 tenant_id, role, sp["space_id"],

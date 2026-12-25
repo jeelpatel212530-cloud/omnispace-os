@@ -377,12 +377,8 @@ class QRPlaqueRenderer:
         """Dedicated QR Generator & Printer is restricted to CENTRAL_ADMIN only."""
         self.rbac.check(role, "manage_pilot")
 
-    def assert_can_scan(self, role: str) -> None:
-        """Dedicated QR Scanner is restricted to Admin, Faculty (Instructor), and Facility Managers."""
-        self.rbac.check(role, "early_release")
-
-    def resolve_qr_scan_payload(self, tenant_id: str, qr_payload: str) -> Dict[str, Any]:
-        """Resolve a scanned QR URL, plaque/rotating token, space_id, or room code within tenant_id."""
+    def resolve_qr_scan_payload(self, tenant_id: str, qr_payload: str, signed_only: bool = False) -> Dict[str, Any]:
+        """Find the room of a scanned door code. Unless `signed_only`, a plain room code or id works too."""
         self.store._assert_tenant(tenant_id)
         raw = (qr_payload or "").strip()
         if not raw:
@@ -397,27 +393,29 @@ class QRPlaqueRenderer:
                 self._assert_plaque_token(tenant_id, sp, (qs.get("plaque") or [""])[0].strip())
                 return sp
 
-        if raw in self.store.spaces and self.store.spaces[raw]["tenant_id"] == tenant_id:
-            return self.store.spaces[raw]
-
         upper = raw.upper()
-        tenant_spaces = [s for s in self.store.spaces.values() if s["tenant_id"] == tenant_id]
+        # Longest code first, so a scan of LAB-1-2 is never read as LAB-1.
+        tenant_spaces = sorted(
+            (s for s in self.store.spaces.values() if s["tenant_id"] == tenant_id), key=lambda s: len(s["code"]), reverse=True
+        )
         for sp in tenant_spaces:
             code = sp["code"].upper()
-            if upper == code:
-                return sp
             if upper.startswith(f"PLQ-{code}-"):
                 self._assert_plaque_token(tenant_id, sp, raw)
                 return sp
             if upper.startswith(f"QR-{code}-"):
                 self._assert_rotating_token(tenant_id, sp, raw)
                 return sp
+        if signed_only:
+            raise PermissionDeniedError("Scan the code on the room's door to check in.")
+        if raw in self.store.spaces and self.store.spaces[raw]["tenant_id"] == tenant_id:
+            return self.store.spaces[raw]
         for sp in tenant_spaces:
             code = sp["code"].upper()
             if re.search(rf"(?<![A-Z0-9]){re.escape(code)}(?![A-Z0-9])", upper):
                 return sp
 
-        raise ValueError(f"Could not match QR payload '{raw[:60]}' to any room in tenant '{tenant_id}'.")
+        raise ValueError(f"'{raw[:60]}' is not the code of any room here.")
 
     def _plaque_token(self, tenant_id: str, sp: Dict[str, Any]) -> str:
         sig = hmac.new(
@@ -925,7 +923,7 @@ class WiFiSNMPCollector:
         unmapped_aps = []
         room_counts: Dict[str, Dict[str, Any]] = {}
         now = utc_now()
-        now_iso = now.isoformat()
+        booked_now = self.store.classes_by_room(tenant_id, now, now)
 
         for item in readings:
             if not isinstance(item, dict):
@@ -960,28 +958,8 @@ class WiFiSNMPCollector:
         for space_id, entry in room_counts.items():
             count = entry["count"]
             sp = self.store.spaces[space_id]
-            live = self.store.space_live_state[space_id]
-            live["anon_device_count"] = count
-            live["is_occupied"] = count > 0
-            live["state_source"] = "WIFI_SNMP"
-            live["last_telemetry_at"] = now_iso
-            if count > 0:
-                live["ghost_candidate"] = False
-                live["occupied_until"] = (now + timedelta(minutes=30)).isoformat()
-
-            self.store.occupancy_logs.append({
-                "timestamp": now_iso,
-                "tenant_id": tenant_id,
-                "space_id": space_id,
-                "day_of_week": now.strftime("%A"),
-                "hour": now.hour,
-                "anon_device_count": count,
-                "booked": any(
-                    ev["tenant_id"] == tenant_id and ev["space_id"] == space_id and ev["status"] == "ACTIVE"
-                    for ev in self.store.schedules.values()
-                ),
-                "event_type": "WIFI_SNMP_COLLECTOR",
-            })
+            self.store.record_signal(space_id, "WIFI_SNMP", count > 0, now + timedelta(minutes=30), count)
+            self.store.log_occupancy(tenant_id, space_id, count, space_id in booked_now, "WIFI_SNMP_COLLECTOR")
             updated_rooms.append({
                 "ap_id": ", ".join(entry["ap_ids"]) or sp["code"],
                 "space_id": space_id,
@@ -1012,8 +990,7 @@ class WiFiSNMPCollector:
     ) -> Dict[str, Any]:
         self.rbac.check(role, "manage_hierarchy")
         sp = self.store.get_by_tenant(self.store.spaces, tenant_id, space_id)
-        live = self.store.space_live_state.get(space_id, {})
-        shadow_rec = bool(live.get("ghost_candidate") or (not live.get("is_occupied") and live.get("anon_device_count", 0) == 0))
+        shadow_rec = self.store.room_states(tenant_id)[space_id]["unused"]
         entry = {
             "audit_id": f"aud-{uuid.uuid4().hex[:6]}",
             "tenant_id": tenant_id,

@@ -523,8 +523,11 @@ def start_room_kiosk_session(target_tenant_id: str, space_id: str, request: Requ
 @router.get("/api/v1/kiosk/{target_tenant_id}/{space_id}/status")
 def get_room_kiosk_status(target_tenant_id: str, space_id: str, request: Request = None) -> Dict[str, Any]:  # type: ignore[assignment]
     try:
-        _authorize_kiosk(request, target_tenant_id, space_id)
-        return kiosk_engine.get_kiosk_status(target_tenant_id, space_id)
+        _, role = _authorize_kiosk(request, target_tenant_id, space_id)
+        status = kiosk_engine.get_kiosk_status(target_tenant_id, space_id)
+        if role not in STAFF_ROLES | {"KIOSK_DEVICE"}:
+            status["qr_token"] = None  # with this code a student could check in from anywhere
+        return status
     except Exception as exc:
         _handle_err(exc)
 

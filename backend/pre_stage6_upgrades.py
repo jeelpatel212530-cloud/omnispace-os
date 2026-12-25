@@ -1161,7 +1161,6 @@ class KioskActionEngine:
         elif act == "TURNOVER_COMPLETE":
             live = self.store.space_live_state.setdefault(space_id, {"space_id": space_id, "tenant_id": tenant_id})
             live["is_occupied"] = False
-            live["ghost_candidate"] = False
             live["state_source"] = "KIOSK_TURNOVER"
             live["last_telemetry_at"] = iso_now()
             evt = self.broker.emit_structured(
