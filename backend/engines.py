@@ -662,8 +662,9 @@ class PriorityPreemptionScheduler:
         for ev in clashes:
             free = self._free_spaces(tenant_id, max(parse_iso(ev["start_time"]), utc_now()), parse_iso(ev["end_time"]))
             promised = {room["space_id"] for _, room in moves}
+            seats = ev.get("attendee_count") or self.store.spaces[leaving]["capacity"]
             room = next(
-                (sp for sp in free if sp["space_id"] not in promised | {leaving} and sp["capacity"] >= ev.get("attendee_count", 0)), None
+                (sp for sp in free if sp["space_id"] not in promised | {leaving} and sp["capacity"] >= seats), None
             )
             if room is None:
                 return [], f"{class_title(ev)} cannot be moved: no other room is free for its whole time."

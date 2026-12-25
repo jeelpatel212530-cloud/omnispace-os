@@ -359,6 +359,22 @@ class OmniSpaceStore:
                     rooms[ev["space_id"]].append((begins, ev))
         return {room: [ev for _, ev in sorted(classes, key=lambda c: c[0])] for room, classes in rooms.items()}
 
+    def overlapping_classes(self, tenant_id: str, event_ids: set[str]) -> List[Dict[str, Any]]:
+        """Pairs of coming classes in one room at the same time, where at least one is in `event_ids`."""
+        pairs: Dict[Tuple[str, str, str], Dict[str, Any]] = {}
+        for space_id, classes in self.classes_by_room(tenant_id, utc_now(), datetime.max.replace(tzinfo=timezone.utc)).items():
+            for i, first in enumerate(classes):
+                ends = parse_iso(first["end_time"])
+                for second in classes[i + 1:]:
+                    if parse_iso(second["start_time"]) >= ends:
+                        break
+                    if first["event_id"] in event_ids or second["event_id"] in event_ids:
+                        code, names = self.spaces[space_id]["code"], [class_title(first), class_title(second)]
+                        pair = pairs.setdefault((code, *names), {
+                            "room_code": code, "classes": names, "first_time": second["start_time"], "times": 0})
+                        pair["times"] += 1
+        return sorted(pairs.values(), key=lambda p: (p["first_time"], p["room_code"]))
+
     def closed_rooms(self, tenant_id: str) -> set[str]:
         """Rooms nobody can use: closed by staff, or with an open repair that closes the room."""
         closed = {s["space_id"] for s in self.spaces.values() if s["tenant_id"] == tenant_id and s.get("status", "ACTIVE") != "ACTIVE"}

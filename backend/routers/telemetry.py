@@ -24,6 +24,7 @@ from backend.deps import (
     _authorize_device,
     _handle_err,
     _resolve_actor,
+    _session_email,
 )
 
 router = APIRouter(dependencies=[Depends(require_mutation_auth)])
@@ -171,6 +172,7 @@ def import_calendar_ics(req: ICSImportReq, request: Request) -> Dict[str, Any]:
             raise ValueError("Provide either 'ics_text' or 'ics_url'.")
         return calendar_connector.import_ics(
             tenant_id, role, raw_ics, source_label=req.source_label, default_priority=req.default_priority,
+            created_by=_session_email(request),
         )
     except Exception as exc:
         _handle_err(exc)
