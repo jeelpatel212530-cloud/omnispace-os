@@ -22,6 +22,14 @@ pip install -r requirements.txt
 
 Open **http://localhost:8000** in your browser. `start.sh` runs in demo mode: login is off and sample data is loaded, so never use it on a server.
 
+## Try Everything with a Test Institution
+
+```bash
+./.venv/bin/python scripts/test_campus.py
+```
+
+Open **http://localhost:8010/test-login** and choose who to be: the institution's owner, a manager, a teacher, a student, the platform owner, or an admin from another institution. Login is on, as in production, but these invented people need no Google account. It uses its own database file and only answers on your computer. Add `--fresh` to start again.
+
 ---
 
 ## Settings a Real Installation Needs
