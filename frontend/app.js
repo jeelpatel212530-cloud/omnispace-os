@@ -1118,17 +1118,43 @@ function renderAll() {
   `).join("") || `<div class="muted">Click "+25 Hr Verified Runtime Tick" to trigger predictive alerts.</div>`;
 
   // Work Orders
-  document.getElementById("workOrderList").innerHTML = d.work_orders.map((w) => `
+  const formatSlaDueIst = (isoStr) => {
+    if (!isoStr) return "";
+    const dt = new Date(isoStr);
+    if (Number.isNaN(dt.getTime())) return String(isoStr);
+    try {
+      return dt.toLocaleString("en-IN", {
+        timeZone: "Asia/Kolkata",
+        day: "2-digit",
+        month: "short",
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false,
+      }) + " IST";
+    } catch (_e) {
+      return dt.toISOString().slice(0, 16).replace("T", " ");
+    }
+  };
+  document.getElementById("workOrderList").innerHTML = d.work_orders.map((w) => {
+    const slaStatus = w.sla_status || "";
+    const slaDueText = w.sla_due_at ? formatSlaDueIst(w.sla_due_at) : "";
+    const slaBadgeCls = slaStatus === "BREACHED" || slaStatus === "OVERDUE" ? "MAINTENANCE_ACTIVE" : slaStatus === "ON_TRACK" ? "AVAILABLE" : "WARNING";
+    const slaHtml = slaDueText || slaStatus
+      ? `<div class="muted" style="font-size:0.74rem;margin-top:3px">${slaDueText ? `SLA Due: <strong>${escapeSvg(slaDueText)}</strong>` : ""}${slaStatus ? ` <span class="badge ${slaBadgeCls}" style="margin-left:4px">${escapeSvg(slaStatus)}</span>` : ""}</div>`
+      : "";
+    return `
     <div class="item-row">
       <div>
         <strong>${escapeSvg(w.ticket_id)} — ${escapeSvg(w.space_code)}</strong> (${escapeSvg(w.assigned_role)})<br/>
         <span class="muted">${escapeSvg(w.description)} [${escapeSvg(w.source)}]</span>
+        ${slaHtml}
       </div>
       ${w.status === "OPEN"
         ? `<button class="btn secondary" onclick="resolveWO(${jsArg(w.ticket_id)})">Resolve</button>`
         : `<span class="badge HEALTHY">RESOLVED</span>`}
     </div>
-  `).join("") || `<div class="muted">No active work orders. Trigger an EQUIPMENT_FAULT early release or ask the AI Co-Pilot!</div>`;
+  `;
+  }).join("") || `<div class="muted">No active work orders. Trigger an EQUIPMENT_FAULT early release or ask the AI Co-Pilot!</div>`;
 
   // Student / Employee Routing View
   document.getElementById("routingList").innerHTML = d.schedules.map((ev) => {

@@ -15,6 +15,11 @@ class TestPart1FrontendFixes(unittest.TestCase):
         self.assertNotIn('"Main elevator & ramp"', app_js, "Must not invent lifts/ramps when absent")
         self.assertNotIn("MAIN ENTRANCE • ELEVATOR &amp; STAIRS", app_js, "Must not hardcode elevator in corridor header")
 
+    def test_work_orders_render_sla_due_at_and_status(self) -> None:
+        app_js = (ROOT / "frontend" / "app.js").read_text(encoding="utf-8")
+        self.assertIn("w.sla_due_at", app_js, "Work order cards must display sla_due_at")
+        self.assertIn("w.sla_status", app_js, "Work order cards must display sla_status")
+
 
 if __name__ == "__main__":
     unittest.main()
