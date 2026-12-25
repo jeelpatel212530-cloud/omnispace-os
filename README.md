@@ -78,4 +78,6 @@ PYTHONPATH=. pytest
 
 To include PostgreSQL, set `TEST_DATABASE_URL` to an empty test database first.
 
+The in-browser suite opens at `http://localhost:8000/?e2e=1`. It resets and changes data, so run it only on a test copy.
+
 Check a deployed site from the outside with `bash scripts/smoke_test_live.sh https://your-site.example`.

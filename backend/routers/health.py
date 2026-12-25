@@ -154,9 +154,10 @@ def persistence_status(request: Request = None) -> Dict[str, Any]:  # type: igno
 
 
 @router.post("/api/v1/persistence/reset")
-def persistence_reset(request: Request = None) -> Dict[str, Any]:  # type: ignore[assignment]
-    session = _current_session(request) if request is not None else None
-    if (session or auth_manager.require_auth) and (session or {}).get("role") != "MASTER_OWNER":
+def persistence_reset(request: Request, role: str = Query("STANDARD_USER")) -> Dict[str, Any]:
+    session = _current_session(request)
+    actual_role = session["role"] if session else (None if auth_manager.require_auth else role)
+    if actual_role != "MASTER_OWNER":
         raise HTTPException(status_code=403, detail="Only the platform owner can reset the data.")
     persistence.reset_store(store)
     return {"status": "reset_complete", "persistence": persistence.status()}

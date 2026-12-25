@@ -351,7 +351,7 @@
 
     const tStart = performance.now();
     if (resetBefore.checked) {
-      await rawApi("/api/v1/persistence/reset", { method: "POST" });
+      await rawApi("/api/v1/persistence/reset?role=MASTER_OWNER", { method: "POST" });
     }
 
     let passed = 0;
@@ -385,8 +385,10 @@
     }
   }
 
-  if (btnOpen && modal) {
-    btnOpen.addEventListener("click", () => modal.classList.remove("hidden"));
+  if (modal) {
+    // No button on the page: open /?e2e=1 to run the suite. It changes data, so use a test copy.
+    if (btnOpen) btnOpen.addEventListener("click", () => modal.classList.remove("hidden"));
+    if (new URLSearchParams(window.location.search).get("e2e") === "1") modal.classList.remove("hidden");
     btnClose.addEventListener("click", () => modal.classList.add("hidden"));
     modal.addEventListener("click", (e) => { if (e.target === modal) modal.classList.add("hidden"); });
     btnStart.addEventListener("click", runSuite);

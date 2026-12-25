@@ -52,6 +52,8 @@ STATUTORY_EMERGENCY_DISCLAIMER = (
     "fire-alarm protocols, or emergency responder procedures."
 )
 
+VALID_OPERATIONAL_MODES = ("BASELINE_ONLY", "SHADOW_RECOMMEND", "ACTIVE_RELEASE")
+
 
 class BMSExclusionViolationError(Exception):
     """HTTP 423 Locked: Attempted to throttle a hard-excluded sensitive zone."""
@@ -746,8 +748,8 @@ class TelemetryAndGhostRoomEngine:
     def run_ghost_room_evaluation(self, tenant_id: str) -> Dict[str, Any]:
         """Evaluates classes that began at least 15 minutes ago and are still running, with no sign of use."""
         org = self.store._assert_tenant(tenant_id)
-        findings = []
         now = utc_now()
+        findings = []
         for ev in self.store.schedules.values():
             if ev["tenant_id"] != tenant_id or ev["status"] != "ACTIVE":
                 continue
@@ -759,7 +761,7 @@ class TelemetryAndGhostRoomEngine:
                 continue
             live = self.store.space_live_state[sp["space_id"]]
             bldg = self.store.buildings[sp["building_id"]]
-            mode = bldg["operational_mode"]
+            mode = bldg.get("operational_mode")
 
             # Flag if booked but 0 devices and not checked in
             if not live["is_occupied"] and live.get("anon_device_count", 0) == 0:

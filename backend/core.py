@@ -201,7 +201,11 @@ class OmniSpaceStore:
     """
 
     def __init__(self) -> None:
-        self.secret_key = secrets.token_hex(32)
+        jwt_secret = os.getenv("JWT_SECRET", "").strip()
+        if jwt_secret:
+            self.secret_key = hashlib.sha256(f"omnispace-signing:{jwt_secret}".encode("utf-8")).hexdigest()
+        else:
+            self.secret_key = secrets.token_hex(32)
         self.organizations: Dict[str, Dict[str, Any]] = {}
         self.campuses: Dict[str, Dict[str, Any]] = {}
         self.buildings: Dict[str, Dict[str, Any]] = {}

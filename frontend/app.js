@@ -1402,13 +1402,6 @@ window.setUpDoorKiosk = async function setUpDoorKiosk(spaceId) {
   }
 };
 
-document.getElementById("btnResetDemo").addEventListener("click", async () => {
-  if (!window.confirm("Reset everything to demo data? This erases all rooms, bookings and tickets for every organisation.")) return;
-  await api("/api/v1/persistence/reset", { method: "POST" });
-  toast("Reset persisted demo data to factory defaults.");
-  refreshState();
-});
-
 // Phase 1 actions
 document.getElementById("btnCloseWing").addEventListener("click", async () => {
   try {
@@ -1994,16 +1987,10 @@ async function loadAuthSession() {
   }
 }
 
-// With login switched on, signed-out visitors get one clear instruction, and the
-// demo-only buttons (Reset, test runner) appear for the platform owner only.
+// With login switched on, signed-out visitors get one clear instruction.
 function applySignInGate() {
   const notice = document.getElementById("signInNotice");
   if (notice) notice.classList.toggle("hidden", !state.requireAuth || Boolean(state.authUser));
-  const showDemoTools = !state.requireAuth || Boolean(state.authUser && state.authUser.role === "MASTER_OWNER");
-  ["btnResetDemo", "btnOpenE2E"].forEach((id) => {
-    const btn = document.getElementById(id);
-    if (btn) btn.classList.toggle("hidden", !showDemoTools);
-  });
 }
 
 // Remove private data this browser may have kept for offline use.

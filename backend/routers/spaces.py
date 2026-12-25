@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Literal, Optional
+from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import PlainTextResponse
@@ -40,7 +40,7 @@ from backend.deps import (
     _resolve_actor,
     _session_email,
 )
-from backend.engines import AdapterRegistry, STATUTORY_EMERGENCY_DISCLAIMER
+from backend.engines import AdapterRegistry, STATUTORY_EMERGENCY_DISCLAIMER, VALID_OPERATIONAL_MODES
 
 router = APIRouter(dependencies=[Depends(require_mutation_auth)])
 
@@ -95,7 +95,7 @@ class ScheduleBookReq(BaseModel):
 
 class BuildingModeReq(BaseModel):
     tenant_id: str
-    operational_mode: Literal["BASELINE_ONLY", "SHADOW_RECOMMEND", "ACTIVE_RELEASE"]
+    operational_mode: str
 
 
 class WorkOrderReq(BaseModel):
@@ -602,6 +602,11 @@ def book_schedule(req: ScheduleBookReq, request: Request) -> Dict[str, Any]:
 def set_building_mode(building_id: str, req: BuildingModeReq, request: Request = None) -> Dict[str, Any]:  # type: ignore[assignment]
     try:
         _authorize(request, req.tenant_id, OPS_ROLES)
+        if req.operational_mode not in VALID_OPERATIONAL_MODES:
+            raise ValueError(
+                f"Invalid operational_mode '{req.operational_mode}'. "
+                f"Must be one of: {', '.join(VALID_OPERATIONAL_MODES)}."
+            )
         bldg = store.get_by_tenant(store.buildings, req.tenant_id, building_id)
         bldg["operational_mode"] = req.operational_mode
         store.emit_event(req.tenant_id, "BUILDING_MODE_CHANGED", {"building": bldg["name"], "mode": req.operational_mode})

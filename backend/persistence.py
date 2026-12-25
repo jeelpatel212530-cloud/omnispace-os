@@ -210,7 +210,7 @@ class PersistenceManager:
         """Report a failed PostgreSQL operation, or switch to SQLite if that was explicitly allowed."""
         self.last_error = f"PostgreSQL {operation} failed ({exc})."
         if not self.allow_sqlite_fallback:
-            raise DatabaseUnavailableError(f"The database is unavailable ({operation}). Please try again.") from exc
+            raise DatabaseUnavailableError(f"The database is unavailable ({operation} failed). Please try again.") from exc
         self.backend = "sqlite"
         self._init_backend()
 
@@ -592,11 +592,7 @@ class PersistenceManager:
                     with conn.cursor() as cur:
                         cur.execute("SELECT set_config('app.current_tenant_id', %s, true);", (clean_tid,))
                         if self.pg_schema_initialized:
-                            cur.execute(
-                                "INSERT INTO identity.organizations (tenant_id, name, deployment_tier, license_key_hash) "
-                                "VALUES (%s, %s, 'SAAS', '') ON CONFLICT (tenant_id) DO NOTHING;",
-                                (clean_tid, clean_tid),
-                            )
+                            self._ensure_pg_organization(cur, clean_tid)
                         yield cur
                     conn.commit()
                 except Exception:
@@ -722,6 +718,29 @@ class PersistenceManager:
     # ------------------------------------------------------------------
     # Step 2: Normalized High-Churn Table Operations
     # ------------------------------------------------------------------
+    def _ensure_pg_organization(
+        self, cur: Any, tenant_id: str, org_meta: Optional[Dict[str, Any]] = None
+    ) -> None:
+        """Other tables refer to this row, so it must exist before the first write for an organisation."""
+        meta = org_meta or {}
+        tier = str(meta.get("deployment_tier") or "SAAS").upper()
+        cur.execute(
+            """
+            INSERT INTO identity.organizations
+                (tenant_id, name, deployment_tier, license_key_hash, wifi_polling_enabled, ai_copilot_mode)
+            VALUES (%s, %s, %s, %s, %s, %s)
+            ON CONFLICT (tenant_id) DO NOTHING;
+            """,
+            (
+                tenant_id,
+                str(meta.get("name") or tenant_id),
+                tier if tier in ("SAAS", "BYOC", "ON_PREM") else "SAAS",
+                str(meta.get("license_key_hash") or ""),
+                bool(meta.get("wifi_polling_enabled", False)),
+                str(meta.get("ai_copilot_mode") or "LOCAL_BUILT_IN"),
+            ),
+        )
+
     def upsert_space_live_state(self, tenant_id: str, space_id: str, live: Dict[str, Any]) -> None:
         is_occ = bool(live.get("is_occupied", False))
         count = int(live.get("anon_device_count", 0))
@@ -1335,6 +1354,9 @@ class PersistenceManager:
                 try:
                     with self.pg_pool.connection() as conn:
                         with conn.cursor() as cur:
+                            if self.pg_schema_initialized:
+                                for tid, org_meta in getattr(store, "organizations", {}).items():
+                                    self._ensure_pg_organization(cur, tid, org_meta)
                             cur.execute(
                                 """
                                 INSERT INTO omnispace_state_store (state_key, payload, updated_at)

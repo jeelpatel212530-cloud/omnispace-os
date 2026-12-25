@@ -24,11 +24,13 @@
   let latestAppliedFetchSeq = 0;
   let syncInFlight = false;
   let syncPending = false;
+  let syncRetryMs = 2000;
+  let syncRetryTimer = null;
+  let authBlocked = false;
   let lastSelfSyncAt = 0;
 
   let sse = null;
   let retryMs = 1000;
-  let syncBackoffMs = 2000;
   const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
   const $ = (id) => document.getElementById(id);
@@ -62,6 +64,7 @@
       method: "POST",
       headers: { "X-Kiosk-Token": token },
     });
+    if (res.ok) authBlocked = false;
     showToast(res.ok ? "This screen is now set up for this room." : "This setup link is not valid. Ask an administrator for a new one.", !res.ok);
   }
 
@@ -268,14 +271,30 @@
     }
   }
 
-  async function syncQueue() {
+  function scheduleSyncRetry() {
+    if (authBlocked || syncRetryTimer || !navigator.onLine || !loadQueue().length) return;
+    const delay = syncRetryMs;
+    syncRetryMs = Math.min(syncRetryMs * 2, 60000);
+    syncRetryTimer = setTimeout(() => {
+      syncRetryTimer = null;
+      syncQueue();
+    }, delay);
+  }
+
+  async function syncQueue(manual = false) {
     if (syncInFlight) {
       syncPending = true;
       return;
     }
+    if (authBlocked && !manual) return;
     const q = loadQueue();
     if (!q.length) return;
+    if (syncRetryTimer) {
+      clearTimeout(syncRetryTimer);
+      syncRetryTimer = null;
+    }
     syncInFlight = true;
+    let succeeded = false;
     const sentKeys = new Set(q.map((item) => item.idempotency_key));
     const batchIdempotencyKey = q.length === 1
       ? q[0].idempotency_key
@@ -289,16 +308,29 @@
         },
         body: JSON.stringify({ actions: q }),
       });
+      if (res.status === 401 || res.status === 403) {
+        authBlocked = true;
+        if (syncRetryTimer) {
+          clearTimeout(syncRetryTimer);
+          syncRetryTimer = null;
+        }
+        showToast("This screen is not set up for this room. Ask an administrator for a new setup link.", true);
+        return;
+      }
       if (!res.ok) throw new Error(`Sync failed (${res.status})`);
       const out = await res.json();
+      succeeded = true;
+      authBlocked = false;
+      syncRetryMs = 2000;
       const emittedIds = Array.isArray(out.emitted_event_ids) ? out.emitted_event_ids : [];
       emittedIds.forEach((eid) => rememberSyncKey(`evt:${eid}`));
       const remaining = loadQueue().filter((item) => !sentKeys.has(item.idempotency_key));
       saveQueue(remaining);
       updateLastSyncedBadge(new Date().toISOString());
-      showToast(`Synced ${out.processed_count ?? out.applied} action(s) (${out.deduplicated_count ?? out.deduplicated ?? 0} deduplicated).`);
+      const appliedCount = out.applied ?? out.processed_count ?? 0;
+      const dedupCount = out.deduplicated ?? out.deduplicated_count ?? 0;
+      showToast(`Synced ${appliedCount} action(s) (${dedupCount} deduplicated).`);
       lastSelfSyncAt = Date.now();
-      syncBackoffMs = 2000;
       if (fetchTimer) {
         clearTimeout(fetchTimer);
         fetchTimer = null;
@@ -308,14 +340,16 @@
       await fetchStatus();
     } catch (err) {
       showToast(`Offline sync deferred (${err.message}). Queue preserved in localStorage.`, true);
+      scheduleSyncRetry();
     } finally {
       syncInFlight = false;
-      if (syncPending || loadQueue().length > 0) {
+      if (succeeded && (syncPending || loadQueue().length > 0)) {
         syncPending = false;
         if (navigator.onLine) {
-          setTimeout(syncQueue, syncBackoffMs);
-          syncBackoffMs = Math.min(syncBackoffMs * 2, 60000);
+          await syncQueue();
         }
+      } else {
+        syncPending = false;
       }
     }
   }
@@ -393,7 +427,7 @@
     const desc = window.prompt("Describe the room fault (zero PII/PHI):", "HVAC / AV Equipment Fault") || "Kiosk Fault Report";
     enqueueOrExecute("REPORT_FAULT", { description: desc, priority: "HIGH", sla_category: "classroom_ac_fault" });
   });
-  $("btnKioskSyncNow").addEventListener("click", () => syncQueue());
+  $("btnKioskSyncNow").addEventListener("click", () => syncQueue(true));
 
   renderQueue();
   registerDevice().catch(() => undefined).then(() => {
