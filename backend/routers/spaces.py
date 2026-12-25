@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel
 
-from backend.core import PermissionDeniedError
+from backend.core import PermissionDeniedError, class_title
 from backend.deps import (
     asset_wo_engine,
     bms_engine,
@@ -22,7 +22,6 @@ from backend.deps import (
     phase6_engine,
     require_mutation_auth,
     scheduler_engine,
-    sla_engine,
     spatial_ai_engine,
     storage_engine,
     people,
@@ -35,6 +34,7 @@ from backend.deps import (
     ORG_ADMIN_ROLES,
     OPS_ROLES,
     PLATFORM_ROLES,
+    STAFF_ROLES,
     _authorize,
     _current_session,
     _handle_err,
@@ -81,6 +81,9 @@ class GridSpaceReq(BaseModel):
 class ETLReq(BaseModel):
     tenant_id: str
     csv_text: str
+    first_day: Optional[str] = None  # YYYY-MM-DD
+    last_day: Optional[str] = None
+    apply: bool = False  # false: only show what would happen
 
 
 class ScheduleBookReq(BaseModel):
@@ -90,9 +93,12 @@ class ScheduleBookReq(BaseModel):
     min_capacity: int
     priority_weight: int = 50
     buffer_mins: int = 10
-    require_projector: bool = True
+    require_projector: bool = False
     require_exam_grade: bool = False
     preferred_space_id: Optional[str] = None
+    start_time: Optional[str] = None
+    end_time: Optional[str] = None
+    title: Optional[str] = None
 
 
 class BuildingModeReq(BaseModel):
@@ -106,6 +112,14 @@ class WorkOrderReq(BaseModel):
     space_id: str
     description: str
     asset_id: Optional[str] = None
+    priority: str = "MEDIUM"
+
+
+class FaultReportReq(BaseModel):
+    tenant_id: str
+    space_id: str
+    description: str
+    urgent: bool = False
 
 
 class BMSUnlockReq(BaseModel):
@@ -404,7 +418,35 @@ class BuildingCreateReq(BaseModel):
     name: str
     floors_count: int = 2
     discipline_id: Optional[str] = None
-    address: str = ""
+    address: Optional[str] = None
+    latitude: Optional[float] = None
+    longitude: Optional[float] = None
+    entrance_landmark: Optional[str] = None
+    accessibility_notes: Optional[str] = None
+
+
+class BuildingEditReq(BaseModel):
+    """Only what is sent changes; null makes a detail unknown."""
+
+    tenant_id: str
+    name: Optional[str] = None
+    address: Optional[str] = None
+    latitude: Optional[float] = None
+    longitude: Optional[float] = None
+    entrance_landmark: Optional[str] = None
+    accessibility_notes: Optional[str] = None
+
+
+class UnitEditReq(BaseModel):
+    """Only what is sent changes."""
+
+    tenant_id: str
+    code: Optional[str] = None
+    name: Optional[str] = None
+    capacity: Optional[int] = None
+    space_type: Optional[str] = None
+    building_id: Optional[str] = None
+    floor_number: Optional[int] = None
 
 
 class ArchitecturalUnitCreateReq(BaseModel):
@@ -473,6 +515,15 @@ class VerticalProfileUpdateReq(BaseModel):
 # ------------------------------------------------------------------
 # Unified State Snapshot & Phase 1-6 Space / Ops Endpoints
 # ------------------------------------------------------------------
+def _classes_for(tenant_id: str, viewer_role: str) -> List[Dict[str, Any]]:
+    """The timetable. Students do not see the email address of whoever made a booking."""
+    classes = store.list_by_tenant(store.schedules, tenant_id)
+    for ev in classes:
+        ev["title"] = class_title(ev)
+        ev["created_by"] = ev.get("created_by") if viewer_role in STAFF_ROLES else None
+    return classes
+
+
 @router.get("/api/v1/state")
 def get_state(tenant_id: str = Query("horizon-univ"), request: Request = None) -> Dict[str, Any]:  # type: ignore[assignment]
     try:
@@ -494,7 +545,7 @@ def get_state(tenant_id: str = Query("horizon-univ"), request: Request = None) -
             "floors": store.list_by_tenant(store.floors, tenant_id),
             "zones": store.list_by_tenant(store.zones, tenant_id),
             "spaces": store.get_enriched_spaces(tenant_id),
-            "schedules": store.list_by_tenant(store.schedules, tenant_id),
+            "schedules": _classes_for(tenant_id, viewer_role),
             "assets": store.list_by_tenant(store.assets, tenant_id),
             "work_orders": store.list_by_tenant(store.work_orders, tenant_id),
             "predictive_alerts": [a for a in store.predictive_alerts if a["tenant_id"] == tenant_id],
@@ -561,7 +612,9 @@ def publish_grid_space(req: GridSpaceReq, request: Request) -> Dict[str, Any]:
 def run_sanitized_etl(req: ETLReq, request: Request = None) -> Dict[str, Any]:  # type: ignore[assignment]
     try:
         _authorize(request, req.tenant_id, OPS_ROLES)
-        return etl_engine.sanitize_csv(req.tenant_id, req.csv_text)
+        return etl_engine.sanitize_csv(
+            req.tenant_id, req.csv_text, req.first_day, req.last_day, req.apply, created_by=_session_email(request),
+        )
     except Exception as exc:
         _handle_err(exc)
 
@@ -574,7 +627,33 @@ def book_schedule(req: ScheduleBookReq, request: Request) -> Dict[str, Any]:
             tenant_id, role, req.course_code, req.min_capacity,
             req.priority_weight, req.buffer_mins, req.require_projector,
             req.require_exam_grade, req.preferred_space_id,
+            start_time=req.start_time, end_time=req.end_time, title=req.title, created_by=_session_email(request),
         )
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@router.get("/api/v1/scheduler/free-rooms")
+def find_free_rooms(
+    request: Request,
+    tenant_id: str = Query(...),
+    start_time: Optional[str] = Query(None),
+    end_time: Optional[str] = Query(None),
+    min_capacity: int = Query(1),
+    building_id: Optional[str] = Query(None),
+) -> Dict[str, Any]:
+    try:
+        _authorize(request, tenant_id)
+        return {"rooms": scheduler_engine.free_rooms(tenant_id, start_time, end_time, min_capacity, building_id)}
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@router.delete("/api/v1/scheduler/events/{event_id}")
+def cancel_booking(event_id: str, request: Request, tenant_id: str = Query(...)) -> Dict[str, Any]:
+    try:
+        _, role = _authorize(request, tenant_id)
+        return scheduler_engine.cancel(tenant_id, role, event_id, _session_email(request))
     except Exception as exc:
         _handle_err(exc)
 
@@ -633,8 +712,23 @@ def trigger_runtime_tick(
 def create_wo(req: WorkOrderReq, request: Request) -> Dict[str, Any]:
     try:
         tenant_id, role = _resolve_actor(request, req.tenant_id, req.role)
-        wo = asset_wo_engine.create_work_order(tenant_id, role, req.space_id, req.description, req.asset_id)
-        return sla_engine.attach_sla_to_work_order(tenant_id, wo["ticket_id"])
+        return asset_wo_engine.create_work_order(
+            tenant_id, role, req.space_id, req.description, req.asset_id, priority=req.priority,
+        )
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@router.post("/api/v1/work-orders/report")
+def report_fault(req: FaultReportReq, request: Request) -> Dict[str, Any]:
+    """Any member can report a fault. The room stays as it is until staff act on it."""
+    try:
+        _, role = _authorize(request, req.tenant_id)
+        wo = asset_wo_engine.create_work_order(
+            req.tenant_id, role, req.space_id, req.description, source="MEMBER_REPORT",
+            priority="HIGH" if req.urgent else "MEDIUM", closes_room=False,
+        )
+        return {k: wo[k] for k in ("ticket_id", "status", "sla_due_at")}
     except Exception as exc:
         _handle_err(exc)
 
@@ -1491,8 +1585,29 @@ def create_campus_building(target_tenant_id: str, req: BuildingCreateReq, reques
         resolved_tenant, resolved_role = _resolve_actor(request, req.tenant_id, req.role)
         return spatial_ai_engine.add_building(
             resolved_role, resolved_tenant, target_tenant_id,
-            req.name, req.floors_count, req.discipline_id, req.address,
+            req.name, req.floors_count, req.discipline_id, address=req.address, latitude=req.latitude,
+            longitude=req.longitude, entrance_landmark=req.entrance_landmark, accessibility_notes=req.accessibility_notes,
         )
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@router.patch("/api/v1/campus/{target_tenant_id}/buildings/{building_id}")
+def edit_campus_building(target_tenant_id: str, building_id: str, req: BuildingEditReq, request: Request) -> Dict[str, Any]:
+    try:
+        tenant_id, role = _authorize(request, target_tenant_id)
+        return spatial_ai_engine.edit_building(
+            role, tenant_id, target_tenant_id, building_id, req.model_dump(exclude_unset=True, exclude={"tenant_id"}),
+        )
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@router.delete("/api/v1/campus/{target_tenant_id}/buildings/{building_id}")
+def delete_campus_building(target_tenant_id: str, building_id: str, request: Request) -> Dict[str, Any]:
+    try:
+        tenant_id, role = _authorize(request, target_tenant_id)
+        return spatial_ai_engine.delete_building(role, tenant_id, target_tenant_id, building_id)
     except Exception as exc:
         _handle_err(exc)
 
@@ -1518,6 +1633,26 @@ def create_spatial_architectural_unit(
             req.unit_category, req.space_type, req.wing, req.capacity,
             req.width_m, req.depth_m, req.bms_exclusion_zone, req.notes,
         )
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@router.patch("/api/v1/spatial/{target_tenant_id}/units/{space_id}")
+def edit_spatial_unit(target_tenant_id: str, space_id: str, req: UnitEditReq, request: Request) -> Dict[str, Any]:
+    try:
+        tenant_id, role = _authorize(request, target_tenant_id)
+        return spatial_ai_engine.edit_unit(
+            role, tenant_id, target_tenant_id, space_id, req.model_dump(exclude_unset=True, exclude={"tenant_id"}),
+        )
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@router.delete("/api/v1/spatial/{target_tenant_id}/units/{space_id}")
+def delete_spatial_unit(target_tenant_id: str, space_id: str, request: Request) -> Dict[str, Any]:
+    try:
+        tenant_id, role = _authorize(request, target_tenant_id)
+        return spatial_ai_engine.delete_unit(role, tenant_id, target_tenant_id, space_id)
     except Exception as exc:
         _handle_err(exc)
 

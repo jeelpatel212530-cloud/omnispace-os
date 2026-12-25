@@ -32,12 +32,18 @@ from typing import Any, Dict, List, Optional, Tuple
 from backend.core import (
     OmniSpaceStore,
     PermissionDeniedError,
+    ROLE_PERMISSIONS,
     ZeroPIIViolationError,
+    campus_timezone,
+    campus_when,
+    class_title,
     iso_now,
+    parse_iso,
     utc_now,
     validate_zero_pii,
 )
-from backend.engines import RBACEnforcer, SanitizedETLWorker
+from backend.engines import RBACEnforcer, SanitizedETLWorker, priority_from_name
+from backend.ics_calendar import read_calendar
 
 
 # ==============================================================================
@@ -377,12 +383,8 @@ class QRPlaqueRenderer:
         """Dedicated QR Generator & Printer is restricted to CENTRAL_ADMIN only."""
         self.rbac.check(role, "manage_pilot")
 
-    def assert_can_scan(self, role: str) -> None:
-        """Dedicated QR Scanner is restricted to Admin, Faculty (Instructor), and Facility Managers."""
-        self.rbac.check(role, "early_release")
-
-    def resolve_qr_scan_payload(self, tenant_id: str, qr_payload: str) -> Dict[str, Any]:
-        """Resolve a scanned QR URL, plaque/rotating token, space_id, or room code within tenant_id."""
+    def resolve_qr_scan_payload(self, tenant_id: str, qr_payload: str, signed_only: bool = False) -> Dict[str, Any]:
+        """Find the room of a scanned door code. Unless `signed_only`, a plain room code or id works too."""
         self.store._assert_tenant(tenant_id)
         raw = (qr_payload or "").strip()
         if not raw:
@@ -397,27 +399,29 @@ class QRPlaqueRenderer:
                 self._assert_plaque_token(tenant_id, sp, (qs.get("plaque") or [""])[0].strip())
                 return sp
 
-        if raw in self.store.spaces and self.store.spaces[raw]["tenant_id"] == tenant_id:
-            return self.store.spaces[raw]
-
         upper = raw.upper()
-        tenant_spaces = [s for s in self.store.spaces.values() if s["tenant_id"] == tenant_id]
+        # Longest code first, so a scan of LAB-1-2 is never read as LAB-1.
+        tenant_spaces = sorted(
+            (s for s in self.store.spaces.values() if s["tenant_id"] == tenant_id), key=lambda s: len(s["code"]), reverse=True
+        )
         for sp in tenant_spaces:
             code = sp["code"].upper()
-            if upper == code:
-                return sp
             if upper.startswith(f"PLQ-{code}-"):
                 self._assert_plaque_token(tenant_id, sp, raw)
                 return sp
             if upper.startswith(f"QR-{code}-"):
                 self._assert_rotating_token(tenant_id, sp, raw)
                 return sp
+        if signed_only:
+            raise PermissionDeniedError("Scan the code on the room's door to check in.")
+        if raw in self.store.spaces and self.store.spaces[raw]["tenant_id"] == tenant_id:
+            return self.store.spaces[raw]
         for sp in tenant_spaces:
             code = sp["code"].upper()
             if re.search(rf"(?<![A-Z0-9]){re.escape(code)}(?![A-Z0-9])", upper):
                 return sp
 
-        raise ValueError(f"Could not match QR payload '{raw[:60]}' to any room in tenant '{tenant_id}'.")
+        raise ValueError(f"'{raw[:60]}' is not the code of any room here.")
 
     def _plaque_token(self, tenant_id: str, sp: Dict[str, Any]) -> str:
         sig = hmac.new(
@@ -428,7 +432,9 @@ class QRPlaqueRenderer:
         return f"PLQ-{sp['code']}-{sig}"
 
     def _assert_plaque_token(self, tenant_id: str, sp: Dict[str, Any], provided: str) -> None:
-        if not hmac.compare_digest(self._plaque_token(tenant_id, sp).upper(), provided.upper()):
+        # Only the signature counts, so a printed code still works after the room gets another code.
+        expected = self._plaque_token(tenant_id, sp).rsplit("-", 1)[-1]
+        if not hmac.compare_digest(expected.upper(), provided.rsplit("-", 1)[-1].upper()):
             raise PermissionDeniedError("This door QR code is not valid. Print a new one for this room.")
 
     def _assert_rotating_token(self, tenant_id: str, sp: Dict[str, Any], provided: str) -> None:
@@ -565,49 +571,21 @@ class QRPlaqueRenderer:
 # ==============================================================================
 class CalendarICSConnector:
     """
-    Parses RFC 5545 .ics feeds (Google Calendar, Outlook, Registrar exports),
-    enforces GDPR/DPDP zero-PII scrubbing, maps LOCATION -> space_id,
-    and upserts schedules idempotently by UID.
+    Puts the classes of a calendar file (Google Calendar, Outlook, registrar exports) into the timetable.
+    The file itself is read by backend/ics_calendar.py. Reading the same file again changes nothing.
     """
 
-    PII_ICS_PROPERTIES = {"ORGANIZER", "ATTENDEE", "CONTACT", "X-MS-OLK-SENDER"}
+    OWN_UID = "@omnispace.local"
 
     def __init__(self, store: OmniSpaceStore, rbac: RBACEnforcer) -> None:
         self.store = store
         self.rbac = rbac
 
     @staticmethod
-    def _unfold_ics(ics_text: str) -> List[str]:
-        raw_lines = ics_text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
-        unfolded: List[str] = []
-        for line in raw_lines:
-            if line.startswith((" ", "\t")) and unfolded:
-                unfolded[-1] += line[1:]
-            else:
-                unfolded.append(line)
-        return unfolded
-
-    @staticmethod
-    def _parse_ics_dt(raw: str) -> Optional[datetime]:
-        val = raw.strip()
-        for fmt in ("%Y%m%dT%H%M%SZ", "%Y%m%dT%H%M%S", "%Y%m%d"):
-            try:
-                dt = datetime.strptime(val, fmt)
-                return dt.replace(tzinfo=timezone.utc)
-            except ValueError:
-                continue
-        return None
-
-    @staticmethod
     def _scrub_pii_text(text: str) -> Tuple[str, int]:
-        cleaned = text.replace("\\,", ",").replace("\\;", ";").replace("\\n", " ").strip()
+        cleaned = " ".join(text.split())
         redactions = 0
-        for pattern, token in (
-            (SanitizedETLWorker.EMAIL_RE, "[REDACTED_EMAIL]"),
-            (SanitizedETLWorker.AADHAAR_RE, "[REDACTED_AADHAAR]"),
-            (SanitizedETLWorker.PHONE_RE, "[REDACTED_PHONE]"),
-            (SanitizedETLWorker.PAN_RE, "[REDACTED_PAN]"),
-        ):
+        for pattern, token in SanitizedETLWorker.PRIVATE_TEXT:
             cleaned, cnt = pattern.subn(token, cleaned)
             redactions += cnt
         return cleaned, redactions
@@ -637,23 +615,19 @@ class CalendarICSConnector:
             method="GET",
         )
         with urllib.request.urlopen(req, timeout=timeout) as resp:
-            return resp.read(2 * 1024 * 1024).decode("utf-8", errors="replace")
+            return resp.read(10 * 1024 * 1024).decode("utf-8", errors="replace")
 
-    def _match_space(self, tenant_id: str, location: str) -> Optional[Dict[str, Any]]:
+    def _find_room(self, tenant_id: str, location: str) -> Tuple[Optional[Dict[str, Any]], str]:
+        """The one room a location names, or why there is none. It must be exactly the code or the name of the
+        room, alone or as a part ('East Block - LH-204')."""
         if not location:
-            return None
-        loc_upper = location.upper()
-        tenant_spaces = [s for s in self.store.spaces.values() if s["tenant_id"] == tenant_id]
-        # 1. Exact code match or token inside location (e.g. "East Block - LH-204")
-        for sp in tenant_spaces:
-            code = sp["code"].upper()
-            if loc_upper == code or re.search(rf"(?<![A-Z0-9]){re.escape(code)}(?![A-Z0-9])", loc_upper):
-                return sp
-        # 2. Room name match
-        for sp in tenant_spaces:
-            if sp["name"].upper() in loc_upper or loc_upper in sp["name"].upper():
-                return sp
-        return None
+            return None, "it does not say which room."
+        parts = {p.strip().upper() for p in (location, *re.split(r"\s-\s|[,;/|()]", location))}
+        rooms = [s for s in self.store.spaces.values() if s["tenant_id"] == tenant_id]
+        found = [s for s in rooms if s["code"].upper() in parts] or [s for s in rooms if s["name"].upper() in parts]
+        if not found:
+            return None, f"no room here has exactly the code or name '{location}'."
+        return (None, f"'{location}' names more than one room.") if len(found) > 1 else (found[0], "")
 
     def import_ics(
         self,
@@ -662,158 +636,169 @@ class CalendarICSConnector:
         ics_text: str,
         source_label: str = "google_calendar_ics",
         default_priority: int = 50,
+        created_by: Optional[str] = None,
     ) -> Dict[str, Any]:
-        self.rbac.check(role, "schedule_events")
-        self.store._assert_tenant(tenant_id)
+        may_change_all = bool(ROLE_PERMISSIONS.get(role, {}).get("manage_hierarchy"))
+        if not may_change_all:
+            self.rbac.check(role, "schedule_events")
+        if not 0 <= default_priority <= 100:
+            raise ValueError("The priority must be between 0 and 100.")
+        org = self.store._assert_tenant(tenant_id)
+        now = utc_now()
+        calendar = read_calendar(ics_text, campus_timezone(org), now)
 
-        lines = self._unfold_ics(ics_text)
-        events: List[Dict[str, str]] = []
-        current: Optional[Dict[str, str]] = None
-        stripped_pii_lines = 0
+        rows: Dict[Tuple[str, str], Dict[str, Any]] = {}  # classes that came from a calendar before
+        for ev in self.store.schedules.values():
+            if ev["tenant_id"] == tenant_id:
+                rows[(f"{ev['event_id']}{self.OWN_UID}", "")] = ev
+                if ev.get("ics_uid"):
+                    rows[(ev["ics_uid"], ev.get("ics_occurrence", ""))] = ev
+        busy = self.store.classes_by_room(tenant_id, now, datetime.max.replace(tzinfo=timezone.utc))
+        left_out = {(p["uid"], p["reason"]): {**p, "times": 1} for p in calendar.problems}
+        counts = {"imported": 0, "updated": 0, "cancelled": 0}
+        changed: Dict[str, Dict[str, Any]] = {}
+        redactions = 0
+        rooms: Dict[str, Tuple[Optional[Dict[str, Any]], str]] = {}  # each location is looked up once
 
-        for line in lines:
-            stripped = line.strip()
-            if stripped == "BEGIN:VEVENT":
-                current = {}
-                continue
-            if stripped == "END:VEVENT":
-                if current is not None:
-                    events.append(current)
-                current = None
-                continue
-            if current is None or ":" not in line:
-                continue
-            key_part, val = line.split(":", 1)
-            prop_name = key_part.split(";", 1)[0].strip().upper()
-            if prop_name in self.PII_ICS_PROPERTIES:
-                stripped_pii_lines += 1
-                continue
-            current[prop_name] = val.strip()
+        def is_theirs(ev: Dict[str, Any]) -> bool:
+            return may_change_all or bool(created_by and ev.get("created_by") == created_by)
 
-        imported = 0
-        updated = 0
-        cancelled = 0
-        unmapped: List[Dict[str, Any]] = []
-        inline_redactions = 0
+        def leave_out(uid: str, name: str, location: str, reason: str) -> None:
+            entry = left_out.setdefault((uid, reason), {
+                "uid": uid, "summary": name, "location": location, "reason": f"Left out: {reason}", "times": 0})
+            entry["times"] += 1
 
-        existing_by_uid = {
-            ev.get("ics_uid"): ev_id
-            for ev_id, ev in self.store.schedules.items()
-            if ev["tenant_id"] == tenant_id and ev.get("ics_uid")
-        }
-
-        for idx, raw_ev in enumerate(events, start=1):
-            summary_raw = raw_ev.get("SUMMARY", f"Calendar Event {idx}")
-            location_raw = raw_ev.get("LOCATION", "")
-            summary, r1 = self._scrub_pii_text(summary_raw)
-            location, r2 = self._scrub_pii_text(location_raw)
-            inline_redactions += r1 + r2
-
-            dt_key = raw_ev.get("DTSTART", idx)
-            uid = raw_ev.get("UID") or f"ics-{hashlib.sha256(f'{summary}:{location}:{dt_key}'.encode()).hexdigest()[:12]}"
-            status = raw_ev.get("STATUS", "CONFIRMED").upper()
-
-            if status == "CANCELLED":
-                if uid in existing_by_uid:
-                    self.store.schedules[existing_by_uid[uid]]["status"] = "CANCELLED"
-                    cancelled += 1
-                continue
-
-            sp = self._match_space(tenant_id, location) or self._match_space(tenant_id, summary)
-            if not sp:
-                unmapped.append({
-                    "uid": uid,
-                    "summary": summary,
-                    "location": location or "(empty)",
-                    "reason": "No matching space_id found in tenant.",
-                })
-                continue
-
-            dt_start = self._parse_ics_dt(raw_ev.get("DTSTART", "")) or utc_now()
-            dt_end = self._parse_ics_dt(raw_ev.get("DTEND", "")) or (dt_start + timedelta(hours=1))
-            if dt_end <= dt_start:
-                dt_end = dt_start + timedelta(hours=1)
-
-            priority = 100 if re.search(r"\b(exam|final|board)\b", summary, re.I) else default_priority
-
-            if uid in existing_by_uid:
-                ev_id = existing_by_uid[uid]
-                ev = self.store.schedules[ev_id]
-                ev.update({
-                    "space_id": sp["space_id"],
-                    "course_or_dept_code": summary,
-                    "start_time": dt_start.isoformat(),
-                    "end_time": dt_end.isoformat(),
-                    "priority_weight": priority,
-                    "status": "ACTIVE",
-                    "sync_source": source_label,
-                })
-                updated += 1
+        def cancel(ev: Dict[str, Any]) -> None:
+            if ev["status"] != "ACTIVE" or parse_iso(ev["end_time"]) <= now:
+                return
+            if is_theirs(ev):
+                ev["status"] = "CANCELLED"
+                counts["cancelled"] += 1
             else:
-                ev_id = f"ev-ics-{uuid.uuid4().hex[:6]}"
-                self.store.schedules[ev_id] = {
-                    "event_id": ev_id,
-                    "tenant_id": tenant_id,
-                    "space_id": sp["space_id"],
-                    "course_or_dept_code": summary,
-                    "cohort_id": "ICS-SYNC",
-                    "start_time": dt_start.isoformat(),
-                    "end_time": dt_end.isoformat(),
-                    "priority_weight": priority,
-                    "buffer_mins": 10,
-                    "status": "ACTIVE",
-                    "attendee_count": max(10, int(sp["capacity"] * 0.6)),
-                    "ics_uid": uid,
-                    "sync_source": source_label,
+                leave_out(ev.get("ics_uid", ""), class_title(ev), "", "it belongs to somebody else, so it was not cancelled.")
+
+        for key, ev in rows.items():
+            if key in calendar.cancelled or (key[0], None) in calendar.cancelled:
+                cancel(ev)
+
+        for item in calendar.classes:
+            name, hidden = self._scrub_pii_text(item.name)
+            location, hidden_too = self._scrub_pii_text(item.location)
+            redactions += hidden + hidden_too
+            name = name or "Untitled class"
+            if location not in rooms:
+                rooms[location] = self._find_room(tenant_id, location)
+            room, why_not = rooms[location]
+            if room is None:
+                leave_out(item.uid, name, location, why_not)
+                continue
+
+            key = (item.uid, item.occurrence)
+            # Older versions kept only the first date of a series, without saying which date it was.
+            row = rows.get(key) or (rows.pop((item.uid, ""), None) if item.occurrence else None)
+            # A class known by our own export keeps the ID of the calendar it first came from.
+            origin = {} if row and item.uid == f"{row['event_id']}{self.OWN_UID}" else {"ics_uid": item.uid, "ics_occurrence": item.occurrence}
+            same_slot = bool(row) and row["space_id"] == room["space_id"] and [  # calendar files hold whole seconds
+                parse_iso(row[k]).replace(microsecond=0) for k in ("start_time", "end_time")
+            ] == [item.start, item.end]
+            if same_slot and name in (class_title(row), row["course_or_dept_code"]) and (
+                row["status"] in ("ACTIVE", "RELEASED_EARLY", "RELEASED_GHOST") or row.get("cancelled_in_app")
+            ):
+                row.update(origin)
+                rows[key] = row
+                counts["updated"] += 1
+                continue
+            if row and not is_theirs(row):
+                leave_out(item.uid, name, location, "it belongs to somebody else, so it was not changed.")
+                continue
+            in_the_way = None if may_change_all else next((
+                ev for ev in busy.get(room["space_id"], [])
+                if ev is not row and ev["status"] == "ACTIVE" and ev["space_id"] == room["space_id"]
+                and parse_iso(ev["start_time"]) < item.end and parse_iso(ev["end_time"]) > item.start
+            ), None)
+            if in_the_way:
+                when = campus_when(in_the_way["start_time"], in_the_way["end_time"], org)
+                leave_out(item.uid, name, location, f"{room['code']} is taken by {class_title(in_the_way)}, {when}.")
+                continue
+
+            if row:
+                counts["updated"] += 1
+            else:
+                event_id = f"ev-ics-{uuid.uuid4().hex[:10]}"
+                row = self.store.schedules[event_id] = {
+                    "event_id": event_id, "tenant_id": tenant_id, "cohort_id": "ICS-SYNC", "buffer_mins": 10,
+                    "attendee_count": None, "created_by": created_by,
                 }
-                existing_by_uid[uid] = ev_id
-                imported += 1
+                counts["imported"] += 1
+            row.update({
+                "space_id": room["space_id"],
+                "title": name,
+                "course_or_dept_code": name,
+                "start_time": item.start.isoformat(),
+                "end_time": item.end.isoformat(),
+                "priority_weight": priority_from_name(name, default_priority),
+                "status": "ACTIVE",
+                "sync_source": source_label,
+                **origin,
+            })
+            rows[key] = row
+            changed[row["event_id"]] = row
+            busy.setdefault(room["space_id"], []).append(row)
+
+        # Dates that are no longer in a series this file holds in full.
+        listed = {(c.uid, c.occurrence) for c in calendar.classes}
+        for key, ev in rows.items():
+            if key[0] in calendar.complete and key not in listed:
+                cancel(ev)
 
         self.store.emit_event(tenant_id, "CALENDAR_ICS_SYNC", {
             "source": source_label,
-            "imported": imported,
-            "updated": updated,
-            "unmapped": len(unmapped),
-            "pii_lines_dropped": stripped_pii_lines,
+            "imported": counts["imported"],
+            "updated": counts["updated"],
+            "unmapped": len(left_out),
+            "pii_lines_dropped": calendar.private_lines,
         })
         return {
             "status": "synced",
             "source": source_label,
-            "events_parsed": len(events),
-            "imported": imported,
-            "updated": updated,
-            "cancelled": cancelled,
-            "unmapped_events": unmapped,
+            "events_parsed": calendar.events,
+            **counts,
+            "unmapped_events": list(left_out.values()),
+            "overlaps": self.store.overlapping_classes(tenant_id, changed),
+            "repeats_added_until": calendar.until.astimezone(campus_timezone(org)).date().isoformat(),
             "zero_pii_verified": True,
-            "pii_properties_dropped": stripped_pii_lines,
-            "inline_pii_redactions": inline_redactions,
+            "pii_properties_dropped": calendar.private_lines,
+            "inline_pii_redactions": redactions,
         }
 
     def export_tenant_ics(self, tenant_id: str) -> str:
         org = self.store._assert_tenant(tenant_id)
+
+        def escaped(text: str) -> str:
+            return re.sub(r"([\\,;])", r"\\\1", text).replace("\n", "\\n")
+
+        def utc(value: Any) -> str:
+            return parse_iso(value).astimezone(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+
         lines = [
             "BEGIN:VCALENDAR",
             "VERSION:2.0",
             "PRODID:-//OmniSpace OS//Campus Timetable Sync//EN",
             "CALSCALE:GREGORIAN",
-            f"X-WR-CALNAME:OmniSpace - {org['name']}",
+            f"X-WR-CALNAME:{escaped('OmniSpace - ' + org['name'])}",
         ]
         for ev in self.store.list_by_tenant(self.store.schedules, tenant_id):
             if ev.get("status") != "ACTIVE":
                 continue
-            sp = self.store.spaces.get(ev["space_id"], {})
-            dt_s = datetime.fromisoformat(ev["start_time"]).astimezone(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-            dt_e = datetime.fromisoformat(ev["end_time"]).astimezone(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-            uid = ev.get("ics_uid") or f"{ev['event_id']}@omnispace.local"
-            summary = ev["course_or_dept_code"].replace(",", "\\,").replace(";", "\\;")
-            loc = f"{sp.get('code', ev['space_id'])} - {sp.get('name', '')}".strip(" -")
+            room = self.store.spaces.get(ev["space_id"], {})
             lines.extend([
                 "BEGIN:VEVENT",
-                f"UID:{uid}",
-                f"DTSTART:{dt_s}",
-                f"DTEND:{dt_e}",
-                f"SUMMARY:{summary}",
-                f"LOCATION:{loc}",
+                f"UID:{ev['event_id']}{self.OWN_UID}",
+                f"DTSTAMP:{utc(iso_now())}",
+                f"DTSTART:{utc(ev['start_time'])}",
+                f"DTEND:{utc(ev['end_time'])}",
+                f"SUMMARY:{escaped(class_title(ev))}",
+                f"LOCATION:{escaped(' - '.join((room.get('code', ''), room.get('name', ''))))}",
                 f"DESCRIPTION:Priority {ev.get('priority_weight', 50)} | Zero-PII OmniSpace Sync",
                 "STATUS:CONFIRMED",
                 "END:VEVENT",
@@ -925,7 +910,7 @@ class WiFiSNMPCollector:
         unmapped_aps = []
         room_counts: Dict[str, Dict[str, Any]] = {}
         now = utc_now()
-        now_iso = now.isoformat()
+        booked_now = self.store.classes_by_room(tenant_id, now, now)
 
         for item in readings:
             if not isinstance(item, dict):
@@ -960,28 +945,8 @@ class WiFiSNMPCollector:
         for space_id, entry in room_counts.items():
             count = entry["count"]
             sp = self.store.spaces[space_id]
-            live = self.store.space_live_state[space_id]
-            live["anon_device_count"] = count
-            live["is_occupied"] = count > 0
-            live["state_source"] = "WIFI_SNMP"
-            live["last_telemetry_at"] = now_iso
-            if count > 0:
-                live["ghost_candidate"] = False
-                live["occupied_until"] = (now + timedelta(minutes=30)).isoformat()
-
-            self.store.occupancy_logs.append({
-                "timestamp": now_iso,
-                "tenant_id": tenant_id,
-                "space_id": space_id,
-                "day_of_week": now.strftime("%A"),
-                "hour": now.hour,
-                "anon_device_count": count,
-                "booked": any(
-                    ev["tenant_id"] == tenant_id and ev["space_id"] == space_id and ev["status"] == "ACTIVE"
-                    for ev in self.store.schedules.values()
-                ),
-                "event_type": "WIFI_SNMP_COLLECTOR",
-            })
+            self.store.record_signal(space_id, "WIFI_SNMP", count > 0, now + timedelta(minutes=30), count)
+            self.store.log_occupancy(tenant_id, space_id, count, space_id in booked_now, "WIFI_SNMP_COLLECTOR")
             updated_rooms.append({
                 "ap_id": ", ".join(entry["ap_ids"]) or sp["code"],
                 "space_id": space_id,
@@ -1012,8 +977,7 @@ class WiFiSNMPCollector:
     ) -> Dict[str, Any]:
         self.rbac.check(role, "manage_hierarchy")
         sp = self.store.get_by_tenant(self.store.spaces, tenant_id, space_id)
-        live = self.store.space_live_state.get(space_id, {})
-        shadow_rec = bool(live.get("ghost_candidate") or (not live.get("is_occupied") and live.get("anon_device_count", 0) == 0))
+        shadow_rec = self.store.room_states(tenant_id)[space_id]["unused"]
         entry = {
             "audit_id": f"aud-{uuid.uuid4().hex[:6]}",
             "tenant_id": tenant_id,

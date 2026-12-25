@@ -88,11 +88,10 @@ class TestStage4PilotConnectors(unittest.TestCase):
         self.assertEqual(self.qr.resolve_qr_scan_payload("horizon-univ", "sp-lh204")["space_id"], "sp-lh204")
         self.assertEqual(self.qr.resolve_qr_scan_payload("horizon-univ", "lh-204")["space_id"], "sp-lh204")
 
-        # Dedicated QR Scanner: Admin, Faculty (Instructor), Managers allowed; Student blocked
-        for allowed in ("CENTRAL_ADMIN", "INSTRUCTOR", "FACILITY_MANAGER"):
-            self.qr.assert_can_scan(allowed)
+        # A student's scan must carry the signature from the door
+        self.assertEqual(self.qr.resolve_qr_scan_payload("horizon-univ", plaque_token, signed_only=True)["space_id"], "sp-lh204")
         with self.assertRaises(PermissionDeniedError):
-            self.qr.assert_can_scan("STANDARD_USER")
+            self.qr.resolve_qr_scan_payload("horizon-univ", "LH-204", signed_only=True)
 
         # Dedicated QR Generator & Printer: Admin only; Manager, Faculty, Student blocked
         svg = self.qr.render_door_plaque_svg("horizon-univ", "sp-lh204", base_url, role="CENTRAL_ADMIN")

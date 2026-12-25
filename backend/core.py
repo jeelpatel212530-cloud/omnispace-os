@@ -17,12 +17,26 @@ import json
 import os
 import secrets
 import uuid
+from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone, tzinfo
 from typing import Any, Dict, List, Optional, Tuple
 from zoneinfo import ZoneInfo
 
 from backend.layout import PARTS, current_work, empty_data
 from backend.occupancy import LOOK_BACK_DAYS, USUAL_DAY_COLUMNS, per_hour, usual_day
+
+STATE_COLOURS = {
+    "AVAILABLE": "#10B981",
+    "BOOKED": "#8B5CF6",  # a class is on, nobody has checked in
+    "OCCUPIED": "#3B82F6",
+    "GHOST_CANDIDATE": "#F59E0B",  # a class is on, but nobody came
+    "MAINTENANCE_ACTIVE": "#EF4444",
+}
+UNUSED_AFTER = timedelta(minutes=15)
+SIGNAL_SOURCES = ("QR_PLAQUE", "WIFI_SNMP", "IOT_WEBHOOK")
+OPEN_TICKET_STATES = ("OPEN", "IN_PROGRESS")
+MAX_CAPACITY = 5000
+BUILDING_DETAILS = ("address", "latitude", "longitude", "entrance_landmark", "accessibility_notes", "corridor_layout")
 
 PII_FORBIDDEN_KEYS = {
     "name", "full_name", "student_name", "employee_name", "faculty_name",
@@ -143,6 +157,10 @@ class PermissionDeniedError(Exception):
     """Raised when RBAC or guest token scope blocks an operation."""
 
 
+class ConflictError(Exception):
+    """The change clashes with something that is already there."""
+
+
 class ZeroPIIViolationError(Exception):
     """Raised when PII fields are detected in a zero-PII telemetry payload."""
 
@@ -175,6 +193,59 @@ def parse_iso(value: Any) -> datetime:
     """Read an ISO time, treating one without an offset as UTC."""
     dt = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
     return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+
+
+def parse_campus_time(value: Any, org: Optional[Dict[str, Any]] = None) -> datetime:
+    """Read a time a person or a file gave: without a zone it means campus time. Returned in UTC."""
+    try:
+        dt = datetime.fromisoformat(str(value).strip().replace("Z", "+00:00"))
+    except ValueError:
+        raise ValueError(f"'{value}' is not a date and time. Write it like 2027-01-05T09:00.") from None
+    return (dt if dt.tzinfo else dt.replace(tzinfo=campus_timezone(org))).astimezone(timezone.utc)
+
+
+def campus_when(start: Any, end: Any, org: Optional[Dict[str, Any]] = None) -> str:
+    """A time span in words, in campus time: 'Tue 5 Jan, 09:00 to 10:30'."""
+    zone = campus_timezone(org)
+    first, last = parse_iso(start).astimezone(zone), parse_iso(end).astimezone(zone)
+    until = f"{last:%H:%M}" if last.date() == first.date() else f"{last:%a} {last.day} {last:%b}, {last:%H:%M}"
+    return f"{first:%a} {first.day} {first:%b}, {first:%H:%M} to {until}"
+
+
+def corridor_rows(rooms: List[Dict[str, Any]]) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    """The rooms of one floor on each side of its corridor, in order: the upper and the lower half of the plan."""
+    rects = {id(r): r["rect"] for r in rooms if isinstance(r.get("rect"), dict) and "x" in r["rect"] and "y" in r["rect"]}
+    middle = max([420.0, *(float(rc["y"]) + float(rc.get("h", 140)) + 32.0 for rc in rects.values())]) / 2.0
+    upper: List[Dict[str, Any]] = []
+    lower: List[Dict[str, Any]] = []
+    for room in rooms:
+        rect, wing = rects.get(id(room)), room.get("wing_preference")
+        if wing in ("NORTH", "SOUTH"):
+            row = upper if wing == "NORTH" else lower
+        elif rect:
+            row = upper if float(rect["y"]) + float(rect.get("h", 140)) / 2.0 < middle else lower
+        else:
+            row = upper if len(upper) <= len(lower) else lower
+        row.append(room)
+    for row in (upper, lower):
+        if any(id(r) in rects for r in row):
+            row.sort(key=lambda r: (float(rects.get(id(r), {}).get("x", 0)), r["code"]))
+    return upper, lower
+
+
+def class_title(ev: Dict[str, Any]) -> str:
+    return str(ev.get("title") or ev.get("course_or_dept_code") or "Booked")
+
+
+def class_summary(ev: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    if ev is None:
+        return None
+    return {"event_id": ev["event_id"], "title": class_title(ev), "start_time": ev["start_time"], "end_time": ev["end_time"]}
+
+
+def check_capacity(seats: int) -> None:
+    if not 1 <= seats <= MAX_CAPACITY:
+        raise ValueError(f"The number of seats must be between 1 and {MAX_CAPACITY}.")
 
 
 def utc_now() -> datetime:
@@ -326,61 +397,154 @@ class OmniSpaceStore:
             except Exception:
                 pass
 
-    def compute_live_color(self, tenant_id: str, space_id: str) -> Tuple[str, str]:
-        """
-        4-color priority state machine:
-        Red (Maintenance Active) > Amber (Ghost Candidate) > Blue (Occupied) > Green (Available)
-        """
-        space = self.get_by_tenant(self.spaces, tenant_id, space_id)
-        live = self.space_live_state.get(space_id, {})
-        active_wo = any(
-            wo["tenant_id"] == tenant_id
-            and wo["space_id"] == space_id
-            and wo["status"] in ("OPEN", "IN_PROGRESS")
-            for wo in self.work_orders.values()
+    @staticmethod
+    def people_present(live: Dict[str, Any], now: datetime) -> bool:
+        """Somebody checked in, or a sensor saw people, and that has not run out yet."""
+        # Older versions marked a room as occupied because it was booked; that says nothing about people.
+        if not live.get("is_occupied") or live.get("state_source") in ("NATIVE_SCHEDULER", "PREEMPTION_REALLOCATION"):
+            return False
+        until = live.get("occupied_until")
+        return until is None or now < parse_iso(until)
+
+    def classes_by_room(self, tenant_id: str, start: datetime, end: datetime) -> Dict[str, List[Dict[str, Any]]]:
+        """Classes that take up any time between start and end, grouped by room, earliest first."""
+        rooms: Dict[str, List[Tuple[datetime, Dict[str, Any]]]] = defaultdict(list)
+        for ev in self.schedules.values():
+            if ev["tenant_id"] == tenant_id and ev["status"] == "ACTIVE":
+                begins = parse_iso(ev["start_time"])
+                if begins < end and parse_iso(ev["end_time"]) > start:
+                    rooms[ev["space_id"]].append((begins, ev))
+        return {room: [ev for _, ev in sorted(classes, key=lambda c: c[0])] for room, classes in rooms.items()}
+
+    def overlapping_classes(self, tenant_id: str, new: Dict[str, Dict[str, Any]]) -> List[Dict[str, Any]]:
+        """Coming classes in one room at the same time, where at least one is in `new` (by event id, saved or not)."""
+        rooms = self.classes_by_room(tenant_id, utc_now(), datetime.max.replace(tzinfo=timezone.utc))
+        for event_id, ev in new.items():
+            if event_id not in self.schedules:
+                rooms.setdefault(ev["space_id"], []).append(ev)
+        pairs: Dict[Tuple[str, str, str], Dict[str, Any]] = {}
+        for space_id, classes in rooms.items():
+            classes.sort(key=lambda ev: parse_iso(ev["start_time"]))
+            for i, first in enumerate(classes):
+                ends = parse_iso(first["end_time"])
+                for second in classes[i + 1:]:
+                    if parse_iso(second["start_time"]) >= ends:
+                        break
+                    if first["event_id"] in new or second["event_id"] in new:
+                        code, names = self.spaces[space_id]["code"], [class_title(first), class_title(second)]
+                        pair = pairs.setdefault((code, *names), {
+                            "room_code": code, "classes": names, "first_time": second["start_time"], "times": 0})
+                        pair["times"] += 1
+        return sorted(pairs.values(), key=lambda p: (p["first_time"], p["room_code"]))
+
+    def closed_rooms(self, tenant_id: str) -> set[str]:
+        """Rooms nobody can use: closed by staff, or with an open repair that closes the room."""
+        closed = {s["space_id"] for s in self.spaces.values() if s["tenant_id"] == tenant_id and s.get("status", "ACTIVE") != "ACTIVE"}
+        return closed | {
+            w["space_id"] for w in self.work_orders.values()
+            if w["tenant_id"] == tenant_id and w["status"] in OPEN_TICKET_STATES and w.get("closes_room", True)
+        }
+
+    def _watched_buildings(self, tenant_id: str) -> set[str]:
+        """Buildings where a sensor has reported or somebody has checked in. Elsewhere an empty room proves nothing."""
+        return {
+            s["building_id"] for s in self.spaces.values()
+            if s["tenant_id"] == tenant_id and (
+                self.space_live_state.get(s["space_id"], {}).get("signal_seen")
+                or self.space_live_state.get(s["space_id"], {}).get("state_source") in SIGNAL_SOURCES
+            )
+        }
+
+    def record_signal(self, space_id: str, source: str, occupied: bool, until: datetime, devices: int = 0) -> Dict[str, Any]:
+        """A check-in or a sensor reading, which holds until the given time."""
+        live = self.space_live_state[space_id]
+        live.update(
+            is_occupied=occupied, anon_device_count=devices, state_source=source, override_active=False,
+            occupied_until=until.isoformat(), last_telemetry_at=iso_now(), signal_seen=True,
         )
-        if space.get("status") == "MAINTENANCE_CLOSED" or active_wo:
-            return "MAINTENANCE_ACTIVE", "#EF4444"
-        if live.get("ghost_candidate"):
-            return "GHOST_CANDIDATE", "#F59E0B"
-        if live.get("is_occupied"):
-            return "OCCUPIED", "#3B82F6"
-        return "AVAILABLE", "#10B981"
+        return live
+
+    def log_occupancy(self, tenant_id: str, space_id: str, devices: int, booked: bool, event_type: str) -> None:
+        now = utc_now()
+        local = now.astimezone(campus_timezone(self.organizations.get(tenant_id)))
+        self.occupancy_logs.append({
+            "timestamp": now.isoformat(),
+            "tenant_id": tenant_id,
+            "space_id": space_id,
+            "day_of_week": local.strftime("%A"),
+            "hour": local.hour,
+            "anon_device_count": devices,
+            "booked": booked,
+            "event_type": event_type,
+        })
+
+    def room_states(self, tenant_id: str) -> Dict[str, Dict[str, Any]]:
+        """What every room is doing now, by room id, from one pass over the timetable."""
+        now = utc_now()
+        classes = self.classes_by_room(tenant_id, now, now + timedelta(hours=24))
+        closed = self.closed_rooms(tenant_id)
+        watched = self._watched_buildings(tenant_id)
+        states = {}
+        for room in self.spaces.values():
+            if room["tenant_id"] != tenant_id:
+                continue
+            space_id = room["space_id"]
+            coming = classes.get(space_id, [])
+            current = next((ev for ev in coming if parse_iso(ev["start_time"]) <= now), None)
+            following = next((ev for ev in coming if parse_iso(ev["start_time"]) > now), None)
+            present = self.people_present(self.space_live_state.get(space_id, {}), now)
+            unused = bool(
+                current and not present and space_id not in closed and room["building_id"] in watched
+                and parse_iso(current["start_time"]) + UNUSED_AFTER <= now
+            )
+            only_measuring = self.buildings.get(room["building_id"], {}).get("operational_mode") == "BASELINE_ONLY"
+            if space_id in closed:
+                label = "MAINTENANCE_ACTIVE"
+            elif present:
+                label = "OCCUPIED"
+            elif unused and not only_measuring:
+                label = "GHOST_CANDIDATE"
+            else:
+                label = "BOOKED" if current else "AVAILABLE"
+            states[space_id] = {
+                "live_state": label,
+                "color_hex": STATE_COLOURS[label],
+                "now": class_summary(current),
+                "next": class_summary(following),
+                "free_until": following["start_time"] if following and label == "AVAILABLE" else None,
+                "is_occupied": present,
+                "unused": unused,
+            }
+        return states
+
+    def compute_live_color(self, tenant_id: str, space_id: str) -> Tuple[str, str]:
+        self.get_by_tenant(self.spaces, tenant_id, space_id)
+        state = self.room_states(tenant_id)[space_id]
+        return state["live_state"], state["color_hex"]
 
     def get_enriched_spaces(self, tenant_id: str) -> List[Dict[str, Any]]:
-        spaces = self.list_by_tenant(self.spaces, tenant_id)
-        result = []
-        for s in spaces:
-            state_label, color_hex = self.compute_live_color(tenant_id, s["space_id"])
-            live = self.space_live_state.get(s["space_id"], {})
-            bldg = self.buildings.get(s["building_id"], {})
-            flr = self.floors.get(s.get("floor_id", ""), {})
-            zone = self.zones.get(s["zone_id"], {})
-            room_assets = [
-                a for a in self.assets.values()
-                if a["tenant_id"] == tenant_id and a["space_id"] == s["space_id"]
-            ]
-            open_wos = [
-                w for w in self.work_orders.values()
-                if w["tenant_id"] == tenant_id
-                and w["space_id"] == s["space_id"]
-                and w["status"] in ("OPEN", "IN_PROGRESS")
-            ]
-            s["live_state"] = state_label
-            s["color_hex"] = color_hex
-            s["is_occupied"] = bool(live.get("is_occupied", False))
+        states = self.room_states(tenant_id)
+        assets = Counter(a["space_id"] for a in self.assets.values() if a["tenant_id"] == tenant_id)
+        tickets = Counter(
+            w["space_id"] for w in self.work_orders.values() if w["tenant_id"] == tenant_id and w["status"] in OPEN_TICKET_STATES
+        )
+        result = self.list_by_tenant(self.spaces, tenant_id)
+        for s in result:
+            space_id = s["space_id"]
+            state = states[space_id]
+            live = self.space_live_state.get(space_id, {})
+            building = self.buildings.get(s["building_id"], {})
+            s.update({k: state[k] for k in ("live_state", "color_hex", "now", "next", "free_until", "is_occupied")})
             s["state_source"] = live.get("state_source", "CALENDAR_SYNC")
-            s["anon_device_count"] = int(live.get("anon_device_count", 0))
+            s["anon_device_count"] = int(live.get("anon_device_count", 0)) if state["is_occupied"] else 0
             s["override_active"] = bool(live.get("override_active", False))
-            s["ghost_candidate"] = bool(live.get("ghost_candidate", False))
             s["last_telemetry_at"] = live.get("last_telemetry_at")
-            s["building_name"] = bldg.get("name", "")
-            s["floor_name"] = flr.get("name", "Floor 1")
-            s["operational_mode"] = bldg.get("operational_mode", "SHADOW_RECOMMEND")
-            s["zone_name"] = zone.get("name", "")
-            s["asset_count"] = len(room_assets)
-            s["open_work_orders"] = len(open_wos)
-            result.append(s)
+            s["building_name"] = building.get("name", "")
+            s["floor_name"] = self.floors.get(s.get("floor_id", ""), {}).get("name", "Floor 1")
+            s["operational_mode"] = building.get("operational_mode", "SHADOW_RECOMMEND")
+            s["zone_name"] = self.zones.get(s["zone_id"], {}).get("name", "")
+            s["asset_count"] = assets[space_id]
+            s["open_work_orders"] = tickets[space_id]
         return sorted(result, key=lambda x: x["code"])
 
     DEFAULT_BUILDING_WAYFINDING: Dict[str, Dict[str, Any]] = {
@@ -410,19 +574,38 @@ class OmniSpaceStore:
         },
     }
 
+    def building_details(self, bldg: Dict[str, Any]) -> Dict[str, Any]:
+        """What people entered about a building. None means nobody has said."""
+        known = {**self.DEFAULT_BUILDING_WAYFINDING.get(bldg["building_id"], {}), **bldg}
+        details = {k: None if known.get(k) == "" else known.get(k) for k in BUILDING_DETAILS}
+        if bldg["building_id"] in self.DEFAULT_BUILDING_WAYFINDING:
+            return details
+        # Older versions filled these in by themselves, the same for every building.
+        org_name = self.organizations.get(bldg["tenant_id"], {}).get("name")
+        invented = {
+            "address": (f"{bldg['name']}, Campus", f"{org_name} Campus"),
+            "entrance_landmark": (f"{bldg['name']} Main Entrance", "Main Entrance Lobby"),
+            "accessibility_notes": ("Step-free entrance & main elevator",),
+            "corridor_layout": ("Central Corridor",),
+        }
+        details.update({k: None for k, values in invented.items() if details[k] in values})
+        if (details["latitude"], details["longitude"]) == (23.0365, 72.5462):
+            details["latitude"] = details["longitude"] = None
+        return details
+
     def enrich_building(self, bldg: Dict[str, Any]) -> Dict[str, Any]:
-        enriched = copy.deepcopy(bldg)
-        defaults = self.DEFAULT_BUILDING_WAYFINDING.get(enriched.get("building_id", ""), {
-            "address": f"{enriched.get('name', 'Campus Building')}, Ahmedabad, Gujarat",
-            "latitude": 23.0365,
-            "longitude": 72.5462,
-            "entrance_landmark": "Main Building Entrance & Reception Desk",
-            "accessibility_notes": "Step-free entrance & main lobby elevator access",
-            "corridor_layout": "Central Corridor with Left & Right Wing Rooms",
-        })
-        for k, v in defaults.items():
-            enriched.setdefault(k, v)
-        return enriched
+        return {**copy.deepcopy(bldg), **self.building_details(bldg)}
+
+    def check_room_code_is_free(self, tenant_id: str, code: str, space_id: Optional[str] = None) -> None:
+        for s in self.spaces.values():
+            if s["tenant_id"] == tenant_id and s["code"].upper() == code.upper() and s["space_id"] != space_id:
+                where = self.buildings.get(s["building_id"], {}).get("name", "another building")
+                raise ConflictError(f"There is already a room {s['code']} in {where}. Every room needs its own code.")
+
+    def check_building_name_is_free(self, tenant_id: str, name: str, building_id: Optional[str] = None) -> None:
+        for b in self.buildings.values():
+            if b["tenant_id"] == tenant_id and b["name"].strip().lower() == name.strip().lower() and b["building_id"] != building_id:
+                raise ConflictError(f"There is already a building called {b['name']}.")
 
     @staticmethod
     def build_all_map_links(lat: float, lng: float, name: str, address: str = "") -> Dict[str, str]:
@@ -441,76 +624,65 @@ class OmniSpaceStore:
             "geo_uri": f"geo:{lat},{lng}?q={lat},{lng}({q_label})",
         }
 
+    def _places(self, tenant_id: str, building_id: str) -> Dict[str, Tuple[Optional[str], Optional[int]]]:
+        """
+        For each room of a building: the side of the corridor and the number of the door, floor by floor.
+        Only for floors where the plan says where every room is; positions the app chose itself say nothing.
+        """
+        floors: Dict[str, List[Dict[str, Any]]] = defaultdict(list)
+        for s in self.spaces.values():
+            if s["tenant_id"] == tenant_id and s["building_id"] == building_id:
+                floors[s["floor_id"]].append(s)
+        places: Dict[str, Tuple[Optional[str], Optional[int]]] = {}
+        for rooms in floors.values():
+            drawn = all(r.get("rect") and r.get("spacing_check", {}).get("blueprint_placement_preserved", "spacing_check" not in r) for r in rooms)
+            for side, row in zip(("LEFT", "RIGHT"), corridor_rows(rooms), strict=True):
+                for number, room in enumerate(row, start=1):
+                    places[room["space_id"]] = (side, number) if drawn else (None, None)
+        return places
+
+    def _where(self, room: Dict[str, Any], building: Dict[str, Any], place: Tuple[Optional[str], Optional[int]]) -> Dict[str, Any]:
+        side, number = place
+        floor = self.floors.get(room.get("floor_id", ""), {}).get("name", "Floor 1")
+        words = [f"{room['code']} is in {building['name']}, {floor}."]
+        if building["entrance_landmark"]:
+            words.append(f"Entrance: {building['entrance_landmark']}.")
+        if side:
+            words.append(f"It is door {number} on the {side.lower()} of the corridor.")
+        return {"floor_name": floor, "corridor_side": side, "door_order": number, "step_by_step": " ".join(words)}
+
     def get_space_navigation(self, tenant_id: str, space_id: str) -> Dict[str, Any]:
-        sp = next((s for s in self.get_enriched_spaces(tenant_id) if s["space_id"] == space_id), None)
-        if not sp:
-            raise TenantIsolationError(f"Record '{space_id}' not found in tenant '{tenant_id}'.")
+        sp = self.get_by_tenant(self.spaces, tenant_id, space_id)
         bldg = self.enrich_building(self.get_by_tenant(self.buildings, tenant_id, sp["building_id"]))
-        bldg_spaces = sorted(
-            [s for s in self.get_enriched_spaces(tenant_id) if s["building_id"] == sp["building_id"]],
-            key=lambda x: x["code"],
-        )
-        idx = next((i for i, s in enumerate(bldg_spaces) if s["space_id"] == space_id), 0)
-        side = "LEFT" if idx % 2 == 0 else "RIGHT"
-        door_num = (idx // 2) + 1
-        dist_m = door_num * 14
-        lat = round(float(bldg["latitude"]) + (0.00003 * door_num), 6)
-        lng = round(float(bldg["longitude"]) + (-0.00003 if side == "LEFT" else 0.00003), 6)
-        room_title = f"{sp['code']} ({sp['name']}) - {bldg['name']}"
         return {
             "space_id": sp["space_id"],
             "code": sp["code"],
             "name": sp["name"],
             "building_id": bldg["building_id"],
             "building_name": bldg["name"],
-            "floor_name": sp.get("floor_name", "Floor 1"),
-            "zone_name": sp.get("zone_name", ""),
-            "address": bldg["address"],
-            "entrance_landmark": bldg["entrance_landmark"],
-            "accessibility_notes": bldg["accessibility_notes"],
-            "latitude": lat,
-            "longitude": lng,
-            "corridor_side": side,
-            "door_order": door_num,
-            "approx_meters_from_lift": dist_m,
-            "step_by_step": (
-                f"Enter {bldg['name']} via {bldg['entrance_landmark']} -> "
-                f"Take Central Stairs/Elevator to {sp.get('floor_name', 'Floor 1')} -> "
-                f"Walk ~{dist_m}m down Central Corridor -> "
-                f"{sp['code']} ({sp['name']}) is Door #{door_num} on your {side}."
-            ),
-            "navigation_links": self.build_all_map_links(lat, lng, room_title, bldg["address"]),
+            "zone_name": self.zones.get(sp["zone_id"], {}).get("name", ""),
+            **{k: bldg[k] for k in ("address", "entrance_landmark", "accessibility_notes", "latitude", "longitude")},
+            **self._where(sp, bldg, self._places(tenant_id, sp["building_id"])[space_id]),
+            "navigation_links": self._map_links(bldg, f"{sp['code']} ({sp['name']}) - {bldg['name']}"),
         }
+
+    def _map_links(self, bldg: Dict[str, Any], label: str) -> Optional[Dict[str, str]]:
+        if bldg["latitude"] is None or bldg["longitude"] is None:
+            return None
+        return self.build_all_map_links(bldg["latitude"], bldg["longitude"], label, bldg["address"] or "")
 
     def get_building_wayfinding(self, tenant_id: str, building_id: str) -> Dict[str, Any]:
         bldg = self.enrich_building(self.get_by_tenant(self.buildings, tenant_id, building_id))
-        lat = float(bldg["latitude"])
-        lng = float(bldg["longitude"])
-        nav_links = self.build_all_map_links(lat, lng, bldg["name"], bldg["address"])
-        spaces = [s for s in self.get_enriched_spaces(tenant_id) if s["building_id"] == building_id]
-        corridor_rooms = []
-        for idx, sp in enumerate(spaces):
-            side = "LEFT" if idx % 2 == 0 else "RIGHT"
-            door_num = (idx // 2) + 1
-            corridor_rooms.append({
-                "space_id": sp["space_id"],
-                "code": sp["code"],
-                "name": sp["name"],
-                "floor_name": sp.get("floor_name", "Floor 1"),
-                "zone_name": sp.get("zone_name", ""),
-                "capacity": sp["capacity"],
-                "live_state": sp["live_state"],
-                "color_hex": sp["color_hex"],
-                "corridor_side": side,
-                "door_order": door_num,
-                "approx_meters_from_lift": door_num * 14,
-                "step_by_step": (
-                    f"Enter via {bldg['entrance_landmark']} -> "
-                    f"Head to {sp.get('floor_name', 'Floor 1')} via Central Stairs/Elevator -> "
-                    f"Walk ~{door_num * 14}m down Central Corridor -> "
-                    f"{sp['code']} ({sp['name']}) is door #{door_num} on your {side}."
-                ),
-            })
+        places = self._places(tenant_id, building_id)
+        rooms = [
+            {
+                **{k: sp[k] for k in ("space_id", "code", "name", "zone_name", "capacity", "live_state", "color_hex")},
+                **self._where(sp, bldg, places[sp["space_id"]]),
+                "level": self.floors.get(sp["floor_id"], {}).get("level", 1),
+            }
+            for sp in self.get_enriched_spaces(tenant_id) if sp["building_id"] == building_id
+        ]
+        rooms.sort(key=lambda r: (r["level"], r["corridor_side"] or "", r["door_order"] or 0, r["code"]))
         transit = [
             {
                 "to_building_id": t["to_building_id"],
@@ -522,8 +694,8 @@ class OmniSpaceStore:
         ]
         return {
             "building": bldg,
-            "navigation_links": nav_links,
-            "corridor_rooms": corridor_rooms,
+            "navigation_links": self._map_links(bldg, bldg["name"]),
+            "corridor_rooms": rooms,
             "inter_building_transit": transit,
         }
 
@@ -719,16 +891,16 @@ class OmniSpaceStore:
         # Live occupancy states (zero PII, with telemetry freshness timestamps)
         now_iso = now.isoformat()
         self.space_live_state = {
-            "sp-lh204": {"space_id": "sp-lh204", "tenant_id": "horizon-univ", "is_occupied": True, "state_source": "WIFI_SNMP", "anon_device_count": 112, "occupied_until": (now + timedelta(hours=1)).isoformat(), "override_active": False, "ghost_candidate": False, "last_telemetry_at": now_iso},
-            "sp-sh201": {"space_id": "sp-sh201", "tenant_id": "horizon-univ", "is_occupied": False, "state_source": "QR_PLAQUE", "anon_device_count": 0, "occupied_until": None, "override_active": False, "ghost_candidate": False, "last_telemetry_at": now_iso},
-            "sp-sh202": {"space_id": "sp-sh202", "tenant_id": "horizon-univ", "is_occupied": False, "state_source": "WIFI_SNMP", "anon_device_count": 0, "occupied_until": (now + timedelta(minutes=45)).isoformat(), "override_active": False, "ghost_candidate": True, "last_telemetry_at": now_iso},
-            "sp-sh203": {"space_id": "sp-sh203", "tenant_id": "horizon-univ", "is_occupied": False, "state_source": "CALENDAR_SYNC", "anon_device_count": 0, "occupied_until": None, "override_active": False, "ghost_candidate": False, "last_telemetry_at": now_iso},
-            "sp-lab205": {"space_id": "sp-lab205", "tenant_id": "horizon-univ", "is_occupied": True, "state_source": "IOT_WEBHOOK", "anon_device_count": 34, "occupied_until": (now + timedelta(hours=2)).isoformat(), "override_active": False, "ghost_candidate": False, "last_telemetry_at": now_iso},
-            "sp-wet206": {"space_id": "sp-wet206", "tenant_id": "horizon-univ", "is_occupied": False, "state_source": "CALENDAR_SYNC", "anon_device_count": 0, "occupied_until": None, "override_active": False, "ghost_candidate": False, "last_telemetry_at": now_iso},
-            "sp-srv207": {"space_id": "sp-srv207", "tenant_id": "horizon-univ", "is_occupied": True, "state_source": "IOT_WEBHOOK", "anon_device_count": 2, "occupied_until": None, "override_active": False, "ghost_candidate": False, "last_telemetry_at": now_iso},
-            "sp-wh101": {"space_id": "sp-wh101", "tenant_id": "horizon-univ", "is_occupied": False, "state_source": "CALENDAR_SYNC", "anon_device_count": 0, "occupied_until": None, "override_active": False, "ghost_candidate": False, "last_telemetry_at": now_iso},
-            "sp-ap101": {"space_id": "sp-ap101", "tenant_id": "apex-coaching", "is_occupied": True, "state_source": "QR_PLAQUE", "anon_device_count": 0, "occupied_until": (now + timedelta(hours=1)).isoformat(), "override_active": False, "ghost_candidate": False, "last_telemetry_at": now_iso},
-            "sp-ap102": {"space_id": "sp-ap102", "tenant_id": "apex-coaching", "is_occupied": False, "state_source": "QR_PLAQUE", "anon_device_count": 0, "occupied_until": None, "override_active": False, "ghost_candidate": False, "last_telemetry_at": now_iso},
+            "sp-lh204": {"space_id": "sp-lh204", "tenant_id": "horizon-univ", "is_occupied": True, "state_source": "WIFI_SNMP", "anon_device_count": 112, "occupied_until": (now + timedelta(hours=1)).isoformat(), "override_active": False, "last_telemetry_at": now_iso},
+            "sp-sh201": {"space_id": "sp-sh201", "tenant_id": "horizon-univ", "is_occupied": False, "state_source": "QR_PLAQUE", "anon_device_count": 0, "occupied_until": None, "override_active": False, "last_telemetry_at": now_iso},
+            "sp-sh202": {"space_id": "sp-sh202", "tenant_id": "horizon-univ", "is_occupied": False, "state_source": "WIFI_SNMP", "anon_device_count": 0, "occupied_until": (now + timedelta(minutes=45)).isoformat(), "override_active": False, "last_telemetry_at": now_iso},
+            "sp-sh203": {"space_id": "sp-sh203", "tenant_id": "horizon-univ", "is_occupied": False, "state_source": "CALENDAR_SYNC", "anon_device_count": 0, "occupied_until": None, "override_active": False, "last_telemetry_at": now_iso},
+            "sp-lab205": {"space_id": "sp-lab205", "tenant_id": "horizon-univ", "is_occupied": True, "state_source": "IOT_WEBHOOK", "anon_device_count": 34, "occupied_until": (now + timedelta(hours=2)).isoformat(), "override_active": False, "last_telemetry_at": now_iso},
+            "sp-wet206": {"space_id": "sp-wet206", "tenant_id": "horizon-univ", "is_occupied": False, "state_source": "CALENDAR_SYNC", "anon_device_count": 0, "occupied_until": None, "override_active": False, "last_telemetry_at": now_iso},
+            "sp-srv207": {"space_id": "sp-srv207", "tenant_id": "horizon-univ", "is_occupied": True, "state_source": "IOT_WEBHOOK", "anon_device_count": 2, "occupied_until": None, "override_active": False, "last_telemetry_at": now_iso},
+            "sp-wh101": {"space_id": "sp-wh101", "tenant_id": "horizon-univ", "is_occupied": False, "state_source": "CALENDAR_SYNC", "anon_device_count": 0, "occupied_until": None, "override_active": False, "last_telemetry_at": now_iso},
+            "sp-ap101": {"space_id": "sp-ap101", "tenant_id": "apex-coaching", "is_occupied": True, "state_source": "QR_PLAQUE", "anon_device_count": 0, "occupied_until": (now + timedelta(hours=1)).isoformat(), "override_active": False, "last_telemetry_at": now_iso},
+            "sp-ap102": {"space_id": "sp-ap102", "tenant_id": "apex-coaching", "is_occupied": False, "state_source": "QR_PLAQUE", "anon_device_count": 0, "occupied_until": None, "override_active": False, "last_telemetry_at": now_iso},
         }
 
         # Seed Schedules (including active bookings & high-priority exam)

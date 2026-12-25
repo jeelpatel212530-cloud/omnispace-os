@@ -16,6 +16,7 @@ import uuid
 from typing import Any, Dict, List, Optional
 
 from backend.core import PermissionDeniedError, TenantIsolationError, iso_now
+from backend.platform_access import SAMPLE_ORGS
 from backend.tenant_vault import TenantVaultEngine
 
 
@@ -62,6 +63,10 @@ class OrgWorkspaceEngine:
 
     def _seed_org_workspace(self, tenant_id: str) -> None:
         org_name = self.store.organizations.get(tenant_id, {}).get("name", tenant_id)
+        if tenant_id not in SAMPLE_ORGS:
+            self._save_ws(tenant_id, {
+                "workflow_schema": copy.deepcopy(DEFAULT_WORKFLOW_SCHEMA), "reading_materials": [], "tasks": []})
+            return
         plain_ws = {
             "workflow_schema": copy.deepcopy(DEFAULT_WORKFLOW_SCHEMA),
             "reading_materials": [

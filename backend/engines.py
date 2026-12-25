@@ -24,21 +24,29 @@ import json
 import math
 import os
 import re
+import threading
 import urllib.error
 import urllib.request
 import uuid
 from collections import defaultdict
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
 from backend.core import (
     HARD_EXCLUDED_SPACE_TYPES,
+    MAX_CAPACITY,
+    OPEN_TICKET_STATES,
     OmniSpaceStore,
     PermissionDeniedError,
     ROLE_PERMISSIONS,
     TenantIsolationError,
     ZeroPIIViolationError,
+    campus_timezone,
+    campus_when,
+    check_capacity,
+    class_title,
     iso_now,
+    parse_campus_time,
     parse_iso,
     utc_now,
     validate_zero_pii,
@@ -53,6 +61,7 @@ STATUTORY_EMERGENCY_DISCLAIMER = (
 )
 
 VALID_OPERATIONAL_MODES = ("BASELINE_ONLY", "SHADOW_RECOMMEND", "ACTIVE_RELEASE")
+ZONE_STATES = ("ACTIVE", "MAINTENANCE_CLOSED")
 
 
 class BMSExclusionViolationError(Exception):
@@ -97,7 +106,7 @@ class RBACEnforcer:
 
         perms = ROLE_PERMISSIONS.get(role)
         if not perms or not perms.get(permission, False):
-            raise PermissionDeniedError(f"Role '{role}' lacks required permission '{permission}'.")
+            raise PermissionDeniedError("You don't have permission to do this. Ask your organisation's admin.")
 
     def check_copilot_tool(self, role: str, tool_name: str) -> None:
         perms = ROLE_PERMISSIONS.get(role, {})
@@ -133,32 +142,27 @@ class HierarchyCascadeEngine:
 
     def set_zone_status(self, tenant_id: str, role: str, zone_id: str, status: str) -> Dict[str, Any]:
         self.rbac.check(role, "manage_hierarchy")
+        if status not in ZONE_STATES:
+            raise ValueError("A wing can only be open (ACTIVE) or closed (MAINTENANCE_CLOSED).")
         zone = self.store.get_by_tenant(self.store.zones, tenant_id, zone_id)
         zone["status"] = status
-        affected_spaces = []
+        closed = status == "MAINTENANCE_CLOSED"
+        rooms = {s["space_id"]: s for s in self.store.spaces.values() if s["tenant_id"] == tenant_id and s["zone_id"] == zone_id}
+        for room in rooms.values():
+            room["status"] = status
         flagged_schedules = []
-
-        for sp in self.store.spaces.values():
-            if sp["tenant_id"] == tenant_id and sp["zone_id"] == zone_id:
-                sp["status"] = status
-                affected_spaces.append(sp["code"])
-                live = self.store.space_live_state.get(sp["space_id"])
-                if live and status == "MAINTENANCE_CLOSED":
-                    live["is_occupied"] = False
-                    live["state_source"] = "HIERARCHY_CASCADE"
-                for ev in self.store.schedules.values():
-                    if ev["tenant_id"] == tenant_id and ev["space_id"] == sp["space_id"] and ev["status"] == "ACTIVE":
-                        if status == "MAINTENANCE_CLOSED":
-                            ev["reallocation_required"] = True
-                            flagged_schedules.append(ev["course_or_dept_code"])
-                        else:
-                            ev["reallocation_required"] = False
+        now = utc_now()
+        for ev in self.store.schedules.values():
+            if ev["space_id"] in rooms and ev["status"] == "ACTIVE" and parse_iso(ev["end_time"]) > now:
+                ev["reallocation_required"] = closed
+                if closed:
+                    flagged_schedules.append(ev["course_or_dept_code"])
 
         payload = {
             "zone_id": zone_id,
             "zone_name": zone["name"],
             "new_status": status,
-            "cascaded_spaces": affected_spaces,
+            "cascaded_spaces": [r["code"] for r in rooms.values()],
             "reallocation_flagged_events": flagged_schedules,
         }
         self.store.emit_event(tenant_id, "HIERARCHY_CASCADE", payload)
@@ -204,6 +208,11 @@ class AdapterRegistry:
 # ==============================================================================
 # PHASE 2: Grid Builder, Sanitized Legacy ETL & Priority Preemption Scheduler
 # ==============================================================================
+def priority_from_name(name: str, usual: int = 50) -> int:
+    """Exams come before classes."""
+    return 100 if re.search(r"\bexam(s|inations?)?\b", name, re.I) else usual
+
+
 def compute_clear_spaced_rect(
     existing_spaces: List[Dict[str, Any]],
     requested_rect: Dict[str, Any],
@@ -321,10 +330,13 @@ class GridBuilderNormalizer:
     ) -> Dict[str, Any]:
         self.rbac.check(role, "write_spaces")
         self.store._assert_tenant(tenant_id)
-        # Pick first building/floor/zone in tenant
-        bldg = next(b for b in self.store.buildings.values() if b["tenant_id"] == tenant_id)
-        flr = next(f for f in self.store.floors.values() if f["tenant_id"] == tenant_id)
-        zone = next(z for z in self.store.zones.values() if z["tenant_id"] == tenant_id)
+        # The first building of the institution, and its first floor and wing
+        bldg = next((b for b in self.store.buildings.values() if b["tenant_id"] == tenant_id), None)
+        flr = next((f for f in self.store.floors.values() if bldg and f["building_id"] == bldg["building_id"]), None)
+        zone = next((z for z in self.store.zones.values() if flr and z["floor_id"] == flr["floor_id"]), None)
+        if not (bldg and flr and zone):
+            raise ValueError("Add a building first.")
+        check_capacity(int(capacity))
 
         existing_spaces = [s for s in self.store.spaces.values() if s["tenant_id"] == tenant_id]
         final_rect, spacing_check = compute_clear_spaced_rect(
@@ -335,7 +347,10 @@ class GridBuilderNormalizer:
         from backend.svg_sanitizer import sanitize_room_label, sanitize_svg_path_d
 
         clean_code = sanitize_room_label(code, max_len=32).upper()
-        clean_name = sanitize_room_label(name, max_len=120)
+        clean_name = sanitize_room_label(name, max_len=120) or clean_code
+        if not clean_code:
+            raise ValueError("Give the room a code.")
+        self.store.check_room_code_is_free(tenant_id, clean_code)
         space_id = f"sp-{uuid.uuid4().hex[:6]}"
         svg_path_id = f"svg-{re.sub(r'[^a-z0-9_-]+', '-', clean_code.lower()).strip('-')}"
         normalized_svg_path = sanitize_svg_path_d(normalize_svg_rect(final_rect, all_rects))
@@ -371,7 +386,6 @@ class GridBuilderNormalizer:
             "anon_device_count": 0,
             "occupied_until": None,
             "override_active": False,
-            "ghost_candidate": False,
         }
         self.store.emit_event(
             tenant_id,
@@ -386,7 +400,7 @@ class GridBuilderNormalizer:
 
 
 class SanitizedETLWorker:
-    """GDPR & India DPDP Act compliant legacy timetable CSV scrubber + anomaly detector."""
+    """Reads a weekly timetable from a CSV file and leaves out personal details. The format is in pilot_kit/README."""
 
     DROP_COLUMNS = {
         "student_name", "faculty_name", "instructor_name", "name",
@@ -397,107 +411,241 @@ class SanitizedETLWorker:
     AADHAAR_RE = re.compile(r"\b\d{4}[\s-]?\d{4}[\s-]?\d{4}\b")
     PHONE_RE = re.compile(r"(?:\+91[\s-]?)?\b[6-9]\d{9}\b")
     PAN_RE = re.compile(r"\b[A-Z]{5}\d{4}[A-Z]\b")
+    PRIVATE_TEXT = (
+        (EMAIL_RE, "[REDACTED_EMAIL]"),
+        (AADHAAR_RE, "[REDACTED_AADHAAR]"),
+        (PHONE_RE, "[REDACTED_PHONE]"),
+        (PAN_RE, "[REDACTED_PAN]"),
+    )
+    REQUIRED_COLUMNS = ("course_code", "room_code", "day", "start_time", "end_time")
+    SOURCE = "csv_timetable"
 
     def __init__(self, store: OmniSpaceStore) -> None:
         self.store = store
 
-    def sanitize_csv(self, tenant_id: str, csv_text: str) -> Dict[str, Any]:
-        self.store._assert_tenant(tenant_id)
-        reader = csv.DictReader(io.StringIO(csv_text.strip()))
-        raw_headers = reader.fieldnames or []
-        dropped_columns = [h for h in raw_headers if h.strip().lower() in self.DROP_COLUMNS]
-        kept_columns = [h for h in raw_headers if h.strip().lower() not in self.DROP_COLUMNS]
+    def sanitize_csv(
+        self, tenant_id: str, csv_text: str, first_day: Optional[str] = None, last_day: Optional[str] = None,
+        apply: bool = False, created_by: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """
+        Check a weekly timetable, and with `apply` add its classes from the first to the last day.
+        The file says all there is about each course in it: coming classes an earlier file gave the same
+        course on those days are cancelled when they are no longer there.
+        """
+        org = self.store._assert_tenant(tenant_id)
+        term = self._term(first_day, last_day)
+        if apply and not term:
+            raise ValueError("Give the first and the last day of the timetable.")
+        reader = csv.DictReader(io.StringIO(csv_text.lstrip("\ufeff").strip()))
+        headers = reader.fieldnames or []
+        kept = {h: h.strip().lower() for h in headers if h.strip().lower() not in self.DROP_COLUMNS}
+        rooms = {s["code"].upper(): s for s in self.store.spaces.values() if s["tenant_id"] == tenant_id}
 
-        code_to_space = {
-            s["code"].upper(): s
-            for s in self.store.spaces.values()
-            if s["tenant_id"] == tenant_id
-        }
+        lines: List[Dict[str, Any]] = []
+        flagged: List[Dict[str, Any]] = []
+        redactions = 0
+        classes: Dict[Tuple[str, str, datetime, datetime], Dict[str, Any]] = {}
+        first_line: Dict[Tuple[Any, ...], int] = {}
 
-        sanitized_rows = []
-        anomalies = []
-        pii_redactions = 0
-        seen_slots: Dict[Tuple[str, str], str] = {}
+        def flag(kind: str, detail: str, left_out: bool = True) -> None:
+            flagged.append({"row": len(lines), "line": reader.line_num, "type": kind, "detail": detail, "left_out": left_out})
 
-        for idx, row in enumerate(reader, start=1):
-            clean_row: Dict[str, Any] = {}
-            for col in kept_columns:
-                val = str(row.get(col, "") or "")
-                for pattern, token in (
-                    (self.EMAIL_RE, "[REDACTED_EMAIL]"),
-                    (self.AADHAAR_RE, "[REDACTED_AADHAAR]"),
-                    (self.PHONE_RE, "[REDACTED_PHONE]"),
-                    (self.PAN_RE, "[REDACTED_PAN]"),
-                ):
-                    val, count = pattern.subn(token, val)
-                    pii_redactions += count
-                clean_row[col] = val
+        missing = [c for c in self.REQUIRED_COLUMNS if c not in kept.values()]
+        if missing:
+            flag("MISSING_COLUMNS", f"The first line must name the columns. Missing: {', '.join(missing)}.")
 
-            room_code = str(clean_row.get("room_code", "")).strip().upper()
-            course = str(clean_row.get("course_code", f"ROW-{idx}")).strip()
-            slot = str(clean_row.get("time_slot", "")).strip()
-            enrolled = int(clean_row.get("enrolled", 0) or 0)
+        for given in reader:
+            line = {}
+            for header, name in kept.items():
+                text = str(given.get(header) or "").strip()
+                for pattern, token in self.PRIVATE_TEXT:
+                    text, count = pattern.subn(token, text)
+                    redactions += count
+                line[name] = text
+            if not any(line.values()):
+                continue
+            lines.append(line)
+            course, room = line.get("course_code", ""), rooms.get(line.get("room_code", "").upper())
+            people_text = line.get("expected_headcount") or line.get("enrolled") or ""
+            if people_text and not people_text.isdigit():
+                flag("UNREADABLE_LINE", f"'{people_text}' is not a number of people.")
+                continue
+            people = int(people_text) if people_text else None
+            if not room:
+                flag("UNMAPPED_LEGACY_ROOM", f"There is no room with the code '{line.get('room_code', '')}'.")
+                continue
+            line["mapped_space_id"] = room["space_id"]
+            if people and people > room["capacity"]:
+                flag("CAPACITY_OVERFLOW", f"{course} has {people} people, and {room['code']} has {room['capacity']} seats.", left_out=False)
+            elif people and people < room["capacity"] * 0.2:
+                flag("GHOST_UNDERUTILIZED", f"{course} has only {people} people for the {room['capacity']} seats of {room['code']}.", left_out=False)
+            if missing:
+                continue
+            try:
+                if not course:
+                    raise ValueError("The course_code is empty.")
+                days, begins, ends = self._week_days(line["day"]), self._clock(line["start_time"]), self._clock(line["end_time"])
+                if ends <= begins:
+                    raise ValueError(f"The end time {line['end_time']} is not after the start time {line['start_time']}.")
+            except ValueError as problem:
+                flag("UNREADABLE_LINE", str(problem))
+                continue
+            same = (course, room["space_id"], tuple(days), begins, ends)
+            if same in first_line:
+                flag("REPEATED_LINE", f"The same class is already on line {first_line[same]}.")
+                continue
+            first_line[same] = reader.line_num
+            for day in term:
+                if day.weekday() in days:
+                    start, end = (datetime.combine(day, t, tzinfo=campus_timezone(org)).astimezone(timezone.utc) for t in (begins, ends))
+                    if end > utc_now():
+                        classes[(course, room["space_id"], start, end)] = self._csv_class(tenant_id, course, room, start, end, people, created_by)
 
-            mapped_space = code_to_space.get(room_code)
-            if not mapped_space:
-                anomalies.append({
-                    "row": idx,
-                    "type": "UNMAPPED_LEGACY_ROOM",
-                    "detail": f"Legacy room '{room_code}' ({course}) has no matching space_id.",
-                })
-            else:
-                clean_row["mapped_space_id"] = mapped_space["space_id"]
-                if enrolled > mapped_space["capacity"]:
-                    anomalies.append({
-                        "row": idx,
-                        "type": "CAPACITY_OVERFLOW",
-                        "detail": f"{course} enrolled {enrolled} exceeds {room_code} capacity ({mapped_space['capacity']}).",
-                    })
-                elif enrolled > 0 and enrolled < mapped_space["capacity"] * 0.2:
-                    anomalies.append({
-                        "row": idx,
-                        "type": "GHOST_UNDERUTILIZED",
-                        "detail": f"{course} books {room_code} ({mapped_space['capacity']} seats) for only {enrolled} attendees.",
-                    })
-                slot_key = (room_code, slot)
-                if slot and slot_key in seen_slots:
-                    anomalies.append({
-                        "row": idx,
-                        "type": "OVERLAPPING_DOUBLE_BOOKING",
-                        "detail": f"{room_code} double-booked at {slot} ({seen_slots[slot_key]} vs {course}).",
-                    })
-                elif slot:
-                    seen_slots[slot_key] = course
-
-            sanitized_rows.append(clean_row)
-
+        old = self._classes_of_courses(tenant_id, {c for c, *_ in first_line}, term, org)
+        new = {ev["event_id"]: ev for key, ev in classes.items() if key not in old}
+        gone = [
+            ev for key, ev in old.items()
+            if key not in classes and ev["status"] == "ACTIVE" and ev.get("sync_source") == self.SOURCE and key[3] > utc_now()
+        ]
+        if apply:
+            self.store.schedules.update(new)
+            for ev in gone:
+                ev["status"] = "CANCELLED"
+            self.store.emit_event(tenant_id, "TIMETABLE_CSV_IMPORTED", {"added": len(new), "cancelled": len(gone)})
         return {
-            "rows_processed": len(sanitized_rows),
-            "dropped_pii_columns": dropped_columns,
-            "inline_pii_redactions": pii_redactions,
-            "anomalies_flagged": anomalies,
-            "sanitized_preview": sanitized_rows[:10],
+            "rows_processed": len(lines),
+            "dropped_pii_columns": [h for h in headers if h not in kept],
+            "inline_pii_redactions": redactions,
+            "anomalies_flagged": flagged,
+            "sanitized_preview": lines[:10],
+            "applied": apply,
+            "classes_to_add": len(new),
+            "already_there": len(classes) - len(new),
+            "classes_to_cancel": len(gone),
+            "overlaps": self.store.overlapping_classes(tenant_id, new),
         }
+
+    @staticmethod
+    def _term(first_day: Optional[str], last_day: Optional[str]) -> List[date]:
+        """Every day from the first to the last."""
+        if not (first_day and last_day):
+            return []
+        try:
+            first, last = date.fromisoformat(first_day), date.fromisoformat(last_day)
+        except ValueError:
+            raise ValueError(f"'{first_day}' or '{last_day}' is not a date. Write it like 2027-01-05.") from None
+        if last < first:
+            raise ValueError("The last day is before the first day.")
+        if (last - first).days > 366:
+            raise ValueError("A timetable can cover one year at most.")
+        return [first + timedelta(days=n) for n in range((last - first).days + 1)]
+
+    @staticmethod
+    def _week_days(text: str) -> List[int]:
+        """'Monday' or 'Mon/Wed/Fri' as numbers, Monday first."""
+        names = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+        days = []
+        for word in re.split(r"[/;,\s]+", text.strip().lower()):
+            match = [n for n, name in enumerate(names) if len(word) >= 3 and name.startswith(word)]
+            if not match:
+                raise ValueError(f"'{text}' is not a day of the week. Write Monday, or Mon/Wed/Fri.")
+            days.append(match[0])
+        return sorted(set(days))
+
+    @staticmethod
+    def _clock(text: str) -> time:
+        for form in ("%H:%M", "%H:%M:%S", "%I:%M %p"):
+            try:
+                return datetime.strptime(text.strip(), form).time()
+            except ValueError:
+                continue
+        raise ValueError(f"'{text}' is not a time. Write it like 09:30.")
+
+    def _csv_class(
+        self, tenant_id: str, course: str, room: Dict[str, Any], start: datetime, end: datetime, people: Optional[int], created_by: Optional[str]
+    ) -> Dict[str, Any]:
+        return {
+            "event_id": f"ev-csv-{uuid.uuid4().hex[:10]}", "tenant_id": tenant_id, "space_id": room["space_id"],
+            "title": course, "course_or_dept_code": course, "cohort_id": "CSV-IMPORT",
+            "start_time": start.isoformat(), "end_time": end.isoformat(),
+            "priority_weight": priority_from_name(course), "buffer_mins": 10, "status": "ACTIVE",
+            "attendee_count": people, "created_by": created_by, "sync_source": self.SOURCE,
+        }
+
+    def _classes_of_courses(
+        self, tenant_id: str, courses: set[str], term: List[date], org: Dict[str, Any]
+    ) -> Dict[Tuple[str, str, datetime, datetime], Dict[str, Any]]:
+        """What the timetable already holds for these courses on these days, also classes released or cancelled by people."""
+        found = {}
+        for ev in self.store.schedules.values():
+            if ev["tenant_id"] != tenant_id or ev["course_or_dept_code"] not in courses or not term:
+                continue
+            start, end = parse_iso(ev["start_time"]), parse_iso(ev["end_time"])
+            kept = ev["status"] != "CANCELLED" or ev.get("cancelled_in_app")
+            if kept and term[0] <= start.astimezone(campus_timezone(org)).date() <= term[-1]:
+                found[(ev["course_or_dept_code"], ev["space_id"], start, end)] = ev
+        return found
 
 
 class PriorityPreemptionScheduler:
     """Constraint-satisfaction allocator with priority preemption and transit distance buffers."""
 
+    LONGEST_BOOKING = timedelta(hours=24)
+
     def __init__(self, store: OmniSpaceStore, rbac: RBACEnforcer) -> None:
         self.store = store
         self.rbac = rbac
+        self._booking = threading.Lock()  # looking for a free room and taking it is one step
 
-    def get_walk_time(self, tenant_id: str, from_bldg: str, to_bldg: str) -> int:
-        if from_bldg == to_bldg:
-            return 2
+    def get_walk_time(self, tenant_id: str, from_bldg: str, to_bldg: str) -> Optional[int]:
+        """Minutes on foot between two buildings, or None when nobody has entered it."""
         for row in self.store.building_transit_matrix:
-            if (
-                row["tenant_id"] == tenant_id
-                and row["from_building_id"] == from_bldg
-                and row["to_building_id"] == to_bldg
-            ):
+            if (row["tenant_id"], row["from_building_id"], row["to_building_id"]) == (tenant_id, from_bldg, to_bldg):
                 return int(row["walk_time_mins"])
-        return 10
+        return None
+
+    def booking_window(self, tenant_id: str, start_time: Optional[str], end_time: Optional[str]) -> Tuple[datetime, datetime]:
+        """The time asked for; without one, the next hour."""
+        org = self.store._assert_tenant(tenant_id)
+        now = utc_now().replace(second=0, microsecond=0)
+        start = parse_campus_time(start_time, org) if start_time else now
+        end = parse_campus_time(end_time, org) if end_time else start + timedelta(hours=1)
+        if start < now - timedelta(minutes=5):  # a form filled in a few minutes ago is still fine
+            raise ValueError("That time has already passed.")
+        if end <= start:
+            raise ValueError("The end time must be after the start time.")
+        if end - start > self.LONGEST_BOOKING:
+            raise ValueError("A booking can last 24 hours at most.")
+        return start, end
+
+    def _free_spaces(self, tenant_id: str, start: datetime, end: datetime) -> List[Dict[str, Any]]:
+        """Rooms nobody has booked, closed or is sitting in at any moment from start to end. Smallest first."""
+        taken = self.store.classes_by_room(tenant_id, start, end)
+        return sorted(
+            (
+                sp for sp in self.store.get_enriched_spaces(tenant_id)
+                if sp["space_id"] not in taken
+                and sp["live_state"] != "MAINTENANCE_ACTIVE"
+                and sp["type"] not in HARD_EXCLUDED_SPACE_TYPES  # a lab or server room is only booked by name
+                and not self.store.people_present(self.store.space_live_state.get(sp["space_id"], {}), start)
+            ),
+            key=lambda sp: (sp["capacity"], sp["code"]),
+        )
+
+    def free_rooms(
+        self, tenant_id: str, start_time: Optional[str] = None, end_time: Optional[str] = None,
+        min_capacity: int = 1, building_id: Optional[str] = None,
+    ) -> List[Dict[str, Any]]:
+        start, end = self.booking_window(tenant_id, start_time, end_time)
+        following = self.store.classes_by_room(tenant_id, end, end + timedelta(hours=24))
+        return [
+            {
+                **{k: sp[k] for k in ("space_id", "code", "name", "building_name", "floor_name", "capacity", "type")},
+                "free_until": following[sp["space_id"]][0]["start_time"] if sp["space_id"] in following else None,
+            }
+            for sp in self._free_spaces(tenant_id, start, end)
+            if sp["capacity"] >= min_capacity and building_id in (None, "", sp["building_id"])
+        ]
 
     def find_matching_spaces(
         self,
@@ -510,23 +658,30 @@ class PriorityPreemptionScheduler:
     ) -> List[Dict[str, Any]]:
         candidates = []
         for sp in self.store.get_enriched_spaces(tenant_id):
-            if sp["status"] != "ACTIVE" or sp["live_state"] == "MAINTENANCE_ACTIVE":
-                continue
-            if sp["capacity"] < min_capacity:
-                continue
-            if require_projector and not sp.get("has_projector"):
-                continue
-            if require_exam_grade and not sp.get("exam_grade"):
+            if self._unsuitable(sp, min_capacity, require_projector, require_exam_grade):
                 continue
             if building_filter and building_filter.lower() not in sp["building_name"].lower():
                 continue
-            if only_available and sp["live_state"] != "AVAILABLE":
+            if only_available and (sp["live_state"] != "AVAILABLE" or sp["type"] in HARD_EXCLUDED_SPACE_TYPES):
                 continue
             # Right-sizing fit score (closer to required capacity is better)
             waste_ratio = (sp["capacity"] - min_capacity) / max(sp["capacity"], 1)
             sp["fit_score"] = round(max(0.0, 100.0 - waste_ratio * 60.0), 1)
             candidates.append(sp)
         return sorted(candidates, key=lambda x: (-x["fit_score"], x["capacity"]))
+
+    @staticmethod
+    def _unsuitable(sp: Dict[str, Any], seats: int, projector: bool, exam: bool) -> Optional[str]:
+        """Why this room cannot be used, in words, or None."""
+        if sp["live_state"] == "MAINTENANCE_ACTIVE":
+            return f"{sp['code']} is closed."
+        if sp["capacity"] < seats:
+            return f"{sp['code']} has {sp['capacity']} seats, and you need {seats}."
+        if projector and not sp.get("has_projector"):
+            return f"{sp['code']} has no projector."
+        if exam and not sp.get("exam_grade"):
+            return f"{sp['code']} is not set up for exams."
+        return None
 
     def book_with_preemption(
         self,
@@ -536,111 +691,126 @@ class PriorityPreemptionScheduler:
         min_capacity: int,
         priority_weight: int,
         buffer_mins: int = 10,
-        require_projector: bool = True,
+        require_projector: bool = False,
         require_exam_grade: bool = False,
         preferred_space_id: Optional[str] = None,
         cohort_id: str = "COHORT-GENERAL",
+        start_time: Optional[str] = None,
+        end_time: Optional[str] = None,
+        title: Optional[str] = None,
+        created_by: Optional[str] = None,
     ) -> Dict[str, Any]:
+        """Book the room asked for, or the smallest free one that fits. A taken room is refused, never swapped."""
         self.rbac.check(role, "schedule_events")
-        candidates = self.find_matching_spaces(
-            tenant_id, min_capacity, require_projector, require_exam_grade
-        )
-        if not candidates:
-            raise ValueError("No active spaces satisfy the requested capacity/equipment constraints.")
+        title, course_code = (title or "").strip(), course_code.strip()
+        if not (title or course_code):
+            raise ValueError("Give the booking a name.")
+        if not 1 <= min_capacity <= MAX_CAPACITY:
+            raise ValueError(f"The number of people must be between 1 and {MAX_CAPACITY}.")
+        if not 0 <= priority_weight <= 100:
+            raise ValueError("The priority must be between 0 and 100.")
+        start, end = self.booking_window(tenant_id, start_time, end_time)
+        may_move = bool(ROLE_PERMISSIONS[role].get("preempt_events"))
+        needs = (min_capacity, require_projector, require_exam_grade)
 
-        target = None
-        if preferred_space_id:
-            target = next((c for c in candidates if c["space_id"] == preferred_space_id), None)
-        if not target:
-            target = candidates[0]
+        with self._booking:
+            free = [sp for sp in self._free_spaces(tenant_id, start, end) if not self._unsuitable(sp, *needs)]
+            taken = self.store.classes_by_room(tenant_id, start, end)
+            target = free[0] if free else None
+            moves: List[Tuple[Dict[str, Any], Dict[str, Any]]] = []
+            if preferred_space_id:
+                target = next((s for s in self.store.get_enriched_spaces(tenant_id) if s["space_id"] == preferred_space_id), None)
+                problem = self._unsuitable(target, *needs) if target else "That room does not exist."
+                clashes = taken.get(preferred_space_id, [])
+                if clashes and not problem:
+                    if may_move and all(ev["priority_weight"] < priority_weight for ev in clashes):
+                        moves, problem = self._find_new_rooms(tenant_id, clashes, preferred_space_id)
+                    else:
+                        when = campus_when(clashes[0]["start_time"], clashes[0]["end_time"], self.store.organizations[tenant_id])
+                        problem = f"{target['code']} is taken by {class_title(clashes[0])}, {when}."
+                if problem:
+                    others = ", ".join(f"{sp['code']} ({sp['capacity']} seats)" for sp in free[:3])
+                    raise ValueError(f"{problem} Free then: {others}." if others else f"{problem} No other suitable room is free then.")
+            if target is None:
+                raise ValueError(f"No suitable room for {min_capacity} people is free then.")
 
-        now = utc_now().replace(minute=0, second=0, microsecond=0)
-        start_time = now
-        end_time = now + timedelta(hours=2)
+            relocated = [self._move(tenant_id, ev, target, room, buffer_mins) for ev, room in moves]
+            event = {
+                "event_id": f"ev-{uuid.uuid4().hex[:10]}",
+                "tenant_id": tenant_id,
+                "space_id": target["space_id"],
+                "title": title or course_code,
+                "course_or_dept_code": course_code or title,
+                "cohort_id": cohort_id,
+                "start_time": start.isoformat(),
+                "end_time": end.isoformat(),
+                "priority_weight": priority_weight,
+                "buffer_mins": buffer_mins,
+                "status": "ACTIVE",
+                "attendee_count": min_capacity,
+                "created_by": created_by,
+            }
+            self.store.schedules[event["event_id"]] = event
 
-        # Check time-overlapping active schedules in target space
-        relocated = []
-        for ev in list(self.store.schedules.values()):
-            if ev["tenant_id"] != tenant_id or ev["space_id"] != target["space_id"] or ev["status"] != "ACTIVE":
-                continue
-            ev_start = datetime.fromisoformat(ev["start_time"])
-            ev_end = datetime.fromisoformat(ev["end_time"])
-            if not (ev_start < end_time and ev_end > start_time):
-                continue
-            if priority_weight <= ev["priority_weight"]:
-                # Try picking an unbooked candidate instead
-                free_alt = next(
-                    (c for c in candidates if c["live_state"] == "AVAILABLE" and c["space_id"] != target["space_id"]),
-                    None,
-                )
-                if free_alt:
-                    target = free_alt
-                    break
-                raise ValueError(
-                    f"Space {target['code']} is held by equal/higher-priority event '{ev['course_or_dept_code']}' "
-                    f"(priority {ev['priority_weight']})."
-                )
-
-            # High-priority preemption!
-            self.rbac.check(role, "preempt_events")
-            alt_rooms = [
-                c for c in self.find_matching_spaces(tenant_id, ev.get("attendee_count", 30), only_available=True)
-                if c["space_id"] != target["space_id"]
-            ]
-            if not alt_rooms:
-                raise ValueError("Cannot preempt lower-priority event: no equivalent nearby room available.")
-            new_room = alt_rooms[0]
-            walk_mins = self.get_walk_time(tenant_id, target["building_id"], new_room["building_id"])
-            required_buffer = buffer_mins + walk_mins
-
-            old_code = target["code"]
-            ev["space_id"] = new_room["space_id"]
-            ev["buffer_mins"] = required_buffer
-            ev["relocated_from"] = old_code
-            self.store.space_live_state[new_room["space_id"]]["is_occupied"] = True
-            self.store.space_live_state[new_room["space_id"]]["state_source"] = "PREEMPTION_REALLOCATION"
-            relocated.append({
-                "event_id": ev["event_id"],
-                "course_or_dept_code": ev["course_or_dept_code"],
-                "moved_from": old_code,
-                "moved_to": new_room["code"],
-                "walk_time_mins": walk_mins,
-                "required_buffer_mins": required_buffer,
-                "notification": f"Attendees of {ev['course_or_dept_code']} notified: relocated {old_code} -> {new_room['code']} (+{required_buffer}m transit/setup buffer).",
-            })
-
-        new_event_id = f"ev-{uuid.uuid4().hex[:6]}"
-        new_event = {
-            "event_id": new_event_id,
-            "tenant_id": tenant_id,
-            "space_id": target["space_id"],
-            "course_or_dept_code": course_code,
-            "cohort_id": cohort_id,
-            "start_time": start_time.isoformat(),
-            "end_time": end_time.isoformat(),
-            "priority_weight": priority_weight,
-            "buffer_mins": buffer_mins,
-            "status": "ACTIVE",
-            "attendee_count": min_capacity,
-        }
-        self.store.schedules[new_event_id] = new_event
-        self.store.space_live_state[target["space_id"]]["is_occupied"] = True
-        self.store.space_live_state[target["space_id"]]["ghost_candidate"] = False
-        self.store.space_live_state[target["space_id"]]["state_source"] = "NATIVE_SCHEDULER"
-
-        result = {
-            "booked_event": new_event,
-            "assigned_room": target["code"],
-            "preempted_and_relocated": relocated,
-        }
         self.store.emit_event(tenant_id, "SCHEDULE_BOOKED", {
             "space_id": target["space_id"],
-            "course": course_code,
+            "course": event["title"],
             "room": target["code"],
             "priority": priority_weight,
             "relocations": len(relocated),
         })
-        return result
+        return {"booked_event": event, "assigned_room": target["code"], "preempted_and_relocated": relocated}
+
+    def _find_new_rooms(
+        self, tenant_id: str, clashes: List[Dict[str, Any]], leaving: str
+    ) -> Tuple[List[Tuple[Dict[str, Any], Dict[str, Any]]], Optional[str]]:
+        """A room for each class that has to leave, free for the whole class. Moves nothing yet."""
+        moves: List[Tuple[Dict[str, Any], Dict[str, Any]]] = []
+        for ev in clashes:
+            free = self._free_spaces(tenant_id, max(parse_iso(ev["start_time"]), utc_now()), parse_iso(ev["end_time"]))
+            promised = {room["space_id"] for _, room in moves}
+            seats = ev.get("attendee_count") or self.store.spaces[leaving]["capacity"]
+            room = next(
+                (sp for sp in free if sp["space_id"] not in promised | {leaving} and sp["capacity"] >= seats), None
+            )
+            if room is None:
+                return [], f"{class_title(ev)} cannot be moved: no other room is free for its whole time."
+            moves.append((ev, room))
+        return moves, None
+
+    def _move(self, tenant_id: str, ev: Dict[str, Any], old: Dict[str, Any], new: Dict[str, Any], buffer_mins: int) -> Dict[str, Any]:
+        walk_mins = self.get_walk_time(tenant_id, old["building_id"], new["building_id"])
+        buffer = buffer_mins + (walk_mins or 0)
+        ev.update(space_id=new["space_id"], buffer_mins=buffer, relocated_from=old["code"])
+        self.store.emit_event(tenant_id, "SCHEDULE_MOVED", {
+            "space_id": new["space_id"], "course": class_title(ev), "room": new["code"], "moved_from": old["code"],
+        })
+        return {
+            "event_id": ev["event_id"],
+            "course_or_dept_code": ev["course_or_dept_code"],
+            "moved_from": old["code"],
+            "moved_to": new["code"],
+            "walk_time_mins": walk_mins,
+            "required_buffer_mins": buffer,
+            "notification": f"{class_title(ev)} moved from {old['code']} to {new['code']}. "
+                            "Nobody has been told automatically: please tell the teacher and the students.",
+        }
+
+    def cancel(self, tenant_id: str, role: str, event_id: str, email: Optional[str]) -> Dict[str, Any]:
+        ev = self.store.get_by_tenant(self.store.schedules, tenant_id, event_id)
+        is_maker = bool(email) and ev.get("created_by") == email
+        if not is_maker and not ROLE_PERMISSIONS.get(role, {}).get("manage_hierarchy"):
+            raise PermissionDeniedError("Only the person who booked this, a facility manager or an admin can cancel it.")
+        if ev["status"] != "ACTIVE":
+            raise ValueError("This booking is already cancelled or released.")
+        now = utc_now()
+        if parse_iso(ev["end_time"]) <= now:
+            raise ValueError("This class is already over.")
+        ev.update(status="CANCELLED", cancelled_in_app=True)
+        if parse_iso(ev["start_time"]) <= now:
+            self.store.space_live_state[ev["space_id"]]["is_occupied"] = False
+        self.store.emit_event(tenant_id, "SCHEDULE_CANCELLED", {"space_id": ev["space_id"], "course": class_title(ev)})
+        return {"event_id": event_id, "status": "CANCELLED"}
 
 
 # ==============================================================================
@@ -665,74 +835,52 @@ class TelemetryAndGhostRoomEngine:
         }
 
     def qr_action(
-        self, tenant_id: str, role: str, space_id: str, action: str, reason_code: str = "FINISHED_EARLY"
+        self, tenant_id: str, role: str, space_id: str, action: str, reason_code: str = "FINISHED_EARLY", at_door: bool = False
     ) -> Dict[str, Any]:
+        """`at_door` means the caller scanned the signed code on this room's door."""
         sp = self.store.get_by_tenant(self.store.spaces, tenant_id, space_id)
-        live = self.store.space_live_state[space_id]
+        now = utc_now()
 
         if action in ("CHECK_IN", "CLAIM_ADHOC"):
-            live["is_occupied"] = True
-            live["state_source"] = "QR_PLAQUE"
-            live["ghost_candidate"] = False
-            live["override_active"] = False
-            live["occupied_until"] = (utc_now() + timedelta(hours=1)).isoformat()
-            live["last_telemetry_at"] = iso_now()
-            self.store.occupancy_logs.append({
-                "timestamp": iso_now(),
-                "tenant_id": tenant_id,
-                "space_id": space_id,
-                "day_of_week": utc_now().strftime("%A"),
-                "hour": utc_now().hour,
-                "anon_device_count": max(1, live.get("anon_device_count", 1)),
-                "booked": True,
-                "event_type": f"QR_{action}",
-            })
+            if not at_door and not ROLE_PERMISSIONS.get(role, {}).get("early_release"):
+                raise PermissionDeniedError("Scan the code on the room's door to check in.")
+            live = self.store.space_live_state[space_id]
+            devices = int(live.get("anon_device_count", 0)) if self.store.people_present(live, now) else 0
+            coming = self.store.classes_by_room(tenant_id, now, now + timedelta(hours=1)).get(space_id, [])
+            # A teacher often arrives while the previous class is still on, so a class about to start counts too.
+            theirs = [ev for ev in coming if parse_iso(ev["start_time"]) <= now + timedelta(minutes=15)]
+            if theirs:
+                until = parse_iso(theirs[-1]["end_time"])
+            else:
+                until = parse_iso(coming[0]["start_time"]) if coming else now + timedelta(hours=1)
+            self.store.record_signal(space_id, "QR_PLAQUE", True, until, devices)
+            self.store.log_occupancy(tenant_id, space_id, max(1, devices), bool(theirs), f"QR_{action}")
             evt = self.store.emit_event(tenant_id, f"QR_{action}", {"space_id": space_id, "room": sp["code"]})
             return {"room": sp["code"], "space_id": space_id, "action": action, "live_state": "OCCUPIED", "event_id": evt["id"]}
 
         if action == "EARLY_RELEASE":
             self.rbac.check(role, "early_release")
-            live["is_occupied"] = False
-            live["anon_device_count"] = 0
-            live["state_source"] = "EARLY_RELEASE_OVERRIDE"
-            live["override_active"] = True
-            live["ghost_candidate"] = False
-            live["last_telemetry_at"] = iso_now()
-            now_ts = utc_now()
-            active_ev = next(
-                (
-                    ev for ev in self.store.schedules.values()
-                    if ev.get("tenant_id") == tenant_id
-                    and ev.get("space_id") == space_id
-                    and ev.get("status") == "ACTIVE"
-                    and parse_iso(ev["start_time"]) <= now_ts < parse_iso(ev["end_time"])
-                ),
-                None,
+            self.store.space_live_state[space_id].update(
+                is_occupied=False, anon_device_count=0, state_source="EARLY_RELEASE_OVERRIDE", override_active=True,
+                last_telemetry_at=iso_now(),
             )
-            if active_ev:
-                ev_start = parse_iso(active_ev["start_time"])
-                ev_end = parse_iso(active_ev["end_time"])
-                sched_mins = max(15, int(round((ev_end - ev_start).total_seconds() / 60)))
-                act_mins = max(1, min(sched_mins, int(round((now_ts - ev_start).total_seconds() / 60))))
-                ev_id = active_ev["event_id"]
-                ev_course = active_ev.get("course_or_dept_code") or sp["code"]
-            else:
-                sched_mins = 60
-                act_mins = 0
-                ev_id = "adhoc-release"
-                ev_course = sp["code"]
-            ovr = {
-                "override_id": f"ovr-{uuid.uuid4().hex[:6]}",
-                "tenant_id": tenant_id,
-                "event_id": ev_id,
-                "space_id": space_id,
-                "course_or_dept_code": ev_course,
-                "scheduled_mins": sched_mins,
-                "actual_mins": act_mins,
-                "released_at": iso_now(),
-                "reason_code": reason_code,
-            }
-            self.store.override_events.insert(0, ovr)
+            ovr = None
+            for ev in self.store.classes_by_room(tenant_id, now, now).get(space_id, []):
+                ev["status"] = "RELEASED_EARLY"
+                ev["released_at"] = now.isoformat()
+                starts = parse_iso(ev["start_time"])
+                ovr = {
+                    "override_id": f"ovr-{uuid.uuid4().hex[:6]}",
+                    "tenant_id": tenant_id,
+                    "event_id": ev["event_id"],
+                    "space_id": space_id,
+                    "course_or_dept_code": ev["course_or_dept_code"],
+                    "scheduled_mins": round((parse_iso(ev["end_time"]) - starts).total_seconds() / 60),
+                    "actual_mins": round((now - starts).total_seconds() / 60),
+                    "released_at": now.isoformat(),
+                    "reason_code": reason_code,
+                }
+                self.store.override_events.insert(0, ovr)
             evt = self.store.emit_event(tenant_id, "EARLY_RELEASE", {"space_id": space_id, "room": sp["code"], "reason": reason_code})
             return {"room": sp["code"], "space_id": space_id, "action": action, "reason_code": reason_code, "override": ovr, "event_id": evt["id"]}
 
@@ -745,88 +893,39 @@ class TelemetryAndGhostRoomEngine:
         if not space_id:
             raise ValueError("Missing required field 'space_id'.")
         sp = self.store.get_by_tenant(self.store.spaces, tenant_id, space_id)
-        duration_mins = int(payload.get("active_session_mins", 60))
-        anon_count = int(payload.get("anon_device_count", 1))
-        live = self.store.space_live_state[space_id]
-        live["is_occupied"] = anon_count > 0
-        live["anon_device_count"] = anon_count
-        live["state_source"] = "IOT_WEBHOOK"
-        live["ghost_candidate"] = False
-        live["occupied_until"] = (utc_now() + timedelta(minutes=duration_mins)).isoformat()
-        live["last_telemetry_at"] = iso_now()
-
-        self.store.occupancy_logs.append({
-            "timestamp": iso_now(),
-            "tenant_id": tenant_id,
-            "space_id": space_id,
-            "day_of_week": utc_now().strftime("%A"),
-            "hour": utc_now().hour,
-            "anon_device_count": anon_count,
-            "booked": True,
-            "event_type": "IOT_WEBHOOK",
-        })
-        self.store.emit_event(tenant_id, "IOT_WEBHOOK", {"space_id": space_id, "room": sp["code"], "anon_device_count": anon_count})
-        return {"status": "accepted", "zero_pii_verified": True, "room": sp["code"], "is_occupied": live["is_occupied"]}
+        now = utc_now()
+        devices = int(payload.get("anon_device_count", 1))
+        until = now + timedelta(minutes=int(payload.get("active_session_mins", 60)))
+        self.store.record_signal(space_id, "IOT_WEBHOOK", devices > 0, until, devices)
+        booked = space_id in self.store.classes_by_room(tenant_id, now, now)
+        self.store.log_occupancy(tenant_id, space_id, devices, booked, "IOT_WEBHOOK")
+        self.store.emit_event(tenant_id, "IOT_WEBHOOK", {"space_id": space_id, "room": sp["code"], "anon_device_count": devices})
+        return {"status": "accepted", "zero_pii_verified": True, "room": sp["code"], "is_occupied": devices > 0}
 
     def run_ghost_room_evaluation(self, tenant_id: str) -> Dict[str, Any]:
-        """Evaluates classes that began at least 15 minutes ago and are still running, with no sign of use."""
+        """Classes that began at least 15 minutes ago and are still on, in a room where nobody has shown up."""
         org = self.store._assert_tenant(tenant_id)
-        now = utc_now()
         findings = []
-        for ev in self.store.schedules.values():
-            if ev["tenant_id"] != tenant_id or ev["status"] != "ACTIVE":
+        for space_id, state in self.store.room_states(tenant_id).items():
+            sp = self.store.spaces[space_id]
+            mode = self.store.buildings.get(sp["building_id"], {}).get("operational_mode")
+            if not state["unused"] or mode not in VALID_OPERATIONAL_MODES:
                 continue
-            starts, ends = parse_iso(ev["start_time"]), parse_iso(ev["end_time"])
-            if not (starts + timedelta(minutes=15) <= now < ends):
-                continue
-            sp = self.store.spaces.get(ev["space_id"])
-            if not sp:
-                continue
-            live = self.store.space_live_state[sp["space_id"]]
-            bldg = self.store.buildings[sp["building_id"]]
-            mode = bldg.get("operational_mode")
-
-            # Flag if booked but 0 devices and not checked in
-            if not live["is_occupied"] and live.get("anon_device_count", 0) == 0:
-                if mode == "BASELINE_ONLY":
-                    findings.append({
-                        "room": sp["code"],
-                        "event": ev["course_or_dept_code"],
-                        "event_id": ev["event_id"],
-                        "mode": mode,
-                        "action_taken": "LOGGED_BASELINE_ONLY (no public state change)",
-                    })
-                elif mode == "SHADOW_RECOMMEND":
-                    live["ghost_candidate"] = True
-                    self.store.occupancy_logs.append({
-                        "timestamp": iso_now(),
-                        "tenant_id": tenant_id,
-                        "space_id": sp["space_id"],
-                        "day_of_week": utc_now().strftime("%A"),
-                        "hour": utc_now().hour,
-                        "anon_device_count": 0,
-                        "booked": True,
-                        "event_type": "SHADOW_RELEASE_RECOMMENDED",
-                    })
-                    findings.append({
-                        "room": sp["code"],
-                        "event": ev["course_or_dept_code"],
-                        "event_id": ev["event_id"],
-                        "mode": mode,
-                        "action_taken": "SHADOW_RELEASE_RECOMMENDED logged (flagged Amber; room not auto-released)",
-                    })
-                elif mode == "ACTIVE_RELEASE":
-                    live["ghost_candidate"] = False
-                    live["is_occupied"] = False
-                    live["state_source"] = "GHOST_AUTO_RELEASE"
-                    ev["status"] = "RELEASED_GHOST"
-                    findings.append({
-                        "room": sp["code"],
-                        "event": ev["course_or_dept_code"],
-                        "event_id": ev["event_id"],
-                        "mode": mode,
-                        "action_taken": "AUTO_RELEASED at T+15 min after unconfirmed T+10 min prompt",
-                    })
+            ev = self.store.schedules[state["now"]["event_id"]]
+            if mode == "ACTIVE_RELEASE":
+                self.store.space_live_state[space_id]["state_source"] = "GHOST_AUTO_RELEASE"
+                ev["status"] = "RELEASED_GHOST"
+                taken = "AUTO_RELEASED at T+15 min after unconfirmed T+10 min prompt"
+            elif mode == "SHADOW_RECOMMEND":
+                taken = "SHADOW_RELEASE_RECOMMENDED logged (flagged Amber; room not auto-released)"
+                if not ev.get("flagged_unused_at"):  # one missed class is one record, however often this runs
+                    ev["flagged_unused_at"] = iso_now()
+                    self.store.log_occupancy(tenant_id, space_id, 0, True, "SHADOW_RELEASE_RECOMMENDED")
+            else:
+                taken = "LOGGED_BASELINE_ONLY (no public state change)"
+            findings.append({
+                "room": sp["code"], "event": ev["course_or_dept_code"], "event_id": ev["event_id"], "mode": mode, "action_taken": taken,
+            })
 
         self.store.emit_event(tenant_id, "GHOST_EVALUATION", {"findings": len(findings), "wifi_polling": org["wifi_polling_enabled"]})
         return {"wifi_polling_enabled": org["wifi_polling_enabled"], "evaluated_ghosts": findings}
@@ -835,6 +934,64 @@ class TelemetryAndGhostRoomEngine:
 # ==============================================================================
 # PHASE 4: Equipment Runtime Tracker & Location-Tagged Work Orders
 # ==============================================================================
+DEFAULT_SLA_TIMERS_MINS: Dict[str, int] = {
+    "icu_biomed_fault": 15,
+    "high_rise_elevator_outage": 20,
+    "classroom_ac_fault": 240,
+    "sterilization_turnover": 30,
+    "security_gate_fault": 30,
+    "critical": 15,
+    "high": 45,
+    "medium": 240,
+    "low": 720,
+}
+TICKET_PRIORITIES = ("CRITICAL", "HIGH", "MEDIUM", "LOW")
+LONGEST_SLA_MINS = 90 * 24 * 60
+MAX_DESCRIPTION = 1000
+
+
+def sla_policy(store: OmniSpaceStore, tenant_id: str) -> Dict[str, Any]:
+    """How many minutes each priority and kind of repair may take in this institution."""
+    store._assert_tenant(tenant_id)
+    pol = store.sla_policies.get(tenant_id)
+    if not pol or "timers_minutes" not in pol:
+        timers = dict(DEFAULT_SLA_TIMERS_MINS)
+        if pol and isinstance(pol.get("sla_mins_by_priority"), dict):
+            timers.update({str(k).strip().lower(): int(v) for k, v in pol["sla_mins_by_priority"].items()})
+        store.sla_policies[tenant_id] = {"tenant_id": tenant_id, "timers_minutes": timers, "updated_at": iso_now()}
+    return store.sla_policies[tenant_id]
+
+
+def check_sla_minutes(minutes: int) -> None:
+    if not 1 <= minutes <= LONGEST_SLA_MINS:
+        raise ValueError("The time for a repair must be between 1 minute and 90 days, given in minutes.")
+
+
+def set_due_time(
+    store: OmniSpaceStore, wo: Dict[str, Any], category: str = "", priority: str = "MEDIUM",
+    minutes: Optional[int] = None, since: Optional[datetime] = None,
+) -> None:
+    """When this repair is due: the given minutes, or the shorter time of its priority and its kind."""
+    timers = sla_policy(store, wo["tenant_id"])["timers_minutes"]
+    priority = priority.strip().upper()
+    if priority not in TICKET_PRIORITIES:
+        raise ValueError(f"'{priority}' is not a priority. Use {', '.join(TICKET_PRIORITIES)}.")
+    kind = re.sub(r"[ -]", "_", category.strip().lower())
+    if minutes is None:
+        minutes = min(timers[k] for k in (priority.lower(), kind) if k in timers)
+    check_sla_minutes(minutes)
+    wo.update(
+        sla_category=category or priority.lower(),
+        priority=priority,
+        sla_minutes=minutes,
+        sla_due_at=((since or utc_now()) + timedelta(minutes=minutes)).isoformat(),
+        sla_status="ON_TRACK",
+        escalation_level=0,
+        acknowledged_at=None,
+        escalated_to=None,
+    )
+
+
 class AssetAndWorkOrderEngine:
     CATEGORY_ROLE_MAP = {
         "AV_PROJECTOR": "AV_TECH_TEAM",
@@ -853,12 +1010,15 @@ class AssetAndWorkOrderEngine:
         self.store._assert_tenant(tenant_id)
         updated = []
         new_alerts = []
+        states = self.store.room_states(tenant_id)
+        now = utc_now()
+        exam_rooms = {
+            ev["space_id"] for ev in self.store.schedules.values()
+            if ev["tenant_id"] == tenant_id and ev["status"] == "ACTIVE" and ev["priority_weight"] >= 80 and parse_iso(ev["end_time"]) > now
+        }
 
         for asset in self.store.assets.values():
-            if asset["tenant_id"] != tenant_id:
-                continue
-            live = self.store.space_live_state.get(asset["space_id"], {})
-            if not live.get("is_occupied") or live.get("ghost_candidate"):
+            if asset["tenant_id"] != tenant_id or not states[asset["space_id"]]["is_occupied"]:
                 continue
 
             asset["cumulative_runtime_hrs"] = round(asset["cumulative_runtime_hrs"] + hours_increment, 1)
@@ -875,12 +1035,7 @@ class AssetAndWorkOrderEngine:
 
             if asset["health_status"] in ("WARNING", "CRITICAL"):
                 sp = self.store.spaces[asset["space_id"]]
-                exam_risk = any(
-                    ev["tenant_id"] == tenant_id
-                    and ev["space_id"] == asset["space_id"]
-                    and ev["priority_weight"] >= 80
-                    for ev in self.store.schedules.values()
-                )
+                exam_risk = asset["space_id"] in exam_rooms
                 alert = {
                     "alert_id": f"alt-{uuid.uuid4().hex[:6]}",
                     "tenant_id": tenant_id,
@@ -910,23 +1065,33 @@ class AssetAndWorkOrderEngine:
         description: str,
         asset_id: Optional[str] = None,
         source: str = "FLOOR_PLAN_ADMIN",
+        category: str = "",
+        priority: str = "MEDIUM",
+        sla_minutes: Optional[int] = None,
+        since: Optional[datetime] = None,
+        closes_room: bool = True,
     ) -> Dict[str, Any]:
-        if source != "EQUIPMENT_FAULT_HOOK":
+        """Open a repair with a due time. `closes_room` is false for reports: only staff close a room."""
+        if source not in ("EQUIPMENT_FAULT_HOOK", "MEMBER_REPORT"):
             self.rbac.check(role, "manage_work_orders")
         sp = self.store.get_by_tenant(self.store.spaces, tenant_id, space_id)
+        description = description.strip()
+        if not description:
+            raise ValueError("Say what is wrong.")
+        if len(description) > MAX_DESCRIPTION:
+            raise ValueError(f"Describe the fault in at most {MAX_DESCRIPTION} characters.")
+        asset = self.store.get_by_tenant(self.store.assets, tenant_id, asset_id) if asset_id else None
 
         assigned_role = "GENERAL_MAINTENANCE"
-        if asset_id and asset_id in self.store.assets:
-            asset = self.store.assets[asset_id]
+        if asset:
             assigned_role = self.CATEGORY_ROLE_MAP.get(asset["category"], "GENERAL_MAINTENANCE")
-            if source == "EQUIPMENT_FAULT_HOOK":
-                asset["health_status"] = "FAULTY"
         elif re.search(r"\b(?:ac|hvac)\b", description.lower()):
             assigned_role = "FACILITIES_HVAC"
         elif re.search(r"\b(?:projector|a/v|av)\b", description.lower()):
             assigned_role = "AV_TECH_TEAM"
 
         ticket_id = f"WO-{uuid.uuid4().hex[:6].upper()}"
+        created = since or utc_now()
         wo = {
             "ticket_id": ticket_id,
             "tenant_id": tenant_id,
@@ -937,8 +1102,12 @@ class AssetAndWorkOrderEngine:
             "description": description,
             "source": source,
             "status": "OPEN",
-            "created_at": iso_now(),
+            "closes_room": closes_room,
+            "created_at": created.isoformat(),
         }
+        set_due_time(self.store, wo, category, priority, sla_minutes, created)
+        if asset and source == "EQUIPMENT_FAULT_HOOK":
+            asset["health_status"] = "FAULTY"
         self.store.work_orders[ticket_id] = wo
         self.store.emit_event(tenant_id, "WORK_ORDER_CREATED", {"space_id": space_id, "ticket_id": ticket_id, "room": sp["code"], "assigned_role": assigned_role})
         return wo
@@ -946,6 +1115,8 @@ class AssetAndWorkOrderEngine:
     def resolve_work_order(self, tenant_id: str, role: str, ticket_id: str) -> Dict[str, Any]:
         self.rbac.check(role, "manage_work_orders")
         wo = self.store.get_by_tenant(self.store.work_orders, tenant_id, ticket_id)
+        if wo["status"] not in OPEN_TICKET_STATES:
+            raise ValueError("This repair is already done.")
         wo["status"] = "RESOLVED"
         wo["resolved_at"] = iso_now()
         if wo.get("asset_id") and wo["asset_id"] in self.store.assets:

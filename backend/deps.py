@@ -27,6 +27,7 @@ from backend.auth import (
 from backend.config import OmniSpaceSettings, load_settings
 from backend.connectors import CalendarICSConnector, QRPlaqueRenderer, WiFiSNMPCollector
 from backend.core import (
+    ConflictError,
     OmniSpaceStore,
     PermissionDeniedError,
     TenantIsolationError,
@@ -261,7 +262,7 @@ def _handle_err(exc: Exception) -> None:
         raise HTTPException(status_code=423, detail=str(exc))
     if isinstance(exc, BMSValidationRequiredError):
         raise HTTPException(status_code=412, detail=str(exc))
-    if isinstance(exc, BMSOccupancyGuardError):
+    if isinstance(exc, (BMSOccupancyGuardError, ConflictError)):
         raise HTTPException(status_code=409, detail=str(exc))
     if isinstance(exc, DisclaimerRequiredError):
         raise HTTPException(status_code=428, detail=str(exc))

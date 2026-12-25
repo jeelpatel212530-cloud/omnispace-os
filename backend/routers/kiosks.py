@@ -35,6 +35,7 @@ from backend.deps import (
     _kiosk_device,
     _require_role,
     _resolve_actor,
+    _session_email,
 )
 
 router = APIRouter(dependencies=[Depends(require_mutation_auth)])
@@ -109,10 +110,10 @@ class WorkOrderSLAReq(BaseModel):
     role: str = "CENTRAL_ADMIN"
     space_id: str
     description: str
-    category: str = "classroom_ac_fault"
+    category: str = ""
     priority: str = "MEDIUM"
     custom_sla_minutes: Optional[int] = None
-    backdate_minutes: Optional[int] = None
+    backdate_minutes: int = Field(default=0, ge=0, le=525600)
 
 
 class SustainabilityRecordReq(BaseModel):
@@ -216,8 +217,12 @@ async def sse_stream(
 @router.get("/api/v1/gatepasses/{target_tenant_id}")
 def list_tenant_gatepasses(target_tenant_id: str, request: Request = None) -> Dict[str, Any]:  # type: ignore[assignment]
     try:
-        _authorize(request, target_tenant_id, OPS_ROLES)
-        return gatepass_engine.list_gatepasses(target_tenant_id)
+        _, role = _authorize(request, target_tenant_id, STAFF_ROLES)
+        listed = gatepass_engine.list_gatepasses(target_tenant_id)
+        if role not in OPS_ROLES:  # a teacher sees the passes they asked for
+            email = _session_email(request)
+            listed["gatepasses"] = [p for p in listed["gatepasses"] if email and p.get("created_by") == email]
+        return listed
     except Exception as exc:
         _handle_err(exc)
 
@@ -235,6 +240,7 @@ def create_tenant_gatepass(
             target_tenant_id, resolved_role, req.visitor_label, req.pass_type,
             req.host_label, req.destination_space_id, req.gate_id,
             req.parking_bay_id, req.valid_minutes, req.valid_until_iso, req.auto_approve,
+            created_by=_session_email(request),
         )
         notification_dispatcher.dispatch(
             target_tenant_id,
@@ -257,7 +263,7 @@ def approve_tenant_gatepass(
         resolved_tenant, resolved_role = _resolve_actor(request, req.tenant_id, req.role)
         if resolved_tenant != target_tenant_id:
             raise TenantIsolationError("Cross-tenant gatepass approval denied.")
-        gp = gatepass_engine.approve_gatepass(target_tenant_id, resolved_role, pass_id, req.approver)
+        gp = gatepass_engine.approve_gatepass(target_tenant_id, resolved_role, pass_id, _session_email(request) or req.approver)
         notification_dispatcher.dispatch(
             target_tenant_id,
             "GATEPASS_APPROVED",
@@ -374,19 +380,9 @@ def create_sla_work_order(target_tenant_id: str, req: WorkOrderSLAReq, request: 
         resolved_tenant, resolved_role = _resolve_actor(request, req.tenant_id, req.role)
         if resolved_tenant != target_tenant_id:
             raise TenantIsolationError("Cross-tenant work order creation denied.")
-        wo = asset_wo_engine.create_work_order(target_tenant_id, resolved_role, req.space_id, req.description)
-        created_at_override = (
-            datetime.now(timezone.utc) - timedelta(minutes=int(req.backdate_minutes))
-            if req.backdate_minutes and int(req.backdate_minutes) > 0
-            else None
-        )
-        return sla_engine.attach_sla_to_work_order(
-            target_tenant_id,
-            wo["ticket_id"],
-            req.category,
-            req.priority,
-            req.custom_sla_minutes,
-            created_at_override=created_at_override,
+        return asset_wo_engine.create_work_order(
+            target_tenant_id, resolved_role, req.space_id, req.description, category=req.category, priority=req.priority,
+            sla_minutes=req.custom_sla_minutes, since=datetime.now(timezone.utc) - timedelta(minutes=req.backdate_minutes),
         )
     except Exception as exc:
         _handle_err(exc)
@@ -406,7 +402,7 @@ def ack_sla_work_order(
         _require_role(resolved_role, OPS_ROLES)
         if resolved_tenant != target_tenant_id:
             raise TenantIsolationError("Cross-tenant work order acknowledgement denied.")
-        return sla_engine.acknowledge_work_order(target_tenant_id, resolved_role, ticket_id, actor_name)
+        return sla_engine.acknowledge_work_order(target_tenant_id, resolved_role, ticket_id, _session_email(request) or actor_name)
     except Exception as exc:
         _handle_err(exc)
 
@@ -523,8 +519,11 @@ def start_room_kiosk_session(target_tenant_id: str, space_id: str, request: Requ
 @router.get("/api/v1/kiosk/{target_tenant_id}/{space_id}/status")
 def get_room_kiosk_status(target_tenant_id: str, space_id: str, request: Request = None) -> Dict[str, Any]:  # type: ignore[assignment]
     try:
-        _authorize_kiosk(request, target_tenant_id, space_id)
-        return kiosk_engine.get_kiosk_status(target_tenant_id, space_id)
+        _, role = _authorize_kiosk(request, target_tenant_id, space_id)
+        status = kiosk_engine.get_kiosk_status(target_tenant_id, space_id)
+        if role not in STAFF_ROLES | {"KIOSK_DEVICE"}:
+            status["qr_token"] = None  # with this code a student could check in from anywhere
+        return status
     except Exception as exc:
         _handle_err(exc)
 

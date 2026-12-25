@@ -219,75 +219,22 @@ class StorageAndOrgProvisioningEngine:
         }
         self.store.organizations[tid] = org
 
-        # Create starter campus, building, floor, zone, and one initial space
+        # An empty campus: its buildings and rooms are for its own people to add.
         camp_id = f"camp-{tid}-1"
-        bldg_id = f"bldg-{tid}-main"
-        flr_id = f"flr-{tid}-1"
-        zone_id = f"zone-{tid}-a"
-        sp_id = f"sp-{tid}-101"
-
         self.store.campuses[camp_id] = {
             "campus_id": camp_id,
             "tenant_id": tid,
             "name": (campus_name or f"{clean_name} Main Campus").strip(),
             "status": "ACTIVE",
         }
-        self.store.buildings[bldg_id] = {
-            "building_id": bldg_id,
-            "tenant_id": tid,
-            "campus_id": camp_id,
-            "name": "Main Block",
-            "operational_mode": "SHADOW_RECOMMEND",
-            "status": "ACTIVE",
-            "address": f"{clean_name} Campus",
-            "latitude": 23.0365,
-            "longitude": 72.5462,
-            "entrance_landmark": "Main Entrance Lobby",
-            "accessibility_notes": "Step-free entrance & main elevator",
-            "corridor_layout": "Central Corridor",
-        }
-        self.store.floors[flr_id] = {
-            "floor_id": flr_id, "tenant_id": tid, "building_id": bldg_id, "name": "Floor 1", "status": "ACTIVE"
-        }
-        self.store.zones[zone_id] = {
-            "zone_id": zone_id, "tenant_id": tid, "floor_id": flr_id, "name": "Primary Wing", "status": "ACTIVE"
-        }
-        self.store.spaces[sp_id] = {
-            "space_id": sp_id,
-            "tenant_id": tid,
-            "building_id": bldg_id,
-            "floor_id": flr_id,
-            "zone_id": zone_id,
-            "code": "RM-101",
-            "name": "Main Hall 101",
-            "type": "lecture_hall",
-            "capacity": 80,
-            "exam_grade": True,
-            "has_projector": True,
-            "tags": ["projector"],
-            "svg_path_id": f"svg-{sp_id}",
-            "rect": {"x": 40, "y": 40, "w": 260, "h": 160},
-            "bms_relay_id": None,
-            "bms_exclusion_zone": False,
-            "department": "General",
-            "status": "ACTIVE",
-        }
-        self.store.space_live_state[sp_id] = {
-            "space_id": sp_id,
-            "tenant_id": tid,
-            "is_occupied": False,
-            "state_source": "CALENDAR_SYNC",
-            "anon_device_count": 0,
-            "occupied_until": None,
-            "override_active": False,
-            "ghost_candidate": False,
-            "last_telemetry_at": iso_now(),
-        }
 
         # Provision dedicated CMEK vault + default cloud connection
         vault = self.vault.ensure_tenant_vault(tid)
         self._seed_default_connection(tid)
-        self.store.storage_connections[tid][0]["provider"] = provider
+        connection = self.store.storage_connections[tid][0]
+        if provider != "OMNISPACE_MANAGED_ISOLATED":
+            # Their own cloud still has to be connected; until then there is no bucket.
+            connection.update(provider=provider, bucket_or_container="", region="", status="UNVERIFIED", last_tested_at=None)
 
         self.store.emit_event(tid, "ORGANIZATION_PROVISIONED", {
             "tenant_id": tid,
@@ -304,8 +251,6 @@ class StorageAndOrgProvisioningEngine:
             },
             "storage_connection": self._public_connection_view(self.store.storage_connections[tid][0]),
             "starter_campus_id": camp_id,
-            "starter_building_id": bldg_id,
-            "starter_space_id": sp_id,
         }
 
     # ------------------------------------------------------------------

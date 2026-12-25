@@ -507,7 +507,7 @@ class TestVoiceAssistantAll3Tiers(unittest.TestCase):
         self.assertIn("res.spoken_response || res.response", js_text)
 
     def test_11_spoken_distance_expansion_and_wake_phrase_aliases(self) -> None:
-        # Wayfinding spoken response must spell out metres (never "~28m" which TTS reads as "28 minutes")
+        # Directions name the floor, side and door, and never a distance nobody measured
         dw = main_mod.execute_voice_command(
             "horizon-univ",
             main_mod.VoiceCommandReq(
@@ -518,9 +518,10 @@ class TestVoiceAssistantAll3Tiers(unittest.TestCase):
             _fake_request(),
         )
         self.assertEqual(dw["intent"], "WAYFINDING")
-        self.assertRegex(dw["spoken_response"], r"about \d+ metres")
-        self.assertNotRegex(dw["spoken_response"], r"\b\d+m\b")
+        self.assertIn("door 1 on the left", dw["spoken_response"])
+        self.assertNotRegex(dw["spoken_response"], r"\b\d+ ?m(etres)?\b")
         self.assertIn("2 minute walk", dw["spoken_response"])
+        # "~28m" must be spoken as metres, not minutes
         from backend.voice_assistant import _format_spoken_text
         self.assertEqual(
             _format_spoken_text("Walk ~28m down Central Corridor -> LH-204 is Door #2"),
@@ -627,13 +628,13 @@ class TestVoiceAssistantAll3Tiers(unittest.TestCase):
             self.assertNotEqual(rk_stray["intent"], "ROOM_CHECK_IN", f"Stray kiosk phrase must not check in: {stray_kiosk}")
             self.assertEqual(main_mod.store.space_live_state["sp-lh204"]["is_occupied"], lh204_before)
 
-        # Explicit kiosk check-in DOES check in to the kiosk room
+        # Explicit check-in by staff at the kiosk DOES check in to the kiosk room (a student scans the door code instead)
         for explicit_kiosk in ("Check in", "check-in"):
             rk_ok = main_mod.execute_voice_command(
                 "horizon-univ",
                 main_mod.VoiceCommandReq(
                     tenant_id="horizon-univ",
-                    role="STANDARD_USER",
+                    role="INSTRUCTOR",
                     transcript=explicit_kiosk,
                     source="VOICE_KIOSK",
                     space_id_context="sp-lh204",
