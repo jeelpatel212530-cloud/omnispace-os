@@ -1,0 +1,256 @@
+"""How data is saved: in rows, only what changed, all or nothing. Runs on a temporary SQLite file."""
+
+import copy
+import gzip
+import json
+import unittest
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+import backend.main as main_mod
+from backend import layout
+from backend.core import OmniSpaceStore, iso_now
+from backend.governance import GovernanceEngine
+from backend.layout import LOGS, PLATFORM, differences, parts_that_differ
+from backend.persistence import ChangedMeanwhile, PersistenceManager, Work
+from tests.test_access_control import api_routes, fill
+
+HOME = "horizon-univ"
+OTHER = "apex-coaching"
+OLD_TEXT = Path(__file__).parent / "old_store_2026_12.json.gz"  # saved by the version before rows, from its test campus
+
+
+def old_text() -> str:
+    return gzip.decompress(OLD_TEXT.read_bytes()).decode()
+
+
+@pytest.fixture
+def db(tmp_path):
+    return PersistenceManager(database_url="", sqlite_path=str(tmp_path / "store.db"))
+
+
+@pytest.fixture
+def store(db):
+    store = OmniSpaceStore()
+    GovernanceEngine(store)
+    db.save_store(store)
+    return store
+
+
+def loaded(db) -> OmniSpaceStore:
+    """What another worker, or this one after a restart, sees."""
+    store = OmniSpaceStore()
+    assert db.load_store(store)
+    return store
+
+
+def row_count(db) -> dict:
+    with db._db() as session:
+        return {t: session.execute(f"SELECT count(*) FROM omnispace_{t}").fetchone()[0] for t in ("records", "logs")}
+
+
+# ------------------------------------------------------------------
+# Only what changed
+# ------------------------------------------------------------------
+def test_everything_survives_a_restart(db, store) -> None:
+    assert parts_that_differ(store.shared_data, loaded(db).shared_data) == []
+
+
+def test_a_change_writes_only_the_records_it_touched(db, store) -> None:
+    work = Work(db, store, hold=[HOME])
+    token = layout.current_work.set(work)
+    store.space_live_state["sp-sh201"]["is_occupied"] = True
+    store.work_orders["wo-1"] = {"ticket_id": "wo-1", "tenant_id": HOME}
+    store.emit_event(HOME, "CHECKED_IN", {"space_id": "sp-sh201"})
+    changes = work.view.changes()
+    work.finish()
+    layout.current_work.reset(token)
+
+    assert [row[:2] for row in changes.rows[HOME]] == [("space_live_state", "sp-sh201"), ("work_orders", "wo-1")]
+    assert [name for name, _ in changes.entries[HOME]] == ["event_feed"]
+    assert loaded(db).space_live_state["sp-sh201"]["is_occupied"] is True
+
+
+def test_changes_deep_inside_a_record_are_found(db, store) -> None:
+    with db.change(store, HOME):
+        store.spaces["sp-lh204"]["rect"]["x"] = 999
+        store.spaces["sp-lh204"]["tags"].append("whiteboard")
+    after = loaded(db).spaces["sp-lh204"]
+    assert after["rect"]["x"] == 999 and after["tags"][-1] == "whiteboard"
+
+
+def test_deleted_records_stay_deleted_everywhere(db, store) -> None:
+    other_worker = loaded(db)
+    with db.change(store, HOME):
+        del store.schedules["ev-cs301"]
+    db.refresh(other_worker)
+    assert "ev-cs301" not in other_worker.schedules
+    assert "ev-cs301" not in loaded(db).schedules
+
+
+def test_people_and_roles_are_kept_per_institution(store) -> None:
+    before = store.shared_data["governance_state"]
+    after = copy.deepcopy(before)
+    after["org_members"][HOME].append({"member_id": "m-new", "email": "new@horizon.edu"})
+    after["org_workspaces"][OTHER]["max_org_admins"] = 9
+    after["master_admins"] = {}
+    rows = differences({"governance_state": before}, {"governance_state": after}).rows
+    assert [row[1] for row in rows[HOME]] == ["org_members/m-new"]
+    assert [row[1] for row in rows[OTHER]] == ["org_workspaces"]
+    assert [row[1:] for row in rows[PLATFORM]] == [("master_admins", {})]
+
+
+def test_an_emptied_list_of_master_admins_is_not_filled_again(db, store) -> None:
+    with db.change(store):
+        store.governance_state["master_admins"].clear()
+    after = loaded(db)
+    GovernanceEngine(after)
+    assert after.governance_state["master_admins"] == {}
+
+
+# ------------------------------------------------------------------
+# All or nothing
+# ------------------------------------------------------------------
+def test_a_change_that_fails_leaves_no_trace(db, store) -> None:
+    before = copy.deepcopy(store.shared_data)
+    with pytest.raises(ZeroDivisionError), db.change(store, HOME):
+        store.spaces["sp-lh204"]["name"] = "Half done"
+        store.occupancy_logs.append({"tenant_id": HOME})
+        db.upsert_user({"email": "half@done.edu", "sub": "x", "name": "x", "last_login_at": iso_now()})
+        _ = 1 / 0
+    assert store.shared_data == before
+    assert loaded(db).spaces["sp-lh204"]["name"] != "Half done"
+    assert db.get_user("half@done.edu") is None
+
+
+def test_nobody_sees_a_change_before_it_is_saved(db, store) -> None:
+    seen = []
+    with db.change(store, HOME):
+        store.spaces["sp-lh204"]["name"] = "Not saved yet"
+        seen.append(store.shared_data["spaces"]["sp-lh204"]["name"])
+    assert seen != ["Not saved yet"] and store.spaces["sp-lh204"]["name"] == "Not saved yet"
+
+
+def test_work_without_the_turn_notices_it_was_overtaken(db, store) -> None:
+    slow = Work(db, store)  # for example an AI answer that takes ten seconds
+    slow.view["spaces"]["sp-lh204"]["name"] = "From slow work"
+    with db.change(store, HOME):
+        store.schedules["ev-cs301"]["attendee_count"] = 1
+    with pytest.raises(ChangedMeanwhile):
+        slow.finish(can_run_again=True)
+    assert loaded(db).spaces["sp-lh204"]["name"] != "From slow work"
+
+
+def test_work_that_only_adds_to_a_log_is_never_in_the_way(db, store) -> None:
+    slow = Work(db, store)
+    slow.view["copilot_audit"].insert(0, {"tenant_id": HOME, "prompt": "Which rooms are free?"})
+    with db.change(store, HOME):
+        store.schedules["ev-cs301"]["attendee_count"] = 1
+    slow.finish(can_run_again=True)
+    assert loaded(db).copilot_audit[0]["prompt"] == "Which rooms are free?"
+
+
+# ------------------------------------------------------------------
+# Logs
+# ------------------------------------------------------------------
+def test_a_busy_institution_does_not_push_out_anothers_log(db, store) -> None:
+    with db.change(store, OTHER):
+        store.security_audit_log.insert(0, {"tenant_id": OTHER, "action": "the only entry"})
+    for n in range(30):
+        with db.change(store, HOME):
+            store.security_audit_log.insert(0, {"tenant_id": HOME, "action": n})
+            store.security_audit_log = store.security_audit_log[:5]  # some engines still shorten the common list
+    for view in (store, loaded(db)):
+        assert [e["action"] for e in view.security_audit_log if e["tenant_id"] == OTHER] == ["the only entry"]
+        assert [e["action"] for e in view.security_audit_log if e["tenant_id"] == HOME] == list(range(29, -1, -1))
+
+
+def test_old_log_entries_go_when_the_institution_has_enough_newer_ones(db, store) -> None:
+    keep = LOGS["event_feed"].keep
+    with db.change(store, HOME):
+        for n in range(keep + 50):
+            store.emit_event(HOME, "N", {"n": n})
+    others = [e for e in store.event_feed if e["tenant_id"] != HOME]
+    db.tidy(store)
+    with db._db() as session:
+        left = session.execute("SELECT count(*) FROM omnispace_logs WHERE collection = 'event_feed' AND tenant_id = ?", (HOME,)).fetchone()[0]
+    assert left == keep
+    after = loaded(db).event_feed
+    assert next(e for e in after if e["tenant_id"] == HOME)["payload"]["n"] == keep + 49
+    assert [e for e in after if e["tenant_id"] != HOME] == others
+
+
+# ------------------------------------------------------------------
+# Data saved by the version before rows
+# ------------------------------------------------------------------
+def test_the_old_single_text_moves_into_rows_once_without_loss(db) -> None:
+    text = old_text()
+    with db._db() as session:
+        session.execute("INSERT INTO omnispace_state_store (state_key, payload) VALUES ('primary_snapshot', ?)", (text,))
+    old = json.loads(text)
+    store = loaded(db)
+    assert parts_that_differ({name: old[name] for name in store.shared_data}, store.shared_data) == []
+    assert set(old) - set(store.shared_data) == {"db_snapshots"}  # an index of copies in the same database, not data
+
+    with db.change(store, HOME):
+        store.spaces["sp-lh204"]["name"] = "Renamed after the move"
+    rows = row_count(db)
+    assert loaded(db).spaces["sp-lh204"]["name"] == "Renamed after the move"  # a second start does not move it again
+    assert row_count(db) == rows
+    with db._db() as session:
+        assert session.execute("SELECT payload FROM omnispace_state_store").fetchone()[0] == text
+
+
+# ------------------------------------------------------------------
+# Through the web
+# ------------------------------------------------------------------
+class TestRequests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.db, self.store = main_mod.persistence, main_mod.store
+        main_mod.rate_limiter.enabled = False
+        self.addCleanup(setattr, main_mod.rate_limiter, "enabled", True)
+        self.db.reset_store(self.store)
+        self.addCleanup(self.db.reset_store, self.store)
+        self.client = TestClient(main_mod.app, raise_server_exceptions=False)
+
+    def test_a_refused_request_saves_its_audit_entry_and_nothing_else(self) -> None:
+        res = self.client.get(f"/api/v1/org-profile/{HOME}?tenant_id={OTHER}&role=CENTRAL_ADMIN")
+        self.assertEqual(res.status_code, 403, res.text)
+        entry = loaded(self.db).security_audit_log[0]
+        self.assertEqual((entry["tenant_id"], entry["outcome"]), (HOME, "DENIED_CROSS_TENANT"))
+
+    def test_what_a_read_fills_in_on_first_use_is_saved(self) -> None:
+        self.assertNotIn(HOME, self.store.sla_policies)
+        policy = self.client.get(f"/api/v1/sla/{HOME}/policy").json()
+        self.assertEqual(loaded(self.db).sla_policies[HOME]["updated_at"], policy["updated_at"])
+
+    def test_a_read_leaves_the_shared_data_as_it_is_in_the_database(self) -> None:
+        """A read that changes a big collection in place would be seen by this worker only. None may."""
+        self.client.post(f"/api/v1/gatepasses/{HOME}", json={"tenant_id": HOME, "role": "CENTRAL_ADMIN", "visitor_label": "V"})
+        asked = 0
+        for method, path in api_routes():
+            if method != "GET" or "stream" in path:
+                continue
+            self.client.get(fill(path, HOME), params={"tenant_id": HOME, "role": "CENTRAL_ADMIN", "disclaimer_accepted": "true"})
+            asked += 1
+            with self.subTest(path=path):
+                self.assertEqual(parts_that_differ(self.store.shared_data, loaded(self.db).shared_data), [])
+        self.assertGreater(asked, 40)
+
+    def test_live_screens_hear_of_a_change_only_after_it_is_saved(self) -> None:
+        heard = []
+        self.store.register_event_listener(heard.append)
+        self.addCleanup(self.store._event_listeners.remove, heard.append)
+        with self.assertRaises(ZeroDivisionError), self.db.change(self.store, HOME):
+            self.store.emit_event(HOME, "NEVER_HAPPENED", {})
+            _ = 1 / 0
+        with self.db.change(self.store, HOME):
+            self.store.emit_event(HOME, "HAPPENED", {})
+            self.assertEqual(heard, [])
+        self.assertEqual([e["event_type"] for e in heard], ["HAPPENED"])
+
+
+if __name__ == "__main__":
+    unittest.main()
