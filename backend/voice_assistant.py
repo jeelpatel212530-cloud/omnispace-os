@@ -688,9 +688,22 @@ class VoiceRecognitionEngine:
                     return cand
         return None
 
-    @staticmethod
-    def _clean_named_action_target(raw_target: Optional[str]) -> Optional[str]:
-        """Strip context phrases ('this room', 'here', etc.) and stopwords so unknown room names mixed with context are detected."""
+    _NON_ROOM_GENERIC_TARGETS = frozenset({
+        "early", "now", "please", "it", "this", "here", "today", "projector", "ac",
+        "hall", "space", "lab", "room", "all", "maintenance", "repair", "cleaning",
+        "use", "class", "me", "my", "our", "them", "av", "a/v", "tech", "tech team",
+        "av tech team", "a/v tech team", "maintenance team", "facilities", "facilities team",
+        "it team", "support team", "staff", "team", "work", "work order", "ticket",
+        "prep", "a/v prep", "av prep", "seminar", "seminar hall", "lecture hall",
+    })
+    _CONTEXT_ROOM_PHRASE_RE = re.compile(
+        r"\b(?:this\s+room|this\s+space|selected\s+room|current\s+room|the\s+room|here)\b",
+        re.IGNORECASE,
+    )
+
+    @classmethod
+    def _clean_named_action_target(cls, raw_target: Optional[str]) -> Optional[str]:
+        """Strip context phrases ('this room', 'here', etc.) and generic non-room filler so unknown room names are detected."""
         if not raw_target:
             return None
         s = str(raw_target).strip().lower()
@@ -699,21 +712,83 @@ class VoiceRecognitionEngine:
             " ",
             s,
         )
+        s = re.sub(r"\b\d+\s*(?:attendees|people|persons?|seats?|students?|minutes?|mins?|hours?|hrs?)\b", " ", s)
+        s = re.sub(r"\b(?:(?:a/?v|av|maintenance|facilities|it|support|tech)\s+)+team\b", " ", s)
         s = re.sub(r"[?.!,;:]+", " ", s)
         s = re.sub(r"\s+", " ", s).strip()
-        for _ in range(3):
+        for _ in range(4):
             next_s = re.sub(r"^(?:the|a|an|in|at|for|to|of|or|and)\b\s*", "", s)
             next_s = re.sub(r"\s*\b(?:or|and|in|at|for|to|of)$", "", next_s).strip()
             if next_s == s:
                 break
             s = next_s
-        if not s or s in (
-            "early", "now", "please", "it", "this", "here", "today", "projector", "ac",
-            "hall", "space", "lab", "room", "all", "maintenance", "repair", "cleaning",
-            "use", "class", "me", "my", "our", "av", "a/v", "tech", "tech team", "work", "work order",
-        ):
+        if not s or s in cls._NON_ROOM_GENERIC_TARGETS:
             return None
         return s
+
+    @classmethod
+    def _extract_mutating_destination(cls, ql: str, is_find_and_prep: bool = False) -> Optional[str]:
+        """Extract the full destination expression across commas and choice clauses (e.g. 'this room, or North Hall')."""
+        if is_find_and_prep:
+            return cls._extract_named_target(
+                ql,
+                (
+                    r"\bprep(?:are)?\s+(?:the\s+)?([^.!?\n]{1,100})",
+                    r"\b(?:work\s+orders?|tickets?|maintenance|a/?v\s*prep|assign(?:\s+(?:a|the))?(?:\s+(?:work\s+order|ticket|maintenance|a/?v\s*prep|prep))?)\s+(?:in|for|at|to)\s+(?:the\s+)?([^.!?\n]{1,100})",
+                ),
+            )
+        if re.search(r"\b(?:check[\s-]*in|check\s+into|checking\s+in|claim\s+room|claim\s+this|claim\s+[a-z0-9]|occupy)\b", ql):
+            return cls._extract_named_target(
+                ql,
+                (
+                    r"(?:check[\s-]*in(?:\s+(?:to|at|for|in))?|check\s+into|checking\s+in(?:\s+(?:to|at|for))?|claim(?:\s+room)?|occupy)\s+([^.!?\n]{1,100})",
+                    r"^([a-z]{1,4}[-\s]*\d{2,4}(?:\s*(?:,|;|/|\bor\b|\band\b)\s*[^.!?\n]{1,60})?)",
+                ),
+            )
+        return cls._extract_named_target(
+            ql,
+            (
+                r"\b(?:release|prep(?:are)?)\s+(?:the\s+)?([^.!?\n]{1,100})",
+                r"\b(?:in|for|at|to)\s+(?:the\s+)?([^.!?\n]{1,100})",
+            ),
+        )
+
+    def _has_unresolved_room_choice(
+        self,
+        tenant_id: str,
+        raw_dest: Optional[str],
+        matched_space: Optional[Dict[str, Any]],
+    ) -> bool:
+        """Return True when a destination phrase mixes a valid room with an unresolved name or conflicting context clause."""
+        if not raw_dest:
+            return False
+        norm_dest = self._normalize_spoken_room_codes(str(raw_dest).lower())
+        clauses = [
+            c.strip()
+            for c in re.split(r"(?:\s*[,;/]\s*(?:or|and)\b\s*|\s+\b(?:or|and)\b\s+|\s*[,;/]\s*)", norm_dest)
+            if c and c.strip()
+        ]
+        if len(clauses) <= 1:
+            return False
+        has_matched_or_named = False
+        has_context_clause = False
+        for clause in clauses:
+            sp = self._find_mentioned_space(tenant_id, clause, strict=True)
+            if sp:
+                has_matched_or_named = True
+                if matched_space and sp["space_id"] != matched_space["space_id"]:
+                    return True
+                continue
+            if self._CONTEXT_ROOM_PHRASE_RE.search(clause):
+                has_context_clause = True
+                if self._clean_named_action_target(clause):
+                    return True
+                continue
+            if self._clean_named_action_target(clause):
+                return True
+        if has_matched_or_named and has_context_clause:
+            return True
+        return False
 
     def _detect_ui_navigation(self, ql: str) -> Optional[Dict[str, Any]]:
         # Direct 3D twin command even if leading verb was clipped or 'twin' was misheard by STT
@@ -832,6 +907,8 @@ class VoiceRecognitionEngine:
     ) -> Optional[str]:
         known_ids: Dict[str, str] = {}
         explicit_tokens = set()
+        unresolved_named_targets = set()
+        any_context_target = False
         action_tags = set()
         any_mutating = False
         for raw_cand in raw_candidates:
@@ -840,7 +917,8 @@ class VoiceRecognitionEngine:
                 continue
             _, _, cand_cmd = strip_wake_word(s_cand, wake_word)
             cand_q = (cand_cmd or s_cand).lower()
-            if self._is_mutating_intent(cand_q):
+            is_cand_mut = self._is_mutating_intent(cand_q)
+            if is_cand_mut:
                 any_mutating = True
             action_tags |= self._mutating_action_tags(cand_q)
             norm_c = self._normalize_spoken_room_codes(cand_q)
@@ -848,6 +926,20 @@ class VoiceRecognitionEngine:
             sp_cand = self._find_mentioned_space(tenant_id, cand_q, strict=True)
             if sp_cand:
                 known_ids[sp_cand["space_id"]] = sp_cand["code"]
+            if is_cand_mut:
+                if self._CONTEXT_ROOM_PHRASE_RE.search(cand_q):
+                    any_context_target = True
+                is_cand_find_prep = bool(re.search(r"\bfind\b.*\b(?:seminar|hall|room|lab|space)\b", cand_q)) and bool(
+                    re.search(r"\b(?:prep(?:are|aring|aration|ped|s)?|work\s+orders?|assign(?:ing|ment|s)?|tech\s+team|maintenance|tickets?)\b", cand_q)
+                )
+                cand_dest = self._extract_mutating_destination(cand_q, is_find_and_prep=is_cand_find_prep)
+                if sp_cand:
+                    if len(raw_candidates) > 1 and self._has_unresolved_room_choice(tenant_id, cand_dest, sp_cand):
+                        unresolved_named_targets.add(cand_dest or cand_q)
+                else:
+                    cleaned_dest = self._clean_named_action_target(cand_dest)
+                    if cleaned_dest:
+                        unresolved_named_targets.add(cleaned_dest)
         if not any_mutating:
             return None
         if len(known_ids) > 1:
@@ -856,6 +948,8 @@ class VoiceRecognitionEngine:
         if len(explicit_tokens) > 1:
             codes = ", ".join(sorted(t.upper() for t in explicit_tokens))
             return f"I heard conflicting room codes ({codes}). Please repeat a single room code and command."
+        if unresolved_named_targets and (known_ids or any_context_target):
+            return "I heard conflicting room targets across recognition alternatives. Please repeat a single room code and command."
         if len(action_tags) > 1:
             return "I heard conflicting actions in that utterance. Please repeat a single command cleanly."
         return None
@@ -1137,29 +1231,23 @@ class VoiceRecognitionEngine:
                 competing_conflict = len(competing_by_id) > 1
 
                 target = None if (competing_conflict or multi_num_in_ql) else self._find_mentioned_space(tenant_id, ql, strict=True)
-                named_target = self._clean_named_action_target(
-                    self._extract_named_target(
-                        ql,
-                        (
-                            r"(?:check[\s-]*in(?:\s+(?:to|at|for|in))?|check\s+into|checking\s+in(?:\s+(?:to|at|for))?|claim(?:\s+room)?|occupy)\s+(.+)",
-                            r"^([a-z]{1,4}[-\s]*\d{2,4})\b",
-                        ),
-                    )
-                )
+                raw_checkin_dest = self._extract_mutating_destination(ql, is_find_and_prep=False)
+                named_target = self._clean_named_action_target(raw_checkin_dest)
+                mixed_room_choice = self._has_unresolved_room_choice(tenant_id, raw_checkin_dest, target)
                 explicit_code_target = bool(
                     self._extract_explicit_room_code_tokens(norm_ql)
                     or re.search(r"\b(?:room|hall|lab|space|auditorium)\s+(?!here\b|now\b|please\b|for\b|with\b|today\b|and\b|or\b|to\b|in\b|at\b|is\b|that\b|which\b|it\b|the\b|of\b)[a-z0-9-]{2,20}\b", norm_ql)
                 )
-                explicit_current_room = bool(re.search(r"\b(?:this\s+room|this\s+space|selected\s+room|current\s+room|here)\b", ql))
-                # Never mutate an unrelated selected room on the dashboard or fall back to kiosk room when an unknown target was spoken
-                if not target and not competing_conflict and not multi_num_in_ql and not named_target and not explicit_code_target and space_id_context and (source == "VOICE_KIOSK" or explicit_current_room):
+                explicit_current_room = bool(self._CONTEXT_ROOM_PHRASE_RE.search(ql))
+                # Never mutate an unrelated selected room on the dashboard or fall back to kiosk room when an unknown or mixed target was spoken
+                if not target and not competing_conflict and not multi_num_in_ql and not mixed_room_choice and not named_target and not explicit_code_target and space_id_context and (source == "VOICE_KIOSK" or explicit_current_room):
                     target = next((s for s in self.store.get_enriched_spaces(tenant_id) if s["space_id"] == space_id_context), None)
                 intent = "ROOM_CHECK_IN"
                 if competing_conflict:
                     codes = ", ".join(sorted(sp["code"] for sp in competing_by_id.values()))
                     response_text = f"I heard multiple rooms ({codes}). Please repeat the single room code you want to check in to."
-                elif multi_num_in_ql:
-                    response_text = "I couldn't match a single room — multiple rooms or room numbers were detected. Please repeat one room code, such as LH-204, before checking in."
+                elif multi_num_in_ql or mixed_room_choice:
+                    response_text = "I couldn't match a single room — multiple or ambiguous room targets were detected. Please repeat one room code, such as LH-204, before checking in."
                 elif target:
                     res = self.telemetry.qr_action(tenant_id, self._ops_role(role), target["space_id"], "CHECK_IN")
                     refresh_state = True
@@ -1240,40 +1328,28 @@ class VoiceRecognitionEngine:
                     multi_num_in_ql = self._has_ambiguous_room_numbers(norm_ql)
                     competing_conflict = len(competing_by_id) > 1
                     target_sp = None if (competing_conflict or multi_num_in_ql) else self._find_mentioned_space(tenant_id, ql, strict=True)
-                    explicit_current_room = bool(re.search(r"\b(?:this\s+room|this\s+space|selected\s+room|current\s+room|here)\b", ql))
+                    explicit_current_room = bool(self._CONTEXT_ROOM_PHRASE_RE.search(ql))
+                    is_find_and_prep = bool(re.search(r"\bfind\b.*\b(?:seminar|hall|room|lab|space)\b", ql)) and is_prep_or_wo
                     # Detect an explicit unknown/unmatched room target (e.g. "ZZ-999", "LS-204", "in North Hall", "Room Alpha") so kiosk never falls back to its own room
                     explicit_code_target = bool(
-                        re.search(r"\b(?:[a-z]{1,4}[-\s]*\d{2,4}|(?:room|hall|lab|space|auditorium|building)\s+(?!here\b|now\b|early\b|please\b|for\b|with\b|today\b|and\b|or\b|to\b|in\b|at\b|is\b|that\b|which\b|it\b|the\b|of\b)[a-z0-9-]{2,20})\b", norm_ql)
+                        self._extract_explicit_room_code_tokens(norm_ql)
+                        or re.search(r"\b(?:room|hall|lab|space|auditorium|building)\s+(?!here\b|now\b|early\b|please\b|for\b|with\b|today\b|and\b|or\b|to\b|in\b|at\b|is\b|that\b|which\b|it\b|the\b|of\b)[a-z0-9-]{2,20}\b", norm_ql)
                     )
-                    named_action_target = self._clean_named_action_target(
-                        self._extract_named_target(
-                            ql,
-                            (
-                                r"\b(?:release|prep(?:are)?)\s+(?:the\s+)?([a-z0-9][a-z0-9\s-]{1,36})\b",
-                                r"\b(?:in|for|at)\s+(?:the\s+)?([a-z0-9][a-z0-9\s-]{1,36})\b",
-                            ),
-                        )
-                    )
-                    prep_named_target = self._clean_named_action_target(
-                        self._extract_named_target(
-                            ql,
-                            (r"\b(?:prep(?:are)?)\s+(?:the\s+)?([a-z0-9][a-z0-9\s-]{1,36})\b",),
-                        )
-                    )
-                    is_find_and_prep = bool(re.search(r"\bfind\b.*\b(?:seminar|hall|room|lab|space)\b", ql)) and is_prep_or_wo
-                    # An explicit unknown room code or name (even mixed with 'or this room' / 'here') MUST NEVER fall back to space_id_context
+                    raw_action_dest = self._extract_mutating_destination(ql, is_find_and_prep=is_find_and_prep)
+                    named_action_target = self._clean_named_action_target(raw_action_dest)
+                    mixed_room_choice = self._has_unresolved_room_choice(tenant_id, raw_action_dest, target_sp)
+                    # An explicit unknown room code or name (even mixed with 'or this room' / 'here' or punctuated with a comma) MUST NEVER fall back to space_id_context
                     explicit_unmatched_target = not target_sp and (
                         explicit_code_target
-                        or (not is_find_and_prep and bool(named_action_target))
-                        or (is_find_and_prep and bool(prep_named_target))
+                        or bool(named_action_target)
                     )
-                    if not target_sp and not competing_conflict and not multi_num_in_ql and not explicit_unmatched_target and not is_find_and_prep and space_id_context and (source == "VOICE_KIOSK" or explicit_current_room):
+                    if not target_sp and not competing_conflict and not multi_num_in_ql and not mixed_room_choice and not explicit_unmatched_target and not is_find_and_prep and space_id_context and (source == "VOICE_KIOSK" or explicit_current_room):
                         ctx_sp = self.store.spaces.get(space_id_context)
                         if ctx_sp and ctx_sp["tenant_id"] == tenant_id:
                             target_sp = ctx_sp
-                    if competing_conflict or multi_num_in_ql:
+                    if competing_conflict or multi_num_in_ql or mixed_room_choice:
                         needs_room_clarification = True
-                        response_text = "I heard multiple rooms or room numbers. Please repeat a single room code, such as LH-204, before releasing, prepping, or reporting a fault."
+                        response_text = "I heard multiple or ambiguous room targets. Please repeat a single room code, such as LH-204, before releasing, prepping, or reporting a fault."
                         tool_traces.append({"tool": "voice_room_clarification_guard", "rbac_status": "ALLOWED"})
                     elif explicit_unmatched_target:
                         needs_room_clarification = True

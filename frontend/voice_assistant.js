@@ -39,8 +39,10 @@
     isPushToTalkActive: false,
     recognitionGen: 0,
     lastCommittedKey: "",
+    lastCommittedSpaceId: null,
     lastCommittedAt: 0,
     lastCancelledKey: "",
+    lastCancelledSpaceId: null,
     lastCancelledAt: 0,
     recentMutatingInterims: [],
     suppressedReplayKeys: new Map(),
@@ -890,7 +892,31 @@
     return codes;
   }
 
-  function extractSemanticMutationSig(txt) {
+  const CONTEXT_ROOM_REF_RE =
+    /\b(?:this\s+room|this\s+space|current\s+room|selected\s+room|the\s+room|here)\b/i;
+
+  function getCurrentSpaceId() {
+    try {
+      const ctx = getContext();
+      return (ctx && ctx.spaceId) || null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function extractSpaceTokensFromId(spaceId) {
+    const raw = String(spaceId || "").trim().toLowerCase();
+    if (!raw) return null;
+    const stripped = raw.replace(/^sp[-_]?/, "").replace(/[^a-z0-9]/g, "");
+    const m = stripped.match(/^([a-z]{1,4})(\d{2,4})$/);
+    return {
+      ctx: `ctx:${raw}`,
+      code: m ? m[1] + m[2] : stripped || null,
+      num: m && m[2].length === 3 ? m[2] : null,
+    };
+  }
+
+  function extractSemanticMutationSig(txt, ctxSpaceId = null) {
     const norm = normalizeSpokenRoomTokens(txt);
     const tags = getMutatingActionTags(norm);
     if (norm.includes("checkin")) tags.add("check_in");
@@ -898,6 +924,7 @@
     if (norm.includes("noshow")) tags.add("ghost_scan");
     const codes = new Set();
     const nums = new Set();
+    const ctxTokens = new Set();
     let m;
     const codeRx = /\b([a-z]{2,4})(\d{2,4})\b/g;
     while ((m = codeRx.exec(norm)) !== null) {
@@ -908,12 +935,34 @@
     while ((m = numRx.exec(norm)) !== null) {
       nums.add(m[1]);
     }
-    return { tags, codes, nums };
+    const hasExplicitTarget = codes.size > 0 || nums.size > 0;
+    const hasContextRef = CONTEXT_ROOM_REF_RE.test(norm);
+    if (!hasExplicitTarget && (hasContextRef || tags.size > 0)) {
+      const tok = extractSpaceTokensFromId(ctxSpaceId);
+      if (tok) {
+        ctxTokens.add(tok.ctx);
+        if (tok.code) codes.add(tok.code);
+        if (tok.num) nums.add(tok.num);
+      } else if (hasContextRef) {
+        ctxTokens.add("ctx:__current__");
+      }
+    }
+    return { tags, codes, nums, ctxTokens, hasExplicitTarget };
   }
 
-  function semanticSignaturesOverlap(textA, textB) {
-    const sigA = extractSemanticMutationSig(textA);
-    const sigB = extractSemanticMutationSig(textB);
+  function hasDisjointContextTarget(bodyA, bodyB, ctxA, ctxB) {
+    if (!ctxA || !ctxB || ctxA === ctxB) return false;
+    const sigA = extractSemanticMutationSig(bodyA, ctxA);
+    const sigB = extractSemanticMutationSig(bodyB, ctxB);
+    if (!sigA.hasExplicitTarget && !sigB.hasExplicitTarget) {
+      return true;
+    }
+    return false;
+  }
+
+  function semanticSignaturesOverlap(textA, textB, ctxA = null, ctxB = null) {
+    const sigA = extractSemanticMutationSig(textA, ctxA);
+    const sigB = extractSemanticMutationSig(textB, ctxB);
     if (sigA.tags.size === 0 || sigB.tags.size === 0) return false;
     const sharedTag = Array.from(sigA.tags).some((t) => sigB.tags.has(t));
     if (!sharedTag) return false;
@@ -922,6 +971,9 @@
     }
     if (sigA.nums.size > 0 && sigB.nums.size > 0) {
       return Array.from(sigA.nums).some((n) => sigB.nums.has(n));
+    }
+    if (sigA.ctxTokens.size > 0 && sigB.ctxTokens.size > 0) {
+      return Array.from(sigA.ctxTokens).some((c) => sigB.ctxTokens.has(c));
     }
     return false;
   }
@@ -974,22 +1026,25 @@
 
   const COMMIT_DEDUPE_WINDOW_MS = 2000;
 
-  function isDuplicateRecentCommit(cleanPhrase, now, hasWakeHint) {
+  function isDuplicateRecentCommit(cleanPhrase, now, hasWakeHint, spaceId = getCurrentSpaceId()) {
     const key = normalizeUtteranceKey(cleanPhrase);
     if (!key || !state.lastCommittedKey || now - state.lastCommittedAt >= COMMIT_DEDUPE_WINDOW_MS) {
       return false;
     }
-    if (key === state.lastCommittedKey) return true;
     const body = stripWakePrefixForKey(key);
     const prevBody = stripWakePrefixForKey(state.lastCommittedKey);
     // Do not let a bare wake-word acknowledgement ("hey omnispace") suppress the follow-up command
     if (!body || !prevBody) return false;
+    if (hasDisjointContextTarget(body, prevBody, spaceId, state.lastCommittedSpaceId)) {
+      return false;
+    }
+    if (key === state.lastCommittedKey) return true;
     if (body === prevBody) return true;
     if (body.length >= 6 && prevBody.startsWith(body)) return true;
     if (prevBody.length >= 6 && body.startsWith(prevBody)) return true;
     if (!hasWakeHint && body.length >= 6 && prevBody.endsWith(body)) return true;
     if (prevBody.length >= 6 && body.endsWith(prevBody)) return true;
-    if (semanticSignaturesOverlap(body, prevBody)) return true;
+    if (semanticSignaturesOverlap(body, prevBody, spaceId, state.lastCommittedSpaceId)) return true;
     return false;
   }
 
@@ -1003,16 +1058,16 @@
     return TOP_NEGATION_RE.test(s) || STANDALONE_NOT_RE.test(s);
   }
 
-  function keysOverlap(a, b) {
+  function keysOverlap(a, b, ctxA = null, ctxB = null) {
     if (!a || !b) return false;
-    if (a === b) return true;
     const bodyA = stripWakePrefixForKey(a);
     const bodyB = stripWakePrefixForKey(b);
     if (!bodyA || !bodyB) return false;
-    if (bodyA === bodyB) return true;
+    if (hasDisjointContextTarget(bodyA, bodyB, ctxA, ctxB)) return false;
+    if (a === b || bodyA === bodyB) return true;
     if (bodyA.length >= 6 && (bodyB.startsWith(bodyA) || bodyB.endsWith(bodyA))) return true;
     if (bodyB.length >= 6 && (bodyA.startsWith(bodyB) || bodyA.endsWith(bodyB))) return true;
-    if (semanticSignaturesOverlap(bodyA, bodyB)) return true;
+    if (semanticSignaturesOverlap(bodyA, bodyB, ctxA, ctxB)) return true;
     return false;
   }
 
@@ -1020,49 +1075,54 @@
     state.recentMutatingInterims = state.recentMutatingInterims.filter(
       (entry) => entry && now - entry.at <= RECENT_MUTATING_WINDOW_MS
     );
-    for (const [k, exp] of Array.from(state.suppressedReplayKeys.entries())) {
-      if (now >= exp) state.suppressedReplayKeys.delete(k);
+    for (const [k, rec] of Array.from(state.suppressedReplayKeys.entries())) {
+      const exp = typeof rec === "number" ? rec : rec && rec.exp;
+      if (!exp || now >= exp) state.suppressedReplayKeys.delete(k);
     }
   }
 
-  function recordMutatingInterim(text, now) {
+  function recordMutatingInterim(text, now, spaceId = getCurrentSpaceId()) {
     const key = normalizeUtteranceKey(text);
     if (!key || !isMutatingText(text)) return;
     pruneReplayState(now);
-    const existing = state.recentMutatingInterims.find((e) => e.key === key);
+    const sid = spaceId || null;
+    const existing = state.recentMutatingInterims.find((e) => e.key === key && (e.spaceId || null) === sid);
     if (existing) {
       existing.at = now;
     } else {
-      state.recentMutatingInterims.push({ key, at: now });
+      state.recentMutatingInterims.push({ key, spaceId: sid, at: now });
     }
   }
 
-  function suppressReplayKey(textOrKey, now, ttlMs = REPLAY_SUPPRESSION_MS) {
+  function suppressReplayKey(textOrKey, now, ttlMs = REPLAY_SUPPRESSION_MS, spaceId = getCurrentSpaceId()) {
     const key = normalizeUtteranceKey(textOrKey);
     if (!key) return;
     pruneReplayState(now);
-    state.suppressedReplayKeys.set(key, now + ttlMs);
+    const sid = spaceId || null;
+    state.suppressedReplayKeys.set(`${key}@@${sid || ""}`, { key, spaceId: sid, exp: now + ttlMs });
   }
 
   function suppressRecentMutatingInterims(now, ttlMs = REPLAY_SUPPRESSION_MS) {
     pruneReplayState(now);
     for (const entry of state.recentMutatingInterims) {
       if (entry && entry.key) {
-        state.suppressedReplayKeys.set(entry.key, now + ttlMs);
+        const sid = entry.spaceId || null;
+        state.suppressedReplayKeys.set(`${entry.key}@@${sid || ""}`, { key: entry.key, spaceId: sid, exp: now + ttlMs });
       }
     }
     state.recentMutatingInterims = [];
   }
 
-  function isSuppressedReplay(cleanPhrase, now) {
+  function isSuppressedReplay(cleanPhrase, now, spaceId = getCurrentSpaceId()) {
     const key = normalizeUtteranceKey(cleanPhrase);
     if (!key) return false;
     pruneReplayState(now);
+    const sid = spaceId || null;
     if (now - state.lastCancelledAt < REPLAY_SUPPRESSION_MS && state.lastCancelledKey) {
-      if (keysOverlap(key, state.lastCancelledKey)) return true;
+      if (keysOverlap(key, state.lastCancelledKey, sid, state.lastCancelledSpaceId)) return true;
     }
-    for (const [supKey, exp] of state.suppressedReplayKeys.entries()) {
-      if (now < exp && keysOverlap(key, supKey)) {
+    for (const rec of state.suppressedReplayKeys.values()) {
+      if (rec && now < rec.exp && keysOverlap(key, rec.key, sid, rec.spaceId)) {
         return true;
       }
     }
@@ -1109,8 +1169,9 @@
     state.pendingMutation = null;
     if (pending && suppress) {
       state.lastCancelledKey = pending.key;
+      state.lastCancelledSpaceId = pending.spaceId || getCurrentSpaceId();
       state.lastCancelledAt = now;
-      suppressReplayKey(pending.phrase, now);
+      suppressReplayKey(pending.phrase, now, REPLAY_SUPPRESSION_MS, pending.spaceId || getCurrentSpaceId());
     }
     return Boolean(pending);
   }
@@ -1119,10 +1180,12 @@
     const cleanPhrase = String(phrase || "").replace(/\s+/g, " ").trim();
     if (!cleanPhrase) return;
     const key = normalizeUtteranceKey(cleanPhrase);
-    if (state.pendingMutation && keysOverlap(key, state.pendingMutation.key)) {
+    const spaceId = getCurrentSpaceId();
+    if (state.pendingMutation && keysOverlap(key, state.pendingMutation.key, spaceId, state.pendingMutation.spaceId)) {
       // Keep the existing pending timer (strictly 1 command) while adopting refined phrasing
       state.pendingMutation.phrase = cleanPhrase;
       state.pendingMutation.alts = Array.isArray(alts) ? alts.slice(0, 6) : state.pendingMutation.alts;
+      state.pendingMutation.spaceId = spaceId;
       if (slotIndex !== undefined) state.pendingMutation.slotIndex = slotIndex;
       return;
     }
@@ -1130,14 +1193,15 @@
       const prevPending = state.pendingMutation;
       // Replace prior pending mutation without stamping lastCancelledAt so the new command is not self-cancelled
       cancelPendingMutation(now, false);
-      if (prevPending && prevPending.phrase && !keysOverlap(key, prevPending.key)) {
-        suppressReplayKey(prevPending.phrase, now);
+      if (prevPending && prevPending.phrase && !keysOverlap(key, prevPending.key, spaceId, prevPending.spaceId)) {
+        suppressReplayKey(prevPending.phrase, now, REPLAY_SUPPRESSION_MS, prevPending.spaceId);
       }
     }
     const entry = {
       phrase: cleanPhrase,
       alts: Array.isArray(alts) ? alts.slice(0, 6) : [],
       key,
+      spaceId,
       inFollowUp: Boolean(inFollowUp),
       scheduledAt: now,
       slotIndex,
@@ -1150,11 +1214,12 @@
       const fireNow = Date.now();
       if (!state.wakeWordActive || state.isPushToTalkActive) return;
       if (state.lastCancelledAt > entry.scheduledAt) return;
-      if (isSuppressedReplay(entry.phrase, fireNow)) return;
-      if (isDuplicateRecentCommit(entry.phrase, entry.scheduledAt, WAKE_HINT_RE.test(entry.phrase))) {
+      if (isSuppressedReplay(entry.phrase, fireNow, entry.spaceId)) return;
+      if (isDuplicateRecentCommit(entry.phrase, entry.scheduledAt, WAKE_HINT_RE.test(entry.phrase), entry.spaceId)) {
         return;
       }
       state.lastCommittedKey = entry.key;
+      state.lastCommittedSpaceId = entry.spaceId;
       // Anchor dedupe timestamp to when the utterance finalized so the 1.1s cancel window never blocks deliberate repeats
       state.lastCommittedAt = entry.scheduledAt;
       if (entry.inFollowUp) {
@@ -1253,7 +1318,7 @@
 
     const finalSlots = new Map();
     const interimSlots = new Map();
-    const pttRetractedKeys = new Set();
+    const pttRetractedKeys = new Map();
     const pttSeenMutatingTexts = [];
     let finalTranscript = "";
     let lastInterim = "";
@@ -1262,11 +1327,12 @@
     let hadCancellation = false;
     let lastHeardText = "";
 
-    function recordPttRetraction(txt) {
+    function recordPttRetraction(txt, spaceId = getCurrentSpaceId()) {
       const s = String(txt || "").trim();
       if (s && isMutatingText(s)) {
         const key = normalizeUtteranceKey(s);
-        if (key) pttRetractedKeys.add(key);
+        const sid = spaceId || null;
+        if (key) pttRetractedKeys.set(`${key}@@${sid || ""}`, { key, spaceId: sid });
       }
     }
 
@@ -1281,11 +1347,12 @@
 
     rec.onresult = (event) => {
       if (hadError || state.recognition !== rec || state.recognitionGen !== myGen) return;
+      const curSpaceId = getCurrentSpaceId();
       if (!event.results || event.results.length === 0) {
-        for (const v of finalSlots.values()) recordPttRetraction(v && v.text);
-        for (const v of interimSlots.values()) recordPttRetraction(v);
-        recordPttRetraction(finalTranscript);
-        recordPttRetraction(lastInterim);
+        for (const v of finalSlots.values()) recordPttRetraction(v && v.text, v && v.spaceId);
+        for (const v of interimSlots.values()) recordPttRetraction(v && v.text, v && v.spaceId);
+        recordPttRetraction(finalTranscript, curSpaceId);
+        recordPttRetraction(lastInterim, curSpaceId);
         finalSlots.clear();
         interimSlots.clear();
         pttSeenMutatingTexts.length = 0;
@@ -1298,13 +1365,15 @@
       const startIdx = typeof event.resultIndex === "number" ? Math.max(0, event.resultIndex) : 0;
       for (const k of Array.from(finalSlots.keys())) {
         if (k >= event.results.length) {
-          recordPttRetraction(finalSlots.get(k) && finalSlots.get(k).text);
+          const oldF = finalSlots.get(k);
+          recordPttRetraction(oldF && oldF.text, oldF && oldF.spaceId);
           finalSlots.delete(k);
         }
       }
       for (const k of Array.from(interimSlots.keys())) {
         if (k >= event.results.length) {
-          recordPttRetraction(interimSlots.get(k));
+          const oldI = interimSlots.get(k);
+          recordPttRetraction(oldI && oldI.text, oldI && oldI.spaceId);
           interimSlots.delete(k);
         }
       }
@@ -1312,20 +1381,24 @@
         const res = event.results[i];
         if (!res) {
           if (i >= startIdx) {
-            recordPttRetraction(finalSlots.get(i) && finalSlots.get(i).text);
-            recordPttRetraction(interimSlots.get(i));
+            const oldF = finalSlots.get(i);
+            const oldI = interimSlots.get(i);
+            recordPttRetraction(oldF && oldF.text, oldF && oldF.spaceId);
+            recordPttRetraction(oldI && oldI.text, oldI && oldI.spaceId);
             finalSlots.delete(i);
             interimSlots.delete(i);
           }
           continue;
         }
         const alts = collectAlternatives(res);
-        const prevSlotText = (finalSlots.get(i) && finalSlots.get(i).text) || interimSlots.get(i) || "";
+        const prevSlotObj = finalSlots.get(i) || interimSlots.get(i) || null;
+        const prevSlotText = (prevSlotObj && prevSlotObj.text) || "";
+        const prevSlotSpaceId = (prevSlotObj && prevSlotObj.spaceId) || curSpaceId;
         if (res.isFinal) {
           interimSlots.delete(i);
           const best = pickBestAlternative(res, false);
-          if (prevSlotText && isMutatingText(prevSlotText) && (!best || !keysOverlap(normalizeUtteranceKey(best), normalizeUtteranceKey(prevSlotText)))) {
-            recordPttRetraction(prevSlotText);
+          if (prevSlotText && isMutatingText(prevSlotText) && (!best || !keysOverlap(normalizeUtteranceKey(best), normalizeUtteranceKey(prevSlotText), curSpaceId, prevSlotSpaceId))) {
+            recordPttRetraction(prevSlotText, prevSlotSpaceId);
           }
           if (best) {
             lastHeardText = best;
@@ -1337,15 +1410,15 @@
             ) {
               hadCancellation = true;
             }
-            finalSlots.set(i, { text: best, alts });
+            finalSlots.set(i, { text: best, alts, spaceId: curSpaceId });
           } else {
             finalSlots.delete(i);
           }
         } else {
           finalSlots.delete(i);
           const topInterim = String((res[0] && res[0].transcript) || "").trim();
-          if (prevSlotText && isMutatingText(prevSlotText) && (!topInterim || !keysOverlap(normalizeUtteranceKey(topInterim), normalizeUtteranceKey(prevSlotText)))) {
-            recordPttRetraction(prevSlotText);
+          if (prevSlotText && isMutatingText(prevSlotText) && (!topInterim || !keysOverlap(normalizeUtteranceKey(topInterim), normalizeUtteranceKey(prevSlotText), curSpaceId, prevSlotSpaceId))) {
+            recordPttRetraction(prevSlotText, prevSlotSpaceId);
           }
           if (topInterim) {
             lastHeardText = topInterim;
@@ -1357,7 +1430,7 @@
             ) {
               hadCancellation = true;
             }
-            interimSlots.set(i, topInterim);
+            interimSlots.set(i, { text: topInterim, spaceId: curSpaceId });
           } else {
             interimSlots.delete(i);
           }
@@ -1378,7 +1451,7 @@
         finalAlternatives = [];
       }
       const orderedInterimKeys = Array.from(interimSlots.keys()).sort((a, b) => a - b);
-      lastInterim = orderedInterimKeys.map((k) => interimSlots.get(k)).join(" ").trim();
+      lastInterim = orderedInterimKeys.map((k) => interimSlots.get(k).text).join(" ").trim();
       setMode("listening", "Listening...", finalTranscript || lastInterim);
     };
 
@@ -1389,11 +1462,13 @@
       state.isPushToTalkActive = false;
       state.wakeFollowUpUntil = 0;
       const now = Date.now();
+      const curSpaceId = getCurrentSpaceId();
       const abortedText = (finalTranscript || lastInterim || lastHeardText).trim();
       if (abortedText) {
         state.lastCancelledKey = normalizeUtteranceKey(abortedText);
+        state.lastCancelledSpaceId = curSpaceId;
         state.lastCancelledAt = now;
-        suppressReplayKey(abortedText, now);
+        suppressReplayKey(abortedText, now, REPLAY_SUPPRESSION_MS, curSpaceId);
       }
       finalSlots.clear();
       interimSlots.clear();
@@ -1412,6 +1487,7 @@
       state.recognition = null;
       state.isPushToTalkActive = false;
       const now = Date.now();
+      const curSpaceId = getCurrentSpaceId();
       const cleanFinal = finalTranscript.trim();
       const cleanInterim = lastInterim.trim();
       const wasSplitFinal = finalSlots.size > 1;
@@ -1425,15 +1501,16 @@
       const isPttRetractedReplay = Boolean(
         cleanFinalKey &&
           isMutatingText(cleanFinal) &&
-          Array.from(pttRetractedKeys).some((rk) => keysOverlap(cleanFinalKey, rk))
+          Array.from(pttRetractedKeys.values()).some((rk) => keysOverlap(cleanFinalKey, rk.key, curSpaceId, rk.spaceId))
       );
       if (hadError || hadCancellation || finalCancelled || interimCancelled) {
         state.wakeFollowUpUntil = 0;
         const cancelSeed = cleanFinal || cleanInterim || lastHeardText;
         if (cancelSeed) {
           state.lastCancelledKey = normalizeUtteranceKey(cancelSeed);
+          state.lastCancelledSpaceId = curSpaceId;
           state.lastCancelledAt = now;
-          suppressReplayKey(cancelSeed, now);
+          suppressReplayKey(cancelSeed, now, REPLAY_SUPPRESSION_MS, curSpaceId);
         }
         if (state.mode === "listening") {
           setMode(state.wakeWordActive ? "wake" : "idle");
@@ -1442,7 +1519,7 @@
         if (wasSplitFinal || hasTrailingInterim) {
           const allSlotKeys = Array.from(new Set([...finalSlots.keys(), ...interimSlots.keys()])).sort((a, b) => a - b);
           const combinedPtt = allSlotKeys
-            .map((k) => (finalSlots.has(k) ? finalSlots.get(k).text : interimSlots.get(k)))
+            .map((k) => (finalSlots.has(k) ? finalSlots.get(k).text : (interimSlots.get(k) && interimSlots.get(k).text)))
             .filter(Boolean)
             .join(" ")
             .trim();
@@ -1451,9 +1528,10 @@
             !isMutatingText(cleanFinal) &&
             !isMutatingText(cleanInterim) &&
             isSharedReadOnlyInterim(combinedPtt) &&
-            !isDuplicateRecentCommit(combinedPtt, now, WAKE_HINT_RE.test(combinedPtt))
+            !isDuplicateRecentCommit(combinedPtt, now, WAKE_HINT_RE.test(combinedPtt), curSpaceId)
           ) {
             state.lastCommittedKey = normalizeUtteranceKey(combinedPtt);
+            state.lastCommittedSpaceId = curSpaceId;
             state.lastCommittedAt = now;
             executeVoiceCommand(
               combinedPtt,
@@ -1468,7 +1546,7 @@
           isCombinedNavMutationSmuggling(cleanFinal, finalAlternatives) ||
           isRevisedOrMultiActionMutation(cleanFinal, finalAlternatives)
         ) {
-          suppressReplayKey(cleanFinal, now);
+          suppressReplayKey(cleanFinal, now, REPLAY_SUPPRESSION_MS, curSpaceId);
           if (state.mode === "listening") {
             setMode(state.wakeWordActive ? "wake" : "idle");
           }
@@ -1476,21 +1554,23 @@
           if (state.mode === "listening") {
             setMode(state.wakeWordActive ? "wake" : "idle");
           }
-        } else if (isDuplicateRecentCommit(cleanFinal, now, WAKE_HINT_RE.test(cleanFinal))) {
+        } else if (isDuplicateRecentCommit(cleanFinal, now, WAKE_HINT_RE.test(cleanFinal), curSpaceId)) {
           if (state.mode === "listening") {
             setMode(state.wakeWordActive ? "wake" : "idle");
           }
         } else {
           state.lastCommittedKey = normalizeUtteranceKey(cleanFinal);
+          state.lastCommittedSpaceId = curSpaceId;
           state.lastCommittedAt = now;
           executeVoiceCommand(cleanFinal, false, finalAlternatives, { allowMutations: true });
         }
       } else if (
         cleanInterim &&
         isSharedReadOnlyInterim(cleanInterim) &&
-        !isDuplicateRecentCommit(cleanInterim, now, WAKE_HINT_RE.test(cleanInterim))
+        !isDuplicateRecentCommit(cleanInterim, now, WAKE_HINT_RE.test(cleanInterim), curSpaceId)
       ) {
         state.lastCommittedKey = normalizeUtteranceKey(cleanInterim);
+        state.lastCommittedSpaceId = curSpaceId;
         state.lastCommittedAt = now;
         executeVoiceCommand(cleanInterim, false, [], { allowMutations: false });
       } else if (state.mode === "listening") {
@@ -1681,6 +1761,7 @@
       const cleanPhrase = String(phrase || "").replace(/\s+/g, " ").trim();
       if (!cleanPhrase) return;
       const now = Date.now();
+      const curSpaceId = getCurrentSpaceId();
       const key = normalizeUtteranceKey(cleanPhrase);
 
       // Never submit cancelled utterances; close any active wake follow-up session and suppress late isFinal replays
@@ -1692,6 +1773,7 @@
           state.followUpTimer = null;
         }
         state.lastCancelledKey = key;
+        state.lastCancelledSpaceId = curSpaceId;
         state.lastCancelledAt = now;
         suppressRecentMutatingInterims(now);
         if (state.mode === "listening") {
@@ -1699,7 +1781,7 @@
         }
         return;
       }
-      if (isSuppressedReplay(cleanPhrase, now)) {
+      if (isSuppressedReplay(cleanPhrase, now, curSpaceId)) {
         return;
       }
       if (
@@ -1707,7 +1789,7 @@
         isRevisedOrMultiActionMutation(cleanPhrase, alts)
       ) {
         cancelPendingMutation(now, true);
-        suppressReplayKey(cleanPhrase, now);
+        suppressReplayKey(cleanPhrase, now, REPLAY_SUPPRESSION_MS, curSpaceId);
         return;
       }
 
@@ -1717,7 +1799,7 @@
       }
 
       // Deduplicate when Chrome emits isFinal (whole, split, or punctuation/restart replay) right after a recent commit
-      if (isDuplicateRecentCommit(cleanPhrase, now, matchesWakeHint(cleanPhrase))) {
+      if (isDuplicateRecentCommit(cleanPhrase, now, matchesWakeHint(cleanPhrase), curSpaceId)) {
         return;
       }
 
@@ -1732,6 +1814,7 @@
         return;
       }
       state.lastCommittedKey = key;
+      state.lastCommittedSpaceId = curSpaceId;
       state.lastCommittedAt = now;
       if (inFollowUp) {
         state.wakeFollowUpUntil = 0;
@@ -1744,6 +1827,7 @@
     function flushPendingInterim(isFromEnd) {
       clearInterimTimer();
       const now = Date.now();
+      const curSpaceId = getCurrentSpaceId();
       const combined = buildPendingCombined(now);
       const hadOnlySplitFinal = Boolean(splitWakePrefix) && interimSlots.size === 0;
       splitWakePrefix = null;
@@ -1753,6 +1837,7 @@
       if (isCancelledPhrase(combined.phrase, combined.alts)) {
         state.wakeFollowUpUntil = 0;
         state.lastCancelledKey = normalizeUtteranceKey(combined.phrase);
+        state.lastCancelledSpaceId = curSpaceId;
         state.lastCancelledAt = now;
         if (state.mode === "listening") {
           setMode(state.wakeWordActive ? "wake" : "idle");
@@ -1851,12 +1936,14 @@
           clearTimeout(state.followUpTimer);
           state.followUpTimer = null;
         }
+        const curSpaceId = getCurrentSpaceId();
         const prevCombined = buildPendingCombined(now);
         const cancelSeed = firstNonCancelledPhrase || prevCombined.phrase || firstCancelledPhrase;
         state.lastCancelledKey = normalizeUtteranceKey(cancelSeed);
+        state.lastCancelledSpaceId = curSpaceId;
         state.lastCancelledAt = now;
-        if (firstNonCancelledPhrase) suppressReplayKey(firstNonCancelledPhrase, now);
-        if (prevCombined.phrase) suppressReplayKey(prevCombined.phrase, now);
+        if (firstNonCancelledPhrase) suppressReplayKey(firstNonCancelledPhrase, now, REPLAY_SUPPRESSION_MS, curSpaceId);
+        if (prevCombined.phrase) suppressReplayKey(prevCombined.phrase, now, REPLAY_SUPPRESSION_MS, curSpaceId);
         suppressBufferedMutatingSlots(now);
         suppressRecentMutatingInterims(now);
         clearBufferedUtterance();
@@ -1866,12 +1953,13 @@
         return;
       }
 
+      const curSpaceId = getCurrentSpaceId();
       for (let pos = 0; pos < entries.length; pos++) {
         const { idx: i, res, alts, bestPhrase } = entries[pos];
         if (!bestPhrase) {
           const oldSlot = interimSlots.get(i);
           if (oldSlot && isMutatingPhrase(oldSlot.phrase, oldSlot.alts)) {
-            suppressReplayKey(oldSlot.phrase, now);
+            suppressReplayKey(oldSlot.phrase, now, REPLAY_SUPPRESSION_MS, curSpaceId);
           }
           interimSlots.delete(i);
           if (
@@ -1888,7 +1976,7 @@
         const segHasWake = hasAnyWakeHint(bestPhrase, alts);
         const segIsMutating = isMutatingPhrase(bestPhrase, alts);
         // If a non-wake trailing fragment (e.g. "or LH-204") arrives while a hands-free write is in its grace window, cancel the pending write
-        if (state.pendingMutation && !segHasWake && !keysOverlap(normalizeUtteranceKey(bestPhrase), state.pendingMutation.key)) {
+        if (state.pendingMutation && !segHasWake && !keysOverlap(normalizeUtteranceKey(bestPhrase), state.pendingMutation.key, curSpaceId, state.pendingMutation.spaceId)) {
           cancelPendingMutation(now, true);
           state.wakeFollowUpUntil = 0;
           if (state.followUpTimer) {
@@ -1903,12 +1991,12 @@
           if (replacedSlot && isMutatingPhrase(replacedSlot.phrase, replacedSlot.alts)) {
             const prevKey = normalizeUtteranceKey(replacedSlot.phrase);
             const newKey = normalizeUtteranceKey(bestPhrase);
-            if (!keysOverlap(newKey, prevKey)) {
-              suppressReplayKey(replacedSlot.phrase, now);
+            if (!keysOverlap(newKey, prevKey, curSpaceId, curSpaceId)) {
+              suppressReplayKey(replacedSlot.phrase, now, REPLAY_SUPPRESSION_MS, curSpaceId);
             }
             if (isMutatingTargetRevision(replacedSlot.phrase, bestPhrase)) {
               wasMutatingTargetRevision = true;
-              suppressReplayKey(bestPhrase, now);
+              suppressReplayKey(bestPhrase, now, REPLAY_SUPPRESSION_MS, curSpaceId);
             }
           }
           interimSlots.delete(i);
@@ -1924,7 +2012,7 @@
             .slice(pos + 1)
             .some((next) => next.bestPhrase && !hasAnyWakeHint(next.bestPhrase, next.alts));
           if (segIsMutating && hasTrailingSameEventFragment) {
-            suppressReplayKey(bestPhrase, now);
+            suppressReplayKey(bestPhrase, now, REPLAY_SUPPRESSION_MS, curSpaceId);
             suppressBufferedMutatingSlots(now);
             clearBufferedUtterance();
             continue;
@@ -1978,12 +2066,12 @@
           const curInterimKey = normalizeUtteranceKey(bestPhrase);
           pruneReplayState(now);
           for (const prevMut of state.recentMutatingInterims) {
-            if (prevMut && prevMut.key && curInterimKey && !keysOverlap(curInterimKey, prevMut.key)) {
-              suppressReplayKey(prevMut.key, now);
+            if (prevMut && prevMut.key && curInterimKey && !keysOverlap(curInterimKey, prevMut.key, curSpaceId, prevMut.spaceId)) {
+              suppressReplayKey(prevMut.key, now, REPLAY_SUPPRESSION_MS, prevMut.spaceId);
             }
           }
           if (segIsMutating) {
-            recordMutatingInterim(bestPhrase, now);
+            recordMutatingInterim(bestPhrase, now, curSpaceId);
           }
           // If a non-wake mutating fragment arrives after a prior wake prefix/slot, invalidate the buffer so they never combine
           if (!segHasWake && segIsMutating && (splitWakePrefix || interimSlots.size > 0)) {
@@ -2052,9 +2140,11 @@
           .filter(Boolean)
           .join(" ");
       if (abortedText) {
+        const curSpaceId = getCurrentSpaceId();
         state.lastCancelledKey = normalizeUtteranceKey(abortedText);
+        state.lastCancelledSpaceId = curSpaceId;
         state.lastCancelledAt = now;
-        suppressReplayKey(abortedText, now);
+        suppressReplayKey(abortedText, now, REPLAY_SUPPRESSION_MS, curSpaceId);
       }
       suppressBufferedMutatingSlots(now);
       suppressRecentMutatingInterims(now);
