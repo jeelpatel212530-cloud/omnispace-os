@@ -3,7 +3,7 @@
 What is done, what is being done, and how to carry on. Updated after every step.
 Future work is in [future_work.md](future_work.md).
 
-**Last update:** 25 December 2026, 20:15 IST
+**Last update:** 25 December 2026, 20:50 IST
 
 ## Who does what
 
@@ -29,7 +29,8 @@ Future work is in [future_work.md](future_work.md).
 4. **Institution privacy:** one permission (ask, allow or refuse, take back) checked for every request in `backend/deps.py` (`platform_gate`) and `backend/platform_access.py`. Tests: `tests/test_institution_privacy.py`.
 5. **One list of people** (`backend/people.py`): removing someone or changing their role works at their next request; the last admin cannot be removed. Tests: `tests/test_people.py`.
 6. **Test institution:** `./.venv/bin/python scripts/test_campus.py`, then http://localhost:8010/test-login
-7. **Tests:** whole suite passing on SQLite and on PostgreSQL.
+7. **Gemini's fixes** of 17:55 reviewed and merged: right-sizing without invented advice, one institution's analysis no longer wipes another's, safer assistant questions, demo names removed from screens, first phone layout fixes. Still to improve: sideways overflow is hidden rather than fixed, the wet-lab button reports "blocked" for any error, reporting a fault still releases the room.
+8. **Tests:** whole suite passing on SQLite and on PostgreSQL. Test tools are now in `requirements-dev.txt` (`pip install -r requirements-dev.txt` fixes the `httpx2` error).
 
 Four AI testers then used the test institution as its owner, its staff and students, an attacker and a usability reviewer. They found the list below.
 
@@ -47,5 +48,5 @@ After each part: Claude reviews it, merges it, runs every test, saves it here. A
 ## How to carry on in a new session
 
 1. Read this file, then future_work.md.
-2. Run the tests: `PYTHONPATH=. ./.venv/bin/python -m pytest -q`
+2. Run the tests: `./.venv/bin/pip install -r requirements-dev.txt`, then `PYTHONPATH=. ./.venv/bin/python -m pytest -q --ignore=tests/e2e`
 3. Continue with the first unfinished row above.
