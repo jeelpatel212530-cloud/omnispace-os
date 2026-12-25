@@ -30,11 +30,11 @@ def main() -> int:
     load_local_dotenv()
     os.environ.setdefault("BACKUP_KEY", secrets.token_hex(32))  # this backup is thrown away again
     with tempfile.TemporaryDirectory(prefix="omnispace-restore-drill-") as folder:
-        source = PersistenceManager()
-        if not source.load_store(OmniSpaceStore()):
-            source = PersistenceManager(database_url="", sqlite_path=f"{folder}/sample.db")
-            source.save_store(OmniSpaceStore())
-        document = backup.make(source)
+        document = backup.make(PersistenceManager())
+        if not document["record_count"]:
+            sample = PersistenceManager(database_url="", sqlite_path=f"{folder}/sample.db")
+            sample.save_store(OmniSpaceStore())
+            document = backup.make(sample)
         target = PersistenceManager(database_url="", sqlite_path=f"{folder}/restored.db")
         print(json.dumps({"status": "PASSED", **backup.restore(target, document)}, indent=2))
     return 0

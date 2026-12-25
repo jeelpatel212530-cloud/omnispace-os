@@ -106,11 +106,11 @@ class Work:
                 self.session.lock(tenant)
         self.held.update(institutions)
 
-    def finish(self, refused: bool = False, can_run_again: bool = False) -> None:
+    def finish(self, refused: bool = False, strict: bool = False) -> None:
         """
         Save what changed. Raises ChangedMeanwhile, with nothing saved, if an institution whose turn we did
-        not hold from the start changed under us: any of its records if this can be run again, otherwise
-        only the ones we would overwrite.
+        not hold from the start changed under us: any of its records if `strict` (what we read may be
+        outdated, such as a room being free), otherwise only the ones we would overwrite.
         """
         try:
             changes = self.view.changes(refused)
@@ -120,7 +120,7 @@ class Work:
                 unchecked = set(changes.rows) - self.held
                 self._take(changes.institutions())
                 with plain_errors():
-                    self._check(changes, unchecked, can_run_again)
+                    self._check(changes, unchecked, strict)
                     self.persistence.write(self.session, changes)
             self._close(commit=True)
         except BaseException:
@@ -128,11 +128,12 @@ class Work:
             raise
         self.view = None
         if changes:
-            self.persistence.refresh(self.store)
+            with contextlib.suppress(DatabaseUnavailableError):  # it is saved; the next request reads it
+                self.persistence.refresh(self.store)
         for task in self.afterwards if not refused else ():
             self.persistence.later.submit(self.persistence.do_later, self.store, task)
 
-    def _check(self, changes: Changes, institutions: Set[str], any_record: bool) -> None:
+    def _check(self, changes: Changes, institutions: Set[str], strict: bool) -> None:
         overtaken = set()
         for tenant in sorted(institutions):
             self.session.name_institution(tenant)
@@ -141,7 +142,7 @@ class Work:
                 (tenant, self.seen.get(tenant, 0)),
             ).fetchall()
             mine = {(collection, record_id) for collection, record_id, _ in changes.rows[tenant]}
-            if newer and (any_record or mine & {tuple(row) for row in newer}):
+            if newer and (strict or mine & {tuple(row) for row in newer}):
                 overtaken.add(tenant)
         if overtaken:
             raise ChangedMeanwhile(overtaken)
@@ -212,13 +213,7 @@ class PersistenceManager:
             if session is None and copy.began > asked:
                 return  # another refresh began after we asked, and has already finished
             began = time.monotonic()
-            try:
-                events = self._read_changes(store, copy, session)
-            except DatabaseUnavailableError:
-                if session is not None:
-                    raise
-                self.database.replace_dead_connections()  # a sleeping cloud database drops them
-                events = self._read_changes(store, copy, None)
+            events = self._read_changes(store, copy, session)
             copy.began = began
         for event in events:
             store.tell_listeners(event)

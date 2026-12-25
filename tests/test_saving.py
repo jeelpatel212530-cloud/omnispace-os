@@ -142,7 +142,7 @@ def test_work_without_the_turn_notices_it_was_overtaken(db, store) -> None:
     with db.change(store, HOME):
         store.schedules["ev-cs301"]["attendee_count"] = 1
     with pytest.raises(ChangedMeanwhile):
-        slow.finish(can_run_again=True)
+        slow.finish(strict=True)
     assert loaded(db).spaces["sp-lh204"]["name"] != "From slow work"
 
 
@@ -151,7 +151,7 @@ def test_work_that_only_adds_to_a_log_is_never_in_the_way(db, store) -> None:
     slow.view["copilot_audit"].insert(0, {"tenant_id": HOME, "prompt": "Which rooms are free?"})
     with db.change(store, HOME):
         store.schedules["ev-cs301"]["attendee_count"] = 1
-    slow.finish(can_run_again=True)
+    slow.finish(strict=True)
     assert loaded(db).copilot_audit[0]["prompt"] == "Which rooms are free?"
 
 
@@ -279,6 +279,31 @@ class TestRequests(unittest.TestCase):
         self.assertEqual(runs, [120, 7])
         after = loaded(self.db).schedules["ev-cs301"]
         self.assertEqual((after["status"], after["attendee_count"]), ("RELEASED", 7))
+
+    def test_a_change_is_not_refused_because_of_what_it_fills_in_elsewhere(self) -> None:
+        """Any request may set up what a new institution still lacks. Two doing so at once is nobody's fault."""
+        if self.db.backend == "sqlite":
+            self.skipTest("a SQLite file lets in one change at a time")
+        runs = []
+        create = main_mod.org_workspace_engine.create_task
+
+        def create_task(*args, **kwargs) -> dict:
+            runs.append(1)
+            if len(runs) == 1:
+                someone = threading.Thread(target=self._someone_else_sets_up_the_other_institution)
+                someone.start()
+                someone.join()
+            self.store.org_profiles[OTHER] = {"encrypted": False}
+            return create(*args, **kwargs)
+
+        with patch.object(main_mod.org_workspace_engine, "create_task", create_task):
+            res = self.client.post(f"/api/v1/org-workspace/{HOME}/tasks", json={"tenant_id": HOME, "role": "CENTRAL_ADMIN", "title": "T"})
+        self.assertEqual((res.status_code, len(runs)), (200, 2), res.text)
+
+    def _someone_else_sets_up_the_other_institution(self) -> None:
+        other_worker = loaded(self.db)
+        with self.db.change(other_worker, OTHER):
+            other_worker.org_profiles[OTHER] = {"encrypted": False, "by": "someone else"}
 
     def _someone_else_changes_a_class(self) -> None:
         other_worker = loaded(self.db)

@@ -379,6 +379,18 @@ def test_a_change_that_cannot_be_saved_is_an_error_and_never_appears(url, site) 
         assert "Saved 2" in described and "Never saved" not in described
 
 
+def test_the_first_request_after_the_database_slept_works(url, monkeypatch) -> None:
+    db = PersistenceManager(database_url=url)
+    db.save_store(OmniSpaceStore())
+    with on_server() as conn:
+        conn.execute("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = %s", (url.rpartition("/")[2],))
+    monkeypatch.setattr("backend.database.IDLE_SECONDS", 0)
+    store = OmniSpaceStore()
+    assert db.load_store(store)
+    with db.change(store, HOME):
+        store.spaces["sp-lh204"]["name"] = "Awake"
+
+
 # ------------------------------------------------------------------
 # Backup
 # ------------------------------------------------------------------

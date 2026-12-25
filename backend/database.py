@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 import sqlite3
+import time
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Dict, Iterable, Iterator, Sequence
@@ -20,6 +21,7 @@ from psycopg_pool import ConnectionPool, PoolTimeout
 SCHEMA = Path(__file__).resolve().parent.parent / "db" / "schema.sql"
 POSTGRES_ONLY = "-- PostgreSQL only from here --"
 LOCK_WAIT_SECONDS = 20
+IDLE_SECONDS = 60
 
 
 class DatabaseUnavailableError(RuntimeError):
@@ -77,6 +79,7 @@ class Postgres:
     name = "neon_postgresql"
 
     def __init__(self, url: str, min_size: int, max_size: int, timeout: float) -> None:
+        self.last_used = time.monotonic()
         self.pool = ConnectionPool(url, min_size=min_size, max_size=max_size, timeout=timeout, open=False)
         with plain_errors():
             try:
@@ -86,6 +89,9 @@ class Postgres:
                 raise
 
     def open(self, change: bool = False) -> Session:
+        if time.monotonic() - self.last_used > IDLE_SECONDS:
+            self.pool.check()  # a cloud database that fell asleep has dropped the open connections
+        self.last_used = time.monotonic()
         return Session(self.pool.getconn(), True)
 
     def close(self, session: Session, commit: bool) -> None:
@@ -96,9 +102,6 @@ class Postgres:
                 session.raw.rollback()
         finally:
             self.pool.putconn(session.raw)
-
-    def replace_dead_connections(self) -> None:
-        self.pool.check()
 
     def create_tables(self) -> None:
         """Run db/schema.sql, unless this exact version of it was run before. The version is kept as a comment."""
@@ -140,9 +143,6 @@ class SQLite:
                 session.raw.execute("COMMIT" if commit else "ROLLBACK")
         finally:
             session.raw.close()
-
-    def replace_dead_connections(self) -> None:
-        pass
 
     def create_tables(self) -> None:
         sql = SCHEMA.read_text(encoding="utf-8").split(POSTGRES_ONLY)[0]

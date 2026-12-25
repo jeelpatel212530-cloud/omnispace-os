@@ -551,6 +551,13 @@ class TestStep3SchedulerGPUAndAirGappedDocker(unittest.TestCase):
             if internal_svc in services:
                 self.assertNotIn("ports", services[internal_svc], f"{internal_svc} must not expose host ports")
 
+        web, jobs = services["omnispace"]["environment"], services["omnispace-scheduler"]["environment"]
+        self.assertEqual((web["ENABLE_EMBEDDED_SCHEDULER"], jobs["ENABLE_EMBEDDED_SCHEDULER"]), ("false", "true"))
+        self.assertIn("BACKUP_DIR", jobs)
+        for env in (web, jobs):
+            self.assertIn("//${OMNISPACE_DB_USER:-omnispace_app}:", env["DATABASE_URL"], "the app must not sign in as the superuser")
+        self.assertNotIn("omnispace_app", services["postgres"]["environment"]["POSTGRES_USER"])
+
         dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
         self.assertIn("USER ", dockerfile)
         self.assertIn("omnispace_license_pub.pem", dockerfile)

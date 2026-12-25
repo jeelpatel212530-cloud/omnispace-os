@@ -81,7 +81,7 @@ from backend.deps import (
 )
 from backend.auth import SESSION_COOKIE_NAME, verify_jwt
 from backend.logging_utils import log_event
-from backend.layout import current_work
+from backend.layout import PLATFORM, current_work
 from backend.persistence import ChangedMeanwhile, DatabaseUnavailableError, Work
 from backend.platform_access import PLATFORM_ROLES
 from backend.routers import (
@@ -248,21 +248,22 @@ class SaveChanges:
             await self.app(scope, receive, send)
             return
         reading = scope["method"] in ("GET", "HEAD", "OPTIONS")
-        # Google accepts a sign-in code once, so this read cannot be run again.
-        can_run_again = bool(SLOW_PATHS.match(path)) or (reading and not path.endswith("/auth/callback"))
+        signing_in = path.endswith("/auth/callback")  # Google accepts its code once, so this cannot run twice
         request = Request(scope, receive)
         body = b"" if reading else await request.body()
-        hold = [] if reading or can_run_again else self._institution(request, body)
+        free = reading or bool(SLOW_PATHS.match(path))  # runs without waiting for a turn
+        hold = [] if free else self._institution(request, body)
         try:
             if path.startswith("/api/v1/stream"):
                 await self._stream(scope, receive, send)
                 return
             try:
-                answer = await self._run(scope, receive, body, hold, reading, can_run_again)
+                answer = await self._run(scope, receive, body, hold, reading and not signing_in, strict=free and not signing_in)
             except ChangedMeanwhile as exc:
-                if not can_run_again:
+                if signing_in:
                     raise
-                answer = await self._run(scope, receive, body, exc.institutions, False, False)
+                # Nothing was saved or sent, so do it again, this time with every turn it needs.
+                answer = await self._run(scope, receive, body, sorted({*hold, *exc.institutions}), reading=False, strict=False)
         except ChangedMeanwhile as exc:
             answer = self._error(409, str(exc))
         except DatabaseUnavailableError as exc:
@@ -271,7 +272,7 @@ class SaveChanges:
             await send(message)
 
     async def _run(
-        self, scope: Dict[str, Any], receive: Any, body: bytes, hold: List[str], reading: bool, can_run_again: bool
+        self, scope: Dict[str, Any], receive: Any, body: bytes, hold: List[str], reading: bool, strict: bool
     ) -> List[Dict[str, Any]]:
         """Run the request on its own copy, save, and return the answer to send."""
         answer: List[Dict[str, Any]] = []
@@ -292,7 +293,7 @@ class SaveChanges:
             await self.app(dict(scope), replay, keep)
             status = answer[0]["status"]
             if status < 500:
-                save = partial(work.finish, refused=status >= 400, can_run_again=can_run_again)
+                save = partial(work.finish, refused=status >= 400, strict=strict)
                 if hold:
                     await run_in_threadpool(save)
                 elif await run_in_threadpool(work.view.changes, status >= 400):
@@ -323,16 +324,16 @@ class SaveChanges:
     def _institution(request: Request, body: bytes) -> List[str]:
         """
         Whose turn to wait for. If this is wrong the change is still safe: the check when saving finds
-        out if something was overtaken, and the person is asked to try again.
+        out if something was overtaken, and the request runs again.
         """
         claims = _signed_in(request)
         if claims and claims.get("role") not in PLATFORM_ROLES:
-            return [claims["tenant_id"]] if claims.get("tenant_id") in store.organizations else []
+            return [claims["tenant_id"]] if claims.get("tenant_id") in store.organizations else [PLATFORM]
         named = [*request.url.path.split("/"), request.query_params.get("tenant_id")]
         if body[:1] == b"{":
             with contextlib.suppress(ValueError):
                 named.append(json.loads(body).get("tenant_id"))
-        return [name for name in named if isinstance(name, str) and name in store.organizations][:1]
+        return [name for name in named if isinstance(name, str) and name in store.organizations][:1] or [PLATFORM]
 
     @staticmethod
     def _error(status: int, detail: str) -> List[Dict[str, Any]]:
