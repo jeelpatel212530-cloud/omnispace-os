@@ -3,8 +3,11 @@
 import copy
 import gzip
 import json
+import threading
+import time
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 from fastapi.testclient import TestClient
@@ -228,7 +231,8 @@ class TestRequests(unittest.TestCase):
 
     def test_a_read_leaves_the_shared_data_as_it_is_in_the_database(self) -> None:
         """A read that changes a big collection in place would be seen by this worker only. None may."""
-        self.client.post(f"/api/v1/gatepasses/{HOME}", json={"tenant_id": HOME, "role": "CENTRAL_ADMIN", "visitor_label": "V"})
+        with self.db.change(self.store, HOME):
+            main_mod.gatepass_engine.create_gatepass(HOME, "CENTRAL_ADMIN", "V", valid_until_iso="2026-01-01T00:00:00Z", auto_approve=True)
         asked = 0
         for method, path in api_routes():
             if method != "GET" or "stream" in path:
@@ -238,6 +242,71 @@ class TestRequests(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertEqual(parts_that_differ(self.store.shared_data, loaded(self.db).shared_data), [])
         self.assertGreater(asked, 40)
+
+    def test_the_platform_teams_reads_are_counted_and_saved(self) -> None:
+        from backend.auth import create_jwt
+
+        am = main_mod.auth_manager
+        saved = am.require_auth, am.master_owner_email
+        am.require_auth, am.master_owner_email = True, "owner@example.com"
+        self.addCleanup(lambda: (setattr(am, "require_auth", saved[0]), setattr(am, "master_owner_email", saved[1])))
+        for email, role in (("owner@example.com", "MASTER_OWNER"), ("asha@horizon.edu", "CENTRAL_ADMIN")):
+            self.db.upsert_user({"email": email, "sub": email, "name": email, "tenant_id": HOME, "role": role, "last_login_at": iso_now()})
+        with self.db.change(self.store, HOME):
+            main_mod.platform_access.allow(HOME, "asha@horizon.edu", "OWNER", hours=1, can_change=False)
+        token = create_jwt({"email": "owner@example.com", "role": "MASTER_OWNER", "tenant_id": HOME}, am.jwt_secret)
+        for _ in range(3):
+            res = self.client.get("/api/v1/state", params={"tenant_id": HOME}, headers={"Authorization": f"Bearer {token}"})
+            self.assertEqual(res.status_code, 200, res.text)
+        uses = [(e["who"], e["times"]) for e in loaded(self.db).platform_access_log if e["event"] == "USED"]
+        self.assertEqual(uses, [("owner@example.com", 3)])
+
+    def test_a_slow_answer_runs_again_with_the_turn_if_it_was_overtaken(self) -> None:
+        runs = []
+
+        def chat(tenant_id: str, _role: str, _prompt: str) -> dict:
+            runs.append(self.store.schedules["ev-cs301"]["attendee_count"])
+            if len(runs) == 1:  # while the AI is thinking, somebody else changes the timetable
+                someone = threading.Thread(target=self._someone_else_changes_a_class)
+                someone.start()
+                someone.join()
+            self.store.schedules["ev-cs301"]["status"] = "RELEASED"
+            return {"response": "Released."}
+
+        with patch.object(main_mod.copilot_agent, "chat", chat):
+            res = self.client.post("/api/v1/copilot/chat", json={"tenant_id": HOME, "role": "CENTRAL_ADMIN", "prompt": "Release LH-204"})
+        self.assertEqual(res.status_code, 200, res.text)
+        self.assertEqual(runs, [120, 7])
+        after = loaded(self.db).schedules["ev-cs301"]
+        self.assertEqual((after["status"], after["attendee_count"]), ("RELEASED", 7))
+
+    def _someone_else_changes_a_class(self) -> None:
+        other_worker = loaded(self.db)
+        with self.db.change(other_worker, HOME):
+            other_worker.schedules["ev-cs301"]["attendee_count"] = 7
+
+    def test_a_message_is_sent_after_saving_and_nobody_waits_for_it(self) -> None:
+        sending, release = threading.Event(), threading.Event()
+
+        def slow_webhook(_config: dict, _envelope: dict) -> dict:
+            sending.set()
+            release.wait(10)
+            return {"channel": "webhook", "status": "DELIVERED"}
+
+        with self.db.change(self.store, HOME):
+            self.store.notification_configs[HOME] = {
+                "enabled": True, "enabled_events": ["GATEPASS_REQUESTED"], "webhook": {"enabled": True, "url": "https://example.org"},
+                "email": {}, "whatsapp": {}}
+        body = {"tenant_id": HOME, "role": "CENTRAL_ADMIN", "visitor_label": "V"}
+        with patch.object(main_mod.notification_dispatcher, "_send_webhook", slow_webhook):
+            for _ in range(2):  # the second would wait if the first still held the institution's turn
+                self.assertEqual(self.client.post(f"/api/v1/gatepasses/{HOME}", json=body).status_code, 200)
+            self.assertTrue(sending.wait(5))
+            release.set()
+            deadline = time.time() + 5
+            while len(loaded(self.db).notification_dispatch_log) < 2 and time.time() < deadline:
+                time.sleep(0.05)
+        self.assertEqual(len(loaded(self.db).notification_dispatch_log), 2)
 
     def test_live_screens_hear_of_a_change_only_after_it_is_saved(self) -> None:
         heard = []

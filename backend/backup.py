@@ -97,7 +97,7 @@ def read_all(db: Session, institution: Optional[str] = None) -> Dict[str, Any]:
         if institution and "tenant_id" not in columns:
             continue
         where, params = ("WHERE tenant_id = ?", (institution,)) if institution else ("", ())
-        rows = db.execute(f"SELECT {', '.join(columns)} FROM {table} {where}", params).fetchall()  # noqa: S608
+        rows = db.execute(f"SELECT {', '.join(columns)} FROM {table} {where}", params).fetchall()  # noqa: S608  # nosec B608 - names from TABLES
         content["tables"][table] = sorted(
             ([_plain(db, column, value) for column, value in zip(columns, row, strict=True)] for row in rows),
             key=lambda row: json.dumps(row, sort_keys=True),
@@ -228,12 +228,12 @@ def _only(content: Dict[str, Any], institution: str) -> Dict[str, Any]:
 def _restore_table(db: Session, table: str, rows: List[List[Any]], institution: Optional[str]) -> None:
     columns = TABLES[table]
     where, params = ("WHERE tenant_id = ?", (institution,)) if institution else ("", ())
-    db.execute(f"DELETE FROM {table} {where}", params)  # noqa: S608
+    db.execute(f"DELETE FROM {table} {where}", params)  # noqa: S608  # nosec B608 - names from TABLES
     if table == "omnispace_users" and institution:
         elsewhere = {row[0] for row in db.execute("SELECT email FROM omnispace_users").fetchall()} & {row[0] for row in rows}
         if elsewhere:
             raise BackupError(f"These people now belong to another institution, so nothing was changed: {', '.join(sorted(elsewhere))}.")
     db.many(
-        f"INSERT INTO {table} ({', '.join(columns)}) VALUES ({', '.join('?' * len(columns))})",  # noqa: S608
+        f"INSERT INTO {table} ({', '.join(columns)}) VALUES ({', '.join('?' * len(columns))})",  # noqa: S608  # nosec B608 - names from TABLES
         [[json.dumps(v) if column == "response_json" else v for column, v in zip(columns, row, strict=True)] for row in rows],
     )

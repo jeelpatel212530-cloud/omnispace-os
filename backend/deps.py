@@ -188,22 +188,22 @@ def _run_sla_job() -> Dict[str, Any]:
 
 
 def notify_ghost_rooms(tenant_id: str, ghosts: list) -> None:
-    """Tell the organisation about rooms that look empty, once per class."""
-    fresh = [g for g in ghosts if (tenant_id, g.get("event_id")) not in _notified_ghosts]
+    """Tell the organisation about rooms that look empty, once per class, whichever worker finds them."""
+    told = {
+        event_id for sent in store.notification_dispatch_log if sent["tenant_id"] == tenant_id
+        for event_id in sent["data"].get("event_ids", [])
+    }
+    fresh = [g for g in ghosts if g.get("event_id") not in told]
     if not fresh:
         return
-    _notified_ghosts.update((tenant_id, g.get("event_id")) for g in fresh)
     notification_dispatcher.dispatch(
         tenant_id,
         "GHOST_ROOM_RELEASED",
         f"{len(fresh)} booked room(s) look empty",
         ", ".join(f"{g['room']} ({g['event']})" for g in fresh[:5]),
-        data={"count": len(fresh), "rooms": [g["room"] for g in fresh[:5]]},
+        data={"count": len(fresh), "rooms": [g["room"] for g in fresh[:5]], "event_ids": [g.get("event_id") for g in fresh]},
         severity="WARNING",
     )
-
-
-_notified_ghosts: set = set()
 
 
 def _run_ghost_job() -> Dict[str, Any]:

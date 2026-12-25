@@ -61,9 +61,9 @@ def configure() -> None:
         secret_file.write_text(secrets.token_hex(32), encoding="utf-8")
         secret_file.chmod(0o600)
     os.environ.update({
-        "DATABASE_URL": "", "REDIS_URL": "", "OMNISPACE_SQLITE_PATH": str(DB), "OMNISPACE_DEV_MODE": "false",
+        "DATABASE_URL": "", "OMNISPACE_SQLITE_PATH": str(DB), "OMNISPACE_DEV_MODE": "false",
         "DEPLOY_MODE": "saas", "REQUIRE_AUTH": "true", "JWT_SECRET": secret_file.read_text(encoding="utf-8"),
-        "CONNECTOR_API_KEY": secrets.token_hex(16), "MASTER_OWNER_EMAIL": email("platform-owner"),
+        "CONNECTOR_API_KEY": secrets.token_hex(16), "BACKUP_KEY": secrets.token_hex(32), "MASTER_OWNER_EMAIL": email("platform-owner"),
         "ADMIN_EMAILS": "", "ALLOWED_EMAIL_DOMAINS": "", "GOOGLE_CLIENT_ID": "", "GOOGLE_CLIENT_SECRET": "",
     })
 
@@ -138,7 +138,7 @@ def create_campus(base_url: str, sign_in: Callable[[str], str]) -> None:
 def build_app() -> Tuple[Any, Callable[[str], str]]:
     """The real app plus a sign-in page. Returns it with a function that signs a test person in."""
     from backend.auth import SESSION_COOKIE_NAME
-    from backend.main import app, auth_manager, governance_engine, persistence
+    from backend.main import app, auth_manager, governance_engine, persistence, store
 
     if persistence.backend != "sqlite":
         raise SystemExit("Refusing to start: this would use a real database.")
@@ -146,14 +146,15 @@ def build_app() -> Tuple[Any, Callable[[str], str]]:
     def sign_in(key: str) -> str:
         """Join the way a real person does at their first sign-in: by invitation."""
         address = email(key)
-        if key == "master-admin" and not persistence.get_user(address):
-            auth_manager.invite_only = False
-            auth_manager.upsert_login_user({"email": address, "name": PEOPLE[key][0]})
-            auth_manager.invite_only = True
-            persistence.update_user_role(address, "MASTER_ADMIN", "horizon-univ")
-        if key == "other-institution" and not persistence.get_user(address):
-            governance_engine.invite_first_admin("apex-coaching", address)
-        user = auth_manager.upsert_login_user({"email": address, "name": PEOPLE[key][0]})
+        with persistence.change(store):
+            if key == "master-admin" and not persistence.get_user(address):
+                auth_manager.invite_only = False
+                auth_manager.upsert_login_user({"email": address, "name": PEOPLE[key][0]})
+                auth_manager.invite_only = True
+                persistence.update_user_role(address, "MASTER_ADMIN", "horizon-univ")
+            if key == "other-institution" and not persistence.get_user(address):
+                governance_engine.invite_first_admin("apex-coaching", address)
+            user = auth_manager.upsert_login_user({"email": address, "name": PEOPLE[key][0]})
         return auth_manager.issue_session_token(user)
 
     def only_this_computer(request: Request) -> None:

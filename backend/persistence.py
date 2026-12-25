@@ -17,21 +17,30 @@ from __future__ import annotations
 
 import contextlib
 import json
+import logging
 import os
 import threading
 import time
 from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, Dict, Iterable, Iterator, List, Optional, Set, Tuple
+from typing import Any, Callable, Dict, Iterable, Iterator, List, Optional, Set, Tuple
 from weakref import WeakKeyDictionary
 
 from backend.database import LOCK_WAIT_SECONDS, DatabaseUnavailableError, Postgres, Session, SQLite, plain_errors, transaction
 from backend.layout import COLLECTIONS, LOGS, PARTS, Changes, Working, current_work, differences, empty_data, parts_that_differ
+from backend.logging_utils import get_json_logger, log_event
 
 __all__ = ["ChangedMeanwhile", "DatabaseUnavailableError", "PersistenceManager", "Work"]
 
+logger = get_json_logger("omnispace.storage")
+
+SELECT_USER = "SELECT email, sub, name, picture, tenant_id, role, provider, last_login_at, show_role_publicly FROM omnispace_users"
+SELECT_KIOSK = (
+    "SELECT token_id, tenant_id, space_id, zone_id, token_hash, label, revoked, revoked_reason, expires_at FROM omnispace_kiosk_tokens"
+)
 USER_COLUMNS = ("email", "sub", "name", "picture", "tenant_id", "role", "provider", "last_login_at", "show_role_publicly")
 KIOSK_COLUMNS = ("token_id", "tenant_id", "space_id", "zone_id", "token_hash", "label", "revoked", "revoked_reason", "expires_at")
 
@@ -69,6 +78,8 @@ class Work:
         self.view = None  # once the work is over, the store shows the shared data again
         self.session: Optional[Session] = None
         self.held: Set[str] = set()
+        # Slow things to do once this is saved, such as sending a message, so that nobody waits for them.
+        self.afterwards: List[Callable[[], Any]] = []
         self._turns: List[threading.Lock] = []
         try:
             if hold:
@@ -118,6 +129,8 @@ class Work:
         self.view = None
         if changes:
             self.persistence.refresh(self.store)
+        for task in self.afterwards if not refused else ():
+            self.persistence.later.submit(self.persistence.do_later, self.store, task)
 
     def _check(self, changes: Changes, institutions: Set[str], any_record: bool) -> None:
         overtaken = set()
@@ -176,6 +189,7 @@ class PersistenceManager:
         self._copies: "WeakKeyDictionary[Any, _Copy]" = WeakKeyDictionary()
         self._all_turns: Dict[str, threading.Lock] = defaultdict(threading.Lock)
         self._guard = threading.Lock()
+        self.later = ThreadPoolExecutor(max_workers=4, thread_name_prefix="after-saving")
 
     # ------------------------------------------------------------------
     # The store: reading
@@ -300,6 +314,13 @@ class PersistenceManager:
             work.finish()
         finally:
             current_work.reset(token)
+
+    def do_later(self, store: Any, task: Callable[[], Any]) -> None:
+        try:
+            with self.change(store):
+                task()
+        except Exception as exc:
+            log_event(logger, "task_after_saving_failed", level=logging.ERROR, error=str(exc))
 
     # ------------------------------------------------------------------
     # The store: first start, reset, and moving the old single text
@@ -443,8 +464,10 @@ class PersistenceManager:
 
     def upsert_user(self, user: Dict[str, Any]) -> None:
         self._run(
-            f"INSERT INTO omnispace_users ({', '.join(USER_COLUMNS)}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) "  # noqa: S608
-            f"ON CONFLICT (email) DO UPDATE SET {', '.join(f'{c} = excluded.{c}' for c in USER_COLUMNS[1:])}",
+            "INSERT INTO omnispace_users (email, sub, name, picture, tenant_id, role, provider, last_login_at, show_role_publicly) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (email) DO UPDATE SET sub = excluded.sub, name = excluded.name, "
+            "picture = excluded.picture, tenant_id = excluded.tenant_id, role = excluded.role, provider = excluded.provider, "
+            "last_login_at = excluded.last_login_at, show_role_publicly = excluded.show_role_publicly",
             (
                 user["email"].strip().lower(), user["sub"], user["name"], user.get("picture", ""),
                 user.get("tenant_id", "horizon-univ"), user.get("role", "STANDARD_USER"),
@@ -453,13 +476,13 @@ class PersistenceManager:
         )
 
     def get_user(self, email: str) -> Optional[Dict[str, Any]]:
-        row = self._one(f"SELECT {', '.join(USER_COLUMNS)} FROM omnispace_users WHERE email = ?", (email.strip().lower(),))  # noqa: S608
+        row = self._one(f"{SELECT_USER} WHERE email = ?", (email.strip().lower(),))
         return self._user(row) if row else None
 
     def list_users(self, tenant_id: Optional[str] = None) -> List[Dict[str, Any]]:
         where, params = ("WHERE tenant_id = ?", (tenant_id,)) if tenant_id else ("", ())
         with self._db() as db:
-            rows = db.execute(f"SELECT {', '.join(USER_COLUMNS)} FROM omnispace_users {where} ORDER BY last_login_at DESC", params).fetchall()  # noqa: S608
+            rows = db.execute(f"{SELECT_USER} {where} ORDER BY last_login_at DESC", params).fetchall()
         return [self._user(row) for row in rows]
 
     def update_user_role(self, email: str, role: str, tenant_id: Optional[str] = None) -> Optional[Dict[str, Any]]:
@@ -510,7 +533,8 @@ class PersistenceManager:
 
     def store_kiosk_token(self, record: Dict[str, Any]) -> None:
         self._run(
-            f"INSERT INTO omnispace_kiosk_tokens ({', '.join(KIOSK_COLUMNS)}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",  # noqa: S608
+            "INSERT INTO omnispace_kiosk_tokens (token_id, tenant_id, space_id, zone_id, token_hash, label, revoked, revoked_reason, "
+            "expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 record["token_id"], record["tenant_id"], record["space_id"], record.get("zone_id", ""), record["token_hash"],
                 record.get("label", "Room Kiosk"), bool(record.get("revoked", False)), record.get("revoked_reason", ""),
@@ -519,7 +543,7 @@ class PersistenceManager:
         )
 
     def get_kiosk_token(self, token_id: str) -> Optional[Dict[str, Any]]:
-        row = self._one(f"SELECT {', '.join(KIOSK_COLUMNS)} FROM omnispace_kiosk_tokens WHERE token_id = ?", (token_id or "",))  # noqa: S608
+        row = self._one(f"{SELECT_KIOSK} WHERE token_id = ?", (token_id or "",))
         return self._kiosk(row) if row else None
 
     def revoke_kiosk_token(self, token_id: str, reason: str = "manual_revoke") -> bool:
@@ -530,10 +554,7 @@ class PersistenceManager:
 
     def list_kiosk_tokens(self, tenant_id: str) -> List[Dict[str, Any]]:
         with self._db() as db:
-            rows = db.execute(
-                f"SELECT {', '.join(KIOSK_COLUMNS)} FROM omnispace_kiosk_tokens WHERE tenant_id = ? ORDER BY created_at DESC",  # noqa: S608
-                (tenant_id,),
-            ).fetchall()
+            rows = db.execute(f"{SELECT_KIOSK} WHERE tenant_id = ? ORDER BY created_at DESC", (tenant_id,)).fetchall()
         return [{key: value for key, value in self._kiosk(row).items() if key != "token_hash"} for row in rows]
 
     # -- answers already given to a tap that a tablet may send twice ----
@@ -583,12 +604,12 @@ class PersistenceManager:
     # Health
     # ------------------------------------------------------------------
     def problems(self) -> List[str]:
-        """What the operator should fix, in plain words."""
+        """What the operator should fix. Shown on the public readiness page, so it names nobody."""
         if self.rls_role_audit["safe"]:
             return []
         return [
-            f"The app signs in to the database as '{self.rls_role_audit['role']}', which ignores the walls between "
-            "institutions (row-level security). Create an ordinary role and use it in DATABASE_URL. See README, Database role."
+            "The app's database role ignores the walls between institutions (row-level security). "
+            "Use an ordinary role in DATABASE_URL. See README, Database role."
         ]
 
     def verify_rls_role_safety(self) -> Dict[str, Any]:
@@ -613,9 +634,4 @@ class PersistenceManager:
         }
 
     def status(self) -> Dict[str, Any]:
-        return {
-            "backend": self.backend,
-            "sqlite_path": str(self.sqlite_path) if self.backend == SQLite.name else None,
-            "rls_role_audit": self.rls_role_audit,
-            "problems": self.problems(),
-        }
+        return {"backend": self.backend}

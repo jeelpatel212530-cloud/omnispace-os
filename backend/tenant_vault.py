@@ -193,18 +193,18 @@ class TenantVaultEngine:
         return True
 
     def problems(self) -> List[str]:
-        """What the operator should fix, in plain words."""
-        locked = []
+        """What the operator should fix. Shown on the public readiness page, so it names nobody."""
+        locked = 0
         for tenant_id in self.store.organizations:
             vault = self.store.tenant_vaults.get(tenant_id)
             try:
                 if vault and "keys" in vault:
                     self._unwrap(vault, server_secret(), vault["key_version"])
                 elif vault:
-                    locked.append(tenant_id)
+                    locked += 1
             except ProtectedDataLockedError:
-                locked.append(tenant_id)
-        return [f"The protected data of {', '.join(locked)} cannot be opened. See README, Encryption."] if locked else []
+                locked += 1
+        return [f"The protected data of {locked} institution(s) cannot be opened. See README, Encryption."] if locked else []
 
     # -- data from before December 2026 --------------------------------
     def move_old_vault(self, tenant_id: str, passphrase: Optional[str] = None) -> Dict[str, Any]:

@@ -75,7 +75,7 @@ def test_protected_data_is_readable_after_a_restart_but_not_without_the_secret(t
     _, vault, workspace, _ = started(open_db(tmp_path))
     with pytest.raises(ProtectedDataLockedError, match="reencrypt"):
         workspace.get_workspace_bundle("CENTRAL_ADMIN", HOME, HOME)
-    assert HOME in vault.problems()[0]
+    assert "2 institution(s)" in vault.problems()[0]
 
 
 def test_changing_the_secret_needs_only_the_command(tmp_path, monkeypatch) -> None:
@@ -142,7 +142,7 @@ def test_data_locked_with_a_forgotten_passphrase_does_not_stop_the_app_and_can_b
     with db._db() as session:
         session.execute("INSERT INTO omnispace_state_store (state_key, payload) VALUES ('primary_snapshot', ?)", (json.dumps(old),))
     _, vault, workspace, _ = started(db)
-    assert vault.problems() and OLD_CAMPUS in vault.problems()[0]
+    assert "1 institution(s)" in vault.problems()[0]
     with pytest.raises(ProtectedDataLockedError, match="passphrase"):
         workspace.get_workspace_bundle("CENTRAL_ADMIN", OLD_CAMPUS, OLD_CAMPUS)
 

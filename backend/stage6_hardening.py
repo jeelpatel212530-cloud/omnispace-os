@@ -33,6 +33,7 @@ import urllib.request
 import uuid
 from collections import deque
 from email.message import EmailMessage
+from functools import partial
 from pathlib import Path
 from typing import Any, Deque, Dict, List, Optional, Tuple
 
@@ -43,6 +44,7 @@ from backend.core import (
     PermissionDeniedError,
     iso_now,
 )
+from backend.layout import current_work
 from backend.persistence import PersistenceManager
 
 
@@ -531,6 +533,11 @@ class NotificationDispatcher:
         severity: str = "INFO",
     ) -> Dict[str, Any]:
         self.store._assert_tenant(tenant_id)
+        work = current_work.get()
+        if work is not None and work.held:
+            # Sending can take seconds, and the whole institution would wait. Send once this change is saved.
+            work.afterwards.append(partial(self.dispatch, tenant_id, event_type, title, message, copy.deepcopy(data), severity))
+            return {"tenant_id": tenant_id, "event_type": event_type, "deliveries": []}
         cfg = self._effective_config(tenant_id)
 
         envelope = {
