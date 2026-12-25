@@ -539,24 +539,18 @@ def post_room_kiosk_action(
         if not idem_key:
             raise ValueError("Idempotency-Key header or idempotency_key body field is required.")
 
-        with persistence.distributed_lock(f"kiosk:{target_tenant_id}:{space_id}"):
-            cached = persistence.get_idempotency_result(target_tenant_id, idem_key)
-            if cached is not None:
-                replay = dict(cached)
-                replay["deduplicated"] = True
-                return replay
+        cached = persistence.get_idempotency_result(target_tenant_id, idem_key)
+        if cached is not None:
+            replay = dict(cached)
+            replay["deduplicated"] = True
+            return replay
 
-            res = kiosk_engine.execute_kiosk_action(
-                target_tenant_id, space_id, req.action_type,
-                idem_key, req.payload, req.client_timestamp,
-            )
-            live = store.space_live_state.get(space_id, {})
-            persistence.upsert_space_live_state(target_tenant_id, space_id, live)
-            persistence.record_kiosk_checkin(
-                target_tenant_id, space_id, req.action_type, idem_key, req.payload or {}
-            )
-            persistence.store_idempotency_result(target_tenant_id, idem_key, res)
-            return res
+        res = kiosk_engine.execute_kiosk_action(
+            target_tenant_id, space_id, req.action_type,
+            idem_key, req.payload, req.client_timestamp,
+        )
+        persistence.store_idempotency_result(target_tenant_id, idem_key, res)
+        return res
     except Exception as exc:
         _handle_err(exc)
 
@@ -569,64 +563,54 @@ def sync_room_kiosk_queue(
         _authorize_kiosk(request, target_tenant_id, space_id, STAFF_ROLES)
         header_key = (request.headers.get("idempotency-key") if request is not None else "") or ""
         header_key = header_key.strip()
-        with persistence.distributed_lock(f"kiosk:{target_tenant_id}:{space_id}"):
-            if header_key:
-                cached = persistence.get_idempotency_result(target_tenant_id, header_key)
-                if cached is not None:
-                    replay = dict(cached)
-                    replay["deduplicated"] = True
-                    return replay
+        if header_key:
+            cached = persistence.get_idempotency_result(target_tenant_id, header_key)
+            if cached is not None:
+                replay = dict(cached)
+                replay["deduplicated"] = True
+                return replay
 
-            # Deduplicate individual actions against durable idempotency table
-            results = []
-            applied = 0
-            deduplicated = 0
-            for act in req.actions:
-                ak = str(act.get("idempotency_key") or "").strip()
-                if ak:
-                    prev = persistence.get_idempotency_result(target_tenant_id, ak)
-                    if prev is not None:
-                        item = dict(prev)
-                        item["deduplicated"] = True
-                        results.append(item)
-                        deduplicated += 1
-                        continue
-                r = kiosk_engine.execute_kiosk_action(
-                    target_tenant_id,
-                    space_id,
-                    str(act.get("action_type", "QR_CHECK_IN")),
-                    ak or f"sync-{len(results)}",
-                    act.get("payload"),
-                    act.get("client_timestamp"),
-                )
-                if r.get("deduplicated"):
+        # Deduplicate individual actions against durable idempotency table
+        results = []
+        applied = 0
+        deduplicated = 0
+        for act in req.actions:
+            ak = str(act.get("idempotency_key") or "").strip()
+            if ak:
+                prev = persistence.get_idempotency_result(target_tenant_id, ak)
+                if prev is not None:
+                    item = dict(prev)
+                    item["deduplicated"] = True
+                    results.append(item)
                     deduplicated += 1
-                else:
-                    applied += 1
-                    live = store.space_live_state.get(space_id, {})
-                    persistence.upsert_space_live_state(target_tenant_id, space_id, live)
-                    persistence.record_kiosk_checkin(
-                        target_tenant_id,
-                        space_id,
-                        str(act.get("action_type", "QR_CHECK_IN")),
-                        ak or f"sync-{len(results)}",
-                        act.get("payload") or {},
-                    )
-                    if ak:
-                        persistence.store_idempotency_result(target_tenant_id, ak, r)
-                results.append(r)
+                    continue
+            r = kiosk_engine.execute_kiosk_action(
+                target_tenant_id,
+                space_id,
+                str(act.get("action_type", "QR_CHECK_IN")),
+                ak or f"sync-{len(results)}",
+                act.get("payload"),
+                act.get("client_timestamp"),
+            )
+            if r.get("deduplicated"):
+                deduplicated += 1
+            else:
+                applied += 1
+                if ak:
+                    persistence.store_idempotency_result(target_tenant_id, ak, r)
+            results.append(r)
 
-            out = {
-                "tenant_id": target_tenant_id,
-                "space_id": space_id,
-                "applied": applied,
-                "deduplicated": deduplicated,
-                "total": len(req.actions),
-                "results": results,
-                "kiosk_status": kiosk_engine.get_kiosk_status(target_tenant_id, space_id),
-            }
-            if header_key:
-                persistence.store_idempotency_result(target_tenant_id, header_key, out)
-            return out
+        out = {
+            "tenant_id": target_tenant_id,
+            "space_id": space_id,
+            "applied": applied,
+            "deduplicated": deduplicated,
+            "total": len(req.actions),
+            "results": results,
+            "kiosk_status": kiosk_engine.get_kiosk_status(target_tenant_id, space_id),
+        }
+        if header_key:
+            persistence.store_idempotency_result(target_tenant_id, header_key, out)
+        return out
     except Exception as exc:
         _handle_err(exc)

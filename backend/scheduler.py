@@ -4,19 +4,19 @@ OmniSpace Distributed-Lock Background Scheduler (Step 3).
 Runs periodic institutional maintenance jobs:
 - `sla_watchdog` (60s): evaluates overdue work orders across tenants
 - `ghost_room_eval` (300s): evaluates ghost rooms across tenants
-- `daily_db_snapshot` (86400s): creates a verified DB snapshot and dry-run restore check
+- `daily_db_snapshot` (86400s): writes an encrypted backup file, checks it, and removes what is past its retention
 
 Multi-worker safety:
-- Every job acquires a cross-worker lease via `persistence.try_acquire_scheduler_lease(...)`
-  (Redis SET NX EX or PostgreSQL/SQLite lease table) so booting N Uvicorn/Gunicorn workers
-  runs each job exactly once per interval.
-- Disabled automatically during pytest/unittest or when `ENABLE_EMBEDDED_SCHEDULER=false`
-  (allowing a dedicated single-replica `omnispace-scheduler` container in Docker Compose).
+- Every job first takes a lease in the database (`persistence.try_acquire_scheduler_lease(...)`), so each
+  runs once per interval however many processes try, also when a process was restarted in between.
+- Disabled automatically during pytest/unittest or when `ENABLE_EMBEDDED_SCHEDULER=false`. The on-premise
+  stack runs the jobs in its own `omnispace-scheduler` container, and the web workers leave them alone.
 """
 
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import os
 import secrets
@@ -24,6 +24,7 @@ import time
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, Optional
 
+from backend.database import DatabaseUnavailableError
 from backend.logging_utils import get_json_logger, log_event
 
 
@@ -84,6 +85,7 @@ class BackgroundJobScheduler:
             log_event(
                 self.logger,
                 "scheduler_job_skipped_lease_held",
+                level=logging.DEBUG,
                 job_name=job_name,
                 worker_id=self.worker_id,
                 worker_pid=os.getpid(),
@@ -110,23 +112,24 @@ class BackgroundJobScheduler:
                 status=status,
                 error=str(exc),
             )
+        # After a failure, do not wait a whole day for the next try.
+        retry_in = min(ttl, 900) if status != "ok" else None
         duration_ms = round((time.perf_counter() - t0) * 1000.0, 2)
         now_iso = datetime.now(timezone.utc).isoformat()
         meta["last_run_at"] = now_iso
         meta["last_status"] = status
         meta["run_count"] += 1
-        if hasattr(self.persistence, "record_scheduler_run"):
-            try:
-                self.persistence.record_scheduler_run(job_name, status=status)
-            except Exception as exc:
-                log_event(
-                    self.logger,
-                    "scheduler_run_record_failed",
-                    level=logging.WARNING,
-                    job_name=job_name,
-                    worker_id=self.worker_id,
-                    error=str(exc),
-                )
+        try:
+            self.persistence.record_scheduler_run(job_name, status=status, retry_in_seconds=retry_in)
+        except Exception as exc:
+            log_event(
+                self.logger,
+                "scheduler_run_record_failed",
+                level=logging.WARNING,
+                job_name=job_name,
+                worker_id=self.worker_id,
+                error=str(exc),
+            )
 
         log_event(
             self.logger,
@@ -150,14 +153,17 @@ class BackgroundJobScheduler:
         }
 
     async def _loop(self, job_name: str) -> None:
-        interval = self.jobs[job_name]["interval_seconds"]
+        # Ask often; the lease decides whether it is time. A daily job would otherwise never run on a
+        # server that restarts every day.
+        interval = min(60, self.jobs[job_name]["interval_seconds"])
         assert self._stop_event is not None
         while not self._stop_event.is_set():
             try:
                 await asyncio.wait_for(self._stop_event.wait(), timeout=interval)
                 break
             except asyncio.TimeoutError:
-                await asyncio.to_thread(self.run_job_once, job_name)
+                with contextlib.suppress(DatabaseUnavailableError):  # it may be back in a minute
+                    await asyncio.to_thread(self.run_job_once, job_name)
 
     async def start(self) -> None:
         if not self.enabled or self._tasks:
@@ -184,6 +190,10 @@ class BackgroundJobScheduler:
         self._stop_event = None
 
     def status(self) -> Dict[str, Any]:
+        """`enabled` and `run_count` are about this process; the last runs are read from the database."""
+        runs: Dict[str, Dict[str, Any]] = {}
+        with contextlib.suppress(DatabaseUnavailableError):
+            runs = self.persistence.scheduler_runs()
         return {
             "enabled": self.enabled,
             "worker_id": self.worker_id,
@@ -192,6 +202,7 @@ class BackgroundJobScheduler:
                     "interval_seconds": meta["interval_seconds"],
                     "last_run_at": meta["last_run_at"],
                     "last_status": meta["last_status"],
+                    **runs.get(name, {}),
                     "run_count": meta["run_count"],
                 }
                 for name, meta in self.jobs.items()

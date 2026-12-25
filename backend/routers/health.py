@@ -25,6 +25,7 @@ from backend.deps import (
     require_mutation_auth,
     settings,
     store,
+    tenant_vault,
     _handle_err,
     _current_session,
     _require_role,
@@ -77,7 +78,7 @@ def health_ready(response: Response = None) -> Dict[str, Any]:  # type: ignore[a
     """
     Dual-mode readiness probe reporting:
     - Generic Postgres/SQLite ping latency
-    - Redis reachability
+    - Problems the operator should fix (they do not make the app unready)
     - Scheduler last-run timestamps for SLA / ghost-room / backup jobs
     - GPU inference status (healthy / degraded / disabled_cpu_only — never fatal)
     - Ed25519 license status
@@ -85,15 +86,18 @@ def health_ready(response: Response = None) -> Dict[str, Any]:  # type: ignore[a
     db_ping = persistence.ping()
     gpu_status = gpu_adapter.health_status()
     sched_status = background_scheduler.status()
-    ready = bool(db_ping["db_ok"]) and db_ping["redis"] != "unreachable" and not persistence.fell_back_to_sqlite
+    ready = bool(db_ping["db_ok"])
+    problems = persistence.problems() + tenant_vault.problems()
+    if not settings.backup_key:
+        problems.append("No backups are made: BACKUP_KEY is not set. See README, Backups.")
     if response is not None and not ready:
         response.status_code = 503
     return {
-        "status": "ready" if ready else "degraded",
+        "status": "ready" if ready and not problems else "degraded",
         "ready": ready,
         "deploy_mode": settings.deploy_mode,
         "database": db_ping,
-        "redis": db_ping["redis"],
+        "problems": problems,
         "scheduler": sched_status,
         "gpu": gpu_status,
         "license": license_verifier.status(),

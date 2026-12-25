@@ -9,11 +9,13 @@ auth/error dependencies for all bounded APIRouter modules.
 from __future__ import annotations
 
 import hashlib
+from functools import partial
 from pathlib import Path
-from typing import Any, Dict, Iterable, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from fastapi import HTTPException, Request
 
+from backend import backup
 from backend.auth import (
     AuthError,
     AuthManager,
@@ -51,6 +53,7 @@ from backend.engines import (
 )
 from backend.governance import GovernanceEngine
 from backend.gpu_adapter import SpatialGPUAdapter
+from backend.layout import current_work
 from backend.licensing import Ed25519LicenseVerifier
 from backend.logging_utils import get_json_logger
 from backend.org_workspace import OrgWorkspaceEngine
@@ -91,13 +94,13 @@ store = OmniSpaceStore()
 persistence = PersistenceManager(
     database_url=settings.database_url,
     sqlite_path=settings.sqlite_path or None,
-    redis_url=settings.redis_url,
     pool_min_size=settings.db_pool_min_size,
     pool_max_size=settings.db_pool_max_size,
     pool_timeout=settings.db_pool_timeout_seconds,
 )
-if not persistence.load_store(store):
-    persistence.save_store(store)
+# Building the engines below fills in what an institution is missing. finish() saves it, further down.
+_starting = persistence.start(store)
+_this_start = current_work.set(_starting)
 
 auth_manager = AuthManager(persistence, require_auth_default=settings.require_auth)
 license_verifier = Ed25519LicenseVerifier(
@@ -143,7 +146,7 @@ governance_engine = GovernanceEngine(store)
 governance_engine.access_status = lambda tenant_id, role: platform_access.status_for(tenant_id, role)["status"]
 people = People(governance_engine, auth_manager, persistence)
 auth_manager.invite_only = settings.require_auth
-tenant_vault = TenantVaultEngine(store)
+tenant_vault = TenantVaultEngine(store, make_backup=partial(backup.make, persistence))
 storage_engine = StorageAndOrgProvisioningEngine(store, tenant_vault, persistence=persistence)
 org_workspace_engine = OrgWorkspaceEngine(store, tenant_vault)
 spatial_ai_engine = SpatialAIEngine(store, tenant_vault)
@@ -157,19 +160,29 @@ kiosk_engine = KioskActionEngine(
     store, telemetry_engine, asset_wo_engine, vertical_engine, sla_engine, realtime_broker
 )
 rate_limiter = SlidingWindowRateLimiter()
-db_backup_verifier = DatabaseBackupVerifier(store, persistence)
+db_backup_verifier = DatabaseBackupVerifier(persistence, settings.backup_dir)
 notification_dispatcher = NotificationDispatcher(store, realtime_broker)
 voice_engine = VoiceRecognitionEngine(
     store, rbac, copilot_agent, scheduler_engine, telemetry_engine, asset_wo_engine, bms_engine
 )
 
+_starting.finish()
+current_work.reset(_this_start)
+
 CORS_ALLOWED_ORIGINS = build_cors_origins()
+
+
+def _institutions() -> List[str]:
+    """Every institution, including one another worker has just added."""
+    persistence.refresh(store)
+    return list(store.organizations)
 
 
 def _run_sla_job() -> Dict[str, Any]:
     escalated_total = 0
-    for tid in list(store.organizations.keys()):
-        res = sla_engine.run_sla_watchdog(tid)
+    for tid in _institutions():
+        with persistence.change(store, tid):
+            res = sla_engine.run_sla_watchdog(tid)
         escalated_total += len(res.get("escalations") or res.get("escalated") or [])
     return {"tenants_checked": len(store.organizations), "escalated": escalated_total}
 
@@ -195,18 +208,21 @@ _notified_ghosts: set = set()
 
 def _run_ghost_job() -> Dict[str, Any]:
     findings_total = 0
-    for tid in list(store.organizations.keys()):
-        res = telemetry_engine.run_ghost_room_evaluation(tid)
-        ghosts = res.get("evaluated_ghosts") or []
+    for tid in _institutions():
+        with persistence.change(store, tid):
+            ghosts = telemetry_engine.run_ghost_room_evaluation(tid).get("evaluated_ghosts") or []
         findings_total += len(ghosts)
-        notify_ghost_rooms(tid, ghosts)
+        # Separate, because sending a message can take seconds and must not keep the institution waiting.
+        with persistence.change(store):
+            notify_ghost_rooms(tid, ghosts)
     return {"tenants_checked": len(store.organizations), "findings": findings_total}
 
 
 def _run_daily_backup_job() -> Dict[str, Any]:
-    snap = db_backup_verifier.create_snapshot(role="CENTRAL_ADMIN", label="scheduled_daily")
-    restore = db_backup_verifier.verify_restore(role="CENTRAL_ADMIN", snapshot_id=snap["snapshot_id"])
-    return {"snapshot_id": snap["snapshot_id"], "restore_verified": restore.get("verified", False)}
+    removed = persistence.tidy(store)
+    if settings.backup_dir is None:
+        return {**removed, "backup": "Not made here: BACKUP_DIR is not set. See README, Backups."}
+    return {**removed, "backup": db_backup_verifier.daily()}
 
 
 background_scheduler = BackgroundJobScheduler(

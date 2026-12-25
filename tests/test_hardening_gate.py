@@ -5,7 +5,7 @@ Verifies all 6 Pre-Pilot Hardening Gate failure scenarios and every hardening co
   1. Auth, RBAC, fail-closed startup, default-deny mutations, scoped/revocable kiosk tokens,
      constant-time X-Connector-Key, persistent role-switch state, Ed25519 license verification
      with failure logging & bounded grace period, and cross-tenant RLS isolation.
-  2. Concurrent kiosk write-storm against pooled persistence + normalized tables + distributed
+  2. Concurrent kiosk write-storm against one room + distributed
      locks, strict Zero-PII Pydantic (`extra="forbid"`) boundary, and unified Alembic migrations.
   3. Multi-worker scheduler deduplication (4 workers -> each job executes exactly once per interval),
      GPU offline/saturated circuit breaker + graceful degradation, hardened non-root read-only
@@ -42,6 +42,7 @@ from backend.config import OmniSpaceSettings, StartupSecurityError
 from backend.gpu_adapter import SpatialGPUAdapter
 from backend.licensing import Ed25519LicenseVerifier, ed25519_public_from_seed, sign_license_envelope
 from backend.logging_utils import StructuredJSONFormatter, log_event
+from backend.core import OmniSpaceStore
 from backend.persistence import PersistenceManager
 from backend.scheduler import BackgroundJobScheduler
 from backend.svg_sanitizer import sanitize_room_label, sanitize_svg_markup
@@ -302,22 +303,10 @@ class TestStep1AuthRBACAndRLSIsolation(unittest.TestCase):
         finally:
             main_mod.auth_manager.require_auth = orig_require
 
-        schema_sql = (ROOT / "db" / "omnispace_neon_schema.sql").read_text(encoding="utf-8")
+        schema_sql = (ROOT / "db" / "schema.sql").read_text(encoding="utf-8")
         self.assertIn("ENABLE ROW LEVEL SECURITY", schema_sql)
         self.assertIn("FORCE ROW LEVEL SECURITY", schema_sql)
         self.assertIn("app.current_tenant_id", schema_sql)
-        import importlib.util
-
-        spec = importlib.util.spec_from_file_location(
-            "mig0001",
-            ROOT / "db" / "migrations" / "versions" / "0001_initial_rls_and_normalized_tables.py",
-        )
-        mig_mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mig_mod)
-        mig_sql = mig_mod.get_upgrade_sql()
-        self.assertEqual(mig_sql, schema_sql)
-        self.assertIn("ENABLE ROW LEVEL SECURITY", mig_sql)
-        self.assertIn("FORCE ROW LEVEL SECURITY", mig_sql)
 
         with tempfile.TemporaryDirectory() as tmp:
             pm_sqlite = PersistenceManager(sqlite_path=str(Path(tmp) / "test_rls_role.db"))
@@ -379,41 +368,26 @@ class TestStep2ConcurrencyZeroPIIAndMigrations(unittest.TestCase):
         main_mod.store.__init__()
 
     def test_06_concurrent_kiosk_write_storm_no_lost_updates(self) -> None:
-        """Hardening Gate #2: Concurrent kiosk bursts against pooled persistence + normalized tables."""
+        """Hardening Gate #2: many changes at once to one room and its tap record, none lost."""
         with tempfile.TemporaryDirectory() as tmp:
-            pm = PersistenceManager(sqlite_path=str(Path(tmp) / "storm.db"))
-            n_workers = 24
-            latencies_ms: list[float] = []
+            pm = PersistenceManager(database_url="", sqlite_path=str(Path(tmp) / "storm.db"))
+            store = OmniSpaceStore()
+            pm.save_store(store)
 
-            def _worker(idx: int) -> bool:
-                t0 = time.perf_counter()
-                idem = f"storm-key-{idx:03d}"
-                with pm.distributed_lock("kiosk:horizon-univ:sp-lh204"):
-                    pm.upsert_space_live_state(
-                        "horizon-univ",
-                        "sp-lh204",
-                        {"is_occupied": (idx % 2 == 0), "anon_device_count": idx + 1, "live_state": "OCCUPIED"},
-                    )
-                    pm.record_kiosk_checkin(
-                        "horizon-univ",
-                        "sp-lh204",
-                        "QR_CHECK_IN",
-                        idem,
-                        {"seq": idx},
-                    )
-                    pm.store_idempotency_result("horizon-univ", idem, {"seq": idx, "ok": True})
-                latencies_ms.append((time.perf_counter() - t0) * 1000.0)
-                return True
+            def _tap(idx: int) -> None:
+                with pm.change(store, "horizon-univ"):
+                    store.space_live_state["sp-lh204"]["anon_device_count"] += 1
+                    pm.store_idempotency_result("horizon-univ", f"storm-key-{idx:03d}", {"seq": idx, "ok": True})
 
+            before = store.space_live_state["sp-lh204"]["anon_device_count"]
             with concurrent.futures.ThreadPoolExecutor(max_workers=8) as ex:
-                results = list(ex.map(_worker, range(n_workers)))
+                list(ex.map(_tap, range(24)))
 
-            self.assertEqual(sum(results), n_workers)
-            for i in range(n_workers):
-                cached = pm.get_idempotency_result("horizon-univ", f"storm-key-{i:03d}")
-                self.assertIsNotNone(cached)
-                self.assertEqual(cached["seq"], i)
-            self.assertLess(max(latencies_ms), 5000.0)
+            after_restart = OmniSpaceStore()
+            pm.load_store(after_restart)
+            self.assertEqual(after_restart.space_live_state["sp-lh204"]["anon_device_count"], before + 24)
+            for i in range(24):
+                self.assertEqual(pm.get_idempotency_result("horizon-univ", f"storm-key-{i:03d}")["seq"], i)
 
     def test_07_zero_pii_strict_pydantic_validation_boundary(self) -> None:
         """Step 2: extra='forbid' rejects MAC addresses, emails, or personal identifiers at HTTP boundary (422)."""
@@ -553,7 +527,7 @@ class TestStep3SchedulerGPUAndAirGappedDocker(unittest.TestCase):
             self.assertEqual(st_tel, 200)
 
     def test_10_air_gapped_docker_compose_and_restore_drill(self) -> None:
-        """Hardening Gate #4: Air-gapped non-root read-only Compose stack with zero host DB/Redis ports + restore drill."""
+        """Hardening Gate #4: Air-gapped non-root read-only Compose stack with zero host DB ports + restore drill."""
         compose = yaml.safe_load((ROOT / "docker-compose.onprem.yml").read_text(encoding="utf-8"))
         services = compose["services"]
         networks = compose["networks"]
@@ -567,13 +541,13 @@ class TestStep3SchedulerGPUAndAirGappedDocker(unittest.TestCase):
 
         self.assertIn("omnispace-scheduler", services)
         self.assertEqual(services["omnispace-scheduler"].get("deploy", {}).get("replicas", 1), 1)
-        for svc_name in ("omnispace", "omnispace-scheduler", "postgres", "redis"):
+        for svc_name in ("omnispace", "omnispace-scheduler", "postgres"):
             svc = services[svc_name]
             self.assertTrue(svc.get("read_only"), f"{svc_name} missing read_only: true")
             self.assertIn("ALL", svc.get("cap_drop", []), f"{svc_name} missing cap_drop: [ALL]")
             self.assertTrue(svc.get("tmpfs"), f"{svc_name} missing tmpfs")
 
-        for internal_svc in ("postgres", "redis", "vllm-spatial-7b"):
+        for internal_svc in ("postgres", "vllm-spatial-7b"):
             if internal_svc in services:
                 self.assertNotIn("ports", services[internal_svc], f"{internal_svc} must not expose host ports")
 
@@ -663,7 +637,7 @@ class TestStep4And6OfflineKioskSVGHealthAndLogging(unittest.TestCase):
         self.assertEqual(st_ready, 200)
         self.assertIn("database", ready_body)
         self.assertIn("db_ping_ms", ready_body["database"])
-        self.assertIn("redis", ready_body)
+        self.assertIn("problems", ready_body)
         self.assertIn("scheduler", ready_body)
         self.assertIn("gpu", ready_body)
         self.assertIn("license", ready_body)

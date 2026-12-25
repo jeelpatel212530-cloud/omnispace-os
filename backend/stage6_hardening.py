@@ -1,5 +1,5 @@
 """
-OmniSpace Stage 6: Production Hardening, Automated DB Backup Verification &
+OmniSpace Stage 6: Production Hardening, Backups &
 Real Outbound Notification Dispatch (Zero extra pip dependencies).
 
 Provides:
@@ -7,8 +7,7 @@ Provides:
    with standard X-RateLimit-* headers and HTTP 429 Retry-After.
 2. Strict Production CORS & Security Headers (CSP, HSTS, X-Frame-Options,
    X-Content-Type-Options, Referrer-Policy, Permissions-Policy).
-3. DatabaseBackupVerifier: SHA-256 checksummed Neon PostgreSQL / SQLite snapshot
-   capture and isolated dry-run restore integrity checks.
+3. DatabaseBackupVerifier: encrypted backup files outside the database, each proven by restoring it.
 4. NotificationDispatcher: Real outbound Webhook (Slack/Discord/Teams/generic with
    HMAC-SHA256 signing & SSRF guard), SMTP Email (stdlib smtplib), and WhatsApp
    Cloud API / Twilio dispatch for SLA breach escalations, host gatepass approvals,
@@ -26,6 +25,7 @@ import os
 import smtplib
 import socket
 import ssl
+import tempfile
 import time
 import urllib.error
 import urllib.parse
@@ -36,12 +36,14 @@ from email.message import EmailMessage
 from pathlib import Path
 from typing import Any, Deque, Dict, List, Optional, Tuple
 
+from backend import backup
 from backend.core import (
     OmniSpaceStore,
     PII_FORBIDDEN_KEYS,
     PermissionDeniedError,
     iso_now,
 )
+from backend.persistence import PersistenceManager
 
 
 # ------------------------------------------------------------------
@@ -174,186 +176,68 @@ class SlidingWindowRateLimiter:
 
 
 # ------------------------------------------------------------------
-# 3. Automated Neon PostgreSQL / SQLite Snapshot & Restore Verifier
+# 3. Backups made by this server (format and restore: backend/backup.py)
 # ------------------------------------------------------------------
 class DatabaseBackupVerifier:
-    """
-    Captures SHA-256 checksummed state snapshots from PersistenceManager and
-    validates restore integrity by loading into an isolated OmniSpaceStore copy.
-    """
+    """Writes encrypted backup files into a folder outside the database, and proves each can be restored."""
 
-    def __init__(self, store: OmniSpaceStore, persistence: Any, backup_dir: Optional[Path] = None) -> None:
-        self.store = store
+    KEEP_FILES = 30
+
+    def __init__(self, persistence: Any, backup_dir: Optional[Path]) -> None:
         self.persistence = persistence
-        default_dir = Path(__file__).resolve().parent.parent / "data" / "backups"
-        self.backup_dir = backup_dir or default_dir
+        self.backup_dir = backup_dir
 
-    def _assert_ops_role(self, role: str) -> None:
+    @staticmethod
+    def _check_role(role: str) -> None:
         if role not in ("MASTER_OWNER", "MASTER_ADMIN", "CENTRAL_ADMIN", "PLATFORM_ADMIN", "ON_PREM_ADMIN"):
             raise PermissionDeniedError(f"Role '{role}' cannot run database backup/restore operations.")
 
-    def create_snapshot(self, role: str = "CENTRAL_ADMIN", label: str = "scheduled") -> Dict[str, Any]:
-        self._assert_ops_role(role)
-        from backend.persistence import STATE_KEYS
+    def _folder(self) -> Path:
+        if self.backup_dir is None:
+            raise ValueError(
+                "This server has no folder for backups. Set BACKUP_DIR to a folder outside the database, or run "
+                "scripts/backup.py on another computer."
+            )
+        return self.backup_dir
 
-        payload = {k: getattr(self.store, k) for k in STATE_KEYS}
-        serialized = json.dumps(payload, sort_keys=True)
-        sha256 = hashlib.sha256(serialized.encode("utf-8")).hexdigest()
-        snap_id = f"dbsnap-{uuid.uuid4().hex[:10]}"
-        filename = f"{snap_id}.json"
-        snap_path = self.backup_dir / filename
+    def _files(self) -> List[Path]:
+        """Newest first."""
+        files = self.backup_dir.glob("omnispace-*.json") if self.backup_dir else []
+        return sorted(files, key=lambda path: path.stat().st_mtime, reverse=True)
 
-        envelope = {
-            "snapshot_id": snap_id,
-            "label": label,
-            "created_at": iso_now(),
-            "persistence_backend": self.persistence.backend,
-            "sha256": sha256,
-            "state_key_count": len(STATE_KEYS),
-            "tenant_count": len(self.store.organizations),
-            "space_count": len(self.store.spaces),
-            "payload": payload,
-        }
+    @staticmethod
+    def _describe(path: Path, document: Dict[str, Any]) -> Dict[str, Any]:
+        header = {name: value for name, value in document.items() if name not in ("salt", "nonce", "data")}
+        return {"snapshot_id": path.stem, "file_path": str(path), "size_bytes": path.stat().st_size, **header}
 
-        # Primary durable storage in Neon PostgreSQL / SQLite (survives Render ephemeral redeploys)
-        db_saved = self.persistence.save_db_snapshot(envelope)
-        size_bytes = int(db_saved.get("size_bytes", 0))
-
-        # Optional local disk cache (never relied on as sole source of truth)
-        disk_written = False
-        try:
-            self.backup_dir.mkdir(parents=True, exist_ok=True)
-            snap_path.write_text(json.dumps(envelope, indent=2), encoding="utf-8")
-            size_bytes = snap_path.stat().st_size
-            disk_written = True
-        except Exception:
-            disk_written = False
-
-        meta = {
-            "snapshot_id": snap_id,
-            "label": label,
-            "created_at": envelope["created_at"],
-            "persistence_backend": db_saved.get("storage", envelope["persistence_backend"]),
-            "durable_in_db": True,
-            "sha256": sha256,
-            "size_bytes": size_bytes,
-            "tenant_count": envelope["tenant_count"],
-            "space_count": envelope["space_count"],
-            "file_path": str(snap_path) if disk_written else None,
-            "restore_verified": False,
-        }
-        self.store.db_snapshots.insert(0, meta)
-        self.store.db_snapshots = self.store.db_snapshots[:50]
-        return meta
+    def create_snapshot(self, role: str = "CENTRAL_ADMIN", label: str = "manual") -> Dict[str, Any]:
+        self._check_role(role)
+        folder = self._folder()
+        document = backup.make(self.persistence)
+        return {**self._describe(backup.write_file(document, folder), document), "label": label}
 
     def verify_restore(self, role: str = "CENTRAL_ADMIN", snapshot_id: Optional[str] = None) -> Dict[str, Any]:
-        """Dry-run restore into a fresh OmniSpaceStore and verify checksum & entity counts."""
-        self._assert_ops_role(role)
-        # Hydrate durable snapshot index from DB first (survives container redeploys)
-        durable_rows = self.persistence.list_db_snapshots(limit=50)
-        known_ids = {s.get("snapshot_id") for s in self.store.db_snapshots}
-        for row in durable_rows:
-            if row["snapshot_id"] not in known_ids:
-                self.store.db_snapshots.append({
-                    **row,
-                    "file_path": None,
-                    "restore_verified": False,
-                })
-                known_ids.add(row["snapshot_id"])
-
-        if not self.store.db_snapshots and not snapshot_id:
-            created = self.create_snapshot(role=role, label="auto_pre_verify")
-            snapshot_id = created["snapshot_id"]
-
-        target_meta = None
-        if snapshot_id:
-            target_meta = next((s for s in self.store.db_snapshots if s["snapshot_id"] == snapshot_id), None)
-        elif self.store.db_snapshots:
-            target_meta = self.store.db_snapshots[0]
-
-        resolved_id = snapshot_id or (target_meta["snapshot_id"] if target_meta else None)
-        if not resolved_id:
-            raise ValueError(f"Snapshot '{snapshot_id}' not found.")
-
-        envelope = None
-        source = self.persistence.backend
-        file_path_str = target_meta.get("file_path") if target_meta else None
-        if file_path_str and Path(file_path_str).exists():
-            envelope = json.loads(Path(file_path_str).read_text(encoding="utf-8"))
-            source = "local_disk_cache"
-        else:
-            envelope = self.persistence.load_db_snapshot(resolved_id)
-            source = self.persistence.backend
-
-        if not envelope:
-            raise ValueError(f"Snapshot '{resolved_id}' not found in durable DB ({self.persistence.backend}) or local disk.")
-
-        if target_meta is None:
-            target_meta = {
-                "snapshot_id": resolved_id,
-                "label": envelope.get("label", "restored"),
-                "created_at": envelope.get("created_at", iso_now()),
-                "persistence_backend": self.persistence.backend,
-                "durable_in_db": True,
-                "sha256": envelope.get("sha256", ""),
-                "tenant_count": envelope.get("tenant_count", 0),
-                "space_count": envelope.get("space_count", 0),
-                "file_path": None,
-                "restore_verified": False,
-            }
-            self.store.db_snapshots.insert(0, target_meta)
-
-        payload = envelope.get("payload", {})
-        recomputed_sha = hashlib.sha256(json.dumps(payload, sort_keys=True).encode("utf-8")).hexdigest()
-        checksum_ok = hmac.compare_digest(recomputed_sha, envelope.get("sha256", ""))
-
-        from backend.persistence import STATE_KEYS
-        test_store = OmniSpaceStore()
-        restored_keys = 0
-        for k in STATE_KEYS:
-            if k in payload:
-                setattr(test_store, k, copy.deepcopy(payload[k]))
-                restored_keys += 1
-
-        counts_ok = (
-            len(test_store.organizations) == int(envelope.get("tenant_count", -1))
-            and len(test_store.spaces) == int(envelope.get("space_count", -1))
-        )
-        verified = bool(checksum_ok and counts_ok and restored_keys == len(STATE_KEYS))
-        target_meta["restore_verified"] = verified
-        target_meta["last_verified_at"] = iso_now()
-
-        return {
-            "snapshot_id": target_meta["snapshot_id"],
-            "persistence_backend": self.persistence.backend,
-            "loaded_from": source,
-            "survives_redeploy": True,
-            "checksum_valid": checksum_ok,
-            "counts_valid": counts_ok,
-            "restored_keys": restored_keys,
-            "expected_keys": len(STATE_KEYS),
-            "tenants_restored": len(test_store.organizations),
-            "spaces_restored": len(test_store.spaces),
-            "verified": verified,
-            "verified_at": target_meta["last_verified_at"],
-        }
+        """Really restore a backup file, into a new temporary database, which compares it with the backup."""
+        self._check_role(role)
+        self._folder()
+        path = next((path for path in self._files() if snapshot_id in (None, path.stem)), None)
+        if path is None:
+            raise ValueError("That backup does not exist." if snapshot_id else "No backup has been made yet.")
+        document = json.loads(path.read_text(encoding="utf-8"))
+        with tempfile.TemporaryDirectory(prefix="omnispace-restore-check-") as folder:
+            restored = backup.restore(PersistenceManager(database_url="", sqlite_path=f"{folder}/check.db"), document)
+        return {**self._describe(path, document), "restored": restored, "verified": True, "verified_at": iso_now()}
 
     def list_snapshots(self, role: str = "CENTRAL_ADMIN") -> Dict[str, Any]:
-        self._assert_ops_role(role)
-        durable_rows = self.persistence.list_db_snapshots(limit=50)
-        by_id = {s["snapshot_id"]: dict(s) for s in self.store.db_snapshots if s.get("snapshot_id")}
-        for row in durable_rows:
-            sid = row["snapshot_id"]
-            if sid in by_id:
-                by_id[sid]["durable_in_db"] = True
-            else:
-                by_id[sid] = {**row, "file_path": None, "restore_verified": False}
-        merged = sorted(by_id.values(), key=lambda x: str(x.get("created_at", "")), reverse=True)[:50]
-        self.store.db_snapshots = merged
-        return {
-            "persistence": self.persistence.status(),
-            "snapshots": merged,
-        }
+        self._check_role(role)
+        return {"snapshots": [self._describe(path, json.loads(path.read_text(encoding="utf-8"))) for path in self._files()]}
+
+    def daily(self) -> Dict[str, Any]:
+        made = self.create_snapshot(label="daily")
+        self.verify_restore(snapshot_id=made["snapshot_id"])
+        for old in self._files()[self.KEEP_FILES:]:
+            old.unlink()
+        return {"snapshot_id": made["snapshot_id"], "verified": True}
 
 
 # ------------------------------------------------------------------

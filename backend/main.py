@@ -12,12 +12,20 @@ Mounts:
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
+import json
 import os
+import re
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
+from functools import partial
+from typing import Any, Callable, Dict, List, Optional
 
 from fastapi import FastAPI, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -73,7 +81,9 @@ from backend.deps import (
 )
 from backend.auth import SESSION_COOKIE_NAME, verify_jwt
 from backend.logging_utils import log_event
-from backend.persistence import DatabaseUnavailableError
+from backend.layout import current_work
+from backend.persistence import ChangedMeanwhile, DatabaseUnavailableError, Work
+from backend.platform_access import PLATFORM_ROLES
 from backend.routers import (
     auth as _auth_mod,
     auth_router,
@@ -179,12 +189,23 @@ def __getattr__(name: str):
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
+async def _follow_other_workers() -> None:
+    """While someone here has a live screen open, look every second for changes made on other workers."""
+    while True:
+        await asyncio.sleep(1)
+        if realtime_broker.active_subscriber_count():
+            with contextlib.suppress(DatabaseUnavailableError):  # it may be back in a second
+                await run_in_threadpool(persistence.refresh, store)
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     await background_scheduler.start()
+    following = asyncio.create_task(_follow_other_workers())
     try:
         yield
     finally:
+        following.cancel()
         await background_scheduler.stop()
 
 
@@ -193,6 +214,136 @@ app = FastAPI(
     version="1.1.0",
     lifespan=lifespan,
 )
+
+# Requests that wait for an outside service (AI, speech, cloud). They must not keep a whole institution
+# waiting, so they run without its turn, and once more with it if its data changed in the meantime.
+SLOW_PATHS = re.compile(r"^/api/v1/(copilot/chat$|voice/|spatial/[^/]+/(generate|extract)|(storage|notifications)/.+/test$)")
+NO_DATA_PATHS = re.compile(r"^/(static/.*|sw\.js|manifest\.json|health/live|api/v1/health/live|api/v1/persistence/reset)?$")
+# A thread here may wait for an institution's turn. Handlers and saving use other threads, so the request
+# whose turn it is can always go on.
+_waiting = ThreadPoolExecutor(max_workers=64, thread_name_prefix="waiting-for-turn")
+
+
+async def _in_waiting_thread(call: Callable[[], Any], if_cancelled: Callable[[Any], None] = lambda _result: None) -> Any:
+    future = _waiting.submit(call)
+    try:
+        return await asyncio.wrap_future(future)
+    except asyncio.CancelledError:
+        future.add_done_callback(lambda f: None if f.cancelled() or f.exception() else if_cancelled(f.result()))
+        raise
+
+
+class SaveChanges:
+    """
+    Gives every request its own copy of the data it changes, and saves that before the answer is sent.
+    How a change is made safely is described in backend/persistence.py.
+    """
+
+    def __init__(self, app: Any) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Dict[str, Any], receive: Any, send: Any) -> None:
+        path = scope.get("path", "")
+        if scope["type"] != "http" or NO_DATA_PATHS.match(path):
+            await self.app(scope, receive, send)
+            return
+        reading = scope["method"] in ("GET", "HEAD", "OPTIONS")
+        # Google accepts a sign-in code once, so this read cannot be run again.
+        can_run_again = bool(SLOW_PATHS.match(path)) or (reading and not path.endswith("/auth/callback"))
+        request = Request(scope, receive)
+        body = b"" if reading else await request.body()
+        hold = [] if reading or can_run_again else self._institution(request, body)
+        try:
+            if path.startswith("/api/v1/stream"):
+                await self._stream(scope, receive, send)
+                return
+            try:
+                answer = await self._run(scope, receive, body, hold, reading, can_run_again)
+            except ChangedMeanwhile as exc:
+                if not can_run_again:
+                    raise
+                answer = await self._run(scope, receive, body, exc.institutions, False, False)
+        except ChangedMeanwhile as exc:
+            answer = self._error(409, str(exc))
+        except DatabaseUnavailableError as exc:
+            answer = self._error(503, str(exc) if reading else f"Your change could not be saved. {exc}")
+        for message in answer:
+            await send(message)
+
+    async def _run(
+        self, scope: Dict[str, Any], receive: Any, body: bytes, hold: List[str], reading: bool, can_run_again: bool
+    ) -> List[Dict[str, Any]]:
+        """Run the request on its own copy, save, and return the answer to send."""
+        answer: List[Dict[str, Any]] = []
+        rest = [{"type": "http.request", "body": body, "more_body": False}]
+
+        async def replay() -> Dict[str, Any]:
+            return rest.pop() if rest else await receive()
+
+        async def keep(message: Dict[str, Any]) -> None:
+            answer.append(message)
+
+        if hold:
+            work = await _in_waiting_thread(partial(Work, persistence, store, hold), Work.abandon)
+        else:
+            work = await run_in_threadpool(Work, persistence, store, (), reading)
+        token = current_work.set(work)
+        try:
+            await self.app(dict(scope), replay, keep)
+            status = answer[0]["status"]
+            if status < 500:
+                save = partial(work.finish, refused=status >= 400, can_run_again=can_run_again)
+                if hold:
+                    await run_in_threadpool(save)
+                elif await run_in_threadpool(work.view.changes, status >= 400):
+                    await _in_waiting_thread(save)
+        finally:
+            current_work.reset(token)
+            work.abandon()
+        return answer
+
+    async def _stream(self, scope: Dict[str, Any], receive: Any, send: Any) -> None:
+        """A live feed: what signing in to it changed is saved first, then it follows the shared data."""
+        work = await run_in_threadpool(Work, persistence, store, (), True)
+        token = current_work.set(work)
+
+        async def save_then_send(message: Dict[str, Any]) -> None:
+            if message["type"] == "http.response.start":
+                with contextlib.suppress(ChangedMeanwhile):  # only a count of uses, and someone else just counted
+                    await _in_waiting_thread(partial(work.finish, refused=message["status"] >= 400))
+            await send(message)
+
+        try:
+            await self.app(scope, receive, save_then_send)
+        finally:
+            current_work.reset(token)
+            work.abandon()
+
+    @staticmethod
+    def _institution(request: Request, body: bytes) -> List[str]:
+        """
+        Whose turn to wait for. If this is wrong the change is still safe: the check when saving finds
+        out if something was overtaken, and the person is asked to try again.
+        """
+        claims = _signed_in(request)
+        if claims and claims.get("role") not in PLATFORM_ROLES:
+            return [claims["tenant_id"]] if claims.get("tenant_id") in store.organizations else []
+        named = [*request.url.path.split("/"), request.query_params.get("tenant_id")]
+        if body[:1] == b"{":
+            with contextlib.suppress(ValueError):
+                named.append(json.loads(body).get("tenant_id"))
+        return [name for name in named if isinstance(name, str) and name in store.organizations][:1]
+
+    @staticmethod
+    def _error(status: int, detail: str) -> List[Dict[str, Any]]:
+        response = JSONResponse({"detail": detail}, status_code=status, headers={"Retry-After": "5"})
+        return [
+            {"type": "http.response.start", "status": status, "headers": response.raw_headers},
+            {"type": "http.response.body", "body": response.body},
+        ]
+
+
+app.add_middleware(SaveChanges)  # first added = innermost: refused callers never get this far
 
 app.add_middleware(
     CORSMiddleware,
@@ -245,15 +396,20 @@ async def structured_json_request_logging(request: Request, call_next):
     return response
 
 
+def _signed_in(request: Request) -> Optional[Dict[str, Any]]:
+    """What the caller's sign-in token says, checked by its signature only."""
+    auth_header = request.headers.get("authorization", "")
+    token = auth_header[7:].strip() if auth_header.lower().startswith("bearer ") else request.cookies.get(SESSION_COOKIE_NAME)
+    return verify_jwt(token, auth_manager.jwt_secret) if token else None
+
+
 def _rate_limit_identity(request: Request) -> str:
     """
     Count signed-in people by account, so a campus behind one address does not share a limit.
     Everyone else is counted by address: only the entry added by our own proxy is trusted,
     because earlier entries in X-Forwarded-For are written by the caller.
     """
-    auth_header = request.headers.get("authorization", "")
-    token = auth_header[7:].strip() if auth_header.lower().startswith("bearer ") else request.cookies.get(SESSION_COOKIE_NAME)
-    claims = verify_jwt(token, auth_manager.jwt_secret) if token else None
+    claims = _signed_in(request)
     if claims and claims.get("email"):
         return f"user:{claims['email']}"
     hops = max(0, int(os.getenv("TRUSTED_PROXY_HOPS", "0") or "0"))
@@ -296,25 +452,6 @@ async def security_headers_and_rate_limit(request: Request, call_next):
         response.headers["X-RateLimit-Remaining"] = str(rl["remaining"])
         response.headers["X-RateLimit-Reset"] = str(rl["reset_in"])
     apply_security_headers(response, is_https=is_https)
-    return response
-
-
-@app.middleware("http")
-async def auto_persist_mutations(request: Request, call_next):
-    response = await call_next(request)
-    changed = request.method in ("POST", "PATCH", "PUT", "DELETE") and 200 <= response.status_code < 300
-    if changed or store.needs_save:
-        path = request.url.path
-        # High-churn kiosk/telemetry routes write directly to normalized tables;
-        # still keep primary_snapshot consistent under distributed lock for non-reset mutations.
-        if not path.endswith("/persistence/reset"):
-            try:
-                store.needs_save = False
-                persistence.save_store(store)
-            except DatabaseUnavailableError as exc:
-                return JSONResponse(
-                    status_code=503, content={"detail": f"Your change could not be saved. {exc}"}
-                )
     return response
 
 

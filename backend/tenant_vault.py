@@ -1,25 +1,22 @@
 """
-OmniSpace Zero-Visibility Tenant Vault, CMEK/BYOK Envelope Encryption,
-Strict Backend Authorization Firewall & Log Redaction.
+Encryption of what an institution keeps private, and the rule that the platform's own people cannot open it.
 
-Security guarantees:
-- Tenant-controlled encryption keys (CMEK/BYOK): supports AWS KMS, Azure Key Vault,
-  Google Cloud KMS, HashiCorp Vault, or Tenant-Managed Passphrase/Key.
-- Envelope encryption: each tenant gets a unique 256-bit Data Encryption Key (DEK)
-  wrapped by the tenant's Key Encryption Key (KEK). Uses AES-256-GCM when
-  `cryptography` is installed, with a zero-dependency authenticated AEAD
-  (HKDF-SHA256 + SHA-256 CTR + HMAC-SHA256 Encrypt-then-MAC) fallback so Render
-  free-tier & local environments remain encrypted with zero extra pip installs.
-- Zero default visibility for MASTER_OWNER / MASTER_ADMIN / PLATFORM_ADMIN /
-  ON_PREM_ADMIN on all tenant content (reading materials, tasks, assignments,
-  org profile/links, cloud credentials, personal vaults).
-- An institution's admin can open its data to the platform team for a limited time:
-  see backend.platform_access. This engine only ever sees the institution's own roles.
+- Each institution has its own random keys. They encrypt its documents, tasks, profile, cloud passwords
+  and personal storage (AES-256-GCM).
+- Those keys are stored in the database only in wrapped form. Unwrapping needs a secret that is NOT in
+  the database: DATA_ENCRYPTION_SECRET from the server's environment, or JWT_SECRET if that is not set.
+  A copy of the database alone is therefore unreadable. Whoever holds the server and its environment can
+  read it; keys held by the institution itself (AWS, Azure, Google, HashiCorp) are not available yet.
+- After changing the secret, run scripts/reencrypt.py.
+- MASTER_OWNER, MASTER_ADMIN, PLATFORM_ADMIN and ON_PREM_ADMIN are refused here. An institution's admin
+  can open its data to the platform team for a limited time: see backend.platform_access. This engine
+  only ever sees the institution's own roles.
 """
 
 from __future__ import annotations
 
 import base64
+import contextlib
 import copy
 import hashlib
 import hmac
@@ -27,18 +24,14 @@ import json
 import os
 import secrets
 import uuid
-from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from backend.core import PermissionDeniedError, TenantIsolationError, iso_now, utc_now
+from cryptography.exceptions import InvalidTag
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from cryptography.hazmat.primitives.hashes import SHA256
+from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
-try:
-    from cryptography.hazmat.primitives.ciphers.aead import AESGCM  # type: ignore
-    HAS_AESGCM = True
-except Exception:
-    AESGCM = None
-    HAS_AESGCM = False
-
+from backend.core import PermissionDeniedError, TenantIsolationError, iso_now
 
 SERVICE_PROVIDER_BLOCKED_ROLES = {
     "MASTER_OWNER",
@@ -47,13 +40,9 @@ SERVICE_PROVIDER_BLOCKED_ROLES = {
     "ON_PREM_ADMIN",
 }
 
-SUPPORTED_KMS_PROVIDERS = {
-    "TENANT_MANAGED_KEY",
-    "AWS_KMS",
-    "AZURE_KEY_VAULT",
-    "GCP_CLOUD_KMS",
-    "HASHICORP_VAULT",
-}
+# What the vault record says about where its key comes from. Old records name other providers, which
+# were never really connected; they are moved to this one.
+SERVER_KEY = "OMNISPACE_SERVER_KEY"
 
 SENSITIVE_KEY_TOKENS = (
     "secret",
@@ -96,202 +85,189 @@ def redact_sensitive_payload(obj: Any) -> Any:
     return obj
 
 
-def _hkdf_expand(key: bytes, info: bytes, length: int = 32) -> bytes:
-    """RFC 5869 HKDF-Expand using HMAC-SHA256."""
-    out = b""
-    t = b""
-    counter = 1
-    while len(out) < length:
-        t = hmac.new(key, t + info + bytes([counter]), hashlib.sha256).digest()
-        out += t
-        counter += 1
-    return out[:length]
+def derive_key(secret: str, salt: bytes, purpose: str) -> bytes:
+    """A 256-bit key for one purpose. The secret must be long and random (backend.config checks that)."""
+    return HKDF(algorithm=SHA256(), length=32, salt=salt, info=f"omnispace:{purpose}".encode()).derive(secret.encode())
 
 
-def _keystream_ctr(enc_key: bytes, nonce: bytes, length: int) -> bytes:
-    """Deterministic SHA-256 counter-mode keystream for zero-dependency AEAD."""
-    out = bytearray()
-    counter = 0
-    while len(out) < length:
-        block = hmac.new(
-            enc_key,
-            nonce + counter.to_bytes(4, "big"),
-            hashlib.sha256,
-        ).digest()
-        out.extend(block)
-        counter += 1
-    return bytes(out[:length])
+def server_secret() -> str:
+    # The last one is only reached in local development: elsewhere the app does not start without JWT_SECRET.
+    return os.getenv("DATA_ENCRYPTION_SECRET", "").strip() or os.getenv("JWT_SECRET", "").strip() or "local development only"
 
 
 def aead_encrypt(key: bytes, plaintext: bytes, aad: bytes = b"") -> Dict[str, str]:
-    """Authenticated encryption returning algorithm, nonce, ciphertext, and tag."""
-    if len(key) != 32:
-        key = hashlib.sha256(key).digest()
     nonce = secrets.token_bytes(12)
-    if HAS_AESGCM and AESGCM is not None:
-        ct = AESGCM(key).encrypt(nonce, plaintext, aad)
-        return {
-            "alg": "AES-256-GCM",
-            "nonce": base64.b64encode(nonce).decode("ascii"),
-            "ciphertext": base64.b64encode(ct).decode("ascii"),
-        }
-    enc_key = _hkdf_expand(key, b"omnispace-aead-enc-v1", 32)
-    mac_key = _hkdf_expand(key, b"omnispace-aead-mac-v1", 32)
-    stream = _keystream_ctr(enc_key, nonce, len(plaintext))
-    ct = bytes(a ^ b for a, b in zip(plaintext, stream))
-    tag = hmac.new(mac_key, aad + nonce + ct, hashlib.sha256).digest()
     return {
-        "alg": "AEAD-HMAC-SHA256-CTR",
+        "alg": "AES-256-GCM",
         "nonce": base64.b64encode(nonce).decode("ascii"),
-        "ciphertext": base64.b64encode(ct).decode("ascii"),
-        "tag": base64.b64encode(tag).decode("ascii"),
+        "ciphertext": base64.b64encode(AESGCM(key).encrypt(nonce, plaintext, aad)).decode("ascii"),
     }
 
 
 def aead_decrypt(key: bytes, envelope: Dict[str, str], aad: bytes = b"") -> bytes:
-    """Verify authentication tag and decrypt an AEAD envelope."""
-    if len(key) != 32:
-        key = hashlib.sha256(key).digest()
-    alg = envelope.get("alg", "")
-    nonce = base64.b64decode(envelope["nonce"])
-    ct = base64.b64decode(envelope["ciphertext"])
-    if alg == "AES-256-GCM":
-        if not HAS_AESGCM or AESGCM is None:
-            raise ValueError("AES-256-GCM ciphertext requires the `cryptography` package.")
-        return AESGCM(key).decrypt(nonce, ct, aad)
-    if alg == "AEAD-HMAC-SHA256-CTR":
-        enc_key = _hkdf_expand(key, b"omnispace-aead-enc-v1", 32)
-        mac_key = _hkdf_expand(key, b"omnispace-aead-mac-v1", 32)
-        expected_tag = hmac.new(mac_key, aad + nonce + ct, hashlib.sha256).digest()
-        provided_tag = base64.b64decode(envelope.get("tag", ""))
-        if not hmac.compare_digest(expected_tag, provided_tag):
-            raise ValueError("Ciphertext integrity check failed (invalid tenant key or tampered data).")
-        stream = _keystream_ctr(enc_key, nonce, len(ct))
-        return bytes(a ^ b for a, b in zip(ct, stream))
-    raise ValueError(f"Unsupported encryption algorithm: {alg}")
+    """Decrypt, or raise InvalidTag if the key is wrong or anything was changed."""
+    nonce, ciphertext = base64.b64decode(envelope["nonce"]), base64.b64decode(envelope["ciphertext"])
+    if envelope["alg"] == "AES-256-GCM":
+        return AESGCM(key).decrypt(nonce, ciphertext, aad)
+    return _decrypt_without_aes(key, nonce, ciphertext, base64.b64decode(envelope["tag"]), aad)
+
+
+def _decrypt_without_aes(key: bytes, nonce: bytes, ciphertext: bytes, tag: bytes, aad: bytes) -> bytes:
+    """Data written until December 2026 on servers without the `cryptography` package (AEAD-HMAC-SHA256-CTR)."""
+    def expand(info: bytes) -> bytes:
+        return hmac.new(key, info + b"\x01", hashlib.sha256).digest()
+
+    if not hmac.compare_digest(hmac.new(expand(b"omnispace-aead-mac-v1"), aad + nonce + ciphertext, hashlib.sha256).digest(), tag):
+        raise InvalidTag
+    stream = b"".join(
+        hmac.new(expand(b"omnispace-aead-enc-v1"), nonce + block.to_bytes(4, "big"), hashlib.sha256).digest()
+        for block in range(len(ciphertext) // 32 + 1)
+    )
+    return bytes(a ^ b for a, b in zip(ciphertext, stream, strict=False))
+
+
+class ProtectedDataLockedError(ValueError):
+    """An institution's keys cannot be unwrapped with what this server knows."""
 
 
 class TenantVaultEngine:
-    """
-    Manages:
-    1. Tenant-controlled CMEK / BYOK key metadata, DEK wrapping, rotation & crypto-shredding.
-    2. Strict zero-visibility backend firewall blocking MASTER_OWNER / MASTER_ADMIN
-       and cross-tenant actors from tenant content by default.
-    4. Encrypted per-tenant backup snapshots & redacted security audit logs.
-    """
+    """Keeps each institution's keys, encrypts and decrypts with them, and refuses the platform's own people."""
 
-    def __init__(self, store: Any) -> None:
+    def __init__(self, store: Any, make_backup: Optional[Callable[[str], Dict[str, Any]]] = None) -> None:
         self.store = store
-        self._runtime_kek_cache: Dict[str, bytes] = {}
-        self._ensure_initialized()
+        self.make_backup = make_backup  # backend.backup.make for one institution; set in backend.deps
+        for tenant_id in list(store.organizations):
+            with contextlib.suppress(ProtectedDataLockedError):  # reported by problems()
+                self.ensure_tenant_vault(tenant_id)
 
-    def _ensure_initialized(self) -> None:
-        if not hasattr(self.store, "tenant_vaults") or not isinstance(self.store.tenant_vaults, dict):
-            self.store.tenant_vaults = {}
-        if not hasattr(self.store, "security_audit_log") or not isinstance(self.store.security_audit_log, list):
-            self.store.security_audit_log = []
-        for tenant_id in list(self.store.organizations.keys()):
-            if tenant_id not in self.store.tenant_vaults:
-                self._provision_default_vault(tenant_id)
-
-    def _derive_tenant_kek(self, tenant_id: str, kms_uri: str, salt_hex: str, passphrase: Optional[str] = None) -> bytes:
-        """
-        Derive a 32-byte KEK.
-        - In production AWS/Azure/GCP KMS, the KMS service wraps/unwraps the DEK directly
-          via remote API; here we also bind the key derivation to the tenant's KMS URI +
-          tenant-supplied material so keys are never shared across tenants.
-        """
-        salt = bytes.fromhex(salt_hex)
-        material = (passphrase or f"tenant-cmek::{tenant_id}::{kms_uri}").encode("utf-8")
-        return hashlib.pbkdf2_hmac("sha256", material, salt, 60000, dklen=32)
-
-    def _provision_default_vault(self, tenant_id: str) -> Dict[str, Any]:
-        salt_hex = secrets.token_hex(16)
-        kms_uri = f"tenant-cmek://{tenant_id}/keys/primary-v1"
-        kek = self._derive_tenant_kek(tenant_id, kms_uri, salt_hex)
-        dek = secrets.token_bytes(32)
-        wrapped_dek = aead_encrypt(kek, dek, aad=f"wrap:{tenant_id}:v1".encode("utf-8"))
-        self._runtime_kek_cache[tenant_id] = kek
-        vault = {
-            "tenant_id": tenant_id,
-            "kms_provider": "TENANT_MANAGED_KEY",
-            "kms_key_uri": kms_uri,
-            "key_version": 1,
-            "salt_hex": salt_hex,
-            "wrapped_dek": wrapped_dek,
-            "encryption_algorithm": wrapped_dek["alg"],
-            "cmek_customer_managed": True,
-            "master_admin_access_default": "BLOCKED",
-            "shredded": False,
-            "created_at": iso_now(),
-            "rotated_at": iso_now(),
-        }
-        self.store.tenant_vaults[tenant_id] = vault
+    # -- keys ----------------------------------------------------------
+    def ensure_tenant_vault(self, tenant_id: str) -> Dict[str, Any]:
+        self.store._assert_tenant(tenant_id)
+        vault = self.store.tenant_vaults.get(tenant_id)
+        if vault is None:
+            vault = self._new_vault(tenant_id, version=1)
+        elif "keys" not in vault:
+            vault = self.move_old_vault(tenant_id)
         return vault
 
-    def ensure_tenant_vault(self, tenant_id: str) -> Dict[str, Any]:
-        self._ensure_initialized()
-        self.store._assert_tenant(tenant_id)
-        if tenant_id not in self.store.tenant_vaults:
-            return self._provision_default_vault(tenant_id)
-        return self.store.tenant_vaults[tenant_id]
+    def _new_vault(self, tenant_id: str, version: int) -> Dict[str, Any]:
+        vault = {
+            "tenant_id": tenant_id, "kms_provider": SERVER_KEY, "kms_key_uri": "Kept by the server, outside the database",
+            "salt": secrets.token_hex(16), "key_version": 0, "keys": {}, "created_at": iso_now(), "rotated_at": iso_now(),
+        }
+        self.store.tenant_vaults[tenant_id] = vault
+        self._add_key(vault, version)
+        return vault
 
-    def _get_tenant_dek(self, tenant_id: str, tenant_passphrase: Optional[str] = None) -> bytes:
-        vault = self.ensure_tenant_vault(tenant_id)
-        if vault.get("shredded"):
-            raise PermissionDeniedError(
-                f"Tenant '{tenant_id}' keys have been crypto-shredded. Encrypted content is permanently unreadable."
-            )
-        kek = self._runtime_kek_cache.get(tenant_id)
-        if tenant_passphrase:
-            kek = self._derive_tenant_kek(tenant_id, vault["kms_key_uri"], vault["salt_hex"], tenant_passphrase)
-        elif kek is None:
-            kek = self._derive_tenant_kek(tenant_id, vault["kms_key_uri"], vault["salt_hex"])
-            self._runtime_kek_cache[tenant_id] = kek
-        aad = f"wrap:{tenant_id}:v{vault['key_version']}".encode("utf-8")
-        return aead_decrypt(kek, vault["wrapped_dek"], aad=aad)
+    @staticmethod
+    def _wrapping_key(vault: Dict[str, Any], secret: str) -> bytes:
+        return derive_key(secret, bytes.fromhex(vault["salt"]), f"institution:{vault['tenant_id']}")
 
-    # ------------------------------------------------------------------
-    # Envelope Encrypt / Decrypt for Tenant Content
-    # ------------------------------------------------------------------
-    def encrypt_tenant_json(
-        self,
-        tenant_id: str,
-        payload: Any,
-        context_label: str = "content",
-        tenant_passphrase: Optional[str] = None,
-    ) -> Dict[str, Any]:
+    def _add_key(self, vault: Dict[str, Any], version: int) -> None:
+        """New data is encrypted with the newest key. Earlier ones stay, to read what they encrypted."""
+        vault["keys"][str(version)] = self._wrap(vault, server_secret(), version, secrets.token_bytes(32))
+        vault["key_version"], vault["rotated_at"] = version, iso_now()
+
+    def _wrap(self, vault: Dict[str, Any], secret: str, version: Any, key: bytes) -> Dict[str, str]:
+        return aead_encrypt(self._wrapping_key(vault, secret), key, aad=f"wrap:{vault['tenant_id']}:v{version}".encode())
+
+    def _unwrap(self, vault: Dict[str, Any], secret: str, version: Any) -> bytes:
+        aad = f"wrap:{vault['tenant_id']}:v{version}".encode()
+        try:
+            return aead_decrypt(self._wrapping_key(vault, secret), vault["keys"][str(version)], aad=aad)
+        except InvalidTag:
+            raise ProtectedDataLockedError(
+                "This institution's protected data cannot be opened, because the server's encryption secret was "
+                "changed. Whoever runs the server can fix this with scripts/reencrypt.py."
+            ) from None
+
+    def change_secret(self, tenant_id: str, old_secret: str) -> bool:
+        """Wrap the institution's keys with the server's present secret. False if they already are."""
         vault = self.ensure_tenant_vault(tenant_id)
-        dek = self._get_tenant_dek(tenant_id, tenant_passphrase)
-        raw = json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
-        aad = f"{tenant_id}:{context_label}:v{vault['key_version']}".encode("utf-8")
-        env = aead_encrypt(dek, raw, aad=aad)
+        try:
+            self._unwrap(vault, server_secret(), vault["key_version"])
+            return False
+        except ProtectedDataLockedError:
+            keys = {version: self._unwrap(vault, old_secret, version) for version in vault["keys"]}
+        vault["keys"] = {version: self._wrap(vault, server_secret(), version, key) for version, key in keys.items()}
+        return True
+
+    def problems(self) -> List[str]:
+        """What the operator should fix, in plain words."""
+        locked = []
+        for tenant_id in self.store.organizations:
+            vault = self.store.tenant_vaults.get(tenant_id)
+            try:
+                if vault and "keys" in vault:
+                    self._unwrap(vault, server_secret(), vault["key_version"])
+                elif vault:
+                    locked.append(tenant_id)
+            except ProtectedDataLockedError:
+                locked.append(tenant_id)
+        return [f"The protected data of {', '.join(locked)} cannot be opened. See README, Encryption."] if locked else []
+
+    # -- data from before December 2026 --------------------------------
+    def move_old_vault(self, tenant_id: str, passphrase: Optional[str] = None) -> Dict[str, Any]:
+        """
+        Until December 2026 the wrapping key was made from values in the same database, so it protected
+        nothing. Encrypt everything again with a new key. A passphrase was never kept anywhere, so data
+        locked with one can only be moved by someone who still knows it.
+        """
+        old = self.store.tenant_vaults[tenant_id]
+        material = passphrase or f"tenant-cmek::{tenant_id}::{old['kms_key_uri']}"
+        wrapping_key = hashlib.pbkdf2_hmac("sha256", material.encode(), bytes.fromhex(old["salt_hex"]), 60000, dklen=32)
+        try:
+            key = aead_decrypt(wrapping_key, old["wrapped_dek"], aad=f"wrap:{tenant_id}:v{old['key_version']}".encode())
+        except InvalidTag:
+            raise ProtectedDataLockedError(
+                "This institution's protected data was locked with a passphrase that the app never kept. Whoever "
+                "runs the server can open it again with scripts/reencrypt.py and that passphrase."
+            ) from None
+        opened = [(holder, place, self._decrypt(key, record), record) for holder, place, record in self._encrypted_records(tenant_id)]
+        vault = self._new_vault(tenant_id, version=int(old["key_version"]) + 1)
+        for holder, place, content, record in opened:
+            holder[place] = {**self.encrypt_tenant_json(tenant_id, content, record["context_label"]), "encrypted_at": record["encrypted_at"]}
+        return vault
+
+    def _encrypted_records(self, tenant_id: str) -> List[Tuple[Any, Any, Dict[str, Any]]]:
+        """Everything of this institution that is stored encrypted: what holds it, under which key or index, and the record."""
+        store = self.store
+        places: List[Tuple[Any, Any]] = [(store.org_workspaces_data, tenant_id), (store.org_profiles, tenant_id)]
+        places += [(connection, "encrypted_credentials") for connection in store.storage_connections.get(tenant_id, [])]
+        for owner, items in store.personal_vaults.items():
+            if owner.startswith(f"{tenant_id}::"):
+                places += [(items, index) for index in range(len(items))]
+        found = [(holder, place, holder.get(place) if isinstance(holder, dict) else holder[place]) for holder, place in places]
+        return [(holder, place, record) for holder, place, record in found if record and record.get("encrypted")]
+
+    # -- encrypting and decrypting -------------------------------------
+    def encrypt_tenant_json(self, tenant_id: str, payload: Any, context_label: str = "content") -> Dict[str, Any]:
+        vault = self.ensure_tenant_vault(tenant_id)
+        version = vault["key_version"]
+        raw = json.dumps(payload, separators=(",", ":"), sort_keys=True).encode()
         return {
             "encrypted": True,
             "tenant_id": tenant_id,
-            "key_version": vault["key_version"],
-            "kms_provider": vault["kms_provider"],
+            "key_version": version,
             "context_label": context_label,
-            "envelope": env,
+            "envelope": aead_encrypt(
+                self._unwrap(vault, server_secret(), version), raw, aad=f"{tenant_id}:{context_label}:v{version}".encode()
+            ),
             "encrypted_at": iso_now(),
         }
 
-    def decrypt_tenant_json(
-        self,
-        tenant_id: str,
-        encrypted_record: Dict[str, Any],
-        tenant_passphrase: Optional[str] = None,
-    ) -> Any:
+    def decrypt_tenant_json(self, tenant_id: str, encrypted_record: Dict[str, Any]) -> Any:
         if not encrypted_record.get("encrypted"):
             return encrypted_record
         if encrypted_record.get("tenant_id") != tenant_id:
             raise TenantIsolationError("Cross-tenant ciphertext decryption blocked.")
-        dek = self._get_tenant_dek(tenant_id, tenant_passphrase)
-        ctx = encrypted_record.get("context_label", "content")
-        kv = encrypted_record.get("key_version", 1)
-        aad = f"{tenant_id}:{ctx}:v{kv}".encode("utf-8")
-        raw = aead_decrypt(dek, encrypted_record["envelope"], aad=aad)
-        return json.loads(raw.decode("utf-8"))
+        vault = self.ensure_tenant_vault(tenant_id)
+        return self._decrypt(self._unwrap(vault, server_secret(), encrypted_record["key_version"]), encrypted_record)
+
+    @staticmethod
+    def _decrypt(key: bytes, record: Dict[str, Any]) -> Any:
+        aad = f"{record['tenant_id']}:{record['context_label']}:v{record['key_version']}".encode()
+        return json.loads(aead_decrypt(key, record["envelope"], aad=aad))
 
     # ------------------------------------------------------------------
     # Immutable Redacted Audit Logging
@@ -305,7 +281,6 @@ class TenantVaultEngine:
         outcome: str,
         details: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
-        self._ensure_initialized()
         entry = {
             "audit_id": f"sec-{uuid.uuid4().hex[:10]}",
             "timestamp": iso_now(),
@@ -317,7 +292,6 @@ class TenantVaultEngine:
             "details": redact_sensitive_payload(details or {}),
         }
         self.store.security_audit_log.insert(0, entry)
-        self.store.security_audit_log = self.store.security_audit_log[:500]
         return entry
 
     # ------------------------------------------------------------------
@@ -341,7 +315,6 @@ class TenantVaultEngine:
         2. Blocks cross-tenant access (actor_tenant_id != target_tenant_id).
         3. Optionally requires CENTRAL_ADMIN (Org Admin) for sensitive config mutations.
         """
-        self._ensure_initialized()
         self.store._assert_tenant(target_tenant_id)
         norm_role = (actor_role or "STANDARD_USER").upper()
 
@@ -391,7 +364,7 @@ class TenantVaultEngine:
         return {"authorized": True, "access_mode": "TENANT_MEMBER"}
 
     # ------------------------------------------------------------------
-    # CMEK Configuration, Key Rotation, Crypto-Shredding & Encrypted Backups
+    # What an institution's admin can see and do
     # ------------------------------------------------------------------
     def get_vault_status(
         self,
@@ -413,63 +386,24 @@ class TenantVaultEngine:
             "kms_provider": vault["kms_provider"],
             "kms_key_uri": vault["kms_key_uri"],
             "key_version": vault["key_version"],
-            "encryption_algorithm": vault["encryption_algorithm"],
-            "cmek_customer_managed": vault["cmek_customer_managed"],
-            "master_admin_access_default": vault["master_admin_access_default"],
-            "shredded": vault.get("shredded", False),
+            "encryption_algorithm": "AES-256-GCM",
+            "cmek_customer_managed": False,
+            "master_admin_access_default": "BLOCKED",
             "rotated_at": vault["rotated_at"],
-            "supported_kms_providers": sorted(SUPPORTED_KMS_PROVIDERS),
+            "supported_kms_providers": [SERVER_KEY],
             "security_audit_log": audit,
         }
 
-    def configure_cmek(
-        self,
-        actor_role: str,
-        actor_tenant_id: str,
-        target_tenant_id: str,
-        kms_provider: str,
-        kms_key_uri: str,
-        passphrase: Optional[str] = None,
-    ) -> Dict[str, Any]:
+    def configure_cmek(self, actor_role: str, actor_tenant_id: str, target_tenant_id: str, kms_provider: str, kms_key_uri: str) -> Dict[str, Any]:
+        """Keys held by the institution's own key service. No service is connected, so this never pretends one is."""
         self.assert_tenant_content_access(
             actor_role, actor_tenant_id, target_tenant_id,
             action="configure_cmek", required_scope="vault_admin", require_org_admin=True,
         )
-        provider = kms_provider.strip().upper()
-        if provider not in SUPPORTED_KMS_PROVIDERS:
-            raise ValueError(f"Unsupported KMS provider '{provider}'. Choose from {sorted(SUPPORTED_KMS_PROVIDERS)}.")
-        uri = kms_key_uri.strip()
-        if not uri:
-            raise ValueError("A tenant-controlled KMS key URI or key alias is required.")
-        if provider == "AWS_KMS" and not (uri.startswith("arn:aws:kms:") or uri.startswith("alias/")):
-            raise ValueError("AWS KMS key URI must start with 'arn:aws:kms:' or 'alias/'.")
-        if provider == "AZURE_KEY_VAULT" and ".vault.azure.net/" not in uri:
-            raise ValueError("Azure Key Vault URI must contain '.vault.azure.net/'.")
-        if provider == "GCP_CLOUD_KMS" and not uri.startswith("projects/"):
-            raise ValueError("Google Cloud KMS resource URI must start with 'projects/'.")
-
-        vault = self.ensure_tenant_vault(target_tenant_id)
-        # Unwrap existing DEK with old KEK and re-wrap with new tenant KEK (seamless rotation)
-        existing_dek = self._get_tenant_dek(target_tenant_id)
-        new_version = int(vault["key_version"]) + 1
-        new_salt = secrets.token_hex(16)
-        new_kek = self._derive_tenant_kek(target_tenant_id, uri, new_salt, passphrase)
-        new_wrapped = aead_encrypt(new_kek, existing_dek, aad=f"wrap:{target_tenant_id}:v{new_version}".encode("utf-8"))
-
-        vault["kms_provider"] = provider
-        vault["kms_key_uri"] = uri
-        vault["key_version"] = new_version
-        vault["salt_hex"] = new_salt
-        vault["wrapped_dek"] = new_wrapped
-        vault["encryption_algorithm"] = new_wrapped["alg"]
-        vault["rotated_at"] = iso_now()
-        self._runtime_kek_cache[target_tenant_id] = new_kek
-
-        self._record_audit(
-            target_tenant_id, actor_role, actor_tenant_id, "CMEK_UPDATED_AND_REWRAPPED", "SUCCESS",
-            {"kms_provider": provider, "kms_key_uri": uri, "key_version": new_version},
+        raise ValueError(
+            "Not available yet: OmniSpace cannot use a key from AWS, Azure, Google or HashiCorp. Your data stays "
+            "encrypted with your institution's own key, which this server protects."
         )
-        return self.get_vault_status(actor_role, actor_tenant_id, target_tenant_id)
 
     def rotate_tenant_key(
         self,
@@ -482,53 +416,26 @@ class TenantVaultEngine:
             action="rotate_tenant_key", required_scope="vault_admin", require_org_admin=True,
         )
         vault = self.ensure_tenant_vault(target_tenant_id)
-        return self.configure_cmek(
-            actor_role, actor_tenant_id, target_tenant_id,
-            kms_provider=vault["kms_provider"],
-            kms_key_uri=vault["kms_key_uri"],
+        self._unwrap(vault, server_secret(), vault["key_version"])  # never add a key while the old ones cannot be read
+        self._add_key(vault, int(vault["key_version"]) + 1)
+        self._record_audit(
+            target_tenant_id, actor_role, actor_tenant_id, "KEY_ROTATED", "SUCCESS", {"key_version": vault["key_version"]},
         )
+        return self.get_vault_status(actor_role, actor_tenant_id, target_tenant_id)
 
-    # ------------------------------------------------------------------
-    # Encrypted Per-Tenant Backup Export (Ciphertext Only, Zero Plaintext KEKs)
-    # ------------------------------------------------------------------
     def export_encrypted_backup(
         self,
         actor_role: str,
         actor_tenant_id: str,
         target_tenant_id: str,
     ) -> Dict[str, Any]:
+        """The institution's whole data as one encrypted file, which scripts/restore.py can put back."""
         self.assert_tenant_content_access(
             actor_role, actor_tenant_id, target_tenant_id,
             action="export_encrypted_backup", required_scope="vault_backup", require_org_admin=True,
         )
-        vault = self.ensure_tenant_vault(target_tenant_id)
-        tenant_bundle = {
-            "organization": copy.deepcopy(self.store.organizations.get(target_tenant_id, {})),
-            "org_profile": copy.deepcopy(getattr(self.store, "org_profiles", {}).get(target_tenant_id, {})),
-            "workspace_data": copy.deepcopy(getattr(self.store, "org_workspaces_data", {}).get(target_tenant_id, {})),
-            "disciplines": [d for d in getattr(self.store, "disciplines", {}).values() if d.get("tenant_id") == target_tenant_id],
-            "centers_of_excellence": [c for c in getattr(self.store, "centers_of_excellence", {}).values() if c.get("tenant_id") == target_tenant_id],
-            "campus_areas": [a for a in getattr(self.store, "campus_areas", {}).values() if a.get("tenant_id") == target_tenant_id],
-            "buildings": self.store.list_by_tenant(self.store.buildings, target_tenant_id),
-            "spaces": self.store.list_by_tenant(self.store.spaces, target_tenant_id),
-        }
-        encrypted_blob = self.encrypt_tenant_json(target_tenant_id, tenant_bundle, context_label="tenant_backup")
-        digest = hashlib.sha256(
-            json.dumps(encrypted_blob["envelope"], sort_keys=True).encode("utf-8")
-        ).hexdigest()
+        document = self.make_backup(target_tenant_id)
         self._record_audit(
-            target_tenant_id, actor_role, actor_tenant_id, "ENCRYPTED_BACKUP_EXPORTED", "SUCCESS",
-            {"key_version": vault["key_version"], "sha256": digest[:16]},
+            target_tenant_id, actor_role, actor_tenant_id, "ENCRYPTED_BACKUP_EXPORTED", "SUCCESS", {"sha256": document["sha256"][:16]},
         )
-        return {
-            "backup_id": f"bkp-{uuid.uuid4().hex[:10]}",
-            "tenant_id": target_tenant_id,
-            "created_at": iso_now(),
-            "kms_provider": vault["kms_provider"],
-            "kms_key_uri": vault["kms_key_uri"],
-            "key_version": vault["key_version"],
-            "contains_plaintext_kek": False,
-            "contains_plaintext_tenant_data": False,
-            "ciphertext_sha256": digest,
-            "encrypted_payload": encrypted_blob,
-        }
+        return document

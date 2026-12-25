@@ -1,4 +1,4 @@
-"""Keep test data away from the developer's own database, and start every test with no accounts."""
+"""Keep test data away from real data, and start every test with no accounts."""
 
 import os
 import tempfile
@@ -15,10 +15,6 @@ def no_leftover_accounts():
     """A sample institution counts as real once somebody joins it, so accounts must not leak between tests."""
     from backend.deps import persistence
 
-    conn = persistence._sqlite_connect()
-    try:
-        conn.execute("DELETE FROM omnispace_users;")
-        conn.commit()
-    finally:
-        conn.close()
+    with persistence._db() as db:
+        db.execute("DELETE FROM omnispace_users")
     yield

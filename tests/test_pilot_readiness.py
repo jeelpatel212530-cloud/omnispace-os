@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import os
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -171,7 +170,7 @@ class TestStartup(unittest.TestCase):
         self.assertEqual(scheduler._tasks, [])
 
     def test_unreachable_database_stops_the_app_instead_of_using_a_private_copy(self) -> None:
-        with patch.dict(os.environ, {"ALLOW_SQLITE_FALLBACK": ""}), self.assertRaises(DatabaseUnavailableError):
+        with self.assertRaises(DatabaseUnavailableError):
             PersistenceManager(database_url="postgresql://x:y@127.0.0.1:1/none", pool_timeout=1, pool_min_size=1, pool_max_size=2)
 
     def test_production_cannot_start_with_login_off(self) -> None:
@@ -184,19 +183,6 @@ class TestStartup(unittest.TestCase):
     def test_no_personal_email_is_built_in(self) -> None:
         source = "".join(p.read_text(encoding="utf-8") for p in Path(main_mod.__file__).parent.rglob("*.py"))
         self.assertNotIn("@gmail.com", source)
-
-
-@unittest.skipUnless(os.getenv("TEST_DATABASE_URL"), "set TEST_DATABASE_URL to test against PostgreSQL")
-class TestPostgres(unittest.TestCase):
-    def test_check_ins_reach_the_relational_tables(self) -> None:
-        with patch.dict(os.environ, {"AUTO_INIT_SQL": "true"}):
-            db = PersistenceManager(database_url=os.environ["TEST_DATABASE_URL"])
-        self.assertEqual(db.backend, "neon_postgresql", db.last_error)
-        live = OmniSpaceStore().space_live_state["sp-lh204"]
-        db.upsert_space_live_state(HOME, "sp-lh204", live)
-        with db.tenant_transaction(HOME) as cur:
-            cur.execute("SELECT count(*) FROM public.space_live_state WHERE space_id = 'sp-lh204'")
-            self.assertEqual(cur.fetchone()[0], 1)
 
 
 if __name__ == "__main__":

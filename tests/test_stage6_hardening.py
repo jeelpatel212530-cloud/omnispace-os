@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -13,7 +12,6 @@ from backend.core import OmniSpaceStore, PermissionDeniedError
 from backend.persistence import PersistenceManager
 from backend.pre_stage6_upgrades import RealtimeEventBroker
 from backend.stage6_hardening import (
-    DatabaseBackupVerifier,
     NotificationDispatcher,
     SlidingWindowRateLimiter,
     apply_security_headers,
@@ -54,9 +52,6 @@ class TestStage6Hardening(unittest.TestCase):
         self.auth = AuthManager(self.persistence)
         self.broker = RealtimeEventBroker(self.store)
         self.notifier = NotificationDispatcher(self.store, self.broker)
-        self.verifier = DatabaseBackupVerifier(
-            self.store, self.persistence, backup_dir=self.tmp_dir / "backups"
-        )
 
     def tearDown(self) -> None:
         self._tmp.cleanup()
@@ -122,60 +117,6 @@ class TestStage6Hardening(unittest.TestCase):
 
         self.assertTrue(self.auth.revoke_jwt(access_1, reason="logout"))
         self.assertIsNone(self.auth.get_session_from_headers_and_cookies(f"Bearer {access_1}", None))
-
-    def test_db_snapshot_and_dry_run_restore_verification(self) -> None:
-        snap = self.verifier.create_snapshot(role="CENTRAL_ADMIN", label="unit_test")
-        self.assertTrue(Path(snap["file_path"]).exists())
-        self.assertEqual(len(snap["sha256"]), 64)
-
-        res = self.verifier.verify_restore(role="CENTRAL_ADMIN", snapshot_id=snap["snapshot_id"])
-        self.assertTrue(res["verified"])
-        self.assertTrue(res["checksum_valid"])
-        self.assertTrue(res["counts_valid"])
-        self.assertEqual(res["tenants_restored"], len(self.store.organizations))
-
-        p = Path(snap["file_path"])
-        env = json.loads(p.read_text(encoding="utf-8"))
-        env["payload"]["organizations"]["tampered"] = {"tenant_id": "tampered"}
-        p.write_text(json.dumps(env), encoding="utf-8")
-        tampered = self.verifier.verify_restore(role="CENTRAL_ADMIN", snapshot_id=snap["snapshot_id"])
-        self.assertFalse(tampered["checksum_valid"])
-        self.assertFalse(tampered["verified"])
-
-        with self.assertRaises(PermissionDeniedError):
-            self.verifier.create_snapshot(role="STANDARD_USER")
-
-    def test_db_snapshot_survives_redeployment_after_ephemeral_disk_wipe(self) -> None:
-        import shutil
-
-        snap = self.verifier.create_snapshot(role="CENTRAL_ADMIN", label="pre_redeploy")
-        self.persistence.save_store(self.store)
-        self.assertTrue(snap["durable_in_db"])
-
-        # Simulate Render container redeployment wiping ephemeral local disk backups
-        shutil.rmtree(self.tmp_dir / "backups")
-        self.assertFalse((self.tmp_dir / "backups").exists())
-
-        # Boot a brand-new store & verifier pointing at the same persistent DB
-        fresh_store = OmniSpaceStore()
-        fresh_persistence = PersistenceManager(
-            database_url="",
-            sqlite_path=str(self.tmp_dir / "stage6_test.db"),
-        )
-        fresh_persistence.load_store(fresh_store)
-        fresh_verifier = DatabaseBackupVerifier(
-            fresh_store, fresh_persistence, backup_dir=self.tmp_dir / "new_empty_backups"
-        )
-
-        listed = fresh_verifier.list_snapshots(role="CENTRAL_ADMIN")
-        self.assertTrue(any(s["snapshot_id"] == snap["snapshot_id"] for s in listed["snapshots"]))
-
-        verified = fresh_verifier.verify_restore(role="CENTRAL_ADMIN", snapshot_id=snap["snapshot_id"])
-        self.assertTrue(verified["verified"])
-        self.assertTrue(verified["checksum_valid"])
-        self.assertTrue(verified["counts_valid"])
-        self.assertTrue(verified["survives_redeploy"])
-        self.assertEqual(verified["loaded_from"], "sqlite")
 
     def test_notification_ssrf_guard_and_zero_pii_sanitization(self) -> None:
         with self.assertRaises(PermissionDeniedError):
