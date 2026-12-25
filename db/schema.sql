@@ -66,7 +66,8 @@ CREATE TABLE IF NOT EXISTS omnispace_users (
     role TEXT NOT NULL DEFAULT 'STANDARD_USER',
     provider TEXT NOT NULL DEFAULT 'google_oidc',
     last_login_at TEXT NOT NULL,
-    show_role_publicly BOOLEAN NOT NULL DEFAULT TRUE
+    show_role_publicly BOOLEAN NOT NULL DEFAULT TRUE,
+    account_id TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS omnispace_revoked_tokens (
     jti TEXT PRIMARY KEY,
@@ -115,6 +116,7 @@ CREATE TABLE IF NOT EXISTS omnispace_scheduler_leases (
 -- PostgreSQL only from here --
 
 ALTER TABLE omnispace_users ADD COLUMN IF NOT EXISTS show_role_publicly BOOLEAN NOT NULL DEFAULT TRUE;
+ALTER TABLE omnispace_users ADD COLUMN IF NOT EXISTS account_id TEXT NOT NULL DEFAULT '';
 
 -- Row-level security. The app names the institution with
 --   SELECT set_config('app.current_tenant_id', '<institution>', true)

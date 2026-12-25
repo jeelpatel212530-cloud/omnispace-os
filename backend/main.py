@@ -218,7 +218,10 @@ app = FastAPI(
 # Requests that wait for an outside service (AI, speech, cloud). They must not keep a whole institution
 # waiting, so they run without its turn, and once more with it if its data changed in the meantime.
 SLOW_PATHS = re.compile(r"^/api/v1/(copilot/chat$|voice/|spatial/[^/]+/(generate|extract)|(storage|notifications)/.+/test$)")
-NO_DATA_PATHS = re.compile(r"^/(static/.*|sw\.js|manifest\.json|health/live|api/v1/health/live|api/v1/persistence/reset)?$")
+# These open no change of their own here. Signing in waits for Google first and then makes its change in backend/people.py.
+NO_DATA_PATHS = re.compile(
+    r"^/(static/.*|sw\.js|manifest\.json|health/live|api/v1/health/live|api/v1/persistence/reset|api/(v1/)?auth/callback)?$"
+)
 # A thread here may wait for an institution's turn. Handlers and saving use other threads, so the request
 # whose turn it is can always go on.
 _waiting = ThreadPoolExecutor(max_workers=64, thread_name_prefix="waiting-for-turn")
@@ -248,7 +251,6 @@ class SaveChanges:
             await self.app(scope, receive, send)
             return
         reading = scope["method"] in ("GET", "HEAD", "OPTIONS")
-        signing_in = path.endswith("/auth/callback")  # Google accepts its code once, so this cannot run twice
         request = Request(scope, receive)
         body = b"" if reading else await request.body()
         free = reading or bool(SLOW_PATHS.match(path))  # runs without waiting for a turn
@@ -258,10 +260,8 @@ class SaveChanges:
                 await self._stream(scope, receive, send)
                 return
             try:
-                answer = await self._run(scope, receive, body, hold, reading and not signing_in, strict=free and not signing_in)
+                answer = await self._run(scope, receive, body, hold, reading, strict=free)
             except ChangedMeanwhile as exc:
-                if signing_in:
-                    raise
                 # Nothing was saved or sent, so do it again, this time with every turn it needs.
                 answer = await self._run(scope, receive, body, sorted({*hold, *exc.institutions}), reading=False, strict=False)
         except ChangedMeanwhile as exc:

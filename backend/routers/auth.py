@@ -2,20 +2,23 @@
 
 from __future__ import annotations
 
+import logging
 import secrets
 import urllib.parse
 from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, RedirectResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
-from backend.auth import REFRESH_COOKIE_NAME, SESSION_COOKIE_NAME, STATE_COOKIE_NAME, AuthError
+from backend.auth import REFRESH_COOKIE_NAME, REFRESH_COOKIE_PATH, SESSION_COOKIE_NAME, STATE_COOKIE_NAME, AuthError
 from backend.core import PermissionDeniedError, TenantIsolationError
+from backend.database import DatabaseUnavailableError
 from backend.deps import (
     OPS_ROLES,
     PLATFORM_ROLES,
     auth_manager,
+    http_logger,
     people,
     persistence,
     platform_access,
@@ -28,6 +31,7 @@ from backend.deps import (
     _handle_err,
     _resolve_actor,
 )
+from backend.logging_utils import log_event
 
 router = APIRouter(dependencies=[Depends(require_mutation_auth)])
 
@@ -115,10 +119,9 @@ def auth_callback(
     redirect_uri = auth_manager.resolve_redirect_uri(str(request.base_url))
     try:
         profile = auth_manager.exchange_code_for_profile(code=code, redirect_uri=redirect_uri)
-        user = auth_manager.upsert_login_user(profile)
+        user = people.sign_in(profile, store)
         jwt_token = auth_manager.issue_session_token(user)
         refresh_token = auth_manager.issue_refresh_token(user)
-        store.emit_event(user["tenant_id"], "USER_SSO_LOGIN", {"role": user["role"], "provider": "google_oidc"})
         resp = RedirectResponse(url="/?auth=success", status_code=302)
         is_https = redirect_uri.startswith("https://")
         resp.set_cookie(
@@ -134,15 +137,19 @@ def auth_callback(
             key=REFRESH_COOKIE_NAME,
             value=refresh_token,
             max_age=86400 * 30,
-            path="/api/auth",
+            path=REFRESH_COOKIE_PATH,
             httponly=True,
             samesite="lax",
             secure=is_https,
         )
         resp.delete_cookie(STATE_COOKIE_NAME, path="/")
         return resp
+    except (AuthError, DatabaseUnavailableError) as exc:
+        reason = str(exc)
     except Exception as exc:
-        return RedirectResponse(url=f"/?auth_error={urllib.parse.quote(str(exc)[:180])}", status_code=302)
+        log_event(http_logger, "sign_in_failed", level=logging.ERROR, error=repr(exc))
+        reason = "Signing in did not work. Please try again."
+    return RedirectResponse(url=f"/?auth_error={urllib.parse.quote(reason[:180])}", status_code=302)
 
 
 @router.get("/api/auth/me")
@@ -219,7 +226,7 @@ def auth_logout(request: Request) -> JSONResponse:
         "revoked_refresh_token": revoked_refresh,
     })
     resp.delete_cookie(SESSION_COOKIE_NAME, path="/")
-    resp.delete_cookie(REFRESH_COOKIE_NAME, path="/api/auth")
+    resp.delete_cookie(REFRESH_COOKIE_NAME, path=REFRESH_COOKIE_PATH)
     return resp
 
 
@@ -254,7 +261,7 @@ def auth_refresh_session(request: Request, req: Optional[RefreshTokenReq] = None
             key=REFRESH_COOKIE_NAME,
             value=rotated["refresh_token"],
             max_age=86400 * 30,
-            path="/api/auth",
+            path=REFRESH_COOKIE_PATH,
             httponly=True,
             samesite="lax",
             secure=is_https,
@@ -280,8 +287,10 @@ def auth_list_users(request: Request) -> Dict[str, Any]:
     session = _current_session(request)
     role = (session or {}).get("role")
     if role in PLATFORM_ROLES:
-        open_to_me = {t for t in store.organizations if platform_access.may_open(t, role)}
-        return {"users": [u for u in persistence.list_users() if u["role"] in PLATFORM_ROLES or u["tenant_id"] in open_to_me]}
+        users = [u for u in persistence.list_users() if u["role"] in PLATFORM_ROLES or platform_access.may_open(u["tenant_id"], role)]
+        for tenant_id in {u["tenant_id"] for u in users if u["role"] not in PLATFORM_ROLES}:
+            platform_gate(request, session, tenant_id, role)  # so that the institution sees its people were looked at
+        return {"users": users}
     if role != "CENTRAL_ADMIN":
         raise HTTPException(status_code=403, detail="CENTRAL_ADMIN session required to view users.")
     return {"users": persistence.list_users(tenant_id=session["tenant_id"])}
@@ -353,10 +362,10 @@ def _caller(request: Request, tenant_id: str, role: str) -> Tuple[str, str, str]
 
 
 def _institution_admin(request: Request, tenant_id: str, role: str) -> str:
-    """Only the institution's own admin decides; nobody appointed by the platform can."""
+    """Only the institution's own admin decides who opens its data or sends into it; nobody appointed by the platform can."""
     own_tenant, own_role, name = _caller(request, tenant_id, role)
     if own_tenant != tenant_id or own_role != "CENTRAL_ADMIN":
-        raise PermissionDeniedError("Only this institution's own admin can decide who opens its data.")
+        raise PermissionDeniedError("Only this institution's own admin can decide this.")
     return name
 
 
@@ -419,6 +428,43 @@ def create_guest_token(req: GuestTokenReq, request: Request) -> Dict[str, Any]:
         _handle_err(exc)
 
 
+class SensorKeyReq(BaseModel):
+    role: str = "CENTRAL_ADMIN"
+    label: str = Field(min_length=1, max_length=80)
+
+
+@router.post("/api/v1/connectors/{target_tenant_id}/keys")
+def create_sensor_key(target_tenant_id: str, req: SensorKeyReq, request: Request) -> Dict[str, Any]:
+    """A key with which this institution's own sensors and Wi-Fi collector send counts. Shown once, never again."""
+    try:
+        _institution_admin(request, target_tenant_id, req.role)
+        store._assert_tenant(target_tenant_id)
+        made = auth_manager.issue_kiosk_device_token(target_tenant_id, "", label=req.label.strip(), ttl_days=730)
+        return {"key_id": made["token_id"], "key": made["kiosk_token"], "label": made["label"], "expires_at": made["expires_at"]}
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@router.get("/api/v1/connectors/{target_tenant_id}/keys")
+def list_sensor_keys(target_tenant_id: str, request: Request, role: str = Query("CENTRAL_ADMIN")) -> Dict[str, Any]:
+    try:
+        _institution_admin(request, target_tenant_id, role)
+        return {"tenant_id": target_tenant_id, "keys": auth_manager.sensor_keys(target_tenant_id)}
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@router.delete("/api/v1/connectors/{target_tenant_id}/keys/{key_id}")
+def end_sensor_key(target_tenant_id: str, key_id: str, request: Request, role: str = Query("CENTRAL_ADMIN")) -> Dict[str, Any]:
+    try:
+        _institution_admin(request, target_tenant_id, role)
+        if key_id not in {k["key_id"] for k in auth_manager.sensor_keys(target_tenant_id)}:
+            raise TenantIsolationError("This key does not exist or was already ended.")
+        return {"key_id": key_id, "ended": auth_manager.revoke_kiosk_device_token(key_id, reason="ended_by_admin")}
+    except Exception as exc:
+        _handle_err(exc)
+
+
 @router.post("/api/v1/auth/kiosk-tokens")
 def issue_kiosk_token(req: KioskDeviceTokenReq, request: Request) -> Dict[str, Any]:
     try:
@@ -447,7 +493,7 @@ def list_kiosk_tokens(
         resolved_tenant, resolved_role = _resolve_actor(request, tenant_id, role)
         if resolved_role not in ("CENTRAL_ADMIN", "FACILITY_MANAGER", "PLATFORM_ADMIN", "ON_PREM_ADMIN", "MASTER_OWNER"):
             raise PermissionDeniedError(f"Role '{resolved_role}' cannot list kiosk device tokens.")
-        return {"tenant_id": resolved_tenant, "tokens": persistence.list_kiosk_tokens(resolved_tenant)}
+        return {"tenant_id": resolved_tenant, "tokens": [t for t in persistence.list_kiosk_tokens(resolved_tenant) if t["space_id"]]}
     except Exception as exc:
         _handle_err(exc)
 

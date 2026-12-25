@@ -37,7 +37,7 @@ FORMAT = "omnispace-backup-1"
 
 # Tables besides the records and logs. Those with a tenant_id go into an institution's own backup too.
 TABLES = {
-    "omnispace_users": ("email", "sub", "name", "picture", "tenant_id", "role", "provider", "last_login_at", "show_role_publicly"),
+    "omnispace_users": ("email", "sub", "name", "picture", "tenant_id", "role", "provider", "last_login_at", "show_role_publicly", "account_id"),
     "omnispace_occupancy_hours": ("tenant_id", *HOURS_COLUMNS),
     "omnispace_kiosk_tokens": (
         "token_id", "tenant_id", "space_id", "zone_id", "token_hash", "label", "revoked", "revoked_reason", "created_at", "expires_at",

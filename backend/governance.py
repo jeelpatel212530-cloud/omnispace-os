@@ -1020,6 +1020,12 @@ class GovernanceEngine:
         )
         return copy.deepcopy(ma)
 
+    def master_admin_status(self, email: str) -> Optional[str]:
+        """ACTIVE or SUSPENDED for someone the owner appointed, None for everyone else."""
+        email = email.strip().lower()
+        found = {a["status"] for a in self._ensure_state()["master_admins"].values() if email and a.get("email") == email}
+        return "ACTIVE" if "ACTIVE" in found else "SUSPENDED" if found else None
+
     def remove_master_admin(self, actor_role: str, master_admin_id: str) -> Dict[str, Any]:
         """Exclusively allows MASTER_OWNER to remove a chosen MASTER_ADMIN."""
         self.assert_immutable_master_owner(master_admin_id, actor_role, "remove")
@@ -1036,7 +1042,7 @@ class GovernanceEngine:
             "MASTER_ADMIN_REMOVED",
             f"Master Owner removed chosen MASTER_ADMIN {ma['display_name']}.",
         )
-        return {"removed": True, "master_admin_id": master_admin_id, "display_name": ma["display_name"]}
+        return {"removed": True, "master_admin_id": master_admin_id, "display_name": ma["display_name"], "email": ma.get("email", "")}
 
     def add_platform_admin(
         self,

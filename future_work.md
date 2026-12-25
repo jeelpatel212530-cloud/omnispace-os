@@ -21,16 +21,16 @@ Found by testing on 25 December 2026. Tick an item only when a test proves it.
 - [ ] Messages are kept until they are delivered; late repairs send one; request limits count for all workers together
 
 **Access and accounts (Codex, 25 December)**
-- [ ] Taking back access closes every open permission; two decisions on one request cannot both count
-- [ ] Suspending or removing a master admin ends their account's access; appointing one says what is still needed
-- [ ] A removed person cannot come back through a change or sign-in that was already on its way, nor with an old session after a new invitation
-- [ ] Two changes at once can never leave an institution without an admin
-- [ ] A renewal can be used once; signing out ends it on every address of the app
-- [ ] Each institution has its own key for sensors; a key writes only there
-- [ ] Live screens stop the moment access ends
-- [ ] Guest passes only for the institution's own rooms
-- [ ] A new institution always has a first admin who can really join; a refused one leaves nothing behind
-- [ ] The access log counts every read, and only changes that happened
+- [x] Taking back access closes every open permission; two decisions on one request cannot both count
+- [x] Suspending or removing a master admin ends their account's access; appointing one says what is still needed
+- [x] A removed person cannot come back through a change or sign-in that was already on its way, nor with an old session after a new invitation
+- [x] Two changes at once can never leave an institution without an admin
+- [x] A renewal can be used once; signing out ends it on every address of the app
+- [x] Each institution has its own key for sensors; a key writes only there
+- [x] Live screens stop the moment access ends
+- [x] Guest passes only for the institution's own rooms
+- [x] A new institution always has a first admin who can really join; a refused one leaves nothing behind
+- [x] The access log counts every read, and only changes that happened
 
 **Assistant and numbers**
 - [ ] Never acts on the wrong room; answers everyday questions from real data

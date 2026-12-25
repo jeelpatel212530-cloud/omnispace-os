@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import gc
 import hashlib
+import logging
+import traceback
 from functools import partial
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple
@@ -57,7 +59,7 @@ from backend.governance import GovernanceEngine
 from backend.gpu_adapter import SpatialGPUAdapter
 from backend.layout import current_work
 from backend.licensing import Ed25519LicenseVerifier
-from backend.logging_utils import get_json_logger
+from backend.logging_utils import get_json_logger, log_event
 from backend.org_workspace import OrgWorkspaceEngine
 from backend.people import People
 from backend.persistence import DatabaseUnavailableError, PersistenceManager
@@ -268,7 +270,10 @@ def _handle_err(exc: Exception) -> None:
         raise HTTPException(status_code=428, detail=str(exc))
     if isinstance(exc, CopilotDisabledError):
         raise HTTPException(status_code=503, detail=str(exc))
-    raise HTTPException(status_code=400, detail=str(exc))
+    if isinstance(exc, ValueError):
+        raise HTTPException(status_code=400, detail=str(exc))
+    log_event(http_logger, "request_failed", level=logging.ERROR, error=repr(exc), where="".join(traceback.format_tb(exc.__traceback__)[-3:]))
+    raise HTTPException(status_code=500, detail="Something went wrong on our side, and nothing was changed. Please try again.")
 
 
 def _current_session(request: Request) -> Optional[Dict[str, Any]]:
@@ -279,6 +284,9 @@ def _current_session(request: Request) -> Optional[Dict[str, Any]]:
 
 
 def _resolve_actor(request: Request, tenant_id: str, role: str) -> Tuple[str, str]:
+    scope = getattr(request, "scope", None) or {}
+    if scope.get("method") == "GET" and b"tenant_id=" not in scope["query_string"]:
+        tenant_id = scope["path_params"].get("target_tenant_id", tenant_id)  # named in the address, so not the default
     session = _current_session(request)
     actor_tenant, actor_role = auth_manager.resolve_actor(session, tenant_id, role)
     return actor_tenant, platform_gate(request, session, actor_tenant, actor_role)
@@ -408,9 +416,8 @@ def _kiosk_device(request: Optional[Request], tenant_id: str, space_id: Optional
     return None
 
 
-def _has_connector_key(request: Optional[Request]) -> bool:
-    key = request.headers.get("x-connector-key") if request is not None else None
-    return bool(key) and auth_manager.verify_connector_key(key)
+def _connector_key(request: Optional[Request]) -> Optional[str]:
+    return request.headers.get("x-connector-key") if request is not None else None
 
 
 def _authorize(
@@ -442,8 +449,8 @@ def _require_role(role: str, allowed_roles: Iterable[str]) -> None:
 
 
 def _authorize_device(request: Optional[Request], tenant_id: str, allowed_roles: Iterable[str]) -> Tuple[str, str]:
-    """Allow a sensor or collector with a valid X-Connector-Key, otherwise fall back to a user check."""
-    if _has_connector_key(request):
+    """Allow a sensor or collector whose X-Connector-Key is good for this institution, otherwise fall back to a user check."""
+    if auth_manager.may_send_readings(_connector_key(request), tenant_id):
         return tenant_id, "CONNECTOR"
     return _authorize(request, tenant_id, allowed_roles)
 
@@ -488,7 +495,8 @@ def require_access(request: Request) -> None:
         return
     if is_read and path.startswith("/api/v1/stream/") and len(parts) > 3 and _kiosk_device(request, parts[3]):
         return
-    if _has_connector_key(request) and (
+    key = _connector_key(request)  # for which institution it is good is checked by _authorize_device
+    if key and (auth_manager.verify_connector_key(key) or auth_manager.sensor_key(key)) and (
         path in CONNECTOR_PATHS or (path.startswith("/api/v1/gatepasses/") and path.endswith("/telemetry"))
     ):
         return

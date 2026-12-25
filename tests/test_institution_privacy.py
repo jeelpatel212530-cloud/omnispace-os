@@ -248,7 +248,7 @@ class TestInstitutionDecides(InstitutionCase):
 
     def test_an_open_live_feed_closes_when_permission_is_taken_back(self) -> None:
         access = self.allow()
-        ok = main_mod.platform_access.may_stream(OTHER, "MASTER_OWNER")
+        ok = lambda: main_mod.platform_access.may_open(OTHER, "MASTER_OWNER")  # noqa: E731
         self.assertTrue(ok())
         self.call("DELETE", f"{ACCESS}/{access['access_id']}", self.admin)
         self.assertFalse(ok())

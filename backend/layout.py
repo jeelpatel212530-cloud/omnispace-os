@@ -475,7 +475,7 @@ def differences(old: Dict[str, Any], new: Dict[str, Any], refused: bool = False)
                 continue
             for entry in part.added(old[name], content):
                 found.entries.setdefault(_by_field("", entry), []).append((name, entry))
-        elif not refused or name == "platform_access_log":
+        elif not refused:
             for tenant, record_id, record in part.changes(old[name], content):
                 found.rows.setdefault(tenant, []).append((name, record_id, record))
     return found

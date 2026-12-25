@@ -48,6 +48,8 @@ GOOGLE_FALLBACK_TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token"
 GOOGLE_FALLBACK_USERINFO_ENDPOINT = "https://openidconnect.googleapis.com/v1/userinfo"
 SESSION_COOKIE_NAME = "omnispace_session"
 REFRESH_COOKIE_NAME = "omnispace_refresh"
+REFRESH_COOKIE_PATH = "/api"  # /api/auth and /api/v1/auth both need it, to renew and to sign out
+SENSOR_KEY = "snk"  # how the key of an institution's sensors begins
 STATE_COOKIE_NAME = "omnispace_oauth_state"
 
 
@@ -187,6 +189,7 @@ class AuthManager:
         # Set by backend.people: who was invited, who was removed, and what to do when someone joins.
         self.invitation_lookup: Optional[Callable[[str], Optional[Dict[str, str]]]] = None
         self.removed_lookup: Callable[[str, str], bool] = lambda tenant_id, email: False
+        self.master_admin_status: Callable[[str], Optional[str]] = lambda email: None  # ACTIVE, SUSPENDED or not one
         self.member_joined: Callable[[Dict[str, Any]], None] = lambda user: None
         # When True, only the owner, ADMIN_EMAILS, invited people and approved domains can sign up.
         self.invite_only = False
@@ -209,7 +212,7 @@ class AuthManager:
         return bool(self.client_id and self.client_secret)
 
     def verify_connector_key(self, provided_key: Optional[str]) -> bool:
-        """Constant-time verification of X-Connector-Key."""
+        """Is this the server's own key (CONNECTOR_API_KEY)? Compared in constant time."""
         expected = os.getenv("CONNECTOR_API_KEY", "").strip()
         if not expected:
             return not self.require_auth
@@ -232,7 +235,8 @@ class AuthManager:
         label: str = "Room Kiosk",
         ttl_days: int = 90,
     ) -> Dict[str, Any]:
-        token_id = f"kdt_{secrets.token_hex(8)}"
+        """A key for one device. A door tablet's names its room; a sensor key names none."""
+        token_id = f"{'kdt' if space_id else SENSOR_KEY}_{secrets.token_hex(8)}"
         secret_part = secrets.token_urlsafe(24)
         raw_token = f"{token_id}.{secret_part}"
         expires_at = (datetime.now(timezone.utc) + timedelta(days=max(1, int(ttl_days)))).isoformat()
@@ -258,6 +262,26 @@ class AuthManager:
             "expires_at": expires_at,
         }
 
+    def sensor_key(self, raw_key: Optional[str]) -> Optional[Dict[str, Any]]:
+        """The institution's own key this is, if it is one that still works."""
+        return self._device(raw_key) if (raw_key or "").strip().startswith(f"{SENSOR_KEY}_") else None
+
+    def sensor_keys(self, tenant_id: str) -> List[Dict[str, Any]]:
+        """An institution's own sensor keys that still work, without their secret part."""
+        now = datetime.now(timezone.utc)
+        return [
+            {"key_id": k["token_id"], "label": k["label"], "expires_at": k["expires_at"]}
+            for k in self.persistence.list_kiosk_tokens(tenant_id)
+            if not k["space_id"] and not k["revoked"] and datetime.fromisoformat(k["expires_at"]) > now
+        ]
+
+    def may_send_readings(self, raw_key: Optional[str], tenant_id: str) -> bool:
+        """An institution's own key writes only there. The server's key works until the institution has its own."""
+        own = self.sensor_key(raw_key)
+        if own:
+            return own["tenant_id"] == tenant_id
+        return bool(raw_key) and self.verify_connector_key(raw_key) and not self.sensor_keys(tenant_id)
+
     def verify_kiosk_device_token(
         self,
         raw_token: Optional[str],
@@ -266,20 +290,8 @@ class AuthManager:
         expected_space_id: Optional[str] = None,
         expected_zone_id: Optional[str] = None,
     ) -> Optional[Dict[str, Any]]:
-        if not raw_token or "." not in raw_token:
-            return None
-        token_id, secret_part = raw_token.strip().split(".", 1)
-        record = self.persistence.get_kiosk_token(token_id)
-        if not record or record.get("revoked"):
-            return None
-        provided_hash = self._hash_kiosk_secret(secret_part)
-        if not hmac.compare_digest(provided_hash, str(record.get("token_hash", ""))):
-            return None
-        try:
-            exp_dt = datetime.fromisoformat(str(record["expires_at"]).replace("Z", "+00:00"))
-            if datetime.now(timezone.utc) >= exp_dt:
-                return None
-        except Exception:
+        record = self._device(raw_token)
+        if not record or not record["space_id"]:
             return None
         if expected_tenant_id and record["tenant_id"] != expected_tenant_id:
             return None
@@ -295,6 +307,25 @@ class AuthManager:
             "label": record.get("label", "Room Kiosk"),
             "token_type": "kiosk_device",
         }
+
+    def _device(self, raw_token: Optional[str]) -> Optional[Dict[str, Any]]:
+        """The saved record of a device key that is right, not ended and not out of date."""
+        if not raw_token or "." not in raw_token:
+            return None
+        token_id, secret_part = raw_token.strip().split(".", 1)
+        record = self.persistence.get_kiosk_token(token_id)
+        if not record or record.get("revoked"):
+            return None
+        provided_hash = self._hash_kiosk_secret(secret_part)
+        if not hmac.compare_digest(provided_hash, str(record.get("token_hash", ""))):
+            return None
+        try:
+            exp_dt = datetime.fromisoformat(str(record["expires_at"]).replace("Z", "+00:00"))
+            if datetime.now(timezone.utc) >= exp_dt:
+                return None
+        except Exception:
+            return None
+        return record
 
     def revoke_kiosk_device_token(self, token_id: str, reason: str = "manual_revoke") -> bool:
         return bool(self.persistence.revoke_kiosk_token(token_id, reason=reason))
@@ -412,10 +443,19 @@ class AuthManager:
             "email_verified": True,
         }
 
+    def home_of(self, email: str, default_tenant: str = "horizon-univ") -> str:
+        """The institution this address belongs to, or would join by signing in."""
+        email = email.strip().lower()
+        found = self.persistence.get_user(email) or (self.invitation_lookup(email) if self.invitation_lookup else None) or {}
+        return found.get("tenant_id") or self.allowed_domains.get(email.rpartition("@")[2]) or default_tenant
+
     def upsert_login_user(self, profile: Dict[str, Any], default_tenant: str = "horizon-univ") -> Dict[str, Any]:
         email = profile["email"].strip().lower()
         existing = self.persistence.get_user(email)
         is_master = bool(self.master_owner_email and email == self.master_owner_email)
+        appointed = self.master_admin_status(email)
+        if appointed == "SUSPENDED" and not is_master:
+            raise AuthError("This platform account is suspended. Ask the platform owner.")
         if existing:
             role = "MASTER_OWNER" if is_master else ("CENTRAL_ADMIN" if email in self.admin_emails else existing["role"])
             tenant_id = existing["tenant_id"]
@@ -425,6 +465,8 @@ class AuthManager:
             domain_tenant = self.allowed_domains.get(email.rpartition("@")[2])
             if is_master:
                 role, tenant_id = "MASTER_OWNER", default_tenant
+            elif appointed:
+                role, tenant_id = "MASTER_ADMIN", default_tenant
             elif email in self.admin_emails:
                 role, tenant_id = "CENTRAL_ADMIN", (invitation or {}).get("tenant_id", default_tenant)
             elif invitation:
@@ -449,6 +491,8 @@ class AuthManager:
             "provider": "google_oidc",
             "last_login_at": iso_now(),
             "show_role_publicly": show_role_publicly,
+            # New for everyone who joins, also a second time: sessions from an earlier membership stay ended.
+            "account_id": existing["account_id"] if existing else secrets.token_hex(8),
         }
         self.persistence.upsert_user(user_record)
         self.member_joined(user_record)
@@ -464,6 +508,7 @@ class AuthManager:
                 "tenant_id": user["tenant_id"],
                 "role": user["role"],
                 "provider": user.get("provider", "google_oidc"),
+                "account_id": user.get("account_id", ""),
                 "token_type": "access",
             },
             self.jwt_secret,
@@ -477,6 +522,7 @@ class AuthManager:
                 "email": user["email"],
                 "tenant_id": user["tenant_id"],
                 "role": user["role"],
+                "account_id": user.get("account_id", ""),
                 "token_type": "refresh",
             },
             self.jwt_secret,
@@ -489,26 +535,18 @@ class AuthManager:
         claims = verify_jwt(token, self.jwt_secret)
         if not claims:
             return False
-        jti = str(claims.get("jti", "")).strip()
-        exp = int(claims.get("exp", int(time.time()) + 3600))
-        if jti and hasattr(self.persistence, "revoke_token"):
-            self.persistence.revoke_token(jti, exp, reason=reason)
-            return True
-        return False
+        self.persistence.revoke_token(claims["jti"], int(claims["exp"]), reason=reason)
+        return True
 
     def refresh_session(self, refresh_token: str) -> Dict[str, Any]:
         claims = verify_jwt(refresh_token, self.jwt_secret)
         if not claims or claims.get("token_type") != "refresh":
             raise AuthError("Invalid or expired refresh token.")
-        jti = str(claims.get("jti", "")).strip()
-        if jti and hasattr(self.persistence, "is_token_revoked") and self.persistence.is_token_revoked(jti):
-            raise AuthError("Refresh token has been revoked.")
-        email = str(claims.get("email", "")).strip().lower()
-        user = self.persistence.get_user(email)
-        if not user:
+        user = self.persistence.get_user(str(claims.get("email", "")))
+        if not user or user["account_id"] != claims.get("account_id", ""):
             raise AuthError("This account no longer has access. Please sign in again.")
-        if jti and hasattr(self.persistence, "revoke_token"):
-            self.persistence.revoke_token(jti, int(claims.get("exp", int(time.time()) + 3600)), reason="rotated")
+        if not self.persistence.revoke_token(claims["jti"], int(claims["exp"]), reason="rotated"):
+            raise AuthError("Refresh token has been revoked.")
         new_access = self.issue_session_token(user)
         new_refresh = self.issue_refresh_token(user)
         return {"access_token": new_access, "refresh_token": new_refresh, "user": user}
@@ -532,6 +570,8 @@ class AuthManager:
         email = str(claims.get("email", "")).strip().lower()
         is_master = bool(self.master_owner_email and email == self.master_owner_email)
         db_user = self.persistence.get_user(email)
+        if db_user and db_user["account_id"] != claims.get("account_id", ""):
+            return None  # from before this person was removed and invited again
         if db_user:
             if is_master and db_user.get("role") != "MASTER_OWNER":
                 self.persistence.update_user_role(email, "MASTER_OWNER", db_user.get("tenant_id"))

@@ -23,6 +23,8 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, AsyncGenerator, Callable, Dict, List, Optional, Tuple
 
+from fastapi.concurrency import run_in_threadpool
+
 from backend.connectors import render_qr_png_bytes
 from backend.core import (
     HARD_EXCLUDED_SPACE_TYPES,
@@ -173,6 +175,8 @@ class RealtimeEventBroker:
                     eid = _evt_id(ev)
                     if eid in sent_ids or not _visible(ev):
                         continue
+                    if not await run_in_threadpool(still_allowed):
+                        return
                     sent_ids.add(eid)
                     ev_type = ev.get("event_type", "EVENT")
                     yield f"id: {eid}\nevent: {ev_type}\ndata: {json.dumps(ev)}\n\n"
@@ -183,13 +187,13 @@ class RealtimeEventBroker:
             while True:
                 try:
                     evt = await asyncio.wait_for(queue.get(), timeout=heartbeat_seconds)
-                    if not still_allowed():
-                        return
                     if evt.get("tenant_id") != tenant_id or not _visible(evt):
                         continue
                     eid = _evt_id(evt)
                     if eid in sent_ids:
                         continue
+                    if not await run_in_threadpool(still_allowed):
+                        return
                     sent_ids.add(eid)
                     if len(sent_ids) > 500:
                         sent_ids = set(list(sent_ids)[-250:])
@@ -199,7 +203,7 @@ class RealtimeEventBroker:
                     if max_events is not None and sent >= max_events:
                         return
                 except asyncio.TimeoutError:
-                    if not still_allowed():
+                    if not await run_in_threadpool(still_allowed):
                         return
                     hb = {
                         "event_type": "HEARTBEAT",

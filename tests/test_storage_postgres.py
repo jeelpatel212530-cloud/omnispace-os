@@ -54,14 +54,28 @@ def on_server():
         yield conn
 
 
+def drop_database(name: str) -> None:
+    """The server may be tidying the database at that moment, and an ordinary role cannot interrupt that."""
+    import psycopg
+
+    for attempt in range(20):
+        try:
+            with on_server() as conn:
+                conn.execute(f"DROP DATABASE {name} WITH (FORCE)")
+            return
+        except psycopg.errors.InsufficientPrivilege:
+            if attempt == 19:
+                raise
+            time.sleep(1)
+
+
 @pytest.fixture
 def url():
     name = f"st_{secrets.token_hex(5)}"
     with on_server() as conn:
         conn.execute(f"CREATE DATABASE {name}")
     yield f"{SERVER.rpartition('/')[0]}/{name}"
-    with on_server() as conn:
-        conn.execute(f"DROP DATABASE {name} WITH (FORCE)")
+    drop_database(name)
 
 
 @pytest.fixture(autouse=True)

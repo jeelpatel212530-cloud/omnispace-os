@@ -10,6 +10,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response, StreamingRes
 from pydantic import BaseModel, ConfigDict, Field
 
 from backend.core import TenantIsolationError
+from backend.platform_access import PLATFORM_ROLES
 from backend.deps import (
     FRONTEND_DIR,
     OPS_ROLES,
@@ -143,15 +144,23 @@ class KioskOfflineSyncReq(BaseModel):
 def _authorize_stream(request: Request, tenant_id: str) -> Tuple[Optional[str], Callable[[], bool]]:
     """
     Members get every event of their organisation; a kiosk gets only its own room's events.
-    Also returns a check the feed repeats, so it closes when an institution takes back access.
+    Also returns a check the feed repeats, so it closes when that access ends.
     """
+    device = _kiosk_device(request, tenant_id) if _current_session(request) is None else None
+    if device:
+        return str(device["space_id"]), lambda: _kiosk_device(request, tenant_id, device["space_id"]) is not None
+    _authorize(request, tenant_id)
+    return None, lambda: _still_a_member(request, tenant_id)
+
+
+def _still_a_member(request: Request, tenant_id: str) -> bool:
+    """Asked again before each event: the account, its institution and the platform team's permission can have ended."""
     session = _current_session(request)
     if session is None:
-        device = _kiosk_device(request, tenant_id)
-        if device:
-            return str(device["space_id"]), lambda: True
-    _authorize(request, tenant_id)
-    return None, platform_access.may_stream(tenant_id, session["role"] if session else "")
+        return not auth_manager.require_auth
+    if session["role"] in PLATFORM_ROLES:
+        return platform_access.may_open(tenant_id, session["role"])
+    return session["tenant_id"] == tenant_id
 
 
 @router.get("/api/v1/stream/{target_tenant_id}")

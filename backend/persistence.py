@@ -39,11 +39,11 @@ __all__ = ["ChangedMeanwhile", "DatabaseUnavailableError", "PersistenceManager",
 
 logger = get_json_logger("omnispace.storage")
 
-SELECT_USER = "SELECT email, sub, name, picture, tenant_id, role, provider, last_login_at, show_role_publicly FROM omnispace_users"
 SELECT_KIOSK = (
     "SELECT token_id, tenant_id, space_id, zone_id, token_hash, label, revoked, revoked_reason, expires_at FROM omnispace_kiosk_tokens"
 )
-USER_COLUMNS = ("email", "sub", "name", "picture", "tenant_id", "role", "provider", "last_login_at", "show_role_publicly")
+USER_COLUMNS = ("email", "sub", "name", "picture", "tenant_id", "role", "provider", "last_login_at", "show_role_publicly", "account_id")
+SELECT_USER = f"SELECT {', '.join(USER_COLUMNS)} FROM omnispace_users"  # noqa: S608  # nosec B608
 KIOSK_COLUMNS = ("token_id", "tenant_id", "space_id", "zone_id", "token_hash", "label", "revoked", "revoked_reason", "expires_at")
 
 RELOAD_AFTER_SECONDS = 24 * 3600  # a copy not refreshed for this long is read again from the start
@@ -511,14 +511,15 @@ class PersistenceManager:
 
     def upsert_user(self, user: Dict[str, Any]) -> None:
         self._run(
-            "INSERT INTO omnispace_users (email, sub, name, picture, tenant_id, role, provider, last_login_at, show_role_publicly) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (email) DO UPDATE SET sub = excluded.sub, name = excluded.name, "
+            f"INSERT INTO omnispace_users ({', '.join(USER_COLUMNS)}) "  # noqa: S608  # nosec B608
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (email) DO UPDATE SET sub = excluded.sub, name = excluded.name, "
             "picture = excluded.picture, tenant_id = excluded.tenant_id, role = excluded.role, provider = excluded.provider, "
-            "last_login_at = excluded.last_login_at, show_role_publicly = excluded.show_role_publicly",
+            "last_login_at = excluded.last_login_at, show_role_publicly = excluded.show_role_publicly, account_id = excluded.account_id",
             (
                 user["email"].strip().lower(), user["sub"], user["name"], user.get("picture", ""),
                 user.get("tenant_id", "horizon-univ"), user.get("role", "STANDARD_USER"),
                 user.get("provider", "google_oidc"), user["last_login_at"], bool(user.get("show_role_publicly", True)),
+                user.get("account_id", ""),
             ),
         )
 
@@ -545,13 +546,12 @@ class PersistenceManager:
         self._run("DELETE FROM omnispace_users WHERE email = ?", (email.strip().lower(),))
 
     # -- signed-out sessions -------------------------------------------
-    def revoke_token(self, jti: str, exp: int, reason: str = "logout") -> None:
-        if jti:
-            self._run(
-                "INSERT INTO omnispace_revoked_tokens (jti, exp, reason) VALUES (?, ?, ?) "
-                "ON CONFLICT (jti) DO UPDATE SET reason = excluded.reason",
-                (jti, int(exp), reason),
-            )
+    def revoke_token(self, jti: str, exp: int, reason: str = "logout") -> bool:
+        """False if it was ended before. Of several asking at the same moment, exactly one hears True."""
+        with self._db() as db:
+            return db.execute(
+                "INSERT INTO omnispace_revoked_tokens (jti, exp, reason) VALUES (?, ?, ?) ON CONFLICT (jti) DO NOTHING", (jti, int(exp), reason)
+            ).rowcount > 0
 
     def is_token_revoked(self, jti: str) -> bool:
         return bool(jti) and self._one("SELECT 1 FROM omnispace_revoked_tokens WHERE jti = ?", (jti,)) is not None

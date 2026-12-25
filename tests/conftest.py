@@ -39,9 +39,11 @@ def pytest_unconfigure() -> None:
 
 @pytest.fixture(autouse=True)
 def no_leftover_accounts():
-    """A sample institution counts as real once somebody joins it, so accounts must not leak between tests."""
+    """A sample institution counts as real once somebody joins it, so accounts, keys and preferences must not leak between tests."""
     from backend.deps import persistence
 
     with persistence._db() as db:
         db.execute("DELETE FROM omnispace_users")
+        db.execute("DELETE FROM omnispace_role_switch_state")
+        db.execute("DELETE FROM omnispace_kiosk_tokens")
     yield

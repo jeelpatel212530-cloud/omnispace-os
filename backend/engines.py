@@ -98,7 +98,8 @@ class RBACEnforcer:
                 raise PermissionDeniedError("Invalid or revoked guest token.")
             if datetime.fromisoformat(tok["expires_at"]) < utc_now():
                 raise PermissionDeniedError("Guest token has expired.")
-            if space_id and space_id not in tok["room_scope"]:
+            room = self.store.spaces.get(space_id or "")
+            if space_id and (space_id not in tok["room_scope"] or not room or room["tenant_id"] != tok["tenant_id"]):
                 raise PermissionDeniedError(f"Guest token is not scoped for room '{space_id}'.")
             if permission not in ("read_spaces", "early_release"):
                 raise PermissionDeniedError(f"Guest tokens cannot execute '{permission}'.")
@@ -119,7 +120,10 @@ class RBACEnforcer:
         self, tenant_id: str, role: str, room_scope: List[str], ttl_minutes: int = 120, label: str = "Visiting Faculty"
     ) -> Dict[str, Any]:
         self.check(role, "manage_hierarchy")
-        self.store._assert_tenant(tenant_id)
+        if not room_scope:
+            raise ValueError("Choose at least one room.")
+        for space_id in room_scope:
+            self.store.get_by_tenant(self.store.spaces, tenant_id, space_id)
         token_id = f"gst_{uuid.uuid4().hex[:16]}"
         expires_at = (utc_now() + timedelta(minutes=max(5, min(ttl_minutes, 1440)))).isoformat()
         rec = {

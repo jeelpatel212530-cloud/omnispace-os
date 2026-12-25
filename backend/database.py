@@ -154,8 +154,10 @@ class SQLite:
         try:
             raw.execute("PRAGMA journal_mode=WAL")
             raw.executescript(sql)
-            if "show_role_publicly" not in {row[1] for row in raw.execute("PRAGMA table_info(omnispace_users)")}:
-                raw.execute("ALTER TABLE omnispace_users ADD COLUMN show_role_publicly BOOLEAN NOT NULL DEFAULT TRUE")
+            known = {row[1] for row in raw.execute("PRAGMA table_info(omnispace_users)")}
+            for column, kind in (("show_role_publicly", "BOOLEAN NOT NULL DEFAULT TRUE"), ("account_id", "TEXT NOT NULL DEFAULT ''")):
+                if column not in known:
+                    raw.execute(f"ALTER TABLE omnispace_users ADD COLUMN {column} {kind}")
         finally:
             raw.close()
 

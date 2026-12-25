@@ -833,7 +833,10 @@ def get_personal_admin_control(request: Request, role: str = Query("MASTER_OWNER
 def add_master_admin(req: MasterAdminCreateReq, request: Request) -> Dict[str, Any]:
     try:
         _, resolved_role = _resolve_actor(request, "horizon-univ", req.role)
-        return governance_engine.add_master_admin(resolved_role, req.display_name, req.email, req.title)
+        governance_engine.assert_master_owner(resolved_role)
+        people.check_free(req.email)
+        appointed = governance_engine.add_master_admin(resolved_role, req.display_name, req.email, req.title)
+        return {**appointed, "next_step": "Access starts when they sign in with this Google address."}
     except Exception as exc:
         _handle_err(exc)
 
@@ -842,7 +845,10 @@ def add_master_admin(req: MasterAdminCreateReq, request: Request) -> Dict[str, A
 def update_master_admin_status(master_admin_id: str, req: MasterAdminStatusReq, request: Request) -> Dict[str, Any]:
     try:
         _, resolved_role = _resolve_actor(request, "horizon-univ", req.role)
-        return governance_engine.update_master_admin_status(resolved_role, master_admin_id, req.status)
+        changed = governance_engine.update_master_admin_status(resolved_role, master_admin_id, req.status)
+        if changed["status"] != "ACTIVE":
+            people.master_admin_ended(changed.get("email", ""))
+        return changed
     except Exception as exc:
         _handle_err(exc)
 
@@ -851,7 +857,9 @@ def update_master_admin_status(master_admin_id: str, req: MasterAdminStatusReq, 
 def remove_master_admin(master_admin_id: str, request: Request, role: str = Query("MASTER_OWNER")) -> Dict[str, Any]:
     try:
         _, resolved_role = _resolve_actor(request, "horizon-univ", role)
-        return governance_engine.remove_master_admin(resolved_role, master_admin_id)
+        removed = governance_engine.remove_master_admin(resolved_role, master_admin_id)
+        people.master_admin_ended(removed["email"])
+        return removed
     except Exception as exc:
         _handle_err(exc)
 
@@ -972,6 +980,7 @@ def update_org_workspace(target_tenant_id: str, req: OrgWorkspaceUpdateReq, requ
 def add_org_member(target_tenant_id: str, req: OrgMemberCreateReq, request: Request) -> Dict[str, Any]:
     try:
         resolved_tenant, resolved_role = _resolve_actor(request, req.tenant_id, req.role)
+        people.check_free(req.email, target_tenant_id)
         return governance_engine.add_org_member(
             resolved_role, resolved_tenant, target_tenant_id,
             req.display_name, req.email, req.member_role, req.department, req.custom_permissions,
@@ -1230,6 +1239,8 @@ def get_org_permission_audit(
 def provision_new_org(req: OrgProvisionReq, request: Request = None) -> Dict[str, Any]:  # type: ignore[assignment]
     try:
         _authorize(request, req.tenant_id or "horizon-univ", PLATFORM_ROLES | {"CENTRAL_ADMIN"} if _session_email(request) is None else PLATFORM_ROLES)
+        if req.admin_email:
+            people.check_free(req.admin_email)
         result = storage_engine.provision_organization(
             name=req.name,
             deployment_tier=req.deployment_tier,

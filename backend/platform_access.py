@@ -14,7 +14,7 @@ from __future__ import annotations
 import copy
 import uuid
 from datetime import timedelta
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Dict, List, Optional
 
 from backend.core import OmniSpaceStore, PermissionDeniedError, TenantIsolationError, iso_now, parse_iso, utc_now
 
@@ -78,10 +78,6 @@ class PlatformAccess:
 
     def may_open(self, tenant_id: str, role: str) -> bool:
         return self.active(tenant_id, role) is not None or self.is_sample(tenant_id)
-
-    def may_stream(self, tenant_id: str, role: str) -> Callable[[], bool]:
-        """A check a live feed repeats, so taking back permission also closes open feeds."""
-        return lambda: role not in PLATFORM_ROLES or self.may_open(tenant_id, role)
 
     def status_for(self, tenant_id: str, role: str) -> Dict[str, Any]:
         """What the platform's own people see about one institution: only their own standing."""
