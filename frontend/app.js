@@ -597,13 +597,19 @@ window.openBuildingWayfinding = (buildingId, spaceId = null) => {
 };
 
 function buildExternalNavLinks(target) {
-  const lat = Number(target.latitude ?? 23.0365);
-  const lng = Number(target.longitude ?? 72.5462);
+  const hasLat = target && target.latitude != null && target.latitude !== "" && Number.isFinite(Number(target.latitude));
+  const hasLng = target && target.longitude != null && target.longitude !== "" && Number.isFinite(Number(target.longitude));
+  if (!hasLat || !hasLng) {
+    return { hasCoords: false, lat: null, lng: null };
+  }
+  const lat = Number(target.latitude);
+  const lng = Number(target.longitude);
   const name = target.label || target.name || "Campus Destination";
   const address = target.address || "";
   const qName = encodeURIComponent(name);
   const qLabel = encodeURIComponent(`${name}${address ? ", " + address : ""}`);
   return {
+    hasCoords: true,
     lat,
     lng,
     googleWalk: `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}&travelmode=walking`,
@@ -618,6 +624,9 @@ function buildExternalNavLinks(target) {
 }
 
 function renderNavProviderButtonsHtml(nav) {
+  if (!nav || !nav.hasCoords) {
+    return `<div class="muted" style="grid-column:1/-1;font-size:0.8rem">No GPS coordinates configured for this building yet.</div>`;
+  }
   return `
     <a class="nav-btn google" target="_blank" rel="noopener" href="${escapeSvg(nav.googleWalk)}">Google Maps (Walk)</a>
     <a class="nav-btn google" target="_blank" rel="noopener" href="${escapeSvg(nav.googleDrive)}">Google Maps (Drive)</a>
@@ -646,7 +655,7 @@ function openUniversalNavModal({ title, subtitle, indoorHtml, nav, buildingId, s
   copyBtn.onclick = async () => {
     try {
       await navigator.clipboard.writeText(copyText);
-      toast("Copied address, GPS & indoor directions!");
+      toast("Copied address & directions!");
     } catch (_e) {
       toast(copyText);
     }
@@ -659,14 +668,16 @@ window.openNavModalForBuilding = (buildingId) => {
   const bldg = state.data.buildings.find((b) => b.building_id === buildingId);
   if (!bldg) return;
   const nav = buildExternalNavLinks(bldg);
+  const gpsText = nav.hasCoords ? `GPS: ${nav.lat.toFixed(5)}, ${nav.lng.toFixed(5)}` : "GPS: Not set";
+  const subParts = [bldg.address || "", gpsText].filter(Boolean);
   openUniversalNavModal({
     title: `Navigate to ${bldg.name}`,
-    subtitle: `${bldg.address || ""} • GPS: ${nav.lat.toFixed(5)}, ${nav.lng.toFixed(5)}`,
-    indoorHtml: `<strong>Main Entrance:</strong> ${escapeSvg(bldg.entrance_landmark || "Main Lobby")}<br/><strong>Accessibility &amp; Lifts:</strong> ${escapeSvg(bldg.accessibility_notes || "Main elevator & ramp")}`,
+    subtitle: subParts.join(" • "),
+    indoorHtml: `<strong>Main Entrance:</strong> ${escapeSvg(bldg.entrance_landmark || "Not specified")}<br/><strong>Accessibility &amp; Lifts:</strong> ${escapeSvg(bldg.accessibility_notes || "Not specified")}`,
     nav,
     buildingId: bldg.building_id,
     spaceId: null,
-    copyText: `${bldg.name} — ${bldg.address || ""} (${nav.lat.toFixed(5)}, ${nav.lng.toFixed(5)}) | Entrance: ${bldg.entrance_landmark || ""}`,
+    copyText: `${bldg.name}${bldg.address ? ` — ${bldg.address}` : ""}${nav.hasCoords ? ` (${nav.lat.toFixed(5)}, ${nav.lng.toFixed(5)})` : ""}${bldg.entrance_landmark ? ` | Entrance: ${bldg.entrance_landmark}` : ""}`,
   });
 };
 
@@ -680,18 +691,23 @@ window.openNavModalForRoom = (spaceId) => {
   const side = idx % 2 === 0 ? "LEFT" : "RIGHT";
   const doorNum = Math.floor(idx / 2) + 1;
   const distM = doorNum * 14;
-  const lat = Number(((bldg.latitude ?? 23.0365) + 0.00003 * doorNum).toFixed(6));
-  const lng = Number(((bldg.longitude ?? 72.5462) + (side === "LEFT" ? -0.00003 : 0.00003)).toFixed(6));
-  const nav = buildExternalNavLinks({ latitude: lat, longitude: lng, label: `${sp.code} (${sp.name}) - ${bldg.name}`, address: bldg.address });
-  const stepText = `Enter ${bldg.name} via ${bldg.entrance_landmark || "Main Entrance"} -> Take Elevator/Stairs to ${sp.floor_name || "Floor 1"} -> Walk ~${distM}m down Central Corridor -> ${sp.code} is Door #${doorNum} on your ${side}.`;
+  const hasBldgCoords = bldg && bldg.latitude != null && bldg.longitude != null && Number.isFinite(Number(bldg.latitude)) && Number.isFinite(Number(bldg.longitude));
+  const lat = hasBldgCoords ? Number((Number(bldg.latitude) + 0.00003 * doorNum).toFixed(6)) : null;
+  const lng = hasBldgCoords ? Number((Number(bldg.longitude) + (side === "LEFT" ? -0.00003 : 0.00003)).toFixed(6)) : null;
+  const nav = hasBldgCoords
+    ? buildExternalNavLinks({ latitude: lat, longitude: lng, label: `${sp.code} (${sp.name}) - ${bldg.name}`, address: bldg.address })
+    : { hasCoords: false, lat: null, lng: null };
+  const entrancePart = bldg.entrance_landmark ? ` via ${bldg.entrance_landmark}` : "";
+  const stepText = `Enter ${bldg.name}${entrancePart} -> Go to ${sp.floor_name || "Floor 1"} -> Walk ~${distM}m down Central Corridor -> ${sp.code} is Door #${doorNum} on your ${side}.`;
+  const subParts = [bldg.name, sp.floor_name || "Floor 1", bldg.address || "", nav.hasCoords ? `GPS: ${lat.toFixed(5)}, ${lng.toFixed(5)}` : ""].filter(Boolean);
   openUniversalNavModal({
     title: `Navigate to ${sp.code} — ${sp.name}`,
-    subtitle: `${bldg.name} • ${sp.floor_name || "Floor 1"} • ${bldg.address || ""} • GPS: ${lat.toFixed(5)}, ${lng.toFixed(5)}`,
-    indoorHtml: `<strong>Indoor Corridor Directions:</strong><br/>1. Enter <strong>${escapeSvg(bldg.name)}</strong> via <strong>${escapeSvg(bldg.entrance_landmark || "Main Entrance")}</strong>.<br/>2. Go to <strong>${escapeSvg(sp.floor_name || "Floor 1")}</strong> via Central Stairs/Elevator.<br/>3. Walk ~<strong>${distM}m</strong> down Central Corridor — <strong>${escapeSvg(sp.code)}</strong> is <strong>Door #${doorNum} on your ${side}</strong>.`,
+    subtitle: subParts.join(" • "),
+    indoorHtml: `<strong>Indoor Corridor Directions:</strong><br/>1. Enter <strong>${escapeSvg(bldg.name)}</strong>${bldg.entrance_landmark ? ` via <strong>${escapeSvg(bldg.entrance_landmark)}</strong>` : ""}.<br/>2. Go to <strong>${escapeSvg(sp.floor_name || "Floor 1")}</strong>.<br/>3. Walk ~<strong>${distM}m</strong> down Central Corridor — <strong>${escapeSvg(sp.code)}</strong> is <strong>Door #${doorNum} on your ${side}</strong>.`,
     nav,
     buildingId: bldg.building_id,
     spaceId: sp.space_id,
-    copyText: `${sp.code} (${sp.name}), ${bldg.name}, ${sp.floor_name || "Floor 1"} (${lat.toFixed(5)}, ${lng.toFixed(5)}) | ${stepText}`,
+    copyText: `${sp.code} (${sp.name}), ${bldg.name}, ${sp.floor_name || "Floor 1"}${nav.hasCoords ? ` (${lat.toFixed(5)}, ${lng.toFixed(5)})` : ""} | ${stepText}`,
   });
 };
 
@@ -750,22 +766,22 @@ function renderBuildingWayfinding(d) {
     metaBox.innerHTML = `
       <div style="font-weight:700;font-size:0.95rem;margin-bottom:4px">${escapeSvg(bldg.name)}</div>
       <div class="muted" style="margin-bottom:6px">${escapeSvg(bldg.address || "")}</div>
-      <div style="font-size:0.8rem;margin-bottom:4px"><strong>Main Entrance:</strong> ${escapeSvg(bldg.entrance_landmark || "Main Lobby")}</div>
-      <div style="font-size:0.8rem;margin-bottom:4px"><strong>Accessibility &amp; Lifts:</strong> ${escapeSvg(bldg.accessibility_notes || "Main elevator & ramp")}</div>
-      <div class="muted" style="font-size:0.75rem">GPS: <code>${nav.lat.toFixed(5)}, ${nav.lng.toFixed(5)}</code></div>
+      <div style="font-size:0.8rem;margin-bottom:4px"><strong>Main Entrance:</strong> ${escapeSvg(bldg.entrance_landmark || "Not specified")}</div>
+      <div style="font-size:0.8rem;margin-bottom:4px"><strong>Accessibility &amp; Lifts:</strong> ${escapeSvg(bldg.accessibility_notes || "Not specified")}</div>
+      <div class="muted" style="font-size:0.75rem">GPS: ${nav.hasCoords ? `<code>${nav.lat.toFixed(5)}, ${nav.lng.toFixed(5)}</code>` : "Not set"}</div>
     `;
   }
   const navBox = document.getElementById("wayfindingNavLinks");
   if (navBox) {
     navBox.innerHTML = `
       ${renderNavProviderButtonsHtml(nav)}
-      <button type="button" class="nav-btn" style="grid-column:1/-1" id="btnCopyBldgCoords">Copy Building Address &amp; GPS Coordinates</button>
+      ${nav.hasCoords || bldg.address ? `<button type="button" class="nav-btn" style="grid-column:1/-1" id="btnCopyBldgCoords">Copy Building Address${nav.hasCoords ? " &amp; GPS Coordinates" : ""}</button>` : ""}
     `;
     document.getElementById("btnCopyBldgCoords")?.addEventListener("click", async () => {
-      const txt = `${bldg.name} — ${bldg.address || ""} (${nav.lat.toFixed(5)}, ${nav.lng.toFixed(5)})`;
+      const txt = `${bldg.name}${bldg.address ? ` — ${bldg.address}` : ""}${nav.hasCoords ? ` (${nav.lat.toFixed(5)}, ${nav.lng.toFixed(5)})` : ""}`;
       try {
         await navigator.clipboard.writeText(txt);
-        toast("Copied building address & GPS coordinates!");
+        toast("Copied building details!");
       } catch (_e) {
         toast(txt);
       }
@@ -889,7 +905,7 @@ function renderBuildingWayfinding(d) {
 
     <rect x="${corridorX - 64}" y="${entryY}" width="${corridorW + 128}" height="${entryH}" rx="12"
           fill="#13274a" stroke="#3b82f6" stroke-width="1.8" />
-    <text x="${corridorCenterX}" y="${entryY + 26}" text-anchor="middle" fill="#f8fafc" font-size="13.5" font-weight="800">MAIN ENTRANCE • ELEVATOR &amp; STAIRS</text>
+    <text x="${corridorCenterX}" y="${entryY + 26}" text-anchor="middle" fill="#f8fafc" font-size="13.5" font-weight="800">${bldg.accessibility_notes ? "MAIN ENTRANCE • ACCESSIBLE" : "MAIN ENTRANCE"}</text>
     <text x="${corridorCenterX}" y="${entryY + 47}" text-anchor="middle" fill="#93c5fd" font-size="11">${escapeSvg(truncateSvg(bldg.entrance_landmark || "Start Here", 44))}</text>
 
     <text x="${leftX + roomW / 2}" y="${entryY + 44}" text-anchor="middle" fill="#64748b" font-size="11.5" font-weight="700">← LEFT SIDE OF CORRIDOR</text>
@@ -920,12 +936,12 @@ function renderBuildingWayfinding(d) {
       const sideWord = targetRoomMeta.isLeft ? "LEFT" : "RIGHT";
       banner.innerHTML = `
         <strong>Step-by-Step Route to ${escapeSvg(sp.code)} (${escapeSvg(sp.name)}):</strong><br/>
-        1. Enter <strong>${escapeSvg(bldg.name)}</strong> via <strong>${escapeSvg(bldg.entrance_landmark || "Main Entrance")}</strong>.<br/>
-        2. Take the Central Elevator or Stairs to <strong>${escapeSvg(sp.floor_name || "Floor 1")}</strong>.<br/>
+        1. Enter <strong>${escapeSvg(bldg.name)}</strong>${bldg.entrance_landmark ? ` via <strong>${escapeSvg(bldg.entrance_landmark)}</strong>` : ""}.<br/>
+        2. Go to <strong>${escapeSvg(sp.floor_name || "Floor 1")}</strong>.<br/>
         3. Walk straight ~<strong>${escapeSvg(targetRoomMeta.distM)}m</strong> down the Central Corridor — <strong>${escapeSvg(sp.code)}</strong> is <strong>Door #${escapeSvg(targetRoomMeta.doorNum)} on your ${sideWord}</strong>.
       `;
     } else {
-      banner.textContent = "Click any room on the left or right corridor (or search on the right) to highlight step-by-step indoor directions from the Main Entrance & Elevator.";
+      banner.textContent = "Click any room on the left or right corridor (or search on the right) to highlight step-by-step indoor directions from the Main Entrance.";
     }
   }
 
