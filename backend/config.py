@@ -99,13 +99,14 @@ class OmniSpaceSettings(BaseModel):
     # Database & Connection Pool
     database_url: str = ""
     sqlite_path: str = ""
-    auto_init_sql: bool = False
     db_pool_min_size: int = Field(default=2, ge=1, le=50)
     db_pool_max_size: int = Field(default=16, ge=2, le=200)
     db_pool_timeout_seconds: float = Field(default=10.0, ge=0.5, le=120.0)
 
-    # Redis (optional distributed lock / role-switch / token store)
-    redis_url: str = ""
+    # Encryption and backups (read from the environment by backend.tenant_vault and backend.backup)
+    data_encryption_secret: str = ""  # wraps every institution's keys; without it JWT_SECRET is used
+    backup_key: str = ""  # encrypts backup files; without it no backups are made
+    backup_dir: Optional[Path] = None  # where the daily job writes them; without it that job makes none
 
     # Scheduler
     enable_embedded_scheduler: bool = True
@@ -163,11 +164,12 @@ class OmniSpaceSettings(BaseModel):
             license_grace_hours=int(src.get("LICENSE_GRACE_HOURS") or "72"),
             database_url=(src.get("DATABASE_URL") or "").strip(),
             sqlite_path=(src.get("OMNISPACE_SQLITE_PATH") or "").strip(),
-            auto_init_sql=_parse_bool(src.get("AUTO_INIT_SQL"), False),
             db_pool_min_size=int(src.get("DB_POOL_MIN_SIZE") or "2"),
             db_pool_max_size=int(src.get("DB_POOL_MAX_SIZE") or "16"),
             db_pool_timeout_seconds=float(src.get("DB_POOL_TIMEOUT_SECONDS") or "10.0"),
-            redis_url=(src.get("REDIS_URL") or "").strip(),
+            data_encryption_secret=(src.get("DATA_ENCRYPTION_SECRET") or "").strip(),
+            backup_key=(src.get("BACKUP_KEY") or "").strip(),
+            backup_dir=Path(src["BACKUP_DIR"].strip()) if (src.get("BACKUP_DIR") or "").strip() else None,
             enable_embedded_scheduler=enable_sched,
             scheduler_sla_interval_seconds=int(src.get("SCHEDULER_SLA_INTERVAL_SECONDS") or "60"),
             scheduler_ghost_interval_seconds=int(src.get("SCHEDULER_GHOST_INTERVAL_SECONDS") or "300"),
@@ -219,6 +221,9 @@ class OmniSpaceSettings(BaseModel):
             failures.append("JWT_SECRET is missing, shorter than 32 chars, or uses a development default.")
         if self._is_weak_secret(self.connector_api_key, min_len=16):
             failures.append("CONNECTOR_API_KEY (X-Connector-Key) is missing, shorter than 16 chars, or uses a development default.")
+        for name, value in (("DATA_ENCRYPTION_SECRET", self.data_encryption_secret), ("BACKUP_KEY", self.backup_key)):
+            if value and self._is_weak_secret(value, min_len=32):
+                failures.append(f"{name} is shorter than 32 chars or uses a development default.")
         if not self._has_valid_license_public_key():
             failures.append("Ed25519 license verification public key is missing or invalid.")
         if not self.require_auth:

@@ -6,7 +6,6 @@ from pathlib import Path
 
 from backend.core import OmniSpaceStore, PermissionDeniedError, iso_now
 from backend.org_workspace import OrgWorkspaceEngine
-from backend.persistence import PersistenceManager
 from backend.spatial_ai import SpatialAIEngine
 from backend.storage_connectors import StorageAndOrgProvisioningEngine
 from backend.tenant_vault import TenantVaultEngine, redact_sensitive_payload
@@ -35,40 +34,23 @@ class TestWave1Wave2Spatial(unittest.TestCase):
             with self.assertRaises(PermissionDeniedError):
                 self.spatial.get_campus_overview(role, "horizon-univ", "horizon-univ")
 
-    def test_cmek_envelope_encryption_rotation_and_backup(self):
-        cfg = self.vault.configure_cmek(
-            actor_role="CENTRAL_ADMIN",
-            actor_tenant_id="horizon-univ",
-            target_tenant_id="horizon-univ",
-            kms_provider="AWS_KMS",
-            kms_key_uri="alias/horizon-org-cmek",
-        )
-        self.assertEqual(cfg["kms_provider"], "AWS_KMS")
-        v1 = cfg["key_version"]
-
+    def test_envelope_encryption_and_rotation(self):
         payload = {"title": "Confidential Syllabus", "note": "Keep encrypted"}
         envelope_v1 = self.vault.encrypt_tenant_json("horizon-univ", payload, context_label="test:v1")
         self.assertIn("ciphertext", envelope_v1["envelope"])
         self.assertNotIn("Confidential Syllabus", json.dumps(envelope_v1))
 
         rot = self.vault.rotate_tenant_key("CENTRAL_ADMIN", "horizon-univ", "horizon-univ")
-        self.assertEqual(rot["key_version"], v1 + 1)
+        self.assertEqual(rot["key_version"], envelope_v1["key_version"] + 1)
 
         decrypted = self.vault.decrypt_tenant_json("horizon-univ", envelope_v1)
         self.assertEqual(decrypted["title"], "Confidential Syllabus")
-
-        backup = self.vault.export_encrypted_backup("CENTRAL_ADMIN", "horizon-univ", "horizon-univ")
-        self.assertEqual(backup["tenant_id"], "horizon-univ")
-        self.assertFalse(backup["contains_plaintext_kek"])
-        self.assertFalse(backup["contains_plaintext_tenant_data"])
-        self.assertIn("encrypted_payload", backup)
-        self.assertIn("ciphertext_sha256", backup)
 
         redacted = redact_sensitive_payload({"token": "demo-val", "safe_field": "ok"})
         self.assertEqual(redacted["token"], "[REDACTED]")
         self.assertEqual(redacted["safe_field"], "ok")
 
-    def test_concurrent_org_provisioning_and_isolated_sqlite_partition(self):
+    def test_concurrent_org_provisioning(self):
         created = self.storage.provision_organization(
             name="Solaris Institute of Technology",
             deployment_tier="BYOC",
@@ -78,13 +60,6 @@ class TestWave1Wave2Spatial(unittest.TestCase):
         tid = created["organization"]["tenant_id"]
         self.assertIn(tid, self.store.organizations)
         self.assertEqual(self.store.organizations[tid]["preferred_cloud"], "GCP")
-
-        with tempfile.TemporaryDirectory() as tmpdir:
-            db_path = Path(tmpdir) / "omnispace.db"
-            pm = PersistenceManager(sqlite_path=str(db_path))
-            pm.save_store(self.store)
-            tenant_db = Path(tmpdir) / "tenants" / f"{tid}.db"
-            self.assertTrue(tenant_db.exists(), f"Expected isolated DB at {tenant_db}")
 
     def test_cloud_connectors_and_personal_vault_isolation(self):
         providers = [

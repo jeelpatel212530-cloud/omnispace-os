@@ -23,14 +23,10 @@ def run_migrations_offline() -> None:
 
 def run_migrations_online() -> None:
     cfg = context.config
-    db_url = os.getenv("DATABASE_URL", "").strip()
-    if db_url:
-        cfg.set_main_option("sqlalchemy.url", db_url)
-    connectable = engine_from_config(
-        cfg.get_section(cfg.config_ini_section, {}),
-        prefix="sqlalchemy.",
-        poolclass=pool.NullPool,
-    )
+    # The installed driver is psycopg 3, which SQLAlchemy only uses when the address says so.
+    db_url = os.environ["DATABASE_URL"].strip().replace("postgresql://", "postgresql+psycopg://", 1)
+    section = {**cfg.get_section(cfg.config_ini_section, {}), "sqlalchemy.url": db_url}
+    connectable = engine_from_config(section, prefix="sqlalchemy.", poolclass=pool.NullPool)
     with connectable.connect() as connection:
         context.configure(connection=connection)
         with context.begin_transaction():

@@ -276,7 +276,6 @@ class CMEKConfigReq(BaseModel):
     role: str = "CENTRAL_ADMIN"
     kms_provider: str = "AWS_KMS"
     kms_key_uri: str
-    passphrase: Optional[str] = None
 
 
 class StorageConnectionCreateReq(BaseModel):
@@ -1174,7 +1173,7 @@ def configure_tenant_cmek(target_tenant_id: str, req: CMEKConfigReq, request: Re
         resolved_tenant, resolved_role = _resolve_actor(request, req.tenant_id, req.role)
         return tenant_vault.configure_cmek(
             resolved_role, resolved_tenant, target_tenant_id,
-            req.kms_provider, req.kms_key_uri, req.passphrase,
+            req.kms_provider, req.kms_key_uri,
         )
     except Exception as exc:
         _handle_err(exc)

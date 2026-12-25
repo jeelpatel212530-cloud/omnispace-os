@@ -289,9 +289,6 @@ class StorageAndOrgProvisioningEngine:
         self._seed_default_connection(tid)
         self.store.storage_connections[tid][0]["provider"] = provider
 
-        if self.persistence is not None and hasattr(self.persistence, "ensure_tenant_isolated_db"):
-            self.persistence.ensure_tenant_isolated_db(tid)
-
         self.store.emit_event(tid, "ORGANIZATION_PROVISIONED", {
             "tenant_id": tid,
             "deployment_tier": tier,

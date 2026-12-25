@@ -13,10 +13,8 @@ from backend.deps import (
     asset_wo_engine,
     calendar_connector,
     notify_ghost_rooms,
-    persistence,
     qr_plaque_renderer,
     require_mutation_auth,
-    store,
     telemetry_engine,
     wifi_snmp_collector,
     _authorize,
@@ -113,11 +111,6 @@ def perform_qr_action(req: QRActionReq, request: Request) -> Dict[str, Any]:
     try:
         tenant_id, role = _resolve_actor(request, req.tenant_id, req.role)
         res = telemetry_engine.qr_action(tenant_id, role, req.space_id, req.action, req.reason_code)
-        live = store.space_live_state.get(req.space_id, {})
-        persistence.upsert_space_live_state(tenant_id, req.space_id, live)
-        persistence.append_occupancy_log(
-            tenant_id, req.space_id, int(live.get("anon_device_count", 0)), f"QR_{req.action}"
-        )
         if req.action == "EARLY_RELEASE" and req.reason_code == "EQUIPMENT_FAULT":
             wo = asset_wo_engine.create_work_order(
                 tenant_id, role, req.space_id,
@@ -137,13 +130,7 @@ def ingest_webhook(
     try:
         _authorize_device(request, tenant_id, OPS_ROLES)
         raw_payload = payload.model_dump(exclude_none=True)
-        res = telemetry_engine.ingest_iot_webhook(tenant_id, raw_payload)
-        live = store.space_live_state.get(payload.space_id, {})
-        persistence.upsert_space_live_state(tenant_id, payload.space_id, live)
-        persistence.append_occupancy_log(
-            tenant_id, payload.space_id, int(live.get("anon_device_count", 0)), "IOT_WEBHOOK"
-        )
-        return res
+        return telemetry_engine.ingest_iot_webhook(tenant_id, raw_payload)
     except Exception as exc:
         _handle_err(exc)
 
@@ -289,14 +276,9 @@ def ingest_wifi_snmp(
     try:
         _authorize_device(request, tenant_id, OPS_ROLES)
         raw_payload = payload.model_dump(exclude_none=True)
-        res = wifi_snmp_collector.ingest_ap_readings(
+        return wifi_snmp_collector.ingest_ap_readings(
             tenant_id, raw_payload, pre_authorized=True,
         )
-        for item in res.get("updated", []):
-            sid = item["space_id"]
-            persistence.upsert_space_live_state(tenant_id, sid, store.space_live_state.get(sid, {}))
-            persistence.append_occupancy_log(tenant_id, sid, int(item["anon_device_count"]), "WIFI_SNMP")
-        return res
     except Exception as exc:
         _handle_err(exc)
 

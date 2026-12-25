@@ -28,7 +28,7 @@ jobs:
           pip install -r requirements-dev.txt
 
       - name: Ruff lint gate (hardened modules & routers)
-        run: ruff check backend/config.py backend/logging_utils.py backend/licensing.py backend/svg_sanitizer.py backend/scheduler.py backend/gpu_adapter.py backend/deps.py backend/main.py backend/routers/ scripts/sync_asset_version.py scripts/verify_restore_drill.py scripts/run_migrations.py
+        run: ruff check backend/config.py backend/logging_utils.py backend/licensing.py backend/svg_sanitizer.py backend/scheduler.py backend/gpu_adapter.py backend/deps.py backend/main.py backend/layout.py backend/database.py backend/persistence.py backend/backup.py backend/occupancy.py backend/tenant_vault.py backend/routers/ scripts/sync_asset_version.py scripts/verify_restore_drill.py scripts/run_migrations.py scripts/backup.py scripts/restore.py scripts/reencrypt.py
 
       - name: Mypy type-check gate (hardened modules)
         run: mypy backend/config.py backend/logging_utils.py backend/licensing.py backend/svg_sanitizer.py backend/scheduler.py backend/gpu_adapter.py
@@ -46,6 +46,13 @@ jobs:
     name: Python Tests, Restore Drill, Hardening Gate & JS Syntax
     runs-on: ubuntu-latest
     needs: static-and-security-gates
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: ci
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 2s --health-timeout 5s --health-retries 15
 
     steps:
       - name: Checkout repository
@@ -68,10 +75,13 @@ jobs:
       - name: Run full pytest suite (including Pre-Pilot Hardening Gate)
         run: PYTHONPATH=. pytest -q --tb=short
 
-      - name: Verify DB snapshot & automated restore drill
+      - name: Run it again on PostgreSQL, with real server processes
         run: |
-          python scripts/verify_neon_backup.py --label ci_check
-          python scripts/verify_restore_drill.py
+          PGPASSWORD=ci psql -h localhost -U postgres -c "CREATE ROLE tester LOGIN CREATEDB PASSWORD 'ci'"
+          TEST_DATABASE_URL=postgresql://tester:ci@localhost:5432/postgres PYTHONPATH=. pytest -q --tb=short -s
+
+      - name: Verify that a backup can be restored
+        run: python scripts/verify_restore_drill.py
 
       - name: Verify fail-closed FastAPI application boot with explicit secrets
         env:

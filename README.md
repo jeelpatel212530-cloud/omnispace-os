@@ -42,10 +42,10 @@ The app refuses to start without the first two, and refuses to start with login 
 | `CONNECTOR_API_KEY` | Lets sensors and the Wi-Fi collector send counts. At least 16 random characters. |
 | `MASTER_OWNER_EMAIL` | Your own Google email. Without it nobody has the top platform role. |
 | `ALLOWED_EMAIL_DOMAINS` | Who can join without an invitation, for example `college.edu=horizon-univ`. Leave empty for invited people only. |
+| `DATA_ENCRYPTION_SECRET` | Protects each institution's encryption keys. At least 32 random characters. See *Encryption* before changing it. |
+| `BACKUP_KEY` | Encrypts backup files. At least 32 random characters. Without it no backups are made. |
 | `TRUSTED_PROXY_HOPS` | Number of proxies in front of the app: `1` on Render or behind Caddy, `0` if there are none. |
 | `CAMPUS_TIMEZONE` | Time zone for kiosks and staff shifts. Default `Asia/Kolkata`. |
-
-Run one server worker (`WEB_CONCURRENCY=1`) for now. Each worker still keeps its own copy of the data.
 
 **Door kiosks:** select a room as an admin or facility manager, choose **Set Up Door Kiosk**, and open the link once on the tablet.
 
@@ -63,6 +63,71 @@ Run one server worker (`WEB_CONCURRENCY=1`) for now. Each worker still keeps its
 This is enforced by the app. Whoever runs the server and its database can still reach the stored data directly, so choose that person carefully and say so in your agreements.
 
 If an institution's only admin has left, add a member's email to `ADMIN_EMAILS` on the server. They become its admin at their next sign-in.
+
+---
+
+## Storage, Encryption and Backups
+
+**Where data lives.** In PostgreSQL when `DATABASE_URL` is set, otherwise in a local SQLite file for trying things out. Every record is a row that belongs to one institution. PostgreSQL itself refuses to show or change another institution's rows (row-level security). The tables are described in `db/schema.sql`; the app creates them at start-up.
+
+**Database role.** PostgreSQL does not apply those walls to superusers, nor to roles with `BYPASSRLS`, such as the one Neon creates for you. Give the app an ordinary role. Run this once in Neon's SQL editor, then use the new role and password in `DATABASE_URL`:
+
+```sql
+CREATE ROLE omnispace_app LOGIN PASSWORD 'put-a-long-random-password-here';
+GRANT omnispace_app TO CURRENT_USER;
+GRANT USAGE, CREATE ON SCHEMA public TO omnispace_app;
+DO $$
+DECLARE t TEXT;
+BEGIN
+  FOR t IN SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename LIKE 'omnispace\_%' LOOP
+    EXECUTE format('ALTER TABLE public.%I OWNER TO omnispace_app', t);
+  END LOOP;
+END $$;
+```
+
+`/health/ready` lists this and other things to fix under `problems`. The on-premise stack makes the role by itself.
+
+**Workers.** `WEB_CONCURRENCY` sets how many run (1 unless you change it, 2 on-premise). Each keeps a copy of the data in memory: allow 500 MB each for a campus of 1,500 rooms and 20,000 classes. Changes to one institution are made one at a time, across all workers. `WEB_CONCURRENCY` times `DB_POOL_MAX_SIZE` must stay below the database's connection limit.
+
+**Background jobs** (overdue repairs, empty rooms, the daily backup) run once per interval however many workers there are. With `ENABLE_EMBEDDED_SCHEDULER=false` a process leaves them to another one; the on-premise stack runs them in `omnispace-scheduler`.
+
+**Logs** keep the newest entries of each institution: 200,000 sensor counts, 10,000 energy entries, 5,000 security, repair-escalation, early-release, triage and spot-check entries, 1,000 assistant, voice, notification and training entries, 500 live events and 500 lines about the platform team's access, 100 equipment alerts. Older ones are removed once a day.
+
+### Encryption
+
+Documents, tasks, the institution's profile, cloud passwords and personal storage are encrypted with the institution's own key. That key is protected by `DATA_ENCRYPTION_SECRET`, which is not in the database, so a copy of the database alone cannot be read. Without that setting `JWT_SECRET` is used. Keys held at AWS, Azure, Google or HashiCorp are not available yet.
+
+If you change the secret, or set `DATA_ENCRYPTION_SECRET` for the first time on a server that already runs, protected data cannot be opened until you run this once:
+
+```bash
+OLD_SECRET='the previous one (or JWT_SECRET)' DATA_ENCRYPTION_SECRET='the new one' DATABASE_URL='...' python scripts/reencrypt.py
+```
+
+### Backups
+
+A backup is one encrypted file with everything: rooms, timetables, people, roles, visitors, repairs, logs, accounts. `BACKUP_KEY` encrypts it. **Keep copies of `BACKUP_KEY` and `DATA_ENCRYPTION_SECRET` in a safe place away from the server and the backups. Without them a backup is worthless.**
+
+```bash
+BACKUP_KEY='...' DATABASE_URL='...' python scripts/backup.py --to /path/to/folder
+BACKUP_KEY='...' DATABASE_URL='...' python scripts/restore.py /path/to/folder/omnispace-everything-....json
+```
+
+- Restoring reads the result back and compares it with the backup. If anything differs, nothing is changed.
+- It refuses to overwrite data unless you add `--replace`. `--institution horizon-univ` restores only that one and leaves the others alone. The app can keep running.
+- The file an institution's admin downloads under *Vault* holds that institution's whole data and is restored the same way.
+- With `BACKUP_DIR` set, the daily job writes a backup there, proves it by restoring it into a temporary database, and keeps the newest 30. The on-premise stack uses the folder `backups` next to the compose file (`BACKUP_HOST_DIR`), which user 10001 must be able to write to: `mkdir backups && sudo chown 10001 backups`.
+- **Render's disk is emptied at every deploy**, so `BACKUP_DIR` is no use there. Run `scripts/backup.py` every day on another computer instead.
+
+`python scripts/verify_restore_drill.py` checks that the present database can be backed up and restored, without changing it.
+
+### Upgrading from a version that saved everything as one text (before 26 December 2026)
+
+1. **Suspend the running app first.** Whatever the old version saves after the move is lost.
+2. Set `DATA_ENCRYPTION_SECRET` and `BACKUP_KEY`. Remove `AUTO_INIT_SQL` and `REDIS_URL`; they are no longer used.
+3. Start the new version. The first start moves the data into rows, checks that nothing is missing, and encrypts protected data with new keys. If the check fails it stops and changes nothing.
+4. Open `/health/ready`, fix what it lists under `problems`, and make a backup.
+
+The old text stays in the table `omnispace_state_store` as a safety copy. It still holds the old, weakly protected keys, so remove it once you trust a backup: `DELETE FROM omnispace_state_store; DROP TABLE IF EXISTS omnispace_db_snapshots;`. Going back to the old version means going back to that text: changes made since the move are not in it.
 
 ---
 
@@ -85,8 +150,8 @@ If an institution's only admin has left, add a member's email to `ADMIN_EMAILS` 
    - **Free Neon PostgreSQL Persistence (Double Safety)**:
      1. Create a free database at [Neon](https://neon.tech) (no credit card required).
      2. Copy your PostgreSQL connection string (`postgresql://user:pass@ep-xxx.aws.neon.tech/neondb?sslmode=require`).
-     3. In Render's **Environment** tab, add `DATABASE_URL` = your Neon connection string and `AUTO_INIT_SQL=true`.
-     4. On startup, OmniSpace automatically initializes `db/omnispace_neon_schema.sql` and saves every change to Neon PostgreSQL (local SQLite is used only when `DATABASE_URL` is unset; if the database cannot be reached, the app stops instead of starting with demo data).
+     3. In Render's **Environment** tab, add `DATABASE_URL` = your Neon connection string, `DATA_ENCRYPTION_SECRET` and `BACKUP_KEY`.
+     4. On startup, OmniSpace creates its tables and from then on saves every change to Neon PostgreSQL. If the database cannot be reached, the app stops instead of starting with demo data. Then give the app its own role: see *Database role* above.
    - *(Optional)* Add environment variable `GEMINI_API_KEY` from [Google AI Studio](https://aistudio.google.com/) if you also want live Gemini LLM responses alongside the built-in zero-cost tool-calling engine.
    - Click **Deploy Web Service**.
 
@@ -99,7 +164,7 @@ pip install pytest httpx
 PYTHONPATH=. pytest
 ```
 
-To include PostgreSQL, set `TEST_DATABASE_URL` to an empty test database first.
+To run everything on PostgreSQL as well, set `TEST_DATABASE_URL` to any database on a test server whose role may create databases. The tests make their own databases there and remove them again. `tests/test_storage_postgres.py` starts real servers; add `-s` to see the measured times.
 
 The in-browser suite opens at `http://localhost:8000/?e2e=1`. It resets and changes data, so run it only on a test copy.
 

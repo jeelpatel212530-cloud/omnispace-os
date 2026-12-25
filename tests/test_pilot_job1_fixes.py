@@ -3,12 +3,10 @@
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import shutil
 import subprocess
 from datetime import timedelta
 from pathlib import Path
-from typing import Any, List, Tuple
 
 import pytest
 from fastapi import HTTPException
@@ -17,7 +15,6 @@ from starlette.requests import Request
 from backend.core import OmniSpaceStore, utc_now
 from backend.engines import RBACEnforcer, TelemetryAndGhostRoomEngine
 from backend.main import app, background_scheduler, lifespan
-from backend.persistence import DatabaseUnavailableError, PersistenceManager
 from backend.routers.health import persistence_reset
 from backend.routers.spaces import BuildingModeReq, set_building_mode
 
@@ -153,102 +150,6 @@ def test_l7_invalid_building_mode_rejected_and_safe_noop() -> None:
     res = engine.run_ghost_room_evaluation("horizon-univ")
     assert res["evaluated_ghosts"] == []
     assert local_store.schedules["ev-econ210"]["status"] == "ACTIVE"
-
-
-# ------------------------------------------------------------------
-# D1 & D3: PostgreSQL organization FK seeding, error propagation & startup read failure
-# ------------------------------------------------------------------
-class _RecordingCursor:
-    def __init__(self, fail_on_substring: str | None = None) -> None:
-        self.executed: List[Tuple[str, Any]] = []
-        self.fail_on_substring = fail_on_substring
-
-    def execute(self, sql: str, params: Any = None) -> None:
-        self.executed.append((sql, params))
-        if self.fail_on_substring and self.fail_on_substring in sql:
-            raise RuntimeError(f"simulated PG failure on {self.fail_on_substring}")
-
-    def fetchone(self) -> Any:
-        return None
-
-    def __enter__(self) -> "_RecordingCursor":
-        return self
-
-    def __exit__(self, *args: Any) -> None:
-        return None
-
-
-class _RecordingConn:
-    def __init__(self, cur: _RecordingCursor) -> None:
-        self._cur = cur
-        self.committed = False
-        self.rolled_back = False
-
-    def cursor(self) -> _RecordingCursor:
-        return self._cur
-
-    def commit(self) -> None:
-        self.committed = True
-
-    def rollback(self) -> None:
-        self.rolled_back = True
-
-
-class _FakePGPool:
-    def __init__(self, fail_on_substring: str | None = None) -> None:
-        self.cursors: List[_RecordingCursor] = []
-        self.fail_on_substring = fail_on_substring
-
-    @contextlib.contextmanager
-    def connection(self):
-        cur = _RecordingCursor(fail_on_substring=self.fail_on_substring)
-        self.cursors.append(cur)
-        yield _RecordingConn(cur)
-
-
-def test_d1_pg_writes_ensure_organization_and_do_not_swallow_errors(tmp_path: Path) -> None:
-    pm = PersistenceManager(database_url="", sqlite_path=str(tmp_path / "d1.db"))
-    pool = _FakePGPool()
-    pm.backend = "neon_postgresql"
-    pm.pg_pool = pool
-    pm.pg_schema_initialized = True
-
-    pm.upsert_space_live_state("horizon-univ", "sp-lh204", {"is_occupied": True, "anon_device_count": 5})
-    pm.record_kiosk_checkin("horizon-univ", "sp-lh204", "QR_CHECK_IN", "key-1", {"ok": True})
-    pm.append_occupancy_log("horizon-univ", "sp-lh204", 5, "QR_CHECK_IN")
-
-    assert len(pool.cursors) == 3
-    targets = ("public.space_live_state", "public.kiosk_checkins", "telemetry.occupancy_logs")
-    for cur, target in zip(pool.cursors, targets):
-        sqls = [sql for sql, _ in cur.executed]
-        org_idx = next(i for i, s in enumerate(sqls) if "INSERT INTO identity.organizations" in s)
-        target_idx = next(i for i, s in enumerate(sqls) if f"INSERT INTO {target}" in s)
-        assert org_idx < target_idx, f"Expected identity.organizations upsert before {target}"
-        assert cur.executed[org_idx][1][2] in ("SAAS", "BYOC", "ON_PREM"), "tier must satisfy the table's CHECK rule"
-
-    # Verify PG errors are re-raised instead of silently swallowed
-    for target in targets:
-        pm.pg_pool = _FakePGPool(fail_on_substring=target)
-        with pytest.raises(DatabaseUnavailableError):
-            if target == "public.space_live_state":
-                pm.upsert_space_live_state("horizon-univ", "sp-lh204", {"is_occupied": True})
-            elif target == "public.kiosk_checkins":
-                pm.record_kiosk_checkin("horizon-univ", "sp-lh204", "QR_CHECK_IN", "key-2", {"ok": True})
-            else:
-                pm.append_occupancy_log("horizon-univ", "sp-lh204", 3, "QR_CHECK_IN")
-        assert pm.last_error is not None and target in pm.last_error
-
-
-def test_d3_startup_pg_read_failure_raises_instead_of_demo_fallback(tmp_path: Path) -> None:
-    pm = PersistenceManager(database_url="", sqlite_path=str(tmp_path / "d3.db"))
-    pm.backend = "neon_postgresql"
-    pm.pg_pool = _FakePGPool(fail_on_substring="SELECT payload FROM omnispace_state_store")
-
-    with pytest.raises(DatabaseUnavailableError):
-        pm.load_store(OmniSpaceStore())
-
-    assert pm.backend == "neon_postgresql"
-    assert pm.last_error and "PostgreSQL read failed" in pm.last_error
 
 
 # ------------------------------------------------------------------

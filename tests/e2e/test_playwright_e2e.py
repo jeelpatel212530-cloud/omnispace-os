@@ -56,6 +56,8 @@ def run_e2e_suite() -> int:
     env = dict(os.environ)
     env["DATABASE_URL"] = ""
     env["OMNISPACE_SQLITE_PATH"] = str(Path(tmp_dir.name) / "e2e_playwright.db")
+    env["BACKUP_KEY"] = "e2e-playwright-backup-key-32-chars-at-least"
+    env["BACKUP_DIR"] = str(Path(tmp_dir.name) / "backups")
     env["OMNISPACE_TESTING"] = "true"
     env["REQUIRE_AUTH"] = "false"
     env["JWT_SECRET"] = "e2e-playwright-verified-jwt-signing-secret-32chars"
@@ -249,7 +251,7 @@ def run_e2e_suite() -> int:
             page.click('button.tab[data-tab="tab-devops"]')
             page.click("#btnS6CreateSnapshot")
             page.wait_for_function(
-                "() => (document.getElementById('s6BackupOutput')?.textContent || '').includes('dbsnap-')",
+                "() => (document.getElementById('s6BackupOutput')?.textContent || '').includes('omnispace-everything-')",
                 timeout=8000,
             )
             page.click("#btnS6VerifyRestore")

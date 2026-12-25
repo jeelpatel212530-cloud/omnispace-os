@@ -969,24 +969,17 @@ class SpaceHoardingBroker:
 
     def analyze_and_release(self, tenant_id: str) -> Dict[str, Any]:
         self.store._assert_tenant(tenant_id)
-        # Group zero-PII occupancy logs by (space_id, hour)
-        buckets: Dict[Tuple[str, int], List[int]] = defaultdict(list)
-        for log in self.store.occupancy_logs:
-            if log["tenant_id"] == tenant_id and log.get("booked"):
-                buckets[(log["space_id"], int(log["hour"]))].append(int(log.get("anon_device_count", 0)))
-
         released_blocks = []
-        for (sp_id, hr), counts in buckets.items():
-            if len(counts) < 3:
+        for hour in self.store.usual_day(tenant_id):
+            sp_id, hr, n = hour["space_id"], hour["hour"], hour["days"]
+            if n < 3:
                 continue
             sp = self.store.spaces.get(sp_id)
             if not sp or sp.get("bms_exclusion_zone") or sp["type"] in HARD_EXCLUDED_SPACE_TYPES:
                 continue
-            idle_count = sum(1 for c in counts if c == 0)
-            idle_rate = idle_count / len(counts)
+            idle_rate = hour["empty_days"] / n
             # Wilson lower bound (90% confidence)
             z = 1.645
-            n = len(counts)
             denom = 1 + z * z / n
             center = idle_rate + z * z / (2 * n)
             spread = z * math.sqrt((idle_rate * (1 - idle_rate) + z * z / (4 * n)) / n)
@@ -1000,7 +993,7 @@ class SpaceHoardingBroker:
                     "room_code": sp["code"],
                     "department": sp.get("department", "General"),
                     "weekly_window": f"{hr:02d}:00 - {hr+1:02d}:00",
-                    "samples": n,
+                    "samples": n,  # days with a class at this hour
                     "idle_rate_pct": round(idle_rate * 100, 1),
                     "wilson_confidence_lb": wilson_lb,
                     "status": "AVAILABLE_IN_OVERFLOW_POOL",
@@ -1047,17 +1040,18 @@ class PredictiveRightSizingEngine:
 
         # Data-driven room downsize recommendations from real tenant occupancy logs
         tenant_spaces = [s for s in self.store.spaces.values() if s.get("tenant_id") == tenant_id and s.get("status", "ACTIVE") == "ACTIVE"]
-        logs_by_space: Dict[str, List[int]] = defaultdict(list)
-        for log in self.store.occupancy_logs:
-            if log.get("tenant_id") == tenant_id and log.get("booked"):
-                logs_by_space[log["space_id"]].append(int(log.get("anon_device_count", 0)))
+        hours_by_space: Dict[str, List[Dict[str, Any]]] = defaultdict(list)
+        for hour in self.store.usual_day(tenant_id):
+            hours_by_space[hour["space_id"]].append(hour)
         for sp in tenant_spaces:
-            samples = logs_by_space.get(sp["space_id"], [])
-            if len(samples) < 3 or sp.get("bms_exclusion_zone") or sp.get("type") in HARD_EXCLUDED_SPACE_TYPES:
+            hours = hours_by_space.get(sp["space_id"], [])
+            samples = sum(h["days"] for h in hours)  # hours with a class, each day counted
+            # One bad day says nothing: some hour of the day must have been seen on three different days.
+            if max((h["days"] for h in hours), default=0) < 3 or sp.get("bms_exclusion_zone") or sp.get("type") in HARD_EXCLUDED_SPACE_TYPES:
                 continue
             cap = int(sp.get("capacity") or 0)
-            no_show_rate = sum(1 for c in samples if c == 0) / len(samples)
-            avg_occ = sum(samples) / len(samples)
+            no_show_rate = sum(h["empty_days"] for h in hours) / samples
+            avg_occ = sum(h["devices"] * h["days"] for h in hours) / samples
             if no_show_rate >= 0.70 or (cap >= 40 and avg_occ < cap * 0.35):
                 smaller = sorted(
                     [
@@ -1074,10 +1068,10 @@ class PredictiveRightSizingEngine:
                     "recommendation_type": "ROOM_DOWNSIZE",
                     "course_or_dept_code": sp["code"],
                     "space_id": sp["space_id"],
-                    "sample_sessions": len(samples),
+                    "sample_sessions": samples,
                     "avg_early_finish_mins": 0,
                     "no_show_rate_pct": round(no_show_rate * 100, 1),
-                    "suggested_action": f"Reassign recurring bookings in {cap}-seat {sp['code']} to {target_hint} ({round(no_show_rate * 100, 1)}% idle across {len(samples)} booked samples).",
+                    "suggested_action": f"Reassign recurring bookings in {cap}-seat {sp['code']} to {target_hint} ({round(no_show_rate * 100, 1)}% idle across {samples} booked hours).",
                 })
         return {"recommendations": recs}
 
@@ -1615,7 +1609,6 @@ class Phase6DeploymentAndAuditEngine:
             "spaces_count": len(self.store.list_by_tenant(self.store.spaces, tenant_id)),
             "schedules_count": len(self.store.list_by_tenant(self.store.schedules, tenant_id)),
             "assets_count": len(self.store.list_by_tenant(self.store.assets, tenant_id)),
-            "telemetry_rows": len([l for l in self.store.occupancy_logs if l["tenant_id"] == tenant_id]),
         }
         raw_bytes = json.dumps(bundle, sort_keys=True).encode()
         sha256 = hashlib.sha256(raw_bytes).hexdigest()
