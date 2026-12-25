@@ -21,6 +21,7 @@ from backend.deps import (
     org_workspace_engine,
     persistence,
     phase6_engine,
+    rbac,
     require_mutation_auth,
     scheduler_engine,
     spatial_ai_engine,

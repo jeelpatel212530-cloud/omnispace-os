@@ -256,3 +256,25 @@ class TestInstitutionDecides(InstitutionCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestMovingAway(InstitutionCase):
+    def test_the_admin_gets_the_file_and_nobody_else(self) -> None:
+        import os
+        from unittest.mock import patch
+
+        from backend import backup
+
+        body = {"tenant_id": OTHER, "role": "CENTRAL_ADMIN", "target_tier": "ON_PREM"}
+        made = self.call("POST", "/api/v1/migration/snapshot", self.admin, body)
+        self.assertEqual(made.status_code, 200, made.text)
+        answer = made.json()
+        self.assertEqual((answer["file"]["institution"], answer["file"]["opens_with"], len(answer["move_key"])), (OTHER, "MOVE_KEY", 39))
+        self.assertGreater(answer["summary"]["rooms"], 0)
+        with patch.dict(os.environ, {"MOVE_KEY": answer["move_key"]}):
+            content = backup.open_backup(answer["file"])
+        self.assertEqual({row[0] for row in content["records"]}, {OTHER})
+        for role in ("FACILITY_MANAGER", "INSTRUCTOR", "STANDARD_USER"):
+            self.assertEqual(self.call("POST", "/api/v1/migration/snapshot", self.login(role, OTHER), body).status_code, 403)
+        self.allow("OWNER", can_change=True)
+        self.assertEqual(self.call("POST", "/api/v1/migration/snapshot", self.owner, body).status_code, 403)
