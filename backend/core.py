@@ -359,16 +359,21 @@ class OmniSpaceStore:
                     rooms[ev["space_id"]].append((begins, ev))
         return {room: [ev for _, ev in sorted(classes, key=lambda c: c[0])] for room, classes in rooms.items()}
 
-    def overlapping_classes(self, tenant_id: str, event_ids: set[str]) -> List[Dict[str, Any]]:
-        """Pairs of coming classes in one room at the same time, where at least one is in `event_ids`."""
+    def overlapping_classes(self, tenant_id: str, new: Dict[str, Dict[str, Any]]) -> List[Dict[str, Any]]:
+        """Coming classes in one room at the same time, where at least one is in `new` (by event id, saved or not)."""
+        rooms = self.classes_by_room(tenant_id, utc_now(), datetime.max.replace(tzinfo=timezone.utc))
+        for event_id, ev in new.items():
+            if event_id not in self.schedules:
+                rooms.setdefault(ev["space_id"], []).append(ev)
         pairs: Dict[Tuple[str, str, str], Dict[str, Any]] = {}
-        for space_id, classes in self.classes_by_room(tenant_id, utc_now(), datetime.max.replace(tzinfo=timezone.utc)).items():
+        for space_id, classes in rooms.items():
+            classes.sort(key=lambda ev: parse_iso(ev["start_time"]))
             for i, first in enumerate(classes):
                 ends = parse_iso(first["end_time"])
                 for second in classes[i + 1:]:
                     if parse_iso(second["start_time"]) >= ends:
                         break
-                    if first["event_id"] in event_ids or second["event_id"] in event_ids:
+                    if first["event_id"] in new or second["event_id"] in new:
                         code, names = self.spaces[space_id]["code"], [class_title(first), class_title(second)]
                         pair = pairs.setdefault((code, *names), {
                             "room_code": code, "classes": names, "first_time": second["start_time"], "times": 0})

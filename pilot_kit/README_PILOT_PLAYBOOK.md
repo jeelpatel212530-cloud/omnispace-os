@@ -4,9 +4,31 @@ Use this kit to run a controlled 2-week pilot on **one real academic block (5 to
 
 ## What Is Included
 - `pilot_kit/sample_block_timetable.ics` — Ready-to-import RFC 5545 calendar timetable for East Academic Block (`LH-204`, `SH-201`, `SH-202`, `SH-203`, `LAB-205`, `WET-206`, `WH-101`).
-- `pilot_kit/sample_block_timetable.csv` — Zero-PII CSV timetable variant for the Sanitized Legacy ETL pipeline (`/api/v1/etl/sanitize-csv`).
+- `pilot_kit/sample_block_timetable.csv` — The same kind of timetable as a spreadsheet file. The format is explained below.
 - `pilot_kit/baseline_spotcheck_tracker.csv` — 2-week manual walk-through log comparing OmniSpace `SHADOW_RECOMMEND` flags against physical room checks.
 - `scripts/generate_pilot_kit.py` — One-command CLI that validates health, imports your `.ics` or `.csv`, downloads the printable QR plaque HTML sheet + sample PNG, and writes a room-by-room PWA Kiosk URL manifest.
+
+---
+
+## Timetable as a Spreadsheet (CSV)
+
+One line is one weekly class. Save the sheet as CSV. The first line names the columns:
+
+| Column | Needed | How to write it |
+|---|---|---|
+| `course_code` | yes | `CS-301`. Shown on the door. A name with the word "exam" gets exam priority. |
+| `room_code` | yes | Exactly the room's code in OmniSpace, for example `LH-204` |
+| `day` | yes | `Monday`, or several: `Mon/Wed/Fri` |
+| `start_time`, `end_time` | yes | Campus time, `09:30` or `2:00 PM` |
+| `expected_headcount` | no | Number of people. Warns when the room is too small. |
+| anything else | no | Not used. Columns with names, emails or phone numbers are left out. |
+
+`POST /api/v1/etl/sanitize-csv` with `tenant_id`, `csv_text`, `first_day` and `last_day` (`2027-01-04`) shows what would happen:
+wrong lines with their line number, classes that overlap, and how many classes would be added or cancelled. Nothing changes yet.
+Send the same with `"apply": true` to add the classes. Wrong lines are left out; the others are added.
+
+Sending the file again adds nothing twice. If you correct a line and send it again, the wrong classes of that course are cancelled,
+so list all weekly classes of a course in one file. Holidays are not left out: cancel those classes, or import a calendar (`.ics`) instead.
 
 ---
 
@@ -22,7 +44,7 @@ Use this kit to run a controlled 2-week pilot on **one real academic block (5 to
      --ics pilot_kit/sample_block_timetable.ics \
      --out-dir pilot_kit/output
    ```
-   *(Pass `--csv pilot_kit/sample_block_timetable.csv` instead if your registrar exports CSV timetables.)*
+   *(If your registrar gives you a spreadsheet, pass `--csv pilot_kit/sample_block_timetable.csv --first-day 2027-01-04 --last-day 2027-05-14` instead.)*
 2. **Print Door QR Plaques**: Open `pilot_kit/output/qr_plaques_sheet.html` in Chrome/Safari -> **Print -> Save as PDF** (100% scale, A4/Letter) -> laminate and mount outside each pilot room door.
 3. **Mount 1 Tablet or Phone in PWA Kiosk Mode**:
    - Open the room URL from `pilot_kit/output/kiosk_urls.md` (format: `/kiosk/<tenant_id>/<space_id>`).

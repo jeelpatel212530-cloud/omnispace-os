@@ -29,7 +29,7 @@ import urllib.error
 import urllib.request
 import uuid
 from collections import defaultdict
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
 from backend.core import (
@@ -39,6 +39,7 @@ from backend.core import (
     ROLE_PERMISSIONS,
     TenantIsolationError,
     ZeroPIIViolationError,
+    campus_timezone,
     campus_when,
     class_title,
     iso_now,
@@ -205,6 +206,11 @@ class AdapterRegistry:
 # ==============================================================================
 # PHASE 2: Grid Builder, Sanitized Legacy ETL & Priority Preemption Scheduler
 # ==============================================================================
+def priority_from_name(name: str, usual: int = 50) -> int:
+    """Exams come before classes."""
+    return 100 if re.search(r"\bexam(s|inations?)?\b", name, re.I) else usual
+
+
 def compute_clear_spaced_rect(
     existing_spaces: List[Dict[str, Any]],
     requested_rect: Dict[str, Any],
@@ -386,7 +392,7 @@ class GridBuilderNormalizer:
 
 
 class SanitizedETLWorker:
-    """GDPR & India DPDP Act compliant legacy timetable CSV scrubber + anomaly detector."""
+    """Reads a weekly timetable from a CSV file and leaves out personal details. The format is in pilot_kit/README."""
 
     DROP_COLUMNS = {
         "student_name", "faculty_name", "instructor_name", "name",
@@ -397,87 +403,180 @@ class SanitizedETLWorker:
     AADHAAR_RE = re.compile(r"\b\d{4}[\s-]?\d{4}[\s-]?\d{4}\b")
     PHONE_RE = re.compile(r"(?:\+91[\s-]?)?\b[6-9]\d{9}\b")
     PAN_RE = re.compile(r"\b[A-Z]{5}\d{4}[A-Z]\b")
+    PRIVATE_TEXT = (
+        (EMAIL_RE, "[REDACTED_EMAIL]"),
+        (AADHAAR_RE, "[REDACTED_AADHAAR]"),
+        (PHONE_RE, "[REDACTED_PHONE]"),
+        (PAN_RE, "[REDACTED_PAN]"),
+    )
+    REQUIRED_COLUMNS = ("course_code", "room_code", "day", "start_time", "end_time")
+    SOURCE = "csv_timetable"
 
     def __init__(self, store: OmniSpaceStore) -> None:
         self.store = store
 
-    def sanitize_csv(self, tenant_id: str, csv_text: str) -> Dict[str, Any]:
-        self.store._assert_tenant(tenant_id)
-        reader = csv.DictReader(io.StringIO(csv_text.strip()))
-        raw_headers = reader.fieldnames or []
-        dropped_columns = [h for h in raw_headers if h.strip().lower() in self.DROP_COLUMNS]
-        kept_columns = [h for h in raw_headers if h.strip().lower() not in self.DROP_COLUMNS]
+    def sanitize_csv(
+        self, tenant_id: str, csv_text: str, first_day: Optional[str] = None, last_day: Optional[str] = None,
+        apply: bool = False, created_by: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """
+        Check a weekly timetable, and with `apply` add its classes from the first to the last day.
+        The file says all there is about each course in it: coming classes an earlier file gave the same
+        course on those days are cancelled when they are no longer there.
+        """
+        org = self.store._assert_tenant(tenant_id)
+        term = self._term(first_day, last_day)
+        if apply and not term:
+            raise ValueError("Give the first and the last day of the timetable.")
+        reader = csv.DictReader(io.StringIO(csv_text.lstrip("\ufeff").strip()))
+        headers = reader.fieldnames or []
+        kept = {h: h.strip().lower() for h in headers if h.strip().lower() not in self.DROP_COLUMNS}
+        rooms = {s["code"].upper(): s for s in self.store.spaces.values() if s["tenant_id"] == tenant_id}
 
-        code_to_space = {
-            s["code"].upper(): s
-            for s in self.store.spaces.values()
-            if s["tenant_id"] == tenant_id
-        }
+        lines: List[Dict[str, Any]] = []
+        flagged: List[Dict[str, Any]] = []
+        redactions = 0
+        classes: Dict[Tuple[str, str, datetime, datetime], Dict[str, Any]] = {}
+        first_line: Dict[Tuple[Any, ...], int] = {}
 
-        sanitized_rows = []
-        anomalies = []
-        pii_redactions = 0
-        seen_slots: Dict[Tuple[str, str], str] = {}
+        def flag(kind: str, detail: str, left_out: bool = True) -> None:
+            flagged.append({"row": len(lines), "line": reader.line_num, "type": kind, "detail": detail, "left_out": left_out})
 
-        for idx, row in enumerate(reader, start=1):
-            clean_row: Dict[str, Any] = {}
-            for col in kept_columns:
-                val = str(row.get(col, "") or "")
-                for pattern, token in (
-                    (self.EMAIL_RE, "[REDACTED_EMAIL]"),
-                    (self.AADHAAR_RE, "[REDACTED_AADHAAR]"),
-                    (self.PHONE_RE, "[REDACTED_PHONE]"),
-                    (self.PAN_RE, "[REDACTED_PAN]"),
-                ):
-                    val, count = pattern.subn(token, val)
-                    pii_redactions += count
-                clean_row[col] = val
+        missing = [c for c in self.REQUIRED_COLUMNS if c not in kept.values()]
+        if missing:
+            flag("MISSING_COLUMNS", f"The first line must name the columns. Missing: {', '.join(missing)}.")
 
-            room_code = str(clean_row.get("room_code", "")).strip().upper()
-            course = str(clean_row.get("course_code", f"ROW-{idx}")).strip()
-            slot = str(clean_row.get("time_slot", "")).strip()
-            enrolled = int(clean_row.get("enrolled", 0) or 0)
+        for given in reader:
+            line = {}
+            for header, name in kept.items():
+                text = str(given.get(header) or "").strip()
+                for pattern, token in self.PRIVATE_TEXT:
+                    text, count = pattern.subn(token, text)
+                    redactions += count
+                line[name] = text
+            if not any(line.values()):
+                continue
+            lines.append(line)
+            course, room = line.get("course_code", ""), rooms.get(line.get("room_code", "").upper())
+            people_text = line.get("expected_headcount") or line.get("enrolled") or ""
+            if people_text and not people_text.isdigit():
+                flag("UNREADABLE_LINE", f"'{people_text}' is not a number of people.")
+                continue
+            people = int(people_text) if people_text else None
+            if not room:
+                flag("UNMAPPED_LEGACY_ROOM", f"There is no room with the code '{line.get('room_code', '')}'.")
+                continue
+            line["mapped_space_id"] = room["space_id"]
+            if people and people > room["capacity"]:
+                flag("CAPACITY_OVERFLOW", f"{course} has {people} people, and {room['code']} has {room['capacity']} seats.", left_out=False)
+            elif people and people < room["capacity"] * 0.2:
+                flag("GHOST_UNDERUTILIZED", f"{course} has only {people} people for the {room['capacity']} seats of {room['code']}.", left_out=False)
+            if missing:
+                continue
+            try:
+                if not course:
+                    raise ValueError("The course_code is empty.")
+                days, begins, ends = self._week_days(line["day"]), self._clock(line["start_time"]), self._clock(line["end_time"])
+                if ends <= begins:
+                    raise ValueError(f"The end time {line['end_time']} is not after the start time {line['start_time']}.")
+            except ValueError as problem:
+                flag("UNREADABLE_LINE", str(problem))
+                continue
+            same = (course, room["space_id"], tuple(days), begins, ends)
+            if same in first_line:
+                flag("REPEATED_LINE", f"The same class is already on line {first_line[same]}.")
+                continue
+            first_line[same] = reader.line_num
+            for day in term:
+                if day.weekday() in days:
+                    start, end = (datetime.combine(day, t, tzinfo=campus_timezone(org)).astimezone(timezone.utc) for t in (begins, ends))
+                    if end > utc_now():
+                        classes[(course, room["space_id"], start, end)] = self._csv_class(tenant_id, course, room, start, end, people, created_by)
 
-            mapped_space = code_to_space.get(room_code)
-            if not mapped_space:
-                anomalies.append({
-                    "row": idx,
-                    "type": "UNMAPPED_LEGACY_ROOM",
-                    "detail": f"Legacy room '{room_code}' ({course}) has no matching space_id.",
-                })
-            else:
-                clean_row["mapped_space_id"] = mapped_space["space_id"]
-                if enrolled > mapped_space["capacity"]:
-                    anomalies.append({
-                        "row": idx,
-                        "type": "CAPACITY_OVERFLOW",
-                        "detail": f"{course} enrolled {enrolled} exceeds {room_code} capacity ({mapped_space['capacity']}).",
-                    })
-                elif enrolled > 0 and enrolled < mapped_space["capacity"] * 0.2:
-                    anomalies.append({
-                        "row": idx,
-                        "type": "GHOST_UNDERUTILIZED",
-                        "detail": f"{course} books {room_code} ({mapped_space['capacity']} seats) for only {enrolled} attendees.",
-                    })
-                slot_key = (room_code, slot)
-                if slot and slot_key in seen_slots:
-                    anomalies.append({
-                        "row": idx,
-                        "type": "OVERLAPPING_DOUBLE_BOOKING",
-                        "detail": f"{room_code} double-booked at {slot} ({seen_slots[slot_key]} vs {course}).",
-                    })
-                elif slot:
-                    seen_slots[slot_key] = course
-
-            sanitized_rows.append(clean_row)
-
+        old = self._classes_of_courses(tenant_id, {c for c, *_ in first_line}, term, org)
+        new = {ev["event_id"]: ev for key, ev in classes.items() if key not in old}
+        gone = [
+            ev for key, ev in old.items()
+            if key not in classes and ev["status"] == "ACTIVE" and ev.get("sync_source") == self.SOURCE and key[3] > utc_now()
+        ]
+        if apply:
+            self.store.schedules.update(new)
+            for ev in gone:
+                ev["status"] = "CANCELLED"
+            self.store.emit_event(tenant_id, "TIMETABLE_CSV_IMPORTED", {"added": len(new), "cancelled": len(gone)})
         return {
-            "rows_processed": len(sanitized_rows),
-            "dropped_pii_columns": dropped_columns,
-            "inline_pii_redactions": pii_redactions,
-            "anomalies_flagged": anomalies,
-            "sanitized_preview": sanitized_rows[:10],
+            "rows_processed": len(lines),
+            "dropped_pii_columns": [h for h in headers if h not in kept],
+            "inline_pii_redactions": redactions,
+            "anomalies_flagged": flagged,
+            "sanitized_preview": lines[:10],
+            "applied": apply,
+            "classes_to_add": len(new),
+            "already_there": len(classes) - len(new),
+            "classes_to_cancel": len(gone),
+            "overlaps": self.store.overlapping_classes(tenant_id, new),
         }
+
+    @staticmethod
+    def _term(first_day: Optional[str], last_day: Optional[str]) -> List[date]:
+        """Every day from the first to the last."""
+        if not (first_day and last_day):
+            return []
+        try:
+            first, last = date.fromisoformat(first_day), date.fromisoformat(last_day)
+        except ValueError:
+            raise ValueError(f"'{first_day}' or '{last_day}' is not a date. Write it like 2027-01-05.") from None
+        if last < first:
+            raise ValueError("The last day is before the first day.")
+        if (last - first).days > 366:
+            raise ValueError("A timetable can cover one year at most.")
+        return [first + timedelta(days=n) for n in range((last - first).days + 1)]
+
+    @staticmethod
+    def _week_days(text: str) -> List[int]:
+        """'Monday' or 'Mon/Wed/Fri' as numbers, Monday first."""
+        names = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+        days = []
+        for word in re.split(r"[/;,\s]+", text.strip().lower()):
+            match = [n for n, name in enumerate(names) if len(word) >= 3 and name.startswith(word)]
+            if not match:
+                raise ValueError(f"'{text}' is not a day of the week. Write Monday, or Mon/Wed/Fri.")
+            days.append(match[0])
+        return sorted(set(days))
+
+    @staticmethod
+    def _clock(text: str) -> time:
+        for form in ("%H:%M", "%H:%M:%S", "%I:%M %p"):
+            try:
+                return datetime.strptime(text.strip(), form).time()
+            except ValueError:
+                continue
+        raise ValueError(f"'{text}' is not a time. Write it like 09:30.")
+
+    def _csv_class(
+        self, tenant_id: str, course: str, room: Dict[str, Any], start: datetime, end: datetime, people: Optional[int], created_by: Optional[str]
+    ) -> Dict[str, Any]:
+        return {
+            "event_id": f"ev-csv-{uuid.uuid4().hex[:10]}", "tenant_id": tenant_id, "space_id": room["space_id"],
+            "title": course, "course_or_dept_code": course, "cohort_id": "CSV-IMPORT",
+            "start_time": start.isoformat(), "end_time": end.isoformat(),
+            "priority_weight": priority_from_name(course), "buffer_mins": 10, "status": "ACTIVE",
+            "attendee_count": people, "created_by": created_by, "sync_source": self.SOURCE,
+        }
+
+    def _classes_of_courses(
+        self, tenant_id: str, courses: set[str], term: List[date], org: Dict[str, Any]
+    ) -> Dict[Tuple[str, str, datetime, datetime], Dict[str, Any]]:
+        """What the timetable already holds for these courses on these days, also classes released or cancelled by people."""
+        found = {}
+        for ev in self.store.schedules.values():
+            if ev["tenant_id"] != tenant_id or ev["course_or_dept_code"] not in courses or not term:
+                continue
+            start, end = parse_iso(ev["start_time"]), parse_iso(ev["end_time"])
+            kept = ev["status"] != "CANCELLED" or ev.get("cancelled_in_app")
+            if kept and term[0] <= start.astimezone(campus_timezone(org)).date() <= term[-1]:
+                found[(ev["course_or_dept_code"], ev["space_id"], start, end)] = ev
+        return found
 
 
 class PriorityPreemptionScheduler:

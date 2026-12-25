@@ -82,6 +82,9 @@ class GridSpaceReq(BaseModel):
 class ETLReq(BaseModel):
     tenant_id: str
     csv_text: str
+    first_day: Optional[str] = None  # YYYY-MM-DD
+    last_day: Optional[str] = None
+    apply: bool = False  # false: only show what would happen
 
 
 class ScheduleBookReq(BaseModel):
@@ -575,7 +578,9 @@ def publish_grid_space(req: GridSpaceReq, request: Request) -> Dict[str, Any]:
 def run_sanitized_etl(req: ETLReq, request: Request = None) -> Dict[str, Any]:  # type: ignore[assignment]
     try:
         _authorize(request, req.tenant_id, OPS_ROLES)
-        return etl_engine.sanitize_csv(req.tenant_id, req.csv_text)
+        return etl_engine.sanitize_csv(
+            req.tenant_id, req.csv_text, req.first_day, req.last_day, req.apply, created_by=_session_email(request),
+        )
     except Exception as exc:
         _handle_err(exc)
 

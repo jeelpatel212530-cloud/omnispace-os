@@ -53,6 +53,8 @@ def generate_pilot_kit(
     role: str = "CENTRAL_ADMIN",
     ics_path: Optional[Path] = None,
     csv_path: Optional[Path] = None,
+    first_day: Optional[str] = None,
+    last_day: Optional[str] = None,
     dry_run: bool = False,
 ) -> Dict[str, Any]:
     base = _normalize_base_url(base_url)
@@ -110,22 +112,28 @@ def generate_pilot_kit(
         )
         summary["ics_import"] = {
             "file": str(ics_path),
-            "imported_count": res.get("imported_count", res.get("imported", 0)),
+            "imported_count": res["imported"],
+            "left_out": res["unmapped_events"],
         }
 
-    # 4. Optional CSV Sanitized ETL import
+    # 4. Optional CSV timetable import: weekly classes between two dates
     if csv_path:
         csv_text = csv_path.read_text(encoding="utf-8")
         res = json.loads(
             _http_request(
                 f"{base}/api/v1/etl/sanitize-csv",
                 method="POST",
-                json_body={"tenant_id": tenant_id, "csv_text": csv_text},
+                json_body={
+                    "tenant_id": tenant_id, "csv_text": csv_text,
+                    "first_day": first_day, "last_day": last_day, "apply": True,
+                },
             ).decode("utf-8")
         )
         summary["csv_import"] = {
             "file": str(csv_path),
-            "rows_ingested": res.get("rows_ingested", res.get("ingested_rows", 0)),
+            "lines_read": res["rows_processed"],
+            "classes_added": res["classes_to_add"],
+            "problems": res["anomalies_flagged"],
         }
 
     # 5. Download printable QR plaques HTML sheet
@@ -187,6 +195,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--role", default="CENTRAL_ADMIN", help="Actor role header/query.")
     parser.add_argument("--ics", type=Path, default=None, help="Optional .ics timetable file to import.")
     parser.add_argument("--csv", type=Path, default=None, help="Optional .csv timetable file to import.")
+    parser.add_argument("--first-day", default=None, help="First day of the CSV timetable, for example 2027-01-04.")
+    parser.add_argument("--last-day", default=None, help="Last day of the CSV timetable, for example 2027-05-14.")
     parser.add_argument(
         "--out-dir",
         type=Path,
@@ -209,6 +219,8 @@ def main(argv: Optional[List[str]] = None) -> int:
             role=args.role,
             ics_path=args.ics,
             csv_path=args.csv,
+            first_day=args.first_day,
+            last_day=args.last_day,
             dry_run=args.dry_run,
         )
         print(json.dumps(result, indent=2))

@@ -42,7 +42,7 @@ from backend.core import (
     utc_now,
     validate_zero_pii,
 )
-from backend.engines import RBACEnforcer, SanitizedETLWorker
+from backend.engines import RBACEnforcer, SanitizedETLWorker, priority_from_name
 from backend.ics_calendar import read_calendar
 
 
@@ -583,12 +583,7 @@ class CalendarICSConnector:
     def _scrub_pii_text(text: str) -> Tuple[str, int]:
         cleaned = " ".join(text.split())
         redactions = 0
-        for pattern, token in (
-            (SanitizedETLWorker.EMAIL_RE, "[REDACTED_EMAIL]"),
-            (SanitizedETLWorker.AADHAAR_RE, "[REDACTED_AADHAAR]"),
-            (SanitizedETLWorker.PHONE_RE, "[REDACTED_PHONE]"),
-            (SanitizedETLWorker.PAN_RE, "[REDACTED_PAN]"),
-        ):
+        for pattern, token in SanitizedETLWorker.PRIVATE_TEXT:
             cleaned, cnt = pattern.subn(token, cleaned)
             redactions += cnt
         return cleaned, redactions
@@ -659,7 +654,7 @@ class CalendarICSConnector:
         busy = self.store.classes_by_room(tenant_id, now, datetime.max.replace(tzinfo=timezone.utc))
         left_out = {(p["uid"], p["reason"]): {**p, "times": 1} for p in calendar.problems}
         counts = {"imported": 0, "updated": 0, "cancelled": 0}
-        touched: set[str] = set()
+        changed: Dict[str, Dict[str, Any]] = {}
         redactions = 0
         rooms: Dict[str, Tuple[Optional[Dict[str, Any]], str]] = {}  # each location is looked up once
 
@@ -739,13 +734,13 @@ class CalendarICSConnector:
                 "course_or_dept_code": name,
                 "start_time": item.start.isoformat(),
                 "end_time": item.end.isoformat(),
-                "priority_weight": 100 if re.search(r"\bexam(s|inations?)?\b", name, re.I) else default_priority,
+                "priority_weight": priority_from_name(name, default_priority),
                 "status": "ACTIVE",
                 "sync_source": source_label,
                 **origin,
             })
             rows[key] = row
-            touched.add(row["event_id"])
+            changed[row["event_id"]] = row
             busy.setdefault(room["space_id"], []).append(row)
 
         # Dates that are no longer in a series this file holds in full.
@@ -767,7 +762,7 @@ class CalendarICSConnector:
             "events_parsed": calendar.events,
             **counts,
             "unmapped_events": list(left_out.values()),
-            "overlaps": self.store.overlapping_classes(tenant_id, touched),
+            "overlaps": self.store.overlapping_classes(tenant_id, changed),
             "repeats_added_until": calendar.until.astimezone(campus_timezone(org)).date().isoformat(),
             "zero_pii_verified": True,
             "pii_properties_dropped": calendar.private_lines,
