@@ -51,6 +51,8 @@ STATUTORY_EMERGENCY_DISCLAIMER = (
     "fire-alarm protocols, or emergency responder procedures."
 )
 
+VALID_OPERATIONAL_MODES = ("BASELINE_ONLY", "SHADOW_RECOMMEND", "ACTIVE_RELEASE")
+
 
 class BMSExclusionViolationError(Exception):
     """HTTP 423 Locked: Attempted to throttle a hard-excluded sensitive zone."""
@@ -743,18 +745,31 @@ class TelemetryAndGhostRoomEngine:
         return {"status": "accepted", "zero_pii_verified": True, "room": sp["code"], "is_occupied": live["is_occupied"]}
 
     def run_ghost_room_evaluation(self, tenant_id: str) -> Dict[str, Any]:
-        """Evaluates booked rooms at T+15 min with zero devices / missing QR check-in."""
+        """Evaluates currently-in-progress booked rooms at T+15 min with zero devices / missing QR check-in."""
         org = self.store._assert_tenant(tenant_id)
+        now = utc_now()
         findings = []
         for ev in self.store.schedules.values():
             if ev["tenant_id"] != tenant_id or ev["status"] != "ACTIVE":
+                continue
+            try:
+                ev_start = datetime.fromisoformat(str(ev.get("start_time", "")))
+                ev_end = datetime.fromisoformat(str(ev.get("end_time", "")))
+                if ev_start.tzinfo is None:
+                    ev_start = ev_start.replace(tzinfo=timezone.utc)
+                if ev_end.tzinfo is None:
+                    ev_end = ev_end.replace(tzinfo=timezone.utc)
+            except ValueError:
+                continue
+            # Only evaluate schedules currently in progress and at least 15 minutes past start
+            if now < ev_start + timedelta(minutes=15) or now >= ev_end:
                 continue
             sp = self.store.spaces.get(ev["space_id"])
             if not sp:
                 continue
             live = self.store.space_live_state[sp["space_id"]]
             bldg = self.store.buildings[sp["building_id"]]
-            mode = bldg["operational_mode"]
+            mode = bldg.get("operational_mode")
 
             # Flag if booked but 0 devices and not checked in
             if not live["is_occupied"] and live.get("anon_device_count", 0) == 0:
@@ -783,7 +798,7 @@ class TelemetryAndGhostRoomEngine:
                         "mode": mode,
                         "action_taken": "SHADOW_RELEASE_RECOMMENDED logged (flagged Amber; room not auto-released)",
                     })
-                else:  # ACTIVE_RELEASE
+                elif mode == "ACTIVE_RELEASE":
                     live["ghost_candidate"] = False
                     live["is_occupied"] = False
                     live["state_source"] = "GHOST_AUTO_RELEASE"

@@ -33,7 +33,7 @@ from backend.deps import (
     _handle_err,
     _resolve_actor,
 )
-from backend.engines import AdapterRegistry, STATUTORY_EMERGENCY_DISCLAIMER
+from backend.engines import AdapterRegistry, STATUTORY_EMERGENCY_DISCLAIMER, VALID_OPERATIONAL_MODES
 
 router = APIRouter(dependencies=[Depends(require_mutation_auth)])
 
@@ -588,6 +588,11 @@ def book_schedule(req: ScheduleBookReq, request: Request) -> Dict[str, Any]:
 @router.patch("/api/v1/buildings/{building_id}/mode")
 def set_building_mode(building_id: str, req: BuildingModeReq) -> Dict[str, Any]:
     try:
+        if req.operational_mode not in VALID_OPERATIONAL_MODES:
+            raise ValueError(
+                f"Invalid operational_mode '{req.operational_mode}'. "
+                f"Must be one of: {', '.join(VALID_OPERATIONAL_MODES)}."
+            )
         bldg = store.get_by_tenant(store.buildings, req.tenant_id, building_id)
         bldg["operational_mode"] = req.operational_mode
         store.emit_event(req.tenant_id, "BUILDING_MODE_CHANGED", {"building": bldg["name"], "mode": req.operational_mode})

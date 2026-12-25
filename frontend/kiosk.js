@@ -5,6 +5,7 @@
   const spaceId = parts[2] || "sp-lh204";
   const QUEUE_KEY = `omnispace_kiosk_queue_${tenantId}_${spaceId}`;
   const CACHE_KEY = `omnispace_kiosk_status_${tenantId}_${spaceId}`;
+  const TOKEN_KEY = `omnispace_kiosk_token_${tenantId}_${spaceId}`;
   const CROSS_TAB_CHANNEL = "omnispace_live_sync_v1";
   const CROSS_TAB_STORAGE_KEY = "omnispace_live_sync_pulse";
   const KIOSK_TAB_ID = `kiosk-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -24,10 +25,54 @@
   let latestAppliedFetchSeq = 0;
   let syncInFlight = false;
   let syncPending = false;
+  let syncRetryMs = 2000;
+  let syncRetryTimer = null;
+  let authBlocked = false;
   let lastSelfSyncAt = 0;
 
   let sse = null;
   let retryMs = 1000;
+
+  // Capture kiosk device token from URL query/hash on boot, persist, and strip from URL.
+  (() => {
+    try {
+      const searchParams = new URLSearchParams(window.location.search || "");
+      const hashRaw = (window.location.hash || "").replace(/^#/, "");
+      const hashParams = new URLSearchParams(hashRaw);
+      const bootToken = (
+        searchParams.get("kiosk_token") ||
+        searchParams.get("token") ||
+        hashParams.get("kiosk_token") ||
+        hashParams.get("token") ||
+        ""
+      ).trim();
+      if (bootToken) {
+        localStorage.setItem(TOKEN_KEY, bootToken);
+        if (window.history && typeof window.history.replaceState === "function") {
+          window.history.replaceState({}, "", window.location.pathname);
+        }
+      }
+    } catch {
+      // ignore URL/storage parsing errors
+    }
+  })();
+
+  function getKioskToken() {
+    try {
+      return (localStorage.getItem(TOKEN_KEY) || "").trim();
+    } catch {
+      return "";
+    }
+  }
+
+  function kioskHeaders(extra = {}) {
+    const headers = { ...extra };
+    const tok = getKioskToken();
+    if (tok) {
+      headers["X-Kiosk-Token"] = tok;
+    }
+    return headers;
+  }
 
   const $ = (id) => document.getElementById(id);
 
@@ -202,7 +247,7 @@
     try {
       const res = await fetch(
         `/api/v1/kiosk/${encodeURIComponent(tenantId)}/${encodeURIComponent(spaceId)}/status`,
-        { cache: "no-store" }
+        { cache: "no-store", headers: kioskHeaders() }
       );
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
@@ -241,14 +286,30 @@
     }
   }
 
-  async function syncQueue() {
+  function scheduleSyncRetry() {
+    if (authBlocked || syncRetryTimer || !navigator.onLine || !loadQueue().length) return;
+    const delay = syncRetryMs;
+    syncRetryMs = Math.min(syncRetryMs * 2, 60000);
+    syncRetryTimer = setTimeout(() => {
+      syncRetryTimer = null;
+      syncQueue();
+    }, delay);
+  }
+
+  async function syncQueue(manual = false) {
     if (syncInFlight) {
       syncPending = true;
       return;
     }
+    if (authBlocked && !manual) return;
     const q = loadQueue();
     if (!q.length) return;
+    if (syncRetryTimer) {
+      clearTimeout(syncRetryTimer);
+      syncRetryTimer = null;
+    }
     syncInFlight = true;
+    let succeeded = false;
     const sentKeys = new Set(q.map((item) => item.idempotency_key));
     const batchIdempotencyKey = q.length === 1
       ? q[0].idempotency_key
@@ -256,20 +317,34 @@
     try {
       const res = await fetch(`/api/v1/kiosk/${encodeURIComponent(tenantId)}/${encodeURIComponent(spaceId)}/sync`, {
         method: "POST",
-        headers: {
+        headers: kioskHeaders({
           "Content-Type": "application/json",
           "Idempotency-Key": batchIdempotencyKey,
-        },
+        }),
         body: JSON.stringify({ actions: q }),
       });
+      if (res.status === 401 || res.status === 403) {
+        authBlocked = true;
+        if (syncRetryTimer) {
+          clearTimeout(syncRetryTimer);
+          syncRetryTimer = null;
+        }
+        showToast(`Kiosk authentication required (${res.status}). Re-pair this tablet with a valid X-Kiosk-Token.`, true);
+        return;
+      }
       if (!res.ok) throw new Error(`Sync failed (${res.status})`);
       const out = await res.json();
+      succeeded = true;
+      authBlocked = false;
+      syncRetryMs = 2000;
       const emittedIds = Array.isArray(out.emitted_event_ids) ? out.emitted_event_ids : [];
       emittedIds.forEach((eid) => rememberSyncKey(`evt:${eid}`));
       const remaining = loadQueue().filter((item) => !sentKeys.has(item.idempotency_key));
       saveQueue(remaining);
       updateLastSyncedBadge(new Date().toISOString());
-      showToast(`Synced ${out.processed_count} action(s) (${out.deduplicated_count} deduplicated).`);
+      const appliedCount = out.applied ?? out.processed_count ?? 0;
+      const dedupCount = out.deduplicated ?? out.deduplicated_count ?? 0;
+      showToast(`Synced ${appliedCount} action(s) (${dedupCount} deduplicated).`);
       lastSelfSyncAt = Date.now();
       if (fetchTimer) {
         clearTimeout(fetchTimer);
@@ -280,13 +355,16 @@
       await fetchStatus();
     } catch (err) {
       showToast(`Offline sync deferred (${err.message}). Queue preserved in localStorage.`, true);
+      scheduleSyncRetry();
     } finally {
       syncInFlight = false;
-      if (syncPending || loadQueue().length > 0) {
+      if (succeeded && (syncPending || loadQueue().length > 0)) {
         syncPending = false;
         if (navigator.onLine) {
           await syncQueue();
         }
+      } else {
+        syncPending = false;
       }
     }
   }
@@ -364,7 +442,7 @@
     const desc = window.prompt("Describe the room fault (zero PII/PHI):", "HVAC / AV Equipment Fault") || "Kiosk Fault Report";
     enqueueOrExecute("REPORT_FAULT", { description: desc, priority: "HIGH", sla_category: "classroom_ac_fault" });
   });
-  $("btnKioskSyncNow").addEventListener("click", () => syncQueue());
+  $("btnKioskSyncNow").addEventListener("click", () => syncQueue(true));
 
   renderQueue();
   fetchStatus();

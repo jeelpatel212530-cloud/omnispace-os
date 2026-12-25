@@ -131,9 +131,15 @@ def persistence_status() -> Dict[str, Any]:
 
 
 @router.post("/api/v1/persistence/reset")
-def persistence_reset() -> Dict[str, Any]:
-    persistence.reset_store(store)
-    return {"status": "reset_complete", "persistence": persistence.status()}
+def persistence_reset(request: Request, role: str = Query("STANDARD_USER")) -> Dict[str, Any]:
+    try:
+        _, resolved_role = _resolve_actor(request, "horizon-univ", role)
+        if resolved_role != "MASTER_OWNER":
+            raise PermissionDeniedError("Only MASTER_OWNER can reset persisted store data.")
+        persistence.reset_store(store)
+        return {"status": "reset_complete", "persistence": persistence.status()}
+    except Exception as exc:
+        _handle_err(exc)
 
 
 @router.get("/api/v1/ops/security-status")

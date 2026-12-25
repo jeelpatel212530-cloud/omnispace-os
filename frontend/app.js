@@ -1379,7 +1379,7 @@ document.getElementById("tierSelect").addEventListener("change", async (e) => {
   toast(`Switched DEPLOYMENT_MODE to ${e.target.value}`);
   refreshState();
 });
-document.getElementById("btnResetDemo").addEventListener("click", async () => {
+document.getElementById("btnResetDemo")?.addEventListener("click", async () => {
   await api("/api/v1/persistence/reset", { method: "POST" });
   toast("Reset persisted demo data to factory defaults.");
   refreshState();

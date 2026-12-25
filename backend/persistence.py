@@ -689,6 +689,27 @@ class PersistenceManager:
     # ------------------------------------------------------------------
     # Step 2: Normalized High-Churn Table Operations
     # ------------------------------------------------------------------
+    def _ensure_pg_organization(
+        self, cur: Any, tenant_id: str, org_meta: Optional[Dict[str, Any]] = None
+    ) -> None:
+        meta = org_meta or {}
+        cur.execute(
+            """
+            INSERT INTO identity.organizations
+                (tenant_id, name, deployment_tier, license_key_hash, wifi_polling_enabled, ai_copilot_mode)
+            VALUES (%s, %s, %s, %s, %s, %s)
+            ON CONFLICT (tenant_id) DO NOTHING;
+            """,
+            (
+                tenant_id,
+                str(meta.get("name") or tenant_id),
+                str(meta.get("deployment_tier") or "CLOUD_SAAS"),
+                str(meta.get("license_key_hash") or ""),
+                bool(meta.get("wifi_polling_enabled", True)),
+                str(meta.get("ai_copilot_mode") or "CLOUD_GEMINI"),
+            ),
+        )
+
     def upsert_space_live_state(self, tenant_id: str, space_id: str, live: Dict[str, Any]) -> None:
         is_occ = bool(live.get("is_occupied", False))
         count = int(live.get("anon_device_count", 0))
@@ -700,6 +721,7 @@ class PersistenceManager:
         if self.backend == "neon_postgresql" and self.pg_pool is not None and self.pg_schema_initialized:
             try:
                 with self.tenant_transaction(tenant_id) as cur:
+                    self._ensure_pg_organization(cur, tenant_id)
                     cur.execute(
                         """
                         INSERT INTO public.space_live_state
@@ -718,8 +740,9 @@ class PersistenceManager:
                         (tenant_id, space_id, is_occ, count, src, ghost, occ_until, last_tel),
                     )
                 return
-            except Exception:
-                pass
+            except Exception as exc:
+                self.last_error = f"PostgreSQL space_live_state write failed: {exc}"
+                raise
 
         with self._sqlite_write_lock:
             with self._sqlite_connect() as conn:
@@ -755,6 +778,7 @@ class PersistenceManager:
         if self.backend == "neon_postgresql" and self.pg_pool is not None and self.pg_schema_initialized:
             try:
                 with self.tenant_transaction(tenant_id) as cur:
+                    self._ensure_pg_organization(cur, tenant_id)
                     cur.execute(
                         """
                         INSERT INTO public.kiosk_checkins
@@ -765,8 +789,9 @@ class PersistenceManager:
                         (tenant_id, space_id, action_type, idempotency_key, client_timestamp, serialized),
                     )
                 return
-            except Exception:
-                pass
+            except Exception as exc:
+                self.last_error = f"PostgreSQL kiosk_checkins write failed: {exc}"
+                raise
 
         with self._sqlite_write_lock:
             with self._sqlite_connect() as conn:
@@ -826,6 +851,7 @@ class PersistenceManager:
         if self.backend == "neon_postgresql" and self.pg_pool is not None and self.pg_schema_initialized:
             try:
                 with self.tenant_transaction(tenant_id) as cur:
+                    self._ensure_pg_organization(cur, tenant_id)
                     cur.execute(
                         """
                         INSERT INTO telemetry.occupancy_logs (timestamp, tenant_id, space_id, anon_device_count, event_type)
@@ -834,8 +860,9 @@ class PersistenceManager:
                         (ts, tenant_id, space_id, int(anon_device_count), event_type),
                     )
                 return
-            except Exception:
-                pass
+            except Exception as exc:
+                self.last_error = f"PostgreSQL occupancy_logs write failed: {exc}"
+                raise
 
         with self._sqlite_write_lock:
             with self._sqlite_connect() as conn:
@@ -1302,6 +1329,9 @@ class PersistenceManager:
                 try:
                     with self.pg_pool.connection() as conn:
                         with conn.cursor() as cur:
+                            if self.pg_schema_initialized:
+                                for tid, org_meta in getattr(store, "organizations", {}).items():
+                                    self._ensure_pg_organization(cur, tid, org_meta)
                             cur.execute(
                                 """
                                 INSERT INTO omnispace_state_store (state_key, payload, updated_at)
@@ -1391,9 +1421,10 @@ class PersistenceManager:
                             raw = row[0]
                     conn.commit()
             except Exception as exc:
-                self.last_error = f"Neon read failed ({exc}); falling back to SQLite."
-                self.backend = "sqlite"
-                self._init_backend()
+                self.last_error = f"Startup PostgreSQL read failed: {exc}"
+                raise RuntimeError(
+                    f"Startup PostgreSQL read failed; refusing to fall back to demo data: {exc}"
+                ) from exc
 
         if raw is None and self.backend == "sqlite":
             with self._sqlite_connect() as conn:
