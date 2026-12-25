@@ -15,8 +15,9 @@ A collection can do four things:
 
 from __future__ import annotations
 
+from collections.abc import ItemsView, ValuesView
 from contextvars import ContextVar
-from typing import Any, Callable, Dict, Iterable, List, Tuple
+from typing import Any, Callable, Dict, Iterable, Iterator, List, Tuple
 
 Row = Tuple[str, str, Any]  # institution, record id, content
 
@@ -26,12 +27,15 @@ PLATFORM = "*"
 current_work: ContextVar[Any] = ContextVar("current_work", default=None)
 
 _MISSING = object()
+_CONTAINERS = frozenset((dict, list))
 
 
 def copy_value(value: Any) -> Any:
     """copy.deepcopy for JSON data, many times faster."""
     if type(value) is dict:
         copy = value.copy()
+        if _CONTAINERS.isdisjoint(map(type, value.values())):
+            return copy
         for key, inner in value.items():
             if type(inner) is dict or type(inner) is list:
                 copy[key] = copy_value(inner)
@@ -41,8 +45,107 @@ def copy_value(value: Any) -> Any:
     return value
 
 
+class OwnRecords(dict):
+    """
+    One request's own copy of a dict of records. To begin with it holds the shared records themselves,
+    and a record is copied at the moment it is handed out, so a request pays for the records it looks
+    at and not for the thousands it does not. `touched` are the only keys that can have changed.
+    """
+
+    def __init__(self, shared: Dict[str, Any]) -> None:
+        super().__init__(shared)
+        self.touched: Dict[str, None] = {}  # a set that keeps its order, so new records are saved in the order they were made
+
+    def __getitem__(self, key: str) -> Any:
+        value = super().__getitem__(key)
+        if key not in self.touched:
+            value = copy_value(value)
+            self[key] = value
+        return value
+
+    def __setitem__(self, key: str, value: Any) -> None:
+        self.touched[key] = None
+        super().__setitem__(key, value)
+
+    def __delitem__(self, key: str) -> None:
+        super().__delitem__(key)
+        self.touched[key] = None
+
+    def __iter__(self) -> Iterator[str]:  # with this, dict(records) and {**records} also go through __getitem__
+        return super().__iter__()
+
+    def get(self, key: str, default: Any = None) -> Any:
+        return self[key] if key in self else default
+
+    def _each(self) -> Iterator[Tuple[str, Any]]:
+        for key, value in super().items():
+            if key not in self.touched:
+                value = copy_value(value)
+                self[key] = value
+            yield key, value
+
+    def values(self) -> Any:
+        return _Values(self)
+
+    def items(self) -> Any:
+        return _Items(self)
+
+    def pop(self, key: str, *default: Any) -> Any:
+        if key not in self:
+            return super().pop(key, *default)
+        value = self[key]
+        del self[key]
+        return value
+
+    def popitem(self) -> Tuple[str, Any]:
+        key = next(reversed(self))
+        return key, self.pop(key)
+
+    def setdefault(self, key: str, default: Any = None) -> Any:
+        if key not in self:
+            self[key] = default
+        return self[key]
+
+    def update(self, *args: Any, **kwargs: Any) -> None:
+        for key, value in dict(*args, **kwargs).items():
+            self[key] = value
+
+    def __ior__(self, other: Any) -> "OwnRecords":  # type: ignore[override,misc]
+        self.update(other)
+        return self
+
+    def clear(self) -> None:
+        self.touched.update(dict.fromkeys(self))
+        super().clear()
+
+    def copy(self) -> Dict[str, Any]:
+        return dict(self)
+
+    def __deepcopy__(self, _memo: Any) -> Dict[str, Any]:
+        return copy_value(dict(self))
+
+    def __reduce__(self) -> Any:
+        return dict, (dict(self),)
+
+
+class _Items(ItemsView):  # type: ignore[type-arg]
+    def __iter__(self) -> Iterator[Tuple[str, Any]]:
+        return self._mapping._each()
+
+
+class _Values(ValuesView):  # type: ignore[type-arg]
+    def __iter__(self) -> Iterator[Any]:
+        return (value for _, value in self._mapping._each())
+
+
 def _changed(old: Dict[str, Any], new: Dict[str, Any]) -> Iterable[Tuple[str, Any, Any]]:
     """(key, value before, value now) for every key that differs."""
+    if isinstance(new, OwnRecords):
+        for key in new.touched:
+            before, now = old.get(key, _MISSING), dict.get(new, key, _MISSING)
+            if before is not now and before != now:
+                yield key, before, now
+        return
     for key, now in new.items():
         before = old.get(key, _MISSING)
         if before is not now and before != now:
@@ -61,7 +164,7 @@ class Records:
         # Big collections that reads never change are handed to reads as they are, to keep reads fast.
         self.shared_with_reads = shared_with_reads
 
-    own = staticmethod(copy_value)
+    own = staticmethod(OwnRecords)
 
     def changes(self, old: Dict[str, Any], new: Dict[str, Any]) -> List[Row]:
         rows: List[Row] = []
