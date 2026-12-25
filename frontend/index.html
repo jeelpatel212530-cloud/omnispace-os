@@ -6,7 +6,7 @@
   <title>OmniSpace — Institutional Operating System & AI Space Optimization</title>
   <link rel="manifest" href="/manifest.json" />
   <meta name="theme-color" content="#0ea5e9" />
-  <link rel="stylesheet" href="/static/styles.css?v=fa3ea7b02bfc" />
+  <link rel="stylesheet" href="/static/styles.css?v=a0a2361b3417" />
 </head>
 <body>
   <header class="topbar">
@@ -219,7 +219,7 @@
           </div>
           <div class="form-grid">
             <label>Scanned QR URL / Plaque Token / Room Code
-              <input id="homeQrPayloadInput" placeholder="e.g. LH-204, PLQ-LH-204-..., or plaque URL" />
+              <input id="homeQrPayloadInput" placeholder="e.g. Room code, PLQ-..., or plaque URL" />
             </label>
             <label>Action on Scan
               <select id="homeQrActionSelect">
@@ -299,7 +299,7 @@
           <div id="wayfindingNavLinks" class="nav-btn-grid mt"></div>
 
           <h3 class="mt">Quick Room Finder (For New Visitors)</h3>
-          <input id="wayfindingRoomSearch" placeholder="Type room code or name (e.g. LH-204, Lab, Seminar)..." style="width:100%;margin-bottom:8px" />
+          <input id="wayfindingRoomSearch" placeholder="Type room code or name (e.g. Room 101, Lab, Seminar)..." style="width:100%;margin-bottom:8px" />
           <div id="wayfindingRoomResults" class="stack" style="max-height:210px"></div>
 
           <h3 class="mt">Walking Times to Other Campus Buildings</h3>
@@ -370,7 +370,7 @@ HIST-50,OLD-999,Wed 11:00,30,Neha Joshi,neha@univ.edu,9000011111,Unmapped legacy
             <label><input type="checkbox" id="wifiToggle" /> Enable Optional Wi-Fi Router Polling (<code>organizations.wifi_polling_enabled</code>)</label>
           </div>
           <div class="form-grid mt">
-            <label>East Block Operational Mode
+            <label><span id="bldgModeLabel">Primary Building Operational Mode</span>
               <select id="bldgModeSelect">
                 <option value="BASELINE_ONLY">BASELINE_ONLY (Passive Logging)</option>
                 <option value="SHADOW_RECOMMEND">SHADOW_RECOMMEND (Observe &amp; Recommend)</option>
@@ -484,9 +484,9 @@ END:VCALENDAR</textarea>
           </div>
           <div class="chip-row">
             <button class="chip" data-prompt="Give me a live zero-PII executive summary of campus occupancy and any maintenance bottlenecks">Live Campus Briefing</button>
-            <button class="chip" data-prompt="Find three available seminar halls in the East Block for 80 attendees tomorrow at 2 PM and assign A/V prep to the tech team">Seminar + A/V Prep</button>
+            <button class="chip" id="chipSeminarPrep" data-prompt="Find available seminar halls for 50 attendees and assign A/V prep to the tech team">Seminar + A/V Prep</button>
             <button class="chip" data-prompt="Run space hoarding analysis and release idle labs">Space-Hoarding Broker</button>
-            <button class="chip" data-prompt="Report broken AC in LH-204 and release the room">Broken AC Fault Hook</button>
+            <button class="chip" id="chipFaultHook" data-prompt="Report broken AC in the selected room and release the room">Broken AC Fault Hook</button>
             <button class="chip" data-prompt="Evaluate BMS energy savings">BMS Energy Savings</button>
             <button class="chip" data-prompt="Run predictive right-sizing on schedules">Predictive Right-Sizing</button>
           </div>
@@ -510,7 +510,7 @@ END:VCALENDAR</textarea>
           <div class="inline-actions">
             <button class="btn danger" id="btnThrottleWetLab">Test Throttle Wet Lab (423 Hard Block)</button>
             <button class="btn" id="btnUnlockBms">Validate &amp; Unlock Automated BMS</button>
-            <button class="btn primary" id="btnThrottleSh201">Throttle Empty SH-201</button>
+            <button class="btn primary" id="btnThrottleSh201">Throttle Empty Eligible Room</button>
           </div>
           <pre id="bmsOutput" class="output-box hidden"></pre>
 
@@ -619,7 +619,7 @@ END:VCALENDAR</textarea>
             </form>
             <div class="inline-actions" style="flex-wrap:wrap;margin-bottom:10px">
               <button type="button" class="btn secondary voice-quick-chip" data-voice-cmd="Hey OmniSpace, campus status">Campus status</button>
-              <button type="button" class="btn secondary voice-quick-chip" data-voice-cmd="Hey OmniSpace, directions to LH-204">Directions to LH-204</button>
+              <button type="button" id="voiceDirChip" class="btn secondary voice-quick-chip" data-voice-cmd="Hey OmniSpace, directions to room">Room Directions</button>
               <button type="button" class="btn secondary voice-quick-chip" data-voice-cmd="Hey OmniSpace, open 3D twin">Open 3D Twin</button>
               <button type="button" class="btn secondary voice-quick-chip" data-voice-cmd="Hey OmniSpace, run ghost room scan">Ghost Room Scan</button>
             </div>
@@ -1382,7 +1382,7 @@ END:VCALENDAR</textarea>
         </div>
         <div class="grid-2 mt">
           <form id="ovOrgProfileForm" class="form-grid">
-            <label>Display Name <input id="ovProfName" placeholder="e.g. Horizon University" required /></label>
+            <label>Display Name <input id="ovProfName" placeholder="e.g. Your Institution Name" required /></label>
             <label>Tagline <input id="ovProfTagline" placeholder="e.g. Excellence in Engineering &amp; Research" /></label>
             <label class="full">Short About Us Summary <textarea id="ovProfAbout" rows="3" placeholder="Brief description of your organisation, mission, and campuses..."></textarea></label>
             <label>WhatsApp Group / Channel Label <input id="ovProfWaLabel" placeholder="e.g. Student Notices Group" /></label>
@@ -1871,11 +1871,11 @@ END:VCALENDAR</textarea>
     </div>
   </div>
 
-  <script src="/static/app.js?v=fa3ea7b02bfc"></script>
-  <script src="/static/platform_access.js?v=fa3ea7b02bfc"></script>
-  <script src="/static/e2e_modal.js?v=fa3ea7b02bfc"></script>
-  <script src="/static/workspace_spatial.js?v=fa3ea7b02bfc"></script>
-  <script src="/static/vertical_and_upgrades.js?v=fa3ea7b02bfc"></script>
-  <script src="/static/voice_assistant.js?v=fa3ea7b02bfc"></script>
+  <script src="/static/app.js?v=a0a2361b3417"></script>
+  <script src="/static/platform_access.js?v=a0a2361b3417"></script>
+  <script src="/static/e2e_modal.js?v=a0a2361b3417"></script>
+  <script src="/static/workspace_spatial.js?v=a0a2361b3417"></script>
+  <script src="/static/vertical_and_upgrades.js?v=a0a2361b3417"></script>
+  <script src="/static/voice_assistant.js?v=a0a2361b3417"></script>
 </body>
 </html>

@@ -294,8 +294,8 @@ async function refreshState(opts = {}) {
         dbBadge.onclick = null;
       }
       state.data = nextData;
-      window.platformAccess?.hideClosed();
-      syncTenantOptions(nextData.organizations);
+      if (typeof window !== "undefined") window.platformAccess?.hideClosed();
+      if (typeof syncTenantOptions === "function") syncTenantOptions(nextData.organizations);
       renderAll();
       await loadOrgDirectory();
     }
@@ -303,7 +303,7 @@ async function refreshState(opts = {}) {
     if (err && err.institutionClosed) {
       state.data = null;
       state.selectedSpaceId = null;
-      window.platformAccess?.showClosed();
+      if (typeof window !== "undefined") window.platformAccess?.showClosed();
     } else if (err && err.status === 429) {
       const waitSec = err.retryAfterSeconds > 0 ? Math.ceil(err.retryAfterSeconds) : 2;
       const retryMs = Math.max(500, waitSec * 1000 + 150);
@@ -467,6 +467,23 @@ function renderFloorWiseDigitalTwin(d) {
 
   let curY = outerPad;
   const fragments = [];
+
+  if (visibleGroups.length === 0) {
+    const emptyH = 140;
+    fragments.push(`
+      <g class="floor-band">
+        <rect x="${bandX}" y="${curY}" width="${bandW}" height="${emptyH}" rx="12"
+              fill="#0c1426" stroke="#223456" stroke-width="1.25" />
+        <text x="${svgW / 2}" y="${curY + 62}" text-anchor="middle" fill="#e2e8f0" font-size="16" font-weight="600">
+          No spaces configured yet for this institution.
+        </text>
+        <text x="${svgW / 2}" y="${curY + 90}" text-anchor="middle" fill="#94a3b8" font-size="13">
+          Add rooms in Grid Builder or Organization Vault to populate the live digital twin.
+        </text>
+      </g>
+    `);
+    curY += emptyH + bandGapY;
+  }
 
   visibleGroups.forEach((grp) => {
     const rooms = [...grp.spaces].sort((a, b) => a.code.localeCompare(b.code));
@@ -984,8 +1001,37 @@ function renderAll() {
   if (dbBadge && d.persistence) {
     dbBadge.textContent = d.persistence.backend === "neon_postgresql" ? "DB: Neon PostgreSQL" : "DB: Local SQLite";
   }
+  const firstBldgName = (d.buildings && d.buildings[0] && d.buildings[0].name) || "Building";
+  const firstRoomCode = (d.spaces && d.spaces[0] && d.spaces[0].code) || "Room 101";
+  const bldgModeLabel = document.getElementById("bldgModeLabel");
+  if (bldgModeLabel) bldgModeLabel.textContent = `${firstBldgName} Mode:`;
   if (d.buildings[0]) {
     document.getElementById("bldgModeSelect").value = d.buildings[0].operational_mode;
+  }
+  const chipSeminar = document.getElementById("chipSeminarPrep");
+  if (chipSeminar) {
+    const p = `Find available rooms in ${firstBldgName} right now`;
+    chipSeminar.dataset.prompt = p;
+    chipSeminar.textContent = `Available in ${firstBldgName}`;
+  }
+  const chipFault = document.getElementById("chipFaultHook");
+  if (chipFault) {
+    const p = `Release ${firstRoomCode}`;
+    chipFault.dataset.prompt = p;
+    chipFault.textContent = `Release ${firstRoomCode}`;
+  }
+  const voiceDirChip = document.getElementById("voiceDirChip");
+  if (voiceDirChip) {
+    const p = `Directions to ${firstRoomCode}`;
+    voiceDirChip.dataset.prompt = p;
+    voiceDirChip.textContent = `Directions to ${firstRoomCode}`;
+  }
+  const btnThrottleEligible = document.getElementById("btnThrottleSh201");
+  if (btnThrottleEligible) {
+    const eligible = (d.spaces || []).find(
+      (s) => s.status === "ACTIVE" && !s.bms_exclusion_zone && s.live_state !== "OCCUPIED" && s.live_state !== "MAINTENANCE_ACTIVE"
+    );
+    btnThrottleEligible.textContent = eligible ? `Throttle Empty ${eligible.code} HVAC` : "Throttle Empty Eligible Room";
   }
 
   // KPIs
@@ -1007,6 +1053,10 @@ function renderAll() {
   } else if (d.spaces[0]) {
     state.selectedSpaceId = d.spaces[0].space_id;
     loadRoomInspector(state.selectedSpaceId);
+  } else {
+    state.selectedSpaceId = null;
+    const insp = document.getElementById("roomInspector");
+    if (insp) insp.innerHTML = `<div class="muted" style="padding:12px 0">No rooms available for this institution yet.</div>`;
   }
 
   // Adapter Summary
@@ -1215,10 +1265,22 @@ document.querySelectorAll(".tab").forEach((btn) => {
 
 // List the organisations this person can choose. A member of one organisation only sees that one.
 function syncTenantOptions(orgs) {
+  if (!orgs || !orgs.length) return;
   const sel = document.getElementById("tenantSelect");
-  if (!sel || !orgs || !orgs.length) return;
-  sel.innerHTML = orgs.map((o) => `<option value="${escapeSvg(o.tenant_id)}" data-name="${escapeSvg(o.name)}">${escapeSvg(o.name)} (${escapeSvg(o.deployment_tier)})</option>`).join("");
-  sel.value = state.tenantId;
+  if (sel) {
+    sel.innerHTML = orgs.map((o) => `<option value="${escapeSvg(o.tenant_id)}" data-name="${escapeSvg(o.name)}">${escapeSvg(o.name)} (${escapeSvg(o.deployment_tier)})</option>`).join("");
+    sel.value = state.tenantId;
+  }
+  const orgSelects = document.querySelectorAll('#personalAddLowerAdminForm select[name="org_id"], #govAddAdminForm select[name="org_id"]');
+  orgSelects.forEach((el) => {
+    const prev = el.value;
+    el.innerHTML = orgs.map((o) => `<option value="${escapeSvg(o.tenant_id)}">${escapeSvg(o.name)}</option>`).join("");
+    if (orgs.some((o) => o.tenant_id === prev)) {
+      el.value = prev;
+    } else if (orgs.some((o) => o.tenant_id === state.tenantId)) {
+      el.value = state.tenantId;
+    }
+  });
 }
 
 // Global selectors
@@ -1548,10 +1610,11 @@ document.getElementById("btnSendWebhook").addEventListener("click", async () => 
   } catch (err) { showBox("webhookOutput", err.message); toast(err.message, true); }
 });
 document.getElementById("btnSendPiiWebhook").addEventListener("click", async () => {
+  const targetSpaceId = state.selectedSpaceId || (state.data && state.data.spaces && state.data.spaces[0] && state.data.spaces[0].space_id) || "sp-01";
   try {
     await api(`/api/v1/telemetry/webhook?tenant_id=${state.tenantId}`, {
       method: "POST",
-      body: JSON.stringify({ space_id: "sp-sh201", student_name: "Aarav Patel", mac_address: "AA:BB:CC:11:22:33" }),
+      body: JSON.stringify({ space_id: targetSpaceId, student_name: "Sample Name", mac_address: "AA:BB:CC:11:22:33" }),
     });
   } catch (err) {
     showBox("webhookOutput", { expected_zero_pii_rejection: err.message });
@@ -1840,26 +1903,34 @@ document.getElementById("btnEvalBms").addEventListener("click", async () => {
   showBox("bmsOutput", res);
 });
 document.getElementById("btnThrottleWetLab").addEventListener("click", async () => {
+  const spaces = (state.data && state.data.spaces) || [];
+  const excl = spaces.find((s) => s.bms_exclusion_zone) || spaces.find((s) => s.space_id === state.selectedSpaceId) || spaces[0];
+  if (!excl) { toast("No spaces available for this institution.", true); return; }
   try {
-    const res = await api(`/api/v1/bms/spaces/sp-wet206/throttle?tenant_id=${state.tenantId}&role=${state.role}`, { method: "POST" });
+    const res = await api(`/api/v1/bms/spaces/${encodeURIComponent(excl.space_id)}/throttle?tenant_id=${encodeURIComponent(state.tenantId)}&role=${encodeURIComponent(state.role)}`, { method: "POST" });
     showBox("bmsOutput", res);
-  } catch (err) { showBox("bmsOutput", { safeguard_enforced: err.message }); toast("Hard exclusion safeguard blocked Wet Lab!", true); }
+  } catch (err) { showBox("bmsOutput", { safeguard_enforced: err.message }); toast(`Hard exclusion safeguard blocked ${excl.code || excl.space_id}!`, true); }
 });
 document.getElementById("btnUnlockBms").addEventListener("click", async () => {
   try {
     const res = await api("/api/v1/bms/unlock", {
       method: "POST",
-      body: JSON.stringify({ tenant_id: state.tenantId, role: state.role, pilot_ref: "EAST-BLOCK-VALIDATED-2026" }),
+      body: JSON.stringify({ tenant_id: state.tenantId, role: state.role, pilot_ref: `${state.tenantId.toUpperCase()}-VALIDATED-2026` }),
     });
     showBox("bmsOutput", res);
     toast("Automated BMS throttling unlocked after validation.");
   } catch (err) { toast(err.message, true); }
 });
 document.getElementById("btnThrottleSh201").addEventListener("click", async () => {
+  const spaces = (state.data && state.data.spaces) || [];
+  const target = spaces.find(
+    (s) => s.status === "ACTIVE" && !s.bms_exclusion_zone && s.live_state !== "OCCUPIED" && s.live_state !== "MAINTENANCE_ACTIVE"
+  ) || spaces.find((s) => s.space_id === state.selectedSpaceId) || spaces[0];
+  if (!target) { toast("No spaces available for this institution.", true); return; }
   try {
-    const res = await api(`/api/v1/bms/spaces/sp-sh201/throttle?tenant_id=${state.tenantId}&role=${state.role}`, { method: "POST" });
+    const res = await api(`/api/v1/bms/spaces/${encodeURIComponent(target.space_id)}/throttle?tenant_id=${encodeURIComponent(state.tenantId)}&role=${encodeURIComponent(state.role)}`, { method: "POST" });
     showBox("bmsOutput", res);
-    toast("Throttled empty SH-201 HVAC/lighting!");
+    toast(`Throttled empty ${target.code || target.space_id} HVAC/lighting!`);
   } catch (err) { showBox("bmsOutput", { blocked: err.message }); toast(err.message, true); }
 });
 document.getElementById("btnTriageUnack").addEventListener("click", async () => {
@@ -2253,7 +2324,7 @@ async function loadGovernanceView() {
   adminPrivSec.classList.toggle("hidden", !["PLATFORM_ADMIN", "ON_PREM_ADMIN"].includes(role));
   if (masterAdminActions) masterAdminActions.classList.toggle("hidden", role !== "MASTER_ADMIN");
 
-  window.platformAccess?.renderCard();
+  if (typeof window !== "undefined") window.platformAccess?.renderCard();
   await loadPersonalAdminControl();
   if (role === "MASTER_OWNER") {
     await loadMasterOwnerDashboard();
@@ -2550,7 +2621,9 @@ document.getElementById("btnTestAdminDemoteOwner")?.addEventListener("click", as
 });
 
 document.getElementById("btnTestAdminCrossOrg")?.addEventListener("click", async () => {
-  const otherOrg = state.tenantId === "horizon-univ" ? "apex-coaching" : "horizon-univ";
+  const orgs = (state.data && state.data.organizations) || [];
+  const other = orgs.find((o) => o.tenant_id !== state.tenantId);
+  const otherOrg = other ? other.tenant_id : (state.tenantId === "horizon-univ" ? "apex-coaching" : "horizon-univ");
   try {
     await api(`/api/v1/governance/org/${encodeURIComponent(otherOrg)}/workspace?tenant_id=${encodeURIComponent(state.tenantId)}&role=${encodeURIComponent(state.role)}`);
   } catch (err) {
@@ -2591,7 +2664,9 @@ document.getElementById("govAddOrgMemberForm")?.addEventListener("submit", async
 });
 
 document.getElementById("btnTestCrossOrg")?.addEventListener("click", async () => {
-  const otherOrg = state.tenantId === "horizon-univ" ? "apex-coaching" : "horizon-univ";
+  const orgs = (state.data && state.data.organizations) || [];
+  const other = orgs.find((o) => o.tenant_id !== state.tenantId);
+  const otherOrg = other ? other.tenant_id : (state.tenantId === "horizon-univ" ? "apex-coaching" : "horizon-univ");
   try {
     await api(`/api/v1/governance/org/${encodeURIComponent(otherOrg)}/workspace?tenant_id=${encodeURIComponent(state.tenantId)}&role=${encodeURIComponent(state.role)}`);
   } catch (err) {
