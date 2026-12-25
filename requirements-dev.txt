@@ -1,0 +1,8 @@
+# What the tests and checks need, on top of the app itself.
+-r requirements.txt
+pytest
+httpx2
+ruff
+mypy
+bandit
+pip-audit
