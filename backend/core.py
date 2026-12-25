@@ -418,6 +418,14 @@ class OmniSpaceStore:
                     rooms[ev["space_id"]].append((begins, ev))
         return {room: [ev for _, ev in sorted(classes, key=lambda c: c[0])] for room, classes in rooms.items()}
 
+    def classes_between(self, tenant_id: str, start: datetime, end: datetime) -> List[Dict[str, Any]]:
+        """Copies of all classes that take up any time between start and end, also cancelled ones, earliest first."""
+        found = [self.schedules[event_id] for event_id in class_ids(self.schedules, tenant_id, start, end)]
+        return sorted(
+            (dict(ev) for ev in found if ev["tenant_id"] == tenant_id and parse_iso(ev["start_time"]) < end and parse_iso(ev["end_time"]) > start),
+            key=lambda ev: (parse_iso(ev["start_time"]), ev["event_id"]),
+        )
+
     def overlapping_classes(self, tenant_id: str, new: Dict[str, Dict[str, Any]]) -> List[Dict[str, Any]]:
         """Coming classes in one room at the same time, where at least one is in `new` (by event id, saved or not)."""
         rooms = self.classes_by_room(tenant_id, utc_now(), datetime.max.replace(tzinfo=timezone.utc))

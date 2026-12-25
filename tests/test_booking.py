@@ -203,3 +203,34 @@ class TestFreeRooms(BookingCase):
         outsider = self.login("CENTRAL_ADMIN", "apex-coaching")
         self.assertEqual(self.call("GET", "/api/v1/scheduler/free-rooms", outsider, tenant_id=COLLEGE).status_code, 403)
         self.refused(self.call("GET", "/api/v1/scheduler/free-rooms", self.student, tenant_id=COLLEGE, start_time="soon"), 400, "soon")
+
+
+class TestTimetableByDate(CampusCase):
+    def classes(self, who=None, start: float = -60, end: float = 60, **params) -> list:
+        res = self.call("GET", "/api/v1/scheduler/classes", who or self.student, tenant_id=COLLEGE,
+                        start_time=self.at(start).isoformat(), end_time=self.at(end).isoformat(), **params)
+        self.assertEqual(res.status_code, 200, res.text)
+        return [c["course_or_dept_code"] for c in res.json()["classes"]]
+
+    def test_the_overview_holds_two_weeks_and_any_other_day_can_be_asked_for(self) -> None:
+        day = 24 * 60
+        for name, start in (("far", 40 * day), ("soon", 3 * day), ("now", -10), ("long ago", -9 * day)):
+            self.add_class("A101", start, start + 60, name)
+        self.assertEqual([c["course_or_dept_code"] for c in self.state(self.student)["schedules"]], ["now", "soon"])
+        self.assertEqual(self.classes(), ["now"])
+        self.assertEqual(self.classes(start=39 * day, end=41 * day), ["far"])
+        self.assertEqual(self.classes(start=-10 * day, end=41 * day), ["long ago", "now", "soon", "far"])
+
+    def test_one_room_or_only_my_own(self) -> None:
+        self.add_class("A101", 5, 50, "Mine", created_by="instructor.north-college@example.com")
+        self.add_class("A102", 5, 50, "Somebody else's")
+        self.assertEqual(self.classes(space_id="A102"), ["Somebody else's"])
+        self.assertEqual(self.classes(self.teacher, mine=True), ["Mine"])
+        self.assertEqual(self.classes(self.student, mine=True), [])
+
+    def test_wrong_times_and_strangers_are_refused(self) -> None:
+        def status(who, start: str, end: str) -> int:
+            return self.call("GET", "/api/v1/scheduler/classes", who, tenant_id=COLLEGE, start_time=start, end_time=end).status_code
+        self.assertEqual([status(self.student, *t) for t in (
+            ("2026-01-02", "2026-01-01"), ("2026-01-01", "2027-01-01"), ("today", "tomorrow"), ("2026-01-01", "2026-01-31"))], [400, 400, 400, 200])
+        self.assertEqual(status(self.login("CENTRAL_ADMIN", "horizon-univ"), "2026-01-01", "2026-01-02"), 403)

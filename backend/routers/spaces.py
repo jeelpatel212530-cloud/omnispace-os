@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, Query, Request
@@ -9,7 +10,7 @@ from fastapi.responses import PlainTextResponse, Response
 from pydantic import BaseModel
 
 from backend import archive
-from backend.core import PermissionDeniedError, class_title
+from backend.core import PermissionDeniedError, class_title, parse_campus_time, utc_now
 from backend.deps import (
     asset_wo_engine,
     bms_engine,
@@ -517,9 +518,9 @@ class VerticalProfileUpdateReq(BaseModel):
 # ------------------------------------------------------------------
 # Unified State Snapshot & Phase 1-6 Space / Ops Endpoints
 # ------------------------------------------------------------------
-def _classes_for(tenant_id: str, viewer_role: str) -> List[Dict[str, Any]]:
-    """The timetable. Students do not see the email address of whoever made a booking."""
-    classes = store.list_by_tenant(store.schedules, tenant_id)
+def _classes_for(tenant_id: str, viewer_role: str, start: datetime, end: datetime) -> List[Dict[str, Any]]:
+    """Part of the timetable. Students do not see the email address of whoever made a booking."""
+    classes = store.classes_between(tenant_id, start, end)
     for ev in classes:
         ev["title"] = class_title(ev)
         ev["created_by"] = ev.get("created_by") if viewer_role in STAFF_ROLES else None
@@ -547,7 +548,8 @@ def get_state(tenant_id: str = Query("horizon-univ"), request: Request = None) -
             "floors": store.list_by_tenant(store.floors, tenant_id),
             "zones": store.list_by_tenant(store.zones, tenant_id),
             "spaces": store.get_enriched_spaces(tenant_id),
-            "schedules": _classes_for(tenant_id, viewer_role),
+            # From yesterday to two weeks from now. Any other days: /api/v1/scheduler/classes
+            "schedules": _classes_for(tenant_id, viewer_role, utc_now() - timedelta(days=1), utc_now() + timedelta(days=14)),
             "assets": store.list_by_tenant(store.assets, tenant_id),
             "work_orders": store.list_by_tenant(store.work_orders, tenant_id),
             "predictive_alerts": [a for a in store.predictive_alerts if a["tenant_id"] == tenant_id],
@@ -647,6 +649,28 @@ def find_free_rooms(
     try:
         _authorize(request, tenant_id)
         return {"rooms": scheduler_engine.free_rooms(tenant_id, start_time, end_time, min_capacity, building_id)}
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@router.get("/api/v1/scheduler/classes")
+def get_classes(
+    request: Request, tenant_id: str = Query(...), start_time: str = Query(...), end_time: str = Query(...),
+    space_id: Optional[str] = Query(None), mine: bool = Query(False),
+) -> Dict[str, Any]:
+    """The timetable between two times, for one room or all, or only what the caller booked. At most 100 days at once."""
+    try:
+        _, role = _authorize(request, tenant_id)
+        org = store._assert_tenant(tenant_id)
+        start, end = parse_campus_time(start_time, org), parse_campus_time(end_time, org)
+        if not timedelta(0) < end - start <= timedelta(days=100):
+            raise ValueError("Choose an end after the start, and at most 100 days.")
+        me = _session_email(request)
+        booked_by_me = {ev["event_id"] for ev in store.classes_between(tenant_id, start, end) if ev.get("created_by") == me} if mine else set()
+        return {"classes": [
+            ev for ev in _classes_for(tenant_id, role, start, end)
+            if space_id in (None, ev["space_id"]) and (not mine or ev["event_id"] in booked_by_me)
+        ]}
     except Exception as exc:
         _handle_err(exc)
 
