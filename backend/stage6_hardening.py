@@ -572,7 +572,6 @@ class NotificationDispatcher:
             "deliveries": deliveries,
         }
         self.store.notification_dispatch_log.insert(0, record)
-        self.store.notification_dispatch_log = self.store.notification_dispatch_log[:120]
 
         self.store.emit_event(tenant_id, "NOTIFICATION_DISPATCHED", {
             "dispatch_id": record["dispatch_id"],

@@ -105,6 +105,12 @@ def test_people_and_roles_are_kept_per_institution(store) -> None:
     assert [row[1:] for row in rows[PLATFORM]] == [("master_admins", {})]
 
 
+def test_every_collection_of_the_store_is_saved(store) -> None:
+    """A new one needs a line in backend/layout.py. Without it, it would live in one worker's memory only."""
+    unsaved = [name for name, value in vars(store).items() if isinstance(value, (dict, list)) and not name.startswith("_")]
+    assert unsaved == ["shared_data"]
+
+
 def test_an_emptied_list_of_master_admins_is_not_filled_again(db, store) -> None:
     with db.change(store):
         store.governance_state["master_admins"].clear()
@@ -242,6 +248,12 @@ class TestRequests(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertEqual(parts_that_differ(self.store.shared_data, loaded(self.db).shared_data), [])
         self.assertGreater(asked, 40)
+
+    def test_the_readiness_page_reports_a_role_that_ignores_the_walls(self) -> None:
+        with patch.object(self.db, "rls_role_audit", {"role": "postgres", "safe": False}):
+            page = self.client.get("/health/ready")
+        self.assertEqual((page.status_code, page.json()["ready"], page.json()["status"]), (200, True, "degraded"))
+        self.assertIn("ignores the walls between institutions", " ".join(page.json()["problems"]))
 
     def test_the_platform_teams_reads_are_counted_and_saved(self) -> None:
         from backend.auth import create_jwt

@@ -603,7 +603,6 @@ class VerticalBlueprintEngine:
                     "status": "LOGGED",
                 },
             )
-            self.store.security_audit_log = self.store.security_audit_log[:200]
 
         # High-Rise: Enforce strict floor isolation when tenant_floor_scope is supplied
         if vid == "high_rise" and rules.get("strict_tenant_floor_isolation"):
