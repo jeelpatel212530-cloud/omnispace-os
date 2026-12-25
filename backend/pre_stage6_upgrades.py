@@ -481,6 +481,7 @@ class VisitorGatepassAndParkingEngine:
                 return {"accepted": False, "reason": "Gatepass has expired.", "gatepass": copy.deepcopy(rec), "alerts": []}
             if rec["status"] != "approved":
                 raise ValueError(f"Gatepass '{pass_id}' must be approved before check-in (current: '{rec['status']}').")
+            self._known_gate(tenant_id, rec["gate_id"])
             if rec.get("parking_bay_id"):
                 self._check_not_full(self._known_lot(tenant_id, rec["parking_bay_id"]))
             rec["status"] = "checked_in"

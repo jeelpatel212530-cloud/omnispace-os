@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+from unittest.mock import patch
 
 import backend.main as main_mod
 from tests.campus_case import COLLEGE, CampusCase
@@ -35,11 +36,13 @@ class TestRoomStates(RoomCase):
         self.assertEqual((tomorrow["live_state"], tomorrow["next"], tomorrow["free_until"]), ("AVAILABLE", None, None))
 
     def test_a_room_frees_itself_when_the_class_ends(self) -> None:
-        self.add_class("A101", -60, 0.02)
+        self.add_class("A101", -60, 30)
+        self.add_class("A102", -60, 30)
         self.qr(self.teacher, "A101", "CHECK_IN")
-        self.assertEqual(self.live("A101"), "OCCUPIED")
-        time.sleep(1.3)
-        self.assertEqual(self.live("A101"), "AVAILABLE")
+        self.assertEqual((self.live("A101"), self.live("A102")), ("OCCUPIED", "GHOST_CANDIDATE"))
+        with patch("backend.core.utc_now", return_value=self.at(31)):
+            states = self.store.room_states(COLLEGE)
+        self.assertEqual((states["A101"]["live_state"], states["A102"]["live_state"]), ("AVAILABLE", "AVAILABLE"))
 
     def test_a_check_in_lasts_for_the_class_and_not_into_the_next_one(self) -> None:
         first = self.add_class("A101", -5, 100)

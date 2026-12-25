@@ -662,7 +662,7 @@ class PriorityPreemptionScheduler:
                 continue
             if building_filter and building_filter.lower() not in sp["building_name"].lower():
                 continue
-            if only_available and sp["live_state"] != "AVAILABLE":
+            if only_available and (sp["live_state"] != "AVAILABLE" or sp["type"] in HARD_EXCLUDED_SPACE_TYPES):
                 continue
             # Right-sizing fit score (closer to required capacity is better)
             waste_ratio = (sp["capacity"] - min_capacity) / max(sp["capacity"], 1)
