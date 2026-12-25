@@ -184,9 +184,10 @@ class TestAssistantAnalyticsEnergyAndRealInstitutions(unittest.TestCase):
         self.assertEqual(empty_res["recommendations"], [])
 
         # Add low-utilization logs on 100-seat SC-101 -> should recommend downsizing to 40-seat SC-102
-        for _ in range(3):
+        for days_ago in range(1, 4):
             self.store.occupancy_logs.append(
                 {
+                    "timestamp": (datetime.now(timezone.utc) - timedelta(days=days_ago)).isoformat(),
                     "tenant_id": "real-college",
                     "space_id": "sp-sc101",
                     "booked": True,

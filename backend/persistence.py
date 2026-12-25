@@ -29,8 +29,10 @@ from types import SimpleNamespace
 from typing import Any, Callable, Dict, Iterable, Iterator, List, Optional, Set, Tuple
 from weakref import WeakKeyDictionary
 
+from backend import occupancy
+from backend.core import campus_timezone
 from backend.database import LOCK_WAIT_SECONDS, DatabaseUnavailableError, Postgres, Session, SQLite, plain_errors, transaction
-from backend.layout import COLLECTIONS, LOGS, PARTS, Changes, Working, current_work, differences, empty_data, parts_that_differ
+from backend.layout import COLLECTIONS, LOGS, NOT_IN_MEMORY, PARTS, Changes, Working, current_work, differences, empty_data, parts_that_differ
 from backend.logging_utils import get_json_logger, log_event
 
 __all__ = ["ChangedMeanwhile", "DatabaseUnavailableError", "PersistenceManager", "Work"]
@@ -47,6 +49,16 @@ KIOSK_COLUMNS = ("token_id", "tenant_id", "space_id", "zone_id", "token_hash", "
 RELOAD_AFTER_SECONDS = 24 * 3600  # a copy not refreshed for this long is read again from the start
 KEEP_DELETED_DAYS = 7  # longer than RELOAD_AFTER_SECONDS, so every copy hears of a deletion
 KEEP_REPLAYS_DAYS = 30  # how long a door tablet may send the same tap again and get the same answer
+
+
+_HOURS = ("tenant_id", *occupancy.HOURS_COLUMNS)
+ADD_TO_HOURS = (
+    f"INSERT INTO omnispace_occupancy_hours ({', '.join(_HOURS)}) VALUES ({', '.join('?' * len(_HOURS))}) "  # noqa: S608  # nosec B608
+    "ON CONFLICT (tenant_id, day, space_id, hour) DO UPDATE SET "
+    + "".join(f"{name} = omnispace_occupancy_hours.{name} + excluded.{name}, " for name in occupancy.SUMS)
+    + "most_devices = CASE WHEN excluded.most_devices > omnispace_occupancy_hours.most_devices "
+    "THEN excluded.most_devices ELSE omnispace_occupancy_hours.most_devices END"
+)
 
 
 class ChangedMeanwhile(RuntimeError):
@@ -127,7 +139,7 @@ class Work:
                 self._take(changes.institutions())
                 with plain_errors():
                     self._check(changes, unchecked, strict)
-                    self.persistence.write(self.session, changes)
+                    self.persistence.write(self.session, changes, self.view['organizations'])
             self._close(commit=True)
         except BaseException:
             self.abandon()
@@ -207,6 +219,7 @@ class PersistenceManager:
     # The store: reading
     # ------------------------------------------------------------------
     def _copy_of(self, store: Any) -> _Copy:
+        store.persistence = self  # where it finds what is not kept in memory
         with self._guard:
             return self._copies.setdefault(store, _Copy())
 
@@ -230,7 +243,7 @@ class PersistenceManager:
         for event in events:
             store.tell_listeners(event)
 
-    def _read_changes(self, store: Any, copy: _Copy, db: Session) -> List[Dict[str, Any]]:
+    def _read_changes(self, store: Any, copy: _Copy, db: Session, everything: bool = False) -> List[Dict[str, Any]]:
         rows: Dict[str, List[Any]] = defaultdict(list)
         entries: Dict[str, List[Any]] = defaultdict(list)
         with plain_errors():
@@ -247,8 +260,8 @@ class PersistenceManager:
                 # One statement, so records and logs are from the same moment.
                 found = db.execute(
                     "SELECT id, seq, collection, record_id, body FROM omnispace_records WHERE tenant_id = ? AND seq > ? "
-                    "UNION ALL SELECT id, seq, collection, NULL, body FROM omnispace_logs WHERE tenant_id = ? AND seq > ?",
-                    (tenant, since, tenant, since),
+                    "UNION ALL SELECT id, seq, collection, NULL, body FROM omnispace_logs WHERE tenant_id = ? AND seq > ? AND collection <> ?",
+                    (tenant, since, tenant, since, "" if everything else "occupancy_logs"),
                 ).fetchall()
                 found.sort(key=lambda row: row[0])
                 for _, seq, name, record_id, body in found:
@@ -281,7 +294,8 @@ class PersistenceManager:
         with self._guard:
             return [self._all_turns[name] for name in names]
 
-    def write(self, session: Session, changes: Changes, new_epoch: bool = False) -> None:
+    def write(self, session: Session, changes: Changes, organizations: Dict[str, Any], new_epoch: bool = False) -> None:
+        """`organizations` says in which time zone an institution's sensor readings are added up."""
         for tenant in changes.institutions():
             session.name_institution(tenant)
             seq = session.execute(
@@ -301,6 +315,10 @@ class PersistenceManager:
             session.many(
                 "INSERT INTO omnispace_logs (tenant_id, collection, body, seq) VALUES (?, ?, ?, ?)",
                 [(tenant, name, json.dumps(entry), seq) for name, entry in changes.entries.get(tenant, ())],
+            )
+            readings = [entry for name, entry in changes.entries.get(tenant, ()) if name == "occupancy_logs"]
+            session.many(
+                ADD_TO_HOURS, [(tenant, *row) for row in occupancy.per_hour(readings, campus_timezone(organizations.get(tenant)))],
             )
         session.name_institution("")
 
@@ -353,6 +371,7 @@ class PersistenceManager:
             session.lock("start")
             self.replace_all(session, store.shared_data)
             versions = session.execute("SELECT tenant_id, seq, epoch FROM omnispace_versions").fetchall()
+        store.shared_data = {**store.shared_data, **{name: LOGS[name].empty() for name in NOT_IN_MEMORY}}
         copy = self._copy_of(store)
         with copy.lock:
             copy.seen = {tenant: seq for tenant, seq, _ in versions}
@@ -370,13 +389,13 @@ class PersistenceManager:
         for tenant in changes.institutions():
             session.lock(tenant)
             self.delete_rows(session, tenant)
-        self.write(session, changes, new_epoch=True)
+        self.write(session, changes, data["organizations"], new_epoch=True)
 
     @staticmethod
     def delete_rows(session: Session, tenant_id: str) -> None:
         session.name_institution(tenant_id)
-        session.execute("DELETE FROM omnispace_records WHERE tenant_id = ?", (tenant_id,))
-        session.execute("DELETE FROM omnispace_logs WHERE tenant_id = ?", (tenant_id,))
+        for table in ("omnispace_records", "omnispace_logs", "omnispace_occupancy_hours"):
+            session.execute(f"DELETE FROM {table} WHERE tenant_id = ?", (tenant_id,))  # noqa: S608  # nosec B608 - names from above
 
     def _first_rows(self, store: Any, sample_data: bool) -> None:
         """
@@ -398,7 +417,7 @@ class PersistenceManager:
 
     def _check_moved(self, session: Session, data: Dict[str, Any]) -> None:
         moved = SimpleNamespace(shared_data=empty_data())
-        self._read_changes(moved, _Copy(), session)
+        self._read_changes(moved, _Copy(), session, everything=True)
         different = parts_that_differ(data, moved.shared_data)
         if different:
             raise RuntimeError(f"The saved data could not be moved to the new format without loss ({', '.join(different)}). Nothing was changed.")
@@ -428,12 +447,32 @@ class PersistenceManager:
                     "DELETE FROM omnispace_records WHERE tenant_id = ? AND body IS NULL AND updated_at < ?",
                     (tenant, (now - timedelta(days=KEEP_DELETED_DAYS)).isoformat()),
                 )
+                session.execute(
+                    "DELETE FROM omnispace_occupancy_hours WHERE tenant_id = ? AND day < ?",
+                    (tenant, (now - timedelta(days=occupancy.KEEP_HOURS_DAYS)).date().isoformat()),
+                )
             with self.change(store, tenant):
                 # The same answers, kept a second time by the kiosk engine. One day in memory is enough.
                 taps, a_day_ago = store.kiosk_sync_ids.get(tenant, {}), (now - timedelta(days=1)).isoformat()
                 for key in [key for key, tap in taps.items() if tap["synced_at"] < a_day_ago]:
                     del taps[key]
         return {"institutions": len(tenants), "log_entries_removed": removed}
+
+    # ------------------------------------------------------------------
+    # What is not kept in memory
+    # ------------------------------------------------------------------
+    @contextlib.contextmanager
+    def _of(self, tenant_id: str) -> Iterator[Session]:
+        """Read one institution's rows."""
+        with self._db() as db:
+            db.name_institution(tenant_id)
+            yield db
+            db.name_institution("")
+
+    def usual_day(self, tenant_id: str, since_day: str) -> List[Tuple[Any, ...]]:
+        with self._of(tenant_id) as db:
+            rows = db.execute(occupancy.USUAL_DAY, (tenant_id, since_day)).fetchall()
+        return [(space_id, hour, days, empty, float(devices)) for space_id, hour, days, empty, devices in rows]
 
     # ------------------------------------------------------------------
     # Accounts, tokens and leases: tables of their own, always read from the database

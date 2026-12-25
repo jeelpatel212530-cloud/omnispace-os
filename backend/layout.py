@@ -345,8 +345,9 @@ class Log:
     own = staticmethod(list)
     shared_with_reads = False
 
-    def __init__(self, keep: int, newest_first: bool = True, keep_when_refused: bool = False) -> None:
+    def __init__(self, keep: int, newest_first: bool = True, keep_when_refused: bool = False, in_memory: bool = True) -> None:
         self.keep = keep  # entries kept per institution
+        self.in_memory = in_memory  # if not, the store only ever shows what this request added
         self.newest_first = newest_first
         # Saved even when the request itself was refused: a refused attempt is what these logs are for.
         self.keep_when_refused = keep_when_refused
@@ -426,7 +427,8 @@ COLLECTIONS: Dict[str, Any] = {
 }
 
 LOGS: Dict[str, Log] = {
-    "occupancy_logs": Log(keep=200_000, newest_first=False),
+    # Added up per room and hour as they are saved (backend/occupancy.py): that is what questions are answered from.
+    "occupancy_logs": Log(keep=1_000_000, newest_first=False, in_memory=False),
     "event_feed": Log(keep=500),
     "override_events": Log(keep=5_000),
     "audit_verifications": Log(keep=5_000, newest_first=False),
@@ -442,6 +444,7 @@ LOGS: Dict[str, Log] = {
 }
 
 PARTS: Dict[str, Any] = {**COLLECTIONS, **LOGS}
+NOT_IN_MEMORY = [name for name, log in LOGS.items() if not log.in_memory]
 
 
 def empty_data() -> Dict[str, Any]:

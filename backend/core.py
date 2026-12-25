@@ -22,6 +22,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from zoneinfo import ZoneInfo
 
 from backend.layout import PARTS, current_work, empty_data
+from backend.occupancy import LOOK_BACK_DAYS, USUAL_DAY_COLUMNS, per_hour, usual_day
 
 PII_FORBIDDEN_KEYS = {
     "name", "full_name", "student_name", "employee_name", "faculty_name",
@@ -206,6 +207,7 @@ class OmniSpaceStore:
 
     def __init__(self) -> None:
         self.shared_data: Dict[str, Any] = empty_data()
+        self.persistence: Any = None  # set once this store is saved in a database
         jwt_secret = os.getenv("JWT_SECRET", "").strip()
         if jwt_secret:
             self.secret_key = hashlib.sha256(f"omnispace-signing:{jwt_secret}".encode("utf-8")).hexdigest()
@@ -287,6 +289,17 @@ class OmniSpaceStore:
         if not row or row.get("tenant_id") != tenant_id:
             raise TenantIsolationError(f"Record '{item_id}' not found in tenant '{tenant_id}'.")
         return row
+
+    def usual_day(self, tenant_id: str, look_back_days: int = LOOK_BACK_DAYS) -> List[Dict[str, Any]]:
+        """How rooms were used per hour of the day, from saved sensor readings (backend/occupancy.py)."""
+        org = self._assert_tenant(tenant_id)
+        zone = campus_timezone(org)
+        since = (utc_now().astimezone(zone) - timedelta(days=look_back_days)).date().isoformat()
+        if self.persistence:
+            rows = self.persistence.usual_day(tenant_id, since)
+        else:
+            rows = usual_day(per_hour((log for log in self.occupancy_logs if log["tenant_id"] == tenant_id), zone))
+        return [dict(zip(USUAL_DAY_COLUMNS, row, strict=True)) for row in rows]
 
     def register_event_listener(self, listener: Any) -> None:
         if listener not in self._event_listeners:
@@ -769,7 +782,7 @@ class OmniSpaceStore:
 
         # Seed Historical Zero-PII Occupancy Logs (for Space-Hoarding Broker & Pilot Audit)
         for day_offset in range(1, 15):
-            ts_base = now - timedelta(days=day_offset)
+            ts_base = (now - timedelta(days=day_offset)).astimezone(campus_timezone())
             # Chronically idle departmental window in SH-202 & LAB-205 on Tuesdays/Thursdays 14:00-17:00
             for hr in (14, 15, 16):
                 self.occupancy_logs.append({

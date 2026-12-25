@@ -29,6 +29,7 @@ from backend.core import OmniSpaceStore, iso_now
 from backend.database import Session, transaction
 from backend.governance import GovernanceEngine
 from backend.layout import Changes
+from backend.occupancy import HOURS_COLUMNS
 from backend.persistence import PersistenceManager
 from backend.tenant_vault import derive_key
 
@@ -37,6 +38,7 @@ FORMAT = "omnispace-backup-1"
 # Tables besides the records and logs. Those with a tenant_id go into an institution's own backup too.
 TABLES = {
     "omnispace_users": ("email", "sub", "name", "picture", "tenant_id", "role", "provider", "last_login_at", "show_role_publicly"),
+    "omnispace_occupancy_hours": ("tenant_id", *HOURS_COLUMNS),
     "omnispace_kiosk_tokens": (
         "token_id", "tenant_id", "space_id", "zone_id", "token_hash", "label", "revoked", "revoked_reason", "created_at", "expires_at",
     ),
@@ -199,7 +201,8 @@ def restore(
         for tenant in changes.institutions():
             db.lock(tenant)
             persistence.delete_rows(db, tenant)
-        persistence.write(db, changes, new_epoch=True)
+        organizations = {record_id: body for _, name, record_id, body in content["records"] if name == "organizations"}
+        persistence.write(db, changes, organizations, new_epoch=True)
         for table, rows in content["tables"].items():
             _restore_table(db, table, rows, institution)
         if _checksum(read_all(db, institution)) != _checksum(content):
