@@ -1,5 +1,5 @@
 # Hardened non-root production image (Step 3)
-FROM python:3.11.11-slim-bookworm@sha256:886b4209e33d9d2576b4b9384a1e078c033d0852a5c9778b366a352087414772
+FROM python:3.12-slim-bookworm@sha256:632b142d1919e68b62ff253ce73cec78dc0ea7ae7809f096f50e36311ac3d0b2
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \

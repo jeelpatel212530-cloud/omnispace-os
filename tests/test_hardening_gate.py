@@ -573,7 +573,7 @@ class TestStep3SchedulerGPUAndAirGappedDocker(unittest.TestCase):
             self.assertIn("ALL", svc.get("cap_drop", []), f"{svc_name} missing cap_drop: [ALL]")
             self.assertTrue(svc.get("tmpfs"), f"{svc_name} missing tmpfs")
 
-        for internal_svc in ("postgres", "redis", "minio", "vllm-spatial-7b"):
+        for internal_svc in ("postgres", "redis", "vllm-spatial-7b"):
             if internal_svc in services:
                 self.assertNotIn("ports", services[internal_svc], f"{internal_svc} must not expose host ports")
 

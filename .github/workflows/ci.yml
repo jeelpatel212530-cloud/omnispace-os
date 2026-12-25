@@ -16,10 +16,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up Python 3.11
+      - name: Set up Python 3.12
         uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
+          python-version: "3.12"
           cache: "pip"
 
       - name: Install runtime & security gate tooling
@@ -51,10 +51,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up Python 3.11
+      - name: Set up Python 3.12
         uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
+          python-version: "3.12"
           cache: "pip"
 
       - name: Install Python dependencies
@@ -98,6 +98,34 @@ jobs:
           node --check frontend/voice_assistant.js
           echo "All frontend JS files passed syntax check."
 
+  container-build:
+    name: Production Image Builds & Pinned Images Exist
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build the production image
+        run: docker build -t omnispace:ci .
+
+      - name: Start it and wait for the health check
+        run: |
+          docker run -d --name app -p 8000:8000 \
+            -e DEPLOY_MODE=saas -e REQUIRE_AUTH=true \
+            -e JWT_SECRET=ci-verified-production-jwt-signing-secret-32chars-min \
+            -e CONNECTOR_API_KEY=ci-verified-connector-api-key-24chars \
+            omnispace:ci
+          for i in $(seq 1 30); do curl -fsS http://localhost:8000/health/live && exit 0; sleep 1; done
+          docker logs app; exit 1
+
+      - name: Every image in the on-premise stack exists in its registry
+        run: |
+          grep -oP '^\s+image:\s*\K\S+' docker-compose.onprem.yml | while read -r image; do
+            echo "Checking $image"
+            docker manifest inspect "$image" > /dev/null
+          done
+
   playwright-e2e:
     name: Headless Chromium E2E Suite
     runs-on: ubuntu-latest
@@ -107,10 +135,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up Python 3.11
+      - name: Set up Python 3.12
         uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
+          python-version: "3.12"
           cache: "pip"
 
       - name: Install Python dependencies & Playwright Chromium
