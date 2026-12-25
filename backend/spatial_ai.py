@@ -31,10 +31,10 @@ from typing import Any, Dict, List, Optional, Tuple
 from backend.core import (
     BUILDING_DETAILS,
     HARD_EXCLUDED_SPACE_TYPES,
+    MAX_CAPACITY,
     OPEN_TICKET_STATES,
     ConflictError,
     PermissionDeniedError,
-    TenantIsolationError,
     check_capacity,
     corridor_rows,
     iso_now,
@@ -229,6 +229,16 @@ def _scrub_training_pii(text: str) -> str:
     cleaned = re.sub(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", "[EMAIL]", text)
     cleaned = re.sub(r"\b(?:\+?\d[\d\s-]{8,14}\d)\b", "[PHONE]", cleaned)
     return cleaned
+
+
+def _free_code(code: str, taken: set[str]) -> str:
+    """The code itself, or the next number after it that is not in use."""
+    match = re.fullmatch(r"(.*?)(\d+)", code)
+    prefix, number, width = (match[1], int(match[2]), len(match[2])) if match else (f"{code}-", 1, 1)
+    while code in taken:
+        number += 1
+        code = f"{prefix}{number:0{width}d}"
+    return code
 
 
 def _boxes_overlap(a: Dict[str, float], b: Dict[str, float]) -> bool:
@@ -1415,11 +1425,8 @@ class SpatialAIEngine:
             building_name = str(parsed["building_name"]).strip()
         elif str(first_b.get("name", "")).strip():
             building_name = str(first_b["name"]).strip()
-        elif filename.strip():
-            stem = re.sub(r"\.json$", "", filename.strip(), flags=re.IGNORECASE)
-            building_name = stem.replace("_", " ").replace("-", " ").strip() or "Uploaded Blueprint Building"
         else:
-            building_name = "Uploaded Blueprint Building"
+            building_name = ""
 
         raw_rooms: List[tuple[Dict[str, Any], Optional[int]]] = []
         top_rooms = parsed.get("rooms") if isinstance(parsed.get("rooms"), list) else parsed.get("spaces")
@@ -1451,7 +1458,8 @@ class SpatialAIEngine:
         normalized_rooms: List[Dict[str, Any]] = []
         max_room_floor = 1
         for idx, (r, inherited_fl) in enumerate(raw_rooms):
-            raw_code = str(r.get("code") or f"RM-{idx + 101}").strip()
+            given_code = str(r.get("code") or "").strip()
+            raw_code = given_code or f"RM-{idx + 101}"
             raw_name = str(r.get("name") or raw_code).strip()
             inferred_type, default_cap, default_bms = SpatialAIEngine._infer_room_type_from_label(f"{raw_code} {raw_name}")
             raw_type = str(r.get("type") or r.get("space_type") or inferred_type).strip().lower()
@@ -1461,11 +1469,10 @@ class SpatialAIEngine:
             except (TypeError, ValueError):
                 fl_num = inherited_fl or 1
             max_room_floor = max(max_room_floor, fl_num)
-            raw_cap = r.get("capacity")
             try:
-                cap = max(1, int(raw_cap)) if raw_cap is not None and str(raw_cap).strip() != "" else default_cap
+                cap, cap_assumed = int(r.get("capacity")), False  # type: ignore[arg-type]
             except (TypeError, ValueError):
-                cap = default_cap
+                cap, cap_assumed = default_cap, True
             bms_excl = bool(r.get("bms_exclusion_zone", default_bms))
             has_proj = bool(r.get("has_projector", raw_type not in ("wet_lab", "server_room", "icu", "operating_theatre")))
             exam_grade = bool(r.get("exam_grade", raw_type in ("lecture_hall", "seminar_hall", "classroom")))
@@ -1479,12 +1486,7 @@ class SpatialAIEngine:
                     "h": max(20, int(round(float(raw_rect.get("h", 145))))),
                 }
             else:
-                rect = {
-                    "x": 35 + (idx % 3) * 260,
-                    "y": 35 + (idx // 3) * 180,
-                    "w": 220,
-                    "h": 145,
-                }
+                rect = None
             raw_wing = str(r.get("wing_preference") or r.get("wing") or "").strip().upper()
             wing_pref = raw_wing if raw_wing in ("NORTH", "SOUTH") else None
             cdims = r.get("custom_dimensions") if isinstance(r.get("custom_dimensions"), dict) else None
@@ -1499,20 +1501,22 @@ class SpatialAIEngine:
                 bp_box = {k: float(v) for k, v in bp_box_raw.items() if k in ("x", "y", "z", "w", "h", "d") and v is not None}
             room_entry: Dict[str, Any] = {
                 "code": raw_code,
+                "code_suggested": not given_code,
                 "name": raw_name,
                 "type": raw_type,
                 "floor_number": fl_num,
                 "capacity": cap,
+                "capacity_assumed": cap_assumed,
                 "bms_exclusion_zone": bms_excl,
                 "has_projector": has_proj,
                 "exam_grade": exam_grade,
-                "rect": rect,
-                "has_explicit_rect": has_explicit_rect,
             }
             if wing_pref:
                 room_entry["wing_preference"] = wing_pref
             if cdims:
                 room_entry["custom_dimensions"] = cdims
+            if rect:
+                room_entry["rect"] = rect
             if bp_box:
                 room_entry["blueprint_box_3d"] = bp_box
             if r.get("unit_category"):
@@ -1615,14 +1619,22 @@ class SpatialAIEngine:
             name = updated
         return name
 
-    @classmethod
-    def _extract_building_name(cls, instruction: str, combined_raw: str) -> str:
-        primary_text = (instruction or combined_raw or "").strip()
-        if not primary_text:
-            return "Innovation & Academic Block"
+    def _find_building_name(self, tenant_id: Optional[str], *texts: str) -> str:
+        """The building a text is about: one of the institution's own if it is named, else a new name. Empty if none."""
+        own = sorted((b["name"] for b in self.store.buildings.values() if b["tenant_id"] == tenant_id), key=len, reverse=True)
+        for text in texts:
+            new = self._extract_building_name(text)
+            known = next((n for n in own if re.search(rf"(?<!\w){re.escape(n)}(?!\w)", text, re.IGNORECASE)), "")
+            if known and not (known.lower() in new.lower() and len(new) > len(known)):
+                return known
+            if new:
+                return new
+        return ""
 
+    @classmethod
+    def _extract_building_name(cls, primary_text: str) -> str:
         # 1. Explicit "Building: <Name>" declaration
-        m_decl = re.search(r"\bbuilding\s*[:=-]\s*([^\n.;,|]+)", combined_raw or primary_text, re.IGNORECASE)
+        m_decl = re.search(r"\bbuilding\s*[:=-]\s*([^\n.;,|]+)", primary_text, re.IGNORECASE)
         if m_decl:
             cand = re.split(r"\b(?:with|having|featuring|containing|including)\b", m_decl.group(1), maxsplit=1, flags=re.IGNORECASE)[0]
             cand = cls._clean_building_prefix(cand)
@@ -1642,12 +1654,14 @@ class SpatialAIEngine:
 
         # 3. Architectural noun phrase (prefer primary building nouns before hall/complex/campus)
         for suffix_group in (
-            r"(?:block|building|annex|tower|wing|center|centre|pavilion)",
+            r"(?:block|building|annex|tower|wing|center|centre|pavilion|hub)",
             r"(?:hall|complex)",
             r"(?:campus)",
         ):
             for m in re.finditer(
-                r"([A-Za-z0-9][A-Za-z0-9\s&'\-]{1,56}?\b" + suffix_group + r"\b)",
+                # "Block" may be followed by its letter or number: "Academic Block A", but not "Law Block 3 floors"
+                r"([A-Za-z0-9][A-Za-z0-9 \t&'\-]{1,56}?\b" + suffix_group
+                + r"\b(?:[ \t]+(?:annex|wing|tower|extension)\b)?(?:(?-i:[ \t]+(?:[A-Z]|\d{1,3})\b)(?!\s*-?\s*(?:floor|storey|story|level|\w+s\b)))?)",
                 primary_text,
                 re.IGNORECASE,
             ):
@@ -1655,7 +1669,7 @@ class SpatialAIEngine:
                 tail = primary_text[m.end():]
                 if re.match(r"\s+of\s+excellence\b", tail, re.IGNORECASE):
                     continue
-                raw_cand = re.split(r"\b(?:in|at|inside|within|on)\s+(?:the\s+)?", m.group(1), flags=re.IGNORECASE)[-1]
+                raw_cand = re.split(r"\b(?:in|at|inside|within|on|to|into|for)\s+(?:the\s+)?", m.group(1), flags=re.IGNORECASE)[-1]
                 cand = cls._clean_building_prefix(raw_cand)
                 low = cand.lower()
                 if suffix_group == r"(?:hall|complex)" and re.search(
@@ -1681,7 +1695,7 @@ class SpatialAIEngine:
             if not re.search(r"\b(?:with|having|for|and|of|the|a|an|named|called|titled)$", cand, re.IGNORECASE):
                 return cand
 
-        return "Innovation & Academic Block"
+        return ""
 
     @staticmethod
     def _extract_area_name(combined_raw: str, atype: str, default_name: str) -> str:
@@ -1829,47 +1843,46 @@ class SpatialAIEngine:
             return [{"name": f"{building_name} Center of Excellence", "focus_areas": ["Applied Research", "Innovation"], "capacity": 50}]
         return []
 
-    def _parse_layout_deterministic(self, instruction: str, source_name: str = "", raw_blueprint_text: str = "") -> Dict[str, Any]:
-        """High-fidelity deterministic spatial parser preserving exact counts, names, capacities, blueprint labels, and disciplines."""
+    def _parse_layout_deterministic(self, instruction: str, raw_blueprint_text: str = "", tenant_id: Optional[str] = None) -> Dict[str, Any]:
+        """Reads rooms, areas and the building from words or the labels of a drawing. What it does not find stays out."""
         svg_tokens = self._extract_svg_text_tokens(f"{instruction}\n{raw_blueprint_text}")
         clean_bp_text = re.sub(r"<[^>]+>", "\n", raw_blueprint_text or "")
         combined_raw = "\n".join([p for p in [instruction, clean_bp_text, "\n".join(svg_tokens)] if p and p.strip()])
-        normalized_text = self._replace_word_numbers(combined_raw)
-        text_lower = f"{normalized_text} {source_name}".lower()
+        building_name = self._find_building_name(tenant_id, instruction, combined_raw)
+        # The name of a building says nothing about its rooms: a "Science Block" is not a science department.
+        without_name = re.sub(re.escape(building_name), " ", combined_raw, flags=re.IGNORECASE) if building_name else combined_raw
+        normalized_text = self._replace_word_numbers(without_name)
+        text_lower = normalized_text.lower()
 
-        # Detect prompt-faithful building name (multi-pass prefix stripping + explicit named/called support)
-        building_name = self._extract_building_name(instruction, combined_raw)
-
-        # Detect floor count
-        fl_match = re.search(r"(\d+)\s*[-]?\s*(?:floor|storey|story|level)s?", text_lower)
-        floor_count = max(1, min(int(fl_match.group(1)), 12)) if fl_match else 2
+        stated_floors = re.search(r"(\d+)\s*[-]?\s*(?:floor|storey|story|level)s?\b", text_lower)
+        one_floor = re.search(r"\b(?:floor|level)\s+(\d+)\b|\b(\d+)(?:st|nd|rd|th)\s+(?:floor|level)\b", text_lower)
+        only_floor = int(one_floor.group(1) or one_floor.group(2)) if one_floor else None
+        floor_count = int(stated_floors.group(1)) if stated_floors and not only_floor else 1
 
         rooms: List[Dict[str, Any]] = []
         seen_room_keys: set[str] = set()
 
-        def _append_room(code: str, name: str, rtype: str, cap: int, bms_excl: bool, floor_num: Optional[int] = None) -> None:
+        def _append_room(code: str, name: str, rtype: str, cap: Optional[int], usual_cap: int, bms_excl: bool, floor_num: Optional[int] = None) -> None:
             key = f"{code.upper()}::{name.strip().lower()}"
             if key in seen_room_keys:
                 return
             seen_room_keys.add(key)
-            flr = floor_num if floor_num is not None else ((len(rooms) % floor_count) + 1)
-            flr = max(1, min(flr, floor_count))
             rooms.append({
                 "code": code.upper(),
                 "name": name.strip(),
                 "type": rtype,
-                "floor_number": flr,
-                "capacity": max(1, int(cap)),
+                "floor_number": only_floor or floor_num or (len(rooms) % floor_count) + 1,
+                "capacity": usual_cap if cap is None else cap,
+                "capacity_assumed": cap is None,
                 "bms_exclusion_zone": bool(bms_excl),
                 "has_projector": rtype not in ("wet_lab", "server_room", "icu", "operating_theatre"),
                 "exam_grade": rtype in ("lecture_hall", "seminar_hall", "classroom"),
-                "rect": {"x": 35 + (len(rooms) % 3) * 260, "y": 35 + (len(rooms) // 3) * 180, "w": 220, "h": 145},
             })
 
         # Pass 1: Explicit labeled blueprint/prompt entries e.g.
         # "LAB-101: Robotics Lab (40 seats)", "LH-201 - Main Lecture Hall (120)", "BIO-102 Bio Lab 36 seats"
         explicit_pattern = re.compile(
-            r"\b([A-Z]{2,5}-\d{2,4}[A-Z]?)\s*(?:[:\-–|]\s*|\s+)([A-Za-z][A-Za-z0-9\s&/\-]{2,48}?)(?:\s*\(\s*(\d{1,4})\s*(?:seats?|cap|capacity|beds?)?\s*\)|\s+(\d{1,4})\s*(?:seats?|cap|capacity|beds?))?(?=[,;\n|]|$)",
+            r"\b([A-Z]{1,5}-\d{1,4}[A-Z]?|[A-Z]{1,5}\d{3,4}[A-Z]?)\s*(?:[:\-–|]\s*|\s+)([A-Za-z][A-Za-z0-9\s&/\-]{2,48}?)(?:\s*\(\s*(\d{1,4})\s*(?:seats?|cap|capacity|beds?)?\s*\)|\s+(\d{1,4})\s*(?:seats?|cap|capacity|beds?))?(?=[,;\n|]|$)",
             re.IGNORECASE,
         )
         candidate_lines = [line.strip() for line in re.split(r"[\n;|]+", normalized_text) if line.strip()]
@@ -1887,10 +1900,9 @@ class SpatialAIEngine:
                 if len(raw_name) < 2:
                     continue
                 rtype, default_cap, bms_excl = self._infer_room_type_from_label(f"{raw_code} {raw_name}")
-                cap = int(raw_cap) if raw_cap and raw_cap.isdigit() else default_cap
-                fl_digit_match = re.search(r"-(\d)\d{2}", raw_code)
-                fl_num = int(fl_digit_match.group(1)) if fl_digit_match and 1 <= int(fl_digit_match.group(1)) <= floor_count else None
-                _append_room(raw_code, raw_name, rtype, cap, bms_excl, floor_num=fl_num)
+                fl_digit_match = re.search(r"([1-9])\d{2}(?!\d)", raw_code)  # LAB-301 is on floor 3
+                _append_room(raw_code, raw_name, rtype, int(raw_cap) if raw_cap else None, default_cap, bms_excl,
+                             floor_num=int(fl_digit_match.group(1)) if fl_digit_match else None)
 
         # Pass 2: Structured count + room type patterns (supports multi-occurrence finditer and generic "6 labs" / "six labs")
         if not rooms:
@@ -1910,23 +1922,21 @@ class SpatialAIEngine:
                     groups = m.groups()
                     cnt = int(groups[0]) if groups[0] and groups[0].isdigit() else 1
                     cnt = max(1, min(cnt, 24))
-                    cap = default_cap
-                    if len(groups) >= 2 and groups[1] and groups[1].isdigit():
-                        cap = int(groups[1])
+                    cap = int(groups[1]) if groups[1] else None
+                    usual_cap = default_cap
                     effective_label = label
                     effective_rtype = rtype
                     effective_bms = bms_excl
                     if prefix == "LAB" and len(groups) >= 4:
                         subtype = (groups[2] or "").strip()
-                        if groups[3] and groups[3].isdigit():
+                        if groups[3]:
                             cap = int(groups[3])
                         if subtype:
                             effective_label = f"{subtype.title()} Lab"
                             if subtype in ("wet", "chemistry", "biology", "biotech"):
                                 effective_rtype = "wet_lab"
                                 effective_bms = True
-                                if cap == default_cap:
-                                    cap = 40
+                                usual_cap = 40
                     elif len(groups) >= 3 and groups[2] and groups[2].isdigit():
                         cap = int(groups[2])
 
@@ -1934,24 +1944,18 @@ class SpatialAIEngine:
                         floor_num = (len(rooms) % floor_count) + 1
                         code = f"{prefix}-{floor_num}{code_seq:02d}"
                         rname = f"{effective_label} {i + 1}" if cnt > 1 else effective_label
-                        _append_room(code, rname, effective_rtype, cap, effective_bms, floor_num=floor_num)
+                        _append_room(code, rname, effective_rtype, cap, usual_cap, effective_bms, floor_num=floor_num)
                         code_seq += 1
 
             # Catch generic "<N> labs" / "<N> <cap>-seat labs" when no typed lab matched
             if not any("lab" in r["type"] or "lab" in r["name"].lower() for r in rooms):
                 for m in re.finditer(r"(\d+)\s+(?:(\d+)\s*[-]?\s*seat\s+)?labs?\b(?:\s*\(\s*(\d+)\s*(?:seats?|cap)?\s*\))?", text_lower):
                     cnt = max(1, min(int(m.group(1)), 24))
-                    cap = int(m.group(2) or m.group(3) or 45)
+                    seats = m.group(2) or m.group(3)
                     for i in range(cnt):
                         floor_num = (len(rooms) % floor_count) + 1
                         code = f"LAB-{floor_num}{i + 1:02d}"
-                        _append_room(code, f"Specialized Lab {i + 1}", "computer_lab", cap, False, floor_num=floor_num)
-
-        if not rooms:
-            rooms = [
-                {"code": "LH-101", "name": "Main Lecture Hall 101", "type": "lecture_hall", "floor_number": 1, "capacity": 120, "bms_exclusion_zone": False, "has_projector": True, "exam_grade": True, "rect": {"x": 40, "y": 40, "w": 240, "h": 150}},
-                {"code": "LAB-201", "name": "Innovation Lab 201", "type": "computer_lab", "floor_number": min(2, floor_count), "capacity": 60, "bms_exclusion_zone": False, "has_projector": True, "exam_grade": False, "rect": {"x": 320, "y": 40, "w": 220, "h": 150}},
-            ]
+                        _append_room(code, f"Lab {i + 1}", "computer_lab", int(seats) if seats else None, 45, False, floor_num=floor_num)
 
         # Detect Disciplines (explicit declarations first, then broad academic/industry catalog)
         disciplines: List[Dict[str, str]] = []
@@ -2038,7 +2042,7 @@ class SpatialAIEngine:
 
         return {
             "schema_version": "omnispace-campus-v5",
-            "building": {"name": building_name, "floors_count": floor_count},
+            "building": {"name": building_name, "floors_count": max([floor_count, *(r["floor_number"] for r in rooms)])},
             "rooms": rooms,
             "disciplines": disciplines,
             "centers_of_excellence": coes,
@@ -2207,7 +2211,7 @@ class SpatialAIEngine:
         fallback_reasons: List[str] = []
 
         if cfg["local_llm_configured"]:
-            layout, err = self._call_local_tier3_spatial_llm(prompt, blueprint_b64=blueprint_b64, tenant_id=tenant_id)
+            layout, err = self._call_local_tier3_spatial_llm(prompt or source_name, blueprint_b64=blueprint_b64, tenant_id=tenant_id)
             if layout:
                 return {
                     "layout": layout,
@@ -2223,7 +2227,7 @@ class SpatialAIEngine:
                 fallback_reasons.append(err)
 
         if cfg["gemini_configured"]:
-            layout, err, gem_model = self._call_gemini_spatial_llm(prompt, blueprint_b64=blueprint_b64)
+            layout, err, gem_model = self._call_gemini_spatial_llm(prompt or source_name, blueprint_b64=blueprint_b64)
             if layout:
                 return {
                     "layout": layout,
@@ -2240,7 +2244,7 @@ class SpatialAIEngine:
 
         if not fallback_reasons:
             fallback_reasons.append("No live LLM endpoint (LOCAL_SPATIAL_LLM_URL or GEMINI_API_KEY) configured")
-        layout = self._parse_layout_deterministic(prompt, source_name=source_name, raw_blueprint_text=raw_blueprint_text)
+        layout = self._parse_layout_deterministic(prompt, raw_blueprint_text, tenant_id)
         return {
             "layout": layout,
             "configured_provider": cfg["configured_provider"],
@@ -2251,6 +2255,24 @@ class SpatialAIEngine:
             "fallback_reason": "; ".join(fallback_reasons),
             "inference_timestamp": iso_now(),
         }
+
+    @staticmethod
+    def _checked_draft(layout: Dict[str, Any], source: str) -> Dict[str, Any]:
+        """Refuse a draft with nothing in it, and mark what the source did not say."""
+        rooms = layout.get("rooms") or []
+        building = str((layout.get("building") or {}).get("name") or "").strip()
+        if not (rooms or building or layout.get("campus_areas") or layout.get("centers_of_excellence")):
+            raise ValueError(
+                "Nothing could be read from this. Describe the rooms in words, for example 'Add 2 labs to Arts Block', "
+                "or use a plan as .svg or .json with room codes and seats.")
+        if rooms and not building:
+            raise ValueError("It does not say which building the rooms are in. Name it, for example 'Add 2 labs to Arts Block'.")
+        for room in rooms:
+            code = str(room.get("code") or "")
+            room["code_suggested"] = not re.search(rf"(?<!\w){re.escape(code)}(?!\w)", source, re.IGNORECASE)
+        assumed = [str(r.get("code")) for r in rooms if r.get("capacity_assumed")]
+        layout["notes"] = [f"No number of seats was given for {', '.join(assumed)}. Check it before publishing."] if assumed else []
+        return layout
 
     def generate_campus_from_prompt(
         self,
@@ -2271,7 +2293,7 @@ class SpatialAIEngine:
         inf = self._run_spatial_inference(
             prompt, fallback_provider="DETERMINISTIC_SPATIAL_PARSER", tenant_id=target_tenant_id
         )
-        layout = inf["layout"]
+        layout = self._checked_draft(inf["layout"], prompt)
 
         published = None
         if auto_publish:
@@ -2311,6 +2333,7 @@ class SpatialAIEngine:
             raise ValueError("Upload a blueprint file or provide blueprint notes/SVG content.")
 
         combined_hint = f"{filename} {blueprint_notes}".strip()
+        raw_blueprint_text = ""
         direct_json_layout = self._try_parse_json_blueprint(blueprint_base64, blueprint_notes, filename=filename)
         if direct_json_layout is not None:
             cfg = self._get_configured_inference_target(target_tenant_id)
@@ -2325,7 +2348,6 @@ class SpatialAIEngine:
                 "inference_timestamp": iso_now(),
             }
         else:
-            raw_blueprint_text = ""
             if blueprint_base64.strip():
                 if "<svg" in blueprint_base64.lower() or "<text" in blueprint_base64.lower():
                     raw_blueprint_text = blueprint_base64
@@ -2338,14 +2360,17 @@ class SpatialAIEngine:
                     except Exception:
                         pass
             inf = self._run_spatial_inference(
-                blueprint_notes.strip() or combined_hint,
+                blueprint_notes.strip(),
                 fallback_provider="BLUEPRINT_STRUCTURED_EXTRACTOR",
                 source_name=filename,
                 blueprint_b64=blueprint_base64 or None,
                 raw_blueprint_text=raw_blueprint_text,
                 tenant_id=target_tenant_id,
             )
-        layout = inf["layout"]
+        source = f"{blueprint_notes}\n{raw_blueprint_text}"
+        if direct_json_layout is not None:
+            source = "\n".join(r["code"] for r in direct_json_layout["rooms"] if not r["code_suggested"])
+        layout = self._checked_draft(inf["layout"], source)
 
         blueprint_sha256 = hashlib.sha256(
             (blueprint_base64 or combined_hint).encode("utf-8")
@@ -2376,6 +2401,42 @@ class SpatialAIEngine:
             "published": published,
         }
 
+    def _checked_rooms(
+        self, tenant_id: str, building: Optional[Dict[str, Any]], rooms: List[Dict[str, Any]]
+    ) -> List[Dict[str, Any]]:
+        """The rooms of a plan, ready to save, each with the id of the room it updates. Refuses the whole plan if one is wrong."""
+        here: Dict[str, Dict[str, Any]] = {}
+        taken = set()
+        for s in self.store.spaces.values():
+            if s["tenant_id"] == tenant_id:
+                taken.add(s["code"].upper())
+                if building and s["building_id"] == building["building_id"]:
+                    here[s["code"].upper()] = s
+        by_name = {s["name"].strip().lower(): s for s in here.values()}
+        checked: List[Dict[str, Any]] = []
+        on_plan = {str(r.get("code") or "").strip().upper() for r in rooms if not r.get("code_suggested")}
+        for r in rooms:
+            code = str(r.get("code") or "").strip().upper()
+            known = here.get(code)
+            if r.get("code_suggested") or not code:  # the plan gave no code, so the app may choose a free one
+                same_name = by_name.get(str(r.get("name") or "").strip().lower())
+                known = same_name or None
+                code = same_name["code"] if same_name else _free_code(code or "RM-101", taken | on_plan)
+            elif known is None and code in taken:
+                self.store.check_room_code_is_free(tenant_id, code)
+            if any(c["code"] == code for c in checked):
+                raise ValueError(f"{code} is on this plan twice. Every room needs its own code.")
+            try:
+                capacity, floor = int(r.get("capacity", 0)), int(r.get("floor_number") or 1)
+                check_capacity(capacity)
+            except (TypeError, ValueError):
+                raise ValueError(f"{code}: the number of seats must be between 1 and {MAX_CAPACITY}.") from None
+            if not 1 <= floor <= self.MOST_FLOORS:
+                raise ValueError(f"{code}: the floor must be between 1 and {self.MOST_FLOORS}.")
+            taken.add(code)
+            checked.append({**r, "code": code, "capacity": capacity, "floor_number": floor, "space_id": known["space_id"] if known else None})
+        return checked
+
     def publish_spatial_layout(
         self,
         actor_role: str,
@@ -2397,66 +2458,30 @@ class SpatialAIEngine:
             mode = "upsert"
 
         b_spec = layout.get("building") or {}
-        b_name = str(b_spec.get("name", "New Academic Block")).strip() or "New Academic Block"
-        req_floors = max(1, min(int(b_spec.get("floors_count", 2)), 12))
-
+        b_name = str(b_spec.get("name") or "").strip()
+        rooms = [r for r in layout.get("rooms") or [] if isinstance(r, dict)]
+        if rooms and not b_name:
+            raise ValueError("The plan does not say which building the rooms are in.")
         existing_bldg = None
-        if mode == "upsert":
-            existing_bldg = next(
-                (
-                    b for b in self.store.buildings.values()
-                    if b.get("tenant_id") == target_tenant_id
-                    and str(b.get("name", "")).strip().lower() == b_name.lower()
-                ),
-                None,
-            )
+        if b_name and mode == "upsert":
+            existing_bldg = next((
+                b for b in self.store.buildings.values()
+                if b["tenant_id"] == target_tenant_id and b["name"].strip().lower() == b_name.lower()
+            ), None)
+        rooms = self._checked_rooms(target_tenant_id, existing_bldg, rooms)
+        floors_count = max([int(b_spec.get("floors_count") or 1), *(r["floor_number"] for r in rooms)])
 
-        building_reused = False
+        building_reused = existing_bldg is not None
+        bldg: Dict[str, Any] = {}
         if existing_bldg is not None:
-            building_reused = True
             bldg = existing_bldg
-            floors = sorted(
-                [f for f in self.store.floors.values() if f["tenant_id"] == target_tenant_id and f["building_id"] == bldg["building_id"]],
-                key=lambda fl: int(fl.get("level", 1)),
-            )
-            while len(floors) < req_floors:
-                nxt = len(floors) + 1
-                flr_id = f"flr-{bldg['building_id'][-6:]}-{nxt}-{uuid.uuid4().hex[:4]}"
-                flr = {
-                    "floor_id": flr_id,
-                    "tenant_id": target_tenant_id,
-                    "building_id": bldg["building_id"],
-                    "name": f"Floor {nxt}",
-                    "level": nxt,
-                    "status": "ACTIVE",
-                }
-                self.store.floors[flr_id] = flr
-                zone_id = f"zone-{bldg['building_id'][-6:]}-{nxt}"
-                if zone_id not in self.store.zones:
-                    self.store.zones[zone_id] = {
-                        "zone_id": zone_id,
-                        "tenant_id": target_tenant_id,
-                        "floor_id": flr_id,
-                        "name": f"{bldg['name']} F{nxt} Primary Wing",
-                        "status": "ACTIVE",
-                    }
-                floors.append(flr)
-        else:
-            b_res = self.add_building(
-                actor_role, actor_tenant_id, target_tenant_id,
-                name=b_name,
-                floors_count=req_floors,
-                address=str(b_spec.get("address") or "").strip(),
-            )
-            bldg = b_res["building"]
-            floors = b_res["floors"]
-
+        elif b_name:
+            made = self.add_building(actor_role, actor_tenant_id, target_tenant_id, name=b_name, floors_count=floors_count)
+            bldg = self.store.buildings[made["building"]["building_id"]]
         if isinstance(b_spec.get("origin"), dict) and "x" in b_spec["origin"] and "z" in b_spec["origin"]:
             bldg["origin"] = {"x": float(b_spec["origin"]["x"]), "z": float(b_spec["origin"]["z"])}
-            self.store.buildings[bldg["building_id"]]["origin"] = dict(bldg["origin"])
         if isinstance(b_spec.get("address"), str) and b_spec["address"].strip():
             bldg["address"] = b_spec["address"].strip()
-            self.store.buildings[bldg["building_id"]]["address"] = bldg["address"]
 
         from backend.engines import compute_clear_spaced_rect, normalize_svg_rect
 
@@ -2497,34 +2522,19 @@ class SpatialAIEngine:
         updated_spaces = []
         existing_spaces = [s for s in self.store.spaces.values() if s["tenant_id"] == target_tenant_id]
 
-        for r in layout.get("rooms", []):
-            flr_num = max(1, min(int(r.get("floor_number", 1)), len(floors)))
-            flr = floors[flr_num - 1]
-            zones_on_flr = [z for z in self.store.zones.values() if z["tenant_id"] == target_tenant_id and z["floor_id"] == flr["floor_id"]]
-            zone_id = zones_on_flr[0]["zone_id"] if zones_on_flr else f"zone-{bldg['building_id'][-6:]}-{flr_num}"
-            code = str(r.get("code", f"RM-{len(created_spaces)+len(updated_spaces)+101}")).strip().upper()
-            r_name = str(r.get("name", code)).strip() or code
+        for r in rooms:
+            flr, zone_id = self._floor(bldg, r["floor_number"])
+            code = r["code"]
+            r_name = str(r.get("name") or code).strip() or code
             r_type = str(r.get("type", "classroom")).strip().lower()
-            r_cap = max(1, int(r.get("capacity", 50)))
+            r_cap = r["capacity"]
             raw_wing = str(r.get("wing_preference") or r.get("wing") or "").strip().upper()
             wing_pref = raw_wing if raw_wing in ("NORTH", "SOUTH") else None
             cdims = r.get("custom_dimensions") if isinstance(r.get("custom_dimensions"), dict) else None
             bp_box = r.get("blueprint_box_3d") if isinstance(r.get("blueprint_box_3d"), dict) else None
             unit_cat = r.get("unit_category")
 
-            matched_sp = None
-            if mode == "upsert":
-                matched_sp = next(
-                    (
-                        s for s in existing_spaces
-                        if s.get("building_id") == bldg["building_id"]
-                        and (
-                            str(s.get("code", "")).strip().upper() == code
-                            or str(s.get("name", "")).strip().lower() == r_name.lower()
-                        )
-                    ),
-                    None,
-                )
+            matched_sp = self.store.spaces.get(r["space_id"]) if r["space_id"] else None
 
             same_floor_spaces = [
                 s for s in existing_spaces
@@ -2534,6 +2544,7 @@ class SpatialAIEngine:
             ]
 
             if matched_sp is not None:
+                moved_floor = matched_sp["floor_id"] != flr["floor_id"]
                 matched_sp["floor_id"] = flr["floor_id"]
                 matched_sp["zone_id"] = zone_id
                 matched_sp["code"] = code
@@ -2552,6 +2563,8 @@ class SpatialAIEngine:
                         final_rect,
                         [s["rect"] for s in same_floor_spaces if isinstance(s.get("rect"), dict)] + [final_rect],
                     )
+                elif moved_floor:
+                    self._place_on_plan(matched_sp)
                 if wing_pref:
                     matched_sp["wing_preference"] = wing_pref
                 elif has_rect_update:
@@ -2603,17 +2616,7 @@ class SpatialAIEngine:
                 sp["blueprint_box_3d"] = copy.deepcopy(bp_box)
             if unit_cat:
                 sp["unit_category"] = _infer_unit_category(r_type, unit_cat)
-            self.store.spaces[sp_id] = sp
-            self.store.space_live_state[sp_id] = {
-                "space_id": sp_id,
-                "tenant_id": target_tenant_id,
-                "is_occupied": False,
-                "state_source": "CALENDAR_SYNC",
-                "anon_device_count": 0,
-                "occupied_until": None,
-                "override_active": False,
-                "last_telemetry_at": iso_now(),
-            }
+            self._save_new_room(sp)
             existing_spaces.append(sp)
             created_spaces.append(sp)
 
@@ -2636,7 +2639,7 @@ class SpatialAIEngine:
                     None,
                 )
             if existing_d is not None:
-                if bldg["building_id"] not in existing_d.setdefault("building_ids", []):
+                if bldg and bldg["building_id"] not in existing_d.setdefault("building_ids", []):
                     existing_d["building_ids"].append(bldg["building_id"])
                 reused_disciplines.append(existing_d)
             else:
@@ -2645,7 +2648,7 @@ class SpatialAIEngine:
                         actor_role, actor_tenant_id, target_tenant_id,
                         name=d_name,
                         code=d_code,
-                        building_ids=[bldg["building_id"]],
+                        building_ids=[bldg["building_id"]] if bldg else [],
                     )
                 )
 
@@ -2665,14 +2668,14 @@ class SpatialAIEngine:
                 )
             if existing_c is not None:
                 existing_c["capacity"] = max(1, int(c.get("capacity", existing_c.get("capacity", 50))))
-                existing_c["building_id"] = bldg["building_id"]
+                existing_c["building_id"] = bldg.get("building_id", existing_c.get("building_id"))
                 reused_coes.append(existing_c)
             else:
                 created_coes.append(
                     self.add_coe(
                         actor_role, actor_tenant_id, target_tenant_id,
                         name=c_name,
-                        building_id=bldg["building_id"],
+                        building_id=bldg.get("building_id"),
                         focus_areas=list(c.get("focus_areas", [])),
                         capacity=int(c.get("capacity", 50)),
                     )
@@ -2722,7 +2725,7 @@ class SpatialAIEngine:
                 "tenant_id": target_tenant_id,
                 "source_type": source_type,
                 "blueprint_fingerprint": blueprint_fingerprint,
-                "instruction": _scrub_training_pii(source_prompt or f"Generate campus layout for {bldg['name']}"),
+                "instruction": _scrub_training_pii(source_prompt or f"Generate campus layout for {b_name}"),
                 "verified_output_json": copy.deepcopy(layout),
                 "zero_pii_verified": True,
                 "logged_at": iso_now(),
@@ -2732,7 +2735,7 @@ class SpatialAIEngine:
 
         publish_mode = "UPDATED_EXISTING" if (building_reused or updated_spaces) else "CREATED_NEW"
         self.store.emit_event(target_tenant_id, "SPATIAL_LAYOUT_PUBLISHED", {
-            "building": bldg["name"],
+            "building": b_name,
             "publish_mode": publish_mode,
             "rooms_created": len(created_spaces),
             "rooms_updated": len(updated_spaces),
@@ -2740,7 +2743,7 @@ class SpatialAIEngine:
             "training_pair_logged": training_pair_logged,
         })
         return {
-            "building": copy.deepcopy(bldg),
+            "building": copy.deepcopy(bldg) or None,
             "repeat_mode": mode,
             "publish_mode": publish_mode,
             "building_reused": building_reused,
