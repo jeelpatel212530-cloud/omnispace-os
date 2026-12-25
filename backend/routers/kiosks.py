@@ -217,8 +217,12 @@ async def sse_stream(
 @router.get("/api/v1/gatepasses/{target_tenant_id}")
 def list_tenant_gatepasses(target_tenant_id: str, request: Request = None) -> Dict[str, Any]:  # type: ignore[assignment]
     try:
-        _authorize(request, target_tenant_id, OPS_ROLES)
-        return gatepass_engine.list_gatepasses(target_tenant_id)
+        _, role = _authorize(request, target_tenant_id, STAFF_ROLES)
+        listed = gatepass_engine.list_gatepasses(target_tenant_id)
+        if role not in OPS_ROLES:  # a teacher sees the passes they asked for
+            email = _session_email(request)
+            listed["gatepasses"] = [p for p in listed["gatepasses"] if email and p.get("created_by") == email]
+        return listed
     except Exception as exc:
         _handle_err(exc)
 
@@ -236,6 +240,7 @@ def create_tenant_gatepass(
             target_tenant_id, resolved_role, req.visitor_label, req.pass_type,
             req.host_label, req.destination_space_id, req.gate_id,
             req.parking_bay_id, req.valid_minutes, req.valid_until_iso, req.auto_approve,
+            created_by=_session_email(request),
         )
         notification_dispatcher.dispatch(
             target_tenant_id,
@@ -258,7 +263,7 @@ def approve_tenant_gatepass(
         resolved_tenant, resolved_role = _resolve_actor(request, req.tenant_id, req.role)
         if resolved_tenant != target_tenant_id:
             raise TenantIsolationError("Cross-tenant gatepass approval denied.")
-        gp = gatepass_engine.approve_gatepass(target_tenant_id, resolved_role, pass_id, req.approver)
+        gp = gatepass_engine.approve_gatepass(target_tenant_id, resolved_role, pass_id, _session_email(request) or req.approver)
         notification_dispatcher.dispatch(
             target_tenant_id,
             "GATEPASS_APPROVED",

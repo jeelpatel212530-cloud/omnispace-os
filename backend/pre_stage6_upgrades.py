@@ -30,10 +30,12 @@ from backend.core import (
     OmniSpaceStore,
     PermissionDeniedError,
     TenantIsolationError,
+    UNUSED_AFTER,
     ZeroPIIViolationError,
     campus_timezone,
     campus_timezone_name,
     iso_now,
+    parse_campus_time,
     parse_iso,
     utc_now,
     validate_zero_pii,
@@ -268,6 +270,23 @@ class VisitorGatepassAndParkingEngine:
             }
         return self.store.gate_parking_telemetry[tenant_id]
 
+    def _known_gate(self, tenant_id: str, gate_id: str) -> Dict[str, Any]:
+        gate = self._ensure_telemetry(tenant_id)["gates"].get(gate_id)
+        if not gate:
+            raise ValueError(f"There is no gate called {gate_id}.")
+        return gate
+
+    def _known_lot(self, tenant_id: str, bay_id: str) -> Dict[str, Any]:
+        lot = self._ensure_telemetry(tenant_id)["parking_bays"].get(bay_id)
+        if not lot:
+            raise ValueError(f"There is no parking lot called {bay_id}.")
+        return lot
+
+    @staticmethod
+    def _check_not_full(lot: Dict[str, Any]) -> None:
+        if lot["occupied_slots"] >= lot["total_slots"]:
+            raise ValueError(f"Parking lot {lot['bay_id']} is full ({lot['occupied_slots']} of {lot['total_slots']}).")
+
     def _sign_pass(self, pass_id: str, tenant_id: str) -> str:
         msg = f"{pass_id}:{tenant_id}".encode("utf-8")
         return hmac.new(self.store.secret_key.encode("utf-8"), msg, hashlib.sha256).hexdigest()[:16]
@@ -285,21 +304,28 @@ class VisitorGatepassAndParkingEngine:
         valid_minutes: int = 120,
         valid_until_iso: Optional[str] = None,
         auto_approve: bool = False,
+        created_by: Optional[str] = None,
     ) -> Dict[str, Any]:
-        self.store._assert_tenant(tenant_id)
+        org = self.store._assert_tenant(tenant_id)
         ptype = pass_type.strip().lower()
         if ptype not in VALID_PASS_TYPES:
             raise ValueError(f"Invalid pass_type '{pass_type}'. Allowed: {sorted(VALID_PASS_TYPES)}")
         if destination_space_id:
             self.store.get_by_tenant(self.store.spaces, tenant_id, destination_space_id)
 
+        gate_id = gate_id.strip().upper() or "MAIN_GATE"
+        self._known_gate(tenant_id, gate_id)
+        if parking_bay_id:
+            parking_bay_id = parking_bay_id.strip().upper()
+            self._check_not_full(self._known_lot(tenant_id, parking_bay_id))
+
         now = utc_now()
         if valid_until_iso:
-            valid_until = datetime.fromisoformat(valid_until_iso.replace("Z", "+00:00"))
-            if valid_until.tzinfo is None:
-                valid_until = valid_until.replace(tzinfo=timezone.utc)
+            valid_until = parse_campus_time(valid_until_iso, org)
+        elif 5 <= valid_minutes <= 7 * 24 * 60:
+            valid_until = now + timedelta(minutes=valid_minutes)
         else:
-            valid_until = now + timedelta(minutes=max(5, min(int(valid_minutes), 1440 * 7)))
+            raise ValueError("A pass can last from 5 minutes to 7 days.")
 
         pass_id = f"gp-{uuid.uuid4().hex[:8]}"
         sig = self._sign_pass(pass_id, tenant_id)
@@ -313,13 +339,14 @@ class VisitorGatepassAndParkingEngine:
             "pass_type": ptype,
             "host_label": host_label.strip() or "Host",
             "destination_space_id": destination_space_id,
-            "gate_id": gate_id.strip().upper() or "MAIN_GATE",
-            "parking_bay_id": parking_bay_id.strip().upper() if parking_bay_id else None,
+            "gate_id": gate_id,
+            "parking_bay_id": parking_bay_id or None,
             "status": status,
             "qr_token": qr_token,
             "valid_from": now.isoformat(),
             "valid_until": valid_until.isoformat(),
-            "approved_by": role if status == "approved" else None,
+            "approved_by": (created_by or role) if status == "approved" else None,
+            "created_by": created_by,
             "checked_in_at": None,
             "checked_out_at": None,
             "created_at": now.isoformat(),
@@ -354,6 +381,8 @@ class VisitorGatepassAndParkingEngine:
         if role not in ("CENTRAL_ADMIN", "FACILITY_MANAGER"):
             raise PermissionDeniedError(f"Role '{role}' cannot revoke gatepasses.")
         rec = self.store.get_by_tenant(self.store.gatepasses, tenant_id, pass_id)
+        if rec["status"] in ("checked_out", "expired", "revoked"):
+            raise ValueError(f"This pass is already {rec['status'].replace('_', ' ')}, so there is nothing to revoke.")
         was_checked_in = rec["status"] == "checked_in"
         rec["status"] = "revoked"
         rec["revoked_reason"] = reason
@@ -375,12 +404,8 @@ class VisitorGatepassAndParkingEngine:
         parking_bay_id: Optional[str],
         delta: int,
     ) -> List[Dict[str, Any]]:
-        tel = self._ensure_telemetry(tenant_id)
         alerts: List[Dict[str, Any]] = []
-        gate = tel["gates"].setdefault(
-            gate_id,
-            {"gate_id": gate_id, "label": gate_id, "active_visitor_count": 0, "gate_capacity": 25, "updated_at": iso_now()},
-        )
+        gate = self._known_gate(tenant_id, gate_id)
         gate["active_visitor_count"] = max(0, int(gate["active_visitor_count"]) + delta)
         gate["updated_at"] = iso_now()
         validate_zero_pii(gate)
@@ -397,10 +422,7 @@ class VisitorGatepassAndParkingEngine:
             self.broker.emit_structured(tenant_id, "GATE_CAPACITY_ALERT", payload=alert)
 
         if parking_bay_id:
-            bay = tel["parking_bays"].setdefault(
-                parking_bay_id,
-                {"bay_id": parking_bay_id, "label": parking_bay_id, "occupied_slots": 0, "total_slots": 20, "updated_at": iso_now()},
-            )
+            bay = self._known_lot(tenant_id, parking_bay_id)
             bay["occupied_slots"] = max(0, int(bay["occupied_slots"]) + delta)
             bay["updated_at"] = iso_now()
             validate_zero_pii(bay)
@@ -459,6 +481,8 @@ class VisitorGatepassAndParkingEngine:
                 return {"accepted": False, "reason": "Gatepass has expired.", "gatepass": copy.deepcopy(rec), "alerts": []}
             if rec["status"] != "approved":
                 raise ValueError(f"Gatepass '{pass_id}' must be approved before check-in (current: '{rec['status']}').")
+            if rec.get("parking_bay_id"):
+                self._check_not_full(self._known_lot(tenant_id, rec["parking_bay_id"]))
             rec["status"] = "checked_in"
             rec["checked_in_at"] = now.isoformat()
             alerts = self._adjust_zero_pii_counts(tenant_id, rec["gate_id"], rec.get("parking_bay_id"), delta=1)
@@ -525,9 +549,9 @@ class VisitorGatepassAndParkingEngine:
 
         if "gate_id" in payload:
             gid = str(payload["gate_id"]).upper()
-            gate = tel["gates"].setdefault(
-                gid, {"gate_id": gid, "label": gid, "active_visitor_count": 0, "gate_capacity": 25}
-            )
+            if payload.get("gate_capacity"):  # saying how big it is adds a new gate
+                tel["gates"].setdefault(gid, {"gate_id": gid, "label": gid, "active_visitor_count": 0})
+            gate = self._known_gate(tenant_id, gid)
             if "active_visitor_count" in payload:
                 gate["active_visitor_count"] = max(0, int(payload["active_visitor_count"]))
             if "gate_capacity" in payload:
@@ -545,9 +569,9 @@ class VisitorGatepassAndParkingEngine:
 
         if "bay_id" in payload:
             bid = str(payload["bay_id"]).upper()
-            bay = tel["parking_bays"].setdefault(
-                bid, {"bay_id": bid, "label": bid, "occupied_slots": 0, "total_slots": 20}
-            )
+            if payload.get("total_slots"):
+                tel["parking_bays"].setdefault(bid, {"bay_id": bid, "label": bid, "occupied_slots": 0})
+            bay = self._known_lot(tenant_id, bid)
             if "occupied_slots" in payload:
                 bay["occupied_slots"] = max(0, int(payload["occupied_slots"]))
             if "total_slots" in payload:
@@ -655,6 +679,10 @@ class SLAEscalationAndShiftEngine:
     ) -> Dict[str, Any]:
         if role not in ("CENTRAL_ADMIN", "FACILITY_MANAGER"):
             raise PermissionDeniedError(f"Role '{role}' cannot manage shift rosters.")
+        if not (person_name.strip() and role_title.strip()):
+            raise ValueError("Give the person's name and their job.")
+        if not (0 <= start_hour <= 23 and 0 <= end_hour <= 24):
+            raise ValueError("A shift starts at an hour from 0 to 23 and ends at an hour from 0 to 24.")
         roster = self._ensure_roster(tenant_id)
         shift = {
             "shift_id": f"sh-{uuid.uuid4().hex[:8]}",
@@ -662,8 +690,8 @@ class SLAEscalationAndShiftEngine:
             "person_name": person_name.strip(),
             "role_title": role_title.strip(),
             "department": department.strip(),
-            "start_hour": int(start_hour) % 24,
-            "end_hour": 24 if int(end_hour) == 24 else int(end_hour) % 24,
+            "start_hour": start_hour,
+            "end_hour": end_hour,
             "is_supervisor": bool(is_supervisor),
             "escalation_tier": max(1, int(escalation_tier)),
             "active": True,
@@ -1041,6 +1069,7 @@ class KioskActionEngine:
             "space": sp,
             "current_booking": self._booking(sp["now"]),
             "next_booking": self._booking(sp["next"]),
+            "changes_at": self._next_change(sp),
             "timezone": campus_timezone_name(self.store.organizations.get(tenant_id)),
             "open_work_orders": open_wos,
             "qr_token": qr_info["rotating_qr_token"],
@@ -1050,7 +1079,24 @@ class KioskActionEngine:
 
     def _booking(self, summary: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
         """The whole class for the tablet, without the email address of whoever booked it."""
-        return {k: v for k, v in self.store.schedules[summary["event_id"]].items() if k != "created_by"} if summary else None
+        if summary is None:
+            return None
+        return {**{k: v for k, v in self.store.schedules[summary["event_id"]].items() if k != "created_by"}, "title": summary["title"]}
+
+    def _next_change(self, sp: Dict[str, Any]) -> Optional[str]:
+        """The next moment this room shows something else by itself: a class or a check-in begins or ends."""
+        moments = []
+        if sp["now"]:
+            moments.append(parse_iso(sp["now"]["end_time"]))
+            if not sp["is_occupied"]:
+                moments.append(parse_iso(sp["now"]["start_time"]) + UNUSED_AFTER)
+        if sp["next"]:
+            moments.append(parse_iso(sp["next"]["start_time"]))
+        until = self.store.space_live_state.get(sp["space_id"], {}).get("occupied_until")
+        if sp["is_occupied"] and until:
+            moments.append(parse_iso(until))
+        coming = [m for m in moments if m > utc_now()]
+        return min(coming).isoformat() if coming else None
 
     def _is_outdated_tap(self, space_id: str, client_timestamp: Optional[str]) -> bool:
         """True for an offline tap that synced late, once newer information about the room exists."""

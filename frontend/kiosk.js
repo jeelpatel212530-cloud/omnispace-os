@@ -180,8 +180,21 @@
     }));
   }
 
+  // The server's clock counts, not the tablet's.
+  let clockOffsetMs = 0;
+  const serverNow = () => Date.now() + clockOffsetMs;
+
+  let changeTimer = null;
+  function lookAgainAt(changesAt) {
+    clearTimeout(changeTimer);
+    const waitMs = changesAt ? new Date(changesAt) - serverNow() : Infinity;
+    // When a class begins or ends, and at least every five minutes in case the timetable was edited.
+    changeTimer = setTimeout(fetchStatus, waitMs > 0 ? Math.min(waitMs + 300, 300000) : 30000);
+  }
+
   function renderStatus(data) {
     if (!data || !data.space) return;
+    lookAgainAt(data.changes_at);
     campusTimeZone = data.timezone || campusTimeZone;
     const sp = data.space;
     $("kioskVerticalBadge").textContent = data.vertical_display_name || data.vertical_id;
@@ -194,11 +207,13 @@
     $("kioskHero").style.borderColor = sp.color_hex || "#10b981";
 
     const bookingsBox = $("kioskBookingsBox");
-    const cur = data.current_booking;
-    const nxt = data.next_booking;
+    // Checked against the clock here too, because the data can be from before the connection was lost.
+    const bookings = [data.current_booking, data.next_booking].filter(Boolean);
+    const cur = bookings.find((b) => new Date(b.start_time) <= serverNow() && serverNow() < new Date(b.end_time));
+    const nxt = bookings.find((b) => new Date(b.start_time) > serverNow());
     bookingsBox.innerHTML = `
-      <div style="margin-bottom:8px"><strong>Current:</strong> ${cur ? `${esc(cur.course_or_dept_code)} (${clock(cur.start_time)}–${clock(cur.end_time)})` : "Open / Unscheduled"}</div>
-      <div><strong>Next:</strong> ${nxt ? `${esc(nxt.course_or_dept_code)} (${clock(nxt.start_time)}–${clock(nxt.end_time)})` : "No upcoming booking"}</div>
+      <div style="margin-bottom:8px"><strong>Current:</strong> ${cur ? `${esc(cur.title)} (${clock(cur.start_time)}–${clock(cur.end_time)})` : "Open / Unscheduled"}</div>
+      <div><strong>Next:</strong> ${nxt ? `${esc(nxt.title)} (${clock(nxt.start_time)}–${clock(nxt.end_time)})` : "No upcoming booking"}</div>
     `;
 
     const woBox = $("kioskWorkOrdersBox");
@@ -238,6 +253,7 @@
       const data = await res.json();
       if (reqSeq >= latestAppliedFetchSeq) {
         latestAppliedFetchSeq = reqSeq;
+        clockOffsetMs = new Date(data.timestamp) - Date.now();
         localStorage.setItem(CACHE_KEY, JSON.stringify(data));
         renderStatus(data);
         updateLastSyncedBadge(new Date().toISOString());
@@ -329,7 +345,7 @@
       updateLastSyncedBadge(new Date().toISOString());
       const appliedCount = out.applied ?? out.processed_count ?? 0;
       const dedupCount = out.deduplicated ?? out.deduplicated_count ?? 0;
-      showToast(`Synced ${appliedCount} action(s) (${dedupCount} deduplicated).`);
+      showToast(`Synced ${appliedCount} action(s) (${dedupCount === true ? q.length : dedupCount} deduplicated).`);
       lastSelfSyncAt = Date.now();
       if (fetchTimer) {
         clearTimeout(fetchTimer);
