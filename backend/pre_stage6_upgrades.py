@@ -971,9 +971,14 @@ class SustainabilityTelemetryEngine:
             if locked:
                 z_entry["locked_critical_spaces"] += 1
                 locked_spaces.append({"space_id": sp["space_id"], "code": sp["code"], "type": sp["type"]})
-            elif not sp.get("is_occupied"):
+            elif (
+                sp.get("status", "ACTIVE") == "ACTIVE"
+                and sp.get("live_state") != "MAINTENANCE_ACTIVE"
+                and not sp.get("is_occupied")
+                and int(sp.get("anon_device_count", 0)) == 0
+            ):
                 z_entry["eligible_idle_spaces"] += 1
-                est_kw = 3.8
+                est_kw = round(2.4 + (int(sp.get("capacity") or 40) / 50.0) * 1.1, 2)
                 live_throttleable_kw += est_kw
                 # Baseline 1-hour idle projection if no manual log yet
                 z_entry["peak_load_shaved_kw"] = round(z_entry["peak_load_shaved_kw"] + est_kw, 2)
@@ -1011,7 +1016,7 @@ class SustainabilityTelemetryEngine:
                 "live_throttleable_peak_kw": round(live_throttleable_kw, 2),
                 "projected_daily_kwh_saved": projected_daily_kwh,
                 "projected_daily_co2_avoided_kg": projected_daily_co2,
-                "estimated_monthly_cost_saved_inr": round((total_kwh + projected_daily_kwh * 22) * 9.5, 2),
+                "estimated_monthly_cost_saved_inr": round((total_kwh + projected_daily_kwh * 22) * 8.5, 2),
             },
             "hard_locked_critical_zones": locked_spaces,
             "by_zone": list(zone_summary.values()),

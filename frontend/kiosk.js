@@ -1,8 +1,8 @@
 /* OmniSpace Room Kiosk Mode — Live SSE + Idempotent Offline Queue */
 (() => {
   const parts = window.location.pathname.split("/").filter(Boolean);
-  const tenantId = parts[1] || "horizon-univ";
-  const spaceId = parts[2] || "sp-lh204";
+  const tenantId = parts[1] || "";
+  const spaceId = parts[2] || "";
   const QUEUE_KEY = `omnispace_kiosk_queue_${tenantId}_${spaceId}`;
   const CACHE_KEY = `omnispace_kiosk_status_${tenantId}_${spaceId}`;
   const CROSS_TAB_CHANNEL = "omnispace_live_sync_v1";

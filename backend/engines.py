@@ -698,14 +698,37 @@ class TelemetryAndGhostRoomEngine:
             live["override_active"] = True
             live["ghost_candidate"] = False
             live["last_telemetry_at"] = iso_now()
+            now_ts = utc_now()
+            active_ev = next(
+                (
+                    ev for ev in self.store.schedules.values()
+                    if ev.get("tenant_id") == tenant_id
+                    and ev.get("space_id") == space_id
+                    and ev.get("status") == "ACTIVE"
+                    and parse_iso(ev["start_time"]) <= now_ts < parse_iso(ev["end_time"])
+                ),
+                None,
+            )
+            if active_ev:
+                ev_start = parse_iso(active_ev["start_time"])
+                ev_end = parse_iso(active_ev["end_time"])
+                sched_mins = max(15, int(round((ev_end - ev_start).total_seconds() / 60)))
+                act_mins = max(1, min(sched_mins, int(round((now_ts - ev_start).total_seconds() / 60))))
+                ev_id = active_ev["event_id"]
+                ev_course = active_ev.get("course_or_dept_code") or sp["code"]
+            else:
+                sched_mins = 60
+                act_mins = 0
+                ev_id = "adhoc-release"
+                ev_course = sp["code"]
             ovr = {
                 "override_id": f"ovr-{uuid.uuid4().hex[:6]}",
                 "tenant_id": tenant_id,
-                "event_id": "active-slot",
+                "event_id": ev_id,
                 "space_id": space_id,
-                "course_or_dept_code": sp["code"],
-                "scheduled_mins": 120,
-                "actual_mins": 75,
+                "course_or_dept_code": ev_course,
+                "scheduled_mins": sched_mins,
+                "actual_mins": act_mins,
                 "released_at": iso_now(),
                 "reason_code": reason_code,
             }
@@ -984,7 +1007,9 @@ class SpaceHoardingBroker:
                 }
                 released_blocks.append(block)
 
-        self.store.overflow_pool = released_blocks
+        self.store.overflow_pool = [
+            b for b in self.store.overflow_pool if b.get("tenant_id") != tenant_id
+        ] + released_blocks
         self.store.emit_event(tenant_id, "SPACE_HOARDING_BROKER_RUN", {"overflow_blocks": len(released_blocks)})
         return {
             "blocks_released_to_overflow_pool": len(released_blocks),
@@ -1020,14 +1045,40 @@ class PredictiveRightSizingEngine:
                     "suggested_action": f"Trim {course} scheduled block by {int(avg_saved // 15) * 15} mins to recover ~{round(avg_saved * len(events) / 60, 1)} room-hours/month.",
                 })
 
-        # Also check chronically empty seminar bookings
-        recs.append({
-            "recommendation_type": "ROOM_DOWNSIZE",
-            "course_or_dept_code": "ECON-210 Seminar",
-            "sample_sessions": 14,
-            "avg_early_finish_mins": 0,
-            "suggested_action": "Move ECON-210 from 85-seat SH-202 to a 40-seat seminar room or convert to on-demand QR claim (recurring no-show rate >70%).",
-        })
+        # Data-driven room downsize recommendations from real tenant occupancy logs
+        tenant_spaces = [s for s in self.store.spaces.values() if s.get("tenant_id") == tenant_id and s.get("status", "ACTIVE") == "ACTIVE"]
+        logs_by_space: Dict[str, List[int]] = defaultdict(list)
+        for log in self.store.occupancy_logs:
+            if log.get("tenant_id") == tenant_id and log.get("booked"):
+                logs_by_space[log["space_id"]].append(int(log.get("anon_device_count", 0)))
+        for sp in tenant_spaces:
+            samples = logs_by_space.get(sp["space_id"], [])
+            if len(samples) < 3 or sp.get("bms_exclusion_zone") or sp.get("type") in HARD_EXCLUDED_SPACE_TYPES:
+                continue
+            cap = int(sp.get("capacity") or 0)
+            no_show_rate = sum(1 for c in samples if c == 0) / len(samples)
+            avg_occ = sum(samples) / len(samples)
+            if no_show_rate >= 0.70 or (cap >= 40 and avg_occ < cap * 0.35):
+                smaller = sorted(
+                    [
+                        alt for alt in tenant_spaces
+                        if alt["space_id"] != sp["space_id"]
+                        and not alt.get("bms_exclusion_zone")
+                        and alt.get("type") not in HARD_EXCLUDED_SPACE_TYPES
+                        and 0 < int(alt.get("capacity") or 0) < cap
+                    ],
+                    key=lambda a: int(a.get("capacity") or 0),
+                )
+                target_hint = f"a smaller room like {smaller[0]['code']} ({smaller[0]['capacity']} seats)" if smaller else "a smaller room or on-demand QR claim"
+                recs.append({
+                    "recommendation_type": "ROOM_DOWNSIZE",
+                    "course_or_dept_code": sp["code"],
+                    "space_id": sp["space_id"],
+                    "sample_sessions": len(samples),
+                    "avg_early_finish_mins": 0,
+                    "no_show_rate_pct": round(no_show_rate * 100, 1),
+                    "suggested_action": f"Reassign recurring bookings in {cap}-seat {sp['code']} to {target_hint} ({round(no_show_rate * 100, 1)}% idle across {len(samples)} booked samples).",
+                })
         return {"recommendations": recs}
 
 
@@ -1073,6 +1124,8 @@ class SafeguardedBMSController:
                     "note": f"Protected {sp['type']} — automated throttling permanently blocked.",
                 })
                 continue
+            if sp.get("status", "ACTIVE") != "ACTIVE" or sp.get("live_state") == "MAINTENANCE_ACTIVE":
+                continue
             live = self.store.space_live_state.get(sp["space_id"], {})
             if sp["is_occupied"] or int(sp.get("anon_device_count", 0)) > 0:
                 continue
@@ -1089,16 +1142,17 @@ class SafeguardedBMSController:
                 continue
             kwh = round(2.4 + (sp["capacity"] / 50.0) * 1.1, 2)
             total_kwh_hr += kwh
+            bms_mode = org.get("bms_mode", "RECOMMEND_ONLY")
             recommendations.append({
                 "space_id": sp["space_id"],
                 "room_code": sp["code"],
                 "relay_id": sp["bms_relay_id"],
-                "status": "RECOMMEND_THROTTLE" if org["bms_mode"] == "RECOMMEND_ONLY" else "ELIGIBLE_AUTO_THROTTLE",
+                "status": "RECOMMEND_THROTTLE" if bms_mode == "RECOMMEND_ONLY" else "ELIGIBLE_AUTO_THROTTLE",
                 "projected_kwh_per_hr": kwh,
                 "note": f"Room empty ({sp['live_state']}, telemetry {freshness_note}); HVAC/lighting setback saves ~{kwh} kWh/hr.",
             })
         return {
-            "bms_mode": org["bms_mode"],
+            "bms_mode": org.get("bms_mode", "RECOMMEND_ONLY"),
             "total_projected_kwh_per_hr": round(total_kwh_hr, 2),
             "projected_inr_savings_per_day": round(total_kwh_hr * 6 * 8.5, 0),
             "rooms": recommendations,
@@ -1254,8 +1308,23 @@ class AICopilotAgent:
         elif any(w in ql for w in ("find", "available", "seminar", "hall", "room")) and not re.search(r"\b(?:release|broken|fault|damaged)\b", ql):
             self.rbac.check_copilot_tool(role, "find_available_spaces")
             cap_match = re.search(r"(\d+)\s*(?:attendees|people|seats|students)", ql)
-            min_cap = int(cap_match.group(1)) if cap_match else 50
-            bldg_filter = "east" if "east" in ql else ("west" if "west" in ql else None)
+            min_cap = int(cap_match.group(1)) if cap_match else 0
+            # Resolve building filter dynamically from the active institution's own buildings
+            bldg_filter = None
+            for b in self.store.buildings.values():
+                if b.get("tenant_id") != tenant_id:
+                    continue
+                bname = str(b.get("name", "")).strip()
+                if not bname:
+                    continue
+                bl = bname.lower()
+                if bl in ql:
+                    bldg_filter = bname
+                    break
+                tokens = [t for t in re.findall(r"[a-z0-9]+", bl) if len(t) >= 4 and t not in {"block", "building", "campus", "academic", "wing", "main", "center", "centre"}]
+                if any(re.search(rf"\b{re.escape(tok)}\b", ql) for tok in tokens):
+                    bldg_filter = bname
+                    break
             matches = self.scheduler.find_matching_spaces(
                 tenant_id, min_capacity=min_cap, building_filter=bldg_filter, only_available=True
             )
@@ -1308,28 +1377,40 @@ class AICopilotAgent:
                     tool_traces.append({"tool": "create_work_order", "rbac_status": "DENIED", "reason": str(exc)})
                     answer_parts.append(f"Blocked A/V work-order assignment: {exc}")
 
-        # 5. Early release / broken equipment (uses word boundaries so 'space' never matches 'ac')
+        # 5. Early release / broken equipment (guards questions, negations, and non-room prompts)
         elif re.search(r"\b(?:release|broken|fault|ac|projector|damaged)\b", ql):
-            self.rbac.check_copilot_tool(role, "early_release_room")
-            target_sp = next(
-                (s for s in self.store.spaces.values() if s["tenant_id"] == tenant_id and s["code"].lower() in ql),
-                None,
-            )
-            if target_sp is None:
-                tool_traces.append({"tool": "ask_which_room", "rbac_status": "ALLOWED"})
-                answer_parts.append("Which room? Please include its code, for example 'release LH-204'.")
+            is_question = q.endswith("?") or bool(re.match(r"^(?:is|are|can|could|would|should|do|does|did|what|how|why|status)\b", ql))
+            is_negated = bool(re.search(r"\b(?:do not|don't|dont|never|stop|avoid|cancel)\b", ql))
+            is_non_room_release = bool(re.search(r"\b(?:exam results|results|grades|marks|press release|software release|new release)\b", ql))
+            if is_question or is_negated or is_non_room_release:
+                tool_traces.append({"tool": "command_safety_guard", "rbac_status": "ALLOWED"})
+                answer_parts.append("No room state was changed. Use a direct command with a room code when you want to release a room or log a fault.")
             else:
-                is_fault = bool(re.search(r"\b(?:broken|fault|ac|projector|damaged)\b", ql))
-                reason = "EQUIPMENT_FAULT" if is_fault else "FINISHED_EARLY"
-                rel = self.telemetry.qr_action(tenant_id, role, target_sp["space_id"], "EARLY_RELEASE", reason_code=reason)
-                tool_traces.append({"tool": "early_release_room", "args": {"room": target_sp["code"], "reason": reason}, "rbac_status": "ALLOWED"})
-                answer_parts.append(f"Released {target_sp['code']} with reason {reason}.")
-                if is_fault:
-                    wo = self.assets_wo.create_work_order(
-                        tenant_id, role, target_sp["space_id"], f"Auto-routed fault from Co-Pilot: {q}", source="EQUIPMENT_FAULT_HOOK"
-                    )
-                    tool_traces.append({"tool": "create_work_order", "args": {"room": target_sp["code"], "source": "EQUIPMENT_FAULT_HOOK"}, "rbac_status": "ALLOWED", "ticket_id": wo["ticket_id"]})
-                    answer_parts.append(f"Auto-created Red maintenance ticket {wo['ticket_id']} assigned to {wo['assigned_role']}.")
+                self.rbac.check_copilot_tool(role, "early_release_room")
+                target_sp = None
+                for s in self.store.spaces.values():
+                    if s["tenant_id"] != tenant_id:
+                        continue
+                    code = s["code"].lower()
+                    if any(re.search(rf"\b{re.escape(v)}\b", ql) for v in (code, code.replace("-", " "), code.replace("-", ""))): 
+                        target_sp = s
+                        break
+                if target_sp is None:
+                    sample_code = next((s["code"] for s in self.store.spaces.values() if s["tenant_id"] == tenant_id), "A101")
+                    tool_traces.append({"tool": "ask_which_room", "rbac_status": "ALLOWED"})
+                    answer_parts.append(f"Which room? Please include its code, for example 'release {sample_code}'.")
+                else:
+                    is_fault = bool(re.search(r"\b(?:broken|fault|ac|projector|damaged)\b", ql))
+                    reason = "EQUIPMENT_FAULT" if is_fault else "FINISHED_EARLY"
+                    rel = self.telemetry.qr_action(tenant_id, role, target_sp["space_id"], "EARLY_RELEASE", reason_code=reason)
+                    tool_traces.append({"tool": "early_release_room", "args": {"room": target_sp["code"], "reason": reason}, "rbac_status": "ALLOWED"})
+                    answer_parts.append(f"Released {target_sp['code']} with reason {reason}.")
+                    if is_fault:
+                        wo = self.assets_wo.create_work_order(
+                            tenant_id, role, target_sp["space_id"], f"Auto-routed fault from Co-Pilot: {q}", source="EQUIPMENT_FAULT_HOOK"
+                        )
+                        tool_traces.append({"tool": "create_work_order", "args": {"room": target_sp["code"], "source": "EQUIPMENT_FAULT_HOOK"}, "rbac_status": "ALLOWED", "ticket_id": wo["ticket_id"]})
+                        answer_parts.append(f"Auto-created Red maintenance ticket {wo['ticket_id']} assigned to {wo['assigned_role']}.")
 
         else:
             # Open-ended conversational query: use live Gemini Free API if configured
@@ -1355,13 +1436,14 @@ class AICopilotAgent:
             elif mode == "GEMINI_FREE_API" and not gemini_key:
                 answer_parts.append(
                     "GEMINI_API_KEY is not configured in the environment yet. Add it in Render (or .env) to enable live Gemini responses, "
-                    "or use built-in RBAC commands like 'Find available seminar halls for 80 attendees' or 'Evaluate BMS energy savings'."
+                    "or use built-in RBAC commands like 'Find available rooms for 50 attendees' or 'Evaluate BMS energy savings'."
                 )
             else:
+                sample_code = next((s["code"] for s in self.store.spaces.values() if s["tenant_id"] == tenant_id), "A101")
                 answer_parts.append(
                     "I can execute RBAC-scoped campus operations for you. Try asking: "
-                    "'Find three available seminar halls in the East Block for 80 attendees and assign A/V prep to the tech team', "
-                    "'Run space hoarding analysis', 'Evaluate BMS energy savings', or 'Report broken AC in LH-204'."
+                    "'Find available rooms for 50 attendees', "
+                    f"'Run space hoarding analysis', 'Evaluate BMS energy savings', or 'Report broken AC in {sample_code}'."
                 )
 
         base_response = " ".join(answer_parts)

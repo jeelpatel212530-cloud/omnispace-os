@@ -6,10 +6,15 @@
   <title>OmniSpace Room Kiosk</title>
   <link rel="manifest" href="/manifest.json" />
   <meta name="theme-color" content="#0ea5e9" />
-  <link rel="stylesheet" href="/static/styles.css?v=fa3ea7b02bfc" />
+  <link rel="stylesheet" href="/static/styles.css?v=a0a2361b3417" />
   <style>
     body { background:#020617; color:#f8fafc; margin:0; font-family:system-ui,-apple-system,sans-serif; }
-    .kiosk-wrap { max-width:920px; margin:0 auto; padding:20px; }
+    .kiosk-wrap { max-width:920px; margin:0 auto; padding:20px 20px 104px; }
+    @media (max-width: 600px) {
+      .kiosk-wrap { padding:14px 12px 104px; }
+      .kiosk-hero { padding:16px; }
+      .kiosk-grid { grid-template-columns:1fr; }
+    }
     .kiosk-hero { border-radius:16px; padding:24px; border:2px solid #1e293b; background:#0f172a; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:16px; }
     .kiosk-status-pill { font-size:1.1rem; font-weight:700; padding:10px 18px; border-radius:999px; letter-spacing:0.04em; }
     .kiosk-actions { display:grid; grid-template-columns:repeat(auto-fit,minmax(190px,1fr)); gap:12px; margin-top:18px; }
@@ -73,7 +78,7 @@
       <div id="kioskQueueList" class="muted" style="margin-top:10px;font-size:0.84rem">No pending offline actions.</div>
     </div>
   </div>
-  <script src="/static/kiosk.js?v=fa3ea7b02bfc"></script>
-  <script src="/static/voice_assistant.js?v=fa3ea7b02bfc"></script>
+  <script src="/static/kiosk.js?v=a0a2361b3417"></script>
+  <script src="/static/voice_assistant.js?v=a0a2361b3417"></script>
 </body>
 </html>

@@ -1311,3 +1311,70 @@ body.institution-closed .panel.active:not(#tab-governance):not(#tab-org-vault) {
   padding: 4px 9px !important;
   font-size: 0.74rem !important;
 }
+
+/* Mobile & narrow-viewport responsiveness (390px+ zero horizontal overflow & kiosk clearance) */
+body {
+  overflow-x: clip;
+}
+.grid-2 > *,
+.card,
+.kpi,
+.bldg-card,
+.inspector,
+.item-row > * {
+  min-width: 0;
+}
+.card {
+  max-width: 100%;
+}
+select,
+input,
+textarea {
+  max-width: 100%;
+  min-width: 0;
+}
+.floorplan {
+  max-width: 100%;
+}
+@media (max-width: 640px) {
+  .topbar {
+    padding: 10px 12px;
+    gap: 10px;
+  }
+  .global-controls {
+    width: 100%;
+    gap: 8px;
+  }
+  .ctrl {
+    flex: 1 1 140px;
+    min-width: 0;
+  }
+  .container {
+    padding: 12px;
+  }
+  .card {
+    padding: 12px;
+  }
+  .form-grid,
+  .nav-btn-grid {
+    grid-template-columns: 1fr;
+  }
+  .floorplan {
+    min-height: 240px;
+  }
+  .item-row {
+    flex-wrap: wrap;
+  }
+  .kiosk-voice-dock {
+    left: 12px;
+    right: 12px;
+    bottom: 10px;
+    align-items: center;
+  }
+  .kiosk-voice-orb {
+    width: 100%;
+    justify-content: center;
+    padding: 10px 14px;
+    font-size: 0.84rem;
+  }
+}
