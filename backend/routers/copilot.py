@@ -17,6 +17,7 @@ from backend.deps import (
     voice_engine,
     _authorize,
     _handle_err,
+    _require_role,
     _resolve_actor,
 )
 
@@ -212,9 +213,10 @@ def get_voice_audit(
     limit: int = Query(25, ge=1, le=60),
 ) -> Dict[str, Any]:
     try:
-        resolved_tenant, _ = _resolve_actor(request, tenant_id, role)
+        resolved_tenant, resolved_role = _resolve_actor(request, tenant_id, role)
         if resolved_tenant != target_tenant_id:
             raise TenantIsolationError("Cross-tenant voice audit read denied.")
+        _require_role(resolved_role, OPS_ROLES)
         return voice_engine.list_audit(target_tenant_id, limit=limit)
     except Exception as exc:
         _handle_err(exc)

@@ -149,6 +149,7 @@ class TestAccountsAndRoles(AccessControlCase):
 
     def test_only_the_owner_can_reset(self) -> None:
         self.assertEqual(self.call("POST", "/api/v1/persistence/reset", self.login("CENTRAL_ADMIN")).status_code, 403)
+        self.db.delete_user(f"central_admin.{HOME}@example.com")
         owner = self.login("MASTER_OWNER", email="owner@example.com")
         self.assertEqual(self.call("POST", "/api/v1/persistence/reset", owner).status_code, 200)
 

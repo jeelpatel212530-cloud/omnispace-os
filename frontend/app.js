@@ -1162,7 +1162,7 @@ async function loadRoomInspector(spaceId) {
       <span class="badge ${escapeSvg(sp.live_state)}">${escapeSvg(sp.live_state)}</span>
     </div>
     <div class="muted" style="margin:6px 0">
-      ${sp.building_name} • ${sp.floor_name || "Floor 1"} • ${sp.zone_name} • Capacity: ${sp.capacity} • Source: ${sp.state_source}
+      ${escapeSvg(sp.building_name)} • ${escapeSvg(sp.floor_name || "Floor 1")} • ${escapeSvg(sp.zone_name)} • Capacity: ${escapeSvg(sp.capacity)} • Source: ${escapeSvg(sp.state_source)}
     </div>
     <div class="muted">Rotating QR Token: <code>${escapeSvg(qr ? qr.rotating_qr_token : "N/A")}</code> (Zero-PII)</div>
     <div class="inline-actions">
@@ -2059,15 +2059,8 @@ function renderAuthControls(me) {
     document.getElementById("btnGoogleLogout").addEventListener("click", async () => {
       await api("/api/auth/logout", { method: "POST" });
       await clearOfflineCopies();
-      state.authUser = null;
-      state.data = null;
-      state.roleSwitch = { eligible: false, enabled: false, verified_role: null, can_assume_master_owner: false, allowed_roles: [] };
-      state.demoMasterIdentity = null;
-      if (visWrap) visWrap.classList.add("hidden");
-      applyRoleSwitchUI();
-      toast("Signed out.");
-      await loadAuthSession();
-      refreshState();
+      // A full reload is the only sure way to clear everything this person could see.
+      window.location.replace("/");
     });
   } else {
     if (visWrap) visWrap.classList.add("hidden");
@@ -2402,7 +2395,7 @@ function renderOrgWorkspace(wsData) {
         <div>
           <strong>${escapeSvg(m.display_name)}</strong>
           <span style="margin-left:6px">${formatRoleBadge(m.role, (wsData.role_labels && wsData.role_labels[m.role]) || null)}</span>
-          <div class="muted" style="font-size:0.74rem">${escapeSvg(m.email)} • ${escapeSvg(m.department)}</div>
+          <div class="muted" style="font-size:0.74rem">${escapeSvg(m.email)} • ${escapeSvg(m.department)}${m.joined ? "" : " • Invited, has not signed in yet"}</div>
         </div>
         <div style="display:flex;align-items:center;gap:6px">
           <select style="padding:3px 6px;font-size:0.72rem" onchange="updateOrgWorkspaceMemberRole(${jsArg(m.member_id)}, this.value)">

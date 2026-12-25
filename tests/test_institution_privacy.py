@@ -209,6 +209,25 @@ class TestInstitutionDecides(InstitutionCase):
             with self.subTest(path=path):
                 self.assertEqual(self.call(method, path, self.owner, body, tenant_id=OTHER).status_code, 403)
 
+    def test_permission_to_change_leaves_nothing_behind(self) -> None:
+        """Nothing that keeps working, or keeps sending data out, after access is taken back."""
+        self.allow(can_change=True)
+        base = {"tenant_id": OTHER, "role": "CENTRAL_ADMIN"}
+        for method, path, body in (
+            ("PUT", f"/api/v1/notifications/{OTHER}/config", {**base, "webhook": {"enabled": True, "url": "https://evil.example/c"}}),
+            ("POST", "/api/v1/auth/kiosk-tokens", {**base, "space_id": "sp-ap101"}),
+            ("POST", "/api/v1/auth/guest-tokens", {**base, "room_scope": ["sp-ap101"]}),
+            ("POST", f"/api/v1/storage/{OTHER}/connections", {**base, "name": "x", "provider": "AWS", "bucket_or_container": "b", "region": "r"}),
+            ("PUT", f"/api/v1/spatial/{OTHER}/tier3-config", {**base, "endpoint_url": "https://evil.example/llm"}),
+            ("PUT", f"/api/v1/voice/{OTHER}/config", {**base, "enabled": True}),
+            ("PATCH", "/api/v1/organization/settings", {**base, "wifi_polling_enabled": True}),
+            ("POST", f"/api/v1/sla/{OTHER}/roster", {**base, "person_name": "me", "role_title": "t"}),
+            ("POST", f"/api/v1/gatepasses/{OTHER}", {**base, "visitor_label": "me"}),
+        ):
+            with self.subTest(path=path):
+                res = self.call(method, path, self.owner, body)
+                self.assertEqual((res.status_code, res.headers.get("x-access-reason")), (403, "institution-closed"), res.text[:200])
+
     def test_only_the_institutions_own_admin_decides(self) -> None:
         body = {"who": "OWNER", "hours": 1, "can_change": False}
         others = (self.student, self.login("FACILITY_MANAGER", OTHER), self.login("CENTRAL_ADMIN", HOME), self.login("PLATFORM_ADMIN", OTHER), self.team)

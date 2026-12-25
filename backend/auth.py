@@ -184,7 +184,10 @@ class AuthManager:
         self.admin_emails = {e.strip().lower() for e in raw_admins.split(",") if e.strip()}
         self.master_owner_email = os.getenv("MASTER_OWNER_EMAIL", "").strip().lower()
         # Optional hook: email -> {"tenant_id", "role"} for people an organisation has invited.
+        # Set by backend.people: who was invited, who was removed, and what to do when someone joins.
         self.invitation_lookup: Optional[Callable[[str], Optional[Dict[str, str]]]] = None
+        self.removed_lookup: Callable[[str, str], bool] = lambda tenant_id, email: False
+        self.member_joined: Callable[[Dict[str, Any]], None] = lambda user: None
         # When True, only the owner, ADMIN_EMAILS, invited people and approved domains can sign up.
         self.invite_only = False
         self.allowed_domains = self._parse_allowed_domains(os.getenv("ALLOWED_EMAIL_DOMAINS", ""))
@@ -432,6 +435,8 @@ class AuthManager:
                 raise AuthError("This account has not been invited yet. Ask your organisation's admin to add your email.")
             else:
                 role, tenant_id = "STANDARD_USER", default_tenant
+            if not is_master and self.removed_lookup(tenant_id, email):
+                raise AuthError("Your access to this organisation was removed. Ask its admin to invite you again.")
             show_role_publicly = True
 
         user_record = {
@@ -446,6 +451,7 @@ class AuthManager:
             "show_role_publicly": show_role_publicly,
         }
         self.persistence.upsert_user(user_record)
+        self.member_joined(user_record)
         return user_record
 
     def issue_session_token(self, user: Dict[str, Any], ttl_seconds: int = 86400 * 7) -> str:
@@ -498,15 +504,9 @@ class AuthManager:
         if jti and hasattr(self.persistence, "is_token_revoked") and self.persistence.is_token_revoked(jti):
             raise AuthError("Refresh token has been revoked.")
         email = str(claims.get("email", "")).strip().lower()
-        user = self.persistence.get_user(email) or {
-            "sub": claims.get("sub", email),
-            "email": email,
-            "name": email.split("@")[0],
-            "picture": "",
-            "tenant_id": claims.get("tenant_id", "horizon-univ"),
-            "role": claims.get("role", "STANDARD_USER"),
-            "provider": "google_oidc",
-        }
+        user = self.persistence.get_user(email)
+        if not user:
+            raise AuthError("This account no longer has access. Please sign in again.")
         if jti and hasattr(self.persistence, "revoke_token"):
             self.persistence.revoke_token(jti, int(claims.get("exp", int(time.time()) + 3600)), reason="rotated")
         new_access = self.issue_session_token(user)
@@ -543,6 +543,8 @@ class AuthManager:
             claims["show_role_publicly"] = bool(db_user.get("show_role_publicly", True))
         elif is_master:
             claims["role"] = "MASTER_OWNER"
+        else:
+            return None  # the account was removed after this sign-in
         return claims
 
     def is_role_switch_enabled(self, email: str) -> bool:

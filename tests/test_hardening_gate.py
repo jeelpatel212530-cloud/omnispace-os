@@ -264,15 +264,15 @@ class TestStep1AuthRBACAndRLSIsolation(unittest.TestCase):
         orig_require = main_mod.auth_manager.require_auth
         try:
             main_mod.auth_manager.require_auth = True
-            tenant_a_jwt = main_mod.auth_manager.issue_session_token(
-                {
-                    "sub": "admin-horizon",
-                    "email": "admin@horizon.edu",
-                    "name": "Horizon Admin",
-                    "tenant_id": "horizon-univ",
-                    "role": "CENTRAL_ADMIN",
-                }
-            )
+            tenant_a_admin = {
+                "sub": "admin-horizon",
+                "email": "admin@horizon.edu",
+                "name": "Horizon Admin",
+                "tenant_id": "horizon-univ",
+                "role": "CENTRAL_ADMIN",
+            }
+            main_mod.persistence.upsert_user({**tenant_a_admin, "last_login_at": "2026-01-01T00:00:00+00:00"})
+            tenant_a_jwt = main_mod.auth_manager.issue_session_token(tenant_a_admin)
             auth_headers = {"Authorization": f"Bearer {tenant_a_jwt}"}
 
             for path in (

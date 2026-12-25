@@ -25,6 +25,7 @@ from backend.deps import (
     sla_engine,
     spatial_ai_engine,
     storage_engine,
+    people,
     store,
     tenant_vault,
     triage_engine,
@@ -37,6 +38,7 @@ from backend.deps import (
     _authorize,
     _current_session,
     _handle_err,
+    _require_role,
     _resolve_actor,
     _session_email,
 )
@@ -855,7 +857,9 @@ def get_org_workspace(
 ) -> Dict[str, Any]:
     try:
         resolved_tenant, resolved_role = _resolve_actor(request, tenant_id, role)
-        return governance_engine.get_org_workspace(resolved_role, resolved_tenant, target_tenant_id)
+        workspace = governance_engine.get_org_workspace(resolved_role, resolved_tenant, target_tenant_id)
+        workspace["members"] = people.with_joined(target_tenant_id, workspace["members"])
+        return workspace
     except Exception as exc:
         _handle_err(exc)
 
@@ -887,10 +891,15 @@ def add_org_member(target_tenant_id: str, req: OrgMemberCreateReq, request: Requ
 def update_org_member(target_tenant_id: str, member_id: str, req: OrgMemberUpdateReq, request: Request) -> Dict[str, Any]:
     try:
         resolved_tenant, resolved_role = _resolve_actor(request, req.tenant_id, req.role)
-        return governance_engine.update_org_member(
+        before = dict(governance_engine.member_by_id(target_tenant_id, member_id)) if resolved_tenant == target_tenant_id else {}
+        if before.get("role") == "CENTRAL_ADMIN" and req.member_role not in (None, "CENTRAL_ADMIN"):
+            people.check_an_admin_remains(target_tenant_id, before["email"])
+        member = governance_engine.update_org_member(
             resolved_role, resolved_tenant, target_tenant_id, member_id,
             role=req.member_role, permissions=req.permissions, department=req.department,
         )
+        people.role_changed(target_tenant_id, member["email"], member["role"])
+        return member
     except Exception as exc:
         _handle_err(exc)
 
@@ -905,7 +914,13 @@ def remove_org_member(
 ) -> Dict[str, Any]:
     try:
         resolved_tenant, resolved_role = _resolve_actor(request, tenant_id, role)
-        return governance_engine.remove_org_member(resolved_role, resolved_tenant, target_tenant_id, member_id)
+        if resolved_tenant == target_tenant_id:
+            before = governance_engine.member_by_id(target_tenant_id, member_id)
+            if before["role"] == "CENTRAL_ADMIN":
+                people.check_an_admin_remains(target_tenant_id, before["email"])
+        result = governance_engine.remove_org_member(resolved_role, resolved_tenant, target_tenant_id, member_id)
+        people.removed(target_tenant_id, result["email"])
+        return result
     except Exception as exc:
         _handle_err(exc)
 
@@ -1146,6 +1161,8 @@ def get_tenant_vault_status(
 ) -> Dict[str, Any]:
     try:
         resolved_tenant, resolved_role = _resolve_actor(request, tenant_id, role)
+        if resolved_tenant == target_tenant_id and resolved_role not in PLATFORM_ROLES:
+            _require_role(resolved_role, OPS_ROLES)
         return tenant_vault.get_vault_status(resolved_role, resolved_tenant, target_tenant_id)
     except Exception as exc:
         _handle_err(exc)
@@ -1200,6 +1217,8 @@ def list_org_storage_connections(
 ) -> Dict[str, Any]:
     try:
         resolved_tenant, resolved_role = _resolve_actor(request, tenant_id, role)
+        if resolved_tenant == target_tenant_id and resolved_role not in PLATFORM_ROLES:
+            _require_role(resolved_role, OPS_ROLES)
         return storage_engine.list_storage_connections(
             resolved_role, resolved_tenant, target_tenant_id
         )

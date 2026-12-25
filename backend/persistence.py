@@ -1624,6 +1624,22 @@ class PersistenceManager:
         self.upsert_user(user)
         return user
 
+    def delete_user(self, email: str) -> None:
+        """End a person's access. Their sessions stop working at their next request."""
+        norm = email.strip().lower()
+        if self.backend == "neon_postgresql" and self.pg_pool is not None:
+            try:
+                with self.pg_pool.connection() as conn:
+                    with conn.cursor() as cur:
+                        cur.execute("DELETE FROM omnispace_users WHERE email = %s;", (norm,))
+                    conn.commit()
+                return
+            except Exception as exc:
+                self._handle_pg_failure("user removal", exc)
+        with self._sqlite_write_lock, self._sqlite_connect() as conn:
+            conn.execute("DELETE FROM omnispace_users WHERE email = ?;", (norm,))
+            conn.commit()
+
     def update_user_visibility(self, email: str, show_role_publicly: bool) -> Optional[Dict[str, Any]]:
         user = self.get_user(email)
         if not user:

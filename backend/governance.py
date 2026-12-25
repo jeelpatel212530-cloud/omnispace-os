@@ -738,6 +738,7 @@ class GovernanceEngine:
         for role_key, default_meta in DEFAULT_ROLE_BADGES.items():
             if role_key not in badges:
                 badges[role_key] = copy.deepcopy(default_meta)
+        gov.setdefault("org_removed", {})
         # Ensure every registered organization has an isolated workspace entry
         for tid, org in self.store.organizations.items():
             if tid not in gov["org_workspaces"]:
@@ -1317,6 +1318,48 @@ class GovernanceEngine:
                     return {"tenant_id": tenant_id, "role": m["role"]}
         return None
 
+    def members(self, tenant_id: str) -> List[Dict[str, Any]]:
+        return self._ensure_state()["org_members"].get(tenant_id, [])
+
+    def member_by_id(self, tenant_id: str, member_id: str) -> Dict[str, Any]:
+        member = next((m for m in self.members(tenant_id) if m["member_id"] == member_id), None)
+        if not member:
+            raise TenantIsolationError(f"Member '{member_id}' not found in organisation '{tenant_id}'.")
+        return member
+
+    def was_removed(self, tenant_id: str, email: str) -> bool:
+        """True for someone an admin took off the list, until they are invited again."""
+        return email.strip().lower() in self._ensure_state()["org_removed"].get(tenant_id, [])
+
+    def record_member(self, tenant_id: str, email: str, name: str, role: str) -> None:
+        """Put someone who signed in on the member list, or update the role shown there."""
+        email = email.strip().lower()
+        member = next((m for m in self.members(tenant_id) if m["email"].lower() == email), None)
+        if member is None:
+            self._ensure_state()["org_members"].setdefault(tenant_id, []).append(self._new_member(tenant_id, name, email, role))
+            self._log_org_private_event(tenant_id, "MEMBER_JOINED", f"{name} joined as {ORG_MEMBER_ROLES[role]}.")
+            self.store.needs_save = True
+        elif member["role"] != role:
+            member["role"] = role
+            member["permissions"] = list(ORG_MEMBER_DEFAULT_PERMISSIONS[role])
+            self.store.needs_save = True
+
+    @staticmethod
+    def _new_member(
+        tenant_id: str, name: str, email: str, role: str, department: str = "General", permissions: Optional[List[str]] = None
+    ) -> Dict[str, Any]:
+        return {
+            "member_id": f"mem-{str(uuid.uuid4())[:6]}",
+            "tenant_id": tenant_id,
+            "display_name": name,
+            "email": email,
+            "role": role,
+            "department": department.strip() or "General",
+            "permissions": list(permissions or ORG_MEMBER_DEFAULT_PERMISSIONS[role]),
+            "status": "ACTIVE",
+            "created_at": iso_now(),
+        }
+
     def invite_first_admin(self, tenant_id: str, email: str) -> Dict[str, Any]:
         """Give a newly created organisation its first admin, who gets that role on first sign-in."""
         clean_email = str(email or "").strip().lower()
@@ -1395,19 +1438,11 @@ class GovernanceEngine:
         if any(m["email"].lower() == clean_email for m in members):
             raise ValueError(f"Member with email '{clean_email}' already exists in this organisation.")
 
-        perms = list(custom_permissions) if custom_permissions else list(ORG_MEMBER_DEFAULT_PERMISSIONS[norm_role])
-        member = {
-            "member_id": f"mem-{str(uuid.uuid4())[:6]}",
-            "tenant_id": target_tenant_id,
-            "display_name": clean_name,
-            "email": clean_email,
-            "role": norm_role,
-            "department": department.strip() or "General",
-            "permissions": perms,
-            "status": "ACTIVE",
-            "created_at": iso_now(),
-        }
+        member = self._new_member(target_tenant_id, clean_name, clean_email, norm_role, department, custom_permissions)
         members.append(member)
+        removed = gov["org_removed"].get(target_tenant_id, [])
+        if clean_email in removed:
+            removed.remove(clean_email)
         # Strictly private org log — ZERO notification to Master Owner!
         self._log_org_private_event(
             target_tenant_id,
@@ -1474,12 +1509,13 @@ class GovernanceEngine:
         if idx is None:
             raise TenantIsolationError(f"Member '{member_id}' not found in organisation '{target_tenant_id}'.")
         removed = members.pop(idx)
+        gov["org_removed"].setdefault(target_tenant_id, []).append(removed["email"].lower())
         self._log_org_private_event(
             target_tenant_id,
             "MEMBER_REMOVED",
             f"Removed {removed['display_name']} from organisation workspace.",
         )
-        return {"removed": True, "member_id": member_id, "display_name": removed["display_name"]}
+        return {"removed": True, "member_id": member_id, "display_name": removed["display_name"], "email": removed["email"]}
 
     # ------------------------------------------------------------------
     # 5. Special Role Badges & Master-Only Logo Customization

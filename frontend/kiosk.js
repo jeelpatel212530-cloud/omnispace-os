@@ -172,12 +172,12 @@
       list.textContent = "No pending offline actions. All room operations are synced.";
       return;
     }
-    list.innerHTML = q
-      .map(
-        (item) =>
-          `<div style="padding:6px 0;border-bottom:1px solid #1e293b"><strong>${item.action_type}</strong> — <code>${item.idempotency_key}</code> <span class="muted">(${item.client_timestamp})</span></div>`
-      )
-      .join("");
+    list.replaceChildren(...q.map((item) => {
+      const row = document.createElement("div");
+      row.style.cssText = "padding:6px 0;border-bottom:1px solid #1e293b";
+      row.textContent = `${item.action_type} (${item.client_timestamp})`;
+      return row;
+    }));
   }
 
   function renderStatus(data) {

@@ -54,6 +54,7 @@ from backend.gpu_adapter import SpatialGPUAdapter
 from backend.licensing import Ed25519LicenseVerifier
 from backend.logging_utils import get_json_logger
 from backend.org_workspace import OrgWorkspaceEngine
+from backend.people import People
 from backend.persistence import DatabaseUnavailableError, PersistenceManager
 from backend.platform_access import PLATFORM_ROLES, InstitutionClosedError, PlatformAccess
 from backend.pre_stage6_upgrades import (
@@ -140,7 +141,7 @@ qr_plaque_renderer = QRPlaqueRenderer(store, rbac)
 wifi_snmp_collector = WiFiSNMPCollector(store, rbac)
 governance_engine = GovernanceEngine(store)
 governance_engine.access_status = lambda tenant_id, role: platform_access.status_for(tenant_id, role)["status"]
-auth_manager.invitation_lookup = governance_engine.find_invitation
+people = People(governance_engine, auth_manager, persistence)
 auth_manager.invite_only = settings.require_auth
 tenant_vault = TenantVaultEngine(store)
 storage_engine = StorageAndOrgProvisioningEngine(store, tenant_vault, persistence=persistence)
@@ -278,9 +279,16 @@ PLATFORM_PATHS = (
     "/api/v1/ops/",
 )
 
-# Changes only the institution's own admin can make, whatever the platform team was allowed:
-# its people and roles, its encryption keys, and its sign-ins.
-INSTITUTION_ONLY_CHANGES = ("/api/v1/governance/org/", "/api/v1/vault/", "/api/auth/users/", "/api/v1/auth/users/")
+# What the platform team can change once an institution allows changes: rooms, campus models,
+# timetable and repairs. Everything else stays with the institution's own admin, above all its
+# people, roles and keys, and anything that would keep working (door tablets, guest passes) or
+# keep sending data out (notifications, storage, AI servers) after access is taken back.
+PLATFORM_MAY_CHANGE = (
+    "/api/v1/scheduler/", "/api/v1/connectors/calendar/ics-import", "/api/v1/etl/", "/api/v1/grid-builder/",
+    "/api/v1/hierarchy/", "/api/v1/buildings/", "/api/v1/campus/", "/api/v1/spatial/", "/api/v1/work-orders",
+    "/api/v1/assets/", "/api/v1/analytics/", "/api/v1/copilot/chat", "/api/v1/telemetry/evaluate-ghosts",
+)
+PLATFORM_MAY_NOT_CHANGE = "/tier3-config"  # the address of the institution's AI server
 
 
 def platform_gate(
@@ -302,8 +310,8 @@ def platform_gate(
         return role  # role switch: trying another role in a demo institution
     permission = platform_access.active(tenant_id, platform_role)
     if permission:
-        if not is_read and path.startswith(INSTITUTION_ONLY_CHANGES):
-            raise InstitutionClosedError("Only this institution's own admin can change its people, roles or keys.")
+        if not is_read and (not path.startswith(PLATFORM_MAY_CHANGE) or path.endswith(PLATFORM_MAY_NOT_CHANGE)):
+            raise InstitutionClosedError("Only this institution's own admin can change this.")
         if not is_read and not permission["can_change"]:
             raise InstitutionClosedError("This institution allowed you to look, not to change anything.")
         if record:
@@ -401,9 +409,14 @@ def _authorize(
     if actor_tenant != tenant_id:
         raise PermissionDeniedError("You do not have access to this organisation.")
     role = platform_gate(request, session, tenant_id, role)
-    if allowed_roles is not None and role not in allowed_roles:
-        raise PermissionDeniedError(f"Role '{role}' is not allowed to do this.")
+    if allowed_roles is not None:
+        _require_role(role, allowed_roles)
     return actor_tenant, role
+
+
+def _require_role(role: str, allowed_roles: Iterable[str]) -> None:
+    if role not in allowed_roles:
+        raise PermissionDeniedError("You don't have permission to do this. Ask your organisation's admin.")
 
 
 def _authorize_device(request: Optional[Request], tenant_id: str, allowed_roles: Iterable[str]) -> Tuple[str, str]:

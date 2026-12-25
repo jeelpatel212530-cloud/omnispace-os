@@ -345,6 +345,8 @@ class OrgWorkspaceEngine:
             actor_role, actor_tenant_id, target_tenant_id,
             action="update_task", required_scope="workspace_write",
         )
+        if actor_role.upper() not in ("CENTRAL_ADMIN", "FACILITY_MANAGER", "INSTRUCTOR"):
+            raise PermissionDeniedError("Only staff can change tasks.")
         ws = self._load_ws(target_tenant_id)
         task = next((t for t in ws["tasks"] if t["task_id"] == task_id), None)
         if not task:

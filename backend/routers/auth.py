@@ -16,6 +16,7 @@ from backend.deps import (
     OPS_ROLES,
     PLATFORM_ROLES,
     auth_manager,
+    people,
     persistence,
     platform_access,
     platform_gate,
@@ -307,7 +308,10 @@ def auth_update_user_role(email: str, req: UserRoleUpdateReq, request: Request) 
             store._assert_tenant(req.tenant_id)
         for tenant_id in filter(None, (target and target["tenant_id"], req.tenant_id)):
             platform_gate(request, session, tenant_id, role)
+        if target and target["role"] == "CENTRAL_ADMIN" and (req.role != "CENTRAL_ADMIN" or req.tenant_id not in (None, target["tenant_id"])):
+            people.check_an_admin_remains(target["tenant_id"], email)
         updated = auth_manager.update_user_role(email, req.role, req.tenant_id)
+        people.account_changed(updated)
         return {"user": updated}
     except Exception as exc:
         _handle_err(exc)

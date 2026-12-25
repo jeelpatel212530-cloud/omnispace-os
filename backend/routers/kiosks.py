@@ -33,6 +33,7 @@ from backend.deps import (
     _current_session,
     _handle_err,
     _kiosk_device,
+    _require_role,
     _resolve_actor,
 )
 
@@ -227,6 +228,7 @@ def create_tenant_gatepass(
 ) -> Dict[str, Any]:
     try:
         resolved_tenant, resolved_role = _resolve_actor(request, req.tenant_id, req.role)
+        _require_role(resolved_role, STAFF_ROLES)
         if resolved_tenant != target_tenant_id:
             raise TenantIsolationError("Cross-tenant gatepass creation denied.")
         gp = gatepass_engine.create_gatepass(
@@ -401,6 +403,7 @@ def ack_sla_work_order(
 ) -> Dict[str, Any]:
     try:
         resolved_tenant, resolved_role = _resolve_actor(request, tenant_id, role)
+        _require_role(resolved_role, OPS_ROLES)
         if resolved_tenant != target_tenant_id:
             raise TenantIsolationError("Cross-tenant work order acknowledgement denied.")
         return sla_engine.acknowledge_work_order(target_tenant_id, resolved_role, ticket_id, actor_name)

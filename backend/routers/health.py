@@ -10,7 +10,8 @@ from pydantic import BaseModel
 
 from backend.core import PermissionDeniedError, TenantIsolationError
 from backend.deps import (
-    ORG_ADMIN_ROLES,
+    OPS_ROLES,
+    PLATFORM_ROLES,
     CORS_ALLOWED_ORIGINS,
     auth_manager,
     background_scheduler,
@@ -26,6 +27,7 @@ from backend.deps import (
     store,
     _handle_err,
     _current_session,
+    _require_role,
     _resolve_actor,
 )
 from backend.voice_assistant import VoiceRecognitionEngine
@@ -135,19 +137,19 @@ def health(request: Request) -> Dict[str, Any]:
     }
 
 
-def _require_admin_session(request: Optional[Request]) -> None:
-    """Platform-wide settings are visible to organisation and platform admins only."""
+def _require_platform_session(request: Optional[Request]) -> None:
+    """The server and its whole database are the platform team's business, not one organisation's."""
     session = _current_session(request) if request is not None else None
     if session is None and not auth_manager.require_auth:
         return
-    if session is None or session.get("role") not in ORG_ADMIN_ROLES:
-        raise PermissionDeniedError("Administrator access is required.")
+    if session is None or session.get("role") not in PLATFORM_ROLES:
+        raise PermissionDeniedError("Only the platform team can open this.")
 
 
 @router.get("/api/v1/persistence/status")
 def persistence_status(request: Request = None) -> Dict[str, Any]:  # type: ignore[assignment]
     try:
-        _require_admin_session(request)
+        _require_platform_session(request)
         return persistence.status()
     except Exception as exc:
         _handle_err(exc)
@@ -159,6 +161,8 @@ def persistence_reset(request: Request, role: str = Query("STANDARD_USER")) -> D
     actual_role = session["role"] if session else (None if auth_manager.require_auth else role)
     if actual_role != "MASTER_OWNER":
         raise HTTPException(status_code=403, detail="Only the platform owner can reset the data.")
+    if any(u["role"] not in PLATFORM_ROLES for u in persistence.list_users()):
+        raise HTTPException(status_code=409, detail="Real people have joined, so the data can no longer be reset here.")
     persistence.reset_store(store)
     return {"status": "reset_complete", "persistence": persistence.status()}
 
@@ -166,7 +170,7 @@ def persistence_reset(request: Request, role: str = Query("STANDARD_USER")) -> D
 @router.get("/api/v1/ops/security-status")
 def get_ops_security_status(request: Request = None) -> Dict[str, Any]:  # type: ignore[assignment]
     try:
-        _require_admin_session(request)
+        _require_platform_session(request)
     except Exception as exc:
         _handle_err(exc)
     return {
@@ -196,6 +200,7 @@ def get_ops_security_status(request: Request = None) -> Dict[str, Any]:  # type:
 @router.post("/api/v1/ops/db-snapshot")
 def create_ops_db_snapshot(req: DBSnapshotReq, request: Request) -> Dict[str, Any]:
     try:
+        _require_platform_session(request)
         _, resolved_role = _resolve_actor(request, "horizon-univ", req.role)
         return db_backup_verifier.create_snapshot(role=resolved_role, label=req.label)
     except Exception as exc:
@@ -205,6 +210,7 @@ def create_ops_db_snapshot(req: DBSnapshotReq, request: Request) -> Dict[str, An
 @router.post("/api/v1/ops/db-verify-restore")
 def verify_ops_db_restore(req: DBVerifyRestoreReq, request: Request) -> Dict[str, Any]:
     try:
+        _require_platform_session(request)
         _, resolved_role = _resolve_actor(request, "horizon-univ", req.role)
         return db_backup_verifier.verify_restore(role=resolved_role, snapshot_id=req.snapshot_id)
     except Exception as exc:
@@ -214,6 +220,7 @@ def verify_ops_db_restore(req: DBVerifyRestoreReq, request: Request) -> Dict[str
 @router.get("/api/v1/ops/db-snapshots")
 def list_ops_db_snapshots(request: Request, role: str = Query("CENTRAL_ADMIN")) -> Dict[str, Any]:
     try:
+        _require_platform_session(request)
         _, resolved_role = _resolve_actor(request, "horizon-univ", role)
         return db_backup_verifier.list_snapshots(role=resolved_role)
     except Exception as exc:
@@ -228,9 +235,10 @@ def get_tenant_notification_config(
     role: str = Query("CENTRAL_ADMIN"),
 ) -> Dict[str, Any]:
     try:
-        resolved_tenant, _ = _resolve_actor(request, tenant_id, role)
+        resolved_tenant, resolved_role = _resolve_actor(request, tenant_id, role)
         if resolved_tenant != target_tenant_id:
             raise TenantIsolationError("Cross-tenant notification config read denied.")
+        _require_role(resolved_role, OPS_ROLES)
         return notification_dispatcher.get_config(target_tenant_id, mask_secrets=True)
     except Exception as exc:
         _handle_err(exc)
@@ -290,9 +298,10 @@ def get_tenant_notification_log(
     limit: int = Query(30, ge=1, le=120),
 ) -> Dict[str, Any]:
     try:
-        resolved_tenant, _ = _resolve_actor(request, tenant_id, role)
+        resolved_tenant, resolved_role = _resolve_actor(request, tenant_id, role)
         if resolved_tenant != target_tenant_id:
             raise TenantIsolationError("Cross-tenant notification log read denied.")
+        _require_role(resolved_role, OPS_ROLES)
         return notification_dispatcher.list_log(target_tenant_id, limit=limit)
     except Exception as exc:
         _handle_err(exc)
