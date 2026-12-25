@@ -190,3 +190,49 @@ class TestWhereARoomIs(BuildingCase):
     def test_a_known_entrance_is_named(self) -> None:
         self.edit("building", "arts", entrance_landmark="Clock tower")
         self.assertEqual(self.directions("A101")["step_by_step"], "A101 is in Arts Block, Floor 1. Entrance: Clock tower.")
+
+
+def overlap(a: dict, b: dict) -> bool:
+    """Whether two boxes, given by their middle and size, share floor space."""
+    return (abs(a["x"] - b["x"]) < (a["w"] + b["w"]) / 2 - 0.01) and (abs(a["z"] - b["z"]) < (a["d"] + b["d"]) / 2 - 0.01)
+
+
+class TestModel(BuildingCase):
+    def scene(self) -> list:
+        res = self.call("GET", f"/api/v1/spatial/{COLLEGE}/scene-3d", self.student)
+        self.assertEqual(res.status_code, 200, res.text)
+        return res.json()["buildings_3d"]
+
+    def test_rooms_added_one_by_one_never_overlap(self) -> None:
+        for n in range(24):
+            self.assertEqual(self.unit(f"R{n}", floor_number=1 + n % 2, wing="SOUTH" if n % 3 else "NORTH").status_code, 200)
+        for building in self.scene():
+            for floor in building["floors_architecture"]:
+                rooms, slab = floor["rooms"], floor["slab_box"]
+                for i, room in enumerate(rooms):
+                    box = room["box"]
+                    self.assertGreaterEqual(box["w"], 1.5, room["code"])
+                    self.assertLessEqual(abs(box["x"] - slab["x"]) + box["w"] / 2, slab["w"] / 2 + 0.01, room["code"])
+                    self.assertFalse(overlap(box, floor["corridor_box"]), room["code"])
+                    for other in rooms[i + 1:]:
+                        self.assertFalse(overlap(box, other["box"]), f"{room['code']} and {other['code']}")
+        self.assertEqual(sum(len(b["rooms"]) for b in self.scene()), 24 + 5)
+
+    def test_buildings_stand_apart(self) -> None:
+        for n in range(20):
+            self.unit(f"R{n}")
+        for n in range(5):
+            self.added(f"Tower {n}")
+        places = [{**b["origin"], **b["footprint"]} for b in self.scene()]
+        for i, place in enumerate(places):
+            for other in places[i + 1:]:
+                self.assertFalse(overlap(place, other))
+
+    def test_only_what_exists_is_shown(self) -> None:
+        self.added("Library", floors_count=2)
+        for building in self.scene():
+            self.assertEqual((building["structural_risers"], building["washrooms_count"]), ([], 0))
+            for floor in building["floors_architecture"]:
+                self.assertEqual((floor["washrooms"], floor["vertical_core"], floor["utilities_and_storages"]), ([], [], []))
+        library = next(b for b in self.scene() if b["name"] == "Library")
+        self.assertEqual((library["rooms"], library["floor_count"]), ([], 2))

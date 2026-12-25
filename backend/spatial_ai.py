@@ -36,10 +36,12 @@ from backend.core import (
     PermissionDeniedError,
     TenantIsolationError,
     check_capacity,
+    corridor_rows,
     iso_now,
     parse_iso,
     utc_now,
 )
+from backend.platform_access import SAMPLE_ORGS
 from backend.stage6_hardening import _assert_safe_outbound_url
 from backend.tenant_vault import TenantVaultEngine
 
@@ -227,6 +229,10 @@ def _scrub_training_pii(text: str) -> str:
     cleaned = re.sub(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", "[EMAIL]", text)
     cleaned = re.sub(r"\b(?:\+?\d[\d\s-]{8,14}\d)\b", "[PHONE]", cleaned)
     return cleaned
+
+
+def _boxes_overlap(a: Dict[str, float], b: Dict[str, float]) -> bool:
+    return abs(a["x"] - b["x"]) < (a["w"] + b["w"]) / 2 - 0.01 and abs(a["z"] - b["z"]) < (a["d"] + b["d"]) / 2 - 0.01
 
 
 class SpatialAIEngine:
@@ -817,15 +823,21 @@ class SpatialAIEngine:
         floors = self.store.list_by_tenant(self.store.floors, tenant_id)
         spaces = self.store.get_enriched_spaces(tenant_id)
         areas = [copy.deepcopy(a) for a in self.store.campus_areas.values() if a["tenant_id"] == tenant_id]
+        # The demo institutions show a furnished building. A real one shows only what its people entered.
+        is_sample = tenant_id in SAMPLE_ORGS
 
         bldg_scenes = []
         all_floor_numbers: set[int] = set()
         floor_height = 4.2
-        bldg_w = 18.0
         bldg_d = 12.6
         corridor_d = 2.2
-        core_w = 3.0
-        wc_w = 3.6
+        core_w, wc_w = (3.0, 3.6) if is_sample else (0.0, 0.0)
+        # All buildings are as wide as the longest row of rooms needs.
+        by_floor: Dict[str, List[Dict[str, Any]]] = {}
+        for s in spaces:
+            by_floor.setdefault(s["floor_id"], []).append(s)
+        longest_row = max((len(row) for rooms in by_floor.values() for row in corridor_rows(rooms)), default=0)
+        bldg_w = max(18.0, longest_row * 2.6 + core_w + wc_w + 0.8)
         usable_w = bldg_w - core_w - wc_w - 0.8
 
         for idx, b in enumerate(buildings):
@@ -841,7 +853,7 @@ class SpatialAIEngine:
                 bx = float(explicit_origin["x"])
                 bz = float(explicit_origin["z"])
             else:
-                bx = float(-14 + (idx % 2) * 28)
+                bx = (idx % 2 - 0.5) * (bldg_w + 10.0)
                 bz = float(-11 + (idx // 2) * 20)
 
             rooms_3d: List[Dict[str, Any]] = []
@@ -885,7 +897,7 @@ class SpatialAIEngine:
                             "furniture_type": _infer_furniture_type(sp["type"], vertical_id),
                             "is_template_room": False,
                         })
-                else:
+                elif is_sample:
                     presets = v_arch["floor_room_presets"]
                     for p_idx, preset in enumerate(presets):
                         ucat = _infer_unit_category(preset["type"])
@@ -923,32 +935,7 @@ class SpatialAIEngine:
                 )
                 half_h_2d = canvas_h_2d / 2.0
 
-                north_rooms: List[Dict[str, Any]] = []
-                south_rooms: List[Dict[str, Any]] = []
-                for rspec in floor_room_specs:
-                    pref = rspec.get("wing_preference")
-                    rc = rspec.get("rect")
-                    has_rc = isinstance(rc, dict) and "x" in rc and "y" in rc
-                    if pref == "NORTH":
-                        north_rooms.append(rspec)
-                    elif pref == "SOUTH":
-                        south_rooms.append(rspec)
-                    elif has_rc:
-                        cy_2d = float(rc["y"]) + float(rc.get("h", 140)) / 2.0
-                        if cy_2d < half_h_2d:
-                            north_rooms.append(rspec)
-                        else:
-                            south_rooms.append(rspec)
-                    elif len(north_rooms) <= len(south_rooms):
-                        north_rooms.append(rspec)
-                    else:
-                        south_rooms.append(rspec)
-
-                # Preserve blueprint left-to-right ordering within each wing when 2D rect coordinates exist
-                if any(isinstance(r.get("rect"), dict) and "x" in r["rect"] for r in north_rooms):
-                    north_rooms.sort(key=lambda r: (float((r.get("rect") or {}).get("x", 0)), r["code"]))
-                if any(isinstance(r.get("rect"), dict) and "x" in r["rect"] for r in south_rooms):
-                    south_rooms.sort(key=lambda r: (float((r.get("rect") or {}).get("x", 0)), r["code"]))
+                north_rooms, south_rooms = corridor_rows(floor_room_specs)
 
                 wing_start_x = bx - (bldg_w / 2.0) + core_w + 0.4
                 wing_depth = (bldg_d - corridor_d - 1.0) / 2.0
@@ -960,6 +947,7 @@ class SpatialAIEngine:
                 south_z_max = bz + (bldg_d / 2.0) - 0.25
 
                 floor_rooms_3d: List[Dict[str, Any]] = []
+                in_a_row: List[Dict[str, float]] = []  # where each room goes when the plan does not work out
                 for wing_name, wing_list, wz, door_side, z_band_min, z_band_max in (
                     ("NORTH", north_rooms, north_z, "SOUTH", north_z_min, north_z_max),
                     ("SOUTH", south_rooms, south_z, "NORTH", south_z_min, south_z_max),
@@ -969,8 +957,13 @@ class SpatialAIEngine:
                     for w_idx, rspec in enumerate(wing_list):
                         rx = wing_start_x + slot_w * (w_idx + 0.5)
                         cdims = rspec.get("custom_dimensions") or {}
-                        rw = min(slot_w - 0.25, float(cdims["w"])) if cdims.get("w") else max(2.0, slot_w - 0.35)
+                        rw = min(slot_w - 0.35, float(cdims["w"])) if cdims.get("w") else slot_w - 0.35
                         rd = min(wing_depth, float(cdims["d"])) if cdims.get("d") else wing_depth
+                        row_box = {
+                            "x": round(rx, 2), "y": round(y_base + 0.3, 2), "z": round(wz, 2),
+                            "w": round(rw, 2), "h": 3.1, "d": round(rd, 2),
+                        }
+                        in_a_row.append(row_box)
                         bp_box = rspec.get("blueprint_box_3d")
                         rc = rspec.get("rect")
                         if isinstance(bp_box, dict) and "x" in bp_box and "z" in bp_box:
@@ -1019,14 +1012,7 @@ class SpatialAIEngine:
                                 "d": round(rd_2d, 2),
                             }
                         else:
-                            computed_box = {
-                                "x": round(rx, 2),
-                                "y": round(y_base + 0.3, 2),
-                                "z": round(wz, 2),
-                                "w": round(rw, 2),
-                                "h": 3.1,
-                                "d": round(rd, 2),
-                            }
+                            computed_box = row_box
                         room_obj = {
                             "space_id": rspec["space_id"],
                             "code": rspec["code"],
@@ -1049,7 +1035,13 @@ class SpatialAIEngine:
                         floor_rooms_3d.append(room_obj)
                         rooms_3d.append(room_obj)
 
-                # Dedicated Washroom Plumbing Core (East End of every floor for all building types)
+                boxes = [r["box"] for r in floor_rooms_3d]
+                if any(_boxes_overlap(box, other) for i, box in enumerate(boxes) for other in boxes[i + 1:]):
+                    for room_obj, rspec, row_box in zip(floor_rooms_3d, [*north_rooms, *south_rooms], in_a_row, strict=True):
+                        if not rspec["blueprint_box_3d"]:  # a box somebody drew stays where they drew it
+                            room_obj["box"] = row_box
+
+                # Dedicated Washroom Plumbing Core (East End of every floor of a demo building)
                 wc_x = bx + (bldg_w / 2.0) - (wc_w / 2.0) - 0.2
                 wc_spec = v_arch["washroom_spec"]
                 washrooms = [
@@ -1218,9 +1210,9 @@ class SpatialAIEngine:
                         "d": corridor_d,
                     },
                     "rooms": floor_rooms_3d,
-                    "washrooms": washrooms,
-                    "vertical_core": vertical_core,
-                    "utilities_and_storages": utilities_and_storages,
+                    "washrooms": washrooms if is_sample else [],
+                    "vertical_core": vertical_core if is_sample else [],
+                    "utilities_and_storages": utilities_and_storages if is_sample else [],
                 })
 
             west_core_x = round(bx - (bldg_w / 2.0) + (core_w / 2.0) + 0.2, 2)
@@ -1245,10 +1237,10 @@ class SpatialAIEngine:
                     {"id": "plumbing-main", "code": "PLUMB-STACK", "label": "Plumbing & Drain Stack", "x": east_wc_x, "z": bz, "color": "#06B6D4"},
                     {"id": "mep-elec", "code": "MEP-RISER", "label": "HV/LV Electrical & UPS Riser", "x": west_core_x, "z": round(bz - 0.55, 2), "color": "#A855F7"},
                     {"id": "elv-pit", "code": "ELV-PIT", "label": "Elevator Pit & Core Shaft", "x": west_core_x, "z": round(bz - 3.6, 2), "color": "#94A3B8"},
-                ],
+                ] if is_sample else [],
                 "floor_count": max(1, len(b_floors)),
                 "floor_numbers": sorted({fa["floor_number"] for fa in floors_architecture}),
-                "washrooms_count": total_washrooms,
+                "washrooms_count": total_washrooms if is_sample else 0,
                 "rooms": rooms_3d,
                 "floors_architecture": floors_architecture,
             })
@@ -1263,6 +1255,7 @@ class SpatialAIEngine:
             )
             for bs in bldg_scenes
         ]
+        behind_buildings = max([23.0, *(bz1 + 5.0 for *_, bz1 in bldg_bounds)])
         repositioned_idx = 0
         for a in areas:
             c = a.get("coords_3d") or {}
@@ -1276,7 +1269,7 @@ class SpatialAIEngine:
                 a["coords_3d"] = {
                     "x": float(-16 + (repositioned_idx % 3) * 16),
                     "y": float(c.get("y", 0)),
-                    "z": float(23 + (repositioned_idx // 3) * 12),
+                    "z": behind_buildings + (repositioned_idx // 3) * 12,
                     "w": min(aw, 20.0),
                     "d": min(ad, 9.5),
                     "h": float(c.get("h", 3.0)),
