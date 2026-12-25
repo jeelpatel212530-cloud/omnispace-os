@@ -46,6 +46,13 @@ jobs:
     name: Python Tests, Restore Drill, Hardening Gate & JS Syntax
     runs-on: ubuntu-latest
     needs: static-and-security-gates
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: ci
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 2s --health-timeout 5s --health-retries 15
 
     steps:
       - name: Checkout repository
@@ -67,6 +74,11 @@ jobs:
 
       - name: Run full pytest suite (including Pre-Pilot Hardening Gate)
         run: PYTHONPATH=. pytest -q --tb=short
+
+      - name: Run it again on PostgreSQL, with real server processes
+        run: |
+          PGPASSWORD=ci psql -h localhost -U postgres -c "CREATE ROLE tester LOGIN CREATEDB PASSWORD 'ci'"
+          TEST_DATABASE_URL=postgresql://tester:ci@localhost:5432/postgres PYTHONPATH=. pytest -q --tb=short -s
 
       - name: Verify that a backup can be restored
         run: python scripts/verify_restore_drill.py

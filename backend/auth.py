@@ -2,7 +2,7 @@
 OmniSpace Hardened Authentication, RBAC, Scoped Kiosk Tokens & Persistent Role-Switch (Step 1).
 
 - Fail-closed default: REQUIRE_AUTH defaults to "true" (outside explicit dev/test mode).
-- Persists role-switch state in Redis / PostgreSQL / SQLite (never volatile process memory).
+- Persists role-switch state in PostgreSQL / SQLite (never volatile process memory).
 - Issues, verifies (constant-time), and revokes Kiosk Device Tokens bound to an explicit
   tenant_id and space_id / zone_id scope.
 - Implements constant-time X-Connector-Key verification (hmac.compare_digest).
@@ -133,7 +133,7 @@ class AuthError(Exception):
 class _PersistentRoleSwitchProxy:
     """
     Backwards-compatible proxy for `_role_switch_enabled` that delegates all reads/writes
-    to durable persistence (Redis / PostgreSQL / SQLite) rather than process memory.
+    to durable persistence (PostgreSQL / SQLite) rather than process memory.
     """
 
     def __init__(self, persistence: Any) -> None:
@@ -192,7 +192,7 @@ class AuthManager:
         self.invite_only = False
         self.allowed_domains = self._parse_allowed_domains(os.getenv("ALLOWED_EMAIL_DOMAINS", ""))
         self._oidc_cache: Optional[Dict[str, str]] = None
-        # Step 1: Durable role-switch state (Redis / Postgres / SQLite)
+        # Step 1: Durable role-switch state (Postgres / SQLite)
         self._role_switch_enabled = _PersistentRoleSwitchProxy(persistence)
 
     @staticmethod
@@ -678,6 +678,6 @@ class AuthManager:
             "issuer": self.oidc_issuer,
             "redirect_uri": self.resolve_redirect_uri(request_base_url) if request_base_url else self.redirect_uri,
             "require_auth": self.require_auth,
-            "role_switch_storage": "redis" if getattr(self.persistence, "_redis_client", None) else self.persistence.backend,
+            "role_switch_storage": self.persistence.backend,
             "admin_emails_configured": len(self.admin_emails),
         }

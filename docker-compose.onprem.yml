@@ -4,7 +4,8 @@
 # - Non-root container users, read_only: true root filesystems, tmpfs for scratch writes
 # - cap_drop: [ALL] + security_opt: [no-new-privileges:true]
 # - Pinned image digests, checked against the registry in CI (zero `:latest` tags)
-# - Postgres, Redis, Scheduler, and GPU isolated on `omnispace_internal` (`internal: true`, zero host ports)
+# - Postgres, Scheduler, and GPU isolated on `omnispace_internal` (`internal: true`, zero host ports)
+# - The app signs in to Postgres with an ordinary role, made by `postgres-setup`, so row-level security applies to it
 # - Dedicated single-replica `omnispace-scheduler` container (app workers run with ENABLE_EMBEDDED_SCHEDULER=false)
 
 services:
@@ -23,23 +24,24 @@ services:
       - /var/run/postgresql
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-omnispace}
-      POSTGRES_USER: ${POSTGRES_USER:-omnispace_app}
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.onprem}
     volumes:
       - omnispace_pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-omnispace_app} -d ${POSTGRES_DB:-omnispace}"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-omnispace}"]
       interval: 10s
       timeout: 5s
       retries: 5
     networks:
       - omnispace_internal
 
-  redis:
-    image: redis:7.4.12-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
-    container_name: omnispace-redis
-    restart: unless-stopped
-    user: "999:999"
+  # Makes the app's own database role, then ends. Runs before the app at every start.
+  postgres-setup:
+    image: timescale/timescaledb:2.17.2-pg16@sha256:4e459e217f00cbb09920c34d245501e63427e6767a495de57ce76823ff280f12
+    container_name: omnispace-postgres-setup
+    restart: "no"
+    user: "70:70"
     read_only: true
     cap_drop:
       - ALL
@@ -47,12 +49,19 @@ services:
       - no-new-privileges:true
     tmpfs:
       - /tmp
-    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru"]
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 10s
-      timeout: 3s
-      retries: 5
+    depends_on:
+      postgres:
+        condition: service_healthy
+    entrypoint: ["sh", "/create_app_role.sh"]
+    environment:
+      PGHOST: postgres
+      PGDATABASE: ${POSTGRES_DB:-omnispace}
+      PGUSER: ${POSTGRES_USER:-postgres}
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      APP_DB_USER: ${OMNISPACE_DB_USER:-omnispace_app}
+      APP_DB_PASSWORD: ${OMNISPACE_DB_PASSWORD:?Set OMNISPACE_DB_PASSWORD in .env.onprem (letters and digits)}
+    volumes:
+      - ./deploy/onprem/create_app_role.sh:/create_app_role.sh:ro
     networks:
       - omnispace_internal
 
@@ -71,29 +80,27 @@ services:
     tmpfs:
       - /tmp
     depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
+      postgres-setup:
+        condition: service_completed_successfully
     environment:
       DEPLOY_MODE: onprem
       DEPLOYMENT_MODE: ON_PREM
-      AUTO_INIT_SQL: "true"
-      # Until storage moves to database rows, jobs must run inside the app or it never sees their results.
-      ENABLE_EMBEDDED_SCHEDULER: "true"
+      ENABLE_EMBEDDED_SCHEDULER: "false"  # background jobs run in omnispace-scheduler only
       TRUSTED_PROXY_HOPS: "1"
       MASTER_OWNER_EMAIL: ${MASTER_OWNER_EMAIL:-}
       ALLOWED_EMAIL_DOMAINS: ${ALLOWED_EMAIL_DOMAINS:-}
-      WEB_CONCURRENCY: ${WEB_CONCURRENCY:-1}
+      # Every worker keeps a copy of the data in memory: allow 500 MB each for a campus of 1,500 rooms.
+      WEB_CONCURRENCY: ${WEB_CONCURRENCY:-2}
       PORT: "8000"
-      DATABASE_URL: postgresql://${POSTGRES_USER:-omnispace_app}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-omnispace}
-      REDIS_URL: redis://redis:6379/0
+      DATABASE_URL: postgresql://${OMNISPACE_DB_USER:-omnispace_app}:${OMNISPACE_DB_PASSWORD}@postgres:5432/${POSTGRES_DB:-omnispace}
       DB_POOL_MIN_SIZE: ${DB_POOL_MIN_SIZE:-2}
       DB_POOL_MAX_SIZE: ${DB_POOL_MAX_SIZE:-16}
       DB_POOL_TIMEOUT_SECONDS: ${DB_POOL_TIMEOUT_SECONDS:-10}
       REQUIRE_AUTH: "true"
       JWT_SECRET: ${JWT_SECRET:?Set a 64-char JWT_SECRET in .env.onprem}
       CONNECTOR_API_KEY: ${CONNECTOR_API_KEY:?Set CONNECTOR_API_KEY in .env.onprem}
+      DATA_ENCRYPTION_SECRET: ${DATA_ENCRYPTION_SECRET:?Set a 64-char DATA_ENCRYPTION_SECRET in .env.onprem}
+      BACKUP_KEY: ${BACKUP_KEY:?Set a 64-char BACKUP_KEY in .env.onprem}
       OMNISPACE_LICENSE_PUBLIC_KEY_PATH: /app/deploy/keys/omnispace_license_pub.pem
       OMNISPACE_LICENSE_TOKEN: ${OMNISPACE_LICENSE_TOKEN:-}
       ADMIN_EMAILS: ${ADMIN_EMAILS:-admin@campus.local}
@@ -135,21 +142,24 @@ services:
     deploy:
       replicas: 1
     depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
+      postgres-setup:
+        condition: service_completed_successfully
     command: ["sh", "-c", "uvicorn backend.main:app --host 127.0.0.1 --port 8009 --workers 1"]
     environment:
       DEPLOY_MODE: onprem
       DEPLOYMENT_MODE: ON_PREM
       ENABLE_EMBEDDED_SCHEDULER: "true"
-      DATABASE_URL: postgresql://${POSTGRES_USER:-omnispace_app}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-omnispace}
-      REDIS_URL: redis://redis:6379/0
+      DATABASE_URL: postgresql://${OMNISPACE_DB_USER:-omnispace_app}:${OMNISPACE_DB_PASSWORD}@postgres:5432/${POSTGRES_DB:-omnispace}
       REQUIRE_AUTH: "true"
       JWT_SECRET: ${JWT_SECRET:?Set a 64-char JWT_SECRET in .env.onprem}
       CONNECTOR_API_KEY: ${CONNECTOR_API_KEY:?Set CONNECTOR_API_KEY in .env.onprem}
+      DATA_ENCRYPTION_SECRET: ${DATA_ENCRYPTION_SECRET:?Set a 64-char DATA_ENCRYPTION_SECRET in .env.onprem}
+      BACKUP_KEY: ${BACKUP_KEY:?Set a 64-char BACKUP_KEY in .env.onprem}
       OMNISPACE_LICENSE_PUBLIC_KEY_PATH: /app/deploy/keys/omnispace_license_pub.pem
+      BACKUP_DIR: /backups
+    volumes:
+      # A folder of this computer that user 10001 may write to. Copy it to another computer regularly.
+      - ${BACKUP_HOST_DIR:-./backups}:/backups
     networks:
       - omnispace_internal
 

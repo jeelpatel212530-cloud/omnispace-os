@@ -26,5 +26,5 @@ USER 10001:10001
 
 EXPOSE 8000
 
-# Each worker keeps its own copy of the data, so run one until storage moves to database rows.
+# Every worker keeps a copy of the data in memory, so one is the default: raise WEB_CONCURRENCY to what the machine holds.
 CMD ["sh", "-c", "uvicorn backend.main:app --host 0.0.0.0 --port ${PORT:-8000} --workers ${WEB_CONCURRENCY:-1}"]

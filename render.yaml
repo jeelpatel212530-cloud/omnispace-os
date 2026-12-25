@@ -11,11 +11,7 @@ services:
         value: SAAS
       - key: REQUIRE_AUTH
         value: "true"
-      - key: AUTO_INIT_SQL
-        value: "true"
       - key: DATABASE_URL
-        sync: false
-      - key: REDIS_URL
         sync: false
       - key: GEMINI_API_KEY
         sync: false
@@ -32,6 +28,12 @@ services:
       - key: JWT_SECRET
         sync: false
       - key: CONNECTOR_API_KEY
+        sync: false
+      # Protects each institution's encryption keys. Set it once; see README before changing it.
+      - key: DATA_ENCRYPTION_SECRET
+        sync: false
+      # Encrypts backup files. Keep a copy outside Render.
+      - key: BACKUP_KEY
         sync: false
       - key: OMNISPACE_LICENSE_PUBLIC_KEY_PATH
         value: /app/deploy/keys/omnispace_license_pub.pem

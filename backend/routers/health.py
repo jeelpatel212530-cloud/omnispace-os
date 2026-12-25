@@ -90,6 +90,8 @@ def health_ready(response: Response = None) -> Dict[str, Any]:  # type: ignore[a
     problems = persistence.problems() + tenant_vault.problems()
     if not settings.backup_key:
         problems.append("No backups are made: BACKUP_KEY is not set. See README, Backups.")
+    if str(sched_status["jobs"]["daily_db_snapshot"]["last_status"]).startswith("error"):
+        problems.append("The last daily backup failed. It is tried again every 15 minutes. See README, Backups.")
     if response is not None and not ready:
         response.status_code = 503
     return {
