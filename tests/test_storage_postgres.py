@@ -232,6 +232,27 @@ def test_a_live_screen_on_one_worker_hears_of_a_change_on_another(site) -> None:
     print(f"\nlive update on another worker: after {time.time() - began:.2f} s")
 
 
+def test_many_institutions_changing_at_once_do_not_block_each_other(url) -> None:
+    """More at once than there are connections: changes and reads must still get theirs."""
+    db = PersistenceManager(database_url=url, pool_min_size=1, pool_max_size=4, pool_timeout=5)
+    store = OmniSpaceStore()
+    db.save_store(store)
+
+    def work(n: int) -> None:
+        if n % 3 == 0:
+            db.refresh(store)
+            db.get_user("nobody@example.com")
+            return
+        with db.change(store, f"institution-{n % 20}"):
+            store.campuses[f"camp-{n}"] = {"campus_id": f"camp-{n}", "tenant_id": f"institution-{n % 20}"}
+            time.sleep(0.01)
+
+    at_once(120, work)
+    after = OmniSpaceStore()
+    db.load_store(after)
+    assert sum(key.startswith("camp-") and key[5:].isdigit() for key in after.campuses) == 80
+
+
 # ------------------------------------------------------------------
 # Campus size
 # ------------------------------------------------------------------

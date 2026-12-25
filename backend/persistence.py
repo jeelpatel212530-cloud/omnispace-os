@@ -46,7 +46,7 @@ KIOSK_COLUMNS = ("token_id", "tenant_id", "space_id", "zone_id", "token_hash", "
 
 RELOAD_AFTER_SECONDS = 24 * 3600  # a copy not refreshed for this long is read again from the start
 KEEP_DELETED_DAYS = 7  # longer than RELOAD_AFTER_SECONDS, so every copy hears of a deletion
-KEEP_REPLAYS_DAYS = 30  # how long a door tablet may send the same tap again
+KEEP_REPLAYS_DAYS = 30  # how long a door tablet may send the same tap again and get the same answer
 
 
 class ChangedMeanwhile(RuntimeError):
@@ -99,8 +99,14 @@ class Work:
                 if not turn.acquire(timeout=LOCK_WAIT_SECONDS):
                     raise DatabaseUnavailableError("Other changes are still being saved. Please try again in a moment.")
                 self._turns.append(turn)
-            with plain_errors():
-                self.session = self.persistence.database.open(change=True)
+            if not self.persistence.room.acquire(timeout=LOCK_WAIT_SECONDS):
+                raise DatabaseUnavailableError("Other changes are still being saved. Please try again in a moment.")
+            try:
+                with plain_errors():
+                    self.session = self.persistence.database.open(change=True)
+            except BaseException:
+                self.persistence.room.release()
+                raise
         with plain_errors():
             for tenant in institutions:
                 self.session.lock(tenant)
@@ -157,8 +163,11 @@ class Work:
         session, self.session = self.session, None
         try:
             if session is not None:
-                with plain_errors():
-                    self.persistence.database.close(session, commit)
+                try:
+                    with plain_errors():
+                        self.persistence.database.close(session, commit)
+                finally:
+                    self.persistence.room.release()
         finally:
             self.held = set()
             while self._turns:
@@ -190,6 +199,8 @@ class PersistenceManager:
         self._copies: "WeakKeyDictionary[Any, _Copy]" = WeakKeyDictionary()
         self._all_turns: Dict[str, threading.Lock] = defaultdict(threading.Lock)
         self._guard = threading.Lock()
+        # A change keeps its connection until it is saved. Half of them stay free for everything else.
+        self.room = threading.BoundedSemaphore(max(1, int(pool_max_size) // 2))
         self.later = ThreadPoolExecutor(max_workers=4, thread_name_prefix="after-saving")
 
     # ------------------------------------------------------------------
@@ -209,19 +220,20 @@ class PersistenceManager:
         """Bring the shared data up to date with what any worker has saved."""
         asked = time.monotonic()
         copy = self._copy_of(store)
-        with copy.lock:
+        # The connection first, then the lock: whoever holds the lock must never have to wait for a connection.
+        with contextlib.nullcontext(session) if session else transaction(self.database) as db, copy.lock:
             if session is None and copy.began > asked:
                 return  # another refresh began after we asked, and has already finished
             began = time.monotonic()
-            events = self._read_changes(store, copy, session)
+            events = self._read_changes(store, copy, db)
             copy.began = began
         for event in events:
             store.tell_listeners(event)
 
-    def _read_changes(self, store: Any, copy: _Copy, session: Optional[Session]) -> List[Dict[str, Any]]:
+    def _read_changes(self, store: Any, copy: _Copy, db: Session) -> List[Dict[str, Any]]:
         rows: Dict[str, List[Any]] = defaultdict(list)
         entries: Dict[str, List[Any]] = defaultdict(list)
-        with contextlib.nullcontext(session) if session else transaction(self.database) as db, plain_errors():
+        with plain_errors():
             versions = {tenant: (seq, epoch) for tenant, seq, epoch in db.execute("SELECT tenant_id, seq, epoch FROM omnispace_versions")}
             if not versions:
                 return []  # nothing was ever saved: keep the sample data the store was made with
@@ -417,8 +429,9 @@ class PersistenceManager:
                     (tenant, (now - timedelta(days=KEEP_DELETED_DAYS)).isoformat()),
                 )
             with self.change(store, tenant):
-                taps = store.kiosk_sync_ids.get(tenant, {})
-                for key in [key for key, tap in taps.items() if tap["synced_at"] < replays_before]:
+                # The same answers, kept a second time by the kiosk engine. One day in memory is enough.
+                taps, a_day_ago = store.kiosk_sync_ids.get(tenant, {}), (now - timedelta(days=1)).isoformat()
+                for key in [key for key, tap in taps.items() if tap["synced_at"] < a_day_ago]:
                     del taps[key]
         return {"institutions": len(tenants), "log_entries_removed": removed}
 

@@ -8,6 +8,7 @@ auth/error dependencies for all bounded APIRouter modules.
 
 from __future__ import annotations
 
+import gc
 import hashlib
 from functools import partial
 from pathlib import Path
@@ -168,6 +169,10 @@ voice_engine = VoiceRecognitionEngine(
 
 _starting.finish()
 current_work.reset(_this_start)
+# The data just loaded stays for as long as the process runs. Without this, Python's garbage collector
+# walks through all of it again and again, which at campus size costs a third of the time of a change.
+gc.collect()
+gc.freeze()
 
 CORS_ALLOWED_ORIGINS = build_cors_origins()
 
