@@ -183,14 +183,6 @@ class OrgMemberUpdateReq(BaseModel):
     department: Optional[str] = None
 
 
-class AppointServiceProviderReq(BaseModel):
-    tenant_id: str
-    role: str = "CENTRAL_ADMIN"
-    provider_id: str
-    granted_permissions: List[str]
-    appointed_by: str = "Organisation Admin"
-
-
 class BadgeLogoUpdateReq(BaseModel):
     role: str = "MASTER_OWNER"
     logo_url: str
@@ -283,18 +275,6 @@ class CMEKConfigReq(BaseModel):
     kms_provider: str = "AWS_KMS"
     kms_key_uri: str
     passphrase: Optional[str] = None
-    emergency_access_enabled: Optional[bool] = None
-
-
-class EmergencyGrantReq(BaseModel):
-    tenant_id: str
-    role: str = "CENTRAL_ADMIN"
-    grantee_role: str = "MASTER_ADMIN"
-    grantee_id: str = ""
-    reason: str
-    scopes: List[str] = ["workspace_read"]
-    ttl_minutes: int = 30
-    approved_by: str = "Organisation Admin"
 
 
 class StorageConnectionCreateReq(BaseModel):
@@ -825,7 +805,7 @@ def remove_platform_admin(admin_id: str, request: Request, role: str = Query("MA
 def get_admin_self_privacy(admin_id: str, request: Request, role: str = Query("PLATFORM_ADMIN")) -> Dict[str, Any]:
     try:
         _, resolved_role = _resolve_actor(request, "horizon-univ", role)
-        return governance_engine.get_admin_self_profile(resolved_role, admin_id)
+        return governance_engine.get_admin_self_profile(resolved_role, admin_id, _session_email(request))
     except Exception as exc:
         _handle_err(exc)
 
@@ -841,6 +821,7 @@ def update_admin_privacy(admin_id: str, req: PlatformAdminPrivacyReq, request: R
             email=req.email,
             phone=req.phone,
             residential_address=req.residential_address,
+            actor_email=_session_email(request),
         )
     except Exception as exc:
         _handle_err(exc)
@@ -871,11 +852,10 @@ def get_org_workspace(
     request: Request,
     tenant_id: str = Query("horizon-univ"),
     role: str = Query("CENTRAL_ADMIN"),
-    provider_id: Optional[str] = Query(None),
 ) -> Dict[str, Any]:
     try:
         resolved_tenant, resolved_role = _resolve_actor(request, tenant_id, role)
-        return governance_engine.get_org_workspace(resolved_role, resolved_tenant, target_tenant_id, provider_id)
+        return governance_engine.get_org_workspace(resolved_role, resolved_tenant, target_tenant_id)
     except Exception as exc:
         _handle_err(exc)
 
@@ -926,32 +906,6 @@ def remove_org_member(
     try:
         resolved_tenant, resolved_role = _resolve_actor(request, tenant_id, role)
         return governance_engine.remove_org_member(resolved_role, resolved_tenant, target_tenant_id, member_id)
-    except Exception as exc:
-        _handle_err(exc)
-
-
-@router.post("/api/v1/governance/org/{target_tenant_id}/service-provider")
-def appoint_service_provider(target_tenant_id: str, req: AppointServiceProviderReq, request: Request) -> Dict[str, Any]:
-    try:
-        resolved_tenant, resolved_role = _resolve_actor(request, req.tenant_id, req.role)
-        return governance_engine.appoint_service_provider(
-            resolved_role, resolved_tenant, target_tenant_id,
-            req.provider_id, req.granted_permissions, req.appointed_by,
-        )
-    except Exception as exc:
-        _handle_err(exc)
-
-
-@router.delete("/api/v1/governance/org/{target_tenant_id}/service-provider")
-def revoke_service_provider(
-    target_tenant_id: str,
-    request: Request,
-    tenant_id: str = Query("horizon-univ"),
-    role: str = Query("CENTRAL_ADMIN"),
-) -> Dict[str, Any]:
-    try:
-        resolved_tenant, resolved_role = _resolve_actor(request, tenant_id, role)
-        return governance_engine.revoke_service_provider(resolved_role, resolved_tenant, target_tenant_id)
     except Exception as exc:
         _handle_err(exc)
 
@@ -1203,7 +1157,7 @@ def configure_tenant_cmek(target_tenant_id: str, req: CMEKConfigReq, request: Re
         resolved_tenant, resolved_role = _resolve_actor(request, req.tenant_id, req.role)
         return tenant_vault.configure_cmek(
             resolved_role, resolved_tenant, target_tenant_id,
-            req.kms_provider, req.kms_key_uri, req.passphrase, req.emergency_access_enabled,
+            req.kms_provider, req.kms_key_uri, req.passphrase,
         )
     except Exception as exc:
         _handle_err(exc)
@@ -1219,33 +1173,6 @@ def rotate_tenant_cmek_key(
     try:
         resolved_tenant, resolved_role = _resolve_actor(request, tenant_id, role)
         return tenant_vault.rotate_tenant_key(resolved_role, resolved_tenant, target_tenant_id)
-    except Exception as exc:
-        _handle_err(exc)
-
-
-@router.post("/api/v1/vault/{target_tenant_id}/emergency-grants")
-def issue_tenant_emergency_grant(target_tenant_id: str, req: EmergencyGrantReq, request: Request) -> Dict[str, Any]:
-    try:
-        resolved_tenant, resolved_role = _resolve_actor(request, req.tenant_id, req.role)
-        return tenant_vault.issue_emergency_grant(
-            resolved_role, resolved_tenant, target_tenant_id,
-            req.grantee_role, req.reason, req.scopes, req.ttl_minutes, req.approved_by, req.grantee_id,
-        )
-    except Exception as exc:
-        _handle_err(exc)
-
-
-@router.delete("/api/v1/vault/{target_tenant_id}/emergency-grants/{grant_id}")
-def revoke_tenant_emergency_grant(
-    target_tenant_id: str,
-    grant_id: str,
-    request: Request,
-    tenant_id: str = Query("horizon-univ"),
-    role: str = Query("CENTRAL_ADMIN"),
-) -> Dict[str, Any]:
-    try:
-        resolved_tenant, resolved_role = _resolve_actor(request, tenant_id, role)
-        return tenant_vault.revoke_emergency_grant(resolved_role, resolved_tenant, target_tenant_id, grant_id)
     except Exception as exc:
         _handle_err(exc)
 
@@ -1270,12 +1197,11 @@ def list_org_storage_connections(
     request: Request,
     tenant_id: str = Query("horizon-univ"),
     role: str = Query("CENTRAL_ADMIN"),
-    emergency_grant_id: Optional[str] = Query(None),
 ) -> Dict[str, Any]:
     try:
         resolved_tenant, resolved_role = _resolve_actor(request, tenant_id, role)
         return storage_engine.list_storage_connections(
-            resolved_role, resolved_tenant, target_tenant_id, emergency_grant_id=emergency_grant_id
+            resolved_role, resolved_tenant, target_tenant_id
         )
     except Exception as exc:
         _handle_err(exc)
@@ -1372,12 +1298,11 @@ def get_org_workspace_content(
     request: Request,
     tenant_id: str = Query("horizon-univ"),
     role: str = Query("CENTRAL_ADMIN"),
-    emergency_grant_id: Optional[str] = Query(None),
 ) -> Dict[str, Any]:
     try:
         resolved_tenant, resolved_role = _resolve_actor(request, tenant_id, role)
         return org_workspace_engine.get_workspace_bundle(
-            resolved_role, resolved_tenant, target_tenant_id, emergency_grant_id=emergency_grant_id
+            resolved_role, resolved_tenant, target_tenant_id
         )
     except Exception as exc:
         _handle_err(exc)
@@ -1461,12 +1386,11 @@ def get_tenant_org_profile(
     request: Request,
     tenant_id: str = Query("horizon-univ"),
     role: str = Query("CENTRAL_ADMIN"),
-    emergency_grant_id: Optional[str] = Query(None),
 ) -> Dict[str, Any]:
     try:
         resolved_tenant, resolved_role = _resolve_actor(request, tenant_id, role)
         return org_workspace_engine.get_org_profile(
-            resolved_role, resolved_tenant, target_tenant_id, emergency_grant_id=emergency_grant_id
+            resolved_role, resolved_tenant, target_tenant_id
         )
     except Exception as exc:
         _handle_err(exc)

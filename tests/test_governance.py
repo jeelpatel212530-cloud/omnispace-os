@@ -172,10 +172,6 @@ class TestMasterOwnerAndOrgGovernance(unittest.TestCase):
                 self.gov.get_org_workspace(role, "horizon-univ", "horizon-univ")
             with self.assertRaises(PermissionDeniedError):
                 self.gov.add_org_member(role, "horizon-univ", "horizon-univ", "Ghost", "g@horizon.edu", "INSTRUCTOR")
-            with self.assertRaises(PermissionDeniedError):
-                self.gov.appoint_service_provider(
-                    role, "horizon-univ", "horizon-univ", "sp-master-owner", ["technical_support"]
-                )
 
     def test_affiliated_platform_and_onprem_admins_have_own_org_access_only(self) -> None:
         before_platform_audit_len = len(self.gov.get_master_owner_dashboard("MASTER_OWNER")["platform_audit_log"])
@@ -244,65 +240,6 @@ class TestMasterOwnerAndOrgGovernance(unittest.TestCase):
         # Verify ZERO notifications/events appeared in Master Owner's platform_audit_log
         after_platform_audit_len = len(self.gov.get_master_owner_dashboard("MASTER_OWNER")["platform_audit_log"])
         self.assertEqual(before_platform_audit_len, after_platform_audit_len)
-
-    def test_voluntary_service_provider_appointment_scoping_and_revocation(self) -> None:
-        # Master Owner and Master Admin CANNOT self-appoint
-        for role in ("MASTER_OWNER", "MASTER_ADMIN"):
-            with self.assertRaises(PermissionDeniedError):
-                self.gov.appoint_service_provider(
-                    role, "horizon-univ", "horizon-univ", "sp-master-owner", ["technical_support"]
-                )
-
-        # Organisation Admin voluntarily appoints Master Owner with ONLY 'technical_support'
-        grant = self.gov.appoint_service_provider(
-            actor_role="CENTRAL_ADMIN",
-            actor_tenant_id="horizon-univ",
-            target_tenant_id="horizon-univ",
-            provider_id="sp-master-owner",
-            granted_permissions=["technical_support"],
-        )
-        self.assertEqual(grant["status"], "ACTIVE")
-
-        # Master Owner can perform granted 'technical_support' action
-        check_ok = self.gov.verify_service_provider_action(
-            "MASTER_OWNER", "horizon-univ", "horizon-univ", "technical_support", "sp-master-owner"
-        )
-        self.assertEqual(check_ok["access_mode"], "VOLUNTARY_SERVICE_PROVIDER")
-
-        # Master Owner is STILL blocked from ungranted 'view_org_members' permission
-        with self.assertRaises(PermissionDeniedError):
-            self.gov.verify_service_provider_action(
-                "MASTER_OWNER", "horizon-univ", "horizon-univ", "view_org_members", "sp-master-owner"
-            )
-
-        # Workspace projection for Master Owner redacts members since view_org_members was not granted
-        scoped_ws = self.gov.get_org_workspace("MASTER_OWNER", "horizon-univ", "horizon-univ", "sp-master-owner")
-        self.assertTrue(scoped_ws["members_redacted"])
-        self.assertEqual(scoped_ws["members"], [])
-
-        # Affiliated ON_PREM_ADMIN can also voluntarily appoint a MASTER_ADMIN team member (sp-team-infra)
-        team_grant = self.gov.appoint_service_provider(
-            actor_role="ON_PREM_ADMIN",
-            actor_tenant_id="apex-coaching",
-            target_tenant_id="apex-coaching",
-            provider_id="sp-team-infra",
-            granted_permissions=["deployment_config"],
-        )
-        self.assertEqual(team_grant["provider_id"], "sp-team-infra")
-        team_ws = self.gov.get_org_workspace("MASTER_ADMIN", "apex-coaching", "apex-coaching", "sp-team-infra")
-        self.assertEqual(team_ws["access_mode"], "VOLUNTARY_SERVICE_PROVIDER")
-        self.assertTrue(team_ws["members_redacted"])
-
-        # Revoke both -> Master Owner & Master Admin immediately blocked again
-        rev1 = self.gov.revoke_service_provider("CENTRAL_ADMIN", "horizon-univ", "horizon-univ")
-        self.assertTrue(rev1["revoked"])
-        with self.assertRaises(PermissionDeniedError):
-            self.gov.get_org_workspace("MASTER_OWNER", "horizon-univ", "horizon-univ", "sp-master-owner")
-
-        rev2 = self.gov.revoke_service_provider("ON_PREM_ADMIN", "apex-coaching", "apex-coaching")
-        self.assertTrue(rev2["revoked"])
-        with self.assertRaises(PermissionDeniedError):
-            self.gov.get_org_workspace("MASTER_ADMIN", "apex-coaching", "apex-coaching", "sp-team-infra")
 
     def test_role_badges_shadow_wolf_and_master_only_logo_customization(self) -> None:
         badges = self.gov.get_role_badges()["badges"]
@@ -431,11 +368,7 @@ class TestMasterOwnerAndOrgGovernance(unittest.TestCase):
         self.assertEqual(before_platform_audit_len, after_platform_audit_len)
 
     def test_custom_roles_security_master_owner_blocked_and_no_escalation(self) -> None:
-        # Even if org voluntarily appoints Master Owner as Service Provider, Master Owner & Master Admin
-        # MUST remain strictly blocked from inspecting, creating, editing, or assigning org custom roles.
-        self.gov.appoint_service_provider(
-            "CENTRAL_ADMIN", "horizon-univ", "horizon-univ", "sp-master-owner", ["technical_support", "view_org_members"]
-        )
+        # Master Owner & Master Admin stay blocked from an org's custom roles.
         for role in ("MASTER_OWNER", "MASTER_ADMIN", "FACILITY_MANAGER", "INSTRUCTOR", "STANDARD_USER"):
             with self.assertRaises(PermissionDeniedError):
                 self.gov.get_org_custom_roles_dashboard(role, "horizon-univ", "horizon-univ")

@@ -224,15 +224,20 @@ class TestOmniSpaceAuth(unittest.TestCase):
             self.assertFalse(me_off["role_switch"]["enabled"])
 
             with self.assertRaises(HTTPException) as ctx_ws_off:
-                main_mod.get_org_workspace("horizon-univ", make_req(owner_tok), tenant_id="horizon-univ", role="CENTRAL_ADMIN", provider_id=None)
+                main_mod.get_org_workspace("horizon-univ", make_req(owner_tok), tenant_id="horizon-univ", role="CENTRAL_ADMIN")
             self.assertEqual(ctx_ws_off.exception.status_code, 403)
 
             # MASTER_OWNER toggles ON -> can test org workspace as CENTRAL_ADMIN (200)
             res_on = main_mod.auth_toggle_role_switch(main_mod.RoleSwitchToggleReq(enabled=True), make_req(owner_tok))
             self.assertTrue(res_on["role_switch"]["enabled"])
 
-            ws_on = main_mod.get_org_workspace("horizon-univ", make_req(owner_tok), tenant_id="horizon-univ", role="CENTRAL_ADMIN", provider_id=None)
+            ws_on = main_mod.get_org_workspace("apex-coaching", make_req(owner_tok), tenant_id="apex-coaching", role="CENTRAL_ADMIN")
             self.assertEqual(ws_on["access_mode"], "ORG_ADMIN")
+
+            # ... but only in a demo organisation. Real people have joined horizon-univ, so it stays closed.
+            with self.assertRaises(HTTPException) as ctx_real:
+                main_mod.get_org_workspace("horizon-univ", make_req(owner_tok), tenant_id="horizon-univ", role="CENTRAL_ADMIN")
+            self.assertEqual(ctx_real.exception.status_code, 403)
 
             # MASTER_ADMIN toggles ON -> can test org workspace as CENTRAL_ADMIN (200),
             # but requesting MASTER_OWNER is ALWAYS blocked with HTTP 403
@@ -240,7 +245,7 @@ class TestOmniSpaceAuth(unittest.TestCase):
             self.assertTrue(res_ma_on["role_switch"]["enabled"])
             self.assertFalse(res_ma_on["role_switch"]["can_assume_master_owner"])
 
-            ws_ma_on = main_mod.get_org_workspace("apex-coaching", make_req(ma_tok), tenant_id="apex-coaching", role="CENTRAL_ADMIN", provider_id=None)
+            ws_ma_on = main_mod.get_org_workspace("apex-coaching", make_req(ma_tok), tenant_id="apex-coaching", role="CENTRAL_ADMIN")
             self.assertEqual(ws_ma_on["access_mode"], "ORG_ADMIN")
 
             with self.assertRaises(HTTPException) as ctx_ma_esc:

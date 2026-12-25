@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
@@ -21,6 +21,7 @@ from backend.deps import (
     kiosk_engine,
     notification_dispatcher,
     persistence,
+    platform_access,
     realtime_broker,
     require_mutation_auth,
     sla_engine,
@@ -137,14 +138,18 @@ class KioskOfflineSyncReq(BaseModel):
 # ------------------------------------------------------------------
 # Tenant-Isolated Real-Time SSE Push Broker
 # ------------------------------------------------------------------
-def _authorize_stream(request: Request, tenant_id: str) -> Optional[str]:
-    """Members get every event of their organisation; a kiosk gets only its own room's events."""
-    if _current_session(request) is None:
+def _authorize_stream(request: Request, tenant_id: str) -> Tuple[Optional[str], Callable[[], bool]]:
+    """
+    Members get every event of their organisation; a kiosk gets only its own room's events.
+    Also returns a check the feed repeats, so it closes when an institution takes back access.
+    """
+    session = _current_session(request)
+    if session is None:
         device = _kiosk_device(request, tenant_id)
         if device:
-            return str(device["space_id"])
+            return str(device["space_id"]), lambda: True
     _authorize(request, tenant_id)
-    return None
+    return None, platform_access.may_stream(tenant_id, session["role"] if session else "")
 
 
 @router.get("/api/v1/stream/{target_tenant_id}")
@@ -155,7 +160,7 @@ async def sse_stream_tenant(
     max_events: Optional[int] = Query(None, ge=1, le=500),
 ) -> StreamingResponse:
     try:
-        only_space_id = _authorize_stream(request, target_tenant_id)
+        only_space_id, still_allowed = _authorize_stream(request, target_tenant_id)
         store._assert_tenant(target_tenant_id)
         last_event_id = request.headers.get("last-event-id") or request.query_params.get("last_event_id")
         return StreamingResponse(
@@ -165,6 +170,7 @@ async def sse_stream_tenant(
                 max_events=max_events,
                 last_event_id=last_event_id,
                 only_space_id=only_space_id,
+                still_allowed=still_allowed,
             ),
             media_type="text/event-stream",
             headers={
@@ -184,12 +190,13 @@ async def sse_stream(
     max_events: Optional[int] = Query(None, ge=1, le=500),
 ) -> StreamingResponse:
     try:
-        only_space_id = _authorize_stream(request, tenant_id)
+        only_space_id, still_allowed = _authorize_stream(request, tenant_id)
         store._assert_tenant(tenant_id)
         last_event_id = request.headers.get("last-event-id") or request.query_params.get("last_event_id")
         return StreamingResponse(
             realtime_broker.stream_tenant_events(
-                tenant_id, max_events=max_events, last_event_id=last_event_id, only_space_id=only_space_id
+                tenant_id, max_events=max_events, last_event_id=last_event_id,
+                only_space_id=only_space_id, still_allowed=still_allowed,
             ),
             media_type="text/event-stream",
             headers={

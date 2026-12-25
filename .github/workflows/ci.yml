@@ -89,13 +89,7 @@ jobs:
 
       - name: Frontend JavaScript syntax check
         run: |
-          node --check frontend/app.js
-          node --check frontend/e2e_modal.js
-          node --check frontend/workspace_spatial.js
-          node --check frontend/vertical_and_upgrades.js
-          node --check frontend/kiosk.js
-          node --check frontend/sw.js
-          node --check frontend/voice_assistant.js
+          for f in frontend/*.js; do node --check "$f"; done
           echo "All frontend JS files passed syntax check."
 
   container-build:

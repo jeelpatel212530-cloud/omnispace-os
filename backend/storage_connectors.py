@@ -326,13 +326,11 @@ class StorageAndOrgProvisioningEngine:
         actor_role: str,
         actor_tenant_id: str,
         target_tenant_id: str,
-        emergency_grant_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         self._ensure_initialized()
         self.vault.assert_tenant_content_access(
             actor_role, actor_tenant_id, target_tenant_id,
             action="list_storage_connections", required_scope="storage_read",
-            emergency_grant_id=emergency_grant_id,
         )
         conns = self.store.storage_connections.get(target_tenant_id, [])
         return {

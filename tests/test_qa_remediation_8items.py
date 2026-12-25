@@ -289,41 +289,9 @@ class TestQARemediation8Items(unittest.TestCase):
         self.assertEqual(avail_room["live_state"], "AVAILABLE")
 
     # ------------------------------------------------------------------
-    # 6. Access state: emergency grant revoke flips flag off; healthcare roles in GOV
+    # 6. Healthcare roles in GOV
     # ------------------------------------------------------------------
-    def test_06_emergency_flag_revocation_and_healthcare_gov_roles(self) -> None:
-        g = main_mod.issue_tenant_emergency_grant(
-            "horizon-univ",
-            main_mod.EmergencyGrantReq(
-                tenant_id="horizon-univ",
-                role="CENTRAL_ADMIN",
-                granted_to_email="breakglass@omnispace.local",
-                reason="QA revocation check",
-                ttl_minutes=30,
-                scope="READ_ONLY",
-            ),
-            _fake_request(),
-        )
-        grant_id = g["grant_id"]
-
-        st_active = main_mod.get_tenant_vault_status(
-            "horizon-univ", _fake_request(), tenant_id="horizon-univ", role="CENTRAL_ADMIN"
-        )
-        self.assertTrue(st_active["emergency_access_enabled"])
-        self.assertEqual(st_active["active_emergency_grants_count"], 1)
-
-        rev = main_mod.revoke_tenant_emergency_grant(
-            "horizon-univ", grant_id, _fake_request(), tenant_id="horizon-univ", role="CENTRAL_ADMIN"
-        )
-        self.assertFalse(rev["emergency_access_enabled"])
-        self.assertEqual(rev["active_emergency_grants_count"], 0)
-
-        st_after = main_mod.get_tenant_vault_status(
-            "horizon-univ", _fake_request(), tenant_id="horizon-univ", role="CENTRAL_ADMIN"
-        )
-        self.assertFalse(st_after["emergency_access_enabled"])
-        self.assertEqual(st_after["active_emergency_grants_count"], 0)
-
+    def test_06_healthcare_gov_roles(self) -> None:
         vp = main_mod.update_org_vertical_profile(
             "horizon-univ",
             main_mod.VerticalProfileUpdateReq(

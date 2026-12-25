@@ -45,6 +45,7 @@ from backend.deps import (
     notification_dispatcher,
     org_workspace_engine,
     persistence,
+    platform_access,
     phase6_engine,
     qr_plaque_renderer,
     rate_limiter,
@@ -135,6 +136,7 @@ __all__ = [
     "notification_dispatcher",
     "org_workspace_engine",
     "persistence",
+    "platform_access",
     "phase6_engine",
     "qr_plaque_renderer",
     "rate_limiter",
@@ -300,12 +302,14 @@ async def security_headers_and_rate_limit(request: Request, call_next):
 @app.middleware("http")
 async def auto_persist_mutations(request: Request, call_next):
     response = await call_next(request)
-    if request.method in ("POST", "PATCH", "PUT", "DELETE") and 200 <= response.status_code < 300:
+    changed = request.method in ("POST", "PATCH", "PUT", "DELETE") and 200 <= response.status_code < 300
+    if changed or store.needs_save:
         path = request.url.path
         # High-churn kiosk/telemetry routes write directly to normalized tables;
         # still keep primary_snapshot consistent under distributed lock for non-reset mutations.
         if not path.endswith("/persistence/reset"):
             try:
+                store.needs_save = False
                 persistence.save_store(store)
             except DatabaseUnavailableError as exc:
                 return JSONResponse(

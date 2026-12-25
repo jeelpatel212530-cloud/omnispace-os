@@ -35,36 +35,6 @@ class TestWave1Wave2Spatial(unittest.TestCase):
             with self.assertRaises(PermissionDeniedError):
                 self.spatial.get_campus_overview(role, "horizon-univ", "horizon-univ")
 
-    def test_break_glass_grant_and_instant_revocation(self):
-        grant = self.vault.issue_emergency_grant(
-            actor_role="CENTRAL_ADMIN",
-            actor_tenant_id="horizon-univ",
-            target_tenant_id="horizon-univ",
-            grantee_role="MASTER_OWNER",
-            reason="Incident debugging approved by Org Admin",
-            scopes=["workspace_read", "org_profile_read", "storage_read"],
-            ttl_minutes=30,
-        )
-        self.assertEqual(grant["status"], "ACTIVE")
-
-        ws = self.workspace.get_workspace_bundle(
-            "MASTER_OWNER", "horizon-univ", "horizon-univ", emergency_grant_id=grant["grant_id"]
-        )
-        self.assertEqual(ws["tenant_id"], "horizon-univ")
-
-        revoked = self.vault.revoke_emergency_grant(
-            actor_role="CENTRAL_ADMIN",
-            actor_tenant_id="horizon-univ",
-            target_tenant_id="horizon-univ",
-            grant_id=grant["grant_id"],
-        )
-        self.assertEqual(revoked["status"], "REVOKED")
-
-        with self.assertRaises(PermissionDeniedError):
-            self.workspace.get_workspace_bundle(
-                "MASTER_OWNER", "horizon-univ", "horizon-univ", emergency_grant_id=grant["grant_id"]
-            )
-
     def test_cmek_envelope_encryption_rotation_and_backup(self):
         cfg = self.vault.configure_cmek(
             actor_role="CENTRAL_ADMIN",

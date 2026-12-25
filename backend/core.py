@@ -238,7 +238,10 @@ class OmniSpaceStore:
         self.campus_areas: Dict[str, Dict[str, Any]] = {}
         self.spatial_training_pairs: List[Dict[str, Any]] = []
         self.spatial_opt_in: Dict[str, bool] = {}
-        self.emergency_access_grants: Dict[str, Dict[str, Any]] = {}
+        self.platform_access: Dict[str, Dict[str, Any]] = {}
+        self.platform_access_log: List[Dict[str, Any]] = []
+        # Set by code that changes data while answering a read, so the change is still saved.
+        self.needs_save = False
         self.security_audit_log: List[Dict[str, Any]] = []
         self.org_vertical_profiles: Dict[str, Dict[str, Any]] = {}
         self.gatepasses: Dict[str, Dict[str, Any]] = {}

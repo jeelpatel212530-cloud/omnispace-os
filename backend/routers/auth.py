@@ -4,22 +4,25 @@ from __future__ import annotations
 
 import secrets
 import urllib.parse
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel
 
-from backend.auth import REFRESH_COOKIE_NAME, SESSION_COOKIE_NAME, STATE_COOKIE_NAME
+from backend.auth import REFRESH_COOKIE_NAME, SESSION_COOKIE_NAME, STATE_COOKIE_NAME, AuthError
 from backend.core import PermissionDeniedError, TenantIsolationError
 from backend.deps import (
     OPS_ROLES,
     PLATFORM_ROLES,
     auth_manager,
     persistence,
+    platform_access,
+    platform_gate,
     rbac,
     require_mutation_auth,
     store,
+    _authorize,
     _current_session,
     _handle_err,
     _resolve_actor,
@@ -189,15 +192,10 @@ def auth_update_my_visibility(req: RoleVisibilityReq, request: Request) -> Dict[
 def auth_org_directory(request: Request, tenant_id: str = Query("horizon-univ")) -> Dict[str, Any]:
     try:
         session = _current_session(request)
-        can_cross_tenant = bool(
-            session
-            and (
-                session.get("role") in PLATFORM_ROLES
-                and auth_manager.is_role_switch_enabled(session.get("email", ""))
-            )
-        )
-        if session and not can_cross_tenant:
-            tenant_id = session.get("tenant_id", tenant_id)
+        if session and session["role"] not in PLATFORM_ROLES:
+            tenant_id = session["tenant_id"]
+        elif session:
+            _authorize(request, tenant_id)
         store._assert_tenant(tenant_id)
         return {
             "tenant_id": tenant_id,
@@ -281,7 +279,8 @@ def auth_list_users(request: Request) -> Dict[str, Any]:
     session = _current_session(request)
     role = (session or {}).get("role")
     if role in PLATFORM_ROLES:
-        return {"users": persistence.list_users()}
+        open_to_me = {t for t in store.organizations if platform_access.may_open(t, role)}
+        return {"users": [u for u in persistence.list_users() if u["role"] in PLATFORM_ROLES or u["tenant_id"] in open_to_me]}
     if role != "CENTRAL_ADMIN":
         raise HTTPException(status_code=403, detail="CENTRAL_ADMIN session required to view users.")
     return {"users": persistence.list_users(tenant_id=session["tenant_id"])}
@@ -306,8 +305,103 @@ def auth_update_user_role(email: str, req: UserRoleUpdateReq, request: Request) 
             raise PermissionDeniedError("Platform roles cannot be changed here.")
         if req.tenant_id:
             store._assert_tenant(req.tenant_id)
+        for tenant_id in filter(None, (target and target["tenant_id"], req.tenant_id)):
+            platform_gate(request, session, tenant_id, role)
         updated = auth_manager.update_user_role(email, req.role, req.tenant_id)
         return {"user": updated}
+    except Exception as exc:
+        _handle_err(exc)
+
+
+# ------------------------------------------------------------------
+# Platform team access: an institution opens its data to the platform owner or their team
+# ------------------------------------------------------------------
+class AccessAskReq(BaseModel):
+    role: str = "MASTER_OWNER"
+    reason: str
+    hours: int = 24
+    can_change: bool = False
+
+
+class AccessAllowReq(BaseModel):
+    """Every choice is spelled out by the admin, so nothing opens because a field was left out."""
+
+    role: str = "CENTRAL_ADMIN"
+    who: str
+    hours: int
+    can_change: bool
+    request_id: Optional[str] = None
+
+
+class AccessRefuseReq(BaseModel):
+    role: str = "CENTRAL_ADMIN"
+    request_id: str
+
+
+def _caller(request: Request, tenant_id: str, role: str) -> Tuple[str, str, str]:
+    """(institution, role, name) of the caller. Without login (local demo) the chosen role is taken as given."""
+    session = _current_session(request)
+    if session:
+        return session["tenant_id"], session["role"], session["email"]
+    if auth_manager.require_auth:
+        raise AuthError("Authentication required. Please sign in.")
+    return tenant_id, role, role
+
+
+def _institution_admin(request: Request, tenant_id: str, role: str) -> str:
+    """Only the institution's own admin decides; nobody appointed by the platform can."""
+    own_tenant, own_role, name = _caller(request, tenant_id, role)
+    if own_tenant != tenant_id or own_role != "CENTRAL_ADMIN":
+        raise PermissionDeniedError("Only this institution's own admin can decide who opens its data.")
+    return name
+
+
+@router.get("/api/v1/platform-access/{target_tenant_id}")
+def get_platform_access(target_tenant_id: str, request: Request, role: str = Query("CENTRAL_ADMIN")) -> Dict[str, Any]:
+    try:
+        _, own_role, _ = _caller(request, target_tenant_id, role)
+        if own_role in PLATFORM_ROLES:
+            return platform_access.status_for(target_tenant_id, own_role)
+        _institution_admin(request, target_tenant_id, role)
+        return platform_access.overview(target_tenant_id)
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@router.post("/api/v1/platform-access/{target_tenant_id}/ask")
+def ask_for_platform_access(target_tenant_id: str, req: AccessAskReq, request: Request) -> Dict[str, Any]:
+    try:
+        _, own_role, name = _caller(request, target_tenant_id, req.role)
+        return platform_access.ask(target_tenant_id, own_role, name, req.reason, req.hours, req.can_change)
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@router.post("/api/v1/platform-access/{target_tenant_id}/allow")
+def allow_platform_access(target_tenant_id: str, req: AccessAllowReq, request: Request) -> Dict[str, Any]:
+    try:
+        admin = _institution_admin(request, target_tenant_id, req.role)
+        return platform_access.allow(target_tenant_id, admin, req.who, req.hours, req.can_change, req.request_id)
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@router.post("/api/v1/platform-access/{target_tenant_id}/refuse")
+def refuse_platform_access(target_tenant_id: str, req: AccessRefuseReq, request: Request) -> Dict[str, Any]:
+    try:
+        admin = _institution_admin(request, target_tenant_id, req.role)
+        return platform_access.refuse(target_tenant_id, admin, req.request_id)
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@router.delete("/api/v1/platform-access/{target_tenant_id}/{access_id}")
+def take_back_platform_access(
+    target_tenant_id: str, access_id: str, request: Request, role: str = Query("CENTRAL_ADMIN")
+) -> Dict[str, Any]:
+    try:
+        admin = _institution_admin(request, target_tenant_id, role)
+        return platform_access.take_back(target_tenant_id, admin, access_id)
     except Exception as exc:
         _handle_err(exc)
 

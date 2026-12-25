@@ -92,14 +92,14 @@
       renderTasks(ws.tasks || [], ws.workflow_schema || {});
     } catch (err) {
       if (badge) {
-        badge.textContent = err.status === 403 ? "403 Zero-Visibility Blocked" : "Access Restricted";
+        badge.textContent = err.status === 403 ? "Closed" : "Access Restricted";
         badge.className = "badge MAINTENANCE_ACTIVE";
       }
       if (locked) {
         locked.classList.remove("hidden");
-        locked.textContent = `Zero-Visibility Firewall (${err.status || 403}): ${err.message}`;
+        locked.textContent = err.message;
       }
-      if ($("ovVaultSummary")) $("ovVaultSummary").textContent = "Blocked by Zero-Visibility Firewall for current role.";
+      if ($("ovVaultSummary")) $("ovVaultSummary").textContent = "Your role cannot open this.";
       if ($("ovStorageList")) $("ovStorageList").innerHTML = "";
       if ($("ovMaterialsList")) $("ovMaterialsList").innerHTML = "";
       if ($("ovTasksList")) $("ovTasksList").innerHTML = "";
@@ -109,36 +109,10 @@
   function renderVaultSummary(v) {
     const el = $("ovVaultSummary");
     if (!el) return;
-    const activeGrants = (v.emergency_grants || []).filter((g) => g.status === "ACTIVE");
-    const grantsCount = typeof v.active_emergency_grants_count === "number" ? v.active_emergency_grants_count : activeGrants.length;
-    const policyEnabled = Boolean(v.emergency_access_policy_enabled);
-    const activeFlag = Boolean(v.emergency_access_enabled);
-    const grantsHtml = activeGrants.length
-      ? `<div style="margin-top:6px;display:flex;flex-wrap:wrap;gap:6px">` + activeGrants.map((g) =>
-          `<span class="badge WARNING" style="display:inline-flex;align-items:center;gap:6px">Grant ${esc(g.grant_id)} (${esc(g.scope || "READ_ONLY")})` +
-          ` <button type="button" class="btn secondary btn-revoke-grant" data-grant-id="${esc(g.grant_id)}" style="padding:2px 6px;font-size:0.72rem">Revoke</button></span>`
-        ).join("") + `</div>`
-      : "";
     el.innerHTML =
       `<div><strong>KMS Provider:</strong> ${esc(v.kms_provider)} &nbsp;|&nbsp; <strong>Key Version:</strong> v${esc(v.key_version)}</div>` +
       `<div><strong>KMS URI:</strong> <code>${esc(v.kms_key_uri)}</code></div>` +
-      `<div><strong>Cipher:</strong> ${esc(v.encryption_algorithm)} &nbsp;|&nbsp; <strong>Master Admin Default:</strong> <span class="badge MAINTENANCE_ACTIVE">${esc(v.master_admin_access_default)}</span></div>` +
-      `<div><strong>Emergency Break-Glass Active:</strong> <span class="badge ${activeFlag ? "WARNING" : "AVAILABLE"}">${activeFlag ? "ACTIVE (" + grantsCount + " active grant" + (grantsCount === 1 ? "" : "s") + ")" : "INACTIVE (0 active grants)"}</span> &nbsp;|&nbsp; <strong>Break-Glass Policy:</strong> ${policyEnabled ? "Permitted" : "Disabled"} &nbsp;|&nbsp; <strong>Audit Events:</strong> ${(v.security_audit_log || []).length}</div>` +
-      grantsHtml;
-    el.querySelectorAll(".btn-revoke-grant").forEach((btn) => {
-      btn.addEventListener("click", async () => {
-        const gid = btn.getAttribute("data-grant-id");
-        if (!gid) return;
-        try {
-          const tid = currentTenant();
-          const res = await apiReq(`/api/v1/vault/${encodeURIComponent(tid)}/emergency-grants/${encodeURIComponent(gid)}?tenant_id=${encodeURIComponent(tid)}&role=${encodeURIComponent(currentRole())}`, { method: "DELETE" });
-          notifyToast(`Revoked emergency grant ${gid}. Active flag: ${res.emergency_access_enabled ? "ON" : "OFF"}.`, false);
-          await refreshOrgVaultTab();
-        } catch (err) {
-          notifyToast(`Revoke failed: ${err.message}`, true);
-        }
-      });
-    });
+      `<div><strong>Cipher:</strong> ${esc(v.encryption_algorithm)} &nbsp;|&nbsp; <strong>Audit Events:</strong> ${(v.security_audit_log || []).length}</div>`;
   }
 
   function renderStorageConnections(conns) {
@@ -1501,6 +1475,7 @@
               deployment_tier: fd.get("deployment_tier"),
               preferred_cloud: fd.get("preferred_cloud"),
               campus_name: fd.get("campus_name") || null,
+              admin_email: fd.get("admin_email"),
             }),
           });
           showBox("ovProvisionOutput", res, false);
@@ -1584,28 +1559,6 @@
         } finally {
           btn.disabled = false;
           btn.textContent = origLabel;
-        }
-      });
-    }
-
-    if ($("btnOvIssueBreakGlass")) {
-      $("btnOvIssueBreakGlass").addEventListener("click", async () => {
-        try {
-          const r = await apiReq(`/api/v1/vault/${currentTenant()}/emergency-grants`, {
-            method: "POST",
-            body: JSON.stringify({
-              tenant_id: currentTenant(),
-              role: currentRole(),
-              grantee_role: "MASTER_ADMIN",
-              reason: "Org-approved emergency troubleshooting window",
-              scopes: ["workspace_read", "storage_read"],
-              ttl_minutes: 30,
-            }),
-          });
-          showBox("ovVaultOutput", r, false);
-          refreshOrgVaultTab();
-        } catch (err) {
-          showBox("ovVaultOutput", err.message, true);
         }
       });
     }

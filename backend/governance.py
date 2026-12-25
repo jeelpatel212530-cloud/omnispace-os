@@ -13,20 +13,20 @@ Enforces the fundamental architectural principle:
    - MASTER_ADMIN (Service Provider Team): Authorised team members under the Master Owner.
    - Organisational Privacy Firewall: ONLY MASTER_OWNER and MASTER_ADMIN (the Master Owner's
      team) have ZERO default access to any organisation's private data, records, members,
-     or internal activities unless voluntarily appointed by that organisation.
+     or internal activities unless that organisation allows it.
 2. Organisation Level (Affiliated Admins & Strict Cross-Org Isolation):
    - CENTRAL_ADMIN, PLATFORM_ADMIN, and ON_PREM_ADMIN are affiliated with their individual
      organisation and have full independent access to their OWN organisation's workspace
      (manage workspace, add/update/remove teachers/managers/members with ZERO Master Owner
-     notifications, and voluntarily appoint/revoke a Service Provider), while remaining
+     notifications), while remaining
      strictly blocked (HTTP 403) from accessing any OTHER organisation.
    - PLATFORM_ADMIN / ON_PREM_ADMIN also retain full privacy control over their own email,
      contact details (opt-in sharing with Master Owner, default OFF), and residential address
      (permanently private from Master Owner).
-3. Service Provider Level (Voluntary Org-Initiated Opt-In):
-   - Each Organisation's affiliated admin may voluntarily appoint the Master Owner or an
-     authorised MASTER_ADMIN / Service Provider team member, granting ONLY explicitly
-     selected scoped permissions, and may modify or revoke that grant at any time.
+3. Permission for the platform team (see backend.platform_access):
+   - Each organisation's own admin decides whether the Master Owner or their team may open its
+     data, for how long, and whether they may change anything. The admin can refuse, take the
+     permission back at any time, and see every use of it.
 """
 
 from __future__ import annotations
@@ -34,7 +34,7 @@ from __future__ import annotations
 import copy
 import os
 import uuid
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 from backend.core import (
     OmniSpaceStore,
@@ -45,7 +45,7 @@ from backend.core import (
 
 
 PLATFORM_ADMIN_TYPES = {"PLATFORM_ADMIN", "ON_PREM_ADMIN"}
-# Strictly blocked from organisation private data by default (unless voluntarily appointed)
+# The platform team. Blocked here always: backend.deps.platform_gate() applies an organisation's permission.
 SERVICE_PROVIDER_ROLES = {"MASTER_OWNER", "MASTER_ADMIN"}
 # Affiliated with their own individual organisation: full own-org access, strict 403 cross-org
 ORG_AFFILIATED_ADMIN_ROLES = {"CENTRAL_ADMIN", "PLATFORM_ADMIN", "ON_PREM_ADMIN"}
@@ -81,15 +81,6 @@ ORG_MEMBER_DEFAULT_PERMISSIONS: Dict[str, List[str]] = {
         "view_available_spaces",
         "wayfinding_navigation",
     ],
-}
-
-# Granular permissions an Organisation Admin can voluntarily grant to a Service Provider
-SERVICE_PROVIDER_PERMISSION_CATALOG: Dict[str, str] = {
-    "technical_support": "Platform troubleshooting & infrastructure diagnostics",
-    "deployment_config": "Configure SSO, storage, and connector integrations",
-    "read_anonymized_metrics": "View aggregated, zero-PII space utilization metrics",
-    "schedule_assistance": "Assist with timetable/ICS imports when requested",
-    "view_org_members": "View organisation member roster (explicit opt-in only)",
 }
 
 DEFAULT_ROLE_BADGES: Dict[str, Dict[str, Any]] = {
@@ -657,9 +648,6 @@ def build_default_governance_state(organizations: Dict[str, Dict[str, Any]]) -> 
         ],
     }
 
-    # Voluntary Service Provider Appointments (none by default — strict privacy-by-default)
-    org_service_provider_grants: Dict[str, Dict[str, Any]] = {}
-
     # Platform-level audit log (strictly platform admin changes ONLY — ZERO org member/activity events)
     platform_audit_log: List[Dict[str, Any]] = [
         {
@@ -691,7 +679,6 @@ def build_default_governance_state(organizations: Dict[str, Dict[str, Any]]) -> 
         "service_provider_team": service_provider_team,
         "org_workspaces": org_workspaces,
         "org_members": org_members,
-        "org_service_provider_grants": org_service_provider_grants,
         "platform_audit_log": platform_audit_log,
         "org_private_activity": org_private_activity,
         "org_custom_roles": build_default_org_custom_roles(organizations, now),
@@ -712,10 +699,12 @@ def build_default_governance_state(organizations: Dict[str, Dict[str, Any]]) -> 
 
 
 class GovernanceEngine:
-    """Enforces strict 3-tier Platform vs Organisation RBAC, Privacy Firewall, and Voluntary Service Provider Grants."""
+    """Enforces strict 3-tier Platform vs Organisation RBAC, and the Organisational Privacy Firewall."""
 
     def __init__(self, store: OmniSpaceStore) -> None:
         self.store = store
+        # Tells the platform dashboard whether an organisation has opened its data; set in backend.deps.
+        self.access_status: Callable[[str, str], str] = lambda tenant_id, role: "CLOSED"
         self._ensure_state()
 
     def _ensure_state(self) -> Dict[str, Any]:
@@ -885,22 +874,13 @@ class GovernanceEngine:
         # High-level platform registry ONLY (strictly zero private org records or member counts/names)
         org_registry = []
         for tid, org in self.store.organizations.items():
-            grant = gov["org_service_provider_grants"].get(tid)
-            active_grant = grant if (grant and grant.get("status") == "ACTIVE") else None
             ws = gov["org_workspaces"].get(tid, {})
             org_registry.append({
                 "tenant_id": tid,
                 "name": org.get("name", tid),
                 "deployment_tier": org.get("deployment_tier", "SAAS"),
                 "privacy_shield_enabled": bool(ws.get("privacy_shield_enabled", True)),
-                "private_data_access": (
-                    f"VOLUNTARY_GRANT ({', '.join(active_grant['granted_permissions'])})"
-                    if active_grant
-                    else "BLOCKED (Isolated Organisation)"
-                ),
-                "appointed_service_provider": (
-                    active_grant["provider_name"] if active_grant else "None Appointed"
-                ),
+                "your_access": self.access_status(tid, actor_role),
             })
 
         return {
@@ -1050,10 +1030,6 @@ class GovernanceEngine:
         pid = ma.get("provider_id")
         if pid:
             gov["service_provider_team"].pop(pid, None)
-            for grant in gov["org_service_provider_grants"].values():
-                if grant.get("provider_id") == pid and grant.get("status") == "ACTIVE":
-                    grant["status"] = "REVOKED"
-                    grant["revoked_at"] = iso_now()
         self._log_platform_event(
             actor_role,
             "MASTER_ADMIN_REMOVED",
@@ -1197,7 +1173,13 @@ class GovernanceEngine:
     # ------------------------------------------------------------------
     # 2. Platform / On-Prem Admin Self-Privacy Controls
     # ------------------------------------------------------------------
-    def get_admin_self_profile(self, actor_role: str, admin_id: str) -> Dict[str, Any]:
+    @staticmethod
+    def _assert_own_admin_profile(admin: Dict[str, Any], actor_email: Optional[str]) -> None:
+        """A signed-in administrator may open only their own contact details."""
+        if actor_email and admin["email"].strip().lower() != actor_email.strip().lower():
+            raise PermissionDeniedError("These are another administrator's private contact details.")
+
+    def get_admin_self_profile(self, actor_role: str, admin_id: str, actor_email: Optional[str] = None) -> Dict[str, Any]:
         """Allows a Platform/On-Prem Admin to inspect their own full private settings (blocked for Master Owner)."""
         if actor_role not in PLATFORM_ADMIN_TYPES:
             raise PermissionDeniedError(
@@ -1208,6 +1190,7 @@ class GovernanceEngine:
         admin = gov["platform_admins"].get(admin_id)
         if not admin:
             raise TenantIsolationError(f"Platform administrator '{admin_id}' not found.")
+        self._assert_own_admin_profile(admin, actor_email)
         return copy.deepcopy(admin)
 
     def update_admin_privacy_settings(
@@ -1219,6 +1202,7 @@ class GovernanceEngine:
         email: Optional[str] = None,
         phone: Optional[str] = None,
         residential_address: Optional[str] = None,
+        actor_email: Optional[str] = None,
     ) -> Dict[str, Any]:
         """
         Admins control their own voluntary sharing with Master Owner.
@@ -1232,6 +1216,7 @@ class GovernanceEngine:
         admin = gov["platform_admins"].get(admin_id)
         if not admin:
             raise TenantIsolationError(f"Platform administrator '{admin_id}' not found.")
+        self._assert_own_admin_profile(admin, actor_email)
 
         if share_email_with_owner is not None:
             admin["share_email_with_owner"] = bool(share_email_with_owner)
@@ -1260,18 +1245,15 @@ class GovernanceEngine:
         actor_role: str,
         actor_tenant_id: str,
         target_tenant_id: str,
-        required_permission: str,
-        provider_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         """
         Enforces strict Organisational Privacy & Isolation:
         - Affiliated Organisation Admins (CENTRAL_ADMIN, PLATFORM_ADMIN, ON_PREM_ADMIN)
           have full authority strictly within their OWN affiliated organisation.
         - Cross-org access (actor_tenant_id != target_tenant_id) is strictly denied (HTTP 403).
-        - ONLY MASTER_OWNER and MASTER_ADMIN (the Master Owner's Service Provider team)
-          are blocked by the Organisational Privacy Firewall by default.
-        - Access for MASTER_OWNER / MASTER_ADMIN is permitted ONLY when an active,
-          voluntary org-initiated grant exists AND includes `required_permission`.
+        - MASTER_OWNER and MASTER_ADMIN are blocked by the Organisational Privacy Firewall.
+          When an organisation allows them in, backend.deps.platform_gate() passes the request
+          on with the organisation admin's role.
         """
         self.store._assert_tenant(target_tenant_id)
         gov = self._ensure_state()
@@ -1287,31 +1269,10 @@ class GovernanceEngine:
 
         # Case B: Master Owner & Master Admin (Service Provider Team) — Organisational Privacy Firewall
         if actor_role in SERVICE_PROVIDER_ROLES:
-            effective_provider = provider_id or (
-                "sp-master-owner" if actor_role == "MASTER_OWNER" else "sp-team-infra"
-            )
-            grant = gov["org_service_provider_grants"].get(target_tenant_id)
-            if (
-                grant
-                and grant.get("status") == "ACTIVE"
-                and effective_provider
-                and grant.get("provider_id") == effective_provider
-            ):
-                if required_permission in grant.get("granted_permissions", []):
-                    return {
-                        "access_mode": "VOLUNTARY_SERVICE_PROVIDER",
-                        "provider_id": effective_provider,
-                        "granted_permissions": list(grant["granted_permissions"]),
-                    }
-                raise PermissionDeniedError(
-                    f"Scoped Service Provider Restriction: Organisation '{target_tenant_id}' appointed "
-                    f"'{grant['provider_name']}' with permissions {grant['granted_permissions']}, "
-                    f"which does NOT include '{required_permission}'."
-                )
             raise PermissionDeniedError(
                 f"Organisational Privacy Firewall: Role '{actor_role}' (Master Owner / Service Provider Team) "
                 f"does NOT have access to organisation '{target_tenant_id}' private data, members, or internal records. "
-                f"Platform ownership does not grant organisational data access unless voluntarily appointed."
+                f"The organisation's admin can allow it under Governance > Platform team access."
             )
 
         # Case C: Non-admin org members cannot access admin workspace management
@@ -1324,54 +1285,16 @@ class GovernanceEngine:
         actor_role: str,
         actor_tenant_id: str,
         target_tenant_id: str,
-        provider_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         """
         Returns the isolated Organisation Workspace:
         - Full workspace + members + private activity for the org's own affiliated admins
           (CENTRAL_ADMIN, PLATFORM_ADMIN, ON_PREM_ADMIN).
-        - Strictly scoped subset for a voluntarily appointed Master Owner / Master Admin.
         - HTTP 403 PermissionDeniedError for MASTER_OWNER and MASTER_ADMIN by default,
           and for any admin attempting cross-org access.
         """
         gov = self._ensure_state()
-        required = "view_org_members" if actor_role in SERVICE_PROVIDER_ROLES else "manage_workspace"
-        # Allow a voluntarily appointed Master Owner / Master Admin with ANY active permission to see only their granted scope
-        if actor_role in SERVICE_PROVIDER_ROLES:
-            grant = gov["org_service_provider_grants"].get(target_tenant_id)
-            effective_provider = provider_id or (
-                "sp-master-owner" if actor_role == "MASTER_OWNER" else "sp-team-infra"
-            )
-            if not (grant and grant.get("status") == "ACTIVE" and grant.get("provider_id") == effective_provider):
-                # Trigger the standard privacy firewall error
-                self._assert_org_workspace_access(
-                    actor_role, actor_tenant_id, target_tenant_id, required, provider_id
-                )
-            perms = list(grant.get("granted_permissions", []))
-            ws = copy.deepcopy(gov["org_workspaces"][target_tenant_id])
-            payload: Dict[str, Any] = {
-                "access_mode": "VOLUNTARY_SERVICE_PROVIDER",
-                "tenant_id": target_tenant_id,
-                "workspace": {
-                    "workspace_name": ws["workspace_name"],
-                    "privacy_shield_enabled": ws["privacy_shield_enabled"],
-                },
-                "active_service_provider_grant": copy.deepcopy(grant),
-                "granted_permissions": perms,
-                "members": copy.deepcopy(gov["org_members"][target_tenant_id]) if "view_org_members" in perms else [],
-                "members_redacted": "view_org_members" not in perms,
-                "private_activity": [],
-                "private_activity_redacted": True,
-                "service_provider_catalog": SERVICE_PROVIDER_PERMISSION_CATALOG,
-                "available_service_providers": list(gov["service_provider_team"].values()),
-            }
-            return payload
-
-        self._assert_org_workspace_access(
-            actor_role, actor_tenant_id, target_tenant_id, "manage_workspace", provider_id
-        )
-        grant = gov["org_service_provider_grants"].get(target_tenant_id)
-        active_grant = copy.deepcopy(grant) if (grant and grant.get("status") == "ACTIVE") else None
+        self._assert_org_workspace_access(actor_role, actor_tenant_id, target_tenant_id)
         return {
             "access_mode": "ORG_ADMIN",
             "tenant_id": target_tenant_id,
@@ -1380,9 +1303,6 @@ class GovernanceEngine:
             "members_redacted": False,
             "private_activity": copy.deepcopy(gov["org_private_activity"][target_tenant_id][:20]),
             "private_activity_redacted": False,
-            "active_service_provider_grant": active_grant,
-            "service_provider_catalog": SERVICE_PROVIDER_PERMISSION_CATALOG,
-            "available_service_providers": list(gov["service_provider_team"].values()),
             "role_labels": ORG_MEMBER_ROLES,
             "zero_master_owner_notification": True,
         }
@@ -1560,95 +1480,6 @@ class GovernanceEngine:
             f"Removed {removed['display_name']} from organisation workspace.",
         )
         return {"removed": True, "member_id": member_id, "display_name": removed["display_name"]}
-
-    # ------------------------------------------------------------------
-    # 4. Voluntary Service Provider Selection (Org-Initiated)
-    # ------------------------------------------------------------------
-    def appoint_service_provider(
-        self,
-        actor_role: str,
-        actor_tenant_id: str,
-        target_tenant_id: str,
-        provider_id: str,
-        granted_permissions: List[str],
-        appointed_by: str = "Organisation Admin",
-    ) -> Dict[str, Any]:
-        """
-        Voluntary, org-initiated appointment of the Master Owner or an authorised Service Provider team member.
-        ONLY an affiliated administrator of that org can initiate this; Master Owner / Master Admin cannot self-appoint!
-        """
-        if actor_role not in ORG_AFFILIATED_ADMIN_ROLES or actor_tenant_id != target_tenant_id:
-            raise PermissionDeniedError(
-                "Voluntary Appointment Required: Only an affiliated administrator of this organisation "
-                "can voluntarily appoint a Service Provider. Master Owner / Master Admin cannot self-appoint."
-            )
-        gov = self._ensure_state()
-        provider = gov["service_provider_team"].get(provider_id)
-        if not provider or provider.get("status") != "ACTIVE":
-            raise TenantIsolationError(f"Authorised Service Provider '{provider_id}' not found or inactive.")
-
-        clean_perms = [p for p in granted_permissions if p in SERVICE_PROVIDER_PERMISSION_CATALOG]
-        if not clean_perms:
-            raise ValueError(
-                f"Select at least one valid permission from: {sorted(SERVICE_PROVIDER_PERMISSION_CATALOG.keys())}"
-            )
-
-        grant = {
-            "grant_id": f"spg-{str(uuid.uuid4())[:6]}",
-            "tenant_id": target_tenant_id,
-            "provider_id": provider_id,
-            "provider_name": provider["display_name"],
-            "provider_title": provider["title"],
-            "is_master_owner": bool(provider.get("is_master_owner", False)),
-            "granted_permissions": clean_perms,
-            "appointed_by": appointed_by.strip() or "Organisation Admin",
-            "status": "ACTIVE",
-            "appointed_at": iso_now(),
-        }
-        gov["org_service_provider_grants"][target_tenant_id] = grant
-        self._log_org_private_event(
-            target_tenant_id,
-            "SERVICE_PROVIDER_APPOINTED",
-            f"Voluntarily appointed {provider['display_name']} with scoped permissions: {', '.join(clean_perms)}.",
-        )
-        return copy.deepcopy(grant)
-
-    def revoke_service_provider(
-        self,
-        actor_role: str,
-        actor_tenant_id: str,
-        target_tenant_id: str,
-    ) -> Dict[str, Any]:
-        """Affiliated Organisation Admin can immediately revoke Service Provider access at any time."""
-        if actor_role not in ORG_AFFILIATED_ADMIN_ROLES or actor_tenant_id != target_tenant_id:
-            raise PermissionDeniedError(
-                "Only an affiliated administrator of this organisation can revoke its Service Provider grant."
-            )
-        gov = self._ensure_state()
-        grant = gov["org_service_provider_grants"].get(target_tenant_id)
-        if not grant or grant.get("status") != "ACTIVE":
-            return {"revoked": False, "message": "No active Service Provider appointment to revoke."}
-        grant["status"] = "REVOKED"
-        grant["revoked_at"] = iso_now()
-        self._log_org_private_event(
-            target_tenant_id,
-            "SERVICE_PROVIDER_REVOKED",
-            f"Revoked voluntary Service Provider access for {grant['provider_name']}. Full isolation restored.",
-        )
-        return {"revoked": True, "provider_name": grant["provider_name"], "tenant_id": target_tenant_id}
-
-    def verify_service_provider_action(
-        self,
-        actor_role: str,
-        actor_tenant_id: str,
-        target_tenant_id: str,
-        required_permission: str,
-        provider_id: Optional[str] = None,
-    ) -> Dict[str, Any]:
-        """Verifies whether the caller is allowed to execute a specific org-scoped action."""
-        return self._assert_org_workspace_access(
-            actor_role, actor_tenant_id, target_tenant_id, required_permission, provider_id
-        )
 
     # ------------------------------------------------------------------
     # 5. Special Role Badges & Master-Only Logo Customization

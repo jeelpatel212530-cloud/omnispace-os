@@ -22,6 +22,7 @@ FRONTEND = ROOT / "frontend"
 HASHED_ASSETS = [
     "styles.css",
     "app.js",
+    "platform_access.js",
     "e2e_modal.js",
     "workspace_spatial.js",
     "vertical_and_upgrades.js",

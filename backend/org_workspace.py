@@ -148,12 +148,10 @@ class OrgWorkspaceEngine:
         actor_role: str,
         actor_tenant_id: str,
         target_tenant_id: str,
-        emergency_grant_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         access = self.vault.assert_tenant_content_access(
             actor_role, actor_tenant_id, target_tenant_id,
             action="read_org_workspace_bundle", required_scope="workspace_read",
-            emergency_grant_id=emergency_grant_id,
         )
         ws = self._load_ws(target_tenant_id)
         return {
@@ -376,13 +374,11 @@ class OrgWorkspaceEngine:
         actor_role: str,
         actor_tenant_id: str,
         target_tenant_id: str,
-        emergency_grant_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         self._ensure_initialized()
         self.vault.assert_tenant_content_access(
             actor_role, actor_tenant_id, target_tenant_id,
             action="read_org_profile", required_scope="profile_read",
-            emergency_grant_id=emergency_grant_id,
         )
         if target_tenant_id not in self.store.org_profiles:
             self._seed_org_profile(target_tenant_id)

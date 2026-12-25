@@ -21,7 +21,7 @@ import json
 import threading
 import uuid
 from datetime import datetime, timedelta, timezone
-from typing import Any, AsyncGenerator, Dict, List, Optional, Tuple
+from typing import Any, AsyncGenerator, Callable, Dict, List, Optional, Tuple
 
 from backend.connectors import render_qr_png_bytes
 from backend.core import (
@@ -113,6 +113,7 @@ class RealtimeEventBroker:
         include_recent: int = 3,
         last_event_id: Optional[str] = None,
         only_space_id: Optional[str] = None,
+        still_allowed: Callable[[], bool] = lambda: True,
     ) -> AsyncGenerator[str, None]:
         self.store._assert_tenant(tenant_id)
         loop = asyncio.get_running_loop()
@@ -176,6 +177,8 @@ class RealtimeEventBroker:
             while True:
                 try:
                     evt = await asyncio.wait_for(queue.get(), timeout=heartbeat_seconds)
+                    if not still_allowed():
+                        return
                     if evt.get("tenant_id") != tenant_id or not _visible(evt):
                         continue
                     eid = _evt_id(evt)
@@ -190,6 +193,8 @@ class RealtimeEventBroker:
                     if max_events is not None and sent >= max_events:
                         return
                 except asyncio.TimeoutError:
+                    if not still_allowed():
+                        return
                     hb = {
                         "event_type": "HEARTBEAT",
                         "tenant_id": tenant_id,

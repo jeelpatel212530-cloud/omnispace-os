@@ -43,6 +43,21 @@ Run one server worker (`WEB_CONCURRENCY=1`) for now. Each worker still keeps its
 
 ---
 
+## Who Can See an Institution's Data
+
+- **Each institution's data belongs to it.** Rooms, 2D/3D models, timetables, people, visitors and documents are closed to the platform owner and master admins.
+- **Its admin decides.** Under *Governance > Platform team access* the admin can allow access for a set time, refuse a request, or take access back at once. View-only is the default.
+- **Every use is listed** for the admin, by person and area.
+- **Never included**, even with permission: changing people, roles or encryption keys, and anyone's personal storage.
+- **The platform owner still runs the platform:** creates institutions, appoints platform admins, sees system health, and cannot be demoted.
+- The two demo institutions stay open to the platform team until a real person joins them.
+
+This is enforced by the app. Whoever runs the server and its database can still reach the stored data directly, so choose that person carefully and say so in your agreements.
+
+If an institution's only admin has left, add a member's email to `ADMIN_EMAILS` on the server. They become its admin at their next sign-in.
+
+---
+
 ## Push to GitHub & Deploy Free on Render (No Credit Card Required)
 
 1. Create a new empty repository on GitHub (e.g., `omnispace-os`).

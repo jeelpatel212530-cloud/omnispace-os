@@ -321,6 +321,9 @@
 
       sseSource.onerror = () => {
         if (sseSource) sseSource.close();
+        if (document.body.classList.contains("institution-closed")) return;
+        // The feed may have ended because the institution took back access; this shows the right screen.
+        if (window.platformAccess?.isPlatform()) window.refreshOmniSpaceState?.();
         if (badge) {
           badge.textContent = "Live SSE: Reconnecting...";
           badge.className = "badge WARNING";

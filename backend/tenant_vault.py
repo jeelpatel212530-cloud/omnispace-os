@@ -1,6 +1,6 @@
 """
 OmniSpace Zero-Visibility Tenant Vault, CMEK/BYOK Envelope Encryption,
-Strict Backend Authorization Firewall, Audited Break-Glass Access & Log Redaction.
+Strict Backend Authorization Firewall & Log Redaction.
 
 Security guarantees:
 - Tenant-controlled encryption keys (CMEK/BYOK): supports AWS KMS, Azure Key Vault,
@@ -13,8 +13,8 @@ Security guarantees:
 - Zero default visibility for MASTER_OWNER / MASTER_ADMIN / PLATFORM_ADMIN /
   ON_PREM_ADMIN on all tenant content (reading materials, tasks, assignments,
   org profile/links, cloud credentials, personal vaults).
-- Optional, org-admin-authorized, time-bound, scope-limited Break-Glass emergency
-  access with immutable append-only audit logging and instant revocation.
+- An institution's admin can open its data to the platform team for a limited time:
+  see backend.platform_access. This engine only ever sees the institution's own roles.
 """
 
 from __future__ import annotations
@@ -177,7 +177,6 @@ class TenantVaultEngine:
     1. Tenant-controlled CMEK / BYOK key metadata, DEK wrapping, rotation & crypto-shredding.
     2. Strict zero-visibility backend firewall blocking MASTER_OWNER / MASTER_ADMIN
        and cross-tenant actors from tenant content by default.
-    3. Audited, org-admin-approved, time-bound emergency break-glass access grants.
     4. Encrypted per-tenant backup snapshots & redacted security audit logs.
     """
 
@@ -189,8 +188,6 @@ class TenantVaultEngine:
     def _ensure_initialized(self) -> None:
         if not hasattr(self.store, "tenant_vaults") or not isinstance(self.store.tenant_vaults, dict):
             self.store.tenant_vaults = {}
-        if not hasattr(self.store, "emergency_access_grants") or not isinstance(self.store.emergency_access_grants, dict):
-            self.store.emergency_access_grants = {}
         if not hasattr(self.store, "security_audit_log") or not isinstance(self.store.security_audit_log, list):
             self.store.security_audit_log = []
         for tenant_id in list(self.store.organizations.keys()):
@@ -225,8 +222,6 @@ class TenantVaultEngine:
             "encryption_algorithm": wrapped_dek["alg"],
             "cmek_customer_managed": True,
             "master_admin_access_default": "BLOCKED",
-            "emergency_access_policy_enabled": False,
-            "emergency_access_enabled": False,
             "shredded": False,
             "created_at": iso_now(),
             "rotated_at": iso_now(),
@@ -336,13 +331,13 @@ class TenantVaultEngine:
         action: str = "read_tenant_content",
         required_scope: str = "workspace_read",
         actor_id: str = "",
-        emergency_grant_id: Optional[str] = None,
         require_org_admin: bool = False,
     ) -> Dict[str, Any]:
         """
         Strict backend authorization gate called on EVERY tenant content request:
-        1. Blocks MASTER_OWNER / MASTER_ADMIN / PLATFORM_ADMIN / ON_PREM_ADMIN by default
-           unless a valid, non-expired, org-admin-approved break-glass grant matches.
+        1. Blocks MASTER_OWNER / MASTER_ADMIN / PLATFORM_ADMIN / ON_PREM_ADMIN. When an
+           institution opens its data to the platform team, backend.deps.platform_gate()
+           passes the request on with the institution admin's role.
         2. Blocks cross-tenant access (actor_tenant_id != target_tenant_id).
         3. Optionally requires CENTRAL_ADMIN (Org Admin) for sensitive config mutations.
         """
@@ -352,33 +347,6 @@ class TenantVaultEngine:
 
         # 1. Service-provider / Master-owner zero-visibility firewall
         if norm_role in SERVICE_PROVIDER_BLOCKED_ROLES:
-            grant = self._validate_emergency_grant(
-                target_tenant_id=target_tenant_id,
-                grantee_role=norm_role,
-                grantee_id=actor_id,
-                required_scope=required_scope,
-                grant_id=emergency_grant_id,
-            )
-            if grant:
-                self._record_audit(
-                    target_tenant_id,
-                    norm_role,
-                    actor_id or norm_role,
-                    action,
-                    "ALLOWED_VIA_BREAK_GLASS",
-                    {
-                        "grant_id": grant["grant_id"],
-                        "scope": required_scope,
-                        "approved_by": grant["approved_by"],
-                        "expires_at": grant["expires_at"],
-                    },
-                )
-                return {
-                    "authorized": True,
-                    "access_mode": "AUDITED_BREAK_GLASS",
-                    "grant_id": grant["grant_id"],
-                }
-
             self._record_audit(
                 target_tenant_id,
                 norm_role,
@@ -389,8 +357,7 @@ class TenantVaultEngine:
             )
             raise PermissionDeniedError(
                 f"Zero-Visibility Firewall: '{norm_role}' cannot access tenant '{target_tenant_id}' "
-                "content by default. An explicit, time-bound, audited break-glass grant approved "
-                "by the organisation's Admin is required."
+                "content. The institution's admin can allow it under Governance > Platform team access."
             )
 
         # 2. Cross-tenant isolation check
@@ -421,58 +388,7 @@ class TenantVaultEngine:
                 f"Organisation Admin (CENTRAL_ADMIN) privileges required for '{action}'."
             )
 
-        return {"authorized": True, "access_mode": "TENANT_MEMBER", "grant_id": None}
-
-    def _sync_emergency_access_state(self, target_tenant_id: str) -> Dict[str, Any]:
-        """Expire past-due grants and keep emergency_access_enabled strictly aligned with active grants."""
-        vault = self.ensure_tenant_vault(target_tenant_id)
-        now = utc_now()
-        active_count = 0
-        for g in self.store.emergency_access_grants.values():
-            if g.get("tenant_id") != target_tenant_id:
-                continue
-            if g.get("status") == "ACTIVE":
-                exp = datetime.fromisoformat(g["expires_at"])
-                if exp.tzinfo is None:
-                    exp = exp.replace(tzinfo=timezone.utc)
-                if now >= exp:
-                    g["status"] = "EXPIRED"
-                else:
-                    active_count += 1
-        vault["emergency_access_enabled"] = active_count > 0
-        vault.setdefault("emergency_access_policy_enabled", False)
-        return {
-            "active_emergency_grants_count": active_count,
-            "emergency_access_enabled": vault["emergency_access_enabled"],
-            "emergency_access_policy_enabled": bool(vault.get("emergency_access_policy_enabled", False)),
-        }
-
-    def _validate_emergency_grant(
-        self,
-        target_tenant_id: str,
-        grantee_role: str,
-        grantee_id: str,
-        required_scope: str,
-        grant_id: Optional[str],
-    ) -> Optional[Dict[str, Any]]:
-        state = self._sync_emergency_access_state(target_tenant_id)
-        if not state["emergency_access_enabled"]:
-            return None
-        candidates = [
-            g for g in self.store.emergency_access_grants.values()
-            if g["tenant_id"] == target_tenant_id and g["status"] == "ACTIVE"
-        ]
-        for g in candidates:
-            if grant_id and g["grant_id"] != grant_id:
-                continue
-            if g["grantee_role"] != grantee_role:
-                continue
-            if g.get("grantee_id") and grantee_id and g["grantee_id"] != grantee_id:
-                continue
-            scopes = set(g.get("scopes", []))
-            if required_scope in scopes or "*" in scopes:
-                return g
-        return None
+        return {"authorized": True, "access_mode": "TENANT_MEMBER"}
 
     # ------------------------------------------------------------------
     # CMEK Configuration, Key Rotation, Crypto-Shredding & Encrypted Backups
@@ -487,12 +403,6 @@ class TenantVaultEngine:
             actor_role, actor_tenant_id, target_tenant_id, action="view_vault_status", required_scope="vault_read"
         )
         vault = self.ensure_tenant_vault(target_tenant_id)
-        em_state = self._sync_emergency_access_state(target_tenant_id)
-        grants = [
-            copy.deepcopy(g)
-            for g in self.store.emergency_access_grants.values()
-            if g["tenant_id"] == target_tenant_id
-        ]
         audit = [
             copy.deepcopy(a)
             for a in self.store.security_audit_log
@@ -506,13 +416,9 @@ class TenantVaultEngine:
             "encryption_algorithm": vault["encryption_algorithm"],
             "cmek_customer_managed": vault["cmek_customer_managed"],
             "master_admin_access_default": vault["master_admin_access_default"],
-            "emergency_access_policy_enabled": em_state["emergency_access_policy_enabled"],
-            "active_emergency_grants_count": em_state["active_emergency_grants_count"],
-            "emergency_access_enabled": em_state["emergency_access_enabled"],
             "shredded": vault.get("shredded", False),
             "rotated_at": vault["rotated_at"],
             "supported_kms_providers": sorted(SUPPORTED_KMS_PROVIDERS),
-            "emergency_grants": grants,
             "security_audit_log": audit,
         }
 
@@ -524,7 +430,6 @@ class TenantVaultEngine:
         kms_provider: str,
         kms_key_uri: str,
         passphrase: Optional[str] = None,
-        emergency_access_enabled: Optional[bool] = None,
     ) -> Dict[str, Any]:
         self.assert_tenant_content_access(
             actor_role, actor_tenant_id, target_tenant_id,
@@ -558,9 +463,6 @@ class TenantVaultEngine:
         vault["wrapped_dek"] = new_wrapped
         vault["encryption_algorithm"] = new_wrapped["alg"]
         vault["rotated_at"] = iso_now()
-        if emergency_access_enabled is not None:
-            vault["emergency_access_policy_enabled"] = bool(emergency_access_enabled)
-        self._sync_emergency_access_state(target_tenant_id)
         self._runtime_kek_cache[target_tenant_id] = new_kek
 
         self._record_audit(
@@ -584,89 +486,7 @@ class TenantVaultEngine:
             actor_role, actor_tenant_id, target_tenant_id,
             kms_provider=vault["kms_provider"],
             kms_key_uri=vault["kms_key_uri"],
-            emergency_access_enabled=vault.get("emergency_access_enabled", False),
         )
-
-    # ------------------------------------------------------------------
-    # Audited Emergency Break-Glass Grants (Disabled by Default)
-    # ------------------------------------------------------------------
-    def issue_emergency_grant(
-        self,
-        actor_role: str,
-        actor_tenant_id: str,
-        target_tenant_id: str,
-        grantee_role: str,
-        reason: str,
-        scopes: List[str],
-        ttl_minutes: int = 30,
-        approved_by: str = "Organisation Admin",
-        grantee_id: str = "",
-    ) -> Dict[str, Any]:
-        self.assert_tenant_content_access(
-            actor_role, actor_tenant_id, target_tenant_id,
-            action="issue_emergency_grant", required_scope="vault_admin", require_org_admin=True,
-        )
-        norm_grantee = grantee_role.strip().upper()
-        if norm_grantee not in SERVICE_PROVIDER_BLOCKED_ROLES:
-            raise ValueError(f"Grantee role must be one of {sorted(SERVICE_PROVIDER_BLOCKED_ROLES)}.")
-        if not reason.strip():
-            raise ValueError("A clear audit reason is required to issue an emergency break-glass grant.")
-        ttl = max(5, min(int(ttl_minutes), 240))  # capped at 4 hours
-        vault = self.ensure_tenant_vault(target_tenant_id)
-        vault["emergency_access_policy_enabled"] = True
-
-        grant_id = f"bg-{uuid.uuid4().hex[:10]}"
-        expires_at = (utc_now() + timedelta(minutes=ttl)).isoformat()
-        grant = {
-            "grant_id": grant_id,
-            "tenant_id": target_tenant_id,
-            "grantee_role": norm_grantee,
-            "grantee_id": grantee_id.strip(),
-            "scopes": sorted({s.strip() for s in scopes if s.strip()}) or ["workspace_read"],
-            "reason": reason.strip(),
-            "approved_by": approved_by.strip() or "Organisation Admin",
-            "status": "ACTIVE",
-            "created_at": iso_now(),
-            "expires_at": expires_at,
-            "ttl_minutes": ttl,
-        }
-        self.store.emergency_access_grants[grant_id] = grant
-        em_state = self._sync_emergency_access_state(target_tenant_id)
-        self._record_audit(
-            target_tenant_id, actor_role, approved_by, "EMERGENCY_GRANT_ISSUED", "SUCCESS",
-            {"grant_id": grant_id, "grantee_role": norm_grantee, "scopes": grant["scopes"], "ttl_minutes": ttl},
-        )
-        self.store.emit_event(target_tenant_id, "EMERGENCY_ACCESS_GRANTED", {
-            "grant_id": grant_id, "grantee_role": norm_grantee, "expires_at": expires_at,
-        })
-        res = copy.deepcopy(grant)
-        res.update(em_state)
-        return res
-
-    def revoke_emergency_grant(
-        self,
-        actor_role: str,
-        actor_tenant_id: str,
-        target_tenant_id: str,
-        grant_id: str,
-    ) -> Dict[str, Any]:
-        self.assert_tenant_content_access(
-            actor_role, actor_tenant_id, target_tenant_id,
-            action="revoke_emergency_grant", required_scope="vault_admin", require_org_admin=True,
-        )
-        grant = self.store.emergency_access_grants.get(grant_id)
-        if not grant or grant["tenant_id"] != target_tenant_id:
-            raise TenantIsolationError(f"Emergency grant '{grant_id}' not found in tenant '{target_tenant_id}'.")
-        grant["status"] = "REVOKED"
-        grant["revoked_at"] = iso_now()
-        em_state = self._sync_emergency_access_state(target_tenant_id)
-        self._record_audit(
-            target_tenant_id, actor_role, actor_tenant_id, "EMERGENCY_GRANT_REVOKED", "SUCCESS",
-            {"grant_id": grant_id, "active_emergency_grants_count": em_state["active_emergency_grants_count"], "emergency_access_enabled": em_state["emergency_access_enabled"]},
-        )
-        res = copy.deepcopy(grant)
-        res.update(em_state)
-        return res
 
     # ------------------------------------------------------------------
     # Encrypted Per-Tenant Backup Export (Ciphertext Only, Zero Plaintext KEKs)

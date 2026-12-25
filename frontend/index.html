@@ -6,7 +6,7 @@
   <title>OmniSpace — Institutional Operating System & AI Space Optimization</title>
   <link rel="manifest" href="/manifest.json" />
   <meta name="theme-color" content="#0ea5e9" />
-  <link rel="stylesheet" href="/static/styles.css?v=e097dcb2c660" />
+  <link rel="stylesheet" href="/static/styles.css?v=b034067eabdf" />
 </head>
 <body>
   <header class="topbar">
@@ -95,6 +95,17 @@
     <h2 style="margin-top:0">Sign in to see your campus</h2>
     <p class="muted">Use the Google account your organisation invited.</p>
     <a href="/api/auth/login" class="btn primary" style="text-decoration:none">Sign in with Google</a>
+  </div>
+
+  <div id="institutionClosed" class="card hidden" role="status" style="margin:16px">
+    <h2 id="institutionClosedTitle" style="margin-top:0"></h2>
+    <p id="institutionClosedText" class="muted"></p>
+    <form id="askAccessForm" class="form-grid">
+      <label class="full">Why do you need access? The admin will read this. <input name="reason" maxlength="500" required /></label>
+      <label>For how long <select name="hours" data-hours></select></label>
+      <label class="dir-toggle full check-row"><input type="checkbox" name="can_change" /> I also need to change things</label>
+      <button type="submit" class="btn primary full">Ask for access</button>
+    </form>
   </div>
 
   <nav class="tabs" id="phaseTabs" aria-label="OmniSpace Navigation">
@@ -675,9 +686,9 @@ END:VCALENDAR</textarea>
           </div>
         </div>
         <div class="gov-tier-strip">
-          <div class="gov-tier-pill"><strong>Platform / Service Provider Level:</strong> Master Owner &amp; Master Admin Team (Blocked from Org Data by Default)</div>
+          <div class="gov-tier-pill"><strong>Platform / Service Provider Level:</strong> Master Owner &amp; Master Admin Team (no organisation data)</div>
           <div class="gov-tier-pill"><strong>Organisation Level:</strong> Org Admin • Platform/On-Prem Admin (Own Org Only) • Teachers • Managers • Members</div>
-          <div class="gov-tier-pill"><strong>Voluntary Appointment:</strong> Orgs optionally appoint Master Owner / Master Admin with Scoped Permissions</div>
+          <div class="gov-tier-pill"><strong>Platform team access:</strong> each organisation's admin allows, refuses or takes back access</div>
         </div>
       </div>
 
@@ -840,7 +851,7 @@ END:VCALENDAR</textarea>
             <div class="card-head">
               <div>
                 <h2 style="margin:0">Organisational Privacy Firewall &amp; Registry</h2>
-                <p class="muted" style="margin:3px 0 0">High-level platform registry only. Private org records, teachers, managers, and members are strictly blocked unless voluntarily appointed.</p>
+                <p class="muted" style="margin:3px 0 0">Every organisation on the platform. Each one's data is closed to you until its admin allows access.</p>
               </div>
               <span class="badge MAINTENANCE_ACTIVE">Org Data Blocked</span>
             </div>
@@ -848,12 +859,11 @@ END:VCALENDAR</textarea>
             <div class="inline-actions mt">
               <button type="button" class="btn danger" id="btnTestOwnerFirewall">Test Accessing Active Org Private Data (Expect 403)</button>
               <button type="button" class="btn danger" id="btnTestOwnerCustomRolesBlock">Test Inspect Org Custom Roles (Expect 403)</button>
-              <button type="button" class="btn secondary" id="btnCheckOwnerScopedAccess">Check Voluntary Service Provider Scope</button>
             </div>
             <pre id="govFirewallOutput" class="output-box hidden"></pre>
 
             <h3 class="mt">Authorised Service Provider Team Roster</h3>
-            <p class="muted" style="margin-top:0">Organisations can optionally choose you (Master Owner) or any authorised team member below.</p>
+            <p class="muted" style="margin-top:0">The master admins who help you run the platform.</p>
             <div id="govProviderTeamList" class="stack" style="max-height:170px"></div>
             <form id="govAddProviderForm" class="form-grid mt">
               <label>Team Member Name <input name="display_name" placeholder="e.g. Kabir Shah" required /></label>
@@ -909,14 +919,13 @@ END:VCALENDAR</textarea>
         </div>
       </div>
 
-      <!-- PANEL C: ORGANISATION ADMIN INDEPENDENT WORKSPACE & VOLUNTARY SERVICE PROVIDER -->
+      <!-- PANEL C: ORGANISATION ADMIN INDEPENDENT WORKSPACE & PLATFORM TEAM ACCESS -->
       <div id="govOrgWorkspaceSection">
         <div id="govOrgLockedNotice" class="card hidden" style="border-color:#ef4444">
           <h2 style="margin-top:0;color:#fca5a5">Organisational Privacy Firewall Active</h2>
           <p id="govOrgLockedMessage" class="muted"></p>
           <div id="govMasterAdminActions" class="inline-actions mt hidden">
             <button type="button" class="btn danger" id="btnTestMasterAdminDemoteOwner">Test Demote Master Owner (Expect 403)</button>
-            <button type="button" class="btn secondary" id="btnCheckMasterAdminScopedAccess">Check Voluntary Team Appointment</button>
           </div>
           <pre id="govMasterAdminOutput" class="output-box hidden"></pre>
         </div>
@@ -951,24 +960,32 @@ END:VCALENDAR</textarea>
           </div>
 
           <div class="card">
-            <div class="card-head">
-              <div>
-                <h2 style="margin:0">Optional Service Provider Selection (Voluntary)</h2>
-                <p class="muted" style="margin:3px 0 0">Your organisation may optionally appoint the Master Owner or an authorised Service Provider team member with strictly scoped permissions. Revoke anytime.</p>
+            <div id="platformAccessCard" class="hidden">
+              <div class="card-head">
+                <div>
+                  <h2 style="margin:0">Platform team access</h2>
+                  <p class="muted" style="margin:3px 0 0">You decide whether the people who run OmniSpace can open your data.</p>
+                </div>
+                <span id="platformAccessBadge" class="badge AVAILABLE">Closed</span>
               </div>
-              <span id="govSpStatusBadge" class="badge WARNING">None Appointed</span>
+              <div id="platformAccessWaiting" class="stack"></div>
+              <div id="platformAccessNow" class="inspector" style="margin:12px 0"></div>
+              <form id="allowAccessForm" class="form-grid">
+                <label>Allow
+                  <select name="who">
+                    <option value="OWNER">The platform owner</option>
+                    <option value="TEAM">The platform owner and their admins</option>
+                  </select>
+                </label>
+                <label>For how long <select name="hours" data-hours></select></label>
+                <label class="dir-toggle full check-row"><input type="checkbox" name="can_change" /> They can also change rooms, timetables and settings</label>
+                <button type="submit" class="btn primary full">Allow access</button>
+              </form>
+              <p class="muted">They can never change your people, roles or encryption keys, or open anyone's personal storage.</p>
+              <h3 class="mt">Every use of this access</h3>
+              <div id="platformAccessLog" class="stack" style="max-height:170px"></div>
             </div>
-            <div id="govActiveSpCard" class="inspector" style="margin-bottom:12px"></div>
-            <form id="govAppointSpForm" class="form-grid">
-              <label class="full">Select Service Provider (Optional)
-                <select id="govSpSelect" name="provider_id"></select>
-              </label>
-              <div class="full" style="font-size:0.8rem;color:#cbd5e1;font-weight:600">Explicit Permissions to Grant (Least Privilege):</div>
-              <div id="govSpPermCheckboxes" class="full gov-perm-grid"></div>
-              <button type="submit" class="btn primary full">Voluntarily Appoint Service Provider</button>
-            </form>
             <div class="inline-actions mt">
-              <button type="button" class="btn danger" id="btnRevokeSp">Revoke Service Provider Access</button>
               <button type="button" class="btn" id="btnTestCrossOrg">Test Cross-Org Isolation (Expect 403)</button>
             </div>
             <pre id="govOrgOutput" class="output-box hidden"></pre>
@@ -1158,7 +1175,7 @@ END:VCALENDAR</textarea>
         <div class="card-head" style="margin-bottom:6px">
           <div>
             <h2 style="margin:0">Multi-Tenant Org Vault, Cloud Storage, CMEK &amp; Private Workspace</h2>
-            <p class="muted" style="margin:4px 0 0">Per-organisation database &amp; storage isolation (AWS, Azure, GCP, On-Premise &amp; Personal Vaults) with tenant-controlled CMEK encryption. <strong>Master Owner &amp; Master Admins are blocked (403) by default</strong> unless granted audited, time-bound break-glass access.</p>
+            <p class="muted" style="margin:4px 0 0">Per-organisation database &amp; storage isolation (AWS, Azure, GCP, On-Premise &amp; Personal Vaults) with tenant-controlled CMEK encryption. <strong>The platform owner and master admins cannot open it</strong> unless your admin allows it under Governance.</p>
           </div>
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
             <span id="ovFirewallBadge" class="badge AVAILABLE">Zero-Visibility Firewall</span>
@@ -1177,6 +1194,7 @@ END:VCALENDAR</textarea>
           <p class="muted">Spin up another independent organisation at the same time with its own isolated SQLite/Postgres vault partition, CMEK envelope key, and cloud preference.</p>
           <form id="ovProvisionOrgForm" class="form-grid">
             <label>Organisation Name <input name="name" placeholder="e.g. Solaris Institute of Technology" required /></label>
+            <label>First admin's Google email <input name="admin_email" type="email" required placeholder="They run the organisation" /></label>
             <label>Campus Name <input name="campus_name" placeholder="e.g. Solaris Main Campus" /></label>
             <label>Deployment Tier
               <select name="deployment_tier">
@@ -1222,7 +1240,6 @@ END:VCALENDAR</textarea>
           <div class="inline-actions mt">
             <button type="button" class="btn secondary" id="btnOvRotateKey">Rotate Envelope Key</button>
             <button type="button" class="btn" id="btnOvExportBackup">Export Encrypted Backup</button>
-            <button type="button" class="btn danger" id="btnOvIssueBreakGlass">Issue Audited Break-Glass (30m)</button>
           </div>
           <pre id="ovVaultOutput" class="output-box hidden mt"></pre>
         </div>
@@ -1854,10 +1871,11 @@ END:VCALENDAR</textarea>
     </div>
   </div>
 
-  <script src="/static/app.js?v=e097dcb2c660"></script>
-  <script src="/static/e2e_modal.js?v=e097dcb2c660"></script>
-  <script src="/static/workspace_spatial.js?v=e097dcb2c660"></script>
-  <script src="/static/vertical_and_upgrades.js?v=e097dcb2c660"></script>
-  <script src="/static/voice_assistant.js?v=e097dcb2c660"></script>
+  <script src="/static/app.js?v=b034067eabdf"></script>
+  <script src="/static/platform_access.js?v=b034067eabdf"></script>
+  <script src="/static/e2e_modal.js?v=b034067eabdf"></script>
+  <script src="/static/workspace_spatial.js?v=b034067eabdf"></script>
+  <script src="/static/vertical_and_upgrades.js?v=b034067eabdf"></script>
+  <script src="/static/voice_assistant.js?v=b034067eabdf"></script>
 </body>
 </html>

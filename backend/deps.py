@@ -55,6 +55,7 @@ from backend.licensing import Ed25519LicenseVerifier
 from backend.logging_utils import get_json_logger
 from backend.org_workspace import OrgWorkspaceEngine
 from backend.persistence import DatabaseUnavailableError, PersistenceManager
+from backend.platform_access import PLATFORM_ROLES, InstitutionClosedError, PlatformAccess
 from backend.pre_stage6_upgrades import (
     KioskActionEngine,
     RealtimeEventBroker,
@@ -116,6 +117,8 @@ gpu_adapter = SpatialGPUAdapter(
     recovery_seconds=settings.gpu_circuit_recovery_seconds,
 )
 
+platform_access = PlatformAccess(store, persistence)
+
 rbac = RBACEnforcer(store)
 hierarchy_engine = HierarchyCascadeEngine(store, rbac)
 grid_engine = GridBuilderNormalizer(store, rbac)
@@ -136,6 +139,7 @@ calendar_connector = CalendarICSConnector(store, rbac)
 qr_plaque_renderer = QRPlaqueRenderer(store, rbac)
 wifi_snmp_collector = WiFiSNMPCollector(store, rbac)
 governance_engine = GovernanceEngine(store)
+governance_engine.access_status = lambda tenant_id, role: platform_access.status_for(tenant_id, role)["status"]
 auth_manager.invitation_lookup = governance_engine.find_invitation
 auth_manager.invite_only = settings.require_auth
 tenant_vault = TenantVaultEngine(store)
@@ -223,6 +227,8 @@ def _handle_err(exc: Exception) -> None:
         raise HTTPException(status_code=503, detail=str(exc))
     if isinstance(exc, AuthError):
         raise HTTPException(status_code=401, detail=str(exc))
+    if isinstance(exc, InstitutionClosedError):
+        raise HTTPException(status_code=403, detail=str(exc), headers={"X-Access-Reason": "institution-closed"})
     if isinstance(exc, PermissionDeniedError):
         raise HTTPException(status_code=403, detail=str(exc))
     if isinstance(exc, TenantIsolationError):
@@ -250,7 +256,66 @@ def _current_session(request: Request) -> Optional[Dict[str, Any]]:
 
 
 def _resolve_actor(request: Request, tenant_id: str, role: str) -> Tuple[str, str]:
-    return auth_manager.resolve_actor(_current_session(request), tenant_id, role)
+    session = _current_session(request)
+    actor_tenant, actor_role = auth_manager.resolve_actor(session, tenant_id, role)
+    return actor_tenant, platform_gate(request, session, actor_tenant, actor_role)
+
+
+# ------------------------------------------------------------------
+# An institution's data stays closed to the platform's own people until its admin allows them.
+# ------------------------------------------------------------------
+# Pages about the platform itself. Everything not listed here belongs to an institution.
+PLATFORM_PATHS = (
+    "/api/v1/platform-access/",
+    "/api/v1/governance/personal-control",
+    "/api/v1/governance/master-admins",
+    "/api/v1/governance/master-owner/",
+    "/api/v1/governance/platform-admins",
+    "/api/v1/governance/service-provider-team",
+    "/api/v1/governance/badges",
+    "/api/v1/orgs/provision",
+    "/api/v1/persistence/",
+    "/api/v1/ops/",
+)
+
+# Changes only the institution's own admin can make, whatever the platform team was allowed:
+# its people and roles, its encryption keys, and its sign-ins.
+INSTITUTION_ONLY_CHANGES = ("/api/v1/governance/org/", "/api/v1/vault/", "/api/auth/users/", "/api/v1/auth/users/")
+
+
+def platform_gate(
+    request: Optional[Request], session: Optional[Dict[str, Any]], tenant_id: str, role: str, record: bool = True
+) -> str:
+    """
+    Return the role to act with. For the platform owner and master admins this needs the
+    institution's permission, and then acts with the role of that institution's admin.
+    """
+    platform_role = str(session["role"]) if session else role
+    if platform_role not in PLATFORM_ROLES:
+        return role
+    scope = getattr(request, "scope", None) or {}
+    path, is_read = str(scope.get("path", "")), scope.get("method", "GET") in ("GET", "HEAD")
+    if path.startswith(PLATFORM_PATHS):
+        return role
+    is_sample = platform_access.is_sample(tenant_id)
+    if is_sample and role != platform_role:
+        return role  # role switch: trying another role in a demo institution
+    permission = platform_access.active(tenant_id, platform_role)
+    if permission:
+        if not is_read and path.startswith(INSTITUTION_ONLY_CHANGES):
+            raise InstitutionClosedError("Only this institution's own admin can change its people, roles or keys.")
+        if not is_read and not permission["can_change"]:
+            raise InstitutionClosedError("This institution allowed you to look, not to change anything.")
+        if record:
+            email = str((session or {}).get("email") or platform_role)
+            platform_access.record_use(tenant_id, email, path, changed=not is_read)
+        return "CENTRAL_ADMIN"
+    if is_sample:
+        return role
+    raise InstitutionClosedError(
+        "This institution's data is closed to the platform team. Its admin can allow access under "
+        "Governance > Platform team access."
+    )
 
 
 # ------------------------------------------------------------------
@@ -261,10 +326,9 @@ def _resolve_actor(request: Request, tenant_id: str, role: str) -> Tuple[str, st
 # unless its path is listed in PUBLIC_PATHS.
 # _authorize() runs inside a handler and checks organisation and role.
 # ------------------------------------------------------------------
-ORG_ADMIN_ROLES = frozenset({"MASTER_OWNER", "MASTER_ADMIN", "CENTRAL_ADMIN", "PLATFORM_ADMIN", "ON_PREM_ADMIN"})
+ORG_ADMIN_ROLES = PLATFORM_ROLES | {"CENTRAL_ADMIN", "PLATFORM_ADMIN", "ON_PREM_ADMIN"}
 OPS_ROLES = ORG_ADMIN_ROLES | {"FACILITY_MANAGER"}
 STAFF_ROLES = OPS_ROLES | {"INSTRUCTOR"}
-PLATFORM_ROLES = frozenset({"MASTER_OWNER", "MASTER_ADMIN"})
 
 KIOSK_COOKIE_PREFIX = "omnispace_kiosk_"
 
@@ -336,6 +400,7 @@ def _authorize(
     actor_tenant, role = auth_manager.resolve_actor(session, tenant_id, "")
     if actor_tenant != tenant_id:
         raise PermissionDeniedError("You do not have access to this organisation.")
+    role = platform_gate(request, session, tenant_id, role)
     if allowed_roles is not None and role not in allowed_roles:
         raise PermissionDeniedError(f"Role '{role}' is not allowed to do this.")
     return actor_tenant, role
@@ -372,7 +437,15 @@ def require_access(request: Request) -> None:
         return
     if not is_read and path in AUTH_EXEMPT_MUTATION_PATHS:
         return
-    if _current_session(request) is not None:
+    session = _current_session(request)
+    if session is not None:
+        # A second check on the institution named in the address, so a new route cannot forget it.
+        named = (request.path_params.get("target_tenant_id"), request.path_params.get("tenant_id"), request.query_params.get("tenant_id"))
+        for tenant_id in filter(None, named):
+            try:
+                platform_gate(request, session, tenant_id, str(session["role"]), record=False)
+            except InstitutionClosedError as exc:
+                _handle_err(exc)
         return
 
     parts = path.strip("/").split("/")

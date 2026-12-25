@@ -175,6 +175,8 @@ select, input, textarea {
 .container { padding: 20px 24px; max-width: 1440px; margin: 0 auto; }
 .panel { display: none; }
 .panel.active { display: block; }
+/* An institution that has not opened its data: only the platform's own pages stay visible. */
+body.institution-closed .panel.active:not(#tab-governance):not(#tab-org-vault) { display: none; }
 
 .kpi-row {
   display: grid;
@@ -435,6 +437,7 @@ select, input, textarea {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.form-grid label.check-row { flex-direction: row; justify-content: flex-start; }
 .dir-toggle {
   display: flex;
   align-items: center;
