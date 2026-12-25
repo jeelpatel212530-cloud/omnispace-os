@@ -35,6 +35,7 @@ from backend.deps import (
     _kiosk_device,
     _require_role,
     _resolve_actor,
+    _session_email,
 )
 
 router = APIRouter(dependencies=[Depends(require_mutation_auth)])
@@ -109,10 +110,10 @@ class WorkOrderSLAReq(BaseModel):
     role: str = "CENTRAL_ADMIN"
     space_id: str
     description: str
-    category: str = "classroom_ac_fault"
+    category: str = ""
     priority: str = "MEDIUM"
     custom_sla_minutes: Optional[int] = None
-    backdate_minutes: Optional[int] = None
+    backdate_minutes: int = Field(default=0, ge=0, le=525600)
 
 
 class SustainabilityRecordReq(BaseModel):
@@ -374,19 +375,9 @@ def create_sla_work_order(target_tenant_id: str, req: WorkOrderSLAReq, request: 
         resolved_tenant, resolved_role = _resolve_actor(request, req.tenant_id, req.role)
         if resolved_tenant != target_tenant_id:
             raise TenantIsolationError("Cross-tenant work order creation denied.")
-        wo = asset_wo_engine.create_work_order(target_tenant_id, resolved_role, req.space_id, req.description)
-        created_at_override = (
-            datetime.now(timezone.utc) - timedelta(minutes=int(req.backdate_minutes))
-            if req.backdate_minutes and int(req.backdate_minutes) > 0
-            else None
-        )
-        return sla_engine.attach_sla_to_work_order(
-            target_tenant_id,
-            wo["ticket_id"],
-            req.category,
-            req.priority,
-            req.custom_sla_minutes,
-            created_at_override=created_at_override,
+        return asset_wo_engine.create_work_order(
+            target_tenant_id, resolved_role, req.space_id, req.description, category=req.category, priority=req.priority,
+            sla_minutes=req.custom_sla_minutes, since=datetime.now(timezone.utc) - timedelta(minutes=req.backdate_minutes),
         )
     except Exception as exc:
         _handle_err(exc)
@@ -406,7 +397,7 @@ def ack_sla_work_order(
         _require_role(resolved_role, OPS_ROLES)
         if resolved_tenant != target_tenant_id:
             raise TenantIsolationError("Cross-tenant work order acknowledgement denied.")
-        return sla_engine.acknowledge_work_order(target_tenant_id, resolved_role, ticket_id, actor_name)
+        return sla_engine.acknowledge_work_order(target_tenant_id, resolved_role, ticket_id, _session_email(request) or actor_name)
     except Exception as exc:
         _handle_err(exc)
 

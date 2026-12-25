@@ -34,6 +34,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from backend.core import (
     HARD_EXCLUDED_SPACE_TYPES,
+    OPEN_TICKET_STATES,
     OmniSpaceStore,
     PermissionDeniedError,
     ROLE_PERMISSIONS,
@@ -926,6 +927,64 @@ class TelemetryAndGhostRoomEngine:
 # ==============================================================================
 # PHASE 4: Equipment Runtime Tracker & Location-Tagged Work Orders
 # ==============================================================================
+DEFAULT_SLA_TIMERS_MINS: Dict[str, int] = {
+    "icu_biomed_fault": 15,
+    "high_rise_elevator_outage": 20,
+    "classroom_ac_fault": 240,
+    "sterilization_turnover": 30,
+    "security_gate_fault": 30,
+    "critical": 15,
+    "high": 45,
+    "medium": 240,
+    "low": 720,
+}
+TICKET_PRIORITIES = ("CRITICAL", "HIGH", "MEDIUM", "LOW")
+LONGEST_SLA_MINS = 90 * 24 * 60
+MAX_DESCRIPTION = 1000
+
+
+def sla_policy(store: OmniSpaceStore, tenant_id: str) -> Dict[str, Any]:
+    """How many minutes each priority and kind of repair may take in this institution."""
+    store._assert_tenant(tenant_id)
+    pol = store.sla_policies.get(tenant_id)
+    if not pol or "timers_minutes" not in pol:
+        timers = dict(DEFAULT_SLA_TIMERS_MINS)
+        if pol and isinstance(pol.get("sla_mins_by_priority"), dict):
+            timers.update({str(k).strip().lower(): int(v) for k, v in pol["sla_mins_by_priority"].items()})
+        store.sla_policies[tenant_id] = {"tenant_id": tenant_id, "timers_minutes": timers, "updated_at": iso_now()}
+    return store.sla_policies[tenant_id]
+
+
+def check_sla_minutes(minutes: int) -> None:
+    if not 1 <= minutes <= LONGEST_SLA_MINS:
+        raise ValueError("The time for a repair must be between 1 minute and 90 days, given in minutes.")
+
+
+def set_due_time(
+    store: OmniSpaceStore, wo: Dict[str, Any], category: str = "", priority: str = "MEDIUM",
+    minutes: Optional[int] = None, since: Optional[datetime] = None,
+) -> None:
+    """When this repair is due: the given minutes, or the shorter time of its priority and its kind."""
+    timers = sla_policy(store, wo["tenant_id"])["timers_minutes"]
+    priority = priority.strip().upper()
+    if priority not in TICKET_PRIORITIES:
+        raise ValueError(f"'{priority}' is not a priority. Use {', '.join(TICKET_PRIORITIES)}.")
+    kind = re.sub(r"[ -]", "_", category.strip().lower())
+    if minutes is None:
+        minutes = min(timers[k] for k in (priority.lower(), kind) if k in timers)
+    check_sla_minutes(minutes)
+    wo.update(
+        sla_category=category or priority.lower(),
+        priority=priority,
+        sla_minutes=minutes,
+        sla_due_at=((since or utc_now()) + timedelta(minutes=minutes)).isoformat(),
+        sla_status="ON_TRACK",
+        escalation_level=0,
+        acknowledged_at=None,
+        escalated_to=None,
+    )
+
+
 class AssetAndWorkOrderEngine:
     CATEGORY_ROLE_MAP = {
         "AV_PROJECTOR": "AV_TECH_TEAM",
@@ -999,23 +1058,33 @@ class AssetAndWorkOrderEngine:
         description: str,
         asset_id: Optional[str] = None,
         source: str = "FLOOR_PLAN_ADMIN",
+        category: str = "",
+        priority: str = "MEDIUM",
+        sla_minutes: Optional[int] = None,
+        since: Optional[datetime] = None,
+        closes_room: bool = True,
     ) -> Dict[str, Any]:
-        if source != "EQUIPMENT_FAULT_HOOK":
+        """Open a repair with a due time. `closes_room` is false for reports: only staff close a room."""
+        if source not in ("EQUIPMENT_FAULT_HOOK", "MEMBER_REPORT"):
             self.rbac.check(role, "manage_work_orders")
         sp = self.store.get_by_tenant(self.store.spaces, tenant_id, space_id)
+        description = description.strip()
+        if not description:
+            raise ValueError("Say what is wrong.")
+        if len(description) > MAX_DESCRIPTION:
+            raise ValueError(f"Describe the fault in at most {MAX_DESCRIPTION} characters.")
+        asset = self.store.get_by_tenant(self.store.assets, tenant_id, asset_id) if asset_id else None
 
         assigned_role = "GENERAL_MAINTENANCE"
-        if asset_id and asset_id in self.store.assets:
-            asset = self.store.assets[asset_id]
+        if asset:
             assigned_role = self.CATEGORY_ROLE_MAP.get(asset["category"], "GENERAL_MAINTENANCE")
-            if source == "EQUIPMENT_FAULT_HOOK":
-                asset["health_status"] = "FAULTY"
         elif re.search(r"\b(?:ac|hvac)\b", description.lower()):
             assigned_role = "FACILITIES_HVAC"
         elif re.search(r"\b(?:projector|a/v|av)\b", description.lower()):
             assigned_role = "AV_TECH_TEAM"
 
         ticket_id = f"WO-{uuid.uuid4().hex[:6].upper()}"
+        created = since or utc_now()
         wo = {
             "ticket_id": ticket_id,
             "tenant_id": tenant_id,
@@ -1026,8 +1095,12 @@ class AssetAndWorkOrderEngine:
             "description": description,
             "source": source,
             "status": "OPEN",
-            "created_at": iso_now(),
+            "closes_room": closes_room,
+            "created_at": created.isoformat(),
         }
+        set_due_time(self.store, wo, category, priority, sla_minutes, created)
+        if asset and source == "EQUIPMENT_FAULT_HOOK":
+            asset["health_status"] = "FAULTY"
         self.store.work_orders[ticket_id] = wo
         self.store.emit_event(tenant_id, "WORK_ORDER_CREATED", {"space_id": space_id, "ticket_id": ticket_id, "room": sp["code"], "assigned_role": assigned_role})
         return wo
@@ -1035,6 +1108,8 @@ class AssetAndWorkOrderEngine:
     def resolve_work_order(self, tenant_id: str, role: str, ticket_id: str) -> Dict[str, Any]:
         self.rbac.check(role, "manage_work_orders")
         wo = self.store.get_by_tenant(self.store.work_orders, tenant_id, ticket_id)
+        if wo["status"] not in OPEN_TICKET_STATES:
+            raise ValueError("This repair is already done.")
         wo["status"] = "RESOLVED"
         wo["resolved_at"] = iso_now()
         if wo.get("asset_id") and wo["asset_id"] in self.store.assets:

@@ -22,7 +22,6 @@ from backend.deps import (
     phase6_engine,
     require_mutation_auth,
     scheduler_engine,
-    sla_engine,
     spatial_ai_engine,
     storage_engine,
     people,
@@ -113,6 +112,14 @@ class WorkOrderReq(BaseModel):
     space_id: str
     description: str
     asset_id: Optional[str] = None
+    priority: str = "MEDIUM"
+
+
+class FaultReportReq(BaseModel):
+    tenant_id: str
+    space_id: str
+    description: str
+    urgent: bool = False
 
 
 class BMSUnlockReq(BaseModel):
@@ -678,8 +685,23 @@ def trigger_runtime_tick(
 def create_wo(req: WorkOrderReq, request: Request) -> Dict[str, Any]:
     try:
         tenant_id, role = _resolve_actor(request, req.tenant_id, req.role)
-        wo = asset_wo_engine.create_work_order(tenant_id, role, req.space_id, req.description, req.asset_id)
-        return sla_engine.attach_sla_to_work_order(tenant_id, wo["ticket_id"])
+        return asset_wo_engine.create_work_order(
+            tenant_id, role, req.space_id, req.description, req.asset_id, priority=req.priority,
+        )
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@router.post("/api/v1/work-orders/report")
+def report_fault(req: FaultReportReq, request: Request) -> Dict[str, Any]:
+    """Any member can report a fault. The room stays as it is until staff act on it."""
+    try:
+        _, role = _authorize(request, req.tenant_id)
+        wo = asset_wo_engine.create_work_order(
+            req.tenant_id, role, req.space_id, req.description, source="MEMBER_REPORT",
+            priority="HIGH" if req.urgent else "MEDIUM", closes_room=False,
+        )
+        return {k: wo[k] for k in ("ticket_id", "status", "sla_due_at")}
     except Exception as exc:
         _handle_err(exc)
 
