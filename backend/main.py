@@ -70,7 +70,9 @@ from backend.deps import (
     _handle_err,
     _resolve_actor,
 )
+from backend.auth import SESSION_COOKIE_NAME, verify_jwt
 from backend.logging_utils import log_event
+from backend.persistence import DatabaseUnavailableError
 from backend.routers import (
     auth as _auth_mod,
     auth_router,
@@ -241,12 +243,32 @@ async def structured_json_request_logging(request: Request, call_next):
     return response
 
 
+def _rate_limit_identity(request: Request) -> str:
+    """
+    Count signed-in people by account, so a campus behind one address does not share a limit.
+    Everyone else is counted by address: only the entry added by our own proxy is trusted,
+    because earlier entries in X-Forwarded-For are written by the caller.
+    """
+    auth_header = request.headers.get("authorization", "")
+    token = auth_header[7:].strip() if auth_header.lower().startswith("bearer ") else request.cookies.get(SESSION_COOKIE_NAME)
+    claims = verify_jwt(token, auth_manager.jwt_secret) if token else None
+    if claims and claims.get("email"):
+        return f"user:{claims['email']}"
+    hops = max(0, int(os.getenv("TRUSTED_PROXY_HOPS", "0") or "0"))
+    forwarded = [p.strip() for p in request.headers.get("x-forwarded-for", "").split(",") if p.strip()]
+    if hops and len(forwarded) >= hops:
+        return forwarded[-hops]
+    return request.client.host if request.client else "unknown"
+
+
+@app.exception_handler(DatabaseUnavailableError)
+async def database_unavailable(_request: Request, exc: DatabaseUnavailableError) -> JSONResponse:
+    return JSONResponse(status_code=503, content={"detail": str(exc)}, headers={"Retry-After": "5"})
+
+
 @app.middleware("http")
 async def security_headers_and_rate_limit(request: Request, call_next):
-    client_ip = (
-        request.headers.get("x-forwarded-for", "").split(",")[0].strip()
-        or (request.client.host if request.client else "unknown")
-    )
+    client_ip = _rate_limit_identity(request)
     is_https = (
         request.url.scheme == "https"
         or request.headers.get("x-forwarded-proto", "").lower() == "https"
@@ -283,7 +305,12 @@ async def auto_persist_mutations(request: Request, call_next):
         # High-churn kiosk/telemetry routes write directly to normalized tables;
         # still keep primary_snapshot consistent under distributed lock for non-reset mutations.
         if not path.endswith("/persistence/reset"):
-            persistence.save_store(store)
+            try:
+                persistence.save_store(store)
+            except DatabaseUnavailableError as exc:
+                return JSONResponse(
+                    status_code=503, content={"detail": f"Your change could not be saved. {exc}"}
+                )
     return response
 
 

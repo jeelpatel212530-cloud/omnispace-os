@@ -5,11 +5,12 @@ from __future__ import annotations
 import os
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel
 
 from backend.core import PermissionDeniedError, TenantIsolationError
 from backend.deps import (
+    ORG_ADMIN_ROLES,
     CORS_ALLOWED_ORIGINS,
     auth_manager,
     background_scheduler,
@@ -70,7 +71,7 @@ def health_live() -> Dict[str, Any]:
 
 @router.get("/health/ready")
 @router.get("/api/v1/health/ready")
-def health_ready() -> Dict[str, Any]:
+def health_ready(response: Response = None) -> Dict[str, Any]:  # type: ignore[assignment]
     """
     Dual-mode readiness probe reporting:
     - Generic Postgres/SQLite ping latency
@@ -82,7 +83,9 @@ def health_ready() -> Dict[str, Any]:
     db_ping = persistence.ping()
     gpu_status = gpu_adapter.health_status()
     sched_status = background_scheduler.status()
-    ready = bool(db_ping["db_ok"]) and db_ping["redis"] != "unreachable"
+    ready = bool(db_ping["db_ok"]) and db_ping["redis"] != "unreachable" and not persistence.fell_back_to_sqlite
+    if response is not None and not ready:
+        response.status_code = 503
     return {
         "status": "ready" if ready else "degraded",
         "ready": ready,
@@ -98,6 +101,12 @@ def health_ready() -> Dict[str, Any]:
 @router.get("/api/health")
 @router.get("/api/v1/health")
 def health(request: Request) -> Dict[str, Any]:
+    if auth_manager.require_auth and _current_session(request) is None:
+        return {
+            "status": "ok",
+            "app": "OmniSpace Unified 6-Phase Web App",
+            "require_auth": True,
+        }
     return {
         "status": "ok",
         "app": "OmniSpace Unified 6-Phase Web App",
@@ -126,22 +135,39 @@ def health(request: Request) -> Dict[str, Any]:
     }
 
 
+def _require_admin_session(request: Optional[Request]) -> None:
+    """Platform-wide settings are visible to organisation and platform admins only."""
+    session = _current_session(request) if request is not None else None
+    if session is None and not auth_manager.require_auth:
+        return
+    if session is None or session.get("role") not in ORG_ADMIN_ROLES:
+        raise PermissionDeniedError("Administrator access is required.")
+
+
 @router.get("/api/v1/persistence/status")
-def persistence_status() -> Dict[str, Any]:
-    return persistence.status()
+def persistence_status(request: Request = None) -> Dict[str, Any]:  # type: ignore[assignment]
+    try:
+        _require_admin_session(request)
+        return persistence.status()
+    except Exception as exc:
+        _handle_err(exc)
 
 
 @router.post("/api/v1/persistence/reset")
-def persistence_reset(request: Request) -> Dict[str, Any]:
-    session = _current_session(request)
-    if auth_manager.require_auth and (not session or session.get("role") != "MASTER_OWNER"):
-        raise HTTPException(status_code=403, detail="Reset is not available.")
+def persistence_reset(request: Request = None) -> Dict[str, Any]:  # type: ignore[assignment]
+    session = _current_session(request) if request is not None else None
+    if (session or auth_manager.require_auth) and (session or {}).get("role") != "MASTER_OWNER":
+        raise HTTPException(status_code=403, detail="Only the platform owner can reset the data.")
     persistence.reset_store(store)
     return {"status": "reset_complete", "persistence": persistence.status()}
 
 
 @router.get("/api/v1/ops/security-status")
-def get_ops_security_status() -> Dict[str, Any]:
+def get_ops_security_status(request: Request = None) -> Dict[str, Any]:  # type: ignore[assignment]
+    try:
+        _require_admin_session(request)
+    except Exception as exc:
+        _handle_err(exc)
     return {
         "rate_limiting": {
             "enabled": rate_limiter.enabled,

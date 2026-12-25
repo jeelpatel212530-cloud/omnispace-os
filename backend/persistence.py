@@ -50,6 +50,7 @@ STATE_KEYS = [
     "floors",
     "zones",
     "spaces",
+    "ap_mappings",
     "space_live_state",
     "occupancy_logs",
     "schedules",
@@ -157,6 +158,10 @@ class _FallbackPGPool:
                 break
 
 
+class DatabaseUnavailableError(RuntimeError):
+    """The configured PostgreSQL database could not serve a request."""
+
+
 class PersistenceManager:
     """Handles pooled PostgreSQL (primary) + Redis (optional) + SQLite (fallback) durable storage."""
 
@@ -183,6 +188,9 @@ class PersistenceManager:
         self._lock_file_path = self.sqlite_path.parent / f".{self.sqlite_path.name}.lock"
 
         self.backend = "sqlite"
+        # Once PostgreSQL is configured, a private SQLite copy would silently split the data
+        # between workers, so falling back to it has to be requested explicitly.
+        self.allow_sqlite_fallback = os.getenv("ALLOW_SQLITE_FALLBACK", "").strip().lower() == "true"
         self.last_error: Optional[str] = None
         self.pg_schema_initialized = False
         self.pg_pool: Any = None
@@ -192,6 +200,18 @@ class PersistenceManager:
         self._sqlite_write_lock = threading.RLock()
 
         self._init_redis()
+        self._init_backend()
+
+    @property
+    def fell_back_to_sqlite(self) -> bool:
+        return bool(self.database_url) and self.backend == "sqlite"
+
+    def _handle_pg_failure(self, operation: str, exc: Exception) -> None:
+        """Report a failed PostgreSQL operation, or switch to SQLite if that was explicitly allowed."""
+        self.last_error = f"PostgreSQL {operation} failed ({exc})."
+        if not self.allow_sqlite_fallback:
+            raise DatabaseUnavailableError(f"The database is unavailable ({operation}). Please try again.") from exc
+        self.backend = "sqlite"
         self._init_backend()
 
     def _init_redis(self) -> None:
@@ -238,6 +258,8 @@ class PersistenceManager:
 
                 with self.pg_pool.connection() as conn:
                     with conn.cursor() as cur:
+                        # Workers start together: let one create the tables while the others wait.
+                        cur.execute("SELECT pg_advisory_xact_lock(hashtext('omnispace:schema'));")
                         cur.execute(
                             """
                             CREATE TABLE IF NOT EXISTS omnispace_state_store (
@@ -346,13 +368,18 @@ class PersistenceManager:
                 self.last_error = None
                 return
             except Exception as exc:
-                self.last_error = f"PostgreSQL unavailable ({exc}); using SQLite fallback."
+                self.last_error = f"PostgreSQL unavailable ({exc})."
                 if self.pg_pool is not None:
                     try:
                         self.pg_pool.close()
                     except Exception:
                         pass
                     self.pg_pool = None
+                if not self.allow_sqlite_fallback:
+                    raise DatabaseUnavailableError(
+                        "PostgreSQL is configured but could not be reached at startup. "
+                        "Check DATABASE_URL, or set ALLOW_SQLITE_FALLBACK=true for local testing only."
+                    ) from exc
 
         # Local SQLite fallback (always available in Python stdlib, WAL mode)
         self.sqlite_path.parent.mkdir(parents=True, exist_ok=True)
@@ -724,8 +751,8 @@ class PersistenceManager:
                         (tenant_id, space_id, is_occ, count, src, ghost, occ_until, last_tel),
                     )
                 return
-            except Exception:
-                pass
+            except Exception as exc:
+                self._handle_pg_failure("write", exc)
 
         with self._sqlite_write_lock:
             with self._sqlite_connect() as conn:
@@ -771,8 +798,8 @@ class PersistenceManager:
                         (tenant_id, space_id, action_type, idempotency_key, client_timestamp, serialized),
                     )
                 return
-            except Exception:
-                pass
+            except Exception as exc:
+                self._handle_pg_failure("write", exc)
 
         with self._sqlite_write_lock:
             with self._sqlite_connect() as conn:
@@ -840,8 +867,8 @@ class PersistenceManager:
                         (ts, tenant_id, space_id, int(anon_device_count), event_type),
                     )
                 return
-            except Exception:
-                pass
+            except Exception as exc:
+                self._handle_pg_failure("write", exc)
 
         with self._sqlite_write_lock:
             with self._sqlite_connect() as conn:
@@ -876,8 +903,8 @@ class PersistenceManager:
                         row = cur.fetchone()
                     conn.commit()
                     return bool(row[0]) if row else False
-            except Exception:
-                pass
+            except Exception as exc:
+                self._handle_pg_failure("write", exc)
         with self._sqlite_connect() as conn:
             row = conn.execute(
                 "SELECT enabled FROM omnispace_role_switch_state WHERE email = ?;", (norm,)
@@ -907,8 +934,8 @@ class PersistenceManager:
                         )
                     conn.commit()
                 return
-            except Exception:
-                pass
+            except Exception as exc:
+                self._handle_pg_failure("write", exc)
         with self._sqlite_write_lock:
             with self._sqlite_connect() as conn:
                 conn.execute(
@@ -935,8 +962,8 @@ class PersistenceManager:
                         cur.execute("DELETE FROM omnispace_role_switch_state;")
                     conn.commit()
                 return
-            except Exception:
-                pass
+            except Exception as exc:
+                self._handle_pg_failure("write", exc)
         with self._sqlite_write_lock:
             with self._sqlite_connect() as conn:
                 conn.execute("DELETE FROM omnispace_role_switch_state;")
@@ -978,8 +1005,8 @@ class PersistenceManager:
                         )
                     conn.commit()
                 return
-            except Exception:
-                pass
+            except Exception as exc:
+                self._handle_pg_failure("write", exc)
         with self._sqlite_write_lock:
             with self._sqlite_connect() as conn:
                 conn.execute(
@@ -1041,8 +1068,8 @@ class PersistenceManager:
                             "expires_at": r[8].isoformat() if hasattr(r[8], "isoformat") else str(r[8]),
                         }
                 return None
-            except Exception:
-                pass
+            except Exception as exc:
+                self._handle_pg_failure("write", exc)
         with self._sqlite_connect() as conn:
             r = conn.execute(
                 """
@@ -1101,8 +1128,8 @@ class PersistenceManager:
                     }
                     for r in rows
                 ]
-            except Exception:
-                pass
+            except Exception as exc:
+                self._handle_pg_failure("write", exc)
         with self._sqlite_connect() as conn:
             rows = conn.execute(
                 """
@@ -1151,8 +1178,8 @@ class PersistenceManager:
                     if row:
                         return json.loads(row[0]) if isinstance(row[0], str) else row[0]
                 return None
-            except Exception:
-                pass
+            except Exception as exc:
+                self._handle_pg_failure("write", exc)
         with self._sqlite_connect() as conn:
             row = conn.execute(
                 "SELECT response_json FROM omnispace_idempotency_keys WHERE tenant_id = ? AND idempotency_key = ?;",
@@ -1189,8 +1216,8 @@ class PersistenceManager:
                         )
                     conn.commit()
                 return
-            except Exception:
-                pass
+            except Exception as exc:
+                self._handle_pg_failure("write", exc)
         with self._sqlite_write_lock:
             with self._sqlite_connect() as conn:
                 conn.execute(
@@ -1241,8 +1268,8 @@ class PersistenceManager:
                         row = cur.fetchone()
                     conn.commit()
                     return bool(row and row[0] == holder_id)
-            except Exception:
-                pass
+            except Exception as exc:
+                self._handle_pg_failure("write", exc)
 
         with self.distributed_lock(f"sched_lease:{job_name}", ttl_seconds=5):
             with self._sqlite_connect() as conn:
@@ -1282,8 +1309,8 @@ class PersistenceManager:
                         )
                     conn.commit()
                 return
-            except Exception:
-                pass
+            except Exception as exc:
+                self._handle_pg_failure("write", exc)
         with self._sqlite_write_lock:
             with self._sqlite_connect() as conn:
                 conn.execute(
@@ -1320,9 +1347,7 @@ class PersistenceManager:
                         conn.commit()
                     return
                 except Exception as exc:
-                    self.last_error = f"Neon write failed ({exc}); fell back to SQLite."
-                    self.backend = "sqlite"
-                    self._init_backend()
+                    self._handle_pg_failure("write", exc)
 
             with self._sqlite_connect() as conn:
                 conn.execute(
@@ -1397,11 +1422,7 @@ class PersistenceManager:
                             raw = row[0]
                     conn.commit()
             except Exception as exc:
-                if os.getenv("ALLOW_SQLITE_FALLBACK", "").lower() != "true":
-                    raise RuntimeError("PostgreSQL read failed at startup; refusing to load demo data.") from exc
-                self.last_error = f"Neon read failed ({exc}); falling back to SQLite."
-                self.backend = "sqlite"
-                self._init_backend()
+                self._handle_pg_failure("read", exc)
 
         if raw is None and self.backend == "sqlite":
             with self._sqlite_connect() as conn:
@@ -1478,9 +1499,7 @@ class PersistenceManager:
                     conn.commit()
                 return
             except Exception as exc:
-                self.last_error = f"Neon user upsert failed ({exc}); fell back to SQLite."
-                self.backend = "sqlite"
-                self._init_backend()
+                self._handle_pg_failure("user upsert", exc)
 
         params_sq = (
             user["email"].strip().lower(),
@@ -1530,9 +1549,7 @@ class PersistenceManager:
                     conn.commit()
                     return self._row_to_user(row) if row else None
             except Exception as exc:
-                self.last_error = f"Neon user read failed ({exc}); fell back to SQLite."
-                self.backend = "sqlite"
-                self._init_backend()
+                self._handle_pg_failure("user read", exc)
 
         with self._sqlite_connect() as conn:
             cur = conn.execute(
@@ -1560,9 +1577,7 @@ class PersistenceManager:
                     conn.commit()
                 return [self._row_to_user(r) for r in rows]
             except Exception as exc:
-                self.last_error = f"Neon user list failed ({exc}); fell back to SQLite."
-                self.backend = "sqlite"
-                self._init_backend()
+                self._handle_pg_failure("user list", exc)
 
         with self._sqlite_connect() as conn:
             if tenant_id:
@@ -1621,9 +1636,7 @@ class PersistenceManager:
                     conn.commit()
                 return
             except Exception as exc:
-                self.last_error = f"Neon revoke write failed ({exc}); fell back to SQLite."
-                self.backend = "sqlite"
-                self._init_backend()
+                self._handle_pg_failure("revoke write", exc)
 
         with self._sqlite_write_lock:
             with self._sqlite_connect() as conn:
@@ -1655,9 +1668,7 @@ class PersistenceManager:
                     conn.commit()
                     return found
             except Exception as exc:
-                self.last_error = f"Neon revoke check failed ({exc}); fell back to SQLite."
-                self.backend = "sqlite"
-                self._init_backend()
+                self._handle_pg_failure("revoke check", exc)
 
         with self._sqlite_connect() as conn:
             cur = conn.execute("SELECT 1 FROM omnispace_revoked_tokens WHERE jti = ?;", (jti,))
@@ -1707,9 +1718,7 @@ class PersistenceManager:
                     conn.commit()
                 return {"storage": "neon_postgresql", "size_bytes": size_bytes}
             except Exception as exc:
-                self.last_error = f"Neon snapshot write failed ({exc}); fell back to SQLite."
-                self.backend = "sqlite"
-                self._init_backend()
+                self._handle_pg_failure("snapshot write", exc)
 
         with self._sqlite_write_lock:
             with self._sqlite_connect() as conn:
@@ -1758,9 +1767,7 @@ class PersistenceManager:
                         return json.loads(raw) if isinstance(raw, str) else raw
                 return None
             except Exception as exc:
-                self.last_error = f"Neon snapshot read failed ({exc}); fell back to SQLite."
-                self.backend = "sqlite"
-                self._init_backend()
+                self._handle_pg_failure("snapshot read", exc)
 
         with self._sqlite_connect() as conn:
             cur = conn.execute(
@@ -1804,9 +1811,7 @@ class PersistenceManager:
                     for r in rows
                 ]
             except Exception as exc:
-                self.last_error = f"Neon snapshot list failed ({exc}); fell back to SQLite."
-                self.backend = "sqlite"
-                self._init_backend()
+                self._handle_pg_failure("snapshot list", exc)
 
         with self._sqlite_connect() as conn:
             cur = conn.execute(

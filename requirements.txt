@@ -7,3 +7,4 @@ redis>=5.0.0,<6.0.0
 alembic>=1.13.0,<2.0.0
 cryptography>=51.0.1,<52.0.0
 PyYAML>=6.0.0,<7.0.0
+tzdata>=2025.1

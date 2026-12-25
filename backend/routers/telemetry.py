@@ -9,15 +9,18 @@ from fastapi.responses import HTMLResponse, PlainTextResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from backend.deps import (
+    OPS_ROLES,
     asset_wo_engine,
     calendar_connector,
-    notification_dispatcher,
+    notify_ghost_rooms,
     persistence,
     qr_plaque_renderer,
     require_mutation_auth,
     store,
     telemetry_engine,
     wifi_snmp_collector,
+    _authorize,
+    _authorize_device,
     _handle_err,
     _resolve_actor,
 )
@@ -95,8 +98,11 @@ class QRScanReq(BaseModel):
 
 
 @router.get("/api/v1/telemetry/qr/{space_id}")
-def get_qr_plaque(space_id: str, tenant_id: str = Query("horizon-univ")) -> Dict[str, Any]:
+def get_qr_plaque(
+    space_id: str, tenant_id: str = Query("horizon-univ"), request: Request = None  # type: ignore[assignment]
+) -> Dict[str, Any]:
     try:
+        _authorize(request, tenant_id)
         return telemetry_engine.generate_qr_token(tenant_id, space_id)
     except Exception as exc:
         _handle_err(exc)
@@ -125,8 +131,11 @@ def perform_qr_action(req: QRActionReq, request: Request) -> Dict[str, Any]:
 
 
 @router.post("/api/v1/telemetry/webhook")
-def ingest_webhook(payload: StrictTelemetryWebhookReq, tenant_id: str = Query("horizon-univ")) -> Dict[str, Any]:
+def ingest_webhook(
+    payload: StrictTelemetryWebhookReq, tenant_id: str = Query("horizon-univ"), request: Request = None  # type: ignore[assignment]
+) -> Dict[str, Any]:
     try:
+        _authorize_device(request, tenant_id, OPS_ROLES)
         raw_payload = payload.model_dump(exclude_none=True)
         res = telemetry_engine.ingest_iot_webhook(tenant_id, raw_payload)
         live = store.space_live_state.get(payload.space_id, {})
@@ -140,19 +149,11 @@ def ingest_webhook(payload: StrictTelemetryWebhookReq, tenant_id: str = Query("h
 
 
 @router.post("/api/v1/telemetry/evaluate-ghosts")
-def evaluate_ghosts(tenant_id: str = Query("horizon-univ")) -> Dict[str, Any]:
+def evaluate_ghosts(tenant_id: str = Query("horizon-univ"), request: Request = None) -> Dict[str, Any]:  # type: ignore[assignment]
     try:
+        _authorize(request, tenant_id, OPS_ROLES)
         res = telemetry_engine.run_ghost_room_evaluation(tenant_id)
-        actions = res.get("actions") or res.get("evaluated") or []
-        if actions:
-            notification_dispatcher.dispatch(
-                tenant_id,
-                "GHOST_ROOM_RELEASED",
-                f"Ghost-Room Evaluation ({len(actions)} space(s))",
-                f"Ghost-room engine processed {len(actions)} candidate room(s) for tenant {tenant_id}.",
-                data={"count": len(actions), "actions": actions[:5]},
-                severity="WARNING",
-            )
+        notify_ghost_rooms(tenant_id, res["evaluated_ghosts"])
         return res
     except Exception as exc:
         _handle_err(exc)
@@ -175,8 +176,9 @@ def import_calendar_ics(req: ICSImportReq, request: Request) -> Dict[str, Any]:
 
 
 @router.get("/api/v1/connectors/calendar/export.ics")
-def export_calendar_ics(tenant_id: str = Query("horizon-univ")) -> Response:
+def export_calendar_ics(tenant_id: str = Query("horizon-univ"), request: Request = None) -> Response:  # type: ignore[assignment]
     try:
+        _authorize(request, tenant_id)
         ics_data = calendar_connector.export_tenant_ics(tenant_id)
         return Response(
             content=ics_data,
@@ -261,8 +263,9 @@ def get_qr_plaques_sheet(
 
 
 @router.get("/api/v1/connectors/wifi-snmp/mappings")
-def list_wifi_snmp_mappings(tenant_id: str = Query("horizon-univ")) -> Dict[str, Any]:
+def list_wifi_snmp_mappings(tenant_id: str = Query("horizon-univ"), request: Request = None) -> Dict[str, Any]:  # type: ignore[assignment]
     try:
+        _authorize(request, tenant_id, OPS_ROLES)
         return {"tenant_id": tenant_id, "mappings": wifi_snmp_collector.list_ap_mappings(tenant_id)}
     except Exception as exc:
         _handle_err(exc)
@@ -284,9 +287,10 @@ def ingest_wifi_snmp(
     tenant_id: str = Query("horizon-univ"),
 ) -> Dict[str, Any]:
     try:
+        _authorize_device(request, tenant_id, OPS_ROLES)
         raw_payload = payload.model_dump(exclude_none=True)
         res = wifi_snmp_collector.ingest_ap_readings(
-            tenant_id, raw_payload, connector_key=request.headers.get("x-connector-key"),
+            tenant_id, raw_payload, pre_authorized=True,
         )
         for item in res.get("updated", []):
             sid = item["space_id"]
@@ -300,6 +304,7 @@ def ingest_wifi_snmp(
 @router.get("/api/v1/connectors/wifi-snmp/collector-script")
 def download_snmp_collector_script(request: Request, tenant_id: str = Query("horizon-univ")) -> PlainTextResponse:
     try:
+        _authorize(request, tenant_id, OPS_ROLES)
         script = wifi_snmp_collector.generate_collector_script(tenant_id, str(request.base_url))
         return PlainTextResponse(
             content=script,

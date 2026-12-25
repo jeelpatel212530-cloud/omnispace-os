@@ -61,7 +61,7 @@
 
   function esc(s) {
     return String(s == null ? "" : s)
-      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
   }
 
   // =========================================================================
@@ -315,7 +315,7 @@
     let html = `<button type="button" class="btn${s5FloorFilter === "ALL" ? " active" : ""}" data-s5-floor="ALL">All</button>`;
     s5AvailableFloors.forEach((fn) => {
       const val = String(fn);
-      html += `<button type="button" class="btn${s5FloorFilter === val ? " active" : ""}" data-s5-floor="${val}">F${fn}</button>`;
+      html += `<button type="button" class="btn${s5FloorFilter === val ? " active" : ""}" data-s5-floor="${esc(val)}">F${esc(fn)}</button>`;
     });
     wrap.innerHTML = html;
     wrap.querySelectorAll("[data-s5-floor]").forEach((btn) => {

@@ -471,7 +471,7 @@ def build_default_role_badges() -> Dict[str, Dict[str, Any]]:
 
 def build_default_governance_state(organizations: Dict[str, Dict[str, Any]]) -> Dict[str, Any]:
     """Create initial persistent governance state with privacy-by-default settings."""
-    owner_email = os.getenv("MASTER_OWNER_EMAIL", "jeelpatel212530@gmail.com").strip().lower()
+    owner_email = os.getenv("MASTER_OWNER_EMAIL", "").strip().lower()
     now = iso_now()
 
     master_owner = {
@@ -1386,6 +1386,25 @@ class GovernanceEngine:
             "role_labels": ORG_MEMBER_ROLES,
             "zero_master_owner_notification": True,
         }
+
+    def find_invitation(self, email: str) -> Optional[Dict[str, str]]:
+        """Return the organisation and role an active member was invited with, or None."""
+        wanted = str(email or "").strip().lower()
+        gov = self._ensure_state()
+        for tenant_id, members in gov["org_members"].items():
+            for m in members:
+                if m["email"].strip().lower() == wanted and m.get("status") == "ACTIVE":
+                    return {"tenant_id": tenant_id, "role": m["role"]}
+        return None
+
+    def invite_first_admin(self, tenant_id: str, email: str) -> Dict[str, Any]:
+        """Give a newly created organisation its first admin, who gets that role on first sign-in."""
+        clean_email = str(email or "").strip().lower()
+        if "@" not in clean_email:
+            raise ValueError("A valid admin email address is required.")
+        return self.add_org_member(
+            "CENTRAL_ADMIN", tenant_id, tenant_id, clean_email.split("@")[0], clean_email, "CENTRAL_ADMIN"
+        )
 
     def update_org_workspace_settings(
         self,

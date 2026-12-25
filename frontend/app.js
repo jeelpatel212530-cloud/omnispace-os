@@ -344,7 +344,9 @@ async function refreshState(opts = {}) {
       clearRefreshRetryTimer();
       refreshStatePending = false;
       refreshStatePendingManual = false;
-      const statusLabel = err && err.status
+      const statusLabel = err && err.status === 401
+        ? "Sign in required"
+        : err && err.status
         ? `DB: Unavailable (${err.status}) — click to retry`
         : "DB: Connection error — click to retry";
       setRetryableDbBadge(statusLabel, "Click to retry loading dashboard state");
@@ -369,7 +371,13 @@ function escapeSvg(val) {
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+// A value used as an argument inside an inline onclick/onchange attribute.
+function jsArg(val) {
+  return escapeSvg(JSON.stringify(String(val ?? "")));
 }
 
 function truncateSvg(val, maxLen) {
@@ -509,12 +517,12 @@ function renderFloorWiseDigitalTwin(d) {
         <g class="room-group" data-space-id="${escapeSvg(s.space_id)}">
           <rect class="room-card-bg" x="${x}" y="${y}" width="${cardW}" height="${cardH}" rx="10"
                 fill="${s.color_hex}24" stroke="${strokeColor}" stroke-width="${strokeW}" />
-          <rect x="${x}" y="${y}" width="${cardW}" height="7" rx="3" fill="${s.color_hex}" />
+          <rect x="${x}" y="${y}" width="${cardW}" height="7" rx="3" fill="${escapeSvg(s.color_hex)}" />
           <text x="${x + 14}" y="${y + 34}" fill="#f8fafc" font-size="18" font-weight="800">${escapeSvg(s.code)}</text>
           <text x="${x + 14}" y="${y + 56}" fill="#e2e8f0" font-size="13" font-weight="500">${escapeSvg(truncateSvg(s.name, 28))}</text>
-          <text x="${x + 14}" y="${y + 78}" fill="#94a3b8" font-size="12">Cap: ${s.capacity}  •  Devices: ${s.anon_device_count}</text>
+          <text x="${x + 14}" y="${y + 78}" fill="#94a3b8" font-size="12">Cap: ${escapeSvg(s.capacity)}  •  Devices: ${escapeSvg(s.anon_device_count)}</text>
           <text x="${x + 14}" y="${y + 98}" fill="#64748b" font-size="11">${escapeSvg(truncateSvg(s.zone_name || s.type, 32))}</text>
-          <text x="${x + 14}" y="${y + cardH - 14}" fill="${s.color_hex}" font-size="10.5" font-weight="700">${escapeSvg(truncateSvg(stateLabel, 14))}</text>
+          <text x="${x + 14}" y="${y + cardH - 14}" fill="${escapeSvg(s.color_hex)}" font-size="10.5" font-weight="700">${escapeSvg(truncateSvg(stateLabel, 14))}</text>
           ${excl}
           ${navBtn}
           ${pin}
@@ -587,14 +595,14 @@ function buildExternalNavLinks(target) {
 
 function renderNavProviderButtonsHtml(nav) {
   return `
-    <a class="nav-btn google" target="_blank" rel="noopener" href="${nav.googleWalk}">Google Maps (Walk)</a>
-    <a class="nav-btn google" target="_blank" rel="noopener" href="${nav.googleDrive}">Google Maps (Drive)</a>
-    <a class="nav-btn google" target="_blank" rel="noopener" href="${nav.googleTransit}">Google Maps (Transit)</a>
-    <a class="nav-btn apple" target="_blank" rel="noopener" href="${nav.appleWalk}">Apple Maps (Walk)</a>
-    <a class="nav-btn apple" target="_blank" rel="noopener" href="${nav.appleDrive}">Apple Maps (Drive)</a>
-    <a class="nav-btn waze" target="_blank" rel="noopener" href="${nav.waze}">Waze Navigation</a>
-    <a class="nav-btn osm" target="_blank" rel="noopener" href="${nav.osm}">OpenStreetMap</a>
-    <a class="nav-btn" href="${nav.geo}">Any Installed Maps App (geo:)</a>
+    <a class="nav-btn google" target="_blank" rel="noopener" href="${escapeSvg(nav.googleWalk)}">Google Maps (Walk)</a>
+    <a class="nav-btn google" target="_blank" rel="noopener" href="${escapeSvg(nav.googleDrive)}">Google Maps (Drive)</a>
+    <a class="nav-btn google" target="_blank" rel="noopener" href="${escapeSvg(nav.googleTransit)}">Google Maps (Transit)</a>
+    <a class="nav-btn apple" target="_blank" rel="noopener" href="${escapeSvg(nav.appleWalk)}">Apple Maps (Walk)</a>
+    <a class="nav-btn apple" target="_blank" rel="noopener" href="${escapeSvg(nav.appleDrive)}">Apple Maps (Drive)</a>
+    <a class="nav-btn waze" target="_blank" rel="noopener" href="${escapeSvg(nav.waze)}">Waze Navigation</a>
+    <a class="nav-btn osm" target="_blank" rel="noopener" href="${escapeSvg(nav.osm)}">OpenStreetMap</a>
+    <a class="nav-btn" href="${escapeSvg(nav.geo)}">Any Installed Maps App (geo:)</a>
   `;
 }
 
@@ -693,7 +701,7 @@ function renderBuildingWayfinding(d) {
         </div>
         <div class="muted" style="font-size:0.76rem;margin-top:4px">${escapeSvg(b.entrance_landmark || b.address || "")}</div>
         <div style="margin-top:8px;display:flex;gap:6px">
-          <button type="button" class="btn primary" style="padding:4px 10px;font-size:0.74rem" onclick="event.stopPropagation(); openNavModalForBuilding('${b.building_id}')">Navigate (Maps) ↗</button>
+          <button type="button" class="btn primary" style="padding:4px 10px;font-size:0.74rem" onclick="event.stopPropagation(); openNavModalForBuilding(${jsArg(b.building_id)})">Navigate (Maps) ↗</button>
         </div>
       </div>
     `;
@@ -822,13 +830,13 @@ function renderBuildingWayfinding(d) {
       <g class="room-group" data-wf-space="${escapeSvg(s.space_id)}">
         <rect class="room-card-bg" x="${x}" y="${y}" width="${roomW}" height="${roomH}" rx="10"
               fill="${s.color_hex}22" stroke="${strokeColor}" stroke-width="${strokeW}" />
-        <rect x="${x}" y="${y}" width="${roomW}" height="6" rx="3" fill="${s.color_hex}" />
+        <rect x="${x}" y="${y}" width="${roomW}" height="6" rx="3" fill="${escapeSvg(s.color_hex)}" />
         <rect x="${doorX}" y="${doorMidY - 16}" width="12" height="32" rx="3" fill="#080e1c" stroke="${strokeColor}" stroke-width="1.5" />
         <text x="${x + 14}" y="${y + 30}" fill="#f8fafc" font-size="17" font-weight="800">${escapeSvg(s.code)}</text>
         <text x="${x + roomW - 14}" y="${y + 28}" text-anchor="end" fill="#94a3b8" font-size="10.5" font-weight="700">${escapeSvg(sideLabel)}</text>
         <text x="${x + 14}" y="${y + 52}" fill="#e2e8f0" font-size="12.5" font-weight="500">${escapeSvg(truncateSvg(s.name, 34))}</text>
-        <text x="${x + 14}" y="${y + 74}" fill="#94a3b8" font-size="11.5">${escapeSvg(s.floor_name || "Floor 1")}  •  Cap: ${s.capacity}  •  Devices: ${s.anon_device_count}</text>
-        <text x="${x + 14}" y="${y + roomH - 12}" fill="${s.color_hex}" font-size="10.5" font-weight="700">${escapeSvg(truncateSvg(s.live_state.replace(/_/g, " "), 15))}</text>
+        <text x="${x + 14}" y="${y + 74}" fill="#94a3b8" font-size="11.5">${escapeSvg(s.floor_name || "Floor 1")}  •  Cap: ${escapeSvg(s.capacity)}  •  Devices: ${escapeSvg(s.anon_device_count)}</text>
+        <text x="${x + 14}" y="${y + roomH - 12}" fill="${escapeSvg(s.color_hex)}" font-size="10.5" font-weight="700">${escapeSvg(truncateSvg(s.live_state.replace(/_/g, " "), 15))}</text>
         <text x="${x + roomW - 92}" y="${y + roomH - 12}" text-anchor="end" fill="#64748b" font-size="10">~${distM}m</text>
         <g class="svg-nav-btn" data-wf-nav="${escapeSvg(s.space_id)}">
           <rect x="${x + roomW - 84}" y="${y + roomH - 27}" width="72" height="20" rx="10" fill="rgba(59,130,246,0.22)" stroke="#3b82f6" stroke-width="1" />
@@ -840,10 +848,10 @@ function renderBuildingWayfinding(d) {
 
   const routeSvg = targetRoomMeta
     ? `
-      <polyline points="${corridorCenterX},${entryY + entryH} ${corridorCenterX},${targetRoomMeta.doorMidY} ${targetRoomMeta.doorEdgeX},${targetRoomMeta.doorMidY}"
+      <polyline points="${corridorCenterX},${entryY + entryH} ${corridorCenterX},${escapeSvg(targetRoomMeta.doorMidY)} ${escapeSvg(targetRoomMeta.doorEdgeX)},${escapeSvg(targetRoomMeta.doorMidY)}"
                 fill="none" stroke="#38bdf8" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="10 7" />
       <circle cx="${corridorCenterX}" cy="${entryY + entryH}" r="6" fill="#38bdf8" />
-      <circle cx="${targetRoomMeta.doorEdgeX}" cy="${targetRoomMeta.doorMidY}" r="7" fill="#38bdf8" stroke="#fff" stroke-width="2" />
+      <circle cx="${escapeSvg(targetRoomMeta.doorEdgeX)}" cy="${escapeSvg(targetRoomMeta.doorMidY)}" r="7" fill="#38bdf8" stroke="#fff" stroke-width="2" />
     `
     : "";
 
@@ -890,7 +898,7 @@ function renderBuildingWayfinding(d) {
         <strong>Step-by-Step Route to ${escapeSvg(sp.code)} (${escapeSvg(sp.name)}):</strong><br/>
         1. Enter <strong>${escapeSvg(bldg.name)}</strong> via <strong>${escapeSvg(bldg.entrance_landmark || "Main Entrance")}</strong>.<br/>
         2. Take the Central Elevator or Stairs to <strong>${escapeSvg(sp.floor_name || "Floor 1")}</strong>.<br/>
-        3. Walk straight ~<strong>${targetRoomMeta.distM}m</strong> down the Central Corridor — <strong>${escapeSvg(sp.code)}</strong> is <strong>Door #${targetRoomMeta.doorNum} on your ${sideWord}</strong>.
+        3. Walk straight ~<strong>${escapeSvg(targetRoomMeta.distM)}m</strong> down the Central Corridor — <strong>${escapeSvg(sp.code)}</strong> is <strong>Door #${escapeSvg(targetRoomMeta.doorNum)} on your ${sideWord}</strong>.
       `;
     } else {
       banner.textContent = "Click any room on the left or right corridor (or search on the right) to highlight step-by-step indoor directions from the Main Entrance & Elevator.";
@@ -917,8 +925,8 @@ function renderBuildingWayfinding(d) {
           <span class="muted">${escapeSvg(s.building_name)} • ${escapeSvg(s.floor_name || "Floor 1")}</span>
         </div>
         <div style="display:flex;gap:6px">
-          <button type="button" class="btn secondary" style="padding:5px 8px;font-size:0.74rem" onclick="openBuildingWayfinding('${s.building_id}', '${s.space_id}')">Corridor</button>
-          <button type="button" class="btn primary" style="padding:5px 8px;font-size:0.74rem" onclick="openNavModalForRoom('${s.space_id}')">Navigate ↗</button>
+          <button type="button" class="btn secondary" style="padding:5px 8px;font-size:0.74rem" onclick="openBuildingWayfinding(${jsArg(s.building_id)}, ${jsArg(s.space_id)})">Corridor</button>
+          <button type="button" class="btn primary" style="padding:5px 8px;font-size:0.74rem" onclick="openNavModalForRoom(${jsArg(s.space_id)})">Navigate ↗</button>
         </div>
       </div>
     `).join("") || `<div class="muted">No matching rooms found.</div>`;
@@ -935,11 +943,11 @@ function renderBuildingWayfinding(d) {
         <div class="item-row">
           <div>
             <strong>${escapeSvg(dest ? dest.name : t.to_building_id)}</strong><br/>
-            <span class="muted">~${t.walk_time_mins} min campus walk from ${escapeSvg(bldg.name)}</span>
+            <span class="muted">~${escapeSvg(t.walk_time_mins)} min campus walk from ${escapeSvg(bldg.name)}</span>
           </div>
           <div style="display:flex;gap:6px">
-            <button type="button" class="btn" style="padding:5px 8px;font-size:0.74rem" onclick="openBuildingWayfinding('${t.to_building_id}')">Corridor</button>
-            <button type="button" class="btn primary" style="padding:5px 8px;font-size:0.74rem" onclick="openNavModalForBuilding('${t.to_building_id}')">Navigate ↗</button>
+            <button type="button" class="btn" style="padding:5px 8px;font-size:0.74rem" onclick="openBuildingWayfinding(${jsArg(t.to_building_id)})">Corridor</button>
+            <button type="button" class="btn primary" style="padding:5px 8px;font-size:0.74rem" onclick="openNavModalForBuilding(${jsArg(t.to_building_id)})">Navigate ↗</button>
           </div>
         </div>
       `;
@@ -977,11 +985,11 @@ function renderAll() {
   const counts = { AVAILABLE: 0, OCCUPIED: 0, GHOST_CANDIDATE: 0, MAINTENANCE_ACTIVE: 0 };
   d.spaces.forEach((s) => { counts[s.live_state] = (counts[s.live_state] || 0) + 1; });
   document.getElementById("kpiRow").innerHTML = `
-    <div class="kpi"><div class="label">Total Spaces (${d.active_org.tenant_id})</div><div class="val">${d.spaces.length}</div></div>
-    <div class="kpi"><div class="label">Available (Green)</div><div class="val" style="color:#10b981">${counts.AVAILABLE}</div></div>
-    <div class="kpi"><div class="label">Occupied (Blue)</div><div class="val" style="color:#3b82f6">${counts.OCCUPIED}</div></div>
-    <div class="kpi"><div class="label">Ghost Flagged (Amber)</div><div class="val" style="color:#f59e0b">${counts.GHOST_CANDIDATE}</div></div>
-    <div class="kpi"><div class="label">Maintenance (Red)</div><div class="val" style="color:#ef4444">${counts.MAINTENANCE_ACTIVE}</div></div>
+    <div class="kpi"><div class="label">Total Spaces (${escapeSvg(d.active_org.tenant_id)})</div><div class="val">${d.spaces.length}</div></div>
+    <div class="kpi"><div class="label">Available (Green)</div><div class="val" style="color:#10b981">${escapeSvg(counts.AVAILABLE)}</div></div>
+    <div class="kpi"><div class="label">Occupied (Blue)</div><div class="val" style="color:#3b82f6">${escapeSvg(counts.OCCUPIED)}</div></div>
+    <div class="kpi"><div class="label">Ghost Flagged (Amber)</div><div class="val" style="color:#f59e0b">${escapeSvg(counts.GHOST_CANDIDATE)}</div></div>
+    <div class="kpi"><div class="label">Maintenance (Red)</div><div class="val" style="color:#ef4444">${escapeSvg(counts.MAINTENANCE_ACTIVE)}</div></div>
   `;
 
   // Interactive Floor-Wise SVG Digital Twin (zero-overlap responsive grid)
@@ -997,42 +1005,42 @@ function renderAll() {
   // Adapter Summary
   const ad = d.adapters;
   document.getElementById("adapterSummary").innerHTML = `
-    <div class="kv-item"><strong>Mode:</strong> ${ad.deployment_mode}</div>
-    <div class="kv-item"><strong>StorageAdapter:</strong> ${ad.storage_adapter}</div>
-    <div class="kv-item"><strong>AIInferenceAdapter:</strong> ${ad.ai_inference_adapter}</div>
-    <div class="kv-item"><strong>IngestionAdapter:</strong> ${ad.ingestion_adapter}</div>
-    <div class="kv-item"><strong>VoiceAdapter:</strong> ${ad.voice_adapter || "3-Tier Alexa Voice Engine"}</div>
-    <div class="kv-item"><strong>IP Protection:</strong> ${ad.ip_protection}</div>
+    <div class="kv-item"><strong>Mode:</strong> ${escapeSvg(ad.deployment_mode)}</div>
+    <div class="kv-item"><strong>StorageAdapter:</strong> ${escapeSvg(ad.storage_adapter)}</div>
+    <div class="kv-item"><strong>AIInferenceAdapter:</strong> ${escapeSvg(ad.ai_inference_adapter)}</div>
+    <div class="kv-item"><strong>IngestionAdapter:</strong> ${escapeSvg(ad.ingestion_adapter)}</div>
+    <div class="kv-item"><strong>VoiceAdapter:</strong> ${escapeSvg(ad.voice_adapter || "3-Tier Alexa Voice Engine")}</div>
+    <div class="kv-item"><strong>IP Protection:</strong> ${escapeSvg(ad.ip_protection)}</div>
   `;
 
   // Event Feed
   document.getElementById("eventFeed").innerHTML = d.events.slice(0, 10).map((e) => `
     <div class="item-row">
-      <span><strong>${e.event_type}</strong> — ${JSON.stringify(e.payload)}</span>
+      <span><strong>${escapeSvg(e.event_type)}</strong> — ${escapeSvg(JSON.stringify(e.payload))}</span>
     </div>
   `).join("");
 
   // Scheduler room dropdown
   const schedSel = document.getElementById("schedRoomSelect");
   schedSel.innerHTML = `<option value="">Auto-Match Best Room</option>` + d.spaces.map(
-    (s) => `<option value="${s.space_id}">${s.code} (${s.capacity} seats, ${s.live_state})</option>`
+    (s) => `<option value="${escapeSvg(s.space_id)}">${escapeSvg(s.code)} (${escapeSvg(s.capacity)} seats, ${escapeSvg(s.live_state)})</option>`
   ).join("");
 
   // Assets & Predictive Alerts
   document.getElementById("assetList").innerHTML = d.assets.map((a) => `
     <div class="item-row">
       <div>
-        <strong>${a.name}</strong> (${a.category})<br/>
-        <span class="muted">Runtime: ${a.cumulative_runtime_hrs} / ${a.maintenance_threshold_hrs} hrs</span>
+        <strong>${escapeSvg(a.name)}</strong> (${escapeSvg(a.category)})<br/>
+        <span class="muted">Runtime: ${escapeSvg(a.cumulative_runtime_hrs)} / ${escapeSvg(a.maintenance_threshold_hrs)} hrs</span>
       </div>
-      <span class="badge ${a.health_status}">${a.health_status}</span>
+      <span class="badge ${escapeSvg(a.health_status)}">${escapeSvg(a.health_status)}</span>
     </div>
   `).join("") || `<div class="muted">No assets indexed for this tenant.</div>`;
 
   document.getElementById("alertList").innerHTML = d.predictive_alerts.map((al) => `
     <div class="item-row">
-      <span>${al.message}</span>
-      <span class="badge ${al.severity}">${al.severity}</span>
+      <span>${escapeSvg(al.message)}</span>
+      <span class="badge ${escapeSvg(al.severity)}">${escapeSvg(al.severity)}</span>
     </div>
   `).join("") || `<div class="muted">Click "+25 Hr Verified Runtime Tick" to trigger predictive alerts.</div>`;
 
@@ -1040,11 +1048,11 @@ function renderAll() {
   document.getElementById("workOrderList").innerHTML = d.work_orders.map((w) => `
     <div class="item-row">
       <div>
-        <strong>${w.ticket_id} — ${w.space_code}</strong> (${w.assigned_role})<br/>
-        <span class="muted">${w.description} [${w.source}]</span>
+        <strong>${escapeSvg(w.ticket_id)} — ${escapeSvg(w.space_code)}</strong> (${escapeSvg(w.assigned_role)})<br/>
+        <span class="muted">${escapeSvg(w.description)} [${escapeSvg(w.source)}]</span>
       </div>
       ${w.status === "OPEN"
-        ? `<button class="btn secondary" onclick="resolveWO('${w.ticket_id}')">Resolve</button>`
+        ? `<button class="btn secondary" onclick="resolveWO(${jsArg(w.ticket_id)})">Resolve</button>`
         : `<span class="badge HEALTHY">RESOLVED</span>`}
     </div>
   `).join("") || `<div class="muted">No active work orders. Trigger an EQUIPMENT_FAULT early release or ask the AI Co-Pilot!</div>`;
@@ -1055,13 +1063,13 @@ function renderAll() {
     return `
       <div class="item-row">
         <div>
-          <strong>${ev.course_or_dept_code}</strong> (Priority ${ev.priority_weight})<br/>
-          <span class="muted">${sp ? `${sp.building_name} → ${sp.floor_name || "Floor 1"} → ${sp.code}` : ev.space_id} • Buffer: ${ev.buffer_mins}m</span>
-          ${ev.relocated_from ? `<div style="color:#fcd34d;font-size:0.74rem">Relocated from ${ev.relocated_from}</div>` : ""}
+          <strong>${escapeSvg(ev.course_or_dept_code)}</strong> (Priority ${escapeSvg(ev.priority_weight)})<br/>
+          <span class="muted">${sp ? `${escapeSvg(sp.building_name)} → ${escapeSvg(sp.floor_name || "Floor 1")} → ${escapeSvg(sp.code)}` : escapeSvg(ev.space_id)} • Buffer: ${escapeSvg(ev.buffer_mins)}m</span>
+          ${ev.relocated_from ? `<div style="color:#fcd34d;font-size:0.74rem">Relocated from ${escapeSvg(ev.relocated_from)}</div>` : ""}
         </div>
         <div style="display:flex;align-items:center;gap:6px">
-          ${sp ? `<button type="button" class="btn primary" style="padding:4px 8px;font-size:0.72rem" onclick="openNavModalForRoom('${sp.space_id}')">Navigate ↗</button>` : ""}
-          <span class="badge ${sp ? sp.live_state : "AVAILABLE"}">${ev.status}</span>
+          ${sp ? `<button type="button" class="btn primary" style="padding:4px 8px;font-size:0.72rem" onclick="openNavModalForRoom(${jsArg(sp.space_id)})">Navigate ↗</button>` : ""}
+          <span class="badge ${sp ? sp.live_state : "AVAILABLE"}">${escapeSvg(ev.status)}</span>
         </div>
       </div>
     `;
@@ -1072,7 +1080,7 @@ function renderAll() {
   if (qrRoomSel) {
     const prevRoom = qrRoomSel.value || state.selectedSpaceId || (d.spaces[0] && d.spaces[0].space_id) || "";
     qrRoomSel.innerHTML = d.spaces.map(
-      (s) => `<option value="${s.space_id}">${s.code} — ${s.name} (${s.capacity} seats)</option>`
+      (s) => `<option value="${escapeSvg(s.space_id)}">${escapeSvg(s.code)} — ${escapeSvg(s.name)} (${escapeSvg(s.capacity)} seats)</option>`
     ).join("");
     if (d.spaces.some((s) => s.space_id === prevRoom)) qrRoomSel.value = prevRoom;
   }
@@ -1080,7 +1088,7 @@ function renderAll() {
   if (qrBldgSel) {
     const prevBldg = qrBldgSel.value || "";
     qrBldgSel.innerHTML = `<option value="">All Campus Blocks (${d.spaces.length} rooms)</option>` + d.buildings.map(
-      (b) => `<option value="${b.building_id}">${b.name}</option>`
+      (b) => `<option value="${escapeSvg(b.building_id)}">${escapeSvg(b.name)}</option>`
     ).join("");
     if (prevBldg && d.buildings.some((b) => b.building_id === prevBldg)) qrBldgSel.value = prevBldg;
   }
@@ -1136,26 +1144,28 @@ async function loadRoomInspector(spaceId) {
   const adminPrintLinks = canUseHomeQrPrinter()
     ? `
     <div class="inline-actions" style="margin-top:8px">
-      <a class="btn" style="text-decoration:none" target="_blank" href="/api/v1/connectors/qr-plaque/${sp.space_id}.svg?${q}">Print Door Plaque (SVG)</a>
-      <a class="btn" style="text-decoration:none" target="_blank" href="/api/v1/connectors/qr-plaque/${sp.space_id}.png?${q}">Download QR (PNG)</a>
+      <a class="btn" style="text-decoration:none" target="_blank" href="/api/v1/connectors/qr-plaque/${escapeSvg(sp.space_id)}.svg?${q}">Print Door Plaque (SVG)</a>
+      <a class="btn" style="text-decoration:none" target="_blank" href="/api/v1/connectors/qr-plaque/${escapeSvg(sp.space_id)}.png?${q}">Download QR (PNG)</a>
       <a class="btn secondary" style="text-decoration:none" target="_blank" href="/api/v1/connectors/qr-plaques/sheet.html?${q}&building_id=${encodeURIComponent(sp.building_id)}">Block Print Sheet</a>
     </div>`
     : "";
   document.getElementById("roomInspector").innerHTML = `
     <div style="display:flex;justify-content:space-between;align-items:center">
-      <strong>${sp.code} — ${sp.name}</strong>
-      <span class="badge ${sp.live_state}">${sp.live_state}</span>
+      <strong>${escapeSvg(sp.code)} — ${escapeSvg(sp.name)}</strong>
+      <span class="badge ${escapeSvg(sp.live_state)}">${escapeSvg(sp.live_state)}</span>
     </div>
     <div class="muted" style="margin:6px 0">
       ${sp.building_name} • ${sp.floor_name || "Floor 1"} • ${sp.zone_name} • Capacity: ${sp.capacity} • Source: ${sp.state_source}
     </div>
-    <div class="muted">Rotating QR Token: <code>${qr ? qr.rotating_qr_token : "N/A"}</code> (Zero-PII)</div>
+    <div class="muted">Rotating QR Token: <code>${escapeSvg(qr ? qr.rotating_qr_token : "N/A")}</code> (Zero-PII)</div>
     <div class="inline-actions">
-      <button class="btn secondary" onclick="qrAct('${sp.space_id}', 'CHECK_IN')">QR Check-In</button>
-      <button class="btn" onclick="qrAct('${sp.space_id}', 'EARLY_RELEASE', 'FINISHED_EARLY')">End Session &amp; Release</button>
-      <button class="btn danger" onclick="qrAct('${sp.space_id}', 'EARLY_RELEASE', 'EQUIPMENT_FAULT')">Release (EQUIPMENT_FAULT)</button>
-      <button class="btn primary" onclick="openNavModalForRoom('${sp.space_id}')">Navigate to Room (Maps) ↗</button>
-      <button class="btn" onclick="openBuildingWayfinding('${sp.building_id}', '${sp.space_id}')">Building Corridor Map</button>
+      <button class="btn secondary" onclick="qrAct(${jsArg(sp.space_id)}, 'CHECK_IN')">QR Check-In</button>
+      <button class="btn" onclick="qrAct(${jsArg(sp.space_id)}, 'EARLY_RELEASE', 'FINISHED_EARLY')">End Session &amp; Release</button>
+      <button class="btn danger" onclick="qrAct(${jsArg(sp.space_id)}, 'EARLY_RELEASE', 'EQUIPMENT_FAULT')">Release (EQUIPMENT_FAULT)</button>
+      <button class="btn primary" onclick="openNavModalForRoom(${jsArg(sp.space_id)})">Navigate to Room (Maps) ↗</button>
+      ${["MASTER_OWNER", "MASTER_ADMIN", "CENTRAL_ADMIN", "PLATFORM_ADMIN", "ON_PREM_ADMIN", "FACILITY_MANAGER"].includes(state.role)
+        ? `<button class="btn" onclick="setUpDoorKiosk(${jsArg(sp.space_id)})">Set Up Door Kiosk</button>` : ""}
+      <button class="btn" onclick="openBuildingWayfinding(${jsArg(sp.building_id)}, ${jsArg(sp.space_id)})">Building Corridor Map</button>
     </div>
     ${adminPrintLinks}
   `;
@@ -1379,7 +1389,21 @@ document.getElementById("tierSelect").addEventListener("change", async (e) => {
   toast(`Switched DEPLOYMENT_MODE to ${e.target.value}`);
   refreshState();
 });
+window.setUpDoorKiosk = async function setUpDoorKiosk(spaceId) {
+  try {
+    const res = await api("/api/v1/auth/kiosk-tokens", {
+      method: "POST",
+      body: JSON.stringify({ tenant_id: state.tenantId, role: state.role, space_id: spaceId }),
+    });
+    const link = `${window.location.origin}/kiosk/${encodeURIComponent(res.tenant_id)}/${encodeURIComponent(res.space_id)}#token=${encodeURIComponent(res.kiosk_token)}`;
+    window.prompt("Open this link once on the door tablet. Anyone with the link can run this room's kiosk, so do not share it.", link);
+  } catch (err) {
+    toast(err.message, true);
+  }
+};
+
 document.getElementById("btnResetDemo").addEventListener("click", async () => {
+  if (!window.confirm("Reset everything to demo data? This erases all rooms, bookings and tickets for every organisation.")) return;
   await api("/api/v1/persistence/reset", { method: "POST" });
   toast("Reset persisted demo data to factory defaults.");
   refreshState();
@@ -1780,7 +1804,7 @@ document.getElementById("chatForm").addEventListener("submit", async (e) => {
   if (!prompt) return;
   input.value = "";
   const box = document.getElementById("chatHistory");
-  box.innerHTML += `<div class="msg user">${prompt}</div>`;
+  box.innerHTML += `<div class="msg user">${escapeSvg(prompt)}</div>`;
   try {
     const res = await api("/api/v1/copilot/chat", {
       method: "POST",
@@ -1788,10 +1812,10 @@ document.getElementById("chatForm").addEventListener("submit", async (e) => {
     });
     const traces = res.tool_traces.map((t) => `[${t.rbac_status}] ${t.tool}(${JSON.stringify(t.args || {})})`).join(" → ");
     const engineTag = res.llm_provider === "gemini" ? `Gemini (${res.llm_model})` : "Built-In Engine";
-    box.innerHTML += `<div class="msg bot">${res.response}<div class="trace">Engine: ${engineTag}${traces ? ` • Tool Trace: ${traces}` : ""}</div></div>`;
+    box.innerHTML += `<div class="msg bot">${escapeSvg(res.response)}<div class="trace">Engine: ${escapeSvg(engineTag)}${traces ? ` • Tool Trace: ${escapeSvg(traces)}` : ""}</div></div>`;
     refreshState();
   } catch (err) {
-    box.innerHTML += `<div class="msg bot" style="border-color:#ef4444;color:#fca5a5">${err.message}</div>`;
+    box.innerHTML += `<div class="msg bot" style="border-color:#ef4444;color:#fca5a5">${escapeSvg(err.message)}</div>`;
   }
   box.scrollTop = box.scrollHeight;
 });
@@ -1947,6 +1971,8 @@ async function loadAuthSession() {
   try {
     const me = await api("/api/auth/me");
     state.authUser = me.authenticated ? me.user : null;
+    state.requireAuth = Boolean(me.require_auth);
+    applySignInGate();
     state.roleSwitch = me.role_switch || {
       eligible: false,
       enabled: false,
@@ -1968,6 +1994,29 @@ async function loadAuthSession() {
   }
 }
 
+// With login switched on, signed-out visitors get one clear instruction, and the
+// demo-only buttons (Reset, test runner) appear for the platform owner only.
+function applySignInGate() {
+  const notice = document.getElementById("signInNotice");
+  if (notice) notice.classList.toggle("hidden", !state.requireAuth || Boolean(state.authUser));
+  const showDemoTools = !state.requireAuth || Boolean(state.authUser && state.authUser.role === "MASTER_OWNER");
+  ["btnResetDemo", "btnOpenE2E"].forEach((id) => {
+    const btn = document.getElementById(id);
+    if (btn) btn.classList.toggle("hidden", !showDemoTools);
+  });
+}
+
+// Remove private data this browser may have kept for offline use.
+async function clearOfflineCopies() {
+  if (!("caches" in window)) return;
+  try {
+    const names = await caches.keys();
+    await Promise.all(names.map((n) => caches.delete(n)));
+  } catch (_err) {
+    // Storage may be blocked; there is then nothing cached to remove.
+  }
+}
+
 function renderAuthControls(me) {
   const wrap = document.getElementById("authControls");
   const visWrap = document.getElementById("roleVisibilityWrap");
@@ -1979,12 +2028,12 @@ function renderAuthControls(me) {
     const label = u.name || u.email;
     const initials = (label || "U").trim().charAt(0).toUpperCase();
     const avatar = u.picture
-      ? `<img class="user-avatar" src="${u.picture}" alt="${initials}" referrerpolicy="no-referrer" />`
-      : `<span class="user-avatar">${initials}</span>`;
+      ? `<img class="user-avatar" src="${escapeSvg(u.picture)}" alt="${escapeSvg(initials)}" referrerpolicy="no-referrer" />`
+      : `<span class="user-avatar">${escapeSvg(initials)}</span>`;
     wrap.innerHTML = `
-      <div class="user-pill" title="${u.email}">
+      <div class="user-pill" title="${escapeSvg(u.email)}">
         ${avatar}
-        <span class="user-name">${label}</span>
+        <span class="user-name">${escapeSvg(label)}</span>
         ${formatRoleBadge(u.role)}
       </div>
       <button id="btnGoogleLogout" class="btn" style="padding:5px 8px;font-size:0.74rem">Sign out</button>
@@ -2008,7 +2057,9 @@ function renderAuthControls(me) {
     }
     document.getElementById("btnGoogleLogout").addEventListener("click", async () => {
       await api("/api/auth/logout", { method: "POST" });
+      await clearOfflineCopies();
       state.authUser = null;
+      state.data = null;
       state.roleSwitch = { eligible: false, enabled: false, verified_role: null, can_assume_master_owner: false, allowed_roles: [] };
       state.demoMasterIdentity = null;
       if (visWrap) visWrap.classList.add("hidden");
@@ -2037,11 +2088,11 @@ async function loadOrgDirectory() {
     box.innerHTML = members.map((m) => {
       const initials = (m.name || "U").trim().charAt(0).toUpperCase();
       const avatar = m.picture
-        ? `<img class="user-avatar" src="${m.picture}" alt="${initials}" referrerpolicy="no-referrer" />`
-        : `<span class="user-avatar">${initials}</span>`;
+        ? `<img class="user-avatar" src="${escapeSvg(m.picture)}" alt="${escapeSvg(initials)}" referrerpolicy="no-referrer" />`
+        : `<span class="user-avatar">${escapeSvg(initials)}</span>`;
       const hiddenTag = !m.show_role_publicly ? `<span class="muted" style="font-size:0.7rem">(Hidden from org)</span>` : "";
       const adminRolePicker = isAdmin && m.email && !m.is_self
-        ? `<select style="padding:3px 6px;font-size:0.72rem" onchange="updateMemberRole('${m.email}', this.value)">
+        ? `<select style="padding:3px 6px;font-size:0.72rem" onchange="updateMemberRole(${jsArg(m.email)}, this.value)">
              <option value="CENTRAL_ADMIN" ${m.role === "CENTRAL_ADMIN" ? "selected" : ""}>Admin</option>
              <option value="FACILITY_MANAGER" ${m.role === "FACILITY_MANAGER" ? "selected" : ""}>Manager</option>
              <option value="INSTRUCTOR" ${m.role === "INSTRUCTOR" ? "selected" : ""}>Teacher</option>
@@ -2053,8 +2104,8 @@ async function loadOrgDirectory() {
           <div style="display:flex;align-items:center;gap:8px">
             ${avatar}
             <div>
-              <strong>${m.name}${m.is_self ? " (You)" : ""}</strong> ${hiddenTag}
-              ${m.email ? `<div class="muted" style="font-size:0.72rem">${m.email}</div>` : ""}
+              <strong>${escapeSvg(m.name)}${m.is_self ? " (You)" : ""}</strong> ${hiddenTag}
+              ${m.email ? `<div class="muted" style="font-size:0.72rem">${escapeSvg(m.email)}</div>` : ""}
             </div>
           </div>
           <div style="display:flex;align-items:center;gap:6px">
@@ -2153,10 +2204,10 @@ async function loadPersonalAdminControl() {
           </div>
           ${isOwner ? `
           <div style="display:flex;flex-direction:column;gap:5px">
-            <button type="button" class="btn ${m.status === "ACTIVE" ? "" : "secondary"}" style="padding:4px 8px;font-size:0.72rem" onclick="toggleMasterAdminStatus('${m.master_admin_id}', '${m.status === "ACTIVE" ? "SUSPENDED" : "ACTIVE"}')">
+            <button type="button" class="btn ${m.status === "ACTIVE" ? "" : "secondary"}" style="padding:4px 8px;font-size:0.72rem" onclick="toggleMasterAdminStatus(${jsArg(m.master_admin_id)}, '${m.status === "ACTIVE" ? "SUSPENDED" : "ACTIVE"}')">
               ${m.status === "ACTIVE" ? "Suspend" : "Reactivate"}
             </button>
-            <button type="button" class="btn danger" style="padding:4px 8px;font-size:0.72rem" onclick="removeMasterAdminById('${m.master_admin_id}')">Remove</button>
+            <button type="button" class="btn danger" style="padding:4px 8px;font-size:0.72rem" onclick="removeMasterAdminById(${jsArg(m.master_admin_id)})">Remove</button>
           </div>` : `<span class="badge WARNING">Protected</span>`}
         </div>
       `).join("") || `<div class="muted">No chosen Master Admins yet.</div>`;
@@ -2172,10 +2223,10 @@ async function loadPersonalAdminControl() {
             <div class="muted" style="font-size:0.74rem;margin-top:3px">Org: <strong>${escapeSvg(a.org_name)}</strong> • ${escapeSvg(a.deployment_scope)}</div>
           </div>
           <div style="display:flex;flex-direction:column;gap:5px">
-            <button type="button" class="btn ${a.status === "ACTIVE" ? "" : "secondary"}" style="padding:4px 8px;font-size:0.72rem" onclick="togglePlatformAdminStatus('${a.admin_id}', '${a.status === "ACTIVE" ? "SUSPENDED" : "ACTIVE"}')">
+            <button type="button" class="btn ${a.status === "ACTIVE" ? "" : "secondary"}" style="padding:4px 8px;font-size:0.72rem" onclick="togglePlatformAdminStatus(${jsArg(a.admin_id)}, '${a.status === "ACTIVE" ? "SUSPENDED" : "ACTIVE"}')">
               ${a.status === "ACTIVE" ? "Suspend" : "Reactivate"}
             </button>
-            <button type="button" class="btn danger" style="padding:4px 8px;font-size:0.72rem" onclick="removePlatformAdminById('${a.admin_id}')">Remove</button>
+            <button type="button" class="btn danger" style="padding:4px 8px;font-size:0.72rem" onclick="removePlatformAdminById(${jsArg(a.admin_id)})">Remove</button>
           </div>
         </div>
       `).join("") || `<div class="muted">No Platform / On-Prem Admins registered yet.</div>`;
@@ -2273,10 +2324,10 @@ async function loadMasterOwnerDashboard() {
             </div>
           </div>
           <div style="display:flex;flex-direction:column;gap:5px">
-            <button type="button" class="btn ${a.status === "ACTIVE" ? "" : "secondary"}" style="padding:4px 8px;font-size:0.72rem" onclick="togglePlatformAdminStatus('${a.admin_id}', '${a.status === "ACTIVE" ? "SUSPENDED" : "ACTIVE"}')">
+            <button type="button" class="btn ${a.status === "ACTIVE" ? "" : "secondary"}" style="padding:4px 8px;font-size:0.72rem" onclick="togglePlatformAdminStatus(${jsArg(a.admin_id)}, '${a.status === "ACTIVE" ? "SUSPENDED" : "ACTIVE"}')">
               ${a.status === "ACTIVE" ? "Suspend" : "Reactivate"}
             </button>
-            <button type="button" class="btn danger" style="padding:4px 8px;font-size:0.72rem" onclick="removePlatformAdminById('${a.admin_id}')">Remove</button>
+            <button type="button" class="btn danger" style="padding:4px 8px;font-size:0.72rem" onclick="removePlatformAdminById(${jsArg(a.admin_id)})">Remove</button>
           </div>
         </div>
       `).join("") || `<div class="muted">No platform administrators registered yet.</div>`;
@@ -2355,13 +2406,13 @@ function renderOrgWorkspace(wsData) {
           <div class="muted" style="font-size:0.74rem">${escapeSvg(m.email)} • ${escapeSvg(m.department)}</div>
         </div>
         <div style="display:flex;align-items:center;gap:6px">
-          <select style="padding:3px 6px;font-size:0.72rem" onchange="updateOrgWorkspaceMemberRole('${m.member_id}', this.value)">
+          <select style="padding:3px 6px;font-size:0.72rem" onchange="updateOrgWorkspaceMemberRole(${jsArg(m.member_id)}, this.value)">
             <option value="CENTRAL_ADMIN" ${m.role === "CENTRAL_ADMIN" ? "selected" : ""}>Org Admin</option>
             <option value="FACILITY_MANAGER" ${m.role === "FACILITY_MANAGER" ? "selected" : ""}>Manager</option>
             <option value="INSTRUCTOR" ${m.role === "INSTRUCTOR" ? "selected" : ""}>Teacher</option>
             <option value="STANDARD_USER" ${m.role === "STANDARD_USER" ? "selected" : ""}>Member</option>
           </select>
-          <button type="button" class="btn danger" style="padding:4px 8px;font-size:0.72rem" onclick="removeOrgWorkspaceMember('${m.member_id}')">Remove</button>
+          <button type="button" class="btn danger" style="padding:4px 8px;font-size:0.72rem" onclick="removeOrgWorkspaceMember(${jsArg(m.member_id)})">Remove</button>
         </div>
       </div>
     `).join("") || `<div class="muted">No members in this organisation workspace yet.</div>`;
@@ -2917,9 +2968,9 @@ function renderCrPermissionCategories() {
               <div class="muted" style="font-size:0.7rem">${escapeSvg(p.description)}</div>
             </div>
             <div class="cr-toggle-group">
-              <button type="button" class="cr-toggle-btn ${val === "ALLOW" ? "active-allow" : ""}" onclick="setCrDraftPerm('${p.key}', 'ALLOW')">ALLOW</button>
-              <button type="button" class="cr-toggle-btn ${val === "DENY" ? "active-deny" : ""}" onclick="setCrDraftPerm('${p.key}', 'DENY')">DENY</button>
-              <button type="button" class="cr-toggle-btn ${val === "INHERIT" ? "active-inherit" : ""}" onclick="setCrDraftPerm('${p.key}', 'INHERIT')">INHERIT</button>
+              <button type="button" class="cr-toggle-btn ${val === "ALLOW" ? "active-allow" : ""}" onclick="setCrDraftPerm(${jsArg(p.key)}, 'ALLOW')">ALLOW</button>
+              <button type="button" class="cr-toggle-btn ${val === "DENY" ? "active-deny" : ""}" onclick="setCrDraftPerm(${jsArg(p.key)}, 'DENY')">DENY</button>
+              <button type="button" class="cr-toggle-btn ${val === "INHERIT" ? "active-inherit" : ""}" onclick="setCrDraftPerm(${jsArg(p.key)}, 'INHERIT')">INHERIT</button>
             </div>
           </div>
         `;
@@ -3044,11 +3095,11 @@ window.previewCustomRole = async (roleId) => {
       <div style="margin-top:6px;font-size:0.76rem"><strong>Visible Modules:</strong> ${p.visible_modules.length ? p.visible_modules.map((m) => `<span class="badge OCCUPIED" style="margin-right:4px">${escapeSvg(m)}</span>`).join("") : "<span class='muted'>None (Default Deny)</span>"}</div>
       <div class="cr-preview-cols">
         <div class="cr-preview-col" style="border-color:rgba(16,185,129,0.4)">
-          <strong style="color:#6ee7b7">Effective Allow (${p.allowed_count} • ${p.inherited_count || 0} Inherited)</strong>
+          <strong style="color:#6ee7b7">Effective Allow (${escapeSvg(p.allowed_count)} • ${p.inherited_count || 0} Inherited)</strong>
           <ul>${(p.allowed_permissions || []).map((x) => `<li>${escapeSvg(x.label)}${x.is_inherited ? ` <span class="cr-inh-pill">← ${escapeSvg(x.source)}</span>` : ""}</li>`).join("") || "<li class='muted'>None</li>"}</ul>
         </div>
         <div class="cr-preview-col" style="border-color:rgba(239,68,68,0.4)">
-          <strong style="color:#fca5a5">Explicit Deny (${p.explicit_deny_count || 0}) &amp; Default Blocked (${p.denied_count})</strong>
+          <strong style="color:#fca5a5">Explicit Deny (${p.explicit_deny_count || 0}) &amp; Default Blocked (${escapeSvg(p.denied_count)})</strong>
           <ul>${(p.explicit_deny_permissions || []).map((x) => `<li><strong style="color:#fca5a5">[EXPLICIT DENY]</strong> ${escapeSvg(x.label)}</li>`).join("")}${(p.denied_permissions || []).filter((x) => !(p.explicit_deny_permissions || []).some((e) => e.key === x.key)).slice(0, 6).map((x) => `<li class="muted">${escapeSvg(x.label)} (${escapeSvg(x.winning_rule || "DEFAULT_DENY")})</li>`).join("") || ""}</ul>
         </div>
       </div>
@@ -3193,15 +3244,15 @@ async function loadOrgCustomRolesDashboard() {
             <strong>${escapeSvg(r.name)}</strong>
             <span class="badge ${r.status === "ACTIVE" ? "AVAILABLE" : "MAINTENANCE_ACTIVE"}" style="margin-left:6px">${escapeSvg(r.status)}</span>
             ${r.parent_role_name ? `<span class="cr-inh-pill">Child of ${escapeSvg(r.parent_role_name)}</span>` : ""}
-            <div class="muted" style="font-size:0.73rem;margin-top:2px">Scope: ${escapeSvg(r.scope_label)} • <strong>${r.allowed_count}</strong> Allow (${r.inherited_count || 0} Inherited) / ${r.explicit_deny_count || 0} Explicit Deny • ${r.assigned_member_count} member(s)</div>
+            <div class="muted" style="font-size:0.73rem;margin-top:2px">Scope: ${escapeSvg(r.scope_label)} • <strong>${escapeSvg(r.allowed_count)}</strong> Allow (${r.inherited_count || 0} Inherited) / ${r.explicit_deny_count || 0} Explicit Deny • ${escapeSvg(r.assigned_member_count)} member(s)</div>
             <div class="muted" style="font-size:0.72rem;margin-top:2px">${escapeSvg(r.description)}</div>
           </div>
           <div style="display:flex;flex-wrap:wrap;gap:4px;justify-content:flex-end;max-width:210px">
-            <button type="button" class="btn" style="padding:3px 7px;font-size:0.7rem" onclick="previewCustomRole('${r.role_id}')">Preview</button>
-            <button type="button" class="btn" style="padding:3px 7px;font-size:0.7rem" onclick="editCustomRole('${r.role_id}')">Edit</button>
-            <button type="button" class="btn" style="padding:3px 7px;font-size:0.7rem" onclick="duplicateCustomRole('${r.role_id}')">Duplicate</button>
-            <button type="button" class="btn ${r.status === "ACTIVE" ? "" : "secondary"}" style="padding:3px 7px;font-size:0.7rem" onclick="toggleCustomRoleStatus('${r.role_id}', '${r.status === "ACTIVE" ? "INACTIVE" : "ACTIVE"}')">${r.status === "ACTIVE" ? "Deactivate" : "Activate"}</button>
-            <button type="button" class="btn danger" style="padding:3px 7px;font-size:0.7rem" onclick="deleteCustomRole('${r.role_id}')">Delete</button>
+            <button type="button" class="btn" style="padding:3px 7px;font-size:0.7rem" onclick="previewCustomRole(${jsArg(r.role_id)})">Preview</button>
+            <button type="button" class="btn" style="padding:3px 7px;font-size:0.7rem" onclick="editCustomRole(${jsArg(r.role_id)})">Edit</button>
+            <button type="button" class="btn" style="padding:3px 7px;font-size:0.7rem" onclick="duplicateCustomRole(${jsArg(r.role_id)})">Duplicate</button>
+            <button type="button" class="btn ${r.status === "ACTIVE" ? "" : "secondary"}" style="padding:3px 7px;font-size:0.7rem" onclick="toggleCustomRoleStatus(${jsArg(r.role_id)}, '${r.status === "ACTIVE" ? "INACTIVE" : "ACTIVE"}')">${r.status === "ACTIVE" ? "Deactivate" : "Activate"}</button>
+            <button type="button" class="btn danger" style="padding:3px 7px;font-size:0.7rem" onclick="deleteCustomRole(${jsArg(r.role_id)})">Delete</button>
           </div>
         </div>
       `).join("") || `<div class="muted">No custom roles created yet.</div>`;

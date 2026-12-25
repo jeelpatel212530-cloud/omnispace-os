@@ -240,7 +240,7 @@
       .replace(/&/g, "&amp;")
       .replace(/</g, "&lt;")
       .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;");
+      .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
   }
 
   function renderVoiceConfigUI() {
@@ -295,7 +295,7 @@
         const badgeClass = ev.rbac_blocked ? "MAINTENANCE_ACTIVE" : "AVAILABLE";
         const piiNote =
           ev.pii_redactions > 0
-            ? `<span class="badge WARNING">Zero-PII: ${ev.pii_redactions} redacted</span>`
+            ? `<span class="badge WARNING">Zero-PII: ${escapeHtml(ev.pii_redactions)} redacted</span>`
             : "";
         return `
           <div class="voice-audit-row">

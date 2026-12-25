@@ -1,15 +1,15 @@
 /* OmniSpace Lightweight Service Worker (Network-First Freshness + Offline Fallback) */
-const CACHE_NAME = "omnispace-shell-081e1a30d80c";
+const CACHE_NAME = "omnispace-shell-5105ed218f9b";
 const SHELL_ASSETS = [
   "/",
   "/manifest.json",
-  "/static/styles.css?v=081e1a30d80c",
-  "/static/app.js?v=081e1a30d80c",
-  "/static/e2e_modal.js?v=081e1a30d80c",
-  "/static/workspace_spatial.js?v=081e1a30d80c",
-  "/static/vertical_and_upgrades.js?v=081e1a30d80c",
-  "/static/voice_assistant.js?v=081e1a30d80c",
-  "/static/kiosk.js?v=081e1a30d80c",
+  "/static/styles.css?v=5105ed218f9b",
+  "/static/app.js?v=5105ed218f9b",
+  "/static/e2e_modal.js?v=5105ed218f9b",
+  "/static/workspace_spatial.js?v=5105ed218f9b",
+  "/static/vertical_and_upgrades.js?v=5105ed218f9b",
+  "/static/voice_assistant.js?v=5105ed218f9b",
+  "/static/kiosk.js?v=5105ed218f9b",
   "/static/badges/shadow-wolf.svg",
 ];
 
@@ -33,14 +33,13 @@ self.addEventListener("fetch", (event) => {
   const req = event.request;
   const url = new URL(req.url);
 
-  // Never intercept SSE streams or non-GET API mutations
-  if (req.method !== "GET" || url.pathname.startsWith("/api/v1/stream")) {
+  // API answers can hold private data, so they always go to the network and are never stored
+  if (req.method !== "GET" || url.pathname.startsWith("/api/")) {
     return;
   }
 
-  // Always prefer fresh network for API JSON, HTML documents, and static JS/CSS; fall back to cache only when offline
+  // Prefer the network for pages, scripts and styles; use the cached copy only when offline
   if (
-    url.pathname.startsWith("/api/") ||
     req.mode === "navigate" ||
     url.pathname === "/" ||
     url.pathname.startsWith("/kiosk/") ||

@@ -37,11 +37,20 @@ services:
         value: /app/deploy/keys/omnispace_license_pub.pem
       - key: ADMIN_EMAILS
         sync: false
+      # Your own Google email. Without it nobody holds the top platform role.
+      - key: MASTER_OWNER_EMAIL
+        sync: false
+      # Who may join without an invitation, e.g. "college.edu=horizon-univ". Empty = invited people only.
+      - key: ALLOWED_EMAIL_DOMAINS
+        sync: false
       - key: DB_POOL_MIN_SIZE
         value: "2"
       - key: DB_POOL_MAX_SIZE
         value: "12"
       - key: DB_POOL_TIMEOUT_SECONDS
         value: "10"
+      # Render adds one proxy in front of the app; only that address entry is trusted for rate limits.
+      - key: TRUSTED_PROXY_HOPS
+        value: "1"
       - key: PORT
         value: "8000"

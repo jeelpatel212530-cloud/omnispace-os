@@ -448,7 +448,7 @@ class NotificationDispatcher:
 
     def get_config(self, tenant_id: str, mask_secrets: bool = True) -> Dict[str, Any]:
         self.store._assert_tenant(tenant_id)
-        cfg = copy.deepcopy(self.store.notification_configs.get(tenant_id) or self._default_config(tenant_id))
+        cfg = self._effective_config(tenant_id)
         if mask_secrets:
             if cfg["webhook"].get("signing_secret"):
                 cfg["webhook"]["signing_secret"] = "***configured***"
@@ -469,6 +469,7 @@ class NotificationDispatcher:
             raise PermissionDeniedError(f"Role '{role}' cannot modify notification dispatch channels.")
 
         cfg = copy.deepcopy(self.store.notification_configs.get(tenant_id) or self._default_config(tenant_id))
+        before = copy.deepcopy(cfg)
         if "enabled" in updates and updates["enabled"] is not None:
             cfg["enabled"] = bool(updates["enabled"])
         if "enabled_events" in updates and updates["enabled_events"] is not None:
@@ -515,9 +516,46 @@ class NotificationDispatcher:
             if "enabled" in wa:
                 cfg["whatsapp"]["enabled"] = bool(wa["enabled"]) and bool(api_url)
 
+        # A saved secret only ever goes to the address it was entered for. If the address changes
+        # and no new secret is given, drop the old one instead of sending it somewhere new.
+        for channel, address_field, secret_fields in self._SECRET_BINDINGS:
+            moved = cfg[channel].get(address_field) != before[channel].get(address_field)
+            for field in secret_fields:
+                supplied = (updates.get(channel) or {}).get(field)
+                if moved and (not supplied or supplied == "***configured***"):
+                    cfg[channel][field] = ""
+        self._strip_platform_secrets(cfg)
+
         cfg["updated_at"] = iso_now()
         self.store.notification_configs[tenant_id] = cfg
         return self.get_config(tenant_id, mask_secrets=True)
+
+    _SECRET_BINDINGS = (
+        ("webhook", "url", ("signing_secret",)),
+        ("email", "smtp_host", ("smtp_user", "smtp_password")),
+        ("whatsapp", "api_url", ("bearer_token",)),
+    )
+
+    def _strip_platform_secrets(self, cfg: Dict[str, Any]) -> None:
+        """Keep the platform's own secrets in the environment, never in an organisation's saved settings."""
+        platform = self._default_config(cfg["tenant_id"])
+        for channel, _address_field, secret_fields in self._SECRET_BINDINGS:
+            for field in secret_fields:
+                if field != "smtp_user" and cfg[channel].get(field) and cfg[channel][field] == platform[channel][field]:
+                    cfg[channel][field] = ""
+
+    def _effective_config(self, tenant_id: str) -> Dict[str, Any]:
+        """The saved settings, with platform secrets filled in only for the platform's own address."""
+        platform = self._default_config(tenant_id)
+        saved = self.store.notification_configs.get(tenant_id)
+        if not saved:
+            return platform
+        cfg = copy.deepcopy(saved)
+        for channel, address_field, secret_fields in self._SECRET_BINDINGS:
+            if cfg[channel].get(address_field) and cfg[channel][address_field] == platform[channel][address_field]:
+                for field in secret_fields:
+                    cfg[channel][field] = cfg[channel].get(field) or platform[channel][field]
+        return cfg
 
     def _send_webhook(self, wh: Dict[str, Any], envelope: Dict[str, Any]) -> Dict[str, Any]:
         url = wh.get("url", "").strip()
@@ -609,7 +647,7 @@ class NotificationDispatcher:
         severity: str = "INFO",
     ) -> Dict[str, Any]:
         self.store._assert_tenant(tenant_id)
-        cfg = self.store.notification_configs.get(tenant_id) or self._default_config(tenant_id)
+        cfg = self._effective_config(tenant_id)
 
         envelope = {
             "dispatch_id": f"ntf-{uuid.uuid4().hex[:10]}",

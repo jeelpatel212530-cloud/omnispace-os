@@ -15,6 +15,10 @@
     return ($("roleSelect") && $("roleSelect").value) || "CENTRAL_ADMIN";
   }
 
+  function esc(val) {
+    return String(val ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+  }
+
   async function api(url, opts = {}) {
     const res = await fetch(url, {
       headers: { "Content-Type": "application/json", ...(opts.headers || {}) },
@@ -102,7 +106,7 @@
       if (mandatory) {
         refugeBanner.classList.remove("hidden");
         refugeBanner.innerHTML =
-          `<strong>STATUTORY HIGH-RISE SAFETY OVERLAY (NON-DISMISSIBLE):</strong> ${rules.refuge_floor_notice || "Refuge Floors & Fire Stair Cores are pinned across 2D/3D Digital Twins."}`;
+          `<strong>STATUTORY HIGH-RISE SAFETY OVERLAY (NON-DISMISSIBLE):</strong> ${esc(rules.refuge_floor_notice || "Refuge Floors & Fire Stair Cores are pinned across 2D/3D Digital Twins.")}`;
       } else {
         refugeBanner.classList.add("hidden");
       }
@@ -112,21 +116,21 @@
     const summaryEl = $("voVerticalSummary");
     if (summaryEl) {
       const rolesHtml = (bp.default_roles || [])
-        .map((r) => `<span class="badge OCCUPIED" style="margin:2px">${r.label || r.title}</span>`)
+        .map((r) => `<span class="badge OCCUPIED" style="margin:2px">${esc(r.label || r.title)}</span>`)
         .join(" ");
       const customHtml = (bp.suggested_custom_roles || [])
-        .map((r) => `<span class="badge AVAILABLE" style="margin:2px">${r.name}</span>`)
+        .map((r) => `<span class="badge AVAILABLE" style="margin:2px">${esc(r.name)}</span>`)
         .join(" ");
       const legendHtml = Object.entries(bp.legend_icons_3d || {})
-        .map(([k, v]) => `<span class="badge" style="margin:2px;background:#0f172a;border:1px solid #334155">${k}: ${v}</span>`)
+        .map(([k, v]) => `<span class="badge" style="margin:2px;background:#0f172a;border:1px solid #334155">${esc(k)}: ${esc(v)}</span>`)
         .join(" ");
       const kpiHtml = (bp.kpi_cards || [])
-        .map((c) => `<div style="padding:8px 10px;border:1px solid #1e293b;border-radius:8px;background:#0a1222"><strong>${c.label}</strong><div class="muted" style="font-size:0.75rem">${c.key || c.metric || ""}</div></div>`)
+        .map((c) => `<div style="padding:8px 10px;border:1px solid #1e293b;border-radius:8px;background:#0a1222"><strong>${esc(c.label)}</strong><div class="muted" style="font-size:0.75rem">${esc(c.key || c.metric || "")}</div></div>`)
         .join("");
 
       summaryEl.innerHTML = `
-        <div style="margin-bottom:8px"><strong>Active Vertical:</strong> ${bp.display_name || profile.vertical_id} (<code>${profile.vertical_id}</code>)</div>
-        <div style="margin-bottom:8px"><strong>Terminology:</strong> Spaces → <em>${term.space_plural || "Spaces"}</em> • Occupants → <em>${term.occupant_plural || "Occupants"}</em> • Bookings → <em>${term.booking_label || "Bookings"}</em> • Tickets → <em>${term.ticket_label || "Tickets"}</em></div>
+        <div style="margin-bottom:8px"><strong>Active Vertical:</strong> ${esc(bp.display_name || profile.vertical_id)} (<code>${esc(profile.vertical_id)}</code>)</div>
+        <div style="margin-bottom:8px"><strong>Terminology:</strong> Spaces → <em>${esc(term.space_plural || "Spaces")}</em> • Occupants → <em>${esc(term.occupant_plural || "Occupants")}</em> • Bookings → <em>${esc(term.booking_label || "Bookings")}</em> • Tickets → <em>${esc(term.ticket_label || "Tickets")}</em></div>
         <div style="margin-bottom:8px"><strong>Auto-Assigned Roles:</strong><br/>${rolesHtml}</div>
         <div style="margin-bottom:8px"><strong>Pre-Seeded Custom Role Templates (8-Level Conflict Validated):</strong><br/>${customHtml}</div>
         <div style="margin-bottom:8px"><strong>3D Digital Twin Legend Icons:</strong><br/>${legendHtml}</div>
@@ -287,7 +291,7 @@
             const row = document.createElement("div");
             row.dataset.eventId = dedupKey;
             row.style.cssText = "padding:6px 8px;border-bottom:1px solid #1e293b;font-size:0.78rem";
-            row.innerHTML = `<strong>${parsed.event_type}</strong> <span class="muted">${(parsed.timestamp || "").slice(11, 19)}</span> — <code>${JSON.stringify(parsed.payload || {}).slice(0, 120)}</code>`;
+            row.innerHTML = `<strong>${esc(parsed.event_type)}</strong> <span class="muted">${esc((parsed.timestamp || "").slice(11, 19))}</span> — <code>${esc(JSON.stringify(parsed.payload || {}).slice(0, 120))}</code>`;
             liveBox.prepend(row);
             while (liveBox.children.length > 20) liveBox.removeChild(liveBox.lastChild);
           }
@@ -342,10 +346,10 @@
     const telBox = $("voGateTelemetry");
     if (telBox) {
       const gates = Object.values(tel.gates || {}).map(
-        (g) => `<span class="badge AVAILABLE" style="margin:2px">${g.label}: ${g.active_visitor_count}/${g.gate_capacity}</span>`
+        (g) => `<span class="badge AVAILABLE" style="margin:2px">${esc(g.label)}: ${esc(g.active_visitor_count)}/${esc(g.gate_capacity)}</span>`
       ).join(" ");
       const bays = Object.values(tel.parking_bays || {}).map(
-        (b) => `<span class="badge OCCUPIED" style="margin:2px">${b.label}: ${b.occupied_slots}/${b.total_slots}</span>`
+        (b) => `<span class="badge OCCUPIED" style="margin:2px">${esc(b.label)}: ${esc(b.occupied_slots)}/${esc(b.total_slots)}</span>`
       ).join(" ");
       telBox.innerHTML = `<div><strong>Zero-PII Gate Headcounts:</strong> ${gates}</div><div style="margin-top:6px"><strong>Parking Bays:</strong> ${bays}</div>`;
     }
@@ -356,14 +360,14 @@
         ? rows.map((p) => `
             <div style="padding:8px;border:1px solid #1e293b;border-radius:8px;background:#0a1222;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
               <div>
-                <strong>${p.visitor_badge_ref}</strong> <span class="badge ${p.status === "checked_in" ? "AVAILABLE" : "OCCUPIED"}">${p.status}</span>
-                <div class="muted" style="font-size:0.74rem">${p.pass_type} • Gate: ${p.gate_id} • Valid until: ${(p.valid_until || "").slice(0, 16)}</div>
-                <code style="font-size:0.7rem">${p.qr_token}</code>
+                <strong>${esc(p.visitor_badge_ref)}</strong> <span class="badge ${p.status === "checked_in" ? "AVAILABLE" : "OCCUPIED"}">${esc(p.status)}</span>
+                <div class="muted" style="font-size:0.74rem">${esc(p.pass_type)} • Gate: ${esc(p.gate_id)} • Valid until: ${esc((p.valid_until || "").slice(0, 16))}</div>
+                <code style="font-size:0.7rem">${esc(p.qr_token)}</code>
               </div>
               <div style="display:flex;gap:6px;flex-wrap:wrap">
-                ${p.status === "requested" ? `<button class="btn secondary" data-gp-approve="${p.pass_id}" style="padding:4px 8px;font-size:0.72rem">Approve</button>` : ""}
-                ${p.status === "approved" ? `<button class="btn primary" data-gp-scan="${p.qr_token}" data-gp-act="CHECK_IN" style="padding:4px 8px;font-size:0.72rem">Scan Check-In</button>` : ""}
-                ${p.status === "checked_in" ? `<button class="btn" data-gp-scan="${p.qr_token}" data-gp-act="CHECK_OUT" style="padding:4px 8px;font-size:0.72rem">Scan Check-Out</button>` : ""}
+                ${p.status === "requested" ? `<button class="btn secondary" data-gp-approve="${esc(p.pass_id)}" style="padding:4px 8px;font-size:0.72rem">Approve</button>` : ""}
+                ${p.status === "approved" ? `<button class="btn primary" data-gp-scan="${esc(p.qr_token)}" data-gp-act="CHECK_IN" style="padding:4px 8px;font-size:0.72rem">Scan Check-In</button>` : ""}
+                ${p.status === "checked_in" ? `<button class="btn" data-gp-scan="${esc(p.qr_token)}" data-gp-act="CHECK_OUT" style="padding:4px 8px;font-size:0.72rem">Scan Check-Out</button>` : ""}
                 <a class="btn" href="/api/v1/gatepasses/${encodeURIComponent(tid)}/${encodeURIComponent(p.pass_id)}/qr.png" target="_blank" style="padding:4px 8px;font-size:0.72rem;text-decoration:none">QR PNG</a>
               </div>
             </div>
@@ -383,10 +387,10 @@
       const sup = roster.primary_supervisor;
       const timers = Object.entries(pol.timers_minutes || {})
         .slice(0, 6)
-        .map(([k, v]) => `<span class="badge WARNING" style="margin:2px">${k}: ${v}m</span>`)
+        .map(([k, v]) => `<span class="badge WARNING" style="margin:2px">${esc(k)}: ${esc(v)}m</span>`)
         .join(" ");
       box.innerHTML = `
-        <div><strong>On-Duty Shift Supervisor:</strong> ${sup ? `${sup.person_name} (${sup.role_title}, ${sup.start_hour}:00–${sup.end_hour}:00 UTC)` : "None"}</div>
+        <div><strong>On-Duty Shift Supervisor:</strong> ${sup ? `${esc(sup.person_name)} (${esc(sup.role_title)}, ${esc(sup.start_hour)}:00–${esc(sup.end_hour)}:00)` : "None"}</div>
         <div style="margin-top:6px"><strong>Active SLA Timers:</strong><br/>${timers}</div>
       `;
     }
@@ -399,14 +403,14 @@
     if (box && data.totals) {
       const t = data.totals;
       const locked = (data.hard_locked_critical_zones || [])
-        .map((s) => `<span class="badge MAINTENANCE_ACTIVE" style="margin:2px">LOCKED: ${s.code} (${s.type})</span>`)
+        .map((s) => `<span class="badge MAINTENANCE_ACTIVE" style="margin:2px">LOCKED: ${esc(s.code)} (${esc(s.type)})</span>`)
         .join(" ");
       box.innerHTML = `
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;margin-bottom:8px">
-          <div style="padding:8px;border:1px solid #1e293b;border-radius:8px;background:#0a1222"><div class="muted" style="font-size:0.72rem">Logged kWh Saved</div><strong>${t.logged_kwh_saved} kWh</strong></div>
-          <div style="padding:8px;border:1px solid #1e293b;border-radius:8px;background:#0a1222"><div class="muted" style="font-size:0.72rem">CO₂ Avoided</div><strong>${t.logged_co2_avoided_kg} kg</strong></div>
-          <div style="padding:8px;border:1px solid #1e293b;border-radius:8px;background:#0a1222"><div class="muted" style="font-size:0.72rem">Live Shaveable Peak</div><strong>${t.live_throttleable_peak_kw} kW</strong></div>
-          <div style="padding:8px;border:1px solid #1e293b;border-radius:8px;background:#0a1222"><div class="muted" style="font-size:0.72rem">Est. Monthly ROI</div><strong>₹${t.estimated_monthly_cost_saved_inr}</strong></div>
+          <div style="padding:8px;border:1px solid #1e293b;border-radius:8px;background:#0a1222"><div class="muted" style="font-size:0.72rem">Logged kWh Saved</div><strong>${esc(t.logged_kwh_saved)} kWh</strong></div>
+          <div style="padding:8px;border:1px solid #1e293b;border-radius:8px;background:#0a1222"><div class="muted" style="font-size:0.72rem">CO₂ Avoided</div><strong>${esc(t.logged_co2_avoided_kg)} kg</strong></div>
+          <div style="padding:8px;border:1px solid #1e293b;border-radius:8px;background:#0a1222"><div class="muted" style="font-size:0.72rem">Live Shaveable Peak</div><strong>${esc(t.live_throttleable_peak_kw)} kW</strong></div>
+          <div style="padding:8px;border:1px solid #1e293b;border-radius:8px;background:#0a1222"><div class="muted" style="font-size:0.72rem">Est. Monthly ROI</div><strong>₹${esc(t.estimated_monthly_cost_saved_inr)}</strong></div>
         </div>
         <div><strong>Hard BMS Protected Zones (Never Throttled):</strong><br/>${locked || "None"}</div>
       `;

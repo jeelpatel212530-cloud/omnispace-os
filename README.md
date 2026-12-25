@@ -17,10 +17,29 @@ A complete, runnable, 100% free-to-host full-stack web application unifying all 
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
-uvicorn backend.main:app --reload --port 8000
+./start.sh
 ```
 
-Open **http://localhost:8000** in your browser.
+Open **http://localhost:8000** in your browser. `start.sh` runs in demo mode: login is off and sample data is loaded, so never use it on a server.
+
+---
+
+## Settings a Real Installation Needs
+
+The app refuses to start without the first two, and refuses to start with login switched off.
+
+| Setting | What it is for |
+|---|---|
+| `JWT_SECRET` | Signs logins, gate passes and door codes. At least 32 random characters. Changing it signs everyone out and voids printed codes. |
+| `CONNECTOR_API_KEY` | Lets sensors and the Wi-Fi collector send counts. At least 16 random characters. |
+| `MASTER_OWNER_EMAIL` | Your own Google email. Without it nobody has the top platform role. |
+| `ALLOWED_EMAIL_DOMAINS` | Who can join without an invitation, for example `college.edu=horizon-univ`. Leave empty for invited people only. |
+| `TRUSTED_PROXY_HOPS` | Number of proxies in front of the app: `1` on Render or behind Caddy, `0` if there are none. |
+| `CAMPUS_TIMEZONE` | Time zone for kiosks and staff shifts. Default `Asia/Kolkata`. |
+
+Run one server worker (`WEB_CONCURRENCY=1`) for now. Each worker still keeps its own copy of the data.
+
+**Door kiosks:** select a room as an admin or facility manager, choose **Set Up Door Kiosk**, and open the link once on the tablet.
 
 ---
 
@@ -44,7 +63,7 @@ Open **http://localhost:8000** in your browser.
      1. Create a free database at [Neon](https://neon.tech) (no credit card required).
      2. Copy your PostgreSQL connection string (`postgresql://user:pass@ep-xxx.aws.neon.tech/neondb?sslmode=require`).
      3. In Render's **Environment** tab, add `DATABASE_URL` = your Neon connection string and `AUTO_INIT_SQL=true`.
-     4. On startup, OmniSpace automatically initializes `db/omnispace_neon_schema.sql` and saves every change to Neon PostgreSQL (and falls back cleanly to local SQLite if `DATABASE_URL` is unset).
+     4. On startup, OmniSpace automatically initializes `db/omnispace_neon_schema.sql` and saves every change to Neon PostgreSQL (local SQLite is used only when `DATABASE_URL` is unset; if the database cannot be reached, the app stops instead of starting with demo data).
    - *(Optional)* Add environment variable `GEMINI_API_KEY` from [Google AI Studio](https://aistudio.google.com/) if you also want live Gemini LLM responses alongside the built-in zero-cost tool-calling engine.
    - Click **Deploy Web Service**.
 
@@ -53,5 +72,10 @@ Open **http://localhost:8000** in your browser.
 ## Run Automated Tests (Zero External Dependencies)
 
 ```bash
-python3 -m unittest discover -s tests -v
+pip install pytest httpx
+PYTHONPATH=. pytest
 ```
+
+To include PostgreSQL, set `TEST_DATABASE_URL` to an empty test database first.
+
+Check a deployed site from the outside with `bash scripts/smoke_test_live.sh https://your-site.example`.

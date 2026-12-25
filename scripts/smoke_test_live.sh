@@ -1,38 +1,28 @@
 #!/usr/bin/env bash
+# Checks a deployed OmniSpace from the outside, without signing in.
+# Anything that could show private data must answer 401.
 set -euo pipefail
 
-BASE="${1:-https://omnispace-os.onrender.com}"
-echo "Running OmniSpace backend API guard checks against: $BASE"
-echo ""
+BASE="${1:?Usage: smoke_test_live.sh https://your-site.example}"
+failed=0
 
-# 1. Health & Persistence (expect 200)
-curl -s -o /dev/null -w "Health (expect 200):               %{http_code}\n" "$BASE/api/health"
-curl -s -o /dev/null -w "Persistence (expect 200):          %{http_code}\n" "$BASE/api/v1/persistence/status"
+check() { # name, expected status, curl arguments...
+  local name="$1" expected="$2"; shift 2
+  local got
+  got=$(curl -s -o /dev/null -w "%{http_code}" "$@")
+  if [ "$got" = "$expected" ]; then echo "ok    $name ($got)"; else echo "FAIL  $name: expected $expected, got $got"; failed=1; fi
+}
 
-# 2. Zero-Visibility Privacy Firewall: Master Owner blocked from Org Workspace & Vault (expect 403)
-curl -s -o /dev/null -w "Owner->OrgWorkspace (expect 403):  %{http_code}\n" \
-  "$BASE/api/v1/governance/org/horizon-univ/workspace?tenant_id=horizon-univ&role=MASTER_OWNER"
-curl -s -o /dev/null -w "Owner->OrgVault (expect 403):      %{http_code}\n" \
-  "$BASE/api/v1/vault/horizon-univ/status?tenant_id=horizon-univ&role=MASTER_OWNER"
+check "Health page"            200 "$BASE/api/health"
+check "Ready to serve"         200 "$BASE/health/ready"
+check "Campus data"            401 "$BASE/api/v1/state?tenant_id=horizon-univ"
+check "Gate passes"            401 "$BASE/api/v1/gatepasses/horizon-univ"
+check "Staff roster"           401 "$BASE/api/v1/sla/horizon-univ/roster"
+check "3D floor plan"          401 "$BASE/api/v1/spatial/horizon-univ/scene-3d"
+check "Live event stream"      401 --max-time 10 "$BASE/api/v1/stream/horizon-univ"
+check "Kiosk without a token"  401 "$BASE/api/v1/kiosk/horizon-univ/sp-lh204/status"
+check "Data reset"             401 -X POST "$BASE/api/v1/persistence/reset"
+check "Sensor without a key"   401 -X POST -H "Content-Type: application/json" \
+  -d '{"space_id":"sp-sh201","anon_device_count":1}' "$BASE/api/v1/telemetry/webhook?tenant_id=horizon-univ"
 
-# 3. Cross-Org Isolation: horizon-univ Admin blocked from apex-coaching (expect 403)
-curl -s -o /dev/null -w "CrossOrg (expect 403):             %{http_code}\n" \
-  "$BASE/api/v1/governance/org/apex-coaching/workspace?tenant_id=horizon-univ&role=CENTRAL_ADMIN"
-
-# 4. Zero-PII IoT Webhook Rejection (expect 422)
-curl -s -o /dev/null -w "Webhook PII (expect 422):          %{http_code}\n" -X POST \
-  -H "Content-Type: application/json" \
-  -d '{"space_id":"sp-sh201","student_name":"Test","mac_address":"AA:BB:CC:11:22:33"}' \
-  "$BASE/api/v1/telemetry/webhook?tenant_id=horizon-univ"
-
-# 5. Hard BMS Exclusion Lock on Wet Lab (expect 423)
-curl -s -o /dev/null -w "WetLab BMS Lock (expect 423):      %{http_code}\n" -X POST \
-  "$BASE/api/v1/bms/spaces/sp-wet206/throttle?tenant_id=horizon-univ&role=CENTRAL_ADMIN"
-
-# 6. Statutory Emergency Triage Gate without Disclaimer (expect 428)
-curl -s -o /dev/null -w "Triage Unack (expect 428):         %{http_code}\n" \
-  "$BASE/api/v1/triage/overlay?tenant_id=horizon-univ&role=CENTRAL_ADMIN&acknowledged=false"
-
-# 7. Vertical Blueprints & Kiosk Status (expect 200)
-curl -s -o /dev/null -w "Verticals (expect 200):            %{http_code}\n" "$BASE/api/v1/vertical-blueprints"
-curl -s -o /dev/null -w "Kiosk Status (expect 200):         %{http_code}\n" "$BASE/api/v1/kiosk/horizon-univ/sp-lh204/status"
+exit "$failed"

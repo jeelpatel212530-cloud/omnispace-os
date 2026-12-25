@@ -30,7 +30,10 @@ from backend.core import (
     PermissionDeniedError,
     TenantIsolationError,
     ZeroPIIViolationError,
+    campus_timezone,
+    campus_timezone_name,
     iso_now,
+    parse_iso,
     utc_now,
     validate_zero_pii,
 )
@@ -109,6 +112,7 @@ class RealtimeEventBroker:
         max_events: Optional[int] = None,
         include_recent: int = 3,
         last_event_id: Optional[str] = None,
+        only_space_id: Optional[str] = None,
     ) -> AsyncGenerator[str, None]:
         self.store._assert_tenant(tenant_id)
         loop = asyncio.get_running_loop()
@@ -121,6 +125,11 @@ class RealtimeEventBroker:
         sent_ids: set[str] = set()
         if last_event_id:
             sent_ids.add(str(last_event_id).strip())
+
+        def _visible(ev: Dict[str, Any]) -> bool:
+            if only_space_id is None:
+                return True
+            return (ev.get("space_id") or (ev.get("payload") or {}).get("space_id")) == only_space_id
 
         def _evt_id(ev: Dict[str, Any]) -> str:
             return str(ev.get("id") or f"{ev.get('event_type', 'EVT')}:{ev.get('timestamp', '')}")
@@ -155,7 +164,7 @@ class RealtimeEventBroker:
                     recent = trimmed if seen_anchor else [ev for ev in recent if _evt_id(ev) not in sent_ids]
                 for ev in recent:
                     eid = _evt_id(ev)
-                    if eid in sent_ids:
+                    if eid in sent_ids or not _visible(ev):
                         continue
                     sent_ids.add(eid)
                     ev_type = ev.get("event_type", "EVENT")
@@ -167,7 +176,7 @@ class RealtimeEventBroker:
             while True:
                 try:
                     evt = await asyncio.wait_for(queue.get(), timeout=heartbeat_seconds)
-                    if evt.get("tenant_id") != tenant_id:
+                    if evt.get("tenant_id") != tenant_id or not _visible(evt):
                         continue
                     eid = _evt_id(evt)
                     if eid in sent_ids:
@@ -226,14 +235,14 @@ class VisitorGatepassAndParkingEngine:
                     "MAIN_GATE": {
                         "gate_id": "MAIN_GATE",
                         "label": "Main Entry Gatehouse",
-                        "active_visitor_count": 4,
+                        "active_visitor_count": 0,
                         "gate_capacity": 25,
                         "updated_at": iso_now(),
                     },
                     "SERVICE_GATE": {
                         "gate_id": "SERVICE_GATE",
                         "label": "Delivery & Contractor Gate",
-                        "active_visitor_count": 2,
+                        "active_visitor_count": 0,
                         "gate_capacity": 15,
                         "updated_at": iso_now(),
                     },
@@ -242,7 +251,7 @@ class VisitorGatepassAndParkingEngine:
                     "VISITOR_LOT_A": {
                         "bay_id": "VISITOR_LOT_A",
                         "label": "Visitor Parking Lot A",
-                        "occupied_slots": 12,
+                        "occupied_slots": 0,
                         "total_slots": 20,
                         "updated_at": iso_now(),
                     },
@@ -552,6 +561,8 @@ class VisitorGatepassAndParkingEngine:
 # UPGRADE 3: SLA Escalation Engine & Shift/Roster Awareness
 # ==============================================================================
 
+SLA_ESCALATION_WAIT = timedelta(minutes=30)
+
 DEFAULT_SLA_TIMERS_MINS: Dict[str, int] = {
     "icu_biomed_fault": 15,
     "high_rise_elevator_outage": 20,
@@ -689,7 +700,7 @@ class SLAEscalationAndShiftEngine:
     def get_on_duty_roster(self, tenant_id: str, at_time: Optional[datetime] = None) -> Dict[str, Any]:
         roster = self._ensure_roster(tenant_id)
         now = at_time or utc_now()
-        hr = now.hour
+        hr = now.astimezone(campus_timezone(self.store.organizations.get(tenant_id))).hour
         on_duty = [
             copy.deepcopy(s) for s in roster
             if s.get("active", True) and self._is_hour_in_shift(hr, int(s["start_hour"]), int(s["end_hour"]))
@@ -701,7 +712,7 @@ class SLAEscalationAndShiftEngine:
         return {
             "tenant_id": tenant_id,
             "evaluated_at": now.isoformat(),
-            "evaluated_hour_utc": hr,
+            "evaluated_hour_local": hr,
             "on_duty_staff": on_duty,
             "primary_supervisor": supervisors[0] if supervisors else None,
             "escalation_chain": supervisors,
@@ -777,7 +788,12 @@ class SLAEscalationAndShiftEngine:
                 due_dt = due_dt.replace(tzinfo=timezone.utc)
 
             if now > due_dt and not wo.get("acknowledged_at"):
-                next_level = int(wo.get("escalation_level", 0)) + 1
+                level = int(wo.get("escalation_level", 0))
+                last = wo.get("last_escalated_at")
+                # Give each person time to respond, and stop once the last one has been told.
+                if level >= max(1, len(chain)) or (last and now - parse_iso(last) < SLA_ESCALATION_WAIT):
+                    continue
+                next_level = level + 1
                 target = chain[min(next_level - 1, len(chain) - 1)] if chain else {
                     "person_name": "Default Operations Escalation",
                     "role_title": "Supervisor",
@@ -1039,6 +1055,9 @@ class KioskActionEngine:
             ],
             key=lambda x: x.get("start_time", ""),
         )
+        now = utc_now()
+        current = next((s for s in room_schedules if parse_iso(s["start_time"]) <= now < parse_iso(s["end_time"])), None)
+        upcoming = next((s for s in room_schedules if parse_iso(s["start_time"]) > now), None)
         open_wos = [
             {
                 "ticket_id": w["ticket_id"],
@@ -1059,13 +1078,28 @@ class KioskActionEngine:
             "vertical_display_name": bp.get("display_name", vprofile["vertical_id"]),
             "terminology": bp.get("terminology", {}),
             "space": sp,
-            "current_booking": room_schedules[0] if room_schedules else None,
-            "next_booking": room_schedules[1] if len(room_schedules) > 1 else None,
+            "current_booking": current,
+            "next_booking": upcoming,
+            "timezone": campus_timezone_name(self.store.organizations.get(tenant_id)),
             "open_work_orders": open_wos,
             "qr_token": qr_info["rotating_qr_token"],
             "stream_url": f"/api/v1/stream/{tenant_id}",
             "timestamp": iso_now(),
         }
+
+    def _is_outdated_tap(self, space_id: str, client_timestamp: Optional[str]) -> bool:
+        """True for an offline tap that synced late, once newer information about the room exists."""
+        if not client_timestamp:
+            return False
+        try:
+            tapped = parse_iso(client_timestamp)
+        except ValueError:
+            return False
+        delay = utc_now() - tapped
+        if delay <= timedelta(minutes=2):
+            return False
+        last_seen = self.store.space_live_state.get(space_id, {}).get("last_telemetry_at")
+        return delay > timedelta(minutes=60) or bool(last_seen and parse_iso(last_seen) > tapped)
 
     def execute_kiosk_action(
         self,
@@ -1094,7 +1128,9 @@ class KioskActionEngine:
         data = dict(payload or {})
         vprofile = self.vertical_engine.get_vertical_profile(tenant_id)
 
-        if act == "QR_CHECK_IN":
+        if act in ("QR_CHECK_IN", "EARLY_RELEASE", "TURNOVER_COMPLETE") and self._is_outdated_tap(space_id, client_timestamp):
+            res = {"space_id": space_id, "action": act, "skipped": True, "reason": "Recorded too late to change the room."}
+        elif act == "QR_CHECK_IN":
             res = self.telemetry_engine.qr_action(tenant_id, "INSTRUCTOR", space_id, "CHECK_IN")
         elif act == "EARLY_RELEASE":
             res = self.telemetry_engine.qr_action(

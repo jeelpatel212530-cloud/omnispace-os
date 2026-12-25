@@ -39,6 +39,7 @@ from backend.core import (
     TenantIsolationError,
     ZeroPIIViolationError,
     iso_now,
+    parse_iso,
     utc_now,
     validate_zero_pii,
 )
@@ -119,7 +120,7 @@ class RBACEnforcer:
             "created_at": iso_now(),
         }
         self.store.guest_tokens[token_id] = rec
-        self.store.emit_event(tenant_id, "GUEST_TOKEN_ISSUED", {"token_id": token_id, "rooms": len(room_scope)})
+        self.store.emit_event(tenant_id, "GUEST_TOKEN_ISSUED", {"label": label, "rooms": len(room_scope)})
         return rec
 
 
@@ -743,15 +744,14 @@ class TelemetryAndGhostRoomEngine:
         return {"status": "accepted", "zero_pii_verified": True, "room": sp["code"], "is_occupied": live["is_occupied"]}
 
     def run_ghost_room_evaluation(self, tenant_id: str) -> Dict[str, Any]:
-        """Evaluates booked rooms at T+15 min with zero devices / missing QR check-in."""
+        """Evaluates classes that began at least 15 minutes ago and are still running, with no sign of use."""
         org = self.store._assert_tenant(tenant_id)
         findings = []
         now = utc_now()
         for ev in self.store.schedules.values():
             if ev["tenant_id"] != tenant_id or ev["status"] != "ACTIVE":
                 continue
-            starts = datetime.fromisoformat(str(ev["start_time"]).replace("Z", "+00:00"))
-            ends = datetime.fromisoformat(str(ev["end_time"]).replace("Z", "+00:00"))
+            starts, ends = parse_iso(ev["start_time"]), parse_iso(ev["end_time"])
             if not (starts + timedelta(minutes=15) <= now < ends):
                 continue
             sp = self.store.spaces.get(ev["space_id"])
@@ -767,6 +767,7 @@ class TelemetryAndGhostRoomEngine:
                     findings.append({
                         "room": sp["code"],
                         "event": ev["course_or_dept_code"],
+                        "event_id": ev["event_id"],
                         "mode": mode,
                         "action_taken": "LOGGED_BASELINE_ONLY (no public state change)",
                     })
@@ -785,6 +786,7 @@ class TelemetryAndGhostRoomEngine:
                     findings.append({
                         "room": sp["code"],
                         "event": ev["course_or_dept_code"],
+                        "event_id": ev["event_id"],
                         "mode": mode,
                         "action_taken": "SHADOW_RELEASE_RECOMMENDED logged (flagged Amber; room not auto-released)",
                     })
@@ -796,6 +798,7 @@ class TelemetryAndGhostRoomEngine:
                     findings.append({
                         "room": sp["code"],
                         "event": ev["course_or_dept_code"],
+                        "event_id": ev["event_id"],
                         "mode": mode,
                         "action_taken": "AUTO_RELEASED at T+15 min after unconfirmed T+10 min prompt",
                     })
@@ -834,7 +837,8 @@ class AssetAndWorkOrderEngine:
                 continue
 
             asset["cumulative_runtime_hrs"] = round(asset["cumulative_runtime_hrs"] + hours_increment, 1)
-            ratio = asset["cumulative_runtime_hrs"] / max(asset["maintenance_threshold_hrs"], 1.0)
+            since_service = asset["cumulative_runtime_hrs"] - asset.get("last_serviced_runtime_hrs", 0.0)
+            ratio = since_service / max(asset["maintenance_threshold_hrs"], 1.0)
             if asset["health_status"] != "FAULTY":
                 if ratio >= 0.95:
                     asset["health_status"] = "CRITICAL"
@@ -922,6 +926,8 @@ class AssetAndWorkOrderEngine:
         if wo.get("asset_id") and wo["asset_id"] in self.store.assets:
             asset = self.store.assets[wo["asset_id"]]
             asset["health_status"] = "HEALTHY"
+            # Servicing restarts the clock; otherwise the next tick would flag it again.
+            asset["last_serviced_runtime_hrs"] = asset["cumulative_runtime_hrs"]
         state_label, color_hex = self.store.compute_live_color(tenant_id, wo["space_id"])
         self.store.emit_event(tenant_id, "WORK_ORDER_RESOLVED", {"space_id": wo["space_id"], "ticket_id": ticket_id, "room": wo["space_code"], "reverted_state": state_label})
         return {"work_order": wo, "reverted_space_state": state_label, "color_hex": color_hex}
@@ -1306,18 +1312,22 @@ class AICopilotAgent:
             target_sp = next(
                 (s for s in self.store.spaces.values() if s["tenant_id"] == tenant_id and s["code"].lower() in ql),
                 None,
-            ) or next(s for s in self.store.spaces.values() if s["tenant_id"] == tenant_id)
-            is_fault = bool(re.search(r"\b(?:broken|fault|ac|projector|damaged)\b", ql))
-            reason = "EQUIPMENT_FAULT" if is_fault else "FINISHED_EARLY"
-            rel = self.telemetry.qr_action(tenant_id, role, target_sp["space_id"], "EARLY_RELEASE", reason_code=reason)
-            tool_traces.append({"tool": "early_release_room", "args": {"room": target_sp["code"], "reason": reason}, "rbac_status": "ALLOWED"})
-            answer_parts.append(f"Released {target_sp['code']} with reason {reason}.")
-            if is_fault:
-                wo = self.assets_wo.create_work_order(
-                    tenant_id, role, target_sp["space_id"], f"Auto-routed fault from Co-Pilot: {q}", source="EQUIPMENT_FAULT_HOOK"
-                )
-                tool_traces.append({"tool": "create_work_order", "args": {"room": target_sp["code"], "source": "EQUIPMENT_FAULT_HOOK"}, "rbac_status": "ALLOWED", "ticket_id": wo["ticket_id"]})
-                answer_parts.append(f"Auto-created Red maintenance ticket {wo['ticket_id']} assigned to {wo['assigned_role']}.")
+            )
+            if target_sp is None:
+                tool_traces.append({"tool": "ask_which_room", "rbac_status": "ALLOWED"})
+                answer_parts.append("Which room? Please include its code, for example 'release LH-204'.")
+            else:
+                is_fault = bool(re.search(r"\b(?:broken|fault|ac|projector|damaged)\b", ql))
+                reason = "EQUIPMENT_FAULT" if is_fault else "FINISHED_EARLY"
+                rel = self.telemetry.qr_action(tenant_id, role, target_sp["space_id"], "EARLY_RELEASE", reason_code=reason)
+                tool_traces.append({"tool": "early_release_room", "args": {"room": target_sp["code"], "reason": reason}, "rbac_status": "ALLOWED"})
+                answer_parts.append(f"Released {target_sp['code']} with reason {reason}.")
+                if is_fault:
+                    wo = self.assets_wo.create_work_order(
+                        tenant_id, role, target_sp["space_id"], f"Auto-routed fault from Co-Pilot: {q}", source="EQUIPMENT_FAULT_HOOK"
+                    )
+                    tool_traces.append({"tool": "create_work_order", "args": {"room": target_sp["code"], "source": "EQUIPMENT_FAULT_HOOK"}, "rbac_status": "ALLOWED", "ticket_id": wo["ticket_id"]})
+                    answer_parts.append(f"Auto-created Red maintenance ticket {wo['ticket_id']} assigned to {wo['assigned_role']}.")
 
         else:
             # Open-ended conversational query: use live Gemini Free API if configured

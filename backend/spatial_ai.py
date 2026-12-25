@@ -23,11 +23,13 @@ import json
 import os
 import re
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 from typing import Any, Dict, List, Optional
 
 from backend.core import PermissionDeniedError, TenantIsolationError, iso_now
+from backend.stage6_hardening import _assert_safe_outbound_url
 from backend.tenant_vault import TenantVaultEngine
 
 
@@ -388,9 +390,9 @@ class SpatialAIEngine:
             "area_type_catalog": AREA_TYPE_CATALOG,
             "tier3_spatial_model": {
                 "tenant_id": target_tenant_id,
-                "local_llm_configured": bool(self.local_llm_url),
-                "local_llm_url": self.local_llm_url,
-                "local_llm_model": self.local_llm_model,
+                "local_llm_configured": bool(self._llm_endpoint(target_tenant_id)[0]),
+                "local_llm_url": self._llm_endpoint(target_tenant_id)[0],
+                "local_llm_model": self._llm_endpoint(target_tenant_id)[1],
                 "training_opt_in": bool(self.store.spatial_opt_in.get(target_tenant_id, False)),
                 "verified_training_pairs_count": sum(
                     1 for p in self.store.spatial_training_pairs if p.get("tenant_id") == target_tenant_id
@@ -1957,13 +1959,34 @@ class SpatialAIEngine:
             "campus_areas": campus_areas,
         }
 
-    def _get_configured_inference_target(self) -> Dict[str, Any]:
+    def _llm_endpoint(self, tenant_id: Optional[str]) -> tuple[str, str]:
+        """An organisation's own AI server if it set one, otherwise the installation default."""
+        org = self.store.organizations.get(tenant_id or "", {})
+        return (
+            str(org.get("local_llm_url") or self.local_llm_url or ""),
+            str(org.get("local_llm_model") or self.local_llm_model),
+        )
+
+    @staticmethod
+    def _check_llm_url(url: str) -> None:
+        """Hosted installs may only use public addresses; on-premise and local ones may use the LAN."""
+        parsed = urllib.parse.urlparse(url)
+        if parsed.scheme not in ("http", "https") or not parsed.hostname:
+            raise ValueError("The AI server address must start with http:// or https://.")
+        if parsed.hostname.startswith("169.254.") or parsed.hostname == "metadata.google.internal":
+            raise PermissionDeniedError("That address is not allowed.")
+        mode = (os.getenv("DEPLOY_MODE") or os.getenv("DEPLOYMENT_MODE") or "").strip().lower()
+        if mode in ("saas", "byoc"):
+            _assert_safe_outbound_url(url)
+
+    def _get_configured_inference_target(self, tenant_id: Optional[str] = None) -> Dict[str, Any]:
+        local_llm_url, local_llm_model = self._llm_endpoint(tenant_id)
         gemini_key = os.getenv("GEMINI_API_KEY", "").strip()
         gemini_model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip() or "gemini-2.5-flash"
-        if self.local_llm_url:
+        if local_llm_url:
             return {
                 "configured_provider": "LOCAL_TIER3_OPENAI_COMPAT",
-                "configured_model": self.local_llm_model,
+                "configured_model": local_llm_model,
                 "local_llm_configured": True,
                 "gemini_configured": bool(gemini_key),
                 "gemini_model": gemini_model,
@@ -1984,11 +2007,12 @@ class SpatialAIEngine:
             "gemini_model": gemini_model,
         }
 
-    def _call_local_tier3_spatial_llm(self, prompt: str, blueprint_b64: Optional[str] = None) -> tuple[Optional[Dict[str, Any]], Optional[str]]:
+    def _call_local_tier3_spatial_llm(self, prompt: str, blueprint_b64: Optional[str] = None, tenant_id: Optional[str] = None) -> tuple[Optional[Dict[str, Any]], Optional[str]]:
         """Route to local Tier 3 vLLM / Ollama OpenAI-compatible endpoint via SpatialGPUAdapter (timeout + concurrency + circuit breaker)."""
-        if not self.local_llm_url:
+        local_llm_url, local_llm_model = self._llm_endpoint(tenant_id)
+        if not local_llm_url:
             return None, "LOCAL_SPATIAL_LLM_URL not configured"
-        endpoint = self.local_llm_url.rstrip("/")
+        endpoint = local_llm_url.rstrip("/")
         if not endpoint.endswith("/chat/completions"):
             endpoint = f"{endpoint}/v1/chat/completions"
         content_parts: Any = prompt
@@ -1998,7 +2022,7 @@ class SpatialAIEngine:
                 {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{blueprint_b64}"}},
             ]
         body = {
-            "model": self.local_llm_model,
+            "model": local_llm_model,
             "temperature": 0.1,
             "messages": [
                 {"role": "system", "content": "Return strict OmniSpace Campus & Building JSON only with keys building, rooms, disciplines, centers_of_excellence, campus_areas."},
@@ -2091,12 +2115,13 @@ class SpatialAIEngine:
         source_name: str = "",
         blueprint_b64: Optional[str] = None,
         raw_blueprint_text: str = "",
+        tenant_id: Optional[str] = None,
     ) -> Dict[str, Any]:
-        cfg = self._get_configured_inference_target()
+        cfg = self._get_configured_inference_target(tenant_id)
         fallback_reasons: List[str] = []
 
-        if self.local_llm_url:
-            layout, err = self._call_local_tier3_spatial_llm(prompt, blueprint_b64=blueprint_b64)
+        if cfg["local_llm_configured"]:
+            layout, err = self._call_local_tier3_spatial_llm(prompt, blueprint_b64=blueprint_b64, tenant_id=tenant_id)
             if layout:
                 return {
                     "layout": layout,
@@ -2157,7 +2182,9 @@ class SpatialAIEngine:
         if not prompt.strip():
             raise ValueError("Provide an admin instruction describing the building, CoE, or campus areas.")
 
-        inf = self._run_spatial_inference(prompt, fallback_provider="DETERMINISTIC_SPATIAL_PARSER")
+        inf = self._run_spatial_inference(
+            prompt, fallback_provider="DETERMINISTIC_SPATIAL_PARSER", tenant_id=target_tenant_id
+        )
         layout = inf["layout"]
 
         published = None
@@ -2200,7 +2227,7 @@ class SpatialAIEngine:
         combined_hint = f"{filename} {blueprint_notes}".strip()
         direct_json_layout = self._try_parse_json_blueprint(blueprint_base64, blueprint_notes, filename=filename)
         if direct_json_layout is not None:
-            cfg = self._get_configured_inference_target()
+            cfg = self._get_configured_inference_target(target_tenant_id)
             inf = {
                 "layout": direct_json_layout,
                 "configured_provider": cfg["configured_provider"],
@@ -2230,6 +2257,7 @@ class SpatialAIEngine:
                 source_name=filename,
                 blueprint_b64=blueprint_base64 or None,
                 raw_blueprint_text=raw_blueprint_text,
+                tenant_id=target_tenant_id,
             )
         layout = inf["layout"]
 
@@ -2659,13 +2687,13 @@ class SpatialAIEngine:
             actor_role, actor_tenant_id, target_tenant_id,
             action="get_tier3_config", required_scope="campus_read",
         )
-        cfg = self._get_configured_inference_target()
+        cfg = self._get_configured_inference_target(target_tenant_id)
         return {
             "tenant_id": target_tenant_id,
             "training_opt_in": bool(self.store.spatial_opt_in.get(target_tenant_id, False)),
             "local_llm_configured": cfg["local_llm_configured"],
-            "local_llm_url": self.local_llm_url,
-            "local_llm_model": self.local_llm_model,
+            "local_llm_url": self._llm_endpoint(target_tenant_id)[0],
+            "local_llm_model": self._llm_endpoint(target_tenant_id)[1],
             "gemini_configured": cfg["gemini_configured"],
             "gemini_model": cfg["gemini_model"],
             "configured_provider": cfg["configured_provider"],
@@ -2691,10 +2719,15 @@ class SpatialAIEngine:
         )
         if training_opt_in is not None:
             self.store.spatial_opt_in[target_tenant_id] = bool(training_opt_in)
+        # Saved on the organisation, so one organisation's choice never redirects another's blueprints.
+        org = self.store.organizations[target_tenant_id]
         if local_llm_url is not None:
-            self.local_llm_url = local_llm_url.strip()
+            clean_url = local_llm_url.strip()
+            if clean_url and clean_url != self.local_llm_url:
+                self._check_llm_url(clean_url)
+            org["local_llm_url"] = clean_url
         if local_llm_model is not None and local_llm_model.strip():
-            self.local_llm_model = local_llm_model.strip()
+            org["local_llm_model"] = local_llm_model.strip()
         return self.get_tier3_config(actor_role, actor_tenant_id, target_tenant_id)
 
     def export_training_dataset_jsonl(

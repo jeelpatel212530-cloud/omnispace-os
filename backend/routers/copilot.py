@@ -9,11 +9,13 @@ from pydantic import BaseModel
 
 from backend.core import TenantIsolationError
 from backend.deps import (
+    OPS_ROLES,
     copilot_agent,
     hoarding_engine,
     require_mutation_auth,
     right_sizing_engine,
     voice_engine,
+    _authorize,
     _handle_err,
     _resolve_actor,
 )
@@ -76,22 +78,34 @@ class VoiceSpeakReq(BaseModel):
 def copilot_chat(req: CopilotChatReq, request: Request) -> Dict[str, Any]:
     try:
         tenant_id, role = _resolve_actor(request, req.tenant_id, req.role)
+        refusal = voice_engine.typed_command_guard(req.prompt)
+        if refusal:
+            return {
+                "tenant_id": tenant_id,
+                "role": role,
+                "prompt": req.prompt,
+                "response": refusal,
+                "tool_traces": [{"tool": "typed_command_guard", "rbac_status": "ALLOWED"}],
+                "llm_provider": "built_in",
+            }
         return copilot_agent.chat(tenant_id, role, req.prompt)
     except Exception as exc:
         _handle_err(exc)
 
 
 @router.post("/api/v1/analytics/space-hoarding")
-def run_hoarding(tenant_id: str = Query("horizon-univ")) -> Dict[str, Any]:
+def run_hoarding(tenant_id: str = Query("horizon-univ"), request: Request = None) -> Dict[str, Any]:  # type: ignore[assignment]
     try:
+        _authorize(request, tenant_id, OPS_ROLES)
         return hoarding_engine.analyze_and_release(tenant_id)
     except Exception as exc:
         _handle_err(exc)
 
 
 @router.get("/api/v1/analytics/right-sizing")
-def get_right_sizing(tenant_id: str = Query("horizon-univ")) -> Dict[str, Any]:
+def get_right_sizing(tenant_id: str = Query("horizon-univ"), request: Request = None) -> Dict[str, Any]:  # type: ignore[assignment]
     try:
+        _authorize(request, tenant_id, OPS_ROLES)
         return right_sizing_engine.generate_recommendations(tenant_id)
     except Exception as exc:
         _handle_err(exc)

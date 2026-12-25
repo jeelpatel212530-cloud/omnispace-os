@@ -11,8 +11,10 @@ from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel
 
 from backend.auth import REFRESH_COOKIE_NAME, SESSION_COOKIE_NAME, STATE_COOKIE_NAME
-from backend.core import PermissionDeniedError
+from backend.core import PermissionDeniedError, TenantIsolationError
 from backend.deps import (
+    OPS_ROLES,
+    PLATFORM_ROLES,
     auth_manager,
     persistence,
     rbac,
@@ -190,11 +192,8 @@ def auth_org_directory(request: Request, tenant_id: str = Query("horizon-univ"))
         can_cross_tenant = bool(
             session
             and (
-                session.get("role") == "CENTRAL_ADMIN"
-                or (
-                    session.get("role") in ("MASTER_OWNER", "MASTER_ADMIN")
-                    and auth_manager.is_role_switch_enabled(session.get("email", ""))
-                )
+                session.get("role") in PLATFORM_ROLES
+                and auth_manager.is_role_switch_enabled(session.get("email", ""))
             )
         )
         if session and not can_cross_tenant:
@@ -280,18 +279,31 @@ def auth_revoke_token(request: Request, req: Optional[RevokeTokenReq] = None) ->
 @router.get("/api/v1/auth/users")
 def auth_list_users(request: Request) -> Dict[str, Any]:
     session = _current_session(request)
-    if not session or session.get("role") != "CENTRAL_ADMIN":
+    role = (session or {}).get("role")
+    if role in PLATFORM_ROLES:
+        return {"users": persistence.list_users()}
+    if role != "CENTRAL_ADMIN":
         raise HTTPException(status_code=403, detail="CENTRAL_ADMIN session required to view users.")
-    return {"users": persistence.list_users()}
+    return {"users": persistence.list_users(tenant_id=session["tenant_id"])}
 
 
 @router.patch("/api/auth/users/{email}")
 @router.patch("/api/v1/auth/users/{email}")
 def auth_update_user_role(email: str, req: UserRoleUpdateReq, request: Request) -> Dict[str, Any]:
     session = _current_session(request)
-    if not session or session.get("role") != "CENTRAL_ADMIN":
+    role = (session or {}).get("role")
+    if role not in PLATFORM_ROLES and role != "CENTRAL_ADMIN":
         raise HTTPException(status_code=403, detail="CENTRAL_ADMIN session required to update roles.")
     try:
+        target = persistence.get_user(email.strip().lower())
+        if role == "CENTRAL_ADMIN":
+            # Same answer whether the person is missing or in another organisation.
+            if not target or target["tenant_id"] != session["tenant_id"]:
+                raise HTTPException(status_code=404, detail="No such user in your organisation.")
+            if req.tenant_id and req.tenant_id != session["tenant_id"]:
+                raise PermissionDeniedError("Only the platform owner can move people between organisations.")
+        if target and target["role"] in PLATFORM_ROLES:
+            raise PermissionDeniedError("Platform roles cannot be changed here.")
         if req.tenant_id:
             store._assert_tenant(req.tenant_id)
         updated = auth_manager.update_user_role(email, req.role, req.tenant_id)
@@ -350,9 +362,12 @@ def revoke_kiosk_token(
     role: str = Query("CENTRAL_ADMIN"),
 ) -> Dict[str, Any]:
     try:
-        _, resolved_role = _resolve_actor(request, tenant_id, role)
-        if resolved_role not in ("CENTRAL_ADMIN", "FACILITY_MANAGER", "PLATFORM_ADMIN", "ON_PREM_ADMIN", "MASTER_OWNER"):
+        resolved_tenant, resolved_role = _resolve_actor(request, tenant_id, role)
+        if resolved_role not in OPS_ROLES:
             raise PermissionDeniedError(f"Role '{resolved_role}' cannot revoke kiosk device tokens.")
+        record = persistence.get_kiosk_token(token_id)
+        if not record or record["tenant_id"] != resolved_tenant:
+            raise TenantIsolationError("No such kiosk token in this organisation.")
         revoked = auth_manager.revoke_kiosk_device_token(token_id, reason="admin_revoked")
         return {"token_id": token_id, "revoked": revoked}
     except Exception as exc:

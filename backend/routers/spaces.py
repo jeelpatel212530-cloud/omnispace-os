@@ -22,6 +22,7 @@ from backend.deps import (
     phase6_engine,
     require_mutation_auth,
     scheduler_engine,
+    sla_engine,
     spatial_ai_engine,
     storage_engine,
     store,
@@ -30,8 +31,14 @@ from backend.deps import (
     vertical_engine,
     voice_engine,
     wifi_snmp_collector,
+    ORG_ADMIN_ROLES,
+    OPS_ROLES,
+    PLATFORM_ROLES,
+    _authorize,
+    _current_session,
     _handle_err,
     _resolve_actor,
+    _session_email,
 )
 from backend.engines import AdapterRegistry, STATUTORY_EMERGENCY_DISCLAIMER
 
@@ -486,13 +493,17 @@ class VerticalProfileUpdateReq(BaseModel):
 # Unified State Snapshot & Phase 1-6 Space / Ops Endpoints
 # ------------------------------------------------------------------
 @router.get("/api/v1/state")
-def get_state(tenant_id: str = Query("horizon-univ")) -> Dict[str, Any]:
+def get_state(tenant_id: str = Query("horizon-univ"), request: Request = None) -> Dict[str, Any]:  # type: ignore[assignment]
     try:
+        _, viewer_role = _authorize(request, tenant_id)
         org = store._assert_tenant(tenant_id)
+        signed_in = request is not None and _current_session(request) is not None
+        sees_all_orgs = not signed_in or viewer_role in PLATFORM_ROLES
+        sees_ops_data = viewer_role in OPS_ROLES
         return {
             "persistence": persistence.status(),
             "ai_copilot": copilot_agent.gemini_status(),
-            "organizations": list(store.organizations.values()),
+            "organizations": list(store.organizations.values()) if sees_all_orgs else [org],
             "active_org": org,
             "adapters": AdapterRegistry.describe_tier(
                 org["deployment_tier"], org["ai_copilot_mode"], org["wifi_polling_enabled"]
@@ -508,19 +519,20 @@ def get_state(tenant_id: str = Query("horizon-univ")) -> Dict[str, Any]:
             "predictive_alerts": [a for a in store.predictive_alerts if a["tenant_id"] == tenant_id],
             "override_events": [o for o in store.override_events if o["tenant_id"] == tenant_id][:12],
             "overflow_pool": [p for p in store.overflow_pool if p["tenant_id"] == tenant_id],
-            "guest_tokens": store.list_by_tenant(store.guest_tokens, tenant_id),
+            "guest_tokens": store.list_by_tenant(store.guest_tokens, tenant_id) if sees_ops_data else [],
             "events": [e for e in store.event_feed if e["tenant_id"] == tenant_id][:20],
-            "copilot_audit": [c for c in store.copilot_audit if c["tenant_id"] == tenant_id][:12],
+            "copilot_audit": [c for c in store.copilot_audit if c["tenant_id"] == tenant_id][:12] if sees_ops_data else [],
             "voice_config": voice_engine.get_config(tenant_id, mask_secrets=True),
-            "voice_audit": [v for v in store.voice_audit_log if v["tenant_id"] == tenant_id][:12],
+            "voice_audit": [v for v in store.voice_audit_log if v["tenant_id"] == tenant_id][:12] if sees_ops_data else [],
         }
     except Exception as exc:
         _handle_err(exc)
 
 
 @router.patch("/api/v1/organization/settings")
-def update_org_settings(req: OrgSettingsReq) -> Dict[str, Any]:
+def update_org_settings(req: OrgSettingsReq, request: Request = None) -> Dict[str, Any]:  # type: ignore[assignment]
     try:
+        _authorize(request, req.tenant_id, ORG_ADMIN_ROLES)
         org = store._assert_tenant(req.tenant_id)
         if req.deployment_tier:
             org["deployment_tier"] = req.deployment_tier.upper()
@@ -565,8 +577,9 @@ def publish_grid_space(req: GridSpaceReq, request: Request) -> Dict[str, Any]:
 
 
 @router.post("/api/v1/etl/sanitize-csv")
-def run_sanitized_etl(req: ETLReq) -> Dict[str, Any]:
+def run_sanitized_etl(req: ETLReq, request: Request = None) -> Dict[str, Any]:  # type: ignore[assignment]
     try:
+        _authorize(request, req.tenant_id, OPS_ROLES)
         return etl_engine.sanitize_csv(req.tenant_id, req.csv_text)
     except Exception as exc:
         _handle_err(exc)
@@ -586,12 +599,10 @@ def book_schedule(req: ScheduleBookReq, request: Request) -> Dict[str, Any]:
 
 
 @router.patch("/api/v1/buildings/{building_id}/mode")
-def set_building_mode(building_id: str, req: BuildingModeReq, request: Request) -> Dict[str, Any]:
+def set_building_mode(building_id: str, req: BuildingModeReq, request: Request = None) -> Dict[str, Any]:  # type: ignore[assignment]
     try:
-        tenant_id, role = _resolve_actor(request, req.tenant_id, "CENTRAL_ADMIN")
-        if role not in ("CENTRAL_ADMIN", "FACILITY_MANAGER", "MASTER_OWNER"):
-            raise PermissionDeniedError(f"Role '{role}' cannot change building mode.")
-        bldg = store.get_by_tenant(store.buildings, tenant_id, building_id)
+        _authorize(request, req.tenant_id, OPS_ROLES)
+        bldg = store.get_by_tenant(store.buildings, req.tenant_id, building_id)
         bldg["operational_mode"] = req.operational_mode
         store.emit_event(req.tenant_id, "BUILDING_MODE_CHANGED", {"building": bldg["name"], "mode": req.operational_mode})
         return bldg
@@ -600,24 +611,33 @@ def set_building_mode(building_id: str, req: BuildingModeReq, request: Request) 
 
 
 @router.get("/api/v1/buildings/{building_id}/wayfinding")
-def get_building_wayfinding(building_id: str, tenant_id: str = Query("horizon-univ")) -> Dict[str, Any]:
+def get_building_wayfinding(
+    building_id: str, tenant_id: str = Query("horizon-univ"), request: Request = None  # type: ignore[assignment]
+) -> Dict[str, Any]:
     try:
+        _authorize(request, tenant_id)
         return store.get_building_wayfinding(tenant_id, building_id)
     except Exception as exc:
         _handle_err(exc)
 
 
 @router.get("/api/v1/spaces/{space_id}/navigation")
-def get_space_navigation(space_id: str, tenant_id: str = Query("horizon-univ")) -> Dict[str, Any]:
+def get_space_navigation(
+    space_id: str, tenant_id: str = Query("horizon-univ"), request: Request = None  # type: ignore[assignment]
+) -> Dict[str, Any]:
     try:
+        _authorize(request, tenant_id)
         return store.get_space_navigation(tenant_id, space_id)
     except Exception as exc:
         _handle_err(exc)
 
 
 @router.post("/api/v1/assets/runtime-tick")
-def trigger_runtime_tick(tenant_id: str = Query("horizon-univ"), hours: float = Query(25.0)) -> Dict[str, Any]:
+def trigger_runtime_tick(
+    tenant_id: str = Query("horizon-univ"), hours: float = Query(25.0), request: Request = None  # type: ignore[assignment]
+) -> Dict[str, Any]:
     try:
+        _authorize(request, tenant_id, OPS_ROLES)
         return asset_wo_engine.run_runtime_tick(tenant_id, hours)
     except Exception as exc:
         _handle_err(exc)
@@ -627,7 +647,8 @@ def trigger_runtime_tick(tenant_id: str = Query("horizon-univ"), hours: float = 
 def create_wo(req: WorkOrderReq, request: Request) -> Dict[str, Any]:
     try:
         tenant_id, role = _resolve_actor(request, req.tenant_id, req.role)
-        return asset_wo_engine.create_work_order(tenant_id, role, req.space_id, req.description, req.asset_id)
+        wo = asset_wo_engine.create_work_order(tenant_id, role, req.space_id, req.description, req.asset_id)
+        return sla_engine.attach_sla_to_work_order(tenant_id, wo["ticket_id"])
     except Exception as exc:
         _handle_err(exc)
 
@@ -642,8 +663,9 @@ def resolve_wo(ticket_id: str, request: Request, tenant_id: str = Query("horizon
 
 
 @router.get("/api/v1/bms/evaluate")
-def eval_bms(tenant_id: str = Query("horizon-univ")) -> Dict[str, Any]:
+def eval_bms(tenant_id: str = Query("horizon-univ"), request: Request = None) -> Dict[str, Any]:  # type: ignore[assignment]
     try:
+        _authorize(request, tenant_id, OPS_ROLES)
         return bms_engine.evaluate_savings(tenant_id)
     except Exception as exc:
         _handle_err(exc)
@@ -696,8 +718,9 @@ def migration_snapshot(req: MigrationReq, request: Request) -> Dict[str, Any]:
 
 
 @router.get("/api/v1/pilot/audit-report")
-def pilot_audit_report(tenant_id: str = Query("horizon-univ")) -> Dict[str, Any]:
+def pilot_audit_report(tenant_id: str = Query("horizon-univ"), request: Request = None) -> Dict[str, Any]:  # type: ignore[assignment]
     try:
+        _authorize(request, tenant_id, OPS_ROLES)
         return phase6_engine.generate_pilot_audit_report(tenant_id)
     except Exception as exc:
         _handle_err(exc)
@@ -1137,9 +1160,10 @@ def get_org_permission_audit(
 # Multi-Org Provisioning, CMEK Vault, Storage & Org Workspace
 # ------------------------------------------------------------------
 @router.post("/api/v1/orgs/provision")
-def provision_new_org(req: OrgProvisionReq) -> Dict[str, Any]:
+def provision_new_org(req: OrgProvisionReq, request: Request = None) -> Dict[str, Any]:  # type: ignore[assignment]
     try:
-        return storage_engine.provision_organization(
+        _authorize(request, req.tenant_id or "horizon-univ", PLATFORM_ROLES | {"CENTRAL_ADMIN"} if _session_email(request) is None else PLATFORM_ROLES)
+        result = storage_engine.provision_organization(
             name=req.name,
             deployment_tier=req.deployment_tier,
             preferred_cloud=req.preferred_cloud,
@@ -1147,6 +1171,9 @@ def provision_new_org(req: OrgProvisionReq) -> Dict[str, Any]:
             campus_name=req.campus_name,
             admin_email=req.admin_email,
         )
+        if req.admin_email:
+            governance_engine.invite_first_admin(result["organization"]["tenant_id"], req.admin_email)
+        return result
     except Exception as exc:
         _handle_err(exc)
 
@@ -1309,6 +1336,8 @@ def list_personal_vault(
 ) -> Dict[str, Any]:
     try:
         resolved_tenant, resolved_role = _resolve_actor(request, tenant_id, role)
+        # The signed-in account decides whose vault this is, never the web address.
+        owner_id = requester_id = _session_email(request) or owner_id
         return storage_engine.list_personal_vault_items(
             resolved_role, resolved_tenant, target_tenant_id, owner_id, requester_id
         )
@@ -1322,9 +1351,11 @@ def add_personal_vault(
 ) -> Dict[str, Any]:
     try:
         resolved_tenant, resolved_role = _resolve_actor(request, req.tenant_id, req.role)
+        owner_id = _session_email(request) or req.owner_id
+        requester_id = _session_email(request) or req.requester_id
         return storage_engine.add_personal_vault_item(
             resolved_role, resolved_tenant, target_tenant_id,
-            req.owner_id, req.requester_id, req.title, req.content, req.category, req.storage_connection_id,
+            owner_id, requester_id, req.title, req.content, req.category, req.storage_connection_id,
         )
     except Exception as exc:
         _handle_err(exc)
@@ -1520,8 +1551,9 @@ def create_campus_building(target_tenant_id: str, req: BuildingCreateReq, reques
 
 
 @router.get("/api/v1/spatial/{target_tenant_id}/scene-3d")
-def get_spatial_3d_scene(target_tenant_id: str) -> Dict[str, Any]:
+def get_spatial_3d_scene(target_tenant_id: str, request: Request = None) -> Dict[str, Any]:  # type: ignore[assignment]
     try:
+        _authorize(request, target_tenant_id)
         return spatial_ai_engine.get_3d_scene(target_tenant_id)
     except Exception as exc:
         _handle_err(exc)
@@ -1630,8 +1662,9 @@ def list_vertical_blueprints() -> Dict[str, Any]:
 
 
 @router.get("/api/v1/org/{target_tenant_id}/vertical-profile")
-def get_org_vertical_profile(target_tenant_id: str) -> Dict[str, Any]:
+def get_org_vertical_profile(target_tenant_id: str, request: Request = None) -> Dict[str, Any]:  # type: ignore[assignment]
     try:
+        _authorize(request, target_tenant_id)
         return vertical_engine.get_vertical_profile(target_tenant_id)
     except Exception as exc:
         _handle_err(exc)

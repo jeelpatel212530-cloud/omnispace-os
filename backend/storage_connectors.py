@@ -220,11 +220,11 @@ class StorageAndOrgProvisioningEngine:
         self.store.organizations[tid] = org
 
         # Create starter campus, building, floor, zone, and one initial space
-        camp_id = f"camp-{tid[:8]}-1"
-        bldg_id = f"bldg-{tid[:8]}-main"
-        flr_id = f"flr-{tid[:8]}-1"
-        zone_id = f"zone-{tid[:8]}-a"
-        sp_id = f"sp-{tid[:8]}-101"
+        camp_id = f"camp-{tid}-1"
+        bldg_id = f"bldg-{tid}-main"
+        flr_id = f"flr-{tid}-1"
+        zone_id = f"zone-{tid}-a"
+        sp_id = f"sp-{tid}-101"
 
         self.store.campuses[camp_id] = {
             "campus_id": camp_id,

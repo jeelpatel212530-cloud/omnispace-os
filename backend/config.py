@@ -87,7 +87,7 @@ class OmniSpaceSettings(BaseModel):
     google_redirect_uri: str = ""
     oidc_issuer: str = "https://accounts.google.com"
     admin_emails: str = ""
-    master_owner_email: str = "jeelpatel212530@gmail.com"
+    master_owner_email: str = ""
 
     # Licensing (Ed25519)
     license_public_key_path: str = str(DEFAULT_PINNED_LICENSE_KEY_PATH)
@@ -153,7 +153,7 @@ class OmniSpaceSettings(BaseModel):
             google_redirect_uri=(src.get("GOOGLE_REDIRECT_URI") or "").strip(),
             oidc_issuer=(src.get("OIDC_ISSUER") or "https://accounts.google.com").strip().rstrip("/"),
             admin_emails=(src.get("ADMIN_EMAILS") or "").strip(),
-            master_owner_email=(src.get("MASTER_OWNER_EMAIL") or "jeelpatel212530@gmail.com").strip().lower(),
+            master_owner_email=(src.get("MASTER_OWNER_EMAIL") or "").strip().lower(),
             license_public_key_path=(
                 src.get("OMNISPACE_LICENSE_PUBLIC_KEY_PATH") or str(DEFAULT_PINNED_LICENSE_KEY_PATH)
             ).strip(),
@@ -221,7 +221,7 @@ class OmniSpaceSettings(BaseModel):
             failures.append("CONNECTOR_API_KEY (X-Connector-Key) is missing, shorter than 16 chars, or uses a development default.")
         if not self._has_valid_license_public_key():
             failures.append("Ed25519 license verification public key is missing or invalid.")
-        if self.deploy_mode in ("byoc", "onprem") and not self.require_auth:
+        if not self.require_auth:
             failures.append(f"REQUIRE_AUTH cannot be disabled in deploy_mode='{self.deploy_mode}'.")
 
         if failures and enforce:

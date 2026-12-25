@@ -37,6 +37,7 @@ class TestOmniSpaceAuth(unittest.TestCase):
             am.client_secret = "demo-client-secret"
             am.jwt_secret = "unit-test-signing-key"
             am.admin_emails = {"admin@horizon.edu"}
+            am.master_owner_email = "owner@example.com"
             am._oidc_cache = {
                 "authorization_endpoint": "https://accounts.google.com/o/oauth2/v2/auth",
                 "token_endpoint": "https://oauth2.googleapis.com/token",
@@ -94,8 +95,8 @@ class TestOmniSpaceAuth(unittest.TestCase):
             self.assertIn("Facility Mgr", {m["name"] for m in dir_admin_view})
 
             # Platform creator email automatically receives MASTER_OWNER role (even if listed in ADMIN_EMAILS)
-            am.admin_emails.add("jeelpatel212530@gmail.com")
-            owner = am.upsert_login_user({"sub": "g-owner", "email": "jeelpatel212530@gmail.com", "name": "Jeel Patel"})
+            am.admin_emails.add("owner@example.com")
+            owner = am.upsert_login_user({"sub": "g-owner", "email": "owner@example.com", "name": "Jeel Patel"})
             self.assertEqual(owner["role"], "MASTER_OWNER")
             owner_tok = am.issue_session_token(owner)
             owner_sess = am.get_session_from_headers_and_cookies(f"Bearer {owner_tok}", None)
@@ -110,9 +111,10 @@ class TestOmniSpaceAuth(unittest.TestCase):
             pm = PersistenceManager(database_url="", sqlite_path=str(db_file))
             am = AuthManager(pm)
             am.jwt_secret = "unit-test-signing-key"
+            am.master_owner_email = "owner@example.com"
 
             # Create MASTER_OWNER, MASTER_ADMIN, CENTRAL_ADMIN, and STANDARD_USER
-            owner = am.upsert_login_user({"sub": "g-own", "email": "jeelpatel212530@gmail.com", "name": "Owner"})
+            owner = am.upsert_login_user({"sub": "g-own", "email": "owner@example.com", "name": "Owner"})
             am.upsert_login_user({"sub": "g-ma", "email": "master.admin@omnispace.io", "name": "Master Admin"})
             pm.update_user_role("master.admin@omnispace.io", "MASTER_ADMIN", "horizon-univ")
             m_admin = pm.get_user("master.admin@omnispace.io")
@@ -191,7 +193,9 @@ class TestOmniSpaceAuth(unittest.TestCase):
         self.assertEqual(ctx_unauth.exception.status_code, 401)
 
         # Create test users in live persistence manager
-        owner = am.upsert_login_user({"sub": "api-own", "email": "jeelpatel212530@gmail.com", "name": "Owner"})
+        self.addCleanup(setattr, am, "master_owner_email", am.master_owner_email)
+        am.master_owner_email = "owner@example.com"
+        owner = am.upsert_login_user({"sub": "api-own", "email": "owner@example.com", "name": "Owner"})
         owner_tok = am.issue_session_token(owner)
 
         am.upsert_login_user({"sub": "api-ma", "email": "qa.masteradmin@omnispace.io", "name": "QA Master Admin"})

@@ -393,7 +393,9 @@ class QRPlaqueRenderer:
             qs = urllib.parse.parse_qs(parsed.query)
             qr_room = (qs.get("qr_room") or [""])[0].strip()
             if qr_room:
-                return self.store.get_by_tenant(self.store.spaces, tenant_id, qr_room)
+                sp = self.store.get_by_tenant(self.store.spaces, tenant_id, qr_room)
+                self._assert_plaque_token(tenant_id, sp, (qs.get("plaque") or [""])[0].strip())
+                return sp
 
         if raw in self.store.spaces and self.store.spaces[raw]["tenant_id"] == tenant_id:
             return self.store.spaces[raw]
@@ -402,7 +404,13 @@ class QRPlaqueRenderer:
         tenant_spaces = [s for s in self.store.spaces.values() if s["tenant_id"] == tenant_id]
         for sp in tenant_spaces:
             code = sp["code"].upper()
-            if upper == code or upper.startswith(f"PLQ-{code}-") or upper.startswith(f"QR-{code}-"):
+            if upper == code:
+                return sp
+            if upper.startswith(f"PLQ-{code}-"):
+                self._assert_plaque_token(tenant_id, sp, raw)
+                return sp
+            if upper.startswith(f"QR-{code}-"):
+                self._assert_rotating_token(tenant_id, sp, raw)
                 return sp
         for sp in tenant_spaces:
             code = sp["code"].upper()
@@ -411,14 +419,31 @@ class QRPlaqueRenderer:
 
         raise ValueError(f"Could not match QR payload '{raw[:60]}' to any room in tenant '{tenant_id}'.")
 
-    def build_checkin_url(self, tenant_id: str, space_id: str, base_url: str) -> Tuple[str, str]:
-        sp = self.store.get_by_tenant(self.store.spaces, tenant_id, space_id)
+    def _plaque_token(self, tenant_id: str, sp: Dict[str, Any]) -> str:
         sig = hmac.new(
             self.store.secret_key.encode(),
-            f"{tenant_id}:{space_id}:plaque".encode(),
+            f"{tenant_id}:{sp['space_id']}:plaque".encode(),
             hashlib.sha256,
         ).hexdigest()[:12]
-        plaque_token = f"PLQ-{sp['code']}-{sig}"
+        return f"PLQ-{sp['code']}-{sig}"
+
+    def _assert_plaque_token(self, tenant_id: str, sp: Dict[str, Any], provided: str) -> None:
+        if not hmac.compare_digest(self._plaque_token(tenant_id, sp).upper(), provided.upper()):
+            raise PermissionDeniedError("This door QR code is not valid. Print a new one for this room.")
+
+    def _assert_rotating_token(self, tenant_id: str, sp: Dict[str, Any], provided: str) -> None:
+        """Rotating codes change every 5 minutes; the previous one still works for a slow scan."""
+        window = int(utc_now().timestamp() // 300)
+        for w in (window, window - 1):
+            msg = f"{tenant_id}:{sp['space_id']}:{w}".encode()
+            sig = hmac.new(self.store.secret_key.encode(), msg, hashlib.sha256).hexdigest()[:20]
+            if hmac.compare_digest(f"QR-{sp['code']}-{sig}".upper(), provided.upper()):
+                return
+        raise PermissionDeniedError("This QR code has expired. Scan the code on the screen again.")
+
+    def build_checkin_url(self, tenant_id: str, space_id: str, base_url: str) -> Tuple[str, str]:
+        sp = self.store.get_by_tenant(self.store.spaces, tenant_id, space_id)
+        plaque_token = self._plaque_token(tenant_id, sp)
         clean_base = base_url.rstrip("/")
         url = f"{clean_base}/?qr_room={urllib.parse.quote(space_id)}&tenant={urllib.parse.quote(tenant_id)}&plaque={plaque_token}"
         return url, plaque_token
@@ -815,21 +840,11 @@ class WiFiSNMPCollector:
     def __init__(self, store: OmniSpaceStore, rbac: RBACEnforcer) -> None:
         self.store = store
         self.rbac = rbac
-        # Tenant-scoped AP-to-space mappings (pre-seeded for Horizon East Block pilot)
-        self.ap_mappings: Dict[str, Dict[str, str]] = {
-            "horizon-univ": {
-                "AP-EAST-LH204": "sp-lh204",
-                "AP-EAST-SH201": "sp-sh201",
-                "AP-EAST-SH202": "sp-sh202",
-                "AP-EAST-SH203": "sp-sh203",
-                "AP-EAST-LAB205": "sp-lab205",
-                "AP-WEST-WH101": "sp-wh101",
-            },
-            "apex-coaching": {
-                "AP-APEX-101": "sp-ap101",
-                "AP-APEX-102": "sp-ap102",
-            },
-        }
+
+    @property
+    def ap_mappings(self) -> Dict[str, Dict[str, str]]:
+        """Access point -> room, per organisation. Lives in the store so it survives a restart."""
+        return self.store.ap_mappings
 
     def verify_connector_key(self, provided_key: Optional[str]) -> None:
         expected = os.getenv("CONNECTOR_API_KEY", "").strip()
@@ -883,8 +898,11 @@ class WiFiSNMPCollector:
         tenant_id: str,
         payload: Dict[str, Any],
         connector_key: Optional[str] = None,
+        pre_authorized: bool = False,
     ) -> Dict[str, Any]:
-        self.verify_connector_key(connector_key)
+        """`pre_authorized` is set by the HTTP route, which has already checked the caller."""
+        if not pre_authorized:
+            self.verify_connector_key(connector_key)
         org = self.store._assert_tenant(tenant_id)
         if not org.get("wifi_polling_enabled", False):
             raise PermissionDeniedError(
@@ -905,6 +923,7 @@ class WiFiSNMPCollector:
 
         updated_rooms = []
         unmapped_aps = []
+        room_counts: Dict[str, Dict[str, Any]] = {}
         now = utc_now()
         now_iso = now.isoformat()
 
@@ -932,6 +951,14 @@ class WiFiSNMPCollector:
             )
             count = max(0, int(raw_count))
 
+            entry = room_counts.setdefault(space_id, {"count": 0, "ap_ids": []})
+            entry["count"] += count
+            if ap_id:
+                entry["ap_ids"].append(ap_id)
+
+        # A large hall can have several access points, so add them up before updating the room.
+        for space_id, entry in room_counts.items():
+            count = entry["count"]
             sp = self.store.spaces[space_id]
             live = self.store.space_live_state[space_id]
             live["anon_device_count"] = count
@@ -956,7 +983,7 @@ class WiFiSNMPCollector:
                 "event_type": "WIFI_SNMP_COLLECTOR",
             })
             updated_rooms.append({
-                "ap_id": ap_id or sp["code"],
+                "ap_id": ", ".join(entry["ap_ids"]) or sp["code"],
                 "space_id": space_id,
                 "room_code": sp["code"],
                 "anon_device_count": count,

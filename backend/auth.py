@@ -23,9 +23,9 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from backend.core import PermissionDeniedError, ROLE_PERMISSIONS, iso_now
+from backend.core import PermissionDeniedError, iso_now
 
 
 ALL_APP_ROLES = (
@@ -39,6 +39,8 @@ ALL_APP_ROLES = (
     "STANDARD_USER",
 )
 MASTER_ROLES = ("MASTER_OWNER", "MASTER_ADMIN")
+# Roles an organisation admin can give to people in their own organisation.
+ORG_ASSIGNABLE_ROLES = ("CENTRAL_ADMIN", "FACILITY_MANAGER", "INSTRUCTOR", "STANDARD_USER")
 
 DEFAULT_OIDC_ISSUER = "https://accounts.google.com"
 GOOGLE_FALLBACK_AUTH_ENDPOINT = "https://accounts.google.com/o/oauth2/v2/auth"
@@ -180,10 +182,25 @@ class AuthManager:
 
         raw_admins = os.getenv("ADMIN_EMAILS", "")
         self.admin_emails = {e.strip().lower() for e in raw_admins.split(",") if e.strip()}
-        self.master_owner_email = os.getenv("MASTER_OWNER_EMAIL", "jeelpatel212530@gmail.com").strip().lower()
+        self.master_owner_email = os.getenv("MASTER_OWNER_EMAIL", "").strip().lower()
+        # Optional hook: email -> {"tenant_id", "role"} for people an organisation has invited.
+        self.invitation_lookup: Optional[Callable[[str], Optional[Dict[str, str]]]] = None
+        # When True, only the owner, ADMIN_EMAILS, invited people and approved domains can sign up.
+        self.invite_only = False
+        self.allowed_domains = self._parse_allowed_domains(os.getenv("ALLOWED_EMAIL_DOMAINS", ""))
         self._oidc_cache: Optional[Dict[str, str]] = None
         # Step 1: Durable role-switch state (Redis / Postgres / SQLite)
         self._role_switch_enabled = _PersistentRoleSwitchProxy(persistence)
+
+    @staticmethod
+    def _parse_allowed_domains(raw: str) -> Dict[str, str]:
+        """Parse "college.edu=horizon-univ,school.org=apex-coaching" into {domain: tenant_id}."""
+        domains: Dict[str, str] = {}
+        for item in raw.split(","):
+            domain, _, tenant_id = item.partition("=")
+            if domain.strip() and tenant_id.strip():
+                domains[domain.strip().lower().lstrip("@")] = tenant_id.strip()
+        return domains
 
     def is_configured(self) -> bool:
         return bool(self.client_id and self.client_secret)
@@ -381,13 +398,15 @@ class AuthManager:
         email = str(profile.get("email", "")).strip().lower()
         if not email:
             raise AuthError("Google account did not return an email address.")
+        if str(profile.get("email_verified", "")).strip().lower() != "true":
+            raise AuthError("This Google account's email address is not verified.")
 
         return {
             "sub": str(profile.get("sub", email)),
             "email": email,
             "name": str(profile.get("name") or email.split("@")[0]),
             "picture": str(profile.get("picture", "")),
-            "email_verified": bool(profile.get("email_verified", True)),
+            "email_verified": True,
         }
 
     def upsert_login_user(self, profile: Dict[str, Any], default_tenant: str = "horizon-univ") -> Dict[str, Any]:
@@ -399,8 +418,20 @@ class AuthManager:
             tenant_id = existing["tenant_id"]
             show_role_publicly = bool(existing.get("show_role_publicly", True))
         else:
-            role = "MASTER_OWNER" if is_master else ("CENTRAL_ADMIN" if email in self.admin_emails else "STANDARD_USER")
-            tenant_id = default_tenant
+            invitation = self.invitation_lookup(email) if self.invitation_lookup else None
+            domain_tenant = self.allowed_domains.get(email.rpartition("@")[2])
+            if is_master:
+                role, tenant_id = "MASTER_OWNER", default_tenant
+            elif email in self.admin_emails:
+                role, tenant_id = "CENTRAL_ADMIN", (invitation or {}).get("tenant_id", default_tenant)
+            elif invitation:
+                role, tenant_id = invitation["role"], invitation["tenant_id"]
+            elif domain_tenant:
+                role, tenant_id = "STANDARD_USER", domain_tenant
+            elif self.invite_only:
+                raise AuthError("This account has not been invited yet. Ask your organisation's admin to add your email.")
+            else:
+                role, tenant_id = "STANDARD_USER", default_tenant
             show_role_publicly = True
 
         user_record = {
@@ -587,7 +618,10 @@ class AuthManager:
             if verified_role == "CENTRAL_ADMIN":
                 if req_role in MASTER_ROLES:
                     raise PermissionDeniedError("CENTRAL_ADMIN cannot escalate to a Master platform role.")
-                return verified_tenant, req_role or verified_role
+                # An admin may preview the roles below them, never a platform-level one.
+                if req_role not in ORG_ASSIGNABLE_ROLES:
+                    return verified_tenant, verified_role
+                return verified_tenant, req_role
 
             return verified_tenant, verified_role
         if self.require_auth:
@@ -595,8 +629,8 @@ class AuthManager:
         return requested_tenant_id, requested_role
 
     def update_user_role(self, email: str, role: str, tenant_id: Optional[str] = None) -> Dict[str, Any]:
-        if role not in ROLE_PERMISSIONS:
-            raise AuthError(f"Invalid role '{role}'. Must be one of {sorted(ROLE_PERMISSIONS.keys())}.")
+        if role not in ORG_ASSIGNABLE_ROLES:
+            raise AuthError(f"Invalid role '{role}'. Must be one of {sorted(ORG_ASSIGNABLE_ROLES)}.")
         updated = self.persistence.update_user_role(email.strip().lower(), role, tenant_id)
         if not updated:
             raise AuthError(f"User '{email}' not found.")

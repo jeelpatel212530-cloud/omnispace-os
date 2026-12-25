@@ -858,6 +858,26 @@ class VoiceRecognitionEngine:
     )
     _EQUIP_NOUN_RE = re.compile(r"\b(?:projector|ac)\b", re.IGNORECASE)
 
+    _QUESTION_RE = re.compile(
+        r"^(?:is|are|was|were|does|do|did|has|have|what|which|when|where|why|who|how)\b", re.IGNORECASE
+    )
+    QUESTION_REPLY = (
+        "I have not changed anything. To act, tell me directly, for example "
+        "'release LH-204' or 'report projector fault in LH-204'."
+    )
+    CANCELLED_REPLY = "Okay, cancelled — no room changes were made."
+
+    def typed_command_guard(self, prompt: str) -> Optional[str]:
+        """Return a reply if a typed prompt must not change anything (a question or a "do not"), else None."""
+        ql = str(prompt or "").strip().lower()
+        if not self._is_mutating_intent(ql):
+            return None
+        if self._NEGATION_RE.search(ql) or self._REVISION_MUTATION_RE.search(ql):
+            return self.CANCELLED_REPLY
+        if self._QUESTION_RE.match(ql):
+            return self.QUESTION_REPLY
+        return None
+
     @classmethod
     def _is_mutating_intent(cls, text: str) -> bool:
         q = str(text or "").strip().lower()
@@ -1151,8 +1171,14 @@ class VoiceRecognitionEngine:
             ):
                 intent = "CANCELLED_ACTION"
                 refresh_state = False
-                response_text = "Okay, cancelled — no room changes were made."
+                response_text = self.CANCELLED_REPLY
                 tool_traces.append({"tool": "voice_negation_guard", "rbac_status": "ALLOWED"})
+
+            # 0b. A question about a room or its equipment is never an instruction to change it
+            elif self._QUESTION_RE.match(ql) and self._is_mutating_intent(ql) and not self._is_wayfinding_intent(tenant_id, ql):
+                intent = "READ_ONLY_GUARD"
+                response_text = self.QUESTION_REPLY
+                tool_traces.append({"tool": "voice_question_guard", "rbac_status": "ALLOWED"})
 
             # 1a. Block combined single-final nav-prefix + mutation or multi-action mutation collisions BEFORE UI navigation
             elif self._NAV_PREFIX_MUTATION_COLLISION_RE.match(ql) or len(self._mutating_action_tags(ql)) > 1:

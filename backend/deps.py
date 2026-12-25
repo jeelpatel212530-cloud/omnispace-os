@@ -11,7 +11,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 from pathlib import Path
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, Iterable, Optional, Tuple
 
 from fastapi import HTTPException, Request
 
@@ -55,7 +55,7 @@ from backend.gpu_adapter import SpatialGPUAdapter
 from backend.licensing import Ed25519LicenseVerifier
 from backend.logging_utils import get_json_logger
 from backend.org_workspace import OrgWorkspaceEngine
-from backend.persistence import PersistenceManager
+from backend.persistence import DatabaseUnavailableError, PersistenceManager
 from backend.pre_stage6_upgrades import (
     KioskActionEngine,
     RealtimeEventBroker,
@@ -139,6 +139,8 @@ calendar_connector = CalendarICSConnector(store, rbac)
 qr_plaque_renderer = QRPlaqueRenderer(store, rbac)
 wifi_snmp_collector = WiFiSNMPCollector(store, rbac)
 governance_engine = GovernanceEngine(store)
+auth_manager.invitation_lookup = governance_engine.find_invitation
+auth_manager.invite_only = settings.require_auth
 tenant_vault = TenantVaultEngine(store)
 storage_engine = StorageAndOrgProvisioningEngine(store, tenant_vault, persistence=persistence)
 org_workspace_engine = OrgWorkspaceEngine(store, tenant_vault)
@@ -170,11 +172,32 @@ def _run_sla_job() -> Dict[str, Any]:
     return {"tenants_checked": len(store.organizations), "escalated": escalated_total}
 
 
+def notify_ghost_rooms(tenant_id: str, ghosts: list) -> None:
+    """Tell the organisation about rooms that look empty, once per class."""
+    fresh = [g for g in ghosts if (tenant_id, g.get("event_id")) not in _notified_ghosts]
+    if not fresh:
+        return
+    _notified_ghosts.update((tenant_id, g.get("event_id")) for g in fresh)
+    notification_dispatcher.dispatch(
+        tenant_id,
+        "GHOST_ROOM_RELEASED",
+        f"{len(fresh)} booked room(s) look empty",
+        ", ".join(f"{g['room']} ({g['event']})" for g in fresh[:5]),
+        data={"count": len(fresh), "rooms": [g["room"] for g in fresh[:5]]},
+        severity="WARNING",
+    )
+
+
+_notified_ghosts: set = set()
+
+
 def _run_ghost_job() -> Dict[str, Any]:
     findings_total = 0
     for tid in list(store.organizations.keys()):
         res = telemetry_engine.run_ghost_room_evaluation(tid)
-        findings_total += len(res.get("evaluated_ghosts") or [])
+        ghosts = res.get("evaluated_ghosts") or []
+        findings_total += len(ghosts)
+        notify_ghost_rooms(tid, ghosts)
     return {"tenants_checked": len(store.organizations), "findings": findings_total}
 
 
@@ -197,6 +220,10 @@ background_scheduler = BackgroundJobScheduler(
 
 
 def _handle_err(exc: Exception) -> None:
+    if isinstance(exc, HTTPException):
+        raise exc
+    if isinstance(exc, DatabaseUnavailableError):
+        raise HTTPException(status_code=503, detail=str(exc))
     if isinstance(exc, AuthError):
         raise HTTPException(status_code=401, detail=str(exc))
     if isinstance(exc, PermissionDeniedError):
@@ -229,6 +256,35 @@ def _resolve_actor(request: Request, tenant_id: str, role: str) -> Tuple[str, st
     return auth_manager.resolve_actor(_current_session(request), tenant_id, role)
 
 
+# ------------------------------------------------------------------
+# Access control
+#
+# require_access() runs on every router: when REQUIRE_AUTH=true, each API route
+# (reads included) needs a signed-in user, a kiosk device or a connector key,
+# unless its path is listed in PUBLIC_PATHS.
+# _authorize() runs inside a handler and checks organisation and role.
+# ------------------------------------------------------------------
+ORG_ADMIN_ROLES = frozenset({"MASTER_OWNER", "MASTER_ADMIN", "CENTRAL_ADMIN", "PLATFORM_ADMIN", "ON_PREM_ADMIN"})
+OPS_ROLES = ORG_ADMIN_ROLES | {"FACILITY_MANAGER"}
+STAFF_ROLES = OPS_ROLES | {"INSTRUCTOR"}
+PLATFORM_ROLES = frozenset({"MASTER_OWNER", "MASTER_ADMIN"})
+
+KIOSK_COOKIE_PREFIX = "omnispace_kiosk_"
+
+PUBLIC_PATHS = {
+    "/health/live", "/api/v1/health/live",
+    "/health/ready", "/api/v1/health/ready",
+    "/api/health", "/api/v1/health",
+    "/manifest.json", "/sw.js",
+    "/api/auth/status", "/api/v1/auth/status",
+    "/api/auth/login", "/api/v1/auth/login",
+    "/api/auth/callback", "/api/v1/auth/callback",
+    "/api/auth/me", "/api/v1/auth/me",
+    "/api/v1/triage/disclaimer",
+    "/api/v1/vertical-blueprints",
+    "/api/v1/governance/badges",
+}
+
 AUTH_EXEMPT_MUTATION_PATHS = {
     "/api/auth/logout",
     "/api/auth/refresh",
@@ -238,46 +294,101 @@ AUTH_EXEMPT_MUTATION_PATHS = {
     "/api/v1/auth/revoke",
 }
 
+CONNECTOR_PATHS = ("/api/v1/connectors/wifi-snmp/ingest", "/api/v1/telemetry/webhook")
 
-def require_mutation_auth(request: Request) -> None:
+
+def kiosk_cookie_name(tenant_id: str, space_id: str) -> str:
+    """One cookie per room, so a single browser can hold several kiosks."""
+    return KIOSK_COOKIE_PREFIX + hashlib.sha256(f"{tenant_id}:{space_id}".encode()).hexdigest()[:16]
+
+
+def _kiosk_device(request: Optional[Request], tenant_id: str, space_id: Optional[str] = None) -> Optional[Dict[str, Any]]:
+    """Return the verified kiosk device for this organisation (and room, if given), or None."""
+    if request is None:
+        return None
+    candidates = [request.headers.get("x-kiosk-token")]
+    candidates += [v for k, v in request.cookies.items() if k.startswith(KIOSK_COOKIE_PREFIX)]
+    for raw in candidates:
+        device = auth_manager.verify_kiosk_device_token(
+            raw, expected_tenant_id=tenant_id, expected_space_id=space_id
+        )
+        if device:
+            return device
+    return None
+
+
+def _has_connector_key(request: Optional[Request]) -> bool:
+    key = request.headers.get("x-connector-key") if request is not None else None
+    return bool(key) and auth_manager.verify_connector_key(key)
+
+
+def _authorize(
+    request: Optional[Request],
+    tenant_id: str,
+    allowed_roles: Optional[Iterable[str]] = None,
+) -> Tuple[str, str]:
     """
-    Step 1: Default-deny mutation dependency attached at the router/application layer.
-    When REQUIRE_AUTH=true, every mutating HTTP request (POST/PUT/PATCH/DELETE) must
-    present a valid JWT session, a valid scoped X-Kiosk-Token, or a valid X-Connector-Key.
+    Check that the caller may act on `tenant_id`, and holds one of `allowed_roles` if given.
+    Unlike _resolve_actor, a request for another organisation is refused, never redirected.
     """
-    if request.method not in ("POST", "PUT", "PATCH", "DELETE"):
-        return
+    session = _current_session(request) if request is not None else None
+    if session is None:
+        if auth_manager.require_auth:
+            raise AuthError("Authentication required. Please sign in.")
+        return tenant_id, "CENTRAL_ADMIN"
+    actor_tenant, role = auth_manager.resolve_actor(session, tenant_id, "")
+    if actor_tenant != tenant_id:
+        raise PermissionDeniedError("You do not have access to this organisation.")
+    if allowed_roles is not None and role not in allowed_roles:
+        raise PermissionDeniedError(f"Role '{role}' is not allowed to do this.")
+    return actor_tenant, role
+
+
+def _authorize_device(request: Optional[Request], tenant_id: str, allowed_roles: Iterable[str]) -> Tuple[str, str]:
+    """Allow a sensor or collector with a valid X-Connector-Key, otherwise fall back to a user check."""
+    if _has_connector_key(request):
+        return tenant_id, "CONNECTOR"
+    return _authorize(request, tenant_id, allowed_roles)
+
+
+def _authorize_kiosk(
+    request: Optional[Request], tenant_id: str, space_id: str, allowed_roles: Optional[Iterable[str]] = None
+) -> Tuple[str, str]:
+    """Allow the kiosk registered to this exact room, otherwise fall back to a user check."""
+    if _kiosk_device(request, tenant_id, space_id):
+        return tenant_id, "KIOSK_DEVICE"
+    return _authorize(request, tenant_id, allowed_roles)
+
+
+def _session_email(request: Optional[Request]) -> Optional[str]:
+    session = _current_session(request) if request is not None else None
+    return str(session["email"]).strip().lower() if session and session.get("email") else None
+
+
+def require_access(request: Request) -> None:
+    """Default-deny gate attached to every router, for reads as well as writes."""
     if not auth_manager.require_auth:
         return
     path = request.url.path
-    if path in AUTH_EXEMPT_MUTATION_PATHS:
+    is_read = request.method in ("GET", "HEAD", "OPTIONS")
+    if is_read and (path in PUBLIC_PATHS or path.startswith("/kiosk/")):
         return
-
-    # 1. Valid JWT user session
+    if not is_read and path in AUTH_EXEMPT_MUTATION_PATHS:
+        return
     if _current_session(request) is not None:
         return
 
-    # 2. Valid scoped Kiosk Device Token on kiosk routes
-    kiosk_token = request.headers.get("x-kiosk-token")
-    if kiosk_token and path.startswith("/api/v1/kiosk/"):
-        parts = path.strip("/").split("/")
-        # /api/v1/kiosk/{tenant_id}/{space_id}/...
-        exp_tid = parts[3] if len(parts) > 3 else None
-        exp_sid = parts[4] if len(parts) > 4 else None
-        if auth_manager.verify_kiosk_device_token(
-            kiosk_token, expected_tenant_id=exp_tid, expected_space_id=exp_sid
-        ):
-            return
-
-    # 3. Valid X-Connector-Key on telemetry/connector ingestion routes
-    conn_key = request.headers.get("x-connector-key")
-    if conn_key and (
-        path.startswith("/api/v1/connectors/") or path.startswith("/api/v1/telemetry/webhook")
+    parts = path.strip("/").split("/")
+    if path.startswith("/api/v1/kiosk/") and len(parts) > 4 and _kiosk_device(request, parts[3], parts[4]):
+        return
+    if is_read and path.startswith("/api/v1/stream/") and len(parts) > 3 and _kiosk_device(request, parts[3]):
+        return
+    if _has_connector_key(request) and (
+        path in CONNECTOR_PATHS or (path.startswith("/api/v1/gatepasses/") and path.endswith("/telemetry"))
     ):
-        if auth_manager.verify_connector_key(conn_key):
-            return
+        return
+    raise HTTPException(status_code=401, detail="Authentication required. Please sign in.")
 
-    raise HTTPException(
-        status_code=401,
-        detail="Authentication required for mutating endpoints (default-deny policy).",
-    )
+
+# Older name, still imported by the routers and tests.
+require_mutation_auth = require_access

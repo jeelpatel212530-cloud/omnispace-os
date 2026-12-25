@@ -14,10 +14,12 @@ import copy
 import hashlib
 import hmac
 import json
+import os
 import secrets
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, tzinfo
 from typing import Any, Dict, List, Optional, Tuple
+from zoneinfo import ZoneInfo
 
 
 PII_FORBIDDEN_KEYS = {
@@ -113,6 +115,28 @@ ROLE_PERMISSIONS: Dict[str, Dict[str, Any]] = {
 }
 
 
+# Platform-level and infrastructure admins can do everything an organisation admin can.
+for _admin_role in ("MASTER_OWNER", "MASTER_ADMIN", "PLATFORM_ADMIN", "ON_PREM_ADMIN"):
+    ROLE_PERMISSIONS[_admin_role] = ROLE_PERMISSIONS["CENTRAL_ADMIN"]
+
+
+# Demo mappings for the two sample organisations
+DEFAULT_AP_MAPPINGS: Dict[str, Dict[str, str]] = {
+    "horizon-univ": {
+        "AP-EAST-LH204": "sp-lh204",
+        "AP-EAST-SH201": "sp-sh201",
+        "AP-EAST-SH202": "sp-sh202",
+        "AP-EAST-SH203": "sp-sh203",
+        "AP-EAST-LAB205": "sp-lab205",
+        "AP-WEST-WH101": "sp-wh101",
+    },
+    "apex-coaching": {
+        "AP-APEX-101": "sp-ap101",
+        "AP-APEX-102": "sp-ap102",
+    },
+}
+
+
 class PermissionDeniedError(Exception):
     """Raised when RBAC or guest token scope blocks an operation."""
 
@@ -123,6 +147,32 @@ class ZeroPIIViolationError(Exception):
 
 class TenantIsolationError(Exception):
     """Raised when a cross-tenant access is attempted."""
+
+
+DEFAULT_TIMEZONE = "Asia/Kolkata"
+
+
+def campus_timezone_name(org: Optional[Dict[str, Any]] = None) -> str:
+    """The organisation's own time zone, or CAMPUS_TIMEZONE (India by default)."""
+    name = str((org or {}).get("timezone") or os.getenv("CAMPUS_TIMEZONE", "").strip() or DEFAULT_TIMEZONE)
+    try:
+        ZoneInfo(name)
+        return name
+    except Exception:
+        return DEFAULT_TIMEZONE
+
+
+def campus_timezone(org: Optional[Dict[str, Any]] = None) -> tzinfo:
+    try:
+        return ZoneInfo(campus_timezone_name(org))
+    except Exception:  # no time zone data on this machine
+        return timezone(timedelta(hours=5, minutes=30), "IST")
+
+
+def parse_iso(value: Any) -> datetime:
+    """Read an ISO time, treating one without an offset as UTC."""
+    dt = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
 
 
 def utc_now() -> datetime:
@@ -158,6 +208,7 @@ class OmniSpaceStore:
         self.floors: Dict[str, Dict[str, Any]] = {}
         self.zones: Dict[str, Dict[str, Any]] = {}
         self.spaces: Dict[str, Dict[str, Any]] = {}
+        self.ap_mappings: Dict[str, Dict[str, str]] = copy.deepcopy(DEFAULT_AP_MAPPINGS)
         self.space_live_state: Dict[str, Dict[str, Any]] = {}
         self.occupancy_logs: List[Dict[str, Any]] = []
         self.schedules: Dict[str, Dict[str, Any]] = {}

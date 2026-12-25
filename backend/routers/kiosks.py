@@ -5,15 +5,19 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, Query, Request
-from fastapi.responses import FileResponse, Response, StreamingResponse
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from backend.core import PermissionDeniedError, TenantIsolationError
+from backend.core import TenantIsolationError
 from backend.deps import (
     FRONTEND_DIR,
+    OPS_ROLES,
+    STAFF_ROLES,
     asset_wo_engine,
+    auth_manager,
     gatepass_engine,
+    kiosk_cookie_name,
     kiosk_engine,
     notification_dispatcher,
     persistence,
@@ -22,8 +26,12 @@ from backend.deps import (
     sla_engine,
     store,
     sustainability_engine,
+    _authorize,
+    _authorize_device,
+    _authorize_kiosk,
     _current_session,
     _handle_err,
+    _kiosk_device,
     _resolve_actor,
 )
 
@@ -70,6 +78,8 @@ class StrictGateParkingTelemetryReq(BaseModel):
     occupied: Optional[bool] = None
     occupied_bays: Optional[int] = Field(default=None, ge=0, le=50000)
     total_bays: Optional[int] = Field(default=None, ge=0, le=50000)
+    active_visitor_count: Optional[int] = Field(default=None, ge=0, le=50000)
+    gate_capacity: Optional[int] = Field(default=None, ge=1, le=50000)
     queue_count: Optional[int] = Field(default=None, ge=0, le=10000)
     status: Optional[str] = None
 
@@ -127,6 +137,16 @@ class KioskOfflineSyncReq(BaseModel):
 # ------------------------------------------------------------------
 # Tenant-Isolated Real-Time SSE Push Broker
 # ------------------------------------------------------------------
+def _authorize_stream(request: Request, tenant_id: str) -> Optional[str]:
+    """Members get every event of their organisation; a kiosk gets only its own room's events."""
+    if _current_session(request) is None:
+        device = _kiosk_device(request, tenant_id)
+        if device:
+            return str(device["space_id"])
+    _authorize(request, tenant_id)
+    return None
+
+
 @router.get("/api/v1/stream/{target_tenant_id}")
 async def sse_stream_tenant(
     target_tenant_id: str,
@@ -135,10 +155,7 @@ async def sse_stream_tenant(
     max_events: Optional[int] = Query(None, ge=1, le=500),
 ) -> StreamingResponse:
     try:
-        session = _current_session(request)
-        if session and session.get("role") not in ("CENTRAL_ADMIN", "MASTER_OWNER", "MASTER_ADMIN"):
-            if session.get("tenant_id") != target_tenant_id:
-                raise PermissionDeniedError("Cross-tenant SSE stream subscription denied.")
+        only_space_id = _authorize_stream(request, target_tenant_id)
         store._assert_tenant(target_tenant_id)
         last_event_id = request.headers.get("last-event-id") or request.query_params.get("last_event_id")
         return StreamingResponse(
@@ -147,6 +164,7 @@ async def sse_stream_tenant(
                 heartbeat_seconds=heartbeat_seconds,
                 max_events=max_events,
                 last_event_id=last_event_id,
+                only_space_id=only_space_id,
             ),
             media_type="text/event-stream",
             headers={
@@ -166,10 +184,13 @@ async def sse_stream(
     max_events: Optional[int] = Query(None, ge=1, le=500),
 ) -> StreamingResponse:
     try:
+        only_space_id = _authorize_stream(request, tenant_id)
         store._assert_tenant(tenant_id)
         last_event_id = request.headers.get("last-event-id") or request.query_params.get("last_event_id")
         return StreamingResponse(
-            realtime_broker.stream_tenant_events(tenant_id, max_events=max_events, last_event_id=last_event_id),
+            realtime_broker.stream_tenant_events(
+                tenant_id, max_events=max_events, last_event_id=last_event_id, only_space_id=only_space_id
+            ),
             media_type="text/event-stream",
             headers={
                 "Cache-Control": "no-cache, no-transform",
@@ -185,8 +206,9 @@ async def sse_stream(
 # Visitor, Gatepass & Parking Management
 # ------------------------------------------------------------------
 @router.get("/api/v1/gatepasses/{target_tenant_id}")
-def list_tenant_gatepasses(target_tenant_id: str) -> Dict[str, Any]:
+def list_tenant_gatepasses(target_tenant_id: str, request: Request = None) -> Dict[str, Any]:  # type: ignore[assignment]
     try:
+        _authorize(request, target_tenant_id, OPS_ROLES)
         return gatepass_engine.list_gatepasses(target_tenant_id)
     except Exception as exc:
         _handle_err(exc)
@@ -254,8 +276,9 @@ def revoke_tenant_gatepass(
 
 
 @router.post("/api/v1/gatepasses/{target_tenant_id}/scan")
-def scan_tenant_gatepass(target_tenant_id: str, req: GatepassScanReq) -> Dict[str, Any]:
+def scan_tenant_gatepass(target_tenant_id: str, req: GatepassScanReq, request: Request = None) -> Dict[str, Any]:  # type: ignore[assignment]
     try:
+        _authorize(request, target_tenant_id, OPS_ROLES)
         if req.tenant_id != target_tenant_id:
             raise TenantIsolationError("Cross-tenant gatepass scan denied.")
         return gatepass_engine.scan_gatepass(target_tenant_id, req.qr_token, req.action)
@@ -264,8 +287,9 @@ def scan_tenant_gatepass(target_tenant_id: str, req: GatepassScanReq) -> Dict[st
 
 
 @router.get("/api/v1/gatepasses/{target_tenant_id}/{pass_id}/qr.png")
-def get_gatepass_qr_png(target_tenant_id: str, pass_id: str) -> Response:
+def get_gatepass_qr_png(target_tenant_id: str, pass_id: str, request: Request = None) -> Response:  # type: ignore[assignment]
     try:
+        _authorize(request, target_tenant_id, OPS_ROLES)
         png = gatepass_engine.render_gatepass_qr_png(target_tenant_id, pass_id)
         return Response(content=png, media_type="image/png")
     except Exception as exc:
@@ -274,12 +298,15 @@ def get_gatepass_qr_png(target_tenant_id: str, pass_id: str) -> Response:
 
 @router.post("/api/v1/gatepasses/{target_tenant_id}/telemetry")
 def update_gate_parking_telemetry(
-    target_tenant_id: str, payload: StrictGateParkingTelemetryReq
+    target_tenant_id: str, payload: StrictGateParkingTelemetryReq, request: Request = None  # type: ignore[assignment]
 ) -> Dict[str, Any]:
     try:
-        return gatepass_engine.update_gate_parking_telemetry(
-            target_tenant_id, payload.model_dump(exclude_none=True)
-        )
+        _authorize_device(request, target_tenant_id, OPS_ROLES)
+        data = payload.model_dump(exclude_none=True)
+        for sent, stored in (("parking_bay_id", "bay_id"), ("occupied_bays", "occupied_slots"), ("total_bays", "total_slots")):
+            if sent in data:
+                data[stored] = data.pop(sent)
+        return gatepass_engine.update_gate_parking_telemetry(target_tenant_id, data)
     except Exception as exc:
         _handle_err(exc)
 
@@ -288,8 +315,9 @@ def update_gate_parking_telemetry(
 # SLA Escalation Engine & Shift/Roster
 # ------------------------------------------------------------------
 @router.get("/api/v1/sla/{target_tenant_id}/policy")
-def get_tenant_sla_policy(target_tenant_id: str) -> Dict[str, Any]:
+def get_tenant_sla_policy(target_tenant_id: str, request: Request = None) -> Dict[str, Any]:  # type: ignore[assignment]
     try:
+        _authorize(request, target_tenant_id)
         return sla_engine.get_sla_policy(target_tenant_id)
     except Exception as exc:
         _handle_err(exc)
@@ -309,8 +337,9 @@ def update_tenant_sla_policy(
 
 
 @router.get("/api/v1/sla/{target_tenant_id}/roster")
-def get_tenant_roster(target_tenant_id: str) -> Dict[str, Any]:
+def get_tenant_roster(target_tenant_id: str, request: Request = None) -> Dict[str, Any]:  # type: ignore[assignment]
     try:
+        _authorize(request, target_tenant_id, OPS_ROLES)
         return sla_engine.get_on_duty_roster(target_tenant_id)
     except Exception as exc:
         _handle_err(exc)
@@ -373,8 +402,9 @@ def ack_sla_work_order(
 
 
 @router.post("/api/v1/sla/{target_tenant_id}/watchdog")
-def run_tenant_sla_watchdog(target_tenant_id: str) -> Dict[str, Any]:
+def run_tenant_sla_watchdog(target_tenant_id: str, request: Request = None) -> Dict[str, Any]:  # type: ignore[assignment]
     try:
+        _authorize(request, target_tenant_id, OPS_ROLES)
         res = sla_engine.run_sla_watchdog(target_tenant_id)
         escalated = res.get("escalations") or res.get("escalated") or []
         if escalated:
@@ -398,8 +428,10 @@ def run_tenant_sla_watchdog(target_tenant_id: str) -> Dict[str, Any]:
 def get_tenant_sustainability(
     target_tenant_id: str,
     grid_emission_factor: Optional[float] = Query(None),
+    request: Request = None,  # type: ignore[assignment]
 ) -> Dict[str, Any]:
     try:
+        _authorize(request, target_tenant_id)
         return sustainability_engine.get_sustainability_dashboard(target_tenant_id, grid_emission_factor)
     except Exception as exc:
         _handle_err(exc)
@@ -453,9 +485,35 @@ def serve_room_kiosk(target_tenant_id: str, space_id: str) -> FileResponse:
         _handle_err(exc)
 
 
+@router.post("/api/v1/kiosk/{target_tenant_id}/{space_id}/session")
+def start_room_kiosk_session(target_tenant_id: str, space_id: str, request: Request) -> JSONResponse:
+    """Swap the one-time setup token for an HttpOnly cookie, so page scripts never hold the token."""
+    raw = request.headers.get("x-kiosk-token")
+    device = auth_manager.verify_kiosk_device_token(
+        raw, expected_tenant_id=target_tenant_id, expected_space_id=space_id
+    )
+    if not device:
+        raise HTTPException(status_code=401, detail="This kiosk setup link is invalid, expired or revoked.")
+    is_https = (
+        request.url.scheme == "https" or request.headers.get("x-forwarded-proto", "").lower() == "https"
+    )
+    resp = JSONResponse({"status": "registered", "tenant_id": target_tenant_id, "space_id": space_id})
+    resp.set_cookie(
+        key=kiosk_cookie_name(target_tenant_id, space_id),
+        value=str(raw).strip(),
+        max_age=86400 * 365,
+        path="/api/v1/",
+        httponly=True,
+        samesite="strict",
+        secure=is_https,
+    )
+    return resp
+
+
 @router.get("/api/v1/kiosk/{target_tenant_id}/{space_id}/status")
-def get_room_kiosk_status(target_tenant_id: str, space_id: str) -> Dict[str, Any]:
+def get_room_kiosk_status(target_tenant_id: str, space_id: str, request: Request = None) -> Dict[str, Any]:  # type: ignore[assignment]
     try:
+        _authorize_kiosk(request, target_tenant_id, space_id)
         return kiosk_engine.get_kiosk_status(target_tenant_id, space_id)
     except Exception as exc:
         _handle_err(exc)
@@ -466,6 +524,7 @@ def post_room_kiosk_action(
     target_tenant_id: str, space_id: str, req: KioskActionReq, request: Request
 ) -> Dict[str, Any]:
     try:
+        _authorize_kiosk(request, target_tenant_id, space_id, STAFF_ROLES)
         idem_key = (request.headers.get("idempotency-key") or req.idempotency_key or "").strip()
         if not idem_key:
             raise ValueError("Idempotency-Key header or idempotency_key body field is required.")
@@ -497,6 +556,7 @@ def sync_room_kiosk_queue(
     target_tenant_id: str, space_id: str, req: KioskOfflineSyncReq, request: Request = None  # type: ignore[assignment]
 ) -> Dict[str, Any]:
     try:
+        _authorize_kiosk(request, target_tenant_id, space_id, STAFF_ROLES)
         header_key = (request.headers.get("idempotency-key") if request is not None else "") or ""
         header_key = header_key.strip()
         with persistence.distributed_lock(f"kiosk:{target_tenant_id}:{space_id}"):

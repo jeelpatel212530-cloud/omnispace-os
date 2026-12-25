@@ -107,8 +107,12 @@ services:
       DEPLOY_MODE: onprem
       DEPLOYMENT_MODE: ON_PREM
       AUTO_INIT_SQL: "true"
-      ENABLE_EMBEDDED_SCHEDULER: "false"
-      WEB_CONCURRENCY: ${WEB_CONCURRENCY:-4}
+      # Until storage moves to database rows, jobs must run inside the app or it never sees their results.
+      ENABLE_EMBEDDED_SCHEDULER: "true"
+      TRUSTED_PROXY_HOPS: "1"
+      MASTER_OWNER_EMAIL: ${MASTER_OWNER_EMAIL:-}
+      ALLOWED_EMAIL_DOMAINS: ${ALLOWED_EMAIL_DOMAINS:-}
+      WEB_CONCURRENCY: ${WEB_CONCURRENCY:-1}
       PORT: "8000"
       DATABASE_URL: postgresql://${POSTGRES_USER:-omnispace_app}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-omnispace}
       REDIS_URL: redis://redis:6379/0

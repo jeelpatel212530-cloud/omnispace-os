@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from backend.core import OmniSpaceStore, PermissionDeniedError
+from backend.core import OmniSpaceStore, PermissionDeniedError, iso_now
 from backend.org_workspace import OrgWorkspaceEngine
 from backend.persistence import PersistenceManager
 from backend.spatial_ai import SpatialAIEngine
@@ -908,12 +908,13 @@ class TestWave1Wave2Spatial(unittest.TestCase):
         self.assertTrue(r2.get("event_id"))
         self.assertNotEqual(r1["event_id"], r2["event_id"])
 
+        tapped = iso_now()
         sync_out = kiosk.sync_offline_queue(
             "horizon-univ",
             "sp-lh204",
             [
-                {"action_type": "QR_CHECK_IN", "idempotency_key": "rapid-1", "client_timestamp": "2026-12-17T10:00:00Z"},
-                {"action_type": "EARLY_RELEASE", "idempotency_key": "rapid-2", "payload": {"reason_code": "FINISHED_EARLY"}, "client_timestamp": "2026-12-17T10:00:01Z"},
+                {"action_type": "QR_CHECK_IN", "idempotency_key": "rapid-1", "client_timestamp": tapped},
+                {"action_type": "EARLY_RELEASE", "idempotency_key": "rapid-2", "payload": {"reason_code": "FINISHED_EARLY"}, "client_timestamp": tapped},
             ],
         )
         self.assertEqual(sync_out["processed_count"], 2)

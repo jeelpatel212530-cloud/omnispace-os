@@ -28,13 +28,6 @@
 
   let sse = null;
   let retryMs = 1000;
-  const TOKEN_KEY = `omnispace_kiosk_token_${tenantId}_${spaceId}`;
-  const setup = new URLSearchParams(window.location.hash.slice(1)).get("token");
-  if (setup) {
-    localStorage.setItem(TOKEN_KEY, setup);
-    history.replaceState(null, "", window.location.pathname);
-  }
-  const deviceHeaders = () => ({ "X-Kiosk-Token": localStorage.getItem(TOKEN_KEY) || "" });
   let syncBackoffMs = 2000;
   const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
@@ -57,6 +50,24 @@
       return String(eventSpaceId) === String(spaceId);
     }
     return TENANT_WIDE_EVENTS.has(String(eventType || ""));
+  }
+
+  // A setup link carries the device token after "#". Swap it once for a cookie that page
+  // scripts cannot read, then remove it from the address bar.
+  async function registerDevice() {
+    const token = new URLSearchParams(window.location.hash.slice(1)).get("token");
+    if (!token) return;
+    history.replaceState(null, "", window.location.pathname);
+    const res = await fetch(`/api/v1/kiosk/${encodeURIComponent(tenantId)}/${encodeURIComponent(spaceId)}/session`, {
+      method: "POST",
+      headers: { "X-Kiosk-Token": token },
+    });
+    showToast(res.ok ? "This screen is now set up for this room." : "This setup link is not valid. Ask an administrator for a new one.", !res.ok);
+  }
+
+  let campusTimeZone = "Asia/Kolkata";
+  function clock(iso) {
+    return new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: campusTimeZone });
   }
 
   function scheduleStatusFetch(delayMs = 100) {
@@ -168,6 +179,7 @@
 
   function renderStatus(data) {
     if (!data || !data.space) return;
+    campusTimeZone = data.timezone || campusTimeZone;
     const sp = data.space;
     $("kioskVerticalBadge").textContent = data.vertical_display_name || data.vertical_id;
     $("kioskRoomCode").textContent = `${sp.code} — ${sp.name}`;
@@ -182,14 +194,14 @@
     const cur = data.current_booking;
     const nxt = data.next_booking;
     bookingsBox.innerHTML = `
-      <div style="margin-bottom:8px"><strong>Current:</strong> ${cur ? `${esc(cur.course_or_dept_code)} (${cur.start_time.slice(11, 16)}–${cur.end_time.slice(11, 16)})` : "Open / Unscheduled"}</div>
-      <div><strong>Next:</strong> ${nxt ? `${esc(nxt.course_or_dept_code)} (${nxt.start_time.slice(11, 16)}–${nxt.end_time.slice(11, 16)})` : "No upcoming booking"}</div>
+      <div style="margin-bottom:8px"><strong>Current:</strong> ${cur ? `${esc(cur.course_or_dept_code)} (${clock(cur.start_time)}–${clock(cur.end_time)})` : "Open / Unscheduled"}</div>
+      <div><strong>Next:</strong> ${nxt ? `${esc(nxt.course_or_dept_code)} (${clock(nxt.start_time)}–${clock(nxt.end_time)})` : "No upcoming booking"}</div>
     `;
 
     const woBox = $("kioskWorkOrdersBox");
     const wos = data.open_work_orders || [];
     woBox.innerHTML = wos.length
-      ? wos.map((w) => `<div style="margin-bottom:6px"><strong>${w.ticket_id}</strong> (${w.sla_status || w.status}): ${esc(w.description)}</div>`).join("")
+      ? wos.map((w) => `<div style="margin-bottom:6px"><strong>${esc(w.ticket_id)}</strong> (${esc(w.sla_status || w.status)}): ${esc(w.description)}</div>`).join("")
       : "No active maintenance work orders.";
   }
 
@@ -198,7 +210,7 @@
     if (!el) return;
     const ts = isoTimestamp || new Date().toISOString();
     el.dataset.lastSynced = ts;
-    el.textContent = `Last synced: ${ts.slice(11, 19)} UTC`;
+    el.textContent = `Last synced: ${clock(ts)}`;
   }
 
   async function fetchStatus() {
@@ -211,8 +223,14 @@
     try {
       const res = await fetch(
         `/api/v1/kiosk/${encodeURIComponent(tenantId)}/${encodeURIComponent(spaceId)}/status`,
-        { cache: "no-store", headers: deviceHeaders() }
+        { cache: "no-store" }
       );
+      if (res.status === 401 || res.status === 403) {
+        localStorage.removeItem(CACHE_KEY);
+        $("kioskRoomCode").textContent = "This screen is not set up yet";
+        $("kioskRoomMeta").textContent = "Ask an administrator to open this room in OmniSpace and choose Set Up Door Kiosk.";
+        return;
+      }
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
       if (reqSeq >= latestAppliedFetchSeq) {
@@ -268,7 +286,6 @@
         headers: {
           "Content-Type": "application/json",
           "Idempotency-Key": batchIdempotencyKey,
-          ...deviceHeaders(),
         },
         body: JSON.stringify({ actions: q }),
       });
@@ -379,6 +396,9 @@
   $("btnKioskSyncNow").addEventListener("click", () => syncQueue());
 
   renderQueue();
-  fetchStatus();
-  connectSSE();
+  registerDevice().catch(() => undefined).then(() => {
+    fetchStatus();
+    connectSSE();
+    syncQueue();
+  });
 })();

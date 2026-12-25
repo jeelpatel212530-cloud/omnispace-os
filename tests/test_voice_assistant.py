@@ -2169,9 +2169,12 @@ function mkAlts(list, isFinal) {
         self.assertTrue(any(t.get("tool") == "find_available_spaces" for t in ok_search.get("tool_traces", [])))
         self.assertEqual(len(main_mod.store.work_orders), wo_search_before)
 
-        # 5. Existing typed Co-Pilot behavior (copilot.chat directly) remains preserved
+        # 5. Typed Co-Pilot asks which room instead of picking one, then acts once a room is named
         wo_typed_before = len(main_mod.store.work_orders)
-        typed_cop = main_mod.copilot_agent.chat("horizon-univ", "CENTRAL_ADMIN", "report broken projector")
+        no_room = main_mod.copilot_agent.chat("horizon-univ", "CENTRAL_ADMIN", "report broken projector")
+        self.assertIn("Which room", no_room["response"])
+        self.assertEqual(len(main_mod.store.work_orders), wo_typed_before)
+        typed_cop = main_mod.copilot_agent.chat("horizon-univ", "CENTRAL_ADMIN", "report broken projector in LH-204")
         self.assertTrue(any(t.get("tool") == "create_work_order" for t in typed_cop.get("tool_traces", [])))
         self.assertEqual(len(main_mod.store.work_orders), wo_typed_before + 1)
 
