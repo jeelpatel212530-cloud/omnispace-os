@@ -175,6 +175,20 @@ use the weekly ones from `timetable.csv` (Robotics, Ethics).
 | H-05 | Vikram: *Days without classes*, *Take off the list* | Asks first; afterwards Ethics is back |
 | H-06 | A vacation of a week, for example "Holi break" with a last day | All weekly classes of that week make a pause |
 
+## 5d. Every building has a room 101
+
+New on 26 December, found while reviewing: the list of a second building moved the rooms of the first one. Restart the server and load the page again first. Make
+`block_c.csv` and `block_d.csv`, both with the first line `Room No,Block,Floor,Seats`, the first with `101,Block C,1,60` and `102,Block C,1,60`, the second with
+`101,Block D,1,40`; and `who_is_where.csv` with `Subject,Room No,Block,Day,From,To`, then `Weaving,101,Block D,Mon,06:00,07:00` and `Dyeing,101,,Tue,06:00,07:00`.
+
+| No. | What to do | What must be seen |
+|---|---|---|
+| N-01 | Vikram Shah: *From your own system*, Rooms, import `block_c.csv` | 2 rooms added, called 101 and 102 |
+| N-02 | Look at `block_d.csv`, do not import it yet | "1 room to add, 0 to change", "101 in Block C will be called C-101", and a question what these rooms are. Choose *The same rooms, the building was wrong*: now it says that the building changes. Choose *Other rooms with the same number* again and import |
+| N-03 | *Buildings* or the list of rooms | C-101 in Block C, D-101 in Block D, 102 as before |
+| N-04 | Timetable, `who_is_where.csv` for the next two weeks | The column Block was found. Weaving goes into D-101. Dyeing is left out: "101 is in more than one building: C-101 in Block C, D-101 in Block D." |
+| N-05 | Ask the assistant "Where is 101?", then "Is 101 in Block D free tomorrow at 10?" | First it asks which one, then it answers for D-101 |
+
 ## 6. The documents
 
 1. **Report** `OmniSpace_Final_Test_Report_...pdf`: one more part for this test, with the numbers, the pictures and an honest list of what is not proven.

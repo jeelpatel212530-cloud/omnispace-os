@@ -194,6 +194,8 @@ class Rooms:
         for s in self.all:
             self.by_code[re.sub(r"[^a-z0-9]", "", s["code"].lower())].append(s)
             self.by_name[" ".join(re.findall(r"[a-z0-9]+", s["name"].lower()))].append(s)
+            if s.get("number"):  # the 101 of C-101 and D-101
+                self.by_code[re.sub(r"[^a-z0-9]", "", s["number"].lower())].append(s)
 
     @property
     def example(self) -> Optional[str]:
@@ -211,7 +213,11 @@ class Rooms:
     def _found(self, spoken: str, names_too: bool = True) -> List[Tuple[int, int, Dict[str, Any]]]:
         words = [(m.start(), m.end(), m.group()) for m in re.finditer(r"[a-z0-9]+", spoken)]
         found: List[Tuple[int, int, Dict[str, Any]]] = []
+        homes: Optional[set[str]] = None
+        counts = reading.counts(spoken)
         for i, (begin, _, _) in enumerate(words):
+            if any(start <= begin < stop for start, stop in counts):
+                continue
             for j in range(i, min(i + 8, len(words))):
                 end = words[j][1]
                 if j > i and not re.fullmatch(r"[\s.-]{1,3}", spoken[words[j - 1][1]:words[j][0]]):
@@ -222,9 +228,21 @@ class Rooms:
                 rooms = self.by_code.get("".join(parts), []) if len(parts) <= 4 else []
                 if not rooms and names_too:
                     rooms = self.by_name.get(" ".join(parts), [])
+                if len(rooms) > 1:  # '101 in block d'
+                    homes = {b["building_id"] for b in self.building_named(spoken)[0]} if homes is None else homes
+                    rooms = [r for r in rooms if r["building_id"] in homes] or rooms
                 found += [(begin, end, room) for room in rooms]
         whole = [f for f in found if not any((o[0], o[1]) != (f[0], f[1]) and o[0] <= f[0] and f[1] <= o[1] for o in found)]
         return [f for n, f in enumerate(whole) if f[2]["space_id"] not in {o[2]["space_id"] for o in whole[:n]}]
+
+    @staticmethod
+    def which_of(named: List[Dict[str, Any]]) -> Optional[str]:
+        """The question when one number was said, and rooms in several buildings have it."""
+        numbers = {r.get("number") for r in named}
+        if len(named) < 2 or len(numbers) > 1 or None in numbers:
+            return None
+        more = " or others" if len(named) > SHOWN else ""
+        return f"There is a {named[0]['number']} in more than one building. Please say it again with one of them: {' or '.join(r['code'] for r in named[:SHOWN])}{more}."
 
     def without(self, text: str) -> str:
         """The text with the named rooms cut out."""
@@ -559,7 +577,8 @@ class AICopilotAgent:
         named, unknown = rooms.named(text), rooms.unknown(text)
         if len(named) > 1:
             codes = " or ".join(r["code"] for r in named[:SHOWN])
-            return None, Answer(f"I can only do this for one room at a time. Please repeat it with one: {codes}. Which room?", "ask_which_room", waiting=True)
+            question = rooms.which_of(named) or f"I can only do this for one room at a time. Please repeat it with one: {codes}. Which room?"
+            return None, Answer(question, "ask_which_room", waiting=True)
         if named and not unknown and not rooms.names_a_second_place(text, named[0]):
             return named[0], None
         if named:
@@ -859,7 +878,7 @@ class AICopilotAgent:
         if named or (a.here and (a.door_tablet or reading.THIS_ROOM.search(text))):
             chosen = named or [a.here]
             if len(chosen) > 3:
-                return Answer("Please ask about three rooms at most.")
+                return Answer(rooms.which_of(named) or "Please ask about three rooms at most.")
             answers = [self._about_room(a, room, text, when) for room in chosen if room]
             return Answer(" ".join(answers), "room_status", args={"rooms": [r["code"] for r in chosen if r]})
         if _SUMMARY.search(text):
@@ -923,6 +942,9 @@ class AICopilotAgent:
 
     def _directions(self, a: Asked, rooms: Rooms, text: str) -> Answer:
         named = rooms.named(text)
+        which = rooms.which_of(named)
+        if which:
+            return Answer(which, "ask_which_room")
         room = named[0] if len(named) == 1 else None if named or rooms.unknown(text) and not rooms.by_number(text) else rooms.by_number(text)
         m = _DIRECTIONS_TO.search(text)
         wanted = re.sub(r"[?.!,]+$", "", m.group(1)).strip() if m else ""
@@ -932,8 +954,9 @@ class AICopilotAgent:
             room = a.here
         if room:
             way = self.store.get_space_navigation(a.tenant_id, room["space_id"])["step_by_step"]
+            name = f" ({room['name']})" if room["name"] != room["code"] else ""
             return Answer(
-                f"Directions to {room['code']} ({room['name']}): {way}", "space_wayfinding", "WAYFINDING", {"room": room["code"]},
+                f"Directions to {room['code']}{name}: {way}", "space_wayfinding", "WAYFINDING", {"room": room["code"]},
                 ui_action={"type": "open_nav", "space_id": room["space_id"], "room_code": room["code"]},
             )
         buildings, _ = rooms.building_named(wanted)

@@ -46,6 +46,7 @@ from backend.core import (
 from backend.days_off import settle
 from backend.engines import RBACEnforcer, SanitizedETLWorker, priority_from_name
 from backend.ics_calendar import read_calendar
+from backend.room_names import RoomNames, building_called
 
 # ==============================================================================
 # 1. Pure-Python ISO/IEC 18004 QR Code Generator (Byte Mode, EC Level M, V1–V10)
@@ -604,16 +605,20 @@ class CalendarICSConnector:
         except OSError as exc:  # no such name, no answer, broken off
             raise ValueError("There is no calendar at this address, or it does not answer. Please check the address.") from exc
 
-    def _find_room(self, tenant_id: str, location: str) -> Tuple[Optional[Dict[str, Any]], str]:
-        """The one room a location names, or why there is none. It must be exactly the code or the name of the
-        room, alone or as a part ('East Block - LH-204')."""
+    @staticmethod
+    def _find_room(names: RoomNames, location: str) -> Tuple[Optional[Dict[str, Any]], str]:
+        """The one room a location names, or why there is none. It must be the code or the name of the room, alone or as
+        a part ('East Block - LH-204')."""
         if not location:
             return None, "it does not say which room."
-        parts = {p.strip().upper() for p in (location, *re.split(r"\s-\s|[,;/|()]", location))}
-        rooms = [s for s in self.store.spaces.values() if s["tenant_id"] == tenant_id]
-        found = [s for s in rooms if s["code"].upper() in parts] or [s for s in rooms if s["name"].upper() in parts]
+        parts = list(dict.fromkeys(p.strip().upper() for p in (location, *re.split(r"\s-\s|[,;/|()]", location)) if p.strip()))
+        building = next((p for p in parts[1:] if building_called(p, names.buildings, loosely=True)), "")
+        found = names.find(location) if len(parts) == 1 else []
         if not found:
-            return None, f"no room here has exactly the code or name '{location}'."
+            found = list({r["space_id"]: r for p in parts if p != building for r in names.find(p, building)}.values())
+        found = found or [r for r in names.rooms if r["name"].upper() in parts]
+        if not found:
+            return None, f"no room here has the code or name '{location}'."
         return (None, f"'{location}' names more than one room.") if len(found) > 1 else (found[0], "")
 
     def import_ics(
@@ -645,6 +650,7 @@ class CalendarICSConnector:
         counts = {"imported": 0, "updated": 0, "cancelled": 0}
         changed: Dict[str, Dict[str, Any]] = {}
         redactions = 0
+        names = RoomNames(self.store, tenant_id)
         rooms: Dict[str, Tuple[Optional[Dict[str, Any]], str]] = {}  # each location is looked up once
 
         def is_theirs(ev: Dict[str, Any]) -> bool:
@@ -678,7 +684,7 @@ class CalendarICSConnector:
             redactions += hidden + hidden_too
             name = name or "Untitled class"
             if location not in rooms:
-                rooms[location] = self._find_room(tenant_id, location)
+                rooms[location] = self._find_room(names, location)
             room, why_not = rooms[location]
             if room is None:
                 leave_out(item.uid, name, location, why_not)

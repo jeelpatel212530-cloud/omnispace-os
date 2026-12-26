@@ -32,7 +32,9 @@ from backend.core import (
     parse_iso,
     utc_now,
 )
-from backend.engines import SanitizedETLWorker, rooms_by_code
+from backend.engines import SanitizedETLWorker
+from backend.room_import import RoomImport
+from backend.room_names import RoomNames
 from backend.source_reader import SourceProblem, Table
 from backend.spatial_ai import SpatialAIEngine, resolve_floor_level
 from backend.tenant_vault import TenantVaultEngine
@@ -242,7 +244,7 @@ class DataSources:
                     key, text = rows.columns.index(link["key"]), rows.columns.index(link["text"])
                     names[meaning] = {source_reader.text_of(row[key]): source_reader.text_of(row[text]) for row in rows.rows if len(row) > max(key, text)}
             more = {
-                "rooms": [s["code"] for s in self.store.spaces.values() if s["tenant_id"] == tenant_id], "periods": plan.get("periods"),
+                "rooms": RoomNames(self.store, tenant_id).spellings(), "periods": plan.get("periods"),
                 "first_day_number": plan.get("first_day_number") or "MONDAY_1", "names": names}
             if plan["table"] == source_reader.ALL_SHEETS:
                 sheets = source_reader.together(source.tables())
@@ -256,7 +258,7 @@ class DataSources:
         may_be_empty: bool = False,
     ) -> Dict[str, Any]:
         if plan["what"] == "ROOMS":
-            return self._import_rooms(tenant_id, lines, apply)
+            return RoomImport(self.store, self.campus, tenant_id).run(lines, apply, plan.get("same_number"))
         first, last = plan.get("first_day"), plan.get("last_day")
         dates = sorted(x["date"] for x in lines if re.fullmatch(r"\d{4}-\d{2}-\d{2}", x.get("date") or ""))
         if not (first and last) and dates and not any("day" in x for x in lines):  # every line says its own day
@@ -308,82 +310,6 @@ class DataSources:
     def _needs_you(self, source: Dict[str, Any]) -> None:
         self.store.emit_event(source["tenant_id"], "DATA_SOURCE_NEEDS_YOU", {"name": source["name"], "problem": source["problem"]})
         self.tell(source["tenant_id"], f"{source['name']} needs you", source["problem"])
-
-    def _import_rooms(self, tenant_id: str, lines: List[Dict[str, Any]], apply: bool) -> Dict[str, Any]:
-        """Add new rooms and buildings, change what is different. Rooms that are not in the list stay as they are."""
-        self.store._assert_tenant(tenant_id)
-        buildings = {b["name"].strip().lower(): b for b in self.store.buildings.values() if b["tenant_id"] == tenant_id}
-        room_called = rooms_by_code(s for s in self.store.spaces.values() if s["tenant_id"] == tenant_id)
-        flagged: List[Dict[str, Any]] = []
-        new_buildings: Dict[str, str] = {}
-        added, changed, same, seen = [], [], 0, set()
-
-        def flag(line: Dict[str, Any], detail: str, left_out: bool = True) -> None:
-            flagged.append({"line": line["line"], "type": "ROOM", "detail": detail, "left_out": left_out})
-
-        for line in lines:
-            code, building = line["code"].upper(), " ".join((line["building"] or "").split())
-            old = room_called(code)
-            if old and old["code"].upper() != code:
-                flag(line, f"'{line['code']}' was taken for room {old['code']}, which is already here.", left_out=False)
-                code = old["code"].upper()
-            if not code or not (building or old or len(buildings) == 1):
-                flag(line, "It has no code." if not code else f"It does not say in which building {code} is.")
-                continue
-            if code in seen:
-                flag(line, f"{code} is already on another line.")
-                continue
-            seats, level, kind = line["capacity"], line["floor"], line.get("type")
-            if seats is None and not old:
-                flag(line, f"{code}: the number of seats is missing or is not a number.")
-                continue
-            if seats is not None and not 1 <= seats <= MAX_CAPACITY:
-                flag(line, f"{code}: it cannot have {seats} seats. The number must be between 1 and {MAX_CAPACITY}.")
-                continue
-            if level is not None and level > self.campus.MOST_FLOORS:
-                flag(line, f"{code}: there is no floor {level}. The highest is {self.campus.MOST_FLOORS}.")
-                continue
-            if line.get("floor_text"):
-                flag(line, f"{code}: the floor '{line['floor_text']}' is not clear, so {'it stays on the floor where it is' if old else 'it was put on the first floor'}.", left_out=False)
-            seen.add(code)
-            home = buildings.get(building.lower()) if building else None
-            if building and home is None:
-                new_buildings.setdefault(building.lower(), building)
-                if apply:
-                    home = buildings[building.lower()] = self.campus.add_building("CENTRAL_ADMIN", tenant_id, tenant_id, building, 1)["building"]
-            if old:  # only what the list says, and only where it is different
-                if kind == "lab":
-                    kind = None if old["type"].endswith("lab") else "wet_lab"
-                if kind and old["type"] in HARD_EXCLUDED_SPACE_TYPES and kind not in HARD_EXCLUDED_SPACE_TYPES:
-                    flag(line, f"{code} is protected here ({old['type'].replace('_', ' ')}), and the list calls it a {kind.replace('_', ' ')}. "
-                               "That was not taken over. If the list is right, change it by hand.", left_out=False)
-                    kind = None
-                here = {
-                    "name": old["name"], "capacity": old["capacity"], "building_id": old["building_id"], "space_type": old["type"],
-                    "floor_number": resolve_floor_level(self.store.floors.get(old["floor_id"], {})),
-                }
-                said = {
-                    "name": line["name"] or None, "capacity": seats, "building_id": home["building_id"] if home else "new" if building else None,
-                    "space_type": kind, "floor_number": level,
-                }
-                wanted = {k: v for k, v in said.items() if v is not None and v != here[k]}
-                if not wanted:
-                    same += 1
-                    continue
-                changed.append(code)
-                if apply:
-                    self.campus.edit_unit("CENTRAL_ADMIN", tenant_id, tenant_id, old["space_id"], wanted)
-                continue
-            added.append(code)
-            if apply:
-                home = home or next(iter(buildings.values()))
-                self.campus.add_architectural_unit(
-                    "CENTRAL_ADMIN", tenant_id, tenant_id, home["building_id"], 1 if level is None else level, code, line["name"] or code,
-                    space_type={None: "classroom", "lab": "wet_lab"}.get(kind, kind), capacity=seats)  # an unknown lab is protected, to be careful
-        return {
-            "rows_processed": len(lines), "anomalies_flagged": flagged, "applied": apply, "rooms_to_add": len(added), "rooms_to_change": len(changed),
-            "already_there": same, "buildings_to_add": len(new_buildings), "new_buildings": list(new_buildings.values())[:50],
-        }
 
 
 def _suggested(table: Table, what: str) -> Dict[str, str]:

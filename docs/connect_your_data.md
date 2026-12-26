@@ -52,6 +52,13 @@ A list that names no section says all there is about its courses.
 **Rooms.** "A-101", "a 101" and "Room A101" are the room A101, if there is only one that it can be. The preview says it. Between two
 numbers the mark counts: 1-11 is not 11-1.
 
+**The same number in several buildings.** Many campuses begin with 101 in every building. Then the building stands in front of all of them (C-101,
+D-101) and the number on the door is kept (`number`). This happens by itself with a list of rooms and with a building plan; a room that is known
+as 101 gets its new code then, and everything about it stays. A timetable, a calendar, a machine at the door or the assistant can say C-101, "Block C
+101", "101 (Block C)", or 101 with the building in its own column. If nobody says the building, nothing is guessed: it is named, except that a class that
+already came from this source stays in its room. When a list has a known number in another building, it is another room, or the building was wrong
+before: the preview says which of the two it takes and lets the admin choose. "C Block" and "C" are the building "Block C".
+
 **Holidays.** The admin or the facility manager enters them under *Timetable > Days without classes* (`backend/days_off.py`). Weekly classes make
 a pause on them: rooms are free, attendance is not expected, a timetable that is read later knows the day, and everything comes back when the
 day is taken off the list. What was planned for that very day stays: a booking, an exam, a line with a date, a single event of a calendar.
@@ -63,4 +70,4 @@ day is taken off the list. What was planned for that very day stays: a booking, 
 
 `backend/source_reader.py` reads (it stands alone, because the campus program uses it too), `backend/sources.py` keeps
 the connections and imports, `backend/routers/sources.py` the addresses, `frontend/sources.js` the screen.
-The import itself is the existing one in `backend/engines.py` (timetable) and `backend/spatial_ai.py` (rooms).
+The timetable is imported by `backend/engines.py`, a list of rooms by `backend/room_import.py`. Which room is meant: `backend/room_names.py`.

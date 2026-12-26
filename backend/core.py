@@ -24,6 +24,7 @@ from zoneinfo import ZoneInfo
 
 from backend.layout import PARTS, class_ids, current_work, empty_data
 from backend.occupancy import LOOK_BACK_DAYS, USUAL_DAY_COLUMNS, per_hour, usual_day
+from backend.room_names import in_front
 
 STATE_COLOURS = {
     "AVAILABLE": "#10B981",
@@ -631,11 +632,14 @@ class OmniSpaceStore:
     def enrich_building(self, bldg: Dict[str, Any]) -> Dict[str, Any]:
         return {**copy.deepcopy(bldg), **self.building_details(bldg)}
 
-    def check_room_code_is_free(self, tenant_id: str, code: str, space_id: Optional[str] = None) -> None:
+    def check_room_code_is_free(self, tenant_id: str, code: str, space_id: Optional[str] = None, building: Optional[Dict[str, Any]] = None) -> None:
+        """`building`: where the new room is, to say how it could be called there."""
         for s in self.spaces.values():
             if s["tenant_id"] == tenant_id and s["code"].upper() == code.upper() and s["space_id"] != space_id:
                 where = self.buildings.get(s["building_id"], {}).get("name", "another building")
-                raise ConflictError(f"There is already a room {s['code']} in {where}. Every room needs its own code.")
+                front = in_front(b["name"] for b in self.buildings.values() if b["tenant_id"] == tenant_id) if building and building["building_id"] != s["building_id"] else {}
+                instead = f" In {building['name']} it can be called {front[building['name']]}-{code}." if building and front else ""
+                raise ConflictError(f"There is already a room {s['code']} in {where}. Every room needs its own code.{instead}")
 
     def check_building_name_is_free(self, tenant_id: str, name: str, building_id: Optional[str] = None) -> None:
         for b in self.buildings.values():

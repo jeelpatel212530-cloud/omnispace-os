@@ -7,7 +7,7 @@
   <link rel="manifest" href="/manifest.json" />
   <meta name="theme-color" content="#111a2e" />
   <link rel="icon" href="/static/badges/shadow-wolf.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="/static/styles.css?v=1fa13622ca91" />
+  <link rel="stylesheet" href="/static/styles.css?v=36d00bda6edb" />
 </head>
 <body class="signed-out">
   <a class="skip-link" href="#main">Go to the content</a>
@@ -188,6 +188,7 @@
             <label id="sourcePeriods" class="full hidden">When is each period? One per line <textarea name="periods" rows="4" placeholder="1 09:00-09:50&#10;2 09:50-10:40"></textarea></label>
             <label data-timetable>First day of the term <input name="first_day" type="date" /></label><label data-timetable>Last day of the term <input name="last_day" type="date" /></label>
             <label data-timetable>If the days are numbers <select name="first_day_number"><option value="MONDAY_1">1 is Monday</option><option value="SUNDAY_1">1 is Sunday</option><option value="MONDAY_0">0 is Monday</option><option value="SUNDAY_0">0 is Sunday</option></select></label>
+            <label id="sameNumber" class="full hidden">Some of these room numbers are already in another building. What are they? <select name="same_number"><option value="">Decide for me</option><option value="OTHER">Other rooms with the same number</option><option value="MOVED">The same rooms, the building was wrong</option></select></label>
             <div class="full"><button type="submit" class="btn primary">Show what would happen</button></div>
           </form>
           <div id="sourceOutput" class="result hidden"></div>
@@ -755,25 +756,25 @@
     </div>
   </div>
 
-  <script src="/static/roles.js?v=1fa13622ca91"></script>
-  <script src="/static/ui.js?v=1fa13622ca91"></script>
-  <script src="/static/app.js?v=1fa13622ca91"></script>
-  <script src="/static/rooms.js?v=1fa13622ca91"></script>
-  <script src="/static/bookings.js?v=1fa13622ca91"></script>
-  <script src="/static/sources.js?v=1fa13622ca91"></script>
-  <script src="/static/buildings.js?v=1fa13622ca91"></script>
-  <script src="/static/attendance.js?v=1fa13622ca91"></script>
-  <script src="/static/repairs.js?v=1fa13622ca91"></script>
-  <script src="/static/visitors.js?v=1fa13622ca91"></script>
-  <script src="/static/assistant.js?v=1fa13622ca91"></script>
-  <script src="/static/institution.js?v=1fa13622ca91"></script>
-  <script src="/static/people.js?v=1fa13622ca91"></script>
-  <script src="/static/platform.js?v=1fa13622ca91"></script>
-  <script src="/static/platform_access.js?v=1fa13622ca91"></script>
-  <script src="/static/advanced.js?v=1fa13622ca91"></script>
-  <script src="/static/workspace_spatial.js?v=1fa13622ca91"></script>
-  <script src="/static/vertical_and_upgrades.js?v=1fa13622ca91"></script>
+  <script src="/static/roles.js?v=36d00bda6edb"></script>
+  <script src="/static/ui.js?v=36d00bda6edb"></script>
+  <script src="/static/app.js?v=36d00bda6edb"></script>
+  <script src="/static/rooms.js?v=36d00bda6edb"></script>
+  <script src="/static/bookings.js?v=36d00bda6edb"></script>
+  <script src="/static/sources.js?v=36d00bda6edb"></script>
+  <script src="/static/buildings.js?v=36d00bda6edb"></script>
+  <script src="/static/attendance.js?v=36d00bda6edb"></script>
+  <script src="/static/repairs.js?v=36d00bda6edb"></script>
+  <script src="/static/visitors.js?v=36d00bda6edb"></script>
+  <script src="/static/assistant.js?v=36d00bda6edb"></script>
+  <script src="/static/institution.js?v=36d00bda6edb"></script>
+  <script src="/static/people.js?v=36d00bda6edb"></script>
+  <script src="/static/platform.js?v=36d00bda6edb"></script>
+  <script src="/static/platform_access.js?v=36d00bda6edb"></script>
+  <script src="/static/advanced.js?v=36d00bda6edb"></script>
+  <script src="/static/workspace_spatial.js?v=36d00bda6edb"></script>
+  <script src="/static/vertical_and_upgrades.js?v=36d00bda6edb"></script>
   <!-- Loaded by app.js the first time somebody uses the voice assistant. -->
-  <script type="text/plain" id="voiceScript" data-src="/static/voice_assistant.js?v=1fa13622ca91"></script>
+  <script type="text/plain" id="voiceScript" data-src="/static/voice_assistant.js?v=36d00bda6edb"></script>
 </body>
 </html>

@@ -51,7 +51,8 @@ from backend.core import (
     validate_zero_pii,
 )
 from backend.days_off import names_on
-from backend.source_reader import plain_code, read_the_times
+from backend.room_names import RoomNames, building_called, is_a_number
+from backend.source_reader import read_the_times
 
 STATUTORY_EMERGENCY_DISCLAIMER = (
     "MANDATORY STATUTORY DISCLAIMER: The OmniSpace Supplementary Emergency Triage View "
@@ -399,22 +400,6 @@ class GridBuilderNormalizer:
 NO_GROUPS = ("CSV-IMPORT", "ICS-SYNC", "COHORT-GENERAL", "")  # what stands there when nobody said who sits in a class
 
 
-def rooms_by_code(rooms: Iterable[Dict[str, Any]]) -> Callable[[str], Optional[Dict[str, Any]]]:
-    """Finds a room by its code, also when it is written in another way, as A-101 for A101. Not when that could be two rooms."""
-    exact: Dict[str, Dict[str, Any]] = {}
-    loose: Dict[str, List[Dict[str, Any]]] = defaultdict(list)
-    for room in rooms:
-        exact[room["code"].upper()] = room
-        loose[plain_code(room["code"])].append(room)
-
-    def find(code: str) -> Optional[Dict[str, Any]]:
-        code = code.strip().upper()
-        similar = loose.get(plain_code(code), []) if plain_code(code) else []
-        return exact.get(code) or (similar[0] if len(similar) == 1 else None)
-
-    return find
-
-
 def _plain(group: str) -> str:
     return re.sub(r"[^a-z0-9]+", "", group.lower())
 
@@ -483,7 +468,11 @@ class SanitizedETLWorker:
         term = self._term(first_day, last_day)
         if apply and not term:
             raise ValueError("Give the first and the last day of the timetable.")
-        room_called = rooms_by_code(s for s in self.store.spaces.values() if s["tenant_id"] == tenant_id)
+        names = RoomNames(self.store, tenant_id)
+        where_it_is: Dict[str, set[str]] = defaultdict(set)  # each course that already came from here, and its rooms
+        for ev in self.store.schedules.values():
+            if ev["tenant_id"] == tenant_id and ev.get("sync_source") == source and ev["status"] == "ACTIVE" and parse_iso(ev["end_time"]) > utc_now():
+                where_it_is[ev["course_or_dept_code"]].add(self.store.planned_room(ev))
         said_already = set()
 
         lines: List[Dict[str, Any]] = []
@@ -512,17 +501,28 @@ class SanitizedETLWorker:
             if not any(line.values()):
                 continue
             lines.append(line)
-            course, room = line.get("course_code", ""), room_called(line.get("room_code", ""))
-            if room and room["code"].upper() != line["room_code"].strip().upper() and line["room_code"] not in said_already:
-                said_already.add(line["room_code"])
-                flag("ROOM_NAME", f"'{line['room_code']}' was taken for room {room['code']}.", left_out=False)
+            course, code, building = line.get("course_code", ""), line.get("room_code", "").strip(), line.get("building", "")
+            rooms = names.find(code, building)
+            if len(rooms) > 1:  # it does not say which 101, but a class that is already in one of them stays there
+                rooms = [r for r in rooms if r["space_id"] in where_it_is[course]] or rooms
+            room = rooms[0] if len(rooms) == 1 else None
+            home = building_called(building, names.buildings, loosely=True)
+            if room and (code, building) not in said_already:
+                said_already.add((code, building))
+                if home and room["building_id"] != home["building_id"]:
+                    flag("ROOM_NAME", f"{room['code']} is in {names.home(room)} here, not in {home['name']}.", left_out=False)
+                elif room["code"].upper() != code.upper() and not (home and names.number(room) == code.upper()):
+                    flag("ROOM_NAME", f"'{code}' was taken for room {room['code']}.", left_out=False)
             people_text = line.get("expected_headcount") or line.get("enrolled") or ""
             if people_text and not people_text.isdigit():
                 flag("UNREADABLE_LINE", f"'{people_text}' is not a number of people.")
                 continue
             people = int(people_text) if people_text else None
             if not room:
-                flag("UNMAPPED_LEGACY_ROOM", f"There is no room with the code '{line['room_code']}'." if line.get("room_code") else f"It does not say in which room {course or 'this class'} is.")
+                flag("UNMAPPED_LEGACY_ROOM", (
+                    f"It does not say in which room {course or 'this class'} is." if not code
+                    else f"{names.which(code, rooms)} Write the building in front, or add a column for it." if rooms
+                    else f"There is no room {code} in {home['name']}." if home and is_a_number(code) else f"There is no room with the code '{code}'."))
                 continue
             line["mapped_space_id"] = room["space_id"]
             if people and people > room["capacity"]:

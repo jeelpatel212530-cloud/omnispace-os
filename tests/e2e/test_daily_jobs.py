@@ -479,6 +479,48 @@ def _excel(*sheets: tuple) -> dict:
     return {"name": "college.xlsx", "mimeType": "application/octet-stream", "buffer": out.getvalue()}
 
 
+def every_building_has_the_same_numbers(browser: Browser) -> None:
+    w = Window(browser, "institution-owner")
+    page = w.open("tab-scheduler")
+    page.click('[data-view="import"]')
+    out = page.locator("#sourceOutput")
+    head = ["Room No", "Block", "Floor", "Seats"]
+
+    def look(*rows: list) -> None:
+        page.select_option('#sourceWhere [name="what"]', "ROOMS")
+        page.set_input_files('#sourceWhere [name="file"]', _excel(("Rooms", [head, *rows])))
+        page.click("#btnFindData")
+        expect(page.locator('#sourceColumns [name="table"]')).to_have_value("Rooms")
+        page.get_by_role("button", name="Show what would happen").click()
+
+    look([901, "Yellow Block", 1, 40], [902, "Yellow Block", 1, 40])
+    expect(out).to_contain_text("2 rooms to add")
+    expect(page.locator("#sameNumber")).to_be_hidden()
+    page.get_by_role("button", name="Import it", exact=True).click()
+    expect(out).to_contain_text("2 rooms added")
+    look([901, "Green Block", 1, 30])  # another building with the same number: another room, unless somebody says that it moved
+    expect(out).to_contain_text("901 in Yellow Block will be called YELLOW-901")
+    expect(page.locator('#sameNumber select')).to_have_value("OTHER")
+    page.select_option("#sameNumber select", "MOVED")
+    expect(out).to_contain_text("The building changes for 901 from Yellow Block to Green Block.")
+    page.select_option("#sameNumber select", "OTHER")
+    expect(out).to_contain_text("1 room to add, 0 to change")
+    page.get_by_role("button", name="Import it", exact=True).click()
+    expect(out).to_contain_text("901 in Yellow Block is now called YELLOW-901")
+    # A timetable says the building in its own column.
+    page.select_option('#sourceWhere [name="what"]', "TIMETABLE")
+    page.set_input_files('#sourceWhere [name="file"]', _excel(("Week", [["Subject", "Room No", "Block", "Day", "From", "To"], ["Weaving", 901, "Green", "Mon", "6:00", "7:00"], ["Dyeing", 901, "", "Mon", "6:00", "7:00"]])))
+    page.click("#btnFindData")
+    expect(page.locator('#sourceColumns [name="col_building"]')).to_have_value("Block")
+    first, last = page.evaluate("() => [addDays(campusParts().date, 1), addDays(campusParts().date, 7)]")
+    page.fill('#sourceColumns [name="first_day"]', first)
+    page.fill('#sourceColumns [name="last_day"]', last)
+    page.get_by_role("button", name="Show what would happen").click()
+    expect(out).to_contain_text("1 class to add")
+    expect(out).to_contain_text("901 is in more than one building: YELLOW-901 in Yellow Block, GREEN-901 in Green Block.")
+    assert not w.errors, w.errors
+
+
 def own_data_is_found_and_brought_in(browser: Browser) -> None:
     w = Window(browser, "institution-owner")
     page = w.open("tab-scheduler")
@@ -1014,7 +1056,7 @@ def door_tablet(browser: Browser) -> None:
 CHECKS = [
     signed_out_shows_and_asks_nothing, every_role_loads_only_its_own_institution, slow_sign_in_still_gives_the_right_page, each_role_sees_what_it_can_use,
     signing_out_leaves_nothing, nothing_is_too_wide_on_a_phone, first_room_is_on_the_first_phone_screen, the_counters_add_up, works_with_the_keyboard,
-    teacher_uses_and_frees_a_room, a_room_in_use_is_asked_for, door_code_opens_the_room_on_a_phone, booking_clash_and_cancel, timetable_by_day_and_week, a_holiday_makes_a_pause, timetable_files_are_looked_at_first, own_data_is_found_and_brought_in,
+    teacher_uses_and_frees_a_room, a_room_in_use_is_asked_for, door_code_opens_the_room_on_a_phone, booking_clash_and_cancel, timetable_by_day_and_week, a_holiday_makes_a_pause, timetable_files_are_looked_at_first, own_data_is_found_and_brought_in, every_building_has_the_same_numbers,
     attendance_from_the_list_to_the_report, own_storage_with_a_key_that_does_not_work,
     student_reports_a_fault_and_staff_repair_it, buildings_and_rooms_are_changed_and_deleted, visitor_from_request_to_leaving, advanced_tools_answer_in_words, admin_runs_the_institution, voice_is_loaded_when_it_is_used,
     everything_has_a_name_for_a_screen_reader, platform_asks_and_the_admin_sees_it_first, new_institution_gets_one_first_step, door_tablet, nothing_from_the_data_runs_as_a_script,

@@ -1,0 +1,180 @@
+"""
+A list of rooms becomes rooms and buildings (docs/connect_your_data.md). New ones are added and what is different is changed;
+rooms that are not in the list stay as they are. Two rooms with the same number in two buildings are two rooms.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any, Dict, List, Optional
+
+from backend.core import HARD_EXCLUDED_SPACE_TYPES, MAX_CAPACITY, OmniSpaceStore
+from backend.room_names import Building, Room, RoomNames, building_called, is_a_number, some
+from backend.source_reader import plain_code
+from backend.spatial_ai import SpatialAIEngine, resolve_floor_level
+
+A_WHOLE_BUILDING = 3  # so many equal codes in a building that the list does not mention are not corrections, they are other rooms
+
+
+@dataclass
+class _Line:
+    said: Dict[str, Any]
+    code: str
+    home: Optional[Building]
+    old: Optional[Room] = None  # the room here that it is about
+    unclear: List[Room] = field(default_factory=list)  # it can be each of these
+    elsewhere: List[Room] = field(default_factory=list)  # rooms with this number, only in other buildings
+
+
+class RoomImport:
+    def __init__(self, store: OmniSpaceStore, campus: SpatialAIEngine, tenant_id: str) -> None:
+        store._assert_tenant(tenant_id)
+        self.store, self.campus, self.tenant_id = store, campus, tenant_id
+        self.names = RoomNames(store, tenant_id)
+        self.homes: List[Building] = list(self.names.buildings)  # and the new ones, which have no real id until they are made
+        self.flagged: List[Dict[str, Any]] = []
+
+    def run(self, lines: List[Dict[str, Any]], apply: bool, same_number: Optional[str] = None) -> Dict[str, Any]:
+        """
+        `same_number`: what it means when the list has a known number in another building. OTHER: that is another room.
+        MOVED: the room is there now. Without an answer the more likely one is taken, and the preview says which.
+        """
+        read = [self._understood(said) for said in lines]
+        meant = {r.old["space_id"] for r in read if r.old}
+        for r in read:  # a room that the list also has in its own place did not move
+            r.elsewhere = [room for room in r.elsewhere if room["space_id"] not in meant]
+        moving = [r for r in read if len(r.elsewhere) == 1 and is_a_number(r.elsewhere[0]["code"]) == is_a_number(r.code)]
+        as_what = (same_number or self._more_likely(moving, read)) if moving else None
+        if as_what == "MOVED":
+            for r in moving:
+                r.old = r.elsewhere[0]
+
+        good = self._good(read)
+        moved = [r for r in good if r.old and r.home and r.home["building_id"] != r.old["building_id"]]
+        added = [r for r in good if not r.old]
+        new_buildings = [h for h in self.homes[len(self.names.buildings):] if any(r.home is h for r in good)]
+        new = [(r.home, r.code) for r in added if r.home]  # a line without a building is only about a room that is here
+        codes, renamed = self.names.codes(new, self.homes, {r.old["space_id"]: r.home for r in moved if r.old and r.home})
+        for text in self.names.told(new, codes, renamed, done=apply):
+            self._flag(0, text, left_out=False)
+        if moved:
+            ways = [f"{r.old['code']} from {self.names.home(r.old)} to {r.home['name']}" for r in moved if r.old and r.home]
+            self._flag(0, f"The building changes for {some(ways)}.", left_out=False)
+        if apply:
+            for home in new_buildings:
+                home["building_id"] = self.campus.add_building("CENTRAL_ADMIN", self.tenant_id, self.tenant_id, home["name"], 1)["building"]["building_id"]
+            for room, code in renamed:
+                self._edit(room, {"code": code, "number": self.names.number(room)})
+        changed = 0
+        for r in good:
+            if r.old:
+                change = self._difference(r, r.old)
+                changed += bool(change)
+                if change and apply:
+                    self._edit(r.old, change)
+        for r, (home, _), code in zip(added, new, codes, strict=True) if apply else ():
+            self._add(r, home, code)
+        return {
+            "rows_processed": len(lines), "anomalies_flagged": sorted(self.flagged, key=lambda f: f["line"]), "applied": apply,
+            "rooms_to_add": len(added), "rooms_to_change": changed, "already_there": len(good) - len(added) - changed,
+            "buildings_to_add": len(new_buildings), "new_buildings": [h["name"] for h in new_buildings][:50],
+            "elsewhere": {"count": len(moving), "as": as_what} if moving else None,
+        }
+
+    # -- what the list says --------------------------------------------------
+    def _flag(self, line: int, detail: str, left_out: bool = True) -> None:
+        self.flagged.append({"line": line, "type": "ROOM", "detail": detail, "left_out": left_out})
+
+    def _understood(self, said: Dict[str, Any]) -> _Line:
+        code, building = said["code"].strip().upper(), " ".join((said["building"] or "").split())
+        home = building_called(building, self.homes) if building else None
+        if building and home is None and code:
+            home = {"name": building, "building_id": f"new:{building}"}
+            self.homes.append(home)
+        if not building and len(self.names.buildings) == 1:
+            home = self.names.buildings[0]
+        r = _Line(said, code, home)
+        found = self.names.find(code, home["name"] if home else "") if code else []
+        if home:
+            here = [room for room in found if room["building_id"] == home["building_id"]]
+            r.elsewhere = [] if here else self.names.find(code)
+            found = here
+        r.old = found[0] if len(found) == 1 else None
+        r.unclear = found if len(found) > 1 else []
+        return r
+
+    @staticmethod
+    def _more_likely(moving: List[_Line], read: List[_Line]) -> str:
+        """
+        A list that also has the building where the room was, but no longer with this room, corrects it. A list of only
+        another building has rooms of its own: surely when they are called 101, and also when there are several of them.
+        """
+        listed = {r.home["building_id"] for r in read if r.home}
+        of_others = [r for r in moving if r.elsewhere[0]["building_id"] not in listed]
+        return "OTHER" if any(is_a_number(r.code) for r in of_others) or len(of_others) >= A_WHOLE_BUILDING else "MOVED"
+
+    def _good(self, read: List[_Line]) -> List[_Line]:
+        """The lines that can be used. All others are named."""
+        good, seen = [], set()
+        for r in read:
+            line, said, old = r.said["line"], r.said, r.old
+            if r.unclear:
+                can_be = self.names.which(r.code, r.unclear) if len({x["building_id"] for x in r.unclear}) == 1 else f"{r.code} is in more than one building ({self.names.where(r.unclear[:5])})"
+                self._flag(line, f"{can_be.rstrip('.')}, and the list does not say which one is meant.")
+                continue
+            if not r.code or not (r.home or old):
+                self._flag(line, "It has no code." if not r.code else f"It does not say in which building {r.code} is.")
+                continue
+            if old and r.code not in (old["code"].upper(), self.names.number(old)):
+                self._flag(line, f"'{said['code']}' was taken for room {old['code']}, which is already here.", left_out=False)
+            code = old["code"].upper() if old else r.code
+            key = old["space_id"] if old else (r.home or {}).get("building_id"), plain_code(code)
+            if key in seen:
+                self._flag(line, f"{code} is already on another line.")
+                continue
+            seats, level = said["capacity"], said["floor"]
+            if seats is None and not old:
+                self._flag(line, f"{code}: the number of seats is missing or is not a number.")
+                continue
+            if seats is not None and not 1 <= seats <= MAX_CAPACITY:
+                self._flag(line, f"{code}: it cannot have {seats} seats. The number must be between 1 and {MAX_CAPACITY}.")
+                continue
+            if level is not None and level > self.campus.MOST_FLOORS:
+                self._flag(line, f"{code}: there is no floor {level}. The highest is {self.campus.MOST_FLOORS}.")
+                continue
+            if said.get("floor_text"):
+                self._flag(line, f"{code}: the floor '{said['floor_text']}' is not clear, so {'it stays on the floor where it is' if old else 'it was put on the first floor'}.", left_out=False)
+            seen.add(key)
+            good.append(r)
+        return good
+
+    # -- making it so ------------------------------------------------------------
+    def _difference(self, r: _Line, old: Room) -> Dict[str, Any]:
+        """Only what the list says, and only where it is different."""
+        kind = r.said.get("type")
+        if kind == "lab":
+            kind = None if old["type"].endswith("lab") else "wet_lab"
+        if kind and old["type"] in HARD_EXCLUDED_SPACE_TYPES and kind not in HARD_EXCLUDED_SPACE_TYPES:
+            self._flag(r.said["line"], f"{old['code']} is protected here ({old['type'].replace('_', ' ')}), and the list calls it a {kind.replace('_', ' ')}. "
+                                       "That was not taken over. If the list is right, change it by hand.", left_out=False)
+            kind = None
+        here = {
+            "name": old["name"], "capacity": old["capacity"], "building_id": old["building_id"], "space_type": old["type"],
+            "floor_number": resolve_floor_level(self.store.floors.get(old["floor_id"], {})),
+        }
+        said = {
+            "name": r.said["name"] or None, "capacity": r.said["capacity"], "building_id": r.home["building_id"] if r.home else None,
+            "space_type": kind, "floor_number": r.said["floor"],
+        }
+        return {k: v for k, v in said.items() if v is not None and v != here[k]}
+
+    def _edit(self, room: Room, change: Dict[str, Any]) -> None:
+        self.campus.edit_unit("CENTRAL_ADMIN", self.tenant_id, self.tenant_id, room["space_id"], change)
+
+    def _add(self, r: _Line, home: Building, code: str) -> None:
+        kind, level = r.said.get("type"), r.said["floor"]
+        self.campus.add_architectural_unit(
+            "CENTRAL_ADMIN", self.tenant_id, self.tenant_id, home["building_id"], 1 if level is None else level, code, r.said["name"] or code,
+            space_type={None: "classroom", "lab": "wet_lab"}.get(kind, kind),  # an unknown lab is protected, to be careful
+            capacity=r.said["capacity"], number=r.code if code != r.code else "")
+

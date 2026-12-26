@@ -304,6 +304,11 @@ _WITH_UNIT = re.compile(
 _NOT_A_CODE = frozenset("to in at for room hall lab no num of and or the on by".split()) | frozenset(MONTHS)
 
 
+def counts(spoken: str) -> List[Tuple[int, int]]:
+    """Where a number counts something, as in 'for 40 students', from and to. Not in 'does room 40 seat'."""
+    return [m.span() for m in _WITH_UNIT.finditer(spoken) if not re.search(r"\b(?:room|hall|lab|no|number|in|does|can|is)\s+$", spoken[:m.start()])]
+
+
 def room_numbers(spoken: str) -> List[str]:
     """Numbers of two to four digits that could be room numbers."""
     return [n for n in re.findall(r"\d+", _WITH_UNIT.sub(" ", spoken)) if 2 <= len(n) <= 4]

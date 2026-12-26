@@ -1015,7 +1015,7 @@
   actions.publishPlan = async ({ box }) => {
     const res = await send("POST", `/api/v1/spatial/${here()}/publish`, plan);
     const n = [[res.spaces_created, "new room"], [res.spaces_updated, "changed room"], [res.campus_areas_created, "outdoor area"], [res.disciplines_created, "department"], [res.coes_created, "centre"]].filter(([count]) => count);
-    showBox(box, `Added to your campus: ${n.map(([count, name]) => plural(count, name)).join(", ") || "nothing new"}.`);
+    showBox(box, `Added to your campus: ${n.map(([count, name]) => plural(count, name)).join(", ") || "nothing new"}.${(res.remarks || []).map((t) => ` ${t}`).join("")}`);
     return changed();
   };
 

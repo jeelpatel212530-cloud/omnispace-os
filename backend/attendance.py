@@ -18,8 +18,8 @@ from typing import Any, Callable, Dict, Iterable, List, NamedTuple, Optional, Tu
 
 from backend import source_reader
 from backend.core import OmniSpaceStore, PermissionDeniedError, campus_timezone, class_title, iso_now, parse_iso, utc_now
-from backend.engines import rooms_by_code
 from backend.platform_access import PLATFORM_ROLES
+from backend.room_names import RoomNames
 
 ADMINS = PLATFORM_ROLES | {"CENTRAL_ADMIN", "PLATFORM_ADMIN", "ON_PREM_ADMIN"}  # the platform's own only in a demo institution, see deps.platform_gate
 STAFF = ("CENTRAL_ADMIN", "FACILITY_MANAGER", "INSTRUCTOR")
@@ -36,8 +36,9 @@ _OFF = "Attendance is switched off for this institution. Its admin can switch it
 
 
 def _key(text: Any) -> str:
-    """To compare names of groups and courses. C, C++ and C# are three courses."""
-    return re.sub(r"[^a-z0-9+#]+|(?<![a-z+])\+", "", str(text or "").lower())
+    """To compare names of groups and courses. C, C++ and C# are three courses, but 'DBMS+Lab' is 'DBMS + Lab', and 'Room #4' is 'Room 4'."""
+    written = re.sub(r"\s+(?=\+\+|#)", "", str(text or "").lower())
+    return re.sub(r"[^a-z0-9+#]+|(?<!\+)\+(?!\+)|(?<![a-z+])\+\+|(?<![a-z])#|#(?=\d)", "", written)
 
 
 def _some(names: List[str], shown: int = 5) -> str:
@@ -652,21 +653,22 @@ class Attendance:
         if not (settings["students"] or settings["staff"]):
             raise PermissionDeniedError(_OFF)
         numbers = self.store.attendance_settings.get(tenant_id, {}).get("numbers", {})
-        room_called = rooms_by_code(s for s in self.store.spaces.values() if s["tenant_id"] == tenant_id)
+        names = RoomNames(self.store, tenant_id)
         now = utc_now()
         good = [e["at"] for e in seen if now - timedelta(days=TEACHER_DAYS) <= e["at"] <= now + timedelta(minutes=5)]
         classes = self._classes_by_student(tenant_id, min(good), max(good)) if good and settings["students"] else {}
         used, not_used = 0, []
         for one in sorted(seen, key=lambda e: e["at"]):
             person, at, room_code = one["person"].strip(), one["at"], (one.get("room") or "").strip()
-            room = room_called(room_code) if room_code else None
+            rooms = names.find(room_code)
+            room = rooms[0] if len(rooms) == 1 else None
             why = ""
             if at > now + timedelta(minutes=5):
                 why = "The time is in the future. Check the clock of the machine."
             elif at < now - timedelta(days=TEACHER_DAYS):
                 why = f"This is more than {TEACHER_DAYS} days ago."
             elif room_code and not room:
-                why = f"There is no room {one['room']}."
+                why = names.which(room_code, rooms) if rooms else f"There is no room {one['room']}."
             elif settings["staff"] and person.lower() in numbers:
                 email = numbers[person.lower()]
                 corrected = self.store.staff_days.get(f"{tenant_id}:{self._day(tenant_id, at)}:{email}", {}).get("corrected_at")

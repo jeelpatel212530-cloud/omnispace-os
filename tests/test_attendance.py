@@ -5,6 +5,7 @@ import json
 from datetime import datetime, time, timedelta
 
 from backend import deps
+from backend.attendance import _key
 from backend.core import campus_timezone, parse_iso, utc_now
 from tests.campus_case import COLLEGE, CampusCase
 
@@ -136,6 +137,12 @@ class TestLists(AttendanceCase):
         report = self.ok("GET", f"/groups/{group}/report")
         self.assertEqual({c["course"]: c["classes"] for c in report["courses"]}, {"C Programming": 1, "C++ Programming": 1})
         self.assertEqual(next(s for s in report["students"] if s["roll"] == "21CS001")["courses"], {"C Programming": 100, "C++ Programming": 0})
+
+
+    def test_one_name_in_many_spellings(self) -> None:
+        for one, other in (("DBMS+Lab", "DBMS + Lab"), ("C ++", "C++"), ("C #", "c#"), ("CSE-4A", "CSE 4A"), ("4A+4B", "4A 4B"), ("Room #4", "Room 4")):
+            self.assertEqual(_key(one), _key(other), one)
+        self.assertEqual(len({_key(name) for name in ("C", "C++", "C#", "F", "F#")}), 5)
 
 
 class TestTaking(AttendanceCase):

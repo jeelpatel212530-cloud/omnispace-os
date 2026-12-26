@@ -57,6 +57,7 @@ KNOWN_NAMES: Dict[str, Dict[str, str]] = {
         "period": "periodno period lectureno hourno slotno periodid slotid",
         "expected_headcount": "expectedheadcount strength enrolled noofstudents studentcount students batchsize headcount count",
         "group": "studentgroup groupname section sectionname classsection batch batchname division cohort",
+        "building": "building buildingname block blockname wing",
     },
     "ROOMS": {
         "code": "roomcode roomno roomnumber hallno code room number venuecode",
@@ -354,14 +355,15 @@ def timetable_lines(
                     line[meaning] = text_of(cell(meaning) if meaning in place else cell("time_range"))
                 else:
                     clocks.append((meaning, minutes, how))
-        if "expected_headcount" in place:
-            line["expected_headcount"] = said("expected_headcount")
+        for meaning in ("expected_headcount", "building"):
+            if meaning in place:
+                line[meaning] = said(meaning)
         for course, room in _cells_of_a_grid(line["course_code"], rooms, table) if table.grid else [(line["course_code"], line["room_code"])]:
             lines.append({**line, "course_code": course, "room_code": room})
             times += [(lines[-1], *clock_time) for clock_time in clocks]
 
     afternoon = _read_the_clock(times)
-    order = ("line", "course_code", "room_code", "day", "date", "start_time", "end_time", "expected_headcount", "group")
+    order = ("line", "course_code", "room_code", "day", "date", "start_time", "end_time", "expected_headcount", "group", "building")
     return [{k: line[k] for k in order if k in line} for line in lines], ([AFTERNOON] if afternoon else [])
 
 

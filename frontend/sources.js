@@ -9,7 +9,7 @@
   };
   const COLUMNS = {
     TIMETABLE: [["course_code", "Course or subject"], ["room_code", "Room"], ["day", "Day of the week"], ["date", "Or the date"], ["start_time", "Begins"], ["end_time", "Ends"],
-      ["time_range", "Or both in one, like 9:00-10:00"], ["period", "Or the number of the period"], ["expected_headcount", "Number of people"], ["group", "Group of students, like CSE 4A"]],
+      ["time_range", "Or both in one, like 9:00-10:00"], ["period", "Or the number of the period"], ["expected_headcount", "Number of people"], ["group", "Group of students, like CSE 4A"], ["building", "Building, if several have a room 101"]],
     ROOMS: [["code", "Room number"], ["name", "Name of the room"], ["building", "Building"], ["floor", "Floor"], ["capacity", "Seats"], ["type", "Kind of room"]],
   };
   const STATES = { OK: ["Up to date", "AVAILABLE"], FAILED: ["Could not be read", "MAINTENANCE_ACTIVE"], WAITING_FOR_YOU: ["Needs you", "WARNING"], WAITING_FOR_DATA: ["Waiting for its first data", "plain"] };
@@ -129,7 +129,8 @@
   // ---- 2: which column is what? ------------------------------------------------------
   function chooseTable() {
     const what = form("sourceWhere").what.value;
-    const t = tables.find((x) => x.name === form("sourceColumns").table.value);
+    const f = form("sourceColumns");
+    const t = tables.find((x) => x.name === f.table.value);
     const choices = t.columns.filter((c) => !c.personal);
     const personal = t.columns.filter((c) => c.personal).map((c) => c.name);
     const note = t.sheets ? `These sheets are read together, each for its own section, room or day: ${esc(t.sheets.slice(0, 20).join(", "))}${t.sheets.length > 20 ? ` and ${t.sheets.length - 20} more` : ""}. To read only one, choose it above.`
@@ -141,6 +142,8 @@
       el.classList.toggle("hidden", what !== "TIMETABLE");
       el.querySelectorAll("input").forEach((i) => { i.disabled = what !== "TIMETABLE"; });
     });
+    f.same_number.value = "";
+    $("sameNumber").classList.add("hidden");
     checkColumns();
   }
   function checkColumns() {
@@ -153,13 +156,14 @@
   }
   form("sourceColumns").table.addEventListener("change", chooseTable);
   $("sourceColumns").addEventListener("input", checkColumns);
+  form("sourceColumns").same_number.addEventListener("change", () => $("sourceColumns").requestSubmit());
 
   function summary(r, what, done = false) {
     if (what === "ROOMS") return `${plural(r.rooms_to_add, "room")} ${done ? "added" : "to add"}, ${r.rooms_to_change} ${done ? "changed" : "to change"}, ${r.already_there} already there${r.buildings_to_add ? `, ${plural(r.buildings_to_add, "new building")}` : ""}.`;
     return `${plural(r.classes_to_add, "class", "classes")} ${done ? "added" : "to add"}, ${r.already_there} already there${r.classes_to_change ? ` (${r.classes_to_change} ${done ? "with corrections" : "to correct"})` : ""}, ${r.classes_to_cancel} ${done ? "cancelled" : "to cancel"}.${r.on_days_off ? ` ${plural(r.on_days_off, "more is", "more are")} on days without classes.` : ""}`;
   }
   function details(r, what) {
-    const list = (left) => r.anomalies_flagged.filter((a) => a.left_out === left).map((a) => `Line ${a.line}: ${a.detail}`);
+    const list = (left) => r.anomalies_flagged.filter((a) => a.left_out === left).map((a) => (a.line ? `Line ${a.line}: ${a.detail}` : a.detail));
     const part = (items, title) => (items.length ? `<h4>${title} (${items.length})</h4><ul>${items.slice(0, 30).map((l) => `<li>${esc(l)}</li>`).join("")}${items.length > 30 ? `<li>and ${items.length - 30} more</li>` : ""}</ul>` : "");
     const seen = what === "TIMETABLE" && !r.applied ? r.sanitized_preview.filter((l) => l.mapped_space_id).slice(0, 4) : [];
     return `${seen.length ? `<p class="muted">For example: ${esc(seen.map((l) => `${l.course_code} in ${l.room_code}, ${l.day || l.date} ${l.start_time} to ${l.end_time}${l.group ? `, ${l.group}` : ""}`).join("; "))}.</p>` : ""}
@@ -174,11 +178,13 @@
     const columns = t.grid ? t.suggested : Object.fromEntries(COLUMNS[what].map(([name]) => [name, f[`col_${name}`]]).filter(([, column]) => column));
     const periods = Object.fromEntries((f.periods || "").split("\n").map((l) => l.match(/^\s*(.+?)\s*[=:]?\s+(\d{1,2}[:.]\d{2})\s*(?:-|–|to)\s*(\d{1,2}[:.]\d{2})\s*$/)).filter(Boolean).map((m) => [m[1], [m[2], m[3]]]));
     const next = {
-      what, table: t.name, columns, periods, first_day_number: f.first_day_number || "MONDAY_1", first_day: f.first_day || null, last_day: f.last_day || null,
+      what, table: t.name, columns, periods, first_day_number: f.first_day_number || "MONDAY_1", first_day: f.first_day || null, last_day: f.last_day || null, same_number: f.same_number || null,
       links: Object.fromEntries(Object.entries(t.links).filter(([column]) => f[`link_${column}`] && Object.values(columns).includes(column))),
     };
     const r = await send("POST", address("/preview"), { given, plan: next });
     plan = next;
+    $("sameNumber").classList.toggle("hidden", !r.elsewhere);
+    if (r.elsewhere) form("sourceColumns").same_number.value = r.elsewhere.as;
     const something = r.classes_to_add || r.classes_to_cancel || r.already_there || r.rooms_to_add || r.rooms_to_change;
     showBox("sourceOutput", { html: `<p><strong>This is what would happen:</strong> ${plural(r.rows_processed, "line")} read, ${summary(r, what)}</p>${details(r, what)}<p class="muted">Nothing has been changed yet.</p>` });
     $("sourceConnect").classList.toggle("hidden", !something);

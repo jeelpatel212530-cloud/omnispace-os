@@ -42,6 +42,7 @@ from backend.core import (
     utc_now,
 )
 from backend.platform_access import SAMPLE_ORGS
+from backend.room_names import RoomNames, is_a_number
 from backend.tenant_vault import TenantVaultEngine
 
 AREA_TYPE_CATALOG = {
@@ -704,14 +705,15 @@ class SpatialAIEngine:
         depth_m: Optional[float] = None,
         bms_exclusion_zone: bool = False,
         notes: str = "",
+        number: str = "",
     ) -> Dict[str, Any]:
-        """Add a room, storage or utility unit to a building."""
+        """Add a room, storage or utility unit to a building. `number`: what is on the door, if the code has the building in front."""
         self._may_edit_campus(actor_role, actor_tenant_id, target_tenant_id, "add_architectural_unit")
         bldg = self.store.get_by_tenant(self.store.buildings, target_tenant_id, building_id)
         code = code.strip().upper()
         if not code:
             raise ValueError("Give the room a code.")
-        self.store.check_room_code_is_free(target_tenant_id, code)
+        self.store.check_room_code_is_free(target_tenant_id, code, building=bldg)
         check_capacity(capacity)
         floor, zone_id = self._floor(bldg, floor_number)
         kind = (space_type or "classroom").strip().lower()
@@ -741,6 +743,7 @@ class SpatialAIEngine:
             "bms_exclusion_zone": bool(bms_exclusion_zone) or self._is_protected(kind),
             "department": notes.strip() or category.title(),
             "status": self.store.zones[zone_id]["status"],  # a new room in a closed wing is closed
+            **({"number": number.strip().upper()} if number.strip() else {}),
         }
         self._place_on_plan(sp)
         self._save_new_room(sp)
@@ -769,17 +772,17 @@ class SpatialAIEngine:
     def edit_unit(
         self, actor_role: str, actor_tenant_id: str, target_tenant_id: str, space_id: str, changes: Dict[str, Any]
     ) -> Dict[str, Any]:
-        """Change what is in `changes`: code, name, capacity, space_type, building_id, floor_number."""
+        """Change what is in `changes`: code, name, capacity, space_type, building_id, floor_number, number (on the door)."""
         self._may_edit_campus(actor_role, actor_tenant_id, target_tenant_id, "edit_unit")
         sp = self.store.get_by_tenant(self.store.spaces, target_tenant_id, space_id)
         given = {k: v.strip() if isinstance(v, str) else v for k, v in changes.items() if v is not None}
         code = str(given.get("code", sp["code"])).upper()
         if not code:
             raise ValueError("Give the room a code.")
-        self.store.check_room_code_is_free(target_tenant_id, code, space_id)
+        bldg = self.store.get_by_tenant(self.store.buildings, target_tenant_id, given.get("building_id", sp["building_id"]))
+        self.store.check_room_code_is_free(target_tenant_id, code, space_id, bldg)
         check_capacity(given.get("capacity", sp["capacity"]))
         kind = str(given.get("space_type", sp["type"])).lower() or sp["type"]
-        bldg = self.store.get_by_tenant(self.store.buildings, target_tenant_id, given.get("building_id", sp["building_id"]))
         old_level = resolve_floor_level(self.store.floors.get(sp["floor_id"], {}), 1)
         if bldg["building_id"] != sp["building_id"] or given.get("floor_number", old_level) != old_level:
             floor, zone_id = self._floor(bldg, given.get("floor_number", old_level))
@@ -788,7 +791,13 @@ class SpatialAIEngine:
             self._place_on_plan(sp)
         if kind != sp["type"]:
             sp.update(type=kind, unit_category=_infer_unit_category(kind), bms_exclusion_zone=self._is_protected(kind))
+        if sp["name"] == sp["code"] and "name" not in given:
+            given["name"] = code  # it has no name of its own
         sp.update(code=code, name=given.get("name") or sp["name"], capacity=given.get("capacity", sp["capacity"]))
+        if given.get("number"):
+            sp["number"] = str(given["number"]).upper()
+        elif not code.endswith(sp.get("number", "")):
+            del sp["number"]  # it has got another one
         for ticket in self.store.work_orders.values():
             if ticket["space_id"] == space_id:
                 ticket["space_code"] = code
@@ -2401,6 +2410,7 @@ class SpatialAIEngine:
                 taken.add(s["code"].upper())
                 if building and s["building_id"] == building["building_id"]:
                     here[s["code"].upper()] = s
+                    here.setdefault(s.get("number") or s["code"].upper(), s)  # the plan says 101 for D-101
         by_name = {s["name"].strip().lower(): s for s in here.values()}
         checked: List[Dict[str, Any]] = []
         on_plan = {str(r.get("code") or "").strip().upper() for r in rooms if not r.get("code_suggested")}
@@ -2411,7 +2421,9 @@ class SpatialAIEngine:
                 same_name = by_name.get(str(r.get("name") or "").strip().lower())
                 known = same_name or None
                 code = same_name["code"] if same_name else _free_code(code or "RM-101", taken | on_plan)
-            elif known is None and code in taken:
+            elif known:
+                code = known["code"].upper()
+            elif code in taken and not is_a_number(code):  # every building can have a 101, but not another LH-204
                 self.store.check_room_code_is_free(tenant_id, code)
             if any(c["code"] == code for c in checked):
                 raise ValueError(f"{code} is on this plan twice. Every room needs its own code.")
@@ -2458,6 +2470,12 @@ class SpatialAIEngine:
                 if b["tenant_id"] == target_tenant_id and b["name"].strip().lower() == b_name.lower()
             ), None)
         rooms = self._checked_rooms(target_tenant_id, existing_bldg, rooms)
+        names = RoomNames(self.store, target_tenant_id)
+        home = existing_bldg or {"name": b_name, "building_id": "new"}
+        numbered = [r for r in rooms if not r["space_id"] and is_a_number(r["code"])]
+        new = [(home, r["code"]) for r in numbered]
+        codes, renamed = names.codes(new, [*names.buildings, home], {})
+        remarks = names.told(new, codes, renamed, done=True)
         floors_count = max([int(b_spec.get("floors_count") or 1), *(r["floor_number"] for r in rooms)])
 
         building_reused = existing_bldg is not None
@@ -2467,6 +2485,11 @@ class SpatialAIEngine:
         elif b_name:
             made = self.add_building(actor_role, actor_tenant_id, target_tenant_id, name=b_name, floors_count=floors_count)
             bldg = self.store.buildings[made["building"]["building_id"]]
+        for room, code in renamed:
+            self.edit_unit(actor_role, actor_tenant_id, target_tenant_id, room["space_id"], {"code": code, "number": names.number(room)})
+        for r, code in zip(numbered, codes, strict=True):
+            if code != r["code"]:
+                r.update(code=code, number=r["code"], name=code if r.get("name") in (None, "", r["code"]) else r["name"])
         if isinstance(b_spec.get("origin"), dict) and "x" in b_spec["origin"] and "z" in b_spec["origin"]:
             bldg["origin"] = {"x": float(b_spec["origin"]["x"]), "z": float(b_spec["origin"]["z"])}
         if isinstance(b_spec.get("address"), str) and b_spec["address"].strip():
@@ -2596,6 +2619,7 @@ class SpatialAIEngine:
                 "bms_exclusion_zone": bool(r.get("bms_exclusion_zone", False)),
                 "department": "General",
                 "status": "ACTIVE",
+                **({"number": r["number"]} if r.get("number") and r["number"] != code else {}),
             }
             if wing_pref:
                 sp["wing_preference"] = wing_pref
@@ -2733,6 +2757,7 @@ class SpatialAIEngine:
         })
         return {
             "building": copy.deepcopy(bldg) or None,
+            "remarks": remarks,
             "repeat_mode": mode,
             "publish_mode": publish_mode,
             "building_reused": building_reused,

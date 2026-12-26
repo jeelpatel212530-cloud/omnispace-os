@@ -63,6 +63,7 @@ Found by testing on 25 December 2026. Tick an item only when a test proves it.
 **Timetables of a real department (Claude, 26 December)**
 - [x] A list for each section, all sheets at once, afternoon times, ground floor, rooms written in another way
 - [x] Days without classes (holidays, festivals, vacation): the weekly timetable makes a pause
+- [x] The same room number in several buildings (C-101, D-101), in lists of rooms, building plans, timetables, calendars and the assistant
 
 **Outside the code**
 - [ ] First real Docker build and deploy on Render, with the site still closed to the public
@@ -80,4 +81,5 @@ Found by testing on 25 December 2026. Tick an item only when a test proves it.
 - [ ] On-campus version tested on one ordinary computer (`deploy/own-cloud/README.md`)
 - [ ] Attendance: try it with a real machine (eSSL, ZKTeco); staff can say "I am here" from home, so allow it only from the campus network if an institution wants that; students marking themselves present with a code that the teacher shows; a message when somebody falls below the limit
 - [ ] A message on a closed phone when a colleague would like the room (today it is shown when OmniSpace is open)
+- [ ] Connect your data: a database where the building of a room stands two tables away (class, room, building) needs a view today, if several buildings have the same number
 - [ ] Connect your data: try it with a real SQL Server and with a real ERP of a university
