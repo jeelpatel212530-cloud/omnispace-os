@@ -904,11 +904,7 @@ class WiFiSNMPCollector:
             raise ValueError("Payload must include a non-empty 'readings' list.")
 
         tenant_map = self.ap_mappings.get(tenant_id, {})
-        code_map = {
-            s["code"].upper(): s["space_id"]
-            for s in self.store.spaces.values()
-            if s["tenant_id"] == tenant_id
-        }
+        names: Optional[RoomNames] = None
 
         updated_rooms = []
         unmapped_aps = []
@@ -922,7 +918,9 @@ class WiFiSNMPCollector:
             ap_id = str(item.get("ap_id") or item.get("ap_name") or "").strip()
             space_id = item.get("space_id") or tenant_map.get(ap_id)
             if not space_id and item.get("room_code"):
-                space_id = code_map.get(str(item["room_code"]).strip().upper())
+                names = names or RoomNames(self.store, tenant_id)
+                found = names.find(str(item["room_code"]), str(item.get("building") or ""))
+                space_id = found[0]["space_id"] if len(found) == 1 else None
 
             if not space_id or space_id not in self.store.spaces or self.store.spaces[space_id]["tenant_id"] != tenant_id:
                 unmapped_aps.append(ap_id or "(unknown)")

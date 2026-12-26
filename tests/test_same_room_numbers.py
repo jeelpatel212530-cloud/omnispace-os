@@ -186,6 +186,14 @@ class TestClasses(RoomsCase):
         self.assertEqual([(a["detail"], a["left_out"]) for a in done["anomalies_flagged"]], [
             ("A101 is in Arts Block here, not in Block C.", False), ("There is no room 205 in Block C.", True)])
 
+    def test_a_sensor_in_the_ceiling(self) -> None:
+        self.store.organizations[COLLEGE]["wifi_polling_enabled"] = True
+        readings = [{"ap_id": f"ap{n}", "client_count": 9, **where} for n, where in enumerate((
+            {"room_code": "101"}, {"room_code": "Block C 101"}, {"room_code": "101", "building": "Block D"}))]
+        seen = deps.wifi_snmp_collector.ingest_ap_readings(COLLEGE, {"readings": readings}, pre_authorized=True)
+        self.assertEqual(sorted(r["room_code"] for r in seen["updated"]), ["C-101", "D-101"])
+        self.assertEqual(seen["unmapped_aps"], ["ap0"])
+
     def test_a_machine_at_the_door(self) -> None:
         self.store.attendance_settings[COLLEGE] = {"students": True}
         self.addCleanup(self.store.attendance_settings.clear)

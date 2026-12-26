@@ -3,7 +3,7 @@
 What is done, what is being done, and how to carry on. Updated after every step.
 Future work is in [future_work.md](future_work.md).
 
-**Last update:** 26 December 2026, 18:30
+**Last update:** 26 December 2026, 19:10
 
 ## Who does what
 
@@ -92,6 +92,14 @@ Four AI testers used the test institution (owner, staff and students, an attacke
     classes make a pause and come back when the day is taken off the list; bookings, exams and classes with their own date stay. The assistant knows them
     ("is 14 January a holiday?"). Code: `backend/days_off.py`. Tests: `test_days_off`, and `a_holiday_makes_a_pause` in the browser.
 
+27. **Every building has a room 101** (Claude's reading, 26 December, night). In one list the second 101 was left out; with one list for each building, importing Block D
+    **moved** the rooms of Block C. Now they are C-101 and D-101, by themselves, and everything that is known about the old 101 stays with it. Timetables,
+    calendars, building plans, sensors, machines and the assistant understand "101" with its building in any usual way, and ask or name it when nobody
+    says the building. When it could also mean that a room moved, the preview says so and lets the admin choose.
+    - Lists of rooms without a column for the building: one sheet for each building or floor is read at once, or the admin says the building once.
+    - "Find a room for 40 students" no longer answers about room 40. "DBMS+Lab" and "DBMS + Lab" are one group again.
+    - Code: `backend/room_names.py`, `backend/room_import.py`. Tests: `test_same_room_numbers`, and `every_building_has_the_same_numbers` in the browser.
+
 Gemini's fixes from live test part 1 (25 December, 51 of 64 checks passed, 13 had no screen yet) are merged. Its unfinished rooms draft is kept on the branch `gemini-rooms-draft`.
 
 Compared with `main`, no feature is lost. Two old addresses were replaced on purpose: emergency grants and "service provider" access are now ask, allow or refuse, take back.
@@ -102,7 +110,7 @@ The whole plan with the reasons is in [docs/plan_2026-12-26.md](docs/plan_2026-1
 
 | Part | Who | State |
 |---|---|---|
-| Live test part 3 in Chrome, then the PDF report, the user guide and the documents. The text is in [docs/gemini_live_test_part3.md](docs/gemini_live_test_part3.md) | Gemini, in the chat "Claude Artifact Content Analysis"; Claude or Jeel sends it | **Running.** Sections 1 and 2 passed (19 of 19), 3 done by Claude. Open: 4, 5, 5b, 5c, 6 |
+| Live test part 3 in Chrome, then the PDF report, the user guide and the documents. The text is in [docs/gemini_live_test_part3.md](docs/gemini_live_test_part3.md) | Gemini, in the chat "Claude Artifact Content Analysis"; Claude or Jeel sends it | **Running.** Sections 1 and 2 passed (19 of 19), 3 done by Claude. 4 is running. Open: 5, 5b, 5c, 5d, 6 |
 | Fix what part 3 finds | Claude | After that |
 | Run the 13 cases again (`bash run_codex_round2.sh pilot-readiness`), then a third round: attendance, and what changed on 26 December | Codex | After that |
 | First real Docker build, without a deploy | Claude | Waits for Jeel: Claude's workspace may not reach Docker Hub (decision 5 in the plan) |
