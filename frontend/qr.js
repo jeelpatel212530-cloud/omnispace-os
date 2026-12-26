@@ -145,6 +145,7 @@
   }
 
   async function scanned(code) {
+    $("qrTypedForm").querySelector(".form-msg")?.remove(); // the last answer was about something else
     const sp = window.doorScan.remember(code);
     if (mode === "open") return window.openRoom(sp.space_id);
     if (mode === "fault") return reportBroken(sp, code);
@@ -153,7 +154,8 @@
       await send("POST", "/api/v1/connectors/qr-scan", { qr_payload: code, action: sp.now ? "CHECK_IN" : "CLAIM_ADHOC" });
       await refreshState();
       const now = roomById(sp.space_id);
-      return told(now.now ? `${sp.code} is occupied: ${now.now.title}, until ${clock(now.now.end_time)}.` : `${sp.code} is occupied. Free it when you leave.`);
+      return told(now.now ? `${sp.code} is occupied: ${now.now.title}, until ${clock(now.now.end_time)}.`
+        : `${sp.code} is occupied${may("useRoom") ? ". Free it when you leave." : " for one hour at most."}`);
     }
     await send("POST", "/api/v1/connectors/qr-scan", { qr_payload: code, action: "EARLY_RELEASE" });
     return freed(sp);
@@ -162,7 +164,7 @@
   async function freed(sp, more = "") {
     await refreshState();
     const { next } = roomById(sp.space_id);
-    told(`${sp.code} is free${next ? ` until ${next.title} at ${when(next.start_time)}` : ""}.${more}`);
+    told(`${sp.code} is free${next ? ` until ${when(next.start_time)} (${next.title})` : ""}.${more}`);
   }
 
   function reportBroken(sp, code) {

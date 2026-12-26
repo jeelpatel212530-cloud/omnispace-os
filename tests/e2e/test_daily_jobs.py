@@ -353,8 +353,12 @@ def qr_codes_occupy_and_free_a_room(browser: Browser) -> None:
     assert page.evaluate("() => window.camera.getTracks().every((t) => t.readyState === 'ended')"), "the camera is still on"
     # and frees it with a picture
     page.get_by_role("button", name="Free the room", exact=True).click()
+    page.fill("#qrTyped", "nonsense")
+    page.get_by_role("button", name="Go", exact=True).click()
+    expect(page.locator("#qrTypedForm .form-msg")).to_contain_text("not the code of a room")
     page.set_input_files("#qrPicture", str(picture))
-    expect(results.first).to_contain_text(f"{free} is free", timeout=15000)
+    expect(results.first).to_contain_text(re.compile(rf"^{free} is free( until (today|tomorrow|\w+)[^()]* \([^()]+\))?\. "), timeout=15000)
+    expect(page.locator("#qrTypedForm .form-msg")).to_have_count(0)  # that was about something else
     # something is broken in it
     page.get_by_role("button", name="Free it and report a fault").click()
     page.get_by_role("button", name="Start the camera").click()
@@ -379,6 +383,11 @@ def qr_codes_occupy_and_free_a_room(browser: Browser) -> None:
     page.evaluate(CAMERA, codes[booked])
     page.get_by_role("button", name="Start the camera").click()
     expect(page.locator("#qrResults li").first).to_contain_text(f"{booked} is occupied", timeout=15000)
+    student.open("tab-command")
+    page = student.open("tab-qr")
+    page.evaluate(CAMERA, codes[free])
+    page.get_by_role("button", name="Start the camera").click()
+    expect(page.locator("#qrResults li").first).to_contain_text(f"{free} is occupied for one hour at most.", timeout=15000)  # a student cannot free it
     student.errors = [e for e in student.errors if not (e.startswith("403") and e.endswith("/connectors/qr-scan"))]
     assert not student.errors, student.errors
 
