@@ -501,30 +501,13 @@ class VoiceRecognitionEngine:
             or re.fullmatch(r"(?:open\s+|show\s+|go\s+to\s+|view\s+|launch\s+)?(?:the\s+)?(?:3[\s-]?d|three\s+d|free\s+d)[.!?]*", ql.strip())
         ):
             return {"type": "switch_tab", "tab_id": "tab-spatial-stage5", "label": "3D Architectural Twin"}
-        if not self._OPEN.search(ql) or re.search(r"\bmy\b", ql) or Rooms(self.store, tenant_id).named(ql):
+        asks_for_a_list = re.search(r"\bmy\b|\b(?:list|show|me|the|all)\s+open\s+(?:repairs?|tickets?|work\s+orders?|faults?)\b", ql)
+        if not self._OPEN.search(ql) or asks_for_a_list or Rooms(self.store, tenant_id).named(ql):
             return None  # "show my timetable" and "show the timetable of A101" are questions
         for keywords, tab_id, label in self._TABS:
             if re.search(rf"\b(?:{'|'.join(map(re.escape, keywords))})s?\b", ql):
                 return {"type": "switch_tab", "tab_id": tab_id, "label": label}
         return None
-
-    @staticmethod
-    def _mutating_action_tags(q: str) -> set:
-        tags = set()
-        if re.search(r"\b(?:check[\s-]*in|check\s+into|checking\s+in|claim(?:\s+(?:room|this)|s|ing)?|occupy(?:ing)?)\b", q):
-            tags.add("check_in")
-        if re.search(r"\breleas(?:e|ed|es|ing)\b", q):
-            tags.add("release")
-        if (
-            re.search(r"\b(?:broken|fault(?:y|s)?|damaged?|not\s+working|work\s+orders?|tickets?|fix(?:ing)?|repair(?:ing)?|prep(?:are|aring|aration|ped|s)?|assign(?:ing|ment|s)?|tech\s+team|maintenance)\b", q)
-            or (re.search(r"\breport(?:ing|ed|s)?\b", q) and not re.search(r"\b(?:status|summary|briefing)\b", q))
-        ):
-            tags.add("maintenance")
-        if re.search(r"\b(?:ghost\s+(?:room\s+)?scans?|scan(?:ning|s)?\s+(?:for\s+)?ghost|ghost\s+rooms?|no[\s-]?shows?)\b", q):
-            tags.add("ghost_scan")
-        if re.search(r"\b(?:hoard(?:ing|er|ers|s)?|throttl(?:e|ed|es|ing))\b", q):
-            tags.add("hoarding_or_bms")
-        return tags
 
     def _conflicting_alternatives(self, rooms: Rooms, commands: List[str], here: Optional[Dict[str, Any]], at_door: bool) -> Optional[str]:
         """Speech recognition gives several versions of one sentence. If they name different rooms or changes, ask instead of guessing."""
@@ -536,7 +519,7 @@ class VoiceRecognitionEngine:
             named.update({room["space_id"]: room["code"] for room in found})
             if change in ("book", "cancel_booking"):  # other codes and numbers are times, courses and head counts
                 continue
-            tags |= self._mutating_action_tags(q)
+            tags |= reading.kinds_of_change(q)
             spoken_codes = reading.code_like(reading.spoken_codes(q))
             codes |= set(spoken_codes)
             if not change and not reading.asks_for_change(q):
@@ -666,7 +649,7 @@ class VoiceRecognitionEngine:
         intent, response_text, ui_action, tool = "READ_ONLY_GUARD", "", None, ""
         done: Dict[str, Any] = {}
         nav_action = self._detect_ui_navigation(tenant_id, ql) if is_order else None
-        if is_order and (self._OPEN_THEN_CHANGE.match(ql) or len(self._mutating_action_tags(ql)) > 1):
+        if is_order and (self._OPEN_THEN_CHANGE.match(ql) or len(reading.kinds_of_change(ql)) > 1):
             response_text = f"I heard two commands in one sentence. Please say one at a time{rooms.such_as().replace('for example', 'for example release')}."
             tool = "voice_split_mutation_guard"
         elif nav_action:

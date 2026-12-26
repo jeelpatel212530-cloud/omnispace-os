@@ -353,7 +353,7 @@ FAULT = re.compile(
     rf"|\b(?:(?<!do )not|(?:is|does|has|did|are|wo|ca|was)n'?t|cannot|never|(?<!please )(?<!just )(?<=\w )(?:don'?t|do\s+not))\s+(?:\w+\s+){{0,2}}?{_WORKS}\b"
     r"|\b(?:broken|faults?|faulty|damaged?|out\s+of\s+order|leak\w*|stuck|dead|jammed|flicker\w*|burnt|burning|smok(?:e|ing)|on\s+fire|spark(?:s|ing)"
     r"|crack(?:ed|s)?|torn|overheat\w*|(?:power|electricity)\s+(?:failure|cut|outage)|failure|failed|malfunction\w*|defect\w*|dripping|flood(?:ed|ing)"
-    r"|clogged|smell\w*|too\s+(?:hot|cold|noisy|loud|dark|dim)|(?:problem|issue|trouble)s?\s+with|needs?\s+(?:to\s+be\s+)?(?:fix|repair|replac)\w*|to\s+(?:fix|repair))\b"
+    r"|clogged|nothing\s+works|dirty|needs?\s+(?:a\s+)?clean(?:ing)?|smell\w*|too\s+(?:hot|cold|noisy|loud|dark|dim)|(?:problem|issue|trouble)s?\s+with|needs?\s+(?:to\s+be\s+)?(?:fix|repair|replac)\w*|to\s+(?:fix|repair))\b"
 )
 _ASKS_REPAIR = re.compile(r"^(?:report(?!\s+(?:on|about|for|of)\b)(?!.*\b(?:status|summary|briefing|usage|occupancy)\b)|fix|repair|mend|replace)\b")
 _FAULT_IS_PAST = re.compile(
@@ -412,6 +412,23 @@ def asks_for_change(text: str) -> bool:
     return bool(_CHANGE_WORDS.search(text) or FAULT.search(text))
 
 
+def kinds_of_change(text: str) -> set:
+    """The different kinds of change a sentence speaks of. More than one: probably two instructions in one."""
+    kinds = {name for name, pattern in _KINDS.items() if re.search(rf"\b(?:{pattern})\b", text)}
+    if re.search(r"\breport(?:ing|ed|s)?\b", text) and not re.search(r"\b(?:status|summary|briefing)\b", text):
+        kinds.add("repair")
+    return kinds
+
+
+_KINDS = {
+    "check_in": r"check[\s-]*in|check\s+into|checking\s+in|claim(?:\s+(?:room|this)|s|ing)?|occupy(?:ing)?",
+    "release": r"releas(?:e|ed|es|ing)",
+    "repair": r"broken|fault(?:y|s)?|damaged?|not\s+working|work\s+orders?|tickets?|fix(?:ing)?|repair(?:ing)?|prep(?:are|aring|aration|ped|s)?|assign(?:ing|ment|s)?|tech\s+team|maintenance",
+    "ghost_scan": r"ghost\s+(?:room\s+)?scans?|scan(?:ning|s)?\s+(?:for\s+)?ghost|ghost\s+rooms?|no[\s-]?shows?",
+    "analysis": r"hoard(?:ing|er|ers|s)?|throttl(?:e|ed|es|ing)",
+}
+
+
 def is_question(text: str) -> bool:
     return bool(QUESTION.search(_POLITE.sub("", text)))
 
@@ -429,6 +446,8 @@ def is_refused(text: str) -> bool:
     if ONLY_STOP.match(text):
         return True
     order = _POLITE.sub("", text)
+    if _ASKS_REPAIR.match(order):  # "report that A101 has no chairs"
+        return bool(re.search(r"\b(?:never\s*mind|cancel(?:\s+(?:that|it))?|no|not|stop|forget\s+it)[.!\s]*$", order))
     if asked_change(text) == "cancel_booking":
         order = order.split(" ", 1)[1]
     return bool(NEGATION.search(FAULT.sub(" fault ", order)))
