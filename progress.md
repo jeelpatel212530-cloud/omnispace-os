@@ -3,7 +3,7 @@
 What is done, what is being done, and how to carry on. Updated after every step.
 Future work is in [future_work.md](future_work.md).
 
-**Last update:** 26 December 2026, 21:40
+**Last update:** 26 December 2026, 22:15
 
 ## Who does what
 
@@ -103,6 +103,12 @@ Four AI testers used the test institution (owner, staff and students, an attacke
 
 28. **Security logs for more than a year** (26 December, found while checking the data notice against the code): who of the platform team looked, who allowed it, and
     who changed whose rights was cut by number (500, 150 and 100 lines). Now nothing younger than 400 days goes. Tests: `test_saving`.
+
+29. **Freeing empty rooms safely** (Jeel, 26 December: live release from day one). A full class loses its room no more because the teacher forgot to check in:
+    a room is freed only when a sensor in it saw nobody, or when this class always checks in and today did not. Never during an exam. The teacher is asked
+    after 10 minutes, the room is freed after 15 at the earliest, and "We are here" gives it back. One choice for all buildings.
+    Not proven with real sensors. How it works: [docs/freeing_rooms.md](docs/freeing_rooms.md). Code: `backend/live_release.py`. Tests: `test_live_release`,
+    and `empty_rooms_are_freed_and_given_back` in the browser. Written by the other Claude session, checked and taken over here.
 
 Gemini's fixes from live test part 1 (25 December, 51 of 64 checks passed, 13 had no screen yet) are merged. Its unfinished rooms draft is kept on the branch `gemini-rooms-draft`.
 

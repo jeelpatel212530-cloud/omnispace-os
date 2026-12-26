@@ -65,6 +65,10 @@ Found by testing on 25 December 2026. Tick an item only when a test proves it.
 - [x] Days without classes (holidays, festivals, vacation): the weekly timetable makes a pause
 - [x] The same room number in several buildings (C-101, D-101), in lists of rooms, building plans, timetables, calendars and the assistant
 
+**Freeing empty rooms (Jeel, 26 December)**
+- [x] Only for a reason, never during an exam; the teacher is asked first and gets the room back with one press; one choice for all buildings
+- [ ] Try it with real sensors in one building, and look at "taken back" in the report every day of the first week
+
 **Outside the code**
 - [ ] First real Docker build and deploy on Render, with the site still closed to the public
 - [ ] Move the Google client secret and the GitHub recovery codes out of Downloads (Jeel)

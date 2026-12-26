@@ -15,7 +15,7 @@ import re
 import traceback
 from functools import partial
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
 from fastapi import HTTPException, Request
 
@@ -64,6 +64,7 @@ from backend.governance import GovernanceEngine
 from backend.gpu_adapter import SpatialGPUAdapter
 from backend.layout import current_work
 from backend.licensing import Ed25519LicenseVerifier
+from backend.live_release import booked_by
 from backend.logging_utils import get_json_logger, log_event
 from backend.org_workspace import OrgWorkspaceEngine
 from backend.people import People
@@ -219,6 +220,14 @@ def notify_late_repairs(tenant_id: str, late: list) -> None:
     )
 
 
+def free_empty_rooms(tenant_id: str) -> List[Dict[str, Any]]:
+    """Ask the teachers of classes that nobody has checked in to, free what can be freed, and tell the office."""
+    with persistence.change(store, tenant_id):
+        found = telemetry_engine.run_ghost_room_evaluation(tenant_id)["evaluated_ghosts"]
+        notify_ghost_rooms(tenant_id, found)
+    return found
+
+
 def notify_ghost_rooms(tenant_id: str, ghosts: list) -> None:
     """Tell the organisation about rooms that look empty, once per class, whichever worker finds them."""
     told = {
@@ -228,11 +237,20 @@ def notify_ghost_rooms(tenant_id: str, ghosts: list) -> None:
     fresh = [g for g in ghosts if g.get("event_id") not in told]
     if not fresh:
         return
+    freed = [g for g in fresh if g["action_taken"].startswith("AUTO")]
+    rest = [g for g in fresh if g not in freed]
+
+    def rooms(some: list) -> str:
+        return ", ".join(f"{g['room']} ({g['event']}{', an exam or an important booking' if g['action_taken'].startswith('KEPT_EXAM') else ''})" for g in some[:5]) + (f" and {len(some) - 5} more" if len(some) > 5 else "")
+
+    def many(some: list) -> str:
+        return "1 booked room" if len(some) == 1 else f"{len(some)} booked rooms"
+
     notification_dispatcher.dispatch(
         tenant_id,
         "GHOST_ROOM_RELEASED",
-        f"{len(fresh)} booked room(s) look empty",
-        ", ".join(f"{g['room']} ({g['event']})" for g in fresh[:5]),
+        ". ".join(filter(None, (freed and f"{many(freed)} {'was' if len(freed) == 1 else 'were'} freed", rest and f"{many(rest)} {'looks' if len(rest) == 1 else 'look'} empty"))),
+        ". ".join(filter(None, (freed and f"Freed, because nobody came: {rooms(freed)}", rest and f"Nobody has checked in, please look: {rooms(rest)}"))),
         data={"count": len(fresh), "rooms": [g["room"] for g in fresh[:5]], "event_ids": [g.get("event_id") for g in fresh]},
         severity="WARNING",
     )
@@ -241,9 +259,7 @@ def notify_ghost_rooms(tenant_id: str, ghosts: list) -> None:
 def _run_ghost_job() -> Dict[str, Any]:
     findings_total = 0
     for tid in _institutions():
-        with persistence.change(store, tid):
-            ghosts = telemetry_engine.run_ghost_room_evaluation(tid)["evaluated_ghosts"]
-            notify_ghost_rooms(tid, ghosts)
+        ghosts = free_empty_rooms(tid)
         findings_total += len(ghosts)
     return {"tenants_checked": len(store.organizations), "findings": findings_total}
 
@@ -263,6 +279,19 @@ data_sources = DataSources(
 
 attendance = Attendance(store, tenant_vault, persistence, members=governance_engine.members)
 copilot_agent.attendance = AttendanceAssistant(store, tenant_vault, attendance)
+attendance.class_is_here = telemetry_engine.class_is_here
+copilot_agent.free_empty_rooms = free_empty_rooms
+
+
+def _teachers_of(tenant_id: str) -> Callable[[Dict[str, Any]], List[str]]:
+    """Who teaches a class: whoever is named for the course of its group, or whoever booked it."""
+    named = attendance.teachers(tenant_id)
+    return lambda ev: named(ev) or booked_by(ev)
+
+
+telemetry_engine.live_release.teachers_of = _teachers_of
+telemetry_engine.live_release.ask_by_mail = lambda tenant_id, to, title, message: notification_dispatcher.dispatch(
+    tenant_id, "CLASS_NOT_CHECKED_IN", title, message, only_to=to) and None
 
 
 def _run_attendance_job() -> Dict[str, Any]:
@@ -444,7 +473,7 @@ NEWS_FOR_EVERYONE = frozenset({
     "QR_CHECK_IN", "QR_CLAIM_ADHOC", "EARLY_RELEASE", "SCHEDULE_BOOKED", "SCHEDULE_CANCELLED", "SCHEDULE_MOVED", "CALENDAR_ICS_SYNC",
     "TIMETABLE_CSV_IMPORTED", "HIERARCHY_CASCADE", "BUILDING_CHANGED", "BUILDING_DELETED", "BUILDING_MODE_CHANGED", "ROOM_CHANGED", "ROOM_DELETED",
     "ARCHITECTURAL_UNIT_ADDED", "CAMPUS_AREA_ADDED", "SPATIAL_LAYOUT_PUBLISHED", "WORK_ORDER_CREATED", "WORK_ORDER_ACKNOWLEDGED", "WORK_ORDER_RESOLVED",
-    "DAYS_OFF_CHANGED", "ROOM_TURNOVER_COMPLETE", "ROOM_WANTED", "SYSTEM_BOOT",
+    "DAYS_OFF_CHANGED", "ROOM_TURNOVER_COMPLETE", "GHOST_ROOM_RELEASED", "CLASSES_NOT_CHECKED_IN", "ROOM_WANTED", "SYSTEM_BOOT",
 })
 
 

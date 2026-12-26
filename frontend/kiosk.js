@@ -170,7 +170,7 @@
     renderQueue();
   }
 
-  const ACTIONS = { QR_CHECK_IN: "Check in", EARLY_RELEASE: "Free the room", TURNOVER_COMPLETE: "Room is ready", REPORT_FAULT: "Fault" };
+  const ACTIONS = { QR_CHECK_IN: "Check in", CLASS_IS_HERE: "The class is here", EARLY_RELEASE: "Free the room", TURNOVER_COMPLETE: "Room is ready", REPORT_FAULT: "Fault" };
   function renderQueue() {
     const q = loadQueue();
     $("kioskQueueBadge").textContent = q.length;
@@ -218,9 +218,12 @@
     $("kioskStatusPill").style.background = colour;
     $("kioskHero").style.borderColor = colour;
     $("btnKioskCheckIn").classList.toggle("hidden", live === "OCCUPIED" || live === "MAINTENANCE_ACTIVE");
-    $("btnKioskCheckIn").textContent = cur ? `Check in to ${cur.title}` : "Check in";
+    const freed = !cur && live === "AVAILABLE" && sp.freed && new Date(sp.freed.end_time) > serverNow() ? sp.freed : null;
+    $("btnKioskCheckIn").textContent = cur ? `Check in to ${cur.title}` : freed ? "Use this room" : "Check in";
+    $("btnKioskClassHere").classList.toggle("hidden", !freed);
+    $("btnKioskClassHere").textContent = freed ? `We are ${freed.title}: give the room back` : "";
     $("btnKioskRelease").classList.toggle("hidden", live !== "OCCUPIED" && !cur);
-    $("kioskBookingsBox").innerHTML = `<dl class="facts"><dt>Now</dt><dd>${cur ? `<strong>${esc(cur.title)}</strong>, until ${esc(when(cur.end_time))}` : "Nothing booked"}</dd>
+    $("kioskBookingsBox").innerHTML = `<dl class="facts"><dt>Now</dt><dd>${cur ? `<strong>${esc(cur.title)}</strong>, until ${esc(when(cur.end_time))}${sp.frees_at && live !== "OCCUPIED" ? `. Nobody has checked in: without a check-in the room is free for others from ${esc(clock(sp.frees_at))}` : ""}` : freed ? `Free. Nobody checked in to ${esc(freed.title)}` : "Nothing booked"}</dd>
       <dt>Next</dt><dd>${nxt ? `${esc(nxt.title)}, ${esc(when(nxt.start_time))}–${esc(clock(nxt.end_time))}` : "Nothing in the next 24 hours"}</dd></dl>`;
     const repairs = data.open_work_orders || [];
     $("kioskWorkOrdersBox").innerHTML = repairs.length
@@ -316,7 +319,7 @@
       const { action_type: type, outcome = {}, client_timestamp: pressed } = r.result || {};
       if (outcome.skipped) return `${ACTIONS[type]} from ${clock(pressed)} came too late and was not counted.`;
       if (type === "REPORT_FAULT") return `Fault reported.${outcome.work_order?.sla_due_at ? ` It should be repaired by ${when(outcome.work_order.sla_due_at)}.` : ""}`;
-      return { QR_CHECK_IN: "Checked in.", EARLY_RELEASE: "The room is free again.", TURNOVER_COMPLETE: "Marked as ready." }[type] || "Done.";
+      return { QR_CHECK_IN: "Checked in.", CLASS_IS_HERE: "Good. The room is yours again.", EARLY_RELEASE: "The room is free again.", TURNOVER_COMPLETE: "Marked as ready." }[type] || "Done.";
     });
     return done.join(" ") || `${sent.length} sent.`;
   }
@@ -460,6 +463,7 @@
   window.addEventListener("offline", () => showConnection(false));
 
   $("btnKioskCheckIn").addEventListener("click", () => enqueueOrExecute("QR_CHECK_IN"));
+  $("btnKioskClassHere").addEventListener("click", () => enqueueOrExecute("CLASS_IS_HERE"));
   $("btnKioskRelease").addEventListener("click", () => enqueueOrExecute("EARLY_RELEASE", { reason_code: "FINISHED_EARLY" }));
   $("btnKioskTurnover").addEventListener("click", () => enqueueOrExecute("TURNOVER_COMPLETE"));
   $("btnKioskFault").addEventListener("click", () => $("faultDialog").showModal());

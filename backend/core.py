@@ -34,7 +34,8 @@ STATE_COLOURS = {
     "MAINTENANCE_ACTIVE": "#EF4444",
 }
 UNUSED_AFTER = timedelta(minutes=15)
-SIGNAL_SOURCES = ("QR_PLAQUE", "WIFI_SNMP", "IOT_WEBHOOK")
+SENSORS = ("WIFI_SNMP", "IOT_WEBHOOK")
+SIGNAL_SOURCES = ("QR_PLAQUE", *SENSORS)
 OPEN_TICKET_STATES = ("OPEN", "IN_PROGRESS")
 MAX_CAPACITY = 5000
 BUILDING_DETAILS = ("address", "latitude", "longitude", "entrance_landmark", "accessibility_notes", "corridor_layout")
@@ -498,6 +499,8 @@ class OmniSpaceStore:
             is_occupied=occupied, anon_device_count=devices, state_source=source, override_active=False,
             occupied_until=until.isoformat(), last_telemetry_at=iso_now(), signal_seen=True,
         )
+        if occupied and source in SENSORS:
+            live["sensor_works"] = True  # until it misses a class: backend/live_release.py
         return live
 
     def log_occupancy(self, tenant_id: str, space_id: str, devices: int, booked: bool, event_type: str) -> None:
@@ -553,6 +556,28 @@ class OmniSpaceStore:
             }
         return states
 
+    def _freed(self, live: Dict[str, Any], now: datetime) -> Optional[Dict[str, Any]]:
+        """The class whose room was freed because nobody came, until it would have ended. `look_first`: no sensor saw that it is empty."""
+        asked = live.get("asked") or {}
+        ev = self.schedules.get(asked["event_id"]) if asked else None
+        if not ev or ev["status"] != "RELEASED_GHOST" or parse_iso(ev["end_time"]) <= now:
+            return None
+        return {"event_id": ev["event_id"], "title": class_title(ev), "end_time": ev["end_time"], "look_first": bool(asked.get("look_first"))}
+
+    def class_notices(self, tenant_id: str, email: Optional[str]) -> List[Dict[str, Any]]:
+        """For a teacher: their class that nobody has checked in to, or whose room was freed (backend/live_release.py)."""
+        now, found = utc_now(), []
+        for space_id, live in self.space_live_state.items():
+            asked = live.get("asked") or {}
+            if not email or live["tenant_id"] != tenant_id or email not in asked.get("who", ()):
+                continue
+            ev = self.schedules.get(asked["event_id"])
+            if ev and ev["space_id"] == space_id and parse_iso(ev["end_time"]) > now and (ev["status"] == "RELEASED_GHOST" or ev["status"] == "ACTIVE" and not ev.get("checked_in_at") and not self.people_present(live, now)):
+                found.append({
+                    "id": f"{ev['event_id']}:{ev['status']}", "kind": "FREED" if ev["status"] == "RELEASED_GHOST" else "ASKED", "space_id": space_id, "room": self.spaces[space_id]["code"],
+                    "title": class_title(ev), "start_time": ev["start_time"], "end_time": ev["end_time"], "frees_at": asked.get("frees_at")})
+        return found
+
     def compute_live_color(self, tenant_id: str, space_id: str) -> Tuple[str, str]:
         self.get_by_tenant(self.spaces, tenant_id, space_id)
         state = self.room_states(tenant_id)[space_id]
@@ -564,7 +589,7 @@ class OmniSpaceStore:
         tickets = Counter(
             w["space_id"] for w in self.work_orders.values() if w["tenant_id"] == tenant_id and w["status"] in OPEN_TICKET_STATES
         )
-        result = self.list_by_tenant(self.spaces, tenant_id)
+        result, now = self.list_by_tenant(self.spaces, tenant_id), utc_now()
         for s in result:
             space_id = s["space_id"]
             state = states[space_id]
@@ -574,6 +599,9 @@ class OmniSpaceStore:
             s["state_source"] = live.get("state_source", "CALENDAR_SYNC")
             s["anon_device_count"] = int(live.get("anon_device_count", 0)) if state["is_occupied"] else 0
             s["override_active"] = bool(live.get("override_active", False))
+            s["freed"] = self._freed(live, now) if state["live_state"] != "MAINTENANCE_ACTIVE" else None
+            asked = live.get("asked") or {}
+            s["frees_at"] = asked.get("frees_at") if state["now"] and asked.get("event_id") == state["now"]["event_id"] and not state["is_occupied"] else None
             s["last_telemetry_at"] = live.get("last_telemetry_at")
             s["building_name"] = building.get("name", "")
             s["floor_name"] = self.floors.get(s.get("floor_id", ""), {}).get("name", "Floor 1")

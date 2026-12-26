@@ -13,9 +13,9 @@ report, the user guide and the documents.
 - Section 5b: 8 of 8, with one real error found and fixed by Gemini (`e6106c6`, `3c54e46`): the list came back above the class while a teacher was taking
   attendance. Section 5c: 6 of 6.
 - Section 5d: 6 of 6. N-01 to N-03 failed on `0a2f0c4` (A101 in Academic Block A was taken for another 101), fixed in `b4fb9be`, passed on `1e51432`.
-- Section 6: all six documents are written. Whole plan: 146 cases, 129 passed, 0 failed, 17 not tested.
-- **Still to do:** the corrections of the documents that Claude sent on 26 December, 21:35 (encryption promised too broadly, what the facility manager may do, the
-  numbers on the first page of the report).
+- Section 6: all six documents are written, and corrected on 26 December, 21:35. Whole plan so far: 146 cases, 129 passed, 0 failed, 17 not tested.
+- **Still to do, on the newest commit: section 5e (freeing empty rooms), and what it changes in the documents.** First stop the test server and start it again with
+  `scripts/test_campus.py --fresh`, and load the page again. If anything asks for a password or a key, skip it, write NOT TESTED and why, and go on.
 
 ## Before you begin
 
@@ -195,12 +195,25 @@ New on 26 December, found while reviewing: the list of a second building moved t
 | N-05 | Ask the assistant "Where is 101?", then "Is 101 in Block D free tomorrow at 10?" | First it asks which one, then it answers for D-101 |
 | N-06 | An Excel file with two sheets, *Block E* and *Block F*, each with `Room No,Seats`, `101,60` and `105,40`. Only look at it | "All 2 sheets together", 4 rooms to add, new buildings Block E and Block F |
 
+## 5e. Freeing empty rooms
+
+New on 26 December: a booked room is given to others when nobody comes, but only for a reason, and the class can take it back. How it decides is in
+`docs/freeing_rooms.md`. Freeing itself needs a sensor or two earlier weeks, so the tests in `tests/e2e` do that part; here it is about what people see.
+
+| No. | What to do | What must be seen |
+|---|---|---|
+| F-01 | Asha Rao: *Find your way*, *Manage this building*, choose "free it automatically", then *Do the same in all buildings* | A question first, then "Saved for ... buildings". Another building shows the same choice |
+| F-02 | *Rooms*, *Find unused bookings* | The rooms stand under a heading that says why: "Freed now", or "Not freed, ..." with the reason. No class is freed without one |
+| F-03 | Meera Iyer (teacher) books a free room from now on for one hour, does **not** check in, and leaves the page open for 11 minutes | By itself, without loading again: "Is your class in ...?" with *We are here* and *It does not take place: free the room* |
+| F-04 | Press *We are here* | The question is gone, the room is "In use" |
+| F-05 | Asha Rao: *Records and settings*, *Show the report* | Opens without an error. If rooms were freed, it says how many, and how many were taken back |
+
 ## 6. The documents
 
 1. **Report** `OmniSpace_Final_Test_Report_...pdf`: one more part for this test, with the numbers, the pictures and an honest list of what is not proven.
 2. **User guide** (`.md` and `.pdf`): *From your own system* and *Attendance* for the admin; attendance and "a colleague would like your room" for the
    teacher; own attendance for the student; staff of today for the manager; backups in the own cloud for the admin; *Days without classes* for the admin and the manager; one Excel file with a sheet
-   for each section.
+   for each section. *Freeing empty rooms* (section 5e): what the three choices mean, when a room is freed and never is, and "We are here".
 3. **Institution pack.** "No student names" is no longer true once an institution switches attendance on. Everything that must be said is in `docs/attendance.md`
    and `docs/connect_your_data.md`. In short:
 
@@ -208,7 +221,7 @@ New on 26 December, found while reviewing: the list of a second building moved t
 |---|---|
 | 01 Who can see your data | A part about attendance: off until the admin switches it on; names encrypted with the institution's own key; the platform team can never open it, **also not with access**; who inside the institution sees what. A part about connected data: only the chosen columns are read, columns with names cannot be chosen, the password is kept encrypted. Backups in the own cloud exist now, opened by a key that only the institution has |
 | 02 Data notice, in English, Gujarati and Hindi | If attendance is on: name, roll number, email if given, present/late/absent, for 3 years unless the admin chooses otherwise; staff: when they came and went. Never fingerprints, faces, photos or phone numbers. New for teachers: who uses a room **without a booking** is remembered while they are in it, so that a colleague's wish reaches them; nobody else sees it, and it is forgotten when they leave. If somebody *speaks* to the assistant in Chrome, Google turns the speech into text: say roll numbers, not names. Gujarati and Hindi should be read by a person who speaks them before a college uses them |
-| 03 Pilot plan | A pilot can begin with the institution's own files. Attendance only after the institution has told its students and staff |
+| 03 Pilot plan | Rooms can be freed automatically from the first day on, as `docs/freeing_rooms.md` says, first in one building; not proven with real sensors. A pilot can begin with the institution's own files. Attendance only after the institution has told its students and staff |
 | 04 Correction list | "Zero PII" and "no student names" need the words "unless the institution switches attendance on" |
 
 Please keep the `[COLLEGE TO CONFIRM]` places. These texts are not legal advice, and that should stand in them.

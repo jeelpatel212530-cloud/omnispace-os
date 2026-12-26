@@ -270,7 +270,7 @@
 
   // ---- somebody would like the room I am using without a booking ------------------
   const seenWishes = new Set();
-  window.roomWishes = (room = null) => (state.data.room_wishes || []).filter((w) => !seenWishes.has(w.id) && (!room || w.space_id === room))
+  window.roomWishes = (room = null) => [...(window.classNotices?.(room) || []), ...(state.data.room_wishes || []).filter((w) => !seenWishes.has(w.id) && (!room || w.space_id === room))
     .map((w) => {
       const time = `${when(w.start_time)}–${clock(w.end_time)}`;
       const seen = (text) => `<button type="button" class="btn" data-act="wishSeen" data-id="${esc(w.id)}">${text}</button>`;
@@ -278,7 +278,7 @@
         ? `<h2>${esc(w.room)} is booked now</h2><p>The booking is for ${esc(time)}. Please finish in time.</p><div class="inline-actions">${seen("OK")}</div>`
         : `<h2>A colleague would like ${esc(w.room)}</h2><p>For ${esc(time)}. Are you done there?</p>
           <div class="inline-actions"><button type="button" class="btn primary" data-act="finishRoom" data-id="${esc(w.space_id)}">Yes, free the room</button>${seen("I still need it")}</div>`;
-    }).join("");
+    })].join("");
   window.drawRoomWishes = () => {
     fill("roomWishes", window.roomWishes());
     $("roomWishes").classList.toggle("hidden", !window.roomWishes());

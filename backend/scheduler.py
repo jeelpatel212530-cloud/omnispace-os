@@ -40,7 +40,7 @@ class BackgroundJobScheduler:
         message_runner: Callable[[], Dict[str, Any]],
         more_jobs: Optional[Dict[str, Tuple[int, Callable[[], Dict[str, Any]]]]] = None,  # name: (seconds between runs, what to do)
         sla_interval_seconds: int = 60,
-        ghost_interval_seconds: int = 300,
+        ghost_interval_seconds: int = 60,
         backup_interval_seconds: int = 86400,
         enabled: bool = True,
         worker_id: Optional[str] = None,

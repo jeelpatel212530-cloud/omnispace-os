@@ -34,7 +34,7 @@ class QRActionReq(Body):
     tenant_id: str
     role: str
     space_id: str
-    action: str  # CHECK_IN | CLAIM_ADHOC | EARLY_RELEASE
+    action: str  # CHECK_IN | CLAIM_ADHOC | CLASS_IS_HERE | EARLY_RELEASE
     reason_code: str = "FINISHED_EARLY"
 
 

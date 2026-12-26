@@ -76,7 +76,7 @@
   actions.chooseBuilding = ({ id }) => { chosen = id; target = ""; return draw(); };
 
   // ---- changing buildings and rooms ---------------------------------------------
-  const MODES = { BASELINE_ONLY: "only write it down", SHADOW_RECOMMEND: "mark it as empty", ACTIVE_RELEASE: "free it automatically after 15 minutes" };
+  const MODES = { BASELINE_ONLY: "only write it down", SHADOW_RECOMMEND: "mark it as empty", ACTIVE_RELEASE: "free it automatically" };
   const ROOM_TYPES = [
     ["ROOM", "Rooms", { classroom: "Classroom", seminar_room: "Seminar room", lecture_hall: "Lecture hall", computer_lab: "Computer lab", wet_lab: "Wet lab", study_room: "Study room", boardroom: "Meeting room", icu: "Intensive care bay", operating_theatre: "Operating theatre", flat_unit: "Flat" }],
     ["STORAGE", "Stores", { storage_room: "Store room", cold_storage: "Cold store", archive_vault: "Archive", equipment_store: "Equipment store", pharmacy_store: "Pharmacy store", janitor_closet: "Cleaning cupboard" }],
@@ -96,7 +96,9 @@
     fill("manageBuilding", `
       ${may("editCampus") ? `<div class="inline-actions"><button type="button" class="btn" data-act="editBuilding" data-id="${esc(chosen)}">Change ${esc(b.name)}</button>
         <button type="button" class="btn danger" data-act="deleteBuilding" data-id="${esc(chosen)}">Delete ${esc(b.name)}</button></div>` : ""}
-      ${may("buildingMode") ? `<label>When a booked room here stays empty <select id="bldgModeSelect" data-id="${esc(chosen)}">${Object.entries(MODES).map(([v, t]) => `<option value="${v}" ${v === b.operational_mode ? "selected" : ""}>${t}</option>`).join("")}</select></label>` : ""}
+      ${may("buildingMode") ? `<label>When a booked room here stays empty <select id="bldgModeSelect" data-id="${esc(chosen)}">${Object.entries(MODES).map(([v, t]) => `<option value="${v}" ${v === b.operational_mode ? "selected" : ""}>${t}</option>`).join("")}</select></label>
+        <div class="inline-actions"><button type="button" class="btn small" data-act="modeForAll">Do the same in all buildings</button></div>
+        <p class="muted">Automatically means: 15 minutes after the class began, and only if a sensor in the room saw nobody, or if this class always checks in and today did not. The teacher is asked first and can take the room back with one press. Exams are never freed.</p>` : ""}
       ${may("closeWing") && wings.length ? `<details ${wings.some((z) => z.status !== "ACTIVE") ? "open" : ""}><summary>Close a floor or wing for repairs</summary><ul class="rows">${wings.map((z) => `<li><span>${esc(z.name)} ${z.status === "ACTIVE" ? "" : '<span class="badge MAINTENANCE_ACTIVE">Closed</span>'}</span>
         <button type="button" class="btn ${z.status === "ACTIVE" ? "danger" : ""}" data-act="${z.status === "ACTIVE" ? "closeWing" : "openWing"}" data-id="${esc(z.zone_id)}">${z.status === "ACTIVE" ? "Close it" : "Open it again"}</button></li>`).join("")}</ul></details>` : ""}
       ${may("editCampus") && rooms.length ? `<h3>${plural(rooms.length, "room")} in ${esc(b.name)}</h3><div class="table-wrap"><table class="table"><thead><tr><th>Code</th><th>Name</th><th>Seats</th><th>Floor</th><th><span class="sr-only">Change</span></th></tr></thead>
@@ -105,6 +107,12 @@
           <button type="button" class="btn small danger" data-act="deleteRoom" data-id="${esc(s.space_id)}" aria-label="Delete ${esc(s.code)}">Delete</button></td></tr>`).join("")}</tbody></table></div>` : ""}`);
     settle("bldgModeSelect", b.operational_mode);
   }
+  actions.modeForAll = async () => {
+    const mode = $("bldgModeSelect").value;
+    if (!await ask("Do the same in all buildings?", `When a booked room stays empty: ${MODES[mode]}. This also counts for buildings that you add later.`, "Yes, everywhere")) return undefined;
+    const res = await send("PUT", "/api/v1/buildings/empty-rooms", { operational_mode: mode });
+    return changed(`Saved for ${plural(res.buildings, "building")}.`);
+  };
   // This list is drawn again and again, so its change is heard from outside.
   $("manageBuilding").addEventListener("change", async (e) => {
     if (e.target.id !== "bldgModeSelect") return;

@@ -110,7 +110,7 @@ class OmniSpaceSettings(BaseModel):
     # Scheduler
     enable_embedded_scheduler: bool = True
     scheduler_sla_interval_seconds: int = Field(default=60, ge=5, le=3600)
-    scheduler_ghost_interval_seconds: int = Field(default=300, ge=15, le=7200)
+    scheduler_ghost_interval_seconds: int = Field(default=60, ge=15, le=7200)
     scheduler_backup_interval_seconds: int = Field(default=86400, ge=60, le=604800)
 
     # Local GPU / Spatial-7B Inference Adapter
@@ -171,7 +171,7 @@ class OmniSpaceSettings(BaseModel):
             backup_dir=Path(src["BACKUP_DIR"].strip()) if (src.get("BACKUP_DIR") or "").strip() else None,
             enable_embedded_scheduler=enable_sched,
             scheduler_sla_interval_seconds=int(src.get("SCHEDULER_SLA_INTERVAL_SECONDS") or "60"),
-            scheduler_ghost_interval_seconds=int(src.get("SCHEDULER_GHOST_INTERVAL_SECONDS") or "300"),
+            scheduler_ghost_interval_seconds=int(src.get("SCHEDULER_GHOST_INTERVAL_SECONDS") or "60"),
             scheduler_backup_interval_seconds=int(src.get("SCHEDULER_BACKUP_INTERVAL_SECONDS") or "86400"),
             local_spatial_llm_url=(src.get("LOCAL_SPATIAL_LLM_URL") or "").strip(),
             local_spatial_model_name=(src.get("LOCAL_SPATIAL_MODEL_NAME") or "omnispace-spatial-7b").strip(),

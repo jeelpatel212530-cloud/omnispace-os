@@ -391,6 +391,8 @@ class AICopilotAgent:
         self.right_sizing = right_sizing
         self.bms = bms
         self.attendance: Any = None  # backend/attendance_assistant.py
+        # Set in backend/deps.py to the regular round, which also tells the office what was freed
+        self.free_empty_rooms: Callable[[str], List[Dict[str, Any]]] = lambda tenant: self.telemetry.run_ghost_room_evaluation(tenant)["evaluated_ghosts"]
 
     def chat(self, tenant_id: str, role: str, prompt: str, **who_and_where: Any) -> Dict[str, Any]:
         """A typed question. The institution can switch this off; see reply() for the rest."""
@@ -709,9 +711,12 @@ class AICopilotAgent:
     def _do_ghost_scan(self, a: Asked, rooms: Rooms) -> Answer:
         if not ROLE_PERMISSIONS.get(a.role, {}).get("run_analytics"):
             return self._unattended(a)
-        found = self.telemetry.run_ghost_room_evaluation(a.tenant_id)["evaluated_ghosts"]
-        text = f"{_count(len(found), 'booked room looks', 'booked rooms look')} empty: {_some([g['room'] for g in found])}." if found else "No booked room looks empty right now."
-        return Answer(text, "run_ghost_room_evaluation", "GHOST_ROOM_CHECK", {"findings": len(found)}, changed=True)
+        found = self.free_empty_rooms(a.tenant_id)
+        freed = [g["room"] for g in found if g["action_taken"].startswith("AUTO")]
+        empty = [g["room"] for g in found if g["room"] not in freed]
+        texts = [f"{_count(len(freed), 'booked room was', 'booked rooms were')} freed, because nobody came: {_some(freed)}."] if freed else []
+        texts += [f"{_count(len(empty), 'booked room looks', 'booked rooms look')} empty: {_some(empty)}."] if empty else []
+        return Answer(" ".join(texts) or "No booked room looks empty right now.", "run_ghost_room_evaluation", "GHOST_ROOM_CHECK", {"findings": len(found)}, changed=True)
 
     def _unattended(self, a: Asked) -> Answer:
         states = self.store.room_states(a.tenant_id)

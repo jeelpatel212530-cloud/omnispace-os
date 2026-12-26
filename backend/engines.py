@@ -51,6 +51,7 @@ from backend.core import (
     validate_zero_pii,
 )
 from backend.days_off import names_on
+from backend.live_release import LiveRelease
 from backend.room_names import RoomNames, building_called, is_a_number
 from backend.source_reader import read_the_times
 
@@ -985,6 +986,18 @@ class TelemetryAndGhostRoomEngine:
     def __init__(self, store: OmniSpaceStore, rbac: RBACEnforcer) -> None:
         self.store = store
         self.rbac = rbac
+        self.live_release = LiveRelease(store)
+
+    def class_is_here(self, tenant_id: str, ev: Dict[str, Any], who: Optional[str] = None, at_door: bool = False) -> None:
+        """People of this class are in its room: it gets the room back if that was freed, and counts as checked in."""
+        now = utc_now()
+        self.live_release.give_back(tenant_id, ev, who, at_door)
+        self.live_release.checked_in(ev)
+        live = self.store.space_live_state[ev["space_id"]]
+        devices = int(live.get("anon_device_count", 0)) if self.store.people_present(live, now) else 0
+        self.store.record_signal(ev["space_id"], "QR_PLAQUE", True, parse_iso(ev["end_time"]), devices)
+        self.store.forget_who_is_in(live)
+        self.store.log_occupancy(tenant_id, ev["space_id"], max(1, devices), True, "QR_CLASS_IS_HERE")
 
     def generate_qr_token(self, tenant_id: str, space_id: str) -> Dict[str, Any]:
         sp = self.store.get_by_tenant(self.store.spaces, tenant_id, space_id)
@@ -1009,9 +1022,11 @@ class TelemetryAndGhostRoomEngine:
         live = self.store.space_live_state[space_id]
         if not self.store.people_present(live, now):
             self.store.forget_who_is_in(live)
-        elif live.get("used_by") and live["used_by"] != who and not at_door and not ROLE_PERMISSIONS.get(role, {}).get("manage_hierarchy"):
+        elif action != "CLASS_IS_HERE" and live.get("used_by") and live["used_by"] != who and not at_door and not ROLE_PERMISSIONS.get(role, {}).get("manage_hierarchy"):
             raise RoomInUseError(f"Somebody else is using {sp['code']} now. Only they, the facility manager or an admin can change that.", held=True)
 
+        if action == "CHECK_IN" and who and who in (live.get("asked") or {}).get("who", ()) and self.live_release.freed_class(space_id):
+            action = "CLASS_IS_HERE"  # its own teacher
         if action in ("CHECK_IN", "CLAIM_ADHOC"):
             if not at_door and not ROLE_PERMISSIONS.get(role, {}).get("early_release"):
                 raise PermissionDeniedError("Scan the code on the room's door to check in.")
@@ -1023,6 +1038,8 @@ class TelemetryAndGhostRoomEngine:
                 until = parse_iso(theirs[-1]["end_time"])
             else:
                 until = parse_iso(coming[0]["start_time"]) if coming else now + timedelta(hours=1)
+            if theirs:
+                self.live_release.checked_in(theirs[-1])
             self.store.record_signal(space_id, "QR_PLAQUE", True, until, devices)
             if theirs:
                 self.store.forget_who_is_in(live)
@@ -1031,6 +1048,16 @@ class TelemetryAndGhostRoomEngine:
             self.store.log_occupancy(tenant_id, space_id, max(1, devices), bool(theirs), f"QR_{action}")
             evt = self.store.emit_event(tenant_id, f"QR_{action}", {"space_id": space_id, "room": sp["code"]})
             return {"room": sp["code"], "space_id": space_id, "action": action, "live_state": "OCCUPIED", "event_id": evt["id"]}
+
+        if action == "CLASS_IS_HERE":
+            if not at_door and not ROLE_PERMISSIONS.get(role, {}).get("early_release"):
+                raise PermissionDeniedError("Scan the code on the room's door to say that the class is here.")
+            here = self.live_release.class_of(tenant_id, space_id)
+            if here is None:
+                raise ValueError(f"No class is planned in {sp['code']} now.")
+            self.class_is_here(tenant_id, here, who, at_door)
+            evt = self.store.emit_event(tenant_id, "QR_CHECK_IN", {"space_id": space_id, "room": sp["code"]})
+            return {"room": sp["code"], "space_id": space_id, "action": action, "live_state": "OCCUPIED", "class": class_title(here), "event_id": evt["id"]}
 
         if action == "EARLY_RELEASE":
             self.rbac.check(role, "early_release")
@@ -1080,24 +1107,22 @@ class TelemetryAndGhostRoomEngine:
     def run_ghost_room_evaluation(self, tenant_id: str) -> Dict[str, Any]:
         """Classes that began at least 15 minutes ago and are still on, in a room where nobody has shown up."""
         org = self.store._assert_tenant(tenant_id)
+        changed = False
         for live in self.store.space_live_state.values():
             if live["tenant_id"] == tenant_id and live.get("used_by") and not self.store.people_present(live, utc_now()):
                 self.store.forget_who_is_in(live)
-        findings = []
-        for space_id, state in self.store.room_states(tenant_id).items():
+        states = self.store.room_states(tenant_id)
+        findings = self.live_release.round(tenant_id, states)
+        for space_id, state in states.items():
             sp = self.store.spaces[space_id]
             mode = self.store.buildings.get(sp["building_id"], {}).get("operational_mode")
-            if not state["unused"] or mode not in VALID_OPERATIONAL_MODES:
+            if not state["unused"] or mode not in ("BASELINE_ONLY", "SHADOW_RECOMMEND"):
                 continue
             ev = self.store.schedules[state["now"]["event_id"]]
-            if mode == "ACTIVE_RELEASE":
-                self.store.space_live_state[space_id]["state_source"] = "GHOST_AUTO_RELEASE"
-                ev["status"] = "RELEASED_GHOST"
-                taken = "AUTO_RELEASED at T+15 min after unconfirmed T+10 min prompt"
-            elif mode == "SHADOW_RECOMMEND":
+            if mode == "SHADOW_RECOMMEND":
                 taken = "SHADOW_RELEASE_RECOMMENDED logged (flagged Amber; room not auto-released)"
                 if not ev.get("flagged_unused_at"):  # one missed class is one record, however often this runs
-                    ev["flagged_unused_at"] = iso_now()
+                    ev["flagged_unused_at"], changed = iso_now(), True
                     self.store.log_occupancy(tenant_id, space_id, 0, True, "SHADOW_RELEASE_RECOMMENDED")
             else:
                 taken = "LOGGED_BASELINE_ONLY (no public state change)"
@@ -1105,7 +1130,9 @@ class TelemetryAndGhostRoomEngine:
                 "room": sp["code"], "event": ev["course_or_dept_code"], "event_id": ev["event_id"], "mode": mode, "action_taken": taken,
             })
 
-        self.store.emit_event(tenant_id, "GHOST_EVALUATION", {"findings": len(findings), "wifi_polling": org["wifi_polling_enabled"]})
+        changed = any([changed, *(f.pop("changed", False) for f in findings)])
+        if changed:  # this runs every minute, and an event makes every open screen load again
+            self.store.emit_event(tenant_id, "GHOST_EVALUATION", {"findings": len(findings), "wifi_polling": org["wifi_polling_enabled"]})
         return {"wifi_polling_enabled": org["wifi_polling_enabled"], "evaluated_ghosts": findings}
 
 
@@ -1641,4 +1668,7 @@ class Phase6DeploymentAndAuditEngine:
             "headline_metric": f"{total_recovered} Wasted Room-Hours Recovered ({precision}% Shadow Precision)",
             "promotion_gate_passed": ready_for_active,
             "recommended_next_mode": "ACTIVE_RELEASE" if ready_for_active else "SHADOW_RECOMMEND",
+            # Of the classes still at hand, about a month: what was freed by itself, and what the class took back
+            "rooms_freed": sum(c["status"] == "RELEASED_GHOST" or bool(c.get("given_back_at")) for c in self.store.schedules.values() if c["tenant_id"] == tenant_id),
+            "freed_by_mistake": sum(bool(c.get("given_back_at")) for c in self.store.schedules.values() if c["tenant_id"] == tenant_id),
         }
