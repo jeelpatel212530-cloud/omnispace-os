@@ -86,6 +86,25 @@ class TestSomebodyIsInTheRoom(InUseCase):
         self.assertEqual(self.qr(self.manager, "A101", "EARLY_RELEASE").status_code, 200)
         self.assertEqual(self.booked(self.colleague, start=1, end=30)["assigned_room"], "A101")
 
+    def test_typing_the_code_of_a_room_is_not_being_at_its_door(self) -> None:
+        self.use()
+        scan = lambda who, code, action: self.post("/api/v1/connectors/qr-scan", who, qr_payload=code, action=action)  # noqa: E731
+        door = deps.qr_plaque_renderer.build_checkin_url(COLLEGE, "A101", "http://x")[0]
+        for typed in ("A101", "a101", "PLQ-A999-A101", "http://x/?room=A101"):
+            for action in ("EARLY_RELEASE", "CLAIM_ADHOC"):
+                self.refused(scan(self.colleague, typed, action), 409, "Somebody else is using A101")
+        self.assertEqual(scan(self.teacher, "A101", "EARLY_RELEASE").status_code, 200)  # their own room
+        self.use()
+        self.assertEqual(scan(self.colleague, door, "EARLY_RELEASE").status_code, 200)  # they have met
+
+    def test_a_room_that_is_closed_for_repair_cannot_be_occupied(self) -> None:
+        self.post("/api/v1/work-orders", self.manager, space_id="A101", description="The ceiling comes down", priority="HIGH")
+        door = deps.qr_plaque_renderer.build_checkin_url(COLLEGE, "A101", "http://x")[0]
+        self.assertEqual(self.room("A101")["live_state"], "MAINTENANCE_ACTIVE")
+        for who in (self.student, self.teacher, self.manager):
+            self.refused(self.post("/api/v1/connectors/qr-scan", who, qr_payload=door, action="CHECK_IN"), 409, "A101 is closed for repair")
+        self.refused(self.qr(self.teacher, "A101", "CLAIM_ADHOC"), 409, "A101 is closed for repair")
+
     def test_people_nobody_knows_do_not_hold_a_room(self) -> None:
         """A sensor, or a student who scanned the door. Everybody who may book is asked first."""
         with deps.persistence.change(self.store, COLLEGE):

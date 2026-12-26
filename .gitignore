@@ -8,3 +8,6 @@ venv/
 *.sqlite3
 data/
 OmniSpace_Phase*_Report.pdf
+
+# what the Claude app saves here by itself
+Claude outputs/

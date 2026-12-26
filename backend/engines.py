@@ -1031,6 +1031,8 @@ class TelemetryAndGhostRoomEngine:
         if action in ("CHECK_IN", "CLAIM_ADHOC"):
             if not at_door and not ROLE_PERMISSIONS.get(role, {}).get("early_release"):
                 raise PermissionDeniedError("Scan the code on the room's door to check in.")
+            if space_id in self.store.closed_rooms(tenant_id):
+                raise ConflictError(f"{sp['code']} is closed for repair.")
             devices = int(live.get("anon_device_count", 0)) if self.store.people_present(live, now) else 0
             coming = self.store.classes_by_room(tenant_id, now, now + timedelta(hours=1)).get(space_id, [])
             # A teacher often arrives while the previous class is still on, so a class about to start counts too.

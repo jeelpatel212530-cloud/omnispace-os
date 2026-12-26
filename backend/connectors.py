@@ -385,13 +385,9 @@ class QRPlaqueRenderer:
         """Dedicated QR Generator & Printer is restricted to CENTRAL_ADMIN only."""
         self.rbac.check(role, "manage_pilot")
 
-    def resolve_qr_scan_payload(self, tenant_id: str, qr_payload: str, signed_only: bool = False) -> Dict[str, Any]:
-        """Find the room of a scanned door code. Unless `signed_only`, a plain room code or id works too."""
-        self.store._assert_tenant(tenant_id)
+    def room_of_door_code(self, tenant_id: str, qr_payload: str) -> Optional[Dict[str, Any]]:
+        """The room of a code that hangs on its door. None for anything else, such as a room number that somebody typed."""
         raw = (qr_payload or "").strip()
-        if not raw:
-            raise ValueError("No code was read. Please scan it again.")
-
         if "qr_room=" in raw:
             parsed = urllib.parse.urlparse(raw)
             qs = urllib.parse.parse_qs(parsed.query)
@@ -402,11 +398,7 @@ class QRPlaqueRenderer:
                 return sp
 
         upper = raw.upper()
-        # Longest code first, so a scan of LAB-1-2 is never read as LAB-1.
-        tenant_spaces = sorted(
-            (s for s in self.store.spaces.values() if s["tenant_id"] == tenant_id), key=lambda s: len(s["code"]), reverse=True
-        )
-        for sp in tenant_spaces:
+        for sp in self._longest_code_first(tenant_id):
             code = sp["code"].upper()
             if upper.startswith(f"PLQ-{code}-"):
                 self._assert_plaque_token(tenant_id, sp, raw)
@@ -414,13 +406,28 @@ class QRPlaqueRenderer:
             if upper.startswith(f"QR-{code}-"):
                 self._assert_rotating_token(tenant_id, sp, raw)
                 return sp
+        return None
+
+    def _longest_code_first(self, tenant_id: str) -> List[Dict[str, Any]]:
+        """So that LAB-1-2 is never read as LAB-1."""
+        return sorted((s for s in self.store.spaces.values() if s["tenant_id"] == tenant_id), key=lambda s: len(s["code"]), reverse=True)
+
+    def resolve_qr_scan_payload(self, tenant_id: str, qr_payload: str, signed_only: bool = False) -> Dict[str, Any]:
+        """Find the room of a scanned door code. Unless `signed_only`, a plain room code or id works too."""
+        self.store._assert_tenant(tenant_id)
+        raw = (qr_payload or "").strip()
+        if not raw:
+            raise ValueError("No code was read. Please scan it again.")
+        room = self.room_of_door_code(tenant_id, raw)
+        if room:
+            return room
         if signed_only:
             raise PermissionDeniedError("Scan the code on the room's door to check in.")
         if raw in self.store.spaces and self.store.spaces[raw]["tenant_id"] == tenant_id:
             return self.store.spaces[raw]
-        for sp in tenant_spaces:
+        for sp in self._longest_code_first(tenant_id):
             code = sp["code"].upper()
-            if re.search(rf"(?<![A-Z0-9]){re.escape(code)}(?![A-Z0-9])", upper):
+            if re.search(rf"(?<![A-Z0-9]){re.escape(code)}(?![A-Z0-9])", raw.upper()):
                 return sp
 
         raise ValueError(f"'{raw[:60]}' is not the code of any room here.")

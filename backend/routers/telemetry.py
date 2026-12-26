@@ -187,7 +187,8 @@ def scan_qr_code(req: QRScanReq, request: Request) -> Dict[str, Any]:
     try:
         tenant_id, role = _resolve_actor(request, req.tenant_id, req.role)
         sp = qr_plaque_renderer.resolve_qr_scan_payload(tenant_id, req.qr_payload, signed_only=role not in STAFF_ROLES)
-        res = telemetry_engine.qr_action(tenant_id, role, sp["space_id"], req.action, req.reason_code, at_door=True, who=_session_email(request))
+        at_door = qr_plaque_renderer.room_of_door_code(tenant_id, req.qr_payload) is not None  # typing the number of a room proves nothing
+        res = telemetry_engine.qr_action(tenant_id, role, sp["space_id"], req.action, req.reason_code, at_door=at_door, who=_session_email(request))
         if req.action == "EARLY_RELEASE" and req.reason_code == "EQUIPMENT_FAULT":
             wo = asset_wo_engine.create_work_order(
                 tenant_id, role, sp["space_id"],
