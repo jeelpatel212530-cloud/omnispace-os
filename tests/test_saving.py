@@ -281,7 +281,7 @@ class TestRequests(unittest.TestCase):
     def test_a_slow_answer_runs_again_with_the_turn_if_it_was_overtaken(self) -> None:
         runs = []
 
-        def chat(tenant_id: str, _role: str, _prompt: str) -> dict:
+        def chat(tenant_id: str, _role: str, _prompt: str, **_more: object) -> dict:
             runs.append(self.store.schedules["ev-cs301"]["attendee_count"])
             if len(runs) == 1:  # while the AI is thinking, somebody else changes the timetable
                 someone = threading.Thread(target=self._someone_else_changes_a_class)

@@ -128,7 +128,17 @@ class FaultReportReq(BaseModel):
 class BMSUnlockReq(BaseModel):
     tenant_id: str
     role: str
-    pilot_ref: str = "PILOT-EAST-BLOCK-2026"
+    pilot_ref: str  # who checked the rooms, and when
+
+
+class BMSLockReq(BaseModel):
+    tenant_id: str
+    role: str = ""
+
+
+class BMSDeviceReq(BaseModel):
+    tenant_id: str
+    device_id: str = ""  # empty: the room has none
 
 
 class MigrationReq(BaseModel):
@@ -782,6 +792,24 @@ def unlock_bms(req: BMSUnlockReq, request: Request) -> Dict[str, Any]:
     try:
         tenant_id, role = _resolve_actor(request, req.tenant_id, req.role)
         return bms_engine.unlock_automation(tenant_id, role, req.pilot_ref)
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@router.post("/api/v1/bms/lock")
+def lock_bms(req: BMSLockReq, request: Request) -> Dict[str, Any]:
+    try:
+        tenant_id, role = _resolve_actor(request, req.tenant_id, req.role)
+        return bms_engine.lock_automation(tenant_id, role)
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@router.put("/api/v1/bms/spaces/{space_id}/device")
+def set_bms_device(space_id: str, req: BMSDeviceReq, request: Request) -> Dict[str, Any]:
+    try:
+        tenant_id, role = _authorize(request, req.tenant_id)
+        return bms_engine.set_device(tenant_id, role, space_id, req.device_id)
     except Exception as exc:
         _handle_err(exc)
 

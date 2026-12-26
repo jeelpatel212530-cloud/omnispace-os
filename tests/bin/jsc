@@ -1,0 +1,9 @@
+#!/usr/bin/env node
+// Runs `jsc -e SCRIPT` with Node, so that the voice tests also run where macOS' JavaScriptCore is missing.
+const fs = require("fs");
+const vm = require("vm");
+const context = vm.createContext({
+  readFile: (path) => fs.readFileSync(path, "utf8"),
+  print: (...words) => process.stdout.write(`${words.join(" ")}\n`),
+});
+vm.runInContext(process.argv[process.argv.indexOf("-e") + 1], context);

@@ -19,6 +19,7 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 from fastapi import HTTPException, Request
 
 from backend import archive, backup
+from backend.assistant import AICopilotAgent
 from backend.auth import (
     AuthError,
     AuthManager,
@@ -36,7 +37,6 @@ from backend.core import (
     ZeroPIIViolationError,
 )
 from backend.engines import (
-    AICopilotAgent,
     AssetAndWorkOrderEngine,
     BMSExclusionViolationError,
     BMSOccupancyGuardError,
@@ -167,9 +167,7 @@ kiosk_engine = KioskActionEngine(
 rate_limiter = SlidingWindowRateLimiter()
 db_backup_verifier = DatabaseBackupVerifier(persistence, settings.backup_dir)
 notification_dispatcher = NotificationDispatcher(store, realtime_broker)
-voice_engine = VoiceRecognitionEngine(
-    store, rbac, copilot_agent, scheduler_engine, telemetry_engine, asset_wo_engine, bms_engine
-)
+voice_engine = VoiceRecognitionEngine(store, rbac, copilot_agent)
 
 _starting.finish()
 current_work.reset(_this_start)
@@ -372,6 +370,14 @@ def platform_gate(
         "This institution's data is closed to the platform team. Its admin can allow access under "
         "Governance > Platform team access."
     )
+
+
+def may_change(request: Optional[Request], tenant_id: str, path: str) -> bool:
+    """Whether the caller could make a change at this address of the app. Only the platform team is kept from some."""
+    session = _current_session(request) if request is not None else None
+    if not session or session["role"] not in PLATFORM_ROLES or platform_access.is_sample(tenant_id):
+        return True
+    return path.startswith(PLATFORM_MAY_CHANGE)
 
 
 # ------------------------------------------------------------------

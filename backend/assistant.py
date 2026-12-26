@@ -1,0 +1,1289 @@
+"""
+The assistant. Typed questions and spoken ones are answered here, by the same code.
+
+A sentence is read by backend/assistant_reading.py, answered from the institution's own data, and carried
+out through the same functions as the buttons on the screen, with the rights of whoever asks. When a
+room or a time is missing the assistant asks, and that person's next message can complete it.
+
+A cloud model (Gemini), if the institution switched one on, only answers open questions and rewords
+summaries. It never changes anything, and nothing here needs it.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import urllib.error
+import urllib.request
+from collections import Counter, defaultdict
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+from time import monotonic
+from typing import Any, Callable, Dict, List, Optional, Tuple
+
+from backend import assistant_reading as reading
+from backend.assistant_reading import When
+from backend.core import (
+    HARD_EXCLUDED_SPACE_TYPES,
+    OPEN_TICKET_STATES,
+    ConflictError,
+    OmniSpaceStore,
+    PermissionDeniedError,
+    ROLE_PERMISSIONS,
+    campus_timezone,
+    campus_when,
+    class_title,
+    iso_now,
+    parse_iso,
+    utc_now,
+)
+from backend.engines import (
+    AssetAndWorkOrderEngine,
+    BMSExclusionViolationError,
+    BMSOccupancyGuardError,
+    BMSValidationRequiredError,
+    CopilotDisabledError,
+    MAX_DESCRIPTION,
+    PredictiveRightSizingEngine,
+    PriorityPreemptionScheduler,
+    RBACEnforcer,
+    SafeguardedBMSController,
+    SanitizedETLWorker,
+    SpaceHoardingBroker,
+    TelemetryAndGhostRoomEngine,
+)
+
+NOTHING_CHANGED = "Okay, nothing was changed."
+SHOWN = 5  # rooms or classes named in one answer
+REMEMBERED = timedelta(minutes=5)
+CLOUD_SECONDS = 25
+
+# Where the same change is made on the screen: whoever may not use that address may not ask for it here either.
+SCREEN_PATHS = {
+    "book": "/api/v1/scheduler/book", "cancel_booking": "/api/v1/scheduler/events/", "release": "/api/v1/telemetry/qr-action",
+    "check_in": "/api/v1/telemetry/qr-action", "energy": "/api/v1/bms/spaces/", "fault": "/api/v1/work-orders/report",
+    "ticket": "/api/v1/work-orders", "prepare": "/api/v1/work-orders", "ghost_scan": "/api/v1/telemetry/evaluate-ghosts",
+    "hoarding": "/api/v1/analytics/space-hoarding",
+}
+
+_CARD = re.compile(r"\b\d{4}[\s-]?\d{4}[\s-]?\d{4}[\s-]?\d{4}\b")
+_PAN = re.compile(r"\b[A-Za-z]{5}\d{4}[A-Za-z]\b")
+_PHONE_INDIA = re.compile(r"(?:\+91[\s.-]?)?\b[6-9]\d{4}[\s.-]?\d{5}\b")
+_PHONE_ANY = re.compile(r"\b(?:\+?\d{1,3}[\s.-]?)?\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}\b")
+
+DIRECTIONS = re.compile(
+    r"\bdirections?\b|\bwhere\s+(?:is|are|can\s+i\s+find)\b|\bhow\s+(?:do\s+i|to|can\s+i)\s+(?:get|reach|find)\b|\b(?:route|wayfinding|navigate|walk|way)\s+to\b"
+    r"|\b(?:guide|direct|take)\s+me\s+to\b|\blocate\b|\b(?:find|show\s+me)\s+room\s"
+)
+_DIRECTIONS_TO = re.compile(
+    r"(?:directions?(?:\s+(?:to|for))?|route\s+to|wayfinding\s+to|guide\s+me\s+to|direct\s+me\s+to|navigate\s+to|take\s+me\s+to|walk\s+to|locate"
+    r"|way\s+to|find\s+room|show\s+me\s+room|how\s+(?:do\s+i|to|can\s+i)\s+(?:get\s+to|reach|find)|where\s+(?:is|are))\s+(.+)"
+)
+_MINE = re.compile(rf"\bmy\b.*\b(?:{reading._BOOKED_THING}|schedule|timetable|rooms?)\b|\b(?:do\s+i\s+have|have\s+i\s+booked|did\s+i\s+book|am\s+i\s+teaching|i\s+booked)\b")
+_REPAIRS = re.compile(r"\b(?:repairs?|tickets?|work\s+orders?|faults?|maintenance)\b")
+_SUMMARY = re.compile(
+    r"\b(?:campus\s+(?:status|summary|overview|briefing|occupancy)|status\s+briefing|(?:daily|live|campus)\s+(?:campus\s+)?briefing|briefing|room\s+summary"
+    r"|occupancy\s+summary|executive\s+summary|what(?:'s|\s+is)\s+the\s+status)\b"
+)
+_ALL_ROOMS = re.compile(r"\b(?:list|show|which|what)\b.*\b(?:rooms?|halls?|spaces?|classrooms?|labs?)\b.*\b(?:have|has|with|in|are\s+there|more\s+than|bigger)\b|\ball\s+(?:the\s+)?rooms\b")
+_HOW_MANY_ROOMS = re.compile(r"\bhow\s+many\s+(?:rooms|spaces|halls|classrooms)\b")
+_FREE = re.compile(r"\b(?:free|available|availability|empty|vacant|unoccupied|unused|idle|unbooked)\b")
+_BUSY = re.compile(r"\b(?:in\s+use|busy|occupied|booked|taken|full|used)\b")
+_SEARCH = re.compile(
+    r"\b(?:find|search|need|looking\s+for|look\s+for|suggest|recommend|which|what|any|list|show|get|give|want|available|somewhere)\b"
+    r".*\b(?:rooms?|halls?|spaces?|classrooms?|labs?|auditoriums?|place|seats)\b|\bwhere\s+(?:can\s+(?:i|we)|(?:i|we)\s+can)\b"
+)
+_WHEN_FREE = re.compile(r"\b(?:when|until\s+when|till\s+when|how\s+long|next\s+free|free\s+next|what\s+time)\b")
+_ROOM_FACTS = re.compile(r"\b(?:how\s+many\s+(?:seats|people|students)(?!\s+(?:are|is)\s+in)|capacity|how\s+(?:big|large)|size|seats|(?:has|have|with|got)\s+(?:a\s+)?projector|tell\s+me\s+about|details?|what\s+(?:kind|type)|(?:which|what)\s+(?:building|block|floor))\b")
+_WITH_PROJECTOR = re.compile(r"\bwith\s+(?:a\s+|the\s+)?projector\b")
+_MAY_I = re.compile(r".*?\b(?:can|could|would|will|may|shall|should|do|to)\s+(?:(?:you|i|we)\s+)?(?:please\s+)?")
+_CANNOT = re.compile(r"^(?:please\s+)?(?:close|open(?!\s+(?:repairs?|tickets?|work|faults?)\b)|reopen|lock|unlock|acknowledge|resolve|delete|remove|rename|add|create|edit|change|move|send|invite|approve)\b")
+_GREETING = re.compile(r"^(?:hi|hello|hey|good\s+\w+|thanks?(?:\s+you)?|help|what\s+can\s+(?:you|i)\s+(?:do|ask|say)|how\s+does\s+this\s+work)\b[\s\w]*[.!?]*$")
+_EXTREME = re.compile(r"\b(biggest|largest|smallest)\b")
+_TIMETABLE = re.compile(r"\b(?:what|which|who|timetable|schedule|classes|class|lectures?|happening|going\s+on|programme|program|on|bookings?)\b")
+_CLAIMS_A_CHANGE = re.compile(
+    r"\b(?:i|we)(?:'ve|'ll|\s+have|\s+will)?\s+(?:\w+\s+){0,2}?(?:book|reserv|releas|cancel|creat|open|report|log|switch|turn|assign|notif|sen[dt]|schedul|updat|chang|check|mov|add|delet|clos)\w*"
+    r"|\b(?:has|have)\s+(?:now\s+|just\s+)?been\s+(?:\w+\s+)?(?:booked|reserved|released|cancelled|canceled|created|opened|reported|logged|switched|turned|assigned|notified|sent|scheduled|updated|changed|moved|added|deleted|closed)"
+    r"|\b(?:booking|reservation|ticket|request|release|cancellation)\s+(?:is\s+|was\s+)?(?:confirmed|created|made|done|complete|successful|cancelled|opened)"
+    r"|\b(?:is|are)\s+now\s+(?:booked|reserved|released|cancelled|closed|yours)\b",
+    re.IGNORECASE,
+)
+
+
+def scrub_personal_data(text: str) -> Tuple[str, int]:
+    """The text without e-mail addresses, phone numbers and card or identity numbers, and how many there were."""
+    cleaned, removed = str(text or ""), 0
+    for pattern, token in (
+        (SanitizedETLWorker.EMAIL_RE, "[REDACTED_EMAIL]"), (_CARD, "[REDACTED_CARD]"), (SanitizedETLWorker.AADHAAR_RE, "[REDACTED_AADHAAR]"),
+        (SanitizedETLWorker.PHONE_RE, "[REDACTED_PHONE]"), (_PHONE_INDIA, "[REDACTED_PHONE]"), (_PHONE_ANY, "[REDACTED_PHONE]"), (_PAN, "[REDACTED_PAN]"),
+    ):
+        cleaned, count = pattern.subn(token, cleaned)
+        removed += count
+    return cleaned.strip(), removed
+
+
+def _some(items: List[str], more: str = "more") -> str:
+    """The first few, and how many are left out."""
+    return ", ".join(items[:SHOWN]) + (f" and {len(items) - SHOWN} {more}" if len(items) > SHOWN else "")
+
+
+def _count(n: int, one: str, many: str = "") -> str:
+    return f"{n} {one if n == 1 else many or one + 's'}"
+
+
+@dataclass
+class Answer:
+    text: str
+    tool: str = "answer"
+    intent: str = "COPILOT_DELEGATED"  # what the voice screen calls it
+    args: Dict[str, Any] = field(default_factory=dict)
+    changed: bool = False
+    ui_action: Optional[Dict[str, Any]] = None
+    waiting: bool = False  # something is missing; the next message can supply it
+    may_reword: bool = False  # a summary a cloud model may put into its own words
+    more_tools: List[Dict[str, Any]] = field(default_factory=list)
+
+
+@dataclass
+class Asked:
+    """One question or instruction: who asks, and what was said. Messages after the first complete it."""
+
+    tenant_id: str
+    role: str
+    email: Optional[str]
+    org: Dict[str, Any]
+    now: datetime  # campus time
+    said: List[str]  # as typed
+    here: Optional[Dict[str, Any]] = None  # the room selected on the screen, or the one of the door tablet
+    at_door: bool = False
+    door_tablet: bool = False
+
+    def __post_init__(self) -> None:
+        self.text = reading.plain(self.said[0])
+        self.texts = [reading.plain(s) for s in self.said]
+
+
+class Rooms:
+    """Finds the rooms and buildings of one institution in a sentence."""
+
+    _SPOKEN_TYPES = (("lecture hall", "lh"), ("seminar hall", "sh"), ("wet lab", "wet"), ("server room", "srv"), ("classroom", "cr"), ("lab", "lab"))
+    _USUAL_PREFIXES = frozenset(("lh", "sh", "lab", "wet", "srv", "wh", "cr", "ap", "sr", "mr", "rm", "tr", "aud", "lib"))
+    _PLACE = re.compile(r"\b(?:hall|room|lab|laboratory|block|building|wing|auditorium|library|theatre|studio|office|canteen|gym|court|annexe?|tower)\b")
+    _NOT_A_PLACE = frozenset((
+        "early", "now", "please", "it", "this", "here", "today", "projector", "ac", "hall", "space", "lab", "room", "all", "maintenance", "repair",
+        "cleaning", "use", "class", "me", "my", "our", "them", "av", "a/v", "tech", "tech team", "maintenance team", "facilities", "staff", "team",
+        "work", "work order", "ticket", "prep", "a/v prep", "av prep", "seminar", "seminar hall", "lecture hall", "thanks", "thank you", "ok", "okay",
+        "got it", "appreciate it", "cheers", "a room", "one",
+    ))
+
+    def __init__(self, store: OmniSpaceStore, tenant_id: str) -> None:
+        self.all = [s for s in store.spaces.values() if s["tenant_id"] == tenant_id]
+        self.buildings = [b for b in store.buildings.values() if b.get("tenant_id") == tenant_id]
+        self.by_code: Dict[str, List[Dict[str, Any]]] = defaultdict(list)
+        self.by_name: Dict[str, List[Dict[str, Any]]] = defaultdict(list)
+        for s in self.all:
+            self.by_code[re.sub(r"[^a-z0-9]", "", s["code"].lower())].append(s)
+            self.by_name[" ".join(re.findall(r"[a-z0-9]+", s["name"].lower()))].append(s)
+
+    @property
+    def example(self) -> Optional[str]:
+        """A room to use in an example: an ordinary one of this institution."""
+        usual = sorted(("lab" in s["type"], s["code"]) for s in self.all if s.get("status", "ACTIVE") == "ACTIVE" and s["type"] not in HARD_EXCLUDED_SPACE_TYPES)
+        return usual[0][1] if usual else None
+
+    def such_as(self) -> str:
+        return f", for example {self.example}" if self.example else ""
+
+    def named(self, text: str, names_too: bool = True) -> List[Dict[str, Any]]:
+        """The rooms whose whole code or whole name is in the text. 'A1011' does not name A101."""
+        return [room for _, _, room in self._found(reading.spoken_codes(text), names_too)]
+
+    def _found(self, spoken: str, names_too: bool = True) -> List[Tuple[int, int, Dict[str, Any]]]:
+        words = [(m.start(), m.end(), m.group()) for m in re.finditer(r"[a-z0-9]+", spoken)]
+        found: List[Tuple[int, int, Dict[str, Any]]] = []
+        for i, (begin, _, _) in enumerate(words):
+            for j in range(i, min(i + 8, len(words))):
+                end = words[j][1]
+                if j > i and not re.fullmatch(r"[\s.-]{1,3}", spoken[words[j - 1][1]:words[j][0]]):
+                    break
+                if re.match(r"-[a-z0-9]{1,2}\b", spoken[end:]) or re.search(r"\b[a-z0-9]{1,2}-$", spoken[:begin]):
+                    continue  # part of a longer code
+                parts = [w for _, _, w in words[i:j + 1]]
+                rooms = self.by_code.get("".join(parts), []) if len(parts) <= 4 else []
+                if not rooms and names_too:
+                    rooms = self.by_name.get(" ".join(parts), [])
+                found += [(begin, end, room) for room in rooms]
+        whole = [f for f in found if not any((o[0], o[1]) != (f[0], f[1]) and o[0] <= f[0] and f[1] <= o[1] for o in found)]
+        return [f for n, f in enumerate(whole) if f[2]["space_id"] not in {o[2]["space_id"] for o in whole[:n]}]
+
+    def without(self, text: str) -> str:
+        """The text with the named rooms cut out."""
+        spoken = reading.spoken_codes(text)
+        for begin, end, _ in sorted(self._found(spoken), key=lambda f: -f[0]):
+            spoken = f"{re.sub(r'(?:in |at )?(?:the )?(?:room )?$', '', spoken[:begin])} {spoken[end:]}"
+        return spoken
+
+    def unknown(self, text: str) -> List[str]:
+        """Codes in the text that look like rooms here but are not."""
+        known = {code for code in self.by_code}
+        prefixes = {re.match(r"[a-z]*", code).group() for code in known}  # type: ignore[union-attr]
+        spoken = self.without(text)
+        return [c.replace("-", "").upper() if c.replace("-", "") in text else c.upper()
+                for c in reading.code_like(spoken) if c.partition("-")[0] in prefixes or not self.named(text)]
+
+    def by_number(self, text: str) -> Optional[Dict[str, Any]]:
+        """For directions: a room code heard badly ('village 204'), when only one room has that number and no other kind of room was said."""
+        spoken = reading.spoken_codes(text)
+        prefixes = self._USUAL_PREFIXES | {m.group(1).lower() for s in self.all for m in [re.match(r"([a-zA-Z]+)[-\s]*\d", s["code"])] if m}
+        for m in re.finditer(r"(?<![a-z0-9])([a-z]{1,4}[-\s]*)?(\d{3})\b", spoken):
+            matches = [s for s in self.all if re.search(rf"(?:^|[-\s]){m.group(2)}$", s["code"])]
+            if len(matches) != 1:
+                continue
+            letters = re.match(r"[a-z]*", matches[0]["code"].lower()).group()  # type: ignore[union-attr]
+            said = re.sub(r"[-\s]+$", "", m.group(1) or "")
+            attached = said and m.group(1) == said  # 'a401' was written as one word, so it is another code
+            if said and said != letters and (attached or said in prefixes or "-" in m.group(1) or (len(said) in (2, 3) and not re.search(r"[aeiou]", said))):
+                continue
+            before = re.sub(r"(?:\s+(?:room|number|no\.?|#))+$", "", spoken[:m.start(2)].strip()).strip()
+            if not any(before.endswith(kind) and prefix != letters for kind, prefix in self._SPOKEN_TYPES):
+                return matches[0]
+        return None
+
+    # ---- Is one single place meant? ----
+    @staticmethod
+    def destination(text: str) -> Optional[str]:
+        """The words after 'in', 'release' or 'check in to': where the change should happen."""
+        if re.search(r"\b(?:check[\s-]*in|check\s+into|checking\s+in|claim|occupy)\b", text):
+            patterns = (
+                r"(?:check[\s-]*in(?:\s+(?:to|at|for|in))?|check\s+into|checking\s+in(?:\s+(?:to|at|for))?|claim(?:\s+room)?|occupy)\s+([^\n]{1,160})",
+                r"^([a-z]{1,4}[-\s]*\d{2,4})\b",
+            )
+        elif re.search(r"\bfind\b", text):
+            patterns = (
+                r"\bprep(?:are)?\s+(?:the\s+)?([^\n]{1,160})",
+                r"\b(?:work\s+orders?|tickets?|maintenance|a/?v\s*prep|assign(?:\s+(?:a|the))?(?:\s+(?:work\s+order|ticket|maintenance|a/?v\s*prep|prep))?)\s+(?:in|for|at|to)\s+(?:the\s+)?([^\n]{1,160})",
+            )
+        else:
+            patterns = (r"\b(?:release|prep(?:are)?)\s+(?:the\s+)?([^\n]{1,160})", r"\b(?:in|for|at|to)\s+(?:the\s+)?([^\n]{1,160})")
+        for pattern in patterns:
+            m = re.search(pattern, text)
+            if m:
+                words = re.sub(r"[?.!,]+$", "", m.group(1)).strip()
+                if words and words not in ("this room", "this space", "here", "current room", "the room", "room", "me"):
+                    return words
+        return None
+
+    def other_place(self, words: Optional[str]) -> Optional[str]:
+        """What is left of these words when 'this room', politeness, teams and counts are taken away: the name of some place, or None."""
+        s = (words or "").strip().lower()
+        s = re.sub(
+            r"\b(?:(?:or|and)\s+)?(?:this\s+room|this\s+space|selected\s+room|current\s+room|the\s+room|here|there|now|today|early|please|thank\s+you(?:\s+(?:so|very)\s+much)?"
+            r"|thanks(?:\s+a\s+lot)?|ok|okay|got\s+it|appreciate\s+it|cheers)\b", " ", s)
+        s = re.sub(r"\b\d+\s*(?:attendees|people|persons?|seats?|students?|minutes?|mins?|hours?|hrs?)\b", " ", s)
+        s = re.sub(r"\b(?:(?:a/?v|av|maintenance|facilities|it|support|tech)\s+)+team\b", " ", s)
+        s = re.sub(r"\s+", " ", re.sub(r"[?.!,;:]+", " ", s)).strip()
+        for _ in range(4):
+            s = re.sub(r"\s*\b(?:or|and|in|at|for|to|of)$", "", re.sub(r"^(?:the|a|an|in|at|for|to|of|or|and)\b\s*", "", s)).strip()
+        return s if s and s not in self._NOT_A_PLACE else None
+
+    def names_a_second_place(self, text: str, room: Optional[Dict[str, Any]]) -> bool:
+        """'SH-203 or North Hall', 'this room. Or North Hall', 'LH-204 128': more than one place, or a badly heard one."""
+        spoken = reading.spoken_codes(text)
+        found = self._found(spoken)
+        for begin, end, _ in found:
+            if reading.room_numbers(re.match(r"[\s,]*(?:(?:or|and)\s+)?\d*\w*(?:\s+\w+)?", spoken[end:]).group()) or re.search(r"\b\d{2,4}[\s,]+$", spoken[:begin]):  # type: ignore[union-attr]
+                return True
+        spoken = self.destination(spoken) or spoken
+        for name in (b["name"].lower() for b in self.buildings):
+            spoken = spoken.replace(name, " ")
+        parts = re.split(r"(\s*[,;/.!?—]+\s*(?:or|and|vs\.?|versus)\b\s*|\s+\b(?:or|and|vs\.?|versus)\b\s+|\s*[,;/]\s*|\s*[.!?—]+\s+)", spoken)
+        clauses = [(parts[i - 1] if i else "", parts[i]) for i in range(0, len(parts), 2) if parts[i].strip(" .!?,;")]
+        if len(clauses) < 2 or not (room or reading.THIS_ROOM.search(spoken)):
+            return False
+        joined_by_or = any(re.search(r"\b(?:or|vs|versus)\b", joint) for joint, _ in clauses)
+        kinds = set()
+        for joint, clause in clauses:
+            if self._found(clause):
+                kinds.add("named")
+                continue
+            if reading.THIS_ROOM.search(clause):
+                kinds.add("here")
+            words = self.other_place(self.destination(clause) or clause)
+            if not words or re.search(r"\b(?:is|are|has|have|was|were|does|send|come)\b", words):
+                continue
+            if re.search(r"\b(?:or|vs|versus)\b", joint) or self._PLACE.search(words) or reading.code_like(words):
+                return True
+        return joined_by_or and kinds == {"named", "here"}
+
+    def building_named(self, text: str) -> Tuple[List[Dict[str, Any]], Optional[str]]:
+        """The buildings a sentence names, by their name or by one word only they have, or the name of one that does not exist."""
+        exact = [b for b in self.buildings if re.search(rf"\b{re.escape(b['name'].strip().lower())}\b", text)]
+        if exact:
+            return exact, None
+        small_words = {"in", "at", "is", "to", "on", "of", "my", "by", "or"}
+        for m in re.finditer(r"\b(?=((?:block|building|wing|tower)\s+[a-z0-9]{1,2}|[a-z0-9]{1,2}\s+(?:block|building|wing|tower))\b)\w+", text):
+            words = m.group(1).split()  # 'block c', 'c block'
+            if not small_words & set(words) and words[0] != "a":
+                named = [b for b in self.buildings if set(words) <= set(re.findall(r"[a-z0-9]+", b["name"].lower()))]
+                return named, None if named else m.group(1)
+        general = {"block", "building", "campus", "academic", "wing", "main", "center", "centre", "tower", "annex", "hall", "department", "college", "university"}
+        found = [
+            b for b in self.buildings
+            if any(len(w) >= 4 and w not in general and re.search(rf"\b{w}\b", text) for w in re.findall(r"[a-z0-9]+", b["name"].lower()))
+        ]
+        m = None if found else re.search(r"\b(?:in|at|inside|of)\s+(?:the\s+)?((?:[a-z0-9]+\s+){0,2}(?:block|building|wing|tower|annexe?))\b", text)
+        return found, m.group(1) if m else None
+
+
+class AICopilotAgent:
+    """
+    Answers one sentence. How open questions are answered is the institution's choice (ai_copilot_mode):
+    - LOCAL_BUILT_IN: only the code below
+    - GEMINI_FREE_API: open questions also go to Gemini, if GEMINI_API_KEY is set and the institution is not on-premise
+    - COPILOT_DISABLED: no chat at all
+    """
+
+    def __init__(
+        self,
+        store: OmniSpaceStore,
+        rbac: RBACEnforcer,
+        scheduler: PriorityPreemptionScheduler,
+        telemetry: TelemetryAndGhostRoomEngine,
+        assets_wo: AssetAndWorkOrderEngine,
+        hoarding: SpaceHoardingBroker,
+        right_sizing: PredictiveRightSizingEngine,
+        bms: SafeguardedBMSController,
+    ) -> None:
+        self.store = store
+        self.rbac = rbac
+        self.scheduler = scheduler
+        self.telemetry = telemetry
+        self.assets_wo = assets_wo
+        self.hoarding = hoarding
+        self.right_sizing = right_sizing
+        self.bms = bms
+
+    def chat(self, tenant_id: str, role: str, prompt: str, **who_and_where: Any) -> Dict[str, Any]:
+        """A typed question. The institution can switch this off; see reply() for the rest."""
+        if self.store._assert_tenant(tenant_id).get("ai_copilot_mode") == "COPILOT_DISABLED":
+            raise CopilotDisabledError("The assistant is switched off for this institution. Everything else works as usual.")
+        return self.reply(tenant_id, role, prompt, **who_and_where)
+
+    def reply(
+        self,
+        tenant_id: str,
+        role: str,
+        prompt: str,
+        email: Optional[str] = None,
+        space_id: Optional[str] = None,
+        at_door: bool = False,
+        only_read: bool = False,
+        door_tablet: bool = False,
+        on_screen: Callable[[str], bool] = lambda _path: True,
+    ) -> Dict[str, Any]:
+        """
+        `space_id` is the room selected on the screen ("this room"), or with `at_door` the room of the door
+        tablet, which is meant when no room is named. `door_tablet`: anybody passing by is asking, so only
+        that room and the way to others. `on_screen` tells whether this person could make a change at the
+        given address of the app.
+        """
+        if len(prompt) > MAX_DESCRIPTION:
+            raise ValueError(f"Please use at most {MAX_DESCRIPTION} characters.")
+        org = self.store._assert_tenant(tenant_id)
+        mode = org.get("ai_copilot_mode", "LOCAL_BUILT_IN")
+        prompt, _ = scrub_personal_data(prompt)
+        here = self.store.spaces.get(space_id or "")
+        person = hashlib.sha256(f"{tenant_id}:{email}".encode()).hexdigest()[:16] if email else None
+        asked = Asked(
+            tenant_id, role, email, org, utc_now().astimezone(campus_timezone(org)), [prompt],
+            here if here and here["tenant_id"] == tenant_id else None, at_door, door_tablet,
+        )
+        allowed = "ALLOWED"
+        try:
+            answer = self._answer(asked, self._unfinished(tenant_id, person), only_read, on_screen)
+        except PermissionDeniedError as exc:
+            answer, allowed = Answer(str(exc), "access_check", "RBAC_DENIED"), "DENIED"
+        except (ValueError, ConflictError) as exc:  # the same plain sentence the screen would show
+            answer = Answer(str(exc))
+
+        traces = [{"tool": answer.tool, "args": answer.args, "rbac_status": allowed}, *answer.more_tools]
+        provider, model = "local_built_in", "deterministic_rbac_v1"
+        key = "" if door_tablet else self._cloud_key(org)
+        if key and (answer.tool == "help" or answer.may_reword):
+            reply, model_used, error = self._call_gemini_free(
+                key, tenant_id, role, prompt, tool_summary=answer.text if answer.may_reword else None)
+            new_numbers = set(re.findall(r"\d+", reply or "")) - set(re.findall(r"\d+", answer.text)) if answer.may_reword else set()
+            if reply and not _CLAIMS_A_CHANGE.search(reply) and not new_numbers:
+                answer.text, provider, model = reply, "gemini", model_used
+                traces.append({
+                    "tool": "gemini_synthesis" if answer.may_reword else "gemini_free_api",
+                    "args": {"model": model_used, "zero_pii": True}, "rbac_status": "ALLOWED",
+                })
+            elif not answer.may_reword:
+                answer.text = f"The cloud assistant is temporarily unavailable. {answer.text}"
+                traces.append({"tool": "gemini_free_api", "args": {"model": model_used, "error": error or "answer not usable"}, "rbac_status": "FALLBACK"})
+
+        record = {
+            "timestamp": iso_now(),
+            "tenant_id": tenant_id,
+            "role": role,
+            "person": person,  # not who, only whether it is the same one as before
+            "ai_copilot_mode": mode,
+            "llm_provider": provider,
+            "llm_model": model,
+            "prompt": prompt,
+            "tool_traces": traces,
+            "response": answer.text,
+            "waiting": asked.said if answer.waiting else None,
+        }
+        self.store.copilot_audit.insert(0, record)
+        return {
+            **record, "intent": answer.intent, "changed": answer.changed, "ui_action": answer.ui_action,
+            "needs_answer": answer.waiting, "refused": allowed == "DENIED",
+        }
+
+    def _unfinished(self, tenant_id: str, person: Optional[str]) -> Optional[List[str]]:
+        """What this person said last, if the assistant answered with a question a few minutes ago."""
+        if person is None:
+            return None
+        last = next((r for r in self.store.copilot_audit if r["tenant_id"] == tenant_id and r.get("person") == person), None)
+        fresh = last and utc_now() - parse_iso(last["timestamp"]) < REMEMBERED
+        return last.get("waiting") if last and fresh else None
+
+    # ------------------------------------------------------------------
+    # What to do with a sentence
+    # ------------------------------------------------------------------
+    def _answer(self, a: Asked, unfinished: Optional[List[str]], only_read: bool, on_screen: Callable[[str], bool]) -> Answer:
+        rooms = Rooms(self.store, a.tenant_id)
+        change = reading.asked_change(a.text)
+        question = reading.is_question(a.text)
+        if reading.ONLY_STOP.match(a.text) or (
+            not question and reading.is_refused(a.text) and (reading.asks_for_change(a.text) or re.search(r"\b(?:open|show|go|directions?|navigate)\b", a.text))
+        ):
+            return Answer(NOTHING_CHANGED, "nothing_changed", "CANCELLED_ACTION")
+        if unfinished and not change and not question and self._adds_something(a, rooms):
+            a.said = [*unfinished, *a.said]
+            a.__post_init__()
+            change = reading.asked_change(a.text)
+        if a.door_tablet and not self._is_for_this_door(a, rooms, None if question else change):
+            return Answer("At this door you can check in, release this room, report a fault, ask what is on here or ask the way to another room.")
+        if not change or question:
+            return self._answer_question(a, rooms, change)
+        if len(reading.kinds_of_change(a.text)) > 1 and change in ("release", "check_in", "ticket", "energy", "ghost_scan"):
+            return Answer("These are two things in one sentence, so nothing was changed. Please say one at a time.", "nothing_changed", "READ_ONLY_GUARD")
+        if reading.SECOND_THOUGHT.search(a.text) and change != "fault":
+            return Answer("Nothing was changed. Please say it again in one sentence.", "nothing_changed", "CANCELLED_ACTION")
+        if reading.is_conditional(a.text, change):
+            return Answer("I cannot wait for something to happen, so nothing was changed. Tell me when it should be done.", "nothing_changed", "READ_ONLY_GUARD")
+        if only_read:
+            return Answer("Please finish your sentence. Nothing was changed.", "nothing_changed", "READ_ONLY_GUARD")
+        if not on_screen(SCREEN_PATHS.get(change, "")) and change != "move_booking":
+            raise PermissionDeniedError("Only this institution's own people can do that.")
+        return getattr(self, f"_do_{change}")(a, rooms)
+
+    @staticmethod
+    def _is_for_this_door(a: Asked, rooms: Rooms, change: Optional[str]) -> bool:
+        """What the tablet's own buttons do, what is on in its room, and the way to other rooms."""
+        named = rooms.named(a.text) or ([a.here] if a.here else [])
+        if not change and DIRECTIONS.search(a.text):
+            return True
+        if a.here is None or [r["space_id"] for r in named] != [a.here["space_id"]] or rooms.unknown(a.text):
+            return False
+        if change:
+            return change in ("check_in", "release", "fault")
+        about_others = _MINE.search(a.text) or _SUMMARY.search(a.text) or _REPAIRS.search(a.text) or re.search(r"\b(?:rooms|campus)\b", a.text)
+        return not about_others and bool(reading.THIS_ROOM.search(a.text) or any(p.search(a.text) for p in (_FREE, _BUSY, _TIMETABLE, _WHEN_FREE, _ROOM_FACTS)))
+
+    def _adds_something(self, a: Asked, rooms: Rooms) -> bool:
+        """Only a room, a time or a number of people: the missing part of what was said before."""
+        when, rest = reading.read_time(a.text, a.now)
+        people, rest = reading.read_people(rest)
+        named = rooms.named(rest)
+        words = re.sub(
+            r"\b(?:in|at|on|for|the|room|one|please|it|its|it's|is|use|take|and|then|to|from|i|mean|yes|ok|okay|booking)\b|[^a-z0-9]+", " ", rooms.without(rest))
+        return bool(when or people or named or rooms.unknown(rest)) and not re.sub("|".join(c.lower() for c in rooms.unknown(rest)) or "$^", "", words).strip()
+
+    def _need(self, a: Asked, permission: str, refusal: str) -> None:
+        if not ROLE_PERMISSIONS.get(a.role, {}).get(permission):
+            raise PermissionDeniedError(refusal)
+
+    # ---- Reading the parts of an instruction, newest message first ----
+    def _when(self, a: Asked) -> Optional[When]:
+        day = None
+        for text in a.texts:
+            when, _ = reading.read_time(text, a.now, day)
+            if when and (when.whole_day or when.start.date() != a.now.date()):
+                day = when.start.date()
+        for text in reversed(a.texts):
+            when, _ = reading.read_time(text, a.now, day)
+            if when and not when.whole_day:
+                return when
+        return reading.read_time(a.texts[-1], a.now, day)[0]
+
+    def _people(self, a: Asked) -> Optional[int]:
+        return next((n for t in reversed(a.texts) for n in [reading.read_people(reading.read_time(t, a.now)[1])[0]] if n), None)
+
+    def _room(self, a: Asked, rooms: Rooms, example: str) -> Tuple[Optional[Dict[str, Any]], Optional[Answer]]:
+        """
+        The one room this instruction is about, or the question to ask. A room counts only when its whole
+        code or name was said, or "this room" was. With several places nothing is guessed.
+        """
+        texts = [reading.read_time(reading.spoken_codes(t), a.now)[1] for t in a.texts]
+        text = next((t for t in reversed(texts) if rooms.named(t) or rooms.unknown(t)), texts[0])
+        named, unknown = rooms.named(text), rooms.unknown(text)
+        if len(named) > 1:
+            codes = " or ".join(r["code"] for r in named[:SHOWN])
+            return None, Answer(f"I can only do this for one room at a time. Please repeat it with one: {codes}. Which room?", "ask_which_room", waiting=True)
+        if named and not unknown and not rooms.names_a_second_place(text, named[0]):
+            return named[0], None
+        if named:
+            return None, Answer("I heard more than one place. Please repeat it with one room code.", "ask_which_room", waiting=True)
+        other = f"'{unknown[0]}'" if unknown else rooms.other_place(rooms.destination(text))
+        if unknown or other:
+            return None, Answer(f"I couldn't match {other} to a room here. Please say one room code{rooms.such_as()}.", "ask_which_room", waiting=True)
+        if a.here and (a.at_door or reading.THIS_ROOM.search(text)) and not reading.room_numbers(reading.spoken_codes(text)) and not rooms.names_a_second_place(text, None):
+            return a.here, None
+        such = f" Say for example '{example.format(rooms.example)}'." if rooms.example else ""
+        return None, Answer(f"Which room?{such}", "ask_which_room", waiting=True)
+
+    def _only_now(self, a: Asked, what: str) -> Optional[Answer]:
+        when = self._when(a)
+        if when is None or when.now or (when.start - a.now).total_seconds() < 60:
+            return None
+        return Answer(f"I can {what} a room only now, not for another time. Nothing was changed.", "nothing_changed", "READ_ONLY_GUARD")
+
+    # ------------------------------------------------------------------
+    # Changes. Each one uses the function behind the button on the screen
+    # ------------------------------------------------------------------
+    def _do_release(self, a: Asked, rooms: Rooms) -> Answer:
+        self._need(a, "early_release", "Your account cannot release rooms; ask the teacher or the facility team.")
+        room, ask = self._room(a, rooms, "Release {}")
+        if ask or not room:
+            return ask or Answer(NOTHING_CHANGED)
+        later = self._only_now(a, "release")
+        if later:
+            later.text += " To give up a booking, say 'Cancel my booking' with the room and the day."
+            return later
+        state = self.store.room_states(a.tenant_id)[room["space_id"]]
+        if not state["now"] and not state["is_occupied"]:
+            return Answer(f"{room['code']} is not in use now, so there is nothing to release.", "nothing_changed")
+        self.telemetry.qr_action(a.tenant_id, a.role, room["space_id"], "EARLY_RELEASE", reason_code="FINISHED_EARLY")
+        ended = f" {state['now']['title']} has ended early." if state["now"] else ""
+        return Answer(f"Released {room['code']}.{ended}", "early_release_room", args={"room": room["code"]}, changed=True)
+
+    def _do_check_in(self, a: Asked, rooms: Rooms) -> Answer:
+        room, ask = self._room(a, rooms, "Check in to {}")
+        later = None if ask else self._only_now(a, "check in to")
+        answer = ask or later
+        if room and not answer:
+            self.telemetry.qr_action(a.tenant_id, a.role, room["space_id"], "CHECK_IN")
+            answer = Answer(f"Checked in to {room['code']}. It now shows as in use.", "check_in", args={"room": room["code"]}, changed=True)
+        assert answer is not None
+        answer.intent = "ROOM_CHECK_IN"
+        return answer
+
+    def _do_fault(self, a: Asked, rooms: Rooms) -> Answer:
+        room, ask = self._room(a, rooms, "Report a broken projector in {}")
+        if ask or not room:
+            return ask or Answer(NOTHING_CHANGED)
+        words = " ".join(a.said)
+        danger = bool(reading.DANGER.search(reading.plain(words)))
+        ticket = self.assets_wo.create_work_order(
+            a.tenant_id, a.role, room["space_id"], words, source="MEMBER_REPORT",
+            priority="HIGH" if danger or reading.URGENT.search(reading.plain(words)) else "MEDIUM", closes_room=False,
+        )
+        text = f"Reported for {room['code']}: ticket {ticket['ticket_id']}, to be repaired by {self._clock(a, ticket['sla_due_at'])}."
+        if danger:
+            text = f"If anyone is in danger, call the emergency number now. {text}"
+        if re.search(r"\breleas\w*\b", a.text):
+            text += f" The room was not released. To do that too, say 'Release {room['code']}'."
+        else:
+            text += " The room stays as it is."
+        return Answer(text, "create_work_order", args={"room": room["code"], "ticket_id": ticket["ticket_id"]}, changed=True)
+
+    def _do_ticket(self, a: Asked, rooms: Rooms) -> Answer:
+        self._need(a, "manage_work_orders", "Your account cannot give work to the facility team; you can report a fault instead.")
+        room, ask = self._room(a, rooms, "Prepare {} for a seminar")
+        if ask or not room:
+            return ask or Answer(NOTHING_CHANGED)
+        return self._open_ticket(a, room)
+
+    def _open_ticket(self, a: Asked, room: Dict[str, Any]) -> Answer:
+        ticket = self.assets_wo.create_work_order(a.tenant_id, a.role, room["space_id"], " ".join(a.said), source="AI_COPILOT", closes_room=False)
+        team = ticket["assigned_role"].replace("_", " ").lower().replace("av ", "A/V ").replace("hvac", "HVAC")
+        return Answer(
+            f"Opened ticket {ticket['ticket_id']} for {room['code']}, for {team}, due {self._clock(a, ticket['sla_due_at'])}.",
+            "create_work_order", args={"room": room["code"], "ticket_id": ticket["ticket_id"]}, changed=True,
+        )
+
+    def _do_prepare(self, a: Asked, rooms: Rooms) -> Answer:
+        """'Find a seminar hall for 80 people and assign A/V prep': look for rooms, then a ticket for the named one or the best one found."""
+        found, best = self._search(a, rooms)
+        try:
+            self._need(a, "manage_work_orders", "Your account cannot give work to the facility team, so no ticket was opened.")
+            if rooms.named(a.text) or rooms.unknown(a.text) or rooms.other_place(rooms.destination(a.text)):
+                room, ask = self._room(a, rooms, "Prepare {} for a seminar")
+                if ask or not room:
+                    return ask or found
+                best = room
+        except PermissionDeniedError as exc:
+            found.text += f" {exc}"
+            found.more_tools.append({"tool": "create_work_order", "rbac_status": "DENIED", "reason": str(exc)})
+            return found
+        if best:
+            done = self._open_ticket(a, best)
+            found.text += f" {done.text}"
+            found.changed = True
+            found.more_tools.append({"tool": done.tool, "args": done.args, "rbac_status": "ALLOWED"})
+        return found
+
+    def _do_energy(self, a: Asked, rooms: Rooms) -> Answer:
+        self._need(a, "manage_bms", "Your account cannot switch equipment; ask the facility team.")
+        room, ask = self._room(a, rooms, "Turn off the AC in {}")
+        if ask or not room:
+            return ask or Answer(NOTHING_CHANGED)
+        if re.search(r"\bon\b|\bup\b|\braise\b", re.sub(r"\bon\s+(?:the\s+)?(?:floor|\w+day)\b", "", a.text)) and not re.search(r"\b(?:off|down)\b", a.text):
+            return Answer("I can only lower cooling and lights in an empty room, not switch them on. Nothing was switched.", "nothing_changed")
+        if re.search(r"\bprojectors?\b", a.text) and not re.search(rf"\b(?!projector){reading.EQUIPMENT}\b", a.text):
+            return Answer("I can only lower cooling and lights, not switch a projector. Nothing was switched.", "nothing_changed")
+        later = self._only_now(a, "switch equipment in")
+        if later:
+            return later
+        try:
+            done = self.bms.throttle_space(a.tenant_id, a.role, room["space_id"])
+        except (BMSExclusionViolationError, BMSOccupancyGuardError, BMSValidationRequiredError) as exc:
+            return Answer(f"{exc} Nothing was switched.", "bms_throttle", args={"room": room["code"]})
+        return Answer(done["message"], "bms_throttle", args={"room": room["code"]}, changed=done["status"] == "THROTTLED")
+
+    def _do_ghost_scan(self, a: Asked, rooms: Rooms) -> Answer:
+        if not ROLE_PERMISSIONS.get(a.role, {}).get("run_analytics"):
+            return self._unattended(a)
+        found = self.telemetry.run_ghost_room_evaluation(a.tenant_id)["evaluated_ghosts"]
+        text = f"{_count(len(found), 'booked room looks', 'booked rooms look')} empty: {_some([g['room'] for g in found])}." if found else "No booked room looks empty right now."
+        return Answer(text, "run_ghost_room_evaluation", "GHOST_ROOM_CHECK", {"findings": len(found)}, changed=True)
+
+    def _unattended(self, a: Asked) -> Answer:
+        states = self.store.room_states(a.tenant_id)
+        codes = sorted(self.store.spaces[i]["code"] for i, s in states.items() if s["live_state"] == "GHOST_CANDIDATE")
+        text = f"{_count(len(codes), 'booked room looks', 'booked rooms look')} empty: {_some(codes)}." if codes else "No booked room looks empty right now."
+        return Answer(text, "read_ghost_candidates", "GHOST_ROOM_CHECK", {"count": len(codes)})
+
+    def _do_hoarding(self, a: Asked, rooms: Rooms) -> Answer:
+        self._need(a, "run_analytics", "Your account cannot run this analysis; ask the facility team or an admin.")
+        found = self.hoarding.analyze_and_release(a.tenant_id)["blocks_released_to_overflow_pool"]
+        text = (
+            f"{_count(found, 'weekly hour')} with classes where the room is mostly empty; they are now in the shared pool." if found
+            else "No room is regularly empty during its classes, as far as sensors and check-ins show."
+        )
+        return Answer(text, "run_space_hoarding_broker", args={"blocks_found": found}, changed=True, may_reword=True)
+
+    # ---- Bookings ----
+    def _do_book(self, a: Asked, rooms: Rooms) -> Answer:
+        self._need(a, "schedule_events", "Your account cannot book rooms; a teacher or an admin can do it for you.")
+        if re.search(r"\b(?:every|each|weekly|daily)\b", a.text):
+            return Answer("I can book one day at a time, so nothing was booked. Weekly classes come in with the timetable import.", "nothing_changed")
+        when = self._when(a)
+        people = self._people(a)
+        room, no_room = self._booked_room(a, rooms)
+        if when is None or when.whole_day:
+            day = f" on {when.start:%A}, {when.start.day} {when.start:%B}" if when else ""
+            which = "" if room else " And which room?"
+            return Answer(f"From when to when{day}? For example 'tomorrow 3 to 4 pm'.{which}", "ask_when", waiting=True)
+        notes = list(when.notes)
+        end = when.end
+        if end is None:
+            end = when.start + timedelta(hours=1)
+            notes.append("You gave no end, so it is for one hour.")
+        if room is None:
+            free = self.scheduler.free_rooms(a.tenant_id, when.start.isoformat(), end.isoformat(), people or 1)
+            offer = f" Free {campus_when(when.start, end, a.org)}: {_some([self._seats(r) for r in free])}." if free else " No room is free then."
+            return Answer((no_room or "Which room?") + offer, "ask_which_room", waiting=True)
+        title = self._title(a, rooms)
+        if not title:
+            notes.append("It is called 'Booking', because you gave no name.")
+        if not people:
+            notes.append(f"You did not say for how many people, so I counted a full room of {room['capacity']}.")
+        try:
+            self.scheduler.book_with_preemption(
+                a.tenant_id, a.role, title or "Booking", people or room["capacity"], 50, preferred_space_id=room["space_id"],
+                require_projector=any(_WITH_PROJECTOR.search(t) for t in a.texts),
+                start_time=when.start.isoformat(), end_time=end.isoformat(), title=title, created_by=a.email, move_others=False,
+            )
+        except ValueError as exc:  # taken, closed, too small, already over: another room or time can follow
+            return Answer(str(exc), "book_space", args={"room": room["code"]}, waiting=True)
+        text = f"Booked {room['code']}{f' for {title}' if title else ''}, {campus_when(when.start, end, a.org)}."
+        return Answer(" ".join([text, *notes]), "book_space", args={"room": room["code"]}, changed=True)
+
+    def _booked_room(self, a: Asked, rooms: Rooms) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
+        """The room to book, or why there is none yet. 'CS301' in "book A101 for CS301" is a class, not a room."""
+        for text in reversed(a.texts):
+            rest = reading.read_people(reading.read_time(text, a.now)[1])[1]
+            named = rooms.named(rest)
+            if len(named) == 1 and not re.search(rf"\b(?:or|and)\s+(?:the\s+)?(?:\w+\s+)?{rooms._PLACE.pattern}", rooms.without(rest)):
+                return named[0], None
+            if named:
+                return None, f"One room at a time, please. Which one: {' or '.join(r['code'] for r in named)}?"
+            place = re.split(r"\bfor\b(?!\s+[a-z]{1,5}[-\s]?\d)", rest)[0]
+            unknown = [c for c in rooms.unknown(place)] or [c for c in rooms.unknown(rest) if len(a.texts) > 1 and text == a.texts[-1]]
+            if unknown and not re.search(r"\broom\s+for\b", rest):
+                return None, f"There is no room {unknown[0]} here. Which room?"
+        if a.here and (a.at_door or reading.THIS_ROOM.search(a.text)):
+            return a.here, None
+        return None, None
+
+    def _title(self, a: Asked, rooms: Rooms) -> str:
+        """What the booking is for, spelled as it was typed."""
+        for said, text in zip(a.said, a.texts, strict=True):
+            rest = re.sub(rf"\(\s*\)|{_WITH_PROJECTOR.pattern}", " ", reading.read_people(reading.read_time(text, a.now)[1])[1])
+            for building in rooms.buildings:
+                rest = re.sub(rf"\b(?:in|at)\s+(?:the\s+)?{re.escape(building['name'].strip().lower())}\b", " ", rest)
+            quoted = re.search(r"[\"“]([^\"“”]{2,120})[\"”]", said)
+            if quoted:
+                return quoted.group(1).strip()
+            m = re.search(r"\b(?:called|titled|named)\s+(.+)$", rest)
+            rest = re.sub(r"\s+", " ", rooms.without(rest)).strip()
+            m = m or re.search(r"\bfor\s+(?!(?:me|us|now|it|for)\b)(?:a\s+|an\s+|the\s+|my\s+|our\s+)?(.+)$", rest)
+            m = m or re.match(r"(?:.*?\b)?(?:book|reserve|schedule|plan|arrange|set\s+up)\s+(?:a\s+|an\s+|the\s+|my\s+|our\s+)?(.+?)(?:\s+(?:in|at|on|from|for)\b.*)?$", rest)
+            words = re.sub(r"(?:\s+|^)(?:with|in|at|on|from|to|for|and|please|room|the|a)$", "", re.sub(r"[\s,.!:;-]+$", "", m.group(1))) if m else ""
+            words = re.sub(r"(?:\s+|^)(?:with|in|at|on|from|to|for|and|please|room|the|a)$", "", words).strip(" ,.'\"")
+            if not words or re.fullmatch(r"(?:me\s+)?(?:an?\s+|the\s+)?(?:\w+\s+)?(?:me|rooms?|halls?|space|it|this|that|slot|place|one|something|booking|reservation|in|at|from|on)", words):
+                continue
+            original = re.search(re.escape(words).replace(r"\ ", r"\s+"), said, re.IGNORECASE)
+            return (original.group(0) if original else words)[:120]
+        return ""
+
+    def _do_move_booking(self, a: Asked, rooms: Rooms) -> Answer:
+        return Answer("I cannot move a booking. Cancel it first, then book the new time or room. Nothing was changed.", "nothing_changed")
+
+    def _do_cancel_booking(self, a: Asked, rooms: Rooms) -> Answer:
+        when = self._when(a)
+        room = None
+        for text in reversed(a.texts):
+            rest = reading.read_time(text, a.now)[1]
+            if rooms.named(rest):
+                if len(rooms.named(rest)) > 1:
+                    return Answer("One booking at a time, please. In which room is it?", "ask_which_booking", waiting=True)
+                room = rooms.named(rest)[0]
+                break
+            if rooms.unknown(rest):
+                return Answer(f"There is no room {rooms.unknown(rest)[0]} here. In which room is the booking?", "ask_which_booking", waiting=True)
+        if room is None and a.here and reading.THIS_ROOM.search(a.text):
+            room = a.here
+        now = utc_now()
+        start, end = (when.start, when.end or when.start + timedelta(minutes=1)) if when else (now, now + timedelta(days=100))
+        found = [
+            ev for ev in self.store.classes_between(a.tenant_id, max(start, now), end)
+            if ev["status"] == "ACTIVE" and (room is None or ev["space_id"] == room["space_id"])
+        ] if end > now else []
+        titled = [ev for ev in found if class_title(ev).lower() in a.text]  # "cancel the guest lecture"
+        rest = " ".join(rooms.without(reading.read_time(t, a.now)[1]) for t in a.texts)
+        other_words = re.sub(rf"\b(?:please|cancel|delete|remove|drop|call|off|all|my|our|the|a|an|one|that|this|of|in|at|on|for|from|to|i|want|room|{reading._BOOKED_THING})\b|[^a-z0-9]+", " ", rest).split()
+        found = titled or found
+        mine = [ev for ev in found if a.email and ev.get("created_by") == a.email]
+        only_mine = re.search(r"\b(?:my|our)\b", a.text) or not ROLE_PERMISSIONS.get(a.role, {}).get("manage_hierarchy")
+        where = f" in {room['code']}" if room else ""
+        if only_mine or mine:
+            if not mine:
+                hint = f" {class_title(found[0])} is on then, but you did not book it." if len(found) == 1 and room and when else ""
+                return Answer(f"I found no booking of yours{where}{' then' if when else ''}.{hint} Nothing was changed.", "cancel_booking", waiting=True)
+            found = mine
+        if not found:
+            return Answer(f"I found no booking{where}{' then' if when else ''}. Nothing was changed.", "cancel_booking", waiting=True)
+        if len(found) > 1 or not (room or when or titled) or (other_words and not titled):  # "cancel chemistry", and only physics is booked
+            return Answer(f"Which booking? {self._list(a, found)}. Say the room and the time.", "ask_which_booking", waiting=True)
+        ev = found[0]
+        self.scheduler.cancel(a.tenant_id, a.role, ev["event_id"], a.email)
+        code = self.store.spaces[ev["space_id"]]["code"]
+        return Answer(
+            f"Cancelled: {class_title(ev)} in {code}, {campus_when(ev['start_time'], ev['end_time'], a.org)}.",
+            "cancel_booking", args={"room": code}, changed=True,
+        )
+
+    # ------------------------------------------------------------------
+    # Questions. Nothing below changes anything
+    # ------------------------------------------------------------------
+    def _answer_question(self, a: Asked, rooms: Rooms, change: Optional[str]) -> Answer:
+        text = a.text
+        when, rest = reading.read_time(text, a.now)
+        named = rooms.named(rest)
+        polite = _MAY_I.match(text)
+        wanted = reading.asked_change(text[polite.end():]) if polite else None
+        if wanted or change not in (None, "fault", "ghost_scan"):
+            return self._how_to_say_it(a, rooms, wanted or change or "", named, when)
+        if _CANNOT.match(text):
+            return Answer("I cannot do that from here, so nothing was changed. Please use the screen for it.", "nothing_changed")
+        if DIRECTIONS.search(text) and not (_MINE.search(text) or _FREE.search(text) and not named):
+            return self._directions(a, rooms, text)
+        if _MINE.search(text):
+            return self._my_bookings(a, when)
+        if re.search(r"\b(?:ghost|no[\s-]?shows?)\b", text):
+            return self._unattended(a)
+        if named or (a.here and (a.door_tablet or reading.THIS_ROOM.search(text))):
+            chosen = named or [a.here]
+            if len(chosen) > 3:
+                return Answer("Please ask about three rooms at most.")
+            answers = [self._about_room(a, room, text, when) for room in chosen if room]
+            return Answer(" ".join(answers), "room_status", args={"rooms": [r["code"] for r in chosen if r]})
+        if _SUMMARY.search(text):
+            return self._briefing(a, rooms)
+        if re.search(r"\bright[\s-]?siz\w*|\bpredictive\b|\boptimi[sz]e", text):
+            return self._right_sizing(a)
+        if re.search(r"\b(?:bms|hvac|energy|kwh|electricity\s+use)\b", text):
+            return self._energy(a)
+        if _REPAIRS.search(text) and not _FREE.search(text):
+            return self._open_repairs(a)
+        unknown = rooms.unknown(reading.read_people(rest)[1])
+        if unknown and (_FREE.search(text) or _BUSY.search(text) or _TIMETABLE.search(text) or _ROOM_FACTS.search(text)):
+            return Answer(f"There is no room {unknown[0]} here{'. The codes look like ' + rooms.example if rooms.example else ''}.")
+        if re.search(r"\b(?:in\s+use|busy|occupied|taken|booked)\b", text) and re.search(r"\b(?:rooms?|halls?|spaces?|how\s+many|what|which)\b", text) and not _FREE.search(text):
+            return self._in_use(a, rooms, when)
+        if _HOW_MANY_ROOMS.search(text) and not _FREE.search(text):
+            return self._briefing(a, rooms)
+        extreme = _EXTREME.search(text)
+        if extreme and not _FREE.search(text):
+            by_size = sorted(rooms.all, key=lambda r: r["capacity"], reverse=extreme.group(1) != "smallest")
+            return Answer(f"The {extreme.group(1)} rooms are: {', '.join(self._seats(r) for r in by_size[:3])}.")
+        if not _FREE.search(text) and not when and _ALL_ROOMS.search(text):
+            return self._search(a, rooms, only_free=False)[0]
+        if _FREE.search(text) or _SEARCH.search(text) or (self._people(a) and re.search(r"\b(?:rooms?|halls?|spaces?|classrooms?)\b", text)):
+            return self._search(a, rooms)[0]
+        if _TIMETABLE.search(text) and when:
+            return self._what_is_on(a, rooms, when)
+        return self._help(a, rooms)
+
+    def _clock(self, a: Asked, moment: Any) -> str:
+        """A moment in campus time, with the day unless it is today."""
+        at = parse_iso(moment).astimezone(a.now.tzinfo)
+        return f"{at:%H:%M}" if at.date() == a.now.date() else f"{at:%a} {at.day} {at:%b}, {at:%H:%M}"
+
+    @staticmethod
+    def _seats(room: Dict[str, Any]) -> str:
+        return f"{room['code']} ({room['capacity']} seats)"
+
+    def _list(self, a: Asked, classes: List[Dict[str, Any]]) -> str:
+        return "; ".join(
+            f"{class_title(ev)} in {self.store.spaces[ev['space_id']]['code']}, {campus_when(ev['start_time'], ev['end_time'], a.org)}" for ev in classes[:SHOWN]
+        ) + (f"; and {len(classes) - SHOWN} more" if len(classes) > SHOWN else "")
+
+    def _how_to_say_it(self, a: Asked, rooms: Rooms, wanted: str, named: List[Dict[str, Any]], when: Optional[When]) -> Answer:
+        """'Can you release A101?' and 'How do I book a room?' are questions, so nothing is done; say how to ask for it."""
+        code = named[0]["code"] if named else rooms.example
+        text = "I have not changed anything."
+        if wanted == "book" and named and when and not when.whole_day:
+            text += " " + self._about_room(a, named[0], a.text, when)
+        examples = {
+            "book": "Book {} tomorrow 3 to 4 pm", "release": "Release {}", "check_in": "Check in to {}", "cancel_booking": "Cancel my booking in {} tomorrow",
+            "energy": "Turn off the AC in {}", "ticket": "Prepare {} for a seminar",
+        }.get(wanted, "Report a broken projector in {}")
+        polite = _MAY_I.match(a.text)
+        if named and polite and len(a.said[0]) == len(a.text):  # their own words, as an instruction
+            example = a.said[0][polite.end():].rstrip(" ?.!")
+            text += f" To do it, say '{example[:1].upper()}{example[1:]}'."
+        elif code:
+            text += f" To do it, say it directly, for example '{examples.format(code)}'."
+        return Answer(text, "question_guard", "READ_ONLY_GUARD")
+
+    def _directions(self, a: Asked, rooms: Rooms, text: str) -> Answer:
+        named = rooms.named(text)
+        room = named[0] if len(named) == 1 else None if named or rooms.unknown(text) and not rooms.by_number(text) else rooms.by_number(text)
+        m = _DIRECTIONS_TO.search(text)
+        wanted = re.sub(r"[?.!,]+$", "", m.group(1)).strip() if m else ""
+        if wanted in ("this room", "this space", "here", "current room", "the room", "room", "me"):
+            wanted = ""
+        if room is None and not wanted and a.here and (a.at_door or reading.THIS_ROOM.search(text)):
+            room = a.here
+        if room:
+            way = self.store.get_space_navigation(a.tenant_id, room["space_id"])["step_by_step"]
+            return Answer(
+                f"Directions to {room['code']} ({room['name']}): {way}", "space_wayfinding", "WAYFINDING", {"room": room["code"]},
+                ui_action={"type": "open_nav", "space_id": room["space_id"], "room_code": room["code"]},
+            )
+        buildings, _ = rooms.building_named(wanted)
+        if len(buildings) == 1:
+            details = self.store.building_details(buildings[0])
+            words = [f"{buildings[0]['name']}: {details['address'] or 'no address has been entered'}."]
+            if details["entrance_landmark"]:
+                words.append(f"Entrance: {details['entrance_landmark']}.")
+            return Answer(" ".join(words), "building_wayfinding", "WAYFINDING")
+        if wanted:
+            return Answer(f"I couldn't match '{wanted}' to a room here. Please say one room code{rooms.such_as()}.", "space_wayfinding", "WAYFINDING")
+        return Answer(f"Please name a room code{rooms.such_as()}, and I will tell you where it is.", "space_wayfinding", "WAYFINDING")
+
+    # ---- One room ----
+    def _about_room(self, a: Asked, room: Dict[str, Any], text: str, when: Optional[When]) -> str:
+        if _WHEN_FREE.search(text) and (_FREE.search(text) or _BUSY.search(text)) and not (when and not when.now):
+            return self._free_from(a, room)
+        asks_free = _FREE.search(text) or _BUSY.search(text)
+        if reading.FAULT.search(text) or _REPAIRS.search(text) or re.search(rf"\b{reading.EQUIPMENT}\b", text) and re.search(r"\bwork", text):
+            return self._repairs_of(a, room)
+        if _ROOM_FACTS.search(text) and not asks_free:
+            return self._facts(room)
+        if when and when.whole_day:
+            return self._day_of(a, room, when)
+        if when and not when.now:
+            return self._then(a, room, when)
+        if _TIMETABLE.search(text) and re.search(r"\b(?:today|timetable|schedule|classes|bookings)\b", text):
+            midnight = a.now.replace(hour=0, minute=0, second=0, microsecond=0)
+            return self._day_of(a, room, When(midnight, midnight + timedelta(days=1), whole_day=True))
+        state = self._now(a, room)
+        return state if asks_free or _TIMETABLE.search(text) else f"{state} {self._facts(room)}"
+
+    def _facts(self, room: Dict[str, Any]) -> str:
+        building = self.store.buildings.get(room["building_id"], {}).get("name", "")
+        floor = self.store.floors.get(room.get("floor_id", ""), {}).get("name", "")
+        projector = "with a projector" if room.get("has_projector") else "without a projector"
+        kind = str(room["type"]).replace("_", " ")
+        return f"{room['code']} is a {kind} for {room['capacity']} people, {projector}, in {', '.join(p for p in (building, floor) if p)}."
+
+    def _next_of(self, a: Asked, state: Dict[str, Any]) -> str:
+        return f", then {state['next']['title']}" if state["next"] else ""
+
+    def _now(self, a: Asked, room: Dict[str, Any]) -> str:
+        """What a room is doing now, as the screen shows it."""
+        state = self.store.room_states(a.tenant_id)[room["space_id"]]
+        code, label = room["code"], state["live_state"]
+        on = f"{state['now']['title']} until {self._clock(a, state['now']['end_time'])}" if state["now"] else ""
+        if label == "MAINTENANCE_ACTIVE":
+            return f"{code} is closed now, for repairs or by the staff."
+        if label == "OCCUPIED":
+            return f"{code} is in use now: {on}." if on else f"Somebody is in {code} now, although nothing is booked."
+        if label == "GHOST_CANDIDATE":
+            return f"{code} is booked now ({on}), but it looks empty: nobody has checked in."
+        if label == "BOOKED":
+            return f"{code} is booked now: {on}. Nobody has checked in yet."
+        until = f" until {self._clock(a, state['free_until'])}{self._next_of(a, state)}" if state["free_until"] else "; nothing is booked in the next 24 hours"
+        if room["type"] in HARD_EXCLUDED_SPACE_TYPES:
+            return f"{code} has no booking now{until}. It is a {room['type'].replace('_', ' ')}, so ask the people who run it before you use it."
+        return f"{code} is free now{until}."
+
+    def _free_from(self, a: Asked, room: Dict[str, Any]) -> str:
+        """When the room becomes free, after everything that follows on without a gap."""
+        now, code = utc_now(), room["code"]
+        if room["space_id"] in self.store.closed_rooms(a.tenant_id):
+            return f"{code} is closed, and I do not know when it opens again."
+        classes = self.store.classes_by_room(a.tenant_id, now, now + timedelta(days=7)).get(room["space_id"], [])
+        live = self.store.space_live_state.get(room["space_id"], {})
+        free = now
+        if self.store.people_present(live, now):
+            if not live.get("occupied_until"):
+                return f"Somebody is in {code}, and nobody has said until when."
+            free = parse_iso(live["occupied_until"])
+        after = None
+        for ev in classes:
+            if parse_iso(ev["start_time"]) > free:
+                after = ev
+                break
+            free = max(free, parse_iso(ev["end_time"]))
+        if free == now:
+            return self._now(a, room)
+        until = f", until {self._clock(a, after['start_time'])} ({class_title(after)})" if after else ""
+        return f"{code} is free from {self._clock(a, free.isoformat())}{until}."
+
+    def _classes_in(self, a: Asked, room: Dict[str, Any], when: When) -> List[Dict[str, Any]]:
+        end = when.end or when.start + timedelta(hours=1)
+        return self.store.classes_by_room(a.tenant_id, when.start, end).get(room["space_id"], [])
+
+    def _day_of(self, a: Asked, room: Dict[str, Any], when: When) -> str:
+        classes = self._classes_in(a, room, when)
+        assert when.end is not None
+        days = "" if when.end - when.start <= timedelta(days=1) else f" to {when.end - timedelta(days=1):%a} {(when.end - timedelta(days=1)).day} {when.end - timedelta(days=1):%b}"
+        day = f"{when.start:%a} {when.start.day} {when.start:%b}{days}"
+        if not classes:
+            return f"Nothing is booked in {room['code']} on {day}."
+        if days:
+            return f"In {room['code']}, {day}: {self._list(a, classes)}."
+        times = [f"{self._hour(a, ev['start_time'])} to {self._hour(a, ev['end_time'])} {class_title(ev)}" for ev in classes]
+        return f"In {room['code']} on {day}: {'; '.join(times)}."
+
+    def _hour(self, a: Asked, moment: str) -> str:
+        return f"{parse_iso(moment).astimezone(a.now.tzinfo):%H:%M}"
+
+    def _then(self, a: Asked, room: Dict[str, Any], when: When) -> str:
+        """Whether a room is free at another time, and what is on."""
+        end = when.end or when.start + timedelta(hours=1)
+        span = campus_when(when.start, end, a.org)
+        guess = " ".join(["", *when.notes])
+        if room["space_id"] in self.store.closed_rooms(a.tenant_id) and end > a.now:
+            return f"{room['code']} is closed at the moment, and I do not know whether it is open again by {span}."
+        classes = self._classes_in(a, room, when)
+        if classes:
+            return f"{room['code']} is taken {span}: {self._list(a, classes)}.{guess}"
+        return f"{room['code']} is free {span}.{guess}{'' if when.end else ' I looked at one hour.'}"
+
+    def _repairs_of(self, a: Asked, room: Dict[str, Any]) -> str:
+        tickets = [w for w in self._tickets(a) if w["space_id"] == room["space_id"]]
+        if not tickets:
+            return f"No repair is open for {room['code']}. I cannot see the equipment itself."
+        said = f": {_some([str(w['description'])[:80] for w in tickets])}" if self._is_staff(a) else ""
+        return f"{_count(len(tickets), 'repair is', 'repairs are')} open for {room['code']}{said}."
+
+    # ---- Several rooms ----
+    def _search(self, a: Asked, rooms: Rooms, only_free: bool = True) -> Tuple[Answer, Optional[Dict[str, Any]]]:
+        """Rooms, usually free ones at a time, for a number of people, in a building; and the smallest one that fits."""
+        when = self._when(a)
+        people = self._people(a)
+        rest = " ".join(reading.read_people(reading.read_time(t, a.now)[1])[1] for t in a.texts)
+        buildings, no_building = rooms.building_named(rest)
+        if no_building:
+            names = _some(sorted(b["name"] for b in rooms.buildings))
+            return Answer(f"There is no building called {no_building} here. The buildings are: {names}.", "find_available_spaces"), None
+        if when and when.whole_day:
+            return Answer(f"At what time on {when.start:%A}, {when.start.day} {when.start:%B}? For example 'free rooms tomorrow 3 to 4 pm'.", "ask_when", waiting=True), None
+        end = when.end if when else None
+        start_text = when.start.isoformat() if when and not when.now else None
+        if only_free:
+            free = self.scheduler.free_rooms(a.tenant_id, start_text, end.isoformat() if end else None)
+        else:
+            free = sorted(self.store.get_enriched_spaces(a.tenant_id), key=lambda r: (r["capacity"], r["code"]))
+        notes = list(when.notes) if when else []
+        if buildings:
+            free = [r for r in free if r["building_name"] in {b["name"] for b in buildings}]
+        kinds = {t: str(t).replace("_", " ") for t in {s["type"] for s in rooms.all}}
+        wanted = [t for t, words in kinds.items() if re.search(rf"\b{re.escape(words)}s?\b", rest)]
+        if not wanted and re.search(r"\blabs?\b", rest):
+            labs = [t for t, words in kinds.items() if words.endswith("lab")]
+            wanted = [t for t in labs if t not in HARD_EXCLUDED_SPACE_TYPES] or labs
+        if only_free and wanted and all(t in HARD_EXCLUDED_SPACE_TYPES for t in wanted):
+            return Answer(
+                f"I do not offer a {kinds[wanted[0]]} as a free room, because the people who run it decide about it. Ask about one by its code.",
+                "find_available_spaces"), None
+        if wanted:
+            free = [r for r in free if r["type"] in wanted]
+        if re.search(r"\bprojectors?\b", rest):
+            free = [r for r in free if self.store.spaces[r["space_id"]].get("has_projector")]
+            notes.append("Only rooms with a projector.")
+        floor = re.search(r"\bfloor\s+(\d+)\b|\b(\d+)(?:st|nd|rd|th)?\s+floor\b", rest)
+        if floor:
+            free = [r for r in free if re.search(rf"\b{floor.group(1) or floor.group(2)}\b", r["floor_name"])]
+            notes.append(f"Only floor {floor.group(1) or floor.group(2)}.")
+
+        fitting = [r for r in free if r["capacity"] >= (people or 1)]
+        if not when or when.now:
+            span = f"now, until {self._clock(a, end.isoformat())}" if end else "for the next hour"
+        else:
+            span = campus_when(when.start, end or when.start + timedelta(hours=1), a.org)
+            if end is None:
+                notes.append("I looked at one hour, because you gave no end.")
+        place = f" in {' and '.join(b['name'] for b in buildings)}" if buildings else ""
+        what = " or ".join(kinds[t] for t in wanted) or "room"
+        size = f" with at least {people} seats" if people else ""
+        tool = {"tool": "find_available_spaces", "args": {"min_capacity": people, "building_filter": [b["name"] for b in buildings], "result_count": len(fitting)}}
+        if not only_free:
+            text = f"{_count(len(fitting), what)}{size}{place}: {_some([self._seats(r) for r in fitting])}." if fitting else f"There is no {what}{size}{place}."
+            return Answer(" ".join([text, *notes]), **tool), None
+        if not fitting:
+            text = " ".join([f"No {what}{size}{place} is free {span}.", *notes])
+            if free and people:
+                text += f" The largest free one is {self._seats(max(free, key=lambda r: r['capacity']))}."
+            return Answer(text, **tool), None
+        listed = [f"{r['code']} ({r['capacity']} seats{', free until ' + self._clock(a, r['free_until']) if r['free_until'] else ''})" for r in fitting]
+        if people is None:
+            notes.append("Any size, because you did not say for how many people.")
+        text = f"{_count(len(fitting), f'{what}{size}{place} is', f'{what}s{size}{place} are')} free {span}: {_some(listed)}."
+        return Answer(" ".join([text, *notes]), **tool), fitting[0]
+
+    def _in_use(self, a: Asked, rooms: Rooms, when: Optional[When]) -> Answer:
+        buildings, _ = rooms.building_named(a.text)
+        ids = {b["building_id"] for b in buildings}
+        place = f" in {' and '.join(b['name'] for b in buildings)}" if buildings else ""
+        chosen = [s for s in rooms.all if not ids or s["building_id"] in ids]
+        if when and not when.now:
+            end = when.end or when.start + timedelta(hours=1)
+            taken = self.store.classes_by_room(a.tenant_id, when.start, end)
+            codes = sorted(s["code"] for s in chosen if s["space_id"] in taken)
+            text = f"{len(codes)} of {_count(len(chosen), 'room')}{place} {'is' if len(codes) == 1 else 'are'} booked {campus_when(when.start, end, a.org)}"
+            return Answer(f"{text}{': ' + _some(codes) if codes else ''}.", "rooms_in_use")
+        states = self.store.room_states(a.tenant_id)
+        checked_in = sorted(s["code"] for s in chosen if states[s["space_id"]]["live_state"] == "OCCUPIED")
+        booked = sorted(s["code"] for s in chosen if states[s["space_id"]]["live_state"] in ("BOOKED", "GHOST_CANDIDATE"))
+        text = f"{len(checked_in) + len(booked)} of {_count(len(chosen), 'room')}{place} are in use now"
+        if checked_in:
+            text += f". Somebody is in: {_some(checked_in)}"
+        if booked:
+            text += f". Booked, but nobody has checked in: {_some(booked)}"
+        return Answer(f"{text}.", "rooms_in_use", args={"in_use": len(checked_in) + len(booked)})
+
+    def _briefing(self, a: Asked, rooms: Rooms) -> Answer:
+        counts = Counter(s["live_state"] for s in self.store.room_states(a.tenant_id).values())
+        words = [
+            f"{a.org['name']} has {_count(len(rooms.all), 'room')}: {counts['AVAILABLE']} free, {counts['OCCUPIED']} in use, "
+            f"{counts['BOOKED']} booked with nobody checked in yet, {counts['GHOST_CANDIDATE']} booked but empty, {counts['MAINTENANCE_ACTIVE']} closed."
+        ]
+        if self._is_staff(a):
+            tickets = self._tickets(a)
+            late = sum(1 for w in tickets if w.get("sla_due_at") and parse_iso(w["sla_due_at"]) < utc_now())
+            words.append(f"{_count(len(tickets), 'repair is', 'repairs are')} open" + (f", {late} of them late." if late else "."))
+        return Answer(" ".join(words), "campus_briefing", "CAMPUS_BRIEFING", dict(counts), may_reword=True)
+
+    def _what_is_on(self, a: Asked, rooms: Rooms, when: When) -> Answer:
+        end = when.end or when.start + timedelta(hours=1)
+        buildings, _ = rooms.building_named(a.text)
+        chosen = {s["space_id"] for s in rooms.all if not buildings or s["building_id"] in {b["building_id"] for b in buildings}}
+        classes = [ev for ev in self.store.classes_between(a.tenant_id, when.start, end) if ev["status"] == "ACTIVE" and ev["space_id"] in chosen]
+        place = f" in {' and '.join(b['name'] for b in buildings)}" if buildings else ""
+        if not classes:
+            span = f"on {when.start:%a} {when.start.day} {when.start:%b}" if when.whole_day else campus_when(when.start, end, a.org)
+            return Answer(f"Nothing is booked{place} {span}.", "timetable")
+        which = f" Name a room to see its list, for example 'What is on in {rooms.example} tomorrow'." if len(classes) > SHOWN and rooms.example else ""
+        return Answer(f"{_count(len(classes), 'class', 'classes')}{place}: {self._list(a, classes)}.{which}", "timetable")
+
+    def _my_bookings(self, a: Asked, when: Optional[When]) -> Answer:
+        if not a.email:
+            return Answer("I do not know who you are here, so I cannot see your bookings.", "my_bookings")
+        now = utc_now()
+        start, end = (when.start, when.end or when.start + timedelta(hours=1)) if when and not when.now else (now, now + timedelta(days=14))
+        mine = [ev for ev in self.store.classes_between(a.tenant_id, start, end) if ev["status"] == "ACTIVE" and ev.get("created_by") == a.email]
+        span = "then" if when and not when.now else "in the next 14 days"
+        if not mine:
+            return Answer(f"You have no bookings of your own {span}. Classes that others booked are not listed here.", "my_bookings")
+        return Answer(f"You have {_count(len(mine), 'booking')} {span}: {self._list(a, mine)}.", "my_bookings", args={"count": len(mine)})
+
+    # ---- For staff ----
+    def _is_staff(self, a: Asked) -> bool:
+        return bool(ROLE_PERMISSIONS.get(a.role, {}).get("early_release"))
+
+    def _tickets(self, a: Asked) -> List[Dict[str, Any]]:
+        found = [w for w in self.store.work_orders.values() if w["tenant_id"] == a.tenant_id and w["status"] in OPEN_TICKET_STATES]
+        return sorted(found, key=lambda w: w.get("sla_due_at") or "")
+
+    def _open_repairs(self, a: Asked) -> Answer:
+        self._need(a, "early_release", "Only staff can see the list of repairs.")
+        only_late = bool(re.search(r"\b(?:late|overdue)\b", a.text))
+        tickets = [w for w in self._tickets(a) if not only_late or (w.get("sla_due_at") and parse_iso(w["sla_due_at"]) < utc_now())]
+        if not tickets:
+            return Answer("No repair is late." if only_late else "No repairs are open.", "open_repairs")
+        lines = []
+        for w in tickets[:SHOWN]:
+            due = w.get("sla_due_at")
+            late = " (late)" if due and parse_iso(due) < utc_now() else ""
+            lines.append(f"{w['ticket_id']} in {w['space_code']}, {str(w['description'])[:80]}{', due ' + self._clock(a, due) if due else ''}{late}")
+        more = f"; and {len(tickets) - SHOWN} more" if len(tickets) > SHOWN else ""
+        return Answer(f"{_count(len(tickets), 'repair is', 'repairs are')} {'late' if only_late else 'open'}: {'; '.join(lines)}{more}.", "open_repairs", args={"count": len(tickets)})
+
+    def _right_sizing(self, a: Asked) -> Answer:
+        self._need(a, "run_analytics", "Your account cannot run this analysis; ask the facility team or an admin.")
+        found = self.right_sizing.generate_recommendations(a.tenant_id)["recommendations"]
+        text = " ".join(r["suggested_action"] for r in found[:SHOWN]) if found else "Nothing to suggest: there are not enough readings yet that show a room is too large or a class ends early."
+        return Answer(text, "run_predictive_right_sizing", args={"count": len(found)}, may_reword=True)
+
+    def _energy(self, a: Asked) -> Answer:
+        self._need(a, "manage_bms", "Only the facility team and admins can see the energy controls.")
+        found = self.bms.evaluate_savings(a.tenant_id)
+        return Answer(found["summary"], "evaluate_bms_savings", args={"mode": found["bms_mode"]}, may_reword=True)
+
+    def _help(self, a: Asked, rooms: Rooms) -> Answer:
+        code = rooms.example
+        if not code:
+            return Answer("No rooms have been added yet, so there is nothing I can look up.", "help")
+        can = ["'Which rooms are free tomorrow at 3 pm for 40 people?'", f"'What is on in {code} today?'", f"'When is {code} free?'", f"'Where is {code}?'"]
+        if ROLE_PERMISSIONS.get(a.role, {}).get("schedule_events"):
+            can.append(f"'Book {code} tomorrow 3 to 4 pm for Physics'")
+        can.append(f"'Report a broken projector in {code}'")
+        start = "" if _GREETING.match(a.text) else "I did not understand that. "
+        return Answer(f"{start}You can say: {', '.join(can)}.", "help")
+
+    # ------------------------------------------------------------------
+    # The cloud model
+    # ------------------------------------------------------------------
+    def gemini_status(self) -> Dict[str, Any]:
+        primary_model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip() or "gemini-3.5-flash-lite"
+        fallback_model = "gemini-3.1-flash-lite" if primary_model != "gemini-3.1-flash-lite" else "gemini-3.6-flash"
+        return {
+            "configured": bool(os.getenv("GEMINI_API_KEY", "").strip()),
+            "model": primary_model,
+            "fallback_model": fallback_model,
+            "zero_pii_enforced": True,
+        }
+
+    @staticmethod
+    def _cloud_key(org: Dict[str, Any]) -> str:
+        """The key, if this institution's questions may go to the cloud. An on-premise one never sends anything out."""
+        if org.get("ai_copilot_mode") != "GEMINI_FREE_API" or str(org.get("deployment_tier", "")).upper() == "ON_PREM":
+            return ""
+        return os.getenv("GEMINI_API_KEY", "").strip()
+
+    def _build_zero_pii_context(self, tenant_id: str, role: str) -> str:
+        """What the cloud model is told: rooms and their state now. No names of people or classes; repairs only for staff."""
+        org = self.store._assert_tenant(tenant_id)
+        staff = bool(ROLE_PERMISSIONS.get(role, {}).get("early_release"))
+        spaces = self.store.get_enriched_spaces(tenant_id)
+        counts = Counter(s["live_state"] for s in spaces)
+        lines = []
+        for s in spaces:
+            protected = ",BMS_EXCLUDED" if s.get("bms_exclusion_zone") and staff else ""
+            repairs = f",open_repairs:{s['open_work_orders']}" if s.get("open_work_orders") and staff else ""
+            lines.append(f"{s['code']}({s['type']},{s['live_state']},seats:{s['capacity']},building:{s['building_name']}{protected}{repairs})")
+        return (
+            f"Institution={scrub_personal_data(org['name'])[0]} ({tenant_id}) | rooms={len(spaces)}, free={counts['AVAILABLE']}, booked={counts['BOOKED']}, "
+            f"in_use={counts['OCCUPIED']}, booked_but_empty={counts['GHOST_CANDIDATE']}, closed={counts['MAINTENANCE_ACTIVE']}. Rooms: {'; '.join(lines)}"
+        )
+
+    def _call_gemini_free(
+        self,
+        api_key: str,
+        tenant_id: str,
+        role: str,
+        prompt: str,
+        tool_summary: Optional[str] = None,
+    ) -> Tuple[Optional[str], str, Optional[str]]:
+        status = self.gemini_status()
+        models_to_try = list(dict.fromkeys([
+            status["model"],
+            status["fallback_model"],
+            "gemini-3.6-flash",
+            "gemini-3.8-flash",
+        ]))
+        ctx = self._build_zero_pii_context(tenant_id, role)
+        system_text = (
+            "You answer questions about the rooms of one institution, in plain English, in 2 to 4 sentences. "
+            "Use only the facts given below; if they do not hold the answer, say that you do not know. "
+            "You cannot change anything: never say that something was or will be booked, released, reported or switched. "
+            "Never ask for or invent names, e-mail addresses or numbers of people."
+        )
+        user_text = f"Rooms now:\n{ctx}\n\nQuestion: {prompt}"
+        if tool_summary:
+            user_text += f"\n\nThe facts of the answer. Keep every number, code and time exactly:\n{tool_summary}"
+
+        payload = json.dumps({
+            "systemInstruction": {"parts": [{"text": system_text}]},
+            "contents": [{"parts": [{"text": user_text}]}],
+            "generationConfig": {
+                "thinkingConfig": {"thinkingLevel": "LOW"},
+                "maxOutputTokens": 4096,
+            },
+        }).encode()
+
+        errors: List[str] = []
+        give_up_at = monotonic() + CLOUD_SECONDS  # for all models together: somebody is waiting
+        for model in models_to_try:
+            if monotonic() >= give_up_at:
+                break
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+            req = urllib.request.Request(
+                url,
+                data=payload,
+                headers={
+                    "Content-Type": "application/json",
+                    "x-goog-api-key": api_key,
+                },
+                method="POST",
+            )
+            try:
+                with urllib.request.urlopen(req, timeout=max(1, give_up_at - monotonic())) as resp:
+                    data = json.loads(resp.read().decode())
+                    parts = data.get("candidates", [{}])[0].get("content", {}).get("parts", [])
+                    text = "".join(
+                        p.get("text", "") for p in parts if isinstance(p, dict) and not p.get("thought")
+                    ).strip()
+                    if text:
+                        return text, model, None
+                    errors.append(f"empty response from {model}")
+            except urllib.error.HTTPError as exc:
+                errors.append(f"HTTP {exc.code} on {model}")
+                continue
+            except Exception as exc:
+                errors.append(f"{type(exc).__name__} on {model}")
+                continue
+        return None, models_to_try[0], "; ".join(errors) or "unknown error"

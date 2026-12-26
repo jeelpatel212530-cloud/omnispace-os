@@ -10,15 +10,19 @@ from pydantic import BaseModel
 from backend.core import TenantIsolationError
 from backend.deps import (
     OPS_ROLES,
+    STAFF_ROLES,
     copilot_agent,
     hoarding_engine,
     require_mutation_auth,
     right_sizing_engine,
     voice_engine,
     _authorize,
+    _authorize_kiosk,
     _handle_err,
     _require_role,
     _resolve_actor,
+    _session_email,
+    may_change,
 )
 
 router = APIRouter(dependencies=[Depends(require_mutation_auth)])
@@ -28,6 +32,7 @@ class CopilotChatReq(BaseModel):
     tenant_id: str
     role: str
     prompt: str
+    space_id_context: Optional[str] = None  # the room selected on the screen, for "this room"
 
 
 class VoiceConfigUpdateReq(BaseModel):
@@ -60,6 +65,13 @@ class VoiceCommandReq(BaseModel):
     allow_mutations: bool = True
 
 
+class DoorVoiceReq(BaseModel):
+    transcript: str
+    require_wake_word: bool = False
+    alternatives: Optional[List[str]] = None
+    allow_mutations: bool = True
+
+
 class VoiceTranscribeReq(BaseModel):
     tenant_id: str
     role: str = "STANDARD_USER"
@@ -79,17 +91,10 @@ class VoiceSpeakReq(BaseModel):
 def copilot_chat(req: CopilotChatReq, request: Request) -> Dict[str, Any]:
     try:
         tenant_id, role = _resolve_actor(request, req.tenant_id, req.role)
-        refusal = voice_engine.typed_command_guard(req.prompt)
-        if refusal:
-            return {
-                "tenant_id": tenant_id,
-                "role": role,
-                "prompt": req.prompt,
-                "response": refusal,
-                "tool_traces": [{"tool": "typed_command_guard", "rbac_status": "ALLOWED"}],
-                "llm_provider": "built_in",
-            }
-        return copilot_agent.chat(tenant_id, role, req.prompt)
+        return copilot_agent.chat(
+            tenant_id, role, req.prompt, email=_session_email(request), space_id=req.space_id_context,
+            on_screen=lambda path: may_change(request, tenant_id, path),
+        )
     except Exception as exc:
         _handle_err(exc)
 
@@ -162,6 +167,20 @@ def execute_voice_command(
             space_id_context=req.space_id_context,
             alternatives=req.alternatives,
             allow_mutations=req.allow_mutations,
+            email=_session_email(request),
+        )
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@router.post("/api/v1/kiosk/{target_tenant_id}/{space_id}/voice")
+def speak_to_door_tablet(target_tenant_id: str, space_id: str, req: DoorVoiceReq, request: Request) -> Dict[str, Any]:
+    """A spoken sentence at a door tablet: for its own room only, and nothing its buttons cannot do."""
+    try:
+        _authorize_kiosk(request, target_tenant_id, space_id, STAFF_ROLES)
+        return voice_engine.execute_voice_command(
+            target_tenant_id, "KIOSK_DEVICE", req.transcript, source="VOICE_KIOSK", require_wake_word=req.require_wake_word,
+            space_id_context=space_id, alternatives=req.alternatives, allow_mutations=req.allow_mutations, door_tablet=True,
         )
     except Exception as exc:
         _handle_err(exc)

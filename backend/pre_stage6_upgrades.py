@@ -27,10 +27,12 @@ from fastapi.concurrency import run_in_threadpool
 
 from backend.connectors import render_qr_png_bytes
 from backend.core import (
+    ConflictError,
     HARD_EXCLUDED_SPACE_TYPES,
     OPEN_TICKET_STATES,
     OmniSpaceStore,
     PermissionDeniedError,
+    ROLE_PERMISSIONS,
     TenantIsolationError,
     UNUSED_AFTER,
     ZeroPIIViolationError,
@@ -854,9 +856,11 @@ DEFAULT_GRID_EMISSION_FACTOR_KG_PER_KWH = 0.716  # India CEA weighted average kg
 
 class SustainabilityTelemetryEngine:
     """
-    Computes and stores zone/floor/building energy savings, peak load shaved,
-    and CO2 avoided while strictly honoring hard BMS locks.
+    Hours in which staff turned an empty room down, written down by them. Energy is only worked out when
+    they also gave the power of the equipment, and CO2 from that energy. Nothing is estimated.
     """
+
+    MOST_KW = 500
 
     def __init__(
         self,
@@ -872,30 +876,45 @@ class SustainabilityTelemetryEngine:
         locked_types = self.vertical_engine.get_hard_bms_locked_types(tenant_id) | HARD_EXCLUDED_SPACE_TYPES
         return bool(space.get("bms_exclusion_zone")) or str(space.get("type", "")).lower() in locked_types
 
+    def _hours_today(self, tenant_id: str, space_id: str) -> float:
+        zone = campus_timezone(self.store.organizations.get(tenant_id))
+        today = utc_now().astimezone(zone).date()
+        return sum(
+            log["idle_hours"] for log in self.store.sustainability_logs
+            if log["tenant_id"] == tenant_id and log["space_id"] == space_id and parse_iso(log["timestamp"]).astimezone(zone).date() == today
+        )
+
     def record_zone_savings(
         self,
         tenant_id: str,
         role: str,
         space_id: str,
-        idle_hours: float = 1.0,
-        hvac_kw: float = 3.2,
-        lighting_kw: float = 0.6,
+        idle_hours: float,
+        hvac_kw: Optional[float] = None,
+        lighting_kw: Optional[float] = None,
         grid_emission_factor: Optional[float] = None,
     ) -> Dict[str, Any]:
-        if role not in ("CENTRAL_ADMIN", "FACILITY_MANAGER"):
-            raise PermissionDeniedError(f"Role '{role}' cannot execute BMS sustainability actions.")
+        if not ROLE_PERMISSIONS.get(role, {}).get("manage_bms"):
+            raise PermissionDeniedError("Only the facility team and admins can record saved energy.")
         sp = self.store.get_by_tenant(self.store.spaces, tenant_id, space_id)
         if self._is_hard_locked(tenant_id, sp):
-            raise BMSExclusionViolationError(
-                f"HARD BMS LOCK: Space '{sp['code']}' ({sp['type']}) is a protected critical zone and can NEVER be throttled."
-            )
+            raise BMSExclusionViolationError(f"{sp['code']} is a protected {str(sp['type']).replace('_', ' ')}: it is never turned down, so there is nothing to record.")
+        if not 0 < idle_hours <= 24:
+            raise ValueError("The hours must be more than 0 and at most 24.")
+        already = self._hours_today(tenant_id, space_id)
+        if already + idle_hours > 24:
+            raise ValueError(f"{already:g} hours are already recorded for {sp['code']} today; a day has 24, so {24 - already:g} are left.")
+        for kw in (hvac_kw, lighting_kw):
+            if kw is not None and not 0 <= kw <= self.MOST_KW:
+                raise ValueError(f"The power must be between 0 and {self.MOST_KW} kW.")
+        factor = DEFAULT_GRID_EMISSION_FACTOR_KG_PER_KWH if grid_emission_factor is None else grid_emission_factor
+        if not 0 <= factor <= 2:
+            raise ValueError("The CO2 of the grid must be between 0 and 2 kg per kWh.")
+        if self.store.room_states(tenant_id)[space_id]["is_occupied"]:
+            raise ConflictError(f"{sp['code']} is in use now, so nothing is saved there.")
 
-        ef = float(grid_emission_factor) if grid_emission_factor is not None else DEFAULT_GRID_EMISSION_FACTOR_KG_PER_KWH
-        hrs = max(0.1, float(idle_hours))
-        peak_kw = round(max(0.0, float(hvac_kw)) + max(0.0, float(lighting_kw)), 3)
-        kwh_saved = round(peak_kw * hrs, 3)
-        co2_avoided_kg = round(kwh_saved * ef, 3)
-
+        kw = None if hvac_kw is None and lighting_kw is None else round((hvac_kw or 0) + (lighting_kw or 0), 3)
+        kwh = None if kw is None else round(kw * idle_hours, 3)
         entry = {
             "log_id": f"esg-{uuid.uuid4().hex[:8]}",
             "tenant_id": tenant_id,
@@ -904,11 +923,11 @@ class SustainabilityTelemetryEngine:
             "zone_id": sp.get("zone_id"),
             "space_id": space_id,
             "space_code": sp.get("code"),
-            "idle_hours": hrs,
-            "kwh_saved": kwh_saved,
-            "peak_load_shaved_kw": peak_kw,
-            "co2_avoided_kg": co2_avoided_kg,
-            "grid_emission_factor": ef,
+            "idle_hours": idle_hours,
+            "power_kw": kw,
+            "kwh_saved": kwh,
+            "co2_avoided_kg": None if kwh is None else round(kwh * factor, 3),
+            "grid_emission_factor": factor,
             "timestamp": iso_now(),
         }
         self.store.sustainability_logs.insert(0, entry)
@@ -916,106 +935,62 @@ class SustainabilityTelemetryEngine:
             tenant_id,
             "SUSTAINABILITY_SAVINGS_LOGGED",
             space_id=space_id,
-            payload={
-                "space_code": sp.get("code"),
-                "kwh_saved": kwh_saved,
-                "peak_load_shaved_kw": peak_kw,
-                "co2_avoided_kg": co2_avoided_kg,
-            },
+            payload={k: entry[k] for k in ("space_code", "idle_hours", "kwh_saved", "co2_avoided_kg")},
         )
         return copy.deepcopy(entry)
 
-    def get_sustainability_dashboard(
-        self,
-        tenant_id: str,
-        grid_emission_factor: Optional[float] = None,
-    ) -> Dict[str, Any]:
+    def get_sustainability_dashboard(self, tenant_id: str, grid_emission_factor: Optional[float] = None) -> Dict[str, Any]:
+        """`grid_emission_factor` works the CO2 out again with another figure than the one recorded with each entry."""
         self.store._assert_tenant(tenant_id)
-        ef = float(grid_emission_factor) if grid_emission_factor is not None else DEFAULT_GRID_EMISSION_FACTOR_KG_PER_KWH
         spaces = self.store.get_enriched_spaces(tenant_id)
-        logs = [l for l in self.store.sustainability_logs if l.get("tenant_id") == tenant_id]
+        logs = [log for log in self.store.sustainability_logs if log.get("tenant_id") == tenant_id]
 
-        zone_summary: Dict[str, Dict[str, Any]] = {}
-        building_summary: Dict[str, Dict[str, Any]] = {}
+        def recorded() -> Dict[str, float]:
+            return {"idle_hours": 0, "kwh_saved": 0, "co2_avoided_kg": 0}
+
+        zones: Dict[str, Dict[str, Any]] = {}
+        buildings: Dict[str, Dict[str, Any]] = {}
         locked_spaces: List[Dict[str, Any]] = []
-        live_throttleable_kw = 0.0
-
         for sp in spaces:
-            locked = self._is_hard_locked(tenant_id, sp)
-            zid = sp.get("zone_id") or "zone-default"
-            bid = sp.get("building_id") or "bldg-default"
-            z_entry = zone_summary.setdefault(zid, {
-                "zone_id": zid,
-                "zone_name": sp.get("zone_name") or zid,
-                "building_id": bid,
-                "floor_id": sp.get("floor_id"),
-                "kwh_saved": 0.0,
-                "peak_load_shaved_kw": 0.0,
-                "co2_avoided_kg": 0.0,
-                "locked_critical_spaces": 0,
-                "eligible_idle_spaces": 0,
+            zone = zones.setdefault(sp["zone_id"], {
+                "zone_id": sp["zone_id"], "zone_name": sp["zone_name"], "building_id": sp["building_id"], "floor_id": sp.get("floor_id"),
+                "locked_critical_spaces": 0, "eligible_idle_spaces": 0, **recorded(),
             })
-            b_entry = building_summary.setdefault(bid, {
-                "building_id": bid,
-                "building_name": sp.get("building_name") or bid,
-                "kwh_saved": 0.0,
-                "peak_load_shaved_kw": 0.0,
-                "co2_avoided_kg": 0.0,
-            })
-
-            if locked:
-                z_entry["locked_critical_spaces"] += 1
+            buildings.setdefault(sp["building_id"], {"building_id": sp["building_id"], "building_name": sp["building_name"], **recorded()})
+            if self._is_hard_locked(tenant_id, sp):
+                zone["locked_critical_spaces"] += 1
                 locked_spaces.append({"space_id": sp["space_id"], "code": sp["code"], "type": sp["type"]})
-            elif (
-                sp.get("status", "ACTIVE") == "ACTIVE"
-                and sp.get("live_state") != "MAINTENANCE_ACTIVE"
-                and not sp.get("is_occupied")
-                and int(sp.get("anon_device_count", 0)) == 0
-            ):
-                z_entry["eligible_idle_spaces"] += 1
-                est_kw = round(2.4 + (int(sp.get("capacity") or 40) / 50.0) * 1.1, 2)
-                live_throttleable_kw += est_kw
-                # Baseline 1-hour idle projection if no manual log yet
-                z_entry["peak_load_shaved_kw"] = round(z_entry["peak_load_shaved_kw"] + est_kw, 2)
+            elif sp["live_state"] == "AVAILABLE":
+                zone["eligible_idle_spaces"] += 1
 
-        total_kwh = 0.0
-        total_co2 = 0.0
-        total_peak_logged = 0.0
-        for l in logs:
-            kwh = float(l.get("kwh_saved", 0.0))
-            co2 = float(l.get("co2_avoided_kg", 0.0))
-            pk = float(l.get("peak_load_shaved_kw", 0.0))
-            total_kwh += kwh
-            total_co2 += co2
-            total_peak_logged += pk
-            zid = l.get("zone_id")
-            bid = l.get("building_id")
-            if zid in zone_summary:
-                zone_summary[zid]["kwh_saved"] = round(zone_summary[zid]["kwh_saved"] + kwh, 2)
-                zone_summary[zid]["co2_avoided_kg"] = round(zone_summary[zid]["co2_avoided_kg"] + co2, 2)
-            if bid in building_summary:
-                building_summary[bid]["kwh_saved"] = round(building_summary[bid]["kwh_saved"] + kwh, 2)
-                building_summary[bid]["peak_load_shaved_kw"] = round(building_summary[bid]["peak_load_shaved_kw"] + pk, 2)
-                building_summary[bid]["co2_avoided_kg"] = round(building_summary[bid]["co2_avoided_kg"] + co2, 2)
+        for log in logs:
+            for place in (zones.get(log["zone_id"]), buildings.get(log["building_id"])):
+                for field in recorded() if place else ():
+                    place[field] = round(place[field] + (log.get(field) or 0), 2)  # type: ignore[index]
 
-        # Include live projected daily savings from eligible idle rooms
-        projected_daily_kwh = round(live_throttleable_kw * 2.5, 2)
-        projected_daily_co2 = round(projected_daily_kwh * ef, 2)
-
+        hours = round(sum(log["idle_hours"] for log in logs), 2)
+        with_energy = [log for log in logs if log.get("kwh_saved") is not None]
+        kwh = round(sum(log["kwh_saved"] for log in with_energy), 2) if with_energy else None
+        if not logs:
+            message = "Nothing measured yet."
+        elif kwh is None:
+            message = f"{hours:g} hours recorded. Enter the power of the equipment in kW to see the energy."
+        else:
+            left_out = len(logs) - len(with_energy)
+            message = f"{hours:g} hours recorded, {kwh:g} kWh saved" + (f"; {left_out} entries without a power are not in the kWh." if left_out else ".")
+        co2 = sum(log["co2_avoided_kg"] if grid_emission_factor is None else log["kwh_saved"] * grid_emission_factor for log in with_energy)
         return {
             "tenant_id": tenant_id,
-            "grid_emission_factor_kg_per_kwh": ef,
+            "message": message,
+            "grid_emission_factor_kg_per_kwh": DEFAULT_GRID_EMISSION_FACTOR_KG_PER_KWH if grid_emission_factor is None else grid_emission_factor,
             "totals": {
-                "logged_kwh_saved": round(total_kwh, 2),
-                "logged_co2_avoided_kg": round(total_co2, 2),
-                "live_throttleable_peak_kw": round(live_throttleable_kw, 2),
-                "projected_daily_kwh_saved": projected_daily_kwh,
-                "projected_daily_co2_avoided_kg": projected_daily_co2,
-                "estimated_monthly_cost_saved_inr": round((total_kwh + projected_daily_kwh * 22) * 8.5, 2),
+                "recorded_idle_hours": hours,
+                "logged_kwh_saved": kwh,
+                "logged_co2_avoided_kg": round(co2, 2) if with_energy else None,
             },
             "hard_locked_critical_zones": locked_spaces,
-            "by_zone": list(zone_summary.values()),
-            "by_building": list(building_summary.values()),
+            "by_zone": list(zones.values()),
+            "by_building": list(buildings.values()),
             "recent_logs": copy.deepcopy(logs[:20]),
         }
 

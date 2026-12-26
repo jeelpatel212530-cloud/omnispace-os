@@ -22,6 +22,7 @@ import hmac
 import ipaddress
 import json
 import os
+import re
 import smtplib
 import socket
 import ssl
@@ -288,6 +289,7 @@ TRY_AGAIN_AFTER = tuple(timedelta(minutes=m) for m in (1, 5, 15, 60, 240, 720))
 CLAIM = timedelta(minutes=2)  # longer than sending on all channels can take
 TOO_OLD = timedelta(hours=24)
 
+SAVED_SECRET = "***configured***"  # nosec B105 - shown in place of a saved secret
 BLOCKED_HOSTS = frozenset({"localhost", "127.0.0.1", "0.0.0.0", "::1", "metadata.google.internal"})
 
 
@@ -298,10 +300,10 @@ def _assert_safe_outbound_url(url: str) -> None:
     """
     parsed = urllib.parse.urlparse(url.strip())
     if parsed.scheme not in ("http", "https") or not parsed.hostname:
-        raise ValueError("Outbound webhook URL must use an http or https scheme with a valid hostname.")
+        raise ValueError("The address must start with https:// or http://.")
     host = parsed.hostname.lower()
     if host in BLOCKED_HOSTS:
-        raise PermissionDeniedError(f"SSRF guard blocked disallowed outbound host '{host}'.")
+        raise PermissionDeniedError(f"The address {host} is not allowed: it points to this server itself.")
     own_server = normalize_deploy_mode(os.getenv("DEPLOY_MODE", "")) == "onprem"
 
     def blocked(ip: Any) -> bool:
@@ -310,13 +312,13 @@ def _assert_safe_outbound_url(url: str) -> None:
 
     try:
         if blocked(ipaddress.ip_address(host)):
-            raise PermissionDeniedError(f"SSRF guard blocked private/internal IP '{host}'.")
+            raise PermissionDeniedError(f"The address {host} is not allowed: it is an internal one.")
     except ValueError:
         try:
             infos = socket.getaddrinfo(host, parsed.port or (443 if parsed.scheme == "https" else 80))
             for info in infos:
                 if blocked(ipaddress.ip_address(info[4][0])):
-                    raise PermissionDeniedError(f"SSRF guard blocked host '{host}' resolving to internal IP.")
+                    raise PermissionDeniedError(f"The address {host} is not allowed: it leads to an internal one.")
         except socket.gaierror:
             pass
 
@@ -375,89 +377,92 @@ class NotificationDispatcher:
         }
 
     def get_config(self, tenant_id: str, mask_secrets: bool = True) -> Dict[str, Any]:
+        """The settings in force. `missing` says in words what a way of sending still needs."""
         self.store._assert_tenant(tenant_id)
         cfg = self._effective_config(tenant_id)
+        cfg["missing"] = []
+        if cfg["email"]["enabled"] and not cfg["email"].get("smtp_password"):
+            cfg["missing"].append(f"E-mail: no user name and password are saved for {cfg['email']['smtp_host']}. Most mail servers need them.")
+        if cfg["whatsapp"]["enabled"] and not cfg["whatsapp"].get("bearer_token"):
+            cfg["missing"].append("WhatsApp: no access token is saved. Most services need one.")
         if mask_secrets:
-            if cfg["webhook"].get("signing_secret"):
-                cfg["webhook"]["signing_secret"] = "***configured***"
-            if cfg["email"].get("smtp_password"):
-                cfg["email"]["smtp_password"] = "***configured***"
-            if cfg["whatsapp"].get("bearer_token"):
-                cfg["whatsapp"]["bearer_token"] = "***configured***"
+            for channel, secret in self._SECRETS:
+                if cfg[channel].get(secret):
+                    cfg[channel][secret] = SAVED_SECRET
         return cfg
 
-    def update_config(
-        self,
-        tenant_id: str,
-        role: str,
-        updates: Dict[str, Any],
-    ) -> Dict[str, Any]:
+    def update_config(self, tenant_id: str, role: str, updates: Dict[str, Any]) -> Dict[str, Any]:
+        """Only what is given changes: a part, or a field in it, that is left out or null stays as it is."""
         self.store._assert_tenant(tenant_id)
         if role not in ("CENTRAL_ADMIN", "FACILITY_MANAGER", "PLATFORM_ADMIN", "ON_PREM_ADMIN"):
-            raise PermissionDeniedError(f"Role '{role}' cannot modify notification dispatch channels.")
+            raise PermissionDeniedError("Only the facility team and admins can change how messages are sent.")
 
         cfg = copy.deepcopy(self.store.notification_configs.get(tenant_id) or self._default_config(tenant_id))
         before = copy.deepcopy(cfg)
-        if "enabled" in updates and updates["enabled"] is not None:
+        if updates.get("enabled") is not None:
             cfg["enabled"] = bool(updates["enabled"])
-        if "enabled_events" in updates and updates["enabled_events"] is not None:
-            valid = [e for e in updates["enabled_events"] if e in SUPPORTED_NOTIFICATION_EVENTS]
-            cfg["enabled_events"] = valid or sorted(SUPPORTED_NOTIFICATION_EVENTS)
+        if updates.get("enabled_events") is not None:
+            cfg["enabled_events"] = [e for e in updates["enabled_events"] if e in SUPPORTED_NOTIFICATION_EVENTS]
 
-        if isinstance(updates.get("webhook"), dict):
-            wh = updates["webhook"]
-            url = str(wh.get("url", cfg["webhook"].get("url", ""))).strip()
-            if url:
-                _assert_safe_outbound_url(url)
-            cfg["webhook"]["url"] = url
-            if "enabled" in wh:
-                cfg["webhook"]["enabled"] = bool(wh["enabled"]) and bool(url)
-            if wh.get("signing_secret") and wh["signing_secret"] != "***configured***":
-                cfg["webhook"]["signing_secret"] = str(wh["signing_secret"]).strip()
-
-        if isinstance(updates.get("email"), dict):
-            em = updates["email"]
-            for field in ("smtp_host", "smtp_user", "from_email"):
-                if field in em and em[field] is not None:
-                    cfg["email"][field] = str(em[field]).strip()
-            if "smtp_port" in em and em["smtp_port"] is not None:
-                cfg["email"]["smtp_port"] = int(em["smtp_port"])
-            if "use_tls" in em and em["use_tls"] is not None:
-                cfg["email"]["use_tls"] = bool(em["use_tls"])
-            if "to_emails" in em and isinstance(em["to_emails"], list):
-                cfg["email"]["to_emails"] = [str(e).strip() for e in em["to_emails"] if str(e).strip()]
-            if em.get("smtp_password") and em["smtp_password"] != "***configured***":
-                cfg["email"]["smtp_password"] = str(em["smtp_password"]).strip()
-            if "enabled" in em:
-                cfg["email"]["enabled"] = bool(em["enabled"]) and bool(cfg["email"]["smtp_host"]) and bool(cfg["email"]["to_emails"])
-
-        if isinstance(updates.get("whatsapp"), dict):
-            wa = updates["whatsapp"]
-            api_url = str(wa.get("api_url", cfg["whatsapp"].get("api_url", ""))).strip()
-            if api_url:
-                _assert_safe_outbound_url(api_url)
-            cfg["whatsapp"]["api_url"] = api_url
-            if "recipient_id" in wa and wa["recipient_id"] is not None:
-                cfg["whatsapp"]["recipient_id"] = str(wa["recipient_id"]).strip()
-            if wa.get("bearer_token") and wa["bearer_token"] != "***configured***":
-                cfg["whatsapp"]["bearer_token"] = str(wa["bearer_token"]).strip()
-            if "enabled" in wa:
-                cfg["whatsapp"]["enabled"] = bool(wa["enabled"]) and bool(api_url)
-
-        # A saved secret only ever goes to the address it was entered for. If the address changes
-        # and no new secret is given, drop the old one instead of sending it somewhere new.
         for channel, address_field, secret_fields in self._SECRET_BINDINGS:
-            moved = cfg[channel].get(address_field) != before[channel].get(address_field)
-            for field in secret_fields:
-                supplied = (updates.get(channel) or {}).get(field)
-                if moved and (not supplied or supplied == "***configured***"):
-                    cfg[channel][field] = ""
+            part = cfg[channel]
+            given = {k: v for k, v in (updates.get(channel) or {}).items() if v is not None and k in part}
+            for field, value in given.items():
+                if (channel, field) in self._SECRETS and value in ("", SAVED_SECRET):
+                    continue  # it is never shown, so an empty box means: keep it
+                if value != part[field]:
+                    part[field] = self._checked(field, value)
+            complete = bool(part[address_field]) and (channel != "email" or bool(part["to_emails"]))
+            if given.get("enabled") and not complete:
+                raise ValueError({
+                    "webhook": "Give the address of the Slack, Teams or Discord webhook.",
+                    "email": "For e-mail, give both the mail server and who gets the messages.",
+                    "whatsapp": "Give the address of the WhatsApp service.",
+                }[channel])
+            part["enabled"] = part["enabled"] and complete
+            # A saved secret only ever goes to the address it was entered for. If the address changes
+            # and no new secret is given, drop the old one instead of sending it somewhere new.
+            if part[address_field] != before[channel].get(address_field):
+                for field in secret_fields:
+                    if given.get(field) in (None, "", SAVED_SECRET):
+                        part[field] = ""
         self._strip_platform_secrets(cfg)
 
         cfg["updated_at"] = iso_now()
         self.store.notification_configs[tenant_id] = cfg
         return self.get_config(tenant_id, mask_secrets=True)
 
+    @staticmethod
+    def _checked(field: str, value: Any) -> Any:
+        """One new value for a setting, or a plain sentence why it cannot work."""
+        if field in ("enabled", "use_tls"):
+            return bool(value)
+        if field == "smtp_port":
+            if not str(value).isdigit() or not 1 <= int(value) <= 65535:
+                raise ValueError("The port of the mail server is a number, usually 587 or 465.")
+            return int(value)
+        if field == "to_emails":
+            addresses = [str(e).strip() for e in value if str(e).strip()]
+            for address in addresses:
+                NotificationDispatcher._check_email(address)
+            return addresses
+        text = str(value).strip()
+        if field == "from_email" and text:
+            NotificationDispatcher._check_email(text)
+        if field in ("url", "api_url") and text:
+            _assert_safe_outbound_url(text)
+        if field == "smtp_host" and text:
+            if not re.fullmatch(r"[A-Za-z0-9.-]+", text):
+                raise ValueError("The mail server is a name without http or port, for example smtp.gmail.com.")
+            _assert_safe_outbound_url(f"https://{text}")
+        return text
+
+    @staticmethod
+    def _check_email(address: str) -> None:
+        if not re.fullmatch(r"[^@\s,;<>]+@[^@\s,;<>]+", address):
+            raise ValueError(f"'{address}' is not an e-mail address.")
+
+    _SECRETS = (("webhook", "signing_secret"), ("email", "smtp_password"), ("whatsapp", "bearer_token"))
     _SECRET_BINDINGS = (
         ("webhook", "url", ("signing_secret",)),
         ("email", "smtp_host", ("smtp_user", "smtp_password")),
@@ -517,6 +522,8 @@ class NotificationDispatcher:
         to_emails = em.get("to_emails") or []
         if not host or not to_emails:
             return {"channel": "email", "status": "SKIPPED", "reason": "SMTP host or recipients not configured"}
+        if host != os.getenv("SMTP_HOST", "").strip():
+            _assert_safe_outbound_url(f"https://{host}")  # again, because a name can lead somewhere else by now
 
         msg = EmailMessage()
         msg["Subject"] = f"[OmniSpace {envelope['severity']}] {envelope['title']}"
@@ -531,9 +538,11 @@ class NotificationDispatcher:
             f"Details (Zero-PII):\n{json.dumps(envelope['data'], indent=2)}\n"
         )
         try:
-            with smtplib.SMTP(host, port, timeout=6) as server:
-                if em.get("use_tls", True):
-                    server.starttls(context=ssl.create_default_context())
+            secure = ssl.create_default_context()
+            # On port 465 the connection is encrypted from the start, on the others it is switched to that.
+            with smtplib.SMTP_SSL(host, port, timeout=6, context=secure) if port == 465 else smtplib.SMTP(host, port, timeout=6) as server:
+                if em.get("use_tls", True) and port != 465:
+                    server.starttls(context=secure)
                 if em.get("smtp_user") and em.get("smtp_password"):
                     server.login(em["smtp_user"], em["smtp_password"])
                 server.send_message(msg)

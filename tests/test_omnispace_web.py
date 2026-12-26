@@ -11,8 +11,8 @@ from backend.core import (
     TenantIsolationError,
     ZeroPIIViolationError,
 )
+from backend.assistant import AICopilotAgent
 from backend.engines import (
-    AICopilotAgent,
     AdapterRegistry,
     AssetAndWorkOrderEngine,
     BMSExclusionViolationError,
@@ -201,9 +201,9 @@ class TestOmniSpaceAllSixPhases(unittest.TestCase):
         self.assertEqual(len(self.store.work_orders), wos_before)
         self.assertEqual(self.store.space_live_state["sp-lh204"]["is_occupied"], lh_occupied_before)
 
-        # Legitimate broken AC prompt still routes to EQUIPMENT_FAULT + FACILITIES_HVAC
+        # A broken AC becomes a repair ticket; the room is not released with it
         fault_chat = self.copilot.chat("horizon-univ", "CENTRAL_ADMIN", "Report broken AC in LH-204 and release the room")
-        self.assertEqual([t["tool"] for t in fault_chat["tool_traces"]], ["early_release_room", "create_work_order"])
+        self.assertEqual([t["tool"] for t in fault_chat["tool_traces"]], ["create_work_order"])
 
         # Emergency Triage blocked without disclaimer, allowed with disclaimer
         with self.assertRaises(DisclaimerRequiredError):

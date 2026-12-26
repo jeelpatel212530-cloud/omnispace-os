@@ -66,15 +66,6 @@ ROLE_PERMISSIONS: Dict[str, Dict[str, Any]] = {
         "manage_bms": True,
         "view_triage": True,
         "manage_pilot": True,
-        "copilot_tools": [
-            "find_available_spaces",
-            "book_space",
-            "create_work_order",
-            "early_release_room",
-            "run_space_hoarding_broker",
-            "run_predictive_right_sizing",
-            "evaluate_bms_savings",
-        ],
     },
     "FACILITY_MANAGER": {
         "read_spaces": True,
@@ -88,12 +79,6 @@ ROLE_PERMISSIONS: Dict[str, Dict[str, Any]] = {
         "manage_bms": True,
         "view_triage": True,
         "manage_pilot": False,
-        "copilot_tools": [
-            "find_available_spaces",
-            "create_work_order",
-            "early_release_room",
-            "evaluate_bms_savings",
-        ],
     },
     "INSTRUCTOR": {
         "read_spaces": True,
@@ -107,10 +92,6 @@ ROLE_PERMISSIONS: Dict[str, Dict[str, Any]] = {
         "manage_bms": False,
         "view_triage": False,
         "manage_pilot": False,
-        "copilot_tools": [
-            "find_available_spaces",
-            "early_release_room",
-        ],
     },
     "STANDARD_USER": {
         "read_spaces": True,
@@ -124,9 +105,6 @@ ROLE_PERMISSIONS: Dict[str, Dict[str, Any]] = {
         "manage_bms": False,
         "view_triage": False,
         "manage_pilot": False,
-        "copilot_tools": [
-            "find_available_spaces",
-        ],
     },
 }
 
