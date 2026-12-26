@@ -179,8 +179,8 @@ class Rooms:
     @property
     def example(self) -> Optional[str]:
         """A room to use in an example: an ordinary one of this institution."""
-        usual = sorted(s["code"] for s in self.all if s.get("status", "ACTIVE") == "ACTIVE" and s["type"] not in HARD_EXCLUDED_SPACE_TYPES)
-        return usual[0] if usual else None
+        usual = sorted(("lab" in s["type"], s["code"]) for s in self.all if s.get("status", "ACTIVE") == "ACTIVE" and s["type"] not in HARD_EXCLUDED_SPACE_TYPES)
+        return usual[0][1] if usual else None
 
     def such_as(self) -> str:
         return f", for example {self.example}" if self.example else ""
@@ -283,6 +283,7 @@ class Rooms:
         for begin, end, _ in found:
             if reading.room_numbers(re.match(r"[\s,]*(?:(?:or|and)\s+)?\d*\w*(?:\s+\w+)?", spoken[end:]).group()) or re.search(r"\b\d{2,4}[\s,]+$", spoken[:begin]):  # type: ignore[union-attr]
                 return True
+        spoken = self.destination(spoken) or spoken
         for name in (b["name"].lower() for b in self.buildings):
             spoken = spoken.replace(name, " ")
         parts = re.split(r"(\s*[,;/.!?—]+\s*(?:or|and|vs\.?|versus)\b\s*|\s+\b(?:or|and|vs\.?|versus)\b\s+|\s*[,;/]\s*|\s*[.!?—]+\s+)", spoken)
@@ -485,7 +486,8 @@ class AICopilotAgent:
         The one room this instruction is about, or the question to ask. A room counts only when its whole
         code or name was said, or "this room" was. With several places nothing is guessed.
         """
-        text = next((t for t in reversed(a.texts) if rooms.named(t) or rooms.unknown(t)), a.text)
+        texts = [reading.read_time(reading.spoken_codes(t), a.now)[1] for t in a.texts]
+        text = next((t for t in reversed(texts) if rooms.named(t) or rooms.unknown(t)), texts[0])
         named, unknown = rooms.named(text), rooms.unknown(text)
         if len(named) > 1:
             codes = " or ".join(r["code"] for r in named[:SHOWN])

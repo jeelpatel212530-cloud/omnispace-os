@@ -301,7 +301,7 @@ _WITH_UNIT = re.compile(
     r"\b\d{1,2}:\d{2}\b|\b\d{1,4}\s*(?:minutes?|mins?|hours?|hrs?|seconds?|secs?|seats?|people|persons?|students?|capacity|am|pm|%|percent"
     r"|degrees?|kwh|kw|metres?|meters?|ft|feet|floors?)\b"
 )
-_NOT_A_CODE = frozenset("to in at for room hall lab no num of and or the on by wo".split()) | frozenset(MONTHS)
+_NOT_A_CODE = frozenset("to in at for room hall lab no num of and or the on by".split()) | frozenset(MONTHS)
 
 
 def room_numbers(spoken: str) -> List[str]:
@@ -311,9 +311,10 @@ def room_numbers(spoken: str) -> List[str]:
 
 def code_like(spoken: str) -> List[str]:
     """Words that look like a room code, whether or not there is such a room: 'zz-999', 'a1011'."""
-    found = re.finditer(r"\b([a-z]{1,4})[-\s]*(\d{2,4})\b|\b([a-z]{1,5})-?(\d{1,4}[a-z]?)\b", _WITH_UNIT.sub(" ", spoken))
-    parts = [(m.group(1) or m.group(3), m.group(2) or m.group(4)) for m in found]
-    return list(dict.fromkeys(f"{letters}-{digits}" for letters, digits in parts if letters not in _NOT_A_CODE))
+    found = re.finditer(r"\b([a-z]{1,5})(-?)(\d{1,4}[a-z]?)\b|\b([a-z]{1,4})[-\s]+(\d{2,4})\b", _WITH_UNIT.sub(" ", spoken))
+    return list(dict.fromkeys(
+        f"{m.group(1) or m.group(4)}-{m.group(3) or m.group(5)}" for m in found if m.group(1) or m.group(4) not in _NOT_A_CODE
+    ))
 
 
 THIS_ROOM = re.compile(r"\b(?:this\s+room|this\s+space|selected\s+room|current\s+room|the\s+room|here)\b")

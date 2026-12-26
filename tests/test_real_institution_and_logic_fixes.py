@@ -246,7 +246,7 @@ class TestAssistantAnalyticsEnergyAndRealInstitutions(unittest.TestCase):
         bms_res = self.bms.evaluate_savings("real-college")
         eligible_bms = [r for r in bms_res["rooms"] if r["status"] in ("RECOMMEND_THROTTLE", "ELIGIBLE_AUTO_THROTTLE")]
         self.assertEqual([r["space_id"] for r in eligible_bms], ["sp-sc101"])
-        self.assertAlmostEqual(eligible_bms[0]["projected_kwh_per_hr"], 4.6, places=2)
+        self.assertNotIn("kwh", str(bms_res).lower())  # nobody measured what it would save
         self.assertNotIn("sp-sc102", [r["space_id"] for r in bms_res["rooms"]])
 
         sust_res = self.sustainability.get_sustainability_dashboard("real-college")

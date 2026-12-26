@@ -1820,7 +1820,7 @@ function runDueTimers() {
         self.assertTrue(main_mod.store.space_live_state["sp-lh204"]["is_occupied"])
         self.assertEqual(len(main_mod.store.work_orders), wo_before)
 
-        # Legitimate finalized single-utterance broken projector DOES release LH-204 and create 1 work order
+        # Legitimate finalized single-utterance broken projector creates 1 work order and leaves LH-204 as it is
         ok_wo = main_mod.voice_engine.execute_voice_command(
             tenant_id="horizon-univ",
             role="CENTRAL_ADMIN",
@@ -1830,7 +1830,7 @@ function runDueTimers() {
             allow_mutations=data["finalBrokenProj"][0]["allow_mutations"],
         )
         self.assertTrue(ok_wo["refresh_state"])
-        self.assertFalse(main_mod.store.space_live_state["sp-lh204"]["is_occupied"])
+        self.assertTrue(main_mod.store.space_live_state["sp-lh204"]["is_occupied"])
         self.assertEqual(len(main_mod.store.work_orders), wo_before + 1)
 
 
@@ -2129,7 +2129,7 @@ function mkAlts(list, isFinal) {
             self.assertTrue(main_mod.store.space_live_state["sp-sh201"]["is_occupied"])
             self.assertEqual(len(main_mod.store.work_orders), wo_before)
 
-        # 2. Explicit room on voice ("report broken projector in SH-201") -> releases SH-201 and creates 1 WO
+        # 2. Explicit room on voice ("report broken projector in SH-201") -> creates 1 WO, SH-201 stays as it is
         ok_explicit = main_mod.voice_engine.execute_voice_command(
             tenant_id="horizon-univ",
             role="CENTRAL_ADMIN",
@@ -2138,7 +2138,7 @@ function mkAlts(list, isFinal) {
             require_wake_word=True,
         )
         self.assertTrue(ok_explicit.get("refresh_state"))
-        self.assertFalse(main_mod.store.space_live_state["sp-sh201"]["is_occupied"])
+        self.assertTrue(main_mod.store.space_live_state["sp-sh201"]["is_occupied"])
         self.assertTrue(main_mod.store.space_live_state[first_sp["space_id"]]["is_occupied"])
         self.assertEqual(len(main_mod.store.work_orders), wo_before + 1)
 
@@ -2154,7 +2154,7 @@ function mkAlts(list, isFinal) {
             require_wake_word=False,
         )
         self.assertTrue(ok_kiosk.get("refresh_state"))
-        self.assertFalse(main_mod.store.space_live_state["sp-sh201"]["is_occupied"])
+        self.assertTrue(main_mod.store.space_live_state["sp-sh201"]["is_occupied"])
         self.assertEqual(len(main_mod.store.work_orders), wo_kiosk_before + 1)
 
         # 4. Read-only room search mentioning "projector" still routes to find_available_spaces (no false clarification, 0 mutations)
@@ -3394,7 +3394,7 @@ function make429Hdr(hdrVal, bodySec) {
             require_wake_word=False,
         )
         self.assertTrue(r_k_ok["refresh_state"])
-        self.assertFalse(main_mod.store.space_live_state["sp-sh201"]["is_occupied"])
+        self.assertTrue(main_mod.store.space_live_state["sp-sh201"]["is_occupied"])
         self.assertEqual(len(main_mod.store.work_orders), wo_before + 1)
 
         # 4. compact, digits, fault_with_extra
@@ -3439,7 +3439,7 @@ function make429Hdr(hdrVal, bodySec) {
         )
         self.assertNotEqual(r_proj_nw["intent"], "CANCELLED_ACTION")
         self.assertTrue(r_proj_nw["refresh_state"])
-        self.assertFalse(main_mod.store.space_live_state["sp-lh204"]["is_occupied"])
+        self.assertTrue(main_mod.store.space_live_state["sp-lh204"]["is_occupied"])
         self.assertEqual(len(main_mod.store.work_orders), wo_extra + 1)
 
         # 9. negNav: direct API "do not open 3D view" -> CANCELLED_ACTION, ui_action=None
@@ -4507,7 +4507,7 @@ function mkRes(transcript, isFinal) {
             )
             self.assertEqual(res.get("status"), "OK")
             self.assertTrue(res.get("refresh_state"), f"Valid bare context command failed ({source}): {transcript!r}")
-            self.assertFalse(main_mod.store.space_live_state["sp-sh201"]["is_occupied"])
+            self.assertEqual(main_mod.store.space_live_state["sp-sh201"]["is_occupied"], "report" in transcript)
 
         # --- Patterns 3, 4, 5 & Blank-Slot Stress Case (Frontend JSC) ---
         jsc_bin = shutil.which("jsc") or "/System/Library/Frameworks/JavaScriptCore.framework/Versions/A/Helpers/jsc"
@@ -4823,7 +4823,7 @@ function mkRes(transcript, isFinal) {
             )
             self.assertEqual(res.get("status"), "OK")
             self.assertTrue(res.get("refresh_state"), f"Polite context control failed ({source}): {transcript!r}")
-            self.assertFalse(main_mod.store.space_live_state["sp-sh201"]["is_occupied"])
+            self.assertEqual(main_mod.store.space_live_state["sp-sh201"]["is_occupied"], "report" in transcript)
 
         # --- Pattern 3: Unresolved assignment in work orders (8 trials: ptt_amb_order, wake_amb_order, web_assign_name) ---
         for transcript in [
@@ -5222,7 +5222,7 @@ function mkRes(transcript, isFinal) {
             ("check in to this room", "check in to SH-201", False, True),
             ("check in to SH-201", "check in to this room", False, True),
             ("release this room", "release SH-201", True, False),
-            ("report broken projector in this room", "report broken projector in SH-201", True, False),
+            ("report broken projector in this room", "report broken projector in SH-201", True, True),
         ]:
             for source in ("VOICE_WEB", "VOICE_KIOSK"):
                 main_mod.store.__init__()
@@ -5284,7 +5284,7 @@ function mkRes(transcript, isFinal) {
             ("release S.H. 203.", "sp-sh203", True, False),
             ("release SH-201. Thank you.", "sp-sh201", True, False),
             ("check in to SH-201. Thanks.", "sp-sh201", False, True),
-            ("report broken projector in this room. Please.", "sp-sh201", True, False),
+            ("report broken projector in this room. Please.", "sp-sh201", True, True),
         ]:
             main_mod.store.__init__()
             main_mod.store.space_live_state[space_id]["is_occupied"] = start_occ
@@ -5531,7 +5531,8 @@ function mkRes(transcript, isFinal, extraAlts = []) {
                 allow_mutations=cmd.get("allow_mutations", True),
             )
             self.assertTrue(res.get("refresh_state"), f"Bound room execution failed for {label}: {res}")
-            self.assertEqual(main_mod.store.space_live_state["sp-sh201"]["is_occupied"], is_check)
+            # Checking in and reporting a fault leave the room in use; only a release frees it
+            self.assertEqual(main_mod.store.space_live_state["sp-sh201"]["is_occupied"], "release" not in cmd["transcript"].lower())
             self.assertEqual(main_mod.store.space_live_state["sp-lh204"]["is_occupied"], lh204_before)
 
         # Verify null-context-to-clicked-room controls never acquire sp-lh204

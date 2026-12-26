@@ -533,8 +533,7 @@ class VoiceRecognitionEngine:
         for q in commands:
             change = reading.asked_change(q)
             found = rooms.named(q)
-            if len(found) == 1:
-                named[found[0]["space_id"]] = found[0]["code"]
+            named.update({room["space_id"]: room["code"] for room in found})
             if change in ("book", "cancel_booking"):  # other codes and numbers are times, courses and head counts
                 continue
             tags |= self._mutating_action_tags(q)
@@ -550,6 +549,8 @@ class VoiceRecognitionEngine:
                 else:
                     nowhere = True
             elsewhere = elsewhere or bool(other) or (len(commands) > 1 and bool(found) and rooms.names_a_second_place(q, found[0]))
+        if not any(reading.asks_for_change(q) for q in commands):
+            return None
         again = "Please repeat one command with one room code."
         if len(named) > 1:
             return f"I heard different rooms ({', '.join(sorted(named.values()))}). {again}"
@@ -659,7 +660,7 @@ class VoiceRecognitionEngine:
         at_door = source == "VOICE_KIOSK"
         here = self.store.spaces.get(space_id_context or "")
         here = here if here and here["tenant_id"] == tenant_id else None
-        is_order = not reading.is_question(ql) and not reading.is_refused(ql)
+        is_order = not (reading.is_question(ql) or reading.is_refused(ql) or reading.SECOND_THOUGHT.search(ql))
         commands = [reading.plain(strip_wake_word(str(c), wake_word)[2] or str(c)) for c in [transcript, *(alternatives or [])] if str(c or "").strip()]
 
         intent, response_text, ui_action, tool = "READ_ONLY_GUARD", "", None, ""

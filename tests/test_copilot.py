@@ -80,7 +80,7 @@ class TestAICopilotGeminiUpgrade(unittest.TestCase):
                 "_call_gemini_free",
                 return_value=(None, "gemini-3.8-flash", "HTTP 429 on gemini-3.8-flash"),
             ):
-                res_fb = self.copilot.chat("horizon-univ", "CENTRAL_ADMIN", "Give me a live campus briefing")
+                res_fb = self.copilot.chat("horizon-univ", "CENTRAL_ADMIN", "How should I plan the open house?")
                 self.assertEqual(res_fb["llm_provider"], "local_built_in")
                 self.assertIn("temporarily unavailable", res_fb["response"])
 
