@@ -129,6 +129,16 @@ class TestOnlyWithAReason(ReleaseCase):
         self.assertEqual({self.status(e) for e in exams}, {"ACTIVE"})
         self.assertIn("exam", self.store.notification_dispatch_log[0]["message"].lower())
 
+    def test_a_protected_room_is_never_freed(self) -> None:
+        """A lab with chemicals or a server room is not for whoever looks for a free room."""
+        for room, kind, zone in (("A101", "wet_lab", True), ("A102", "classroom", True), ("A103", "server_room", False)):
+            self.store.spaces[room].update(type=kind, bms_exclusion_zone=zone)
+            self.add_class(room, -20, 40, f"Class in {room}")
+            self.sensor(room)
+        self.assertEqual(self.job(), {"A101": "KEPT", "A102": "KEPT", "A103": "KEPT"})
+        self.assertTrue(all(ev["status"] == "ACTIVE" for ev in self.store.schedules.values() if ev["tenant_id"] == COLLEGE))
+        self.assertIsNone(self.room("A101")["frees_at"])
+
     def test_only_where_the_building_is_set_to_it(self) -> None:
         self.store.buildings["arts"]["operational_mode"] = "SHADOW_RECOMMEND"
         self.store.space_live_state["A103"]["signal_seen"] = True

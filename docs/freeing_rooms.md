@@ -25,7 +25,8 @@ In every other case the room stays booked, and staff see that it looks empty and
 A class that has checked in keeps its room, whatever a sensor says later.
 So on the first day only rooms with a working sensor are freed. Rooms without one begin class by class, after somebody has checked in twice in a row.
 
-**Never freed:** exams, tests, quizzes, vivas, board meetings, and everything with a priority of 80 or more.
+**Never freed:** exams, tests, quizzes, vivas, board meetings, and everything with a priority of 80 or more. Also not wet labs, server rooms and all other protected
+rooms: they are not for whoever looks for a free room.
 
 ## What happens, minute by minute
 

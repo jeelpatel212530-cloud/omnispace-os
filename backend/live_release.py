@@ -2,8 +2,8 @@
 Freeing booked rooms in which nobody shows up (operational_mode ACTIVE_RELEASE). See docs/freeing_rooms.md.
 
 That nobody checked in proves little: teachers forget it. So a room is only freed for a reason (a sensor in it saw nobody, or
-this class always checks in and today did not), never during an exam, after its teacher was asked, and the class gets the
-room back with one press.
+this class always checks in and today did not), never during an exam, never a lab or another protected room, after its
+teacher was asked, and the class gets the room back with one press.
 """
 
 from __future__ import annotations
@@ -12,7 +12,7 @@ import re
 from datetime import datetime, timedelta
 from typing import Any, Callable, Dict, Iterable, List, Optional
 
-from backend.core import SENSORS, UNUSED_AFTER, ConflictError, OmniSpaceStore, class_title, iso_now, parse_iso, utc_now
+from backend.core import HARD_EXCLUDED_SPACE_TYPES, SENSORS, UNUSED_AFTER, ConflictError, OmniSpaceStore, class_title, iso_now, parse_iso, utc_now
 
 ASK_AFTER = timedelta(minutes=10)
 TIME_TO_ANSWER = timedelta(minutes=5)
@@ -25,6 +25,11 @@ EXAM = re.compile(r"\b(?:exam\w*|mid[\s-]?(?:term|sem)\w*|end[\s-]?sem\w*|viva|f
 
 def never_freed(ev: Dict[str, Any]) -> bool:
     return int(ev.get("priority_weight") or 0) >= IMPORTANT or bool(EXAM.search(f"{ev.get('title') or ''} {ev.get('course_or_dept_code') or ''}"))
+
+
+def protected(room: Dict[str, Any]) -> bool:
+    """A lab with chemicals or a server room is not for whoever looks for a free room."""
+    return bool(room.get("bms_exclusion_zone")) or room.get("type") in HARD_EXCLUDED_SPACE_TYPES
 
 
 class LiveRelease:
@@ -68,7 +73,8 @@ class LiveRelease:
                 asked = live["asked"] = {
                     "event_id": ev["event_id"], "at": now.isoformat(), "who": teachers(ev), "kept_noted": False,
                     "habit": self._always_checked_in(history.get(_series(ev), []))}
-            reason = "" if never_freed(ev) else "SENSOR" if sensor else "HABIT" if asked["habit"] else ""
+            keep = protected(self.store.spaces[space_id])
+            reason = "" if keep or never_freed(ev) else "SENSOR" if sensor else "HABIT" if asked["habit"] else ""
             if first:
                 asked_now += bool(asked["who"])
                 self._ask(tenant_id, space_id, ev, asked["who"], bool(reason))
@@ -84,7 +90,7 @@ class LiveRelease:
                 self._free(tenant_id, space_id, ev)
                 found.append(self._line(space_id, ev, "AUTO_RELEASED: nobody came", changed=True))
             elif not reason and (unused or sensor):
-                why = "KEPT_EXAM: exams and important bookings are never freed" if never_freed(ev) else "KEPT_UNSURE: no sensor that works is in the room and these classes do not always check in, so please look"
+                why = "KEPT_PROTECTED: labs and other protected rooms are never freed" if keep else "KEPT_EXAM: exams and important bookings are never freed" if never_freed(ev) else "KEPT_UNSURE: no sensor that works is in the room and these classes do not always check in, so please look"
                 found.append(self._line(space_id, ev, why, changed=not asked["kept_noted"]))
                 asked["kept_noted"] = True
         if asked_now:

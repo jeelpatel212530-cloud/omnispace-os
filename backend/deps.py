@@ -240,8 +240,10 @@ def notify_ghost_rooms(tenant_id: str, ghosts: list) -> None:
     freed = [g for g in fresh if g["action_taken"].startswith("AUTO")]
     rest = [g for g in fresh if g not in freed]
 
+    why = {"KEPT_EXAM": ", an exam or an important booking", "KEPT_PROTECTED": ", a protected room"}
+
     def rooms(some: list) -> str:
-        return ", ".join(f"{g['room']} ({g['event']}{', an exam or an important booking' if g['action_taken'].startswith('KEPT_EXAM') else ''})" for g in some[:5]) + (f" and {len(some) - 5} more" if len(some) > 5 else "")
+        return ", ".join(f"{g['room']} ({g['event']}{why.get(g['action_taken'].partition(':')[0], '')})" for g in some[:5]) + (f" and {len(some) - 5} more" if len(some) > 5 else "")
 
     def many(some: list) -> str:
         return "1 booked room" if len(some) == 1 else f"{len(some)} booked rooms"
