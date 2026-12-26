@@ -332,6 +332,7 @@ dialog::backdrop { background: rgb(3 7 18 / 0.72); }
   color: #7dd3fc;
 }
 .voice-orb-dot,
+.voice-orb-core,
 .voice-hud-orb {
   display: inline-block;
   border-radius: 50%;
@@ -348,32 +349,32 @@ dialog::backdrop { background: rgb(3 7 18 / 0.72); }
   height: 34px;
 }
 
-.voice-state-idle .voice-orb-dot,
+.voice-state-idle :is(.voice-orb-dot, .voice-orb-core),
 .voice-hud-orb.voice-state-idle {
   background: radial-gradient(circle at 35% 35%, #94a3b8, #475569);
   box-shadow: 0 0 4px rgba(148, 163, 184, 0.4);
 }
-.voice-state-wake .voice-orb-dot,
+.voice-state-wake :is(.voice-orb-dot, .voice-orb-core),
 .voice-hud-orb.voice-state-wake {
   background: radial-gradient(circle at 35% 35%, #67e8f9, #0ea5e9);
   animation: voicePulse 1.4s infinite ease-in-out;
 }
-.voice-state-listening .voice-orb-dot,
+.voice-state-listening :is(.voice-orb-dot, .voice-orb-core),
 .voice-hud-orb.voice-state-listening {
   background: radial-gradient(circle at 35% 35%, #a5f3fc, #06b6d4 65%, #1d4ed8);
   animation: voicePulse 0.9s infinite ease-in-out;
 }
-.voice-state-processing .voice-orb-dot,
+.voice-state-processing :is(.voice-orb-dot, .voice-orb-core),
 .voice-hud-orb.voice-state-processing {
   background: radial-gradient(circle at 35% 35%, #fde68a, #f59e0b);
   animation: voicePulse 0.7s infinite ease-in-out;
 }
-.voice-state-speaking .voice-orb-dot,
+.voice-state-speaking :is(.voice-orb-dot, .voice-orb-core),
 .voice-hud-orb.voice-state-speaking {
   background: radial-gradient(circle at 35% 35%, #6ee7b7, #10b981);
   animation: voiceSpeak 0.65s infinite alternate ease-in-out;
 }
-.voice-state-error .voice-orb-dot,
+.voice-state-error :is(.voice-orb-dot, .voice-orb-core),
 .voice-hud-orb.voice-state-error {
   background: radial-gradient(circle at 35% 35%, #fca5a5, #dc2626);
   box-shadow: 0 0 12px rgba(239, 68, 68, 0.7);
@@ -444,29 +445,13 @@ dialog::backdrop { background: rgb(3 7 18 / 0.72); }
 }
 
 .kiosk-voice-dock {
-  position: fixed;
-  right: 20px;
-  bottom: 20px;
-  z-index: 1100;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 8px;
+  position: fixed; right: 20px; bottom: 16px; z-index: 1100; display: flex; align-items: center; gap: 12px;
+  max-width: calc(100vw - 40px); padding: 10px 16px 10px 10px; background: var(--surface); border: 1px solid var(--border); border-radius: 14px;
 }
-.kiosk-voice-orb {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  padding: 12px 18px;
-  border-radius: 999px;
-  border: 1px solid rgba(56, 189, 248, 0.6);
-  background: rgba(15, 23, 42, 0.94);
-  color: #f8fafc;
-  font-weight: 600;
-  font-size: 0.9rem;
-  cursor: pointer;
-  box-shadow: 0 10px 28px rgba(2, 6, 23, 0.55), 0 0 18px rgba(56, 189, 248, 0.35);
-}
+.kiosk-voice-orb { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 56px; height: 56px; padding: 0; border: 1px solid #35507f; border-radius: 50%; background: var(--surface-2); cursor: pointer; }
+.voice-orb-core { width: 30px; height: 30px; }
+.kiosk-voice-status { font-weight: 600; }
+.kiosk-voice-hint { font-size: 0.85rem; color: var(--muted); }
 
 .voice-audit-list {
   display: flex;
@@ -562,7 +547,6 @@ dialog::backdrop { background: rgb(3 7 18 / 0.72); }
   .model { height: 360px; }
   .corridor { gap: 0 12px; }
   .facts { gap: 5px 10px; }
-  .kiosk-voice-dock { left: 12px; right: 12px; bottom: 10px; align-items: center; }
-  .kiosk-voice-orb { width: 100%; justify-content: center; }
+  .kiosk-voice-dock { position: static; max-width: none; margin: 0 12px 16px; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }

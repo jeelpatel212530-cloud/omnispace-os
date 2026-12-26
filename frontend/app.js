@@ -314,11 +314,11 @@ function renderFirstStep() {
   box.classList.toggle("hidden", Boolean(spaces.length));
   if (spaces.length) return;
   const canAdd = may("editCampus");
-  fill(box, `<h2>${buildings.length ? "Next step: add the rooms" : "First step: add your first building"}</h2>
+  fill(box, `<h2>${!canAdd ? "No rooms yet" : buildings.length ? "Next step: add the rooms" : "First step: add your first building"}</h2>
     <p class="muted">${canAdd
     ? (buildings.length ? `${esc(buildings[0].name)} has no rooms yet. Rooms, bookings and repairs appear here as soon as there is one.`
       : "Then add its rooms. Rooms, bookings and repairs appear here as soon as there is one.")
-    : "No rooms have been added yet. Your institution's admin does this first."}</p>
+    : "Your institution's admin adds the buildings and rooms first. Then you see here which rooms are free."}</p>
     ${canAdd ? `<div class="inline-actions">
       <button type="button" class="btn primary" data-act="${buildings.length ? "addRoom" : "addBuilding"}">${buildings.length ? "Add a room" : "Add a building"}</button>
       <button type="button" class="btn" data-act="section" data-tab="tab-spatial-stage5">Or describe it in words, or upload a plan</button></div>` : ""}`);

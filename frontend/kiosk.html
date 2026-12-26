@@ -6,7 +6,7 @@
   <title>Room tablet</title>
   <link rel="manifest" href="/manifest.json" />
   <meta name="theme-color" content="#020617" />
-  <link rel="stylesheet" href="/static/styles.css?v=6eb71cb52d99" />
+  <link rel="stylesheet" href="/static/styles.css?v=4358ffdc29aa" />
   <style>
     body { background: #020617; }
     .kiosk-wrap { max-width: 920px; margin: 0 auto; padding: 18px 20px 104px; } /* room for the voice button at the bottom */
@@ -25,7 +25,7 @@
     .kiosk-banner { margin: 0 0 14px; padding: 12px 16px; border: 1px solid #34d399; border-radius: 10px; background: #14463b; font-size: 1.02rem; }
     .kiosk-banner.is-error { background: #5b1a24; border-color: #f87171; }
     .not-set-up .needs-setup, .not-set-up .kiosk-voice-dock { display: none; }
-    @media (max-width: 600px) { .kiosk-wrap { padding: 14px 12px 104px; } .kiosk-hero { padding: 16px; } .kiosk-hero h1 { font-size: 1.6rem; } }
+    @media (max-width: 600px) { .kiosk-wrap { padding: 14px 12px 0; } .kiosk-hero { padding: 16px; } .kiosk-hero h1 { font-size: 1.6rem; } }
   </style>
 </head>
 <body class="not-set-up">
@@ -62,7 +62,7 @@
       <div class="inline-actions full"><button type="submit" class="btn primary">Report the fault</button><button type="button" id="btnFaultCancel" class="btn">Cancel</button></div>
     </form>
   </dialog>
-  <script src="/static/kiosk.js?v=6eb71cb52d99"></script>
-  <script src="/static/voice_assistant.js?v=6eb71cb52d99"></script>
+  <script src="/static/kiosk.js?v=4358ffdc29aa"></script>
+  <script src="/static/voice_assistant.js?v=4358ffdc29aa"></script>
 </body>
 </html>
