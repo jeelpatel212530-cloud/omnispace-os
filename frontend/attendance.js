@@ -35,7 +35,11 @@
   // ---- today: I am here ------------------------------------------------------------
   async function drawToday() {
     view.day ||= today();
-    await Promise.all([may("staffHere") && drawHere(), may("myAttendance") && drawMine(), may("takeAttendance") && !open && drawClasses()]);
+    if (open) {
+      ["classesCard", "hereCard"].forEach((x) => $(x).classList.add("hidden"));
+      $("classCard").classList.remove("hidden");
+    }
+    await Promise.all([may("staffHere") && !open && drawHere(), may("myAttendance") && drawMine(), may("takeAttendance") && !open && drawClasses()]);
   }
   async function drawHere() {
     const { today: now, days } = await api(address("/staff/mine"));
