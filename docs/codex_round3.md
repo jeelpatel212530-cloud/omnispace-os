@@ -27,6 +27,8 @@ about what is new since then. It is an ordinary review of correctness: does the 
 4. **Days without classes** (`backend/days_off.py`), together with 1 and 3: a day is added after the timetable, before it, taken off again, overlaps another one.
 5. **Attendance** (`docs/attendance.md`, `backend/attendance.py`). Percentages after a correction, a changed list, a cancelled class, a freed room; two groups in one class; a machine and a teacher
    who say different things. The numbers in the report, on the student's page and in the saved file must be the same.
-6. **Saving** (`backend/persistence.py`): two people change the same thing at the same moment, on SQLite and PostgreSQL. Either both changes are there or one is refused with a reason.
+6. **QR codes** (`frontend/qr.js`, `/api/v1/connectors/qr-scan`): a code of another institution, an old code after a room was renamed or deleted, a student who types a code instead of
+   scanning it, a scan at the moment somebody else takes the room. Whoever may not do something in the room's details may not do it with a scan either.
+7. **Saving** (`backend/persistence.py`): two people change the same thing at the same moment, on SQLite and PostgreSQL. Either both changes are there or one is refused with a reason.
 
 Quality counts more than number. If a rule is not written down anywhere, list it as a question for Jeel, not as an error.

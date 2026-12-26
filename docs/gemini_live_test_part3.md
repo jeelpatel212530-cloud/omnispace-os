@@ -13,9 +13,9 @@ report, the user guide and the documents.
 - Section 5b: 8 of 8, with one real error found and fixed by Gemini (`e6106c6`, `3c54e46`): the list came back above the class while a teacher was taking
   attendance. Section 5c: 6 of 6.
 - Section 5d: 6 of 6. N-01 to N-03 failed on `0a2f0c4` (A101 in Academic Block A was taken for another 101), fixed in `b4fb9be`, passed on `1e51432`.
-- Section 6: all six documents are written, and corrected on 26 December, 21:35. Whole plan so far: 146 cases, 129 passed, 0 failed, 17 not tested.
-- **Still to do, on the newest commit: section 5e (freeing empty rooms), and what it changes in the documents.** First stop the test server and start it again with
-  `scripts/test_campus.py --fresh`, and load the page again. If anything asks for a password or a key, skip it, write NOT TESTED and why, and go on.
+- Section 5e: 5 of 5 on `48da38d`, and F-06 (a wet lab is never freed) on `19394d0`. Section 6: all six documents are written and corrected.
+- **Still to do, on the newest commit: section 5f (QR codes) and 5g (a break), and what they change in the documents.** First stop the test server and start it
+  again with `scripts/test_campus.py --fresh`, and load the page again. If anything asks for a password or a key, skip it, write NOT TESTED and why, and go on.
 
 ## Before you begin
 
@@ -207,6 +207,35 @@ New on 26 December: a booked room is given to others when nobody comes, but only
 | F-03 | Meera Iyer (teacher) books a free room from now on for one hour, does **not** check in, and leaves the page open for 11 minutes | By itself, without loading again: "Is your class in ...?" with *We are here* and *It does not take place: free the room* |
 | F-04 | Press *We are here* | The question is gone, the room is "In use" |
 | F-05 | Asha Rao: *Records and settings*, *Show the report* | Opens without an error. If rooms were freed, it says how many, and how many were taken back |
+
+## 5f. QR codes
+
+Jeel missed the QR scanner and the QR generator of the old home page. The functions were still there, but taken apart and hard to find. They have their own section in the
+menu again: *QR codes*.
+
+| No. | What to do | What must be seen |
+|---|---|---|
+| Q-01 | Asha Rao opens *QR codes* | On the left "Scan the code of a room" with four choices, on the right "Make the code for a door" with the door sign of a room |
+| Q-02 | Choose *Science Block*, then S101 | The sign shows S101, and the button says how many codes of Science Block it prints. The sign claims nothing about privacy laws |
+| Q-03 | *Save it as a picture*, then *Print this code*, then *Print all codes of Science Block* | A PNG in Downloads. Two new tabs: one sign, and one page with a sign for each room of this building only |
+| Q-04 | Meera Iyer (teacher) opens *QR codes* | Only the scanner. She cannot make codes |
+| Q-05 | *Occupy the room*, then *Take a picture of the code* with the PNG from Q-03 | "S101 is occupied" with the time, and in *Rooms* it is "In use" |
+| Q-06 | *Free the room*, the same picture | "S101 is free", and in *Rooms* it is not "In use" any more |
+| Q-07 | *Free it and report a fault*, the same picture, write "Projector stays dark" | "S101 is free ... The fault is reported as ...", and it stands under *Repairs* of Vikram Shah |
+| Q-08 | A picture without a QR code, and the word "nonsense" in the field for the room code | Each time a sentence that says what is wrong. Nothing changes |
+| Q-09 | Kabir Das (student): *QR codes*, type S101 and press *Go*. Then the picture | First "Scan the code on the room's door to check in", then "S101 is occupied". He cannot free rooms |
+| Q-10 | *Start the camera* | Chrome asks for the camera. **Do not press Allow.** Close the question: the page says what else is possible. The camera itself is tested in `qr_codes_occupy_and_free_a_room`, and by Jeel |
+
+## 5g. A break is not "nobody came"
+
+New in `2cd815e`. The test program can pretend that a sensor saw people an hour ago and nobody now. In the console of the page: `await api("/test-sensor/" + state.data.spaces.find((s) => s.code === "A101").space_id, { method: "POST" })`.
+It is only in the test program, never in the real one.
+
+| No. | What to do | What must be seen |
+|---|---|---|
+| F-07 | Asha Rao: "free it automatically" in all buildings. Take a classroom whose class began more than 15 minutes ago and in which nobody is. Run the line above for it, then *Find unused bookings* | It stands under "Freed now" |
+| F-08 | The same with another classroom, but instead of the line: *Room sensors*, *Try it with one reading*, 20 people, then a second reading with 0. Then *Find unused bookings* | It is not freed and not in the list: the class was there, this is a break |
+| F-09 | Meera Iyer books a free classroom for the next hour, and the same room for the hour after it, both with the same title. She checks in once | Both hours belong to her now. In the second hour nobody asks her "Is your class in ...?" (if you cannot wait that long, write NOT TESTED; `tests/test_live_release.py` does it) |
 
 ## 6. The documents
 

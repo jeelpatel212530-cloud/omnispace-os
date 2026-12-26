@@ -101,7 +101,7 @@ class LiveRelease:
                 self._free(tenant_id, space_id, ev)
                 found.append(self._line(space_id, ev, "AUTO_RELEASED: nobody came", changed=True))
             elif not reason and (unused or sensor):
-                why = "KEPT_PROTECTED: labs and other protected rooms are never freed" if keep else "KEPT_EXAM: exams and important bookings are never freed" if never_freed(ev) else "KEPT_UNSURE: no sensor that works is in the room and these classes do not always check in, so please look"
+                why = "KEPT_PROTECTED: wet labs, server rooms and other protected rooms are never freed" if keep else "KEPT_EXAM: exams and important bookings are never freed" if never_freed(ev) else "KEPT_UNSURE: no sensor that works is in the room and these classes do not always check in, so please look"
                 found.append(self._line(space_id, ev, why, changed=not asked["kept_noted"]))
                 asked["kept_noted"] = True
         if asked_now:
