@@ -467,6 +467,7 @@ def own_data_is_found_and_brought_in(browser: Browser) -> None:
     out = page.locator("#sourceOutput")
     expect(out).to_contain_text("4 classes to add")
     expect(out).to_contain_text("read as afternoon")
+    expect(out).to_contain_text("Compilers in Z-101, Monday 07:00 to 08:00, B.Tech 4A")
     expect(out).to_contain_text("Ethics")
     page.get_by_role("button", name="Import it", exact=True).click()
     expect(out).to_contain_text("4 classes added")

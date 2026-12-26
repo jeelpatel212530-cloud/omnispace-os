@@ -86,6 +86,24 @@ class TestFiles(unittest.TestCase):
         self.assertEqual([t.name for t in reader.best_first(tables, "TIMETABLE")][0], "Classes")
         self.assertEqual([t.name for t in reader.best_first(tables, "ROOMS")][0], "Rooms")
 
+    def test_two_batches_in_one_cell_are_two_classes(self) -> None:
+        def cell(text: str) -> list:
+            data = sheet(["Day", "9:00-10:00", "10:00-11:00"], ["Mon", text, ""], title="4A")
+            lines = weekly(reader.tables_of_file("w.xlsx", data)[0], rooms=("LAB 1", "LAB 2", "LH-204", "A101", "A102", "204"))
+            self.assertEqual({(x["day"], x["start_time"], x["end_time"], x["group"]) for x in lines}, {("Mon", "09:00", "10:00", "4A")})
+            return [(x["course_code"], x["room_code"]) for x in lines]
+
+        both = [("B1 DBMS", "LAB 1"), ("B2 OS", "LAB 2")]
+        for text in ("B1 DBMS LAB 1\nB2 OS LAB 2", "B1 DBMS (LAB-1) / B2 OS (LAB-2)", "B1 DBMS-LAB1, B2 OS-LAB2", "B1 DBMS LAB 1\nDr. Rao\nB2 OS LAB 2\nDr. Shah", "B1 DBMS\nLAB 1\nDr. Rao\nB2 OS\nLAB 2",
+                     "LAB 1 B1 DBMS / LAB 2 B2 OS"):
+            self.assertEqual(cell(text), both, text)
+        self.assertEqual(cell("DBMS A101/A102"), [("DBMS", "A101"), ("DBMS", "A102")])  # one class in two rooms
+        for text in ("DBMS\nLH-204\nDr. Rao", "LH-204\nDBMS", "DBMS LH 204", "DBMS LH-204 LH-204"):
+            self.assertEqual(cell(text), [("DBMS", "LH-204")], text)
+        self.assertEqual(cell("Library"), [("Library", "")])
+        data = sheet(["Day", "9:00-10:00", "10:00-11:00"], ["Mon", "CS 101 LH-204", ""], title="4A")
+        self.assertEqual([(x["course_code"], x["room_code"]) for x in weekly(reader.tables_of_file("w.xlsx", data)[0], rooms=("CS101", "LH-204"))], [("CS 101", "LH-204")])
+
     def test_sheets_that_belong_together(self) -> None:
         def week(course: str) -> list:
             return [["Day", "9:00-10:00", "2:00-3:00"], ["Mon", f"{course} LH-204", "Lab LAB 2"], ["Tue", "", f"{course} LH-204"]]

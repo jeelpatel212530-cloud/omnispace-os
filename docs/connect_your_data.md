@@ -39,7 +39,7 @@ type them in again, and the college keeps control of its data.
 
 One line per class: a day of the week (name, short form or number) or a date; start and end, or one column "09:00-10:00",
 or a period number with the institution's own period times. A column can point to another table (`room_id` → `rooms.code`).
-Or a weekly grid as people draw it in Excel: days on one side, times on the other, "DBMS LH-204" in the cells.
+Or a weekly grid as people draw it in Excel: days on one side, times on the other, "DBMS LH-204" in the cells. Two batches in one cell ("B1 DBMS LAB 1 / B2 OS LAB 2") are two classes at the same time.
 
 **One sheet or file for each section.** Sheets of the same kind (one for each section, room or day) are read together. A file is about
 the sections that are named in it, by a column, by the sheet or by the name of the file. So the list of 4B never cancels a class

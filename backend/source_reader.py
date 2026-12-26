@@ -323,11 +323,11 @@ def timetable_lines(
         if not any(text_of(value) for value in row):
             continue
         line: Dict[str, Any] = {"line": number, "course_code": said("course_code"), "room_code": said("room_code")}
+        clocks: List[Tuple[str, int, str]] = []
         if "group" in place or table.group:
             line["group"] = said("group") if "group" in place else table.group
         if table.grid:
             line["line"] = row[table.columns.index("line")]
-            line["course_code"], line["room_code"] = _cell_of_a_grid(said("course_code"), rooms, table)
         if "date" in place:
             line["date"] = _date(cell("date"))
         elif "day" in place:
@@ -340,23 +340,25 @@ def timetable_lines(
         both = time_range(cell("time_range")) if "time_range" in place else None
         if both:
             start, end, how = both
-            times += [(line, "start_time", start, how), (line, "end_time", end, how)]
+            clocks += [("start_time", start, how), ("end_time", end, how)]
         elif "period" in place and "start_time" not in place:
             for meaning, text in zip(("start_time", "end_time"), (periods or {}).get(said("period"), ("", "")), strict=False):
                 minutes, how = clock(text)
                 line[meaning] = text
                 if minutes is not None:
-                    times.append((line, meaning, minutes, how))
+                    clocks.append((meaning, minutes, how))
         else:
             for meaning in ("start_time", "end_time"):
                 minutes, how = clock(cell(meaning))
                 if minutes is None:
                     line[meaning] = text_of(cell(meaning) if meaning in place else cell("time_range"))
                 else:
-                    times.append((line, meaning, minutes, how))
+                    clocks.append((meaning, minutes, how))
         if "expected_headcount" in place:
             line["expected_headcount"] = said("expected_headcount")
-        lines.append(line)
+        for course, room in _cells_of_a_grid(line["course_code"], rooms, table) if table.grid else [(line["course_code"], line["room_code"])]:
+            lines.append({**line, "course_code": course, "room_code": room})
+            times += [(lines[-1], *clock_time) for clock_time in clocks]
 
     afternoon = _read_the_clock(times)
     order = ("line", "course_code", "room_code", "day", "date", "start_time", "end_time", "expected_headcount", "group")
@@ -393,39 +395,76 @@ def plain_code(code: str) -> str:
     return re.sub(r"\W+|_+", "-", re.sub(r"(?<!\d)[\W_]+|[\W_]+(?!\d)", "", code))
 
 
+Place = Tuple[int, int, str, bool]  # where a room stands in a text: from, to, its code, and whether it is written exactly like that
+
+
 @lru_cache(maxsize=8)
-def _room_finder(rooms: Tuple[str, ...]) -> Callable[[str], Tuple[str, str]]:
-    """Finds a room in a text: (its code, how it is written there). First exactly as it is, then 'LH 204' for LH-204."""
-    def pattern(written: Iterable[str]) -> Any:
-        return re.compile(rf"(?<![\w-])(?:{'|'.join(sorted(written, key=len, reverse=True))})(?![\w-])", re.I)
+def _room_finder(rooms: Tuple[str, ...]) -> Callable[[str], List[Place]]:
+    """Finds the rooms in a text, in order: as they are written, and also 'LH 204' for LH-204. The longer one counts, so that is not 204."""
+    def pattern(written: Iterable[str], before: str) -> Any:
+        return re.compile(rf"(?<!{before})(?:{'|'.join(sorted(written, key=len, reverse=True))})(?![\w-])", re.I)
 
     exact = {room.upper(): room for room in rooms if room.strip()}
     similar: Dict[str, List[str]] = {}
     for room in exact.values():
         similar.setdefault(plain_code(room), []).append(room)
-    loose = {code: re.findall(r"[A-Z]+|\d+", code) for code, same in similar.items() if len(same) == 1}
-    ways = [(pattern(map(re.escape, exact)), lambda found: exact.get(found.upper()))] if exact else []
-    several = [r"[\s._/-]*".join(parts) for parts in loose.values() if len(parts) > 1]
-    if several:
-        ways.append((pattern(several), lambda found: next(iter(similar.get(plain_code(found), [])), None)))
+    several = [re.findall(r"[A-Z]+|\d+", code) for code, same in similar.items() if len(same) == 1]
+    several = [parts for parts in several if len(parts) > 1 and parts[0].isalpha()]
+    as_it_is = pattern(map(re.escape, exact), r"[\w-]") if exact else None
+    otherwise = pattern([r"[\s._/-]*".join(parts) for parts in several], r"\w") if several else None
 
-    def find(words: str) -> Tuple[str, str]:
-        for way, room_of in ways:
-            found = [(room, m[0]) for m in way.finditer(words) for room in [room_of(m[0])] if room]
-            if found:
-                return max(found, key=lambda f: len(f[1]))
-        return "", ""
+    def find(words: str) -> List[Place]:
+        seen = [(m.start(), m.end(), exact[m[0].upper()], True) for m in as_it_is.finditer(words)] if as_it_is else []
+        seen += [(m.start(), m.end(), similar[plain_code(m[0])][0], False) for m in otherwise.finditer(words) if plain_code(m[0]) in similar] if otherwise else []
+        found: List[Place] = []
+        for place in sorted(seen, key=lambda p: (p[0] - p[1], not p[3])):
+            if all(place[1] <= start or end <= place[0] for start, end, *_ in found):
+                found.append(place)
+        return sorted(found)
 
     return find
 
 
-def _cell_of_a_grid(text: str, rooms: Sequence[str], table: Table) -> Tuple[str, str]:
-    """'DBMS\\nLH-204\\nDr. Rao' is the class DBMS in LH-204. A sheet that is about one room names it above or on its tab."""
-    room_in = _room_finder(tuple(rooms))
-    room, there = room_in(text)
-    first = next((part for part in re.split(r"[\n|]+", text) if part.strip() and room_in(part)[1] != part.strip()), text)
-    course = re.sub(rf"\(?\[?\s*{re.escape(there)}\s*\]?\)?", " ", first, flags=re.I) if room else first
-    return re.sub(r"\s+", " ", course).strip(" -,:/()") or text.strip(), room or room_in(table.name)[0] or room_in(table.title)[0]
+def _tidy(text: str) -> str:
+    return re.sub(r"\s+", " ", text).strip(" -,:;/|()[]&+")
+
+
+def _cells_of_a_grid(text: str, rooms: Sequence[str], table: Table) -> List[Tuple[str, str]]:
+    """
+    'DBMS\\nLH-204\\nDr. Rao' is the class DBMS in LH-204, and 'B1 DBMS LAB 1 / B2 OS LAB 2' are two classes at the same
+    time. A sheet that is about one room names it above or on its tab.
+    """
+    find = _room_finder(tuple(rooms))
+    places = find(text)
+
+    def named(part: str, last: bool) -> str:
+        """The line of a part that names the class: what stands further away from the room is mostly a teacher."""
+        said = [line for line in map(_tidy, re.split(r"[\n|]+", part)) if line]
+        return said[-1 if last else 0] if said else ""
+
+    if len({room for _, _, room, _ in places}) > 1:
+        ends = [0, *(end for _, end, *_ in places)]
+        before = [named(text[ends[n]:start], n > 0) for n, (start, *_) in enumerate(places)]
+        if not before[0]:  # the room comes first
+            starts = [*(start for start, *_ in places), len(text)]
+            before = [named(text[end:starts[n + 1]], False) for n, (_, end, *_) in enumerate(places)]
+        found: Dict[str, str] = {}
+        course = ""
+        for (_, _, room, _), said in zip(places, before, strict=True):
+            course = said or course  # 'DBMS A101/A102' is one class in two rooms
+            if course:
+                found.setdefault(room, course)
+        if found:
+            return [(course, room) for room, course in found.items()]
+    if not places:
+        elsewhere = [*find(table.name), *find(table.title)]
+        return [(named(text, False) or text.strip(), elsewhere[0][2] if elsewhere else "")]
+    room = max(places, key=lambda p: (p[3], p[1] - p[0]))[2]
+    rest = text
+    for start, end, code, _ in reversed(places):
+        if code == room:
+            rest = f"{rest[:start]} {rest[end:]}"
+    return [(named(rest, False) or text.strip(), room)]
 
 
 def punch_lines(table: Table, columns: Dict[str, str], rooms: Dict[str, str]) -> List[Dict[str, str]]:
