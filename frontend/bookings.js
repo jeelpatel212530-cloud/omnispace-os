@@ -23,6 +23,7 @@
   async function draw() {
     if (!state.data) return;
     view.date ||= campusParts().date;
+    document.querySelector('#bookingViews [data-view="book"]').textContent = may("book") ? "Find or book a room" : "Find a free room";
     fillSelect("ttBuilding", [["", "All buildings"], ...buildingOptions()]);
     fillSelect("bookBuilding", [["", "Any building"], ...buildingOptions()]);
     $("ttBuilding").value = view.building;

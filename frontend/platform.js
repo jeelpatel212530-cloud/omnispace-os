@@ -37,7 +37,7 @@
       <div class="muted">${esc([a.org_name, a.deployment_scope, a.email && !a.email.startsWith("Private") && a.email, a.phone && !a.phone.startsWith("Private") && a.phone].filter(Boolean).join(" · "))}</div></div>
       ${buttons("orgAdmin", a.admin_id, a.status === "ACTIVE", a.display_name)}</li>`).join("") || '<li class="muted">Nobody yet.</li>');
     fillSelect("lowerAdminOrg", state.institutions.map((o) => [o.tenant_id, o.name]));
-    fill("govProviderTeamList", (dash?.service_provider_team || []).map((p) => `<li><div><strong>${esc(p.display_name)}</strong><div class="muted">${esc(p.title)}</div></div></li>`).join(""));
+    fill("govProviderTeamList", (dash?.service_provider_team || []).map((p) => `<li><div><strong>${esc(inPlainWords(p.display_name))}</strong><div class="muted">${esc(p.title.replace(/^Chosen Master Admin — /, ""))}</div></div></li>`).join(""));
     fill("govPlatformAuditList", (dash?.platform_audit_log || []).slice(0, 40).map((e) => `<li><span>${esc(inPlainWords(e.summary))}</span>${e.timestamp ? ` <span class="muted">${esc(when(e.timestamp))}</span>` : ""}</li>`).join(""));
     settle("masterRoleSwitchToggle", state.roleSwitch.enabled);
     drawEmblems();

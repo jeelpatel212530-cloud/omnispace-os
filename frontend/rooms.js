@@ -140,7 +140,7 @@
       may("doorCodes") && act("printDoorCode", "Print the door code"),
       may("doorCodes") && act("saveDoorCode", "Save the door code (PNG)"),
       may("doorTablet") && act("doorTablet", "Set up a door tablet"),
-      may("guestCode") && act("guestCode", "Give a guest 2-hour access"),
+      may("guestCode") && act("guestCode", "Give a guest a code"),
     ].filter(Boolean);
 
     const moreOpen = $("roomInspector").querySelector("details")?.open;

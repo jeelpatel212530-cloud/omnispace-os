@@ -119,9 +119,16 @@ function applyRoles() {
   document.querySelectorAll("#phaseTabs .tab").forEach((tab) => {
     tab.classList.toggle("hidden", !may(tab.dataset.tab) || state.hiddenTabs.includes(tab.dataset.tab));
   });
-  const people = isPlatformRole(state.role) ? "Institutions" : "People and permissions"; // the platform's team uses the same section for their own work
-  $("h-people").textContent = people;
-  document.querySelector('[data-tab="tab-governance"]').textContent = people;
+  const names = { // a section is called after what this person finds in it
+    "tab-scheduler": may("book") ? "Timetable and booking" : "Timetable and free rooms",
+    "tab-ai": may("energy") ? "Assistant and energy" : "Assistant",
+    "tab-vertical-ops": may("shifts") ? "Visitors and shifts" : "Visitors",
+    "tab-governance": isPlatformRole(state.role) ? "Institutions" : "People and permissions",
+  };
+  for (const [id, name] of Object.entries(names)) {
+    document.querySelector(`#phaseTabs [data-tab="${id}"]`).textContent = name;
+    $(id).querySelector("h2").textContent = name;
+  }
   document.querySelectorAll("#phaseTabs .nav-group").forEach((group) => {
     group.classList.toggle("hidden", !group.querySelector(".tab:not(.hidden)"));
   });

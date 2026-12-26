@@ -248,7 +248,19 @@
     const r = await post("/api/v1/ops/db-verify-restore", id ? { snapshot_id: id } : {});
     showBox("s6BackupOutput", r.verified ? `The backup ${r.snapshot_id} was restored into a test database and is complete.` : "This backup could not be restored.", !r.verified);
   };
-  actions.securityStatus = async () => showBox("s6BackupOutput", await api("/api/v1/ops/security-status"));
+  actions.securityStatus = async () => {
+    const s = await api("/api/v1/ops/security-status");
+    const rows = [
+      ["Requests a minute, for one person", s.rate_limiting.enabled ? `${s.rate_limiting.default_rpm} to look, ${s.rate_limiting.write_rpm} to change, ${s.rate_limiting.auth_rpm} to sign in` : "No limit"],
+      ["Signing out ends the session at once", s.jwt_refresh_and_revocation],
+      ["Database", s.persistence.backend],
+      ["Institutions are kept apart in the database", s.rls_role_audit.note || s.rls_role_audit.safe],
+      ["Licence of an own server", `${s.license.key_pinned ? "checked with the built-in key" : "no key built in"}, last check: ${words(s.license.last_validation_status).toLowerCase()}`],
+      ["Websites that may use this server", s.cors_allowed_origins.join(", ")],
+      ["Protection in the browser", s.security_headers.join(", ")],
+    ];
+    showBox("s6BackupOutput", { html: `<dl class="facts">${rows.map(([name, value]) => `<dt>${name}</dt><dd>${esc(factText(value))}</dd>`).join("")}</dl>` });
+  };
 
   sections["tab-telemetry"] = drawSensors;
   sections["tab-devops"] = () => {
