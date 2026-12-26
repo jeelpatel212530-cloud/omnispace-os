@@ -3,6 +3,13 @@
 Written on 26 December 2026 and kept up to date by each Claude session. For the next one.
 State and order of work are in `progress.md`; this is only what one cannot see from the code.
 
+## One writer (Jeel, 26 December, 21:05)
+
+Two Claude sessions were working on this folder at the same time. Jeel wants all of it in one: the session that supervises Gemini's live test (its last commits are
+about room 101, `b4fb9be` and later). **If you are another session:** do not start anything new and do not merge into `pilot-readiness`. Put what you have finished or
+half finished on a branch of its own, `from-other-session`, in this folder (`git fetch data/<yours>.bundle HEAD:refs/heads/from-other-session`), write what is done, what
+is open and what you tested into the message of its last commit, and tell Jeel that it is there. It will be checked and taken over from there.
+
 ## What Jeel wants
 
 - Claude writes the code, Gemini tests live in Chrome, fixes small errors and writes all documents and PDFs, Codex tests on its own. Whatever Codex
@@ -21,7 +28,10 @@ State and order of work are in `progress.md`; this is only what one cannot see f
 
 ## How the work was done
 
-- The tests need Linux, PostgreSQL and a browser, so the code was changed and tested in the cloud workspace and brought into the folder as a git bundle:
+- Since 26 December, 21:15, code is changed **directly in this folder**, so that Jeel sees it in VS Code. The Linux shell on his Mac can run the tests here: install
+  Python 3.12 with `uv` outside the folder, then `requirements-dev.txt`, and start pytest with `PYTHONDONTWRITEBYTECODE=1 -p no:cacheprovider`, so that nothing is
+  left behind (all tests on SQLite, three minutes). While Gemini tests, `frontend/` is only changed between two sections.
+- PostgreSQL, MariaDB and the browser tests need the cloud workspace. To go there and back, use a git bundle:
   `git bundle create x.bundle <last commit in the folder>..pilot-readiness`, copy it to `data/`, there `git fetch data/x.bundle pilot-readiness:refs/heads/claude-next`,
   `git merge --ff-only claude-next`, remove the bundle. First look at `git status` and `git log`: Gemini may have committed something.
   To begin, bring the repository the other way: `git bundle create data/start.bundle pilot-readiness` in the folder, clone it in the workspace.
