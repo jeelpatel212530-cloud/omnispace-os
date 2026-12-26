@@ -1,4 +1,7 @@
-/* OmniSpace Room Kiosk Mode — Live SSE + Idempotent Offline Queue */
+/*
+ * The tablet at the door of a room: what is on, check in, free the room, report a fault. Without a connection it keeps
+ * what was pressed and sends it later, each thing once.
+ */
 (() => {
   const parts = window.location.pathname.split("/").filter(Boolean);
   const tenantId = parts[1] || "";
@@ -27,7 +30,6 @@
   let syncRetryMs = 2000;
   let syncRetryTimer = null;
   let authBlocked = false;
-  let lastSelfSyncAt = 0;
 
   let sse = null;
   let retryMs = 1000;
@@ -67,11 +69,16 @@
     if (res.ok) authBlocked = false;
     showToast(res.ok ? "This screen is now set up for this room." : "This setup link is not valid. Ask an administrator for a new one.", !res.ok);
   }
+  // The setup link pasted into a tab that already shows this room changes only the part after "#".
+  window.addEventListener("hashchange", start);
 
   let campusTimeZone = "Asia/Kolkata";
   function clock(iso) {
     return new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: campusTimeZone });
   }
+  const dayOf = (moment) => new Date(moment).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: campusTimeZone });
+  /** "14:30", with the day when it is not today. */
+  const when = (iso) => (dayOf(iso) === dayOf(serverNow()) ? clock(iso) : `${dayOf(iso)}, ${clock(iso)}`);
 
   function scheduleStatusFetch(delayMs = 100) {
     if (fetchTimer) clearTimeout(fetchTimer);
@@ -144,9 +151,10 @@
     const el = $("kioskToast");
     if (!el) return;
     el.textContent = msg;
-    el.style.background = isErr ? "#450a0a" : "#0c4a6e";
-    el.style.borderColor = isErr ? "#ef4444" : "#38bdf8";
+    el.classList.toggle("is-error", isErr);
     el.classList.remove("hidden");
+    clearTimeout(showToast.timer);
+    showToast.timer = setTimeout(() => el.classList.add("hidden"), 12000);
   }
 
   function loadQueue() {
@@ -162,22 +170,12 @@
     renderQueue();
   }
 
+  const ACTIONS = { QR_CHECK_IN: "Check in", EARLY_RELEASE: "Free the room", TURNOVER_COMPLETE: "Room is ready", REPORT_FAULT: "Fault" };
   function renderQueue() {
     const q = loadQueue();
-    const badge = $("kioskQueueBadge");
-    if (badge) badge.textContent = `Queued: ${q.length}`;
-    const list = $("kioskQueueList");
-    if (!list) return;
-    if (!q.length) {
-      list.textContent = "No pending offline actions. All room operations are synced.";
-      return;
-    }
-    list.replaceChildren(...q.map((item) => {
-      const row = document.createElement("div");
-      row.style.cssText = "padding:6px 0;border-bottom:1px solid #1e293b";
-      row.textContent = `${item.action_type} (${item.client_timestamp})`;
-      return row;
-    }));
+    $("kioskQueueBadge").textContent = q.length;
+    $("kioskQueueCard").classList.toggle("hidden", !q.length);
+    $("kioskQueueList").innerHTML = q.map((item) => `<li><span>${esc(ACTIONS[item.action_type] || "Something")}${item.payload?.description ? `: ${esc(item.payload.description)}` : ""}</span> <span class="muted">${esc(when(item.client_timestamp))}</span></li>`).join("");
   }
 
   // The server's clock counts, not the tablet's.
@@ -192,43 +190,48 @@
     changeTimer = setTimeout(fetchStatus, waitMs > 0 ? Math.min(waitMs + 300, 300000) : 30000);
   }
 
+  const STATES = { AVAILABLE: ["Free", "#10b981"], BOOKED: ["Booked", "#a78bfa"], OCCUPIED: ["In use", "#60a5fa"], GHOST_CANDIDATE: ["Booked", "#f59e0b"], MAINTENANCE_ACTIVE: ["Closed for repair", "#f87171"] };
+  let connected = true;
+  function showConnection(ok) {
+    connected = ok;
+    $("kioskNetBadge").textContent = ok ? "Connected" : "No connection. What you press is kept and sent later";
+    $("kioskNetBadge").className = `badge ${ok ? "AVAILABLE" : "WARNING"}`;
+  }
+
   function renderStatus(data) {
     if (!data || !data.space) return;
+    document.body.classList.remove("not-set-up");
     lookAgainAt(data.changes_at);
     campusTimeZone = data.timezone || campusTimeZone;
     const sp = data.space;
-    $("kioskVerticalBadge").textContent = data.vertical_display_name || data.vertical_id;
-    $("kioskRoomCode").textContent = `${sp.code} — ${sp.name}`;
-    $("kioskRoomMeta").textContent = `${sp.building_name || ""} • ${sp.floor_name || ""} • Capacity: ${sp.capacity} • Zero-PII Count: ${sp.anon_device_count}`;
-    const pill = $("kioskStatusPill");
-    pill.textContent = sp.live_state || "AVAILABLE";
-    pill.style.background = sp.color_hex || "#10b981";
-    pill.style.color = "#020617";
-    $("kioskHero").style.borderColor = sp.color_hex || "#10b981";
-
-    const bookingsBox = $("kioskBookingsBox");
     // Checked against the clock here too, because the data can be from before the connection was lost.
     const bookings = [data.current_booking, data.next_booking].filter(Boolean);
     const cur = bookings.find((b) => new Date(b.start_time) <= serverNow() && serverNow() < new Date(b.end_time));
     const nxt = bookings.find((b) => new Date(b.start_time) > serverNow());
-    bookingsBox.innerHTML = `
-      <div style="margin-bottom:8px"><strong>Current:</strong> ${cur ? `${esc(cur.title)} (${clock(cur.start_time)}–${clock(cur.end_time)})` : "Open / Unscheduled"}</div>
-      <div><strong>Next:</strong> ${nxt ? `${esc(nxt.title)} (${clock(nxt.start_time)}–${clock(nxt.end_time)})` : "No upcoming booking"}</div>
-    `;
+    const outdated = data.changes_at && new Date(data.changes_at) <= serverNow() && sp.live_state !== "MAINTENANCE_ACTIVE";
+    const live = outdated ? (cur ? "BOOKED" : "AVAILABLE") : sp.live_state;
+    const [text, colour] = STATES[live] || STATES.AVAILABLE;
 
-    const woBox = $("kioskWorkOrdersBox");
-    const wos = data.open_work_orders || [];
-    woBox.innerHTML = wos.length
-      ? wos.map((w) => `<div style="margin-bottom:6px"><strong>${esc(w.ticket_id)}</strong> (${esc(w.sla_status || w.status)}): ${esc(w.description)}</div>`).join("")
-      : "No active maintenance work orders.";
+    $("kioskRoomCode").textContent = sp.name.includes(sp.code) ? sp.name : `${sp.code}, ${sp.name}`;
+    $("kioskRoomMeta").textContent = [sp.building_name, sp.floor_name, `${sp.capacity} seats`].filter(Boolean).join(" · ");
+    $("kioskStatusPill").textContent = text;
+    $("kioskStatusPill").style.background = colour;
+    $("kioskHero").style.borderColor = colour;
+    $("btnKioskCheckIn").classList.toggle("hidden", live === "OCCUPIED" || live === "MAINTENANCE_ACTIVE");
+    $("btnKioskCheckIn").textContent = cur ? `Check in to ${cur.title}` : "Check in";
+    $("btnKioskRelease").classList.toggle("hidden", live !== "OCCUPIED" && !cur);
+    $("kioskBookingsBox").innerHTML = `<dl class="facts"><dt>Now</dt><dd>${cur ? `<strong>${esc(cur.title)}</strong>, until ${esc(when(cur.end_time))}` : "Nothing booked"}</dd>
+      <dt>Next</dt><dd>${nxt ? `${esc(nxt.title)}, ${esc(when(nxt.start_time))}–${esc(clock(nxt.end_time))}` : "Nothing in the next 24 hours"}</dd></dl>`;
+    const repairs = data.open_work_orders || [];
+    $("kioskWorkOrdersBox").innerHTML = repairs.length
+      ? `<ul class="rows plain">${repairs.map((w) => `<li><span>${esc(w.description)}</span> <span class="muted">${!w.sla_due_at ? "" : new Date(w.sla_due_at) < serverNow() ? "late" : `by ${esc(when(w.sla_due_at))}`}</span></li>`).join("")}</ul>`
+      : '<p class="muted">Nothing to repair.</p>';
   }
 
   function updateLastSyncedBadge(isoTimestamp) {
     const el = $("kioskLastSyncedBadge");
-    if (!el) return;
-    const ts = isoTimestamp || new Date().toISOString();
-    el.dataset.lastSynced = ts;
-    el.textContent = `Last synced: ${clock(ts)}`;
+    el.dataset.lastSynced = isoTimestamp;
+    el.textContent = `As of ${clock(isoTimestamp)}`;
   }
 
   async function fetchStatus() {
@@ -243,10 +246,12 @@
         `/api/v1/kiosk/${encodeURIComponent(tenantId)}/${encodeURIComponent(spaceId)}/status`,
         { cache: "no-store" }
       );
-      if (res.status === 401 || res.status === 403) {
+      if (res.status === 401 || res.status === 403 || res.status === 404) {
         localStorage.removeItem(CACHE_KEY);
-        $("kioskRoomCode").textContent = "This screen is not set up yet";
-        $("kioskRoomMeta").textContent = "Ask an administrator to open this room in OmniSpace and choose Set Up Door Kiosk.";
+        document.body.classList.add("not-set-up");
+        showConnection(true);
+        $("kioskRoomCode").textContent = res.status === 404 ? "This room does not exist any more" : "This screen is not set up yet";
+        $("kioskRoomMeta").textContent = "An administrator or facility manager opens the room in OmniSpace, chooses “Set up a door tablet”, and opens the link here.";
         return;
       }
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -255,12 +260,19 @@
         latestAppliedFetchSeq = reqSeq;
         clockOffsetMs = new Date(data.timestamp) - Date.now();
         localStorage.setItem(CACHE_KEY, JSON.stringify(data));
+        showConnection(true);
         renderStatus(data);
-        updateLastSyncedBadge(new Date().toISOString());
+        updateLastSyncedBadge(new Date(serverNow()).toISOString());
       }
     } catch {
-      const cached = localStorage.getItem(CACHE_KEY);
-      if (cached) renderStatus(JSON.parse(cached));
+      showConnection(false);
+      const cached = JSON.parse(localStorage.getItem(CACHE_KEY) || "null");
+      if (cached) {
+        renderStatus(cached);
+        updateLastSyncedBadge(cached.timestamp);
+      } else {
+        lookAgainAt(null);
+      }
     } finally {
       fetchInFlight = false;
       if (fetchPending) {
@@ -283,7 +295,8 @@
     if (navigator.onLine) {
       await syncQueue();
     } else {
-      showToast(`Offline mode: queued ${actionType} (${item.idempotency_key}) for automatic sync.`);
+      showConnection(false);
+      showToast("No connection. It is kept here and sent as soon as the connection is back.");
     }
   }
 
@@ -295,6 +308,17 @@
       syncRetryTimer = null;
       syncQueue();
     }, delay);
+  }
+
+  /** One sentence about what the server did with the things that were pressed. */
+  function whatHappened(out, sent) {
+    const done = (out.results || []).map((r) => {
+      const { action_type: type, outcome = {}, client_timestamp: pressed } = r.result || {};
+      if (outcome.skipped) return `${ACTIONS[type]} from ${clock(pressed)} came too late and was not counted.`;
+      if (type === "REPORT_FAULT") return `Fault reported.${outcome.work_order?.sla_due_at ? ` It should be repaired by ${when(outcome.work_order.sla_due_at)}.` : ""}`;
+      return { QR_CHECK_IN: "Checked in.", EARLY_RELEASE: "The room is free again.", TURNOVER_COMPLETE: "Marked as ready." }[type] || "Done.";
+    });
+    return done.join(" ") || `${sent.length} sent.`;
   }
 
   async function syncQueue(manual = false) {
@@ -330,10 +354,14 @@
           clearTimeout(syncRetryTimer);
           syncRetryTimer = null;
         }
-        showToast("This screen is not set up for this room. Ask an administrator for a new setup link.", true);
+        showToast("This screen is not set up for this room any more. Ask an administrator for a new setup link.", true);
+        fetchStatus();
         return;
       }
-      if (!res.ok) throw new Error(`Sync failed (${res.status})`);
+      if (!res.ok) {
+        const { detail } = await res.json().catch(() => ({}));
+        throw Object.assign(new Error(typeof detail === "string" ? detail : "This did not work. Ask the staff."), { status: res.status });
+      }
       const out = await res.json();
       succeeded = true;
       authBlocked = false;
@@ -345,8 +373,7 @@
       updateLastSyncedBadge(new Date().toISOString());
       const appliedCount = out.applied ?? out.processed_count ?? 0;
       const dedupCount = out.deduplicated ?? out.deduplicated_count ?? 0;
-      showToast(`Synced ${appliedCount} action(s) (${dedupCount === true ? q.length : dedupCount} deduplicated).`);
-      lastSelfSyncAt = Date.now();
+      showToast(appliedCount || !dedupCount ? whatHappened(out, q) : "This had already arrived.");
       if (fetchTimer) {
         clearTimeout(fetchTimer);
         fetchTimer = null;
@@ -355,7 +382,10 @@
       broadcastKioskUpdate(q[q.length - 1]?.action_type || "KIOSK_SYNC", lastEventId);
       await fetchStatus();
     } catch (err) {
-      showToast(`Offline sync deferred (${err.message}). Queue preserved in localStorage.`, true);
+      const refused = /^4/.test(err.status) && err.status !== 408 && err.status !== 429;
+      if (refused) saveQueue(loadQueue().filter((item) => !sentKeys.has(item.idempotency_key))); // asking again would not change the answer
+      else showConnection(false);
+      showToast(refused ? err.message : "It could not be sent yet. It is kept here and sent later.", true);
       scheduleSyncRetry();
     } finally {
       syncInFlight = false;
@@ -386,15 +416,12 @@
 
   function connectSSE() {
     if (sse) sse.close();
-    const badge = $("kioskNetBadge");
+    if (document.body.classList.contains("not-set-up")) return; // it would only be refused
     try {
       sse = new EventSource(`/api/v1/stream/${encodeURIComponent(tenantId)}`);
       sse.onopen = () => {
         retryMs = 1000;
-        if (badge) {
-          badge.textContent = "Online • Live SSE";
-          badge.className = "badge AVAILABLE";
-        }
+        if (!connected) fetchStatus(); // the connection is back: find out what happened in the meantime
       };
       sse.onmessage = handleSseEvent;
       [
@@ -408,10 +435,7 @@
       });
       sse.onerror = () => {
         sse.close();
-        if (badge) {
-          badge.textContent = navigator.onLine ? "Reconnecting SSE..." : "Offline (Queue Active)";
-          badge.className = "badge WARNING";
-        }
+        fetchStatus(); // says whether the server can be reached
         setTimeout(connectSSE, retryMs);
         retryMs = Math.min(retryMs * 2, 30000);
       };
@@ -421,34 +445,41 @@
   }
 
   if ("serviceWorker" in navigator) {
-    navigator.serviceWorker.register("/sw.js").catch(() => undefined);
+    // Keep this page itself too, so that the tablet can start again without a connection.
+    navigator.serviceWorker.register("/sw.js").then(() => navigator.serviceWorker.ready).then(async () => {
+      const [name] = await caches.keys();
+      if (name) await (await caches.open(name)).add(window.location.pathname);
+    }).catch(() => undefined);
   }
 
   window.addEventListener("online", () => {
+    fetchStatus();
     syncQueue();
     connectSSE();
   });
-  window.addEventListener("offline", () => {
-    const badge = $("kioskNetBadge");
-    if (badge) {
-      badge.textContent = "Offline (Queue Active)";
-      badge.className = "badge WARNING";
-    }
-  });
+  window.addEventListener("offline", () => showConnection(false));
 
   $("btnKioskCheckIn").addEventListener("click", () => enqueueOrExecute("QR_CHECK_IN"));
   $("btnKioskRelease").addEventListener("click", () => enqueueOrExecute("EARLY_RELEASE", { reason_code: "FINISHED_EARLY" }));
   $("btnKioskTurnover").addEventListener("click", () => enqueueOrExecute("TURNOVER_COMPLETE"));
-  $("btnKioskFault").addEventListener("click", () => {
-    const desc = window.prompt("Describe the room fault (zero PII/PHI):", "HVAC / AV Equipment Fault") || "Kiosk Fault Report";
-    enqueueOrExecute("REPORT_FAULT", { description: desc, priority: "HIGH", sla_category: "classroom_ac_fault" });
+  $("btnKioskFault").addEventListener("click", () => $("faultDialog").showModal());
+  $("btnFaultCancel").addEventListener("click", () => $("faultDialog").close());
+  $("faultDialog").addEventListener("close", () => $("faultForm").reset());
+  $("faultForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const description = new FormData(e.target).get("description").trim();
+    $("faultDialog").close();
+    if (description) enqueueOrExecute("REPORT_FAULT", { description, priority: "HIGH" });
   });
   $("btnKioskSyncNow").addEventListener("click", () => syncQueue(true));
 
-  renderQueue();
-  registerDevice().catch(() => undefined).then(() => {
-    fetchStatus();
+  async function start() {
+    await registerDevice().catch(() => undefined);
+    await fetchStatus();
+    renderQueue();
     connectSSE();
     syncQueue();
-  });
+  }
+  window.loadKiosk = fetchStatus; // the voice assistant calls this after a command
+  start();
 })();

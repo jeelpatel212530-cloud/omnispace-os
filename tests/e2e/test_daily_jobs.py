@@ -526,11 +526,6 @@ def new_institution_gets_one_first_step(browser: Browser) -> None:
 
 # ---- the door tablet ------------------------------------------------------------------------------------
 def door_tablet(browser: Browser) -> None:
-    stranger = Window(browser)
-    stranger.page.goto(f"{base}/kiosk/test-campus-university/sp-none")
-    expect(stranger.page.locator("#kioskRoomCode")).to_have_text("This screen is not set up yet")
-    expect(stranger.page.locator(".kiosk-actions")).to_be_hidden()
-    expect(stranger.page.locator("#kioskStatusPill")).to_be_hidden()
     m = Window(browser, "manager")
     code = m.room("AVAILABLE")
     m.page.fill("#roomSearch", code)
@@ -538,8 +533,13 @@ def door_tablet(browser: Browser) -> None:
     panel(m.page).get_by_text("More for this room").click()
     panel(m.page).get_by_role("button", name="Set up a door tablet").click()
     link = m.page.locator("dialog .secret").inner_text()
+    stranger = Window(browser)
     tablet = stranger.page
-    tablet.goto(link)  # the same open tab: only the part after # and the room change
+    tablet.goto(link.split("#")[0])
+    expect(tablet.locator("#kioskRoomCode")).to_have_text("This screen is not set up yet")
+    expect(tablet.locator(".kiosk-actions")).to_be_hidden()
+    expect(tablet.locator("#kioskStatusPill")).to_be_hidden()
+    tablet.goto(link)  # pasted into the same tab, where only the part after "#" changes
     expect(tablet.locator("#kioskRoomCode")).to_contain_text(code)
     expect(tablet.locator("#kioskStatusPill")).to_have_text("Free")
     # Cancel cancels

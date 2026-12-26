@@ -3,82 +3,66 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>OmniSpace Room Kiosk</title>
+  <title>Room tablet</title>
   <link rel="manifest" href="/manifest.json" />
-  <meta name="theme-color" content="#0ea5e9" />
-  <link rel="stylesheet" href="/static/styles.css?v=45bf68d1b14f" />
+  <meta name="theme-color" content="#020617" />
+  <link rel="stylesheet" href="/static/styles.css?v=6f6be37b4b8e" />
   <style>
-    body { background:#020617; color:#f8fafc; margin:0; font-family:system-ui,-apple-system,sans-serif; }
-    .kiosk-wrap { max-width:920px; margin:0 auto; padding:20px 20px 104px; }
-    @media (max-width: 600px) {
-      .kiosk-wrap { padding:14px 12px 104px; }
-      .kiosk-hero { padding:16px; }
-      .kiosk-grid { grid-template-columns:1fr; }
-    }
-    .kiosk-hero { border-radius:16px; padding:24px; border:2px solid #1e293b; background:#0f172a; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:16px; }
-    .kiosk-status-pill { font-size:1.1rem; font-weight:700; padding:10px 18px; border-radius:999px; letter-spacing:0.04em; }
-    .kiosk-actions { display:grid; grid-template-columns:repeat(auto-fit,minmax(190px,1fr)); gap:12px; margin-top:18px; }
-    .kiosk-btn { padding:16px; font-size:1rem; font-weight:700; border-radius:12px; border:1px solid #334155; cursor:pointer; color:#fff; background:#1e293b; }
-    .kiosk-btn.primary { background:#0284c7; border-color:#38bdf8; }
-    .kiosk-btn.success { background:#059669; border-color:#34d399; }
-    .kiosk-btn.danger { background:#dc2626; border-color:#f87171; }
-    .kiosk-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); gap:16px; margin-top:18px; }
-    .kiosk-card { background:#0f172a; border:1px solid #1e293b; border-radius:14px; padding:18px; }
-    .kiosk-banner { margin-top:12px; padding:10px 14px; border-radius:10px; font-size:0.88rem; }
+    body { background: #020617; }
+    .kiosk-wrap { max-width: 920px; margin: 0 auto; padding: 18px 20px 104px; } /* room for the voice button at the bottom */
+    .kiosk-top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 14px; }
+    .kiosk-hero { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 14px; padding: 24px; background: #0f172a; border: 2px solid #1e293b; border-radius: 16px; }
+    .kiosk-hero h1 { margin: 0; font-size: 2.1rem; line-height: 1.2; overflow-wrap: anywhere; }
+    .kiosk-status-pill { padding: 10px 20px; border-radius: 99px; font-size: 1.2rem; font-weight: 700; color: #020617; }
+    .kiosk-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin: 18px 0; }
+    .kiosk-btn { min-height: 64px; padding: 14px; border: 1px solid #35507f; border-radius: 12px; background: #1e293b; color: #fff; font: inherit; font-size: 1.05rem; font-weight: 700; cursor: pointer; }
+    .kiosk-btn.primary { background: #1d5fd6; border-color: #60a5fa; }
+    .kiosk-btn.success { background: #04734f; border-color: #34d399; }
+    .kiosk-btn.danger { background: #b91c1c; border-color: #f87171; }
+    .kiosk-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; }
+    .kiosk-card { background: #0f172a; border: 1px solid #1e293b; border-radius: 14px; padding: 16px 18px; margin-bottom: 14px; }
+    .kiosk-card h2 { margin: 0 0 8px; font-size: 1.05rem; }
+    .kiosk-banner { margin: 0 0 14px; padding: 12px 16px; border: 1px solid #34d399; border-radius: 10px; background: #14463b; font-size: 1.02rem; }
+    .kiosk-banner.is-error { background: #5b1a24; border-color: #f87171; }
+    .not-set-up .needs-setup, .not-set-up .kiosk-voice-dock { display: none; }
+    @media (max-width: 600px) { .kiosk-wrap { padding: 14px 12px 104px; } .kiosk-hero { padding: 16px; } .kiosk-hero h1 { font-size: 1.6rem; } }
   </style>
 </head>
-<body>
-  <div class="kiosk-wrap">
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;flex-wrap:wrap;gap:8px">
-      <div>
-        <strong style="font-size:1.1rem">OmniSpace Room Kiosk</strong>
-        <span id="kioskVerticalBadge" class="badge OCCUPIED" style="margin-left:8px">Loading...</span>
-      </div>
-      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-        <span id="kioskNetBadge" class="badge AVAILABLE">Online • Live SSE</span>
-        <span id="kioskLastSyncedBadge" class="badge" style="background:#0f172a;border:1px solid #334155;color:#cbd5e1">Last synced: --</span>
-        <span id="kioskQueueBadge" class="badge WARNING">Queued: 0</span>
-        <a href="/" class="btn" style="text-decoration:none;padding:5px 10px;font-size:0.78rem">Main Console</a>
-      </div>
+<body class="not-set-up">
+  <main class="kiosk-wrap" style="margin-left:auto">
+    <div class="kiosk-top">
+      <span id="kioskNetBadge" class="badge" role="status">Connecting</span>
+      <span id="kioskLastSyncedBadge" class="muted needs-setup"></span>
+      <a href="/" class="btn small">Open OmniSpace</a>
     </div>
-
     <div id="kioskHero" class="kiosk-hero">
-      <div>
-        <h1 id="kioskRoomCode" style="margin:0;font-size:2.2rem">Loading Room...</h1>
-        <p id="kioskRoomMeta" class="muted" style="margin:6px 0 0;font-size:0.95rem"></p>
-      </div>
-      <div id="kioskStatusPill" class="kiosk-status-pill" style="background:#10b981;color:#022c22">AVAILABLE</div>
+      <div><h1 id="kioskRoomCode">Loading the room</h1><p id="kioskRoomMeta" class="muted"></p></div>
+      <div id="kioskStatusPill" class="kiosk-status-pill needs-setup" role="status"></div>
     </div>
-
-    <div class="kiosk-actions">
-      <button id="btnKioskCheckIn" class="kiosk-btn primary" type="button">One-Tap QR Check-In</button>
-      <button id="btnKioskRelease" class="kiosk-btn success" type="button">Early Release / Ready</button>
-      <button id="btnKioskTurnover" class="kiosk-btn" type="button">Mark Turnover Complete</button>
-      <button id="btnKioskFault" class="kiosk-btn danger" type="button">One-Tap Report Fault</button>
+    <div class="kiosk-actions needs-setup">
+      <button id="btnKioskCheckIn" class="kiosk-btn primary" type="button">Check in</button>
+      <button id="btnKioskRelease" class="kiosk-btn success" type="button">Finished, free the room</button>
+      <button id="btnKioskTurnover" class="kiosk-btn" type="button">Room is clean and ready</button>
+      <button id="btnKioskFault" class="kiosk-btn danger" type="button">Report a fault</button>
     </div>
-
-    <div id="kioskToast" class="kiosk-banner hidden" style="background:#0c4a6e;border:1px solid #38bdf8"></div>
-
-    <div class="kiosk-grid">
-      <div class="kiosk-card">
-        <h3 style="margin-top:0">Current &amp; Next Session</h3>
-        <div id="kioskBookingsBox" class="muted">Loading schedule...</div>
-      </div>
-      <div class="kiosk-card">
-        <h3 style="margin-top:0">Open Faults &amp; Maintenance SLA</h3>
-        <div id="kioskWorkOrdersBox" class="muted">None</div>
-      </div>
+    <div id="kioskToast" class="kiosk-banner hidden" role="status"></div>
+    <section id="kioskQueueCard" class="kiosk-card hidden" aria-label="Waiting to be sent">
+      <div class="card-head"><h2>Waiting to be sent: <span id="kioskQueueBadge">0</span></h2><button id="btnKioskSyncNow" class="btn" type="button">Send now</button></div>
+      <ul id="kioskQueueList" class="rows plain"></ul>
+    </section>
+    <div class="kiosk-grid needs-setup">
+      <section class="kiosk-card"><h2>Now and next</h2><div id="kioskBookingsBox"></div></section>
+      <section class="kiosk-card"><h2>Repairs in this room</h2><div id="kioskWorkOrdersBox"></div></section>
     </div>
-
-    <div class="kiosk-card" style="margin-top:16px">
-      <div style="display:flex;justify-content:space-between;align-items:center">
-        <h3 style="margin:0">Offline Action Queue (Idempotent Auto-Sync)</h3>
-        <button id="btnKioskSyncNow" class="btn secondary" type="button">Sync Queue Now</button>
-      </div>
-      <div id="kioskQueueList" class="muted" style="margin-top:10px;font-size:0.84rem">No pending offline actions.</div>
-    </div>
-  </div>
-  <script src="/static/kiosk.js?v=45bf68d1b14f"></script>
-  <script src="/static/voice_assistant.js?v=45bf68d1b14f"></script>
+  </main>
+  <dialog id="faultDialog" class="window" aria-labelledby="faultTitle">
+    <form id="faultForm" class="form-grid">
+      <h2 id="faultTitle" class="full">What is wrong in this room?</h2>
+      <label class="full"><span class="sr-only">Description</span><textarea name="description" rows="4" maxlength="1000" required placeholder="For example: the projector does not switch on. Please leave out names of people."></textarea></label>
+      <div class="inline-actions full"><button type="submit" class="btn primary">Report the fault</button><button type="button" id="btnFaultCancel" class="btn">Cancel</button></div>
+    </form>
+  </dialog>
+  <script src="/static/kiosk.js?v=6f6be37b4b8e"></script>
+  <script src="/static/voice_assistant.js?v=6f6be37b4b8e"></script>
 </body>
 </html>
