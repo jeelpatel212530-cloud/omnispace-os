@@ -27,6 +27,7 @@ from backend.core import (
     OmniSpaceStore,
     PermissionDeniedError,
     TenantIsolationError,
+    campus_when,
     iso_now,
     parse_iso,
     utc_now,
@@ -110,8 +111,9 @@ class DataSources:
             }
 
     def preview(self, tenant_id: str, given: Dict[str, Any], plan: Dict[str, Any]) -> Dict[str, Any]:
+        """What `connect` would do. A connected source begins empty; only a file replaces what an earlier file said."""
         lines, notes = self._read(tenant_id, given, plan)
-        return {**self._import(tenant_id, plan, lines, apply=False), "notes": notes}
+        return {**self._import(tenant_id, plan, lines, apply=False, source_id="" if given.get("kind") == "FILE" else "new"), "notes": notes}
 
     def connect(self, tenant_id: str, name: str, given: Dict[str, Any], plan: Dict[str, Any], every_hours: int, by: Optional[str]) -> Dict[str, Any]:
         """Import it, and remember it unless it is a file, which is read once."""
@@ -270,8 +272,13 @@ class DataSources:
                 return before
         result = self._import(tenant_id, plan, lines, apply=True, **details)
         source.update(state="OK", problem="", waiting=None, last_result={
-            k: result[k] for k in ("rows_processed", "classes_to_add", "already_there", "classes_to_cancel", "rooms_to_add", "rooms_to_change", "buildings_to_add") if k in result
+            k: result[k] for k in ("rows_processed", "classes_to_add", "already_there", "classes_to_change", "classes_to_cancel", "rooms_to_add", "rooms_to_change", "buildings_to_add") if k in result
         } | {"left_out": sum(a["left_out"] for a in result["anomalies_flagged"])})
+        if ask and result.get("over_bookings"):  # nobody is looking when it is read by itself, so say it
+            source["problem"] = "The new timetable needs a room that somebody else has booked: " + "; ".join(
+                f"{o['room_code']}, {' and '.join(o['classes'])}, first {campus_when(o['first_time'], o['first_time'], self.store.organizations[tenant_id]).partition(' to ')[0]}" for o in result["over_bookings"][:5]
+            ) + ". Please move or cancel one of them."
+            self._needs_you(source)
         return result
 
     def _wait_for_a_yes(self, source: Dict[str, Any], lines: List[Dict[str, Any]], before: Dict[str, Any]) -> None:

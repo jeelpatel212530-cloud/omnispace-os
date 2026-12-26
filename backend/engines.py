@@ -526,13 +526,18 @@ class SanitizedETLWorker:
             (key, ev) for key, ev in old.items() if ev["status"] == "ACTIVE" and ev.get("sync_source") == source and key[3] > utc_now()
         ]
         gone = [ev for key, ev in theirs if key not in classes]
+        # Who sits in it can change, and how many; without a number the known one stays.
+        corrected = [
+            (ev, now) for key, ev in theirs if key in classes
+            for now in [{k: classes[key][k] for k in ("cohort_id", "attendee_count") if classes[key][k] not in (None, ev.get(k))}] if now
+        ]
         if apply:
             self.store.schedules.update(new)
+            for ev, now in corrected:
+                ev.update(now)
             for key, ev in theirs:
-                if key in classes:
-                    ev["cohort_id"] = classes[key]["cohort_id"]  # who sits in it can change
-                    if key[1] == ev["space_id"]:
-                        stays_where_it_is(ev)
+                if key in classes and key[1] == ev["space_id"]:
+                    stays_where_it_is(ev)
             for ev in gone:
                 ev["status"] = "CANCELLED"
             self.store.emit_event(tenant_id, "TIMETABLE_CSV_IMPORTED", {"added": len(new), "cancelled": len(gone)})
@@ -544,6 +549,7 @@ class SanitizedETLWorker:
             "applied": apply,
             "classes_to_add": len(new),
             "already_there": len(classes) - len(new),
+            "classes_to_change": len(corrected),
             "classes_to_cancel": len(gone),
             "to_cancel": [
                 {"course": course, "room_code": self.store.spaces[room]["code"], "times": times}
@@ -551,6 +557,7 @@ class SanitizedETLWorker:
             ],
             "classes_from_here": len(theirs),
             "overlaps": self.store.overlapping_classes(tenant_id, new),
+            "over_bookings": self.store.overlapping_classes(tenant_id, new, apart_from=source) if whole else [],
         }
 
     @classmethod
@@ -628,12 +635,15 @@ class SanitizedETLWorker:
         is now if that is what `wanted` says.
         """
         found = {}
+        today = utc_now().astimezone(campus_timezone(org)).date()
         for ev in self.store.schedules.values():
             if ev["tenant_id"] != tenant_id or not term or not (ev["course_or_dept_code"] in courses or source and ev.get("sync_source") == source):
                 continue
             start, end = parse_iso(ev["start_time"]), parse_iso(ev["end_time"])
             kept = ev["status"] != "CANCELLED" or ev.get("cancelled_in_app")
-            if kept and term[0] <= start.astimezone(campus_timezone(org)).date() <= term[-1]:
+            day = start.astimezone(campus_timezone(org)).date()
+            # A list with dates can become shorter at either end. Only about today it says nothing when it begins tomorrow.
+            if kept and (term[0] <= day <= term[-1] or source and ev.get("sync_source") == source and day > today):
                 planned, now = ((ev["course_or_dept_code"], room, start, end) for room in (self.store.planned_room(ev), ev["space_id"]))
                 found[now if now in wanted and planned not in wanted else planned] = ev
         return found

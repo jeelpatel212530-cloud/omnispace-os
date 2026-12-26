@@ -104,6 +104,15 @@ class TestAClassThatHadToLeaveForAnExam(RoundTwoCase):
         self.assertEqual([e["space_id"] for e in self.active("DBMS")], ["S102", "S102"])
         self.assertEqual(self.in_room("A101", ev["start_time"]), ["EXAM"])
 
+    def test_a_new_time_that_runs_into_the_exam_is_told(self) -> None:
+        self.connect()
+        ev, _ = self.moved()
+        self.rows[0][3:5] = ["9:30", "10:30"]
+        now = self.read_by_itself()
+        self.assertEqual(now["state"], "OK")
+        self.assertIn("A101, EXAM and DBMS, first ", now["problem"])
+        self.assertIn("DATA_SOURCE_NEEDS_YOU", [e["event_type"] for e in self.store.event_feed if e["tenant_id"] == COLLEGE])
+
     def test_moved_and_then_cancelled_by_a_person(self) -> None:
         self.connect()
         ev, _ = self.moved()
@@ -354,3 +363,77 @@ class TestTheListOfRooms(RoundTwoCase):
             "source_id": made["source_id"], "lines": source_reader.room_lines(table, self.COLUMNS)})
         self.assertEqual((res.status_code, res.json()["left_out"]), (200, []), res.text)
         self.assertEqual((self.room_now(), self.room_now("A102")), (("Science Block", 1, 60, "wet_lab"), ("Arts Block", 1, 60, "classroom")))
+
+
+class TestFollowingTheSource(RoundTwoCase):
+    """6: the last date can disappear. 8: preview and import agree. 10: a corrected number of people is taken over."""
+
+    def dates(self, *days: int) -> list:
+        return [[f"Class{n}", "A101", self.at(1440 * n).date().isoformat(), "09:00", "10:00", ""] for n in days]
+
+    def connect_dates(self, *days: int) -> None:
+        self.rows = self.dates(*days)
+        columns = {k: v for k, v in self.plan()["columns"].items() if k != "day"} | {"date": "Day"}
+        self.send("connect", name="Calendar", given=WEB, plan=self.plan(columns=columns, first_day=None, last_day=None))
+        self.assertEqual(self.titles(), sorted(f"Class{n}" for n in days))
+
+    def titles(self) -> list:
+        return sorted(ev["title"] for ev in self.active())
+
+    def test_the_last_date_is_gone(self) -> None:
+        self.connect_dates(1, 2, 3, 4, 5, 6)
+        self.rows.pop()
+        self.assertEqual((self.read_by_itself()["state"], self.titles()), ("OK", ["Class1", "Class2", "Class3", "Class4", "Class5"]))
+
+    def test_the_first_date_is_gone(self) -> None:
+        self.connect_dates(2, 3, 4, 5)
+        self.rows = self.rows[1:]
+        self.assertEqual((self.read_by_itself()["state"], self.titles()), ("OK", ["Class3", "Class4", "Class5"]))
+
+    def test_a_list_that_begins_tomorrow_says_nothing_about_today(self) -> None:
+        now = self.at(0).astimezone(campus_timezone())
+        if now.hour >= 23:
+            self.skipTest("there is no coming class today any more")
+        self.connect_dates(1, 2, 3)
+        columns = {k: v for k, v in self.plan()["columns"].items() if k != "day"} | {"date": "Day"}
+        today = ["Today", "A102", now.date().isoformat(), "23:00", "23:30", ""]
+        self.store.data_sources.clear()
+        self.rows = [today, *self.dates(1, 2, 3)]
+        self.send("connect", name="Calendar", given=WEB, plan=self.plan(columns=columns, first_day=None, last_day=None))
+        self.rows = self.rows[1:]
+        self.assertEqual((self.read_by_itself()["state"], self.titles()), ("OK", ["Class1", "Class2", "Class3", "Today"]))
+
+    def test_a_list_with_dates_that_is_empty(self) -> None:
+        self.connect_dates(1, 2, 3)
+        self.rows = []
+        self.assertEqual((self.read_by_itself()["state"], len(self.titles())), ("WAITING_FOR_YOU", 3))
+        self.send(f"{self.source()['source_id']}/read", anyway=True)
+        self.assertEqual((self.source()["state"], self.titles()), ("OK", []))
+
+    def test_what_came_from_a_file_is_left_alone_and_the_preview_says_so(self) -> None:
+        self.send("connect", given=a_file("Subject,Room,Day,From,To\nDBMS,A103,Mon,09:00,10:00\n"), plan=self.plan())
+        before = self.send("preview", given=WEB, plan=self.plan())
+        done = self.connect()["result"]
+        said = [(r["classes_to_add"], r["already_there"], r["classes_to_cancel"]) for r in (before, done)]
+        self.assertEqual((said, len(self.active())), ([(6, 0, 0)] * 2, 8))
+        # The same file with a correction still replaces what the file said before.
+        again = a_file("Subject,Room,Day,From,To\nDBMS,S101,Mon,09:00,10:00\n")
+        before = self.send("preview", given=again, plan=self.plan())
+        done = self.send("connect", given=again, plan=self.plan())["result"]
+        self.assertEqual([(r["classes_to_add"], r["classes_to_cancel"]) for r in (before, done)], [(2, 2)] * 2)
+
+    def count(self, people: str) -> dict:
+        text = f"Subject,Room,Day,From,To,Count,Group\nMath,A101,Mon,09:00,10:00,{people},4A\nOS,A102,Mon,09:00,10:00,30,4B\n"
+        columns = {**self.plan()["columns"], "expected_headcount": "Count", "group": "Group"}
+        return self.send("connect", given=a_file(text), plan=self.plan(columns=columns))["result"]
+
+    def test_a_corrected_number_of_people(self) -> None:
+        self.assertEqual(self.count("20")["classes_to_change"], 0)
+        res = self.call("DELETE", f"/api/v1/scheduler/events/{self.active('Math')[0]['event_id']}", self.admin, tenant_id=COLLEGE)
+        self.assertEqual(res.status_code, 200)
+        done = self.count("50")
+        self.assertEqual((done["classes_to_add"], done["already_there"], done["classes_to_change"]), (0, 4, 1))
+        self.assertEqual([ev["attendee_count"] for ev in self.active("Math")], [50])  # the cancelled one stays cancelled
+        self.count("")  # it does not say how many: what is known stays
+        self.assertEqual([ev["attendee_count"] for ev in self.active("Math")], [50])
+        self.assertEqual(self.count("50")["classes_to_change"], 0)

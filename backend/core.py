@@ -422,8 +422,11 @@ class OmniSpaceStore:
             key=lambda ev: (parse_iso(ev["start_time"]), ev["event_id"]),
         )
 
-    def overlapping_classes(self, tenant_id: str, new: Dict[str, Dict[str, Any]]) -> List[Dict[str, Any]]:
-        """Coming classes in one room at the same time, where at least one is in `new` (by event id, saved or not)."""
+    def overlapping_classes(self, tenant_id: str, new: Dict[str, Dict[str, Any]], apart_from: str = "") -> List[Dict[str, Any]]:
+        """
+        Coming classes in one room at the same time, where at least one is in `new` (by event id, saved or not). `apart_from`:
+        without the pairs that both come from this source, which are meant to be like that.
+        """
         rooms = self.classes_by_room(tenant_id, utc_now(), datetime.max.replace(tzinfo=timezone.utc))
         for event_id, ev in new.items():
             if event_id not in self.schedules:
@@ -436,6 +439,8 @@ class OmniSpaceStore:
                 for second in classes[i + 1:]:
                     if parse_iso(second["start_time"]) >= ends:
                         break
+                    if apart_from and first.get("sync_source") == second.get("sync_source") == apart_from:
+                        continue
                     if first["event_id"] in new or second["event_id"] in new:
                         code, names = self.spaces[space_id]["code"], [class_title(first), class_title(second)]
                         pair = pairs.setdefault((code, *names), {
