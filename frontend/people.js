@@ -1,0 +1,241 @@
+/*
+ * People and permissions, for the institution's admin: members and their roles, the institution's own extra roles,
+ * and what somebody may do in the end.
+ */
+(() => {
+  const TAB = "tab-governance";
+  const org = () => `/api/v1/governance/org/${here()}`;
+  const memberRoles = ["CENTRAL_ADMIN", "FACILITY_MANAGER", "INSTRUCTOR", "STANDARD_USER"];
+  let members = [];
+
+  async function draw() {
+    if (may("platform")) return window.platformPage.draw();
+    if (may("adminPrivacy")) return window.platformPage.drawOwnPrivacy();
+    if (!may("people")) return undefined;
+    const ws = await api(withRole(`${org()}/workspace`));
+    members = ws.members;
+    fill("govOrgMembersList", members.map((m) => {
+      const self = m.email === state.authUser?.email;
+      return `<li><div><strong>${esc(m.display_name)}</strong>${self ? " (you)" : ""} ${formatRoleBadge(m.role)}
+        <div class="muted">${esc([m.email, m.department, !m.joined && "invited, has not signed in yet"].filter(Boolean).join(" · "))}</div></div>
+        <div class="inline-actions"><label class="sr-only" for="role-${esc(m.member_id)}">Role of ${esc(m.display_name)}</label>
+        <select id="role-${esc(m.member_id)}" data-member="${esc(m.member_id)}">${memberRoles.map((r) => `<option value="${r}" ${r === m.role ? "selected" : ""}>${esc(roleName(r))}</option>`).join("")}</select>
+        <button type="button" class="btn danger" data-act="removeMember" data-id="${esc(m.member_id)}" aria-label="Remove ${esc(m.display_name)}">Remove</button></div></li>`;
+    }).join("") || '<li class="muted">Nobody yet.</li>');
+    fillSelect("inviteRole", ["STANDARD_USER", "INSTRUCTOR", "FACILITY_MANAGER", "CENTRAL_ADMIN"].map((r) => [r, roleName(r)]));
+    fill("govOrgActivityList", ws.private_activity.slice(0, 30).map((a) => `<li><span>${esc(a.summary)}</span>${a.timestamp ? ` <span class="muted">${esc(when(a.timestamp))}</span>` : ""}</li>`).join("") || '<li class="muted">Nothing yet.</li>');
+    if (window.platformAccess) await window.platformAccess.renderCard();
+    return drawRoles();
+  }
+
+  $("govOrgMembersList").addEventListener("change", async (e) => {
+    const { member } = e.target.dataset;
+    if (!member) return;
+    const person = members.find((m) => m.member_id === member);
+    try {
+      if (!await ask(`Make ${person.display_name} ${roleName(e.target.value).toLowerCase()}?`, "What they can see and do changes at once.", "Change the role")) {
+        e.target.value = person.role;
+        return;
+      }
+      await send("PATCH", `${org()}/members/${encodeURIComponent(member)}`, { member_role: e.target.value });
+      toast(`${person.display_name} is now ${roleName(e.target.value).toLowerCase()}.`);
+      await draw();
+    } catch (err) {
+      e.target.value = person.role;
+      toast(err.message, true);
+    }
+  });
+  actions.removeMember = async ({ id }) => {
+    const { display_name: name } = members.find((m) => m.member_id === id);
+    if (!await ask(`Remove ${name}?`, "They are signed out and can no longer open your institution. Their bookings stay.", "Remove")) return undefined;
+    await api(withRole(`${org()}/members/${encodeURIComponent(id)}`), { method: "DELETE" });
+    await draw();
+    return `${name} is removed.`;
+  };
+  onSubmit("govAddOrgMemberForm", async (f, form) => {
+    const res = await send("POST", `${org()}/members`, f);
+    form.reset();
+    await draw();
+    return `${res.display_name} is invited. They sign in with the Google account ${res.email}.`;
+  });
+
+  // ---- the institution's own roles ---------------------------------------------
+  const roles = { data: null, draft: {}, editing: "", preview: "", filter: "ALL" };
+  const EFFECT = { ALLOW: "Allow", DENY: "Forbid", INHERIT: "Not set" };
+  const RULE = { // why the answer is what it is, strongest first
+    1: "Never possible", 2: "Forbidden for everyone in the institution", 3: "Forbidden for this person", 4: "Forbidden by their role",
+    5: "Allowed for this person", 6: "Allowed by their role", 7: "From the role above", 8: "Nobody allowed it",
+  };
+  const emptyDraft = (value = "INHERIT") => Object.fromEntries(roles.data.permission_catalog.map((p) => [p.key, value]));
+
+  async function drawRoles() {
+    const d = roles.data = await api(withRole(`${org()}/custom-roles`));
+    if (!Object.keys(roles.draft).length) roles.draft = emptyDraft();
+    settle("crMultiRoleToggle", d.allow_multiple_custom_roles);
+    drawParents();
+    drawPermissions();
+    drawRestrictions();
+    fill("crRoleList", d.roles.map((r) => {
+      const act = (name, text, look = "") => `<button type="button" class="btn small ${look}" data-act="${name}" data-id="${esc(r.role_id)}">${text}</button>`;
+      const active = r.status === "ACTIVE";
+      return `<li><div><strong>${esc(r.name)}</strong> ${active ? "" : '<span class="badge plain">Switched off</span>'}
+        <div class="muted">${esc([r.description, r.parent_role_name && `builds on ${r.parent_role_name}`, `${plural(r.allowed_count, "permission")}`, plural(r.assigned_member_count, "person", "people")].filter(Boolean).join(" · "))}</div></div>
+        <div class="inline-actions">${act("roleShow", "What it allows")}${act("roleEdit", "Change")}${act("roleCopy", "Copy")}${act(active ? "roleOff" : "roleOn", active ? "Switch off" : "Switch on")}${act("roleDelete", "Delete", "danger")}</div></li>`;
+    }).join("") || '<li class="muted">No extra roles yet. The four basic roles are enough for most institutions.</li>');
+    drawAssignment();
+    fill("crHistoryList", d.permission_change_history.slice(0, 40).map((h) => `<li><span>${esc(h.summary)}</span> <span class="muted">${esc([h.authorized_by, h.timestamp && when(h.timestamp)].filter(Boolean).join(", "))}</span></li>`).join("") || '<li class="muted">Nothing has been changed yet.</li>');
+    if (roles.preview && d.roles.some((r) => r.role_id === roles.preview)) await showRole(roles.preview);
+  }
+
+  function drawParents() {
+    fillSelect("crParentRoleSelect", [["", "No other role"], ...roles.data.roles.filter((r) => r.role_id !== roles.editing).map((r) => [r.role_id, r.name])]);
+  }
+
+  /** What a permission gets from the roles above, when the role itself says nothing. */
+  function fromAbove(key) {
+    const byId = new Map(roles.data.roles.map((r) => [r.role_id, r]));
+    const seen = new Set();
+    for (let r = byId.get($("crParentRoleSelect").value); r && r.status === "ACTIVE" && !seen.has(r.role_id); r = byId.get(r.parent_role_id)) {
+      seen.add(r.role_id);
+      const effect = (r.permissions || {})[key];
+      if (effect === "ALLOW" || effect === "DENY") return `${EFFECT[effect].toLowerCase()}, from ${r.name}`;
+    }
+    return "";
+  }
+
+  function drawPermissions() {
+    const blocked = new Set(roles.data.org_security_restrictions);
+    fill("crPermissionCategories", [...groupBy(roles.data.permission_catalog, (p) => p.category)].map(([category, items]) => `
+      <h4>${esc(category)}</h4>${items.map((p) => {
+        const value = roles.draft[p.key] || "INHERIT";
+        const above = value === "INHERIT" ? fromAbove(p.key) : "";
+        return `<div class="permission"><div><span id="perm-${esc(p.key)}">${esc(p.label)}</span><div class="muted">${esc(p.description)}${above ? ` (${esc(above)})` : ""}${blocked.has(p.key) ? " Forbidden for the whole institution." : ""}</div></div>
+          <div class="choice" role="group" aria-labelledby="perm-${esc(p.key)}">${Object.entries(EFFECT).map(([effect, text]) => `<button type="button" class="${effect}" data-act="permission" data-key="${esc(p.key)}" data-effect="${effect}" aria-pressed="${value === effect}">${text}</button>`).join("")}</div></div>`;
+      }).join("")}`).join(""));
+  }
+  actions.permission = ({ key, effect }) => { roles.draft[key] = effect; drawPermissions(); };
+  actions.permissionAll = ({ effect }) => { roles.draft = emptyDraft(effect); drawPermissions(); };
+  $("crParentRoleSelect").addEventListener("change", drawPermissions);
+
+  function editRole(role) {
+    roles.editing = role?.role_id || "";
+    $("crEditorHeading").textContent = role ? `Change the role ${role.name}` : "Make a new role";
+    $("btnCrSaveRole").textContent = role ? "Save the role" : "Make the role";
+    $("crRoleName").value = role?.name || "";
+    $("crRoleScope").value = role?.scope_label || "";
+    $("crRoleDesc").value = role?.description || "";
+    drawParents();
+    $("crParentRoleSelect").value = role?.parent_role_id || "";
+    roles.draft = { ...emptyDraft(), ...(role?.permissions || {}) };
+    drawPermissions();
+  }
+  actions.roleNew = () => { editRole(null); $("crRoleName").focus(); };
+  actions.roleExample = () => { // a class representative, as a start
+    editRole(null);
+    $("crRoleName").value = "Class representative";
+    $("crRoleScope").value = "Their own class";
+    $("crRoleDesc").value = "Helps with class information, attendance and tasks of their class.";
+    Object.assign(roles.draft, { view_specific_info: "ALLOW", manage_attendance: "ALLOW", communicate_selected_members: "ALLOW", manage_assigned_tasks: "ALLOW", delete_info: "DENY" });
+    drawPermissions();
+  };
+  actions.roleEdit = ({ id }) => { editRole(roles.data.roles.find((r) => r.role_id === id)); $("crRoleName").focus(); };
+  onSubmit("crRoleForm", async () => {
+    const body = {
+      name: $("crRoleName").value.trim(), description: $("crRoleDesc").value.trim(), scope_label: $("crRoleScope").value.trim() || "Whole institution",
+      parent_role_id: $("crParentRoleSelect").value || null, permissions: roles.draft,
+    };
+    const saved = roles.editing
+      ? await send("PATCH", `${org()}/custom-roles/${encodeURIComponent(roles.editing)}`, body)
+      : await send("POST", `${org()}/custom-roles`, body);
+    roles.preview = saved.role_id;
+    editRole(null);
+    await drawRoles();
+    return `The role ${saved.name} is saved.`;
+  });
+
+  const roleName2 = (id) => roles.data.roles.find((r) => r.role_id === id)?.name;
+  actions.roleCopy = async ({ id }) => {
+    const res = await send("POST", `${org()}/custom-roles/${encodeURIComponent(id)}/duplicate`);
+    await drawRoles();
+    return `Copied as ${res.name}.`;
+  };
+  async function switchRole(id, status) {
+    await send("PATCH", `${org()}/custom-roles/${encodeURIComponent(id)}/status`, { status });
+    await drawRoles();
+    return `${roleName2(id)} is switched ${status === "ACTIVE" ? "on" : "off"}.`;
+  }
+  actions.roleOn = ({ id }) => switchRole(id, "ACTIVE");
+  actions.roleOff = async ({ id }) => (await ask(`Switch off ${roleName2(id)}?`, "Everybody with this role loses what it allows, until you switch it on again.", "Switch it off") ? switchRole(id, "INACTIVE") : undefined);
+  actions.roleDelete = async ({ id }) => {
+    const name = roleName2(id);
+    if (!await ask(`Delete the role ${name}?`, "It is taken away from everybody who has it. This cannot be undone.", "Delete the role")) return undefined;
+    await api(withRole(`${org()}/custom-roles/${encodeURIComponent(id)}`), { method: "DELETE" });
+    if (roles.editing === id) editRole(null);
+    await drawRoles();
+    return `The role ${name} is deleted.`;
+  };
+
+  async function showRole(id) {
+    roles.preview = id;
+    const p = await api(withRole(`${org()}/custom-roles/${encodeURIComponent(id)}/preview`));
+    const names = (list) => (list?.length ? `<ul>${list.map((x) => `<li>${esc(x.label)}${x.is_inherited ? ` <span class="muted">from ${esc(x.source)}</span>` : ""}</li>`).join("")}</ul>` : '<p class="muted">Nothing.</p>');
+    fill("crPreviewBox", `<h3>What ${esc(p.name)} allows</h3><div class="two"><div><h4>Allowed</h4>${names(p.allowed_permissions)}</div>
+      <div><h4>Forbidden</h4>${names(p.explicit_deny_permissions)}<p class="muted">Everything else is not allowed either.</p></div></div>`);
+  }
+  actions.roleShow = ({ id }) => showRole(id);
+
+  function drawRestrictions() {
+    const blocked = new Set(roles.data.org_security_restrictions);
+    fill("crOrgRestrictionsGrid", roles.data.permission_catalog.map((p) => `<label class="check"><input type="checkbox" name="restricted" value="${esc(p.key)}" ${blocked.has(p.key) ? "checked" : ""} /> ${esc(p.label)}</label>`).join(""));
+  }
+  onSubmit("restrictionForm", async () => {
+    const chosen = [...document.querySelectorAll('#crOrgRestrictionsGrid input:checked')].map((el) => el.value);
+    if (!await ask(`Forbid ${plural(chosen.length, "permission")} for the whole institution?`, "This is stronger than every role, and counts at once.", "Save")) return undefined;
+    await send("PATCH", `${org()}/security-restrictions`, { restricted_permissions: chosen });
+    await drawRoles();
+    return "Saved.";
+  });
+  onChange("crMultiRoleToggle", async (on) => {
+    await send("PATCH", `${org()}/custom-roles-policy`, { allow_multiple_custom_roles: on });
+    await drawRoles();
+    return on ? "A person can have several extra roles." : "A person can have one extra role.";
+  });
+
+  // ---- what one person may do ------------------------------------------------------
+  const chosenMember = () => roles.data.members.find((m) => m.member_id === $("crAssignMemberSelect").value) || roles.data.members[0];
+  function drawAssignment() {
+    const d = roles.data;
+    fillSelect("crAssignMemberSelect", d.members.map((m) => [m.member_id, m.display_name]));
+    fillSelect("crIndivPermKey", [["", "None"], ...d.permission_catalog.map((p) => [p.key, p.label])]);
+    const m = chosenMember();
+    if (!m) return;
+    const mine = new Set(m.custom_role_ids);
+    fill("crAssignRoleCheckboxes", d.roles.map((r) => `<label class="check"><input type="${d.allow_multiple_custom_roles ? "checkbox" : "radio"}" name="cr_assign_role" value="${esc(r.role_id)}" ${mine.has(r.role_id) ? "checked" : ""} /> ${esc(r.name)}</label>`).join("") || '<p class="muted">Make an extra role first.</p>');
+    const own = Object.entries(m.individual_permissions || {}).map(([k, v]) => `${d.permission_catalog.find((p) => p.key === k)?.label || words(k)}: ${EFFECT[v]?.toLowerCase()}`);
+    fill("crMemberEffectiveBox", own.length ? `<p class="muted">Set for ${esc(m.display_name)} alone: ${esc(own.join(", "))}.</p>` : "");
+    const rows = (m.effective?.evaluation || []).filter((r) => ({ ALLOW: r.decision === "ALLOW", DENY: r.decision === "DENY", CONFLICT: r.has_conflict }[roles.filter] ?? true));
+    document.querySelectorAll("#crEvalFilterBar button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.filter === roles.filter)));
+    fill("crEvalTableBody", rows.map((r) => `<tr><td>${esc(r.label)}</td><td><span class="badge ${r.decision === "ALLOW" ? "AVAILABLE" : "plain"}">${r.decision === "ALLOW" ? "Yes" : "No"}</span></td>
+      <td>${esc(RULE[r.priority_level] || words(r.winning_rule))}${r.source && ![1, 2, 8].includes(r.priority_level) ? ` <span class="muted">(${esc(r.source)})</span>` : ""}${r.has_conflict ? '<div class="muted">Two rules disagree. The stronger one counts.</div>' : ""}</td></tr>`).join("") || '<tr><td colspan="3" class="muted">None.</td></tr>');
+  }
+  $("crAssignMemberSelect").addEventListener("change", drawAssignment);
+  actions.evalFilter = ({ filter }) => { roles.filter = filter; drawAssignment(); };
+  onSubmit("assignForm", async (f) => {
+    const m = chosenMember();
+    const own = { ...(m.individual_permissions || {}) };
+    if (f.own_key) {
+      if (f.own_effect) own[f.own_key] = f.own_effect;
+      else delete own[f.own_key];
+    }
+    await send("PUT", `${org()}/members/${encodeURIComponent(m.member_id)}/custom-roles`, {
+      custom_role_ids: [...document.querySelectorAll("#crAssignRoleCheckboxes input:checked")].map((el) => el.value), individual_permissions: own,
+    });
+    $("crIndivPermKey").value = "";
+    await drawRoles();
+    return `Saved for ${m.display_name}. It counts at once.`;
+  });
+
+  sections[TAB] = draw;
+  window.loadGovernanceView = draw;
+  document.addEventListener("institution-changed", () => { Object.assign(roles, { data: null, draft: {}, editing: "", preview: "" }); fill("govOrgMembersList", ""); fill("crPreviewBox", ""); });
+})();
