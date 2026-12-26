@@ -25,7 +25,7 @@ import threading
 import uuid
 from collections import defaultdict
 from datetime import date, datetime, time, timedelta, timezone
-from typing import Any, Dict, Iterable, Iterator, List, Optional, Sequence, Tuple
+from typing import Any, Container, Dict, Iterable, Iterator, List, Optional, Sequence, Tuple
 
 from backend.core import (
     HARD_EXCLUDED_SPACE_TYPES,
@@ -45,6 +45,7 @@ from backend.core import (
     iso_now,
     parse_campus_time,
     parse_iso,
+    stays_where_it_is,
     utc_now,
     validate_zero_pii,
 )
@@ -521,7 +522,7 @@ class SanitizedETLWorker:
         for key, ev in classes.items():
             ev["cohort_id"] = ", ".join(groups[of_line[key]]) or ev["cohort_id"]
 
-        old = self._classes_of_courses(tenant_id, {c for c, *_ in first_line}, term, org, source if whole else None)
+        old = self._classes_of_courses(tenant_id, {c for c, *_ in first_line}, term, org, source if whole else None, classes)
         new = {ev["event_id"]: ev for key, ev in classes.items() if key not in old}
         theirs = [
             (key, ev) for key, ev in old.items() if ev["status"] == "ACTIVE" and ev.get("sync_source") == source and key[3] > utc_now()
@@ -532,6 +533,8 @@ class SanitizedETLWorker:
             for key, ev in theirs:
                 if key in classes:
                     ev["cohort_id"] = classes[key]["cohort_id"]  # who sits in it can change
+                    if key[1] == ev["space_id"]:
+                        stays_where_it_is(ev)
             for ev in gone:
                 ev["status"] = "CANCELLED"
             self.store.emit_event(tenant_id, "TIMETABLE_CSV_IMPORTED", {"added": len(new), "cancelled": len(gone)})
@@ -606,9 +609,13 @@ class SanitizedETLWorker:
         }
 
     def _classes_of_courses(
-        self, tenant_id: str, courses: set[str], term: List[date], org: Dict[str, Any], source: Optional[str]
+        self, tenant_id: str, courses: set[str], term: List[date], org: Dict[str, Any], source: Optional[str], wanted: Container[Any]
     ) -> Dict[Tuple[str, str, datetime, datetime], Dict[str, Any]]:
-        """What the timetable already holds on these days for these courses, also classes released or cancelled by people; and everything of `source`."""
+        """
+        What the timetable already holds on these days for these courses, also classes released or cancelled by people; and
+        everything of `source`. A class that had to leave its room counts as being where the timetable wants it, or where it
+        is now if that is what `wanted` says.
+        """
         found = {}
         for ev in self.store.schedules.values():
             if ev["tenant_id"] != tenant_id or not term or not (ev["course_or_dept_code"] in courses or source and ev.get("sync_source") == source):
@@ -616,7 +623,8 @@ class SanitizedETLWorker:
             start, end = parse_iso(ev["start_time"]), parse_iso(ev["end_time"])
             kept = ev["status"] != "CANCELLED" or ev.get("cancelled_in_app")
             if kept and term[0] <= start.astimezone(campus_timezone(org)).date() <= term[-1]:
-                found[(ev["course_or_dept_code"], ev["space_id"], start, end)] = ev
+                planned, now = ((ev["course_or_dept_code"], room, start, end) for room in (self.store.planned_room(ev), ev["space_id"]))
+                found[now if now in wanted and planned not in wanted else planned] = ev
         return found
 
 
@@ -795,7 +803,7 @@ class PriorityPreemptionScheduler:
     def _move(self, tenant_id: str, ev: Dict[str, Any], old: Dict[str, Any], new: Dict[str, Any], buffer_mins: int) -> Dict[str, Any]:
         walk_mins = self.get_walk_time(tenant_id, old["building_id"], new["building_id"])
         buffer = buffer_mins + (walk_mins or 0)
-        ev.update(space_id=new["space_id"], buffer_mins=buffer, relocated_from=old["code"])
+        ev.update(space_id=new["space_id"], buffer_mins=buffer, planned_space_id=self.store.planned_room(ev), relocated_from=old["code"])
         self.store.emit_event(tenant_id, "SCHEDULE_MOVED", {
             "space_id": new["space_id"], "course": class_title(ev), "room": new["code"], "moved_from": old["code"],
         })

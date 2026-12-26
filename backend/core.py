@@ -221,6 +221,12 @@ def class_summary(ev: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
     return {"event_id": ev["event_id"], "title": class_title(ev), "start_time": ev["start_time"], "end_time": ev["end_time"]}
 
 
+def stays_where_it_is(ev: Dict[str, Any]) -> None:
+    """The timetable itself says the class is in this room now, so it no longer counts as moved."""
+    for name in ("planned_space_id", "relocated_from"):
+        ev.pop(name, None)
+
+
 def check_capacity(seats: int) -> None:
     if not 1 <= seats <= MAX_CAPACITY:
         raise ValueError(f"The number of seats must be between 1 and {MAX_CAPACITY}.")
@@ -401,6 +407,12 @@ class OmniSpaceStore:
                 if begins < end and parse_iso(ev["end_time"]) > start:
                     rooms[ev["space_id"]].append((begins, ev))
         return {room: [ev for _, ev in sorted(classes, key=lambda c: c[0])] for room, classes in rooms.items()}
+
+    def planned_room(self, ev: Dict[str, Any]) -> str:
+        """The room the timetable gave this class, also while something more important is in it and the class had to leave."""
+        if ev.get("relocated_from") and not ev.get("planned_space_id"):  # moved before this was remembered
+            return next((s["space_id"] for s in self.spaces.values() if (s["tenant_id"], s["code"]) == (ev["tenant_id"], ev["relocated_from"])), ev["space_id"])
+        return str(ev.get("planned_space_id") or ev["space_id"])
 
     def classes_between(self, tenant_id: str, start: datetime, end: datetime) -> List[Dict[str, Any]]:
         """Copies of all classes that take up any time between start and end, also cancelled ones, earliest first."""

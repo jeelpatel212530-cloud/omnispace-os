@@ -39,6 +39,7 @@ from backend.core import (
     class_title,
     iso_now,
     parse_iso,
+    stays_where_it_is,
     utc_now,
     validate_zero_pii,
 )
@@ -686,13 +687,15 @@ class CalendarICSConnector:
             row = rows.get(key) or (rows.pop((item.uid, ""), None) if item.occurrence else None)
             # A class known by our own export keeps the ID of the calendar it first came from.
             origin = {} if row and item.uid == f"{row['event_id']}{self.OWN_UID}" else {"ics_uid": item.uid, "ics_occurrence": item.occurrence}
-            same_slot = bool(row) and row["space_id"] == room["space_id"] and [  # calendar files hold whole seconds
+            same_slot = bool(row) and room["space_id"] in (row["space_id"], self.store.planned_room(row)) and [  # calendar files hold whole seconds
                 parse_iso(row[k]).replace(microsecond=0) for k in ("start_time", "end_time")
             ] == [item.start, item.end]
             if same_slot and name in (class_title(row), row["course_or_dept_code"]) and (
                 row["status"] in ("ACTIVE", "RELEASED_EARLY", "RELEASED_GHOST") or row.get("cancelled_in_app")
             ):
                 row.update(origin)
+                if origin and row["space_id"] == room["space_id"]:  # our own export also names the room a class was moved to
+                    stays_where_it_is(row)
                 rows[key] = row
                 counts["updated"] += 1
                 continue
@@ -718,6 +721,7 @@ class CalendarICSConnector:
                     "attendee_count": None, "created_by": created_by,
                 }
                 counts["imported"] += 1
+            stays_where_it_is(row)
             row.update({
                 "space_id": room["space_id"],
                 "title": name,
