@@ -44,6 +44,7 @@ Four AI testers used the test institution (owner, staff and students, an attacke
 14. **Assistant, voice, energy, emergency overview, notifications:** one set of code for typing and speaking; answers from the institution's own data; books, cancels, finds rooms, reports faults; asks when it is not sure which room; a question never changes anything. Energy shows only what was measured or written down. Code: `backend/assistant.py`, `backend/assistant_reading.py`. Tests: `test_assistant`, `test_assistant_reading`, `test_energy_and_emergency`, `test_notification_settings`, `test_voice_script`.
 15. **Screens rebuilt:** the right institution first, each role sees only what it can use (one table in `frontend/roles.js`), plain words, keyboard, phone. New: booking with free rooms, timetable by day, a student's fault report, repairs with due time, edit buildings, older records, sensor keys, people and permissions. Tests in a real browser: `tests/e2e/test_daily_jobs.py` (25 jobs).
 16. **No invented people:** every installation began with two made-up master admins and demo people at real-looking addresses, so the owner of such an address could have signed in as them. They are gone, also from data saved earlier.
+17. **Every button pressed as every person** (nine views, about 790 buttons, `tests/e2e/test_every_button.py`): none is refused, nothing crashes, nothing is too wide. Error messages that had technical words are plain sentences now (`tests/test_plain_words.py`).
 
 Gemini's fixes from live test part 1 (25 December, 51 of 64 checks passed, 13 had no screen yet) are merged. Its unfinished rooms draft is kept on the branch `gemini-rooms-draft`.
 
@@ -62,5 +63,5 @@ Compared with `main`, no feature is lost. Two old addresses were replaced on pur
 
 1. Read this file, then future_work.md.
 2. Run the tests: `./.venv/bin/pip install -r requirements-dev.txt`, then `PYTHONPATH=. ./.venv/bin/python -m pytest -q --ignore=tests/e2e`
-3. In a browser: `python tests/e2e/test_daily_jobs.py` (needs `playwright`; it starts its own server and test institution).
+3. In a browser: `python tests/e2e/test_daily_jobs.py` and `python tests/e2e/test_every_button.py` (need `playwright`; they start their own server and test institution).
 4. Continue with the first unfinished row above.

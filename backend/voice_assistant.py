@@ -175,17 +175,17 @@ def _assert_byoc_voice_url(url: str) -> None:
     """SSRF guard for Tier 2 BYOC VPC voice endpoints (blocks loopback & cloud metadata)."""
     parsed = urllib.parse.urlparse(url.strip())
     if parsed.scheme not in ("http", "https") or not parsed.hostname:
-        raise ValueError("BYOC voice endpoint URL must use http or https with a valid hostname.")
+        raise ValueError("Please enter the whole address of your voice service. It starts with https://.")
     host = parsed.hostname.lower()
     if host in METADATA_BLOCKED_HOSTS:
         raise PermissionDeniedError(
-            f"BYOC SSRF guard blocked disallowed loopback/metadata host '{host}'."
+            f"OmniSpace may not connect to {host}. Please use the address of your own voice service."
         )
     try:
         ip = ipaddress.ip_address(host)
         if ip.is_loopback or ip.is_link_local or ip.is_unspecified or ip.is_multicast:
             raise PermissionDeniedError(
-                f"BYOC SSRF guard blocked disallowed IP '{host}'."
+                f"OmniSpace may not connect to {host}. Please use the address of your own voice service."
             )
     except ValueError:
         pass
@@ -195,7 +195,7 @@ def _assert_onprem_local_url(url: str) -> None:
     """Strict Air-Gap guard for Tier 3 ON_PREM voice endpoints (LAN / localhost / Docker only)."""
     parsed = urllib.parse.urlparse(url.strip())
     if parsed.scheme not in ("http", "https") or not parsed.hostname:
-        raise ValueError("On-Premise voice endpoint URL must use http or https with a valid hostname.")
+        raise ValueError("Please enter the whole address of your voice service, for example http://whisper.local:8000.")
     host = parsed.hostname.lower()
 
     if host in ("localhost", "127.0.0.1", "::1"):
@@ -214,8 +214,8 @@ def _assert_onprem_local_url(url: str) -> None:
         pass
 
     raise PermissionDeniedError(
-        f"Air-gap policy blocked external cloud voice URL '{host}' in Tier 3 ON_PREM mode. "
-        "Use a local LAN IP, localhost, .local domain, or Docker service name (e.g. http://whisper-local:8000)."
+        f"On your own server, voice stays in your network, and {host} is outside of it. "
+        "Use a local address, for example http://whisper.local:8000."
     )
 
 

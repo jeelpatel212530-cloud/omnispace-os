@@ -54,7 +54,7 @@ The app refuses to start without the first two, and refuses to start with login 
 ## Who Can See an Institution's Data
 
 - **Each institution's data belongs to it.** Rooms, 2D/3D models, timetables, people, visitors and documents are closed to the platform owner and master admins.
-- **Its admin decides.** Under *Governance > Platform team access* the admin can allow access for a set time, refuse a request, or take access back at once. View-only is the default.
+- **Its admin decides.** Under *People and permissions > Access for the platform team* the admin can allow access for a set time, refuse a request, or take access back at once. View-only is the default.
 - **Every use is listed** for the admin, by person and area.
 - **Never included**, even with permission: changing people, roles or encryption keys, and anyone's personal storage.
 - **The platform owner still runs the platform:** creates institutions, appoints platform admins, sees system health, and cannot be demoted.

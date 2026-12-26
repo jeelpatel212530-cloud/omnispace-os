@@ -92,12 +92,12 @@ class RBACEnforcer:
         if guest_token:
             tok = self.store.guest_tokens.get(guest_token)
             if not tok:
-                raise PermissionDeniedError("Invalid or revoked guest token.")
+                raise PermissionDeniedError("This guest code is not valid any more.")
             if datetime.fromisoformat(tok["expires_at"]) < utc_now():
-                raise PermissionDeniedError("Guest token has expired.")
+                raise PermissionDeniedError("This guest code has run out.")
             room = self.store.spaces.get(space_id or "")
             if space_id and (space_id not in tok["room_scope"] or not room or room["tenant_id"] != tok["tenant_id"]):
-                raise PermissionDeniedError(f"Guest token is not scoped for room '{space_id}'.")
+                raise PermissionDeniedError("This guest code is for another room.")
             if permission not in ("read_spaces", "early_release"):
                 raise PermissionDeniedError(f"Guest tokens cannot execute '{permission}'.")
             return

@@ -326,7 +326,7 @@ class OmniSpaceStore:
     def _assert_tenant(self, tenant_id: str) -> Dict[str, Any]:
         org = self.organizations.get(tenant_id)
         if not org:
-            raise TenantIsolationError(f"Unknown or unauthorized tenant: {tenant_id}")
+            raise TenantIsolationError("This institution is not known here.")
         return org
 
     def list_by_tenant(self, table: Dict[str, Dict[str, Any]], tenant_id: str) -> List[Dict[str, Any]]:
@@ -337,7 +337,7 @@ class OmniSpaceStore:
         self._assert_tenant(tenant_id)
         row = table.get(item_id)
         if not row or row.get("tenant_id") != tenant_id:
-            raise TenantIsolationError(f"Record '{item_id}' not found in tenant '{tenant_id}'.")
+            raise TenantIsolationError("This could not be found. It may have been removed.")
         return row
 
     def usual_day(self, tenant_id: str, look_back_days: int = LOOK_BACK_DAYS) -> List[Dict[str, Any]]:

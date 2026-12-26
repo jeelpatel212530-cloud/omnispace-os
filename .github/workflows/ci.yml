@@ -156,3 +156,6 @@ jobs:
 
       - name: Run the daily jobs of each role in the browser
         run: python tests/e2e/test_daily_jobs.py
+
+      - name: Press every button that each person can see
+        run: python tests/e2e/test_every_button.py

@@ -82,7 +82,7 @@ def validate_aws_region(region: str) -> str:
     clean = (region or "").strip().lower()
     if not clean or not AWS_REGION_RE.match(clean):
         raise ValueError(
-            f"Invalid AWS region '{region}'. Expected a valid region code such as 'ap-south-1' or 'us-east-1'."
+            f"'{region}' is not an AWS region. Mumbai, for example, is ap-south-1."
         )
     return clean
 
@@ -96,7 +96,7 @@ def validate_s3_bucket_name(bucket: str) -> str:
         or IPV4_LIKE_RE.match(clean)
     ):
         raise ValueError(
-            f"Invalid S3 bucket name '{bucket}'. Bucket names must be 3-63 lowercase letters, digits, dots, or hyphens."
+            f"'{bucket}' cannot be the name of an S3 bucket. It has 3 to 63 small letters, digits, dots or hyphens."
         )
     return clean
 

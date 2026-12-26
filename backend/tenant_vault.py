@@ -341,7 +341,7 @@ class TenantVaultEngine:
             )
             raise PermissionDeniedError(
                 f"Zero-Visibility Firewall: '{norm_role}' cannot access tenant '{target_tenant_id}' "
-                "content. The institution's admin can allow it under Governance > Platform team access."
+                "content. The institution's admin can allow it under People and permissions > Access for the platform team."
             )
 
         # 2. Cross-tenant isolation check

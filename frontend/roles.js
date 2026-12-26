@@ -109,7 +109,10 @@ function myLetters() {
     + (access.status === "SAMPLE" ? "I" : ""); // the demo institutions, which have no people of their own
 }
 
+const NOT_IN_DEMO = ["editMessages"]; // the server keeps the platform team out of these everywhere
+
 function may(what) {
+  if (isPlatformRole(state.role) && NOT_IN_DEMO.includes(what)) return false;
   return [...myLetters()].some((letter) => (MAY[what] || "").includes(letter));
 }
 

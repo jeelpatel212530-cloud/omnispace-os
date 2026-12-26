@@ -368,7 +368,7 @@ def platform_gate(
         return role
     raise InstitutionClosedError(
         "This institution's data is closed to the platform team. Its admin can allow access under "
-        "Governance > Platform team access."
+        "People and permissions > Access for the platform team."
     )
 
 

@@ -91,7 +91,7 @@ def _validate_endpoint_ssrf(endpoint_url: str, allow_private_lan: bool = False) 
         return
     parsed = urllib.parse.urlparse(endpoint_url)
     if parsed.scheme not in ("https", "http"):
-        raise ValueError("Storage endpoint URL must use http:// or https://.")
+        raise ValueError("Please enter the whole address of the storage. It starts with https://.")
     host = (parsed.hostname or "").strip().lower()
     if not host or host in METADATA_BLOCKED_HOSTS:
         raise ValueError("Blocked cloud metadata endpoint (SSRF protection).")
@@ -100,13 +100,13 @@ def _validate_endpoint_ssrf(endpoint_url: str, allow_private_lan: bool = False) 
             ip = ipaddress.ip_address(host)
             if ip.is_private or ip.is_loopback or ip.is_link_local:
                 raise ValueError(
-                    "Private/loopback IPs are only allowed for ON_PREMISE connections."
+                    "A private address is only possible for storage on your own server."
                 )
         except ValueError as exc:
-            if "Private/loopback" in str(exc):
+            if "A private address" in str(exc):
                 raise
             if host in ("localhost", "127.0.0.1", "::1"):
-                raise ValueError("Localhost endpoints require ON_PREMISE storage mode.")
+                raise ValueError("An address on the same computer is only possible for storage on your own server.")
 
 
 def _slugify_tenant_id(name: str) -> str:
@@ -343,7 +343,7 @@ class StorageAndOrgProvisioningEngine:
                 ak, sk, st = extract_aws_credentials(credentials)
                 if (ak and not sk) or (sk and not ak):
                     raise ValueError(
-                        f"{prov} credentials require both 'access_key_id' and 'secret_access_key' (plus optional 'session_token')."
+                        "Please enter both parts of the access key: the key id and the secret key."
                     )
                 if ak and sk:
                     normalized_creds = {

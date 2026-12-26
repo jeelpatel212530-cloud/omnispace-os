@@ -389,7 +389,7 @@ class QRPlaqueRenderer:
         self.store._assert_tenant(tenant_id)
         raw = (qr_payload or "").strip()
         if not raw:
-            raise ValueError("QR payload cannot be empty.")
+            raise ValueError("No code was read. Please scan it again.")
 
         if "qr_room=" in raw:
             parsed = urllib.parse.urlparse(raw)
@@ -595,18 +595,18 @@ class CalendarICSConnector:
     def _validate_safe_url(url: str) -> None:
         parsed = urllib.parse.urlparse(url.strip())
         if parsed.scheme not in ("http", "https") or not parsed.hostname:
-            raise ValueError("ICS URL must use http:// or https:// with a valid hostname.")
+            raise ValueError("Please enter the whole address of the calendar. It starts with https://.")
         host = parsed.hostname.lower()
         if host in ("localhost", "127.0.0.1", "::1", "0.0.0.0", "metadata.google.internal"):
-            raise ValueError(f"Blocked non-public ICS host: '{host}'.")
+            raise ValueError("This address is inside a private network. Please use a calendar address that is open on the internet.")
         try:
             infos = socket.getaddrinfo(host, parsed.port or (443 if parsed.scheme == "https" else 80))
             for info in infos:
                 ip = ipaddress.ip_address(info[4][0])
                 if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved:
-                    raise ValueError(f"Blocked private/internal ICS destination IP: {ip}")
+                    raise ValueError("This address is inside a private network. Please use a calendar address that is open on the internet.")
         except socket.gaierror as exc:
-            raise ValueError(f"Could not resolve ICS host '{host}': {exc}") from exc
+            raise ValueError(f"There is no calendar at {host}. Please check the address.") from exc
 
     def fetch_ics_url(self, url: str, timeout: int = 12) -> str:
         self._validate_safe_url(url)

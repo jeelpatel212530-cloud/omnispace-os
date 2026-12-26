@@ -370,7 +370,9 @@ class VisitorGatepassAndParkingEngine:
     def approve_gatepass(self, tenant_id: str, role: str, pass_id: str, approver: str = "Host Admin") -> Dict[str, Any]:
         if role not in ("CENTRAL_ADMIN", "FACILITY_MANAGER", "INSTRUCTOR"):
             raise PermissionDeniedError(f"Role '{role}' cannot approve gatepasses.")
-        rec = self.store.get_by_tenant(self.store.gatepasses, tenant_id, pass_id)
+        rec = self.store.gatepasses.get(pass_id)
+        if not rec or rec["tenant_id"] != tenant_id:
+            raise TenantIsolationError("No visitor pass has this code. Check it, or look for the visitor in the list.")
         if rec["status"] != "requested":
             raise ValueError(f"Gatepass '{pass_id}' is in state '{rec['status']}', expected 'requested'.")
         rec["status"] = "approved"
@@ -387,7 +389,9 @@ class VisitorGatepassAndParkingEngine:
     def revoke_gatepass(self, tenant_id: str, role: str, pass_id: str, reason: str = "Revoked by host") -> Dict[str, Any]:
         if role not in ("CENTRAL_ADMIN", "FACILITY_MANAGER"):
             raise PermissionDeniedError(f"Role '{role}' cannot revoke gatepasses.")
-        rec = self.store.get_by_tenant(self.store.gatepasses, tenant_id, pass_id)
+        rec = self.store.gatepasses.get(pass_id)
+        if not rec or rec["tenant_id"] != tenant_id:
+            raise TenantIsolationError("No visitor pass has this code. Check it, or look for the visitor in the list.")
         if rec["status"] in ("checked_out", "expired", "revoked"):
             raise ValueError(f"This pass is already {rec['status'].replace('_', ' ')}, so there is nothing to revoke.")
         was_checked_in = rec["status"] == "checked_in"
@@ -457,17 +461,19 @@ class VisitorGatepassAndParkingEngine:
         if raw.startswith("OSGP1|"):
             parts = raw.split("|")
             if len(parts) != 4:
-                raise ValueError("Malformed QR gatepass token.")
+                raise ValueError("This is not the code of a visitor pass.")
             _, pass_id, tok_tenant, sig = parts
             if tok_tenant != tenant_id:
-                raise TenantIsolationError("Gatepass belongs to a different organization.")
+                raise TenantIsolationError("This visitor pass is for another institution.")
             expected = self._sign_pass(pass_id, tenant_id)
             if not hmac.compare_digest(sig, expected):
-                raise PermissionDeniedError("Invalid gatepass cryptographic signature.")
+                raise PermissionDeniedError("This visitor pass is not genuine.")
         else:
             pass_id = raw
 
-        rec = self.store.get_by_tenant(self.store.gatepasses, tenant_id, pass_id)
+        rec = self.store.gatepasses.get(pass_id)
+        if not rec or rec["tenant_id"] != tenant_id:
+            raise TenantIsolationError("No visitor pass has this code. Check it, or look for the visitor in the list.")
         now = now_override or utc_now()
         valid_until = datetime.fromisoformat(rec["valid_until"].replace("Z", "+00:00"))
         if valid_until.tzinfo is None:
@@ -525,7 +531,9 @@ class VisitorGatepassAndParkingEngine:
         }
 
     def render_gatepass_qr_png(self, tenant_id: str, pass_id: str) -> bytes:
-        rec = self.store.get_by_tenant(self.store.gatepasses, tenant_id, pass_id)
+        rec = self.store.gatepasses.get(pass_id)
+        if not rec or rec["tenant_id"] != tenant_id:
+            raise TenantIsolationError("No visitor pass has this code. Check it, or look for the visitor in the list.")
         return render_qr_png_bytes(rec["qr_token"], scale=6, border=4)
 
     def list_gatepasses(self, tenant_id: str) -> Dict[str, Any]:

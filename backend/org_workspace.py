@@ -38,7 +38,7 @@ def _validate_url(url: str, field_name: str) -> str:
         return ""
     parsed = urllib.parse.urlparse(clean)
     if parsed.scheme not in ("https", "http"):
-        raise ValueError(f"{field_name} must start with https:// or http://")
+        raise ValueError("Please enter the whole address. It starts with https://.")
     return clean
 
 
@@ -235,7 +235,7 @@ class OrgWorkspaceEngine:
             action="add_reading_material", required_scope="workspace_write",
         )
         if actor_role.upper() not in ("CENTRAL_ADMIN", "FACILITY_MANAGER", "INSTRUCTOR"):
-            raise PermissionDeniedError("Only Org Admin, Manager, or Instructor can publish reading materials.")
+            raise PermissionDeniedError("Only teachers, facility managers and admins can add material.")
         if not title.strip():
             raise ValueError("Reading material title is required.")
         url = _validate_url(resource_url, "resource_url") if resource_url.strip() else ""
@@ -355,7 +355,7 @@ class OrgWorkspaceEngine:
         ws = self._load_ws(target_tenant_id)
         task = next((t for t in ws["tasks"] if t["task_id"] == task_id), None)
         if not task:
-            raise TenantIsolationError(f"Task '{task_id}' not found in tenant '{target_tenant_id}'.")
+            raise TenantIsolationError("This task could not be found. It may have been removed.")
         if stage is not None and stage.strip():
             task["stage"] = stage.strip()
         if priority is not None and priority.strip():

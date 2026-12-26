@@ -1259,7 +1259,7 @@ class GovernanceEngine:
             raise PermissionDeniedError(
                 f"Organisational Privacy Firewall: Role '{actor_role}' (Master Owner / Service Provider Team) "
                 f"does NOT have access to organisation '{target_tenant_id}' private data, members, or internal records. "
-                f"The organisation's admin can allow it under Governance > Platform team access."
+                f"The organisation's admin can allow it under People and permissions > Access for the platform team."
             )
 
         # Case C: Non-admin org members cannot access admin workspace management
@@ -1544,7 +1544,7 @@ class GovernanceEngine:
         clean_url = (logo_url or "").strip()
         if not clean_url or not clean_url.startswith(ALLOWED_LOGO_PREFIXES):
             raise ValueError(
-                "Invalid logo_url. Must be a safe /static/badges/... path, https:// URL, or base64 PNG/JPEG/WEBP/SVG data URI."
+                "Choose a picture (PNG, JPEG, WebP or SVG), or enter an address that starts with https://."
             )
         if len(clean_url) > 350_000:
             raise ValueError("Logo file is too large (max 350 KB encoded). Please use a smaller PNG/WebP/SVG.")
