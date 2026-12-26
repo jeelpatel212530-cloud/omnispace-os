@@ -713,6 +713,12 @@ def attendance_from_the_list_to_the_report(browser: Browser) -> None:
     expect(phone.locator("#classTitle")).to_have_text("Combined lecture, CSE 4A")
     phone.locator("#classForm button[type=submit]").click()
     expect(phone.locator("#classTitle")).to_have_text("Combined lecture, CSE 4B")
+    # The save and every live update draw the section again. Only the open class may be seen then, not the list above it.
+    phone.evaluate("async () => { await refreshState(); await refreshState(); }")
+    phone.wait_for_timeout(500)
+    expect(phone.locator("#classCard")).to_be_visible()
+    expect(phone.locator("#classesCard")).to_be_hidden()
+    expect(phone.locator("#hereCard")).to_be_hidden()
     expect(phone.locator("#classGroups")).to_contain_text("CSE 4A ✓")
     phone.get_by_role("button", name="Back to all classes").click()
     phone.locator("#attendanceClasses summary").click()

@@ -127,7 +127,7 @@
   }
   $("classForm").addEventListener("change", count);
   actions.openClass = ({ id, group }) => openClass(id, group);
-  actions.closeClass = () => { open = null; return drawClasses(); };
+  actions.closeClass = () => { open = null; return drawToday(); }; // also "Are you here?", which was not kept up to date meanwhile
   actions.mark = ({ roll, mark }, button) => {
     const next = open.marks.get(roll) === mark && open.state !== "TAKEN" ? null : mark; // a second press takes it back, until it is saved
     open.marks.set(roll, next);
