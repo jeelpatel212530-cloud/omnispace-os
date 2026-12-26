@@ -58,6 +58,8 @@ turns speech into text at Google, before OmniSpace gets it. Say roll numbers, no
 out. The answer says how many were used, and why the others were not. It does no harm to send something twice.
 For staff at a machine that does not say in or out, the first time is coming and the next one is going; a second time within
 10 minutes counts as the same.
+A day of the staff ends at midnight. Somebody who comes at 22:00 and goes at 06:00 has a day without going and one that begins with going. Night
+shifts are not supported yet.
 
 Most machines come with software that keeps their list in a database on a computer of the institution (eSSL: one table
 `DeviceLogs_12_2026` per month, ZKTeco BioTime: `iclock_transaction`). The campus program reads that list: save it under

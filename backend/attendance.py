@@ -520,13 +520,13 @@ class Attendance:
     # Lists and reports
     # ------------------------------------------------------------------
     def classes_of(self, tenant_id: str, day: date) -> List[Tuple[Dict[str, Any], List[Option]]]:
-        """The classes of one day on campus that have a group of students."""
+        """The classes of one day on campus that have a group of students. A class over midnight is also one of today as long as it is on."""
         zone = campus_timezone(self.store.organizations.get(tenant_id))
         begins = datetime(day.year, day.month, day.day, tzinfo=zone)
-        groups = _Groups(self.store, tenant_id)
+        groups, now = _Groups(self.store, tenant_id), utc_now()
         found = []
         for ev in self.store.classes_between(tenant_id, begins, begins + timedelta(days=1)):
-            if ev["status"] != "CANCELLED" and parse_iso(ev["start_time"]) >= begins:
+            if ev["status"] != "CANCELLED" and (parse_iso(ev["start_time"]) >= begins or begins <= now < parse_iso(ev["end_time"])):
                 options = groups.options(ev)
                 if options:
                     found.append((ev, options))

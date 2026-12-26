@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+from datetime import timedelta
 from unittest.mock import patch
 
 from backend import deps
@@ -371,7 +372,8 @@ class TestFollowingTheSource(RoundTwoCase):
     """6: the last date can disappear. 8: preview and import agree. 10: a corrected number of people is taken over."""
 
     def dates(self, *days: int) -> list:
-        return [[f"Class{n}", "A101", self.at(1440 * n).date().isoformat(), "09:00", "10:00", ""] for n in days]
+        today = self.at(0).astimezone(campus_timezone()).date()  # after midnight in India it is still yesterday in UTC
+        return [[f"Class{n}", "A101", (today + timedelta(days=n)).isoformat(), "09:00", "10:00", ""] for n in days]
 
     def connect_dates(self, *days: int) -> None:
         self.rows = self.dates(*days)

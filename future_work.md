@@ -83,6 +83,7 @@ Found by testing on 25 December 2026. Tick an item only when a test proves it.
 - [ ] Connect real key services (AWS, Azure, Google), or keep them hidden
 - [ ] Local AI model on a rented GPU, one day, before buying hardware
 - [ ] On-campus version tested on one ordinary computer (`deploy/own-cloud/README.md`)
+- [ ] Attendance of staff on night shifts: today a day ends at midnight
 - [ ] Attendance: try it with a real machine (eSSL, ZKTeco); staff can say "I am here" from home, so allow it only from the campus network if an institution wants that; students marking themselves present with a code that the teacher shows; a message when somebody falls below the limit
 - [ ] A message on a closed phone when a colleague would like the room (today it is shown when OmniSpace is open)
 - [ ] Connect your data: a database where the building of a room stands two tables away (class, room, building) needs a view today, if several buildings have the same number

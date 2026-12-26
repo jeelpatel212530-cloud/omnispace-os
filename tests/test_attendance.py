@@ -158,6 +158,18 @@ class TestTaking(AttendanceCase):
         self.assertEqual((shown["taken_by"], len(shown["changes"])), (self.teacher_email, 1))
         self.assertEqual({s["roll"]: s["percent"] for s in self.ok("GET", f"/groups/{shown['group_id']}/report")["students"]}, {"21CS001": 100, "21CS002": 100, "21CS003": 100, "21CS004": None})
 
+    def test_a_class_over_midnight_is_there_as_long_as_it_is_on(self) -> None:
+        self.ready()
+        zone = campus_timezone(self.store.organizations[COLLEGE])
+        now = utc_now().astimezone(zone)
+        since_midnight = (now - datetime.combine(now.date(), time(0), zone)).total_seconds() / 60
+        event = self.lesson(-since_midnight - 10, 30)
+        over = self.lesson(-since_midnight - 60, -since_midnight - 20, room="A102")
+        self.assertEqual([c["event_id"] for c in self.ok("GET", "/today", self.teacher)["classes"]], [event])
+        self.assertEqual(self.take(event, _1="P", _2="A", _3="P", _4="P")["counts"]["P"], 3)
+        yesterday = (now - timedelta(days=1)).date().isoformat()
+        self.assertEqual({c["event_id"] for c in self.ok("GET", "/today", self.admin, day=yesterday)["classes"]}, {event, over})
+
     def test_the_room_is_in_use_with_that_many_people(self) -> None:
         self.ready()
         self.take(self.lesson(), _1="P", _2="P", _3="P", _4="A")
@@ -344,8 +356,8 @@ class TestMachines(AttendanceCase):
     def test_staff_by_number(self) -> None:
         self.ready()
         self.ok("PUT", "/staff/numbers", body={"numbers": {"E-17": self.teacher_email}})
-        self.came({"person": "E-17", "at": self.at(-30).isoformat()}, {"person": "E-17", "at": self.at(-1).isoformat(), "direction": "OUT"})
-        row = next(p for p in self.ok("GET", "/staff/today")["people"] if p["email"] == self.teacher_email)
+        self.came({"person": "E-17", "at": self.noon(0).isoformat()}, {"person": "E-17", "at": self.noon(30).isoformat(), "direction": "OUT"})
+        row = next(p for p in self.ok("GET", "/staff/today", day=self.noon(0).date().isoformat())["people"] if p["email"] == self.teacher_email)
         self.assertTrue(row["came_at"] and row["went_at"])
 
     def test_only_with_a_key_and_nothing_personal(self) -> None:

@@ -27,6 +27,7 @@ type them in again, and the college keeps control of its data.
   classes, whatever the size of the timetable, OmniSpace stops and asks the admin. A "yes" applies exactly what was shown,
   also when the source has changed since; what came in later gets its own question. This is the same for the campus program
   and for a timetable that is empty now.
+- **A list with dates that begins tomorrow, or is empty, says nothing about today.** Many systems only give out what is still to come. So today's classes stay.
 - Rooms are added and updated, never deleted: name, building, floor, seats and kind of room, and only what the list says. A
   line that cannot be right is left out and named. A lab or server room does not lose its protection by an import.
 - An import is saved completely or not at all.

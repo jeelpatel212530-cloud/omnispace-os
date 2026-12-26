@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 import backend.main as main_mod
 from backend import deps, source_reader
-from backend.core import utc_now
+from backend.core import campus_timezone, utc_now
 from tests.campus_case import COLLEGE, CampusCase
 
 S = f"/api/v1/sources/{COLLEGE}"
@@ -22,7 +22,7 @@ class SourcesCase(CampusCase):
     def setUp(self) -> None:
         super().setUp()
         self.addCleanup(self.store.data_sources.clear)
-        self.first, self.last = (self.at(1440 * n).date().isoformat() for n in (1, 14))
+        self.first, self.last = (self.at(1440 * n).astimezone(campus_timezone()).date().isoformat() for n in (1, 14))
         self.rows = [["DBMS", "A101", "Mon", "9:00", "10:00", "Dr. Rao"], ["OS", "A102", "Tue/Thu", "14:00", "15:00", "Dr. Shah"]]
         self.web = patch("backend.outbound.urlopen", side_effect=lambda *a, **k: self.answer())
         self.asked = self.web.start()
