@@ -109,6 +109,7 @@
       fill("messageKinds", Object.entries(ABOUT).map(([k, text]) => `<label class="check"><input type="checkbox" name="about_${k}" ${c.enabled_events.includes(k) ? "checked" : ""} /> ${text}</label>`).join(""));
       form.querySelectorAll("input, button[type=submit]").forEach((el) => { el.disabled = !may("editMessages"); });
     }
+    fill("messagesMissing", (c.missing || []).map((text) => `<li>${esc(text)}</li>`).join(""));
     const how = (m) => (m.deliveries || []).map((d) => `${WAY[d.channel] || words(d.channel)}: ${d.status === "FAILED" ? `did not arrive (${d.error || "no reason given"})` : d.status === "DELIVERED" ? "arrived" : "not sent out"}`).join(". ");
     fill("waitingMessages", log.waiting.length ? `<h3>${plural(log.waiting.length, "message is", "messages are")} waiting</h3><ul class="rows">${log.waiting.map((m) => `<li><div><strong>${esc(m.title)}</strong><div class="muted">${esc(m.message)}</div><div class="muted">Tried ${plural(m.tries, "time")}, next try ${esc(when(m.next_try_at))}. ${esc(how(m))}</div></div></li>`).join("")}</ul>` : "");
     fill("messageLog", log.dispatches.map((m) => `<li><div><strong>${esc(m.title)}</strong> <span class="muted">${esc(when(m.timestamp))}</span><div class="muted">${esc(m.message)}</div><div class="muted">${esc(how(m))}</div></div></li>`).join("") || '<li class="muted">No message yet.</li>');

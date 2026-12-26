@@ -124,7 +124,7 @@ main { margin-left: 232px; padding: 18px 24px 60px; max-width: 1500px; }
 .facts dt { color: var(--muted); }
 .facts dd { margin: 0; overflow-wrap: anywhere; }
 .table-wrap { overflow-x: auto; margin-bottom: 10px; }
-.table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
+.table { width: 100%; border-collapse: collapse; font-size: 0.88rem; overflow-wrap: break-word; }
 .table th, .table td { padding: 7px 9px; border-bottom: 1px solid #1e2d4d; text-align: left; vertical-align: top; }
 .table th { color: var(--muted); font-weight: 600; }
 .table .is-strong td { background: #13213d; font-weight: 600; }

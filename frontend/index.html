@@ -7,7 +7,7 @@
   <link rel="manifest" href="/manifest.json" />
   <meta name="theme-color" content="#111a2e" />
   <link rel="icon" href="/static/badges/shadow-wolf.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="/static/styles.css?v=911112e0c32b" />
+  <link rel="stylesheet" href="/static/styles.css?v=dafa9a2b8c3e" />
 </head>
 <body class="signed-out">
   <a class="skip-link" href="#main">Go to the content</a>
@@ -234,20 +234,25 @@
         </section>
         <div>
           <section class="card" data-may="energy"><h3>Energy</h3>
+            <p id="energyMessage"></p>
             <div id="voEsgSummary" class="tiles"></div>
             <p id="energyProtected" class="muted"></p>
-            <h4>Empty rooms that could be turned down</h4>
+            <h4>Turning down empty rooms</h4>
             <p id="bmsMode" class="muted"></p>
             <div id="bmsRooms"></div>
             <div class="inline-actions" data-may="switchEnergy">
-              <label class="sr-only" for="energyRoom">Free room</label><select id="energyRoom"></select>
-              <button type="button" class="btn" data-act="turnDown">Turn down this room</button>
+              <span id="turnDownBox" class="inline-actions hidden"><label class="sr-only" for="energyRoom">Empty room</label><select id="energyRoom"></select>
+                <button type="button" class="btn" data-act="turnDown">Turn down this room</button></span>
+              <button type="button" class="btn" data-act="connectRoom">Connect a room</button>
               <button type="button" id="btnUnlockBms" class="btn" data-act="unlockEnergy">Allow turning rooms down</button>
+              <button type="button" id="btnLockBms" class="btn hidden" data-act="lockEnergy">Only give advice again</button>
             </div>
             <div id="bmsOutput" class="result hidden"></div>
             <details data-may="recordSavings"><summary>Write down saved hours</summary>
               <form id="savingForm" class="form-grid"><label>Room <select name="space_id" id="savingRoom"></select></label>
-                <label>Hours it was off <input name="idle_hours" type="number" min="0.5" max="24" step="0.5" value="2" required /></label>
+                <label>Hours it was off <input name="idle_hours" type="number" min="0.5" max="24" step="0.5" required /></label>
+                <label>Air conditioning, kW <input name="hvac_kw" type="number" min="0" max="500" step="0.1" /></label><label>Lights, kW <input name="lighting_kw" type="number" min="0" max="500" step="0.1" /></label>
+                <p class="muted full">With the power, which stands on the equipment, OmniSpace works out the energy. Without it, only the hours count.</p>
                 <div class="full"><button type="submit" class="btn">Write it down</button></div></form></details>
           </section>
           <section class="card" data-may="advice"><h3>Make better use of rooms</h3>
@@ -264,7 +269,7 @@
       </div>
       <details class="card" id="voiceConfigCard" data-may="voiceSettings">
         <summary><strong>Settings of the voice assistant</strong></summary>
-        <p id="voiceAdapterInfo" class="muted small"></p><span id="voiceTierBadge" class="hidden"></span>
+        <span id="voiceTierBadge" class="hidden"></span>
         <div class="grid-2">
           <form id="voiceConfigForm" class="form-grid">
             <label class="check"><input type="checkbox" id="voiceEnabledInput" checked /> Voice is on</label>
@@ -274,7 +279,7 @@
             <label>Language <input type="text" id="voiceLanguageInput" value="en-US" list="voiceLanguages" /></label>
             <datalist id="voiceLanguages"><option value="en-US"></option><option value="en-IN"></option><option value="hi-IN"></option><option value="gu-IN"></option></datalist>
             <label class="full"><span>How fast it speaks: <span id="voiceSpeechRateVal">1.0x</span></span><input type="range" id="voiceSpeechRateInput" min="0.6" max="1.6" step="0.05" value="1.0" /></label>
-            <details class="full"><summary>Which service listens and speaks</summary><div class="form-grid">
+            <details class="full"><summary>Which service listens and speaks</summary><p id="voiceAdapterInfo" class="muted small"></p><div class="form-grid">
               <label>Listening <select id="voiceSttProviderInput">
                 <option value="BROWSER_WEB_SPEECH">This browser</option><option value="GEMINI_AUDIO">Gemini</option>
                 <option value="VPC_OPENAI_COMPAT">Own cloud service</option><option value="LOCAL_WHISPER">Own server (Whisper)</option><option value="BROWSER_OFFLINE">This browser, without internet</option></select></label>
@@ -579,7 +584,7 @@
             <h4 class="full">Email</h4><label>Mail server <input name="smtp_host" placeholder="smtp.example.org" /></label><label>Port <input name="smtp_port" type="number" min="1" max="65535" value="587" /></label><label>User <input name="smtp_user" autocomplete="off" /></label><label>Password <input name="smtp_password" type="password" autocomplete="new-password" /></label><label>From <input name="from_email" /></label><label>To, separated by commas <input name="to_emails" /></label>
             <h4 class="full">WhatsApp</h4><label>Address of the WhatsApp service <input name="whatsapp_url" type="url" /></label><label>Number or group <input name="whatsapp_recipient" /></label><label>Access token <input name="whatsapp_token" type="password" autocomplete="new-password" /></label>
             <div class="full" data-may="editMessages"><button type="submit" class="btn primary">Save</button></div></form></details>
-        <div class="inline-actions" data-may="editMessages"><button type="button" class="btn" data-act="testMessage">Send a test message</button></div><div id="s6NotifyOutput" class="result hidden"></div>
+        <ul id="messagesMissing" class="rows"></ul><div class="inline-actions" data-may="editMessages"><button type="button" class="btn" data-act="testMessage">Send a test message</button></div><div id="s6NotifyOutput" class="result hidden"></div>
         <details><summary>Messages so far</summary><ul id="messageLog" class="rows scroll"></ul></details></section>
       <div class="grid-2">
         <section class="card" data-may="institutionType settings"><h3>Settings</h3>
@@ -625,23 +630,23 @@
     </div>
   </div>
 
-  <script src="/static/roles.js?v=911112e0c32b"></script>
-  <script src="/static/ui.js?v=911112e0c32b"></script>
-  <script src="/static/app.js?v=911112e0c32b"></script>
-  <script src="/static/rooms.js?v=911112e0c32b"></script>
-  <script src="/static/bookings.js?v=911112e0c32b"></script>
-  <script src="/static/buildings.js?v=911112e0c32b"></script>
-  <script src="/static/repairs.js?v=911112e0c32b"></script>
-  <script src="/static/visitors.js?v=911112e0c32b"></script>
-  <script src="/static/assistant.js?v=911112e0c32b"></script>
-  <script src="/static/institution.js?v=911112e0c32b"></script>
-  <script src="/static/people.js?v=911112e0c32b"></script>
-  <script src="/static/platform.js?v=911112e0c32b"></script>
-  <script src="/static/platform_access.js?v=911112e0c32b"></script>
-  <script src="/static/advanced.js?v=911112e0c32b"></script>
-  <script src="/static/workspace_spatial.js?v=911112e0c32b"></script>
-  <script src="/static/vertical_and_upgrades.js?v=911112e0c32b"></script>
+  <script src="/static/roles.js?v=dafa9a2b8c3e"></script>
+  <script src="/static/ui.js?v=dafa9a2b8c3e"></script>
+  <script src="/static/app.js?v=dafa9a2b8c3e"></script>
+  <script src="/static/rooms.js?v=dafa9a2b8c3e"></script>
+  <script src="/static/bookings.js?v=dafa9a2b8c3e"></script>
+  <script src="/static/buildings.js?v=dafa9a2b8c3e"></script>
+  <script src="/static/repairs.js?v=dafa9a2b8c3e"></script>
+  <script src="/static/visitors.js?v=dafa9a2b8c3e"></script>
+  <script src="/static/assistant.js?v=dafa9a2b8c3e"></script>
+  <script src="/static/institution.js?v=dafa9a2b8c3e"></script>
+  <script src="/static/people.js?v=dafa9a2b8c3e"></script>
+  <script src="/static/platform.js?v=dafa9a2b8c3e"></script>
+  <script src="/static/platform_access.js?v=dafa9a2b8c3e"></script>
+  <script src="/static/advanced.js?v=dafa9a2b8c3e"></script>
+  <script src="/static/workspace_spatial.js?v=dafa9a2b8c3e"></script>
+  <script src="/static/vertical_and_upgrades.js?v=dafa9a2b8c3e"></script>
   <!-- Loaded by app.js the first time somebody uses the voice assistant. -->
-  <script type="text/plain" id="voiceScript" data-src="/static/voice_assistant.js?v=911112e0c32b"></script>
+  <script type="text/plain" id="voiceScript" data-src="/static/voice_assistant.js?v=dafa9a2b8c3e"></script>
 </body>
 </html>
