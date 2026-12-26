@@ -527,6 +527,7 @@ dialog::backdrop { background: rgb(3 7 18 / 0.72); }
 }
 @media (max-width: 600px) {
   .form-grid, .form-grid.three, .two { grid-template-columns: minmax(0, 1fr); }
+  select, input, textarea { font-size: 1rem; } /* smaller, and an iPhone zooms in when somebody types */
   #bookingForm { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   #bookingForm label:has([name="date"], [name="room"]) { grid-column: 1 / -1; }
   .card { padding: 13px; }

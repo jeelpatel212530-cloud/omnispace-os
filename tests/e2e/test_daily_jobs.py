@@ -475,6 +475,75 @@ def advanced_tools_answer_in_words(browser: Browser) -> None:
     assert not w.errors, w.errors
 
 
+def admin_runs_the_institution(browser: Browser) -> None:
+    w = Window(browser, "institution-owner")
+    page = w.open("tab-governance")
+    page.fill('#govAddOrgMemberForm [name="display_name"]', "Ravi Kumar")
+    page.fill('#govAddOrgMemberForm [name="email"]', "ravi@test.invalid")
+    page.get_by_role("button", name="Invite", exact=True).click()
+    row = page.locator("#govOrgMembersList > li", has_text="Ravi Kumar")
+    expect(row).to_contain_text("invited, has not signed in yet")
+    row.locator("select").select_option(label="Teacher")
+    page.get_by_role("button", name="Change the role").click()
+    expect(page.locator(".toast")).to_contain_text("Ravi Kumar is now teacher")
+    page.locator("#extraRoles > summary").click()
+    page.get_by_role("button", name="Example: class representative").click()
+    page.get_by_role("button", name="Make the role").click()
+    expect(page.locator("#crRoleList")).to_contain_text("Class representative")
+    page.select_option("#crAssignMemberSelect", label="Ravi Kumar")
+    page.locator("#crAssignRoleCheckboxes").get_by_label("Class representative").check()
+    page.get_by_role("button", name="Save for this person").click()
+    expect(page.locator("#assignForm .form-msg")).to_contain_text("Saved for Ravi Kumar")
+    page.get_by_text("Changes to roles").click()
+    expect(page.locator("#crHistoryList")).to_contain_text("The extra roles of Ravi Kumar were set")
+    assert not re.search(r"[A-Z]+_[A-Z]+|[a-z]+_[a-z]+", page.locator("#crHistoryList").inner_text() + page.locator("#govOrgActivityList").inner_text())
+    row.get_by_role("button", name="Remove").click()
+    page.get_by_role("button", name="Remove", exact=True).last.click()
+    expect(row).to_have_count(0)
+
+    w.open("tab-org-vault")
+    page.get_by_text("Add a task").click()
+    page.fill('#ovAddTaskForm [name="title"]', "Print the door codes")
+    page.locator("#ovAddTaskForm button").click()
+    expect(page.locator("#ovTasksList")).to_contain_text("Print the door codes")
+    page.get_by_text("Add a note").click()
+    page.fill('#ovAddPersonalForm [name="title"]', "My idea")
+    page.fill('#ovAddPersonalForm [name="content"]', "A second projector")
+    page.locator("#ovAddPersonalForm button").click()
+    expect(page.locator("#ovPersonalVaultList")).to_contain_text("A second projector")
+
+    w.open("tab-ai")
+    page.get_by_role("button", name="Open the overview").click()
+    page.get_by_role("button", name="I understand, show the rooms").click()
+    expect(page.locator("#triageOutput tbody tr")).to_have_count(len(page.request.get(f"{base}/api/v1/state?tenant_id=test-campus-university").json()["spaces"]))
+    assert not w.errors, w.errors
+
+
+NAMELESS = """() => {
+  const found = [];
+  for (const el of document.querySelectorAll('main input, main select, main textarea, main button, main canvas, main img, .topbar button, .topbar select')) {
+    if (!el.checkVisibility()) continue;
+    const name = el.getAttribute('aria-label') || el.title || [...(el.labels || [])].map((l) => l.innerText).join('') || (el.tagName === 'BUTTON' && el.innerText);
+    if (!name && !el.hasAttribute('alt')) found.push(`no name: ${el.outerHTML.slice(0, 100)}`);
+  }
+  for (const id of new Set([...document.querySelectorAll('[id]')].map((el) => el.id))) {
+    if (document.querySelectorAll(`[id="${CSS.escape(id)}"]`).length > 1) found.push(`twice: ${id}`);
+  }
+  return found;
+}"""
+
+
+def everything_has_a_name_for_a_screen_reader(browser: Browser) -> None:
+    for who in ("institution-owner", "platform-owner"):
+        w = Window(browser, who)
+        for section in w.sections():
+            w.open(section)
+            w.page.evaluate("document.querySelectorAll('details').forEach((d) => { d.open = true; })")
+            w.page.wait_for_timeout(400)
+            assert not (found := w.page.evaluate(NAMELESS)), f"{who}, {section}: {found}"
+        w.close()
+
+
 # ---- the platform's team ------------------------------------------------------------------------------
 def platform_asks_and_the_admin_sees_it_first(browser: Browser) -> None:
     o = Window(browser, "platform-owner")
@@ -571,8 +640,8 @@ CHECKS = [
     signed_out_shows_and_asks_nothing, every_role_loads_only_its_own_institution, slow_sign_in_still_gives_the_right_page, each_role_sees_what_it_can_use,
     signing_out_leaves_nothing, nothing_is_too_wide_on_a_phone, first_room_is_on_the_first_phone_screen, the_counters_add_up, works_with_the_keyboard,
     teacher_uses_and_frees_a_room, door_code_opens_the_room_on_a_phone, booking_clash_and_cancel, timetable_by_day_and_week, timetable_files_are_looked_at_first,
-    student_reports_a_fault_and_staff_repair_it, buildings_and_rooms_are_changed_and_deleted, visitor_from_request_to_leaving, advanced_tools_answer_in_words,
-    platform_asks_and_the_admin_sees_it_first, new_institution_gets_one_first_step, door_tablet, nothing_from_the_data_runs_as_a_script,
+    student_reports_a_fault_and_staff_repair_it, buildings_and_rooms_are_changed_and_deleted, visitor_from_request_to_leaving, advanced_tools_answer_in_words, admin_runs_the_institution,
+    everything_has_a_name_for_a_screen_reader, platform_asks_and_the_admin_sees_it_first, new_institution_gets_one_first_step, door_tablet, nothing_from_the_data_runs_as_a_script,
 ]
 
 
