@@ -330,6 +330,12 @@ const ROLE_NAMES = {
   CENTRAL_ADMIN: "Admin", FACILITY_MANAGER: "Facility manager", INSTRUCTOR: "Teacher", STANDARD_USER: "Student or member",
 };
 const roleName = (role) => state.roleNames?.[role] || ROLE_NAMES[role] || words(role);
+/** The history's names of the roles, as the rest of the page calls them. */
+const HISTORY_NAMES = { "Organisation Admin": "CENTRAL_ADMIN", "Authorised Member": "STANDARD_USER", "as Manager": "FACILITY_MANAGER", "-> Manager": "FACILITY_MANAGER", "Master Owner": "MASTER_OWNER" };
+const inPlainWords = (summary) => String(summary)
+  .replace(/Organisation Admin|Authorised Member|(?:as|->) Manager|Master Owner/g, (name) => (/^(as|->) /.exec(name)?.[0] || "") + roleName(HISTORY_NAMES[name]))
+  .replace(/\b[A-Z]+(?:_[A-Z]+)+\b/g, (code) => (ROLE_NAMES[code] ? roleName(code) : words(code).toLowerCase()))
+  .replace(/ -> /g, ": ").replace(/ \(\)/g, "");
 
 function formatRoleBadge(role, label = null) {
   const icon = state.roleBadges[role]?.logo_url;

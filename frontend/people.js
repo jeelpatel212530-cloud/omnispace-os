@@ -7,6 +7,17 @@
   const org = () => `/api/v1/governance/org/${here()}`;
   const memberRoles = ["CENTRAL_ADMIN", "FACILITY_MANAGER", "INSTRUCTOR", "STANDARD_USER"];
   let members = [];
+  const permissionNames = (keys) => keys.map((key) => roles.data.permission_catalog.find((p) => p.key === key)?.label || words(key)).join(", ");
+  const ROLE_CHANGES = { // what is in the history of the extra roles, see "Changes to roles"
+    CUSTOM_ROLE_CREATED: (h) => `${h.target_name} was made`,
+    CUSTOM_ROLE_UPDATED: (h) => `${h.target_name} was changed`,
+    CUSTOM_ROLE_DUPLICATED: (h) => `${h.target_name} was made as a copy`,
+    CUSTOM_ROLE_DELETED: (h) => `${h.target_name} was deleted`,
+    MULTI_ROLE_POLICY_UPDATED: () => "Whether one person can have several extra roles was changed",
+    ORG_SECURITY_RESTRICTIONS_UPDATED: (h) => (h.permissions_denied.length ? `Forbidden for the whole institution: ${permissionNames(h.permissions_denied)}` : "Nothing is forbidden for the whole institution any more"),
+    MEMBER_CUSTOM_ROLES_ASSIGNED: (h) => `The extra roles of ${h.target_name} were set${h.permissions_granted.length ? `. Allowed now: ${permissionNames(h.permissions_granted)}` : ""}`,
+    CUSTOM_ROLES_INITIALIZED: () => "Extra roles can be used",
+  };
 
   async function draw() {
     if (may("platform")) return window.platformPage.draw();
@@ -23,7 +34,7 @@
         <button type="button" class="btn danger" data-act="removeMember" data-id="${esc(m.member_id)}" aria-label="Remove ${esc(m.display_name)}">Remove</button></div></li>`;
     }).join("") || '<li class="muted">Nobody yet.</li>');
     fillSelect("inviteRole", ["STANDARD_USER", "INSTRUCTOR", "FACILITY_MANAGER", "CENTRAL_ADMIN"].map((r) => [r, roleName(r)]));
-    fill("govOrgActivityList", ws.private_activity.slice(0, 30).map((a) => `<li><span>${esc(a.summary)}</span>${a.timestamp ? ` <span class="muted">${esc(when(a.timestamp))}</span>` : ""}</li>`).join("") || '<li class="muted">Nothing yet.</li>');
+    fill("govOrgActivityList", ws.private_activity.filter((a) => !ROLE_CHANGES[a.action]).slice(0, 30).map((a) => `<li><span>${esc(inPlainWords(a.summary))}</span>${a.timestamp ? ` <span class="muted">${esc(when(a.timestamp))}</span>` : ""}</li>`).join("") || '<li class="muted">Nothing yet.</li>');
     if (window.platformAccess) await window.platformAccess.renderCard();
     return drawRoles();
   }
@@ -53,7 +64,7 @@
     return `${name} is removed.`;
   };
   onSubmit("govAddOrgMemberForm", async (f, form) => {
-    const res = await send("POST", `${org()}/members`, f);
+    const res = await send("POST", `${org()}/members`, { ...f, department: f.department || "General" });
     form.reset();
     await draw();
     return `${res.display_name} is invited. They sign in with the Google account ${res.email}.`;
@@ -83,7 +94,7 @@
         <div class="inline-actions">${act("roleShow", "What it allows")}${act("roleEdit", "Change")}${act("roleCopy", "Copy")}${act(active ? "roleOff" : "roleOn", active ? "Switch off" : "Switch on")}${act("roleDelete", "Delete", "danger")}</div></li>`;
     }).join("") || '<li class="muted">No extra roles yet. The four basic roles are enough for most institutions.</li>');
     drawAssignment();
-    fill("crHistoryList", d.permission_change_history.slice(0, 40).map((h) => `<li><span>${esc(h.summary)}</span> <span class="muted">${esc([h.authorized_by, h.timestamp && when(h.timestamp)].filter(Boolean).join(", "))}</span></li>`).join("") || '<li class="muted">Nothing has been changed yet.</li>');
+    fill("crHistoryList", d.permission_change_history.slice(0, 40).map((h) => `<li><span>${esc(ROLE_CHANGES[h.action] ? ROLE_CHANGES[h.action](h) : inPlainWords(h.summary))}</span> <span class="muted">${esc([roleName(h.authorized_by || h.actor_role), h.timestamp && when(h.timestamp)].filter(Boolean).join(", "))}</span></li>`).join("") || '<li class="muted">Nothing has been changed yet.</li>');
     if (roles.preview && d.roles.some((r) => r.role_id === roles.preview)) await showRole(roles.preview);
   }
 

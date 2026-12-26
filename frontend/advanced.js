@@ -191,11 +191,16 @@
   actions.testStorage = async ({ id }) => {
     const r = await api(withRole(`/api/v1/storage/${here()}/connections/${encodeURIComponent(id)}/test`), { method: "POST" });
     await drawVault();
-    showBox("ovStorageOutput", r, r.status !== "HEALTHY");
+    const works = r.status === "HEALTHY";
+    showBox("ovStorageOutput", works ? `The storage answers, the connection works.${r.credential_type === "STATIC_ACCESS_KEY" ? " Its key never expires. A key that is good for a short time is safer." : ""}`
+      : r.credential_type === "NONE" ? "This connection has no key, so it cannot be tested. Remove it, and connect the storage again with an access key."
+        : r.verification_mode === "CMEK_ONLY_NO_LIVE_PROBE" ? "The connection is saved and encrypted. OmniSpace cannot test this provider yet, only Amazon and S3-compatible storage."
+          : `The storage ${r.status === "UNREACHABLE" ? "did not answer" : "did not accept the connection"}. ${r.detail}`, !works);
   };
   actions.removeStorage = async ({ id, name }) => {
     if (!await ask(`Remove the connection ${name}?`, "Files that are there stay there, but OmniSpace can no longer open them.", "Remove")) return undefined;
     await api(withRole(`/api/v1/storage/${here()}/connections/${encodeURIComponent(id)}`), { method: "DELETE" });
+    $("ovStorageOutput").classList.add("hidden");
     await drawVault();
     return `${name} is removed.`;
   };
@@ -218,9 +223,10 @@
   });
   actions.emptyRoomReport = async () => {
     const r = await api(`/api/v1/pilot/audit-report?tenant_id=${here()}`);
+    const share = (pct, known) => (known ? `${pct}%` : "Not known yet");
     showBox("pilotOutput", { html: r.spot_checks_logged ? `<p><strong>${esc(r.wasted_room_hours_recovered)} room hours</strong> could be used again.</p>
       <dl class="facts"><dt>Visits written down</dt><dd>${esc(r.spot_checks_logged)}</dd><dt>OmniSpace said empty, and it was</dt><dd>${esc(r.true_positives)}</dd><dt>OmniSpace said empty, but it was not</dt><dd>${esc(r.false_positives)}</dd>
-      <dt>Right when it says empty</dt><dd>${esc(r.precision_pct)}%</dd><dt>Empty rooms it finds</dt><dd>${esc(r.recall_pct)}%</dd></dl>
+      <dt>Right when it says empty</dt><dd>${esc(share(r.precision_pct, r.true_positives + r.false_positives))}</dd><dt>Empty rooms it finds</dt><dd>${esc(share(r.recall_pct, r.true_positives))}</dd></dl>
       <p>${r.promotion_gate_passed ? "This is good enough to free empty rooms automatically." : "Keep checking by hand before you let it free rooms automatically."}</p>`
       : "<p>No visits have been written down yet. Go past some booked rooms, and write down here whether they were empty.</p>" });
   };

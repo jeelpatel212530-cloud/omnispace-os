@@ -179,7 +179,7 @@ legend { color: var(--muted); font-size: 0.85rem; }
 .form-grid h2.full { margin: 0; }
 .form-grid h4.full { margin: 6px 0 0; }
 .form-button { align-self: end; }
-form + .btn, form + p { margin-top: 12px; }
+form + .btn, form + p, .checks + .btn, #crEvalFilterBar { margin-top: 12px; }
 .contents { display: contents; }
 label.check { display: flex; align-items: center; gap: 9px; font-size: 0.9rem; color: var(--text); min-height: 34px; cursor: pointer; }
 .checks { display: flex; flex-wrap: wrap; gap: 0 18px; }
