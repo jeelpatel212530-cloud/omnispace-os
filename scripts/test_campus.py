@@ -185,6 +185,18 @@ def build_app() -> Tuple[Any, Callable[[str], str]]:
             f"<ul>{rows}</ul></html>"
         )
 
+    @app.post("/test-sensor/{space_id}")
+    def sensor_sees_nobody(space_id: str, request: Request) -> Dict[str, str]:
+        """To try how empty rooms are freed: a sensor in this room that saw people an hour ago, and sees nobody now."""
+        only_this_computer(request)
+        now = datetime.now(timezone.utc)
+        with persistence.change(store):
+            if space_id not in store.space_live_state:
+                raise HTTPException(status_code=404)
+            store.record_signal(space_id, "IOT_WEBHOOK", True, now, 20)["people_seen_at"] = (now - timedelta(hours=1)).isoformat()
+            store.record_signal(space_id, "IOT_WEBHOOK", False, now)
+        return {"room": store.spaces[space_id]["code"], "sensor": "saw people an hour ago, and nobody now"}
+
     @app.get("/test-login/{key}", response_class=RedirectResponse)
     def become(key: str, request: Request) -> RedirectResponse:
         only_this_computer(request)

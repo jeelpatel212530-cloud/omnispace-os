@@ -112,7 +112,7 @@ def slow_sign_in_still_gives_the_right_page(browser: Browser) -> None:
 
 
 def each_role_sees_what_it_can_use(browser: Browser) -> None:
-    everybody = {"tab-command", "tab-scheduler", "tab-wayfinding", "tab-assets", "tab-ai", "tab-spatial-stage5", "tab-org-vault"}
+    everybody = {"tab-command", "tab-qr", "tab-scheduler", "tab-wayfinding", "tab-assets", "tab-ai", "tab-spatial-stage5", "tab-org-vault"}
     want = {
         "student": everybody,
         "teacher": everybody | {"tab-vertical-ops"},
@@ -125,7 +125,6 @@ def each_role_sees_what_it_can_use(browser: Browser) -> None:
         assert set(w.sections()) == sections, f"{who} sees {w.sections()}"
         w.close()
     w = Window(browser, "student")
-    expect(w.page.get_by_role("button", name="Print door codes")).to_be_hidden()
     w.open("tab-scheduler").click('[data-view="book"]')
     expect(w.page.get_by_role("button", name="Show free rooms")).to_be_visible()
     expect(w.page.get_by_role("button", name="Book the room")).to_be_hidden()
@@ -307,6 +306,81 @@ def door_code_opens_the_room_on_a_phone(browser: Browser) -> None:
     other.page.locator("#roomMap .room.BOOKED").first.click()
     expect(panel(other.page)).to_contain_text("scan the code on the room's door")
     expect(panel(other.page).get_by_role("button", name=re.compile("^Check in"))).to_have_count(0)
+
+
+CAMERA = """(picture) => { // a camera that looks at this picture; without one it sees a white wall
+    navigator.mediaDevices.getUserMedia = async () => {
+        const canvas = Object.assign(document.createElement("canvas"), { width: 1280, height: 720 });
+        const ctx = canvas.getContext("2d"), image = new Image();
+        if (picture) { image.src = picture; await image.decode(); }
+        const draw = () => { ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, 1280, 720); if (picture) ctx.drawImage(image, 420, 140, 440, 440); };
+        draw(); window.cameraTimer = setInterval(draw, 100);
+        window.camera = canvas.captureStream(10);
+        return window.camera;
+    };
+}"""
+
+
+def qr_codes_occupy_and_free_a_room(browser: Browser) -> None:
+    admin = Window(browser, "institution-owner")
+    free, booked = admin.room("AVAILABLE"), admin.room("BOOKED")
+    admin.page.locator("#roomMap .room.AVAILABLE").first.click()
+    panel(admin.page).get_by_role("button", name="QR code for the door").click()
+    expect(admin.page.locator("#qrPreview")).to_have_attribute("alt", f"QR code for the door of {free}")
+    assert admin.page.wait_for_function("() => document.querySelector('#qrPreview').naturalWidth > 0"), "the code is not shown"
+    with admin.page.expect_download() as saved:
+        admin.page.get_by_role("button", name="Save it as a picture").click()
+    picture = saved.value.path()
+    assert saved.value.suggested_filename.endswith(".png") and picture.read_bytes()[:4] == b"\x89PNG"
+    with admin.page.expect_popup() as sheet:
+        admin.page.click("#btnPrintAll")
+    expect(sheet.value.locator("body")).to_contain_text(booked)
+    codes = admin.page.evaluate("""async (codes) => Object.fromEntries(await Promise.all(codes.map(async (code) => {
+        const room = state.data.spaces.find((s) => s.code === code);
+        const png = await (await fetch(withRole(`/api/v1/connectors/qr-plaque/${room.space_id}.png`))).blob();
+        return [code, await new Promise((done) => { const r = new FileReader(); r.onload = () => done(r.result); r.readAsDataURL(png); })];
+    })))""", [free, booked])
+    assert not admin.errors, admin.errors
+
+    # A teacher occupies a free room with the camera, on the phone
+    teacher = Window(browser, "teacher", PHONE)
+    page = teacher.open("tab-qr")
+    expect(page.locator("#qrMaker")).to_be_hidden()  # only the admin makes codes
+    page.evaluate(CAMERA, codes[free])
+    results = page.locator("#qrResults li")
+    page.get_by_role("button", name="Start the camera").click()
+    expect(results.first).to_contain_text(f"{free} is occupied", timeout=15000)
+    assert page.evaluate("() => window.camera.getTracks().every((t) => t.readyState === 'ended')"), "the camera is still on"
+    # and frees it with a picture
+    page.get_by_role("button", name="Free the room", exact=True).click()
+    page.set_input_files("#qrPicture", str(picture))
+    expect(results.first).to_contain_text(f"{free} is free", timeout=15000)
+    # something is broken in it
+    page.get_by_role("button", name="Free it and report a fault").click()
+    page.get_by_role("button", name="Start the camera").click()
+    page.locator("dialog.window textarea").fill("The projector stays dark")
+    page.get_by_role("button", name="Free the room and report it").click()
+    expect(results.first).to_contain_text("The fault is reported as")
+    # leaving the section switches the camera off
+    page.evaluate(CAMERA, None)
+    page.get_by_role("button", name="Start the camera").click()
+    expect(page.get_by_role("button", name="Stop the camera")).to_be_visible()
+    teacher.open("tab-scheduler")
+    page.wait_for_function("() => window.camera.getTracks().every((t) => t.readyState === 'ended')")
+    assert not teacher.errors, teacher.errors
+
+    # A student needs the real code of the door
+    student = Window(browser, "student")
+    page = student.open("tab-qr")
+    expect(page.get_by_role("button", name="Free the room", exact=True)).to_be_hidden()
+    page.fill("#qrTyped", booked)
+    page.get_by_role("button", name="Go", exact=True).click()
+    expect(page.locator("#qrTypedForm")).to_contain_text("Scan the code on the room's door")
+    page.evaluate(CAMERA, codes[booked])
+    page.get_by_role("button", name="Start the camera").click()
+    expect(page.locator("#qrResults li").first).to_contain_text(f"{booked} is occupied", timeout=15000)
+    student.errors = [e for e in student.errors if not (e.startswith("403") and e.endswith("/connectors/qr-scan"))]
+    assert not student.errors, student.errors
 
 
 def nothing_from_the_data_runs_as_a_script(browser: Browser) -> None:
@@ -796,7 +870,7 @@ def empty_rooms_are_freed_and_given_back(browser: Browser) -> None:
       const at = (rest) => `/api/v1/attendance/${here()}${rest}`;
       await send("PUT", at("/settings"), { students: true });
       await send("POST", at("/groups"), { name: "Arts 1", courses: [{ course: "Pottery", teacher: "teacher@test.invalid" }] });
-      for (const people of [20, 0]) for (const room of [a, b]) await api(`/api/v1/telemetry/webhook?tenant_id=${here()}`, { method: "POST", body: JSON.stringify({ space_id: room.space_id, anon_device_count: people }) });
+      for (const room of [a, b]) await api(`/test-sensor/${room.space_id}`, { method: "POST" });
       return [a, b].map((s) => s.code);
     }""")
     owner.open("tab-command").get_by_role("button", name="Find unused bookings").click()
@@ -822,7 +896,7 @@ def empty_rooms_are_freed_and_given_back(browser: Browser) -> None:
 
 def student_reports_a_fault_and_staff_repair_it(browser: Browser) -> None:
     w = Window(browser, "student")
-    code = w.room("BOOKED")
+    code = w.page.locator("#roomMap").locator(".room.BOOKED, .room.GHOST_CANDIDATE").locator("strong").first.inner_text()
     w.page.fill("#roomSearch", code)
     w.page.locator("#roomMap .room").first.click()
     panel(w.page).get_by_role("button", name="Report a fault").click()
@@ -1118,7 +1192,7 @@ def door_tablet(browser: Browser) -> None:
 CHECKS = [
     signed_out_shows_and_asks_nothing, every_role_loads_only_its_own_institution, slow_sign_in_still_gives_the_right_page, each_role_sees_what_it_can_use,
     signing_out_leaves_nothing, nothing_is_too_wide_on_a_phone, first_room_is_on_the_first_phone_screen, the_counters_add_up, works_with_the_keyboard,
-    teacher_uses_and_frees_a_room, a_room_in_use_is_asked_for, door_code_opens_the_room_on_a_phone, booking_clash_and_cancel, timetable_by_day_and_week, a_holiday_makes_a_pause, timetable_files_are_looked_at_first, own_data_is_found_and_brought_in, every_building_has_the_same_numbers,
+    teacher_uses_and_frees_a_room, a_room_in_use_is_asked_for, door_code_opens_the_room_on_a_phone, qr_codes_occupy_and_free_a_room, booking_clash_and_cancel, timetable_by_day_and_week, a_holiday_makes_a_pause, timetable_files_are_looked_at_first, own_data_is_found_and_brought_in, every_building_has_the_same_numbers,
     attendance_from_the_list_to_the_report, empty_rooms_are_freed_and_given_back, own_storage_with_a_key_that_does_not_work,
     student_reports_a_fault_and_staff_repair_it, buildings_and_rooms_are_changed_and_deleted, visitor_from_request_to_leaving, advanced_tools_answer_in_words, admin_runs_the_institution, voice_is_loaded_when_it_is_used,
     everything_has_a_name_for_a_screen_reader, platform_asks_and_the_admin_sees_it_first, new_institution_gets_one_first_step, door_tablet, nothing_from_the_data_runs_as_a_script,

@@ -7,7 +7,7 @@
   <link rel="manifest" href="/manifest.json" />
   <meta name="theme-color" content="#111a2e" />
   <link rel="icon" href="/static/badges/shadow-wolf.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="/static/styles.css?v=aa1daf0dd2a2" />
+  <link rel="stylesheet" href="/static/styles.css?v=df62a3993d72" />
 </head>
 <body class="signed-out">
   <a class="skip-link" href="#main">Go to the content</a>
@@ -36,6 +36,7 @@
     <div id="phaseTabs" class="tabs">
       <div class="nav-group"><h2>Every day</h2>
         <button type="button" class="tab" data-tab="tab-command">Rooms</button>
+        <button type="button" class="tab" data-tab="tab-qr">QR codes</button>
         <button type="button" class="tab" data-tab="tab-scheduler">Timetable and booking</button>
         <button type="button" class="tab" data-tab="tab-wayfinding">Find your way</button>
         <button type="button" class="tab" data-tab="tab-assets">Repairs</button>
@@ -83,10 +84,9 @@
     <section id="tab-command" class="panel" aria-labelledby="h-rooms">
       <div class="section-head"><h2 id="h-rooms" tabindex="-1">Rooms</h2>
         <div class="inline-actions needs-rooms">
-          <button type="button" class="btn" data-act="scanDoor">Scan a door code</button>
+          <button type="button" class="btn" data-act="section" data-tab="tab-qr">Scan a QR code</button>
           <button type="button" class="btn" data-act="reportFault" data-may="reportFault">Report a fault</button>
           <button type="button" class="btn" data-act="findEmpty" data-may="findEmpty">Find unused bookings</button>
-          <button type="button" class="btn" data-act="printDoorCodes" data-may="doorCodes">Print door codes</button>
         </div>
       </div>
       <div id="firstStep" class="card notice hidden"></div>
@@ -108,6 +108,38 @@
           </dialog>
           <section class="card" data-may="news"><h3>What just happened</h3><ul id="eventFeed" class="rows plain"></ul></section>
         </div>
+      </div>
+    </section>
+
+    <!-- QR CODES -->
+    <section id="tab-qr" class="panel" aria-labelledby="h-qr">
+      <div class="section-head"><h2 id="h-qr" tabindex="-1">QR codes</h2></div>
+      <p class="notice only-without-rooms">There are no rooms yet. Every room gets its QR code as soon as it is there.</p>
+      <div class="grid-2 needs-rooms">
+        <section class="card"><h3>Scan the code of a room</h3>
+          <div id="qrModes" class="pills big" role="group" aria-label="What to do after the scan">
+            <button type="button" class="pill" data-act="scanMode" data-mode="occupy" data-may="scanCheckIn" aria-pressed="false">Occupy the room</button>
+            <button type="button" class="pill" data-act="scanMode" data-mode="free" data-may="useRoom" aria-pressed="false">Free the room</button>
+            <button type="button" class="pill" data-act="scanMode" data-mode="fault" data-may="useRoom" aria-pressed="false">Free it and report a fault</button>
+            <button type="button" class="pill" data-act="scanMode" data-mode="open" aria-pressed="false">Only look at the room</button>
+          </div>
+          <video id="qrVideo" class="scan-video hidden" playsinline muted></video>
+          <p id="qrStatus" class="muted" role="status"></p>
+          <div class="inline-actions"><button type="button" class="btn primary" id="btnStartScan" data-act="startScan">Start the camera</button>
+            <button type="button" class="btn hidden" id="btnStopScan" data-act="stopScan">Stop the camera</button>
+            <label class="btn file-button">Take a picture of the code<input type="file" id="qrPicture" class="sr-only" accept="image/*" capture="environment" /></label></div>
+          <form id="qrTypedForm" class="chat-input-row"><label class="sr-only" for="qrTyped">Room code</label>
+            <input id="qrTyped" name="code" required autocomplete="off" placeholder="Or type the room code" /><button type="submit" class="btn">Go</button></form>
+          <ul id="qrResults" class="rows plain" aria-live="polite"></ul>
+        </section>
+        <section class="card" id="qrMaker" data-may="doorCodes"><h3>Make the code for a door</h3>
+          <div class="form-grid"><label>Building <select id="qrBuilding"></select></label><label>Room <select id="qrRoom"></select></label></div>
+          <img id="qrPreview" class="plaque-preview" alt="" />
+          <div class="inline-actions"><button type="button" class="btn primary" data-act="printDoorCode">Print this code</button>
+            <button type="button" class="btn" data-act="saveDoorCode">Save it as a picture</button>
+            <button type="button" class="btn" id="btnPrintAll" data-act="printDoorCodes">Print all codes</button></div>
+          <p id="qrAddress" class="muted small"></p>
+        </section>
       </div>
     </section>
 
@@ -756,25 +788,26 @@
     </div>
   </div>
 
-  <script src="/static/roles.js?v=aa1daf0dd2a2"></script>
-  <script src="/static/ui.js?v=aa1daf0dd2a2"></script>
-  <script src="/static/app.js?v=aa1daf0dd2a2"></script>
-  <script src="/static/rooms.js?v=aa1daf0dd2a2"></script>
-  <script src="/static/bookings.js?v=aa1daf0dd2a2"></script>
-  <script src="/static/sources.js?v=aa1daf0dd2a2"></script>
-  <script src="/static/buildings.js?v=aa1daf0dd2a2"></script>
-  <script src="/static/attendance.js?v=aa1daf0dd2a2"></script>
-  <script src="/static/repairs.js?v=aa1daf0dd2a2"></script>
-  <script src="/static/visitors.js?v=aa1daf0dd2a2"></script>
-  <script src="/static/assistant.js?v=aa1daf0dd2a2"></script>
-  <script src="/static/institution.js?v=aa1daf0dd2a2"></script>
-  <script src="/static/people.js?v=aa1daf0dd2a2"></script>
-  <script src="/static/platform.js?v=aa1daf0dd2a2"></script>
-  <script src="/static/platform_access.js?v=aa1daf0dd2a2"></script>
-  <script src="/static/advanced.js?v=aa1daf0dd2a2"></script>
-  <script src="/static/workspace_spatial.js?v=aa1daf0dd2a2"></script>
-  <script src="/static/vertical_and_upgrades.js?v=aa1daf0dd2a2"></script>
+  <script src="/static/roles.js?v=df62a3993d72"></script>
+  <script src="/static/ui.js?v=df62a3993d72"></script>
+  <script src="/static/app.js?v=df62a3993d72"></script>
+  <script src="/static/rooms.js?v=df62a3993d72"></script>
+  <script src="/static/qr.js?v=df62a3993d72"></script>
+  <script src="/static/bookings.js?v=df62a3993d72"></script>
+  <script src="/static/sources.js?v=df62a3993d72"></script>
+  <script src="/static/buildings.js?v=df62a3993d72"></script>
+  <script src="/static/attendance.js?v=df62a3993d72"></script>
+  <script src="/static/repairs.js?v=df62a3993d72"></script>
+  <script src="/static/visitors.js?v=df62a3993d72"></script>
+  <script src="/static/assistant.js?v=df62a3993d72"></script>
+  <script src="/static/institution.js?v=df62a3993d72"></script>
+  <script src="/static/people.js?v=df62a3993d72"></script>
+  <script src="/static/platform.js?v=df62a3993d72"></script>
+  <script src="/static/platform_access.js?v=df62a3993d72"></script>
+  <script src="/static/advanced.js?v=df62a3993d72"></script>
+  <script src="/static/workspace_spatial.js?v=df62a3993d72"></script>
+  <script src="/static/vertical_and_upgrades.js?v=df62a3993d72"></script>
   <!-- Loaded by app.js the first time somebody uses the voice assistant. -->
-  <script type="text/plain" id="voiceScript" data-src="/static/voice_assistant.js?v=aa1daf0dd2a2"></script>
+  <script type="text/plain" id="voiceScript" data-src="/static/voice_assistant.js?v=df62a3993d72"></script>
 </body>
 </html>

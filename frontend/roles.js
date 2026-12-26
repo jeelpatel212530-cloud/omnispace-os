@@ -10,6 +10,7 @@
 const MAY = {
   // sections
   "tab-command": "STMAIP",
+  "tab-qr": "STMAIP",
   "tab-scheduler": "STMAIP",
   "tab-wayfinding": "STMAIP",
   "tab-assets": "STMAIP",
@@ -24,6 +25,7 @@ const MAY = {
 
   // rooms
   useRoom: "TMAI", // check in, take a free room, finish early
+  scanCheckIn: "STMAI", // with the code on the door also a student
   reportFault: "STMAIC",
   closeRoom: "MAIC",
   closeWing: "MAIC",

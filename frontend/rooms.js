@@ -1,5 +1,5 @@
 /*
- * The first section: every room as it is now, one room with what this person can do there, and the door codes.
+ * The first section: every room as it is now, and one room with what this person can do there.
  */
 (() => {
   const STATES = { // what the server calls it: [in words, the short form for the counters]
@@ -138,12 +138,11 @@
     }
     if (may("book") && !closed) main.push(act("bookRoom", "Book this room"));
     if (may("reportFault")) main.push(act("reportFault", "Report a fault"));
+    if (may("doorCodes")) main.push(act("qrOfRoom", "QR code for the door"));
     main.push(act("roomTimetable", "Timetable"), act("directions", "How to get there"));
 
     const more = [
       may("editCampus") && act("editRoom", "Change room details"),
-      may("doorCodes") && act("printDoorCode", "Print the door code"),
-      may("doorCodes") && act("saveDoorCode", "Save the door code (PNG)"),
       may("doorTablet") && act("doorTablet", "Set up a door tablet"),
       may("guestCode") && act("guestCode", "Give a guest a code"),
     ].filter(Boolean);
@@ -218,12 +217,7 @@
     });
   };
 
-  // ---- door codes, tablets and guest codes ------------------------------------
-  const plaque = (id, kind) => withRole(`/api/v1/connectors/qr-plaque/${encodeURIComponent(id)}.${kind}`);
-  actions.printDoorCode = ({ id }) => openTab(plaque(id, "svg"));
-  actions.saveDoorCode = ({ id }) => download(plaque(id, "png"), `door-code-${roomById(id).code}.png`);
-  actions.printDoorCodes = () => openTab(withRole(`/api/v1/connectors/qr-plaques/sheet.html${filter.building ? `?building_id=${encodeURIComponent(filter.building)}` : ""}`));
-
+  // ---- tablets and guest codes ------------------------------------------------
   actions.doorTablet = async ({ id }) => {
     const res = await send("POST", "/api/v1/auth/kiosk-tokens", { space_id: id });
     const link = `${location.origin}/kiosk/${encodeURIComponent(res.tenant_id)}/${encodeURIComponent(res.space_id)}#token=${encodeURIComponent(res.kiosk_token)}`;
@@ -249,7 +243,7 @@
     });
   };
 
-  // ---- scanning a door code -----------------------------------------------------
+  // ---- the code of a room (the camera is in qr.js) ---------------------------------
   /** The room a scanned or typed code stands for, or null. */
   function roomOfCode(code) {
     const raw = code.trim();
@@ -261,49 +255,16 @@
       .find((s) => upper === s.code.toUpperCase() || upper.startsWith(`PLQ-${s.code.toUpperCase()}-`) || upper.startsWith(`QR-${s.code.toUpperCase()}-`));
   }
 
-  function found(code, dialog) {
-    const sp = roomOfCode(code);
-    if (!sp) throw new Error("This is not the code of a room in your institution.");
-    if (code.trim().toUpperCase() !== sp.code.toUpperCase()) door = { space_id: sp.space_id, payload: code.trim() };
-    dialog.close();
-    openRoom(sp.space_id);
-  }
-
-  actions.scanDoor = async () => {
-    const dialog = openDialog(`<form class="form-grid"><h2 class="full">Scan a door code</h2>
-      <video class="full scan-video hidden" playsinline muted></video>
-      <p class="muted full" data-status>Starting the camera...</p>
-      <label class="full">Or type the room code <input name="code" autocomplete="off" /></label>
-      <div class="inline-actions full"><button type="submit" class="btn primary">Open the room</button><button type="button" class="btn" data-close>Cancel</button></div></form>`, "Scan a door code");
-    onSubmit(dialog.querySelector("form"), ({ code }) => found(code, dialog));
-    const note = (text) => { dialog.querySelector("[data-status]").textContent = text; };
-    if (!("BarcodeDetector" in window) || !navigator.mediaDevices?.getUserMedia) {
-      return note("This browser cannot read door codes itself. Point your phone's camera app at the code: it opens the room here.");
-    }
-    let stream;
-    try {
-      stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
-    } catch (_err) {
-      return note("The camera is not available. Allow it in your browser, or type the room code.");
-    }
-    let timer = 0;
-    dialog.addEventListener("close", () => { clearInterval(timer); stream.getTracks().forEach((track) => track.stop()); });
-    if (!dialog.open) return stream.getTracks().forEach((track) => track.stop());
-    const video = dialog.querySelector("video");
-    video.srcObject = stream;
-    video.classList.remove("hidden");
-    await video.play();
-    note("Point the camera at the code on the door.");
-    const detector = new window.BarcodeDetector({ formats: ["qr_code"] });
-    timer = setInterval(async () => {
-      const [seen] = await detector.detect(video).catch(() => []);
-      if (!seen?.rawValue || !dialog.open) return;
-      try { found(seen.rawValue, dialog); } catch (err) { note(err.message); }
-    }, 450);
-  };
-
-  /** The page was opened by scanning a door code with the phone's own camera. */
   window.doorScan = {
+    roomOf: roomOfCode,
+    /** A code was scanned: its room. Whoever has scanned the real code of a door may check in there. */
+    remember(code) {
+      const sp = roomOfCode(code);
+      if (!sp) throw new Error("This is not the code of a room in your institution.");
+      if (code.trim().toUpperCase() !== sp.code.toUpperCase()) door = { space_id: sp.space_id, payload: code.trim() };
+      return sp;
+    },
+    /** The page was opened by scanning a door code with the phone's own camera. */
     arrive(spaceId, tenantId, url) {
       if (tenantId && state.tenantId && tenantId !== state.tenantId) toast("This door belongs to another institution.", true);
       else door = { space_id: spaceId, payload: url, arrived: true };

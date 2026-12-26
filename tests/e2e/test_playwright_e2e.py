@@ -180,8 +180,10 @@ def run_e2e_suite() -> int:
             # Scenario 5: A student and the platform owner see only their own things
             # ----------------------------------------------------------
             page.select_option("#roleSelect", "STANDARD_USER")
+            page.click('button.tab[data-tab="tab-qr"]')
+            expect(page.locator("#qrVideo")).to_be_attached()
+            expect(page.get_by_role("button", name="Print this code")).to_be_hidden()
             page.click('button.tab[data-tab="tab-command"]')
-            expect(page.get_by_role("button", name="Print door codes")).to_be_hidden()
             expect(menu.locator('[data-tab="tab-governance"]')).to_be_hidden()
             page.select_option("#roleSelect", "MASTER_OWNER")
             page.click('button.tab[data-tab="tab-governance"]')

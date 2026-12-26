@@ -503,13 +503,10 @@ class QRPlaqueRenderer:
   <rect x="{qr_x0 - 14:.1f}" y="{qr_y0 - 14:.1f}" width="{qr_box + 28:.1f}" height="{qr_box + 28:.1f}" rx="12" fill="#f8fafc" stroke="#e2e8f0" stroke-width="2"/>
   {"".join(rects)}
 
-  <text x="210" y="476" text-anchor="middle" fill="#0f172a" font-family="system-ui,-apple-system,sans-serif" font-size="14" font-weight="700">Scan to Check In • Early Release • Report Fault</text>
-  <text x="210" y="498" text-anchor="middle" fill="#475569" font-family="system-ui,-apple-system,sans-serif" font-size="11.5">Instructors: release room early if class ends ahead of schedule.</text>
-  <text x="210" y="516" text-anchor="middle" fill="#475569" font-family="system-ui,-apple-system,sans-serif" font-size="11.5">Students: scan to verify live availability &amp; ad-hoc study claim.</text>
-
-  <rect x="28" y="536" width="364" height="38" rx="8" fill="#ecfdf5" stroke="#a7f3d0"/>
-  <text x="210" y="553" text-anchor="middle" fill="#065f46" font-family="system-ui,-apple-system,sans-serif" font-size="10.5" font-weight="700">ZERO-PII PRIVACY VERIFIED (GDPR &amp; INDIA DPDP ACT)</text>
-  <text x="210" y="567" text-anchor="middle" fill="#047857" font-family="monospace" font-size="9.5">Anonymous occupancy telemetry only • Plaque {token_esc}</text>
+  <text x="210" y="480" text-anchor="middle" fill="#0f172a" font-family="system-ui,-apple-system,sans-serif" font-size="17" font-weight="700">Scan with the camera of your phone</text>
+  <text x="210" y="505" text-anchor="middle" fill="#334155" font-family="system-ui,-apple-system,sans-serif" font-size="12.5">Teachers: check in, free the room, report a fault</text>
+  <text x="210" y="525" text-anchor="middle" fill="#334155" font-family="system-ui,-apple-system,sans-serif" font-size="12.5">Students: see if the room is free, and check in</text>
+  <text x="210" y="565" text-anchor="middle" fill="#64748b" font-family="monospace" font-size="10">{token_esc}</text>
 </svg>'''
 
     def render_door_plaque_png(
@@ -538,7 +535,7 @@ class QRPlaqueRenderer:
             svg = self.render_door_plaque_svg(tenant_id, sp["space_id"], base_url)
             cards.append(f'<div class="plaque-item">{svg}</div>')
 
-        title = html.escape(f"OmniSpace Printable Door Plaques — {org['name']}")
+        title = html.escape(f"QR codes for the doors of {org['name']}")
         return f'''<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -560,8 +557,8 @@ class QRPlaqueRenderer:
 </head>
 <body>
   <div class="toolbar">
-    <div><strong>{title}</strong><br/><span style="font-size:12px;color:#475569">{len(spaces)} printable room QR plaques ready for 2-week single-block shadow pilot</span></div>
-    <button class="btn" id="print">Print / Save PDF</button>
+    <div><strong>{title}</strong><br/><span style="font-size:12px;color:#475569">{len(spaces)} {"room" if len(spaces) == 1 else "rooms"}, two signs beside each other. Cut them out and put each one on its door.</span></div>
+    <button class="btn" id="print">Print or save as PDF</button>
   </div>
   <div class="grid">{"".join(cards)}</div>
   <script src="/static/print.js"></script>
