@@ -589,7 +589,7 @@ class SpatialAIEngine:
             "tenant_id": target_tenant_id,
             "campus_id": campuses[0]["campus_id"] if campuses else f"camp-{target_tenant_id[:6]}-1",
             "name": name,
-            "operational_mode": "SHADOW_RECOMMEND",
+            "operational_mode": self.store.organizations[target_tenant_id].get("empty_rooms", "SHADOW_RECOMMEND"),
             "status": "ACTIVE",
             "discipline_id": discipline_id,
             **dict.fromkeys(BUILDING_DETAILS),

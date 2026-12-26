@@ -585,6 +585,7 @@ def get_state(tenant_id: str = Query("horizon-univ"), request: Request = None) -
             "copilot_audit": [c for c in store.copilot_audit if c["tenant_id"] == tenant_id][:12] if sees_ops_data else [],
             "attendance": attendance.is_on(tenant_id),
             "room_wishes": store.wishes_for(tenant_id, _session_email(request)),
+            "class_notices": store.class_notices(tenant_id, _session_email(request)),
             "voice_config": voice_engine.get_config(tenant_id, mask_secrets=True),
             "voice_audit": [v for v in store.voice_audit_log if v["tenant_id"] == tenant_id][:12] if sees_ops_data else [],
         }
@@ -762,6 +763,23 @@ def set_building_mode(building_id: str, req: BuildingModeReq, request: Request =
         bldg["operational_mode"] = req.operational_mode
         store.emit_event(req.tenant_id, "BUILDING_MODE_CHANGED", {"building": bldg["name"], "mode": req.operational_mode})
         return bldg
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@router.put("/api/v1/buildings/empty-rooms")
+def set_empty_rooms(req: BuildingModeReq, request: Request) -> Dict[str, Any]:
+    """What happens to booked rooms that stay empty: in all buildings, and in those that are added later."""
+    try:
+        _authorize(request, req.tenant_id, OPS_ROLES)
+        if req.operational_mode not in VALID_OPERATIONAL_MODES:
+            raise ValueError(f"Choose one of: {', '.join(VALID_OPERATIONAL_MODES)}.")
+        store._assert_tenant(req.tenant_id)["empty_rooms"] = req.operational_mode
+        buildings = [b for b in store.buildings.values() if b["tenant_id"] == req.tenant_id]
+        for building in buildings:
+            building["operational_mode"] = req.operational_mode
+        store.emit_event(req.tenant_id, "BUILDING_MODE_CHANGED", {"building": "All buildings", "mode": req.operational_mode})
+        return {"operational_mode": req.operational_mode, "buildings": len(buildings)}
     except Exception as exc:
         _handle_err(exc)
 

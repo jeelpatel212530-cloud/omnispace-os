@@ -52,11 +52,16 @@ class CampusCase(AccessControlCase):
     def add_class(self, room: str, start: float, end: float, name: str = "Physics", **extra) -> str:
         """A class in `room` that starts and ends that many minutes from now."""
         event_id = f"ev-{len(self.store.schedules)}"
-        self.store.schedules[event_id] = {
+        made = {
             "event_id": event_id, "tenant_id": COLLEGE, "space_id": room, "course_or_dept_code": name, "cohort_id": "x",
             "start_time": self.at(start).isoformat(), "end_time": self.at(end).isoformat(), "priority_weight": 50,
             "buffer_mins": 10, "status": "ACTIVE", "attendee_count": 25, **extra,
         }
+        try:
+            self.store.schedules[event_id] = made
+        except TypeError:  # a request has saved the timetable by now, so it is only changed the way a request does it
+            with main_mod.persistence.change(self.store, COLLEGE):
+                self.store.schedules[event_id] = made
         return event_id
 
     def state(self, who: dict | None = None) -> dict:

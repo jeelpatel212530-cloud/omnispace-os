@@ -76,6 +76,8 @@ def test_l1_ghost_scan_skips_future_and_past_and_early_classes() -> None:
     local_store.space_live_state["sp-sh203"]["anon_device_count"] = 0
     local_store.space_live_state["sp-wh101"]["is_occupied"] = False
     local_store.space_live_state["sp-wh101"]["anon_device_count"] = 0
+    # A working sensor sees nobody in the room of ev-econ210: without that, nothing is freed any more
+    local_store.space_live_state["sp-sh202"].update(state_source="WIFI_SNMP", last_telemetry_at=now.isoformat(), sensor_works=True)
 
     # Future class (2 days away)
     local_store.schedules["ev-future"] = {

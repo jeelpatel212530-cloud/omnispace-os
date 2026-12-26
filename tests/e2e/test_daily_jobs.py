@@ -779,6 +779,47 @@ def own_storage_with_a_key_that_does_not_work(browser: Browser) -> None:
     assert not w.errors, w.errors
 
 
+def empty_rooms_are_freed_and_given_back(browser: Browser) -> None:
+    owner = Window(browser, "institution-owner")
+    page = owner.open("tab-wayfinding")
+    page.select_option("#bldgModeSelect", "ACTIVE_RELEASE")
+    page.get_by_role("button", name="Do the same in all buildings").click()
+    page.locator("dialog").get_by_role("button", name="Yes, everywhere").click()
+    expect(page.locator("#toast")).to_contain_text("Saved for")
+    # Two classes that began a quarter of an hour ago. Meera Iyer teaches one of them. Sensors see nobody in both rooms.
+    rooms = page.evaluate("""async () => {
+      const [a, b] = state.data.spaces.filter((s) => s.live_state === "AVAILABLE" && s.type === "classroom").slice(0, 2);
+      const stamp = (minutes) => new Date(Date.now() + minutes * 6e4).toISOString().replace(/[-:]|[.]\\d+/g, "");
+      const event = (room, name) => ["BEGIN:VEVENT", `UID:${name}`, `DTSTART:${stamp(-17)}`, `DTEND:${stamp(20)}`, `SUMMARY:${name}`, `LOCATION:${room.code}`, "END:VEVENT"].join("\\n");
+      const text = ["BEGIN:VCALENDAR", "VERSION:2.0", event(a, "Weaving"), event(b, "Pottery"), "END:VCALENDAR"].join("\\n");
+      await send("POST", "/api/v1/connectors/calendar/ics-import", { ics_text: text });
+      const at = (rest) => `/api/v1/attendance/${here()}${rest}`;
+      await send("PUT", at("/settings"), { students: true });
+      await send("POST", at("/groups"), { name: "Arts 1", courses: [{ course: "Pottery", teacher: "teacher@test.invalid" }] });
+      for (const people of [20, 0]) for (const room of [a, b]) await api(`/api/v1/telemetry/webhook?tenant_id=${here()}`, { method: "POST", body: JSON.stringify({ space_id: room.space_id, anon_device_count: people }) });
+      return [a, b].map((s) => s.code);
+    }""")
+    owner.open("tab-command").get_by_role("button", name="Find unused bookings").click()
+    out = page.locator("#emptyRooms")
+    expect(out.locator("h4", has_text="Freed now").locator("+ ul")).to_have_text(f"{rooms[0]}, Weaving")
+    expect(out).not_to_contain_text("Pottery")  # its teacher is asked first
+    # The teacher, on a phone: one class to answer for, and one room to take back.
+    teacher = Window(browser, "teacher", PHONE)
+    phone, notice = teacher.page, teacher.page.locator("#roomWishes")
+    expect(notice).to_contain_text(f"Is your class in {rooms[1]}?")
+    expect(notice).to_contain_text("Without an answer the room is given to others at")
+    notice.get_by_role("button", name="We are here").click()
+    expect(notice).not_to_contain_text("Is your class in")
+    phone.evaluate("(code) => openRoom(state.data.spaces.find((s) => s.code === code).space_id)", rooms[0])
+    expect(panel(phone)).to_contain_text("Nobody checked in to Weaving")
+    phone.get_by_role("button", name="Weaving is here: give the room back").click()
+    expect(panel(phone)).to_contain_text("In use")
+    expect(panel(phone).locator("dl")).to_contain_text("Weaving")
+    page.evaluate("async () => { await api(`/api/v1/attendance/${here()}/everything`, { method: 'DELETE' }); await send('PUT', '/api/v1/buildings/empty-rooms', { operational_mode: 'SHADOW_RECOMMEND' }); }")
+    for w in (owner, teacher):
+        assert not w.errors, w.errors
+
+
 def student_reports_a_fault_and_staff_repair_it(browser: Browser) -> None:
     w = Window(browser, "student")
     code = w.room("BOOKED")
@@ -1078,7 +1119,7 @@ CHECKS = [
     signed_out_shows_and_asks_nothing, every_role_loads_only_its_own_institution, slow_sign_in_still_gives_the_right_page, each_role_sees_what_it_can_use,
     signing_out_leaves_nothing, nothing_is_too_wide_on_a_phone, first_room_is_on_the_first_phone_screen, the_counters_add_up, works_with_the_keyboard,
     teacher_uses_and_frees_a_room, a_room_in_use_is_asked_for, door_code_opens_the_room_on_a_phone, booking_clash_and_cancel, timetable_by_day_and_week, a_holiday_makes_a_pause, timetable_files_are_looked_at_first, own_data_is_found_and_brought_in, every_building_has_the_same_numbers,
-    attendance_from_the_list_to_the_report, own_storage_with_a_key_that_does_not_work,
+    attendance_from_the_list_to_the_report, empty_rooms_are_freed_and_given_back, own_storage_with_a_key_that_does_not_work,
     student_reports_a_fault_and_staff_repair_it, buildings_and_rooms_are_changed_and_deleted, visitor_from_request_to_leaving, advanced_tools_answer_in_words, admin_runs_the_institution, voice_is_loaded_when_it_is_used,
     everything_has_a_name_for_a_screen_reader, platform_asks_and_the_admin_sees_it_first, new_institution_gets_one_first_step, door_tablet, nothing_from_the_data_runs_as_a_script,
 ]

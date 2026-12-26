@@ -36,7 +36,7 @@ from datetime import timedelta
 from email.message import EmailMessage
 from functools import partial
 from pathlib import Path
-from typing import Any, Callable, Deque, Dict, Iterable, Iterator, List, Optional, Set, Tuple
+from typing import Any, Callable, Deque, Dict, Iterable, Iterator, List, Optional, Sequence, Set, Tuple
 
 from backend import backup, outbound
 from backend.core import (
@@ -279,6 +279,7 @@ SUPPORTED_NOTIFICATION_EVENTS = {
     "GATEPASS_REQUESTED",
     "GATEPASS_APPROVED",
     "GHOST_ROOM_RELEASED",
+    "CLASS_NOT_CHECKED_IN",
     "DATA_SOURCE_NEEDS_YOU",
     "CLOUD_BACKUP_FAILED",
     "TEST_NOTIFICATION",
@@ -565,11 +566,13 @@ class NotificationDispatcher:
         data: Optional[Dict[str, Any]] = None,
         severity: str = "INFO",
         at_once: bool = False,
+        only_to: Sequence[str] = (),
     ) -> Dict[str, Any]:
         """
         Tell the institution about something. Inside a request or a job the message is saved together with
         the change it is about, and sent right after that: if the server stops in between, or the receiver is
         down, it is still there and send_waiting() sends it. `at_once` waits for the result, for a test message.
+        `only_to`: for these people alone, by email, and not at all if the institution has no mail server.
         """
         self.store._assert_tenant(tenant_id)
         message_record = {
@@ -582,25 +585,32 @@ class NotificationDispatcher:
             "data": _sanitize_zero_pii_payload(data or {}),
             "timestamp": iso_now(),
         }
+        if only_to:
+            message_record["only_to"] = list(only_to)
+            if not self._channels(tenant_id, event_type, only_to):
+                return {**message_record, "deliveries": []}
         work = current_work.get()
-        if at_once or work is None or not self._channels(tenant_id, event_type):
+        if at_once or work is None or not self._channels(tenant_id, event_type, only_to):
             return self._record(message_record, self._send(message_record))
         self.store.waiting_messages[message_record["dispatch_id"]] = {
             **message_record, "deliveries": [], "tries": 0, "next_try_at": message_record["timestamp"]}
         work.afterwards.append(partial(self.deliver, work.persistence, tenant_id, message_record["dispatch_id"]))
         return {**message_record, "deliveries": []}
 
-    def _channels(self, tenant_id: str, event_type: str) -> Dict[str, Callable[[Dict[str, Any]], Dict[str, Any]]]:
+    def _channels(self, tenant_id: str, event_type: str, only_to: Sequence[str] = ()) -> Dict[str, Callable[[Dict[str, Any]], Dict[str, Any]]]:
         """The ways this institution wants to hear of this kind of event."""
         cfg = self._effective_config(tenant_id)
         if not cfg.get("enabled", True) or event_type not in cfg.get("enabled_events", []):
             return {}
+        if only_to:
+            mail = cfg["email"]
+            return {"email": partial(self._send_email, {**mail, "to_emails": list(only_to)})} if mail.get("enabled") and mail.get("smtp_host") else {}
         ways = (("webhook", "url", self._send_webhook), ("email", "smtp_host", self._send_email), ("whatsapp", "api_url", self._send_whatsapp))
         return {name: partial(send, cfg[name]) for name, address, send in ways if cfg[name].get("enabled") and cfg[name].get(address)}
 
     def _send(self, message: Dict[str, Any], already: Iterable[str] = ()) -> List[Dict[str, Any]]:
         results = []
-        for name, send in self._channels(message["tenant_id"], message["event_type"]).items():
+        for name, send in self._channels(message["tenant_id"], message["event_type"], message.get("only_to", ())).items():
             if name not in already:
                 try:
                     results.append(send(message))
@@ -610,7 +620,7 @@ class NotificationDispatcher:
 
     def _record(self, message: Dict[str, Any], deliveries: List[Dict[str, Any]]) -> Dict[str, Any]:
         """Write down for good what became of a message."""
-        record = {**message, "deliveries": deliveries or [{
+        record = {**{k: v for k, v in message.items() if k != "only_to"}, "deliveries": deliveries or [{  # who it went to is nobody else's business
             "channel": "sse_in_app",
             "status": "DELIVERED_IN_APP_ONLY",
             "note": "No external webhook/SMTP/WhatsApp channel enabled for this tenant.",
@@ -669,5 +679,5 @@ class NotificationDispatcher:
     def list_log(self, tenant_id: str, limit: int = 30) -> Dict[str, Any]:
         self.store._assert_tenant(tenant_id)
         entries = [e for e in self.store.notification_dispatch_log if e["tenant_id"] == tenant_id][:limit]
-        waiting = [m for m in self.store.waiting_messages.values() if m["tenant_id"] == tenant_id]
+        waiting = [{k: v for k, v in m.items() if k != "only_to"} for m in self.store.waiting_messages.values() if m["tenant_id"] == tenant_id]
         return {"tenant_id": tenant_id, "count": len(entries), "dispatches": entries, "waiting": waiting}

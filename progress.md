@@ -3,7 +3,7 @@
 What is done, what is being done, and how to carry on. Updated after every step.
 Future work is in [future_work.md](future_work.md).
 
-**Last update:** 26 December 2026, 21:00
+**Last update:** 26 December 2026, 22:15
 
 ## Who does what
 
@@ -100,6 +100,12 @@ Four AI testers used the test institution (owner, staff and students, an attacke
     - "Find a room for 40 students" no longer answers about room 40. "DBMS+Lab" and "DBMS + Lab" are one group again.
     - Found by Gemini in the live test: A101 in Academic Block A counted as another 101, so the first list was renamed at once. Fixed: its letter is on the door.
     - Code: `backend/room_names.py`, `backend/room_import.py`. Tests: `test_same_room_numbers`, and `every_building_has_the_same_numbers` in the browser.
+
+28. **Freeing empty rooms safely** (Jeel, 26 December: live release from day one). A full class loses its room no more because the teacher forgot to check in:
+    a room is freed only when a sensor in it saw nobody, or when this class always checks in and today did not. Never during an exam. The teacher is asked
+    after 10 minutes, the room is freed after 15 at the earliest, and "We are here" gives it back. One choice for all buildings.
+    Not proven with real sensors. How it works: [docs/freeing_rooms.md](docs/freeing_rooms.md). Code: `backend/live_release.py`. Tests: `test_live_release`,
+    and `empty_rooms_are_freed_and_given_back` in the browser.
 
 Gemini's fixes from live test part 1 (25 December, 51 of 64 checks passed, 13 had no screen yet) are merged. Its unfinished rooms draft is kept on the branch `gemini-rooms-draft`.
 

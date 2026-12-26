@@ -17,7 +17,7 @@ from datetime import date, datetime, timedelta
 from typing import Any, Callable, Dict, Iterable, List, NamedTuple, Optional, Tuple
 
 from backend import source_reader
-from backend.core import OmniSpaceStore, PermissionDeniedError, campus_timezone, class_title, iso_now, parse_iso, utc_now
+from backend.core import ConflictError, OmniSpaceStore, PermissionDeniedError, campus_timezone, class_title, iso_now, parse_iso, utc_now
 from backend.platform_access import PLATFORM_ROLES
 from backend.room_names import RoomNames
 
@@ -131,6 +131,7 @@ class Attendance:
         self.vault = vault
         self.persistence = persistence
         self.members = members
+        self.class_is_here: Callable[..., None] = lambda *_a, **_k: None  # set in backend/deps.py: people were seen in the room of a class
 
     # ------------------------------------------------------------------
     # Settings
@@ -494,6 +495,9 @@ class Attendance:
 
         counts, now = self._counts(marks), utc_now()
         there = counts["P"] + counts["L"]
+        ev = self.store.schedules.get(ev["event_id"], ev)
+        if there:
+            self._they_are_here(tenant_id, ev)
         if parse_iso(ev["start_time"]) <= now < parse_iso(ev["end_time"]) and ev["status"] == "ACTIVE" and there:
             self.store.record_signal(ev["space_id"], "ATTENDANCE", True, parse_iso(ev["end_time"]), there)
             self.store.log_occupancy(tenant_id, ev["space_id"], there, True, "ATTENDANCE")
@@ -687,6 +691,19 @@ class Attendance:
         self._rooms_in_use(tenant_id, {ev["event_id"]: ev for one in seen for ev, _, _ in classes.get(one["person"].strip().lower(), []) if parse_iso(ev["start_time"]) <= now < parse_iso(ev["end_time"])})
         return {"used": used, "not_used": not_used[:100], "not_used_count": len(not_used)}
 
+    def _they_are_here(self, tenant_id: str, ev: Dict[str, Any]) -> None:
+        """Attendance shows that the class takes place, so it gets its room back if that was freed (backend/live_release.py)."""
+        if parse_iso(ev["start_time"]) <= utc_now() < parse_iso(ev["end_time"]) and ev["status"] in ("ACTIVE", "RELEASED_GHOST"):
+            try:
+                self.class_is_here(tenant_id, ev)
+            except ConflictError:
+                pass  # somebody else has the room by now; the attendance is saved all the same
+
+    def teachers(self, tenant_id: str) -> Callable[[Dict[str, Any]], List[str]]:
+        """For a class: the teachers that are named for the course of its groups."""
+        groups = _Groups(self.store, tenant_id) if self.settings(tenant_id)["students"] else None
+        return lambda ev: list(dict.fromkeys(o.teacher for o in groups.options(ev) if o.teacher)) if groups else []
+
     def _rooms_in_use(self, tenant_id: str, running: Dict[str, Dict[str, Any]]) -> None:
         """Students that a machine saw are people in the room of their class."""
         there: Dict[str, int] = defaultdict(int)
@@ -694,7 +711,8 @@ class Attendance:
             if record["tenant_id"] == tenant_id and record["event_id"] in running and record["state"] == "MACHINE":
                 there[record["event_id"]] += len(unpack(record["marks"]))
         for event_id, people in there.items():
-            ev = running[event_id]
+            ev = self.store.schedules.get(event_id, running[event_id])
+            self._they_are_here(tenant_id, ev)
             self.store.record_signal(ev["space_id"], "ATTENDANCE", True, parse_iso(ev["end_time"]), people)
             self.store.log_occupancy(tenant_id, ev["space_id"], people, True, "ATTENDANCE")
 

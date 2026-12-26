@@ -30,8 +30,8 @@ class TestGhostRooms(unittest.TestCase):
         self.store.schedules.clear()
         for building in self.store.buildings.values():
             building["operational_mode"] = "ACTIVE_RELEASE"
-        live = self.store.space_live_state["sp-sh203"]
-        live.update(is_occupied=False, anon_device_count=0)
+        live = self.store.space_live_state["sp-sh203"]  # a sensor in the room sees nobody
+        live.update(is_occupied=False, anon_device_count=0, state_source="WIFI_SNMP", last_telemetry_at=utc_now().isoformat(), sensor_works=True)
         self.engine = TelemetryAndGhostRoomEngine(self.store, RBACEnforcer(self.store))
 
     def status_after_scan(self, start_minutes: int, end_minutes: int) -> str:

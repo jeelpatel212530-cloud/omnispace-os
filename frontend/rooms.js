@@ -20,6 +20,7 @@
     if (sp.live_state === "GHOST_CANDIDATE") return `${sp.now?.title || "Booked"}, nobody seen`;
     if (sp.now) return `${sp.now.title}, until ${until(sp.now.end_time)}`;
     if (sp.live_state === "OCCUPIED") return "In use";
+    if (sp.freed) return `Free, nobody came to ${sp.freed.title}`;
     return sp.free_until ? `Free until ${until(sp.free_until)}` : "Free";
   }
 
@@ -130,8 +131,10 @@
         main.push(act("checkIn", `Check in to ${(sp.now || sp.next).title}`, "primary"));
         if (sp.now) main.push(act("finishRoom", "Not taking place: free the room"));
       } else main.push(act("checkIn", "Use this room now", "primary"));
+      if (sp.freed) main.push(act("classIsHere", `${sp.freed.title} is here: give the room back`));
     } else if (!closed && door?.space_id === sp.space_id && sp.live_state !== "OCCUPIED") {
       main.push(act("checkInAtDoor", "Check in", "primary"));
+      if (sp.freed) main.push(act("classIsHereAtDoor", `We are ${sp.freed.title}: give the room back`));
     }
     if (may("book") && !closed) main.push(act("bookRoom", "Book this room"));
     if (may("reportFault")) main.push(act("reportFault", "Report a fault"));
@@ -154,6 +157,7 @@
       <dl class="facts">
         <dt>Now</dt><dd>${esc(sp.now ? `${sp.now.title}, ${span(sp.now.start_time, sp.now.end_time)}` : sp.live_state === "OCCUPIED" ? "In use without a booking" : "Nothing booked")}</dd>
         <dt>Next</dt><dd>${esc(sp.next ? `${sp.next.title}, ${when(sp.next.start_time)}–${clock(sp.next.end_time)}` : "Nothing in the next 24 hours")}</dd>
+        ${sp.freed ? `<dt>Freed</dt><dd>Nobody checked in to ${esc(sp.freed.title)}, planned until ${esc(clock(sp.freed.end_time))}.${sp.freed.look_first && !sp.is_occupied ? " Please look inside before you use the room." : ""}</dd>` : ""}
         ${sp.free_until ? `<dt>Free until</dt><dd>${esc(when(sp.free_until))}</dd>` : ""}
         ${sp.anon_device_count ? `<dt>Devices seen</dt><dd>${esc(sp.anon_device_count)}</dd>` : ""}
         ${sp.open_work_orders ? `<dt>Repairs</dt><dd><button type="button" class="link" data-act="roomRepairs" data-id="${esc(sp.space_id)}">${plural(sp.open_work_orders, "open repair")}</button></dd>` : ""}
@@ -169,6 +173,25 @@
     return changed(action === "EARLY_RELEASE" ? `${res.room} is free again.` : `You are checked in to ${res.room}.`);
   }
   actions.checkIn = ({ id }) => roomAction(id, roomById(id).now ? "CHECK_IN" : "CLAIM_ADHOC");
+  actions.classIsHere = async ({ id }) => {
+    const res = await send("POST", "/api/v1/telemetry/qr-action", { space_id: id, action: "CLASS_IS_HERE" });
+    return changed(`Noted: ${res.class} is in ${res.room}.`);
+  };
+  actions.classIsHereAtDoor = async () => {
+    const res = await send("POST", "/api/v1/connectors/qr-scan", { qr_payload: door.payload, action: "CLASS_IS_HERE" });
+    return changed(`Noted: ${res.class} is in ${res.room}.`);
+  };
+  /** For a teacher: nobody has checked in to their class, or its room was freed. */
+  const seenNotices = new Set();
+  window.classNotices = (room = null) => (state.data.class_notices || []).filter((n) => !seenNotices.has(n.id) && (!room || n.space_id === room)).map((n) => {
+    const here = (text) => `<button type="button" class="btn primary" data-act="classIsHere" data-id="${esc(n.space_id)}">${text}</button>`;
+    return n.kind === "ASKED"
+      ? `<h2>Is your class in ${esc(n.room)}?</h2><p>${esc(n.title)} began at ${esc(clock(n.start_time))}, and nobody has checked in.${n.frees_at ? ` Without an answer the room is given to others at ${esc(clock(n.frees_at))}.` : ""}</p>
+        <div class="inline-actions">${here("We are here")}<button type="button" class="btn" data-act="finishRoom" data-id="${esc(n.space_id)}">It does not take place: free the room</button></div>`
+      : `<h2>${esc(n.room)} was freed</h2><p>Nobody had checked in to ${esc(n.title)}. Are you there?</p>
+        <div class="inline-actions">${here("We are here: give it back")}<button type="button" class="btn" data-act="noticeSeen" data-id="${esc(n.id)}">It does not take place</button></div>`;
+  });
+  actions.noticeSeen = ({ id }) => { seenNotices.add(id); renderAll(); };
   actions.finishRoom = async ({ id }) => {
     const sp = roomById(id);
     if (sp.now && !await ask(`Free ${sp.code} now?`, `${sp.now.title} ends for today, and others can use the room.`, "Free the room")) return undefined;
@@ -288,11 +311,13 @@
   };
 
   // ---- rooms that are booked and empty ----------------------------------------------
-  const RESULT = { AUTO: "released automatically", SHADOW: "marked as empty", LOGGED: "only recorded" };
+  const RESULT = { AUTO: "freed now", SHADOW: "marked as empty", LOGGED: "only recorded" };
+  const whatWasDone = (text) => RESULT[text.split("_")[0]] || `not freed, ${text.split(": ")[1] || words(text)}`;
   actions.findEmpty = async () => {
     const { evaluated_ghosts: empty } = await api(`/api/v1/telemetry/evaluate-ghosts?tenant_id=${here()}`, { method: "POST" });
     showBox("emptyRooms", empty.length
-      ? { html: `<p>${plural(empty.length, "booked room")} ${empty.length === 1 ? "looks" : "look"} empty:</p><ul>${empty.map((g) => `<li><strong>${esc(g.room)}</strong>, ${esc(g.event)}: ${esc(RESULT[g.action_taken.split("_")[0]] || words(g.action_taken))}</li>`).join("")}</ul>` }
+      ? { html: `<p>${plural(empty.length, "booked room")} ${empty.length === 1 ? "looks" : "look"} empty.</p>${[...groupBy(empty, (g) => whatWasDone(g.action_taken))].map(([done, rooms]) => `<h4>${esc(done[0].toUpperCase() + done.slice(1))}</h4>
+        <ul>${rooms.map((g) => `<li><strong>${esc(g.room)}</strong>, ${esc(g.event)}</li>`).join("")}</ul>`).join("")}` }
       : "No booked room looks empty. A room counts as empty 15 minutes after the class began, in buildings where people check in or sensors report.");
     return changed();
   };
@@ -302,6 +327,7 @@
     QR_CHECK_IN: (p) => `Somebody checked in to ${p.room}`,
     QR_CLAIM_ADHOC: (p) => `${p.room} is being used`,
     EARLY_RELEASE: (p) => `${p.room} was freed early`,
+    GHOST_ROOM_RELEASED: (p) => `${p.room} was freed, nobody came to ${p.course}`,
     SCHEDULE_BOOKED: (p) => `${p.room} was booked for ${p.course}`,
     SCHEDULE_CANCELLED: (p) => `${p.course} was cancelled`,
     SCHEDULE_MOVED: (p) => `${p.course} moved from ${p.moved_from} to ${p.room}`,

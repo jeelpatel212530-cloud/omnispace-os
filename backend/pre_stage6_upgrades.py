@@ -52,6 +52,7 @@ from backend.engines import (
     set_due_time,
     sla_policy,
 )
+from backend.live_release import ASK_AFTER
 from backend.vertical_blueprints import VerticalBlueprintEngine, redact_phi_text
 
 # ==============================================================================
@@ -1078,6 +1079,8 @@ class KioskActionEngine:
             moments.append(parse_iso(sp["now"]["end_time"]))
             if not sp["is_occupied"]:
                 moments.append(parse_iso(sp["now"]["start_time"]) + UNUSED_AFTER)
+                if sp.get("operational_mode") == "ACTIVE_RELEASE":  # by then it says until when somebody has to check in
+                    moments.append(parse_iso(sp["now"]["start_time"]) + ASK_AFTER + timedelta(minutes=1))
         if sp["next"]:
             moments.append(parse_iso(sp["next"]["start_time"]))
         until = self.store.space_live_state.get(sp["space_id"], {}).get("occupied_until")
@@ -1127,10 +1130,12 @@ class KioskActionEngine:
         data = dict(payload or {})
         vprofile = self.vertical_engine.get_vertical_profile(tenant_id)
 
-        if act in ("QR_CHECK_IN", "EARLY_RELEASE", "TURNOVER_COMPLETE") and self._is_outdated_tap(space_id, client_timestamp):
+        if act in ("QR_CHECK_IN", "CLASS_IS_HERE", "EARLY_RELEASE", "TURNOVER_COMPLETE") and self._is_outdated_tap(space_id, client_timestamp):
             res = {"space_id": space_id, "action": act, "skipped": True, "reason": "Recorded too late to change the room."}
         elif act == "QR_CHECK_IN":
             res = self.telemetry_engine.qr_action(tenant_id, "INSTRUCTOR", space_id, "CHECK_IN", at_door=True)
+        elif act == "CLASS_IS_HERE":
+            res = self.telemetry_engine.qr_action(tenant_id, "INSTRUCTOR", space_id, "CLASS_IS_HERE", at_door=True)
         elif act == "EARLY_RELEASE":
             res = self.telemetry_engine.qr_action(
                 tenant_id, "INSTRUCTOR", space_id, "EARLY_RELEASE",

@@ -88,7 +88,7 @@
   });
 
   // ---- messages ---------------------------------------------------------------------------
-  const ABOUT = { SLA_BREACH_ESCALATION: "a repair is late", GHOST_ROOM_RELEASED: "a booked room looks empty", GATEPASS_REQUESTED: "a visitor pass waits for approval", GATEPASS_APPROVED: "a visitor pass was approved", DATA_SOURCE_NEEDS_YOU: "a connected source needs you", CLOUD_BACKUP_FAILED: "the backup in your own cloud does not work" };
+  const ABOUT = { SLA_BREACH_ESCALATION: "a repair is late", GHOST_ROOM_RELEASED: "a booked room looks empty or was freed", CLASS_NOT_CHECKED_IN: "nobody has checked in to a class (an email to its teacher alone)", GATEPASS_REQUESTED: "a visitor pass waits for approval", GATEPASS_APPROVED: "a visitor pass was approved", DATA_SOURCE_NEEDS_YOU: "a connected source needs you", CLOUD_BACKUP_FAILED: "the backup in your own cloud does not work" };
   const WAY = { webhook: "Slack, Teams or Discord", email: "Email", whatsapp: "WhatsApp", sse_in_app: "Only shown in OmniSpace", all: "All" };
   async function drawMessages() {
     const [c, log] = await Promise.all([api(withRole(`/api/v1/notifications/${here()}/config`)), api(withRole(`/api/v1/notifications/${here()}/log`))]);
@@ -236,11 +236,12 @@
   actions.emptyRoomReport = async () => {
     const r = await api(`/api/v1/pilot/audit-report?tenant_id=${here()}`);
     const share = (pct, known) => (known ? `${pct}%` : "Not known yet");
-    showBox("pilotOutput", { html: r.spot_checks_logged ? `<p><strong>${esc(r.wasted_room_hours_recovered)} room hours</strong> could be used again.</p>
+    const freed = r.rooms_freed ? `<p>In the last month ${plural(r.rooms_freed, "room")} ${r.rooms_freed === 1 ? "was" : "were"} freed automatically. In ${plural(r.freed_by_mistake, "case")} the class was there after all and took its room back.</p>` : "";
+    showBox("pilotOutput", { html: freed + (r.spot_checks_logged ? `<p><strong>${esc(r.wasted_room_hours_recovered)} room hours</strong> could be used again.</p>
       <dl class="facts"><dt>Visits written down</dt><dd>${esc(r.spot_checks_logged)}</dd><dt>OmniSpace said empty, and it was</dt><dd>${esc(r.true_positives)}</dd><dt>OmniSpace said empty, but it was not</dt><dd>${esc(r.false_positives)}</dd>
       <dt>Right when it says empty</dt><dd>${esc(share(r.precision_pct, r.true_positives + r.false_positives))}</dd><dt>Empty rooms it finds</dt><dd>${esc(share(r.recall_pct, r.true_positives))}</dd></dl>
       <p>${r.promotion_gate_passed ? "This is good enough to free empty rooms automatically." : "Keep checking by hand before you let it free rooms automatically."}</p>`
-      : "<p>No visits have been written down yet. Go past some booked rooms, and write down here whether they were empty.</p>" });
+      : "<p>No visits have been written down yet. Go past some booked rooms, and write down here whether they were empty.</p>") });
   };
 
   // ---- the whole platform: backups --------------------------------------------------------------------------

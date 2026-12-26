@@ -1,0 +1,52 @@
+# Freeing rooms that stay empty
+
+A room is booked, and nobody comes. OmniSpace can give it to others. For each building the admin or the facility manager
+chooses under *Find your way*, *Manage this building* what happens then:
+
+| Choice | What happens |
+|---|---|
+| only record it | Nothing on the screens changes. It is counted for the report |
+| mark it as empty for staff to check | The room shows "looks empty". Nobody loses it |
+| free it automatically | What follows on this page |
+
+"Do the same in all buildings" sets it everywhere, also for buildings that are added later.
+
+## When a room is freed
+
+That nobody checked in proves little: teachers forget it. So a room is only freed for one of two reasons:
+
+1. **A sensor in this room saw nobody**, at least five minutes after the class began. A sensor somewhere else in the building does not count,
+   and neither does one that has never seen people in this room: a broken sensor always says "nobody". If a class was there although the
+   sensor saw nobody, the sensor does not count until it sees people again.
+2. **This class always checks in, and today it did not.** The last two classes of the same course and group both had a check-in.
+   Taking attendance counts as a check-in.
+
+In every other case the room stays booked, and staff see that it looks empty and why it was not freed.
+A class that has checked in keeps its room, whatever a sensor says later.
+So on the first day only rooms with a working sensor are freed. Rooms without one begin class by class, after somebody has checked in twice in a row.
+
+**Never freed:** exams, tests, quizzes, vivas, board meetings, and everything with a priority of 80 or more.
+
+## What happens, minute by minute
+
+| After the beginning | What happens |
+|---|---|
+| 10 minutes | The teacher is asked: "Is your class in A101?", in OmniSpace, and by email if the institution has a mail server. The email goes to this teacher alone |
+| 15 minutes | The room is freed if there is a reason. The teacher always has at least five minutes to answer |
+| until the planned end | "We are here" gives the room back, with one press |
+
+- Who the teacher is, OmniSpace knows from the attendance groups or from the booking. Without a known teacher nobody is asked; the tablet at the door shows from when on the room is free.
+- "We are here" works in the message, in the room's details, with the door code and on the tablet at the door. Taking attendance does the same.
+- If somebody else has the room by then, nobody is thrown out: the teacher sees who has it and which rooms are free now.
+- A room that was freed without a sensor says "Please look inside before you use the room".
+
+## Is it right often enough?
+
+*Records and settings*, "Show the report", tells how many rooms were freed in the last month, and how often the class was there after all and took its room back.
+If that happens more than now and then, go back to "mark it as empty" and look at the sensor or at who checks in.
+
+## Not proven yet
+
+It is tested with made-up sensor readings and classes, not with real sensors or a real week of teaching. Begin with one building and look at the report every day.
+
+Code: `backend/live_release.py`. Tests: `tests/test_live_release.py`, and `empty_rooms_are_freed_and_given_back` in `tests/e2e/test_daily_jobs.py`.
