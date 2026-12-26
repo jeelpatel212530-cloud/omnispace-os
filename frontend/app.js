@@ -347,9 +347,8 @@ function renderAccount() {
   const picture = user.picture
     ? `<img class="user-avatar" src="${esc(user.picture)}" alt="" referrerpolicy="no-referrer" />`
     : `<span class="user-avatar" aria-hidden="true">${esc(label.trim()[0]?.toUpperCase())}</span>`;
-  fill(box, `<div class="user-pill" title="${esc(user.email)}">${picture}<span class="user-name">${esc(label)}</span></div>
-    ${formatRoleBadge(user.role)}
-    <button type="button" class="btn" data-act="signOut" id="btnSignOut">Sign out</button>`);
+  fill(box, `<div class="user-pill" title="${esc(user.email)}">${picture}<div><div class="user-name">${esc(label)}</div>${formatRoleBadge(user.role)}</div></div>
+    <button type="button" class="btn small" data-act="signOut" id="btnSignOut">Sign out</button>`);
 }
 
 /** Which roles this person may look at the app with: an admin those below them, the platform's team any, in a demo institution. */

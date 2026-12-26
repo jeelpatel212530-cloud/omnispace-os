@@ -777,7 +777,7 @@
       buildingHeaders.push({
         name: b.name,
         x: orig.x,
-        y: isBottomView ? -1.45 : (isTopView ? visibleTopY : visibleTopY),
+        y: isBottomView ? -1.45 : visibleTopY + (isTopView ? 0 : 3.4), // above the rooms, not over their names
         z: isTopView ? orig.z - fp.d / 2 - 1.35 : orig.z,
       });
     });

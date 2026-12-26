@@ -37,28 +37,29 @@ function addDays(date, days) {
   return d.toISOString().slice(0, 10);
 }
 
-/** "2026-12-25" as "Today", "Tomorrow" or "Fri 25 Dec". */
+/** "2026-12-25" as "today", "tomorrow" or "Fri 25 Dec". */
 function dayName(date, long = false) {
   const today = campusParts().date;
-  if (!long && date === today) return "Today";
-  if (!long && date === addDays(today, 1)) return "Tomorrow";
-  if (!long && date === addDays(today, -1)) return "Yesterday";
+  if (!long && date === today) return "today";
+  if (!long && date === addDays(today, 1)) return "tomorrow";
+  if (!long && date === addDays(today, -1)) return "yesterday";
   const year = date.slice(0, 4) === today.slice(0, 4) ? {} : { year: "numeric" };
   return new Date(`${date}T12:00:00Z`).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", ...year, timeZone: "UTC" });
 }
 
 const clock = (moment) => campusParts(moment).time;
 
-/** A moment as "14:30" today, or "Tomorrow, 14:30". */
+/** A moment as "today, 14:30". */
 function when(moment) {
   if (!moment) return "";
   const { date, time } = campusParts(moment);
-  return date === campusParts().date ? `today, ${time}` : `${dayName(date)}, ${time}`;
+  return `${dayName(date)}, ${time}`;
 }
 
+/** A moment as "14:30" today, or "tomorrow, 14:30". */
 function until(moment) {
   const { date, time } = campusParts(moment);
-  return date === campusParts().date ? time : `${dayName(date).toLowerCase()}, ${time}`;
+  return date === campusParts().date ? time : `${dayName(date)}, ${time}`;
 }
 
 const span = (start, end) => `${clock(start)}–${clock(end)}`;

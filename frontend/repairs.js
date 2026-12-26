@@ -36,12 +36,12 @@
           ${may("repairs") ? `<button type="button" class="btn primary" data-act="finishRepair" data-id="${esc(w.ticket_id)}">Repaired</button>` : ""}</div>` : ""}</li>`;
     }).join("") || `<li class="muted">${list.open ? "Nothing is waiting for repair." : "No finished repairs in the last months."}</li>`);
 
-    $("equipmentCard").classList.toggle("hidden", !state.data.assets.length && !may("addUse"));
+    $("equipmentCard").classList.toggle("hidden", !state.data.assets.length);
     fill("alertList", state.data.predictive_alerts.map((a) => `<li><span>${esc(a.message)}</span> <span class="badge ${esc(a.severity)}">${a.severity === "CRITICAL" ? "Service now" : "Service soon"}</span></li>`).join(""));
     const health = { HEALTHY: "Fine", WARNING: "Service soon", CRITICAL: "Service now", FAULTY: "Broken" };
     fill("assetList", state.data.assets.map((a) => `<li><div><strong>${esc(a.name)}</strong> ${esc(roomById(a.space_id)?.code)}
       <div class="muted">${esc(Math.round(a.cumulative_runtime_hrs - (a.last_serviced_runtime_hrs || 0)))} of ${esc(a.maintenance_threshold_hrs)} hours since the last service</div></div>
-      <span class="badge ${esc(a.health_status)}">${esc(health[a.health_status] || words(a.health_status))}</span></li>`).join("") || '<li class="muted">No equipment is listed.</li>');
+      <span class="badge ${esc(a.health_status)}">${esc(health[a.health_status] || words(a.health_status))}</span></li>`).join(""));
   }
 
   actions.repairList = ({ open }) => { list.open = open === "true"; draw(); };

@@ -66,10 +66,10 @@ h2, h3, h4 { overflow-wrap: anywhere; }
   display: flex; flex-direction: column; justify-content: space-between; gap: 16px;
   padding: 14px 12px; overflow-y: auto; background: #0e1628; border-right: 1px solid var(--border);
 }
-.nav-group { margin-bottom: 14px; }
+.nav-group { margin-bottom: 10px; }
 .nav-group h2 { margin: 0 0 4px 10px; font-size: 0.75rem; font-weight: 600; color: var(--muted); }
 .tab {
-  display: block; width: 100%; padding: 8px 10px; margin-bottom: 2px;
+  display: block; width: 100%; padding: 6px 10px; margin-bottom: 1px;
   border: 0; border-radius: 8px; background: none; color: #cbd5e1;
   font: inherit; font-size: 0.93rem; text-align: left; cursor: pointer;
 }
@@ -77,8 +77,9 @@ h2, h3, h4 { overflow-wrap: anywhere; }
 .tab.active { background: #1d3258; color: #fff; font-weight: 600; box-shadow: inset 3px 0 0 #60a5fa; }
 .account { display: grid; gap: 10px; padding-top: 12px; border-top: 1px solid var(--border); font-size: 0.85rem; }
 .account label { display: grid; gap: 4px; color: var(--muted); }
-#authControls { display: grid; gap: 8px; justify-items: start; }
+#authControls { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
 .user-pill { display: flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; }
+.user-pill > div { min-width: 0; }
 .user-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .user-avatar { width: 28px; height: 28px; border-radius: 50%; background: #1d3258; display: inline-flex; align-items: center; justify-content: center; font-weight: 700; flex-shrink: 0; }
 .menu-shade { display: none; }
@@ -178,6 +179,7 @@ legend { color: var(--muted); font-size: 0.85rem; }
 .form-grid h2.full { margin: 0; }
 .form-grid h4.full { margin: 6px 0 0; }
 .form-button { align-self: end; }
+form + .btn, form + p { margin-top: 12px; }
 .contents { display: contents; }
 label.check { display: flex; align-items: center; gap: 9px; font-size: 0.9rem; color: var(--text); min-height: 34px; cursor: pointer; }
 .checks { display: flex; flex-wrap: wrap; gap: 0 18px; }
@@ -540,6 +542,8 @@ dialog::backdrop { background: rgb(3 7 18 / 0.72); }
 }
 @media (max-width: 600px) {
   .form-grid, .form-grid.three, .two { grid-template-columns: minmax(0, 1fr); }
+  #bookingForm { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #bookingForm label:has([name="date"], [name="room"]) { grid-column: 1 / -1; }
   .card { padding: 13px; }
   .brand { font-size: 0; gap: 0; }
   .tenant-name { padding-left: 0; border-left: 0; }
