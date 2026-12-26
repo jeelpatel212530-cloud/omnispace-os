@@ -259,6 +259,7 @@ class StorageAndOrgProvisioningEngine:
     def _public_connection_view(conn: Dict[str, Any]) -> Dict[str, Any]:
         view = copy.deepcopy(conn)
         enc = view.pop("encrypted_credentials", None)
+        view.pop("backup_key", None)
         view["credentials_encrypted_with_cmek"] = bool(enc)
         return view
 
@@ -320,6 +321,9 @@ class StorageAndOrgProvisioningEngine:
         if missing:
             raise ValueError(f"Missing required fields for {prov}: {', '.join(missing)}.")
 
+        if prov == "AZURE" and "?" in fields["endpoint_url"]:  # a link that permits: whoever has it can write there
+            credentials = {"container_link": fields["endpoint_url"]}
+            fields["endpoint_url"] = fields["endpoint_url"].partition("?")[0]
         if fields["endpoint_url"]:
             _validate_endpoint_ssrf(fields["endpoint_url"], allow_private_lan=(prov == "ON_PREMISE"))
 

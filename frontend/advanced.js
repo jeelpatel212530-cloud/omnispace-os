@@ -88,7 +88,7 @@
   });
 
   // ---- messages ---------------------------------------------------------------------------
-  const ABOUT = { SLA_BREACH_ESCALATION: "a repair is late", GHOST_ROOM_RELEASED: "a booked room looks empty", GATEPASS_REQUESTED: "a visitor pass waits for approval", GATEPASS_APPROVED: "a visitor pass was approved" };
+  const ABOUT = { SLA_BREACH_ESCALATION: "a repair is late", GHOST_ROOM_RELEASED: "a booked room looks empty", GATEPASS_REQUESTED: "a visitor pass waits for approval", GATEPASS_APPROVED: "a visitor pass was approved", DATA_SOURCE_NEEDS_YOU: "a connected source needs you", CLOUD_BACKUP_FAILED: "the backup in your own cloud does not work" };
   const WAY = { webhook: "Slack, Teams or Discord", email: "Email", whatsapp: "WhatsApp", sse_in_app: "Only shown in OmniSpace", all: "All" };
   async function drawMessages() {
     const [c, log] = await Promise.all([api(withRole(`/api/v1/notifications/${here()}/config`)), api(withRole(`/api/v1/notifications/${here()}/log`))]);
@@ -161,8 +161,9 @@
     const NAMES = { AWS: "Amazon", AZURE: "Microsoft Azure", GCP: "Google Cloud", S3_COMPATIBLE: "S3-compatible", ON_PREMISE: "Own server" };
     const good = (s) => ["HEALTHY", "ACTIVE"].includes(s);
     fill("ovStorageList", storage.connections.map((c) => `<li><div><strong>${esc(c.name)}</strong> <span class="badge ${good(c.status) ? "AVAILABLE" : /FAIL|UNREACH/.test(c.status) ? "MAINTENANCE_ACTIVE" : "WARNING"}">${good(c.status) ? "Works" : /FAIL|UNREACH/.test(c.status) ? "Does not work" : "Not tested"}</span>
-      <div class="muted">${esc([NAMES[c.provider] || c.provider, c.bucket_or_container].filter(Boolean).join(" · "))}</div></div>
-      ${may("editVault") ? `<div class="inline-actions"><button type="button" class="btn small" data-act="testStorage" data-id="${esc(c.connection_id)}">Test</button>
+      <div class="muted">${esc([NAMES[c.provider] || c.provider, c.bucket_or_container].filter(Boolean).join(" · "))}${c.backups?.on ? ` · Backup every day, last ${esc(when(c.backups.last_at))}` : ""}</div>
+      ${c.backups?.problem ? `<p class="result is-error">${esc(c.backups.problem)} OmniSpace tries again every hour.</p>` : ""}</div>
+      ${may("editVault") ? `<div class="inline-actions">${["AWS", "S3_COMPATIBLE", "GCP", "AZURE"].includes(c.provider) ? `<button type="button" class="btn small" data-act="cloudBackups" data-id="${esc(c.connection_id)}" data-on="${c.backups?.on ? "" : "yes"}">${c.backups?.on ? "No more backups here" : "Keep a backup here every day"}</button>` : ""}<button type="button" class="btn small" data-act="testStorage" data-id="${esc(c.connection_id)}">Test</button>
       <button type="button" class="btn small danger" data-act="removeStorage" data-id="${esc(c.connection_id)}" data-name="${esc(c.name)}">Remove</button></div>` : ""}</li>`).join("") || '<li class="muted">None. Files are kept with OmniSpace.</li>');
   }
   actions.newKey = async () => {
@@ -182,7 +183,7 @@
     const [id, secret, session] = [f.aws_access_key_id.trim(), f.aws_secret_access_key.trim(), f.aws_session_token.trim()];
     await send("POST", `/api/v1/storage/${here()}/connections`, {
       name: f.name, provider: f.provider, storage_scope: f.provider === "ON_PREMISE" ? "ON_PREMISE" : "ORG_CLOUD", bucket_or_container: f.bucket_or_container,
-      ...(place ? { [place]: f.region_or_acct } : {}), endpoint_url: f.endpoint_url, dedicated_db_dsn: f.dedicated_db_dsn, auth_mode: session ? "IAM_ROLE_STS" : id ? "SCOPED_ACCESS_KEYS" : "",
+      ...(place ? { [place]: f.region_or_acct } : {}), endpoint_url: f.endpoint_url, auth_mode: session ? "IAM_ROLE_STS" : id ? "SCOPED_ACCESS_KEYS" : "",
       credentials: id || secret || session ? { access_key_id: id, secret_access_key: secret, ...(session ? { session_token: session } : {}) } : null,
     });
     form.reset();
@@ -197,6 +198,16 @@
       : r.credential_type === "NONE" ? "This connection has no key, so it cannot be tested. Remove it, and connect the storage again with an access key."
         : r.verification_mode === "CMEK_ONLY_NO_LIVE_PROBE" ? "The connection is saved and encrypted. OmniSpace cannot test this provider yet, only Amazon and S3-compatible storage."
           : `The storage ${r.status === "UNREACHABLE" ? "did not answer" : "did not accept the connection"}. ${r.detail}`, !works);
+  };
+  actions.cloudBackups = async ({ id, on }) => {
+    if (!on && !await ask("Stop the backups in your own cloud?", "The copies that are already there stay, and their key still opens them.", "Stop them")) return undefined;
+    const r = await send("POST", `/api/v1/storage/${here()}/connections/${encodeURIComponent(id)}/backups`, { on: Boolean(on) });
+    await drawVault();
+    if (!r.on) return "Stopped.";
+    showBox("ovStorageOutput", { html: `<p><strong>The first backup is there.</strong> ${plural(r.records, "record")}, in ${esc(r.name)}. From now on one is made every day.</p>
+      <p>This key opens them, and is shown only now. Keep it safe: nobody can open the backups without it, not even OmniSpace.</p><p><code class="secret">${esc(r.key)}</code></p>
+      <button type="button" class="btn primary" data-act="copy" data-text="${esc(r.key)}">Copy the key</button>` });
+    return undefined;
   };
   actions.removeStorage = async ({ id, name }) => {
     if (!await ask(`Remove the connection ${name}?`, "Files that are there stay there, but OmniSpace can no longer open them.", "Remove")) return undefined;

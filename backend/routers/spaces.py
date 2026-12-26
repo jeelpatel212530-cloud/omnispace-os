@@ -23,6 +23,7 @@ from backend.deps import (
     _session_email,
     asset_wo_engine,
     bms_engine,
+    cloud_backups,
     copilot_agent,
     etl_engine,
     governance_engine,
@@ -45,6 +46,7 @@ from backend.deps import (
     wifi_snmp_collector,
 )
 from backend.engines import STATUTORY_EMERGENCY_DISCLAIMER, VALID_OPERATIONAL_MODES, AdapterRegistry
+from backend.routers.auth import _institution_admin
 from backend.routers.body import Body, FileText, LongText
 
 router = APIRouter(dependencies=[Depends(require_mutation_auth)])
@@ -1492,6 +1494,22 @@ def test_org_storage_connection(
         return storage_engine.test_storage_connection(
             resolved_role, resolved_tenant, target_tenant_id, connection_id, verify_mode=verify_mode,
         )
+    except Exception as exc:
+        _handle_err(exc)
+
+
+class CloudBackupReq(Body):
+    tenant_id: str
+    role: str = ""
+    on: bool
+
+
+@router.post("/api/v1/storage/{target_tenant_id}/connections/{connection_id}/backups")
+def switch_cloud_backups(target_tenant_id: str, connection_id: str, req: CloudBackupReq, request: Request) -> Dict[str, Any]:
+    """An encrypted copy every day in the institution's own cloud. The key that opens it is shown once, to its own admin."""
+    try:
+        _institution_admin(request, target_tenant_id, req.role or "CENTRAL_ADMIN")
+        return cloud_backups.switch(target_tenant_id, connection_id, req.on)
     except Exception as exc:
         _handle_err(exc)
 

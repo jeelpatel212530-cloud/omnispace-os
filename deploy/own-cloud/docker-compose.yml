@@ -1,0 +1,54 @@
+# OmniSpace in an institution's own cloud: the app and a web server with automatic HTTPS on one virtual machine,
+# the data in the institution's own managed PostgreSQL. How to start it: deploy/own-cloud/README.md
+name: omnispace
+
+services:
+  omnispace:
+    build:
+      context: ../..
+    restart: unless-stopped
+    user: "10001:10001"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: [/tmp]
+    env_file: .env
+    environment:
+      DEPLOY_MODE: byoc
+      REQUIRE_AUTH: "true"
+      TRUSTED_PROXY_HOPS: "1"
+      PORT: "8000"
+      OMNISPACE_LICENSE_PUBLIC_KEY_PATH: /app/deploy/keys/omnispace_license_pub.pem
+    healthcheck:
+      test: ["CMD-SHELL", "python3 -c 'import socket; s = socket.create_connection((\"localhost\", 8000), 3); s.close()'"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+    networks: [inside]
+
+  caddy:
+    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: [/tmp]
+    depends_on:
+      omnispace:
+        condition: service_healthy
+    ports: ["80:80", "443:443"]
+    environment:
+      OMNISPACE_DOMAIN: ${OMNISPACE_DOMAIN:?Run scripts/new_server.py first}
+    volumes:
+      - ../onprem/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks: [inside]
+
+volumes:
+  caddy_data:
+  caddy_config:
+
+networks:
+  inside:

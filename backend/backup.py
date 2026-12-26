@@ -130,9 +130,9 @@ def make(persistence: PersistenceManager, institution: Optional[str] = None) -> 
     return _sealed(content, institution, key, "BACKUP_KEY")
 
 
-def make_move_file(persistence: PersistenceManager, institution: str) -> Tuple[Dict[str, Any], str]:
-    """The file, and the key that opens it. The key is shown once and kept nowhere."""
-    key = "-".join(base64.b32encode(secrets.token_bytes(20)).decode()[n:n + 4] for n in range(0, 32, 4))
+def make_move_file(persistence: PersistenceManager, institution: str, key: str = "") -> Tuple[Dict[str, Any], str]:
+    """The file, and the key that opens it. A new key is shown once and kept nowhere."""
+    key = key or "-".join(base64.b32encode(secrets.token_bytes(20)).decode()[n:n + 4] for n in range(0, 32, 4))
     with persistence.steady_view() as db:
         content = read_all(db, institution)
     _change_vaults(content, lambda vault: TenantVaultEngine.rewrapped(vault, server_secret(), key))

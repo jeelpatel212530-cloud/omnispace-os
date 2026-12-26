@@ -367,6 +367,82 @@ def timetable_files_are_looked_at_first(browser: Browser) -> None:
 
 
 # ---- repairs, buildings, visitors ------------------------------------------------------------------
+def _excel(*sheets: tuple) -> dict:
+    import io
+
+    import openpyxl
+
+    book, out = openpyxl.Workbook(), io.BytesIO()
+    for title, rows in sheets:
+        page = book.create_sheet(title)
+        for row in rows:
+            page.append(row)
+    del book["Sheet"]
+    book.save(out)
+    return {"name": "college.xlsx", "mimeType": "application/octet-stream", "buffer": out.getvalue()}
+
+
+def own_data_is_found_and_brought_in(browser: Browser) -> None:
+    w = Window(browser, "institution-owner")
+    page = w.open("tab-scheduler")
+    page.click('[data-view="import"]')
+    book = _excel(
+        ("Notes", [["Timetable of the college"], ["made by hand"]]),
+        ("Rooms", [["Room No.", "Block", "Floor", "Seating capacity", "Caretaker name"], ["Z-101", "Zeta Block", "Ground", 50, "Mr. Patil"], ["Z-102", "Zeta Block", "1st", 30, "Mr. Patil"], ["A101", "Academic Block A", 1, 60, ""]]),
+        ("B.Tech 4A", [["B.Tech CSE, 4A"], ["Day", "7:00-8:00", "8:00-9:00", "2:00-3:00"], ["Monday", "Compilers\nZ-101\nDr. Iyer", "Lunch", "Networks (Z-102)"], ["Friday", "", "Ethics Z-999", ""]]),
+    )
+    # First the rooms: the right sheet is chosen, and what looks personal is not even offered.
+    page.select_option('#sourceWhere [name="what"]', "ROOMS")
+    page.set_input_files('#sourceWhere [name="file"]', book)
+    page.click("#btnFindData")
+    expect(page.locator('#sourceColumns [name="table"]')).to_have_value("Rooms")
+    expect(page.locator('#sourceColumns [name="col_code"]')).to_have_value("Room No.")
+    page.get_by_role("button", name="Show what would happen").click()
+    expect(page.locator("#sourceOutput")).to_contain_text("2 rooms to add")
+    page.get_by_role("button", name="Import it", exact=True).click()
+    expect(page.locator("#sourceOutput")).to_contain_text("Imported.")
+    expect(page.locator("#sourceOutput")).to_contain_text("2 rooms added")
+    # Then the timetable that somebody drew as a week.
+    page.select_option('#sourceWhere [name="what"]', "TIMETABLE")
+    page.set_input_files('#sourceWhere [name="file"]', book)
+    page.click("#btnFindData")
+    expect(page.locator('#sourceColumns [name="table"]')).to_have_value("B.Tech 4A")
+    first, last = page.evaluate("() => [addDays(campusParts().date, 1), addDays(campusParts().date, 14)]")
+    page.fill('#sourceColumns [name="first_day"]', first)
+    page.fill('#sourceColumns [name="last_day"]', last)
+    page.get_by_role("button", name="Show what would happen").click()
+    out = page.locator("#sourceOutput")
+    expect(out).to_contain_text("4 classes to add")
+    expect(out).to_contain_text("read as afternoon")
+    expect(out).to_contain_text("Ethics")
+    page.get_by_role("button", name="Import it", exact=True).click()
+    expect(out).to_contain_text("4 classes added")
+    assert "Iyer" not in page.content()
+    # A database only the campus can reach.
+    page.select_option('#sourceWhere [name="kind"]', "CAMPUS_PROGRAM")
+    page.fill('#sourceWhere [name="name"]', "Our ERP")
+    page.fill('#sourceWhere [name="first_day"]', first)
+    page.fill('#sourceWhere [name="last_day"]', last)
+    page.get_by_role("button", name="Prepare it").click()
+    row = page.locator("#sourceList li", has_text="Our ERP")
+    expect(row).to_contain_text("Waiting for its first data")
+    with page.expect_download() as program:
+        row.get_by_role("button", name="Save the program").click()
+    assert program.value.suggested_filename == "omnispace_campus.py"
+    row.get_by_role("button", name="Stop").click()
+    page.locator("dialog").get_by_role("button", name="Stop it").click()
+    expect(row).to_have_count(0)
+    # A database that cannot be reached is explained, and nothing is saved.
+    page.select_option('#sourceWhere [name="kind"]', "MYSQL")
+    page.fill('#sourceWhere [name="host"]', "127.0.0.1")
+    page.fill('#sourceWhere [name="database"]', "erp")
+    page.fill('#sourceWhere [name="user"]', "reader")
+    page.click("#btnFindData")
+    expect(page.locator("#sourceWhere")).to_contain_text("is not allowed")
+    w.errors = [e for e in w.errors if "/look" not in e]
+    assert not w.errors, w.errors
+
+
 def student_reports_a_fault_and_staff_repair_it(browser: Browser) -> None:
     w = Window(browser, "student")
     code = w.room("BOOKED")
@@ -665,7 +741,7 @@ def door_tablet(browser: Browser) -> None:
 CHECKS = [
     signed_out_shows_and_asks_nothing, every_role_loads_only_its_own_institution, slow_sign_in_still_gives_the_right_page, each_role_sees_what_it_can_use,
     signing_out_leaves_nothing, nothing_is_too_wide_on_a_phone, first_room_is_on_the_first_phone_screen, the_counters_add_up, works_with_the_keyboard,
-    teacher_uses_and_frees_a_room, door_code_opens_the_room_on_a_phone, booking_clash_and_cancel, timetable_by_day_and_week, timetable_files_are_looked_at_first,
+    teacher_uses_and_frees_a_room, door_code_opens_the_room_on_a_phone, booking_clash_and_cancel, timetable_by_day_and_week, timetable_files_are_looked_at_first, own_data_is_found_and_brought_in,
     student_reports_a_fault_and_staff_repair_it, buildings_and_rooms_are_changed_and_deleted, visitor_from_request_to_leaving, advanced_tools_answer_in_words, admin_runs_the_institution, voice_is_loaded_when_it_is_used,
     everything_has_a_name_for_a_screen_reader, platform_asks_and_the_admin_sees_it_first, new_institution_gets_one_first_step, door_tablet, nothing_from_the_data_runs_as_a_script,
 ]

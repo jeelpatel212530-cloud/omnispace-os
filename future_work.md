@@ -58,4 +58,5 @@ Found by testing on 25 December 2026. Tick an item only when a test proves it.
 - [ ] Custom roles do not yet change what a person can open: finish them or remove them
 - [ ] Connect real key services (AWS, Azure, Google), or keep them hidden
 - [ ] Local AI model on a rented GPU, one day, before buying hardware
-- [ ] On-campus version tested on one ordinary computer
+- [ ] On-campus version tested on one ordinary computer (`deploy/own-cloud/README.md`)
+- [ ] Connect your data: try it with a real SQL Server and with a real ERP of a university

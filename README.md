@@ -126,6 +126,10 @@ BACKUP_KEY='...' DATABASE_URL='...' python scripts/restore.py /path/to/folder/om
 - With `BACKUP_DIR` set, the daily job writes a backup there, proves it by restoring it into a temporary database, and keeps the newest 30. The on-premise stack uses the folder `backups` next to the compose file (`BACKUP_HOST_DIR`), which user 10001 must be able to write to: `mkdir backups && sudo chown 10001 backups`.
 - **Render's disk is emptied at every deploy**, so `BACKUP_DIR` is no use there. Run `scripts/backup.py` every day on another computer instead.
 
+### A backup in the institution's own cloud
+
+Its admin connects a storage under *Records and settings > Connect your own storage* and chooses *Keep a backup here every day*. The first copy goes at once; it must work before the daily ones are switched on. The key that opens the copies is shown once to that admin, so an institution can always take its data and leave. Amazon S3, S3-compatible storage, Google Cloud Storage (HMAC key) and Azure (container link).
+
 ### Moving an institution to its own server
 
 Its admin makes a file under *Migration*, and sees a key that opens only that file. On the new server, which has secrets of its own:
@@ -133,6 +137,8 @@ Its admin makes a file under *Migration*, and sees a key that opens only that fi
 ```bash
 MOVE_KEY='the key' DATABASE_URL='...' DATA_ENCRYPTION_SECRET='...' python scripts/restore.py omnispace-move-....json
 ```
+
+For an institution's own cloud account there is a ready setup in [deploy/own-cloud](deploy/own-cloud/README.md). Connecting a college's own database, spreadsheets or ERP: [docs/connect_your_data.md](docs/connect_your_data.md).
 
 Neither server learns the other's secrets. Compare the numbers shown on both sides before the old copy is deleted.
 

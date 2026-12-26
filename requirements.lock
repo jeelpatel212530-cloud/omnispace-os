@@ -6,11 +6,16 @@
 
 alembic==1.20.1
 cryptography==51.0.1
+et_xmlfile==2.0.0
 fastapi==0.168.4
-psycopg==3.3.11
+openpyxl==3.1.5
 psycopg-binary==3.3.11
 psycopg-pool==3.3.4
+psycopg==3.3.11
 pydantic==2.14.4
+PyMySQL==1.2.4
+pyOpenSSL==26.5.1
+python-tds==1.17.1
 PyYAML==6.0.5
 tzdata==2026.6
 uvicorn==0.58.0

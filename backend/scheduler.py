@@ -23,7 +23,7 @@ import os
 import secrets
 import time
 from datetime import datetime, timezone
-from typing import Any, Callable, Dict, Optional
+from typing import Any, Callable, Dict, Optional, Tuple
 
 from backend.database import DatabaseUnavailableError
 from backend.logging_utils import get_json_logger, log_event
@@ -38,7 +38,7 @@ class BackgroundJobScheduler:
         ghost_runner: Callable[[], Dict[str, Any]],
         backup_runner: Callable[[], Dict[str, Any]],
         message_runner: Callable[[], Dict[str, Any]],
-        source_runner: Callable[[], Dict[str, Any]] = dict,
+        more_jobs: Optional[Dict[str, Tuple[int, Callable[[], Dict[str, Any]]]]] = None,  # name: (seconds between runs, what to do)
         sla_interval_seconds: int = 60,
         ghost_interval_seconds: int = 300,
         backup_interval_seconds: int = 86400,
@@ -74,13 +74,6 @@ class BackgroundJobScheduler:
                 "last_status": "idle",
                 "run_count": 0,
             },
-            "read_sources": {
-                "interval_seconds": 300,
-                "runner": source_runner,
-                "last_run_at": None,
-                "last_status": "idle",
-                "run_count": 0,
-            },
             "daily_db_snapshot": {
                 "interval_seconds": max(60, int(backup_interval_seconds)),
                 "runner": backup_runner,
@@ -89,6 +82,8 @@ class BackgroundJobScheduler:
                 "run_count": 0,
             },
         }
+        for name, (seconds, runner) in (more_jobs or {}).items():
+            self.jobs[name] = {"interval_seconds": seconds, "runner": runner, "last_run_at": None, "last_status": "idle", "run_count": 0}
 
     def run_job_once(self, job_name: str, *, lease_ttl_seconds: Optional[int] = None) -> Dict[str, Any]:
         """

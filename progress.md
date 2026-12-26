@@ -3,7 +3,7 @@
 What is done, what is being done, and how to carry on. Updated after every step.
 Future work is in [future_work.md](future_work.md).
 
-**Last update:** 26 December 2026, 13:25 IST
+**Last update:** 26 December 2026, 14:15 IST
 
 ## Who does what
 
@@ -52,6 +52,13 @@ Four AI testers used the test institution (owner, staff and students, an attacke
     - The browser now runs only the app's own script files, so text that gets into a page can never run as a script.
     - One institution's broken AI server no longer switches off the shared one for everybody.
 
+20. **Bring your own cloud and connect your data** (Jeel, 26 December; design: `docs/connect_your_data.md`). An institution's admin connects what it already has, under *Import a timetable > From your own system*:
+    - Excel, CSV, a link to a Google Sheet or a file, or a database (PostgreSQL, MySQL/MariaDB, SQL Server), also inside the campus with a small program that needs no open port. OmniSpace finds the right table, shows what it understood, and reads it again by itself. It only ever reads. If suddenly much is missing, it asks first.
+    - Backups into the institution's own cloud every day, encrypted with a key only it has.
+    - Its own server or cloud account: `deploy/own-cloud/README.md`.
+    - Tests: `test_source_reader`, `test_source_databases` (real PostgreSQL and MariaDB), `test_sources`, `test_own_cloud_backups`, `test_own_cloud_server`. *Not proven yet: a real SQL Server, a real start on a rented machine.*
+21. **Live test part 2 by Gemini** (26 December): 89 checks, 79 passed, 0 failed, 10 not possible in its setup (phone width, real microphone, real Google sign-in, real sensor). Phone width is covered by the browser tests. Report and user guide are in the report folder.
+
 Gemini's fixes from live test part 1 (25 December, 51 of 64 checks passed, 13 had no screen yet) are merged. Its unfinished rooms draft is kept on the branch `gemini-rooms-draft`.
 
 Compared with `main`, no feature is lost. Two old addresses were replaced on purpose: emergency grants and "service provider" access are now ask, allow or refuse, take back.
@@ -60,9 +67,11 @@ Compared with `main`, no feature is lost. Two old addresses were replaced on pur
 
 | Part | Who | State |
 |---|---|---|
-| Live test part 2 in Chrome, small fixes, PDF with screenshots, documents brought up to date | Gemini | **Build ready for testing** |
-| Second independent test, on the finished code | Codex | Ready to start |
-| Real findings from both fixed | Claude | After the two above |
+| Security test (Codex refuses this kind of test) | Gemini | Running |
+| Test of correctness, on the branch `claude-next` | Codex | Jeel pastes the text into a new chat |
+| Attendance | Claude | Being written |
+| Real findings fixed | Claude | After the tests |
+| Live test part 3: connect your data, own-cloud backups, attendance; report and documents | Gemini | After attendance |
 | First real Docker build and deploy with the site still closed | Claude, with Jeel's OK | Later |
 
 ## How to carry on in a new session

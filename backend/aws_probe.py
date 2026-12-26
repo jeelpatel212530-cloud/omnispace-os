@@ -278,6 +278,17 @@ def check_sts_caller_identity(
     }
 
 
+def s3_address(bucket: str, region: str, endpoint_url: str = "", name: str = "") -> Tuple[str, str]:
+    """The address of a bucket, or of the file `name` in it, and the region that signs for it."""
+    clean_region = (region or "").strip().lower()
+    if endpoint_url.strip():
+        return f"{endpoint_url.strip().rstrip('/')}/{bucket}{f'/{name}' if name else ''}", clean_region or "us-east-1"
+    clean_region = validate_aws_region(clean_region)
+    if "." in bucket:  # its certificate does not cover names with dots
+        return f"https://s3.{clean_region}.amazonaws.com/{bucket}{f'/{name}' if name else ''}", clean_region
+    return f"https://{bucket}.s3.{clean_region}.amazonaws.com/{name}", clean_region
+
+
 def check_s3_head_bucket(
     *,
     bucket: str,
@@ -291,18 +302,7 @@ def check_s3_head_bucket(
 ) -> Dict[str, Any]:
     """Call S3 HeadBucket to verify bucket existence, region, and caller access."""
     clean_bucket = validate_s3_bucket_name(bucket)
-    clean_region = (region or "").strip().lower()
-    if endpoint_url.strip():
-        base = endpoint_url.strip().rstrip("/")
-        url = f"{base}/{clean_bucket}"
-        sign_region = clean_region or "us-east-1"
-    else:
-        sign_region = validate_aws_region(clean_region)
-        if "." in clean_bucket:
-            # Path-style avoids TLS wildcard mismatch for dotted bucket names
-            url = f"https://s3.{sign_region}.amazonaws.com/{clean_bucket}"
-        else:
-            url = f"https://{clean_bucket}.s3.{sign_region}.amazonaws.com/"
+    url, sign_region = s3_address(clean_bucket, region, endpoint_url)
 
     headers = sign_aws_v4_request(
         method="HEAD",

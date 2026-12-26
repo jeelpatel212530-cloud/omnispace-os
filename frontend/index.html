@@ -7,7 +7,7 @@
   <link rel="manifest" href="/manifest.json" />
   <meta name="theme-color" content="#111a2e" />
   <link rel="icon" href="/static/badges/shadow-wolf.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="/static/styles.css?v=22f992f59fef" />
+  <link rel="stylesheet" href="/static/styles.css?v=985aeb5443e5" />
 </head>
 <body class="signed-out">
   <a class="skip-link" href="#main">Go to the content</a>
@@ -158,6 +158,42 @@
       </div>
 
       <div id="viewImport" class="hidden">
+        <section class="card mb" data-may="connectData"><h3>From your own system</h3>
+          <p class="muted">Your rooms and your timetable are already somewhere. OmniSpace finds them there, shows you what it understood, and keeps them up to date by itself. It only reads, and never columns with names.</p>
+          <ul id="sourceList" class="rows hidden"></ul>
+          <form id="sourceWhere" class="form-grid" autocomplete="off">
+            <label>What do you want to bring in? <select name="what"><option value="TIMETABLE">The timetable</option><option value="ROOMS">Rooms and buildings</option></select></label>
+            <label>Where is it? <select name="kind"></select></label>
+            <label class="full" data-for="file">The file <input name="file" type="file" accept=".xlsx,.xlsm,.csv,.txt" required /></label>
+            <label class="full" data-for="url">Its address <input name="url" type="url" required placeholder="https://docs.google.com/spreadsheets/..." /><span class="muted">In Google Sheets first choose Share, then "Anyone with the link" as Viewer.</span></label>
+            <div class="form-grid full" data-for="database">
+              <label>Address of the database <input name="host" required placeholder="db.college.edu" /></label><label>Port <input name="port" type="number" min="1" max="65535" /></label>
+              <label>Name of the database <input name="database" required /></label><label>User <input name="user" required autocomplete="off" /></label>
+              <label>Password <input name="password" type="password" autocomplete="new-password" /></label>
+              <label class="check"><input name="own_certificate" type="checkbox" /> It uses its own certificate</label>
+              <p class="muted full">Use a login that may only read. The password is kept encrypted with your institution's own key and is never shown again.</p>
+            </div>
+            <div class="form-grid full" data-for="campus">
+              <p class="muted full">Many college databases cannot be reached from outside, and that is good. A small program on a computer inside the campus reads yours and sends only the finished lines.</p>
+              <label>Name <input name="name" maxlength="80" placeholder="Our ERP" /></label><label>First day of the term <input name="first_day" type="date" required /></label><label>Last day of the term <input name="last_day" type="date" required /></label>
+            </div>
+            <div class="full"><button type="submit" id="btnFindData" class="btn primary">Find my data</button></div>
+          </form>
+          <form id="sourceColumns" class="form-grid mt hidden">
+            <label class="full">Table or sheet <select name="table"></select></label>
+            <div id="sourceMeaning" class="form-grid full"></div>
+            <label id="sourcePeriods" class="full hidden">When is each period? One per line <textarea name="periods" rows="4" placeholder="1 09:00-09:50&#10;2 09:50-10:40"></textarea></label>
+            <label data-timetable>First day of the term <input name="first_day" type="date" /></label><label data-timetable>Last day of the term <input name="last_day" type="date" /></label>
+            <label data-timetable>If the days are numbers <select name="first_day_number"><option value="MONDAY_1">1 is Monday</option><option value="SUNDAY_1">1 is Sunday</option><option value="MONDAY_0">0 is Monday</option><option value="SUNDAY_0">0 is Sunday</option></select></label>
+            <div class="full"><button type="submit" class="btn primary">Show what would happen</button></div>
+          </form>
+          <div id="sourceOutput" class="result hidden"></div>
+          <form id="sourceConnect" class="form-grid mt hidden">
+            <label data-again>Name it <input name="name" maxlength="80" placeholder="Our timetable" /></label>
+            <label data-again>Read it again every <select name="every_hours"><option value="1">hour</option><option value="6">6 hours</option><option value="24" selected>day</option><option value="168">week</option><option value="0">time I ask</option></select></label>
+            <div class="full"><button type="submit" id="btnConnectSource" class="btn primary">Import it</button></div>
+          </form>
+        </section>
         <div class="grid-2">
           <section class="card" data-may="importCalendar"><h3>From a calendar file</h3>
             <p class="muted">From Google Calendar, Outlook or your timetable software (.ics). The place of each entry must be the code or the name of a room.</p>
@@ -597,9 +633,9 @@
         <section class="card" data-may="vault"><h3>Storage</h3><ul id="ovStorageList" class="rows"></ul>
           <details data-may="editVault"><summary>Connect your own storage</summary>
             <form id="ovAddStorageForm" class="form-grid" autocomplete="off"><label>Name <input name="name" required maxlength="80" /></label>
-              <label>Provider <select name="provider"><option value="AWS">Amazon (S3)</option><option value="AZURE">Microsoft Azure</option><option value="GCP">Google Cloud</option><option value="S3_COMPATIBLE">S3-compatible (Cloudflare, Backblaze)</option><option value="ON_PREMISE">Own server (MinIO, NAS)</option></select></label>
+              <label>Provider <select name="provider"><option value="AWS">Amazon (S3)</option><option value="AZURE">Microsoft Azure</option><option value="GCP">Google Cloud Storage</option><option value="S3_COMPATIBLE">S3-compatible (Cloudflare, Backblaze)</option><option value="ON_PREMISE">Own server (MinIO, NAS)</option></select></label>
               <label>Bucket, container or folder <input name="bucket_or_container" required /></label><label>Region, account or project <input name="region_or_acct" /></label>
-              <label class="full">Address, if it is not the usual one <input name="endpoint_url" type="url" /></label><label class="full">Own database (address with password, kept encrypted) <input name="dedicated_db_dsn" type="password" autocomplete="new-password" /></label>
+              <label class="full">Address, if it is not the usual one <input name="endpoint_url" type="url" /></label><p class="muted full">Azure: put the link of the container (SAS URL, may create and write) into the address. Google: use an HMAC key as access key. To read from your own database, open Timetable and booking, Import a timetable.</p>
               <label>Access key <input name="aws_access_key_id" type="password" autocomplete="new-password" /></label><label>Secret key <input name="aws_secret_access_key" type="password" autocomplete="new-password" /></label><label class="full">Session token, for a short-lived key <input name="aws_session_token" type="password" autocomplete="new-password" /></label>
               <p class="muted full">Use a key that can only open this one bucket. It is kept encrypted and never shown again.</p><div class="full"><button type="submit" class="btn primary">Save the connection</button></div></form></details><div id="ovStorageOutput" class="result hidden"></div></section>
         <section class="card" data-may="editVault"><h3>Move to your own server</h3><p class="muted">One encrypted file with everything that belongs to your institution, and a key that opens only this file.</p>
@@ -630,23 +666,24 @@
     </div>
   </div>
 
-  <script src="/static/roles.js?v=22f992f59fef"></script>
-  <script src="/static/ui.js?v=22f992f59fef"></script>
-  <script src="/static/app.js?v=22f992f59fef"></script>
-  <script src="/static/rooms.js?v=22f992f59fef"></script>
-  <script src="/static/bookings.js?v=22f992f59fef"></script>
-  <script src="/static/buildings.js?v=22f992f59fef"></script>
-  <script src="/static/repairs.js?v=22f992f59fef"></script>
-  <script src="/static/visitors.js?v=22f992f59fef"></script>
-  <script src="/static/assistant.js?v=22f992f59fef"></script>
-  <script src="/static/institution.js?v=22f992f59fef"></script>
-  <script src="/static/people.js?v=22f992f59fef"></script>
-  <script src="/static/platform.js?v=22f992f59fef"></script>
-  <script src="/static/platform_access.js?v=22f992f59fef"></script>
-  <script src="/static/advanced.js?v=22f992f59fef"></script>
-  <script src="/static/workspace_spatial.js?v=22f992f59fef"></script>
-  <script src="/static/vertical_and_upgrades.js?v=22f992f59fef"></script>
+  <script src="/static/roles.js?v=985aeb5443e5"></script>
+  <script src="/static/ui.js?v=985aeb5443e5"></script>
+  <script src="/static/app.js?v=985aeb5443e5"></script>
+  <script src="/static/rooms.js?v=985aeb5443e5"></script>
+  <script src="/static/bookings.js?v=985aeb5443e5"></script>
+  <script src="/static/sources.js?v=985aeb5443e5"></script>
+  <script src="/static/buildings.js?v=985aeb5443e5"></script>
+  <script src="/static/repairs.js?v=985aeb5443e5"></script>
+  <script src="/static/visitors.js?v=985aeb5443e5"></script>
+  <script src="/static/assistant.js?v=985aeb5443e5"></script>
+  <script src="/static/institution.js?v=985aeb5443e5"></script>
+  <script src="/static/people.js?v=985aeb5443e5"></script>
+  <script src="/static/platform.js?v=985aeb5443e5"></script>
+  <script src="/static/platform_access.js?v=985aeb5443e5"></script>
+  <script src="/static/advanced.js?v=985aeb5443e5"></script>
+  <script src="/static/workspace_spatial.js?v=985aeb5443e5"></script>
+  <script src="/static/vertical_and_upgrades.js?v=985aeb5443e5"></script>
   <!-- Loaded by app.js the first time somebody uses the voice assistant. -->
-  <script type="text/plain" id="voiceScript" data-src="/static/voice_assistant.js?v=22f992f59fef"></script>
+  <script type="text/plain" id="voiceScript" data-src="/static/voice_assistant.js?v=985aeb5443e5"></script>
 </body>
 </html>

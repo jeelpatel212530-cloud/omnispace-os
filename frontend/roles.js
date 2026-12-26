@@ -38,6 +38,7 @@ const MAY = {
   cancelAny: "MAIC",
   importCalendar: "TMAIC",
   importCsv: "MAIC",
+  connectData: "A",
 
   // buildings
   editCampus: "AC",

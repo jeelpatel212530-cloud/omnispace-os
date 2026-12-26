@@ -27,6 +27,7 @@ from backend.auth import (
     AuthManager,
     load_local_dotenv,
 )
+from backend.cloud_backup import CloudBackups
 from backend.config import OmniSpaceSettings, load_settings
 from backend.connectors import CalendarICSConnector, QRPlaqueRenderer, WiFiSNMPCollector
 from backend.core import (
@@ -255,8 +256,18 @@ data_sources = DataSources(
 )
 
 
+cloud_backups = CloudBackups(
+    store, tenant_vault, make_file=partial(backup.make_move_file, persistence),
+    tell=lambda tenant_id, title, message: notification_dispatcher.dispatch(tenant_id, "CLOUD_BACKUP_FAILED", title, message, severity="CRITICAL"),
+)
+
+
 def _run_sources_job() -> Dict[str, Any]:
     return data_sources.run_due(persistence)
+
+
+def _run_cloud_backups_job() -> Dict[str, Any]:
+    return cloud_backups.run_due(persistence)
 
 
 background_scheduler = BackgroundJobScheduler(
@@ -264,7 +275,7 @@ background_scheduler = BackgroundJobScheduler(
     sla_runner=_run_sla_job,
     ghost_runner=_run_ghost_job,
     backup_runner=_run_daily_backup_job,
-    source_runner=_run_sources_job,
+    more_jobs={"read_sources": (300, _run_sources_job), "own_cloud_backups": (900, _run_cloud_backups_job)},
     message_runner=lambda: notification_dispatcher.send_waiting(persistence),
     sla_interval_seconds=settings.scheduler_sla_interval_seconds,
     ghost_interval_seconds=settings.scheduler_ghost_interval_seconds,
