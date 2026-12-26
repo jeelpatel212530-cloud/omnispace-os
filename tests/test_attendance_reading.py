@@ -28,6 +28,14 @@ class TestSentences(unittest.TestCase):
             ("In the 10 am class everyone is present except 12", "P", {"A": ["12"]}),
             ("CSE 4A: all present except 4 and one hundred and five", "P", {"A": ["4", "105"]}),
             ("sab present hai except 5", "P", {"A": ["5"]}),
+            ("except 2 all present", "P", {"A": ["2"]}),
+            ("Except for 2 and Asha, everyone is present", "P", {"A": ["2", "asha"]}),
+            ("other than 7 everybody is absent", "A", {"P": ["7"]}),
+            ("2 aur 3 chhodkar sab present", "P", {"A": ["2", "3"]}),
+            ("5 ko chhod kar sab present hai", "P", {"A": ["5"]}),
+            ("Asha ke alawa sab aaye hain", "P", {"A": ["asha"]}),
+            ("12 aur 15 nahi aaye", "P", {"A": ["12", "15"]}),
+            ("koi absent nahi hai", "P", {}),
         ):
             with self.subTest(text):
                 heard = hear(text, ["CSE 4A", "DBMS"])

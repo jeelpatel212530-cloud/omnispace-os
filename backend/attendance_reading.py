@@ -31,10 +31,11 @@ _WHO = re.compile(r"\b(?:who|which\s+students?|whom)\b.*\b(?:absent|missing|pres
 _HOW_MANY = re.compile(r"\bhow\s+many\b.*\b(?:absent|present|missing|late|came|here)\b|\battendance\s+(?:summary|percentage|today)\b")
 _NOT_TO = re.compile(r"\b(?:don't|do\s+not|dont|never|not\s+yet)\s+(?:mark|take|save|put|set)\b")
 _EVERYONE = re.compile(r"\b(?:all|every(?:one|body)|sab(?:hi)?|the\s+(?:whole|entire|full)\s+class|whole\s+class|full\s+class)\b")
-_NOBODY = re.compile(r"\b(?:nobody|no\s+one|noone|none)\b")
+_NOBODY = re.compile(r"\b(?:nobody|no\s+one|noone|none)\b|\bkoi\b(?=.*\bnahin?\b)")
 _ONLY = re.compile(r"\bonly\b")
-_EXCEPT = re.compile(r"\b(?:except(?:\s+for)?|but\s+not|excluding|other\s+than|apart\s+from|besides|without|minus|chhodkar)\b")
-_WORDS = {"A": r"absent(?:ees?)?|missing|not\s+(?:here|there|present)|away|did\s*n(?:o|')t\s+come", "L": r"late", "E": r"excused|on\s+leave|has\s+leave|have\s+leave|leave|sick|medical|od|on\s+duty", "P": r"present|here|came(?!\s+late)|come(?!\s+late)|attended"}
+_EXCEPT = re.compile(r"\b(?:except(?:\s+for)?|but\s+not|excluding|other\s+than|apart\s+from|besides|without|minus)\b")
+_LEAVING_OUT = re.compile(r"\s*\b(?:ko\s+)?(?:chh?od\s*(?:kar|ke)|ke\s+(?:alawa|alava|siva(?:y)?))\b\s*")  # Hindi says it after the names
+_WORDS = {"A": r"absent(?:ees?)?|missing|not\s+(?:here|there|present)|away|did\s*n(?:o|')t\s+come|(?:nahi|nahin)\s+(?:aaye|aaya|aayi|aye|aya|ayi|hai|hain)", "L": r"late", "E": r"excused|on\s+leave|has\s+leave|have\s+leave|leave|sick|medical|od|on\s+duty", "P": r"present|here|came(?!\s+late)|come(?!\s+late)|attended|aaye|aaya|aayi"}
 _MARK = re.compile("|".join(f"(?P<{mark}>\\b(?:{words})\\b)" for mark, words in (("A", _WORDS["A"]), ("L", _WORDS["L"]), ("E", _WORDS["E"]), ("P", _WORDS["P"]))))
 _FILLER = re.compile(
     r"\b(?:please|take|mark|marks?|make|put|set|save|the|a|an|as|is|are|was|were|has|have|be|been|today|now|yet|also|student|students|attendance|for|in|of|my|this|that|class|lecture|period"
@@ -84,9 +85,20 @@ def _without(text: str, names: Sequence[str]) -> str:
     return re.sub(r"\s+", " ", said).strip(" ,:")
 
 
+def _exceptions_last(said: str) -> str:
+    """'except 2 all present' and '2 aur 3 chhodkar sab present' in the usual order: 'all present except 2'."""
+    leaving = _LEAVING_OUT.search(said)
+    if leaving:
+        return f"{said[leaving.end():]} except {said[:leaving.start()]}"
+    first = _EXCEPT.match(said)
+    everyone = _EVERYONE.search(said) if first else None
+    return f"{said[everyone.start():]} except {said[first.end():everyone.start()]}" if first and everyone else said
+
+
 def more(text: str, last: str, names: Sequence[str] = ()) -> Optional[Heard]:
     """What is added to a draft: 'and 3 is late', or '15 too' (the same as those before: `last`)."""
     said = re.sub(r"^(?:and|also|but|then|plus|no)\b[\s,]*|\b(?:too|as\s+well)$", "", _without(text, names)).strip(" ,")
+    said = _exceptions_last(said)
     if _MARK.search(said) or _EXCEPT.search(said):
         return _taking(said)
     people = _people(said)
@@ -96,7 +108,7 @@ def more(text: str, last: str, names: Sequence[str] = ()) -> Optional[Heard]:
 def hear(text: str, names: Sequence[str] = ()) -> Optional[Heard]:
     """What a sentence wants, or None if it is not about attendance."""
     question = plain(text).endswith("?")
-    said = _without(text, names)
+    said = _exceptions_last(_without(text, names))
     said = re.sub(r"\b(?:take\s+)?attendance\s+(?:for|of|in)\s+[^,:]+[,:]", " attendance ", said)
     if _STAFF_OUT.search(said):
         return Heard("STAFF_OUT", text=said)
@@ -104,7 +116,7 @@ def hear(text: str, names: Sequence[str] = ()) -> Optional[Heard]:
         return Heard("STAFF_IN", text=said)
     marked = _MARK.search(said)
     names_people = bool(marked) and (bool(_EVERYONE.search(said) or _NOBODY.search(said) or _ONLY.search(said)) or bool(re.match(r"^(?:mark|put|set)\b", said)))
-    leave = bool(re.search(r"^\W*(?:roll\D{0,8})?\d[\w/-]*(?:\W+(?:and\W+)?\d[\w/-]*)*\W+(?:is|are|has|have|came|was|were)?\W*(?:late|on\s+leave|has\s+leave|leave|excused|sick)\b", said))
+    leave = bool(re.search(r"^\W*(?:roll\D{0,8})?\d[\w/-]*(?:\W+(?:(?:and|aur)\W+)?\d[\w/-]*)*\W+(?:is|are|has|have|came|was|were)?\W*(?:late|nahin?\s+(?:aa?y[aei]|aay[ei])|on\s+leave|has\s+leave|leave|excused|sick)\b", said))
     if not (_ABOUT.search(said) or names_people or leave or _WHO.search(said)) or _NOT_ABOUT.search(said) and "attendance" not in said:
         return None
     if _NOT_TO.search(said):
