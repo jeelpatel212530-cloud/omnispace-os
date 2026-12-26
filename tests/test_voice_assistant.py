@@ -1006,7 +1006,7 @@ class TestVoiceAssistantAll3Tiers(unittest.TestCase):
         # 2. Split-result slot joining, read-only incomplete-wake buffer, and cancellation/mutation guards must be wired
         self.assertIn("const interimSlots = new Map();", va_js)
         self.assertIn("const INCOMPLETE_WAKE_CMD_RE =", va_js)
-        self.assertIn("const CANCEL_RE =", va_js)
+        self.assertIn("function isTakenBack(txt)", va_js)
         self.assertIn("const MUTATING_VOICE_CMD_RE =", va_js)
         self.assertIn("const SPLIT_JOIN_WINDOW_MS = 1500;", va_js)
         self.assertNotIn("bestWakeInterim", va_js)
@@ -1457,8 +1457,8 @@ function make200() {
 
         # 4. Frontend JS behavioral checks: split check-in prefix + 128 LH-204, restart replay at 380ms,
         #    stale old recognizer handler at 350ms, and intentional later command after dedupe window
-        jsc_bin = "/System/Library/Frameworks/JavaScriptCore.framework/Versions/A/Helpers/jsc"
-        if not shutil.which(jsc_bin) and not Path(jsc_bin).exists():
+        jsc_bin = shutil.which("jsc") or "/System/Library/Frameworks/JavaScriptCore.framework/Versions/A/Helpers/jsc"
+        if not Path(jsc_bin).exists():
             self.skipTest("JavaScriptCore jsc not available")
 
         va_path = str(Path(__file__).resolve().parent.parent / "frontend" / "voice_assistant.js")
@@ -1627,8 +1627,8 @@ function runDueTimers() {
         import subprocess
         from backend import main as main_mod
 
-        jsc_bin = "/System/Library/Frameworks/JavaScriptCore.framework/Versions/A/Helpers/jsc"
-        if not shutil.which(jsc_bin) and not Path(jsc_bin).exists():
+        jsc_bin = shutil.which("jsc") or "/System/Library/Frameworks/JavaScriptCore.framework/Versions/A/Helpers/jsc"
+        if not Path(jsc_bin).exists():
             self.skipTest("JavaScriptCore jsc not available")
 
         va_path = str(Path(__file__).resolve().parent.parent / "frontend" / "voice_assistant.js")
@@ -1841,8 +1841,8 @@ function runDueTimers() {
         import subprocess
         from backend import main as main_mod
 
-        jsc_bin = "/System/Library/Frameworks/JavaScriptCore.framework/Versions/A/Helpers/jsc"
-        if not shutil.which(jsc_bin) and not Path(jsc_bin).exists():
+        jsc_bin = shutil.which("jsc") or "/System/Library/Frameworks/JavaScriptCore.framework/Versions/A/Helpers/jsc"
+        if not Path(jsc_bin).exists():
             self.skipTest("JavaScriptCore jsc not available")
 
         va_path = str(Path(__file__).resolve().parent.parent / "frontend" / "voice_assistant.js")
@@ -2205,8 +2205,8 @@ function mkAlts(list, isFinal) {
             self.assertFalse(main_mod.store.space_live_state["sp-sh201"]["is_occupied"])
 
         # 2. Frontend JS behavioral regressions via JavaScriptCore (jsc)
-        jsc_bin = "/System/Library/Frameworks/JavaScriptCore.framework/Versions/A/Helpers/jsc"
-        if not shutil.which(jsc_bin) and not Path(jsc_bin).exists():
+        jsc_bin = shutil.which("jsc") or "/System/Library/Frameworks/JavaScriptCore.framework/Versions/A/Helpers/jsc"
+        if not Path(jsc_bin).exists():
             self.skipTest("JavaScriptCore jsc not available")
 
         va_path = str(Path(__file__).resolve().parent.parent / "frontend" / "voice_assistant.js")
@@ -2433,8 +2433,8 @@ function mkRes(txt, isFinal) { return Object.assign([{ transcript: txt, confiden
         self.assertFalse(r_neg_alt["refresh_state"])
         self.assertFalse(main_mod.store.space_live_state["sp-sh201"]["is_occupied"])
 
-        jsc_bin = "/System/Library/Frameworks/JavaScriptCore.framework/Versions/A/Helpers/jsc"
-        if not shutil.which(jsc_bin) and not Path(jsc_bin).exists():
+        jsc_bin = shutil.which("jsc") or "/System/Library/Frameworks/JavaScriptCore.framework/Versions/A/Helpers/jsc"
+        if not Path(jsc_bin).exists():
             self.skipTest("JavaScriptCore jsc not available")
 
         # --- Frontend voice_assistant.js: Stale speech, split nav, alternatives, restarts, PTT cancellations ---
@@ -2840,8 +2840,8 @@ function make200() {
             self.assertTrue(main_mod.store.space_live_state["sp-lh204"]["is_occupied"])
             self.assertEqual(len(main_mod.store.work_orders), wo_before)
 
-        jsc_bin = "/System/Library/Frameworks/JavaScriptCore.framework/Versions/A/Helpers/jsc"
-        if not shutil.which(jsc_bin) and not Path(jsc_bin).exists():
+        jsc_bin = shutil.which("jsc") or "/System/Library/Frameworks/JavaScriptCore.framework/Versions/A/Helpers/jsc"
+        if not Path(jsc_bin).exists():
             self.skipTest("JavaScriptCore jsc not available")
 
         # --- Failures 1, 2, 3 (Frontend voice_assistant.js -> Real Backend) ---
@@ -3144,8 +3144,8 @@ function make200() {
         self.assertEqual(r_roomno["intent"], "WAYFINDING")
         self.assertEqual(r_roomno["ui_action"]["room_code"], "LH-204")
 
-        jsc_bin = "/System/Library/Frameworks/JavaScriptCore.framework/Versions/A/Helpers/jsc"
-        if not shutil.which(jsc_bin) and not Path(jsc_bin).exists():
+        jsc_bin = shutil.which("jsc") or "/System/Library/Frameworks/JavaScriptCore.framework/Versions/A/Helpers/jsc"
+        if not Path(jsc_bin).exists():
             self.skipTest("JavaScriptCore jsc not available")
 
         # --- Frontend voice_assistant.js: PTT split mutations, curly-apostrophe negation, indexed interims ---
@@ -3454,8 +3454,8 @@ function make429Hdr(hdrVal, bodySec) {
         self.assertIsNone(r_neg_nav.get("ui_action"))
         self.assertFalse(r_neg_nav["refresh_state"])
 
-        jsc_bin = "/System/Library/Frameworks/JavaScriptCore.framework/Versions/A/Helpers/jsc"
-        if not shutil.which(jsc_bin) and not Path(jsc_bin).exists():
+        jsc_bin = shutil.which("jsc") or "/System/Library/Frameworks/JavaScriptCore.framework/Versions/A/Helpers/jsc"
+        if not Path(jsc_bin).exists():
             self.skipTest("JavaScriptCore jsc not available")
 
         va_path = str(ROOT / "frontend" / "voice_assistant.js")

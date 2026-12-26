@@ -1,16 +1,16 @@
 /* OmniSpace Lightweight Service Worker (Network-First Freshness + Offline Fallback) */
-const CACHE_NAME = "omnispace-shell-e807f047570a";
+const CACHE_NAME = "omnispace-shell-b4e23bb32d80";
 const SHELL_ASSETS = [
   "/",
   "/manifest.json",
-  "/static/styles.css?v=e807f047570a",
-  "/static/app.js?v=e807f047570a",
-  "/static/platform_access.js?v=e807f047570a",
-  "/static/e2e_modal.js?v=e807f047570a",
-  "/static/workspace_spatial.js?v=e807f047570a",
-  "/static/vertical_and_upgrades.js?v=e807f047570a",
-  "/static/voice_assistant.js?v=e807f047570a",
-  "/static/kiosk.js?v=e807f047570a",
+  "/static/styles.css?v=b4e23bb32d80",
+  "/static/app.js?v=b4e23bb32d80",
+  "/static/platform_access.js?v=b4e23bb32d80",
+  "/static/e2e_modal.js?v=b4e23bb32d80",
+  "/static/workspace_spatial.js?v=b4e23bb32d80",
+  "/static/vertical_and_upgrades.js?v=b4e23bb32d80",
+  "/static/voice_assistant.js?v=b4e23bb32d80",
+  "/static/kiosk.js?v=b4e23bb32d80",
   "/static/badges/shadow-wolf.svg",
 ];
 

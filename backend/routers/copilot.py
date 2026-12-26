@@ -10,12 +10,14 @@ from pydantic import BaseModel
 from backend.core import TenantIsolationError
 from backend.deps import (
     OPS_ROLES,
+    STAFF_ROLES,
     copilot_agent,
     hoarding_engine,
     require_mutation_auth,
     right_sizing_engine,
     voice_engine,
     _authorize,
+    _authorize_kiosk,
     _handle_err,
     _require_role,
     _resolve_actor,
@@ -59,6 +61,13 @@ class VoiceCommandReq(BaseModel):
     source: str = "VOICE_WEB"
     require_wake_word: bool = False
     space_id_context: Optional[str] = None
+    alternatives: Optional[List[str]] = None
+    allow_mutations: bool = True
+
+
+class DoorVoiceReq(BaseModel):
+    transcript: str
+    require_wake_word: bool = False
     alternatives: Optional[List[str]] = None
     allow_mutations: bool = True
 
@@ -159,6 +168,19 @@ def execute_voice_command(
             alternatives=req.alternatives,
             allow_mutations=req.allow_mutations,
             email=_session_email(request),
+        )
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@router.post("/api/v1/kiosk/{target_tenant_id}/{space_id}/voice")
+def speak_to_door_tablet(target_tenant_id: str, space_id: str, req: DoorVoiceReq, request: Request) -> Dict[str, Any]:
+    """A spoken sentence at a door tablet: for its own room only, and nothing its buttons cannot do."""
+    try:
+        _authorize_kiosk(request, target_tenant_id, space_id, STAFF_ROLES)
+        return voice_engine.execute_voice_command(
+            target_tenant_id, "KIOSK_DEVICE", req.transcript, source="VOICE_KIOSK", require_wake_word=req.require_wake_word,
+            space_id_context=space_id, alternatives=req.alternatives, allow_mutations=req.allow_mutations, door_tablet=True,
         )
     except Exception as exc:
         _handle_err(exc)

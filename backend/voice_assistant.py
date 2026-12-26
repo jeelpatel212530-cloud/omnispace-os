@@ -596,6 +596,7 @@ class VoiceRecognitionEngine:
         alternatives: Optional[List[str]] = None,
         allow_mutations: bool = True,
         email: Optional[str] = None,
+        door_tablet: bool = False,
     ) -> Dict[str, Any]:
         org = self.store._assert_tenant(tenant_id)
         tier = org.get("deployment_tier", "BYOC").upper()
@@ -648,7 +649,7 @@ class VoiceRecognitionEngine:
 
         intent, response_text, ui_action, tool = "READ_ONLY_GUARD", "", None, ""
         done: Dict[str, Any] = {}
-        nav_action = self._detect_ui_navigation(tenant_id, ql) if is_order else None
+        nav_action = self._detect_ui_navigation(tenant_id, ql) if is_order and not door_tablet else None
         if is_order and (self._OPEN_THEN_CHANGE.match(ql) or len(reading.kinds_of_change(ql)) > 1):
             response_text = f"I heard two commands in one sentence. Please say one at a time{rooms.such_as().replace('for example', 'for example release')}."
             tool = "voice_split_mutation_guard"
@@ -660,6 +661,7 @@ class VoiceRecognitionEngine:
         else:
             done = self.copilot.reply(
                 tenant_id, self._ops_role(role), q, email=email, space_id=space_id_context, at_door=at_door, only_read=not allow_mutations,
+                door_tablet=door_tablet,
             )
             intent, response_text, ui_action = done["intent"], done["response"], done["ui_action"]
             if done["ai_copilot_mode"] == "COPILOT_DISABLED" and intent == "COPILOT_DELEGATED":
@@ -717,8 +719,8 @@ class VoiceRecognitionEngine:
 
     @staticmethod
     def _ops_role(role: str) -> str:
-        """Map org-level infra admins (PLATFORM_ADMIN / ON_PREM_ADMIN) to CENTRAL_ADMIN for space/voice ops."""
-        return "CENTRAL_ADMIN" if role in ("PLATFORM_ADMIN", "ON_PREM_ADMIN") else role
+        """The role to act with in rooms. A door tablet's buttons act as a teacher's (KioskActionEngine)."""
+        return {"PLATFORM_ADMIN": "CENTRAL_ADMIN", "ON_PREM_ADMIN": "CENTRAL_ADMIN", "KIOSK_DEVICE": "INSTRUCTOR"}.get(role, role)
 
     # ------------------------------------------------------------------
     # Tier-Aware Server Audio STT Proxy (SAAS Gemini / BYOC VPC / ON_PREM Whisper)

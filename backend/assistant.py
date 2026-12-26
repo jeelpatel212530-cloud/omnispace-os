@@ -152,6 +152,7 @@ class Asked:
     said: List[str]  # as typed
     here: Optional[Dict[str, Any]] = None  # the room selected on the screen, or the one of the door tablet
     at_door: bool = False
+    door_tablet: bool = False
 
     def __post_init__(self) -> None:
         self.text = reading.plain(self.said[0])
@@ -366,11 +367,13 @@ class AICopilotAgent:
         space_id: Optional[str] = None,
         at_door: bool = False,
         only_read: bool = False,
+        door_tablet: bool = False,
         on_screen: Callable[[str], bool] = lambda _path: True,
     ) -> Dict[str, Any]:
         """
         `space_id` is the room selected on the screen ("this room"), or with `at_door` the room of the door
-        tablet, which is meant when no room is named. `on_screen` tells whether this person could make a
+        tablet, which is meant when no room is named. `door_tablet`: anybody passing by is asking, so only that room
+        and the way to others. `on_screen` tells whether this person could make a
         change at the given address of the app.
         """
         org = self.store._assert_tenant(tenant_id)
@@ -380,7 +383,7 @@ class AICopilotAgent:
         person = hashlib.sha256(f"{tenant_id}:{email}".encode()).hexdigest()[:16] if email else None
         asked = Asked(
             tenant_id, role, email, org, utc_now().astimezone(campus_timezone(org)), [prompt],
-            here if here and here["tenant_id"] == tenant_id else None, at_door,
+            here if here and here["tenant_id"] == tenant_id else None, at_door, door_tablet,
         )
         allowed = "ALLOWED"
         try:
@@ -392,7 +395,7 @@ class AICopilotAgent:
 
         traces = [{"tool": answer.tool, "args": answer.args, "rbac_status": allowed}, *answer.more_tools]
         provider, model = "local_built_in", "deterministic_rbac_v1"
-        key = self._cloud_key(org)
+        key = "" if door_tablet else self._cloud_key(org)
         if key and (answer.tool == "help" or answer.may_reword):
             reply, model_used, error = self._call_gemini_free(
                 key, tenant_id, role, prompt, tool_summary=answer.text if answer.may_reword else None)
@@ -448,6 +451,8 @@ class AICopilotAgent:
             a.said = [*unfinished, *a.said]
             a.__post_init__()
             change = reading.asked_change(a.text)
+        if a.door_tablet and not self._is_for_this_door(a, rooms, None if question else change):
+            return Answer("At this door you can check in, release this room, report a fault, ask what is on here or ask the way to another room.")
         if not change or question:
             return self._answer_question(a, rooms, change)
         if len(reading.kinds_of_change(a.text)) > 1 and change in ("release", "check_in", "ticket", "energy", "ghost_scan"):
@@ -461,6 +466,19 @@ class AICopilotAgent:
         if not on_screen(SCREEN_PATHS.get(change, "")) and change != "move_booking":
             raise PermissionDeniedError("Only this institution's own people can do that.")
         return getattr(self, f"_do_{change}")(a, rooms)
+
+    @staticmethod
+    def _is_for_this_door(a: Asked, rooms: Rooms, change: Optional[str]) -> bool:
+        """What the tablet's own buttons do, what is on in its room, and the way to other rooms."""
+        named = rooms.named(a.text) or ([a.here] if a.here else [])
+        if not change and DIRECTIONS.search(a.text):
+            return True
+        if a.here is None or [r["space_id"] for r in named] != [a.here["space_id"]] or rooms.unknown(a.text):
+            return False
+        if change:
+            return change in ("check_in", "release", "fault")
+        about_others = _MINE.search(a.text) or _SUMMARY.search(a.text) or _REPAIRS.search(a.text) or re.search(r"\b(?:rooms|campus)\b", a.text)
+        return not about_others and bool(reading.THIS_ROOM.search(a.text) or any(p.search(a.text) for p in (_FREE, _BUSY, _TIMETABLE, _WHEN_FREE, _ROOM_FACTS)))
 
     def _adds_something(self, a: Asked, rooms: Rooms) -> bool:
         """Only a room, a time or a number of people: the missing part of what was said before."""
@@ -776,7 +794,7 @@ class AICopilotAgent:
             return self._my_bookings(a, when)
         if re.search(r"\b(?:ghost|no[\s-]?shows?)\b", text):
             return self._unattended(a)
-        if named or (a.here and reading.THIS_ROOM.search(text)):
+        if named or (a.here and (a.door_tablet or reading.THIS_ROOM.search(text))):
             chosen = named or [a.here]
             if len(chosen) > 3:
                 return Answer("Please ask about three rooms at most.")

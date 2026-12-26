@@ -13,6 +13,9 @@ from tests.campus_case import COLLEGE, CampusCase
 IST = ZoneInfo("Asia/Kolkata")
 
 
+DEMO = ("LH-204", "SH-201", "SH-202", "LAB-205", "WET-206", "ECON", "East Block", "East Academic", "Horizon", "Apex", "AP-101")
+
+
 class AssistantCase(CampusCase):
     def setUp(self) -> None:
         super().setUp()
@@ -39,6 +42,8 @@ class AssistantCase(CampusCase):
         answer = self.ask(text, who)["response"]
         self.assertEqual(before, self.snapshot(), f"{text!r} changed something: {answer}")
         self.assertTrue(answer)
+        for demo in DEMO:  # 8. nothing of the demo institutions, unless it was asked for by name
+            self.assertNotIn(demo, answer if demo not in text else "")
         return answer
 
     def says(self, text: str, *words: str, who: Dict[str, Any] | None = None) -> str:
@@ -445,6 +450,50 @@ class TestRights(AssistantCase):
                 answer = self.changes_nothing(text, self.admin)
                 self.assertNotIn("East Academic", answer)
                 self.assertNotIn("Lecture Hall", answer)
+
+
+class TestDoorTablet(AssistantCase):
+    """The tablet at a door can do by voice what its buttons do, for its own room, and tell what is on there and the way."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        res = self.post("/api/v1/auth/kiosk-tokens", self.admin, space_id="A101")
+        self.assertEqual(res.status_code, 200, res.text)
+        self.tablet = {"X-Kiosk-Token": res.json()["kiosk_token"]}
+
+    def ask(self, text: str, who: Dict[str, Any] | None = None, **more: Any) -> Dict[str, Any]:
+        res = self.call("POST", f"/api/v1/kiosk/{COLLEGE}/A101/voice", who or self.tablet, {"transcript": text, **more})
+        self.assertEqual(res.status_code, 200, res.text)
+        return res.json()
+
+    def test_check_in_release_and_report(self) -> None:
+        self.assertIn("A101", self.ask("check in")["response"])
+        self.assertTrue(self.store.space_live_state["A101"]["is_occupied"])
+        self.assertIn("WO-", self.ask("the projector is broken")["response"])
+        self.assertIn("Released A101", self.ask("release this room")["response"])
+        self.assertFalse(self.store.space_live_state["A101"]["is_occupied"])
+
+    def test_what_is_on_here_and_the_way(self) -> None:
+        self.add_class("A101", -10, 50, "Chemistry")
+        self.says("what is on here", "Chemistry", who=self.tablet)
+        self.says("is this room free", "Chemistry", who=self.tablet)
+        self.says("where is S102", "Science Block", who=self.tablet)
+
+    def test_nothing_else(self) -> None:
+        self.occupy("A102")
+        self.add_tomorrow("A102", 9, 10, "Secret meeting")
+        for text in ("release A102", "check in to A102", "book this room for 30 minutes", "book A101 tomorrow 3 to 4 pm", "cancel the class in A101 tomorrow",
+                     "open repairs", "what is on in A102 tomorrow", "campus status", "my bookings", "turn off the AC", "run ghost room scan", "run space hoarding analysis",
+                     "report broken projector in A102"):
+            with self.subTest(text):
+                answer = self.changes_nothing(text, self.tablet)
+                self.assertNotIn("Secret", answer)
+                self.assertIn("this door", answer)
+
+    def test_only_with_the_key_of_this_door(self) -> None:
+        for who, path in ((self.tablet, "A102"), ({"X-Kiosk-Token": "wrong"}, "A101"), ({}, "A101"), (self.student, "A101")):
+            res = self.call("POST", f"/api/v1/kiosk/{COLLEGE}/{path}/voice", who, {"transcript": "check in"})
+            self.assertIn(res.status_code, (401, 403), path)
 
 
 if __name__ == "__main__":

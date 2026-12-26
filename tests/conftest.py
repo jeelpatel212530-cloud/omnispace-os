@@ -7,13 +7,18 @@ PostgreSQL server, which is removed again. The database named in TEST_DATABASE_U
 
 import os
 import secrets
+import shutil
 import tempfile
+from pathlib import Path
 
 import pytest
 
 os.environ.setdefault("OMNISPACE_TESTING", "true")
 if not os.environ.get("OMNISPACE_SQLITE_PATH"):
     os.environ["OMNISPACE_SQLITE_PATH"] = os.path.join(tempfile.mkdtemp(prefix="omnispace-tests-"), "test.db")
+
+if not shutil.which("jsc") and shutil.which("node"):  # the voice script is tested in JavaScriptCore, or else in Node
+    os.environ["PATH"] = f"{Path(__file__).parent / 'bin'}{os.pathsep}{os.environ['PATH']}"
 
 SERVER = os.environ.get("TEST_DATABASE_URL", "")
 APP_DATABASE = f"st_app_{secrets.token_hex(5)}"

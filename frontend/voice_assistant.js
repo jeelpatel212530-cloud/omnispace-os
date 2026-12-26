@@ -48,6 +48,7 @@
     suppressedReplayKeys: new Map(),
     pendingMutationTimer: null,
     pendingMutation: null,
+    answerExpected: false,
   };
 
   if (state.isKiosk) {
@@ -62,7 +63,7 @@
   function getContext() {
     if (state.isKiosk) {
       return {
-        tenantId: state.kioskTenantId || "horizon-univ",
+        tenantId: state.kioskTenantId || "",
         role: "STANDARD_USER",
         spaceId: state.kioskSpaceId || null,
         source: "VOICE_KIOSK",
@@ -71,8 +72,8 @@
     if (typeof window.getOmniSpaceContext === "function") {
       const ctx = window.getOmniSpaceContext();
       return {
-        tenantId: ctx.tenantId || "horizon-univ",
-        role: ctx.role || "CENTRAL_ADMIN",
+        tenantId: ctx.tenantId || "",
+        role: ctx.role || "",
         spaceId: ctx.spaceId || null,
         source: "VOICE_WEB",
       };
@@ -80,8 +81,8 @@
     const tenantEl = document.getElementById("tenantSelect");
     const roleEl = document.getElementById("roleSelect");
     return {
-      tenantId: (tenantEl && tenantEl.value) || "horizon-univ",
-      role: (roleEl && roleEl.value) || "CENTRAL_ADMIN",
+      tenantId: (tenantEl && tenantEl.value) || "",
+      role: (roleEl && roleEl.value) || "",
       spaceId: null,
       source: "VOICE_WEB",
     };
@@ -286,7 +287,7 @@
     if (!listEl) return;
     const events = state.auditEvents || [];
     if (!events.length) {
-      listEl.innerHTML = `<div class="muted small">No voice commands logged yet for this tenant. Say "Hey OmniSpace, what's the campus status?" or use the simulator above.</div>`;
+      listEl.innerHTML = `<div class="muted small">Nobody has spoken to the assistant yet. Say "Hey OmniSpace, which rooms are free now?"</div>`;
       return;
     }
     listEl.innerHTML = events
@@ -315,6 +316,7 @@
   // ---- Server Sync ----
   async function loadVoiceConfig() {
     const ctx = getContext();
+    if (!ctx.tenantId || state.isKiosk) return; // no institution chosen yet; a door tablet has no settings of its own
     try {
       const data = await apiRequest(
         `/api/v1/voice/${encodeURIComponent(ctx.tenantId)}/config?tenant_id=${encodeURIComponent(
@@ -332,8 +334,12 @@
     }
   }
 
+  // Only staff may see what others said
+  const LOG_ROLES = ["CENTRAL_ADMIN", "FACILITY_MANAGER", "PLATFORM_ADMIN", "ON_PREM_ADMIN", "MASTER_OWNER", "MASTER_ADMIN"];
+
   async function loadVoiceAudit() {
     const ctx = getContext();
+    if (!ctx.tenantId || !LOG_ROLES.includes(ctx.role)) return;
     try {
       const data = await apiRequest(
         `/api/v1/voice/${encodeURIComponent(ctx.tenantId)}/audit?tenant_id=${encodeURIComponent(
@@ -375,7 +381,29 @@
     }
   }
 
+  // The next sentence counts without the wake phrase: after "Hey OmniSpace" alone, and after a question from the assistant
+  function openFollowUp() {
+    state.wakeFollowUpUntil = Date.now() + 12000;
+    if (state.followUpTimer) clearTimeout(state.followUpTimer);
+    state.followUpTimer = setTimeout(() => {
+      state.followUpTimer = null;
+      if (Date.now() >= state.wakeFollowUpUntil) {
+        state.wakeFollowUpUntil = 0;
+        if (state.mode === "listening" && !state.isPushToTalkActive) {
+          setMode(state.wakeWordActive ? "wake" : "idle");
+        }
+        if (state.wakeWordActive && !state.recognition && !state.isPushToTalkActive && state.mode !== "speaking") {
+          startContinuousWakeWord();
+        }
+      }
+    }, 12050);
+  }
+
   function finishSpeaking() {
+    if (state.answerExpected) {
+      state.answerExpected = false;
+      openFollowUp();
+    }
     if (Date.now() < state.wakeFollowUpUntil) {
       setMode("listening", "Yes? Go ahead...");
     } else {
@@ -395,7 +423,7 @@
     }
   }
 
-  async function speakText(text, speechRateOverride, transcriptText) {
+  async function speakText(text, speechRateOverride, transcriptText, shownText) {
     if (!text || state.muted) return;
     if (state.config && state.config.speak_responses === false) return;
 
@@ -410,7 +438,7 @@
 
     if (provider === "DISABLED") return;
 
-    setMode("speaking", "Speaking...", transcriptText, text);
+    setMode("speaking", "Speaking...", transcriptText, shownText || text);
 
     // Tier 2 (BYOC_HTTP_TTS) or Tier 3 (LOCAL_PIPER_TTS) server audio
     if (provider === "VPC_OPENAI_COMPAT" || provider === "LOCAL_PIPER") {
@@ -492,7 +520,9 @@
 
     try {
       const res = await apiRequest(
-        `/api/v1/voice/${encodeURIComponent(ctx.tenantId)}/command`,
+        state.isKiosk
+          ? `/api/v1/kiosk/${encodeURIComponent(ctx.tenantId)}/${encodeURIComponent(ctx.spaceId)}/voice` // with the tablet's own key
+          : `/api/v1/voice/${encodeURIComponent(ctx.tenantId)}/command`,
         {
           method: "POST",
           body: JSON.stringify({
@@ -542,25 +572,8 @@
           return res;
         }
         playChime("wake");
-        // Allow the next utterance in hands-free mode without repeating the wake phrase
-        state.wakeFollowUpUntil = Date.now() + 12000;
+        openFollowUp();
         setMode("listening", "Yes? Go ahead...", hudTranscriptText, res.spoken_response || res.response);
-        if (state.followUpTimer) {
-          clearTimeout(state.followUpTimer);
-          state.followUpTimer = null;
-        }
-        state.followUpTimer = setTimeout(() => {
-          state.followUpTimer = null;
-          if (Date.now() >= state.wakeFollowUpUntil) {
-            state.wakeFollowUpUntil = 0;
-            if (state.mode === "listening" && !state.isPushToTalkActive) {
-              setMode(state.wakeWordActive ? "wake" : "idle");
-            }
-            if (state.wakeWordActive && !state.recognition && !state.isPushToTalkActive && state.mode !== "speaking") {
-              startContinuousWakeWord();
-            }
-          }
-        }, 12050);
         if (willSpeak) {
           speakText(res.spoken_response, res.speech_rate, hudTranscriptText);
         }
@@ -573,11 +586,11 @@
         playChime("done");
       }
 
-      const displayResponse = res.spoken_response || res.response;
+      const displayResponse = res.response || res.spoken_response;
       const simOut = document.getElementById("voiceSimOutput");
       if (simOut) {
         simOut.classList.remove("hidden");
-        simOut.textContent = `[${res.tier} | ${res.intent}] ${scrubPiiClient(displayResponse)}`;
+        simOut.textContent = scrubPiiClient(displayResponse);
       }
 
       // Execute UI Navigation Action if returned
@@ -602,15 +615,13 @@
 
       if (!state.isKiosk) loadVoiceAudit();
 
+      state.answerExpected = Boolean(res.needs_answer) && state.wakeWordActive;
       if (willSpeak) {
-        await speakText(res.spoken_response, res.speech_rate, hudTranscriptText);
+        await speakText(res.spoken_response, res.speech_rate, hudTranscriptText, displayResponse);
       } else {
-        setMode(
-          state.wakeWordActive ? "wake" : "idle",
-          res.rbac_blocked ? "RBAC Blocked" : "Done",
-          hudTranscriptText,
-          displayResponse
-        );
+        const label = res.rbac_blocked ? "Not allowed" : "Done";
+        if (state.answerExpected) finishSpeaking();
+        setMode(state.wakeFollowUpUntil > Date.now() ? "listening" : state.wakeWordActive ? "wake" : "idle", label, hudTranscriptText, displayResponse);
       }
 
       return res;
@@ -779,7 +790,7 @@
 
   const WAKE_HINT_RE =
     /\b(?:omnis?[\s-]?spaces?|omny\s+spaces?|omnie\s+spaces?|amni\s+spaces?|only\s+spaces?|how\s+many\s+spaces?|on\s+(?:my|the|a)\s+spaces?|all\s+my\s+spaces?|army\s+spaces?|harmony\s+spaces?|homey\s+spaces?|hominy\s+spaces?|mini\s+spaces?|any\s+spaces?|honest\s+spaces?|emily\s+spaces?|own\s+spaces?|home\s+spaces?|am\s+i\s+spaces?|i['’]?m\s+(?:in|a)\s+spaces?|(?:hey|ok|okay|hi)\s+omni|space[\s-]?tractions?)\b/i;
-  const ROOM_CODE_HINT_RE = /\b(?:lh|sh|lab|wet|srv|wh|cr|ap)[\s-]?\d{3}\b/i;
+  const ROOM_CODE_HINT_RE = /\b(?!(?:at|to|for|in|of|no|am|pm|and|or|by)\b)[a-z]{1,4}[\s-]?\d{1,4}\b/i;
   const KIOSK_CMD_HINT_RE = /\b(?:check[\s-]*in|release|book|free|occupy|claim)\b/i;
   const WEB_CMD_HINT_RE =
     /\b(?:3[\s-]?d|three\s+d|twin|direction|navigate|take\s+me|walk\s+to|locate|campus\s+status|check[\s-]*in|ghost|building\s+view|vault)\b/i;
@@ -795,6 +806,23 @@
 
   const TOP_NEGATION_RE =
     /(?:\b(?:do\s+not|don['’‘ʼ`′]?t|dont|did\s+not|didn['’‘ʼ`′]?t|will\s+not|won['’‘ʼ`′]?t|would\s+not|wouldn['’‘ʼ`′]?t|wouldnt|should\s+not|shouldn['’‘ʼ`′]?t|shouldnt|could\s+not|couldn['’‘ʼ`′]?t|couldnt|must\s+not|mustn['’‘ʼ`′]?t|mustnt|cannot|can['’‘ʼ`′]?t|cant|never\s*mind|never|stop|cancel|abort|undo|forget|scratch|disregard|hold\s+(?:on|off)|belay|skip(?:\s+that)?|avoid|wait|nope|nah)\b|\bnot\b(?!\s+(?:working|functioning|responding|turning|booting|cooling|heating|connecting|displaying|showing|available|occupied|empty|free)\b)|\bno\b(?!\s*-?\s*shows?\b|\.?\s*\d))/i;
+  // "The AC does not work" and "there is no light" report a fault, and "cancel my booking" is a command: none of them takes back what was said.
+  const NOT_WORKING_RE =
+    /\b(do\s+|please\s+)?((?:not|(?:is|does|has|did|are|wo|ca|was)n'?t|cannot|never)\s+(?:\w+\s+){0,2}?(?:work|function|respond|turn|switch|start|cool|heat|boot|connect|display|open|close|lock|flush|charge)(?:s|es|ing)?)\b/gi;
+  const NOTHING_THERE_RE =
+    /\b(?:no|without)\s+(?:power|electricity|current|lights?|water|signal|sound|audio|network|internet|wi-?fi|cooling|heating|ac|chairs?)\b/gi;
+  const CANCEL_BOOKING_RE =
+    /\b(?:cancel|delete|remove)\b(?=.*\b(?:bookings?|reservations?|class|lecture|meeting|exam|session|seminar)\b)/gi;
+
+  function isTakenBack(txt) {
+    const s = String(txt || "")
+      .replace(/[’‘ʼ`′]/g, "'")
+      .replace(NOT_WORKING_RE, (all, before) => (before ? all : "faulty"))
+      .replace(NOTHING_THERE_RE, "faulty")
+      .replace(CANCEL_BOOKING_RE, "book");
+    return TOP_NEGATION_RE.test(s);
+  }
+
   const REVISION_MUTATION_RE =
     /\b(?:actually|i\s+mean|i\s+meant|sorry|oops|instead|rather|make\s+that|change\s+that|correction)\b/i;
   const MUTATING_ALT_GUARD_RE =
@@ -809,7 +837,7 @@
   function isMutatingText(txt) {
     const s = String(txt || "").trim();
     if (!s) return false;
-    if (MUTATING_ALT_GUARD_RE.test(s)) return true;
+    if (MUTATING_ALT_GUARD_RE.test(s) || s.search(CANCEL_BOOKING_RE) >= 0) return true;
     if (EQUIP_NOUN_RE.test(s) && !READ_ONLY_EQUIP_SEARCH_RE.test(s)) return true;
     return false;
   }
@@ -1060,7 +1088,7 @@
   function isNegatedOrStandaloneNot(txt) {
     const s = String(txt || "").trim();
     if (!s) return false;
-    return TOP_NEGATION_RE.test(s) || STANDALONE_NOT_RE.test(s);
+    return isTakenBack(s) || STANDALONE_NOT_RE.test(s);
   }
 
   function keysOverlap(a, b, ctxA = null, ctxB = null) {
@@ -1257,19 +1285,19 @@
     const topText = String((result[0] && result[0].transcript) || "").trim();
     const topIsMutating = isMutatingText(topText);
     let anyMutating = topIsMutating;
-    let firstNegated = topText && TOP_NEGATION_RE.test(topText) ? topText : "";
+    let firstNegated = topText && isTakenBack(topText) ? topText : "";
     for (let a = 1; a < result.length; a++) {
       const alt = String((result[a] && result[a].transcript) || "").trim();
       if (!alt) continue;
       if (isMutatingText(alt)) anyMutating = true;
-      if (!firstNegated && TOP_NEGATION_RE.test(alt)) firstNegated = alt;
+      if (!firstNegated && isTakenBack(alt)) firstNegated = alt;
     }
     // If any alternative is negated while any alternative is mutating, return the negated alternative so it cancels safely
     if (firstNegated && anyMutating) {
       return firstNegated;
     }
     // Never promote a lower-ranked alternative over a negated, mutating, or multi-number ambiguous top result
-    if (topText && (TOP_NEGATION_RE.test(topText) || topIsMutating || hasMultipleRoomNumbers(topText))) {
+    if (topText && (isTakenBack(topText) || topIsMutating || hasMultipleRoomNumbers(topText))) {
       return topText;
     }
     let bestText = topText;
@@ -1297,9 +1325,9 @@
     if (!SpeechRecognitionCtor) {
       setMode(
         "error",
-        "Web Speech Unsupported",
+        "Cannot listen",
         "",
-        "Use Chrome/Edge/Safari for live mic, or use the Voice Simulator in Tab 5."
+        "This browser cannot listen. Use Chrome, Edge or Safari, or type your question."
       );
       return;
     }
@@ -1632,7 +1660,7 @@
         "error",
         "Hands-Free Unavailable",
         "",
-        "Continuous wake-word listening requires Web Speech API (Chrome/Edge/Safari)."
+        "This browser cannot listen for the wake phrase. Use Chrome, Edge or Safari."
       );
       return;
     }
@@ -1656,7 +1684,6 @@
     // Only buffer read-only navigation/wayfinding tails for split-result joining (never mutating check-in/release prefixes)
     const INCOMPLETE_WAKE_CMD_RE =
       /\b(?:open(?:\s+the)?|show(?:\s+(?:me|the))?|go\s+to(?:\s+the)?|switch\s+to(?:\s+the)?|launch(?:\s+the)?|view(?:\s+the)?|load(?:\s+the)?|directions?(?:\s+(?:to|for))?|route(?:\s+to)?|wayfinding(?:\s+to)?|navigate(?:\s+to)?|guide\s+me(?:\s+to)?|direct\s+me(?:\s+to)?|take\s+me(?:\s+to)?|walk(?:\s+to)?|way(?:\s+to)?|where\s+is|find(?:\s+room)?|locate|space[\s-]?tractions?(?:\s+(?:to|for))?)\s*$/i;
-    const CANCEL_RE = TOP_NEGATION_RE;
     const MUTATING_VOICE_CMD_RE = MUTATING_ALT_GUARD_RE;
     // Strict read-only allowlist for unfinalized interims and split-result joins (never allow Co-Pilot or state mutations)
     const READ_ONLY_INTERIM_OR_SPLIT_RE = SHARED_READ_ONLY_INTERIM_RE;
@@ -2230,7 +2257,7 @@
 
   function togglePushToTalk() {
     if (state.config && state.config.enabled === false) {
-      setMode("error", "Voice Disabled", "", "Enable Voice Assistant in Tab 5 (AI Co-Pilot).");
+      setMode("error", "Voice Disabled", "", "Your admin has switched it off.");
       return;
     }
     if (state.isRecordingAudio) {
@@ -2251,7 +2278,7 @@
 
   function toggleWakeWordMode() {
     if (state.config && state.config.enabled === false) {
-      setMode("error", "Voice Disabled", "", "Enable Voice Assistant in Tab 5 (AI Co-Pilot).");
+      setMode("error", "Voice Disabled", "", "Your admin has switched it off.");
       return;
     }
     state.wakeWordActive = !state.wakeWordActive;
@@ -2282,7 +2309,7 @@
       </button>
       <div class="kiosk-voice-meta">
         <div id="kioskVoiceStatus" class="kiosk-voice-status">Say "Hey OmniSpace" or Tap</div>
-        <div class="kiosk-voice-hint">Try: "Check in", "Release room", or "Book for 30 minutes"</div>
+        <div class="kiosk-voice-hint">Try: "Check in", "Release this room", "The projector is broken" or "What is on here today?"</div>
       </div>
     `;
     document.body.appendChild(dock);
@@ -2378,7 +2405,7 @@
           state.config = res.config || res;
           renderVoiceConfigUI();
           if (msgEl) {
-            msgEl.textContent = "Voice configuration saved for this tenant.";
+            msgEl.textContent = "Saved.";
             msgEl.className = "small voice-msg-ok";
           }
         } catch (err) {
