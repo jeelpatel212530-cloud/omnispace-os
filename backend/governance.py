@@ -460,6 +460,12 @@ def build_default_role_badges() -> Dict[str, Dict[str, Any]]:
     return copy.deepcopy(DEFAULT_ROLE_BADGES)
 
 
+INVENTED_ADDRESSES = frozenset({
+    "aarav.mehta@horizon.edu", "kavita.sharma@horizon.edu", "vikram.rao@horizon.edu", "neha.joshi@horizon.edu",
+    "priya.nair@apexcoaching.in", "siddharth@apexcoaching.in", "meera.iyer@apexcoaching.in",
+})
+
+
 def build_default_governance_state(organizations: Dict[str, Dict[str, Any]]) -> Dict[str, Any]:
     """Create initial persistent governance state with privacy-by-default settings."""
     owner_email = os.getenv("MASTER_OWNER_EMAIL", "").strip().lower()
@@ -485,7 +491,7 @@ def build_default_governance_state(organizations: Dict[str, Dict[str, Any]]) -> 
             "org_id": "horizon-univ",
             "org_name": "Horizon University (East Academic Block)",
             "deployment_scope": "Cloud SaaS & BYOC Control Plane",
-            "email": "aarav.mehta@horizon.edu",
+            "email": "aarav.mehta@horizon.invalid",
             "phone": "+91-98250-11223",
             "residential_address": "14 Satellite Park, Ahmedabad, GJ",
             "share_email_with_owner": True,     # Voluntarily shared email
@@ -502,7 +508,7 @@ def build_default_governance_state(organizations: Dict[str, Dict[str, Any]]) -> 
             "org_id": "apex-coaching",
             "org_name": "Apex JEE/NEET Coaching Institute (Ahmedabad)",
             "deployment_scope": "On-Premise Edge Node (SG Highway)",
-            "email": "priya.nair@apexcoaching.in",
+            "email": "priya.nair@apexcoaching.invalid",
             "phone": "+91-98980-44556",
             "residential_address": "8B Bodakdev Enclave, Ahmedabad, GJ",
             "share_email_with_owner": False,    # Kept email private by default
@@ -513,34 +519,8 @@ def build_default_governance_state(organizations: Dict[str, Dict[str, Any]]) -> 
         },
     }
 
-    # Chosen Master Admins (exclusively appointed/managed/removed by Master Owner;
-    # cannot touch Master Owner or peer Master Admins, can manage Platform & On-Prem Admins below them)
-    master_admins: Dict[str, Dict[str, Any]] = {
-        "madm-01": {
-            "master_admin_id": "madm-01",
-            "provider_id": "sp-team-infra",
-            "display_name": "Rohan Kulkarni",
-            "email": "rohan.kulkarni@omnispace.io",
-            "title": "Chosen Master Admin — Deployment & Security Engineer",
-            "role": "MASTER_ADMIN",
-            "status": "ACTIVE",
-            "appointed_by": "MASTER_OWNER",
-            "appointed_at": now,
-            "updated_at": now,
-        },
-        "madm-02": {
-            "master_admin_id": "madm-02",
-            "provider_id": "sp-team-ops",
-            "display_name": "Ananya Deshmukh",
-            "email": "ananya.deshmukh@omnispace.io",
-            "title": "Chosen Master Admin — Institutional Onboarding Specialist",
-            "role": "MASTER_ADMIN",
-            "status": "ACTIVE",
-            "appointed_by": "MASTER_OWNER",
-            "appointed_at": now,
-            "updated_at": now,
-        },
-    }
+    # Master admins: none until the owner appoints one. Whoever is on this list can sign in as a master admin.
+    master_admins: Dict[str, Dict[str, Any]] = {}
 
     # Service Provider Team (Master Owner + chosen Master Admins organisations may optionally appoint)
     service_provider_team: Dict[str, Dict[str, Any]] = {
@@ -549,22 +529,6 @@ def build_default_governance_state(organizations: Dict[str, Dict[str, Any]]) -> 
             "display_name": "Jeel Patel (Master Owner)",
             "title": "Original Platform Owner & Principal Architect",
             "is_master_owner": True,
-            "status": "ACTIVE",
-            "added_at": now,
-        },
-        "sp-team-infra": {
-            "provider_id": "sp-team-infra",
-            "display_name": "Rohan Kulkarni",
-            "title": "Chosen Master Admin — Deployment & Security Engineer",
-            "is_master_owner": False,
-            "status": "ACTIVE",
-            "added_at": now,
-        },
-        "sp-team-ops": {
-            "provider_id": "sp-team-ops",
-            "display_name": "Ananya Deshmukh",
-            "title": "Chosen Master Admin — Institutional Onboarding Specialist",
-            "is_master_owner": False,
             "status": "ACTIVE",
             "added_at": now,
         },
@@ -592,7 +556,7 @@ def build_default_governance_state(organizations: Dict[str, Dict[str, Any]]) -> 
                 "member_id": "mem-hz-01",
                 "tenant_id": "horizon-univ",
                 "display_name": "Dr. Kavita Sharma",
-                "email": "kavita.sharma@horizon.edu",
+                "email": "kavita.sharma@horizon.invalid",
                 "role": "CENTRAL_ADMIN",
                 "department": "Registrar & Campus Administration",
                 "permissions": list(ORG_MEMBER_DEFAULT_PERMISSIONS["CENTRAL_ADMIN"]),
@@ -603,7 +567,7 @@ def build_default_governance_state(organizations: Dict[str, Dict[str, Any]]) -> 
                 "member_id": "mem-hz-02",
                 "tenant_id": "horizon-univ",
                 "display_name": "Prof. Vikram Rao",
-                "email": "vikram.rao@horizon.edu",
+                "email": "vikram.rao@horizon.invalid",
                 "role": "INSTRUCTOR",
                 "department": "Computer Science",
                 "permissions": list(ORG_MEMBER_DEFAULT_PERMISSIONS["INSTRUCTOR"]),
@@ -614,7 +578,7 @@ def build_default_governance_state(organizations: Dict[str, Dict[str, Any]]) -> 
                 "member_id": "mem-hz-03",
                 "tenant_id": "horizon-univ",
                 "display_name": "Neha Joshi",
-                "email": "neha.joshi@horizon.edu",
+                "email": "neha.joshi@horizon.invalid",
                 "role": "FACILITY_MANAGER",
                 "department": "East Block Operations",
                 "permissions": list(ORG_MEMBER_DEFAULT_PERMISSIONS["FACILITY_MANAGER"]),
@@ -627,7 +591,7 @@ def build_default_governance_state(organizations: Dict[str, Dict[str, Any]]) -> 
                 "member_id": "mem-ap-01",
                 "tenant_id": "apex-coaching",
                 "display_name": "Siddharth Patel",
-                "email": "siddharth@apexcoaching.in",
+                "email": "siddharth@apexcoaching.invalid",
                 "role": "CENTRAL_ADMIN",
                 "department": "Academic Director",
                 "permissions": list(ORG_MEMBER_DEFAULT_PERMISSIONS["CENTRAL_ADMIN"]),
@@ -638,7 +602,7 @@ def build_default_governance_state(organizations: Dict[str, Dict[str, Any]]) -> 
                 "member_id": "mem-ap-02",
                 "tenant_id": "apex-coaching",
                 "display_name": "Dr. Meera Iyer",
-                "email": "meera.iyer@apexcoaching.in",
+                "email": "meera.iyer@apexcoaching.invalid",
                 "role": "INSTRUCTOR",
                 "department": "NEET Biology Faculty",
                 "permissions": list(ORG_MEMBER_DEFAULT_PERMISSIONS["INSTRUCTOR"]),
@@ -705,7 +669,23 @@ class GovernanceEngine:
         self.store = store
         # Tells the platform dashboard whether an organisation has opened its data; set in backend.deps.
         self.access_status: Callable[[str, str], str] = lambda tenant_id, role: "CLOSED"
-        self._ensure_state()
+        self._forget_invented_people(self._ensure_state())
+
+    @staticmethod
+    def _forget_invented_people(gov: Dict[str, Any]) -> None:
+        """
+        Until December 2026 every installation began with invented master admins, and the demo institutions with
+        people at real-looking addresses. Whoever owns such an address could have signed in as them.
+        """
+        for admin_id, admin in list(gov["master_admins"].items()):
+            if admin.get("email") in ("rohan.kulkarni@omnispace.io", "ananya.deshmukh@omnispace.io") or admin_id in ("madm-01", "madm-02"):
+                del gov["master_admins"][admin_id]
+                gov["service_provider_team"].pop(admin.get("provider_id"), None)
+        for team_id in ("sp-team-infra", "sp-team-ops"):
+            gov["service_provider_team"].pop(team_id, None)
+        for person in (*gov["platform_admins"].values(), *(m for members in gov["org_members"].values() for m in members)):
+            if person.get("email") in INVENTED_ADDRESSES:
+                person["email"] = person["email"].rpartition(".")[0] + ".invalid"  # an ending nobody can ever own
 
     def _ensure_state(self) -> Dict[str, Any]:
         gov = getattr(self.store, "governance_state", None)

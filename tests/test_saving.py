@@ -98,11 +98,11 @@ def test_people_and_roles_are_kept_per_institution(store) -> None:
     after = copy.deepcopy(before)
     after["org_members"][HOME].append({"member_id": "m-new", "email": "new@horizon.edu"})
     after["org_workspaces"][OTHER]["max_org_admins"] = 9
-    after["master_admins"] = {}
+    after["master_admins"] = {"madm-1": {"email": "a@example.com"}}
     rows = differences({"governance_state": before}, {"governance_state": after}).rows
     assert [row[1] for row in rows[HOME]] == ["org_members/m-new"]
     assert [row[1] for row in rows[OTHER]] == ["org_workspaces"]
-    assert [row[1:] for row in rows[PLATFORM]] == [("master_admins", {})]
+    assert [row[1:] for row in rows[PLATFORM]] == [("master_admins", after["master_admins"])]
 
 
 def test_every_collection_of_the_store_is_saved(store) -> None:

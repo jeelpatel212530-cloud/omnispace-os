@@ -13,7 +13,9 @@ import backend.main as main_mod
 from backend.auth import REFRESH_COOKIE_NAME, SESSION_COOKIE_NAME, STATE_COOKIE_NAME, AuthError
 from backend.core import OmniSpaceStore, PermissionDeniedError
 from tests.test_access_control import HOME, OTHER, AccessControlCase
+from backend.governance import GovernanceEngine
 from tests.test_people import PEOPLE, PeopleCase
+from tests.test_saving import old_text
 
 ACCESS = f"/api/v1/platform-access/{OTHER}"
 MASTERS = "/api/v1/governance/master-admins"
@@ -372,3 +374,27 @@ class TestTheHelperItself(AccessControlCase):
         self.assertEqual(self.db.list_users(), [])
         self.assertFalse(self.db.get_role_switch_enabled("owner@example.com"))
         self.assertIs(AuthError, main_mod._auth_mod.AuthError)
+
+
+class TestNobodyInventedCanSignIn(RoundOneCase):
+    """Sample people must never be a way in for whoever owns their address in real life."""
+
+    def test_a_new_installation_has_no_master_admins_and_only_impossible_addresses(self) -> None:
+        store = OmniSpaceStore()
+        gov = GovernanceEngine(store)._ensure_state()
+        self.assertEqual((gov["master_admins"], list(gov["service_provider_team"])), ({}, ["sp-master-owner"]))
+        people = [*gov["platform_admins"].values(), *(m for members in gov["org_members"].values() for m in members)]
+        self.assertTrue(people)
+        self.assertEqual([p["email"] for p in people if not p["email"].endswith(".invalid")], [])
+
+    def test_they_are_taken_out_of_data_saved_by_older_versions(self) -> None:
+        old = OmniSpaceStore()
+        saved = json.loads(old_text())["governance_state"]
+        self.assertIn("rohan.kulkarni@omnispace.io", json.dumps(saved["master_admins"]))
+        saved["master_admins"]["madm-real"] = {**saved["master_admins"]["madm-01"], "email": "someone@example.com", "provider_id": "sp-real"}
+        saved["service_provider_team"]["sp-real"] = {"provider_id": "sp-real", "display_name": "Real person"}
+        old.governance_state = saved
+        gov = GovernanceEngine(old)
+        self.assertEqual([gov.master_admin_status(e) for e in ("rohan.kulkarni@omnispace.io", "ananya.deshmukh@omnispace.io", "someone@example.com")], [None, None, "ACTIVE"])
+        self.assertIsNone(gov.find_invitation("kavita.sharma@horizon.edu"))
+        self.assertEqual(sorted(old.governance_state["service_provider_team"]), ["sp-master-owner", "sp-real"])

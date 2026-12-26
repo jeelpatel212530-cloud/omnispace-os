@@ -701,7 +701,8 @@ def main() -> int:
                     except Exception:
                         failed += 1
                         where, what = traceback.format_exc().split("Error: ", 1)
-                        print(f"  [FAIL] {check.__name__}, line {re.findall(r'line (\d+), in', where)[-1]}: {what[:900]}", flush=True)
+                        number = re.findall(r'line (\d+), in', where)[-1]
+                        print(f"  [FAIL] {check.__name__}, line {number}: {what[:900]}", flush=True)
                     for context in browser.contexts:
                         context.close()
                 browser.close()

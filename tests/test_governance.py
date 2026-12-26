@@ -152,7 +152,7 @@ class TestMasterOwnerAndOrgGovernance(unittest.TestCase):
         self.assertEqual(res["self_view"]["residential_address"], "42 Private Residency, Ahmedabad")
         # Master Owner sees voluntarily shared email, NOT phone, and NEVER residential address
         owner_view = res["master_owner_view"]
-        self.assertEqual(owner_view["email"], "priya.nair@apexcoaching.in")
+        self.assertEqual(owner_view["email"], "priya.nair@apexcoaching.invalid")
         self.assertEqual(owner_view["phone"], "Private (Not Shared)")
         self.assertEqual(owner_view["residential_address"], "Private (Always Protected)")
 

@@ -144,7 +144,7 @@ class TestClosedByDefault(InstitutionCase):
         self.assertEqual(self.call("GET", path, self.owner, role="ON_PREM_ADMIN").status_code, 403)
         stranger = self.login("PLATFORM_ADMIN", HOME, "someone@example.com")
         self.assertEqual(self.call("GET", path, stranger).status_code, 403)
-        herself = self.login("ON_PREM_ADMIN", OTHER, "priya.nair@apexcoaching.in")
+        herself = self.login("ON_PREM_ADMIN", OTHER, "priya.nair@apexcoaching.invalid")
         self.assertEqual(self.call("GET", path, herself).status_code, 200)
 
 
