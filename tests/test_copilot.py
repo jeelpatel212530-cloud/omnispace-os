@@ -7,8 +7,8 @@ import unittest
 from unittest.mock import patch
 
 from backend.core import OmniSpaceStore
+from backend.assistant import AICopilotAgent
 from backend.engines import (
-    AICopilotAgent,
     AssetAndWorkOrderEngine,
     PredictiveRightSizingEngine,
     PriorityPreemptionScheduler,

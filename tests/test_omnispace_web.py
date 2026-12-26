@@ -11,8 +11,8 @@ from backend.core import (
     TenantIsolationError,
     ZeroPIIViolationError,
 )
+from backend.assistant import AICopilotAgent
 from backend.engines import (
-    AICopilotAgent,
     AdapterRegistry,
     AssetAndWorkOrderEngine,
     BMSExclusionViolationError,

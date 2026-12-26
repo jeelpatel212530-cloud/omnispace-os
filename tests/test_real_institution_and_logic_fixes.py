@@ -6,8 +6,8 @@ from pathlib import Path
 import unittest
 
 from backend.core import OmniSpaceStore
+from backend.assistant import AICopilotAgent
 from backend.engines import (
-    AICopilotAgent,
     AssetAndWorkOrderEngine,
     PredictiveRightSizingEngine,
     PriorityPreemptionScheduler,

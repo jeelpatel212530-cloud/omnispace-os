@@ -19,6 +19,8 @@ from backend.deps import (
     _handle_err,
     _require_role,
     _resolve_actor,
+    _session_email,
+    may_change,
 )
 
 router = APIRouter(dependencies=[Depends(require_mutation_auth)])
@@ -28,6 +30,7 @@ class CopilotChatReq(BaseModel):
     tenant_id: str
     role: str
     prompt: str
+    space_id_context: Optional[str] = None  # the room selected on the screen, for "this room"
 
 
 class VoiceConfigUpdateReq(BaseModel):
@@ -79,17 +82,10 @@ class VoiceSpeakReq(BaseModel):
 def copilot_chat(req: CopilotChatReq, request: Request) -> Dict[str, Any]:
     try:
         tenant_id, role = _resolve_actor(request, req.tenant_id, req.role)
-        refusal = voice_engine.typed_command_guard(req.prompt)
-        if refusal:
-            return {
-                "tenant_id": tenant_id,
-                "role": role,
-                "prompt": req.prompt,
-                "response": refusal,
-                "tool_traces": [{"tool": "typed_command_guard", "rbac_status": "ALLOWED"}],
-                "llm_provider": "built_in",
-            }
-        return copilot_agent.chat(tenant_id, role, req.prompt)
+        return copilot_agent.chat(
+            tenant_id, role, req.prompt, email=_session_email(request), space_id=req.space_id_context,
+            on_screen=lambda path: may_change(request, tenant_id, path),
+        )
     except Exception as exc:
         _handle_err(exc)
 
@@ -162,6 +158,7 @@ def execute_voice_command(
             space_id_context=req.space_id_context,
             alternatives=req.alternatives,
             allow_mutations=req.allow_mutations,
+            email=_session_email(request),
         )
     except Exception as exc:
         _handle_err(exc)

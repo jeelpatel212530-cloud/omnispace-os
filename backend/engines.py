@@ -7,9 +7,8 @@ Contains working, verifiable implementations of:
            PriorityPreemptionScheduler + Inter-Building Transit Matrix
 - Phase 3: QRPlaqueService, TelemetryStateMachine (Zero-PII), GhostRoomEngine
 - Phase 4: AssetRuntimeEngine (Predictive Alerts), WorkOrderEngine (EQUIPMENT_FAULT hook)
-- Phase 5: AICopilotAgent (Local NLU / Optional Free Gemini API / Ollama / CPU-Only),
-           SpaceHoardingBroker, PredictiveRightSizingEngine, SafeguardedBMSController,
-           EmergencyTriageService
+- Phase 5: SpaceHoardingBroker, PredictiveRightSizingEngine, SafeguardedBMSController,
+           EmergencyTriageService (the assistant is in backend/assistant.py)
 - Phase 6: LicenseAndMigrationEngine, PilotAuditReportEngine
 """
 
@@ -20,19 +19,16 @@ import csv
 import hashlib
 import hmac
 import io
-import json
 import math
-import os
 import re
 import threading
-import urllib.error
-import urllib.request
 import uuid
 from collections import defaultdict
 from datetime import date, datetime, time, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
 from backend.core import (
+    ConflictError,
     HARD_EXCLUDED_SPACE_TYPES,
     MAX_CAPACITY,
     OPEN_TICKET_STATES,
@@ -108,13 +104,6 @@ class RBACEnforcer:
         perms = ROLE_PERMISSIONS.get(role)
         if not perms or not perms.get(permission, False):
             raise PermissionDeniedError("You don't have permission to do this. Ask your organisation's admin.")
-
-    def check_copilot_tool(self, role: str, tool_name: str) -> None:
-        perms = ROLE_PERMISSIONS.get(role, {})
-        if tool_name not in perms.get("copilot_tools", []):
-            raise PermissionDeniedError(
-                f"RBAC blocked AI Co-Pilot tool '{tool_name}' for role '{role}'."
-            )
 
     def issue_guest_token(
         self, tenant_id: str, role: str, room_scope: List[str], ttl_minutes: int = 120, label: str = "Visiting Faculty"
@@ -651,29 +640,6 @@ class PriorityPreemptionScheduler:
             if sp["capacity"] >= min_capacity and building_id in (None, "", sp["building_id"])
         ]
 
-    def find_matching_spaces(
-        self,
-        tenant_id: str,
-        min_capacity: int,
-        require_projector: bool = False,
-        require_exam_grade: bool = False,
-        building_filter: Optional[str] = None,
-        only_available: bool = False,
-    ) -> List[Dict[str, Any]]:
-        candidates = []
-        for sp in self.store.get_enriched_spaces(tenant_id):
-            if self._unsuitable(sp, min_capacity, require_projector, require_exam_grade):
-                continue
-            if building_filter and building_filter.lower() not in sp["building_name"].lower():
-                continue
-            if only_available and (sp["live_state"] != "AVAILABLE" or sp["type"] in HARD_EXCLUDED_SPACE_TYPES):
-                continue
-            # Right-sizing fit score (closer to required capacity is better)
-            waste_ratio = (sp["capacity"] - min_capacity) / max(sp["capacity"], 1)
-            sp["fit_score"] = round(max(0.0, 100.0 - waste_ratio * 60.0), 1)
-            candidates.append(sp)
-        return sorted(candidates, key=lambda x: (-x["fit_score"], x["capacity"]))
-
     @staticmethod
     def _unsuitable(sp: Dict[str, Any], seats: int, projector: bool, exam: bool) -> Optional[str]:
         """Why this room cannot be used, in words, or None."""
@@ -703,8 +669,12 @@ class PriorityPreemptionScheduler:
         end_time: Optional[str] = None,
         title: Optional[str] = None,
         created_by: Optional[str] = None,
+        move_others: bool = True,
     ) -> Dict[str, Any]:
-        """Book the room asked for, or the smallest free one that fits. A taken room is refused, never swapped."""
+        """
+        Book the room asked for, or the smallest free one that fits. A taken room is refused, never swapped.
+        `move_others`: with a higher priority, who may do so moves the class that is there to another room.
+        """
         self.rbac.check(role, "schedule_events")
         title, course_code = (title or "").strip(), course_code.strip()
         if not (title or course_code):
@@ -714,7 +684,7 @@ class PriorityPreemptionScheduler:
         if not 0 <= priority_weight <= 100:
             raise ValueError("The priority must be between 0 and 100.")
         start, end = self.booking_window(tenant_id, start_time, end_time)
-        may_move = bool(ROLE_PERMISSIONS[role].get("preempt_events"))
+        may_move = move_others and bool(ROLE_PERMISSIONS[role].get("preempt_events"))
         needs = (min_capacity, require_projector, require_exam_grade)
 
         with self._booking:
@@ -1250,7 +1220,11 @@ class PredictiveRightSizingEngine:
 
 
 class SafeguardedBMSController:
-    """Recommend-first BACnet/IP & Modbus TCP controller with hard-coded exclusion and live occupancy/freshness guards."""
+    """
+    Energy control of empty rooms: looks first, switches only once staff allowed it, and never a protected,
+    occupied or unmeasured room. An order goes out as an event with the id of the room's device; the
+    building's own gateway carries it out. The app gets no answer from the device and says so.
+    """
 
     TELEMETRY_FRESHNESS_MAX_AGE_SECS = 900  # 15 minutes
 
@@ -1259,80 +1233,84 @@ class SafeguardedBMSController:
         self.rbac = rbac
 
     def _check_telemetry_freshness(self, live: Dict[str, Any]) -> Tuple[bool, str]:
-        ts_raw = live.get("last_telemetry_at")
-        if not ts_raw:
-            return False, "missing telemetry freshness timestamp"
+        """Whether the last reading is recent enough to act on, and how old it is, in words."""
+        if not live.get("last_telemetry_at"):
+            return False, "nothing has been measured there yet"
         try:
-            ts = datetime.fromisoformat(str(ts_raw))
-            if ts.tzinfo is None:
-                ts = ts.replace(tzinfo=timezone.utc)
+            age_secs = (utc_now() - parse_iso(live["last_telemetry_at"])).total_seconds()
         except ValueError:
-            return False, "unparseable telemetry timestamp"
-        age_secs = (utc_now() - ts).total_seconds()
-        if age_secs > self.TELEMETRY_FRESHNESS_MAX_AGE_SECS:
-            return False, f"telemetry stale ({int(age_secs // 60)}m old; max {self.TELEMETRY_FRESHNESS_MAX_AGE_SECS // 60}m)"
-        return True, f"fresh ({max(0, int(age_secs))}s old)"
+            return False, "the time of its last reading cannot be read"
+        mins = max(0, int(age_secs // 60))
+        age = f"{mins} minutes" if mins < 120 else f"{mins // 60} hours" if mins < 2880 else f"{mins // 1440} days"
+        return age_secs <= self.TELEMETRY_FRESHNESS_MAX_AGE_SECS, f"its last reading is {age} old"
+
+    @staticmethod
+    def is_protected(space: Dict[str, Any]) -> bool:
+        return bool(space.get("bms_exclusion_zone")) or space["type"] in HARD_EXCLUDED_SPACE_TYPES
 
     def evaluate_savings(self, tenant_id: str) -> Dict[str, Any]:
+        """Which rooms with a connected device could be set back now, and why the others not. No guess at what it would save."""
         org = self.store._assert_tenant(tenant_id)
-        recommendations = []
-        total_kwh_hr = 0.0
+        automatic = org.get("bms_mode", "RECOMMEND_ONLY") != "RECOMMEND_ONLY"
+        rooms = []
         for sp in self.store.get_enriched_spaces(tenant_id):
             if not sp.get("bms_relay_id"):
                 continue
-            excluded = bool(sp.get("bms_exclusion_zone")) or sp["type"] in HARD_EXCLUDED_SPACE_TYPES
-            if excluded:
-                recommendations.append({
-                    "space_id": sp["space_id"],
-                    "room_code": sp["code"],
-                    "relay_id": sp["bms_relay_id"],
-                    "status": "HARD_EXCLUDED_SAFEGUARD",
-                    "projected_kwh_per_hr": 0.0,
-                    "note": f"Protected {sp['type']} — automated throttling permanently blocked.",
-                })
+            is_fresh, freshness = self._check_telemetry_freshness(self.store.space_live_state.get(sp["space_id"], {}))
+            if self.is_protected(sp):
+                status, note = "HARD_EXCLUDED_SAFEGUARD", f"Protected {sp['type'].replace('_', ' ')}: never switched by the app."
+            elif sp["live_state"] == "MAINTENANCE_ACTIVE" or sp["is_occupied"] or sp["anon_device_count"] > 0:
                 continue
-            if sp.get("status", "ACTIVE") != "ACTIVE" or sp.get("live_state") == "MAINTENANCE_ACTIVE":
-                continue
-            live = self.store.space_live_state.get(sp["space_id"], {})
-            if sp["is_occupied"] or int(sp.get("anon_device_count", 0)) > 0:
-                continue
-            is_fresh, freshness_note = self._check_telemetry_freshness(live)
-            if not is_fresh:
-                recommendations.append({
-                    "space_id": sp["space_id"],
-                    "room_code": sp["code"],
-                    "relay_id": sp["bms_relay_id"],
-                    "status": "TELEMETRY_STALE_HOLD",
-                    "projected_kwh_per_hr": 0.0,
-                    "note": f"Throttling held: {freshness_note}.",
-                })
-                continue
-            kwh = round(2.4 + (sp["capacity"] / 50.0) * 1.1, 2)
-            total_kwh_hr += kwh
-            bms_mode = org.get("bms_mode", "RECOMMEND_ONLY")
-            recommendations.append({
-                "space_id": sp["space_id"],
-                "room_code": sp["code"],
-                "relay_id": sp["bms_relay_id"],
-                "status": "RECOMMEND_THROTTLE" if bms_mode == "RECOMMEND_ONLY" else "ELIGIBLE_AUTO_THROTTLE",
-                "projected_kwh_per_hr": kwh,
-                "note": f"Room empty ({sp['live_state']}, telemetry {freshness_note}); HVAC/lighting setback saves ~{kwh} kWh/hr.",
-            })
-        return {
-            "bms_mode": org.get("bms_mode", "RECOMMEND_ONLY"),
-            "total_projected_kwh_per_hr": round(total_kwh_hr, 2),
-            "projected_inr_savings_per_day": round(total_kwh_hr * 6 * 8.5, 0),
-            "rooms": recommendations,
-        }
+            elif not is_fresh:
+                status, note = "TELEMETRY_STALE_HOLD", f"Left alone: {freshness}."
+            else:
+                status = "ELIGIBLE_AUTO_THROTTLE" if automatic else "RECOMMEND_THROTTLE"
+                note = f"Empty: {freshness}."
+            rooms.append({"space_id": sp["space_id"], "room_code": sp["code"], "relay_id": sp["bms_relay_id"], "status": status, "note": note})
+        ready = [r["room_code"] for r in rooms if r["status"] in ("RECOMMEND_THROTTLE", "ELIGIBLE_AUTO_THROTTLE")]
+        held = sum(r["status"] == "TELEMETRY_STALE_HOLD" for r in rooms)
+        connected = sum(bool(s.get("bms_relay_id")) for s in self.store.spaces.values() if s["tenant_id"] == tenant_id)
+        if not connected:
+            summary = "No room has a connected device yet, so nothing can be switched or measured. Enter the device id of a room first."
+        else:
+            more = f" and {len(ready) - 5} more" if len(ready) > 5 else ""
+            summary = (
+                f"{len(ready)} of {connected} rooms with a device are empty and could be set back now{': ' + ', '.join(ready[:5]) + more if ready else ''}. "
+                f"{held} without a recent reading are left alone. Protected and occupied rooms are never switched. "
+                f"Automatic control is {'on' if automatic else 'off'}."
+            )
+        return {"bms_mode": org.get("bms_mode", "RECOMMEND_ONLY"), "summary": summary, "connected_rooms": connected, "rooms": rooms}
 
     def unlock_automation(self, tenant_id: str, role: str, pilot_ref: str) -> Dict[str, Any]:
         self.rbac.check(role, "manage_bms")
-        org = self.store._assert_tenant(tenant_id)
-        org["bms_mode"] = "AUTOMATED_THROTTLE"
-        org["bms_validated_by"] = role
-        org["bms_pilot_ref"] = pilot_ref
-        self.store.emit_event(tenant_id, "BMS_AUTOMATION_UNLOCKED", {"pilot_ref": pilot_ref})
-        return {"bms_mode": org["bms_mode"], "pilot_ref": pilot_ref}
+        pilot_ref = pilot_ref.strip()
+        if not pilot_ref:
+            raise ValueError("Say who checked the rooms, and when, before automatic control is switched on.")
+        return self._set_mode(tenant_id, "AUTOMATED_THROTTLE", role, pilot_ref)
+
+    def lock_automation(self, tenant_id: str, role: str) -> Dict[str, Any]:
+        """Back to looking only."""
+        self.rbac.check(role, "manage_bms")
+        return self._set_mode(tenant_id, "RECOMMEND_ONLY", None, None)
+
+    def _set_mode(self, tenant_id: str, mode: str, validated_by: Optional[str], pilot_ref: Optional[str]) -> Dict[str, Any]:
+        self.store._assert_tenant(tenant_id).update(bms_mode=mode, bms_validated_by=validated_by, bms_pilot_ref=pilot_ref)
+        self.store.emit_event(tenant_id, "BMS_AUTOMATION_UNLOCKED" if pilot_ref else "BMS_AUTOMATION_LOCKED", {"pilot_ref": pilot_ref})
+        return {"bms_mode": mode, "pilot_ref": pilot_ref}
+
+    def set_device(self, tenant_id: str, role: str, space_id: str, device_id: str) -> Dict[str, Any]:
+        """The id of the device that switches this room, as the building's gateway knows it. Empty: it has none."""
+        self.rbac.check(role, "manage_bms")
+        sp = self.store.get_by_tenant(self.store.spaces, tenant_id, space_id)
+        device_id = device_id.strip()
+        if len(device_id) > 200 or re.search(r"[\s<>\"']", device_id):
+            raise ValueError("A device id has at most 200 characters and no spaces, for example bacnet://10.0.0.5/analogOutput:12.")
+        for other in self.store.spaces.values():
+            if device_id and other["tenant_id"] == tenant_id and other["space_id"] != space_id and other.get("bms_relay_id") == device_id:
+                raise ConflictError(f"This device already belongs to {other['code']}.")
+        sp["bms_relay_id"] = device_id or None
+        self.store.emit_event(tenant_id, "BMS_DEVICE_SET", {"space_id": space_id, "room": sp["code"]})
+        return {"space_id": space_id, "room_code": sp["code"], "device_id": sp["bms_relay_id"]}
 
     def throttle_space(self, tenant_id: str, role: str, space_id: str) -> Dict[str, Any]:
         self.rbac.check(role, "manage_bms")
@@ -1340,37 +1318,30 @@ class SafeguardedBMSController:
         sp = self.store.get_by_tenant(self.store.spaces, tenant_id, space_id)
         live = self.store.space_live_state.get(space_id, {})
 
-        # 1. Hard-coded safety exclusion FIRST (even before mode check)
-        if sp.get("bms_exclusion_zone") or sp["type"] in HARD_EXCLUDED_SPACE_TYPES:
-            raise BMSExclusionViolationError(
-                f"423 Locked: Hard-coded BMS exclusion safeguard blocked throttling on {sp['code']} ({sp['type']})."
-            )
-        # 2. Recommend-Only pilot validation gate
+        # 1. A protected room, whatever else is true
+        if self.is_protected(sp):
+            raise BMSExclusionViolationError(f"{sp['code']} is a protected {sp['type'].replace('_', ' ')}: its equipment is never switched by the app.")
+        # 2. Nothing to switch
+        if not sp.get("bms_relay_id"):
+            raise ConflictError(f"{sp['code']} has no connected device, so nothing was switched.")
+        # 3. Staff have to allow it first
         if org["bms_mode"] != "AUTOMATED_THROTTLE":
-            raise BMSValidationRequiredError(
-                "412 Precondition Failed: BMS is in RECOMMEND_ONLY mode. Complete pilot validation before automated throttling."
-            )
-        # 3. Live occupancy guard — NEVER throttle an occupied room
-        anon_count = int(live.get("anon_device_count", 0))
-        if live.get("is_occupied") or anon_count > 0:
-            raise BMSOccupancyGuardError(
-                f"409 Conflict: BMS throttle blocked — {sp['code']} is currently occupied "
-                f"(is_occupied={bool(live.get('is_occupied'))}, anon_device_count={anon_count})."
-            )
-        # 4. Telemetry freshness guard — block if occupancy signal freshness is uncertain
-        is_fresh, freshness_note = self._check_telemetry_freshness(live)
+            raise BMSValidationRequiredError("Automatic control is off. Check the rooms first, then switch it on.")
+        # 4. Never an occupied room
+        if live.get("is_occupied") or int(live.get("anon_device_count", 0)) > 0:
+            raise BMSOccupancyGuardError(f"{sp['code']} is in use, so its equipment stays on.")
+        # 5. Never on an old reading
+        is_fresh, freshness = self._check_telemetry_freshness(live)
         if not is_fresh:
-            raise BMSOccupancyGuardError(
-                f"409 Conflict: BMS throttle blocked — telemetry freshness for {sp['code']} is uncertain ({freshness_note})."
-            )
+            raise BMSOccupancyGuardError(f"It is not certain that {sp['code']} is empty: {freshness}. Its equipment stays on.")
 
         self.store.emit_event(tenant_id, "BMS_THROTTLE_EXECUTED", {"space_id": space_id, "room": sp["code"], "relay": sp["bms_relay_id"]})
         return {
             "status": "THROTTLED",
             "room_code": sp["code"],
             "relay_id": sp["bms_relay_id"],
-            "telemetry_freshness": freshness_note,
-            "action": "HVAC set to eco-standby (26°C) & non-essential lighting dimmed to 10%.",
+            "telemetry_freshness": freshness,
+            "message": f"Order given to the device of {sp['code']}: cooling back to 26 degrees and lights to 10 percent. The app cannot see whether the device did it.",
         }
 
 
@@ -1404,363 +1375,6 @@ class EmergencyTriageService:
             "zero_pii": True,
             "rooms": signals,
         }
-
-
-class AICopilotAgent:
-    """
-    RBAC-enforced Conversational AI Operations Co-Pilot.
-    Supports:
-    - LOCAL_BUILT_IN (Zero API key, deterministic tool-calling engine for free testing)
-    - GEMINI_FREE_API (Optional free-tier Gemini API via GEMINI_API_KEY env var)
-    - OLLAMA_LOCAL (Tier 3 local quantized 3B-7B model via OLLAMA_URL)
-    - COPILOT_DISABLED (Tier 3 CPU-only mode)
-    """
-
-    def __init__(
-        self,
-        store: OmniSpaceStore,
-        rbac: RBACEnforcer,
-        scheduler: PriorityPreemptionScheduler,
-        telemetry: TelemetryAndGhostRoomEngine,
-        assets_wo: AssetAndWorkOrderEngine,
-        hoarding: SpaceHoardingBroker,
-        right_sizing: PredictiveRightSizingEngine,
-        bms: SafeguardedBMSController,
-    ) -> None:
-        self.store = store
-        self.rbac = rbac
-        self.scheduler = scheduler
-        self.telemetry = telemetry
-        self.assets_wo = assets_wo
-        self.hoarding = hoarding
-        self.right_sizing = right_sizing
-        self.bms = bms
-
-    def chat(self, tenant_id: str, role: str, prompt: str) -> Dict[str, Any]:
-        org = self.store._assert_tenant(tenant_id)
-        mode = org.get("ai_copilot_mode", "LOCAL_BUILT_IN")
-        if mode == "COPILOT_DISABLED":
-            raise CopilotDisabledError(
-                "Conversational AI Co-Pilot is disabled in Tier 3 CPU-Only mode. Core platform and CPU statistical analytics remain active."
-            )
-
-        q = prompt.strip()
-        ql = q.lower()
-        tool_traces: List[Dict[str, Any]] = []
-        answer_parts: List[str] = []
-
-        # 1. Space-Hoarding Broker (evaluated BEFORE room release so 'release idle labs' never triggers EQUIPMENT_FAULT)
-        if any(w in ql for w in ("hoard", "idle", "overflow", "underutilized")):
-            self.rbac.check_copilot_tool(role, "run_space_hoarding_broker")
-            res = self.hoarding.analyze_and_release(tenant_id)
-            tool_traces.append({"tool": "run_space_hoarding_broker", "rbac_status": "ALLOWED", "blocks_found": res["blocks_released_to_overflow_pool"]})
-            answer_parts.append(f"Space-Hoarding Broker analyzed zero-PII occupancy logs and released {res['blocks_released_to_overflow_pool']} chronically idle departmental window(s) into the shared overflow pool.")
-
-        # 2. Predictive Right-Sizing
-        elif any(w in ql for w in ("right-siz", "right siz", "predict", "timetable", "optimize")):
-            self.rbac.check_copilot_tool(role, "run_predictive_right_sizing")
-            res = self.right_sizing.generate_recommendations(tenant_id)
-            tool_traces.append({"tool": "run_predictive_right_sizing", "rbac_status": "ALLOWED", "count": len(res["recommendations"])})
-            recs_txt = " | ".join(r["suggested_action"] for r in res["recommendations"])
-            answer_parts.append(f"Predictive Right-Sizing found {len(res['recommendations'])} permanent optimization(s): {recs_txt}")
-
-        # 3. BMS / Energy Savings
-        elif re.search(r"\b(?:bms|hvac|energy|kwh|power)\b", ql):
-            self.rbac.check_copilot_tool(role, "evaluate_bms_savings")
-            res = self.bms.evaluate_savings(tenant_id)
-            tool_traces.append({"tool": "evaluate_bms_savings", "rbac_status": "ALLOWED", "mode": res["bms_mode"]})
-            answer_parts.append(f"BMS ({res['bms_mode']}) projects {res['total_projected_kwh_per_hr']} kWh/hr (~₹{int(res['projected_inr_savings_per_day'])}/day) in savings across empty non-excluded rooms, while keeping wet labs & server rooms hard-protected.")
-
-        # 4. Multi-step seminar/room search + optional A/V prep work order
-        elif any(w in ql for w in ("find", "available", "seminar", "hall", "room")) and not re.search(r"\b(?:release|broken|fault|damaged)\b", ql):
-            self.rbac.check_copilot_tool(role, "find_available_spaces")
-            cap_match = re.search(r"(\d+)\s*(?:attendees|people|seats|students)", ql)
-            min_cap = int(cap_match.group(1)) if cap_match else 0
-            # Resolve building filter dynamically from the active institution's own buildings
-            bldg_filter = None
-            for b in self.store.buildings.values():
-                if b.get("tenant_id") != tenant_id:
-                    continue
-                bname = str(b.get("name", "")).strip()
-                if not bname:
-                    continue
-                bl = bname.lower()
-                if bl in ql:
-                    bldg_filter = bname
-                    break
-                tokens = [t for t in re.findall(r"[a-z0-9]+", bl) if len(t) >= 4 and t not in {"block", "building", "campus", "academic", "wing", "main", "center", "centre"}]
-                if any(re.search(rf"\b{re.escape(tok)}\b", ql) for tok in tokens):
-                    bldg_filter = bname
-                    break
-            matches = self.scheduler.find_matching_spaces(
-                tenant_id, min_capacity=min_cap, building_filter=bldg_filter, only_available=True
-            )
-            tool_traces.append({
-                "tool": "find_available_spaces",
-                "args": {"min_capacity": min_cap, "building_filter": bldg_filter, "only_available": True},
-                "rbac_status": "ALLOWED",
-                "result_count": len(matches),
-            })
-            if matches:
-                top_codes = ", ".join(f"{m['code']} ({m['capacity']} seats)" for m in matches[:3])
-                answer_parts.append(f"Found {len(matches)} available space(s) matching >= {min_cap} seats: {top_codes}.")
-            else:
-                answer_parts.append(f"No currently available spaces match >= {min_cap} seats in that block.")
-
-            # Chained A/V prep or work order assignment
-            if any(w in ql for w in ("assign", "prep", "tech team", "work order")):
-                try:
-                    self.rbac.check_copilot_tool(role, "create_work_order")
-                    explicit_spaces: List[Dict[str, Any]] = []
-                    seen_explicit_ids = set()
-                    for sp in self.store.spaces.values():
-                        if sp["tenant_id"] != tenant_id:
-                            continue
-                        code = sp["code"].lower()
-                        matched = any(
-                            re.search(rf"\b{re.escape(variant)}\b", ql)
-                            for variant in (code, code.replace("-", " "), code.replace("-", ""))
-                        ) or bool(re.search(rf"\b{re.escape(sp['name'].lower())}\b", ql))
-                        if matched and sp["space_id"] not in seen_explicit_ids:
-                            seen_explicit_ids.add(sp["space_id"])
-                            explicit_spaces.append(sp)
-                    wo_space_id = (
-                        explicit_spaces[0]["space_id"]
-                        if len(explicit_spaces) == 1
-                        else (matches[0]["space_id"] if matches else None)
-                    )
-                    if wo_space_id:
-                        wo = self.assets_wo.create_work_order(
-                            tenant_id, role, wo_space_id, f"A/V & seminar prep requested via AI Co-Pilot: {q}", source="AI_COPILOT"
-                        )
-                        tool_traces.append({
-                            "tool": "create_work_order",
-                            "args": {"space_id": wo_space_id, "assigned_role": wo["assigned_role"]},
-                            "rbac_status": "ALLOWED",
-                            "ticket_id": wo["ticket_id"],
-                        })
-                        answer_parts.append(f"Created ticket {wo['ticket_id']} in {wo['space_code']} routed to {wo['assigned_role']}.")
-                except PermissionDeniedError as exc:
-                    tool_traces.append({"tool": "create_work_order", "rbac_status": "DENIED", "reason": str(exc)})
-                    answer_parts.append(f"Blocked A/V work-order assignment: {exc}")
-
-        # 5. Early release / broken equipment (guards questions, negations, and non-room prompts)
-        elif re.search(r"\b(?:release|broken|fault|ac|projector|damaged)\b", ql):
-            is_question = q.endswith("?") or bool(re.match(r"^(?:is|are|can|could|would|should|do|does|did|what|how|why|status)\b", ql))
-            is_negated = bool(re.search(r"\b(?:do not|don't|dont|never|stop|avoid|cancel)\b", ql))
-            is_non_room_release = bool(re.search(r"\b(?:exam results|results|grades|marks|press release|software release|new release)\b", ql))
-            if is_question or is_negated or is_non_room_release:
-                tool_traces.append({"tool": "command_safety_guard", "rbac_status": "ALLOWED"})
-                answer_parts.append("No room state was changed. Use a direct command with a room code when you want to release a room or log a fault.")
-            else:
-                self.rbac.check_copilot_tool(role, "early_release_room")
-                target_sp = None
-                for s in self.store.spaces.values():
-                    if s["tenant_id"] != tenant_id:
-                        continue
-                    code = s["code"].lower()
-                    if any(re.search(rf"\b{re.escape(v)}\b", ql) for v in (code, code.replace("-", " "), code.replace("-", ""))): 
-                        target_sp = s
-                        break
-                if target_sp is None:
-                    sample_code = next((s["code"] for s in self.store.spaces.values() if s["tenant_id"] == tenant_id), "A101")
-                    tool_traces.append({"tool": "ask_which_room", "rbac_status": "ALLOWED"})
-                    answer_parts.append(f"Which room? Please include its code, for example 'release {sample_code}'.")
-                else:
-                    is_fault = bool(re.search(r"\b(?:broken|fault|ac|projector|damaged)\b", ql))
-                    reason = "EQUIPMENT_FAULT" if is_fault else "FINISHED_EARLY"
-                    rel = self.telemetry.qr_action(tenant_id, role, target_sp["space_id"], "EARLY_RELEASE", reason_code=reason)
-                    tool_traces.append({"tool": "early_release_room", "args": {"room": target_sp["code"], "reason": reason}, "rbac_status": "ALLOWED"})
-                    answer_parts.append(f"Released {target_sp['code']} with reason {reason}.")
-                    if is_fault:
-                        wo = self.assets_wo.create_work_order(
-                            tenant_id, role, target_sp["space_id"], f"Auto-routed fault from Co-Pilot: {q}", source="EQUIPMENT_FAULT_HOOK"
-                        )
-                        tool_traces.append({"tool": "create_work_order", "args": {"room": target_sp["code"], "source": "EQUIPMENT_FAULT_HOOK"}, "rbac_status": "ALLOWED", "ticket_id": wo["ticket_id"]})
-                        answer_parts.append(f"Auto-created Red maintenance ticket {wo['ticket_id']} assigned to {wo['assigned_role']}.")
-
-        else:
-            # Open-ended conversational query: use live Gemini Free API if configured
-            gemini_key = os.getenv("GEMINI_API_KEY", "").strip()
-            if mode == "GEMINI_FREE_API" and gemini_key:
-                reply, used_model, err = self._call_gemini_free(gemini_key, tenant_id, role, q)
-                if reply:
-                    answer_parts.append(reply)
-                    tool_traces.append({
-                        "tool": "gemini_free_api",
-                        "args": {"model": used_model, "zero_pii": True},
-                        "rbac_status": "ALLOWED",
-                    })
-                else:
-                    answer_parts.append(
-                        f"Gemini API temporarily unavailable ({err}); local RBAC tool engine remains active."
-                    )
-                    tool_traces.append({
-                        "tool": "gemini_free_api",
-                        "args": {"model": used_model, "fallback": "local_built_in"},
-                        "rbac_status": "FALLBACK",
-                    })
-            elif mode == "GEMINI_FREE_API" and not gemini_key:
-                answer_parts.append(
-                    "GEMINI_API_KEY is not configured in the environment yet. Add it in Render (or .env) to enable live Gemini responses, "
-                    "or use built-in RBAC commands like 'Find available rooms for 50 attendees' or 'Evaluate BMS energy savings'."
-                )
-            else:
-                sample_code = next((s["code"] for s in self.store.spaces.values() if s["tenant_id"] == tenant_id), "A101")
-                answer_parts.append(
-                    "I can execute RBAC-scoped campus operations for you. Try asking: "
-                    "'Find available rooms for 50 attendees', "
-                    f"'Run space hoarding analysis', 'Evaluate BMS energy savings', or 'Report broken AC in {sample_code}'."
-                )
-
-        base_response = " ".join(answer_parts)
-        llm_provider = "local_built_in"
-        llm_model = "deterministic_rbac_v1"
-
-        # If Gemini Free API is active and a deterministic RBAC tool already ran, let Gemini synthesize a natural summary
-        gemini_key = os.getenv("GEMINI_API_KEY", "").strip()
-        if mode == "GEMINI_FREE_API" and gemini_key:
-            already_called_gemini = any(t.get("tool") == "gemini_free_api" for t in tool_traces)
-            if already_called_gemini:
-                gem_trace = next(t for t in tool_traces if t.get("tool") == "gemini_free_api")
-                if gem_trace.get("rbac_status") == "ALLOWED":
-                    llm_provider = "gemini"
-                    llm_model = gem_trace.get("args", {}).get("model", self.gemini_status()["model"])
-            elif tool_traces:
-                reply, used_model, _err = self._call_gemini_free(
-                    gemini_key, tenant_id, role, q, tool_summary=base_response
-                )
-                if reply:
-                    base_response = reply
-                    llm_provider = "gemini"
-                    llm_model = used_model
-                    tool_traces.append({
-                        "tool": "gemini_synthesis",
-                        "args": {"model": used_model, "zero_pii": True},
-                        "rbac_status": "ALLOWED",
-                    })
-
-        record = {
-            "timestamp": iso_now(),
-            "tenant_id": tenant_id,
-            "role": role,
-            "ai_copilot_mode": mode,
-            "llm_provider": llm_provider,
-            "llm_model": llm_model,
-            "prompt": q,
-            "tool_traces": tool_traces,
-            "response": base_response,
-        }
-        self.store.copilot_audit.insert(0, record)
-        self.store.copilot_audit = self.store.copilot_audit[:40]
-        return record
-
-    def gemini_status(self) -> Dict[str, Any]:
-        primary_model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip() or "gemini-3.5-flash-lite"
-        fallback_model = "gemini-3.1-flash-lite" if primary_model != "gemini-3.1-flash-lite" else "gemini-3.6-flash"
-        return {
-            "configured": bool(os.getenv("GEMINI_API_KEY", "").strip()),
-            "model": primary_model,
-            "fallback_model": fallback_model,
-            "zero_pii_enforced": True,
-        }
-
-    def _build_zero_pii_context(self, tenant_id: str, role: str) -> str:
-        org = self.store._assert_tenant(tenant_id)
-        spaces = self.store.get_enriched_spaces(tenant_id)
-        counts = defaultdict(int)
-        space_lines = []
-        for s in spaces:
-            counts[s["live_state"]] += 1
-            excl = ",BMS_EXCLUDED" if s.get("bms_exclusion_zone") else ""
-            wo_tag = f",open_WO:{s['open_work_orders']}" if s.get("open_work_orders") else ""
-            space_lines.append(
-                f"{s['code']}({s['type']},{s['live_state']},cap:{s['capacity']},anon_dev:{s['anon_device_count']}{excl}{wo_tag})"
-            )
-        open_wos = sum(
-            1 for w in self.store.work_orders.values()
-            if w["tenant_id"] == tenant_id and w.get("status") == "OPEN"
-        )
-        active_scheds = sum(
-            1 for ev in self.store.schedules.values()
-            if ev["tenant_id"] == tenant_id and ev.get("status") == "ACTIVE"
-        )
-        alerts_cnt = sum(1 for a in self.store.predictive_alerts if a["tenant_id"] == tenant_id)
-        return (
-            f"Org={org['name']} ({tenant_id}) | Role={role} | BMS={org.get('bms_mode', 'RECOMMEND_ONLY')} | "
-            f"Summary: total={len(spaces)}, available={counts['AVAILABLE']}, occupied={counts['OCCUPIED']}, "
-            f"ghost={counts['GHOST_CANDIDATE']}, maintenance={counts['MAINTENANCE_ACTIVE']}, "
-            f"active_schedules={active_scheds}, open_work_orders={open_wos}, predictive_alerts={alerts_cnt}. "
-            f"Spaces: {'; '.join(space_lines)}"
-        )
-
-    def _call_gemini_free(
-        self,
-        api_key: str,
-        tenant_id: str,
-        role: str,
-        prompt: str,
-        tool_summary: Optional[str] = None,
-    ) -> Tuple[Optional[str], str, Optional[str]]:
-        status = self.gemini_status()
-        models_to_try = list(dict.fromkeys([
-            status["model"],
-            status["fallback_model"],
-            "gemini-3.6-flash",
-            "gemini-3.8-flash",
-        ]))
-        ctx = self._build_zero_pii_context(tenant_id, role)
-        system_text = (
-            "You are OmniSpace AI Operations Co-Pilot for an institutional campus. "
-            "Follow strict Zero-PII privacy (never ask for or invent personal names, emails, or IDs). "
-            "Be concise (2-4 sentences), cite exact room codes, capacities, and counts from the live snapshot, "
-            "and preserve any ticket IDs or RBAC blocks from executed tools."
-        )
-        user_text = f"Live zero-PII campus snapshot:\n{ctx}\n\nUser request: {prompt}"
-        if tool_summary:
-            user_text += (
-                f"\n\nExecuted RBAC tool output (preserve all ticket IDs, room codes, and any RBAC denial exactly):\n"
-                f"{tool_summary}"
-            )
-
-        payload = json.dumps({
-            "systemInstruction": {"parts": [{"text": system_text}]},
-            "contents": [{"parts": [{"text": user_text}]}],
-            "generationConfig": {
-                "thinkingConfig": {"thinkingLevel": "LOW"},
-                "maxOutputTokens": 4096,
-            },
-        }).encode()
-
-        errors: List[str] = []
-        for model in models_to_try:
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
-            req = urllib.request.Request(
-                url,
-                data=payload,
-                headers={
-                    "Content-Type": "application/json",
-                    "x-goog-api-key": api_key,
-                },
-                method="POST",
-            )
-            try:
-                with urllib.request.urlopen(req, timeout=25) as resp:
-                    data = json.loads(resp.read().decode())
-                    parts = data.get("candidates", [{}])[0].get("content", {}).get("parts", [])
-                    text = "".join(
-                        p.get("text", "") for p in parts if isinstance(p, dict) and not p.get("thought")
-                    ).strip()
-                    if text:
-                        return text, model, None
-                    errors.append(f"empty response from {model}")
-            except urllib.error.HTTPError as exc:
-                errors.append(f"HTTP {exc.code} on {model}")
-                continue
-            except Exception as exc:
-                errors.append(f"{type(exc).__name__} on {model}")
-                continue
-        return None, models_to_try[0], "; ".join(errors) or "unknown error"
 
 
 # ==============================================================================
