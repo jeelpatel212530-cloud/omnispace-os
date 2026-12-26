@@ -25,7 +25,7 @@ import threading
 import uuid
 from collections import Counter, defaultdict
 from datetime import date, datetime, time, timedelta, timezone
-from typing import Any, Container, Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Container, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from backend.core import (
     HARD_EXCLUDED_SPACE_TYPES,
@@ -50,7 +50,7 @@ from backend.core import (
     utc_now,
     validate_zero_pii,
 )
-from backend.source_reader import read_the_times
+from backend.source_reader import plain_code, read_the_times
 
 STATUTORY_EMERGENCY_DISCLAIMER = (
     "MANDATORY STATUTORY DISCLAIMER: The OmniSpace Supplementary Emergency Triage View "
@@ -398,6 +398,22 @@ class GridBuilderNormalizer:
 NO_GROUPS = ("CSV-IMPORT", "ICS-SYNC", "COHORT-GENERAL", "")  # what stands there when nobody said who sits in a class
 
 
+def rooms_by_code(rooms: Iterable[Dict[str, Any]]) -> Callable[[str], Optional[Dict[str, Any]]]:
+    """Finds a room by its code, also when it is written in another way, as A-101 for A101. Not when that could be two rooms."""
+    exact: Dict[str, Dict[str, Any]] = {}
+    loose: Dict[str, List[Dict[str, Any]]] = defaultdict(list)
+    for room in rooms:
+        exact[room["code"].upper()] = room
+        loose[plain_code(room["code"])].append(room)
+
+    def find(code: str) -> Optional[Dict[str, Any]]:
+        code = code.strip().upper()
+        similar = loose.get(plain_code(code), []) if plain_code(code) else []
+        return exact.get(code) or (similar[0] if len(similar) == 1 else None)
+
+    return find
+
+
 def _plain(group: str) -> str:
     return re.sub(r"[^a-z0-9]+", "", group.lower())
 
@@ -466,7 +482,8 @@ class SanitizedETLWorker:
         term = self._term(first_day, last_day)
         if apply and not term:
             raise ValueError("Give the first and the last day of the timetable.")
-        rooms = {s["code"].upper(): s for s in self.store.spaces.values() if s["tenant_id"] == tenant_id}
+        room_called = rooms_by_code(s for s in self.store.spaces.values() if s["tenant_id"] == tenant_id)
+        said_already = set()
 
         lines: List[Dict[str, Any]] = []
         flagged: List[Dict[str, Any]] = []
@@ -494,7 +511,10 @@ class SanitizedETLWorker:
             if not any(line.values()):
                 continue
             lines.append(line)
-            course, room = line.get("course_code", ""), rooms.get(line.get("room_code", "").upper())
+            course, room = line.get("course_code", ""), room_called(line.get("room_code", ""))
+            if room and room["code"].upper() != line["room_code"].strip().upper() and line["room_code"] not in said_already:
+                said_already.add(line["room_code"])
+                flag("ROOM_NAME", f"'{line['room_code']}' was taken for room {room['code']}.", left_out=False)
             people_text = line.get("expected_headcount") or line.get("enrolled") or ""
             if people_text and not people_text.isdigit():
                 flag("UNREADABLE_LINE", f"'{people_text}' is not a number of people.")

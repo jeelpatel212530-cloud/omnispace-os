@@ -92,6 +92,14 @@ class TestAFile(SourcesCase):
         self.assertIn("A102", rooms)  # rooms that are not in the file stay
 
 
+    def test_a_known_room_written_in_another_way_is_not_added_again(self) -> None:
+        text = b"Room No,Block,Seats\nA-101,Arts Block,75\nA-105,Arts Block,40\n"
+        given = {"kind": "FILE", "file_name": "rooms.csv", "file_base64": base64.b64encode(text).decode()}
+        done = self.send("connect", name="", given=given, plan={"what": "ROOMS", "table": "rooms", "columns": {"code": "Room No", "building": "Block", "capacity": "Seats"}})["result"]
+        self.assertEqual((done["rooms_to_add"], done["rooms_to_change"], done["anomalies_flagged"][0]["detail"]), (1, 1, "'A-101' was taken for room A101, which is already here."))
+        self.assertEqual({s["code"]: s["capacity"] for s in self.store.spaces.values() if s["code"].startswith("A") and s["tenant_id"] == COLLEGE}, {"A101": 75, "A102": 60, "A103": 30, "A-105": 40})
+
+
 class TestManySheets(SourcesCase):
     PLAN = {"table": "*", "columns": {"course_code": "class", "day": "day", "start_time": "from", "end_time": "to"}}
 

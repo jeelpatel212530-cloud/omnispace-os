@@ -167,6 +167,15 @@ class TestColumns(unittest.TestCase):
         self.assertEqual(lines[0], {"line": 2, "code": "LH-204", "name": "Big hall", "building": "East", "floor": 2, "capacity": 120, "type": "lecture_hall"})
         self.assertEqual((lines[1]["floor"], lines[1]["capacity"], lines[1]["type"]), (0, None, "lab"))
 
+    def test_the_same_room_written_in_another_way(self) -> None:
+        for one, other in (("A-101", "A101"), ("a 101", "A101"), ("LH.204", "LH-204"), ("Room 12", "12"), ("Rm. No. 12", "12"), ("LAB-2", "Lab 2"), ("1.11", "1-11"), ("B/1/11", "B1-11")):
+            self.assertEqual(reader.plain_code(one), reader.plain_code(other), one)
+        for one, other in (("1-11", "11-1"), ("A101", "A102"), ("A1-01", "A10-1"), ("101", "A101")):
+            self.assertNotEqual(reader.plain_code(one), reader.plain_code(other), one)
+        data = sheet(["Day", "9:00-10:00", "10:00-11:00"], ["Mon", "DBMS (LH 204)", "Maths\nlab-2"], ["Tue", "CS 101 LH-204", "A 1010 class"], title="4A")
+        lines = weekly(reader.tables_of_file("w.xlsx", data)[0], rooms=("LH-204", "LAB 2", "A101"))
+        self.assertEqual([(x["course_code"], x["room_code"]) for x in lines], [("DBMS", "LH-204"), ("Maths", "LAB 2"), ("CS 101", "LH-204"), ("A 1010 class", "")])
+
     def test_floors_as_people_write_them(self) -> None:
         def floor(text) -> object:
             line = reader.room_lines(reader.Table("rooms", ["Room No", "Floor"], [["X", text]]), {"code": "Room No", "floor": "Floor"})[0]

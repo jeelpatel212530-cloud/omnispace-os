@@ -49,6 +49,9 @@ A list that names no section says all there is about its courses.
 **Times.** "2:00" is two in the afternoon when nothing in the table is written like 14:00, also when Excel made 02:00 of it, and
 "5:30 to 7:00" is an evening. The preview says so. "06:00" alone stays a morning. The same is true for *From a spreadsheet*.
 
+**Rooms.** "A-101", "a 101" and "Room A101" are the room A101, if there is only one that it can be. The preview says it. Between two
+numbers the mark counts: 1-11 is not 11-1.
+
 **Floors.** "Ground", "G", "GF" and 0 are the ground floor; "1", "1st", "First floor" and "I" are floor 1 above it. What is not clear
 (a basement, two floors at once) is named, and the room stays where it is or goes to floor 1.
 

@@ -32,7 +32,7 @@ from backend.core import (
     parse_iso,
     utc_now,
 )
-from backend.engines import SanitizedETLWorker
+from backend.engines import SanitizedETLWorker, rooms_by_code
 from backend.source_reader import SourceProblem, Table
 from backend.spatial_ai import SpatialAIEngine, resolve_floor_level
 from backend.tenant_vault import TenantVaultEngine
@@ -313,7 +313,7 @@ class DataSources:
         """Add new rooms and buildings, change what is different. Rooms that are not in the list stay as they are."""
         self.store._assert_tenant(tenant_id)
         buildings = {b["name"].strip().lower(): b for b in self.store.buildings.values() if b["tenant_id"] == tenant_id}
-        rooms = {s["code"].upper(): s for s in self.store.spaces.values() if s["tenant_id"] == tenant_id}
+        room_called = rooms_by_code(s for s in self.store.spaces.values() if s["tenant_id"] == tenant_id)
         flagged: List[Dict[str, Any]] = []
         new_buildings: Dict[str, str] = {}
         added, changed, same, seen = [], [], 0, set()
@@ -323,7 +323,10 @@ class DataSources:
 
         for line in lines:
             code, building = line["code"].upper(), " ".join((line["building"] or "").split())
-            old = rooms.get(code)
+            old = room_called(code)
+            if old and old["code"].upper() != code:
+                flag(line, f"'{line['code']}' was taken for room {old['code']}, which is already here.", left_out=False)
+                code = old["code"].upper()
             if not code or not (building or old or len(buildings) == 1):
                 flag(line, "It has no code." if not code else f"It does not say in which building {code} is.")
                 continue

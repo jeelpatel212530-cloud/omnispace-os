@@ -83,6 +83,14 @@ class TestAdding(CsvCase):
         self.assertEqual((first["title"], first["space_id"], first["attendee_count"]), ("CS-1", "A101", 50))
         self.assertEqual(first["created_by"], "facility_manager.north-college@example.com")
 
+    def test_a_room_written_in_another_way_is_found_and_said(self) -> None:
+        done = self.add("CS-1,A-101,Monday,09:00,10:00,", "CS-2,a 101,Tuesday,09:00,10:00,", "CS-3,A 999,Tuesday,09:00,10:00,")
+        self.assertEqual({(ev["title"], ev["space_id"]) for ev in self.rows()}, {("CS-1", "A101"), ("CS-2", "A101")})
+        self.assertEqual([a["detail"] for a in done["anomalies_flagged"]], ["'A-101' was taken for room A101.", "'a 101' was taken for room A101.", "There is no room with the code 'A 999'."])
+        self.add_room("A-101", "sci", 60)  # now there are two, so only the exact one counts
+        self.assertEqual(len(self.problems("CS-4,A 101,Monday,09:00,10:00,")), 1)
+        self.assertEqual(self.problems("CS-4,A-101,Monday,09:00,10:00,", "CS-4,A101,Monday,09:00,10:00,"), [])
+
     def test_two_in_the_afternoon_written_as_two(self) -> None:
         done = self.add("CS-1,A101,Monday,9:00,10:00,", "CS-2,A102,Monday,2:00,3:30,")
         self.assertIn("read as afternoon", done["notes"][0])

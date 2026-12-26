@@ -16,6 +16,7 @@ import socket
 import ssl
 import zipfile
 from dataclasses import dataclass, field
+from functools import lru_cache
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
 MOST_ROWS = 50_000
@@ -386,16 +387,45 @@ def lines_together(tables: Sequence[Table], columns: Dict[str, str], **more: Any
     return lines, list(notes)
 
 
+def plain_code(code: str) -> str:
+    """To see that 'A-101', 'a 101' and 'Room A101' are one room. Between two numbers the mark stays: 1-11 is not 11-1."""
+    code = re.sub(r"^\s*(?:ROOM|RM)\b\W*(?:NO\b\W*)?", "", code.upper())
+    return re.sub(r"\W+|_+", "-", re.sub(r"(?<!\d)[\W_]+|[\W_]+(?!\d)", "", code))
+
+
+@lru_cache(maxsize=8)
+def _room_finder(rooms: Tuple[str, ...]) -> Callable[[str], Tuple[str, str]]:
+    """Finds a room in a text: (its code, how it is written there). First exactly as it is, then 'LH 204' for LH-204."""
+    def pattern(written: Iterable[str]) -> Any:
+        return re.compile(rf"(?<![\w-])(?:{'|'.join(sorted(written, key=len, reverse=True))})(?![\w-])", re.I)
+
+    exact = {room.upper(): room for room in rooms if room.strip()}
+    similar: Dict[str, List[str]] = {}
+    for room in exact.values():
+        similar.setdefault(plain_code(room), []).append(room)
+    loose = {code: re.findall(r"[A-Z]+|\d+", code) for code, same in similar.items() if len(same) == 1}
+    ways = [(pattern(map(re.escape, exact)), lambda found: exact.get(found.upper()))] if exact else []
+    several = [r"[\s._/-]*".join(parts) for parts in loose.values() if len(parts) > 1]
+    if several:
+        ways.append((pattern(several), lambda found: next(iter(similar.get(plain_code(found), [])), None)))
+
+    def find(words: str) -> Tuple[str, str]:
+        for way, room_of in ways:
+            found = [(room, m[0]) for m in way.finditer(words) for room in [room_of(m[0])] if room]
+            if found:
+                return max(found, key=lambda f: len(f[1]))
+        return "", ""
+
+    return find
+
+
 def _cell_of_a_grid(text: str, rooms: Sequence[str], table: Table) -> Tuple[str, str]:
     """'DBMS\\nLH-204\\nDr. Rao' is the class DBMS in LH-204. A sheet that is about one room names it above or on its tab."""
-    def room_in(words: str) -> str:
-        found = [r for r in rooms if re.search(rf"(?<![\w-]){re.escape(r)}(?![\w-])", words, re.I)]
-        return max(found, key=len, default="")
-
-    room = room_in(text)
-    first = next((part for part in re.split(r"[\n|]+", text) if part.strip() and room_in(part) != part.strip()), text)
-    course = re.sub(rf"\(?\[?\s*{re.escape(room)}\s*\]?\)?", " ", first, flags=re.I) if room else first
-    return re.sub(r"\s+", " ", course).strip(" -,:/()") or text.strip(), room or room_in(table.name) or room_in(table.title)
+    room_in = _room_finder(tuple(rooms))
+    room, there = room_in(text)
+    first = next((part for part in re.split(r"[\n|]+", text) if part.strip() and room_in(part)[1] != part.strip()), text)
+    course = re.sub(rf"\(?\[?\s*{re.escape(there)}\s*\]?\)?", " ", first, flags=re.I) if room else first
+    return re.sub(r"\s+", " ", course).strip(" -,:/()") or text.strip(), room or room_in(table.name)[0] or room_in(table.title)[0]
 
 
 def punch_lines(table: Table, columns: Dict[str, str], rooms: Dict[str, str]) -> List[Dict[str, str]]:

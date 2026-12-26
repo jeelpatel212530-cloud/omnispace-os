@@ -18,6 +18,7 @@ from typing import Any, Callable, Dict, Iterable, List, NamedTuple, Optional, Tu
 
 from backend import source_reader
 from backend.core import OmniSpaceStore, PermissionDeniedError, campus_timezone, class_title, iso_now, parse_iso, utc_now
+from backend.engines import rooms_by_code
 from backend.platform_access import PLATFORM_ROLES
 
 ADMINS = PLATFORM_ROLES | {"CENTRAL_ADMIN", "PLATFORM_ADMIN", "ON_PREM_ADMIN"}  # the platform's own only in a demo institution, see deps.platform_gate
@@ -651,19 +652,20 @@ class Attendance:
         if not (settings["students"] or settings["staff"]):
             raise PermissionDeniedError(_OFF)
         numbers = self.store.attendance_settings.get(tenant_id, {}).get("numbers", {})
-        rooms = {str(s["code"]).lower(): s["space_id"] for s in self.store.spaces.values() if s["tenant_id"] == tenant_id}
+        room_called = rooms_by_code(s for s in self.store.spaces.values() if s["tenant_id"] == tenant_id)
         now = utc_now()
         good = [e["at"] for e in seen if now - timedelta(days=TEACHER_DAYS) <= e["at"] <= now + timedelta(minutes=5)]
         classes = self._classes_by_student(tenant_id, min(good), max(good)) if good and settings["students"] else {}
         used, not_used = 0, []
         for one in sorted(seen, key=lambda e: e["at"]):
-            person, at, room = one["person"].strip(), one["at"], (one.get("room") or "").strip().lower()
+            person, at, room_code = one["person"].strip(), one["at"], (one.get("room") or "").strip()
+            room = room_called(room_code) if room_code else None
             why = ""
             if at > now + timedelta(minutes=5):
                 why = "The time is in the future. Check the clock of the machine."
             elif at < now - timedelta(days=TEACHER_DAYS):
                 why = f"This is more than {TEACHER_DAYS} days ago."
-            elif room and room not in rooms:
+            elif room_code and not room:
                 why = f"There is no room {one['room']}."
             elif settings["staff"] and person.lower() in numbers:
                 email = numbers[person.lower()]
@@ -673,7 +675,7 @@ class Attendance:
                 else:
                     self._staff_punch(tenant_id, email, at, one.get("direction") or "", "MACHINE")
             elif settings["students"]:
-                why = "" if one.get("direction") == "OUT" else self._student_came(tenant_id, classes.get(person.lower(), []), at, rooms.get(room), settings["late_after"])
+                why = "" if one.get("direction") == "OUT" else self._student_came(tenant_id, classes.get(person.lower(), []), at, room["space_id"] if room else None, settings["late_after"])
             else:
                 why = "Nobody has this number."
             if why:
