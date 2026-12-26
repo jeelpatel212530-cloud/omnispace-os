@@ -17,6 +17,7 @@ from datetime import timedelta
 from typing import Any, Dict, List, Optional
 
 from backend.core import OmniSpaceStore, PermissionDeniedError, TenantIsolationError, iso_now, parse_iso, utc_now
+from backend.layout import without_old
 
 PLATFORM_ROLES = frozenset({"MASTER_OWNER", "MASTER_ADMIN"})
 
@@ -27,7 +28,7 @@ GRANTEES = {"OWNER": frozenset({"MASTER_OWNER"}), "TEAM": PLATFORM_ROLES}
 SAMPLE_ORGS = frozenset({"horizon-univ", "apex-coaching"})
 
 MAX_HOURS = 30 * 24
-LOG_LIMIT = 500
+LOG_LIMIT = 500  # lines of each institution that always stay; older ones for as long as layout.SECURITY_LOG_DAYS says
 
 # First part of an API path -> what the institution's admin reads in the log.
 AREAS = {
@@ -207,5 +208,8 @@ class PlatformAccess:
         })
         mine = [e for e in log if e["tenant_id"] == tenant_id]
         if len(mine) > LOG_LIMIT:
-            log.remove(mine[-1])
+            stays = {e["id"] for e in without_old(mine, LOG_LIMIT, "at")}
+            for e in mine:
+                if e["id"] not in stays:
+                    log.remove(e)
         self.store.needs_save = True

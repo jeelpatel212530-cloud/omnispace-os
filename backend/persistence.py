@@ -445,6 +445,22 @@ class PersistenceManager:
     # ------------------------------------------------------------------
     # Housekeeping, once a day
     # ------------------------------------------------------------------
+    @staticmethod
+    def _tidy_by_age(session: Session, tenant: str, name: str, keep: int, limit: str) -> int:
+        """Remove entries written before `limit`, but never one of the newest `keep`."""
+        newest = session.execute(
+            "SELECT id FROM omnispace_logs WHERE tenant_id = ? AND collection = ? ORDER BY id DESC LIMIT 1 OFFSET ?", (tenant, name, keep)).fetchone()
+        last_old = 0
+        while newest:
+            rows = session.execute(
+                "SELECT id, body FROM omnispace_logs WHERE tenant_id = ? AND collection = ? AND id > ? AND id <= ? ORDER BY id LIMIT 1000",
+                (tenant, name, last_old, newest[0])).fetchall()
+            old = [entry_id for entry_id, body in rows if str(session.loads(body).get("timestamp", "")) < limit]
+            last_old = old[-1] if old else last_old
+            if len(old) < 1000:
+                break
+        return session.execute("DELETE FROM omnispace_logs WHERE tenant_id = ? AND collection = ? AND id <= ?", (tenant, name, last_old)).rowcount
+
     def tidy(self, store: Any) -> Dict[str, int]:
         """Remove what is past its time: old log entries, deletion marks, sign-outs and tablet replays."""
         now = datetime.now(timezone.utc)
@@ -459,6 +475,9 @@ class PersistenceManager:
             with transaction(self.database, change=True) as session:
                 session.name_institution(tenant)
                 for name, log in LOGS.items():
+                    if log.days:
+                        removed += self._tidy_by_age(session, tenant, name, log.keep, (now - timedelta(days=log.days)).isoformat())
+                        continue
                     removed += session.execute(
                         "DELETE FROM omnispace_logs WHERE tenant_id = ? AND collection = ? AND id <= ("
                         "SELECT id FROM omnispace_logs WHERE tenant_id = ? AND collection = ? ORDER BY id DESC LIMIT 1 OFFSET ?)",

@@ -24,6 +24,15 @@ Row = Tuple[str, str, Any]  # institution, record id, content
 
 PLATFORM = "*"
 
+# Who looked, who allowed it, who changed whose rights. India's DPDP rules ask for a year, and institutions are promised that.
+SECURITY_LOG_DAYS = 400
+
+
+def without_old(log: List[Dict[str, Any]], keep: int, when: str = "timestamp") -> List[Dict[str, Any]]:
+    """A security log, newest first, without what is older than a year. The newest `keep` entries always stay."""
+    limit = (datetime.now(timezone.utc) - timedelta(days=SECURITY_LOG_DAYS)).isoformat()
+    return log[:keep] + [entry for entry in log[keep:] if str(entry.get(when, "")) >= limit]
+
 # The change being worked on right now by this request or job (backend.persistence.Work), if any.
 current_work: ContextVar[Any] = ContextVar("current_work", default=None)
 
@@ -413,8 +422,9 @@ class Log:
     own = staticmethod(list)
     shared_with_reads = False
 
-    def __init__(self, keep: int, newest_first: bool = True, keep_when_refused: bool = False, in_memory: bool = True) -> None:
+    def __init__(self, keep: int, newest_first: bool = True, keep_when_refused: bool = False, in_memory: bool = True, days: int = 0) -> None:
         self.keep = keep  # entries kept per institution
+        self.days = days  # and what is younger than that stays saved, however much it is
         self.in_memory = in_memory  # if not, the store only ever shows what this request added
         self.newest_first = newest_first
         # Saved even when the request itself was refused: a refused attempt is what these logs are for.
@@ -483,7 +493,7 @@ COLLECTIONS: Dict[str, Any] = {
     "campus_areas": Records(_by_field),
     "spatial_opt_in": Records(_by_key),
     "platform_access": Records(_by_field),
-    "platform_access_log": RecordList("id"),  # not a Log: each line counts its uses. 500 lines per institution
+    "platform_access_log": RecordList("id"),  # not a Log: each line counts its uses. platform_access.py says how long it is kept
     "org_vertical_profiles": Records(_by_key),
     "gatepasses": Records(_by_field),
     "gate_parking_telemetry": Records(_by_key),
@@ -511,7 +521,7 @@ LOGS: Dict[str, Log] = {
     "predictive_alerts": Log(keep=100),
     "copilot_audit": Log(keep=1_000, keep_when_refused=True),
     "triage_audit": Log(keep=5_000, keep_when_refused=True),
-    "security_audit_log": Log(keep=5_000, keep_when_refused=True),
+    "security_audit_log": Log(keep=5_000, keep_when_refused=True, days=SECURITY_LOG_DAYS),
     "sla_audit_log": Log(keep=5_000),
     "sustainability_logs": Log(keep=10_000),
     "notification_dispatch_log": Log(keep=1_000),

@@ -42,6 +42,7 @@ from backend.core import (
     TenantIsolationError,
     iso_now,
 )
+from backend.layout import without_old
 
 PLATFORM_ADMIN_TYPES = {"PLATFORM_ADMIN", "ON_PREM_ADMIN"}
 # The platform team. Blocked here always: backend.deps.platform_gate() applies an organisation's permission.
@@ -760,7 +761,7 @@ class GovernanceEngine:
             "action": action,
             "summary": summary,
         })
-        gov["platform_audit_log"] = gov["platform_audit_log"][:100]
+        gov["platform_audit_log"] = without_old(gov["platform_audit_log"], 100)
 
     def _log_org_private_event(self, tenant_id: str, action: str, summary: str) -> None:
         """Records private organisation activity strictly inside that org's isolated log (ZERO Master Owner notification)."""
@@ -772,7 +773,7 @@ class GovernanceEngine:
             "action": action,
             "summary": summary,
         })
-        gov["org_private_activity"][tenant_id] = log[:100]
+        gov["org_private_activity"][tenant_id] = without_old(log, 100)
 
     # ------------------------------------------------------------------
     # Guard Helpers
@@ -1636,7 +1637,7 @@ class GovernanceEngine:
             "permissions_denied": list(permissions_denied or []),
             "summary": summary,
         })
-        gov["org_permission_history"][tenant_id] = hist[:150]
+        gov["org_permission_history"][tenant_id] = without_old(hist, 150)
         self._log_org_private_event(tenant_id, action, summary)
 
     def _assert_valid_parent_role(

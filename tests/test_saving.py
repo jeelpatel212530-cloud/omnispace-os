@@ -6,6 +6,7 @@ import json
 import threading
 import time
 import unittest
+from datetime import timedelta
 from pathlib import Path
 from unittest.mock import patch
 
@@ -14,10 +15,11 @@ from fastapi.testclient import TestClient
 
 import backend.main as main_mod
 from backend import layout
-from backend.core import OmniSpaceStore, iso_now
+from backend.core import OmniSpaceStore, iso_now, utc_now
 from backend.governance import GovernanceEngine
 from backend.layout import LOGS, PLATFORM, differences, parts_that_differ
 from backend.persistence import ChangedMeanwhile, PersistenceManager, Work
+from backend.platform_access import PlatformAccess
 from tests.test_access_control import api_routes, fill
 
 HOME = "horizon-univ"
@@ -189,6 +191,41 @@ def test_old_log_entries_go_when_the_institution_has_enough_newer_ones(db, store
     after = loaded(db).event_feed
     assert next(e for e in after if e["tenant_id"] == HOME)["payload"]["n"] == keep + 49
     assert [e for e in after if e["tenant_id"] != HOME] == others
+
+
+def days_ago(days: float) -> str:
+    return (utc_now() - timedelta(days=days)).isoformat()
+
+
+def test_security_logs_stay_for_more_than_a_year_however_many_there_are(db, store) -> None:
+    with patch.object(LOGS["security_audit_log"], "keep", 10), db.change(store, HOME):
+        store.security_audit_log.clear()
+        for days in (500, 450, 399, 200, 1):
+            for n in range(8):
+                store.security_audit_log.insert(0, {"tenant_id": HOME, "action": f"{days}/{n}", "timestamp": days_ago(days)})
+    with patch.object(LOGS["security_audit_log"], "keep", 10):
+        db.tidy(store)
+        db.tidy(store)  # nothing more goes the second time
+    with db._db() as session:
+        left = [json.loads(row[0])["action"].partition("/")[0] for row in session.execute(
+            "SELECT body FROM omnispace_logs WHERE collection = 'security_audit_log' AND tenant_id = ? ORDER BY id", (HOME,)).fetchall()]
+    assert left == ["399"] * 8 + ["200"] * 8 + ["1"] * 8
+
+
+def test_who_looked_and_who_changed_rights_stays_for_more_than_a_year(db, store) -> None:
+    access, people = PlatformAccess(store, db), GovernanceEngine(store)
+    for n in range(520):
+        access._log(HOME, "USED", "owner@example.com", f"Area {n}")
+        people._log_org_permission_change(HOME, "CENTRAL_ADMIN", "MEMBER_ADDED", f"Person {n}")
+    logs = (store.platform_access_log, people._ensure_state()["org_permission_history"][HOME], people._ensure_state()["org_private_activity"][HOME])
+    for log in logs:
+        assert len([e for e in log if e.get("tenant_id", HOME) == HOME]) >= 520
+        for entry in log[-300:]:
+            entry["at" if "at" in entry else "timestamp"] = days_ago(500)
+    access._log(HOME, "USED", "owner@example.com", "One more")
+    people._log_org_permission_change(HOME, "CENTRAL_ADMIN", "MEMBER_ADDED", "One more")
+    for log in (store.platform_access_log, people._ensure_state()["org_permission_history"][HOME], people._ensure_state()["org_private_activity"][HOME]):
+        assert len(log) < 520  # what is older than that goes, as far as there is enough that is newer
 
 
 # ------------------------------------------------------------------
