@@ -88,6 +88,35 @@ class TestRoomLists(RoomsCase):
         self.assertEqual(set(self.rooms()), {"BLOCK C-101", "BUILDING C-101"})
 
 
+class TestNextToRoomsWithALetter(RoomsCase):
+    """Found by Gemini: A101 in Academic Block A is no other 101. Its letter is on the door."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.add_building("a", "Academic Block A")
+        for code in ("A101", "A102"):
+            self.store.spaces[code]["building_id"] = "a"
+            self.store.spaces[code]["floor_id"] = "a-1"
+
+    def test_a_list_keeps_its_numbers_until_two_buildings_have_them(self) -> None:
+        done = self.bring("101,Block C,1,60", "102,Block C,1,60")
+        self.assertEqual((self.rooms(), done["anomalies_flagged"]), ({"101": "Block C", "102": "Block C"}, []))
+        before = self.bring("101,Block D,1,40", path="preview")
+        self.assertEqual((before["rooms_to_add"], before["elsewhere"]), (1, {"count": 1, "as": "OTHER"}))
+        self.assertIn("101 in Block C will be called C-101", str(before["anomalies_flagged"]))
+        self.bring("101,Block D,1,40")
+        self.assertEqual(self.rooms(), {"C-101": "Block C", "102": "Block C", "D-101": "Block D"})
+        self.assertEqual(self.store.spaces["A101"]["code"], "A101")
+
+    def test_which_room_is_meant(self) -> None:
+        self.bring("101,Block C,1,60")
+        self.assertEqual([r["code"] for r in RoomNames(self.store, COLLEGE).find("101")], ["101"])
+        self.bring("101,Block D,1,40")
+        names = RoomNames(self.store, COLLEGE)
+        for written, building, codes in (("101", "", ["C-101", "D-101"]), ("101", "Academic Block A", ["A101"]), ("A-101", "", ["A101"]), ("102", "", ["A102"])):
+            self.assertEqual([r["code"] for r in names.find(written, building)], codes, (written, building))
+
+
 class TestAListWithoutTheBuilding(RoomsCase):
     """Many people keep one sheet or one file for each building. Then the building stands on the tab, in the name of the file, or nowhere."""
 

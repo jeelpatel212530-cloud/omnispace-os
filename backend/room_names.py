@@ -83,12 +83,13 @@ class RoomNames:
         self._building = {b["building_id"]: b["name"] for b in self.buildings}
         self._front = in_front(self._building.values())
         self._exact: Dict[str, List[Room]] = {}
-        ways: List[Dict[str, List[Room]]] = [defaultdict(list) for _ in range(4)]
-        self._similar, self._whole, self._short, self._number = ways
+        ways: List[Dict[str, List[Room]]] = [defaultdict(list) for _ in range(5)]
+        self._similar, self._whole, self._short, self._door, self._number = ways
         for room in self.rooms:
             name, number = self.home(room), self.number(room)
             self._exact[room["code"].upper()] = [room]
             self._similar[plain_code(room["code"])].append(room)
+            self._door[plain_code(self.door(room))].append(room)
             self._number[plain_code(number)].append(room)
             for way, called in ((self._whole, {" ".join(_words(name))}), (self._short, {" ".join(_own(_words(name))), self._front.get(name, "")})):
                 for key in {plain_code(f"{c} {number}") for c in called if c} | {plain_code(f"{number} {c}") for c in called if c}:
@@ -98,8 +99,13 @@ class RoomNames:
         """The name of its building."""
         return str(self._building.get(room["building_id"], ""))
 
+    @staticmethod
+    def door(room: Room) -> str:
+        """What is on the door: 101 of C-101, but A101 of a room that is called A101."""
+        return str(room.get("number") or room["code"]).upper()
+
     def number(self, room: Room) -> str:
-        """What is on the door: 101 of C-101 in Block C. Without a building in front it is the code."""
+        """What somebody may call it who also says the building: 101 for C-101 in Block C, and for A101 in Block A."""
         code, front = room["code"].upper(), self._front.get(self.home(room), "")
         own = re.fullmatch(rf"{re.escape(front)}[\W_]*(\d.*)", code) if front else None
         return str(room.get("number") or (own[1] if own else code)).upper()
@@ -115,7 +121,7 @@ class RoomNames:
         without = _ROOM_WORD.sub(" ", text)
         keys = (
             (self._exact, text), (self._similar, plain_code(text)), (self._whole, plain_code(without)),
-            (self._short, plain_code(_GENERAL_WORD.sub(" ", without))), (self._number, plain_code(without)),
+            (self._short, plain_code(_GENERAL_WORD.sub(" ", without))), (self._door, plain_code(without)), (self._number, plain_code(without)),
         )
         for way, key in keys:
             found = [r for r in way.get(key, []) if home is None or r["building_id"] == home["building_id"]] if key else []
@@ -155,7 +161,7 @@ class RoomNames:
         known: Dict[str, List[Tuple[Room, Building]]] = defaultdict(list)
         for room in self.rooms:
             if room["building_id"] in place:
-                known[plain_code(self.number(room))].append((room, moved.get(room["space_id"]) or place[room["building_id"]]))
+                known[plain_code(self.door(room))].append((room, moved.get(room["space_id"]) or place[room["building_id"]]))
         where: Dict[str, set[str]] = defaultdict(set)
         for number, rooms in known.items():
             where[number].update(home["building_id"] for _, home in rooms)
@@ -178,7 +184,7 @@ class RoomNames:
                 continue
             for room, its_home in known[number]:
                 if plain_code(room["code"]) == number and room["space_id"] not in renamed:
-                    renamed[room["space_id"]] = room, with_building(its_home, self.number(room))
+                    renamed[room["space_id"]] = room, with_building(its_home, self.door(room))
             found.append(with_building(home, written))
         for room in self.rooms:  # C-101 is not a good name for a room in Block D
             if room["space_id"] in moved and room.get("number") and room["space_id"] not in renamed:

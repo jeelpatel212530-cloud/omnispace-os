@@ -2486,7 +2486,7 @@ class SpatialAIEngine:
             made = self.add_building(actor_role, actor_tenant_id, target_tenant_id, name=b_name, floors_count=floors_count)
             bldg = self.store.buildings[made["building"]["building_id"]]
         for room, code in renamed:
-            self.edit_unit(actor_role, actor_tenant_id, target_tenant_id, room["space_id"], {"code": code, "number": names.number(room)})
+            self.edit_unit(actor_role, actor_tenant_id, target_tenant_id, room["space_id"], {"code": code, "number": names.door(room)})
         for r, code in zip(numbered, codes, strict=True):
             if code != r["code"]:
                 r.update(code=code, number=r["code"], name=code if r.get("name") in (None, "", r["code"]) else r["name"])

@@ -57,7 +57,7 @@ D-101) and the number on the door is kept (`number`). This happens by itself wit
 as 101 gets its new code then, and everything about it stays. A timetable, a calendar, a machine at the door or the assistant can say C-101, "Block C
 101", "101 (Block C)", or 101 with the building in its own column. If nobody says the building, nothing is guessed: it is named, except that a class that
 already came from this source stays in its room. When a list has a known number in another building, it is another room, or the building was wrong
-before: the preview says which of the two it takes and lets the admin choose. "C Block" and "C" are the building "Block C".
+before: the preview says which of the two it takes and lets the admin choose. A101 in Block A is no other 101: its letter is on the door. "C Block" and "C" are the building "Block C".
 
 **A list of rooms for each building.** If the list has no column for the building, the admin says it once for the whole list; a sheet or a file that
 is called "Block C" is suggested. Several sheets of the same kind are read together, and each is the building (or the floor) it is called after.

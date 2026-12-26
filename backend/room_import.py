@@ -64,7 +64,7 @@ class RoomImport:
             for home in new_buildings:
                 home["building_id"] = self.campus.add_building("CENTRAL_ADMIN", self.tenant_id, self.tenant_id, home["name"], 1)["building"]["building_id"]
             for room, code in renamed:
-                self._edit(room, {"code": code, "number": self.names.number(room)})
+                self._edit(room, {"code": code, "number": self.names.door(room)})
         changed = 0
         for r in good:
             if r.old:
