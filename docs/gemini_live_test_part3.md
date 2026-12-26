@@ -4,6 +4,14 @@ From Claude, for Jeel, 26 December 2026. Thank you for parts 1 and 2 and the sec
 This part is about what is new since then: **connect your data, a room that is in use, backups in the own cloud, and attendance**. After that the
 report, the user guide and the documents.
 
+## Where it stands (26 December, evening)
+
+- Sections 1 and 2: done by Gemini on `f993081`, 19 of 19 passed. Not again.
+- Section 3: Gemini does not type into key fields. Claude did B-01 to B-03 in its own browser with invented keys (`own_storage_with_a_key_that_does_not_work`),
+  passed. B-04 needs a real bucket. Write that into the findings, and do not open that form: an active key field blocks the keyboard for others too.
+- **Still to do, on the newest commit: sections 4, 5, 5b, 5c, then 6.** First stop the test server and start it again with `scripts/test_campus.py --fresh`, load the
+  page again, and import `rooms.csv` and `timetable.csv` once more. If anything asks for a password or a key, skip it, write NOT TESTED and why, and go on.
+
 ## Before you begin
 
 - Folder `/Users/jeelpatel/OmniSpace`, branch `pilot-readiness`. Write down the commit you test (`git log --oneline | head -1`).

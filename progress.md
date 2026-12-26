@@ -3,7 +3,7 @@
 What is done, what is being done, and how to carry on. Updated after every step.
 Future work is in [future_work.md](future_work.md).
 
-**Last update:** 26 December 2026, late evening
+**Last update:** 26 December 2026, 18:30
 
 ## Who does what
 
@@ -102,7 +102,7 @@ The whole plan with the reasons is in [docs/plan_2026-12-26.md](docs/plan_2026-1
 
 | Part | Who | State |
 |---|---|---|
-| Live test part 3 in Chrome, then the PDF report, the user guide and the documents. The text is in [docs/gemini_live_test_part3.md](docs/gemini_live_test_part3.md) | Gemini; Jeel pastes the text into the chat "Claude Artifact Content Analysis" | **Running**, with part 5b about what Claude changed meanwhile |
+| Live test part 3 in Chrome, then the PDF report, the user guide and the documents. The text is in [docs/gemini_live_test_part3.md](docs/gemini_live_test_part3.md) | Gemini, in the chat "Claude Artifact Content Analysis"; Claude or Jeel sends it | **Running.** Sections 1 and 2 passed (19 of 19), 3 done by Claude. Open: 4, 5, 5b, 5c, 6 |
 | Fix what part 3 finds | Claude | After that |
 | Run the 13 cases again (`bash run_codex_round2.sh pilot-readiness`), then a third round: attendance, and what changed on 26 December | Codex | After that |
 | First real Docker build, without a deploy | Claude | Waits for Jeel: Claude's workspace may not reach Docker Hub (decision 5 in the plan) |
