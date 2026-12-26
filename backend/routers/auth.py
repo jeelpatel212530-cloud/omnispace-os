@@ -9,7 +9,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, RedirectResponse
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from backend.auth import REFRESH_COOKIE_NAME, REFRESH_COOKIE_PATH, SESSION_COOKIE_NAME, STATE_COOKIE_NAME, AuthError
 from backend.core import PermissionDeniedError, TenantIsolationError
@@ -17,6 +17,10 @@ from backend.database import DatabaseUnavailableError
 from backend.deps import (
     OPS_ROLES,
     PLATFORM_ROLES,
+    _authorize,
+    _current_session,
+    _handle_err,
+    _resolve_actor,
     auth_manager,
     http_logger,
     people,
@@ -26,39 +30,36 @@ from backend.deps import (
     rbac,
     require_mutation_auth,
     store,
-    _authorize,
-    _current_session,
-    _handle_err,
-    _resolve_actor,
 )
 from backend.logging_utils import log_event
+from backend.routers.body import Body
 
 router = APIRouter(dependencies=[Depends(require_mutation_auth)])
 
 
-class UserRoleUpdateReq(BaseModel):
+class UserRoleUpdateReq(Body):
     role: str
     tenant_id: Optional[str] = None
 
 
-class RoleVisibilityReq(BaseModel):
+class RoleVisibilityReq(Body):
     show_role_publicly: bool
 
 
-class RoleSwitchToggleReq(BaseModel):
+class RoleSwitchToggleReq(Body):
     enabled: bool
 
 
-class RefreshTokenReq(BaseModel):
+class RefreshTokenReq(Body):
     refresh_token: Optional[str] = None
 
 
-class RevokeTokenReq(BaseModel):
+class RevokeTokenReq(Body):
     token: Optional[str] = None
     reason: str = "manual_revoke"
 
 
-class GuestTokenReq(BaseModel):
+class GuestTokenReq(Body):
     tenant_id: str
     role: str
     room_scope: List[str]
@@ -66,7 +67,7 @@ class GuestTokenReq(BaseModel):
     label: str = "Visiting Faculty"
 
 
-class KioskDeviceTokenReq(BaseModel):
+class KioskDeviceTokenReq(Body):
     tenant_id: str
     role: str = "CENTRAL_ADMIN"
     space_id: str
@@ -329,14 +330,14 @@ def auth_update_user_role(email: str, req: UserRoleUpdateReq, request: Request) 
 # ------------------------------------------------------------------
 # Platform team access: an institution opens its data to the platform owner or their team
 # ------------------------------------------------------------------
-class AccessAskReq(BaseModel):
+class AccessAskReq(Body):
     role: str = "MASTER_OWNER"
     reason: str
     hours: int = 24
     can_change: bool = False
 
 
-class AccessAllowReq(BaseModel):
+class AccessAllowReq(Body):
     """Every choice is spelled out by the admin, so nothing opens because a field was left out."""
 
     role: str = "CENTRAL_ADMIN"
@@ -346,7 +347,7 @@ class AccessAllowReq(BaseModel):
     request_id: Optional[str] = None
 
 
-class AccessRefuseReq(BaseModel):
+class AccessRefuseReq(Body):
     role: str = "CENTRAL_ADMIN"
     request_id: str
 
@@ -428,7 +429,7 @@ def create_guest_token(req: GuestTokenReq, request: Request) -> Dict[str, Any]:
         _handle_err(exc)
 
 
-class SensorKeyReq(BaseModel):
+class SensorKeyReq(Body):
     role: str = "CENTRAL_ADMIN"
     label: str = Field(min_length=1, max_length=80)
 

@@ -27,13 +27,18 @@ from typing import Any, Callable, Dict, List, Optional
 
 from fastapi import FastAPI, Request
 from fastapi.concurrency import run_in_threadpool
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
+from backend.auth import SESSION_COOKIE_NAME, verify_jwt
 from backend.deps import (
     CORS_ALLOWED_ORIGINS,
     FRONTEND_DIR,
+    _current_session,
+    _handle_err,
+    _resolve_actor,
     asset_wo_engine,
     auth_manager,
     background_scheduler,
@@ -54,8 +59,8 @@ from backend.deps import (
     notification_dispatcher,
     org_workspace_engine,
     persistence,
-    platform_access,
     phase6_engine,
+    platform_access,
     qr_plaque_renderer,
     rate_limiter,
     rbac,
@@ -76,34 +81,31 @@ from backend.deps import (
     vertical_engine,
     voice_engine,
     wifi_snmp_collector,
-    _current_session,
-    _handle_err,
-    _resolve_actor,
 )
-from backend.auth import SESSION_COOKIE_NAME, verify_jwt
-from backend.logging_utils import log_event
 from backend.layout import PLATFORM, current_work
+from backend.logging_utils import log_event
 from backend.persistence import ChangedMeanwhile, DatabaseUnavailableError, Work
 from backend.platform_access import PLATFORM_ROLES
+from backend.routers import auth as _auth_mod
 from backend.routers import (
-    auth as _auth_mod,
     auth_router,
-    copilot as _copilot_mod,
     copilot_router,
-    health as _health_mod,
     health_router,
-    kiosks as _kiosks_mod,
     kiosks_router,
-    spaces as _spaces_mod,
     spaces_router,
-    telemetry as _telemetry_mod,
     telemetry_router,
 )
+from backend.routers import copilot as _copilot_mod
+from backend.routers import health as _health_mod
+from backend.routers import kiosks as _kiosks_mod
+from backend.routers import spaces as _spaces_mod
+from backend.routers import telemetry as _telemetry_mod
 from backend.routers.auth import (
     RoleSwitchToggleReq,
     auth_me,
     auth_toggle_role_switch,
 )
+from backend.routers.body import RequestLimit
 from backend.routers.spaces import (
     StorageConnectionCreateReq,
     add_org_storage_connection,
@@ -220,6 +222,7 @@ app = FastAPI(
     title="OmniSpace Institutional Operating System (Hardened Multi-Tier Platform)",
     version="1.1.0",
     lifespan=lifespan,
+    openapi_url=None if settings.require_auth else "/openapi.json",  # the list of all addresses, for developers
 )
 
 # Requests that wait for an outside service (AI, speech, cloud). They must not keep a whole institution
@@ -427,6 +430,12 @@ def _rate_limit_identity(request: Request) -> str:
     return request.client.host if request.client else "unknown"
 
 
+@app.exception_handler(RequestValidationError)
+async def not_as_expected(_request: Request, exc: RequestValidationError) -> JSONResponse:
+    """Says what is wrong with which field, but does not send back what was typed in: it can be long, or a secret."""
+    return JSONResponse(status_code=422, content={"detail": [{k: e[k] for k in ("type", "loc", "msg")} for e in exc.errors()]})
+
+
 @app.exception_handler(DatabaseUnavailableError)
 async def database_unavailable(_request: Request, exc: DatabaseUnavailableError) -> JSONResponse:
     return JSONResponse(status_code=503, content={"detail": str(exc)}, headers={"Retry-After": "5"})
@@ -444,7 +453,7 @@ async def security_headers_and_rate_limit(request: Request, call_next):
         resp = JSONResponse(
             status_code=429,
             content={
-                "detail": f"Rate limit exceeded for '{rl['bucket']}' bucket. Retry after {rl['reset_in']}s.",
+                "detail": f"Too many requests in a short time. Please try again in {rl['reset_in']} seconds.",
                 "retry_after_seconds": rl["reset_in"],
             },
         )
@@ -461,6 +470,9 @@ async def security_headers_and_rate_limit(request: Request, call_next):
         response.headers["X-RateLimit-Reset"] = str(rl["reset_in"])
     apply_security_headers(response, is_https=is_https)
     return response
+
+
+app.add_middleware(RequestLimit)  # last added = outermost: nothing reads a request that is too large
 
 
 if FRONTEND_DIR.exists():

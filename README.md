@@ -95,7 +95,7 @@ END $$;
 
 **Sensor counts** are added up per room and hour as they arrive, and the hours are kept for 400 days. Advice about unused rooms comes from those, and only for hours seen on at least three different days.
 
-**Messages** (webhook, e-mail, WhatsApp) are saved together with the change they are about, and sent right after. One that does not arrive is tried again for about 17 hours; the log shows what is waiting. On an institution's own server (`DEPLOY_MODE=onprem`) they may also go to internal addresses.
+**Messages** (webhook, e-mail, WhatsApp) are saved together with the change they are about, and sent right after. One that does not arrive is tried again for about 17 hours; the log shows what is waiting. On an institution's own server (`DEPLOY_MODE=onprem`, or `byoc` in its own cloud) messages, voice and AI servers may also have internal addresses; on a shared server never.
 
 **Request limits** count per person, for all workers together.
 

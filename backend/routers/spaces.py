@@ -7,35 +7,12 @@ from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import PlainTextResponse, Response
-from pydantic import BaseModel
 
 from backend import archive
 from backend.core import PermissionDeniedError, campus_timezone_name, class_title, parse_campus_time, utc_now
 from backend.deps import (
-    asset_wo_engine,
-    bms_engine,
-    copilot_agent,
-    etl_engine,
-    governance_engine,
-    grid_engine,
-    hierarchy_engine,
-    org_workspace_engine,
-    persistence,
-    phase6_engine,
-    rbac,
-    require_mutation_auth,
-    scheduler_engine,
-    spatial_ai_engine,
-    storage_engine,
-    people,
-    store,
-    tenant_vault,
-    triage_engine,
-    vertical_engine,
-    voice_engine,
-    wifi_snmp_collector,
-    ORG_ADMIN_ROLES,
     OPS_ROLES,
+    ORG_ADMIN_ROLES,
     PLATFORM_ROLES,
     STAFF_ROLES,
     _authorize,
@@ -44,8 +21,31 @@ from backend.deps import (
     _require_role,
     _resolve_actor,
     _session_email,
+    asset_wo_engine,
+    bms_engine,
+    copilot_agent,
+    etl_engine,
+    governance_engine,
+    grid_engine,
+    hierarchy_engine,
+    org_workspace_engine,
+    people,
+    persistence,
+    phase6_engine,
+    rbac,
+    require_mutation_auth,
+    scheduler_engine,
+    spatial_ai_engine,
+    storage_engine,
+    store,
+    tenant_vault,
+    triage_engine,
+    vertical_engine,
+    voice_engine,
+    wifi_snmp_collector,
 )
-from backend.engines import AdapterRegistry, STATUTORY_EMERGENCY_DISCLAIMER, VALID_OPERATIONAL_MODES
+from backend.engines import STATUTORY_EMERGENCY_DISCLAIMER, VALID_OPERATIONAL_MODES, AdapterRegistry
+from backend.routers.body import Body, FileText, LongText
 
 router = APIRouter(dependencies=[Depends(require_mutation_auth)])
 
@@ -53,20 +53,20 @@ router = APIRouter(dependencies=[Depends(require_mutation_auth)])
 # ------------------------------------------------------------------
 # Request Models
 # ------------------------------------------------------------------
-class ZoneCascadeReq(BaseModel):
+class ZoneCascadeReq(Body):
     tenant_id: str
     role: str
     status: str
 
 
-class OrgSettingsReq(BaseModel):
+class OrgSettingsReq(Body):
     tenant_id: str
     deployment_tier: Optional[str] = None
     wifi_polling_enabled: Optional[bool] = None
     ai_copilot_mode: Optional[str] = None
 
 
-class GridSpaceReq(BaseModel):
+class GridSpaceReq(Body):
     tenant_id: str
     role: str
     code: str
@@ -81,15 +81,15 @@ class GridSpaceReq(BaseModel):
     exam_grade: bool = False
 
 
-class ETLReq(BaseModel):
+class ETLReq(Body):
     tenant_id: str
-    csv_text: str
+    csv_text: FileText
     first_day: Optional[str] = None  # YYYY-MM-DD
     last_day: Optional[str] = None
     apply: bool = False  # false: only show what would happen
 
 
-class ScheduleBookReq(BaseModel):
+class ScheduleBookReq(Body):
     tenant_id: str
     role: str
     course_code: str
@@ -104,12 +104,12 @@ class ScheduleBookReq(BaseModel):
     title: Optional[str] = None
 
 
-class BuildingModeReq(BaseModel):
+class BuildingModeReq(Body):
     tenant_id: str
     operational_mode: str
 
 
-class WorkOrderReq(BaseModel):
+class WorkOrderReq(Body):
     tenant_id: str
     role: str
     space_id: str
@@ -118,36 +118,36 @@ class WorkOrderReq(BaseModel):
     priority: str = "MEDIUM"
 
 
-class FaultReportReq(BaseModel):
+class FaultReportReq(Body):
     tenant_id: str
     space_id: str
     description: str
     urgent: bool = False
 
 
-class BMSUnlockReq(BaseModel):
+class BMSUnlockReq(Body):
     tenant_id: str
     role: str
     pilot_ref: str  # who checked the rooms, and when
 
 
-class BMSLockReq(BaseModel):
+class BMSLockReq(Body):
     tenant_id: str
     role: str = ""
 
 
-class BMSDeviceReq(BaseModel):
+class BMSDeviceReq(Body):
     tenant_id: str
     device_id: str = ""  # empty: the room has none
 
 
-class MigrationReq(BaseModel):
+class MigrationReq(Body):
     tenant_id: str
     role: str
     target_tier: str = "BYOC"
 
 
-class PilotSpotCheckReq(BaseModel):
+class PilotSpotCheckReq(Body):
     tenant_id: str
     role: str
     space_id: str
@@ -155,7 +155,7 @@ class PilotSpotCheckReq(BaseModel):
     wasted_hours_recovered: float = 1.5
 
 
-class PlatformAdminCreateReq(BaseModel):
+class PlatformAdminCreateReq(Body):
     role: str = "MASTER_OWNER"
     display_name: str
     admin_type: str = "PLATFORM_ADMIN"
@@ -167,12 +167,12 @@ class PlatformAdminCreateReq(BaseModel):
     share_contact_with_owner: bool = False
 
 
-class PlatformAdminStatusReq(BaseModel):
+class PlatformAdminStatusReq(Body):
     role: str = "MASTER_OWNER"
     status: str
 
 
-class PlatformAdminPrivacyReq(BaseModel):
+class PlatformAdminPrivacyReq(Body):
     role: str = "PLATFORM_ADMIN"
     share_email_with_owner: Optional[bool] = None
     share_contact_with_owner: Optional[bool] = None
@@ -181,20 +181,20 @@ class PlatformAdminPrivacyReq(BaseModel):
     residential_address: Optional[str] = None
 
 
-class ServiceProviderTeamReq(BaseModel):
+class ServiceProviderTeamReq(Body):
     role: str = "MASTER_OWNER"
     display_name: str
     title: str = "Authorised Service Provider Specialist"
 
 
-class OrgWorkspaceUpdateReq(BaseModel):
+class OrgWorkspaceUpdateReq(Body):
     tenant_id: str
     role: str = "CENTRAL_ADMIN"
     workspace_name: Optional[str] = None
     internal_notes: Optional[str] = None
 
 
-class OrgMemberCreateReq(BaseModel):
+class OrgMemberCreateReq(Body):
     tenant_id: str
     role: str = "CENTRAL_ADMIN"
     display_name: str
@@ -204,7 +204,7 @@ class OrgMemberCreateReq(BaseModel):
     custom_permissions: Optional[List[str]] = None
 
 
-class OrgMemberUpdateReq(BaseModel):
+class OrgMemberUpdateReq(Body):
     tenant_id: str
     role: str = "CENTRAL_ADMIN"
     member_role: Optional[str] = None
@@ -212,25 +212,25 @@ class OrgMemberUpdateReq(BaseModel):
     department: Optional[str] = None
 
 
-class BadgeLogoUpdateReq(BaseModel):
+class BadgeLogoUpdateReq(Body):
     role: str = "MASTER_OWNER"
-    logo_url: str
+    logo_url: FileText
     emblem_name: Optional[str] = None
 
 
-class MasterAdminCreateReq(BaseModel):
+class MasterAdminCreateReq(Body):
     role: str = "MASTER_OWNER"
     display_name: str
     email: str = ""
     title: str = "Chosen Master Admin — Service Provider Team"
 
 
-class MasterAdminStatusReq(BaseModel):
+class MasterAdminStatusReq(Body):
     role: str = "MASTER_OWNER"
     status: str
 
 
-class CustomRoleCreateReq(BaseModel):
+class CustomRoleCreateReq(Body):
     tenant_id: str
     role: str = "CENTRAL_ADMIN"
     name: str
@@ -240,7 +240,7 @@ class CustomRoleCreateReq(BaseModel):
     permissions: Dict[str, Any] = {}
 
 
-class CustomRoleUpdateReq(BaseModel):
+class CustomRoleUpdateReq(Body):
     tenant_id: str
     role: str = "CENTRAL_ADMIN"
     name: Optional[str] = None
@@ -251,45 +251,45 @@ class CustomRoleUpdateReq(BaseModel):
     status: Optional[str] = None
 
 
-class CustomRoleDuplicateReq(BaseModel):
+class CustomRoleDuplicateReq(Body):
     tenant_id: str
     role: str = "CENTRAL_ADMIN"
     new_name: Optional[str] = None
 
 
-class CustomRoleStatusReq(BaseModel):
+class CustomRoleStatusReq(Body):
     tenant_id: str
     role: str = "CENTRAL_ADMIN"
     status: str
 
 
-class MemberCustomRolesAssignReq(BaseModel):
+class MemberCustomRolesAssignReq(Body):
     tenant_id: str
     role: str = "CENTRAL_ADMIN"
     custom_role_ids: List[str] = []
     individual_permissions: Optional[Dict[str, Any]] = None
 
 
-class MultiRolePolicyReq(BaseModel):
+class MultiRolePolicyReq(Body):
     tenant_id: str
     role: str = "CENTRAL_ADMIN"
     allow_multiple_custom_roles: bool = True
 
 
-class OrgSecurityRestrictionsReq(BaseModel):
+class OrgSecurityRestrictionsReq(Body):
     tenant_id: str
     role: str = "CENTRAL_ADMIN"
     restricted_permissions: List[str] = []
 
 
-class EnforcePermissionReq(BaseModel):
+class EnforcePermissionReq(Body):
     tenant_id: str
     role: str = "CENTRAL_ADMIN"
     member_id: str
     permission_key: str
 
 
-class OrgProvisionReq(BaseModel):
+class OrgProvisionReq(Body):
     name: str
     deployment_tier: str = "BYOC"
     preferred_cloud: str = "AWS"
@@ -298,14 +298,14 @@ class OrgProvisionReq(BaseModel):
     admin_email: Optional[str] = None
 
 
-class CMEKConfigReq(BaseModel):
+class CMEKConfigReq(Body):
     tenant_id: str
     role: str = "CENTRAL_ADMIN"
     kms_provider: str = "AWS_KMS"
     kms_key_uri: str
 
 
-class StorageConnectionCreateReq(BaseModel):
+class StorageConnectionCreateReq(Body):
     tenant_id: str
     role: str = "CENTRAL_ADMIN"
     name: str
@@ -322,18 +322,18 @@ class StorageConnectionCreateReq(BaseModel):
     set_primary: bool = False
 
 
-class PersonalVaultItemReq(BaseModel):
+class PersonalVaultItemReq(Body):
     tenant_id: str
     role: str = "STANDARD_USER"
     owner_id: str
     requester_id: str
     title: str
-    content: str
+    content: LongText
     category: str = "NOTE"
     storage_connection_id: Optional[str] = None
 
 
-class WorkflowSchemaUpdateReq(BaseModel):
+class WorkflowSchemaUpdateReq(Body):
     tenant_id: str
     role: str = "CENTRAL_ADMIN"
     stages: Optional[List[str]] = None
@@ -342,7 +342,7 @@ class WorkflowSchemaUpdateReq(BaseModel):
     custom_fields: Optional[List[Dict[str, Any]]] = None
 
 
-class ReadingMaterialCreateReq(BaseModel):
+class ReadingMaterialCreateReq(Body):
     tenant_id: str
     role: str = "CENTRAL_ADMIN"
     title: str
@@ -355,7 +355,7 @@ class ReadingMaterialCreateReq(BaseModel):
     uploaded_by: str = "Org Admin"
 
 
-class OrgTaskCreateReq(BaseModel):
+class OrgTaskCreateReq(Body):
     tenant_id: str
     role: str = "CENTRAL_ADMIN"
     title: str
@@ -371,7 +371,7 @@ class OrgTaskCreateReq(BaseModel):
     created_by: str = "Org Admin"
 
 
-class OrgTaskUpdateReq(BaseModel):
+class OrgTaskUpdateReq(Body):
     tenant_id: str
     role: str = "CENTRAL_ADMIN"
     stage: Optional[str] = None
@@ -381,7 +381,7 @@ class OrgTaskUpdateReq(BaseModel):
     submission: Optional[Dict[str, Any]] = None
 
 
-class OrgProfileUpdateReq(BaseModel):
+class OrgProfileUpdateReq(Body):
     tenant_id: str
     role: str = "CENTRAL_ADMIN"
     display_name: Optional[str] = None
@@ -392,7 +392,7 @@ class OrgProfileUpdateReq(BaseModel):
     social_links: Optional[Dict[str, Any]] = None
 
 
-class DisciplineCreateReq(BaseModel):
+class DisciplineCreateReq(Body):
     tenant_id: str
     role: str = "CENTRAL_ADMIN"
     name: str
@@ -402,7 +402,7 @@ class DisciplineCreateReq(BaseModel):
     building_ids: List[str] = []
 
 
-class CoECreateReq(BaseModel):
+class CoECreateReq(Body):
     tenant_id: str
     role: str = "CENTRAL_ADMIN"
     name: str
@@ -412,7 +412,7 @@ class CoECreateReq(BaseModel):
     capacity: int = 40
 
 
-class CampusAreaCreateReq(BaseModel):
+class CampusAreaCreateReq(Body):
     tenant_id: str
     role: str = "CENTRAL_ADMIN"
     name: str
@@ -425,7 +425,7 @@ class CampusAreaCreateReq(BaseModel):
     coords_3d: Optional[Dict[str, float]] = None
 
 
-class BuildingCreateReq(BaseModel):
+class BuildingCreateReq(Body):
     tenant_id: str
     role: str = "CENTRAL_ADMIN"
     name: str
@@ -438,7 +438,7 @@ class BuildingCreateReq(BaseModel):
     accessibility_notes: Optional[str] = None
 
 
-class BuildingEditReq(BaseModel):
+class BuildingEditReq(Body):
     """Only what is sent changes; null makes a detail unknown."""
 
     tenant_id: str
@@ -450,7 +450,7 @@ class BuildingEditReq(BaseModel):
     accessibility_notes: Optional[str] = None
 
 
-class UnitEditReq(BaseModel):
+class UnitEditReq(Body):
     """Only what is sent changes."""
 
     tenant_id: str
@@ -462,7 +462,7 @@ class UnitEditReq(BaseModel):
     floor_number: Optional[int] = None
 
 
-class ArchitecturalUnitCreateReq(BaseModel):
+class ArchitecturalUnitCreateReq(Body):
     tenant_id: str
     role: str = "CENTRAL_ADMIN"
     building_id: str
@@ -479,33 +479,33 @@ class ArchitecturalUnitCreateReq(BaseModel):
     notes: str = ""
 
 
-class SpatialPromptReq(BaseModel):
+class SpatialPromptReq(Body):
     tenant_id: str
     role: str = "CENTRAL_ADMIN"
-    prompt: str
+    prompt: LongText
     auto_publish: bool = False
 
 
-class BlueprintExtractReq(BaseModel):
+class BlueprintExtractReq(Body):
     tenant_id: str
     role: str = "CENTRAL_ADMIN"
     filename: str = "campus-blueprint.png"
-    blueprint_notes: str = ""
-    blueprint_base64: str = ""
+    blueprint_notes: LongText = ""
+    blueprint_base64: FileText = ""
     auto_publish: bool = False
 
 
-class SpatialPublishReq(BaseModel):
+class SpatialPublishReq(Body):
     tenant_id: str
     role: str = "CENTRAL_ADMIN"
     layout: Dict[str, Any]
     source_type: str = "BLUEPRINT_2D"
-    source_prompt: str = ""
+    source_prompt: LongText = ""
     blueprint_fingerprint: str = ""
     repeat_mode: str = "upsert"
 
 
-class Tier3SpatialConfigReq(BaseModel):
+class Tier3SpatialConfigReq(Body):
     tenant_id: str
     role: str = "CENTRAL_ADMIN"
     training_opt_in: Optional[bool] = None
@@ -513,7 +513,7 @@ class Tier3SpatialConfigReq(BaseModel):
     local_llm_model: Optional[str] = None
 
 
-class VerticalProfileUpdateReq(BaseModel):
+class VerticalProfileUpdateReq(Body):
     tenant_id: str
     role: str = "CENTRAL_ADMIN"
     vertical_id: Optional[str] = None
@@ -1402,7 +1402,7 @@ def download_older_records(target_tenant_id: str, request: Request, kind: str = 
         _handle_err(exc)
 
 
-class KeepDaysReq(BaseModel):
+class KeepDaysReq(Body):
     tenant_id: str
     keep_days: Dict[str, int]
 

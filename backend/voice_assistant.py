@@ -29,6 +29,7 @@ import uuid
 from typing import Any, Dict, List, Optional, Tuple
 
 from backend import assistant_reading as reading
+from backend import outbound
 from backend.assistant import DIRECTIONS, AICopilotAgent, Rooms, scrub_personal_data
 from backend.core import (
     OmniSpaceStore,
@@ -169,26 +170,6 @@ def _format_spoken_text(text: str) -> str:
     if len(s) > 420:
         s = s[:417].rsplit(" ", 1)[0] + "..."
     return s
-
-
-def _assert_byoc_voice_url(url: str) -> None:
-    """SSRF guard for Tier 2 BYOC VPC voice endpoints (blocks loopback & cloud metadata)."""
-    parsed = urllib.parse.urlparse(url.strip())
-    if parsed.scheme not in ("http", "https") or not parsed.hostname:
-        raise ValueError("Please enter the whole address of your voice service. It starts with https://.")
-    host = parsed.hostname.lower()
-    if host in METADATA_BLOCKED_HOSTS:
-        raise PermissionDeniedError(
-            f"OmniSpace may not connect to {host}. Please use the address of your own voice service."
-        )
-    try:
-        ip = ipaddress.ip_address(host)
-        if ip.is_loopback or ip.is_link_local or ip.is_unspecified or ip.is_multicast:
-            raise PermissionDeniedError(
-                f"OmniSpace may not connect to {host}. Please use the address of your own voice service."
-            )
-    except ValueError:
-        pass
 
 
 def _assert_onprem_local_url(url: str) -> None:
@@ -450,10 +431,7 @@ class VoiceRecognitionEngine:
                 if url_val:
                     if active_tier == "ON_PREM":
                         _assert_onprem_local_url(url_val)
-                    elif active_tier == "BYOC":
-                        _assert_byoc_voice_url(url_val)
-                    else:
-                        _assert_byoc_voice_url(url_val)
+                    outbound.check_address(url_val, service=True)
                 cfg[url_field] = url_val
 
         if "stt_model" in updates and updates["stt_model"] is not None:
@@ -812,8 +790,6 @@ class VoiceRecognitionEngine:
 
         if tier == "ON_PREM":
             _assert_onprem_local_url(endpoint)
-        else:
-            _assert_byoc_voice_url(endpoint)
 
         target_url = endpoint if endpoint.rstrip("/").endswith("/transcriptions") else endpoint.rstrip("/") + "/v1/audio/transcriptions"
         ext = "wav" if "wav" in mime_type else ("mp3" if "mpeg" in mime_type else "webm")
@@ -829,7 +805,7 @@ class VoiceRecognitionEngine:
             headers["Authorization"] = f"Bearer {cfg['api_bearer_token']}"
 
         req = urllib.request.Request(target_url, data=body, headers=headers, method="POST")
-        with urllib.request.urlopen(req, timeout=20) as resp:
+        with outbound.urlopen(req, timeout=20, service=True) as resp:
             raw = resp.read().decode("utf-8")
             parsed = json.loads(raw) if raw.strip().startswith("{") else {"text": raw.strip()}
             raw_text = str(parsed.get("text", "")).strip()
@@ -872,8 +848,6 @@ class VoiceRecognitionEngine:
 
         if tier == "ON_PREM":
             _assert_onprem_local_url(endpoint)
-        else:
-            _assert_byoc_voice_url(endpoint)
 
         target_url = endpoint if endpoint.rstrip("/").endswith("/speech") else endpoint.rstrip("/") + "/v1/audio/speech"
         payload = json.dumps({
@@ -887,7 +861,7 @@ class VoiceRecognitionEngine:
             headers["Authorization"] = f"Bearer {cfg['api_bearer_token']}"
 
         req = urllib.request.Request(target_url, data=payload, headers=headers, method="POST")
-        with urllib.request.urlopen(req, timeout=15) as resp:
+        with outbound.urlopen(req, timeout=15, service=True) as resp:
             audio_bytes = resp.read()
             ctype = resp.headers.get("Content-Type", "audio/wav")
 

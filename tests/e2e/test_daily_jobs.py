@@ -264,6 +264,14 @@ def nothing_from_the_data_runs_as_a_script(browser: Browser) -> None:
         w.open(section)
         page.wait_for_timeout(300)
     assert page.evaluate("() => window.broken") is None, "a building name ran a script"
+    # Even if one ever got into a page, the browser runs only our own files.
+    page.evaluate("() => { document.body.insertAdjacentHTML('beforeend', '<img src=x onerror=window.broken=1>'); }")
+    page.wait_for_timeout(300)
+    assert page.evaluate("() => window.broken") is None, "the browser runs scripts that are written into the page"
+    page.add_init_script("window.print = () => { window.printed = 1; };")
+    page.goto(f"{base}/api/v1/connectors/qr-plaques/sheet.html?tenant_id=test-campus-university")
+    page.click("#print")
+    assert page.evaluate("() => window.printed") == 1, "the button of the door signs does nothing"
 
 
 # ---- timetable and booking --------------------------------------------------------------------

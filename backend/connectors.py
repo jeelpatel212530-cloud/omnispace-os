@@ -17,10 +17,8 @@ from __future__ import annotations
 import hashlib
 import hmac
 import html
-import ipaddress
 import os
 import re
-import socket
 import struct
 import urllib.parse
 import urllib.request
@@ -29,6 +27,7 @@ import zlib
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
+from backend import outbound
 from backend.archive import KINDS
 from backend.core import (
     OmniSpaceStore,
@@ -560,9 +559,10 @@ class QRPlaqueRenderer:
 <body>
   <div class="toolbar">
     <div><strong>{title}</strong><br/><span style="font-size:12px;color:#475569">{len(spaces)} printable room QR plaques ready for 2-week single-block shadow pilot</span></div>
-    <button class="btn" onclick="window.print()">Print / Save PDF</button>
+    <button class="btn" id="print">Print / Save PDF</button>
   </div>
   <div class="grid">{"".join(cards)}</div>
+  <script src="/static/print.js"></script>
 </body>
 </html>'''
 
@@ -591,32 +591,17 @@ class CalendarICSConnector:
             redactions += cnt
         return cleaned, redactions
 
-    @staticmethod
-    def _validate_safe_url(url: str) -> None:
-        parsed = urllib.parse.urlparse(url.strip())
-        if parsed.scheme not in ("http", "https") or not parsed.hostname:
-            raise ValueError("Please enter the whole address of the calendar. It starts with https://.")
-        host = parsed.hostname.lower()
-        if host in ("localhost", "127.0.0.1", "::1", "0.0.0.0", "metadata.google.internal"):
-            raise ValueError("This address is inside a private network. Please use a calendar address that is open on the internet.")
-        try:
-            infos = socket.getaddrinfo(host, parsed.port or (443 if parsed.scheme == "https" else 80))
-            for info in infos:
-                ip = ipaddress.ip_address(info[4][0])
-                if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved:
-                    raise ValueError("This address is inside a private network. Please use a calendar address that is open on the internet.")
-        except socket.gaierror as exc:
-            raise ValueError(f"There is no calendar at {host}. Please check the address.") from exc
-
     def fetch_ics_url(self, url: str, timeout: int = 12) -> str:
-        self._validate_safe_url(url)
-        req = urllib.request.Request(
-            url.strip(),
-            headers={"User-Agent": "OmniSpace-Calendar-Sync/1.0"},
-            method="GET",
-        )
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            return resp.read(10 * 1024 * 1024).decode("utf-8", errors="replace")
+        if not url.strip().startswith(("https://", "http://")):
+            raise ValueError("Please enter the whole address of the calendar. It starts with https://.")
+        req = urllib.request.Request(url.strip(), headers={"User-Agent": "OmniSpace-Calendar-Sync/1.0"})
+        try:
+            with outbound.urlopen(req, timeout=timeout) as resp:
+                return resp.read(10 * 1024 * 1024).decode("utf-8", errors="replace")
+        except urllib.error.HTTPError as exc:
+            raise ValueError("The calendar could not be read. Please check that its address can be opened without signing in.") from exc
+        except OSError as exc:  # no such name, no answer, broken off
+            raise ValueError("There is no calendar at this address, or it does not answer. Please check the address.") from exc
 
     def _find_room(self, tenant_id: str, location: str) -> Tuple[Optional[Dict[str, Any]], str]:
         """The one room a location names, or why there is none. It must be exactly the code or the name of the

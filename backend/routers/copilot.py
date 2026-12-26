@@ -5,37 +5,37 @@ from __future__ import annotations
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, Query, Request
-from pydantic import BaseModel
 
 from backend.core import TenantIsolationError
 from backend.deps import (
     OPS_ROLES,
     STAFF_ROLES,
-    copilot_agent,
-    hoarding_engine,
-    require_mutation_auth,
-    right_sizing_engine,
-    voice_engine,
     _authorize,
     _authorize_kiosk,
     _handle_err,
     _require_role,
     _resolve_actor,
     _session_email,
+    copilot_agent,
+    hoarding_engine,
     may_change,
+    require_mutation_auth,
+    right_sizing_engine,
+    voice_engine,
 )
+from backend.routers.body import Body, FileText, LongText
 
 router = APIRouter(dependencies=[Depends(require_mutation_auth)])
 
 
-class CopilotChatReq(BaseModel):
+class CopilotChatReq(Body):
     tenant_id: str
     role: str
-    prompt: str
+    prompt: LongText
     space_id_context: Optional[str] = None  # the room selected on the screen, for "this room"
 
 
-class VoiceConfigUpdateReq(BaseModel):
+class VoiceConfigUpdateReq(Body):
     tenant_id: str
     role: str = "CENTRAL_ADMIN"
     enabled: Optional[bool] = None
@@ -54,10 +54,10 @@ class VoiceConfigUpdateReq(BaseModel):
     api_bearer_token: Optional[str] = None
 
 
-class VoiceCommandReq(BaseModel):
+class VoiceCommandReq(Body):
     tenant_id: str
     role: str = "STANDARD_USER"
-    transcript: str
+    transcript: LongText
     source: str = "VOICE_WEB"
     require_wake_word: bool = False
     space_id_context: Optional[str] = None
@@ -65,22 +65,22 @@ class VoiceCommandReq(BaseModel):
     allow_mutations: bool = True
 
 
-class DoorVoiceReq(BaseModel):
-    transcript: str
+class DoorVoiceReq(Body):
+    transcript: LongText
     require_wake_word: bool = False
     alternatives: Optional[List[str]] = None
     allow_mutations: bool = True
 
 
-class VoiceTranscribeReq(BaseModel):
+class VoiceTranscribeReq(Body):
     tenant_id: str
     role: str = "STANDARD_USER"
-    audio_b64: str
+    audio_b64: FileText
     mime_type: str = "audio/webm"
     language: str = "en-US"
 
 
-class VoiceSpeakReq(BaseModel):
+class VoiceSpeakReq(Body):
     tenant_id: str
     role: str = "STANDARD_USER"
     text: str

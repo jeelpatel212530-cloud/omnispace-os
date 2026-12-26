@@ -7,14 +7,22 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import ConfigDict, Field
 
 from backend.core import TenantIsolationError
-from backend.platform_access import PLATFORM_ROLES
 from backend.deps import (
     FRONTEND_DIR,
     OPS_ROLES,
     STAFF_ROLES,
+    _authorize,
+    _authorize_device,
+    _authorize_kiosk,
+    _current_session,
+    _handle_err,
+    _kiosk_device,
+    _require_role,
+    _resolve_actor,
+    _session_email,
     asset_wo_engine,
     auth_manager,
     gatepass_engine,
@@ -29,16 +37,9 @@ from backend.deps import (
     sla_engine,
     store,
     sustainability_engine,
-    _authorize,
-    _authorize_device,
-    _authorize_kiosk,
-    _current_session,
-    _handle_err,
-    _kiosk_device,
-    _require_role,
-    _resolve_actor,
-    _session_email,
 )
+from backend.platform_access import PLATFORM_ROLES
+from backend.routers.body import Body
 
 router = APIRouter(dependencies=[Depends(require_mutation_auth)])
 
@@ -46,7 +47,7 @@ router = APIRouter(dependencies=[Depends(require_mutation_auth)])
 # ------------------------------------------------------------------
 # Request Models
 # ------------------------------------------------------------------
-class GatepassCreateReq(BaseModel):
+class GatepassCreateReq(Body):
     tenant_id: str
     role: str = "CENTRAL_ADMIN"
     visitor_label: str
@@ -60,20 +61,20 @@ class GatepassCreateReq(BaseModel):
     auto_approve: bool = False
 
 
-class GatepassActionReq(BaseModel):
+class GatepassActionReq(Body):
     tenant_id: str
     role: str = "CENTRAL_ADMIN"
     approver: str = "Host Admin"
     reason: str = "Revoked"
 
 
-class GatepassScanReq(BaseModel):
+class GatepassScanReq(Body):
     tenant_id: str
     qr_token: str
     action: str = "CHECK_IN"
 
 
-class StrictGateParkingTelemetryReq(BaseModel):
+class StrictGateParkingTelemetryReq(Body):
     """Step 2: Strict Zero-PII gate/parking telemetry schema (`extra='forbid'`)."""
 
     model_config = ConfigDict(extra="forbid")
@@ -89,13 +90,13 @@ class StrictGateParkingTelemetryReq(BaseModel):
     status: Optional[str] = None
 
 
-class SLAPolicyUpdateReq(BaseModel):
+class SLAPolicyUpdateReq(Body):
     tenant_id: str
     role: str = "CENTRAL_ADMIN"
     timers_minutes: Dict[str, int]
 
 
-class ShiftCreateReq(BaseModel):
+class ShiftCreateReq(Body):
     tenant_id: str
     role: str = "CENTRAL_ADMIN"
     person_name: str
@@ -107,7 +108,7 @@ class ShiftCreateReq(BaseModel):
     escalation_tier: int = 1
 
 
-class WorkOrderSLAReq(BaseModel):
+class WorkOrderSLAReq(Body):
     tenant_id: str
     role: str = "CENTRAL_ADMIN"
     space_id: str
@@ -118,7 +119,7 @@ class WorkOrderSLAReq(BaseModel):
     backdate_minutes: int = Field(default=0, ge=0, le=525600)
 
 
-class SustainabilityRecordReq(BaseModel):
+class SustainabilityRecordReq(Body):
     tenant_id: str
     role: str = "FACILITY_MANAGER"
     space_id: str
@@ -128,14 +129,14 @@ class SustainabilityRecordReq(BaseModel):
     grid_emission_factor: Optional[float] = None
 
 
-class KioskActionReq(BaseModel):
+class KioskActionReq(Body):
     action_type: str  # QR_CHECK_IN | EARLY_RELEASE | REPORT_FAULT | TURNOVER_COMPLETE
     idempotency_key: Optional[str] = None
     payload: Optional[Dict[str, Any]] = None
     client_timestamp: Optional[str] = None
 
 
-class KioskOfflineSyncReq(BaseModel):
+class KioskOfflineSyncReq(Body):
     actions: List[Dict[str, Any]]
 
 

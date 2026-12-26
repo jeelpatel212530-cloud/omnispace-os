@@ -8,8 +8,10 @@ endpoint that forgets to check its caller fails here without anyone writing a te
 from __future__ import annotations
 
 import json
+import os
 import re
 import unittest
+from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
@@ -262,8 +264,13 @@ class TestOutboundSecrets(AccessControlCase):
             self.assertNotIn("platform-secret", json.dumps(main_mod.store.notification_configs))
 
     def test_ai_server_choice_stays_inside_one_organisation(self) -> None:
+        from backend.core import PermissionDeniedError
+
         ai = main_mod.spatial_ai_engine
-        ai.configure_tier3_training("CENTRAL_ADMIN", OTHER, OTHER, local_llm_url="http://10.0.0.5:8000")
+        with self.assertRaises(PermissionDeniedError):  # on a shared server this would be somebody else's computer
+            ai.configure_tier3_training("CENTRAL_ADMIN", OTHER, OTHER, local_llm_url="http://10.0.0.5:8000")
+        with patch.dict(os.environ, {"DEPLOY_MODE": "onprem"}):
+            ai.configure_tier3_training("CENTRAL_ADMIN", OTHER, OTHER, local_llm_url="http://10.0.0.5:8000")
         self.assertEqual(ai._llm_endpoint(OTHER)[0], "http://10.0.0.5:8000")
         self.assertNotEqual(ai._llm_endpoint(HOME)[0], "http://10.0.0.5:8000")
 

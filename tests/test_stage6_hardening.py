@@ -145,11 +145,12 @@ class TestStage6Hardening(unittest.TestCase):
         self.assertNotIn("email", rec["data"])
 
     @patch("backend.stage6_hardening.smtplib.SMTP")
-    @patch("backend.stage6_hardening.urllib.request.urlopen")
+    @patch("backend.outbound.urlopen")
     def test_real_webhook_email_whatsapp_dispatch(self, mock_urlopen: MagicMock, mock_smtp: MagicMock) -> None:
         mock_urlopen.return_value = _FakeHTTPResp(status=200)
         smtp_ctx = MagicMock()
         mock_smtp.return_value.__enter__.return_value = smtp_ctx
+        smtp_ctx.sock.getpeername.return_value = ("8.8.8.8", 587)
 
         cfg = self.notifier.update_config(
             "horizon-univ",

@@ -106,6 +106,7 @@ class TestNotificationSettings(CampusCase):
                 plain.reset_mock()
                 ssl.reset_mock()
                 self.save(email={**MAIL, "smtp_port": port})
+                used.return_value.__enter__.return_value.sock.getpeername.return_value = ("8.8.8.8", port)
                 res = self.post(f"/api/v1/notifications/{COLLEGE}/test", self.manager)
                 self.assertEqual([d["status"] for d in res.json()["deliveries"]], ["DELIVERED"], res.text)
                 server = used.return_value.__enter__.return_value

@@ -31,6 +31,8 @@ Found by testing on 25 December 2026. Tick an item only when a test proves it.
 - [x] Guest passes only for the institution's own rooms
 - [x] A new institution always has a first admin who can really join; a refused one leaves nothing behind
 - [x] The access log counts every read, and only changes that happened
+- [x] An address that somebody types in never leads the server into its own network
+- [x] Every text and every request has a size limit; the browser runs only the app's own scripts
 
 **Assistant and numbers**
 - [x] Never acts on the wrong room; answers everyday questions from real data
@@ -56,6 +58,5 @@ Found by testing on 25 December 2026. Tick an item only when a test proves it.
 - [ ] One booking at a time in the assistant; "every Monday" goes through the timetable import
 - [ ] Custom roles do not yet change what a person can open: finish them or remove them
 - [ ] Connect real key services (AWS, Azure, Google), or keep them hidden
-- [ ] Page security policy without inline scripts
 - [ ] Local AI model on a rented GPU, one day, before buying hardware
 - [ ] On-campus version tested on one ordinary computer

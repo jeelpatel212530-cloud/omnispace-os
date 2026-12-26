@@ -12,7 +12,8 @@ from unittest.mock import patch
 import backend.main as main_mod
 from backend import deps, stage6_hardening
 from backend.core import OmniSpaceStore, PermissionDeniedError, utc_now
-from backend.stage6_hardening import TRY_AGAIN_AFTER, _assert_safe_outbound_url
+from backend.outbound import check_address
+from backend.stage6_hardening import TRY_AGAIN_AFTER
 from tests.campus_case import COLLEGE, CampusCase
 
 HOOK = {"enabled": True, "url": "https://chat.example.org/hook"}
@@ -180,17 +181,17 @@ class TestAddresses(unittest.TestCase):
         for mode, allowed in (("saas", False), ("onprem", True)):
             with patch.dict(os.environ, {"DEPLOY_MODE": mode}):
                 if allowed:
-                    _assert_safe_outbound_url("http://10.1.2.3/hook")
+                    check_address("http://10.1.2.3/hook")
                 else:
-                    self.assertRaises(PermissionDeniedError, _assert_safe_outbound_url, "http://10.1.2.3/hook")
+                    self.assertRaises(PermissionDeniedError, check_address, "http://10.1.2.3/hook")
                 for never in ("http://127.0.0.1/x", "http://169.254.169.254/latest", "http://localhost/x", "http://0.0.0.0/"):
-                    self.assertRaises(PermissionDeniedError, _assert_safe_outbound_url, never)
+                    self.assertRaises(PermissionDeniedError, check_address, never)
 
     def test_which_failures_are_final(self) -> None:
         notifier = main_mod.notification_dispatcher
         message = {"title": "t", "message": "m", "severity": "INFO", "event_type": "E", "tenant_id": "t", "timestamp": "now", "data": {}, "dispatch_id": "d"}
         for code, final in ((500, False), (429, False), (404, True), (401, True)):
-            with patch("urllib.request.urlopen", side_effect=urllib.error.HTTPError("u", code, "r", None, None)):  # type: ignore[arg-type]
+            with patch("backend.outbound.urlopen", side_effect=urllib.error.HTTPError("u", code, "r", None, None)):  # type: ignore[arg-type]
                 self.assertEqual(notifier._send_webhook({"url": "https://example.org/x"}, message)["final"], final, code)
         for error, final in ((smtplib.SMTPAuthenticationError(535, b"no"), True), (smtplib.SMTPDataError(451, b"later"), False), (TimeoutError(), False)):
             with patch("smtplib.SMTP", side_effect=error):

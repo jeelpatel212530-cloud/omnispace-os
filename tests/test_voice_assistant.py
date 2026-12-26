@@ -15,6 +15,7 @@ from __future__ import annotations
 import base64
 import io
 import json
+import os
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -320,7 +321,7 @@ class TestVoiceAssistantAll3Tiers(unittest.TestCase):
 
         # Mocked VPC STT transcription + Zero-PII scrubbing
         fake_stt_resp = _FakeHTTPResponse(json.dumps({"text": "Hey OmniSpace, status for user@corp.com"}).encode("utf-8"))
-        with patch("urllib.request.urlopen", return_value=fake_stt_resp):
+        with patch("backend.outbound.urlopen", return_value=fake_stt_resp):
             dt = main_mod.transcribe_voice_audio(
                 "horizon-univ",
                 main_mod.VoiceTranscribeReq(
@@ -338,7 +339,7 @@ class TestVoiceAssistantAll3Tiers(unittest.TestCase):
 
         # Mocked VPC TTS synthesis
         fake_tts_resp = _FakeHTTPResponse(b"RIFFfakeaudiobytes", content_type="audio/wav")
-        with patch("urllib.request.urlopen", return_value=fake_tts_resp):
+        with patch("backend.outbound.urlopen", return_value=fake_tts_resp):
             ds = main_mod.speak_voice_text(
                 "horizon-univ",
                 main_mod.VoiceSpeakReq(tenant_id="horizon-univ", role="CENTRAL_ADMIN", text="All rooms nominal."),
@@ -361,6 +362,7 @@ class TestVoiceAssistantAll3Tiers(unittest.TestCase):
         self.assertEqual(save(stt_endpoint_url="https://elsewhere.example.internal/v1"), "")
         self.assertEqual(save(stt_endpoint_url=first, api_bearer_token="new"), "new")
 
+    @patch.dict(os.environ, {"DEPLOY_MODE": "onprem"})  # the voice servers stand in the institution's own network
     def test_08_tier3_onprem_airgap_guard_local_whisper_piper_and_cpu_fallback(self) -> None:
         self._set_tier("horizon-univ", "ON_PREM", ai_mode="COPILOT_DISABLED")
 
@@ -414,7 +416,7 @@ class TestVoiceAssistantAll3Tiers(unittest.TestCase):
 
         # Mocked Local Whisper STT & Local Piper TTS
         fake_whisper = _FakeHTTPResponse(json.dumps({"text": "Hey OmniSpace, find available rooms"}).encode("utf-8"))
-        with patch("urllib.request.urlopen", return_value=fake_whisper):
+        with patch("backend.outbound.urlopen", return_value=fake_whisper):
             rt = main_mod.transcribe_voice_audio(
                 "horizon-univ",
                 main_mod.VoiceTranscribeReq(
@@ -428,7 +430,7 @@ class TestVoiceAssistantAll3Tiers(unittest.TestCase):
         self.assertEqual(rt["provider"], "LOCAL_WHISPER")
 
         fake_piper = _FakeHTTPResponse(b"RIFFpiperwav", content_type="audio/wav")
-        with patch("urllib.request.urlopen", return_value=fake_piper):
+        with patch("backend.outbound.urlopen", return_value=fake_piper):
             rs = main_mod.speak_voice_text(
                 "horizon-univ",
                 main_mod.VoiceSpeakReq(tenant_id="horizon-univ", role="ON_PREM_ADMIN", text="Room LH-204 is free."),

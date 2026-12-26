@@ -6,13 +6,16 @@ import os
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
-from pydantic import BaseModel
 
 from backend.core import PermissionDeniedError, TenantIsolationError
 from backend.deps import (
+    CORS_ALLOWED_ORIGINS,
     OPS_ROLES,
     PLATFORM_ROLES,
-    CORS_ALLOWED_ORIGINS,
+    _current_session,
+    _handle_err,
+    _require_role,
+    _resolve_actor,
     auth_manager,
     background_scheduler,
     copilot_agent,
@@ -26,27 +29,24 @@ from backend.deps import (
     settings,
     store,
     tenant_vault,
-    _handle_err,
-    _current_session,
-    _require_role,
-    _resolve_actor,
 )
+from backend.routers.body import Body
 from backend.voice_assistant import VoiceRecognitionEngine
 
 router = APIRouter(dependencies=[Depends(require_mutation_auth)])
 
 
-class DBSnapshotReq(BaseModel):
+class DBSnapshotReq(Body):
     role: str = "CENTRAL_ADMIN"
     label: str = "manual"
 
 
-class DBVerifyRestoreReq(BaseModel):
+class DBVerifyRestoreReq(Body):
     role: str = "CENTRAL_ADMIN"
     snapshot_id: Optional[str] = None
 
 
-class NotificationConfigUpdateReq(BaseModel):
+class NotificationConfigUpdateReq(Body):
     tenant_id: str
     role: str = "CENTRAL_ADMIN"
     enabled: Optional[bool] = None
@@ -56,7 +56,7 @@ class NotificationConfigUpdateReq(BaseModel):
     whatsapp: Optional[Dict[str, Any]] = None
 
 
-class NotificationTestReq(BaseModel):
+class NotificationTestReq(Body):
     tenant_id: str
     role: str = "CENTRAL_ADMIN"
     event_type: str = "TEST_NOTIFICATION"

@@ -18,7 +18,6 @@ import datetime
 import hashlib
 import hmac
 import re
-import ssl
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -26,6 +25,7 @@ import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, Optional, Tuple
 
+from backend import outbound
 
 AWS_REGION_RE = re.compile(r"^[a-z]{2}(-[a-z0-9]+)+-\d+$")
 S3_BUCKET_RE = re.compile(r"^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$")
@@ -43,11 +43,6 @@ class HttpResponse:
 HttpTransport = Callable[[str, str, Dict[str, str], bytes, float], HttpResponse]
 
 
-class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        return None
-
-
 def _default_http_transport(
     method: str,
     url: str,
@@ -61,12 +56,8 @@ def _default_http_transport(
         headers=headers,
         method=method.upper(),
     )
-    opener = urllib.request.build_opener(
-        _NoRedirectHandler(),
-        urllib.request.HTTPSHandler(context=ssl.create_default_context()),
-    )
     try:
-        with opener.open(req, timeout=timeout) as resp:
+        with outbound.urlopen(req, timeout=timeout) as resp:
             resp_headers = {k.lower(): v for k, v in resp.headers.items()}
             return HttpResponse(status=resp.status, headers=resp_headers, body=resp.read())
     except urllib.error.HTTPError as exc:

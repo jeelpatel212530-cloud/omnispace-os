@@ -19,12 +19,10 @@ from __future__ import annotations
 import copy
 import hashlib
 import hmac
-import ipaddress
 import json
 import os
 import re
 import smtplib
-import socket
 import ssl
 import tempfile
 import time
@@ -39,8 +37,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any, Callable, Deque, Dict, Iterable, List, Optional, Set, Tuple
 
-from backend import backup
-from backend.config import normalize_deploy_mode
+from backend import backup, outbound
 from backend.core import (
     OmniSpaceStore,
     PII_FORBIDDEN_KEYS,
@@ -86,7 +83,8 @@ def build_csp_header() -> str:
     form_action = f"'self' {oidc_issuer}" if oidc_issuer else "'self'"
     return (
         "default-src 'self'; "
-        "script-src 'self' 'unsafe-inline'; "
+        "script-src 'self'; "  # only our own files; whatever gets into a page as text never runs
+        "object-src 'none'; "
         "style-src 'self' 'unsafe-inline'; "
         "img-src 'self' data: blob: https:; "
         "font-src 'self' data: https:; "
@@ -290,37 +288,6 @@ CLAIM = timedelta(minutes=2)  # longer than sending on all channels can take
 TOO_OLD = timedelta(hours=24)
 
 SAVED_SECRET = "***configured***"  # nosec B105 - shown in place of a saved secret
-BLOCKED_HOSTS = frozenset({"localhost", "127.0.0.1", "0.0.0.0", "::1", "metadata.google.internal"})
-
-
-def _assert_safe_outbound_url(url: str) -> None:
-    """
-    Allow only public http/https addresses, so that nobody can make this server call its own neighbours. On an
-    institution's own server its internal addresses are allowed too: its mail and chat servers live there.
-    """
-    parsed = urllib.parse.urlparse(url.strip())
-    if parsed.scheme not in ("http", "https") or not parsed.hostname:
-        raise ValueError("The address must start with https:// or http://.")
-    host = parsed.hostname.lower()
-    if host in BLOCKED_HOSTS:
-        raise PermissionDeniedError(f"The address {host} is not allowed: it points to this server itself.")
-    own_server = normalize_deploy_mode(os.getenv("DEPLOY_MODE", "")) == "onprem"
-
-    def blocked(ip: Any) -> bool:
-        never = ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast or ip.is_unspecified
-        return never or (ip.is_private and not own_server)
-
-    try:
-        if blocked(ipaddress.ip_address(host)):
-            raise PermissionDeniedError(f"The address {host} is not allowed: it is an internal one.")
-    except ValueError:
-        try:
-            infos = socket.getaddrinfo(host, parsed.port or (443 if parsed.scheme == "https" else 80))
-            for info in infos:
-                if blocked(ipaddress.ip_address(info[4][0])):
-                    raise PermissionDeniedError(f"The address {host} is not allowed: it leads to an internal one.")
-        except socket.gaierror:
-            pass
 
 
 def _sanitize_zero_pii_payload(obj: Any) -> Any:
@@ -450,11 +417,11 @@ class NotificationDispatcher:
         if field == "from_email" and text:
             NotificationDispatcher._check_email(text)
         if field in ("url", "api_url") and text:
-            _assert_safe_outbound_url(text)
+            outbound.check_address(text)
         if field == "smtp_host" and text:
             if not re.fullmatch(r"[A-Za-z0-9.-]+", text):
                 raise ValueError("The mail server is a name without http or port, for example smtp.gmail.com.")
-            _assert_safe_outbound_url(f"https://{text}")
+            outbound.check_address(f"https://{text}")
         return text
 
     @staticmethod
@@ -492,7 +459,6 @@ class NotificationDispatcher:
 
     def _send_webhook(self, wh: Dict[str, Any], envelope: Dict[str, Any]) -> Dict[str, Any]:
         url = wh.get("url", "").strip()
-        _assert_safe_outbound_url(url)
         body_bytes = json.dumps(envelope).encode("utf-8")
         headers = {
             "Content-Type": "application/json",
@@ -508,13 +474,13 @@ class NotificationDispatcher:
 
         req = urllib.request.Request(url, data=body_bytes, headers=headers, method="POST")
         try:
-            with urllib.request.urlopen(req, timeout=5) as resp:
+            with outbound.urlopen(req, timeout=5) as resp:
                 return {"channel": "webhook", "status": "DELIVERED", "http_status": resp.status}
         except urllib.error.HTTPError as exc:
             refused = exc.code < 500 and exc.code not in (408, 429)  # it will say the same again
             return {"channel": "webhook", "status": "FAILED", "http_status": exc.code, "error": str(exc.reason), "final": refused}
         except Exception as exc:
-            return {"channel": "webhook", "status": "FAILED", "error": str(exc)[:180]}
+            return {"channel": "webhook", "status": "FAILED", "error": str(exc)[:180], "final": isinstance(exc, PermissionDeniedError)}
 
     def _send_email(self, em: Dict[str, Any], envelope: Dict[str, Any]) -> Dict[str, Any]:
         host = em.get("smtp_host", "").strip()
@@ -522,8 +488,7 @@ class NotificationDispatcher:
         to_emails = em.get("to_emails") or []
         if not host or not to_emails:
             return {"channel": "email", "status": "SKIPPED", "reason": "SMTP host or recipients not configured"}
-        if host != os.getenv("SMTP_HOST", "").strip():
-            _assert_safe_outbound_url(f"https://{host}")  # again, because a name can lead somewhere else by now
+        typed_in = host != os.getenv("SMTP_HOST", "").strip()
 
         msg = EmailMessage()
         msg["Subject"] = f"[OmniSpace {envelope['severity']}] {envelope['title']}"
@@ -541,6 +506,8 @@ class NotificationDispatcher:
             secure = ssl.create_default_context()
             # On port 465 the connection is encrypted from the start, on the others it is switched to that.
             with smtplib.SMTP_SSL(host, port, timeout=6, context=secure) if port == 465 else smtplib.SMTP(host, port, timeout=6) as server:
+                if typed_in:
+                    outbound.check_reached(server.sock, host)
                 if em.get("use_tls", True) and port != 465:
                     server.starttls(context=secure)
                 if em.get("smtp_user") and em.get("smtp_password"):
@@ -548,12 +515,11 @@ class NotificationDispatcher:
                 server.send_message(msg)
             return {"channel": "email", "status": "DELIVERED", "recipients": len(to_emails)}
         except Exception as exc:
-            refused = isinstance(exc, smtplib.SMTPAuthenticationError) or isinstance(exc, smtplib.SMTPResponseException) and exc.smtp_code >= 500
+            refused = isinstance(exc, (smtplib.SMTPAuthenticationError, PermissionDeniedError)) or isinstance(exc, smtplib.SMTPResponseException) and exc.smtp_code >= 500
             return {"channel": "email", "status": "FAILED", "error": str(exc)[:180], "final": refused}
 
     def _send_whatsapp(self, wa: Dict[str, Any], envelope: Dict[str, Any]) -> Dict[str, Any]:
         api_url = wa.get("api_url", "").strip()
-        _assert_safe_outbound_url(api_url)
         wa_payload = {
             "messaging_product": "whatsapp",
             "to": wa.get("recipient_id") or "ops-group",
@@ -570,13 +536,13 @@ class NotificationDispatcher:
             headers["Authorization"] = f"Bearer {wa['bearer_token']}"
         req = urllib.request.Request(api_url, data=body_bytes, headers=headers, method="POST")
         try:
-            with urllib.request.urlopen(req, timeout=5) as resp:
+            with outbound.urlopen(req, timeout=5) as resp:
                 return {"channel": "whatsapp", "status": "DELIVERED", "http_status": resp.status}
         except urllib.error.HTTPError as exc:
             refused = exc.code < 500 and exc.code not in (408, 429)  # it will say the same again
             return {"channel": "whatsapp", "status": "FAILED", "http_status": exc.code, "error": str(exc.reason), "final": refused}
         except Exception as exc:
-            return {"channel": "whatsapp", "status": "FAILED", "error": str(exc)[:180]}
+            return {"channel": "whatsapp", "status": "FAILED", "error": str(exc)[:180], "final": isinstance(exc, PermissionDeniedError)}
 
     def dispatch(
         self,

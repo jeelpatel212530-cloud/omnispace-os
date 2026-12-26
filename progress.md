@@ -45,6 +45,11 @@ Four AI testers used the test institution (owner, staff and students, an attacke
 15. **Screens rebuilt:** the right institution first, each role sees only what it can use (one table in `frontend/roles.js`), plain words, keyboard, phone. New: booking with free rooms, timetable by day, a student's fault report, repairs with due time, edit buildings, older records, sensor keys, people and permissions. Tests in a real browser: `tests/e2e/test_daily_jobs.py` (25 jobs).
 16. **No invented people:** every installation began with two made-up master admins and demo people at real-looking addresses, so the owner of such an address could have signed in as them. They are gone, also from data saved earlier.
 17. **Every button pressed as every person** (nine views, about 790 buttons, `tests/e2e/test_every_button.py`): none is refused, nothing crashes, nothing is too wide. Error messages that had technical words are plain sentences now (`tests/test_plain_words.py`).
+18. **Security check of outgoing requests and sizes** (26 December):
+    - An address somebody types in (calendar, webhook, mail, voice, AI or storage server) could lead this server into its own internal network, by a redirect or by a name that changes. All of them now go through `backend/outbound.py`, which checks the address before, at every redirect and where the connection really arrived. On an institution's own server (`DEPLOY_MODE` onprem or byoc) its internal addresses are allowed. Tests: `test_outbound`.
+    - Every text has a size limit and a request can hold 15 MB (`backend/routers/body.py`). One long text could keep the server busy for 26 seconds. Tests: `test_size_limits`.
+    - The browser now runs only the app's own script files, so text that gets into a page can never run as a script.
+    - One institution's broken AI server no longer switches off the shared one for everybody.
 
 Gemini's fixes from live test part 1 (25 December, 51 of 64 checks passed, 13 had no screen yet) are merged. Its unfinished rooms draft is kept on the branch `gemini-rooms-draft`.
 

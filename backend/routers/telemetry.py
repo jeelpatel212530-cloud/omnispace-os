@@ -6,11 +6,16 @@ from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import HTMLResponse, PlainTextResponse, Response
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import ConfigDict, Field
 
 from backend.deps import (
     OPS_ROLES,
     STAFF_ROLES,
+    _authorize,
+    _authorize_device,
+    _handle_err,
+    _resolve_actor,
+    _session_email,
     asset_wo_engine,
     calendar_connector,
     notify_ghost_rooms,
@@ -18,17 +23,13 @@ from backend.deps import (
     require_mutation_auth,
     telemetry_engine,
     wifi_snmp_collector,
-    _authorize,
-    _authorize_device,
-    _handle_err,
-    _resolve_actor,
-    _session_email,
 )
+from backend.routers.body import Body, FileText
 
 router = APIRouter(dependencies=[Depends(require_mutation_auth)])
 
 
-class QRActionReq(BaseModel):
+class QRActionReq(Body):
     tenant_id: str
     role: str
     space_id: str
@@ -36,7 +37,7 @@ class QRActionReq(BaseModel):
     reason_code: str = "FINISHED_EARLY"
 
 
-class StrictTelemetryWebhookReq(BaseModel):
+class StrictTelemetryWebhookReq(Body):
     """Step 2: Strict Zero-PII schema (`extra='forbid'`) rejecting MACs, emails, or PII at validation boundary."""
 
     model_config = ConfigDict(extra="forbid")
@@ -48,7 +49,7 @@ class StrictTelemetryWebhookReq(BaseModel):
     event_type: Optional[str] = None
 
 
-class StrictWiFiSNMPReading(BaseModel):
+class StrictWiFiSNMPReading(Body):
     """Step 2: Strict Zero-PII AP reading schema (`extra='forbid'`)."""
 
     model_config = ConfigDict(extra="forbid")
@@ -63,7 +64,7 @@ class StrictWiFiSNMPReading(BaseModel):
     num_sta: Optional[int] = Field(default=None, ge=0, le=5000)
 
 
-class StrictWiFiSNMPIngestReq(BaseModel):
+class StrictWiFiSNMPIngestReq(Body):
     """Step 2: Strict Zero-PII SNMP batch schema (`extra='forbid'`)."""
 
     model_config = ConfigDict(extra="forbid")
@@ -73,23 +74,23 @@ class StrictWiFiSNMPIngestReq(BaseModel):
     timestamp: Optional[str] = None
 
 
-class ICSImportReq(BaseModel):
+class ICSImportReq(Body):
     tenant_id: str
     role: str
-    ics_text: Optional[str] = None
+    ics_text: Optional[FileText] = None
     ics_url: Optional[str] = None
     source_label: str = "google_calendar_ics"
     default_priority: int = 50
 
 
-class APMappingReq(BaseModel):
+class APMappingReq(Body):
     tenant_id: str
     role: str
     ap_id: str
     space_id: str
 
 
-class QRScanReq(BaseModel):
+class QRScanReq(Body):
     tenant_id: str
     role: str
     qr_payload: str

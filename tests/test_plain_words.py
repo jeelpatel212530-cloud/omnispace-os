@@ -2,7 +2,6 @@
 
 import re
 
-from backend.connectors import CalendarICSConnector
 from tests.campus_case import COLLEGE, CampusCase
 
 CODE_WORDS = re.compile(r"\w+_\w+|tenant|record|payload|hostname|SSRF|BYOC|URI\b|Errno|token|'[A-Z]{3,}'", re.IGNORECASE)
@@ -23,11 +22,10 @@ class TestPlainWords(CampusCase):
         self.told(self.teacher, "POST", f"/api/v1/org-workspace/{COLLEGE}/materials", {"title": "Notes", "resource_url": "Probe"}, "https://")
         self.told(self.admin, "PUT", f"/api/v1/voice/{COLLEGE}/config", {"tenant_id": COLLEGE, "stt_provider": "BYOC_WHISPER", "stt_endpoint_url": "Probe"}, "https://")
         self.told(self.teacher, "POST", "/api/v1/connectors/calendar/ics-import", {"tenant_id": COLLEGE, "ics_url": "Probe"}, "https://")
-        self.told(self.teacher, "POST", "/api/v1/connectors/calendar/ics-import", {"tenant_id": COLLEGE, "ics_url": "http://10.0.0.8/a.ics"}, "private network")
+        self.told(self.teacher, "POST", "/api/v1/connectors/calendar/ics-import", {"tenant_id": COLLEGE, "ics_url": "http://10.0.0.8/a.ics"}, "internal")
 
     def test_something_that_is_gone(self) -> None:
         self.told(self.manager, "PUT", "/api/v1/bms/spaces/gone/device", {"tenant_id": COLLEGE, "device_id": "x"}, "may have been removed")
 
     def test_a_calendar_that_does_not_exist(self) -> None:
-        with self.assertRaisesRegex(ValueError, "no calendar at nowhere.invalid"):
-            CalendarICSConnector._validate_safe_url("https://nowhere.invalid/a.ics")
+        self.told(self.teacher, "POST", "/api/v1/connectors/calendar/ics-import", {"ics_url": "https://nowhere.invalid/a.ics"}, "no calendar at this address")

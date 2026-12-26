@@ -28,13 +28,13 @@ import urllib.request
 import uuid
 from typing import Any, Dict, List, Optional, Tuple
 
+from backend import outbound
 from backend.core import (
     BUILDING_DETAILS,
     HARD_EXCLUDED_SPACE_TYPES,
     MAX_CAPACITY,
     OPEN_TICKET_STATES,
     ConflictError,
-    PermissionDeniedError,
     check_capacity,
     corridor_rows,
     iso_now,
@@ -42,7 +42,6 @@ from backend.core import (
     utc_now,
 )
 from backend.platform_access import SAMPLE_ORGS
-from backend.stage6_hardening import _assert_safe_outbound_url
 from backend.tenant_vault import TenantVaultEngine
 
 
@@ -2057,18 +2056,6 @@ class SpatialAIEngine:
             str(org.get("local_llm_model") or self.local_llm_model),
         )
 
-    @staticmethod
-    def _check_llm_url(url: str) -> None:
-        """Hosted installs may only use public addresses; on-premise and local ones may use the LAN."""
-        parsed = urllib.parse.urlparse(url)
-        if parsed.scheme not in ("http", "https") or not parsed.hostname:
-            raise ValueError("The AI server address must start with http:// or https://.")
-        if parsed.hostname.startswith("169.254.") or parsed.hostname == "metadata.google.internal":
-            raise PermissionDeniedError("That address is not allowed.")
-        mode = (os.getenv("DEPLOY_MODE") or os.getenv("DEPLOYMENT_MODE") or "").strip().lower()
-        if mode in ("saas", "byoc"):
-            _assert_safe_outbound_url(url)
-
     def _get_configured_inference_target(self, tenant_id: Optional[str] = None) -> Dict[str, Any]:
         local_llm_url, local_llm_model = self._llm_endpoint(tenant_id)
         gemini_key = os.getenv("GEMINI_API_KEY", "").strip()
@@ -2120,7 +2107,8 @@ class SpatialAIEngine:
             ],
         }
         adapter = getattr(self, "gpu_adapter", None)
-        if adapter is not None:
+        typed_in = bool(self.store.organizations.get(tenant_id or "", {}).get("local_llm_url"))
+        if adapter is not None and not typed_in:  # one institution's broken server must not stop the shared one
             data, err = adapter.invoke(body, override_url=endpoint)
             if err or not isinstance(data, dict):
                 return None, f"Local Tier 3 GPU adapter degraded: {err or 'empty_response'}"
@@ -2142,7 +2130,7 @@ class SpatialAIEngine:
             method="POST",
         )
         try:
-            with urllib.request.urlopen(req, timeout=20) as resp:
+            with outbound.urlopen(req, timeout=20, service=True) if typed_in else urllib.request.urlopen(req, timeout=20) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
             raw_text = data["choices"][0]["message"]["content"]
             match = re.search(r"\{[\s\S]*\}", raw_text)
@@ -2160,7 +2148,7 @@ class SpatialAIEngine:
         model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip() or "gemini-2.5-flash"
         if not api_key:
             return None, "GEMINI_API_KEY not configured", model
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
         parts: List[Dict[str, Any]] = [
             {
                 "text": (
@@ -2182,7 +2170,7 @@ class SpatialAIEngine:
         req = urllib.request.Request(
             url,
             data=json.dumps(payload).encode("utf-8"),
-            headers={"Content-Type": "application/json"},
+            headers={"Content-Type": "application/json", "x-goog-api-key": api_key},
             method="POST",
         )
         try:
@@ -2812,7 +2800,7 @@ class SpatialAIEngine:
         if local_llm_url is not None:
             clean_url = local_llm_url.strip()
             if clean_url and clean_url != self.local_llm_url:
-                self._check_llm_url(clean_url)
+                outbound.check_address(clean_url, service=True)
             org["local_llm_url"] = clean_url
         if local_llm_model is not None and local_llm_model.strip():
             org["local_llm_model"] = local_llm_model.strip()
