@@ -282,7 +282,7 @@ def test_tenant_notification(
         if resolved_tenant != target_tenant_id:
             raise TenantIsolationError("Cross-tenant notification test denied.")
         if resolved_role not in ("CENTRAL_ADMIN", "FACILITY_MANAGER", "PLATFORM_ADMIN", "ON_PREM_ADMIN"):
-            raise PermissionDeniedError(f"Role '{resolved_role}' cannot dispatch test notifications.")
+            raise PermissionDeniedError("Only the facility team and admins can send a test message.")
         return notification_dispatcher.dispatch(
             target_tenant_id,
             req.event_type,
