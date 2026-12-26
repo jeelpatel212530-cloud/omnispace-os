@@ -45,6 +45,7 @@ from backend.engines import (
     BMSOccupancyGuardError,
     BMSValidationRequiredError,
     CopilotDisabledError,
+    MAX_DESCRIPTION,
     PredictiveRightSizingEngine,
     PriorityPreemptionScheduler,
     RBACEnforcer,
@@ -96,6 +97,7 @@ _SEARCH = re.compile(
 )
 _WHEN_FREE = re.compile(r"\b(?:when|until\s+when|till\s+when|how\s+long|next\s+free|free\s+next|what\s+time)\b")
 _ROOM_FACTS = re.compile(r"\b(?:how\s+many\s+(?:seats|people|students)(?!\s+(?:are|is)\s+in)|capacity|how\s+(?:big|large)|size|seats|(?:has|have|with|got)\s+(?:a\s+)?projector|tell\s+me\s+about|details?|what\s+(?:kind|type)|(?:which|what)\s+(?:building|block|floor))\b")
+_WITH_PROJECTOR = re.compile(r"\bwith\s+(?:a\s+|the\s+)?projector\b")
 _MAY_I = re.compile(r".*?\b(?:can|could|would|will|may|shall|should|do|to)\s+(?:(?:you|i|we)\s+)?(?:please\s+)?")
 _CANNOT = re.compile(r"^(?:please\s+)?(?:close|open(?!\s+(?:repairs?|tickets?|work|faults?)\b)|reopen|lock|unlock|acknowledge|resolve|delete|remove|rename|add|create|edit|change|move|send|invite|approve)\b")
 _GREETING = re.compile(r"^(?:hi|hello|hey|good\s+\w+|thanks?(?:\s+you)?|help|what\s+can\s+(?:you|i)\s+(?:do|ask|say)|how\s+does\s+this\s+work)\b[\s\w]*[.!?]*$")
@@ -383,10 +385,12 @@ class AICopilotAgent:
     ) -> Dict[str, Any]:
         """
         `space_id` is the room selected on the screen ("this room"), or with `at_door` the room of the door
-        tablet, which is meant when no room is named. `door_tablet`: anybody passing by is asking, so only that room
-        and the way to others. `on_screen` tells whether this person could make a
-        change at the given address of the app.
+        tablet, which is meant when no room is named. `door_tablet`: anybody passing by is asking, so only
+        that room and the way to others. `on_screen` tells whether this person could make a change at the
+        given address of the app.
         """
+        if len(prompt) > MAX_DESCRIPTION:
+            raise ValueError(f"Please use at most {MAX_DESCRIPTION} characters.")
         org = self.store._assert_tenant(tenant_id)
         mode = org.get("ai_copilot_mode", "LOCAL_BUILT_IN")
         prompt, _ = scrub_personal_data(prompt)
@@ -642,6 +646,8 @@ class AICopilotAgent:
             return ask or Answer(NOTHING_CHANGED)
         if re.search(r"\bon\b|\bup\b|\braise\b", re.sub(r"\bon\s+(?:the\s+)?(?:floor|\w+day)\b", "", a.text)) and not re.search(r"\b(?:off|down)\b", a.text):
             return Answer("I can only lower cooling and lights in an empty room, not switch them on. Nothing was switched.", "nothing_changed")
+        if re.search(r"\bprojectors?\b", a.text) and not re.search(rf"\b(?!projector){reading.EQUIPMENT}\b", a.text):
+            return Answer("I can only lower cooling and lights, not switch a projector. Nothing was switched.", "nothing_changed")
         later = self._only_now(a, "switch equipment in")
         if later:
             return later
@@ -702,6 +708,7 @@ class AICopilotAgent:
         try:
             self.scheduler.book_with_preemption(
                 a.tenant_id, a.role, title or "Booking", people or room["capacity"], 50, preferred_space_id=room["space_id"],
+                require_projector=any(_WITH_PROJECTOR.search(t) for t in a.texts),
                 start_time=when.start.isoformat(), end_time=end.isoformat(), title=title, created_by=a.email, move_others=False,
             )
         except ValueError as exc:  # taken, closed, too small, already over: another room or time can follow
@@ -729,7 +736,7 @@ class AICopilotAgent:
     def _title(self, a: Asked, rooms: Rooms) -> str:
         """What the booking is for, spelled as it was typed."""
         for said, text in zip(a.said, a.texts, strict=True):
-            rest = re.sub(r"\(\s*\)", " ", reading.read_people(reading.read_time(text, a.now)[1])[1])
+            rest = re.sub(rf"\(\s*\)|{_WITH_PROJECTOR.pattern}", " ", reading.read_people(reading.read_time(text, a.now)[1])[1])
             for building in rooms.buildings:
                 rest = re.sub(rf"\b(?:in|at)\s+(?:the\s+)?{re.escape(building['name'].strip().lower())}\b", " ", rest)
             quoted = re.search(r"[\"“]([^\"“”]{2,120})[\"”]", said)

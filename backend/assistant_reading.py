@@ -370,7 +370,7 @@ _CHANGES = (
     ("cancel_booking", re.compile(rf"^(?:cancel|delete|remove|drop|call\s+off)\b(?=.*\b{_BOOKED_THING}\b)")),
     ("move_booking", re.compile(rf"^(?:move|reschedule|shift|change|extend|postpone|swap)\b(?=.*\b{_BOOKED_THING}\b)")),
     ("hoarding", IDLE_BLOCKS),
-    ("energy", re.compile(rf"^(?:turn|switch|shut|power|dim|set|lower|reduce|raise|put)\b(?=.*\b{EQUIPMENT}\b)|^throttl\w+")),
+    ("energy", re.compile(rf"^(?:turn|switch|shut|power|dim|set(?!\s+up\b)|lower|reduce|raise)\b(?=.*\b{EQUIPMENT}\b)|^throttl\w+")),
     ("prepare", re.compile(r"\b(?:find|search|look)\b.*\b(?:prep(?:are)?|assign|work\s+orders?|tech\s+team|tickets?|maintenance)\b")),
     ("ghost_scan", re.compile(r"\b(?:ghost\s+(?:rooms?|scans?)|ghost\s+room\s+scans?|scan\s+(?:for\s+)?ghosts?|no[\s-]?shows?)\b")),
     ("fault", _ASKS_REPAIR),

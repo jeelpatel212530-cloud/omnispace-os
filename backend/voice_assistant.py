@@ -35,7 +35,7 @@ from backend.core import (
     PermissionDeniedError,
     iso_now,
 )
-from backend.engines import RBACEnforcer
+from backend.engines import MAX_DESCRIPTION, RBACEnforcer
 
 
 SUPPORTED_TIERS = ("SAAS", "BYOC", "ON_PREM")
@@ -609,6 +609,8 @@ class VoiceRecognitionEngine:
         cfg = self.get_config(tenant_id, mask_secrets=True)
         wake_word = cfg.get("wake_word", DEFAULT_WAKE_WORD)
 
+        if len(transcript) > MAX_DESCRIPTION:
+            raise ValueError(f"Please use at most {MAX_DESCRIPTION} characters.")
         if not cfg.get("enabled", True):
             raise ValueError("The voice assistant is switched off for this institution.")
 

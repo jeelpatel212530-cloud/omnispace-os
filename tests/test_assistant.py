@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import unittest
 from datetime import datetime, timedelta
+from time import monotonic
 from typing import Any, Dict
 from zoneinfo import ZoneInfo
 
@@ -144,6 +145,11 @@ class TestAsked(AssistantCase):
                 answer = self.ask(text, self.manager)["response"]
                 self.assertEqual(before, self.snapshot(), answer)
                 self.assertIn("nothing was switched", answer.lower())
+
+    def test_a_projector_or_switching_on_is_refused(self) -> None:
+        for text in ("turn off the projector in S101", "turn on the AC in S101"):
+            with self.subTest(text):
+                self.assertIn("nothing was switched", self.changes_nothing(text, self.manager).lower())
 
     def test_release_and_check_in_are_for_now(self) -> None:
         self.occupy("A101")
@@ -334,6 +340,7 @@ class TestAsked(AssistantCase):
             ("I'd like to book A103 tomorrow at 11 am for 30 minutes", "A103", "Booking", 11, 30, 30),
             ("schedule a maths exam in S101 tomorrow 2 pm to 5 pm for 40 people", "S101", "maths exam", 14, 180, 40),
             ("reserve A103 from 6pm to 7pm tomorrow please, for my PhD viva (12 people)", "A103", "PhD viva", 18, 60, 12),
+            ("set up an exam in S101 tomorrow at 1 pm with a projector for 20 people", "S101", "exam", 13, 60, 20),
             ("book S101 for Dr. Shah's seminar tomorrow 10:30 to 11:30", "S101", "Dr. Shah's seminar", 10, 60, 60),
         ):
             with self.subTest(text):
@@ -373,6 +380,8 @@ class TestAsked(AssistantCase):
         self.assertIn("60 seats", self.changes_nothing("Book A101 tomorrow 3 to 4 pm for 80 people"))
         self.assertIn("no such day", self.changes_nothing("Book A101 on 31 february 3 to 4 pm").lower())
         self.changes_nothing("Book A101 and A102 tomorrow 3 to 4 pm")
+        self.store.spaces["A102"]["has_projector"] = False
+        self.assertIn("no projector", self.changes_nothing("Book A102 tomorrow 3 to 4 pm with a projector"))
         self.assertIn("one day at a time", self.changes_nothing("book A101 every monday 3 to 4 pm"))
 
     def test_cancel_my_booking(self) -> None:
@@ -420,6 +429,16 @@ class TestSpoken(TestAsked):
         res = self.post(f"/api/v1/voice/{COLLEGE}/command", who or self.teacher, transcript=text, **more)
         self.assertEqual(res.status_code, 200, res.text)
         return res.json()
+
+
+class TestSize(AssistantCase):
+    def test_a_very_long_text_is_refused_and_a_long_one_is_quick(self) -> None:
+        for path, field in (("/api/v1/copilot/chat", "prompt"), (f"/api/v1/voice/{COLLEGE}/command", "transcript")):
+            self.refused(self.post(path, self.teacher, **{field: "release " * 200}), 400, "1000 characters")
+            for piece in ("a 1 ", "to for two ", "book a101 at 3 to ", "in the block ", "not work "):
+                start = monotonic()
+                self.assertEqual(self.post(path, self.teacher, **{field: (piece * 500)[:1000]}).status_code, 200)
+                self.assertLess(monotonic() - start, 2, piece)
 
 
 class TestRights(AssistantCase):
