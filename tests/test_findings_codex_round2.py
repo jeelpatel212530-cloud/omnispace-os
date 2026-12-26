@@ -6,8 +6,10 @@ import base64
 from unittest.mock import patch
 
 from backend import deps
+from backend.aws_probe import HttpResponse
 from backend.core import campus_timezone, parse_iso
 from tests.campus_case import COLLEGE
+from tests.test_own_cloud_backups import CloudCase
 from tests.test_saving import loaded
 from tests.test_sources import SourcesCase
 
@@ -437,3 +439,60 @@ class TestFollowingTheSource(RoundTwoCase):
         self.count("")  # it does not say how many: what is known stays
         self.assertEqual([ev["attendee_count"] for ev in self.active("Math")], [50])
         self.assertEqual(self.count("50")["classes_to_change"], 0)
+
+
+class TestABackupThatCannotBeFound(CloudCase):
+    """11: accepted is not the same as there."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.looked: list = []
+        no_waiting = patch("backend.cloud_backup.time.sleep")
+        no_waiting.start()
+        self.addCleanup(no_waiting.stop)
+
+    def answers(self, *answers) -> None:
+        """Taking the file always works. Looking for it gives these answers, the last one again and again."""
+        def cloud(method: str, url: str, headers: dict, body: bytes, timeout: float) -> HttpResponse:
+            if method == "PUT":
+                self.size = len(body)
+                return HttpResponse(200, {}, b"")
+            self.looked.append(url)
+            answer = answers[min(len(self.looked), len(answers)) - 1]
+            if isinstance(answer, Exception):
+                raise answer
+            return HttpResponse(answer, {"content-length": str(self.size)} if answer == 200 else {}, b"")
+
+        change = patch.object(deps.cloud_backups, "transport", cloud)
+        change.start()
+        self.addCleanup(change.stop)
+
+    def test_it_is_not_switched_on(self) -> None:
+        for answer, words in ((404, "not there"), (500, "cannot be checked"), (OSError("gone"), "cannot be checked")):
+            connection_id = self.connect()
+            self.looked.clear()
+            self.answers(answer)
+            self.assertIn(words, self.switch(connection_id, status=400)["detail"])
+            self.assertEqual((len(self.looked), "backups" in self.listed(connection_id)), (3, False))
+
+    def test_a_storage_that_is_a_little_slow(self) -> None:
+        connection_id = self.connect()
+        self.answers(404, OSError("busy"), 200)
+        self.assertTrue(self.switch(connection_id)["on"])
+
+    def test_a_key_that_may_only_write_is_a_good_key(self) -> None:
+        connection_id = self.connect()
+        self.answers(403)
+        self.assertTrue(self.switch(connection_id)["on"])
+        self.assertEqual(len(self.looked), 1)
+
+    def test_the_daily_one_says_so_too(self) -> None:
+        connection_id = self.connect()
+        self.switch(connection_id)
+        last = self.listed(connection_id)["backups"]["last_name"]
+        self.answers(404)
+        self.store.storage_connections[COLLEGE][-1]["backups"]["next_at"] = self.at(-1).isoformat()
+        deps._run_cloud_backups_job()
+        shown = self.listed(connection_id)["backups"]
+        self.assertIn("not there", shown["problem"])
+        self.assertEqual(shown["last_name"], last)  # the last one that is really there

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import secrets
+import time
 from datetime import timedelta
 from typing import Any, Callable, Dict, Tuple
 
@@ -26,6 +27,7 @@ from backend.tenant_vault import TenantVaultEngine
 EVERY = timedelta(days=1)
 TRY_AGAIN = timedelta(hours=1)
 SECONDS = 120.0
+LOOK_AGAIN = (0.5, 2.0)  # seconds to wait before looking a second and a third time
 GOOGLE = "https://storage.googleapis.com"
 
 
@@ -107,10 +109,27 @@ class CloudBackups:
                 401: f"{connection['name']} does not accept the key.", 404: f"There is no bucket or container '{connection['bucket_or_container']}'.",
                 301: "The bucket is in another region. Remove the connection and enter the right region.",
             }.get(answer.status, f"{connection['name']} refused the backup ({answer.status})."))
-        seen = self.transport("HEAD", *look, b"", 20.0)
-        if seen.status == 200 and seen.headers.get("content-length", str(len(body))) != str(len(body)):
-            raise ValueError(f"The backup did not arrive completely at {connection['name']}.")
-        return name  # a key that may write but not look (403 here) is a good key
+        self._must_be_there(connection["name"], look, len(body))
+        return name
+
+    def _must_be_there(self, name: str, look: Tuple[str, Dict[str, str]], size: int) -> None:
+        """Accepted is not the same as there. A key that may write but not look (403) is a good key: more cannot be known."""
+        status = 0
+        for wait in (0.0, *LOOK_AGAIN):
+            time.sleep(wait)
+            try:
+                seen = self.transport("HEAD", *look, b"", 20.0)
+            except (OSError, ValueError):
+                status = 0
+                continue
+            status = seen.status
+            if status == 200 and seen.headers.get("content-length", str(size)) != str(size):
+                raise ValueError(f"The backup did not arrive completely at {name}.")
+            if status in (200, 403):
+                return
+        raise ValueError(
+            f"{name} accepted the backup, but it is not there. Please check the bucket or container and its rules." if status == 404
+            else f"{name} accepted the backup, but it cannot be checked whether it is there. Please try again.")
 
     @staticmethod
     def _azure(saved: Dict[str, Any], name: str) -> Tuple[Tuple[str, Dict[str, str]], Tuple[str, Dict[str, str]]]:

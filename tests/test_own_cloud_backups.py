@@ -13,7 +13,7 @@ STORAGE = f"/api/v1/storage/{COLLEGE}/connections"
 S3 = {"name": "Our bucket", "provider": "AWS", "bucket_or_container": "north-college", "region": "ap-south-1", "credentials": {"access_key_id": "AKIAEXAMPLE", "secret_access_key": "s3cret-part"}}
 
 
-class TestOwnCloud(CampusCase):
+class CloudCase(CampusCase):
     def setUp(self) -> None:
         super().setUp()
         self.addCleanup(self.store.storage_connections.pop, COLLEGE, None)
@@ -42,6 +42,8 @@ class TestOwnCloud(CampusCase):
     def listed(self, connection_id: str) -> dict:
         return next(c for c in self.call("GET", STORAGE, self.admin, tenant_id=COLLEGE).json()["connections"] if c["connection_id"] == connection_id)
 
+
+class TestOwnCloud(CloudCase):
     def test_the_first_one_goes_at_once_and_the_key_opens_it(self) -> None:
         connection_id = self.connect()
         done = self.switch(connection_id)
