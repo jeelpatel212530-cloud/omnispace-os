@@ -120,9 +120,9 @@ The whole plan with the reasons is in [docs/plan_2026-12-26.md](docs/plan_2026-1
 
 | Part | Who | State |
 |---|---|---|
-| Live test part 3 in Chrome, then the PDF report, the user guide and the documents. The text is in [docs/gemini_live_test_part3.md](docs/gemini_live_test_part3.md) | Gemini, since 22:00 in the chat "Cross-Platform Task Delegation Protocol" (before: "Claude Artifact Content Analysis"); Claude or Jeel sends it | **Running.** 146 checks so far: 129 passed, 0 failed, 17 not possible there. All six documents are written, compared with the code and corrected. Open: 5e (freeing empty rooms), and what it changes in the guide, the pilot plan, the data notice and the report |
-| Fix what part 3 finds | Claude, directly in this folder | Three findings so far, all fixed. Next: whatever 5e finds |
-| Run the 13 cases again (`bash run_codex_round2.sh pilot-readiness`), then a third round: attendance, room numbers, freeing empty rooms, and what else changed on 26 December | Codex | After that |
+| Live test part 3 in Chrome, then the PDF report, the user guide and the documents. The text is in [docs/gemini_live_test_part3.md](docs/gemini_live_test_part3.md) | Gemini, since 22:00 in the chat "Cross-Platform Task Delegation Protocol" (before: "Claude Artifact Content Analysis"); Claude or Jeel sends it | **Running.** 151 checks: 134 passed, 0 failed, 17 not possible there. All six documents are written and compared with the code. Open: one more check (a lab is never freed) and the last corrections |
+| Fix what part 3 finds | Claude, directly in this folder | All findings are fixed. The last one came from comparing the pilot plan with the code: labs and server rooms were freed too (`19394d0`) |
+| Correctness review, round 3: the 13 cases again, then what is new. The text is in [docs/codex_round3.md](docs/codex_round3.md) | Codex; Jeel pastes one line there | **Can begin now** |
 | First real Docker build, without a deploy | Claude | Waits for Jeel: Claude's workspace may not reach Docker Hub (decision 5 in the plan) |
 | First deploy with the site still closed | Claude, with Jeel's OK | Later |
 
