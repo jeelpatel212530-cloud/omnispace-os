@@ -27,14 +27,14 @@ from fastapi.concurrency import run_in_threadpool
 
 from backend.connectors import render_qr_png_bytes
 from backend.core import (
-    ConflictError,
     HARD_EXCLUDED_SPACE_TYPES,
     OPEN_TICKET_STATES,
+    ROLE_PERMISSIONS,
+    UNUSED_AFTER,
+    ConflictError,
     OmniSpaceStore,
     PermissionDeniedError,
-    ROLE_PERMISSIONS,
     TenantIsolationError,
-    UNUSED_AFTER,
     ZeroPIIViolationError,
     campus_timezone,
     campus_timezone_name,
@@ -45,16 +45,15 @@ from backend.core import (
     validate_zero_pii,
 )
 from backend.engines import (
+    MAX_DESCRIPTION,
     AssetAndWorkOrderEngine,
     BMSExclusionViolationError,
-    MAX_DESCRIPTION,
     TelemetryAndGhostRoomEngine,
     check_sla_minutes,
     set_due_time,
     sla_policy,
 )
 from backend.vertical_blueprints import VerticalBlueprintEngine, redact_phi_text
-
 
 # ==============================================================================
 # UPGRADE 1: Real-Time Tenant-Isolated Event Push (SSE Broker)

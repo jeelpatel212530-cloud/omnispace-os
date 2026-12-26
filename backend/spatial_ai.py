@@ -44,7 +44,6 @@ from backend.core import (
 from backend.platform_access import SAMPLE_ORGS
 from backend.tenant_vault import TenantVaultEngine
 
-
 AREA_TYPE_CATALOG = {
     "garden": {"label": "Campus Garden / Lawn", "outdoor": True, "color": "#22C55E", "default_h": 1.2},
     "canteen": {"label": "Campus Canteen", "outdoor": False, "color": "#F97316", "default_h": 4.0},

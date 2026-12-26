@@ -310,6 +310,7 @@ class OmniSpaceStore:
         self.kiosk_sync_ids: Dict[str, Dict[str, Any]] = {}
         self.notification_configs: Dict[str, Dict[str, Any]] = {}
         self.waiting_messages: Dict[str, Dict[str, Any]] = {}
+        self.data_sources: Dict[str, Dict[str, Any]] = {}
         self.notification_dispatch_log: List[Dict[str, Any]] = []
         self.voice_configs: Dict[str, Dict[str, Any]] = {}
         self.voice_audit_log: List[Dict[str, Any]] = []

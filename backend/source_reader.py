@@ -1,0 +1,638 @@
+"""
+Reads rooms and timetables from where an institution already keeps them: Excel, CSV, PostgreSQL, MySQL, SQL Server.
+
+It only reads, only the columns that were chosen, and never columns about people. The result is plain lines that the
+timetable import understands. This file needs nothing else from OmniSpace, because the program that runs inside a
+campus uses it too. See docs/connect_your_data.md.
+"""
+
+from __future__ import annotations
+
+import csv
+import datetime as dt
+import io
+import re
+import socket
+import ssl
+import zipfile
+from dataclasses import dataclass, field
+from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
+
+MOST_ROWS = 50_000
+MOST_UNPACKED = 80_000_000  # bytes of an Excel file after unpacking
+SECONDS = 30  # for one question to a database
+PORTS = {"POSTGRESQL": 5432, "MYSQL": 3306, "SQL_SERVER": 1433}
+WEEK = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+FIRST_DAY_NUMBERS = {"MONDAY_1": 1, "MONDAY_0": 0, "SUNDAY_1": 2, "SUNDAY_0": 1}  # the number that means Monday
+
+
+class SourceProblem(ValueError):
+    """Why something could not be read, in a sentence for the person who set it up."""
+
+
+@dataclass
+class Table:
+    name: str
+    columns: List[str]
+    rows: List[List[Any]] = field(default_factory=list)
+    first_line: int = 2  # where the first row is in the file
+    title: str = ""  # what stands above the table
+    grid: bool = False  # it was drawn as a week: days on one side, times on the other
+
+
+# ----------------------------------------------------------------------------
+# Which column is what
+# ----------------------------------------------------------------------------
+KNOWN_NAMES: Dict[str, Dict[str, str]] = {
+    "TIMETABLE": {
+        "course_code": "coursecode subjectcode papercode coursename subjectname course subject paper title eventname event classname module activity class courseid subjectid paperid",
+        "room_code": "roomcode roomno roomnumber room roomname hallno hall venue classroom lecturehall location place roomid venueid hallid",
+        "day": "day weekday dayname dayofweek dayorder dayno dayid",
+        "date": "date classdate lecturedate eventdate ondate",
+        "start_time": "starttime start fromtime from timefrom begintime begin startsat startat startdatetime",
+        "end_time": "endtime end totime to timeto till finish endsat endat enddatetime",
+        "time_range": "timeslot slot time timing timings hours",
+        "period": "periodno period lectureno hourno slotno periodid slotid",
+        "expected_headcount": "expectedheadcount strength enrolled noofstudents studentcount students batchsize headcount count",
+    },
+    "ROOMS": {
+        "code": "roomcode roomno roomnumber hallno code room number venuecode",
+        "name": "roomname name description title",
+        "building": "building buildingname block blockname wing",
+        "floor": "floor floorno floornumber level storey",
+        "capacity": "seats seatingcapacity capacity noofseats strength size",
+        "type": "roomtype type category kind",
+    },
+}
+ABOUT_PEOPLE = re.compile(r"student|faculty|teacher|professor|instructor|lecturer|staff|employee|person|guardian|parent|e?mail|phone|mobile|contact|aadhaa?r|rollno|roll$|enrol+mentno|^pan(no)?$")
+A_COUNT = re.compile(r"count|noof|numberof|total|strength|^students$")
+
+
+def _short(name: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", str(name).lower())
+
+
+def about_people(column: str) -> bool:
+    return bool(ABOUT_PEOPLE.search(_short(column))) and not A_COUNT.search(_short(column))
+
+
+def guess(columns: Sequence[str], what: str) -> Dict[str, str]:
+    """Which column probably holds what: {"course_code": "Subject", ...}. An exact name counts more than a part of one."""
+    left = {column: _short(column) for column in columns if column and not about_people(column)}
+    found: Dict[str, str] = {}
+    for same in (lambda known, short: known == short, lambda known, short: len(known) > 3 and known in short):
+        for meaning, names in KNOWN_NAMES[what].items():
+            for known in names.split() if meaning not in found else ():
+                match = next((column for column, short in left.items() if same(known, short)), None)
+                if match is not None:
+                    found[meaning] = match
+                    del left[match]
+                    break
+    return found
+
+
+def fits(columns: Sequence[str], what: str) -> int:
+    """How much of what is needed is there."""
+    has = guess(columns, what)
+    if what == "ROOMS":
+        return sum(name in has for name in ("code", "building", "capacity"))
+    return sum(("course_code" in has, "room_code" in has, "day" in has or "date" in has, "start_time" in has or "time_range" in has or "period" in has))
+
+
+def best_first(tables: Iterable[Table], what: str) -> List[Table]:
+    return sorted(tables, key=lambda t: (-9 if t.grid and what == "TIMETABLE" else -fits(t.columns, what), t.name.lower()))
+
+
+def links(table: Table, tables: Sequence[Table]) -> Dict[str, Dict[str, str]]:
+    """Columns that hold only a number of another table: {"room_id": {"table": "rooms", "key": "id", "text": "room_no"}}."""
+    found = {}
+    for column in guess(table.columns, "TIMETABLE").values():
+        short = _short(column)
+        if not short.endswith("id") or len(short) < 4:
+            continue
+        stem = short[:-2]
+        for other in tables:
+            name = _short(other.name.rpartition(".")[2])
+            if other is table or not (name in (stem, stem + "s", stem + "es") or name.endswith((stem, stem + "s"))):
+                continue
+            key = next((c for c in other.columns if _short(c) in (short, "id")), None)
+            code = guess(other.columns, "ROOMS").get("code") if stem in ("room", "hall", "venue") else None
+            texts = [c for c in other.columns if c != key and not (about_people(c))]
+            text = code or next((c for part in ("name", "code", "title", "no") for c in texts if part in _short(c)), None)
+            if key and text:
+                found[column] = {"table": other.name, "key": key, "text": text}
+                break
+    return found
+
+
+def check_columns(chosen: Dict[str, str], available: Sequence[str]) -> None:
+    for column in chosen.values():
+        if about_people(column):
+            raise SourceProblem(f"The column '{column}' looks personal. OmniSpace does not read names, email addresses or phone numbers.")
+        if column not in available:
+            raise SourceProblem(f"There is no column '{column}' in this table.")
+
+
+# ----------------------------------------------------------------------------
+# Days, times and texts as people write them
+# ----------------------------------------------------------------------------
+_TIME = r"(\d{1,2})(?:[:.](\d{2}))?(?::\d{2}(?:\.\d+)?)?\s*([ap]\.?\s?m\.?)?"
+_ONE_TIME = re.compile(rf"^{_TIME}$", re.I)
+_RANGE = re.compile(rf"^{_TIME}\s*(?:-|–|—|to|till)\s*{_TIME}$", re.I)
+_SHORT_DAYS = {"m": 0, "mo": 0, "t": 1, "tu": 1, "w": 2, "we": 2, "th": 3, "f": 4, "fr": 4, "sa": 5, "su": 6}
+_NO_CLASS = re.compile(r"^\W*$|^\W*(tea|short|lunch)?\s*(break|lunch|recess|holiday|free|nil|none|na|n/a|x)\W*$", re.I)
+
+
+def text_of(value: Any) -> str:
+    """A cell as text: 60.0 is '60', a time is '09:30'."""
+    if value is None:
+        return ""
+    if isinstance(value, dt.datetime):
+        return value.isoformat(sep=" ", timespec="minutes")
+    if isinstance(value, dt.time):
+        return value.strftime("%H:%M")
+    if isinstance(value, dt.timedelta):  # how MySQL gives a time of day
+        minutes = int(value.total_seconds()) // 60
+        return f"{minutes // 60:02d}:{minutes % 60:02d}"
+    if isinstance(value, float) and value.is_integer():
+        return str(int(value))
+    if isinstance(value, (bytes, bytearray, memoryview)):
+        return ""
+    return str(value).strip()
+
+
+def _minutes(hour: str, minute: Optional[str], half: Optional[str]) -> Optional[int]:
+    h, m = int(hour), int(minute or 0)
+    if half:
+        if not 1 <= h <= 12:
+            return None
+        h = h % 12 + (12 if half.lower().startswith("p") else 0)
+    return h * 60 + m if h < 24 and m < 60 else None
+
+
+def clock(value: Any) -> Tuple[Optional[int], bool]:
+    """(minutes after midnight, whether it is clear if morning or afternoon is meant)."""
+    text = text_of(value)
+    if len(text) > 10 and text[4:5] == "-":  # a date and a time
+        text = text[11:]
+    if re.fullmatch(r"\d{3,4}", text):
+        text = f"{text[:-2]}:{text[-2:]}"
+    match = _ONE_TIME.match(text)
+    if not match:
+        return None, True
+    minutes = _minutes(*match.groups())
+    return minutes, bool(match[3]) or minutes is None or minutes >= 13 * 60 or len(match[1]) == 2 and match[1][0] == "0"
+
+
+def time_range(value: Any) -> Optional[Tuple[int, int, bool]]:
+    """'9:00-10:00', '2 to 3 PM' as (start, end, clear)."""
+    match = _RANGE.match(text_of(value))
+    if not match:
+        return None
+    h1, m1, half1, h2, m2, half2 = match.groups()
+    if half2 and not half1:
+        half1 = half2
+        first, last = _minutes(h1, m1, half1), _minutes(h2, m2, half2)
+        if first is not None and last is not None and first >= last:
+            half1 = "am" if half2.lower().startswith("p") else "pm"
+    start, end = _minutes(h1, m1, half1), _minutes(h2, m2, half2)
+    if start is None or end is None:
+        return None
+    return start, end, bool(half1 or half2) or max(start, end) >= 13 * 60
+
+
+def _day_numbers(text: str) -> List[int]:
+    """'Mon', 'Tue/Thu', 'MWF', 'TTh' as 0 for Monday; empty if it is no day."""
+    days: List[int] = []
+    for word in re.split(r"[\s,;/&+]+", text.strip().rstrip(".")):
+        low = word.lower().rstrip(".")
+        full = [n for n, name in enumerate(WEEK) if len(low) >= 3 and name.lower().startswith(low) or low in ("tues", "thur", "thurs") and name.lower().startswith(low)]
+        if full:
+            days.append(full[0])
+        elif low in _SHORT_DAYS:
+            days.append(_SHORT_DAYS[low])
+        elif re.fullmatch(r"(?:Th|Tu|Sa|Su|M|T|W|F)+", word):
+            days += [_SHORT_DAYS[d.lower()] for d in re.findall(r"Th|Tu|Sa|Su|M|T|W|F", word)]
+        else:
+            return []
+    return sorted(set(days))
+
+
+def _date(value: Any) -> str:
+    text = text_of(value)
+    if re.match(r"\d{4}-\d{2}-\d{2}", text):
+        return text[:10]
+    for form in ("%d/%m/%Y", "%d-%m-%Y", "%d.%m.%Y", "%d/%m/%y", "%d-%b-%Y", "%d %b %Y", "%d %B %Y", "%d-%b-%y"):  # the day first, as in India
+        try:
+            return dt.datetime.strptime(text, form).date().isoformat()
+        except ValueError:
+            continue
+    return text
+
+
+# ----------------------------------------------------------------------------
+# From a table to the lines the import understands
+# ----------------------------------------------------------------------------
+def timetable_lines(
+    table: Table, columns: Dict[str, str], *, rooms: Sequence[str] = (), periods: Optional[Dict[str, Sequence[str]]] = None,
+    first_day_number: str = "MONDAY_1", names: Optional[Dict[str, Dict[str, str]]] = None,
+) -> Tuple[List[Dict[str, Any]], List[str]]:
+    """
+    One line per class, with day or date, start and end; and remarks about how the table was understood.
+    `periods`: {"1": ["09:00", "09:50"]}. `names`: what the numbers of a column stand for, {"room_code": {"7": "LH-204"}}.
+    `rooms`: the known room codes, to find them inside a longer text.
+    """
+    check_columns(columns, table.columns)
+    place = {meaning: table.columns.index(column) for meaning, column in columns.items()}
+    lines: List[Dict[str, Any]] = []
+    times: List[Tuple[Dict[str, Any], str, int, bool]] = []
+    monday = FIRST_DAY_NUMBERS[first_day_number]
+
+    for number, row in enumerate(table.rows, table.first_line):
+        def cell(meaning: str, row: Sequence[Any] = row) -> Any:
+            where = place.get(meaning)
+            return row[where] if where is not None and where < len(row) else None
+
+        def said(meaning: str) -> str:
+            text = text_of(cell(meaning))
+            return (names or {}).get(meaning, {}).get(text, text)
+
+        if not any(text_of(value) for value in row):
+            continue
+        line: Dict[str, Any] = {"line": number, "course_code": said("course_code"), "room_code": said("room_code")}
+        if table.grid:
+            line["line"] = row[table.columns.index("line")]
+            line["course_code"], line["room_code"] = _cell_of_a_grid(said("course_code"), rooms, table)
+        if "date" in place:
+            line["date"] = _date(cell("date"))
+        elif "day" in place:
+            day = said("day")
+            line["day"] = WEEK[(int(day) - monday) % 7] if re.fullmatch(r"\d", day) else "/".join(WEEK[d][:3] for d in _day_numbers(day)) if re.fullmatch(r"[A-Za-z]{1,2}|(?:Th|Tu|Sa|Su|M|T|W|F){2,}", day) else day
+        elif isinstance(cell("start_time"), dt.datetime) or re.match(r"\d{4}-\d{2}-\d{2}[ T]", text_of(cell("start_time"))):
+            line["date"] = text_of(cell("start_time"))[:10]
+        else:
+            line["day"] = ""
+        both = time_range(cell("time_range")) if "time_range" in place else None
+        if both:
+            start, end, clear = both
+            times += [(line, "start_time", start, clear), (line, "end_time", end, clear)]
+        elif "period" in place and "start_time" not in place:
+            begin_end = (periods or {}).get(said("period"), ("", ""))
+            line["start_time"], line["end_time"] = begin_end[0], begin_end[1]
+        else:
+            for meaning in ("start_time", "end_time"):
+                minutes, clear = clock(cell(meaning))
+                if minutes is None:
+                    line[meaning] = text_of(cell(meaning) if meaning in place else cell("time_range"))
+                else:
+                    times.append((line, meaning, minutes, clear))
+        if "expected_headcount" in place:
+            line["expected_headcount"] = said("expected_headcount")
+        lines.append(line)
+
+    # "2:00" in a timetable that never says 14:00 or PM is two in the afternoon.
+    afternoon = bool(times) and not any(clear for *_, clear in times) and any(60 <= minutes < 7 * 60 for *_, minutes, _ in times)
+    for line, meaning, minutes, _ in times:
+        minutes += 12 * 60 if afternoon and minutes < 7 * 60 else 0
+        line[meaning] = f"{minutes // 60:02d}:{minutes % 60:02d}"
+    order = ("line", "course_code", "room_code", "day", "date", "start_time", "end_time", "expected_headcount")
+    return [{k: line[k] for k in order if k in line} for line in lines], (["Times from 1:00 to 6:59 are read as afternoon, because the table never says AM or PM."] if afternoon else [])
+
+
+def _cell_of_a_grid(text: str, rooms: Sequence[str], table: Table) -> Tuple[str, str]:
+    """'DBMS\\nLH-204\\nDr. Rao' is the class DBMS in LH-204. A sheet that is about one room names it above or on its tab."""
+    def room_in(words: str) -> str:
+        found = [r for r in rooms if re.search(rf"(?<![\w-]){re.escape(r)}(?![\w-])", words, re.I)]
+        return max(found, key=len, default="")
+
+    room = room_in(text)
+    first = next((part for part in re.split(r"[\n|]+", text) if part.strip() and room_in(part) != part.strip()), text)
+    course = re.sub(rf"\(?\[?\s*{re.escape(room)}\s*\]?\)?", " ", first, flags=re.I) if room else first
+    return re.sub(r"\s+", " ", course).strip(" -,:/()") or text.strip(), room or room_in(table.name) or room_in(table.title)
+
+
+_ROOM_TYPES = (
+    ("computer_lab", r"comput|\bit\b|language lab"), ("wet_lab", r"\blab|chem|bio|physics|workshop"), ("server_room", r"server|data cent"),
+    ("lecture_hall", r"lecture|auditor|theatre|hall"), ("seminar_room", r"seminar|tutorial|conference"), ("boardroom", r"board|meeting"), ("study_room", r"study|library|reading"),
+)
+
+
+def room_lines(table: Table, columns: Dict[str, str]) -> List[Dict[str, Any]]:
+    """One line per room. An unknown lab counts as a wet lab, because those are never turned down or given away."""
+    check_columns(columns, table.columns)
+    place = {meaning: table.columns.index(column) for meaning, column in columns.items()}
+    lines = []
+    for number, row in enumerate(table.rows, table.first_line):
+        def said(meaning: str, row: Sequence[Any] = row) -> str:
+            where = place.get(meaning)
+            return text_of(row[where]) if where is not None and where < len(row) else ""
+
+        if not any(text_of(value) for value in row):
+            continue
+        floor, seats, kind = said("floor").lower(), said("capacity"), said("type").lower()
+        digits = re.search(r"-?\d+", floor)
+        lines.append({
+            "line": number, "code": said("code"), "name": said("name"), "building": said("building"),
+            "floor": int(digits[0]) if digits and int(digits[0]) >= 1 else 1 if not floor or digits or "ground" in floor or floor.startswith("g") else None,
+            "capacity": int(seats) if seats.isdigit() else None,
+            "type": next((name for name, pattern in _ROOM_TYPES if re.search(pattern, kind)), "classroom"),
+        })
+    return lines
+
+
+# ----------------------------------------------------------------------------
+# Files
+# ----------------------------------------------------------------------------
+def tables_of_file(name: str, data: bytes) -> List[Table]:
+    low = name.lower()
+    if not data.strip():
+        raise SourceProblem("This file is empty.")
+    if low.endswith(".xls") or data[:4] == b"\xd0\xcf\x11\xe0":
+        raise SourceProblem("This is an old Excel file. Open it in Excel and save it as .xlsx.")
+    if data[:2] == b"PK" or low.endswith((".xlsx", ".xlsm")):
+        sheets = _excel(data)
+    elif b"\0" in data[:2000] or data[:4] == b"%PDF":
+        raise SourceProblem("This file cannot be read. Use an Excel file (.xlsx) or a CSV file.")
+    else:
+        sheets = [(re.sub(r"\.\w+$", "", name) or "file", _csv(data))]
+    found = [_table(title, rows) for title, rows in sheets if any(any(text_of(v) for v in row) for row in rows)]
+    if not found:
+        raise SourceProblem("There is nothing in this file.")
+    return found
+
+
+def _csv(data: bytes) -> List[List[Any]]:
+    for encoding in ("utf-8-sig", "cp1252"):
+        try:
+            text = data.decode(encoding)
+            break
+        except UnicodeDecodeError:
+            continue
+    else:
+        raise SourceProblem("This file is not readable as text. Save it as CSV (UTF-8).")
+    top = "\n".join(text.splitlines()[:20])
+    mark = max(",;\t|", key=top.count)
+    csv.field_size_limit(1_000_000)
+    rows: List[List[Any]] = []
+    for row in csv.reader(io.StringIO(text), delimiter=mark):
+        rows.append(list(row))
+        if len(rows) > MOST_ROWS:
+            raise SourceProblem(f"This file has more than {MOST_ROWS:,} lines. Split it into smaller files.")
+    return rows
+
+
+def _excel(data: bytes) -> List[Tuple[str, List[List[Any]]]]:
+    import openpyxl
+
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as packed:
+            if sum(part.file_size for part in packed.infolist()) > MOST_UNPACKED:
+                raise SourceProblem("This Excel file is too large. Keep only the sheets with the rooms or the timetable.")
+        book = openpyxl.load_workbook(io.BytesIO(data), data_only=True)
+    except SourceProblem:
+        raise
+    except Exception as exc:
+        raise SourceProblem("This Excel file could not be opened. Save it again as .xlsx, without a password.") from exc
+    sheets = []
+    for sheet in book.worksheets:
+        if sheet.max_row > MOST_ROWS:
+            raise SourceProblem(f"The sheet '{sheet.title}' has more than {MOST_ROWS:,} lines. Split it into smaller files.")
+        rows = [list(row) for row in sheet.iter_rows(values_only=True, max_col=min(sheet.max_column, 200))]
+        for area in sheet.merged_cells.ranges:  # a merged cell counts for every cell it covers
+            value = rows[area.min_row - 1][area.min_col - 1] if area.min_row <= len(rows) and area.min_col <= len(rows[0]) else None
+            for r in range(area.min_row - 1, min(area.max_row, len(rows))):
+                for c in range(area.min_col - 1, min(area.max_col, len(rows[r]))):
+                    rows[r][c] = value
+        sheets.append((sheet.title, rows))
+    return sheets
+
+
+def _table(name: str, rows: List[List[Any]]) -> Table:
+    """Finds the line with the column names, or the week that was drawn as a grid."""
+    drawn = _grid(name, rows)
+    if drawn:
+        return drawn
+    top = [(max(fits([text_of(v) for v in row], "TIMETABLE"), fits([text_of(v) for v in row], "ROOMS")), -n) for n, row in enumerate(rows[:20])]
+    head = -max(top)[1] if max(top)[0] >= 2 else next(n for n, row in enumerate(rows) if any(text_of(v) for v in row))
+    columns = [text_of(v) for v in rows[head]]
+    used = [n for n, column in enumerate(columns) if column]
+    return Table(name, [columns[n] for n in used], [[row[n] if n < len(row) else None for n in used] for row in rows[head + 1:]], head + 2, _above(rows, head))
+
+
+def _above(rows: List[List[Any]], line: int) -> str:
+    return " ".join(dict.fromkeys(text_of(v) for row in rows[:line] for v in row if text_of(v)))[:300]
+
+
+def _grid(name: str, rows: List[List[Any]]) -> Optional[Table]:
+    for head, row in enumerate(rows[:20]):
+        across_times = {c: time_range(v) for c, v in enumerate(row) if time_range(v)}
+        across_days = {c: _day_numbers(text_of(v)) for c, v in enumerate(row) if len(text_of(v)) >= 2 and _day_numbers(text_of(v))}
+        if len(across_times) >= 2 or len(across_days) >= 2:
+            break
+    else:
+        return None
+    by_time = len(across_times) >= 2
+    slots: List[Tuple[str, int, int, bool, str, int]] = []  # day, start, end, clear, text, line
+    side: Any = None
+    first = min(across_times if by_time else across_days)
+    for number, row in enumerate(rows[head + 1:], head + 2):
+        named = [v for v in row[:first] if (_day_numbers(text_of(v)) if by_time else time_range(v))]
+        side = named[0] if named else side if by_time else None
+        if side is None:
+            continue
+        for column, across in (across_times if by_time else across_days).items():
+            text = text_of(row[column]) if column < len(row) else ""
+            if _NO_CLASS.match(text):
+                continue
+            start, end, clear = across if by_time else time_range(side)  # type: ignore[misc]
+            day = text_of(side) if by_time else text_of(rows[head][column])
+            slots.append((day, start, end, clear, text, number))
+    if not slots:
+        return None
+    # A class over two slots stands in both of them.
+    lines: List[List[Any]] = []
+    for day, start, end, clear, text, number in sorted(slots, key=lambda s: (_day_numbers(s[0]), s[4], s[5] if by_time else 0, s[1])):
+        last = lines[-1] if lines else None
+        if last and last[0] == day and last[4] == text and last[2] == start and (last[5] == number or not by_time):
+            last[2] = end
+        else:
+            lines.append([day, start, end, clear, text, number])
+    lines.sort(key=lambda s: (s[5], s[1]) if by_time else (_day_numbers(s[0]), s[1]))
+
+    def said(minutes: int, clear: bool) -> str:
+        if clear and minutes < 13 * 60:
+            return f"{(minutes // 60 - 1) % 12 + 1}:{minutes % 60:02d} {'PM' if minutes >= 720 else 'AM'}"
+        return f"{minutes // 60}:{minutes % 60:02d}"
+
+    return Table(
+        name, ["class", "day", "from", "to", "line"], [[text, day, said(start, clear), said(end, clear), number] for day, start, end, clear, text, number in lines],
+        head + 2, _above(rows, head), grid=True)
+
+
+# ----------------------------------------------------------------------------
+# Databases
+# ----------------------------------------------------------------------------
+def _any_address(host: str, port: int) -> str:
+    return str(socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)[0][4][0])
+
+
+class Database:
+    """An open connection that can only list tables and read columns."""
+
+    LIST = (
+        "SELECT table_schema, table_name, column_name FROM {catalog} WHERE table_schema NOT IN "
+        "('pg_catalog', 'information_schema', 'INFORMATION_SCHEMA', 'mysql', 'performance_schema', 'sys') ORDER BY table_schema, table_name, ordinal_position")
+
+    def __init__(self, kind: str, connection: Any) -> None:
+        self.kind, self.connection = kind, connection
+        self._tables: Optional[List[Table]] = None
+
+    def __enter__(self) -> "Database":
+        return self
+
+    def __exit__(self, *_: Any) -> None:
+        try:
+            self.connection.close()
+        except Exception:  # nosec B110 - it is over anyway
+            pass
+
+    def _ask(self, sql: str, most: int) -> List[Any]:
+        cursor = self.connection.cursor()
+        try:
+            cursor.execute(sql)
+            return list(cursor.fetchmany(most))
+        except Exception as exc:
+            raise _in_plain_words(exc, "") from exc
+        finally:
+            cursor.close()
+
+    def tables(self) -> List[Table]:
+        if self._tables is None:
+            catalog = "INFORMATION_SCHEMA.COLUMNS" if self.kind == "SQL_SERVER" else "information_schema.columns"
+            sql = self.LIST.replace("{catalog}", catalog)
+            if self.kind == "SQL_SERVER":  # names there can count capital letters
+                sql = re.sub(r"(table_schema|table_name|column_name|ordinal_position)", lambda m: m[1].upper(), sql)
+            found: Dict[str, Table] = {}
+            for schema, name, column in self._ask(sql, 100_000):
+                found.setdefault(f"{text_of(schema)}.{text_of(name)}", Table(f"{text_of(schema)}.{text_of(name)}", [])).columns.append(text_of(column))
+            if not found:
+                raise SourceProblem("This login sees no tables. Ask whoever looks after the database to let it read the tables with the rooms and the timetable.")
+            self._tables = list(found.values())
+        return self._tables
+
+    def _quoted(self, name: str) -> str:
+        if self.kind == "MYSQL":
+            return "`" + name.replace("`", "``") + "`"
+        if self.kind == "SQL_SERVER":
+            return "[" + name.replace("]", "]]") + "]"
+        return '"' + name.replace('"', '""') + '"'
+
+    def read(self, table_name: str, columns: Sequence[str]) -> Table:
+        """These columns of this table. Both must be in the list of tables, so nothing else ever gets into the statement."""
+        known = next((t for t in self.tables() if t.name == table_name), None)
+        if known is None:
+            raise SourceProblem(f"There is no table '{table_name}' any more, or this login may not read it.")
+        wanted = list(dict.fromkeys(columns))
+        check_columns({c: c for c in wanted}, known.columns)
+        names = ", ".join(self._quoted(c) for c in wanted)
+        place = ".".join(self._quoted(part) for part in table_name.split(".", 1))
+        top, limit = (f"TOP {MOST_ROWS + 1} ", "") if self.kind == "SQL_SERVER" else ("", f" LIMIT {MOST_ROWS + 1}")
+        rows = self._ask(f"SELECT {top}{names} FROM {place}{limit}", MOST_ROWS + 1)  # nosec B608 - names from the database's own list, quoted
+        if len(rows) > MOST_ROWS:
+            raise SourceProblem(f"'{table_name}' has more than {MOST_ROWS:,} lines. Ask for a view that holds only this term.")
+        return Table(table_name, wanted, [list(row) for row in rows], first_line=1)
+
+
+def open_database(
+    kind: str, host: str, database: str, user: str, password: str, port: int = 0, *, own_certificate: bool = False, plain: bool = False,
+    address_of: Callable[[str, int], str] = _any_address,
+) -> Database:
+    """
+    Open it for reading only. The connection is encrypted; `own_certificate` accepts one that no known office signed, and
+    `plain` also an open connection, for use inside one's own network. `address_of` decides where it may connect to.
+    """
+    if kind not in PORTS:
+        raise SourceProblem("Choose PostgreSQL, MySQL or SQL Server.")
+    host, port = host.strip(), int(port or PORTS[kind])
+    if not host or not database.strip():
+        raise SourceProblem("Enter the address and the name of the database.")
+    try:
+        address = address_of(host, port)
+        opener = {"POSTGRESQL": _postgresql, "MYSQL": _mysql, "SQL_SERVER": _sql_server}[kind]
+        return Database(kind, opener(host, port, address, database.strip(), user, password, own_certificate, plain))
+    except SourceProblem:
+        raise
+    except ModuleNotFoundError as exc:
+        package = {"POSTGRESQL": '"psycopg[binary]"', "MYSQL": "pymysql", "SQL_SERVER": "python-tds"}[kind]
+        raise SourceProblem(f"The part that talks to this kind of database is missing. Install it with: pip install {package}") from exc
+    except Exception as exc:
+        if type(exc).__name__ == "PermissionDeniedError":
+            raise
+        raise _in_plain_words(exc, host) from exc
+
+
+def _known_offices() -> str:
+    return ssl.get_default_verify_paths().cafile or "/etc/ssl/certs/ca-certificates.crt"
+
+
+def _postgresql(host: str, port: int, address: str, database: str, user: str, password: str, own_certificate: bool, plain: bool) -> Any:
+    import psycopg
+
+    mode = {"sslmode": "prefer"} if plain else {"sslmode": "require"} if own_certificate else {"sslmode": "verify-full", "sslrootcert": _known_offices()}
+    connection = psycopg.connect(host=host, hostaddr=address, port=port, dbname=database, user=user, password=password, connect_timeout=10, **mode)  # type: ignore[arg-type]
+    connection.read_only = True
+    connection.execute(f"SET statement_timeout = {SECONDS * 1000}")
+    return connection
+
+
+def _mysql(host: str, port: int, address: str, database: str, user: str, password: str, own_certificate: bool, plain: bool) -> Any:
+    import pymysql
+
+    context = ssl.create_default_context()
+    if own_certificate or plain:
+        context.check_hostname, context.verify_mode = False, ssl.CERT_NONE
+    connection = pymysql.connect(
+        host=host, port=port, user=user, password=password, database=database, ssl=context, charset="utf8mb4",
+        connect_timeout=10, read_timeout=SECONDS, write_timeout=SECONDS, defer_connect=True)
+    try:
+        connection.connect(socket.create_connection((address, port), 10))
+    except pymysql.err.OperationalError as exc:
+        if not (plain and "SSL" in str(exc)):
+            raise
+        connection.ssl = False
+        connection.connect(socket.create_connection((address, port), 10))
+    if not plain and not isinstance(connection._sock, ssl.SSLSocket):
+        connection.close()
+        raise SourceProblem("This database does not offer an encrypted connection, so the password was not sent. Switch on TLS there, or use the campus program.")
+    with connection.cursor() as cursor:
+        cursor.execute("SET SESSION TRANSACTION READ ONLY")
+        cursor.execute("START TRANSACTION READ ONLY")
+    return connection
+
+
+def _sql_server(host: str, port: int, address: str, database: str, user: str, password: str, own_certificate: bool, plain: bool) -> Any:
+    import pytds
+
+    if own_certificate and not plain:
+        raise SourceProblem("For SQL Server a certificate from a known office is needed, as Azure has it. Otherwise use the campus program.")
+    secure = {} if plain else {"cafile": _known_offices(), "validate_host": True}
+    return pytds.connect(
+        dsn=host, port=port, database=database, user=user, password=password, timeout=SECONDS, login_timeout=10, autocommit=False, readonly=True,
+        sock=socket.create_connection((address, port), 10), **secure)
+
+
+def _in_plain_words(exc: Exception, host: str) -> SourceProblem:
+    text = f"{type(exc).__name__} {exc}".lower()
+    for words, sentence in (
+        (("certificate", "self-signed", "self signed"), "The database shows a certificate that no known office signed. If it is your own database, tick 'It uses its own certificate'."),
+        (("does not support ssl", "ssl is required", "does not support tls"), "This database does not offer an encrypted connection, so the password was not sent. Switch on TLS there, or use the campus program."),
+        (("password", "access denied", "login failed", "authentication"), "The user name or the password is not right, or this login may not open this database."),
+        (("unknown database", "does not exist", "cannot open database"), "There is no database or table with this name."),
+        (("permission denied", "command denied", "not authorized"), "This login may not read this table."),
+        (("statement timeout", "canceling statement", "lost connection", "max_statement_time"), "The database took too long to answer. Ask for a view that holds only this term."),
+        (("timeout", "timed out", "refused", "unreachable", "gaierror", "not known", "no route", "resolve"),
+         f"{host or 'The database'} cannot be reached from here. If it is only reachable inside the campus, use the campus program."),
+    ):
+        if any(word in text for word in words):
+            return SourceProblem(sentence)
+    return SourceProblem("The database could not be read. Please check the address, the login and the table.")

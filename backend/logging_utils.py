@@ -14,7 +14,6 @@ import sys
 from datetime import datetime, timezone
 from typing import Any, Dict, Optional
 
-
 SENSITIVE_KEY_FRAGMENTS = (
     "authorization",
     "cookie",

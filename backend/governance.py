@@ -43,7 +43,6 @@ from backend.core import (
     iso_now,
 )
 
-
 PLATFORM_ADMIN_TYPES = {"PLATFORM_ADMIN", "ON_PREM_ADMIN"}
 # The platform team. Blocked here always: backend.deps.platform_gate() applies an organisation's permission.
 SERVICE_PROVIDER_ROLES = {"MASTER_OWNER", "MASTER_ADMIN"}

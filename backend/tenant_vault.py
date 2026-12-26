@@ -245,6 +245,7 @@ class TenantVaultEngine:
         store = self.store
         places: List[Tuple[Any, Any]] = [(store.org_workspaces_data, tenant_id), (store.org_profiles, tenant_id)]
         places += [(connection, "encrypted_credentials") for connection in store.storage_connections.get(tenant_id, [])]
+        places += [(source, "secret") for source in store.data_sources.values() if source["tenant_id"] == tenant_id]
         for owner, items in store.personal_vaults.items():
             if owner.startswith(f"{tenant_id}::"):
                 places += [(items, index) for index in range(len(items))]

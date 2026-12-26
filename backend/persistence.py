@@ -31,8 +31,27 @@ from weakref import WeakKeyDictionary
 
 from backend import occupancy
 from backend.core import campus_timezone
-from backend.database import LOCK_WAIT_SECONDS, DatabaseUnavailableError, Postgres, Session, SQLite, plain_errors, transaction
-from backend.layout import COLLECTIONS, LOGS, NOT_IN_MEMORY, PARTS, Changes, Working, current_work, differences, empty_data, parts_that_differ
+from backend.database import (
+    LOCK_WAIT_SECONDS,
+    DatabaseUnavailableError,
+    Postgres,
+    Session,
+    SQLite,
+    plain_errors,
+    transaction,
+)
+from backend.layout import (
+    COLLECTIONS,
+    LOGS,
+    NOT_IN_MEMORY,
+    PARTS,
+    Changes,
+    Working,
+    current_work,
+    differences,
+    empty_data,
+    parts_that_differ,
+)
 from backend.logging_utils import get_json_logger, log_event
 
 __all__ = ["ChangedMeanwhile", "DatabaseUnavailableError", "PersistenceManager", "Work"]

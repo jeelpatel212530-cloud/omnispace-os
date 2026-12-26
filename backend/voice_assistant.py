@@ -38,7 +38,6 @@ from backend.core import (
 )
 from backend.engines import MAX_DESCRIPTION, RBACEnforcer
 
-
 SUPPORTED_TIERS = ("SAAS", "BYOC", "ON_PREM")
 DEFAULT_WAKE_WORD = "hey omnispace"
 DEFAULT_WAKE_ALIASES = (

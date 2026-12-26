@@ -26,12 +26,11 @@ THIS_COMPUTER = frozenset({"localhost", "127.0.0.1", "0.0.0.0", "::1", "metadata
 def refused(ip: IP, service: bool = False) -> bool:
     """Whether this server may not connect there. `service`: a voice or AI server, which can run on the same computer."""
     ip = getattr(ip, "ipv4_mapped", None) or ip
-    own_server = normalize_deploy_mode(os.getenv("DEPLOY_MODE") or os.getenv("DEPLOYMENT_MODE") or "") != "saas"
     if ip.is_loopback:
-        return not (own_server and service)
+        return not (own_server() and service)
     if ip.is_link_local or ip.is_multicast or ip.is_unspecified or ip.is_reserved:
         return True
-    return not ip.is_global and not own_server
+    return not ip.is_global and not own_server()
 
 
 def check_address(url: str, service: bool = False) -> None:
@@ -111,3 +110,19 @@ def urlopen(request: Union[str, urllib.request.Request], timeout: float, service
     check_address(request if isinstance(request, str) else request.full_url, service)
     opener = urllib.request.build_opener(_Redirects(service), _Http(service), _Https(service))
     return opener.open(request, timeout=timeout)
+
+
+def own_server() -> bool:
+    return normalize_deploy_mode(os.getenv("DEPLOY_MODE") or os.getenv("DEPLOYMENT_MODE") or "") != "saas"
+
+
+def address_of(host: str, port: int) -> str:
+    """The number address to connect to, for connections that are not web requests. On their own server the database may be on the same computer."""
+    try:
+        found = [str(info[4][0]) for info in socket.getaddrinfo(host.strip("[]"), port, type=socket.SOCK_STREAM)]
+    except UnicodeError as exc:
+        raise socket.gaierror(f"{host} is not known") from exc
+    for address in found:
+        if refused(ipaddress.ip_address(address.partition("%")[0]), service=True):
+            raise PermissionDeniedError(f"The address {host} is not allowed: it leads to an internal one.")
+    return found[0]

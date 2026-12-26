@@ -11,6 +11,7 @@ from __future__ import annotations
 import gc
 import hashlib
 import logging
+import re
 import traceback
 from functools import partial
 from pathlib import Path
@@ -21,12 +22,11 @@ from fastapi import HTTPException, Request
 from backend import archive, backup
 from backend.assistant import AICopilotAgent
 from backend.auth import (
+    SESSION_COOKIE_NAME,
     AuthError,
     AuthManager,
-    SESSION_COOKIE_NAME,
     load_local_dotenv,
 )
-
 from backend.config import OmniSpaceSettings, load_settings
 from backend.connectors import CalendarICSConnector, QRPlaqueRenderer, WiFiSNMPCollector
 from backend.core import (
@@ -72,6 +72,7 @@ from backend.pre_stage6_upgrades import (
     VisitorGatepassAndParkingEngine,
 )
 from backend.scheduler import BackgroundJobScheduler
+from backend.sources import DataSources
 from backend.spatial_ai import SpatialAIEngine
 from backend.stage6_hardening import (
     DatabaseBackupVerifier,
@@ -248,11 +249,22 @@ def _run_daily_backup_job() -> Dict[str, Any]:
     return {**removed, "backup": db_backup_verifier.daily()}
 
 
+data_sources = DataSources(
+    store, tenant_vault, etl_engine, spatial_ai_engine,
+    tell=lambda tenant_id, title, message: notification_dispatcher.dispatch(tenant_id, "DATA_SOURCE_NEEDS_YOU", title, message, severity="WARNING"),
+)
+
+
+def _run_sources_job() -> Dict[str, Any]:
+    return data_sources.run_due(persistence)
+
+
 background_scheduler = BackgroundJobScheduler(
     persistence,
     sla_runner=_run_sla_job,
     ghost_runner=_run_ghost_job,
     backup_runner=_run_daily_backup_job,
+    source_runner=_run_sources_job,
     message_runner=lambda: notification_dispatcher.send_waiting(persistence),
     sla_interval_seconds=settings.scheduler_sla_interval_seconds,
     ghost_interval_seconds=settings.scheduler_ghost_interval_seconds,
@@ -418,6 +430,7 @@ AUTH_EXEMPT_MUTATION_PATHS = {
 }
 
 CONNECTOR_PATHS = ("/api/v1/connectors/wifi-snmp/ingest", "/api/v1/telemetry/webhook")
+CONNECTOR_PATH_PATTERN = re.compile(r"^/api/v1/(gatepasses/[^/]+/telemetry|connectors/[^/]+/source-lines)$")
 
 
 def kiosk_cookie_name(tenant_id: str, space_id: str) -> str:
@@ -521,7 +534,7 @@ def require_access(request: Request) -> None:
         return
     key = _connector_key(request)  # for which institution it is good is checked by _authorize_device
     if key and (auth_manager.verify_connector_key(key) or auth_manager.sensor_key(key)) and (
-        path in CONNECTOR_PATHS or (path.startswith("/api/v1/gatepasses/") and path.endswith("/telemetry"))
+        path in CONNECTOR_PATHS or CONNECTOR_PATH_PATTERN.match(path)
     ):
         return
     raise HTTPException(status_code=401, detail="Authentication required. Please sign in.")

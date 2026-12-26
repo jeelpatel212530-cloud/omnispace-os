@@ -12,7 +12,6 @@ import html
 import re
 from typing import Tuple
 
-
 _FORBIDDEN_TAG_BLOCK_RE = re.compile(
     r"<\s*(script|foreignobject|iframe|object|embed|style)\b[^>]*>.*?<\s*/\s*\1\s*>",
     re.IGNORECASE | re.DOTALL,

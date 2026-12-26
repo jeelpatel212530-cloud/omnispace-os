@@ -25,17 +25,17 @@ import threading
 import uuid
 from collections import defaultdict
 from datetime import date, datetime, time, timedelta, timezone
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Iterable, Iterator, List, Optional, Sequence, Tuple
 
 from backend.core import (
-    ConflictError,
     HARD_EXCLUDED_SPACE_TYPES,
     MAX_CAPACITY,
     OPEN_TICKET_STATES,
-    OmniSpaceStore,
-    PermissionDeniedError,
     ROLE_PERMISSIONS,
     SIGNAL_SOURCES,
+    ConflictError,
+    OmniSpaceStore,
+    PermissionDeniedError,
     TenantIsolationError,
     ZeroPIIViolationError,
     campus_timezone,
@@ -48,7 +48,6 @@ from backend.core import (
     utc_now,
     validate_zero_pii,
 )
-
 
 STATUTORY_EMERGENCY_DISCLAIMER = (
     "MANDATORY STATUTORY DISCLAIMER: The OmniSpace Supplementary Emergency Triage View "
@@ -426,13 +425,30 @@ class SanitizedETLWorker:
         The file says all there is about each course in it: coming classes an earlier file gave the same
         course on those days are cancelled when they are no longer there.
         """
+        reader = csv.DictReader(io.StringIO(csv_text.lstrip("\ufeff").strip()))
+        headers = reader.fieldnames or []
+        kept = {h: h.strip().lower() for h in headers if h.strip().lower() not in self.DROP_COLUMNS}
+
+        def lines() -> Iterator[Dict[str, Any]]:
+            for given in reader:
+                yield {"line": reader.line_num, **{name: str(given.get(header) or "").strip() for header, name in kept.items()}}
+
+        missing = [c for c in self.REQUIRED_COLUMNS if c not in kept.values()]
+        result = self.import_lines(tenant_id, lines(), first_day, last_day, apply=apply, created_by=created_by, missing=missing)
+        return {**result, "dropped_pii_columns": [h for h in headers if h not in kept]}
+
+    def import_lines(
+        self, tenant_id: str, lines_in: Iterable[Dict[str, Any]], first_day: Optional[str], last_day: Optional[str], *,
+        apply: bool = False, created_by: Optional[str] = None, missing: Sequence[str] = (), source: str = SOURCE, whole: bool = False,
+    ) -> Dict[str, Any]:
+        """
+        Check lines with course_code, room_code, day (or date), start_time and end_time, and with `apply` add their classes.
+        `whole`: the lines are the complete timetable of this source, so its classes of courses that are gone are cancelled too.
+        """
         org = self.store._assert_tenant(tenant_id)
         term = self._term(first_day, last_day)
         if apply and not term:
             raise ValueError("Give the first and the last day of the timetable.")
-        reader = csv.DictReader(io.StringIO(csv_text.lstrip("\ufeff").strip()))
-        headers = reader.fieldnames or []
-        kept = {h: h.strip().lower() for h in headers if h.strip().lower() not in self.DROP_COLUMNS}
         rooms = {s["code"].upper(): s for s in self.store.spaces.values() if s["tenant_id"] == tenant_id}
 
         lines: List[Dict[str, Any]] = []
@@ -440,18 +456,20 @@ class SanitizedETLWorker:
         redactions = 0
         classes: Dict[Tuple[str, str, datetime, datetime], Dict[str, Any]] = {}
         first_line: Dict[Tuple[Any, ...], int] = {}
+        number = 1
 
         def flag(kind: str, detail: str, left_out: bool = True) -> None:
-            flagged.append({"row": len(lines), "line": reader.line_num, "type": kind, "detail": detail, "left_out": left_out})
+            flagged.append({"row": len(lines), "line": number, "type": kind, "detail": detail, "left_out": left_out})
 
-        missing = [c for c in self.REQUIRED_COLUMNS if c not in kept.values()]
         if missing:
             flag("MISSING_COLUMNS", f"The first line must name the columns. Missing: {', '.join(missing)}.")
 
-        for given in reader:
+        for given in lines_in:
+            number = given["line"]
             line = {}
-            for header, name in kept.items():
-                text = str(given.get(header) or "").strip()
+            for name, text in given.items():
+                if name == "line":
+                    continue
                 for pattern, token in self.PRIVATE_TEXT:
                     text, count = pattern.subn(token, text)
                     redactions += count
@@ -466,7 +484,7 @@ class SanitizedETLWorker:
                 continue
             people = int(people_text) if people_text else None
             if not room:
-                flag("UNMAPPED_LEGACY_ROOM", f"There is no room with the code '{line.get('room_code', '')}'.")
+                flag("UNMAPPED_LEGACY_ROOM", f"There is no room with the code '{line['room_code']}'." if line.get("room_code") else f"It does not say in which room {course or 'this class'} is.")
                 continue
             line["mapped_space_id"] = room["space_id"]
             if people and people > room["capacity"]:
@@ -478,29 +496,29 @@ class SanitizedETLWorker:
             try:
                 if not course:
                     raise ValueError("The course_code is empty.")
-                days, begins, ends = self._week_days(line["day"]), self._clock(line["start_time"]), self._clock(line["end_time"])
+                on, begins, ends = self._days_of(line), self._clock(line["start_time"]), self._clock(line["end_time"])
                 if ends <= begins:
                     raise ValueError(f"The end time {line['end_time']} is not after the start time {line['start_time']}.")
             except ValueError as problem:
                 flag("UNREADABLE_LINE", str(problem))
                 continue
-            same = (course, room["space_id"], tuple(days), begins, ends)
+            same = (course, room["space_id"], on, begins, ends)
             if same in first_line:
                 flag("REPEATED_LINE", f"The same class is already on line {first_line[same]}.")
                 continue
-            first_line[same] = reader.line_num
+            first_line[same] = number
             for day in term:
-                if day.weekday() in days:
+                if day == on or isinstance(on, tuple) and day.weekday() in on:
                     start, end = (datetime.combine(day, t, tzinfo=campus_timezone(org)).astimezone(timezone.utc) for t in (begins, ends))
                     if end > utc_now():
-                        classes[(course, room["space_id"], start, end)] = self._csv_class(tenant_id, course, room, start, end, people, created_by)
+                        classes[(course, room["space_id"], start, end)] = self._imported_class(tenant_id, course, room, start, end, people, created_by, source)
 
-        old = self._classes_of_courses(tenant_id, {c for c, *_ in first_line}, term, org)
+        old = self._classes_of_courses(tenant_id, {c for c, *_ in first_line}, term, org, source if whole else None)
         new = {ev["event_id"]: ev for key, ev in classes.items() if key not in old}
-        gone = [
-            ev for key, ev in old.items()
-            if key not in classes and ev["status"] == "ACTIVE" and ev.get("sync_source") == self.SOURCE and key[3] > utc_now()
+        theirs = [
+            (key, ev) for key, ev in old.items() if ev["status"] == "ACTIVE" and ev.get("sync_source") == source and key[3] > utc_now()
         ]
+        gone = [ev for key, ev in theirs if key not in classes]
         if apply:
             self.store.schedules.update(new)
             for ev in gone:
@@ -508,7 +526,6 @@ class SanitizedETLWorker:
             self.store.emit_event(tenant_id, "TIMETABLE_CSV_IMPORTED", {"added": len(new), "cancelled": len(gone)})
         return {
             "rows_processed": len(lines),
-            "dropped_pii_columns": [h for h in headers if h not in kept],
             "inline_pii_redactions": redactions,
             "anomalies_flagged": flagged,
             "sanitized_preview": lines[:10],
@@ -516,8 +533,18 @@ class SanitizedETLWorker:
             "classes_to_add": len(new),
             "already_there": len(classes) - len(new),
             "classes_to_cancel": len(gone),
+            "classes_from_here": len(theirs),
             "overlaps": self.store.overlapping_classes(tenant_id, new),
         }
+
+    def _days_of(self, line: Dict[str, Any]) -> Any:
+        """The one date of a class, or its days of the week."""
+        if not line.get("date"):
+            return tuple(self._week_days(line["day"]))
+        try:
+            return date.fromisoformat(line["date"])
+        except ValueError:
+            raise ValueError(f"'{line['date']}' is not a date. Write it like 2027-01-05.") from None
 
     @staticmethod
     def _term(first_day: Optional[str], last_day: Optional[str]) -> List[date]:
@@ -555,24 +582,25 @@ class SanitizedETLWorker:
                 continue
         raise ValueError(f"'{text}' is not a time. Write it like 09:30.")
 
-    def _csv_class(
-        self, tenant_id: str, course: str, room: Dict[str, Any], start: datetime, end: datetime, people: Optional[int], created_by: Optional[str]
+    @staticmethod
+    def _imported_class(
+        tenant_id: str, course: str, room: Dict[str, Any], start: datetime, end: datetime, people: Optional[int], created_by: Optional[str], source: str
     ) -> Dict[str, Any]:
         return {
             "event_id": f"ev-csv-{uuid.uuid4().hex[:10]}", "tenant_id": tenant_id, "space_id": room["space_id"],
             "title": course, "course_or_dept_code": course, "cohort_id": "CSV-IMPORT",
             "start_time": start.isoformat(), "end_time": end.isoformat(),
             "priority_weight": priority_from_name(course), "buffer_mins": 10, "status": "ACTIVE",
-            "attendee_count": people, "created_by": created_by, "sync_source": self.SOURCE,
+            "attendee_count": people, "created_by": created_by, "sync_source": source,
         }
 
     def _classes_of_courses(
-        self, tenant_id: str, courses: set[str], term: List[date], org: Dict[str, Any]
+        self, tenant_id: str, courses: set[str], term: List[date], org: Dict[str, Any], source: Optional[str]
     ) -> Dict[Tuple[str, str, datetime, datetime], Dict[str, Any]]:
-        """What the timetable already holds for these courses on these days, also classes released or cancelled by people."""
+        """What the timetable already holds on these days for these courses, also classes released or cancelled by people; and everything of `source`."""
         found = {}
         for ev in self.store.schedules.values():
-            if ev["tenant_id"] != tenant_id or ev["course_or_dept_code"] not in courses or not term:
+            if ev["tenant_id"] != tenant_id or not term or not (ev["course_or_dept_code"] in courses or source and ev.get("sync_source") == source):
                 continue
             start, end = parse_iso(ev["start_time"]), parse_iso(ev["end_time"])
             kept = ev["status"] != "CANCELLED" or ev.get("cancelled_in_app")

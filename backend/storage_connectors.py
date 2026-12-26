@@ -25,7 +25,6 @@ from backend.aws_probe import (
 from backend.core import PermissionDeniedError, TenantIsolationError, iso_now
 from backend.tenant_vault import TenantVaultEngine
 
-
 SUPPORTED_CLOUD_PROVIDERS = {
     "AWS": {
         "label": "Amazon Web Services (AWS)",

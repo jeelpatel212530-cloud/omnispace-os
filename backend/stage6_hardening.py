@@ -39,8 +39,8 @@ from typing import Any, Callable, Deque, Dict, Iterable, List, Optional, Set, Tu
 
 from backend import backup, outbound
 from backend.core import (
-    OmniSpaceStore,
     PII_FORBIDDEN_KEYS,
+    OmniSpaceStore,
     PermissionDeniedError,
     iso_now,
     parse_iso,
@@ -48,7 +48,6 @@ from backend.core import (
 )
 from backend.layout import current_work
 from backend.persistence import PersistenceManager
-
 
 # ------------------------------------------------------------------
 # 1. Strict Production CORS & Security Headers (CSP / HSTS)
@@ -279,6 +278,7 @@ SUPPORTED_NOTIFICATION_EVENTS = {
     "GATEPASS_REQUESTED",
     "GATEPASS_APPROVED",
     "GHOST_ROOM_RELEASED",
+    "DATA_SOURCE_NEEDS_YOU",
     "TEST_NOTIFICATION",
 }
 

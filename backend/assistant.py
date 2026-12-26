@@ -28,10 +28,10 @@ from backend.assistant_reading import When
 from backend.core import (
     HARD_EXCLUDED_SPACE_TYPES,
     OPEN_TICKET_STATES,
+    ROLE_PERMISSIONS,
     ConflictError,
     OmniSpaceStore,
     PermissionDeniedError,
-    ROLE_PERMISSIONS,
     campus_timezone,
     campus_when,
     class_title,
@@ -40,12 +40,12 @@ from backend.core import (
     utc_now,
 )
 from backend.engines import (
+    MAX_DESCRIPTION,
     AssetAndWorkOrderEngine,
     BMSExclusionViolationError,
     BMSOccupancyGuardError,
     BMSValidationRequiredError,
     CopilotDisabledError,
-    MAX_DESCRIPTION,
     PredictiveRightSizingEngine,
     PriorityPreemptionScheduler,
     RBACEnforcer,

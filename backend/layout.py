@@ -493,6 +493,7 @@ COLLECTIONS: Dict[str, Any] = {
     "notification_configs": Records(_by_key),
     "waiting_messages": Records(_by_field),  # to be sent, or tried again
     "voice_configs": Records(_by_key),
+    "data_sources": Records(_by_field),
 }
 
 LOGS: Dict[str, Log] = {

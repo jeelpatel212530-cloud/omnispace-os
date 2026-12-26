@@ -27,7 +27,6 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from backend.core import PermissionDeniedError, iso_now
 
-
 ALL_APP_ROLES = (
     "MASTER_OWNER",
     "MASTER_ADMIN",

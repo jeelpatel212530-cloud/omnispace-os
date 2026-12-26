@@ -14,7 +14,6 @@ from typing import Any, Dict, Literal, Mapping, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
-
 DeployMode = Literal["saas", "byoc", "onprem"]
 
 INSECURE_SECRET_DEFAULTS = {

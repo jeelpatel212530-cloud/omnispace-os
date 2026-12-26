@@ -38,6 +38,7 @@ class BackgroundJobScheduler:
         ghost_runner: Callable[[], Dict[str, Any]],
         backup_runner: Callable[[], Dict[str, Any]],
         message_runner: Callable[[], Dict[str, Any]],
+        source_runner: Callable[[], Dict[str, Any]] = dict,
         sla_interval_seconds: int = 60,
         ghost_interval_seconds: int = 300,
         backup_interval_seconds: int = 86400,
@@ -69,6 +70,13 @@ class BackgroundJobScheduler:
             "send_messages": {
                 "interval_seconds": 30,
                 "runner": message_runner,
+                "last_run_at": None,
+                "last_status": "idle",
+                "run_count": 0,
+            },
+            "read_sources": {
+                "interval_seconds": 300,
+                "runner": source_runner,
                 "last_run_at": None,
                 "last_status": "idle",
                 "run_count": 0,

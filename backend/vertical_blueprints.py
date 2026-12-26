@@ -30,7 +30,6 @@ from backend.core import (
 from backend.governance import GovernanceEngine
 from backend.tenant_vault import TenantVaultEngine
 
-
 PHI_FIELD_PATTERNS = (
     (re.compile(r"\b(?:MRN|PAT)[-\s]?\d{4,10}\b", re.IGNORECASE), "[REDACTED_MRN]"),
     (re.compile(r"\b\d{3}-\d{2}-\d{4}\b"), "[REDACTED_SSN]"),

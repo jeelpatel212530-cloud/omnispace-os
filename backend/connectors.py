@@ -30,9 +30,9 @@ from typing import Any, Dict, List, Optional, Tuple
 from backend import outbound
 from backend.archive import KINDS
 from backend.core import (
+    ROLE_PERMISSIONS,
     OmniSpaceStore,
     PermissionDeniedError,
-    ROLE_PERMISSIONS,
     ZeroPIIViolationError,
     campus_timezone,
     campus_when,
@@ -44,7 +44,6 @@ from backend.core import (
 )
 from backend.engines import RBACEnforcer, SanitizedETLWorker, priority_from_name
 from backend.ics_calendar import read_calendar
-
 
 # ==============================================================================
 # 1. Pure-Python ISO/IEC 18004 QR Code Generator (Byte Mode, EC Level M, V1–V10)

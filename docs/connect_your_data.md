@@ -1,0 +1,42 @@
+# Connect your own data (bring your own cloud)
+
+Agreed with Jeel on 26 December 2026. Why: a college already has its rooms and its timetable somewhere. Nobody should
+type them in again, and the college keeps control of its data.
+
+## What it does
+
+1. **Connect your data.** From an Excel or CSV file, a Google Sheet or web link, or a database (PostgreSQL, MySQL or
+   MariaDB, SQL Server). OmniSpace finds the tables, suggests which column is what, shows what would happen, and only
+   then imports. A connected source is read again by itself.
+2. **Backups in your own cloud.** An encrypted copy every day in the institution's own storage (Amazon S3, S3-compatible,
+   Google Cloud through its S3 address, Azure), opened by a key that only the institution holds.
+3. **Everything in your own cloud.** The institution runs its own copy of OmniSpace (`DEPLOY_MODE=byoc`) on its own
+   database. Not chosen: splitting our one database over the clouds of many institutions. That is harder to keep safe,
+   and one slow database would slow down everybody.
+
+## Rules
+
+- **Only reads.** Every connection is read-only, and the only statements are "list the tables" and "read these columns".
+  Nobody can type SQL.
+- **Only the chosen columns** are read. Columns with names, email addresses or phone numbers cannot be chosen.
+- The password is encrypted with the institution's own key and never shown again. Only the institution's admin can
+  connect, change or stop a source; the platform team never.
+- The connection to a database is encrypted. On a shared server only addresses on the open internet are allowed
+  (`backend/outbound.py`).
+- **A source that is suddenly nearly empty changes nothing.** If reading it would cancel more than a third of its coming
+  classes, OmniSpace stops and asks the admin.
+- Rooms are added and updated, never deleted. Classes that people cancelled or released stay that way.
+- **A database that is only reachable inside the campus:** the admin downloads a small program that runs there. It reads
+  the database, keeps the password there, and sends only the finished lines.
+
+## Shapes of timetables it understands
+
+One line per class: a day of the week (name, short form or number) or a date; start and end, or one column "09:00-10:00",
+or a period number with the institution's own period times. A column can point to another table (`room_id` → `rooms.code`).
+Or a weekly grid as people draw it in Excel: days on one side, times on the other, "DBMS LH-204" in the cells.
+
+## Where it is
+
+`backend/source_reader.py` reads (it stands alone, because the campus program uses it too), `backend/sources.py` keeps
+the connections and imports, `backend/routers/sources.py` the addresses, `frontend/sources.js` the screen.
+The import itself is the existing one in `backend/engines.py` (timetable) and `backend/spatial_ai.py` (rooms).

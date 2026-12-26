@@ -19,7 +19,6 @@ from backend.core import PermissionDeniedError, TenantIsolationError, iso_now
 from backend.platform_access import SAMPLE_ORGS
 from backend.tenant_vault import TenantVaultEngine
 
-
 DEFAULT_WORKFLOW_SCHEMA = {
     "stages": ["Backlog", "Assigned", "In Progress", "Under Review", "Completed"],
     "priorities": ["LOW", "MEDIUM", "HIGH", "URGENT"],
