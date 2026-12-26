@@ -35,7 +35,6 @@ from backend.core import (
     OmniSpaceStore,
     PermissionDeniedError,
     TenantIsolationError,
-    ZeroPIIViolationError,
     campus_timezone,
     campus_timezone_name,
     iso_now,
@@ -368,13 +367,11 @@ class VisitorGatepassAndParkingEngine:
         return copy.deepcopy(record)
 
     def approve_gatepass(self, tenant_id: str, role: str, pass_id: str, approver: str = "Host Admin") -> Dict[str, Any]:
-        if role not in ("CENTRAL_ADMIN", "FACILITY_MANAGER", "INSTRUCTOR"):
-            raise PermissionDeniedError(f"Role '{role}' cannot approve gatepasses.")
+        if role not in ("CENTRAL_ADMIN", "FACILITY_MANAGER"):
+            raise PermissionDeniedError("The admin or the facility manager approves visitor passes.")
         rec = self.store.gatepasses.get(pass_id)
         if not rec or rec["tenant_id"] != tenant_id:
             raise TenantIsolationError("No visitor pass has this code. Check it, or look for the visitor in the list.")
-        if role == "INSTRUCTOR" and rec.get("created_by") == approver:
-            raise PermissionDeniedError("Somebody else has to approve a pass that you asked for yourself.")
         if rec["status"] != "requested":
             raise ValueError(f"Gatepass '{pass_id}' is in state '{rec['status']}', expected 'requested'.")
         rec["status"] = "approved"

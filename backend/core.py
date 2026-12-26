@@ -311,6 +311,11 @@ class OmniSpaceStore:
         self.notification_configs: Dict[str, Dict[str, Any]] = {}
         self.waiting_messages: Dict[str, Dict[str, Any]] = {}
         self.data_sources: Dict[str, Dict[str, Any]] = {}
+        self.attendance_settings: Dict[str, Dict[str, Any]] = {}
+        self.student_groups: Dict[str, Dict[str, Any]] = {}
+        self.attendance_records: Dict[str, Dict[str, Any]] = {}
+        self.attendance_totals: Dict[str, Dict[str, Any]] = {}
+        self.staff_days: Dict[str, Dict[str, Any]] = {}
         self.notification_dispatch_log: List[Dict[str, Any]] = []
         self.voice_configs: Dict[str, Dict[str, Any]] = {}
         self.voice_audit_log: List[Dict[str, Any]] = []

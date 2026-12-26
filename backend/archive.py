@@ -26,6 +26,7 @@ class Kind(NamedTuple):
     leaves_after_days: int  # how long a finished record stays in the daily data
     keep_days: int  # how long it is kept altogether, unless the institution chose otherwise
     columns: Dict[str, str]  # field -> heading in the spreadsheet
+    private: bool = False  # not among the older records that the staff can search; only backend/attendance.py reads it
 
 
 KINDS: Dict[str, Kind] = {
@@ -37,7 +38,10 @@ KINDS: Dict[str, Kind] = {
         "visitor_badge_ref": "Visitor", "host_label": "Host", "pass_type": "Type", "room": "Room", "checked_in_at": "In", "checked_out_at": "Out", "status": "Status"}),
     "guest_tokens": Kind("Expired guest codes", lambda g: g["expires_at"], 30, 180, {
         "label": "For", "created_at": "Made", "expires_at": "Expired"}),
+    "attendance_records": Kind("Attendance of students", lambda r: r["end_time"], 30, 1095, {}, private=True),
+    "staff_days": Kind("Attendance of staff", lambda d: d["over_at"], 30, 1095, {}, private=True),
 }
+OPEN_KINDS = {name: kind for name, kind in KINDS.items() if not kind.private}
 
 
 def _utc(moment: datetime) -> str:
@@ -52,12 +56,12 @@ def _over_before(kind: Kind, record: Dict[str, Any], limit: datetime) -> bool:
 
 def keep_days(org: Dict[str, Any]) -> Dict[str, int]:
     chosen = org.get("keep_days", {})
-    return {name: chosen.get(name, kind.keep_days) for name, kind in KINDS.items()}
+    return {name: chosen.get(name, kind.keep_days) for name, kind in OPEN_KINDS.items()}
 
 
 def set_keep_days(org: Dict[str, Any], wanted: Dict[str, int]) -> Dict[str, int]:
     for name, days in wanted.items():
-        if name not in KINDS:
+        if name not in OPEN_KINDS:
             raise ValueError(f"There are no records called '{name}'.")
         if not SHORTEST_DAYS <= days <= LONGEST_DAYS:
             raise ValueError(f"Choose between {SHORTEST_DAYS} days and {LONGEST_DAYS // 365} years.")
@@ -90,7 +94,8 @@ def move_old(persistence: Any, store: OmniSpaceStore) -> int:
                         del getattr(store, name)[record_id]
                 persistence.add_to_archive(tenant_id, rows)
             moved += len(rows)
-        for name, days in keep_days(org).items():
+        private = store.attendance_settings.get(tenant_id, {}).get("keep_days", 1095)  # set under Attendance
+        for name, days in {**keep_days(org), **{name: private for name, kind in KINDS.items() if kind.private}}.items():
             persistence.delete_from_archive(tenant_id, name, _utc(now - timedelta(days=days)))
     return moved
 
@@ -99,8 +104,8 @@ def move_old(persistence: Any, store: OmniSpaceStore) -> int:
 # Finding them again
 # ------------------------------------------------------------------
 def _kind(name: str) -> Kind:
-    if name not in KINDS:
-        raise ValueError(f"Choose one of: {', '.join(KINDS)}.")
+    if name not in OPEN_KINDS:
+        raise ValueError(f"Choose one of: {', '.join(OPEN_KINDS)}.")
     return KINDS[name]
 
 

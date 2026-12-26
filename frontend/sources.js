@@ -9,7 +9,7 @@
   };
   const COLUMNS = {
     TIMETABLE: [["course_code", "Course or subject"], ["room_code", "Room"], ["day", "Day of the week"], ["date", "Or the date"], ["start_time", "Begins"], ["end_time", "Ends"],
-      ["time_range", "Or both in one, like 9:00-10:00"], ["period", "Or the number of the period"], ["expected_headcount", "Number of people"]],
+      ["time_range", "Or both in one, like 9:00-10:00"], ["period", "Or the number of the period"], ["expected_headcount", "Number of people"], ["group", "Group of students, like CSE 4A"]],
     ROOMS: [["code", "Room number"], ["name", "Name of the room"], ["building", "Building"], ["floor", "Floor"], ["capacity", "Seats"], ["type", "Kind of room"]],
   };
   const STATES = { OK: ["Up to date", "AVAILABLE"], FAILED: ["Could not be read", "MAINTENANCE_ACTIVE"], WAITING_FOR_YOU: ["Needs you", "WARNING"], WAITING_FOR_DATA: ["Waiting for its first data", "plain"] };

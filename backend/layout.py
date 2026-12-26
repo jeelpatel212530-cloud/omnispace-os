@@ -494,6 +494,12 @@ COLLECTIONS: Dict[str, Any] = {
     "waiting_messages": Records(_by_field),  # to be sent, or tried again
     "voice_configs": Records(_by_key),
     "data_sources": Records(_by_field),
+    # backend/attendance.py. Names of students are only in student_groups, encrypted
+    "attendance_settings": Records(_by_key),
+    "student_groups": Records(_by_field),
+    "attendance_records": Records(_by_field, shared_with_reads=True),
+    "attendance_totals": Records(_by_field, shared_with_reads=True),
+    "staff_days": Records(_by_field, shared_with_reads=True),
 }
 
 LOGS: Dict[str, Log] = {

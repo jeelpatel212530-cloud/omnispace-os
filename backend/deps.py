@@ -20,6 +20,8 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 from fastapi import HTTPException, Request
 
 from backend import archive, backup
+from backend.attendance import Attendance
+from backend.attendance_assistant import AttendanceAssistant
 from backend.assistant import AICopilotAgent
 from backend.auth import (
     SESSION_COOKIE_NAME,
@@ -256,6 +258,20 @@ data_sources = DataSources(
 )
 
 
+attendance = Attendance(store, tenant_vault, persistence, members=governance_engine.members)
+copilot_agent.attendance = AttendanceAssistant(store, tenant_vault, attendance)
+
+
+def _run_attendance_job() -> Dict[str, Any]:
+    """Where an institution wants it, the list of the machine counts when nobody took attendance."""
+    done = 0
+    for tid in _institutions():
+        if store.attendance_settings.get(tid, {}).get("by_itself"):
+            with persistence.change(store, tid):
+                done += attendance.finish_classes(tid)
+    return {"classes": done}
+
+
 cloud_backups = CloudBackups(
     store, tenant_vault, make_file=partial(backup.make_move_file, persistence),
     tell=lambda tenant_id, title, message: notification_dispatcher.dispatch(tenant_id, "CLOUD_BACKUP_FAILED", title, message, severity="CRITICAL"),
@@ -275,7 +291,7 @@ background_scheduler = BackgroundJobScheduler(
     sla_runner=_run_sla_job,
     ghost_runner=_run_ghost_job,
     backup_runner=_run_daily_backup_job,
-    more_jobs={"read_sources": (300, _run_sources_job), "own_cloud_backups": (900, _run_cloud_backups_job)},
+    more_jobs={"read_sources": (300, _run_sources_job), "own_cloud_backups": (900, _run_cloud_backups_job), "attendance": (300, _run_attendance_job)},
     message_runner=lambda: notification_dispatcher.send_waiting(persistence),
     sla_interval_seconds=settings.scheduler_sla_interval_seconds,
     ghost_interval_seconds=settings.scheduler_ghost_interval_seconds,
@@ -358,6 +374,7 @@ PLATFORM_MAY_CHANGE = (
     "/api/v1/assets/", "/api/v1/analytics/", "/api/v1/copilot/chat", "/api/v1/telemetry/evaluate-ghosts",
 )
 PLATFORM_MAY_NOT_CHANGE = "/tier3-config"  # the address of the institution's AI server
+PLATFORM_NEVER_SEES = "/api/v1/attendance/"  # names and attendance of students and staff, whatever an institution allows
 
 
 def platform_gate(
@@ -377,6 +394,8 @@ def platform_gate(
     is_sample = platform_access.is_sample(tenant_id)
     if is_sample and role != platform_role:
         return role  # role switch: trying another role in a demo institution
+    if path.startswith(PLATFORM_NEVER_SEES) and not is_sample:
+        raise InstitutionClosedError("Attendance is only for the institution itself. The platform team can never see it.")
     permission = platform_access.active(tenant_id, platform_role)
     if permission:
         if not is_read and (not path.startswith(PLATFORM_MAY_CHANGE) or path.endswith(PLATFORM_MAY_NOT_CHANGE)):
@@ -454,7 +473,7 @@ AUTH_EXEMPT_MUTATION_PATHS = {
 }
 
 CONNECTOR_PATHS = ("/api/v1/connectors/wifi-snmp/ingest", "/api/v1/telemetry/webhook")
-CONNECTOR_PATH_PATTERN = re.compile(r"^/api/v1/(gatepasses/[^/]+/telemetry|connectors/[^/]+/source-lines)$")
+CONNECTOR_PATH_PATTERN = re.compile(r"^/api/v1/(gatepasses/[^/]+/telemetry|connectors/[^/]+/(source-lines|attendance))$")
 
 
 def kiosk_cookie_name(tenant_id: str, space_id: str) -> str:

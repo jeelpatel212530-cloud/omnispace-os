@@ -54,6 +54,7 @@ KNOWN_NAMES: Dict[str, Dict[str, str]] = {
         "time_range": "timeslot slot time timing timings hours",
         "period": "periodno period lectureno hourno slotno periodid slotid",
         "expected_headcount": "expectedheadcount strength enrolled noofstudents studentcount students batchsize headcount count",
+        "group": "studentgroup groupname section sectionname classsection batch batchname division cohort",
     },
     "ROOMS": {
         "code": "roomcode roomno roomnumber hallno code room number venuecode",
@@ -63,7 +64,15 @@ KNOWN_NAMES: Dict[str, Dict[str, str]] = {
         "capacity": "seats seatingcapacity capacity noofseats strength size",
         "type": "roomtype type category kind",
     },
+    # Read only for attendance (backend/attendance.py), never when data is connected
+    "STUDENTS": {
+        "roll": "rollno rollnumber roll enrollmentno enrolmentno enrollmentnumber enrolmentnumber enrollment enrolment studentid regno registrationno registrationnumber registerno prn usn admissionno grno studentno id",
+        "name": "studentname name fullname nameofstudent nameofthestudent candidatename student",
+        "email": "email emailid emailaddress mail mailid studentemail universityemail collegeemail",
+        "group": "studentgroup group groupname section sectionname classsection batch batchname division div cohort class",
+    },
 }
+OF_THE_FAMILY = re.compile(r"father|mother|guardian|parent|spouse|husband")
 ABOUT_PEOPLE = re.compile(r"student|faculty|teacher|professor|instructor|lecturer|staff|employee|person|guardian|parent|e?mail|phone|mobile|contact|aadhaa?r|rollno|roll$|enrol+mentno|^pan(no)?$")
 A_COUNT = re.compile(r"count|noof|numberof|total|strength|^students$")
 
@@ -78,7 +87,7 @@ def about_people(column: str) -> bool:
 
 def guess(columns: Sequence[str], what: str) -> Dict[str, str]:
     """Which column probably holds what: {"course_code": "Subject", ...}. An exact name counts more than a part of one."""
-    left = {column: _short(column) for column in columns if column and not about_people(column)}
+    left = {column: _short(column) for column in columns if column and (not OF_THE_FAMILY.search(_short(column)) if what == "STUDENTS" else not about_people(column))}
     found: Dict[str, str] = {}
     for same in (lambda known, short: known == short, lambda known, short: len(known) > 3 and known in short):
         for meaning, names in KNOWN_NAMES[what].items():
@@ -260,6 +269,8 @@ def timetable_lines(
         if not any(text_of(value) for value in row):
             continue
         line: Dict[str, Any] = {"line": number, "course_code": said("course_code"), "room_code": said("room_code")}
+        if "group" in place or table.grid:
+            line["group"] = said("group") if "group" in place else table.name  # a week is mostly drawn for one group, named on its tab
         if table.grid:
             line["line"] = row[table.columns.index("line")]
             line["course_code"], line["room_code"] = _cell_of_a_grid(said("course_code"), rooms, table)
@@ -295,7 +306,7 @@ def timetable_lines(
     for line, meaning, minutes, _ in times:
         minutes += 12 * 60 if afternoon and minutes < 7 * 60 else 0
         line[meaning] = f"{minutes // 60:02d}:{minutes % 60:02d}"
-    order = ("line", "course_code", "room_code", "day", "date", "start_time", "end_time", "expected_headcount")
+    order = ("line", "course_code", "room_code", "day", "date", "start_time", "end_time", "expected_headcount", "group")
     return [{k: line[k] for k in order if k in line} for line in lines], (["Times from 1:00 to 6:59 are read as afternoon, because the table never says AM or PM."] if afternoon else [])
 
 

@@ -456,6 +456,8 @@ class SanitizedETLWorker:
         redactions = 0
         classes: Dict[Tuple[str, str, datetime, datetime], Dict[str, Any]] = {}
         first_line: Dict[Tuple[Any, ...], int] = {}
+        groups: Dict[Tuple[Any, ...], List[str]] = {}
+        of_line: Dict[Tuple[str, str, datetime, datetime], Tuple[Any, ...]] = {}
         number = 1
 
         def flag(kind: str, detail: str, left_out: bool = True) -> None:
@@ -502,16 +504,22 @@ class SanitizedETLWorker:
             except ValueError as problem:
                 flag("UNREADABLE_LINE", str(problem))
                 continue
-            same = (course, room["space_id"], on, begins, ends)
+            same, group = (course, room["space_id"], on, begins, ends), line.get("group", "").strip()[:80]
             if same in first_line:
-                flag("REPEATED_LINE", f"The same class is already on line {first_line[same]}.")
+                if group and group not in groups[same]:  # two groups sit in one class
+                    groups[same].append(group)
+                else:
+                    flag("REPEATED_LINE", f"The same class is already on line {first_line[same]}.")
                 continue
-            first_line[same] = number
+            first_line[same], groups[same] = number, [group] if group else []
             for day in term:
                 if day == on or isinstance(on, tuple) and day.weekday() in on:
                     start, end = (datetime.combine(day, t, tzinfo=campus_timezone(org)).astimezone(timezone.utc) for t in (begins, ends))
                     if end > utc_now():
                         classes[(course, room["space_id"], start, end)] = self._imported_class(tenant_id, course, room, start, end, people, created_by, source)
+                        of_line[(course, room["space_id"], start, end)] = same
+        for key, ev in classes.items():
+            ev["cohort_id"] = ", ".join(groups[of_line[key]]) or ev["cohort_id"]
 
         old = self._classes_of_courses(tenant_id, {c for c, *_ in first_line}, term, org, source if whole else None)
         new = {ev["event_id"]: ev for key, ev in classes.items() if key not in old}
@@ -521,6 +529,9 @@ class SanitizedETLWorker:
         gone = [ev for key, ev in theirs if key not in classes]
         if apply:
             self.store.schedules.update(new)
+            for key, ev in theirs:
+                if key in classes:
+                    ev["cohort_id"] = classes[key]["cohort_id"]  # who sits in it can change
             for ev in gone:
                 ev["status"] = "CANCELLED"
             self.store.emit_event(tenant_id, "TIMETABLE_CSV_IMPORTED", {"added": len(new), "cancelled": len(gone)})

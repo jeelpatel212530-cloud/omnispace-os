@@ -58,6 +58,7 @@ from backend.engines import (
 NOTHING_CHANGED = "Okay, nothing was changed."
 SHOWN = 5  # rooms or classes named in one answer
 REMEMBERED = timedelta(minutes=5)
+ABOUT_ATTENDANCE = "(about attendance, not kept)"
 CLOUD_SECONDS = 25
 
 # Where the same change is made on the screen: whoever may not use that address may not ask for it here either.
@@ -144,6 +145,9 @@ class Answer:
     waiting: bool = False  # something is missing; the next message can supply it
     may_reword: bool = False  # a summary a cloud model may put into its own words
     more_tools: List[Dict[str, Any]] = field(default_factory=list)
+    refused: bool = False
+    private: bool = False  # about attendance: neither the question nor the answer is kept, and no cloud model sees them
+    remember: Any = None  # with `private`: what the next message completes, encrypted
 
 
 @dataclass
@@ -364,6 +368,7 @@ class AICopilotAgent:
         self.hoarding = hoarding
         self.right_sizing = right_sizing
         self.bms = bms
+        self.attendance: Any = None  # backend/attendance_assistant.py
 
     def chat(self, tenant_id: str, role: str, prompt: str, **who_and_where: Any) -> Dict[str, Any]:
         """A typed question. The institution can switch this off; see reply() for the rest."""
@@ -393,6 +398,7 @@ class AICopilotAgent:
             raise ValueError(f"Please use at most {MAX_DESCRIPTION} characters.")
         org = self.store._assert_tenant(tenant_id)
         mode = org.get("ai_copilot_mode", "LOCAL_BUILT_IN")
+        as_said = prompt
         prompt, _ = scrub_personal_data(prompt)
         here = self.store.spaces.get(space_id or "")
         person = hashlib.sha256(f"{tenant_id}:{email}".encode()).hexdigest()[:16] if email else None
@@ -401,16 +407,25 @@ class AICopilotAgent:
             here if here and here["tenant_id"] == tenant_id else None, at_door, door_tablet,
         )
         allowed = "ALLOWED"
+        unfinished, draft = self._unfinished(tenant_id, person), None
+        if isinstance(unfinished, dict):  # kept encrypted: in the middle of taking attendance, or a sentence that names a student
+            draft = self.attendance.open(tenant_id, unfinished)
+            unfinished = draft.pop("said", None)
         try:
-            answer = self._answer(asked, self._unfinished(tenant_id, person), only_read, on_screen)
+            answer = self.attendance.answer(asked, as_said, draft, only_read, on_screen) if self.attendance and not at_door else None
+            if answer is None:
+                answer = self._answer(asked, unfinished, only_read, on_screen)
         except PermissionDeniedError as exc:
             answer, allowed = Answer(str(exc), "access_check", "RBAC_DENIED"), "DENIED"
         except (ValueError, ConflictError) as exc:  # the same plain sentence the screen would show
             answer = Answer(str(exc))
 
+        if answer.refused:
+            allowed = "DENIED"
+        private = answer.private or bool(draft) or bool(self.attendance and self.attendance.names_a_student(asked, as_said))
         traces = [{"tool": answer.tool, "args": answer.args, "rbac_status": allowed}, *answer.more_tools]
         provider, model = "local_built_in", "deterministic_rbac_v1"
-        key = "" if door_tablet else self._cloud_key(org)
+        key = "" if door_tablet or private else self._cloud_key(org)
         if key and (answer.tool == "help" or answer.may_reword):
             reply, model_used, error = self._call_gemini_free(
                 key, tenant_id, role, prompt, tool_summary=answer.text if answer.may_reword else None)
@@ -438,14 +453,19 @@ class AICopilotAgent:
             "response": answer.text,
             "waiting": asked.said if answer.waiting else None,
         }
-        self.store.copilot_audit.insert(0, record)
+        if private:
+            if answer.waiting and not answer.private:
+                answer.remember = self.attendance.seal(tenant_id, {"said": asked.said})
+            kept = {**record, "prompt": ABOUT_ATTENDANCE, "response": ABOUT_ATTENDANCE, "waiting": answer.remember,
+                    "tool_traces": [{"tool": answer.tool, "args": {}, "rbac_status": allowed}]}
+        self.store.copilot_audit.insert(0, kept if private else record)
         return {
-            **record, "intent": answer.intent, "changed": answer.changed, "ui_action": answer.ui_action,
+            **record, "private": private, "intent": answer.intent, "changed": answer.changed, "ui_action": answer.ui_action,
             "needs_answer": answer.waiting, "refused": allowed == "DENIED",
         }
 
-    def _unfinished(self, tenant_id: str, person: Optional[str]) -> Optional[List[str]]:
-        """What this person said last, if the assistant answered with a question a few minutes ago."""
+    def _unfinished(self, tenant_id: str, person: Optional[str]) -> Any:
+        """What this person said last, if the assistant answered with a question a few minutes ago. About attendance: a dict, encrypted."""
         if person is None:
             return None
         last = next((r for r in self.store.copilot_audit if r["tenant_id"] == tenant_id and r.get("person") == person), None)

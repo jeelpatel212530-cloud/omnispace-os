@@ -106,6 +106,7 @@ from backend.routers.auth import (
     auth_toggle_role_switch,
 )
 from backend.routers.body import RequestLimit
+from backend.routers.attendance import router as attendance_router
 from backend.routers.sources import router as sources_router
 from backend.routers.spaces import (
     StorageConnectionCreateReq,
@@ -496,6 +497,7 @@ app.include_router(telemetry_router)
 app.include_router(copilot_router)
 app.include_router(spaces_router)
 app.include_router(sources_router)
+app.include_router(attendance_router)
 
 
 if __name__ == "__main__":

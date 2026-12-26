@@ -53,7 +53,7 @@ const MAY = {
   shifts: "MAIP",
   editShifts: "MA",
   askPass: "TMAI",
-  approvePass: "TMA",
+  approvePass: "MA",
   revokePass: "MA",
   gate: "MAI", // check visitors in and out, gates and parking
 

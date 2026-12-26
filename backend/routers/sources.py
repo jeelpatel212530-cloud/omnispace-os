@@ -92,6 +92,7 @@ class Line(Body):
     start_time: Optional[str] = None
     end_time: Optional[str] = None
     expected_headcount: Optional[str] = None
+    group: Optional[str] = None  # of students, like CSE 4A
     code: Optional[str] = None
     name: Optional[str] = None
     building: Optional[str] = None

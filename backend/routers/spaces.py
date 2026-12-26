@@ -22,6 +22,7 @@ from backend.deps import (
     _resolve_actor,
     _session_email,
     asset_wo_engine,
+    attendance,
     bms_engine,
     cloud_backups,
     copilot_agent,
@@ -572,6 +573,7 @@ def get_state(tenant_id: str = Query("horizon-univ"), request: Request = None) -
             "guest_tokens": store.list_by_tenant(store.guest_tokens, tenant_id) if sees_ops_data else [],
             "events": [e for e in store.event_feed if e["tenant_id"] == tenant_id and may_see_event(viewer_role, e["event_type"])][:20],
             "copilot_audit": [c for c in store.copilot_audit if c["tenant_id"] == tenant_id][:12] if sees_ops_data else [],
+            "attendance": attendance.is_on(tenant_id),
             "voice_config": voice_engine.get_config(tenant_id, mask_secrets=True),
             "voice_audit": [v for v in store.voice_audit_log if v["tenant_id"] == tenant_id][:12] if sees_ops_data else [],
         }
@@ -1416,7 +1418,7 @@ def get_keep_days(target_tenant_id: str, request: Request) -> Dict[str, Any]:
         _authorize(request, target_tenant_id, OPS_ROLES)
         return {
             "keep_days": archive.keep_days(store._assert_tenant(target_tenant_id)),
-            "titles": {name: kind.title for name, kind in archive.KINDS.items()},
+            "titles": {name: kind.title for name, kind in archive.OPEN_KINDS.items()},
         }
     except Exception as exc:
         _handle_err(exc)

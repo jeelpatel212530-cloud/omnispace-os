@@ -36,7 +36,8 @@ class TestPasses(PassCase):
         self.assertEqual(self.made()["approved_by"], MANAGER)
         asked = self.made(self.teacher, auto_approve=True)
         self.assertEqual((asked["status"], asked["approved_by"]), ("requested", None))
-        self.assertEqual(self.act(asked, "approve", self.teacher, approver="The Principal").json()["approved_by"], TEACHER)
+        self.assertEqual(self.act(asked, "approve", self.teacher).status_code, 403)  # somebody else has to
+        self.assertEqual(self.act(asked, "approve", self.manager, approver="The Principal").json()["approved_by"], MANAGER)
 
     def test_a_teacher_sees_the_passes_they_made(self) -> None:
         mine = self.made(self.teacher)["pass_id"]

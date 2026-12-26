@@ -14,12 +14,11 @@ class TestFindings(CampusCase):
             res = self.post("/api/v1/connectors/calendar/ics-import", self.student, ics_url="https://example.com/a.ics")
         self.assertEqual(res.status_code, 403, res.text)
 
-    def test_2_nobody_but_the_office_approves_their_own_visitor(self) -> None:
+    def test_2_only_the_office_approves_visitors(self) -> None:
         passes = f"/api/v1/gatepasses/{COLLEGE}"
         own = self.post(passes, self.teacher, visitor_label="Guest").json()["pass_id"]
-        self.refused(self.post(f"{passes}/{own}/approve", self.teacher), 403, "somebody else")
-        other = self.login("INSTRUCTOR", COLLEGE, "other.teacher@example.com")
-        self.assertEqual(self.post(f"{passes}/{own}/approve", other).status_code, 200)
+        self.refused(self.post(f"{passes}/{own}/approve", self.teacher), 403, "the admin or the facility manager")
+        self.assertEqual(self.post(f"{passes}/{own}/approve", self.manager).status_code, 200)
 
     def test_3_a_storage_address_that_leads_inside(self) -> None:
         inside = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("10.0.0.7", 443))]

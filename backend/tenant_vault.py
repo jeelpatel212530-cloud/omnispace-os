@@ -247,6 +247,7 @@ class TenantVaultEngine:
         places += [(connection, "encrypted_credentials") for connection in store.storage_connections.get(tenant_id, [])]
         places += [(connection, "backup_key") for connection in store.storage_connections.get(tenant_id, [])]
         places += [(source, "secret") for source in store.data_sources.values() if source["tenant_id"] == tenant_id]
+        places += [(group, "students") for group in store.student_groups.values() if group["tenant_id"] == tenant_id]
         for owner, items in store.personal_vaults.items():
             if owner.startswith(f"{tenant_id}::"):
                 places += [(items, index) for index in range(len(items))]

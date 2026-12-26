@@ -30,7 +30,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from backend import assistant_reading as reading
 from backend import outbound
-from backend.assistant import DIRECTIONS, AICopilotAgent, Rooms, scrub_personal_data
+from backend.assistant import ABOUT_ATTENDANCE, DIRECTIONS, AICopilotAgent, Rooms, scrub_personal_data
 from backend.core import (
     OmniSpaceStore,
     PermissionDeniedError,
@@ -461,6 +461,7 @@ class VoiceRecognitionEngine:
         (("floor plan", "live twin", "dashboard", "home"), "tab-command", "Live Floor Plan Twin"),
         (("scheduler", "timetable", "calendar", "grid builder"), "tab-scheduler", "Scheduler & ETL"),
         (("telemetry", "qr", "kiosk", "ghost"), "tab-telemetry", "Telemetry & Ghost Rooms"),
+        (("attendance", "roll call", "register"), "tab-attendance", "Attendance"),
         (("asset", "work order", "maintenance", "ticket"), "tab-assets", "Assets & Work Orders"),
         (("copilot", "co-pilot", "bms", "energy", "voice settings", "triage"), "tab-ai", "AI Co-Pilot & Voice"),
         (("compliance", "pilot", "migration", "audit", "license"), "tab-devops", "Compliance & Pilot"),
@@ -656,6 +657,7 @@ class VoiceRecognitionEngine:
         refresh_state = bool(done.get("changed"))
 
         spoken = _format_spoken_text(response_text)
+        private = bool(done.get("private"))  # about attendance: what was said is not kept
         audit_entry = {
             "voice_event_id": f"vox-{uuid.uuid4().hex[:8]}",
             "timestamp": iso_now(),
@@ -666,11 +668,11 @@ class VoiceRecognitionEngine:
             "wake_word_detected": wake_detected,
             "matched_wake_word": matched_wake,
             "intent": intent,
-            "transcript_sanitized": q,
+            "transcript_sanitized": ABOUT_ATTENDANCE if private else q,
             "pii_redactions": pii_redactions,
             "rbac_blocked": rbac_blocked,
             "tool_traces": tool_traces,
-            "spoken_response": spoken,
+            "spoken_response": ABOUT_ATTENDANCE if private else spoken,
         }
         self.store.voice_audit_log.insert(0, audit_entry)
 

@@ -508,6 +508,32 @@ class PersistenceManager:
         with self.transaction_of(tenant_id) as db:
             db.execute("DELETE FROM omnispace_archive WHERE tenant_id = ? AND collection = ? AND over_since < ?", (tenant_id, name, over_before))
 
+    # -- about one group of students (backend/attendance.py). Its id is part of every record about it.
+    def delete_from_archive_about(self, tenant_id: str, name: str, text: str = "") -> None:
+        where, params = self._archive_where(tenant_id, name, text)
+        with self.transaction_of(tenant_id) as db:
+            db.execute(f"DELETE FROM omnispace_archive WHERE {where}", params)  # noqa: S608  # nosec B608 - built below
+
+    def archived_about(self, tenant_id: str, name: str, text: str, begin: datetime, end: datetime) -> List[Dict[str, Any]]:
+        """Everything that was over between two moments."""
+        where, params = self._archive_where(tenant_id, name, text)
+        times = [moment.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ") for moment in (begin, end)]
+        with self.transaction_of(tenant_id) as db:
+            rows = db.execute(
+                f"SELECT body FROM omnispace_archive WHERE {where} AND over_since >= ? AND over_since < ?", [*params, *times]).fetchall()  # noqa: S608  # nosec B608
+            return [db.loads(body) for (body,) in rows]
+
+    def change_archive(self, tenant_id: str, name: str, text: str, change: Callable[[Dict[str, Any]], bool]) -> None:
+        """Let `change` correct each record; it says whether it did."""
+        after, page = ("", ""), 500
+        while True:
+            rows = self.read_archive(tenant_id, name, text, after, page)
+            self.add_to_archive(tenant_id, [
+                (name, record_id, json.dumps(record, ensure_ascii=False), over_since) for over_since, record_id, record in rows if change(record)])
+            if len(rows) < page:
+                return
+            after = rows[-1][:2]
+
     @staticmethod
     def _archive_where(tenant_id: str, name: str, search: str) -> Tuple[str, List[Any]]:
         where, params = "tenant_id = ? AND collection = ?", [tenant_id, name]

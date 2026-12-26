@@ -1,0 +1,55 @@
+# Attendance
+
+Agreed with Jeel on 26 December 2026. Until then OmniSpace stored no student names at all. Attendance needs a list, so
+this part is **off until the institution's admin switches it on**, and it is built as a separate room with its own door.
+
+## What it does
+
+- **Students.** A teacher opens the class that is on, sees the list, and taps who is not there. Or tells the assistant
+  "All present except 12, 15 and 31". The assistant shows what it understood and saves only after "yes".
+- **Teachers and staff** say when they come and go. The admin and the facility manager see who is here today.
+- **Smart attendance machines** (card, fingerprint, face) send only "this number came at 9:03". A student who is due in a
+  class then is marked present, or late. The teacher sees that and has the last word. If the institution wants, the
+  machine's list is taken over by itself when a class is over and nobody took attendance.
+- Attendance also tells OmniSpace that a room is really in use, and how many people are in it.
+
+## What is stored
+
+| What | Where | How long |
+|---|---|---|
+| Name and, if given, email of a student | encrypted with the institution's own key, in the list of the group | until the admin deletes the group |
+| Roll number and P, L, E or A for one class | plain, without a name | 7 days at hand, then in the archive for 3 years (the admin chooses) |
+| Sums per roll number and course | plain, without a name | as long as the group |
+| Staff: date, came, went | with the email that is in the list of members anyway | the same |
+
+Never: fingerprints, faces, photos, phone numbers, addresses, reasons for being ill.
+
+## Who sees what
+
+| | |
+|---|---|
+| Student | only their own attendance |
+| Teacher | the classes they teach. A course without a named teacher can be taken by any teacher; who did it is always noted |
+| Facility manager | who of the staff is here today. No students |
+| Admin | everything of the institution |
+| Platform owner and master admins | nothing, **also not when the institution has given them access** |
+
+## The assistant
+
+Sentences about attendance are understood by the program itself and never go to an AI service. The history of the
+assistant keeps "(about attendance)" instead of the words. **Honest limit:** when somebody *speaks* in Chrome, the browser
+turns speech into text at Google, before OmniSpace gets it. Say roll numbers, not names, or type.
+
+## Connecting a machine
+
+`POST /api/v1/connectors/{institution}/attendance` with the header `X-Connector-Key` (made under *Room sensors*):
+
+```json
+{"events": [{"person": "21CS045", "at": "2027-01-05T09:03:00+05:30", "room": "LH-204", "direction": "IN"}]}
+```
+
+`person` is the roll number of a student or the number the admin gave a member of staff. `room` and `direction` can be left
+out. The answer says how many were used, and why the others were not. The campus program can read the same from the
+database of a machine (eSSL, ZKTeco and others write one): choose *attendance* in its setup.
+
+The institution must tell its students and staff what is recorded and why, and is responsible for having the right to do so.
