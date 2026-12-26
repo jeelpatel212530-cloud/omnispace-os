@@ -35,6 +35,7 @@ from backend.core import (
     OmniSpaceStore,
     PermissionDeniedError,
     ROLE_PERMISSIONS,
+    SIGNAL_SOURCES,
     TenantIsolationError,
     ZeroPIIViolationError,
     campus_timezone,
@@ -1356,24 +1357,53 @@ class EmergencyTriageService:
             self.store.triage_audit.insert(0, {"timestamp": iso_now(), "tenant_id": tenant_id, "role": role, "status": "BLOCKED_NO_DISCLAIMER"})
             raise DisclaimerRequiredError(STATUTORY_EMERGENCY_DISCLAIMER)
 
-        signals = []
-        for sp in self.store.get_enriched_spaces(tenant_id):
-            confidence = "HIGH" if sp["anon_device_count"] > 0 else ("MEDIUM" if sp["is_occupied"] else "LOW")
-            signals.append({
-                "space_id": sp["space_id"],
-                "room_code": sp["code"],
-                "building_name": sp["building_name"],
-                "zone_name": sp["zone_name"],
-                "recent_occupancy_signal": sp["is_occupied"] or sp["anon_device_count"] > 0,
-                "anon_device_count": sp["anon_device_count"],
-                "state_source": sp["state_source"],
-                "signal_confidence": confidence,
-            })
+        rooms = [self._room(tenant_id, sp) for sp in self.store.get_enriched_spaces(tenant_id)]
+        # First where people were seen, then where a class is on although nothing was measured
+        order = {"SEEN": 0, "UNKNOWN": 2, "NONE_SEEN": 3}
+        rooms.sort(key=lambda r: (1 if r["people"] == "UNKNOWN" and r["class_now"] else order[r["people"]], r["building_name"], r["room_code"]))
         self.store.triage_audit.insert(0, {"timestamp": iso_now(), "tenant_id": tenant_id, "role": role, "status": "VIEWED_WITH_DISCLAIMER"})
         return {
             "statutory_disclaimer": STATUTORY_EMERGENCY_DISCLAIMER,
             "zero_pii": True,
-            "rooms": signals,
+            "as_of": iso_now(),
+            "rooms": rooms,
+        }
+
+    def _room(self, tenant_id: str, sp: Dict[str, Any]) -> Dict[str, Any]:
+        """What is known about one room. A reading that is too old says nothing about now."""
+        org = self.store.organizations[tenant_id]
+        live = self.store.space_live_state.get(sp["space_id"], {})
+        measured = live.get("last_telemetry_at") if live.get("state_source") in SIGNAL_SOURCES else None
+        age = (utc_now() - parse_iso(measured)).total_seconds() / 60 if measured else None
+        ago = "" if age is None else "just now" if age < 1 else f"{int(age)} minutes ago" if age < 120 else f"{int(age // 60)} hours ago" if age < 2880 else f"{int(age // 1440)} days ago"
+        devices = sp["anon_device_count"]
+        if sp["is_occupied"]:
+            people = "SEEN"
+            known = f"People seen {ago}" + (f", {devices} devices" if devices else "") if ago else "Somebody is there; nobody knows since when"
+        elif age is not None and age <= 15:
+            people, known = "NONE_SEEN", f"Nobody seen {ago}"
+        else:
+            people = "UNKNOWN"
+            before = int(live.get("anon_device_count", 0) or 0)
+            known = f"Unknown. Last reading {ago}" + (f": {before} devices" if before else "") if ago else "Unknown: nothing was measured"
+        now = sp["now"]
+        on = f" Class on now: {now['title']}, {campus_when(now['start_time'], now['end_time'], org)}." if now else ""
+        return {
+            "space_id": sp["space_id"],
+            "room_code": sp["code"],
+            "room_type": sp["type"],
+            "building_name": sp["building_name"],
+            "floor_name": sp["floor_name"],
+            "zone_name": sp["zone_name"],
+            "people": people,
+            "recent_occupancy_signal": people == "SEEN",
+            "anon_device_count": devices,
+            "state_source": sp["state_source"],
+            "signal_confidence": "UNKNOWN" if people == "UNKNOWN" else "HIGH" if devices else "MEDIUM",
+            "last_measured_at": measured,
+            "measured_minutes_ago": None if age is None else round(age, 1),
+            "class_now": now,
+            "summary": f"{known}.{on}",
         }
 
 

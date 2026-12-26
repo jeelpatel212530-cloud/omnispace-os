@@ -236,7 +236,7 @@ class TestAssistantAnalyticsEnergyAndRealInstitutions(unittest.TestCase):
 
     def test_bms_and_sustainability_exclude_maintenance_and_align_math(self) -> None:
         _seed_real_institution(self.store, "real-college")
-        # SC-101 is AVAILABLE (100 cap -> 2.4 + (100/50)*1.1 = 4.6 kW)
+        # SC-101 is AVAILABLE
         # SC-102 has an open work order -> MAINTENANCE_ACTIVE -> excluded from both BMS and Sustainability
         self.assets.create_work_order(
             "real-college", "CENTRAL_ADMIN", "sp-sc102", "HVAC fault"
@@ -250,9 +250,8 @@ class TestAssistantAnalyticsEnergyAndRealInstitutions(unittest.TestCase):
         self.assertNotIn("sp-sc102", [r["space_id"] for r in bms_res["rooms"]])
 
         sust_res = self.sustainability.get_sustainability_dashboard("real-college")
-        self.assertAlmostEqual(sust_res["totals"]["live_throttleable_peak_kw"], 4.6, places=2)
-        self.assertAlmostEqual(sust_res["totals"]["projected_daily_kwh_saved"], 11.5, places=2)
-        self.assertAlmostEqual(sust_res["totals"]["estimated_monthly_cost_saved_inr"], 2150.5, places=2)
+        self.assertEqual(sust_res["message"], "Nothing measured yet.")
+        self.assertEqual([z["eligible_idle_spaces"] for z in sust_res["by_zone"]], [1])  # only SC-101
         locked_ids = [z["space_id"] for z in sust_res["hard_locked_critical_zones"]]
         self.assertEqual(locked_ids, ["sp-sc103"])
 

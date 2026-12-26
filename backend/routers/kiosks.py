@@ -122,9 +122,9 @@ class SustainabilityRecordReq(BaseModel):
     tenant_id: str
     role: str = "FACILITY_MANAGER"
     space_id: str
-    idle_hours: float = 1.5
-    hvac_kw: float = 3.2
-    lighting_kw: float = 0.6
+    idle_hours: float
+    hvac_kw: Optional[float] = None  # what the equipment uses; without it only the hours are recorded
+    lighting_kw: Optional[float] = None
     grid_emission_factor: Optional[float] = None
 
 
