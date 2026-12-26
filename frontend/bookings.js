@@ -125,6 +125,8 @@
         <dt>Room</dt><dd>${esc(sp ? `${sp.code}, ${sp.name}, ${sp.building_name}` : "This room was removed")}</dd>
         ${c.attendee_count ? `<dt>People</dt><dd>${esc(c.attendee_count)}</dd>` : ""}
         ${c.created_by ? `<dt>Booked by</dt><dd>${esc(c.created_by)}</dd>` : ""}
+        ${c.priority_weight >= 100 ? "<dt>Important</dt><dd>Exam or board meeting, other classes make room for it</dd>" : ""}
+        ${c.buffer_mins ? `<dt>Afterwards</dt><dd>The room stays free for ${plural(c.buffer_mins, "minute")}</dd>` : ""}
         ${c.relocated_from ? `<dt>Moved from</dt><dd>${esc(c.relocated_from)}</dd>` : ""}
         ${c.status === "ACTIVE" ? "" : "<dt>Note</dt><dd>The room was freed early</dd>"}</dl>
       <div class="inline-actions">${sp ? `<button type="button" class="btn" data-act="openRoom" data-id="${esc(sp.space_id)}" data-close>Open the room</button>
