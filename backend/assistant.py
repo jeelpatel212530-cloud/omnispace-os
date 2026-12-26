@@ -20,6 +20,7 @@ import urllib.request
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+from time import monotonic
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from backend import assistant_reading as reading
@@ -56,6 +57,7 @@ from backend.engines import (
 NOTHING_CHANGED = "Okay, nothing was changed."
 SHOWN = 5  # rooms or classes named in one answer
 REMEMBERED = timedelta(minutes=5)
+CLOUD_SECONDS = 25
 
 # Where the same change is made on the screen: whoever may not use that address may not ask for it here either.
 SCREEN_PATHS = {
@@ -399,7 +401,8 @@ class AICopilotAgent:
         if key and (answer.tool == "help" or answer.may_reword):
             reply, model_used, error = self._call_gemini_free(
                 key, tenant_id, role, prompt, tool_summary=answer.text if answer.may_reword else None)
-            if reply and not _CLAIMS_A_CHANGE.search(reply):
+            new_numbers = set(re.findall(r"\d+", reply or "")) - set(re.findall(r"\d+", answer.text)) if answer.may_reword else set()
+            if reply and not _CLAIMS_A_CHANGE.search(reply) and not new_numbers:
                 answer.text, provider, model = reply, "gemini", model_used
                 traces.append({
                     "tool": "gemini_synthesis" if answer.may_reword else "gemini_free_api",
@@ -1215,7 +1218,10 @@ class AICopilotAgent:
         }).encode()
 
         errors: List[str] = []
+        give_up_at = monotonic() + CLOUD_SECONDS  # for all models together: somebody is waiting
         for model in models_to_try:
+            if monotonic() >= give_up_at:
+                break
             url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
             req = urllib.request.Request(
                 url,
@@ -1227,7 +1233,7 @@ class AICopilotAgent:
                 method="POST",
             )
             try:
-                with urllib.request.urlopen(req, timeout=25) as resp:
+                with urllib.request.urlopen(req, timeout=max(1, give_up_at - monotonic())) as resp:
                     data = json.loads(resp.read().decode())
                     parts = data.get("candidates", [{}])[0].get("content", {}).get("parts", [])
                     text = "".join(

@@ -348,6 +348,19 @@ class TestVoiceAssistantAll3Tiers(unittest.TestCase):
         self.assertEqual(ds["provider"], "VPC_OPENAI_COMPAT")
         self.assertEqual(base64.b64decode(ds["audio_b64"]), b"RIFFfakeaudiobytes")
 
+    def test_07b_the_voice_key_does_not_follow_a_new_address(self) -> None:
+        self._set_tier("horizon-univ", "BYOC")
+
+        def save(**settings) -> str:
+            main_mod.voice_engine.update_config("horizon-univ", "CENTRAL_ADMIN", settings)
+            return main_mod.store.voice_configs["horizon-univ"]["api_bearer_token"]
+
+        first = "https://voice.vpc.horizon.internal/v1"
+        self.assertEqual(save(stt_endpoint_url=first, api_bearer_token="vpc-secret"), "vpc-secret")
+        self.assertEqual(save(tts_endpoint_url="https://voice.vpc.horizon.internal/speech", language="en-IN"), "vpc-secret")  # the same server
+        self.assertEqual(save(stt_endpoint_url="https://elsewhere.example.internal/v1"), "")
+        self.assertEqual(save(stt_endpoint_url=first, api_bearer_token="new"), "new")
+
     def test_08_tier3_onprem_airgap_guard_local_whisper_piper_and_cpu_fallback(self) -> None:
         self._set_tier("horizon-univ", "ON_PREM", ai_mode="COPILOT_DISABLED")
 

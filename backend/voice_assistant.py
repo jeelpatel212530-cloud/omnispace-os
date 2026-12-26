@@ -406,6 +406,10 @@ class VoiceRecognitionEngine:
         cfg = copy.deepcopy(self.store.voice_configs.get(tenant_id) or self._default_config(tenant_id))
         cfg["deployment_tier"] = active_tier
 
+        def servers(settings: Dict[str, Any]) -> set:
+            return {urllib.parse.urlparse(settings[f]).netloc for f in ("stt_endpoint_url", "tts_endpoint_url") if settings.get(f)}
+
+        known = servers(cfg)
         if "enabled" in updates and updates["enabled"] is not None:
             cfg["enabled"] = bool(updates["enabled"])
         if "wake_word" in updates and updates["wake_word"] is not None:
@@ -458,6 +462,8 @@ class VoiceRecognitionEngine:
             cfg["tts_voice"] = str(updates["tts_voice"]).strip()[:64]
         if updates.get("api_bearer_token") and updates["api_bearer_token"] != "***configured***":
             cfg["api_bearer_token"] = str(updates["api_bearer_token"]).strip()
+        elif servers(cfg) - known:
+            cfg["api_bearer_token"] = ""  # a saved key only goes to the server it was entered for
 
         cfg["updated_at"] = iso_now()
         self.store.voice_configs[tenant_id] = cfg
