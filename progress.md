@@ -84,6 +84,8 @@ Four AI testers used the test institution (owner, staff and students, an attacke
     - **Attendance:** new list with other capitals no longer wipes the percentages; groups that sit together are taken one after the other; a cancelled
       class never counts; a machine no longer undoes what the admin corrected; a finger put down twice is not leaving; C and C++ are two courses; a list
       without a group asks for it before saving.
+    - **The assistant** understood "except 2 all present" and "2 aur 3 chhodkar sab present" as "everybody is present". Now the right way round.
+    - **Docker:** all steps of the Dockerfile work without Docker (Python 3.12, its package list, its files, a user without rights, production settings).
     - **CI** on GitHub would have failed at the first push (a missing permission of its test database).
 
 Gemini's fixes from live test part 1 (25 December, 51 of 64 checks passed, 13 had no screen yet) are merged. Its unfinished rooms draft is kept on the branch `gemini-rooms-draft`.

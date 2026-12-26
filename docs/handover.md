@@ -1,6 +1,6 @@
 # Handover
 
-Written on 26 December 2026 by the Claude session that did the work up to and including attendance. For the next one.
+Written on 26 December 2026 and kept up to date by each Claude session. For the next one.
 State and order of work are in `progress.md`; this is only what one cannot see from the code.
 
 ## What Jeel wants
@@ -34,6 +34,10 @@ State and order of work are in `progress.md`; this is only what one cannot see f
   waits for another server in `SLOW_PATHS` (`backend/main.py`), and every request to an address that somebody typed in goes through `backend/outbound.py`.
 - Gemini (Mac app): type into the text field of its window, then press *Submit*; check with a picture that it was sent. Codex does not take presses in
   the background: Jeel pastes the text there himself. In the list of apps Codex is called *ChatGPT* (`com.openai.codex`). Reading both works in the background.
+- While Gemini tests, its server keeps the old program in memory but reads `frontend/` fresh from the folder. So bring commits in only between two
+  sections: wait until the section is in `findings_part*.md`, merge, press *Stop response* in Gemini and tell it to restart the server and go on.
+- When a password field is open anywhere on the Mac, typing into Gemini is blocked. That is meant to be so: ask Jeel to close it, and wait.
+- Run `check_all.sh full` in a second clone, so that the working copy can be changed meanwhile. It takes about 15 minutes on two cores.
 - To delete the bundle and for git to remove its lock files, ask for permission to delete in the folder once.
 
 ## Loose ends
@@ -42,3 +46,5 @@ State and order of work are in `progress.md`; this is only what one cannot see f
 - `fix/voice-stale-interim-guard` is an old branch of another tool (23 December), its working copy in `/private/tmp` is gone. The same change is in `main` as `1510c8e`.
 - The last test with AI agents as owner, staff and students, on the finished build.
 - Unproven outside the workspace: a real SQL Server, a real attendance machine, the own-cloud start on a rented server, the Docker build.
+  What the Dockerfile does was done by hand on 26 December, without Docker: Python 3.12, only `requirements.lock`, only the files it copies, a user
+  without rights, production settings, PostgreSQL, two workers. It starts and `/health/ready` is good. Only the base image itself is unproven.
