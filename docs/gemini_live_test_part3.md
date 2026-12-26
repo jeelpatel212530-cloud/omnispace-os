@@ -12,9 +12,10 @@ report, the user guide and the documents.
 - Section 4: 11 of 11 passed. Section 5 is not possible in Gemini's setup (phone width); the browser tests in `tests/e2e` do it.
 - Section 5b: 8 of 8, with one real error found and fixed by Gemini (`e6106c6`, `3c54e46`): the list came back above the class while a teacher was taking
   attendance. Section 5c: 6 of 6.
-- Section 5d: N-04 to N-06 passed, N-01 to N-03 failed on `0a2f0c4`: A101 in Academic Block A was taken for another 101. Fixed in `b4fb9be`.
-- **Still to do, on the newest commit: N-01 to N-03 once more, then section 6.** First stop the test server and start it again with `scripts/test_campus.py --fresh`,
-  and load the page again. If anything asks for a password or a key, skip it, write NOT TESTED and why, and go on.
+- Section 5d: 6 of 6. N-01 to N-03 failed on `0a2f0c4` (A101 in Academic Block A was taken for another 101), fixed in `b4fb9be`, passed on `1e51432`.
+- Section 6: all six documents are written. Whole plan: 146 cases, 129 passed, 0 failed, 17 not tested.
+- **Still to do:** the corrections of the documents that Claude sent on 26 December, 21:35 (encryption promised too broadly, what the facility manager may do, the
+  numbers on the first page of the report).
 
 ## Before you begin
 

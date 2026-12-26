@@ -3,7 +3,7 @@
 What is done, what is being done, and how to carry on. Updated after every step.
 Future work is in [future_work.md](future_work.md).
 
-**Last update:** 26 December 2026, 21:00
+**Last update:** 26 December 2026, 21:40
 
 ## Who does what
 
@@ -101,6 +101,9 @@ Four AI testers used the test institution (owner, staff and students, an attacke
     - Found by Gemini in the live test: A101 in Academic Block A counted as another 101, so the first list was renamed at once. Fixed: its letter is on the door.
     - Code: `backend/room_names.py`, `backend/room_import.py`. Tests: `test_same_room_numbers`, and `every_building_has_the_same_numbers` in the browser.
 
+28. **Security logs for more than a year** (26 December, found while checking the data notice against the code): who of the platform team looked, who allowed it, and
+    who changed whose rights was cut by number (500, 150 and 100 lines). Now nothing younger than 400 days goes. Tests: `test_saving`.
+
 Gemini's fixes from live test part 1 (25 December, 51 of 64 checks passed, 13 had no screen yet) are merged. Its unfinished rooms draft is kept on the branch `gemini-rooms-draft`.
 
 Compared with `main`, no feature is lost. Two old addresses were replaced on purpose: emergency grants and "service provider" access are now ask, allow or refuse, take back.
@@ -111,7 +114,7 @@ The whole plan with the reasons is in [docs/plan_2026-12-26.md](docs/plan_2026-1
 
 | Part | Who | State |
 |---|---|---|
-| Live test part 3 in Chrome, then the PDF report, the user guide and the documents. The text is in [docs/gemini_live_test_part3.md](docs/gemini_live_test_part3.md) | Gemini, in the chat "Claude Artifact Content Analysis"; Claude or Jeel sends it | **Running.** Sections 1 and 2 passed (19 of 19), 3 done by Claude. 4, 5b and 5c passed (25 of 25), 5 is covered by the browser tests, 5d: 3 of 6, the error is fixed. Open: N-01 to N-03 again, then 6 |
+| Live test part 3 in Chrome, then the PDF report, the user guide and the documents. The text is in [docs/gemini_live_test_part3.md](docs/gemini_live_test_part3.md) | Gemini, in the chat "Claude Artifact Content Analysis"; Claude or Jeel sends it | **Running.** Sections 1 and 2 passed (19 of 19), 3 done by Claude. 4, 5b, 5c and 5d passed (31 of 31), 5 is covered by the browser tests. All six documents exist; Claude compared them with the code, and Gemini is correcting what was promised too broadly |
 | Fix what part 3 finds | Claude | After that |
 | Run the 13 cases again (`bash run_codex_round2.sh pilot-readiness`), then a third round: attendance, and what changed on 26 December | Codex | After that |
 | First real Docker build, without a deploy | Claude | Waits for Jeel: Claude's workspace may not reach Docker Hub (decision 5 in the plan) |
