@@ -381,5 +381,71 @@ class TestSpoken(TestAsked):
         return res.json()
 
 
+class TestRights(AssistantCase):
+    """4. Nobody gets more by asking than on the screen."""
+
+    def on_screen(self, who: Dict[str, Any], what: str) -> int:
+        """The status of the same thing done with the button."""
+        day = {"start_time": self.tomorrow(8).isoformat(), "end_time": self.tomorrow(9).isoformat()}
+        calls = {
+            "release": lambda: self.qr(who, "S101", "EARLY_RELEASE"),
+            "check in": lambda: self.qr(who, "S102", "CHECK_IN"),
+            "book": lambda: self.post("/api/v1/scheduler/book", who, course_code="X", min_capacity=1, preferred_space_id="A103", **day),
+            "report": lambda: self.post("/api/v1/work-orders/report", who, space_id="A101", description="Lamp broken"),
+            "work order": lambda: self.post("/api/v1/work-orders", who, space_id="LAB-12", description="Lamp"),
+            "hoarding": lambda: self.call("POST", "/api/v1/analytics/space-hoarding", who, tenant_id=COLLEGE),
+            "right-sizing": lambda: self.call("GET", "/api/v1/analytics/right-sizing", who, tenant_id=COLLEGE),
+            "energy": lambda: self.call("GET", "/api/v1/bms/evaluate", who, tenant_id=COLLEGE),
+            "ac": lambda: self.call("POST", "/api/v1/bms/spaces/A102/throttle", who, tenant_id=COLLEGE),
+        }
+        return calls[what]().status_code
+
+    ASKED = {
+        "release": "release S101", "check in": "check in to S102", "book": "book A103 tomorrow 7 to 8 pm for X", "report": "report broken lamp in A101",
+        "work order": "create a work order for LAB-12", "hoarding": "run space hoarding analysis", "right-sizing": "run predictive right-sizing",
+        "energy": "evaluate energy savings", "ac": "turn off the AC in A102",
+    }
+
+    def test_the_same_people_may_do_the_same_things(self) -> None:
+        for who in (self.student, self.teacher, self.manager, self.admin):
+            for what, text in self.ASKED.items():
+                with self.subTest(who=self.email(who), what=what):
+                    self.occupy("S101")
+                    res = self.ask(text, who)
+                    self.occupy("S101")
+                    self.assertEqual(self.on_screen(who, what) == 403, res["refused"], res["response"])
+
+    def test_a_refusal_is_one_plain_sentence(self) -> None:
+        for text in (*self.ASKED.values(), "open repairs"):
+            res = self.ask(text, self.student)
+            if res["refused"]:
+                with self.subTest(text):
+                    self.assertNotRegex(res["response"], r"[A-Z]{2,}_|\b4\d\d\b|RBAC|[Rr]ole|tool")
+                    self.assertEqual(res["response"].rstrip(".").count(". "), 0)
+
+    def test_the_platform_team_changes_no_more_by_asking(self) -> None:
+        owner = self.login("MASTER_OWNER", "horizon-univ", "owner@example.com")
+        self.assertEqual(self.post("/api/v1/copilot/chat", owner, prompt="which rooms are free").status_code, 403)
+        for can_change in (False, True):
+            res = self.call("POST", f"/api/v1/platform-access/{COLLEGE}/allow", self.admin, {"who": "OWNER", "hours": 1, "can_change": can_change})
+            self.assertEqual(res.status_code, 200, res.text)
+            self.assertEqual(self.post("/api/v1/copilot/chat", owner, prompt="which rooms are free").status_code, 200 if can_change else 403)
+        self.occupy("S101")
+        for what in ("release", "check in", "ac"):
+            with self.subTest(what):
+                self.assertEqual(self.on_screen(owner, what), 403)
+                before = self.snapshot()
+                self.assertTrue(self.ask(self.ASKED[what], owner)["refused"])
+                self.assertEqual(before, self.snapshot())
+        self.assertIn("Booked A103", self.ask(self.ASKED["book"], owner)["response"])
+
+    def test_another_institution_is_never_read(self) -> None:
+        for text in ("where is LH-204", "is LH-204 free now", "release LH-204", "book LH-204 tomorrow 3 to 4 pm"):
+            with self.subTest(text):
+                answer = self.changes_nothing(text, self.admin)
+                self.assertNotIn("East Academic", answer)
+                self.assertNotIn("Lecture Hall", answer)
+
+
 if __name__ == "__main__":
     unittest.main()
