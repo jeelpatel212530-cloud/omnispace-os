@@ -1,0 +1,131 @@
+/*
+ * Assistant and energy: questions in words, empty rooms that use power, what the timetable could do better, and the
+ * overview for an emergency. The settings of the voice assistant are filled in by voice_assistant.js.
+ */
+(() => {
+  const TAB = "tab-ai";
+
+  async function draw() {
+    const { ai_copilot: ai, active_org: org, spaces } = state.data;
+    $("geminiStatusBadge").textContent = org.ai_copilot_mode === "COPILOT_DISABLED" ? "Switched off by your admin" : ai.configured && org.ai_copilot_mode !== "LOCAL_BUILT_IN" ? "Answers with Gemini" : "Answers from your own data";
+    const first = spaces[0]?.code;
+    const asks = ["Which rooms are free now?", "Find a room for 40 people", first && `Directions to ${first}`, may("energy") && "Give me a campus overview", may("advice") && "Which rooms are booked but not used?"].filter(Boolean);
+    fill("askChips", asks.map((text) => `<button type="button" class="pill" data-act="askThis" data-text="${esc(text)}">${esc(text)}</button>`).join(""));
+    if (first) $("voiceDirChip").dataset.voiceCmd = `Hey OmniSpace, directions to ${first}`;
+    if (!may("energy")) return;
+    fillSelect("savingRoom", roomOptions(spaces.filter((s) => !s.bms_exclusion_zone)));
+    const [board, bms] = await Promise.all([api(`/api/v1/sustainability/${here()}/dashboard`), api(`/api/v1/bms/evaluate?tenant_id=${here()}`)]);
+    const { recorded_idle_hours: hours, logged_kwh_saved: kwh, logged_co2_avoided_kg: co2 } = board.totals;
+    const known = (n) => n !== undefined && n !== null;
+    fill("energyMessage", hours ? "" : esc(board.message || ""));
+    fill("voEsgSummary", !hours ? "" : [[hours, "h", "Rooms were off"], [kwh, "kWh", "Saved"], [co2, "kg", "CO₂ not emitted"]].filter(([n]) => known(n))
+      .map(([n, unit, text]) => `<div class="fact-tile"><span class="muted">${esc(text)}</span><strong>${esc(Number(n).toLocaleString("en-IN"))} ${unit}</strong></div>`).join(""));
+    const locked = board.hard_locked_critical_zones || [];
+    fill("energyProtected", locked.length ? `Never turned down: ${locked.map((s) => esc(s.code)).join(", ")}.` : "");
+    const rooms = bms.rooms || [];
+    fill("bmsRooms", `<p>${esc(bms.summary || "")}</p>${rooms.length ? `<ul class="rows scroll">${rooms.map((r) => `<li><div><strong>${esc(r.room_code)}</strong><div class="muted">${esc(r.note || words(r.status))}</div></div></li>`).join("")}</ul>` : ""}`);
+    const allowed = bms.bms_mode === "AUTOMATED_THROTTLE";
+    $("bmsMode").textContent = allowed ? "Staff may turn down empty rooms from here." : "OmniSpace only gives advice. It does not switch anything.";
+    $("btnUnlockBms").classList.toggle("hidden", allowed);
+    $("btnLockBms").classList.toggle("hidden", !allowed);
+    const empty = spaces.filter((s) => s.bms_relay_id && s.live_state === "AVAILABLE" && !s.bms_exclusion_zone);
+    fillSelect("energyRoom", empty.map((s) => [s.space_id, `${s.code}, ${s.name}`]));
+    $("turnDownBox").classList.toggle("hidden", !allowed || !empty.length);
+  }
+
+  $("voiceConfigCard").addEventListener("toggle", (e) => { if (e.target.open) loadVoice().catch((err) => toast(err.message, true)); });
+
+  // ---- questions -----------------------------------------------------------------
+  function note(text, who, extra = "") {
+    const el = document.createElement("div");
+    el.className = `msg ${who}`;
+    el.textContent = text;
+    if (extra) el.insertAdjacentHTML("beforeend", extra);
+    $("chatHistory").append(el);
+    el.scrollIntoView({ block: "nearest" });
+    return el;
+  }
+  async function askAssistant(prompt) {
+    note(prompt, "user");
+    const waiting = note("One moment...", "bot");
+    try {
+      const res = await send("POST", "/api/v1/copilot/chat", { prompt, space_id_context: state.selectedSpaceId || null });
+      waiting.textContent = res.response;
+      if (res.changed) refreshState();
+      if (res.needs_answer) $("chatPrompt").focus();
+    } catch (err) {
+      waiting.textContent = err.message;
+      waiting.classList.add("is-error");
+    }
+    waiting.scrollIntoView({ block: "nearest" });
+  }
+  onSubmit("chatForm", async (f, form) => { form.reset(); await askAssistant(f.prompt); $("chatPrompt").focus(); });
+  actions.askThis = ({ text }) => askAssistant(text);
+
+  // ---- energy -----------------------------------------------------------------------
+  actions.turnDown = async () => {
+    const sp = roomById($("energyRoom").value);
+    if (!await ask(`Turn down ${sp.code} now?`, "Air conditioning goes to a saving temperature and lights are dimmed.", "Turn it down")) return undefined;
+    const res = await api(withRole(`/api/v1/bms/spaces/${encodeURIComponent(sp.space_id)}/throttle`), { method: "POST" });
+    showBox("bmsOutput", res.message || `The order for ${sp.code} was given.`);
+    return changed();
+  };
+  actions.connectRoom = () => {
+    const rooms = state.data.spaces.filter((s) => !s.bms_exclusion_zone);
+    askForm("Connect a room", `<label class="full">Room <select name="space_id" id="deviceRoom" autofocus>${rooms.map((s) => `<option value="${esc(s.space_id)}">${esc(s.code)}, ${esc(s.name)}${s.bms_relay_id ? ` (${esc(s.bms_relay_id)})` : ""}</option>`).join("")}</select></label>
+      <label class="full">Its number in the building control system <input name="device_id" maxlength="80" /></label><p class="muted full">Whoever looks after the air conditioning knows it. Leave it empty to disconnect the room.</p>`, "Save", async (f) => {
+      await api(`/api/v1/bms/spaces/${encodeURIComponent(f.space_id)}/device`, { method: "PUT", body: JSON.stringify({ tenant_id: state.tenantId, device_id: f.device_id.trim() }) });
+      return changed(`${roomById(f.space_id).code} is ${f.device_id.trim() ? "connected" : "not connected any more"}.`);
+    });
+  };
+  actions.unlockEnergy = () => {
+    askForm("Allow turning down empty rooms", `<p class="full">From then on, staff can turn down air conditioning and lights in empty rooms from here. Labs and other protected rooms are never touched.</p>
+      <label class="full">Who checked the connection, and when? <input name="pilot_ref" required maxlength="120" autofocus placeholder="For example: checked by the electrical engineer on 12 January" /></label>`, "Allow it", async (f) => {
+      await send("POST", "/api/v1/bms/unlock", { pilot_ref: f.pilot_ref });
+      return changed("Allowed.");
+    });
+  };
+  actions.lockEnergy = async () => {
+    if (!await ask("Only give advice again?", "Nobody can turn rooms down from here until it is allowed again.", "Only give advice")) return undefined;
+    await send("POST", "/api/v1/bms/lock");
+    return changed("OmniSpace only gives advice now.");
+  };
+  onSubmit("savingForm", async (f, form) => {
+    const kw = (value) => (value === "" ? null : Number(value));
+    await send("POST", `/api/v1/sustainability/${here()}/record`, { space_id: f.space_id, idle_hours: Number(f.idle_hours), hvac_kw: kw(f.hvac_kw), lighting_kw: kw(f.lighting_kw) });
+    form.reset();
+    await draw();
+    return "Written down.";
+  });
+
+  // ---- what could be better -------------------------------------------------------------
+  actions.unusedRooms = async () => {
+    const res = await api(`/api/v1/analytics/space-hoarding?tenant_id=${here()}`, { method: "POST" });
+    const found = res.overflow_pool || [];
+    showBox("analyticsOutput", { html: found.length
+      ? `<p>These rooms are usually booked and empty at these hours. They are offered to others now:</p><ul>${found.map((b) => `<li><strong>${esc(b.room_code)}</strong>, ${esc(String(b.weekly_window).replace(" - ", "–"))}: empty on ${esc(b.idle_rate_pct)}% of ${esc(b.samples ?? "the")} days</li>`).join("")}</ul>`
+      : "<p>No room is regularly booked and empty. This needs at least three days on which people checked in or sensors reported.</p>" });
+  };
+  actions.betterRooms = async () => {
+    const { recommendations: found = [] } = await api(`/api/v1/analytics/right-sizing?tenant_id=${here()}`);
+    showBox("analyticsOutput", { html: found.length ? `<ul>${found.map((r) => `<li>${esc(r.suggested_action)}</li>`).join("")}</ul>`
+      : "<p>Nothing to suggest yet. This needs classes that ended early at least three times, or rooms that were counted on several days.</p>" });
+  };
+
+  // ---- emergency -----------------------------------------------------------------------------
+  actions.emergency = async () => {
+    const { statutory_disclaimer: warning } = await api("/api/v1/triage/disclaimer");
+    const dialog = openDialog(`<h2>Before you look</h2><p>${esc(warning)}</p><div class="inline-actions">
+      <button type="button" class="btn danger" data-act="showEmergency" data-close>I understand, show the rooms</button><button type="button" class="btn" data-close autofocus>Cancel</button></div>`, "Emergency overview");
+    return dialog && undefined;
+  };
+  actions.showEmergency = async () => {
+    const res = await api(withRole("/api/v1/triage/overlay?acknowledged=true"));
+    showBox("triageOutput", { html: `<p class="muted">As of ${esc(clock(res.as_of || new Date()))}. “Unknown” means that nothing was measured: the room can be full.</p>
+      <div class="table-wrap scroll tall"><table class="table"><thead><tr><th>Room</th><th>What is known</th></tr></thead><tbody>${res.rooms.map((r) => `<tr class="${r.recent_occupancy_signal ? "is-strong" : ""}">
+        <td>${esc(r.room_code)}<div class="muted">${esc([r.building_name, r.floor_name].filter(Boolean).join(", "))}</div></td><td>${esc(r.summary || (r.recent_occupancy_signal ? "People seen" : "Unknown"))}</td></tr>`).join("")}</tbody></table></div>` });
+  };
+
+  sections[TAB] = draw;
+  document.addEventListener("institution-changed", () => { $("chatHistory").textContent = ""; });
+})();

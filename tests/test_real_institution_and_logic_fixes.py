@@ -263,13 +263,13 @@ class TestAssistantAnalyticsEnergyAndRealInstitutions(unittest.TestCase):
         app_js = (ROOT / "frontend" / "app.js").read_text()
         self.assertNotIn("/api/v1/bms/spaces/sp-wet206/throttle", app_js)
         self.assertNotIn("/api/v1/bms/spaces/sp-sh201/throttle", app_js)
-        self.assertIn("No spaces configured yet for this institution.", app_js)
+        self.assertIn("First step: add your first building", app_js)
 
         kiosk_html = (ROOT / "frontend" / "kiosk.html").read_text()
         self.assertIn("104px", kiosk_html)
 
         styles_css = (ROOT / "frontend" / "styles.css").read_text()
-        self.assertIn("overflow-x: clip", styles_css)
+        self.assertNotIn("overflow-x: clip", styles_css, "too wide parts are fixed, not hidden: see tests/e2e/test_daily_jobs.py")
 
 
 if __name__ == "__main__":

@@ -1,16 +1,27 @@
 /* OmniSpace Lightweight Service Worker (Network-First Freshness + Offline Fallback) */
-const CACHE_NAME = "omnispace-shell-4e0b6411186b";
+const CACHE_NAME = "omnispace-shell-4bb26aaab915";
 const SHELL_ASSETS = [
   "/",
   "/manifest.json",
-  "/static/styles.css?v=4e0b6411186b",
-  "/static/app.js?v=4e0b6411186b",
-  "/static/platform_access.js?v=4e0b6411186b",
-  "/static/e2e_modal.js?v=4e0b6411186b",
-  "/static/workspace_spatial.js?v=4e0b6411186b",
-  "/static/vertical_and_upgrades.js?v=4e0b6411186b",
-  "/static/voice_assistant.js?v=4e0b6411186b",
-  "/static/kiosk.js?v=4e0b6411186b",
+  "/static/styles.css?v=4bb26aaab915",
+  "/static/roles.js?v=4bb26aaab915",
+  "/static/ui.js?v=4bb26aaab915",
+  "/static/app.js?v=4bb26aaab915",
+  "/static/rooms.js?v=4bb26aaab915",
+  "/static/bookings.js?v=4bb26aaab915",
+  "/static/buildings.js?v=4bb26aaab915",
+  "/static/repairs.js?v=4bb26aaab915",
+  "/static/visitors.js?v=4bb26aaab915",
+  "/static/assistant.js?v=4bb26aaab915",
+  "/static/institution.js?v=4bb26aaab915",
+  "/static/people.js?v=4bb26aaab915",
+  "/static/platform.js?v=4bb26aaab915",
+  "/static/platform_access.js?v=4bb26aaab915",
+  "/static/advanced.js?v=4bb26aaab915",
+  "/static/workspace_spatial.js?v=4bb26aaab915",
+  "/static/vertical_and_upgrades.js?v=4bb26aaab915",
+  "/static/voice_assistant.js?v=4bb26aaab915",
+  "/static/kiosk.js?v=4bb26aaab915",
   "/static/badges/shadow-wolf.svg",
 ];
 

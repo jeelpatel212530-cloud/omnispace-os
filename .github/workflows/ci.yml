@@ -153,3 +153,6 @@ jobs:
 
       - name: Run Playwright E2E scenarios
         run: python tests/e2e/test_playwright_e2e.py
+
+      - name: Run the daily jobs of each role in the browser
+        run: python tests/e2e/test_daily_jobs.py

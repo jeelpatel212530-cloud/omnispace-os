@@ -1,0 +1,339 @@
+/*
+ * Timetable and booking: the timetable by day or week, my bookings, a free room for a time, booking and
+ * cancelling, and bringing a timetable in from a calendar or CSV file.
+ */
+(() => {
+  const TAB = "tab-scheduler";
+  const view = { name: "timetable", span: "day", date: "", building: "", room: "" };
+  let classes = []; // what the timetable shows now
+  let asked = 0;
+
+  // ---- which part of the section is open -----------------------------------
+  function show(name) {
+    view.name = name;
+    document.querySelectorAll("#bookingViews button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.view === name)));
+    $("viewTimetable").classList.toggle("hidden", !["timetable", "mine"].includes(name));
+    $("timetableTools").classList.toggle("hidden", name === "mine");
+    $("viewBook").classList.toggle("hidden", name !== "book");
+    $("viewImport").classList.toggle("hidden", name !== "import");
+    return draw();
+  }
+  actions.bookingView = ({ view: name }) => show(name);
+
+  async function draw() {
+    if (!state.data) return;
+    view.date ||= campusParts().date;
+    document.querySelector('#bookingViews [data-view="book"]').textContent = may("book") ? "Find or book a room" : "Find a free room";
+    fillSelect("ttBuilding", [["", "All buildings"], ...buildingOptions()]);
+    fillSelect("bookBuilding", [["", "Any building"], ...buildingOptions()]);
+    $("ttBuilding").value = view.building;
+    const rooms = state.data.spaces.filter((s) => !view.building || s.building_id === view.building);
+    fillSelect("ttRoom", [["", "All rooms"], ...rooms.map((s) => [s.space_id, `${s.code}, ${s.name}`])]);
+    if (view.room && !rooms.some((s) => s.space_id === view.room)) view.room = "";
+    $("ttRoom").value = view.room;
+    fillSelect("bookRoom", [["", "The smallest free room that fits"], ...roomOptions()]);
+    if (["timetable", "mine"].includes(view.name)) await drawTimetable();
+    if (!$("bookingForm").elements.date.value) proposeTime();
+  }
+
+  // ---- the timetable ----------------------------------------------------------
+  const monday = (date) => addDays(date, -((new Date(`${date}T12:00:00Z`).getUTCDay() + 6) % 7));
+
+  function shownDays() {
+    if (view.name === "mine") return { from: campusParts().date, days: 90 };
+    return view.span === "week" ? { from: monday(view.date), days: 7 } : { from: view.date, days: 1 };
+  }
+
+  async function drawTimetable() {
+    const { from, days } = shownDays();
+    $("ttDate").value = view.date;
+    document.querySelectorAll("#ttSpan button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.span === view.span)));
+    $("ttTitle").textContent = view.name === "mine" ? "My bookings from today on"
+      : days === 1 ? dayName(from, true) : `${dayName(from, true)} to ${dayName(addDays(from, 6), true)}`;
+    const mine = ++asked;
+    const query = new URLSearchParams({ tenant_id: state.tenantId, start_time: `${from}T00:00`, end_time: `${addDays(from, days)}T00:00` });
+    if (view.name === "mine") query.set("mine", "true");
+    else if (view.room) query.set("space_id", view.room);
+    const answer = await api(`/api/v1/scheduler/classes?${query}`);
+    if (mine !== asked) return; // somebody chose something else in the meantime
+    classes = answer.classes.filter((c) => c.status !== "CANCELLED" && (view.name === "mine" || !view.building || roomById(c.space_id)?.building_id === view.building));
+    fill("timetable", view.name === "mine" ? myList() : view.span === "week" ? week(from) : day(from));
+  }
+
+  const label = (c) => `${c.title}, ${span(c.start_time, c.end_time)}, room ${roomById(c.space_id)?.code || "removed"}`;
+  const entry = (c, inside, style = "") => `<li ${style ? `style="${style}"` : ""}>
+    <button type="button" class="class ${c.status === "ACTIVE" ? "" : "is-over"}" data-act="showClass" data-id="${esc(c.event_id)}" title="${esc(label(c))}">${inside}</button></li>`;
+
+  /** One day: a line for each room. On a wide screen the classes lie on a time scale. */
+  function day(date) {
+    const minutes = (moment) => { // of this day, also for classes that began before or end after it
+      const p = campusParts(moment);
+      const [h, m] = p.time.split(":").map(Number);
+      return p.date < date ? 0 : p.date > date ? 1440 : h * 60 + m;
+    };
+    const first = Math.min(8 * 60, ...classes.map((c) => minutes(c.start_time)));
+    const last = Math.max(18 * 60, ...classes.map((c) => minutes(c.end_time)));
+    const from = Math.floor(first / 60) * 60;
+    const to = Math.ceil(last / 60) * 60;
+    const at = (m) => ((100 * (m - from)) / (to - from)).toFixed(2);
+    const byRoom = groupBy(classes, (c) => c.space_id);
+    const rooms = state.data.spaces.filter((s) => (!view.building || s.building_id === view.building) && (!view.room || s.space_id === view.room));
+    const shown = rooms.length > 80 ? rooms.filter((s) => byRoom.has(s.space_id)) : rooms;
+    if (!classes.length) return `<p class="muted">Nothing is booked ${view.room || view.building ? "here " : ""}on this day.</p>`;
+    const step = to - from > 14 * 60 ? 120 : 60;
+    const hours = [];
+    for (let m = from; m < to; m += step) hours.push(m);
+    const now = campusParts();
+    const nowAt = date === now.date ? minutes(new Date()) : -1;
+    return `<div class="day ${nowAt >= from && nowAt <= to ? "has-now" : ""}" style="--now:${at(nowAt)}%">
+      <div class="day-hours" aria-hidden="true">${hours.map((m) => `<span style="left:${at(m)}%">${String(Math.floor(m / 60)).padStart(2, "0")}:00</span>`).join("")}</div>
+      ${shown.map((s) => {
+        const own = byRoom.get(s.space_id) || [];
+        return `<div class="day-room ${own.length ? "" : "is-free"}"><button type="button" class="link" data-act="openRoom" data-id="${esc(s.space_id)}">${esc(s.code)}</button>
+          <ol>${own.map((c) => entry(c, `<strong>${esc(c.title)}</strong> <span>${span(c.start_time, c.end_time)}</span>`,
+    `left:${at(minutes(c.start_time))}%;width:${(at(minutes(c.end_time)) - at(minutes(c.start_time))).toFixed(2)}%`)).join("")
+            || '<li class="muted">Free all day</li>'}</ol></div>`;
+      }).join("")}</div>`;
+  }
+
+  function week(from) {
+    const today = campusParts().date;
+    return `<div class="week">${[0, 1, 2, 3, 4, 5, 6].map((n) => {
+      const date = addDays(from, n);
+      const own = classes.filter((c) => campusParts(c.start_time).date === date);
+      return `<section class="${date === today ? "is-today" : ""}"><h4>${esc(dayName(date, true))}</h4>
+        <ol>${own.map((c) => entry(c, `<span>${span(c.start_time, c.end_time)}</span> <strong>${esc(c.title)}</strong>${view.room ? "" : ` <span>${esc(roomById(c.space_id)?.code)}</span>`}`)).join("")
+          || '<li class="muted">Nothing booked</li>'}</ol></section>`;
+    }).join("")}</div>`;
+  }
+
+  function myList() {
+    if (!classes.length) return `<p class="muted">You have no bookings. ${may("book") ? '<button type="button" class="link" data-act="bookingView" data-view="book">Book a room</button>' : ""}</p>`;
+    return `<ul class="rows">${classes.map((c) => `<li><div><strong>${esc(c.title)}</strong><div class="muted">${esc(roomById(c.space_id)?.code)}, ${esc(when(c.start_time))}–${clock(c.end_time)}${c.status === "ACTIVE" ? "" : ", freed early"}</div></div>
+      <div class="inline-actions"><button type="button" class="btn" data-act="openRoom" data-id="${esc(c.space_id)}">Open the room</button>${cancelButton(c)}</div></li>`).join("")}</ul>`;
+  }
+
+  const mayCancel = (c) => c.status === "ACTIVE" && new Date(c.end_time) > new Date()
+    && (may("cancelAny") || (Boolean(c.created_by) && c.created_by === state.authUser?.email) || view.name === "mine");
+  const cancelButton = (c) => (mayCancel(c) ? `<button type="button" class="btn danger" data-act="cancelBooking" data-id="${esc(c.event_id)}">Cancel it</button>` : "");
+
+  actions.showClass = ({ id }) => {
+    const c = classes.find((x) => x.event_id === id);
+    const sp = roomById(c.space_id);
+    openDialog(`<h2>${esc(c.title)}</h2>
+      <dl class="facts"><dt>When</dt><dd>${esc(when(c.start_time))}–${clock(c.end_time)}</dd>
+        <dt>Room</dt><dd>${esc(sp ? `${sp.code}, ${sp.name}, ${sp.building_name}` : "This room was removed")}</dd>
+        ${c.attendee_count ? `<dt>People</dt><dd>${esc(c.attendee_count)}</dd>` : ""}
+        ${c.created_by ? `<dt>Booked by</dt><dd>${esc(c.created_by)}</dd>` : ""}
+        ${c.priority_weight >= 100 ? "<dt>Important</dt><dd>Exam or board meeting, other classes make room for it</dd>" : ""}
+        ${c.buffer_mins ? `<dt>Afterwards</dt><dd>The room stays free for ${plural(c.buffer_mins, "minute")}</dd>` : ""}
+        ${c.relocated_from ? `<dt>Moved from</dt><dd>${esc(c.relocated_from)}</dd>` : ""}
+        ${c.status === "ACTIVE" ? "" : "<dt>Note</dt><dd>The room was freed early</dd>"}</dl>
+      <div class="inline-actions">${sp ? `<button type="button" class="btn" data-act="openRoom" data-id="${esc(sp.space_id)}" data-close>Open the room</button>
+        <button type="button" class="btn" data-act="directions" data-id="${esc(sp.space_id)}" data-close>How to get there</button>` : ""}
+        ${cancelButton(c).replace("data-act", "data-close data-act")}<button type="button" class="btn" data-close>Close</button></div>`, c.title);
+  };
+
+  actions.cancelBooking = async ({ id, title, text }) => {
+    const c = classes.find((x) => x.event_id === id);
+    const what = c ? `${c.title}, ${roomById(c.space_id)?.code}, ${when(c.start_time)}` : text;
+    if (!await ask(`Cancel ${c?.title || title}?`, `${what}. The people who come to it are not told automatically.`, "Cancel the booking")) return undefined;
+    await api(`/api/v1/scheduler/events/${encodeURIComponent(id)}?tenant_id=${here()}`, { method: "DELETE" });
+    $("bookingResult").classList.add("hidden");
+    return changed("The booking is cancelled.");
+  };
+
+  actions.ttSpan = ({ span: chosen }) => {
+    view.span = chosen;
+    // A week of every room at once is too much to read, so it starts with one room.
+    if (chosen === "week" && !view.room) view.room = state.selectedSpaceId || state.data.spaces.find((s) => !view.building || s.building_id === view.building)?.space_id || "";
+    return draw();
+  };
+  actions.ttMove = ({ by }) => {
+    view.date = by === "0" ? campusParts().date : addDays(view.date, Number(by) * (view.span === "week" ? 7 : 1));
+    return draw();
+  };
+  $("ttDate").addEventListener("change", (e) => { if (e.target.value) { view.date = e.target.value; draw(); } });
+  $("ttBuilding").addEventListener("change", (e) => { view.building = e.target.value; draw(); });
+  $("ttRoom").addEventListener("change", (e) => { view.room = e.target.value; draw(); });
+
+  actions.roomTimetable = ({ id }) => {
+    Object.assign(view, { room: id, building: "", span: "week", date: campusParts().date, name: "timetable" });
+    openSection(TAB);
+    show("timetable");
+  };
+
+  // ---- a free room, and booking it -----------------------------------------------
+  /** The next half hour, for one hour. */
+  function proposeTime(from = null) {
+    const f = $("bookingForm").elements;
+    const start = campusParts(from || new Date(Math.ceil(Date.now() / 1800000) * 1800000));
+    const end = campusParts(new Date(new Date(from || Math.ceil(Date.now() / 1800000) * 1800000).getTime() + 3600000));
+    f.date.value = start.date;
+    f.start.value = start.time;
+    f.end.value = end.time;
+  }
+
+  /** The times of the form. An evening booking may end after midnight. */
+  function chosenTimes(f) {
+    const nextDay = f.end <= f.start && f.start >= "18:00";
+    return { start_time: `${f.date}T${f.start}`, end_time: `${nextDay ? addDays(f.date, 1) : f.date}T${f.end}` };
+  }
+  const inWords = (f) => `${dayName(f.date)}, ${f.start}–${f.end}`;
+
+  const freeRooms = (f) => api(`/api/v1/scheduler/free-rooms?${new URLSearchParams({
+    tenant_id: state.tenantId, ...chosenTimes(f), min_capacity: f.people || 1, ...(f.building ? { building_id: f.building } : {}),
+  })}`).then((r) => r.rooms);
+
+  const freeRow = (r) => `<li><div><strong>${esc(r.code)}</strong> ${esc(r.name)}<div class="muted">${esc(r.building_name)}, ${esc(r.floor_name)}, ${plural(r.capacity, "seat")}${r.free_until ? `, free until ${esc(until(r.free_until))}` : ""}</div></div>
+    <div class="inline-actions">${may("book") ? `<button type="button" class="btn primary" data-act="bookThis" data-id="${esc(r.space_id)}">Book ${esc(r.code)}</button>` : ""}
+    <button type="button" class="btn" data-act="openRoom" data-id="${esc(r.space_id)}">Open the room</button></div></li>`;
+
+  const fields = () => Object.fromEntries(new FormData($("bookingForm")));
+  function checked() { // the browser points at the first field that is missing or wrong; the name is only needed for a booking
+    const form = $("bookingForm");
+    return ["date", "start", "end", "people"].every((name) => form.elements[name].reportValidity());
+  }
+
+  actions.showFree = async () => {
+    if (!checked()) return;
+    const f = fields();
+    const rooms = await freeRooms(f);
+    showBox("bookingResult", { html: rooms.length
+      ? `<h3>${plural(rooms.length, "room")} free ${esc(inWords(f))}</h3><ul class="rows">${rooms.slice(0, 30).map(freeRow).join("")}</ul>${rooms.length > 30 ? `<p class="muted">And ${rooms.length - 30} more. Choose a building to see fewer.</p>` : ""}`
+      : `<p>No room for ${plural(Number(f.people || 1), "person", "people")} is free ${esc(inWords(f))}. Try another time or building.</p>` });
+    $("bookingResult").scrollIntoView({ block: "nearest" });
+  };
+
+  async function book(f, spaceId) {
+    try {
+      const res = await send("POST", "/api/v1/scheduler/book", {
+        ...chosenTimes(f), title: f.title, course_code: f.title, min_capacity: Number(f.people), preferred_space_id: spaceId || null,
+        priority_weight: may("moveOthers") && f.important ? 100 : 50,
+      });
+      const ev = res.booked_event;
+      const text = `${ev.title}, ${res.assigned_room}, ${when(ev.start_time)}–${clock(ev.end_time)}`;
+      showBox("bookingResult", { html: `<h3>Booked: ${esc(text)}</h3>
+        ${res.preempted_and_relocated.length ? `<ul>${res.preempted_and_relocated.map((m) => `<li>${esc(m.notification)}</li>`).join("")}</ul>` : ""}
+        <div class="inline-actions"><button type="button" class="btn" data-act="openRoom" data-id="${esc(ev.space_id)}">Open the room</button>
+        <button type="button" class="btn" data-act="bookingView" data-view="mine">My bookings</button>
+        <button type="button" class="btn danger" data-act="cancelBooking" data-id="${esc(ev.event_id)}" data-title="${esc(ev.title)}" data-text="${esc(text)}">Cancel this booking</button></div>` });
+      return changed(`${res.assigned_room} is booked.`);
+    } catch (err) {
+      const [reason, others] = err.message.split(/ (?=Free then: |No other suitable room)/);
+      const free = others?.startsWith("Free then") ? (await freeRooms({ ...f, building: "" })).slice(0, 3) : [];
+      showBox("bookingResult", { html: `<p>${esc(reason)}</p>${free.length ? `<p>These rooms are free then:</p><ul class="rows">${free.map(freeRow).join("")}</ul>`
+        : others ? "<p>No other suitable room is free then. Try another time.</p>" : ""}` }, true);
+      return undefined;
+    } finally {
+      $("bookingResult").scrollIntoView({ block: "nearest" });
+    }
+  }
+
+  $("bookingForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const f = fields();
+    busy(e.submitter, () => book(f, f.room).then((done) => done && toast(done)).catch((err) => toast(err.message, true)));
+  });
+  actions.bookThis = ({ id }) => {
+    const form = $("bookingForm");
+    form.elements.room.value = id;
+    return form.reportValidity() ? book(fields(), id) : undefined;
+  };
+  actions.bookRoom = ({ id }) => {
+    const sp = roomById(id);
+    openSection(TAB);
+    show("book");
+    proposeTime(sp.now ? sp.now.end_time : null);
+    const f = $("bookingForm").elements;
+    f.room.value = id;
+    f.people.max = sp.capacity;
+    if (!f.people.value) f.people.value = Math.min(sp.capacity, 30);
+    f.title.focus();
+  };
+  $("bookRoom").addEventListener("change", (e) => { $("bookingForm").elements.people.max = roomById(e.target.value)?.capacity || 5000; });
+
+  // ---- a timetable from a file --------------------------------------------------------
+  const overlaps = (list) => (list.length ? `<h4>Classes at the same time in one room</h4><ul>${list.slice(0, 20).map((o) => `<li>${esc(o.room_code)}: ${esc(o.classes.join(" and "))}, first ${esc(when(o.first_time))}${o.times > 1 ? `, ${o.times} times` : ""}</li>`).join("")}</ul>` : "");
+  const leftOut = (list, text) => (list.length ? `<h4>${text}</h4><ul>${list.slice(0, 30).map((l) => `<li>${esc(l)}</li>`).join("")}${list.length > 30 ? `<li>and ${list.length - 30} more</li>` : ""}</ul>` : "");
+
+  /** What a calendar file says, read here so that it can be looked at before anything is imported. */
+  function readCalendar(text) {
+    const events = [];
+    let ev = null;
+    let inside = 0; // reminders inside an event have a name of their own
+    for (const line of text.replace(/\r?\n[ \t]/g, "").split(/\r?\n/)) {
+      const [, name, value] = /^([A-Z-]+)[^:]*:(.*)$/.exec(line) || [];
+      if (name === "BEGIN" && value === "VEVENT") { ev = {}; inside = 0; }
+      else if (name === "BEGIN" && ev) inside += 1;
+      else if (name === "END" && value === "VEVENT" && ev) { events.push(ev); ev = null; }
+      else if (name === "END" && ev) inside -= 1;
+      else if (ev && !inside && ["SUMMARY", "LOCATION", "DTSTART", "RRULE", "STATUS"].includes(name)) ev[name] = value.replace(/\\([,;\\])/g, "$1");
+    }
+    return events;
+  }
+  function roomNamed(location) {
+    const parts = [location, ...String(location || "").split(/\s-\s|[,;/|()]/)].map((p) => String(p || "").trim().toUpperCase()).filter(Boolean);
+    return state.data.spaces.find((s) => parts.includes(s.code.toUpperCase())) || state.data.spaces.find((s) => parts.includes(s.name.toUpperCase()));
+  }
+
+  let calendarText = "";
+  $("icsFile").addEventListener("change", async (e) => {
+    calendarText = "";
+    $("btnImportIcs").classList.add("hidden");
+    if (!e.target.files[0]) return;
+    const text = await readFile(e.target.files[0]);
+    const events = readCalendar(text);
+    if (!events.length) return showBox("icsOutput", "This is not a calendar file, or it is empty.", true);
+    const known = events.filter((v) => roomNamed(v.LOCATION));
+    const unknown = [...new Set(events.filter((v) => !roomNamed(v.LOCATION)).map((v) => v.LOCATION || "no room given"))];
+    const days = events.map((v) => (v.DTSTART || "").slice(0, 8)).filter((d) => /^\d{8}$/.test(d)).sort().map((d) => `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6)}`);
+    showBox("icsOutput", { html: `<p><strong>${plural(events.length, "entry", "entries")}</strong>${days.length ? `, starting between ${esc(dayName(days[0], true))} and ${esc(dayName(days.at(-1), true))}` : ""}. ${known.length} of them name a room of yours.${events.some((v) => v.RRULE) ? " Some repeat every week and become several classes." : ""}</p>
+      ${leftOut(unknown, "These places are not a room here, so their entries will be left out")}<p class="muted">Nothing has been imported yet.</p>` });
+    calendarText = text;
+    $("btnImportIcs").classList.toggle("hidden", !known.length);
+  });
+
+  async function importCalendar(body) {
+    const r = await send("POST", "/api/v1/connectors/calendar/ics-import", body);
+    showBox("icsOutput", { html: `<p><strong>Imported.</strong> ${plural(r.imported, "class", "classes")} added, ${r.updated} already there or changed, ${r.cancelled} cancelled.</p>
+      ${leftOut(r.unmapped_events.map((u) => `${u.summary || u.uid}${u.times > 1 ? ` (${u.times} times)` : ""}: ${u.reason.replace(/^Left out: /, "")}`), "Left out")}${overlaps(r.overlaps)}` });
+    $("btnImportIcs").classList.add("hidden");
+    return changed("The calendar is imported.");
+  }
+  actions.importIcs = () => importCalendar({ ics_text: calendarText });
+  onSubmit("icsLinkForm", (f) => importCalendar({ ics_url: f.url }));
+  actions.exportIcs = () => download(`/api/v1/connectors/calendar/export.ics?tenant_id=${here()}`, "timetable.ics");
+
+  $("csvFile").addEventListener("change", async (e) => { if (e.target.files[0]) $("csvForm").elements.csv_text.value = await readFile(e.target.files[0]); });
+  actions.csvExample = () => {
+    const [a, b] = [...state.data.spaces, ...state.data.spaces];
+    saveFile(`course_code,room_code,day,start_time,end_time,expected_headcount\nPHY-101,${a.code},Mon/Wed,09:00,10:30,${Math.min(a.capacity, 40)}\nECO-201,${b.code},Friday,14:00,15:00,${Math.min(b.capacity, 25)}\n`, "timetable-example.csv", "text/csv");
+    return "Saved timetable-example.csv.";
+  };
+  async function readCsv(f, apply) {
+    const r = await send("POST", "/api/v1/etl/sanitize-csv", { csv_text: f.csv_text, first_day: f.first_day, last_day: f.last_day, apply });
+    const flagged = (left) => r.anomalies_flagged.filter((a) => a.left_out === left).map((a) => `Line ${a.line}: ${a.detail}`);
+    showBox("etlOutput", { html: `<p><strong>${apply ? "Imported." : "This is what would happen:"}</strong> ${plural(r.rows_processed, "line")} read,
+      ${plural(r.classes_to_add, "class", "classes")} ${apply ? "added" : "to add"}, ${r.already_there} already there, ${r.classes_to_cancel} ${apply ? "cancelled" : "to cancel"} because they are no longer in the file.</p>
+      ${r.dropped_pii_columns.length ? `<p class="muted">Columns with personal details were left out: ${esc(r.dropped_pii_columns.join(", "))}.</p>` : ""}
+      ${leftOut(flagged(true), "Lines left out")}${leftOut(flagged(false), "Worth a look")}${overlaps(r.overlaps)}
+      ${apply ? "" : '<p class="muted">Nothing has been imported yet.</p>'}` });
+    $("btnApplyCsv").classList.toggle("hidden", apply || !(r.classes_to_add || r.classes_to_cancel));
+    return r;
+  }
+  onSubmit("csvForm", async (f) => { await readCsv(f, false); });
+  $("csvForm").addEventListener("input", () => $("btnApplyCsv").classList.add("hidden")); // what was looked at is no longer what would be imported
+  actions.applyCsv = async () => {
+    await readCsv(Object.fromEntries(new FormData($("csvForm"))), true);
+    return changed("The timetable is imported.");
+  };
+
+  sections[TAB] = draw;
+  document.addEventListener("institution-changed", () => {
+    Object.assign(view, { name: "timetable", building: "", room: "", date: "" });
+    classes = [];
+    $("bookingForm").reset();
+    show("timetable");
+  });
+})();
