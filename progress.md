@@ -121,7 +121,7 @@ The whole plan with the reasons is in [docs/plan_2026-12-26.md](docs/plan_2026-1
 | Part | Who | State |
 |---|---|---|
 | Live test part 3 in Chrome. The text is in [docs/gemini_live_test_part3.md](docs/gemini_live_test_part3.md) | Gemini, in the chat "Cross-Platform Task Delegation Protocol"; Claude or Jeel sends it | **Running.** 152 checks: 135 passed, 0 failed, 17 not possible there. Open: 5f (QR codes, Q-01 to Q-10) and 5g (a break, F-07 to F-09), then the last changes in the guide, the pilot plan and the report |
-| Fix what part 3 finds | Claude, directly in this folder | All fixed. On 26 December, late: QR codes have their own section again (`7e9e45c`; Jeel missed them after the screens were rebuilt), a break does not cost a class its room (`2cd815e`), wet labs and server rooms are never freed (`19394d0`) |
+| Fix what part 3 finds | Claude, directly in this folder | All fixed. Since 26 December, late: QR codes have their own section again (`7e9e45c`; Jeel missed them after the screens were rebuilt); a break does not cost a class its room (`2cd815e`); wet labs and server rooms are never freed (`19394d0`); typing a room number frees no colleague's room, and a closed room cannot be occupied (`d5ffb14`); the codes and the Wi-Fi program name the encrypted address behind Render or Caddy (`ba88f1b`) |
 | Correctness review, round 3: the 13 cases again, then what is new. The text is in [docs/codex_round3.md](docs/codex_round3.md) | Codex; Jeel pastes one line there | **Can begin now** |
 | First real Docker build, without a deploy | Claude | Waits for Jeel: Claude's workspace may not reach Docker Hub (decision 5 in the plan) |
 | First deploy with the site still closed | Claude, with Jeel's OK | Later |
