@@ -11,6 +11,7 @@
     const first = spaces[0]?.code;
     const asks = ["Which rooms are free now?", "Find a room for 40 people", first && `Directions to ${first}`, may("energy") && "How is the campus doing now?", may("advice") && "Which rooms are booked but not used?"].filter(Boolean);
     fill("askChips", asks.map((text) => `<button type="button" class="pill" data-act="askThis" data-text="${esc(text)}">${esc(text)}</button>`).join(""));
+    if (first) $("voiceDirChip").dataset.voiceCmd = `Hey OmniSpace, directions to ${first}`;
     if (may("voiceSettings")) loadVoice();
     if (!may("energy")) return;
     const free = spaces.filter((s) => s.live_state === "AVAILABLE" && !s.bms_exclusion_zone);

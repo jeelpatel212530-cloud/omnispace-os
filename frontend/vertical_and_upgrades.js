@@ -10,7 +10,8 @@
   function applyType(profile) {
     const type = profile.blueprint || profile;
     state.hiddenTabs = type.hidden_tabs || [];
-    state.roleNames = Object.fromEntries((type.default_roles || []).filter((r) => r.code && r.label).reverse().map((r) => [r.code, plainRole(r.label)]));
+    // Schools and universities use our own plain names. Other types bring theirs.
+    state.roleNames = profile.vertical_id === "academic" ? null : Object.fromEntries((type.default_roles || []).filter((r) => r.code && r.label).reverse().map((r) => [r.code, plainRole(r.label)]));
     const rules = type.safeguard_rules || {};
     const mustShow = Boolean(rules.mandatory_non_dismissible_refuge_overlay || rules.mandatory_refuge_floor_overlay);
     $("highRiseRefugeBanner").classList.toggle("hidden", !mustShow); // required by law in a high-rise, so it cannot be closed

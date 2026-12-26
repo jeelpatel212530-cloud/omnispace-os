@@ -3,1879 +3,645 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>OmniSpace — Institutional Operating System & AI Space Optimization</title>
+  <title>OmniSpace</title>
   <link rel="manifest" href="/manifest.json" />
-  <meta name="theme-color" content="#0ea5e9" />
-  <link rel="stylesheet" href="/static/styles.css?v=e807f047570a" />
+  <meta name="theme-color" content="#111a2e" />
+  <link rel="icon" href="/static/badges/shadow-wolf.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="/static/styles.css?v=beabdb5163dc" />
 </head>
-<body>
+<body class="signed-out">
+  <a class="skip-link" href="#main">Go to the content</a>
   <header class="topbar">
-    <div class="brand">
-      <span class="logo-dot"></span>
-      <div>
-        <h1>OmniSpace OS</h1>
-        <p class="subtitle">6-Phase Unified Institutional Operating System &amp; AI Space Optimization</p>
-      </div>
-    </div>
-    <div class="global-controls">
-      <label class="ctrl">
-        <span>Tenant (RLS)</span>
-        <select id="tenantSelect">
-          <option value="horizon-univ">Horizon University (BYOC)</option>
-          <option value="apex-coaching">Apex Coaching Institute (SaaS)</option>
-        </select>
-      </label>
-      <div class="ctrl">
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
-          <span>RBAC Role</span>
-          <div id="masterRoleSwitchWrap" class="master-switch-wrap hidden" title="Master-Only Role Testing Mode: allow switching to any permitted role across OmniSpace">
-            <label class="master-switch-label" for="masterRoleSwitchToggle">
-              <input type="checkbox" id="masterRoleSwitchToggle" />
-              <span class="master-switch-slider"></span>
-              <span id="masterRoleSwitchText">Role Test: OFF</span>
-            </label>
-          </div>
-        </div>
-        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
-          <span id="topbarRoleBadge"></span>
-          <select id="roleSelect">
-            <optgroup label="Platform / Service Provider Level (No Default Org Data)">
-              <option value="MASTER_OWNER">Master Owner (Shadow Wolf)</option>
-              <option value="MASTER_ADMIN">Master Admin (Service Provider Team)</option>
-            </optgroup>
-            <optgroup label="Organisation Level (Affiliated with Selected Org)">
-              <option value="CENTRAL_ADMIN" selected>Organisation Admin (Full Org)</option>
-              <option value="PLATFORM_ADMIN">Platform Administrator (Own Org)</option>
-              <option value="ON_PREM_ADMIN">On-Premise Administrator (Own Org)</option>
-              <option value="FACILITY_MANAGER">Manager (Facility Manager)</option>
-              <option value="INSTRUCTOR">Teacher (Instructor)</option>
-              <option value="STANDARD_USER">Authorised Member (Read-Only)</option>
-            </optgroup>
-          </select>
-          <span id="masterTestingAsBadge" class="master-testing-badge hidden"></span>
-        </div>
-      </div>
-      <label class="ctrl">
-        <span>Deployment Tier</span>
-        <select id="tierSelect">
-          <option value="SAAS">Tier 1: Managed SaaS</option>
-          <option value="BYOC">Tier 2: Trusted BYOC</option>
-          <option value="ON_PREM">Tier 3: 100% On-Premise</option>
-        </select>
-      </label>
-      <div class="ctrl">
-        <span>Persistence</span>
-        <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
-          <span id="dbBadge" class="badge HEALTHY">DB: Loading...</span>
-          <span id="verticalActiveBadge" class="badge OCCUPIED">Vertical: Academic</span>
-          <span id="sseLiveBadge" class="badge WARNING">Live SSE: Connecting...</span>
-          <button id="btnOpenPersonalControl" class="btn personal-ctrl-btn hidden" type="button" title="Open your dedicated Personal Admin Control Console">Personal Admin Control</button>
-        </div>
-      </div>
-      <div class="ctrl">
-        <span>Account (SSO)</span>
-        <div id="authControls" style="display:flex;gap:6px;align-items:center">
-          <a id="btnGoogleLogin" href="/api/auth/login" class="btn primary" style="padding:5px 10px;font-size:0.74rem;text-decoration:none;display:inline-flex;align-items:center;gap:5px">Sign in with Google</a>
-        </div>
-      </div>
-      <div class="ctrl">
-        <span>Voice Assistant (Alexa-Style)</span>
-        <div style="display:flex;gap:6px;align-items:center">
-          <button type="button" id="voiceTopbarBtn" class="voice-topbar-btn voice-state-idle" title="Alexa-style Voice Command (Alt+V)">
-            <span class="voice-orb-dot" aria-hidden="true"></span>
-            <span id="voiceTopbarStatus">Voice Ready</span>
-          </button>
-          <button type="button" id="voiceWakeToggleBtn" class="btn secondary voice-wake-btn" title="Toggle Always-On Wake Word (Hey OmniSpace)">Hands-Free</button>
-        </div>
-      </div>
-    </div>
+    <button type="button" id="btnMenu" class="btn menu-button" data-act="menu" aria-expanded="false" aria-controls="sideMenu">Menu</button>
+    <h1 class="brand"><span class="logo-dot" aria-hidden="true"></span>OmniSpace</h1>
+    <strong id="tenantName" class="tenant-name hidden"></strong>
+    <label id="tenantPick" class="tenant-pick hidden"><span class="sr-only">Institution</span><select id="tenantSelect"></select></label>
+    <span class="topbar-end">
+      <button type="button" id="dbBadge" class="badge HEALTHY"></button>
+      <span id="sseLiveBadge" class="badge hidden" role="status"></span>
+      <button type="button" id="voiceTopbarBtn" class="voice-topbar-btn voice-state-idle" title="Ask by voice (Alt+V)">
+        <span class="voice-orb-dot" aria-hidden="true"></span><span id="voiceTopbarStatus">Ask by voice</span>
+      </button>
+    </span>
   </header>
 
-  <div id="signInNotice" class="card hidden" role="status" style="margin:16px;text-align:center">
-    <h2 style="margin-top:0">Sign in to see your campus</h2>
-    <p class="muted">Use the Google account your organisation invited.</p>
-    <a href="/api/auth/login" class="btn primary" style="text-decoration:none">Sign in with Google</a>
-  </div>
+  <section id="signInNotice" class="card sign-in hidden" aria-label="Sign in">
+    <h2>Sign in to see your campus</h2>
+    <p class="muted">Use the Google account your institution invited.</p>
+    <a href="/api/auth/login" class="btn primary">Sign in with Google</a>
+  </section>
 
-  <div id="institutionClosed" class="card hidden" role="status" style="margin:16px">
-    <h2 id="institutionClosedTitle" style="margin-top:0"></h2>
-    <p id="institutionClosedText" class="muted"></p>
-    <form id="askAccessForm" class="form-grid">
-      <label class="full">Why do you need access? The admin will read this. <input name="reason" maxlength="500" required /></label>
-      <label>For how long <select name="hours" data-hours></select></label>
-      <label class="dir-toggle full check-row"><input type="checkbox" name="can_change" /> I also need to change things</label>
-      <button type="submit" class="btn primary full">Ask for access</button>
-    </form>
-  </div>
-
-  <nav class="tabs" id="phaseTabs" aria-label="OmniSpace Navigation">
-    <button class="tab active" data-tab="tab-command">
-      <span class="tab-num">1</span>
-      <span class="tab-text"><strong>Live Digital Twin</strong><small>Hierarchy &amp; QR Ops</small></span>
-    </button>
-    <button class="tab" data-tab="tab-scheduler">
-      <span class="tab-num">2</span>
-      <span class="tab-text"><strong>Grid, ETL &amp; Scheduler</strong><small>No-CAD &amp; Preemption</small></span>
-    </button>
-    <button class="tab" data-tab="tab-telemetry">
-      <span class="tab-num">3</span>
-      <span class="tab-text"><strong>Zero-PII Telemetry</strong><small>Ghost Engine &amp; Sync</small></span>
-    </button>
-    <button class="tab" data-tab="tab-assets">
-      <span class="tab-num">4</span>
-      <span class="tab-text"><strong>Assets &amp; Routing</strong><small>Work Orders &amp; Alerts</small></span>
-    </button>
-    <button class="tab" data-tab="tab-ai">
-      <span class="tab-num">5</span>
-      <span class="tab-text"><strong>AI Co-Pilot &amp; BMS</strong><small>Models &amp; Triage</small></span>
-    </button>
-    <button class="tab" data-tab="tab-devops">
-      <span class="tab-num">6</span>
-      <span class="tab-text"><strong>Migration &amp; Audit</strong><small>IP Hardening &amp; Pilot</small></span>
-    </button>
-    <button class="tab tab-module-map" data-tab="tab-wayfinding">
-      <span class="tab-num tab-num-map">MAP</span>
-      <span class="tab-text"><strong>Building View</strong><small>Corridors &amp; Maps</small></span>
-    </button>
-    <button class="tab tab-module-gov" data-tab="tab-governance">
-      <span class="tab-num tab-num-gov">GOV</span>
-      <span class="tab-text"><strong>Master Owner &amp; Org</strong><small>RBAC, Badges &amp; Roles</small></span>
-    </button>
-    <button class="tab" data-tab="tab-org-vault">
-      <span class="tab-num" style="background:#0284c7;color:#fff">VAULT</span>
-      <span class="tab-text"><strong>Org Vault &amp; Cloud</strong><small>CMEK, Tasks &amp; Profile</small></span>
-    </button>
-    <button class="tab" data-tab="tab-spatial-stage5">
-      <span class="tab-num" style="background:#7c3aed;color:#fff">3D AI</span>
-      <span class="tab-text"><strong>Campus &amp; Spatial AI</strong><small>CoE, 3D Twin &amp; 7B</small></span>
-    </button>
-    <button class="tab" data-tab="tab-vertical-ops">
-      <span class="tab-num" style="background:#059669;color:#fff">OPS</span>
-      <span class="tab-text"><strong>Vertical &amp; Ops</strong><small>Gatepass, SLA &amp; ESG</small></span>
-    </button>
+  <div id="menuShade" class="menu-shade"></div>
+  <nav id="sideMenu" class="side" aria-label="Sections">
+    <div id="phaseTabs" class="tabs">
+      <div class="nav-group"><h2>Every day</h2>
+        <button type="button" class="tab" data-tab="tab-command">Rooms</button>
+        <button type="button" class="tab" data-tab="tab-scheduler">Timetable and booking</button>
+        <button type="button" class="tab" data-tab="tab-wayfinding">Find your way</button>
+        <button type="button" class="tab" data-tab="tab-assets">Repairs</button>
+        <button type="button" class="tab" data-tab="tab-ai">Assistant and energy</button>
+      </div>
+      <div class="nav-group"><h2>Campus</h2>
+        <button type="button" class="tab" data-tab="tab-vertical-ops">Visitors and shifts</button>
+        <button type="button" class="tab" data-tab="tab-spatial-stage5">3D campus</button>
+      </div>
+      <div class="nav-group"><h2>Institution</h2>
+        <button type="button" class="tab" data-tab="tab-org-vault">Our institution</button>
+        <button type="button" class="tab" data-tab="tab-governance">People and permissions</button>
+      </div>
+      <div class="nav-group"><h2>Advanced</h2>
+        <button type="button" class="tab" data-tab="tab-telemetry">Room sensors</button>
+        <button type="button" class="tab" data-tab="tab-devops">Records and settings</button>
+      </div>
+    </div>
+    <div class="account">
+      <label id="viewAs" class="hidden">See the app as <select id="roleSelect"></select></label>
+      <p id="viewAsNote" class="muted small hidden">You are looking with another role. Your own rights have not changed.</p>
+      <button type="button" id="voiceWakeToggleBtn" class="btn small" title="Listen all the time for “Hey OmniSpace”">Listen for “Hey OmniSpace”</button>
+      <div id="authControls"></div>
+    </div>
   </nav>
 
-  <div id="highRiseRefugeBanner" class="hidden" style="background:#7f1d1d;color:#fef2f2;border-bottom:2px solid #ef4444;padding:10px 20px;font-size:0.84rem;text-align:center"></div>
-  <div id="toast" class="toast hidden"></div>
+  <main id="main">
+    <div id="highRiseRefugeBanner" class="law-notice hidden" role="note"></div>
+    <section id="accessNotice" class="card notice hidden" aria-label="Request for access"></section>
 
-  <main class="container">
-    <!-- TAB 1: LIVE DIGITAL TWIN & HIERARCHY (PHASES 1, 3, 4) -->
-    <section id="tab-command" class="panel active">
-      <div class="kpi-row" id="kpiRow"></div>
-      <div class="grid-2">
-        <div class="card">
-          <div class="card-head">
-            <h2>Interactive SVG Digital Twin</h2>
-            <div class="legend">
-              <span class="dot green"></span>Available
-              <span class="dot blue"></span>Occupied
-              <span class="dot amber"></span>Ghost Candidate
-              <span class="dot red"></span>Maintenance
-            </div>
-          </div>
-          <div id="floorFilterBar" class="floor-filter-bar"></div>
-          <svg id="floorplanSvg" viewBox="0 0 960 520" class="floorplan"></svg>
-          <div class="inline-actions">
-            <button class="btn danger" id="btnCloseWing">Cascade Close Wing A (Maintenance)</button>
-            <button class="btn secondary" id="btnReopenWing">Reopen Wing A</button>
-            <button class="btn" id="btnIssueGuest">Issue 2-Hr Guest Token</button>
-          </div>
-          <pre id="cascadeOutput" class="output-box hidden"></pre>
-        </div>
+    <section id="institutionClosed" class="card notice hidden" aria-labelledby="institutionClosedTitle">
+      <h2 id="institutionClosedTitle" tabindex="-1"></h2>
+      <p id="institutionClosedText" class="muted"></p>
+      <form id="askAccessForm" class="form-grid">
+        <label class="full">Why do you need access? The admin reads this. <input name="reason" maxlength="500" required /></label>
+        <label>For how long <select name="hours" data-hours></select></label>
+        <label class="check full"><input type="checkbox" name="can_change" /> I also need to change things</label>
+        <div class="full"><button type="submit" class="btn primary">Ask for access</button></div>
+      </form>
+    </section>
 
-        <div class="card">
-          <h2>Selected Room Inspector &amp; QR Door Plaque</h2>
-          <div id="roomInspector" class="inspector">Click any room on the floor plan to inspect live state, assets, and QR controls.</div>
-          <h3 class="mt">Organization Team &amp; Role Visibility</h3>
-          <div id="roleVisibilityWrap" class="hidden">
-            <label class="dir-toggle">
-              <input type="checkbox" id="myRoleVisibilityToggle" />
-              <span>Show my role badge (<strong id="myRoleLabelText">Admin</strong>) to people in my organization</span>
-            </label>
-          </div>
-          <div id="orgDirectory" class="stack"></div>
-          <h3 class="mt">Environment-Agnostic Adapter Layer</h3>
-          <div id="adapterSummary" class="kv-list"></div>
-          <h3 class="mt">Live Event Stream</h3>
-          <div id="eventFeed" class="event-feed"></div>
+    <!-- ROOMS -->
+    <section id="tab-command" class="panel" aria-labelledby="h-rooms">
+      <div class="section-head"><h2 id="h-rooms" tabindex="-1">Rooms</h2>
+        <div class="inline-actions needs-rooms">
+          <button type="button" class="btn" data-act="scanDoor">Scan a door code</button>
+          <button type="button" class="btn" data-act="reportFault" data-may="reportFault">Report a fault</button>
+          <button type="button" class="btn" data-act="findEmpty" data-may="findEmpty">Find booked rooms that are empty</button>
+          <button type="button" class="btn" data-act="printDoorCodes" data-may="doorCodes">Print door codes</button>
         </div>
       </div>
-
-      <!-- ROLE-GATED HOME PAGE QR OPERATIONS HUB -->
-      <div id="homeQrOpsRow" class="grid-2 mt">
-        <div class="card" id="homeQrScannerCard">
-          <div class="card-head">
-            <h2>Dedicated QR Scanner</h2>
-            <span class="badge AVAILABLE">Admin • Faculty • Managers</span>
+      <div id="firstStep" class="card notice hidden"></div>
+      <div id="emptyRooms" class="result hidden"></div>
+      <div class="rooms-layout needs-rooms">
+        <div>
+          <div id="kpiRow" class="kpi-row" role="group" aria-label="Show only rooms that are"></div>
+          <div class="filters">
+            <label><span class="sr-only">Building</span><select id="roomBuilding"></select></label>
+            <label><span class="sr-only">Room code or name</span><input id="roomSearch" type="search" placeholder="Room code or name" /></label>
           </div>
-          <p class="muted">Scan a room door plaque with your device camera or paste a QR URL, plaque token (<code>PLQ-...</code>), or room code to check in or release a room.</p>
-          <div style="position:relative;background:#020617;border:1px solid #1e293b;border-radius:10px;overflow:hidden;margin-bottom:10px">
-            <video id="qrCameraVideo" playsinline muted style="width:100%;max-height:220px;object-fit:cover;display:none"></video>
-            <div id="qrCameraStatus" class="muted" style="padding:14px;text-align:center;font-size:0.82rem">Camera idle. Click <strong>Start Camera</strong> or enter a room QR code below.</div>
-          </div>
-          <div class="inline-actions" style="margin-bottom:10px">
-            <button type="button" class="btn primary" id="btnStartQrCam">Start Camera</button>
-            <button type="button" class="btn" id="btnStopQrCam" disabled>Stop Camera</button>
-          </div>
-          <div class="form-grid">
-            <label>Scanned QR URL / Plaque Token / Room Code
-              <input id="homeQrPayloadInput" placeholder="e.g. Room code, PLQ-..., or plaque URL" />
-            </label>
-            <label>Action on Scan
-              <select id="homeQrActionSelect">
-                <option value="CHECK_IN|FINISHED_EARLY">Check In (Confirm Occupied)</option>
-                <option value="EARLY_RELEASE|FINISHED_EARLY">Early Release (Finished Early)</option>
-                <option value="EARLY_RELEASE|EQUIPMENT_FAULT">Early Release (Report Equipment Fault)</option>
-                <option value="CLAIM_ADHOC|FINISHED_EARLY">Claim Ad-Hoc Session</option>
-              </select>
-            </label>
-            <button type="button" class="btn secondary full" id="btnExecHomeQrScan">Execute QR Scan Action</button>
-          </div>
-          <pre id="homeQrScanOutput" class="output-box hidden"></pre>
+          <div id="floorFilterBar" class="pills" role="group" aria-label="Floor"></div>
+          <div id="roomMap" class="room-map"></div>
         </div>
-
-        <div class="card" id="homeQrPrinterCard">
-          <div class="card-head">
-            <h2>Dedicated QR Generator &amp; Printer</h2>
-            <span class="badge MAINTENANCE_ACTIVE">Admin Only</span>
-          </div>
-          <p class="muted">Generate live ISO/IEC 18004 scannable room QR plaques, download raw PNGs, or print a full-block sheet for campus doors.</p>
-          <div class="form-grid">
-            <label>Select Room
-              <select id="homeQrRoomSelect"></select>
-            </label>
-            <label>Block Sheet Scope
-              <select id="homeQrBuildingSelect"></select>
-            </label>
-          </div>
-          <div id="homeQrPreviewWrap" style="margin:12px 0;text-align:center;background:#0b1220;border:1px solid #1e293b;border-radius:10px;padding:12px">
-            <img id="homeQrPreviewImg" alt="Live Room QR Door Plaque Preview" style="max-width:210px;width:100%;height:auto;border-radius:8px;background:#fff" />
-          </div>
-          <div class="inline-actions">
-            <button type="button" class="btn primary" id="btnGenQrPreview">Refresh Preview</button>
-            <button type="button" class="btn" id="btnPrintQrSvg">Print Plaque (SVG)</button>
-            <button type="button" class="btn" id="btnDownloadQrPng">Download QR (PNG)</button>
-            <button type="button" class="btn secondary" id="btnPrintBlockQr">Print Block Sheet</button>
-          </div>
-          <pre id="homeQrPrinterOutput" class="output-box hidden"></pre>
+        <div class="room-side">
+          <dialog id="roomPanel" class="room-panel" aria-labelledby="roomTitle">
+            <button type="button" class="btn small room-close" data-act="closeRoomPanel">Close</button>
+            <div id="roomInspector"></div>
+          </dialog>
+          <section class="card" data-may="news"><h3>What just happened</h3><ul id="eventFeed" class="rows plain"></ul></section>
         </div>
       </div>
     </section>
 
-    <!-- DEDICATED BUILDING VIEW & CAMPUS WAYFINDING -->
-    <section id="tab-wayfinding" class="panel">
-      <div class="card" style="margin-bottom:16px">
-        <div class="card-head" style="margin-bottom:8px">
-          <div>
-            <h2 style="margin:0">Campus Building Directory &amp; Multi-Building Selector</h2>
-            <p class="muted" style="margin:3px 0 0">Pick a building to get turn-by-turn external maps (Google Maps, Apple Maps, Waze, OpenStreetMap) and an indoor corridor map with rooms on each side.</p>
-          </div>
-        </div>
-        <div id="wayfindingBuildingStrip" class="bldg-strip"></div>
+    <!-- TIMETABLE AND BOOKING -->
+    <section id="tab-scheduler" class="panel" aria-labelledby="h-timetable">
+      <div class="section-head"><h2 id="h-timetable" tabindex="-1">Timetable and booking</h2></div>
+      <div id="bookingViews" class="pills big" role="group" aria-label="What do you want to do">
+        <button type="button" class="pill" data-act="bookingView" data-view="timetable" aria-pressed="true">Timetable</button>
+        <button type="button" class="pill" data-act="bookingView" data-view="book" aria-pressed="false">Find or book a room</button>
+        <button type="button" class="pill" data-act="bookingView" data-view="mine" data-may="book" aria-pressed="false">My bookings</button>
+        <button type="button" class="pill" data-act="bookingView" data-view="import" data-may="importCalendar" aria-pressed="false">Import a timetable</button>
       </div>
 
-      <div class="grid-2">
-        <div class="card">
-          <div class="card-head">
-            <div>
-              <h2 id="wayfindingBldgTitle" style="margin:0">Building Corridor Map</h2>
-              <p id="wayfindingBldgSub" class="muted" style="margin:3px 0 0">Click any room along the left or right corridor to highlight walking directions from the main entrance &amp; elevator.</p>
-            </div>
-            <div class="legend">
-              <span class="dot green"></span>Available
-              <span class="dot blue"></span>Occupied
-              <span class="dot amber"></span>Ghost
-              <span class="dot red"></span>Maint
-            </div>
-          </div>
-          <div id="wayfindingFloorBar" class="floor-filter-bar"></div>
-          <div id="wayfindingDirectionsBanner" class="wayfinding-banner">Select any room below (or search on the right) to get step-by-step newbie corridor directions from the building entrance.</div>
-          <svg id="corridorMapSvg" viewBox="0 0 960 560" class="floorplan"></svg>
+      <div id="viewTimetable" class="card">
+        <div id="timetableTools" class="filters">
+          <span id="ttSpan" class="pills" role="group" aria-label="Show">
+            <button type="button" class="pill" data-act="ttSpan" data-span="day" aria-pressed="true">Day</button>
+            <button type="button" class="pill" data-act="ttSpan" data-span="week" aria-pressed="false">Week</button>
+          </span>
+          <span class="date-steps">
+            <button type="button" class="btn" data-act="ttMove" data-by="-1" aria-label="Earlier">‹</button>
+            <label><span class="sr-only">Date</span><input id="ttDate" type="date" /></label>
+            <button type="button" class="btn" data-act="ttMove" data-by="1" aria-label="Later">›</button>
+            <button type="button" class="btn" data-act="ttMove" data-by="0">Today</button>
+          </span>
+          <label><span class="sr-only">Building</span><select id="ttBuilding"></select></label>
+          <label><span class="sr-only">Room</span><select id="ttRoom"></select></label>
+          <button type="button" class="btn" data-act="exportIcs">Save as calendar file</button>
         </div>
-
-        <div class="card">
-          <h2>Navigate to This Building</h2>
-          <div id="wayfindingMetaBox" class="inspector"></div>
-          <div id="wayfindingNavLinks" class="nav-btn-grid mt"></div>
-
-          <h3 class="mt">Quick Room Finder (For New Visitors)</h3>
-          <input id="wayfindingRoomSearch" placeholder="Type room code or name (e.g. Room 101, Lab, Seminar)..." style="width:100%;margin-bottom:8px" />
-          <div id="wayfindingRoomResults" class="stack" style="max-height:210px"></div>
-
-          <h3 class="mt">Walking Times to Other Campus Buildings</h3>
-          <div id="wayfindingTransitList" class="stack" style="max-height:160px"></div>
-        </div>
-      </div>
-    </section>
-
-    <!-- TAB 2: GRID BUILDER, ETL & SCHEDULER (PHASE 2) -->
-    <section id="tab-scheduler" class="panel">
-      <div class="grid-2">
-        <div class="card">
-          <h2>Priority Preemption &amp; Transit-Aware Scheduler</h2>
-          <p class="muted">Test booking a Priority 100 Final Exam over a Priority 50 Lecture—watch the solver relocate the lower-priority class and enforce <code>buffer_mins + walk_time_mins</code>.</p>
-          <form id="schedulerForm" class="form-grid">
-            <label>Event / Course Code <input name="course_code" value="FINAL-EXAM-AI500" required /></label>
-            <label>Min Capacity <input name="min_capacity" type="number" value="120" required /></label>
-            <label>Priority Weight
-              <select name="priority_weight">
-                <option value="100">100 — University Final Exam / Board Seminar</option>
-                <option value="50">50 — Standard Lecture</option>
-                <option value="10">10 — Ad-Hoc Meeting</option>
-              </select>
-            </label>
-            <label>Preferred Room
-              <select name="preferred_space_id" id="schedRoomSelect"></select>
-            </label>
-            <button class="btn primary full" type="submit">Book with Constraint Solver &amp; Preemption</button>
-          </form>
-          <pre id="schedulerOutput" class="output-box hidden"></pre>
-
-          <h3 class="mt">2D Grid Builder (No-CAD Onboarding)</h3>
-          <form id="gridForm" class="form-grid">
-            <label>Room Code <input name="code" value="CR-209" required /></label>
-            <label>Room Name <input name="name" value="Smart Classroom 209" required /></label>
-            <label>Capacity <input name="capacity" type="number" value="60" /></label>
-            <label>Type
-              <select name="type">
-                <option value="classroom">Classroom</option>
-                <option value="seminar_hall">Seminar Hall</option>
-                <option value="computer_lab">Computer Lab</option>
-              </select>
-            </label>
-            <button class="btn full" type="submit">Snap &amp; Publish Normalized SVG Room</button>
-          </form>
-        </div>
-
-        <div class="card">
-          <h2>Sanitized Legacy CSV ETL Worker (GDPR &amp; DPDP Act)</h2>
-          <p class="muted">Automatically drops PII columns and regex-scrubs emails, phone numbers, Aadhaar, and PAN before indexing, while flagging "ghost rooms on paper".</p>
-          <textarea id="etlCsvInput" rows="7" class="code-area">course_code,room_code,time_slot,enrolled,student_name,instructor_email,phone_number,notes
-CS-101,LH-204,Mon 10:00,120,Aarav Patel,prof@univ.edu,9876543210,Contact 9825011223 Aadhaar 1234 5678 9012
-CS-102,LH-204,Mon 10:00,165,Priya Shah,dean@univ.edu,9123456789,Double booking &amp; overflow test
-ECON-99,SH-202,Tue 14:00,8,Rohan Mehta,rohan@univ.edu,9988776655,Ghost underutilized room
-HIST-50,OLD-999,Wed 11:00,30,Neha Joshi,neha@univ.edu,9000011111,Unmapped legacy code</textarea>
-          <button class="btn primary mt" id="btnRunEtl">Run Zero-PII Scrubber &amp; Anomaly Detector</button>
-          <pre id="etlOutput" class="output-box hidden"></pre>
-        </div>
-      </div>
-    </section>
-
-    <!-- TAB 3: TELEMETRY & GHOST-ROOM ENGINE (PHASE 3) -->
-    <section id="tab-telemetry" class="panel">
-      <div class="grid-2">
-        <div class="card">
-          <h2>Opt-In Wi-Fi Polling &amp; Ghost-Room Evaluation</h2>
-          <div class="toggle-row">
-            <label><input type="checkbox" id="wifiToggle" /> Enable Optional Wi-Fi Router Polling (<code>organizations.wifi_polling_enabled</code>)</label>
-          </div>
-          <div class="form-grid mt">
-            <label><span id="bldgModeLabel">Primary Building Operational Mode</span>
-              <select id="bldgModeSelect">
-                <option value="BASELINE_ONLY">BASELINE_ONLY (Passive Logging)</option>
-                <option value="SHADOW_RECOMMEND">SHADOW_RECOMMEND (Observe &amp; Recommend)</option>
-                <option value="ACTIVE_RELEASE">ACTIVE_RELEASE (T+10m Prompt, T+15m Auto-Release)</option>
-              </select>
-            </label>
-            <button class="btn primary" id="btnEvalGhosts">Run T+15 Min Ghost-Room Evaluation</button>
-          </div>
-          <pre id="ghostOutput" class="output-box hidden"></pre>
-        </div>
-
-        <div class="card">
-          <h2>Hardened Zero-PII IoT Webhook Tester</h2>
-          <p class="muted">Test sending a clean anonymous sensor payload vs. a forbidden payload containing PII (which must be rejected with HTTP 422).</p>
-          <textarea id="webhookJson" rows="6" class="code-area">{
-  "space_id": "sp-sh201",
-  "anon_device_count": 42,
-  "active_session_mins": 60
-}</textarea>
-          <div class="inline-actions mt">
-            <button class="btn primary" id="btnSendWebhook">Send Clean Zero-PII Payload</button>
-            <button class="btn danger" id="btnSendPiiWebhook">Test Forbidden PII Rejection (422)</button>
-          </div>
-          <pre id="webhookOutput" class="output-box hidden"></pre>
-        </div>
+        <h3 id="ttTitle" aria-live="polite"></h3>
+        <div id="timetable"></div>
       </div>
 
-      <div class="grid-2 mt">
-        <div class="card">
-          <h2>Google Calendar / ICS Timetable Sync</h2>
-          <p class="muted">Import a Google Calendar / Registrar <code>.ics</code> feed (or paste raw ICS). Strips <code>ORGANIZER</code>/<code>ATTENDEE</code> PII and maps room codes automatically.</p>
-          <label style="display:block;font-size:0.8rem;margin-bottom:8px">Live ICS URL (optional)
-            <input id="icsUrlInput" placeholder="https://calendar.google.com/calendar/ical/.../basic.ics" style="width:100%;margin-top:4px" />
-          </label>
-          <textarea id="icsTextInput" rows="6" class="code-area">BEGIN:VCALENDAR
-VERSION:2.0
-BEGIN:VEVENT
-UID:pilot-cs410-2026@horizon.edu
-DTSTART:20261214T090000Z
-DTEND:20261214T110000Z
-SUMMARY:CS-410 Distributed Systems (Prof. prof@horizon.edu)
-LOCATION:East Block - SH-201
-ORGANIZER;CN=Dr. Sharma:mailto:sharma@horizon.edu
-ATTENDEE:mailto:student1@horizon.edu
-END:VEVENT
-END:VCALENDAR</textarea>
-          <div class="inline-actions mt">
-            <button class="btn primary" id="btnImportIcs">Sync .ICS Timetable</button>
-            <button class="btn secondary" id="btnExportIcs">Export .ICS Feed</button>
+      <div id="viewBook" class="card hidden">
+        <form id="bookingForm" class="form-grid three">
+          <label>Date <input name="date" type="date" required /></label>
+          <label>From <input name="start" type="time" required /></label>
+          <label>To <input name="end" type="time" required /></label>
+          <label>People <input name="people" type="number" min="1" max="5000" required /></label>
+          <label>Building <select name="building" id="bookBuilding"></select></label>
+          <label data-may="book">Room <select name="room" id="bookRoom"></select></label>
+          <label class="full" data-may="book">What is it for? <input name="title" maxlength="120" required placeholder="For example: Physics II, revision" /></label>
+          <label class="check full" data-may="moveOthers"><input type="checkbox" name="important" /> Exam or board meeting: a less important class may be moved to another free room</label>
+          <div class="inline-actions full">
+            <button type="button" class="btn" data-act="showFree">Show free rooms</button>
+            <button type="submit" class="btn primary" data-may="book">Book the room</button>
           </div>
-          <pre id="icsOutput" class="output-box hidden"></pre>
-        </div>
-
-        <div class="card">
-          <h2>SNMP / Wi-Fi AP Collector &amp; Printable QR Plaques</h2>
-          <p class="muted">Batch-ingest integer-only AP client counts (Cisco/Aruba/UniFi) or print real scannable SVG/PNG QR door plaques for a 2-week single-block shadow pilot.</p>
-          <textarea id="snmpBatchJson" rows="6" class="code-area">{
-  "readings": [
-    {"ap_id": "AP-EAST-LH204", "bsnAPIfLoadNumOfClients": 94},
-    {"ap_id": "AP-EAST-SH201", "num_sta": 18},
-    {"ap_id": "AP-EAST-SH202", "client_count": 0}
-  ]
-}</textarea>
-          <div class="inline-actions mt">
-            <button class="btn primary" id="btnSendSnmpBatch">Ingest AP Batch</button>
-            <button class="btn danger" id="btnSendSnmpMac">Test MAC Rejection (422)</button>
-            <button class="btn" id="btnDownloadSnmpScript">Download LAN Collector (.py)</button>
-            <button class="btn secondary" id="btnOpenQrSheet">Print Block QR Plaques</button>
-          </div>
-          <pre id="snmpOutput" class="output-box hidden"></pre>
-        </div>
-      </div>
-    </section>
-
-    <!-- TAB 4: ASSETS, WORK ORDERS & STUDENT ROUTING (PHASE 4) -->
-    <section id="tab-assets" class="panel">
-      <div class="grid-2">
-        <div class="card">
-          <div class="card-head">
-            <h2>Equipment Runtime &amp; Predictive Alerts</h2>
-            <button class="btn primary" id="btnRuntimeTick">+25 Hr Verified Runtime Tick</button>
-          </div>
-          <div id="assetList" class="stack"></div>
-          <h3 class="mt">Predictive Maintenance Alerts</h3>
-          <div id="alertList" class="stack"></div>
-        </div>
-
-        <div class="card">
-          <h2>Floor-Plan Work Orders &amp; Student Routing View</h2>
-          <div id="workOrderList" class="stack"></div>
-          <h3 class="mt">Personalized Daily Routing View (Read-Only)</h3>
-          <div id="routingList" class="stack"></div>
-        </div>
-      </div>
-    </section>
-
-    <!-- TAB 5: AI CO-PILOT, ANALYTICS MODELS & BMS (PHASE 5) -->
-    <section id="tab-ai" class="panel">
-      <div class="grid-2">
-        <div class="card">
-          <div class="card-head">
-            <h2>Conversational AI Co-Pilot (RBAC-Scoped)</h2>
-            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-              <span id="geminiStatusBadge" class="badge">Gemini: Checking...</span>
-              <select id="aiModeSelect">
-                <option value="LOCAL_BUILT_IN">Built-In Tool Agent (100% Free)</option>
-                <option value="GEMINI_FREE_API">Gemini Free API (Live LLM)</option>
-                <option value="COPILOT_DISABLED">Tier 3 CPU-Only (Co-Pilot Disabled)</option>
-              </select>
-            </div>
-          </div>
-          <div class="chip-row">
-            <button class="chip" data-prompt="Give me a live zero-PII executive summary of campus occupancy and any maintenance bottlenecks">Live Campus Briefing</button>
-            <button class="chip" id="chipSeminarPrep" data-prompt="Find available seminar halls for 50 attendees and assign A/V prep to the tech team">Seminar + A/V Prep</button>
-            <button class="chip" data-prompt="Run space hoarding analysis and release idle labs">Space-Hoarding Broker</button>
-            <button class="chip" id="chipFaultHook" data-prompt="Report broken AC in the selected room and release the room">Broken AC Fault Hook</button>
-            <button class="chip" data-prompt="Evaluate BMS energy savings">BMS Energy Savings</button>
-            <button class="chip" data-prompt="Run predictive right-sizing on schedules">Predictive Right-Sizing</button>
-          </div>
-          <div class="chat-box" id="chatHistory"></div>
-          <form id="chatForm" class="chat-input-row">
-            <input id="chatPrompt" placeholder="Ask OmniSpace AI Co-Pilot to query rooms, run models, or dispatch work orders..." required />
-            <button class="btn primary" type="submit">Send</button>
-          </form>
-        </div>
-
-        <div class="card">
-          <h2>Statistical Models, Safeguarded BMS &amp; Emergency Triage</h2>
-          <div class="inline-actions">
-            <button class="btn" id="btnRunHoarding">Run Space-Hoarding Broker</button>
-            <button class="btn" id="btnRunRightSizing">Run Predictive Right-Sizing</button>
-            <button class="btn secondary" id="btnEvalBms">Evaluate BMS (Recommend-Only)</button>
-          </div>
-          <pre id="analyticsOutput" class="output-box hidden"></pre>
-
-          <h3 class="mt">BMS Safeguard &amp; Validation Controls</h3>
-          <div class="inline-actions">
-            <button class="btn danger" id="btnThrottleWetLab">Test Throttle Wet Lab (423 Hard Block)</button>
-            <button class="btn" id="btnUnlockBms">Validate &amp; Unlock Automated BMS</button>
-            <button class="btn primary" id="btnThrottleSh201">Throttle Empty Eligible Room</button>
-          </div>
-          <pre id="bmsOutput" class="output-box hidden"></pre>
-
-          <h3 class="mt">Supplementary Emergency Triage View</h3>
-          <div class="inline-actions">
-            <button class="btn danger" id="btnTriageUnack">Open Without Disclaimer (428 Block)</button>
-            <button class="btn secondary" id="btnTriageAck">Acknowledge Statutory Disclaimer &amp; View</button>
-          </div>
-          <pre id="triageOutput" class="output-box hidden"></pre>
-        </div>
+        </form>
+        <div id="bookingResult" class="result hidden"></div>
       </div>
 
-      <div class="card mt" id="voiceConfigCard">
-        <div class="card-head">
-          <div>
-            <h2>Alexa-Style Voice Recognition (All 3 Tiers)</h2>
-            <p class="muted small" id="voiceAdapterInfo">Tier-aware wake-word, STT, TTS, and Zero-PII voice command routing.</p>
-          </div>
-          <span class="badge AVAILABLE" id="voiceTierBadge">SAAS</span>
-        </div>
-
-        <div class="two-col">
-          <div>
-            <h3>Voice Engine Configuration</h3>
-            <form id="voiceConfigForm" class="form-stack">
-              <div class="inline-actions">
-                <label style="display:inline-flex;align-items:center;gap:6px">
-                  <input type="checkbox" id="voiceEnabledInput" checked /> Voice Enabled
-                </label>
-                <label style="display:inline-flex;align-items:center;gap:6px">
-                  <input type="checkbox" id="voiceSpeakResponsesInput" checked /> Speak Responses (TTS)
-                </label>
-                <label style="display:inline-flex;align-items:center;gap:6px">
-                  <input type="checkbox" id="voiceChimesEnabledInput" checked /> Alexa Chimes
-                </label>
-              </div>
-
-              <div class="two-col">
-                <label>Wake Word
-                  <input type="text" id="voiceWakeWordInput" value="hey omnispace" placeholder="hey omnispace" />
-                </label>
-                <label>Language (BCP-47)
-                  <input type="text" id="voiceLanguageInput" value="en-US" placeholder="en-US" />
-                </label>
-              </div>
-
-              <label>Speech Rate: <span id="voiceSpeechRateVal">1.0x</span>
-                <input type="range" id="voiceSpeechRateInput" min="0.6" max="1.6" step="0.05" value="1.0" />
-              </label>
-
-              <div class="two-col">
-                <label>STT Provider
-                  <select id="voiceSttProviderInput">
-                    <option value="BROWSER_WEB_SPEECH">BROWSER_WEB_SPEECH (Tier 1/2 Browser)</option>
-                    <option value="GEMINI_AUDIO">GEMINI_AUDIO (Tier 1 Cloud Audio)</option>
-                    <option value="VPC_OPENAI_COMPAT">VPC_OPENAI_COMPAT (Tier 2 Private VPC)</option>
-                    <option value="LOCAL_WHISPER">LOCAL_WHISPER (Tier 3 On-Prem LAN)</option>
-                    <option value="BROWSER_OFFLINE">BROWSER_OFFLINE (Tier 3 Air-Gapped)</option>
-                  </select>
-                </label>
-                <label>TTS Provider
-                  <select id="voiceTtsProviderInput">
-                    <option value="BROWSER_SPEECH_SYNTHESIS">BROWSER_SPEECH_SYNTHESIS (Browser)</option>
-                    <option value="VPC_OPENAI_COMPAT">VPC_OPENAI_COMPAT (Tier 2 Private VPC)</option>
-                    <option value="LOCAL_PIPER">LOCAL_PIPER (Tier 3 On-Prem LAN)</option>
-                    <option value="BROWSER_OFFLINE">BROWSER_OFFLINE (Tier 3 Air-Gapped)</option>
-                    <option value="DISABLED">DISABLED (Silent Mode)</option>
-                  </select>
-                </label>
-              </div>
-
-              <div class="two-col">
-                <label>Private / Local STT Endpoint (Tier 2/3)
-                  <input type="text" id="voiceSttEndpointInput" placeholder="Local Whisper or Private VPC STT URL" />
-                </label>
-                <label>Private / Local TTS Endpoint (Tier 2/3)
-                  <input type="text" id="voiceTtsEndpointInput" placeholder="Local Piper or Private VPC TTS URL" />
-                </label>
-              </div>
-
-              <div class="two-col">
-                <label>STT Model
-                  <input type="text" id="voiceSttModelInput" placeholder="whisper-1 or base.en" />
-                </label>
-                <label>TTS Voice
-                  <input type="text" id="voiceTtsVoiceInput" placeholder="alloy or en_US-lessac-medium" />
-                </label>
-              </div>
-
-              <label>Optional Bearer Token (Tier 2 VPC — write-only)
-                <input type="password" id="voiceBearerTokenInput" placeholder="Leave blank to keep existing" autocomplete="off" />
-              </label>
-
-              <div class="inline-actions">
-                <button type="submit" class="btn primary">Save Voice Config</button>
-                <span id="voiceConfigMsg" class="small muted"></span>
-              </div>
-            </form>
-          </div>
-
-          <div>
-            <h3>Voice Command Simulator &amp; Zero-PII Audit Log</h3>
-            <form id="voiceSimForm" class="inline-actions" style="margin-bottom:8px">
-              <input type="text" id="voiceSimInput" placeholder="Try: Hey OmniSpace, campus status" style="flex:1" />
-              <button type="submit" class="btn primary">Speak / Run</button>
-            </form>
-            <div class="inline-actions" style="flex-wrap:wrap;margin-bottom:10px">
-              <button type="button" class="btn secondary voice-quick-chip" data-voice-cmd="Hey OmniSpace, campus status">Campus status</button>
-              <button type="button" id="voiceDirChip" class="btn secondary voice-quick-chip" data-voice-cmd="Hey OmniSpace, directions to room">Room Directions</button>
-              <button type="button" class="btn secondary voice-quick-chip" data-voice-cmd="Hey OmniSpace, open 3D twin">Open 3D Twin</button>
-              <button type="button" class="btn secondary voice-quick-chip" data-voice-cmd="Hey OmniSpace, run ghost room scan">Ghost Room Scan</button>
-            </div>
-            <pre id="voiceSimOutput" class="output-box hidden"></pre>
-            <h4 class="mt">Recent Voice Audit Events</h4>
-            <div id="voiceAuditList" class="voice-audit-list"></div>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- TAB 6: IP HARDENING, MIGRATION & PILOT AUDIT (PHASE 6) -->
-    <section id="tab-devops" class="panel">
-      <div class="grid-2">
-        <div class="card">
-          <h2>Move to your own server</h2>
-          <p class="muted">One encrypted file with everything that belongs to your institution, and a key that opens only this file. Put both on your own server or private cloud, and carry on there.</p>
-          <div class="inline-actions">
-            <select id="migTargetTier">
-              <option value="BYOC">To our own private cloud</option>
-              <option value="ON_PREM">To a server on our campus</option>
-            </select>
-            <button class="btn primary" id="btnRunMigration">Make the file</button>
-          </div>
-          <pre id="migrationOutput" class="output-box hidden"></pre>
-        </div>
-
-        <div class="card">
-          <h2>Single-Block Pilot Audited Report</h2>
-          <p class="muted">Compares two-week manual spot-check baselines against Shadow Mode recommendations for the Registrar &amp; IT Head.</p>
-          <button class="btn primary" id="btnPilotAudit">Generate "Wasted Room-Hours Recovered" Report</button>
-          <pre id="pilotOutput" class="output-box hidden"></pre>
-        </div>
-      </div>
-
-      <div class="card mt">
-        <div class="card-head">
-          <div>
-            <h2 style="margin:0">Stage 6: Automated DB Snapshot &amp; Restore Integrity Verifier</h2>
-            <p class="muted" style="margin:3px 0 0">Capture SHA-256 checksummed Neon PostgreSQL / SQLite snapshots and run isolated dry-run restore checks without mutating live state.</p>
-          </div>
-          <span class="badge HEALTHY">SHA-256 Verified</span>
-        </div>
-        <div class="inline-actions mt">
-          <button type="button" class="btn primary" id="btnS6CreateSnapshot">Capture DB Snapshot</button>
-          <button type="button" class="btn secondary" id="btnS6VerifyRestore">Run Dry-Run Restore Check</button>
-          <button type="button" class="btn" id="btnS6SecurityStatus">Inspect Security &amp; Rate-Limit Policy</button>
-        </div>
-        <pre id="s6BackupOutput" class="output-box hidden mt"></pre>
-      </div>
-    </section>
-
-    <!-- MASTER OWNER & ORGANISATION ADMIN GOVERNANCE (3-TIER RBAC & PRIVACY FIREWALL) -->
-    <section id="tab-governance" class="panel">
-      <div class="card gov-principle-banner" style="margin-bottom:16px">
-        <div class="card-head" style="margin-bottom:6px">
-          <div>
-            <h2 style="margin:0">Master Owner &amp; Organisation Governance (Strict 3-Tier RBAC)</h2>
-            <p class="muted" style="margin:4px 0 0"><strong>Fundamental Principle:</strong> The Master Owner owns and controls the platform, <em>not</em> the organisations operating on it. Every organisation is strictly isolated by default.</p>
-          </div>
-          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-            <span id="govActiveRoleBadge" class="badge AVAILABLE">Active Role: CENTRAL_ADMIN</span>
-            <button type="button" class="btn" id="btnRefreshGovernance">Refresh Governance View</button>
-          </div>
-        </div>
-        <div class="gov-tier-strip">
-          <div class="gov-tier-pill"><strong>Platform / Service Provider Level:</strong> Master Owner &amp; Master Admin Team (no organisation data)</div>
-          <div class="gov-tier-pill"><strong>Organisation Level:</strong> Org Admin • Platform/On-Prem Admin (Own Org Only) • Teachers • Managers • Members</div>
-          <div class="gov-tier-pill"><strong>Platform team access:</strong> each organisation's admin allows, refuses or takes back access</div>
-        </div>
-      </div>
-
-      <!-- SPECIAL ROLE BADGES & MASTER-ONLY LOGO CUSTOMIZER -->
-      <div class="card" style="margin-bottom:16px">
-        <div class="card-head" style="margin-bottom:8px">
-          <div>
-            <h2 style="margin:0">Special Role Badges &amp; Master Logo Controls</h2>
-            <p class="muted" style="margin:3px 0 0">Every role carries a distinct institutional badge — <strong>Shadow Wolf</strong> for Master Owner, plus dedicated crests for Master Admin, Admins, Managers, Teachers, and Members. <strong>Only Master Owner &amp; Master Admins</strong> can change their badge logos.</p>
-          </div>
-          <span id="govBadgePolicyChip" class="badge WARNING">Logo Edit: Master Only</span>
-        </div>
-        <div id="govBadgeGallery" class="badge-gallery"></div>
-        <div id="govBadgeCustomizer" class="gov-logo-customizer hidden">
-          <div class="form-grid">
-            <label>Target Badge to Customize
-              <select id="govBadgeTargetSelect"></select>
-            </label>
-            <label>Emblem Title (Optional)
-              <input id="govBadgeEmblemName" placeholder="e.g. Shadow Wolf" />
-            </label>
-            <label>Upload Custom Logo (PNG / SVG / WebP)
-              <input id="govBadgeFileInput" type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" />
-            </label>
-            <label>Or Paste Image URL (https:// or /static/badges/...)
-              <input id="govBadgeUrlInput" placeholder="/static/badges/shadow-wolf.svg or https://..." />
-            </label>
-          </div>
-          <div class="inline-actions mt">
-            <button type="button" class="btn primary" id="btnSaveBadgeLogo">Save Custom Badge Logo</button>
-            <button type="button" class="btn secondary" id="btnResetBadgeLogo">Reset to Default Emblem</button>
-          </div>
-        </div>
-        <div id="govBadgeLockedRow" class="inline-actions mt hidden">
-          <span class="muted" style="font-size:0.78rem">Badge logos are locked for non-Master roles. Only Master Owner &amp; Master Admins may customize their own logos.</span>
-          <button type="button" class="btn danger" id="btnTestLockedBadgeEdit" style="padding:5px 10px;font-size:0.74rem">Test Unauthorized Logo Edit (Expect 403)</button>
-        </div>
-        <pre id="govBadgeOutput" class="output-box hidden"></pre>
-      </div>
-
-      <!-- DEDICATED PERSONAL ADMIN CONTROL CONSOLE (MASTER OWNER & CHOSEN MASTER ADMIN ONLY) -->
-      <div id="govPersonalControlSection" class="hidden" style="margin-bottom:16px">
-        <div class="card personal-control-shell">
-          <div class="card-head" style="margin-bottom:8px">
-            <div style="display:flex;align-items:center;gap:12px">
-              <img id="personalControlAvatar" class="badge-tile-img" src="/static/badges/shadow-wolf.svg" alt="Personal Command Badge" />
-              <div>
-                <h2 id="personalControlTitle" style="margin:0">Personal Admin Control</h2>
-                <p id="personalControlSubtitle" class="muted" style="margin:3px 0 0">Strict top-down command chain: Master Owner (Immutable) → Chosen Master Admins → Platform &amp; On-Prem Admins.</p>
-              </div>
-            </div>
-            <span id="personalControlTierBadge" class="badge AVAILABLE">TIER 0 • IMMUTABLE</span>
-          </div>
-          <div class="command-chain-bar">
-            <div class="chain-node owner"><strong>1. Master Owner (Shadow Wolf)</strong><span>Immutable • Chooses/Removes Master Admins &amp; All Lower Admins</span></div>
-            <div class="chain-arrow">→</div>
-            <div class="chain-node master"><strong>2. Chosen Master Admins</strong><span>Cannot Touch Owner or Peer Master Admins • Manages Admins Below</span></div>
-            <div class="chain-arrow">→</div>
-            <div class="chain-node lower"><strong>3. Platform &amp; On-Prem Admins</strong><span>Affiliated with Own Org Only • Cannot Manage Master/Platform Admins</span></div>
-          </div>
-
-          <div class="grid-2 mt">
-            <div class="card" style="background:#0a1222">
-              <div class="card-head">
-                <div>
-                  <h3 style="margin:0">Chosen Master Admins</h3>
-                  <p id="personalMasterAdminsHint" class="muted" style="margin:3px 0 0;font-size:0.78rem">Exclusively chosen, suspended, or removed by Master Owner.</p>
-                </div>
-                <span id="personalMasterAdminsScopeBadge" class="badge AVAILABLE">Owner Exclusive</span>
-              </div>
-              <div id="personalMasterAdminList" class="stack" style="max-height:260px"></div>
-
-              <form id="personalAddMasterAdminForm" class="form-grid mt hidden">
-                <label>Full Name <input name="display_name" placeholder="e.g. Devansh Patel" required /></label>
-                <label>Email (Optional) <input name="email" type="email" placeholder="devansh@omnispace.io" /></label>
-                <label class="full">Role / Specialty <input name="title" value="Chosen Master Admin — Service Provider Team" /></label>
-                <button type="submit" class="btn primary full">Choose &amp; Appoint Master Admin</button>
-              </form>
-
-              <div id="personalMasterAdminGuardBox" class="mt hidden">
-                <p class="muted" style="font-size:0.78rem;margin-bottom:8px">As a chosen Master Admin, you <strong>cannot</strong> modify/demote the Master Owner or add/remove other Master Admins — test the strict top-down guard below:</p>
-                <div class="inline-actions">
-                  <button type="button" class="btn danger" id="btnPersonalTestDemoteOwner">Test Touch Master Owner (403)</button>
-                  <button type="button" class="btn danger" id="btnPersonalTestAddMaster">Test Add Master Admin (403)</button>
-                  <button type="button" class="btn danger" id="btnPersonalTestRemovePeer">Test Remove Peer Master Admin (403)</button>
-                </div>
-              </div>
-              <pre id="personalMasterAdminOutput" class="output-box hidden mt"></pre>
-            </div>
-
-            <div class="card" style="background:#0a1222">
-              <div class="card-head">
-                <div>
-                  <h3 style="margin:0">Admins Below You (Platform &amp; On-Prem)</h3>
-                  <p class="muted" style="margin:3px 0 0;font-size:0.78rem">Both Master Owner and chosen Master Admins can appoint, suspend, reactivate, or remove admins below them.</p>
-                </div>
-                <span class="badge AVAILABLE">Full Control</span>
-              </div>
-              <div id="personalLowerAdminList" class="stack" style="max-height:260px"></div>
-
-              <form id="personalAddLowerAdminForm" class="form-grid mt">
-                <label>Full Name <input name="display_name" placeholder="e.g. Riya Shah" required /></label>
-                <label>Admin Type
-                  <select name="admin_type">
-                    <option value="PLATFORM_ADMIN">Platform Administrator</option>
-                    <option value="ON_PREM_ADMIN">On-Premise Administrator</option>
-                  </select>
-                </label>
-                <label>Org Affiliation
-                  <select name="org_id">
-                    <option value="horizon-univ">Horizon University (East Academic Block)</option>
-                    <option value="apex-coaching">Apex JEE/NEET Coaching Institute</option>
-                  </select>
-                </label>
-                <label>Deployment Scope <input name="deployment_scope" value="Regional Cloud / Edge Node" /></label>
-                <button type="submit" class="btn secondary full">Appoint Admin Below You</button>
-              </form>
-              <pre id="personalLowerAdminOutput" class="output-box hidden mt"></pre>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <!-- PANEL A: MASTER OWNER DASHBOARD (PLATFORM-LEVEL ONLY) -->
-      <div id="govMasterOwnerSection" class="hidden">
-        <div class="grid-2" style="margin-bottom:16px">
-          <div class="card">
-            <div class="card-head">
-              <div>
-                <h2 style="margin:0">Master Owner — Platform &amp; On-Prem Administrators</h2>
-                <p class="muted" style="margin:3px 0 0">View all registered administrators &amp; their organisational affiliation. Email/contact appear <em>only</em> if voluntarily shared; residential address is permanently private.</p>
-              </div>
-              <span class="badge AVAILABLE">Immutable Owner</span>
-            </div>
-            <div id="govPlatformAdminList" class="stack" style="max-height:360px"></div>
-
-            <h3 class="mt">Appoint Platform / On-Premise Administrator</h3>
-            <form id="govAddAdminForm" class="form-grid">
-              <label>Full Name <input name="display_name" placeholder="e.g. Siddharth Verma" required /></label>
-              <label>Administrator Type
-                <select name="admin_type">
-                  <option value="PLATFORM_ADMIN">Platform Administrator</option>
-                  <option value="ON_PREM_ADMIN">On-Premise Administrator</option>
-                </select>
-              </label>
-              <label>Organisational Affiliation
-                <select name="org_id" id="govAdminOrgSelect">
-                  <option value="horizon-univ">Horizon University (East Academic Block)</option>
-                  <option value="apex-coaching">Apex JEE/NEET Coaching Institute</option>
-                </select>
-              </label>
-              <label>Deployment Scope <input name="deployment_scope" value="Regional Cloud / Edge Node" /></label>
-              <label>Optional Email (Private by Default) <input name="email" type="email" placeholder="admin@org.edu" /></label>
-              <label>Optional Phone (Private by Default) <input name="phone" placeholder="+91-..." /></label>
-              <button type="submit" class="btn primary full">Appoint Administrator</button>
-            </form>
-          </div>
-
-          <div class="card">
-            <div class="card-head">
-              <div>
-                <h2 style="margin:0">Organisational Privacy Firewall &amp; Registry</h2>
-                <p class="muted" style="margin:3px 0 0">Every organisation on the platform. Each one's data is closed to you until its admin allows access.</p>
-              </div>
-              <span class="badge MAINTENANCE_ACTIVE">Org Data Blocked</span>
-            </div>
-            <div id="govOrgRegistryList" class="stack" style="max-height:200px"></div>
-            <div class="inline-actions mt">
-              <button type="button" class="btn danger" id="btnTestOwnerFirewall">Test Accessing Active Org Private Data (Expect 403)</button>
-              <button type="button" class="btn danger" id="btnTestOwnerCustomRolesBlock">Test Inspect Org Custom Roles (Expect 403)</button>
-            </div>
-            <pre id="govFirewallOutput" class="output-box hidden"></pre>
-
-            <h3 class="mt">Authorised Service Provider Team Roster</h3>
-            <p class="muted" style="margin-top:0">The master admins who help you run the platform.</p>
-            <div id="govProviderTeamList" class="stack" style="max-height:170px"></div>
-            <form id="govAddProviderForm" class="form-grid mt">
-              <label>Team Member Name <input name="display_name" placeholder="e.g. Kabir Shah" required /></label>
-              <label>Role / Specialty <input name="title" placeholder="e.g. Cloud Security Specialist" required /></label>
-              <button type="submit" class="btn full">Add to Service Provider Team</button>
-            </form>
-
-            <h3 class="mt">Platform-Level Audit Log (Zero Org Member Events)</h3>
-            <div id="govPlatformAuditList" class="stack" style="max-height:160px"></div>
-          </div>
-        </div>
-      </div>
-
-      <!-- PANEL B: PLATFORM / ON-PREM ADMIN PRIVACY CONTROLS -->
-      <div id="govAdminPrivacySection" class="hidden" style="margin-bottom:16px">
+      <div id="viewImport" class="hidden">
         <div class="grid-2">
-          <div class="card">
-            <div class="card-head">
-              <div>
-                <h2 style="margin:0">Administrator Privacy-by-Default Controls</h2>
-                <p class="muted" style="margin:3px 0 0">Control whether the Master Owner can see your email or phone. Your residential address is always kept private.</p>
-              </div>
-              <span class="badge AVAILABLE">Admin Self-Control</span>
-            </div>
-            <div class="form-grid">
-              <label class="full">Select Your Administrator Profile
-                <select id="govPrivacyAdminSelect">
-                  <option value="padm-01">Aarav Mehta (PLATFORM_ADMIN — Horizon University)</option>
-                  <option value="padm-02">Priya Nair (ON_PREM_ADMIN — Apex Coaching)</option>
-                </select>
-              </label>
-              <label>Email ID <input id="govPrivEmail" type="email" /></label>
-              <label>Contact Phone <input id="govPrivPhone" /></label>
-              <label class="full">Residential Address (Permanently Private from Master Owner)
-                <input id="govPrivAddress" />
-              </label>
-              <label class="dir-toggle full"><input type="checkbox" id="govPrivShareEmail" /> Voluntarily share my Email ID with Master Owner</label>
-              <label class="dir-toggle full"><input type="checkbox" id="govPrivShareContact" /> Voluntarily share my Contact Phone with Master Owner</label>
-              <button type="button" class="btn primary full" id="btnSaveAdminPrivacy">Save My Privacy Preferences</button>
-            </div>
-            <pre id="govPrivacyOutput" class="output-box hidden"></pre>
-          </div>
-
-          <div class="card">
-            <h2>Master Owner Immutability &amp; Cross-Org Isolation Guard</h2>
-            <p class="muted">As an affiliated Platform/On-Prem Administrator, you have full independent access to your <strong>own</strong> organisation below, but you cannot modify/demote the Master Owner or access any <strong>other</strong> organisation's private workspace.</p>
-            <div class="inline-actions mt">
-              <button type="button" class="btn danger" id="btnTestAdminDemoteOwner">Test Demote Master Owner (Expect 403)</button>
-              <button type="button" class="btn danger" id="btnTestAdminCrossOrg">Test Read Other Org Data (Expect 403)</button>
-            </div>
-            <pre id="govAdminGuardOutput" class="output-box hidden"></pre>
-          </div>
-        </div>
-      </div>
-
-      <!-- PANEL C: ORGANISATION ADMIN INDEPENDENT WORKSPACE & PLATFORM TEAM ACCESS -->
-      <div id="govOrgWorkspaceSection">
-        <div id="govOrgLockedNotice" class="card hidden" style="border-color:#ef4444">
-          <h2 style="margin-top:0;color:#fca5a5">Organisational Privacy Firewall Active</h2>
-          <p id="govOrgLockedMessage" class="muted"></p>
-          <div id="govMasterAdminActions" class="inline-actions mt hidden">
-            <button type="button" class="btn danger" id="btnTestMasterAdminDemoteOwner">Test Demote Master Owner (Expect 403)</button>
-          </div>
-          <pre id="govMasterAdminOutput" class="output-box hidden"></pre>
-        </div>
-
-        <div id="govOrgAdminGrid" class="grid-2 hidden">
-          <div class="card">
-            <div class="card-head">
-              <div>
-                <h2 id="govOrgWsTitle" style="margin:0">Independent Organisation Workspace</h2>
-                <p class="muted" style="margin:3px 0 0">Strictly isolated to your organisation. Adding, updating, or removing members sends <strong>zero notifications</strong> to the Master Owner.</p>
-              </div>
-              <span class="badge AVAILABLE">Zero Master Owner Alerts</span>
-            </div>
-
-            <div id="govOrgMembersList" class="stack" style="max-height:320px"></div>
-
-            <h3 class="mt">Add / Invite Organisation Member (Silent — Private to Org)</h3>
-            <form id="govAddOrgMemberForm" class="form-grid">
-              <label>Member Name <input name="display_name" placeholder="e.g. Prof. Meera Shah" required /></label>
-              <label>Email <input name="email" type="email" placeholder="meera@org.edu" required /></label>
-              <label>Organisation Role
-                <select name="member_role">
-                  <option value="INSTRUCTOR">Teacher (Instructor)</option>
-                  <option value="FACILITY_MANAGER">Manager (Facility Manager)</option>
-                  <option value="STANDARD_USER">Authorised Member</option>
-                  <option value="CENTRAL_ADMIN">Additional Organisation Admin</option>
-                </select>
-              </label>
-              <label>Department <input name="department" value="Academic Department" /></label>
-              <button type="submit" class="btn primary full">Add Member to Private Workspace</button>
+          <section class="card" data-may="importCalendar"><h3>From a calendar file</h3>
+            <p class="muted">From Google Calendar, Outlook or your timetable software (.ics). The place of each entry must be the code or the name of a room.</p>
+            <div class="form-grid"><label class="full">Calendar file <input id="icsFile" type="file" accept=".ics,text/calendar" /></label></div>
+            <div id="icsOutput" class="result hidden"></div>
+            <button type="button" id="btnImportIcs" class="btn primary hidden" data-act="importIcs">Import these classes</button>
+            <form id="icsLinkForm" class="form-grid mt"><label class="full">Or the web address of a calendar <input name="url" type="url" required placeholder="https://" /></label>
+              <div class="full"><button type="submit" class="btn">Import from this address</button></div></form>
+          </section>
+          <section class="card" data-may="importCsv"><h3>From a spreadsheet</h3>
+            <p class="muted">A weekly timetable as CSV. Names, email addresses and phone numbers in it are left out.</p>
+            <form id="csvForm" class="form-grid">
+              <label class="full">CSV file <input id="csvFile" type="file" accept=".csv,text/csv" /></label>
+              <label class="full">Or paste it here <textarea name="csv_text" rows="5" class="code-area" required placeholder="course_code,room_code,day,start_time,end_time,expected_headcount"></textarea></label>
+              <label>First day of the term <input name="first_day" type="date" required /></label>
+              <label>Last day of the term <input name="last_day" type="date" required /></label>
+              <div class="inline-actions full"><button type="submit" class="btn primary">Look at it first</button>
+                <button type="button" class="btn" data-act="csvExample">Save an example file</button></div>
             </form>
-          </div>
-
-          <div class="card">
-            <div id="platformAccessCard" class="hidden">
-              <div class="card-head">
-                <div>
-                  <h2 style="margin:0">Platform team access</h2>
-                  <p class="muted" style="margin:3px 0 0">You decide whether the people who run OmniSpace can open your data.</p>
-                </div>
-                <span id="platformAccessBadge" class="badge AVAILABLE">Closed</span>
-              </div>
-              <div id="platformAccessWaiting" class="stack"></div>
-              <div id="platformAccessNow" class="inspector" style="margin:12px 0"></div>
-              <form id="allowAccessForm" class="form-grid">
-                <label>Allow
-                  <select name="who">
-                    <option value="OWNER">The platform owner</option>
-                    <option value="TEAM">The platform owner and their admins</option>
-                  </select>
-                </label>
-                <label>For how long <select name="hours" data-hours></select></label>
-                <label class="dir-toggle full check-row"><input type="checkbox" name="can_change" /> They can also change rooms, campus models, timetables and repairs</label>
-                <button type="submit" class="btn primary full">Allow access</button>
-              </form>
-              <p class="muted">Everything else stays yours alone: people, roles, keys, door tablets, notifications and everyone's personal storage.</p>
-              <h3 class="mt">Every use of this access</h3>
-              <div id="platformAccessLog" class="stack" style="max-height:170px"></div>
-            </div>
-            <div class="inline-actions mt">
-              <button type="button" class="btn" id="btnTestCrossOrg">Test Cross-Org Isolation (Expect 403)</button>
-            </div>
-            <pre id="govOrgOutput" class="output-box hidden"></pre>
-
-            <h3 class="mt">Private Organisation Activity Log (Invisible to Master Owner)</h3>
-            <div id="govOrgActivityList" class="stack" style="max-height:170px"></div>
-          </div>
-        </div>
-
-        <!-- SECTION 6 & 7: CUSTOM ROLES, INHERITANCE, TRI-STATE ALLOW/DENY & 8-LEVEL CONFLICT RESOLUTION -->
-        <div id="govCustomRolesSection" class="hidden mt">
-          <div class="card custom-roles-shell">
-            <div class="card-head" style="margin-bottom:8px">
-              <div>
-                <h2 style="margin:0">Custom Roles, Inheritance &amp; 8-Level Conflict Resolution</h2>
-                <p class="muted" style="margin:3px 0 0">Define parent/child roles (CR → JCR, HOD → Senior Teacher, Exam Coordinator) with tri-state <strong>ALLOW / DENY / INHERIT</strong> controls. <strong>Fundamental Principle:</strong> Default Deny, Explicit Grant, Explicit Deny Takes Precedence.</p>
-              </div>
-              <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-                <label class="dir-toggle" style="margin:0;padding:5px 10px">
-                  <input type="checkbox" id="crMultiRoleToggle" checked />
-                  <span>Allow multiple custom roles per member</span>
-                </label>
-                <span class="badge AVAILABLE">Org Exclusive • Master Owner Blocked</span>
-              </div>
-            </div>
-            <div class="cr-priority-strip">
-              <span class="cr-priority-chip"><strong>1.</strong> Platform Block</span>
-              <span class="cr-priority-chip"><strong>2.</strong> Org Security Restriction</span>
-              <span class="cr-priority-chip"><strong>3.</strong> Individual DENY</span>
-              <span class="cr-priority-chip"><strong>4.</strong> Role DENY</span>
-              <span class="cr-priority-chip"><strong>5.</strong> Individual ALLOW</span>
-              <span class="cr-priority-chip"><strong>6.</strong> Role ALLOW</span>
-              <span class="cr-priority-chip"><strong>7.</strong> Inherited (DENY &gt; ALLOW)</span>
-              <span class="cr-priority-chip"><strong>8.</strong> Default DENY</span>
-            </div>
-
-            <div class="grid-2 mt">
-              <!-- LEFT: ROLE STUDIO (CREATE / EDIT + PARENT ROLE + TRI-STATE ALLOW/DENY/INHERIT + ORG RESTRICTIONS) -->
-              <div style="display:flex;flex-direction:column;gap:14px">
-                <div class="card" style="background:#0a1222">
-                  <div class="card-head">
-                    <div>
-                      <h3 id="crEditorHeading" style="margin:0">1. Create Custom Role (Tri-State &amp; Inheritance)</h3>
-                      <p class="muted" style="margin:2px 0 0;font-size:0.76rem">Optionally inherit from a parent role in your organisation, then override individual permissions with ALLOW, DENY, or INHERIT.</p>
-                    </div>
-                    <button type="button" class="btn" id="btnCrNewRole" style="padding:4px 9px;font-size:0.74rem">+ New Role</button>
-                  </div>
-                  <form id="crRoleForm" class="form-grid">
-                    <input type="hidden" id="crEditRoleId" value="" />
-                    <label>Role Name <input id="crRoleName" placeholder="e.g. Class Representative (CR), HOD, Supervisor" required /></label>
-                    <label>Parent Role (Optional Inheritance)
-                      <select id="crParentRoleSelect">
-                        <option value="">None (Standalone Root Role)</option>
-                      </select>
-                    </label>
-                    <label>Assigned Scope <input id="crRoleScope" placeholder="e.g. Assigned Class Only (CS-2026A)" value="Assigned Scope Only" /></label>
-                    <label>Role Description <input id="crRoleDesc" placeholder="What this role is responsible for and its exact boundaries..." /></label>
-                    <div class="full" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-top:4px">
-                      <strong style="font-size:0.8rem;color:#cbd5e1">Granular Permissions (ALLOW / DENY / INHERIT)</strong>
-                      <div style="display:flex;gap:6px;flex-wrap:wrap">
-                        <button type="button" class="btn" id="btnCrInheritAll" style="padding:3px 8px;font-size:0.72rem">Reset All to INHERIT</button>
-                        <button type="button" class="btn" id="btnCrDenyAll" style="padding:3px 8px;font-size:0.72rem">Explicit DENY All</button>
-                        <button type="button" class="btn" id="btnCrAllowPresetCR" style="padding:3px 8px;font-size:0.72rem">Load CR Example</button>
-                      </div>
-                    </div>
-                    <div id="crPermissionCategories" class="full cr-cat-list"></div>
-                    <button type="submit" id="btnCrSaveRole" class="btn primary full">Create Custom Role</button>
-                  </form>
-                  <pre id="crEditorOutput" class="output-box hidden mt"></pre>
-                </div>
-
-                <!-- PRIORITY 2: ORGANISATION-LEVEL SECURITY RESTRICTIONS -->
-                <div class="card" style="background:#0a1222;border-color:rgba(239,68,68,0.35)">
-                  <div class="card-head">
-                    <div>
-                      <h3 style="margin:0">Priority 2: Organisation-Level Security Restrictions</h3>
-                      <p class="muted" style="margin:2px 0 0;font-size:0.75rem">Hard-block sensitive permissions org-wide. Overrides every custom role and individual ALLOW across your organisation.</p>
-                    </div>
-                    <span id="crOrgRestrictBadge" class="badge MAINTENANCE_ACTIVE">0 Restricted</span>
-                  </div>
-                  <div id="crOrgRestrictionsGrid" class="cr-org-restrict-grid"></div>
-                  <div class="inline-actions mt">
-                    <button type="button" id="btnSaveOrgRestrictions" class="btn danger">Save Org-Level Restrictions (Immediate Effect)</button>
-                  </div>
-                </div>
-              </div>
-
-              <!-- RIGHT: EXISTING ROLES, LIVE PREVIEW, MEMBER ASSIGNMENT + 8-LEVEL EVALUATION MATRIX + BACKEND ENFORCEMENT + AUDIT -->
-              <div style="display:flex;flex-direction:column;gap:14px">
-                <div class="card" style="background:#0a1222">
-                  <div class="card-head">
-                    <h3 style="margin:0">Existing Custom Roles (Parent → Child Hierarchy)</h3>
-                    <span id="crRoleCountBadge" class="badge OCCUPIED">0 Roles</span>
-                  </div>
-                  <div id="crRoleList" class="stack" style="max-height:240px"></div>
-                </div>
-
-                <div class="card" style="background:#0a1222">
-                  <div class="card-head">
-                    <h3 style="margin:0">Preview Role Permissions (Resolved Inheritance &amp; Denies)</h3>
-                    <span id="crPreviewBadge" class="badge WARNING">Select a Role</span>
-                  </div>
-                  <div id="crPreviewBox" class="inspector">Click <strong>Preview</strong> on any custom role above to see its explicit allows, inherited permissions, explicit denies, and default blocks.</div>
-                </div>
-
-                <div class="card" style="background:#0a1222">
-                  <div class="card-head">
-                    <h3 style="margin:0">Assign Roles, Evaluate Conflicts &amp; Test Backend Enforcement</h3>
-                    <span class="badge AVAILABLE">8-Level Priority Engine</span>
-                  </div>
-                  <div class="form-grid">
-                    <label class="full">Select Organisation Member
-                      <select id="crAssignMemberSelect"></select>
-                    </label>
-                    <div class="full">
-                      <div class="muted" style="font-size:0.76rem;margin-bottom:5px">Assigned Custom Roles:</div>
-                      <div id="crAssignRoleCheckboxes" class="cr-assign-grid"></div>
-                    </div>
-                    <label>Optional Individual Permission Override
-                      <select id="crIndivPermKey"></select>
-                    </label>
-                    <label>Override Action (Priority 3 DENY / Priority 5 ALLOW)
-                      <select id="crIndivPermEffect">
-                        <option value="">No Override (Use Role / Inherited)</option>
-                        <option value="ALLOW">Explicit Individual ALLOW (Priority 5)</option>
-                        <option value="DENY">Explicit Individual DENY (Priority 3)</option>
-                      </select>
-                    </label>
-                    <button type="button" id="btnCrSaveAssignment" class="btn secondary full">Save Member Role Assignment (Takes Effect Immediately)</button>
-                  </div>
-                  <div id="crMemberEffectiveBox" class="inspector mt"></div>
-
-                  <!-- SECTION 7G: FULL PERMISSION EVALUATION & CONFLICT RESOLUTION MATRIX -->
-                  <div class="mt">
-                    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px">
-                      <strong style="font-size:0.8rem;color:#cbd5e1">Permission Evaluation &amp; Conflict Matrix</strong>
-                      <div id="crEvalSummaryBadges" style="display:flex;gap:5px;flex-wrap:wrap"></div>
-                    </div>
-                    <div id="crEvalFilterBar" class="cr-eval-filter-bar">
-                      <button type="button" class="floor-pill active" data-eval-filter="ALL">All</button>
-                      <button type="button" class="floor-pill" data-eval-filter="ALLOW">Effective Allow</button>
-                      <button type="button" class="floor-pill" data-eval-filter="INHERITED">Inherited</button>
-                      <button type="button" class="floor-pill" data-eval-filter="DENY">Effective Deny</button>
-                      <button type="button" class="floor-pill" data-eval-filter="CONFLICT">Conflicts Only</button>
-                    </div>
-                    <div class="cr-eval-table-wrap">
-                      <table class="cr-eval-table">
-                        <thead>
-                          <tr>
-                            <th>Permission</th>
-                            <th>Effective</th>
-                            <th>Priority / Rule</th>
-                            <th>Source Role &amp; Reason</th>
-                          </tr>
-                        </thead>
-                        <tbody id="crEvalTableBody"></tbody>
-                      </table>
-                    </div>
-                  </div>
-
-                  <!-- SECTION 7E: LIVE BACKEND ENFORCEMENT API TESTER -->
-                  <div class="mt" style="border-top:1px solid #1e2d4d;padding-top:10px">
-                    <strong style="font-size:0.79rem;color:#cbd5e1">Live Backend-Level Permission Enforcement Test (<code>POST /enforce-permission</code>)</strong>
-                    <div class="inline-actions" style="margin-top:6px">
-                      <select id="crEnforcePermSelect" style="flex:1;min-width:190px"></select>
-                      <button type="button" id="btnTestBackendEnforce" class="btn primary">Enforce Permission (Live API)</button>
-                      <button type="button" id="btnTestBackendPlatformBlock" class="btn danger">Test Platform Bypass (Expect 403)</button>
-                    </div>
-                    <pre id="crEnforceOutput" class="output-box hidden mt"></pre>
-                  </div>
-                </div>
-
-                <div class="card" style="background:#0a1222">
-                  <h3 style="margin-top:0">Permission Audit &amp; History (Org-Private • Zero Master Owner Visibility)</h3>
-                  <div id="crHistoryList" class="stack" style="max-height:190px"></div>
-                </div>
-              </div>
-            </div>
-          </div>
+            <div id="etlOutput" class="result hidden"></div>
+            <button type="button" id="btnApplyCsv" class="btn primary hidden" data-act="applyCsv">Import this timetable</button>
+          </section>
         </div>
       </div>
     </section>
 
-    <!-- WAVE 1 + WAVE 2: MULTI-TENANT ORG VAULT, CLOUD/ON-PREM STORAGE, CMEK, TASKS, MATERIALS & PRIVATE ORG PROFILE -->
-    <section id="tab-org-vault" class="panel">
-      <div class="card" style="margin-bottom:16px">
-        <div class="card-head" style="margin-bottom:6px">
-          <div>
-            <h2 style="margin:0">Multi-Tenant Org Vault, Cloud Storage, CMEK &amp; Private Workspace</h2>
-            <p class="muted" style="margin:4px 0 0">Per-organisation database &amp; storage isolation (AWS, Azure, GCP, On-Premise &amp; Personal Vaults) with tenant-controlled CMEK encryption. <strong>The platform owner and master admins cannot open it</strong> unless your admin allows it under Governance.</p>
-          </div>
-          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-            <span id="ovFirewallBadge" class="badge AVAILABLE">Zero-Visibility Firewall</span>
-            <button type="button" class="btn" id="btnRefreshOrgVault">Refresh Vault</button>
-          </div>
-        </div>
-        <div id="ovLockedBanner" class="inspector hidden" style="border-color:#ef4444;color:#fca5a5;margin-top:8px"></div>
-      </div>
-
-      <div class="grid-2" style="margin-bottom:16px">
-        <div class="card">
-          <div class="card-head">
-            <h2 style="margin:0">1. Provision New Concurrent Organisation</h2>
-            <span class="badge AVAILABLE">Isolated Tenant DB</span>
-          </div>
-          <p class="muted">Spin up another independent organisation at the same time with its own isolated SQLite/Postgres vault partition, CMEK envelope key, and cloud preference.</p>
-          <form id="ovProvisionOrgForm" class="form-grid">
-            <label>Organisation Name <input name="name" placeholder="e.g. Solaris Institute of Technology" required /></label>
-            <label>First admin's Google email <input name="admin_email" type="email" required placeholder="They run the organisation" /></label>
-            <label>Campus Name <input name="campus_name" placeholder="e.g. Solaris Main Campus" /></label>
-            <label>Deployment Tier
-              <select name="deployment_tier">
-                <option value="BYOC">Tier 2: Trusted BYOC</option>
-                <option value="SAAS">Tier 1: Managed SaaS</option>
-                <option value="ON_PREM">Tier 3: 100% On-Premise</option>
-              </select>
-            </label>
-            <label>Preferred Cloud / Infra
-              <select name="preferred_cloud">
-                <option value="AWS">Amazon Web Services (AWS)</option>
-                <option value="AZURE">Microsoft Azure</option>
-                <option value="GCP">Google Cloud Platform (GCP)</option>
-                <option value="ON_PREMISE">On-Premise (MinIO / NAS / Local DB)</option>
-              </select>
-            </label>
-            <button type="submit" class="btn primary full">Provision Isolated Organisation</button>
-          </form>
-          <pre id="ovProvisionOutput" class="output-box hidden mt"></pre>
-        </div>
-
-        <div class="card">
-          <div class="card-head">
-            <h2 style="margin:0">2. Tenant-Controlled Encryption Keys (CMEK / BYOK)</h2>
-            <span class="badge OCCUPIED">Envelope AEAD</span>
-          </div>
-          <div id="ovVaultSummary" class="inspector">Loading tenant vault summary...</div>
-          <form id="ovCmekForm" class="form-grid mt">
-            <label>KMS Provider
-              <select name="kms_provider">
-                <option value="AWS_KMS">AWS KMS</option>
-                <option value="AZURE_KEY_VAULT">Azure Key Vault</option>
-                <option value="GCP_CLOUD_KMS">Google Cloud KMS</option>
-                <option value="HASHICORP_VAULT">HashiCorp Vault (On-Prem)</option>
-                <option value="TENANT_MANAGED_KEY">Tenant-Managed Local Key</option>
-              </select>
-            </label>
-            <label>KMS Key URI / ARN
-              <input name="kms_key_uri" placeholder="arn:aws:kms:ap-south-1:123456:key/org-cmek" required />
-            </label>
-            <button type="submit" class="btn primary full">Update CMEK Provider</button>
-          </form>
-          <div class="inline-actions mt">
-            <button type="button" class="btn secondary" id="btnOvRotateKey">Rotate Envelope Key</button>
-            <button type="button" class="btn" id="btnOvExportBackup">Export Encrypted Backup</button>
-          </div>
-          <pre id="ovVaultOutput" class="output-box hidden mt"></pre>
+    <!-- FIND YOUR WAY, BUILDINGS -->
+    <section id="tab-wayfinding" class="panel" aria-labelledby="h-way">
+      <div class="section-head"><h2 id="h-way" tabindex="-1">Find your way</h2>
+        <div class="inline-actions">
+          <button type="button" class="btn" data-act="addBuilding" data-may="editCampus">Add a building</button>
+          <button type="button" class="btn" data-act="addRoom" data-may="editCampus addRoomOnly">Add a room</button>
         </div>
       </div>
-
-      <div class="grid-2" style="margin-bottom:16px">
-        <div class="card">
-          <div class="card-head">
-            <h2 style="margin:0">3. Bring-Your-Own Cloud &amp; On-Premise Connections</h2>
-            <span class="badge AVAILABLE">AWS • Azure • GCP • On-Prem</span>
-          </div>
-          <div id="ovStorageList" class="stack" style="max-height:240px"></div>
-          <form id="ovAddStorageForm" class="form-grid mt" autocomplete="off">
-            <label>Connection Label <input name="name" placeholder="e.g. Campus AWS S3 QA Vault" required /></label>
-            <label>Provider
-              <select name="provider">
-                <option value="AWS">AWS (S3 / RDS / KMS)</option>
-                <option value="AZURE">Microsoft Azure (Blob / Postgres / Key Vault)</option>
-                <option value="GCP">Google Cloud (GCS / Cloud SQL / KMS)</option>
-                <option value="S3_COMPATIBLE">S3-Compatible (Cloudflare R2 / Backblaze B2)</option>
-                <option value="ON_PREMISE">On-Premise (MinIO / NAS / Self-Hosted DB)</option>
-              </select>
-            </label>
-            <label>Bucket / Container / Share <input name="bucket_or_container" placeholder="e.g. omnispace-qa-bucket" required /></label>
-            <label>Region / Account / Project <input name="region_or_acct" placeholder="e.g. ap-south-1 or gcp-project-id" /></label>
-            <label>Custom Endpoint URL (Optional) <input name="endpoint_url" placeholder="e.g. https://minio.campus.local:9000" /></label>
-            <label>Dedicated DB DSN (Encrypted, Optional) <input name="dedicated_db_dsn" type="password" autocomplete="new-password" placeholder="postgresql://user:pass@host:5432/org_db" /></label>
-            <div class="full" style="border-top:1px solid #1e293b;padding-top:8px;margin-top:2px;font-size:0.78rem;color:#94a3b8">
-              <strong>Live AWS / S3 Verification Credentials</strong> (encrypted under tenant CMEK, never returned by API — use narrowly scoped, short-lived STS credentials on a dedicated QA bucket)
-            </div>
-            <label>AWS Access Key ID <input name="aws_access_key_id" type="password" autocomplete="new-password" placeholder="ASIA... (STS temp key) or AKIA..." /></label>
-            <label>AWS Secret Access Key <input name="aws_secret_access_key" type="password" autocomplete="new-password" placeholder="Stored encrypted with tenant CMEK" /></label>
-            <label class="full">AWS STS Session Token (Recommended — Short-Lived) <input name="aws_session_token" type="password" autocomplete="new-password" placeholder="Optional for static keys; required for short-lived STS credentials" /></label>
-            <button type="submit" class="btn primary full">Save Encrypted Cloud / On-Prem Connection</button>
-          </form>
-          <pre id="ovStorageOutput" class="output-box hidden mt"></pre>
-        </div>
-
-        <div class="card">
-          <div class="card-head">
-            <h2 style="margin:0">4. Personal Data Storage Vault (Per-Member Private)</h2>
-            <span class="badge OCCUPIED">Owner-Scoped CMEK</span>
-          </div>
-          <div class="inline-actions" style="margin-bottom:10px">
-            <input id="ovPersonalOwnerInput" value="member@horizon.edu" placeholder="Member email / ID" style="flex:1" />
-            <button type="button" class="btn" id="btnLoadPersonalVault">Load Personal Vault</button>
-          </div>
-          <div id="ovPersonalVaultList" class="stack" style="max-height:200px"></div>
-          <form id="ovAddPersonalForm" class="form-grid mt">
-            <label>Item Title <input name="title" placeholder="e.g. Personal Lecture Notes" required /></label>
-            <label>Category
-              <select name="category">
-                <option value="notes">Notes</option>
-                <option value="files">Files</option>
-                <option value="bookmarks">Bookmarks</option>
-                <option value="drafts">Drafts</option>
-              </select>
-            </label>
-            <label class="full">Private Content (Encrypted with Org CMEK) <textarea name="content" rows="2" placeholder="Stored strictly in your personal vault..." required></textarea></label>
-            <button type="submit" class="btn secondary full">Save to Personal Vault</button>
-          </form>
-        </div>
-      </div>
-
-      <div class="grid-2" style="margin-bottom:16px">
-        <div class="card">
-          <div class="card-head">
-            <h2 style="margin:0">5. Reading Materials &amp; Course Library</h2>
-            <span class="badge AVAILABLE">Encrypted Org Library</span>
-          </div>
-          <div id="ovMaterialsList" class="stack" style="max-height:220px"></div>
-          <form id="ovAddMaterialForm" class="form-grid mt">
-            <label>Material Title <input name="title" placeholder="e.g. Distributed Systems Handbook" required /></label>
-            <label>Discipline / Dept <input name="discipline" placeholder="e.g. Computer Science" value="General" /></label>
-            <label>Category
-              <select name="category">
-                <option value="reading_material">Reading Material</option>
-                <option value="syllabus">Syllabus</option>
-                <option value="lab_manual">Lab Manual</option>
-                <option value="handbook">Handbook / SOP</option>
-              </select>
-            </label>
-            <label>Storage Target
-              <select name="storage_target">
-                <option value="ORG_CLOUD">Org Cloud Storage</option>
-                <option value="ON_PREMISE">On-Premise NAS</option>
-                <option value="PERSONAL">Personal Vault</option>
-              </select>
-            </label>
-            <label class="full">Resource URL / Path (Optional) <input name="resource_url" placeholder="s3://org-bucket/materials/handbook.pdf or https://..." /></label>
-            <label class="full">Summary / Notes <textarea name="summary" rows="2" placeholder="Key topics covered in this reading material..."></textarea></label>
-            <button type="submit" class="btn primary full">Add Reading Material</button>
-          </form>
-        </div>
-
-        <div class="card">
-          <div class="card-head">
-            <h2 style="margin:0">6. Customizable Tasks, Assignments &amp; Workflows</h2>
-            <span class="badge OCCUPIED">Custom Stages &amp; Fields</span>
-          </div>
-          <div class="inline-actions" style="margin-bottom:10px">
-            <input id="ovWorkflowStagesInput" placeholder="Backlog, In Progress, Review, Completed" style="flex:1" />
-            <button type="button" class="btn" id="btnSaveWorkflowStages">Save Stages</button>
-          </div>
-          <div id="ovTasksList" class="stack" style="max-height:200px"></div>
-          <form id="ovAddTaskForm" class="form-grid mt">
-            <label>Task / Assignment Title <input name="title" placeholder="e.g. Lab 4 Microservices Assignment" required /></label>
-            <label>Work Item Type
-              <select name="item_type">
-                <option value="assignment">Assignment</option>
-                <option value="task">Task</option>
-                <option value="project">Project</option>
-                <option value="checklist">Checklist</option>
-              </select>
-            </label>
-            <label>Assignee / Group <input name="assignee" placeholder="e.g. CS-2026 Batch or Dr. Rao" /></label>
-            <label>Due Date <input name="due_date" placeholder="e.g. 2026-12-20" /></label>
-            <label>Priority
-              <select name="priority">
-                <option value="Medium">Medium</option>
-                <option value="High">High</option>
-                <option value="Critical">Critical</option>
-                <option value="Low">Low</option>
-              </select>
-            </label>
-            <label>Custom Field Note <input name="custom_note" placeholder="Rubric, department tag, or custom attribute" /></label>
-            <button type="submit" class="btn primary full">Create Task / Assignment</button>
-          </form>
-        </div>
-      </div>
-
-      <!-- DEDICATED TENANT-PRIVATE ORG PROFILE, ABOUT US, WHATSAPP & SOCIAL MEDIA LINKS -->
       <div class="card">
-        <div class="card-head">
-          <div>
-            <h2 style="margin:0">7. Organisation Profile, About Summary, WhatsApp &amp; Social Media Links</h2>
-            <p class="muted" style="margin:3px 0 0">Strictly private to your organisation (encrypted with your tenant CMEK — Master Owner &amp; other organisations cannot view it).</p>
-          </div>
-          <span class="badge AVAILABLE">Tenant-Private Only</span>
+        <label class="search">Which room are you looking for? <input id="wayfindingRoomSearch" type="search" placeholder="Code or name" autocomplete="off" /></label>
+        <ul id="wayfindingRoomResults" class="rows"></ul>
+      </div>
+      <div id="wayfindingBuildingStrip" class="bldg-strip"></div>
+      <div id="buildingCard" class="grid-2">
+        <section class="card"><h3 id="wayfindingBldgTitle"></h3><div id="wayfindingMetaBox"></div><div id="wayfindingTransitList"></div></section>
+        <section class="card"><h3>Its rooms</h3><div id="corridorMap"></div></section>
+      </div>
+      <section class="card" data-may="editCampus closeWing buildingMode"><h3>Manage this building</h3>
+        <div id="cascadeOutput" class="result hidden"></div>
+        <div id="manageBuilding" class="stack"></div>
+      </section>
+    </section>
+
+    <!-- REPAIRS -->
+    <section id="tab-assets" class="panel" aria-labelledby="h-repairs">
+      <div class="section-head"><h2 id="h-repairs" tabindex="-1">Repairs</h2>
+        <div class="inline-actions needs-rooms"><button type="button" class="btn primary" data-act="reportFault" data-may="reportFault">Report a fault</button></div>
+      </div>
+      <section class="card">
+        <div class="filters"><span id="repairFilter" class="pills" role="group" aria-label="Show">
+          <button type="button" id="openRepairs" class="pill" data-act="repairList" data-open="true" aria-pressed="true">Open</button>
+          <button type="button" class="pill" data-act="repairList" data-open="false" aria-pressed="false">Done</button></span><span id="repairRoom"></span></div>
+        <ul id="workOrderList" class="rows"></ul>
+      </section>
+      <section class="card"><div class="card-head"><h3>Equipment</h3><button type="button" class="btn small" data-act="addUse" data-may="addUse">Add 25 hours of use</button></div>
+        <ul id="alertList" class="rows"></ul><ul id="assetList" class="rows"></ul></section>
+    </section>
+
+    <!-- ASSISTANT AND ENERGY -->
+    <section id="tab-ai" class="panel" aria-labelledby="h-assistant">
+      <div class="section-head"><h2 id="h-assistant" tabindex="-1">Assistant and energy</h2></div>
+      <div class="grid-2">
+        <section class="card" data-may="chat"><div class="card-head"><h3>Ask a question</h3><span id="geminiStatusBadge" class="badge plain"></span></div>
+          <div id="askChips" class="pills"></div>
+          <div id="chatHistory" class="chat-box" role="log" aria-live="polite"></div>
+          <form id="chatForm" class="chat-input-row"><label class="sr-only" for="chatPrompt">Your question</label>
+            <input id="chatPrompt" name="prompt" required autocomplete="off" placeholder="For example: which rooms are free at 3 pm?" /><button type="submit" class="btn primary">Send</button></form>
+        </section>
+        <div>
+          <section class="card" data-may="energy"><h3>Energy</h3>
+            <div id="voEsgSummary" class="tiles"></div>
+            <p id="energyProtected" class="muted"></p>
+            <h4>Empty rooms that could be turned down</h4>
+            <p id="bmsMode" class="muted"></p>
+            <div id="bmsRooms"></div>
+            <div class="inline-actions" data-may="switchEnergy">
+              <label class="sr-only" for="energyRoom">Free room</label><select id="energyRoom"></select>
+              <button type="button" class="btn" data-act="turnDown">Turn down this room</button>
+              <button type="button" id="btnUnlockBms" class="btn" data-act="unlockEnergy">Allow turning rooms down</button>
+            </div>
+            <div id="bmsOutput" class="result hidden"></div>
+            <details data-may="recordSavings"><summary>Write down saved hours</summary>
+              <form id="savingForm" class="form-grid"><label>Room <select name="space_id" id="savingRoom"></select></label>
+                <label>Hours it was off <input name="idle_hours" type="number" min="0.5" max="24" step="0.5" value="2" required /></label>
+                <div class="full"><button type="submit" class="btn">Write it down</button></div></form></details>
+          </section>
+          <section class="card" data-may="advice"><h3>Make better use of rooms</h3>
+            <div class="inline-actions"><button type="button" class="btn" data-act="unusedRooms">Rooms that are booked but stay empty</button>
+              <button type="button" class="btn" data-act="betterRooms">Classes that need less time or a smaller room</button></div>
+            <div id="analyticsOutput" class="result hidden"></div>
+          </section>
+          <section class="card" data-may="emergency"><h3>Emergency overview</h3>
+            <p class="muted">Where people were seen last. A help for responders, never a replacement for looking.</p>
+            <button type="button" class="btn danger" data-act="emergency">Open the overview</button>
+            <div id="triageOutput" class="result hidden"></div>
+          </section>
         </div>
-        <div class="grid-2 mt">
-          <form id="ovOrgProfileForm" class="form-grid">
-            <label>Display Name <input id="ovProfName" placeholder="e.g. Your Institution Name" required /></label>
-            <label>Tagline <input id="ovProfTagline" placeholder="e.g. Excellence in Engineering &amp; Research" /></label>
-            <label class="full">Short About Us Summary <textarea id="ovProfAbout" rows="3" placeholder="Brief description of your organisation, mission, and campuses..."></textarea></label>
-            <label>WhatsApp Group / Channel Label <input id="ovProfWaLabel" placeholder="e.g. Student Notices Group" /></label>
-            <label>WhatsApp Invite / Link URL <input id="ovProfWaUrl" placeholder="Paste your organisation WhatsApp invite link" /></label>
-            <label>Official Website <input id="ovProfWebsite" placeholder="https://your-org.edu" /></label>
-            <label>LinkedIn <input id="ovProfLinkedin" placeholder="https://linkedin.com/school/..." /></label>
-            <label>Instagram <input id="ovProfInstagram" placeholder="https://instagram.com/..." /></label>
-            <label>YouTube <input id="ovProfYoutube" placeholder="https://youtube.com/@..." /></label>
-            <label>X / Twitter <input id="ovProfTwitter" placeholder="https://x.com/..." /></label>
-            <label>Facebook <input id="ovProfFacebook" placeholder="https://facebook.com/..." /></label>
-            <label class="full">GitHub / Developer Portal <input id="ovProfGithub" placeholder="https://github.com/..." /></label>
-            <button type="submit" class="btn primary full">Save Private Organisation Profile &amp; Links</button>
+      </div>
+      <section class="card" id="voiceConfigCard" data-may="voiceSettings">
+        <div class="card-head"><h3>Voice assistant</h3><span id="voiceTierBadge" class="badge plain"></span></div>
+        <p id="voiceAdapterInfo" class="muted small"></p>
+        <div class="grid-2">
+          <form id="voiceConfigForm" class="form-grid">
+            <label class="check"><input type="checkbox" id="voiceEnabledInput" checked /> Voice is on</label>
+            <label class="check"><input type="checkbox" id="voiceSpeakResponsesInput" checked /> Answers are spoken</label>
+            <label class="check full"><input type="checkbox" id="voiceChimesEnabledInput" checked /> Play a sound when it listens</label>
+            <label>Words that wake it <input type="text" id="voiceWakeWordInput" value="hey omnispace" /></label>
+            <label>Language <input type="text" id="voiceLanguageInput" value="en-US" list="voiceLanguages" /></label>
+            <datalist id="voiceLanguages"><option value="en-US"></option><option value="en-IN"></option><option value="hi-IN"></option><option value="gu-IN"></option></datalist>
+            <label class="full"><span>How fast it speaks: <span id="voiceSpeechRateVal">1.0x</span></span><input type="range" id="voiceSpeechRateInput" min="0.6" max="1.6" step="0.05" value="1.0" /></label>
+            <details class="full"><summary>Which service listens and speaks</summary><div class="form-grid">
+              <label>Listening <select id="voiceSttProviderInput">
+                <option value="BROWSER_WEB_SPEECH">This browser</option><option value="GEMINI_AUDIO">Gemini</option>
+                <option value="VPC_OPENAI_COMPAT">Own cloud service</option><option value="LOCAL_WHISPER">Own server (Whisper)</option><option value="BROWSER_OFFLINE">This browser, without internet</option></select></label>
+              <label>Speaking <select id="voiceTtsProviderInput">
+                <option value="BROWSER_SPEECH_SYNTHESIS">This browser</option><option value="VPC_OPENAI_COMPAT">Own cloud service</option>
+                <option value="LOCAL_PIPER">Own server (Piper)</option><option value="BROWSER_OFFLINE">This browser, without internet</option><option value="DISABLED">Never speaks</option></select></label>
+              <label>Address of your listening service <input type="text" id="voiceSttEndpointInput" /></label>
+              <label>Address of your speaking service <input type="text" id="voiceTtsEndpointInput" /></label>
+              <label>Listening model <input type="text" id="voiceSttModelInput" placeholder="whisper-1" /></label>
+              <label>Voice <input type="text" id="voiceTtsVoiceInput" placeholder="alloy" /></label>
+              <label class="full">Password of the service <input type="password" id="voiceBearerTokenInput" placeholder="Leave empty to keep it" autocomplete="off" /></label></div></details>
+            <div class="inline-actions full"><button type="submit" class="btn primary">Save</button><span id="voiceConfigMsg" class="small" role="status"></span></div>
           </form>
           <div>
-            <h3 style="margin-top:0">Live Organisation Card (Visible Only Inside This Org)</h3>
-            <div id="ovProfilePreview" class="inspector">Save your organisation profile to preview it here.</div>
+            <h4>Try it by typing</h4>
+            <form id="voiceSimForm" class="chat-input-row"><label class="sr-only" for="voiceSimInput">What you would say</label>
+              <input type="text" id="voiceSimInput" placeholder="Hey OmniSpace, campus status" /><button type="submit" class="btn">Run</button></form>
+            <div class="pills">
+              <button type="button" class="pill voice-quick-chip" data-voice-cmd="Hey OmniSpace, campus status">Campus status</button>
+              <button type="button" id="voiceDirChip" class="pill voice-quick-chip" data-voice-cmd="Hey OmniSpace, directions to room">Directions</button>
+              <button type="button" class="pill voice-quick-chip" data-voice-cmd="Hey OmniSpace, open 3D twin">Open the 3D campus</button>
+              <button type="button" class="pill voice-quick-chip" data-voice-cmd="Hey OmniSpace, run ghost room scan">Find empty rooms</button>
+            </div>
+            <div id="voiceSimOutput" class="result hidden"></div>
+            <h4>Last commands</h4><div id="voiceAuditList" class="voice-audit-list"></div>
           </div>
+        </div>
+      </section>
+    </section>
+
+    <!-- VISITORS AND SHIFTS -->
+    <section id="tab-vertical-ops" class="panel" aria-labelledby="h-visitors">
+      <div class="section-head"><h2 id="h-visitors" tabindex="-1">Visitors and shifts</h2></div>
+      <div class="grid-2">
+        <section class="card"><div class="card-head"><h3>Visitors</h3><button type="button" class="btn small" data-act="editGates" data-may="gate">Gates and parking</button></div>
+          <div id="voGateTelemetry" class="tiles"></div>
+          <form id="passCodeForm" class="chat-input-row" data-may="gate"><label class="sr-only" for="passCode">Code of a pass</label>
+            <input id="passCode" name="code" required autocomplete="off" placeholder="Scan or type the code of a pass" /><button type="submit" class="btn">Check in or out</button></form>
+          <ul id="voGatepassList" class="rows"></ul>
+          <details id="oldPasses" class="hidden"><summary>Finished passes</summary><ul id="oldPassList" class="rows"></ul></details>
+        </section>
+        <div>
+          <section class="card" data-may="askPass"><h3>New visitor pass</h3>
+            <form id="voGatepassForm" class="form-grid">
+              <label>Who comes? <input name="visitor_label" required maxlength="80" /></label>
+              <label>Kind <select name="pass_type"><option value="visitor">Visitor</option><option value="contractor">Contractor</option><option value="delivery">Delivery</option><option value="vip_guest">Guest of honour</option></select></label>
+              <label>Whom do they visit? <input name="host_label" maxlength="80" placeholder="You" /></label>
+              <label>Room <select name="destination_space_id" id="passRoom"></select></label>
+              <label>Gate <select name="gate_id" id="passGate" required></select></label>
+              <label>Parking <select name="parking_bay_id" id="passParking"></select></label>
+              <label>Good for <select name="valid_minutes"><option value="60">1 hour</option><option value="120" selected>2 hours</option><option value="240">4 hours</option><option value="480">8 hours</option><option value="1440">1 day</option><option value="10080">7 days</option></select></label>
+              <div class="full"><button type="submit" class="btn primary">Ask for the pass</button></div>
+            </form>
+          </section>
+          <section class="card" data-may="guestCode"><h3>Guest codes for rooms</h3><ul id="guestCodes" class="rows"></ul></section>
+        </div>
+      </div>
+      <section class="card" data-may="shifts"><div class="card-head"><h3>Who is on duty</h3><button type="button" class="btn small" data-act="checkLate" data-may="gate">Look for late repairs now</button></div>
+        <div id="voRosterBox"></div>
+        <details data-may="editShifts"><summary>Add a shift</summary>
+          <form id="shiftForm" class="form-grid">
+            <label>Name <input name="person_name" required maxlength="80" /></label><label>Job <input name="role_title" required maxlength="80" /></label>
+            <label>Department <input name="department" value="Operations" maxlength="80" /></label>
+            <label>Late repairs <select name="tier"><option value="">Not told</option><option value="1">First to be told</option><option value="2">Told after 30 minutes</option></select></label>
+            <label>From, hour <input name="start_hour" type="number" min="0" max="23" value="8" required /></label><label>To, hour <input name="end_hour" type="number" min="0" max="24" value="16" required /></label>
+            <div class="full"><button type="submit" class="btn">Add the shift</button></div></form></details>
+      </section>
+      <section class="card"><h3>How long a repair may take</h3>
+        <form id="rulesForm" class="form-grid three"><div id="ruleList" class="contents"></div>
+          <label data-may="editShifts">Another kind of repair <input name="new_name" maxlength="60" /></label><label data-may="editShifts">Its time, minutes <input name="new_minutes" type="number" min="1" max="129600" /></label>
+          <div class="full" data-may="editShifts"><button type="submit" class="btn">Save the times</button></div></form>
+      </section>
+    </section>
+
+    <!-- 3D CAMPUS -->
+    <section id="tab-spatial-stage5" class="panel" aria-labelledby="h-3d">
+      <div class="section-head"><h2 id="h-3d" tabindex="-1">3D campus</h2>
+        <div class="inline-actions" data-may="editCampus"><button type="button" class="btn" data-act="addBuilding">Add a building</button><button type="button" class="btn" data-act="addRoom">Add a room or store</button></div></div>
+      <section class="card">
+        <div class="filters">
+          <span class="pills" role="group" aria-label="Look from">
+            <button type="button" class="pill s5-view-btn active" data-act="view3d" data-view-preset="ISO">At an angle</button><button type="button" class="pill s5-view-btn" data-act="view3d" data-view-preset="TOP">Above</button>
+            <button type="button" class="pill s5-view-btn" data-act="view3d" data-view-preset="FRONT">Front</button><button type="button" class="pill s5-view-btn" data-act="view3d" data-view-preset="SIDE">Side</button>
+            <button type="button" class="pill s5-view-btn" data-act="view3d" data-view-preset="BOTTOM">Below</button></span>
+          <span class="date-steps">
+            <button type="button" class="btn" data-act="move3d" data-move="left" aria-label="Turn left">⟲</button><button type="button" class="btn" data-act="move3d" data-move="right" aria-label="Turn right">⟳</button>
+            <button type="button" class="btn" data-act="move3d" data-move="up" aria-label="Look more from above">↑</button><button type="button" class="btn" data-act="move3d" data-move="down" aria-label="Look more from below">↓</button>
+            <button type="button" class="btn" data-act="move3d" data-move="closer" aria-label="Closer">+</button><button type="button" class="btn" data-act="move3d" data-move="further" aria-label="Further away">−</button>
+            <button type="button" class="btn" data-act="reset3d">Reset</button></span>
+        </div>
+        <div id="s5FloorPillBar" class="pills" role="group" aria-label="Floor"></div>
+        <canvas id="spatial3dCanvas" class="model" tabindex="0" role="img" aria-label="3D model of the campus. Arrow keys turn it, plus and minus come closer."></canvas>
+        <p id="s5ViewModeBanner" class="muted small"></p>
+        <div id="s5SelectedInspector" class="result hidden"></div>
+        <div class="checks">
+          <label class="check"><input type="checkbox" id="s5CutawayToggle" checked /> Open the walls</label><label class="check"><input type="checkbox" id="s5ExplodeFloorsToggle" /> Pull the floors apart</label>
+          <label class="check"><input type="checkbox" id="s5ShowWashroomsToggle" checked /> Washrooms, lifts and stairs</label><label class="check"><input type="checkbox" id="s5ShowUtilitiesToggle" checked /> Stores and technical rooms</label></div>
+        <div id="s5LegendStrip" class="legend"></div>
+      </section>
+      <div class="grid-2" data-may="editCampus">
+        <section class="card"><h3>Describe a building in words</h3>
+          <form id="planWordsForm" class="form-grid"><label class="full">What should be there? <textarea name="prompt" rows="4" required placeholder="For example: a 3-floor science block with 6 labs and a garden with an open-air theatre for 200 people"></textarea></label>
+            <div class="full"><button type="submit" class="btn">Look at the plan first</button></div></form>
+          <div id="s5PromptOutput" class="result hidden"></div>
+        </section>
+        <section class="card"><h3>Upload a plan</h3>
+          <form id="planDrawingForm" class="form-grid"><label class="full">Drawing of a campus or floor (picture, PDF, SVG or JSON) <input id="s5BlueprintFile" type="file" accept=".png,.jpg,.jpeg,.svg,.pdf,.json,.txt" /></label>
+            <label class="full">What the drawing shows <textarea name="notes" rows="2" placeholder="For example: Block B, 3 floors, rooms B101 to B312"></textarea></label>
+            <div class="full"><button type="submit" class="btn">Look at the plan first</button></div></form>
+          <div id="s5BlueprintOutput" class="result hidden"></div>
+        </section>
+      </div>
+      <div class="grid-3" data-may="campusLists">
+        <section class="card"><h3>Departments</h3><ul id="s5DisciplinesList" class="rows"></ul>
+          <form id="s5AddDisciplineForm" class="form-grid" data-may="editCampus"><label>Name <input name="name" required maxlength="120" /></label><label>Short name <input name="code" required maxlength="20" /></label><div class="full"><button type="submit" class="btn">Add</button></div></form></section>
+        <section class="card"><h3>Centres of excellence</h3><ul id="s5CoesList" class="rows"></ul>
+          <form id="s5AddCoeForm" class="form-grid" data-may="editCampus"><label>Name <input name="name" required maxlength="120" /></label><label>Subjects, separated by commas <input name="focus_areas" /></label><div class="full"><button type="submit" class="btn">Add</button></div></form></section>
+        <section class="card"><h3>Outdoor and shared areas</h3><ul id="s5AreasList" class="rows"></ul>
+          <form id="s5AddAreaForm" class="form-grid" data-may="editCampus"><label>Name <input name="name" required maxlength="120" /></label>
+            <label>Kind <select name="area_type"><option value="garden">Garden</option><option value="canteen">Canteen</option><option value="cafeteria">Cafeteria</option><option value="open_air_theatre">Open-air theatre</option><option value="sports_complex">Sports grounds</option><option value="auditorium">Auditorium</option><option value="library">Library</option><option value="plaza">Square</option><option value="hostel">Hostel</option></select></label>
+            <label>Room for how many <input name="capacity" type="number" min="1" max="100000" value="200" required /></label><label>Open <input name="operating_hours" value="06:00 - 21:00" /></label><div class="full"><button type="submit" class="btn">Add</button></div></form></section>
+      </div>
+    </section>
+
+    <!-- OUR INSTITUTION -->
+    <section id="tab-org-vault" class="panel" aria-labelledby="h-institution">
+      <div class="section-head"><h2 id="h-institution" tabindex="-1">Our institution</h2></div>
+      <div class="grid-2">
+        <div>
+          <section class="card"><div id="ovProfilePreview"></div>
+            <details data-may="editProfile"><summary>Change this</summary>
+              <form id="ovOrgProfileForm" class="form-grid">
+                <label>Name <input name="display_name" required maxlength="120" /></label><label>Motto <input name="tagline" maxlength="160" /></label>
+                <label class="full">About us <textarea name="about_summary" rows="3"></textarea></label>
+                <label>Website <input name="website_url" type="url" placeholder="https://" /></label><label>LinkedIn <input name="linkedin" type="url" /></label>
+                <label>Name of the WhatsApp group <input name="wa_label" /></label><label>Its link <input name="wa_url" type="url" /></label>
+                <label>Instagram <input name="instagram" type="url" /></label><label>YouTube <input name="youtube" type="url" /></label>
+                <label>X <input name="twitter_x" type="url" /></label><label>Facebook <input name="facebook" type="url" /></label><label>GitHub <input name="github" type="url" /></label>
+                <div class="full"><button type="submit" class="btn primary">Save</button></div></form></details>
+          </section>
+          <section class="card"><h3>Reading materials</h3><ul id="ovMaterialsList" class="rows"></ul>
+            <details data-may="addMaterial"><summary>Add something to read</summary>
+              <form id="ovAddMaterialForm" class="form-grid">
+                <label>Title <input name="title" required maxlength="160" /></label><label>Subject <input name="discipline" value="General" /></label>
+                <label>Kind <select name="category"><option value="reading_material">Reading</option><option value="syllabus">Syllabus</option><option value="lab_manual">Lab manual</option><option value="handbook">Handbook</option></select></label>
+                <label>Where it is kept <select name="storage_target"><option value="ORG_CLOUD">Our cloud storage</option><option value="ON_PREMISE">Our own server</option><option value="PERSONAL">With me</option></select></label>
+                <label class="full">Link or path <input name="resource_url" placeholder="https://" /></label><label class="full">What it is about <textarea name="summary" rows="2"></textarea></label>
+                <div class="full"><button type="submit" class="btn primary">Add</button></div></form></details>
+          </section>
+          <section class="card"><h3>Who works here</h3>
+            <label id="roleVisibilityWrap" class="check"><input type="checkbox" id="myRoleVisibilityToggle" /> Others may see my role</label>
+            <ul id="orgDirectory" class="rows"></ul></section>
+        </div>
+        <div>
+          <section class="card"><h3>Tasks and assignments</h3><ul id="ovTasksList" class="rows"></ul>
+            <details data-may="addMaterial"><summary>Add a task</summary>
+              <form id="ovAddTaskForm" class="form-grid">
+                <label>Title <input name="title" required maxlength="160" /></label>
+                <label>Kind <select name="item_type"><option value="task">Task</option><option value="assignment">Assignment</option><option value="project">Project</option><option value="checklist">Checklist</option></select></label>
+                <label>For whom <input name="assignee" placeholder="A person or a group" /></label><label>Due <input name="due_date" type="date" /></label>
+                <label>Priority <select name="priority"><option value="Low">Low</option><option value="Medium" selected>Normal</option><option value="High">High</option><option value="Critical">Critical</option></select></label><label>Note <input name="note" /></label>
+                <div class="full"><button type="submit" class="btn primary">Add</button></div></form></details>
+            <details data-may="editStages"><summary>Stages a task goes through</summary>
+              <form id="stagesForm" class="form-grid"><label class="full">In order, separated by commas <input id="ovWorkflowStagesInput" name="stages" required /></label><div class="full"><button type="submit" class="btn">Save</button></div></form></details>
+          </section>
+          <section class="card" data-may="myFiles"><h3>My private notes</h3><p class="muted">Only you can read them, not even your admin.</p><ul id="ovPersonalVaultList" class="rows"></ul>
+            <details><summary>Add a note</summary>
+              <form id="ovAddPersonalForm" class="form-grid"><label>Title <input name="title" required maxlength="160" /></label>
+                <label>Kind <select name="category"><option value="notes">Note</option><option value="files">File</option><option value="bookmarks">Bookmark</option><option value="drafts">Draft</option></select></label>
+                <label class="full">Text <textarea name="content" rows="3" required></textarea></label><div class="full"><button type="submit" class="btn primary">Save</button></div></form></details>
+          </section>
         </div>
       </div>
     </section>
 
-    <!-- STAGE 5 (5.1 - 5.4) + MULTI-DISCIPLINE, CoE, BUILDINGS & OUTDOOR AREAS -->
-    <section id="tab-spatial-stage5" class="panel">
-      <div class="card" style="margin-bottom:16px">
-        <div class="card-head" style="margin-bottom:6px">
-          <div>
-            <h2 style="margin:0">Stage 5: Interactive 3D Campus Twin, Multi-Discipline &amp; CoE Hierarchy, Blueprint AI &amp; Spatial-7B</h2>
-            <p class="muted" style="margin:4px 0 0">House multiple disciplines, Centers of Excellence (CoE), multiple buildings, and campus areas (gardens, canteen, cafeteria, open-air theatre, sports complex) — add manually, generate from text (5.2), extract from 2D blueprints (5.3), or log opt-in zero-PII pairs for your own <strong>OmniSpace-Spatial-7B</strong> GPU model (5.4).</p>
-          </div>
-          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-            <span id="s5Tier3Badge" class="badge OCCUPIED">Tier 3: 0 Pairs</span>
-            <button type="button" class="btn" id="btnS5Refresh">Refresh 3D Campus</button>
-          </div>
-        </div>
-      </div>
+    <!-- PEOPLE AND PERMISSIONS, AND FOR THE PLATFORM'S TEAM THE INSTITUTIONS -->
+    <section id="tab-governance" class="panel" aria-labelledby="h-people">
+      <div class="section-head"><h2 id="h-people" tabindex="-1">People and permissions</h2></div>
 
-      <!-- STAGE 5.1: INTERACTIVE 3D CAMPUS DIGITAL TWIN -->
-      <div class="card" style="margin-bottom:16px">
-        <div class="card-head" style="flex-wrap:wrap;gap:10px">
+      <div data-may="people">
+        <div class="grid-2">
+          <section class="card"><h3>People</h3><ul id="govOrgMembersList" class="rows"></ul></section>
           <div>
-            <h2 style="margin:0">Stage 5.1 — Realistic 3D Architectural Digital Twin (Top, Bottom, Iso &amp; Elevation Views)</h2>
-            <p class="muted" style="margin:2px 0 0">Switch cleanly between <strong>Top View</strong> (architectural plan), <strong>Bottom View</strong> (structural footings &amp; MEP/plumbing risers), <strong>Iso 3D</strong>, and <strong>Front / Side Elevations</strong>. Drag to orbit 360°, Shift+Drag (or Right-Drag) to pan, scroll to zoom.</p>
+            <section class="card"><h3>Invite somebody</h3>
+              <form id="govAddOrgMemberForm" class="form-grid"><label>Name <input name="display_name" required maxlength="80" /></label><label>Their Google email <input name="email" type="email" required /></label>
+                <label>Role <select name="member_role" id="inviteRole"></select></label><label>Department <input name="department" maxlength="80" /></label>
+                <div class="full"><button type="submit" class="btn primary">Invite</button></div></form></section>
+            <section class="card" id="platformAccessCard"><div class="card-head"><h3>Access for the platform team</h3><span id="platformAccessBadge" class="badge AVAILABLE">Closed</span></div>
+              <p class="muted">You decide whether the people who run OmniSpace can open your data.</p>
+              <ul id="platformAccessWaiting" class="rows"></ul><div id="platformAccessNow"></div>
+              <details><summary>Allow access</summary><form id="allowAccessForm" class="form-grid">
+                <label>Who <select name="who"><option value="OWNER">The platform owner</option><option value="TEAM">The platform owner and their admins</option></select></label>
+                <label>For how long <select name="hours" data-hours></select></label>
+                <label class="check full"><input type="checkbox" name="can_change" /> They can also change rooms, plans, timetables and repairs</label>
+                <div class="full"><button type="submit" class="btn">Allow access</button></div></form>
+                <p class="muted">People, roles, keys, door tablets, messages and private notes stay yours alone.</p></details>
+              <details><summary>Every use of this access</summary><ul id="platformAccessLog" class="rows plain"></ul></details></section>
+            <section class="card"><h3>What was changed</h3><ul id="govOrgActivityList" class="rows plain scroll"></ul></section>
           </div>
         </div>
-        <div class="s5-control-deck">
-          <div class="s5-ctrl-group">
-            <span class="s5-ctrl-label">Camera Views</span>
-            <div class="s5-btn-strip">
-              <button type="button" class="btn s5-view-btn" id="btnS5ViewTop" data-view-preset="TOP" title="Top-Down Architectural Floorplan View">Top View</button>
-              <button type="button" class="btn s5-view-btn" id="btnS5ViewBottom" data-view-preset="BOTTOM" title="Bottom Underside Structural &amp; MEP Riser View">Bottom View</button>
-              <button type="button" class="btn s5-view-btn active" id="btnS5ViewIso" data-view-preset="ISO" title="3D Isometric Architectural View">Iso 3D</button>
-              <button type="button" class="btn s5-view-btn" id="btnS5ViewFront" data-view-preset="FRONT" title="Eye-Level Front Elevation">Front</button>
-              <button type="button" class="btn s5-view-btn" id="btnS5ViewSide" data-view-preset="SIDE" title="Eye-Level Side Elevation">Side</button>
+        <details class="card" id="extraRoles"><summary><strong>Extra roles</strong> <span class="muted">for example a class representative or an exam coordinator</span></summary>
+          <div class="grid-2">
+            <div>
+              <h3>Your extra roles</h3><ul id="crRoleList" class="rows"></ul>
+              <label class="check"><input type="checkbox" id="crMultiRoleToggle" /> One person can have several extra roles</label>
+              <div id="crPreviewBox"></div>
+              <form id="crRoleForm" class="form-grid mt"><h3 id="crEditorHeading" class="full">Make a new role</h3>
+                <label>Name <input id="crRoleName" required maxlength="80" /></label><label>Builds on <select id="crParentRoleSelect"></select></label>
+                <label>For which part <input id="crRoleScope" placeholder="Whole institution" /></label><label>What it is for <input id="crRoleDesc" /></label>
+                <div class="inline-actions full"><button type="button" class="btn small" data-act="permissionAll" data-effect="INHERIT">Clear all</button><button type="button" class="btn small" data-act="permissionAll" data-effect="DENY">Forbid all</button>
+                  <button type="button" class="btn small" data-act="roleExample">Example: class representative</button><button type="button" class="btn small" data-act="roleNew">Start again</button></div>
+                <div id="crPermissionCategories" class="full scroll tall"></div>
+                <div class="full"><button type="submit" id="btnCrSaveRole" class="btn primary">Make the role</button></div></form>
+            </div>
+            <div>
+              <h3>What one person may do</h3>
+              <form id="assignForm" class="form-grid"><label class="full">Person <select id="crAssignMemberSelect"></select></label>
+                <fieldset class="full"><legend>Extra roles</legend><div id="crAssignRoleCheckboxes" class="checks"></div></fieldset>
+                <label>Set for this person alone <select id="crIndivPermKey" name="own_key"></select></label>
+                <label>To <select name="own_effect"><option value="ALLOW">Allow</option><option value="DENY">Forbid</option><option value="">Not set</option></select></label>
+                <div class="full"><button type="submit" class="btn primary">Save for this person</button></div></form>
+              <div id="crMemberEffectiveBox"></div>
+              <div id="crEvalFilterBar" class="pills" role="group" aria-label="Show"><button type="button" class="pill" data-act="evalFilter" data-filter="ALL">All</button><button type="button" class="pill" data-act="evalFilter" data-filter="ALLOW">Allowed</button>
+                <button type="button" class="pill" data-act="evalFilter" data-filter="INHERITED">From another role</button><button type="button" class="pill" data-act="evalFilter" data-filter="DENY">Not allowed</button><button type="button" class="pill" data-act="evalFilter" data-filter="CONFLICT">Rules that disagree</button></div>
+              <div class="table-wrap scroll"><table class="table"><thead><tr><th>Permission</th><th>May</th><th>Why</th></tr></thead><tbody id="crEvalTableBody"></tbody></table></div>
+              <details><summary>Forbidden for the whole institution</summary><form id="restrictionForm"><p class="muted">Stronger than every role.</p><div id="crOrgRestrictionsGrid" class="checks scroll"></div><button type="submit" class="btn danger">Save</button></form></details>
+              <details><summary>Changes to roles</summary><ul id="crHistoryList" class="rows plain scroll"></ul></details>
             </div>
           </div>
-          <div class="s5-ctrl-group">
-            <span class="s5-ctrl-label">Orbit, Tilt &amp; Zoom</span>
-            <div class="s5-btn-strip">
-              <button type="button" class="btn" id="btnS5RotateLeft" title="Rotate Left (Yaw)">⟲ Left</button>
-              <button type="button" class="btn" id="btnS5RotateRight" title="Rotate Right (Yaw)">⟳ Right</button>
-              <button type="button" class="btn" id="btnS5TiltTop" title="Tilt Toward Top View">▲ Top</button>
-              <button type="button" class="btn" id="btnS5TiltBottom" title="Tilt Toward Bottom View">▼ Bottom</button>
-              <button type="button" class="btn" id="btnS5ZoomIn" title="Zoom In">+</button>
-              <button type="button" class="btn" id="btnS5ZoomOut" title="Zoom Out">−</button>
-              <button type="button" class="btn" id="btnS5ResetView" title="Reset 3D Camera">Reset</button>
-            </div>
-          </div>
-          <div class="s5-ctrl-group">
-            <span class="s5-ctrl-label">Floor Level</span>
-            <div class="s5-btn-strip">
-              <div id="s5FloorPillBar" class="s5-floor-pills"></div>
-              <select id="s5FloorFilter" style="padding:4px 8px;font-size:0.76rem">
-                <option value="ALL">All Floors (Stacked)</option>
-              </select>
-            </div>
-          </div>
-          <div class="s5-ctrl-group">
-            <span class="s5-ctrl-label">Architectural Layers</span>
-            <div class="s5-toggle-strip">
-              <label><input type="checkbox" id="s5CutawayToggle" checked /><span>Cutaway</span></label>
-              <label><input type="checkbox" id="s5ExplodeFloorsToggle" /><span>Explode Floors</span></label>
-              <label><input type="checkbox" id="s5ShowWashroomsToggle" checked /><span>Washrooms &amp; Cores</span></label>
-              <label><input type="checkbox" id="s5ShowUtilitiesToggle" checked /><span>Storages &amp; MEP</span></label>
-            </div>
-          </div>
-        </div>
-        <div class="s5-canvas-wrap">
-          <canvas id="spatial3dCanvas" width="1120" height="560" style="width:100%;height:560px;display:block;cursor:grab;touch-action:none"></canvas>
-        </div>
-        <div id="s5ViewModeBanner" class="s5-view-hint"><strong>Iso 3D View:</strong> Viewing full campus masterplan in 3D isometric perspective. Click <strong>Top View</strong> for a clean single-floor architectural plan or <strong>Bottom View</strong> for translucent foundation footings &amp; vertical MEP/plumbing risers.</div>
-        <div id="s5SelectedInspector" class="inspector mt" style="font-size:0.82rem">Click any room, storage vault, MEP utility shaft, washroom (WC-M / WC-F / WC-ADA), elevator/stair core, or outdoor area in the 3D model to inspect its exact architecture &amp; live status.</div>
-        <div id="s5LegendStrip" class="inline-actions mt" style="flex-wrap:wrap;gap:14px"></div>
-
-        <details style="margin-top:14px;border:1px solid #1e293b;border-radius:10px;padding:10px 14px;background:#0a1222">
-          <summary style="cursor:pointer;font-weight:600;color:#7dd3fc">+ Exact Architectural Unit Builder — Add Any Custom Room, Storage, or Utility to Any Floor</summary>
-          <p class="muted" style="margin:6px 0 10px;font-size:0.78rem">Match your organization's exact floor plan by placing individual rooms, cold/dry/archive storages, or MEP utilities (Electrical, HVAC AHU, UPS, Fire Pump, Server/IDF) on any building, floor, and wing.</p>
-          <form id="s5AddUnitForm" class="form-grid">
-            <label>Building
-              <select id="s5UnitBuildingSelect" name="building_id" required></select>
-            </label>
-            <label>Floor Number
-              <input name="floor_number" type="number" min="1" max="30" value="1" required />
-            </label>
-            <label>Unit Category
-              <select name="unit_category">
-                <option value="ROOM">Room / Hall / Ward / Flat</option>
-                <option value="STORAGE">Storage / Vault / Cold Store / Closet</option>
-                <option value="UTILITY">Utility / MEP (Electrical, HVAC, UPS, Pump)</option>
-              </select>
-            </label>
-            <label>Architectural Subtype
-              <select name="space_type">
-                <optgroup label="Rooms">
-                  <option value="classroom">Classroom / Seminar Room</option>
-                  <option value="lecture_hall">Lecture Hall / Auditorium</option>
-                  <option value="computer_lab">Computer / Robotics Lab</option>
-                  <option value="wet_lab">Wet Lab (BMS Locked)</option>
-                  <option value="boardroom">Conference / Boardroom</option>
-                  <option value="icu">Hospital ICU Bay (BMS Locked)</option>
-                  <option value="operating_theatre">Operating Theatre (BMS Locked)</option>
-                  <option value="flat_unit">Residential Flat / Suite</option>
-                </optgroup>
-                <optgroup label="Storages">
-                  <option value="storage_room">General Supply Storage</option>
-                  <option value="cold_storage">Cold Storage / Walk-In Cooler (BMS Locked)</option>
-                  <option value="archive_vault">Archive / Record Vault</option>
-                  <option value="equipment_store">Equipment / Lab Store</option>
-                  <option value="pharmacy_store">Medical / Pharmacy Store</option>
-                  <option value="janitor_closet">Janitor / Housekeeping Closet</option>
-                </optgroup>
-                <optgroup label="Utilities &amp; MEP">
-                  <option value="electrical_room">Electrical LT/HT Panel Room (BMS Locked)</option>
-                  <option value="hvac_ahu">HVAC AHU / Chiller Plant</option>
-                  <option value="ups_battery">UPS &amp; Battery Backup Room (BMS Locked)</option>
-                  <option value="fire_pump_room">Fire Pump &amp; Sprinkler Room (BMS Locked)</option>
-                  <option value="water_utility">Water Tank / RO Utility Room</option>
-                  <option value="telecom_idf">Telecom / BMS Server IDF Closet</option>
-                </optgroup>
-              </select>
-            </label>
-            <label>Code <input name="code" placeholder="e.g. COLD-101, AHU-2, LAB-304" required /></label>
-            <label>Display Name <input name="name" placeholder="e.g. Vaccine Cold Storage 101" required /></label>
-            <label>Wing
-              <select name="wing">
-                <option value="NORTH">North Wing</option>
-                <option value="SOUTH">South Wing</option>
-              </select>
-            </label>
-            <label>Capacity <input name="capacity" type="number" min="0" value="10" /></label>
-            <label>Width (m, optional) <input name="width_m" type="number" step="0.2" min="1.8" max="12" placeholder="Auto" /></label>
-            <label>Depth (m, optional) <input name="depth_m" type="number" step="0.2" min="1.8" max="8" placeholder="Auto" /></label>
-            <label class="dir-toggle full">
-              <input type="checkbox" name="bms_exclusion_zone" />
-              <span>Lock BMS Automation (Critical Safety / Cold-Chain / Electrical Exclusion)</span>
-            </label>
-            <button type="submit" class="btn primary full">Place Unit in 3D Architectural Twin</button>
-          </form>
-          <pre id="s5AddUnitOutput" class="output-box hidden mt"></pre>
         </details>
       </div>
 
-      <!-- STAGE 5.2 & 5.3: TEXT-TO-CAMPUS & 2D BLUEPRINT -> 3D IMPORTER -->
-      <div class="grid-2" style="margin-bottom:16px">
-        <div class="card">
-          <div class="card-head">
-            <h2 style="margin:0">Stage 5.2 — Text-to-Campus &amp; Building AI</h2>
-            <span class="badge AVAILABLE">Natural Language -&gt; JSON</span>
-          </div>
-          <p class="muted">Describe disciplines, CoEs, multi-story buildings, and outdoor facilities (gardens, canteen, cafeteria, open-air theatre, sports complex) to generate a structured 3D layout.</p>
-          <textarea id="s5PromptInput" rows="4" class="code-area">Build a 3-floor Innovation &amp; Robotics CoE block with 6 labs, an Engineering discipline wing, a Central Botanical Garden, Student Cafeteria, Open-Air Theatre (450 seats), and Indoor Sports Complex.</textarea>
-          <div class="inline-actions mt">
-            <button type="button" class="btn" id="btnS5GenerateDraft">Generate Draft JSON</button>
-            <button type="button" class="btn primary" id="btnS5GeneratePublish">Generate &amp; Publish to 3D Twin</button>
-          </div>
-          <pre id="s5PromptOutput" class="output-box hidden mt"></pre>
-        </div>
+      <section class="card" data-may="adminPrivacy"><h3>My contact details</h3>
+        <p class="muted">The platform owner sees your email and phone only if you share them. Your home address is never shown.</p>
+        <form id="adminPrivacyForm" class="form-grid"><label>Email <input name="email" type="email" /></label><label>Phone <input name="phone" type="tel" /></label><label class="full">Home address <input name="residential_address" /></label>
+          <label class="check full"><input type="checkbox" name="share_email" /> The platform owner may see my email</label><label class="check full"><input type="checkbox" name="share_phone" /> The platform owner may see my phone number</label>
+          <div class="full"><button type="submit" class="btn primary">Save</button></div></form></section>
 
-        <div class="card">
-          <div class="card-head">
-            <h2 style="margin:0">Stage 5.3 — 2D Blueprint Upload -&gt; 3D &amp; Campus Importer</h2>
-            <span class="badge OCCUPIED">Blueprint -&gt; Hierarchy</span>
-          </div>
-          <p class="muted">Upload a 2D campus master plan or floor blueprint (PNG, JPG, SVG, PDF, or JSON) with optional legend notes to auto-extract buildings, rooms, CoEs, gardens, canteen, OAT, and sports zones.</p>
-          <div class="form-grid">
-            <label class="full">Upload Blueprint File
-              <input id="s5BlueprintFile" type="file" accept=".png,.jpg,.jpeg,.svg,.pdf,.json,.txt" />
-            </label>
-            <label class="full">Blueprint Legend / Annotations (Optional)
-              <textarea id="s5BlueprintNotes" rows="3" placeholder="e.g. Block B (3 floors), AI CoE Lab, Botanical Garden, Main Canteen, Open-Air Theatre, Cricket &amp; Basketball Sports Complex"></textarea>
-            </label>
-          </div>
-          <div class="inline-actions mt">
-            <button type="button" class="btn" id="btnS5ExtractDraft">Extract Blueprint Preview</button>
-            <button type="button" class="btn primary" id="btnS5ExtractPublish">Extract &amp; Publish to 3D Twin</button>
-          </div>
-          <pre id="s5BlueprintOutput" class="output-box hidden mt"></pre>
+      <div data-may="platform">
+        <div class="grid-2">
+          <section class="card"><h3>Institutions</h3><p class="muted">The data of each one is closed to you until its admin allows access.</p><ul id="govOrgRegistryList" class="rows"></ul></section>
+          <section class="card"><h3>Create an institution</h3>
+            <form id="ovProvisionOrgForm" class="form-grid"><label class="full">Its name <input name="name" required maxlength="80" /></label><label class="full">Google email of its first admin <input name="admin_email" type="email" required /></label>
+              <label>Name of the campus <input name="campus_name" maxlength="80" /></label>
+              <label>Where it runs <select name="deployment_tier"><option value="SAAS">Our cloud</option><option value="BYOC">Their own cloud</option><option value="ON_PREM">Their own server</option></select></label>
+              <label>Preferred provider <select name="preferred_cloud"><option value="AWS">Amazon</option><option value="AZURE">Microsoft</option><option value="GCP">Google</option><option value="ON_PREMISE">Own server</option></select></label>
+              <div class="full"><button type="submit" class="btn primary">Create institution</button></div></form></section>
+          <section class="card"><h3>Platform admins</h3><p class="muted">They help you run the platform. Only the platform owner chooses them.</p><ul id="personalMasterAdminList" class="rows"></ul>
+            <details data-may="platformOwner"><summary>Choose a platform admin</summary><form id="personalAddMasterAdminForm" class="form-grid"><label>Name <input name="display_name" required maxlength="80" /></label><label>Email <input name="email" type="email" /></label><label class="full">Job <input name="title" maxlength="120" /></label>
+              <div class="full"><button type="submit" class="btn primary">Choose</button></div></form></details>
+            <div data-may="platformOwner"><h4>Team list</h4><ul id="govProviderTeamList" class="rows"></ul>
+              <details><summary>Add somebody to the team list</summary><form id="govAddProviderForm" class="form-grid"><label>Name <input name="display_name" required maxlength="80" /></label><label>Job <input name="title" required maxlength="120" /></label><div class="full"><button type="submit" class="btn">Add</button></div></form></details></div></section>
+          <section class="card"><h3>Administrators of institutions</h3><p class="muted">They look after the technical side of one institution.</p><ul id="personalLowerAdminList" class="rows"></ul>
+            <details><summary>Appoint one</summary><form id="personalAddLowerAdminForm" class="form-grid"><label>Name <input name="display_name" required maxlength="80" /></label>
+              <label>Kind <select name="admin_type"><option value="PLATFORM_ADMIN">Platform administrator</option><option value="ON_PREM_ADMIN">On-premise administrator</option></select></label>
+              <label>Institution <select name="org_id" id="lowerAdminOrg"></select></label><label>What they look after <input name="deployment_scope" maxlength="120" /></label>
+              <label>Email <input name="email" type="email" /></label><label>Phone <input name="phone" type="tel" /></label><div class="full"><button type="submit" class="btn primary">Appoint</button></div></form></details></section>
         </div>
-      </div>
-
-      <!-- MANUAL BUILDERS: DISCIPLINES, CoEs, BUILDINGS & OUTDOOR AREAS -->
-      <div class="grid-2" style="margin-bottom:16px">
-        <div class="card">
-          <h2 style="margin-top:0">Disciplines &amp; Centers of Excellence (CoE)</h2>
-          <div id="s5DisciplinesList" class="stack" style="max-height:150px"></div>
-          <form id="s5AddDisciplineForm" class="form-grid mt">
-            <label>Discipline Name <input name="name" placeholder="e.g. Biotechnology &amp; Life Sciences" required /></label>
-            <label>Code <input name="code" placeholder="e.g. BIO" required /></label>
-            <button type="submit" class="btn secondary full">+ Add Discipline</button>
-          </form>
-          <h3 class="mt">Centers of Excellence (CoE)</h3>
-          <div id="s5CoesList" class="stack" style="max-height:150px"></div>
-          <form id="s5AddCoeForm" class="form-grid mt">
-            <label>CoE Name <input name="name" placeholder="e.g. CoE for Autonomous Robotics" required /></label>
-            <label>Focus Areas (comma-separated) <input name="focus_areas" placeholder="Robotics, Edge AI, Drones" /></label>
-            <button type="submit" class="btn secondary full">+ Add Center of Excellence</button>
-          </form>
-        </div>
-
-        <div class="card">
-          <h2 style="margin-top:0">Buildings &amp; Outdoor / Common Areas</h2>
-          <form id="s5AddBuildingForm" class="form-grid">
-            <label>New Building Name <input name="name" placeholder="e.g. West Research Tower" required /></label>
-            <label>Floors <input name="floors_count" type="number" min="1" max="20" value="3" /></label>
-            <button type="submit" class="btn primary full">+ Add Building to Campus</button>
-          </form>
-          <h3 class="mt">Gardens, Canteen, Cafeteria, OAT &amp; Sports Complex</h3>
-          <div id="s5AreasList" class="stack" style="max-height:190px"></div>
-          <form id="s5AddAreaForm" class="form-grid mt">
-            <label>Area Name <input name="name" placeholder="e.g. Lotus Meditation Garden" required /></label>
-            <label>Facility Type
-              <select name="area_type">
-                <option value="garden">Garden / Botanical Park</option>
-                <option value="canteen">Canteen</option>
-                <option value="cafeteria">Cafeteria / Food Court</option>
-                <option value="open_air_theatre">Open-Air Theatre (OAT)</option>
-                <option value="sports_complex">Sports Complex / Stadium</option>
-                <option value="auditorium">Auditorium</option>
-                <option value="library">Central Library</option>
-                <option value="plaza">Campus Plaza</option>
-                <option value="hostel">Hostel / Residence</option>
-              </select>
-            </label>
-            <label>Capacity <input name="capacity" type="number" value="200" /></label>
-            <label>Operating Hours <input name="operating_hours" value="06:00 - 21:00" /></label>
-            <button type="submit" class="btn secondary full">+ Add Outdoor / Common Area</button>
-          </form>
-        </div>
-      </div>
-
-      <!-- STAGE 5.4: PROPRIETARY TIER 3 MODEL (OmniSpace-Spatial-7B / Qwen2.5-VL-7B QLoRA) -->
-      <div class="card">
-        <div class="card-head">
-          <div>
-            <h2 style="margin:0">Stage 5.4 — Proprietary Tier 3 Model (<code>OmniSpace-Spatial-7B</code> • Qwen2.5-VL-7B QLoRA)</h2>
-            <p class="muted" style="margin:3px 0 0">Opt-in zero-PII logger for verified <code>(blueprint / prompt -&gt; Campus JSON)</code> training pairs + local <code>vLLM</code> / <code>Ollama</code> inference hook for your own GPU hardware. Run <code>scripts/train_omnispace_spatial_7b.py</code> on a 16–24GB VRAM GPU to fine-tune.</p>
-          </div>
-          <span class="badge AVAILABLE">Hardware Ready</span>
-        </div>
-        <div class="form-grid mt">
-          <label class="dir-toggle full">
-            <input type="checkbox" id="s5TrainingOptInToggle" />
-            <span><strong>Opt-In:</strong> Log verified zero-PII <code>(blueprint / prompt -&gt; Campus JSON)</code> pairs for Qwen2.5-VL-7B QLoRA fine-tuning</span>
-          </label>
-          <label>Local Tier 3 Inference Endpoint (vLLM / Ollama OpenAI-compatible)
-            <input id="s5LocalLlmUrl" placeholder="http://localhost:8000/v1/chat/completions" />
-          </label>
-          <label>Local Fine-Tuned Model Name
-            <input id="s5LocalLlmModel" value="omnispace-spatial-7b" placeholder="omnispace-spatial-7b" />
-          </label>
-        </div>
-        <div class="inline-actions mt">
-          <button type="button" class="btn primary" id="btnS5SaveTier3Config">Save Tier 3 Spatial-7B Config</button>
-          <button type="button" class="btn secondary" id="btnS5DownloadDataset">Export Qwen2.5-VL-7B JSONL Dataset</button>
-        </div>
-        <pre id="s5Tier3Output" class="output-box hidden mt"></pre>
+        <section class="card"><h3>See the app as somebody else</h3><label class="check"><input type="checkbox" id="masterRoleSwitchToggle" /> Let me choose a role, to try a demo institution as an admin, teacher or student</label></section>
+        <details class="card"><summary><strong>Emblems beside the roles</strong></summary><ul id="govBadgeGallery" class="emblems"></ul>
+          <form id="emblemForm" class="form-grid"><label>Change the emblem of <select name="target" id="govBadgeTargetSelect"></select></label><label>Its name <input name="emblem_name" maxlength="60" /></label>
+            <label>Picture <input id="govBadgeFileInput" type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" /></label><label>Or its web address <input name="logo_url" /></label>
+            <div class="inline-actions full"><button type="submit" class="btn primary">Save the emblem</button><button type="button" class="btn" data-act="emblemReset">Put back the first one</button></div></form></details>
+        <details class="card" data-may="platformOwner"><summary><strong>What happened on the platform</strong></summary><ul id="govPlatformAuditList" class="rows plain"></ul></details>
       </div>
     </section>
 
-    <!-- PRE-STAGE 6: MULTI-VERTICAL BLUEPRINT ENGINE + GATEPASS, SLA, ESG, LIVE SSE & ROOM KIOSK -->
-    <section id="tab-vertical-ops" class="panel">
-      <div class="card" style="margin-bottom:16px">
-        <div class="card-head">
-          <div>
-            <h2 style="margin:0">Config-Driven Multi-Vertical Blueprint Engine &amp; Dynamic UI Hydration</h2>
-            <p class="muted" style="margin:3px 0 0">Switch organisation vertical to automatically tailor terminology, roles, custom role templates (8-level conflict validated), tabs, KPI cards, 3D legend icons, and programmatic backend safeguards.</p>
-          </div>
-          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-            <select id="voVerticalSelect">
-              <option value="academic">Academic — Univ / College / Coaching</option>
-              <option value="corporate">MNC / Corporate — Offices &amp; Tech Parks</option>
-              <option value="healthcare">Hospitals &amp; Healthcare (Zero-PHI + Hard ICU/OT Lock)</option>
-              <option value="housing_society">Housing Societies &amp; Gated Communities</option>
-              <option value="high_rise">Large High-Rises &amp; Mixed-Use Towers</option>
-            </select>
-            <button type="button" class="btn primary" id="btnVoApplyVertical">Apply Vertical Blueprint</button>
-          </div>
-        </div>
-        <div id="voVerticalSummary" class="inspector mt">Loading vertical profile...</div>
-        <pre id="voVerticalOutput" class="output-box hidden mt"></pre>
-      </div>
-
-      <div class="grid-2" style="margin-bottom:16px">
-        <div class="card">
-          <div class="card-head">
-            <h2 style="margin:0">Visitor, Contractor &amp; Delivery QR Gatepass + Parking</h2>
-            <span class="badge AVAILABLE">Zero-PII Telemetry</span>
-          </div>
-          <div id="voGateTelemetry" class="inspector" style="margin-bottom:10px">Loading gate &amp; parking counts...</div>
-          <div id="voGatepassList" class="stack" style="max-height:220px"></div>
-          <form id="voGatepassForm" class="form-grid mt">
-            <label>Visitor / Delivery Label <input name="visitor_label" placeholder="e.g. Guest Badge #402" required /></label>
-            <label>Pass Type
-              <select name="pass_type">
-                <option value="visitor">Visitor</option>
-                <option value="contractor">Contractor</option>
-                <option value="delivery">Delivery</option>
-                <option value="vip_guest">VIP Guest</option>
-              </select>
-            </label>
-            <label>Host Name / Dept <input name="host_label" value="Campus Host" /></label>
-            <label>Entry Gate <input name="gate_id" value="MAIN_GATE" /></label>
-            <label>Parking Bay (Optional) <input name="parking_bay_id" placeholder="VISITOR_LOT_A" /></label>
-            <label>Valid Duration (mins) <input name="valid_minutes" type="number" value="120" /></label>
-            <button type="submit" class="btn primary full">Request Time-Bound QR Gatepass</button>
-          </form>
-          <pre id="voGatepassOutput" class="output-box hidden mt"></pre>
-        </div>
-
-        <div class="card">
-          <div class="card-head">
-            <h2 style="margin:0">SLA Escalation Engine &amp; Shift/Roster Awareness</h2>
-            <button type="button" class="btn danger" id="btnVoRunSlaWatchdog">Run SLA Watchdog</button>
-          </div>
-          <div id="voRosterBox" class="inspector" style="margin-bottom:10px">Loading shift roster...</div>
-          <pre id="voSlaOutput" class="output-box hidden mt"></pre>
-
-          <h3 class="mt">Live Tenant-Isolated SSE Push Stream</h3>
-          <div id="voSseFeed" class="stack" style="max-height:200px;background:#020617;border:1px solid #1e293b;border-radius:8px;padding:8px">
-            <div class="muted" style="font-size:0.78rem">Listening on <code>/api/v1/stream/{tenant_id}</code>...</div>
-          </div>
-        </div>
-      </div>
-
+    <!-- ADVANCED: ROOM SENSORS -->
+    <section id="tab-telemetry" class="panel" aria-labelledby="h-sensors">
+      <div class="section-head"><h2 id="h-sensors" tabindex="-1">Room sensors</h2></div>
+      <p class="muted">Sensors only send how many devices or people are in a room, never who they are.</p>
       <div class="grid-2">
-        <div class="card">
-          <div class="card-head">
-            <h2 style="margin:0">Zone-Level Energy, Carbon &amp; ESG Sustainability Telemetry</h2>
-            <span class="badge AVAILABLE">Hard BMS Locks Enforced</span>
-          </div>
-          <div id="voEsgSummary" class="inspector">Loading ESG metrics...</div>
-          <div class="inline-actions mt">
-            <input id="voEsgSpaceInput" value="sp-sh201" placeholder="Space ID (e.g. sp-sh201 or sp-wet206)" style="flex:1" />
-            <button type="button" class="btn primary" id="btnVoLogEsg">Log 2-Hr Idle Savings</button>
-          </div>
-          <pre id="voEsgOutput" class="output-box hidden mt"></pre>
-        </div>
-
-        <div class="card">
-          <div class="card-head">
-            <h2 style="margin:0">Offline-First PWA &amp; Room Kiosk Mode</h2>
-            <span class="badge OCCUPIED">Idempotent Offline Sync</span>
-          </div>
-          <p class="muted">Launch a dedicated door-mounted Room Kiosk view with live SSE room status, one-tap QR check-in, one-tap fault reporting, and automatic offline queue sync on reconnect.</p>
-          <div class="inline-actions mt">
-            <input id="voKioskSpaceInput" value="sp-lh204" placeholder="Space ID (e.g. sp-lh204)" style="flex:1" />
-            <button type="button" class="btn primary" id="btnVoOpenKiosk">Open Room Kiosk (/kiosk)</button>
-          </div>
+        <section class="card"><h3>Counting by Wi-Fi</h3>
+          <label class="check" data-may="settings"><input type="checkbox" id="wifiToggle" /> Use the counts of our Wi-Fi access points</label>
+          <h4>Which access point counts for which room</h4><ul id="accessPoints" class="rows scroll"></ul>
+          <form id="mapForm" class="form-grid" data-may="sensors"><label>Name of the access point <input name="ap_id" required maxlength="80" /></label><label>Room <select name="space_id" id="mapRoom" required></select></label><div class="full"><button type="submit" class="btn">Link them</button></div></form>
+          <p><button type="button" class="btn" data-act="collectorScript">Save the collector program (.py)</button> <span class="muted">It runs in your network and sends the counts here.</span></p></section>
+        <div>
+          <section class="card" data-may="sensorKeys"><h3>Keys for your sensors</h3><ul id="sensorKeys" class="rows"></ul>
+            <form id="sensorKeyForm" class="form-grid"><label class="full">What is the key for? <input name="label" required maxlength="80" placeholder="For example: Wi-Fi collector in Block A" /></label><div class="full"><button type="submit" class="btn primary">Make a key</button></div></form></section>
+          <section class="card" data-may="sensors"><h3>Try it with one reading</h3>
+            <form id="testReadingForm" class="form-grid"><label>Sent by <select name="kind"><option value="sensor">A sensor</option><option value="wifi">A Wi-Fi access point</option></select></label><label>Room <select name="space_id" id="testRoom" required></select></label>
+              <label>Devices in the room <input name="devices" type="number" min="0" max="5000" value="12" required /></label><label>Good for, minutes <input name="minutes" type="number" min="1" max="480" value="60" required /></label>
+              <div class="full"><button type="submit" class="btn">Send the reading</button></div></form></section>
         </div>
       </div>
+    </section>
 
-      <div class="card mt">
-        <div class="card-head">
-          <div>
-            <h2 style="margin:0">Stage 6: Real Outbound Notification Dispatch (Webhook / Email / WhatsApp)</h2>
-            <p class="muted" style="margin:3px 0 0">Configure SSRF-guarded outbound alerts for SLA breach escalations, host gatepass approvals, and ghost-room auto-release notices (Zero-PII sanitized).</p>
-          </div>
-          <span class="badge AVAILABLE">Live Dispatch</span>
-        </div>
-        <form id="s6NotifyConfigForm" class="form-grid mt">
-          <label>Webhook URL (Slack / Discord / Teams)
-            <input name="webhook_url" placeholder="Incoming webhook URL" />
-          </label>
-          <label>Webhook HMAC Secret (Optional)
-            <input name="webhook_secret" type="password" placeholder="Optional HMAC-SHA256 signing secret" />
-          </label>
-          <label>SMTP Host (Email Alerts)
-            <input name="smtp_host" placeholder="smtp.gmail.com" />
-          </label>
-          <label>Alert Recipient Email(s) (comma-separated)
-            <input name="to_emails" placeholder="facilities@org.edu, security@org.edu" />
-          </label>
-          <label>WhatsApp Cloud / Twilio Webhook URL
-            <input name="whatsapp_url" placeholder="WhatsApp Cloud API or Twilio webhook URL" />
-          </label>
-          <label>WhatsApp Recipient ID / Group
-            <input name="whatsapp_recipient" placeholder="9198XXXXXXXX" />
-          </label>
-          <div class="inline-actions full">
-            <button type="submit" class="btn primary">Save Notification Channels</button>
-            <button type="button" class="btn secondary" id="btnS6TestNotify">Send Test Alert</button>
-            <button type="button" class="btn" id="btnS6LoadNotifyLog">View Dispatch Log</button>
-          </div>
-        </form>
-        <pre id="s6NotifyOutput" class="output-box hidden mt"></pre>
+    <!-- ADVANCED: RECORDS AND SETTINGS -->
+    <section id="tab-devops" class="panel" aria-labelledby="h-settings">
+      <div class="section-head"><h2 id="h-settings" tabindex="-1">Records and settings</h2></div>
+      <section class="card" data-may="olderRecords"><h3>Older records</h3>
+        <form id="olderForm" class="filters"><label><span class="sr-only">Which records</span><select name="kind"></select></label><label><span class="sr-only">Search in them</span><input name="search" type="search" placeholder="Search" maxlength="100" /></label>
+          <button type="submit" class="btn">Show</button><button type="button" class="btn" data-act="olderCsv">Save all as spreadsheet</button></form>
+        <div id="olderRecords"></div>
+        <details><summary>How long they are kept</summary><form id="keepForm" class="form-grid three"><div id="keepList" class="contents"></div><div class="full" data-may="keepDays"><button type="submit" class="btn">Save</button></div></form></details></section>
+      <section class="card" data-may="messages"><h3>Messages</h3><p class="muted">OmniSpace can tell you by email, WhatsApp or in your team chat.</p>
+        <div id="waitingMessages"></div>
+        <details><summary>Where messages go</summary>
+          <form id="s6NotifyConfigForm" class="form-grid"><fieldset class="full"><legend>Tell us when</legend><div id="messageKinds" class="checks"></div></fieldset>
+            <h4 class="full">Team chat</h4><label>Webhook address of Slack, Teams or Discord <input name="webhook_url" type="url" /></label><label>Signing secret <input name="webhook_secret" type="password" autocomplete="new-password" /></label>
+            <h4 class="full">Email</h4><label>Mail server <input name="smtp_host" placeholder="smtp.example.org" /></label><label>Port <input name="smtp_port" type="number" min="1" max="65535" value="587" /></label><label>User <input name="smtp_user" autocomplete="off" /></label><label>Password <input name="smtp_password" type="password" autocomplete="new-password" /></label><label>From <input name="from_email" /></label><label>To, separated by commas <input name="to_emails" /></label>
+            <h4 class="full">WhatsApp</h4><label>Address of the WhatsApp service <input name="whatsapp_url" type="url" /></label><label>Number or group <input name="whatsapp_recipient" /></label><label>Access token <input name="whatsapp_token" type="password" autocomplete="new-password" /></label>
+            <div class="full" data-may="editMessages"><button type="submit" class="btn primary">Save</button></div></form></details>
+        <div class="inline-actions" data-may="editMessages"><button type="button" class="btn" data-act="testMessage">Send a test message</button></div><div id="s6NotifyOutput" class="result hidden"></div>
+        <details><summary>Messages so far</summary><ul id="messageLog" class="rows scroll"></ul></details></section>
+      <div class="grid-2">
+        <section class="card" data-may="institutionType settings"><h3>Settings</h3>
+          <form id="institutionTypeForm" class="form-grid" data-may="institutionType"><label>Type of institution <select name="vertical_id" id="voVerticalSelect"><option value="academic">School, college or university</option><option value="corporate">Company</option><option value="healthcare">Hospital</option><option value="housing_society">Housing society</option><option value="high_rise">High-rise building</option></select></label>
+            <div class="form-button"><button type="submit" class="btn">Change the type</button></div><p class="muted full">Now: <span id="verticalActiveBadge"></span></p></form>
+          <div class="form-grid" data-may="settings"><label>Hosting <select id="tierSelect"><option value="SAAS">Our cloud (OmniSpace)</option><option value="BYOC">Our own cloud</option><option value="ON_PREM">Our own server</option></select></label>
+            <label>Assistant <select id="aiModeSelect"><option value="LOCAL_BUILT_IN">Built in, no outside service</option><option value="GEMINI_FREE_API">Gemini by Google</option><option value="COPILOT_DISABLED">Switched off</option></select></label></div></section>
+        <section class="card" data-may="vault"><h3>Encryption and backup</h3><div id="ovVaultSummary"></div>
+          <div class="inline-actions" data-may="editVault"><button type="button" class="btn" data-act="newKey">Make a new key</button><button type="button" class="btn" data-act="saveBackup">Save an encrypted backup</button></div><div id="ovVaultOutput" class="result hidden"></div></section>
+        <section class="card" data-may="vault"><h3>Storage</h3><ul id="ovStorageList" class="rows"></ul>
+          <details data-may="editVault"><summary>Connect your own storage</summary>
+            <form id="ovAddStorageForm" class="form-grid" autocomplete="off"><label>Name <input name="name" required maxlength="80" /></label>
+              <label>Provider <select name="provider"><option value="AWS">Amazon (S3)</option><option value="AZURE">Microsoft Azure</option><option value="GCP">Google Cloud</option><option value="S3_COMPATIBLE">S3-compatible (Cloudflare, Backblaze)</option><option value="ON_PREMISE">Own server (MinIO, NAS)</option></select></label>
+              <label>Bucket, container or folder <input name="bucket_or_container" required /></label><label>Region, account or project <input name="region_or_acct" /></label>
+              <label class="full">Address, if it is not the usual one <input name="endpoint_url" type="url" /></label><label class="full">Own database (address with password, kept encrypted) <input name="dedicated_db_dsn" type="password" autocomplete="new-password" /></label>
+              <label>Access key <input name="aws_access_key_id" type="password" autocomplete="new-password" /></label><label>Secret key <input name="aws_secret_access_key" type="password" autocomplete="new-password" /></label><label class="full">Session token, for a short-lived key <input name="aws_session_token" type="password" autocomplete="new-password" /></label>
+              <p class="muted full">Use a key that can only open this one bucket. It is kept encrypted and never shown again.</p><div class="full"><button type="submit" class="btn primary">Save the connection</button></div></form></details><div id="ovStorageOutput" class="result hidden"></div></section>
+        <section class="card" data-may="editVault"><h3>Move to your own server</h3><p class="muted">One encrypted file with everything that belongs to your institution, and a key that opens only this file.</p>
+          <form id="moveForm" class="form-grid"><label>Where to <select name="target_tier"><option value="BYOC">To our own private cloud</option><option value="ON_PREM">To a server on our campus</option></select></label><div class="form-button"><button type="submit" class="btn">Make the file</button></div></form><div id="migrationOutput" class="result hidden"></div></section>
+        <section class="card" data-may="report"><h3>Report on empty rooms</h3><p class="muted">Is OmniSpace right when it says that a booked room is empty? Go and look, and write it down.</p>
+          <form id="spotCheckForm" class="form-grid" data-may="spotCheck"><label>Room <select name="space_id" id="spotRoom" required></select></label><label>I found it <select name="found"><option value="empty">Empty</option><option value="used">In use</option></select></label><label>Hours that could be used <input name="hours" type="number" min="0" max="12" step="0.5" value="1.5" required /></label><div class="form-button"><button type="submit" class="btn">Write it down</button></div></form>
+          <button type="button" class="btn" data-act="emptyRoomReport">Show the report</button><div id="pilotOutput" class="result hidden"></div></section>
+        <section class="card" data-may="buildingModel"><h3>Reading plans with your own model</h3>
+          <form id="buildingModelForm" class="form-grid"><label class="check full"><input type="checkbox" id="s5TrainingOptInToggle" name="training_opt_in" /> Collect checked plans as examples, without personal details</label>
+            <label>Address of your model <input id="s5LocalLlmUrl" name="local_llm_url" placeholder="http://server:8000/v1/chat/completions" /></label><label>Its name <input id="s5LocalLlmModel" name="local_llm_model" /></label>
+            <div class="inline-actions full"><button type="submit" class="btn">Save</button><button type="button" class="btn" data-act="trainingFile">Save the examples (JSONL)</button></div></form><div id="s5Tier3Output" class="result hidden"></div></section>
+        <section class="card" data-may="platform"><h3>Backups of the whole platform</h3><p class="muted">Encrypted, for all institutions together. One is made every day.</p><ul id="backupList" class="rows"></ul>
+          <div class="inline-actions"><button type="button" class="btn primary" data-act="makeBackup">Make a backup now</button><button type="button" class="btn" data-act="checkBackup">Try to restore the last one</button><button type="button" class="btn" data-act="securityStatus">Security settings</button></div><div id="s6BackupOutput" class="result hidden"></div></section>
       </div>
     </section>
   </main>
 
-  <!-- UNIVERSAL MAPS & NAVIGATION LAUNCHER MODAL (FOR EVERY ROOM & BUILDING) -->
-  <div id="navModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="navModalTitle">
-    <div class="modal-shell" style="width:min(680px,95vw)">
-      <div class="modal-head">
-        <div>
-          <h2 id="navModalTitle" style="margin:0;font-size:1.08rem">Navigate with Any Map App</h2>
-          <p id="navModalSub" class="muted" style="margin:3px 0 0;font-size:0.8rem"></p>
-        </div>
-        <button id="btnCloseNavModal" type="button" class="btn" style="padding:5px 10px">Close</button>
-      </div>
-      <div style="padding:16px 20px;overflow-y:auto">
-        <div id="navModalIndoorGuide" class="wayfinding-banner"></div>
-        <div id="navModalLinks" class="nav-btn-grid"></div>
-        <div class="inline-actions" style="margin-top:12px;justify-content:space-between">
-          <button id="btnNavModalCorridor" type="button" class="btn primary">Open Indoor Corridor Map</button>
-          <button id="btnNavModalCopy" type="button" class="btn secondary">Copy Address, GPS &amp; Directions</button>
-        </div>
-      </div>
-    </div>
-  </div>
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <!-- CODEX-STYLE 6-PHASE E2E TEST RUNNER MODAL -->
-  <div id="e2eModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="e2eTitle">
-    <div class="modal-shell">
-      <div class="modal-head">
-        <div>
-          <h2 id="e2eTitle" style="margin:0;font-size:1.08rem">OmniSpace 6-Phase Exhaustive E2E Test Runner</h2>
-          <p class="muted" style="margin:2px 0 0;font-size:0.78rem">Runs 23 multi-assertion live browser scenarios across Phases 1–6 (RLS, RBAC, ETL, Preemption, Telemetry, Work Orders, Co-Pilot, BMS Guards, Triage, Migration &amp; Audit).</p>
-        </div>
-        <button id="btnCloseE2E" class="btn" style="padding:5px 10px">Close</button>
-      </div>
-      <div class="modal-toolbar">
-        <select id="e2ePhaseFilter">
-          <option value="ALL">All 6 Phases (23 Multi-Check Scenarios)</option>
-          <option value="1">Phase 1 — RLS, RBAC, Hierarchy &amp; Adapters</option>
-          <option value="2">Phase 2 — Grid Builder, Zero-PII ETL &amp; Preemption</option>
-          <option value="3">Phase 3 — QR Plaques, Webhooks &amp; Ghost Engine</option>
-          <option value="4">Phase 4 — Assets, Runtime Alerts &amp; Work Orders</option>
-          <option value="5">Phase 5 — AI Co-Pilot, Models, BMS &amp; Triage</option>
-          <option value="6">Phase 6 — Migration, Pilot Audit &amp; Persistence</option>
-        </select>
-        <label class="e2e-check"><input type="checkbox" id="e2eResetBefore" checked /> Reset demo state before run (clean baseline)</label>
-        <div style="display:flex;gap:8px;margin-left:auto">
-          <button id="btnStartE2E" class="btn primary">Run Scenarios</button>
-          <button id="btnCopyE2EReport" class="btn secondary" disabled>Copy Report</button>
-        </div>
-      </div>
-      <div class="e2e-summary">
-        <div class="e2e-stat"><span class="muted">Total</span><strong id="e2eTotal">0</strong></div>
-        <div class="e2e-stat"><span class="muted">Passed</span><strong id="e2ePass" style="color:#10b981">0</strong></div>
-        <div class="e2e-stat"><span class="muted">Failed</span><strong id="e2eFail" style="color:#ef4444">0</strong></div>
-        <div class="e2e-stat"><span class="muted">Duration</span><strong id="e2eDur">0 ms</strong></div>
-        <div class="e2e-progress-wrap"><div id="e2eProgressBar" class="e2e-progress-bar"></div></div>
-      </div>
-      <div id="e2eLogList" class="e2e-log-list">
-        <div class="muted" style="padding:12px">Click <strong>Run Scenarios</strong> to execute the live 6-phase browser suite.</div>
-      </div>
-    </div>
-  </div>
-
-  <div id="voiceHudOverlay" class="voice-hud-overlay hidden" role="dialog" aria-live="polite" aria-label="OmniSpace Voice Assistant">
+  <div id="voiceHudOverlay" class="voice-hud-overlay hidden" role="dialog" aria-live="polite" aria-label="Voice assistant">
     <div class="voice-hud-card">
       <div class="voice-hud-head">
-        <div class="voice-hud-title">
-          <span id="voiceHudOrb" class="voice-hud-orb voice-state-idle" aria-hidden="true"></span>
-          <div>
-            <strong>OmniSpace Voice</strong>
-            <div id="voiceHudState" class="muted small">Ready — say "Hey OmniSpace" or press Alt+V</div>
-          </div>
-        </div>
-        <div class="inline-actions">
-          <button type="button" id="voiceHudMute" class="btn secondary" style="padding:4px 8px;font-size:0.74rem">Mute</button>
-          <button type="button" id="voiceHudClose" class="btn secondary" style="padding:4px 8px;font-size:0.74rem">Close</button>
-        </div>
+        <div class="voice-hud-title"><span id="voiceHudOrb" class="voice-hud-orb voice-state-idle" aria-hidden="true"></span>
+          <div><strong>Voice assistant</strong><div id="voiceHudState" class="muted small">Say “Hey OmniSpace”, or press Alt+V</div></div></div>
+        <div class="inline-actions"><button type="button" id="voiceHudMute" class="btn small">Mute</button><button type="button" id="voiceHudClose" class="btn small">Close</button></div>
       </div>
-      <div id="voiceHudTranscript" class="voice-hud-transcript"></div>
-      <div id="voiceHudResponse" class="voice-hud-response"></div>
+      <div id="voiceHudTranscript" class="voice-hud-transcript"></div><div id="voiceHudResponse" class="voice-hud-response"></div>
     </div>
   </div>
 
-  <script src="/static/app.js?v=e807f047570a"></script>
-  <script src="/static/platform_access.js?v=e807f047570a"></script>
-  <script src="/static/e2e_modal.js?v=e807f047570a"></script>
-  <script src="/static/workspace_spatial.js?v=e807f047570a"></script>
-  <script src="/static/vertical_and_upgrades.js?v=e807f047570a"></script>
-  <script src="/static/voice_assistant.js?v=e807f047570a"></script>
+  <script src="/static/roles.js?v=beabdb5163dc"></script>
+  <script src="/static/ui.js?v=beabdb5163dc"></script>
+  <script src="/static/app.js?v=beabdb5163dc"></script>
+  <script src="/static/rooms.js?v=beabdb5163dc"></script>
+  <script src="/static/bookings.js?v=beabdb5163dc"></script>
+  <script src="/static/buildings.js?v=beabdb5163dc"></script>
+  <script src="/static/repairs.js?v=beabdb5163dc"></script>
+  <script src="/static/visitors.js?v=beabdb5163dc"></script>
+  <script src="/static/assistant.js?v=beabdb5163dc"></script>
+  <script src="/static/institution.js?v=beabdb5163dc"></script>
+  <script src="/static/people.js?v=beabdb5163dc"></script>
+  <script src="/static/platform.js?v=beabdb5163dc"></script>
+  <script src="/static/platform_access.js?v=beabdb5163dc"></script>
+  <script src="/static/advanced.js?v=beabdb5163dc"></script>
+  <script src="/static/workspace_spatial.js?v=beabdb5163dc"></script>
+  <script src="/static/vertical_and_upgrades.js?v=beabdb5163dc"></script>
+  <!-- Loaded by app.js the first time somebody uses the voice assistant. -->
+  <script type="text/plain" id="voiceScript" data-src="/static/voice_assistant.js?v=beabdb5163dc"></script>
 </body>
 </html>

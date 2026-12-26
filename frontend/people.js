@@ -16,7 +16,7 @@
     members = ws.members;
     fill("govOrgMembersList", members.map((m) => {
       const self = m.email === state.authUser?.email;
-      return `<li><div><strong>${esc(m.display_name)}</strong>${self ? " (you)" : ""} ${formatRoleBadge(m.role)}
+      return `<li><div><strong>${esc(m.display_name)}</strong>${self ? " (you)" : ""}
         <div class="muted">${esc([m.email, m.department, !m.joined && "invited, has not signed in yet"].filter(Boolean).join(" · "))}</div></div>
         <div class="inline-actions"><label class="sr-only" for="role-${esc(m.member_id)}">Role of ${esc(m.display_name)}</label>
         <select id="role-${esc(m.member_id)}" data-member="${esc(m.member_id)}">${memberRoles.map((r) => `<option value="${r}" ${r === m.role ? "selected" : ""}>${esc(roleName(r))}</option>`).join("")}</select>

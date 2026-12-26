@@ -1017,7 +1017,7 @@ class TestVoiceAssistantAll3Tiers(unittest.TestCase):
         self.assertIn("const INITIAL_429_MAX_AUTO_RETRY_SECONDS = 15;", app_js)
         self.assertIn("let refreshStateBlockedUntil = 0;", app_js)
         self.assertIn("if (refreshStateBlockedUntil > now)", app_js)
-        self.assertIn("DB: Rate limited — wait ${remainingSec}s & click to retry", app_js)
+        self.assertIn("Too many requests. Wait ${remainingSec}s, then press here", app_js)
 
         # 4. Production rate limiter defaults remain intact
         rl = SlidingWindowRateLimiter(enabled=True)

@@ -329,7 +329,7 @@ function renderFirstStep() {
 // ---- who is signed in --------------------------------------------------
 const ROLE_NAMES = {
   MASTER_OWNER: "Platform owner", MASTER_ADMIN: "Platform admin", PLATFORM_ADMIN: "Platform administrator", ON_PREM_ADMIN: "On-premise administrator",
-  CENTRAL_ADMIN: "Admin", FACILITY_MANAGER: "Facility manager", INSTRUCTOR: "Teacher", STANDARD_USER: "Member",
+  CENTRAL_ADMIN: "Admin", FACILITY_MANAGER: "Facility manager", INSTRUCTOR: "Teacher", STANDARD_USER: "Student or member",
 };
 const roleName = (role) => state.roleNames?.[role] || ROLE_NAMES[role] || words(role);
 
