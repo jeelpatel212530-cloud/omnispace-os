@@ -7,7 +7,8 @@ State and order of work are in `progress.md`; this is only what one cannot see f
 
 - Claude writes the code, Gemini tests live in Chrome, fixes small errors and writes all documents and PDFs, Codex tests on its own. Whatever Codex
   refuses or fails at goes to Gemini. He asks for short, plain answers.
-- Work in the main folder on the branch `pilot-readiness`, small commits, only when the tests pass. Nothing is rebuilt from scratch, no feature gets lost.
+- Work in the main folder on the branch `pilot-readiness`, small commits. **Every finished step goes into the folder at once** (Jeel, 26 December), so that he,
+  Gemini and Codex always see the newest code; do not collect commits in the workspace. Only what passes its tests. Nothing is rebuilt from scratch, no feature gets lost.
 - `main` stays as it is. **Never push**: a push deploys on Render, and he has not allowed that. The live site is never tested.
 - Neither the platform owner nor master admins see an institution's data unless its admin allows it, and attendance never.
 - He decides everything that costs money or goes public. What he decided on 26 December is in `docs/plan_2026-12-26.md`.
