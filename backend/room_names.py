@@ -18,7 +18,7 @@ _GENERAL = frozenset("BLOCK BLK BUILDING BLDG WING TOWER THE OF AND".split())
 _A_BUILDING = _GENERAL - {"THE", "OF", "AND"}
 _ABOUT_A_LIST = re.compile(r"(?:rooms?|list|of|the|in|all|details?|data|master|final|new|copy|seats?|capacity|\d{4}|-)", re.I)
 _GENERAL_WORD = re.compile(rf"\b(?:{'|'.join(sorted(_GENERAL))})\b")
-_ROOM_WORD = re.compile(r"\b(?:ROOM|RM)\b\W*(?:NO\b\W*)?")
+_ROOM_WORD = re.compile(r"\b(?:CLASS\s*ROOM|ROOM|RM)\b\W*(?:NO\b\W*)?")
 
 
 def _words(text: str) -> List[str]:
@@ -115,7 +115,7 @@ class RoomNames:
         without = _ROOM_WORD.sub(" ", text)
         keys = (
             (self._exact, text), (self._similar, plain_code(text)), (self._whole, plain_code(without)),
-            (self._short, plain_code(_GENERAL_WORD.sub(" ", without))), (self._number, plain_code(text)),
+            (self._short, plain_code(_GENERAL_WORD.sub(" ", without))), (self._number, plain_code(without)),
         )
         for way, key in keys:
             found = [r for r in way.get(key, []) if home is None or r["building_id"] == home["building_id"]] if key else []

@@ -4,7 +4,7 @@ import base64
 import unittest
 
 from backend import deps
-from backend.room_names import building_called, in_front
+from backend.room_names import RoomNames, building_called, in_front
 from tests.test_calendar_import import CalendarCase
 from tests.test_sources import COLLEGE, SourcesCase
 
@@ -156,6 +156,14 @@ class TestClasses(RoomsCase):
     def test_with_a_column_for_the_building(self) -> None:
         held, _ = self.classes("Maths,101,Block C,Mon,9:00,10:00", "Physics,101,block d,Mon,9:00,10:00", "Law,101,D,Tue,9:00,10:00", "Art,205,Block D,Mon,9:00,10:00", "Yoga,A101,,Mon,9:00,10:00")
         self.assertEqual(held, {"Maths": "C-101", "Physics": "D-101", "Law": "D-101", "Art": "205", "Yoga": "A101"})
+
+    def test_many_ways_to_write_it(self) -> None:
+        names = RoomNames(self.store, COLLEGE)
+        for written, codes in (
+            ("Block-C / 101", ["C-101"]), ("C/101", ["C-101"]), ("101-C", ["C-101"]), ("C Block Room No 101", ["C-101"]), ("Room No. 101, Block D", ["D-101"]),
+            ("205 D", ["205"]), ("D-205", ["205"]), ("C-205", []), ("Classroom 205", ["205"]), ("Rm 205", ["205"]), ("101", ["C-101", "D-101"]), ("Block D", []), ("", []),
+        ):
+            self.assertEqual([r["code"] for r in names.find(written)], codes, written)
 
     def test_with_the_building_in_the_room(self) -> None:
         held, _ = self.classes("Maths,C-101,Mon,9:00,10:00", "Physics,Block D 101,Mon,9:00,10:00", "Law,101 (Block C),Tue,9:00,10:00", "Art,D 101,Tue,9:00,10:00", head="Subject,Room,Day,From,To")
