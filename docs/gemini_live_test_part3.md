@@ -9,8 +9,12 @@ report, the user guide and the documents.
 - Sections 1 and 2: done by Gemini on `f993081`, 19 of 19 passed. Not again.
 - Section 3: Gemini does not type into key fields. Claude did B-01 to B-03 in its own browser with invented keys (`own_storage_with_a_key_that_does_not_work`),
   passed. B-04 needs a real bucket. Write that into the findings, and do not open that form: an active key field blocks the keyboard for others too.
-- **Still to do, on the newest commit: sections 4, 5, 5b, 5c, 5d, then 6.** First stop the test server and start it again with `scripts/test_campus.py --fresh`, load the
-  page again, and import `rooms.csv` and `timetable.csv` once more. If anything asks for a password or a key, skip it, write NOT TESTED and why, and go on.
+- Section 4: 11 of 11 passed. Section 5 is not possible in Gemini's setup (phone width); the browser tests in `tests/e2e` do it.
+- Section 5b: 8 of 8, with one real error found and fixed by Gemini (`e6106c6`, `3c54e46`): the list came back above the class while a teacher was taking
+  attendance. Section 5c: 6 of 6.
+- Section 5d: N-04 to N-06 passed, N-01 to N-03 failed on `0a2f0c4`: A101 in Academic Block A was taken for another 101. Fixed in `b4fb9be`.
+- **Still to do, on the newest commit: N-01 to N-03 once more, then section 6.** First stop the test server and start it again with `scripts/test_campus.py --fresh`,
+  and load the page again. If anything asks for a password or a key, skip it, write NOT TESTED and why, and go on.
 
 ## Before you begin
 
@@ -183,7 +187,7 @@ New on 26 December, found while reviewing: the list of a second building moved t
 
 | No. | What to do | What must be seen |
 |---|---|---|
-| N-01 | Vikram Shah: *From your own system*, Rooms, import `block_c.csv` | 2 rooms added, called 101 and 102 |
+| N-01 | Asha Rao (only the admin connects data): *From your own system*, Rooms, import `block_c.csv` | 2 rooms added, called 101 and 102 |
 | N-02 | Look at `block_d.csv`, do not import it yet | "1 room to add, 0 to change", "101 in Block C will be called C-101", and a question what these rooms are. Choose *The same rooms, the building was wrong*: now it says that the building changes. Choose *Other rooms with the same number* again and import |
 | N-03 | *Buildings* or the list of rooms | C-101 in Block C, D-101 in Block D, 102 as before |
 | N-04 | Timetable, `who_is_where.csv` for the next two weeks | The column Block was found. Weaving goes into D-101. Dyeing is left out: "101 is in more than one building: C-101 in Block C, D-101 in Block D." |

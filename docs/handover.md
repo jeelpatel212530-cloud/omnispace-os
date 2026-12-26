@@ -37,6 +37,8 @@ State and order of work are in `progress.md`; this is only what one cannot see f
 - While Gemini tests, its server keeps the old program in memory but reads `frontend/` fresh from the folder. So bring commits in only between two
   sections: wait until the section is in `findings_part*.md`, merge, press *Stop response* in Gemini and tell it to restart the server and go on.
 - When a password field is open anywhere on the Mac, typing into Gemini is blocked. That is meant to be so: ask Jeel to close it, and wait.
+- Gemini ends a run after about an hour and waits; "Continue" is enough. Before typing into its window take a picture: Jeel may be using the app himself, in another
+  chat. Then leave it alone and follow the test through `findings_part*.md`.
 - Run `check_all.sh full` in a second clone, so that the working copy can be changed meanwhile. It takes about 15 minutes on two cores.
 - To delete the bundle and for git to remove its lock files, ask for permission to delete in the folder once.
 
