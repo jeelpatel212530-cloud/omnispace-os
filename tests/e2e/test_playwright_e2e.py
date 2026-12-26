@@ -3,13 +3,14 @@
 OmniSpace Stage 6: Headless Playwright E2E Test Suite.
 
 Starts an isolated local uvicorn instance with a temporary SQLite database and
-verifies end-to-end browser behavior across:
-  1. Production Security Headers (CSP, X-Frame-Options, X-Content-Type-Options) & Live SSE
-  2. Multi-Vertical Switching (academic -> healthcare -> housing_society -> high_rise) + Refuge Banner
-  3. Gatepass QR Issuance, Approval, Scan Check-In/Out & Live SSE Push Feed
-  4. Offline-First Room Kiosk (/kiosk/{tenant}/{space}) Offline Queue & Idempotent Reconnect Sync
-  5. Role RBAC & Zero-Visibility Privacy Firewall (MASTER_OWNER blocked from Org Workspace; STANDARD_USER hides QR Hub)
-  6. Stage 6 DB Snapshot / Dry-Run Restore Verifier & Outbound Notification Test Dispatch
+verifies end-to-end browser behavior with login switched off (the demo institution):
+  1. Security headers and live updates
+  2. Changing the type of institution, and the safety notice of a high-rise
+  3. A visitor pass from request to leaving, shown live
+  4. A door tablet without a connection
+  5. A student and the platform owner see only their own things
+  6. A backup, trying to restore it, and a test message
+The daily jobs of each role, with login switched on, are in test_daily_jobs.py.
 
 Usage:
     python3 tests/e2e/test_playwright_e2e.py
@@ -26,7 +27,7 @@ import time
 import urllib.request
 from pathlib import Path
 
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 
@@ -105,168 +106,103 @@ def run_e2e_suite() -> int:
             assert hdrs.get("x-content-type-options") == "nosniff", "Missing nosniff header"
             assert hdrs.get("x-frame-options") == "DENY", "Missing X-Frame-Options DENY"
             page.wait_for_function(
-                "() => (document.getElementById('sseLiveBadge')?.textContent || '').includes('Connected')",
+                "() => (document.getElementById('sseLiveBadge')?.textContent || '') === 'Live'",
                 timeout=8000,
             )
             results.append(("1. Security Headers & Live SSE Connection", "PASS"))
 
             # ----------------------------------------------------------
-            # Scenario 2: Multi-Vertical Switching & High-Rise Refuge Banner
+            # Scenario 2: Changing the type of institution, and the safety notice of a high-rise
+            # ----------------------------------------------------------
+            def change_type(kind: str, name: str) -> None:
+                page.click('button.tab[data-tab="tab-devops"]')
+                page.select_option("#voVerticalSelect", kind)
+                page.click('#institutionTypeForm button[type="submit"]')
+                page.click("dialog [data-yes]")  # it asks first
+                expect(page.locator("#verticalActiveBadge")).to_contain_text(name)
+
+            menu = page.locator("#phaseTabs")
+            change_type("healthcare", "Hospitals")
+            expect(page.locator("#roleSelect")).to_contain_text("Attending Doctor")  # the type brings its own names
+            expect(menu.locator('[data-tab="tab-devops"]')).to_be_visible()  # or the type could not be changed back
+            change_type("housing_society", "Housing")
+            expect(menu.locator('[data-tab="tab-scheduler"]')).to_be_hidden()
+            change_type("high_rise", "High-Rises")
+            banner = page.locator("#highRiseRefugeBanner")
+            expect(banner).to_contain_text("Refuge")
+            assert banner.locator("button").count() == 0, "the safety notice cannot be closed"
+            change_type("academic", "Academic")
+            expect(banner).to_be_hidden()
+            results.append(("2. Type of institution & high-rise safety notice", "PASS"))
+
+            # ----------------------------------------------------------
+            # Scenario 3: Visitor pass, its code as a picture, and live updates from another screen
             # ----------------------------------------------------------
             page.click('button.tab[data-tab="tab-vertical-ops"]')
-            page.wait_for_selector("#voVerticalSelect")
-
-            # Switch to healthcare -> tab-devops hidden
-            page.select_option("#voVerticalSelect", "healthcare")
-            page.click("#btnVoApplyVertical")
-            page.wait_for_function(
-                "() => (document.getElementById('verticalActiveBadge')?.textContent || '').toLowerCase().includes('health')",
-                timeout=8000,
-            )
-            assert page.locator('button.tab[data-tab="tab-devops"]').is_hidden(), "Healthcare should hide tab-devops"
-
-            # Switch to housing_society -> scheduler, telemetry, devops hidden
-            page.select_option("#voVerticalSelect", "housing_society")
-            page.click("#btnVoApplyVertical")
-            page.wait_for_function(
-                "() => (document.getElementById('verticalActiveBadge')?.textContent || '').toLowerCase().includes('housing')",
-                timeout=8000,
-            )
-            assert page.locator('button.tab[data-tab="tab-scheduler"]').is_hidden(), "Housing should hide tab-scheduler"
-
-            # Switch to high_rise -> non-dismissible Refuge Floor Banner visible
-            page.select_option("#voVerticalSelect", "high_rise")
-            page.click("#btnVoApplyVertical")
-            page.wait_for_function(
-                "() => !document.getElementById('highRiseRefugeBanner').classList.contains('hidden')",
-                timeout=8000,
-            )
-            banner_txt = page.locator("#highRiseRefugeBanner").inner_text()
-            assert "Refuge" in banner_txt or "STATUTORY" in banner_txt, f"Unexpected refuge banner text: {banner_txt}"
-            assert page.locator("#highRiseRefugeBanner button").count() == 0, "Refuge banner must be non-dismissible"
-
-            # Restore academic vertical
-            page.select_option("#voVerticalSelect", "academic")
-            page.click("#btnVoApplyVertical")
-            page.wait_for_function(
-                "() => document.getElementById('highRiseRefugeBanner').classList.contains('hidden')",
-                timeout=8000,
-            )
-            results.append(("2. Multi-Vertical Switching & High-Rise Refuge Banner", "PASS"))
-
-            # ----------------------------------------------------------
-            # Scenario 3: Gatepass QR Creation, Scan & Live SSE Push
-            # ----------------------------------------------------------
-            page.fill('#voGatepassForm input[name="visitor_label"]', "Playwright Guest #77")
-            page.select_option('#voGatepassForm select[name="pass_type"]', "visitor")
-            page.fill('#voGatepassForm input[name="gate_id"]', "SERVICE_GATE")
+            page.fill('#voGatepassForm input[name="visitor_label"]', "Playwright Guest 77")
+            page.select_option("#passGate", "SERVICE_GATE")
             page.click('#voGatepassForm button[type="submit"]')
-            page.wait_for_function(
-                "() => (document.getElementById('voGatepassOutput')?.textContent || '').includes('Playwright Guest #77')",
-                timeout=8000,
-            )
-            gp_json = page.evaluate("() => JSON.parse(document.getElementById('voGatepassOutput').textContent)")
-            pass_id = gp_json["pass_id"]
-            qr_token = gp_json["qr_token"]
-
-            # Approve, fetch QR PNG, scan CHECK_IN and CHECK_OUT via browser fetch
-            qr_status = page.evaluate(
-                """async ({passId, qrToken}) => {
-                    const ap = await fetch(`/api/v1/gatepasses/horizon-univ/${passId}/approve`, {
-                        method: 'POST', headers: {'Content-Type': 'application/json'},
-                        body: JSON.stringify({tenant_id:'horizon-univ', role:'CENTRAL_ADMIN', approver:'E2E Host'})
-                    });
-                    const png = await fetch(`/api/v1/gatepasses/horizon-univ/${passId}/qr.png`);
-                    const scanIn = await fetch('/api/v1/gatepasses/horizon-univ/scan', {
-                        method: 'POST', headers: {'Content-Type': 'application/json'},
-                        body: JSON.stringify({tenant_id:'horizon-univ', qr_token: qrToken, action: 'CHECK_IN'})
-                    });
-                    const scanOut = await fetch('/api/v1/gatepasses/horizon-univ/scan', {
-                        method: 'POST', headers: {'Content-Type': 'application/json'},
-                        body: JSON.stringify({tenant_id:'horizon-univ', qr_token: qrToken, action: 'CHECK_OUT'})
-                    });
-                    return {
-                        apOk: ap.ok,
-                        pngType: png.headers.get('content-type') || '',
-                        inOk: scanIn.ok,
-                        outOk: scanOut.ok
-                    };
-                }""",
-                {"passId": pass_id, "qrToken": qr_token},
-            )
-            assert qr_status["apOk"] and "image/png" in qr_status["pngType"]
-            assert qr_status["inOk"] and qr_status["outOk"]
-            results.append(("3. Gatepass QR Lifecycle, PNG & SSE Push", "PASS"))
+            row = page.locator("#voGatepassList > li", has_text="Playwright Guest 77")
+            expect(row).to_contain_text("Waiting for approval")
+            api = context.request
+            passes = api.get(f"{base_url}/api/v1/gatepasses/horizon-univ").json()["gatepasses"]
+            gp = next(g for g in passes if g["visitor_badge_ref"] == "Playwright Guest 77")
+            assert gp["gate_id"] == "SERVICE_GATE"
+            path = f"{base_url}/api/v1/gatepasses/horizon-univ"
+            assert api.post(f"{path}/{gp['pass_id']}/approve", data={"tenant_id": "horizon-univ", "role": "CENTRAL_ADMIN"}).ok
+            expect(row).to_contain_text("Expected")  # nobody touched this page: the server told it
+            assert "image/png" in api.get(f"{path}/{gp['pass_id']}/qr.png").headers["content-type"]
+            for action, shown in (("CHECK_IN", "Inside"), ("CHECK_OUT", None)):
+                assert api.post(f"{path}/scan", data={"tenant_id": "horizon-univ", "qr_token": gp["qr_token"], "action": action}).ok
+                expect(row).to_contain_text(shown) if shown else expect(row).to_have_count(0)
+            results.append(("3. Visitor pass, code picture & live updates", "PASS"))
 
             # ----------------------------------------------------------
-            # Scenario 4: Offline-First Room Kiosk Queue & Reconnect Sync
+            # Scenario 4: A door tablet keeps what was pressed without a connection, and sends it once
             # ----------------------------------------------------------
             kiosk_page = context.new_page()
             kiosk_page.goto(f"{base_url}/kiosk/horizon-univ/sp-lh204", wait_until="networkidle")
-            kiosk_page.wait_for_function(
-                "() => (document.getElementById('kioskRoomCode')?.textContent || '').includes('LH-204')",
-                timeout=8000,
-            )
-
-            # Go offline and queue an action
+            expect(kiosk_page.locator("#kioskRoomCode")).to_contain_text("LH-204")
+            expect(kiosk_page.locator("#kioskStatusPill")).to_have_text("In use")
             context.set_offline(True)
             kiosk_page.evaluate("() => window.dispatchEvent(new Event('offline'))")
-            kiosk_page.click("#btnKioskCheckIn")
-            kiosk_page.wait_for_function(
-                "() => (document.getElementById('kioskQueueBadge')?.textContent || '').includes('Queued: 1')",
-                timeout=8000,
-            )
-
-            # Reconnect and verify automatic idempotent replay clears queue
+            kiosk_page.click("#btnKioskRelease")
+            expect(kiosk_page.locator("#kioskQueueBadge")).to_have_text("1")
             context.set_offline(False)
             kiosk_page.evaluate("() => window.dispatchEvent(new Event('online'))")
-            kiosk_page.wait_for_function(
-                "() => (document.getElementById('kioskQueueBadge')?.textContent || '').includes('Queued: 0')",
-                timeout=10000,
-            )
+            expect(kiosk_page.locator("#kioskQueueCard")).to_be_hidden(timeout=10000)
+            expect(kiosk_page.locator("#kioskToast")).to_contain_text("The room is free again")
+            expect(kiosk_page.locator("#kioskStatusPill")).not_to_have_text("In use")
             kiosk_page.close()
-            results.append(("4. Offline Room Kiosk Queue & Idempotent Reconnect Sync", "PASS"))
+            results.append(("4. Door tablet without a connection", "PASS"))
 
             # ----------------------------------------------------------
-            # Scenario 5: Role RBAC & Zero-Visibility Privacy Firewall
+            # Scenario 5: A student and the platform owner see only their own things
             # ----------------------------------------------------------
             page.select_option("#roleSelect", "STANDARD_USER")
             page.click('button.tab[data-tab="tab-command"]')
-            assert page.locator("#homeQrOpsRow").is_hidden(), "STANDARD_USER must not see Home QR Ops Hub"
-
+            expect(page.get_by_role("button", name="Print door codes")).to_be_hidden()
+            expect(menu.locator('[data-tab="tab-governance"]')).to_be_hidden()
             page.select_option("#roleSelect", "MASTER_OWNER")
             page.click('button.tab[data-tab="tab-governance"]')
-            page.wait_for_function(
-                "() => !document.getElementById('govOrgLockedNotice').classList.contains('hidden')",
-                timeout=8000,
-            )
-            locked_text = page.locator("#govOrgLockedMessage").inner_text()
-            assert "403" in locked_text or "Privacy Firewall" in locked_text
-            page.select_option("#roleSelect", "CENTRAL_ADMIN")
-            results.append(("5. Role RBAC & Zero-Visibility Privacy Firewall", "PASS"))
+            expect(page.locator("#govOrgRegistryList > li").first).to_be_visible()
+            expect(page.locator("#govOrgMembersList")).to_be_hidden()
+            refused = api.get(f"{base_url}/api/v1/governance/org/horizon-univ/workspace?tenant_id=horizon-univ&role=MASTER_OWNER")
+            assert refused.status == 403, "the platform owner opened the people of an institution"
+            results.append(("5. Student and platform owner see only their own things", "PASS"))
 
             # ----------------------------------------------------------
-            # Scenario 6: Stage 6 DB Backup Verifier & Notification Test Dispatch
+            # Scenario 6: Backup, trying to restore it, and a test message
             # ----------------------------------------------------------
             page.click('button.tab[data-tab="tab-devops"]')
-            page.click("#btnS6CreateSnapshot")
-            page.wait_for_function(
-                "() => (document.getElementById('s6BackupOutput')?.textContent || '').includes('omnispace-everything-')",
-                timeout=8000,
-            )
-            page.click("#btnS6VerifyRestore")
-            page.wait_for_function(
-                "() => (document.getElementById('s6BackupOutput')?.textContent || '').includes('\"verified\": true')",
-                timeout=8000,
-            )
-
-            page.click('button.tab[data-tab="tab-vertical-ops"]')
-            page.click("#btnS6TestNotify")
-            page.wait_for_function(
-                "() => (document.getElementById('s6NotifyOutput')?.textContent || '').includes('DELIVERED')",
-                timeout=8000,
-            )
-            results.append(("6. Stage 6 DB Backup Verifier & Notification Dispatch", "PASS"))
+            page.get_by_role("button", name="Make a backup now").click()
+            expect(page.locator("#s6BackupOutput")).to_contain_text("omnispace-everything-", timeout=8000)
+            page.get_by_role("button", name="Try to restore the last one").click()
+            expect(page.locator("#s6BackupOutput")).to_contain_text("is complete", timeout=8000)
+            page.select_option("#roleSelect", "CENTRAL_ADMIN")
+            page.get_by_role("button", name="Send a test message").click()
+            expect(page.locator("#s6NotifyOutput")).to_contain_text("No way to send messages is set up yet", timeout=8000)
+            results.append(("6. Backup, restore & test message", "PASS"))
 
             browser.close()
     finally:

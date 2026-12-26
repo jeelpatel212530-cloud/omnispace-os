@@ -9,7 +9,8 @@
 
   function applyType(profile) {
     const type = profile.blueprint || profile;
-    state.hiddenTabs = type.hidden_tabs || [];
+    // The settings are always there: without them an admin could not choose another type again.
+    state.hiddenTabs = (type.hidden_tabs || []).filter((id) => id !== "tab-devops");
     // Schools and universities use our own plain names. Other types bring theirs.
     state.roleNames = profile.vertical_id === "academic" ? null : Object.fromEntries((type.default_roles || []).filter((r) => r.code && r.label).reverse().map((r) => [r.code, plainRole(r.label)]));
     const rules = type.safeguard_rules || {};
