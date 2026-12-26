@@ -86,6 +86,7 @@ from backend.layout import PLATFORM, current_work
 from backend.logging_utils import log_event
 from backend.persistence import ChangedMeanwhile, DatabaseUnavailableError, Work
 from backend.platform_access import PLATFORM_ROLES
+from backend.public_address import is_https
 from backend.routers import auth as _auth_mod
 from backend.routers import (
     auth_router,
@@ -446,10 +447,6 @@ async def database_unavailable(_request: Request, exc: DatabaseUnavailableError)
 @app.middleware("http")
 async def security_headers_and_rate_limit(request: Request, call_next):
     client_ip = _rate_limit_identity(request)
-    is_https = (
-        request.url.scheme == "https"
-        or request.headers.get("x-forwarded-proto", "").lower() == "https"
-    )
     rl = rate_limiter.check(client_ip, request.url.path, request.method)
     if not rl["allowed"]:
         resp = JSONResponse(
@@ -462,7 +459,7 @@ async def security_headers_and_rate_limit(request: Request, call_next):
         resp.headers["Retry-After"] = str(rl["reset_in"])
         resp.headers["X-RateLimit-Limit"] = str(rl["limit"])
         resp.headers["X-RateLimit-Remaining"] = "0"
-        apply_security_headers(resp, is_https=is_https)
+        apply_security_headers(resp, is_https=is_https(request))
         return resp
 
     response = await call_next(request)
@@ -470,7 +467,7 @@ async def security_headers_and_rate_limit(request: Request, call_next):
         response.headers["X-RateLimit-Limit"] = str(rl["limit"])
         response.headers["X-RateLimit-Remaining"] = str(rl["remaining"])
         response.headers["X-RateLimit-Reset"] = str(rl["reset_in"])
-    apply_security_headers(response, is_https=is_https)
+    apply_security_headers(response, is_https=is_https(request))
     return response
 
 

@@ -30,6 +30,7 @@ from backend.deps import (
     store,
     tenant_vault,
 )
+from backend.public_address import public_address
 from backend.routers.body import Body
 from backend.voice_assistant import VoiceRecognitionEngine
 
@@ -120,7 +121,7 @@ def health(request: Request) -> Dict[str, Any]:
         "app": "OmniSpace Unified 6-Phase Web App",
         "deploy_mode": settings.deploy_mode,
         "persistence": persistence.status(),
-        "auth": auth_manager.status_summary(str(request.base_url)),
+        "auth": auth_manager.status_summary(public_address(request)),
         "ai_copilot": copilot_agent.gemini_status(),
         "gpu": gpu_adapter.health_status(),
         "scheduler": background_scheduler.status(),

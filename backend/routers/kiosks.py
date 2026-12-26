@@ -40,6 +40,7 @@ from backend.deps import (
     may_see_event,
 )
 from backend.platform_access import PLATFORM_ROLES
+from backend.public_address import is_https
 from backend.routers.body import Body
 
 router = APIRouter(dependencies=[Depends(require_mutation_auth)])
@@ -499,9 +500,6 @@ def start_room_kiosk_session(target_tenant_id: str, space_id: str, request: Requ
     )
     if not device:
         raise HTTPException(status_code=401, detail="This kiosk setup link is invalid, expired or revoked.")
-    is_https = (
-        request.url.scheme == "https" or request.headers.get("x-forwarded-proto", "").lower() == "https"
-    )
     resp = JSONResponse({"status": "registered", "tenant_id": target_tenant_id, "space_id": space_id})
     resp.set_cookie(
         key=kiosk_cookie_name(target_tenant_id, space_id),
@@ -510,7 +508,7 @@ def start_room_kiosk_session(target_tenant_id: str, space_id: str, request: Requ
         path="/api/v1/",
         httponly=True,
         samesite="strict",
-        secure=is_https,
+        secure=is_https(request),
     )
     return resp
 

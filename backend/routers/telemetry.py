@@ -25,6 +25,7 @@ from backend.deps import (
     telemetry_engine,
     wifi_snmp_collector,
 )
+from backend.public_address import public_address
 from backend.routers.body import Body, FileText
 
 router = APIRouter(dependencies=[Depends(require_mutation_auth)])
@@ -213,7 +214,7 @@ def get_qr_plaque_svg(
 ) -> Response:
     try:
         tenant_id, resolved_role = _resolve_actor(request, tenant_id, role)
-        svg = qr_plaque_renderer.render_door_plaque_svg(tenant_id, space_id, str(request.base_url), role=resolved_role)
+        svg = qr_plaque_renderer.render_door_plaque_svg(tenant_id, space_id, public_address(request), role=resolved_role)
         return Response(content=svg, media_type="image/svg+xml; charset=utf-8")
     except Exception as exc:
         _handle_err(exc)
@@ -228,7 +229,7 @@ def get_qr_plaque_png(
 ) -> Response:
     try:
         tenant_id, resolved_role = _resolve_actor(request, tenant_id, role)
-        png = qr_plaque_renderer.render_door_plaque_png(tenant_id, space_id, str(request.base_url), role=resolved_role)
+        png = qr_plaque_renderer.render_door_plaque_png(tenant_id, space_id, public_address(request), role=resolved_role)
         return Response(
             content=png,
             media_type="image/png",
@@ -248,7 +249,7 @@ def get_qr_plaques_sheet(
     try:
         tenant_id, resolved_role = _resolve_actor(request, tenant_id, role)
         doc = qr_plaque_renderer.render_block_plaques_html(
-            tenant_id, str(request.base_url), building_id, role=resolved_role
+            tenant_id, public_address(request), building_id, role=resolved_role
         )
         return HTMLResponse(content=doc)
     except Exception as exc:
@@ -293,7 +294,7 @@ def ingest_wifi_snmp(
 def download_snmp_collector_script(request: Request, tenant_id: str = Query("horizon-univ")) -> PlainTextResponse:
     try:
         _authorize(request, tenant_id, OPS_ROLES)
-        script = wifi_snmp_collector.generate_collector_script(tenant_id, str(request.base_url))
+        script = wifi_snmp_collector.generate_collector_script(tenant_id, public_address(request))
         return PlainTextResponse(
             content=script,
             media_type="text/x-python; charset=utf-8",

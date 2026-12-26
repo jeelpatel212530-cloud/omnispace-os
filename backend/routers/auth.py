@@ -33,6 +33,7 @@ from backend.deps import (
     store,
 )
 from backend.logging_utils import log_event
+from backend.public_address import is_https, public_address
 from backend.routers.body import Body
 
 router = APIRouter(dependencies=[Depends(require_mutation_auth)])
@@ -80,7 +81,7 @@ class KioskDeviceTokenReq(Body):
 @router.get("/api/auth/status")
 @router.get("/api/v1/auth/status")
 def auth_status(request: Request) -> Dict[str, Any]:
-    return auth_manager.status_summary(str(request.base_url))
+    return auth_manager.status_summary(public_address(request))
 
 
 @router.get("/api/auth/login")
@@ -89,10 +90,10 @@ def auth_login(request: Request) -> RedirectResponse:
     if not auth_manager.is_configured():
         return RedirectResponse(url="/?auth_error=Google+OAuth+is+not+configured+yet", status_code=302)
     state = secrets.token_urlsafe(24)
-    redirect_uri = auth_manager.resolve_redirect_uri(str(request.base_url))
+    redirect_uri = auth_manager.resolve_redirect_uri(public_address(request))
     login_url = auth_manager.build_login_url(state=state, redirect_uri=redirect_uri)
     resp = RedirectResponse(url=login_url, status_code=302)
-    is_https = redirect_uri.startswith("https://")
+    secure = redirect_uri.startswith("https://")
     resp.set_cookie(
         key=STATE_COOKIE_NAME,
         value=state,
@@ -100,7 +101,7 @@ def auth_login(request: Request) -> RedirectResponse:
         path="/",
         httponly=True,
         samesite="lax",
-        secure=is_https,
+        secure=secure,
     )
     return resp
 
@@ -118,14 +119,14 @@ def auth_callback(
     expected_state = request.cookies.get(STATE_COOKIE_NAME)
     if not code or not state or not expected_state or not secrets.compare_digest(state, expected_state):
         return RedirectResponse(url="/?auth_error=Invalid+OAuth+state+or+missing+code", status_code=302)
-    redirect_uri = auth_manager.resolve_redirect_uri(str(request.base_url))
+    redirect_uri = auth_manager.resolve_redirect_uri(public_address(request))
     try:
         profile = auth_manager.exchange_code_for_profile(code=code, redirect_uri=redirect_uri)
         user = people.sign_in(profile, store)
         jwt_token = auth_manager.issue_session_token(user)
         refresh_token = auth_manager.issue_refresh_token(user)
         resp = RedirectResponse(url="/?auth=success", status_code=302)
-        is_https = redirect_uri.startswith("https://")
+        secure = redirect_uri.startswith("https://")
         resp.set_cookie(
             key=SESSION_COOKIE_NAME,
             value=jwt_token,
@@ -133,7 +134,7 @@ def auth_callback(
             path="/",
             httponly=True,
             samesite="lax",
-            secure=is_https,
+            secure=secure,
         )
         resp.set_cookie(
             key=REFRESH_COOKIE_NAME,
@@ -142,7 +143,7 @@ def auth_callback(
             path=REFRESH_COOKIE_PATH,
             httponly=True,
             samesite="lax",
-            secure=is_https,
+            secure=secure,
         )
         resp.delete_cookie(STATE_COOKIE_NAME, path="/")
         return resp
@@ -240,10 +241,6 @@ def auth_refresh_session(request: Request, req: Optional[RefreshTokenReq] = None
         raise HTTPException(status_code=401, detail="Missing refresh token.")
     try:
         rotated = auth_manager.refresh_session(token)
-        is_https = (
-            request.url.scheme == "https"
-            or request.headers.get("x-forwarded-proto", "").lower() == "https"
-        )
         resp = JSONResponse({
             "status": "refreshed",
             "access_token": rotated["access_token"],
@@ -257,7 +254,7 @@ def auth_refresh_session(request: Request, req: Optional[RefreshTokenReq] = None
             path="/",
             httponly=True,
             samesite="lax",
-            secure=is_https,
+            secure=is_https(request),
         )
         resp.set_cookie(
             key=REFRESH_COOKIE_NAME,
@@ -266,7 +263,7 @@ def auth_refresh_session(request: Request, req: Optional[RefreshTokenReq] = None
             path=REFRESH_COOKIE_PATH,
             httponly=True,
             samesite="lax",
-            secure=is_https,
+            secure=is_https(request),
         )
         return resp
     except Exception as exc:

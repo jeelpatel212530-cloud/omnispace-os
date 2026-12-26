@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import json
+from unittest.mock import patch
 
 import backend.main as main_mod
+from backend.connectors import QRPlaqueRenderer
 from tests.campus_case import COLLEGE, CampusCase
 
 
@@ -132,6 +134,27 @@ class TestRooms(BuildingCase):
         self.edit("room", "A101", code="H-1")
         res = self.post("/api/v1/connectors/qr-scan", self.student, qr_payload=link)
         self.assertEqual((res.status_code, res.json().get("room")), (200, "H-1"))
+
+    def test_behind_the_entrance_of_a_host_the_codes_open_the_encrypted_address(self) -> None:
+        """Render and Caddy take https and pass it on as http; only a header says so."""
+        def got(path: str, **header: str) -> str:
+            res = self.client.get(f"/api/v1/connectors/{path}?tenant_id={COLLEGE}", headers={**self.admin, "host": "rooms.example.edu", **header})
+            self.assertEqual(res.status_code, 200, res.text)
+            return res.text
+
+        seen: list[str] = []
+        real = QRPlaqueRenderer.build_checkin_url
+        with patch.object(QRPlaqueRenderer, "build_checkin_url", autospec=True, side_effect=lambda *a: seen.append(real(*a)[0]) or real(*a)):
+            for proto in ("https", "https,http"):
+                got("qr-plaque/A101.svg", **{"x-forwarded-proto": proto})
+                self.client.get(f"/api/v1/connectors/qr-plaque/A101.png?tenant_id={COLLEGE}", headers={**self.admin, "host": "rooms.example.edu", "x-forwarded-proto": proto})
+                got("qr-plaques/sheet.html", **{"x-forwarded-proto": proto})
+            self.assertTrue(len(seen) > 5 and all(link.startswith("https://rooms.example.edu/?qr_room=") for link in seen), seen[:3])
+            seen.clear()
+            got("qr-plaque/A101.svg")
+            self.assertTrue(seen[0].startswith("http://rooms.example.edu/"))  # inside a campus without a certificate
+        script = got("wifi-snmp/collector-script", **{"x-forwarded-proto": "https"})
+        self.assertIn('OMNISPACE_ENDPOINT = "https://rooms.example.edu/api', script)  # it sends a key
 
     def test_codes_are_unique_and_capacity_is_real(self) -> None:
         self.refused(self.unit("a101", "sci"), 409, "A101", "Arts Block")
