@@ -24,7 +24,9 @@ type them in again, and the college keeps control of its data.
 - The connection to a database is encrypted. On a shared server only addresses on the open internet are allowed
   (`backend/outbound.py`).
 - **A source that is suddenly nearly empty changes nothing.** If reading it would cancel more than a third of its coming
-  classes, OmniSpace stops and asks the admin.
+  classes, whatever the size of the timetable, OmniSpace stops and asks the admin. A "yes" applies exactly what was shown,
+  also when the source has changed since; what came in later gets its own question. This is the same for the campus program
+  and for a timetable that is empty now.
 - Rooms are added and updated, never deleted. Classes that people cancelled or released stay that way.
 - **A database that is only reachable inside the campus:** the admin downloads a small program that runs there. It reads
   the database, keeps the password there, and sends only the finished lines.

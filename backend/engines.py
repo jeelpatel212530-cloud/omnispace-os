@@ -23,7 +23,7 @@ import math
 import re
 import threading
 import uuid
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import date, datetime, time, timedelta, timezone
 from typing import Any, Container, Dict, Iterable, Iterator, List, Optional, Sequence, Tuple
 
@@ -473,10 +473,8 @@ class SanitizedETLWorker:
             for name, text in given.items():
                 if name == "line":
                     continue
-                for pattern, token in self.PRIVATE_TEXT:
-                    text, count = pattern.subn(token, text)
-                    redactions += count
-                line[name] = text
+                line[name], count = self.hide_private(text)
+                redactions += count
             if not any(line.values()):
                 continue
             lines.append(line)
@@ -547,9 +545,22 @@ class SanitizedETLWorker:
             "classes_to_add": len(new),
             "already_there": len(classes) - len(new),
             "classes_to_cancel": len(gone),
+            "to_cancel": [
+                {"course": course, "room_code": self.store.spaces[room]["code"], "times": times}
+                for (course, room), times in Counter((ev["course_or_dept_code"], ev["space_id"]) for ev in gone).most_common(50)
+            ],
             "classes_from_here": len(theirs),
             "overlaps": self.store.overlapping_classes(tenant_id, new),
         }
+
+    @classmethod
+    def hide_private(cls, text: str) -> Tuple[str, int]:
+        """The text without email addresses, phone numbers and the like, and how many there were."""
+        found = 0
+        for pattern, token in cls.PRIVATE_TEXT:
+            text, count = pattern.subn(token, text)
+            found += count
+        return text, found
 
     def _days_of(self, line: Dict[str, Any]) -> Any:
         """The one date of a class, or its days of the week."""

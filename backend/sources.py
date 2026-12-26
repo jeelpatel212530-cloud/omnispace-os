@@ -2,17 +2,21 @@
 The data an institution already has, connected: a file, a Google Sheet or web link, a database, or a program inside the campus.
 
 `look` shows the tables, `preview` what would happen, `connect` imports and remembers the source, and `run_due` reads
-it again. Reading is in backend/source_reader.py, importing in SanitizedETLWorker and SpatialAIEngine. The rules are in
+it again. When that would cancel surprisingly much, what was read is kept (`waiting`) until the admin has said yes to exactly
+that. Reading is in backend/source_reader.py, importing in SanitizedETLWorker and SpatialAIEngine. The rules are in
 docs/connect_your_data.md.
 """
 
 from __future__ import annotations
 
 import base64
+import hashlib
+import json
 import re
 import urllib.error
 import urllib.request
 import uuid
+import zlib
 from datetime import timedelta
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
@@ -26,9 +30,7 @@ from backend.tenant_vault import TenantVaultEngine
 LARGEST_FILE = 15_000_000
 MOST_SOURCES = 20
 MOST_TABLES_SHOWN = 300
-# Reading by itself stops and asks when it would cancel more than this part of a source's coming classes.
-MAY_CANCEL = 1 / 3
-FEW = 3
+MAY_CANCEL = 3  # reading by itself stops and asks when it would cancel more than one in three coming classes of a source
 SHEET = re.compile(r"^https://docs\.google\.com/spreadsheets/d/([\w-]+)")
 
 
@@ -120,28 +122,38 @@ class DataSources:
         source = {
             "source_id": source_id, "tenant_id": tenant_id, "name": name.strip() or "Our data", "kind": kind, "place": place, "secret": secret, "plan": plan,
             "every_hours": every_hours, "state": "WAITING_FOR_DATA", "problem": "", "failures": 0, "last_read_at": None, "last_result": None,
-            "next_read_at": None, "created_at": iso_now(), "created_by": by,
+            "next_read_at": None, "created_at": iso_now(), "created_by": by, "waiting": None,
         }
         result = None
         if kind != "CAMPUS_PROGRAM":
             lines, notes = self._read(tenant_id, given, plan)
-            result = self._take(source, lines, anyway=True)
-            result["notes"] = notes
+            result = {**self._take(source, lines, ask=False), "notes": notes}
         self.store.data_sources[source_id] = source
         self.store.emit_event(tenant_id, "DATA_SOURCE_CONNECTED", {"name": source["name"], "kind": kind})
         return {"source": self._shown(source), "result": result}
 
-    def read_again(self, tenant_id: str, source_id: str, anyway: bool = False) -> Dict[str, Any]:
+    def read_again(self, tenant_id: str, source_id: str, anyway: bool = False, change: Optional[str] = None) -> Dict[str, Any]:
+        """
+        `anyway`: yes to what is waiting. Exactly that is imported, whatever the source says by now. `change` is the id of
+        what the admin was shown; if something else is waiting, it is not a yes to that, so it is shown again.
+        """
         source = self.store.get_by_tenant(self.store.data_sources, tenant_id, source_id)
-        lines, notes = self._read(tenant_id, {"kind": "SAVED", "source_id": source_id}, source["plan"])
-        return {"result": {**self._take(source, lines, anyway), "notes": notes}, "source": self._shown(source)}
+        waiting, notes = source.get("waiting"), []
+        if waiting and anyway and change in (None, waiting["id"]):
+            result = self._take(source, unpacked(waiting["lines"]), ask=False)
+        elif waiting and source["kind"] == "CAMPUS_PROGRAM":  # it cannot be asked from here, but what it sent is still there
+            result = self._import(tenant_id, source["plan"], unpacked(waiting["lines"]), apply=False, source_id=source_id)
+        else:
+            lines, notes = self._read(tenant_id, {"kind": "SAVED", "source_id": source_id}, source["plan"])
+            result = self._take(source, lines)
+        return {"result": {**result, "notes": notes}, "source": self._shown(source)}
 
     def received(self, tenant_id: str, source_id: str, lines: List[Dict[str, Any]]) -> Dict[str, Any]:
         """Lines from the program inside the campus."""
         source = self.store.get_by_tenant(self.store.data_sources, tenant_id, source_id)
         if source["kind"] != "CAMPUS_PROGRAM":
             raise ValueError("This source is not one that the campus program sends.")
-        result = self._take(source, lines, anyway=False)
+        result = self._take(source, lines)
         return {"state": source["state"], "problem": source["problem"], "lines": len(lines), "left_out": [a for a in result["anomalies_flagged"] if a["left_out"]][:50]}
 
     def change(self, tenant_id: str, source_id: str, every_hours: int) -> Dict[str, Any]:
@@ -163,7 +175,11 @@ class DataSources:
 
     @staticmethod
     def _shown(source: Dict[str, Any]) -> Dict[str, Any]:
-        return {**{k: v for k, v in source.items() if k != "secret"}, "password_saved": bool(source.get("secret"))}
+        waiting = source.get("waiting")
+        return {
+            **{k: v for k, v in source.items() if k != "secret"}, "password_saved": bool(source.get("secret")),
+            "waiting": {k: waiting[k] for k in ("id", "since")} if waiting else None,
+        }
 
     # -- by itself -----------------------------------------------------------
     def run_due(self, persistence: Any) -> Dict[str, int]:
@@ -189,7 +205,7 @@ class DataSources:
                     continue
                 if not problem:
                     try:
-                        self._take(source, lines, anyway=False)
+                        self._take(source, lines)
                         continue
                     except ValueError as exc:
                         problem = str(exc)
@@ -220,6 +236,7 @@ class DataSources:
 
     def _import(
         self, tenant_id: str, plan: Dict[str, Any], lines: List[Dict[str, Any]], *, apply: bool, by: Optional[str] = None, source_id: str = "",
+        may_be_empty: bool = False,
     ) -> Dict[str, Any]:
         if plan["what"] == "ROOMS":
             return self._import_rooms(tenant_id, lines, apply)
@@ -228,30 +245,43 @@ class DataSources:
         if not (first and last) and dates and not any("day" in x for x in lines):  # every line says its own day
             first, last = max(dates[0], utc_now().date().isoformat()), dates[-1]
             last = max(first, min(last, (utc_now().date() + timedelta(days=360)).isoformat()))
-        missing = [] if lines else ["any line with a class"]
+        elif not (first and last) and not lines:
+            first = last = utc_now().date().isoformat()
+        missing = [] if lines or may_be_empty else ["any line with a class"]
         return self.timetable.import_lines(
             tenant_id, [{"room_code": "", **line} for line in lines], first, last, apply=apply and not missing, created_by=by, missing=missing,
             source=f"source:{source_id}" if source_id else SanitizedETLWorker.SOURCE, whole=bool(source_id))
 
-    def _take(self, source: Dict[str, Any], lines: List[Dict[str, Any]], anyway: bool) -> Dict[str, Any]:
-        """Import what was read, unless that would cancel surprisingly much."""
+    def _take(self, source: Dict[str, Any], lines: List[Dict[str, Any]], ask: bool = True) -> Dict[str, Any]:
+        """Import what was read. If that would cancel surprisingly much, keep it and `ask` first."""
         tenant_id, plan = source["tenant_id"], source["plan"]
-        details = {"by": source["created_by"], "source_id": source["source_id"]}
+        details = {"by": source["created_by"], "source_id": source["source_id"], "may_be_empty": bool(source.get("last_result"))}
         source.update(last_read_at=iso_now(), failures=0, next_read_at=_in_hours(source["every_hours"]) if source["every_hours"] and source["kind"] != "CAMPUS_PROGRAM" else None)
-        if plan["what"] == "TIMETABLE" and not anyway:
+        if plan["what"] == "TIMETABLE" and ask:
             before = self._import(tenant_id, plan, lines, apply=False, **details)
             gone, had = before["classes_to_cancel"], before["classes_from_here"]
-            if not lines and had or gone >= FEW and gone > had * MAY_CANCEL:
-                source.update(state="WAITING_FOR_YOU", problem=(
-                    f"{source['name']} now has much less in it: {gone or had} of its {had} coming classes would be cancelled. Nothing was changed. "
-                    "Is that right? Then read it again and confirm."))
-                self._needs_you(source)
+            if gone * MAY_CANCEL > had:
+                self._wait_for_a_yes(source, lines, before)
                 return before
         result = self._import(tenant_id, plan, lines, apply=True, **details)
-        source.update(state="OK", problem="", last_result={
+        source.update(state="OK", problem="", waiting=None, last_result={
             k: result[k] for k in ("rows_processed", "classes_to_add", "already_there", "classes_to_cancel", "rooms_to_add", "rooms_to_change", "buildings_to_add") if k in result
         } | {"left_out": sum(a["left_out"] for a in result["anomalies_flagged"])})
         return result
+
+    def _wait_for_a_yes(self, source: Dict[str, Any], lines: List[Dict[str, Any]], before: Dict[str, Any]) -> None:
+        gone, had, new = before["classes_to_cancel"], before["classes_from_here"], before["classes_to_add"]
+        which = [f"{c['course']} in {c['room_code']} ({plural_times(c['times'])})" for c in before["to_cancel"][:5]]
+        which += ["and others"] if len(before["to_cancel"]) > 5 else []
+        source.update(state="WAITING_FOR_YOU", problem=(
+            (f"{source['name']} is empty now: all {had} coming classes from it would be cancelled" if not lines
+             else f"{source['name']} now has much less in it: {gone} of its {had} coming classes would be cancelled")
+            + f": {', '.join(which)}." + (f" {new} would be added." if new else "") + " Nothing was changed yet."))
+        packed = _packed(lines)
+        known, this = source.get("waiting"), hashlib.sha256(packed.encode()).hexdigest()[:16]
+        if not known or known["id"] != this:  # the same thing again is no news
+            source["waiting"] = {"id": this, "since": iso_now(), "lines": packed}
+            self._needs_you(source)
 
     def _needs_you(self, source: Dict[str, Any]) -> None:
         self.store.emit_event(source["tenant_id"], "DATA_SOURCE_NEEDS_YOU", {"name": source["name"], "problem": source["problem"]})
@@ -314,6 +344,20 @@ def _suggested(table: Table, what: str) -> Dict[str, str]:
     if table.grid:
         return {"course_code": "class", "day": "day", "start_time": "from", "end_time": "to"} if what == "TIMETABLE" else {}
     return source_reader.guess(table.columns, what)
+
+
+def _packed(lines: List[Dict[str, Any]]) -> str:
+    """Small enough to keep, and without anything private, like the timetable itself."""
+    clean = [{k: SanitizedETLWorker.hide_private(v)[0] if isinstance(v, str) else v for k, v in line.items()} for line in lines]
+    return base64.b64encode(zlib.compress(json.dumps(clean, sort_keys=True).encode())).decode()
+
+
+def unpacked(text: str) -> List[Dict[str, Any]]:
+    return list(json.loads(zlib.decompress(base64.b64decode(text))))
+
+
+def plural_times(count: int) -> str:
+    return "once" if count == 1 else f"{count} times"
 
 
 def _in_hours(hours: float) -> str:

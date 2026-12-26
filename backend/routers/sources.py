@@ -72,7 +72,8 @@ class ConnectReq(PreviewReq):
 
 class ReadReq(Body):
     role: str = ""
-    anyway: bool = False  # also when it cancels surprisingly much
+    anyway: bool = False  # yes to what is waiting, although it cancels surprisingly much
+    change: Optional[str] = None  # the id of what was shown (`waiting.id`)
 
 
 class ChangeReq(Body):
@@ -152,7 +153,7 @@ def connect_source(target_tenant_id: str, req: ConnectReq, request: Request) -> 
 def read_source(target_tenant_id: str, source_id: str, req: ReadReq, request: Request) -> Dict[str, Any]:
     try:
         _admin(request, target_tenant_id, req.role)
-        return data_sources.read_again(target_tenant_id, source_id, req.anyway)
+        return data_sources.read_again(target_tenant_id, source_id, req.anyway, req.change)
     except Exception as exc:
         _handle_err(exc)
 

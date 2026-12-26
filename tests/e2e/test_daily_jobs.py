@@ -429,6 +429,27 @@ def own_data_is_found_and_brought_in(browser: Browser) -> None:
     with page.expect_download() as program:
         row.get_by_role("button", name="Save the program").click()
     assert program.value.suggested_filename == "omnispace_campus.py"
+    # It sends its timetable, and later one that is empty: nothing is cancelled without a yes to exactly that.
+    send = """async ([source, days]) => {
+      const post = (path, body, more = {}) => fetch(path, { method: "POST", headers: { "Content-Type": "application/json", ...more }, body: JSON.stringify(body) }).then((r) => r.json());
+      window.testKey ||= (await post(`/api/v1/connectors/${state.tenantId}/keys`, { label: "ERP" })).key;
+      const lines = days ? [{ line: 1, course_code: "Robotics", room_code: "Z-101", day: days, start_time: "18:00", end_time: "19:00" }] : [];
+      return (await post(`/api/v1/connectors/${state.tenantId}/source-lines`, { source_id: source, lines }, { "X-Connector-Key": window.testKey })).state;
+    }"""
+    source = row.locator("code").nth(2).inner_text()
+    assert page.evaluate(send, [source, "Mon/Thu"]) == "OK"
+    assert page.evaluate(send, [source, ""]) == "WAITING_FOR_YOU"
+    page.click('[data-view="book"]')
+    page.click('[data-view="import"]')
+    expect(row).to_contain_text("Needs you")
+    expect(row).to_contain_text("is empty now: all 4 coming classes")
+    row.get_by_role("button", name="Look at it").click()
+    dialog = page.locator("dialog.window")
+    expect(dialog).to_contain_text("Cancel 4 classes?")
+    expect(dialog).to_contain_text("Robotics in Z-101 (4 times)")
+    dialog.get_by_role("button", name="Yes, take it over").click()
+    expect(row).to_contain_text("Up to date")
+    expect(row.get_by_role("button", name="Look at it")).to_have_count(0)
     row.get_by_role("button", name="Stop").click()
     page.locator("dialog").get_by_role("button", name="Stop it").click()
     expect(row).to_have_count(0)

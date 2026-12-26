@@ -32,8 +32,8 @@
         <div class="muted">${esc(s.plan.what === "ROOMS" ? "Rooms" : "Timetable")} · ${esc((WHERE[s.kind] || "").replace("A database: ", ""))}${s.last_read_at ? ` · read ${esc(when(s.last_read_at))}` : ""}${found ? ` · ${found}` : ""}</div>
         ${s.problem ? `<p class="result is-error">${esc(s.problem)}</p>` : ""}
         ${s.kind === "CAMPUS_PROGRAM" && s.state === "WAITING_FOR_DATA" ? howToInstall(s) : ""}</div>
-        <div class="inline-actions">${s.kind === "CAMPUS_PROGRAM" ? "" : `<button type="button" class="btn small" data-act="readSource" data-id="${esc(s.source_id)}">${s.state === "WAITING_FOR_YOU" ? "Look at it again" : "Read it now"}</button>
-          <label class="small">Every <select data-source-hours="${esc(s.source_id)}" aria-label="How often ${esc(s.name)} is read">${[[1, "hour"], [6, "6 hours"], [24, "day"], [168, "week"], [0, "time I ask"]].map(([h, t]) => `<option value="${h}" ${h === s.every_hours ? "selected" : ""}>${t}</option>`).join("")}</select></label>`}
+        <div class="inline-actions">${s.state === "WAITING_FOR_YOU" || s.kind !== "CAMPUS_PROGRAM" ? `<button type="button" class="btn small" data-act="readSource" data-id="${esc(s.source_id)}">${s.state === "WAITING_FOR_YOU" ? "Look at it" : "Read it now"}</button>` : ""}
+          ${s.kind === "CAMPUS_PROGRAM" ? "" : `<label class="small">Every <select data-source-hours="${esc(s.source_id)}" aria-label="How often ${esc(s.name)} is read">${[[1, "hour"], [6, "6 hours"], [24, "day"], [168, "week"], [0, "time I ask"]].map(([h, t]) => `<option value="${h}" ${h === s.every_hours ? "selected" : ""}>${t}</option>`).join("")}</select></label>`}
           <button type="button" class="btn small danger" data-act="stopSource" data-id="${esc(s.source_id)}">Stop</button></div></li>`;
     }).join(""));
     $("sourceList").classList.toggle("hidden", !sources.length);
@@ -56,9 +56,12 @@
   actions.readSource = async ({ id }) => {
     const s = sources.find((x) => x.source_id === id);
     let done = await send("POST", address(`/${id}/read`), {});
-    if (done.source.state === "WAITING_FOR_YOU") {
-      if (!await ask(`Cancel ${done.result.classes_to_cancel} classes?`, done.source.problem, "Yes, take it over")) { await draw(); return "Nothing was changed."; }
-      done = await send("POST", address(`/${id}/read`), { anyway: true });
+    let question = "";
+    while (done.source.state === "WAITING_FOR_YOU") { // the yes counts only for what was shown; if something else waits by then, it is asked again
+      question += `Cancel ${plural(done.result.classes_to_cancel, "class", "classes")}?`;
+      if (!await ask(question, done.source.problem, "Yes, take it over")) { await draw(); return "Nothing was changed."; }
+      done = await send("POST", address(`/${id}/read`), { anyway: true, change: done.source.waiting.id });
+      question = "It has changed in the meantime. ";
     }
     await draw();
     return changed(`${s.name} was read. ${summary(done.result, s.plan.what, true)}`);
