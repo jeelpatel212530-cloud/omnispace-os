@@ -51,6 +51,7 @@ class Plan(Body):
     first_day_number: Literal["MONDAY_1", "MONDAY_0", "SUNDAY_1", "SUNDAY_0"] = "MONDAY_1"
     first_day: Optional[str] = None
     last_day: Optional[str] = None
+    building: str = Field(default="", max_length=120)  # rooms: where they are, if the list does not say it
     same_number: Optional[Literal["OTHER", "MOVED"]] = None  # rooms: a known number in another building is another room, or the room moved
 
 

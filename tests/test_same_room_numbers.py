@@ -88,6 +88,57 @@ class TestRoomLists(RoomsCase):
         self.assertEqual(set(self.rooms()), {"BLOCK C-101", "BUILDING C-101"})
 
 
+class TestAListWithoutTheBuilding(RoomsCase):
+    """Many people keep one sheet or one file for each building. Then the building stands on the tab, in the name of the file, or nowhere."""
+
+    ROWS = (["Room No", "Floor", "Seats"], [101, 1, 60], [102, 1, 40])
+
+    def look(self, *sheets: tuple, name: str = "rooms.xlsx") -> tuple[dict, list]:
+        import io
+
+        import openpyxl
+
+        book, out = openpyxl.Workbook(), io.BytesIO()
+        del book["Sheet"]
+        for title, rows in sheets:
+            page = book.create_sheet(title)
+            for row in rows:
+                page.append(row)
+        book.save(out)
+        given = {"kind": "FILE", "file_name": name, "file_base64": base64.b64encode(out.getvalue()).decode()}
+        return given, self.send("look", what="ROOMS", given=given)["tables"]
+
+    def take(self, given: dict, table: dict, **plan) -> dict:
+        return self.send("connect", name="", given=given, plan={"what": "ROOMS", "table": table["name"], "columns": table["suggested"], **plan})["result"]
+
+    def test_one_sheet_for_each_building(self) -> None:
+        given, tables = self.look(("Block E", self.ROWS), ("Block F", self.ROWS), ("Notes", [["made by hand"]]))
+        self.assertEqual((tables[0]["name"], tables[0]["sheets"]), ("*", ["Block E", "Block F"]))
+        done = self.take(given, tables[0])
+        self.assertEqual((done["rooms_to_add"], done["new_buildings"]), (4, ["Block E", "Block F"]))
+        self.assertEqual(self.rooms(), {"E-101": "Block E", "E-102": "Block E", "F-101": "Block F", "F-102": "Block F"})
+        self.assertEqual(self.take(given, tables[0])["already_there"], 4)
+
+    def test_one_sheet_for_each_floor(self) -> None:
+        given, tables = self.look(("Ground Floor", [["Room No", "Seats"], [1, 60]]), ("First Floor", [["Room No", "Seats"], [101, 60]]))
+        self.assertEqual((tables[0]["name"], tables[0]["building"]), ("*", ""))
+        self.assertIn("It does not say in which building", self.take(given, tables[0])["anomalies_flagged"][0]["detail"])
+        self.take(given, tables[0], building="Block E")
+        floors = {s["code"]: self.store.floors[s["floor_id"]]["name"] for s in self.store.spaces.values() if s["code"] in ("1", "101")}
+        self.assertEqual(floors, {"1": "Ground floor", "101": "Floor 1"})
+
+    def test_the_admin_says_it_or_the_file_is_called_like_it(self) -> None:
+        for title, name, suggested in (("Sheet1", "rooms.xlsx", ""), ("Block E", "rooms.xlsx", "Block E"), ("science", "rooms.xlsx", "Science Block"), ("Sheet1", "Block_F.xlsx", "Block F")):
+            given, tables = self.look((title, self.ROWS), name=name)
+            self.assertEqual(tables[0]["building"], suggested, (title, name))
+        self.assertEqual(self.take(given, tables[0], building="Block F")["rooms_to_add"], 2)
+        self.assertEqual(self.rooms(), {"101": "Block F", "102": "Block F"})
+
+    def test_what_the_line_says_counts_more(self) -> None:
+        self.bring("101,Block C,1,60", "102,,1,60", building="Block D")
+        self.assertEqual(self.rooms(), {"101": "Block C", "102": "Block D"})
+
+
 class TestClasses(RoomsCase):
     HEAD = "Subject,Room,Building,Day,From,To"
 

@@ -56,10 +56,10 @@ class RoomImport:
         new = [(r.home, r.code) for r in added if r.home]  # a line without a building is only about a room that is here
         codes, renamed = self.names.codes(new, self.homes, {r.old["space_id"]: r.home for r in moved if r.old and r.home})
         for text in self.names.told(new, codes, renamed, done=apply):
-            self._flag(0, text, left_out=False)
+            self._flag({}, text, left_out=False)
         if moved:
             ways = [f"{r.old['code']} from {self.names.home(r.old)} to {r.home['name']}" for r in moved if r.old and r.home]
-            self._flag(0, f"The building changes for {some(ways)}.", left_out=False)
+            self._flag({}, f"The building changes for {some(ways)}.", left_out=False)
         if apply:
             for home in new_buildings:
                 home["building_id"] = self.campus.add_building("CENTRAL_ADMIN", self.tenant_id, self.tenant_id, home["name"], 1)["building"]["building_id"]
@@ -75,15 +75,16 @@ class RoomImport:
         for r, (home, _), code in zip(added, new, codes, strict=True) if apply else ():
             self._add(r, home, code)
         return {
-            "rows_processed": len(lines), "anomalies_flagged": sorted(self.flagged, key=lambda f: f["line"]), "applied": apply,
+            "rows_processed": len(lines), "anomalies_flagged": sorted(self.flagged, key=lambda f: bool(f["line"])), "applied": apply,
             "rooms_to_add": len(added), "rooms_to_change": changed, "already_there": len(good) - len(added) - changed,
             "buildings_to_add": len(new_buildings), "new_buildings": [h["name"] for h in new_buildings][:50],
             "elsewhere": {"count": len(moving), "as": as_what} if moving else None,
         }
 
     # -- what the list says --------------------------------------------------
-    def _flag(self, line: int, detail: str, left_out: bool = True) -> None:
-        self.flagged.append({"line": line, "type": "ROOM", "detail": detail, "left_out": left_out})
+    def _flag(self, said: Dict[str, Any], detail: str, left_out: bool = True) -> None:
+        sheet = f"{said['sheet']}: " if said.get("sheet") else ""
+        self.flagged.append({"line": said.get("line", 0), "type": "ROOM", "detail": f"{sheet}{detail}", "left_out": left_out})
 
     def _understood(self, said: Dict[str, Any]) -> _Line:
         code, building = said["code"].strip().upper(), " ".join((said["building"] or "").split())
@@ -117,33 +118,33 @@ class RoomImport:
         """The lines that can be used. All others are named."""
         good, seen = [], set()
         for r in read:
-            line, said, old = r.said["line"], r.said, r.old
+            said, old = r.said, r.old
             if r.unclear:
                 can_be = self.names.which(r.code, r.unclear) if len({x["building_id"] for x in r.unclear}) == 1 else f"{r.code} is in more than one building ({self.names.where(r.unclear[:5])})"
-                self._flag(line, f"{can_be.rstrip('.')}, and the list does not say which one is meant.")
+                self._flag(said, f"{can_be.rstrip('.')}, and the list does not say which one is meant.")
                 continue
             if not r.code or not (r.home or old):
-                self._flag(line, "It has no code." if not r.code else f"It does not say in which building {r.code} is.")
+                self._flag(said, "It has no code." if not r.code else f"It does not say in which building {r.code} is.")
                 continue
             if old and r.code not in (old["code"].upper(), self.names.number(old)):
-                self._flag(line, f"'{said['code']}' was taken for room {old['code']}, which is already here.", left_out=False)
+                self._flag(said, f"'{said['code']}' was taken for room {old['code']}, which is already here.", left_out=False)
             code = old["code"].upper() if old else r.code
             key = old["space_id"] if old else (r.home or {}).get("building_id"), plain_code(code)
             if key in seen:
-                self._flag(line, f"{code} is already on another line.")
+                self._flag(said, f"{code} is already on another line.")
                 continue
             seats, level = said["capacity"], said["floor"]
             if seats is None and not old:
-                self._flag(line, f"{code}: the number of seats is missing or is not a number.")
+                self._flag(said, f"{code}: the number of seats is missing or is not a number.")
                 continue
             if seats is not None and not 1 <= seats <= MAX_CAPACITY:
-                self._flag(line, f"{code}: it cannot have {seats} seats. The number must be between 1 and {MAX_CAPACITY}.")
+                self._flag(said, f"{code}: it cannot have {seats} seats. The number must be between 1 and {MAX_CAPACITY}.")
                 continue
             if level is not None and level > self.campus.MOST_FLOORS:
-                self._flag(line, f"{code}: there is no floor {level}. The highest is {self.campus.MOST_FLOORS}.")
+                self._flag(said, f"{code}: there is no floor {level}. The highest is {self.campus.MOST_FLOORS}.")
                 continue
             if said.get("floor_text"):
-                self._flag(line, f"{code}: the floor '{said['floor_text']}' is not clear, so {'it stays on the floor where it is' if old else 'it was put on the first floor'}.", left_out=False)
+                self._flag(said, f"{code}: the floor '{said['floor_text']}' is not clear, so {'it stays on the floor where it is' if old else 'it was put on the first floor'}.", left_out=False)
             seen.add(key)
             good.append(r)
         return good
@@ -155,7 +156,7 @@ class RoomImport:
         if kind == "lab":
             kind = None if old["type"].endswith("lab") else "wet_lab"
         if kind and old["type"] in HARD_EXCLUDED_SPACE_TYPES and kind not in HARD_EXCLUDED_SPACE_TYPES:
-            self._flag(r.said["line"], f"{old['code']} is protected here ({old['type'].replace('_', ' ')}), and the list calls it a {kind.replace('_', ' ')}. "
+            self._flag(r.said, f"{old['code']} is protected here ({old['type'].replace('_', ' ')}), and the list calls it a {kind.replace('_', ' ')}. "
                                        "That was not taken over. If the list is right, change it by hand.", left_out=False)
             kind = None
         here = {

@@ -507,6 +507,20 @@ def every_building_has_the_same_numbers(browser: Browser) -> None:
     expect(out).to_contain_text("1 room to add, 0 to change")
     page.get_by_role("button", name="Import it", exact=True).click()
     expect(out).to_contain_text("901 in Yellow Block is now called YELLOW-901")
+    # One sheet for each building, and a list that says the building nowhere.
+    page.select_option('#sourceWhere [name="what"]', "ROOMS")
+    sheet = [["Room No", "Seats"], [901, 20], [903, 20]]
+    page.set_input_files('#sourceWhere [name="file"]', _excel(("Red Block", sheet), ("Blue Block", sheet)))
+    page.click("#btnFindData")
+    expect(page.locator('#sourceColumns [name="table"] option:checked')).to_have_text("All 2 sheets together")
+    page.get_by_role("button", name="Show what would happen").click()
+    expect(out).to_contain_text("4 rooms to add")
+    expect(out).to_contain_text("New buildings: Red Block, Blue Block.")
+    page.select_option('#sourceColumns [name="table"]', "Blue Block")
+    expect(page.locator('#wholeBuilding input')).to_have_value("Blue Block")
+    page.fill('#wholeBuilding input', "Violet Block")
+    page.get_by_role("button", name="Show what would happen").click()
+    expect(out).to_contain_text("New buildings: Violet Block.")
     # A timetable says the building in its own column.
     page.select_option('#sourceWhere [name="what"]', "TIMETABLE")
     page.set_input_files('#sourceWhere [name="file"]', _excel(("Week", [["Subject", "Room No", "Block", "Day", "From", "To"], ["Weaving", 901, "Green", "Mon", "6:00", "7:00"], ["Dyeing", 901, "", "Mon", "6:00", "7:00"]])))

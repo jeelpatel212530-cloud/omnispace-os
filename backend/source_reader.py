@@ -370,11 +370,15 @@ def timetable_lines(
 ALL_SHEETS = "*"  # instead of the name of one table: all that belong together
 
 
-def together(tables: Sequence[Table]) -> List[Table]:
-    """The sheets of a file that are the same kind of timetable, one for each section, room or day. Empty if there are not at least two."""
+def together(tables: Sequence[Table], what: str = "TIMETABLE") -> List[Table]:
+    """
+    The sheets of a file that are the same kind of timetable, one for each section, room or day, or the same kind of list of
+    rooms, one for each building or floor. Empty if there are not at least two.
+    """
     families: Dict[Any, List[Table]] = {}
     for table in tables:
-        if table.grid or fits(table.columns, "TIMETABLE") >= 3:
+        a_timetable = table.grid or fits(table.columns, "TIMETABLE") >= 3
+        if a_timetable if what == "TIMETABLE" else not a_timetable and fits(table.columns, what) >= 2:
             families.setdefault("grid" if table.grid else tuple(table.columns), []).append(table)
     largest = max(families.values(), key=len, default=[])
     return largest if len(largest) > 1 else []
@@ -518,10 +522,15 @@ def floor_of(text: str) -> Optional[int]:
     return int(number[1]) if number else None
 
 
-def room_lines(table: Table, columns: Dict[str, str]) -> List[Dict[str, Any]]:
+def floor_of_sheet(name: str) -> str:
+    """The name of a sheet if that is a floor: 'Ground Floor', 'GF'. Not '1', which can be anything."""
+    return name if floor_of(name) is not None and not name.strip().isdigit() else ""
+
+
+def room_lines(table: Table, columns: Dict[str, str], building: str = "") -> List[Dict[str, Any]]:
     """
     One line per room. What the list does not say is None: the seats, the floor, the type. `floor_text` is a floor that is
-    not clear. The type "lab" means that it does not say which kind of lab.
+    not clear. The type "lab" means that it does not say which kind of lab. `building`: where a room is if its line does not say it.
     """
     check_columns(columns, table.columns)
     place = {meaning: table.columns.index(column) for meaning, column in columns.items()}
@@ -533,10 +542,10 @@ def room_lines(table: Table, columns: Dict[str, str]) -> List[Dict[str, Any]]:
 
         if not any(text_of(value) for value in row):
             continue
-        floor, seats, kind = said("floor"), said("capacity"), said("type").lower()
+        floor, seats, kind = said("floor") if "floor" in place else floor_of_sheet(table.name), said("capacity"), said("type").lower()
         level = floor_of(floor)
         lines.append({
-            "line": number, "code": said("code"), "name": said("name"), "building": said("building"),
+            "line": number, "code": said("code"), "name": said("name"), "building": said("building") or building,
             "floor": level, **({"floor_text": floor} if floor and level is None else {}),
             "capacity": int(seats) if seats.isdigit() else None,
             "type": next((name for name, pattern in _ROOM_TYPES if re.search(pattern, kind)), None),

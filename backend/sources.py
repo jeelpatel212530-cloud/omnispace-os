@@ -34,7 +34,7 @@ from backend.core import (
 )
 from backend.engines import SanitizedETLWorker
 from backend.room_import import RoomImport
-from backend.room_names import RoomNames
+from backend.room_names import RoomNames, building_of_a_list
 from backend.source_reader import SourceProblem, Table
 from backend.spatial_ai import SpatialAIEngine, resolve_floor_level
 from backend.tenant_vault import TenantVaultEngine
@@ -101,8 +101,16 @@ class DataSources:
         with self._open(tenant_id, given) as source:
             tables = source.tables()
             shown = source_reader.best_first(tables, what)[:MOST_TABLES_SHOWN]
-            many = source_reader.together(tables) if isinstance(source, _Loaded) and what == "TIMETABLE" else []
+            many = source_reader.together(tables, what) if isinstance(source, _Loaded) else []
+            if many and what == "ROOMS" and source_reader.fits(many[0].columns, what) < source_reader.fits(shown[0].columns, what):
+                many = []
+            known = [b for b in self.store.buildings.values() if b["tenant_id"] == tenant_id]
+
+            def building(t: Table) -> Dict[str, str]:
+                return {"building": building_of_a_list((t.name, given.get("file_name") or ""), known)} if what == "ROOMS" else {}
+
             all_of_them = [{
+                **({"building": ""} if what == "ROOMS" else {}),
                 "name": source_reader.ALL_SHEETS, "sheets": [t.name for t in many], "grid": many[0].grid, "suggested": _suggested(many[0], what), "links": {},
                 "columns": [{"name": c, "personal": source_reader.about_people(c)} for c in many[0].columns],
             }] if many else []
@@ -111,6 +119,7 @@ class DataSources:
                 "tables": all_of_them + [{
                     "name": t.name,
                     "grid": t.grid,
+                    **building(t),
                     "columns": [{"name": c, "personal": source_reader.about_people(c)} for c in t.columns],
                     "suggested": _suggested(t, what),
                     "links": source_reader.links(t, tables) if what == "TIMETABLE" else {},
@@ -235,7 +244,12 @@ class DataSources:
         columns = {meaning: column for meaning, column in plan["columns"].items() if column}
         with self._open(tenant_id, given) as source:
             if plan["what"] == "ROOMS":
-                return source_reader.room_lines(source.read(plan["table"], list(columns.values())), columns), []
+                named = plan.get("building") or ""
+                if plan["table"] != source_reader.ALL_SHEETS:
+                    return source_reader.room_lines(source.read(plan["table"], list(columns.values())), columns, named), []
+                return [
+                    {**line, "sheet": t.name} for t in self._sheets(source, "ROOMS")
+                    for line in source_reader.room_lines(source.read(t.name, list(columns.values())), columns, named or _building_on_the_tab(t.name))], []
             names = {}
             for meaning, column in columns.items():
                 link = (plan.get("links") or {}).get(column)
@@ -247,11 +261,15 @@ class DataSources:
                 "rooms": RoomNames(self.store, tenant_id).spellings(), "periods": plan.get("periods"),
                 "first_day_number": plan.get("first_day_number") or "MONDAY_1", "names": names}
             if plan["table"] == source_reader.ALL_SHEETS:
-                sheets = source_reader.together(source.tables())
-                if not sheets:
-                    raise SourceProblem("There are no longer several sheets of the same kind in it. Please choose the sheet.")
-                return source_reader.lines_together([source.read(t.name, list(columns.values())) for t in sheets], columns, **more)
+                return source_reader.lines_together([source.read(t.name, list(columns.values())) for t in self._sheets(source, "TIMETABLE")], columns, **more)
             return source_reader.timetable_lines(source.read(plan["table"], list(columns.values())), columns, **more)
+
+    @staticmethod
+    def _sheets(source: Any, what: str) -> List[Table]:
+        sheets = source_reader.together(source.tables(), what)
+        if not sheets:
+            raise SourceProblem("There are no longer several sheets of the same kind in it. Please choose the sheet.")
+        return sheets
 
     def _import(
         self, tenant_id: str, plan: Dict[str, Any], lines: List[Dict[str, Any]], *, apply: bool, by: Optional[str] = None, source_id: str = "",
@@ -310,6 +328,11 @@ class DataSources:
     def _needs_you(self, source: Dict[str, Any]) -> None:
         self.store.emit_event(source["tenant_id"], "DATA_SOURCE_NEEDS_YOU", {"name": source["name"], "problem": source["problem"]})
         self.tell(source["tenant_id"], f"{source['name']} needs you", source["problem"])
+
+
+def _building_on_the_tab(name: str) -> str:
+    """One sheet for each building. Not when the sheets are floors, or only 'Sheet1'."""
+    return "" if source_reader.floor_of_sheet(name) or re.fullmatch(r"(?:sheet|table|tab|rooms?|list|page)?[\s_-]*\d*", name.strip(), re.I) else name
 
 
 def _suggested(table: Table, what: str) -> Dict[str, str]:

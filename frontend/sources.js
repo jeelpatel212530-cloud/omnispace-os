@@ -133,10 +133,11 @@
     const t = tables.find((x) => x.name === f.table.value);
     const choices = t.columns.filter((c) => !c.personal);
     const personal = t.columns.filter((c) => c.personal).map((c) => c.name);
-    const note = t.sheets ? `These sheets are read together, each for its own section, room or day: ${esc(t.sheets.slice(0, 20).join(", "))}${t.sheets.length > 20 ? ` and ${t.sheets.length - 20} more` : ""}. To read only one, choose it above.`
+    const note = t.sheets ? `These sheets are read together, each for its own ${what === "ROOMS" ? "building or floor" : "section, room or day"}: ${esc(t.sheets.slice(0, 20).join(", "))}${t.sheets.length > 20 ? ` and ${t.sheets.length - 20} more` : ""}. To read only one, choose it above.`
       : t.grid ? "This sheet is drawn as a week, with days on one side and times on the other. OmniSpace reads it as it is." : "Please check what OmniSpace guessed.";
     fill("sourceMeaning", `<p class="muted full">${note}${personal.length ? ` Not read, because it is personal: ${esc(personal.join(", "))}.` : ""}</p>
       ${t.grid ? "" : COLUMNS[what].map(([name, label]) => `<label>${label} <select name="col_${name}"><option value="">Not there</option>${choices.map((c) => `<option ${t.suggested[name] === c.name ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select></label>`).join("")}
+      ${what === "ROOMS" ? `<label id="wholeBuilding" class="full">In which building are these rooms? <input name="building" maxlength="120" value="${esc(t.building || "")}" placeholder="${t.sheets ? "Leave it empty if the sheets are called like the buildings" : "Block C"}" /></label>` : ""}
       ${Object.entries(t.links).map(([column, l]) => `<label class="check full"><input type="checkbox" name="link_${esc(column)}" checked /> ${esc(column)} is only a number. Take the text from ${esc(l.table)}, column ${esc(l.text)}.</label>`).join("")}`);
     document.querySelectorAll("#sourceColumns [data-timetable]").forEach((el) => {
       el.classList.toggle("hidden", what !== "TIMETABLE");
@@ -149,6 +150,7 @@
   function checkColumns() {
     const f = form("sourceColumns");
     $("sourcePeriods").classList.toggle("hidden", !f.col_period?.value);
+    $("wholeBuilding")?.classList.toggle("hidden", Boolean(f.col_building?.value));
     const everyDate = Boolean(f.col_date?.value);
     ["first_day", "last_day"].forEach((name) => { f[name].required = !everyDate && !f[name].disabled; });
     plan = null;
@@ -178,7 +180,7 @@
     const columns = t.grid ? t.suggested : Object.fromEntries(COLUMNS[what].map(([name]) => [name, f[`col_${name}`]]).filter(([, column]) => column));
     const periods = Object.fromEntries((f.periods || "").split("\n").map((l) => l.match(/^\s*(.+?)\s*[=:]?\s+(\d{1,2}[:.]\d{2})\s*(?:-|–|to)\s*(\d{1,2}[:.]\d{2})\s*$/)).filter(Boolean).map((m) => [m[1], [m[2], m[3]]]));
     const next = {
-      what, table: t.name, columns, periods, first_day_number: f.first_day_number || "MONDAY_1", first_day: f.first_day || null, last_day: f.last_day || null, same_number: f.same_number || null,
+      what, table: t.name, columns, periods, first_day_number: f.first_day_number || "MONDAY_1", first_day: f.first_day || null, last_day: f.last_day || null, same_number: f.same_number || null, building: columns.building ? "" : f.building || "",
       links: Object.fromEntries(Object.entries(t.links).filter(([column]) => f[`link_${column}`] && Object.values(columns).includes(column))),
     };
     const r = await send("POST", address("/preview"), { given, plan: next });

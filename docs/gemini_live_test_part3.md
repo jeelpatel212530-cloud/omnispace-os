@@ -188,6 +188,7 @@ New on 26 December, found while reviewing: the list of a second building moved t
 | N-03 | *Buildings* or the list of rooms | C-101 in Block C, D-101 in Block D, 102 as before |
 | N-04 | Timetable, `who_is_where.csv` for the next two weeks | The column Block was found. Weaving goes into D-101. Dyeing is left out: "101 is in more than one building: C-101 in Block C, D-101 in Block D." |
 | N-05 | Ask the assistant "Where is 101?", then "Is 101 in Block D free tomorrow at 10?" | First it asks which one, then it answers for D-101 |
+| N-06 | An Excel file with two sheets, *Block E* and *Block F*, each with `Room No,Seats`, `101,60` and `105,40`. Only look at it | "All 2 sheets together", 4 rooms to add, new buildings Block E and Block F |
 
 ## 6. The documents
 

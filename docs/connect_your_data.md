@@ -59,6 +59,9 @@ as 101 gets its new code then, and everything about it stays. A timetable, a cal
 already came from this source stays in its room. When a list has a known number in another building, it is another room, or the building was wrong
 before: the preview says which of the two it takes and lets the admin choose. "C Block" and "C" are the building "Block C".
 
+**A list of rooms for each building.** If the list has no column for the building, the admin says it once for the whole list; a sheet or a file that
+is called "Block C" is suggested. Several sheets of the same kind are read together, and each is the building (or the floor) it is called after.
+
 **Holidays.** The admin or the facility manager enters them under *Timetable > Days without classes* (`backend/days_off.py`). Weekly classes make
 a pause on them: rooms are free, attendance is not expected, a timetable that is read later knows the day, and everything comes back when the
 day is taken off the list. What was planned for that very day stays: a booking, an exam, a line with a date, a single event of a calendar.

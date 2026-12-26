@@ -15,6 +15,8 @@ from backend.source_reader import plain_code
 Room = Dict[str, Any]
 Building = Dict[str, Any]
 _GENERAL = frozenset("BLOCK BLK BUILDING BLDG WING TOWER THE OF AND".split())
+_A_BUILDING = _GENERAL - {"THE", "OF", "AND"}
+_ABOUT_A_LIST = re.compile(r"(?:rooms?|list|of|the|in|all|details?|data|master|final|new|copy|seats?|capacity|\d{4}|-)", re.I)
 _GENERAL_WORD = re.compile(rf"\b(?:{'|'.join(sorted(_GENERAL))})\b")
 _ROOM_WORD = re.compile(r"\b(?:ROOM|RM)\b\W*(?:NO\b\W*)?")
 
@@ -57,6 +59,16 @@ def in_front(names: Iterable[str]) -> Dict[str, str]:
         can_be[name] = [s for s in dict.fromkeys(short) if re.search(r"[^\W\d]", s)] or [" ".join(name.upper().split())]
     times = Counter(s for found in can_be.values() for s in found)
     return {name: next((s for s in found if times[s] == 1), found[-1]) for name, found in can_be.items()}
+
+
+def building_of_a_list(names: Iterable[str], buildings: Sequence[Building]) -> str:
+    """The building that a sheet or a file is called after: 'Block F' of Block_F_rooms.xlsx. Empty if its name does not say one."""
+    for name in names:
+        text = " ".join(w for w in re.split(r"[\s_]+", re.sub(r"\.\w{2,4}$", "", name)) if w and not _ABOUT_A_LIST.fullmatch(w))
+        known = building_called(text, buildings, loosely=True)
+        if known or _own(_words(text)) and set(_words(text)) & _A_BUILDING:
+            return str(known["name"]) if known else text
+    return ""
 
 
 def is_a_number(code: str) -> bool:
