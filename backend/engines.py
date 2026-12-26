@@ -395,6 +395,22 @@ class GridBuilderNormalizer:
         return rec
 
 
+NO_GROUPS = ("CSV-IMPORT", "ICS-SYNC", "COHORT-GENERAL", "")  # what stands there when nobody said who sits in a class
+
+
+def _plain(group: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "", group.lower())
+
+
+def _groups_of(cohort: Optional[str]) -> List[str]:
+    return [g for g in re.split(r"\s*[,;]\s*", cohort or "") if g not in NO_GROUPS]
+
+
+def _said_by(ev: Dict[str, Any]) -> Dict[str, List[str]]:
+    """Which groups sit in a class, by who says so: mostly only the file or source that it came from."""
+    return dict(ev.get("groups_by") or {ev.get("sync_source") or "": _groups_of(ev.get("cohort_id"))})
+
+
 class SanitizedETLWorker:
     """Reads a weekly timetable from a CSV file and leaves out personal details. The format is in pilot_kit/README."""
 
@@ -459,19 +475,19 @@ class SanitizedETLWorker:
         first_line: Dict[Tuple[Any, ...], int] = {}
         groups: Dict[Tuple[Any, ...], List[str]] = {}
         of_line: Dict[Tuple[str, str, datetime, datetime], Tuple[Any, ...]] = {}
-        number = 1
+        number, sheet = 1, ""
 
         def flag(kind: str, detail: str, left_out: bool = True) -> None:
-            flagged.append({"row": len(lines), "line": number, "type": kind, "detail": detail, "left_out": left_out})
+            flagged.append({"row": len(lines), "line": number, "type": kind, "detail": f"{sheet}: {detail}" if sheet else detail, "left_out": left_out})
 
         if missing:
             flag("MISSING_COLUMNS", f"The first line must name the columns. Missing: {', '.join(missing)}.")
 
         for given in lines_in:
-            number = given["line"]
+            number, sheet = given["line"], given.get("sheet", "")
             line = {}
             for name, text in given.items():
-                if name == "line":
+                if name in ("line", "sheet"):
                     continue
                 line[name], count = self.hide_private(text)
                 redactions += count
@@ -517,24 +533,37 @@ class SanitizedETLWorker:
                     if end > utc_now():
                         classes[(course, room["space_id"], start, end)] = self._imported_class(tenant_id, course, room, start, end, people, created_by, source)
                         of_line[(course, room["space_id"], start, end)] = same
-        for key, ev in classes.items():
-            ev["cohort_id"] = ", ".join(groups[of_line[key]]) or ev["cohort_id"]
-
         old = self._classes_of_courses(tenant_id, {c for c, *_ in first_line}, term, org, source if whole else None, classes)
         new = {ev["event_id"]: ev for key, ev in classes.items() if key not in old}
         theirs = [
             (key, ev) for key, ev in old.items() if ev["status"] == "ACTIVE" and ev.get("sync_source") == source and key[3] > utc_now()
         ]
-        gone = [ev for key, ev in theirs if key not in classes]
-        # Who sits in it can change, and how many; without a number the known one stays.
-        corrected = [
-            (ev, now) for key, ev in theirs if key in classes
-            for now in [{k: classes[key][k] for k in ("cohort_id", "attendee_count") if classes[key][k] not in (None, ev.get(k))}] if now
-        ]
+        gone, corrected = [], []
+        mentioned = {_plain(g) for named in groups.values() for g in _groups_of(", ".join(named))}
+        for key, ev in classes.items():
+            ev["cohort_id"] = ", ".join(groups[of_line[key]]) or ev["cohort_id"]
+        for key, ev in old.items():
+            told, said = classes.get(key), _said_by(ev)
+            if ev["status"] != "ACTIVE" or key[3] <= utc_now() or not (told or source in said):
+                continue
+            now = self._who_sits_there(said, source, _groups_of(told["cohort_id"]) if told else None, mentioned, whole)
+            if not now:
+                gone.append(ev)
+                continue
+            change: Dict[str, Any] = {"cohort_id": ", ".join(dict.fromkeys(g for named in now.values() for g in named)) or ev.get("cohort_id")}
+            if told and told["attendee_count"] is not None and ev.get("sync_source") == source:  # without a number the known one stays
+                change["attendee_count"] = told["attendee_count"]
+            if any(ev.get(k) != v for k, v in change.items()):
+                corrected.append(ev)
+            if apply:
+                ev.update(change)
+                ev.pop("groups_by", None)
+                if len(now) > 1:
+                    ev["groups_by"] = now
+                if (ev.get("sync_source") or "") not in now:  # its own source no longer has it, but another one does
+                    ev["sync_source"] = next(iter(now))
         if apply:
             self.store.schedules.update(new)
-            for ev, now in corrected:
-                ev.update(now)
             for key, ev in theirs:
                 if key in classes and key[1] == ev["space_id"]:
                     stays_where_it_is(ev)
@@ -559,6 +588,22 @@ class SanitizedETLWorker:
             "overlaps": self.store.overlapping_classes(tenant_id, new),
             "over_bookings": self.store.overlapping_classes(tenant_id, new, apart_from=source) if whole else [],
         }
+
+    @staticmethod
+    def _who_sits_there(said: Dict[str, List[str]], source: str, told: Optional[List[str]], mentioned: set[str], whole: bool) -> Dict[str, List[str]]:
+        """
+        Who says which groups sit in a class, after `source` was read. `told`: the groups it names for this class, None when
+        it does not have the class. A connected source is complete. A file is about the groups that are `mentioned` in it,
+        so the file of one section says nothing about the classes of the others. Empty: nobody has this class any more.
+        """
+        before = said.get(source)
+        now = {who: named for who, named in said.items() if who != source or told is not None}
+        others = [] if whole else [g for g in before or [] if _plain(g) not in mentioned]
+        if told is not None:
+            now[source] = [*others, *told] if told else before or []
+        elif before and mentioned and others:
+            now = {who: others if who == source else named for who, named in said.items()}
+        return now
 
     @classmethod
     def hide_private(cls, text: str) -> Tuple[str, int]:
@@ -637,7 +682,7 @@ class SanitizedETLWorker:
         found = {}
         today = utc_now().astimezone(campus_timezone(org)).date()
         for ev in self.store.schedules.values():
-            if ev["tenant_id"] != tenant_id or not term or not (ev["course_or_dept_code"] in courses or source and ev.get("sync_source") == source):
+            if ev["tenant_id"] != tenant_id or not term or not (ev["course_or_dept_code"] in courses or source and source in (ev.get("sync_source"), *ev.get("groups_by", ()))):
                 continue
             start, end = parse_iso(ev["start_time"]), parse_iso(ev["end_time"])
             kept = ev["status"] != "CANCELLED" or ev.get("cancelled_in_app")

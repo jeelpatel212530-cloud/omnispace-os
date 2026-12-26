@@ -41,6 +41,11 @@ One line per class: a day of the week (name, short form or number) or a date; st
 or a period number with the institution's own period times. A column can point to another table (`room_id` → `rooms.code`).
 Or a weekly grid as people draw it in Excel: days on one side, times on the other, "DBMS LH-204" in the cells.
 
+**One sheet or file for each section.** Sheets of the same kind (one for each section, room or day) are read together. A file is about
+the sections that are named in it, by a column, by the sheet or by the name of the file. So the list of 4B never cancels a class
+of 4A, and a lecture that stands in both lists is one class with both groups. What would be cancelled is named in the preview.
+A list that names no section says all there is about its courses.
+
 **Times.** "2:00" is two in the afternoon when nothing in the table is written like 14:00, also when Excel made 02:00 of it, and
 "5:30 to 7:00" is an evening. The preview says so. "06:00" alone stays a morning. The same is true for *From a spreadsheet*.
 

@@ -117,12 +117,12 @@
     }
     const found = await send("POST", address("/look"), { what, given });
     tables = found.tables;
-    fillSelect(form("sourceColumns").table, tables.map((t) => [t.name, t.grid ? `${t.name} (drawn as a week)` : t.name]));
+    fillSelect(form("sourceColumns").table, tables.map((t) => [t.name, t.sheets ? `All ${t.sheets.length} sheets together` : t.grid ? `${t.name} (drawn as a week)` : t.name]));
     form("sourceColumns").table.value = tables[0].name;
     chooseTable();
     $("sourceColumns").classList.remove("hidden");
     $("sourceColumns").scrollIntoView({ block: "nearest" });
-    return found.count === 1 ? "Found it." : `Found ${found.count} tables. The one that fits best is chosen.`;
+    return tables[0].sheets ? `Found ${tables[0].sheets.length} sheets that belong together. All of them are chosen.` : found.count === 1 ? "Found it." : `Found ${found.count} tables. The one that fits best is chosen.`;
   });
 
   // ---- 2: which column is what? ------------------------------------------------------
@@ -131,7 +131,8 @@
     const t = tables.find((x) => x.name === form("sourceColumns").table.value);
     const choices = t.columns.filter((c) => !c.personal);
     const personal = t.columns.filter((c) => c.personal).map((c) => c.name);
-    const note = t.grid ? "This sheet is drawn as a week, with days on one side and times on the other. OmniSpace reads it as it is." : "Please check what OmniSpace guessed.";
+    const note = t.sheets ? `These sheets are read together, each for its own section, room or day: ${esc(t.sheets.slice(0, 20).join(", "))}${t.sheets.length > 20 ? ` and ${t.sheets.length - 20} more` : ""}. To read only one, choose it above.`
+      : t.grid ? "This sheet is drawn as a week, with days on one side and times on the other. OmniSpace reads it as it is." : "Please check what OmniSpace guessed.";
     fill("sourceMeaning", `<p class="muted full">${note}${personal.length ? ` Not read, because it is personal: ${esc(personal.join(", "))}.` : ""}</p>
       ${t.grid ? "" : COLUMNS[what].map(([name, label]) => `<label>${label} <select name="col_${name}"><option value="">Not there</option>${choices.map((c) => `<option ${t.suggested[name] === c.name ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select></label>`).join("")}
       ${Object.entries(t.links).map(([column, l]) => `<label class="check full"><input type="checkbox" name="link_${esc(column)}" checked /> ${esc(column)} is only a number. Take the text from ${esc(l.table)}, column ${esc(l.text)}.</label>`).join("")}`);
@@ -160,6 +161,7 @@
     const list = (left) => r.anomalies_flagged.filter((a) => a.left_out === left).map((a) => `Line ${a.line}: ${a.detail}`);
     const part = (items, title) => (items.length ? `<h4>${title} (${items.length})</h4><ul>${items.slice(0, 30).map((l) => `<li>${esc(l)}</li>`).join("")}${items.length > 30 ? `<li>and ${items.length - 30} more</li>` : ""}</ul>` : "");
     return `${(r.notes || []).map((n) => `<p class="muted">${esc(n)}</p>`).join("")}${what === "ROOMS" && r.new_buildings.length ? `<p class="muted">New buildings: ${esc(r.new_buildings.join(", "))}.</p>` : ""}
+      ${part((r.to_cancel || []).map((c) => `${c.course} in ${c.room_code}, ${c.times === 1 ? "once" : `${c.times} times`}`), r.applied ? "Cancelled, because they are no longer there" : "To be cancelled, because they are no longer there")}
       ${part(list(true), "Lines left out")}${part(list(false), "Worth a look")}${part((r.overlaps || []).map((o) => `${o.room_code}: ${o.classes.join(" and ")}, first ${when(o.first_time)}${o.times > 1 ? `, ${o.times} times` : ""}`), "Classes at the same time in one room")}`;
   }
 

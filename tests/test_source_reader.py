@@ -86,6 +86,35 @@ class TestFiles(unittest.TestCase):
         self.assertEqual([t.name for t in reader.best_first(tables, "TIMETABLE")][0], "Classes")
         self.assertEqual([t.name for t in reader.best_first(tables, "ROOMS")][0], "Rooms")
 
+    def test_sheets_that_belong_together(self) -> None:
+        def week(course: str) -> list:
+            return [["Day", "9:00-10:00", "2:00-3:00"], ["Mon", f"{course} LH-204", "Lab LAB 2"], ["Tue", "", f"{course} LH-204"]]
+
+        tables = reader.tables_of_file("cse.xlsx", sheet(*week("DBMS"), title="CSE 4A", more=[("CSE 4B", week("OS")), ("Notes", [["Remember", "x"], ["a", "b"]])]))
+        self.assertEqual([t.name for t in reader.together(tables)], ["CSE 4A", "CSE 4B"])
+        lines, notes = reader.lines_together(reader.together(tables), {"course_code": "class", "day": "day", "start_time": "from", "end_time": "to"}, rooms=("LH-204", "LAB 2"))
+        self.assertEqual({(x["sheet"], x["group"], x["course_code"], x["room_code"], x["start_time"]) for x in lines if x["day"] == "Mon"}, {
+            ("CSE 4A", "CSE 4A", "DBMS", "LH-204", "09:00"), ("CSE 4A", "CSE 4A", "Lab", "LAB 2", "14:00"),
+            ("CSE 4B", "CSE 4B", "OS", "LH-204", "09:00"), ("CSE 4B", "CSE 4B", "Lab", "LAB 2", "14:00")})
+        self.assertEqual(len(notes), 1)  # said once, not for each sheet
+
+    def test_lists_with_the_same_columns_belong_together_too(self) -> None:
+        head = ["Subject", "Room", "From", "To"]
+        by_section = reader.tables_of_file("a.xlsx", sheet([*head, "Day"], ["DBMS", "LH-204", "9:00", "10:00", "Mon"], title="CSE 4A", more=[("CSE 4B", [[*head, "Day"], ["OS", "LH-204", "9:00", "10:00", "Tue"]])]))
+        columns = reader.guess(by_section[0].columns, "TIMETABLE")
+        self.assertEqual([x["group"] for x in reader.lines_together(reader.together(by_section), columns)[0]], ["CSE 4A", "CSE 4B"])
+        self.assertEqual(weekly(by_section[1])[0]["group"], "CSE 4B")  # also when only one of them is read
+        by_day = reader.tables_of_file("a.xlsx", sheet(head, ["DBMS", "LH-204", "9:00", "10:00"], title="Monday", more=[("Tuesday", [head, ["OS", "LH-204", "9:00", "10:00"]])]))
+        columns = reader.guess(by_day[0].columns, "TIMETABLE")
+        self.assertEqual([(x["day"], x.get("group")) for x in reader.lines_together(reader.together(by_day), columns)[0]], [("Monday", None), ("Tuesday", None)])
+        self.assertEqual(reader.together(reader.tables_of_file("a.xlsx", sheet([*head, "Day"], ["DBMS", "LH-204", "9:00", "10:00", "Mon"]))), [])
+
+    def test_a_week_in_a_file_of_its_own_is_named_after_the_file(self) -> None:
+        week = [["Day", "9:00-10:00", "10:00-11:00"], ["Mon", "DBMS LH-204", "OS LAB 2"]]
+        plan = {"columns": {"course_code": "class", "day": "day", "start_time": "from", "end_time": "to"}}
+        self.assertEqual(weekly(reader.tables_of_file("CSE 4A.xlsx", sheet(*week))[0], dict(plan))[0]["group"], "CSE 4A")
+        self.assertEqual(weekly(reader.tables_of_file("CSE.xlsx", sheet(*week, title="CSE 4B"))[0], dict(plan))[0]["group"], "CSE 4B")
+
     def test_what_cannot_be_read_is_explained(self) -> None:
         for name, data, word in (("old.xls", b"\xd0\xcf\x11\xe0", ".xlsx"), ("a.pdf", b"%PDF-1.4", "Excel"), ("a.xlsx", b"nonsense", "opened"), ("a.csv", b"", "empty")):
             with self.assertRaisesRegex(reader.SourceProblem, word):
@@ -99,6 +128,8 @@ class TestColumns(unittest.TestCase):
         lines = weekly(table, {**plan})
         self.assertEqual((lines[0]["day"], lines[0]["start_time"], lines[0]["end_time"]), ("Monday", "09:50", "10:40"))
         self.assertEqual((lines[1]["day"], lines[1]["start_time"]), ("Sunday", ""))  # no such period: the import says so
+        late = weekly(reader.Table("tt", table.columns, [["MA101", "LH-204", 1, 6]]), {"periods": {"6": ["2:00", "2:50"]}})
+        self.assertEqual((late[0]["start_time"], late[0]["end_time"]), ("14:00", "14:50"))
         self.assertEqual(weekly(table, {**plan, "first_day_number": "SUNDAY_1"})[0]["day"], "Sunday")
         self.assertEqual(weekly(table, {**plan, "first_day_number": "MONDAY_0"})[0]["day"], "Tuesday")
 

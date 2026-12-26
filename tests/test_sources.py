@@ -92,6 +92,73 @@ class TestAFile(SourcesCase):
         self.assertIn("A102", rooms)  # rooms that are not in the file stay
 
 
+class TestManySheets(SourcesCase):
+    PLAN = {"table": "*", "columns": {"course_code": "class", "day": "day", "start_time": "from", "end_time": "to"}}
+
+    def book(self, **sheets) -> dict:
+        import io
+
+        import openpyxl
+
+        book = openpyxl.Workbook()
+        book.remove(book.active)
+        for name, rows in sheets.items():
+            page = book.create_sheet(name.replace("_", " "))
+            for row in rows:
+                page.append(row)
+        out = io.BytesIO()
+        book.save(out)
+        return {"kind": "FILE", "file_name": "cse.xlsx", "file_base64": base64.b64encode(out.getvalue()).decode()}
+
+    def groups(self) -> set:
+        return {(ev["course_or_dept_code"], ev["space_id"], ev["cohort_id"]) for ev in self.store.schedules.values() if ev["tenant_id"] == COLLEGE and ev["status"] == "ACTIVE"}
+
+    def test_all_sections_at_once(self) -> None:
+        given = self.book(
+            CSE_4A=[["Day", "9:00-10:00", "2:00-3:00"], ["Mon", "Maths A101", "Physics S101"]],
+            CSE_4B=[["Day", "9:00-10:00", "2:00-3:00"], ["Mon", "Maths A102", "Physics S101"], ["Tue", "Maths Q999", ""]])
+        seen = self.send("look", what="TIMETABLE", given=given)
+        self.assertEqual((seen["tables"][0]["name"], seen["tables"][0]["sheets"], len(seen["tables"])), ("*", ["CSE 4A", "CSE 4B"], 3))
+        self.assertEqual(seen["tables"][0]["suggested"], self.PLAN["columns"])
+        before = self.send("preview", given=given, plan=self.plan(**self.PLAN))
+        self.assertEqual((before["classes_to_add"], before["classes_to_cancel"], len(before["notes"])), (6, 0, 1))
+        self.assertIn("CSE 4B: It does not say in which room Maths Q999 is.", before["anomalies_flagged"][-1]["detail"])
+        self.send("connect", name="", given=given, plan=self.plan(**self.PLAN))
+        self.assertEqual(self.groups(), {("Maths", "A101", "CSE 4A"), ("Maths", "A102", "CSE 4B"), ("Physics", "S101", "CSE 4A, CSE 4B")})
+
+    def test_one_sheet_after_the_other(self) -> None:
+        given = self.book(
+            CSE_4A=[["Day", "9:00-10:00", "2:00-3:00"], ["Mon", "Maths A101", "Physics S101"]],
+            CSE_4B=[["Day", "9:00-10:00", "2:00-3:00"], ["Mon", "Maths A102", "Physics S101"]])
+        for name in ("CSE 4A", "CSE 4B"):
+            done = self.send("connect", name="", given=given, plan=self.plan(**{**self.PLAN, "table": name}))["result"]
+            self.assertEqual(done["classes_to_cancel"], 0)
+        self.assertEqual(self.groups(), {("Maths", "A101", "CSE 4A"), ("Maths", "A102", "CSE 4B"), ("Physics", "S101", "CSE 4A, CSE 4B")})
+
+    def test_two_connected_lists_share_a_lecture(self) -> None:
+        columns = {**self.plan()["columns"], "group": "Section"}
+        ids = {}
+        for section in ("CSE 4A", "CSE 4B"):
+            made = self.send("connect", name=section, given={"kind": "CAMPUS_PROGRAM"}, plan=self.plan(columns=columns))
+            ids[section] = made["source"]["source_id"]
+
+        def sent(section: str, *courses: str) -> None:
+            rows = [{"line": n, "course_code": c, "room_code": "S101", "day": day, "start_time": "09:00", "end_time": "10:00", "group": section}
+                    for n, (c, day) in enumerate(zip(courses, ("Mon", "Tue", "Wed", "Thu"), strict=False))]
+            deps.data_sources.received(COLLEGE, ids[section], rows)
+
+        for _ in range(2):  # reading again changes nothing
+            sent("CSE 4A", "Physics", "Maths", "Chemistry", "Biology")
+            sent("CSE 4B", "Physics", "Maths")
+            self.assertEqual(self.groups(), {("Physics", "S101", "CSE 4A, CSE 4B"), ("Maths", "S101", "CSE 4A, CSE 4B"), ("Chemistry", "S101", "CSE 4A"), ("Biology", "S101", "CSE 4A")})
+        sent("CSE 4B", "Physics", "")  # 4B no longer goes to Maths, 4A still does
+        self.send(f"{ids['CSE 4B']}/read", anyway=True) if self.store.data_sources[ids["CSE 4B"]]["waiting"] else None
+        self.assertIn(("Maths", "S101", "CSE 4A"), self.groups())
+        deps.data_sources.received(COLLEGE, ids["CSE 4A"], [
+            {"line": n, "course_code": c, "room_code": "S101", "day": d, "start_time": "09:00", "end_time": "10:00", "group": "CSE 4A"} for n, (c, d) in enumerate((("Maths", "Tue"), ("Chemistry", "Wed"), ("Biology", "Thu")))])
+        self.assertIn(("Physics", "S101", "CSE 4B"), self.groups())  # 4A no longer goes there, the lecture is not cancelled
+
+
 class TestConnected(SourcesCase):
     def test_it_is_read_again_and_follows_the_source(self) -> None:
         self.connect()

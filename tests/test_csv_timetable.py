@@ -40,6 +40,36 @@ class CsvCase(CampusCase):
         return [(p["line"], p["detail"]) for p in self.result(*lines, **extra)["anomalies_flagged"] if p["left_out"]]
 
 
+class TestOneFileForEachSection(CsvCase):
+    HEAD = "course_code,room_code,day,start_time,end_time,group"
+
+    def seen(self) -> set:
+        return {(ev["title"], ev["space_id"], ev["cohort_id"]) for ev in self.rows()}
+
+    def section(self, *lines: str) -> dict:
+        return self.add(*lines, head=self.HEAD)
+
+    def test_the_file_of_one_section_leaves_the_others_alone(self) -> None:
+        self.section("Maths,A101,Mon,09:00,10:00,CSE 4A", "Physics,S101,Mon,11:00,12:00,CSE 4A")
+        done = self.section("Maths,A102,Tue,09:00,10:00,CSE 4B", "Physics,S101,Mon,11:00,12:00,CSE 4B")
+        self.assertEqual((done["classes_to_add"], done["classes_to_cancel"], done["classes_to_change"]), (2, 0, 2))  # two weeks
+        self.assertEqual(self.seen(), {("Maths", "A101", "CSE 4A"), ("Physics", "S101", "CSE 4A, CSE 4B"), ("Maths", "A102", "CSE 4B")})
+        again = self.section("Maths,A102,Tue,09:00,10:00,CSE 4B", "Physics,S101,Mon,11:00,12:00,CSE 4B")
+        self.assertEqual((again["classes_to_add"], again["classes_to_cancel"], again["classes_to_change"]), (0, 0, 0))
+
+    def test_a_newer_file_of_a_section_replaces_the_older_one(self) -> None:
+        self.section("Maths,A101,Mon,09:00,10:00,CSE 4A", "Physics,S101,Mon,11:00,12:00,CSE 4A")
+        self.section("Maths,A102,Tue,09:00,10:00,CSE 4B", "Physics,S101,Mon,11:00,12:00,CSE 4B")
+        done = self.section("Maths,A103,Wed,09:00,10:00,cse-4a", "Physics,A103,Thu,11:00,12:00,CSE-4A")
+        self.assertEqual((done["classes_to_add"], done["classes_to_cancel"]), (4, 2))
+        self.assertEqual(self.seen(), {("Maths", "A103", "cse-4a"), ("Physics", "A103", "CSE-4A"), ("Physics", "S101", "CSE 4B"), ("Maths", "A102", "CSE 4B")})
+
+    def test_a_file_without_sections_says_all_about_its_courses_and_keeps_known_groups(self) -> None:
+        self.section("Maths,A101,Mon,09:00,10:00,CSE 4A", "Maths,A102,Tue,09:00,10:00,CSE 4B")
+        self.add("Maths,A101,Mon,09:00,10:00", head="course_code,room_code,day,start_time,end_time")
+        self.assertEqual(self.seen(), {("Maths", "A101", "CSE 4A")})
+
+
 class TestAdding(CsvCase):
     def test_look_first_then_add(self) -> None:
         line = "CS-1,A101,Monday,09:00,10:30,50"

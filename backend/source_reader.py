@@ -38,6 +38,7 @@ class Table:
     first_line: int = 2  # where the first row is in the file
     title: str = ""  # what stands above the table
     grid: bool = False  # it was drawn as a week: days on one side, times on the other
+    group: str = ""  # who sits in these classes, when the sheet or the file is named after them
 
 
 # ----------------------------------------------------------------------------
@@ -321,8 +322,8 @@ def timetable_lines(
         if not any(text_of(value) for value in row):
             continue
         line: Dict[str, Any] = {"line": number, "course_code": said("course_code"), "room_code": said("room_code")}
-        if "group" in place or table.grid:
-            line["group"] = said("group") if "group" in place else table.name  # a week is mostly drawn for one group, named on its tab
+        if "group" in place or table.group:
+            line["group"] = said("group") if "group" in place else table.group
         if table.grid:
             line["line"] = row[table.columns.index("line")]
             line["course_code"], line["room_code"] = _cell_of_a_grid(said("course_code"), rooms, table)
@@ -334,14 +335,17 @@ def timetable_lines(
         elif isinstance(cell("start_time"), dt.datetime) or re.match(r"\d{4}-\d{2}-\d{2}[ T]", text_of(cell("start_time"))):
             line["date"] = text_of(cell("start_time"))[:10]
         else:
-            line["day"] = ""
+            line["day"] = table.name if _day_numbers(table.name) else ""  # one sheet for each day
         both = time_range(cell("time_range")) if "time_range" in place else None
         if both:
             start, end, how = both
             times += [(line, "start_time", start, how), (line, "end_time", end, how)]
         elif "period" in place and "start_time" not in place:
-            begin_end = (periods or {}).get(said("period"), ("", ""))
-            line["start_time"], line["end_time"] = begin_end[0], begin_end[1]
+            for meaning, text in zip(("start_time", "end_time"), (periods or {}).get(said("period"), ("", "")), strict=False):
+                minutes, how = clock(text)
+                line[meaning] = text
+                if minutes is not None:
+                    times.append((line, meaning, minutes, how))
         else:
             for meaning in ("start_time", "end_time"):
                 minutes, how = clock(cell(meaning))
@@ -356,6 +360,30 @@ def timetable_lines(
     afternoon = _read_the_clock(times)
     order = ("line", "course_code", "room_code", "day", "date", "start_time", "end_time", "expected_headcount", "group")
     return [{k: line[k] for k in order if k in line} for line in lines], ([AFTERNOON] if afternoon else [])
+
+
+ALL_SHEETS = "*"  # instead of the name of one table: all that belong together
+
+
+def together(tables: Sequence[Table]) -> List[Table]:
+    """The sheets of a file that are the same kind of timetable, one for each section, room or day. Empty if there are not at least two."""
+    families: Dict[Any, List[Table]] = {}
+    for table in tables:
+        if table.grid or fits(table.columns, "TIMETABLE") >= 3:
+            families.setdefault("grid" if table.grid else tuple(table.columns), []).append(table)
+    largest = max(families.values(), key=len, default=[])
+    return largest if len(largest) > 1 else []
+
+
+def lines_together(tables: Sequence[Table], columns: Dict[str, str], **more: Any) -> Tuple[List[Dict[str, Any]], List[str]]:
+    """The lines of several sheets as one timetable. Each line knows its sheet."""
+    lines: List[Dict[str, Any]] = []
+    notes: Dict[str, None] = {}
+    for table in tables:
+        found, remarks = timetable_lines(table, columns, **more)
+        lines += [{**line, "sheet": table.name} for line in found]
+        notes.update(dict.fromkeys(remarks))
+    return lines, list(notes)
 
 
 def _cell_of_a_grid(text: str, rooms: Sequence[str], table: Table) -> Tuple[str, str]:
@@ -463,6 +491,11 @@ def tables_of_file(name: str, data: bytes) -> List[Table]:
     found = [_table(title, rows) for title, rows in sheets if any(any(text_of(v) for v in row) for row in rows)]
     if not found:
         raise SourceProblem("There is nothing in this file.")
+    many = together(found)
+    for table in found:  # a week is mostly drawn for one group, and one of many equal sheets is about one
+        about = table.name if not re.fullmatch(r"(sheet|table|tabelle)\s*\d*", table.name, re.I) else re.sub(r"\.\w+$", "", name)
+        if (table.grid or table in many) and not _day_numbers(about):
+            table.group = about
     return found
 
 

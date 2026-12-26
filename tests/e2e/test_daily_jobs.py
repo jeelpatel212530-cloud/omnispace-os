@@ -471,6 +471,28 @@ def own_data_is_found_and_brought_in(browser: Browser) -> None:
     page.get_by_role("button", name="Import it", exact=True).click()
     expect(out).to_contain_text("4 classes added")
     assert "Iyer" not in page.content()
+    # One sheet for each section: all of them at once, and nobody else's classes are cancelled.
+    week = lambda room, more: [["Day", "3:00-4:00", "4:00-5:00"], ["Tuesday", f"Networks {room}", "Seminar Z-101"], *more]  # noqa: E731
+    page.select_option('#sourceWhere [name="kind"]', "FILE")
+    page.set_input_files('#sourceWhere [name="file"]', _excel(("B.Tech 5A", week("Z-101", [])), ("B.Tech 5B", week("Z-102", [["Wednesday", "", "Yoga Z-999"]]))))
+    page.click("#btnFindData")
+    expect(page.locator('#sourceColumns [name="table"] option:checked')).to_have_text("All 2 sheets together")
+    expect(page.locator("#sourceMeaning")).to_contain_text("B.Tech 5A, B.Tech 5B")
+    page.fill('#sourceColumns [name="first_day"]', first)
+    page.fill('#sourceColumns [name="last_day"]', last)
+    page.get_by_role("button", name="Show what would happen").click()
+    expect(out).to_contain_text("6 classes to add, 0 already there, 0 to cancel")
+    expect(out).to_contain_text("B.Tech 5B: ")
+    page.get_by_role("button", name="Import it", exact=True).click()
+    expect(out).to_contain_text("6 classes added")
+    # A newer list of 5B alone, in which its Networks is gone: that is said by name, and 5A keeps its own.
+    page.set_input_files('#sourceWhere [name="file"]', _excel(("B.Tech 5B", [["Day", "3:00-4:00", "4:00-5:00"], ["Tuesday", "", "Seminar Z-101"], ["Friday", "Networks Z-102", ""]])))
+    page.click("#btnFindData")
+    page.fill('#sourceColumns [name="first_day"]', first)
+    page.fill('#sourceColumns [name="last_day"]', last)
+    page.get_by_role("button", name="Show what would happen").click()
+    expect(out).to_contain_text("2 classes to add, 2 already there, 2 to cancel")
+    expect(out).to_contain_text("Networks in Z-102, 2 times")
     # A database only the campus can reach.
     page.select_option('#sourceWhere [name="kind"]', "CAMPUS_PROGRAM")
     page.fill('#sourceWhere [name="name"]', "Our ERP")

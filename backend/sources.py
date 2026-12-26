@@ -99,9 +99,14 @@ class DataSources:
         with self._open(tenant_id, given) as source:
             tables = source.tables()
             shown = source_reader.best_first(tables, what)[:MOST_TABLES_SHOWN]
+            many = source_reader.together(tables) if isinstance(source, _Loaded) and what == "TIMETABLE" else []
+            all_of_them = [{
+                "name": source_reader.ALL_SHEETS, "sheets": [t.name for t in many], "grid": many[0].grid, "suggested": _suggested(many[0], what), "links": {},
+                "columns": [{"name": c, "personal": source_reader.about_people(c)} for c in many[0].columns],
+            }] if many else []
             return {
                 "count": len(tables),
-                "tables": [{
+                "tables": all_of_them + [{
                     "name": t.name,
                     "grid": t.grid,
                     "columns": [{"name": c, "personal": source_reader.about_people(c)} for c in t.columns],
@@ -236,10 +241,15 @@ class DataSources:
                     rows = source.read(link["table"], [link["key"], link["text"]])
                     key, text = rows.columns.index(link["key"]), rows.columns.index(link["text"])
                     names[meaning] = {source_reader.text_of(row[key]): source_reader.text_of(row[text]) for row in rows.rows if len(row) > max(key, text)}
-            table = source.read(plan["table"], list(columns.values()))
-        rooms = [s["code"] for s in self.store.spaces.values() if s["tenant_id"] == tenant_id]
-        return source_reader.timetable_lines(
-            table, columns, rooms=rooms, periods=plan.get("periods"), first_day_number=plan.get("first_day_number") or "MONDAY_1", names=names)
+            more = {
+                "rooms": [s["code"] for s in self.store.spaces.values() if s["tenant_id"] == tenant_id], "periods": plan.get("periods"),
+                "first_day_number": plan.get("first_day_number") or "MONDAY_1", "names": names}
+            if plan["table"] == source_reader.ALL_SHEETS:
+                sheets = source_reader.together(source.tables())
+                if not sheets:
+                    raise SourceProblem("There are no longer several sheets of the same kind in it. Please choose the sheet.")
+                return source_reader.lines_together([source.read(t.name, list(columns.values())) for t in sheets], columns, **more)
+            return source_reader.timetable_lines(source.read(plan["table"], list(columns.values())), columns, **more)
 
     def _import(
         self, tenant_id: str, plan: Dict[str, Any], lines: List[Dict[str, Any]], *, apply: bool, by: Optional[str] = None, source_id: str = "",
