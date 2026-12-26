@@ -256,6 +256,7 @@ document.addEventListener("click", (e) => {
 /** `work` gets the fields of the form, and returns a sentence that says what happened. */
 function onSubmit(target, work) {
   const form = typeof target === "string" ? $(target) : target;
+  form?.addEventListener("input", () => form.querySelector(".form-msg")?.remove()); // the last answer was about something else
   form?.addEventListener("submit", (e) => {
     e.preventDefault();
     busy(form.querySelector("[type=submit]"), async () => {

@@ -94,6 +94,7 @@
     ["sourceColumns", "sourceConnect"].forEach((id) => $(id).classList.add("hidden"));
     showBox("sourceOutput", "");
     $("sourceOutput").classList.add("hidden");
+    document.querySelectorAll("#sourceWhere .form-msg, #sourceColumns .form-msg, #sourceConnect .form-msg").forEach((el) => el.remove());
   }
   $("sourceWhere").elements.kind.addEventListener("change", askWhere);
   $("sourceWhere").addEventListener("input", (e) => { if (e.target.name !== "kind") startAgain(); });

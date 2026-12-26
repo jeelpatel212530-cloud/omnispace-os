@@ -455,8 +455,9 @@ def own_data_is_found_and_brought_in(browser: Browser) -> None:
     page.get_by_role("button", name="Import it", exact=True).click()
     expect(page.locator("#sourceOutput")).to_contain_text("Imported.")
     expect(page.locator("#sourceOutput")).to_contain_text("2 rooms added")
-    # Then the timetable that somebody drew as a week.
+    # Then the timetable that somebody drew as a week. What was said about the rooms is gone.
     page.select_option('#sourceWhere [name="what"]', "TIMETABLE")
+    expect(page.locator("#sourceWhere .form-msg")).to_have_count(0)
     page.set_input_files('#sourceWhere [name="file"]', book)
     page.click("#btnFindData")
     expect(page.locator('#sourceColumns [name="table"]')).to_have_value("B.Tech 4A")

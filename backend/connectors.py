@@ -722,6 +722,7 @@ class CalendarICSConnector:
                 }
                 counts["imported"] += 1
             stays_where_it_is(row)
+            row.pop("groups_by", None)  # from now on this calendar says what it is
             row.update({
                 "space_id": room["space_id"],
                 "title": name,
