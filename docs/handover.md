@@ -9,6 +9,7 @@ Two Claude sessions were working on this folder at the same time. Jeel wants all
 about room 101, `b4fb9be` and later). **If you are another session:** do not start anything new and do not merge into `pilot-readiness`. Put what you have finished or
 half finished on a branch of its own, `from-other-session`, in this folder (`git fetch data/<yours>.bundle HEAD:refs/heads/from-other-session`), write what is done, what
 is open and what you tested into the message of its last commit, and tell Jeel that it is there. It will be checked and taken over from there.
+Done once: the work on freeing empty rooms (`43f1cd8`) was taken over in `bd7379e` on 26 December, 22:00.
 
 ## What Jeel wants
 
