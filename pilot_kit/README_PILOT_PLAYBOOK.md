@@ -19,7 +19,8 @@ One line is one weekly class. Save the sheet as CSV. The first line names the co
 | `course_code` | yes | `CS-301`. Shown on the door. A name with the word "exam" gets exam priority. |
 | `room_code` | yes | Exactly the room's code in OmniSpace, for example `LH-204` |
 | `day` | yes | `Monday`, or several: `Mon/Wed/Fri` |
-| `start_time`, `end_time` | yes | Campus time, `09:30` or `2:00 PM` |
+| `start_time`, `end_time` | yes | Campus time, `09:30` or `2:00 PM`. `2:00` is the afternoon if nothing in the file is written like `14:00` |
+| `group` | no | The section that sits in the class, for example `CSE 4A`. Then the file is only about the sections in it |
 | `expected_headcount` | no | Number of people. Warns when the room is too small. |
 | anything else | no | Not used. Columns with names, emails or phone numbers are left out. |
 
@@ -28,7 +29,7 @@ wrong lines with their line number, classes that overlap, and how many classes w
 Send the same with `"apply": true` to add the classes. Wrong lines are left out; the others are added.
 
 Sending the file again adds nothing twice. If you correct a line and send it again, the wrong classes of that course are cancelled,
-so list all weekly classes of a course in one file. Holidays are not left out: cancel those classes, or import a calendar (`.ics`) instead.
+so list all weekly classes of a course in one file, or name the sections in the column `group`. Holidays are not left out: cancel those classes, or import a calendar (`.ics`) instead.
 
 ---
 

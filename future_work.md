@@ -60,6 +60,10 @@ Found by testing on 25 December 2026. Tick an item only when a test proves it.
 - [x] 12 A room that somebody is using is not booked without a question, and the teacher in it is told; 13 two moved classes can share one free room
 - [x] A caretaker's or any other person's name in a list of rooms is never read
 
+**Timetables of a real department (Claude, 26 December)**
+- [x] A list for each section, all sheets at once, afternoon times, ground floor, rooms written in another way
+- [ ] Days without classes (holidays, festivals, vacation): today a weekly timetable goes on through them, so rooms look booked and attendance looks forgotten. Jeel decides whether it comes before the pilot
+
 **Outside the code**
 - [ ] First real Docker build and deploy on Render, with the site still closed to the public
 - [ ] Move the Google client secret and the GitHub recovery codes out of Downloads (Jeel)

@@ -3,7 +3,7 @@
 What is done, what is being done, and how to carry on. Updated after every step.
 Future work is in [future_work.md](future_work.md).
 
-**Last update:** 26 December 2026, evening
+**Last update:** 26 December 2026, late evening
 
 ## Who does what
 
@@ -74,6 +74,18 @@ Four AI testers used the test institution (owner, staff and students, an attacke
     - A room that a colleague is using without a booking (Jeel's decision, see `docs/plan_2026-12-26.md`): refused, other rooms offered, and the colleague is told. The test institution has a second teacher for this.
     - Found on the way: a column like "Caretaker name" was taken for the name of a room. Fixed.
 
+25. **Claude's own second reading** (26 December, evening), before a real college uses it. Each fix has a test that failed first:
+    - **One list for each section.** Importing the list of 4B cancelled classes of 4A that have the same subject, and took a shared lecture away from
+      4A. Now a file is only about the sections named in it, a shared lecture is one class with both groups, all sheets of a file are read at once, and
+      the preview names what would be cancelled.
+    - **2:00 typed in Excel** became two in the night, because Excel keeps it as 02:00. "5:30 to 7:00" was lost. Both are right now, also for period times.
+    - **The ground floor** is a floor of its own; "First floor", "II", "GF" are understood. Ground and first floor were the same before.
+    - **A-101 is A101**, if there is only one room it can be, and the preview says it.
+    - **Attendance:** new list with other capitals no longer wipes the percentages; groups that sit together are taken one after the other; a cancelled
+      class never counts; a machine no longer undoes what the admin corrected; a finger put down twice is not leaving; C and C++ are two courses; a list
+      without a group asks for it before saving.
+    - **CI** on GitHub would have failed at the first push (a missing permission of its test database).
+
 Gemini's fixes from live test part 1 (25 December, 51 of 64 checks passed, 13 had no screen yet) are merged. Its unfinished rooms draft is kept on the branch `gemini-rooms-draft`.
 
 Compared with `main`, no feature is lost. Two old addresses were replaced on purpose: emergency grants and "service provider" access are now ask, allow or refuse, take back.
@@ -84,7 +96,7 @@ The whole plan with the reasons is in [docs/plan_2026-12-26.md](docs/plan_2026-1
 
 | Part | Who | State |
 |---|---|---|
-| Live test part 3 in Chrome, then the PDF report, the user guide and the documents. The text is in [docs/gemini_live_test_part3.md](docs/gemini_live_test_part3.md) | Gemini; Jeel pastes the text into the chat "Claude Artifact Content Analysis" | **Next** |
+| Live test part 3 in Chrome, then the PDF report, the user guide and the documents. The text is in [docs/gemini_live_test_part3.md](docs/gemini_live_test_part3.md) | Gemini; Jeel pastes the text into the chat "Claude Artifact Content Analysis" | **Running**, with part 5b about what Claude changed meanwhile |
 | Fix what part 3 finds | Claude | After that |
 | Run the 13 cases again (`bash run_codex_round2.sh pilot-readiness`), then a third round: attendance, and what changed on 26 December | Codex | After that |
 | First real Docker build, without a deploy | Claude | Waits for Jeel: Claude's workspace may not reach Docker Hub (decision 5 in the plan) |

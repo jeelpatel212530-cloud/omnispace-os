@@ -129,6 +129,30 @@ Jeel decided this on 26 December. Two windows: Meera Iyer and Arjun Pillai.
 If Chrome can be made about 390 points wide, please repeat R-02, A-05 and A-07 there. If not, write NOT TESTED with the reason. The automatic tests do these three
 in a phone-sized window, but nobody has held a real phone in the hand yet.
 
+## 5b. What changed while you were testing
+
+Claude read the code again on the evening of 26 December and fixed what a real department would have stumbled over. Before this part: `git log`, stop
+the test server, start it again with `scripts/test_campus.py --fresh`, load the page again. Write down the new commit.
+
+Make an Excel file `cse.xlsx` with two sheets, `CSE 4A` and `CSE 4B` (type the times as they stand here):
+
+| Day | 9:00-10:00 | 2:00-3:00 |
+|---|---|---|
+| Mon | Maths A101 | Physics A-102 |
+
+In `CSE 4B` the same, but `Maths A103` instead of `Maths A101`. And a second file with only the sheet `CSE 4B`, in which Maths is on Tue.
+
+| No. | What to do | What must be seen |
+|---|---|---|
+| D-01 | *From your own system*, `cse.xlsx`, *Find my data* | "All 2 sheets together" is chosen, both sheets are named |
+| D-02 | *Show what would happen* | Physics is at 14:00 and there is a line "read as afternoon". "'A-102' was taken for room A102" if you typed it in a list; in a week it is simply found |
+| D-03 | *Import it*, then the second file | Only Maths of CSE 4B on Monday is under "To be cancelled". Maths of CSE 4A stays |
+| D-04 | `rooms.csv` with one more line `G01,Zeta Block,Ground,40,Class room,` | G01 is on "Ground floor", which stands before "Floor 1" in *Rooms* and in the 3D view |
+| D-05 | *Attendance > Groups*: bring in `CSE 4A` and `CSE 4B`. Then Meera, on the day of Physics | One class, "2 groups". After saving CSE 4A the screen goes on with CSE 4B; the list says "CSE 4B not taken yet" until it is done |
+| D-06 | A list of students with only *Roll No* and *Name*, no group written | It asks for the name of the group, and there is no button to save |
+| D-07 | The same students again with small letters in the roll numbers | The percentages stay |
+| D-08 | *Staff*: correct a day | The time stays. A time that has not come yet is refused |
+
 ## 6. The documents
 
 1. **Report** `OmniSpace_Final_Test_Report_...pdf`: one more part for this test, with the numbers, the pictures and an honest list of what is not proven.
