@@ -693,6 +693,29 @@ def attendance_from_the_list_to_the_report(browser: Browser) -> None:
         assert not w.errors, w.errors
 
 
+def own_storage_with_a_key_that_does_not_work(browser: Browser) -> None:
+    """Section 3 of the live test: Gemini does not type into key fields. The key is invented."""
+    w = Window(browser, "institution-owner")
+    page = w.open("tab-devops")
+    page.locator("summary", has_text="Connect your own storage").click()
+    form = page.locator("#ovAddStorageForm")
+    for name, value in (("name", "Test bucket"), ("bucket_or_container", "omnispace-invented-bucket"), ("region_or_acct", "ap-south-1"),
+                        ("aws_access_key_id", "AKIAEXAMPLEEXAMPLE00"), ("aws_secret_access_key", "invented-and-of-no-use")):
+        form.locator(f'[name="{name}"]').fill(value)
+    form.get_by_role("button", name="Save the connection").click()
+    row = page.locator("#ovStorageList li", has_text="Test bucket")
+    expect(row).to_contain_text("Not tested")
+    assert "invented-and-of-no-use" not in page.content() and "AKIAEXAMPLEEXAMPLE00" not in page.content()
+    row.get_by_role("button", name="Keep a backup here every day").click()
+    expect(page.locator("#toast")).to_contain_text(re.compile("does not answer|does not let OmniSpace write|does not accept the key"), timeout=60_000)
+    expect(row).not_to_contain_text("Backup every day")
+    row.get_by_role("button", name="Remove").click()
+    page.locator("dialog").get_by_role("button", name="Remove", exact=True).click()
+    expect(row).to_have_count(0)
+    w.errors = [e for e in w.errors if "/backups" not in e]  # the refusal itself
+    assert not w.errors, w.errors
+
+
 def student_reports_a_fault_and_staff_repair_it(browser: Browser) -> None:
     w = Window(browser, "student")
     code = w.room("BOOKED")
@@ -992,7 +1015,7 @@ CHECKS = [
     signed_out_shows_and_asks_nothing, every_role_loads_only_its_own_institution, slow_sign_in_still_gives_the_right_page, each_role_sees_what_it_can_use,
     signing_out_leaves_nothing, nothing_is_too_wide_on_a_phone, first_room_is_on_the_first_phone_screen, the_counters_add_up, works_with_the_keyboard,
     teacher_uses_and_frees_a_room, a_room_in_use_is_asked_for, door_code_opens_the_room_on_a_phone, booking_clash_and_cancel, timetable_by_day_and_week, a_holiday_makes_a_pause, timetable_files_are_looked_at_first, own_data_is_found_and_brought_in,
-    attendance_from_the_list_to_the_report,
+    attendance_from_the_list_to_the_report, own_storage_with_a_key_that_does_not_work,
     student_reports_a_fault_and_staff_repair_it, buildings_and_rooms_are_changed_and_deleted, visitor_from_request_to_leaving, advanced_tools_answer_in_words, admin_runs_the_institution, voice_is_loaded_when_it_is_used,
     everything_has_a_name_for_a_screen_reader, platform_asks_and_the_admin_sees_it_first, new_institution_gets_one_first_step, door_tablet, nothing_from_the_data_runs_as_a_script,
 ]
