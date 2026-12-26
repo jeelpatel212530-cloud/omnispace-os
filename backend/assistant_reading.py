@@ -253,7 +253,7 @@ def read_time(text: str, now: datetime, day: Optional[date] = None) -> Tuple[Opt
 
 
 _PEOPLE_COUNT = re.compile(rf"(?:\b(?:for|with|of)\s+)?(?:\b(?:at\s+least|about|around|up\s+to|more\s+than|minimum(?:\s+of)?)\s+)?\b(?:\d{{1,4}}\s*(?:to|-)\s*)?({_COUNT})\s*\+?\s*-?\s*{PEOPLE}\b")
-_FOR_COUNT = re.compile(r"\b(?:for|capacity(?:\s+of)?|seats?|at\s+least)\s+(\d{1,4})\b(?!\s*(?::|\.\d|am\b|pm\b|o'?\s?clock|hours?|hrs?|min))")
+_FOR_COUNT = re.compile(r"\b(?:for|capacity(?:\s+of)?|seats?|at\s+least|group\s+of)\s+(\d{1,4})\b(?!\s*(?::|\.\d|am\b|pm\b|o'?\s?clock|hours?|hrs?|min))")
 
 
 def read_people(text: str) -> Tuple[Optional[int], str]:
@@ -394,8 +394,8 @@ def asked_change(text: str) -> Optional[str]:
             return name
     if FAULT.search(text) and not _FAULT_IS_PAST.search(text):
         return "fault"
-    if order.startswith("cancel") and re.search(r"\b\d", order) and re.search(r"\b(?:tomorrow|today|am|pm|\d{1,2}:\d{2})\b|\d(?:am|pm)\b", order):
-        return "cancel_booking"
+    if re.match(r"cancel\s+(?!that\b|it\b|this\b)\w", order) and re.search(rf"\b(?:tomorrow|today|tonight|{'|'.join(WEEKDAYS)}|\d{{1,2}}:\d{{2}})\b|\d\s?(?:am|pm)\b", order):
+        return "cancel_booking"  # "cancel A101 tomorrow at 3 pm"
     return None
 
 

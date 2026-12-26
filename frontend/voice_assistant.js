@@ -812,7 +812,7 @@
   const NOTHING_THERE_RE =
     /\b(?:no|without)\s+(?:power|electricity|current|lights?|water|signal|sound|audio|network|internet|wi-?fi|cooling|heating|ac|chairs?)\b/gi;
   const CANCEL_BOOKING_RE =
-    /\b(?:cancel|delete|remove)\b(?=.*\b(?:bookings?|reservations?|class|lecture|meeting|exam|session|seminar)\b)/gi;
+    /\b(?:cancel|delete|remove)\b(?=.*\b(?:bookings?|reservations?|class|lecture|meeting|exam|session|seminar|today|tomorrow|tonight|(?:mon|tues|wednes|thurs|fri|satur|sun)day)\b)/gi;
 
   function isTakenBack(txt) {
     const s = String(txt || "")

@@ -246,6 +246,20 @@ class TestAsked(AssistantCase):
         self.says("where is the Science Block", "Science Block")
         self.says("where is A1011", "A1011", "couldn't match")
 
+    def test_a_similar_code_is_not_the_room(self) -> None:
+        self.add_room("AP-401", "sci", 20)
+        self.says("where is A401", "couldn't match", "A401")
+
+    def test_kinds_of_rooms_and_blocks_with_a_letter(self) -> None:
+        self.add_building("blk", "Academic Block C")
+        self.add_room("C101", "blk", 40, "computer_lab")
+        for text in ("a free computer lab", "which lab is free now", "free rooms in block C", "free rooms in C block"):
+            with self.subTest(text):
+                answer = self.says(text, "C101")
+                self.assertNotIn("A101", answer)
+        self.assertIn("computer lab", self.says("is a computer lab free tomorrow at 9 am"))
+        self.says("free rooms in block D", "no building called block d")
+
     def test_my_bookings(self) -> None:
         mine = self.email(self.teacher)
         self.add_tomorrow("A101", 9, 10, "Mine", created_by=mine)
@@ -281,6 +295,17 @@ class TestAsked(AssistantCase):
         self.says("how many seats does S102 have", "120")
         self.says("tell me about A101", "60", "Arts Block", "classroom")
 
+    def test_lists_of_all_rooms(self) -> None:
+        self.occupy("S102")
+        self.says("which rooms have more than 100 seats", "1 room", "S102 (120 seats)")
+        self.says("list all rooms", "7 rooms")
+        self.says("what rooms are there in the Arts Block", "3 rooms", "A101", "A103")
+        self.says("which rooms have a projector for 100 people", "S102")
+
+    def test_a_polite_question_gets_its_own_words_back(self) -> None:
+        self.says("Could you book A103 tomorrow 3 to 4 pm for Maths?", "A103 is free", "say 'Book A103 tomorrow 3 to 4 pm for Maths'")
+        self.says("Is there an issue with A101?", "no repair is open")
+
     def test_the_briefing_button(self) -> None:
         self.says("Give me a live zero-PII executive summary of campus occupancy and any maintenance bottlenecks", "7 rooms", "repair", who=self.manager)
 
@@ -308,6 +333,7 @@ class TestAsked(AssistantCase):
             ("reserve room A102 tomorrow at 9 am for CS301", "A102", "CS301", 9, 60, 60),
             ("I'd like to book A103 tomorrow at 11 am for 30 minutes", "A103", "Booking", 11, 30, 30),
             ("schedule a maths exam in S101 tomorrow 2 pm to 5 pm for 40 people", "S101", "maths exam", 14, 180, 40),
+            ("reserve A103 from 6pm to 7pm tomorrow please, for my PhD viva (12 people)", "A103", "PhD viva", 18, 60, 12),
             ("book S101 for Dr. Shah's seminar tomorrow 10:30 to 11:30", "S101", "Dr. Shah's seminar", 10, 60, 60),
         ):
             with self.subTest(text):
@@ -347,6 +373,7 @@ class TestAsked(AssistantCase):
         self.assertIn("60 seats", self.changes_nothing("Book A101 tomorrow 3 to 4 pm for 80 people"))
         self.assertIn("no such day", self.changes_nothing("Book A101 on 31 february 3 to 4 pm").lower())
         self.changes_nothing("Book A101 and A102 tomorrow 3 to 4 pm")
+        self.assertIn("one day at a time", self.changes_nothing("book A101 every monday 3 to 4 pm"))
 
     def test_cancel_my_booking(self) -> None:
         self.add_tomorrow("A101", 9, 10, "Theirs", created_by="somebody@else.example")
@@ -367,6 +394,15 @@ class TestAsked(AssistantCase):
         self.assertIn("17:00 to 18:00", self.ask("the one at 5 pm")["response"])
         self.assertIn("Which booking", self.changes_nothing("cancel my booking"))
         self.changes_nothing("don't cancel my booking in A101 tomorrow")
+        self.ask("Book A102 tomorrow 3 to 4 pm for Guest lecture")
+        self.assertIn("Cancelled: Guest lecture in A102", self.ask("cancel the guest lecture")["response"])
+
+    def test_a_booking_with_another_name_is_not_cancelled(self) -> None:
+        self.ask("Book A101 tomorrow 3 to 4 pm for Physics")
+        for text in ("cancel my chemistry class tomorrow", "cancel chemistry tomorrow", "cancel chemistry in A101 tomorrow"):
+            with self.subTest(text):
+                self.assertIn("Which booking? Physics", self.changes_nothing(text))
+        self.assertIn("Cancelled: Physics", self.ask("cancel physics tomorrow")["response"])
 
     def test_somebody_elses_booking_stays(self) -> None:
         self.add_tomorrow("A101", 15, 16, "Theirs", created_by="somebody@else.example")

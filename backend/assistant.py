@@ -86,15 +86,17 @@ _SUMMARY = re.compile(
     r"\b(?:campus\s+(?:status|summary|overview|briefing|occupancy)|status\s+briefing|(?:daily|live|campus)\s+(?:campus\s+)?briefing|briefing|room\s+summary"
     r"|occupancy\s+summary|executive\s+summary|what(?:'s|\s+is)\s+the\s+status)\b"
 )
+_ALL_ROOMS = re.compile(r"\b(?:list|show|which|what)\b.*\b(?:rooms?|halls?|spaces?|classrooms?|labs?)\b.*\b(?:have|has|with|in|are\s+there|more\s+than|bigger)\b|\ball\s+(?:the\s+)?rooms\b")
 _HOW_MANY_ROOMS = re.compile(r"\bhow\s+many\s+(?:rooms|spaces|halls|classrooms)\b")
 _FREE = re.compile(r"\b(?:free|available|availability|empty|vacant|unoccupied|unused|idle|unbooked)\b")
 _BUSY = re.compile(r"\b(?:in\s+use|busy|occupied|booked|taken|full|used)\b")
 _SEARCH = re.compile(
     r"\b(?:find|search|need|looking\s+for|look\s+for|suggest|recommend|which|what|any|list|show|get|give|want|available|somewhere)\b"
-    r".*\b(?:rooms?|halls?|spaces?|classrooms?|labs?|auditoriums?|place|seats)\b|\bwhere\s+can\s+(?:i|we)\b"
+    r".*\b(?:rooms?|halls?|spaces?|classrooms?|labs?|auditoriums?|place|seats)\b|\bwhere\s+(?:can\s+(?:i|we)|(?:i|we)\s+can)\b"
 )
 _WHEN_FREE = re.compile(r"\b(?:when|until\s+when|till\s+when|how\s+long|next\s+free|free\s+next|what\s+time)\b")
-_ROOM_FACTS = re.compile(r"\b(?:how\s+many\s+(?:seats|people|students)|capacity|how\s+(?:big|large)|size|seats|(?:has|have|with|got)\s+(?:a\s+)?projector|tell\s+me\s+about|details?|what\s+(?:kind|type)|(?:which|what)\s+(?:building|block|floor))\b")
+_ROOM_FACTS = re.compile(r"\b(?:how\s+many\s+(?:seats|people|students)(?!\s+(?:are|is)\s+in)|capacity|how\s+(?:big|large)|size|seats|(?:has|have|with|got)\s+(?:a\s+)?projector|tell\s+me\s+about|details?|what\s+(?:kind|type)|(?:which|what)\s+(?:building|block|floor))\b")
+_MAY_I = re.compile(r".*?\b(?:can|could|would|will|may|shall|should|do|to)\s+(?:(?:you|i|we)\s+)?(?:please\s+)?")
 _CANNOT = re.compile(r"^(?:please\s+)?(?:close|open(?!\s+(?:repairs?|tickets?|work|faults?)\b)|reopen|lock|unlock|acknowledge|resolve|delete|remove|rename|add|create|edit|change|move|send|invite|approve)\b")
 _GREETING = re.compile(r"^(?:hi|hello|hey|good\s+\w+|thanks?(?:\s+you)?|help|what\s+can\s+(?:you|i)\s+(?:do|ask|say)|how\s+does\s+this\s+work)\b[\s\w]*[.!?]*$")
 _EXTREME = re.compile(r"\b(biggest|largest|smallest)\b")
@@ -239,7 +241,8 @@ class Rooms:
                 continue
             letters = re.match(r"[a-z]*", matches[0]["code"].lower()).group()  # type: ignore[union-attr]
             said = re.sub(r"[-\s]+$", "", m.group(1) or "")
-            if said and said != letters and (said in prefixes or "-" in m.group(1) or (len(said) in (2, 3) and not re.search(r"[aeiou]", said))):
+            attached = said and m.group(1) == said  # 'a401' was written as one word, so it is another code
+            if said and said != letters and (attached or said in prefixes or "-" in m.group(1) or (len(said) in (2, 3) and not re.search(r"[aeiou]", said))):
                 continue
             before = re.sub(r"(?:\s+(?:room|number|no\.?|#))+$", "", spoken[:m.start(2)].strip()).strip()
             if not any(before.endswith(kind) and prefix != letters for kind, prefix in self._SPOKEN_TYPES):
@@ -317,6 +320,12 @@ class Rooms:
         exact = [b for b in self.buildings if re.search(rf"\b{re.escape(b['name'].strip().lower())}\b", text)]
         if exact:
             return exact, None
+        small_words = {"in", "at", "is", "to", "on", "of", "my", "by", "or"}
+        for m in re.finditer(r"\b(?=((?:block|building|wing|tower)\s+[a-z0-9]{1,2}|[a-z0-9]{1,2}\s+(?:block|building|wing|tower))\b)\w+", text):
+            words = m.group(1).split()  # 'block c', 'c block'
+            if not small_words & set(words) and words[0] != "a":
+                named = [b for b in self.buildings if set(words) <= set(re.findall(r"[a-z0-9]+", b["name"].lower()))]
+                return named, None if named else m.group(1)
         general = {"block", "building", "campus", "academic", "wing", "main", "center", "centre", "tower", "annex", "hall", "department", "college", "university"}
         found = [
             b for b in self.buildings
@@ -607,7 +616,7 @@ class AICopilotAgent:
 
     def _do_prepare(self, a: Asked, rooms: Rooms) -> Answer:
         """'Find a seminar hall for 80 people and assign A/V prep': look for rooms, then a ticket for the named one or the best one found."""
-        found, best = self._search(a, rooms, names_too=False)
+        found, best = self._search(a, rooms)
         try:
             self._need(a, "manage_work_orders", "Your account cannot give work to the facility team, so no ticket was opened.")
             if rooms.named(a.text) or rooms.unknown(a.text) or rooms.other_place(rooms.destination(a.text)):
@@ -667,6 +676,8 @@ class AICopilotAgent:
     # ---- Bookings ----
     def _do_book(self, a: Asked, rooms: Rooms) -> Answer:
         self._need(a, "schedule_events", "Your account cannot book rooms; a teacher or an admin can do it for you.")
+        if re.search(r"\b(?:every|each|weekly|daily)\b", a.text):
+            return Answer("I can book one day at a time, so nothing was booked. Weekly classes come in with the timetable import.", "nothing_changed")
         when = self._when(a)
         people = self._people(a)
         room, no_room = self._booked_room(a, rooms)
@@ -718,7 +729,7 @@ class AICopilotAgent:
     def _title(self, a: Asked, rooms: Rooms) -> str:
         """What the booking is for, spelled as it was typed."""
         for said, text in zip(a.said, a.texts, strict=True):
-            rest = reading.read_people(reading.read_time(text, a.now)[1])[1]
+            rest = re.sub(r"\(\s*\)", " ", reading.read_people(reading.read_time(text, a.now)[1])[1])
             for building in rooms.buildings:
                 rest = re.sub(rf"\b(?:in|at)\s+(?:the\s+)?{re.escape(building['name'].strip().lower())}\b", " ", rest)
             quoted = re.search(r"[\"“]([^\"“”]{2,120})[\"”]", said)
@@ -759,6 +770,10 @@ class AICopilotAgent:
             ev for ev in self.store.classes_between(a.tenant_id, max(start, now), end)
             if ev["status"] == "ACTIVE" and (room is None or ev["space_id"] == room["space_id"])
         ] if end > now else []
+        titled = [ev for ev in found if class_title(ev).lower() in a.text]  # "cancel the guest lecture"
+        rest = " ".join(rooms.without(reading.read_time(t, a.now)[1]) for t in a.texts)
+        other_words = re.sub(rf"\b(?:please|cancel|delete|remove|drop|call|off|all|my|our|the|a|an|one|that|this|of|in|at|on|for|from|to|i|want|room|{reading._BOOKED_THING})\b|[^a-z0-9]+", " ", rest).split()
+        found = titled or found
         mine = [ev for ev in found if a.email and ev.get("created_by") == a.email]
         only_mine = re.search(r"\b(?:my|our)\b", a.text) or not ROLE_PERMISSIONS.get(a.role, {}).get("manage_hierarchy")
         where = f" in {room['code']}" if room else ""
@@ -769,7 +784,7 @@ class AICopilotAgent:
             found = mine
         if not found:
             return Answer(f"I found no booking{where}{' then' if when else ''}. Nothing was changed.", "cancel_booking", waiting=True)
-        if len(found) > 1 or not (room or when):
+        if len(found) > 1 or not (room or when or titled) or (other_words and not titled):  # "cancel chemistry", and only physics is booked
             return Answer(f"Which booking? {self._list(a, found)}. Say the room and the time.", "ask_which_booking", waiting=True)
         ev = found[0]
         self.scheduler.cancel(a.tenant_id, a.role, ev["event_id"], a.email)
@@ -786,7 +801,8 @@ class AICopilotAgent:
         text = a.text
         when, rest = reading.read_time(text, a.now)
         named = rooms.named(rest)
-        wanted = reading.asked_change(re.sub(r"^.*?\b(?:can|could|would|will|may|shall|should|do|to)\s+(?:(?:you|i|we)\s+)?(?:please\s+)?", "", text))
+        polite = _MAY_I.match(text)
+        wanted = reading.asked_change(text[polite.end():]) if polite else None
         if wanted or change not in (None, "fault", "ghost_scan"):
             return self._how_to_say_it(a, rooms, wanted or change or "", named, when)
         if _CANNOT.match(text):
@@ -822,6 +838,8 @@ class AICopilotAgent:
         if extreme and not _FREE.search(text):
             by_size = sorted(rooms.all, key=lambda r: r["capacity"], reverse=extreme.group(1) != "smallest")
             return Answer(f"The {extreme.group(1)} rooms are: {', '.join(self._seats(r) for r in by_size[:3])}.")
+        if not _FREE.search(text) and not when and _ALL_ROOMS.search(text):
+            return self._search(a, rooms, only_free=False)[0]
         if _FREE.search(text) or _SEARCH.search(text) or (self._people(a) and re.search(r"\b(?:rooms?|halls?|spaces?|classrooms?)\b", text)):
             return self._search(a, rooms)[0]
         if _TIMETABLE.search(text) and when:
@@ -848,12 +866,16 @@ class AICopilotAgent:
         text = "I have not changed anything."
         if wanted == "book" and named and when and not when.whole_day:
             text += " " + self._about_room(a, named[0], a.text, when)
-        example = {
+        examples = {
             "book": "Book {} tomorrow 3 to 4 pm", "release": "Release {}", "check_in": "Check in to {}", "cancel_booking": "Cancel my booking in {} tomorrow",
             "energy": "Turn off the AC in {}", "ticket": "Prepare {} for a seminar",
         }.get(wanted, "Report a broken projector in {}")
-        if code:
-            text += f" To do it, say it directly, for example '{example.format(code)}'."
+        polite = _MAY_I.match(a.text)
+        if named and polite and len(a.said[0]) == len(a.text):  # their own words, as an instruction
+            example = a.said[0][polite.end():].rstrip(" ?.!")
+            text += f" To do it, say '{example[:1].upper()}{example[1:]}'."
+        elif code:
+            text += f" To do it, say it directly, for example '{examples.format(code)}'."
         return Answer(text, "question_guard", "READ_ONLY_GUARD")
 
     def _directions(self, a: Asked, rooms: Rooms, text: str) -> Answer:
@@ -991,8 +1013,8 @@ class AICopilotAgent:
         return f"{_count(len(tickets), 'repair is', 'repairs are')} open for {room['code']}{said}."
 
     # ---- Several rooms ----
-    def _search(self, a: Asked, rooms: Rooms, names_too: bool = True) -> Tuple[Answer, Optional[Dict[str, Any]]]:
-        """Free rooms at a time, for a number of people, in a building; and the smallest one that fits."""
+    def _search(self, a: Asked, rooms: Rooms, only_free: bool = True) -> Tuple[Answer, Optional[Dict[str, Any]]]:
+        """Rooms, usually free ones at a time, for a number of people, in a building; and the smallest one that fits."""
         when = self._when(a)
         people = self._people(a)
         rest = " ".join(reading.read_people(reading.read_time(t, a.now)[1])[1] for t in a.texts)
@@ -1004,13 +1026,19 @@ class AICopilotAgent:
             return Answer(f"At what time on {when.start:%A}, {when.start.day} {when.start:%B}? For example 'free rooms tomorrow 3 to 4 pm'.", "ask_when", waiting=True), None
         end = when.end if when else None
         start_text = when.start.isoformat() if when and not when.now else None
-        free = self.scheduler.free_rooms(a.tenant_id, start_text, end.isoformat() if end else None)
+        if only_free:
+            free = self.scheduler.free_rooms(a.tenant_id, start_text, end.isoformat() if end else None)
+        else:
+            free = sorted(self.store.get_enriched_spaces(a.tenant_id), key=lambda r: (r["capacity"], r["code"]))
         notes = list(when.notes) if when else []
         if buildings:
             free = [r for r in free if r["building_name"] in {b["name"] for b in buildings}]
         kinds = {t: str(t).replace("_", " ") for t in {s["type"] for s in rooms.all}}
-        wanted = [t for t, words in kinds.items() if re.search(rf"\b{re.escape(words)}s?\b", rest) or (words.endswith("lab") and re.search(r"\blabs?\b", rest))]
-        if wanted and all(t in HARD_EXCLUDED_SPACE_TYPES for t in wanted):
+        wanted = [t for t, words in kinds.items() if re.search(rf"\b{re.escape(words)}s?\b", rest)]
+        if not wanted and re.search(r"\blabs?\b", rest):
+            labs = [t for t, words in kinds.items() if words.endswith("lab")]
+            wanted = [t for t in labs if t not in HARD_EXCLUDED_SPACE_TYPES] or labs
+        if only_free and wanted and all(t in HARD_EXCLUDED_SPACE_TYPES for t in wanted):
             return Answer(
                 f"I do not offer a {kinds[wanted[0]]} as a free room, because the people who run it decide about it. Ask about one by its code.",
                 "find_available_spaces"), None
@@ -1032,9 +1060,12 @@ class AICopilotAgent:
             if end is None:
                 notes.append("I looked at one hour, because you gave no end.")
         place = f" in {' and '.join(b['name'] for b in buildings)}" if buildings else ""
-        what = f"{kinds[wanted[0]]}" if wanted else "room"
+        what = " or ".join(kinds[t] for t in wanted) or "room"
         size = f" with at least {people} seats" if people else ""
         tool = {"tool": "find_available_spaces", "args": {"min_capacity": people, "building_filter": [b["name"] for b in buildings], "result_count": len(fitting)}}
+        if not only_free:
+            text = f"{_count(len(fitting), what)}{size}{place}: {_some([self._seats(r) for r in fitting])}." if fitting else f"There is no {what}{size}{place}."
+            return Answer(" ".join([text, *notes]), **tool), None
         if not fitting:
             text = " ".join([f"No {what}{size}{place} is free {span}.", *notes])
             if free and people:

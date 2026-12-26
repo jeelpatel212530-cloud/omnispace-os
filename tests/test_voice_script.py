@@ -63,7 +63,7 @@ class TestVoiceScript(unittest.TestCase):
 
     def test_cancelling_a_booking_and_reporting_a_fault_are_not_a_change_of_mind(self) -> None:
         for text in (
-            "hey omnispace cancel my booking in A101 tomorrow", "hey omnispace there is no light in A101", "hey omnispace the projector in A101 does not work",
+            "hey omnispace cancel my booking in A101 tomorrow", "hey omnispace cancel physics tomorrow", "hey omnispace there is no light in A101", "hey omnispace the projector in A101 does not work",
             "hey omnispace the fan in A101 doesn’t turn on",
         ):
             with self.subTest(text):

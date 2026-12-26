@@ -118,7 +118,7 @@ class TestReadPeople(unittest.TestCase):
     def test_how_many(self) -> None:
         for text, expected in {
             "a room for 20 people": 20, "for 20 to 30 students": 30, "at least 50 seats": 50, "a 60-seat room": 60,
-            "a room for 25": 25, "for twenty people": 20, "a room with a projector": None, "a room": None, "seats in a102": None,
+            "a room for 25": 25, "for twenty people": 20, "for a group of 5": 5, "a room with a projector": None, "a room": None, "seats in a102": None,
         }.items():
             with self.subTest(text):
                 self.assertEqual(read_people(text)[0], expected)
