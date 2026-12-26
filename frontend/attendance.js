@@ -135,8 +135,12 @@
     const done = await send("PUT", address(`/classes/${encodeURIComponent(open.event_id)}`), { group_id: open.group_id, marks, rest: f.rest });
     const [next] = done.missing; // another group that sits in the same class
     const id = open.event_id;
-    open = null;
-    await (next ? openClass(id, next.group_id) : drawClasses());
+    if (next) {
+      await openClass(id, next.group_id);
+    } else {
+      open = null;
+      await drawClasses();
+    }
     toast(`Saved: ${done.course}, ${done.group}, ${counted(done)}.${next ? ` Now ${next.name}.` : ""}`);
     await refreshState();
   });
