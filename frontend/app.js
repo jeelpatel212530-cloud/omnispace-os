@@ -244,7 +244,10 @@ function openSection(id, { focus = false } = {}) {
   window.scrollTo(0, 0);
   if (focus) $(id).querySelector("h2")?.focus({ preventScroll: true });
 }
-window.omnispaceSwitchTab = openSection;
+window.omnispaceSwitchTab = (id) => { // the voice assistant opens a section, also while a window is open
+  document.querySelectorAll("dialog.window[open]").forEach((dialog) => dialog.close());
+  openSection(id);
+};
 
 function drawSection() {
   const needsData = state.section !== "tab-governance" && state.section !== "tab-devops";
@@ -441,6 +444,13 @@ function firstPress(id, start) {
 }
 firstPress("voiceTopbarBtn", (voice) => voice.togglePushToTalk());
 firstPress("voiceWakeToggleBtn", (voice) => voice.toggleWakeWordMode());
+for (const id of ["voiceConfigForm", "voiceSimForm"]) {
+  $(id).addEventListener("submit", (e) => { // sent before the assistant was there
+    if (window.omnispaceVoice) return;
+    e.preventDefault();
+    loadVoice().then(() => e.target.requestSubmit()).catch((err) => toast(err.message, true));
+  });
+}
 document.addEventListener("keydown", (e) => {
   if (e.altKey && e.key.toLowerCase() === "v" && !window.omnispaceVoice && state.data) loadVoice().then((voice) => voice.togglePushToTalk());
 });

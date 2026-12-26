@@ -519,6 +519,21 @@ def admin_runs_the_institution(browser: Browser) -> None:
     assert not w.errors, w.errors
 
 
+def voice_is_loaded_when_it_is_used(browser: Browser) -> None:
+    w = Window(browser, "institution-owner")
+    page = w.open("tab-ai")
+    assert not [u for u in w.asked if "voice_assistant.js" in u], "loaded before anybody used it"
+    page.get_by_text("Settings of the voice assistant").click()
+    page.fill("#voiceSimInput", "Hey OmniSpace, directions to A101")
+    page.get_by_role("button", name="Run", exact=True).click()
+    expect(page.locator("dialog.window")).to_contain_text("How to get to A101")
+    page.keyboard.press("Escape")
+    page.fill("#voiceSimInput", "Hey OmniSpace, open 3D twin")
+    page.get_by_role("button", name="Run", exact=True).click()
+    expect(page.locator("#tab-spatial-stage5")).to_be_visible()
+    assert not w.errors, w.errors
+
+
 NAMELESS = """() => {
   const found = [];
   for (const el of document.querySelectorAll('main input, main select, main textarea, main button, main canvas, main img, .topbar button, .topbar select')) {
@@ -640,7 +655,7 @@ CHECKS = [
     signed_out_shows_and_asks_nothing, every_role_loads_only_its_own_institution, slow_sign_in_still_gives_the_right_page, each_role_sees_what_it_can_use,
     signing_out_leaves_nothing, nothing_is_too_wide_on_a_phone, first_room_is_on_the_first_phone_screen, the_counters_add_up, works_with_the_keyboard,
     teacher_uses_and_frees_a_room, door_code_opens_the_room_on_a_phone, booking_clash_and_cancel, timetable_by_day_and_week, timetable_files_are_looked_at_first,
-    student_reports_a_fault_and_staff_repair_it, buildings_and_rooms_are_changed_and_deleted, visitor_from_request_to_leaving, advanced_tools_answer_in_words, admin_runs_the_institution,
+    student_reports_a_fault_and_staff_repair_it, buildings_and_rooms_are_changed_and_deleted, visitor_from_request_to_leaving, advanced_tools_answer_in_words, admin_runs_the_institution, voice_is_loaded_when_it_is_used,
     everything_has_a_name_for_a_screen_reader, platform_asks_and_the_admin_sees_it_first, new_institution_gets_one_first_step, door_tablet, nothing_from_the_data_runs_as_a_script,
 ]
 
