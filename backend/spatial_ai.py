@@ -208,7 +208,7 @@ def _infer_furniture_type(space_type: str, vertical_id: str) -> str:
     return "desk_rows"
 
 
-def _resolve_floor_level(fl: Dict[str, Any], fallback: int = 1) -> int:
+def resolve_floor_level(fl: Dict[str, Any], fallback: int = 1) -> int:
     """Resolve the real architectural floor number from explicit level or floor name."""
     raw_level = fl.get("level")
     if raw_level is not None and str(raw_level).strip() != "":
@@ -646,13 +646,13 @@ class SpatialAIEngine:
 
     def _floors_of(self, bldg: Dict[str, Any]) -> List[Dict[str, Any]]:
         floors = [f for f in self.store.floors.values() if f["building_id"] == bldg["building_id"]]
-        return sorted(floors, key=lambda f: _resolve_floor_level(f, 1))
+        return sorted(floors, key=lambda f: resolve_floor_level(f, 1))
 
     def _floor(self, bldg: Dict[str, Any], number: int) -> Tuple[Dict[str, Any], str]:
         """A floor of the building and its wing. Floors up to this one are added when they are missing."""
         if not 1 <= number <= self.MOST_FLOORS:
             raise ValueError(f"The floor must be between 1 and {self.MOST_FLOORS}.")
-        levels = {_resolve_floor_level(f, 1): f for f in self._floors_of(bldg)}
+        levels = {resolve_floor_level(f, 1): f for f in self._floors_of(bldg)}
         missing = range(max(levels) + 1, number + 1) if levels and number > max(levels) else [number] if levels else range(1, number + 1)
         for level in missing:
             if level not in levels:
@@ -778,7 +778,7 @@ class SpatialAIEngine:
         check_capacity(given.get("capacity", sp["capacity"]))
         kind = str(given.get("space_type", sp["type"])).lower() or sp["type"]
         bldg = self.store.get_by_tenant(self.store.buildings, target_tenant_id, given.get("building_id", sp["building_id"]))
-        old_level = _resolve_floor_level(self.store.floors.get(sp["floor_id"], {}), 1)
+        old_level = resolve_floor_level(self.store.floors.get(sp["floor_id"], {}), 1)
         if bldg["building_id"] != sp["building_id"] or given.get("floor_number", old_level) != old_level:
             floor, zone_id = self._floor(bldg, given.get("floor_number", old_level))
             sp.update(
@@ -851,7 +851,7 @@ class SpatialAIEngine:
         for idx, b in enumerate(buildings):
             b_floors = sorted(
                 [f for f in floors if f["building_id"] == b["building_id"]],
-                key=lambda fl: _resolve_floor_level(fl, 1),
+                key=lambda fl: resolve_floor_level(fl, 1),
             )
             if not b_floors:
                 b_floors = [{"floor_id": f"flr-v-{idx}-1", "name": "Floor 1", "level": 1}]
@@ -869,7 +869,7 @@ class SpatialAIEngine:
             total_washrooms = 0
 
             for flr_idx, fl in enumerate(b_floors):
-                fl_num = _resolve_floor_level(fl, flr_idx + 1)
+                fl_num = resolve_floor_level(fl, flr_idx + 1)
                 all_floor_numbers.add(fl_num)
                 fl_name = fl.get("name") or f"Floor {fl_num}"
                 y_base = round(flr_idx * floor_height, 2)
@@ -1438,7 +1438,7 @@ class SpatialAIEngine:
             for f_idx, fl in enumerate(floors_list):
                 if not isinstance(fl, dict):
                     continue
-                fl_num = _resolve_floor_level(
+                fl_num = resolve_floor_level(
                     {"level": fl.get("floor_number", fl.get("floor", fl.get("level"))), "name": fl.get("name", "")},
                     f_idx + 1,
                 )

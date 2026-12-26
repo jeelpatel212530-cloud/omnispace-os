@@ -119,4 +119,4 @@ class TestColumns(unittest.TestCase):
         table = reader.Table("rooms", ["Room No", "Room Name", "Block", "Floor", "Seating Capacity", "Type"], [["LH-204", "Big hall", "East", "2nd Floor", 120.0, "Lecture Hall"], ["G-01", "", "East", "Ground", "", "Lab"]])
         lines = reader.room_lines(table, reader.guess(table.columns, "ROOMS"))
         self.assertEqual(lines[0], {"line": 2, "code": "LH-204", "name": "Big hall", "building": "East", "floor": 2, "capacity": 120, "type": "lecture_hall"})
-        self.assertEqual((lines[1]["floor"], lines[1]["capacity"], lines[1]["type"]), (1, None, "wet_lab"))
+        self.assertEqual((lines[1]["floor"], lines[1]["capacity"], lines[1]["type"]), (1, None, "lab"))

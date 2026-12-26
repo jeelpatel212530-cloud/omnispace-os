@@ -21,10 +21,19 @@ from datetime import timedelta
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from backend import outbound, source_reader
-from backend.core import OmniSpaceStore, PermissionDeniedError, TenantIsolationError, iso_now, parse_iso, utc_now
+from backend.core import (
+    HARD_EXCLUDED_SPACE_TYPES,
+    MAX_CAPACITY,
+    OmniSpaceStore,
+    PermissionDeniedError,
+    TenantIsolationError,
+    iso_now,
+    parse_iso,
+    utc_now,
+)
 from backend.engines import SanitizedETLWorker
 from backend.source_reader import SourceProblem, Table
-from backend.spatial_ai import SpatialAIEngine
+from backend.spatial_ai import SpatialAIEngine, resolve_floor_level
 from backend.tenant_vault import TenantVaultEngine
 
 LARGEST_FILE = 15_000_000
@@ -191,24 +200,20 @@ class DataSources:
         ]
         failed = 0
         for tenant_id, source_id in due:
-            lines: List[Dict[str, Any]] = []
-            problem = ""
             try:
                 lines, _ = self._read(tenant_id, {"kind": "SAVED", "source_id": source_id}, self.store.data_sources[source_id]["plan"])
+                with persistence.change(self.store, tenant_id):  # all of it is saved, or nothing
+                    if source_id in self.store.data_sources:  # not stopped in the meantime
+                        self._take(self.store.data_sources[source_id], lines)
+                continue
             except (ValueError, TenantIsolationError, PermissionDeniedError) as exc:
                 problem = str(exc)
             except Exception as exc:  # whatever it is, the other sources still get their turn
                 problem = f"It could not be read ({type(exc).__name__})."
             with persistence.change(self.store, tenant_id):
                 source = self.store.data_sources.get(source_id)
-                if source is None:  # stopped in the meantime
+                if source is None:
                     continue
-                if not problem:
-                    try:
-                        self._take(source, lines)
-                        continue
-                    except ValueError as exc:
-                        problem = str(exc)
                 failed += 1
                 source["failures"] += 1
                 source.update(state="FAILED", problem=problem, next_read_at=_in_hours(min(source["every_hours"], 2 ** source["failures"])))
@@ -308,20 +313,41 @@ class DataSources:
             if code in seen:
                 flag(line, f"{code} is already on another line.")
                 continue
-            if line["capacity"] is None and not old:
+            seats, level, kind = line["capacity"], line["floor"], line.get("type")
+            if seats is None and not old:
                 flag(line, f"{code}: the number of seats is missing or is not a number.")
                 continue
-            if line["floor"] is None:
-                flag(line, f"{code}: the floor is not clear, so it was put on the first floor.", left_out=False)
+            if seats is not None and not 1 <= seats <= MAX_CAPACITY:
+                flag(line, f"{code}: it cannot have {seats} seats. The number must be between 1 and {MAX_CAPACITY}.")
+                continue
+            if level is not None and not 1 <= level <= self.campus.MOST_FLOORS:
+                flag(line, f"{code}: there is no floor {level}. The number must be between 1 and {self.campus.MOST_FLOORS}.")
+                continue
+            if line.get("floor_text"):
+                flag(line, f"{code}: the floor '{line['floor_text']}' is not clear, so {'it stays on the floor where it is' if old else 'it was put on the first floor'}.", left_out=False)
             seen.add(code)
             home = buildings.get(building.lower()) if building else None
             if building and home is None:
                 new_buildings.setdefault(building.lower(), building)
                 if apply:
                     home = buildings[building.lower()] = self.campus.add_building("CENTRAL_ADMIN", tenant_id, tenant_id, building, 1)["building"]
-            if old:
-                wanted = {"name": line["name"] or old["name"], "capacity": line["capacity"] or old["capacity"]}
-                if all(old[k] == v for k, v in wanted.items()):
+            if old:  # only what the list says, and only where it is different
+                if kind == "lab":
+                    kind = None if old["type"].endswith("lab") else "wet_lab"
+                if kind and old["type"] in HARD_EXCLUDED_SPACE_TYPES and kind not in HARD_EXCLUDED_SPACE_TYPES:
+                    flag(line, f"{code} is protected here ({old['type'].replace('_', ' ')}), and the list calls it a {kind.replace('_', ' ')}. "
+                               "That was not taken over. If the list is right, change it by hand.", left_out=False)
+                    kind = None
+                here = {
+                    "name": old["name"], "capacity": old["capacity"], "building_id": old["building_id"], "space_type": old["type"],
+                    "floor_number": resolve_floor_level(self.store.floors.get(old["floor_id"], {})),
+                }
+                said = {
+                    "name": line["name"] or None, "capacity": seats, "building_id": home["building_id"] if home else "new" if building else None,
+                    "space_type": kind, "floor_number": level,
+                }
+                wanted = {k: v for k, v in said.items() if v is not None and v != here[k]}
+                if not wanted:
                     same += 1
                     continue
                 changed.append(code)
@@ -332,8 +358,8 @@ class DataSources:
             if apply:
                 home = home or next(iter(buildings.values()))
                 self.campus.add_architectural_unit(
-                    "CENTRAL_ADMIN", tenant_id, tenant_id, home["building_id"], line["floor"] or 1, code, line["name"] or code,
-                    space_type=line["type"], capacity=line["capacity"])
+                    "CENTRAL_ADMIN", tenant_id, tenant_id, home["building_id"], level or 1, code, line["name"] or code,
+                    space_type={None: "classroom", "lab": "wet_lab"}.get(kind, kind), capacity=seats)  # an unknown lab is protected, to be careful
         return {
             "rows_processed": len(lines), "anomalies_flagged": flagged, "applied": apply, "rooms_to_add": len(added), "rooms_to_change": len(changed),
             "already_there": same, "buildings_to_add": len(new_buildings), "new_buildings": list(new_buildings.values())[:50],

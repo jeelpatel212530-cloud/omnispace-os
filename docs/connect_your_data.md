@@ -27,7 +27,11 @@ type them in again, and the college keeps control of its data.
   classes, whatever the size of the timetable, OmniSpace stops and asks the admin. A "yes" applies exactly what was shown,
   also when the source has changed since; what came in later gets its own question. This is the same for the campus program
   and for a timetable that is empty now.
-- Rooms are added and updated, never deleted. Classes that people cancelled or released stay that way.
+- Rooms are added and updated, never deleted: name, building, floor, seats and kind of room, and only what the list says. A
+  line that cannot be right is left out and named. A lab or server room does not lose its protection by an import.
+- An import is saved completely or not at all.
+- Classes that people cancelled or released stay that way, and a class that had to leave its room for an exam stays where it
+  was moved to, until the timetable itself says something else.
 - **A database that is only reachable inside the campus:** the admin downloads a small program that runs there. It reads
   the database, keeps the password there, and sends only the finished lines.
 

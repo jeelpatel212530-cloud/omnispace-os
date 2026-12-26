@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import base64
+from unittest.mock import patch
 
 from backend import deps
 from backend.core import campus_timezone, parse_iso
 from tests.campus_case import COLLEGE
+from tests.test_saving import loaded
 from tests.test_sources import SourcesCase
 
 WEB = {"kind": "WEB", "url": "https://data.example.org/t.csv"}
@@ -243,3 +245,112 @@ class TestTheQuestionForTheCampusProgram(RoundTwoCase):
 
     def test_nothing_to_look_at(self) -> None:
         self.assertIn("sends this data itself", self.send(f"{self.made['source_id']}/read", status=400)["detail"])
+
+
+class TestTheListOfRooms(RoundTwoCase):
+    """4: a list of rooms is never saved by half. 9: building, floor and kind of room are taken over, and only what the list says."""
+
+    COLUMNS = {"code": "Room", "building": "Block", "floor": "Floor", "capacity": "Seats", "type": "Type"}
+
+    def rooms(self, *lines: str, columns: str = "code building floor capacity type", send: str = "connect") -> dict:
+        names = {name: self.COLUMNS[name] for name in columns.split()}
+        given = a_file("\n".join((",".join(names.values()), *lines)), "rooms")
+        done = self.send(send, given=given, plan={"what": "ROOMS", "table": "rooms", "columns": names})
+        return done["result"] if send == "connect" else done
+
+    def room_now(self, code: str = "A101") -> tuple:
+        sp = next(s for s in self.store.spaces.values() if s["code"] == code and s["tenant_id"] == COLLEGE)
+        return self.store.buildings[sp["building_id"]]["name"], self.store.floors[sp["floor_id"]]["level"], sp["capacity"], sp["type"]
+
+    def test_everything_the_list_says_is_taken_over(self) -> None:
+        line = "A101,West Wing,2,60,Lecture Hall"
+        before = self.rooms(line, send="preview")
+        self.assertEqual((before["rooms_to_change"], before["buildings_to_add"], self.room_now()), (1, 1, ("Arts Block", 1, 60, "classroom")))
+        self.assertEqual(self.rooms(line)["rooms_to_change"], 1)
+        self.assertEqual(self.room_now(), ("West Wing", 2, 60, "lecture_hall"))
+        again = self.rooms(line)
+        self.assertEqual((again["rooms_to_change"], again["already_there"], again["buildings_to_add"]), (0, 1, 0))
+
+    def test_each_column_alone(self) -> None:
+        self.rooms("A101,2", columns="code floor")
+        self.assertEqual(self.room_now(), ("Arts Block", 2, 60, "classroom"))
+        self.rooms("A101,Science Block", columns="code building")  # it does not say which floor, so it is the same one there
+        self.assertEqual(self.room_now(), ("Science Block", 2, 60, "classroom"))
+        self.rooms("A101,Computer lab", columns="code type")
+        self.assertEqual(self.room_now(), ("Science Block", 2, 60, "computer_lab"))
+        self.rooms("A101,75", columns="code capacity")
+        self.assertEqual(self.room_now(), ("Science Block", 2, 75, "computer_lab"))
+
+    def test_an_empty_or_unclear_field_changes_nothing(self) -> None:
+        self.rooms("A101,Arts Block,3,60,Seminar room")
+        seen = self.rooms("A101,,,,")
+        self.assertEqual((seen["rooms_to_change"], seen["anomalies_flagged"]), (0, []))
+        seen = self.rooms("A101,Arts Block,upstairs,60,Smart Room")
+        self.assertEqual((seen["rooms_to_change"], self.room_now()), (0, ("Arts Block", 3, 60, "seminar_room")))
+        self.assertIn("upstairs", seen["anomalies_flagged"][0]["detail"])
+
+    def test_a_lab_that_is_just_called_lab_stays_the_lab_it_is(self) -> None:
+        self.rooms("A101,Computer lab", columns="code type")
+        self.rooms("A101,Lab", columns="code type")
+        self.assertEqual(self.room_now()[3], "computer_lab")
+        self.rooms("A101,Chemistry lab", columns="code type")
+        self.assertEqual((self.room_now()[3], self.store.spaces["A101"]["bms_exclusion_zone"]), ("wet_lab", True))
+        self.rooms("A102,Lab", columns="code type")
+        self.rooms("NEW,Arts Block,1,20,Lab")
+        self.assertEqual((self.room_now("A102")[3], self.room_now("NEW")[3]), ("wet_lab", "wet_lab"))  # not known which: the careful choice
+
+    def test_a_protected_room_does_not_lose_its_protection_by_an_import(self) -> None:
+        self.rooms("A101,Chemistry lab", columns="code type")
+        seen = self.rooms("A101,Class room", columns="code type")
+        self.assertEqual((seen["rooms_to_change"], self.room_now()[3]), (0, "wet_lab"))
+        self.assertIn("change it by hand", seen["anomalies_flagged"][0]["detail"])
+        self.rooms("A101,Operation Theatre 2", columns="code type")
+        self.assertEqual(self.room_now()[3], "operating_theatre")  # and not a lecture hall
+
+    def test_a_class_stays_in_its_room_when_the_room_changes(self) -> None:
+        self.connect()
+        self.rooms("A101,West Wing,2,60,Lecture Hall")
+        self.assertEqual({e["space_id"] for e in self.active("DBMS")}, {"A101"})
+
+    def test_impossible_numbers_are_left_out_and_named_before_and_after(self) -> None:
+        lines = ("A101,Arts Block,1,80,", "NEW1,Arts Block,1,0,", "NEW2,Arts Block,900,40,", "A102,Arts Block,1,9999999,", "NEW3,Nowhere,1,0,", "NEW4,Arts Block,1,40,")
+        for send in ("preview", "connect"):
+            seen = self.rooms(*lines, send=send)
+            self.assertEqual((seen["rooms_to_add"], seen["rooms_to_change"], seen["buildings_to_add"]), (1, 1, 0), send)
+            self.assertEqual([a["detail"].split(":")[0] for a in seen["anomalies_flagged"] if a["left_out"]], ["NEW1", "NEW2", "A102", "NEW3"])
+        self.assertEqual((self.room_now()[2], self.room_now("A102")[2], self.room_now("NEW4")[2]), (80, 60, 40))
+        self.assertNotIn("Nowhere", [b["name"] for b in self.store.buildings.values()])
+
+    def connect_rooms(self) -> None:
+        self.rows = [["A101", "Arts Block", 60, "", "", ""]]
+        plan = {"what": "ROOMS", "table": "t", "columns": {"code": "Subject", "building": "Room", "capacity": "Day"}}
+        self.send("connect", name="Campus rooms", given=WEB, plan=plan)
+        self.db.save_store(self.store)
+
+    def test_when_it_breaks_in_the_middle_nothing_is_saved(self) -> None:
+        self.connect_rooms()
+        self.rows = [["A101", "Arts Block", 80, "", "", ""], ["NEW", "New Block", 40, "", "", ""]]
+        with patch.object(deps.spatial_ai_engine, "add_architectural_unit", side_effect=ValueError("Something is wrong with NEW.")):
+            now = self.read_by_itself()
+        self.assertEqual((now["state"], now["problem"], now["failures"]), ("FAILED", "Something is wrong with NEW.", 1))
+        saved = loaded(self.db)
+        self.assertEqual((saved.spaces["A101"]["capacity"], "New Block" in [b["name"] for b in saved.buildings.values()]), (60, False))
+        now = self.read_by_itself()  # and the next time it works
+        self.assertEqual((now["state"], self.room_now()[2], self.room_now("NEW")[0]), ("OK", 80, "New Block"))
+
+    def test_one_wrong_line_does_not_stop_the_others(self) -> None:
+        self.connect_rooms()
+        self.rows = [["A101", "Arts Block", 80, "", "", ""], ["NEW", "Arts Block", 0, "", "", ""]]
+        now = self.read_by_itself()
+        self.assertEqual((now["state"], now["last_result"]["left_out"], loaded(self.db).spaces["A101"]["capacity"]), ("OK", 1, 80))
+
+    def test_the_campus_program_says_the_same(self) -> None:
+        from backend import source_reader
+
+        table = source_reader.Table("rooms", list(self.COLUMNS.values()), [["A101", "Science Block", "upstairs", 60, "Lab"], ["A102", "", "", "", ""]])
+        made = self.send("connect", name="ERP", given={"kind": "CAMPUS_PROGRAM"}, plan={"what": "ROOMS"})["source"]
+        key = {"X-Connector-Key": self.call("POST", f"/api/v1/connectors/{COLLEGE}/keys", self.admin, {"label": "ERP"}).json()["key"]}
+        res = self.call("POST", f"/api/v1/connectors/{COLLEGE}/source-lines", key, {
+            "source_id": made["source_id"], "lines": source_reader.room_lines(table, self.COLUMNS)})
+        self.assertEqual((res.status_code, res.json()["left_out"]), (200, []), res.text)
+        self.assertEqual((self.room_now(), self.room_now("A102")), (("Science Block", 1, 60, "wet_lab"), ("Arts Block", 1, 60, "classroom")))

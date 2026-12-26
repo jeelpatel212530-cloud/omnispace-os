@@ -98,6 +98,7 @@ class Line(Body):
     name: Optional[str] = None
     building: Optional[str] = None
     floor: Optional[int] = None
+    floor_text: Optional[str] = None  # when the floor is not clear
     capacity: Optional[int] = None
     type: Optional[str] = None
 

@@ -365,13 +365,18 @@ def tables_of_these_days(chosen: str, tables: Iterable[Table], moments: Iterable
 
 
 _ROOM_TYPES = (
-    ("computer_lab", r"comput|\bit\b|language lab"), ("wet_lab", r"\blab|chem|bio|physics|workshop"), ("server_room", r"server|data cent"),
+    ("operating_theatre", r"operat(ing|ion) (theat|room)|surg|\bot\b"), ("icu", r"\bicu\b|intensive"), ("cold_storage", r"cold stor|cold room"),
+    ("computer_lab", r"comput|\bit\b|language lab"), ("wet_lab", r"wet lab|chem|bio|physics|workshop"), ("lab", r"\blab"), ("server_room", r"server|data cent"),
     ("lecture_hall", r"lecture|auditor|theatre|hall"), ("seminar_room", r"seminar|tutorial|conference"), ("boardroom", r"board|meeting"), ("study_room", r"study|library|reading"),
+    ("classroom", r"class|theory"),
 )
 
 
 def room_lines(table: Table, columns: Dict[str, str]) -> List[Dict[str, Any]]:
-    """One line per room. An unknown lab counts as a wet lab, because those are never turned down or given away."""
+    """
+    One line per room. What the list does not say is None: the seats, the floor, the type. `floor_text` is a floor that is
+    not clear. The type "lab" means that it does not say which kind of lab.
+    """
     check_columns(columns, table.columns)
     place = {meaning: table.columns.index(column) for meaning, column in columns.items()}
     lines = []
@@ -384,11 +389,12 @@ def room_lines(table: Table, columns: Dict[str, str]) -> List[Dict[str, Any]]:
             continue
         floor, seats, kind = said("floor").lower(), said("capacity"), said("type").lower()
         digits = re.search(r"-?\d+", floor)
+        level = int(digits[0]) if digits and int(digits[0]) >= 1 else 1 if digits or "ground" in floor or floor.startswith("g") else None
         lines.append({
             "line": number, "code": said("code"), "name": said("name"), "building": said("building"),
-            "floor": int(digits[0]) if digits and int(digits[0]) >= 1 else 1 if not floor or digits or "ground" in floor or floor.startswith("g") else None,
+            "floor": level, **({"floor_text": said("floor")} if floor and level is None else {}),
             "capacity": int(seats) if seats.isdigit() else None,
-            "type": next((name for name, pattern in _ROOM_TYPES if re.search(pattern, kind)), "classroom"),
+            "type": next((name for name, pattern in _ROOM_TYPES if re.search(pattern, kind)), None),
         })
     return lines
 
