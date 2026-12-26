@@ -7,7 +7,7 @@
   <link rel="manifest" href="/manifest.json" />
   <meta name="theme-color" content="#111a2e" />
   <link rel="icon" href="/static/badges/shadow-wolf.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="/static/styles.css?v=beabdb5163dc" />
+  <link rel="stylesheet" href="/static/styles.css?v=45bf68d1b14f" />
 </head>
 <body class="signed-out">
   <a class="skip-link" href="#main">Go to the content</a>
@@ -20,7 +20,7 @@
       <button type="button" id="dbBadge" class="badge HEALTHY"></button>
       <span id="sseLiveBadge" class="badge hidden" role="status"></span>
       <button type="button" id="voiceTopbarBtn" class="voice-topbar-btn voice-state-idle" title="Ask by voice (Alt+V)">
-        <span class="voice-orb-dot" aria-hidden="true"></span><span id="voiceTopbarStatus">Ask by voice</span>
+        <span class="voice-orb-dot" aria-hidden="true"></span><span id="voiceTopbarStatus">Voice</span>
       </button>
     </span>
   </header>
@@ -133,10 +133,10 @@
           </span>
           <label><span class="sr-only">Building</span><select id="ttBuilding"></select></label>
           <label><span class="sr-only">Room</span><select id="ttRoom"></select></label>
-          <button type="button" class="btn" data-act="exportIcs">Save as calendar file</button>
         </div>
         <h3 id="ttTitle" aria-live="polite"></h3>
         <div id="timetable"></div>
+        <div class="inline-actions"><button type="button" class="btn" data-act="exportIcs">Save the timetable as a calendar file</button></div>
       </div>
 
       <div id="viewBook" class="card hidden">
@@ -218,7 +218,7 @@
           <button type="button" class="pill" data-act="repairList" data-open="false" aria-pressed="false">Done</button></span><span id="repairRoom"></span></div>
         <ul id="workOrderList" class="rows"></ul>
       </section>
-      <section class="card"><div class="card-head"><h3>Equipment</h3><button type="button" class="btn small" data-act="addUse" data-may="addUse">Add 25 hours of use</button></div>
+      <section id="equipmentCard" class="card"><div class="card-head"><h3>Equipment</h3><button type="button" class="btn small" data-act="addUse" data-may="addUse">Add 25 hours of use</button></div>
         <ul id="alertList" class="rows"></ul><ul id="assetList" class="rows"></ul></section>
     </section>
 
@@ -262,9 +262,9 @@
           </section>
         </div>
       </div>
-      <section class="card" id="voiceConfigCard" data-may="voiceSettings">
-        <div class="card-head"><h3>Voice assistant</h3><span id="voiceTierBadge" class="badge plain"></span></div>
-        <p id="voiceAdapterInfo" class="muted small"></p>
+      <details class="card" id="voiceConfigCard" data-may="voiceSettings">
+        <summary><strong>Settings of the voice assistant</strong></summary>
+        <p id="voiceAdapterInfo" class="muted small"></p><span id="voiceTierBadge" class="hidden"></span>
         <div class="grid-2">
           <form id="voiceConfigForm" class="form-grid">
             <label class="check"><input type="checkbox" id="voiceEnabledInput" checked /> Voice is on</label>
@@ -302,7 +302,7 @@
             <h4>Last commands</h4><div id="voiceAuditList" class="voice-audit-list"></div>
           </div>
         </div>
-      </section>
+      </details>
     </section>
 
     <!-- VISITORS AND SHIFTS -->
@@ -424,7 +424,7 @@
                 <label class="full">Link or path <input name="resource_url" placeholder="https://" /></label><label class="full">What it is about <textarea name="summary" rows="2"></textarea></label>
                 <div class="full"><button type="submit" class="btn primary">Add</button></div></form></details>
           </section>
-          <section class="card"><h3>Who works here</h3>
+          <section class="card"><h3>People in our institution</h3>
             <label id="roleVisibilityWrap" class="check"><input type="checkbox" id="myRoleVisibilityToggle" /> Others may see my role</label>
             <ul id="orgDirectory" class="rows"></ul></section>
         </div>
@@ -625,23 +625,23 @@
     </div>
   </div>
 
-  <script src="/static/roles.js?v=beabdb5163dc"></script>
-  <script src="/static/ui.js?v=beabdb5163dc"></script>
-  <script src="/static/app.js?v=beabdb5163dc"></script>
-  <script src="/static/rooms.js?v=beabdb5163dc"></script>
-  <script src="/static/bookings.js?v=beabdb5163dc"></script>
-  <script src="/static/buildings.js?v=beabdb5163dc"></script>
-  <script src="/static/repairs.js?v=beabdb5163dc"></script>
-  <script src="/static/visitors.js?v=beabdb5163dc"></script>
-  <script src="/static/assistant.js?v=beabdb5163dc"></script>
-  <script src="/static/institution.js?v=beabdb5163dc"></script>
-  <script src="/static/people.js?v=beabdb5163dc"></script>
-  <script src="/static/platform.js?v=beabdb5163dc"></script>
-  <script src="/static/platform_access.js?v=beabdb5163dc"></script>
-  <script src="/static/advanced.js?v=beabdb5163dc"></script>
-  <script src="/static/workspace_spatial.js?v=beabdb5163dc"></script>
-  <script src="/static/vertical_and_upgrades.js?v=beabdb5163dc"></script>
+  <script src="/static/roles.js?v=45bf68d1b14f"></script>
+  <script src="/static/ui.js?v=45bf68d1b14f"></script>
+  <script src="/static/app.js?v=45bf68d1b14f"></script>
+  <script src="/static/rooms.js?v=45bf68d1b14f"></script>
+  <script src="/static/bookings.js?v=45bf68d1b14f"></script>
+  <script src="/static/buildings.js?v=45bf68d1b14f"></script>
+  <script src="/static/repairs.js?v=45bf68d1b14f"></script>
+  <script src="/static/visitors.js?v=45bf68d1b14f"></script>
+  <script src="/static/assistant.js?v=45bf68d1b14f"></script>
+  <script src="/static/institution.js?v=45bf68d1b14f"></script>
+  <script src="/static/people.js?v=45bf68d1b14f"></script>
+  <script src="/static/platform.js?v=45bf68d1b14f"></script>
+  <script src="/static/platform_access.js?v=45bf68d1b14f"></script>
+  <script src="/static/advanced.js?v=45bf68d1b14f"></script>
+  <script src="/static/workspace_spatial.js?v=45bf68d1b14f"></script>
+  <script src="/static/vertical_and_upgrades.js?v=45bf68d1b14f"></script>
   <!-- Loaded by app.js the first time somebody uses the voice assistant. -->
-  <script type="text/plain" id="voiceScript" data-src="/static/voice_assistant.js?v=beabdb5163dc"></script>
+  <script type="text/plain" id="voiceScript" data-src="/static/voice_assistant.js?v=45bf68d1b14f"></script>
 </body>
 </html>

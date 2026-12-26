@@ -168,8 +168,6 @@ async function refreshState(opts = {}) {
     }
   } catch (err) {
     if (err && err.institutionClosed) {
-      state.data = null;
-      state.selectedSpaceId = null;
       window.platformAccess?.showClosed();
     } else if (err && err.status === 401 && state.authUser) {
       window.location.reload(); // signed out elsewhere, or the session is over: start again at the sign-in

@@ -161,5 +161,5 @@
   });
 
   sections[TAB] = draw;
-  document.addEventListener("institution-changed", () => { passes = []; for (const id of ["voGatepassList", "oldPassList", "voRosterBox", "voGateTelemetry"]) fill(id, ""); });
+  document.addEventListener("institution-changed", () => { passes = []; });
 })();

@@ -331,7 +331,6 @@
   document.addEventListener("institution-changed", () => {
     Object.assign(filter, { state: "", building: null, floor: "", text: "" });
     $("roomSearch").value = "";
-    $("emptyRooms").classList.add("hidden");
   });
   window.roomStateBadge = stateBadge;
 })();

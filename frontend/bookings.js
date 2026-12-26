@@ -329,8 +329,7 @@
   sections[TAB] = draw;
   document.addEventListener("institution-changed", () => {
     Object.assign(view, { name: "timetable", building: "", room: "", date: "" });
-    for (const id of ["bookingResult", "icsOutput", "etlOutput"]) $(id).classList.add("hidden");
-    fill("timetable", "");
+    classes = [];
     $("bookingForm").reset();
     show("timetable");
   });

@@ -257,7 +257,5 @@
   };
   document.addEventListener("institution-changed", () => {
     older = { kind: "schedules", search: "", rows: [], next: null, total: 0 };
-    for (const id of ["olderRecords", "messageLog", "waitingMessages", "sensorKeys", "accessPoints", "ovStorageList", "ovVaultSummary"]) fill(id, "");
-    for (const id of ["migrationOutput", "ovVaultOutput", "ovStorageOutput", "pilotOutput", "s6NotifyOutput", "s6BackupOutput"]) $(id).classList.add("hidden");
   });
 })();

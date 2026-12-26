@@ -775,7 +775,7 @@
         ? fp.total_height + maxExplodeLift + 1.0
         : (matchedFl ? (matchedFl.floor_index + 1) * fp.floor_height + 0.6 : fp.total_height + 0.6);
       buildingHeaders.push({
-        name: `${b.name} (${b.architecture_label || b.vertical_id || "Building"})`,
+        name: b.name,
         x: orig.x,
         y: isBottomView ? -1.45 : (isTopView ? visibleTopY : visibleTopY),
         z: isTopView ? orig.z - fp.d / 2 - 1.35 : orig.z,
@@ -1048,6 +1048,6 @@
   document.addEventListener("institution-changed", () => {
     s5SceneCache = null;
     canvas.getContext("2d").clearRect(0, 0, canvas.width, canvas.height);
-    for (const id of ["s5PromptOutput", "s5BlueprintOutput", "s5SelectedInspector"]) $(id).classList.add("hidden");
+    plan = null;
   });
 })();

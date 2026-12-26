@@ -237,5 +237,5 @@
 
   sections[TAB] = draw;
   window.loadGovernanceView = draw;
-  document.addEventListener("institution-changed", () => { Object.assign(roles, { data: null, draft: {}, editing: "", preview: "" }); fill("govOrgMembersList", ""); fill("crPreviewBox", ""); });
+  document.addEventListener("institution-changed", () => { Object.assign(roles, { data: null, draft: {}, editing: "", preview: "" }); members = []; });
 })();

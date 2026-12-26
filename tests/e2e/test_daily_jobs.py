@@ -1,0 +1,632 @@
+#!/usr/bin/env python3
+"""
+The daily jobs of each role, in a real browser, against the test institution with login switched on.
+
+    python tests/e2e/test_daily_jobs.py            all checks
+    python tests/e2e/test_daily_jobs.py booking    only the checks with this in their name
+
+Each check gets a browser window of its own. The institution is made once, in a temporary folder.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import traceback
+import urllib.request
+from pathlib import Path
+
+from playwright.sync_api import Browser, Page, expect, sync_playwright
+
+ROOT = Path(__file__).resolve().parent.parent.parent
+LAPTOP, PHONE = {"width": 1360, "height": 900}, {"width": 390, "height": 844}
+ROLES = ("student", "teacher", "manager", "institution-owner", "platform-owner")
+base = ""
+
+
+class Window:
+    """One person at one screen. Collects everything that goes wrong on the way."""
+
+    def __init__(self, browser: Browser, who: str = "", size: dict | None = None, path: str = "/") -> None:
+        size = size or LAPTOP
+        phone = size["width"] < 600
+        self.context = browser.new_context(viewport=size, has_touch=phone, is_mobile=phone, accept_downloads=True)
+        self.page = self.context.new_page()
+        self.errors: list[str] = []
+        self.asked: list[str] = []
+        self.page.on("pageerror", lambda e: self.errors.append(f"script: {e}"))
+        self.page.on("response", lambda r: self.errors.append(f"{r.status} {r.request.method} {r.url}") if r.status >= 400 else None)
+        self.page.on("request", lambda r: self.asked.append(r.url.replace(base, "")))
+        if who:
+            self.page.goto(f"{base}/test-login/{who}")
+            if path != "/":
+                self.page.goto(base + path)
+            expect(self.page.locator("#phaseTabs .tab.active")).to_be_attached(timeout=10000)
+            if who not in ("platform-owner", "master-admin"):
+                expect(self.page.locator("#roomMap .room").first).to_be_attached(timeout=10000)
+
+    def open(self, section: str) -> Page:
+        if self.page.locator("#btnMenu").is_visible():
+            self.page.click("#btnMenu")
+        self.page.click(f'#phaseTabs [data-tab="{section}"]')
+        expect(self.page.locator(f"#{section}")).to_be_visible()
+        return self.page
+
+    def sections(self) -> list[str]:
+        return [t.get_attribute("data-tab") for t in self.page.locator("#phaseTabs .tab:not(.hidden)").all()]
+
+    def room(self, live_state: str) -> str:
+        """The code of a room in this state."""
+        return self.page.locator(f"#roomMap .room.{live_state} strong").first.inner_text()
+
+    def close(self) -> None:
+        self.context.close()
+
+
+def panel(page: Page):
+    return page.locator("#roomInspector")
+
+
+# ---- signing in and out ---------------------------------------------------------------
+def signed_out_shows_and_asks_nothing(browser: Browser) -> None:
+    w = Window(browser)
+    w.page.goto(base)
+    expect(w.page.get_by_role("link", name="Sign in with Google")).to_be_visible()
+    w.page.wait_for_timeout(1500)
+    api = [u for u in w.asked if u.startswith("/api/")]
+    assert api == ["/api/auth/me"], f"asked for more than who is signed in: {api}"
+    text = w.page.locator("body").inner_text()
+    for word in ("Horizon", "Apex", "Admin"):
+        assert word not in text, f"a signed-out visitor sees {word!r}"
+    assert not w.errors, w.errors
+
+
+def every_role_loads_only_its_own_institution(browser: Browser) -> None:
+    for who in ROLES:
+        w = Window(browser, who)
+        for section in w.sections():
+            w.open(section)
+            w.page.wait_for_timeout(500)
+        assert not w.errors, f"{who}: {w.errors}"
+        if who != "platform-owner":
+            foreign = [u for u in w.asked if "horizon-univ" in u or "apex-coaching" in u]
+            assert not foreign, f"{who} asked for another institution: {foreign}"
+        w.close()
+
+
+def slow_sign_in_still_gives_the_right_page(browser: Browser) -> None:
+    w = Window(browser)
+    w.page.route("**/api/auth/me", lambda route: (time.sleep(1.3), route.continue_()))
+    w.page.goto(f"{base}/test-login/institution-owner")
+    expect(w.page.locator("#sseLiveBadge")).to_have_text("Live", timeout=10000)
+    w.open("tab-devops")
+    expect(w.page.locator("#verticalActiveBadge")).to_contain_text("Academic")
+    assert not [u for u in w.asked if "horizon" in u], "asked for the demo institution"
+    assert not w.errors, w.errors
+
+
+def each_role_sees_what_it_can_use(browser: Browser) -> None:
+    everybody = {"tab-command", "tab-scheduler", "tab-wayfinding", "tab-assets", "tab-ai", "tab-spatial-stage5", "tab-org-vault"}
+    want = {
+        "student": everybody,
+        "teacher": everybody | {"tab-vertical-ops"},
+        "manager": everybody | {"tab-vertical-ops", "tab-telemetry", "tab-devops"},
+        "institution-owner": everybody | {"tab-vertical-ops", "tab-telemetry", "tab-devops", "tab-governance"},
+        "platform-owner": {"tab-governance", "tab-devops"},
+    }
+    for who, sections in want.items():
+        w = Window(browser, who)
+        assert set(w.sections()) == sections, f"{who} sees {w.sections()}"
+        w.close()
+    w = Window(browser, "student")
+    expect(w.page.get_by_role("button", name="Print door codes")).to_be_hidden()
+    w.open("tab-scheduler").click('[data-view="book"]')
+    expect(w.page.get_by_role("button", name="Show free rooms")).to_be_visible()
+    expect(w.page.get_by_role("button", name="Book the room")).to_be_hidden()
+
+
+def signing_out_leaves_nothing(browser: Browser) -> None:
+    w = Window(browser, "manager")
+    w.page.click("#btnSignOut")
+    expect(w.page.get_by_role("link", name="Sign in with Google")).to_be_visible(timeout=10000)
+    text = w.page.locator("body").inner_text()
+    for word in ("A101", "Vikram", "Test Campus"):
+        assert word not in text, f"{word!r} is still on the screen"
+    w.page.wait_for_timeout(1500)
+    assert not [u for u in w.asked[-20:] if "/stream/" in u and w.asked.index(u) > w.asked.index("/api/auth/logout")], "live updates after signing out"
+
+
+# ---- the screen itself --------------------------------------------------------------------
+TOO_WIDE = """() => {
+  const wide = document.documentElement.clientWidth, found = [];
+  for (const el of document.querySelectorAll('body *')) {
+    const box = el.getBoundingClientRect();
+    if (!box.width || box.right <= wide + 1 || el.closest('.side') || el.closest('.skip-link')) continue;
+    let p = el.parentElement;  // inside something that scrolls by itself, such as a table, is fine
+    while (p && p !== document.body && getComputedStyle(p).overflowX === 'visible') p = p.parentElement;
+    if (!p || p === document.body) found.push(`${el.tagName}#${el.id}.${el.className} ${Math.round(box.right)}`);
+  }
+  return { page: document.documentElement.scrollWidth - wide, found: found.slice(0, 5) };
+}"""
+TOO_LOW = """() => [...document.querySelectorAll('main button, main select, main a.btn, main input, .topbar button')]
+  .filter((el) => el.offsetParent && !['checkbox', 'radio', 'range'].includes(el.type) && !el.classList.contains('link') && el.getBoundingClientRect().height < 39.5)
+  .map((el) => `${el.tagName} ${el.id} ${el.textContent.trim().slice(0, 30)} ${el.getBoundingClientRect().height}`).slice(0, 5)"""
+NO_LABEL = """() => [...document.querySelectorAll('input, select, textarea')]
+  .filter((el) => el.type !== 'hidden' && !el.labels?.length && !el.getAttribute('aria-label') && !el.closest('.hidden'))
+  .map((el) => el.id || el.name || el.outerHTML.slice(0, 80))"""
+
+
+def nothing_is_too_wide_on_a_phone(browser: Browser) -> None:
+    for who in ROLES:
+        w = Window(browser, who, PHONE)
+        for section in w.sections():
+            w.open(section)
+            w.page.evaluate("() => document.querySelectorAll('details').forEach((d) => { d.open = true; })")
+            w.page.wait_for_timeout(600)
+            wide = w.page.evaluate(TOO_WIDE)
+            assert wide["page"] <= 0 and not wide["found"], f"{who}, {section}: {wide}"
+            low = w.page.evaluate(TOO_LOW)
+            assert not low, f"{who}, {section}: too low to press with a finger: {low}"
+            bare = w.page.evaluate(NO_LABEL)
+            assert not bare, f"{who}, {section}: fields without a label: {bare}"
+        w.close()
+
+
+def first_room_is_on_the_first_phone_screen(browser: Browser) -> None:
+    w = Window(browser, "student", PHONE)
+    box = w.page.locator("#roomMap .room").first.bounding_box()
+    assert box and box["y"] + box["height"] < PHONE["height"], f"the first room is {box}"
+
+
+def the_counters_add_up(browser: Browser) -> None:
+    w = Window(browser, "teacher")
+    counts = [int(n) for n in w.page.locator("#kpiRow .val").all_inner_texts()]
+    rooms = w.page.locator("#roomMap .room").count()
+    assert len(counts) == 5 and sum(counts) == rooms, f"{counts} for {rooms} rooms"
+    booked = w.page.locator("#roomMap .room.BOOKED").first
+    assert "until" in booked.inner_text(), "a booked room says what is on and until when"
+    w.page.locator("#kpiRow .kpi.AVAILABLE").click()
+    assert w.page.locator("#roomMap .room").count() == counts[0], "the counter shows only its rooms"
+
+
+def works_with_the_keyboard(browser: Browser) -> None:
+    w = Window(browser, "student", PHONE)
+    page = w.page
+    room = page.locator("#roomMap .room").nth(2)
+    code = room.locator("strong").inner_text()
+    room.focus()
+    page.keyboard.press("Enter")
+    expect(page.locator("#roomPanel")).to_be_visible()
+    expect(panel(page)).to_contain_text(code)
+    page.keyboard.press("Escape")
+    expect(page.locator("#roomPanel")).to_be_hidden()
+    assert page.evaluate("() => document.activeElement.textContent").strip().startswith(code), "the focus is back on the room"
+    page.evaluate("() => refreshOmniSpaceState()")
+    page.wait_for_timeout(1200)
+    assert page.evaluate("() => document.activeElement.textContent").strip().startswith(code), "an update does not take the focus away"
+
+
+# ---- rooms ---------------------------------------------------------------------------------
+def teacher_uses_and_frees_a_room(browser: Browser) -> None:
+    w = Window(browser, "teacher")
+    code = w.room("AVAILABLE")
+    w.page.fill("#roomSearch", code)
+    w.page.locator("#roomMap .room").first.click()
+    before = len(w.asked)
+    panel(w.page).get_by_role("button", name=re.compile("^(Use this room now|Check in)")).click()
+    expect(w.page.locator("#toast")).to_contain_text("checked in")
+    expect(panel(w.page)).to_contain_text("In use")
+    w.page.wait_for_timeout(1500)
+    asked = [u for u in w.asked[before:] if u.startswith("/api/")]
+    assert len(asked) <= 5, f"one check-in asks {len(asked)} times: {asked}"
+    panel(w.page).get_by_role("button", name="Finished: free the room").click()
+    if w.page.locator("dialog.window").count():
+        w.page.get_by_role("button", name="Free the room", exact=True).click()
+    expect(panel(w.page).locator(".badge").first).to_have_text("Free")
+    assert not w.errors, w.errors
+
+
+def door_code_opens_the_room_on_a_phone(browser: Browser) -> None:
+    admin = Window(browser, "institution-owner")
+    code = admin.room("BOOKED")
+    ids = admin.page.evaluate("(code) => { const s = state.data.spaces.find((x) => x.code === code); return [s.space_id, state.tenantId]; }", code)
+    svg = admin.page.request.get(f"{base}/api/v1/connectors/qr-plaque/{ids[0]}.svg?tenant_id={ids[1]}").text()
+    token = re.search(r"PLQ-[\w-]+", svg).group(0)
+    w = Window(browser, "student", PHONE, f"/?qr_room={ids[0]}&tenant={ids[1]}&plaque={token}")
+    expect(w.page.locator("#roomPanel")).to_be_visible()
+    expect(panel(w.page)).to_contain_text(code)
+    box = w.page.locator("#roomTitle").bounding_box()
+    assert box and box["y"] < 120, f"the room is not at the top: {box}"
+    w.page.get_by_role("button", name="Check in", exact=True).click()
+    expect(panel(w.page)).to_contain_text("In use")
+    assert not w.errors, w.errors
+    # without the code of the door, a student is told what to do
+    other = Window(browser, "student")
+    other.page.locator("#roomMap .room.BOOKED").first.click()
+    expect(panel(other.page)).to_contain_text("scan the code on the room's door")
+    expect(panel(other.page).get_by_role("button", name=re.compile("^Check in"))).to_have_count(0)
+
+
+def nothing_from_the_data_runs_as_a_script(browser: Browser) -> None:
+    w = Window(browser, "institution-owner")
+    page = w.open("tab-wayfinding")
+    page.click('#tab-wayfinding [data-act="addBuilding"]')
+    page.fill('dialog input[name="name"]', "R&D <Annexe><img src=x onerror=window.broken=1>")
+    page.get_by_role("button", name="Add the building").click()
+    expect(page.locator("#wayfindingBldgTitle")).to_have_text("R&D <Annexe><img src=x onerror=window.broken=1>")
+    for section in w.sections():
+        w.open(section)
+        page.wait_for_timeout(300)
+    assert page.evaluate("() => window.broken") is None, "a building name ran a script"
+
+
+# ---- timetable and booking --------------------------------------------------------------------
+def booking_clash_and_cancel(browser: Browser) -> None:
+    w = Window(browser, "teacher")
+    page = w.open("tab-scheduler")
+    expect(page.locator("#timetable .class").first).to_be_visible()
+    page.click('[data-view="book"]')
+    day = page.evaluate("() => addDays(campusParts().date, 3)")
+    form = page.locator("#bookingForm")
+    for name, value in (("date", day), ("start", "06:00"), ("end", "07:00"), ("people", "20"), ("title", "Exam revision")):
+        form.locator(f'[name="{name}"]').fill(value)
+    page.get_by_role("button", name="Show free rooms").click()
+    expect(page.locator("#bookingResult h3")).to_contain_text("free")
+    first = page.locator('#bookingResult [data-act="bookThis"]').first
+    code = first.inner_text().removeprefix("Book ")
+    first.click()
+    expect(page.locator("#bookingResult h3")).to_contain_text(f"Booked: Exam revision, {code}")
+    # the same room at the same time: what is in the way, and other rooms as buttons
+    form.locator('[name="title"]').fill("Something else")
+    form.locator('[name="start"]').fill("06:30")
+    page.get_by_role("button", name="Book the room").click()
+    expect(page.locator("#bookingResult")).to_contain_text(f"{code} is taken by Exam revision")
+    offers = page.locator('#bookingResult [data-act="bookThis"]')
+    assert 1 <= offers.count() <= 3, "up to three other rooms are offered"
+    other = offers.first.inner_text().removeprefix("Book ")
+    offers.first.click()
+    expect(page.locator("#bookingResult h3")).to_contain_text(f"Something else, {other}")
+    # a time that is over
+    form.locator('[name="date"]').fill(page.evaluate("() => addDays(campusParts().date, -1)"))
+    page.get_by_role("button", name="Book the room").click()
+    expect(page.locator("#bookingResult")).to_contain_text("already passed")
+    # my bookings, and cancelling asks first
+    page.click('[data-view="mine"]')
+    mine = page.locator("#timetable li", has_text="Exam revision")
+    expect(mine).to_have_count(1)
+    mine.get_by_role("button", name="Cancel it").click()
+    page.get_by_role("button", name="Keep it as it is").click()
+    expect(mine).to_have_count(1)
+    mine.get_by_role("button", name="Cancel it").click()
+    page.get_by_role("button", name="Cancel the booking").click()
+    expect(mine).to_have_count(0)
+    assert [e for e in w.errors if not e.startswith("400 POST")] == [], w.errors
+
+
+def timetable_by_day_and_week(browser: Browser) -> None:
+    for size in (LAPTOP, PHONE):
+        w = Window(browser, "student", size)
+        page = w.open("tab-scheduler")
+        expect(page.locator("#timetable .class").first).to_be_visible()
+        everything = page.locator("#timetable .class").count()
+        page.select_option("#ttBuilding", label="Library and Hub")
+        expect(page.locator("#timetable .day-room")).to_have_count(6)
+        assert page.locator("#timetable .class").count() < everything
+        page.click('#ttSpan [data-span="week"]')
+        expect(page.locator("#timetable .week section")).to_have_count(7)
+        page.locator("#timetable .class").first.click()
+        expect(page.locator("dialog.window")).to_contain_text("When")
+        expect(page.locator("dialog.window").get_by_role("button", name="Cancel it")).to_have_count(0)
+        page.keyboard.press("Escape")
+        expect(page.locator("dialog.window")).to_have_count(0)
+        assert not w.errors, w.errors
+        w.close()
+
+
+def timetable_files_are_looked_at_first(browser: Browser) -> None:
+    w = Window(browser, "institution-owner")
+    page = w.open("tab-scheduler")
+    page.click('[data-view="import"]')
+    form = page.locator("#csvForm")
+    first, last = page.evaluate("() => [addDays(campusParts().date, 30), addDays(campusParts().date, 43)]")
+    form.locator('[name="csv_text"]').fill("course_code,room_code,day,start_time,end_time,expected_headcount,email\nBOT-101,A103,Mon,06:00,07:00,30,a@b.example\nBOT-102,NOPE,Tue,06:00,07:00,30,")
+    form.locator('[name="first_day"]').fill(first)
+    form.locator('[name="last_day"]').fill(last)
+    page.get_by_role("button", name="Look at it first").click()
+    out = page.locator("#etlOutput")
+    expect(out).to_contain_text("2 classes to add")
+    expect(out).to_contain_text("There is no room with the code 'NOPE'")
+    expect(out).to_contain_text("Nothing has been imported yet")
+    page.get_by_role("button", name="Import this timetable").click()
+    expect(out).to_contain_text("2 classes added")
+    page.set_input_files("#icsFile", {"name": "t.ics", "mimeType": "text/calendar", "buffer": (
+        "BEGIN:VCALENDAR\nVERSION:2.0\nBEGIN:VEVENT\nUID:e2e-1\nDTSTART:20270601T040000Z\nDTEND:20270601T050000Z\nSUMMARY:Botany\nLOCATION:A103\nEND:VEVENT\n"
+        "BEGIN:VEVENT\nUID:e2e-2\nDTSTART:20270601T040000Z\nDTEND:20270601T050000Z\nSUMMARY:Lost\nLOCATION:Room 999\nEND:VEVENT\nEND:VCALENDAR").encode()})
+    expect(page.locator("#icsOutput")).to_contain_text("2 entries")
+    expect(page.locator("#icsOutput")).to_contain_text("Room 999")
+    page.get_by_role("button", name="Import these classes").click()
+    expect(page.locator("#icsOutput")).to_contain_text("1 class added")
+    assert not w.errors, w.errors
+
+
+# ---- repairs, buildings, visitors ------------------------------------------------------------------
+def student_reports_a_fault_and_staff_repair_it(browser: Browser) -> None:
+    w = Window(browser, "student")
+    code = w.room("BOOKED")
+    w.page.fill("#roomSearch", code)
+    w.page.locator("#roomMap .room").first.click()
+    panel(w.page).get_by_role("button", name="Report a fault").click()
+    w.page.fill("dialog textarea", "The window does not close")
+    w.page.get_by_role("button", name="Report the fault").click()
+    expect(w.page.locator("#toast")).to_contain_text("should be repaired by")
+    expect(panel(w.page)).to_contain_text("Booked")  # reporting does not close or free the room
+    assert not w.errors, w.errors
+    m = Window(browser, "manager")
+    page = m.open("tab-assets")
+    ticket = page.locator("#workOrderList > li", has_text="The window does not close")
+    expect(ticket.locator(".badge").first).to_contain_text(re.compile("^(Due|Late by)"))
+    expect(ticket).to_contain_text("Normal")
+    ticket.get_by_role("button", name="Take it on").click()
+    expect(ticket).to_contain_text("taken on by")
+    ticket.get_by_role("button", name="Repaired").click()
+    page.get_by_role("button", name="Yes, it is repaired").click()
+    expect(ticket).to_have_count(0)
+    page.click('#repairFilter [data-open="false"]')
+    expect(ticket).to_have_count(1)
+    assert not m.errors, m.errors
+
+
+def buildings_and_rooms_are_changed_and_deleted(browser: Browser) -> None:
+    w = Window(browser, "institution-owner")
+    page = w.open("tab-wayfinding")
+    box = page.locator("#wayfindingMetaBox")
+    expect(box).to_contain_text("Not entered yet")
+    expect(box).to_contain_text("There is no map position")  # nothing is invented
+    expect(box.locator("a")).to_have_count(0)
+    page.click('#tab-wayfinding [data-act="addBuilding"]')
+    page.fill('dialog [name="name"]', "Sports Hall")
+    page.fill('dialog [name="position"]', "23.0300, 72.5800")
+    page.fill('dialog [name="entrance_landmark"]', "Blue doors")
+    page.get_by_role("button", name="Add the building").click()
+    expect(page.locator("#wayfindingBldgTitle")).to_have_text("Sports Hall")
+    expect(box).to_contain_text("Blue doors")
+    expect(box.locator("a").first).to_have_attribute("href", re.compile("23.03"))
+    page.click('#tab-wayfinding [data-act="addRoom"]')
+    page.fill('dialog [name="code"]', "SH1")
+    page.fill('dialog [name="name"]', "Main court")
+    page.get_by_role("button", name="Add the room").click()
+    expect(page.locator("#corridorMap")).to_contain_text("SH1")
+    page.get_by_role("button", name="Change SH1").click()
+    page.fill('dialog [name="capacity"]', "75")
+    page.get_by_role("button", name="Save", exact=True).click()
+    expect(page.locator("#manageBuilding")).to_contain_text("75")
+    page.get_by_role("button", name="Delete Sports Hall").click()
+    page.get_by_role("button", name="Delete the building").click()
+    expect(page.locator("#toast")).to_contain_text("still has 1 room")
+    page.get_by_role("button", name="Delete SH1").click()
+    page.get_by_role("button", name="Delete the room").click()
+    expect(page.locator("#corridorMap")).not_to_contain_text("SH1")
+    page.get_by_role("button", name="Delete Sports Hall").click()
+    page.get_by_role("button", name="Delete the building").click()
+    expect(page.locator("#wayfindingBuildingStrip")).not_to_contain_text("Sports Hall")
+
+
+def visitor_from_request_to_leaving(browser: Browser) -> None:
+    t = Window(browser, "teacher")
+    page = t.open("tab-vertical-ops")
+    page.fill('#voGatepassForm [name="visitor_label"]', "Dr. Guest")
+    expect(page.locator("#passGate option")).to_have_count(2)
+    page.get_by_role("button", name="Ask for the pass").click()
+    expect(page.locator("#voGatepassList")).to_contain_text("Dr. Guest")
+    assert not t.errors, t.errors
+    m = Window(browser, "manager")
+    page = m.open("tab-vertical-ops")
+    row = page.locator("#voGatepassList > li", has_text="Dr. Guest")
+    row.get_by_role("button", name="Approve").click()
+    row.get_by_role("button", name="Check in").click()
+    expect(row).to_contain_text("Inside")
+    expect(page.locator("#voGateTelemetry")).to_contain_text("1 of")
+    row.get_by_role("button", name="Check out").click()
+    expect(row).to_have_count(0)
+    page.fill('#voGatepassForm [name="visitor_label"]', "Mr. Late")
+    page.get_by_role("button", name="Ask for the pass").click()
+    row = page.locator("#voGatepassList > li", has_text="Mr. Late")
+    row.get_by_role("button", name="Take back").click()
+    page.get_by_role("button", name="Take it back").click()
+    expect(row).to_have_count(0)
+    assert "UTC" not in page.locator("main").inner_text()
+    assert not m.errors, m.errors
+
+
+def advanced_tools_answer_in_words(browser: Browser) -> None:
+    w = Window(browser, "institution-owner")
+    page = w.open("tab-telemetry")
+    page.fill('#sensorKeyForm [name="label"]', "Collector")
+    page.get_by_role("button", name="Make a key").click()
+    key = page.locator("dialog .secret").inner_text()
+    assert len(key) > 20
+    page.get_by_role("button", name="I have saved it").click()
+    expect(page.locator("dialog.window")).to_have_count(0)
+    expect(page.locator("#sensorKeys")).to_contain_text("Collector")
+    assert key not in page.content(), "the key is shown once"
+    page.get_by_role("button", name="Send the reading").click()
+    expect(page.locator("#testReadingForm .form-msg")).to_contain_text("in use")
+    page.get_by_role("button", name="End this key").click()
+    page.get_by_role("button", name="End the key", exact=True).click()
+    expect(page.locator("#sensorKeys")).to_contain_text("No key yet")
+    w.open("tab-devops")
+    page.get_by_role("button", name="Send a test message").click()
+    expect(page.locator("#s6NotifyOutput")).to_contain_text("No way to send messages")
+    with page.expect_download() as file:
+        page.get_by_role("button", name="Make the file").click()
+    assert file.value.suggested_filename.startswith("omnispace-move-")
+    expect(page.locator("#migrationOutput .secret")).to_be_visible()
+    page.get_by_role("button", name="Show the report").click()
+    expect(page.locator("#pilotOutput")).to_contain_text("No visits")
+    for box in page.locator(".result:visible:not(#migrationOutput)").all():  # that one holds a command for the new server
+        text = box.inner_text()
+        assert not re.search(r"\[object|[{}\[\]]|\b[A-Z]+_[A-Z]+", text), f"raw data on the screen: {text[:200]}"
+    assert not w.errors, w.errors
+
+
+# ---- the platform's team ------------------------------------------------------------------------------
+def platform_asks_and_the_admin_sees_it_first(browser: Browser) -> None:
+    o = Window(browser, "platform-owner")
+    expect(o.page.locator("#h-people")).to_have_text("Institutions")
+    row = o.page.locator("#govOrgRegistryList > li", has_text="Test Campus University")
+    row.get_by_role("button", name="Ask for access").click()
+    expect(o.page.locator("#institutionClosedTitle")).to_contain_text("Test Campus University has not opened its data")
+    assert o.page.evaluate("() => window.scrollY") == 0, "the question is on the screen"
+    o.page.fill('#askAccessForm [name="reason"]', "You reported a wrong plan")
+    o.page.get_by_role("button", name="Ask for access").first.click()
+    expect(o.page.locator("#askAccessForm .form-msg")).to_contain_text("Sent")
+    a = Window(browser, "institution-owner")
+    notice = a.page.locator("#accessNotice")
+    expect(notice).to_contain_text("You reported a wrong plan")
+    notice.get_by_role("button", name="Allow").click()
+    expect(notice).to_be_hidden()
+    o.page.reload()
+    o.open("tab-command")
+    expect(o.page.locator("#roomMap .room").first).to_be_visible(timeout=10000)
+    expect(o.page.get_by_role("button", name="Report a fault").first).to_be_hidden()  # allowed to look, not to change
+    a.open("tab-governance").get_by_role("button", name="Take back access").click()
+    a.page.get_by_role("button", name="Take it back").click()
+    expect(o.page.locator("#institutionClosedTitle")).to_be_visible(timeout=20000)
+    assert o.page.locator("#roomMap .room").count() == 0, "nothing of the institution stays on the screen"
+
+
+def new_institution_gets_one_first_step(browser: Browser) -> None:
+    o = Window(browser, "platform-owner")
+    page = o.page
+    page.fill('#ovProvisionOrgForm [name="name"]', "Empty College")
+    page.fill('#ovProvisionOrgForm [name="admin_email"]', "new-admin@test.invalid")
+    page.get_by_role("button", name="Create institution").click()
+    expect(page.locator("#ovProvisionOrgForm .form-msg")).to_contain_text("Empty College is created")
+    # What its admin sees: the same page, with the server's own answer for a place without buildings.
+    w = Window(browser, "institution-owner")
+
+    def without_rooms(route) -> None:
+        answer = route.fetch()
+        route.fulfill(response=answer, json={**answer.json(), "buildings": [], "spaces": [], "floors": [], "zones": [], "schedules": [], "work_orders": []})
+
+    w.page.route("**/api/v1/state?*", without_rooms)
+    w.page.reload()
+    expect(w.page.locator("#firstStep")).to_contain_text("First step: add your first building")
+    for section in w.sections():
+        w.open(section)
+        w.page.wait_for_timeout(300)
+    assert not w.errors, w.errors
+
+
+# ---- the door tablet ------------------------------------------------------------------------------------
+def door_tablet(browser: Browser) -> None:
+    stranger = Window(browser)
+    stranger.page.goto(f"{base}/kiosk/test-campus-university/sp-none")
+    expect(stranger.page.locator("#kioskRoomCode")).to_have_text("This screen is not set up yet")
+    expect(stranger.page.locator(".kiosk-actions")).to_be_hidden()
+    expect(stranger.page.locator("#kioskStatusPill")).to_be_hidden()
+    m = Window(browser, "manager")
+    code = m.room("AVAILABLE")
+    m.page.fill("#roomSearch", code)
+    m.page.locator("#roomMap .room").first.click()
+    panel(m.page).get_by_text("More for this room").click()
+    panel(m.page).get_by_role("button", name="Set up a door tablet").click()
+    link = m.page.locator("dialog .secret").inner_text()
+    tablet = stranger.page
+    tablet.goto(link)  # the same open tab: only the part after # and the room change
+    expect(tablet.locator("#kioskRoomCode")).to_contain_text(code)
+    expect(tablet.locator("#kioskStatusPill")).to_have_text("Free")
+    # Cancel cancels
+    before = m.page.evaluate("() => state.data.work_orders.length")
+    tablet.click("#btnKioskFault")
+    tablet.fill("dialog textarea", "Should never arrive")
+    tablet.get_by_role("button", name="Cancel").click()
+    tablet.click("#btnKioskCheckIn")
+    expect(tablet.locator("#kioskToast")).to_contain_text("Checked in")
+    expect(tablet.locator("#kioskStatusPill")).to_have_text("In use")
+    m.page.evaluate("() => refreshOmniSpaceState()")
+    m.page.wait_for_timeout(800)
+    assert m.page.evaluate("() => state.data.work_orders.length") == before, "Cancel reported a fault"
+    # offline: says so, and what is waiting
+    stranger.context.set_offline(True)
+    tablet.evaluate("() => window.dispatchEvent(new Event('offline'))")
+    tablet.click("#btnKioskFault")
+    tablet.fill("dialog textarea", "Tap is dripping")
+    tablet.get_by_role("button", name="Report the fault").click()
+    expect(tablet.locator("#kioskNetBadge")).to_contain_text("No connection")
+    expect(tablet.locator("#kioskQueueList")).to_contain_text("Fault: Tap is dripping")
+    stranger.context.set_offline(False)
+    tablet.evaluate("() => window.dispatchEvent(new Event('online'))")
+    expect(tablet.locator("#kioskQueueCard")).to_be_hidden(timeout=10000)
+    expect(tablet.locator("#kioskWorkOrdersBox")).to_contain_text("Tap is dripping")
+
+
+CHECKS = [
+    signed_out_shows_and_asks_nothing, every_role_loads_only_its_own_institution, slow_sign_in_still_gives_the_right_page, each_role_sees_what_it_can_use,
+    signing_out_leaves_nothing, nothing_is_too_wide_on_a_phone, first_room_is_on_the_first_phone_screen, the_counters_add_up, works_with_the_keyboard,
+    teacher_uses_and_frees_a_room, door_code_opens_the_room_on_a_phone, booking_clash_and_cancel, timetable_by_day_and_week, timetable_files_are_looked_at_first,
+    student_reports_a_fault_and_staff_repair_it, buildings_and_rooms_are_changed_and_deleted, visitor_from_request_to_leaving, advanced_tools_answer_in_words,
+    platform_asks_and_the_admin_sees_it_first, new_institution_gets_one_first_step, door_tablet, nothing_from_the_data_runs_as_a_script,
+]
+
+
+def _start(folder: str, port: int) -> subprocess.Popen:
+    """The test institution from a copy of the scripts folder, so that its data stays in `folder`."""
+    shutil.copytree(ROOT / "scripts", f"{folder}/scripts")
+    for name in ("backend", "frontend", "db"):
+        os.symlink(ROOT / name, f"{folder}/{name}")
+    log = open(f"{folder}/log.txt", "w")
+    # Many windows in one minute is normal here, not an attack.
+    env = {**os.environ, "PYTHONPATH": folder, "RATE_LIMIT_DEFAULT_RPM": "100000", "RATE_LIMIT_WRITE_RPM": "100000", "RATE_LIMIT_AUTH_RPM": "100000"}
+    server = subprocess.Popen([sys.executable, "scripts/test_campus.py", "--port", str(port)], cwd=folder, env=env, stdout=log, stderr=subprocess.STDOUT)
+    for _ in range(120):
+        if "Open http" in Path(f"{folder}/log.txt").read_text():
+            return server
+        if server.poll() is not None:
+            break
+        time.sleep(0.5)
+    server.kill()
+    raise SystemExit("The test institution did not start:\n" + Path(f"{folder}/log.txt").read_text()[-2000:])
+
+
+def main() -> int:
+    global base
+    wanted = [c for c in CHECKS if not sys.argv[1:] or any(word in c.__name__ for word in sys.argv[1:])]
+    failed = 0
+    with tempfile.TemporaryDirectory() as folder:
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            port = s.getsockname()[1]
+        server = _start(folder, port)
+        base = f"http://localhost:{port}"
+        urllib.request.urlopen(f"{base}/health/live", timeout=5).close()  # nosec B310 - our own server
+        try:
+            with sync_playwright() as p:
+                browser = p.chromium.launch(executable_path=os.environ.get("CHROME_PATH") or None)
+                for check in wanted:
+                    began = time.time()
+                    try:
+                        check(browser)
+                        print(f"  [PASS] {check.__name__} ({time.time() - began:.0f}s)", flush=True)
+                    except Exception:
+                        failed += 1
+                        where, what = traceback.format_exc().split("Error: ", 1)
+                        print(f"  [FAIL] {check.__name__}, line {re.findall(r'line (\d+), in', where)[-1]}: {what[:900]}", flush=True)
+                    for context in browser.contexts:
+                        context.close()
+                browser.close()
+        finally:
+            server.terminate()
+            server.wait(timeout=15)
+    print(f"Daily jobs: {len(wanted) - failed}/{len(wanted)} passed.")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

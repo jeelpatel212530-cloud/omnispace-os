@@ -126,5 +126,4 @@
   });
 
   sections[TAB] = draw;
-  document.addEventListener("institution-changed", () => { for (const id of ["ovProfilePreview", "orgDirectory", "ovMaterialsList", "ovTasksList", "ovPersonalVaultList"]) fill(id, ""); });
 })();

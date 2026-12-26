@@ -14,9 +14,11 @@
 
   // ---- the platform team's side ------------------------------------
   async function showClosed() {
+    if (state.data) document.dispatchEvent(new Event("institution-changed")); // it was open until now
     const mine = await api(url(`?role=${encodeURIComponent(state.role)}`)).catch(() => ({ status: "CLOSED" }));
     state.access = mine;
     state.data = null;
+    state.selectedSpaceId = null;
     applyRoles();
     if (!may(state.section)) openSection("tab-governance");
     const name = (state.institutions || []).find((o) => o.tenant_id === state.tenantId)?.name || "This institution";
@@ -81,8 +83,7 @@
   };
   onSubmit("allowAccessForm", (f) => decide("/allow", "POST", { who: f.who, hours: Number(f.hours), can_change: Boolean(f.can_change) }, "Access allowed."));
 
-  document.querySelectorAll("select[data-hours]").forEach((el) => fillSelect(el, HOURS));
-  document.querySelectorAll("select[data-hours]").forEach((el) => { el.value = "24"; });
+  document.querySelectorAll("select[data-hours]").forEach((el) => { el.innerHTML = HOURS.map(([n, text]) => `<option value="${n}" ${n === 24 ? "selected" : ""}>${text}</option>`).join(""); });
 
   window.platformAccess = { showClosed, hideClosed, renderCard, isPlatform };
 })();

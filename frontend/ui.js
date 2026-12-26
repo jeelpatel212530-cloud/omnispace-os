@@ -122,15 +122,29 @@ const sameAs = (el) => {
   return (other) => other.tagName === el.tagName && other.id === el.id && other.name === el.name && JSON.stringify(other.dataset) === data;
 };
 
+const drawn = new Set(); // every box with data in it
+
 /** Put new content into a box. The button or field that had the focus gets it back. */
 function fill(target, html) {
   const el = typeof target === "string" ? $(target) : target;
   if (!el || el.drawnHtml === html) return;
+  drawn.add(el);
   const active = el.contains(document.activeElement) ? document.activeElement : null;
   el.innerHTML = html;
   el.drawnHtml = html;
   if (active) [...el.querySelectorAll(active.tagName)].find(sameAs(active))?.focus({ preventScroll: true });
 }
+
+/** Another institution, or none: nothing of the old one stays in the page. Each section also listens, to forget what it knew. */
+document.addEventListener("institution-changed", () => {
+  drawn.forEach((el) => {
+    if (!el.isConnected || !el.closest(".panel, #accessNotice, #firstStep")) return;
+    el.innerHTML = "";
+    el.drawnHtml = "";
+  });
+  document.querySelectorAll("main .result").forEach((el) => { el.innerHTML = ""; el.classList.add("hidden"); });
+  document.querySelectorAll("dialog.window").forEach((el) => el.close());
+});
 
 /** Options of a list, keeping what was chosen. `items` is [[value, text], ...]. */
 function fillSelect(target, items) {

@@ -214,5 +214,5 @@
   actions.openWing = ({ id }) => wing(id, "ACTIVE");
 
   sections[TAB] = draw;
-  document.addEventListener("institution-changed", () => { chosen = ""; target = ""; $("wayfindingRoomSearch").value = ""; $("cascadeOutput").classList.add("hidden"); });
+  document.addEventListener("institution-changed", () => { chosen = ""; target = ""; $("wayfindingRoomSearch").value = ""; $("wayfindingBldgTitle").textContent = ""; });
 })();

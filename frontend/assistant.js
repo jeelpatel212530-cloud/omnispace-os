@@ -12,7 +12,6 @@
     const asks = ["Which rooms are free now?", "Find a room for 40 people", first && `Directions to ${first}`, may("energy") && "How is the campus doing now?", may("advice") && "Which rooms are booked but not used?"].filter(Boolean);
     fill("askChips", asks.map((text) => `<button type="button" class="pill" data-act="askThis" data-text="${esc(text)}">${esc(text)}</button>`).join(""));
     if (first) $("voiceDirChip").dataset.voiceCmd = `Hey OmniSpace, directions to ${first}`;
-    if (may("voiceSettings")) loadVoice();
     if (!may("energy")) return;
     const free = spaces.filter((s) => s.live_state === "AVAILABLE" && !s.bms_exclusion_zone);
     fillSelect("energyRoom", free.map((s) => [s.space_id, `${s.code}, ${s.name}`]));
@@ -34,6 +33,8 @@
     $("bmsMode").textContent = automatic ? "Turning down empty rooms is allowed." : "OmniSpace only gives advice. It does not switch anything.";
     $("btnUnlockBms").classList.toggle("hidden", automatic);
   }
+
+  $("voiceConfigCard").addEventListener("toggle", (e) => { if (e.target.open) loadVoice().catch((err) => toast(err.message, true)); });
 
   // ---- questions -----------------------------------------------------------------
   function note(text, who, extra = "") {
@@ -118,5 +119,5 @@
   };
 
   sections[TAB] = draw;
-  document.addEventListener("institution-changed", () => { $("chatHistory").textContent = ""; for (const id of ["analyticsOutput", "triageOutput", "bmsOutput"]) $(id).classList.add("hidden"); });
+  document.addEventListener("institution-changed", () => { $("chatHistory").textContent = ""; });
 })();

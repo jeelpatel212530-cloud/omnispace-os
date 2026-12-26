@@ -35,7 +35,7 @@ body {
 h2[tabindex="-1"]:focus-visible { outline: none; }
 a { color: #93c5fd; }
 code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap: anywhere; }
-.muted { color: var(--muted); font-size: 0.875rem; margin: 0; }
+.muted { color: var(--muted); font-size: 0.875rem; }
 .small { font-size: 0.8rem; }
 p { margin: 0 0 10px; overflow-wrap: anywhere; }
 h2, h3, h4 { overflow-wrap: anywhere; }
@@ -188,7 +188,7 @@ label.check { display: flex; align-items: center; gap: 9px; font-size: 0.9rem; c
 .date-steps { display: inline-flex; flex-wrap: wrap; gap: 4px; }
 .code-area { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.8rem; }
 details > summary { cursor: pointer; padding: 8px 0; color: #93c5fd; font-size: 0.92rem; }
-details.card > summary { color: var(--text); padding: 0; }
+details.card > summary { color: var(--text); padding: 0; font-size: 1.05rem; }
 details[open] > summary { margin-bottom: 6px; }
 
 /* ---- badges ---- */
@@ -517,7 +517,7 @@ dialog::backdrop { background: rgb(3 7 18 / 0.72); }
   .room-panel[open] { position: fixed; inset: 0 0 auto; width: 100%; max-height: 92vh; overflow-y: auto; margin: 0; border-radius: 0 0 16px 16px; }
   .room-close { display: inline-flex; float: right; margin-left: 10px; }
   .topbar { padding: 7px 12px; gap: 9px; }
-  .btn, .pill, .link, .tab, .choice button, .btn.small, .class, select, input:not([type="checkbox"], [type="radio"], [type="range"]) { min-height: 40px; }
+  .btn, .pill, .link, .tab, .choice button, .btn.small, .class, .voice-topbar-btn, select, input:not([type="checkbox"], [type="radio"], [type="range"]) { min-height: 40px; }
   .tab { min-height: 44px; }
   label.check, details > summary { min-height: 40px; }
   details > summary { padding: 10px 0; }
@@ -534,14 +534,18 @@ dialog::backdrop { background: rgb(3 7 18 / 0.72); }
   .day-room li, .day-room li.muted { position: static; width: auto !important; padding: 0; }
   .day.has-now .day-room ol::before { display: none; }
   .week { grid-template-columns: minmax(0, 1fr); }
-  .class { font-size: 0.88rem; padding: 7px 10px; }
+  .class { grid-template-columns: 92px minmax(0, 1fr); align-items: center; font-size: 0.88rem; padding: 5px 10px; }
+  .class > span:not(:only-child) { order: -1; }
+  .day-room { padding: 4px 0; }
 }
 @media (max-width: 600px) {
   .form-grid, .form-grid.three, .two { grid-template-columns: minmax(0, 1fr); }
   .card { padding: 13px; }
   .brand { font-size: 0; gap: 0; }
   .tenant-name { padding-left: 0; border-left: 0; }
-  #voiceTopbarStatus { max-width: 96px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #voiceTopbarStatus { max-width: 88px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #sseLiveBadge { width: 12px; height: 12px; padding: 0; font-size: 0; background: var(--free); }
+  #sseLiveBadge.WARNING { background: var(--empty); }
   .section-head h2 { font-size: 1.2rem; }
   .kpi-row { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 5px; }
   .kpi { display: grid; gap: 0; padding: 5px 6px; justify-items: center; text-align: center; border-left-width: 1px; border-top: 4px solid var(--state); }
