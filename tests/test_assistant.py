@@ -419,9 +419,8 @@ class TestAsked(AssistantCase):
         self.assertIn("Cancelled", self.ask("cancel the class in A101 tomorrow at 3 pm", self.manager)["response"])
 
     def test_who_may_book(self) -> None:
-        for who in (self.student, self.manager):
-            answer = self.changes_nothing("Book A101 tomorrow 3 to 4 pm for Physics", who)
-            self.assertIn("cannot book", answer)
+        self.assertIn("cannot book", self.changes_nothing("Book A101 tomorrow 3 to 4 pm for Physics", self.student))
+        self.assertIn("Booked", self.ask("Book A101 tomorrow 3 to 4 pm for painting", self.manager)["response"])
 
 
 class TestSpoken(TestAsked):

@@ -129,6 +129,9 @@ def each_role_sees_what_it_can_use(browser: Browser) -> None:
     w.open("tab-scheduler").click('[data-view="book"]')
     expect(w.page.get_by_role("button", name="Show free rooms")).to_be_visible()
     expect(w.page.get_by_role("button", name="Book the room")).to_be_hidden()
+    w = Window(browser, "manager")
+    w.open("tab-scheduler").click('[data-view="book"]')
+    expect(w.page.get_by_role("button", name="Book the room")).to_be_visible()
 
 
 def signing_out_leaves_nothing(browser: Browser) -> None:

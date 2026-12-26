@@ -71,7 +71,7 @@ ROLE_PERMISSIONS: Dict[str, Dict[str, Any]] = {
         "read_spaces": True,
         "write_spaces": True,
         "manage_hierarchy": True,
-        "schedule_events": False,
+        "schedule_events": True,
         "preempt_events": False,
         "early_release": True,
         "manage_work_orders": True,

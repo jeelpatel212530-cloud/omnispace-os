@@ -164,6 +164,12 @@ class TestCancelling(BookingCase):
         self.cancel(self.teacher, event)
         self.assertEqual(self.room("A101")["live_state"], "AVAILABLE")
 
+    def test_a_facility_manager_books_but_moves_nobodys_class(self) -> None:
+        self.booked(self.manager, course_code="Paint the walls")
+        self.assertEqual(self.classes()[0]["course_or_dept_code"], "Paint the walls")
+        self.refused(self.book(self.manager, start=70, end=100, move_others=True, priority_weight=99), 400, "Paint the walls")
+        self.refused(self.book(self.student, room="A102"), 403)
+
     def test_students_do_not_see_who_made_a_booking(self) -> None:
         self.booked()
         maker = "instructor.north-college@example.com"

@@ -33,7 +33,7 @@ const MAY = {
   news: "TMAIP",
 
   // timetable
-  book: "TAIC",
+  book: "TMAIC",
   moveOthers: "AIC",
   cancelAny: "MAIC",
   importCalendar: "TMAIC",
