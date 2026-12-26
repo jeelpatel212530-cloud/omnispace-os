@@ -988,16 +988,17 @@ class TelemetryAndGhostRoomEngine:
         self.rbac = rbac
         self.live_release = LiveRelease(store)
 
-    def class_is_here(self, tenant_id: str, ev: Dict[str, Any], who: Optional[str] = None, at_door: bool = False) -> None:
-        """People of this class are in its room: it gets the room back if that was freed, and counts as checked in."""
+    def class_is_here(self, tenant_id: str, ev: Dict[str, Any], who: Optional[str] = None, at_door: bool = False) -> datetime:
+        """People of this class are in its room: it gets the room back if that was freed, and counts as checked in. Returns until when."""
         now = utc_now()
         self.live_release.give_back(tenant_id, ev, who, at_door)
-        self.live_release.checked_in(ev)
+        until = self.live_release.checked_in(ev)
         live = self.store.space_live_state[ev["space_id"]]
         devices = int(live.get("anon_device_count", 0)) if self.store.people_present(live, now) else 0
-        self.store.record_signal(ev["space_id"], "QR_PLAQUE", True, parse_iso(ev["end_time"]), devices)
+        self.store.record_signal(ev["space_id"], "QR_PLAQUE", True, until, devices)
         self.store.forget_who_is_in(live)
         self.store.log_occupancy(tenant_id, ev["space_id"], max(1, devices), True, "QR_CLASS_IS_HERE")
+        return until
 
     def generate_qr_token(self, tenant_id: str, space_id: str) -> Dict[str, Any]:
         sp = self.store.get_by_tenant(self.store.spaces, tenant_id, space_id)
@@ -1035,11 +1036,9 @@ class TelemetryAndGhostRoomEngine:
             # A teacher often arrives while the previous class is still on, so a class about to start counts too.
             theirs = [ev for ev in coming if parse_iso(ev["start_time"]) <= now + timedelta(minutes=15)]
             if theirs:
-                until = parse_iso(theirs[-1]["end_time"])
+                until = self.live_release.checked_in(theirs[-1])
             else:
                 until = parse_iso(coming[0]["start_time"]) if coming else now + timedelta(hours=1)
-            if theirs:
-                self.live_release.checked_in(theirs[-1])
             self.store.record_signal(space_id, "QR_PLAQUE", True, until, devices)
             if theirs:
                 self.store.forget_who_is_in(live)
@@ -1068,6 +1067,7 @@ class TelemetryAndGhostRoomEngine:
             self.store.forget_who_is_in(live)
             ovr = None
             for ev in self.store.classes_by_room(tenant_id, now, now).get(space_id, []):
+                self.live_release.finished(ev)
                 ev["status"] = "RELEASED_EARLY"
                 ev["released_at"] = now.isoformat()
                 starts = parse_iso(ev["start_time"])
@@ -1119,6 +1119,8 @@ class TelemetryAndGhostRoomEngine:
             if not state["unused"] or mode not in ("BASELINE_ONLY", "SHADOW_RECOMMEND"):
                 continue
             ev = self.store.schedules[state["now"]["event_id"]]
+            if self.store.somebody_came(ev):
+                continue
             if mode == "SHADOW_RECOMMEND":
                 taken = "SHADOW_RELEASE_RECOMMENDED logged (flagged Amber; room not auto-released)"
                 if not ev.get("flagged_unused_at"):  # one missed class is one record, however often this runs

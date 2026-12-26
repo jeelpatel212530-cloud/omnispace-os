@@ -732,6 +732,8 @@ class CalendarICSConnector:
             stays_where_it_is(row)
             for mark in ("groups_by", "day_off"):  # from now on this calendar says what it is
                 row.pop(mark, None)
+            if row.get("start_time") and parse_iso(row["start_time"]) != item.start:
+                row.pop("checked_in_at", None)  # that was at the old time
             row.update({
                 "space_id": room["space_id"],
                 "title": name,

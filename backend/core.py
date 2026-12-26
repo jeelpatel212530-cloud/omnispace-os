@@ -34,6 +34,7 @@ STATE_COLOURS = {
     "MAINTENANCE_ACTIVE": "#EF4444",
 }
 UNUSED_AFTER = timedelta(minutes=15)
+READING_COUNTS_AFTER = timedelta(minutes=5)  # what a sensor sees two minutes after the bell says nothing about this class yet
 SENSORS = ("WIFI_SNMP", "IOT_WEBHOOK")
 SIGNAL_SOURCES = ("QR_PLAQUE", *SENSORS)
 OPEN_TICKET_STATES = ("OPEN", "IN_PROGRESS")
@@ -501,7 +502,19 @@ class OmniSpaceStore:
         )
         if occupied and source in SENSORS:
             live["sensor_works"] = True  # until it misses a class: backend/live_release.py
+            live["people_seen_at"] = live["last_telemetry_at"]
         return live
+
+    def somebody_came(self, ev: Dict[str, Any]) -> bool:
+        """This class took place, even if its room is empty now: a break, or they left early."""
+        seen_at = self.space_live_state[ev["space_id"]].get("people_seen_at")
+        return bool(ev.get("checked_in_at") or seen_at and parse_iso(seen_at) >= parse_iso(ev["start_time"]) + READING_COUNTS_AFTER)
+
+    def asked_about(self, live: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        """The class whose teacher was asked "is your class here?" (backend/live_release.py), unless it was moved to another time since."""
+        asked = live.get("asked") or {}
+        ev = self.schedules.get(asked.get("event_id", ""))
+        return ev if ev and parse_iso(asked["at"]) >= parse_iso(ev["start_time"]) else None
 
     def log_occupancy(self, tenant_id: str, space_id: str, devices: int, booked: bool, event_type: str) -> None:
         now = utc_now()
@@ -558,11 +571,10 @@ class OmniSpaceStore:
 
     def _freed(self, live: Dict[str, Any], now: datetime) -> Optional[Dict[str, Any]]:
         """The class whose room was freed because nobody came, until it would have ended. `look_first`: no sensor saw that it is empty."""
-        asked = live.get("asked") or {}
-        ev = self.schedules.get(asked["event_id"]) if asked else None
+        ev = self.asked_about(live)
         if not ev or ev["status"] != "RELEASED_GHOST" or parse_iso(ev["end_time"]) <= now:
             return None
-        return {"event_id": ev["event_id"], "title": class_title(ev), "end_time": ev["end_time"], "look_first": bool(asked.get("look_first"))}
+        return {"event_id": ev["event_id"], "title": class_title(ev), "end_time": ev["end_time"], "look_first": bool(live["asked"].get("look_first"))}
 
     def class_notices(self, tenant_id: str, email: Optional[str]) -> List[Dict[str, Any]]:
         """For a teacher: their class that nobody has checked in to, or whose room was freed (backend/live_release.py)."""
@@ -571,8 +583,8 @@ class OmniSpaceStore:
             asked = live.get("asked") or {}
             if not email or live["tenant_id"] != tenant_id or email not in asked.get("who", ()):
                 continue
-            ev = self.schedules.get(asked["event_id"])
-            if ev and ev["space_id"] == space_id and parse_iso(ev["end_time"]) > now and (ev["status"] == "RELEASED_GHOST" or ev["status"] == "ACTIVE" and not ev.get("checked_in_at") and not self.people_present(live, now)):
+            ev = self.asked_about(live)
+            if ev and ev["space_id"] == space_id and parse_iso(ev["end_time"]) > now and (ev["status"] == "RELEASED_GHOST" or ev["status"] == "ACTIVE" and not self.somebody_came(ev) and not self.people_present(live, now)):
                 found.append({
                     "id": f"{ev['event_id']}:{ev['status']}", "kind": "FREED" if ev["status"] == "RELEASED_GHOST" else "ASKED", "space_id": space_id, "room": self.spaces[space_id]["code"],
                     "title": class_title(ev), "start_time": ev["start_time"], "end_time": ev["end_time"], "frees_at": asked.get("frees_at")})
@@ -600,8 +612,8 @@ class OmniSpaceStore:
             s["anon_device_count"] = int(live.get("anon_device_count", 0)) if state["is_occupied"] else 0
             s["override_active"] = bool(live.get("override_active", False))
             s["freed"] = self._freed(live, now) if state["live_state"] != "MAINTENANCE_ACTIVE" else None
-            asked = live.get("asked") or {}
-            s["frees_at"] = asked.get("frees_at") if state["now"] and asked.get("event_id") == state["now"]["event_id"] and not state["is_occupied"] else None
+            about = self.asked_about(live) if state["now"] and not state["is_occupied"] else None
+            s["frees_at"] = live["asked"].get("frees_at") if about and about["event_id"] == state["now"]["event_id"] and not self.somebody_came(about) else None
             s["last_telemetry_at"] = live.get("last_telemetry_at")
             s["building_name"] = building.get("name", "")
             s["floor_name"] = self.floors.get(s.get("floor_id", ""), {}).get("name", "Floor 1")

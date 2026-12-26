@@ -37,7 +37,7 @@ class ReleaseCase(CampusCase):
                         ev[name] = (parse_iso(ev[name]) - by).isoformat()
         for live in self.store.space_live_state.values():
             if live["tenant_id"] == COLLEGE:
-                for part, names in ((live, ("last_telemetry_at", "occupied_until")), (live.get("asked") or {}, ("at", "frees_at"))):
+                for part, names in ((live, ("last_telemetry_at", "occupied_until", "people_seen_at")), (live.get("asked") or {}, ("at", "frees_at"))):
                     for name in names:
                         if part.get(name):
                             part[name] = (parse_iso(part[name]) - by).isoformat()
@@ -45,6 +45,7 @@ class ReleaseCase(CampusCase):
     def sensor(self, room: str, devices: int = 0, new: bool = False) -> None:
         if not new and not devices:  # it has seen people in this room before
             self.sensor(room, 20)
+            self.store.space_live_state[room]["people_seen_at"] = self.at(-600).isoformat()
         deps.telemetry_engine.ingest_iot_webhook(COLLEGE, {"space_id": room, "anon_device_count": devices, "active_session_mins": 5})
 
     def used_to_come(self, room: str = "A101", name: str = "Physics", times: int = 2, **extra) -> None:
@@ -238,8 +239,7 @@ class TestTheWayBack(ReleaseCase):
         following = self.add_class("A101", -16, 40, "Chemistry")
         self.sensor("A101", new=True)
         self.assertEqual((self.job(), self.status(following)), ({"A101": "KEPT"}, "ACTIVE"))
-        self.sensor("A101", 20)
-        self.sensor("A101", new=True)
+        self.sensor("A101")  # it saw people again, and now nobody
         self.assertEqual((self.job(), self.status(following)), ({"A101": "AUTO"}, "RELEASED_GHOST"))
 
     def test_at_the_door_a_student_can_say_it_too(self) -> None:
@@ -321,6 +321,80 @@ class TestTheWayBack(ReleaseCase):
         self.freed()
         self.assertNotIn("asked", json.dumps(self.state(self.student)["spaces"]))
         self.assertNotIn(TEACHER, json.dumps(self.state(self.student)))
+
+
+class TestAClassThatWasThere(ReleaseCase):
+    """Nobody came is one thing, a break another."""
+
+    def test_a_break_does_not_cost_the_room(self) -> None:
+        self.used_to_come()
+        event = self.add_class("A101", -50, 60)
+        self.sensor("A101", 30)
+        self.assertEqual(self.job(), {})
+        self.later(10)
+        self.sensor("A101", new=True)  # ten minutes of break, and nobody had checked in
+        self.assertEqual((self.job(), self.status(event)), ({}, "ACTIVE"))
+        self.later(10)
+        self.assertEqual((self.job(), self.status(event), self.notices()), ({}, "ACTIVE", []))
+
+    def test_the_people_of_the_class_before_are_not_this_class(self) -> None:
+        self.add_class("A101", -80, -18, "Chemistry")
+        event = self.add_class("A101", -18, 40)
+        self.sensor("A101", 30)
+        live = self.store.space_live_state["A101"]
+        live["people_seen_at"] = self.at(-16).isoformat()  # the last of them leave
+        self.sensor("A101", new=True)
+        self.assertEqual((self.job(), self.status(event)), ({"A101": "AUTO"}, "RELEASED_GHOST"))
+
+    def test_who_checks_in_once_need_not_do_it_again_for_the_next_hour(self) -> None:
+        self.used_to_come(created_by=TEACHER)
+        first = self.add_class("A101", -55, 5, created_by=TEACHER)
+        second = self.add_class("A101", 5, 65, created_by=TEACHER)
+        other = self.add_class("A101", 65, 125, "Chemistry")
+        self.assertEqual(self.qr(self.teacher, "A101", "CHECK_IN").status_code, 200)
+        self.later(25)
+        self.assertEqual((self.job(), self.notices(), self.room("A101")["live_state"]), ({}, [], "OCCUPIED"))
+        self.assertEqual([bool(self.store.schedules[e].get("checked_in_at")) for e in (first, second, other)], [True, True, False])
+        self.later(50)
+        self.assertNotEqual(self.room("A101")["live_state"], "OCCUPIED")  # the next class has to come by itself
+
+    def test_attendance_in_the_first_hour_too(self) -> None:
+        self.store.attendance_settings[COLLEGE] = {"tenant_id": COLLEGE, "students": True}
+        for name in ("attendance_settings", "student_groups", "attendance_records", "attendance_totals"):
+            self.addCleanup(getattr(self.store, name).clear)
+        first = self.add_class("A101", -20, 5)
+        self.add_class("A101", 5, 65)
+        group = deps.attendance.save_group(COLLEGE, "CENTRAL_ADMIN", "CSE 4A", [{"course": "Physics", "teacher": ""}])["group_id"]
+        deps.attendance.change_student(COLLEGE, "CENTRAL_ADMIN", group, "21CS001", "Asha")
+        self.assertEqual(self.call("PUT", f"/api/v1/attendance/{COLLEGE}/classes/{first}", self.teacher, {"marks": {"21CS001": "P"}}).status_code, 200)
+        self.later(25)
+        self.assertEqual((self.job(), self.room("A101")["live_state"]), ({}, "OCCUPIED"))
+
+    def test_two_groups_in_one_lecture(self) -> None:
+        first, second = self.add_class("A101", -20, 40, cohort_id="a"), self.add_class("A101", -20, 40, cohort_id="b")
+        self.qr(self.teacher, "A101", "CHECK_IN")
+        self.sensor("A101")
+        self.assertEqual((self.job(), self.status(first), self.status(second)), ({}, "ACTIVE", "ACTIVE"))
+
+    def test_finished_early_is_also_for_the_next_hour(self) -> None:
+        self.add_class("A101", -20, 5)
+        second = self.add_class("A101", 5, 65)
+        self.qr(self.teacher, "A101", "CHECK_IN")
+        self.assertEqual(self.qr(self.teacher, "A101", "EARLY_RELEASE").status_code, 200)
+        self.assertIsNone(self.store.schedules[second].get("checked_in_at"))
+
+    def test_a_class_that_was_moved_to_later_is_asked_again(self) -> None:
+        event = self.add_class("A101", -11, 50, created_by=TEACHER)
+        self.job()
+        self.later(120)
+        with deps.persistence.change(self.store, COLLEGE):
+            ev = self.store.schedules[event]
+            ev.update(start_time=self.at(-5).isoformat(), end_time=self.at(55).isoformat())
+        self.assertEqual(self.notices(), [])
+        self.later(11)
+        self.sensor("A101")
+        self.assertEqual((self.job(), self.status(event)), ({}, "ACTIVE"))
+        self.assertEqual(self.notices(), [("ASKED", "A101", "Physics")])
 
 
 class TestAllBuildings(ReleaseCase):

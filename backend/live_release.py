@@ -2,8 +2,8 @@
 Freeing booked rooms in which nobody shows up (operational_mode ACTIVE_RELEASE). See docs/freeing_rooms.md.
 
 That nobody checked in proves little: teachers forget it. So a room is only freed for a reason (a sensor in it saw nobody, or
-this class always checks in and today did not), never during an exam, never a lab or another protected room, after its
-teacher was asked, and the class gets the room back with one press.
+this class always checks in and today did not), never during an exam, never a lab or another protected room, never in the
+break of a class that a sensor has seen, after its teacher was asked, and the class gets the room back with one press.
 """
 
 from __future__ import annotations
@@ -12,11 +12,22 @@ import re
 from datetime import datetime, timedelta
 from typing import Any, Callable, Dict, Iterable, List, Optional
 
-from backend.core import HARD_EXCLUDED_SPACE_TYPES, SENSORS, UNUSED_AFTER, ConflictError, OmniSpaceStore, class_title, iso_now, parse_iso, utc_now
+from backend.core import (
+    HARD_EXCLUDED_SPACE_TYPES,
+    READING_COUNTS_AFTER,
+    SENSORS,
+    UNUSED_AFTER,
+    ConflictError,
+    OmniSpaceStore,
+    class_title,
+    iso_now,
+    parse_iso,
+    utc_now,
+)
 
 ASK_AFTER = timedelta(minutes=10)
 TIME_TO_ANSWER = timedelta(minutes=5)
-READING_COUNTS_AFTER = timedelta(minutes=5)  # an empty room two minutes after the bell says nothing yet
+BETWEEN_HOURS = timedelta(minutes=15)  # the short break between two hours of the same class
 HABIT = 2  # so many times in a row somebody checked in
 LOOK_BACK = timedelta(days=30)  # as long as past classes stay at hand (backend/archive.py)
 IMPORTANT = 80
@@ -54,7 +65,7 @@ class LiveRelease:
             if state["is_occupied"] or state["live_state"] == "MAINTENANCE_ACTIVE" or now < begun + ASK_AFTER:
                 continue
             ev = self.store.schedules[state["now"]["event_id"]]
-            if not ev.get("checked_in_at"):  # a class that was there keeps its room, whatever a sensor says later
+            if not self.store.somebody_came(ev):  # a class that was there keeps its room, whatever a sensor says later
                 waiting.append((space_id, ev, begun, state["unused"]))
         if not waiting:
             return []
@@ -62,11 +73,11 @@ class LiveRelease:
         asked_now = 0
         found = []
         teachers = self.teachers_of(tenant_id)
-        new = [ev for space_id, ev, _, _ in waiting if (self.store.space_live_state[space_id].get("asked") or {}).get("event_id") != ev["event_id"]]
+        new = [ev for space_id, ev, _, _ in waiting if self.store.asked_about(self.store.space_live_state[space_id]) is not ev]
         history = self._history(tenant_id, new) if new else {}  # looked up once per class: it means reading a month
         for space_id, ev, begun, unused in waiting:
             live = self.store.space_live_state[space_id]
-            asked = live.get("asked") if (live.get("asked") or {}).get("event_id") == ev["event_id"] else None
+            asked = live["asked"] if self.store.asked_about(live) is ev else None
             sensor = self._sensor_saw_nobody(live, begun)
             first = asked is None
             if asked is None:
@@ -151,17 +162,45 @@ class LiveRelease:
 
     def freed_class(self, space_id: str) -> Optional[Dict[str, Any]]:
         """The class whose room was freed, until it would have ended."""
-        asked = self.store.space_live_state.get(space_id, {}).get("asked") or {}
-        ev = self.store.schedules.get(asked.get("event_id", "")) if asked else None
+        ev = self.store.asked_about(self.store.space_live_state.get(space_id, {}))
         return ev if ev and ev["status"] == "RELEASED_GHOST" and parse_iso(ev["end_time"]) > utc_now() else None
 
-    def checked_in(self, ev: Dict[str, Any]) -> None:
-        """The class is there. If the sensor in its room saw nobody, it does not count until it sees people again."""
+    def one_stay(self, ev: Dict[str, Any]) -> List[Dict[str, Any]]:
+        """
+        Who checks in, does it once: also for the next hours of the same class in this room, and for the classes that share
+        the lecture. Without `ev` itself if it is not on any more.
+        """
+        now = utc_now()
+        here = self.store.classes_by_room(ev["tenant_id"], now, now + timedelta(hours=12)).get(ev["space_id"], [])
+        begins, ends = parse_iso(ev["start_time"]), parse_iso(ev["end_time"])
+        stay = [other for other in here if parse_iso(other["start_time"]) < ends and parse_iso(other["end_time"]) > begins]
+        same = [other for other in here if _series(other) == _series(ev)]
+        for other in same:
+            if other not in stay and ends <= parse_iso(other["start_time"]) <= ends + BETWEEN_HOURS:
+                stay.append(other)
+                ends = parse_iso(other["end_time"])
+        for other in reversed(same):
+            if other not in stay and begins - BETWEEN_HOURS <= parse_iso(other["end_time"]) <= begins:
+                stay.append(other)
+                begins = parse_iso(other["start_time"])
+        return stay
+
+    def checked_in(self, ev: Dict[str, Any]) -> datetime:
+        """The class is there; returns until when. If the sensor in its room saw nobody, it does not count until it sees people again."""
         live = self.store.space_live_state[ev["space_id"]]
         asked = live.get("asked") or {}
         if self._sensor_saw_nobody(live, parse_iso(ev["start_time"])) or (asked.get("event_id") == ev["event_id"] and asked.get("look_first") is False):
             live["sensor_works"] = False
-        ev.setdefault("checked_in_at", iso_now())
+        stay = self.one_stay(ev)
+        for one in (ev, *stay):
+            one.setdefault("checked_in_at", iso_now())
+        return max(parse_iso(one["end_time"]) for one in (ev, *stay))
+
+    def finished(self, ev: Dict[str, Any]) -> None:
+        """Whoever finishes early does not come for the next hour either, as far as anybody knows."""
+        for one in self.one_stay(ev):
+            if parse_iso(one["start_time"]) > utc_now():
+                one.pop("checked_in_at", None)
 
     def give_back(self, tenant_id: str, ev: Dict[str, Any], who: Optional[str] = None, at_door: bool = False) -> None:
         """The class is there after all. Refused when somebody else has the room by now."""

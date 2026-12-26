@@ -22,7 +22,10 @@ That nobody checked in proves little: teachers forget it. So a room is only free
    Taking attendance counts as a check-in.
 
 In every other case the room stays booked, and staff see that it looks empty and why it was not freed.
-A class that has checked in keeps its room, whatever a sensor says later.
+A class that has checked in keeps its room, whatever a sensor says later. So does a class that a sensor has seen (people in the room more than five minutes
+after it began): a break, or an early end, is not "nobody came".
+One check-in is enough for several hours: if the same class goes on in the same room after a break of at most 15 minutes, nobody has to check in again, and nobody
+is asked. The same goes for groups that share a lecture. "Finished: free the room" ends it for the next hours too: then they are ordinary classes that have not checked in.
 So on the first day only rooms with a working sensor are freed. Rooms without one begin class by class, after somebody has checked in twice in a row.
 
 **Never freed:** exams, tests, quizzes, vivas, board meetings, and everything with a priority of 80 or more. Also not wet labs, server rooms and all other protected

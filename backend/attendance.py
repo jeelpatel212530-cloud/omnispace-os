@@ -131,7 +131,7 @@ class Attendance:
         self.vault = vault
         self.persistence = persistence
         self.members = members
-        self.class_is_here: Callable[..., None] = lambda *_a, **_k: None  # set in backend/deps.py: people were seen in the room of a class
+        self.class_is_here: Callable[..., Optional[datetime]] = lambda *_a, **_k: None  # set in backend/deps.py: people were seen in the room of a class
 
     # ------------------------------------------------------------------
     # Settings
@@ -493,13 +493,12 @@ class Attendance:
         record["marks"] = pack(marks)
         self._add_up(record, before, marks)
 
-        counts, now = self._counts(marks), utc_now()
+        counts = self._counts(marks)
         there = counts["P"] + counts["L"]
         ev = self.store.schedules.get(ev["event_id"], ev)
-        if there:
-            self._they_are_here(tenant_id, ev)
-        if parse_iso(ev["start_time"]) <= now < parse_iso(ev["end_time"]) and ev["status"] == "ACTIVE" and there:
-            self.store.record_signal(ev["space_id"], "ATTENDANCE", True, parse_iso(ev["end_time"]), there)
+        until = self._they_are_here(tenant_id, ev) if there else None
+        if until:
+            self.store.record_signal(ev["space_id"], "ATTENDANCE", True, until, there)
             self.store.log_occupancy(tenant_id, ev["space_id"], there, True, "ATTENDANCE")
         self.store.emit_event(tenant_id, "ATTENDANCE_TAKEN", {
             "space_id": ev["space_id"], "room": self._room(ev), "course": option.course, "group": option.group["name"], "present": there, "of": len(marks)})
@@ -691,13 +690,17 @@ class Attendance:
         self._rooms_in_use(tenant_id, {ev["event_id"]: ev for one in seen for ev, _, _ in classes.get(one["person"].strip().lower(), []) if parse_iso(ev["start_time"]) <= now < parse_iso(ev["end_time"])})
         return {"used": used, "not_used": not_used[:100], "not_used_count": len(not_used)}
 
-    def _they_are_here(self, tenant_id: str, ev: Dict[str, Any]) -> None:
-        """Attendance shows that the class takes place, so it gets its room back if that was freed (backend/live_release.py)."""
+    def _they_are_here(self, tenant_id: str, ev: Dict[str, Any]) -> Optional[datetime]:
+        """
+        Attendance shows that the class takes place, so it gets its room back if that was freed (backend/live_release.py).
+        Returns until when it has the room, or None: it is over, or somebody else has the room by now. The attendance is saved all the same.
+        """
         if parse_iso(ev["start_time"]) <= utc_now() < parse_iso(ev["end_time"]) and ev["status"] in ("ACTIVE", "RELEASED_GHOST"):
             try:
-                self.class_is_here(tenant_id, ev)
+                return self.class_is_here(tenant_id, ev)
             except ConflictError:
-                pass  # somebody else has the room by now; the attendance is saved all the same
+                return None
+        return None
 
     def teachers(self, tenant_id: str) -> Callable[[Dict[str, Any]], List[str]]:
         """For a class: the teachers that are named for the course of its groups."""
@@ -712,10 +715,10 @@ class Attendance:
                 there[record["event_id"]] += len(unpack(record["marks"]))
         for event_id, people in there.items():
             ev = self.store.schedules.get(event_id, running[event_id])
-            self._they_are_here(tenant_id, ev)
-            if ev["status"] != "ACTIVE":
-                continue  # its room belongs to somebody else by now
-            self.store.record_signal(ev["space_id"], "ATTENDANCE", True, parse_iso(ev["end_time"]), people)
+            until = self._they_are_here(tenant_id, ev)
+            if until is None:
+                continue
+            self.store.record_signal(ev["space_id"], "ATTENDANCE", True, until, people)
             self.store.log_occupancy(tenant_id, ev["space_id"], people, True, "ATTENDANCE")
 
     def _classes_by_student(self, tenant_id: str, first: datetime, last: datetime) -> Dict[str, List[Tuple[Dict[str, Any], Option, str]]]:
