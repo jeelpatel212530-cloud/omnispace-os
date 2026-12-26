@@ -2,9 +2,10 @@
 
 import base64
 import json
+from datetime import datetime, time, timedelta
 
 from backend import deps
-from backend.core import utc_now
+from backend.core import campus_timezone, parse_iso, utc_now
 from tests.campus_case import COLLEGE, CampusCase
 
 A = f"/api/v1/attendance/{COLLEGE}"
@@ -111,6 +112,32 @@ class TestLists(AttendanceCase):
             self.assertEqual([r for r in getattr(self.store, name).values() if r["tenant_id"] == COLLEGE], [], name)
 
 
+    def test_the_same_students_in_other_capitals_keep_their_attendance(self) -> None:
+        group = self.ready()
+        self.take(self.lesson(), _1="P", _2="A", _3="P", _4="P")
+        self.bring("Roll No,Name\n21cs001,Asha Rao\n21cs002,Kabir Das", "CSE 4A")
+        percents = {s["roll"]: s["percent"] for s in self.ok("GET", f"/groups/{group}/report")["students"]}
+        self.assertEqual(percents, {"21CS001": 100, "21CS002": 0})
+        self.ok("POST", f"/groups/{group}/student", body={"roll": "21cs003", "name": "Meenal Iyer"})  # was off the list for a while
+        self.assertEqual({s["roll"]: s["percent"] for s in self.ok("GET", f"/groups/{group}/report")["students"]}["21CS003"], 100)
+
+    def test_a_list_that_does_not_say_the_group_asks_for_it_before_saving(self) -> None:
+        self.ready()
+        shown = self.bring("Roll No,Name\n1,Asha Rao\n2,Dev Nair", apply=False)
+        self.assertEqual((shown["needs_group"], shown["count"], shown["groups"], shown["left_out"]), (True, 0, [], []))
+        shown = self.bring("Roll No,Name\n1,Asha Rao\n2,Dev Nair", "CSE 4B", apply=False)
+        self.assertEqual((shown["needs_group"], shown["count"]), (False, 2))
+
+    def test_c_and_c_plus_plus_are_two_courses(self) -> None:
+        group = self.ready(courses=({"course": "C Programming"}, {"course": "C++ Programming"}, {"course": "C#"}))
+        plain, plus = self.lesson(name="C Programming"), self.lesson(name="C++ Programming", room="A102")
+        self.take(plain, _1="P", _2="P", _3="P", _4="P")
+        self.take(plus, _1="A", _2="P", _3="P", _4="P")
+        report = self.ok("GET", f"/groups/{group}/report")
+        self.assertEqual({c["course"]: c["classes"] for c in report["courses"]}, {"C Programming": 1, "C++ Programming": 1})
+        self.assertEqual(next(s for s in report["students"] if s["roll"] == "21CS001")["courses"], {"C Programming": 100, "C++ Programming": 0})
+
+
 class TestTaking(AttendanceCase):
     def test_a_teacher_takes_it_and_corrects_it(self) -> None:
         self.ready()
@@ -149,6 +176,25 @@ class TestTaking(AttendanceCase):
         self.assertEqual(self.ok("GET", f"/classes/{event}", self.teacher, group_id=second)["group"], "CSE 4B")
         named = self.lesson(cohort_id="cse 4a", room="A102")  # the timetable says which one
         self.assertEqual(self.ok("GET", f"/classes/{named}", self.teacher)["group"], "CSE 4A")
+
+    def test_groups_that_sit_together_are_all_taken(self) -> None:
+        first = self.ready()
+        self.bring("Roll No,Section\n1,CSE 4B\n2,CSE 4B")
+        second = next(g["group_id"] for g in self.ok("GET", "/groups")["groups"] if g["name"] == "CSE 4B")
+        for n, together in enumerate(("CSE 4A, CSE 4B", "CSE 4A & 4B", "CSE 4A/B", "CSE-4A+CSE-4B", "cse 4a and 4b")):
+            event = self.lesson(-10 - n, room=("A101", "A102", "A103", "S101", "S102")[n], cohort_id=together)
+            shown = self.ok("GET", f"/classes/{event}", self.teacher)
+            self.assertEqual((shown["group"], [c["name"] for c in shown["choices"]]), ("CSE 4A", ["CSE 4A", "CSE 4B"]), together)
+            row = next(c for c in self.ok("GET", "/today", self.teacher)["classes"] if c["event_id"] == event)
+            self.assertEqual((row["state"], row["missing"]), ("OPEN", ["CSE 4A", "CSE 4B"]))
+            done = self.ok("PUT", f"/classes/{event}", self.teacher, {"group_id": first, "marks": {}, "rest": "P"})
+            self.assertEqual(done["missing"], [{"group_id": second, "name": "CSE 4B"}])
+            row = next(c for c in self.ok("GET", "/today", self.teacher)["classes"] if c["event_id"] == event)
+            self.assertEqual((row["state"], row["missing"]), ("PARTLY", ["CSE 4B"]))
+            self.assertEqual(self.ok("GET", f"/classes/{event}", self.teacher)["group"], "CSE 4B")  # the one that is still open
+            self.assertEqual(self.ok("PUT", f"/classes/{event}", self.teacher, {"group_id": second, "marks": {}, "rest": "P"})["missing"], [])
+            row = next(c for c in self.ok("GET", "/today", self.teacher)["classes"] if c["event_id"] == event)
+            self.assertEqual((row["state"], row["missing"], sum(row["counts"].values())), ("TAKEN", [], 6))
 
     def test_a_named_teacher_takes_only_their_own(self) -> None:
         self.ready(courses=({"course": "DBMS", "teacher": "other@example.com"},))
@@ -242,6 +288,52 @@ class TestMachines(AttendanceCase):
             for name in ("student_groups", "attendance_records", "attendance_totals"):
                 getattr(self.store, name).clear()
 
+    def test_a_cancelled_class_never_counts(self) -> None:
+        group = self.ready(by_itself=True)
+        event = self.lesson(-80, -20)
+        self.came({"person": "21CS001", "at": self.at(-85).isoformat()})
+        self.store.schedules[event]["status"] = "CANCELLED"
+        deps._run_attendance_job()
+        self.assertEqual({s["percent"] for s in self.ok("GET", f"/groups/{group}/report")["students"]}, {None})
+
+    def test_a_finger_put_down_twice_is_not_leaving(self) -> None:
+        self.ready()
+        self.ok("PUT", "/staff/numbers", body={"numbers": {"E-17": self.teacher_email}})
+        times = [self.noon(minutes).isoformat() for minutes in (0, 3, 240, 242)]
+        day = {"day": self.noon(0).date().isoformat()}
+
+        def row() -> dict:
+            return next(p for p in self.ok("GET", "/staff/today", **day)["people"] if p["email"] == self.teacher_email)
+
+        self.came(*({"person": "E-17", "at": at} for at in times[:2]))
+        self.assertEqual((parse_iso(row()["came_at"]), row()["went_at"]), (self.noon(0), None))
+        self.came(*({"person": "E-17", "at": at} for at in times[2:]))
+        self.assertEqual((parse_iso(row()["came_at"]), parse_iso(row()["went_at"])), (self.noon(0), self.noon(240)))
+
+    def test_the_admins_correction_stays_when_the_machine_sends_its_list_late(self) -> None:
+        self.ready()
+        self.ok("PUT", "/staff/numbers", body={"numbers": {"E-17": self.teacher_email}})
+        day = self.noon(0).date().isoformat()
+
+        def row() -> dict:
+            return next(p for p in self.ok("GET", "/staff/today", day=day)["people"] if p["email"] == self.teacher_email)
+
+        self.ok("PUT", "/staff/day", body={"email": self.teacher_email, "day": day, "came": "09:00", "went": "17:30"})
+        done = self.came({"person": "E-17", "at": self.noon(-300).isoformat()}, {"person": "E-17", "at": self.noon(400).isoformat()})
+        self.assertEqual((done["used"], "corrected" in done["not_used"][0]["why"]), (0, True))
+        self.assertEqual([parse_iso(row()[x]).astimezone(self.noon(0).tzinfo).strftime("%H:%M") for x in ("came_at", "went_at")], ["09:00", "17:30"])
+        self.ok("PUT", "/staff/day", body={"email": self.teacher_email, "day": day, "came": "", "went": ""})  # was not here
+        self.came({"person": "E-17", "at": self.noon(-300).isoformat()})
+        self.assertIsNone(row()["came_at"])
+        self.assertEqual(self.ok("GET", "/staff/mine", self.teacher)["days"], [])
+        self.assertNotIn(day, self.call("GET", f"{A}/staff/month.csv", self.admin, month=day[:7]).text)
+
+    def noon(self, minutes: float) -> datetime:
+        """That many minutes after noon yesterday, on the campus clock."""
+        zone = campus_timezone(self.store.organizations[COLLEGE])
+        yesterday = (utc_now().astimezone(zone) - timedelta(days=1)).date()
+        return datetime.combine(yesterday, time(12), zone) + timedelta(minutes=minutes)
+
     def test_staff_by_number(self) -> None:
         self.ready()
         self.ok("PUT", "/staff/numbers", body={"numbers": {"E-17": self.teacher_email}})
@@ -280,6 +372,13 @@ class TestStaff(AttendanceCase):
         self.ok("PUT", "/staff/day", body={"email": self.teacher_email, "day": day, "came": "09:00", "went": "17:30"})
         text = self.call("GET", f"{A}/staff/month.csv", self.admin, month=day[:7]).text
         self.assertIn(f"{day},09:00,17:30,8.5,admin", text)
+        self.ok("PUT", "/staff/day", body={"email": self.teacher_email, "day": day.replace("-", ""), "came": "10:00", "went": "17:30"})  # the same day
+        self.assertEqual(len(self.store.staff_days), 1)
+        self.assertIn("not come yet", self.ok("PUT", "/staff/day", body={
+            "email": self.teacher_email, "day": self.today_there(), "came": "00:00", "went": "23:59"}, status=400)["detail"])
+
+    def today_there(self) -> str:
+        return utc_now().astimezone(campus_timezone(self.store.organizations[COLLEGE])).date().isoformat()
 
 
 class TestLater(AttendanceCase):

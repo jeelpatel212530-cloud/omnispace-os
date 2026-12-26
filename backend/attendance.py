@@ -28,13 +28,15 @@ LIMITS = {"late_after": (0, 60), "enough": (0, 100), "keep_days": (90, 3650)}
 TEACHER_DAYS, ADMIN_DAYS = 7, 30  # how long after a class its attendance can be corrected
 BEFORE_CLASS = timedelta(minutes=20)  # somebody who comes that early came for this class
 NOBODY_TOOK_IT = timedelta(minutes=10)  # after a class, until the machine's list counts by itself
+TWICE = timedelta(minutes=10)  # a finger put down again this soon says the same thing, not that somebody leaves
 MOST_STUDENTS, MOST_GROUPS, MOST_PUNCHES = 1000, 3000, 40
 ROLL = re.compile(r"[A-Za-z0-9][A-Za-z0-9/._-]{0,29}")
 _OFF = "Attendance is switched off for this institution. Its admin can switch it on under Attendance."
 
 
 def _key(text: Any) -> str:
-    return re.sub(r"[^a-z0-9]+", "", str(text or "").lower())
+    """To compare names of groups and courses. C, C++ and C# are three courses."""
+    return re.sub(r"[^a-z0-9+#]+|(?<![a-z+])\+", "", str(text or "").lower())
 
 
 def _some(names: List[str], shown: int = 5) -> str:
@@ -81,6 +83,7 @@ class Option(NamedTuple):
     group: Dict[str, Any]
     course: str
     teacher: str
+    named: bool = False  # the timetable says that this group sits there; otherwise it is one of those that have this course
 
 
 class _Groups:
@@ -96,13 +99,25 @@ class _Groups:
 
     def options(self, ev: Dict[str, Any]) -> List[Option]:
         """The timetable names the group, or else every group that has this course."""
-        cohort = str(ev.get("cohort_id") or "")
-        named = [self.by_name.get(_key(part)) for part in ([cohort] if _key(cohort) in self.by_name else re.split(r"[,;+&]|\band\b", cohort))]
+        named = self._named(str(ev.get("cohort_id") or ""))
         courses = list(dict.fromkeys(filter(None, (_key(ev.get("course_or_dept_code")), _key(ev.get("title"))))))
         with_course = {o.group["group_id"]: o for course in reversed(courses) for o in self.by_course.get(course, [])}
-        if any(named):
-            return [with_course.get(g["group_id"]) or Option(g, str(ev.get("course_or_dept_code") or class_title(ev)), "") for g in named if g]
+        if named:
+            return [(with_course.get(g["group_id"]) or Option(g, str(ev.get("course_or_dept_code") or class_title(ev)), ""))._replace(named=True) for g in named]
         return list(with_course.values())
+
+    def _named(self, cohort: str) -> List[Dict[str, Any]]:
+        """The groups in 'CSE 4A', 'CSE 4A, CSE 4B' or 'CSE 4A & 4B', also when only the first one is written out."""
+        found: Dict[str, Dict[str, Any]] = {}
+        before = ""
+        for part in [cohort] if _key(cohort) in self.by_name else re.split(r"[,;+&]|\band\b", cohort):
+            for piece in [part] if _key(part) in self.by_name else part.split("/"):
+                key = _key(piece)
+                if key and key not in self.by_name and before:
+                    key = before[:-len(key)] + key
+                if key in self.by_name:
+                    found[key], before = self.by_name[key], key
+        return list(found.values())
 
 
 class Attendance:
@@ -184,6 +199,11 @@ class Attendance:
         group["students"] = self.vault.encrypt_tenant_json(group["tenant_id"], sorted(students, key=order), "attendance-students")
         group["count"] = len(students)
 
+    def _spelled(self, group: Dict[str, Any]) -> Dict[str, str]:
+        """How the roll numbers of a group are written here. Attendance is kept under them, so another spelling is not another student."""
+        recorded = (roll for total in self._totals(group["tenant_id"], group["group_id"]) for roll in _unpack_numbers(total["sums"]))
+        return {roll.lower(): roll for roll in (*recorded, *(s["roll"] for s in self.students(group)))}
+
     @staticmethod
     def _shown(group: Dict[str, Any]) -> Dict[str, Any]:
         return {name: group[name] for name in ("group_id", "name", "courses", "count")}
@@ -253,13 +273,18 @@ class Attendance:
         left_out: List[Dict[str, Any]] = []
         usable = [(table, {**source_reader.guess(table.columns, "STUDENTS"), **{k: v for k, v in (columns or {}).items() if v in table.columns}}) for table in tables]
         with_rolls = [(table, chosen) for table, chosen in usable if "roll" in chosen]
+        needs_group = len(with_rolls) == 1 and "group" not in with_rolls[0][1] and not _key(group_name)
+        if needs_group:  # the name of a file or of its only sheet is not the name of a group
+            if apply:
+                raise ValueError("Which group are these students? Write its name, for example CSE 4A.")
+            with_rolls = []
         for table, chosen in with_rolls:
             place = {meaning: table.columns.index(column) for meaning, column in chosen.items()}
             for number, row in enumerate(table.rows, table.first_line):
                 said = {m: source_reader.text_of(row[i]) if i < len(row) else "" for m, i in place.items()}
                 if not any(said.values()):
                     continue
-                roll, title = re.sub(r"\s+", "", said["roll"]), (group_name or said.get("group", "") or (table.name if len(with_rolls) > 1 or not apply else "")).strip()
+                roll, title = re.sub(r"\s+", "", said["roll"]), (group_name or said.get("group", "") or (table.name if len(with_rolls) > 1 else "")).strip()
                 email = said.get("email", "").strip().lower()
                 problem = (
                     "It has no roll number." if not roll else f"'{roll}' is not a roll number: use letters, digits and - / . _ only." if not ROLL.fullmatch(roll)
@@ -278,6 +303,9 @@ class Attendance:
             group = known.by_name.get(key)
             before = {s["roll"].lower() for s in self.students(group)} if group else set()
             if apply:
+                spelled = self._spelled(group) if group else {}
+                for roll, student in students.items():
+                    student["roll"] = spelled.get(roll, student["roll"])
                 group = group or self.store.student_groups[self.save_group(tenant_id, role, titles[key], [])["group_id"]]
                 self._keep_students(group, list(students.values()))
             found.append({
@@ -285,7 +313,8 @@ class Attendance:
                 "count": len(students), "new": len(students.keys() - before), "gone": len(before - students.keys())})
         return {
             "applied": apply, "count": sum(g["count"] for g in found), "groups": found, "left_out": left_out[:200], "left_out_count": len(left_out),
-            "columns": with_rolls[0][1] if with_rolls else {}, "all_columns": [c for c in (with_rolls or usable)[0][0].columns if c],
+            "columns": (with_rolls or [u for u in usable if "roll" in u[1]] or [(None, {})])[0][1], "all_columns": [c for c in (with_rolls or usable)[0][0].columns if c],
+            "needs_group": needs_group,
             "sample": [s for students in lists.values() for s in students.values()][:5],
         }
 
@@ -310,7 +339,7 @@ class Attendance:
                 raise ValueError(f"'{roll}' is not a roll number: use letters, digits and - / . _ only." if roll else "Give the roll number.")
             if email and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email.strip()):
                 raise ValueError(f"'{email}' is not an email address.")
-            students[roll.lower()] = {"roll": students.get(roll.lower(), {"roll": roll})["roll"], "name": name.strip()[:100], "email": email.strip().lower()}
+            students[roll.lower()] = {"roll": self._spelled(group).get(roll.lower(), roll), "name": name.strip()[:100], "email": email.strip().lower()}
         self._keep_students(group, list(students.values()))
         return self.list_students(tenant_id, role, group_id)
 
@@ -361,8 +390,15 @@ class Attendance:
             if not chosen:
                 raise PermissionDeniedError("This group does not belong to this class.")
             return ev, mine, chosen
+        if mine[0].named:  # they sit there together: one after the other
+            return ev, mine, next(iter(self._missing(event_id, mine)), mine[0])
         taken = [o for o in mine if f"{event_id}:{o.group['group_id']}" in self.store.attendance_records]
         return ev, mine, mine[0] if len(mine) == 1 else taken[0] if len(taken) == 1 else None
+
+    def _missing(self, event_id: str, options: List[Option]) -> List[Option]:
+        """The groups of a class whose attendance is not taken yet. Of groups that only might sit there, one is enough."""
+        left = [o for o in options if self.store.attendance_records.get(f"{event_id}:{o.group['group_id']}", {}).get("state") != "TAKEN"]
+        return left if len(left) == len(options) or options[0].named else []
 
     def why_not_now(self, role: str, ev: Dict[str, Any]) -> str:
         """Why this class cannot be taken or corrected now, or nothing."""
@@ -383,7 +419,9 @@ class Attendance:
         ev, options, chosen = self._choose(tenant_id, role, email, event_id, group_id)
         shown: Dict[str, Any] = {
             "event_id": event_id, "title": class_title(ev), "room": self._room(ev), "start_time": ev["start_time"], "end_time": ev["end_time"],
-            "choices": [{"group_id": o.group["group_id"], "name": o.group["name"]} for o in options],
+            "choices": [{
+                "group_id": o.group["group_id"], "name": o.group["name"],
+                "taken": self.store.attendance_records.get(f"{event_id}:{o.group['group_id']}", {}).get("state") == "TAKEN"} for o in options],
             "group_id": None, "group": None, "course": options[0].course, "why_not": self.why_not_now(role, ev), "students": [], "state": "OPEN",
         }
         if chosen is None:
@@ -408,8 +446,8 @@ class Attendance:
         self, tenant_id: str, role: str, email: Optional[str], event_id: str, group_id: Optional[str], marks: Dict[str, str], rest: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Save who was there. Everybody needs a mark; `rest` is the one of all who are not in `marks`."""
-        ev, _, chosen = self._choose(tenant_id, role, email, event_id, group_id)
-        if chosen is None:
+        ev, options, chosen = self._choose(tenant_id, role, email, event_id, group_id)
+        if chosen is None or not group_id and len(options) > 1:
             raise ValueError("Which group is this? Choose one.")
         problem = self.why_not_now(role, ev)
         if problem:
@@ -426,7 +464,8 @@ class Attendance:
         if missing and not rest:
             raise ValueError(f"Not marked yet: {_some([s['name'] or s['roll'] for s in missing])}.")
         given.update({s["roll"]: str(rest) for s in missing})
-        return self._save(tenant_id, ev, chosen, given, email or role)
+        saved = self._save(tenant_id, ev, chosen, given, email or role)
+        return {**saved, "missing": [{"group_id": o.group["group_id"], "name": o.group["name"]} for o in self._missing(event_id, options)]}
 
     def _record(self, tenant_id: str, ev: Dict[str, Any], option: Option) -> Dict[str, Any]:
         """What is kept about this class and this group; made if there is nothing yet."""
@@ -501,10 +540,12 @@ class Attendance:
             records = [r for r in (self.store.attendance_records.get(f"{ev['event_id']}:{o.group['group_id']}") for o in mine) if r]
             taken = [r for r in records if r["state"] == "TAKEN"]
             counts = self._counts({f"{n}{roll}": mark for n, r in enumerate(taken) for roll, mark in unpack(r["marks"]).items()}) if taken else None
+            missing = [o.group["name"] for o in self._missing(ev["event_id"], mine)]
             classes.append({
                 "event_id": ev["event_id"], "title": class_title(ev), "course": mine[0].course, "room": self._room(ev), "start_time": ev["start_time"], "end_time": ev["end_time"],
                 "group": ", ".join(o.group["name"] for o in mine if any(r["group_id"] == o.group["group_id"] for r in taken) or len(mine) == 1) or None,
-                "groups": len(mine), "state": "TAKEN" if taken else "MACHINE" if records else "OPEN", "counts": counts,
+                "groups": len(mine), "missing": missing, "counts": counts,
+                "state": ("PARTLY" if missing else "TAKEN") if taken else "MACHINE" if records else "OPEN",
                 "theirs": role not in ADMINS and self.is_theirs(email, ev, options), "why_not": self.why_not_now(role, ev),
             })
         return {"day": on.isoformat(), "classes": classes}
@@ -625,7 +666,12 @@ class Attendance:
             elif room and room not in rooms:
                 why = f"There is no room {one['room']}."
             elif settings["staff"] and person.lower() in numbers:
-                self._staff_punch(tenant_id, numbers[person.lower()], at, one.get("direction") or "", "MACHINE")
+                email = numbers[person.lower()]
+                corrected = self.store.staff_days.get(f"{tenant_id}:{self._day(tenant_id, at)}:{email}", {}).get("corrected_at")
+                if corrected and at <= parse_iso(corrected):
+                    why = "The admin has corrected this day since."
+                else:
+                    self._staff_punch(tenant_id, email, at, one.get("direction") or "", "MACHINE")
             elif settings["students"]:
                 why = "" if one.get("direction") == "OUT" else self._student_came(tenant_id, classes.get(person.lower(), []), at, rooms.get(room), settings["late_after"])
             else:
@@ -690,7 +736,7 @@ class Attendance:
             if record["tenant_id"] != tenant_id or record["state"] != "MACHINE" or utc_now() < parse_iso(record["end_time"]) + NOBODY_TOOK_IT:
                 continue
             ev = self.store.schedules.get(record["event_id"])
-            option = next((o for o in groups.options(ev) if o.group["group_id"] == record["group_id"]), None) if ev else None
+            option = next((o for o in groups.options(ev) if o.group["group_id"] == record["group_id"]), None) if ev and ev["status"] != "CANCELLED" else None
             if not option or not ev:
                 continue
             came, students = unpack(record["marks"]), self.students(option.group)
@@ -716,8 +762,12 @@ class Attendance:
         if not any(abs((parse_iso(t[0]) - at).total_seconds()) < 60 and t[1] in ("", direction) for t in times) and len(times) < MOST_PUNCHES:
             times.append((at.isoformat(), direction, by))
         times.sort(key=lambda t: parse_iso(t[0]))
-        here, came, went = False, None, None
+        here, came, went, before = False, None, None, None
         for when, way, _ in times:
+            moment, last = parse_iso(when), before
+            before = moment
+            if not way and last and moment - last < TWICE:
+                continue
             here = way == "IN" if way else not here  # a machine that does not know the direction: in, out, in
             if here:
                 came, went = came or when, None
@@ -750,7 +800,7 @@ class Attendance:
         self._need(tenant_id, "staff")
         self._need_role(role, ADMINS | set(STAFF), "This is for the staff.")
         today = self._day(tenant_id, utc_now())
-        days = sorted((r for r in self.store.staff_days.values() if r["tenant_id"] == tenant_id and r["email"] == email), key=lambda r: r["day"], reverse=True)
+        days = sorted((r for r in self.store.staff_days.values() if r["tenant_id"] == tenant_id and r["email"] == email and r["times"]), key=lambda r: r["day"], reverse=True)
         return {"today": self._shown_day(next((r for r in days if r["day"] == today), None), today), "days": [self._shown_day(r, r["day"]) for r in days]}
 
     def staff_today(self, tenant_id: str, role: str, day: Optional[str] = None) -> Dict[str, Any]:
@@ -773,6 +823,7 @@ class Attendance:
         self._need(tenant_id, "staff")
         self._need_role(role, ADMINS, "Only the admin can correct this.")
         email, on = email.strip().lower(), date.fromisoformat(day)
+        day = on.isoformat()
         if not any(m["email"].lower() == email for m in self.members(tenant_id)):
             raise ValueError("Nobody with this email address is on the list of people.")
         zone, today = campus_timezone(self.store.organizations.get(tenant_id)), utc_now()
@@ -787,10 +838,16 @@ class Attendance:
                     raise ValueError(f"'{text}' is not a time. Write it like 09:30.") from None
         if went and not came or len(times) == 2 and times[0][0] >= times[1][0]:
             raise ValueError("Give the time they came, and after it the time they went.")
-        self.store.staff_days.pop(f"{tenant_id}:{day}:{email}", None)
+        if times and times[-1][0] > today:
+            raise ValueError(f"{times[-1][0]:%H:%M} has not come yet.")
+        # The day is kept also when nobody came, so that a machine that sends its list later does not undo this.
+        record_id = f"{tenant_id}:{day}:{email}"
+        self.store.staff_days[record_id] = {
+            "record_id": record_id, "tenant_id": tenant_id, "email": email, "day": day, "times": [], "came_at": None, "went_at": None,
+            "over_at": datetime.combine(on + timedelta(days=1), datetime.min.time(), zone).isoformat(), "corrected_at": iso_now()}
         for at, way in times:
             self._staff_punch(tenant_id, email, at, way, "ADMIN")
-        return self._shown_day(self.store.staff_days.get(f"{tenant_id}:{day}:{email}"), day)
+        return self._shown_day(self.store.staff_days[record_id], day)
 
     def set_numbers(self, tenant_id: str, role: str, numbers: Dict[str, str]) -> Dict[str, Any]:
         """Which number a machine sends for whom: {"E-17": "asha@college.example"}."""
@@ -827,7 +884,7 @@ class Attendance:
             return f"{parse_iso(text).astimezone(zone):%H:%M}" if text else ""
 
         rows = []
-        for r in sorted((r for r in records if r["day"].startswith(month)), key=lambda r: (r["email"], r["day"])):
+        for r in sorted((r for r in records if r["day"].startswith(month) and r["times"]), key=lambda r: (r["email"], r["day"])):
             hours = (parse_iso(r["went_at"]) - parse_iso(r["came_at"])).total_seconds() / 3600 if r["came_at"] and r["went_at"] else None
             rows.append([names.get(r["email"], ""), r["email"], r["day"], clock(r["came_at"]), clock(r["went_at"]), f"{hours:.1f}" if hours is not None else "",
                          {"SELF": "themselves", "MACHINE": "machine", "ADMIN": "admin"}.get(r["times"][-1][2], "") if r["times"] else ""])

@@ -25,7 +25,7 @@ import threading
 import uuid
 from collections import Counter, defaultdict
 from datetime import date, datetime, time, timedelta, timezone
-from typing import Any, Container, Dict, Iterable, Iterator, List, Optional, Sequence, Tuple
+from typing import Any, Container, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from backend.core import (
     HARD_EXCLUDED_SPACE_TYPES,
@@ -50,6 +50,7 @@ from backend.core import (
     utc_now,
     validate_zero_pii,
 )
+from backend.source_reader import read_the_times
 
 STATUTORY_EMERGENCY_DISCLAIMER = (
     "MANDATORY STATUTORY DISCLAIMER: The OmniSpace Supplementary Emergency Triage View "
@@ -431,13 +432,11 @@ class SanitizedETLWorker:
         headers = reader.fieldnames or []
         kept = {h: h.strip().lower() for h in headers if h.strip().lower() not in self.DROP_COLUMNS}
 
-        def lines() -> Iterator[Dict[str, Any]]:
-            for given in reader:
-                yield {"line": reader.line_num, **{name: str(given.get(header) or "").strip() for header, name in kept.items()}}
-
+        lines = [{"line": reader.line_num, **{name: str(given.get(header) or "").strip() for header, name in kept.items()}} for given in reader]
+        notes = read_the_times(lines)
         missing = [c for c in self.REQUIRED_COLUMNS if c not in kept.values()]
-        result = self.import_lines(tenant_id, lines(), first_day, last_day, apply=apply, created_by=created_by, missing=missing)
-        return {**result, "dropped_pii_columns": [h for h in headers if h not in kept]}
+        result = self.import_lines(tenant_id, lines, first_day, last_day, apply=apply, created_by=created_by, missing=missing)
+        return {**result, "notes": notes, "dropped_pii_columns": [h for h in headers if h not in kept]}
 
     def import_lines(
         self, tenant_id: str, lines_in: Iterable[Dict[str, Any]], first_day: Optional[str], last_day: Optional[str], *,

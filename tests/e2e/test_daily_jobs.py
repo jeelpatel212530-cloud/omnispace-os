@@ -534,9 +534,13 @@ def attendance_from_the_list_to_the_report(browser: Browser) -> None:
     page.locator("#attendanceSettings").get_by_role("button", name="Save").click()
     # The list of the whole department in one file.
     page.click('[data-view="groups"]')
+    out = page.locator("#studentsOutput")
+    page.set_input_files('#studentsForm [name="file"]', {"name": "one.csv", "mimeType": "text/csv", "buffer": b"Roll No,Name\n1,Asha Verma"})  # it does not say which group
+    page.click("#studentsForm button[type=submit]")
+    expect(out).to_contain_text("does not say which group")
+    expect(page.locator("#btnSaveStudents")).to_be_hidden()
     page.set_input_files('#studentsForm [name="file"]', {"name": "students.csv", "mimeType": "text/csv", "buffer": _students(12).encode()})
     page.click("#studentsForm button[type=submit]")
-    out = page.locator("#studentsOutput")
     expect(out).to_contain_text("15 students in 2 groups")
     assert "98765432" not in page.content()
     page.click("#btnSaveStudents")
@@ -572,6 +576,28 @@ def attendance_from_the_list_to_the_report(browser: Browser) -> None:
     phone.fill("#chatPrompt", "yes")
     phone.press("#chatPrompt", "Enter")
     expect(phone.locator("#chatHistory")).to_contain_text("Saved: Compilers, CSE 4A, 9 present, 1 late, 2 absent.")
+    # A lecture for two groups together: one after the other, and the list says which one is still missing.
+    page.evaluate("""async (room) => { const day = campusParts().date;
+        const line = (group) => `Combined lecture,${room},${day},00:01,23:59,${group}`;
+        await send("POST", "/api/v1/etl/sanitize-csv", { csv_text: ["course_code,room_code,date,start_time,end_time,group,day", line("CSE 4A") + ",", line("CSE 4B") + ","].join("\\n"), first_day: day, last_day: day, apply: true }); }""",
+        page.evaluate("(id) => state.data.spaces.find((s) => s.space_id === id).code", room))
+    phone = teacher.open("tab-attendance")
+    phone.locator("#attendanceClasses summary").click()
+    combined = phone.locator("#attendanceClasses li", has_text="Combined lecture")
+    expect(combined).to_contain_text("2 groups")
+    combined.get_by_role("button", name="Take attendance").click()
+    expect(phone.locator("#classTitle")).to_have_text("Combined lecture, CSE 4A")
+    phone.locator("#classForm button[type=submit]").click()
+    expect(phone.locator("#classTitle")).to_have_text("Combined lecture, CSE 4B")
+    expect(phone.locator("#classGroups")).to_contain_text("CSE 4A ✓")
+    phone.get_by_role("button", name="Back to all classes").click()
+    phone.locator("#attendanceClasses summary").click()
+    expect(combined).to_contain_text("CSE 4B not taken yet")
+    combined.get_by_role("button", name="Take attendance").click()
+    expect(phone.locator("#classTitle")).to_have_text("Combined lecture, CSE 4B")
+    phone.locator("#classForm button[type=submit]").click()
+    phone.locator("#attendanceClasses summary").click()
+    expect(combined).to_contain_text("15 of 15 present")
     # The student sees only their own.
     student = Window(browser, "student", PHONE)
     seen = student.open("tab-attendance")

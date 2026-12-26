@@ -28,6 +28,7 @@ State and order of work are in `progress.md`; this is only what one cannot see f
 - `scripts/check_all.sh full` with `TEST_DATABASE_URL` (PostgreSQL) and `TEST_MYSQL` (MariaDB) is what "tests pass" means here. Both servers run in the
   workspace; the head of `tests/test_source_databases.py` says which users MariaDB needs. After a pause of the session look whether they still run.
   The PostgreSQL user must not be a superuser (`NOSUPERUSER CREATEDB`), otherwise the test of the wall between institutions fails.
+  It needs `GRANT CREATE ON DATABASE postgres`, and the server must ask for the password (`scram-sha-256`, not `trust`).
 - After any change in `frontend/`: `python scripts/sync_asset_version.py`.
 - Everything encrypted must be listed in `_encrypted_records` (`backend/tenant_vault.py`), every new collection in `backend/layout.py`, every address that
   waits for another server in `SLOW_PATHS` (`backend/main.py`), and every request to an address that somebody typed in goes through `backend/outbound.py`.

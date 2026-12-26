@@ -103,6 +103,21 @@ class TestBuildings(BuildingCase):
 
 
 class TestRooms(BuildingCase):
+    def test_the_ground_floor_is_a_floor_of_its_own(self) -> None:
+        made = self.unit("G01", floor_number=0)
+        self.assertEqual(made.status_code, 200)
+        self.assertEqual(self.edit("room", "A102", floor_number=0).status_code, 200)
+        self.assertEqual([self.room(code)["floor_name"] for code in ("G01", "A102", "A101")], ["Ground floor", "Ground floor", "Floor 1"])
+        self.assertEqual(self.directions(made.json()["space_id"])["step_by_step"].partition(".")[0], "G01 is in Arts Block, Ground floor")
+        scene = self.call("GET", f"/api/v1/spatial/{COLLEGE}/scene-3d", self.admin).json()
+        arts = next(b for b in scene["buildings_3d"] if b["building_id"] == "arts")
+        self.assertEqual((scene["available_floors"], [f["floor_number"] for f in arts["floors_architecture"]]), ([0, 1], [0, 1]))  # and it is the lowest
+        self.assertLess(arts["floors_architecture"][0]["slab_box"]["y"], arts["floors_architecture"][1]["slab_box"]["y"])
+        answer = self.post("/api/v1/copilot/chat", self.teacher, prompt="which rooms are free on the ground floor?").json()["response"]
+        self.assertEqual(("G01" in answer, "A101" in answer), (True, False), answer)
+        answer = self.post("/api/v1/copilot/chat", self.teacher, prompt="which rooms are free on the first floor?").json()["response"]
+        self.assertEqual(("G01" in answer, "A101" in answer), (False, True), answer)
+
     def test_editing(self) -> None:
         self.add_class("A101", 60, 120)
         res = self.edit("room", "A101", code="H-1", name="Hall", capacity=90, space_type="seminar_hall", building_id="sci", floor_number=2)
@@ -126,7 +141,8 @@ class TestRooms(BuildingCase):
             self.refused(self.unit("NEW-1", capacity=seats), 400, "5000")
             self.refused(self.edit("room", "A101", capacity=seats), 400, "5000")
         self.refused(self.unit("  "), 400, "code")
-        self.refused(self.edit("room", "A101", floor_number=0), 400, "floor")
+        for floor in (-1, 61):
+            self.refused(self.edit("room", "A101", floor_number=floor), 400, "floor")
         self.refused(self.post("/api/v1/grid-builder/spaces", self.manager, code="A101", name="Again"), 409, "A101")
         self.assertEqual(self.edit("room", "A101", self.teacher, name="X").status_code, 403)
 

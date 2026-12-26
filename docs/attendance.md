@@ -22,7 +22,10 @@ this part is **off until the institution's admin switches it on**, and it is bui
 | Sums per roll number and course | plain, without a name | as long as the group |
 | Staff: date, came, went | with the email that is in the list of members anyway | the same |
 
-A teacher can correct a class for 7 days, the admin for 30. Every correction notes who made it and when.
+A teacher can correct a class for 7 days, the admin for 30. Every correction notes who made it and when. When the admin has
+corrected the day of a member of staff, a machine that sends its older list later does not change it again.
+A roll number is the same student in capitals or not, so a list can be brought in again without losing anything.
+A cancelled class never counts.
 One student can be forgotten completely, a group deleted, or everything at once.
 
 Never: fingerprints, faces, photos, phone numbers, addresses, reasons for being ill.
@@ -53,6 +56,8 @@ turns speech into text at Google, before OmniSpace gets it. Say roll numbers, no
 
 `person` is the roll number of a student or the number the admin gave a member of staff. `room` and `direction` can be left
 out. The answer says how many were used, and why the others were not. It does no harm to send something twice.
+For staff at a machine that does not say in or out, the first time is coming and the next one is going; a second time within
+10 minutes counts as the same.
 
 Most machines come with software that keeps their list in a database on a computer of the institution (eSSL: one table
 `DeviceLogs_12_2026` per month, ZKTeco BioTime: `iclock_transaction`). The campus program reads that list: save it under
@@ -63,6 +68,8 @@ these, not yet with a real machine.
 ## Which group sits in which class
 
 1. The timetable says it: a column *group*, *section* or *batch*, or a sheet that is drawn as a week and named after the group.
+   Several groups can sit in one class ("CSE 4A, CSE 4B", "CSE 4A & 4B"): attendance is taken for one after the other, and the
+   list of classes says which one is still missing.
 2. Otherwise the course says it: the admin writes down which courses a group has. If two groups have the same course and the
    timetable does not say which one it is, the teacher is asked once per class.
 

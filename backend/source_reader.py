@@ -201,22 +201,52 @@ def _minutes(hour: str, minute: Optional[str], half: Optional[str]) -> Optional[
     return h * 60 + m if h < 24 and m < 60 else None
 
 
-def clock(value: Any) -> Tuple[Optional[int], bool]:
-    """(minutes after midnight, whether it is clear if morning or afternoon is meant)."""
-    text = text_of(value)
+# How a time was written: with AM or PM (or as a moment of a certain day), as 02:00, or as 2:00.
+SURE, PADDED, PLAIN = "SURE", "PADDED", "PLAIN"
+
+
+def clock(value: Any) -> Tuple[Optional[int], str]:
+    """(minutes after midnight, how it was written)."""
+    text, how = text_of(value), ""
     if len(text) > 10 and text[4:5] == "-":  # a date and a time
-        text = text[11:]
+        text, how = text[11:], SURE
     if re.fullmatch(r"\d{3,4}", text):
         text = f"{text[:-2]}:{text[-2:]}"
     match = _ONE_TIME.match(text)
     if not match:
-        return None, True
-    minutes = _minutes(*match.groups())
-    return minutes, bool(match[3]) or minutes is None or minutes >= 13 * 60 or len(match[1]) == 2 and match[1][0] == "0"
+        return None, SURE
+    return _minutes(*match.groups()), how or (SURE if match[3] else PADDED if match[1][0] == "0" else PLAIN)
 
 
-def time_range(value: Any) -> Optional[Tuple[int, int, bool]]:
-    """'9:00-10:00', '2 to 3 PM' as (start, end, clear)."""
+def _read_the_clock(times: List[Tuple[Dict[str, Any], str, int, str]]) -> bool:
+    """
+    Fill in start and end of the lines. A table that never says 14:00 is on a clock of twelve hours: what is before seven
+    and without AM or PM is in the afternoon. Excel keeps a typed 2:00 as 02:00, so the zero says nothing, only 06:00 alone
+    may be a morning. True if afternoon was understood.
+    """
+    unsure = [(minutes, how) for *_, minutes, how in times if how != SURE]
+    afternoon = not any(minutes >= 13 * 60 for minutes, _ in unsure) and any(60 <= minutes < (7 if how == PLAIN else 6) * 60 for minutes, how in unsure)
+    for line, meaning, minutes, how in times:
+        if afternoon and how != SURE and minutes < 7 * 60:
+            minutes += 12 * 60
+        begin = line.get("start_time") or ""
+        if afternoon and how != SURE and meaning == "end_time" and minutes < 12 * 60 and begin > f"{minutes // 60:02d}:{minutes % 60:02d}":
+            minutes += 12 * 60  # 5:30 to 7:00
+        line[meaning] = f"{minutes // 60:02d}:{minutes % 60:02d}"
+    return afternoon
+
+
+AFTERNOON = "Times from 1:00 to 6:59 without AM or PM are read as afternoon, because nothing in this table is written like 14:00."
+
+
+def read_the_times(lines: List[Dict[str, Any]]) -> List[str]:
+    """The same for lines whose start_time and end_time are still as they were typed. What is no time stays as it is."""
+    times = [(line, meaning, *clock(line[meaning])) for line in lines for meaning in ("start_time", "end_time") if line.get(meaning)]
+    return [AFTERNOON] if _read_the_clock([t for t in times if t[2] is not None]) else []  # type: ignore[misc]
+
+
+def time_range(value: Any) -> Optional[Tuple[int, int, str]]:
+    """'9:00-10:00', '2 to 3 PM' as (start, end, how it was written)."""
     match = _RANGE.match(text_of(value))
     if not match:
         return None
@@ -229,7 +259,7 @@ def time_range(value: Any) -> Optional[Tuple[int, int, bool]]:
     start, end = _minutes(h1, m1, half1), _minutes(h2, m2, half2)
     if start is None or end is None:
         return None
-    return start, end, bool(half1 or half2) or max(start, end) >= 13 * 60
+    return start, end, SURE if half1 or half2 else PADDED if h1[0] == "0" else PLAIN
 
 
 def _day_numbers(text: str) -> List[int]:
@@ -276,7 +306,7 @@ def timetable_lines(
     check_columns(columns, table.columns)
     place = {meaning: table.columns.index(column) for meaning, column in columns.items()}
     lines: List[Dict[str, Any]] = []
-    times: List[Tuple[Dict[str, Any], str, int, bool]] = []
+    times: List[Tuple[Dict[str, Any], str, int, str]] = []
     monday = FIRST_DAY_NUMBERS[first_day_number]
 
     for number, row in enumerate(table.rows, table.first_line):
@@ -307,29 +337,25 @@ def timetable_lines(
             line["day"] = ""
         both = time_range(cell("time_range")) if "time_range" in place else None
         if both:
-            start, end, clear = both
-            times += [(line, "start_time", start, clear), (line, "end_time", end, clear)]
+            start, end, how = both
+            times += [(line, "start_time", start, how), (line, "end_time", end, how)]
         elif "period" in place and "start_time" not in place:
             begin_end = (periods or {}).get(said("period"), ("", ""))
             line["start_time"], line["end_time"] = begin_end[0], begin_end[1]
         else:
             for meaning in ("start_time", "end_time"):
-                minutes, clear = clock(cell(meaning))
+                minutes, how = clock(cell(meaning))
                 if minutes is None:
                     line[meaning] = text_of(cell(meaning) if meaning in place else cell("time_range"))
                 else:
-                    times.append((line, meaning, minutes, clear))
+                    times.append((line, meaning, minutes, how))
         if "expected_headcount" in place:
             line["expected_headcount"] = said("expected_headcount")
         lines.append(line)
 
-    # "2:00" in a timetable that never says 14:00 or PM is two in the afternoon.
-    afternoon = bool(times) and not any(clear for *_, clear in times) and any(60 <= minutes < 7 * 60 for *_, minutes, _ in times)
-    for line, meaning, minutes, _ in times:
-        minutes += 12 * 60 if afternoon and minutes < 7 * 60 else 0
-        line[meaning] = f"{minutes // 60:02d}:{minutes % 60:02d}"
+    afternoon = _read_the_clock(times)
     order = ("line", "course_code", "room_code", "day", "date", "start_time", "end_time", "expected_headcount", "group")
-    return [{k: line[k] for k in order if k in line} for line in lines], (["Times from 1:00 to 6:59 are read as afternoon, because the table never says AM or PM."] if afternoon else [])
+    return [{k: line[k] for k in order if k in line} for line in lines], ([AFTERNOON] if afternoon else [])
 
 
 def _cell_of_a_grid(text: str, rooms: Sequence[str], table: Table) -> Tuple[str, str]:
@@ -378,6 +404,21 @@ _ROOM_TYPES = (
 )
 
 
+_FLOOR_WORDS = {
+    **{word: n for n, word in enumerate("ground first second third fourth fifth sixth seventh eighth ninth tenth eleventh twelfth".split())},
+    **{word: n for n, word in enumerate("i ii iii iv v vi vii viii ix x".split(), 1)}, "g": 0, "gf": 0, "gr": 0, "ff": 1, "sf": 2, "tf": 3,
+}
+
+
+def floor_of(text: str) -> Optional[int]:
+    """'Ground' is 0, '1st', 'First floor' and 'I' are 1. None: not clear, as a basement or two floors at once."""
+    words = re.sub(r"\b(?:floor|flr|fl|level|storey)\b|\.", "", text.lower().replace("g.f", "gf")).strip()
+    if words in _FLOOR_WORDS:
+        return _FLOOR_WORDS[words]
+    number = re.fullmatch(r"(?:floor|f|l)?\s*(\d+)\s*(?:st|nd|rd|th)?", words)
+    return int(number[1]) if number else None
+
+
 def room_lines(table: Table, columns: Dict[str, str]) -> List[Dict[str, Any]]:
     """
     One line per room. What the list does not say is None: the seats, the floor, the type. `floor_text` is a floor that is
@@ -393,12 +434,11 @@ def room_lines(table: Table, columns: Dict[str, str]) -> List[Dict[str, Any]]:
 
         if not any(text_of(value) for value in row):
             continue
-        floor, seats, kind = said("floor").lower(), said("capacity"), said("type").lower()
-        digits = re.search(r"-?\d+", floor)
-        level = int(digits[0]) if digits and int(digits[0]) >= 1 else 1 if digits or "ground" in floor or floor.startswith("g") else None
+        floor, seats, kind = said("floor"), said("capacity"), said("type").lower()
+        level = floor_of(floor)
         lines.append({
             "line": number, "code": said("code"), "name": said("name"), "building": said("building"),
-            "floor": level, **({"floor_text": said("floor")} if floor and level is None else {}),
+            "floor": level, **({"floor_text": floor} if floor and level is None else {}),
             "capacity": int(seats) if seats.isdigit() else None,
             "type": next((name for name, pattern in _ROOM_TYPES if re.search(pattern, kind)), None),
         })
@@ -497,7 +537,7 @@ def _grid(name: str, rows: List[List[Any]]) -> Optional[Table]:
     else:
         return None
     by_time = len(across_times) >= 2
-    slots: List[Tuple[str, int, int, bool, str, int]] = []  # day, start, end, clear, text, line
+    slots: List[Tuple[str, int, int, str, str, int]] = []  # day, start, end, how it was written, text, line
     side: Any = None
     first = min(across_times if by_time else across_days)
     for number, row in enumerate(rows[head + 1:], head + 2):
@@ -509,28 +549,28 @@ def _grid(name: str, rows: List[List[Any]]) -> Optional[Table]:
             text = text_of(row[column]) if column < len(row) else ""
             if _NO_CLASS.match(text):
                 continue
-            start, end, clear = across if by_time else time_range(side)  # type: ignore[misc]
+            start, end, how = across if by_time else time_range(side)  # type: ignore[misc]
             day = text_of(side) if by_time else text_of(rows[head][column])
-            slots.append((day, start, end, clear, text, number))
+            slots.append((day, start, end, how, text, number))
     if not slots:
         return None
     # A class over two slots stands in both of them.
     lines: List[List[Any]] = []
-    for day, start, end, clear, text, number in sorted(slots, key=lambda s: (_day_numbers(s[0]), s[4], s[5] if by_time else 0, s[1])):
+    for day, start, end, how, text, number in sorted(slots, key=lambda s: (_day_numbers(s[0]), s[4], s[5] if by_time else 0, s[1])):
         last = lines[-1] if lines else None
         if last and last[0] == day and last[4] == text and last[2] == start and (last[5] == number or not by_time):
             last[2] = end
         else:
-            lines.append([day, start, end, clear, text, number])
+            lines.append([day, start, end, how, text, number])
     lines.sort(key=lambda s: (s[5], s[1]) if by_time else (_day_numbers(s[0]), s[1]))
 
-    def said(minutes: int, clear: bool) -> str:
-        if clear and minutes < 13 * 60:
+    def said(minutes: int, how: str) -> str:
+        if how == SURE:
             return f"{(minutes // 60 - 1) % 12 + 1}:{minutes % 60:02d} {'PM' if minutes >= 720 else 'AM'}"
-        return f"{minutes // 60}:{minutes % 60:02d}"
+        return f"{minutes // 60:{'02d' if how == PADDED else 'd'}}:{minutes % 60:02d}"
 
     return Table(
-        name, ["class", "day", "from", "to", "line"], [[text, day, said(start, clear), said(end, clear), number] for day, start, end, clear, text, number in lines],
+        name, ["class", "day", "from", "to", "line"], [[text, day, said(start, how), said(end, how), number] for day, start, end, how, text, number in lines],
         head + 2, _above(rows, head), grid=True)
 
 

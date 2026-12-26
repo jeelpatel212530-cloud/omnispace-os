@@ -250,7 +250,8 @@ class AttendanceAssistant:
     def _save(self, a: Asked, draft: Dict[str, Any]) -> Answer:
         done = self.attendance.take(a.tenant_id, a.role, a.email, draft["event_id"], draft["group_id"], unpack(draft["marks"]))
         counts = ", ".join(f"{n} {hearing.MARKS[mark]}" for mark, n in done["counts"].items() if n)
-        return Answer(f"Saved: {done['course']}, {done['group']}, {counts}.", "attendance", "ATTENDANCE_TAKEN", changed=True)
+        still = f" {_some([g['name'] for g in done['missing']])} of this class is not taken yet." if done["missing"] else ""
+        return Answer(f"Saved: {done['course']}, {done['group']}, {counts}.{still}", "attendance", "ATTENDANCE_TAKEN", changed=True)
 
     # -- questions ----------------------------------------------------------
     def _who(self, a: Asked, chosen: ClassAndGroup, heard: Heard, names: List[str], text: str) -> Answer:

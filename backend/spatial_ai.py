@@ -209,13 +209,15 @@ def _infer_furniture_type(space_type: str, vertical_id: str) -> str:
 
 
 def resolve_floor_level(fl: Dict[str, Any], fallback: int = 1) -> int:
-    """Resolve the real architectural floor number from explicit level or floor name."""
+    """The number of a floor, from its level or its name. The ground floor is 0."""
     raw_level = fl.get("level")
     if raw_level is not None and str(raw_level).strip() != "":
         try:
-            return max(1, int(raw_level))
+            return max(0, int(raw_level))
         except (TypeError, ValueError):
             pass
+    if str(fl.get("name", "")).strip().lower().startswith("ground"):
+        return 0
     m = re.search(r"(\d+)", str(fl.get("name", "")))
     if m:
         return max(1, int(m.group(1)))
@@ -650,15 +652,15 @@ class SpatialAIEngine:
 
     def _floor(self, bldg: Dict[str, Any], number: int) -> Tuple[Dict[str, Any], str]:
         """A floor of the building and its wing. Floors up to this one are added when they are missing."""
-        if not 1 <= number <= self.MOST_FLOORS:
-            raise ValueError(f"The floor must be between 1 and {self.MOST_FLOORS}.")
+        if not 0 <= number <= self.MOST_FLOORS:
+            raise ValueError(f"The floor must be between 0, the ground floor, and {self.MOST_FLOORS}.")
         levels = {resolve_floor_level(f, 1): f for f in self._floors_of(bldg)}
-        missing = range(max(levels) + 1, number + 1) if levels and number > max(levels) else [number] if levels else range(1, number + 1)
+        missing = range(max(levels) + 1, number + 1) if levels and number > max(levels) else [number] if levels or not number else range(1, number + 1)
         for level in missing:
             if level not in levels:
                 levels[level] = {
                     "floor_id": f"flr-{uuid.uuid4().hex[:10]}", "tenant_id": bldg["tenant_id"], "building_id": bldg["building_id"],
-                    "name": f"Floor {level}", "level": level, "status": "ACTIVE",
+                    "name": f"Floor {level}" if level else "Ground floor", "level": level, "status": "ACTIVE",
                 }
                 self.store.floors[levels[level]["floor_id"]] = levels[level]
         for floor in levels.values():
@@ -1463,9 +1465,9 @@ class SpatialAIEngine:
             raw_type = str(r.get("type") or r.get("space_type") or inferred_type).strip().lower()
             raw_fl = r.get("floor_number", r.get("floor", r.get("level", inherited_fl)))
             try:
-                fl_num = max(1, int(raw_fl)) if raw_fl is not None and str(raw_fl).strip() != "" else 1
+                fl_num = max(0, int(raw_fl)) if raw_fl is not None and str(raw_fl).strip() != "" else 1
             except (TypeError, ValueError):
-                fl_num = inherited_fl or 1
+                fl_num = 1 if inherited_fl is None else inherited_fl
             max_room_floor = max(max_room_floor, fl_num)
             try:
                 cap, cap_assumed = int(r.get("capacity")), False  # type: ignore[arg-type]
@@ -2414,12 +2416,12 @@ class SpatialAIEngine:
             if any(c["code"] == code for c in checked):
                 raise ValueError(f"{code} is on this plan twice. Every room needs its own code.")
             try:
-                capacity, floor = int(r.get("capacity", 0)), int(r.get("floor_number") or 1)
+                capacity, floor = int(r.get("capacity", 0)), int(1 if r.get("floor_number") in (None, "") else r["floor_number"])
                 check_capacity(capacity)
             except (TypeError, ValueError):
                 raise ValueError(f"{code}: the number of seats must be between 1 and {MAX_CAPACITY}.") from None
-            if not 1 <= floor <= self.MOST_FLOORS:
-                raise ValueError(f"{code}: the floor must be between 1 and {self.MOST_FLOORS}.")
+            if not 0 <= floor <= self.MOST_FLOORS:
+                raise ValueError(f"{code}: the floor must be between 0, the ground floor, and {self.MOST_FLOORS}.")
             taken.add(code)
             checked.append({**r, "code": code, "capacity": capacity, "floor_number": floor, "space_id": known["space_id"] if known else None})
         return checked

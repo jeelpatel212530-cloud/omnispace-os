@@ -77,15 +77,18 @@ class TestAFile(SourcesCase):
 
     def test_rooms(self) -> None:
         text = b"Room No,Block,Floor,Seats,Type\nB201,New Block,2,40,Lecture Hall\nA101,Arts Block,1,75,\nB202,New Block,2,many,\n,New Block,1,20,\n"
+        text += b"B001,New Block,Ground,40,\nB002,New Block,First floor,40,\nB003,New Block,Basement,40,\n"
         given = {"kind": "FILE", "file_name": "rooms.csv", "file_base64": base64.b64encode(text).decode()}
         plan = {"what": "ROOMS", "table": "rooms", "columns": {"code": "Room No", "building": "Block", "floor": "Floor", "capacity": "Seats", "type": "Type"}}
         before = self.send("preview", given=given, plan=plan)
-        self.assertEqual((before["rooms_to_add"], before["rooms_to_change"], before["buildings_to_add"], len(before["anomalies_flagged"])), (1, 1, 1, 2))
+        self.assertEqual((before["rooms_to_add"], before["rooms_to_change"], before["buildings_to_add"], len(before["anomalies_flagged"])), (4, 1, 1, 3))
         self.assertNotIn("B201", {s["code"] for s in self.store.spaces.values()})
         self.send("connect", name="", given=given, plan=plan)
         rooms = {s["code"]: s for s in self.store.spaces.values() if s["tenant_id"] == COLLEGE}
         self.assertEqual((rooms["B201"]["capacity"], rooms["B201"]["type"], rooms["A101"]["capacity"], rooms["A101"]["type"]), (40, "lecture_hall", 75, "classroom"))
         self.assertEqual(self.store.buildings[rooms["B201"]["building_id"]]["name"], "New Block")
+        self.assertEqual([self.store.floors[rooms[code]["floor_id"]]["name"] for code in ("B001", "B002", "B201")], ["Ground floor", "Floor 1", "Floor 2"])
+        self.assertEqual(self.send("preview", given=given, plan=plan)["rooms_to_change"], 0)  # the same list again changes nothing
         self.assertIn("A102", rooms)  # rooms that are not in the file stay
 
 

@@ -53,6 +53,11 @@ class TestAdding(CsvCase):
         self.assertEqual((first["title"], first["space_id"], first["attendee_count"]), ("CS-1", "A101", 50))
         self.assertEqual(first["created_by"], "facility_manager.north-college@example.com")
 
+    def test_two_in_the_afternoon_written_as_two(self) -> None:
+        done = self.add("CS-1,A101,Monday,9:00,10:00,", "CS-2,A102,Monday,2:00,3:30,")
+        self.assertIn("read as afternoon", done["notes"][0])
+        self.assertEqual({ev["title"]: parse_iso(ev["start_time"]).astimezone(IST).strftime("%H:%M") for ev in self.rows()}, {"CS-1": "09:00", "CS-2": "14:00"})
+
     def test_the_usual_ways_to_write_days_and_times(self) -> None:
         self.add("CS-1,a101,Mon/Wed/Fri,9:00,10:30,", "CS-2,A102,tue,02:00 PM,3:30 pm,20", "CS-3,A103,SATURDAY,14:00:00,15:00:00,20")
         self.assertEqual(len(self.rows()), 2 * (3 + 1 + 1))

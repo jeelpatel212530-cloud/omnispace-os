@@ -25,6 +25,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from backend import assistant_reading as reading
 from backend.assistant_reading import When
+from backend.source_reader import floor_of
 from backend.core import (
     HARD_EXCLUDED_SPACE_TYPES,
     OPEN_TICKET_STATES,
@@ -1085,10 +1086,11 @@ class AICopilotAgent:
         if re.search(r"\bprojectors?\b", rest):
             free = [r for r in free if self.store.spaces[r["space_id"]].get("has_projector")]
             notes.append("Only rooms with a projector.")
-        floor = re.search(r"\bfloor\s+(\d+)\b|\b(\d+)(?:st|nd|rd|th)?\s+floor\b", rest)
-        if floor:
-            free = [r for r in free if re.search(rf"\b{floor.group(1) or floor.group(2)}\b", r["floor_name"])]
-            notes.append(f"Only floor {floor.group(1) or floor.group(2)}.")
+        floor = re.search(r"\bfloor\s+(\d+)\b|\b(\d+(?:st|nd|rd|th)?|ground|first|second|third|fourth|fifth|sixth)\s+floor\b", rest)
+        level = floor_of(floor.group(1) or floor.group(2)) if floor else None
+        if level is not None:
+            free = [r for r in free if floor_of(r["floor_name"]) == level]
+            notes.append(f"Only floor {level}." if level else "Only the ground floor.")
 
         fitting = [r for r in free if r["capacity"] >= (people or 1)]
         if not when or when.now:

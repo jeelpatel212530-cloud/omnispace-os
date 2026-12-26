@@ -67,10 +67,10 @@
   // ---- today: classes --------------------------------------------------------------------
   const counted = (c) => `${c.counts.P + c.counts.L} of ${c.counts.P + c.counts.L + c.counts.E + c.counts.A} present`;
   function classRow(c) {
-    const [text, look] = c.state === "TAKEN" ? [counted(c), "AVAILABLE"] : c.state === "MACHINE" ? ["From the machine, not confirmed", "WARNING"] : new Date(c.start_time) > new Date() ? ["Not yet", "plain"] : ["Not taken", "WARNING"];
+    const [text, look] = c.state === "TAKEN" ? [counted(c), "AVAILABLE"] : c.state === "PARTLY" ? [`${c.missing.join(", ")} not taken yet`, "WARNING"] : c.state === "MACHINE" ? ["From the machine, not confirmed", "WARNING"] : new Date(c.start_time) > new Date() ? ["Not yet", "plain"] : ["Not taken", "WARNING"];
     return `<li><div><strong>${esc(c.course)}</strong>${c.group ? `, ${esc(c.group)}` : c.groups > 1 ? `, ${c.groups} groups` : ""} <span class="badge ${look}">${esc(text)}</span>
       <div class="muted">${esc(span(c.start_time, c.end_time))} · room ${esc(c.room)}</div></div>
-      <button type="button" class="btn ${c.state === "TAKEN" || c.why_not ? "" : "primary"}" data-act="openClass" data-id="${esc(c.event_id)}">${c.why_not ? "Look" : c.state === "TAKEN" ? "Correct" : "Take attendance"}</button></li>`;
+      <button type="button" class="btn ${c.state === "TAKEN" || c.why_not ? "" : "primary"}" data-act="openClass" data-id="${esc(c.event_id)}">${c.why_not ? "Look" : c.state === "TAKEN" ? "Correct" : "Take attendance"}</button></li>`; // PARTLY: opens with the group that is still missing
   }
   async function drawClasses() {
     $("attendanceDate").value = view.day;
@@ -102,7 +102,7 @@
     $("classInfo").textContent = [`${dayName(campusParts(open.start_time).date)}, ${span(open.start_time, open.end_time)}, room ${open.room}.`,
       open.state === "TAKEN" && `Taken by ${from}, ${when(open.taken_at)}.`, corrected && `Last corrected by ${corrected.by}, ${when(corrected.at)}.`,
       open.state === "MACHINE" && "These marks are from the machine. Check them and save.", open.why_not].filter(Boolean).join(" ");
-    fill("classGroups", open.choices.length > 1 ? `<span>${open.group ? "Group:" : "Which group is in this class?"}</span>${open.choices.map((g) => `<button type="button" class="pill" data-act="openClass" data-id="${esc(id)}" data-group="${esc(g.group_id)}" aria-pressed="${g.group_id === open.group_id}">${esc(g.name)}</button>`).join("")}` : "");
+    fill("classGroups", open.choices.length > 1 ? `<span>${open.group ? "Group:" : "Which group is in this class?"}</span>${open.choices.map((g) => `<button type="button" class="pill" data-act="openClass" data-id="${esc(id)}" data-group="${esc(g.group_id)}" aria-pressed="${g.group_id === open.group_id}">${esc(g.name)}${g.taken ? " ✓<span class=\"sr-only\">, taken</span>" : ""}</button>`).join("")}` : "");
     const locked = open.why_not ? "disabled" : "";
     fill("classList", open.students.map((s) => `<li><span class="who"><strong>${esc(s.name || s.roll)}</strong> <span class="muted">${esc([s.name && s.roll, s.came_at && `came ${clock(s.came_at)}`].filter(Boolean).join(" · "))}</span></span>
       <span class="mark-buttons" role="group" aria-label="${esc(s.name || s.roll)}">${Object.entries(MARKS).map(([m, word]) => `<button type="button" class="mark ${m}" data-act="mark" data-roll="${esc(s.roll)}" data-mark="${m}" aria-pressed="${s.mark === m}" aria-label="${word}" title="${word}" ${locked}>${word[0]}<span class="rest">${word.slice(1)}</span></button>`).join("")}</span></li>`).join("")
@@ -133,9 +133,11 @@
   onSubmit("classForm", async (f) => {
     const marks = Object.fromEntries([...open.marks].filter(([, m]) => m));
     const done = await send("PUT", address(`/classes/${encodeURIComponent(open.event_id)}`), { group_id: open.group_id, marks, rest: f.rest });
+    const [next] = done.missing; // another group that sits in the same class
+    const id = open.event_id;
     open = null;
-    await drawClasses();
-    toast(`Saved: ${done.course}, ${counted(done)}.`);
+    await (next ? openClass(id, next.group_id) : drawClasses());
+    toast(`Saved: ${done.course}, ${done.group}, ${counted(done)}.${next ? ` Now ${next.name}.` : ""}`);
     await refreshState();
   });
   /** The assistant opens the class it talks about. */
@@ -279,6 +281,11 @@
     if (!r.columns.roll) {
       fill("studentColumns", `<p class="full">OmniSpace did not find the roll numbers. Which column is what?</p>${[["roll", "Roll number"], ["name", "Name"], ["email", "Email"], ["group", "Section or batch"]].map(([c, label]) => `<label>${label} <select name="col_${c}"><option value="">Not there</option>${r.all_columns.map((x) => `<option>${esc(x)}</option>`).join("")}</select></label>`).join("")}`);
       showBox("studentsOutput", "Choose the columns above and look again.", true);
+      return;
+    }
+    if (r.needs_group) {
+      showBox("studentsOutput", "This list does not say which group the students are in. Write the name of the group above, for example CSE 4A, and look again. Nothing has been saved yet.", true);
+      form.elements.group.focus();
       return;
     }
     file = body;

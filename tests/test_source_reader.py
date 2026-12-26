@@ -47,6 +47,21 @@ class TestFiles(unittest.TestCase):
         line = weekly(reader.tables_of_file("t.xlsx", data)[0])[0]
         self.assertEqual((line["date"], line["start_time"], line["end_time"]), ("2027-01-04", "09:30", "11:00"))
 
+    def test_two_in_the_afternoon_written_as_two(self) -> None:
+        def times(*lines, head=("Subject", "Room", "Day", "From", "To")) -> list:
+            table = reader.tables_of_file("t.xlsx", sheet(list(head), *([f"C{n}", "LH-204", "Mon", *line] for n, line in enumerate(lines))))[0]
+            return [f"{x['start_time']}-{x['end_time']}" for x in weekly(table)]
+
+        nine = (dt.time(9), dt.time(10))
+        self.assertEqual(times(nine, (dt.time(2), dt.time(3))), ["09:00-10:00", "14:00-15:00"])  # Excel keeps a typed 2:00 as 02:00
+        self.assertEqual(times(("09:00", "10:00"), ("02:00", "03:00"), ("05:30", "07:00")), ["09:00-10:00", "14:00-15:00", "17:30-19:00"])
+        self.assertEqual(times(("9.00", "10.00"), ("12.30", "1.25"), ("5.30", "7.30")), ["09:00-10:00", "12:30-13:25", "17:30-19:30"])
+        self.assertEqual(times(("09:00-10:00",), ("06:00-07:00",), ("1:00-2:00",), head=("Subject", "Room", "Day", "Time")), ["09:00-10:00", "18:00-19:00", "13:00-14:00"])
+        self.assertEqual(times(("06:00", "07:00"), nine), ["06:00-07:00", "09:00-10:00"])  # nothing says that this is a clock of twelve hours
+        self.assertEqual(times((dt.time(14), dt.time(15)), (dt.time(2), dt.time(3))), ["14:00-15:00", "02:00-03:00"])  # here it does say 14:00
+        self.assertEqual(times(("9:00 AM", "10:00 AM"), ("2:00", "3:00")), ["09:00-10:00", "14:00-15:00"])  # AM once, and then nobody bothered
+        self.assertEqual(times(("9:00 AM", "10:00 AM"), ("2:00 AM", "3:00 AM")), ["09:00-10:00", "02:00-03:00"])
+
     def test_the_grid_people_draw(self) -> None:
         data = sheet(
             ["B.Tech CSE, semester 4"], ["Day", "9:00-10:00", "10:00-11:00", "11:15 - 12:15"],
@@ -119,4 +134,14 @@ class TestColumns(unittest.TestCase):
         table = reader.Table("rooms", ["Room No", "Room Name", "Block", "Floor", "Seating Capacity", "Type"], [["LH-204", "Big hall", "East", "2nd Floor", 120.0, "Lecture Hall"], ["G-01", "", "East", "Ground", "", "Lab"]])
         lines = reader.room_lines(table, reader.guess(table.columns, "ROOMS"))
         self.assertEqual(lines[0], {"line": 2, "code": "LH-204", "name": "Big hall", "building": "East", "floor": 2, "capacity": 120, "type": "lecture_hall"})
-        self.assertEqual((lines[1]["floor"], lines[1]["capacity"], lines[1]["type"]), (1, None, "lab"))
+        self.assertEqual((lines[1]["floor"], lines[1]["capacity"], lines[1]["type"]), (0, None, "lab"))
+
+    def test_floors_as_people_write_them(self) -> None:
+        def floor(text) -> object:
+            line = reader.room_lines(reader.Table("rooms", ["Room No", "Floor"], [["X", text]]), {"code": "Room No", "floor": "Floor"})[0]
+            return line.get("floor_text", line["floor"])
+
+        for text, level in (("Ground", 0), ("ground floor", 0), ("G", 0), ("GF", 0), ("G.F.", 0), (0, 0), ("1", 1), (1.0, 1), ("1st", 1), ("First Floor", 1), ("FF", 1), ("I", 1), ("II Floor", 2),
+                            ("Second", 2), ("SF", 2), ("2nd floor", 2), ("Floor 3", 3), ("F3", 3), ("Third Floor", 3), ("IV", 4), ("tenth", 10), ("12", 12), ("", None),
+                            ("Basement", "Basement"), ("-1", "-1"), ("Lower ground", "Lower ground"), ("Mezzanine", "Mezzanine"), ("1 and 2", "1 and 2")):
+            self.assertEqual(floor(text), level, text)

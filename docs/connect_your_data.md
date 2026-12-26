@@ -41,6 +41,12 @@ One line per class: a day of the week (name, short form or number) or a date; st
 or a period number with the institution's own period times. A column can point to another table (`room_id` → `rooms.code`).
 Or a weekly grid as people draw it in Excel: days on one side, times on the other, "DBMS LH-204" in the cells.
 
+**Times.** "2:00" is two in the afternoon when nothing in the table is written like 14:00, also when Excel made 02:00 of it, and
+"5:30 to 7:00" is an evening. The preview says so. "06:00" alone stays a morning. The same is true for *From a spreadsheet*.
+
+**Floors.** "Ground", "G", "GF" and 0 are the ground floor; "1", "1st", "First floor" and "I" are floor 1 above it. What is not clear
+(a basement, two floors at once) is named, and the room stays where it is or goes to floor 1.
+
 ## Where it is
 
 `backend/source_reader.py` reads (it stands alone, because the campus program uses it too), `backend/sources.py` keeps

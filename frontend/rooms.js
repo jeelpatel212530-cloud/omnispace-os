@@ -36,7 +36,9 @@
       <button type="button" class="kpi ${live}" data-act="roomState" data-state="${live}" aria-pressed="${filter.state === live}">
         <span class="val">${inBuilding.filter((s) => s.live_state === live).length}</span><span class="label">${short}</span></button>`).join(""));
 
-    const floors = [...new Set(inBuilding.map((s) => s.floor_name))].sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
+    // "Ground floor" comes before "Floor 1".
+    const byFloor = (a, b) => a.replace("Ground floor", "Floor 0").localeCompare(b.replace("Ground floor", "Floor 0"), "en", { numeric: true });
+    const floors = [...new Set(inBuilding.map((s) => s.floor_name))].sort(byFloor);
     if (!floors.includes(filter.floor)) filter.floor = "";
     fill("floorFilterBar", filter.building && floors.length > 1 ? ["", ...floors].map((f) => `
       <button type="button" class="pill" data-act="roomFloor" data-floor="${esc(f)}" aria-pressed="${filter.floor === f}">${esc(f || "All floors")}</button>`).join("") : "");
@@ -45,7 +47,7 @@
     const shown = inBuilding.filter((s) => (!filter.state || s.live_state === filter.state) && (!filter.floor || s.floor_name === filter.floor)
       && (!text || `${s.code} ${s.name} ${words(s.type)}`.toLowerCase().includes(text)));
     const groups = groupBy(shown, (s) => `${s.building_name}, ${s.floor_name}`);
-    fill("roomMap", [...groups].sort(([a], [b]) => a.localeCompare(b, "en", { numeric: true })).map(([name, rooms]) => `
+    fill("roomMap", [...groups].sort(([a], [b]) => byFloor(a, b)).map(([name, rooms]) => `
       <h3>${esc(name)} <span class="muted">${rooms.filter((r) => r.live_state === "AVAILABLE").length} of ${rooms.length} free</span></h3>
       <div class="room-grid">${rooms.map(tile).join("")}</div>`).join("")
       || (spaces.length ? '<p class="muted">No room matches. <button type="button" class="link" data-act="roomReset">Show all rooms</button></p>' : ""));

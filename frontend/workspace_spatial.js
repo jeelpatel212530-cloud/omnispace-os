@@ -50,15 +50,16 @@
     });
     const banner = $("s5ViewModeBanner");
     if (!banner) return;
-    const floorLabel = s5FloorFilter === "ALL" ? "all floors" : `floor ${s5FloorFilter}`;
+    const floorLabel = s5FloorFilter === "ALL" ? "all floors" : floorWord(s5FloorFilter);
     banner.textContent = s5Pitch > 1.05 ? `From above, ${floorLabel}. Choose a floor to see its rooms clearly.`
       : s5Pitch < -0.35 ? "From below: foundations, water, power and lift shafts."
         : Math.abs(s5Pitch) <= 0.2 ? "From the side. Pull the floors apart to look between them."
           : `The whole campus, ${floorLabel}. Drag to turn, use + and − to come closer, press a room to see it.`;
   }
 
+  const floorWord = (n) => (Number(n) ? `floor ${n}` : "ground floor");
   function renderFloorPills() {
-    fill("s5FloorPillBar", ["ALL", ...s5AvailableFloors].map((fn) => `<button type="button" class="pill" data-act="floor3d" data-floor="${esc(fn)}" aria-pressed="${s5FloorFilter === String(fn)}">${fn === "ALL" ? "All floors" : `Floor ${esc(fn)}`}</button>`).join(""));
+    fill("s5FloorPillBar", ["ALL", ...s5AvailableFloors].map((fn) => `<button type="button" class="pill" data-act="floor3d" data-floor="${esc(fn)}" aria-pressed="${s5FloorFilter === String(fn)}">${fn === "ALL" ? "All floors" : Number(fn) ? `Floor ${esc(fn)}` : "Ground floor"}</button>`).join(""));
   }
   actions.floor3d = ({ floor }) => setS5FloorFilter(floor);
 
@@ -128,13 +129,13 @@
     if (Array.isArray(scene.available_floors) && scene.available_floors.length) {
       scene.available_floors.forEach((fn) => {
         const n = Number(fn);
-        if (Number.isFinite(n) && n >= 1) floorSet.add(n);
+        if (Number.isFinite(n) && n >= 0) floorSet.add(n);
       });
     } else {
       (scene.buildings_3d || []).forEach((b) => {
         (b.floors_architecture || []).forEach((fl) => {
           const n = fl.floor_number != null ? Number(fl.floor_number) : (Number(fl.floor_index || 0) + 1);
-          if (Number.isFinite(n) && n >= 1) floorSet.add(n);
+          if (Number.isFinite(n) && n >= 0) floorSet.add(n);
         });
       });
     }
@@ -832,7 +833,7 @@
     // 3D Camera Orientation HUD (Top-Left)
     const pitchDeg = Math.round((s5Pitch * 180) / Math.PI);
     const viewMode = pitchDeg > 58 ? "From above" : pitchDeg < -20 ? "From below" : Math.abs(pitchDeg) <= 12 ? "From the side" : "From an angle";
-    const hudText = `${viewMode}, ${s5FloorFilter === "ALL" ? "all floors" : `floor ${s5FloorFilter}`}, ${Math.round(s5Zoom * 100)}%`;
+    const hudText = `${viewMode}, ${s5FloorFilter === "ALL" ? "all floors" : floorWord(s5FloorFilter)}, ${Math.round(s5Zoom * 100)}%`;
     ctx.font = "600 11px system-ui, sans-serif";
     const hudW = ctx.measureText(hudText).width + 18;
     ctx.fillStyle = "rgba(15,23,42,0.88)";
@@ -994,7 +995,7 @@
     plan = { layout: l, ...source };
     forgetPlans();
     showBox(box, { html: `<h4>${esc(l.building?.name || "No new building")}${l.building?.floors_count ? `, ${plural(Number(l.building.floors_count), "floor")}` : ""}</h4>
-      ${rooms.length ? `<div class="table-wrap"><table class="table"><thead><tr><th>Code</th><th>Name</th><th>Floor</th><th>Seats</th></tr></thead><tbody>${rooms.slice(0, 60).map((r) => `<tr><td>${esc(r.code)}</td><td>${esc(r.name)}</td><td>${esc(r.floor_number)}</td><td>${esc(r.capacity)}</td></tr>`).join("")}</tbody></table></div>${rooms.length > 60 ? `<p class="muted">And ${rooms.length - 60} more.</p>` : ""}` : "<p>No rooms were found.</p>"}
+      ${rooms.length ? `<div class="table-wrap"><table class="table"><thead><tr><th>Code</th><th>Name</th><th>Floor</th><th>Seats</th></tr></thead><tbody>${rooms.slice(0, 60).map((r) => `<tr><td>${esc(r.code)}</td><td>${esc(r.name)}</td><td>${esc(r.floor_number || "Ground")}</td><td>${esc(r.capacity)}</td></tr>`).join("")}</tbody></table></div>${rooms.length > 60 ? `<p class="muted">And ${rooms.length - 60} more.</p>` : ""}` : "<p>No rooms were found.</p>"}
       ${others.length ? `<p>Also: ${esc(others.join(", "))}.</p>` : ""}<p class="muted">Nothing has been added to your campus yet.</p>
       ${rooms.length || others.length ? `<button type="button" class="btn primary" data-act="publishPlan" data-box="${box}">Add this to the campus</button>` : ""}` });
   }

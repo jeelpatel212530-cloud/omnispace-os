@@ -327,8 +327,8 @@ class DataSources:
             if seats is not None and not 1 <= seats <= MAX_CAPACITY:
                 flag(line, f"{code}: it cannot have {seats} seats. The number must be between 1 and {MAX_CAPACITY}.")
                 continue
-            if level is not None and not 1 <= level <= self.campus.MOST_FLOORS:
-                flag(line, f"{code}: there is no floor {level}. The number must be between 1 and {self.campus.MOST_FLOORS}.")
+            if level is not None and level > self.campus.MOST_FLOORS:
+                flag(line, f"{code}: there is no floor {level}. The highest is {self.campus.MOST_FLOORS}.")
                 continue
             if line.get("floor_text"):
                 flag(line, f"{code}: the floor '{line['floor_text']}' is not clear, so {'it stays on the floor where it is' if old else 'it was put on the first floor'}.", left_out=False)
@@ -365,7 +365,7 @@ class DataSources:
             if apply:
                 home = home or next(iter(buildings.values()))
                 self.campus.add_architectural_unit(
-                    "CENTRAL_ADMIN", tenant_id, tenant_id, home["building_id"], level or 1, code, line["name"] or code,
+                    "CENTRAL_ADMIN", tenant_id, tenant_id, home["building_id"], 1 if level is None else level, code, line["name"] or code,
                     space_type={None: "classroom", "lab": "wet_lab"}.get(kind, kind), capacity=seats)  # an unknown lab is protected, to be careful
         return {
             "rows_processed": len(lines), "anomalies_flagged": flagged, "applied": apply, "rooms_to_add": len(added), "rooms_to_change": len(changed),

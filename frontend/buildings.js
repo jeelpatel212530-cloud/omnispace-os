@@ -85,7 +85,7 @@
   const categoryOf = (type) => ROOM_TYPES.find(([, , types]) => type in types)?.[0] || "ROOM";
   const typeSelect = (current) => `<select name="space_type">${ROOM_TYPES.map(([, title, types]) => `<optgroup label="${title}">${Object.entries(types).map(([v, t]) => `<option value="${v}" ${v === current ? "selected" : ""}>${t}</option>`).join("")}</optgroup>`).join("")}
     ${current && !ROOM_TYPES.some(([, , types]) => current in types) ? `<option value="${esc(current)}" selected>${esc(words(current))}</option>` : ""}</select>`;
-  const floorOf = (sp) => state.data.floors.find((f) => f.floor_id === sp.floor_id)?.level || 1;
+  const floorOf = (sp) => state.data.floors.find((f) => f.floor_id === sp.floor_id)?.level ?? 1;
 
   function drawManage() {
     const b = buildingById(chosen);
@@ -100,7 +100,7 @@
       ${may("closeWing") && wings.length ? `<details ${wings.some((z) => z.status !== "ACTIVE") ? "open" : ""}><summary>Close a floor or wing for repairs</summary><ul class="rows">${wings.map((z) => `<li><span>${esc(z.name)} ${z.status === "ACTIVE" ? "" : '<span class="badge MAINTENANCE_ACTIVE">Closed</span>'}</span>
         <button type="button" class="btn ${z.status === "ACTIVE" ? "danger" : ""}" data-act="${z.status === "ACTIVE" ? "closeWing" : "openWing"}" data-id="${esc(z.zone_id)}">${z.status === "ACTIVE" ? "Close it" : "Open it again"}</button></li>`).join("")}</ul></details>` : ""}
       ${may("editCampus") && rooms.length ? `<h3>${plural(rooms.length, "room")} in ${esc(b.name)}</h3><div class="table-wrap"><table class="table"><thead><tr><th>Code</th><th>Name</th><th>Seats</th><th>Floor</th><th><span class="sr-only">Change</span></th></tr></thead>
-        <tbody>${rooms.map((s) => `<tr><td>${esc(s.code)}</td><td>${esc(s.name)}</td><td>${esc(s.capacity)}</td><td>${floorOf(s)}</td>
+        <tbody>${rooms.map((s) => `<tr><td>${esc(s.code)}</td><td>${esc(s.name)}</td><td>${esc(s.capacity)}</td><td>${floorOf(s) || "Ground"}</td>
           <td class="cell-actions"><button type="button" class="btn small" data-act="editRoom" data-id="${esc(s.space_id)}" aria-label="Change ${esc(s.code)}">Change</button>
           <button type="button" class="btn small danger" data-act="deleteRoom" data-id="${esc(s.space_id)}" aria-label="Delete ${esc(s.code)}">Delete</button></td></tr>`).join("")}</tbody></table></div>` : ""}`);
     settle("bldgModeSelect", b.operational_mode);
@@ -120,7 +120,7 @@
 
   const buildingFields = (b = {}) => `
     <label class="full">Name <input name="name" value="${esc(b.name)}" required maxlength="120" autofocus /></label>
-    ${b.building_id ? "" : '<label>Floors <input name="floors_count" type="number" min="1" max="60" value="2" required /></label>'}
+    ${b.building_id ? "" : '<label>Floors <input name="floors_count" type="number" min="1" max="60" value="2" required /><small>Above the ground floor. The ground floor is added with its first room.</small></label>'}
     <label class="full">Address <input name="address" value="${esc(b.address)}" /></label>
     <label class="full">Map position <input name="position" value="${esc(b.latitude === null || b.latitude === undefined ? "" : `${b.latitude}, ${b.longitude}`)}" placeholder="23.03650, 72.54620" />
       <small>In Google Maps, press and hold on the entrance and copy the two numbers.</small></label>
@@ -157,7 +157,7 @@
     <label>Kind of room ${typeSelect(s.type || "classroom")}</label>`;
   const buildingAndFloor = (buildingId, floor) => `
     <label>Building <select name="building_id">${buildingOptions().map(([v, t]) => `<option value="${esc(v)}" ${v === buildingId ? "selected" : ""}>${esc(t)}</option>`).join("")}</select></label>
-    <label>Floor <input name="floor_number" type="number" min="1" max="60" value="${floor}" required /></label>`;
+    <label>Floor <input name="floor_number" type="number" min="0" max="60" value="${floor}" required /><small>0 is the ground floor.</small></label>`;
 
   actions.addRoom = () => {
     if (!state.data.buildings.length) return actions.addBuilding();
