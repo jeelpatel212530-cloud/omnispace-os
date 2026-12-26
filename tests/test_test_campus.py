@@ -26,6 +26,8 @@ class TestTestCampus(unittest.TestCase):
         self.assertEqual(campus.missing_packages(), [])
         with mock.patch.object(campus, "find_spec", lambda name: None if name in ("openpyxl", "pytds") else True):
             self.assertEqual(campus.missing_packages(), ["openpyxl", "python-tds"])
+        campus.ROOT = Path("/nowhere")  # the browser tests start it from another folder
+        self.assertEqual(campus.missing_packages(), [])
 
     def test_it_ignores_the_real_database_and_google_settings(self) -> None:
         campus = script()

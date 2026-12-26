@@ -55,7 +55,8 @@ PEOPLE = {
 def missing_packages() -> List[str]:
     """What requirements.txt asks for and this Python does not have, for example after the code was updated."""
     imported_as = {"python-tds": "pytds", "pyopenssl": "OpenSSL", "pyyaml": "yaml"}
-    wanted = [re.match(r"[\w.-]+", line) for line in (ROOT / "requirements.txt").read_text(encoding="utf-8").splitlines()]
+    listed = ROOT / "requirements.txt"
+    wanted = [re.match(r"[\w.-]+", line) for line in listed.read_text(encoding="utf-8").splitlines()] if listed.exists() else []
     return [m[0] for m in wanted if m and find_spec(imported_as.get(m[0].lower(), m[0].lower().replace("-", "_"))) is None]
 
 
