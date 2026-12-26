@@ -8,12 +8,12 @@ from __future__ import annotations
 
 import copy
 import hashlib
-import ipaddress
 import re
 import urllib.parse
 import uuid
 from typing import Any, Dict, List, Optional
 
+from backend import outbound
 from backend.aws_probe import (
     HttpTransport,
     _default_http_transport,
@@ -86,6 +86,7 @@ METADATA_BLOCKED_HOSTS = {
 
 
 def _validate_endpoint_ssrf(endpoint_url: str, allow_private_lan: bool = False) -> None:
+    """`allow_private_lan`: storage on the institution's own server. Connecting to it still goes through backend/outbound.py."""
     if not endpoint_url:
         return
     parsed = urllib.parse.urlparse(endpoint_url)
@@ -93,19 +94,9 @@ def _validate_endpoint_ssrf(endpoint_url: str, allow_private_lan: bool = False) 
         raise ValueError("Please enter the whole address of the storage. It starts with https://.")
     host = (parsed.hostname or "").strip().lower()
     if not host or host in METADATA_BLOCKED_HOSTS:
-        raise ValueError("Blocked cloud metadata endpoint (SSRF protection).")
+        raise ValueError("This address is not allowed: it belongs to the cloud provider itself.")
     if not allow_private_lan:
-        try:
-            ip = ipaddress.ip_address(host)
-            if ip.is_private or ip.is_loopback or ip.is_link_local:
-                raise ValueError(
-                    "A private address is only possible for storage on your own server."
-                )
-        except ValueError as exc:
-            if "A private address" in str(exc):
-                raise
-            if host in ("localhost", "127.0.0.1", "::1"):
-                raise ValueError("An address on the same computer is only possible for storage on your own server.")
+        outbound.check_address(endpoint_url)
 
 
 def _slugify_tenant_id(name: str) -> str:

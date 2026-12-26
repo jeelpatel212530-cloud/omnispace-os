@@ -16,6 +16,7 @@ Provides:
 
 from __future__ import annotations
 
+import contextlib
 import copy
 import hashlib
 import hmac
@@ -35,7 +36,7 @@ from datetime import timedelta
 from email.message import EmailMessage
 from functools import partial
 from pathlib import Path
-from typing import Any, Callable, Deque, Dict, Iterable, List, Optional, Set, Tuple
+from typing import Any, Callable, Deque, Dict, Iterable, Iterator, List, Optional, Set, Tuple
 
 from backend import backup, outbound
 from backend.core import (
@@ -483,6 +484,19 @@ class NotificationDispatcher:
         except Exception as exc:
             return {"channel": "webhook", "status": "FAILED", "error": str(exc)[:180], "final": isinstance(exc, PermissionDeniedError)}
 
+    @staticmethod
+    @contextlib.contextmanager
+    def _connect_mail(host: str, port: int, typed_in: bool) -> Iterator[smtplib.SMTP]:
+        """A mail server that somebody typed in may not be an internal one: checked before connecting, and where it really arrived."""
+        if typed_in:
+            outbound.check_address(f"https://{host}")
+        secure = ssl.create_default_context()
+        # On port 465 the connection is encrypted from the start, on the others it is switched to that.
+        with smtplib.SMTP_SSL(host, port, timeout=6, context=secure) if port == 465 else smtplib.SMTP(host, port, timeout=6) as server:
+            if typed_in:
+                outbound.check_reached(server.sock, host)
+            yield server
+
     def _send_email(self, em: Dict[str, Any], envelope: Dict[str, Any]) -> Dict[str, Any]:
         host = em.get("smtp_host", "").strip()
         port = int(em.get("smtp_port", 587))
@@ -505,10 +519,7 @@ class NotificationDispatcher:
         )
         try:
             secure = ssl.create_default_context()
-            # On port 465 the connection is encrypted from the start, on the others it is switched to that.
-            with smtplib.SMTP_SSL(host, port, timeout=6, context=secure) if port == 465 else smtplib.SMTP(host, port, timeout=6) as server:
-                if typed_in:
-                    outbound.check_reached(server.sock, host)
+            with self._connect_mail(host, port, typed_in) as server:
                 if em.get("use_tls", True) and port != 465:
                     server.starttls(context=secure)
                 if em.get("smtp_user") and em.get("smtp_password"):

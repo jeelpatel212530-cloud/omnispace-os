@@ -44,6 +44,7 @@ from backend.deps import (
     vertical_engine,
     voice_engine,
     wifi_snmp_collector,
+    may_see_event,
 )
 from backend.engines import STATUTORY_EMERGENCY_DISCLAIMER, VALID_OPERATIONAL_MODES, AdapterRegistry
 from backend.routers.auth import _institution_admin
@@ -569,7 +570,7 @@ def get_state(tenant_id: str = Query("horizon-univ"), request: Request = None) -
             "override_events": [o for o in store.override_events if o["tenant_id"] == tenant_id][:12],
             "overflow_pool": [p for p in store.overflow_pool if p["tenant_id"] == tenant_id],
             "guest_tokens": store.list_by_tenant(store.guest_tokens, tenant_id) if sees_ops_data else [],
-            "events": [e for e in store.event_feed if e["tenant_id"] == tenant_id][:20],
+            "events": [e for e in store.event_feed if e["tenant_id"] == tenant_id and may_see_event(viewer_role, e["event_type"])][:20],
             "copilot_audit": [c for c in store.copilot_audit if c["tenant_id"] == tenant_id][:12] if sees_ops_data else [],
             "voice_config": voice_engine.get_config(tenant_id, mask_secrets=True),
             "voice_audit": [v for v in store.voice_audit_log if v["tenant_id"] == tenant_id][:12] if sees_ops_data else [],

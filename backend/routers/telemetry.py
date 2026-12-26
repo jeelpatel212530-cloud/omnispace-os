@@ -20,6 +20,7 @@ from backend.deps import (
     calendar_connector,
     notify_ghost_rooms,
     qr_plaque_renderer,
+    rbac,
     require_mutation_auth,
     telemetry_engine,
     wifi_snmp_collector,
@@ -153,6 +154,7 @@ def evaluate_ghosts(tenant_id: str = Query("horizon-univ"), request: Request = N
 def import_calendar_ics(req: ICSImportReq, request: Request) -> Dict[str, Any]:
     try:
         tenant_id, role = _resolve_actor(request, req.tenant_id, req.role)
+        rbac.check(role, "schedule_events")  # before anything is fetched
         raw_ics = (req.ics_text or "").strip()
         if not raw_ics and req.ics_url:
             raw_ics = calendar_connector.fetch_ics_url(req.ics_url)

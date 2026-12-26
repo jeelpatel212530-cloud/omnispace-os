@@ -17,6 +17,7 @@ from backend.database import DatabaseUnavailableError
 from backend.deps import (
     OPS_ROLES,
     PLATFORM_ROLES,
+    InstitutionClosedError,
     _authorize,
     _current_session,
     _handle_err,
@@ -305,6 +306,9 @@ def auth_update_user_role(email: str, req: UserRoleUpdateReq, request: Request) 
     if role not in PLATFORM_ROLES and role != "CENTRAL_ADMIN":
         raise HTTPException(status_code=403, detail="CENTRAL_ADMIN session required to update roles.")
     try:
+        if role in PLATFORM_ROLES and not platform_access.is_sample(str((persistence.get_user(email.strip().lower()) or {}).get("tenant_id"))):
+            # Same answer for everybody, so that it does not tell who has an account.
+            raise InstitutionClosedError("Only the admin of an institution can change the roles of its people.")
         target = persistence.get_user(email.strip().lower())
         if role == "CENTRAL_ADMIN":
             # Same answer whether the person is missing or in another organisation.

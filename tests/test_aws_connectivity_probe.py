@@ -77,7 +77,7 @@ class TestAWSConnectivityProbe(unittest.TestCase):
                     bucket_or_container="qa-bucket",
                     endpoint_url=bad_url,
                 )
-            self.assertIn("SSRF protection", str(ctx.exception))
+            self.assertIn("not allowed", str(ctx.exception))
 
     def test_aws_without_credentials_never_marks_healthy(self):
         engine, recorded = self._make_engine({})
@@ -343,7 +343,7 @@ class TestAWSConnectivityProbe(unittest.TestCase):
                     dummy_req,
                 )
             self.assertEqual(bad_ctx.exception.status_code, 400)
-            self.assertIn("Blocked cloud metadata endpoint (SSRF protection).", bad_ctx.exception.detail)
+            self.assertIn("This address is not allowed", bad_ctx.exception.detail)
 
             # 2. Save AWS connection with short-lived STS creds and test live via route
             created = add_org_storage_connection(

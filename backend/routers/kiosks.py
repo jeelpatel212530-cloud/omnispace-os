@@ -37,6 +37,7 @@ from backend.deps import (
     sla_engine,
     store,
     sustainability_engine,
+    may_see_event,
 )
 from backend.platform_access import PLATFORM_ROLES
 from backend.routers.body import Body
@@ -143,16 +144,16 @@ class KioskOfflineSyncReq(Body):
 # ------------------------------------------------------------------
 # Tenant-Isolated Real-Time SSE Push Broker
 # ------------------------------------------------------------------
-def _authorize_stream(request: Request, tenant_id: str) -> Tuple[Optional[str], Callable[[], bool]]:
+def _authorize_stream(request: Request, tenant_id: str) -> Tuple[Optional[str], Callable[[], bool], Callable[[str], bool]]:
     """
-    Members get every event of their organisation; a kiosk gets only its own room's events.
-    Also returns a check the feed repeats, so it closes when that access ends.
+    Members get the events of their organisation that are for their role; a kiosk gets only its own room's events.
+    Also returns a check the feed repeats, so it closes when that access ends, and which events are shown.
     """
     device = _kiosk_device(request, tenant_id) if _current_session(request) is None else None
     if device:
-        return str(device["space_id"]), lambda: _kiosk_device(request, tenant_id, device["space_id"]) is not None
-    _authorize(request, tenant_id)
-    return None, lambda: _still_a_member(request, tenant_id)
+        return str(device["space_id"]), lambda: _kiosk_device(request, tenant_id, device["space_id"]) is not None, lambda _event_type: True
+    _, role = _authorize(request, tenant_id)
+    return None, lambda: _still_a_member(request, tenant_id), lambda event_type: may_see_event(role, event_type)
 
 
 def _still_a_member(request: Request, tenant_id: str) -> bool:
@@ -173,7 +174,7 @@ async def sse_stream_tenant(
     max_events: Optional[int] = Query(None, ge=1, le=500),
 ) -> StreamingResponse:
     try:
-        only_space_id, still_allowed = _authorize_stream(request, target_tenant_id)
+        only_space_id, still_allowed, sees = _authorize_stream(request, target_tenant_id)
         store._assert_tenant(target_tenant_id)
         last_event_id = request.headers.get("last-event-id") or request.query_params.get("last_event_id")
         return StreamingResponse(
@@ -184,6 +185,7 @@ async def sse_stream_tenant(
                 last_event_id=last_event_id,
                 only_space_id=only_space_id,
                 still_allowed=still_allowed,
+                sees=sees,
             ),
             media_type="text/event-stream",
             headers={
@@ -203,13 +205,14 @@ async def sse_stream(
     max_events: Optional[int] = Query(None, ge=1, le=500),
 ) -> StreamingResponse:
     try:
-        only_space_id, still_allowed = _authorize_stream(request, tenant_id)
+        only_space_id, still_allowed, sees = _authorize_stream(request, tenant_id)
         store._assert_tenant(tenant_id)
         last_event_id = request.headers.get("last-event-id") or request.query_params.get("last_event_id")
         return StreamingResponse(
             realtime_broker.stream_tenant_events(
                 tenant_id, max_events=max_events, last_event_id=last_event_id,
                 only_space_id=only_space_id, still_allowed=still_allowed,
+                sees=sees,
             ),
             media_type="text/event-stream",
             headers={
@@ -482,15 +485,9 @@ def serve_service_worker() -> FileResponse:
 
 
 @router.get("/kiosk/{target_tenant_id}/{space_id}")
-def serve_room_kiosk(target_tenant_id: str, space_id: str) -> FileResponse:
-    try:
-        store.get_by_tenant(store.spaces, target_tenant_id, space_id)
-        return FileResponse(
-            str(FRONTEND_DIR / "kiosk.html"),
-            headers={"Cache-Control": "no-cache, no-store, must-revalidate"},
-        )
-    except Exception as exc:
-        _handle_err(exc)
+def serve_room_kiosk(target_tenant_id: str, space_id: str) -> FileResponse:  # noqa: ARG001
+    """The same empty page for every address, so that nobody can find out which rooms exist. The page itself asks, with the tablet's key."""
+    return FileResponse(str(FRONTEND_DIR / "kiosk.html"), headers={"Cache-Control": "no-cache, no-store, must-revalidate"})
 
 
 @router.post("/api/v1/kiosk/{target_tenant_id}/{space_id}/session")

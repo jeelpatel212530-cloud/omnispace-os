@@ -123,6 +123,7 @@ class RealtimeEventBroker:
         last_event_id: Optional[str] = None,
         only_space_id: Optional[str] = None,
         still_allowed: Callable[[], bool] = lambda: True,
+        sees: Callable[[str], bool] = lambda _event_type: True,
     ) -> AsyncGenerator[str, None]:
         self.store._assert_tenant(tenant_id)
         loop = asyncio.get_running_loop()
@@ -138,7 +139,7 @@ class RealtimeEventBroker:
 
         def _visible(ev: Dict[str, Any]) -> bool:
             if only_space_id is None:
-                return True
+                return sees(str(ev.get("event_type")))
             return (ev.get("space_id") or (ev.get("payload") or {}).get("space_id")) == only_space_id
 
         def _evt_id(ev: Dict[str, Any]) -> str:
@@ -372,6 +373,8 @@ class VisitorGatepassAndParkingEngine:
         rec = self.store.gatepasses.get(pass_id)
         if not rec or rec["tenant_id"] != tenant_id:
             raise TenantIsolationError("No visitor pass has this code. Check it, or look for the visitor in the list.")
+        if role == "INSTRUCTOR" and rec.get("created_by") == approver:
+            raise PermissionDeniedError("Somebody else has to approve a pass that you asked for yourself.")
         if rec["status"] != "requested":
             raise ValueError(f"Gatepass '{pass_id}' is in state '{rec['status']}', expected 'requested'.")
         rec["status"] = "approved"
