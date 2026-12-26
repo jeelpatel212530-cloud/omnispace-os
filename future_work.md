@@ -33,15 +33,15 @@ Found by testing on 25 December 2026. Tick an item only when a test proves it.
 - [x] The access log counts every read, and only changes that happened
 
 **Assistant and numbers**
-- [ ] Never acts on the wrong room; answers everyday questions from real data
-- [ ] No invented advice, savings or energy actions
-- [ ] Notification settings do not erase each other
+- [x] Never acts on the wrong room; answers everyday questions from real data
+- [x] No invented advice, savings or energy actions
+- [x] Notification settings do not erase each other
 
 **Screens**
-- [ ] Load the right institution first; no demo leftovers
-- [ ] New: older records (search, download, how long they are kept), sensor keys, choosing booking times, free rooms, edit buildings, a student's fault report
-- [ ] Timetable by date: `/state` still sends every class (2 s at 200,000 classes)
-- [ ] Each role sees only what it can use; plain words; works on a phone and with a keyboard
+- [x] Load the right institution first; no demo leftovers
+- [x] New: older records (search, download, how long they are kept), sensor keys, choosing booking times, free rooms, edit buildings, a student's fault report
+- [x] Timetable by date: the page loads yesterday to 14 days ahead, any other day is asked for
+- [x] Each role sees only what it can use; plain words; works on a phone and with a keyboard
 
 **Outside the code**
 - [ ] First real Docker build and deploy on Render, with the site still closed to the public
@@ -50,6 +50,10 @@ Found by testing on 25 December 2026. Tick an item only when a test proves it.
 
 ## After launch
 
+- [ ] Delete a shift; add equipment and enter walking times on a screen (the server has no way to do this yet)
+- [ ] Sensors and switches: the app sends orders on its live feed, a small gateway in the building has to carry them out (BACnet, Modbus)
+- [ ] Decide whether facility managers may book rooms (today: teachers and admins)
+- [ ] One booking at a time in the assistant; "every Monday" goes through the timetable import
 - [ ] Custom roles do not yet change what a person can open: finish them or remove them
 - [ ] Connect real key services (AWS, Azure, Google), or keep them hidden
 - [ ] Page security policy without inline scripts

@@ -9,6 +9,7 @@ import os
 import secrets
 import shutil
 import tempfile
+import time
 from pathlib import Path
 
 import pytest
@@ -38,8 +39,15 @@ if SERVER:
 
 
 def pytest_unconfigure() -> None:
-    if SERVER:
-        on_server(f"DROP DATABASE IF EXISTS {APP_DATABASE} WITH (FORCE)")
+    import psycopg
+
+    for attempt in range(10 if SERVER else 0):
+        try:
+            return on_server(f"DROP DATABASE IF EXISTS {APP_DATABASE} WITH (FORCE)")
+        except psycopg.errors.InsufficientPrivilege:  # PostgreSQL is tidying up in it at this moment
+            if attempt == 9:
+                raise
+            time.sleep(1)
 
 
 @pytest.fixture(autouse=True)
