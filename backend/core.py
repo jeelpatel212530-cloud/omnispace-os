@@ -139,6 +139,14 @@ class ConflictError(Exception):
     """The change clashes with something that is already there."""
 
 
+class RoomInUseError(ValueError):
+    """Somebody is in the room now, without a booking. `held`: a colleague is, so it is theirs; otherwise it can be booked all the same."""
+
+    def __init__(self, text: str, held: bool = False) -> None:
+        super().__init__(text)
+        self.held = held
+
+
 class ZeroPIIViolationError(Exception):
     """Raised when PII fields are detected in a zero-PII telemetry payload."""
 
@@ -396,6 +404,22 @@ class OmniSpaceStore:
             return False
         until = live.get("occupied_until")
         return until is None or now < parse_iso(until)
+
+    @staticmethod
+    def forget_who_is_in(live: Dict[str, Any]) -> None:
+        """Who is using a room is only kept while they are in it."""
+        live.pop("used_by", None)
+        live.pop("wishes", None)
+
+    def wishes_for(self, tenant_id: str, email: Optional[str]) -> List[Dict[str, Any]]:
+        """What this person should know about the room they are using without a booking. It never says who wants it."""
+        now = utc_now()
+        return [
+            {"id": w["id"], "kind": w["kind"], "space_id": live["space_id"], "room": self.spaces[live["space_id"]]["code"], "start_time": w["start_time"], "end_time": w["end_time"]}
+            for live in self.space_live_state.values()
+            if email and live["tenant_id"] == tenant_id and live.get("used_by") == email and self.people_present(live, now)
+            for w in live.get("wishes", []) if parse_iso(w["end_time"]) > now
+        ]
 
     def classes_by_room(self, tenant_id: str, start: datetime, end: datetime) -> Dict[str, List[Dict[str, Any]]]:
         """Classes that take up any time between start and end, grouped by room, earliest first."""

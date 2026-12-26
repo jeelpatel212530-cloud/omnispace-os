@@ -114,7 +114,7 @@ def get_qr_plaque(
 def perform_qr_action(req: QRActionReq, request: Request) -> Dict[str, Any]:
     try:
         tenant_id, role = _resolve_actor(request, req.tenant_id, req.role)
-        res = telemetry_engine.qr_action(tenant_id, role, req.space_id, req.action, req.reason_code)
+        res = telemetry_engine.qr_action(tenant_id, role, req.space_id, req.action, req.reason_code, who=_session_email(request))
         if req.action == "EARLY_RELEASE" and req.reason_code == "EQUIPMENT_FAULT":
             wo = asset_wo_engine.create_work_order(
                 tenant_id, role, req.space_id,
@@ -187,7 +187,7 @@ def scan_qr_code(req: QRScanReq, request: Request) -> Dict[str, Any]:
     try:
         tenant_id, role = _resolve_actor(request, req.tenant_id, req.role)
         sp = qr_plaque_renderer.resolve_qr_scan_payload(tenant_id, req.qr_payload, signed_only=role not in STAFF_ROLES)
-        res = telemetry_engine.qr_action(tenant_id, role, sp["space_id"], req.action, req.reason_code, at_door=True)
+        res = telemetry_engine.qr_action(tenant_id, role, sp["space_id"], req.action, req.reason_code, at_door=True, who=_session_email(request))
         if req.action == "EARLY_RELEASE" and req.reason_code == "EQUIPMENT_FAULT":
             wo = asset_wo_engine.create_work_order(
                 tenant_id, role, sp["space_id"],

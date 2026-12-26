@@ -496,3 +496,33 @@ class TestABackupThatCannotBeFound(CloudCase):
         shown = self.listed(connection_id)["backups"]
         self.assertIn("not there", shown["problem"])
         self.assertEqual(shown["last_name"], last)  # the last one that is really there
+
+
+class TestNamesOfPeopleInAListOfRooms(RoundTwoCase):
+    """Found while preparing live test part 3: "Caretaker name" was taken for the name of the room."""
+
+    PEOPLE = ("Caretaker name", "Caretaker", "Room In-charge", "Name of incharge", "HOD", "HOD name", "Lab assistant", "Warden name", "Security guard", "Peon name",
+              "Supervisor", "Coordinator name", "Principal", "Dean", "Invigilator name", "Technician", "Room owner", "Managed by", "Allotted to", "Booked by", "Head of department")
+    THINGS = ("Room name", "Name", "Hall name", "Name of the room", "Building name", "Department name", "Course name", "Subject name", "Headcount", "Overhead projector", "Attendance", "Class", "Type", "Charge")
+
+    def test_which_columns_are_about_people(self) -> None:
+        from backend.source_reader import about_people
+
+        self.assertEqual([c for c in self.PEOPLE if not about_people(c)], [])
+        self.assertEqual([c for c in self.THINGS if about_people(c)], [])
+
+    def test_only_a_name_of_the_room_is_guessed_as_its_name(self) -> None:
+        from backend.source_reader import guess
+
+        self.assertEqual(guess(["Room No", "Hall Name"], "ROOMS").get("name"), "Hall Name")
+        self.assertEqual([guess(["Room No", c], "ROOMS").get("name") for c in ("Dept name", "Zone name", *self.PEOPLE)], [None] * (2 + len(self.PEOPLE)))
+
+    def test_the_caretaker_stays_out(self) -> None:
+        given = a_file("Room No,Block,Seats,Caretaker name\nZ101,Arts Block,50,Mr. Patil\n", "rooms")
+        seen = self.send("look", what="ROOMS", given=given)["tables"][0]
+        self.assertEqual([c["name"] for c in seen["columns"] if c["personal"]], ["Caretaker name"])
+        plan = {"what": "ROOMS", "table": "rooms", "columns": seen["suggested"]}
+        self.send("connect", given=given, plan=plan)
+        self.assertNotIn("Patil", str(self.store.spaces))
+        plan["columns"]["name"] = "Caretaker name"
+        self.assertIn("personal", self.send("connect", status=400, given=given, plan=plan)["detail"])

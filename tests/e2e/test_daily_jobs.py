@@ -235,6 +235,59 @@ def teacher_uses_and_frees_a_room(browser: Browser) -> None:
     assert not w.errors, w.errors
 
 
+def a_room_in_use_is_asked_for(browser: Browser) -> None:
+    teacher, colleague, manager = Window(browser, "teacher", PHONE), Window(browser, "teacher-2"), Window(browser, "manager")
+    code = teacher.page.evaluate("""() => {  // the one that stays free for the longest time
+      const until = (s) => (s.next ? new Date(s.next.start_time) : Infinity);
+      return state.data.spaces.filter((s) => s.live_state === "AVAILABLE" && s.type !== "wet_lab").sort((a, b) => until(b) - until(a))[0].code; }""")
+    teacher.page.fill("#roomSearch", code)
+    teacher.page.locator("#roomMap .room").first.click()
+    panel(teacher.page).get_by_role("button", name="Use this room now").click()
+    expect(teacher.page.locator("#toast")).to_contain_text("checked in")
+
+    def try_to_book(w: Window, name: str) -> None:
+        page = w.open("tab-scheduler")
+        page.click('[data-view="book"]')
+        start, end, today = page.evaluate("() => { const at = (m) => campusParts(new Date(Date.now() + m * 60000)); return [at(2).time, at(32).time, at(2).date]; }")
+        form = page.locator("#bookingForm")
+        form.locator('[name="date"]').fill(today)
+        form.locator('[name="start"]').fill(start)
+        form.locator('[name="end"]').fill(end)
+        form.locator('[name="people"]').fill("5")
+        form.locator('[name="title"]').fill(name)
+        form.locator('[name="room"]').select_option(page.evaluate("(code) => state.data.spaces.find((s) => s.code === code).space_id", code))
+        form.locator('button[type="submit"]').click()
+
+    # Another teacher is refused, sees free rooms, and the one inside is told at once, on their phone, without a name.
+    try_to_book(colleague, "Tutorial")
+    out = colleague.page.locator("#bookingResult")
+    expect(out).to_contain_text(f"Somebody else is using {code} now. We told them that you would like it.")
+    expect(out.locator('[data-act="bookThis"]').first).to_be_visible()
+    told = teacher.page.locator("#roomInspector .notice")  # the room's window is still open on the phone
+    expect(told).to_contain_text(f"A colleague would like {code}")
+    assert teacher.page.evaluate("() => document.documentElement.scrollWidth <= innerWidth")
+    told.get_by_role("button", name="I still need it").click()
+    expect(told).to_have_count(0)
+    teacher.page.locator("#roomPanel").get_by_role("button", name="Close").click()
+    told = teacher.page.locator("#roomWishes")
+    expect(told).to_be_hidden()
+    # The facility manager is asked, and can say no or yes.
+    try_to_book(manager, "Inspection")
+    question = manager.page.locator("dialog.window")
+    expect(question).to_contain_text(f"Somebody is in {code} now, without a booking.")
+    question.get_by_role("button", name="Keep it as it is").click()
+    expect(manager.page.locator("#bookingResult")).to_contain_text("Nothing was booked.")
+    try_to_book(manager, "Inspection")
+    question.get_by_role("button", name="Book it anyway").click()
+    expect(manager.page.locator("#bookingResult h3")).to_contain_text(f"Booked: Inspection, {code}")
+    expect(told).to_contain_text(f"{code} is booked now")
+    manager.page.get_by_role("button", name="Cancel this booking").click()
+    manager.page.locator("dialog.window").get_by_role("button", name="Cancel the booking").click()
+    for w in (teacher, colleague, manager):
+        w.errors = [e for e in w.errors if not (e.startswith("409") and e.endswith("/scheduler/book"))]
+        assert not w.errors, w.errors
+
+
 def door_code_opens_the_room_on_a_phone(browser: Browser) -> None:
     admin = Window(browser, "institution-owner")
     code = admin.room("BOOKED")
@@ -647,9 +700,9 @@ def advanced_tools_answer_in_words(browser: Browser) -> None:
     assert key not in page.content(), "the key is shown once"
     page.get_by_role("button", name="Send the reading").click()
     expect(page.locator("#testReadingForm .form-msg")).to_contain_text("in use")
-    page.get_by_role("button", name="End this key").click()
+    page.locator("#sensorKeys li", has_text="Collector").get_by_role("button", name="End this key").click()
     page.get_by_role("button", name="End the key", exact=True).click()
-    expect(page.locator("#sensorKeys")).to_contain_text("No key yet")
+    expect(page.locator("#sensorKeys")).not_to_contain_text("Collector")
     w.open("tab-devops")
     page.get_by_role("button", name="Send a test message").click()
     expect(page.locator("#s6NotifyOutput")).to_contain_text("No way to send messages")
@@ -844,7 +897,7 @@ def door_tablet(browser: Browser) -> None:
 CHECKS = [
     signed_out_shows_and_asks_nothing, every_role_loads_only_its_own_institution, slow_sign_in_still_gives_the_right_page, each_role_sees_what_it_can_use,
     signing_out_leaves_nothing, nothing_is_too_wide_on_a_phone, first_room_is_on_the_first_phone_screen, the_counters_add_up, works_with_the_keyboard,
-    teacher_uses_and_frees_a_room, door_code_opens_the_room_on_a_phone, booking_clash_and_cancel, timetable_by_day_and_week, timetable_files_are_looked_at_first, own_data_is_found_and_brought_in,
+    teacher_uses_and_frees_a_room, a_room_in_use_is_asked_for, door_code_opens_the_room_on_a_phone, booking_clash_and_cancel, timetable_by_day_and_week, timetable_files_are_looked_at_first, own_data_is_found_and_brought_in,
     attendance_from_the_list_to_the_report,
     student_reports_a_fault_and_staff_repair_it, buildings_and_rooms_are_changed_and_deleted, visitor_from_request_to_leaving, advanced_tools_answer_in_words, admin_runs_the_institution, voice_is_loaded_when_it_is_used,
     everything_has_a_name_for_a_screen_reader, platform_asks_and_the_admin_sees_it_first, new_institution_gets_one_first_step, door_tablet, nothing_from_the_data_runs_as_a_script,

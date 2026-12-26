@@ -51,13 +51,14 @@ Found by testing on 25 December 2026. Tick an item only when a test proves it.
 - [ ] The institution's own rules on data protection allow it (each institution, before it switches it on)
 
 **Codex, round 2 (26 December): correctness of imports and bookings**
-- [ ] 1 A refreshed timetable never puts a class back into a room that an exam took over
-- [ ] 2 Confirming applies exactly what was shown; 7 an empty timetable says what it does
-- [ ] 3 Small timetables ask too when more than a third disappears; 5 the same for the campus program
-- [ ] 4 An import of rooms is saved completely or not at all; 9 a changed building, floor or type is taken over
-- [ ] 6 The last date can disappear; 8 preview and import agree; 10 a corrected number of people is taken over
-- [ ] 11 A backup that cannot be found again is not called a success
-- [ ] 12 and 13 Decide: booking over somebody who is using the room now; two moved classes sharing one free room
+- [x] 1 A refreshed timetable never puts a class back into a room that an exam took over; the same for calendar files
+- [x] 2 Confirming applies exactly what was shown; 7 an empty timetable says what it does, and does it after a "yes"
+- [x] 3 Small timetables ask too when more than a third disappears; 5 the same for the campus program
+- [x] 4 An import of rooms is saved completely or not at all; 9 a changed building, floor or type is taken over
+- [x] 6 The last date can disappear; 8 preview and import agree; 10 a corrected number of people is taken over
+- [x] 11 A backup that cannot be found again is not called a success
+- [x] 12 A room that somebody is using is not booked without a question, and the teacher in it is told; 13 two moved classes can share one free room
+- [x] A caretaker's or any other person's name in a list of rooms is never read
 
 **Outside the code**
 - [ ] First real Docker build and deploy on Render, with the site still closed to the public
@@ -74,4 +75,5 @@ Found by testing on 25 December 2026. Tick an item only when a test proves it.
 - [ ] Local AI model on a rented GPU, one day, before buying hardware
 - [ ] On-campus version tested on one ordinary computer (`deploy/own-cloud/README.md`)
 - [ ] Attendance: try it with a real machine (eSSL, ZKTeco); staff can say "I am here" from home, so allow it only from the campus network if an institution wants that; students marking themselves present with a code that the teacher shows; a message when somebody falls below the limit
+- [ ] A message on a closed phone when a colleague would like the room (today it is shown when OmniSpace is open)
 - [ ] Connect your data: try it with a real SQL Server and with a real ERP of a university

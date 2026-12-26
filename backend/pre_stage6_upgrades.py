@@ -1130,11 +1130,11 @@ class KioskActionEngine:
         if act in ("QR_CHECK_IN", "EARLY_RELEASE", "TURNOVER_COMPLETE") and self._is_outdated_tap(space_id, client_timestamp):
             res = {"space_id": space_id, "action": act, "skipped": True, "reason": "Recorded too late to change the room."}
         elif act == "QR_CHECK_IN":
-            res = self.telemetry_engine.qr_action(tenant_id, "INSTRUCTOR", space_id, "CHECK_IN")
+            res = self.telemetry_engine.qr_action(tenant_id, "INSTRUCTOR", space_id, "CHECK_IN", at_door=True)
         elif act == "EARLY_RELEASE":
             res = self.telemetry_engine.qr_action(
                 tenant_id, "INSTRUCTOR", space_id, "EARLY_RELEASE",
-                reason_code=str(data.get("reason_code", "FINISHED_EARLY")),
+                reason_code=str(data.get("reason_code", "FINISHED_EARLY")), at_door=True,
             )
         elif act == "REPORT_FAULT":
             desc = str(data.get("description") or "").strip()[:MAX_DESCRIPTION] or "Reported on the door tablet"
@@ -1148,6 +1148,7 @@ class KioskActionEngine:
         elif act == "TURNOVER_COMPLETE":
             live = self.store.space_live_state.setdefault(space_id, {"space_id": space_id, "tenant_id": tenant_id})
             live["is_occupied"] = False
+            self.store.forget_who_is_in(live)
             live["state_source"] = "KIOSK_TURNOVER"
             live["last_telemetry_at"] = iso_now()
             evt = self.broker.emit_structured(

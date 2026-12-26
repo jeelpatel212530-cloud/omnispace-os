@@ -3,7 +3,7 @@
 What is done, what is being done, and how to carry on. Updated after every step.
 Future work is in [future_work.md](future_work.md).
 
-**Last update:** 26 December 2026, 16:00 IST
+**Last update:** 26 December 2026, evening
 
 ## Who does what
 
@@ -67,22 +67,32 @@ Four AI testers used the test institution (owner, staff and students, an attacke
     - Names are encrypted, the platform team can never open this part, and nothing about it goes to an AI service or is kept in the assistant's history.
     - Code: `backend/attendance.py`, `attendance_reading.py`, `attendance_assistant.py`, `routers/attendance.py`, `frontend/attendance.js`. Tests: `test_attendance`, `test_attendance_reading`, `test_source_databases`, and `attendance_from_the_list_to_the_report` in the browser. *Not proven yet: a real machine.*
 
+24. **Codex round 2** (26 December): all 13 findings were real on the newest commit too. All are fixed, each with a test that failed first; Codex's own tests pass unchanged. Tests: `test_findings_codex_round2`, `test_a_room_in_use`, and two browser tests. New for people:
+    - A "yes" to a much smaller timetable applies exactly what was shown, and works for the campus program and for an empty timetable.
+    - A class that had to leave its room for an exam stays where it was moved to, until the timetable itself says something else. A new time that runs into somebody's booking is told to the admin.
+    - A list of rooms also changes building, floor and kind of room. A lab or server room does not lose its protection by an import.
+    - A room that a colleague is using without a booking (Jeel's decision, see `docs/plan_2026-12-26.md`): refused, other rooms offered, and the colleague is told. The test institution has a second teacher for this.
+    - Found on the way: a column like "Caretaker name" was taken for the name of a room. Fixed.
+
 Gemini's fixes from live test part 1 (25 December, 51 of 64 checks passed, 13 had no screen yet) are merged. Its unfinished rooms draft is kept on the branch `gemini-rooms-draft`.
 
 Compared with `main`, no feature is lost. Two old addresses were replaced on purpose: emergency grants and "service provider" access are now ask, allow or refuse, take back.
+
+The whole plan with the reasons is in [docs/plan_2026-12-26.md](docs/plan_2026-12-26.md).
 
 ## Next, in this order
 
 | Part | Who | State |
 |---|---|---|
-| Read the latest chats of Codex ("Clarify ...") and Gemini (both "Claude ..."), then a detailed plan for everything below | Claude, in a new chat | **Next** |
-| Codex round 2: 13 findings about correctness, with a replay script (`codex_findings_round2.md`, `run_codex_round2.sh` in the report folder). First the exam clash (1), what a confirmation applies (2) and the room import that saves half (4) | Claude | Open, not looked into yet |
-| Live test part 3 in Chrome: connect your data, own-cloud backups, attendance. Then the PDF report, the user guide, and the documents: "no student names" is no longer true once attendance is on (01 Who can see, 02 data notice) | Gemini | After the findings are fixed |
-| First real Docker build and deploy with the site still closed | Claude, with Jeel's OK | Later |
+| Live test part 3 in Chrome, then the PDF report, the user guide and the documents. The text is in [docs/gemini_live_test_part3.md](docs/gemini_live_test_part3.md) | Gemini; Jeel pastes the text into the chat "Claude Artifact Content Analysis" | **Next** |
+| Fix what part 3 finds | Claude | After that |
+| Run the 13 cases again (`bash run_codex_round2.sh pilot-readiness`), then a third round: attendance, and what changed on 26 December | Codex | After that |
+| First real Docker build, without a deploy | Claude | Waits for Jeel: Claude's workspace may not reach Docker Hub (decision 5 in the plan) |
+| First deploy with the site still closed | Claude, with Jeel's OK | Later |
 
 ## How to carry on in a new session
 
-1. Read this file, then future_work.md.
+1. Read this file, then future_work.md and docs/plan_2026-12-26.md.
 2. `./.venv/bin/pip install -r requirements-dev.txt`, then `scripts/check_all.sh` after each change and `scripts/check_all.sh full` before each commit (the browser tests need `playwright`; they start their own server and test institution).
 3. [docs/handover.md](docs/handover.md) holds what the last session learned about working with this folder, with Gemini and with Codex.
 4. Continue with the first unfinished row above.

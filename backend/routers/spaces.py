@@ -106,6 +106,15 @@ class ScheduleBookReq(Body):
     start_time: Optional[str] = None
     end_time: Optional[str] = None
     title: Optional[str] = None
+    although_in_use: bool = False  # also when somebody is in the room now without a booking
+
+
+class AskForRoomReq(Body):
+    tenant_id: str
+    role: str = ""
+    space_id: str
+    start_time: Optional[str] = None
+    end_time: Optional[str] = None
 
 
 class BuildingModeReq(Body):
@@ -574,6 +583,7 @@ def get_state(tenant_id: str = Query("horizon-univ"), request: Request = None) -
             "events": [e for e in store.event_feed if e["tenant_id"] == tenant_id and may_see_event(viewer_role, e["event_type"])][:20],
             "copilot_audit": [c for c in store.copilot_audit if c["tenant_id"] == tenant_id][:12] if sees_ops_data else [],
             "attendance": attendance.is_on(tenant_id),
+            "room_wishes": store.wishes_for(tenant_id, _session_email(request)),
             "voice_config": voice_engine.get_config(tenant_id, mask_secrets=True),
             "voice_audit": [v for v in store.voice_audit_log if v["tenant_id"] == tenant_id][:12] if sees_ops_data else [],
         }
@@ -648,7 +658,18 @@ def book_schedule(req: ScheduleBookReq, request: Request) -> Dict[str, Any]:
             req.priority_weight, req.buffer_mins, req.require_projector,
             req.require_exam_grade, req.preferred_space_id,
             start_time=req.start_time, end_time=req.end_time, title=req.title, created_by=_session_email(request),
+            although_in_use=req.although_in_use,
         )
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@router.post("/api/v1/scheduler/ask-for-room")
+def ask_for_room(req: AskForRoomReq, request: Request) -> Dict[str, Any]:
+    """Tell the colleague who is using this room without a booking that somebody else would like it. They are not told who."""
+    try:
+        tenant_id, role = _resolve_actor(request, req.tenant_id, req.role)
+        return scheduler_engine.ask_for_room(tenant_id, role, req.space_id, req.start_time, req.end_time, _session_email(request))
     except Exception as exc:
         _handle_err(exc)
 

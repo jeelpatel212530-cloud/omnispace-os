@@ -205,11 +205,11 @@
     $("bookingResult").scrollIntoView({ block: "nearest" });
   };
 
-  async function book(f, spaceId) {
+  async function book(f, spaceId, anyway = false) {
     try {
       const res = await send("POST", "/api/v1/scheduler/book", {
         ...chosenTimes(f), title: f.title, course_code: f.title, min_capacity: Number(f.people), preferred_space_id: spaceId || null,
-        priority_weight: may("moveOthers") && f.important ? 100 : 50,
+        priority_weight: may("moveOthers") && f.important ? 100 : 50, although_in_use: anyway,
       });
       const ev = res.booked_event;
       const text = `${ev.title}, ${res.assigned_room}, ${when(ev.start_time)}–${clock(ev.end_time)}`;
@@ -220,15 +220,39 @@
         <button type="button" class="btn danger" data-act="cancelBooking" data-id="${esc(ev.event_id)}" data-title="${esc(ev.title)}" data-text="${esc(text)}">Cancel this booking</button></div>` });
       return changed(`${res.assigned_room} is booked.`);
     } catch (err) {
+      if (err.reason === "room-in-use") {
+        if (await ask(err.message, "If you book it anyway and we know who is in there, they are told.", "Book it anyway")) return await book(f, spaceId, true);
+        showBox("bookingResult", { html: "<p>Nothing was booked.</p>" });
+        return undefined;
+      }
+      // A colleague is in there: they are told that somebody would like the room.
+      const told = err.reason === "room-held" && (await send("POST", "/api/v1/scheduler/ask-for-room", { space_id: spaceId, ...chosenTimes(f) }).catch(() => ({}))).told;
       const [reason, others] = err.message.split(/ (?=Free then: |No other suitable room)/);
       const free = others?.startsWith("Free then") ? (await freeRooms({ ...f, building: "" })).slice(0, 3) : [];
-      showBox("bookingResult", { html: `<p>${esc(reason)}</p>${free.length ? `<p>These rooms are free then:</p><ul class="rows">${free.map(freeRow).join("")}</ul>`
+      showBox("bookingResult", { html: `<p>${esc(reason)}${told ? " We told them that you would like it." : ""}</p>${free.length ? `<p>These rooms are free then:</p><ul class="rows">${free.map(freeRow).join("")}</ul>`
         : others ? "<p>No other suitable room is free then. Try another time.</p>" : ""}` }, true);
       return undefined;
     } finally {
       $("bookingResult").scrollIntoView({ block: "nearest" });
     }
   }
+
+  // ---- somebody would like the room I am using without a booking ------------------
+  const seenWishes = new Set();
+  window.roomWishes = (room = null) => (state.data.room_wishes || []).filter((w) => !seenWishes.has(w.id) && (!room || w.space_id === room))
+    .map((w) => {
+      const time = `${when(w.start_time)}–${clock(w.end_time)}`;
+      const seen = (text) => `<button type="button" class="btn" data-act="wishSeen" data-id="${esc(w.id)}">${text}</button>`;
+      return w.kind === "BOOKED"
+        ? `<h2>${esc(w.room)} is booked now</h2><p>The booking is for ${esc(time)}. Please finish in time.</p><div class="inline-actions">${seen("OK")}</div>`
+        : `<h2>A colleague would like ${esc(w.room)}</h2><p>For ${esc(time)}. Are you done there?</p>
+          <div class="inline-actions"><button type="button" class="btn primary" data-act="finishRoom" data-id="${esc(w.space_id)}">Yes, free the room</button>${seen("I still need it")}</div>`;
+    }).join("");
+  window.drawRoomWishes = () => {
+    fill("roomWishes", window.roomWishes());
+    $("roomWishes").classList.toggle("hidden", !window.roomWishes());
+  };
+  actions.wishSeen = ({ id }) => { seenWishes.add(id); renderAll(); };
 
   $("bookingForm").addEventListener("submit", (e) => {
     e.preventDefault();

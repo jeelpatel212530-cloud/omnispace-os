@@ -36,6 +36,7 @@ from backend.core import (
     ConflictError,
     OmniSpaceStore,
     PermissionDeniedError,
+    RoomInUseError,
     TenantIsolationError,
     ZeroPIIViolationError,
 )
@@ -325,6 +326,8 @@ def _handle_err(exc: Exception) -> None:
         raise HTTPException(status_code=428, detail=str(exc))
     if isinstance(exc, CopilotDisabledError):
         raise HTTPException(status_code=503, detail=str(exc))
+    if isinstance(exc, RoomInUseError):
+        raise HTTPException(status_code=409, detail=str(exc), headers={"X-Access-Reason": "room-held" if exc.held else "room-in-use"})
     if isinstance(exc, ValueError):
         raise HTTPException(status_code=400, detail=str(exc))
     log_event(http_logger, "request_failed", level=logging.ERROR, error=repr(exc), where="".join(traceback.format_tb(exc.__traceback__)[-3:]))
@@ -439,7 +442,7 @@ NEWS_FOR_EVERYONE = frozenset({
     "QR_CHECK_IN", "QR_CLAIM_ADHOC", "EARLY_RELEASE", "SCHEDULE_BOOKED", "SCHEDULE_CANCELLED", "SCHEDULE_MOVED", "CALENDAR_ICS_SYNC",
     "TIMETABLE_CSV_IMPORTED", "HIERARCHY_CASCADE", "BUILDING_CHANGED", "BUILDING_DELETED", "BUILDING_MODE_CHANGED", "ROOM_CHANGED", "ROOM_DELETED",
     "ARCHITECTURAL_UNIT_ADDED", "CAMPUS_AREA_ADDED", "SPATIAL_LAYOUT_PUBLISHED", "WORK_ORDER_CREATED", "WORK_ORDER_ACKNOWLEDGED", "WORK_ORDER_RESOLVED",
-    "ROOM_TURNOVER_COMPLETE", "SYSTEM_BOOT",
+    "ROOM_TURNOVER_COMPLETE", "ROOM_WANTED", "SYSTEM_BOOT",
 })
 
 

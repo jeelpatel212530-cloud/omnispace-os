@@ -139,7 +139,7 @@ function fill(target, html) {
 /** Another institution, or none: nothing of the old one stays in the page. Each section also listens, to forget what it knew. */
 document.addEventListener("institution-changed", () => {
   drawn.forEach((el) => {
-    if (!el.isConnected || !el.closest(".panel, #accessNotice, #firstStep")) return;
+    if (!el.isConnected || !el.closest(".panel, #accessNotice, #roomWishes, #firstStep")) return;
     el.innerHTML = "";
     el.drawnHtml = "";
   });

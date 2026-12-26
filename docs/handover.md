@@ -10,7 +10,7 @@ State and order of work are in `progress.md`; this is only what one cannot see f
 - Work in the main folder on the branch `pilot-readiness`, small commits, only when the tests pass. Nothing is rebuilt from scratch, no feature gets lost.
 - `main` stays as it is. **Never push**: a push deploys on Render, and he has not allowed that. The live site is never tested.
 - Neither the platform owner nor master admins see an institution's data unless its admin allows it, and attendance never.
-- He decides 12 and 13 of Codex's round 2 (see `future_work.md`), and everything that costs money or goes public.
+- He decides everything that costs money or goes public. What he decided on 26 December is in `docs/plan_2026-12-26.md`.
 
 ## What is never done
 
@@ -26,11 +26,13 @@ State and order of work are in `progress.md`; this is only what one cannot see f
   To begin, bring the repository the other way: `git bundle create data/start.bundle pilot-readiness` in the folder, clone it in the workspace.
 - `scripts/check_all.sh full` with `TEST_DATABASE_URL` (PostgreSQL) and `TEST_MYSQL` (MariaDB) is what "tests pass" means here. Both servers run in the
   workspace; the head of `tests/test_source_databases.py` says which users MariaDB needs. After a pause of the session look whether they still run.
+  The PostgreSQL user must not be a superuser (`NOSUPERUSER CREATEDB`), otherwise the test of the wall between institutions fails.
 - After any change in `frontend/`: `python scripts/sync_asset_version.py`.
 - Everything encrypted must be listed in `_encrypted_records` (`backend/tenant_vault.py`), every new collection in `backend/layout.py`, every address that
   waits for another server in `SLOW_PATHS` (`backend/main.py`), and every request to an address that somebody typed in goes through `backend/outbound.py`.
 - Gemini (Mac app): type into the text field of its window, then press *Submit*; check with a picture that it was sent. Codex does not take presses in
-  the background: Jeel pastes the text there himself.
+  the background: Jeel pastes the text there himself. In the list of apps Codex is called *ChatGPT* (`com.openai.codex`). Reading both works in the background.
+- To delete the bundle and for git to remove its lock files, ask for permission to delete in the folder once.
 
 ## Loose ends
 

@@ -36,6 +36,7 @@ from backend.core import (
     ConflictError,
     OmniSpaceStore,
     PermissionDeniedError,
+    RoomInUseError,
     TenantIsolationError,
     ZeroPIIViolationError,
     campus_timezone,
@@ -739,10 +740,12 @@ class PriorityPreemptionScheduler:
         title: Optional[str] = None,
         created_by: Optional[str] = None,
         move_others: bool = True,
+        although_in_use: bool = False,
     ) -> Dict[str, Any]:
         """
         Book the room asked for, or the smallest free one that fits. A taken room is refused, never swapped.
         `move_others`: with a higher priority, who may do so moves the class that is there to another room.
+        `although_in_use`: also when somebody is in the room now without a booking.
         """
         self.rbac.check(role, "schedule_events")
         title, course_code = (title or "").strip(), course_code.strip()
@@ -771,9 +774,11 @@ class PriorityPreemptionScheduler:
                     else:
                         when = campus_when(clashes[0]["start_time"], clashes[0]["end_time"], self.store.organizations[tenant_id])
                         problem = f"{target['code']} is taken by {class_title(clashes[0])}, {when}."
+                others = ", ".join(f"{sp['code']} ({sp['capacity']} seats)" for sp in free[:3])
+                others = f"Free then: {others}." if others else "No other suitable room is free then."
                 if problem:
-                    others = ", ".join(f"{sp['code']} ({sp['capacity']} seats)" for sp in free[:3])
-                    raise ValueError(f"{problem} Free then: {others}." if others else f"{problem} No other suitable room is free then.")
+                    raise ValueError(f"{problem} {others}")
+                self._ask_who_is_in(tenant_id, target, start, role, created_by, although_in_use, others)
             if target is None:
                 raise ValueError(f"No suitable room for {min_capacity} people is free then.")
 
@@ -794,6 +799,7 @@ class PriorityPreemptionScheduler:
                 "created_by": created_by,
             }
             self.store.schedules[event["event_id"]] = event
+            self._tell_who_is_in(target, "BOOKED", start, end, created_by)
 
         self.store.emit_event(tenant_id, "SCHEDULE_BOOKED", {
             "space_id": target["space_id"],
@@ -804,6 +810,44 @@ class PriorityPreemptionScheduler:
         })
         return {"booked_event": event, "assigned_room": target["code"], "preempted_and_relocated": relocated}
 
+    def _ask_who_is_in(
+        self, tenant_id: str, room: Dict[str, Any], start: datetime, role: str, me: Optional[str], anyway: bool, others: str
+    ) -> None:
+        """
+        A room can be in use without a booking. A colleague who checked in keeps it; the admin and the facility manager can
+        book it all the same. When nobody knows who is there (a sensor, a student at the door), everybody who may book can.
+        """
+        live, now = self.store.space_live_state.get(room["space_id"], {}), utc_now()
+        if not self.store.people_present(live, start) or (me and live.get("used_by") == me):
+            return
+        if not live.get("used_by") and self.store.classes_by_room(tenant_id, now, now).get(room["space_id"]):
+            return  # the people of the class that is on, and that class is dealt with already
+        if live.get("used_by") and not ROLE_PERMISSIONS[role].get("manage_hierarchy"):
+            raise RoomInUseError(f"Somebody else is using {room['code']} now. {others}", held=True)
+        if not anyway:
+            raise RoomInUseError(f"Somebody is in {room['code']} now, without a booking.")
+
+    def ask_for_room(
+        self, tenant_id: str, role: str, space_id: str, start_time: Optional[str], end_time: Optional[str], email: Optional[str]
+    ) -> Dict[str, Any]:
+        """Tell the colleague who is using a room without a booking that somebody else would like it."""
+        self.rbac.check(role, "schedule_events")
+        room = self.store.get_by_tenant(self.store.spaces, tenant_id, space_id)
+        start, end = self.booking_window(tenant_id, start_time, end_time)
+        if not self.store.people_present(self.store.space_live_state.get(space_id, {}), start):
+            raise ValueError(f"Nobody is in {room['code']} any more. You can book it.")
+        return {"room": room["code"], "told": self._tell_who_is_in(room, "WANTED", start, end, email)}
+
+    def _tell_who_is_in(self, room: Dict[str, Any], kind: str, start: datetime, end: datetime, by: Optional[str]) -> bool:
+        live = self.store.space_live_state.get(room["space_id"], {})
+        if not live.get("used_by") or live["used_by"] == by or not self.store.people_present(live, start):
+            return False
+        others = [w for w in live.get("wishes", []) if (w["by"], w["kind"]) != (by, kind)]  # asking twice is one wish
+        live["wishes"] = [*others, {
+            "id": f"wish-{uuid.uuid4().hex[:8]}", "kind": kind, "by": by, "start_time": start.isoformat(), "end_time": end.isoformat()}][-5:]
+        self.store.emit_event(room["tenant_id"], "ROOM_WANTED", {"space_id": room["space_id"], "room": room["code"]})
+        return True
+
     def _find_new_rooms(
         self, tenant_id: str, clashes: List[Dict[str, Any]], leaving: str
     ) -> Tuple[List[Tuple[Dict[str, Any], Dict[str, Any]]], Optional[str]]:
@@ -811,7 +855,11 @@ class PriorityPreemptionScheduler:
         moves: List[Tuple[Dict[str, Any], Dict[str, Any]]] = []
         for ev in clashes:
             free = self._free_spaces(tenant_id, max(parse_iso(ev["start_time"]), utc_now()), parse_iso(ev["end_time"]))
-            promised = {room["space_id"] for _, room in moves}
+            # Two classes one after the other can go to the same room, two at the same time cannot.
+            promised = {
+                room["space_id"] for other, room in moves
+                if parse_iso(other["start_time"]) < parse_iso(ev["end_time"]) and parse_iso(ev["start_time"]) < parse_iso(other["end_time"])
+            }
             seats = ev.get("attendee_count") or self.store.spaces[leaving]["capacity"]
             room = next(
                 (sp for sp in free if sp["space_id"] not in promised | {leaving} and sp["capacity"] >= seats), None
@@ -878,16 +926,21 @@ class TelemetryAndGhostRoomEngine:
         }
 
     def qr_action(
-        self, tenant_id: str, role: str, space_id: str, action: str, reason_code: str = "FINISHED_EARLY", at_door: bool = False
+        self, tenant_id: str, role: str, space_id: str, action: str, reason_code: str = "FINISHED_EARLY", at_door: bool = False,
+        who: Optional[str] = None,
     ) -> Dict[str, Any]:
-        """`at_door` means the caller scanned the signed code on this room's door."""
+        """`at_door` means the caller scanned the signed code on this room's door, or uses the tablet there. `who`: their email."""
         sp = self.store.get_by_tenant(self.store.spaces, tenant_id, space_id)
         now = utc_now()
+        live = self.store.space_live_state[space_id]
+        if not self.store.people_present(live, now):
+            self.store.forget_who_is_in(live)
+        elif live.get("used_by") and live["used_by"] != who and not at_door and not ROLE_PERMISSIONS.get(role, {}).get("manage_hierarchy"):
+            raise RoomInUseError(f"Somebody else is using {sp['code']} now. Only they, the facility manager or an admin can change that.", held=True)
 
         if action in ("CHECK_IN", "CLAIM_ADHOC"):
             if not at_door and not ROLE_PERMISSIONS.get(role, {}).get("early_release"):
                 raise PermissionDeniedError("Scan the code on the room's door to check in.")
-            live = self.store.space_live_state[space_id]
             devices = int(live.get("anon_device_count", 0)) if self.store.people_present(live, now) else 0
             coming = self.store.classes_by_room(tenant_id, now, now + timedelta(hours=1)).get(space_id, [])
             # A teacher often arrives while the previous class is still on, so a class about to start counts too.
@@ -897,6 +950,10 @@ class TelemetryAndGhostRoomEngine:
             else:
                 until = parse_iso(coming[0]["start_time"]) if coming else now + timedelta(hours=1)
             self.store.record_signal(space_id, "QR_PLAQUE", True, until, devices)
+            if theirs:
+                self.store.forget_who_is_in(live)
+            elif who and ROLE_PERMISSIONS.get(role, {}).get("schedule_events") and live.get("used_by") != who:
+                live.update(used_by=who, wishes=[])  # without a class, so that others can ask them
             self.store.log_occupancy(tenant_id, space_id, max(1, devices), bool(theirs), f"QR_{action}")
             evt = self.store.emit_event(tenant_id, f"QR_{action}", {"space_id": space_id, "room": sp["code"]})
             return {"room": sp["code"], "space_id": space_id, "action": action, "live_state": "OCCUPIED", "event_id": evt["id"]}
@@ -907,6 +964,7 @@ class TelemetryAndGhostRoomEngine:
                 is_occupied=False, anon_device_count=0, state_source="EARLY_RELEASE_OVERRIDE", override_active=True,
                 last_telemetry_at=iso_now(),
             )
+            self.store.forget_who_is_in(live)
             ovr = None
             for ev in self.store.classes_by_room(tenant_id, now, now).get(space_id, []):
                 ev["status"] = "RELEASED_EARLY"
@@ -948,6 +1006,9 @@ class TelemetryAndGhostRoomEngine:
     def run_ghost_room_evaluation(self, tenant_id: str) -> Dict[str, Any]:
         """Classes that began at least 15 minutes ago and are still on, in a room where nobody has shown up."""
         org = self.store._assert_tenant(tenant_id)
+        for live in self.store.space_live_state.values():
+            if live["tenant_id"] == tenant_id and live.get("used_by") and not self.store.people_present(live, utc_now()):
+                self.store.forget_who_is_in(live)
         findings = []
         for space_id, state in self.store.room_states(tenant_id).items():
             sp = self.store.spaces[space_id]

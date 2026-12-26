@@ -41,6 +41,7 @@ PEOPLE = {
     "institution-owner": ("Asha Rao", "Institution owner", "Runs Test Campus University: rooms, people, 3D model, who may see its data"),
     "manager": ("Vikram Shah", "Facility manager", "Repairs, staff shifts, sensors, visitor passes"),
     "teacher": ("Meera Iyer", "Teacher", "Books rooms, checks in, releases a room early"),
+    "teacher-2": ("Arjun Pillai", "Teacher", "A second teacher, to try what happens when two want the same room"),
     "student": ("Kabir Das", "Student", "Finds free rooms and directions. Should not be able to change anything"),
     "student-2": ("Nisha Paul", "Student", "A second student, to check that one cannot see the other's personal storage"),
     "platform-owner": ("Platform owner", "You, the platform owner", "Creates institutions. Must ask before seeing an institution's data"),
@@ -90,7 +91,7 @@ def create_campus(base_url: str, sign_in: Callable[[str], str]) -> None:
     base = {"tenant_id": tid, "role": "CENTRAL_ADMIN"}
     boss = "institution-owner"
 
-    for key, role in (("manager", "FACILITY_MANAGER"), ("teacher", "INSTRUCTOR"), ("student", "STANDARD_USER"), ("student-2", "STANDARD_USER")):
+    for key, role in (("manager", "FACILITY_MANAGER"), ("teacher", "INSTRUCTOR"), ("teacher-2", "INSTRUCTOR"), ("student", "STANDARD_USER"), ("student-2", "STANDARD_USER")):
         call(boss, "POST", f"/api/v1/governance/org/{tid}/members", {
             **base, "display_name": PEOPLE[key][0], "email": email(key), "member_role": role, "department": "Test"})
 

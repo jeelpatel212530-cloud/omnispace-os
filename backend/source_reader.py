@@ -58,7 +58,7 @@ KNOWN_NAMES: Dict[str, Dict[str, str]] = {
     },
     "ROOMS": {
         "code": "roomcode roomno roomnumber hallno code room number venuecode",
-        "name": "roomname name description title",
+        "name": "roomname hallname nameoftheroom nameofroom name description title",
         "building": "building buildingname block blockname wing",
         "floor": "floor floorno floornumber level storey",
         "capacity": "seats seatingcapacity capacity noofseats strength size",
@@ -80,7 +80,10 @@ KNOWN_NAMES["PUNCHES"] = {  # the list that attendance machines keep: a number a
     "device": "deviceid terminalsn machineno sensorid deviceserialno serialno terminalid deviceno readerid",
 }
 NOT_FROM_A_MACHINE = re.compile(r"name|phone|mobile|mail|photo|image|picture|template|finger|face|bio|temperature|address")
-ABOUT_PEOPLE = re.compile(r"student|faculty|teacher|professor|instructor|lecturer|staff|employee|person|guardian|parent|e?mail|phone|mobile|contact|aadhaa?r|rollno|roll$|enrol+mentno|^pan(no)?$")
+ABOUT_PEOPLE = re.compile(
+    r"student|faculty|teacher|professor|instructor|lecturer|staff|employee|person|guardian|parent|e?mail|phone|mobile|contact|aadhaa?r|rollno|roll$|enrol+mentno|^pan(no)?$"
+    r"|caretaker|incharge|warden|^hod|headof|peon|guard|supervisor|coordinator|principal|^dean|invigilator|assistant|technician|attendant|custodian|owner|manager|operator|director"
+    r"|managedby|allott?edto|assignedto|bookedby|responsible")
 A_COUNT = re.compile(r"count|noof|numberof|total|strength|^students$")
 
 
@@ -99,13 +102,16 @@ def _may_be_read(short: str, column: str, what: str) -> bool:
 
 
 def guess(columns: Sequence[str], what: str) -> Dict[str, str]:
-    """Which column probably holds what: {"course_code": "Subject", ...}. An exact name counts more than a part of one."""
+    """
+    Which column probably holds what: {"course_code": "Subject", ...}. An exact name counts more than a part of one. In a
+    list of rooms "... name" is not enough for the name of the room: it can be the name of anything, or of anybody.
+    """
     left = {column: _short(column) for column in columns if column and _may_be_read(_short(column), column, what)}
     found: Dict[str, str] = {}
     for same in (lambda known, short: known == short, lambda known, short: len(known) > 3 and known in short):
         for meaning, names in KNOWN_NAMES[what].items():
             for known in names.split() if meaning not in found else ():
-                match = next((column for column, short in left.items() if same(known, short)), None)
+                match = next((column for column, short in left.items() if same(known, short) and (short == known or (what, known) != ("ROOMS", "name"))), None)
                 if match is not None:
                     found[meaning] = match
                     del left[match]

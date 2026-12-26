@@ -71,7 +71,8 @@ async function api(url, opts = {}) {
   if (!res.ok) {
     const err = new Error(errorText(res.status, body));
     err.status = res.status;
-    err.institutionClosed = res.headers?.get?.("X-Access-Reason") === "institution-closed";
+    err.reason = res.headers?.get?.("X-Access-Reason") || "";
+    err.institutionClosed = err.reason === "institution-closed";
     err.retryAfterSeconds = parseRetryAfterSeconds(res.headers?.get?.("Retry-After"), body.retry_after_seconds);
     throw err;
   }
@@ -293,6 +294,7 @@ function renderAll() {
   else drawSection();
   window.omnispaceLive?.connect(state.tenantId);
   window.platformAccess?.renderCard();
+  window.drawRoomWishes?.();
   window.omnispaceVoice?.syncFromState(state.data);
 }
 

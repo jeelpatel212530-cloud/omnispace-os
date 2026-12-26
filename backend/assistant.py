@@ -32,6 +32,7 @@ from backend.core import (
     ConflictError,
     OmniSpaceStore,
     PermissionDeniedError,
+    RoomInUseError,
     campus_timezone,
     campus_when,
     class_title,
@@ -589,7 +590,10 @@ class AICopilotAgent:
         state = self.store.room_states(a.tenant_id)[room["space_id"]]
         if not state["now"] and not state["is_occupied"]:
             return Answer(f"{room['code']} is not in use now, so there is nothing to release.", "nothing_changed")
-        self.telemetry.qr_action(a.tenant_id, a.role, room["space_id"], "EARLY_RELEASE", reason_code="FINISHED_EARLY")
+        try:
+            self.telemetry.qr_action(a.tenant_id, a.role, room["space_id"], "EARLY_RELEASE", reason_code="FINISHED_EARLY", who=a.email)
+        except RoomInUseError as exc:
+            return Answer(str(exc), "nothing_changed")
         ended = f" {state['now']['title']} has ended early." if state["now"] else ""
         return Answer(f"Released {room['code']}.{ended}", "early_release_room", args={"room": room["code"]}, changed=True)
 
@@ -598,8 +602,11 @@ class AICopilotAgent:
         later = None if ask else self._only_now(a, "check in to")
         answer = ask or later
         if room and not answer:
-            self.telemetry.qr_action(a.tenant_id, a.role, room["space_id"], "CHECK_IN")
-            answer = Answer(f"Checked in to {room['code']}. It now shows as in use.", "check_in", args={"room": room["code"]}, changed=True)
+            try:
+                self.telemetry.qr_action(a.tenant_id, a.role, room["space_id"], "CHECK_IN", who=a.email)
+                answer = Answer(f"Checked in to {room['code']}. It now shows as in use.", "check_in", args={"room": room["code"]}, changed=True)
+            except RoomInUseError as exc:
+                answer = Answer(str(exc), "nothing_changed")
         assert answer is not None
         answer.intent = "ROOM_CHECK_IN"
         return answer
@@ -731,6 +738,10 @@ class AICopilotAgent:
                 require_projector=any(_WITH_PROJECTOR.search(t) for t in a.texts),
                 start_time=when.start.isoformat(), end_time=end.isoformat(), title=title, created_by=a.email, move_others=False,
             )
+        except RoomInUseError as exc:
+            if exc.held and self.scheduler.ask_for_room(a.tenant_id, a.role, room["space_id"], when.start.isoformat(), end.isoformat(), a.email)["told"]:
+                return Answer(f"{exc} I told them that you would like it.", "ask_for_room", args={"room": room["code"]}, changed=True)
+            return Answer(f"{exc} Nothing was booked. If you want it all the same, book it under 'Find or book a room'.", "nothing_changed")
         except ValueError as exc:  # taken, closed, too small, already over: another room or time can follow
             return Answer(str(exc), "book_space", args={"room": room["code"]}, waiting=True)
         text = f"Booked {room['code']}{f' for {title}' if title else ''}, {campus_when(when.start, end, a.org)}."
