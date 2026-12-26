@@ -19,12 +19,13 @@ import urllib.error
 import urllib.request
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from time import monotonic
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from backend import assistant_reading as reading
 from backend.assistant_reading import When
+from backend.days_off import names_on
 from backend.source_reader import floor_of
 from backend.core import (
     HARD_EXCLUDED_SPACE_TYPES,
@@ -106,6 +107,7 @@ _CANNOT = re.compile(r"^(?:please\s+)?(?:close|open(?!\s+(?:repairs?|tickets?|wo
 _GREETING = re.compile(r"^(?:hi|hello|hey|good\s+\w+|thanks?(?:\s+you)?|help|what\s+can\s+(?:you|i)\s+(?:do|ask|say)|how\s+does\s+this\s+work)\b[\s\w]*[.!?]*$")
 _EXTREME = re.compile(r"\b(biggest|largest|smallest)\b")
 _TIMETABLE = re.compile(r"\b(?:what|which|who|timetable|schedule|classes|class|lectures?|happening|going\s+on|programme|program|on|bookings?)\b")
+_HOLIDAY = re.compile(r"\b(?:holidays?|days?\s+off|vacations?|chh?utti)\b|\bno\s+classes\b|\bdays?\s+without\s+classes\b")
 _CLAIMS_A_CHANGE = re.compile(
     r"\b(?:i|we)(?:'ve|'ll|\s+have|\s+will)?\s+(?:\w+\s+){0,2}?(?:book|reserv|releas|cancel|creat|open|report|log|switch|turn|assign|notif|sen[dt]|schedul|updat|chang|check|mov|add|delet|clos)\w*"
     r"|\b(?:has|have)\s+(?:now\s+|just\s+)?been\s+(?:\w+\s+)?(?:booked|reserved|released|cancelled|canceled|created|opened|reported|logged|switched|turned|assigned|notified|sent|scheduled|updated|changed|moved|added|deleted|closed)"
@@ -846,6 +848,8 @@ class AICopilotAgent:
             return self._how_to_say_it(a, rooms, wanted or change or "", named, when)
         if _CANNOT.match(text):
             return Answer("I cannot do that from here, so nothing was changed. Please use the screen for it.", "nothing_changed")
+        if _HOLIDAY.search(text) and not _FREE.search(text) and not named:
+            return self._holidays(a, when)
         if DIRECTIONS.search(text) and not (_MINE.search(text) or _FREE.search(text) and not named):
             return self._directions(a, rooms, text)
         if _MINE.search(text):
@@ -953,7 +957,7 @@ class AICopilotAgent:
         if _ROOM_FACTS.search(text) and not asks_free:
             return self._facts(room)
         if when and when.whole_day:
-            return self._day_of(a, room, when)
+            return self._off(a, when.start.date()) + self._day_of(a, room, when)
         if when and not when.now:
             return self._then(a, room, when)
         if _TIMETABLE.search(text) and re.search(r"\b(?:today|timetable|schedule|classes|bookings)\b", text):
@@ -1150,6 +1154,23 @@ class AICopilotAgent:
             words.append(f"{_count(len(tickets), 'repair is', 'repairs are')} open" + (f", {late} of them late." if late else "."))
         return Answer(" ".join(words), "campus_briefing", "CAMPUS_BRIEFING", dict(counts), may_reword=True)
 
+    @staticmethod
+    def _off(a: Asked, day: date) -> str:
+        names = names_on(a.org, day)
+        return f"{day:%a} {day.day} {day:%b} is {' and '.join(names)}, a day without classes. " if names else ""
+
+    def _holidays(self, a: Asked, when: Optional[When]) -> Answer:
+        if when and not when.now:
+            day = when.start.date()
+            return Answer(self._off(a, day).strip() or f"No, {day:%a} {day.day} {day:%b} is an ordinary day here.", "days_off")
+        coming = [e for e in a.org.get("days_off", []) if e["last_day"] >= a.now.date().isoformat()][:SHOWN]
+
+        def said(entry: Dict[str, Any]) -> str:
+            first, last = date.fromisoformat(entry["first_day"]), date.fromisoformat(entry["last_day"])
+            return f"{entry['name']}, {first:%a} {first.day} {first:%b}" + (f" to {last:%a} {last.day} {last:%b}" if last != first else "")
+
+        return Answer(f"The next days without classes: {'; '.join(map(said, coming))}." if coming else "No days without classes are on the list yet.", "days_off")
+
     def _what_is_on(self, a: Asked, rooms: Rooms, when: When) -> Answer:
         end = when.end or when.start + timedelta(hours=1)
         buildings, _ = rooms.building_named(a.text)
@@ -1158,9 +1179,9 @@ class AICopilotAgent:
         place = f" in {' and '.join(b['name'] for b in buildings)}" if buildings else ""
         if not classes:
             span = f"on {when.start:%a} {when.start.day} {when.start:%b}" if when.whole_day else campus_when(when.start, end, a.org)
-            return Answer(f"Nothing is booked{place} {span}.", "timetable")
+            return Answer(f"{self._off(a, when.start.date())}Nothing is booked{place} {span}.", "timetable")
         which = f" Name a room to see its list, for example 'What is on in {rooms.example} tomorrow'." if len(classes) > SHOWN and rooms.example else ""
-        return Answer(f"{_count(len(classes), 'class', 'classes')}{place}: {self._list(a, classes)}.{which}", "timetable")
+        return Answer(f"{self._off(a, when.start.date())}{_count(len(classes), 'class', 'classes')}{place}: {self._list(a, classes)}.{which}", "timetable")
 
     def _my_bookings(self, a: Asked, when: Optional[When]) -> Answer:
         if not a.email:

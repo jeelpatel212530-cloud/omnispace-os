@@ -393,6 +393,50 @@ def timetable_by_day_and_week(browser: Browser) -> None:
         w.close()
 
 
+def a_holiday_makes_a_pause(browser: Browser) -> None:
+    w = Window(browser, "manager")
+    page = w.open("tab-scheduler")
+    day = page.evaluate("() => addDays(campusParts().date, 9)")
+    code = page.evaluate("() => state.data.spaces[0].code")
+    page.evaluate("""async ([day, code]) => {
+        const week = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"][(new Date(`${day}T12:00:00Z`).getUTCDay() + 6) % 7];
+        await send("POST", "/api/v1/etl/sanitize-csv", { csv_text: `course_code,room_code,day,start_time,end_time\\nKite making,${code},${week},06:00,06:45`, first_day: day, last_day: addDays(day, 7), apply: true }); }""", [day, code])
+    page.fill("#ttDate", day)
+    page.locator("#ttDate").dispatch_event("change")
+    expect(page.locator("#timetable")).to_contain_text("Kite making")
+    page.get_by_role("button", name="Days without classes").click()
+    dialog = page.locator("dialog.window").first
+    expect(dialog).to_contain_text("None yet")
+    dialog.locator('[name="name"]').fill("Uttarayan")
+    expect(dialog.locator('[name="first_day"]')).to_have_value(day)
+    dialog.get_by_role("button", name="Add it").click()
+    expect(dialog.locator(".form-msg")).to_contain_text("Uttarayan is on the list. 1 class does not take place.")
+    expect(dialog.locator("#dayOffList")).to_contain_text("Uttarayan")
+    dialog.get_by_role("button", name="Close").click()
+    expect(page.locator("#timetable .notice")).to_contain_text("Uttarayan. The weekly timetable makes a pause on this day.")
+    expect(page.locator("#timetable")).not_to_contain_text("Kite making")
+    student = Window(browser, "student", PHONE)
+    phone = student.open("tab-scheduler")
+    expect(phone.get_by_role("button", name="Days without classes")).to_be_hidden()
+    phone.fill("#ttDate", day)
+    phone.locator("#ttDate").dispatch_event("change")
+    expect(phone.locator("#timetable .notice")).to_contain_text("Uttarayan")
+    phone.click('#ttSpan [data-span="week"]')
+    expect(phone.locator("#timetable")).to_contain_text("Uttarayan, no classes")
+    phone = student.open("tab-ai")
+    phone.fill("#chatPrompt", "when is the next holiday?")
+    phone.press("#chatPrompt", "Enter")
+    expect(phone.locator("#chatHistory")).to_contain_text("Uttarayan")
+    page.get_by_role("button", name="Days without classes").click()
+    page.get_by_role("button", name="Take Uttarayan off the list").click()
+    page.locator("dialog").last.get_by_role("button", name="Take it off the list", exact=True).click()
+    expect(page.locator("#toast")).to_contain_text("1 class takes place again")
+    page.locator("dialog.window").first.get_by_role("button", name="Close").click()
+    expect(page.locator("#timetable")).to_contain_text("Kite making")
+    for x in (w, student):
+        assert not x.errors, x.errors
+
+
 def timetable_files_are_looked_at_first(browser: Browser) -> None:
     w = Window(browser, "institution-owner")
     page = w.open("tab-scheduler")
@@ -947,7 +991,7 @@ def door_tablet(browser: Browser) -> None:
 CHECKS = [
     signed_out_shows_and_asks_nothing, every_role_loads_only_its_own_institution, slow_sign_in_still_gives_the_right_page, each_role_sees_what_it_can_use,
     signing_out_leaves_nothing, nothing_is_too_wide_on_a_phone, first_room_is_on_the_first_phone_screen, the_counters_add_up, works_with_the_keyboard,
-    teacher_uses_and_frees_a_room, a_room_in_use_is_asked_for, door_code_opens_the_room_on_a_phone, booking_clash_and_cancel, timetable_by_day_and_week, timetable_files_are_looked_at_first, own_data_is_found_and_brought_in,
+    teacher_uses_and_frees_a_room, a_room_in_use_is_asked_for, door_code_opens_the_room_on_a_phone, booking_clash_and_cancel, timetable_by_day_and_week, a_holiday_makes_a_pause, timetable_files_are_looked_at_first, own_data_is_found_and_brought_in,
     attendance_from_the_list_to_the_report,
     student_reports_a_fault_and_staff_repair_it, buildings_and_rooms_are_changed_and_deleted, visitor_from_request_to_leaving, advanced_tools_answer_in_words, admin_runs_the_institution, voice_is_loaded_when_it_is_used,
     everything_has_a_name_for_a_screen_reader, platform_asks_and_the_admin_sees_it_first, new_institution_gets_one_first_step, door_tablet, nothing_from_the_data_runs_as_a_script,

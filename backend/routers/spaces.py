@@ -26,6 +26,7 @@ from backend.deps import (
     bms_engine,
     cloud_backups,
     copilot_agent,
+    days_off,
     etl_engine,
     governance_engine,
     grid_engine,
@@ -717,6 +718,33 @@ def cancel_booking(event_id: str, request: Request, tenant_id: str = Query(...))
     try:
         _, role = _authorize(request, tenant_id)
         return scheduler_engine.cancel(tenant_id, role, event_id, _session_email(request))
+    except Exception as exc:
+        _handle_err(exc)
+
+
+class DayOffReq(Body):
+    tenant_id: str = "horizon-univ"
+    role: str = ""
+    first_day: str
+    last_day: str = ""
+    name: str
+
+
+@router.post("/api/v1/scheduler/days-off")
+def add_days_off(req: DayOffReq, request: Request) -> Dict[str, Any]:
+    """A holiday or a vacation: the weekly timetable makes a pause."""
+    try:
+        tenant_id, role = _resolve_actor(request, req.tenant_id, req.role)
+        return days_off.add(tenant_id, role, req.first_day, req.last_day, req.name)
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@router.delete("/api/v1/scheduler/days-off/{day_id}")
+def remove_days_off(day_id: str, request: Request, tenant_id: str = Query(...)) -> Dict[str, Any]:
+    try:
+        _, role = _authorize(request, tenant_id)
+        return days_off.remove(tenant_id, role, day_id)
     except Exception as exc:
         _handle_err(exc)
 

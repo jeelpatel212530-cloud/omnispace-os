@@ -220,6 +220,8 @@ async function changed(sentence) {
   return sentence;
 }
 
+/** Why there are no classes on a day: "Uttarayan", or nothing on an ordinary day. */
+const dayOff = (date) => (state.data?.active_org.days_off || []).filter((d) => d.first_day <= date && date <= d.last_day).map((d) => d.name).join(", ");
 const roomById = (id) => state.data?.spaces.find((s) => s.space_id === id);
 const buildingById = (id) => state.data?.buildings.find((b) => b.building_id === id);
 const roomOptions = (rooms = state.data.spaces) => rooms.map((s) => [s.space_id, `${s.code}, ${s.name} (${plural(s.capacity, "seat")})`]);

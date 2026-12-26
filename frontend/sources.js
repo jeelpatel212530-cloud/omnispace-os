@@ -156,7 +156,7 @@
 
   function summary(r, what, done = false) {
     if (what === "ROOMS") return `${plural(r.rooms_to_add, "room")} ${done ? "added" : "to add"}, ${r.rooms_to_change} ${done ? "changed" : "to change"}, ${r.already_there} already there${r.buildings_to_add ? `, ${plural(r.buildings_to_add, "new building")}` : ""}.`;
-    return `${plural(r.classes_to_add, "class", "classes")} ${done ? "added" : "to add"}, ${r.already_there} already there${r.classes_to_change ? ` (${r.classes_to_change} ${done ? "with corrections" : "to correct"})` : ""}, ${r.classes_to_cancel} ${done ? "cancelled" : "to cancel"}.`;
+    return `${plural(r.classes_to_add, "class", "classes")} ${done ? "added" : "to add"}, ${r.already_there} already there${r.classes_to_change ? ` (${r.classes_to_change} ${done ? "with corrections" : "to correct"})` : ""}, ${r.classes_to_cancel} ${done ? "cancelled" : "to cancel"}.${r.on_days_off ? ` ${plural(r.on_days_off, "more is", "more are")} on days without classes.` : ""}`;
   }
   function details(r, what) {
     const list = (left) => r.anomalies_flagged.filter((a) => a.left_out === left).map((a) => `Line ${a.line}: ${a.detail}`);

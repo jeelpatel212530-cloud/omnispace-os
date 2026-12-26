@@ -79,13 +79,14 @@
     const byRoom = groupBy(classes, (c) => c.space_id);
     const rooms = state.data.spaces.filter((s) => (!view.building || s.building_id === view.building) && (!view.room || s.space_id === view.room));
     const shown = rooms.length > 80 ? rooms.filter((s) => byRoom.has(s.space_id)) : rooms;
-    if (!classes.length) return `<p class="muted">Nothing is booked ${view.room || view.building ? "here " : ""}on this day.</p>`;
+    const why = dayOff(date) ? `<p class="notice"><strong>${esc(dayOff(date))}.</strong> The weekly timetable makes a pause on this day.</p>` : "";
+    if (!classes.length) return `${why}<p class="muted">Nothing is booked ${view.room || view.building ? "here " : ""}on this day.</p>`;
     const step = to - from > 14 * 60 ? 120 : 60;
     const hours = [];
     for (let m = from; m < to; m += step) hours.push(m);
     const now = campusParts();
     const nowAt = date === now.date ? minutes(new Date()) : -1;
-    return `<div class="day ${nowAt >= from && nowAt <= to ? "has-now" : ""}" style="--now:${at(nowAt)}%">
+    return `${why}<div class="day ${nowAt >= from && nowAt <= to ? "has-now" : ""}" style="--now:${at(nowAt)}%">
       <div class="day-hours" aria-hidden="true">${hours.map((m) => `<span style="left:${at(m)}%">${String(Math.floor(m / 60)).padStart(2, "0")}:00</span>`).join("")}</div>
       ${shown.map((s) => {
         const own = byRoom.get(s.space_id) || [];
@@ -101,7 +102,7 @@
     return `<div class="week">${[0, 1, 2, 3, 4, 5, 6].map((n) => {
       const date = addDays(from, n);
       const own = classes.filter((c) => campusParts(c.start_time).date === date);
-      return `<section class="${date === today ? "is-today" : ""}"><h4>${esc(dayName(date, true))}</h4>
+      return `<section class="${date === today ? "is-today" : ""}"><h4>${esc(dayName(date, true))}</h4>${dayOff(date) ? `<p class="muted">${esc(dayOff(date))}, no classes</p>` : ""}
         <ol>${own.map((c) => entry(c, `<span>${span(c.start_time, c.end_time)}</span> <strong>${esc(c.title)}</strong>${view.room ? "" : ` <span>${esc(roomById(c.space_id)?.code)}</span>`}`)).join("")
           || '<li class="muted">Nothing booked</li>'}</ol></section>`;
     }).join("")}</div>`;
@@ -156,6 +157,36 @@
   $("ttDate").addEventListener("change", (e) => { if (e.target.value) { view.date = e.target.value; draw(); } });
   $("ttBuilding").addEventListener("change", (e) => { view.building = e.target.value; draw(); });
   $("ttRoom").addEventListener("change", (e) => { view.room = e.target.value; draw(); });
+
+  // ---- holidays and vacations ------------------------------------------------------
+  const drawDaysOff = () => fill("dayOffList", (state.data.active_org.days_off || []).filter((d) => d.last_day >= campusParts().date).map((d) => `<li><div><strong>${esc(d.name)}</strong>
+      <div class="muted">${esc(dayName(d.first_day, true))}${d.last_day === d.first_day ? "" : ` to ${esc(dayName(d.last_day, true))}`}</div></div>
+      <button type="button" class="btn small" data-act="removeDayOff" data-id="${esc(d.day_id)}" data-name="${esc(d.name)}" aria-label="Take ${esc(d.name)} off the list">Take off the list</button></li>`).join("")
+    || '<li class="muted">None yet. Enter the holidays of the term, then no room looks booked on them.</li>');
+  actions.daysOff = () => {
+    openDialog(`<h2>Days without classes</h2><p class="muted">On these days the weekly timetable makes a pause: the rooms are free, and nobody waits for attendance. What is planned for that very day stays: bookings, exams, and classes that have their own date.</p>
+      <ul id="dayOffList" class="rows"></ul>
+      <form id="dayOffForm" class="form-grid three"><label>Name <input name="name" required maxlength="80" placeholder="Uttarayan" /></label>
+        <label>First day <input name="first_day" type="date" required min="${campusParts().date}" value="${view.date >= campusParts().date ? view.date : campusParts().date}" /></label>
+        <label>Last day, if it is longer <input name="last_day" type="date" min="${campusParts().date}" /></label>
+        <div class="inline-actions full"><button type="submit" class="btn primary">Add it</button><button type="button" class="btn" data-close>Close</button></div></form>`, "Days without classes");
+    drawDaysOff();
+    onSubmit("dayOffForm", async (f, form) => {
+      const done = await send("POST", "/api/v1/scheduler/days-off", f);
+      form.reset();
+      await refreshState();
+      drawDaysOff();
+      return `${done.day_off.name} is on the list. ${done.classes ? `${plural(done.classes, "class does", "classes do")} not take place.` : "No weekly class was planned then."}${done.stay ? ` ${plural(done.stay, "class or booking that was", "classes or bookings that were")} planned for that very day ${done.stay === 1 ? "stays" : "stay"}.` : ""}`;
+    });
+  };
+  actions.removeDayOff = async ({ id, name }) => {
+    if (!await ask(`Take ${name} off the list?`, "The weekly classes of these days take place again.", "Take it off the list")) return undefined;
+    const done = await api(`/api/v1/scheduler/days-off/${encodeURIComponent(id)}?tenant_id=${here()}`, { method: "DELETE" });
+    await refreshState();
+    drawDaysOff();
+    const shared = done.overlaps.map((o) => `${o.room_code} (${o.classes.join(" and ")})`);
+    return `${name} is off the list. ${plural(done.classes, "class takes", "classes take")} place again.${shared.length ? ` Two at the same time in: ${shared.slice(0, 5).join(", ")}. Please move one of them.` : ""}`;
+  };
 
   actions.roomTimetable = ({ id }) => {
     Object.assign(view, { room: id, building: "", span: "week", date: campusParts().date, name: "timetable" });
@@ -339,7 +370,7 @@
     const r = await send("POST", "/api/v1/etl/sanitize-csv", { csv_text: f.csv_text, first_day: f.first_day, last_day: f.last_day, apply });
     const flagged = (left) => r.anomalies_flagged.filter((a) => a.left_out === left).map((a) => `Line ${a.line}: ${a.detail}`);
     showBox("etlOutput", { html: `<p><strong>${apply ? "Imported." : "This is what would happen:"}</strong> ${plural(r.rows_processed, "line")} read,
-      ${plural(r.classes_to_add, "class", "classes")} ${apply ? "added" : "to add"}, ${r.already_there} already there, ${r.classes_to_cancel} ${apply ? "cancelled" : "to cancel"} because they are no longer in the file.</p>
+      ${plural(r.classes_to_add, "class", "classes")} ${apply ? "added" : "to add"}, ${r.already_there} already there, ${r.classes_to_cancel} ${apply ? "cancelled" : "to cancel"} because they are no longer in the file.${r.on_days_off ? ` ${plural(r.on_days_off, "more is", "more are")} on days without classes.` : ""}</p>
       ${r.dropped_pii_columns.length ? `<p class="muted">Columns with personal details were left out: ${esc(r.dropped_pii_columns.join(", "))}.</p>` : ""}
       ${r.notes.map((n) => `<p class="muted">${esc(n)}</p>`).join("")}${leftOut(r.to_cancel.map((c) => `${c.course} in ${c.room_code}, ${c.times === 1 ? "once" : `${c.times} times`}`), apply ? "Cancelled" : "To be cancelled")}${leftOut(flagged(true), "Lines left out")}${leftOut(flagged(false), "Worth a look")}${overlaps(r.overlaps)}
       ${apply ? "" : '<p class="muted">Nothing has been imported yet.</p>'}` });

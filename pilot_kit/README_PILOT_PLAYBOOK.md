@@ -29,7 +29,7 @@ wrong lines with their line number, classes that overlap, and how many classes w
 Send the same with `"apply": true` to add the classes. Wrong lines are left out; the others are added.
 
 Sending the file again adds nothing twice. If you correct a line and send it again, the wrong classes of that course are cancelled,
-so list all weekly classes of a course in one file, or name the sections in the column `group`. Holidays are not left out: cancel those classes, or import a calendar (`.ics`) instead.
+so list all weekly classes of a course in one file, or name the sections in the column `group`. Enter holidays and vacations once under *Timetable and booking > Days without classes*: the weekly timetable makes a pause on them.
 
 ---
 

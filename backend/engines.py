@@ -50,6 +50,7 @@ from backend.core import (
     utc_now,
     validate_zero_pii,
 )
+from backend.days_off import names_on
 from backend.source_reader import plain_code, read_the_times
 
 STATUTORY_EMERGENCY_DISCLAIMER = (
@@ -551,7 +552,11 @@ class SanitizedETLWorker:
                 if day == on or isinstance(on, tuple) and day.weekday() in on:
                     start, end = (datetime.combine(day, t, tzinfo=campus_timezone(org)).astimezone(timezone.utc) for t in (begins, ends))
                     if end > utc_now():
-                        classes[(course, room["space_id"], start, end)] = self._imported_class(tenant_id, course, room, start, end, people, created_by, source)
+                        made = classes[(course, room["space_id"], start, end)] = self._imported_class(tenant_id, course, room, start, end, people, created_by, source)
+                        if day == on:
+                            made["dated"] = True  # planned for this very day, so it also takes place on a holiday
+                        elif names_on(org, day):
+                            made.update(status="CANCELLED", day_off=True)
                         of_line[(course, room["space_id"], start, end)] = same
         old = self._classes_of_courses(tenant_id, {c for c, *_ in first_line}, term, org, source if whole else None, classes)
         new = {ev["event_id"]: ev for key, ev in classes.items() if key not in old}
@@ -564,11 +569,14 @@ class SanitizedETLWorker:
             ev["cohort_id"] = ", ".join(groups[of_line[key]]) or ev["cohort_id"]
         for key, ev in old.items():
             told, said = classes.get(key), _said_by(ev)
-            if ev["status"] != "ACTIVE" or key[3] <= utc_now() or not (told or source in said):
+            if not (ev["status"] == "ACTIVE" or ev.get("day_off")) or key[3] <= utc_now() or not (told or source in said):
                 continue
             now = self._who_sits_there(said, source, _groups_of(told["cohort_id"]) if told else None, mentioned, whole)
             if not now:
-                gone.append(ev)
+                if ev["status"] == "ACTIVE":
+                    gone.append(ev)
+                elif apply:
+                    ev.pop("day_off")  # it does not come back when the holiday is taken off the list
                 continue
             change: Dict[str, Any] = {"cohort_id": ", ".join(dict.fromkeys(g for named in now.values() for g in named)) or ev.get("cohort_id")}
             if told and told["attendee_count"] is not None and ev.get("sync_source") == source:  # without a number the known one stays
@@ -590,13 +598,15 @@ class SanitizedETLWorker:
             for ev in gone:
                 ev["status"] = "CANCELLED"
             self.store.emit_event(tenant_id, "TIMETABLE_CSV_IMPORTED", {"added": len(new), "cancelled": len(gone)})
+        takes_place = {event_id: ev for event_id, ev in new.items() if ev["status"] == "ACTIVE"}
         return {
             "rows_processed": len(lines),
             "inline_pii_redactions": redactions,
             "anomalies_flagged": flagged,
             "sanitized_preview": lines[:10],
             "applied": apply,
-            "classes_to_add": len(new),
+            "classes_to_add": len(takes_place),
+            "on_days_off": len(new) - len(takes_place),
             "already_there": len(classes) - len(new),
             "classes_to_change": len(corrected),
             "classes_to_cancel": len(gone),
@@ -605,8 +615,8 @@ class SanitizedETLWorker:
                 for (course, room), times in Counter((ev["course_or_dept_code"], ev["space_id"]) for ev in gone).most_common(50)
             ],
             "classes_from_here": len(theirs),
-            "overlaps": self.store.overlapping_classes(tenant_id, new),
-            "over_bookings": self.store.overlapping_classes(tenant_id, new, apart_from=source) if whole else [],
+            "overlaps": self.store.overlapping_classes(tenant_id, takes_place),
+            "over_bookings": self.store.overlapping_classes(tenant_id, takes_place, apart_from=source) if whole else [],
         }
 
     @staticmethod
@@ -705,7 +715,7 @@ class SanitizedETLWorker:
             if ev["tenant_id"] != tenant_id or not term or not (ev["course_or_dept_code"] in courses or source and source in (ev.get("sync_source"), *ev.get("groups_by", ()))):
                 continue
             start, end = parse_iso(ev["start_time"]), parse_iso(ev["end_time"])
-            kept = ev["status"] != "CANCELLED" or ev.get("cancelled_in_app")
+            kept = ev["status"] != "CANCELLED" or ev.get("cancelled_in_app") or ev.get("day_off")
             day = start.astimezone(campus_timezone(org)).date()
             # A list with dates can become shorter at either end. Only about today it says nothing when it begins tomorrow.
             if kept and (term[0] <= day <= term[-1] or source and ev.get("sync_source") == source and day > today):

@@ -39,6 +39,7 @@ const MAY = {
   cancelAny: "MAIC",
   importCalendar: "TMAIC",
   importCsv: "MAIC",
+  daysOff: "MAIC", // holidays and vacations
   connectData: "A",
 
   // buildings

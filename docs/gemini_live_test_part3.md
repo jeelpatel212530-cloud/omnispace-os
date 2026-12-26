@@ -153,11 +153,26 @@ In `CSE 4B` the same, but `Maths A103` instead of `Maths A101`. And a second fil
 | D-07 | The same students again with small letters in the roll numbers | The percentages stay |
 | D-08 | *Staff*: correct a day | The time stays. A time that has not come yet is refused |
 
+## 5c. Days without classes
+
+New, decided by Jeel on 26 December. Restart the server and load the page again first. The classes that the test institution begins with have their own date, so
+use the weekly ones from `timetable.csv` (Robotics, Ethics).
+
+| No. | What to do | What must be seen |
+|---|---|---|
+| H-01 | Vikram Shah: *Timetable*, choose the next Tuesday with Ethics, *Days without classes*, name "Uttarayan", *Add it* | "Uttarayan is on the list. 1 class does not take place", and how many with their own date stay |
+| H-02 | *Close*. Look at this day, then at the week | A notice "Uttarayan. The weekly timetable makes a pause on this day." Ethics is gone on this day and still there a week later |
+| H-03 | Import `timetable.csv` again | Nothing is added on that day, nothing cancelled |
+| H-04 | Kabir Das (student): the same day; then ask the assistant "When is the next holiday?" | The same notice, no button *Days without classes*; the assistant names Uttarayan |
+| H-05 | Vikram: *Days without classes*, *Take off the list* | Asks first; afterwards Ethics is back |
+| H-06 | A vacation of a week, for example "Holi break" with a last day | All weekly classes of that week make a pause |
+
 ## 6. The documents
 
 1. **Report** `OmniSpace_Final_Test_Report_...pdf`: one more part for this test, with the numbers, the pictures and an honest list of what is not proven.
 2. **User guide** (`.md` and `.pdf`): *From your own system* and *Attendance* for the admin; attendance and "a colleague would like your room" for the
-   teacher; own attendance for the student; staff of today for the manager; backups in the own cloud for the admin.
+   teacher; own attendance for the student; staff of today for the manager; backups in the own cloud for the admin; *Days without classes* for the admin and the manager; one Excel file with a sheet
+   for each section.
 3. **Institution pack.** "No student names" is no longer true once an institution switches attendance on. Everything that must be said is in `docs/attendance.md`
    and `docs/connect_your_data.md`. In short:
 

@@ -52,6 +52,10 @@ A list that names no section says all there is about its courses.
 **Rooms.** "A-101", "a 101" and "Room A101" are the room A101, if there is only one that it can be. The preview says it. Between two
 numbers the mark counts: 1-11 is not 11-1.
 
+**Holidays.** The admin or the facility manager enters them under *Timetable > Days without classes* (`backend/days_off.py`). Weekly classes make
+a pause on them: rooms are free, attendance is not expected, a timetable that is read later knows the day, and everything comes back when the
+day is taken off the list. What was planned for that very day stays: a booking, an exam, a line with a date, a single event of a calendar.
+
 **Floors.** "Ground", "G", "GF" and 0 are the ground floor; "1", "1st", "First floor" and "I" are floor 1 above it. What is not clear
 (a basement, two floors at once) is named, and the room stays where it is or goes to floor 1.
 

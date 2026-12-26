@@ -62,7 +62,7 @@ Found by testing on 25 December 2026. Tick an item only when a test proves it.
 
 **Timetables of a real department (Claude, 26 December)**
 - [x] A list for each section, all sheets at once, afternoon times, ground floor, rooms written in another way
-- [ ] Days without classes (holidays, festivals, vacation): today a weekly timetable goes on through them, so rooms look booked and attendance looks forgotten. Jeel decides whether it comes before the pilot
+- [x] Days without classes (holidays, festivals, vacation): the weekly timetable makes a pause
 
 **Outside the code**
 - [ ] First real Docker build and deploy on Render, with the site still closed to the public

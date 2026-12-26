@@ -43,6 +43,7 @@ from backend.core import (
     utc_now,
     validate_zero_pii,
 )
+from backend.days_off import settle
 from backend.engines import RBACEnforcer, SanitizedETLWorker, priority_from_name
 from backend.ics_calendar import read_calendar
 
@@ -655,9 +656,10 @@ class CalendarICSConnector:
             entry["times"] += 1
 
         def cancel(ev: Dict[str, Any]) -> None:
-            if ev["status"] != "ACTIVE" or parse_iso(ev["end_time"]) <= now:
+            if not (ev["status"] == "ACTIVE" or ev.get("day_off")) or parse_iso(ev["end_time"]) <= now:
                 return
             if is_theirs(ev):
+                ev.pop("day_off", None)
                 ev["status"] = "CANCELLED"
                 counts["cancelled"] += 1
             else:
@@ -691,7 +693,7 @@ class CalendarICSConnector:
                 parse_iso(row[k]).replace(microsecond=0) for k in ("start_time", "end_time")
             ] == [item.start, item.end]
             if same_slot and name in (class_title(row), row["course_or_dept_code"]) and (
-                row["status"] in ("ACTIVE", "RELEASED_EARLY", "RELEASED_GHOST") or row.get("cancelled_in_app")
+                row["status"] in ("ACTIVE", "RELEASED_EARLY", "RELEASED_GHOST") or row.get("cancelled_in_app") or row.get("day_off")
             ):
                 row.update(origin)
                 if origin and row["space_id"] == room["space_id"]:  # our own export also names the room a class was moved to
@@ -722,7 +724,8 @@ class CalendarICSConnector:
                 }
                 counts["imported"] += 1
             stays_where_it_is(row)
-            row.pop("groups_by", None)  # from now on this calendar says what it is
+            for mark in ("groups_by", "day_off"):  # from now on this calendar says what it is
+                row.pop(mark, None)
             row.update({
                 "space_id": room["space_id"],
                 "title": name,
@@ -731,6 +734,7 @@ class CalendarICSConnector:
                 "end_time": item.end.isoformat(),
                 "priority_weight": priority_from_name(name, default_priority),
                 "status": "ACTIVE",
+                "dated": not item.occurrence,  # one event, not a series: it also takes place on a holiday
                 "sync_source": source_label,
                 **origin,
             })
@@ -744,6 +748,7 @@ class CalendarICSConnector:
             if key[0] in calendar.complete and key not in listed:
                 cancel(ev)
 
+        settle(self.store, tenant_id)
         self.store.emit_event(tenant_id, "CALENDAR_ICS_SYNC", {
             "source": source_label,
             "imported": counts["imported"],

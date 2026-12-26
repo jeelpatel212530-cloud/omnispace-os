@@ -31,6 +31,7 @@ from backend.auth import (
 )
 from backend.cloud_backup import CloudBackups
 from backend.config import OmniSpaceSettings, load_settings
+from backend.days_off import DaysOff
 from backend.connectors import CalendarICSConnector, QRPlaqueRenderer, WiFiSNMPCollector
 from backend.core import (
     ConflictError,
@@ -137,6 +138,7 @@ hierarchy_engine = HierarchyCascadeEngine(store, rbac)
 grid_engine = GridBuilderNormalizer(store, rbac)
 etl_engine = SanitizedETLWorker(store)
 scheduler_engine = PriorityPreemptionScheduler(store, rbac)
+days_off = DaysOff(store)
 telemetry_engine = TelemetryAndGhostRoomEngine(store, rbac)
 asset_wo_engine = AssetAndWorkOrderEngine(store, rbac)
 hoarding_engine = SpaceHoardingBroker(store)
@@ -442,7 +444,7 @@ NEWS_FOR_EVERYONE = frozenset({
     "QR_CHECK_IN", "QR_CLAIM_ADHOC", "EARLY_RELEASE", "SCHEDULE_BOOKED", "SCHEDULE_CANCELLED", "SCHEDULE_MOVED", "CALENDAR_ICS_SYNC",
     "TIMETABLE_CSV_IMPORTED", "HIERARCHY_CASCADE", "BUILDING_CHANGED", "BUILDING_DELETED", "BUILDING_MODE_CHANGED", "ROOM_CHANGED", "ROOM_DELETED",
     "ARCHITECTURAL_UNIT_ADDED", "CAMPUS_AREA_ADDED", "SPATIAL_LAYOUT_PUBLISHED", "WORK_ORDER_CREATED", "WORK_ORDER_ACKNOWLEDGED", "WORK_ORDER_RESOLVED",
-    "ROOM_TURNOVER_COMPLETE", "ROOM_WANTED", "SYSTEM_BOOT",
+    "DAYS_OFF_CHANGED", "ROOM_TURNOVER_COMPLETE", "ROOM_WANTED", "SYSTEM_BOOT",
 })
 
 

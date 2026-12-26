@@ -88,6 +88,10 @@ Four AI testers used the test institution (owner, staff and students, an attacke
     - **Docker:** all steps of the Dockerfile work without Docker (Python 3.12, its package list, its files, a user without rights, production settings).
     - **CI** on GitHub would have failed at the first push (a missing permission of its test database).
 
+26. **Days without classes** (Jeel, 26 December): holidays and vacations, entered once by the admin or the facility manager under *Timetable*. Weekly
+    classes make a pause and come back when the day is taken off the list; bookings, exams and classes with their own date stay. The assistant knows them
+    ("is 14 January a holiday?"). Code: `backend/days_off.py`. Tests: `test_days_off`, and `a_holiday_makes_a_pause` in the browser.
+
 Gemini's fixes from live test part 1 (25 December, 51 of 64 checks passed, 13 had no screen yet) are merged. Its unfinished rooms draft is kept on the branch `gemini-rooms-draft`.
 
 Compared with `main`, no feature is lost. Two old addresses were replaced on purpose: emergency grants and "service provider" access are now ask, allow or refuse, take back.
