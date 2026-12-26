@@ -225,6 +225,7 @@ class TestMachines(AttendanceCase):
                          {"person": "21CS003", "at": self.at(-5).isoformat(), "room": "A102"}, {"person": "777", "at": self.at(-5).isoformat()})
         self.assertEqual((done["used"], len(done["not_used"])), (2, 2))
         self.assertEqual(self.marks(event), {"1": "P", "2": "L", "3": None, "4": None})
+        self.assertEqual((self.room("A101")["live_state"], self.store.space_live_state["A101"]["anon_device_count"]), ("OCCUPIED", 2))
         self.take(event, _1="P", _2="P", _3="A", _4="A")  # the teacher has the last word
         self.came({"person": "21CS004", "at": self.at(-1).isoformat()})
         self.assertEqual(self.marks(event), {"1": "P", "2": "P", "3": "A", "4": "A"})

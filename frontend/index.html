@@ -7,7 +7,7 @@
   <link rel="manifest" href="/manifest.json" />
   <meta name="theme-color" content="#111a2e" />
   <link rel="icon" href="/static/badges/shadow-wolf.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="/static/styles.css?v=985aeb5443e5" />
+  <link rel="stylesheet" href="/static/styles.css?v=4e4d000065c0" />
 </head>
 <body class="signed-out">
   <a class="skip-link" href="#main">Go to the content</a>
@@ -39,6 +39,7 @@
         <button type="button" class="tab" data-tab="tab-scheduler">Timetable and booking</button>
         <button type="button" class="tab" data-tab="tab-wayfinding">Find your way</button>
         <button type="button" class="tab" data-tab="tab-assets">Repairs</button>
+        <button type="button" class="tab" data-tab="tab-attendance">Attendance</button>
         <button type="button" class="tab" data-tab="tab-ai">Assistant and energy</button>
       </div>
       <div class="nav-group"><h2>Campus</h2>
@@ -256,6 +257,92 @@
       </section>
       <section id="equipmentCard" class="card"><div class="card-head"><h3>Equipment</h3><button type="button" class="btn small" data-act="addUse" data-may="addUse">Add 25 hours of use</button></div>
         <ul id="alertList" class="rows"></ul><ul id="assetList" class="rows"></ul></section>
+    </section>
+
+    <!-- ATTENDANCE -->
+    <section id="tab-attendance" class="panel" aria-labelledby="h-attendance">
+      <div class="section-head"><h2 id="h-attendance" tabindex="-1">Attendance</h2></div>
+      <div id="attendanceViews" class="pills big" role="group" aria-label="What do you want to do">
+        <button type="button" class="pill" data-act="attendanceView" data-view="today" data-may="takeAttendance staffHere myAttendance" aria-pressed="true">Today</button>
+        <button type="button" class="pill" data-act="attendanceView" data-view="staff" data-may="staffList" aria-pressed="false">Staff</button>
+        <button type="button" class="pill" data-act="attendanceView" data-view="reports" data-may="takeAttendance" aria-pressed="false">Reports</button>
+        <button type="button" class="pill" data-act="attendanceView" data-view="groups" data-may="manageAttendance" aria-pressed="false">Groups of students</button>
+        <button type="button" class="pill" data-act="attendanceView" data-view="settings" data-may="manageAttendance" aria-pressed="false">Settings</button>
+      </div>
+
+      <div data-attendance="today">
+        <section id="hereCard" class="card" data-may="staffHere"><div class="card-head"><h3>Are you here?</h3><span id="hereState" class="badge"></span></div>
+          <p id="hereText"></p><div id="hereButtons" class="inline-actions"></div>
+          <details><summary>My last days</summary><ul id="myDays" class="rows plain"></ul></details></section>
+        <section class="card" data-may="myAttendance"><h3>My attendance</h3><div id="myAttendance"></div></section>
+        <section id="classesCard" class="card" data-may="takeAttendance">
+          <div class="card-head"><h3>Classes</h3><span class="date-steps">
+            <button type="button" class="btn" data-act="attendanceDay" data-by="-1" aria-label="The day before">‹</button>
+            <label><span class="sr-only">Date</span><input id="attendanceDate" type="date" /></label>
+            <button type="button" class="btn" data-act="attendanceDay" data-by="1" aria-label="The day after">›</button>
+            <button type="button" class="btn" data-act="attendanceDay" data-by="0">Today</button></span></div>
+          <div id="attendanceClasses"></div></section>
+        <section id="classCard" class="card hidden" aria-labelledby="classTitle">
+          <div class="card-head"><h3 id="classTitle" tabindex="-1"></h3><button type="button" class="btn small" data-act="closeClass">Back to all classes</button></div>
+          <p id="classInfo" class="muted"></p><div id="classGroups" class="inline-actions"></div>
+          <ul id="classList" class="marks"></ul>
+          <form id="classForm" class="save-bar hidden"><span id="classCounts" aria-live="polite"></span>
+            <label id="classRest">Everybody else is <select name="rest"><option value="P">present</option><option value="A">absent</option></select></label>
+            <button type="submit" class="btn primary">Save</button></form></section>
+      </div>
+
+      <div data-attendance="staff" class="hidden">
+        <section class="card"><div class="card-head"><h3 id="staffTitle"></h3><span class="date-steps">
+            <button type="button" class="btn" data-act="staffDay" data-by="-1" aria-label="The day before">‹</button>
+            <label><span class="sr-only">Date</span><input id="staffDate" type="date" /></label>
+            <button type="button" class="btn" data-act="staffDay" data-by="1" aria-label="The day after">›</button></span></div>
+          <ul id="staffList" class="rows"></ul>
+          <form id="staffMonth" class="filters" data-may="manageAttendance"><label>Month <input name="month" type="month" required /></label><button type="submit" class="btn">Save the month as a spreadsheet</button></form></section>
+      </div>
+
+      <div data-attendance="reports" class="hidden">
+        <section class="card"><form class="filters"><label>Group <select id="reportGroup"></select></label></form>
+          <div id="reportTable"></div>
+          <form id="registerForm" class="filters hidden"><button type="button" class="btn" data-act="reportCsv">Save the percentages</button>
+            <label>From <input name="first" type="date" required /></label><label>To <input name="last" type="date" required /></label><button type="submit" class="btn">Save the register</button></form></section>
+      </div>
+
+      <div data-attendance="groups" class="hidden">
+        <section class="card"><div class="card-head"><h3>Groups of students</h3><button type="button" class="btn small" data-act="editGroup">Add a group</button></div>
+          <p class="muted">A group is a section or batch that sits in classes together. OmniSpace knows from the course which group is in which class.</p>
+          <ul id="groupList" class="rows"></ul></section>
+        <section class="card"><h3>Bring in a list of students</h3>
+          <p class="muted">Excel or CSV, with a column for the roll number and one for the name. One file can hold all sections, if it has a column for the section. Phone numbers, parents and everything else in it are not read.</p>
+          <form id="studentsForm" class="form-grid"><label>The file <input name="file" type="file" accept=".xlsx,.xlsm,.csv,.txt" required /></label>
+            <label>Group, if the file does not say it <input name="group" maxlength="80" list="groupNames" placeholder="CSE 4A" /></label><datalist id="groupNames"></datalist>
+            <div id="studentColumns" class="form-grid full"></div>
+            <div class="full"><button type="submit" class="btn primary">Look at it first</button></div></form>
+          <div id="studentsOutput" class="result hidden"></div>
+          <button type="button" id="btnSaveStudents" class="btn primary hidden" data-act="saveStudents">Save these students</button></section>
+      </div>
+
+      <div data-attendance="settings" class="hidden">
+        <section class="card"><h3>Switch attendance on or off</h3>
+          <p>Attendance stores more than the rest of OmniSpace: names and roll numbers of students, and when your staff come and go. That is why it is off until you decide otherwise. Names are encrypted with your institution's own key. The people who run OmniSpace can never open this part, also not when you give them access to the rest.</p>
+          <p class="muted">Please tell your students and staff what is recorded and why, before you begin.</p>
+          <form id="attendanceSettings" class="form-grid">
+            <label class="check full"><input type="checkbox" name="students" /> Attendance of students, taken by their teachers</label>
+            <label class="check full"><input type="checkbox" name="staff" /> Attendance of teachers and staff</label>
+            <label>Somebody is late after <select name="late_after"><option value="0">0 minutes</option><option value="5">5 minutes</option><option value="10">10 minutes</option><option value="15">15 minutes</option><option value="20">20 minutes</option><option value="30">30 minutes</option></select></label>
+            <label>Students need at least, percent <input name="enough" type="number" min="0" max="100" required /></label>
+            <label>Kept for <select name="keep_days"><option value="365">1 year</option><option value="1095">3 years</option><option value="1825">5 years</option><option value="3650">10 years</option></select></label>
+            <label class="check full"><input type="checkbox" name="by_itself" /> When nobody took attendance, the list of the machine counts after the class</label>
+            <div class="full"><button type="submit" class="btn primary">Save</button></div></form></section>
+        <section class="card"><h3>Smart attendance machines</h3>
+          <p>A card, finger or face reader can tell OmniSpace who came. It sends only a number and a time, never a picture or a fingerprint. The teacher sees it on the list and has the last word.</p>
+          <ol class="steps"><li>Make a key under <button type="button" class="link" data-act="openSensors">Room sensors</button>.</li>
+            <li>Students: the machine must send the roll number that is in your list. Staff: enter the number of each person under Staff.</li>
+            <li data-may="connectData">Most machines (eSSL, ZKTeco and others) come with a program that keeps their list in a database on a computer of yours. <button type="button" class="link" data-act="campusProgram">Save our small program</button> on that computer and run <code>python omnispace_campus.py --setup</code>. Choose attendance, and enter the institution <code id="machineInstitution"></code> and the key. Then start it with <code>--every 5m</code>.</li></ol>
+          <details><summary>For a machine that can send by itself</summary><p>It sends this to <code id="machineAddress"></code>, with the key in the header <code>X-Connector-Key</code>. Room and direction (IN or OUT) can be left out.</p>
+            <pre class="code-area" id="machineExample"></pre></details></section>
+        <section class="card"><h3>Delete everything</h3><p class="muted">All groups, all students and all attendance of students and staff, also older ones. This cannot be undone.</p>
+          <button type="button" class="btn danger" data-act="deleteAttendance">Delete all attendance data</button></section>
+      </div>
     </section>
 
     <!-- ASSISTANT AND ENERGY -->
@@ -586,7 +673,7 @@
     <!-- ADVANCED: ROOM SENSORS -->
     <section id="tab-telemetry" class="panel" aria-labelledby="h-sensors">
       <div class="section-head"><h2 id="h-sensors" tabindex="-1">Room sensors</h2></div>
-      <p class="muted">Sensors only send how many devices or people are in a room, never who they are.</p>
+      <p class="muted">Room sensors only send how many devices or people are in a room, never who they are. Machines that know people are set up under Attendance.</p>
       <div class="grid-2">
         <section class="card"><h3>Counting by Wi-Fi</h3>
           <label class="check" data-may="settings"><input type="checkbox" id="wifiToggle" /> Use the counts of our Wi-Fi access points</label>
@@ -666,24 +753,25 @@
     </div>
   </div>
 
-  <script src="/static/roles.js?v=985aeb5443e5"></script>
-  <script src="/static/ui.js?v=985aeb5443e5"></script>
-  <script src="/static/app.js?v=985aeb5443e5"></script>
-  <script src="/static/rooms.js?v=985aeb5443e5"></script>
-  <script src="/static/bookings.js?v=985aeb5443e5"></script>
-  <script src="/static/sources.js?v=985aeb5443e5"></script>
-  <script src="/static/buildings.js?v=985aeb5443e5"></script>
-  <script src="/static/repairs.js?v=985aeb5443e5"></script>
-  <script src="/static/visitors.js?v=985aeb5443e5"></script>
-  <script src="/static/assistant.js?v=985aeb5443e5"></script>
-  <script src="/static/institution.js?v=985aeb5443e5"></script>
-  <script src="/static/people.js?v=985aeb5443e5"></script>
-  <script src="/static/platform.js?v=985aeb5443e5"></script>
-  <script src="/static/platform_access.js?v=985aeb5443e5"></script>
-  <script src="/static/advanced.js?v=985aeb5443e5"></script>
-  <script src="/static/workspace_spatial.js?v=985aeb5443e5"></script>
-  <script src="/static/vertical_and_upgrades.js?v=985aeb5443e5"></script>
+  <script src="/static/roles.js?v=4e4d000065c0"></script>
+  <script src="/static/ui.js?v=4e4d000065c0"></script>
+  <script src="/static/app.js?v=4e4d000065c0"></script>
+  <script src="/static/rooms.js?v=4e4d000065c0"></script>
+  <script src="/static/bookings.js?v=4e4d000065c0"></script>
+  <script src="/static/sources.js?v=4e4d000065c0"></script>
+  <script src="/static/buildings.js?v=4e4d000065c0"></script>
+  <script src="/static/attendance.js?v=4e4d000065c0"></script>
+  <script src="/static/repairs.js?v=4e4d000065c0"></script>
+  <script src="/static/visitors.js?v=4e4d000065c0"></script>
+  <script src="/static/assistant.js?v=4e4d000065c0"></script>
+  <script src="/static/institution.js?v=4e4d000065c0"></script>
+  <script src="/static/people.js?v=4e4d000065c0"></script>
+  <script src="/static/platform.js?v=4e4d000065c0"></script>
+  <script src="/static/platform_access.js?v=4e4d000065c0"></script>
+  <script src="/static/advanced.js?v=4e4d000065c0"></script>
+  <script src="/static/workspace_spatial.js?v=4e4d000065c0"></script>
+  <script src="/static/vertical_and_upgrades.js?v=4e4d000065c0"></script>
   <!-- Loaded by app.js the first time somebody uses the voice assistant. -->
-  <script type="text/plain" id="voiceScript" data-src="/static/voice_assistant.js?v=985aeb5443e5"></script>
+  <script type="text/plain" id="voiceScript" data-src="/static/voice_assistant.js?v=4e4d000065c0"></script>
 </body>
 </html>

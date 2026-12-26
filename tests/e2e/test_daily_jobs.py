@@ -117,7 +117,7 @@ def each_role_sees_what_it_can_use(browser: Browser) -> None:
         "student": everybody,
         "teacher": everybody | {"tab-vertical-ops"},
         "manager": everybody | {"tab-vertical-ops", "tab-telemetry", "tab-devops"},
-        "institution-owner": everybody | {"tab-vertical-ops", "tab-telemetry", "tab-devops", "tab-governance"},
+        "institution-owner": everybody | {"tab-vertical-ops", "tab-telemetry", "tab-devops", "tab-governance", "tab-attendance"},
         "platform-owner": {"tab-governance", "tab-devops"},
     }
     for who, sections in want.items():
@@ -443,6 +443,88 @@ def own_data_is_found_and_brought_in(browser: Browser) -> None:
     assert not w.errors, w.errors
 
 
+def _students(count: int) -> str:
+    names = ["Kabir Das", "Nisha Paul", "Dev Nair", "Zoya Khan", "Ravi Menon", "Meenal Joshi", "Arjun Pillai", "Sara Thomas"]
+    lines = [f"{n + 1},22CS{n + 1:03d},{names[n % 8]}{'' if n < 8 else f' {n}'},{'student@test.invalid' if n == 0 else ''},98765432{n:02d},{'CSE 4A' if n < count else 'CSE 4B'}" for n in range(count + 3)]
+    return "\n".join(["Sr,Enrollment No,Name of the Student,Email ID,Mobile,Section", *lines])
+
+
+def attendance_from_the_list_to_the_report(browser: Browser) -> None:
+    # Off: nobody but the admin even sees the section.
+    owner, teacher = Window(browser, "institution-owner"), Window(browser, "teacher", PHONE)
+    assert "tab-attendance" in owner.sections() and "tab-attendance" not in teacher.sections()
+    page = owner.open("tab-attendance")
+    expect(page.locator("#attendanceSettings")).to_be_visible()
+    page.check('#attendanceSettings [name="students"]')
+    page.check('#attendanceSettings [name="staff"]')
+    page.locator("#attendanceSettings").get_by_role("button", name="Save").click()
+    # The list of the whole department in one file.
+    page.click('[data-view="groups"]')
+    page.set_input_files('#studentsForm [name="file"]', {"name": "students.csv", "mimeType": "text/csv", "buffer": _students(12).encode()})
+    page.click("#studentsForm button[type=submit]")
+    out = page.locator("#studentsOutput")
+    expect(out).to_contain_text("15 students in 2 groups")
+    assert "98765432" not in page.content()
+    page.click("#btnSaveStudents")
+    expect(page.locator("#groupList")).to_contain_text("CSE 4A")
+    # A class that is on now, and the group gets its course.
+    room = page.evaluate("() => state.data.spaces.find((s) => s.live_state === 'AVAILABLE').space_id")
+    title = page.evaluate("""async (space) => { const now = campusParts().time; const later = campusParts(new Date(Date.now() + 40 * 6e4));
+        await send("POST", "/api/v1/scheduler/book", { space_id: space, course_code: "Compilers", title: "Compilers", min_capacity: 12, start_time: null, end_time: null, preferred_space_id: space, priority_weight: 50 }); return "Compilers"; }""", room)
+    page.locator("#groupList li", has_text="CSE 4A").get_by_role("button", name="Courses").click()
+    page.locator(".course-line input").first.fill(title)
+    page.locator(".course-line select").first.select_option(label="Meera Iyer")
+    page.locator("dialog").get_by_role("button", name="Save").click()
+    expect(page.locator("#groupList li", has_text="CSE 4A")).to_contain_text("Compilers (Meera Iyer)")
+    # The teacher on a phone: here, then the class.
+    teacher.page.reload()
+    phone = teacher.open("tab-attendance")
+    phone.get_by_role("button", name="I am here").click()
+    expect(phone.locator("#hereState")).to_have_text("Here")
+    phone.get_by_role("button", name="Take attendance").click()
+    expect(phone.locator("#classList li")).to_have_count(12)
+    phone.locator("#classList li", has_text="22CS002").get_by_role("button", name="Absent").click()
+    phone.locator("#classList li", has_text="22CS003").get_by_role("button", name="Late").click()
+    expect(phone.locator("#classCounts")).to_have_text("10 present, 1 late, 1 absent")
+    assert phone.evaluate("() => document.documentElement.scrollWidth <= innerWidth"), "too wide"
+    phone.locator("#classForm button[type=submit]").click()
+    expect(phone.locator("#attendanceClasses")).to_contain_text("11 of 12 present")
+    # Then a correction in words. Nothing is saved before "yes".
+    phone = teacher.open("tab-ai")
+    phone.fill("#chatPrompt", "roll number 5 is absent too")
+    phone.press("#chatPrompt", "Enter")
+    expect(phone.locator("#chatHistory")).to_contain_text("Save it?")
+    expect(phone.locator("#chatHistory")).to_contain_text("Ravi Menon")
+    phone.fill("#chatPrompt", "yes")
+    phone.press("#chatPrompt", "Enter")
+    expect(phone.locator("#chatHistory")).to_contain_text("Saved: Compilers, CSE 4A, 9 present, 1 late, 2 absent.")
+    # The student sees only their own.
+    student = Window(browser, "student", PHONE)
+    seen = student.open("tab-attendance")
+    expect(seen.locator("#myAttendance")).to_contain_text("100%")
+    assert "Nisha" not in seen.content()
+    # The admin: who is here, and the report.
+    page.click('[data-view="staff"]')
+    expect(page.locator("#staffList li", has_text="Meera Iyer")).to_contain_text("Here")
+    page.click('[data-view="reports"]')
+    expect(page.locator("#reportTable")).to_contain_text("2 students below 75%")
+    with page.expect_download() as saved:
+        page.get_by_role("button", name="Save the percentages").click()
+    assert "22CS002" in Path(saved.value.path()).read_text()
+    manager = Window(browser, "manager")
+    office = manager.open("tab-attendance")
+    office.click('[data-view="staff"]')
+    expect(office.locator("#staffList")).to_contain_text("Meera Iyer")
+    assert not office.locator('[data-view="reports"]').is_visible()
+    # And off again: everything is gone.
+    page.click('#attendanceViews [data-view="settings"]')
+    page.get_by_role("button", name="Delete all attendance data").click()
+    page.locator("dialog").get_by_role("button", name="Delete everything").click()
+    expect(page.locator('#attendanceSettings [name="students"]')).not_to_be_checked()
+    for w in (owner, teacher, student, manager):
+        assert not w.errors, w.errors
+
+
 def student_reports_a_fault_and_staff_repair_it(browser: Browser) -> None:
     w = Window(browser, "student")
     code = w.room("BOOKED")
@@ -742,6 +824,7 @@ CHECKS = [
     signed_out_shows_and_asks_nothing, every_role_loads_only_its_own_institution, slow_sign_in_still_gives_the_right_page, each_role_sees_what_it_can_use,
     signing_out_leaves_nothing, nothing_is_too_wide_on_a_phone, first_room_is_on_the_first_phone_screen, the_counters_add_up, works_with_the_keyboard,
     teacher_uses_and_frees_a_room, door_code_opens_the_room_on_a_phone, booking_clash_and_cancel, timetable_by_day_and_week, timetable_files_are_looked_at_first, own_data_is_found_and_brought_in,
+    attendance_from_the_list_to_the_report,
     student_reports_a_fault_and_staff_repair_it, buildings_and_rooms_are_changed_and_deleted, visitor_from_request_to_leaving, advanced_tools_answer_in_words, admin_runs_the_institution, voice_is_loaded_when_it_is_used,
     everything_has_a_name_for_a_screen_reader, platform_asks_and_the_admin_sees_it_first, new_institution_gets_one_first_step, door_tablet, nothing_from_the_data_runs_as_a_script,
 ]

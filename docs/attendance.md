@@ -18,9 +18,12 @@ this part is **off until the institution's admin switches it on**, and it is bui
 | What | Where | How long |
 |---|---|---|
 | Name and, if given, email of a student | encrypted with the institution's own key, in the list of the group | until the admin deletes the group |
-| Roll number and P, L, E or A for one class | plain, without a name | 7 days at hand, then in the archive for 3 years (the admin chooses) |
+| Roll number and P, L, E or A for one class | plain, without a name | 30 days at hand, then in the archive for 3 years (the admin chooses) |
 | Sums per roll number and course | plain, without a name | as long as the group |
 | Staff: date, came, went | with the email that is in the list of members anyway | the same |
+
+A teacher can correct a class for 7 days, the admin for 30. Every correction notes who made it and when.
+One student can be forgotten completely, a group deleted, or everything at once.
 
 Never: fingerprints, faces, photos, phone numbers, addresses, reasons for being ill.
 
@@ -49,7 +52,18 @@ turns speech into text at Google, before OmniSpace gets it. Say roll numbers, no
 ```
 
 `person` is the roll number of a student or the number the admin gave a member of staff. `room` and `direction` can be left
-out. The answer says how many were used, and why the others were not. The campus program can read the same from the
-database of a machine (eSSL, ZKTeco and others write one): choose *attendance* in its setup.
+out. The answer says how many were used, and why the others were not. It does no harm to send something twice.
+
+Most machines come with software that keeps their list in a database on a computer of the institution (eSSL: one table
+`DeviceLogs_12_2026` per month, ZKTeco BioTime: `iclock_transaction`). The campus program reads that list: save it under
+*Attendance > Settings*, run `--setup`, choose *attendance*, and start it with `--every 5m`. It reads only the number, the time,
+the machine and the direction, never a name or a fingerprint. Tested with a real MariaDB and PostgreSQL that hold tables like
+these, not yet with a real machine.
+
+## Which group sits in which class
+
+1. The timetable says it: a column *group*, *section* or *batch*, or a sheet that is drawn as a week and named after the group.
+2. Otherwise the course says it: the admin writes down which courses a group has. If two groups have the same course and the
+   timetable does not say which one it is, the teacher is asked once per class.
 
 The institution must tell its students and staff what is recorded and why, and is responsible for having the right to do so.

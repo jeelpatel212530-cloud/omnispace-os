@@ -73,6 +73,13 @@ KNOWN_NAMES: Dict[str, Dict[str, str]] = {
     },
 }
 OF_THE_FAMILY = re.compile(r"father|mother|guardian|parent|spouse|husband")
+KNOWN_NAMES["PUNCHES"] = {  # the list that attendance machines keep: a number and a time, nothing else is ever read
+    "person": "userid empcode employeecode enrollno enrollnumber badgenumber pin rollno cardno studentid employeeid personid empid emppin",
+    "at": "logdate punchtime punchdatetime logdatetime checktime eventtime attdatetime datetime logtime timestamp punchdate",
+    "direction": "direction punchstate checktype inoutmode inout attdirection iotype",
+    "device": "deviceid terminalsn machineno sensorid deviceserialno serialno terminalid deviceno readerid",
+}
+NOT_FROM_A_MACHINE = re.compile(r"name|phone|mobile|mail|photo|image|picture|template|finger|face|bio|temperature|address")
 ABOUT_PEOPLE = re.compile(r"student|faculty|teacher|professor|instructor|lecturer|staff|employee|person|guardian|parent|e?mail|phone|mobile|contact|aadhaa?r|rollno|roll$|enrol+mentno|^pan(no)?$")
 A_COUNT = re.compile(r"count|noof|numberof|total|strength|^students$")
 
@@ -85,9 +92,15 @@ def about_people(column: str) -> bool:
     return bool(ABOUT_PEOPLE.search(_short(column))) and not A_COUNT.search(_short(column))
 
 
+def _may_be_read(short: str, column: str, what: str) -> bool:
+    if what == "STUDENTS":
+        return not OF_THE_FAMILY.search(short)
+    return not (NOT_FROM_A_MACHINE.search(short) if what == "PUNCHES" else about_people(column))
+
+
 def guess(columns: Sequence[str], what: str) -> Dict[str, str]:
     """Which column probably holds what: {"course_code": "Subject", ...}. An exact name counts more than a part of one."""
-    left = {column: _short(column) for column in columns if column and (not OF_THE_FAMILY.search(_short(column)) if what == "STUDENTS" else not about_people(column))}
+    left = {column: _short(column) for column in columns if column and _may_be_read(_short(column), column, what)}
     found: Dict[str, str] = {}
     for same in (lambda known, short: known == short, lambda known, short: len(known) > 3 and known in short):
         for meaning, names in KNOWN_NAMES[what].items():
@@ -103,6 +116,8 @@ def guess(columns: Sequence[str], what: str) -> Dict[str, str]:
 def fits(columns: Sequence[str], what: str) -> int:
     """How much of what is needed is there."""
     has = guess(columns, what)
+    if what == "PUNCHES":
+        return ("person" in has and "at" in has) * 2 + ("device" in has) + ("direction" in has)
     if what == "ROOMS":
         return sum(name in has for name in ("code", "building", "capacity"))
     return sum(("course_code" in has, "room_code" in has, "day" in has or "date" in has, "start_time" in has or "time_range" in has or "period" in has))
@@ -134,9 +149,10 @@ def links(table: Table, tables: Sequence[Table]) -> Dict[str, Dict[str, str]]:
     return found
 
 
-def check_columns(chosen: Dict[str, str], available: Sequence[str]) -> None:
+def check_columns(chosen: Dict[str, str], available: Sequence[str], person: bool = False) -> None:
+    """`person`: the number of a person may be read, for the list of an attendance machine. A name never."""
     for column in chosen.values():
-        if about_people(column):
+        if NOT_FROM_A_MACHINE.search(_short(column)) if person else about_people(column):
             raise SourceProblem(f"The column '{column}' looks personal. OmniSpace does not read names, email addresses or phone numbers.")
         if column not in available:
             raise SourceProblem(f"There is no column '{column}' in this table.")
@@ -320,6 +336,32 @@ def _cell_of_a_grid(text: str, rooms: Sequence[str], table: Table) -> Tuple[str,
     first = next((part for part in re.split(r"[\n|]+", text) if part.strip() and room_in(part) != part.strip()), text)
     course = re.sub(rf"\(?\[?\s*{re.escape(room)}\s*\]?\)?", " ", first, flags=re.I) if room else first
     return re.sub(r"\s+", " ", course).strip(" -,:/()") or text.strip(), room or room_in(table.name) or room_in(table.title)
+
+
+def punch_lines(table: Table, columns: Dict[str, str], rooms: Dict[str, str]) -> List[Dict[str, str]]:
+    """What a machine noted, as {"person", "at", "room", "direction"}. `rooms`: which machine stands at which room."""
+    check_columns(columns, table.columns, person=True)
+    place = {meaning: table.columns.index(column) for meaning, column in columns.items()}
+    lines = []
+    for row in table.rows:
+        person, at = text_of(row[place["person"]]), row[place["at"]]
+        way = text_of(row[place["direction"]]).strip().lower() if "direction" in place else ""
+        room = rooms.get(text_of(row[place["device"]]), "") if "device" in place else ""
+        if person and at:
+            line = {"person": person, "at": at.isoformat(timespec="seconds") if isinstance(at, dt.datetime) else text_of(at), "room": room,
+                    "direction": "IN" if way in ("in", "i", "0", "4", "checkin") else "OUT" if way in ("out", "o", "1", "5", "checkout") else ""}
+            lines.append({name: value for name, value in line.items() if value})
+    return lines
+
+
+def tables_of_these_days(chosen: str, tables: Iterable[Table], moments: Iterable[dt.datetime]) -> List[str]:
+    """Some programs begin a new table each month (DeviceLogs_12_2026). Then the ones of these moments, or else the chosen one."""
+    monthly = re.fullmatch(r"(.*?)(\d{1,2})_(\d{4})", chosen)
+    if not monthly:
+        return [chosen]
+    there = {t.name for t in tables}
+    names = dict.fromkeys(f"{monthly[1]}{month}_{m.year}" for m in moments for month in (str(m.month), f"{m.month:02d}"))
+    return [name for name in names if name in there]
 
 
 _ROOM_TYPES = (
@@ -507,10 +549,10 @@ class Database:
         except Exception:  # nosec B110 - it is over anyway
             pass
 
-    def _ask(self, sql: str, most: int) -> List[Any]:
+    def _ask(self, sql: str, most: int, *params: Any) -> List[Any]:
         cursor = self.connection.cursor()
         try:
-            cursor.execute(sql)
+            cursor.execute(sql, params) if params else cursor.execute(sql)
             return list(cursor.fetchmany(most))
         except Exception as exc:
             raise _in_plain_words(exc, "") from exc
@@ -538,17 +580,24 @@ class Database:
             return "[" + name.replace("]", "]]") + "]"
         return '"' + name.replace('"', '""') + '"'
 
-    def read(self, table_name: str, columns: Sequence[str]) -> Table:
-        """These columns of this table. Both must be in the list of tables, so nothing else ever gets into the statement."""
+    def read(self, table_name: str, columns: Sequence[str], *, since: Optional[Tuple[str, Any]] = None, person: bool = False) -> Table:
+        """
+        These columns of this table. Both must be in the list of tables, so nothing else ever gets into the statement.
+        `since`: (column, moment), only lines from then on.
+        """
         known = next((t for t in self.tables() if t.name == table_name), None)
         if known is None:
             raise SourceProblem(f"There is no table '{table_name}' any more, or this login may not read it.")
         wanted = list(dict.fromkeys(columns))
-        check_columns({c: c for c in wanted}, known.columns)
+        check_columns({c: c for c in [*wanted, *([since[0]] if since else [])]}, known.columns, person)
         names = ", ".join(self._quoted(c) for c in wanted)
         place = ".".join(self._quoted(part) for part in table_name.split(".", 1))
         top, limit = (f"TOP {MOST_ROWS + 1} ", "") if self.kind == "SQL_SERVER" else ("", f" LIMIT {MOST_ROWS + 1}")
-        rows = self._ask(f"SELECT {top}{names} FROM {place}{limit}", MOST_ROWS + 1)  # nosec B608 - names from the database's own list, quoted
+        if since:
+            names, place, by = (part.replace("%", "%%") for part in (names, place, self._quoted(since[0])))
+            rows = self._ask(f"SELECT {top}{names} FROM {place} WHERE {by} >= %s ORDER BY {by}{limit}", MOST_ROWS + 1, since[1])  # nosec B608
+        else:
+            rows = self._ask(f"SELECT {top}{names} FROM {place}{limit}", MOST_ROWS + 1)  # nosec B608 - names from the database's own list, quoted
         if len(rows) > MOST_ROWS:
             raise SourceProblem(f"'{table_name}' has more than {MOST_ROWS:,} lines. Ask for a view that holds only this term.")
         return Table(table_name, wanted, [list(row) for row in rows], first_line=1)

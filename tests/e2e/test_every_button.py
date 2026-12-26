@@ -108,6 +108,19 @@ def visit(browser: Browser, view: str) -> tuple[int, list[str]]:
     return len(pressed), list(dict.fromkeys(wrong))
 
 
+def switch_attendance_on(browser: Browser) -> None:
+    """It is off to begin with, so nobody would see its buttons. One group, with a course that has classes every day."""
+    admin = jobs.Window(browser, "institution-owner")
+    admin.page.evaluate("""async (students) => {
+      const at = (rest) => `/api/v1/attendance/${here()}${rest}`;
+      await send("PUT", at("/settings"), { students: true, staff: true });
+      await send("POST", at("/students"), { file_name: "s.csv", file_base64: btoa(students), group: "CSE 4A", apply: true });
+      const { groups } = await api(at("/groups"));
+      await send("PUT", at(`/groups/${groups[0].group_id}`), { name: "CSE 4A", courses: [{ course: "Physics I" }, { course: "Economics" }] });
+    }""", jobs._students(6).replace("CSE 4B", "CSE 4A"))
+    admin.close()
+
+
 def main() -> int:
     views, bad = sys.argv[1:] or list(VIEWS), 0
     with tempfile.TemporaryDirectory() as folder:
@@ -119,6 +132,7 @@ def main() -> int:
         try:
             with sync_playwright() as p:
                 browser = p.chromium.launch(executable_path=os.environ.get("CHROME_PATH") or None)
+                switch_attendance_on(browser)
                 for view in views:
                     try:
                         count, wrong = visit(browser, view)

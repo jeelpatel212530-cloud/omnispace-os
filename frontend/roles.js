@@ -13,6 +13,7 @@ const MAY = {
   "tab-scheduler": "STMAIP",
   "tab-wayfinding": "STMAIP",
   "tab-assets": "STMAIP",
+  "tab-attendance": "STMAI", // and only for whom it holds something, see may()
   "tab-ai": "STMAIP",
   "tab-vertical-ops": "TMAIP",
   "tab-spatial-stage5": "STMAIP",
@@ -56,6 +57,13 @@ const MAY = {
   approvePass: "MA",
   revokePass: "MA",
   gate: "MAI", // check visitors in and out, gates and parking
+
+  // attendance. The platform's own team is never in here, whatever an institution allows
+  myAttendance: "S",
+  takeAttendance: "TAI",
+  staffHere: "TMA",
+  staffList: "MAI",
+  manageAttendance: "AI",
 
   // assistant and energy
   chat: "STMAIC",
@@ -111,9 +119,12 @@ function myLetters() {
 }
 
 const NOT_IN_DEMO = ["editMessages"]; // the server keeps the platform team out of these everywhere
+const WHEN_SWITCHED_ON = { myAttendance: "students", takeAttendance: "students", staffHere: "staff", staffList: "staff" }; // attendance is off to begin with
 
 function may(what) {
   if (isPlatformRole(state.role) && NOT_IN_DEMO.includes(what)) return false;
+  if (WHEN_SWITCHED_ON[what] && !state.data?.attendance?.[WHEN_SWITCHED_ON[what]]) return false;
+  if (what === "tab-attendance") return may("manageAttendance") || Object.keys(WHEN_SWITCHED_ON).some(may);
   return [...myLetters()].some((letter) => (MAY[what] || "").includes(letter));
 }
 

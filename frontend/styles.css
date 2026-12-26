@@ -491,6 +491,29 @@ dialog::backdrop { background: rgb(3 7 18 / 0.72); }
 
 
 /* ---- narrow screens: the menu opens over the page, everything is in one column ---- */
+/* ---- attendance ---- */
+.marks { list-style: none; margin: 0; padding: 0; }
+.marks > li { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 7px 2px; border-bottom: 1px solid #1e2d4d; }
+.marks .who { min-width: 0; overflow-wrap: anywhere; }
+.mark-buttons { display: inline-flex; flex: none; border: 1px solid #35507f; border-radius: 8px; overflow: hidden; }
+.mark { min-width: 44px; min-height: 40px; padding: 4px 12px; border: 0; border-left: 1px solid #35507f; background: none; color: #cbd5e1; font: inherit; font-size: 0.86rem; cursor: pointer; }
+.mark:first-child { border-left: 0; }
+.mark:hover:not(:disabled) { background: #1d2b4a; color: #fff; }
+.mark:focus-visible { outline-offset: -3px; }
+.mark[aria-pressed="true"] { color: #fff; font-weight: 700; }
+.mark.P[aria-pressed="true"] { background: #0b6b4f; }
+.mark.L[aria-pressed="true"] { background: #80580b; }
+.mark.E[aria-pressed="true"] { background: #4c3a8f; }
+.mark.A[aria-pressed="true"] { background: #a42a36; }
+.mark:disabled { cursor: default; }
+.save-bar { position: sticky; bottom: 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 14px; margin: 8px -16px -16px; padding: 12px 16px; background: var(--surface-2); border-top: 1px solid var(--border); border-radius: 0 0 12px 12px; font-size: 0.9rem; }
+.save-bar > :first-child { margin-right: auto; font-weight: 600; }
+.save-bar .form-msg { flex-basis: 100%; margin: 0; }
+.table td.is-low { color: #fecaca; font-weight: 600; }
+.table td.tight { width: 1%; white-space: nowrap; }
+.course-line { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 8px; margin-bottom: 8px; }
+pre.code-area { white-space: pre-wrap; overflow-wrap: anywhere; margin: 6px 0 0; }
+
 @media (max-width: 1240px) {
   .rooms-layout { grid-template-columns: minmax(0, 1fr) 310px; }
   .grid-3 { grid-template-columns: minmax(0, 1fr); }
@@ -528,6 +551,8 @@ dialog::backdrop { background: rgb(3 7 18 / 0.72); }
   .day-room { padding: 4px 0; }
 }
 @media (max-width: 600px) {
+  .mark .rest { display: none; }
+  .mark { min-width: 42px; padding: 4px 6px; }
   .form-grid, .form-grid.three, .two { grid-template-columns: minmax(0, 1fr); }
   select, input, textarea { font-size: 1rem; } /* smaller, and an iPhone zooms in when somebody types */
   #bookingForm { grid-template-columns: repeat(2, minmax(0, 1fr)); }

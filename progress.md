@@ -3,7 +3,7 @@
 What is done, what is being done, and how to carry on. Updated after every step.
 Future work is in [future_work.md](future_work.md).
 
-**Last update:** 26 December 2026, 14:15 IST
+**Last update:** 26 December 2026, 16:00 IST
 
 ## Who does what
 
@@ -59,6 +59,14 @@ Four AI testers used the test institution (owner, staff and students, an attacke
     - Tests: `test_source_reader`, `test_source_databases` (real PostgreSQL and MariaDB), `test_sources`, `test_own_cloud_backups`, `test_own_cloud_server`. *Not proven yet: a real SQL Server, a real start on a rented machine.*
 21. **Live test part 2 by Gemini** (26 December): 89 checks, 79 passed, 0 failed, 10 not possible in its setup (phone width, real microphone, real Google sign-in, real sensor). Phone width is covered by the browser tests. Report and user guide are in the report folder.
 
+22. **Security test by Gemini** (26 December): seven findings, none severe, all fixed. Tests: `test_security_findings_gemini`. One changes how people work: only the admin or the facility manager approves a visitor pass now, a teacher can no longer approve their own visitor.
+23. **Attendance of students and staff** (Jeel, 26 December; agreement: `docs/attendance.md`). Off until the institution's admin switches it on.
+    - A teacher taps who is absent, or tells the assistant "All present except 12, 15 and 31". It shows what it understood and saves only after "yes". Lists of students come from Excel or CSV, one file for all sections.
+    - Teachers and staff say when they come and go; the admin and the facility manager see who is here.
+    - Attendance machines (card, finger, face): only a number and a time, sent directly or by the campus program, which reads the database of the machine's software every few minutes. The teacher has the last word.
+    - Names are encrypted, the platform team can never open this part, and nothing about it goes to an AI service or is kept in the assistant's history.
+    - Code: `backend/attendance.py`, `attendance_reading.py`, `attendance_assistant.py`, `routers/attendance.py`, `frontend/attendance.js`. Tests: `test_attendance`, `test_attendance_reading`, `test_source_databases`, and `attendance_from_the_list_to_the_report` in the browser. *Not proven yet: a real machine.*
+
 Gemini's fixes from live test part 1 (25 December, 51 of 64 checks passed, 13 had no screen yet) are merged. Its unfinished rooms draft is kept on the branch `gemini-rooms-draft`.
 
 Compared with `main`, no feature is lost. Two old addresses were replaced on purpose: emergency grants and "service provider" access are now ask, allow or refuse, take back.
@@ -67,16 +75,14 @@ Compared with `main`, no feature is lost. Two old addresses were replaced on pur
 
 | Part | Who | State |
 |---|---|---|
-| Security test (Codex refuses this kind of test) | Gemini | Running |
-| Test of correctness, on the branch `claude-next` | Codex | Jeel pastes the text into a new chat |
-| Attendance | Claude | Being written |
-| Real findings fixed | Claude | After the tests |
-| Live test part 3: connect your data, own-cloud backups, attendance; report and documents | Gemini | After attendance |
+| Read the latest chats of Codex ("Clarify ...") and Gemini (both "Claude ..."), then a detailed plan for everything below | Claude, in a new chat | **Next** |
+| Codex round 2: 13 findings about correctness, with a replay script (`codex_findings_round2.md`, `run_codex_round2.sh` in the report folder). First the exam clash (1), what a confirmation applies (2) and the room import that saves half (4) | Claude | Open, not looked into yet |
+| Live test part 3 in Chrome: connect your data, own-cloud backups, attendance. Then the PDF report, the user guide, and the documents: "no student names" is no longer true once attendance is on (01 Who can see, 02 data notice) | Gemini | After the findings are fixed |
 | First real Docker build and deploy with the site still closed | Claude, with Jeel's OK | Later |
 
 ## How to carry on in a new session
 
 1. Read this file, then future_work.md.
-2. Run the tests: `./.venv/bin/pip install -r requirements-dev.txt`, then `PYTHONPATH=. ./.venv/bin/python -m pytest -q --ignore=tests/e2e`
-3. In a browser: `python tests/e2e/test_daily_jobs.py` and `python tests/e2e/test_every_button.py` (need `playwright`; they start their own server and test institution).
+2. `./.venv/bin/pip install -r requirements-dev.txt`, then `scripts/check_all.sh` after each change and `scripts/check_all.sh full` before each commit (the browser tests need `playwright`; they start their own server and test institution).
+3. [docs/handover.md](docs/handover.md) holds what the last session learned about working with this folder, with Gemini and with Codex.
 4. Continue with the first unfinished row above.

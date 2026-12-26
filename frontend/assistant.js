@@ -9,7 +9,7 @@
     const { ai_copilot: ai, active_org: org, spaces } = state.data;
     $("geminiStatusBadge").textContent = org.ai_copilot_mode === "COPILOT_DISABLED" ? "Switched off by your admin" : ai.configured && org.ai_copilot_mode !== "LOCAL_BUILT_IN" ? "Answers with Gemini" : "Answers from your own data";
     const first = spaces[0]?.code;
-    const asks = ["Which rooms are free now?", "Find a room for 40 people", first && `Directions to ${first}`, may("energy") && "Give me a campus overview", may("advice") && "Which rooms are booked but not used?"].filter(Boolean);
+    const asks = ["Which rooms are free now?", "Find a room for 40 people", first && `Directions to ${first}`, may("takeAttendance") && "Take attendance", may("myAttendance") && "What is my attendance?", may("energy") && "Give me a campus overview", may("advice") && "Which rooms are booked but not used?"].filter(Boolean);
     fill("askChips", asks.map((text) => `<button type="button" class="pill" data-act="askThis" data-text="${esc(text)}">${esc(text)}</button>`).join(""));
     if (first) $("voiceDirChip").dataset.voiceCmd = `Hey OmniSpace, directions to ${first}`;
     if (!may("energy")) return;
@@ -52,6 +52,7 @@
       const res = await send("POST", "/api/v1/copilot/chat", { prompt, space_id_context: state.selectedSpaceId || null });
       waiting.textContent = res.response;
       if (res.changed) refreshState();
+      if (res.ui_action?.type === "open_class") waiting.insertAdjacentHTML("beforeend", ` <button type="button" class="btn small" data-act="openClassFromChat" data-id="${esc(res.ui_action.event_id)}" data-group="${esc(res.ui_action.group_id)}">Open the list</button>`);
       if (res.needs_answer) $("chatPrompt").focus();
     } catch (err) {
       waiting.textContent = err.message;
@@ -60,6 +61,7 @@
     waiting.scrollIntoView({ block: "nearest" });
   }
   onSubmit("chatForm", async (f, form) => { form.reset(); await askAssistant(f.prompt); $("chatPrompt").focus(); });
+  actions.openClassFromChat = ({ id, group }) => window.openClassAttendance(id, group);
   actions.askThis = ({ text }) => askAssistant(text);
 
   // ---- energy -----------------------------------------------------------------------

@@ -12,6 +12,7 @@ import csv
 import io
 import re
 import uuid
+from collections import defaultdict
 from datetime import date, datetime, timedelta
 from typing import Any, Callable, Dict, Iterable, List, NamedTuple, Optional, Tuple
 
@@ -191,7 +192,8 @@ class Attendance:
         self._only_admin(tenant_id, role)
         found = sorted((self._shown(g) for g in _Groups(self.store, tenant_id).all), key=lambda g: g["name"].lower())
         classes = self.store.classes_between(tenant_id, utc_now() - timedelta(days=30), utc_now() + timedelta(days=60))
-        return {"groups": found, "courses_in_timetable": sorted({str(ev["course_or_dept_code"]) for ev in classes if ev.get("course_or_dept_code")})[:1000]}
+        teachers = sorted(({"email": m["email"].lower(), "name": m.get("display_name") or m["email"]} for m in self.members(tenant_id) if m["role"] in STAFF), key=lambda t: str(t["name"]).lower())
+        return {"groups": found, "teachers": teachers, "courses_in_timetable": sorted({str(ev["course_or_dept_code"]) for ev in classes if ev.get("course_or_dept_code")})[:1000]}
 
     def save_group(self, tenant_id: str, role: str, name: str, courses: Optional[List[Dict[str, str]]], group_id: Optional[str] = None) -> Dict[str, Any]:
         """A new group, or a changed one. `courses` None: they stay as they are."""
@@ -609,8 +611,9 @@ class Attendance:
             raise PermissionDeniedError(_OFF)
         numbers = self.store.attendance_settings.get(tenant_id, {}).get("numbers", {})
         rooms = {str(s["code"]).lower(): s["space_id"] for s in self.store.spaces.values() if s["tenant_id"] == tenant_id}
-        groups, now = _Groups(self.store, tenant_id), utc_now()
-        rolls: Dict[str, Dict[str, str]] = {}  # group id: roll number in small letters: as written
+        now = utc_now()
+        good = [e["at"] for e in seen if now - timedelta(days=TEACHER_DAYS) <= e["at"] <= now + timedelta(minutes=5)]
+        classes = self._classes_by_student(tenant_id, min(good), max(good)) if good and settings["students"] else {}
         used, not_used = 0, []
         for one in sorted(seen, key=lambda e: e["at"]):
             person, at, room = one["person"].strip(), one["at"], (one.get("room") or "").strip().lower()
@@ -624,31 +627,42 @@ class Attendance:
             elif settings["staff"] and person.lower() in numbers:
                 self._staff_punch(tenant_id, numbers[person.lower()], at, one.get("direction") or "", "MACHINE")
             elif settings["students"]:
-                why = "" if one.get("direction") == "OUT" else self._student_came(tenant_id, groups, rolls, person, at, rooms.get(room))
+                why = "" if one.get("direction") == "OUT" else self._student_came(tenant_id, classes.get(person.lower(), []), at, rooms.get(room), settings["late_after"])
             else:
                 why = "Nobody has this number."
             if why:
-                not_used.append({"person": person, "at": at.isoformat(), "why": why})
+                not_used.append({"person": person, "at": at.astimezone(campus_timezone(self.store.organizations.get(tenant_id))).isoformat(timespec="minutes"), "why": why})
             else:
                 used += 1
+        self._rooms_in_use(tenant_id, {ev["event_id"]: ev for one in seen for ev, _, _ in classes.get(one["person"].strip().lower(), []) if parse_iso(ev["start_time"]) <= now < parse_iso(ev["end_time"])})
         return {"used": used, "not_used": not_used[:100], "not_used_count": len(not_used)}
 
-    def _student_came(
-        self, tenant_id: str, groups: _Groups, rolls: Dict[str, Dict[str, str]], person: str, at: datetime, space_id: Optional[str],
-    ) -> str:
+    def _rooms_in_use(self, tenant_id: str, running: Dict[str, Dict[str, Any]]) -> None:
+        """Students that a machine saw are people in the room of their class."""
+        there: Dict[str, int] = defaultdict(int)
+        for record in self.store.attendance_records.values():
+            if record["tenant_id"] == tenant_id and record["event_id"] in running and record["state"] == "MACHINE":
+                there[record["event_id"]] += len(unpack(record["marks"]))
+        for event_id, people in there.items():
+            ev = running[event_id]
+            self.store.record_signal(ev["space_id"], "ATTENDANCE", True, parse_iso(ev["end_time"]), people)
+            self.store.log_occupancy(tenant_id, ev["space_id"], people, True, "ATTENDANCE")
+
+    def _classes_by_student(self, tenant_id: str, first: datetime, last: datetime) -> Dict[str, List[Tuple[Dict[str, Any], Option, str]]]:
+        """For each roll number the classes between two moments, earliest first. A machine sends hundreds of people at once."""
+        groups, found = _Groups(self.store, tenant_id), defaultdict(list)
+        rolls: Dict[str, List[str]] = {}
+        for ev in self.store.classes_between(tenant_id, first, last + BEFORE_CLASS):
+            for option in groups.options(ev) if ev["status"] != "CANCELLED" else ():
+                if option.group["group_id"] not in rolls:
+                    rolls[option.group["group_id"]] = [s["roll"] for s in self.students(option.group)]
+                for roll in rolls[option.group["group_id"]]:
+                    found[roll.lower()].append((ev, option, roll))
+        return found
+
+    def _student_came(self, tenant_id: str, classes: List[Tuple[Dict[str, Any], Option, str]], at: datetime, space_id: Optional[str], late_after: int) -> str:
         """Mark them in the class they came for. Returns why not, or nothing."""
-        due = []
-        for ev in self.store.classes_between(tenant_id, at - timedelta(seconds=1), at + BEFORE_CLASS):
-            if ev["status"] == "CANCELLED" or space_id and ev["space_id"] != space_id:
-                continue
-            for option in groups.options(ev):
-                known = rolls.setdefault(option.group["group_id"], {})
-                if not known:
-                    known.update({s["roll"].lower(): s["roll"] for s in self.students(option.group)})
-                if person.lower() in known:
-                    due.append((ev, option, known[person.lower()]))
-        if not due:
-            return "No class of this person is on then" + (" in this room." if space_id else ".")
+        due = [c for c in classes if parse_iso(c[0]["start_time"]) - BEFORE_CLASS <= at < parse_iso(c[0]["end_time"]) and space_id in (None, c[0]["space_id"])]
         for n, (ev, option, roll) in enumerate(due):
             record = self.store.attendance_records.get(f"{ev['event_id']}:{option.group['group_id']}")
             seen_before = bool(record) and roll in _unpack_numbers(record["came"])  # type: ignore[index]
@@ -661,10 +675,10 @@ class Attendance:
             after = int((at - parse_iso(ev["start_time"])).total_seconds() // 60)
             record["came"] = f"{record['came']} {roll}={after}".strip()
             if record["state"] == "MACHINE":
-                record["marks"] = pack({**unpack(record["marks"]), roll: "L" if after > self.settings(tenant_id)["late_after"] else "P"})
+                record["marks"] = pack({**unpack(record["marks"]), roll: "L" if after > late_after else "P"})
                 return ""
             return "Attendance for this class has been taken already. The teacher sees when they came."
-        return ""
+        return "No class of this person is on then" + (" in this room." if space_id else ".")
 
     def finish_classes(self, tenant_id: str) -> int:
         """Where the institution wants it: the machine's list counts when a class is over and nobody took attendance."""
@@ -750,7 +764,7 @@ class Attendance:
             if m["role"] in STAFF and m.get("status") == "ACTIVE":
                 email = m["email"].lower()
                 shown = self._shown_day(self.store.staff_days.get(f"{tenant_id}:{day}:{email}"), day)
-                people.append({**shown, "email": email, "name": m.get("name") or email, "role": m["role"], **({"number": numbers.get(email, "")} if role in ADMINS else {})})
+                people.append({**shown, "email": email, "name": m.get("display_name") or email, "role": m["role"], **({"number": numbers.get(email, "")} if role in ADMINS else {})})
         people.sort(key=lambda p: (p["came_at"] is None, str(p["name"]).lower()))
         return {"day": day, "people": people, "here": sum(bool(p["came_at"] and not p["went_at"]) for p in people), "came": sum(bool(p["came_at"]) for p in people)}
 
@@ -807,7 +821,7 @@ class Attendance:
         begin = datetime(int(month[:4]), int(month[5:]), 1, tzinfo=zone)
         records = [r for r in self.store.staff_days.values() if r["tenant_id"] == tenant_id]
         records += self.persistence.archived_about(tenant_id, "staff_days", "", begin - timedelta(days=1), begin + timedelta(days=33))
-        names = {m["email"].lower(): m.get("name") or "" for m in self.members(tenant_id)}
+        names = {m["email"].lower(): m.get("display_name") or "" for m in self.members(tenant_id)}
 
         def clock(text: Optional[str]) -> str:
             return f"{parse_iso(text).astimezone(zone):%H:%M}" if text else ""
