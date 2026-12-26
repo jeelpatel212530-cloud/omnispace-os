@@ -13,11 +13,22 @@ import backend.main as main_mod
 SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "test_campus.py"
 
 
+def script():
+    spec = importlib.util.spec_from_file_location("campus_script", SCRIPT)
+    campus = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(campus)
+    return campus
+
+
 class TestTestCampus(unittest.TestCase):
+    def test_it_says_which_packages_are_missing(self) -> None:
+        campus = script()
+        self.assertEqual(campus.missing_packages(), [])
+        with mock.patch.object(campus, "find_spec", lambda name: None if name in ("openpyxl", "pytds") else True):
+            self.assertEqual(campus.missing_packages(), ["openpyxl", "python-tds"])
+
     def test_it_ignores_the_real_database_and_google_settings(self) -> None:
-        spec = importlib.util.spec_from_file_location("campus_script", SCRIPT)
-        campus = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(campus)
+        campus = script()
         real = {"DATABASE_URL": "postgresql://real/data", "GOOGLE_CLIENT_SECRET": "real", "REQUIRE_AUTH": "false"}
         with mock.patch.dict(os.environ, real):
             campus.configure()

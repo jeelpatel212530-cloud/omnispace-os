@@ -18,6 +18,7 @@ import argparse
 import html
 import json
 import os
+import re
 import secrets
 import sys
 import threading
@@ -25,6 +26,7 @@ import time
 import urllib.error
 import urllib.request
 from datetime import datetime, timedelta, timezone
+from importlib.util import find_spec
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Tuple
 
@@ -48,6 +50,13 @@ PEOPLE = {
     "master-admin": ("Master admin", "Your platform team", "Same rule: closed until the institution allows it"),
     "other-institution": ("Rahul Jain", "Admin of a different institution", "Must never see anything from Test Campus University"),
 }
+
+
+def missing_packages() -> List[str]:
+    """What requirements.txt asks for and this Python does not have, for example after the code was updated."""
+    imported_as = {"python-tds": "pytds", "pyopenssl": "OpenSSL", "pyyaml": "yaml"}
+    wanted = [re.match(r"[\w.-]+", line) for line in (ROOT / "requirements.txt").read_text(encoding="utf-8").splitlines()]
+    return [m[0] for m in wanted if m and find_spec(imported_as.get(m[0].lower(), m[0].lower().replace("-", "_"))) is None]
 
 
 def email(key: str) -> str:
@@ -192,6 +201,9 @@ def main() -> None:
     parser.add_argument("--fresh", action="store_true", help="delete the test data first")
     parser.add_argument("--port", type=int, default=8010)
     args = parser.parse_args()
+    missing = missing_packages()
+    if missing:
+        print(f"\n  Missing: {', '.join(missing)}. Some things will not work. Install them once: ./.venv/bin/pip install -r requirements.txt\n")
     if args.fresh:
         for suffix in ("", "-wal", "-shm", ".lock"):
             Path(f"{DB}{suffix}").unlink(missing_ok=True)

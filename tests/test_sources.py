@@ -70,6 +70,13 @@ class TestAFile(SourcesCase):
         self.assertEqual(self.coming(), [("DBMS", "A101"), ("OS", "A102")])
         self.assertNotIn("Rao", json.dumps(self.store.schedules))
 
+    def test_a_server_that_cannot_read_excel_says_so(self) -> None:
+        given = {"kind": "FILE", "file_name": "t.xlsx", "file_base64": base64.b64encode(b"PK00").decode()}
+        with patch.dict("sys.modules", {"openpyxl": None}):
+            said = self.send("look", status=400, what="TIMETABLE", given=given)["detail"]
+        self.assertIn("cannot read Excel files", said)
+        self.assertIn("CSV", said)
+
     def test_a_personal_column_is_refused(self) -> None:
         plan = self.plan()
         plan["columns"]["course_code"] = "Faculty name"

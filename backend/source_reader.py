@@ -600,8 +600,11 @@ def _csv(data: bytes) -> List[List[Any]]:
 
 
 def _excel(data: bytes) -> List[Tuple[str, List[List[Any]]]]:
-    import openpyxl
-
+    try:
+        import openpyxl
+    except ImportError as exc:
+        raise SourceProblem("This server cannot read Excel files, because a part of it is missing. Save the file as CSV, or ask whoever runs OmniSpace "
+                            "to install it: pip install openpyxl") from exc
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as packed:
             if sum(part.file_size for part in packed.infolist()) > MOST_UNPACKED:
