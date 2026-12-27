@@ -54,6 +54,9 @@ ROLES = {
 
 
 # ---- what a task needs to know, typed --------------------------------------------------
+ADMINS = ("CENTRAL_ADMIN", "PLATFORM_ADMIN", "ON_PREM_ADMIN")
+FOR_ADMINS = ("manage_rooms", "approve_plans")  # steps that only an admin does, or somebody the admin has allowed to
+
 class _Args(BaseModel):
     model_config = ConfigDict(extra="ignore", str_strip_whitespace=True)
 
@@ -246,7 +249,7 @@ class Supervisor:
     # ------------------------------------------------------------------
     @staticmethod
     def _may(role: str) -> None:
-        if role not in ("CENTRAL_ADMIN", "FACILITY_MANAGER") and extra_rights.role_for("manage_timetable", role) != "FACILITY_MANAGER":
+        if role not in (*ADMINS, "FACILITY_MANAGER") and extra_rights.role_for("manage_timetable", role) != "FACILITY_MANAGER":
             raise PermissionDeniedError("Tasks are for the admin, facility managers and people who may change the timetable.")
 
     def _task(self, tenant_id: str, role: str, email: Optional[str], task_id: str) -> Dict[str, Any]:
@@ -256,9 +259,18 @@ class Supervisor:
             raise PermissionDeniedError("This is somebody else's task.")
         return task
 
-    @staticmethod
-    def _sees(task: Dict[str, Any], role: str, email: Optional[str]) -> bool:
-        return role == "CENTRAL_ADMIN" or task["made_by"] == email or (task["status"] == NEEDS_YES and task["recipe"] != "REPORT")
+    def _sees(self, task: Dict[str, Any], role: str, email: Optional[str]) -> bool:
+        return role in ADMINS or task["made_by"] == email or self._may_say_yes(task, role)
+
+    def _may_say_yes(self, task: Dict[str, Any], role: str) -> bool:
+        """Whether this person could do the step that waits themselves, on its own page."""
+        step = self._next(task)
+        if task["status"] != NEEDS_YES or step is None:
+            return False
+        right = self.tools[step["tool"]].right
+        if extra_rights.current_rights().get(right) is False:
+            return False
+        return extra_rights.role_for(right, role) in ADMINS or right not in FOR_ADMINS
 
     def overview(self, tenant_id: str, role: str, email: Optional[str], agent: Any = None) -> Dict[str, Any]:
         self._may(role)
@@ -277,7 +289,7 @@ class Supervisor:
         if approver:
             for plans, page, what in ((self.store.exam_plans, "tab-exams", "Exams"), (self.store.room_plans, "tab-allocation", "Rooms for classes")):
                 found += [{"title": f"{what}: {p['name']}", "page": page, "since": p.get("asked_at")} for p in plans.values() if p["tenant_id"] == tenant_id and p["status"] == "WAITING"]
-        if agent is not None and role in ("CENTRAL_ADMIN", "FACILITY_MANAGER"):
+        if agent is not None and role in (*ADMINS, "FACILITY_MANAGER"):
             found += [{"title": f"Operations agent: {p['title']}", "page": "tab-agent", "since": p.get("found_at")} for p in agent._of(tenant_id) if p["status"] == "WAITING"]
         return found
 
@@ -477,6 +489,8 @@ class Supervisor:
         tool = self.tools[step["tool"]]
         acting = extra_rights.role_for(tool.right, role)
         if not yes:
+            if task["made_by"] != email and not self._may_say_yes(task, role):
+                raise PermissionDeniedError("Only who started this task, or somebody who may say yes to it, can say no.")
             step.update(status="DECLINED", by=email)
             self._end(task, DONE, "It was not put into effect. The draft is kept.")
             return self.shown(task, role, email)
@@ -490,7 +504,7 @@ class Supervisor:
         """Also in the middle of a step: its result is then not saved, because the task has changed meanwhile."""
         self._may(role)
         task = self._task(tenant_id, role, email, task_id)
-        if role != "CENTRAL_ADMIN" and task["made_by"] != email:
+        if role not in ADMINS and task["made_by"] != email:
             raise PermissionDeniedError("Only the admin or the person who started this task can cancel it.")
         if task["status"] in OPEN:
             for s in task["steps"]:
@@ -637,7 +651,10 @@ class Supervisor:
         start, end = self._window(d)
         taken = self.store.classes_by_room(d.tenant_id, start, end)
         chosen = d.state["chosen"]
-        wrong = [f"{c['code']} is taken" for c in chosen if c["space_id"] in taken] + [f"{c['code']} is too small" for c in chosen if self.store.spaces[c["space_id"]]["capacity"] < c["students"]]
+        rooms, closed = {s["space_id"]: s for s in self.store.spaces.values() if s["tenant_id"] == d.tenant_id}, self.store.closed_rooms(d.tenant_id)
+        wrong = [f"{c['code']} is gone" for c in chosen if c["space_id"] not in rooms] + [f"{c['code']} is closed" for c in chosen if c["space_id"] in closed]
+        wrong += [f"{c['code']} is taken" for c in chosen if c["space_id"] in taken]
+        wrong += [f"{c['code']} is too small" for c in chosen if c["space_id"] in rooms and rooms[c["space_id"]]["capacity"] < c["students"]]
         if len({c["space_id"] for c in chosen}) != len(chosen) or sum(c["students"] for c in chosen) != d.args.students:
             wrong.append("the students do not add up")
         if wrong:

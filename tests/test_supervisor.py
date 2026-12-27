@@ -109,6 +109,30 @@ class TestTasks(TaskCase):
         self.assertEqual(self.bookings(), 1)
         self.assertEqual(self.store.tasks[task["task_id"]]["status"], "NEEDS_YES")
 
+    def test_a_room_that_is_closed_or_gone_stops_the_booking_in_plain_words(self) -> None:
+        task = self.work(self.seats())
+        room = self.store.tasks[task["task_id"]]["state"]["chosen"][0]
+        with deps.persistence.change(self.store, COLLEGE):
+            self.store.spaces[room["space_id"]]["status"] = "MAINTENANCE"
+        self.refused(self.call("POST", f"{BASE}/{task['task_id']}/yes", self.admin, {}), 409, f"{room['code']} is closed")
+        with deps.persistence.change(self.store, COLLEGE):
+            del self.store.spaces[room["space_id"]]
+        self.refused(self.call("POST", f"{BASE}/{task['task_id']}/yes", self.admin, {}), 409, f"{room['code']} is gone")
+        self.assertEqual(self.bookings(), 0)
+
+    def test_only_who_may_say_yes_or_began_it_can_say_no(self) -> None:
+        task = self.work(self.new("Create a two-floor building called Maple House with 4 classrooms for 40 students on each floor"))
+        self.assertNotIn(task["task_id"], [t["task_id"] for t in self.ok("GET", "", self.manager)["tasks"]])
+        for word in ("yes", "no"):
+            self.refused(self.call("POST", f"{BASE}/{task['task_id']}/{word}", self.manager, {}), 403)
+        self.assertEqual(self.store.tasks[task["task_id"]]["status"], "NEEDS_YES")
+        seats = self.work(self.seats())  # a manager may book rooms, so this one is theirs to answer too
+        self.assertEqual(self.ok("POST", f"/{seats['task_id']}/no", self.manager, {})["status"], "DONE")
+
+    def test_every_kind_of_admin_of_the_institution_may_use_tasks(self) -> None:
+        for role in ("PLATFORM_ADMIN", "ON_PREM_ADMIN"):
+            self.assertIn("tasks", deps.supervisor.overview(COLLEGE, role, "admin@example.com"))
+
     def test_what_is_missing_is_asked_for(self) -> None:
         task = self.new("Allocate classrooms for 60 students")
         self.assertEqual((task["status"], [a["name"] for a in task["asks"]], task["steps"]), ("ASKING", ["day", "start", "end"], []))

@@ -345,7 +345,8 @@ def problems(layout: Layout) -> List[Dict[str, Any]]:
                 say(f"{_name(p)} has {p['seats']} seats and one door.", p, wrong=False)
             if stairs and p["doors"]:
                 a, b = door_line(p, p["doors"][0])
-                x, y = ((a + b) / 2, p["y"]) if p["doors"][0]["side"] in "NS" else (p["x"], (a + b) / 2)
+                side = p["doors"][0]["side"]
+                x, y = ((a + b) / 2, p["y"] + (p["d"] if side == "S" else 0)) if side in "NS" else (p["x"] + (p["w"] if side == "E" else 0), (a + b) / 2)
                 way = min(abs(x - s["x"] - s["w"] / 2) + abs(y - s["y"] - s["d"] / 2) for s in stairs)
                 if way > FAR:
                     far.append(p)

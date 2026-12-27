@@ -173,7 +173,7 @@ class BuildingPlans:
             kind = s["type"] if s["type"] in KINDS else "storage_room" if s.get("unit_category") in ("STORAGE", "UTILITY") else "classroom"
             known.append({"kind": kind, "count": 1, "on": [floors.get(s["floor_id"], lowest) - lowest + 1], "seats": s["capacity"], "w": size.get("w") or 0, "d": size.get("d") or 0, "near": "",
                           "given": {"code": s["code"], "name": s["name"], "space_id": s["space_id"], "type": s["type"], "department": s.get("department") or ""}})
-        return {"name": building["name"], "floors": max(1, len(floors)), "rooms": known, "lowest": lowest}
+        return {"name": building["name"], "floors": max(floors.values(), default=lowest) - lowest + 1, "rooms": known, "lowest": lowest}
 
     # ---- versions ----
     def _keep(self, plan: Dict[str, Any], layout: Layout, what: str, email: Optional[str]) -> None:

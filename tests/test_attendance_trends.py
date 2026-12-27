@@ -2,7 +2,7 @@
 
 import random
 import unittest
-from datetime import timedelta
+from datetime import timedelta, timezone
 from unittest.mock import patch
 
 from backend import deps
@@ -84,6 +84,20 @@ class TestCodeInClass(AttendanceCase):
         self.take(event, _1="A", _2="P", _3="P", _4="P")
         self.ok("POST", "/mine/scan", self.student, {"code": shown["link"]})
         self.assertEqual(self.marks(event)["1"], "A")
+
+    def test_the_code_ends_with_the_class_in_every_time_zone(self) -> None:
+        self.ready()
+        for hours in (-5, 5.5):
+            zone = timezone(timedelta(hours=hours))
+            event = self.lesson()
+            self.store.schedules[event]["end_time"] = (utc_now() + timedelta(minutes=30)).astimezone(zone).isoformat()
+            self.ok("PUT", f"/classes/{event}/code", self.teacher, {"on": True})
+            self.ok("POST", "/mine/scan", self.student, {"code": self.ok("GET", f"/classes/{event}/code", self.teacher)["link"]})
+            later = utc_now() + timedelta(minutes=60)
+            key = self.store.attendance_settings[COLLEGE]["codes"][event]["key"]
+            with patch("backend.attendance_codes.utc_now", return_value=later):
+                code = deps.attendance_codes._code(key, int(later.timestamp()) // 20)
+                self.assertIn("not shown", self.ok("POST", "/mine/scan", self.student, {"code": f"x?attend={event}.{code}"}, 400)["detail"])
 
     def test_an_old_a_wrong_and_a_stopped_code(self) -> None:
         self.ready()

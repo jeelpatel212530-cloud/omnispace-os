@@ -233,6 +233,32 @@ class TestPlans(PlanCase):
         self.assertEqual((again["updated"], again["created"]), (rooms, sum(p["kind"] in KINDS and p["floor"] == 3 for p in taller["layout"]["parts"])))
         self.assertGreater(again["created"], 0)
 
+    def test_a_building_with_a_floor_without_rooms_keeps_its_rooms_where_they_are(self) -> None:
+        plan = self.ask("POST", body={"text": "three floor block called East Wing with 2 classrooms on each floor"})
+        done = self.ask("POST", f"/{plan['plan_id']}/publish", {"version": 1})
+        mine = {f["floor_id"]: f for f in self.store.floors.values() if f["building_id"] == done["building_id"]}
+        with deps.persistence.change(self.store, COLLEGE):
+            middle = next(k for k, f in mine.items() if f["level"] == 2)
+            for key in [k for k, s in self.store.spaces.items() if s["floor_id"] == middle]:
+                del self.store.spaces[key]
+            del self.store.floors[middle]
+        def where() -> dict:
+            return {s["code"]: self.store.floors[s["floor_id"]]["level"] for s in self.store.spaces.values() if s["building_id"] == done["building_id"]}
+        before = where()
+        self.assertEqual(set(before.values()), {1, 3})
+        other = self.ask("POST", body={"building_id": done["building_id"]})
+        self.assertEqual({p["code"]: p["floor"] for p in other["layout"]["parts"] if p["kind"] in KINDS}, before)
+        self.ask("POST", f"/{other['plan_id']}/publish", {"version": 1})
+        self.assertEqual(where(), before)
+
+    def test_the_way_to_the_stairs_begins_at_the_door(self) -> None:
+        layout = self.ask("POST", body={"text": "two floor block called East Wing with 2 classrooms on each floor"})["layout"]
+        stairs = {**of(layout, "stairs", 2)[0], "x": 0.0, "y": 0.0, "w": 2.0, "d": 2.0}
+        room = {**of(layout, "classroom", 2)[0], "x": 20.0, "w": 6.0, "d": 10.0}
+        for side, at, y, far in (("S", 3.0, 0.0, True), ("N", 3.0, 0.0, False), ("E", 5.0, 0.0, False), ("E", 5.0, 3.0, True), ("W", 5.0, 3.0, False)):
+            one = {**layout, "parts": [stairs, {**room, "y": y, "doors": [{"side": side, "at": at, "w": 0.0}]}]}
+            self.assertEqual(any("to the next stairs" in p["text"] for p in plan_geometry.problems(one)), far, (side, y))
+
     def test_the_size_of_the_site_stays_in_the_file(self) -> None:
         plan = self.ask("POST", body={"text": "two floor block called East Wing with one classroom on each floor on a site of 10 x 10 m"})
         self.assertTrue(any("does not fit on the site" in p["text"] for p in plan["problems"]))

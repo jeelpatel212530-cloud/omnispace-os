@@ -87,6 +87,14 @@ class TestForecast(LookingAhead):
             self.assertEqual((word["checked"], word["held"], word["drifted"]), (8, 8 - wrong, drifted))
 
 
+    def test_a_closed_room_is_not_counted(self) -> None:
+        self.add(NOW + timedelta(days=7), self.rooms[0], 5)
+        for room in self.rooms:
+            room["status"] = "MAINTENANCE"
+        found = self.look.what_if(self.tenant, (NOW + timedelta(days=7)).date().isoformat(), 0, [], [])
+        self.assertEqual((found["now"]["without"], found["then"]["without"]), (1, 1))
+        self.assertTrue(any("closed today" in n for n in found["notes"]))
+
     def test_what_is_written_down_is_what_the_page_shows(self) -> None:
         numbers = random.Random(5)
         for _ in range(12):

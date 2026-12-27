@@ -50,7 +50,7 @@ class Codes:
     def show(self, tenant_id: str, role: str, email: Optional[str], event_id: str, on: bool) -> Dict[str, Any]:
         """Begin to show the code, or stop. After that no code of this class works any more."""
         ev = self._class(tenant_id, role, email, event_id)
-        codes = {k: v for k, v in self._shown_codes(tenant_id).items() if v["until"] > iso_now() and k != event_id}
+        codes = {k: v for k, v in self._shown_codes(tenant_id).items() if parse_iso(v["until"]) > utc_now() and k != event_id}
         if on:
             codes[event_id] = {"key": secrets.token_hex(16), "until": ev["end_time"]}
         self.store.attendance_settings[tenant_id] = {**self.store.attendance_settings[tenant_id], "codes": codes}
@@ -75,7 +75,7 @@ class Codes:
         event_id, _, code = text.strip().rpartition("attend=")[2].rpartition(".")
         shown, now = self._shown_codes(tenant_id).get(event_id), utc_now()
         step = int(now.timestamp()) // NEW_CODE
-        if not shown or shown["until"] <= iso_now():
+        if not shown or parse_iso(shown["until"]) <= now:
             raise ValueError("This code is not shown any more. Ask your teacher.")
         if not any(hmac.compare_digest(self._code(shown["key"], step - back).encode(), code.encode()) for back in range(STILL_GOOD + 1)):
             raise ValueError("The code has changed since. Scan the one that is on the screen now.")

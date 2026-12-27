@@ -273,14 +273,18 @@ class Foresight:
         if not classes:
             raise CannotLookAhead(f"There are no classes in the week from {monday.isoformat()}. Choose a week of the term.")
         kinds = {s["space_id"]: special_kind(s) for s in rooms}
-        now = [(int(s["capacity"]), kinds[s["space_id"]]) for s in rooms]
-        then = [(int(s["capacity"]), kinds[s["space_id"]]) for s in rooms if not {s["space_id"], s["building_id"]} & set(closed)]
+        shut = self.store.closed_rooms(tenant_id)
+        usable = [s for s in rooms if s["space_id"] not in shut]
+        now = [(int(s["capacity"]), kinds[s["space_id"]]) for s in usable]
+        then = [(int(s["capacity"]), kinds[s["space_id"]]) for s in usable if not {s["space_id"], s["building_id"]} & set(closed)]
         then += [(seats, "") for count, seats in new_rooms for _ in range(count)]
         sizes = [int(ev.get("attendee_count") or 0) for ev in classes]
         grown = [math.ceil(round(n * (100 + more_students) / 100, 6)) for n in sizes]
         before, after = self._count(tenant_id, classes, sizes, kinds, now), self._count(tenant_id, classes, grown, kinds, then)
         notes = ["Counted are seats and types of rooms. Equipment, ways and what a department may use are not looked at, so more can be missing than this says.",
                  "The timetable stays as it is: another hour could solve some of it."]
+        if shut:
+            notes.append(f"{len(shut)} room{'s are' if len(shut) != 1 else ' is'} closed today and not counted, in neither column.")
         if not all(sizes):
             notes.append(f"{sizes.count(0)} of {len(classes)} classes have no number of students, so any room counts as big enough for them.")
         if not (before["certain"] and after["certain"]):
