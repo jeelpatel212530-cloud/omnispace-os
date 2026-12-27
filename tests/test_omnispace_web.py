@@ -77,7 +77,7 @@ class TestOmniSpaceAllSixPhases(unittest.TestCase):
 
         # Adapter tier switching
         on_prem = AdapterRegistry.describe_tier("ON_PREM", "OLLAMA_LOCAL", False)
-        self.assertIn("MinIO", on_prem["storage_adapter"])
+        self.assertIn("own server", on_prem["storage_adapter"])  # it once promised MinIO, which was never there
 
     def test_phase2_grid_etl_and_priority_preemption_scheduler(self) -> None:
         # Grid builder publishes normalized SVG space

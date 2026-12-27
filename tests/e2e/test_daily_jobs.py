@@ -1419,7 +1419,7 @@ def the_assistant_answers_from_a_document_and_asks_before_it_cancels(browser: Br
     page.fill("#chatPrompt", "Book A301 tomorrow 9 to 10 pm for Chess club")
     page.locator("#chatForm").get_by_role("button", name="Send").click()
     expect(page.locator("#chatHistory")).to_contain_text("Booked A301")
-    page.fill("#chatPrompt", "Cancel my booking in A301 tomorrow at 6 pm")
+    page.fill("#chatPrompt", "Cancel my booking in A301 tomorrow at 9 pm")
     page.locator("#chatForm").get_by_role("button", name="Send").click()
     page.get_by_role("button", name="Yes, do it").click()
     expect(page.locator("#chatHistory")).to_contain_text("Cancelled: Chess club")

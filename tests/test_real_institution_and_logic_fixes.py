@@ -265,8 +265,7 @@ class TestAssistantAnalyticsEnergyAndRealInstitutions(unittest.TestCase):
         self.assertNotIn("/api/v1/bms/spaces/sp-sh201/throttle", app_js)
         self.assertIn("First step: add your first building", app_js)
 
-        kiosk_html = (ROOT / "frontend" / "kiosk.html").read_text()
-        self.assertIn("104px", kiosk_html)
+        self.assertIn("104px", (ROOT / "frontend" / "kiosk.css").read_text())
 
         styles_css = (ROOT / "frontend" / "styles.css").read_text()
         self.assertNotIn("overflow-x: clip", styles_css, "too wide parts are fixed, not hidden: see tests/e2e/test_daily_jobs.py")

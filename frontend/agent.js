@@ -5,7 +5,7 @@
 
   const row = (p, buttons) => `<li><div><strong>${esc(p.title)}</strong><div>${esc(p.status === "WAITING" || p.status === "NEEDS_YOU" ? p.plan : `${STATUS[p.status]}. ${p.status === "DECLINED" ? "" : p.checked || ""}`)}</div>
     ${p.done_at ? `<div class="muted small">${esc(`${when(p.done_at)}, ${p.by || "by itself"}`)}</div>` : ""}</div><div class="inline-actions">${buttons}</div></li>`;
-  const button = (p, decision, text, kind = "") => `<button type="button" class="btn small ${kind}" data-act="agentDecide" data-id="${esc(p.proposal_id)}" data-decision="${decision}">${text}</button>`;
+  const button = (p, decision, text, kind = "") => !may("agent") ? "" : `<button type="button" class="btn small ${kind}" data-act="agentDecide" data-id="${esc(p.proposal_id)}" data-decision="${decision}">${text}</button>`;
 
   async function draw() {
     const { settings, kinds, open, past } = await api(`/api/v1/agent/${here()}`);

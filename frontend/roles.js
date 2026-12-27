@@ -62,6 +62,7 @@ const MAY = {
   addUse: "MAIC",
   editEquipment: "MA",
   walkingTimes: "MA",
+  agent: "MAI", // decide what the operations agent does; the platform team may only look
   shifts: "MAIP",
   editShifts: "MA",
   askPass: "TMAI",
