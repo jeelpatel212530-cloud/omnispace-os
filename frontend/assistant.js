@@ -75,6 +75,7 @@
 
   // ---- documents it answers from ------------------------------------------------------
   async function drawDocuments() {
+    if (!may("documents")) return;
     const { documents, reads_meaning: meaning } = await api(`/api/v1/knowledge/${here()}`);
     $("documentsCard").classList.toggle("hidden", !documents.length && !may("addDocuments"));
     fill("documentList", documents.map((d) => `<li><div><strong>${esc(d.name)}</strong> ${d.audience === "STAFF" ? '<span class="badge plain">Staff only</span>' : ""}

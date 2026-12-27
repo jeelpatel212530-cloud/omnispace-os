@@ -300,7 +300,7 @@ class TestAssistantOffers(TaskCase):
 class TestReportAndAttendance(TaskCase):
     def test_attendance_is_not_kept_in_a_task(self) -> None:
         compared = {"classes": 9, "percent": 81.5, "rows": [{"name": "Life sciences", "percent": 81.5, "classes": 9}]}
-        with patch.object(deps.attendance, "settings", lambda _t: {"students": True}), patch.object(deps.attendance_trends, "compare", lambda *_a: compared):
+        with patch.object(deps.attendance, "settings", lambda _t: {"students": True, "staff": False}), patch.object(deps.attendance_trends, "compare", lambda *_a: compared):
             task = self.work(self.new("Generate a performance report"))
             self.assertIn(["Life sciences", "81.5% in 9 classes"], next(s for s in task["report"]["sections"] if s["title"] == "Attendance")["rows"])
         kept = json.dumps(self.store.tasks[task["task_id"]])

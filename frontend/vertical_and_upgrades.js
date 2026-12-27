@@ -22,7 +22,7 @@
     applyRoles();
     renderAccount();
     renderRoleSelect();
-    if (state.hiddenTabs.includes(state.section)) openSection("tab-command");
+    if (isClosed(state.section)) openSection("tab-command");
   }
 
   async function load() {

@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import PlainTextResponse, Response
 from pydantic import Field
 
-from backend import archive, extra_rights
+from backend import archive, extra_rights, institution_parts
 from backend.core import PermissionDeniedError, campus_timezone_name, class_title, parse_campus_time, utc_now
 from backend.deps import (
     OPS_ROLES,
@@ -565,6 +565,8 @@ def get_state(tenant_id: str = Query("horizon-univ"), request: Request = None) -
             "organizations": list(store.organizations.values()) if sees_all_orgs else [org],
             "active_org": org,
             "timezone": campus_timezone_name(org),
+            "parts_off": institution_parts.off(org),
+            "closed_tabs": institution_parts.closed_tabs(org),
             "adapters": AdapterRegistry.describe_tier(
                 org["deployment_tier"], org["ai_copilot_mode"], org["wifi_polling_enabled"]
             ),

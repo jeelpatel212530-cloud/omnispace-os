@@ -16,7 +16,7 @@ from collections import defaultdict
 from datetime import date, datetime, timedelta
 from typing import Any, Callable, Dict, Iterable, List, NamedTuple, Optional, Tuple
 
-from backend import source_reader
+from backend import institution_parts, source_reader
 from backend.core import ConflictError, OmniSpaceStore, PermissionDeniedError, campus_timezone, class_title, iso_now, parse_iso, utc_now
 from backend.extra_rights import CLASS_REPRESENTATIVE
 from backend.platform_access import PLATFORM_ROLES
@@ -172,7 +172,8 @@ class Attendance:
         return {name: saved.get(name, value) for name, value in DEFAULTS.items()}
 
     def is_on(self, tenant_id: str) -> Dict[str, bool]:
-        return {part: bool(self.settings(tenant_id)[part]) for part in ("students", "staff")}
+        there = institution_parts.is_on(self.store, tenant_id, "attendance")
+        return {part: there and bool(self.settings(tenant_id)[part]) for part in ("students", "staff")}
 
     def change_settings(self, tenant_id: str, wanted: Dict[str, Any]) -> Dict[str, Any]:
         for name, (least, most) in LIMITS.items():
@@ -770,7 +771,7 @@ class Attendance:
 
     def knows_name_in(self, tenant_id: str, text: str) -> bool:
         """Whether a sentence holds the name or roll number of a student, so that it is not kept and not sent anywhere."""
-        if not self.settings(tenant_id)["students"]:
+        if not self.is_on(tenant_id)["students"]:
             return False
         words = set(re.findall(r"[^\W_]{4,}", text.lower()))
         return any(
@@ -837,7 +838,7 @@ class Attendance:
 
     def teachers(self, tenant_id: str) -> Callable[[Dict[str, Any]], List[str]]:
         """For a class: the teachers that are named for the course of its groups."""
-        groups = _Groups(self.store, tenant_id) if self.settings(tenant_id)["students"] else None
+        groups = _Groups(self.store, tenant_id) if self.is_on(tenant_id)["students"] else None
         return lambda ev: list(dict.fromkeys(o.teacher for o in groups.options(ev) if o.teacher)) if groups else []
 
     def _rooms_in_use(self, tenant_id: str, running: Dict[str, Dict[str, Any]]) -> None:

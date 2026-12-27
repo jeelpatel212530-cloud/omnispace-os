@@ -31,6 +31,7 @@ from backend.assistant_model import ask_model
 from backend.assistant_reading import When
 from backend.days_off import names_on
 from backend.extra_rights import current_rights, role_at, role_for
+from backend.institution_parts import is_on
 from backend.knowledge import Knowledge
 from backend.local_llm import LocalModel
 from backend.prompts import CAMPUS, ROOMS_ONLY
@@ -651,6 +652,8 @@ class AICopilotAgent:
             if utc_now() - parse_iso(r["timestamp"]) < REMEMBERED and r["prompt"] != ABOUT_ATTENDANCE:
                 before = [{"role": "user", "content": r["prompt"][:500]}, {"role": "assistant", "content": r["response"][:500]}, *before]
         def problems() -> str:
+            if not is_on(self.store, a.tenant_id, "agent"):
+                return "The operations agent is switched off."
             return self.operations.in_words(a.tenant_id, a.role) if ROLE_PERMISSIONS[a.role].get("manage_hierarchy") else "Only the facility manager and admins can see this."
 
         done = ask_model(

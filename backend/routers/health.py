@@ -7,13 +7,16 @@ from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 
+from backend import measuring
 from backend.core import PermissionDeniedError, TenantIsolationError
 from backend.deps import (
+    METRICS_PATH,
     CORS_ALLOWED_ORIGINS,
     OPS_ROLES,
     PLATFORM_ROLES,
     _current_session,
     _handle_err,
+    _metrics_key,
     _require_role,
     _resolve_actor,
     auth_manager,
@@ -147,13 +150,27 @@ def health(request: Request) -> Dict[str, Any]:
     }
 
 
-def _require_platform_session(request: Optional[Request]) -> None:
+def _require_platform_session(request: Optional[Request], owner: bool = False) -> None:
     """The server and its whole database are the platform team's business, not one organisation's."""
     session = _current_session(request) if request is not None else None
     if session is None and not auth_manager.require_auth:
         return
     if session is None or session.get("role") not in PLATFORM_ROLES:
         raise PermissionDeniedError("Only the platform team can open this.")
+    if owner and session["role"] != "MASTER_OWNER":
+        raise PermissionDeniedError("Only the platform owner can change this.")
+
+
+@router.get(METRICS_PATH)
+def metrics(request: Request) -> Response:
+    """Numbers about this server for Prometheus: with METRICS_TOKEN, or for the platform team. See docs/monitoring.md."""
+    if not _metrics_key(request):
+        try:
+            _require_platform_session(request)
+        except PermissionDeniedError as exc:
+            _handle_err(exc)
+    ready = health_ready()
+    return Response(measuring.as_text(ready["database"], ready["scheduler"]["jobs"], len(ready["problems"])), media_type="text/plain; version=0.0.4")
 
 
 @router.get("/api/v1/persistence/status")

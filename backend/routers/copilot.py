@@ -6,6 +6,7 @@ from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, Query, Request
 
+from backend import institution_parts
 from backend.core import TenantIsolationError
 from backend.deps import (
     OPS_ROLES,
@@ -21,6 +22,8 @@ from backend.deps import (
     may_change,
     require_mutation_auth,
     right_sizing_engine,
+    store,
+    switched_off,
     voice_engine,
 )
 from backend.routers.body import Body, FileText, LongText
@@ -94,7 +97,7 @@ def copilot_chat(req: CopilotChatReq, request: Request) -> Dict[str, Any]:
         tenant_id, role = _resolve_actor(request, req.tenant_id, req.role)
         return copilot_agent.chat(
             tenant_id, role, req.prompt, email=_session_email(request), space_id=req.space_id_context,
-            on_screen=lambda path: may_change(request, tenant_id, path), confirms=req.confirms,
+            on_screen=lambda path: may_change(request, tenant_id, path) and not switched_off(tenant_id, path), confirms=req.confirms,
         )
     except Exception as exc:
         _handle_err(exc)
@@ -179,6 +182,7 @@ def speak_to_door_tablet(target_tenant_id: str, space_id: str, req: DoorVoiceReq
     """A spoken sentence at a door tablet: for its own room only, and nothing its buttons cannot do."""
     try:
         _authorize_kiosk(request, target_tenant_id, space_id, STAFF_ROLES)
+        institution_parts.check_path(store, target_tenant_id, "/api/v1/voice/")
         return voice_engine.execute_voice_command(
             target_tenant_id, "KIOSK_DEVICE", req.transcript, source="VOICE_KIOSK", require_wake_word=req.require_wake_word,
             space_id_context=space_id, alternatives=req.alternatives, allow_mutations=req.allow_mutations, door_tablet=True,

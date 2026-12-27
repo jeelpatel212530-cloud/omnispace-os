@@ -327,6 +327,7 @@
     const open = Boolean(state.data);
     if (open) { drawSettings(); fillSelect("spotRoom", roomOptions()); }
     return Promise.all([
+      open && window.drawParts(),
       open && may("olderRecords") && drawKeep().then(() => (older.rows.length ? null : loadOlder())),
       open && may("auditTrail") && loadAudit(),
       open && may("messages") && drawMessages(),

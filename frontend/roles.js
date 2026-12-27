@@ -87,6 +87,7 @@ const MAY = {
 
   // assistant and energy
   chat: "STMAIC",
+  documents: "STMAIC",
   energy: "MAIP",
   switchEnergy: "MAI",
   recordSavings: "MA",
@@ -108,6 +109,7 @@ const MAY = {
   sensors: "MAI",
   sensorKeys: "A",
   settings: "AI",
+  partsAndPlan: "A",
   institutionType: "A",
   olderRecords: "MAIP",
   keepDays: "AI",
@@ -132,7 +134,7 @@ const RIGHT = {
   shifts: "manage_repairs", editShifts: "manage_repairs", editCampus: "manage_rooms", "tab-building-plans": "manage_rooms", addRoomOnly: "manage_rooms", buildingMode: "manage_rooms", closeWing: "manage_rooms",
   walkingTimes: "manage_rooms", askPass: "ask_visitors", approvePass: "manage_visitors", revokePass: "manage_visitors", gate: "manage_visitors", takeAttendance: "take_attendance",
   attendanceReports: "see_attendance", studentLists: "student_lists", peopleList: "manage_people", report: "see_reports", spotCheck: "see_reports", olderRecords: "see_reports",
-  findEmpty: "see_reports", "tab-foresight": "see_reports", "tab-tasks": "manage_timetable", advice: "see_reports", addMaterial: "add_material", addDocuments: "add_material", chat: "use_assistant",
+  findEmpty: "see_reports", "tab-foresight": "see_reports", "tab-tasks": "manage_timetable", advice: "see_reports", addMaterial: "add_material", addDocuments: "add_material", chat: "use_assistant", documents: "use_assistant",
 };
 const OPENS = { // a section is there for whom it holds something
   "tab-allocation": ["giveRooms", "approvePlans"],
@@ -140,7 +142,7 @@ const OPENS = { // a section is there for whom it holds something
   "tab-ai": ["chat", "energy"],
   "tab-vertical-ops": ["askPass", "approvePass", "shifts"],
   "tab-governance": ["peopleList", "adminPrivacy", "platform"],
-  "tab-devops": ["olderRecords", "auditTrail", "report", "settings", "messages", "vault", "platform"],
+  "tab-devops": ["partsAndPlan", "olderRecords", "auditTrail", "report", "settings", "messages", "vault", "platform"],
 };
 
 const ROLE_LETTER = {
@@ -161,7 +163,12 @@ function myLetters() {
 const NOT_IN_DEMO = ["editMessages"]; // the server keeps the platform team out of these everywhere
 const WHEN_SWITCHED_ON = { myAttendance: "students", takeAttendance: "students", attendanceReports: "students", studentLists: "students", staffHere: "staff", staffList: "staff" }; // attendance is off to begin with
 
+const PART_OF = { chat: "assistant", documents: "documents", addDocuments: "documents", askPass: "visitors", approvePass: "visitors", revokePass: "visitors", gate: "visitors" }; // backend/institution_parts.py
+/** A section that this type of institution does not use, or that is switched off for this one. */
+const isClosed = (tab) => state.hiddenTabs.includes(tab) || (state.data?.closed_tabs || []).includes(tab);
+
 function may(what) {
+  if ((state.data?.parts_off || []).includes(PART_OF[what])) return false;
   if (isPlatformRole(state.role) && NOT_IN_DEMO.includes(what)) return false;
   if (WHEN_SWITCHED_ON[what] && !state.data?.attendance?.[WHEN_SWITCHED_ON[what]]) return false;
   if (OPENS[what]) return OPENS[what].some(may);
@@ -175,7 +182,7 @@ function may(what) {
 function applyRoles() {
   document.querySelectorAll("[data-may]").forEach((el) => el.classList.toggle("hidden", !el.dataset.may.split(" ").some(may)));
   document.querySelectorAll("#phaseTabs .tab").forEach((tab) => {
-    tab.classList.toggle("hidden", !may(tab.dataset.tab) || state.hiddenTabs.includes(tab.dataset.tab));
+    tab.classList.toggle("hidden", !may(tab.dataset.tab) || isClosed(tab.dataset.tab));
   });
   const names = { // a section is called after what this person finds in it
     "tab-scheduler": may("book") ? "Timetable and booking" : "Timetable and free rooms",

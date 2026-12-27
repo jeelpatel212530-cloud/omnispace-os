@@ -7,13 +7,14 @@
   <link rel="manifest" href="/manifest.json" />
   <meta name="theme-color" content="#111a2e" />
   <link rel="icon" href="/static/badges/shadow-wolf.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="/static/styles.css?v=16cd0ec9cde3" />
+  <link rel="stylesheet" href="/static/styles.css?v=851aa6c73b4b" />
 </head>
 <body class="signed-out">
   <a class="skip-link" href="#main">Go to the content</a>
   <header class="topbar">
     <button type="button" id="btnMenu" class="btn menu-button" data-act="menu" aria-expanded="false" aria-controls="sideMenu">Menu</button>
     <h1 class="brand"><span class="logo-dot" aria-hidden="true"></span>OmniSpace</h1>
+    <img id="tenantLogo" class="tenant-logo hidden" alt="" />
     <strong id="tenantName" class="tenant-name hidden"></strong>
     <label id="tenantPick" class="tenant-pick hidden"><span class="sr-only">Institution</span><select id="tenantSelect"></select></label>
     <span class="topbar-end">
@@ -528,7 +529,7 @@
             <input id="chatPrompt" name="prompt" required autocomplete="off" placeholder="For example: which rooms are free at 3 pm?" /><button type="submit" class="btn primary">Send</button></form>
         </section>
         <div>
-          <section id="documentsCard" class="card hidden" data-may="chat"><h3>Documents it answers from</h3>
+          <section id="documentsCard" class="card hidden" data-may="documents"><h3>Documents it answers from</h3>
             <p class="muted">Exam rules, library hours, the hostel handbook. The assistant says which document and page an answer is from. They are kept encrypted and are not sent to any AI service outside. <span id="documentsHow"></span></p>
             <ul id="documentList" class="rows scroll"></ul>
             <form id="documentForm" class="form-grid" data-may="addDocuments"><label>The file <input name="file" type="file" accept=".pdf,.docx,.txt,.md" required /></label>
@@ -779,6 +780,9 @@
       <div class="section-head"><h2 id="h-institution" tabindex="-1">Our institution</h2></div>
       <div class="grid-2">
         <div>
+          <section class="card" data-may="editProfile"><h3>Logo and colour</h3>
+            <form id="lookForm" class="form-grid"><label>Logo, 60 KB at most <input name="logo" type="file" accept="image/png,image/jpeg,image/webp" /></label><label>Colour of the buttons <input name="colour" type="color" value="#2563eb" /></label>
+              <div class="inline-actions full"><button type="submit" class="btn primary">Save</button><button type="button" class="btn" data-act="lookReset">Back to the look of OmniSpace</button></div></form></section>
           <section class="card"><div id="ovProfilePreview"></div>
             <details data-may="editProfile"><summary>Change this</summary>
               <form id="ovOrgProfileForm" class="form-grid">
@@ -963,6 +967,8 @@
         <ul id="messagesMissing" class="rows"></ul><div class="inline-actions" data-may="editMessages"><button type="button" class="btn" data-act="testMessage">Send a test message</button></div><div id="s6NotifyOutput" class="result hidden"></div>
         <details><summary>Messages so far</summary><ul id="messageLog" class="rows scroll"></ul></details></section>
       <div class="grid-2">
+        <section class="card" data-may="partsAndPlan"><h3>Parts and plan</h3><p class="muted">Switch off what you do not use. It disappears for everybody, and nothing is deleted.</p>
+          <form id="partsForm"><div id="partsList" class="checks"></div><div class="inline-actions"><button type="submit" class="btn">Save</button></div></form><div id="planUsed"></div></section>
         <section class="card" data-may="institutionType settings"><h3>Settings</h3>
           <form id="institutionTypeForm" class="form-grid" data-may="institutionType"><label>Type of institution <select name="vertical_id" id="voVerticalSelect"><option value="academic">School, college or university</option><option value="corporate">Company</option><option value="healthcare">Hospital</option><option value="housing_society">Housing society</option><option value="high_rise">High-rise building</option></select></label>
             <div class="form-button"><button type="submit" class="btn">Change the type</button></div><p class="muted full">Now: <span id="verticalActiveBadge"></span></p></form>
@@ -1009,32 +1015,33 @@
     </div>
   </div>
 
-  <script src="/static/roles.js?v=16cd0ec9cde3"></script>
-  <script src="/static/ui.js?v=16cd0ec9cde3"></script>
-  <script src="/static/app.js?v=16cd0ec9cde3"></script>
-  <script src="/static/rooms.js?v=16cd0ec9cde3"></script>
-  <script src="/static/qr.js?v=16cd0ec9cde3"></script>
-  <script src="/static/bookings.js?v=16cd0ec9cde3"></script>
-  <script src="/static/agent.js?v=16cd0ec9cde3"></script>
-  <script src="/static/allocation.js?v=16cd0ec9cde3"></script>
-  <script src="/static/exams.js?v=16cd0ec9cde3"></script>
-  <script src="/static/sources.js?v=16cd0ec9cde3"></script>
-  <script src="/static/buildings.js?v=16cd0ec9cde3"></script>
-  <script src="/static/building_plans.js?v=16cd0ec9cde3"></script>
-  <script src="/static/foresight.js?v=16cd0ec9cde3"></script>
-  <script src="/static/tasks.js?v=16cd0ec9cde3"></script>
-  <script src="/static/attendance.js?v=16cd0ec9cde3"></script>
-  <script src="/static/repairs.js?v=16cd0ec9cde3"></script>
-  <script src="/static/visitors.js?v=16cd0ec9cde3"></script>
-  <script src="/static/assistant.js?v=16cd0ec9cde3"></script>
-  <script src="/static/institution.js?v=16cd0ec9cde3"></script>
-  <script src="/static/people.js?v=16cd0ec9cde3"></script>
-  <script src="/static/platform.js?v=16cd0ec9cde3"></script>
-  <script src="/static/platform_access.js?v=16cd0ec9cde3"></script>
-  <script src="/static/advanced.js?v=16cd0ec9cde3"></script>
-  <script src="/static/workspace_spatial.js?v=16cd0ec9cde3"></script>
-  <script src="/static/vertical_and_upgrades.js?v=16cd0ec9cde3"></script>
+  <script src="/static/roles.js?v=851aa6c73b4b"></script>
+  <script src="/static/ui.js?v=851aa6c73b4b"></script>
+  <script src="/static/app.js?v=851aa6c73b4b"></script>
+  <script src="/static/rooms.js?v=851aa6c73b4b"></script>
+  <script src="/static/qr.js?v=851aa6c73b4b"></script>
+  <script src="/static/bookings.js?v=851aa6c73b4b"></script>
+  <script src="/static/agent.js?v=851aa6c73b4b"></script>
+  <script src="/static/allocation.js?v=851aa6c73b4b"></script>
+  <script src="/static/exams.js?v=851aa6c73b4b"></script>
+  <script src="/static/sources.js?v=851aa6c73b4b"></script>
+  <script src="/static/buildings.js?v=851aa6c73b4b"></script>
+  <script src="/static/building_plans.js?v=851aa6c73b4b"></script>
+  <script src="/static/foresight.js?v=851aa6c73b4b"></script>
+  <script src="/static/tasks.js?v=851aa6c73b4b"></script>
+  <script src="/static/parts.js?v=851aa6c73b4b"></script>
+  <script src="/static/attendance.js?v=851aa6c73b4b"></script>
+  <script src="/static/repairs.js?v=851aa6c73b4b"></script>
+  <script src="/static/visitors.js?v=851aa6c73b4b"></script>
+  <script src="/static/assistant.js?v=851aa6c73b4b"></script>
+  <script src="/static/institution.js?v=851aa6c73b4b"></script>
+  <script src="/static/people.js?v=851aa6c73b4b"></script>
+  <script src="/static/platform.js?v=851aa6c73b4b"></script>
+  <script src="/static/platform_access.js?v=851aa6c73b4b"></script>
+  <script src="/static/advanced.js?v=851aa6c73b4b"></script>
+  <script src="/static/workspace_spatial.js?v=851aa6c73b4b"></script>
+  <script src="/static/vertical_and_upgrades.js?v=851aa6c73b4b"></script>
   <!-- Loaded by app.js the first time somebody uses the voice assistant. -->
-  <script type="text/plain" id="voiceScript" data-src="/static/voice_assistant.js?v=16cd0ec9cde3"></script>
+  <script type="text/plain" id="voiceScript" data-src="/static/voice_assistant.js?v=851aa6c73b4b"></script>
 </body>
 </html>

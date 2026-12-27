@@ -25,7 +25,8 @@
       const [text, look] = ACCESS[o.your_access] || [];
       const open = !o.your_access || ["OPEN", "SAMPLE"].includes(o.your_access);
       return `<li><div><strong>${esc(o.name)}</strong> ${text ? `<span class="badge ${look}">${text}</span>` : ""}<div class="muted">On ${esc(HOSTING[o.deployment_tier] || o.deployment_tier)}</div></div>
-        <button type="button" class="btn ${open ? "primary" : ""}" data-act="chooseInstitution" data-id="${esc(o.tenant_id)}">${open ? "Open" : "Ask for access"}</button></li>`;
+        <button type="button" class="btn ${open ? "primary" : ""}" data-act="chooseInstitution" data-id="${esc(o.tenant_id)}">${open ? "Open" : "Ask for access"}</button>
+        ${may("platformOwner") ? `<button type="button" class="btn small" data-act="institutionPlan" data-id="${esc(o.tenant_id)}" data-name="${esc(o.name)}">Plan and limits</button>` : ""}</li>`;
     }).join("") || '<li class="muted">No institution yet. Create the first one.</li>');
 
     const buttons = (kind, id, active, name) => `<div class="inline-actions"><button type="button" class="btn small" data-act="${kind}Status" data-id="${esc(id)}" data-name="${esc(name)}" data-to="${active ? "SUSPENDED" : "ACTIVE"}">${active ? "Suspend" : "Let back in"}</button>

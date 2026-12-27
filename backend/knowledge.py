@@ -20,6 +20,7 @@ from typing import Any, Dict, Iterable, List, NamedTuple, Optional, Tuple
 
 from backend.core import OmniSpaceStore, PermissionDeniedError, iso_now
 from backend.extra_rights import is_visitor
+from backend.institution_parts import is_on
 from backend.local_llm import LocalModel, LocalModelError, alike, pack_vector, unpack_vector
 from backend.platform_access import PLATFORM_ROLES, SAMPLE_ORGS
 
@@ -162,6 +163,8 @@ class Knowledge:
 
     def search(self, tenant_id: str, role: str, question: str, most: int = 4) -> List[Passage]:
         """The passages that are most about the question, best first."""
+        if not is_on(self.store, tenant_id, "documents"):
+            return []
         documents = self._of(tenant_id, role)
         asked = list(dict.fromkeys(words(question)))
         if not documents or not asked:

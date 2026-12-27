@@ -120,6 +120,7 @@ services:
       ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-}
       AI_PRICES: ${AI_PRICES:-}
       AI_CALLS_PER_DAY: ${AI_CALLS_PER_DAY:-500}
+      METRICS_TOKEN: ${METRICS_TOKEN:-}
       # The assistant's own language model, see docs/local_model.md. Without an address the assistant works without one.
       LOCAL_LLM_URL: ${LOCAL_LLM_URL:-}
       LOCAL_LLM_MODEL: ${LOCAL_LLM_MODEL:-}

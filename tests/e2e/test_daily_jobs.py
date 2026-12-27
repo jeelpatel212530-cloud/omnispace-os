@@ -10,6 +10,7 @@ Each check gets a browser window of its own. The institution is made once, in a 
 
 from __future__ import annotations
 
+import base64
 import os
 import re
 import shutil
@@ -842,6 +843,52 @@ def attendance_from_the_list_to_the_report(browser: Browser) -> None:
     expect(page.locator('#attendanceSettings [name="students"]')).not_to_be_checked()
     for w in (owner, teacher, student, manager):
         assert not w.errors, w.errors
+
+
+def parts_plan_and_look(browser: Browser) -> None:
+    owner = Window(browser, "institution-owner")
+    page = owner.open("tab-devops")
+    boxes = page.locator("#partsList input")
+    expect(boxes).to_have_count(10)
+    try:
+        for n in range(10):
+            boxes.nth(n).uncheck()
+        page.locator("#partsForm [type=submit]").click()
+        expect(page.locator('#phaseTabs [data-tab="tab-exams"]')).to_be_hidden()
+        # With everything switched off no screen asks for what is not there.
+        refused = []
+        page.on("response", lambda r: refused.append(f"{r.status} {r.url}") if r.status >= 400 else None)
+        page.reload()
+        page.wait_for_function("() => typeof state !== 'undefined' && state.data")
+        for tab in page.locator("#phaseTabs .tab:not(.hidden)").evaluate_all("(all) => all.map((t) => t.dataset.tab)"):
+            page.evaluate("(t) => openSection(t)", tab)
+            page.wait_for_load_state("networkidle")
+        assert not refused, refused
+        assert not page.evaluate("() => may('chat')")
+    finally:
+        assert page.evaluate("async () => { await send('PUT', `/api/v1/institution/${here()}/parts`, { parts_off: [] }); await refreshState(); return may('chat'); }")
+    page = owner.open("tab-org-vault")
+    png = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==")
+    page.set_input_files('#lookForm [name="logo"]', {"name": "logo.png", "mimeType": "image/png", "buffer": png})
+    page.fill('#lookForm [name="colour"]', "#7a1fa2")
+    page.locator("#lookForm [type=submit]").click()
+    expect(page.locator("#tenantLogo")).to_be_visible()
+    page.reload()
+    page.wait_for_function("() => document.documentElement.style.getPropertyValue('--primary') === '#7a1fa2'")
+    page = owner.open("tab-org-vault")
+    page.get_by_role("button", name="Back to the look of OmniSpace").click()
+    expect(page.locator("#tenantLogo")).to_be_hidden()
+    # The platform owner sets a plan, and the institution sees it.
+    platform = Window(browser, "platform-owner").open("tab-governance")
+    tenant = page.evaluate("() => here()")
+    platform.locator(f'[data-act="institutionPlan"][data-id="{tenant}"]').click()
+    form = platform.locator("dialog.window form")
+    form.locator('[name="name"]').fill("Campus")
+    form.locator('[name="most_rooms"]').fill("5000")
+    form.get_by_role("button", name="Save the plan").click()
+    expect(platform.locator("dialog.window")).to_have_count(0)
+    page = owner.open("tab-devops")
+    expect(page.locator("#planUsed")).to_contain_text("of 5,000")
 
 
 def tasks_of_several_steps(browser: Browser) -> None:
@@ -1846,7 +1893,7 @@ CHECKS = [
     signed_out_shows_and_asks_nothing, every_role_loads_only_its_own_institution, slow_sign_in_still_gives_the_right_page, each_role_sees_what_it_can_use,
     signing_out_leaves_nothing, nothing_is_too_wide_on_a_phone, first_room_is_on_the_first_phone_screen, the_counters_add_up, works_with_the_keyboard,
     teacher_uses_and_frees_a_room, a_room_in_use_is_asked_for, door_code_opens_the_room_on_a_phone, qr_codes_occupy_and_free_a_room, booking_clash_and_cancel, timetable_by_day_and_week, a_holiday_makes_a_pause, rooms_for_many_classes_and_the_admin_approves, a_building_from_words_to_the_campus, exams_from_the_list_to_the_timetable, students_have_a_seat_and_more_time, the_assistant_answers_from_a_document_and_asks_before_it_cancels, the_admin_sees_who_changed_what, the_agent_moves_a_class_and_takes_it_back, signing_in_with_a_password_on_an_own_server, timetable_files_are_looked_at_first, own_data_is_found_and_brought_in, every_building_has_the_same_numbers,
-    attendance_from_the_list_to_the_report, tasks_of_several_steps, looking_ahead_and_what_if, a_code_in_class_a_correction_and_a_forecast, empty_rooms_are_freed_and_given_back, own_storage_with_a_key_that_does_not_work,
+    attendance_from_the_list_to_the_report, parts_plan_and_look, tasks_of_several_steps, looking_ahead_and_what_if, a_code_in_class_a_correction_and_a_forecast, empty_rooms_are_freed_and_given_back, own_storage_with_a_key_that_does_not_work,
     student_reports_a_fault_and_staff_repair_it, buildings_and_rooms_are_changed_and_deleted, shifts_equipment_and_walking_times, visitor_from_request_to_leaving, advanced_tools_answer_in_words, admin_runs_the_institution, extra_rights_count_at_once, no_right_opens_a_page_that_is_refused, the_admin_chooses_who_answers_questions, voice_is_loaded_when_it_is_used,
     everything_has_a_name_for_a_screen_reader, platform_asks_and_the_admin_sees_it_first, new_institution_gets_one_first_step, door_tablet, nothing_from_the_data_runs_as_a_script,
 ]

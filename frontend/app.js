@@ -230,7 +230,7 @@ const buildingOptions = () => state.data.buildings.map((b) => [b.building_id, b.
 // ---- the menu and the sections ----------------------------------------
 function openSection(id, { focus = false } = {}) {
   if (!$(id)?.classList.contains("panel")) return;
-  if (!may(id) || state.hiddenTabs.includes(id)) {
+  if (!may(id) || isClosed(id)) {
     toast("You don't have this section.", true);
     return;
   }
@@ -292,7 +292,7 @@ function renderAll() {
   applyRoles();
   renderInstitutionName();
   renderFirstStep();
-  if (!may(state.section) || state.hiddenTabs.includes(state.section)) openSection("tab-command");
+  if (!may(state.section) || isClosed(state.section)) openSection("tab-command");
   else drawSection();
   window.omnispaceLive?.connect(state.tenantId);
   window.platformAccess?.renderCard();
@@ -311,6 +311,7 @@ function renderInstitutionName() {
   $("tenantPick").classList.toggle("hidden", !choosing);
   $("tenantName").classList.toggle("hidden", choosing);
   $("tenantName").textContent = state.data?.active_org.name || "";
+  window.drawLook?.();
 }
 
 /** An institution without a building or a room gets one clear next step. */

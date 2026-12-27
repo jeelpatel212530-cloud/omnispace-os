@@ -21,6 +21,7 @@ from datetime import datetime, timedelta
 from time import monotonic
 from typing import Any, Callable, Dict, List, NamedTuple, Optional, Protocol, Tuple
 
+from backend import institution_parts, measuring
 from backend.core import OmniSpaceStore, campus_timezone, iso_now, parse_iso, utc_now
 from backend.gpu_adapter import SpatialGPUAdapter
 from backend.local_llm import ANSWER_TOKENS, LocalModel, LocalModelError
@@ -266,8 +267,10 @@ class Counted:
             said = self.model.chat(messages, tools, give_up_at, **more)
         except LocalModelError as exc:
             self._note(self.service, self.name, monotonic() - began, (None, None), str(exc))
+            measuring.model_done(self.service, self.name, False, monotonic() - began)
             raise
         self._note(self.service, self.name, monotonic() - began, said.get("used") or (None, None), "")
+        measuring.model_done(self.service, self.name, True, monotonic() - began)
         return said
 
 
@@ -351,7 +354,7 @@ class AiModels:
 
     def calls_per_day(self, org: Dict[str, Any]) -> int:
         own = org.get("ai_calls_per_day")
-        return int(own if own is not None else os.getenv("AI_CALLS_PER_DAY") or CALLS_PER_DAY)
+        return institution_parts.ai_calls(org, int(own if own is not None else os.getenv("AI_CALLS_PER_DAY") or CALLS_PER_DAY))
 
     def calls_left(self, org: Dict[str, Any]) -> int:
         start = utc_now().astimezone(campus_timezone(org)).replace(hour=0, minute=0, second=0, microsecond=0)

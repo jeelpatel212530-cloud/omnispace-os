@@ -32,7 +32,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from backend import audit_trail
+from backend import audit_trail, institution_parts, measuring
 from backend.auth import SESSION_COOKIE_NAME, verify_jwt
 from backend.deps import (
     CORS_ALLOWED_ORIGINS,
@@ -113,6 +113,7 @@ from backend.routers.attendance import router as attendance_router
 from backend.routers.audit import router as audit_router
 from backend.routers.allocation import router as allocation_router
 from backend.routers.tasks import router as tasks_router
+from backend.routers.institution_parts import router as institution_parts_router
 from backend.routers.foresight import router as foresight_router
 from backend.routers.building_plans import router as building_plans_router
 from backend.routers.exams import router as exams_router
@@ -286,7 +287,7 @@ class SaveChanges:
             except ChangedMeanwhile as exc:
                 # Nothing was saved or sent, so do it again, this time with every turn it needs.
                 answer = await self._run(scope, receive, body, sorted({*hold, *exc.institutions}), reading=False, strict=False)
-        except ChangedMeanwhile as exc:
+        except (ChangedMeanwhile, institution_parts.LimitReached) as exc:
             answer = self._error(409, str(exc))
         except DatabaseUnavailableError as exc:
             answer = self._error(503, str(exc) if reading else f"Your change could not be saved. {exc}")
@@ -315,8 +316,9 @@ class SaveChanges:
             inner = dict(scope)
             await self.app(inner, replay, keep)
             status = answer[0]["status"]
+            scope.setdefault("measured", {})["route"] = getattr(inner.get("route"), "path", "")
             if status < 500:
-                note = partial(self._line, inner, answer[0], body, work)
+                note = partial(self._check_and_line, inner, answer[0], body, work)
                 save = partial(work.finish, refused=status >= 400, strict=strict, note=note)
                 if hold:
                     await run_in_threadpool(save)
@@ -347,6 +349,11 @@ class SaveChanges:
     @staticmethod
     def _is_download(start: Dict[str, Any]) -> bool:
         return any(name == b"content-disposition" and value.startswith(b"attachment") for name, value in start["headers"])
+
+    def _check_and_line(self, scope: Dict[str, Any], start: Dict[str, Any], body: bytes, work: Work, changes: Changes) -> Optional[Dict[str, Any]]:
+        if start["status"] < 400 and not scope["path"].startswith(("/api/auth/", "/api/v1/auth/")):  # nobody is locked out by a limit
+            institution_parts.check_limits({tenant: {name for name, _, _ in rows} for tenant, rows in changes.rows.items()}, work.view.base, work.view)
+        return self._line(scope, start, body, work, changes)
 
     def _line(self, scope: Dict[str, Any], start: Dict[str, Any], body: bytes, work: Work, changes: Changes) -> Optional[Dict[str, Any]]:
         """This request in the list of who changed what. Never what was sent: only which records it was about."""
@@ -410,8 +417,10 @@ async def structured_json_request_logging(request: Request, call_next):
     """Step 6: Structured JSON HTTP logging with request_id, opaque tenant_id, route, status_code, latency_ms — never raw tokens or PII."""
     req_id = (request.headers.get("x-request-id") or "").strip() or uuid.uuid4().hex[:16]
     t0 = time.perf_counter()
+    measured = request.scope.setdefault("measured", {})
     response = await call_next(request)
     latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+    measuring.request_done(request.method, measured.get("route") or "other", response.status_code, latency_ms / 1000)
     response.headers["X-Request-ID"] = req_id
 
     # Extract opaque tenant_id without logging PII, emails, headers, or tokens
@@ -529,6 +538,7 @@ app.include_router(allocation_router)
 app.include_router(building_plans_router)
 app.include_router(foresight_router)
 app.include_router(tasks_router)
+app.include_router(institution_parts_router)
 app.include_router(audit_router)
 app.include_router(agent_router)
 app.include_router(knowledge_router)

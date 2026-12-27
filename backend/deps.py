@@ -10,7 +10,9 @@ from __future__ import annotations
 
 import gc
 import hashlib
+import hmac
 import logging
+import os
 import re
 import traceback
 from functools import partial
@@ -19,7 +21,7 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
 from fastapi import HTTPException, Request
 
-from backend import archive, backup, extra_rights
+from backend import archive, backup, extra_rights, institution_parts
 from backend.attendance import Attendance
 from backend.attendance_codes import Codes
 from backend.attendance_trends import Trends
@@ -282,9 +284,13 @@ def _run_ghost_job() -> Dict[str, Any]:
     return {"tenants_checked": len(store.organizations), "findings": findings_total}
 
 
+def has_part(key: str, tenant_id: str) -> bool:
+    return institution_parts.is_on(store, tenant_id, key)
+
+
 def _run_daily_backup_job() -> Dict[str, Any]:
     removed = {"moved_to_archive": archive.move_old(persistence, store), **persistence.tidy(store)}
-    for tid in _institutions():
+    for tid in filter(partial(has_part, "foresight"), _institutions()):
         new = foresight.every_week(tid)
         if new:
             with persistence.change(store, tid):
@@ -339,7 +345,7 @@ supervisor = Supervisor(store, design=building_plans, exams=exam_planner, rooms=
 
 
 def _run_agent_job() -> Dict[str, Any]:
-    return run_all(operations_agent, persistence, _institutions())
+    return run_all(operations_agent, persistence, [tid for tid in _institutions() if has_part("agent", tid)])
 
 
 def _run_attendance_job() -> Dict[str, Any]:
@@ -442,6 +448,7 @@ def _resolve_actor(request: Request, tenant_id: str, role: str) -> Tuple[str, st
 
 def _with_extra_rights(request: Optional[Request], session: Optional[Dict[str, Any]], tenant_id: str, role: str) -> str:
     """The role for this one request, with what the institution's admin has allowed or forbidden this person on top (backend/extra_rights.py)."""
+    institution_parts.check_path(store, tenant_id, str((getattr(request, "scope", None) or {}).get("path", "")))
     if session is None or role not in extra_rights.BASIC_ROLES:
         return extra_rights.role_at("", role, {})
     scope = getattr(request, "scope", None) or {}
@@ -455,6 +462,7 @@ def _with_extra_rights(request: Optional[Request], session: Optional[Dict[str, A
 # ------------------------------------------------------------------
 # Pages about the platform itself. Everything not listed here belongs to an institution.
 PLATFORM_PATHS = (
+    "/api/v1/plans/",
     "/api/v1/platform-access/",
     "/api/v1/governance/personal-control",
     "/api/v1/governance/master-admins",
@@ -519,6 +527,11 @@ def platform_gate(
         "This institution's data is closed to the platform team. Its admin can allow access under "
         "People and permissions > Access for the platform team."
     )
+
+
+def switched_off(tenant_id: str, path: str) -> bool:
+    part = institution_parts.part_of(path)
+    return bool(part) and not institution_parts.is_on(store, tenant_id, str(part))
 
 
 def may_change(request: Optional[Request], tenant_id: str, path: str) -> bool:
@@ -657,12 +670,23 @@ def _session_email(request: Optional[Request]) -> Optional[str]:
     return str(session["email"]).strip().lower() if session and session.get("email") else None
 
 
+METRICS_PATH = "/api/v1/ops/metrics"
+
+
+def _metrics_key(request: Request) -> bool:
+    """The monitoring system has a key of its own (METRICS_TOKEN), good for nothing but the numbers."""
+    key = os.getenv("METRICS_TOKEN", "").strip()
+    return len(key) >= 16 and hmac.compare_digest(request.headers.get("authorization", "").encode(), f"Bearer {key}".encode())
+
+
 def require_access(request: Request) -> None:
     """Default-deny gate attached to every router, for reads as well as writes."""
     if not auth_manager.require_auth:
         return
     path = request.url.path
     is_read = request.method in ("GET", "HEAD", "OPTIONS")
+    if is_read and path == METRICS_PATH and _metrics_key(request):
+        return
     if is_read and (path in PUBLIC_PATHS or path.startswith("/kiosk/")):
         return
     if not is_read and path in AUTH_EXEMPT_MUTATION_PATHS:
@@ -674,7 +698,8 @@ def require_access(request: Request) -> None:
         for tenant_id in filter(None, named):
             try:
                 platform_gate(request, session, tenant_id, str(session["role"]), record=False)
-            except InstitutionClosedError as exc:
+                institution_parts.check_path(store, tenant_id, path)
+            except (InstitutionClosedError, PermissionDeniedError) as exc:
                 _handle_err(exc)
         return
 

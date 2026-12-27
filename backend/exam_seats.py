@@ -37,7 +37,7 @@ class ExamSeats:
 
     def _lists(self, tenant_id: str) -> Dict[str, Dict[str, Student]]:
         """The students of each group that has a list, by who_is(). Nothing while attendance is off."""
-        if not self.attendance.settings(tenant_id)["students"]:
+        if not self.attendance.is_on(tenant_id)["students"]:
             return {}
         return {key: {who_is(s, key): s for s in self.attendance.students(g)} for g in self.store.student_groups.values() if g["tenant_id"] == tenant_id and g.get("students") for key in [_key(g["name"])]}
 
@@ -47,7 +47,7 @@ class ExamSeats:
     # -- who needs something --------------------------------------------
     def needs(self, tenant_id: str) -> Dict[str, Dict[str, Any]]:
         kept = self.store.exam_needs.get(tenant_id)
-        return self.attendance.vault.decrypt_tenant_json(tenant_id, kept["students"]) if kept and self.attendance.settings(tenant_id)["students"] else {}
+        return self.attendance.vault.decrypt_tenant_json(tenant_id, kept["students"]) if kept and self.attendance.is_on(tenant_id)["students"] else {}
 
     def list_needs(self, tenant_id: str, role: str) -> Dict[str, Any]:
         self.attendance._only_admin(tenant_id, role)

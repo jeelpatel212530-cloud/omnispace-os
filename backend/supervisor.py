@@ -31,6 +31,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from backend import assistant_reading as reading
 from backend import extra_rights
+from backend.institution_parts import why_off
 from backend import plan_geometry as geometry
 from backend.assistant import scrub_personal_data
 from backend.core import OPEN_TICKET_STATES, ConflictError, OmniSpaceStore, PermissionDeniedError, campus_timezone, campus_when, iso_now, parse_iso, takes_classes, utc_now
@@ -207,6 +208,10 @@ def read_args(name: str, text: str, now: datetime) -> Dict[str, Any]:
 
 def _n(count: int, one: str, many: str = "") -> str:
     return f"{count:,} {one if count == 1 else many or one + 's'}"
+
+# Which part of OmniSpace a tool belongs to (backend/institution_parts.py). Tools for booking and counting rooms belong to none.
+PARTS_USED = {"design.": "building_plans", "checker.building": "building_plans", "exams.": "exams", "checker.exams": "exams", "rooms.draft": "allocation", "rooms.solve": "allocation",
+              "rooms.put": "allocation", "checker.rooms": "allocation", "attendance.": "attendance", "analysis.": "foresight", "knowledge.": "documents"}
 
 
 class Supervisor:
@@ -424,11 +429,19 @@ class Supervisor:
         self._do(task, step, Doing(tenant_id, role, email, actor_tenant, RECIPES[task["recipe"]].args.model_validate(task["args"]), task["state"]))
         return self.shown(task, role, email)
 
+    def _use(self, name: str, doing: Doing) -> Said:
+        """A part of OmniSpace that is switched off is not reached through a task either. Something that was only to be looked up is left out."""
+        part = next((p for start, p in PARTS_USED.items() if name.startswith(start)), "")
+        why = why_off(self.store.organizations[doing.tenant_id], part) if part else ""
+        if why and self.tools[name].kind != READ:
+            raise PermissionDeniedError(why)
+        return Said(f"Left out. {why}") if why else self.tools[name].do(doing)
+
     def _do(self, task: Dict[str, Any], step: Dict[str, Any], doing: Doing) -> None:
         tool, began = self.tools[step["tool"]], monotonic()
         before = self._model_calls(task["tenant_id"])
         try:
-            said = tool.do(doing._replace(role=extra_rights.role_for(tool.right, doing.role)))
+            said = self._use(step["tool"], doing._replace(role=extra_rights.role_for(tool.right, doing.role)))
         except (CannotPlan, CannotLookAhead, ConflictError, PermissionDeniedError, ValueError) as exc:  # said in plain words; trying again would not help
             step.update(status=FAILED, text=str(exc), notes=[], seconds=round(monotonic() - began, 1), token="")
             self._end(task, FAILED, str(exc))
@@ -465,7 +478,7 @@ class Supervisor:
             step.update(status="DECLINED", by=email)
             self._end(task, DONE, "It was not put into effect. The draft is kept.")
             return self.shown(task, role, email)
-        said = tool.do(Doing(tenant_id, acting, email, actor_tenant, RECIPES[task["recipe"]].args.model_validate(task["args"]), task["state"]))  # refuses in plain words, and then all stays as it was
+        said = self._use(step["tool"], Doing(tenant_id, acting, email, actor_tenant, RECIPES[task["recipe"]].args.model_validate(task["args"]), task["state"]))  # refuses in plain words, and then all stays as it was
         step.update(status=DONE, text=said.text, notes=said.notes[:12], by=email, tries=1)
         task["state"].update(said.state)
         self._end(task, DONE, "")
@@ -627,7 +640,7 @@ class Supervisor:
             wrong.append("the students do not add up")
         if wrong:
             raise ConflictError(f"The check found: {'; '.join(wrong[:4])}.")
-        return Said(f"All {len(chosen)} rooms are free, and every student has a seat.", ["Usual seats, not the wider ones for an exam. For exams use Exams."])
+        return Said(f"{_n(len(chosen), 'room is', 'rooms are')} free, and every student has a seat.", ["Usual seats, not the wider ones for an exam. For exams use Exams."])
 
     def _book_seats(self, d: Doing) -> Said:
         start, end = self._window(d)
@@ -651,7 +664,7 @@ class Supervisor:
         solved = [w for w in self.store.work_orders.values() if w["tenant_id"] == d.tenant_id and (w.get("resolved_at") or "") >= month]
         rows = [["Rooms", f"{found['rooms']:,}"], ["Rooms for classes", f"{found['for_classes']:,}"], ["Seats", f"{found['seats']:,}"],
                 ["Repairs open", f"{found['open_repairs']:,}"], ["Repairs finished in the last 30 days", f"{len(solved):,}"]]
-        return Said(f"{found['rooms']} rooms, {found['open_repairs']} open repairs.", state={"counted": found, "rooms": rows})
+        return Said(f"{_n(found['rooms'], 'room')}, {_n(found['open_repairs'], 'open repair')}.", state={"counted": found, "rooms": rows})
 
     def _exam_figures(self, d: Doing) -> Said:
         plans = [p for p in self.store.exam_plans.values() if p["tenant_id"] == d.tenant_id]
@@ -661,7 +674,7 @@ class Supervisor:
 
     def _attendance_figures(self, d: Doing) -> Said:
         """Attendance is never copied into a task: the report asks for it when somebody opens it who may see it."""
-        if extra_rights.is_visitor() or not self.trends.attendance.settings(d.tenant_id)["students"]:
+        if extra_rights.is_visitor() or not self.trends.attendance.is_on(d.tenant_id)["students"]:
             return Said("Attendance is not in this report: it is switched off, or you may not see it.")
         extra_rights.role_for("see_attendance", d.role)
         return Said("Attendance is added when you open the report. It is not kept in it.", state={"attendance": True})
