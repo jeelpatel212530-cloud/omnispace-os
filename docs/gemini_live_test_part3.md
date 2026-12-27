@@ -241,15 +241,21 @@ It is only in the test program, never in the real one.
 
 | No. | What to do | What must be seen |
 |---|---|---|
-| R-01 | Meera Iyer: *QR codes*, "Occupy the room" with the picture of a free classroom. Arjun Pillai (incognito window): the same picture, "Occupy the room" | Arjun reads "Somebody else is using ... now. If you are at its door and nobody is inside, free it first." |
-| R-02 | Arjun: "Free the room" with the picture, then "Occupy the room" | Both work |
-| R-03 | Vikram Shah (facility manager): *Repairs*, *Add equipment*, a projector in A102 with 1950 of 2000 hours. Then *Serviced*, then *Remove* | It is in the list with its hours; after *Serviced* it begins again at 0; after *Remove* it is gone. Each time a question first |
-| R-04 | Vikram: *Visitors and shifts*, add a shift of Ravi, then *Remove* | Gone after a question. Meera does not see the button |
-| R-05 | Vikram: *Find your way*, *Manage this building*, *Enter walking times to other buildings*, 7 minutes | "On foot from here" says about 7 minutes, also from the other building |
-| R-06 | Asha Rao: *Attendance*, take a class that is on. Then *Timetable*, cancel this class. Then *Attendance*, *Reports* | The class does not count in the percentages |
+| K-01 | Meera Iyer: *QR codes*, "Occupy the room" with the picture of a free classroom. Arjun Pillai (incognito window): the same picture, "Occupy the room" | Arjun reads "Somebody else is using ... now. If you are at its door and nobody is inside, free it first." |
+| K-02 | Arjun: "Free the room" with the picture, then "Occupy the room" | Both work |
+| K-03 | Vikram Shah (facility manager): *Repairs*, *Add equipment*, a projector in A102 with 1950 of 2000 hours. Then *Serviced*, then *Remove* | It is in the list with its hours; after *Serviced* it begins again at 0; after *Remove* it is gone. Each time a question first |
+| K-04 | Vikram: *Visitors and shifts*, add a shift of Ravi, then *Remove* | Gone after a question. Meera does not see the button |
+| K-05 | Vikram: *Find your way*, *Manage this building*, *Enter walking times to other buildings*, 7 minutes | "On foot from here" says about 7 minutes, also from the other building |
+| K-06 | Asha Rao: *Attendance*, take a class that is on. Then *Timetable*, cancel this class. Then *Attendance*, *Reports* | The class does not count in the percentages |
 
-In the documents: the user guide gets equipment, shifts and walking times (facility manager and admin), and one sentence in freeing empty rooms: nobody is thrown out of a
-room, also not at the door. The report gets round 3 of Codex: 18 findings, all fixed.
+**What changes in the documents** (the rest of them was compared with the program on 27 December and is right):
+
+| Document | What changes |
+|---|---|
+| User guide, teacher and student | If somebody else is using the room, the code on the door does not take it from them: "Somebody else is using ... now." A teacher at the door of an empty room frees it first, then occupies it. A class that is cancelled does not count in the attendance percentages |
+| User guide, facility manager and admin | New: *Repairs*, *Add equipment*, *Serviced*, *Remove*; *Visitors and shifts*, *Remove* at a shift; *Find your way*, *Manage this building*, *Enter walking times to other buildings* |
+| User guide and pilot plan, freeing empty rooms | Say it like this: "a sensor that has already seen people **in this very room** saw nobody". If a sensor misses a class that was there, it does not count until it sees people again. A room with several Wi-Fi access points is only empty if all of them say so. "We are here" throws nobody out, also not at the door. A class that has to move for an exam gets its 15 minutes anew in the other room |
+| Report | Codex's third review: 49 checks, 18 findings, all fixed, each with an automatic test; now all 49, and the 16 of the second review, pass on SQLite and PostgreSQL. Your results of section 5h. The new numbers and the new commit on the first page |
 
 ## 6. The documents
 
