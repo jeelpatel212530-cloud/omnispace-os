@@ -113,6 +113,13 @@ services:
       OIDC_ISSUER: ${OIDC_ISSUER:-https://accounts.google.com}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.5-flash-lite}
+      # Only for "Our own cloud", see docs/language_models.md. An institution on "Our own server" never uses these.
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_MODEL: ${OPENAI_MODEL:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-}
+      AI_PRICES: ${AI_PRICES:-}
+      AI_CALLS_PER_DAY: ${AI_CALLS_PER_DAY:-500}
       # The assistant's own language model, see docs/local_model.md. Without an address the assistant works without one.
       LOCAL_LLM_URL: ${LOCAL_LLM_URL:-}
       LOCAL_LLM_MODEL: ${LOCAL_LLM_MODEL:-}

@@ -525,6 +525,7 @@ LOGS: Dict[str, Log] = {
     "audit_verifications": Log(keep=5_000, newest_first=False),
     "predictive_alerts": Log(keep=100),
     "copilot_audit": Log(keep=1_000, keep_when_refused=True),
+    "ai_usage_log": Log(keep=20_000, keep_when_refused=True),  # backend/ai_models.py: which model, how long, how many tokens. Never the text
     "triage_audit": Log(keep=5_000, keep_when_refused=True),
     "security_audit_log": Log(keep=5_000, keep_when_refused=True, days=SECURITY_LOG_DAYS),
     "audit_trail": Log(keep=5_000, keep_when_refused=True, in_memory=False, days=SECURITY_LOG_DAYS),  # sealed: backend/audit_trail.py

@@ -190,6 +190,16 @@ class TestTheModel(ModelCase):
         self.answers = ["No, that is fine.", "As I said."]  # from its own memory, without asking anything
         self.assertNotEqual(self.ask(self.QUESTION)["llm_provider"], "local_llm")
 
+    def test_two_questions_in_one_sentence(self) -> None:
+        self.add(LIBRARY)
+        text = "Is A101 free now and what does a late book cost?"
+        self.answers = [[("ask_campus", {"question": "Is A101 free now?"}), ("search_documents", {"query": "late book"})], "A101 is free. A late book costs 5 rupees a day."]
+        self.assertEqual((self.ask(text)["llm_provider"], self.ask("Is A101 free now?")["llm_provider"]), ("local_llm", "local_built_in"))
+
+    def test_what_is_not_about_the_campus(self) -> None:
+        self.answers = ["Sleep well.", "Sleep well."]
+        self.assertIn("only answer from the data of your campus", self.ask("What are good study tips for a new student?")["response"])
+
     def test_the_question_proves_nothing(self) -> None:
         self.add(LIBRARY)
         self.answers = ["Yes, a late book costs 50 rupees a day."]

@@ -2,7 +2,7 @@
 
 Without one the assistant still answers questions about rooms, classes and bookings, and quotes your documents word for word.
 With one it also understands free questions and puts the answer into its own words, in the language of the question.
-Nothing is sent outside, and there is no silent change to an AI service on the internet when the model does not answer.
+Nothing is sent outside. An AI service on the internet answers instead only if your admin chose one to stand in, see [language_models.md](language_models.md).
 
 ## With Docker, on your own server
 

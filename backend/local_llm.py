@@ -55,7 +55,7 @@ class LocalModel:
         return {"configured": self.is_there, "model": self.model, "reads_meaning": self.can_embed, "working": self.is_there and health["circuit_state"] != "OPEN"}
 
     def chat(self, messages: List[Dict[str, Any]], tools: Optional[List[Dict[str, Any]]] = None, give_up_at: Optional[float] = None) -> Dict[str, Any]:
-        """The next message of the model: {"content": text, "tool_calls": [(id, name, arguments)], "raw": to send back}."""
+        """The next message of the model: {"content": text, "tool_calls": [(id, name, arguments)], "raw": to send back, "used": tokens in and out}."""
         left = self.seconds if give_up_at is None else min(self.seconds, give_up_at - monotonic())
         if left < 1:
             raise LocalModelError("no time left")
@@ -77,7 +77,8 @@ class LocalModel:
             raise LocalModelError(f"not understood: {type(exc).__name__}") from exc
         raw = {"role": "assistant", "content": content, **({"tool_calls": [
             {"id": i, "type": "function", "function": {"name": name, "arguments": json.dumps(arguments)}} for i, name, arguments in calls]} if calls else {})}
-        return {"content": content, "tool_calls": calls, "raw": raw}
+        used = said.get("usage") if isinstance(said.get("usage"), dict) else {}
+        return {"content": content, "tool_calls": calls, "raw": raw, "used": (used.get("prompt_tokens"), used.get("completion_tokens"))}
 
     def embed(self, texts: List[str]) -> List[List[float]]:
         """What each text means, as a list of numbers: texts about the same thing have similar ones."""

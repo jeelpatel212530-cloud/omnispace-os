@@ -3,7 +3,7 @@
   const TAB = "tab-agent";
   const STATUS = { DONE: "Done", DECLINED: "Declined", UNDONE: "Taken back", FAILED: "Did not work" };
 
-  const row = (p, buttons) => `<li><div><strong>${esc(p.title)}</strong><div>${esc(p.status === "WAITING" || p.status === "NEEDS_YOU" ? p.plan : `${STATUS[p.status]}. ${p.status === "DECLINED" ? "" : p.checked || ""}`)}</div>
+  const row = (p, buttons) => `<li><div><strong>${esc(p.title)}</strong><div>${esc(p.status === "WAITING" || p.status === "NEEDS_YOU" ? p.plan : `${STATUS[p.status]}. ${["DECLINED", "UNDONE"].includes(p.status) ? "" : p.checked || ""}`)}</div>
     ${p.done_at ? `<div class="muted small">${esc(`${when(p.done_at)}, ${p.by || "by itself"}`)}</div>` : ""}</div><div class="inline-actions">${buttons}</div></li>`;
   const button = (p, decision, text, kind = "") => !may("agent") ? "" : `<button type="button" class="btn small ${kind}" data-act="agentDecide" data-id="${esc(p.proposal_id)}" data-decision="${decision}">${text}</button>`;
 

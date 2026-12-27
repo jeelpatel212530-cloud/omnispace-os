@@ -302,6 +302,7 @@ def _teachers_of(tenant_id: str) -> Callable[[Dict[str, Any]], List[str]]:
 
 knowledge = Knowledge(store, tenant_vault, LocalModel.from_env())
 copilot_agent.knowledge, copilot_agent.local_model = knowledge, knowledge.model
+ai_models = spatial_ai_engine.models = copilot_agent.models
 exam_planner = ExamPlanner(store, governance_engine.members)
 exam_planner.teachers_of = _teachers_of
 telemetry_engine.live_release.teachers_of = _teachers_of

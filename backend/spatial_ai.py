@@ -29,7 +29,7 @@ import uuid
 from typing import Any, Dict, List, Optional, Tuple
 
 from backend import outbound
-from backend.assistant import cloud_key
+from backend.ai_models import SERVICES, AiModels
 from backend.core import (
     BUILDING_DETAILS,
     HARD_EXCLUDED_SPACE_TYPES,
@@ -43,6 +43,7 @@ from backend.core import (
     utc_now,
 )
 from backend.platform_access import SAMPLE_ORGS
+from backend.prompts import BUILDING
 from backend.room_names import RoomNames, is_a_number
 from backend.tenant_vault import TenantVaultEngine
 
@@ -249,6 +250,8 @@ def _boxes_overlap(a: Dict[str, float], b: Dict[str, float]) -> bool:
 
 class SpatialAIEngine:
     """Handles Multi-Discipline/CoE/Outdoor Campus hierarchy and Stage 5.1-5.4 Spatial AI."""
+
+    models: Optional[AiModels] = None  # set in backend/deps.py
 
     def __init__(self, store: Any, vault: TenantVaultEngine) -> None:
         self.store = store
@@ -2069,31 +2072,14 @@ class SpatialAIEngine:
 
     def _get_configured_inference_target(self, tenant_id: Optional[str] = None) -> Dict[str, Any]:
         local_llm_url, local_llm_model = self._llm_endpoint(tenant_id)
-        gemini_key = cloud_key(self.store.organizations.get(tenant_id or "", {}))
-        gemini_model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip() or "gemini-2.5-flash"
+        org = self.store.organizations.get(tenant_id or "")
+        outside = self.models.outside(org) if self.models and org else []
+        chosen = {"outside_service": SERVICES[outside[0]].title if outside else ""}
         if local_llm_url:
-            return {
-                "configured_provider": "LOCAL_TIER3_OPENAI_COMPAT",
-                "configured_model": local_llm_model,
-                "local_llm_configured": True,
-                "gemini_configured": bool(gemini_key),
-                "gemini_model": gemini_model,
-            }
-        if gemini_key:
-            return {
-                "configured_provider": "GEMINI_LIVE_API",
-                "configured_model": gemini_model,
-                "local_llm_configured": False,
-                "gemini_configured": True,
-                "gemini_model": gemini_model,
-            }
-        return {
-            "configured_provider": "DETERMINISTIC_OFFLINE",
-            "configured_model": "omnispace-deterministic-parser-v2",
-            "local_llm_configured": False,
-            "gemini_configured": False,
-            "gemini_model": gemini_model,
-        }
+            return {"configured_provider": "LOCAL_TIER3_OPENAI_COMPAT", "configured_model": local_llm_model, "local_llm_configured": True, **chosen}
+        if outside and self.models:
+            return {"configured_provider": f"{outside[0].upper()}_LIVE_API", "configured_model": self.models.names(outside[0])[0], "local_llm_configured": False, **chosen}
+        return {"configured_provider": "DETERMINISTIC_OFFLINE", "configured_model": "omnispace-deterministic-parser-v2", "local_llm_configured": False, **chosen}
 
     def _call_local_tier3_spatial_llm(self, prompt: str, blueprint_b64: Optional[str] = None, tenant_id: Optional[str] = None) -> tuple[Optional[Dict[str, Any]], Optional[str]]:
         """Route to local Tier 3 vLLM / Ollama OpenAI-compatible endpoint via SpatialGPUAdapter (timeout + concurrency + circuit breaker)."""
@@ -2153,49 +2139,24 @@ class SpatialAIEngine:
         except Exception as exc:
             return None, f"Local Tier 3 request failed: {type(exc).__name__}"
 
-    def _call_gemini_spatial_llm(self, prompt: str, blueprint_b64: Optional[str] = None) -> tuple[Optional[Dict[str, Any]], Optional[str], str]:
-        """Route to Tier 2 Gemini API if GEMINI_API_KEY is configured."""
-        api_key = os.getenv("GEMINI_API_KEY", "").strip()
-        model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip() or "gemini-2.5-flash"
-        if not api_key:
-            return None, "GEMINI_API_KEY not configured", model
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
-        parts: List[Dict[str, Any]] = [
-            {
-                "text": (
-                    "Convert the following campus/blueprint description into strict JSON with keys: "
-                    "schema_version ('omnispace-campus-v5'), building ({name, floors_count}), "
-                    "rooms ([{code, name, type, floor_number, capacity, bms_exclusion_zone}]), "
-                    "disciplines ([{name, code}]), centers_of_excellence ([{name, focus_areas, capacity}]), "
-                    "campus_areas ([{name, area_type, capacity}]). Preserve exact counts, room codes, labels, capacities, and disciplines. "
-                    f"Input:\n{prompt}"
-                )
-            }
-        ]
+    def _ask_a_service_outside(self, tenant_id: Optional[str], prompt: str, blueprint_b64: Optional[str] = None) -> tuple[Optional[Dict[str, Any]], Optional[str], str, str]:
+        """Only a service that the admin of this institution chose: (layout or None, what went wrong, service, model)."""
+        org = self.store.organizations.get(tenant_id or "")
+        if self.models is None or not org or not self.models.outside(org):
+            return None, None, "", ""
+        content: List[Dict[str, Any]] = [{"text": f"Input:\n{prompt}"}]
         if blueprint_b64 and not blueprint_b64.strip().startswith("<svg"):
-            parts.append({"inline_data": {"mime_type": "image/png", "data": blueprint_b64}})
-        payload = {
-            "contents": [{"role": "user", "parts": parts}],
-            "generationConfig": {"temperature": 0.1, "responseMimeType": "application/json"},
-        }
-        req = urllib.request.Request(
-            url,
-            data=json.dumps(payload).encode("utf-8"),
-            headers={"Content-Type": "application/json", "x-goog-api-key": api_key},
-            method="POST",
-        )
+            content.append({"mime": "image/png", "data": blueprint_b64})
+        said, service, model, problem = self.models.ask_outside(
+            org, "building plan", BUILDING, [{"role": "system", "content": BUILDING.text}, {"role": "user", "content": content}], as_json=True)
+        found = re.search(r"\{[\s\S]*\}", said or "")
         try:
-            with urllib.request.urlopen(req, timeout=20) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
-            raw_text = data["candidates"][0]["content"]["parts"][0]["text"]
-            match = re.search(r"\{[\s\S]*\}", raw_text)
-            if match:
-                parsed = json.loads(match.group(0))
-                if "building" in parsed and "rooms" in parsed:
-                    return parsed, None, model
-            return None, "Gemini response missing required JSON schema", model
-        except Exception as exc:
-            return None, f"Gemini API request failed: {type(exc).__name__}", model
+            layout = json.loads(found.group(0)) if found else {}
+        except ValueError:
+            layout = {}
+        if isinstance(layout, dict) and "building" in layout and "rooms" in layout:
+            return layout, None, service, model
+        return None, problem or f"{model} gave no usable plan", service, model
 
     def _run_spatial_inference(
         self,
@@ -2225,21 +2186,20 @@ class SpatialAIEngine:
             if err:
                 fallback_reasons.append(err)
 
-        if cfg["gemini_configured"]:
-            layout, err, gem_model = self._call_gemini_spatial_llm(prompt or source_name, blueprint_b64=blueprint_b64)
-            if layout:
-                return {
-                    "layout": layout,
-                    "configured_provider": cfg["configured_provider"],
-                    "configured_model": cfg["configured_model"],
-                    "provider_used": "GEMINI_LIVE_API",
-                    "model_used": gem_model,
-                    "inference_mode": "LIVE_GEMINI",
-                    "fallback_reason": None,
-                    "inference_timestamp": iso_now(),
-                }
-            if err:
-                fallback_reasons.append(err)
+        layout, err, service, model = self._ask_a_service_outside(tenant_id, prompt or source_name, blueprint_b64)
+        if layout:
+            return {
+                "layout": layout,
+                "configured_provider": cfg["configured_provider"],
+                "configured_model": cfg["configured_model"],
+                "provider_used": f"{service.upper()}_LIVE_API",
+                "model_used": model,
+                "inference_mode": f"LIVE_{service.upper()}",
+                "fallback_reason": None,
+                "inference_timestamp": iso_now(),
+            }
+        if err:
+            fallback_reasons.append(err)
 
         if not fallback_reasons:
             fallback_reasons.append("No language model is set up for this institution")
@@ -2797,8 +2757,7 @@ class SpatialAIEngine:
             "local_llm_configured": cfg["local_llm_configured"],
             "local_llm_url": self._llm_endpoint(target_tenant_id)[0],
             "local_llm_model": self._llm_endpoint(target_tenant_id)[1],
-            "gemini_configured": cfg["gemini_configured"],
-            "gemini_model": cfg["gemini_model"],
+            "outside_service": cfg["outside_service"],
             "configured_provider": cfg["configured_provider"],
             "configured_model": cfg["configured_model"],
             "verified_training_pairs_count": sum(

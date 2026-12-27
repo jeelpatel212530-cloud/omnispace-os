@@ -30,13 +30,14 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from backend import assistant_reading as reading
 from backend import outbound
-from backend.assistant import ABOUT_ATTENDANCE, DIRECTIONS, AICopilotAgent, Rooms, answered_from, cloud_key, scrub_personal_data, without_text
+from backend.assistant import ABOUT_ATTENDANCE, DIRECTIONS, AICopilotAgent, Rooms, answered_from, scrub_personal_data, without_text
 from backend.core import (
     OmniSpaceStore,
     PermissionDeniedError,
     iso_now,
 )
 from backend.engines import MAX_DESCRIPTION, RBACEnforcer
+from backend.prompts import LISTEN
 from backend.tenant_vault import TenantVaultEngine
 
 SUPPORTED_TIERS = ("SAAS", "BYOC", "ON_PREM")
@@ -748,29 +749,12 @@ class VoiceRecognitionEngine:
 
         # Tier 1 SAAS: Optional Gemini Multimodal Audio STT
         if tier == "SAAS":
-            gemini_key = cloud_key(org)
-            if cfg.get("stt_provider") == "GEMINI_AUDIO" and gemini_key:
-                model = cfg.get("stt_model") or self.copilot.gemini_status()["model"]
-                url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
-                payload = json.dumps({
-                    "contents": [{
-                        "parts": [
-                            {"text": "Transcribe the user's spoken campus command verbatim in plain text with no commentary."},
-                            {"inlineData": {"mimeType": mime_type, "data": base64.b64encode(audio_bytes).decode("ascii")}},
-                        ]
-                    }]
-                }).encode("utf-8")
-                req = urllib.request.Request(
-                    url,
-                    data=payload,
-                    headers={"Content-Type": "application/json", "x-goog-api-key": gemini_key},
-                    method="POST",
-                )
-                with urllib.request.urlopen(req, timeout=20) as resp:
-                    data = json.loads(resp.read().decode("utf-8"))
-                    parts = data.get("candidates", [{}])[0].get("content", {}).get("parts", [])
-                    raw_text = "".join(p.get("text", "") for p in parts if isinstance(p, dict)).strip()
-                clean_text, redactions = scrub_personal_data(raw_text)
+            if cfg.get("stt_provider") == "GEMINI_AUDIO" and "gemini" in self.copilot.models.outside(org):
+                heard, _service, model, problem = self.copilot.models.ask_outside(
+                    org, "listening", LISTEN, [{"role": "user", "content": [{"text": LISTEN.text}, {"mime": mime_type, "data": base64.b64encode(audio_bytes).decode("ascii")}]}], only=("gemini",))
+                if heard is None:
+                    raise ValueError(f"The recording could not be written down ({problem}). Please type your question.")
+                clean_text, redactions = scrub_personal_data(heard)
                 return {
                     "tier": tier,
                     "provider": "GEMINI_AUDIO",

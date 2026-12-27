@@ -1028,7 +1028,7 @@
     const outEl = $("s5Tier3Output");
     if (outEl.dataset.mode !== "export") {
       showBox("s5Tier3Output", {
-        html: `<p>Plans are read by ${esc(t3.local_llm_configured ? `your model ${t3.local_llm_model}` : t3.gemini_configured ? "Gemini" : "the built-in reader")}. ${plural(pairsCount, "checked example")} collected so far.</p>`,
+        html: `<p>Plans are read by ${esc(t3.local_llm_configured ? `your model ${t3.local_llm_model}` : t3.outside_service || "the built-in reader")}. ${plural(pairsCount, "checked example")} collected so far.</p>`,
         verified_training_pairs_count: pairsCount,
       });
     }

@@ -46,15 +46,11 @@ class TestAICopilotGeminiUpgrade(unittest.TestCase):
         with patch.dict(os.environ, {}, clear=False):
             os.environ.pop("GEMINI_API_KEY", None)
             os.environ.pop("GEMINI_MODEL", None)
-            st = self.copilot.gemini_status()
-            self.assertFalse(st["configured"])
-            self.assertEqual(st["model"], "gemini-3.5-flash-lite")
-            self.assertEqual(st["fallback_model"], "gemini-3.1-flash-lite")
-            self.assertTrue(st["zero_pii_enforced"])
-
-        with patch.dict(os.environ, {"GEMINI_MODEL": "gemini-3.6-flash"}, clear=False):
-            st2 = self.copilot.gemini_status()
-            self.assertEqual(st2["model"], "gemini-3.6-flash")
+            self.assertFalse(self.copilot.status()["configured"])
+            os.environ["GEMINI_API_KEY"] = "demo-placeholder-key"
+            self.assertEqual(self.copilot.models.names("gemini"), ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite"])
+            os.environ["GEMINI_MODEL"] = "gemini-3.6-flash"
+            self.assertEqual(self.copilot.status()["model"], "gemini-3.6-flash")
 
     def test_zero_pii_context_contains_only_anonymized_metrics(self) -> None:
         ctx = self.copilot._build_zero_pii_context("horizon-univ", "CENTRAL_ADMIN")
@@ -69,8 +65,8 @@ class TestAICopilotGeminiUpgrade(unittest.TestCase):
         with patch.dict(os.environ, env_patch, clear=False):
             with patch.object(
                 self.copilot,
-                "_call_gemini_free",
-                return_value=("Campus has 5 available spaces including SH-201.", "gemini-3.8-flash", None),
+                "_ask_outside",
+                return_value=("Campus has 5 available spaces including SH-201.", "gemini", "gemini-3.8-flash", ""),
             ):
                 res = self.copilot.chat("horizon-univ", "CENTRAL_ADMIN", "How should I plan the open house?")
                 self.assertEqual(res["llm_provider"], "gemini")
@@ -79,8 +75,8 @@ class TestAICopilotGeminiUpgrade(unittest.TestCase):
 
             with patch.object(
                 self.copilot,
-                "_call_gemini_free",
-                return_value=(None, "gemini-3.8-flash", "HTTP 429 on gemini-3.8-flash"),
+                "_ask_outside",
+                return_value=(None, "gemini", "gemini-3.8-flash", "HTTP 429 on gemini-3.8-flash"),
             ):
                 res_fb = self.copilot.chat("horizon-univ", "CENTRAL_ADMIN", "How should I plan the open house?")
                 self.assertEqual(res_fb["llm_provider"], "local_built_in")
@@ -92,13 +88,13 @@ class TestAICopilotGeminiUpgrade(unittest.TestCase):
         with patch.dict(os.environ, env_patch, clear=False):
             with patch.object(
                 self.copilot,
-                "_call_gemini_free",
-                return_value=("BMS recommends eco-standby across empty non-excluded rooms.", "gemini-3.8-flash", None),
+                "_ask_outside",
+                return_value=("BMS recommends eco-standby across empty non-excluded rooms.", "gemini", "gemini-3.8-flash", ""),
             ) as mock_call:
                 res = self.copilot.chat("horizon-univ", "CENTRAL_ADMIN", "Evaluate BMS energy savings")
                 self.assertEqual(res["llm_provider"], "gemini")
                 self.assertTrue(any(t["tool"] == "evaluate_bms_savings" for t in res["tool_traces"]))
-                self.assertTrue(any(t["tool"] == "gemini_synthesis" for t in res["tool_traces"]))
+                self.assertTrue(any(t["tool"] == "cloud_wording" for t in res["tool_traces"]))
                 mock_call.assert_called_once()
 
 
@@ -118,7 +114,7 @@ class TestWhatTheCloudModelGetsAndMaySay(CampusCase):
             answer.__enter__.return_value.read.return_value = json.dumps({"candidates": [{"content": {"parts": [{"text": self.reply}]}}]}).encode()
             return answer
 
-        for change in (patch.dict(os.environ, {"GEMINI_API_KEY": "demo-placeholder-key"}), patch("backend.assistant.urllib.request.urlopen", cloud)):
+        for change in (patch.dict(os.environ, {"GEMINI_API_KEY": "demo-placeholder-key"}), patch("urllib.request.urlopen", cloud)):
             change.start()
             self.addCleanup(change.stop)
 

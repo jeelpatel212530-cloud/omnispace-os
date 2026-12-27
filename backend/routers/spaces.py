@@ -7,6 +7,7 @@ from typing import Any, Dict, List, Literal, Optional
 
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import PlainTextResponse, Response
+from pydantic import Field
 
 from backend import archive, extra_rights
 from backend.core import PermissionDeniedError, campus_timezone_name, class_title, parse_campus_time, utc_now
@@ -68,7 +69,9 @@ class OrgSettingsReq(Body):
     tenant_id: str
     deployment_tier: Optional[str] = None
     wifi_polling_enabled: Optional[bool] = None
-    ai_copilot_mode: Optional[Literal["LOCAL_BUILT_IN", "LOCAL_LLM", "GEMINI_FREE_API", "COPILOT_DISABLED"]] = None
+    ai_copilot_mode: Optional[Literal["LOCAL_BUILT_IN", "LOCAL_LLM", "GEMINI_FREE_API", "OPENAI_API", "ANTHROPIC_API", "COPILOT_DISABLED"]] = None
+    ai_stand_in: Optional[Literal["NOBODY", "LOCAL_LLM", "GEMINI_FREE_API", "OPENAI_API", "ANTHROPIC_API"]] = None  # answers when the chosen one does not
+    ai_calls_per_day: Optional[int] = Field(None, ge=0, le=100_000)  # to services outside
 
 
 class GridSpaceReq(Body):
@@ -554,7 +557,7 @@ def get_state(tenant_id: str = Query("horizon-univ"), request: Request = None) -
         sees_ops_data = viewer_role in OPS_ROLES
         return {
             "persistence": persistence.status(),
-            "ai_copilot": copilot_agent.models(),
+            "ai_copilot": copilot_agent.status(),
             "organizations": list(store.organizations.values()) if sees_all_orgs else [org],
             "active_org": org,
             "timezone": campus_timezone_name(org),
@@ -592,14 +595,19 @@ def update_org_settings(req: OrgSettingsReq, request: Request = None) -> Dict[st
     try:
         _authorize(request, req.tenant_id, ORG_ADMIN_ROLES)
         org = store._assert_tenant(req.tenant_id)
-        if req.ai_copilot_mode == "LOCAL_LLM" and not copilot_agent.local_model.is_there:
-            raise ValueError("This server has no language model yet. Whoever runs it can add one: see docs/local_model.md.")
+        after = {**org, "deployment_tier": req.deployment_tier or org["deployment_tier"]}
+        for choice in (req.ai_copilot_mode, req.ai_stand_in):
+            copilot_agent.models.check_choice(after, choice or "")
         if req.deployment_tier:
             org["deployment_tier"] = req.deployment_tier.upper()
         if req.wifi_polling_enabled is not None:
             org["wifi_polling_enabled"] = req.wifi_polling_enabled
         if req.ai_copilot_mode:
             org["ai_copilot_mode"] = req.ai_copilot_mode
+        if req.ai_stand_in:
+            org["ai_stand_in"] = req.ai_stand_in
+        if req.ai_calls_per_day is not None:
+            org["ai_calls_per_day"] = req.ai_calls_per_day
         store.emit_event(req.tenant_id, "ORG_SETTINGS_UPDATED", {
             "tier": org["deployment_tier"],
             "wifi": org["wifi_polling_enabled"],
@@ -611,6 +619,16 @@ def update_org_settings(req: OrgSettingsReq, request: Request = None) -> Dict[st
                 org["deployment_tier"], org["ai_copilot_mode"], org["wifi_polling_enabled"]
             ),
         }
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@router.get("/api/v1/organization/{target_tenant_id}/language-models")
+def language_models_used(target_tenant_id: str, request: Request, days: int = Query(30, ge=1, le=365)) -> Dict[str, Any]:
+    """How often each language model was asked, how long it took and what it cost. Never what was asked."""
+    try:
+        _authorize(request, target_tenant_id, ORG_ADMIN_ROLES)
+        return copilot_agent.models.used(target_tenant_id, days)
     except Exception as exc:
         _handle_err(exc)
 

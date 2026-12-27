@@ -7,8 +7,9 @@
 
   async function draw() {
     const { ai_copilot: ai, active_org: org, spaces } = state.data;
+    const service = ai.services.find((s) => s.choice === org.ai_copilot_mode);
     $("geminiStatusBadge").textContent = org.ai_copilot_mode === "COPILOT_DISABLED" ? "Switched off by your admin" : org.ai_copilot_mode === "LOCAL_LLM" ? (ai.local.working ? `Answers with ${ai.local.model}, on your own server` : "The model does not answer, so from your own data")
-      : ai.configured && org.ai_copilot_mode === "GEMINI_FREE_API" ? "Answers with Gemini" : "Answers from your own data";
+      : service?.configured ? `Answers with ${service.title}` : "Answers from your own data";
     const first = spaces[0]?.code;
     const asks = ["Which rooms are free now?", "Find a room for 40 people", first && `Directions to ${first}`, may("takeAttendance") && "Take attendance", may("myAttendance") && "What is my attendance?", may("energy") && "Give me a campus overview", may("advice") && "Which rooms are booked but not used?"].filter(Boolean);
     fill("askChips", asks.map((text) => `<button type="button" class="pill" data-act="askThis" data-text="${esc(text)}">${esc(text)}</button>`).join(""));
@@ -54,6 +55,8 @@
       const res = await send("POST", "/api/v1/copilot/chat", { prompt, space_id_context: state.selectedSpaceId || null, confirms });
       waiting.textContent = res.response;
       if (res.changed) refreshState();
+      const by = state.data.ai_copilot.services.find((s) => s.id === res.llm_provider);
+      if (by) waiting.insertAdjacentHTML("beforeend", `<div class="muted small">Written by ${esc(by.title)}</div>`);
       if (res.sources?.length) waiting.insertAdjacentHTML("beforeend", `<div class="muted small">From: ${esc(res.sources.join("; "))}</div>`);
       if (res.suggestion) waiting.insertAdjacentHTML("beforeend", `<div class="inline-actions"><button type="button" class="btn small" data-act="askThis" data-text="${esc(res.suggestion)}">${esc(res.suggestion)}</button></div>`);
       if (res.confirms) waiting.insertAdjacentHTML("beforeend", ` <div class="inline-actions"><button type="button" class="btn small" data-act="askThis" data-text="Yes" data-confirms="${esc(res.confirms)}">Yes, do it</button></div>`);

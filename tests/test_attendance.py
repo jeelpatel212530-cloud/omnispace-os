@@ -470,7 +470,7 @@ class TestAssistant(AttendanceCase):
         self.ready()
         self.lesson()
         self.store.organizations[COLLEGE]["ai_copilot_mode"] = "GEMINI_FREE_API"
-        with patch.dict("os.environ", {"GEMINI_API_KEY": "demo-placeholder-key"}), patch("backend.assistant.urllib.request.urlopen", side_effect=AssertionError("asked a cloud")):
+        with patch.dict("os.environ", {"GEMINI_API_KEY": "demo-placeholder-key"}), patch("urllib.request.urlopen", side_effect=AssertionError("asked a cloud")):
             self.assertIn("Asha Rao", self.ask("Asha is absent")["response"])
             self.ask("yes")
             self.ask("attendance of the gremlins in the attic")

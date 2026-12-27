@@ -176,7 +176,8 @@ class AdapterRegistry:
         """In plain words, and only what is really there."""
         tier = deployment_tier.upper()
         ai = {
-            "LOCAL_LLM": "A language model on this server", "GEMINI_FREE_API": "Gemini by Google, for open questions", "COPILOT_DISABLED": "Switched off",
+            "LOCAL_LLM": "A language model on this server", "COPILOT_DISABLED": "Switched off",
+            "GEMINI_FREE_API": "Gemini by Google, for open questions", "OPENAI_API": "OpenAI, for open questions", "ANTHROPIC_API": "Claude by Anthropic, for open questions",
         }.get(ai_copilot_mode, "Built in, no language model")
         if tier == "SAAS":
             storage = "The shared database, each institution kept apart by the database itself"
@@ -189,7 +190,7 @@ class AdapterRegistry:
             voice = "The browser's own speech, or a speech server in the private network"
             ip = "Signed license, checked on the server without internet"
         else:
-            ai = "Built in, no language model" if ai_copilot_mode == "GEMINI_FREE_API" else ai  # nothing goes out from there
+            ai = "Built in, no language model" if ai_copilot_mode in ("GEMINI_FREE_API", "OPENAI_API", "ANTHROPIC_API") else ai  # nothing goes out from there
             storage = "A database on the institution's own server"
             ingestion = "QR codes, files, Wi-Fi and systems in the campus network"
             voice = "The browser's own speech, or a speech server on the same machine"

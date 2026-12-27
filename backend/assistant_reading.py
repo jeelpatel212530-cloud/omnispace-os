@@ -438,6 +438,14 @@ _KINDS = {
 }
 
 
+_SECOND_PART = re.compile(r"(?:\?|\band)\s+(?:also\s+|then\s+)?(?:tell|show|give|explain|what|when|where|how|which|who|why|is|are|can|do|does|may)\b")
+
+
+def asks_several(text: str) -> bool:
+    """Two questions in one sentence, like "is A101 free and when does the library open?"."""
+    return bool(_SECOND_PART.search(text))
+
+
 def is_question(text: str) -> bool:
     return bool(QUESTION.search(_POLITE.sub("", text)))
 

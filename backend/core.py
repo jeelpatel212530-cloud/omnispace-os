@@ -305,6 +305,7 @@ class OmniSpaceStore:
         self.audit_verifications: List[Dict[str, Any]] = []
         self.event_feed: List[Dict[str, Any]] = []
         self.copilot_audit: List[Dict[str, Any]] = []
+        self.ai_usage_log: List[Dict[str, Any]] = []
         self.triage_audit: List[Dict[str, Any]] = []
         self.governance_state: Dict[str, Any] = {}
         self.tenant_vaults: Dict[str, Dict[str, Any]] = {}

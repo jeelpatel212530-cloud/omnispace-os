@@ -125,7 +125,7 @@ def health(request: Request) -> Dict[str, Any]:
         "deploy_mode": settings.deploy_mode,
         "persistence": persistence.status(),
         "auth": auth_manager.status_summary(public_address(request)),
-        "ai_copilot": copilot_agent.gemini_status(),
+        "ai_copilot": copilot_agent.status(),
         "gpu": gpu_adapter.health_status(),
         "scheduler": background_scheduler.status(),
         "license": license_verifier.status(),

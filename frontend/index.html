@@ -7,7 +7,7 @@
   <link rel="manifest" href="/manifest.json" />
   <meta name="theme-color" content="#111a2e" />
   <link rel="icon" href="/static/badges/shadow-wolf.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="/static/styles.css?v=019721f3c5dc" />
+  <link rel="stylesheet" href="/static/styles.css?v=0909d57c1518" />
 </head>
 <body class="signed-out">
   <a class="skip-link" href="#main">Go to the content</a>
@@ -823,7 +823,10 @@
           <form id="institutionTypeForm" class="form-grid" data-may="institutionType"><label>Type of institution <select name="vertical_id" id="voVerticalSelect"><option value="academic">School, college or university</option><option value="corporate">Company</option><option value="healthcare">Hospital</option><option value="housing_society">Housing society</option><option value="high_rise">High-rise building</option></select></label>
             <div class="form-button"><button type="submit" class="btn">Change the type</button></div><p class="muted full">Now: <span id="verticalActiveBadge"></span></p></form>
           <div class="form-grid" data-may="settings"><label>Hosting <select id="tierSelect"><option value="SAAS">Our cloud (OmniSpace)</option><option value="BYOC">Our own cloud</option><option value="ON_PREM">Our own server</option></select></label>
-            <label>Assistant <select id="aiModeSelect"><option value="LOCAL_BUILT_IN">Built in, no outside service</option><option value="LOCAL_LLM">Language model on our own server</option><option value="GEMINI_FREE_API">Gemini by Google</option><option value="COPILOT_DISABLED">Switched off</option></select></label></div></section>
+            <label>Assistant <select id="aiModeSelect"><option value="LOCAL_BUILT_IN">Built in, no outside service</option><option value="LOCAL_LLM">Language model on our own server</option><option value="GEMINI_FREE_API">Gemini by Google</option><option value="OPENAI_API">OpenAI</option><option value="ANTHROPIC_API">Claude by Anthropic</option><option value="COPILOT_DISABLED">Switched off</option></select></label>
+            <label>If it does not answer <select id="aiStandIn"><option value="NOBODY">Nobody else, answer from our own data</option><option value="LOCAL_LLM">Language model on our own server</option><option value="GEMINI_FREE_API">Gemini by Google</option><option value="OPENAI_API">OpenAI</option><option value="ANTHROPIC_API">Claude by Anthropic</option></select></label></div>
+          <details id="aiUsed" data-may="settings"><summary>What the language models were used for</summary><div id="aiUsedList"></div>
+            <form id="aiLimitForm" class="form-grid"><label>Most questions a day to services outside <input id="aiCallsPerDay" name="ai_calls_per_day" type="number" min="0" max="100000" required /></label><div class="form-button"><button type="submit" class="btn">Save</button></div></form></details></section>
         <section class="card" data-may="vault"><h3>Encryption and backup</h3><div id="ovVaultSummary"></div>
           <div class="inline-actions" data-may="editVault"><button type="button" class="btn" data-act="newKey">Make a new key</button><button type="button" class="btn" data-act="saveBackup">Save an encrypted backup</button></div><div id="ovVaultOutput" class="result hidden"></div></section>
         <section class="card" data-may="vault"><h3>Storage</h3><ul id="ovStorageList" class="rows"></ul>
@@ -862,28 +865,28 @@
     </div>
   </div>
 
-  <script src="/static/roles.js?v=019721f3c5dc"></script>
-  <script src="/static/ui.js?v=019721f3c5dc"></script>
-  <script src="/static/app.js?v=019721f3c5dc"></script>
-  <script src="/static/rooms.js?v=019721f3c5dc"></script>
-  <script src="/static/qr.js?v=019721f3c5dc"></script>
-  <script src="/static/bookings.js?v=019721f3c5dc"></script>
-  <script src="/static/agent.js?v=019721f3c5dc"></script>
-  <script src="/static/exams.js?v=019721f3c5dc"></script>
-  <script src="/static/sources.js?v=019721f3c5dc"></script>
-  <script src="/static/buildings.js?v=019721f3c5dc"></script>
-  <script src="/static/attendance.js?v=019721f3c5dc"></script>
-  <script src="/static/repairs.js?v=019721f3c5dc"></script>
-  <script src="/static/visitors.js?v=019721f3c5dc"></script>
-  <script src="/static/assistant.js?v=019721f3c5dc"></script>
-  <script src="/static/institution.js?v=019721f3c5dc"></script>
-  <script src="/static/people.js?v=019721f3c5dc"></script>
-  <script src="/static/platform.js?v=019721f3c5dc"></script>
-  <script src="/static/platform_access.js?v=019721f3c5dc"></script>
-  <script src="/static/advanced.js?v=019721f3c5dc"></script>
-  <script src="/static/workspace_spatial.js?v=019721f3c5dc"></script>
-  <script src="/static/vertical_and_upgrades.js?v=019721f3c5dc"></script>
+  <script src="/static/roles.js?v=0909d57c1518"></script>
+  <script src="/static/ui.js?v=0909d57c1518"></script>
+  <script src="/static/app.js?v=0909d57c1518"></script>
+  <script src="/static/rooms.js?v=0909d57c1518"></script>
+  <script src="/static/qr.js?v=0909d57c1518"></script>
+  <script src="/static/bookings.js?v=0909d57c1518"></script>
+  <script src="/static/agent.js?v=0909d57c1518"></script>
+  <script src="/static/exams.js?v=0909d57c1518"></script>
+  <script src="/static/sources.js?v=0909d57c1518"></script>
+  <script src="/static/buildings.js?v=0909d57c1518"></script>
+  <script src="/static/attendance.js?v=0909d57c1518"></script>
+  <script src="/static/repairs.js?v=0909d57c1518"></script>
+  <script src="/static/visitors.js?v=0909d57c1518"></script>
+  <script src="/static/assistant.js?v=0909d57c1518"></script>
+  <script src="/static/institution.js?v=0909d57c1518"></script>
+  <script src="/static/people.js?v=0909d57c1518"></script>
+  <script src="/static/platform.js?v=0909d57c1518"></script>
+  <script src="/static/platform_access.js?v=0909d57c1518"></script>
+  <script src="/static/advanced.js?v=0909d57c1518"></script>
+  <script src="/static/workspace_spatial.js?v=0909d57c1518"></script>
+  <script src="/static/vertical_and_upgrades.js?v=0909d57c1518"></script>
   <!-- Loaded by app.js the first time somebody uses the voice assistant. -->
-  <script type="text/plain" id="voiceScript" data-src="/static/voice_assistant.js?v=019721f3c5dc"></script>
+  <script type="text/plain" id="voiceScript" data-src="/static/voice_assistant.js?v=0909d57c1518"></script>
 </body>
 </html>

@@ -205,8 +205,8 @@ class TestQARemediation8Items(unittest.TestCase):
         with chosen, patch.dict("os.environ", {"GEMINI_API_KEY": "test-nonsecret-key", "GEMINI_MODEL": "gemini-2.5-flash"}):
             with patch.object(
                 main_mod.spatial_ai_engine,
-                "_call_gemini_spatial_llm",
-                return_value=(mocked_layout, None, "gemini-2.5-flash"),
+                "_ask_a_service_outside",
+                return_value=(mocked_layout, None, "gemini", "gemini-2.5-flash"),
             ):
                 data = main_mod.generate_spatial_from_prompt(
                     "horizon-univ",

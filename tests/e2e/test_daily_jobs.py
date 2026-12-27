@@ -1253,6 +1253,32 @@ def voice_is_loaded_when_it_is_used(browser: Browser) -> None:
     assert not w.errors, w.errors
 
 
+def the_admin_chooses_who_answers_questions(browser: Browser) -> None:
+    w = Window(browser, "institution-owner")
+    page = w.open("tab-devops")
+    choice, stand_in = page.locator("#aiModeSelect"), page.locator("#aiStandIn")
+    expect(stand_in).to_be_disabled()
+    expect(choice.locator('[value="ANTHROPIC_API"]')).to_be_disabled()  # this server has no key for it
+    choice.select_option("OPENAI_API")
+    expect(page.locator("dialog.window")).to_contain_text("never sent")
+    page.keyboard.press("Escape")
+    expect(choice).to_have_value("LOCAL_BUILT_IN")
+    choice.select_option("OPENAI_API")
+    page.get_by_role("button", name="Allow it").click()
+    expect(stand_in).to_be_enabled()
+    page.get_by_text("What the language models were used for").click()
+    page.fill("#aiCallsPerDay", "7")
+    page.locator("#aiLimitForm").get_by_role("button", name="Save").click()
+    expect(page.locator("#aiUsedList")).to_contain_text("7 more questions")
+    page.reload()
+    page.wait_for_function("() => state.data")
+    w.open("tab-devops")
+    expect(choice).to_have_value("OPENAI_API")
+    choice.select_option("LOCAL_BUILT_IN")
+    expect(stand_in).to_be_disabled()
+    assert not w.errors, w.errors
+
+
 NAMELESS = """() => {
   const found = [];
   for (const el of document.querySelectorAll('main input, main select, main textarea, main button, main canvas, main img, .topbar button, .topbar select')) {
@@ -1461,6 +1487,7 @@ def the_agent_moves_a_class_and_takes_it_back(browser: Browser) -> None:
     expect(past).to_contain_text("checked")
     past.get_by_role("button", name="Take it back").click()
     expect(past).to_contain_text("Taken back")
+    expect(past).not_to_contain_text("checked")
     page.select_option("#agentForm [name=mode]", "ACT")
     page.check("#agentForm [name=kind_CLOSED_ROOM]")
     page.locator("#agentForm").get_by_role("button", name="Save").click()
@@ -1519,7 +1546,7 @@ CHECKS = [
     signing_out_leaves_nothing, nothing_is_too_wide_on_a_phone, first_room_is_on_the_first_phone_screen, the_counters_add_up, works_with_the_keyboard,
     teacher_uses_and_frees_a_room, a_room_in_use_is_asked_for, door_code_opens_the_room_on_a_phone, qr_codes_occupy_and_free_a_room, booking_clash_and_cancel, timetable_by_day_and_week, a_holiday_makes_a_pause, exams_from_the_list_to_the_timetable, the_assistant_answers_from_a_document_and_asks_before_it_cancels, the_admin_sees_who_changed_what, the_agent_moves_a_class_and_takes_it_back, signing_in_with_a_password_on_an_own_server, timetable_files_are_looked_at_first, own_data_is_found_and_brought_in, every_building_has_the_same_numbers,
     attendance_from_the_list_to_the_report, empty_rooms_are_freed_and_given_back, own_storage_with_a_key_that_does_not_work,
-    student_reports_a_fault_and_staff_repair_it, buildings_and_rooms_are_changed_and_deleted, shifts_equipment_and_walking_times, visitor_from_request_to_leaving, advanced_tools_answer_in_words, admin_runs_the_institution, extra_rights_count_at_once, no_right_opens_a_page_that_is_refused, voice_is_loaded_when_it_is_used,
+    student_reports_a_fault_and_staff_repair_it, buildings_and_rooms_are_changed_and_deleted, shifts_equipment_and_walking_times, visitor_from_request_to_leaving, advanced_tools_answer_in_words, admin_runs_the_institution, extra_rights_count_at_once, no_right_opens_a_page_that_is_refused, the_admin_chooses_who_answers_questions, voice_is_loaded_when_it_is_used,
     everything_has_a_name_for_a_screen_reader, platform_asks_and_the_admin_sees_it_first, new_institution_gets_one_first_step, door_tablet, nothing_from_the_data_runs_as_a_script,
 ]
 
@@ -1537,7 +1564,8 @@ def _start(folder: str, port: int, **more: str) -> subprocess.Popen:
         os.symlink(ROOT / name, f"{folder}/{name}")
     log = open(f"{folder}/log.txt", "w")
     # Many windows in one minute is normal here, not an attack.
-    env = {**os.environ, "PYTHONPATH": folder, "RATE_LIMIT_DEFAULT_RPM": "100000", "RATE_LIMIT_WRITE_RPM": "100000", "RATE_LIMIT_AUTH_RPM": "100000", **more}
+    env = {**os.environ, "PYTHONPATH": folder, "RATE_LIMIT_DEFAULT_RPM": "100000", "RATE_LIMIT_WRITE_RPM": "100000", "RATE_LIMIT_AUTH_RPM": "100000",
+           "OPENAI_API_KEY": "none", "OPENAI_MODEL": "none", "ANTHROPIC_API_KEY": "", **more}  # to choose it; no check asks it anything
     server = subprocess.Popen([sys.executable, "scripts/test_campus.py", "--port", str(port)], cwd=folder, env=env, stdout=log, stderr=subprocess.STDOUT)
     for _ in range(120):
         if "Open http" in Path(f"{folder}/log.txt").read_text():

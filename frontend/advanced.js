@@ -161,16 +161,44 @@
     const org = state.data.active_org;
     settle("tierSelect", org.deployment_tier);
     settle("aiModeSelect", org.ai_copilot_mode);
-    $("aiModeSelect").querySelector('[value="LOCAL_LLM"]').disabled = !state.data.ai_copilot.local.configured;
+    settle("aiStandIn", org.ai_stand_in || "NOBODY");
+    const { local, services } = state.data.ai_copilot;
+    const there = { LOCAL_LLM: local.configured, ...Object.fromEntries(services.map((s) => [s.choice, s.configured && org.deployment_tier !== "ON_PREM"])) };
+    for (const id of ["aiModeSelect", "aiStandIn"]) for (const option of $(id).options) option.disabled = there[option.value] === false || (id === "aiStandIn" && option.value === org.ai_copilot_mode);
+    $("aiStandIn").disabled = !(org.ai_copilot_mode in there);
+    if ($("aiUsed").open) drawUsed().catch((err) => toast(err.message, true));
   }
+  async function drawUsed() {
+    const u = await api(`/api/v1/organization/${here()}/language-models`);
+    const n = (x) => Number(x).toLocaleString();
+    if (document.activeElement !== $("aiCallsPerDay")) settle("aiCallsPerDay", u.calls_per_day);  // somebody is typing
+    fill("aiUsedList", `<p class="muted">Today ${plural(u.left_today, "more question")} can go to a service outside. The last ${plural(u.days, "day")}:</p>${u.rows.length ? `<div class="table-wrap"><table class="table"><thead><tr><th>Service</th><th>For</th><th>Asked</th><th>No answer</th><th>Usual time</th><th>Tokens in and out</th><th>Cost, estimated</th></tr></thead><tbody>${u.rows.map((r) => `<tr><td>${esc(r.service)}<div class="muted small">${esc(r.model)}</div></td><td>${esc(r.task)}</td><td>${n(r.calls)}</td><td>${n(r.failed)}</td>
+      <td>${r.usual_seconds === null ? "" : `${esc(r.usual_seconds)} s`}</td><td>${n(r.tokens_in)} / ${n(r.tokens_out)}</td><td>${r.cost_usd === null ? "No price is set" : `$${esc(r.cost_usd)}`}</td></tr>`).join("")}</tbody></table></div>` : '<p class="muted">No language model was asked.</p>'}`);
+  }
+  $("aiUsed").addEventListener("toggle", () => { if ($("aiUsed").open) drawUsed().catch((err) => toast(err.message, true)); });
+  // What goes to a service outside, said before it does
+  const goesOut = (el) => ask(`Let ${el.selectedOptions[0].textContent} answer?`, "Open questions, and overviews to be put into words, then go to this service on the internet, together with the list of rooms and whether they are free. So do descriptions and pictures of buildings when you make a plan. Email addresses and phone numbers are taken out of questions. Attendance, students and your documents are never sent.", "Allow it");
+  const isOutside = (choice) => state.data.ai_copilot.services.some((s) => s.choice === choice);
   onChange("tierSelect", async (tier, el) => {
     if (!await ask(`Change hosting to: ${el.selectedOptions[0].textContent}?`, "This only tells OmniSpace where it runs, and which services it may use. It moves no data.", "Change it")) { settle("tierSelect", state.data.active_org.deployment_tier); return undefined; }
     await send("PATCH", "/api/v1/organization/settings", { deployment_tier: tier });
     return changed("Saved.");
   });
-  onChange("aiModeSelect", async (mode) => {
-    await send("PATCH", "/api/v1/organization/settings", { ai_copilot_mode: mode });
+  onChange("aiModeSelect", async (mode, el) => {
+    if (isOutside(mode) && !await goesOut(el)) { settle("aiModeSelect", state.data.active_org.ai_copilot_mode); return undefined; }
+    await send("PATCH", "/api/v1/organization/settings", { ai_copilot_mode: mode, ...(state.data.active_org.ai_stand_in === mode ? { ai_stand_in: "NOBODY" } : {}) });
     return changed("Saved.");
+  });
+  onChange("aiStandIn", async (choice, el) => {
+    if (isOutside(choice) && !await goesOut(el)) { settle("aiStandIn", state.data.active_org.ai_stand_in || "NOBODY"); return undefined; }
+    await send("PATCH", "/api/v1/organization/settings", { ai_stand_in: choice });
+    return changed("Saved.");
+  });
+  onSubmit("aiLimitForm", async (f) => {
+    await send("PATCH", "/api/v1/organization/settings", { ai_calls_per_day: Number(f.ai_calls_per_day) });
+    document.activeElement?.blur();
+    await drawUsed();
+    return "Saved.";
   });
 
   // ---- encryption, storage, moving ------------------------------------------------------------------

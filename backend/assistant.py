@@ -26,12 +26,14 @@ from time import monotonic
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from backend import assistant_reading as reading
+from backend.ai_models import SERVICES, AiModels
 from backend.assistant_model import ask_model
 from backend.assistant_reading import When
 from backend.days_off import names_on
 from backend.extra_rights import current_rights, role_at, role_for
 from backend.knowledge import Knowledge
 from backend.local_llm import LocalModel
+from backend.prompts import CAMPUS, ROOMS_ONLY
 from backend.source_reader import floor_of
 from backend.core import (
     HARD_EXCLUDED_SPACE_TYPES,
@@ -147,16 +149,6 @@ def remembered_as(tenant_id: str, email: Optional[str], role: str) -> Optional[s
     whose role or rights have changed since then is not the same one: what they were told before must not come up again.
     """
     return hashlib.sha256(f"{tenant_id}:{email}:{role}:{sorted(current_rights().items())}".encode()).hexdigest()[:16] if email else None
-
-
-def cloud_key(org: Dict[str, Any]) -> str:
-    """
-    The key for Gemini, if this institution may use the cloud: its admin chose that, and it is not on-premise. The one place that
-    decides it, for questions, building descriptions and recordings alike. Nothing goes there because something else failed.
-    """
-    if org.get("ai_copilot_mode") != "GEMINI_FREE_API" or str(org.get("deployment_tier", "")).upper() == "ON_PREM":
-        return ""
-    return os.getenv("GEMINI_API_KEY", "").strip()
 
 
 def answered_from(sources: List[str]) -> str:
@@ -411,7 +403,8 @@ class AICopilotAgent:
     Answers one sentence. How open questions are answered is the institution's choice (ai_copilot_mode):
     - LOCAL_BUILT_IN: only the code below
     - LOCAL_LLM: open questions also go to the model on this server (LOCAL_LLM_URL)
-    - GEMINI_FREE_API: open questions also go to Gemini, if GEMINI_API_KEY is set and the institution is not on-premise
+    - GEMINI_FREE_API, OPENAI_API, ANTHROPIC_API: open questions also go to that service, if the server has a key and the institution is not on-premise
+    Another of them may stand in if the admin named it as well (ai_stand_in), see backend/ai_models.py.
     - COPILOT_DISABLED: no chat at all
     """
 
@@ -437,7 +430,7 @@ class AICopilotAgent:
         self.attendance: Any = None  # backend/attendance_assistant.py
         self.knowledge: Optional[Knowledge] = None
         self.operations: Any = None  # backend/operations_agent.py
-        self.local_model = LocalModel()
+        self.models = AiModels(store)
         # Set in backend/deps.py to the regular round, which also tells the office what was freed
         self.free_empty_rooms: Callable[[str], List[Dict[str, Any]]] = lambda tenant: self.telemetry.run_ghost_room_evaluation(tenant)["evaluated_ghosts"]
 
@@ -507,20 +500,22 @@ class AICopilotAgent:
         private = answer.private or bool(draft) or bool(student_named)
         traces = [{"tool": answer.tool, "args": answer.args, "rbac_status": allowed}, *answer.more_tools]
         provider, model = ("local_llm", self.local_model.model) if answer.tool == "local_model" else ("local_built_in", "deterministic_rbac_v1")
-        key = "" if door_tablet or private else self._cloud_key(org)
-        if key and (answer.tool == "help" or answer.may_reword):
-            reply, model_used, error = self._call_gemini_free(
-                key, tenant_id, role, prompt, tool_summary=answer.text if answer.may_reword else None)
+        outside = not door_tablet and not private and bool(self.models.outside(org))
+        if outside and (answer.tool == "help" or answer.may_reword):
+            reply, service, model_used, error = self._ask_outside(org, role, prompt, answer.text if answer.may_reword else None)
             new_numbers = set(re.findall(r"\d+", reply or "")) - set(re.findall(r"\d+", answer.text)) if answer.may_reword else set()
             if reply and not _CLAIMS_A_CHANGE.search(reply) and not new_numbers:
-                answer.text, provider, model = reply, "gemini", model_used
+                answer.text, provider, model = reply, service, model_used
                 traces.append({
-                    "tool": "gemini_synthesis" if answer.may_reword else "gemini_free_api",
+                    "tool": "cloud_wording" if answer.may_reword else "cloud_answer",
                     "args": {"model": model_used, "zero_pii": True}, "rbac_status": "ALLOWED",
                 })
+            elif not answer.may_reword and "local" in self.models.order(org)[1:] and (own := self._ask_local_model(asked, on_screen)):
+                answer, provider, model = own, "local_llm", self.local_model.model
+                traces = [{"tool": own.tool, "args": own.args, "rbac_status": allowed}, *own.more_tools]
             elif not answer.may_reword:
-                answer.text = f"The cloud assistant is temporarily unavailable. {answer.text}"
-                traces.append({"tool": "gemini_free_api", "args": {"model": model_used, "error": error or "answer not usable"}, "rbac_status": "FALLBACK"})
+                answer.text = f"{SERVICES[service].title} is temporarily unavailable. {answer.text}"
+                traces.append({"tool": "cloud_answer", "args": {"model": model_used, "error": error or "answer not usable"}, "rbac_status": "FALLBACK"})
 
         name = f"q-{uuid.uuid4().hex[:12]}" if answer.waiting and "confirm" in answer.args else None
         record = {
@@ -591,9 +586,11 @@ class AICopilotAgent:
     def _from_documents_or_model(self, a: Asked, answer: Answer, on_screen: Callable[[str], bool]) -> Answer:
         """What the code did not understand, or what is about rules: from the documents, or from the model on this server."""
         about_rules = _ABOUT_DOCUMENTS.search(a.text) and reading.asked_change(a.text) is None and not answer.waiting and not answer.changed
-        if self.knowledge is None or _GREETING.match(a.text) or answer.refused or not (answer.tool == "help" or about_rules):
+        own_model = self.models.order(a.org)[:1] == ["local"]
+        several = own_model and reading.asks_several(a.text) and reading.asked_change(a.text) is None and not answer.waiting and not answer.changed
+        if self.knowledge is None or _GREETING.match(a.text) or answer.refused or not (answer.tool == "help" or about_rules or several):
             return answer
-        if a.org.get("ai_copilot_mode") == "LOCAL_LLM" and self.local_model.is_there:
+        if own_model:
             found = self._ask_local_model(a, on_screen)
             if found:
                 return found
@@ -601,6 +598,8 @@ class AICopilotAgent:
         if quoted:
             words, passage = quoted
             return Answer(f"From {passage.source}: “{words}”", "documents", args={"document": passage.source}, sources=[passage.source])
+        if own_model and answer.tool == "help":  # it understood, but neither the data nor the documents say anything about it
+            answer.text = answer.text.replace("I did not understand that.", "I only answer from the data of your campus and from your documents, and found nothing about this there.")
         return answer
 
     def _ask_local_model(self, a: Asked, on_screen: Callable[[str], bool]) -> Optional[Answer]:
@@ -638,7 +637,7 @@ class AICopilotAgent:
             return self.operations.in_words(a.tenant_id, a.role) if ROLE_PERMISSIONS[a.role].get("manage_hierarchy") else "Only the facility manager and admins can see this."
 
         done = ask_model(
-            self.local_model, a.org["name"], f"{a.now:%A}, {a.now.day} {a.now:%B %Y}, {a.now:%H:%M}", a.said[0], before, look_up,
+            self.models.one(a.org, "local", "question", CAMPUS)[0], a.org["name"], f"{a.now:%A}, {a.now.day} {a.now:%B %Y}, {a.now:%H:%M}", a.said[0], before, look_up,
             lambda query: knowledge.search(a.tenant_id, a.role, query), proposal, _CLAIMS_A_CHANGE.search, problems)
         return Answer(done.text, "local_model", args={"model": self.local_model.model}, more_tools=done.tools, sources=done.sources, suggestion=done.suggestion) if done else None
 
@@ -1418,23 +1417,17 @@ class AICopilotAgent:
     # ------------------------------------------------------------------
     # The cloud model
     # ------------------------------------------------------------------
-    def models(self) -> Dict[str, Any]:
-        """What the page shows about the assistant."""
-        return {**self.gemini_status(), "local": self.local_model.status()}
+    @property
+    def local_model(self) -> LocalModel:
+        return self.models.local
 
-    def gemini_status(self) -> Dict[str, Any]:
-        primary_model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip() or "gemini-3.5-flash-lite"
-        fallback_model = "gemini-3.1-flash-lite" if primary_model != "gemini-3.1-flash-lite" else "gemini-3.6-flash"
-        return {
-            "configured": bool(os.getenv("GEMINI_API_KEY", "").strip()),
-            "model": primary_model,
-            "fallback_model": fallback_model,
-            "zero_pii_enforced": True,
-        }
+    @local_model.setter
+    def local_model(self, model: LocalModel) -> None:
+        self.models.local = model
 
-    @staticmethod
-    def _cloud_key(org: Dict[str, Any]) -> str:
-        return cloud_key(org)
+    def status(self) -> Dict[str, Any]:
+        """What the page shows about the language models."""
+        return {**self.models.status()["gemini"], "local": self.local_model.status(), "services": list(self.models.status().values())}
 
     def _build_zero_pii_context(self, tenant_id: str, role: str) -> str:
         """What the cloud model is told: rooms and their state now. No names of people or classes; repairs only for staff."""
@@ -1452,70 +1445,9 @@ class AICopilotAgent:
             f"in_use={counts['OCCUPIED']}, booked_but_empty={counts['GHOST_CANDIDATE']}, closed={counts['MAINTENANCE_ACTIVE']}. Rooms: {'; '.join(lines)}"
         )
 
-    def _call_gemini_free(
-        self,
-        api_key: str,
-        tenant_id: str,
-        role: str,
-        prompt: str,
-        tool_summary: Optional[str] = None,
-    ) -> Tuple[Optional[str], str, Optional[str]]:
-        status = self.gemini_status()
-        models_to_try = list(dict.fromkeys([
-            status["model"],
-            status["fallback_model"],
-            "gemini-3.6-flash",
-            "gemini-3.8-flash",
-        ]))
-        ctx = self._build_zero_pii_context(tenant_id, role)
-        system_text = (
-            "You answer questions about the rooms of one institution, in plain English, in 2 to 4 sentences. "
-            "Use only the facts given below; if they do not hold the answer, say that you do not know. "
-            "You cannot change anything: never say that something was or will be booked, released, reported or switched. "
-            "Never ask for or invent names, e-mail addresses or numbers of people."
-        )
-        user_text = f"Rooms now:\n{ctx}\n\nQuestion: {prompt}"
-        if tool_summary:
-            user_text += f"\n\nThe facts of the answer. Keep every number, code and time exactly:\n{tool_summary}"
-
-        payload = json.dumps({
-            "systemInstruction": {"parts": [{"text": system_text}]},
-            "contents": [{"parts": [{"text": user_text}]}],
-            "generationConfig": {
-                "thinkingConfig": {"thinkingLevel": "LOW"},
-                "maxOutputTokens": 4096,
-            },
-        }).encode()
-
-        errors: List[str] = []
-        give_up_at = monotonic() + CLOUD_SECONDS  # for all models together: somebody is waiting
-        for model in models_to_try:
-            if monotonic() >= give_up_at:
-                break
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
-            req = urllib.request.Request(
-                url,
-                data=payload,
-                headers={
-                    "Content-Type": "application/json",
-                    "x-goog-api-key": api_key,
-                },
-                method="POST",
-            )
-            try:
-                with urllib.request.urlopen(req, timeout=max(1, give_up_at - monotonic())) as resp:
-                    data = json.loads(resp.read().decode())
-                    parts = data.get("candidates", [{}])[0].get("content", {}).get("parts", [])
-                    text = "".join(
-                        p.get("text", "") for p in parts if isinstance(p, dict) and not p.get("thought")
-                    ).strip()
-                    if text:
-                        return text, model, None
-                    errors.append(f"empty response from {model}")
-            except urllib.error.HTTPError as exc:
-                errors.append(f"HTTP {exc.code} on {model}")
-                continue
-            except Exception as exc:
-                errors.append(f"{type(exc).__name__} on {model}")
-                continue
-        return None, models_to_try[0], "; ".join(errors) or "unknown error"
+    def _ask_outside(self, org: Dict[str, Any], role: str, prompt: str, facts: Optional[str] = None) -> Tuple[Optional[str], str, str, str]:
+        """(answer or None, service, model, what went wrong). It gets the question and the list of rooms, nothing else."""
+        asked = f"Rooms now:\n{self._build_zero_pii_context(org['tenant_id'], role)}\n\nQuestion: {prompt}"
+        if facts:
+            asked += f"\n\nThe facts of the answer. Keep every number, code and time exactly:\n{facts}"
+        return self.models.ask_outside(org, "question", ROOMS_ONLY, [{"role": "system", "content": ROOMS_ONLY.text}, {"role": "user", "content": asked}])
