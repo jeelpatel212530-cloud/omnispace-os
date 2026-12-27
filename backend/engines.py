@@ -582,6 +582,7 @@ class SanitizedETLWorker:
             (key, ev) for key, ev in old.items() if ev["status"] == "ACTIVE" and ev.get("sync_source") == source and key[3] > utc_now()
         ]
         gone, corrected = [], []
+        other: Dict[str, Dict[str, Any]] = {}  # the known classes that change, as they are then
         mentioned = {_plain(g) for named in groups.values() for g in _groups_of(", ".join(named))}
         for key, ev in classes.items():
             ev["cohort_id"] = ", ".join(groups[key]) or ev["cohort_id"]
@@ -604,24 +605,25 @@ class SanitizedETLWorker:
             pauses = goes_on_weekly({**ev, "dated": dated}) and bool(names_on(org, key[2].astimezone(zone).date()))
             if any(ev.get(k) != v for k, v in change.items()) or pauses != bool(ev.get("day_off")):
                 corrected.append(ev)
-            if apply:
-                if dated != bool(ev.get("dated")):
-                    ev["dated"] = dated
-                if pauses != bool(ev.pop("day_off", False)):
-                    ev["status"] = "CANCELLED" if pauses else "ACTIVE"
-                if pauses:
-                    ev["day_off"] = True
-                ev.update(change)
-                ev.pop("groups_by", None)
-                if len(now) > 1:
-                    ev["groups_by"] = now
-                if (ev.get("sync_source") or "") not in now:  # its own source no longer has it, but another one does
-                    ev["sync_source"] = next(iter(now))
+            then = {**ev, **change}
+            if dated != bool(ev.get("dated")):
+                then["dated"] = dated
+            if pauses != bool(then.pop("day_off", False)):
+                then["status"] = "CANCELLED" if pauses else "ACTIVE"
+            if pauses:
+                then["day_off"] = True
+            then.pop("groups_by", None)
+            if len(now) > 1:
+                then["groups_by"] = now
+            if (ev.get("sync_source") or "") not in now:  # its own source no longer has it, but another one does
+                then["sync_source"] = next(iter(now))
+            if then != ev:
+                other[ev["event_id"]] = then
         if apply:
-            self.store.schedules.update(new)
+            self.store.schedules.update({**new, **other})
             for key, ev in theirs:
                 if key in classes and key[1] == ev["space_id"]:
-                    stays_where_it_is(ev)
+                    stays_where_it_is(self.store.schedules[ev["event_id"]])
             for ev in gone:
                 ev["status"] = "CANCELLED"
             self.store.emit_event(tenant_id, "TIMETABLE_CSV_IMPORTED", {"added": len(new), "cancelled": len(gone)})
@@ -643,8 +645,8 @@ class SanitizedETLWorker:
                 for (course, room), times in Counter((ev["course_or_dept_code"], ev["space_id"]) for ev in gone).most_common(50)
             ],
             "classes_from_here": len(theirs),
-            "overlaps": self.store.overlapping_classes(tenant_id, takes_place, leaving=leaving),
-            "over_bookings": self.store.overlapping_classes(tenant_id, takes_place, apart_from=source, leaving=leaving) if whole else [],
+            "overlaps": self.store.overlapping_classes(tenant_id, takes_place, leaving=leaving, other=other),
+            "over_bookings": self.store.overlapping_classes(tenant_id, takes_place, apart_from=source, leaving=leaving, other=other) if whole else [],
         }
 
     @staticmethod
@@ -758,7 +760,7 @@ class SanitizedETLWorker:
             kept = ev["status"] != "CANCELLED" or ev.get("cancelled_in_app") or ev.get("day_off")
             day = start.astimezone(campus_timezone(org)).date()
             # A list with dates can become shorter at either end. Only about today it says nothing when it begins tomorrow.
-            if kept and (term[0] <= day <= term[-1] or source and ev.get("sync_source") == source and day > today):
+            if kept and (term[0] <= day <= term[-1] or source and source in _said_by(ev) and day > today):
                 planned, now = ((ev["course_or_dept_code"], room, start, end) for room in (self.store.planned_room(ev), ev["space_id"]))
                 found[now if now in wanted and planned not in wanted else planned] = ev
         return found

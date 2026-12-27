@@ -455,17 +455,20 @@ class OmniSpaceStore:
             key=lambda ev: (parse_iso(ev["start_time"]), ev["event_id"]),
         )
 
-    def overlapping_classes(self, tenant_id: str, new: Dict[str, Dict[str, Any]], apart_from: str = "", leaving: Container[str] = ()) -> List[Dict[str, Any]]:
+    def overlapping_classes(
+        self, tenant_id: str, new: Dict[str, Dict[str, Any]], apart_from: str = "", leaving: Container[str] = (), other: Optional[Dict[str, Dict[str, Any]]] = None,
+    ) -> List[Dict[str, Any]]:
         """
         Coming classes in one room at the same time, where at least one is in `new` (by event id, saved or not). `apart_from`:
         without the pairs that both come from this source, which are meant to be like that. `leaving`: classes (by event id) that go.
+        `other`: saved classes as they are going to be, while somebody only looks at it.
         """
+        other = other or {}
         rooms = {
-            room: [ev for ev in classes if ev["event_id"] not in leaving]
+            room: [ev for ev in classes if ev["event_id"] not in leaving and ev["event_id"] not in other]
             for room, classes in self.classes_by_room(tenant_id, utc_now(), datetime.max.replace(tzinfo=timezone.utc)).items()}
-        for event_id, ev in new.items():
-            if event_id not in self.schedules:
-                rooms.setdefault(ev["space_id"], []).append(ev)
+        for ev in (*(ev for event_id, ev in new.items() if event_id not in self.schedules), *(ev for ev in other.values() if ev["status"] == "ACTIVE")):
+            rooms.setdefault(ev["space_id"], []).append(ev)
         pairs: Dict[Tuple[str, str, str], Dict[str, Any]] = {}
         for space_id, classes in rooms.items():
             classes.sort(key=lambda ev: parse_iso(ev["start_time"]))
