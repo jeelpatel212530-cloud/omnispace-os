@@ -404,6 +404,7 @@ class AICopilotAgent:
         self.bms = bms
         self.attendance: Any = None  # backend/attendance_assistant.py
         self.knowledge: Optional[Knowledge] = None
+        self.operations: Any = None  # backend/operations_agent.py
         self.local_model = LocalModel()
         # Set in backend/deps.py to the regular round, which also tells the office what was freed
         self.free_empty_rooms: Callable[[str], List[Dict[str, Any]]] = lambda tenant: self.telemetry.run_ghost_room_evaluation(tenant)["evaluated_ghosts"]
@@ -595,9 +596,12 @@ class AICopilotAgent:
         for r in [r for r in self.store.copilot_audit if person and r["tenant_id"] == a.tenant_id and r.get("person") == person][:2]:
             if utc_now() - parse_iso(r["timestamp"]) < REMEMBERED and r["prompt"] != ABOUT_ATTENDANCE:
                 before = [{"role": "user", "content": r["prompt"][:500]}, {"role": "assistant", "content": r["response"][:500]}, *before]
+        def problems() -> str:
+            return self.operations.in_words(a.tenant_id, a.role) if ROLE_PERMISSIONS[a.role].get("manage_hierarchy") else "Only the facility manager and admins can see this."
+
         done = ask_model(
             self.local_model, a.org["name"], f"{a.now:%A}, {a.now.day} {a.now:%B %Y}, {a.now:%H:%M}", a.said[0], before, look_up,
-            lambda query: knowledge.search(a.tenant_id, a.role, query), proposal, _CLAIMS_A_CHANGE.search)
+            lambda query: knowledge.search(a.tenant_id, a.role, query), proposal, _CLAIMS_A_CHANGE.search, problems)
         return Answer(done.text, "local_model", args={"model": self.local_model.model}, more_tools=done.tools, sources=done.sources, suggestion=done.suggestion) if done else None
 
     def _sure(self, a: Asked, what: str, target: str) -> Optional[Answer]:

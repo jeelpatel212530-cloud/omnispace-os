@@ -107,7 +107,7 @@
   });
 
   // ---- messages ---------------------------------------------------------------------------
-  const ABOUT = { SLA_BREACH_ESCALATION: "a repair is late", GHOST_ROOM_RELEASED: "a booked room looks empty or was freed", CLASS_NOT_CHECKED_IN: "nobody has checked in to a class (an email to its teacher alone)", GATEPASS_REQUESTED: "a visitor pass waits for approval", GATEPASS_APPROVED: "a visitor pass was approved", DATA_SOURCE_NEEDS_YOU: "a connected source needs you", CLOUD_BACKUP_FAILED: "the backup in your own cloud does not work" };
+  const ABOUT = { AGENT_REPORT: "the operations agent found or solved something", CLASS_MOVED: "a class was moved (an email to its teacher alone)", SLA_BREACH_ESCALATION: "a repair is late", GHOST_ROOM_RELEASED: "a booked room looks empty or was freed", CLASS_NOT_CHECKED_IN: "nobody has checked in to a class (an email to its teacher alone)", GATEPASS_REQUESTED: "a visitor pass waits for approval", GATEPASS_APPROVED: "a visitor pass was approved", DATA_SOURCE_NEEDS_YOU: "a connected source needs you", CLOUD_BACKUP_FAILED: "the backup in your own cloud does not work" };
   const WAY = { webhook: "Slack, Teams or Discord", email: "Email", whatsapp: "WhatsApp", sse_in_app: "Only shown in OmniSpace", all: "All" };
   async function drawMessages() {
     const [c, log] = await Promise.all([api(withRole(`/api/v1/notifications/${here()}/config`)), api(withRole(`/api/v1/notifications/${here()}/log`))]);

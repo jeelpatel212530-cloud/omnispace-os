@@ -31,6 +31,7 @@ TOOLS = [
           people="Optional: how many people", building="Optional: name of a building", with_projector="Optional: yes if a projector is needed"),
     _tool("ask_campus", "Live facts about rooms, classes, bookings of this person, holidays, repairs and directions. Ask one short question that names the room or the day, "
           "like 'What is on in A101 tomorrow?', 'When is A101 free?', 'Where is A101?', 'What are my bookings?', 'When is the next holiday?'", question="The question"),
+    _tool("coming_problems", "What will go wrong in the coming week, and what the operations agent proposes: closed rooms, two classes in one room, too few seats, equipment due for service."),
     _tool("propose_instruction", "When the person wants something booked, cancelled, released or reported: propose the instruction. It is NOT carried out; the person has to press it.",
           instruction="Like 'Book A101 tomorrow 3 to 4 pm for Physics' or 'Report a broken projector in A101'"),
 ]
@@ -58,6 +59,7 @@ def numbers_in(text: str) -> set[str]:
 def ask_model(
     model: LocalModel, name: str, now: str, question: str, before: List[Dict[str, str]],
     look_up: Callable[[str], str], documents: Callable[[str], List[Passage]], proposal: Callable[[str], str], claims_a_change: Callable[[str], Any],
+    problems: Callable[[], str] = lambda: "Nothing is known.",
 ) -> Optional[ModelAnswer]:
     """
     `look_up` answers a question from the data, with the rights of this person. `proposal` gives the instruction back if this
@@ -84,6 +86,8 @@ def ask_model(
             return look_up(asked + (" with projector" if said.get("with_projector", "").lower() in ("yes", "true") else "") + "?")
         if tool == "ask_campus":
             return look_up(said.get("question") or question)
+        if tool == "coming_problems":
+            return problems()
         if tool == "propose_instruction":
             try:
                 done.suggestion = proposal(said.get("instruction", ""))

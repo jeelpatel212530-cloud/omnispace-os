@@ -116,8 +116,8 @@ def each_role_sees_what_it_can_use(browser: Browser) -> None:
     want = {
         "student": everybody,
         "teacher": everybody | {"tab-vertical-ops"},
-        "manager": everybody | {"tab-vertical-ops", "tab-telemetry", "tab-devops"},
-        "institution-owner": everybody | {"tab-vertical-ops", "tab-telemetry", "tab-devops", "tab-governance", "tab-attendance"},
+        "manager": everybody | {"tab-agent", "tab-vertical-ops", "tab-telemetry", "tab-devops"},
+        "institution-owner": everybody | {"tab-agent", "tab-vertical-ops", "tab-telemetry", "tab-devops", "tab-governance", "tab-attendance"},
         "platform-owner": {"tab-governance", "tab-devops"},
     }
     for who, sections in want.items():
@@ -1442,10 +1442,36 @@ def the_admin_sees_who_changed_what(browser: Browser) -> None:
     assert not a.errors, a.errors
 
 
+def the_agent_moves_a_class_and_takes_it_back(browser: Browser) -> None:
+    m = Window(browser, "manager")
+    page = m.open("tab-scheduler")
+    page.click('[data-view="book"]')
+    booked = page.evaluate("""async () => {
+      const day = addDays(campusParts().date, 3), free = await api(`/api/v1/scheduler/free-rooms?tenant_id=${here()}&start_time=${day}T10:00&end_time=${day}T11:00&min_capacity=1`);
+      const room = (free.rooms || free)[0];
+      await send("POST", "/api/v1/scheduler/book", { course_code: "Agent test", title: "Agent test", min_capacity: 5, preferred_space_id: room.space_id, start_time: `${day}T10:00`, end_time: `${day}T11:00` });
+      await send("POST", "/api/v1/work-orders", { space_id: room.space_id, description: "Ceiling" });
+      return room.code; }""")
+    page = m.open("tab-agent")
+    page.get_by_role("button", name="Look now").click()
+    row = page.locator("#agentOpen li", has_text="Agent test")
+    expect(row).to_contain_text(f"{booked} is closed")
+    row.get_by_role("button", name="Do it").click()
+    past = page.locator("#agentPast li", has_text="Agent test")
+    expect(past).to_contain_text("checked")
+    past.get_by_role("button", name="Take it back").click()
+    expect(past).to_contain_text("Taken back")
+    page.select_option("#agentForm [name=mode]", "ACT")
+    page.check("#agentForm [name=kind_CLOSED_ROOM]")
+    page.locator("#agentForm").get_by_role("button", name="Save").click()
+    expect(page.locator("#agentForm")).to_contain_text("Saved")
+    assert not m.errors, m.errors
+
+
 CHECKS = [
     signed_out_shows_and_asks_nothing, every_role_loads_only_its_own_institution, slow_sign_in_still_gives_the_right_page, each_role_sees_what_it_can_use,
     signing_out_leaves_nothing, nothing_is_too_wide_on_a_phone, first_room_is_on_the_first_phone_screen, the_counters_add_up, works_with_the_keyboard,
-    teacher_uses_and_frees_a_room, a_room_in_use_is_asked_for, door_code_opens_the_room_on_a_phone, qr_codes_occupy_and_free_a_room, booking_clash_and_cancel, timetable_by_day_and_week, a_holiday_makes_a_pause, exams_from_the_list_to_the_timetable, the_assistant_answers_from_a_document_and_asks_before_it_cancels, the_admin_sees_who_changed_what, timetable_files_are_looked_at_first, own_data_is_found_and_brought_in, every_building_has_the_same_numbers,
+    teacher_uses_and_frees_a_room, a_room_in_use_is_asked_for, door_code_opens_the_room_on_a_phone, qr_codes_occupy_and_free_a_room, booking_clash_and_cancel, timetable_by_day_and_week, a_holiday_makes_a_pause, exams_from_the_list_to_the_timetable, the_assistant_answers_from_a_document_and_asks_before_it_cancels, the_admin_sees_who_changed_what, the_agent_moves_a_class_and_takes_it_back, timetable_files_are_looked_at_first, own_data_is_found_and_brought_in, every_building_has_the_same_numbers,
     attendance_from_the_list_to_the_report, empty_rooms_are_freed_and_given_back, own_storage_with_a_key_that_does_not_work,
     student_reports_a_fault_and_staff_repair_it, buildings_and_rooms_are_changed_and_deleted, shifts_equipment_and_walking_times, visitor_from_request_to_leaving, advanced_tools_answer_in_words, admin_runs_the_institution, extra_rights_count_at_once, no_right_opens_a_page_that_is_refused, voice_is_loaded_when_it_is_used,
     everything_has_a_name_for_a_screen_reader, platform_asks_and_the_admin_sees_it_first, new_institution_gets_one_first_step, door_tablet, nothing_from_the_data_runs_as_a_script,

@@ -16,6 +16,7 @@ const MAY = {
   "tab-qr": "STMAIP",
   "tab-scheduler": "STMAIP",
   "tab-exams": "STMAIP",
+  "tab-agent": "MAIP",
   "tab-wayfinding": "STMAIP",
   "tab-assets": "STMAIP",
   "tab-attendance": "STMAI", // and only for whom it holds something, see may()

@@ -467,6 +467,7 @@ class VoiceRecognitionEngine:
         (("building view", "campus map", "wayfinding"), "tab-wayfinding", "Building View & Wayfinding"),
         (("floor plan", "live twin", "dashboard", "home"), "tab-command", "Live Floor Plan Twin"),
         (("exam",), "tab-exams", "Exams"),
+        (("agent",), "tab-agent", "Operations agent"),
         (("scheduler", "timetable", "calendar", "grid builder"), "tab-scheduler", "Scheduler & ETL"),
         (("qr", "scanner"), "tab-qr", "QR codes"),
         (("telemetry", "kiosk", "ghost"), "tab-telemetry", "Telemetry & Ghost Rooms"),

@@ -108,6 +108,7 @@ from backend.routers.auth import (
     auth_toggle_role_switch,
 )
 from backend.routers.body import RequestLimit
+from backend.routers.agent import router as agent_router
 from backend.routers.attendance import router as attendance_router
 from backend.routers.audit import router as audit_router
 from backend.routers.exams import router as exams_router
@@ -518,6 +519,7 @@ app.include_router(sources_router)
 app.include_router(attendance_router)
 app.include_router(exams_router)
 app.include_router(audit_router)
+app.include_router(agent_router)
 app.include_router(knowledge_router)
 
 

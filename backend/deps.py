@@ -70,6 +70,7 @@ from backend.licensing import Ed25519LicenseVerifier
 from backend.live_release import booked_by
 from backend.local_llm import LocalModel
 from backend.logging_utils import get_json_logger, log_event
+from backend.operations_agent import OperationsAgent, run_all
 from backend.org_workspace import OrgWorkspaceEngine
 from backend.people import People
 from backend.persistence import DatabaseUnavailableError, PersistenceManager
@@ -306,6 +307,16 @@ telemetry_engine.live_release.ask_by_mail = lambda tenant_id, to, title, message
     tenant_id, "CLASS_NOT_CHECKED_IN", title, message, only_to=to) and None
 
 
+operations_agent = OperationsAgent(store, scheduler_engine, asset_wo_engine)
+operations_agent.teachers_of = _teachers_of
+operations_agent.tell = lambda tenant_id, event, title, message, only_to=(): notification_dispatcher.dispatch(tenant_id, event, title, message, only_to=only_to) and None
+copilot_agent.operations = operations_agent
+
+
+def _run_agent_job() -> Dict[str, Any]:
+    return run_all(operations_agent, persistence, _institutions())
+
+
 def _run_attendance_job() -> Dict[str, Any]:
     """
     A class that was cancelled after attendance was taken leaves the sums. And where an institution wants it, the list of the machine
@@ -339,7 +350,7 @@ background_scheduler = BackgroundJobScheduler(
     sla_runner=_run_sla_job,
     ghost_runner=_run_ghost_job,
     backup_runner=_run_daily_backup_job,
-    more_jobs={"read_sources": (300, _run_sources_job), "own_cloud_backups": (900, _run_cloud_backups_job), "attendance": (300, _run_attendance_job)},
+    more_jobs={"read_sources": (300, _run_sources_job), "own_cloud_backups": (900, _run_cloud_backups_job), "attendance": (300, _run_attendance_job), "operations_agent": (600, _run_agent_job)},
     message_runner=lambda: notification_dispatcher.send_waiting(persistence),
     sla_interval_seconds=settings.scheduler_sla_interval_seconds,
     ghost_interval_seconds=settings.scheduler_ghost_interval_seconds,

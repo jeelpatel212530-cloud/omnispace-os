@@ -7,7 +7,7 @@
   <link rel="manifest" href="/manifest.json" />
   <meta name="theme-color" content="#111a2e" />
   <link rel="icon" href="/static/badges/shadow-wolf.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="/static/styles.css?v=48c43b90368a" />
+  <link rel="stylesheet" href="/static/styles.css?v=6d7f8a5c26bb" />
 </head>
 <body class="signed-out">
   <a class="skip-link" href="#main">Go to the content</a>
@@ -41,6 +41,7 @@
         <button type="button" class="tab" data-tab="tab-exams">Exams</button>
         <button type="button" class="tab" data-tab="tab-wayfinding">Find your way</button>
         <button type="button" class="tab" data-tab="tab-assets">Repairs</button>
+        <button type="button" class="tab" data-tab="tab-agent">Operations agent</button>
         <button type="button" class="tab" data-tab="tab-attendance">Attendance</button>
         <button type="button" class="tab" data-tab="tab-ai">Assistant and energy</button>
       </div>
@@ -423,6 +424,16 @@
         <section class="card"><h3>Delete everything</h3><p class="muted">All groups, all students and all attendance of students and staff, also older ones. This cannot be undone.</p>
           <button type="button" class="btn danger" data-act="deleteAttendance">Delete all attendance data</button></section>
       </div>
+    </section>
+
+    <!-- OPERATIONS AGENT -->
+    <section id="tab-agent" class="panel" aria-labelledby="h-agent">
+      <div class="section-head"><h2 id="h-agent" tabindex="-1">Operations agent</h2><button type="button" class="btn" data-act="agentRun">Look now</button></div>
+      <section class="card"><h3>Your decision</h3><p id="agentState" class="muted"></p><ul id="agentOpen" class="rows"></ul></section>
+      <section class="card"><h3>What it did, and what you decided</h3><ul id="agentPast" class="rows scroll"></ul></section>
+      <section class="card"><h3>What it may do</h3><p class="muted">It looks at the coming week every ten minutes. It only moves classes to free rooms and reports equipment for service. It never cancels anything, and exams and classes that start within two hours it only ever proposes.</p>
+        <form id="agentForm" class="form-grid"><label class="full">When it finds a problem <select name="mode"><option value="OFF">Do not look (off)</option><option value="SUGGEST">Propose what to do, and I decide</option><option value="ACT">Solve what is ticked below by itself</option></select></label>
+          <fieldset class="full"><legend>By itself it may solve</legend><div id="agentKinds" class="checks"></div></fieldset><div class="full"><button type="submit" class="btn primary">Save</button></div></form></section>
     </section>
 
     <!-- ASSISTANT AND ENERGY -->
@@ -845,27 +856,28 @@
     </div>
   </div>
 
-  <script src="/static/roles.js?v=48c43b90368a"></script>
-  <script src="/static/ui.js?v=48c43b90368a"></script>
-  <script src="/static/app.js?v=48c43b90368a"></script>
-  <script src="/static/rooms.js?v=48c43b90368a"></script>
-  <script src="/static/qr.js?v=48c43b90368a"></script>
-  <script src="/static/bookings.js?v=48c43b90368a"></script>
-  <script src="/static/exams.js?v=48c43b90368a"></script>
-  <script src="/static/sources.js?v=48c43b90368a"></script>
-  <script src="/static/buildings.js?v=48c43b90368a"></script>
-  <script src="/static/attendance.js?v=48c43b90368a"></script>
-  <script src="/static/repairs.js?v=48c43b90368a"></script>
-  <script src="/static/visitors.js?v=48c43b90368a"></script>
-  <script src="/static/assistant.js?v=48c43b90368a"></script>
-  <script src="/static/institution.js?v=48c43b90368a"></script>
-  <script src="/static/people.js?v=48c43b90368a"></script>
-  <script src="/static/platform.js?v=48c43b90368a"></script>
-  <script src="/static/platform_access.js?v=48c43b90368a"></script>
-  <script src="/static/advanced.js?v=48c43b90368a"></script>
-  <script src="/static/workspace_spatial.js?v=48c43b90368a"></script>
-  <script src="/static/vertical_and_upgrades.js?v=48c43b90368a"></script>
+  <script src="/static/roles.js?v=6d7f8a5c26bb"></script>
+  <script src="/static/ui.js?v=6d7f8a5c26bb"></script>
+  <script src="/static/app.js?v=6d7f8a5c26bb"></script>
+  <script src="/static/rooms.js?v=6d7f8a5c26bb"></script>
+  <script src="/static/qr.js?v=6d7f8a5c26bb"></script>
+  <script src="/static/bookings.js?v=6d7f8a5c26bb"></script>
+  <script src="/static/agent.js?v=6d7f8a5c26bb"></script>
+  <script src="/static/exams.js?v=6d7f8a5c26bb"></script>
+  <script src="/static/sources.js?v=6d7f8a5c26bb"></script>
+  <script src="/static/buildings.js?v=6d7f8a5c26bb"></script>
+  <script src="/static/attendance.js?v=6d7f8a5c26bb"></script>
+  <script src="/static/repairs.js?v=6d7f8a5c26bb"></script>
+  <script src="/static/visitors.js?v=6d7f8a5c26bb"></script>
+  <script src="/static/assistant.js?v=6d7f8a5c26bb"></script>
+  <script src="/static/institution.js?v=6d7f8a5c26bb"></script>
+  <script src="/static/people.js?v=6d7f8a5c26bb"></script>
+  <script src="/static/platform.js?v=6d7f8a5c26bb"></script>
+  <script src="/static/platform_access.js?v=6d7f8a5c26bb"></script>
+  <script src="/static/advanced.js?v=6d7f8a5c26bb"></script>
+  <script src="/static/workspace_spatial.js?v=6d7f8a5c26bb"></script>
+  <script src="/static/vertical_and_upgrades.js?v=6d7f8a5c26bb"></script>
   <!-- Loaded by app.js the first time somebody uses the voice assistant. -->
-  <script type="text/plain" id="voiceScript" data-src="/static/voice_assistant.js?v=48c43b90368a"></script>
+  <script type="text/plain" id="voiceScript" data-src="/static/voice_assistant.js?v=6d7f8a5c26bb"></script>
 </body>
 </html>
