@@ -169,8 +169,18 @@ class TestTheModel(ModelCase):
             with self.subTest(wrong):
                 self.answers = [search, wrong]
                 self.assertNotEqual(self.ask(self.QUESTION)["llm_provider"], "local_llm")
-        self.answers = ["No, that is fine."]  # from its own memory, without asking anything
+        self.answers = ["No, that is fine.", "As I said."]  # from its own memory, without asking anything
         self.assertNotEqual(self.ask(self.QUESTION)["llm_provider"], "local_llm")
+
+    def test_times_may_be_said_in_another_way(self) -> None:
+        self.answers = [[("find_free_rooms", {"day": "tomorrow", "start": "15:00", "end": "16:00"})], "Room A101 is free tomorrow from 3 to 4 pm."]
+        self.assertEqual(self.ask("Somewhere quiet for my friends and me")["llm_provider"], "local_llm")
+
+    def test_what_is_clearly_in_a_document_is_there_from_the_start(self) -> None:
+        self.add(LIBRARY)
+        self.answers = ["It costs 5 rupees a day."]
+        self.assertEqual(self.ask("How much does a late book cost?")["sources"], ["Library.txt"])
+        self.assertIn("5 rupees", self.tool_results())
 
     def test_it_changes_nothing_and_proposes_only_what_the_person_may_do(self) -> None:
         before = (len(self.store.schedules), len(self.store.work_orders))
