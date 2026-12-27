@@ -1297,7 +1297,7 @@ def extra_rights_count_at_once(browser: Browser) -> None:
 
     def set_alone(w: Window, right: str, effect: str) -> None:
         page.select_option("#crAssignMemberSelect", label=names[w])
-        expect(page.locator("#crEvalTableBody tr")).to_have_count(15)
+        expect(page.locator("#crEvalTableBody tr")).to_have_count(16)
         page.select_option("#crIndivPermKey", label=right)
         page.select_option('#assignForm [name="own_effect"]', label=effect)
         page.get_by_role("button", name="Save for this person").click()
@@ -1790,10 +1790,10 @@ def the_assistant_answers_from_a_document_and_asks_before_it_cancels(browser: Br
     s.page.locator("#chatForm").get_by_role("button", name="Send").click()
     expect(s.page.locator("#chatHistory")).to_contain_text("5 rupees")
     expect(s.page.locator("#chatHistory")).to_contain_text("From: Library rules.txt")
-    page.fill("#chatPrompt", "Book A301 tomorrow 9 to 10 pm for Chess club")
+    page.fill("#chatPrompt", "Book A301 tomorrow 4 to 5 am for Chess club")
     page.locator("#chatForm").get_by_role("button", name="Send").click()
     expect(page.locator("#chatHistory")).to_contain_text("Booked A301")
-    page.fill("#chatPrompt", "Cancel my booking in A301 tomorrow at 9 pm")
+    page.fill("#chatPrompt", "Cancel my booking in A301 tomorrow at 4 am")
     page.locator("#chatForm").get_by_role("button", name="Send").click()
     page.get_by_role("button", name="Yes, do it").click()
     expect(page.locator("#chatHistory")).to_contain_text("Cancelled: Chess club")

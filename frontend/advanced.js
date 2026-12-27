@@ -169,6 +169,7 @@
     if ($("aiUsed").open) drawUsed().catch((err) => toast(err.message, true));
   }
   async function drawUsed() {
+    if (!may("settings")) return;
     const u = await api(`/api/v1/organization/${here()}/language-models`);
     const n = (x) => Number(x).toLocaleString();
     if (document.activeElement !== $("aiCallsPerDay")) settle("aiCallsPerDay", u.calls_per_day);  // somebody is typing
