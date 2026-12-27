@@ -337,46 +337,15 @@
     fill("compareTable", side.rows.length ? `<div class="table-wrap"><table class="table"><thead><tr><th>${esc(side.title)}</th><th>Classes</th><th>Attendance</th><th>Compared with the rest</th></tr></thead><tbody>${side.rows.map((r) => `<tr><td>${esc(r.name)}</td><td>${r.classes}</td>
       <td class="${r.percent < side.enough ? "is-low" : ""}">${r.percent}%${r.low === null ? "" : `<div class="muted small">${r.low}% to ${r.high}%</div>`}</td><td>${CLEAR[r.clear] || (r.low === null ? '<span class="muted">too few classes to say</span>' : '<span class="muted">can be chance</span>')}</td></tr>`).join("")}</tbody></table></div>` : '<p class="muted">Nothing to compare yet.</p>');
   }
-  /** One line for what was counted, a dashed one with a band for the forecast. The table below says the same in numbers. */
   function drawLine(time) {
     const ahead = time.forecast.points;
     const all = [...time.points.map((p) => ({ ...p, value: p.percent })), ...ahead.map((p) => ({ ...p, isAhead: true }))];
     $("overTime").classList.toggle("hidden", all.length < 2);
     fill("overTimeTable", `<table class="table"><thead><tr><th>From</th><th>Classes</th><th>Attendance</th></tr></thead><tbody>${all.map((p) => `<tr><td>${esc(dayName(p.from, true))}</td><td>${p.isAhead ? "forecast" : p.classes}</td><td>${p.value}%${p.isAhead ? ` (${p.low}% to ${p.high}%)` : ""}</td></tr>`).join("")}</tbody></table>`);
-    if (all.length < 2) return;
-    const [W, H, left, right, top, low] = [760, 240, 44, 16, 14, 28];
-    const least = Math.max(0, Math.floor((Math.min(time.enough, ...all.map((p) => p.low ?? p.value)) - 5) / 10) * 10);
-    const x = (n) => left + (n * (W - left - right)) / (all.length - 1);
-    const y = (v) => top + ((100 - v) * (H - top - low)) / (100 - least);
-    const path = (points) => points.map(([a, b], n) => `${n ? "L" : "M"}${a.toFixed(1)} ${b.toFixed(1)}`).join("");
-    const counted = time.points.map((p, n) => [x(n), y(p.percent)]);
-    const start = counted.length - 1;
-    const dashed = [counted[start], ...ahead.map((p, n) => [x(start + 1 + n), y(p.value)])];
-    const band = [counted[start], ...ahead.map((p, n) => [x(start + 1 + n), y(p.high)]), ...ahead.map((p, n) => [x(start + 1 + n), y(p.low)]).reverse()];
-    const lines = [];
-    for (let v = least; v <= 100; v += least < 50 ? 25 : 10) lines.push(`<line class="grid" x1="${left}" x2="${W - right}" y1="${y(v)}" y2="${y(v)}" /><text x="${left - 8}" y="${y(v) + 4}" text-anchor="end">${v}%</text>`);
-    const every = Math.ceil(all.length / 7);
-    $("overTimeChart").setAttribute("viewBox", `0 0 ${W} ${H}`);
-    $("overTimeChart").innerHTML = `${lines.join("")}${all.map((p, n) => (n % every ? "" : `<text x="${x(n)}" y="${H - 8}" text-anchor="${n ? n > all.length - 2 ? "end" : "middle" : "start"}">${esc(dayName(p.from, true).replace(/^\w+,? /, ""))}</text>`)).join("")}
-      <line class="limit" x1="${left}" x2="${W - right}" y1="${y(time.enough)}" y2="${y(time.enough)}" /><text x="${left + 4}" y="${y(time.enough) + 14}">needed: ${time.enough}%</text>
-      ${ahead.length ? `<path class="band" d="${path(band)}Z" /><path class="line ahead" d="${path(dashed)}" />` : ""}<path class="line" d="${path(counted)}" />
-      <line class="cross hidden" y1="${top}" y2="${H - low}" /><circle class="spot hidden" r="5" />`;
-    const chart = $("overTimeChart");
-    const point = (n) => {
-      const p = all[n];
-      const at = [x(n), y(p.value)];
-      chart.querySelector(".cross").setAttribute("x1", at[0]);
-      chart.querySelector(".cross").setAttribute("x2", at[0]);
-      chart.querySelector(".spot").setAttribute("cx", at[0]);
-      chart.querySelector(".spot").setAttribute("cy", at[1]);
-      chart.querySelectorAll(".cross, .spot").forEach((el) => el.classList.remove("hidden"));
-      $("overTimeNow").textContent = `From ${dayName(p.from, true)}: ${p.isAhead ? `probably ${p.value}%, between ${p.low}% and ${p.high}%` : `${p.value}% in ${plural(p.classes, "class", "classes")}`}`;
-    };
-    chart.onpointermove = (e) => {
-      const box = chart.getBoundingClientRect();
-      point(Math.max(0, Math.min(all.length - 1, Math.round((((e.clientX - box.left) / box.width) * W - left) / ((W - left - right) / (all.length - 1))))));
-    };
-    point(start);
+    lineChart("overTimeChart", "overTimeNow", all, {
+      least: 0, most: 100, unit: "%", limit: time.enough, limitText: `needed: ${time.enough}%`,
+      say: (p) => (p.isAhead ? `probably ${p.value}%, between ${p.low}% and ${p.high}%` : `${p.value}% in ${plural(p.classes, "class", "classes")}`),
+    });
   }
   $("compareForm").addEventListener("change", () => drawCompare().catch((err) => toast(err.message, true)));
   $("compareForm").addEventListener("submit", (e) => e.preventDefault());

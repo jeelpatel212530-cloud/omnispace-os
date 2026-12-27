@@ -65,6 +65,7 @@ from backend.engines import (
 )
 from backend.building_plans import BuildingPlans
 from backend.exam_seats import ExamSeats
+from backend.foresight import Foresight
 from backend.exams import ExamPlanner
 from backend.allocation import RoomPlanner
 from backend.governance import GovernanceEngine
@@ -282,6 +283,11 @@ def _run_ghost_job() -> Dict[str, Any]:
 
 def _run_daily_backup_job() -> Dict[str, Any]:
     removed = {"moved_to_archive": archive.move_old(persistence, store), **persistence.tidy(store)}
+    for tid in _institutions():
+        new = foresight.every_week(tid)
+        if new:
+            with persistence.change(store, tid):
+                store.foresight[tid] = new
     if settings.backup_dir is None:
         return {**removed, "backup": "Not made here: BACKUP_DIR is not set. See README, Backups."}
     return {**removed, "backup": db_backup_verifier.daily()}
@@ -310,6 +316,7 @@ def _teachers_of(tenant_id: str) -> Callable[[Dict[str, Any]], List[str]]:
 knowledge = Knowledge(store, tenant_vault, LocalModel.from_env())
 copilot_agent.knowledge, copilot_agent.local_model = knowledge, knowledge.model
 ai_models = spatial_ai_engine.models = copilot_agent.models
+foresight = Foresight(store, persistence)
 building_plans = BuildingPlans(store, spatial_ai_engine, ai_models)
 exam_planner = ExamPlanner(store, governance_engine.members)
 exam_planner.teachers_of = _teachers_of

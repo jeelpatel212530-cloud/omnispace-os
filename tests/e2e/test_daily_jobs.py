@@ -117,8 +117,8 @@ def each_role_sees_what_it_can_use(browser: Browser) -> None:
     want = {
         "student": everybody,
         "teacher": everybody | {"tab-vertical-ops"},
-        "manager": everybody | {"tab-allocation", "tab-agent", "tab-vertical-ops", "tab-telemetry", "tab-devops"},
-        "institution-owner": everybody | {"tab-allocation", "tab-agent", "tab-vertical-ops", "tab-telemetry", "tab-devops", "tab-governance", "tab-attendance", "tab-building-plans"},
+        "manager": everybody | {"tab-foresight", "tab-allocation", "tab-agent", "tab-vertical-ops", "tab-telemetry", "tab-devops"},
+        "institution-owner": everybody | {"tab-foresight", "tab-allocation", "tab-agent", "tab-vertical-ops", "tab-telemetry", "tab-devops", "tab-governance", "tab-attendance", "tab-building-plans"},
         "platform-owner": {"tab-governance", "tab-devops"},
     }
     for who, sections in want.items():
@@ -844,6 +844,36 @@ def attendance_from_the_list_to_the_report(browser: Browser) -> None:
         assert not w.errors, w.errors
 
 
+def looking_ahead_and_what_if(browser: Browser) -> None:
+    m = Window(browser, "manager")
+    # A server that was started a minute ago has no past weeks, so they are given here; what is counted below is real.
+    page = m.page
+    from_day = lambda n: str(date(2026, 9, 7) + timedelta(weeks=n))  # noqa: E731
+    past = [212, 220, 218, 231, 226, 235, 229, 240, 238, 244, 239, 246]
+    sys.path.insert(0, str(ROOT))
+    from backend.forecast import forecast
+
+    comes = forecast(past, 6, 0, 0)
+    comes["points"] = [{"from": from_day(len(past) + n), "booked": 250 if n < 2 else None, **p} for n, p in enumerate(comes["points"])]
+    page.context.route("**/api/v1/foresight/*?*", lambda route: route.fulfill(json={
+        "measure": "hours", "title": "Booked hours", "scope": "", "rooms": 40, "points": [{"from": from_day(n), "value": v} for n, v in enumerate(past)], "forecast": comes,
+        "word": {"checked": 8, "held": 3, "enough": True, "drifted": True, "weeks": []}, "scopes": [{"id": "", "name": "The whole campus"}]}))
+    m.open("tab-foresight")
+    expect(page.locator("#aheadText")).to_contain_text("The next weeks: probably")
+    expect(page.locator("#aheadChart .band")).to_have_count(1)
+    expect(page.locator("#aheadWord")).to_contain_text("Do not trust this forecast")
+    page.evaluate("""async () => { const day = addDays(campusParts().date, 7); const room = state.data.spaces.filter((s) => s.live_state === "AVAILABLE").sort((a, b) => b.capacity - a.capacity)[0];
+        await send("POST", "/api/v1/etl/sanitize-csv", { csv_text: `course_code,room_code,date,start_time,end_time,enrolled,day\nHydraulics,${room.code},${day},06:00,06:50,${room.capacity},`, first_day: day, last_day: day, apply: true }); }""")
+    page.fill('#whatIfForm [name="more_students"]', "250")
+    page.get_by_role("button", name="Count", exact=True).click()
+    expect(page.locator("#whatIfOutput")).to_contain_text("would find no room")
+    expect(page.locator("#whatIfOutput")).to_contain_text("What is missing at the worst moment")
+    page.fill('#whatIfForm [name="count"]', "60")
+    page.fill('#whatIfForm [name="seats"]', "5000")
+    page.get_by_role("button", name="Count", exact=True).click()
+    expect(page.locator("#whatIfOutput")).to_contain_text("classes would find a room")
+
+
 def a_code_in_class_a_correction_and_a_forecast(browser: Browser) -> None:
     owner, s = Window(browser, "institution-owner"), Window(browser, "student", PHONE)
     page = owner.open("tab-attendance")
@@ -896,7 +926,7 @@ def a_code_in_class_a_correction_and_a_forecast(browser: Browser) -> None:
     day = lambda n: str(date(2026, 9, 7) + timedelta(weeks=n))  # noqa: E731
     comes = forecast(past, 4, 0, 0, 100)
     comes["points"] = [{"from": day(len(past) + n), **p} for n, p in enumerate(comes["points"])]
-    page.route("**/over-time?*", lambda route: route.fulfill(json={
+    page.context.route("**/over-time?*", lambda route: route.fulfill(json={
         "step": "week", "first": day(0), "last": "", "classes": 60, "percent": 80.8, "enough": 75, "points": [{"from": day(n), "classes": 5, "percent": v} for n, v in enumerate(past)], "forecast": comes}))
     page.locator('#attendanceViews [data-view="compare"]').click()
     page.select_option("#compareGroup", label="Bio 1")
@@ -1779,7 +1809,7 @@ CHECKS = [
     signed_out_shows_and_asks_nothing, every_role_loads_only_its_own_institution, slow_sign_in_still_gives_the_right_page, each_role_sees_what_it_can_use,
     signing_out_leaves_nothing, nothing_is_too_wide_on_a_phone, first_room_is_on_the_first_phone_screen, the_counters_add_up, works_with_the_keyboard,
     teacher_uses_and_frees_a_room, a_room_in_use_is_asked_for, door_code_opens_the_room_on_a_phone, qr_codes_occupy_and_free_a_room, booking_clash_and_cancel, timetable_by_day_and_week, a_holiday_makes_a_pause, rooms_for_many_classes_and_the_admin_approves, a_building_from_words_to_the_campus, exams_from_the_list_to_the_timetable, students_have_a_seat_and_more_time, the_assistant_answers_from_a_document_and_asks_before_it_cancels, the_admin_sees_who_changed_what, the_agent_moves_a_class_and_takes_it_back, signing_in_with_a_password_on_an_own_server, timetable_files_are_looked_at_first, own_data_is_found_and_brought_in, every_building_has_the_same_numbers,
-    attendance_from_the_list_to_the_report, a_code_in_class_a_correction_and_a_forecast, empty_rooms_are_freed_and_given_back, own_storage_with_a_key_that_does_not_work,
+    attendance_from_the_list_to_the_report, looking_ahead_and_what_if, a_code_in_class_a_correction_and_a_forecast, empty_rooms_are_freed_and_given_back, own_storage_with_a_key_that_does_not_work,
     student_reports_a_fault_and_staff_repair_it, buildings_and_rooms_are_changed_and_deleted, shifts_equipment_and_walking_times, visitor_from_request_to_leaving, advanced_tools_answer_in_words, admin_runs_the_institution, extra_rights_count_at_once, no_right_opens_a_page_that_is_refused, the_admin_chooses_who_answers_questions, voice_is_loaded_when_it_is_used,
     everything_has_a_name_for_a_screen_reader, platform_asks_and_the_admin_sees_it_first, new_institution_gets_one_first_step, door_tablet, nothing_from_the_data_runs_as_a_script,
 ]

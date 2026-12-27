@@ -7,7 +7,7 @@
   <link rel="manifest" href="/manifest.json" />
   <meta name="theme-color" content="#111a2e" />
   <link rel="icon" href="/static/badges/shadow-wolf.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="/static/styles.css?v=9711efd67342" />
+  <link rel="stylesheet" href="/static/styles.css?v=f8b14f03ebd6" />
 </head>
 <body class="signed-out">
   <a class="skip-link" href="#main">Go to the content</a>
@@ -56,6 +56,7 @@
         <button type="button" class="tab" data-tab="tab-vertical-ops">Visitors and shifts</button>
         <button type="button" class="tab" data-tab="tab-spatial-stage5">3D campus</button>
         <button type="button" class="tab" data-tab="tab-building-plans">Plan a building</button>
+        <button type="button" class="tab" data-tab="tab-foresight">Look ahead</button>
       </div>
       <div class="nav-group"><h2>Institution</h2>
         <button type="button" class="tab" data-tab="tab-org-vault">Our institution</button>
@@ -693,6 +694,25 @@
     </section>
 
     <!-- PLAN A BUILDING -->
+    <section id="tab-foresight" class="panel" aria-labelledby="h-ahead">
+      <div class="section-head"><h2 id="h-ahead" tabindex="-1">Look ahead</h2></div>
+      <section class="card"><h3>How many rooms will be needed</h3>
+        <form id="aheadForm" class="filters"><label>What <select name="measure"><option value="hours">booked hours a day</option><option value="peak">most rooms in use at once</option><option value="empty">booked, but nobody seen</option></select></label>
+          <label>Where <select id="aheadScope" name="scope"></select></label></form>
+        <p id="aheadText"></p>
+        <div id="ahead"><svg id="aheadChart" class="line-chart" role="img" aria-label="The past weeks and a forecast. The same numbers are in the table below."></svg><p id="aheadNow" class="muted"></p></div>
+        <p id="aheadHow"></p><p id="aheadWord"></p>
+        <details><summary>The numbers</summary><div id="aheadTable" class="table-wrap scroll"></div></details></section>
+      <section class="card"><h3>What if?</h3>
+        <p class="muted">Takes the classes of one week and counts which of them would find a room with enough seats. Nothing is changed.</p>
+        <form id="whatIfForm" class="form-grid three"><label>The week of <input name="week" type="date" required /></label>
+          <label>More or fewer students, % <input name="more_students" type="number" min="-90" max="300" value="0" required /></label>
+          <label>A building is closed <select id="whatIfClosed" name="closed"></select></label>
+          <label>New rooms <input name="count" type="number" min="0" max="200" value="0" /></label><label>with seats for <input name="seats" type="number" min="1" max="5000" value="60" /></label>
+          <div class="full"><button type="submit" class="btn primary">Count</button></div></form>
+        <div id="whatIfOutput" class="result hidden" aria-live="polite"></div></section>
+    </section>
+
     <section id="tab-building-plans" class="panel" aria-labelledby="h-design">
       <div class="section-head"><h2 id="h-design" tabindex="-1">Plan a building</h2></div>
       <div id="designList">
@@ -977,30 +997,31 @@
     </div>
   </div>
 
-  <script src="/static/roles.js?v=9711efd67342"></script>
-  <script src="/static/ui.js?v=9711efd67342"></script>
-  <script src="/static/app.js?v=9711efd67342"></script>
-  <script src="/static/rooms.js?v=9711efd67342"></script>
-  <script src="/static/qr.js?v=9711efd67342"></script>
-  <script src="/static/bookings.js?v=9711efd67342"></script>
-  <script src="/static/agent.js?v=9711efd67342"></script>
-  <script src="/static/allocation.js?v=9711efd67342"></script>
-  <script src="/static/exams.js?v=9711efd67342"></script>
-  <script src="/static/sources.js?v=9711efd67342"></script>
-  <script src="/static/buildings.js?v=9711efd67342"></script>
-  <script src="/static/building_plans.js?v=9711efd67342"></script>
-  <script src="/static/attendance.js?v=9711efd67342"></script>
-  <script src="/static/repairs.js?v=9711efd67342"></script>
-  <script src="/static/visitors.js?v=9711efd67342"></script>
-  <script src="/static/assistant.js?v=9711efd67342"></script>
-  <script src="/static/institution.js?v=9711efd67342"></script>
-  <script src="/static/people.js?v=9711efd67342"></script>
-  <script src="/static/platform.js?v=9711efd67342"></script>
-  <script src="/static/platform_access.js?v=9711efd67342"></script>
-  <script src="/static/advanced.js?v=9711efd67342"></script>
-  <script src="/static/workspace_spatial.js?v=9711efd67342"></script>
-  <script src="/static/vertical_and_upgrades.js?v=9711efd67342"></script>
+  <script src="/static/roles.js?v=f8b14f03ebd6"></script>
+  <script src="/static/ui.js?v=f8b14f03ebd6"></script>
+  <script src="/static/app.js?v=f8b14f03ebd6"></script>
+  <script src="/static/rooms.js?v=f8b14f03ebd6"></script>
+  <script src="/static/qr.js?v=f8b14f03ebd6"></script>
+  <script src="/static/bookings.js?v=f8b14f03ebd6"></script>
+  <script src="/static/agent.js?v=f8b14f03ebd6"></script>
+  <script src="/static/allocation.js?v=f8b14f03ebd6"></script>
+  <script src="/static/exams.js?v=f8b14f03ebd6"></script>
+  <script src="/static/sources.js?v=f8b14f03ebd6"></script>
+  <script src="/static/buildings.js?v=f8b14f03ebd6"></script>
+  <script src="/static/building_plans.js?v=f8b14f03ebd6"></script>
+  <script src="/static/foresight.js?v=f8b14f03ebd6"></script>
+  <script src="/static/attendance.js?v=f8b14f03ebd6"></script>
+  <script src="/static/repairs.js?v=f8b14f03ebd6"></script>
+  <script src="/static/visitors.js?v=f8b14f03ebd6"></script>
+  <script src="/static/assistant.js?v=f8b14f03ebd6"></script>
+  <script src="/static/institution.js?v=f8b14f03ebd6"></script>
+  <script src="/static/people.js?v=f8b14f03ebd6"></script>
+  <script src="/static/platform.js?v=f8b14f03ebd6"></script>
+  <script src="/static/platform_access.js?v=f8b14f03ebd6"></script>
+  <script src="/static/advanced.js?v=f8b14f03ebd6"></script>
+  <script src="/static/workspace_spatial.js?v=f8b14f03ebd6"></script>
+  <script src="/static/vertical_and_upgrades.js?v=f8b14f03ebd6"></script>
   <!-- Loaded by app.js the first time somebody uses the voice assistant. -->
-  <script type="text/plain" id="voiceScript" data-src="/static/voice_assistant.js?v=9711efd67342"></script>
+  <script type="text/plain" id="voiceScript" data-src="/static/voice_assistant.js?v=f8b14f03ebd6"></script>
 </body>
 </html>

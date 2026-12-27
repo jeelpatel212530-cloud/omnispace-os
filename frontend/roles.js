@@ -25,6 +25,7 @@ const MAY = {
   "tab-vertical-ops": "TMAIP",
   "tab-spatial-stage5": "STMAIP",
   "tab-building-plans": "AC",
+  "tab-foresight": "MAIC",
   "tab-org-vault": "STMAP",
   "tab-governance": "AIO",
   "tab-telemetry": "MAIP",
@@ -130,7 +131,7 @@ const RIGHT = {
   shifts: "manage_repairs", editShifts: "manage_repairs", editCampus: "manage_rooms", "tab-building-plans": "manage_rooms", addRoomOnly: "manage_rooms", buildingMode: "manage_rooms", closeWing: "manage_rooms",
   walkingTimes: "manage_rooms", askPass: "ask_visitors", approvePass: "manage_visitors", revokePass: "manage_visitors", gate: "manage_visitors", takeAttendance: "take_attendance",
   attendanceReports: "see_attendance", studentLists: "student_lists", peopleList: "manage_people", report: "see_reports", spotCheck: "see_reports", olderRecords: "see_reports",
-  findEmpty: "see_reports", advice: "see_reports", addMaterial: "add_material", addDocuments: "add_material", chat: "use_assistant",
+  findEmpty: "see_reports", "tab-foresight": "see_reports", advice: "see_reports", addMaterial: "add_material", addDocuments: "add_material", chat: "use_assistant",
 };
 const OPENS = { // a section is there for whom it holds something
   "tab-allocation": ["giveRooms", "approvePlans"],

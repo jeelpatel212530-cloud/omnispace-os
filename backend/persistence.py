@@ -528,6 +528,11 @@ class PersistenceManager:
             rows = db.execute(occupancy.USUAL_DAY, (tenant_id, since_day)).fetchall()
         return [(space_id, hour, days, empty, round(float(devices), 2)) for space_id, hour, days, empty, devices in rows]
 
+    def booked_and_empty(self, tenant_id: str, since_day: str) -> List[Tuple[str, int, int]]:
+        with self.transaction_of(tenant_id) as db:
+            rows = db.execute(occupancy.BOOKED_AND_EMPTY, (tenant_id, since_day)).fetchall()
+        return [(str(day), int(booked), int(empty)) for day, booked, empty in rows]
+
     def add_to_archive(self, tenant_id: str, rows: List[Tuple[str, str, str, str]]) -> None:
         """(collection, record id, content, over since). See backend/archive.py."""
         with self.transaction_of(tenant_id) as db:

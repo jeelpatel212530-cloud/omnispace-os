@@ -120,9 +120,9 @@ RIGHTS: Tuple[Right, ...] = (
         {}, _raised(MEMBER, TEACHER, MANAGER, to=ADMIN),
         (f"GET {ORG}/workspace", f"POST {ORG}/members", f"PATCH {ORG}/members/{{member_id}}", f"DELETE {ORG}/members/{{member_id}}")),
     Right(
-        "see_reports", "Reports and more", "See reports and older records", "The report on empty rooms, advice about unused rooms, and older bookings, repairs and visitors.",
+        "see_reports", "Reports and more", "See reports and older records", "The report on empty rooms, advice about unused rooms, how many rooms will be needed, and older bookings, repairs and visitors.",
         {MANAGER: "YES"}, _raised(MEMBER, TEACHER, to=MANAGER),
-        ("GET /api/v1/pilot/audit-report", "POST /api/v1/pilot/spot-check", "POST /api/v1/telemetry/evaluate-ghosts", "GET /api/v1/analytics/right-sizing", "POST /api/v1/analytics/space-hoarding",
+        ("GET /api/v1/foresight/{target_tenant_id}", "POST /api/v1/foresight/{target_tenant_id}/what-if", "GET /api/v1/pilot/audit-report", "POST /api/v1/pilot/spot-check", "POST /api/v1/telemetry/evaluate-ghosts", "GET /api/v1/analytics/right-sizing", "POST /api/v1/analytics/space-hoarding",
          "GET /api/v1/records/{target_tenant_id}/older", "GET /api/v1/records/{target_tenant_id}/older.csv", "GET /api/v1/records/{target_tenant_id}/keep")),
     Right(
         "add_material", "Reports and more", "Add tasks and reading materials", "What everybody finds under Our institution, and the documents that the assistant answers from.",

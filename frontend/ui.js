@@ -182,6 +182,47 @@ function say(form, message, isError = false) {
 }
 
 /** Open a window with the given content. Escape closes it, and the focus goes back to where it was. */
+/**
+ * One line for what was counted, a dashed one with a band for the forecast (`isAhead`, `low`, `high`). The place where the pointer
+ * is gets a line and is said in words below. A table with the same numbers belongs beside it.
+ */
+function lineChart(id, noteId, all, { least = 0, most = Infinity, unit = "", limit = null, limitText = "", say }) {
+  const chart = $(id);
+  chart.classList.toggle("hidden", all.length < 2);
+  if (all.length < 2) return;
+  const [W, H, left, right, above, below] = [760, 240, 48, 16, 14, 28];
+  const every = [...all.flatMap((p) => [p.value, p.low ?? p.value, p.high ?? p.value]), ...(limit === null ? [] : [limit])];
+  const [smallest, biggest] = [Math.min(...every), Math.max(...every)];
+  const rough = Math.max(biggest - smallest, Math.abs(biggest) * 0.1, 4) / 4;
+  const ten = 10 ** Math.floor(Math.log10(rough));
+  const step = Math.max(1, [1, 2, 5, 10].find((n) => n * ten >= rough) * ten);
+  const low = Math.max(least, Math.floor(smallest / step) * step);
+  const high = Math.min(most, Math.max(low + step, Math.ceil(biggest / step) * step));
+  const x = (n) => left + (n * (W - left - right)) / (all.length - 1);
+  const y = (v) => above + ((high - v) * (H - above - below)) / (high - low);
+  const path = (points) => points.map(([a, b], n) => `${n ? "L" : "M"}${a.toFixed(1)} ${b.toFixed(1)}`).join("");
+  const start = all.filter((p) => !p.isAhead).length - 1;
+  const at = (key) => all.map((p, n) => [x(n), y(p[key] ?? p.value)]).slice(Math.max(start, 0));
+  let lines = "";
+  for (let v = low; v <= high + step / 1000; v += step) lines += `<line class="grid" x1="${left}" x2="${W - right}" y1="${y(v)}" y2="${y(v)}" /><text x="${left - 8}" y="${y(v) + 4}" text-anchor="end">${v}${unit}</text>`;
+  const some = Math.ceil(all.length / 7);
+  chart.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  chart.innerHTML = `${lines}${all.map((p, n) => (n % some || (n > all.length - 1 - some / 2 && n < all.length - 1) ? "" : `<text x="${x(n)}" y="${H - 8}" text-anchor="${n ? (n > all.length - 2 ? "end" : "middle") : "start"}">${esc(dayName(p.from, true).replace(/^\w+,? /, ""))}</text>`)).join("")}
+    ${limit === null ? "" : `<line class="limit" x1="${left}" x2="${W - right}" y1="${y(limit)}" y2="${y(limit)}" /><text x="${left + 4}" y="${y(limit) + 14}">${esc(limitText)}</text>`}
+    ${start < all.length - 1 ? `<path class="band" d="${path([...at("high"), ...at("low").reverse()])}Z" /><path class="line ahead" d="${path(at("value"))}" />` : ""}
+    <path class="line" d="${path(all.slice(0, start + 1).map((p, n) => [x(n), y(p.value)]))}" /><line class="cross" y1="${above}" y2="${H - below}" /><circle class="spot" r="5" />`;
+  const point = (n) => {
+    const [cx, cy] = [x(n), y(all[n].value)];
+    for (const [selector, values] of [[".cross", { x1: cx, x2: cx }], [".spot", { cx, cy }]]) for (const [key, value] of Object.entries(values)) chart.querySelector(selector).setAttribute(key, value);
+    $(noteId).textContent = `From ${dayName(all[n].from, true)}: ${say(all[n])}`;
+  };
+  chart.onpointermove = (e) => {
+    const box = chart.getBoundingClientRect();
+    point(Math.max(0, Math.min(all.length - 1, Math.round((((e.clientX - box.left) / box.width) * W - left) / ((W - left - right) / (all.length - 1))))));
+  };
+  point(Math.max(start, 0));
+}
+
 function openDialog(html, label) {
   const opener = document.activeElement;
   const dialog = document.createElement("dialog");

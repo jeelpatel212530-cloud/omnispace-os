@@ -112,6 +112,7 @@ from backend.routers.agent import router as agent_router
 from backend.routers.attendance import router as attendance_router
 from backend.routers.audit import router as audit_router
 from backend.routers.allocation import router as allocation_router
+from backend.routers.foresight import router as foresight_router
 from backend.routers.building_plans import router as building_plans_router
 from backend.routers.exams import router as exams_router
 from backend.routers.knowledge import router as knowledge_router
@@ -525,6 +526,7 @@ app.include_router(attendance_router)
 app.include_router(exams_router)
 app.include_router(allocation_router)
 app.include_router(building_plans_router)
+app.include_router(foresight_router)
 app.include_router(audit_router)
 app.include_router(agent_router)
 app.include_router(knowledge_router)

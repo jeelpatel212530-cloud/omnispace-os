@@ -48,6 +48,11 @@ USUAL_DAY = (
     "SELECT space_id, hour, COUNT(*), SUM(CASE WHEN booked_empty = booked THEN 1 ELSE 0 END), AVG(1.0 * booked_devices / booked) "
     "FROM omnispace_occupancy_hours WHERE tenant_id = ? AND day >= ? AND booked > 0 GROUP BY space_id, hour ORDER BY space_id, hour"
 )
+# Per day: hours of rooms in which a class was booked while a sensor watched, and in how many of them it saw nobody.
+BOOKED_AND_EMPTY = (
+    "SELECT day, COUNT(*), SUM(CASE WHEN booked_empty = booked THEN 1 ELSE 0 END) FROM omnispace_occupancy_hours "
+    "WHERE tenant_id = ? AND day >= ? AND booked > 0 GROUP BY day ORDER BY day"
+)
 USUAL_DAY_COLUMNS = ("space_id", "hour", "days", "empty_days", "devices")
 
 
