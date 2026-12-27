@@ -167,6 +167,7 @@ class RoomNames:
             where[number].update(home["building_id"] for _, home in rooms)
         for home, written in new:
             where[plain_code(written)].add(home["building_id"])
+        taken |= {plain_code(written) for _, written in new if len(where[plain_code(written)]) == 1}  # the list itself has a C-101
 
         def with_building(home: Building, number: str) -> str:
             whole = f"{' '.join(home['name'].upper().split())}-{number}"

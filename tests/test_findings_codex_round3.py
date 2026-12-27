@@ -11,6 +11,7 @@ from tests.campus_case import COLLEGE
 from tests.test_attendance import AttendanceCase
 from tests.test_findings_codex_round2 import RoundTwoCase, a_file
 from tests.test_live_release import TEACHER, ReleaseCase
+from tests.test_same_room_numbers import RoomsCase
 
 COLLEAGUE = "colleague@example.com"
 
@@ -303,3 +304,102 @@ class TestAttendance(AttendanceCase):
         self.assertEqual(people(), 6)
         self.came({"person": "21CS101", "at": self.at(0).isoformat()})  # the machine says one more, the teacher has the last word
         self.assertEqual(people(), 6)
+
+
+class TestRoomNumbers(RoomsCase):
+    """10, 11: a code is never given twice, and no class guesses its room."""
+
+    def test_a_code_that_the_list_itself_has(self) -> None:
+        rows = ("101,Block C,1,60", "101,Block D,1,40", "C-101,Block E,1,30")
+        for path in ("preview", "connect"):
+            self.assertEqual(self.bring(*rows, path=path)["rooms_to_add"], 3)
+        self.assertEqual(self.rooms(), {"BLOCK C-101": "Block C", "D-101": "Block D", "C-101": "Block E"})
+        again = self.bring(*rows)
+        self.assertEqual((again["rooms_to_add"], again["rooms_to_change"], again["already_there"]), (0, 0, 3))
+
+    def test_another_meeting_does_not_take_the_room_of_the_first(self) -> None:
+        self.bring("101,Block C,1,60", "101,Block D,1,40")
+        known = {s["code"]: s["space_id"] for s in self.store.spaces.values()}
+        self.rows = [["DBMS", "C-101", "Mon", "9:00", "10:00", ""]]
+        self.connect()
+        read = f"{self.source()['source_id']}/read"
+        self.rows = [["DBMS", "101", "Mon", "9:00", "10:00", ""]]  # the same class, written shorter
+        shown = self.send(read)["result"]
+        self.assertEqual((shown["anomalies_flagged"][0]["type"], shown["classes_to_add"], shown["classes_to_cancel"]), ("ROOM_NAME", 0, 0))
+        for row in (["DBMS", "101", "Wed", "9:00", "10:00", ""], ["DBMS", "101", "Mon", "11:00", "12:00", ""]):
+            with self.subTest(row=row):
+                self.rows = [["DBMS", "C-101", "Mon", "9:00", "10:00", ""], row]
+                shown = self.send(read)["result"]
+                self.assertEqual(shown["classes_to_add"], 0)
+                self.assertIn("101 is in more than one building", shown["anomalies_flagged"][0]["detail"])
+        self.assertEqual({ev["space_id"] for ev in self.store.schedules.values() if ev["tenant_id"] == COLLEGE}, {known["C-101"]})
+
+
+class TestTimetables(RoundTwoCase):
+    """12, 13, 14, 15: groups on shared days, clashes that are none, the same file twice, and holidays."""
+
+    GROUPS = {"course_code": "Subject", "room_code": "Room", "day": "Day", "start_time": "From", "end_time": "To", "group": "Group"}
+
+    def file(self, *rows: str, path: str = "connect", head: str = "Subject,Room,Day,From,To,Group", **change) -> dict:
+        columns = {k: v for k, v in {**self.GROUPS, "date": "Date"}.items() if v in head.split(",")}
+        done = self.send(path, name="", given=a_file("\n".join((head, *rows))), plan=self.plan(columns=columns, **change))
+        return done.get("result") or done
+
+    def forget(self) -> None:
+        with deps.persistence.change(self.store, COLLEGE):
+            for event_id in [ev["event_id"] for ev in self.store.schedules.values() if ev["tenant_id"] == COLLEGE]:
+                del self.store.schedules[event_id]
+
+    def groups(self) -> dict:
+        zone = campus_timezone(self.store.organizations[COLLEGE])
+        return {f"{parse_iso(ev['start_time']).astimezone(zone):%a}": ev["cohort_id"] for ev in self.active()}
+
+    def test_two_groups_share_only_one_of_the_days(self) -> None:
+        for rows in (("DBMS,A101,Mon/Wed,9:00,10:00,4A", "DBMS,A101,Mon,9:00,10:00,4B"), ("DBMS,A101,Mon,9:00,10:00,4A", "DBMS,A101,Mon/Wed,9:00,10:00,4B")):
+            with self.subTest(rows=rows):
+                self.forget()
+                done = self.file(*rows)
+                self.assertEqual((done["classes_to_add"], done["anomalies_flagged"]), (4, []))
+                self.assertEqual(self.groups(), {"Mon": "4A, 4B", "Wed": "4A" if "Wed" in rows[0] else "4B"})
+                again = self.file(*rows)
+                self.assertEqual((again["classes_to_add"], again["classes_to_change"], again["classes_to_cancel"]), (0, 0, 0))
+
+    def test_a_line_that_says_nothing_new_is_named(self) -> None:
+        done = self.file("DBMS,A101,Mon/Wed,9:00,10:00,4A", "DBMS,A101,Wed,9:00,10:00,4A", "DBMS,A101,Mon/Wed,9:00,10:00,4A")
+        self.assertEqual(([a["type"] for a in done["anomalies_flagged"]], done["classes_to_add"]), (["REPEATED_LINE"] * 2, 4))
+
+    def test_the_class_that_is_replaced_is_no_clash(self) -> None:
+        self.rows = [["DBMS", "A101", "Mon", "9:00", "10:00", ""], ["OS", "A102", "Tue", "9:00", "10:00", ""]]
+        self.connect()
+        self.rows = [["AI", "A101", "Mon", "9:00", "10:00", ""], ["OS", "A102", "Tue", "9:00", "10:00", ""]]
+        shown = self.send(f"{self.source()['source_id']}/read")
+        self.assertEqual((shown["result"]["classes_to_cancel"], shown["result"]["overlaps"], shown["result"]["over_bookings"]), (2, [], []))
+        self.forget()
+        self.file("DBMS,A101,Mon,9:00,10:00,4A")
+        before = self.file("DBMS,A102,Mon,9:00,10:00,4A", "OS,A101,Mon,9:00,10:00,4A", path="preview")
+        self.assertEqual((before["classes_to_cancel"], before["overlaps"]), (2, []))
+        done = self.file("DBMS,A101,Mon,9:30,10:30,4A", path="preview")
+        self.assertEqual((done["classes_to_cancel"], done["overlaps"]), (2, []))
+
+    def test_reading_one_section_again_changes_nothing(self) -> None:
+        self.file("DBMS,A101,Mon,9:00,10:00,4A", "DBMS,A101,Mon,9:00,10:00,4B", "DBMS,A101,Mon,9:00,10:00,4C")
+        for group in ("4A", "4B", "4C"):
+            again = self.file(f"DBMS,A101,Mon,9:00,10:00,{group}")
+            self.assertEqual((again["classes_to_change"], self.groups()), (0, {"Mon": "4A, 4B, 4C"}), group)
+
+    def test_who_says_last_when_a_class_takes_place_decides_about_holidays(self) -> None:
+        day = self.at(1440 * 3).astimezone(campus_timezone(self.store.organizations[COLLEGE])).date()
+        res = self.post("/api/v1/scheduler/days-off", self.admin, first_day=day.isoformat(), last_day=day.isoformat(), name="Uttarayan")
+        self.assertEqual(res.status_code, 200, res.text)
+        weekly = lambda: self.file(f"DBMS,A101,{day:%a},9:00,10:00,4A")  # noqa: E731
+        dated = lambda: self.file(f"DBMS,A101,{day.isoformat()},9:00,10:00,4A", head="Subject,Room,Date,From,To,Group", first_day=None, last_day=None)  # noqa: E731
+
+        def that_day() -> str:
+            return next(ev["status"] for ev in self.store.schedules.values() if parse_iso(ev["start_time"]).astimezone(campus_timezone()).date() == day)
+
+        weekly()
+        self.assertEqual(that_day(), "CANCELLED")
+        dated()
+        self.assertEqual(that_day(), "ACTIVE")
+        weekly()
+        self.assertEqual(that_day(), "CANCELLED")

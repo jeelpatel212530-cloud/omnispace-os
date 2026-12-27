@@ -19,7 +19,7 @@ import secrets
 import uuid
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone, tzinfo
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Container, Dict, List, Optional, Sequence, Tuple
 from zoneinfo import ZoneInfo
 
 from backend.layout import PARTS, class_ids, current_work, empty_data
@@ -455,12 +455,14 @@ class OmniSpaceStore:
             key=lambda ev: (parse_iso(ev["start_time"]), ev["event_id"]),
         )
 
-    def overlapping_classes(self, tenant_id: str, new: Dict[str, Dict[str, Any]], apart_from: str = "") -> List[Dict[str, Any]]:
+    def overlapping_classes(self, tenant_id: str, new: Dict[str, Dict[str, Any]], apart_from: str = "", leaving: Container[str] = ()) -> List[Dict[str, Any]]:
         """
         Coming classes in one room at the same time, where at least one is in `new` (by event id, saved or not). `apart_from`:
-        without the pairs that both come from this source, which are meant to be like that.
+        without the pairs that both come from this source, which are meant to be like that. `leaving`: classes (by event id) that go.
         """
-        rooms = self.classes_by_room(tenant_id, utc_now(), datetime.max.replace(tzinfo=timezone.utc))
+        rooms = {
+            room: [ev for ev in classes if ev["event_id"] not in leaving]
+            for room, classes in self.classes_by_room(tenant_id, utc_now(), datetime.max.replace(tzinfo=timezone.utc)).items()}
         for event_id, ev in new.items():
             if event_id not in self.schedules:
                 rooms.setdefault(ev["space_id"], []).append(ev)

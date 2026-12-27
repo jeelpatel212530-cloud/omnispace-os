@@ -50,7 +50,7 @@ from backend.core import (
     utc_now,
     validate_zero_pii,
 )
-from backend.days_off import names_on
+from backend.days_off import goes_on_weekly, names_on
 from backend.live_release import LiveRelease
 from backend.room_names import RoomNames, building_called, is_a_number
 from backend.source_reader import read_the_times
@@ -470,10 +470,13 @@ class SanitizedETLWorker:
         if apply and not term:
             raise ValueError("Give the first and the last day of the timetable.")
         names = RoomNames(self.store, tenant_id)
-        where_it_is: Dict[str, set[str]] = defaultdict(set)  # each course that already came from here, and its rooms
+        zone = campus_timezone(org)
+        where_it_is: Dict[Tuple[Any, ...], set[str]] = defaultdict(set)  # each class that already came from here, and its rooms
         for ev in self.store.schedules.values():
             if ev["tenant_id"] == tenant_id and ev.get("sync_source") == source and ev["status"] == "ACTIVE" and parse_iso(ev["end_time"]) > utc_now():
-                where_it_is[ev["course_or_dept_code"]].add(self.store.planned_room(ev))
+                begin, finish = (parse_iso(ev[k]).astimezone(zone) for k in ("start_time", "end_time"))
+                for on_day in (begin.date(), begin.weekday()):
+                    where_it_is[(ev["course_or_dept_code"], on_day, begin.time(), finish.time())].add(self.store.planned_room(ev))
         said_already = set()
 
         lines: List[Dict[str, Any]] = []
@@ -481,8 +484,9 @@ class SanitizedETLWorker:
         redactions = 0
         classes: Dict[Tuple[str, str, datetime, datetime], Dict[str, Any]] = {}
         first_line: Dict[Tuple[Any, ...], int] = {}
-        groups: Dict[Tuple[Any, ...], List[str]] = {}
-        of_line: Dict[Tuple[str, str, datetime, datetime], Tuple[Any, ...]] = {}
+        groups_of_line: Dict[Tuple[Any, ...], List[str]] = {}
+        line_of: Dict[Tuple[str, str, datetime, datetime], int] = {}
+        groups: Dict[Tuple[str, str, datetime, datetime], List[str]] = {}  # of each class: two groups can share only one day of a line
         number, sheet = 1, ""
 
         def flag(kind: str, detail: str, left_out: bool = True) -> None:
@@ -505,7 +509,8 @@ class SanitizedETLWorker:
             course, code, building = line.get("course_code", ""), line.get("room_code", "").strip(), line.get("building", "")
             rooms = names.find(code, building)
             if len(rooms) > 1:  # it does not say which 101, but a class that is already in one of them stays there
-                rooms = [r for r in rooms if r["space_id"] in where_it_is[course]] or rooms
+                known = self._rooms_so_far(where_it_is, course, line)
+                rooms = [r for r in rooms if r["space_id"] in known] or rooms
             room = rooms[0] if len(rooms) == 1 else None
             home = building_called(building, names.buildings, loosely=True)
             if room and (code, building) not in said_already:
@@ -542,23 +547,35 @@ class SanitizedETLWorker:
                 flag("UNREADABLE_LINE", str(problem))
                 continue
             same, group = (course, room["space_id"], on, begins, ends), line.get("group", "").strip()[:80]
-            if same in first_line:
-                if group and group not in groups[same]:  # two groups sit in one class
-                    groups[same].append(group)
-                else:
-                    flag("REPEATED_LINE", f"The same class is already on line {first_line[same]}.")
+            if same in first_line and (not group or group in groups_of_line[same]):
+                flag("REPEATED_LINE", f"The same class is already on line {first_line[same]}.")
                 continue
-            first_line[same], groups[same] = number, [group] if group else []
+            first_line.setdefault(same, number)
+            groups_of_line.setdefault(same, []).append(group)
+            new_here, line_of_first = False, 0
             for day in term:
                 if day == on or isinstance(on, tuple) and day.weekday() in on:
-                    start, end = (datetime.combine(day, t, tzinfo=campus_timezone(org)).astimezone(timezone.utc) for t in (begins, ends))
+                    start, end = (datetime.combine(day, t, tzinfo=zone).astimezone(timezone.utc) for t in (begins, ends))
                     if end > utc_now():
-                        made = classes[(course, room["space_id"], start, end)] = self._imported_class(tenant_id, course, room, start, end, people, created_by, source)
+                        key = (course, room["space_id"], start, end)
+                        if key in classes:  # two groups sit in one class
+                            line_of_first = line_of_first or line_of[key]
+                            if group and group not in groups[key]:
+                                groups[key].append(group)
+                                new_here = True
+                            if day == on:
+                                classes[key]["dated"] = True
+                                if classes[key].pop("day_off", None):
+                                    classes[key]["status"] = "ACTIVE"
+                            continue
+                        new_here, line_of[key], groups[key] = True, number, [group] if group else []
+                        made = classes[key] = self._imported_class(tenant_id, course, room, start, end, people, created_by, source)
                         if day == on:
                             made["dated"] = True  # planned for this very day, so it also takes place on a holiday
                         elif names_on(org, day):
                             made.update(status="CANCELLED", day_off=True)
-                        of_line[(course, room["space_id"], start, end)] = same
+            if line_of_first and not new_here:
+                flag("REPEATED_LINE", f"The same class is already on line {line_of_first}.")
         old = self._classes_of_courses(tenant_id, {c for c, *_ in first_line}, term, org, source if whole else None, classes)
         new = {ev["event_id"]: ev for key, ev in classes.items() if key not in old}
         theirs = [
@@ -567,7 +584,7 @@ class SanitizedETLWorker:
         gone, corrected = [], []
         mentioned = {_plain(g) for named in groups.values() for g in _groups_of(", ".join(named))}
         for key, ev in classes.items():
-            ev["cohort_id"] = ", ".join(groups[of_line[key]]) or ev["cohort_id"]
+            ev["cohort_id"] = ", ".join(groups[key]) or ev["cohort_id"]
         for key, ev in old.items():
             told, said = classes.get(key), _said_by(ev)
             if not (ev["status"] == "ACTIVE" or ev.get("day_off")) or key[3] <= utc_now() or not (told or source in said):
@@ -582,9 +599,18 @@ class SanitizedETLWorker:
             change: Dict[str, Any] = {"cohort_id": ", ".join(dict.fromkeys(g for named in now.values() for g in named)) or ev.get("cohort_id")}
             if told and told["attendee_count"] is not None and ev.get("sync_source") == source:  # without a number the known one stays
                 change["attendee_count"] = told["attendee_count"]
-            if any(ev.get(k) != v for k, v in change.items()):
+            # A date that is named stands also on a holiday. A weekly timetable makes a pause, unless somebody else still names the date.
+            dated = bool(told and told.get("dated") or ev.get("dated") and (not told or len(now) > 1))
+            pauses = goes_on_weekly({**ev, "dated": dated}) and bool(names_on(org, key[2].astimezone(zone).date()))
+            if any(ev.get(k) != v for k, v in change.items()) or pauses != bool(ev.get("day_off")):
                 corrected.append(ev)
             if apply:
+                if dated != bool(ev.get("dated")):
+                    ev["dated"] = dated
+                if pauses != bool(ev.pop("day_off", False)):
+                    ev["status"] = "CANCELLED" if pauses else "ACTIVE"
+                if pauses:
+                    ev["day_off"] = True
                 ev.update(change)
                 ev.pop("groups_by", None)
                 if len(now) > 1:
@@ -600,6 +626,7 @@ class SanitizedETLWorker:
                 ev["status"] = "CANCELLED"
             self.store.emit_event(tenant_id, "TIMETABLE_CSV_IMPORTED", {"added": len(new), "cancelled": len(gone)})
         takes_place = {event_id: ev for event_id, ev in new.items() if ev["status"] == "ACTIVE"}
+        leaving = {ev["event_id"] for ev in gone}  # in a preview they are still there
         return {
             "rows_processed": len(lines),
             "inline_pii_redactions": redactions,
@@ -616,8 +643,8 @@ class SanitizedETLWorker:
                 for (course, room), times in Counter((ev["course_or_dept_code"], ev["space_id"]) for ev in gone).most_common(50)
             ],
             "classes_from_here": len(theirs),
-            "overlaps": self.store.overlapping_classes(tenant_id, takes_place),
-            "over_bookings": self.store.overlapping_classes(tenant_id, takes_place, apart_from=source) if whole else [],
+            "overlaps": self.store.overlapping_classes(tenant_id, takes_place, leaving=leaving),
+            "over_bookings": self.store.overlapping_classes(tenant_id, takes_place, apart_from=source, leaving=leaving) if whole else [],
         }
 
     @staticmethod
@@ -630,11 +657,23 @@ class SanitizedETLWorker:
         before = said.get(source)
         now = {who: named for who, named in said.items() if who != source or told is not None}
         others = [] if whole else [g for g in before or [] if _plain(g) not in mentioned]
-        if told is not None:
-            now[source] = [*others, *told] if told else before or []
+        if told:  # in the order that is known, so that reading the same again is no change
+            spelled = {_plain(g): g for g in (*others, *told)}
+            known = [_plain(g) for g in before or [] if _plain(g) in spelled]
+            now[source] = [spelled[p] for p in dict.fromkeys((*known, *spelled))]
+        elif told is not None:
+            now[source] = before or []
         elif before and mentioned and others:
             now = {who: others if who == source else named for who, named in said.items()}
         return now
+
+    def _rooms_so_far(self, where_it_is: Dict[Tuple[Any, ...], set[str]], course: str, line: Dict[str, Any]) -> set[str]:
+        """Where this very class already is, by its day and time. Another meeting of the course can be in another building."""
+        try:
+            on, times = self._days_of(line), (self._clock(line["start_time"]), self._clock(line["end_time"]))
+        except (KeyError, ValueError):
+            return set()
+        return set().union(*(where_it_is.get((course, day, *times), set()) for day in (on if isinstance(on, tuple) else (on,))))
 
     @classmethod
     def hide_private(cls, text: str) -> Tuple[str, int]:

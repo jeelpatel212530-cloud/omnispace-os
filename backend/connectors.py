@@ -706,6 +706,8 @@ class CalendarICSConnector:
                 row["status"] in ("ACTIVE", "RELEASED_EARLY", "RELEASED_GHOST") or row.get("cancelled_in_app") or row.get("day_off")
             ):
                 row.update(origin)
+                if origin and row.get("dated") != (not item.occurrence) and not row.get("groups_by"):
+                    row["dated"] = not item.occurrence  # settle() below makes a pause on a holiday, or lets it take place
                 if origin and row["space_id"] == room["space_id"]:  # our own export also names the room a class was moved to
                     stays_where_it_is(row)
                 rows[key] = row
