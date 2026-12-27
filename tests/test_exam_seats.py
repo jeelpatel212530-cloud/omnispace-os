@@ -79,9 +79,21 @@ class TestOwnRooms(SeatsCase):
         self.assertEqual([(room["own"], len(room["seats"])) for room in shown["rooms"]], [(True, 4)])
         self.assertFalse(shown["without"])
         some = self.solved(exam("A", "4A", 4, special=2, extra=30))
-        self.assertTrue(any("Nobody is entered who writes in a room of their own: A." in n for n in some["result"]["notes"]))
+        self.assertTrue(any("A has 0 of 2" in n for n in some["result"]["notes"]))
+        self.assertIn("A has 0 of 2", self.publish(some, 409)["detail"])
         self.att("PUT", "/exam-needs", body={"roll": "4A-001", "extra": 30})
-        self.assertFalse(any("Nobody is entered" in n for n in self.solve(some)["result"]["notes"]))
+        self.assertIn("1 student of A writes in a room of their own now, not 2", self.publish(some, 409)["detail"])
+        some = self.solve(some)
+        self.assertIn("A has 1 of 2", self.publish(some, 409)["detail"])
+        self.att("PUT", "/exam-needs", body={"roll": "4A-002", "extra": 30})
+        some = self.solve(some)
+        self.assertFalse(any("Names are missing" in n for n in some["result"]["notes"]))
+        self.publish(some)
+        shown = self.att("GET", f"/exam-seats/{some['plan_id']}")["exams"][0]
+        self.assertEqual((sum(len(r["seats"]) for r in shown["rooms"]), shown["without"]), (4, []))
+
+    def test_a_group_without_a_list_needs_only_the_number(self) -> None:
+        self.publish(self.solved(exam("A", "4A", 40, special=3, extra=20)))
 
     def test_more_time_reaches_into_an_exam_of_another_plan(self) -> None:
         self.many("4A", 10)

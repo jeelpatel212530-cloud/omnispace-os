@@ -26,7 +26,7 @@ Days without an exam between two of a group, few rooms, one building for one exa
 
 This part needs attendance to be switched on, because the lists of students belong to it. Without the lists everything else works with numbers.
 
-- **Students who need more time** (admin only): roll number, minutes more, step-free. They write at the same time as their group, in a room of their own that is booked for longer. The plan holds only how many they are, and other people do not see that room in it.
+- **Students who need more time** (admin only): roll number, minutes more, step-free. They write at the same time as their group, in a room of their own that is booked for longer. The plan holds only how many they are, and other people do not see that room in it. If the groups have lists and an exam says how many need that room, a plan is published only when as many names are entered.
 - **Who sits where** (admin, and whoever looks after a room, for that room only): neighbours come from different groups if an exam has several. The seats are worked out from the lists. When the plan is published they are written down, encrypted, so nobody's seat changes when somebody joins later. *Print* gives one page for each room, with a place to sign.
 - **My exams**: a student sees their own time, room and seat, found by the email address in the list.
 

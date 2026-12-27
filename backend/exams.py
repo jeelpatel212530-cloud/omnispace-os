@@ -489,6 +489,16 @@ class ExamPlanner:
             "figures": self._figures(tenant_id, sittings, short)}, remark="")
         return dict(plan)
 
+    def _nameless(self, tenant_id: str, plan: Dict[str, Any]) -> List[str]:
+        """Exams for which somebody said how many write in a room of their own, but not who, although there is a list of the students. A group without a list needs only the number."""
+        needs, rolls, found = self.needs(tenant_id), self.rolls(tenant_id), []
+        for e in plan["exams"]:
+            some = set().union(*(rolls.get(_key(g), set()) for g in e["groups"]))
+            named = sum(r in needs for r in some)
+            if some and named < e.get("special", 0) < e["students"]:
+                found.append(f"{e['code']} has {named} of {e['special']}")
+        return found
+
     def _with_own_rooms(self, tenant_id: str, plan: Dict[str, Any]) -> List[Dict[str, Any]]:
         """The exams, each one followed by a second one for those who write in a room of their own. The lists say who that is, or else the plan how many."""
         needs, rolls = self.needs(tenant_id), self.rolls(tenant_id)
@@ -839,12 +849,9 @@ class ExamPlanner:
         if in_a_row:
             notes.append(f"Exams on two days in a row: {', '.join(in_a_row[:8])}{' and more' if len(in_a_row) > 8 else ''}.")
         rolls = self.rolls(tenant_id)
-        needs = self.needs(tenant_id)
-        nameless = [e["code"] for e in plan["exams"] if 0 < e.get("special", 0) < e["students"] and any(rolls.get(_key(g)) for g in e["groups"])
-                    and not any(r in needs for g in e["groups"] for r in rolls.get(_key(g), ()))]
-        if nameless:
-            notes.append(f"Nobody is entered who writes in a room of their own: {', '.join(nameless[:8])}{' and more' if len(nameless) > 8 else ''}. Enter the students who get more time, and work the plan out again. "
-                         "Until then the list of seats leaves that room empty.")
+        if nameless := self._nameless(tenant_id, plan):
+            notes.append(f"Names are missing for the room of their own: {'; '.join(nameless[:8])}{' and more' if len(nameless) > 8 else ''}. Enter the students who get more time, or change the number, and work the plan out again. "
+                         "Until then the plan cannot be published.")
         many = sum(max(map(on.count, on)) > plan["settings"]["per_day"] for on in self._days_of_students(tenant_id, sittings).values()) if rolls else 0
         if many:
             notes.append(f"{many} student{'s are' if many != 1 else ' is'} in several groups and {'have' if many != 1 else 'has'} more than {plan['settings']['per_day']} on one day, but never two at once.")
@@ -896,6 +903,9 @@ class ExamPlanner:
         self._need_approver(role)
         plan = self._plan(tenant_id, plan_id)
         self._is_good(tenant_id, plan, revision)
+        if nameless := self._nameless(tenant_id, plan):
+            raise ConflictError(f"Names are missing for the room of their own: {'; '.join(nameless[:3])}{f' and {len(nameless) - 3} more' if len(nameless) > 3 else ''}. "
+                                "Enter the students who get more time, or change the number, and work the plan out again.")
         made, sittings = 0, []
         for s in plan["result"]["sittings"]:
             rooms = []
@@ -926,6 +936,12 @@ class ExamPlanner:
             problems += [f"a student writes {s['code']} and {o['code']} at the same time" for o in sittings[n + 1:] if o["start_time"] == s["start_time"] and around & {_key(g) for g in o["groups"]}]
         enrolled = self._enrolled(tenant_id)
         problems += [f"{e['code']} has {now} students now, not {e['students']}" for e in plan["exams"] if (now := self._grown(e, enrolled))]
+        needs, rolls = self.needs(tenant_id), self.rolls(tenant_id)
+        for s in sittings:  # who gets more time may have been entered after the plan was worked out
+            named = sum(r in needs for r in set().union(*(rolls.get(_key(g), set()) for g in s["groups"])))
+            planned = sum(room["students"] for room in s["rooms"] if room.get("own"))
+            if named and named != planned:
+                problems.append(f"{named} student{'s' if named != 1 else ''} of {s['code']} write{'s' if named == 1 else ''} in a room of their own now, not {planned}")
         teachers = {t["email"]: t["name"] for t in self._teachers(tenant_id)}
         for s in sittings:
             start, end = parse_iso(s["start_time"]), parse_iso(s["end_time"])
