@@ -590,14 +590,17 @@ class SanitizedETLWorker:
             told, said = classes.get(key), _said_by(ev)
             if not (ev["status"] == "ACTIVE" or ev.get("day_off")) or key[3] <= utc_now() or not (told or source in said):
                 continue
-            now = dict(sorted(self._who_sits_there(said, source, _groups_of(told["cohort_id"]) if told else None, mentioned, whole).items()))
+            now = self._who_sits_there(said, source, _groups_of(told["cohort_id"]) if told else None, mentioned, whole)
             if not now:
                 if ev["status"] == "ACTIVE":
                     gone.append(ev)
                 elif apply:
                     ev.pop("day_off")  # it does not come back when the holiday is taken off the list
                 continue
-            change: Dict[str, Any] = {"cohort_id": ", ".join(dict.fromkeys(g for named in now.values() for g in named)) or ev.get("cohort_id")}
+            together = list(dict.fromkeys(g for named in now.values() for g in named))
+            order = _groups_of(ev.get("cohort_id"))  # in the order that is known: a database does not keep the one in `now`
+            together.sort(key=lambda g: order.index(g) if g in order else len(order))
+            change: Dict[str, Any] = {"cohort_id": ", ".join(together) or ev.get("cohort_id")}
             if told and told["attendee_count"] is not None and ev.get("sync_source") == source:  # without a number the known one stays
                 change["attendee_count"] = told["attendee_count"]
             # A date that is named stands also on a holiday. A weekly timetable makes a pause, unless somebody else still names the date.
@@ -616,7 +619,7 @@ class SanitizedETLWorker:
             if len(now) > 1:
                 then["groups_by"] = now
             if (ev.get("sync_source") or "") not in now:  # its own source no longer has it, but another one does
-                then["sync_source"] = next(iter(now))
+                then["sync_source"] = min(now)
             if then != ev:
                 other[ev["event_id"]] = then
         if apply:
