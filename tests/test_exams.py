@@ -301,6 +301,28 @@ class TestSizes(ExamCase):
         self.assertIn("no list of students for 4B", self.plan(exam("A", ["4A", "4B"], 0), status=400)["detail"])
 
 
+class TestGroupsThatGrow(ExamCase):
+    def test_a_plan_for_fewer_students_than_there_are_now_is_not_published(self) -> None:
+        with deps.persistence.change(self.store, COLLEGE):
+            self.store.student_groups["g1"] = {"group_id": "g1", "tenant_id": COLLEGE, "name": "4A", "count": 20, "courses": []}
+        plan = self.solved(exam("PHY", "4A", 0), exam("ART", "4B", 15))
+        fewer = self.solved(exam("RESIT", "4A", 5), days=6)
+        with deps.persistence.change(self.store, COLLEGE):
+            self.store.student_groups["g1"]["count"] = 70
+        self.assertIn("PHY has 70 students now, not 20", self.publish(plan, 409)["detail"])
+        self.publish(fewer, 409)
+        plan = self.solve(plan)
+        self.assertEqual({s["code"]: sum(r["students"] for r in s["rooms"]) for s in self.check(plan)}, {"PHY": 70, "ART": 15})
+        self.publish(plan)
+
+    def test_fewer_than_the_list_on_purpose(self) -> None:
+        with deps.persistence.change(self.store, COLLEGE):
+            self.store.student_groups["g1"] = {"group_id": "g1", "tenant_id": COLLEGE, "name": "4A", "count": 20, "courses": []}
+        plan = self.solved(exam("RESIT", "4A", 5))
+        self.assertEqual(plan["exams"][0]["students"], 5)
+        self.publish(plan)
+
+
 class TestReadingAFile(ExamCase):
     def read(self, text: str, status: int = 200) -> dict:
         return self.ask("POST", "/read-file", body={"file_name": "exams.csv", "file_base64": base64.b64encode(text.encode()).decode()}, status=status)

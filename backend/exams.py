@@ -220,7 +220,7 @@ class ExamPlanner:
             raise ValueError("Give the plan a name, for example Mid-semester exams.")
         first, last = self._days(wanted["first_day"], wanted["last_day"])
         settings = self._settings(tenant_id, wanted)
-        exams = self._exams(tenant_id, wanted.get("exams") or [], settings["sessions"])
+        exams = self._exams(tenant_id, wanted.get("exams") or [], settings["sessions"], self._plan(tenant_id, plan_id)["exams"] if plan_id else [])
         if plan_id:
             plan = self._open(tenant_id, plan_id)
         else:
@@ -299,11 +299,28 @@ class ExamPlanner:
         said["away"] = [a for n, a in enumerate(away) if a not in away[:n]]
         return {**said, "sessions": sessions, "invigilators": chosen, "sundays": bool(said["sundays"]), "only_exam_rooms": bool(said["only_exam_rooms"])}
 
-    def _exams(self, tenant_id: str, wanted: List[Dict[str, Any]], sessions: List[str]) -> List[Dict[str, Any]]:
-        if len(wanted) > MOST_EXAMS:
-            raise ValueError(f"One plan can have {MOST_EXAMS} exams at most.")
+    def _enrolled(self, tenant_id: str) -> Callable[[List[str]], int]:
+        """How many students some groups have at present, each student once. 0: one of the groups has no list."""
         sizes = {_key(g["name"]): g["count"] for g in self.store.student_groups.values() if g["tenant_id"] == tenant_id}
         rolls = self.rolls(tenant_id)
+
+        def count(groups: List[str]) -> int:
+            if not all(sizes.get(_key(g)) for g in groups):
+                return 0
+            return len(set().union(*(rolls[_key(g)] for g in groups))) if all(_key(g) in rolls for g in groups) else sum(sizes[_key(g)] for g in groups)
+        return count
+
+    @staticmethod
+    def _grown(exam: Dict[str, Any], enrolled: Callable[[List[str]], int]) -> int:
+        """The new number of students if the lists have grown since the exam came into the plan, else 0. A smaller number that somebody chose stays."""
+        now = enrolled(exam["groups"])
+        return now if now > max(exam["students"], exam.get("counted", 0)) else 0
+
+    def _exams(self, tenant_id: str, wanted: List[Dict[str, Any]], sessions: List[str], before: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        if len(wanted) > MOST_EXAMS:
+            raise ValueError(f"One plan can have {MOST_EXAMS} exams at most.")
+        enrolled = self._enrolled(tenant_id)
+        old = {(_key(e["code"]), tuple(sorted(map(_key, e["groups"])))): e for e in before}
         starts = [int(s[:2]) * 60 + int(s[3:]) for s in sessions]
         longest = min((b - a for a, b in zip(starts, starts[1:], strict=False)), default=24 * 60)
         found, seen = [], set()
@@ -322,10 +339,12 @@ class ExamPlanner:
             seen.add(same)
             students = int(exam.get("students") or 0)
             if not students:
-                unknown = [g for g in groups if not sizes.get(_key(g))]
-                if unknown:
-                    raise ValueError(f"How many students write {label}? There is no list of students for {unknown[0]}, so please enter the number.")
-                students = len(set().union(*(rolls[_key(g)] for g in groups))) if all(_key(g) in rolls for g in groups) else sum(sizes[_key(g)] for g in groups)
+                students = enrolled(groups)
+                if not students:
+                    unknown = next((g for g in groups if not enrolled([g])), groups[0])
+                    raise ValueError(f"How many students write {label}? There is no list of students for {unknown}, so please enter the number.")
+            elif same in old and students == old[same]["students"]:  # the page may still show the number from before
+                students = self._grown(old[same], enrolled) or students
             if not 1 <= students <= 20_000:
                 raise ValueError(f"How many students write {label}?")
             minutes = int(exam.get("minutes") or 180)
@@ -344,7 +363,7 @@ class ExamPlanner:
                     fixed = date.fromisoformat(fixed).isoformat()
                 except ValueError:
                     raise ValueError(f"{label}: '{fixed}' is not a day. Write it like 2027-03-01.") from None
-            found.append({"exam_id": f"x{number}", "code": code or title, "title": title, "groups": groups, "students": students, "minutes": minutes, "day": fixed,
+            found.append({"exam_id": f"x{number}", "code": code or title, "title": title, "groups": groups, "students": students, "counted": enrolled(groups), "minutes": minutes, "day": fixed,
                           "department": re.sub(r"\s+", " ", str(exam.get("department") or "")).strip()[:80], "special": special, "extra": extra, "step_free": bool(exam.get("step_free")) and special > 0})
         return found
 
@@ -428,6 +447,9 @@ class ExamPlanner:
         plan = self._open(tenant_id, plan_id)
         if not plan["exams"]:
             raise ValueError("Add the exams first.")
+        enrolled = self._enrolled(tenant_id)
+        grown = [self._grown(e, enrolled) for e in plan["exams"]]
+        plan["exams"] = [{**e, "students": now, "counted": now} if now else e for e, now in zip(plan["exams"], grown, strict=True)]
         exams = self._with_own_rooms(tenant_id, plan)
         give_up_at = monotonic() + self.seconds
         slots = self._slots(tenant_id, plan, {e["minutes"] for e in exams})
@@ -895,6 +917,8 @@ class ExamPlanner:
         for n, s in enumerate(sittings):  # somebody may have joined a second group since then
             around = set().union(*({_key(g)} | near.get(_key(g), set()) for g in s["groups"]))
             problems += [f"a student writes {s['code']} and {o['code']} at the same time" for o in sittings[n + 1:] if o["start_time"] == s["start_time"] and around & {_key(g) for g in o["groups"]}]
+        enrolled = self._enrolled(tenant_id)
+        problems += [f"{e['code']} has {now} students now, not {e['students']}" for e in plan["exams"] if (now := self._grown(e, enrolled))]
         teachers = {t["email"]: t["name"] for t in self._teachers(tenant_id)}
         for s in sittings:
             start, end = parse_iso(s["start_time"]), parse_iso(s["end_time"])

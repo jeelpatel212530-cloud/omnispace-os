@@ -220,11 +220,39 @@ class RoomPlanner:
                 raise ValueError(f"{WISHES[key][0]}: how important it is goes from 0 to 10.")
         return weights
 
+    def _sizes(self, tenant_id: str) -> Dict[str, int]:
+        return {_key(g["name"]): g["count"] or 0 for g in self.store.student_groups.values() if g["tenant_id"] == tenant_id}
+
+    def _enrolled(self, tenant_id: str, cls: Dict[str, Any], sizes: Dict[str, int]) -> int:
+        """How many students the timetable, or else the lists of the groups, give this class at present. 0: they do not say."""
+        together: Dict[str, List[int]] = defaultdict(list)
+        for event_id in cls["events"]:
+            ev = self.store.schedules.get(event_id)
+            if ev and ev["tenant_id"] == tenant_id and ev["status"] == "ACTIVE":
+                together[ev["start_time"]].append(ev.get("attendee_count") or 0)
+        if together:
+            seats = self.store.spaces[cls["was"]]["capacity"] if cls["was"] in self.store.spaces else MAX_CAPACITY
+            most = max(max(max(people), min(seats, sum(people))) for people in together.values())  # they do sit in this room together
+            if most:
+                return min(MAX_CAPACITY, most)
+        known = [sizes.get(_key(g)) or 0 for g in cls["groups"]]
+        return min(MAX_CAPACITY, sum(known)) if known and all(known) else 0
+
+    def _grown(self, tenant_id: str, cls: Dict[str, Any], sizes: Dict[str, int]) -> int:
+        """The new number of students if it has grown since the class came into the plan, else 0. A smaller number that somebody chose stays."""
+        now = self._enrolled(tenant_id, cls, sizes)
+        return now if now > max(cls["students"], cls.get("counted", 0)) else 0
+
+    def _with_new_numbers(self, tenant_id: str, classes: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        sizes = self._sizes(tenant_id)
+        grown = [self._grown(tenant_id, c, sizes) for c in classes]
+        return [{**c, "students": now, "counted": now} if now else c for c, now in zip(classes, grown, strict=True)]
+
     def _classes(self, tenant_id: str, wanted: List[Dict[str, Any]], before: Dict[str, Dict[str, Any]]) -> List[Dict[str, Any]]:
         """`before`: the classes the plan has. When and where a class is that comes from the timetable is only ever read from there."""
         if len(wanted) > MOST_CLASSES:
             raise ValueError(f"One plan can have {MOST_CLASSES} classes at most.")
-        sizes = {_key(g["name"]): g["count"] for g in self.store.student_groups.values() if g["tenant_id"] == tenant_id}
+        sizes = self._sizes(tenant_id)
         found: List[Dict[str, Any]] = []
         used: Set[str] = set()
         for number, cls in enumerate(wanted, 1):
@@ -254,9 +282,12 @@ class RoomPlanner:
                 when = {**self._when(label, cls), "events": [], "was": ""}
             class_id = old["class_id"] if old and old["class_id"] not in used else f"c{uuid.uuid4().hex[:8]}"
             used.add(class_id)
+            if old and students == old["students"]:  # the page may still show the number from before
+                students = self._grown(tenant_id, old, sizes) or students
             found.append({
                 "class_id": class_id, "code": label, "title": title, "groups": groups, "department": department, "students": students, "needs": needs, "kind": kind[:40],
                 "step_free": bool(cls.get("step_free")), "exam": bool(cls.get("exam")), "building_id": building, "room": room, **when})
+            found[-1]["counted"] = self._enrolled(tenant_id, found[-1], sizes)
         return found
 
     @staticmethod
@@ -374,23 +405,22 @@ class RoomPlanner:
             raise ValueError("No coming class has a problem with its room in this time." if only_trouble else "There are no coming classes in this time.")
         if len(series) > MOST_CLASSES:
             raise ValueError(f"There are {len(series)} classes in this time, and one plan can have {MOST_CLASSES} at most. Choose fewer days.")
-        sizes = {_key(g["name"]): g["count"] for g in self.store.student_groups.values() if g["tenant_id"] == tenant_id}
+        sizes = self._sizes(tenant_id)
         classes = []
         for (space_id, names, _start, _until), times in series.items():
             space = self.store.spaces[space_id]
             title, code = (" + ".join(dict.fromkeys(name[n] for name in names if name[n])) for n in (0, 1))
             groups = [g for g in groups_in(", ".join(name[2] for name in names)) if g not in ("CSV-IMPORT", "COHORT-GENERAL")]
-            known = sum(sizes.get(_key(g)) or 0 for g in groups)
             single = len({s for s, _, _ in times}) == 1
-            people = [ev.get("attendee_count") or 0 for _, _, ev in times]
-            most = max(max(people), min(space["capacity"], sum(people[:len(names)])))  # they do sit in this room together
             classes.append({
                 "class_id": f"c{uuid.uuid4().hex[:8]}", "code": str(code or title)[:60], "title": title[:120], "groups": groups, "department": "",
-                "students": min(MAX_CAPACITY, most or known or space["capacity"]),
+                "students": 0,
                 "needs": ["projector"] if space.get("has_projector") else [], "kind": "" if takes_classes(space) else space["type"],
                 "step_free": False, "exam": False, "building_id": "", "room": "", "days": [] if single else sorted({s.weekday() for s, _, _ in times}),
                 "date": times[0][0].date().isoformat() if single else "", "start": f"{times[0][0]:%H:%M}", "end": f"{times[0][1]:%H:%M}",
                 "events": [ev["event_id"] for _, _, ev in times], "was": space_id})
+            counted = self._enrolled(tenant_id, classes[-1], sizes)
+            classes[-1].update(students=counted or min(MAX_CAPACITY, space["capacity"]), counted=counted)
         classes.sort(key=lambda c: (c["code"], c["days"], c["start"]))
         plan = self._new(tenant_id, email)
         plan.update(name="Other rooms for classes with a problem" if only_trouble else f"Rooms from {first.isoformat()}", first_day=first.isoformat(), last_day=last.isoformat(),
@@ -492,10 +522,15 @@ class RoomPlanner:
         if not plan["classes"]:
             raise ValueError("Add the classes first.")
         give_up_at = monotonic() + self.seconds
+        numbers = {c["class_id"]: c["students"] for c in plan["classes"]}
+        plan["classes"] = self._with_new_numbers(tenant_id, plan["classes"])
+        more = [f"{c['code']} {c['students']} instead of {numbers[c['class_id']]}" for c in plan["classes"] if c["students"] != numbers[c["class_id"]]]
         p = self._problem(tenant_id, plan)
         before = {c["class_id"]: c["space_id"] for c in (plan.get("result") or {}).get("classes", [])}
         chosen, proven, best = self._choose(tenant_id, plan, p, before, give_up_at)
         result = self._result(tenant_id, plan, p, chosen, proven, best, before, give_up_at)
+        if more:
+            result["notes"].insert(0, f"More students than before: {_some(more, 6)}.")
         wrong = self.problems(tenant_id, {**plan, "result": result})
         if wrong:  # would be a mistake in this file. Better no plan than a wrong one
             raise RuntimeError(f"The plan breaks a rule: {wrong[0]}")
@@ -525,6 +560,7 @@ class RoomPlanner:
         cls = next((c for c in plan["classes"] if c["class_id"] == class_id), None)
         if cls is None:
             raise ValueError("This class is not in the plan any more.")
+        cls = self._with_new_numbers(tenant_id, [cls])[0]
         times = {c["class_id"]: self._times(tenant_id, plan, c) for c in plan["classes"]}
         rooms, mine = self._rooms(tenant_id, times.values()), times[class_id]
         used: Dict[str, List[str]] = defaultdict(list)
@@ -849,8 +885,12 @@ class RoomPlanner:
         found: List[str] = []
         planned: Dict[str, List[Tuple[Time, Dict[str, Any]]]] = defaultdict(list)
         leaving: Set[str] = set()
+        sizes = self._sizes(tenant_id)
         for done in plan["result"]["classes"]:
             cls = wanted.pop(done["class_id"])
+            grown = self._grown(tenant_id, cls, sizes)
+            if grown:
+                found.append(f"{cls['code']} has {grown} students now, not {cls['students']}")
             times = self._times(tenant_id, plan, cls)
             if _days(times) != done["times"]:
                 found.append(f"{cls['code']} is on {_n(_days(times), 'day')} now, not on {done['times']}")
@@ -953,7 +993,8 @@ class RoomPlanner:
     def withdraw(self, tenant_id: str, role: str, plan_id: str) -> Dict[str, Any]:
         """
         Takes what has not begun yet out of the timetable again. A class that was there before goes back to its old room if that is
-        open and free; otherwise it stays where it is, and the answer says so.
+        open and free; otherwise it stays where it is, and the answer says so. A booking that this plan made goes, also if somebody
+        has moved it since: it would be there twice once the plan is approved again.
         """
         self._need_approver(role)
         plan = self._plan(tenant_id, plan_id)
@@ -963,10 +1004,11 @@ class RoomPlanner:
         for one in plan["result"]["classes"]:
             for made in one.get("events", ()):
                 ev = self.store.schedules.get(made["event_id"])
-                if not ev or ev["status"] != "ACTIVE" or parse_iso(ev["start_time"]) <= now or ev["space_id"] != one["space_id"]:
+                if not ev or ev["status"] != "ACTIVE" or parse_iso(ev["start_time"]) <= now:
                     continue
                 if made["from"]:
-                    back.append((ev, made["from"]))
+                    if ev["space_id"] == one["space_id"]:
+                        back.append((ev, made["from"]))
                 else:
                     ev.update(status="CANCELLED", cancelled_in_app=True)
                     gone += 1

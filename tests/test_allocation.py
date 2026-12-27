@@ -214,6 +214,32 @@ class TestApproval(AllocationCase):
         self.assertIn("S102 is taken by Exam", self.do(plan, "approve", self.admin, 409)["detail"])
         self.assertEqual({ev["title"] for ev in self.rows()}, {"Exam"})
 
+    def test_a_booking_that_was_moved_since_is_not_made_twice(self) -> None:
+        plan = self.solved(cls("PHY", 50), weeks=1)
+        self.do(plan, "approve", self.admin)
+        booked = self.rows()[0]
+        with deps.persistence.change(self.store, COLLEGE):
+            self.store.schedules[booked["event_id"]].update(space_id="S102" if booked["space_id"] != "S102" else "A102")
+        self.assertEqual(self.do(plan, "withdraw", self.admin)["bookings"], 1)
+        self.assertEqual(self.rows(), [])
+        self.do(plan, "approve", self.admin)
+        self.assertEqual(len(self.rows()), 1)
+
+    def test_a_group_that_grew_gets_a_larger_room(self) -> None:
+        with deps.persistence.change(self.store, COLLEGE):
+            self.store.student_groups["g1"] = {"group_id": "g1", "tenant_id": COLLEGE, "name": "4A", "count": 20}
+        plan = self.solved(cls("PHY", 0, groups=["4A"]), cls("ART", 15, groups=["4A"], start="11:00", end="12:00"))  # 15 of them take art, somebody wrote
+        with deps.persistence.change(self.store, COLLEGE):
+            self.store.student_groups["g1"]["count"] = 100
+        self.assertIn("PHY has 100 students now, not 20", self.do(plan, "approve", self.admin, 409)["detail"])
+        saved = self.plan(*plan["classes"], plan_id=plan["plan_id"])  # saved again from a page that still shows 20
+        self.assertEqual([c["students"] for c in saved["classes"]], [100, 100])
+        plan = self.do(plan, "solve")
+        self.check(plan)
+        self.do(plan, "approve", self.admin)
+        plan = self.solved(cls("PHY", 40, groups=["4A"], start="15:00", end="16:00"))  # fewer than the list, on purpose
+        self.do(plan, "approve", self.admin)
+
     def test_others_do_not_see_plans(self) -> None:
         plan = self.solved(cls("PHY", 50))
         for who in (self.teacher, self.student):
@@ -253,6 +279,27 @@ class TestFromTheTimetable(AllocationCase):
         self.do(plan, "approve", self.admin)
         self.assertEqual(self.do(plan, "withdraw", self.admin)["moved_back"], 2)
         self.assertEqual({(ev["space_id"], ev.get("relocated_from")) for ev in self.rows()}, {("A101", None)})
+
+    def test_a_class_that_grew_since_does_not_go_into_a_small_room(self) -> None:
+        self.add("Physics,A102,Mon,09:00,10:00,30,4A", head=self.HEAD)
+        plan = self.from_timetable(trouble=False)
+        small = next(r for r, sp in self.store.spaces.items() if sp["tenant_id"] == COLLEGE and 30 <= sp["capacity"] < 60 and takes_classes(sp))
+        plan = self.do(plan, "solve")
+        plan = self.ask("POST", f"/plans/{plan['plan_id']}/classes/{plan['classes'][0]['class_id']}/room", body={"space_id": small})
+        self.assertEqual(self.rooms(plan), {"Physics": small})
+        with deps.persistence.change(self.store, COLLEGE):
+            for ev in self.rows():
+                ev["attendee_count"] = 60
+        self.assertIn("Physics has 60 students now, not 30", self.do(plan, "ask-approval", status=409)["detail"])
+        self.do(plan, "approve", self.admin, 409)
+        self.assertEqual({ev["space_id"] for ev in self.rows()}, {"A102"})
+        rooms = self.ask("GET", f"/plans/{plan['plan_id']}/classes/{plan['classes'][0]['class_id']}/rooms")["rooms"]
+        self.assertTrue(next(r for r in rooms if r["space_id"] == small)["why_not"])
+        plan["classes"][0]["room"] = ""
+        plan = self.do(self.plan(*plan["classes"], plan_id=plan["plan_id"]), "solve")
+        self.assertEqual(plan["classes"][0]["students"], 60)
+        self.do(plan, "approve", self.admin)
+        self.assertTrue(all(self.store.spaces[ev["space_id"]]["capacity"] >= 60 for ev in self.rows()))
 
     def test_sections_that_sit_together_stay_together(self) -> None:
         self.add("Physics,A101,Mon,09:00,10:00,50,4A", "Optics,A101,Mon,09:00,10:00,50,4B", head=self.HEAD)
