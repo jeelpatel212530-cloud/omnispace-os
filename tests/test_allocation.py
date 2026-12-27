@@ -301,11 +301,79 @@ class TestFromTheTimetable(AllocationCase):
         self.do(plan, "approve", self.admin)
         self.assertTrue(all(self.store.spaces[ev["space_id"]]["capacity"] >= 60 for ev in self.rows()))
 
+    def by_hand(self, plan: dict, *rooms: str) -> dict:
+        """The plan worked out with these rooms, in the order of its classes."""
+        for c, room in zip(plan["classes"], rooms, strict=True):
+            c["room"] = room
+        return self.do(self.plan(*plan["classes"], plan_id=plan["plan_id"], weeks=2), "solve")
+
+    def test_an_older_plan_does_not_undo_a_newer_move(self) -> None:
+        self.add("Physics,A101,Mon,09:00,10:00,10,4A", head=self.HEAD)
+        old, new = self.by_hand(self.from_timetable(trouble=False), "S101"), self.by_hand(self.from_timetable(trouble=False), "S102")
+        self.do(new, "approve", self.admin)
+        self.assertIn("Physics was moved to S102", self.do(old, "approve", self.admin, 409)["detail"])
+        self.assertEqual({ev["space_id"] for ev in self.rows()}, {"S102"})
+        self.do(self.do(old, "solve"), "approve", self.admin)  # looked at again, so it is meant
+        self.assertEqual({ev["space_id"] for ev in self.rows()}, {"S101"})
+
+    def test_only_the_days_of_the_plan_are_moved(self) -> None:
+        self.add("Physics,A101,Mon,09:00,10:00,10,4A", head=self.HEAD)
+        plan = self.from_timetable(trouble=False)
+        plan["classes"][0]["room"] = "S101"
+        plan = self.do(self.plan(*plan["classes"], plan_id=plan["plan_id"], weeks=1), "solve")
+        self.assertEqual(plan["result"]["classes"][0]["times"], 1)
+        self.assertEqual(self.do(plan, "approve", self.admin)["moved"], 1)
+        self.assertEqual([ev["space_id"] for ev in self.rows()][:2], ["S101", "A101"])
+
+    def test_two_classes_do_not_go_back_into_one_room_at_once(self) -> None:
+        self.add("Physics,A101,Mon,09:00,10:00,10,4A", "Maths,A101,Mon,10:00,11:00,10,4B", head=self.HEAD)
+        plan = self.from_timetable(trouble=False)
+        plan = self.by_hand(plan, *("S101" if c["code"] == "Physics" else "S102" for c in plan["classes"]))
+        self.do(plan, "approve", self.admin)
+        with deps.persistence.change(self.store, COLLEGE):
+            for ev in self.rows():
+                if ev["title"] == "Physics":
+                    ev.update({k: (parse_iso(ev[k]) + timedelta(hours=1)).isoformat() for k in ("start_time", "end_time")})
+        self.assertEqual(len(self.do(plan, "withdraw", self.admin)["stay"]), 1)
+        self.assertFalse([t for t in self.ask("GET")["in_trouble"] if "at the same time" in t["why"]])
+
+    def test_a_class_without_a_room_is_not_in_the_way_of_the_plan(self) -> None:
+        for room in ("A102", "A103", "S101", "S102"):
+            self.change(room, status="MAINTENANCE")
+        for n, people in enumerate((60, 10)):
+            with deps.persistence.change(self.store, COLLEGE):
+                self.add_class("A101", 60 * 24 * 7, 60 * 24 * 7 + 60, name=f"C{n}", attendee_count=people)
+        self.change("A101", capacity=30)
+        first = self.rows()[0]["start_time"]
+        day = str(parse_iso(first).date())
+        plan = self.ask("POST", "/from-timetable", body={"first_day": day, "last_day": str(parse_iso(day + "T00:00:00+00:00").date() + timedelta(days=1)), "only_trouble": False})
+        plan = self.do(plan, "solve")
+        self.assertEqual((self.rooms(plan), [c["code"] for c in plan["result"]["without_room"]]), ({"C1": "A101"}, ["C0"]))
+
+    def test_a_class_that_is_cancelled_since_is_said(self) -> None:
+        self.add("Physics,A101,Mon,09:00,10:00,10,4A", head=self.HEAD)
+        plan = self.do(self.from_timetable(trouble=False), "solve")
+        with deps.persistence.change(self.store, COLLEGE):
+            for ev in self.rows():
+                self.store.schedules[ev["event_id"]]["status"] = "CANCELLED"
+        self.assertIn("Physics is on 0 days now", self.do(plan, "approve", self.admin, 409)["detail"])
+
+    def test_a_computer_lab_is_for_classes_that_ask_for_it(self) -> None:
+        self.change("A101", type="computer_lab")
+        self.add("Programming,A101,Mon,09:00,10:00,10,4A", head=self.HEAD)
+        plan = self.from_timetable(trouble=False)
+        self.assertEqual(plan["classes"][0]["kind"], "computer_lab")
+        self.assertEqual(self.rooms(self.do(plan, "solve")), {"Programming": "A101"})
+        for room in ("A102", "A103", "S101", "S102"):
+            self.change(room, status="MAINTENANCE")
+        plan = self.solved(cls("ENGLISH", 10, start="12:00", end="13:00"), cls("CODING", 10, kind="computer_lab", start="14:00", end="15:00"))
+        self.assertEqual(self.rooms(plan), {"CODING": "A101"})
+
     def test_sections_that_sit_together_stay_together(self) -> None:
         self.add("Physics,A101,Mon,09:00,10:00,50,4A", "Optics,A101,Mon,09:00,10:00,50,4B", head=self.HEAD)
         plan = self.do(self.from_timetable(trouble=False), "solve")
-        self.assertEqual([(c["code"], c["students"], c["groups"]) for c in plan["classes"]], [("Optics + Physics", 60, ["4B", "4A"])])
-        self.assertEqual(self.rooms(plan), {"Optics + Physics": "A101"})
+        self.assertEqual([(c["code"], c["students"], c["groups"]) for c in plan["classes"]], [("Optics + Physics", 100, ["4B", "4A"])])  # both groups, also if the old room had 60 seats
+        self.assertGreaterEqual(self.store.spaces[self.rooms(plan)["Optics + Physics"]]["capacity"], 100)
         self.assertEqual(plan["result"]["classes"][0]["times"], 2)
 
     def test_when_a_class_is_comes_only_from_the_timetable(self) -> None:

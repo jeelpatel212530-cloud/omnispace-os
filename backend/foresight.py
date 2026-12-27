@@ -13,17 +13,20 @@ out equipment and ways, so what it finds missing is the least that is missing.
 from __future__ import annotations
 
 import math
-from bisect import bisect_left
 from collections import Counter, defaultdict
 from datetime import date, datetime, time, timedelta
+from itertools import zip_longest
+from time import monotonic
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
-from backend.core import OmniSpaceStore, campus_timezone, class_title, iso_now, parse_iso, takes_classes, utc_now
+from backend.allocation import people_in, special_kind
+from backend.core import OmniSpaceStore, campus_timezone, class_title, iso_now, parse_iso, utc_now
 from backend.days_off import names_on
 from backend.exams import _key, groups_in
 from backend.forecast import VERSION, forecast
 
 WEEKS_BACK, WEEKS_AHEAD, KEEP_WORDS = 52, 6, 60
+SECONDS = 4.0  # for one count of a week: somebody is waiting
 FEWEST_CHECKS = 6  # finished weeks before anything is said about how good the forecasts were
 MEASURES = {
     "hours": "Hours that rooms are booked, on a day with classes",
@@ -51,23 +54,46 @@ def _most_at_once(times: Iterable[Tuple[datetime, datetime]]) -> int:
     return most
 
 
-def _no_room(classes: List[Tuple[int, str]], rooms: List[Tuple[int, str]]) -> List[int]:
+def _without(classes: List[Tuple[datetime, datetime, int]], rooms: List[int], give_up_at: float) -> Tuple[List[int], bool]:
     """
-    Which classes (seats, kind) of one moment get no room (seats, kind). Small classes take the smallest room that is big enough. As
-    every room that fits a big class also fits a small one, no other way of giving them out would serve more classes.
+    The fewest classes (start, end, students) that get no room, when each class keeps one room from its start to its end, and whether
+    it is certain that no other way of giving the rooms (seats) out serves more. All of one kind of room.
     """
-    free: Dict[str, List[int]] = defaultdict(list)
-    for seats, kind in sorted(rooms):
-        free[kind].append(seats)
-    left = []
-    for n in sorted(range(len(classes)), key=lambda n: classes[n]):
-        seats, kind = classes[n]
-        found = bisect_left(free[kind], seats)
-        if found < len(free[kind]):
-            free[kind].pop(found)
-        else:
-            left.append(n)
-    return left
+    order = sorted(range(len(classes)), key=lambda n: (classes[n][0], -classes[n][2]))
+    until: List[List[Any]] = [[seats, None] for seats in sorted(rooms)]  # first simply one after the other: mostly that is enough
+    given: Dict[int, int] = {}
+    for n in order:
+        start, end, students = classes[n]
+        room = next((r for r in until if r[0] >= students and (r[1] is None or r[1] <= start)), None)
+        if room:
+            room[1], given[n] = end, room[0]
+    left = [n for n in range(len(classes)) if n not in given]
+    if not left:
+        return [], True
+    from ortools.sat.python import cp_model  # takes a second to load
+
+    model, count = cp_model.CpModel(), Counter(rooms)
+    in_room = {(n, seats): model.new_bool_var("") for n in range(len(classes)) for seats in count if seats >= classes[n][2]}
+    for n in range(len(classes)):
+        model.add_at_most_one(in_room[n, seats] for seats in count if (n, seats) in in_room)
+    for moment in {start for start, _, _ in classes}:  # rooms with the same number of seats are as good as each other
+        on = [n for n, (start, end, _) in enumerate(classes) if start <= moment < end]
+        for seats, there in count.items():
+            some = [in_room[n, seats] for n in on if (n, seats) in in_room]
+            if len(some) > there:
+                model.add(sum(some) <= there)
+    most = sum(students for _, _, students in classes) + 1  # as many classes as possible, then as many students
+    model.maximize(sum((most + classes[n][2]) * var for (n, _), var in in_room.items()))
+    for (n, seats), var in in_room.items():
+        model.add_hint(var, given.get(n) == seats)
+    solver = cp_model.CpSolver()
+    solver.parameters.max_time_in_seconds = max(0.2, give_up_at - monotonic())
+    solver.parameters.num_workers = 4
+    status = solver.solve(model)
+    if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+        return left, False
+    served = {n for (n, _), var in in_room.items() if solver.value(var)}
+    return [n for n in range(len(classes)) if n not in served], status == cp_model.OPTIMAL
 
 
 class Foresight:
@@ -97,9 +123,7 @@ class Foresight:
 
     def _people(self, some: List[Dict[str, Any]], lists: Dict[str, int]) -> int:
         """As the timetable says, or the lists of the groups. 0 when nobody knows."""
-        said = [int(ev.get("attendee_count") or 0) for ev in some]
-        seats = int(self.store.spaces.get(some[0]["space_id"], {}).get("capacity") or 0)
-        return max(max(said), min(seats, sum(said))) or sum(lists.get(_key(g), 0) for g in {g for ev in some for g in groups_in(ev.get("cohort_id"))})
+        return people_in(some) or sum(lists.get(_key(g), 0) for g in {g for ev in some for g in groups_in(ev.get("cohort_id"))})
 
     def _week(self, tenant_id: str, monday: date) -> Dict[str, Any]:
         org = self.store.organizations[tenant_id]
@@ -248,7 +272,7 @@ class Foresight:
         classes = sorted(self._classes(tenant_id, monday), key=lambda ev: (parse_iso(ev["start_time"]), ev["event_id"]))
         if not classes:
             raise CannotLookAhead(f"There are no classes in the week from {monday.isoformat()}. Choose a week of the term.")
-        kinds = {s["space_id"]: "" if takes_classes(s) else s["type"] for s in rooms}
+        kinds = {s["space_id"]: special_kind(s) for s in rooms}
         now = [(int(s["capacity"]), kinds[s["space_id"]]) for s in rooms]
         then = [(int(s["capacity"]), kinds[s["space_id"]]) for s in rooms if not {s["space_id"], s["building_id"]} & set(closed)]
         then += [(seats, "") for count, seats in new_rooms for _ in range(count)]
@@ -259,34 +283,46 @@ class Foresight:
                  "The timetable stays as it is: another hour could solve some of it."]
         if not all(sizes):
             notes.append(f"{sizes.count(0)} of {len(classes)} classes have no number of students, so any room counts as big enough for them.")
+        if not (before["certain"] and after["certain"]):
+            notes.append("There are too many classes to try every way of giving the rooms out in this time, so a few more of them may find a room than this says.")
         if before["without"]:
             notes.append("Some classes have too few seats already today. They are in both columns.")
         return {"week": monday.isoformat(), "classes": len(classes), "now": before, "then": after, "notes": notes}
 
     def _count(self, tenant_id: str, classes: List[Dict[str, Any]], sizes: List[int], kinds: Dict[str, str], rooms: List[Tuple[int, str]]) -> Dict[str, Any]:
-        """Looks at every moment at which a class begins: only then can it get tighter."""
-        zone = campus_timezone(self.store.organizations[tenant_id])
+        """The fewest classes without a room in this week, and the rooms that would be needed for them."""
+        zone, give_up_at = campus_timezone(self.store.organizations[tenant_id]), monotonic() + SECONDS
         times = [(parse_iso(ev["start_time"]), parse_iso(ev["end_time"])) for ev in classes]
-        kind_of = [kinds.get(ev["space_id"], "") for ev in classes]
-        without: set[int] = set()
+        by_time: Dict[str, List[List[int]]] = defaultdict(list)  # by kind: classes that hang together in time, so that each lot is a small question
+        ends: Dict[str, datetime] = {}
+        for n in range(len(classes)):
+            kind = kinds.get(classes[n]["space_id"], "")
+            if kind not in ends or times[n][0] >= ends[kind]:
+                by_time[kind].append([])
+            by_time[kind][-1].append(n)
+            ends[kind] = max(ends.get(kind, times[n][1]), times[n][1])
+        without: List[int] = []
+        missing: Dict[str, List[int]] = {}
+        certain = True
+        for kind, lots in by_time.items():
+            there = [seats for seats, k in rooms if k == kind]
+            for lot in lots:
+                left, sure = _without([(*times[n], sizes[n]) for n in lot], there, give_up_at)
+                certain = certain and sure
+                without += [lot[n] for n in left]
+                for moment in {times[lot[n]][0] for n in left}:
+                    on = sorted((sizes[lot[n]] for n in left if times[lot[n]][0] <= moment < times[lot[n]][1]), reverse=True)
+                    known = missing.get(kind, [])  # the largest room that is ever missing, the second largest, and so on
+                    missing[kind] = [max(a, b) for a, b in zip_longest(known, on, fillvalue=0)]
         fullest: Dict[str, Any] = {"in_use": 0, "at": None}
-        missing: Dict[str, List[int]] = {}  # by kind: the sizes of rooms missing at the worst moment
-        on: List[int] = []
-        for moment in sorted({start for start, _ in times}):
-            on = [n for n in on if times[n][1] > moment] + [n for n in range(bisect_left(times, moment, key=lambda t: t[0]), len(times)) if times[n][0] == moment]
-            left = [on[n] for n in _no_room([(sizes[n], kind_of[n]) for n in on], rooms)]
-            without |= set(left)
-            by_kind: Dict[str, List[int]] = defaultdict(list)
-            for n in left:
-                by_kind[kind_of[n]].append(sizes[n])
-            for kind, seats in by_kind.items():
-                if (len(seats), sum(seats)) > (len(missing.get(kind, [])), sum(missing.get(kind, []))):
-                    missing[kind] = sorted(seats, reverse=True)
-            if len(on) > fullest["in_use"]:
-                fullest = {"in_use": len(on), "at": moment.astimezone(zone).isoformat()}
+        running: List[datetime] = []
+        for start, end in times:
+            running = [e for e in running if e > start] + [end]
+            if len(running) > fullest["in_use"]:
+                fullest = {"in_use": len(running), "at": start.astimezone(zone).isoformat()}
         by_day: Counter[str] = Counter(WEEK[times[n][0].astimezone(zone).weekday()] for n in without)
         return {
-            "rooms": len(rooms), "seats": sum(seats for seats, _ in rooms), "without": len(without), "fullest": fullest,
+            "rooms": len(rooms), "seats": sum(seats for seats, _ in rooms), "without": len(without), "certain": certain, "fullest": fullest,
             "missing": [{"kind": kind.replace("_", " ") or "room for classes", "seats": seats[:20], "count": len(seats)} for kind, seats in sorted(missing.items())],
             "by_day": [{"day": day, "classes": by_day[day]} for day in WEEK if by_day[day]],
             "shown": [{"title": class_title(classes[n]), "start_time": classes[n]["start_time"], "students": sizes[n]} for n in sorted(without)[:MOST_CLASSES_SHOWN]],

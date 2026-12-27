@@ -309,6 +309,7 @@ class CodeReq(Body):
 
 class DecisionReq(Body):
     accept: bool
+    seen: str = Field(default="", max_length=2)  # the mark on the screen
 
 
 @router.post(f"{BASE}/mine/ask")
@@ -370,7 +371,7 @@ def corrections_asked_for(target_tenant_id: str, request: Request) -> Dict[str, 
 def decide_a_correction(target_tenant_id: str, request_id: str, req: DecisionReq, request: Request) -> Dict[str, Any]:
     try:
         role, email = _who(request, target_tenant_id)
-        return attendance_codes.decide(target_tenant_id, role, email, request_id, req.accept)
+        return attendance_codes.decide(target_tenant_id, role, email, request_id, req.accept, req.seen)
     except Exception as exc:
         _handle_err(exc)
 

@@ -225,16 +225,14 @@ class RoomPlanner:
 
     def _enrolled(self, tenant_id: str, cls: Dict[str, Any], sizes: Dict[str, int]) -> int:
         """How many students the timetable, or else the lists of the groups, give this class at present. 0: they do not say."""
-        together: Dict[str, List[int]] = defaultdict(list)
+        together: Dict[str, List[Dict[str, Any]]] = defaultdict(list)
         for event_id in cls["events"]:
             ev = self.store.schedules.get(event_id)
             if ev and ev["tenant_id"] == tenant_id and ev["status"] == "ACTIVE":
-                together[ev["start_time"]].append(ev.get("attendee_count") or 0)
-        if together:
-            seats = self.store.spaces[cls["was"]]["capacity"] if cls["was"] in self.store.spaces else MAX_CAPACITY
-            most = max(max(max(people), min(seats, sum(people))) for people in together.values())  # they do sit in this room together
-            if most:
-                return min(MAX_CAPACITY, most)
+                together[ev["start_time"]].append(ev)
+        most = max(map(people_in, together.values()), default=0)
+        if most:
+            return min(MAX_CAPACITY, most)
         known = [sizes.get(_key(g)) or 0 for g in cls["groups"]]
         return min(MAX_CAPACITY, sum(known)) if known and all(known) else 0
 
@@ -415,7 +413,7 @@ class RoomPlanner:
             classes.append({
                 "class_id": f"c{uuid.uuid4().hex[:8]}", "code": str(code or title)[:60], "title": title[:120], "groups": groups, "department": "",
                 "students": 0,
-                "needs": ["projector"] if space.get("has_projector") else [], "kind": "" if takes_classes(space) else space["type"],
+                "needs": ["projector"] if space.get("has_projector") else [], "kind": special_kind(space),
                 "step_free": False, "exam": False, "building_id": "", "room": "", "days": [] if single else sorted({s.weekday() for s, _, _ in times}),
                 "date": times[0][0].date().isoformat() if single else "", "start": f"{times[0][0]:%H:%M}", "end": f"{times[0][1]:%H:%M}",
                 "events": [ev["event_id"] for _, _, ev in times], "was": space_id})
@@ -439,6 +437,8 @@ class RoomPlanner:
                 why.append(("kind", f"{room.code} is another kind of room"))
         elif not takes_classes(space):
             why.append(("kind", f"{room.code} is not a room for classes"))
+        elif special_kind(space) and "workstations" not in cls["needs"]:
+            why.append(("kind", f"{room.code} is a lab, and this class does not ask for one"))
         if space["live_state"] == "MAINTENANCE_ACTIVE":
             why.append(("closed", f"{room.code} is closed"))
         if room.seats < cls["students"]:
@@ -457,7 +457,9 @@ class RoomPlanner:
         org, now = self.store._assert_tenant(tenant_id), utc_now()
         if cls["events"]:
             events = [self.store.schedules.get(e) for e in cls["events"]]
-            found = [Time(parse_iso(ev["start_time"]), parse_iso(ev["end_time"]), ev["event_id"]) for ev in events if ev and ev["tenant_id"] == tenant_id and ev["status"] == "ACTIVE"]
+            zone = campus_timezone(org)
+            found = [Time(parse_iso(ev["start_time"]), parse_iso(ev["end_time"]), ev["event_id"]) for ev in events if ev and ev["tenant_id"] == tenant_id and ev["status"] == "ACTIVE"
+                     and plan["first_day"] <= parse_iso(ev["start_time"]).astimezone(zone).date().isoformat() <= plan["last_day"]]
         else:
             zone, first, last = campus_timezone(org), date.fromisoformat(plan["first_day"]), date.fromisoformat(plan["last_day"])
             days = [date.fromisoformat(cls["date"])] if cls["date"] else [first + timedelta(days=n) for n in range((last - first).days + 1)]
@@ -687,7 +689,7 @@ class RoomPlanner:
             if before.get(cls["class_id"], room.id) != room.id:
                 moved.append(f"{cls['code']} from {p.rooms[was].code if was in p.rooms else 'its room'} to {room.code}")
             classes.append({
-                **about, "space_id": room.id, "room": room.code, "building": room.space.get("building_name", ""), "seats": room.seats,
+                **about, "seen": {t.event_id: self._seen(t.event_id) for t in p.times[c] if t.event_id}, "space_id": room.id, "room": room.code, "building": room.space.get("building_name", ""), "seats": room.seats,
                 "was": self.store.spaces[cls["was"]]["code"] if cls["was"] in self.store.spaces else "", "by_hand": bool(cls["room"]),
                 "because": self._because(p, c, room, in_use[c]),
                 "alternatives": [{"space_id": r, "room": p.rooms[r].code, "seats": p.rooms[r].seats, "building": p.rooms[r].space.get("building_name", "")} for r in others[:5]]})
@@ -892,8 +894,16 @@ class RoomPlanner:
             if grown:
                 found.append(f"{cls['code']} has {grown} students now, not {cls['students']}")
             times = self._times(tenant_id, plan, cls)
+            for t in times:
+                then = done.get("seen", {}).get(t.event_id)
+                now = self._seen(t.event_id) if t.event_id else None
+                if then and now and now != then and now != [done["space_id"], *then[1:]]:  # not over what somebody has decided since
+                    found.append(f"{cls['code']} was moved to {spaces[now[0]]['code'] if now[0] in spaces else 'another room'}, {campus_when(now[1], now[2], self.store.organizations[tenant_id])}")
+                    break
             if _days(times) != done["times"]:
                 found.append(f"{cls['code']} is on {_n(_days(times), 'day')} now, not on {done['times']}")
+            if not times:
+                continue
             space = spaces.get(done["space_id"])
             if space is None:
                 found.append(f"{done['room']} is gone")
@@ -903,8 +913,8 @@ class RoomPlanner:
             found += [f"{cls['code']}: {text}" for _, text in self._unfit(cls, Room(space, []))]
             leaving |= {t.event_id for t in times if t.event_id}
             planned[done["space_id"]] += [(t, cls) for t in times]
-        for missing in plan["result"]["without_room"]:
-            wanted.pop(missing["class_id"], None)
+        for missing in plan["result"]["without_room"]:  # it is still to get another room, so it is not in the way of the others. Nothing is approved before it has one
+            leaving.update((wanted.pop(missing["class_id"], None) or {}).get("events", ()))
         found += [f"{cls['code']} was left out" for cls in wanted.values()]
         for space_id, some in planned.items():
             some.sort(key=lambda x: x[0])
@@ -918,6 +928,11 @@ class RoomPlanner:
                 if ev["event_id"] not in leaving and any(t.start < end and start < t.end for t, _ in some):
                     found.append(f"{code} is taken by {class_title(ev)}, {campus_when(ev['start_time'], ev['end_time'], self.store.organizations[tenant_id])}")
         return list(dict.fromkeys(found))
+
+    def _seen(self, event_id: str) -> List[str]:
+        """Where and when a class of the timetable is at present."""
+        ev = self.store.schedules[event_id]
+        return [ev["space_id"], ev["start_time"], ev["end_time"]]
 
     def _looked_at(self, plan: Dict[str, Any], revision: str) -> None:
         if not plan.get("result"):
@@ -1016,7 +1031,7 @@ class RoomPlanner:
         going = {ev["event_id"] for ev, _ in back}
         while back:  # one that cannot go back keeps its room, and then another one may not be able to go there
             blocked = [
-                (ev, old) for ev, old in back if old not in self.store.spaces or old in closed or any(
+                (ev, old) for n, (ev, old) in enumerate(back) if any(o == old and _overlap(ev, other) and not (_on_purpose(ev, other) and ev["space_id"] == other["space_id"]) for other, o in back[:n]) or old not in self.store.spaces or old in closed or any(
                     other["event_id"] not in going for other in self.store.classes_by_room(tenant_id, parse_iso(ev["start_time"]), parse_iso(ev["end_time"])).get(old, []))]
             if not blocked:
                 break
@@ -1051,6 +1066,28 @@ def _meet(some: List[Time], others: List[Time]) -> bool:
             if other.end > t.start:
                 return True
     return False
+
+
+def _overlap(ev: Dict[str, Any], other: Dict[str, Any]) -> bool:
+    return parse_iso(ev["start_time"]) < parse_iso(other["end_time"]) and parse_iso(other["start_time"]) < parse_iso(ev["end_time"])
+
+
+def special_kind(space: Dict[str, Any]) -> str:
+    """"" for a room that any class can have, else its kind: only a class that asks for this kind gets it."""
+    return "" if takes_classes(space) and space["type"] not in ("computer_lab", "lab") else str(space["type"])
+
+
+def people_in(some: List[Dict[str, Any]]) -> int:
+    """
+    How many people entries of the timetable that sit together bring: the groups added up, also if the room has fewer seats. A group
+    that is there twice, for example with two courses, counts once.
+    """
+    groups: Dict[str, int] = {}
+    for n, ev in enumerate(some):
+        group = str(ev.get("cohort_id") or "")
+        key = _key(group) if group not in ("", "CSV-IMPORT", "COHORT-GENERAL") else f"#{n}"
+        groups[key] = max(groups.get(key, 0), int(ev.get("attendee_count") or 0))
+    return sum(groups.values())
 
 
 def _on_purpose(ev: Dict[str, Any], other: Dict[str, Any]) -> bool:

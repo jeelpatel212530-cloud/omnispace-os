@@ -86,10 +86,15 @@
     $("requestsCard").classList.toggle("hidden", !found.length);
     fill("requestList", found.map((r) => `<li><div><strong>${esc(r.name || r.roll)}</strong> <span class="muted">${esc(r.group)}</span>
       <div>${esc(r.course)}, ${esc(when(r.start_time))}: marked as ${MARKS[r.was].toLowerCase()}, says "${WISHES[r.wants]}".${r.came_at ? ` Seen at ${esc(clock(r.came_at))}.` : ""}</div></div>
-      <div class="inline-actions"><button type="button" class="btn small primary" data-act="decideCorrection" data-id="${esc(r.request_id)}" data-yes="yes">Correct it</button><button type="button" class="btn small" data-act="decideCorrection" data-id="${esc(r.request_id)}" data-yes="">Leave it</button></div></li>`).join(""));
+      <div class="inline-actions"><button type="button" class="btn small primary" data-act="decideCorrection" data-id="${esc(r.request_id)}" data-seen="${esc(r.was)}" data-yes="yes">Correct it</button><button type="button" class="btn small" data-act="decideCorrection" data-id="${esc(r.request_id)}" data-seen="${esc(r.was)}" data-yes="">Leave it</button></div></li>`).join(""));
   }
-  actions.decideCorrection = async ({ id, yes }) => {
-    await send("POST", address(`/requests/${encodeURIComponent(id)}`), { accept: Boolean(yes) });
+  actions.decideCorrection = async ({ id, yes, seen }) => {
+    try {
+      await send("POST", address(`/requests/${encodeURIComponent(id)}`), { accept: Boolean(yes), seen });
+    } catch (err) {
+      await drawRequests();
+      throw err;
+    }
     await Promise.all([drawRequests(), drawClasses(), countAlerts()]);
     return yes ? "Corrected." : "It stays as it is. The student sees that.";
   };

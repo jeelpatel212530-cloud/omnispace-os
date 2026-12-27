@@ -223,6 +223,24 @@ class TestPlans(PlanCase):
         same = self.ask("POST", f"/{other['plan_id']}/publish", {"version": 1})
         self.assertEqual((same["created"], same["updated"]), (0, 10))
 
+    def test_a_copied_floor_has_rooms_of_its_own(self) -> None:
+        plan = self.ask("POST", body={"text": "two floor block called East Wing with 2 classrooms on each floor"})
+        done = self.ask("POST", f"/{plan['plan_id']}/publish", {"version": 1})
+        other = self.ask("POST", body={"building_id": done["building_id"]})
+        rooms = sum(p["kind"] in KINDS for p in other["layout"]["parts"])
+        taller = self.do(other, {"do": "floors", "count": 3})
+        again = self.ask("POST", f"/{other['plan_id']}/publish", {"version": taller["version"]})
+        self.assertEqual((again["updated"], again["created"]), (rooms, sum(p["kind"] in KINDS and p["floor"] == 3 for p in taller["layout"]["parts"])))
+        self.assertGreater(again["created"], 0)
+
+    def test_the_size_of_the_site_stays_in_the_file(self) -> None:
+        plan = self.ask("POST", body={"text": "two floor block called East Wing with one classroom on each floor on a site of 10 x 10 m"})
+        self.assertTrue(any("does not fit on the site" in p["text"] for p in plan["problems"]))
+        res = self.call("GET", f"/api/v1/building-plans/{COLLEGE}/{plan['plan_id']}/plan"+ ".json", self.admin)
+        self.assertEqual(res.status_code, 200, res.text)
+        back = self.ask("POST", body={"file": res.json()})
+        self.assertEqual((back["layout"]["site"], back["problems"]), (plan["layout"]["site"], plan["problems"]))
+
     def test_a_plan_with_a_mistake_stays_outside(self) -> None:
         plan = self.ask("POST", body={"text": "one floor block called West Wing with 4 classrooms"})
         room = of(plan["layout"], "classroom")[0]

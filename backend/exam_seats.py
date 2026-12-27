@@ -120,6 +120,8 @@ class ExamSeats:
                 mixed += [g.popleft() for g in groups if g]
             special = [one for one in mixed if one[0] in needs]
             others = [one for one in mixed if one[0] not in needs]
+            if not special and all(room.get("own") for room in s["rooms"]):  # everybody has more time, so nobody had to be named
+                special, others = others, []
             rooms: List[List[List[str]]] = [[] for _ in s["rooms"]]
             for own, waiting in ((True, special), (False, others)):
                 here = [n for n, room in enumerate(s["rooms"]) if bool(room.get("own")) == own]

@@ -129,6 +129,23 @@ class TestCorrections(AttendanceCase):
         self.assertEqual(self.ok("GET", "/mine", self.student)["courses"][0]["percent"], 100)
         self.ok("POST", f"/requests/{one['request_id']}", self.teacher, {"accept": False}, 400)
 
+    def test_a_newer_mark_is_not_overwritten_unseen(self) -> None:
+        ask = {"record_id": self.last()["record_id"], "wants": "P"}
+        self.ok("POST", "/mine/ask", self.student, ask)
+        (one,) = self.ok("GET", "/requests", self.teacher)["requests"]
+        self.take(self.event, _1="E", _2="P", _3="P", _4="P")
+        self.assertIn("corrected since", self.ok("POST", f"/requests/{one['request_id']}", self.teacher, {"accept": True, "seen": one["was"]}, 409)["detail"])
+        self.assertEqual(self.last()["mark"], "E")
+        (one,) = self.ok("GET", "/requests", self.teacher)["requests"]
+        self.assertEqual(one["was"], "E")
+        self.ok("POST", f"/requests/{one['request_id']}", self.teacher, {"accept": True, "seen": "E"})
+        self.assertEqual(self.last()["mark"], "P")
+
+    def test_what_the_teacher_has_corrected_already_waits_for_nobody(self) -> None:
+        self.ok("POST", "/mine/ask", self.student, {"record_id": self.last()["record_id"], "wants": "P"})
+        self.take(self.event, _1="P", _2="P", _3="P", _4="P")
+        self.assertEqual((self.ok("GET", "/requests", self.teacher)["requests"], self.ok("GET", "/alerts", self.teacher)["waiting"], self.last()["asked"]), ([], 0, "ACCEPTED"))
+
     def test_declined_and_not_for_ever(self) -> None:
         for _ in range(2):
             self.ok("POST", "/mine/ask", self.student, {"record_id": self.last()["record_id"], "wants": "L"})
@@ -209,6 +226,16 @@ class TestSideBySide(AttendanceCase):
         self.ok("PUT", "/settings", body={"term_first": "2020-01-01", "term_last": "2020-06-01"})
         self.assertEqual(self.ok("GET", "/over-time", step="week", first=(utc_now() - timedelta(days=100)).date().isoformat())["forecast"]["points"], [])
         self.assertIn("begin before", self.ok("PUT", "/settings", body={"term_first": "2021-01-01"}, status=400)["detail"])
+
+    def test_the_forecast_begins_after_the_weeks_that_have_been(self) -> None:
+        for week in range(1, 13):
+            for n in range(1 if week <= 2 else 3):  # the last two weeks have too few classes to count on
+                self.held(self.one, "DBMS", 7 * week + n % 2, 30 + week % 2)
+        shown = self.ok("GET", "/over-time", step="week")
+        ahead = [p["from"] for p in shown["forecast"]["points"]]
+        self.assertEqual(len(ahead), 4)
+        self.assertFalse(set(ahead) & {p["from"] for p in shown["points"]})
+        self.assertGreater(ahead[0], (utc_now() - timedelta(days=8)).date().isoformat())
 
     def test_the_assistant_says_the_same(self) -> None:
         for n in range(8):

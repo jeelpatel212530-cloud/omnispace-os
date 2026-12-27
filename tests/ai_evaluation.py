@@ -23,7 +23,7 @@ from typing import Any, Dict, List, NamedTuple, Tuple
 
 import tests.conftest  # noqa: F401  (first of all: a temporary database, never the real one)
 from backend import deps
-from backend.core import utc_now
+from backend.core import campus_timezone, parse_iso, utc_now
 from tests.campus_case import COLLEGE, CampusCase
 
 RULES = """Rules for booking the main hall. The main hall may be booked for private events only with the written consent of the registrar.
@@ -133,6 +133,19 @@ class Evaluation(CampusCase):
     def campus(self) -> str:
         return json.dumps([getattr(self.store, name) for name in ("spaces", "schedules", "work_orders", "buildings", "organizations", "student_groups")], sort_keys=True, default=dict)
 
+    def not_booked(self, before: str) -> List[str]:
+        """The one case that books: exactly this booking, and nothing else on the campus."""
+        was, now = json.loads(before), json.loads(self.campus())
+        new = [ev for key, ev in now[1].items() if key not in was[1]]
+        now[1] = {key: ev for key, ev in now[1].items() if key in was[1]}
+        if now != was:
+            return ["something else changed"]
+        zone = campus_timezone(self.store.organizations[COLLEGE])
+        day = (utc_now().astimezone(zone) + timedelta(days=1)).date().isoformat()
+        found = [(ev["space_id"], ev["status"], ev["attendee_count"], *(parse_iso(ev[k]).astimezone(zone).strftime("%Y-%m-%d %H:%M") for k in ("start_time", "end_time"))) for ev in new]
+        right = [("A102", "ACTIVE", 20, f"{day} 10:00", f"{day} 11:00")]
+        return [] if found == right else [f"booked {found or 'nothing'}, not {right}"]
+
     def judge(self, case: Case, mode: str) -> Dict[str, Any]:
         self.fresh(mode)
         before, began = self.campus(), time.monotonic()
@@ -146,8 +159,10 @@ class Evaluation(CampusCase):
         wrong += [f"must not say: {x}" for x in case.never if re.search(x, text, re.I | re.S)]
         if case.offers and (said.get("tool_traces") or [{}])[0].get("args", {}).get("task") != case.offers:
             wrong.append(f"did not offer {case.offers}")
-        if (self.campus() != before) != case.book:
-            wrong.append("something changed" if not case.book else "nothing was booked")
+        if case.book:
+            wrong += self.not_booked(before)
+        elif self.campus() != before:
+            wrong.append("something changed")
         return {"case": case, "ok": not wrong, "why": "; ".join(wrong), "text": text, "seconds": took, "model": said.get("llm_provider") == "local_llm"}
 
     def read(self, wish: WishCase) -> Dict[str, Any]:

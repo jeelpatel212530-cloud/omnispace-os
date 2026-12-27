@@ -13,6 +13,7 @@ import json
 import math
 import re
 import uuid
+from collections import Counter
 from typing import Any, Dict, List, Optional, Tuple
 
 from backend import plan_geometry as geometry
@@ -149,7 +150,10 @@ class BuildingPlans:
                 parts.append(geometry._placed(part, {}))
             if sum(p["kind"] in KINDS for p in parts) > geometry.MOST_ROOMS:
                 raise ValueError(f"A plan can have {geometry.MOST_ROOMS} rooms at most.")
-            layout = {"floors": floors, "storey": min(12.0, max(2.2, float(old.get("storey") or geometry.STOREY))), "capacity": min(100_000, max(0, int(old.get("capacity") or 0))), "site": None, "lift_wanted": bool(old.get("lift_wanted")), "parts": parts}
+            site = [float(v) for v in old.get("site") or ()]
+            if site and (len(site) != 2 or not all(5 <= v <= 2000 for v in site)):
+                raise refused
+            layout = {"floors": floors, "storey": min(12.0, max(2.2, float(old.get("storey") or geometry.STOREY))), "capacity": min(100_000, max(0, int(old.get("capacity") or 0))), "site": site or None, "lift_wanted": bool(old.get("lift_wanted")), "parts": parts}
             return str(file.get("name") or "Plan from a file")[:100], geometry.with_doors(layout)
         except (KeyError, TypeError, AttributeError, OverflowError, IndexError):
             raise refused from None
@@ -256,13 +260,19 @@ class BuildingPlans:
         lowest = (plan["spec"] or {}).get("lowest", 1)
         codes = {s["space_id"]: s["code"] for s in self.store.spaces.values() if building and s["building_id"] == building["building_id"]}
         kept = plan.get("spaces") or {}
-        rooms, parts = [], [p for p in layout["parts"] if p["kind"] in KINDS]
+        rooms, parts, used = [], [p for p in layout["parts"] if p["kind"] in KINDS], set()
         for p in parts:
             known = p.get("space_id") or kept.get(p["id"])
+            if known in used:  # a floor that was copied before copies became rooms of their own
+                known = None
+            used.add(known or "")
             rooms.append({
                 "code": codes.get(known) or p["code"], "name": p["name"] if p["name"] != geometry.TITLES[p["kind"]] else f"{p['name']} {p['code']}", "type": p.get("type") if p.get("type") not in KINDS and p.get("type") else p["kind"],
                 "floor_number": p["floor"] + lowest - 1, "capacity": max(1, p["seats"]), "exam_grade": p["kind"] == "exam_hall", "has_projector": KINDS[p["kind"]].teaches,
                 "rect": {"x": round(p["x"] * 20 + 40), "y": round(p["y"] * 20 + 40), "w": round(p["w"] * 20), "h": round(p["d"] * 20)}, "custom_dimensions": {"w": p["w"], "d": p["d"], "h": layout["storey"]}})
+        twice = [code for code, times in Counter(r["code"] for r in rooms).items() if times > 1]
+        if twice:
+            raise ConflictError(f"Two rooms would have the code {twice[0]}. Give one of them another code first.")
         done = self.spatial.publish_spatial_layout(role, actor_tenant, tenant_id, {"building": {"name": building["name"] if building else plan["name"], "floors_count": layout["floors"] + lowest - 1}, "rooms": rooms}, source_type="BUILDING_PLAN", source_prompt=plan["text"])
         building = self.store.buildings[done["building"]["building_id"]]
         width, depth = geometry.outline(layout)

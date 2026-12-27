@@ -305,9 +305,9 @@ class ExamPlanner:
         rolls = self.rolls(tenant_id)
 
         def count(groups: List[str]) -> int:
-            if not all(sizes.get(_key(g)) for g in groups):
-                return 0
-            return len(set().union(*(rolls[_key(g)] for g in groups))) if all(_key(g) in rolls for g in groups) else sum(sizes[_key(g)] for g in groups)
+            if all(rolls.get(_key(g)) for g in groups):
+                return len(set().union(*(rolls[_key(g)] for g in groups)))
+            return sum(sizes[_key(g)] for g in groups) if all(sizes.get(_key(g)) for g in groups) else 0
         return count
 
     @staticmethod
@@ -584,13 +584,14 @@ class ExamPlanner:
         x = {}
         for e, exam in enumerate(exams):
             minutes, groups = exam["minutes"], {_key(g) for g in exam["groups"]}
+            until = max([minutes, *(o["minutes"] for o in exams if o.get("with") == e)])  # some of them write for longer, in a room of their own
             groups |= set().union(*(near.get(g, set()) for g in groups))
             others = [t for t in taken if t.groups & groups]
             in_the_way = ""
             for s, slot in enumerate(slots):
                 if exam["day"] not in ("", slot.day.isoformat()):
                     continue
-                other = next((t for t in others if t.start < slot.start + timedelta(minutes=minutes) and slot.start < t.end), None)
+                other = next((t for t in others if t.start < slot.start + timedelta(minutes=until) and slot.start < t.end), None)
                 if other:
                     in_the_way = f"{exam['code']} cannot be at any of these times: its groups write {other.code} then ({other.plan})."
                 elif not sizes or sum(slot.free[minutes].values()) >= exam["students"]:
@@ -838,6 +839,12 @@ class ExamPlanner:
         if in_a_row:
             notes.append(f"Exams on two days in a row: {', '.join(in_a_row[:8])}{' and more' if len(in_a_row) > 8 else ''}.")
         rolls = self.rolls(tenant_id)
+        needs = self.needs(tenant_id)
+        nameless = [e["code"] for e in plan["exams"] if 0 < e.get("special", 0) < e["students"] and any(rolls.get(_key(g)) for g in e["groups"])
+                    and not any(r in needs for g in e["groups"] for r in rolls.get(_key(g), ()))]
+        if nameless:
+            notes.append(f"Nobody is entered who writes in a room of their own: {', '.join(nameless[:8])}{' and more' if len(nameless) > 8 else ''}. Enter the students who get more time, and work the plan out again. "
+                         "Until then the list of seats leaves that room empty.")
         many = sum(max(map(on.count, on)) > plan["settings"]["per_day"] for on in self._days_of_students(tenant_id, sittings).values()) if rolls else 0
         if many:
             notes.append(f"{many} student{'s are' if many != 1 else ' is'} in several groups and {'have' if many != 1 else 'has'} more than {plan['settings']['per_day']} on one day, but never two at once.")
@@ -927,8 +934,9 @@ class ExamPlanner:
             day = start.astimezone(zone).date()
             if names_on(org, day):
                 problems.append(f"{day.isoformat()} is a day without classes now")
+            longest = max([end, *(_ends(s, room) for room in s["rooms"])])
             for other in others:
-                if other.start < end and start < other.end and other.groups & set().union(*({_key(g)} | near.get(_key(g), set()) for g in s["groups"])):
+                if other.start < longest and start < other.end and other.groups & set().union(*({_key(g)} | near.get(_key(g), set()) for g in s["groups"])):
                     problems.append(f"a group of {s['code']} writes {other.code} at that time ({other.plan})")
             for room in s["rooms"]:
                 end = _ends(s, room)

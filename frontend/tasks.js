@@ -45,7 +45,17 @@
     else tasks[n] = t;
     drawList();
   }
-  const drawList = () => fill("taskList", tasks.map(card).join("") || '<p class="muted">No tasks yet.</p>');
+  const answers = () => [...$("taskList").querySelectorAll(".task-answer")];
+  function drawList() {
+    // Another task may be finished while somebody is still writing an answer: what is written stays, and so does the cursor.
+    const written = new Map(answers().map((f) => [f.dataset.id, Object.fromEntries(new FormData(f))]));
+    const at = document.activeElement?.closest?.(".task-answer") ? [document.activeElement.form.dataset.id, document.activeElement.name] : null;
+    fill("taskList", tasks.map(card).join("") || '<p class="muted">No tasks yet.</p>');
+    for (const f of answers()) {
+      for (const [name, value] of Object.entries(written.get(f.dataset.id) || {})) if (f.elements[name] && value) f.elements[name].value = value;
+      if (at?.[0] === f.dataset.id && at[1]) f.elements[at[1]]?.focus();
+    }
+  }
 
   async function draw() {
     const found = await api(address());
@@ -86,8 +96,12 @@
       if (here() === at) drawList();
     }
   }
+  let asked = null; // what was sent without an answer yet. The same text again keeps its key, so a lost answer makes no second task
   const start = async (text) => {
-    const t = await send("POST", address(), { text, key: crypto.randomUUID() });
+    const to = address();
+    if (asked?.text !== text || asked.to !== to) asked = { text, to, key: crypto.randomUUID() };
+    const t = await send("POST", to, { text, key: asked.key });
+    asked = null;
     show(t);
     if (t.status === "QUEUED") work(t.task_id).catch((err) => toast(err.message, true));
   };

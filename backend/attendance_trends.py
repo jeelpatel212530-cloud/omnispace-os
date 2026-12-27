@@ -127,7 +127,9 @@ class Trends:
         comes = forecast([p["percent"] for p in full], AHEAD[step], weekdays, 0, 100)
         stops = self.attendance.settings(tenant_id)["term_last"]
         ahead: List[Dict[str, Any]] = []
-        at, teaches = date.fromisoformat(full[-1]["from"]) if full else today, {date.fromisoformat(p["from"]).weekday() for p in full}
+        now = _begin_of(min(end, today), step)
+        # The forecast begins after everything that has been, also after steps with too few classes to count on.
+        at, teaches = max([_begin_of(now - timedelta(days=1), step), *(d for d in parts if d < _begin_of(today, step))]), {date.fromisoformat(p["from"]).weekday() for p in full}
         for point in comes["points"]:
             at = _next(at, step)
             while step == "day" and at.weekday() not in teaches:

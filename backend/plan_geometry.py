@@ -502,7 +502,8 @@ def _floors(layout: Layout, count: int) -> None:
                 old = p["code"][len(str(layout["floors"])):] if p["code"].startswith(str(layout["floors"])) else ""
                 code = f"{f}{old}" if old and f"{f}{old}" not in codes else next(c for n in range(1, 1000) if (c := f"{f}{n:02d}") not in codes)
                 codes.add(code)
-            parts.append({**copy.deepcopy(p), "id": f"p{number}", "floor": f, "code": code})
+            mine = {k: v for k, v in copy.deepcopy(p).items() if k != "space_id"}  # a new room, not the one of the campus below it
+            parts.append({**mine, "id": f"p{number}", "floor": f, "code": code})
     if sum(p["kind"] in KINDS for p in parts) > MOST_ROOMS:
         raise ValueError(f"A plan can have {MOST_ROOMS} rooms at most.")
     layout.update(parts=parts, floors=count)

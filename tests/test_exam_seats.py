@@ -72,6 +72,40 @@ class TestOwnRooms(SeatsCase):
         self.assertEqual([(r["students"], bool(r.get("own"))) for r in sitting["rooms"]], [(4, True)])
 
 
+    def test_everybody_in_an_own_room_has_a_seat_there(self) -> None:
+        self.many("4A", 4)
+        plan = self.solved(exam("A", "4A", 4, special=4, extra=30))
+        shown = self.att("GET", f"/exam-seats/{plan['plan_id']}")["exams"][0]
+        self.assertEqual([(room["own"], len(room["seats"])) for room in shown["rooms"]], [(True, 4)])
+        self.assertFalse(shown["without"])
+        some = self.solved(exam("A", "4A", 4, special=2, extra=30))
+        self.assertTrue(any("Nobody is entered who writes in a room of their own: A." in n for n in some["result"]["notes"]))
+        self.att("PUT", "/exam-needs", body={"roll": "4A-001", "extra": 30})
+        self.assertFalse(any("Nobody is entered" in n for n in self.solve(some)["result"]["notes"]))
+
+    def test_more_time_reaches_into_an_exam_of_another_plan(self) -> None:
+        self.many("4A", 10)
+        self.att("PUT", "/exam-needs", body={"roll": "4A-001", "extra": 60})
+        late = self.solved(exam("LATE", "4A", 0, minutes=60), days=1, per_day=2, sessions=["11:30"])
+        early = self.solved(exam("EARLY", "4A", 0, minutes=120), days=1, per_day=2, sessions=["09:00"])
+        self.publish(late)
+        self.assertIn("a group of EARLY writes LATE at that time", self.publish(early, 409)["detail"])
+        self.solve(early, 400)
+        self.solve(self.plan(exam("EARLY", "4A", 0, minutes=60), days=1, per_day=2, sessions=["09:00"]))
+
+    def test_a_list_that_has_grown_needs_a_new_plan(self) -> None:
+        self.many("4A", 4)
+        plan = self.solved(exam("A", "4A", 0))
+        with deps.persistence.change(self.store, COLLEGE):
+            group = next(g for g in self.store.student_groups.values() if g["name"] == "4A")
+            deps.attendance._keep_students(group, [{"roll": f"4A-{n:03d}", "name": f"Student {n}", "email": ""} for n in range(1, 6)])
+        self.assertIn("A has 5 students now, not 4", self.publish(plan, 409)["detail"])
+        plan = self.solve(plan)
+        self.publish(plan)
+        shown = self.att("GET", f"/exam-seats/{plan['plan_id']}")["exams"][0]
+        self.assertEqual([len(room["seats"]) for room in shown["rooms"]], [ev["attendee_count"] for ev in self.rows()])
+
+
 class TestSingleStudents(SeatsCase):
     def test_nobody_is_in_two_exams_at_once(self) -> None:
         self.group("4A", ("U100", "Asha", ""), ("U101", "Ravi", ""))

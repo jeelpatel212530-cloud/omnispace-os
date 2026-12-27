@@ -3,7 +3,7 @@
 import random
 import unittest
 from datetime import datetime, timedelta, timezone
-from itertools import permutations
+from time import monotonic
 from unittest.mock import patch
 
 from backend import foresight as f
@@ -22,7 +22,7 @@ class LookingAhead(unittest.TestCase):
         clock.start()
         self.addCleanup(clock.stop)
         self.look = f.Foresight(self.store)
-        self.rooms = sorted((s for s in self.store.spaces.values() if s["tenant_id"] == self.tenant and f.takes_classes(s)), key=lambda s: s["capacity"])
+        self.rooms = sorted((s for s in self.store.spaces.values() if s["tenant_id"] == self.tenant and not f.special_kind(s)), key=lambda s: s["capacity"])
 
     def add(self, day: datetime, room: dict, students: int = 10, hours: float = 1, status: str = "ACTIVE") -> dict:
         ev = {"event_id": f"ev-{len(self.store.schedules)}", "tenant_id": self.tenant, "space_id": room["space_id"], "title": f"Class {len(self.store.schedules)}",
@@ -127,7 +127,7 @@ class TestWhatIf(LookingAhead):
         self.assertEqual(self.ask(closed=(self.rooms[0]["space_id"],))["then"]["without"], 1)
 
     def test_a_lab_class_needs_a_lab(self) -> None:
-        lab = next(s for s in self.store.spaces.values() if s["tenant_id"] == self.tenant and not f.takes_classes(s))
+        lab = next(s for s in self.store.spaces.values() if s["tenant_id"] == self.tenant and f.special_kind(s))
         self.add(self.day, lab, students=1)
         found = self.ask(closed=[s["space_id"] for s in self.store.spaces.values() if s["tenant_id"] == self.tenant and s["type"] == lab["type"]], new=((5, 100),))
         self.assertEqual(found["then"]["missing"][0]["kind"], lab["type"].replace("_", " "))
@@ -156,8 +156,30 @@ class TestWhatIf(LookingAhead):
 
     def test_no_other_way_of_giving_rooms_out_would_serve_more_classes(self) -> None:
         dice = random.Random(4)  # noqa: S311
-        for _ in range(200):
-            classes = [(dice.randint(1, 9), dice.choice(["", "lab"])) for _ in range(dice.randint(1, 5))]
-            rooms = [(dice.randint(1, 9), dice.choice(["", "lab"])) for _ in range(5)]
-            best = max(sum(c[1] == r[1] and c[0] <= r[0] for c, r in zip(classes, order, strict=False)) for order in permutations(rooms))
-            self.assertEqual(len(classes) - len(f._no_room(classes, rooms)), best)
+        for _ in range(60):
+            classes = []
+            for _ in range(dice.randint(1, 6)):
+                start = dice.randint(0, 4)
+                classes.append((NOW + timedelta(hours=start), NOW + timedelta(hours=start + dice.randint(1, 3)), dice.randint(1, 9)))
+            rooms = [dice.randint(1, 9) for _ in range(dice.randint(0, 3))]
+
+            def most(n: int, used: tuple) -> int:
+                """Every class in every room, or in none."""
+                if n == len(classes):
+                    return 0
+                start, end, size = classes[n]
+                here = [r for r in range(len(rooms)) if rooms[r] >= size and not any(u == r and start < e and s < end for u, s, e in used)]
+                return max([most(n + 1, used), *(1 + most(n + 1, (*used, (r, start, end))) for r in here)])
+            left, certain = f._without(classes, rooms, monotonic() + 5)
+            self.assertEqual((len(classes) - len(left), certain), (most(0, ()), True))
+
+    def test_one_long_small_class_does_not_cost_two_large_ones_their_room(self) -> None:
+        small, large = self.rooms[0], self.rooms[-1]
+        rest = [r["space_id"] for r in self.store.spaces.values() if r["tenant_id"] == self.tenant and r is not large]
+        self.add(self.day, small, students=5, hours=2)
+        for hour in (0, 1):
+            self.add(self.day + timedelta(hours=hour), large, students=large["capacity"])
+        found = self.ask(closed=tuple(rest))["then"]
+        self.assertEqual((found["without"], found["missing"][0]["seats"]), (1, [5]))
+        self.assertEqual(self.ask(closed=tuple(rest), new=((1, 5),))["then"]["without"], 0)
+

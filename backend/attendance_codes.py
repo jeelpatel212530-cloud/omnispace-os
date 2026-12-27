@@ -17,7 +17,7 @@ from typing import Any, Dict, List, Optional
 
 from backend.attendance import ADMINS, BEFORE_CLASS, TEACHER_DAYS, Attendance, _Groups, _unpack_numbers, unpack
 from backend.connectors import encode_qr_matrix
-from backend.core import PermissionDeniedError, class_title, iso_now, parse_iso, utc_now
+from backend.core import ConflictError, PermissionDeniedError, class_title, iso_now, parse_iso, utc_now
 from backend.extra_rights import CLASS_REPRESENTATIVE
 
 NEW_CODE, STILL_GOOD = 20, 1  # seconds, and how many codes back
@@ -101,7 +101,7 @@ class Codes:
         if wants not in WISHES or wants == mark:
             raise ValueError("Say what is right: there, late or excused.")
         before = [r for r in self.store.attendance_requests.values() if r["record_id"] == record_id and r["roll"] == roll]
-        if any(r["state"] == "WAITING" for r in before):
+        if any(r["state"] == "WAITING" and r["wants"] != mark for r in before):
             raise ValueError("You have asked already. Your teacher will answer.")
         if len(before) >= 2:
             raise ValueError("Your teacher has answered twice. Please talk to them.")
@@ -111,6 +111,11 @@ class Codes:
             "start_time": record["start_time"], "roll": roll, "was": mark, "wants": wants, "state": "WAITING", "at": iso_now()}
         self.store.emit_event(tenant_id, "ATTENDANCE_CORRECTION_ASKED", {"course": record["course"], "group": group["name"] if group else ""})
         return {"state": "WAITING"}
+
+    def _mark(self, request: Dict[str, Any]) -> Optional[str]:
+        """The mark as it is at present. The teacher may have corrected the class since the student asked."""
+        record = self.store.attendance_records.get(request["record_id"])
+        return unpack(record["marks"]).get(request["roll"]) if record else None
 
     def _may_decide(self, tenant_id: str, role: str, email: Optional[str], request: Dict[str, Any]) -> bool:
         if role in ADMINS:
@@ -122,7 +127,7 @@ class Codes:
     def requests(self, tenant_id: str, role: str, email: Optional[str], count_only: bool = False) -> List[Dict[str, Any]]:
         """What this person can decide about, the oldest first."""
         self.attendance._need(tenant_id, "students")
-        found = [r for r in self.store.attendance_requests.values() if r["tenant_id"] == tenant_id and r["state"] == "WAITING" and self._may_decide(tenant_id, role, email, r)]
+        found = [r for r in self.store.attendance_requests.values() if r["tenant_id"] == tenant_id and r["state"] == "WAITING" and self._mark(r) != r["wants"] and self._may_decide(tenant_id, role, email, r)]
         if count_only:
             return found
         names: Dict[str, Dict[str, str]] = {}
@@ -132,18 +137,22 @@ class Codes:
             if r["group_id"] not in names:
                 names[r["group_id"]] = {s["roll"]: s["name"] for s in self.attendance.students(group)}
             came = _unpack_numbers(self.store.attendance_records.get(r["record_id"], {}).get("came", "")).get(r["roll"])
-            shown.append({**{k: r[k] for k in ("request_id", "course", "start_time", "roll", "was", "wants", "at")}, "group": group["name"], "name": names[r["group_id"]].get(r["roll"], ""),
+            shown.append({**{k: r[k] for k in ("request_id", "course", "start_time", "roll", "wants", "at")}, "was": self._mark(r) or r["was"], "group": group["name"], "name": names[r["group_id"]].get(r["roll"], ""),
                           "came_at": (parse_iso(r["start_time"]) + timedelta(minutes=came[0])).isoformat() if came else None})
         return shown
 
-    def decide(self, tenant_id: str, role: str, email: Optional[str], request_id: str, accept: bool) -> Dict[str, Any]:
+    def decide(self, tenant_id: str, role: str, email: Optional[str], request_id: str, accept: bool, seen: str = "") -> Dict[str, Any]:
+        """`seen`: the mark that was on the screen of whoever decides."""
         self.attendance._need(tenant_id, "students")
         request = self.store.get_by_tenant(self.store.attendance_requests, tenant_id, request_id)
         if not self._may_decide(tenant_id, role, email, request):
             raise PermissionDeniedError("Only the teacher of this class and the admin can decide this.")
         if request["state"] != "WAITING":
             raise ValueError("This was decided already.")
-        if accept:
+        now = self._mark(request)
+        if accept and now and now not in (seen or request["was"], request["wants"]):
+            raise ConflictError("The attendance of this student was corrected since then. Look at the mark as it is now, and decide again.")
+        if accept and now != request["wants"]:
             self.attendance.correct_one(tenant_id, role, email, request["event_id"], request["group_id"], request["roll"], request["wants"])
         request.update(state="ACCEPTED" if accept else "DECLINED", decided_by=email or role, decided_at=iso_now())
         return {"state": request["state"]}
@@ -151,7 +160,7 @@ class Codes:
     def of_student(self, tenant_id: str, group_id: str, roll: str) -> Dict[str, str]:
         """For a student's own list: the class, and what became of their last question about it."""
         asked = sorted((r for r in self.store.attendance_requests.values() if r["tenant_id"] == tenant_id and r["group_id"] == group_id and r["roll"] == roll), key=lambda r: r["at"])
-        return {r["record_id"]: r["state"] for r in asked}
+        return {r["record_id"]: "ACCEPTED" if r["state"] == "WAITING" and self._mark(r) == r["wants"] else r["state"] for r in asked}
 
     def too_old(self, tenant_id: str) -> List[str]:
         """Questions nobody needs any more: decided a month ago, or never answered while the class could be corrected."""

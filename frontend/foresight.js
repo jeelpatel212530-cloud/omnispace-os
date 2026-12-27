@@ -48,12 +48,12 @@
       week: f.week, more_students: Number(f.more_students), closed: f.closed ? [f.closed] : [], new_rooms: Number(f.count) ? [{ count: Number(f.count), seats: Number(f.seats) }] : [],
     });
     const more = r.then.without - r.now.without;
-    const missing = r.then.missing.map((m) => `<li>${plural(m.count, "room")} more at the same time (${esc(m.kind)}), for ${m.seats.join(", ")}${m.count > m.seats.length ? " and more" : ""} students</li>`).join("");
+    const missing = r.then.missing.map((m) => `<li>${plural(m.count, "room")} more (${esc(m.kind)}), for ${m.seats.join(", ")}${m.count > m.seats.length ? " and more" : ""} students</li>`).join("");
     const row = (name, get) => `<tr><td>${name}</td><td>${get(r.now)}</td><td>${get(r.then)}</td></tr>`;
     showBox("whatIfOutput", { html: `<p><strong>${r.then.without ? `${plural(r.then.without, "class", "classes")} of ${r.classes} would find no room${more > 0 && r.now.without ? `, ${more} more than today` : ""}.` : `All ${r.classes} classes would find a room with enough seats.`}</strong></p>
       <div class="table-wrap"><table class="table"><thead><tr><th>Week from ${esc(dayName(r.week, true))}</th><th>As it is</th><th>What if</th></tr></thead><tbody>
       ${row("Classes without a room", (x) => x.without)}${row("Rooms", (x) => x.rooms)}${row("Seats", (x) => x.seats)}${row("Most classes at once", (x) => `${x.fullest.in_use}${x.fullest.at ? ` (${esc(when(x.fullest.at))})` : ""}`)}</tbody></table></div>
-      ${missing ? `<h4>What is missing at the worst moment</h4><ul class="notes">${missing}</ul>` : ""}
+      ${missing ? `<h4>Rooms that are missing</h4><ul class="notes">${missing}</ul>` : ""}
       ${r.then.shown.length ? `<details><summary>The classes without a room</summary><ul class="rows">${r.then.shown.map((c) => `<li><span>${esc(c.title)}, ${esc(when(c.start_time))}</span><span>${plural(c.students, "student")}</span></li>`).join("")}</ul></details>` : ""}
       <ul class="notes muted">${r.notes.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>` });
   });

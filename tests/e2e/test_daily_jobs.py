@@ -906,6 +906,27 @@ def tasks_of_several_steps(browser: Browser) -> None:
     page.locator("dialog [data-yes]").click()
     expect(card).to_contain_text("The building is on the campus")
     page.wait_for_function("() => state.data.buildings.some((b) => b.name === 'Banyan Block')")
+    # The answer gets lost on the way: sending the same again makes no second task.
+    count = "async () => (await api(`/api/v1/tasks/${here()}`)).tasks.length"
+    before = page.evaluate(count)
+    lost = []
+
+    def lose(route) -> None:
+        if route.request.method == "POST" and not lost:
+            lost.append(route.fetch().status)
+            route.abort()
+        else:
+            route.continue_()
+    page.context.route("**/api/v1/tasks/*", lose)
+    page.fill('#taskForm [name="text"]', "Generate an institutional performance report")
+    page.get_by_role("button", name="Start", exact=True).click()
+    page.wait_for_timeout(800)
+    assert lost == [200] and page.input_value('#taskForm [name="text"]'), lost
+    page.get_by_role("button", name="Start", exact=True).click()
+    expect(page.locator("#taskList section").first).to_contain_text("Done", timeout=20000)
+    page.context.unroute("**/api/v1/tasks/*")
+    assert page.evaluate(count) == before + 1
+    owner.errors.clear()
     # Something is missing, so it asks.
     page.fill('#taskForm [name="text"]', "Allocate classrooms for 60 students")
     page.get_by_role("button", name="Start", exact=True).click()
@@ -951,7 +972,7 @@ def looking_ahead_and_what_if(browser: Browser) -> None:
     page.fill('#whatIfForm [name="more_students"]', "250")
     page.get_by_role("button", name="Count", exact=True).click()
     expect(page.locator("#whatIfOutput")).to_contain_text("would find no room")
-    expect(page.locator("#whatIfOutput")).to_contain_text("What is missing at the worst moment")
+    expect(page.locator("#whatIfOutput")).to_contain_text("Rooms that are missing")
     page.fill('#whatIfForm [name="count"]', "60")
     page.fill('#whatIfForm [name="seats"]', "5000")
     page.get_by_role("button", name="Count", exact=True).click()
