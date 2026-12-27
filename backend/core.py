@@ -225,7 +225,7 @@ def corridor_rows(rooms: List[Dict[str, Any]]) -> Tuple[List[Dict[str, Any]], Li
 def sensors_that_work(live: Dict[str, Any]) -> List[str]:
     """The kinds of sensors that have seen people in this room and have not missed a class since."""
     works = live.get("sensor_works")
-    return [str(live.get("state_source"))] if works is True else list(works or [])  # it was only yes or no before
+    return list(SENSORS) if works is True else list(works or [])  # it was only yes or no before
 
 
 def class_title(ev: Dict[str, Any]) -> str:

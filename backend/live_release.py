@@ -241,4 +241,5 @@ def _series(ev: Dict[str, Any]) -> Any:
     """What belongs together: the weekly classes of a course and group, or what one person books under the same name."""
     course = str(ev.get("course_or_dept_code") or class_title(ev)).lower()
     by = booked_by(ev)
-    return ("person", by[0], course) if by else ("course", course, str(ev.get("cohort_id") or "").lower())
+    groups = frozenset(g.strip().lower() for g in str(ev.get("cohort_id") or "").split(","))  # "4B, 4A" is "4A, 4B"
+    return ("person", by[0], course) if by else ("course", course, groups)

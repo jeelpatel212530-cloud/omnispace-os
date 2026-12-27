@@ -168,6 +168,13 @@ class TestWhoseHabit(RoomCase):
         self.qr(self.teacher, "A101", "CHECK_IN")
         self.assertEqual([bool(self.store.schedules[e].get("checked_in_at")) for e in both], [True] * 4)
 
+    def test_the_same_groups_in_another_order_are_the_same_class(self) -> None:
+        self.add_class("A101", -20, 10, cohort_id="CSE 4A, CSE 4B", sync_source="CSV_ETL")
+        second = self.add_class("A101", 15, 75, cohort_id="cse 4b, CSE 4A", sync_source="CSV_ETL")
+        other = self.add_class("A101", 85, 120, cohort_id="CSE 4A", sync_source="CSV_ETL")
+        self.qr(self.teacher, "A101", "CLASS_IS_HERE")
+        self.assertEqual([bool(self.store.schedules[e].get("checked_in_at")) for e in (second, other)], [True, False])
+
     def test_exams_by_any_name(self) -> None:
         for name in ("Quizzes", "Vivas", "Unit tests", "Midterms", "Mid-sems", "Class test 2", "Finals", "Board meetings", "Mid-1", "MID II Physics", "Assessment 2", "End semester theory", "Re-examination"):
             self.assertTrue(never_freed({"title": name}), name)

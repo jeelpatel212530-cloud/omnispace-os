@@ -41,6 +41,8 @@ class ReleaseCase(CampusCase):
                     for name in names:
                         if part.get(name):
                             part[name] = (parse_iso(part[name]) - by).isoformat()
+                if live.get("seen_by"):
+                    live["seen_by"] = {kind: (parse_iso(at) - by).isoformat() for kind, at in live["seen_by"].items()}
 
     def sensor(self, room: str, devices: int = 0, new: bool = False) -> None:
         if not new and not devices:  # it has seen people in this room before
