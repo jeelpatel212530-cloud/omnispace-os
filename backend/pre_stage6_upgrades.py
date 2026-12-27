@@ -1089,15 +1089,20 @@ class KioskActionEngine:
         coming = [m for m in moments if m > utc_now()]
         return min(coming).isoformat() if coming else None
 
-    def _is_outdated_tap(self, space_id: str, client_timestamp: Optional[str]) -> bool:
-        """True for an offline tap that synced late, once newer information about the room exists."""
+    def _is_outdated_tap(self, tenant_id: str, space_id: str, action: str, client_timestamp: Optional[str], sent_at: Optional[str]) -> bool:
+        """True for a tap that arrived late, once something newer is known about the room, or for a class that began after it."""
         if not client_timestamp:
             return False
         try:
-            tapped = parse_iso(client_timestamp)
+            now, tapped = utc_now(), parse_iso(client_timestamp)
+            if sent_at:  # both are from the same clock, so it does not matter whether that clock is right
+                tapped = now - max(timedelta(0), parse_iso(sent_at) - tapped)
         except ValueError:
             return False
-        delay = utc_now() - tapped
+        delay = now - tapped
+        early = timedelta(minutes=15) if action == "QR_CHECK_IN" else timedelta(0)  # they may come while the class before is still on
+        if any(parse_iso(ev["start_time"]) > tapped + early for ev in self.store.classes_by_room(tenant_id, now, now).get(space_id, [])):
+            return True
         if delay <= timedelta(minutes=2):
             return False
         last_seen = self.store.space_live_state.get(space_id, {}).get("last_telemetry_at")
@@ -1111,6 +1116,7 @@ class KioskActionEngine:
         idempotency_key: str,
         payload: Optional[Dict[str, Any]] = None,
         client_timestamp: Optional[str] = None,
+        sent_at: Optional[str] = None,
     ) -> Dict[str, Any]:
         self.store._assert_tenant(tenant_id)
         self.store.get_by_tenant(self.store.spaces, tenant_id, space_id)
@@ -1130,7 +1136,7 @@ class KioskActionEngine:
         data = dict(payload or {})
         vprofile = self.vertical_engine.get_vertical_profile(tenant_id)
 
-        if act in ("QR_CHECK_IN", "CLASS_IS_HERE", "EARLY_RELEASE", "TURNOVER_COMPLETE") and self._is_outdated_tap(space_id, client_timestamp):
+        if act in ("QR_CHECK_IN", "CLASS_IS_HERE", "EARLY_RELEASE", "TURNOVER_COMPLETE") and self._is_outdated_tap(tenant_id, space_id, act, client_timestamp, sent_at):
             res = {"space_id": space_id, "action": act, "skipped": True, "reason": "Recorded too late to change the room."}
         elif act == "QR_CHECK_IN":
             res = self.telemetry_engine.qr_action(tenant_id, "INSTRUCTOR", space_id, "CHECK_IN", at_door=True)

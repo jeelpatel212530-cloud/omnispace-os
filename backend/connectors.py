@@ -917,6 +917,11 @@ class WiFiSNMPCollector:
         room_counts: Dict[str, Dict[str, Any]] = {}
         now = utc_now()
         booked_now = self.store.classes_by_room(tenant_id, now, now)
+        measured_at = self._measured_at(org, payload.get("timestamp"), now)
+        no_count: List[str] = []
+        points_of: Dict[str, set[str]] = {}
+        for ap, room_id in tenant_map.items():
+            points_of.setdefault(room_id, set()).add(ap)
 
         for item in readings:
             if not isinstance(item, dict):
@@ -940,8 +945,11 @@ class WiFiSNMPCollector:
                 if item.get("client_count") is not None
                 else item.get("bsnAPIfLoadNumOfClients")
                 if item.get("bsnAPIfLoadNumOfClients") is not None
-                else item.get("num_sta", 0)
+                else item.get("num_sta")
             )
+            if raw_count is None:  # it does not know, which is not the same as nobody
+                no_count.append(ap_id or self.store.spaces[space_id]["code"])
+                continue
             count = max(0, int(raw_count))
 
             entry = room_counts.setdefault(space_id, {"count": 0, "ap_ids": []})
@@ -950,10 +958,16 @@ class WiFiSNMPCollector:
                 entry["ap_ids"].append(ap_id)
 
         # A large hall can have several access points, so add them up before updating the room.
+        too_late: List[str] = []
         for space_id, entry in room_counts.items():
             count = entry["count"]
             sp = self.store.spaces[space_id]
-            self.store.record_signal(space_id, "WIFI_SNMP", count > 0, now + timedelta(minutes=30), count)
+            if not count and points_of.get(space_id, set()) - set(entry["ap_ids"]):
+                no_count.append(sp["code"])  # another access point in this room has not said anything
+                continue
+            if not self.store.record_reading(space_id, "WIFI_SNMP", count, measured_at + timedelta(minutes=30), booked_now.get(space_id, []), measured_at):
+                too_late.append(sp["code"])
+                continue
             self.store.log_occupancy(tenant_id, space_id, count, space_id in booked_now, "WIFI_SNMP_COLLECTOR")
             updated_rooms.append({
                 "ap_id": ", ".join(entry["ap_ids"]) or sp["code"],
@@ -973,7 +987,23 @@ class WiFiSNMPCollector:
             "rooms_updated": len(updated_rooms),
             "updated": updated_rooms,
             "unmapped_aps": unmapped_aps,
+            "without_count": sorted(set(no_count)),
+            "older_than_known": sorted(too_late),
         }
+
+    @staticmethod
+    def _measured_at(org: Dict[str, Any], text: Any, now: datetime) -> datetime:
+        """When the collector counted. A clock without a time zone is the one of the campus."""
+        if not text:
+            return now
+        try:
+            at = datetime.fromisoformat(str(text).strip().replace("Z", "+00:00"))
+        except ValueError:
+            raise ValueError(f"'{str(text)[:40]}' is not a time. Write it like 2027-01-05T09:03:00+05:30.") from None
+        at = at.replace(tzinfo=campus_timezone(org)) if at.tzinfo is None else at
+        if at > now + timedelta(minutes=5):
+            raise ValueError("The time of these counts is in the future. Check the clock of the collector.")
+        return min(at.astimezone(timezone.utc), now)
 
     def record_pilot_spot_check(
         self,

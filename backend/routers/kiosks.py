@@ -140,6 +140,7 @@ class KioskActionReq(Body):
 
 class KioskOfflineSyncReq(Body):
     actions: List[Dict[str, Any]]
+    sent_at: Optional[str] = None  # by the clock of the tablet, which can be wrong
 
 
 # ------------------------------------------------------------------
@@ -587,6 +588,7 @@ def sync_room_kiosk_queue(
                 ak or f"sync-{len(results)}",
                 act.get("payload"),
                 act.get("client_timestamp"),
+                req.sent_at,
             )
             if r.get("deduplicated"):
                 deduplicated += 1

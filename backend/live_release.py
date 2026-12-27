@@ -22,16 +22,19 @@ from backend.core import (
     class_title,
     iso_now,
     parse_iso,
+    sensors_that_work,
     utc_now,
 )
 
 ASK_AFTER = timedelta(minutes=10)
 TIME_TO_ANSWER = timedelta(minutes=5)
+STILL_NEWS = timedelta(minutes=15)  # an older reading says nothing about now
 BETWEEN_HOURS = timedelta(minutes=15)  # the short break between two hours of the same class
 HABIT = 2  # so many times in a row somebody checked in
 LOOK_BACK = timedelta(days=30)  # as long as past classes stay at hand (backend/archive.py)
 IMPORTANT = 80
-EXAM = re.compile(r"\b(?:exam\w*|mid[\s-]?(?:term|sem)\w*|end[\s-]?sem\w*|viva|finals|test|quiz|board\s+meeting)\b", re.I)
+EXAM = re.compile(
+    r"\b(?:exam\w*|mid[\s-]?(?:terms?|sem\w*|\d+)|mid[\s-](?:i{1,3}|iv)|end[\s-]?sem\w*|vivas?|viva[\s-]voce|finals|tests?|quiz(?:zes)?|assessments?|board\s+meetings?)\b", re.I)
 
 
 def never_freed(ev: Dict[str, Any]) -> bool:
@@ -61,10 +64,10 @@ class LiveRelease:
             building = self.store.buildings.get(self.store.spaces[space_id]["building_id"], {})
             if not state["now"] or building.get("operational_mode") != "ACTIVE_RELEASE":
                 continue
-            begun = parse_iso(state["now"]["start_time"])
+            ev = self.store.schedules[state["now"]["event_id"]]
+            begun = self.store.in_room_since(ev)
             if state["is_occupied"] or state["live_state"] == "MAINTENANCE_ACTIVE" or now < begun + ASK_AFTER:
                 continue
-            ev = self.store.schedules[state["now"]["event_id"]]
             if not self.store.somebody_came(ev):  # a class that was there keeps its room, whatever a sensor says later
                 waiting.append((space_id, ev, begun, state["unused"]))
         if not waiting:
@@ -93,7 +96,7 @@ class LiveRelease:
                 frees = max(begun + UNUSED_AFTER, parse_iso(asked["at"]) + TIME_TO_ANSWER)
             else:
                 frees = begun + UNUSED_AFTER
-            asked.update(frees_at=frees.isoformat() if reason else None, look_first=reason != "SENSOR")
+            asked.update(frees_at=frees.isoformat() if reason else None, look_first=reason != "SENSOR", sensor=live.get("state_source") if sensor else None)
             if now < begun + UNUSED_AFTER:
                 continue
             # `unused` also asks whether anything in this building is measured. A habit of checking in answers that.
@@ -116,9 +119,11 @@ class LiveRelease:
 
     @staticmethod
     def _sensor_saw_nobody(live: Dict[str, Any], begun: datetime) -> bool:
-        """A sensor counts once it has seen people in this room: one that is broken always says "nobody"."""
-        read_at = live.get("last_telemetry_at")
-        return bool(live.get("sensor_works") and live.get("state_source") in SENSORS and not live.get("is_occupied") and read_at and parse_iso(read_at) >= begun + READING_COUNTS_AFTER)
+        """A sensor counts once it has seen people in this room itself: one that is broken always says "nobody". One that is silent now says nothing."""
+        source, read_at = live.get("state_source"), live.get("last_telemetry_at")
+        if source not in SENSORS or source not in sensors_that_work(live) or live.get("is_occupied") or not read_at:
+            return False
+        return parse_iso(read_at) >= max(begun + READING_COUNTS_AFTER, utc_now() - STILL_NEWS)
 
     def _history(self, tenant_id: str, classes: Iterable[Dict[str, Any]]) -> Dict[Any, List[Dict[str, Any]]]:
         """The earlier classes of the same series, newest first, without those that did not take place."""
@@ -172,25 +177,24 @@ class LiveRelease:
         """
         now = utc_now()
         here = self.store.classes_by_room(ev["tenant_id"], now, now + timedelta(hours=12)).get(ev["space_id"], [])
-        begins, ends = parse_iso(ev["start_time"]), parse_iso(ev["end_time"])
-        stay = [other for other in here if parse_iso(other["start_time"]) < ends and parse_iso(other["end_time"]) > begins]
-        same = [other for other in here if _series(other) == _series(ev)]
-        for other in same:
-            if other not in stay and ends <= parse_iso(other["start_time"]) <= ends + BETWEEN_HOURS:
-                stay.append(other)
-                ends = parse_iso(other["end_time"])
-        for other in reversed(same):
-            if other not in stay and begins - BETWEEN_HOURS <= parse_iso(other["end_time"]) <= begins:
-                stay.append(other)
-                begins = parse_iso(other["start_time"])
-        return stay
+
+        def together(one: Dict[str, Any], other: Dict[str, Any]) -> bool:
+            first, second = sorted((one, other), key=lambda e: parse_iso(e["start_time"]))
+            pause = parse_iso(second["start_time"]) - parse_iso(first["end_time"])
+            return pause < timedelta(0) or pause <= BETWEEN_HOURS and _series(one) == _series(other)
+
+        stay, left = [ev], [other for other in here if other is not ev]
+        for one in stay:  # it grows while it is read: the next hour of one group is also the next hour of the others
+            stay += [other for other in left if together(one, other)]
+            left = [other for other in left if other not in stay]
+        return [one for one in stay if one is not ev or ev in here]
 
     def checked_in(self, ev: Dict[str, Any]) -> datetime:
         """The class is there; returns until when. If the sensor in its room saw nobody, it does not count until it sees people again."""
         live = self.store.space_live_state[ev["space_id"]]
         asked = live.get("asked") or {}
-        if self._sensor_saw_nobody(live, parse_iso(ev["start_time"])) or (asked.get("event_id") == ev["event_id"] and asked.get("look_first") is False):
-            live["sensor_works"] = False
+        if self._sensor_saw_nobody(live, self.store.in_room_since(ev)) or (asked.get("event_id") == ev["event_id"] and asked.get("look_first") is False):
+            live["sensor_works"] = [w for w in sensors_that_work(live) if w not in (live.get("state_source"), asked.get("sensor"))]
         stay = self.one_stay(ev)
         for one in (ev, *stay):
             one.setdefault("checked_in_at", iso_now())
@@ -209,19 +213,20 @@ class LiveRelease:
         space_id, now = ev["space_id"], utc_now()
         room, live = self.store.spaces[space_id], self.store.space_live_state[space_id]
         ends = parse_iso(ev["end_time"])
-        other = next(iter(self.store.classes_by_room(tenant_id, now, ends).get(space_id, [])), None)
-        somebody = (
-            self.store.people_present(live, now) and live.get("state_source") == "QR_PLAQUE" and not at_door  # at the door they have met
-            and (live.get("used_by") or "") != (who or ""))
-        if other or somebody:
-            taken = self.store.classes_by_room(tenant_id, now, ends)
-            closed = self.store.closed_rooms(tenant_id)
+        taken = self.store.classes_by_room(tenant_id, now, ends)
+        closed = self.store.closed_rooms(tenant_id)
+        other = next(iter(taken.get(space_id, [])), None)
+        holder = live.get("used_by")
+        somebody = self.store.people_present(live, now) and live.get("state_source") == "QR_PLAQUE" and (
+            holder != who if holder else not at_door)  # people nobody knows do not hold a room, and at the door they have met
+        if other or somebody or space_id in closed:
             free = sorted((
                 s for s in self.store.spaces.values() if s["tenant_id"] == tenant_id and s["space_id"] not in taken and s["space_id"] not in closed and s["type"] == room["type"]
                 and s["capacity"] >= int(ev.get("attendee_count") or 1) and not self.store.people_present(self.store.space_live_state.get(s["space_id"], {}), now)
             ), key=lambda s: (s["building_id"] != room["building_id"], s["capacity"]))[:3]
             raise ConflictError(
-                f"{room['code']} was freed, and " + (f"{class_title(other)} has it now." if other else "somebody else is using it now.")
+                f"{room['code']} was freed, and " + (
+                    "is closed for repair now." if space_id in closed else f"{class_title(other)} has it now." if other else "somebody else is using it now.")
                 + (f" Free now: {', '.join(s['code'] for s in free)}." if free else ""))
         ev.update(status="ACTIVE", given_back_at=iso_now())
 
@@ -233,6 +238,7 @@ def booked_by(ev: Dict[str, Any]) -> List[str]:
 
 
 def _series(ev: Dict[str, Any]) -> Any:
-    """What belongs together: the weekly classes of a course and group, or all that one person books."""
+    """What belongs together: the weekly classes of a course and group, or what one person books under the same name."""
+    course = str(ev.get("course_or_dept_code") or class_title(ev)).lower()
     by = booked_by(ev)
-    return ("person", by[0]) if by else ("course", str(ev.get("course_or_dept_code") or "").lower(), str(ev.get("cohort_id") or "").lower())
+    return ("person", by[0], course) if by else ("course", course, str(ev.get("cohort_id") or "").lower())

@@ -19,7 +19,7 @@ import secrets
 import uuid
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone, tzinfo
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 from zoneinfo import ZoneInfo
 
 from backend.layout import PARTS, class_ids, current_work, empty_data
@@ -220,6 +220,12 @@ def corridor_rows(rooms: List[Dict[str, Any]]) -> Tuple[List[Dict[str, Any]], Li
         if any(id(r) in rects for r in row):
             row.sort(key=lambda r: (float(rects.get(id(r), {}).get("x", 0)), r["code"]))
     return upper, lower
+
+
+def sensors_that_work(live: Dict[str, Any]) -> List[str]:
+    """The kinds of sensors that have seen people in this room and have not missed a class since."""
+    works = live.get("sensor_works")
+    return [str(live.get("state_source"))] if works is True else list(works or [])  # it was only yes or no before
 
 
 def class_title(ev: Dict[str, Any]) -> str:
@@ -500,15 +506,40 @@ class OmniSpaceStore:
             is_occupied=occupied, anon_device_count=devices, state_source=source, override_active=False,
             occupied_until=until.isoformat(), last_telemetry_at=iso_now(), signal_seen=True,
         )
-        if occupied and source in SENSORS:
-            live["sensor_works"] = True  # until it misses a class: backend/live_release.py
-            live["people_seen_at"] = live["last_telemetry_at"]
         return live
+
+    def record_reading(self, space_id: str, source: str, people: int, until: datetime, on_now: Sequence[Dict[str, Any]], measured_at: Optional[datetime] = None) -> bool:
+        """
+        What a sensor has counted. `on_now`: the classes that are on in this room. False if something newer is known already.
+        A sensor is believed when it says "nobody" once it has seen people here, until it misses a class (backend/live_release.py).
+        """
+        live, at = self.space_live_state[space_id], measured_at or utc_now()
+        works, seen_by = sensors_that_work(live), dict(live.get("seen_by") or {})
+        for ev in on_now if not people else ():
+            counts_from = self.in_room_since(ev) + READING_COUNTS_AFTER
+            if ev.get("checked_in_at") and at >= counts_from and not (seen_by.get(source) and parse_iso(seen_by[source]) >= counts_from):
+                works = [w for w in works if w != source]
+        if people:
+            works = [*(w for w in works if w != source), source]
+            seen_by[source] = max(seen_by.get(source) or "", at.isoformat())
+            live["people_seen_at"] = max(live.get("people_seen_at") or "", at.isoformat())
+        live.update(sensor_works=works, seen_by=seen_by)
+        if live.get("last_telemetry_at") and at < parse_iso(live["last_telemetry_at"]):
+            return False
+        self.record_signal(space_id, source, people > 0, until, people)
+        live["last_telemetry_at"] = at.isoformat()
+        return True
+
+    @staticmethod
+    def in_room_since(ev: Dict[str, Any]) -> datetime:
+        """When a class can have been in its room at the earliest: its beginning, or when it was moved there after that."""
+        begins = parse_iso(ev["start_time"])
+        return max(begins, parse_iso(ev["moved_at"])) if ev.get("moved_at") else begins
 
     def somebody_came(self, ev: Dict[str, Any]) -> bool:
         """This class took place, even if its room is empty now: a break, or they left early."""
         seen_at = self.space_live_state[ev["space_id"]].get("people_seen_at")
-        return bool(ev.get("checked_in_at") or seen_at and parse_iso(seen_at) >= parse_iso(ev["start_time"]) + READING_COUNTS_AFTER)
+        return bool(ev.get("checked_in_at") or seen_at and parse_iso(seen_at) >= self.in_room_since(ev) + READING_COUNTS_AFTER)
 
     def asked_about(self, live: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         """The class whose teacher was asked "is your class here?" (backend/live_release.py), unless it was moved to another time since."""

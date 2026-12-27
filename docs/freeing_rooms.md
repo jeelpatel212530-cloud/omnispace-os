@@ -15,11 +15,12 @@ chooses under *Find your way*, *Manage this building* what happens then:
 
 That nobody checked in proves little: teachers forget it. So a room is only freed for one of two reasons:
 
-1. **A sensor in this room saw nobody**, at least five minutes after the class began. A sensor somewhere else in the building does not count,
-   and neither does one that has never seen people in this room: a broken sensor always says "nobody". If a class was there although the
-   sensor saw nobody, the sensor does not count until it sees people again.
+1. **A sensor in this room saw nobody**, at least five minutes after the class began and in the last 15 minutes. A sensor somewhere else in the building
+   does not count, and neither does one that has never seen people in this room itself: a broken sensor always says "nobody". If a class was there although the
+   sensor saw nobody, the sensor does not count until it sees people again. What counts is when a sensor measured, not when its reading arrived.
+   An access point that sends no number says nothing. A room with several access points is only empty if all of them say so.
 2. **This class always checks in, and today it did not.** The last two classes of the same course and group both had a check-in.
-   Taking attendance counts as a check-in.
+   Taking attendance counts as a check-in. For a booking by hand: the last two of the same person under the same name.
 
 In every other case the room stays booked, and staff see that it looks empty and why it was not freed.
 A class that has checked in keeps its room, whatever a sensor says later. So does a class that a sensor has seen (people in the room more than five minutes
@@ -31,6 +32,8 @@ So on the first day only rooms with a working sensor are freed. Rooms without on
 **Never freed:** exams, tests, quizzes, vivas, board meetings, and everything with a priority of 80 or more. Also not wet labs, server rooms and all other protected
 rooms: they are not for whoever looks for a free room.
 
+A class that has to leave for an exam gets its time anew in the other room: the 5, 10 and 15 minutes begin when it moves.
+
 ## What happens, minute by minute
 
 | After the beginning | What happens |
@@ -41,7 +44,9 @@ rooms: they are not for whoever looks for a free room.
 
 - Who the teacher is, OmniSpace knows from the attendance groups or from the booking. Without a known teacher nobody is asked; the tablet at the door shows from when on the room is free.
 - "We are here" works in the message, in the room's details, with the door code and on the tablet at the door. Taking attendance does the same.
-- If somebody else has the room by then, nobody is thrown out: the teacher sees who has it and which rooms are free now.
+- If somebody else has the room by then, nobody is thrown out, also not at the door: the teacher sees who has it and which rooms are free now. The same
+  goes for a room that was closed for repair meanwhile.
+- A press on the tablet that arrives late (no connection) counts for the class that was on when somebody pressed, never for the next one.
 - A room that was freed without a sensor says "Please look inside before you use the room".
 
 ## Is it right often enough?

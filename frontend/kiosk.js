@@ -349,7 +349,7 @@
           "Content-Type": "application/json",
           "Idempotency-Key": batchIdempotencyKey,
         },
-        body: JSON.stringify({ actions: q }),
+        body: JSON.stringify({ actions: q, sent_at: new Date().toISOString() }), // so that a wrong clock here does no harm
       });
       if (res.status === 401 || res.status === 403) {
         authBlocked = true;

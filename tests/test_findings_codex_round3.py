@@ -1,0 +1,225 @@
+"""What Codex found on 27 December 2026 (codex_findings_round3.md), and what lies next to it."""
+
+from __future__ import annotations
+
+from datetime import datetime, time, timedelta
+
+from backend import deps
+from backend.core import campus_timezone, parse_iso, utc_now
+from backend.live_release import never_freed
+from tests.campus_case import COLLEGE
+from tests.test_attendance import AttendanceCase
+from tests.test_findings_codex_round2 import RoundTwoCase, a_file
+from tests.test_live_release import TEACHER, ReleaseCase
+
+COLLEAGUE = "colleague@example.com"
+
+
+class RoomCase(ReleaseCase):
+    def wifi(self, *readings: dict, at: float | None = None, status: int = 200) -> dict:
+        self.store.organizations[COLLEGE]["wifi_polling_enabled"] = True
+        key = self.call("POST", f"/api/v1/connectors/{COLLEGE}/keys", self.admin, {"label": "Wi-Fi"}).json()["key"]
+        body = {"readings": list(readings), **({} if at is None else {"timestamp": self.at(at).isoformat()})}
+        res = self.call("POST", "/api/v1/connectors/wifi-snmp/ingest", {"X-Connector-Key": key}, body, tenant_id=COLLEGE)
+        self.assertEqual(res.status_code, status, res.text)
+        return res.json()
+
+    def seen_long_ago(self, room: str = "A101") -> None:
+        """The Wi-Fi in this room has seen people, but not today."""
+        self.wifi({"space_id": room, "client_count": 12})
+        with deps.persistence.change(self.store, COLLEGE):
+            live = self.store.space_live_state[room]
+            for name in ("last_telemetry_at", "occupied_until", "people_seen_at"):
+                live[name] = self.at(-600).isoformat()
+            live["seen_by"] = {who: self.at(-600).isoformat() for who in live.get("seen_by", {})}
+
+
+class TestTheTablet(RoomCase):
+    """1: a press belongs to the class that was on when somebody pressed."""
+
+    def press(self, action: str, minutes: float, sent: float | None = None) -> dict:
+        sent_at = None if sent is None else self.at(sent).isoformat()
+        return deps.kiosk_engine.execute_kiosk_action(
+            COLLEGE, "A101", action, f"tap-{action}-{minutes}", client_timestamp=self.at(minutes).isoformat(), sent_at=sent_at)["result"]["outcome"]
+
+    def test_a_tablet_with_a_wrong_clock(self) -> None:
+        for clock, late, counts in ((-20, 0, True), (30, 0, True), (30, 8, False)):
+            with self.subTest(clock=clock, late=late):
+                maths = self.add_class("A101", -5, 58, "Maths")
+                self.assertEqual(not self.press("EARLY_RELEASE", clock - late, sent=clock).get("skipped"), counts)
+                self.store.schedules.pop(maths)
+
+    def test_a_late_press_does_not_end_the_next_class(self) -> None:
+        for late in (-1.5, -8):
+            with self.subTest(late=late):
+                self.add_class("A101", -60, -1, "History")
+                maths = self.add_class("A101", -1, 58, "Maths")
+                self.assertTrue(self.press("EARLY_RELEASE", late).get("skipped"))
+                self.assertEqual(self.status(maths), "ACTIVE")
+                self.store.schedules.pop(maths)
+
+    def test_neither_does_it_check_in_a_class_that_began_later(self) -> None:
+        self.add_class("A101", -90, -30, "History")
+        maths = self.add_class("A101", -30, 30, "Maths")
+        self.assertTrue(self.press("QR_CHECK_IN", -50).get("skipped"))
+        self.assertTrue(self.press("CLASS_IS_HERE", -31).get("skipped"))
+        self.assertIsNone(self.store.schedules[maths].get("checked_in_at"))
+
+    def test_who_comes_a_little_early_and_a_press_in_time_count(self) -> None:
+        self.add_class("A101", -60, -1, "History")
+        maths = self.add_class("A101", -1, 58, "Maths")
+        self.assertFalse(self.press("QR_CHECK_IN", -1.5).get("skipped"))  # pressed at the door while History was still on
+        self.assertTrue(self.store.schedules[maths].get("checked_in_at"))
+        self.assertFalse(self.press("EARLY_RELEASE", -0.5).get("skipped"))
+        self.assertEqual(self.status(maths), "RELEASED_EARLY")
+
+
+class TestSensors(RoomCase):
+    """2, 3, 4: an empty room has to be seen, by a sensor that sees people, and about this class."""
+
+    def outcome(self, event: str) -> str:
+        self.job()
+        return self.status(event)
+
+    def test_an_empty_reading_that_arrives_late(self) -> None:
+        self.seen_long_ago()
+        event = self.add_class("A101", -18, 40)
+        self.wifi({"space_id": "A101", "client_count": 0}, at=-25)
+        self.assertEqual(self.outcome(event), "ACTIVE")
+        self.wifi({"space_id": "A101", "client_count": 0}, at=-1)
+        self.assertEqual(self.outcome(event), "RELEASED_GHOST")
+
+    def test_an_older_reading_does_not_replace_a_newer_one(self) -> None:
+        self.wifi({"space_id": "A101", "client_count": 20}, at=-1)
+        self.wifi({"space_id": "A101", "client_count": 0}, at=-10)
+        self.assertEqual(self.room("A101")["live_state"], "OCCUPIED")
+
+    def test_the_time_of_a_reading(self) -> None:
+        self.wifi({"space_id": "A101", "client_count": 20}, at=60, status=400)
+        self.store.organizations[COLLEGE]["wifi_polling_enabled"] = True
+        local = utc_now().astimezone(campus_timezone(self.store.organizations[COLLEGE])).replace(tzinfo=None)
+        deps.wifi_snmp_collector.ingest_ap_readings(COLLEGE, {"readings": [{"space_id": "A101", "client_count": 9}], "timestamp": local.isoformat()}, pre_authorized=True)
+        self.assertEqual(self.room("A101")["anon_device_count"], 9)
+
+    def test_no_count_is_not_zero(self) -> None:
+        self.seen_long_ago()
+        event = self.add_class("A101", -18, 40)
+        done = self.wifi({"space_id": "A101", "ap_id": "ap-1"})
+        self.assertEqual((done["rooms_updated"], self.outcome(event)), (0, "ACTIVE"))
+
+    def test_a_hall_is_empty_only_if_all_its_access_points_say_so(self) -> None:
+        for ap in ("ap-1", "ap-2"):
+            self.assertEqual(self.post("/api/v1/connectors/wifi-snmp/mappings", self.manager, ap_id=ap, space_id="A101").status_code, 200)
+        self.seen_long_ago()
+        event = self.add_class("A101", -18, 40)
+        self.wifi({"ap_id": "ap-1", "client_count": 0})
+        self.wifi({"ap_id": "ap-1", "client_count": 0}, {"ap_id": "ap-2"})
+        self.assertEqual(self.outcome(event), "ACTIVE")
+        self.wifi({"ap_id": "ap-1", "client_count": 0}, {"ap_id": "ap-2", "client_count": 0})
+        self.assertEqual(self.outcome(event), "RELEASED_GHOST")
+
+    def test_another_sensor_does_not_vouch_for_this_one(self) -> None:
+        self.seen_long_ago()  # by Wi-Fi
+        event = self.add_class("A101", -18, 40)
+        self.sensor("A101", new=True)
+        self.assertEqual(self.outcome(event), "ACTIVE")
+
+    def test_a_sensor_that_missed_a_class_does_not_free_the_next_one(self) -> None:
+        self.seen_long_ago()
+        self.add_class("A101", -58, 2, "Chemistry")
+        self.qr(self.teacher, "A101", "CHECK_IN")
+        self.wifi({"space_id": "A101", "client_count": 0})  # it says nobody, and the class is there
+        self.later(20)
+        event = self.add_class("A101", -18, 40)
+        self.wifi({"space_id": "A101", "client_count": 0})
+        self.assertEqual(self.outcome(event), "ACTIVE")
+
+    def test_a_break_does_not_make_a_sensor_unreliable(self) -> None:
+        self.add_class("A101", -58, 2, "Chemistry")
+        self.qr(self.teacher, "A101", "CHECK_IN")
+        self.sensor("A101", 30, new=True)
+        self.sensor("A101", new=True)
+        self.later(20)
+        event = self.add_class("A101", -18, 40)
+        self.sensor("A101", new=True)
+        self.assertEqual(self.outcome(event), "RELEASED_GHOST")
+
+    def test_a_sensor_that_is_silent_since_then_says_nothing(self) -> None:
+        self.seen_long_ago()
+        event = self.add_class("A101", -40, 40)
+        self.wifi({"space_id": "A101", "client_count": 0}, at=-34)
+        self.assertEqual(self.outcome(event), "ACTIVE")
+
+
+class TestWhoseHabit(RoomCase):
+    """5, 6, 7: what belongs together, and what is an exam."""
+
+    def test_other_bookings_of_the_same_person_are_no_habit(self) -> None:
+        self.used_to_come("A102", "Doubt session", created_by=TEACHER)
+        event = self.add_class("A101", -20, 40, "Staff meeting", created_by=TEACHER)
+        self.job()
+        self.later(6)
+        self.job()
+        self.assertEqual(self.status(event), "ACTIVE")
+
+    def test_groups_that_share_a_lecture_also_share_the_next_hour(self) -> None:
+        both = [self.add_class("A101", start, end, cohort_id=group) for start, end in ((-20, 5), (12, 65)) for group in ("a", "b")]
+        self.qr(self.teacher, "A101", "CHECK_IN")
+        self.assertEqual([bool(self.store.schedules[e].get("checked_in_at")) for e in both], [True] * 4)
+
+    def test_exams_by_any_name(self) -> None:
+        for name in ("Quizzes", "Vivas", "Unit tests", "Midterms", "Mid-sems", "Class test 2", "Finals", "Board meetings", "Mid-1", "MID II Physics", "Assessment 2", "End semester theory", "Re-examination"):
+            self.assertTrue(never_freed({"title": name}), name)
+        for name in ("Testing of materials", "Software testing", "Midwifery", "Final year project", "Digital quality", "Latest trends", "Vivarium"):
+            self.assertFalse(never_freed({"title": name}), name)
+
+
+class TestTheWayBack(RoomCase):
+    """8, 9: closed for repair, or somebody is in it."""
+
+    def freed(self) -> str:
+        self.used_to_come(created_by=TEACHER)
+        event = self.add_class("A101", -11, 50, created_by=TEACHER)
+        self.job()
+        self.later(6)
+        self.job()
+        self.assertEqual(self.status(event), "RELEASED_GHOST")
+        return event
+
+    def test_a_room_that_is_closed_for_repair_is_not_given_back(self) -> None:
+        event = self.freed()
+        self.post("/api/v1/work-orders", self.manager, space_id="A101", description="Water on the floor", priority="HIGH")
+        self.refused(self.qr(self.teacher, "A101", "CLASS_IS_HERE"), 409, "A101", "closed for repair", "Free now")
+        door = deps.qr_plaque_renderer.build_checkin_url(COLLEGE, "A101", "http://x")[0]
+        self.refused(self.post("/api/v1/connectors/qr-scan", self.teacher, qr_payload=door, action="CLASS_IS_HERE"), 409, "closed for repair")
+        self.assertEqual(self.status(event), "RELEASED_GHOST")
+
+    def test_nobody_is_thrown_out_also_at_the_door(self) -> None:
+        event = self.freed()
+        colleague = self.login("INSTRUCTOR", COLLEGE, COLLEAGUE)
+        self.assertEqual(self.qr(colleague, "A101", "CLAIM_ADHOC").status_code, 200)
+        door = deps.qr_plaque_renderer.build_checkin_url(COLLEGE, "A101", "http://x")[0]
+        self.refused(self.post("/api/v1/connectors/qr-scan", self.teacher, qr_payload=door, action="CLASS_IS_HERE"), 409, "somebody else is using it", "Free now")
+        with self.assertRaisesRegex(Exception, "somebody else is using it"):
+            deps.kiosk_engine.execute_kiosk_action(COLLEGE, "A101", "CLASS_IS_HERE", "tap-1")
+        self.assertEqual((self.status(event), self.store.space_live_state["A101"]["used_by"]), ("RELEASED_GHOST", COLLEAGUE))
+
+    def test_a_class_that_moved_gets_its_time_in_the_new_room(self) -> None:
+        self.sensor("A103")
+        event = self.add_class("A101", -20, 40)
+        exam = self.post("/api/v1/scheduler/book", self.admin, course_code="EXAM", priority_weight=100, min_capacity=20, preferred_space_id="A101",
+                         start_time=self.at(0).isoformat(), end_time=self.at(40).isoformat())
+        self.assertEqual(exam.status_code, 200, exam.text)
+        room = self.store.schedules[event]["space_id"]
+        self.assertNotEqual(room, "A101")
+        self.sensor(room)
+        self.job()
+        self.assertEqual(self.status(event), "ACTIVE")
+        self.later(16)
+        with deps.persistence.change(self.store, COLLEGE):
+            ev = self.store.schedules[event]
+            if ev.get("moved_at"):
+                ev["moved_at"] = (parse_iso(ev["moved_at"]) - timedelta(minutes=16)).isoformat()
+        self.sensor(room)
+        self.job()
+        self.assertEqual(self.status(event), "RELEASED_GHOST")

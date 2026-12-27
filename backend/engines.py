@@ -947,7 +947,7 @@ class PriorityPreemptionScheduler:
     def _move(self, tenant_id: str, ev: Dict[str, Any], old: Dict[str, Any], new: Dict[str, Any], buffer_mins: int) -> Dict[str, Any]:
         walk_mins = self.get_walk_time(tenant_id, old["building_id"], new["building_id"])
         buffer = buffer_mins + (walk_mins or 0)
-        ev.update(space_id=new["space_id"], buffer_mins=buffer, planned_space_id=self.store.planned_room(ev), relocated_from=old["code"])
+        ev.update(space_id=new["space_id"], buffer_mins=buffer, planned_space_id=self.store.planned_room(ev), relocated_from=old["code"], moved_at=iso_now())
         self.store.emit_event(tenant_id, "SCHEDULE_MOVED", {
             "space_id": new["space_id"], "course": class_title(ev), "room": new["code"], "moved_from": old["code"],
         })
@@ -1056,6 +1056,8 @@ class TelemetryAndGhostRoomEngine:
             here = self.live_release.class_of(tenant_id, space_id)
             if here is None:
                 raise ValueError(f"No class is planned in {sp['code']} now.")
+            if here["status"] == "ACTIVE" and space_id in self.store.closed_rooms(tenant_id):
+                raise ConflictError(f"{sp['code']} is closed for repair.")
             self.class_is_here(tenant_id, here, who, at_door)
             evt = self.store.emit_event(tenant_id, "QR_CHECK_IN", {"space_id": space_id, "room": sp["code"]})
             return {"room": sp["code"], "space_id": space_id, "action": action, "live_state": "OCCUPIED", "class": class_title(here), "event_id": evt["id"]}
@@ -1100,9 +1102,9 @@ class TelemetryAndGhostRoomEngine:
         now = utc_now()
         devices = int(payload.get("anon_device_count", 1))
         until = now + timedelta(minutes=int(payload.get("active_session_mins", 60)))
-        self.store.record_signal(space_id, "IOT_WEBHOOK", devices > 0, until, devices)
-        booked = space_id in self.store.classes_by_room(tenant_id, now, now)
-        self.store.log_occupancy(tenant_id, space_id, devices, booked, "IOT_WEBHOOK")
+        on_now = self.store.classes_by_room(tenant_id, now, now).get(space_id, [])
+        self.store.record_reading(space_id, "IOT_WEBHOOK", devices, until, on_now)
+        self.store.log_occupancy(tenant_id, space_id, devices, bool(on_now), "IOT_WEBHOOK")
         self.store.emit_event(tenant_id, "IOT_WEBHOOK", {"space_id": space_id, "room": sp["code"], "anon_device_count": devices})
         return {"status": "accepted", "zero_pii_verified": True, "room": sp["code"], "is_occupied": devices > 0}
 
