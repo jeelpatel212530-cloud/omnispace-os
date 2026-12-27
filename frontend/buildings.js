@@ -99,6 +99,7 @@
       ${may("buildingMode") ? `<label>When a booked room here stays empty <select id="bldgModeSelect" data-id="${esc(chosen)}">${Object.entries(MODES).map(([v, t]) => `<option value="${v}" ${v === b.operational_mode ? "selected" : ""}>${t}</option>`).join("")}</select></label>
         <div class="inline-actions"><button type="button" class="btn small" data-act="modeForAll">Do the same in all buildings</button></div>
         <p class="muted">Automatically means: 15 minutes after the class began, and only if a sensor in the room saw nobody, or if this class always checks in and today did not. The teacher is asked first and can take the room back with one press. Exams, wet labs, server rooms and other protected rooms are never freed.</p>` : ""}
+      ${may("walkingTimes") && state.data.buildings.length > 1 ? `<div class="inline-actions"><button type="button" class="btn small" data-act="walkingTimes" data-id="${esc(chosen)}">Enter walking times to other buildings</button></div>` : ""}
       ${may("closeWing") && wings.length ? `<details ${wings.some((z) => z.status !== "ACTIVE") ? "open" : ""}><summary>Close a floor or wing for repairs</summary><ul class="rows">${wings.map((z) => `<li><span>${esc(z.name)} ${z.status === "ACTIVE" ? "" : '<span class="badge MAINTENANCE_ACTIVE">Closed</span>'}</span>
         <button type="button" class="btn ${z.status === "ACTIVE" ? "danger" : ""}" data-act="${z.status === "ACTIVE" ? "closeWing" : "openWing"}" data-id="${esc(z.zone_id)}">${z.status === "ACTIVE" ? "Close it" : "Open it again"}</button></li>`).join("")}</ul></details>` : ""}
       ${may("editCampus") && rooms.length ? `<h3>${plural(rooms.length, "room")} in ${esc(b.name)}</h3><div class="table-wrap"><table class="table"><thead><tr><th>Code</th><th>Name</th><th>Seats</th><th>Floor</th><th><span class="sr-only">Change</span></th></tr></thead>
@@ -151,6 +152,16 @@
     const res = await send("PATCH", `/api/v1/campus/${here()}/buildings/${encodeURIComponent(id)}`, buildingBody(f));
     return changed(`${res.name} is saved.`);
   });
+  actions.walkingTimes = async ({ id }) => {
+    const { inter_building_transit: known } = await api(withRole(`/api/v1/buildings/${encodeURIComponent(id)}/wayfinding`));
+    const minutes = Object.fromEntries(known.map((t) => [t.to_building_id, t.walk_time_mins]));
+    askForm(`On foot from ${buildingById(id).name}`, `<p class="muted full">In minutes, the same in both directions. Leave it empty if you do not know. A class that has to move gets this time added.</p>
+      ${state.data.buildings.filter((b) => b.building_id !== id).map((b) => `<label>To ${esc(b.name)} <input name="${esc(b.building_id)}" type="number" min="1" max="120" value="${esc(minutes[b.building_id] ?? "")}" /></label>`).join("")}`,
+    "Save", async (f) => {
+      await send("PUT", `/api/v1/buildings/${encodeURIComponent(id)}/walking-times`, { minutes: Object.fromEntries(Object.entries(f).map(([k, v]) => [k, v === "" ? null : Number(v)])) });
+      return changed("The walking times are saved.");
+    });
+  };
   actions.deleteBuilding = async ({ id }) => {
     const { name } = buildingById(id);
     if (!await ask(`Delete ${name}?`, "This cannot be undone. A building that still has rooms cannot be deleted.", "Delete the building")) return undefined;

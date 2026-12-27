@@ -76,7 +76,7 @@ Found by testing on 25 December 2026. Tick an item only when a test proves it.
 
 ## After launch
 
-- [ ] Delete a shift; add equipment and enter walking times on a screen (the server has no way to do this yet)
+- [x] Delete a shift; add equipment, note a service, and enter walking times on a screen (27 December)
 - [ ] Sensors and switches: the app sends orders on its live feed, a small gateway in the building has to carry them out (BACnet, Modbus)
 - [ ] One booking at a time in the assistant; "every Monday" goes through the timetable import
 - [ ] Custom roles do not yet change what a person can open: finish them or remove them

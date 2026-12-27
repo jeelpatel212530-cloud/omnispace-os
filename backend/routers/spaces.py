@@ -577,7 +577,7 @@ def get_state(tenant_id: str = Query("horizon-univ"), request: Request = None) -
             "schedules": _classes_for(tenant_id, viewer_role, utc_now() - timedelta(days=1), utc_now() + timedelta(days=14)),
             "assets": store.list_by_tenant(store.assets, tenant_id),
             "work_orders": store.list_by_tenant(store.work_orders, tenant_id),
-            "predictive_alerts": [a for a in store.predictive_alerts if a["tenant_id"] == tenant_id],
+            "predictive_alerts": asset_wo_engine.alerts(tenant_id),
             "override_events": [o for o in store.override_events if o["tenant_id"] == tenant_id][:12],
             "overflow_pool": [p for p in store.overflow_pool if p["tenant_id"] == tenant_id],
             "guest_tokens": store.list_by_tenant(store.guest_tokens, tenant_id) if sees_ops_data else [],
@@ -813,6 +813,58 @@ def trigger_runtime_tick(
     try:
         _authorize(request, tenant_id, OPS_ROLES)
         return asset_wo_engine.run_runtime_tick(tenant_id, hours)
+    except Exception as exc:
+        _handle_err(exc)
+
+
+class AssetReq(Body):
+    tenant_id: str
+    role: str
+    space_id: str
+    name: str
+    category: str = "AV_PROJECTOR"
+    service_every_hours: float
+    used_hours: float = 0.0
+
+
+@router.post("/api/v1/assets")
+def add_asset(req: AssetReq, request: Request) -> Dict[str, Any]:
+    try:
+        tenant_id, role = _resolve_actor(request, req.tenant_id, req.role)
+        return asset_wo_engine.add_asset(tenant_id, role, req.space_id, req.name, req.category, req.service_every_hours, req.used_hours)
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@router.post("/api/v1/assets/{asset_id}/serviced")
+def asset_serviced(asset_id: str, request: Request, tenant_id: str = Query("horizon-univ"), role: str = Query("CENTRAL_ADMIN")) -> Dict[str, Any]:
+    try:
+        tenant_id, role = _resolve_actor(request, tenant_id, role)
+        return asset_wo_engine.asset_serviced(tenant_id, role, asset_id)
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@router.delete("/api/v1/assets/{asset_id}")
+def delete_asset(asset_id: str, request: Request, tenant_id: str = Query("horizon-univ"), role: str = Query("CENTRAL_ADMIN")) -> Dict[str, Any]:
+    try:
+        tenant_id, role = _resolve_actor(request, tenant_id, role)
+        return asset_wo_engine.delete_asset(tenant_id, role, asset_id)
+    except Exception as exc:
+        _handle_err(exc)
+
+
+class WalkTimesReq(Body):
+    tenant_id: str
+    role: str
+    minutes: Dict[str, Optional[int]]
+
+
+@router.put("/api/v1/buildings/{building_id}/walking-times")
+def set_walk_times(building_id: str, req: WalkTimesReq, request: Request) -> Dict[str, Any]:
+    try:
+        tenant_id, role = _resolve_actor(request, req.tenant_id, req.role)
+        return {"walking_times": scheduler_engine.set_walk_times(tenant_id, role, building_id, req.minutes)}
     except Exception as exc:
         _handle_err(exc)
 

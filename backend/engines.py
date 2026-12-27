@@ -781,6 +781,25 @@ class PriorityPreemptionScheduler:
                 return int(row["walk_time_mins"])
         return None
 
+    def set_walk_times(self, tenant_id: str, role: str, building_id: str, minutes: Dict[str, Optional[int]]) -> List[Dict[str, Any]]:
+        """How long it takes on foot from one building to others, the same in both directions. None takes a time off again."""
+        self.rbac.check(role, "manage_hierarchy")
+        for other, value in minutes.items():
+            self.store.get_by_tenant(self.store.buildings, tenant_id, other)
+            if other == building_id:
+                raise ValueError("Choose another building.")
+            if value is not None and not 1 <= value <= 120:
+                raise ValueError("The time on foot is between 1 and 120 minutes.")
+        self.store.get_by_tenant(self.store.buildings, tenant_id, building_id)
+        ways = {(building_id, other) for other in minutes} | {(other, building_id) for other in minutes}
+        kept = [t for t in self.store.building_transit_matrix if t["tenant_id"] != tenant_id or (t["from_building_id"], t["to_building_id"]) not in ways]
+        new = [
+            {"tenant_id": tenant_id, "from_building_id": a, "to_building_id": b, "walk_time_mins": int(value)}
+            for other, value in minutes.items() if value is not None for a, b in ((building_id, other), (other, building_id))]
+        self.store.building_transit_matrix = [*kept, *new]
+        self.store.emit_event(tenant_id, "WALKING_TIMES_CHANGED", {"building_id": building_id})
+        return [t for t in self.store.building_transit_matrix if t["tenant_id"] == tenant_id and t["from_building_id"] == building_id]
+
     def booking_window(self, tenant_id: str, start_time: Optional[str], end_time: Optional[str]) -> Tuple[datetime, datetime]:
         """The time asked for; without one, the next hour."""
         org = self.store._assert_tenant(tenant_id)
@@ -1257,6 +1276,48 @@ class AssetAndWorkOrderEngine:
         self.store = store
         self.rbac = rbac
 
+    def add_asset(self, tenant_id: str, role: str, space_id: str, name: str, category: str, service_every: float, hours: float = 0.0) -> Dict[str, Any]:
+        """A projector, an air conditioner, a machine in a lab: something that needs a service after so many hours of use."""
+        self.rbac.check(role, "manage_hierarchy")
+        self.store.get_by_tenant(self.store.spaces, tenant_id, space_id)
+        name, category = " ".join(name.split())[:100], category.strip().upper() or "FURNITURE"
+        if not name:
+            raise ValueError("Give it a name, for example Projector.")
+        if category not in self.CATEGORY_ROLE_MAP:
+            raise ValueError(f"'{category}' is not a kind of equipment here. Use {', '.join(self.CATEGORY_ROLE_MAP)}.")
+        if not 1 <= service_every <= 100000 or not 0 <= hours <= 1000000:
+            raise ValueError("The hours until a service are a number between 1 and 100000.")
+        asset = {
+            "asset_id": f"ast-{uuid.uuid4().hex[:10]}", "tenant_id": tenant_id, "space_id": space_id, "name": name, "category": category,
+            "cumulative_runtime_hrs": round(hours, 1), "last_serviced_runtime_hrs": 0.0, "maintenance_threshold_hrs": float(service_every), "health_status": "HEALTHY"}
+        self.store.assets[asset["asset_id"]] = asset
+        self.store.emit_event(tenant_id, "ASSET_ADDED", {"space_id": space_id, "name": name})
+        return asset
+
+    def delete_asset(self, tenant_id: str, role: str, asset_id: str) -> Dict[str, Any]:
+        self.rbac.check(role, "manage_hierarchy")
+        asset = self.store.get_by_tenant(self.store.assets, tenant_id, asset_id)
+        waiting = next((w for w in self.store.work_orders.values() if w.get("asset_id") == asset_id and w["status"] in OPEN_TICKET_STATES), None)
+        if waiting:
+            raise ValueError(f"{asset['name']} still has an open repair ({waiting['ticket_id']}). Finish it first.")
+        gone = dict(asset)
+        del self.store.assets[asset_id]
+        self.store.emit_event(tenant_id, "ASSET_REMOVED", {"space_id": gone["space_id"], "name": gone["name"]})
+        return gone
+
+    def asset_serviced(self, tenant_id: str, role: str, asset_id: str) -> Dict[str, Any]:
+        self.rbac.check(role, "manage_work_orders")
+        asset = self.store.get_by_tenant(self.store.assets, tenant_id, asset_id)
+        asset.update(health_status="HEALTHY", last_serviced_runtime_hrs=asset["cumulative_runtime_hrs"], serviced_at=iso_now())
+        self.store.emit_event(tenant_id, "ASSET_SERVICED", {"space_id": asset["space_id"], "name": asset["name"]})
+        return asset
+
+    def alerts(self, tenant_id: str) -> List[Dict[str, Any]]:
+        """What still needs a service: the newest alert of each piece of equipment, until it was serviced or removed."""
+        waiting = {(a["name"], self.store.spaces[a["space_id"]]["code"]) for a in self.store.assets.values() if a["tenant_id"] == tenant_id and a["health_status"] in ("WARNING", "CRITICAL")}
+        found = {(a["asset_name"], a["space_code"]): a for a in sorted((a for a in self.store.predictive_alerts if a["tenant_id"] == tenant_id), key=lambda a: a["created_at"])}
+        return sorted((a for what, a in found.items() if what in waiting), key=lambda a: a["created_at"], reverse=True)
+
     def run_runtime_tick(self, tenant_id: str, hours_increment: float = 25.0) -> Dict[str, Any]:
         """Increments cumulative_runtime_hrs for assets in verified active occupied rooms."""
         self.store._assert_tenant(tenant_id)
@@ -1290,6 +1351,7 @@ class AssetAndWorkOrderEngine:
                     "alert_id": f"alt-{uuid.uuid4().hex[:6]}",
                     "tenant_id": tenant_id,
                     "space_code": sp["code"],
+                    "asset_id": asset["asset_id"],
                     "asset_name": asset["name"],
                     "severity": asset["health_status"],
                     "runtime_pct": round(ratio * 100, 1),
@@ -1303,7 +1365,6 @@ class AssetAndWorkOrderEngine:
                 self.store.predictive_alerts.insert(0, alert)
                 new_alerts.append(alert)
 
-        self.store.predictive_alerts = self.store.predictive_alerts[:30]
         self.store.emit_event(tenant_id, "ASSET_RUNTIME_TICK", {"updated_assets": len(updated), "new_alerts": len(new_alerts)})
         return {"updated_assets": updated, "new_alerts": new_alerts}
 

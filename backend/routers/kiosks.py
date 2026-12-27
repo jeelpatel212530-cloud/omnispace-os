@@ -390,6 +390,17 @@ def add_tenant_shift(target_tenant_id: str, req: ShiftCreateReq, request: Reques
         _handle_err(exc)
 
 
+@router.delete("/api/v1/sla/{target_tenant_id}/roster/{shift_id}")
+def delete_tenant_shift(target_tenant_id: str, shift_id: str, request: Request, role: str = Query("CENTRAL_ADMIN")) -> Dict[str, Any]:
+    try:
+        resolved_tenant, resolved_role = _resolve_actor(request, target_tenant_id, role)
+        if resolved_tenant != target_tenant_id:
+            raise TenantIsolationError("Cross-tenant shift roster update denied.")
+        return sla_engine.delete_shift(target_tenant_id, resolved_role, shift_id)
+    except Exception as exc:
+        _handle_err(exc)
+
+
 @router.post("/api/v1/sla/{target_tenant_id}/work-orders")
 def create_sla_work_order(target_tenant_id: str, req: WorkOrderSLAReq, request: Request) -> Dict[str, Any]:
     try:

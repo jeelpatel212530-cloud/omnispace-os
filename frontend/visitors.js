@@ -120,9 +120,10 @@
   function drawShifts(roster) {
     const onDuty = new Set(roster.on_duty_staff.map((s) => s.shift_id));
     fill("voRosterBox", `<p>${roster.primary_supervisor ? `<strong>${esc(roster.primary_supervisor.person_name)}</strong> is responsible now. Late repairs are passed on to them.` : "Nobody is responsible at this hour. Add a shift, so that late repairs reach somebody."}</p>
-      <div class="table-wrap"><table class="table"><thead><tr><th>Name</th><th>Job</th><th>Hours</th><th>Late repairs</th></tr></thead><tbody>${roster.all_shifts.map((s) => `
+      <div class="table-wrap"><table class="table"><thead><tr><th>Name</th><th>Job</th><th>Hours</th><th>Late repairs</th>${may("editShifts") ? '<th><span class="sr-only">Remove</span></th>' : ""}</tr></thead><tbody>${roster.all_shifts.map((s) => `
         <tr><td>${esc(s.person_name)} ${onDuty.has(s.shift_id) ? '<span class="badge AVAILABLE">On duty</span>' : ""}</td><td>${esc(s.role_title)}</td>
-        <td>${s.start_hour === 0 && s.end_hour === 24 ? "All day" : `${hour(s.start_hour)}–${hour(s.end_hour)}`}</td><td>${s.is_supervisor ? (s.escalation_tier === 1 ? "First to be told" : "Told after 30 minutes") : "Not told"}</td></tr>`).join("")}</tbody></table></div>`);
+        <td>${s.start_hour === 0 && s.end_hour === 24 ? "All day" : `${hour(s.start_hour)}–${hour(s.end_hour)}`}</td><td>${s.is_supervisor ? (s.escalation_tier === 1 ? "First to be told" : "Told after 30 minutes") : "Not told"}</td>
+        ${may("editShifts") ? `<td class="cell-actions"><button type="button" class="btn small danger" data-act="deleteShift" data-id="${esc(s.shift_id)}" data-name="${esc(s.person_name)}" aria-label="Remove the shift of ${esc(s.person_name)}">Remove</button></td>` : ""}</tr>`).join("")}</tbody></table></div>`);
   }
   onSubmit("shiftForm", async (f, form) => {
     const res = await send("POST", `/api/v1/sla/${here()}/roster`, {
@@ -133,6 +134,12 @@
     await draw();
     return `The shift of ${res.person_name} is added.`;
   });
+  actions.deleteShift = async ({ id, name }) => {
+    if (!await ask(`Remove the shift of ${name}?`, "Late repairs are no longer passed on to them at these hours.", "Remove the shift")) return undefined;
+    await api(withRole(`/api/v1/sla/${here()}/roster/${encodeURIComponent(id)}`), { method: "DELETE" });
+    await draw();
+    return `The shift of ${name} is removed.`;
+  };
   actions.checkLate = async () => {
     const { escalations } = await api(`/api/v1/sla/${here()}/watchdog`, { method: "POST" });
     await refreshState();

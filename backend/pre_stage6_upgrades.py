@@ -715,6 +715,16 @@ class SLAEscalationAndShiftEngine:
         roster.append(shift)
         return copy.deepcopy(shift)
 
+    def delete_shift(self, tenant_id: str, role: str, shift_id: str) -> Dict[str, Any]:
+        if role not in ("CENTRAL_ADMIN", "FACILITY_MANAGER"):
+            raise PermissionDeniedError(f"Role '{role}' cannot manage shift rosters.")
+        roster = self._ensure_roster(tenant_id)
+        shift = next((s for s in roster if s["shift_id"] == shift_id), None)
+        if shift is None:
+            raise TenantIsolationError("This shift is not on the list any more.")
+        self.store.shift_rosters[tenant_id] = [s for s in roster if s["shift_id"] != shift_id]
+        return copy.deepcopy(shift)
+
     @staticmethod
     def _is_hour_in_shift(hour: int, start_hour: int, end_hour: int) -> bool:
         if start_hour == 0 and end_hour == 24:

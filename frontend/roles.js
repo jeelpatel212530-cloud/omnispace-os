@@ -54,6 +54,8 @@ const MAY = {
   repairs: "MAIC",
   acknowledge: "MAI",
   addUse: "MAIC",
+  editEquipment: "MA",
+  walkingTimes: "MA",
   shifts: "MAIP",
   editShifts: "MA",
   askPass: "TMAI",
