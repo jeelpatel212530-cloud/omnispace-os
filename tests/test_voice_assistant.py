@@ -472,7 +472,8 @@ class TestVoiceAssistantAll3Tiers(unittest.TestCase):
         self.assertEqual(r_fb["provider"], "BROWSER_WEB_SPEECH")
 
         # With GEMINI_API_KEY + stt_provider=GEMINI_AUDIO -> mocked Gemini Audio STT
-        with patch.dict("os.environ", {"GEMINI_API_KEY": "test-gemini-key"}, clear=False):
+        chosen = patch.dict(main_mod.store.organizations["apex-coaching"], {"ai_copilot_mode": "GEMINI_FREE_API"})  # by its admin
+        with chosen, patch.dict("os.environ", {"GEMINI_API_KEY": "test-gemini-key"}, clear=False):
             main_mod.update_voice_config(
                 "apex-coaching",
                 main_mod.VoiceConfigUpdateReq(tenant_id="apex-coaching", role="CENTRAL_ADMIN", stt_provider="GEMINI_AUDIO"),

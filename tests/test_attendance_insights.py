@@ -36,6 +36,8 @@ class TestCounting(unittest.TestCase):
                 self.assertLess(percent((there, 0, 0, absent + r["can_miss"] + 1)), 75)
         self.assertEqual(still_needed([0, 0, 5, 0], 75), {"needed": 0, "can_miss": 0})
         self.assertEqual(still_needed([1, 0, 0, 1], 100)["needed"], 198)  # rounded, 99.5% is 100%
+        needed = still_needed([0, 0, 0, 2], 100)["needed"]  # more than 200, and still possible
+        self.assertEqual((percent((needed, 0, 0, 2)), percent((needed - 1, 0, 0, 2))), (100, 99))
 
 
 class InsightsCase(AttendanceCase):

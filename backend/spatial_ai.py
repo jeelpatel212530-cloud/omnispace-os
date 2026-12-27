@@ -29,6 +29,7 @@ import uuid
 from typing import Any, Dict, List, Optional, Tuple
 
 from backend import outbound
+from backend.assistant import cloud_key
 from backend.core import (
     BUILDING_DETAILS,
     HARD_EXCLUDED_SPACE_TYPES,
@@ -2068,7 +2069,7 @@ class SpatialAIEngine:
 
     def _get_configured_inference_target(self, tenant_id: Optional[str] = None) -> Dict[str, Any]:
         local_llm_url, local_llm_model = self._llm_endpoint(tenant_id)
-        gemini_key = os.getenv("GEMINI_API_KEY", "").strip()
+        gemini_key = cloud_key(self.store.organizations.get(tenant_id or "", {}))
         gemini_model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip() or "gemini-2.5-flash"
         if local_llm_url:
             return {
@@ -2241,7 +2242,7 @@ class SpatialAIEngine:
                 fallback_reasons.append(err)
 
         if not fallback_reasons:
-            fallback_reasons.append("No live LLM endpoint (LOCAL_SPATIAL_LLM_URL or GEMINI_API_KEY) configured")
+            fallback_reasons.append("No language model is set up for this institution")
         layout = self._parse_layout_deterministic(prompt, raw_blueprint_text, tenant_id)
         return {
             "layout": layout,

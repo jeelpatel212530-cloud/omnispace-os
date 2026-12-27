@@ -30,7 +30,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from backend import assistant_reading as reading
 from backend import outbound
-from backend.assistant import ABOUT_ATTENDANCE, DIRECTIONS, AICopilotAgent, Rooms, answered_from, scrub_personal_data, without_text
+from backend.assistant import ABOUT_ATTENDANCE, DIRECTIONS, AICopilotAgent, Rooms, answered_from, cloud_key, scrub_personal_data, without_text
 from backend.core import (
     OmniSpaceStore,
     PermissionDeniedError,
@@ -376,7 +376,8 @@ class VoiceRecognitionEngine:
     def get_config(self, tenant_id: str, mask_secrets: bool = True) -> Dict[str, Any]:
         org = self.store._assert_tenant(tenant_id)
         active_tier = org.get("deployment_tier", "BYOC").upper()
-        cfg = self._config(tenant_id)
+        # Whoever only looks at the settings must not need the key: this is part of every screen.
+        cfg = copy.deepcopy(self.store.voice_configs.get(tenant_id)) or self._default_config(tenant_id) if mask_secrets else self._config(tenant_id)
         # Always reflect current org deployment_tier dynamically
         cfg["deployment_tier"] = active_tier
         cfg["tier_adapter"] = self.describe_tier_voice_adapter(active_tier)
@@ -747,7 +748,7 @@ class VoiceRecognitionEngine:
 
         # Tier 1 SAAS: Optional Gemini Multimodal Audio STT
         if tier == "SAAS":
-            gemini_key = os.getenv("GEMINI_API_KEY", "").strip()
+            gemini_key = cloud_key(org)
             if cfg.get("stt_provider") == "GEMINI_AUDIO" and gemini_key:
                 model = cfg.get("stt_model") or self.copilot.gemini_status()["model"]
                 url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"

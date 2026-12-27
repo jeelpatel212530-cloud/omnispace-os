@@ -25,7 +25,7 @@ class TestNotificationSettings(CampusCase):
         return self.call("GET", f"/api/v1/notifications/{COLLEGE}/config", self.manager, tenant_id=COLLEGE).json()
 
     def saved(self) -> dict:
-        for channel, field in (("webhook", "signing_secret"), ("email", "smtp_password"), ("whatsapp", "bearer_token")):
+        for channel, field in (("webhook", "signing_secret"), ("email", "smtp_password"), ("whatsapp", "bearer_token"), ("webhook", "url"), ("whatsapp", "api_url")):
             kept = self.store.notification_configs[COLLEGE][channel][field]
             self.assertTrue(not kept or kept["encrypted"], channel)  # never as it was typed
         return main_mod.notification_dispatcher.saved_config(COLLEGE)
@@ -38,7 +38,7 @@ class TestNotificationSettings(CampusCase):
     def test_each_part_is_saved_by_itself(self) -> None:
         self.all_three()
         cfg = self.read()
-        self.assertEqual((cfg["webhook"]["url"], cfg["email"]["smtp_user"], cfg["whatsapp"]["recipient_id"]), (HOOK, "alerts", "919800000000"))
+        self.assertEqual((cfg["webhook"]["url"], cfg["email"]["smtp_user"], cfg["whatsapp"]["recipient_id"]), ("https://hooks.example.invalid/…", "alerts", "919800000000"))
         self.assertTrue(all(cfg[part]["enabled"] for part in ("webhook", "email", "whatsapp")))
         self.assertEqual((self.saved()["webhook"]["signing_secret"], self.saved()["email"]["smtp_password"], self.saved()["whatsapp"]["bearer_token"]), SECRETS)
 
@@ -58,6 +58,32 @@ class TestNotificationSettings(CampusCase):
         cfg = self.read()
         self.save(**{k: cfg[k] for k in ("enabled", "enabled_events", "webhook", "email", "whatsapp")})
         self.assertEqual((self.saved()["webhook"]["signing_secret"], self.saved()["email"]["smtp_password"], self.saved()["whatsapp"]["bearer_token"]), SECRETS)
+
+    def test_an_address_that_is_a_key_is_kept_like_one(self) -> None:
+        self.all_three()
+        for res in (self.read(), self.store.notification_configs):
+            self.assertNotIn("hooks.example.invalid/T1", json.dumps(res, ensure_ascii=False))
+        self.assertEqual(self.saved()["webhook"]["url"], HOOK)
+        self.assertIn("whole address", self.save(webhook={"url": "https://other.example.invalid/…"}, status=400)["detail"])
+        self.assertFalse(self.save(webhook={"url": "", "enabled": False})["webhook"]["enabled"])
+        self.assertEqual(self.saved()["webhook"]["url"], "")
+
+    def test_without_the_right_key_nothing_goes_out_unsigned(self) -> None:
+        self.all_three()
+        notifier = main_mod.notification_dispatcher
+        with patch.dict("os.environ", {"DATA_ENCRYPTION_SECRET": "another-secret-for-this-test-only-0123456789"}), patch("backend.outbound.urlopen") as sent:
+            results = notifier._send({"tenant_id": COLLEGE, "event_type": "TEST_NOTIFICATION", "dispatch_id": "x", "title": "x", "message": "x"})
+            self.assertEqual([(r["channel"], r["status"], r["final"]) for r in results], [(c, "FAILED", False) for c in ("webhook", "email", "whatsapp")])
+            sent.assert_not_called()
+            self.assertEqual(sum("cannot be opened" in m for m in self.read()["missing"]), 3)
+
+    def test_a_speech_key_that_cannot_be_opened_does_not_stop_the_screen(self) -> None:
+        with main_mod.persistence.change(self.store, COLLEGE):
+            main_mod.voice_engine.update_config(COLLEGE, "CENTRAL_ADMIN", {"api_bearer_token": "speech-secret"})
+        self.addCleanup(self.store.voice_configs.clear)
+        with patch.dict("os.environ", {"DATA_ENCRYPTION_SECRET": "another-secret-for-this-test-only-0123456789"}):
+            self.assertNotIn("speech-secret", json.dumps(self.state(self.student)))
+            self.assertEqual(main_mod.voice_engine.get_config(COLLEGE)["api_bearer_token"], "***configured***")
 
     def test_a_secret_never_comes_back(self) -> None:
         self.all_three()

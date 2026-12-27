@@ -149,6 +149,16 @@ def remembered_as(tenant_id: str, email: Optional[str], role: str) -> Optional[s
     return hashlib.sha256(f"{tenant_id}:{email}:{role}:{sorted(current_rights().items())}".encode()).hexdigest()[:16] if email else None
 
 
+def cloud_key(org: Dict[str, Any]) -> str:
+    """
+    The key for Gemini, if this institution may use the cloud: its admin chose that, and it is not on-premise. The one place that
+    decides it, for questions, building descriptions and recordings alike. Nothing goes there because something else failed.
+    """
+    if org.get("ai_copilot_mode") != "GEMINI_FREE_API" or str(org.get("deployment_tier", "")).upper() == "ON_PREM":
+        return ""
+    return os.getenv("GEMINI_API_KEY", "").strip()
+
+
 def answered_from(sources: List[str]) -> str:
     """What is written down instead of an answer out of a document. Documents are encrypted, so their text stands nowhere else."""
     return f"Answered from {'; '.join(sources)}."
@@ -1424,10 +1434,7 @@ class AICopilotAgent:
 
     @staticmethod
     def _cloud_key(org: Dict[str, Any]) -> str:
-        """The key, if this institution's questions may go to the cloud. An on-premise one never sends anything out."""
-        if org.get("ai_copilot_mode") != "GEMINI_FREE_API" or str(org.get("deployment_tier", "")).upper() == "ON_PREM":
-            return ""
-        return os.getenv("GEMINI_API_KEY", "").strip()
+        return cloud_key(org)
 
     def _build_zero_pii_context(self, tenant_id: str, role: str) -> str:
         """What the cloud model is told: rooms and their state now. No names of people or classes; repairs only for staff."""

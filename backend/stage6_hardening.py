@@ -49,7 +49,7 @@ from backend.core import (
 )
 from backend.layout import current_work
 from backend.persistence import PersistenceManager
-from backend.tenant_vault import MESSAGE_SECRETS, ProtectedDataLockedError, TenantVaultEngine
+from backend.tenant_vault import MESSAGE_ADDRESSES, MESSAGE_SEALED, MESSAGE_SECRETS, ProtectedDataLockedError, TenantVaultEngine
 
 # ------------------------------------------------------------------
 # 1. Strict Production CORS & Security Headers (CSP / HSTS)
@@ -296,6 +296,15 @@ TOO_OLD = timedelta(hours=24)
 SAVED_SECRET = "***configured***"  # nosec B105 - shown in place of a saved secret
 
 
+HIDDEN = "…"
+
+
+def shown_address(address: str) -> str:
+    """Where messages go, without the part of the address that lets anybody write there."""
+    found = re.match(r"(https?://(?:[^/@?#]*@)?)([^/?#]+)(.*)", address)
+    return f"{found[1].split('//')[0]}//{found[2]}/{HIDDEN}" if found and (found[3].strip("/") or "@" in found[1]) else address
+
+
 def _sanitize_zero_pii_payload(obj: Any) -> Any:
     """Recursively strip any forbidden PII keys from outbound notification payloads."""
     if isinstance(obj, dict):
@@ -324,7 +333,7 @@ class NotificationDispatcher:
     def saved_config(self, tenant_id: str) -> Optional[Dict[str, Any]]:
         """A copy of what is saved, with its secrets opened. Raises if they cannot be, so that nobody saves over them."""
         saved = copy.deepcopy(self.store.notification_configs.get(tenant_id))
-        for channel, secret in self._SECRETS if saved else ():
+        for channel, secret in MESSAGE_SEALED if saved else ():
             saved[channel][secret] = self.vault.unseal(tenant_id, saved[channel].get(secret))
         return saved
 
@@ -366,10 +375,15 @@ class NotificationDispatcher:
             cfg["missing"].append(f"E-mail: no user name and password are saved for {cfg['email']['smtp_host']}. Most mail servers need them.")
         if cfg["whatsapp"]["enabled"] and not cfg["whatsapp"].get("bearer_token"):
             cfg["missing"].append("WhatsApp: no access token is saved. Most services need one.")
+        for channel, name in (("webhook", "Slack, Teams or Discord"), ("email", "E-mail"), ("whatsapp", "WhatsApp")):
+            if cfg[channel].pop("locked", False):
+                cfg["missing"].append(f"{name}: what is saved cannot be opened, because the secret of this server was changed. Messages wait until it is put right.")
         if mask_secrets:
             for channel, secret in self._SECRETS:
                 if cfg[channel].get(secret):
                     cfg[channel][secret] = SAVED_SECRET
+            for channel, field in MESSAGE_ADDRESSES:
+                cfg[channel][field] = shown_address(cfg[channel].get(field) or "")
         return cfg
 
     def update_config(self, tenant_id: str, role: str, updates: Dict[str, Any]) -> Dict[str, Any]:
@@ -391,6 +405,8 @@ class NotificationDispatcher:
             for field, value in given.items():
                 if (channel, field) in self._SECRETS and value in ("", SAVED_SECRET):
                     continue  # it is never shown, so an empty box means: keep it
+                if (channel, field) in MESSAGE_ADDRESSES and value and str(value).strip() == shown_address(part[field] or ""):
+                    continue  # only its beginning is shown, and that came back
                 if value != part[field]:
                     part[field] = self._checked(field, value)
             complete = bool(part[address_field]) and (channel != "email" or bool(part["to_emails"]))
@@ -410,7 +426,7 @@ class NotificationDispatcher:
         self._strip_platform_secrets(cfg)
 
         cfg["updated_at"] = iso_now()
-        for channel, secret in self._SECRETS:
+        for channel, secret in MESSAGE_SEALED:
             cfg[channel][secret] = self.vault.seal(tenant_id, cfg[channel][secret])
         self.store.notification_configs[tenant_id] = cfg
         return self.get_config(tenant_id, mask_secrets=True)
@@ -433,6 +449,8 @@ class NotificationDispatcher:
         if field == "from_email" and text:
             NotificationDispatcher._check_email(text)
         if field in ("url", "api_url") and text:
+            if HIDDEN in text:
+                raise ValueError("Enter the whole address. Only its beginning is shown here.")
             outbound.check_address(text)
         if field == "smtp_host" and text:
             if not re.fullmatch(r"[A-Za-z0-9.-]+", text):
@@ -465,14 +483,18 @@ class NotificationDispatcher:
         platform = self._default_config(tenant_id)
         try:
             cfg = self.saved_config(tenant_id)
-        except ProtectedDataLockedError:  # shown and used as if they were not there
+        except ProtectedDataLockedError:
+            # Nothing is sent this way until it can be opened again: without its secret a message would arrive unsigned.
             cfg = copy.deepcopy(self.store.notification_configs[tenant_id])
-            for channel, secret in self._SECRETS:
-                cfg[channel][secret] = ""
+            for channel, secret in MESSAGE_SEALED:
+                try:
+                    cfg[channel][secret] = self.vault.unseal(tenant_id, cfg[channel].get(secret))
+                except ProtectedDataLockedError:
+                    cfg[channel].update({secret: "", "locked": True})
         if not cfg:
             return platform
         for channel, address_field, secret_fields in self._SECRET_BINDINGS:
-            if cfg[channel].get(address_field) and cfg[channel][address_field] == platform[channel][address_field]:
+            if not cfg[channel].get("locked") and cfg[channel].get(address_field) and cfg[channel][address_field] == platform[channel][address_field]:
                 for field in secret_fields:
                     cfg[channel][field] = cfg[channel].get(field) or platform[channel][field]
         return cfg
@@ -621,9 +643,16 @@ class NotificationDispatcher:
             return {}
         if only_to:
             mail = cfg["email"]
+            if mail.get("enabled") and mail.get("locked"):
+                return {"email": partial(self._send_later, "email")}
             return {"email": partial(self._send_email, {**mail, "to_emails": list(only_to)})} if mail.get("enabled") and mail.get("smtp_host") else {}
         ways = (("webhook", "url", self._send_webhook), ("email", "smtp_host", self._send_email), ("whatsapp", "api_url", self._send_whatsapp))
-        return {name: partial(send, cfg[name]) for name, address, send in ways if cfg[name].get("enabled") and cfg[name].get(address)}
+        return {name: partial(self._send_later, name) if cfg[name].get("locked") else partial(send, cfg[name])
+                for name, address, send in ways if cfg[name].get("enabled") and (cfg[name].get("locked") or cfg[name].get(address))}
+
+    @staticmethod
+    def _send_later(channel: str, _message: Dict[str, Any]) -> Dict[str, Any]:
+        return {"channel": channel, "status": "FAILED", "error": "The saved password or address cannot be opened. Tell whoever runs the server.", "final": False}
 
     def _send(self, message: Dict[str, Any], already: Iterable[str] = ()) -> List[Dict[str, Any]]:
         results = []

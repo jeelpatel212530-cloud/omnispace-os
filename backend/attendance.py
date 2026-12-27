@@ -74,16 +74,26 @@ def percent(sums: Iterable[int]) -> Optional[int]:
 def still_needed(sums: Iterable[int], enough: int) -> Dict[str, int]:
     """How many classes in a row somebody has to come to until they have enough, or how many they can miss and still have it."""
     present, late, _excused, absent = sums
-    there, classes = present + late, present + late + absent
-    if (percent((present, late, 0, absent)) or 0) >= enough or not classes:  # rounded, as everywhere on the page
-        can_miss = 0
-        while enough and can_miss < 200 and (percent((present, late, 0, absent + can_miss + 1)) or 0) >= enough:
-            can_miss += 1
-        return {"needed": 0, "can_miss": can_miss}
-    needed = 1
-    while needed < 200 and round(100 * (there + needed) / (classes + needed)) < enough:
-        needed += 1
-    return {"needed": needed, "can_miss": 0}
+    there = present + late
+
+    def has_enough(more: int, missed: int = 0) -> bool:
+        return (percent((there + more, 0, 0, absent + missed)) or 0) >= enough  # rounded, as everywhere on the page
+
+    if has_enough(0) or not there + absent:
+        return {"needed": 0, "can_miss": _first(lambda n: not has_enough(0, n)) - 1 if enough and there else 0}
+    return {"needed": _first(has_enough), "can_miss": 0}
+
+
+def _first(true_from: Callable[[int], bool]) -> int:
+    """The first number from 1 on for which it is true. From there on it has to stay true."""
+    high = 1
+    while not true_from(high):
+        high *= 2
+    low = high // 2
+    while high - low > 1:
+        middle = (low + high) // 2
+        low, high = (low, middle) if true_from(middle) else (middle, high)
+    return high
 
 
 def _cell(value: Any) -> Any:

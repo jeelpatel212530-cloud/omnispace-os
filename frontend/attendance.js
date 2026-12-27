@@ -60,7 +60,7 @@
     const mine = await api(address("/mine"));
     fill("myAttendance", mine.courses.length ? `<ul class="rows">${mine.courses.map((c) => `<li><div><strong>${esc(c.course)}</strong><div class="muted">${esc([`${c.present + c.late} of ${plural(c.classes - c.excused, "class", "classes")}`, c.late && `${c.late} late`, c.excused && `${c.excused} excused`].filter(Boolean).join(" · "))}</div></div>
         <span class="badge ${c.percent === null ? "plain" : c.percent < mine.enough ? "WARNING" : "AVAILABLE"}">${c.percent === null ? "–" : `${c.percent}%`}</span></li>`).join("")}</ul>
-      ${mine.courses.map((c) => (c.needed ? `<p>${esc(c.course)}: ${c.needed >= 200 ? `${mine.enough}% can no longer be reached. Talk to your teacher.` : `come to the next ${plural(c.needed, "class", "classes")} and you have ${mine.enough}%.`}</p>` : "")).join("")}
+      ${mine.courses.map((c) => (c.needed ? `<p>${esc(c.course)}: come to the next ${plural(c.needed, "class", "classes")} and you have ${mine.enough}%.${c.needed > 60 ? " That is a lot: talk to your teacher." : ""}</p>` : "")).join("")}
       <p class="muted">You need ${mine.enough}% in each course. Is something wrong? Your teacher can correct it for 7 days, and your office for 30.</p>
       <details><summary>My last classes</summary><ul class="rows plain">${mine.classes.map((c) => `<li><span>${esc(c.course)}, ${esc(when(c.start_time))}</span><span>${MARKS[c.mark]}</span></li>`).join("")}</ul></details>`
       : '<p class="muted">Nothing has been recorded about you yet. If your class is already taking attendance here, ask your office whether your email address is in the list.</p>');
@@ -224,7 +224,7 @@
     if (!found.length) return fill("insightList", '<p class="muted">There is no group of students yet.</p>');
     const r = await api(address(`/groups/${encodeURIComponent($("insightGroup").value)}/insights`));
     const classLine = (c) => `<strong>${esc(c.course)}</strong>, ${esc(when(c.start_time))}`;
-    const toReach = (c) => `${esc(c.course)}: ${c.percent}%. ${c.needed >= 200 ? `${r.enough}% can no longer be reached.` : `The next ${plural(c.needed, "class", "classes")} without a break bring them to ${r.enough}%.`}`;
+    const toReach = (c) => `${esc(c.course)}: ${c.percent}%. The next ${plural(c.needed, "class", "classes")} without a break bring them to ${r.enough}%.`;
     const part = (title, rows) => (rows.length ? `<h4>${title}</h4><ul class="rows">${rows.join("")}</ul>` : "");
     const changed = r.students.filter((s) => s.findings.length);
     const low = r.students.filter((s) => s.low.length);
@@ -232,7 +232,7 @@
     return fill("insightList", (r.enough_classes ? "" : `<p class="muted">Attendance of ${plural(r.classes, "class", "classes")} was taken in the last ${r.days} days. Changes can only be seen after a few weeks.</p>`)
       + (part("Something has changed", changed.map((s) => person(s, s.findings.map((f) => esc(f.text)))))
       + part(`Below ${r.enough}% in a course`, low.map((s) => person(s, s.low.map(toReach))))
-      + part("Classes with unusually few students", r.empty_classes.map((c) => `<li><div>${classLine(c)}<div class="muted">${c.there} of ${c.of} came. Usually ${c.usual}% do. These classes do not count in what is said above about single students.</div></div></li>`))
+      + part("Classes with unusually few students", r.empty_classes.map((c) => `<li><div>${classLine(c)}<div class="muted">${c.there} of ${c.of} came. Usually ${c.usual}% do. They are left out when looking for changes above, but they do count in the percentages.</div></div></li>`))
       + part("The machine and the list do not agree", r.please_check.map((c) => `<li><div>${classLine(c)}
         ${c.absent_but_seen.length ? `<div>Marked absent, but the machine saw them: ${esc(c.absent_but_seen.join(", "))}</div>` : ""}${c.present_but_not_seen.length ? `<div>Marked present, but the machine did not see them: ${esc(c.present_but_not_seen.join(", "))}</div>` : ""}
         <div class="muted">Either can be wrong. Please ask before you change anything.</div></div></li>`))

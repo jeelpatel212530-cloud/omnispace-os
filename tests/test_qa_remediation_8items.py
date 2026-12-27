@@ -201,7 +201,8 @@ class TestQARemediation8Items(unittest.TestCase):
             "coes": [],
             "campus_areas": [],
         }
-        with patch.dict("os.environ", {"GEMINI_API_KEY": "test-nonsecret-key", "GEMINI_MODEL": "gemini-2.5-flash"}):
+        chosen = patch.dict(main_mod.store.organizations["horizon-univ"], {"ai_copilot_mode": "GEMINI_FREE_API"})  # by its admin
+        with chosen, patch.dict("os.environ", {"GEMINI_API_KEY": "test-nonsecret-key", "GEMINI_MODEL": "gemini-2.5-flash"}):
             with patch.object(
                 main_mod.spatial_ai_engine,
                 "_call_gemini_spatial_llm",

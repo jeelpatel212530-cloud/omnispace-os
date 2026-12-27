@@ -92,6 +92,9 @@ def derive_key(secret: str, salt: bytes, purpose: str) -> bytes:
 
 # Which settings for messages are secrets (backend/stage6_hardening.py)
 MESSAGE_SECRETS = (("webhook", "signing_secret"), ("email", "smtp_password"), ("whatsapp", "bearer_token"))
+# Whoever knows the address of a Slack, Teams or Discord webhook can write there: the address itself is the key
+MESSAGE_ADDRESSES = (("webhook", "url"), ("whatsapp", "api_url"))
+MESSAGE_SEALED = (*MESSAGE_SECRETS, *MESSAGE_ADDRESSES)
 
 
 def server_secret() -> str:
@@ -254,7 +257,7 @@ class TenantVaultEngine:
         places += [(group, "students") for group in store.student_groups.values() if group["tenant_id"] == tenant_id]
         places += [(document, "content") for document in store.knowledge_documents.values() if document["tenant_id"] == tenant_id]
         messages, voice = store.notification_configs.get(tenant_id), store.voice_configs.get(tenant_id)
-        places += [(messages[channel], field) for channel, field in MESSAGE_SECRETS] if messages else []
+        places += [(messages[channel], field) for channel, field in MESSAGE_SEALED] if messages else []
         places += [(voice, "api_bearer_token")] if voice else []
         for owner, items in store.personal_vaults.items():
             if owner.startswith(f"{tenant_id}::"):
@@ -274,7 +277,7 @@ class TenantVaultEngine:
     def seal_old_settings(self) -> None:
         for tenant_id in list(self.store.organizations):
             messages, voice = self.store.notification_configs.get(tenant_id), self.store.voice_configs.get(tenant_id)
-            places = [(messages.get(channel, {}), field) for channel, field in MESSAGE_SECRETS] if messages else []
+            places = [(messages.get(channel, {}), field) for channel, field in MESSAGE_SEALED] if messages else []
             for holder, field in [*places, *([(voice, "api_bearer_token")] if voice else [])]:
                 if holder.get(field) and isinstance(holder[field], str):
                     with contextlib.suppress(ProtectedDataLockedError):  # problems() already asks the operator to unlock it
