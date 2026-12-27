@@ -470,6 +470,10 @@ class UnitEditReq(Body):
     space_type: Optional[str] = None
     building_id: Optional[str] = None
     floor_number: Optional[int] = None
+    equipment: Optional[List[str]] = Field(default=None, max_length=20)  # keys of core.EQUIPMENT
+    step_free: Optional[bool] = None
+    exam_grade: Optional[bool] = None
+    department: Optional[str] = Field(default=None, max_length=80)
 
 
 class ArchitecturalUnitCreateReq(Body):

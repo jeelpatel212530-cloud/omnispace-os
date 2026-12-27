@@ -62,6 +62,7 @@ from backend.engines import (
     TelemetryAndGhostRoomEngine,
 )
 from backend.exams import ExamPlanner
+from backend.allocation import RoomPlanner
 from backend.governance import GovernanceEngine
 from backend.gpu_adapter import SpatialGPUAdapter
 from backend.knowledge import Knowledge
@@ -305,6 +306,7 @@ copilot_agent.knowledge, copilot_agent.local_model = knowledge, knowledge.model
 ai_models = spatial_ai_engine.models = copilot_agent.models
 exam_planner = ExamPlanner(store, governance_engine.members)
 exam_planner.teachers_of = _teachers_of
+room_planner = RoomPlanner(store, scheduler_engine.get_walk_time)
 telemetry_engine.live_release.teachers_of = _teachers_of
 telemetry_engine.live_release.ask_by_mail = lambda tenant_id, to, title, message: notification_dispatcher.dispatch(
     tenant_id, "CLASS_NOT_CHECKED_IN", title, message, only_to=to) and None
@@ -447,7 +449,7 @@ PLATFORM_PATHS = (
 # people, roles and keys, and anything that would keep working (door tablets, guest passes) or
 # keep sending data out (notifications, storage, AI servers) after access is taken back.
 PLATFORM_MAY_CHANGE = (
-    "/api/v1/scheduler/", "/api/v1/exams/", "/api/v1/connectors/calendar/ics-import", "/api/v1/etl/", "/api/v1/grid-builder/",
+    "/api/v1/scheduler/", "/api/v1/exams/", "/api/v1/room-plans/", "/api/v1/connectors/calendar/ics-import", "/api/v1/etl/", "/api/v1/grid-builder/",
     "/api/v1/hierarchy/", "/api/v1/buildings/", "/api/v1/campus/", "/api/v1/spatial/", "/api/v1/work-orders",
     "/api/v1/assets/", "/api/v1/analytics/", "/api/v1/copilot/chat", "/api/v1/telemetry/evaluate-ghosts",
 )
@@ -521,7 +523,7 @@ NEWS_FOR_EVERYONE = frozenset({
     "QR_CHECK_IN", "QR_CLAIM_ADHOC", "EARLY_RELEASE", "SCHEDULE_BOOKED", "SCHEDULE_CANCELLED", "SCHEDULE_MOVED", "CALENDAR_ICS_SYNC",
     "TIMETABLE_CSV_IMPORTED", "HIERARCHY_CASCADE", "BUILDING_CHANGED", "BUILDING_DELETED", "BUILDING_MODE_CHANGED", "ROOM_CHANGED", "ROOM_DELETED",
     "ARCHITECTURAL_UNIT_ADDED", "CAMPUS_AREA_ADDED", "SPATIAL_LAYOUT_PUBLISHED", "WORK_ORDER_CREATED", "WORK_ORDER_ACKNOWLEDGED", "WORK_ORDER_RESOLVED",
-    "DAYS_OFF_CHANGED", "EXAMS_PUBLISHED", "EXAMS_WITHDRAWN", "ROOM_TURNOVER_COMPLETE", "GHOST_ROOM_RELEASED", "CLASSES_NOT_CHECKED_IN", "ROOM_WANTED", "SYSTEM_BOOT",
+    "DAYS_OFF_CHANGED", "EXAMS_PUBLISHED", "EXAMS_WITHDRAWN", "ROOM_PLAN_APPROVED", "ROOM_PLAN_WITHDRAWN", "ROOM_TURNOVER_COMPLETE", "GHOST_ROOM_RELEASED", "CLASSES_NOT_CHECKED_IN", "ROOM_WANTED", "SYSTEM_BOOT",
 })
 
 

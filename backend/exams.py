@@ -29,7 +29,6 @@ from typing import Any, Callable, Dict, List, NamedTuple, Optional, Set, Tuple
 
 from backend import source_reader
 from backend.core import (
-    HARD_EXCLUDED_SPACE_TYPES,
     ROLE_PERMISSIONS,
     ConflictError,
     OmniSpaceStore,
@@ -39,6 +38,7 @@ from backend.core import (
     class_title,
     iso_now,
     parse_iso,
+    takes_classes,
     utc_now,
 )
 from backend.days_off import names_on
@@ -345,7 +345,7 @@ class ExamPlanner:
     # ------------------------------------------------------------------
     @staticmethod
     def _usable(space: Dict[str, Any], settings: Dict[str, Any]) -> bool:
-        return space["live_state"] != "MAINTENANCE_ACTIVE" and space["type"] not in HARD_EXCLUDED_SPACE_TYPES and bool(space.get("exam_grade") or not settings["only_exam_rooms"])
+        return space["live_state"] != "MAINTENANCE_ACTIVE" and takes_classes(space) and bool(space.get("exam_grade") or not settings["only_exam_rooms"])
 
     @staticmethod
     def _places(space: Dict[str, Any], settings: Dict[str, Any]) -> int:

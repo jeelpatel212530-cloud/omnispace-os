@@ -56,6 +56,32 @@ HARD_EXCLUDED_SPACE_TYPES = {
     "icu", "operating_theatre", "ot", "negative_pressure_room",
 }
 
+STORAGE_SPACE_TYPES = {
+    "storage_room", "dry_storage", "cold_storage", "archive_vault",
+    "equipment_store", "pharmacy_store", "janitor_closet", "pantry_store",
+}
+
+UTILITY_SPACE_TYPES = {
+    "electrical_room", "hvac_ahu", "ups_battery", "fire_pump_room",
+    "water_utility", "generator_room", "telecom_idf", "waste_shaft",
+    "mechanical_floor", "server_room",
+}
+
+# What a room can have, and a class can ask for. The key is in the room's "tags"; for the projector it is "has_projector".
+EQUIPMENT = {
+    "projector": "Projector", "smartboard": "Smartboard", "av_mic": "Microphone", "workstations": "Computers", "exam_desks": "Exam desks",
+    "lab_apparatus": "Lab equipment", "fume_hood": "Fume hood", "video_call": "Video calls", "air_conditioning": "Air conditioning",
+}
+
+
+def equipment_of(space: Dict[str, Any]) -> set[str]:
+    return {t for t in space.get("tags") or () if t in EQUIPMENT and t != "projector"} | ({"projector"} if space.get("has_projector") else set())
+
+
+def takes_classes(space: Dict[str, Any]) -> bool:
+    """Is this a room that can be given to a class without anybody asking for it by name? Not a lab, a store or a technical room."""
+    return space["type"] not in HARD_EXCLUDED_SPACE_TYPES | STORAGE_SPACE_TYPES | UTILITY_SPACE_TYPES and space.get("unit_category", "ROOM") not in ("STORAGE", "UTILITY")
+
 ROLE_PERMISSIONS: Dict[str, Dict[str, Any]] = {
     "CENTRAL_ADMIN": {
         "read_spaces": True,
@@ -337,6 +363,7 @@ class OmniSpaceStore:
         self.waiting_messages: Dict[str, Dict[str, Any]] = {}
         self.data_sources: Dict[str, Dict[str, Any]] = {}
         self.exam_plans: Dict[str, Dict[str, Any]] = {}
+        self.room_plans: Dict[str, Dict[str, Any]] = {}
         self.knowledge_documents: Dict[str, Dict[str, Any]] = {}
         self.local_passwords: Dict[str, Dict[str, Any]] = {}
         self.agent_settings: Dict[str, Dict[str, Any]] = {}

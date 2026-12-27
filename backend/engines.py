@@ -46,6 +46,7 @@ from backend.core import (
     iso_now,
     parse_campus_time,
     parse_iso,
+    takes_classes,
     stays_where_it_is,
     utc_now,
     validate_zero_pii,
@@ -830,7 +831,7 @@ class PriorityPreemptionScheduler:
                 sp for sp in self.store.get_enriched_spaces(tenant_id)
                 if sp["space_id"] not in taken
                 and sp["live_state"] != "MAINTENANCE_ACTIVE"
-                and sp["type"] not in HARD_EXCLUDED_SPACE_TYPES  # a lab or server room is only booked by name
+                and takes_classes(sp)  # a lab, a store or a server room is only booked by name
                 and not self.store.people_present(self.store.space_live_state.get(sp["space_id"], {}), start)
             ),
             key=lambda sp: (sp["capacity"], sp["code"]),

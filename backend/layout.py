@@ -505,6 +505,7 @@ COLLECTIONS: Dict[str, Any] = {
     "voice_configs": Records(_by_key),
     "data_sources": Records(_by_field),
     "exam_plans": Records(_by_field, shared_with_reads=True),  # backend/exams.py
+    "room_plans": Records(_by_field, shared_with_reads=True),  # backend/allocation.py
     "local_passwords": Records(_by_field),  # scrypt hashes, see backend/local_accounts.py
     "agent_settings": Records(_by_key),  # backend/operations_agent.py
     "agent_proposals": Records(_by_field),

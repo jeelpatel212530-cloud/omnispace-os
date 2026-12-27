@@ -32,9 +32,12 @@ from backend import outbound
 from backend.ai_models import SERVICES, AiModels
 from backend.core import (
     BUILDING_DETAILS,
+    EQUIPMENT,
     HARD_EXCLUDED_SPACE_TYPES,
     MAX_CAPACITY,
     OPEN_TICKET_STATES,
+    STORAGE_SPACE_TYPES,
+    UTILITY_SPACE_TYPES,
     ConflictError,
     check_capacity,
     corridor_rows,
@@ -132,18 +135,6 @@ VERTICAL_ARCHITECTURE_TEMPLATES: Dict[str, Dict[str, Any]] = {
             {"code_prefix": "RFG", "name": "Statutory Fire Refuge Zone", "type": "refuge_floor", "capacity": 150, "furniture": "refuge_zone", "color": "#EF4444", "bms_locked": True},
         ],
     },
-}
-
-
-STORAGE_SPACE_TYPES = {
-    "storage_room", "dry_storage", "cold_storage", "archive_vault",
-    "equipment_store", "pharmacy_store", "janitor_closet", "pantry_store",
-}
-
-UTILITY_SPACE_TYPES = {
-    "electrical_room", "hvac_ahu", "ups_battery", "fire_pump_room",
-    "water_utility", "generator_room", "telecom_idf", "waste_shaft",
-    "mechanical_floor", "server_room",
 }
 
 
@@ -776,13 +767,16 @@ class SpatialAIEngine:
     def edit_unit(
         self, actor_role: str, actor_tenant_id: str, target_tenant_id: str, space_id: str, changes: Dict[str, Any]
     ) -> Dict[str, Any]:
-        """Change what is in `changes`: code, name, capacity, space_type, building_id, floor_number, number (on the door)."""
+        """Change what is in `changes`: code, name, capacity, space_type, building_id, floor_number, number (on the door), equipment, step_free, exam_grade, department."""
         self._may_edit_campus(actor_role, actor_tenant_id, target_tenant_id, "edit_unit")
         sp = self.store.get_by_tenant(self.store.spaces, target_tenant_id, space_id)
         given = {k: v.strip() if isinstance(v, str) else v for k, v in changes.items() if v is not None}
         code = str(given.get("code", sp["code"])).upper()
         if not code:
             raise ValueError("Give the room a code.")
+        strange = [e for e in given.get("equipment", ()) if e not in EQUIPMENT]
+        if strange:
+            raise ValueError(f"'{strange[0]}' is not on the list of equipment.")
         bldg = self.store.get_by_tenant(self.store.buildings, target_tenant_id, given.get("building_id", sp["building_id"]))
         self.store.check_room_code_is_free(target_tenant_id, code, space_id, bldg)
         check_capacity(given.get("capacity", sp["capacity"]))
@@ -798,6 +792,11 @@ class SpatialAIEngine:
         if sp["name"] == sp["code"] and "name" not in given:
             given["name"] = code  # it has no name of its own
         sp.update(code=code, name=given.get("name") or sp["name"], capacity=given.get("capacity", sp["capacity"]))
+        if "equipment" in given:
+            sp.update(has_projector="projector" in given["equipment"], tags=[t for t in sp.get("tags") or [] if t not in EQUIPMENT] + [e for e in EQUIPMENT if e in given["equipment"]])
+        sp.update({k: bool(given[k]) for k in ("step_free", "exam_grade") if k in given})
+        if "department" in given:
+            sp["department"] = given["department"][:80] or "General"
         if given.get("number"):
             sp["number"] = str(given["number"]).upper()
         elif not code.endswith(sp.get("number", "")):

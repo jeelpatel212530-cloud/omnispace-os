@@ -26,6 +26,7 @@ from backend.core import (
     class_title,
     iso_now,
     parse_iso,
+    takes_classes,
     utc_now,
 )
 
@@ -285,7 +286,7 @@ class OperationsAgent:
         return [
             sp for sp in self.store.get_enriched_spaces(tenant_id)
             if sp["space_id"] != ev["space_id"] and sp["space_id"] not in closed and sp["capacity"] >= seats
-            and (sp["type"] == old["type"] if special else sp["type"] not in HARD_EXCLUDED_SPACE_TYPES)  # a chemistry lab only for a chemistry lab
+            and (sp["type"] == old["type"] if special else takes_classes(sp))  # a chemistry lab only for a chemistry lab
             and (sp.get("has_projector") or not old.get("has_projector")) and (sp.get("exam_grade") or ev.get("priority_weight", 50) < EXAM)
         ]
 
