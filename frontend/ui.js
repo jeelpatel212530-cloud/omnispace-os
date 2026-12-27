@@ -323,6 +323,17 @@ async function download(url, fallbackName) {
   return `Saved ${name}.`;
 }
 
+/** Print only this, black on white. A .sheet-page begins on a new page. */
+function printSheet(html) {
+  const sheet = document.createElement("div");
+  sheet.id = "printSheet";
+  sheet.innerHTML = html;
+  document.body.append(sheet);
+  document.body.classList.add("printing");
+  window.addEventListener("afterprint", () => { sheet.remove(); document.body.classList.remove("printing"); }, { once: true });
+  window.print();
+}
+
 /** Open a page in a new tab. The app itself stays where it is. */
 function openTab(url) {
   window.open(url, "_blank", "noopener");

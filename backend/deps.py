@@ -61,6 +61,7 @@ from backend.engines import (
     SpaceHoardingBroker,
     TelemetryAndGhostRoomEngine,
 )
+from backend.exam_seats import ExamSeats
 from backend.exams import ExamPlanner
 from backend.allocation import RoomPlanner
 from backend.governance import GovernanceEngine
@@ -306,6 +307,9 @@ copilot_agent.knowledge, copilot_agent.local_model = knowledge, knowledge.model
 ai_models = spatial_ai_engine.models = copilot_agent.models
 exam_planner = ExamPlanner(store, governance_engine.members)
 exam_planner.teachers_of = _teachers_of
+exam_seats = ExamSeats(store, attendance, exam_planner)
+exam_planner.rolls, exam_planner.needs, exam_planner.seats = exam_seats.rolls, exam_seats.needs, exam_seats.sealed
+attendance.forget_exams, attendance.forget_all_exams = exam_seats.forget, exam_seats.forget_all
 room_planner = RoomPlanner(store, scheduler_engine.get_walk_time)
 telemetry_engine.live_release.teachers_of = _teachers_of
 telemetry_engine.live_release.ask_by_mail = lambda tenant_id, to, title, message: notification_dispatcher.dispatch(

@@ -39,8 +39,8 @@ class ExamCase(CsvCase):
     def solved(self, *exams: dict, **how) -> dict:
         return self.solve(self.plan(*exams, **how))
 
-    def publish(self, plan: dict, status: int = 200) -> dict:
-        return self.ask("POST", f"/plans/{plan['plan_id']}/publish", body={"revision": (plan["result"] or {}).get("revision", "")}, status=status)
+    def publish(self, plan: dict, status: int = 200, who: dict | None = None) -> dict:
+        return self.ask("POST", f"/plans/{plan['plan_id']}/publish", who or self.admin, body={"revision": (plan["result"] or {}).get("revision", "")}, status=status)
 
     def check(self, plan: dict, fill: int = 50, per_day: int = 1) -> list:
         """Every rule that a timetable of exams has to keep, looked at from outside."""
@@ -152,7 +152,7 @@ class TestPublishing(ExamCase):
         self.assertTrue(all("exam" in ev["title"].lower() and ev["priority_weight"] == 100 for ev in rows))
         self.plan(exam("C", "4C"), plan_id=plan["plan_id"], status=409)
         self.ask("DELETE", f"/plans/{plan['plan_id']}", status=409)
-        self.assertEqual(self.ask("POST", f"/plans/{plan['plan_id']}/withdraw")["bookings"], done["bookings"])
+        self.assertEqual(self.ask("POST", f"/plans/{plan['plan_id']}/withdraw", self.admin)["bookings"], done["bookings"])
         self.assertEqual([ev for ev in self.rows() if ev["status"] == "ACTIVE"], [])
         self.publish(self.solve(plan))
         self.assertEqual(len([ev for ev in self.rows() if ev["status"] == "ACTIVE"]), done["bookings"])

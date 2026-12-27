@@ -14,7 +14,7 @@ from pydantic import ConfigDict, Field
 from backend.attendance import ADMINS
 from backend.attendance_insights import insights
 from backend.core import parse_campus_time
-from backend.deps import _authorize, _authorize_device, _handle_err, _require_role, _session_email, attendance, require_access, store
+from backend.deps import _authorize, _authorize_device, _handle_err, _require_role, _session_email, attendance, exam_seats, require_access, store
 from backend.routers.body import Body, FileText
 
 router = APIRouter(tags=["attendance"], dependencies=[Depends(require_access)])
@@ -284,6 +284,49 @@ def my_attendance(target_tenant_id: str, request: Request) -> Dict[str, Any]:
     try:
         _, email = _who(request, target_tenant_id)
         return attendance.mine(target_tenant_id, email)
+    except Exception as exc:
+        _handle_err(exc)
+
+
+# -- exams: what is about single students. The plans are in routers/exams.py -----------
+class ExamNeedReq(Body):
+    roll: str = Field(max_length=200)  # to remove: the "id" of the entry
+    group: str = Field(default="", max_length=80)
+    extra: int = 0
+    step_free: bool = False
+    remove: bool = False
+
+
+@router.get(f"{BASE}/my-exams")
+def my_exams(target_tenant_id: str, request: Request) -> Dict[str, Any]:
+    try:
+        return exam_seats.mine(target_tenant_id, _who(request, target_tenant_id)[1])
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@router.get(f"{BASE}/exam-seats/{{plan_id}}")
+def who_sits_where(target_tenant_id: str, plan_id: str, request: Request) -> Dict[str, Any]:
+    try:
+        role, email = _who(request, target_tenant_id)
+        return exam_seats.show(target_tenant_id, role, email, plan_id)
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@router.get(f"{BASE}/exam-needs")
+def exam_needs(target_tenant_id: str, request: Request) -> Dict[str, Any]:
+    """Who needs more time or a step-free room in exams."""
+    try:
+        return exam_seats.list_needs(target_tenant_id, _who(request, target_tenant_id)[0])
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@router.put(f"{BASE}/exam-needs")
+def change_exam_need(target_tenant_id: str, req: ExamNeedReq, request: Request) -> Dict[str, Any]:
+    try:
+        return exam_seats.change_need(target_tenant_id, _who(request, target_tenant_id)[0], req.roll, req.group, req.extra, req.step_free, req.remove)
     except Exception as exc:
         _handle_err(exc)
 

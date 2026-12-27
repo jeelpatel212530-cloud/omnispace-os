@@ -1455,21 +1455,98 @@ def exams_from_the_list_to_the_timetable(browser: Browser) -> None:
     assert page.locator("#examTable tbody tr").count() == 1
     s.open("tab-exams")
     expect(s.page.locator("#examPlans")).to_contain_text("No exams are published yet")
-    page.get_by_role("button", name="Publish: into the timetable").click()
-    expect(page.locator("#toast")).to_contain_text("Published: 3 exams")
-    expect(page.locator("#examForm")).to_be_hidden()
+    page.get_by_role("button", name="Look for another plan").click()
+    expect(page.locator("#toast")).to_contain_text("is a different plan", timeout=60000)
+    expect(page.locator("#examFigures")).to_contain_text("at another time")
+    page.get_by_role("button", name="Delete this plan").click()
+    page.locator("dialog [data-yes]").click()
+    page.click('#examPlans [data-act="openExams"]')
+    expect(page.get_by_role("button", name="Publish: into the timetable")).to_have_count(0)
+    page.get_by_role("button", name="Ask for approval").click()
+    expect(page.locator("#examState")).to_have_text("Waiting for approval")
+    a = Window(browser, "institution-owner")
+    a.open("tab-exams")
+    a.page.click('#examPlans [data-act="openExams"]')
+    a.page.get_by_role("button", name="Send it back").click()
+    a.page.fill("dialog [name=remark]", "Not on Monday")
+    a.page.locator("dialog").get_by_role("button", name="Send it back").click()
+    expect(a.page.locator("#examRemark")).to_contain_text("Not on Monday")
+    a.page.evaluate("() => { window.print = () => { window.printed = document.getElementById('printSheet').textContent; window.dispatchEvent(new Event('afterprint')); }; }")
+    a.page.get_by_role("button", name="Print", exact=True).click()
+    assert "CS402" in a.page.evaluate("() => window.printed")
+    a.page.get_by_role("button", name="Publish: into the timetable").click()
+    expect(a.page.locator("#toast")).to_contain_text("Published: 3 exams")
+    expect(a.page.locator("#examForm")).to_be_hidden()
     s.page.reload()
     s.page.click('#examPlans [data-act="openExams"]')
     expect(s.page.locator("#examTable")).to_contain_text("CS402")
     expect(s.page.locator("#examForm")).to_be_hidden()
     expect(s.page.get_by_role("button", name="Take it back")).to_have_count(0)
+    page = a.page
     page.get_by_role("button", name="Take it back").click()
     page.locator("dialog [data-yes]").click()
     expect(page.locator("#toast")).to_contain_text("Taken back")
     page.get_by_role("button", name="Delete this plan").click()
     page.locator("dialog [data-yes]").click()
     expect(page.locator("#examPlans")).to_contain_text("No exams planned yet")
-    assert not m.errors and not s.errors, (m.errors, s.errors)
+    assert not m.errors and not s.errors and not a.errors, (m.errors, s.errors, a.errors)
+
+
+def students_have_a_seat_and_more_time(browser: Browser) -> None:
+    a, s = Window(browser, "institution-owner"), Window(browser, "student")
+    page = a.open("tab-exams")
+    base, exams = page.evaluate("() => [`/api/v1/attendance/${here()}`, `/api/v1/exams/${here()}`]")
+    page.evaluate("""async ([base, student]) => {
+      await send("PUT", `${base}/settings`, { students: true });
+      const text = `Roll,Name,Email\\nR1,Asha Rao,${student}\\nR2,Ravi Shah,\\nR3,Meera Iyer,`.replaceAll("\\n", String.fromCharCode(10));
+      await send("POST", `${base}/students`, { file_name: "s.csv", file_base64: btoa(text), group: "9Z", apply: true });
+    }""", [base, "student@test.invalid"])
+    try:
+        page.reload()
+        page.get_by_role("button", name="Students who need more time").click()
+        page.fill("#needForm [name=roll]", "r3")
+        page.fill("#needForm [name=extra]", "45")
+        page.locator("#needForm").get_by_role("button", name="Add").click()
+        expect(page.locator("#needList")).to_contain_text("Meera Iyer")
+        page.locator("dialog.window").get_by_role("button", name="Close").click()
+        page.get_by_role("button", name="New exam plan").click()
+        day = page.evaluate("() => { let d = addDays(campusParts().date, 90); while (new Date(d + 'T12:00:00Z').getUTCDay() !== 2) d = addDays(d, 1); return d; }")
+        for name, value in (("name", "Resit"), ("first_day", day), ("last_day", day)):
+            page.fill(f"#examForm [name={name}]", value)
+        first = page.locator("#examLines .exam-line").first
+        first.locator("[name=code]").fill("ZZ900")
+        first.locator("[name=groups]").fill("9Z")
+        first.get_by_role("button", name="More").click()
+        page.fill("dialog.window [name=department]", "Physics")
+        page.locator("dialog.window").get_by_role("button", name="Done").click()
+        expect(first.get_by_role("button", name="More ✓")).to_be_visible()
+        page.get_by_role("button", name="Work it out").click()
+        expect(page.locator("#examTable")).to_contain_text("Own room, until", timeout=60000)
+        page.select_option("#examGroup", "d:Physics")
+        assert page.locator("#examTable tbody tr").count() == 1
+        page.get_by_role("button", name="Who sits where").click()
+        expect(page.locator("dialog.window")).to_contain_text("Meera Iyer")
+        expect(page.locator("dialog.window")).to_contain_text("Row 1, seat 2")
+        page.locator("dialog.window").get_by_role("button", name="Close").click()
+        page.get_by_role("button", name="Publish: into the timetable").click()
+        expect(page.locator("#toast")).to_contain_text("Published: 1 exam")
+        s.open("tab-exams")
+        s.page.reload()
+        expect(s.page.locator("#myExams")).to_contain_text("Row 1, seat 1")
+        s.page.click('#examPlans [data-act="openExams"]')
+        expect(s.page.locator("#examTable")).to_contain_text("ZZ900")
+        expect(s.page.locator("#examTable")).not_to_contain_text("Own room")
+        expect(s.page.get_by_role("button", name="Who sits where")).to_have_count(0)
+    finally:
+        page.evaluate("""async ([base, exams]) => {
+          const { plans } = await api(exams);
+          for (const p of plans) {
+            if (p.status === "PUBLISHED") await send("POST", `${exams}/plans/${p.plan_id}/withdraw`);
+            await api(`${exams}/plans/${p.plan_id}`, { method: "DELETE" });
+          }
+          await api(`${base}/everything`, { method: "DELETE" });
+        }""", [base, exams])
+    assert not a.errors and not s.errors, (a.errors, s.errors)
 
 
 def the_assistant_answers_from_a_document_and_asks_before_it_cancels(browser: Browser) -> None:
@@ -1586,7 +1663,7 @@ def signing_in_with_a_password_on_an_own_server(browser: Browser) -> None:
 CHECKS = [
     signed_out_shows_and_asks_nothing, every_role_loads_only_its_own_institution, slow_sign_in_still_gives_the_right_page, each_role_sees_what_it_can_use,
     signing_out_leaves_nothing, nothing_is_too_wide_on_a_phone, first_room_is_on_the_first_phone_screen, the_counters_add_up, works_with_the_keyboard,
-    teacher_uses_and_frees_a_room, a_room_in_use_is_asked_for, door_code_opens_the_room_on_a_phone, qr_codes_occupy_and_free_a_room, booking_clash_and_cancel, timetable_by_day_and_week, a_holiday_makes_a_pause, rooms_for_many_classes_and_the_admin_approves, exams_from_the_list_to_the_timetable, the_assistant_answers_from_a_document_and_asks_before_it_cancels, the_admin_sees_who_changed_what, the_agent_moves_a_class_and_takes_it_back, signing_in_with_a_password_on_an_own_server, timetable_files_are_looked_at_first, own_data_is_found_and_brought_in, every_building_has_the_same_numbers,
+    teacher_uses_and_frees_a_room, a_room_in_use_is_asked_for, door_code_opens_the_room_on_a_phone, qr_codes_occupy_and_free_a_room, booking_clash_and_cancel, timetable_by_day_and_week, a_holiday_makes_a_pause, rooms_for_many_classes_and_the_admin_approves, exams_from_the_list_to_the_timetable, students_have_a_seat_and_more_time, the_assistant_answers_from_a_document_and_asks_before_it_cancels, the_admin_sees_who_changed_what, the_agent_moves_a_class_and_takes_it_back, signing_in_with_a_password_on_an_own_server, timetable_files_are_looked_at_first, own_data_is_found_and_brought_in, every_building_has_the_same_numbers,
     attendance_from_the_list_to_the_report, empty_rooms_are_freed_and_given_back, own_storage_with_a_key_that_does_not_work,
     student_reports_a_fault_and_staff_repair_it, buildings_and_rooms_are_changed_and_deleted, shifts_equipment_and_walking_times, visitor_from_request_to_leaving, advanced_tools_answer_in_words, admin_runs_the_institution, extra_rights_count_at_once, no_right_opens_a_page_that_is_refused, the_admin_chooses_who_answers_questions, voice_is_loaded_when_it_is_used,
     everything_has_a_name_for_a_screen_reader, platform_asks_and_the_admin_sees_it_first, new_institution_gets_one_first_step, door_tablet, nothing_from_the_data_runs_as_a_script,

@@ -159,6 +159,8 @@ class Attendance:
         self.vault = vault
         self.persistence = persistence
         self.members = members
+        self.forget_exams: Callable[[str, Dict[str, str], str], None] = lambda *_a: None  # backend/exam_seats.py also knows students. Set in backend/deps.py
+        self.forget_all_exams: Callable[[str], None] = lambda _tenant: None
         self.class_is_here: Callable[..., Optional[datetime]] = lambda *_a, **_k: None  # set in backend/deps.py: people were seen in the room of a class
 
     # ------------------------------------------------------------------
@@ -196,6 +198,7 @@ class Attendance:
                 del kept[record_id]
         for name in ("attendance_records", "staff_days"):
             self.persistence.delete_from_archive_about(tenant_id, name)
+        self.forget_all_exams(tenant_id)
         self.store.attendance_settings.pop(tenant_id, None)
         self.store.emit_event(tenant_id, "ATTENDANCE_SWITCHED", {"what": "All attendance data was deleted. Attendance", "on": False})
         return self.settings(tenant_id)
@@ -362,8 +365,10 @@ class Attendance:
         if remove or forget:
             if roll.lower() not in students and not forget:
                 raise ValueError(f"There is nobody with the roll number {roll} in {group['name']}.")
-            roll = students.pop(roll.lower(), {"roll": roll})["roll"]
+            student = students.pop(roll.lower(), {"roll": roll})
+            roll = student["roll"]
             if forget:
+                self.forget_exams(tenant_id, student, group["name"])
                 self._forget(tenant_id, group_id, roll)
         else:
             if not ROLL.fullmatch(roll):

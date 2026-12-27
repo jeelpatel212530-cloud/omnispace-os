@@ -7,7 +7,7 @@
   <link rel="manifest" href="/manifest.json" />
   <meta name="theme-color" content="#111a2e" />
   <link rel="icon" href="/static/badges/shadow-wolf.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="/static/styles.css?v=d449eabee5a6" />
+  <link rel="stylesheet" href="/static/styles.css?v=269b8541eb22" />
 </head>
 <body class="signed-out">
   <a class="skip-link" href="#main">Go to the content</a>
@@ -304,7 +304,8 @@
     <!-- EXAMS -->
     <section id="tab-exams" class="panel" aria-labelledby="h-exams">
       <div class="section-head"><h2 id="h-exams" tabindex="-1">Exams</h2></div>
-      <section id="examList" class="card"><div class="card-head"><h3>Exam plans</h3><button type="button" class="btn primary" data-act="newExams" data-may="planExams">New exam plan</button></div>
+      <section id="myExamsCard" class="card hidden"><h3>My exams</h3><ul id="myExams" class="rows"></ul></section>
+      <section id="examList" class="card"><div class="card-head"><h3>Exam plans</h3><button type="button" id="btnExamNeeds" class="btn hidden" data-act="examNeeds">Students who need more time</button><button type="button" class="btn primary" data-act="newExams" data-may="planExams">New exam plan</button></div>
         <p class="muted" data-may="planExams">Say which exams there are and on which days. OmniSpace finds times, rooms and invigilators, so that no group has two exams at once and every student has a seat.</p>
         <ul id="examPlans" class="rows"></ul></section>
 
@@ -321,9 +322,12 @@
           </div>
           <details><summary>More choices, and who can look after rooms</summary>
             <div class="form-grid"><label>Students for one invigilator <input name="seats_per_invigilator" type="number" min="5" max="500" required /></label>
+              <label>Seats in one row, for the seating plan <input name="per_row" type="number" min="1" max="60" required /></label>
               <label class="check full"><input type="checkbox" name="sundays" /> Exams also on Sundays</label>
               <label class="check full"><input type="checkbox" name="only_exam_rooms" /> Only in rooms that are marked for exams</label></div>
-            <p class="muted">Choose who can look after a room. If you choose nobody, all teachers can.</p><div id="examTeachers" class="form-grid three"></div></details>
+            <p class="muted">Choose who can look after a room. If you choose nobody, all teachers can.</p><div id="examTeachers" class="form-grid three"></div>
+            <h4>Who is not there on a day</h4><ul id="examAway" class="rows plain"></ul>
+            <div class="filters"><label>Teacher <select id="examAwayWho"></select></label><label>Day <input id="examAwayDay" type="date" /></label><button type="button" class="btn" data-act="addAway">Add</button></div></details>
           <h4>The exams</h4>
           <p class="muted">Bring in a list from Excel or CSV (course, name, groups, students, minutes), or write them here. Without a number of students, the lists of the groups are counted.</p>
           <div class="table-wrap"><table class="table exam-lines"><thead><tr><th>Course</th><th>Name</th><th>Groups</th><th>Students</th><th>Minutes</th><th>Only on</th><th><span class="sr-only">Remove</span></th></tr></thead><tbody id="examLines"></tbody></table></div>
@@ -332,8 +336,10 @@
           <div class="inline-actions"><button type="submit" class="btn">Save</button><button type="button" id="btnSolveExams" class="btn primary" data-act="solveExams">Work it out</button>
             <button type="button" class="btn danger" data-act="deleteExams">Delete this plan</button></div>
         </form>
+        <div id="examRemark" class="result hidden"></div>
         <section id="examResult" class="card hidden" aria-label="The plan"><form class="filters"><label>Show <select id="examGroup"></select></label></form>
-          <ul id="examNotes" class="notes"></ul><div id="examTable"></div><div id="examButtons" class="inline-actions"></div></section>
+          <ul id="examNotes" class="notes"></ul><div id="examTable"></div><div id="examButtons" class="inline-actions"></div>
+          <details id="examCompare"><summary>Figures, and another plan beside it</summary><label>Compare with <select id="examOther"></select></label><div id="examFigures"></div></details></section>
       </div>
     </section>
 
@@ -902,29 +908,29 @@
     </div>
   </div>
 
-  <script src="/static/roles.js?v=d449eabee5a6"></script>
-  <script src="/static/ui.js?v=d449eabee5a6"></script>
-  <script src="/static/app.js?v=d449eabee5a6"></script>
-  <script src="/static/rooms.js?v=d449eabee5a6"></script>
-  <script src="/static/qr.js?v=d449eabee5a6"></script>
-  <script src="/static/bookings.js?v=d449eabee5a6"></script>
-  <script src="/static/agent.js?v=d449eabee5a6"></script>
-  <script src="/static/allocation.js?v=d449eabee5a6"></script>
-  <script src="/static/exams.js?v=d449eabee5a6"></script>
-  <script src="/static/sources.js?v=d449eabee5a6"></script>
-  <script src="/static/buildings.js?v=d449eabee5a6"></script>
-  <script src="/static/attendance.js?v=d449eabee5a6"></script>
-  <script src="/static/repairs.js?v=d449eabee5a6"></script>
-  <script src="/static/visitors.js?v=d449eabee5a6"></script>
-  <script src="/static/assistant.js?v=d449eabee5a6"></script>
-  <script src="/static/institution.js?v=d449eabee5a6"></script>
-  <script src="/static/people.js?v=d449eabee5a6"></script>
-  <script src="/static/platform.js?v=d449eabee5a6"></script>
-  <script src="/static/platform_access.js?v=d449eabee5a6"></script>
-  <script src="/static/advanced.js?v=d449eabee5a6"></script>
-  <script src="/static/workspace_spatial.js?v=d449eabee5a6"></script>
-  <script src="/static/vertical_and_upgrades.js?v=d449eabee5a6"></script>
+  <script src="/static/roles.js?v=269b8541eb22"></script>
+  <script src="/static/ui.js?v=269b8541eb22"></script>
+  <script src="/static/app.js?v=269b8541eb22"></script>
+  <script src="/static/rooms.js?v=269b8541eb22"></script>
+  <script src="/static/qr.js?v=269b8541eb22"></script>
+  <script src="/static/bookings.js?v=269b8541eb22"></script>
+  <script src="/static/agent.js?v=269b8541eb22"></script>
+  <script src="/static/allocation.js?v=269b8541eb22"></script>
+  <script src="/static/exams.js?v=269b8541eb22"></script>
+  <script src="/static/sources.js?v=269b8541eb22"></script>
+  <script src="/static/buildings.js?v=269b8541eb22"></script>
+  <script src="/static/attendance.js?v=269b8541eb22"></script>
+  <script src="/static/repairs.js?v=269b8541eb22"></script>
+  <script src="/static/visitors.js?v=269b8541eb22"></script>
+  <script src="/static/assistant.js?v=269b8541eb22"></script>
+  <script src="/static/institution.js?v=269b8541eb22"></script>
+  <script src="/static/people.js?v=269b8541eb22"></script>
+  <script src="/static/platform.js?v=269b8541eb22"></script>
+  <script src="/static/platform_access.js?v=269b8541eb22"></script>
+  <script src="/static/advanced.js?v=269b8541eb22"></script>
+  <script src="/static/workspace_spatial.js?v=269b8541eb22"></script>
+  <script src="/static/vertical_and_upgrades.js?v=269b8541eb22"></script>
   <!-- Loaded by app.js the first time somebody uses the voice assistant. -->
-  <script type="text/plain" id="voiceScript" data-src="/static/voice_assistant.js?v=d449eabee5a6"></script>
+  <script type="text/plain" id="voiceScript" data-src="/static/voice_assistant.js?v=269b8541eb22"></script>
 </body>
 </html>

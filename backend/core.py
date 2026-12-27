@@ -363,6 +363,7 @@ class OmniSpaceStore:
         self.waiting_messages: Dict[str, Dict[str, Any]] = {}
         self.data_sources: Dict[str, Dict[str, Any]] = {}
         self.exam_plans: Dict[str, Dict[str, Any]] = {}
+        self.exam_needs: Dict[str, Dict[str, Any]] = {}
         self.room_plans: Dict[str, Dict[str, Any]] = {}
         self.knowledge_documents: Dict[str, Dict[str, Any]] = {}
         self.local_passwords: Dict[str, Dict[str, Any]] = {}

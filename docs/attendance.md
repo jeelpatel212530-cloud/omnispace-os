@@ -20,6 +20,8 @@ this part is **off until the institution's admin switches it on**, and it is bui
 | Name and, if given, email of a student | encrypted with the institution's own key, in the list of the group | until the admin deletes the group |
 | Roll number and P, L, E or A for one class | plain, without a name | 30 days at hand, then in the archive for 3 years (the admin chooses) |
 | Sums per roll number and course | plain, without a name | as long as the group |
+| Who needs more time or a step-free room in exams | encrypted, see [exams](exams.md) | until the admin removes it |
+| Who sits where in a published exam | encrypted | until the plan is taken back or deleted |
 | Staff: date, came, went | with the email that is in the list of members anyway | the same |
 
 A teacher can correct a class for 7 days, the admin for 30. Every correction notes who made it and when. When the admin has
@@ -34,8 +36,8 @@ Never: fingerprints, faces, photos, phone numbers, addresses, reasons for being 
 
 | | |
 |---|---|
-| Student | only their own attendance |
-| Teacher | the classes they teach. A course without a named teacher can be taken by any teacher; who did it is always noted |
+| Student | only their own attendance, and their own exams with room and seat |
+| Teacher | the classes they teach, and who sits in an exam room they look after. A course without a named teacher can be taken by any teacher; who did it is always noted |
 | Facility manager | who of the staff is here today. No students |
 | Somebody whom the admin allows more | only what was allowed, see [extra roles](extra_roles.md). A class representative: the names of their own group, until the day after the class, and only until the teacher has taken it |
 | Admin | everything of the institution |

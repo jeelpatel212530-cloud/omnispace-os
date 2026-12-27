@@ -24,6 +24,15 @@ class ExamReq(Body):
     students: int = 0  # 0: as many as the lists of the groups say
     minutes: int = 180
     day: str = Field(default="", max_length=10)  # empty: any day
+    department: str = Field(default="", max_length=80)
+    special: int = 0  # so many write in a room of their own. If the lists of students say who needs that, they count
+    extra: int = 0  # with so many minutes more
+    step_free: bool = False
+
+
+class AwayReq(Body):
+    email: str = Field(max_length=200)
+    day: str = Field(max_length=10)
 
 
 class SettingsReq(Body):
@@ -34,6 +43,8 @@ class SettingsReq(Body):
     sundays: Optional[bool] = None
     only_exam_rooms: Optional[bool] = None
     invigilators: Optional[List[str]] = Field(default=None, max_length=1000)
+    away: Optional[List[AwayReq]] = Field(default=None, max_length=1000)
+    per_row: Optional[int] = None
 
 
 class PlanReq(Body):
@@ -51,6 +62,14 @@ class FileReq(Body):
 
 class PublishReq(Body):
     revision: str = Field(max_length=40)  # of the result that somebody has looked at
+
+
+class CopyReq(Body):
+    another: bool = False  # it has to be clearly different
+
+
+class RemarkReq(Body):
+    remark: str = Field(default="", max_length=300)
 
 
 def _who(request: Request, tenant_id: str) -> tuple[str, Optional[str]]:
@@ -109,6 +128,32 @@ def delete_plan(target_tenant_id: str, plan_id: str, request: Request) -> Dict[s
 def solve_plan(target_tenant_id: str, plan_id: str, request: Request) -> Dict[str, Any]:
     try:
         return exam_planner.solve(target_tenant_id, _who(request, target_tenant_id)[0], plan_id)
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@router.post(f"{BASE}/plans/{{plan_id}}/copy")
+def copy_plan(target_tenant_id: str, plan_id: str, req: CopyReq, request: Request) -> Dict[str, Any]:
+    try:
+        role, email = _who(request, target_tenant_id)
+        return exam_planner.copy(target_tenant_id, role, plan_id, req.another, email)
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@router.post(f"{BASE}/plans/{{plan_id}}/ask-approval")
+def ask_for_approval(target_tenant_id: str, plan_id: str, req: PublishReq, request: Request) -> Dict[str, Any]:
+    try:
+        role, email = _who(request, target_tenant_id)
+        return exam_planner.ask_approval(target_tenant_id, role, plan_id, email, req.revision)
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@router.post(f"{BASE}/plans/{{plan_id}}/send-back")
+def send_plan_back(target_tenant_id: str, plan_id: str, req: RemarkReq, request: Request) -> Dict[str, Any]:
+    try:
+        return exam_planner.send_back(target_tenant_id, _who(request, target_tenant_id)[0], plan_id, req.remark)
     except Exception as exc:
         _handle_err(exc)
 
