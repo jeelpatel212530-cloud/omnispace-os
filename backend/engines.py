@@ -590,7 +590,7 @@ class SanitizedETLWorker:
             told, said = classes.get(key), _said_by(ev)
             if not (ev["status"] == "ACTIVE" or ev.get("day_off")) or key[3] <= utc_now() or not (told or source in said):
                 continue
-            now = self._who_sits_there(said, source, _groups_of(told["cohort_id"]) if told else None, mentioned, whole)
+            now = dict(sorted(self._who_sits_there(said, source, _groups_of(told["cohort_id"]) if told else None, mentioned, whole).items()))
             if not now:
                 if ev["status"] == "ACTIVE":
                     gone.append(ev)

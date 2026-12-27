@@ -221,7 +221,8 @@ class TestRandomDays(AttendanceCase):
         for code in ROOMS:
             had, has = live_before[code].get("used_by"), live[code].get("used_by")
             if had and self.store.people_present(live_before[code], now) and has != had and not boss and me != had:
-                freed_at_door = what == "scan" and code == room and status == 200 and note in ("EARLY_RELEASE door", "CLASS_IS_HERE door", "CHECK_IN door", "CLAIM_ADHOC door")
+                # At the door they have met, and a class that is planned there now has the right to the room.
+                freed_at_door = what == "scan" and code == room and status == 200 and (note.endswith("door") or note.startswith("CLASS_IS_HERE") and bool(self.on(old, room, now, now + A_MINUTE)))
                 assert freed_at_door and has is None or what == "attendance" or what == "tablet" and code == room and has is None, f"{had} lost {code} to {has}"
             if has and has != had:
                 assert code not in closed, "somebody uses a closed room"

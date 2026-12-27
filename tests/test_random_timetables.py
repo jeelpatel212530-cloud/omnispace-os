@@ -192,6 +192,18 @@ class TestRandomTimetables(CsvCase):
         shown, done = (self.read(SYSTEM, change, term, apply)["over_bookings"] for apply in (False, True))
         self.assertEqual((shown, len(done)), (done, 1))
 
+    def test_the_order_in_which_a_database_gives_the_lists_is_no_change(self) -> None:
+        self.begin(0)
+        term, maths = (self.monday, self.monday + timedelta(days=6)), ("Maths", "A101", "Mon", HOURS[0])
+        for source, section in ((SYSTEM, "CSE 4B"), (FILE, "CSE 4A")):
+            self.read(source, [(*maths, section)], term, True)
+        (ev,) = self.rows()
+        turned = dict(reversed(ev["groups_by"].items()))
+        for groups_by in ({}, turned):  # PostgreSQL keeps the names inside a record in an order of its own
+            with deps.persistence.change(self.store, COLLEGE):
+                self.store.schedules[ev["event_id"]]["groups_by"] = groups_by
+        self.assertEqual([self.read(s, [(*maths, g)], term, True)["classes_to_change"] for s, g in ((SYSTEM, "CSE 4B"), (FILE, "CSE 4A"))], [0, 0])
+
     def test_the_calendar_is_what_the_timetables_say(self) -> None:
         for number in range(FIRST, FIRST + ROUNDS):
             self.begin(number)
