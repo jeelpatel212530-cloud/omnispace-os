@@ -47,16 +47,16 @@
     el.scrollIntoView({ block: "nearest" });
     return el;
   }
-  async function askAssistant(prompt) {
+  async function askAssistant(prompt, confirms = null) {
     note(prompt, "user");
     const waiting = note("One moment...", "bot");
     try {
-      const res = await send("POST", "/api/v1/copilot/chat", { prompt, space_id_context: state.selectedSpaceId || null });
+      const res = await send("POST", "/api/v1/copilot/chat", { prompt, space_id_context: state.selectedSpaceId || null, confirms });
       waiting.textContent = res.response;
       if (res.changed) refreshState();
       if (res.sources?.length) waiting.insertAdjacentHTML("beforeend", `<div class="muted small">From: ${esc(res.sources.join("; "))}</div>`);
       if (res.suggestion) waiting.insertAdjacentHTML("beforeend", `<div class="inline-actions"><button type="button" class="btn small" data-act="askThis" data-text="${esc(res.suggestion)}">${esc(res.suggestion)}</button></div>`);
-      if (res.needs_answer && res.tool_traces?.[0]?.tool === "ask_to_confirm") waiting.insertAdjacentHTML("beforeend", ' <div class="inline-actions"><button type="button" class="btn small" data-act="askThis" data-text="Yes">Yes, do it</button></div>');
+      if (res.confirms) waiting.insertAdjacentHTML("beforeend", ` <div class="inline-actions"><button type="button" class="btn small" data-act="askThis" data-text="Yes" data-confirms="${esc(res.confirms)}">Yes, do it</button></div>`);
       if (res.ui_action?.type === "open_class") waiting.insertAdjacentHTML("beforeend", ` <button type="button" class="btn small" data-act="openClassFromChat" data-id="${esc(res.ui_action.event_id)}" data-group="${esc(res.ui_action.group_id)}">Open the list</button>`);
       if (res.needs_answer) $("chatPrompt").focus();
     } catch (err) {
@@ -67,7 +67,7 @@
   }
   onSubmit("chatForm", async (f, form) => { form.reset(); await askAssistant(f.prompt); $("chatPrompt").focus(); });
   actions.openClassFromChat = ({ id, group }) => window.openClassAttendance(id, group);
-  actions.askThis = ({ text }) => askAssistant(text);
+  actions.askThis = ({ text, confirms }) => askAssistant(text, confirms || null);
 
   // ---- documents it answers from ------------------------------------------------------
   async function drawDocuments() {

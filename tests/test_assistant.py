@@ -8,6 +8,7 @@ from time import monotonic
 from typing import Any, Dict
 from zoneinfo import ZoneInfo
 
+from backend import assistant_reading as reading
 from backend import deps
 from backend.core import utc_now
 from tests.campus_case import COLLEGE, CampusCase
@@ -23,9 +24,6 @@ class AssistantCase(CampusCase):
         super().setUp()
         self.add_room("LAB-1", "sci", 20, "wet_lab")
         self.add_room("LAB-12", "sci", 20)
-
-    def email(self, who: Dict[str, Any]) -> str:
-        return self.call("GET", "/api/auth/me", who).json()["user"]["email"]
 
     def ask(self, text: str, who: Dict[str, Any] | None = None, **more: Any) -> Dict[str, Any]:
         """The answer; when it asks whether to do it, also the "yes". TestSure looks at the question itself."""
@@ -451,6 +449,28 @@ class TestSure(AssistantCase):
         self.first_answer("cancel my booking in A101 tomorrow")
         self.assertIn("Cancelled: Physics", self.first_answer("yes")["response"])
         self.assertEqual(self.store.schedules[event]["status"], "CANCELLED")
+
+    def test_a_yes_with_something_added_is_not_a_yes(self) -> None:
+        event = self.add_tomorrow("A101", 15, 16, created_by=self.email(self.teacher))
+        for unsure in ("ok wait", "yes later", "right, let me think", "yes, only if it rains", "sure?"):
+            with self.subTest(unsure):
+                self.first_answer("cancel my booking in A101 tomorrow")
+                self.first_answer(unsure)
+                self.assertEqual(self.store.schedules[event]["status"], "ACTIVE")
+        for clear in ("Yes, please.", "ok do it", "haan ji", "yes cancel it"):
+            with self.subTest(clear), deps.persistence.change(self.store, COLLEGE):
+                self.assertTrue(reading.CLEAR_YES.match(clear.lower()))
+
+    def test_a_yes_button_belongs_to_its_own_question(self) -> None:
+        mine = self.email(self.teacher)
+        first, second = self.add_tomorrow("A101", 15, 16, created_by=mine), self.add_tomorrow("A102", 15, 16, "Chemistry", created_by=mine)
+        old = self.first_answer("cancel my booking in A101 tomorrow")["confirms"]
+        new = self.first_answer("cancel my booking in A102 tomorrow")["confirms"]
+        self.assertEqual(self.post("/api/v1/copilot/chat", self.teacher, prompt="Yes", confirms=old).status_code, 409)
+        self.assertEqual({self.store.schedules[e]["status"] for e in (first, second)}, {"ACTIVE"})
+        self.assertIn("Cancelled: Chemistry", self.first_answer("Yes", confirms=new)["response"])
+        self.assertEqual(self.post("/api/v1/copilot/chat", self.teacher, prompt="Yes", confirms=new).status_code, 409)  # it works once
+        self.assertEqual(self.store.schedules[first]["status"], "ACTIVE")
 
     def test_a_yes_counts_only_for_what_was_asked_about(self) -> None:
         mine = self.email(self.teacher)

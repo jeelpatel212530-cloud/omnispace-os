@@ -395,10 +395,14 @@ def _handle_err(exc: Exception) -> None:
 
 
 def _current_session(request: Request) -> Optional[Dict[str, Any]]:
-    return auth_manager.get_session_from_headers_and_cookies(
+    session = auth_manager.get_session_from_headers_and_cookies(
         request.headers.get("authorization"),
         request.cookies.get(SESSION_COOKIE_NAME),
     )
+    scope = getattr(request, "scope", None)
+    if session and isinstance(scope, dict):  # with the role and institution of right now, for the list of who changed what
+        scope.setdefault("signed_in_as", dict(session))
+    return session
 
 
 def _resolve_actor(request: Request, tenant_id: str, role: str) -> Tuple[str, str]:
@@ -458,6 +462,9 @@ def platform_gate(
     institution's permission, and then acts with the role of that institution's admin.
     """
     platform_role = str(session["role"]) if session else role
+    if platform_role in PLATFORM_ROLES and isinstance(getattr(request, "scope", None), dict):
+        request.scope["platform_in"] = tenant_id  # type: ignore[union-attr]
+    extra_rights.note_visitor(False)
     if platform_role not in PLATFORM_ROLES:
         return role
     scope = getattr(request, "scope", None) or {}
@@ -478,6 +485,7 @@ def platform_gate(
         if record:
             email = str((session or {}).get("email") or platform_role)
             platform_access.record_use(tenant_id, email, path, changed=not is_read)
+        extra_rights.note_visitor(not is_sample)
         return "CENTRAL_ADMIN"
     if is_sample:
         return role

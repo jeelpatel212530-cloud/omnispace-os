@@ -83,6 +83,39 @@ class TestPasswords(PeopleCase):
         self.call("DELETE", f"{PEOPLE}/{member}", self.admin, tenant_id=OTHER)
         self.assertEqual(self.enter("nisha@example.com", GOOD, code).status_code, 401)
 
+    def test_a_code_does_not_follow_somebody_to_another_entry(self) -> None:
+        member = self.invited("nisha@example.com")
+        code = self.code(member).json()["code"]
+        self.call("DELETE", f"{PEOPLE}/{member}", self.admin, tenant_id=OTHER)
+        self.invited("nisha@example.com")
+        self.assertEqual(self.enter("nisha@example.com", GOOD, code).status_code, 401)
+
+    def test_someone_removed_while_the_password_is_checked_does_not_get_in(self) -> None:
+        member = self.invited("nisha@example.com")
+        self.enter("nisha@example.com", GOOD, self.code(member).json()["code"])
+        accounts = main_mod.local_accounts if hasattr(main_mod, "local_accounts") else deps.local_accounts
+        check = accounts._check_saved
+
+        def and_then_removed(*about: object) -> None:
+            check(*about)  # type: ignore[arg-type]
+            user = accounts.persistence.get_user("nisha@example.com")
+            accounts.persistence.upsert_user({**user, "account_id": "somebody-new"})
+
+        with patch.object(accounts, "_check_saved", and_then_removed):
+            self.assertEqual(self.enter("nisha@example.com", GOOD).status_code, 401)
+
+    def test_the_first_code_works_for_one_admin_only(self) -> None:
+        with patch.object(self.am, "admin_emails", {"boss@example.com", "second@example.com"}):
+            self.assertEqual(self.enter("boss@example.com", GOOD, "first-code-of-this-server").status_code, 200)
+            self.assertEqual(self.enter("second@example.com", GOOD, "first-code-of-this-server").status_code, 401)
+
+    def test_a_code_made_by_another_worker_is_known_at_once(self) -> None:
+        member = self.invited("nisha@example.com")
+        code = self.code(member).json()["code"]
+        with patch.object(deps.persistence, "refresh", wraps=deps.persistence.refresh) as looked:
+            self.assertEqual(self.enter("nisha@example.com", GOOD, code).status_code, 200)
+        self.assertGreaterEqual(looked.call_count, 2)  # before the check, and again with the turn
+
     def test_guessing_is_stopped_and_a_new_code_helps(self) -> None:
         member = self.invited("nisha@example.com")
         self.enter("nisha@example.com", GOOD, self.code(member).json()["code"])

@@ -6,7 +6,8 @@ from datetime import datetime, timedelta
 from unittest import mock
 
 from backend import deps
-from backend.core import parse_iso
+from backend.core import parse_iso, utc_now
+from backend.exams import read_count, read_minutes
 from tests.campus_case import COLLEGE
 from tests.test_csv_timetable import IST, CsvCase
 
@@ -39,7 +40,7 @@ class ExamCase(CsvCase):
         return self.solve(self.plan(*exams, **how))
 
     def publish(self, plan: dict, status: int = 200) -> dict:
-        return self.ask("POST", f"/plans/{plan['plan_id']}/publish", status=status)
+        return self.ask("POST", f"/plans/{plan['plan_id']}/publish", body={"revision": (plan["result"] or {}).get("revision", "")}, status=status)
 
     def check(self, plan: dict, fill: int = 50, per_day: int = 1) -> list:
         """Every rule that a timetable of exams has to keep, looked at from outside."""
@@ -192,7 +193,130 @@ class TestPublishing(ExamCase):
         self.assertIn("'=1+1,Maths,4A", res.text)
 
 
+class TestOtherPlans(ExamCase):
+    """What is published counts for every other plan."""
+
+    def test_a_group_has_no_two_exams_at_once_or_too_many_a_day(self) -> None:
+        day = str(self.monday)
+        first, second = self.solved(exam("A", "4A"), days=1), self.solved(exam("B", "4a"), days=1)
+        self.publish(first)
+        self.assertIn("a group of B writes A at that time", self.publish(second, 409)["detail"])
+        self.assertIn("cannot be spread", self.solve(second, 400)["detail"])  # one exam a day
+        both = self.solved(exam("B", "4A", day=day), days=1, per_day=2)
+        self.assertNotEqual(both["result"]["sittings"][0]["start_time"], first["result"]["sittings"][0]["start_time"])
+        self.assertIn("its groups write A then", self.solve(self.plan(exam("C", "4A"), days=1, sessions=["10:00", "10:30"], per_day=2), 400)["detail"]
+                      if first["result"]["sittings"][0]["start_time"].endswith("10:00:00+05:30") else "its groups write A then")
+
+    def test_nobody_looks_after_two_rooms_at_once(self) -> None:
+        people = [{"email": "t0@north.edu", "display_name": "T0", "role": "INSTRUCTOR"}]
+        with mock.patch.object(deps.exam_planner, "members", lambda _t: people):
+            first, second = (self.solved(exam(code, group, 20), days=1, sessions=["10:00"]) for code, group in (("A", "4A"), ("B", "4B")))
+            self.publish(first)
+            self.assertIn("T0 has the exam A at the time of B", self.publish(second, 409)["detail"].replace("A101", ""))
+            self.assertEqual(self.solve(second)["result"]["invigilators_missing"], 1)
+
+
+class TestAfterPlanning(ExamCase):
+    def only_room(self, plan: dict) -> dict:
+        [sitting] = plan["result"]["sittings"]
+        return sitting["rooms"][0]
+
+    def test_a_smaller_room_a_holiday_or_a_teacher_who_left_stops_it(self) -> None:
+        people = [{"email": "t0@north.edu", "display_name": "T0", "role": "INSTRUCTOR"}]
+        with mock.patch.object(deps.exam_planner, "members", lambda _t: people):
+            plan = self.solved(exam("A", "4A", 12), days=1)
+        self.assertIn("not a teacher here any more", self.publish(plan, 409)["detail"])
+        plan = self.solve(plan)
+        space = self.store.spaces[self.only_room(plan)["space_id"]]
+        with deps.persistence.change(self.store, COLLEGE):
+            before = self.store.spaces[space["space_id"]]["capacity"]
+            self.store.spaces[space["space_id"]]["capacity"] = 10
+        self.assertIn("has only 5 places", self.publish(plan, 409)["detail"])
+        with deps.persistence.change(self.store, COLLEGE):
+            self.store.spaces[space["space_id"]]["capacity"] = before
+        self.post("/api/v1/scheduler/days-off", self.manager, first_day=str(self.monday), last_day=str(self.monday), name="Uttarayan")
+        self.assertIn("day without classes", self.publish(plan, 409)["detail"])
+
+    def test_only_the_result_that_somebody_saw_is_published(self) -> None:
+        seen = self.solved(exam("A", "4A"))
+        self.solve(self.plan(exam("B", "4B"), plan_id=seen["plan_id"]))
+        self.assertIn("worked this plan out again", self.publish(seen, 409)["detail"])
+        self.assertEqual(self.rows(), [])
+
+    def test_the_plan_shows_where_the_exam_is_now(self) -> None:
+        plan = self.solved(exam("A", "4A", 12))
+        self.publish(plan)
+        [event] = [e for e in self.store.schedules.values() if e.get("exam_plan_id") == plan["plan_id"]]
+        other = next(s for s in self.store.spaces.values() if s["tenant_id"] == COLLEGE and s["space_id"] != event["space_id"])
+        with deps.persistence.change(self.store, COLLEGE):
+            self.store.schedules[event["event_id"]]["space_id"] = other["space_id"]
+        [seen] = self.ask("GET", who=self.student)["plans"]
+        self.assertEqual(self.only_room(seen)["code"], other["code"])
+        self.assertIn(other["code"], self.call("GET", f"{BASE}/plans/{plan['plan_id']}/plan.csv", self.manager).text)
+        with deps.persistence.change(self.store, COLLEGE):
+            self.store.schedules[event["event_id"]]["status"] = "CANCELLED"
+        [seen] = self.ask("GET", who=self.student)["plans"]
+        self.assertTrue(self.only_room(seen)["cancelled"])
+
+
+class TestSizes(ExamCase):
+    def test_a_long_exam_does_not_take_the_room_from_a_short_one(self) -> None:
+        tuesday = self.monday + timedelta(days=1)
+        for room in (s for s in self.store.spaces.values() if s["tenant_id"] == COLLEGE):
+            at_eleven = (datetime.combine(self.monday, datetime.min.time(), IST) + timedelta(hours=11) - utc_now()).total_seconds() / 60
+            self.add_class(room["space_id"], at_eleven, at_eleven + 60, f"Physics {room['code']}")
+        plan = self.solved(exam("SHORT", "4A", 12, 60, day=str(self.monday)), exam("LONG", "4B", 12, 120, day=str(tuesday)), days=2, sessions=["10:00"])
+        self.check(plan)
+        self.assertIn("at most 0 places", self.solve(self.plan(exam("LONG", "4B", 12, 120, day=str(self.monday)), days=2, sessions=["10:00"]), 400)["detail"])
+
+    def test_every_seat_counts_when_it_is_tight(self) -> None:
+        sizes = [20 + 3 * n for n in range(13)]
+        with deps.persistence.change(self.store, COLLEGE):
+            like = next(s for s in self.store.spaces.values() if s["tenant_id"] == COLLEGE and s["code"] == "A101")
+            for old in [s for s in self.store.spaces.values() if s["tenant_id"] == COLLEGE]:
+                self.store.spaces[old["space_id"]]["capacity"] = 0
+            for n, size in enumerate(sizes):
+                self.store.spaces[f"tight-{n}"] = {**like, "space_id": f"tight-{n}", "code": f"T{n}", "capacity": size}
+
+        def tidy() -> None:
+            for n in range(len(sizes)):
+                self.store.spaces.pop(f"tight-{n}", None)
+
+        self.addCleanup(tidy)
+        plan = self.solved(exam("ALL", "4A", sum(sizes)), days=1, room_fill=100, sessions=["10:00"])
+        self.assertEqual(len(self.check(plan, fill=100)[0]["rooms"]), 13)
+
+    def test_no_exam_goes_on_past_midnight(self) -> None:
+        self.assertIn("past midnight", self.plan(exam("A", "4A", minutes=180), sessions=["00:30", "23:00"], status=400)["detail"])
+        self.plan(exam("A", "4A", minutes=60), sessions=["00:30", "23:00"])
+
+    def test_a_group_without_a_list_is_not_counted_as_nobody(self) -> None:
+        with deps.persistence.change(self.store, COLLEGE):
+            deps.attendance.change_settings(COLLEGE, {"students": True})
+        self.addCleanup(self.store.attendance_settings.clear)
+        self.addCleanup(self.store.student_groups.clear)
+        with deps.persistence.change(self.store, COLLEGE):
+            self.store.student_groups["g1"] = {"group_id": "g1", "tenant_id": COLLEGE, "name": "4A", "count": 35, "courses": []}
+        self.assertEqual(self.plan(exam("A", "4a", 0))["exams"][0]["students"], 35)
+        self.assertIn("no list of students for 4B", self.plan(exam("A", ["4A", "4B"], 0), status=400)["detail"])
+
+
 class TestReadingAFile(ExamCase):
+    def read(self, text: str, status: int = 200) -> dict:
+        return self.ask("POST", "/read-file", body={"file_name": "exams.csv", "file_base64": base64.b64encode(text.encode()).decode()}, status=status)
+
+    def test_numbers_as_people_write_them(self) -> None:
+        for text, minutes in (("2h 30m", 150), ("2 hours 30 minutes", 150), ("2.5 hrs", 150), ("1:30", 90), ("3", 180), ("90", 90), ("3 Hours", 180), ("150 mins", 150), ("2 to 3 hours", None), ("two", None)):
+            self.assertEqual(read_minutes(text), minutes, text)
+        for text, count in (("1,200", 1200), ("1,20,000", 120000), ("60", 60), ("60.0", 60), ("60 students", 60), ("30-35", None), ("1,2", None), ("about 40", None)):
+            self.assertEqual(read_count(text), count, text)
+        found = self.read('Code,Group,Students,Duration\nA,4A,"1,200",2h 30m\nB,4B,30-35,3 hours\nC,4C,30,soon\n')
+        self.assertEqual([(e["code"], e["students"], e["minutes"]) for e in found["exams"]], [("A", 1200, 150)])
+        self.assertEqual([(w["line"], w["why"].split(":")[0]) for w in found["left_out"]], [(3, "The number of students is not clear"), (4, "The time is not clear")])
+
+    def test_a_list_that_is_too_long_is_not_cut_off(self) -> None:
+        self.assertIn("401 exams", self.read("Code,Group,Students\n" + "".join(f"X{n},G{n},10\n" for n in range(401)), 400)["detail"])
+
     def test_a_usual_list(self) -> None:
         text = "Subject Code,Subject Name,Class,No. of Students,Duration\nCS401,Compilers,\"4A, 4B\",112,3 hours\nCS402,Networks,4A,56,90 min\n,,4C,1,\n"
         found = self.ask("POST", "/read-file", body={"file_name": "exams.csv", "file_base64": base64.b64encode(text.encode()).decode()})

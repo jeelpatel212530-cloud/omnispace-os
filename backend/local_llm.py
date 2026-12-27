@@ -13,7 +13,7 @@ import json
 import os
 import re
 from array import array
-from math import sqrt
+from math import isfinite, sqrt
 from time import monotonic
 from typing import Any, Callable, Dict, List, Optional
 
@@ -90,9 +90,9 @@ class LocalModel:
             try:
                 rows = sorted(said["data"], key=lambda row: row.get("index", 0))
                 found += [[float(x) for x in row["embedding"]] for row in rows]
-            except (KeyError, TypeError, ValueError) as exc:
+            except (AttributeError, KeyError, TypeError, ValueError) as exc:
                 raise LocalModelError(f"not understood: {type(exc).__name__}") from exc
-        if len(found) != len(texts) or len({len(f) for f in found}) > 1:
+        if len(found) != len(texts) or len({len(f) for f in found}) > 1 or not all(isfinite(x) for f in found for x in f):
             raise LocalModelError("the model did not answer for every text")
         return found
 

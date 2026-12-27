@@ -126,7 +126,8 @@ for _right in reversed(RIGHTS):
         AT_ROUTE.setdefault(_route, []).append(_right)
 
 # Requests that do several things: they ask role_for() for each of them.
-ASKS_ITSELF = {"GET /api/v1/state", "POST /api/v1/telemetry/qr-action", "POST /api/v1/connectors/qr-scan", "POST /api/v1/kiosk/{target_tenant_id}/{space_id}/voice"}
+ASKS_ITSELF = {"GET /api/v1/state", "POST /api/v1/telemetry/qr-action", "POST /api/v1/connectors/qr-scan", "POST /api/v1/kiosk/{target_tenant_id}/{space_id}/voice",
+               "PUT /api/v1/agent/{target_tenant_id}/settings", "POST /api/v1/agent/{target_tenant_id}/proposals/{proposal_id}/{decision}"}
 # What people booked themselves they can always cancel, and everybody sees the exams that are published
 NEVER_REFUSED = {"DELETE /api/v1/scheduler/events/{event_id}", f"GET {EXAMS}"}
 
@@ -161,6 +162,18 @@ class Asking(NamedTuple):
 
 
 _asking: ContextVar[Asking] = ContextVar("extra_rights", default=Asking())  # noqa: B039 (never changed, only replaced)
+
+
+# Somebody of the platform's team, whom the institution's admin has let in for a while. They act with the role of the admin.
+_visitor: ContextVar[bool] = ContextVar("visitor", default=False)
+
+
+def note_visitor(is_one: bool) -> None:
+    _visitor.set(is_one)
+
+
+def is_visitor() -> bool:
+    return _visitor.get()
 
 
 def refusal(right: Right) -> PermissionDeniedError:

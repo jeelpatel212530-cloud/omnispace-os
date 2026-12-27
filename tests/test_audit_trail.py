@@ -3,10 +3,12 @@
 import json
 import tempfile
 import unittest
+from datetime import timedelta
 from typing import Any, Dict, List
 from unittest.mock import patch
 
 from backend import audit_trail, backup, deps
+from backend.core import utc_now
 from backend.database import transaction
 from backend.persistence import PersistenceManager
 from tests.campus_case import COLLEGE, CampusCase
@@ -85,6 +87,24 @@ class TestWhatIsWrittenDown(AuditCase):
         self.assertEqual(seen, [7, 6, 5, 4, 3, 2, 1])
 
 
+    def test_door_tablets_accounts_and_sessions(self) -> None:
+        made = self.post("/api/v1/auth/kiosk-tokens", self.admin, space_id="A101")
+        self.assertEqual(made.status_code, 200, made.text)
+        self.assertEqual(self.lines()[0]["changed"], ["door_tablets"])
+        self.assertEqual(self.call("POST", "/api/v1/auth/revoke", self.teacher, {}).status_code, 200)
+        self.assertEqual((self.lines()[0]["changed"], self.lines()[0]["role"]), (["sessions"], "INSTRUCTOR"))
+
+    def test_a_changed_role_counts_at_once(self) -> None:
+        """The token of somebody still says what they were when they signed in."""
+        deps.auth_manager.update_user_role(self.email(self.student), "INSTRUCTOR")
+        self.assertEqual(self.post("/api/v1/work-orders/report", self.student, space_id="A101", description="Lamp").status_code, 200)
+        self.assertEqual(self.lines()[0]["role"], "INSTRUCTOR")
+        mover = self.login("FACILITY_MANAGER", HOME, "mover@example.com")
+        deps.persistence.update_user_role("mover@example.com", "FACILITY_MANAGER", COLLEGE)
+        self.assertEqual(self.post("/api/v1/work-orders/report", mover, space_id="A101", description="Lamp").status_code, 200)
+        self.assertEqual(self.lines()[0]["who"], "mover@example.com")
+
+
 class TestTampering(AuditCase):
     def setUp(self) -> None:
         super().setUp()
@@ -134,18 +154,38 @@ class TestTampering(AuditCase):
     def test_another_server_secret_is_not_called_tampering(self) -> None:
         with patch.dict("os.environ", {"DATA_ENCRYPTION_SECRET": "another-secret-for-this-test-only-0123456789"}):
             found = deps.audit_trail.check(COLLEGE, "CENTRAL_ADMIN")
-            self.assertTrue(found["fine"], found)
+            self.assertEqual((found["fine"], found["problems"], found["unchecked"]), (False, [], 5))  # not tampering, but not proved either
             self.assertIn("5 lines were sealed with an earlier secret", found["note"])
 
     def test_what_is_past_its_time_goes_without_alarm(self) -> None:
-        rows = self.rows()
-        self.sql("DELETE FROM omnispace_logs WHERE id <= ?", rows[1][0])
-        with transaction(deps.persistence.database, change=True) as session:
-            session.name_institution(COLLEGE)
-            audit_trail.shortened(session, COLLEGE)
+        self.assertEqual(self.forget_the_first(2), 2)
         self.assertTrue(self.check()["fine"], self.check())
         self.report()
         self.assertTrue(self.check()["fine"])
+        self.assertEqual(self.forget_the_first(1), 1)
+        self.assertTrue(self.check()["fine"], self.check())
+
+    def forget_the_first(self, how_many: int) -> int:
+        """What happens at night with lines that are past their time."""
+        kept = len(self.rows()) - how_many
+        tomorrow = (utc_now() + timedelta(days=1)).isoformat()
+        with transaction(deps.persistence.database, change=True) as session:
+            session.name_institution(COLLEGE)
+            return deps.persistence._tidy_by_age(session, COLLEGE, "audit_trail", kept, tomorrow)
+
+    def test_tidying_up_hides_nothing(self) -> None:
+        self.sql("DELETE FROM omnispace_logs WHERE id = ?", self.rows()[0][0])
+        self.noticed("oldest lines are missing")
+        deps.persistence.tidy(self.store)
+        self.noticed("oldest lines are missing")
+        self.assertEqual(self.forget_the_first(2), 0)
+        self.noticed("oldest lines are missing")
+
+    def test_a_changed_line_does_not_go_unseen_with_its_time(self) -> None:
+        row_id, body = self.rows()[1]
+        self.sql("UPDATE omnispace_logs SET body = ? WHERE id = ?", json.dumps({**body, "timestamp": "2020-01-01T00:00:00+00:00"}), row_id)
+        self.assertEqual(self.forget_the_first(3), 0)
+        self.noticed("Line 2 ")
 
     def test_it_is_still_fine_after_a_backup_is_put_back(self) -> None:
         with patch.dict("os.environ", {"BACKUP_KEY": "k" * 40}):

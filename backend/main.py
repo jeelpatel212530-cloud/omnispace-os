@@ -312,7 +312,7 @@ class SaveChanges:
             await self.app(inner, replay, keep)
             status = answer[0]["status"]
             if status < 500:
-                note = partial(self._line, inner, answer[0], body)
+                note = partial(self._line, inner, answer[0], body, work)
                 save = partial(work.finish, refused=status >= 400, strict=strict, note=note)
                 if hold:
                     await run_in_threadpool(save)
@@ -344,16 +344,19 @@ class SaveChanges:
     def _is_download(start: Dict[str, Any]) -> bool:
         return any(name == b"content-disposition" and value.startswith(b"attachment") for name, value in start["headers"])
 
-    def _line(self, scope: Dict[str, Any], start: Dict[str, Any], body: bytes, changes: Changes) -> Optional[Dict[str, Any]]:
+    def _line(self, scope: Dict[str, Any], start: Dict[str, Any], body: bytes, work: Work, changes: Changes) -> Optional[Dict[str, Any]]:
         """This request in the list of who changed what. Never what was sent: only which records it was about."""
         request = Request(scope)
-        claims = _signed_in(request)
+        claims = scope.get("signed_in_as") or _signed_in(request)  # the token may be older than somebody's role
         route = scope.get("route")
         if not claims or route is None:
             return None
         about = {k: v for k, v in scope.get("path_params", {}).items() if k not in ("tenant_id", "target_tenant_id")}
-        changed = {name for rows in changes.rows.values() for name, _, _ in rows}
-        return audit_trail.of_request(claims, self._institution(request, body)[0], scope["method"], route.path, about, start["status"], changed, self._is_download(start))
+        changed = {name for rows in changes.rows.values() for name, _, _ in rows} | work.touched
+        tenant_id = scope.get("platform_in") if claims.get("role") in PLATFORM_ROLES else claims.get("tenant_id")
+        if tenant_id not in store.organizations:
+            tenant_id = self._institution(request, body)[0]
+        return audit_trail.of_request(claims, tenant_id, scope["method"], route.path, about, start["status"], changed, self._is_download(start))
 
     @staticmethod
     def _institution(request: Request, body: bytes) -> List[str]:

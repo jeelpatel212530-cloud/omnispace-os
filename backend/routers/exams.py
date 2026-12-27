@@ -49,6 +49,10 @@ class FileReq(Body):
     file_base64: FileText
 
 
+class PublishReq(Body):
+    revision: str = Field(max_length=40)  # of the result that somebody has looked at
+
+
 def _who(request: Request, tenant_id: str) -> tuple[str, Optional[str]]:
     _, role = _authorize(request, tenant_id)
     return role, _session_email(request)
@@ -110,10 +114,10 @@ def solve_plan(target_tenant_id: str, plan_id: str, request: Request) -> Dict[st
 
 
 @router.post(f"{BASE}/plans/{{plan_id}}/publish")
-def publish_plan(target_tenant_id: str, plan_id: str, request: Request) -> Dict[str, Any]:
+def publish_plan(target_tenant_id: str, plan_id: str, req: PublishReq, request: Request) -> Dict[str, Any]:
     try:
         role, email = _who(request, target_tenant_id)
-        return exam_planner.publish(target_tenant_id, role, plan_id, email)
+        return exam_planner.publish(target_tenant_id, role, plan_id, email, req.revision)
     except Exception as exc:
         _handle_err(exc)
 

@@ -72,6 +72,9 @@ class CampusCase(AccessControlCase):
     def room(self, code: str) -> dict:
         return next(s for s in self.state()["spaces"] if s["code"] == code)
 
+    def email(self, who: dict) -> str:
+        return self.call("GET", "/api/auth/me", who).json()["user"]["email"]
+
     def post(self, path: str, who: dict, **body):
         return self.call("POST", path, who, {"tenant_id": COLLEGE, "role": "", **body})
 

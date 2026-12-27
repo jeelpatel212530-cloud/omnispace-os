@@ -19,6 +19,7 @@ from threading import Lock
 from typing import Any, Dict, Iterable, List, NamedTuple, Optional, Tuple
 
 from backend.core import OmniSpaceStore, PermissionDeniedError, iso_now
+from backend.extra_rights import is_visitor
 from backend.local_llm import LocalModel, LocalModelError, alike, pack_vector, unpack_vector
 from backend.platform_access import PLATFORM_ROLES, SAMPLE_ORGS
 
@@ -85,9 +86,12 @@ class Knowledge:
     # The documents
     # ------------------------------------------------------------------
     def _of(self, tenant_id: str, role: str) -> List[Dict[str, Any]]:
-        """The documents this person may read. The platform's own team reads none of a real institution."""
+        """
+        The documents this person may read. The platform's own team reads none of a real institution, also not while
+        its admin lets them in: then they act with the role of the admin, but it is still them who read.
+        """
         self.store._assert_tenant(tenant_id)
-        if role in PLATFORM_ROLES and tenant_id not in SAMPLE_ORGS:
+        if (role in PLATFORM_ROLES or is_visitor()) and tenant_id not in SAMPLE_ORGS:
             return []
         staff = role in STAFF or role in PLATFORM_ROLES
         return [d for d in self.store.knowledge_documents.values() if d["tenant_id"] == tenant_id and (staff or d["audience"] == "EVERYBODY")]

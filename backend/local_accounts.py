@@ -3,10 +3,11 @@ Signing in with a password, for an institution's own server that has no internet
 
 Off unless LOCAL_ACCOUNTS=true, and never on a shared server. An admin makes a code for somebody on the list of people, and
 gives it to them personally. With it they choose their own password, so no admin ever knows one. The first admin uses
-FIRST_ADMIN_CODE from the settings of the server, which stops working once that admin has a password.
+FIRST_ADMIN_CODE from the settings of the server, which stops working once any of the first admins has a password.
 
-Passwords and codes are kept only as scrypt hashes. A password belongs to one account (account_id): someone who was removed and
-is invited again needs a new code, and a new password ends every session that is still open.
+Passwords and codes are kept only as scrypt hashes. A code belongs to one entry on the list of people of one institution, and a
+password to one account (account_id): someone who was removed and is invited again, here or elsewhere, needs a new code. A new
+password ends every session that is still open.
 """
 
 from __future__ import annotations
@@ -92,7 +93,7 @@ class LocalAccounts:
         code = "-".join(secrets.token_hex(2) for _ in range(4))
         until = (utc_now() + timedelta(days=CODE_DAYS)).isoformat()
         saved = store.local_passwords.get(email) or {}
-        store.local_passwords[email] = {**saved, "tenant_id": tenant_id, "email": email, "code": hashed(code), "code_until": until, "code_by": by}
+        store.local_passwords[email] = {**saved, "tenant_id": tenant_id, "email": email, "code": hashed(code), "code_until": until, "code_by": by, "code_for": member["member_id"]}
         self._was_right(email)  # whoever is waiting because of wrong tries can go on
         return {"email": email, "code": code, "valid_until": until}
 
@@ -103,9 +104,11 @@ class LocalAccounts:
             raise AuthError("Passwords are not used on this server.")
         email = email.strip().lower()
         self._check_tries(email)
+        self.persistence.refresh(store)  # this address opens no change of its own, and another worker may have made the code
         saved = store.local_passwords.get(email) or {}
+        first = False
         if code:
-            self._check_code(email, code, saved)
+            first = self._check_code(store, email, code, saved)
             check_password(password, email)
             new = hashed(password)
         else:
@@ -113,25 +116,44 @@ class LocalAccounts:
             new = ""
         for _ in range(3):
             home = self.auth.home_of(email)
-            with self.persistence.change(store, home):
+            # Of all the people who could use the first admin's code, only one gets in with it, so their turns are held together.
+            homes = {home, *(self.auth.home_of(e) for e in self.auth.admin_emails)} if first else {home}
+            with self.persistence.change(store, *sorted(homes)):
                 if self.auth.home_of(email) != home or (store.local_passwords.get(email) or {}) != saved:
                     continue
+                # Checking a password takes a moment, and in it somebody may have been removed or invited anew.
+                if not new and not self._is_theirs(email, saved):
+                    raise AuthError(WRONG)
+                if new and not (self._first_code_works(store, email) if first else self._code_is_for(home, email, saved)):
+                    raise AuthError(WRONG_CODE)
                 user = self._let_in(store, email, home, new)
                 self._was_right(email)
                 return user, "password chosen" if new else "signed in"
         raise AuthError("Your account is being changed. Please try again in a moment.")
 
-    def _check_code(self, email: str, code: str, saved: Dict[str, Any]) -> None:
+    def _check_code(self, store: Any, email: str, code: str, saved: Dict[str, Any]) -> bool:
+        """Raises if the code is not right. Returns whether it is the one of the first admin."""
         code = code.strip().lower()
-        good = matches(code, saved.get("code") or NOBODY) and parse_iso(saved["code_until"]) > utc_now()
-        first = email in self.auth.admin_emails and not saved.get("password") and len(self.first_code) >= 12 and secrets.compare_digest(code.encode(), self.first_code.lower().encode())
-        if not good and not first:
-            raise AuthError(WRONG_CODE)
+        if matches(code, saved.get("code") or NOBODY) and parse_iso(saved["code_until"]) > utc_now() and self._code_is_for(self.auth.home_of(email), email, saved):
+            return False
+        if len(self.first_code) >= 12 and secrets.compare_digest(code.encode(), self.first_code.lower().encode()) and self._first_code_works(store, email):
+            return True
+        raise AuthError(WRONG_CODE)
+
+    def _first_code_works(self, store: Any, email: str) -> bool:
+        return email in self.auth.admin_emails and not any((store.local_passwords.get(e) or {}).get("password") for e in self.auth.admin_emails)
+
+    def _code_is_for(self, home: str, email: str, saved: Dict[str, Any]) -> bool:
+        """Whether the entry on the list of people for which the code was made is still there."""
+        return saved.get("tenant_id") == home and any(m["member_id"] == saved.get("code_for") and m["email"].lower() == email for m in self.governance.members(home))
+
+    def _is_theirs(self, email: str, saved: Dict[str, Any]) -> bool:
+        user = self.persistence.get_user(email)
+        return bool(user and user["account_id"] == saved.get("account_id"))
 
     def _check_saved(self, email: str, password: str, saved: Dict[str, Any]) -> None:
-        user = self.persistence.get_user(email)
         good = matches(password, saved.get("password") or NOBODY)
-        if not good or not user or user["account_id"] != saved.get("account_id"):
+        if not good or not self._is_theirs(email, saved):
             raise AuthError(WRONG)
 
     def _let_in(self, store: Any, email: str, home: str, new: str) -> Dict[str, Any]:

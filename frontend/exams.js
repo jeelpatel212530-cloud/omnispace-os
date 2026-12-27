@@ -93,7 +93,7 @@
     const groups = [...new Map(r.sittings.flatMap((s) => s.groups).map((g) => [g.toLowerCase(), g])).values()].sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
     fillSelect("examGroup", [["", "All groups"], ...groups.map((g) => [g, g])]);
     const chosen = groups.includes(wanted) ? wanted : "";
-    const rooms = (s) => s.rooms.map((room) => `<li><strong>${esc(room.code)}</strong>, ${plural(room.students, "student")}${planner
+    const rooms = (s) => s.rooms.map((room) => `<li><strong>${esc(room.code)}</strong>${room.cancelled ? ' <span class="badge CRITICAL">Cancelled</span>' : ""}, ${plural(room.students, "student")}${planner
       ? `<div class="muted small">${esc(room.invigilators.map((w) => names.get(w) || w).join(", ") || "Nobody looks after it yet")}</div>` : room.you ? ' <span class="badge WARNING">You look after this room</span>' : ""}</li>`).join("");
     const table = [...byDay].map(([day, sittings]) => {
       const rows = sittings.filter((s) => !chosen || s.groups.some((g) => g.toLowerCase() === chosen.toLowerCase()));
@@ -158,12 +158,12 @@
     input.value = "";
     edited = true;
     $("examLines").innerHTML = [...lines(), ...r.exams].map(examLine).join("");
-    return `${plural(r.exams.length, "exam")} read.${r.left_out.length ? ` Left out: ${r.left_out.slice(0, 3).map((l) => `line ${l.line}, ${l.why}`).join(" ")}` : ""} Look at them, then save.`;
+    return `${plural(r.exams.length, "exam")} read.${r.left_out_in_all ? ` ${plural(r.left_out_in_all, "line")} left out: ${r.left_out.slice(0, 3).map((l) => `line ${l.line}, ${l.why}`).join(" ")}` : ""} Look at them, then save.`;
   });
 
   // ---- publishing --------------------------------------------------------------------------
   actions.publishExams = async () => {
-    const done = await send("POST", ofPlan("/publish"));
+    const done = await send("POST", ofPlan("/publish"), { revision: current().result.revision });
     await load();
     await changed();
     return `Published: ${plural(done.exams, "exam")} in ${plural(done.bookings, "room booking")}.`;

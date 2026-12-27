@@ -30,7 +30,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from backend import assistant_reading as reading
 from backend import outbound
-from backend.assistant import ABOUT_ATTENDANCE, DIRECTIONS, AICopilotAgent, Rooms, scrub_personal_data
+from backend.assistant import ABOUT_ATTENDANCE, DIRECTIONS, AICopilotAgent, Rooms, answered_from, scrub_personal_data, without_text
 from backend.core import (
     OmniSpaceStore,
     PermissionDeniedError,
@@ -668,6 +668,7 @@ class VoiceRecognitionEngine:
 
         spoken = _format_spoken_text(response_text)
         private = bool(done.get("private"))  # about attendance: what was said is not kept
+        sources = done.get("sources") or []
         audit_entry = {
             "voice_event_id": f"vox-{uuid.uuid4().hex[:8]}",
             "timestamp": iso_now(),
@@ -681,8 +682,8 @@ class VoiceRecognitionEngine:
             "transcript_sanitized": ABOUT_ATTENDANCE if private else q,
             "pii_redactions": pii_redactions,
             "rbac_blocked": rbac_blocked,
-            "tool_traces": tool_traces,
-            "spoken_response": ABOUT_ATTENDANCE if private else spoken,
+            "tool_traces": without_text(tool_traces) if private or sources else tool_traces,
+            "spoken_response": ABOUT_ATTENDANCE if private else answered_from(sources) if sources else spoken,
         }
         self.store.voice_audit_log.insert(0, audit_entry)
 

@@ -109,6 +109,24 @@ class TestDocuments(KnowledgeCase):
         self.assertIn(self.call("GET", K, stranger).status_code, (401, 403, 404))
         self.assertNotIn("March", self.post("/api/v1/copilot/chat", stranger, tenant_id=HOME, prompt=question).text)
 
+    def test_the_platform_team_reads_none_even_when_it_is_let_in(self) -> None:
+        self.add(STAFF_NOTE, "Marks.txt", audience="STAFF")
+        self.add(LIBRARY)
+        owner = self.login("MASTER_OWNER", "horizon-univ", "owner@example.com")
+        self.assertEqual(self.call("POST", f"/api/v1/platform-access/{COLLEGE}/allow", self.admin, {"who": "OWNER", "hours": 1, "can_change": True}).status_code, 200)
+        self.assertEqual(self.call("GET", K, owner).json()["documents"], [])
+        for question in ("When do teachers hand in the internal marks?", "How much does a late book cost?"):
+            said = self.ask(question, owner)
+            self.assertEqual(said["sources"], [])
+            self.assertNotRegex(said["response"], "March|rupees")
+        self.assertEqual(len(self.call("GET", K, self.admin).json()["documents"]), 2)  # and the admin still does
+
+    def test_what_is_spoken_is_not_written_down_either(self) -> None:
+        self.add(STAFF_NOTE, "Marks.txt", audience="STAFF")
+        said = self.post(f"/api/v1/voice/{COLLEGE}/command", self.teacher, transcript="When do teachers hand in the internal marks?")
+        self.assertIn("12 March", said.json()["response"])
+        self.assertNotIn("12 March", json.dumps([self.store.voice_audit_log, self.store.copilot_audit]))
+
     def test_who_adds_and_deletes(self) -> None:
         self.add(LIBRARY, who=self.student, status=403)
         doc = self.add(LIBRARY)
@@ -172,6 +190,39 @@ class TestTheModel(ModelCase):
         self.answers = ["No, that is fine.", "As I said."]  # from its own memory, without asking anything
         self.assertNotEqual(self.ask(self.QUESTION)["llm_provider"], "local_llm")
 
+    def test_the_question_proves_nothing(self) -> None:
+        self.add(LIBRARY)
+        self.answers = ["Yes, a late book costs 50 rupees a day."]
+        said = self.ask("How much does a late book cost, is it 50 rupees?")
+        self.assertNotEqual(said["llm_provider"], "local_llm")
+        self.assertIn("5 rupees", said["response"])
+
+    def test_a_question_gets_no_button_and_nothing_is_claimed(self) -> None:
+        self.add(LIBRARY)
+        self.answers = [[("propose_instruction", {"instruction": "Report a broken projector in A101"})], "A late book costs 5 rupees a day."]
+        self.assertEqual(self.ask("How much does a late book cost?")["suggestion"], "")
+        self.assertIn("only asked", self.tool_results())
+        for claim in ("Your room was booked successfully.", "The room is successfully booked.", "Booked successfully!"):
+            self.answers = [claim]
+            self.assertNotEqual(self.ask("How much does a late book cost?")["llm_provider"], "local_llm", claim)
+
+    def test_what_a_model_asks_its_tools_is_not_written_down(self) -> None:
+        self.add(LIBRARY)
+        self.answers = [[("ask_campus", {"question": "A late book costs 5 rupees a day, is that so?"})], "A late book costs 5 rupees a day."]
+        self.assertEqual(self.ask("How much does a late book cost?")["sources"], ["Library.txt"])
+        self.assertNotIn("rupees", json.dumps(self.store.copilot_audit))
+
+    def test_after_a_change_of_role_it_remembers_nothing(self) -> None:
+        self.answers = [[("ask_campus", {"question": "What is on in A101?"})], "Nothing is on in A101."]
+        self.ask("Somewhere quiet for my friends and me", self.teacher)
+        self.answers = ["I do not know.", "I do not know."]
+        self.ask(self.QUESTION, self.teacher)
+        self.assertIn("Nothing is on", json.dumps(self.asked[-1]["messages"]))
+        deps.auth_manager.update_user_role(self.email(self.teacher), "STANDARD_USER")
+        self.answers = ["I do not know.", "I do not know."]
+        self.ask(self.QUESTION, self.teacher)
+        self.assertNotIn("Nothing is on", json.dumps(self.asked[-1]["messages"]))
+
     def test_times_may_be_said_in_another_way(self) -> None:
         self.answers = [[("find_free_rooms", {"day": "tomorrow", "start": "15:00", "end": "16:00"})], "Room A101 is free tomorrow from 3 to 4 pm."]
         self.assertEqual(self.ask("Somewhere quiet for my friends and me")["llm_provider"], "local_llm")
@@ -227,6 +278,12 @@ class TestTheModel(ModelCase):
         self.add("The canteen serves dosa and tea.", "Canteen.txt")
         found = deps.knowledge.search(COLLEGE, "STANDARD_USER", "my novel is overdue")
         self.assertEqual([p.name for p in found], ["Library.txt"])
+
+    def test_a_model_that_answers_nonsense_leaves_the_words(self) -> None:
+        for nonsense in ({"data": [None]}, {"data": None}, {"data": [{"embedding": ["nan"]}]}, []):
+            with self.subTest(str(nonsense)):
+                self.use(LocalModel("http://model/v1", "", "meaning", transport=lambda *_a, said=nonsense: said))
+                self.assertIn("by its words", self.add(LIBRARY)["note"])
 
     def test_only_with_a_model_on_the_server(self) -> None:
         settings = {"tenant_id": COLLEGE, "ai_copilot_mode": "LOCAL_LLM"}

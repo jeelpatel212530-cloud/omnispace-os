@@ -336,6 +336,10 @@ NEGATION = re.compile(
     r"|\bno\b(?!\s*-?\s*shows?\b|\.?\s*\d)"
 )
 SECOND_THOUGHT = re.compile(r"\b(?:actually|i\s+mean|i\s+meant|sorry|oops|instead|rather|make\s+that|change\s+that|correction)\b")
+_YES = (r"yes|yeah|yep|yup|ya|ok|okay|sure|correct|right|confirm(?:ed)?|save|do\s+(?:it|that)|go\s+ahead|please\s+do|that'?s\s+(?:right|correct|it)|haan?|ji|theek(?:\s+hai)?"
+        r"|absolutely|definitely|of\s+course")
+# All of the sentence has to say yes. Whoever adds something ("ok wait", "yes, only if it rains", "yes later") wants something else.
+CLEAR_YES = re.compile(rf"^\s*(?:{_YES})(?:[\s,.!]+(?:{_YES}|please|thanks|thank\s+you|now|sir|madam|ma'?am|(?:cancel|release|save|free)\s+(?:it|that|them)))*[\s,.!]*$")
 ONLY_STOP = re.compile(
     r"^\s*(?:please\s+)?(?:(?:cancel|abort|stop|undo|forget|scratch|disregard)(?:\s+(?:that|it|this))?|never\s*mind|hold\s+(?:on|off)"
     r"|belay(?:\s+that)?|skip(?:\s+that)?|wait|nope|nah|no|not|don'?t|do\s+not)[.!?,\s]*$"

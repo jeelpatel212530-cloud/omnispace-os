@@ -77,16 +77,33 @@ def chain(session: Session, tenant_id: str, entries: List[Dict[str, Any]]) -> Tu
     return [e for e in entries if "seal" in e] + sealed, _new_head(key, int(head["first"]), number, before)
 
 
-def shortened(session: Session, tenant_id: str) -> None:
-    """The oldest lines were removed because they are past their time: note where the list begins now."""
-    head = _head(session, tenant_id)
-    first = session.execute("SELECT body FROM omnispace_logs WHERE tenant_id = ? AND collection = ? ORDER BY id LIMIT 1", (tenant_id, LOG)).fetchone()
-    if head and first:
-        number = int(session.loads(first[0]).get("number", 1))
-        if number != head["first"]:
-            session.execute(
-                "UPDATE omnispace_records SET body = ? WHERE tenant_id = ? AND collection = ? AND record_id = 'head'",
-                (json.dumps(_new_head(_key(tenant_id), number, int(head["last"]), str(head["last_seal"]))), tenant_id, HEAD))
+def may_go(session: Session, tenant_id: str, last_id: int) -> bool:
+    """
+    Whether the oldest lines, up to this one, can be removed because they are past their time. If so, the note says where the list
+    begins from now on. Not if a line is missing there or was changed: then everything stays, and check() goes on saying so.
+    """
+    key, head = _key(tenant_id), _head(session, tenant_id)
+    if head is None or head["key"] == _name_of(key) and not hmac.compare_digest(_seal(key, head), str(head["seal"])):
+        return False
+    number, before, after = int(head["first"]) - 1, "", 0
+    while after < last_id:
+        rows = session.execute(
+            "SELECT id, body FROM omnispace_logs WHERE tenant_id = ? AND collection = ? AND id > ? AND id <= ? ORDER BY id LIMIT 1000", (tenant_id, LOG, after, last_id)).fetchall()
+        if not rows:
+            break
+        for row_id, body in rows:
+            entry, number, after = session.loads(body), number + 1, row_id
+            if entry.get("number") != number or before and entry.get("after") != before:
+                return False
+            if entry.get("key") == _name_of(key) and not hmac.compare_digest(_seal(key, entry), str(entry.get("seal", ""))):
+                return False
+            before = str(entry.get("seal", ""))
+    if number < int(head["first"]):
+        return False
+    session.execute(
+        "UPDATE omnispace_records SET body = ? WHERE tenant_id = ? AND collection = 'audit_head' AND record_id = 'head'",
+        (json.dumps(_new_head(key, number + 1, int(head["last"]), str(head["last_seal"]))), tenant_id))
+    return True
 
 
 class AuditTrail:
@@ -165,8 +182,11 @@ class AuditTrail:
                 problems.append(f"The newest lines are missing: the last one should be line {head['last']}.")
             if count and first != head["first"]:
                 problems.append(f"The oldest lines are missing: the first one should be line {head['first']}.")
-        note = f"{other_key} lines were sealed with an earlier secret of this server, or on another one. Only their order could be checked." if other_key else ""
-        return {"lines": count, "fine": not problems, "problems": problems, "note": note, "checked_at": iso_now()}
+        unsure = other_key + (1 if head is not None and head["key"] != mine else 0)
+        note = f"{other_key} lines were sealed with an earlier secret of this server, or on another one. Only their order could be checked." if other_key else (
+            "The note of the first and the last line was sealed with an earlier secret of this server. It could not be checked." if unsure else "")
+        # `fine` only if every seal was checked. Whoever changes a line could also write down that its seal is of another secret.
+        return {"lines": count, "fine": not problems and not unsure, "unchecked": other_key, "problems": problems, "note": note, "checked_at": iso_now()}
 
     def as_csv(self, tenant_id: str, role: str) -> str:
         self._may(role)

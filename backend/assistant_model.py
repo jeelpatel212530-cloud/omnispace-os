@@ -4,6 +4,7 @@ Open questions, answered by the language model on the institution's own server (
 The model decides which of the tools below to ask, and puts what they say into words. It has no tool that changes
 anything: at most it proposes an instruction, which the person sees and presses, and which then goes the same way as if
 they had typed it. Its answer is thrown away when it holds a number that no tool gave, or claims that something was done.
+What a document says is never proved by the question: "is the fine 50?" does not make 50 a number that the document gave.
 """
 
 from __future__ import annotations
@@ -77,7 +78,8 @@ def ask_model(
     person could really give it, or raises ValueError with the reason. None: the model was no help, and the caller answers as if it was not there.
     """
     give_up_at = monotonic() + model.seconds
-    known = [question, now, name, *(m["content"] for m in before)]
+    known = [now, name, *(m["content"] for m in before if m["role"] == "assistant")]
+    asked = [question, *(m["content"] for m in before if m["role"] == "user")]
     sources: Dict[str, str] = {}
     done = ModelAnswer("")
     messages: List[Dict[str, Any]] = [{"role": "system", "content": RULES.format(name=name, now=now)}, *before, {"role": "user", "content": question}]
@@ -137,7 +139,7 @@ def ask_model(
     if done.suggestion:  # always the same words, so that nobody takes the button for something that is done
         done.text = "I have not done anything yet. If this is what you want, press it."
     # Without a tool it speaks from its own memory, which knows nothing about this campus.
-    if not done.text or not done.tools or claims_a_change(done.text) or numbers_in(done.text) - _given(known):
+    if not done.text or not done.tools or claims_a_change(done.text) or numbers_in(done.text) - _given(known if sources else [*known, *asked]):
         return None
     done.sources = [s for s, text in sources.items() if _used(done.text, text)][:3] or list(sources)[:1]
     return done

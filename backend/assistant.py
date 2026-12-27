@@ -18,6 +18,7 @@ import os
 import re
 import urllib.error
 import urllib.request
+import uuid
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
@@ -63,10 +64,10 @@ from backend.engines import (
     TelemetryAndGhostRoomEngine,
 )
 
+_WANTS = re.compile(r"\b(?:please|need|want|wanna|(?:would|'d)\s+like|arrange|reserve|book\s+(?:me|us|a|the)|(?:can|could|would|will)\s+(?:you|i|we))\b")
 NOTHING_CHANGED = "Okay, nothing was changed."
 SHOWN = 5  # rooms or classes named in one answer
 REMEMBERED = timedelta(minutes=5)
-YES = re.compile(r"^(?:yes|yeah|yep|yup|ya|ok|okay|sure|correct|right|confirm(?:ed)?|do\s+it|go\s+ahead|please\s+do|haan?|ji|theek)\b(?!.*\b(?:but|except|not|no)\b)")
 _ABOUT_DOCUMENTS = re.compile(
     r"\b(?:rules?|polic(?:y|ies)|regulations?|handbook|circulars?|notices?|syllabus|guidelines?|documents?|procedure|penalt(?:y|ies)|fines?|fees?|deadlines?|according\s+to|allowed)\b")
 ABOUT_ATTENDANCE = "(about attendance, not kept)"
@@ -120,6 +121,9 @@ _CLAIMS_A_CHANGE = re.compile(
     r"\b(?:i|we)(?:'ve|'ll|\s+have|\s+will)?\s+(?:\w+\s+){0,2}?(?:book|reserv|releas|cancel|creat|open|report|log|switch|turn|assign|notif|sen[dt]|schedul|updat|chang|check|mov|add|delet|clos)\w*"
     r"|\b(?:has|have)\s+(?:now\s+|just\s+)?been\s+(?:\w+\s+)?(?:booked|reserved|released|cancelled|canceled|created|opened|reported|logged|switched|turned|assigned|notified|sent|scheduled|updated|changed|moved|added|deleted|closed)"
     r"|\b(?:booking|reservation|ticket|request|release|cancellation)\s+(?:is\s+|was\s+)?(?:confirmed|created|made|done|complete|successful|cancelled|opened)"
+    r"|\b(?:(?:was|were|is|are|been|now)\s+)?success\w*\s+(?:booked|reserved|released|cancelled|canceled|created|reported|sent|scheduled|updated|changed|moved|added|deleted|closed)"
+    r"|\b(?:booked|reserved|released|cancelled|canceled|created|reported|sent|scheduled|updated|changed|moved|added|deleted|closed)\s+(?:\w+\s+){0,2}?successfully\b"
+    r"|\byour\s+[^.?!]{0,60}?\b(?:was|were)\s+(?:booked|reserved|released|cancelled|canceled|created|reported|scheduled|updated|changed|moved|deleted|closed)"
     r"|\b(?:is|are)\s+now\s+(?:booked|reserved|released|cancelled|closed|yours)\b",
     re.IGNORECASE,
 )
@@ -135,6 +139,24 @@ def scrub_personal_data(text: str) -> Tuple[str, int]:
         cleaned, count = pattern.subn(token, cleaned)
         removed += count
     return cleaned.strip(), removed
+
+
+def remembered_as(tenant_id: str, email: Optional[str], role: str) -> Optional[str]:
+    """
+    Under which name the last sentences of a person are found again: not who, only whether it is the same one as before. Somebody
+    whose role or rights have changed since then is not the same one: what they were told before must not come up again.
+    """
+    return hashlib.sha256(f"{tenant_id}:{email}:{role}:{sorted(current_rights().items())}".encode()).hexdigest()[:16] if email else None
+
+
+def answered_from(sources: List[str]) -> str:
+    """What is written down instead of an answer out of a document. Documents are encrypted, so their text stands nowhere else."""
+    return f"Answered from {'; '.join(sources)}."
+
+
+def without_text(traces: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """The same for the tools: a model may have put a sentence of the document into a question."""
+    return [{**t, "args": {}} for t in traces]
 
 
 def _some(items: List[str], more: str = "more") -> str:
@@ -426,12 +448,13 @@ class AICopilotAgent:
         only_read: bool = False,
         door_tablet: bool = False,
         on_screen: Callable[[str], bool] = lambda _path: True,
+        confirms: Optional[str] = None,
     ) -> Dict[str, Any]:
         """
         `space_id` is the room selected on the screen ("this room"), or with `at_door` the room of the door
         tablet, which is meant when no room is named. `door_tablet`: anybody passing by is asking, so only
         that room and the way to others. `on_screen` tells whether this person could make a change at the
-        given address of the app.
+        given address of the app. `confirms`: a Yes button was pressed, the one that came with the question of this name.
         """
         if len(prompt) > MAX_DESCRIPTION:
             raise ValueError(f"Please use at most {MAX_DESCRIPTION} characters.")
@@ -440,15 +463,17 @@ class AICopilotAgent:
         as_said = prompt
         prompt, _ = scrub_personal_data(prompt)
         here = self.store.spaces.get(space_id or "")
-        person = hashlib.sha256(f"{tenant_id}:{email}".encode()).hexdigest()[:16] if email else None
+        person = remembered_as(tenant_id, email, role)
         asked = Asked(
             tenant_id, role, email, org, utc_now().astimezone(campus_timezone(org)), [prompt],
             here if here and here["tenant_id"] == tenant_id else None, at_door, door_tablet,
         )
         allowed, student_named = "ALLOWED", None
         unfinished, draft = self._unfinished(tenant_id, person), None
+        if confirms and not (isinstance(unfinished, dict) and unfinished.get("name") == confirms):
+            raise ConflictError("This question is not open any more, so nothing was changed. Please say again what you want.")
         if isinstance(unfinished, dict) and "confirm" in unfinished:
-            asked.confirmed = unfinished["confirm"] if YES.match(asked.text) else None
+            asked.confirmed = unfinished["confirm"] if reading.CLEAR_YES.match(asked.text) else None
             unfinished = unfinished["said"] if asked.confirmed else None
         elif isinstance(unfinished, dict):  # kept encrypted: in the middle of taking attendance, or a sentence that names a student
             draft = self.attendance.open(tenant_id, unfinished)
@@ -487,6 +512,7 @@ class AICopilotAgent:
                 answer.text = f"The cloud assistant is temporarily unavailable. {answer.text}"
                 traces.append({"tool": "gemini_free_api", "args": {"model": model_used, "error": error or "answer not usable"}, "rbac_status": "FALLBACK"})
 
+        name = f"q-{uuid.uuid4().hex[:12]}" if answer.waiting and "confirm" in answer.args else None
         record = {
             "timestamp": iso_now(),
             "tenant_id": tenant_id,
@@ -498,7 +524,7 @@ class AICopilotAgent:
             "prompt": prompt,
             "tool_traces": traces,
             "response": answer.text,
-            "waiting": ({"said": asked.said, "confirm": answer.args["confirm"]} if "confirm" in answer.args else asked.said) if answer.waiting else None,
+            "waiting": ({"said": asked.said, "confirm": answer.args["confirm"], "name": name} if "confirm" in answer.args else asked.said) if answer.waiting else None,
         }
         if private:
             if answer.waiting and not answer.private:
@@ -506,11 +532,11 @@ class AICopilotAgent:
             kept = {**record, "prompt": ABOUT_ATTENDANCE, "response": ABOUT_ATTENDANCE, "waiting": answer.remember,
                     "tool_traces": [{"tool": answer.tool, "args": {}, "rbac_status": allowed}]}
         elif answer.sources:  # the text stays where it is encrypted
-            kept = {**record, "response": f"Answered from {'; '.join(answer.sources)}."}
+            kept = {**record, "response": answered_from(answer.sources), "tool_traces": without_text(traces)}
         self.store.copilot_audit.insert(0, kept if private or answer.sources else record)
         return {
             **record, "private": private, "intent": answer.intent, "changed": answer.changed, "ui_action": answer.ui_action,
-            "sources": answer.sources, "suggestion": answer.suggestion, "needs_answer": answer.waiting, "refused": allowed == "DENIED",
+            "confirms": name, "sources": answer.sources, "suggestion": answer.suggestion, "needs_answer": answer.waiting, "refused": allowed == "DENIED",
         }
 
     def _unfinished(self, tenant_id: str, person: Optional[str]) -> Any:
@@ -587,12 +613,14 @@ class AICopilotAgent:
             change = reading.asked_change(text)
             if not change or change in ("move_booking", "hoarding") or reading.is_question(text) or reading.is_refused(text):
                 raise ValueError("it is not an instruction that OmniSpace knows.")
+            if reading.is_question(a.text) and not _WANTS.search(a.text):
+                raise ValueError("the person only asked something. Answer the question.")
             if not on_screen(SCREEN_PATHS.get(change, "")):
                 raise ValueError("this person may not do that.")
             return instruction[:200]
 
         before: List[Dict[str, str]] = []
-        person = hashlib.sha256(f"{a.tenant_id}:{a.email}".encode()).hexdigest()[:16] if a.email else None
+        person = remembered_as(a.tenant_id, a.email, a.role)
         for r in [r for r in self.store.copilot_audit if person and r["tenant_id"] == a.tenant_id and r.get("person") == person][:2]:
             if utc_now() - parse_iso(r["timestamp"]) < REMEMBERED and r["prompt"] != ABOUT_ATTENDANCE:
                 before = [{"role": "user", "content": r["prompt"][:500]}, {"role": "assistant", "content": r["response"][:500]}, *before]

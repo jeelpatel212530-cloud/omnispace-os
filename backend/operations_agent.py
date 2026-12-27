@@ -14,6 +14,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
+from backend import extra_rights
 from backend.core import (
     HARD_EXCLUDED_SPACE_TYPES,
     OPEN_TICKET_STATES,
@@ -42,6 +43,7 @@ KEPT = timedelta(days=60)
 EXAM = 80  # priority from which a class counts as an exam: those are only ever proposed
 WAITING, NEEDS_YOU = "WAITING", "NEEDS_YOU"  # NEEDS_YOU: it found no way
 Problem = Dict[str, Any]
+NEEDED = {"MOVE": ("manage_timetable", "book_rooms", "move_classes"), "SERVICE": ("manage_repairs",)}  # rights the admin may have taken away
 
 
 class OperationsAgent:
@@ -60,6 +62,13 @@ class OperationsAgent:
         if not ROLE_PERMISSIONS.get(role, {}).get("manage_hierarchy"):
             raise PermissionDeniedError("Only the facility manager and admins can see and decide this.")
 
+    def _may_do(self, role: str, *steps: str) -> None:
+        """What somebody may not do with their own hands they cannot have done by the agent either."""
+        self._may(role)
+        for step in steps:
+            for right in NEEDED.get(step, ()):
+                extra_rights.role_for(right, role)  # raises if it is switched off for this person
+
     def settings(self, tenant_id: str) -> Dict[str, Any]:
         saved = self.store.agent_settings.get(tenant_id) or {}
         return {"mode": saved.get("mode", SUGGEST), "by_itself": list(saved.get("by_itself", [])), "last_run": saved.get("last_run")}
@@ -73,6 +82,8 @@ class OperationsAgent:
             raise ValueError("The agent does not know one of these kinds of problems.")
         if mode == ACT and not by_itself:
             raise ValueError("Choose at least one kind of problem that it may solve by itself.")
+        if mode == ACT:
+            self._may_do(role, *({"SERVICE" if kind == "SERVICE_DUE" else "MOVE" for kind in by_itself}))
         self.store.agent_settings[tenant_id] = {**self.settings(tenant_id), "tenant_id": tenant_id, "mode": mode, "by_itself": sorted(set(by_itself))}
         return self.settings(tenant_id)
 
@@ -100,6 +111,7 @@ class OperationsAgent:
         p = self.store.get_by_tenant(self.store.agent_proposals, tenant_id, proposal_id)
         if p["status"] != WAITING:
             raise ConflictError("This is not waiting for an answer any more.")
+        self._may_do(role, p["step"]["do"])
         self._do(p, who or role)
         return p
 
@@ -118,6 +130,7 @@ class OperationsAgent:
         problem = self._undo_problem(p)
         if problem:
             raise ConflictError(problem)
+        self._may_do(role, "MOVE")
         self._put_back(p)
         p.update(status="UNDONE", undone_by=who or role, undone_at=iso_now())
         self._tell_teacher(p, back=True)
@@ -132,8 +145,11 @@ class OperationsAgent:
             return "This class was changed since then."
         if parse_iso(ev["start_time"]) <= utc_now():
             return "This class has already begun."
+        if step["from"] not in self.store.spaces:
+            return "The old room does not exist any more."
         there = [o for o in self._at(ev["tenant_id"], step["from"], parse_iso(ev["start_time"]), parse_iso(ev["end_time"])) if o["event_id"] != ev["event_id"]]
-        return "Another class is in the old room now." if there and p["kind"] != "TWO_CLASSES" else None
+        # Two classes that were in one room before may be there again. Anybody who came later may not be pushed aside.
+        return "Another class is in the old room now." if {o["event_id"] for o in there} - set(step.get("shared_with", [])) else None
 
     # ------------------------------------------------------------------
     # One run
@@ -156,15 +172,19 @@ class OperationsAgent:
         new, done = [], []
         for problem, step, plan in planned:
             old = known.get(problem["key"])
-            if old and old["status"] in (WAITING, NEEDS_YOU):
+            waited = bool(old and old["status"] in (WAITING, NEEDS_YOU))
+            if old and waited and self._same_step(old["step"], step):
                 p = old
-                p.update(step=step, plan=plan, title=problem["title"], status=WAITING if step else NEEDS_YOU)
+                p.update(plan=plan, title=problem["title"], starts=problem.get("starts"), exam=problem.get("exam", False))
             else:
+                if old and waited:  # another room than the one somebody may be looking at right now: their yes must not count for it
+                    del self.store.agent_proposals[old["proposal_id"]]
                 p = {
                     "proposal_id": f"op-{uuid.uuid4().hex[:10]}", "tenant_id": tenant_id, "kind": problem["kind"], "key": problem["key"], "title": problem["title"],
                     "starts": problem.get("starts"), "exam": problem.get("exam", False), "step": step, "plan": plan, "status": WAITING if step else NEEDS_YOU, "made_at": iso_now()}
                 self.store.agent_proposals[p["proposal_id"]] = p
-                new.append(p)
+                if not waited:  # people have been told about this problem already
+                    new.append(p)
             if step and settings["mode"] == ACT and self._may_act(p, settings["by_itself"]) and len(done) < MOST_AT_ONCE:
                 try:
                     self._do(p, "")
@@ -179,15 +199,20 @@ class OperationsAgent:
         return {"found": len(problems), "new": len(new), "done": len(done)}
 
     @staticmethod
+    def _same_step(one: Optional[Dict[str, Any]], other: Optional[Dict[str, Any]]) -> bool:
+        return all((one or {}).get(k) == (other or {}).get(k) for k in ("do", "event_id", "asset_id", "from", "to"))
+
+    @staticmethod
     def _may_act(p: Dict[str, Any], by_itself: Sequence[str]) -> bool:
         soon = p["starts"] and parse_iso(p["starts"]) < utc_now() + NOTICE
         return p["kind"] in by_itself and not p["exam"] and not soon
 
     # -- look ----------------------------------------------------------
     def _coming(self, tenant_id: str) -> List[Dict[str, Any]]:
+        """The classes of the coming week, and those that are on now."""
         now = utc_now()
         by_room = self.store.classes_by_room(tenant_id, now, now + AHEAD)
-        found = [ev for classes in by_room.values() for ev in classes if parse_iso(ev["start_time"]) > now]
+        found = [ev for classes in by_room.values() for ev in classes]
         return sorted(found, key=lambda ev: (parse_iso(ev["start_time"]), ev["event_id"]))
 
     def _at(self, tenant_id: str, space_id: str, start: datetime, end: datetime) -> List[Dict[str, Any]]:
@@ -205,16 +230,19 @@ class OperationsAgent:
                 "kind": kind, "key": f"{kind}:{ev['event_id']}:{ev['space_id']}:{ev['start_time']}", "event": ev, "starts": ev["start_time"], "exam": exam,
                 "title": f"{class_title(ev)}, {campus_when(ev['start_time'], ev['end_time'], org)}: {why}"})
 
-        coming = self._coming(tenant_id)
+        coming, now = self._coming(tenant_id), utc_now()
         in_room: Dict[str, List[Dict[str, Any]]] = {}
         for ev in coming:
             room = spaces[ev["space_id"]]
+            if parse_iso(ev["start_time"]) <= now:  # nobody moves a class that is on, but the next one cannot have its room
+                in_room.setdefault(ev["space_id"], []).append(ev)
+                continue
             if ev["space_id"] in closed:
                 add("CLOSED_ROOM", ev, f"{room['code']} is closed.")
             for other in in_room.get(ev["space_id"], []):
                 if parse_iso(other["end_time"]) > parse_iso(ev["start_time"]):
                     # The less important one goes; of two alike, the one that starts later.
-                    goes, stays = (other, ev) if other.get("priority_weight", 50) < ev.get("priority_weight", 50) else (ev, other)
+                    goes, stays = (other, ev) if other.get("priority_weight", 50) < ev.get("priority_weight", 50) and parse_iso(other["start_time"]) > now else (ev, other)
                     add("TWO_CLASSES", goes, f"{class_title(stays)} is in {room['code']} too.")
             in_room.setdefault(ev["space_id"], []).append(ev)
             if (ev.get("attendee_count") or 0) > room["capacity"]:
@@ -315,6 +343,9 @@ class OperationsAgent:
         problem = next((q for q in self.look(p["tenant_id"]) if q["key"] == p["key"]), None)
         if problem is None:
             raise ConflictError("This has been solved already.")
+        p["exam"] = problem.get("exam", False)
+        if not who and p["exam"]:
+            raise ConflictError("This is an exam now. The agent never moves one by itself.")
         step = p["step"]
         if step["do"] == "SERVICE":
             asset = self.store.assets[step["asset_id"]]
@@ -325,6 +356,7 @@ class OperationsAgent:
             start, end = parse_iso(ev["start_time"]), parse_iso(ev["end_time"])
             if new is None or new["space_id"] not in {sp["space_id"] for sp in self._fits(p["tenant_id"], ev)} or self._at(p["tenant_id"], new["space_id"], start, end):
                 raise ConflictError("The new room is not free any more. The agent looks for another one.")
+            step["shared_with"] = [o["event_id"] for o in self._at(p["tenant_id"], step["from"], start, end) if o["event_id"] != ev["event_id"]]
             step["before"] = {k: ev.get(k) for k in ("space_id", "buffer_mins", "planned_space_id", "relocated_from", "moved_at")}
             self.scheduler._move(p["tenant_id"], ev, self.store.spaces[step["from"]], new, ev.get("buffer_mins", 10))
         ids = {step.get("event_id"), step.get("asset_id")} - {None}

@@ -209,6 +209,71 @@ class TestWhatItDoes(AgentCase):
                 self.assertEqual(self.call(method, path, who, body).status_code, 403, path)
         self.assertEqual(self.call("PUT", f"{G}/settings", self.manager, {"mode": "ACT", "by_itself": []}).status_code, 400)
 
+    def test_what_somebody_may_not_do_the_agent_does_not_do_for_them(self) -> None:
+        self.add_class("A101", DAY, DAY + 60, "Physics")
+        self.close("A101")
+        self.run_now()
+        [p] = self.seen()
+        with patch.object(deps.governance_engine, "rights_of", lambda *_a: {"manage_timetable": False}):
+            self.assertEqual(self.decide(p, "approve").status_code, 403)
+            self.assertEqual(self.call("PUT", f"{G}/settings", self.manager, {"mode": "ACT", "by_itself": ["CLOSED_ROOM"]}).status_code, 403)
+            self.assertEqual(self.call("PUT", f"{G}/settings", self.manager, {"mode": "ACT", "by_itself": ["SERVICE_DUE"]}).status_code, 200)
+        self.assertEqual(self.decide(p, "approve").status_code, 200)
+        with patch.object(deps.governance_engine, "rights_of", lambda *_a: {"manage_timetable": False}):
+            self.assertEqual(self.decide(p, "undo").status_code, 403)
+
+    def test_a_yes_counts_only_for_the_room_that_was_shown(self) -> None:
+        self.add_class("A101", DAY, DAY + 60, "Physics")
+        self.close("A101")
+        self.run_now()
+        [shown] = self.seen()
+        self.add_class(shown["step"]["to"], DAY, DAY + 60, "Somebody else")
+        self.assertEqual(self.run_now()["new"], 0)  # the same problem: nobody is told twice
+        [now] = self.seen()
+        self.assertNotEqual(now["step"]["to"], shown["step"]["to"])
+        self.assertIn(self.decide(shown, "approve").status_code, (403, 404))
+        self.assertEqual(self.decide(now, "approve").status_code, 200)
+
+    def test_a_class_that_became_an_exam_is_left_to_people(self) -> None:
+        event = self.add_class("A101", DAY, DAY + 60, "Physics")
+        self.close("A101")
+        self.run_now()
+        with deps.persistence.change(self.store, COLLEGE):
+            self.store.schedules[event]["priority_weight"] = 100
+        self.mode("ACT", "CLOSED_ROOM")
+        self.assertEqual(self.run_now()["done"], 0)
+        self.assertEqual(self.room_of(event), "A101")
+
+    def test_going_back_pushes_nobody_aside(self) -> None:
+        first = self.add_class("A102", DAY, DAY + 60, "Chemistry")
+        self.add_class("A102", DAY + 30, DAY + 90, "Biology")
+        self.run_now()
+        [p] = self.seen()
+        self.assertEqual(self.decide(p, "approve").json()["status"], "DONE")
+        with deps.persistence.change(self.store, COLLEGE):
+            self.store.schedules[first]["status"] = "CANCELLED"
+        self.add_class("A102", DAY + 30, DAY + 90, "Guest lecture")
+        self.assertFalse(self.seen("past")[0]["may_undo"])
+        self.assertEqual(self.decide(p, "undo").status_code, 409)
+
+    def test_a_room_that_is_gone_cannot_be_gone_back_to(self) -> None:
+        self.add_class("A101", DAY, DAY + 60, "Physics")
+        self.close("A101")
+        self.run_now()
+        [p] = self.seen()
+        self.decide(p, "approve")
+        with deps.persistence.change(self.store, COLLEGE):
+            self.store.agent_proposals[p["proposal_id"]]["step"]["from"] = "gone"
+        self.assertIn("does not exist", self.decide(p, "undo").json()["detail"])
+
+    def test_the_class_that_is_on_now_counts(self) -> None:
+        on = self.add_class("A101", -30, 30, "Physics")
+        soon = self.add_class("A101", 10, 60, "Biology")
+        self.run_now()
+        [p] = self.seen()
+        self.assertEqual((p["kind"], p["step"]["event_id"]), ("TWO_CLASSES", soon))
+        self.assertEqual(self.room_of(on), "A101")
+
     def test_the_time_of_a_class_never_changes(self) -> None:
         event = self.one_problem()
         before = self.store.schedules[event]["start_time"]

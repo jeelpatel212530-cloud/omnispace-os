@@ -112,6 +112,7 @@ class Work:
         # Slow things to do once this is saved, such as sending a message, so that nobody waits for them.
         # They must also be done if the server stops before: see NotificationDispatcher.send_waiting().
         self.afterwards: List[Callable[[], Any]] = []
+        self.touched: Set[str] = set()  # accounts, sessions and door tablets have tables of their own: which of them were changed
         self._turns: List[threading.Lock] = []
         try:
             if hold:
@@ -457,7 +458,7 @@ class PersistenceManager:
     # ------------------------------------------------------------------
     @staticmethod
     def _tidy_by_age(session: Session, tenant: str, name: str, keep: int, limit: str) -> int:
-        """Remove entries written before `limit`, but never one of the newest `keep`."""
+        """Remove entries written before `limit`, but never one of the newest `keep`. The list of who changed what only if it is whole there."""
         newest = session.execute(
             "SELECT id FROM omnispace_logs WHERE tenant_id = ? AND collection = ? ORDER BY id DESC LIMIT 1 OFFSET ?", (tenant, name, keep)).fetchone()
         last_old = 0
@@ -469,6 +470,8 @@ class PersistenceManager:
             last_old = old[-1] if old else last_old
             if len(old) < 1000:
                 break
+        if not last_old or name == audit_trail.LOG and not audit_trail.may_go(session, tenant, last_old):
+            return 0
         return session.execute("DELETE FROM omnispace_logs WHERE tenant_id = ? AND collection = ? AND id <= ?", (tenant, name, last_old)).rowcount
 
     def tidy(self, store: Any) -> Dict[str, int]:
@@ -483,12 +486,11 @@ class PersistenceManager:
             tenants = [row[0] for row in session.execute("SELECT tenant_id FROM omnispace_versions").fetchall()]
         for tenant in tenants:
             with transaction(self.database, change=True) as session:
+                session.lock(tenant)  # nobody may add to the list of who changed what while its beginning is moved
                 session.name_institution(tenant)
                 for name, log in LOGS.items():
                     if log.days:
                         removed += self._tidy_by_age(session, tenant, name, log.keep, (now - timedelta(days=log.days)).isoformat())
-                        if name == audit_trail.LOG:
-                            audit_trail.shortened(session, tenant)
                         continue
                     removed += session.execute(
                         "DELETE FROM omnispace_logs WHERE tenant_id = ? AND collection = ? AND id <= ("
@@ -613,6 +615,13 @@ class PersistenceManager:
                 session.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
             yield session
 
+    @staticmethod
+    def _touch(what: str) -> None:
+        """For the list of who changed what."""
+        work = current_work.get()
+        if work is not None:
+            work.touched.add(what)
+
     def _one(self, sql: str, params: Iterable[Any]) -> Any:
         with self._db() as db:
             return db.execute(sql, tuple(params)).fetchone()
@@ -651,20 +660,25 @@ class PersistenceManager:
         return [self._user(row) for row in rows]
 
     def update_user_role(self, email: str, role: str, tenant_id: Optional[str] = None) -> Optional[Dict[str, Any]]:
+        self._touch("accounts")
         self._run("UPDATE omnispace_users SET role = ?, tenant_id = COALESCE(?, tenant_id) WHERE email = ?", (role, tenant_id, email.strip().lower()))
         return self.get_user(email)
 
     def update_user_visibility(self, email: str, show_role_publicly: bool) -> Optional[Dict[str, Any]]:
+        self._touch("accounts")
         self._run("UPDATE omnispace_users SET show_role_publicly = ? WHERE email = ?", (bool(show_role_publicly), email.strip().lower()))
         return self.get_user(email)
 
     def delete_user(self, email: str) -> None:
         """End a person's access. Their sessions stop working at their next request."""
+        self._touch("accounts")
         self._run("DELETE FROM omnispace_users WHERE email = ?", (email.strip().lower(),))
 
     # -- signed-out sessions -------------------------------------------
     def revoke_token(self, jti: str, exp: int, reason: str = "logout") -> bool:
         """False if it was ended before. Of several asking at the same moment, exactly one hears True."""
+        if reason != "rotated":  # every open screen does that every now and then
+            self._touch("sessions")
         with self._db() as db:
             return db.execute(
                 "INSERT INTO omnispace_revoked_tokens (jti, exp, reason) VALUES (?, ?, ?) ON CONFLICT (jti) DO NOTHING", (jti, int(exp), reason)
@@ -679,6 +693,7 @@ class PersistenceManager:
         return bool(row and row[0])
 
     def set_role_switch_enabled(self, email: str, enabled: bool) -> None:
+        self._touch("role_switch")
         self._run(
             "INSERT INTO omnispace_role_switch_state (email, enabled) VALUES (?, ?) "
             "ON CONFLICT (email) DO UPDATE SET enabled = excluded.enabled, updated_at = CURRENT_TIMESTAMP",
@@ -696,6 +711,7 @@ class PersistenceManager:
         return {**token, "revoked": bool(token["revoked"]), "expires_at": expires if isinstance(expires, str) else expires.isoformat()}
 
     def store_kiosk_token(self, record: Dict[str, Any]) -> None:
+        self._touch("door_tablets")
         self._run(
             "INSERT INTO omnispace_kiosk_tokens (token_id, tenant_id, space_id, zone_id, token_hash, label, revoked, revoked_reason, "
             "expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -711,6 +727,7 @@ class PersistenceManager:
         return self._kiosk(row) if row else None
 
     def revoke_kiosk_token(self, token_id: str, reason: str = "manual_revoke") -> bool:
+        self._touch("door_tablets")
         with self._db() as db:
             return db.execute(
                 "UPDATE omnispace_kiosk_tokens SET revoked = TRUE, revoked_reason = ? WHERE token_id = ?", (reason, token_id)

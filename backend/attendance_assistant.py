@@ -12,13 +12,13 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from backend import attendance_reading as hearing
 from backend.assistant import Answer, Asked, Rooms
+from backend.assistant_reading import CLEAR_YES
 from backend.attendance import ADMINS, STAFF, Attendance, Option, _some, pack, percent, unpack
 from backend.attendance_reading import CLOCK, Heard, Pupils
 from backend.core import OmniSpaceStore, PermissionDeniedError, campus_timezone, parse_iso, utc_now
 from backend.extra_rights import CLASS_REPRESENTATIVE, current_rights, role_for
 
 SCREEN = "/api/v1/attendance/"  # the platform team has no access to this address, so none here either
-YES = re.compile(r"^(?:yes|yeah|yep|yup|ya|ok|okay|sure|correct|right|confirm(?:ed)?|save|do\s+it|go\s+ahead|please\s+do|that'?s\s+(?:right|correct)|haan?|ji|theek)\b(?!.*\b(?:but|except|not|no)\b)")
 NO = re.compile(r"^(?:no|nope|cancel|stop|don'?t|do\s+not|wrong|nahi|forget\s+it|leave\s+it|discard)\b(?!\s+(?:one|body))")
 STAFF_WORDS = re.compile(r"\b(?:staff|teachers?|faculty|employees|colleagues|instructors?)\b")
 STRONG = re.compile(r"\b(?:attendance|absent(?:ees?)?|roll\s*(?:no|number|call)|clock\s+(?:in|out)|punch\s+(?:in|out))\b")
@@ -60,7 +60,7 @@ class AttendanceAssistant:
 
     def _answer(self, a: Asked, text: str, draft: Dict[str, Any], only_read: bool, on_screen: Callable[[str], bool]) -> Optional[Answer]:
         said = hearing.plain(text)
-        if draft and YES.match(said) and draft.get("marks"):
+        if draft and CLEAR_YES.match(said) and draft.get("marks"):
             return Answer("Please finish your sentence. Nothing was saved.", "attendance") if only_read else self._save(self._taking(a), draft)
         if draft and NO.match(said):
             return Answer("All right, nothing was saved.", "attendance", "CANCELLED_ACTION")

@@ -33,6 +33,7 @@ class CopilotChatReq(Body):
     role: str
     prompt: LongText
     space_id_context: Optional[str] = None  # the room selected on the screen, for "this room"
+    confirms: Optional[str] = None  # the Yes button that was pressed belongs to the question of this name
 
 
 class VoiceConfigUpdateReq(Body):
@@ -93,7 +94,7 @@ def copilot_chat(req: CopilotChatReq, request: Request) -> Dict[str, Any]:
         tenant_id, role = _resolve_actor(request, req.tenant_id, req.role)
         return copilot_agent.chat(
             tenant_id, role, req.prompt, email=_session_email(request), space_id=req.space_id_context,
-            on_screen=lambda path: may_change(request, tenant_id, path),
+            on_screen=lambda path: may_change(request, tenant_id, path), confirms=req.confirms,
         )
     except Exception as exc:
         _handle_err(exc)

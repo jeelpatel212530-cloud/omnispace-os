@@ -88,7 +88,7 @@
   actions.auditCsv = () => download(`/api/v1/audit/${here()}/list.csv`, "who-changed-what.csv");
   actions.auditCheck = async () => {
     const found = await api(`/api/v1/audit/${here()}/check`);
-    showBox("auditResult", { html: `<p><strong>${found.fine ? `All ${plural(found.lines, "line")} are as they were written.` : "This list was changed outside OmniSpace."}</strong></p>
+    showBox("auditResult", { html: `<p><strong>${found.fine ? `All ${plural(found.lines, "line")} are as they were written.` : found.problems.length ? "This list was changed outside OmniSpace." : "Nothing wrong was found, but not everything could be checked."}</strong></p>
       ${found.problems.length ? `<ul>${found.problems.map((p) => `<li>${esc(p)}</li>`).join("")}</ul>` : ""}${found.note ? `<p class="muted">${esc(found.note)}</p>` : ""}` });
   };
 
