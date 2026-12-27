@@ -194,7 +194,7 @@ class Knowledge:
         found = []
         for at, score in sorted(together.items(), key=lambda t: (-t[1], t[0]))[:most]:
             d, r, n = every[at]
-            found.append(Passage(d["doc_id"], d["name"], r.parts[n]["where"], r.parts[n]["text"], score, covers[at]))
+            found.append(Passage(d["doc_id"], d["name"], r.parts[n]["where"], for_readers(r.parts[n]["text"]), score, covers[at]))
         return found
 
     def _by_meaning(self, question: str, every: List[Tuple[Dict[str, Any], _Ready, int]]) -> List[Tuple[float, int]]:
@@ -223,6 +223,11 @@ class Knowledge:
                 if asked & set(words(said)):  # not when the words stood only in a sentence that is left out
                     return said, passage
         return None
+
+
+def for_readers(text: str) -> str:
+    """Without sentences that are orders to a language model. Neither the model nor a reader gets them."""
+    return " ".join(s for s in _SENTENCE.split(text) if not FOR_A_MODEL.search(s)) if FOR_A_MODEL.search(text) else text
 
 
 def best_sentences(text: str, asked: Iterable[str]) -> str:
