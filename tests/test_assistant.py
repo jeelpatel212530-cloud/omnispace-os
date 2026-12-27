@@ -210,7 +210,7 @@ class TestAsked(AssistantCase):
         self.says("free rooms tomorrow at 3 pm for 20 people", "A101", "one hour", "15:00 to 16:00")
         self.says("find a room for 500 people tomorrow at 3 pm", "no room", "500", "S102 (120 seats)")
         self.says("free rooms in the Moon Block", "no building called moon block", "Arts Block")
-        self.says("which rooms are free tomorrow?", "what time")
+        self.says("which rooms are free tomorrow?", "08:00 to 18:00", "whole time")
 
     def test_the_time_can_follow(self) -> None:
         self.changes_nothing("which rooms are free tomorrow for 100 people")

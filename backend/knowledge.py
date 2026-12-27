@@ -23,6 +23,7 @@ from backend.extra_rights import is_visitor
 from backend.institution_parts import is_on
 from backend.local_llm import LocalModel, LocalModelError, alike, pack_vector, unpack_vector
 from backend.platform_access import PLATFORM_ROLES, SAMPLE_ORGS
+from backend.prompts import FOR_A_MODEL
 
 STAFF = frozenset({"CENTRAL_ADMIN", "PLATFORM_ADMIN", "ON_PREM_ADMIN", "FACILITY_MANAGER", "INSTRUCTOR"})
 OFFICE = STAFF - {"INSTRUCTOR"}
@@ -218,15 +219,17 @@ class Knowledge:
         for passage in sorted(self.search(tenant_id, role, question), key=lambda p: -p.covers):
             hits = len(asked & set(words(passage.text)))
             if passage.covers >= 0.6 and hits >= min(2, len(asked)):
-                return best_sentences(passage.text, asked), passage
+                said = best_sentences(passage.text, asked)
+                if asked & set(words(said)):  # not when the words stood only in a sentence that is left out
+                    return said, passage
         return None
 
 
 def best_sentences(text: str, asked: Iterable[str]) -> str:
     """The part of a passage with most of the words that were asked for."""
     asked = set(asked)
-    sentences = [s.strip() for s in _SENTENCE.split(text) if s.strip()]
-    best, best_score = text[:QUOTED], -1.0
+    sentences = [s.strip() for s in _SENTENCE.split(text) if s.strip() and not FOR_A_MODEL.search(s)]
+    best, best_score = " ".join(sentences)[:QUOTED], -1.0
     for start in range(len(sentences)):
         part = ""
         for sentence in sentences[start:]:

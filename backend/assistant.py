@@ -13,16 +13,11 @@ or by a cloud model (Gemini), which also rewords summaries. No model ever change
 from __future__ import annotations
 
 import hashlib
-import json
-import os
 import re
-import urllib.error
-import urllib.request
 import uuid
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
-from time import monotonic
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from backend import assistant_reading as reading
@@ -72,7 +67,7 @@ NOTHING_CHANGED = "Okay, nothing was changed."
 SHOWN = 5  # rooms or classes named in one answer
 REMEMBERED = timedelta(minutes=5)
 _ABOUT_DOCUMENTS = re.compile(
-    r"\b(?:rules?|polic(?:y|ies)|regulations?|handbook|circulars?|notices?|syllabus|guidelines?|documents?|procedure|penalt(?:y|ies)|fines?|fees?|deadlines?|according\s+to|allowed"
+    r"\b(?:rules?|polic(?:y|ies)|regulations?|handbook|circulars?|notices?|syllabus|guidelines?|documents?|procedure|penalt(?:y|ies)|fines?|fees?|costs?|prices?|charges?|deadlines?|according\s+to|allowed"
     r"|opening\s+(?:hours|times)|(?:when|what\s+time)\b.*\b(?:opens?|close[sd]?))\b")
 ABOUT_ATTENDANCE = "(about attendance, not kept)"
 CLOUD_SECONDS = 25
@@ -1074,8 +1069,10 @@ class AICopilotAgent:
             return Answer(f"The {extreme.group(1)} rooms are: {', '.join(self._seats(r) for r in by_size[:3])}.")
         if not _FREE.search(text) and not when and _ALL_ROOMS.search(text):
             return self._search(a, rooms, only_free=False)[0]
-        if _FREE.search(text) or _SEARCH.search(text) or (self._people(a) and re.search(r"\b(?:rooms?|halls?|spaces?|classrooms?)\b", text)):
-            return self._search(a, rooms)[0]
+        if _FREE.search(text) or _SEARCH.search(text) or (self._people(a) and re.search(r"\b(?:rooms?|halls?|spaces?|classrooms?|somewhere|venues?)\b", text)):
+            found = self._search(a, rooms)[0]
+            whole_day = bool(when and when.whole_day and found.tool == "find_available_spaces")
+            return replace(found, waiting=True) if whole_day else found  # "3 to 4 pm" may follow
         if _TIMETABLE.search(text) and when:
             return self._what_is_on(a, rooms, when)
         return self._help(a, rooms)
@@ -1260,6 +1257,11 @@ class AICopilotAgent:
         if no_building:
             names = _some(sorted(b["name"] for b in rooms.buildings))
             return Answer(f"There is no building called {no_building} here. The buildings are: {names}.", "find_available_spaces"), None
+        all_day = bool(when and when.whole_day and when.end and when.end - when.start <= timedelta(days=1) and only_free and reading.asked_change(a.text) is None and not a.at_door)
+        if when and all_day:  # "Which rooms are free tomorrow?": the ones that are free from morning to evening
+            evening = when.start.replace(hour=18, minute=0)
+            all_day = a.now < evening
+            when = replace(when, start=max(a.now, when.start.replace(hour=8, minute=0)), end=evening, whole_day=False) if all_day else when
         if when and when.whole_day:
             return Answer(f"At what time on {when.start:%A}, {when.start.day} {when.start:%B}? For example 'free rooms tomorrow 3 to 4 pm'.", "ask_when", waiting=True), None
         end = when.end if when else None
@@ -1269,6 +1271,8 @@ class AICopilotAgent:
         else:
             free = sorted(self.store.get_enriched_spaces(a.tenant_id), key=lambda r: (r["capacity"], r["code"]))
         notes = list(when.notes) if when else []
+        if all_day:
+            notes.append("These are free the whole time. Say from when to when, and there may be more.")
         if buildings:
             free = [r for r in free if r["building_name"] in {b["name"] for b in buildings}]
         kinds = {t: str(t).replace("_", " ") for t in {s["type"] for s in rooms.all}}

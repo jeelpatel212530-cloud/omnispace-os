@@ -38,7 +38,7 @@ from backend.core import OPEN_TICKET_STATES, ConflictError, OmniSpaceStore, Perm
 from backend.exams import CannotPlan
 from backend.foresight import CannotLookAhead
 from backend.local_llm import LocalModelError
-from backend.prompts import TASK
+from backend.prompts import FOR_A_MODEL, TASK
 
 READ, DRAFT, CHECK, CHANGE = "READ", "DRAFT", "CHECK", "CHANGE"
 ASKING, QUEUED, RUNNING, NEEDS_YES, DONE, FAILED, CANCELLED = "ASKING", "QUEUED", "RUNNING", "NEEDS_YES", "DONE", "FAILED", "CANCELLED"
@@ -333,6 +333,8 @@ class Supervisor:
     def _ask_model(self, org: Dict[str, Any], text: str, now: datetime) -> Tuple[str, Dict[str, Any], str, int]:
         """A wish in other words or another language. The model only fills in a form, and each entry is checked like one typed by hand."""
         calls = 0
+        if FOR_A_MODEL.search(text):  # words for the model instead of a wish
+            return "", {}, "rules", 0
         for service in self.models.order(org):
             for model in self.models.one(org, service, "tasks", TASK):
                 if service != "local" and self.models.calls_left(org) <= 0:
