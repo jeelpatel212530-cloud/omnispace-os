@@ -25,7 +25,8 @@ That nobody checked in proves little: teachers forget it. So a room is only free
 In every other case the room stays booked, and staff see that it looks empty and why it was not freed.
 A class that has checked in keeps its room, whatever a sensor says later. So does a class that a sensor has seen (people in the room more than five minutes
 after it began): a break, or an early end, is not "nobody came".
-One check-in is enough for several hours: if the same class goes on in the same room after a break of at most 15 minutes, nobody has to check in again, and nobody
+Whoever scans the door in the last 15 minutes before the next class is checked in for that one; the class that is still on keeps its room too, because
+somebody is there. One check-in is enough for several hours: if the same class goes on in the same room after a break of at most 15 minutes, nobody has to check in again, and nobody
 is asked. The same goes for groups that share a lecture. "Finished: free the room" ends it for the next hours too: then they are ordinary classes that have not checked in.
 So on the first day only rooms with a working sensor are freed. Rooms without one begin class by class, after somebody has checked in twice in a row.
 
@@ -46,7 +47,7 @@ A class that has to leave for an exam gets its time anew in the other room: the 
 - "We are here" works in the message, in the room's details, with the door code and on the tablet at the door. Taking attendance does the same.
 - If somebody else has the room by then, nobody is thrown out, also not at the door: the teacher sees who has it and which rooms are free now. The same
   goes for a room that was closed for repair meanwhile.
-- A press on the tablet that arrives late (no connection) counts for the class that was on when somebody pressed, never for the next one.
+- A press on the tablet that arrives late (no connection) counts for the class that was on when somebody pressed, never for the next one and never for one that has not begun yet.
 - A room that was freed without a sensor says "Please look inside before you use the room".
 
 ## Is it right often enough?

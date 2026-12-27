@@ -66,6 +66,17 @@ class TestTheTablet(RoomCase):
         self.assertTrue(self.press("CLASS_IS_HERE", -31).get("skipped"))
         self.assertIsNone(self.store.schedules[maths].get("checked_in_at"))
 
+    def test_a_late_check_in_is_for_the_class_of_that_time_not_for_a_coming_one(self) -> None:
+        coming = self.add_class("A101", 7, 60, "Maths")
+        self.press("QR_CHECK_IN", -40)
+        self.assertIsNone(self.store.schedules[coming].get("checked_in_at"))
+        self.assertLessEqual(parse_iso(self.store.space_live_state["A101"]["occupied_until"]), self.at(7))
+        self.store.schedules.pop(coming)
+        self.store.space_live_state["A101"].update(last_telemetry_at=None, is_occupied=False)
+        on, coming = self.add_class("A101", -28, 12, "Physics"), self.add_class("A101", 12, 60, "Maths")
+        self.press("QR_CHECK_IN", -27)
+        self.assertEqual([bool(self.store.schedules[e].get("checked_in_at")) for e in (on, coming)], [True, False])
+
     def test_who_comes_a_little_early_and_a_press_in_time_count(self) -> None:
         self.add_class("A101", -60, -1, "History")
         maths = self.add_class("A101", -1, 58, "Maths")

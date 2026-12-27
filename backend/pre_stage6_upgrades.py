@@ -1099,16 +1099,20 @@ class KioskActionEngine:
         coming = [m for m in moments if m > utc_now()]
         return min(coming).isoformat() if coming else None
 
-    def _is_outdated_tap(self, tenant_id: str, space_id: str, action: str, client_timestamp: Optional[str], sent_at: Optional[str]) -> bool:
-        """True for a tap that arrived late, once something newer is known about the room, or for a class that began after it."""
-        if not client_timestamp:
-            return False
+    @staticmethod
+    def _tapped_at(client_timestamp: Optional[str], sent_at: Optional[str]) -> datetime:
+        """When somebody pressed. Without a readable time, now."""
+        now = utc_now()
         try:
-            now, tapped = utc_now(), parse_iso(client_timestamp)
-            if sent_at:  # both are from the same clock, so it does not matter whether that clock is right
-                tapped = now - max(timedelta(0), parse_iso(sent_at) - tapped)
+            tapped = parse_iso(client_timestamp) if client_timestamp else now
+            # With both times, which are from the same clock, it does not matter whether that clock is right.
+            return min(now, now - (parse_iso(sent_at) - tapped) if sent_at and client_timestamp else tapped.astimezone(timezone.utc))
         except ValueError:
-            return False
+            return now
+
+    def _is_outdated_tap(self, tenant_id: str, space_id: str, action: str, tapped: datetime) -> bool:
+        """True for a tap that arrived late, once something newer is known about the room, or for a class that began after it."""
+        now = utc_now()
         delay = now - tapped
         early = timedelta(minutes=15) if action == "QR_CHECK_IN" else timedelta(0)  # they may come while the class before is still on
         if any(parse_iso(ev["start_time"]) > tapped + early for ev in self.store.classes_by_room(tenant_id, now, now).get(space_id, [])):
@@ -1146,10 +1150,11 @@ class KioskActionEngine:
         data = dict(payload or {})
         vprofile = self.vertical_engine.get_vertical_profile(tenant_id)
 
-        if act in ("QR_CHECK_IN", "CLASS_IS_HERE", "EARLY_RELEASE", "TURNOVER_COMPLETE") and self._is_outdated_tap(tenant_id, space_id, act, client_timestamp, sent_at):
+        tapped = self._tapped_at(client_timestamp, sent_at)
+        if act in ("QR_CHECK_IN", "CLASS_IS_HERE", "EARLY_RELEASE", "TURNOVER_COMPLETE") and self._is_outdated_tap(tenant_id, space_id, act, tapped):
             res = {"space_id": space_id, "action": act, "skipped": True, "reason": "Recorded too late to change the room."}
         elif act == "QR_CHECK_IN":
-            res = self.telemetry_engine.qr_action(tenant_id, "INSTRUCTOR", space_id, "CHECK_IN", at_door=True)
+            res = self.telemetry_engine.qr_action(tenant_id, "INSTRUCTOR", space_id, "CHECK_IN", at_door=True, at=tapped)
         elif act == "CLASS_IS_HERE":
             res = self.telemetry_engine.qr_action(tenant_id, "INSTRUCTOR", space_id, "CLASS_IS_HERE", at_door=True)
         elif act == "EARLY_RELEASE":

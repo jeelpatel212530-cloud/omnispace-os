@@ -101,6 +101,15 @@ class TestOnlyWithAReason(ReleaseCase):
         self.later(6)
         self.assertEqual((self.job(), self.status(event), self.notices()), ({}, "ACTIVE", []))
 
+    def test_a_check_in_late_in_a_class_is_not_only_for_the_next_one(self) -> None:
+        self.sensor("A101", 20)
+        self.later(600)
+        late, following = self.add_class("A101", -31, 14, "Physics"), self.add_class("A101", 14, 60, "Maths")
+        self.assertEqual(self.qr(self.teacher, "A101", "CHECK_IN").status_code, 200)  # nobody knows for which of the two
+        self.later(1)
+        self.sensor("A101", new=True)
+        self.assertEqual((self.job(), self.status(late), self.status(following)), ({}, "ACTIVE", "ACTIVE"))
+
     def test_a_class_that_always_checked_in_and_today_did_not(self) -> None:
         self.used_to_come()
         event = self.add_class("A101", -20, 40)

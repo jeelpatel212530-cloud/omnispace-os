@@ -1073,11 +1073,15 @@ class TelemetryAndGhostRoomEngine:
 
     def qr_action(
         self, tenant_id: str, role: str, space_id: str, action: str, reason_code: str = "FINISHED_EARLY", at_door: bool = False,
-        who: Optional[str] = None,
+        who: Optional[str] = None, at: Optional[datetime] = None,
     ) -> Dict[str, Any]:
-        """`at_door` means the caller scanned the signed code on this room's door, or uses the tablet there. `who`: their email."""
+        """
+        `at_door` means the caller scanned the signed code on this room's door, or uses the tablet there. `who`: their email.
+        `at`: when they checked in, if a tablet without a connection could only say so later.
+        """
         sp = self.store.get_by_tenant(self.store.spaces, tenant_id, space_id)
         now = utc_now()
+        came = at or now
         live = self.store.space_live_state[space_id]
         if not self.store.people_present(live, now):
             self.store.forget_who_is_in(live)
@@ -1094,14 +1098,15 @@ class TelemetryAndGhostRoomEngine:
             devices = int(live.get("anon_device_count", 0)) if self.store.people_present(live, now) else 0
             coming = self.store.classes_by_room(tenant_id, now, now + timedelta(hours=1)).get(space_id, [])
             # A teacher often arrives while the previous class is still on, so a class about to start counts too.
-            theirs = [ev for ev in coming if parse_iso(ev["start_time"]) <= now + timedelta(minutes=15)]
+            theirs = [ev for ev in coming if parse_iso(ev["start_time"]) <= came + timedelta(minutes=15)]
             if not theirs and who and live.get("used_by") not in (None, who) and not ROLE_PERMISSIONS.get(role, {}).get("manage_hierarchy"):
                 raise RoomInUseError(f"Somebody else is using {sp['code']} now. If you are at its door and nobody is inside, free it first.", held=True)
             if theirs:
                 until = self.live_release.checked_in(theirs[-1])
             else:
-                until = parse_iso(coming[0]["start_time"]) if coming else now + timedelta(hours=1)
+                until = min([came + timedelta(hours=1), *(parse_iso(ev["start_time"]) for ev in coming)])
             self.store.record_signal(space_id, "QR_PLAQUE", True, until, devices)
+            live["people_seen_at"] = max(live.get("people_seen_at") or "", came.isoformat())  # also for a class that is on: it may be theirs, and not the next one
             if theirs:
                 self.store.forget_who_is_in(live)
             elif who and ROLE_PERMISSIONS.get(role, {}).get("schedule_events") and live.get("used_by") != who:
