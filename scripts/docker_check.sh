@@ -31,7 +31,7 @@ tidy() {
   {
     docker rm -f "$name-image" "$name-saas"
     [ -f "$app/deploy/own-cloud/.env" ] && owncloud down -v --remove-orphans --timeout 5
-    [ -f "$work/onprem.env" ] && onprem down -v --remove-orphans --timeout 5
+    [ -f "$work/onprem.env" ] && onprem --profile llm down -v --remove-orphans --timeout 5
     docker image rm "$name:here" "$name:render" "$name-omnispace" "$name-omnispace-scheduler" "$name-cloud-omnispace"
   } > /dev/null 2>&1
   rm -rf "$work" 2> /dev/null
