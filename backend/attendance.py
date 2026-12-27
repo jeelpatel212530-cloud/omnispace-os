@@ -71,6 +71,21 @@ def percent(sums: Iterable[int]) -> Optional[int]:
     return round(100 * (present + late) / (present + late + absent)) if present + late + absent else None
 
 
+def still_needed(sums: Iterable[int], enough: int) -> Dict[str, int]:
+    """How many classes in a row somebody has to come to until they have enough, or how many they can miss and still have it."""
+    present, late, _excused, absent = sums
+    there, classes = present + late, present + late + absent
+    if (percent((present, late, 0, absent)) or 0) >= enough or not classes:  # rounded, as everywhere on the page
+        can_miss = 0
+        while enough and can_miss < 200 and (percent((present, late, 0, absent + can_miss + 1)) or 0) >= enough:
+            can_miss += 1
+        return {"needed": 0, "can_miss": can_miss}
+    needed = 1
+    while needed < 200 and round(100 * (there + needed) / (classes + needed)) < enough:
+        needed += 1
+    return {"needed": needed, "can_miss": 0}
+
+
 def _cell(value: Any) -> Any:
     """A spreadsheet runs text that begins like this as a formula."""
     return f"'{value}" if isinstance(value, str) and value[:1] in ("=", "+", "-", "@", "\t", "\r") else value
@@ -648,6 +663,11 @@ class Attendance:
             "group_id": group_id, "group": group["name"], "enough": self.settings(tenant_id)["enough"],
             "courses": [{"course": t["course"], "classes": t["classes"]} for t, _ in totals], "students": students}
 
+    def course_sums(self, tenant_id: str, role: str, email: Optional[str], group_id: str) -> Dict[str, Dict[str, List[int]]]:
+        """Per course of the group that this person may see: roll number -> present, late, excused, absent."""
+        group = self._group(tenant_id, group_id)
+        return {t["course"]: _unpack_numbers(t["sums"]) for t in self._courses_for(role, email, group, self._totals(tenant_id, group_id))}
+
     def my_groups(self, tenant_id: str, role: str, email: Optional[str]) -> List[Dict[str, Any]]:
         """The groups this teacher can see a report of."""
         self._need(tenant_id, "students")
@@ -681,6 +701,7 @@ class Attendance:
         """A student's own attendance, found by the email address they sign in with."""
         self._need(tenant_id, "students")
         courses, classes, email = [], [], (email or "").lower()
+        enough = self.settings(tenant_id)["enough"]
         for group in _Groups(self.store, tenant_id).all if email else []:
             roll = self._roll_of(group, email)
             if not roll:
@@ -689,7 +710,7 @@ class Attendance:
                 sums = _unpack_numbers(total["sums"]).get(roll)
                 if sums and any(sums):
                     courses.append({
-                        "group": group["name"], "course": total["course"], "classes": sum(sums), "percent": percent(sums),
+                        "group": group["name"], "course": total["course"], "classes": sum(sums), "percent": percent(sums), **still_needed(sums, enough),
                         **dict(zip(("present", "late", "excused", "absent"), sums, strict=True))})
             for record in self.store.attendance_records.values():
                 if record["tenant_id"] == tenant_id and record["group_id"] == group["group_id"] and record["state"] == "TAKEN" and not self._is_cancelled(record):
@@ -697,7 +718,7 @@ class Attendance:
                     if mark:
                         classes.append({"course": record["course"], "start_time": record["start_time"], "mark": mark})
         classes.sort(key=lambda c: c["start_time"], reverse=True)
-        return {"courses": courses, "classes": classes[:60], "enough": self.settings(tenant_id)["enough"]}
+        return {"courses": courses, "classes": classes[:60], "enough": enough}
 
     def knows_name_in(self, tenant_id: str, text: str) -> bool:
         """Whether a sentence holds the name or roll number of a student, so that it is not kept and not sent anywhere."""

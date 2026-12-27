@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 
 os.environ.setdefault("OMNISPACE_TESTING", "true")
-if not os.environ.get("OMNISPACE_SQLITE_PATH"):
+if not os.environ.get("OMNISPACE_SQLITE_PATH") or os.environ.get("PYTEST_XDIST_WORKER"):  # with -n, every worker has its own
     os.environ["OMNISPACE_SQLITE_PATH"] = os.path.join(tempfile.mkdtemp(prefix="omnispace-tests-"), "test.db")
 
 if not shutil.which("jsc") and shutil.which("node"):  # the voice script is tested in JavaScriptCore, or else in Node

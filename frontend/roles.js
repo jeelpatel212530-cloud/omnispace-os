@@ -15,6 +15,7 @@ const MAY = {
   "tab-command": "STMAIP",
   "tab-qr": "STMAIP",
   "tab-scheduler": "STMAIP",
+  "tab-exams": "STMAIP",
   "tab-wayfinding": "STMAIP",
   "tab-assets": "STMAIP",
   "tab-attendance": "STMAI", // and only for whom it holds something, see may()
@@ -45,6 +46,7 @@ const MAY = {
   importCalendar: "TMAIC",
   importCsv: "MAIC",
   daysOff: "MAIC", // holidays and vacations
+  planExams: "MAIC", // published exams are for everybody
   connectData: "A",
 
   // buildings
@@ -115,7 +117,7 @@ const MAY = {
 };
 
 const RIGHT = {
-  book: "book_rooms", moveOthers: "move_classes", cancelAny: "manage_timetable", importCalendar: "manage_timetable", importCsv: "manage_timetable", daysOff: "manage_timetable",
+  book: "book_rooms", moveOthers: "move_classes", cancelAny: "manage_timetable", importCalendar: "manage_timetable", importCsv: "manage_timetable", daysOff: "manage_timetable", planExams: "manage_timetable",
   reportFault: "report_faults", closeRoom: "manage_repairs", repairs: "manage_repairs", acknowledge: "manage_repairs", addUse: "manage_repairs", editEquipment: "manage_repairs",
   shifts: "manage_repairs", editShifts: "manage_repairs", editCampus: "manage_rooms", addRoomOnly: "manage_rooms", buildingMode: "manage_rooms", closeWing: "manage_rooms",
   walkingTimes: "manage_rooms", askPass: "ask_visitors", approvePass: "manage_visitors", revokePass: "manage_visitors", gate: "manage_visitors", takeAttendance: "take_attendance",

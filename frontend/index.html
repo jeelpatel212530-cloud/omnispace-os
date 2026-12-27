@@ -7,7 +7,7 @@
   <link rel="manifest" href="/manifest.json" />
   <meta name="theme-color" content="#111a2e" />
   <link rel="icon" href="/static/badges/shadow-wolf.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="/static/styles.css?v=fb5982258977" />
+  <link rel="stylesheet" href="/static/styles.css?v=abce18b1d4df" />
 </head>
 <body class="signed-out">
   <a class="skip-link" href="#main">Go to the content</a>
@@ -38,6 +38,7 @@
         <button type="button" class="tab" data-tab="tab-command">Rooms</button>
         <button type="button" class="tab" data-tab="tab-qr">QR codes</button>
         <button type="button" class="tab" data-tab="tab-scheduler">Timetable and booking</button>
+        <button type="button" class="tab" data-tab="tab-exams">Exams</button>
         <button type="button" class="tab" data-tab="tab-wayfinding">Find your way</button>
         <button type="button" class="tab" data-tab="tab-assets">Repairs</button>
         <button type="button" class="tab" data-tab="tab-attendance">Attendance</button>
@@ -256,6 +257,42 @@
       </div>
     </section>
 
+    <!-- EXAMS -->
+    <section id="tab-exams" class="panel" aria-labelledby="h-exams">
+      <div class="section-head"><h2 id="h-exams" tabindex="-1">Exams</h2></div>
+      <section id="examList" class="card"><div class="card-head"><h3>Exam plans</h3><button type="button" class="btn primary" data-act="newExams" data-may="planExams">New exam plan</button></div>
+        <p class="muted" data-may="planExams">Say which exams there are and on which days. OmniSpace finds times, rooms and invigilators, so that no group has two exams at once and every student has a seat.</p>
+        <ul id="examPlans" class="rows"></ul></section>
+
+      <div id="examPlan" class="hidden">
+        <div class="card-head"><h3 id="examTitle" tabindex="-1"></h3><span id="examState" class="badge"></span><button type="button" class="btn small" data-act="closeExams">Back to all plans</button></div>
+        <form id="examForm" class="card hidden">
+          <div class="form-grid three">
+            <label>Name <input name="name" maxlength="100" required placeholder="Mid-semester exams" /></label>
+            <label>First day <input name="first_day" type="date" required /></label>
+            <label>Last day <input name="last_day" type="date" required /></label>
+            <label>Exams begin at <input name="sessions" required placeholder="10:00, 14:30" /></label>
+            <label>Exams a day for one group, at most <input name="per_day" type="number" min="1" max="6" required /></label>
+            <label>Part of the seats that is used, percent <input name="room_fill" type="number" min="10" max="100" required /></label>
+          </div>
+          <details><summary>More choices, and who can look after rooms</summary>
+            <div class="form-grid"><label>Students for one invigilator <input name="seats_per_invigilator" type="number" min="5" max="500" required /></label>
+              <label class="check full"><input type="checkbox" name="sundays" /> Exams also on Sundays</label>
+              <label class="check full"><input type="checkbox" name="only_exam_rooms" /> Only in rooms that are marked for exams</label></div>
+            <p class="muted">Choose who can look after a room. If you choose nobody, all teachers can.</p><div id="examTeachers" class="form-grid three"></div></details>
+          <h4>The exams</h4>
+          <p class="muted">Bring in a list from Excel or CSV (course, name, groups, students, minutes), or write them here. Without a number of students, the lists of the groups are counted.</p>
+          <div class="table-wrap"><table class="table exam-lines"><thead><tr><th>Course</th><th>Name</th><th>Groups</th><th>Students</th><th>Minutes</th><th>Only on</th><th><span class="sr-only">Remove</span></th></tr></thead><tbody id="examLines"></tbody></table></div>
+          <div class="inline-actions"><button type="button" class="btn" data-act="addExam">Add an exam</button>
+            <label class="btn file-button">Bring in a list <input id="examFile" type="file" class="sr-only" accept=".xlsx,.xlsm,.csv,.txt" /></label></div>
+          <div class="inline-actions"><button type="submit" class="btn">Save</button><button type="button" id="btnSolveExams" class="btn primary" data-act="solveExams">Work it out</button>
+            <button type="button" class="btn danger" data-act="deleteExams">Delete this plan</button></div>
+        </form>
+        <section id="examResult" class="card hidden" aria-label="The plan"><form class="filters"><label>Show <select id="examGroup"></select></label></form>
+          <ul id="examNotes" class="notes"></ul><div id="examTable"></div><div id="examButtons" class="inline-actions"></div></section>
+      </div>
+    </section>
+
     <!-- FIND YOUR WAY, BUILDINGS -->
     <section id="tab-wayfinding" class="panel" aria-labelledby="h-way">
       <div class="section-head"><h2 id="h-way" tabindex="-1">Find your way</h2>
@@ -302,6 +339,7 @@
         <button type="button" class="pill" data-act="attendanceView" data-view="today" data-may="takeAttendance staffHere myAttendance" aria-pressed="true">Today</button>
         <button type="button" class="pill" data-act="attendanceView" data-view="staff" data-may="staffList" aria-pressed="false">Staff</button>
         <button type="button" class="pill" data-act="attendanceView" data-view="reports" data-may="attendanceReports" aria-pressed="false">Reports</button>
+        <button type="button" class="pill" data-act="attendanceView" data-view="insights" data-may="attendanceReports" aria-pressed="false">Worth a look</button>
         <button type="button" class="pill" data-act="attendanceView" data-view="groups" data-may="studentLists" aria-pressed="false">Groups of students</button>
         <button type="button" class="pill" data-act="attendanceView" data-view="settings" data-may="manageAttendance" aria-pressed="false">Settings</button>
       </div>
@@ -341,6 +379,12 @@
           <div id="reportTable"></div>
           <form id="registerForm" class="filters hidden"><button type="button" class="btn" data-act="reportCsv">Save the percentages</button>
             <label>From <input name="first" type="date" required /></label><label>To <input name="last" type="date" required /></label><button type="submit" class="btn">Save the register</button></form></section>
+      </div>
+
+      <div data-attendance="insights" class="hidden">
+        <section class="card"><form class="filters"><label>Group <select id="insightGroup"></select></label></form>
+          <p class="muted">OmniSpace compares the classes of the last months. What it finds is a reason to ask, not a judgement: only you know why somebody was away. Nothing here is sent to anybody.</p>
+          <div id="insightList"></div></section>
       </div>
 
       <div data-attendance="groups" class="hidden">
@@ -791,26 +835,27 @@
     </div>
   </div>
 
-  <script src="/static/roles.js?v=fb5982258977"></script>
-  <script src="/static/ui.js?v=fb5982258977"></script>
-  <script src="/static/app.js?v=fb5982258977"></script>
-  <script src="/static/rooms.js?v=fb5982258977"></script>
-  <script src="/static/qr.js?v=fb5982258977"></script>
-  <script src="/static/bookings.js?v=fb5982258977"></script>
-  <script src="/static/sources.js?v=fb5982258977"></script>
-  <script src="/static/buildings.js?v=fb5982258977"></script>
-  <script src="/static/attendance.js?v=fb5982258977"></script>
-  <script src="/static/repairs.js?v=fb5982258977"></script>
-  <script src="/static/visitors.js?v=fb5982258977"></script>
-  <script src="/static/assistant.js?v=fb5982258977"></script>
-  <script src="/static/institution.js?v=fb5982258977"></script>
-  <script src="/static/people.js?v=fb5982258977"></script>
-  <script src="/static/platform.js?v=fb5982258977"></script>
-  <script src="/static/platform_access.js?v=fb5982258977"></script>
-  <script src="/static/advanced.js?v=fb5982258977"></script>
-  <script src="/static/workspace_spatial.js?v=fb5982258977"></script>
-  <script src="/static/vertical_and_upgrades.js?v=fb5982258977"></script>
+  <script src="/static/roles.js?v=abce18b1d4df"></script>
+  <script src="/static/ui.js?v=abce18b1d4df"></script>
+  <script src="/static/app.js?v=abce18b1d4df"></script>
+  <script src="/static/rooms.js?v=abce18b1d4df"></script>
+  <script src="/static/qr.js?v=abce18b1d4df"></script>
+  <script src="/static/bookings.js?v=abce18b1d4df"></script>
+  <script src="/static/exams.js?v=abce18b1d4df"></script>
+  <script src="/static/sources.js?v=abce18b1d4df"></script>
+  <script src="/static/buildings.js?v=abce18b1d4df"></script>
+  <script src="/static/attendance.js?v=abce18b1d4df"></script>
+  <script src="/static/repairs.js?v=abce18b1d4df"></script>
+  <script src="/static/visitors.js?v=abce18b1d4df"></script>
+  <script src="/static/assistant.js?v=abce18b1d4df"></script>
+  <script src="/static/institution.js?v=abce18b1d4df"></script>
+  <script src="/static/people.js?v=abce18b1d4df"></script>
+  <script src="/static/platform.js?v=abce18b1d4df"></script>
+  <script src="/static/platform_access.js?v=abce18b1d4df"></script>
+  <script src="/static/advanced.js?v=abce18b1d4df"></script>
+  <script src="/static/workspace_spatial.js?v=abce18b1d4df"></script>
+  <script src="/static/vertical_and_upgrades.js?v=abce18b1d4df"></script>
   <!-- Loaded by app.js the first time somebody uses the voice assistant. -->
-  <script type="text/plain" id="voiceScript" data-src="/static/voice_assistant.js?v=fb5982258977"></script>
+  <script type="text/plain" id="voiceScript" data-src="/static/voice_assistant.js?v=abce18b1d4df"></script>
 </body>
 </html>

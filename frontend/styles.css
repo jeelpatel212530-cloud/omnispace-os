@@ -129,6 +129,10 @@ main { margin-left: 232px; padding: 18px 24px 60px; max-width: 1500px; }
 .table { width: 100%; border-collapse: collapse; font-size: 0.88rem; overflow-wrap: break-word; }
 .table th, .table td { padding: 7px 9px; border-bottom: 1px solid #1e2d4d; text-align: left; vertical-align: top; }
 .table th { color: var(--muted); font-weight: 600; }
+.exam-lines input { width: 100%; min-width: 84px; }
+.exam-lines td:nth-child(2) input, .exam-lines td:nth-child(3) input { min-width: 150px; }
+.plain-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.notes { margin: 0 0 12px; padding: 10px 14px 10px 30px; background: #2a230f; border: 1px solid #a16207; border-radius: 10px; font-size: 0.9rem; }
 .table .is-strong td { background: #13213d; font-weight: 600; }
 .cell-actions { white-space: nowrap; text-align: right !important; }
 .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin-bottom: 12px; }

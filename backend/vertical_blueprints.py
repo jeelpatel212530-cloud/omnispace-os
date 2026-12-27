@@ -169,7 +169,7 @@ VERTICAL_BLUEPRINTS: Dict[str, Dict[str, Any]] = {
             "tab-devops", "tab-wayfinding", "tab-governance", "tab-org-vault",
             "tab-spatial-stage5", "tab-vertical-ops",
         ],
-        "hidden_tabs": [],
+        "hidden_tabs": ["tab-exams"],
         "kpi_cards": [
             {"key": "spaces_total", "label": "Active Desks & Boardrooms"},
             {"key": "ghost_candidates", "label": "No-Show Meetings (T+10m)"},
@@ -239,7 +239,7 @@ VERTICAL_BLUEPRINTS: Dict[str, Dict[str, Any]] = {
             "tab-wayfinding", "tab-governance", "tab-org-vault", "tab-spatial-stage5",
             "tab-vertical-ops",
         ],
-        "hidden_tabs": ["tab-devops"],
+        "hidden_tabs": ["tab-devops", "tab-exams"],
         "kpi_cards": [
             {"key": "spaces_total", "label": "Active Clinical Rooms & OTs"},
             {"key": "bms_locked_critical", "label": "Hard-Locked ICU/OT Zones"},
@@ -313,7 +313,7 @@ VERTICAL_BLUEPRINTS: Dict[str, Dict[str, Any]] = {
             "tab-command", "tab-assets", "tab-wayfinding", "tab-governance",
             "tab-org-vault", "tab-spatial-stage5", "tab-vertical-ops",
         ],
-        "hidden_tabs": ["tab-scheduler", "tab-telemetry", "tab-devops"],
+        "hidden_tabs": ["tab-scheduler", "tab-exams", "tab-telemetry", "tab-devops"],
         "kpi_cards": [
             {"key": "spaces_total", "label": "Bookable Society Amenities"},
             {"key": "active_gatepasses", "label": "Active Visitor & Delivery Passes"},
@@ -389,7 +389,7 @@ VERTICAL_BLUEPRINTS: Dict[str, Dict[str, Any]] = {
             "tab-devops", "tab-wayfinding", "tab-governance", "tab-org-vault",
             "tab-spatial-stage5", "tab-vertical-ops",
         ],
-        "hidden_tabs": [],
+        "hidden_tabs": ["tab-exams"],
         "kpi_cards": [
             {"key": "spaces_total", "label": "Active Vertical Zones"},
             {"key": "open_work_orders", "label": "Elevator & MEP SLAs"},

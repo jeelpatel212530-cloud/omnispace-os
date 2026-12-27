@@ -40,7 +40,7 @@ def _raised(*roles: str, to: str) -> Dict[str, str]:
 
 ORG, SLA, GATE = "/api/v1/governance/org/{target_tenant_id}", "/api/v1/sla/{target_tenant_id}", "/api/v1/gatepasses/{target_tenant_id}"
 CAMPUS, SPATIAL, ATT = "/api/v1/campus/{target_tenant_id}", "/api/v1/spatial/{target_tenant_id}", "/api/v1/attendance/{target_tenant_id}"
-WORK = "/api/v1/org-workspace/{target_tenant_id}"
+WORK, EXAMS = "/api/v1/org-workspace/{target_tenant_id}", "/api/v1/exams/{target_tenant_id}"
 
 RIGHTS: Tuple[Right, ...] = (
     Right(
@@ -52,10 +52,12 @@ RIGHTS: Tuple[Right, ...] = (
         {}, _raised(MEMBER, TEACHER, MANAGER, to=ADMIN),
         ("POST /api/v1/scheduler/book", "POST /api/v1/scheduler/ask-for-room")),
     Right(
-        "manage_timetable", "Rooms and timetable", "Change the timetable", "Read in a timetable, cancel classes of others, enter days without classes. Teachers can read in a calendar file anyway.",
+        "manage_timetable", "Rooms and timetable", "Change the timetable", "Read in a timetable, cancel classes of others, enter days without classes, plan exams. Teachers can read in a calendar file anyway.",
         {TEACHER: "PART", MANAGER: "YES"}, _raised(MEMBER, TEACHER, to=MANAGER),
         ("POST /api/v1/etl/sanitize-csv", "POST /api/v1/connectors/calendar/ics-import", "POST /api/v1/scheduler/days-off",
-         "DELETE /api/v1/scheduler/days-off/{day_id}", "DELETE /api/v1/scheduler/events/{event_id}")),
+         "DELETE /api/v1/scheduler/days-off/{day_id}", "DELETE /api/v1/scheduler/events/{event_id}",
+         f"GET {EXAMS}", f"GET {EXAMS}/plans/{{plan_id}}/plan.csv", f"POST {EXAMS}/read-file", f"POST {EXAMS}/plans", f"PUT {EXAMS}/plans/{{plan_id}}",
+         f"DELETE {EXAMS}/plans/{{plan_id}}", f"POST {EXAMS}/plans/{{plan_id}}/solve", f"POST {EXAMS}/plans/{{plan_id}}/publish", f"POST {EXAMS}/plans/{{plan_id}}/withdraw")),
     Right(
         "report_faults", "Buildings and repairs", "Report a fault", "Say that something in a room is broken.",
         {MEMBER: "YES", TEACHER: "YES", MANAGER: "YES"}, {},
@@ -91,7 +93,7 @@ RIGHTS: Tuple[Right, ...] = (
     Right(
         "see_attendance", "Attendance", "See the attendance of all groups", "The percentages and the register of every group. Teachers see their own groups anyway.",
         {TEACHER: "PART"}, _raised(MEMBER, TEACHER, MANAGER, to=ADMIN),
-        (f"GET {ATT}/reports", f"GET {ATT}/groups/{{group_id}}/report", f"GET {ATT}/groups/{{group_id}}/report.csv", f"GET {ATT}/groups/{{group_id}}/register.csv")),
+        (f"GET {ATT}/reports", f"GET {ATT}/groups/{{group_id}}/report", f"GET {ATT}/groups/{{group_id}}/insights", f"GET {ATT}/groups/{{group_id}}/report.csv", f"GET {ATT}/groups/{{group_id}}/register.csv")),
     Right(
         "student_lists", "Attendance", "Look after the lists of students", "Make groups, bring in lists of students and correct them.",
         {}, _raised(MEMBER, TEACHER, MANAGER, to=ADMIN),
@@ -124,7 +126,8 @@ for _right in reversed(RIGHTS):
 
 # Requests that do several things: they ask role_for() for each of them.
 ASKS_ITSELF = {"GET /api/v1/state", "POST /api/v1/telemetry/qr-action", "POST /api/v1/connectors/qr-scan", "POST /api/v1/kiosk/{target_tenant_id}/{space_id}/voice"}
-NEVER_REFUSED = {"DELETE /api/v1/scheduler/events/{event_id}"}  # what people booked themselves they can always cancel
+# What people booked themselves they can always cancel, and everybody sees the exams that are published
+NEVER_REFUSED = {"DELETE /api/v1/scheduler/events/{event_id}", f"GET {EXAMS}"}
 
 # Until 27 December 2026 there were fourteen other names on this list, and none of them did anything. What an admin had forbidden
 # with them stays forbidden. What they had allowed is not taken over: nobody should get a right that they never had.

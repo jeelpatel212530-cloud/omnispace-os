@@ -12,6 +12,7 @@ from fastapi.responses import Response
 from pydantic import ConfigDict, Field
 
 from backend.attendance import ADMINS
+from backend.attendance_insights import insights
 from backend.core import parse_campus_time
 from backend.deps import _authorize, _authorize_device, _handle_err, _require_role, _session_email, attendance, require_access, store
 from backend.routers.body import Body, FileText
@@ -243,6 +244,16 @@ def group_report(target_tenant_id: str, group_id: str, request: Request) -> Dict
     try:
         role, email = _who(request, target_tenant_id)
         return attendance.report(target_tenant_id, role, email, group_id)
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@router.get(f"{BASE}/groups/{{group_id}}/insights")
+def group_insights(target_tenant_id: str, group_id: str, request: Request) -> Dict[str, Any]:
+    """Who has begun to stay away, which class was unusually empty, and where the machine and the teacher disagree."""
+    try:
+        role, email = _who(request, target_tenant_id)
+        return insights(attendance, target_tenant_id, role, email, group_id)
     except Exception as exc:
         _handle_err(exc)
 

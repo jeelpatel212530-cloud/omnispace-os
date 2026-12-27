@@ -112,7 +112,7 @@ def slow_sign_in_still_gives_the_right_page(browser: Browser) -> None:
 
 
 def each_role_sees_what_it_can_use(browser: Browser) -> None:
-    everybody = {"tab-command", "tab-qr", "tab-scheduler", "tab-wayfinding", "tab-assets", "tab-ai", "tab-spatial-stage5", "tab-org-vault"}
+    everybody = {"tab-command", "tab-qr", "tab-scheduler", "tab-exams", "tab-wayfinding", "tab-assets", "tab-ai", "tab-spatial-stage5", "tab-org-vault"}
     want = {
         "student": everybody,
         "teacher": everybody | {"tab-vertical-ops"},
@@ -817,6 +817,10 @@ def attendance_from_the_list_to_the_report(browser: Browser) -> None:
     seen = student.open("tab-attendance")
     expect(seen.locator("#myAttendance")).to_contain_text("100%")
     assert "Nisha" not in seen.content()
+    # What is worth a look: two were absent in the only class of this course.
+    page.click('[data-view="insights"]')
+    expect(page.locator("#insightList")).to_contain_text("Below 75% in a course")
+    expect(page.locator("#insightList")).to_contain_text("classes without a break bring them to 75%")
     # The admin: who is here, and the report.
     page.click('[data-view="staff"]')
     expect(page.locator("#staffList li", has_text="Meera Iyer")).to_contain_text("Here")
@@ -1366,10 +1370,44 @@ def door_tablet(browser: Browser) -> None:
     expect(tablet.locator("#kioskWorkOrdersBox")).to_contain_text("Tap is dripping")
 
 
+def exams_from_the_list_to_the_timetable(browser: Browser) -> None:
+    m, s = Window(browser, "manager"), Window(browser, "student")
+    page = m.open("tab-exams")
+    page.get_by_role("button", name="New exam plan").click()
+    first = page.evaluate("() => { let d = addDays(campusParts().date, 60); while (new Date(d + 'T12:00:00Z').getUTCDay() !== 1) d = addDays(d, 1); return d; }")
+    page.fill("#examForm [name=name]", "Mid-semester exams")
+    page.fill("#examForm [name=first_day]", first)
+    page.fill("#examForm [name=last_day]", page.evaluate("(d) => addDays(d, 5)", first))
+    page.set_input_files("#examFile", {"name": "exams.csv", "mimeType": "text/csv", "buffer": b"Course,Name,Groups,Students,Minutes\nCS401,Compilers,4A,25,120\nCS402,Networks,4A,25,120\nCS401,Compilers,4B,20,120\n"})
+    expect(page.locator("#toast")).to_contain_text("3 exams read")
+    page.get_by_role("button", name="Work it out").click()
+    expect(page.locator("#examResult")).to_be_visible(timeout=60000)
+    assert page.locator("#examTable tbody tr").count() == 3
+    page.select_option("#examGroup", "4B")
+    assert page.locator("#examTable tbody tr").count() == 1
+    s.open("tab-exams")
+    expect(s.page.locator("#examPlans")).to_contain_text("No exams are published yet")
+    page.get_by_role("button", name="Publish: into the timetable").click()
+    expect(page.locator("#toast")).to_contain_text("Published: 3 exams")
+    expect(page.locator("#examForm")).to_be_hidden()
+    s.page.reload()
+    s.page.click('#examPlans [data-act="openExams"]')
+    expect(s.page.locator("#examTable")).to_contain_text("CS402")
+    expect(s.page.locator("#examForm")).to_be_hidden()
+    expect(s.page.get_by_role("button", name="Take it back")).to_have_count(0)
+    page.get_by_role("button", name="Take it back").click()
+    page.locator("dialog [data-yes]").click()
+    expect(page.locator("#toast")).to_contain_text("Taken back")
+    page.get_by_role("button", name="Delete this plan").click()
+    page.locator("dialog [data-yes]").click()
+    expect(page.locator("#examPlans")).to_contain_text("No exams planned yet")
+    assert not m.errors and not s.errors, (m.errors, s.errors)
+
+
 CHECKS = [
     signed_out_shows_and_asks_nothing, every_role_loads_only_its_own_institution, slow_sign_in_still_gives_the_right_page, each_role_sees_what_it_can_use,
     signing_out_leaves_nothing, nothing_is_too_wide_on_a_phone, first_room_is_on_the_first_phone_screen, the_counters_add_up, works_with_the_keyboard,
-    teacher_uses_and_frees_a_room, a_room_in_use_is_asked_for, door_code_opens_the_room_on_a_phone, qr_codes_occupy_and_free_a_room, booking_clash_and_cancel, timetable_by_day_and_week, a_holiday_makes_a_pause, timetable_files_are_looked_at_first, own_data_is_found_and_brought_in, every_building_has_the_same_numbers,
+    teacher_uses_and_frees_a_room, a_room_in_use_is_asked_for, door_code_opens_the_room_on_a_phone, qr_codes_occupy_and_free_a_room, booking_clash_and_cancel, timetable_by_day_and_week, a_holiday_makes_a_pause, exams_from_the_list_to_the_timetable, timetable_files_are_looked_at_first, own_data_is_found_and_brought_in, every_building_has_the_same_numbers,
     attendance_from_the_list_to_the_report, empty_rooms_are_freed_and_given_back, own_storage_with_a_key_that_does_not_work,
     student_reports_a_fault_and_staff_repair_it, buildings_and_rooms_are_changed_and_deleted, shifts_equipment_and_walking_times, visitor_from_request_to_leaving, advanced_tools_answer_in_words, admin_runs_the_institution, extra_rights_count_at_once, no_right_opens_a_page_that_is_refused, voice_is_loaded_when_it_is_used,
     everything_has_a_name_for_a_screen_reader, platform_asks_and_the_admin_sees_it_first, new_institution_gets_one_first_step, door_tablet, nothing_from_the_data_runs_as_a_script,
