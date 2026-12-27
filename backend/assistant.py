@@ -23,7 +23,7 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 from time import monotonic
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from backend import assistant_reading as reading
 from backend.ai_models import SERVICES, AiModels
@@ -71,7 +71,8 @@ NOTHING_CHANGED = "Okay, nothing was changed."
 SHOWN = 5  # rooms or classes named in one answer
 REMEMBERED = timedelta(minutes=5)
 _ABOUT_DOCUMENTS = re.compile(
-    r"\b(?:rules?|polic(?:y|ies)|regulations?|handbook|circulars?|notices?|syllabus|guidelines?|documents?|procedure|penalt(?:y|ies)|fines?|fees?|deadlines?|according\s+to|allowed)\b")
+    r"\b(?:rules?|polic(?:y|ies)|regulations?|handbook|circulars?|notices?|syllabus|guidelines?|documents?|procedure|penalt(?:y|ies)|fines?|fees?|deadlines?|according\s+to|allowed"
+    r"|opening\s+(?:hours|times)|(?:when|what\s+time)\b.*\b(?:opens?|close[sd]?))\b")
 ABOUT_ATTENDANCE = "(about attendance, not kept)"
 CLOUD_SECONDS = 25
 
@@ -587,22 +588,26 @@ class AICopilotAgent:
         """What the code did not understand, or what is about rules: from the documents, or from the model on this server."""
         about_rules = _ABOUT_DOCUMENTS.search(a.text) and reading.asked_change(a.text) is None and not answer.waiting and not answer.changed
         own_model = self.models.order(a.org)[:1] == ["local"]
-        several = own_model and reading.asks_several(a.text) and reading.asked_change(a.text) is None and not answer.waiting and not answer.changed
+        parts = reading.questions_in(a.text) if reading.asked_change(a.text) is None and not answer.waiting and not answer.changed else [a.text]
+        several = len(parts) > 1
         if self.knowledge is None or _GREETING.match(a.text) or answer.refused or not (answer.tool == "help" or about_rules or several):
             return answer
         if own_model:
-            found = self._ask_local_model(a, on_screen)
+            found = self._ask_local_model(a, on_screen, parts, answer.text if several and answer.tool != "help" else "")
             if found:
                 return found
-        quoted = self.knowledge.quote(a.tenant_id, a.role, a.text)
-        if quoted:
-            words, passage = quoted
-            return Answer(f"From {passage.source}: “{words}”", "documents", args={"document": passage.source}, sources=[passage.source])
+        for part in dict.fromkeys([a.text, *parts]):
+            quoted = self.knowledge.quote(a.tenant_id, a.role, part)
+            if quoted:
+                words, passage = quoted
+                first = f"{answer.text} " if part != a.text and answer.tool != "help" else ""  # the other half is about the campus
+                return Answer(f"{first}From {passage.source}: “{words}”", "documents", args={"document": passage.source}, sources=[passage.source])
         if own_model and answer.tool == "help":  # it understood, but neither the data nor the documents say anything about it
             answer.text = answer.text.replace("I did not understand that.", "I only answer from the data of your campus and from your documents, and found nothing about this there.")
         return answer
 
-    def _ask_local_model(self, a: Asked, on_screen: Callable[[str], bool]) -> Optional[Answer]:
+    def _ask_local_model(self, a: Asked, on_screen: Callable[[str], bool], parts: Sequence[str] = (), one_part: str = "") -> Optional[Answer]:
+        """`parts`: the questions, if there are several. `one_part`: what the code already knows about one of them."""
         assert self.knowledge is not None
         knowledge = self.knowledge
 
@@ -638,7 +643,7 @@ class AICopilotAgent:
 
         done = ask_model(
             self.models.one(a.org, "local", "question", CAMPUS)[0], a.org["name"], f"{a.now:%A}, {a.now.day} {a.now:%B %Y}, {a.now:%H:%M}", a.said[0], before, look_up,
-            lambda query: knowledge.search(a.tenant_id, a.role, query), proposal, _CLAIMS_A_CHANGE.search, problems)
+            lambda query: knowledge.search(a.tenant_id, a.role, query), proposal, _CLAIMS_A_CHANGE.search, problems, parts, one_part)
         return Answer(done.text, "local_model", args={"model": self.local_model.model}, more_tools=done.tools, sources=done.sources, suggestion=done.suggestion) if done else None
 
     def _sure(self, a: Asked, what: str, target: str) -> Optional[Answer]:

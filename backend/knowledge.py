@@ -34,13 +34,14 @@ _WORD = re.compile(r"[\w\u0900-\u0dff]+")  # with the vowel signs of Indian scri
 _SENTENCE = re.compile(r"(?<=[.!?।])\s+|\n+")
 _SMALL = frozenset(
     "a an and any are as at be by can could do does for from has have how i if in into is it its may me must my no not of on or our should so such than that the their them "
-    "there these they this to was we what when where which who whom whose why will with would you your am about tell please say says said much many allowed need needs according".split())
+    "there these they this to was we what when where which who whom whose why will with would you your am about tell please say says said much many allowed need needs according hours".split())
+_MANNER = re.compile(r"\bin (?:plain|simple|easy|clear) (?:english|words|language)\b")
 
 
 def words(text: str) -> List[str]:
     """The words that carry the meaning, without their endings: 'libraries' finds 'library'."""
     found = []
-    for word in _WORD.findall(text.lower()):
+    for word in _WORD.findall(_MANNER.sub("", text.lower())):
         if word in _SMALL or len(word) < 2 and not word.isdigit():
             continue
         if word.isascii() and len(word) > 3:

@@ -63,6 +63,7 @@ class TestReading(unittest.TestCase):
 
     def test_words(self) -> None:
         self.assertEqual(words("What are the libraries' closing times?"), words("library close time"))
+        self.assertEqual(words("Tell me the library opening hours in plain English."), words("library open"))
         self.assertEqual(words("પુસ્તકાલય ક્યારે?"), ["પુસ્તકાલય", "ક્યારે"])
         self.assertEqual(numbers_in("At 09:00, 1,200 seats"), {"9", "0", "1200"})
 
@@ -193,8 +194,18 @@ class TestTheModel(ModelCase):
     def test_two_questions_in_one_sentence(self) -> None:
         self.add(LIBRARY)
         text = "Is A101 free now and what does a late book cost?"
-        self.answers = [[("ask_campus", {"question": "Is A101 free now?"}), ("search_documents", {"query": "late book"})], "A101 is free. A late book costs 5 rupees a day."]
+        self.answers = [[("search_documents", {"query": "late book"})], "A101 is free. A late book costs 5 rupees a day."]
         self.assertEqual((self.ask(text)["llm_provider"], self.ask("Is A101 free now?")["llm_provider"]), ("local_llm", "local_built_in"))
+        self.assertIn("A101 is free", self.tool_results())  # what the code knows is given to it
+        self.answers = ["", ""]
+        for said in (self.ask(text)["response"], self.ask("What does a late book cost? Is A101 free now?")["response"]):
+            self.assertIn("A101 is free", said)
+            self.assertIn("5 rupees", said)
+
+    def test_opening_hours_are_not_a_timetable(self) -> None:
+        self.add("The library is open on Saturday from 9:00 to 14:00.")
+        self.add_building("lib", "Library and Hub")
+        self.assertIn("14:00", self.ask("Until when is the library open on Saturday?")["response"])
 
     def test_what_is_not_about_the_campus(self) -> None:
         self.answers = ["Sleep well.", "Sleep well."]

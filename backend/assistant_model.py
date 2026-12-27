@@ -14,7 +14,7 @@ import json
 import re
 from dataclasses import dataclass, field
 from time import monotonic
-from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional
+from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Sequence
 
 from backend.knowledge import Passage
 from backend.local_llm import LocalModelError
@@ -67,11 +67,11 @@ def _given(texts: List[str]) -> set[str]:
 def ask_model(
     model: AiModel, name: str, now: str, question: str, before: List[Dict[str, str]],
     look_up: Callable[[str], str], documents: Callable[[str], List[Passage]], proposal: Callable[[str], str], claims_a_change: Callable[[str], Any],
-    problems: Callable[[], str] = lambda: "Nothing is known.",
+    problems: Callable[[], str] = lambda: "Nothing is known.", parts: Sequence[str] = (), one_part: str = "",
 ) -> Optional[ModelAnswer]:
     """
     `look_up` answers a question from the data, with the rights of this person. `proposal` gives the instruction back if this
-    person could really give it, or raises ValueError with the reason. None: the model was no help, and the caller answers as if it was not there.
+    person could really give it, or raises ValueError with the reason. `one_part` answers one of several questions already. None: the model was no help, and the caller answers as if it was not there.
     """
     give_up_at = monotonic() + model.seconds
     known = [now, name, *(m["content"] for m in before if m["role"] == "assistant")]
@@ -105,14 +105,22 @@ def ask_model(
             return f"Shown to the person as a button, not carried out: {done.suggestion}"
         return "There is no such tool."
 
-    at_hand = documents(question)
-    if at_hand and at_hand[0].covers >= 0.5:  # clearly about the question: the model has it from the start, and may still look further
-        result = use("search_documents", {"query": question})[:TOOL_TEXT]
+    def ready(tool: str, given: Dict[str, str], result: str) -> None:
+        """The model has this from the start, as if it had asked for it, and may still look further."""
         known.append(result)
-        done.tools.append({"tool": "model:search_documents", "args": {"query": question[:200]}, "rbac_status": "ALLOWED"})
-        messages += [
-            {"role": "assistant", "content": "", "tool_calls": [{"id": "call-0", "type": "function", "function": {"name": "search_documents", "arguments": json.dumps({"query": question})}}]},
-            {"role": "tool", "tool_call_id": "call-0", "content": result}]
+        done.tools.append({"tool": f"model:{tool}", "args": {k: v[:200] for k, v in given.items()}, "rbac_status": "ALLOWED"})
+        call = f"ready-{len(done.tools)}"
+        messages.extend([
+            {"role": "assistant", "content": "", "tool_calls": [{"id": call, "type": "function", "function": {"name": tool, "arguments": json.dumps(given)}}]},
+            {"role": "tool", "tool_call_id": call, "content": result}])
+
+    if one_part:
+        ready("ask_campus", {"question": question}, one_part[:TOOL_TEXT])
+    for part in dict.fromkeys([question, *parts]):
+        at_hand = documents(part)
+        if at_hand and at_hand[0].covers >= 0.5:  # clearly about the question
+            ready("search_documents", {"query": part}, use("search_documents", {"query": part})[:TOOL_TEXT])
+            break
     try:
         for turn in range(ROUNDS + 1):
             message = model.chat(messages, TOOLS if turn < ROUNDS else None, give_up_at)

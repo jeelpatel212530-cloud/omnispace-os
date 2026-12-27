@@ -441,9 +441,10 @@ _KINDS = {
 _SECOND_PART = re.compile(r"(?:\?|\band)\s+(?:also\s+|then\s+)?(?:tell|show|give|explain|what|when|where|how|which|who|why|is|are|can|do|does|may)\b")
 
 
-def asks_several(text: str) -> bool:
-    """Two questions in one sentence, like "is A101 free and when does the library open?"."""
-    return bool(_SECOND_PART.search(text))
+def questions_in(text: str) -> List[str]:
+    """Both halves of "is A101 free and when does the library open?", otherwise the one question."""
+    second = _SECOND_PART.search(text)
+    return [text[:second.start()].strip(), re.sub(r"^(?:\?|and\b)\s*", "", text[second.start():])] if second else [text]
 
 
 def is_question(text: str) -> bool:
