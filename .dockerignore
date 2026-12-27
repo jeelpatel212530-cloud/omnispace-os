@@ -1,0 +1,10 @@
+# Only what the Dockerfile copies: no data, settings, keys or history ever get near an image.
+*
+!requirements.lock
+!alembic.ini
+!backend
+!frontend
+!db
+!deploy/keys
+!scripts
+**/__pycache__
