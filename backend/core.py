@@ -51,6 +51,9 @@ PII_FORBIDDEN_KEYS = {
     "user_id", "student_id", "employee_id", "roll_no", "ip_address",
 }
 
+# Rooms for something else than a class.
+OTHER_SPACE_TYPES = {"office", "faculty_office", "library", "canteen", "cafeteria", "washroom"}
+
 HARD_EXCLUDED_SPACE_TYPES = {
     "wet_lab", "cold_storage", "server_room",
     "icu", "operating_theatre", "ot", "negative_pressure_room",
@@ -80,7 +83,7 @@ def equipment_of(space: Dict[str, Any]) -> set[str]:
 
 def takes_classes(space: Dict[str, Any]) -> bool:
     """Is this a room that can be given to a class without anybody asking for it by name? Not a lab, a store or a technical room."""
-    return space["type"] not in HARD_EXCLUDED_SPACE_TYPES | STORAGE_SPACE_TYPES | UTILITY_SPACE_TYPES and space.get("unit_category", "ROOM") not in ("STORAGE", "UTILITY")
+    return space["type"] not in HARD_EXCLUDED_SPACE_TYPES | STORAGE_SPACE_TYPES | UTILITY_SPACE_TYPES | OTHER_SPACE_TYPES and space.get("unit_category", "ROOM") not in ("STORAGE", "UTILITY")
 
 ROLE_PERMISSIONS: Dict[str, Dict[str, Any]] = {
     "CENTRAL_ADMIN": {
@@ -364,6 +367,8 @@ class OmniSpaceStore:
         self.data_sources: Dict[str, Dict[str, Any]] = {}
         self.exam_plans: Dict[str, Dict[str, Any]] = {}
         self.exam_needs: Dict[str, Dict[str, Any]] = {}
+        self.building_plans: Dict[str, Dict[str, Any]] = {}
+        self.building_plan_versions: Dict[str, Dict[str, Any]] = {}
         self.room_plans: Dict[str, Dict[str, Any]] = {}
         self.knowledge_documents: Dict[str, Dict[str, Any]] = {}
         self.local_passwords: Dict[str, Dict[str, Any]] = {}

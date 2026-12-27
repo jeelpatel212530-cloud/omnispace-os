@@ -41,6 +41,7 @@ def _raised(*roles: str, to: str) -> Dict[str, str]:
 ORG, SLA, GATE = "/api/v1/governance/org/{target_tenant_id}", "/api/v1/sla/{target_tenant_id}", "/api/v1/gatepasses/{target_tenant_id}"
 CAMPUS, SPATIAL, ATT = "/api/v1/campus/{target_tenant_id}", "/api/v1/spatial/{target_tenant_id}", "/api/v1/attendance/{target_tenant_id}"
 WORK, EXAMS = "/api/v1/org-workspace/{target_tenant_id}", "/api/v1/exams/{target_tenant_id}"
+DESIGNS = "/api/v1/building-plans/{target_tenant_id}"
 ROOMS = "/api/v1/room-plans/{target_tenant_id}"
 KNOWS = "/api/v1/knowledge/{target_tenant_id}"
 
@@ -86,7 +87,9 @@ RIGHTS: Tuple[Right, ...] = (
          "POST /api/v1/hierarchy/zones/{zone_id}/status", "POST /api/v1/grid-builder/spaces", f"POST {CAMPUS}/disciplines", f"POST {CAMPUS}/coes",
          f"POST {CAMPUS}/areas", f"POST {CAMPUS}/buildings", f"PATCH {CAMPUS}/buildings/{{building_id}}", f"DELETE {CAMPUS}/buildings/{{building_id}}",
          f"POST {SPATIAL}/units", f"PATCH {SPATIAL}/units/{{space_id}}", f"DELETE {SPATIAL}/units/{{space_id}}", f"POST {SPATIAL}/generate-from-prompt",
-         f"POST {SPATIAL}/extract-blueprint", f"POST {SPATIAL}/publish")),
+         f"POST {SPATIAL}/extract-blueprint", f"POST {SPATIAL}/publish",
+         f"GET {DESIGNS}", f"POST {DESIGNS}", f"GET {DESIGNS}/{{plan_id}}", f"GET {DESIGNS}/{{plan_id}}/plan.{{kind}}", f"DELETE {DESIGNS}/{{plan_id}}",
+         *(f"POST {DESIGNS}/{{plan_id}}/{what}" for what in ("change", "go", "again", "publish")))),
     Right(
         "ask_visitors", "Visitors", "Ask for visitor passes", "Ask for a pass for a guest.",
         {TEACHER: "YES", MANAGER: "YES"}, _raised(MEMBER, to=TEACHER),

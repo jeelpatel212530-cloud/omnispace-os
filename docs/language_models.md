@@ -20,7 +20,7 @@ There are four: a model on your own server ([local_model.md](local_model.md)), G
 | The open question, without email addresses and phone numbers | Attendance, and sentences that name a student |
 | The rooms: code, type, seats, building, free or not. For staff also the number of open repairs | Names of classes and teachers, bookings |
 | Overviews that it only puts into other words, such as saved energy | Your documents |
-| Descriptions and pictures of buildings, when a plan is made from them | Keys, passwords, settings |
+| Descriptions and pictures of buildings, when a plan is made from them and the fixed rules do not understand all of it | Keys, passwords, settings |
 | Recordings, only for Gemini and only if "Gemini" is also chosen for speech | |
 
 Someone who types a name into an open question sends that name: it cannot be recognised safely. The tools of the assistant,

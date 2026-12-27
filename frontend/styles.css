@@ -607,3 +607,23 @@ pre.code-area { white-space: pre-wrap; overflow-wrap: anywhere; margin: 6px 0 0;
   #printSheet tr { break-inside: avoid; }
   #printSheet .sheet-page { break-after: page; }
 }
+
+/* ---- plan a building ---- */
+.floor-plan { display: block; width: 100%; height: 520px; margin: 8px 0; background: #020617; border: 1px solid var(--border); border-radius: 10px; }
+.floor-plan .part { cursor: move; touch-action: none; }
+.floor-plan .part:focus { outline: none; }
+.floor-plan rect { fill: #334155; stroke: #020617; stroke-width: 0.12; }
+.floor-plan .is-room rect { fill: #1e40af; }
+.floor-plan .kind-stairs rect, .floor-plan .kind-lift rect { fill: #475569; }
+.floor-plan .kind-washroom rect { fill: #155e75; }
+.floor-plan .part:focus-visible rect { stroke: var(--focus); stroke-width: 0.25; }
+.floor-plan .is-wrong rect { fill: #991b1b; }
+.floor-plan .is-chosen rect { stroke: #fde047; stroke-width: 0.25; }
+.floor-plan text { fill: #f8fafc; text-anchor: middle; dominant-baseline: middle; pointer-events: none; }
+.floor-plan .part-size { fill: #cbd5e1; }
+.floor-plan .door { stroke: #fb923c; stroke-width: 0.3; }
+.floor-plan .way-in { stroke: #4ade80; stroke-width: 0.4; }
+.floor-plan .handle { fill: #fde047; stroke: #020617; stroke-width: 0.1; }
+.floor-plan .handle[data-side="E"], .floor-plan .handle[data-side="W"] { cursor: ew-resize; }
+.floor-plan .handle[data-side="N"], .floor-plan .handle[data-side="S"] { cursor: ns-resize; }
+@media (max-width: 700px) { .floor-plan { height: 360px; } }

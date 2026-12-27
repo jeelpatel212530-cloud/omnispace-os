@@ -7,7 +7,7 @@
   <link rel="manifest" href="/manifest.json" />
   <meta name="theme-color" content="#111a2e" />
   <link rel="icon" href="/static/badges/shadow-wolf.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="/static/styles.css?v=269b8541eb22" />
+  <link rel="stylesheet" href="/static/styles.css?v=d7d6d2bdd547" />
 </head>
 <body class="signed-out">
   <a class="skip-link" href="#main">Go to the content</a>
@@ -55,6 +55,7 @@
       <div class="nav-group"><h2>Campus</h2>
         <button type="button" class="tab" data-tab="tab-vertical-ops">Visitors and shifts</button>
         <button type="button" class="tab" data-tab="tab-spatial-stage5">3D campus</button>
+        <button type="button" class="tab" data-tab="tab-building-plans">Plan a building</button>
       </div>
       <div class="nav-group"><h2>Institution</h2>
         <button type="button" class="tab" data-tab="tab-org-vault">Our institution</button>
@@ -673,6 +674,56 @@
       </div>
     </section>
 
+    <!-- PLAN A BUILDING -->
+    <section id="tab-building-plans" class="panel" aria-labelledby="h-design">
+      <div class="section-head"><h2 id="h-design" tabindex="-1">Plan a building</h2></div>
+      <div id="designList">
+        <section class="card"><h3>Describe the building</h3>
+          <p class="muted">Say how many floors and which rooms. OmniSpace draws corridors, rooms, doors, stairs and lifts, and says what it had to decide by itself. You can change everything afterwards.</p>
+          <form id="designWords" class="form-grid"><label class="full">What should be there? <textarea name="text" rows="4" maxlength="4000" required placeholder="A four-floor academic building with eight classrooms on each floor, two laboratories, staircases, elevators, accessible entrances and a total student capacity of 1,500"></textarea></label>
+            <div class="inline-actions full"><button type="submit" class="btn primary">Draw it</button><label class="btn file-button">Bring in a saved plan <input id="designFile" type="file" class="sr-only" accept=".json" /></label></div></form>
+          <form id="designFromBuilding" class="filters"><label>Or begin with a building you have <select id="designBuilding"></select></label><button type="submit" class="btn">Take its rooms</button></form></section>
+        <section class="card"><h3>Your plans</h3><ul id="designPlans" class="rows"></ul></section>
+      </div>
+      <div id="designPlan" class="hidden">
+        <div class="card-head"><h3 id="designTitle" tabindex="-1"></h3><span id="designState" class="badge"></span><button type="button" class="btn small" data-act="renameDesign">Rename</button><button type="button" class="btn small" data-act="closeDesign">Back to all plans</button></div>
+        <p class="notice">A first idea, not an architect's plan. Nobody has checked it against building, fire, structural or accessibility rules. Before anybody builds, an architect and the authority have to.</p>
+        <section class="card">
+          <div class="filters"><span class="pills" role="group" aria-label="View"><button type="button" class="pill" data-act="designView" data-view="flat" aria-pressed="true">Plan</button><button type="button" class="pill" data-act="designView" data-view="3d" aria-pressed="false">3D</button></span>
+            <span id="designFloors" class="pills" role="group" aria-label="Floor"></span><button type="button" class="btn small" data-act="designFloorCount">Number of floors</button>
+            <button type="button" id="designUndo" class="btn small" data-act="designUndo">Undo</button><button type="button" id="designRedo" class="btn small" data-act="designRedo">Redo</button></div>
+          <div id="designFlat">
+            <svg id="designSvg" class="floor-plan" role="group" aria-label="Plan of this floor. Tab goes from room to room, Enter chooses one, the arrow keys move it, with Shift they change its size."></svg>
+            <div class="filters"><label>New <select id="designAddKind"></select></label><button type="button" class="btn small" data-act="designAdd">Add it</button>
+              <label class="check"><input type="checkbox" id="designNeighbours" checked /> A wall that is moved belongs to both rooms</label></div>
+            <p class="muted small">Press a room to choose it, drag it to move it, drag a dot to move a wall. Orange: doors. Green: entrances.</p>
+          </div>
+          <div id="designSolid" class="hidden">
+            <canvas id="designCanvas" class="model" tabindex="0" role="img" aria-label="3D view of the plan. Arrow keys turn it, plus and minus come closer."></canvas>
+            <div class="filters"><span class="date-steps"><button type="button" class="btn" data-act="designTurn" data-move="left" aria-label="Turn left">⟲</button><button type="button" class="btn" data-act="designTurn" data-move="right" aria-label="Turn right">⟳</button>
+              <button type="button" class="btn" data-act="designTurn" data-move="up" aria-label="Look more from above">↑</button><button type="button" class="btn" data-act="designTurn" data-move="down" aria-label="Look more from the side">↓</button>
+              <button type="button" class="btn" data-act="designTurn" data-move="closer" aria-label="Closer">+</button><button type="button" class="btn" data-act="designTurn" data-move="further" aria-label="Further away">−</button></span>
+              <label class="check"><input type="checkbox" id="designOneFloor" /> Only this floor</label><label>Floors apart <input id="designApart" type="range" min="0" max="2" step="0.1" value="1" /></label></div>
+          </div>
+          <p id="designSize"></p>
+        </section>
+        <section id="designChosen" class="card hidden" aria-label="The chosen part"></section>
+        <section class="card"><h3>Checks</h3><p id="designChecks"></p><ul id="designProblems" class="notes"></ul>
+          <details id="designNotesBox" open><summary>What OmniSpace decided or did not understand</summary><ul id="designNotes" class="notes"></ul></details>
+          <div class="inline-actions"><button type="button" id="btnPublishDesign" class="btn primary" data-act="publishDesign">Publish: into the campus</button>
+            <button type="button" class="btn" data-act="designSave" data-kind="svg">Save this floor as a picture (SVG)</button><button type="button" class="btn" data-act="designSave" data-kind="dxf">Save for a drawing program (DXF)</button>
+            <button type="button" class="btn" data-act="designSave" data-kind="json">Save the plan (JSON)</button><button type="button" class="btn danger" data-act="deleteDesign">Delete this plan</button></div></section>
+        <details id="designAgain" class="card"><summary>Change the list of rooms and draw it again</summary>
+          <form id="designWishes"><div class="form-grid three"><label>Floors <input name="floors" type="number" min="1" max="20" required /></label><label>Students in the whole building <input name="capacity" type="number" min="0" max="100000" /></label><label>Staircases <input name="stairs" type="number" min="0" max="4" /></label>
+            <label>Lifts <input name="lifts" type="number" min="0" max="6" /></label><label>Entrances <input name="entrances" type="number" min="1" max="6" /></label><span></span>
+            <label class="check"><input type="checkbox" name="accessible" /> Every floor without steps</label><label class="check"><input type="checkbox" name="washrooms" /> Washrooms on every floor</label></div>
+            <div class="table-wrap"><table class="table"><thead><tr><th>How many</th><th>Kind</th><th>Floors</th><th>Seats</th><th>Next to</th><th><span class="sr-only">Remove</span></th></tr></thead><tbody id="wishLines"></tbody></table></div>
+            <p class="muted small">Floors: "each", numbers such as 1, 3, or empty for anywhere. Rooms you moved by hand are placed anew.</p>
+            <div class="inline-actions"><button type="button" class="btn" data-act="addWish">Add a line</button><button type="submit" class="btn primary">Draw it again</button></div></form></details>
+        <details class="card"><summary>Versions</summary><ul id="designVersions" class="rows"></ul></details>
+      </div>
+    </section>
+
     <!-- OUR INSTITUTION -->
     <section id="tab-org-vault" class="panel" aria-labelledby="h-institution">
       <div class="section-head"><h2 id="h-institution" tabindex="-1">Our institution</h2></div>
@@ -908,29 +959,30 @@
     </div>
   </div>
 
-  <script src="/static/roles.js?v=269b8541eb22"></script>
-  <script src="/static/ui.js?v=269b8541eb22"></script>
-  <script src="/static/app.js?v=269b8541eb22"></script>
-  <script src="/static/rooms.js?v=269b8541eb22"></script>
-  <script src="/static/qr.js?v=269b8541eb22"></script>
-  <script src="/static/bookings.js?v=269b8541eb22"></script>
-  <script src="/static/agent.js?v=269b8541eb22"></script>
-  <script src="/static/allocation.js?v=269b8541eb22"></script>
-  <script src="/static/exams.js?v=269b8541eb22"></script>
-  <script src="/static/sources.js?v=269b8541eb22"></script>
-  <script src="/static/buildings.js?v=269b8541eb22"></script>
-  <script src="/static/attendance.js?v=269b8541eb22"></script>
-  <script src="/static/repairs.js?v=269b8541eb22"></script>
-  <script src="/static/visitors.js?v=269b8541eb22"></script>
-  <script src="/static/assistant.js?v=269b8541eb22"></script>
-  <script src="/static/institution.js?v=269b8541eb22"></script>
-  <script src="/static/people.js?v=269b8541eb22"></script>
-  <script src="/static/platform.js?v=269b8541eb22"></script>
-  <script src="/static/platform_access.js?v=269b8541eb22"></script>
-  <script src="/static/advanced.js?v=269b8541eb22"></script>
-  <script src="/static/workspace_spatial.js?v=269b8541eb22"></script>
-  <script src="/static/vertical_and_upgrades.js?v=269b8541eb22"></script>
+  <script src="/static/roles.js?v=d7d6d2bdd547"></script>
+  <script src="/static/ui.js?v=d7d6d2bdd547"></script>
+  <script src="/static/app.js?v=d7d6d2bdd547"></script>
+  <script src="/static/rooms.js?v=d7d6d2bdd547"></script>
+  <script src="/static/qr.js?v=d7d6d2bdd547"></script>
+  <script src="/static/bookings.js?v=d7d6d2bdd547"></script>
+  <script src="/static/agent.js?v=d7d6d2bdd547"></script>
+  <script src="/static/allocation.js?v=d7d6d2bdd547"></script>
+  <script src="/static/exams.js?v=d7d6d2bdd547"></script>
+  <script src="/static/sources.js?v=d7d6d2bdd547"></script>
+  <script src="/static/buildings.js?v=d7d6d2bdd547"></script>
+  <script src="/static/building_plans.js?v=d7d6d2bdd547"></script>
+  <script src="/static/attendance.js?v=d7d6d2bdd547"></script>
+  <script src="/static/repairs.js?v=d7d6d2bdd547"></script>
+  <script src="/static/visitors.js?v=d7d6d2bdd547"></script>
+  <script src="/static/assistant.js?v=d7d6d2bdd547"></script>
+  <script src="/static/institution.js?v=d7d6d2bdd547"></script>
+  <script src="/static/people.js?v=d7d6d2bdd547"></script>
+  <script src="/static/platform.js?v=d7d6d2bdd547"></script>
+  <script src="/static/platform_access.js?v=d7d6d2bdd547"></script>
+  <script src="/static/advanced.js?v=d7d6d2bdd547"></script>
+  <script src="/static/workspace_spatial.js?v=d7d6d2bdd547"></script>
+  <script src="/static/vertical_and_upgrades.js?v=d7d6d2bdd547"></script>
   <!-- Loaded by app.js the first time somebody uses the voice assistant. -->
-  <script type="text/plain" id="voiceScript" data-src="/static/voice_assistant.js?v=269b8541eb22"></script>
+  <script type="text/plain" id="voiceScript" data-src="/static/voice_assistant.js?v=d7d6d2bdd547"></script>
 </body>
 </html>

@@ -78,7 +78,7 @@
   // ---- changing buildings and rooms ---------------------------------------------
   const MODES = { BASELINE_ONLY: "only write it down", SHADOW_RECOMMEND: "mark it as empty", ACTIVE_RELEASE: "free it automatically" };
   const ROOM_TYPES = [
-    ["ROOM", "Rooms", { classroom: "Classroom", seminar_room: "Seminar room", lecture_hall: "Lecture hall", computer_lab: "Computer lab", wet_lab: "Wet lab", study_room: "Study room", boardroom: "Meeting room", icu: "Intensive care bay", operating_theatre: "Operating theatre", flat_unit: "Flat" }],
+    ["ROOM", "Rooms", { classroom: "Classroom", seminar_room: "Seminar room", lecture_hall: "Lecture hall", computer_lab: "Computer lab", wet_lab: "Wet lab", study_room: "Study room", boardroom: "Meeting room", auditorium: "Auditorium", exam_hall: "Examination hall", library: "Library", office: "Office", canteen: "Canteen", washroom: "Washroom", icu: "Intensive care bay", operating_theatre: "Operating theatre", flat_unit: "Flat" }],
     ["STORAGE", "Stores", { storage_room: "Store room", cold_storage: "Cold store", archive_vault: "Archive", equipment_store: "Equipment store", pharmacy_store: "Pharmacy store", janitor_closet: "Cleaning cupboard" }],
     ["UTILITY", "Technical rooms", { electrical_room: "Electrical room", hvac_ahu: "Air conditioning plant", ups_battery: "Battery room", fire_pump_room: "Fire pump room", water_utility: "Water room", telecom_idf: "Network cupboard" }],
   ];

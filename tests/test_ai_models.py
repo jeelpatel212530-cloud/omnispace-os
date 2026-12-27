@@ -106,7 +106,7 @@ class TestPrompts(unittest.TestCase):
         self.assertEqual({p.label: hashlib.sha256(p.text.encode()).hexdigest()[:12] for p in PROMPTS}, KNOWN)
 
 
-KNOWN = {"campus/1": "483e21f7cb9c", "rooms_only/1": "56e560d901ea", "building/1": "01e289941df2", "listen/1": "b6153d4eeb30"}
+KNOWN = {"design/1": "8a01a92fc25c", "campus/1": "483e21f7cb9c", "rooms_only/1": "56e560d901ea", "building/1": "01e289941df2", "listen/1": "b6153d4eeb30"}
 
 if __name__ == "__main__":
     unittest.main()

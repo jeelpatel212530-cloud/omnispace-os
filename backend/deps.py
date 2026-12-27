@@ -61,6 +61,7 @@ from backend.engines import (
     SpaceHoardingBroker,
     TelemetryAndGhostRoomEngine,
 )
+from backend.building_plans import BuildingPlans
 from backend.exam_seats import ExamSeats
 from backend.exams import ExamPlanner
 from backend.allocation import RoomPlanner
@@ -305,6 +306,7 @@ def _teachers_of(tenant_id: str) -> Callable[[Dict[str, Any]], List[str]]:
 knowledge = Knowledge(store, tenant_vault, LocalModel.from_env())
 copilot_agent.knowledge, copilot_agent.local_model = knowledge, knowledge.model
 ai_models = spatial_ai_engine.models = copilot_agent.models
+building_plans = BuildingPlans(store, spatial_ai_engine, ai_models)
 exam_planner = ExamPlanner(store, governance_engine.members)
 exam_planner.teachers_of = _teachers_of
 exam_seats = ExamSeats(store, attendance, exam_planner)
@@ -454,7 +456,7 @@ PLATFORM_PATHS = (
 # keep sending data out (notifications, storage, AI servers) after access is taken back.
 PLATFORM_MAY_CHANGE = (
     "/api/v1/scheduler/", "/api/v1/exams/", "/api/v1/room-plans/", "/api/v1/connectors/calendar/ics-import", "/api/v1/etl/", "/api/v1/grid-builder/",
-    "/api/v1/hierarchy/", "/api/v1/buildings/", "/api/v1/campus/", "/api/v1/spatial/", "/api/v1/work-orders",
+    "/api/v1/hierarchy/", "/api/v1/buildings/", "/api/v1/campus/", "/api/v1/spatial/", "/api/v1/building-plans/", "/api/v1/work-orders",
     "/api/v1/assets/", "/api/v1/analytics/", "/api/v1/copilot/chat", "/api/v1/telemetry/evaluate-ghosts",
 )
 PLATFORM_MAY_NOT_CHANGE = "/tier3-config"  # the address of the institution's AI server

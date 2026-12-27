@@ -117,7 +117,7 @@ def each_role_sees_what_it_can_use(browser: Browser) -> None:
         "student": everybody,
         "teacher": everybody | {"tab-vertical-ops"},
         "manager": everybody | {"tab-allocation", "tab-agent", "tab-vertical-ops", "tab-telemetry", "tab-devops"},
-        "institution-owner": everybody | {"tab-allocation", "tab-agent", "tab-vertical-ops", "tab-telemetry", "tab-devops", "tab-governance", "tab-attendance"},
+        "institution-owner": everybody | {"tab-allocation", "tab-agent", "tab-vertical-ops", "tab-telemetry", "tab-devops", "tab-governance", "tab-attendance", "tab-building-plans"},
         "platform-owner": {"tab-governance", "tab-devops"},
     }
     for who, sections in want.items():
@@ -1438,6 +1438,58 @@ def rooms_for_many_classes_and_the_admin_approves(browser: Browser) -> None:
     assert not m.errors and not a.errors, (m.errors, a.errors)
 
 
+def a_building_from_words_to_the_campus(browser: Browser) -> None:
+    a = Window(browser, "institution-owner")
+    page = a.open("tab-building-plans")
+    page.fill("#designWords [name=text]", "Two-floor block called Curie Block with 4 classrooms on each floor, one wet lab, 1 lift and a total capacity of 420 students")
+    page.get_by_role("button", name="Draw it").click()
+    expect(page.locator("#designTitle")).to_have_text("Curie Block")
+    expect(page.locator("#designChecks")).to_contain_text("Nothing overlaps")
+    assert page.locator("#designSvg .kind-classroom").count() == 4
+    # Drag a wall: the room beside it gives way, and it can be undone.
+    room = page.locator("#designSvg .kind-classroom").first
+    name = room.get_attribute("data-part")
+    size = "(id) => { const r = document.querySelector(`#designSvg [data-part=\"${id}\"] rect`); return [r.x, r.y, r.width, r.height].map((v) => v.baseVal.value); }"
+    before = page.evaluate(size, name)
+    room.locator("rect").click()
+    expect(page.locator("#designChosen h3")).to_be_visible()
+    handle = page.locator('#designSvg .handle[data-side="E"]').bounding_box()
+    middle = (handle["x"] + handle["width"] / 2, handle["y"] + handle["height"] / 2)
+    page.mouse.move(*middle)
+    page.mouse.down()
+    page.mouse.move(middle[0] + 20, middle[1], steps=5)
+    page.mouse.up()
+    expect(page.locator("#designUndo")).to_be_enabled()
+    after = page.evaluate(size, name)
+    assert after[2] > before[2] and after[0] == before[0], (before, after)
+    page.click("#designUndo")
+    expect(page.locator("#designRedo")).to_be_enabled()
+    assert page.evaluate(size, name) == before
+    # With the keyboard onto another room: that is wrong, and it cannot be published.
+    page.locator(f'#designSvg [data-part="{name}"]').focus()
+    page.keyboard.press("ArrowRight")
+    expect(page.locator("#designProblems")).to_contain_text("overlap")
+    expect(page.locator("#btnPublishDesign")).to_be_disabled()
+    page.click("#designUndo")
+    expect(page.locator("#designProblems")).not_to_contain_text("overlap")
+    page.fill("#designPartForm [name=name]", "Radium room")
+    page.click("#designPartForm [type=submit]")
+    expect(page.locator("#designVersions")).to_contain_text("described")
+    page.click('#designPlan [data-view="3d"]')
+    drawn = "() => { const c = document.getElementById('designCanvas'); const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 3; i < d.length; i += 40) n += d[i] > 0; return n; }"
+    assert page.evaluate(drawn) > 500
+    page.locator('#designSolid [data-move="left"]').click()
+    with page.expect_download() as saved:
+        page.get_by_role("button", name="Save the plan (JSON)").click()
+    assert "omnispace-plan-1" in Path(saved.value.path()).read_text()
+    page.click("#btnPublishDesign")
+    page.locator("dialog [data-yes]").click()
+    expect(page.locator("#toast")).to_contain_text("9 new rooms")
+    expect(page.locator("#designState")).to_have_text("In the campus")
+    page = a.open("tab-wayfinding")
+    expect(page.locator("#tab-wayfinding")).to_contain_text("Curie Block")
+
+
 def exams_from_the_list_to_the_timetable(browser: Browser) -> None:
     m, s = Window(browser, "manager"), Window(browser, "student")
     page = m.open("tab-exams")
@@ -1663,7 +1715,7 @@ def signing_in_with_a_password_on_an_own_server(browser: Browser) -> None:
 CHECKS = [
     signed_out_shows_and_asks_nothing, every_role_loads_only_its_own_institution, slow_sign_in_still_gives_the_right_page, each_role_sees_what_it_can_use,
     signing_out_leaves_nothing, nothing_is_too_wide_on_a_phone, first_room_is_on_the_first_phone_screen, the_counters_add_up, works_with_the_keyboard,
-    teacher_uses_and_frees_a_room, a_room_in_use_is_asked_for, door_code_opens_the_room_on_a_phone, qr_codes_occupy_and_free_a_room, booking_clash_and_cancel, timetable_by_day_and_week, a_holiday_makes_a_pause, rooms_for_many_classes_and_the_admin_approves, exams_from_the_list_to_the_timetable, students_have_a_seat_and_more_time, the_assistant_answers_from_a_document_and_asks_before_it_cancels, the_admin_sees_who_changed_what, the_agent_moves_a_class_and_takes_it_back, signing_in_with_a_password_on_an_own_server, timetable_files_are_looked_at_first, own_data_is_found_and_brought_in, every_building_has_the_same_numbers,
+    teacher_uses_and_frees_a_room, a_room_in_use_is_asked_for, door_code_opens_the_room_on_a_phone, qr_codes_occupy_and_free_a_room, booking_clash_and_cancel, timetable_by_day_and_week, a_holiday_makes_a_pause, rooms_for_many_classes_and_the_admin_approves, a_building_from_words_to_the_campus, exams_from_the_list_to_the_timetable, students_have_a_seat_and_more_time, the_assistant_answers_from_a_document_and_asks_before_it_cancels, the_admin_sees_who_changed_what, the_agent_moves_a_class_and_takes_it_back, signing_in_with_a_password_on_an_own_server, timetable_files_are_looked_at_first, own_data_is_found_and_brought_in, every_building_has_the_same_numbers,
     attendance_from_the_list_to_the_report, empty_rooms_are_freed_and_given_back, own_storage_with_a_key_that_does_not_work,
     student_reports_a_fault_and_staff_repair_it, buildings_and_rooms_are_changed_and_deleted, shifts_equipment_and_walking_times, visitor_from_request_to_leaving, advanced_tools_answer_in_words, admin_runs_the_institution, extra_rights_count_at_once, no_right_opens_a_page_that_is_refused, the_admin_chooses_who_answers_questions, voice_is_loaded_when_it_is_used,
     everything_has_a_name_for_a_screen_reader, platform_asks_and_the_admin_sees_it_first, new_institution_gets_one_first_step, door_tablet, nothing_from_the_data_runs_as_a_script,
