@@ -47,7 +47,7 @@ Found by testing on 25 December 2026. Tick an item only when a test proves it.
 
 **Attendance**
 - [x] Off until the admin switches it on; names encrypted; closed to the platform team for good; one student can be forgotten completely
-- [ ] The documents for institutions say what is stored when attendance is on (Gemini)
+- [x] The documents for institutions say what is stored when attendance is on (Gemini)
 - [ ] The institution's own rules on data protection allow it (each institution, before it switches it on)
 
 **Codex, round 2 (26 December): correctness of imports and bookings**

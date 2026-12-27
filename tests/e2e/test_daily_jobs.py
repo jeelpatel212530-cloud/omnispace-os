@@ -1170,6 +1170,16 @@ def extra_rights_count_at_once(browser: Browser) -> None:
     assert "tab-ai" not in teacher.sections()
     set_alone(teacher, "Use the assistant", "Not set")
 
+    # Forbidden for everybody but the admins, and back again.
+    page.get_by_text("Forbidden for the whole institution").click()
+    for box, says in ((True, "Report a fault. It counts at once"), (False, "Forbid nothing for the whole institution?")):
+        page.locator("#crOrgRestrictionsGrid").get_by_label("Report a fault").set_checked(box)
+        page.locator("#restrictionForm button").click()
+        expect(page.locator("dialog[open]:not(#roomPanel)")).to_contain_text(says)
+        page.get_by_role("button", name="Save", exact=True).last.click()
+        expect(page.locator("#restrictionForm .form-msg")).to_contain_text("Saved.")
+        assert seen_by(student).evaluate("() => may('reportFault')") is not box
+
     # A helper for the people sees the list, but not the extra roles, and cannot make an admin.
     set_alone(teacher, "Invite and remove people", "Allow")
     seen_by(teacher)

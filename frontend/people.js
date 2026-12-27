@@ -206,7 +206,9 @@
   }
   onSubmit("restrictionForm", async () => {
     const chosen = [...document.querySelectorAll('#crOrgRestrictionsGrid input:checked')].map((el) => el.value);
-    if (!await ask(`Forbid ${plural(chosen.length, "permission")} for the whole institution?`, "It counts at once for everybody except the admins, and is stronger than every extra role.", "Save")) return undefined;
+    const names = roles.data.permission_catalog.filter((p) => chosen.includes(p.key)).map((p) => p.label).join(", ");
+    if (!await (names ? ask("Forbid this for everybody except the admins?", `${names}. It counts at once and is stronger than every extra role.`, "Save")
+      : ask("Forbid nothing for the whole institution?", "Everybody can do again what their basic role, their extra roles and what is set for them alone allow.", "Save"))) return undefined;
     await send("PATCH", `${org()}/security-restrictions`, { restricted_permissions: chosen });
     await drawRoles();
     return "Saved.";
