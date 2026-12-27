@@ -73,6 +73,25 @@
   actions.olderMore = () => loadOlder(older.next);
   actions.olderCsv = () => download(`/api/v1/records/${here()}/older.csv?kind=${encodeURIComponent($("olderForm").elements.kind.value)}`, "older-records.csv");
 
+  // ---- who changed what -------------------------------------------------------------
+  let audit = { search: "", lines: [], older: null };
+  const ENDED = { done: "Done", refused: "Refused", downloaded: "Saved a list" };
+  async function loadAudit(before = null) {
+    const page = await api(`/api/v1/audit/${here()}?${new URLSearchParams({ search: audit.search, ...(before === null ? {} : { before }) })}`);
+    audit = { ...audit, lines: before === null ? page.lines : [...audit.lines, ...page.lines], older: page.older };
+    fill("auditLines", audit.lines.length ? `<div class="table-wrap"><table class="table"><thead><tr><th>When</th><th>Who</th><th>Request</th><th>About</th><th>Result</th></tr></thead><tbody>${audit.lines.map((l) => `<tr><td>${esc(when(l.timestamp))}</td><td>${esc(l.who)}</td><td>${esc(l.did.replace("/api/v1/", "").replace(/\/?\{(target_)?tenant_id\}/, ""))}</td>
+      <td>${esc([...Object.values(l.about), ...l.changed.map((c) => words(c))].join(", "))}</td><td>${esc(ENDED[l.result] || l.result)}</td></tr>`).join("")}</tbody></table></div>
+      ${audit.older === null ? "" : '<button type="button" class="btn" data-act="auditMore">Show more</button>'}` : `<p class="muted">${audit.search ? "Nothing matches." : "Nothing here yet."}</p>`);
+  }
+  onSubmit("auditForm", async (f) => { audit = { ...audit, search: f.search.trim() }; await loadAudit(); });
+  actions.auditMore = () => loadAudit(audit.older);
+  actions.auditCsv = () => download(`/api/v1/audit/${here()}/list.csv`, "who-changed-what.csv");
+  actions.auditCheck = async () => {
+    const found = await api(`/api/v1/audit/${here()}/check`);
+    showBox("auditResult", { html: `<p><strong>${found.fine ? `All ${plural(found.lines, "line")} are as they were written.` : "This list was changed outside OmniSpace."}</strong></p>
+      ${found.problems.length ? `<ul>${found.problems.map((p) => `<li>${esc(p)}</li>`).join("")}</ul>` : ""}${found.note ? `<p class="muted">${esc(found.note)}</p>` : ""}` });
+  };
+
   async function drawKeep() {
     const { keep_days: days, titles } = await api(`/api/v1/records/${here()}/keep`);
     fillSelect($("olderForm").elements.kind, Object.entries(titles));
@@ -281,6 +300,7 @@
     if (open) { drawSettings(); fillSelect("spotRoom", roomOptions()); }
     return Promise.all([
       open && may("olderRecords") && drawKeep().then(() => (older.rows.length ? null : loadOlder())),
+      open && may("auditTrail") && loadAudit(),
       open && may("messages") && drawMessages(),
       open && may("vault") && drawVault(),
       open && may("buildingModel") && window.buildingModel.load(),
@@ -289,5 +309,6 @@
   };
   document.addEventListener("institution-changed", () => {
     older = { kind: "schedules", search: "", rows: [], next: null, total: 0 };
+    audit = { search: "", lines: [], older: null };
   });
 })();

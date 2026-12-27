@@ -90,6 +90,10 @@ def derive_key(secret: str, salt: bytes, purpose: str) -> bytes:
     return HKDF(algorithm=SHA256(), length=32, salt=salt, info=f"omnispace:{purpose}".encode()).derive(secret.encode())
 
 
+# Which settings for messages are secrets (backend/stage6_hardening.py)
+MESSAGE_SECRETS = (("webhook", "signing_secret"), ("email", "smtp_password"), ("whatsapp", "bearer_token"))
+
+
 def server_secret() -> str:
     # The last one is only reached in local development: elsewhere the app does not start without JWT_SECRET.
     return os.getenv("DATA_ENCRYPTION_SECRET", "").strip() or os.getenv("JWT_SECRET", "").strip() or "local development only"
@@ -249,11 +253,32 @@ class TenantVaultEngine:
         places += [(source, "secret") for source in store.data_sources.values() if source["tenant_id"] == tenant_id]
         places += [(group, "students") for group in store.student_groups.values() if group["tenant_id"] == tenant_id]
         places += [(document, "content") for document in store.knowledge_documents.values() if document["tenant_id"] == tenant_id]
+        messages, voice = store.notification_configs.get(tenant_id), store.voice_configs.get(tenant_id)
+        places += [(messages[channel], field) for channel, field in MESSAGE_SECRETS] if messages else []
+        places += [(voice, "api_bearer_token")] if voice else []
         for owner, items in store.personal_vaults.items():
             if owner.startswith(f"{tenant_id}::"):
                 places += [(items, index) for index in range(len(items))]
         found = [(holder, place, holder.get(place) if isinstance(holder, dict) else holder[place]) for holder, place in places]
-        return [(holder, place, record) for holder, place, record in found if record and record.get("encrypted")]
+        return [(holder, place, record) for holder, place, record in found if isinstance(record, dict) and record.get("encrypted")]
+
+    # -- a password or key among the settings --------------------------
+    def seal(self, tenant_id: str, secret: Any) -> Any:
+        """A secret as it is saved. Nothing stays nothing, and what is sealed already stays as it is."""
+        return self.encrypt_tenant_json(tenant_id, secret, "setting") if secret and isinstance(secret, str) else secret
+
+    def unseal(self, tenant_id: str, saved: Any) -> str:
+        """The secret itself. Settings from before December 2026 hold it as it is, until seal_old_settings()."""
+        return str(self.decrypt_tenant_json(tenant_id, saved) if isinstance(saved, dict) else saved or "")
+
+    def seal_old_settings(self) -> None:
+        for tenant_id in list(self.store.organizations):
+            messages, voice = self.store.notification_configs.get(tenant_id), self.store.voice_configs.get(tenant_id)
+            places = [(messages.get(channel, {}), field) for channel, field in MESSAGE_SECRETS] if messages else []
+            for holder, field in [*places, *([(voice, "api_bearer_token")] if voice else [])]:
+                if holder.get(field) and isinstance(holder[field], str):
+                    with contextlib.suppress(ProtectedDataLockedError):  # problems() already asks the operator to unlock it
+                        holder[field] = self.seal(tenant_id, holder[field])
 
     # -- encrypting and decrypting -------------------------------------
     def encrypt_tenant_json(self, tenant_id: str, payload: Any, context_label: str = "content") -> Dict[str, Any]:

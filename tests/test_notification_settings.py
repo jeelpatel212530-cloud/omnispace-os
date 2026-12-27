@@ -6,6 +6,7 @@ import json
 import unittest
 from unittest.mock import MagicMock, patch
 
+import backend.main as main_mod
 from tests.campus_case import COLLEGE, CampusCase
 
 HOOK = "https://hooks.example.invalid/T1"
@@ -24,7 +25,10 @@ class TestNotificationSettings(CampusCase):
         return self.call("GET", f"/api/v1/notifications/{COLLEGE}/config", self.manager, tenant_id=COLLEGE).json()
 
     def saved(self) -> dict:
-        return self.store.notification_configs[COLLEGE]
+        for channel, field in (("webhook", "signing_secret"), ("email", "smtp_password"), ("whatsapp", "bearer_token")):
+            kept = self.store.notification_configs[COLLEGE][channel][field]
+            self.assertTrue(not kept or kept["encrypted"], channel)  # never as it was typed
+        return main_mod.notification_dispatcher.saved_config(COLLEGE)
 
     def all_three(self) -> None:
         self.save(webhook={"url": HOOK, "signing_secret": "hook-secret", "enabled": True})

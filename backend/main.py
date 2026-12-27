@@ -32,6 +32,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
+from backend import audit_trail
 from backend.auth import SESSION_COOKIE_NAME, verify_jwt
 from backend.deps import (
     CORS_ALLOWED_ORIGINS,
@@ -82,7 +83,7 @@ from backend.deps import (
     voice_engine,
     wifi_snmp_collector,
 )
-from backend.layout import PLATFORM, current_work
+from backend.layout import PLATFORM, Changes, current_work
 from backend.logging_utils import log_event
 from backend.persistence import ChangedMeanwhile, DatabaseUnavailableError, Work
 from backend.platform_access import PLATFORM_ROLES
@@ -108,6 +109,7 @@ from backend.routers.auth import (
 )
 from backend.routers.body import RequestLimit
 from backend.routers.attendance import router as attendance_router
+from backend.routers.audit import router as audit_router
 from backend.routers.exams import router as exams_router
 from backend.routers.knowledge import router as knowledge_router
 from backend.routers.sources import router as sources_router
@@ -305,13 +307,15 @@ class SaveChanges:
             work = await run_in_threadpool(Work, persistence, store, (), reading)
         token = current_work.set(work)
         try:
-            await self.app(dict(scope), replay, keep)
+            inner = dict(scope)
+            await self.app(inner, replay, keep)
             status = answer[0]["status"]
             if status < 500:
-                save = partial(work.finish, refused=status >= 400, strict=strict)
+                note = partial(self._line, inner, answer[0], body)
+                save = partial(work.finish, refused=status >= 400, strict=strict, note=note)
                 if hold:
                     await run_in_threadpool(save)
-                elif await run_in_threadpool(work.view.changes, status >= 400):
+                elif status == 403 or self._is_download(answer[0]) or await run_in_threadpool(work.view.changes, status >= 400):
                     await _in_waiting_thread(save)
         finally:
             current_work.reset(token)
@@ -334,6 +338,21 @@ class SaveChanges:
         finally:
             current_work.reset(token)
             work.abandon()
+
+    @staticmethod
+    def _is_download(start: Dict[str, Any]) -> bool:
+        return any(name == b"content-disposition" and value.startswith(b"attachment") for name, value in start["headers"])
+
+    def _line(self, scope: Dict[str, Any], start: Dict[str, Any], body: bytes, changes: Changes) -> Optional[Dict[str, Any]]:
+        """This request in the list of who changed what. Never what was sent: only which records it was about."""
+        request = Request(scope)
+        claims = _signed_in(request)
+        route = scope.get("route")
+        if not claims or route is None:
+            return None
+        about = {k: v for k, v in scope.get("path_params", {}).items() if k not in ("tenant_id", "target_tenant_id")}
+        changed = {name for rows in changes.rows.values() for name, _, _ in rows}
+        return audit_trail.of_request(claims, self._institution(request, body)[0], scope["method"], route.path, about, start["status"], changed, self._is_download(start))
 
     @staticmethod
     def _institution(request: Request, body: bytes) -> List[str]:
@@ -498,6 +517,7 @@ app.include_router(spaces_router)
 app.include_router(sources_router)
 app.include_router(attendance_router)
 app.include_router(exams_router)
+app.include_router(audit_router)
 app.include_router(knowledge_router)
 
 

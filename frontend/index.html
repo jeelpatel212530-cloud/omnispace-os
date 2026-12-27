@@ -7,7 +7,7 @@
   <link rel="manifest" href="/manifest.json" />
   <meta name="theme-color" content="#111a2e" />
   <link rel="icon" href="/static/badges/shadow-wolf.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="/static/styles.css?v=259b6a1db6d9" />
+  <link rel="stylesheet" href="/static/styles.css?v=48c43b90368a" />
 </head>
 <body class="signed-out">
   <a class="skip-link" href="#main">Go to the content</a>
@@ -787,6 +787,10 @@
           <button type="submit" class="btn">Show</button><button type="button" class="btn" data-act="olderCsv">Save all as spreadsheet</button></form>
         <div id="olderRecords"></div>
         <details><summary>How long they are kept</summary><form id="keepForm" class="form-grid three"><div id="keepList" class="contents"></div><div class="full" data-may="keepDays"><button type="submit" class="btn">Save</button></div></form></details></section>
+      <section class="card" data-may="auditTrail"><h3>Who changed what</h3><p class="muted">Every change by somebody signed in, every refusal and every list that was saved. Each line is sealed, so a line that is changed or removed in the database is noticed.</p>
+        <form id="auditForm" class="filters"><label><span class="sr-only">Search in who changed what</span><input name="search" type="search" placeholder="Name, request or result" maxlength="100" /></label>
+          <button type="submit" class="btn">Show</button><button type="button" class="btn" data-act="auditCheck">Check that nothing was changed</button><button type="button" class="btn" data-act="auditCsv">Save all as spreadsheet</button></form>
+        <div id="auditResult" class="result hidden"></div><div id="auditLines"></div></section>
       <section class="card" data-may="messages"><h3>Messages</h3><p class="muted">OmniSpace can tell you by email, WhatsApp or in your team chat.</p>
         <div id="waitingMessages"></div>
         <details><summary>Where messages go</summary>
@@ -841,27 +845,27 @@
     </div>
   </div>
 
-  <script src="/static/roles.js?v=259b6a1db6d9"></script>
-  <script src="/static/ui.js?v=259b6a1db6d9"></script>
-  <script src="/static/app.js?v=259b6a1db6d9"></script>
-  <script src="/static/rooms.js?v=259b6a1db6d9"></script>
-  <script src="/static/qr.js?v=259b6a1db6d9"></script>
-  <script src="/static/bookings.js?v=259b6a1db6d9"></script>
-  <script src="/static/exams.js?v=259b6a1db6d9"></script>
-  <script src="/static/sources.js?v=259b6a1db6d9"></script>
-  <script src="/static/buildings.js?v=259b6a1db6d9"></script>
-  <script src="/static/attendance.js?v=259b6a1db6d9"></script>
-  <script src="/static/repairs.js?v=259b6a1db6d9"></script>
-  <script src="/static/visitors.js?v=259b6a1db6d9"></script>
-  <script src="/static/assistant.js?v=259b6a1db6d9"></script>
-  <script src="/static/institution.js?v=259b6a1db6d9"></script>
-  <script src="/static/people.js?v=259b6a1db6d9"></script>
-  <script src="/static/platform.js?v=259b6a1db6d9"></script>
-  <script src="/static/platform_access.js?v=259b6a1db6d9"></script>
-  <script src="/static/advanced.js?v=259b6a1db6d9"></script>
-  <script src="/static/workspace_spatial.js?v=259b6a1db6d9"></script>
-  <script src="/static/vertical_and_upgrades.js?v=259b6a1db6d9"></script>
+  <script src="/static/roles.js?v=48c43b90368a"></script>
+  <script src="/static/ui.js?v=48c43b90368a"></script>
+  <script src="/static/app.js?v=48c43b90368a"></script>
+  <script src="/static/rooms.js?v=48c43b90368a"></script>
+  <script src="/static/qr.js?v=48c43b90368a"></script>
+  <script src="/static/bookings.js?v=48c43b90368a"></script>
+  <script src="/static/exams.js?v=48c43b90368a"></script>
+  <script src="/static/sources.js?v=48c43b90368a"></script>
+  <script src="/static/buildings.js?v=48c43b90368a"></script>
+  <script src="/static/attendance.js?v=48c43b90368a"></script>
+  <script src="/static/repairs.js?v=48c43b90368a"></script>
+  <script src="/static/visitors.js?v=48c43b90368a"></script>
+  <script src="/static/assistant.js?v=48c43b90368a"></script>
+  <script src="/static/institution.js?v=48c43b90368a"></script>
+  <script src="/static/people.js?v=48c43b90368a"></script>
+  <script src="/static/platform.js?v=48c43b90368a"></script>
+  <script src="/static/platform_access.js?v=48c43b90368a"></script>
+  <script src="/static/advanced.js?v=48c43b90368a"></script>
+  <script src="/static/workspace_spatial.js?v=48c43b90368a"></script>
+  <script src="/static/vertical_and_upgrades.js?v=48c43b90368a"></script>
   <!-- Loaded by app.js the first time somebody uses the voice assistant. -->
-  <script type="text/plain" id="voiceScript" data-src="/static/voice_assistant.js?v=259b6a1db6d9"></script>
+  <script type="text/plain" id="voiceScript" data-src="/static/voice_assistant.js?v=48c43b90368a"></script>
 </body>
 </html>

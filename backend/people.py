@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
+from backend import audit_trail
 from backend.auth import MASTER_ROLES, ORG_ASSIGNABLE_ROLES, AuthManager
 from backend.database import DatabaseUnavailableError
 from backend.governance import GovernanceEngine
@@ -45,6 +46,7 @@ class People:
                 if self.auth.home_of(profile["email"]) == home:
                     user = self.auth.upsert_login_user(profile)
                     store.emit_event(user["tenant_id"], "USER_SSO_LOGIN", {"role": user["role"], "provider": user["provider"]})
+                    store.audit_trail.insert(0, audit_trail.line(user["tenant_id"], user["email"], user["role"], "SIGN IN", {"with": user["provider"]}, "done"))
                     return user
         raise DatabaseUnavailableError("Your account is being changed. Please try again in a moment.")
 

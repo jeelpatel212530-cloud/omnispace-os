@@ -20,7 +20,7 @@ from typing import Any, Callable, Dict, List, Optional
 from backend.gpu_adapter import SpatialGPUAdapter
 
 Transport = Callable[[str, Dict[str, Any], float], Dict[str, Any]]
-ANSWER_TOKENS = 700
+ANSWER_TOKENS = 3_000  # with room for a model that thinks before it answers; the time limit ends it earlier
 _THOUGHTS = re.compile(r"<think>.*?(?:</think>|\Z)", re.DOTALL)
 
 

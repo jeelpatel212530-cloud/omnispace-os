@@ -106,6 +106,7 @@ const MAY = {
   messages: "MAIP",
   editMessages: "MAI",
   vault: "MAP",
+  auditTrail: "MAP",
   editVault: "A",
   spotCheck: "MAI",
   report: "MAIP",
@@ -129,7 +130,7 @@ const OPENS = { // a section is there for whom it holds something
   "tab-ai": ["chat", "energy"],
   "tab-vertical-ops": ["askPass", "approvePass", "shifts"],
   "tab-governance": ["peopleList", "adminPrivacy", "platform"],
-  "tab-devops": ["olderRecords", "report", "settings", "messages", "vault", "platform"],
+  "tab-devops": ["olderRecords", "auditTrail", "report", "settings", "messages", "vault", "platform"],
 };
 
 const ROLE_LETTER = {

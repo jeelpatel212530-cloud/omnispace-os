@@ -323,6 +323,7 @@ class OmniSpaceStore:
         # saved without it.
         self.needs_save = False
         self.security_audit_log: List[Dict[str, Any]] = []
+        self.audit_trail: List[Dict[str, Any]] = []  # only what this request adds
         self.org_vertical_profiles: Dict[str, Dict[str, Any]] = {}
         self.gatepasses: Dict[str, Dict[str, Any]] = {}
         self.gate_parking_telemetry: Dict[str, Dict[str, Any]] = {}

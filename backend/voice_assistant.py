@@ -37,6 +37,7 @@ from backend.core import (
     iso_now,
 )
 from backend.engines import MAX_DESCRIPTION, RBACEnforcer
+from backend.tenant_vault import TenantVaultEngine
 
 SUPPORTED_TIERS = ("SAAS", "BYOC", "ON_PREM")
 DEFAULT_WAKE_WORD = "hey omnispace"
@@ -245,8 +246,10 @@ class VoiceRecognitionEngine:
         store: OmniSpaceStore,
         rbac: RBACEnforcer,
         copilot: AICopilotAgent,
+        vault: Optional[TenantVaultEngine] = None,
     ) -> None:
         self.store = store
+        self.vault = vault or TenantVaultEngine(store)
         self.rbac = rbac
         self.copilot = copilot
 
@@ -365,11 +368,15 @@ class VoiceRecognitionEngine:
             "updated_at": iso_now(),
         }
 
+    def _config(self, tenant_id: str) -> Dict[str, Any]:
+        """A copy of the settings, with the key of the speech server opened."""
+        cfg = copy.deepcopy(self.store.voice_configs.get(tenant_id)) or self._default_config(tenant_id)
+        return {**cfg, "api_bearer_token": self.vault.unseal(tenant_id, cfg.get("api_bearer_token"))}
+
     def get_config(self, tenant_id: str, mask_secrets: bool = True) -> Dict[str, Any]:
         org = self.store._assert_tenant(tenant_id)
         active_tier = org.get("deployment_tier", "BYOC").upper()
-        stored = self.store.voice_configs.get(tenant_id)
-        cfg = copy.deepcopy(stored) if stored else self._default_config(tenant_id)
+        cfg = self._config(tenant_id)
         # Always reflect current org deployment_tier dynamically
         cfg["deployment_tier"] = active_tier
         cfg["tier_adapter"] = self.describe_tier_voice_adapter(active_tier)
@@ -383,7 +390,7 @@ class VoiceRecognitionEngine:
             raise PermissionDeniedError("Only the facility team and admins can change the voice settings.")
 
         active_tier = org.get("deployment_tier", "BYOC").upper()
-        cfg = copy.deepcopy(self.store.voice_configs.get(tenant_id) or self._default_config(tenant_id))
+        cfg = self._config(tenant_id)
         cfg["deployment_tier"] = active_tier
 
         def servers(settings: Dict[str, Any]) -> set:
@@ -443,7 +450,7 @@ class VoiceRecognitionEngine:
             cfg["api_bearer_token"] = ""  # a saved key only goes to the server it was entered for
 
         cfg["updated_at"] = iso_now()
-        self.store.voice_configs[tenant_id] = cfg
+        self.store.voice_configs[tenant_id] = {**cfg, "api_bearer_token": self.vault.seal(tenant_id, cfg["api_bearer_token"])}
         self.store.emit_event(tenant_id, "VOICE_CONFIG_UPDATED", {
             "tier": active_tier,
             "wake_word": cfg["wake_word"],
@@ -725,7 +732,7 @@ class VoiceRecognitionEngine:
         org = self.store._assert_tenant(tenant_id)
         self.rbac.check(self._ops_role(role), "read_spaces")
         tier = org.get("deployment_tier", "BYOC").upper()
-        cfg = self.store.voice_configs.get(tenant_id) or self._default_config(tenant_id)
+        cfg = self._config(tenant_id)
 
         if not audio_b64 or not str(audio_b64).strip():
             raise ValueError("Missing base64-encoded audio payload.")
@@ -836,7 +843,7 @@ class VoiceRecognitionEngine:
         org = self.store._assert_tenant(tenant_id)
         self.rbac.check(self._ops_role(role), "read_spaces")
         tier = org.get("deployment_tier", "BYOC").upper()
-        cfg = self.store.voice_configs.get(tenant_id) or self._default_config(tenant_id)
+        cfg = self._config(tenant_id)
         spoken = _format_spoken_text(text)
 
         endpoint = (cfg.get("tts_endpoint_url") or "").strip()

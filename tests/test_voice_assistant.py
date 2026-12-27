@@ -354,7 +354,9 @@ class TestVoiceAssistantAll3Tiers(unittest.TestCase):
 
         def save(**settings) -> str:
             main_mod.voice_engine.update_config("horizon-univ", "CENTRAL_ADMIN", settings)
-            return main_mod.store.voice_configs["horizon-univ"]["api_bearer_token"]
+            kept = main_mod.store.voice_configs["horizon-univ"]["api_bearer_token"]
+            self.assertTrue(not kept or kept["encrypted"])
+            return main_mod.voice_engine.get_config("horizon-univ", mask_secrets=False)["api_bearer_token"]
 
         first = "https://voice.vpc.horizon.internal/v1"
         self.assertEqual(save(stt_endpoint_url=first, api_bearer_token="vpc-secret"), "vpc-secret")

@@ -524,6 +524,7 @@ LOGS: Dict[str, Log] = {
     "copilot_audit": Log(keep=1_000, keep_when_refused=True),
     "triage_audit": Log(keep=5_000, keep_when_refused=True),
     "security_audit_log": Log(keep=5_000, keep_when_refused=True, days=SECURITY_LOG_DAYS),
+    "audit_trail": Log(keep=5_000, keep_when_refused=True, in_memory=False, days=SECURITY_LOG_DAYS),  # sealed: backend/audit_trail.py
     "sla_audit_log": Log(keep=5_000),
     "sustainability_logs": Log(keep=10_000),
     "notification_dispatch_log": Log(keep=1_000),

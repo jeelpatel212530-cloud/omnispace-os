@@ -21,6 +21,7 @@ from fastapi import HTTPException, Request
 
 from backend import archive, backup, extra_rights
 from backend.attendance import Attendance
+from backend.audit_trail import AuditTrail
 from backend.attendance_assistant import AttendanceAssistant
 from backend.assistant import AICopilotAgent
 from backend.auth import (
@@ -159,6 +160,7 @@ qr_plaque_renderer = QRPlaqueRenderer(store, rbac)
 wifi_snmp_collector = WiFiSNMPCollector(store, rbac)
 governance_engine = GovernanceEngine(store)
 governance_engine.access_status = lambda tenant_id, role: platform_access.status_for(tenant_id, role)["status"]
+audit_trail = AuditTrail(persistence)
 people = People(governance_engine, auth_manager, persistence)
 auth_manager.invite_only = settings.require_auth
 tenant_vault = TenantVaultEngine(
@@ -177,8 +179,9 @@ kiosk_engine = KioskActionEngine(
 )
 rate_limiter = SlidingWindowRateLimiter()
 db_backup_verifier = DatabaseBackupVerifier(persistence, settings.backup_dir)
-notification_dispatcher = NotificationDispatcher(store, realtime_broker)
-voice_engine = VoiceRecognitionEngine(store, rbac, copilot_agent)
+notification_dispatcher = NotificationDispatcher(store, realtime_broker, tenant_vault)
+voice_engine = VoiceRecognitionEngine(store, rbac, copilot_agent, tenant_vault)
+tenant_vault.seal_old_settings()
 
 _starting.finish()
 current_work.reset(_this_start)

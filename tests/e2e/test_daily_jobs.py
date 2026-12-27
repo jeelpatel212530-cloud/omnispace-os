@@ -1429,10 +1429,23 @@ def the_assistant_answers_from_a_document_and_asks_before_it_cancels(browser: Br
     assert not t.errors and not s.errors, (t.errors, s.errors)
 
 
+def the_admin_sees_who_changed_what(browser: Browser) -> None:
+    a, t = Window(browser, "institution-owner"), Window(browser, "teacher")
+    page = a.open("tab-devops")
+    expect(page.locator("#auditLines table")).to_be_visible()
+    page.fill("#auditForm [name=search]", "sign in")
+    page.locator("#auditForm").get_by_role("button", name="Show").click()
+    expect(page.locator("#auditLines")).to_contain_text("Nothing matches")  # the test login does not go through Google
+    page.get_by_role("button", name="Check that nothing was changed").click()
+    expect(page.locator("#auditResult")).to_contain_text("are as they were written")
+    assert "tab-devops" not in t.sections()
+    assert not a.errors, a.errors
+
+
 CHECKS = [
     signed_out_shows_and_asks_nothing, every_role_loads_only_its_own_institution, slow_sign_in_still_gives_the_right_page, each_role_sees_what_it_can_use,
     signing_out_leaves_nothing, nothing_is_too_wide_on_a_phone, first_room_is_on_the_first_phone_screen, the_counters_add_up, works_with_the_keyboard,
-    teacher_uses_and_frees_a_room, a_room_in_use_is_asked_for, door_code_opens_the_room_on_a_phone, qr_codes_occupy_and_free_a_room, booking_clash_and_cancel, timetable_by_day_and_week, a_holiday_makes_a_pause, exams_from_the_list_to_the_timetable, the_assistant_answers_from_a_document_and_asks_before_it_cancels, timetable_files_are_looked_at_first, own_data_is_found_and_brought_in, every_building_has_the_same_numbers,
+    teacher_uses_and_frees_a_room, a_room_in_use_is_asked_for, door_code_opens_the_room_on_a_phone, qr_codes_occupy_and_free_a_room, booking_clash_and_cancel, timetable_by_day_and_week, a_holiday_makes_a_pause, exams_from_the_list_to_the_timetable, the_assistant_answers_from_a_document_and_asks_before_it_cancels, the_admin_sees_who_changed_what, timetable_files_are_looked_at_first, own_data_is_found_and_brought_in, every_building_has_the_same_numbers,
     attendance_from_the_list_to_the_report, empty_rooms_are_freed_and_given_back, own_storage_with_a_key_that_does_not_work,
     student_reports_a_fault_and_staff_repair_it, buildings_and_rooms_are_changed_and_deleted, shifts_equipment_and_walking_times, visitor_from_request_to_leaving, advanced_tools_answer_in_words, admin_runs_the_institution, extra_rights_count_at_once, no_right_opens_a_page_that_is_refused, voice_is_loaded_when_it_is_used,
     everything_has_a_name_for_a_screen_reader, platform_asks_and_the_admin_sees_it_first, new_institution_gets_one_first_step, door_tablet, nothing_from_the_data_runs_as_a_script,

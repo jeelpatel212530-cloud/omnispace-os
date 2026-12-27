@@ -29,7 +29,7 @@ from types import SimpleNamespace
 from typing import Any, Callable, Dict, Iterable, Iterator, List, Optional, Set, Tuple
 from weakref import WeakKeyDictionary
 
-from backend import occupancy
+from backend import audit_trail, occupancy
 from backend.core import campus_timezone
 from backend.database import (
     LOCK_WAIT_SECONDS,
@@ -144,14 +144,18 @@ class Work:
                 self.session.lock(tenant)
         self.held.update(institutions)
 
-    def finish(self, refused: bool = False, strict: bool = False) -> None:
+    def finish(self, refused: bool = False, strict: bool = False, note: Optional[Callable[[Changes], Optional[Dict[str, Any]]]] = None) -> None:
         """
         Save what changed. Raises ChangedMeanwhile, with nothing saved, if an institution whose turn we did
         not hold from the start changed under us: any of its records if `strict` (what we read may be
         outdated, such as a room being free), otherwise only the ones we would overwrite.
+        `note` gives the line for the list of who changed what, saved together with the change.
         """
         try:
             changes = self.view.changes(refused)
+            entry = note(changes) if note else None
+            if entry:
+                changes.entries.setdefault(entry["tenant_id"], []).append((audit_trail.LOG, entry))
             if refused:
                 self._close(commit=False)  # also undoes what was done to accounts on the way
             if changes:
@@ -176,7 +180,7 @@ class Work:
         for tenant in sorted(institutions):
             self.session.name_institution(tenant)
             newer = self.session.execute(
-                "SELECT collection, record_id FROM omnispace_records WHERE tenant_id = ? AND seq > ?",
+                "SELECT collection, record_id FROM omnispace_records WHERE tenant_id = ? AND seq > ? AND collection <> 'audit_head'",
                 (tenant, self.seen.get(tenant, 0)),
             ).fetchall()
             mine = {(collection, record_id) for collection, record_id, _ in changes.rows[tenant]}
@@ -280,8 +284,8 @@ class PersistenceManager:
                 # One statement, so records and logs are from the same moment.
                 found = db.execute(
                     "SELECT id, seq, collection, record_id, body FROM omnispace_records WHERE tenant_id = ? AND seq > ? "
-                    "UNION ALL SELECT id, seq, collection, NULL, body FROM omnispace_logs WHERE tenant_id = ? AND seq > ? AND collection <> ?",
-                    (tenant, since, tenant, since, "" if everything else "occupancy_logs"),
+                    "UNION ALL SELECT id, seq, collection, NULL, body FROM omnispace_logs WHERE tenant_id = ? AND seq > ? AND (? OR collection NOT IN (?, ?))",
+                    (tenant, since, tenant, since, everything, *NOT_IN_MEMORY),
                 ).fetchall()
                 found.sort(key=lambda row: row[0])
                 for _, seq, name, record_id, body in found:
@@ -318,6 +322,11 @@ class PersistenceManager:
         """`organizations` says in which time zone an institution's sensor readings are added up."""
         for tenant in changes.institutions():
             session.name_institution(tenant)
+            entries, rows = changes.entries.get(tenant, []), list(changes.rows.get(tenant, ()))
+            if any(name == audit_trail.LOG for name, _ in entries):
+                sealed, head = audit_trail.chain(session, tenant, [entry for name, entry in entries if name == audit_trail.LOG])
+                entries = [pair for pair in entries if pair[0] != audit_trail.LOG] + [(audit_trail.LOG, entry) for entry in sealed]
+                rows += [(audit_trail.HEAD, "head", head)] if head else []
             seq = session.execute(
                 "INSERT INTO omnispace_versions (tenant_id, seq, epoch) VALUES (?, 1, 0) ON CONFLICT (tenant_id) "
                 "DO UPDATE SET seq = omnispace_versions.seq + 1, epoch = omnispace_versions.epoch + ? RETURNING seq",
@@ -329,14 +338,14 @@ class PersistenceManager:
                 "DO UPDATE SET body = excluded.body, seq = excluded.seq, updated_at = CURRENT_TIMESTAMP",
                 [
                     (tenant, name, record_id, None if content is None else json.dumps(content), seq)
-                    for name, record_id, content in changes.rows.get(tenant, ())
+                    for name, record_id, content in rows
                 ],
             )
             session.many(
                 "INSERT INTO omnispace_logs (tenant_id, collection, body, seq) VALUES (?, ?, ?, ?)",
-                [(tenant, name, json.dumps(entry), seq) for name, entry in changes.entries.get(tenant, ())],
+                [(tenant, name, json.dumps(entry), seq) for name, entry in entries],
             )
-            readings = [entry for name, entry in changes.entries.get(tenant, ()) if name == "occupancy_logs"]
+            readings = [entry for name, entry in entries if name == "occupancy_logs"]
             session.many(
                 ADD_TO_HOURS, [(tenant, *row) for row in occupancy.per_hour(readings, campus_timezone(organizations.get(tenant)))],
             )
@@ -477,6 +486,8 @@ class PersistenceManager:
                 for name, log in LOGS.items():
                     if log.days:
                         removed += self._tidy_by_age(session, tenant, name, log.keep, (now - timedelta(days=log.days)).isoformat())
+                        if name == audit_trail.LOG:
+                            audit_trail.shortened(session, tenant)
                         continue
                     removed += session.execute(
                         "DELETE FROM omnispace_logs WHERE tenant_id = ? AND collection = ? AND id <= ("

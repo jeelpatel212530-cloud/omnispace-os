@@ -16,7 +16,7 @@ from typing import Any, Callable, Dict, List, Optional
 from backend.knowledge import Passage
 from backend.local_llm import LocalModel, LocalModelError
 
-ROUNDS, SECONDS, TOOL_TEXT = 4, 60, 2_400
+ROUNDS, TOOL_TEXT = 4, 2_400
 
 
 def _tool(name: str, what: str, **fields: str) -> Dict[str, Any]:
@@ -63,7 +63,7 @@ def ask_model(
     `look_up` answers a question from the data, with the rights of this person. `proposal` gives the instruction back if this
     person could really give it, or raises ValueError with the reason. None: the model was no help, and the caller answers as if it was not there.
     """
-    give_up_at = monotonic() + SECONDS
+    give_up_at = monotonic() + model.seconds
     known = [question, now, name, *(m["content"] for m in before)]
     sources: Dict[str, str] = {}
     done = ModelAnswer("")

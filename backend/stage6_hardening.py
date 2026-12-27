@@ -49,6 +49,7 @@ from backend.core import (
 )
 from backend.layout import current_work
 from backend.persistence import PersistenceManager
+from backend.tenant_vault import MESSAGE_SECRETS, ProtectedDataLockedError, TenantVaultEngine
 
 # ------------------------------------------------------------------
 # 1. Strict Production CORS & Security Headers (CSP / HSTS)
@@ -313,9 +314,17 @@ class NotificationDispatcher:
     Cloud API / Twilio for SLA breaches, gatepass approvals, and ghost-room releases.
     """
 
-    def __init__(self, store: OmniSpaceStore, realtime_broker: Any = None) -> None:
+    def __init__(self, store: OmniSpaceStore, realtime_broker: Any = None, vault: Optional[TenantVaultEngine] = None) -> None:
         self.store = store
         self.realtime_broker = realtime_broker
+        self.vault = vault or TenantVaultEngine(store)
+
+    def saved_config(self, tenant_id: str) -> Optional[Dict[str, Any]]:
+        """A copy of what is saved, with its secrets opened. Raises if they cannot be, so that nobody saves over them."""
+        saved = copy.deepcopy(self.store.notification_configs.get(tenant_id))
+        for channel, secret in self._SECRETS if saved else ():
+            saved[channel][secret] = self.vault.unseal(tenant_id, saved[channel].get(secret))
+        return saved
 
     def _default_config(self, tenant_id: str) -> Dict[str, Any]:
         return {
@@ -367,7 +376,7 @@ class NotificationDispatcher:
         if role not in ("CENTRAL_ADMIN", "FACILITY_MANAGER", "PLATFORM_ADMIN", "ON_PREM_ADMIN"):
             raise PermissionDeniedError("Only the facility team and admins can change how messages are sent.")
 
-        cfg = copy.deepcopy(self.store.notification_configs.get(tenant_id) or self._default_config(tenant_id))
+        cfg = self.saved_config(tenant_id) or self._default_config(tenant_id)
         before = copy.deepcopy(cfg)
         if updates.get("enabled") is not None:
             cfg["enabled"] = bool(updates["enabled"])
@@ -399,6 +408,8 @@ class NotificationDispatcher:
         self._strip_platform_secrets(cfg)
 
         cfg["updated_at"] = iso_now()
+        for channel, secret in self._SECRETS:
+            cfg[channel][secret] = self.vault.seal(tenant_id, cfg[channel][secret])
         self.store.notification_configs[tenant_id] = cfg
         return self.get_config(tenant_id, mask_secrets=True)
 
@@ -432,7 +443,7 @@ class NotificationDispatcher:
         if not re.fullmatch(r"[^@\s,;<>]+@[^@\s,;<>]+", address):
             raise ValueError(f"'{address}' is not an e-mail address.")
 
-    _SECRETS = (("webhook", "signing_secret"), ("email", "smtp_password"), ("whatsapp", "bearer_token"))
+    _SECRETS = MESSAGE_SECRETS
     _SECRET_BINDINGS = (
         ("webhook", "url", ("signing_secret",)),
         ("email", "smtp_host", ("smtp_user", "smtp_password")),
@@ -450,10 +461,14 @@ class NotificationDispatcher:
     def _effective_config(self, tenant_id: str) -> Dict[str, Any]:
         """The saved settings, with platform secrets filled in only for the platform's own address."""
         platform = self._default_config(tenant_id)
-        saved = self.store.notification_configs.get(tenant_id)
-        if not saved:
+        try:
+            cfg = self.saved_config(tenant_id)
+        except ProtectedDataLockedError:  # shown and used as if they were not there
+            cfg = copy.deepcopy(self.store.notification_configs[tenant_id])
+            for channel, secret in self._SECRETS:
+                cfg[channel][secret] = ""
+        if not cfg:
             return platform
-        cfg = copy.deepcopy(saved)
         for channel, address_field, secret_fields in self._SECRET_BINDINGS:
             if cfg[channel].get(address_field) and cfg[channel][address_field] == platform[channel][address_field]:
                 for field in secret_fields:
