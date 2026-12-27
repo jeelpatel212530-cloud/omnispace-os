@@ -1,0 +1,53 @@
+# A language model on your own server
+
+Without one the assistant still answers questions about rooms, classes and bookings, and quotes your documents word for word.
+With one it also understands free questions and puts the answer into its own words, in the language of the question.
+Nothing is sent outside, and there is no silent change to an AI service on the internet when the model does not answer.
+
+## With Docker, on your own server
+
+1. In `.env.onprem`:
+
+       LOCAL_LLM_URL=http://llm:11434/v1
+       LOCAL_LLM_MODEL=qwen3:4b-instruct
+
+2. Load the model once. This is the only step that needs the internet:
+
+       docker compose --env-file .env.onprem -f docker-compose.onprem.yml --profile llm-load run --rm llm-load
+
+3. Start everything with the model:
+
+       docker compose --env-file .env.onprem -f docker-compose.onprem.yml --profile llm up -d
+
+4. As admin: Records and settings, Settings, Assistant: "Language model on our own server".
+
+A server without any internet: do step 2 on another computer and copy the Docker volume `omnispace_llm_models`.
+
+## Which model
+
+Choose one that can call tools and that answers without a long thinking step.
+
+| Model | Size | What we measured |
+| --- | --- | --- |
+| `qwen3:4b-instruct` | 2.5 GB, about 4.5 GB of memory while running | 4 to 16 seconds for an answer, in Docker on an Apple M4 without a graphics card (27 December 2026, five questions) |
+| `qwen3:4b` | 2.5 GB | Too slow there: it thinks first, about 50 seconds for each step |
+
+These are single measurements on one computer, not a promise for yours. A bigger model reasons better and needs a graphics card.
+A GPU server can use vLLM or any other server that speaks the OpenAI way of asking: only `LOCAL_LLM_URL` and `LOCAL_LLM_MODEL` change.
+
+`LOCAL_EMBED_MODEL` is optional. With it documents are also found by their meaning, not only by their words. Documents that
+were added before are found by their words until they are added again.
+
+| Setting | What it does |
+| --- | --- |
+| `LOCAL_LLM_SECONDS` | How long an answer may take in all, 60 if it is not set. After that the assistant answers without the model. |
+| `LOCAL_LLM_AT_ONCE` | How many people it answers at the same time, 2 if it is not set. |
+
+## What it can and cannot do
+
+- It reads through the same rights as the person who asks. A student never gets a document that is for staff only.
+- It cannot change anything. At most it proposes an instruction as a button, and pressing it goes the same way as typing it.
+- An answer with a number that is in none of its sources, or one that claims that something was booked, is thrown away.
+- Attendance and names of students are never given to it.
+- A small model still makes mistakes, such as a wrong comparison between two correct numbers. The source is shown under the
+  answer, so that people can check it.

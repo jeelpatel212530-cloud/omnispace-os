@@ -164,6 +164,18 @@ if onprem up -d --build > "$work/up.txt" 2>&1 && wait_for "$name-onprem" 90; the
   onprem restart > "$work/up.txt" 2>&1
   if wait_for "$name-onprem" 90 && [ "$before" = "$(docker exec "$name-postgres" psql -U postgres -d omnispace -Atc "SELECT count(*) FROM omnispace_records" 2>&1)" ]; then ok "own server: after a restart everything is still there ($before records)"
   else bad "own server: after a restart"; quoted "$work/up.txt"; fi
+  # The language model, only if a volume that already holds one is named, because loading one takes gigabytes: LLM_VOLUME=... LLM_MODEL=...
+  if [ -n "${LLM_VOLUME:-}" ]; then
+    printf 'LOCAL_LLM_URL=http://llm:11434/v1\nLOCAL_LLM_MODEL=%s\n' "$LLM_MODEL" >> "$work/onprem.env"
+    printf 'volumes:\n  omnispace_llm_models: {name: %s, external: true}\n' "$LLM_VOLUME" >> "$work/onprem.yml"
+    sed -i.old "s/^services:/services:\n  llm: {container_name: $name-llm}/" "$work/onprem.yml"
+    if onprem --profile llm up -d > "$work/up.txt" 2>&1 && wait_for "$name-onprem" 90 && docker exec "$name-onprem" python3 -c '
+from backend.local_llm import LocalModel
+said = LocalModel.from_env().chat([{"role": "user", "content": "Answer with the one word: ready"}])["content"]
+print(said); assert "ready" in said.lower()' > "$work/llm.txt" 2>&1; then ok "own server: the language model answers the app"; else bad "own server: the language model"; quoted "$work/up.txt" 8; quoted "$work/llm.txt" 8; fi
+    if docker exec "$name-llm" ollama pull no-such-model:1b > "$work/llm.txt" 2>&1 || ! grep -qi "lookup\|dial\|network\|resolve" "$work/llm.txt"; then bad "own server: the language model can reach the internet"; quoted "$work/llm.txt" 4; else ok "own server: the language model cannot reach the internet"; fi
+    onprem --profile llm stop llm > /dev/null 2>&1
+  fi
   onprem stop omnispace omnispace-scheduler caddy > /dev/null 2>&1
 
   # ---- 3. the shared service, as on Render: one container, a database from elsewhere ----

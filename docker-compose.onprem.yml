@@ -110,6 +110,12 @@ services:
       OIDC_ISSUER: ${OIDC_ISSUER:-https://accounts.google.com}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.5-flash-lite}
+      # The assistant's own language model, see docs/local_model.md. Without an address the assistant works without one.
+      LOCAL_LLM_URL: ${LOCAL_LLM_URL:-}
+      LOCAL_LLM_MODEL: ${LOCAL_LLM_MODEL:-}
+      LOCAL_EMBED_MODEL: ${LOCAL_EMBED_MODEL:-}
+      LOCAL_LLM_SECONDS: ${LOCAL_LLM_SECONDS:-60}
+      LOCAL_LLM_AT_ONCE: ${LOCAL_LLM_AT_ONCE:-2}
       LOCAL_SPATIAL_LLM_URL: ${LOCAL_SPATIAL_LLM_URL:-}
       LOCAL_SPATIAL_MODEL_NAME: ${LOCAL_SPATIAL_MODEL_NAME:-omnispace-spatial-7b}
       LOCAL_STT_URL: ${LOCAL_STT_URL:-}
@@ -211,7 +217,7 @@ services:
       - omnispace_internal
 
   piper-tts:
-    image: ghcr.io/matatonic/openedai-speech:0.15.0
+    image: ghcr.io/matatonic/openedai-speech:0.15.0@sha256:f0276175f4972c8cd2d845bce2cba85d5b6cada927b4589be6980b3d2bd31ef2
     container_name: omnispace-piper-tts
     profiles: ["voice"]
     restart: unless-stopped
@@ -228,9 +234,57 @@ services:
     networks:
       - omnispace_internal
 
+  # The assistant's language model (enable with `--profile llm`). It has no way out to the internet.
+  llm:
+    image: &ollama ollama/ollama:0.40.26@sha256:668c3d617fb5909328accbb74eb435e2fde5573a6b8227636c6d90fa0abf52b5
+    container_name: omnispace-llm
+    profiles: ["llm"]
+    restart: unless-stopped
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp
+    environment:
+      OLLAMA_CONTEXT_LENGTH: "8192"  # the instructions, the tools and a few passages need more than the usual 4096
+      OLLAMA_NUM_PARALLEL: ${LOCAL_LLM_AT_ONCE:-2}
+      OLLAMA_KEEP_ALIVE: "24h"  # loading it again takes longer than answering
+    volumes:
+      - omnispace_llm_models:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+    networks:
+      - omnispace_internal
+
+  # Loads the models once, with internet, then ends: docker compose ... run --rm llm-load
+  llm-load:
+    image: *ollama
+    container_name: omnispace-llm-load
+    profiles: ["llm-load"]
+    restart: "no"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp
+    environment:
+      MODELS: ${LOCAL_LLM_MODEL:-} ${LOCAL_EMBED_MODEL:-}
+    entrypoint: ["sh", "-c", "ollama serve > /tmp/log 2>&1 & until ollama list > /dev/null 2>&1; do sleep 1; done; for m in $$MODELS; do ollama pull $$m || exit 1; done; ollama list"]
+    volumes:
+      - omnispace_llm_models:/root/.ollama
+    networks:
+      - omnispace_edge
+
   # Stage 5.4 Optional Local GPU Inference Server (enable with `--profile gpu`)
   vllm-spatial-7b:
-    image: vllm/vllm-openai:v0.7.2@sha256:65009b48651a8bc216ab57ed64d7c3d0b0ee8cec77674ccdbcb5f0e8362793a1
+    image: vllm/vllm-openai:v0.35.0@sha256:626d4b152473e627bf5e90e91e4e37a654e9e3701c27926e89acec55a6cc3c56
     container_name: omnispace-spatial-7b
     profiles: ["gpu"]
     restart: unless-stopped
@@ -254,7 +308,7 @@ services:
       - --port
       - "8001"
       - --max-model-len
-      - "4096"
+      - "8192"
       - --gpu-memory-utilization
       - "0.90"
     deploy:
@@ -271,6 +325,7 @@ volumes:
   omnispace_pgdata:
   omnispace_caddy_data:
   omnispace_caddy_config:
+  omnispace_llm_models:
 
 networks:
   omnispace_internal:
