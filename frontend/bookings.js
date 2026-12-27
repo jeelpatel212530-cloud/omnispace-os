@@ -61,7 +61,7 @@
   }
 
   const label = (c) => `${c.title}, ${span(c.start_time, c.end_time)}, room ${roomById(c.space_id)?.code || "removed"}`;
-  const entry = (c, inside, style = "") => `<li ${style ? `style="${style}"` : ""}>
+  const entry = (c, inside, style = "") => `<li ${style ? `data-style="${style}"` : ""}>
     <button type="button" class="class ${c.status === "ACTIVE" ? "" : "is-over"}" data-act="showClass" data-id="${esc(c.event_id)}" title="${esc(label(c))}">${inside}</button></li>`;
 
   /** One day: a line for each room. On a wide screen the classes lie on a time scale. */
@@ -86,8 +86,8 @@
     for (let m = from; m < to; m += step) hours.push(m);
     const now = campusParts();
     const nowAt = date === now.date ? minutes(new Date()) : -1;
-    return `${why}<div class="day ${nowAt >= from && nowAt <= to ? "has-now" : ""}" style="--now:${at(nowAt)}%">
-      <div class="day-hours" aria-hidden="true">${hours.map((m) => `<span style="left:${at(m)}%">${String(Math.floor(m / 60)).padStart(2, "0")}:00</span>`).join("")}</div>
+    return `${why}<div class="day ${nowAt >= from && nowAt <= to ? "has-now" : ""}" data-style="--now:${at(nowAt)}%">
+      <div class="day-hours" aria-hidden="true">${hours.map((m) => `<span data-style="left:${at(m)}%">${String(Math.floor(m / 60)).padStart(2, "0")}:00</span>`).join("")}</div>
       ${shown.map((s) => {
         const own = byRoom.get(s.space_id) || [];
         return `<div class="day-room ${own.length ? "" : "is-free"}"><button type="button" class="link" data-act="openRoom" data-id="${esc(s.space_id)}">${esc(s.code)}</button>

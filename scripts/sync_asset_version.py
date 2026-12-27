@@ -44,6 +44,7 @@ HASHED_ASSETS = [
     "vertical_and_upgrades.js",
     "voice_assistant.js",
     "kiosk.js",
+    "kiosk.css",
 ]
 
 

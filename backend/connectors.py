@@ -548,23 +548,11 @@ class QRPlaqueRenderer:
 <head>
   <meta charset="UTF-8" />
   <title>{title}</title>
-  <style>
-    body {{ font-family: system-ui, -apple-system, sans-serif; background: #f1f5f9; margin: 0; padding: 20px; color: #0f172a; }}
-    .toolbar {{ display: flex; justify-content: space-between; align-items: center; max-width: 920px; margin: 0 auto 18px; background: #fff; padding: 12px 18px; border-radius: 10px; box-shadow: 0 1px 3px rgba(0,0,0,0.08); }}
-    .btn {{ background: #0284c7; color: #fff; border: 0; padding: 8px 14px; border-radius: 7px; font-weight: 600; cursor: pointer; }}
-    .grid {{ display: grid; grid-template-columns: repeat(2, 1fr); gap: 18px; max-width: 920px; margin: 0 auto; }}
-    .plaque-item {{ display: flex; justify-content: center; page-break-inside: avoid; break-inside: avoid; }}
-    .plaque-item svg {{ width: 100%; max-width: 420px; height: auto; }}
-    @media print {{
-      body {{ background: #fff; padding: 0; }}
-      .toolbar {{ display: none; }}
-      .grid {{ gap: 10px; }}
-    }}
-  </style>
+  <link rel="stylesheet" href="/static/door_signs.css" />
 </head>
 <body>
   <div class="toolbar">
-    <div><strong>{title}</strong><br/><span style="font-size:12px;color:#475569">{len(spaces)} {"room" if len(spaces) == 1 else "rooms"}, two signs beside each other. Cut them out and put each one on its door.</span></div>
+    <div><strong>{title}</strong><br/><span class="muted">{len(spaces)} {"room" if len(spaces) == 1 else "rooms"}, two signs beside each other. Cut them out and put each one on its door.</span></div>
     <button class="btn" id="print">Print or save as PDF</button>
   </div>
   <div class="grid">{"".join(cards)}</div>

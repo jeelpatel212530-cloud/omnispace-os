@@ -8,7 +8,7 @@ import urllib.parse
 from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse, Response
 from pydantic import Field
 
 from backend.auth import REFRESH_COOKIE_NAME, REFRESH_COOKIE_PATH, SESSION_COOKIE_NAME, STATE_COOKIE_NAME, AuthError
@@ -23,7 +23,9 @@ from backend.deps import (
     _handle_err,
     _resolve_actor,
     auth_manager,
+    governance_engine,
     http_logger,
+    local_accounts,
     people,
     persistence,
     platform_access,
@@ -32,6 +34,7 @@ from backend.deps import (
     require_mutation_auth,
     store,
 )
+from backend.local_accounts import LONGEST
 from backend.logging_utils import log_event
 from backend.public_address import is_https, public_address
 from backend.routers.body import Body
@@ -69,6 +72,16 @@ class GuestTokenReq(Body):
     label: str = "Visiting Faculty"
 
 
+class PasswordReq(Body):
+    email: str = Field(max_length=200)
+    password: str = Field(max_length=LONGEST)
+    code: str = Field("", max_length=100)
+
+
+class SignInCodeReq(Body):
+    role: str = "CENTRAL_ADMIN"
+
+
 class KioskDeviceTokenReq(Body):
     tenant_id: str
     role: str = "CENTRAL_ADMIN"
@@ -76,6 +89,35 @@ class KioskDeviceTokenReq(Body):
     zone_id: str = ""
     label: str = "Room Kiosk"
     ttl_days: int = 90
+
+
+def _keep_signed_in(resp: Response, access: str, refresh: str, secure: bool) -> None:
+    resp.set_cookie(key=SESSION_COOKIE_NAME, value=access, max_age=86400 * 7, path="/", httponly=True, samesite="lax", secure=secure)
+    resp.set_cookie(key=REFRESH_COOKIE_NAME, value=refresh, max_age=86400 * 30, path=REFRESH_COOKIE_PATH, httponly=True, samesite="lax", secure=secure)
+
+
+@router.post("/api/v1/auth/password")
+def sign_in_with_password(req: PasswordReq, request: Request) -> JSONResponse:
+    """Only on an institution's own server. With a code from the admin the password becomes the new one."""
+    try:
+        user, done = local_accounts.sign_in(store, req.email, req.password, req.code)
+    except AuthError as exc:
+        raise HTTPException(status_code=401, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    resp = JSONResponse({"status": done})
+    _keep_signed_in(resp, auth_manager.issue_session_token(user), auth_manager.issue_refresh_token(user), is_https(request))
+    return resp
+
+
+@router.post("/api/v1/auth/{target_tenant_id}/codes/{member_id}")
+def make_sign_in_code(target_tenant_id: str, member_id: str, req: SignInCodeReq, request: Request) -> Dict[str, Any]:
+    """A code with which one person on the list chooses a password. Shown once, never again."""
+    try:
+        admin = _institution_admin(request, target_tenant_id, req.role)
+        return local_accounts.make_code(store, target_tenant_id, governance_engine.member_by_id(target_tenant_id, member_id), admin)
+    except Exception as exc:
+        _handle_err(exc)
 
 
 @router.get("/api/auth/status")
@@ -126,25 +168,7 @@ def auth_callback(
         jwt_token = auth_manager.issue_session_token(user)
         refresh_token = auth_manager.issue_refresh_token(user)
         resp = RedirectResponse(url="/?auth=success", status_code=302)
-        secure = redirect_uri.startswith("https://")
-        resp.set_cookie(
-            key=SESSION_COOKIE_NAME,
-            value=jwt_token,
-            max_age=86400 * 7,
-            path="/",
-            httponly=True,
-            samesite="lax",
-            secure=secure,
-        )
-        resp.set_cookie(
-            key=REFRESH_COOKIE_NAME,
-            value=refresh_token,
-            max_age=86400 * 30,
-            path=REFRESH_COOKIE_PATH,
-            httponly=True,
-            samesite="lax",
-            secure=secure,
-        )
+        _keep_signed_in(resp, jwt_token, refresh_token, redirect_uri.startswith("https://"))
         resp.delete_cookie(STATE_COOKIE_NAME, path="/")
         return resp
     except (AuthError, DatabaseUnavailableError) as exc:
@@ -163,6 +187,7 @@ def auth_me(request: Request) -> Dict[str, Any]:
         "authenticated": session is not None,
         "user": session,
         "auth_configured": auth_manager.is_configured(),
+        "sign_in_with": {"google": auth_manager.is_configured(), "password": local_accounts.on},
         "require_auth": auth_manager.require_auth,
         "role_switch": auth_manager.get_role_switch_policy(session),
     }
@@ -247,24 +272,7 @@ def auth_refresh_session(request: Request, req: Optional[RefreshTokenReq] = None
             "refresh_token": rotated["refresh_token"],
             "user": rotated["user"],
         })
-        resp.set_cookie(
-            key=SESSION_COOKIE_NAME,
-            value=rotated["access_token"],
-            max_age=86400 * 7,
-            path="/",
-            httponly=True,
-            samesite="lax",
-            secure=is_https(request),
-        )
-        resp.set_cookie(
-            key=REFRESH_COOKIE_NAME,
-            value=rotated["refresh_token"],
-            max_age=86400 * 30,
-            path=REFRESH_COOKIE_PATH,
-            httponly=True,
-            samesite="lax",
-            secure=is_https(request),
-        )
+        _keep_signed_in(resp, rotated["access_token"], rotated["refresh_token"], is_https(request))
         return resp
     except Exception as exc:
         _handle_err(exc)

@@ -1416,7 +1416,7 @@ def the_assistant_answers_from_a_document_and_asks_before_it_cancels(browser: Br
     s.page.locator("#chatForm").get_by_role("button", name="Send").click()
     expect(s.page.locator("#chatHistory")).to_contain_text("5 rupees")
     expect(s.page.locator("#chatHistory")).to_contain_text("From: Library rules.txt")
-    page.fill("#chatPrompt", "Book A301 tomorrow 6 to 7 pm for Chess club")
+    page.fill("#chatPrompt", "Book A301 tomorrow 9 to 10 pm for Chess club")
     page.locator("#chatForm").get_by_role("button", name="Send").click()
     expect(page.locator("#chatHistory")).to_contain_text("Booked A301")
     page.fill("#chatPrompt", "Cancel my booking in A301 tomorrow at 6 pm")
@@ -1468,24 +1468,76 @@ def the_agent_moves_a_class_and_takes_it_back(browser: Browser) -> None:
     assert not m.errors, m.errors
 
 
+def signing_in_with_a_password_on_an_own_server(browser: Browser) -> None:
+    """Its own server, because a shared one never has passwords."""
+    global base
+    shared = base
+    with tempfile.TemporaryDirectory() as folder:
+        port = _free_port()
+        server = _start(folder, port, TEST_CAMPUS_PASSWORDS="1")
+        try:
+            base = f"http://localhost:{port}"
+            admin = Window(browser, "institution-owner")
+            page = admin.open("tab-governance")
+            row = page.locator("#govOrgMembersList li", has_text="teacher-2@test.invalid")
+            row.get_by_role("button", name="Code for").click()
+            page.get_by_role("button", name="Make the code").click()
+            code = page.locator("#signInCodeBox .code").inner_text()
+
+            t = Window(browser)
+            t.page.goto(base)
+            form = t.page.locator("#passwordForm")
+            expect(form).to_be_visible()
+            expect(t.page.locator("#googleSignIn")).to_be_hidden()
+            t.page.get_by_role("button", name="I have a code").click()
+            form.get_by_label("Email").fill("teacher-2@test.invalid")
+            form.get_by_label("Code from your admin").fill(code)
+            form.get_by_label("Choose a password").fill("three quiet green chairs")
+            form.get_by_role("button", name="Sign in").click()
+            expect(t.page.locator("#roomMap .room").first).to_be_attached(timeout=10000)
+            assert "tab-governance" not in t.sections()
+            assert not t.errors, t.errors
+
+            again = Window(browser)
+            again.page.goto(base)
+            form = again.page.locator("#passwordForm")
+            form.get_by_label("Email").fill("teacher-2@test.invalid")
+            form.get_by_label("Password").fill("not the right one")
+            form.get_by_role("button", name="Sign in").click()
+            expect(again.page.locator("body")).to_contain_text("not right")
+            form.get_by_label("Password").fill("three quiet green chairs")
+            form.get_by_role("button", name="Sign in").click()
+            expect(again.page.locator("#roomMap .room").first).to_be_attached(timeout=10000)
+        finally:
+            base = shared
+            server.terminate()
+            server.wait(timeout=15)
+
+
 CHECKS = [
     signed_out_shows_and_asks_nothing, every_role_loads_only_its_own_institution, slow_sign_in_still_gives_the_right_page, each_role_sees_what_it_can_use,
     signing_out_leaves_nothing, nothing_is_too_wide_on_a_phone, first_room_is_on_the_first_phone_screen, the_counters_add_up, works_with_the_keyboard,
-    teacher_uses_and_frees_a_room, a_room_in_use_is_asked_for, door_code_opens_the_room_on_a_phone, qr_codes_occupy_and_free_a_room, booking_clash_and_cancel, timetable_by_day_and_week, a_holiday_makes_a_pause, exams_from_the_list_to_the_timetable, the_assistant_answers_from_a_document_and_asks_before_it_cancels, the_admin_sees_who_changed_what, the_agent_moves_a_class_and_takes_it_back, timetable_files_are_looked_at_first, own_data_is_found_and_brought_in, every_building_has_the_same_numbers,
+    teacher_uses_and_frees_a_room, a_room_in_use_is_asked_for, door_code_opens_the_room_on_a_phone, qr_codes_occupy_and_free_a_room, booking_clash_and_cancel, timetable_by_day_and_week, a_holiday_makes_a_pause, exams_from_the_list_to_the_timetable, the_assistant_answers_from_a_document_and_asks_before_it_cancels, the_admin_sees_who_changed_what, the_agent_moves_a_class_and_takes_it_back, signing_in_with_a_password_on_an_own_server, timetable_files_are_looked_at_first, own_data_is_found_and_brought_in, every_building_has_the_same_numbers,
     attendance_from_the_list_to_the_report, empty_rooms_are_freed_and_given_back, own_storage_with_a_key_that_does_not_work,
     student_reports_a_fault_and_staff_repair_it, buildings_and_rooms_are_changed_and_deleted, shifts_equipment_and_walking_times, visitor_from_request_to_leaving, advanced_tools_answer_in_words, admin_runs_the_institution, extra_rights_count_at_once, no_right_opens_a_page_that_is_refused, voice_is_loaded_when_it_is_used,
     everything_has_a_name_for_a_screen_reader, platform_asks_and_the_admin_sees_it_first, new_institution_gets_one_first_step, door_tablet, nothing_from_the_data_runs_as_a_script,
 ]
 
 
-def _start(folder: str, port: int) -> subprocess.Popen:
+def _free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def _start(folder: str, port: int, **more: str) -> subprocess.Popen:
     """The test institution from a copy of the scripts folder, so that its data stays in `folder`."""
     shutil.copytree(ROOT / "scripts", f"{folder}/scripts")
     for name in ("backend", "frontend", "db"):
         os.symlink(ROOT / name, f"{folder}/{name}")
     log = open(f"{folder}/log.txt", "w")
     # Many windows in one minute is normal here, not an attack.
-    env = {**os.environ, "PYTHONPATH": folder, "RATE_LIMIT_DEFAULT_RPM": "100000", "RATE_LIMIT_WRITE_RPM": "100000", "RATE_LIMIT_AUTH_RPM": "100000"}
+    env = {**os.environ, "PYTHONPATH": folder, "RATE_LIMIT_DEFAULT_RPM": "100000", "RATE_LIMIT_WRITE_RPM": "100000", "RATE_LIMIT_AUTH_RPM": "100000", **more}
     server = subprocess.Popen([sys.executable, "scripts/test_campus.py", "--port", str(port)], cwd=folder, env=env, stdout=log, stderr=subprocess.STDOUT)
     for _ in range(120):
         if "Open http" in Path(f"{folder}/log.txt").read_text():
@@ -1502,9 +1554,7 @@ def main() -> int:
     wanted = [c for c in CHECKS if not sys.argv[1:] or any(word in c.__name__ for word in sys.argv[1:])]
     failed = 0
     with tempfile.TemporaryDirectory() as folder:
-        with socket.socket() as s:
-            s.bind(("127.0.0.1", 0))
-            port = s.getsockname()[1]
+        port = _free_port()
         server = _start(folder, port)
         base = f"http://localhost:{port}"
         urllib.request.urlopen(f"{base}/health/live", timeout=5).close()  # nosec B310 - our own server

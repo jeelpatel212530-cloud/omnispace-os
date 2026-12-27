@@ -75,6 +75,7 @@ def configure() -> None:
         "DATABASE_URL": "", "OMNISPACE_SQLITE_PATH": str(DB), "OMNISPACE_DEV_MODE": "false",
         "DEPLOY_MODE": "saas", "REQUIRE_AUTH": "true", "JWT_SECRET": secret_file.read_text(encoding="utf-8"),
         "CONNECTOR_API_KEY": secrets.token_hex(16), "BACKUP_KEY": secrets.token_hex(32), "MASTER_OWNER_EMAIL": email("platform-owner"),
+        **({"DEPLOY_MODE": "onprem", "LOCAL_ACCOUNTS": "true"} if os.getenv("TEST_CAMPUS_PASSWORDS") else {"LOCAL_ACCOUNTS": ""}),  # as on an own server
         "ADMIN_EMAILS": "", "ALLOWED_EMAIL_DOMAINS": "", "GOOGLE_CLIENT_ID": "", "GOOGLE_CLIENT_SECRET": "",
     })
 

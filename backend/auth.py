@@ -487,7 +487,7 @@ class AuthManager:
             "picture": profile.get("picture", ""),
             "tenant_id": tenant_id,
             "role": role,
-            "provider": "google_oidc",
+            "provider": profile.get("provider", "google_oidc"),
             "last_login_at": iso_now(),
             "show_role_publicly": show_role_publicly,
             # New for everyone who joins, also a second time: sessions from an earlier membership stay ended.

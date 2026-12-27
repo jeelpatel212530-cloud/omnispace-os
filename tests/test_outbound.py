@@ -43,6 +43,16 @@ class Site(BaseHTTPRequestHandler):
         pass
 
 
+class TestWrappedAddresses(unittest.TestCase):
+    def test_a_network_without_ipv4_wraps_public_and_internal_addresses(self) -> None:
+        with patch.dict(os.environ, {"DEPLOY_MODE": "saas"}):
+            for address, no in (
+                ("64:ff9b::305:d32b", False), ("64:ff9b::7f00:1", True), ("64:ff9b::a00:8", True), ("64:ff9b::a9fe:a9fe", True),
+                ("::ffff:10.0.0.8", True), ("2002:7f00:1::", True), ("2002:a00:8::", True), ("2606:4700::1", False), ("fd00::1", True),
+            ):
+                self.assertEqual(outbound.refused(ipaddress.ip_address(address)), no, address)
+
+
 class OutboundCase(CampusCase):
     def setUp(self) -> None:
         super().setUp()

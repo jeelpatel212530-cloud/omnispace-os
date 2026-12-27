@@ -460,6 +460,18 @@ document.addEventListener("keydown", (e) => {
 });
 window.getOmniSpaceContext = () => ({ tenantId: state.tenantId, role: state.role, spaceId: state.selectedSpaceId });
 
+actions.haveCode = (_data, button) => {
+  const choosing = $("codeField").hidden;
+  $("codeField").hidden = !choosing;
+  $("passwordLabel").textContent = choosing ? "Choose a password (at least 10 characters)" : "Password";
+  $("passwordForm").elements.password.autocomplete = choosing ? "new-password" : "current-password";
+  button.textContent = choosing ? "I have a password" : "I have a code";
+};
+onSubmit("passwordForm", async (f) => {
+  await api("/api/v1/auth/password", { method: "POST", body: JSON.stringify({ email: f.email, password: f.password, code: $("codeField").hidden ? "" : f.code }) });
+  window.location.reload();
+});
+
 // ---- start ---------------------------------------------------------------
 async function start() {
   const asked = new URLSearchParams(window.location.search);
@@ -476,7 +488,13 @@ async function start() {
   state.authUser = me.authenticated ? me.user : null;
   state.requireAuth = Boolean(me.require_auth);
   state.roleSwitch = me.role_switch || state.roleSwitch;
+  state.passwords = Boolean(me.sign_in_with?.password);
   if (!state.authUser && state.requireAuth) {
+    if (state.passwords) {
+      $("signInHow").textContent = "Use the address your institution has on its list. The first time, ask your admin for a code.";
+      $("passwordForm").classList.remove("hidden");
+      $("googleSignIn").classList.toggle("hidden", !me.sign_in_with.google);
+    }
     $("signInNotice").classList.remove("hidden");
     return;
   }

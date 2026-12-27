@@ -17,6 +17,7 @@ from backend.deps import (
     _require_role,
     _resolve_actor,
     auth_manager,
+    local_accounts,
     background_scheduler,
     copilot_agent,
     db_backup_verifier,
@@ -89,6 +90,8 @@ def health_ready(response: Response = None) -> Dict[str, Any]:  # type: ignore[a
     sched_status = background_scheduler.status()
     ready = bool(db_ping["db_ok"])
     problems = persistence.problems() + tenant_vault.problems()
+    if auth_manager.require_auth and not auth_manager.is_configured() and not local_accounts.on:
+        problems.append("Nobody can sign in: neither Google (GOOGLE_CLIENT_ID) nor passwords (LOCAL_ACCOUNTS=true) are set up. See docs/local_accounts.md.")
     if not settings.backup_key:
         problems.append("No backups are made: BACKUP_KEY is not set. See README, Backups.")
     if str(sched_status["jobs"]["daily_db_snapshot"]["last_status"]).startswith("error"):

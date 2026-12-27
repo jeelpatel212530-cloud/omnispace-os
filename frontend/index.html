@@ -7,7 +7,7 @@
   <link rel="manifest" href="/manifest.json" />
   <meta name="theme-color" content="#111a2e" />
   <link rel="icon" href="/static/badges/shadow-wolf.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="/static/styles.css?v=6d7f8a5c26bb" />
+  <link rel="stylesheet" href="/static/styles.css?v=4c8793ab8bc7" />
 </head>
 <body class="signed-out">
   <a class="skip-link" href="#main">Go to the content</a>
@@ -27,8 +27,14 @@
 
   <section id="signInNotice" class="card sign-in hidden" aria-label="Sign in">
     <h2>Sign in to see your campus</h2>
-    <p class="muted">Use the Google account your institution invited.</p>
-    <a href="/api/auth/login" class="btn primary">Sign in with Google</a>
+    <p class="muted" id="signInHow">Use the Google account your institution invited.</p>
+    <a href="/api/auth/login" class="btn primary" id="googleSignIn">Sign in with Google</a>
+    <form id="passwordForm" class="form-grid hidden">
+      <label class="full">Email <input name="email" type="email" autocomplete="username" required /></label>
+      <label class="full" id="codeField" hidden>Code from your admin <input name="code" autocomplete="one-time-code" /></label>
+      <label class="full"><span id="passwordLabel">Password</span> <input name="password" type="password" autocomplete="current-password" required /></label>
+      <div class="full inline-actions"><button type="submit" class="btn primary">Sign in</button><button type="button" class="btn" data-act="haveCode">I have a code</button></div>
+    </form>
   </section>
 
   <div id="menuShade" class="menu-shade"></div>
@@ -682,10 +688,10 @@
 
       <div data-may="peopleList">
         <div class="grid-2">
-          <section class="card"><h3>People</h3><ul id="govOrgMembersList" class="rows"></ul></section>
+          <section class="card"><h3>People</h3><ul id="govOrgMembersList" class="rows"></ul><div id="signInCodeBox" class="result hidden"></div></section>
           <div>
             <section class="card"><h3>Invite somebody</h3>
-              <form id="govAddOrgMemberForm" class="form-grid"><label>Name <input name="display_name" required maxlength="80" /></label><label>Their Google email <input name="email" type="email" required /></label>
+              <form id="govAddOrgMemberForm" class="form-grid"><label>Name <input name="display_name" required maxlength="80" /></label><label><span id="inviteEmailLabel">Their Google email</span> <input name="email" type="email" required /></label>
                 <label>Role <select name="member_role" id="inviteRole"></select></label><label>Department <input name="department" maxlength="80" /></label>
                 <div class="full"><button type="submit" class="btn primary">Invite</button></div></form></section>
             <section class="card" id="platformAccessCard" data-may="people"><div class="card-head"><h3>Access for the platform team</h3><span id="platformAccessBadge" class="badge AVAILABLE">Closed</span></div>
@@ -856,28 +862,28 @@
     </div>
   </div>
 
-  <script src="/static/roles.js?v=6d7f8a5c26bb"></script>
-  <script src="/static/ui.js?v=6d7f8a5c26bb"></script>
-  <script src="/static/app.js?v=6d7f8a5c26bb"></script>
-  <script src="/static/rooms.js?v=6d7f8a5c26bb"></script>
-  <script src="/static/qr.js?v=6d7f8a5c26bb"></script>
-  <script src="/static/bookings.js?v=6d7f8a5c26bb"></script>
-  <script src="/static/agent.js?v=6d7f8a5c26bb"></script>
-  <script src="/static/exams.js?v=6d7f8a5c26bb"></script>
-  <script src="/static/sources.js?v=6d7f8a5c26bb"></script>
-  <script src="/static/buildings.js?v=6d7f8a5c26bb"></script>
-  <script src="/static/attendance.js?v=6d7f8a5c26bb"></script>
-  <script src="/static/repairs.js?v=6d7f8a5c26bb"></script>
-  <script src="/static/visitors.js?v=6d7f8a5c26bb"></script>
-  <script src="/static/assistant.js?v=6d7f8a5c26bb"></script>
-  <script src="/static/institution.js?v=6d7f8a5c26bb"></script>
-  <script src="/static/people.js?v=6d7f8a5c26bb"></script>
-  <script src="/static/platform.js?v=6d7f8a5c26bb"></script>
-  <script src="/static/platform_access.js?v=6d7f8a5c26bb"></script>
-  <script src="/static/advanced.js?v=6d7f8a5c26bb"></script>
-  <script src="/static/workspace_spatial.js?v=6d7f8a5c26bb"></script>
-  <script src="/static/vertical_and_upgrades.js?v=6d7f8a5c26bb"></script>
+  <script src="/static/roles.js?v=4c8793ab8bc7"></script>
+  <script src="/static/ui.js?v=4c8793ab8bc7"></script>
+  <script src="/static/app.js?v=4c8793ab8bc7"></script>
+  <script src="/static/rooms.js?v=4c8793ab8bc7"></script>
+  <script src="/static/qr.js?v=4c8793ab8bc7"></script>
+  <script src="/static/bookings.js?v=4c8793ab8bc7"></script>
+  <script src="/static/agent.js?v=4c8793ab8bc7"></script>
+  <script src="/static/exams.js?v=4c8793ab8bc7"></script>
+  <script src="/static/sources.js?v=4c8793ab8bc7"></script>
+  <script src="/static/buildings.js?v=4c8793ab8bc7"></script>
+  <script src="/static/attendance.js?v=4c8793ab8bc7"></script>
+  <script src="/static/repairs.js?v=4c8793ab8bc7"></script>
+  <script src="/static/visitors.js?v=4c8793ab8bc7"></script>
+  <script src="/static/assistant.js?v=4c8793ab8bc7"></script>
+  <script src="/static/institution.js?v=4c8793ab8bc7"></script>
+  <script src="/static/people.js?v=4c8793ab8bc7"></script>
+  <script src="/static/platform.js?v=4c8793ab8bc7"></script>
+  <script src="/static/platform_access.js?v=4c8793ab8bc7"></script>
+  <script src="/static/advanced.js?v=4c8793ab8bc7"></script>
+  <script src="/static/workspace_spatial.js?v=4c8793ab8bc7"></script>
+  <script src="/static/vertical_and_upgrades.js?v=4c8793ab8bc7"></script>
   <!-- Loaded by app.js the first time somebody uses the voice assistant. -->
-  <script type="text/plain" id="voiceScript" data-src="/static/voice_assistant.js?v=6d7f8a5c26bb"></script>
+  <script type="text/plain" id="voiceScript" data-src="/static/voice_assistant.js?v=4c8793ab8bc7"></script>
 </body>
 </html>

@@ -86,7 +86,7 @@ def build_csp_header() -> str:
         "default-src 'self'; "
         "script-src 'self'; "  # only our own files; whatever gets into a page as text never runs
         "object-src 'none'; "
-        "style-src 'self' 'unsafe-inline'; "
+        "style-src 'self'; "
         "img-src 'self' data: blob: https:; "
         "font-src 'self' data: https:; "
         "connect-src 'self'; "
@@ -140,7 +140,7 @@ class SlidingWindowRateLimiter:
         self.reset()
 
     def classify(self, path: str, method: str) -> Tuple[str, int]:
-        if path.startswith("/api/auth/"):
+        if path.startswith("/api/auth/") or path == "/api/v1/auth/password":
             return "auth", self.auth_rpm
         if method.upper() in ("POST", "PUT", "PATCH", "DELETE"):
             return "write", self.write_rpm

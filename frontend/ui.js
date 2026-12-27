@@ -133,6 +133,8 @@ function fill(target, html) {
   const active = el.contains(document.activeElement) ? document.activeElement : null;
   el.innerHTML = html;
   el.drawnHtml = html;
+  // Styles in the text of a page are refused (see build_csp_header), so nobody can hide or move anything with a name they typed in.
+  el.querySelectorAll("[data-style]").forEach((n) => { n.style.cssText = n.dataset.style; });
   if (active) [...el.querySelectorAll(active.tagName)].find(sameAs(active))?.focus({ preventScroll: true });
 }
 

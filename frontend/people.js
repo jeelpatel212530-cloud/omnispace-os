@@ -25,12 +25,14 @@
     if (!may("peopleList")) return undefined;
     const ws = await api(withRole(`${org()}/workspace`));
     members = ws.members;
+    if (state.passwords) $("inviteEmailLabel").textContent = "Their email";
     fill("govOrgMembersList", members.map((m) => {
       const self = m.email === state.authUser?.email;
       return `<li><div><strong>${esc(m.display_name)}</strong>${self ? " (you)" : ""}
         <div class="muted">${esc([m.email, m.department, !m.joined && "invited, has not signed in yet"].filter(Boolean).join(" · "))}</div></div>
         ${!may("people") && (self || !memberRoles().includes(m.role)) ? `<span class="muted">${esc(roleName(m.role))}</span>` : `<div class="inline-actions"><label class="sr-only" for="role-${esc(m.member_id)}">Role of ${esc(m.display_name)}</label>
         <select id="role-${esc(m.member_id)}" data-member="${esc(m.member_id)}">${memberRoles().map((r) => `<option value="${r}" ${r === m.role ? "selected" : ""}>${esc(roleName(r))}</option>`).join("")}</select>
+        ${state.passwords && may("people") ? `<button type="button" class="btn" data-act="signInCode" data-id="${esc(m.member_id)}" aria-label="Code for ${esc(m.display_name)} to sign in">Code</button>` : ""}
         <button type="button" class="btn danger" data-act="removeMember" data-id="${esc(m.member_id)}" aria-label="Remove ${esc(m.display_name)}">Remove</button></div>`}</li>`;
     }).join("") || '<li class="muted">Nobody yet.</li>');
     fillSelect("inviteRole", memberRoles().reverse().map((r) => [r, roleName(r)]));
@@ -57,6 +59,13 @@
       toast(err.message, true);
     }
   });
+  actions.signInCode = async ({ id }) => {
+    const { display_name: name } = members.find((m) => m.member_id === id);
+    if (!await ask(`Make a code for ${name}?`, "With it they choose a new password. A password they have now works until then.", "Make the code")) return undefined;
+    const made = await send("POST", `/api/v1/auth/${here()}/codes/${encodeURIComponent(id)}`);
+    showBox("signInCodeBox", { html: `<p>Code for ${esc(name)}:</p><p><strong class="code">${esc(made.code)}</strong></p><p>Give it to them personally. It is shown only now and works until ${esc(when(made.valid_until))}.</p><p class="muted">On the sign-in page they press "I have a code".</p>` });
+    return undefined;
+  };
   actions.removeMember = async ({ id }) => {
     const { display_name: name } = members.find((m) => m.member_id === id);
     if (!await ask(`Remove ${name}?`, "They are signed out and can no longer open your institution. Their bookings stay.", "Remove")) return undefined;
@@ -68,7 +77,7 @@
     const res = await send("POST", `${org()}/members`, { ...f, department: f.department || "General" });
     form.reset();
     await draw();
-    return `${res.display_name} is invited. They sign in with the Google account ${res.email}.`;
+    return `${res.display_name} is invited. ${state.passwords ? "Press \"Code\" next to their name so that they can choose a password." : `They sign in with the Google account ${res.email}.`}`;
   });
 
   // ---- the institution's own roles ---------------------------------------------

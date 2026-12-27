@@ -325,7 +325,8 @@ class PersistenceManager:
             entries, rows = changes.entries.get(tenant, []), list(changes.rows.get(tenant, ()))
             if any(name == audit_trail.LOG for name, _ in entries):
                 sealed, head = audit_trail.chain(session, tenant, [entry for name, entry in entries if name == audit_trail.LOG])
-                entries = [pair for pair in entries if pair[0] != audit_trail.LOG] + [(audit_trail.LOG, entry) for entry in sealed]
+                in_turn = iter(sealed)  # each stays where it was: a backup is compared line by line after it was put back
+                entries = [(name, next(in_turn) if name == audit_trail.LOG else entry) for name, entry in entries]
                 rows += [(audit_trail.HEAD, "head", head)] if head else []
             seq = session.execute(
                 "INSERT INTO omnispace_versions (tenant_id, seq, epoch) VALUES (?, 1, 0) ON CONFLICT (tenant_id) "

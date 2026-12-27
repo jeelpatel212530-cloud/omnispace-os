@@ -1,12 +1,14 @@
 """Who changed what: every change, refusal and saved list has a line, and a line touched in the database is noticed."""
 
 import json
+import tempfile
 import unittest
 from typing import Any, Dict, List
 from unittest.mock import patch
 
 from backend import audit_trail, backup, deps
 from backend.database import transaction
+from backend.persistence import PersistenceManager
 from tests.campus_case import COLLEGE, CampusCase
 from tests.test_access_control import HOME
 
@@ -151,6 +153,21 @@ class TestTampering(AuditCase):
         kept = [body for tenant, name, body in saved["logs"] if name == "audit_trail"]
         self.assertEqual([entry["number"] for entry in kept], [1, 2, 3, 4, 5])
         self.assertEqual(len([1 for row in saved["records"] if row[1] == "audit_head"]), 1)
+
+
+class TestBackup(AuditCase):
+    def test_a_backup_with_the_list_in_it_can_be_put_back_and_the_list_is_whole(self) -> None:
+        """27 December 2026: the lines were written behind those of other lists, so a restored backup was refused as different."""
+        for _ in range(2):
+            self.report()
+            with deps.persistence.change(self.store, COLLEGE):  # two lists in one change, the sealed one first
+                self.store.audit_trail.insert(0, audit_trail.line(COLLEGE, "a@example.com", "CENTRAL_ADMIN", "SIGN IN", {}, "done"))
+                self.store.emit_event(COLLEGE, "ROOM_CHANGED", {"space_id": "A101"})
+        with patch.dict("os.environ", {"BACKUP_KEY": "b" * 64}), tempfile.TemporaryDirectory() as folder:
+            document = backup.make(deps.persistence)
+            target = PersistenceManager(database_url="", sqlite_path=f"{folder}/restored.db")
+            self.assertGreater(backup.restore(target, document)["log_entries"], 3)
+            self.assertEqual(audit_trail.AuditTrail(target).check(COLLEGE, "CENTRAL_ADMIN")["problems"], [])
 
 
 if __name__ == "__main__":

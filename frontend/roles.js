@@ -107,7 +107,7 @@ const MAY = {
   messages: "MAIP",
   editMessages: "MAI",
   vault: "MAP",
-  auditTrail: "MAP",
+  auditTrail: "AIP",
   editVault: "A",
   spotCheck: "MAI",
   report: "MAIP",

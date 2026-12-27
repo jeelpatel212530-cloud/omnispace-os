@@ -23,9 +23,21 @@ IP = Union[ipaddress.IPv4Address, ipaddress.IPv6Address]
 THIS_COMPUTER = frozenset({"localhost", "127.0.0.1", "0.0.0.0", "::1", "metadata.google.internal"})  # nosec B104 - refused, not listened on
 
 
+NAT64 = ipaddress.ip_network("64:ff9b::/96")
+
+
+def _inner(ip: IP) -> IP:
+    """The IPv4 address that an IPv6 address only wraps. Networks without IPv4, such as many mobile ones, wrap every address like that."""
+    if isinstance(ip, ipaddress.IPv6Address):
+        if ip in NAT64:
+            return ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF)
+        return ip.ipv4_mapped or ip.sixtofour or ip
+    return ip
+
+
 def refused(ip: IP, service: bool = False) -> bool:
     """Whether this server may not connect there. `service`: a voice or AI server, which can run on the same computer."""
-    ip = getattr(ip, "ipv4_mapped", None) or ip
+    ip = _inner(ip)
     if ip.is_loopback:
         return not (own_server() and service)
     if ip.is_link_local or ip.is_multicast or ip.is_unspecified or ip.is_reserved:

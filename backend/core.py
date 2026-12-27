@@ -337,6 +337,7 @@ class OmniSpaceStore:
         self.data_sources: Dict[str, Dict[str, Any]] = {}
         self.exam_plans: Dict[str, Dict[str, Any]] = {}
         self.knowledge_documents: Dict[str, Dict[str, Any]] = {}
+        self.local_passwords: Dict[str, Dict[str, Any]] = {}
         self.agent_settings: Dict[str, Dict[str, Any]] = {}
         self.agent_proposals: Dict[str, Dict[str, Any]] = {}
         self.attendance_settings: Dict[str, Dict[str, Any]] = {}

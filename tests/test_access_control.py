@@ -27,7 +27,7 @@ OPEN_ROUTES = PUBLIC_PATHS | {
     "/kiosk/{target_tenant_id}/{space_id}",
     "/api/auth/logout", "/api/v1/auth/logout",
     "/api/auth/refresh", "/api/v1/auth/refresh",
-    "/api/auth/revoke", "/api/v1/auth/revoke",
+    "/api/auth/revoke", "/api/v1/auth/revoke", "/api/v1/auth/password",
 }
 FRAMEWORK_ROUTES = {"/", "/openapi.json", "/docs", "/docs/oauth2-redirect", "/redoc"}
 

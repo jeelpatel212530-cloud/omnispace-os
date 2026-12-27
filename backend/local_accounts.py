@@ -1,0 +1,147 @@
+"""
+Signing in with a password, for an institution's own server that has no internet or no Google accounts (review finding D16).
+
+Off unless LOCAL_ACCOUNTS=true, and never on a shared server. An admin makes a code for somebody on the list of people, and
+gives it to them personally. With it they choose their own password, so no admin ever knows one. The first admin uses
+FIRST_ADMIN_CODE from the settings of the server, which stops working once that admin has a password.
+
+Passwords and codes are kept only as scrypt hashes. A password belongs to one account (account_id): someone who was removed and
+is invited again needs a new code, and a new password ends every session that is still open.
+"""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import os
+import secrets
+import threading
+import time
+from datetime import timedelta
+from typing import Any, Dict, List, Mapping, Optional, Tuple
+
+from backend import audit_trail
+from backend.auth import AuthError
+from backend.core import iso_now, parse_iso, utc_now
+from backend.outbound import own_server
+
+N, R, P = 2**15, 8, 3  # what OWASP advises for scrypt: 32 MB and about a fifth of a second
+SHORTEST = 10
+LONGEST = 200
+CODE_DAYS = 3
+TRIES, PAUSE_SECONDS = 8, 900
+WRONG = "The address or the password is not right."
+WRONG_CODE = "This code is not right or no longer valid. Ask your admin for a new one."
+
+
+def hashed(secret: str) -> str:
+    salt = secrets.token_bytes(16)
+    return "$".join(["scrypt", str(N), str(R), str(P), base64.b64encode(salt).decode(), base64.b64encode(_scrypt(secret, salt, N, R, P)).decode()])
+
+
+def _scrypt(secret: str, salt: bytes, n: int, r: int, p: int) -> bytes:
+    return hashlib.scrypt(secret.encode(), salt=salt, n=n, r=r, p=p, maxmem=256 * n * r, dklen=32)
+
+
+def matches(secret: str, saved: str) -> bool:
+    _, n, r, p, salt, key = saved.split("$")
+    return secrets.compare_digest(_scrypt(secret, base64.b64decode(salt), int(n), int(r), int(p)), base64.b64decode(key))
+
+
+NOBODY = hashed(secrets.token_hex(16))  # compared with when there is no such person, so that the time does not tell
+
+
+def check_password(password: str, email: str) -> None:
+    if len(password) < SHORTEST:
+        raise ValueError(f"Choose a password with at least {SHORTEST} characters. A few words in a row are easy to remember.")
+    if len(set(password)) < 5 or email.split("@")[0].lower() in password.lower():
+        raise ValueError("This password is too easy to guess. Choose one without your address in it, and not the same character over and over.")
+
+
+class LocalAccounts:
+    def __init__(self, auth: Any, persistence: Any, governance: Any, env: Optional[Mapping[str, str]] = None) -> None:
+        env = os.environ if env is None else env
+        self.auth, self.persistence, self.governance = auth, persistence, governance
+        self.on = env.get("LOCAL_ACCOUNTS", "").strip().lower() == "true" and own_server()
+        self.first_code = env.get("FIRST_ADMIN_CODE", "").strip()
+        self._wrong: Dict[str, List[float]] = {}
+        self._lock = threading.Lock()
+
+    # -- too many tries -------------------------------------------------
+    def _check_tries(self, email: str) -> None:
+        """Counts this try before it is looked at, so that many at the same moment do not all get through."""
+        now = time.monotonic()
+        with self._lock:
+            if len(self._wrong) > 10_000:
+                self._wrong = {e: t for e, t in self._wrong.items() if t[-1] > now - PAUSE_SECONDS}
+            recent = [t for t in self._wrong.get(email, []) if t > now - PAUSE_SECONDS]
+            if len(recent) >= TRIES:
+                raise AuthError("Too many wrong tries. Wait 15 minutes, or ask your admin for a new code.")
+            self._wrong[email] = [*recent, now]
+
+    def _was_right(self, email: str) -> None:
+        with self._lock:
+            self._wrong.pop(email, None)
+
+    # -- the admin's side -------------------------------------------------
+    def make_code(self, store: Any, tenant_id: str, member: Dict[str, Any], by: str) -> Dict[str, Any]:
+        """A code for one person on the list. It is shown once. Their old password works until they use it."""
+        if not self.on:
+            raise ValueError("Passwords are not used on this server. People sign in with Google.")
+        email = member["email"].strip().lower()
+        code = "-".join(secrets.token_hex(2) for _ in range(4))
+        until = (utc_now() + timedelta(days=CODE_DAYS)).isoformat()
+        saved = store.local_passwords.get(email) or {}
+        store.local_passwords[email] = {**saved, "tenant_id": tenant_id, "email": email, "code": hashed(code), "code_until": until, "code_by": by}
+        self._was_right(email)  # whoever is waiting because of wrong tries can go on
+        return {"email": email, "code": code, "valid_until": until}
+
+    # -- signing in -------------------------------------------------------
+    def sign_in(self, store: Any, email: str, password: str, code: str = "") -> Tuple[Dict[str, Any], str]:
+        """The account, and what happened. With a code the password becomes the new one."""
+        if not self.on:
+            raise AuthError("Passwords are not used on this server.")
+        email = email.strip().lower()
+        self._check_tries(email)
+        saved = store.local_passwords.get(email) or {}
+        if code:
+            self._check_code(email, code, saved)
+            check_password(password, email)
+            new = hashed(password)
+        else:
+            self._check_saved(email, password, saved)
+            new = ""
+        for _ in range(3):
+            home = self.auth.home_of(email)
+            with self.persistence.change(store, home):
+                if self.auth.home_of(email) != home or (store.local_passwords.get(email) or {}) != saved:
+                    continue
+                user = self._let_in(store, email, home, new)
+                self._was_right(email)
+                return user, "password chosen" if new else "signed in"
+        raise AuthError("Your account is being changed. Please try again in a moment.")
+
+    def _check_code(self, email: str, code: str, saved: Dict[str, Any]) -> None:
+        code = code.strip().lower()
+        good = matches(code, saved.get("code") or NOBODY) and parse_iso(saved["code_until"]) > utc_now()
+        first = email in self.auth.admin_emails and not saved.get("password") and len(self.first_code) >= 12 and secrets.compare_digest(code.encode(), self.first_code.lower().encode())
+        if not good and not first:
+            raise AuthError(WRONG_CODE)
+
+    def _check_saved(self, email: str, password: str, saved: Dict[str, Any]) -> None:
+        user = self.persistence.get_user(email)
+        good = matches(password, saved.get("password") or NOBODY)
+        if not good or not user or user["account_id"] != saved.get("account_id"):
+            raise AuthError(WRONG)
+
+    def _let_in(self, store: Any, email: str, home: str, new: str) -> Dict[str, Any]:
+        known = self.persistence.get_user(email) or {}
+        listed = next((m.get("display_name") for m in self.governance.members(home) if m["email"].lower() == email), "")
+        user = self.auth.upsert_login_user({"email": email, "name": known.get("name") or listed, "picture": known.get("picture", ""), "provider": "password"})
+        if new:
+            user["account_id"] = secrets.token_hex(8)  # ends every session that is still open
+            self.persistence.upsert_user(user)
+            store.local_passwords[email] = {"tenant_id": user["tenant_id"], "email": email, "password": new, "account_id": user["account_id"], "changed_at": iso_now()}
+        store.emit_event(user["tenant_id"], "USER_SSO_LOGIN", {"role": user["role"], "provider": "password"})
+        store.audit_trail.insert(0, audit_trail.line(user["tenant_id"], email, user["role"], "SIGN IN", {"with": "a new password" if new else "password"}, "done"))
+        return user

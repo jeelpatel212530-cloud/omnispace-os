@@ -72,6 +72,7 @@ from backend.local_llm import LocalModel
 from backend.logging_utils import get_json_logger, log_event
 from backend.operations_agent import OperationsAgent, run_all
 from backend.org_workspace import OrgWorkspaceEngine
+from backend.local_accounts import LocalAccounts
 from backend.people import People
 from backend.persistence import DatabaseUnavailableError, PersistenceManager
 from backend.platform_access import PLATFORM_ROLES, InstitutionClosedError, PlatformAccess
@@ -163,6 +164,7 @@ governance_engine = GovernanceEngine(store)
 governance_engine.access_status = lambda tenant_id, role: platform_access.status_for(tenant_id, role)["status"]
 audit_trail = AuditTrail(persistence)
 people = People(governance_engine, auth_manager, persistence)
+local_accounts = LocalAccounts(auth_manager, persistence, governance_engine)
 auth_manager.invite_only = settings.require_auth
 tenant_vault = TenantVaultEngine(
     store, make_backup=partial(backup.make, persistence), make_move_file=partial(backup.make_move_file, persistence))
@@ -541,6 +543,7 @@ AUTH_EXEMPT_MUTATION_PATHS = {
     "/api/v1/auth/logout",
     "/api/v1/auth/refresh",
     "/api/v1/auth/revoke",
+    "/api/v1/auth/password",
 }
 
 CONNECTOR_PATHS = ("/api/v1/connectors/wifi-snmp/ingest", "/api/v1/telemetry/webhook")

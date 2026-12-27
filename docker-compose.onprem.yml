@@ -104,6 +104,9 @@ services:
       OMNISPACE_LICENSE_PUBLIC_KEY_PATH: /app/deploy/keys/omnispace_license_pub.pem
       OMNISPACE_LICENSE_TOKEN: ${OMNISPACE_LICENSE_TOKEN:-}
       ADMIN_EMAILS: ${ADMIN_EMAILS:-admin@campus.local}
+      # Passwords instead of Google, for a server without internet: docs/local_accounts.md
+      LOCAL_ACCOUNTS: ${LOCAL_ACCOUNTS:-false}
+      FIRST_ADMIN_CODE: ${FIRST_ADMIN_CODE:-}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
       GOOGLE_REDIRECT_URI: ${GOOGLE_REDIRECT_URI:-}
@@ -236,7 +239,7 @@ services:
 
   # The assistant's language model (enable with `--profile llm`). It has no way out to the internet.
   llm:
-    image: &ollama ollama/ollama:0.40.26@sha256:668c3d617fb5909328accbb74eb435e2fde5573a6b8227636c6d90fa0abf52b5
+    image: ollama/ollama:0.40.26@sha256:668c3d617fb5909328accbb74eb435e2fde5573a6b8227636c6d90fa0abf52b5
     container_name: omnispace-llm
     profiles: ["llm"]
     restart: unless-stopped
@@ -263,7 +266,7 @@ services:
 
   # Loads the models once, with internet, then ends: docker compose ... run --rm llm-load
   llm-load:
-    image: *ollama
+    image: ollama/ollama:0.40.26@sha256:668c3d617fb5909328accbb74eb435e2fde5573a6b8227636c6d90fa0abf52b5
     container_name: omnispace-llm-load
     profiles: ["llm-load"]
     restart: "no"

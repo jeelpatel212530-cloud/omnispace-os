@@ -885,7 +885,7 @@
       ctx.fillText(ax.lbl, gx + rx * (gr + 6), gy - ry2 * (gr + 6));
     });
 
-    const box = (colour, text) => `<span><i style="background:${colour}"></i>${text}</span>`;
+    const box = (colour, text) => `<span><i data-style="background:${colour}"></i>${text}</span>`;
     fill("s5LegendStrip", [`<span>${plural((scene.buildings_3d || []).length, "building")}</span>`, `<span>${plural(totalRooms, "room")}</span>`,
       totalStorages ? box("#D97706", plural(totalStorages, "store")) : "", totalUtilities ? box("#7C3AED", plural(totalUtilities, "technical room")) : "",
       totalWashrooms ? box("#06B6D4", plural(totalWashrooms, "washroom")) : "", box("#EF4444", "air and power never turned down"),
