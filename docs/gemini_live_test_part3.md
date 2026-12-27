@@ -14,8 +14,7 @@ report, the user guide and the documents.
   attendance. Section 5c: 6 of 6.
 - Section 5d: 6 of 6. N-01 to N-03 failed on `0a2f0c4` (A101 in Academic Block A was taken for another 101), fixed in `b4fb9be`, passed on `1e51432`.
 - Section 5e: 6 of 6. Sections 5f and 5g: 12 of 13 on `7e9e45c` and later; F-09 takes an hour, the tests do it. Section 6: all six documents are written.
-- **Still to do, on the newest commit: section 5h, and what it changes in the documents.** First stop the test server and start it again with
-  `scripts/test_campus.py --fresh`, and load the page again. If anything asks for a password or a key, skip it, write NOT TESTED and why, and go on.
+- Section 5h: 6 of 6 on `1599203`, 27 December, and the documents are changed. **Part 3 is done.**
 
 ## Before you begin
 
