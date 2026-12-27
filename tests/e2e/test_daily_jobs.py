@@ -1404,10 +1404,35 @@ def exams_from_the_list_to_the_timetable(browser: Browser) -> None:
     assert not m.errors and not s.errors, (m.errors, s.errors)
 
 
+def the_assistant_answers_from_a_document_and_asks_before_it_cancels(browser: Browser) -> None:
+    t, s = Window(browser, "teacher"), Window(browser, "student")
+    page = t.open("tab-ai")
+    page.set_input_files("#documentForm [name=file]", {"name": "Library rules.txt", "mimeType": "text/plain", "buffer": b"The library is open from 9:00 to 21:00. A late book costs 5 rupees a day."})
+    page.get_by_role("button", name="Add the document").click()
+    expect(page.locator("#documentList")).to_contain_text("Library rules.txt")
+    s.open("tab-ai")
+    expect(s.page.locator("#documentForm")).to_be_hidden()
+    s.page.fill("#chatPrompt", "How much does a late book cost?")
+    s.page.locator("#chatForm").get_by_role("button", name="Send").click()
+    expect(s.page.locator("#chatHistory")).to_contain_text("5 rupees")
+    expect(s.page.locator("#chatHistory")).to_contain_text("From: Library rules.txt")
+    page.fill("#chatPrompt", "Book A301 tomorrow 6 to 7 pm for Chess club")
+    page.locator("#chatForm").get_by_role("button", name="Send").click()
+    expect(page.locator("#chatHistory")).to_contain_text("Booked A301")
+    page.fill("#chatPrompt", "Cancel my booking in A301 tomorrow at 6 pm")
+    page.locator("#chatForm").get_by_role("button", name="Send").click()
+    page.get_by_role("button", name="Yes, do it").click()
+    expect(page.locator("#chatHistory")).to_contain_text("Cancelled: Chess club")
+    page.locator("#documentList").get_by_role("button", name="Delete").click()
+    page.locator("dialog [data-yes]").click()
+    expect(page.locator("#documentList")).to_contain_text("No documents yet")
+    assert not t.errors and not s.errors, (t.errors, s.errors)
+
+
 CHECKS = [
     signed_out_shows_and_asks_nothing, every_role_loads_only_its_own_institution, slow_sign_in_still_gives_the_right_page, each_role_sees_what_it_can_use,
     signing_out_leaves_nothing, nothing_is_too_wide_on_a_phone, first_room_is_on_the_first_phone_screen, the_counters_add_up, works_with_the_keyboard,
-    teacher_uses_and_frees_a_room, a_room_in_use_is_asked_for, door_code_opens_the_room_on_a_phone, qr_codes_occupy_and_free_a_room, booking_clash_and_cancel, timetable_by_day_and_week, a_holiday_makes_a_pause, exams_from_the_list_to_the_timetable, timetable_files_are_looked_at_first, own_data_is_found_and_brought_in, every_building_has_the_same_numbers,
+    teacher_uses_and_frees_a_room, a_room_in_use_is_asked_for, door_code_opens_the_room_on_a_phone, qr_codes_occupy_and_free_a_room, booking_clash_and_cancel, timetable_by_day_and_week, a_holiday_makes_a_pause, exams_from_the_list_to_the_timetable, the_assistant_answers_from_a_document_and_asks_before_it_cancels, timetable_files_are_looked_at_first, own_data_is_found_and_brought_in, every_building_has_the_same_numbers,
     attendance_from_the_list_to_the_report, empty_rooms_are_freed_and_given_back, own_storage_with_a_key_that_does_not_work,
     student_reports_a_fault_and_staff_repair_it, buildings_and_rooms_are_changed_and_deleted, shifts_equipment_and_walking_times, visitor_from_request_to_leaving, advanced_tools_answer_in_words, admin_runs_the_institution, extra_rights_count_at_once, no_right_opens_a_page_that_is_refused, voice_is_loaded_when_it_is_used,
     everything_has_a_name_for_a_screen_reader, platform_asks_and_the_admin_sees_it_first, new_institution_gets_one_first_step, door_tablet, nothing_from_the_data_runs_as_a_script,

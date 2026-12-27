@@ -109,6 +109,7 @@ from backend.routers.auth import (
 from backend.routers.body import RequestLimit
 from backend.routers.attendance import router as attendance_router
 from backend.routers.exams import router as exams_router
+from backend.routers.knowledge import router as knowledge_router
 from backend.routers.sources import router as sources_router
 from backend.routers.spaces import (
     StorageConnectionCreateReq,
@@ -231,7 +232,7 @@ app = FastAPI(
 
 # Requests that wait for an outside service (AI, speech, cloud). They must not keep a whole institution
 # waiting, so they run without its turn, and once more with it if its data changed in the meantime.
-SLOW_PATHS = re.compile(r"^/api/v1/(copilot/chat$|voice/|spatial/[^/]+/(generate|extract)|(storage|notifications)/.+/test$|storage/.+/backups$|sources/[^/]+/(look|preview|connect|.+/read)$|exams/[^/]+/plans/[^/]+/solve$)")
+SLOW_PATHS = re.compile(r"^/api/v1/(copilot/chat$|voice/|spatial/[^/]+/(generate|extract)|(storage|notifications)/.+/test$|storage/.+/backups$|sources/[^/]+/(look|preview|connect|.+/read)$|exams/[^/]+/plans/[^/]+/solve$|knowledge/[^/]+$)")
 # These open no change of their own here. Signing in waits for Google first and then makes its change in backend/people.py.
 NO_DATA_PATHS = re.compile(
     r"^/(static/.*|sw\.js|manifest\.json|health/live|api/v1/health/live|api/v1/persistence/reset|api/(v1/)?auth/callback)?$"
@@ -497,6 +498,7 @@ app.include_router(spaces_router)
 app.include_router(sources_router)
 app.include_router(attendance_router)
 app.include_router(exams_router)
+app.include_router(knowledge_router)
 
 
 if __name__ == "__main__":

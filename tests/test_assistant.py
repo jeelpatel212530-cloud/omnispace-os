@@ -8,6 +8,7 @@ from time import monotonic
 from typing import Any, Dict
 from zoneinfo import ZoneInfo
 
+from backend import deps
 from backend.core import utc_now
 from tests.campus_case import COLLEGE, CampusCase
 
@@ -27,6 +28,11 @@ class AssistantCase(CampusCase):
         return self.call("GET", "/api/auth/me", who).json()["user"]["email"]
 
     def ask(self, text: str, who: Dict[str, Any] | None = None, **more: Any) -> Dict[str, Any]:
+        """The answer; when it asks whether to do it, also the "yes". TestSure looks at the question itself."""
+        said = self.first_answer(text, who, **more)
+        return self.first_answer("yes", who, **more) if said["response"].endswith("Say 'yes' to do it.") else said
+
+    def first_answer(self, text: str, who: Dict[str, Any] | None = None, **more: Any) -> Dict[str, Any]:
         res = self.post("/api/v1/copilot/chat", who or self.teacher, prompt=text, **more)
         self.assertEqual(res.status_code, 200, res.text)
         return res.json()
@@ -424,10 +430,44 @@ class TestAsked(AssistantCase):
 
 
 class TestSpoken(TestAsked):
-    def ask(self, text: str, who: Dict[str, Any] | None = None, **more: Any) -> Dict[str, Any]:
+    def first_answer(self, text: str, who: Dict[str, Any] | None = None, **more: Any) -> Dict[str, Any]:
         res = self.post(f"/api/v1/voice/{COLLEGE}/command", who or self.teacher, transcript=text, **more)
         self.assertEqual(res.status_code, 200, res.text)
         return res.json()
+
+
+class TestSure(AssistantCase):
+    """Before something is taken away the assistant asks, and only a clear yes to exactly that does it."""
+
+    def test_nothing_happens_before_the_yes(self) -> None:
+        event = self.add_tomorrow("A101", 15, 16, created_by=self.email(self.teacher))
+        for no in ("no", "yes but not today", "What is on in A101 tomorrow?", "ok wait, not that one"):
+            with self.subTest(no):
+                before = self.snapshot()
+                self.assertIn("Cancel Physics in A101", self.first_answer("cancel my booking in A101 tomorrow")["response"])
+                self.first_answer(no)
+                self.first_answer("yes")  # too late: it is not the answer to the question any more
+                self.assertEqual(before, self.snapshot())
+        self.first_answer("cancel my booking in A101 tomorrow")
+        self.assertIn("Cancelled: Physics", self.first_answer("yes")["response"])
+        self.assertEqual(self.store.schedules[event]["status"], "CANCELLED")
+
+    def test_a_yes_counts_only_for_what_was_asked_about(self) -> None:
+        mine = self.email(self.teacher)
+        first, second = self.add_tomorrow("A101", 15, 16, created_by=mine), self.add_tomorrow("A101", 17, 18, "Chemistry", created_by=mine, status="CANCELLED")
+        self.first_answer("cancel my booking in A101 tomorrow")
+        with deps.persistence.change(self.store, COLLEGE):  # meanwhile somebody else swaps the two
+            self.store.schedules[first]["status"], self.store.schedules[second]["status"] = "CANCELLED", "ACTIVE"
+        self.assertIn("Cancel Chemistry", self.first_answer("yes")["response"])
+        self.assertEqual(self.store.schedules[second]["status"], "ACTIVE")
+
+    def test_somebody_elses_yes_does_nothing(self) -> None:
+        self.add_class("A101", -10, 40, created_by=self.email(self.teacher))
+        self.assertIn("Physics ends early", self.first_answer("release A101")["response"])
+        before = self.snapshot()
+        self.first_answer("yes", self.manager)
+        self.assertEqual(before, self.snapshot())
+        self.assertIn("Released A101", self.first_answer("yes")["response"])
 
 
 class TestSize(AssistantCase):

@@ -296,6 +296,8 @@ class TestTheWayBack(ReleaseCase):
         self.add_class("A102", -20, 40, "Chemistry")
         self.qr(self.teacher, "A103", "CLAIM_ADHOC")  # somebody checks in to rooms here, so an empty one means something
         said = self.post("/api/v1/copilot/chat", self.admin, prompt="run a ghost scan").json()["response"]
+        self.assertIn("Say 'yes' to do it", said)
+        said = self.post("/api/v1/copilot/chat", self.admin, prompt="yes").json()["response"]
         self.assertEqual(said, "1 booked room was freed, because nobody came: A101. 1 booked room looks empty: A102.")
         self.assertEqual(self.room("A101")["freed"]["title"], "Physics")
         told = [e["message"] for e in self.store.notification_dispatch_log if e["tenant_id"] == COLLEGE and e["event_type"] == "GHOST_ROOM_RELEASED"]

@@ -1,0 +1,116 @@
+"""
+A language model on this institution's own server: Ollama, vLLM, llama.cpp or anything else that speaks the
+OpenAI way of asking. Nothing leaves the building.
+
+Only whoever runs the server chooses the address (LOCAL_LLM_URL), never somebody on the page. When the model is slow,
+switched off or broken the assistant goes on without it.
+"""
+
+from __future__ import annotations
+
+import base64
+import json
+import os
+import re
+from array import array
+from math import sqrt
+from time import monotonic
+from typing import Any, Callable, Dict, List, Optional
+
+from backend.gpu_adapter import SpatialGPUAdapter
+
+Transport = Callable[[str, Dict[str, Any], float], Dict[str, Any]]
+ANSWER_TOKENS = 700
+_THOUGHTS = re.compile(r"<think>.*?(?:</think>|\Z)", re.DOTALL)
+
+
+class LocalModelError(Exception):
+    """The model gave no usable answer. The text is for the log, not for people."""
+
+
+class LocalModel:
+    def __init__(self, url: str = "", model: str = "", embed_model: str = "", seconds: float = 60, at_once: int = 2, transport: Optional[Transport] = None) -> None:
+        self.url = url.strip().rstrip("/")
+        self.model = model.strip()
+        self.embed_model = embed_model.strip()
+        self.seconds = seconds
+        self._line = SpatialGPUAdapter(self.url, self.model or "none", timeout_seconds=seconds, max_concurrency=at_once, transport=transport)
+
+    @classmethod
+    def from_env(cls) -> "LocalModel":
+        return cls(
+            os.getenv("LOCAL_LLM_URL", ""), os.getenv("LOCAL_LLM_MODEL", ""), os.getenv("LOCAL_EMBED_MODEL", ""),
+            float(os.getenv("LOCAL_LLM_SECONDS") or 60), int(os.getenv("LOCAL_LLM_AT_ONCE") or 2))
+
+    @property
+    def is_there(self) -> bool:
+        return bool(self.url and self.model)
+
+    @property
+    def can_embed(self) -> bool:
+        return bool(self.url and self.embed_model)
+
+    def status(self) -> Dict[str, Any]:
+        health = self._line.health_status()
+        return {"configured": self.is_there, "model": self.model, "reads_meaning": self.can_embed, "working": self.is_there and health["circuit_state"] != "OPEN"}
+
+    def chat(self, messages: List[Dict[str, Any]], tools: Optional[List[Dict[str, Any]]] = None, give_up_at: Optional[float] = None) -> Dict[str, Any]:
+        """The next message of the model: {"content": text, "tool_calls": [(id, name, arguments)], "raw": to send back}."""
+        left = self.seconds if give_up_at is None else min(self.seconds, give_up_at - monotonic())
+        if left < 1:
+            raise LocalModelError("no time left")
+        body: Dict[str, Any] = {"model": self.model, "messages": messages, "temperature": 0, "max_tokens": ANSWER_TOKENS, "stream": False}
+        if tools:
+            body["tools"] = tools
+        said, problem = self._line.invoke(body, override_url=f"{self.url}/chat/completions", timeout_seconds=left)
+        if said is None:
+            raise LocalModelError(problem or "no answer")
+        try:
+            message = said["choices"][0]["message"]
+            content = _THOUGHTS.sub("", message.get("content") or "").strip()
+            calls = []
+            for n, call in enumerate(message.get("tool_calls") or []):
+                arguments = call["function"].get("arguments") or "{}"
+                arguments = json.loads(arguments) if isinstance(arguments, str) else arguments
+                calls.append((str(call.get("id") or f"call-{n}"), str(call["function"]["name"]), arguments if isinstance(arguments, dict) else {}))
+        except (KeyError, IndexError, TypeError, AttributeError, ValueError) as exc:
+            raise LocalModelError(f"not understood: {type(exc).__name__}") from exc
+        raw = {"role": "assistant", "content": content, **({"tool_calls": [
+            {"id": i, "type": "function", "function": {"name": name, "arguments": json.dumps(arguments)}} for i, name, arguments in calls]} if calls else {})}
+        return {"content": content, "tool_calls": calls, "raw": raw}
+
+    def embed(self, texts: List[str]) -> List[List[float]]:
+        """What each text means, as a list of numbers: texts about the same thing have similar ones."""
+        found: List[List[float]] = []
+        for start in range(0, len(texts), 32):
+            part = texts[start:start + 32]
+            said, problem = self._line.invoke({"model": self.embed_model, "input": part}, override_url=f"{self.url}/embeddings")
+            if said is None:
+                raise LocalModelError(problem or "no answer")
+            try:
+                rows = sorted(said["data"], key=lambda row: row.get("index", 0))
+                found += [[float(x) for x in row["embedding"]] for row in rows]
+            except (KeyError, TypeError, ValueError) as exc:
+                raise LocalModelError(f"not understood: {type(exc).__name__}") from exc
+        if len(found) != len(texts) or len({len(f) for f in found}) > 1:
+            raise LocalModelError("the model did not answer for every text")
+        return found
+
+
+def pack_vector(vector: List[float]) -> str:
+    """Of length 1, in four bytes per number, as text."""
+    length = sqrt(sum(x * x for x in vector)) or 1.0
+    return base64.b64encode(array("f", [x / length for x in vector]).tobytes()).decode()
+
+
+def unpack_vector(text: str) -> array[float]:
+    numbers: array[float] = array("f")
+    numbers.frombytes(base64.b64decode(text))
+    return numbers
+
+
+def alike(one: array[float], other: array[float]) -> Optional[float]:
+    """1 for the same meaning, 0 for nothing in common; None if two different models made them."""
+    return sum(a * b for a, b in zip(one, other, strict=True)) if len(one) == len(other) else None
+
+

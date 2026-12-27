@@ -5,8 +5,9 @@ A sentence is read by backend/assistant_reading.py, answered from the institutio
 out through the same functions as the buttons on the screen, with the rights of whoever asks. When a
 room or a time is missing the assistant asks, and that person's next message can complete it.
 
-A cloud model (Gemini), if the institution switched one on, only answers open questions and rewords
-summaries. It never changes anything, and nothing here needs it.
+What the code does not understand is looked for in the institution's own documents (backend/knowledge.py),
+and, if the institution wants it, answered by a language model on its own server (backend/assistant_model.py)
+or by a cloud model (Gemini), which also rewords summaries. No model ever changes anything, and nothing here needs one.
 """
 
 from __future__ import annotations
@@ -24,9 +25,12 @@ from time import monotonic
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from backend import assistant_reading as reading
+from backend.assistant_model import ask_model
 from backend.assistant_reading import When
 from backend.days_off import names_on
 from backend.extra_rights import current_rights, role_at, role_for
+from backend.knowledge import Knowledge
+from backend.local_llm import LocalModel
 from backend.source_reader import floor_of
 from backend.core import (
     HARD_EXCLUDED_SPACE_TYPES,
@@ -62,6 +66,9 @@ from backend.engines import (
 NOTHING_CHANGED = "Okay, nothing was changed."
 SHOWN = 5  # rooms or classes named in one answer
 REMEMBERED = timedelta(minutes=5)
+YES = re.compile(r"^(?:yes|yeah|yep|yup|ya|ok|okay|sure|correct|right|confirm(?:ed)?|do\s+it|go\s+ahead|please\s+do|haan?|ji|theek)\b(?!.*\b(?:but|except|not|no)\b)")
+_ABOUT_DOCUMENTS = re.compile(
+    r"\b(?:rules?|polic(?:y|ies)|regulations?|handbook|circulars?|notices?|syllabus|guidelines?|documents?|procedure|penalt(?:y|ies)|fines?|fees?|deadlines?|according\s+to|allowed)\b")
 ABOUT_ATTENDANCE = "(about attendance, not kept)"
 CLOUD_SECONDS = 25
 
@@ -152,6 +159,8 @@ class Answer:
     more_tools: List[Dict[str, Any]] = field(default_factory=list)
     refused: bool = False
     private: bool = False  # about attendance: neither the question nor the answer is kept, and no cloud model sees them
+    sources: List[str] = field(default_factory=list)  # documents the answer is from
+    suggestion: str = ""  # an instruction the person can give by pressing it
     remember: Any = None  # with `private`: what the next message completes, encrypted
 
 
@@ -168,6 +177,7 @@ class Asked:
     here: Optional[Dict[str, Any]] = None  # the room selected on the screen, or the one of the door tablet
     at_door: bool = False
     door_tablet: bool = False
+    confirmed: Any = None  # what the person has just said yes to
 
     def __post_init__(self) -> None:
         self.text = reading.plain(self.said[0])
@@ -368,6 +378,7 @@ class AICopilotAgent:
     """
     Answers one sentence. How open questions are answered is the institution's choice (ai_copilot_mode):
     - LOCAL_BUILT_IN: only the code below
+    - LOCAL_LLM: open questions also go to the model on this server (LOCAL_LLM_URL)
     - GEMINI_FREE_API: open questions also go to Gemini, if GEMINI_API_KEY is set and the institution is not on-premise
     - COPILOT_DISABLED: no chat at all
     """
@@ -392,6 +403,8 @@ class AICopilotAgent:
         self.right_sizing = right_sizing
         self.bms = bms
         self.attendance: Any = None  # backend/attendance_assistant.py
+        self.knowledge: Optional[Knowledge] = None
+        self.local_model = LocalModel()
         # Set in backend/deps.py to the regular round, which also tells the office what was freed
         self.free_empty_rooms: Callable[[str], List[Dict[str, Any]]] = lambda tenant: self.telemetry.run_ghost_room_evaluation(tenant)["evaluated_ghosts"]
 
@@ -431,15 +444,21 @@ class AICopilotAgent:
             tenant_id, role, email, org, utc_now().astimezone(campus_timezone(org)), [prompt],
             here if here and here["tenant_id"] == tenant_id else None, at_door, door_tablet,
         )
-        allowed = "ALLOWED"
+        allowed, student_named = "ALLOWED", None
         unfinished, draft = self._unfinished(tenant_id, person), None
-        if isinstance(unfinished, dict):  # kept encrypted: in the middle of taking attendance, or a sentence that names a student
+        if isinstance(unfinished, dict) and "confirm" in unfinished:
+            asked.confirmed = unfinished["confirm"] if YES.match(asked.text) else None
+            unfinished = unfinished["said"] if asked.confirmed else None
+        elif isinstance(unfinished, dict):  # kept encrypted: in the middle of taking attendance, or a sentence that names a student
             draft = self.attendance.open(tenant_id, unfinished)
             unfinished = draft.pop("said", None)
         try:
             answer = self.attendance.answer(asked, as_said, draft, only_read, on_screen) if self.attendance and not at_door else None
             if answer is None:
                 answer = self._answer(asked, unfinished, only_read, on_screen)
+                student_named = bool(self.attendance and self.attendance.names_a_student(asked, as_said))
+                if not door_tablet and not student_named:
+                    answer = self._from_documents_or_model(asked, answer, on_screen)
         except PermissionDeniedError as exc:
             answer, allowed = Answer(str(exc), "access_check", "RBAC_DENIED"), "DENIED"
         except (ValueError, ConflictError) as exc:  # the same plain sentence the screen would show
@@ -447,9 +466,11 @@ class AICopilotAgent:
 
         if answer.refused:
             allowed = "DENIED"
-        private = answer.private or bool(draft) or bool(self.attendance and self.attendance.names_a_student(asked, as_said))
+        if student_named is None and not answer.private and not draft:
+            student_named = bool(self.attendance and self.attendance.names_a_student(asked, as_said))
+        private = answer.private or bool(draft) or bool(student_named)
         traces = [{"tool": answer.tool, "args": answer.args, "rbac_status": allowed}, *answer.more_tools]
-        provider, model = "local_built_in", "deterministic_rbac_v1"
+        provider, model = ("local_llm", self.local_model.model) if answer.tool == "local_model" else ("local_built_in", "deterministic_rbac_v1")
         key = "" if door_tablet or private else self._cloud_key(org)
         if key and (answer.tool == "help" or answer.may_reword):
             reply, model_used, error = self._call_gemini_free(
@@ -476,17 +497,19 @@ class AICopilotAgent:
             "prompt": prompt,
             "tool_traces": traces,
             "response": answer.text,
-            "waiting": asked.said if answer.waiting else None,
+            "waiting": ({"said": asked.said, "confirm": answer.args["confirm"]} if "confirm" in answer.args else asked.said) if answer.waiting else None,
         }
         if private:
             if answer.waiting and not answer.private:
                 answer.remember = self.attendance.seal(tenant_id, {"said": asked.said})
             kept = {**record, "prompt": ABOUT_ATTENDANCE, "response": ABOUT_ATTENDANCE, "waiting": answer.remember,
                     "tool_traces": [{"tool": answer.tool, "args": {}, "rbac_status": allowed}]}
-        self.store.copilot_audit.insert(0, kept if private else record)
+        elif answer.sources:  # the text stays where it is encrypted
+            kept = {**record, "response": f"Answered from {'; '.join(answer.sources)}."}
+        self.store.copilot_audit.insert(0, kept if private or answer.sources else record)
         return {
             **record, "private": private, "intent": answer.intent, "changed": answer.changed, "ui_action": answer.ui_action,
-            "needs_answer": answer.waiting, "refused": allowed == "DENIED",
+            "sources": answer.sources, "suggestion": answer.suggestion, "needs_answer": answer.waiting, "refused": allowed == "DENIED",
         }
 
     def _unfinished(self, tenant_id: str, person: Optional[str]) -> Any:
@@ -508,8 +531,8 @@ class AICopilotAgent:
             not question and reading.is_refused(a.text) and (reading.asks_for_change(a.text) or re.search(r"\b(?:open|show|go|directions?|navigate)\b", a.text))
         ):
             return Answer(NOTHING_CHANGED, "nothing_changed", "CANCELLED_ACTION")
-        if unfinished and not change and not question and self._adds_something(a, rooms):
-            a.said = [*unfinished, *a.said]
+        if unfinished and not change and not question and (a.confirmed or self._adds_something(a, rooms)):
+            a.said = list(unfinished) if a.confirmed else [*unfinished, *a.said]  # a yes only confirms, it adds nothing
             a.__post_init__()
             change = reading.asked_change(a.text)
         if a.door_tablet and not self._is_for_this_door(a, rooms, None if question else change):
@@ -527,6 +550,61 @@ class AICopilotAgent:
         if not on_screen(SCREEN_PATHS.get(change, "")) and change != "move_booking":
             raise PermissionDeniedError("Only this institution's own people can do that.")
         return getattr(self, f"_do_{change}")(a, rooms)
+
+    def _from_documents_or_model(self, a: Asked, answer: Answer, on_screen: Callable[[str], bool]) -> Answer:
+        """What the code did not understand, or what is about rules: from the documents, or from the model on this server."""
+        about_rules = _ABOUT_DOCUMENTS.search(a.text) and reading.asked_change(a.text) is None and not answer.waiting and not answer.changed
+        if self.knowledge is None or _GREETING.match(a.text) or answer.refused or not (answer.tool == "help" or about_rules):
+            return answer
+        if a.org.get("ai_copilot_mode") == "LOCAL_LLM" and self.local_model.is_there:
+            found = self._ask_local_model(a, on_screen)
+            if found:
+                return found
+        quoted = self.knowledge.quote(a.tenant_id, a.role, a.text)
+        if quoted:
+            words, passage = quoted
+            return Answer(f"From {passage.source}: “{words}”", "documents", args={"document": passage.source}, sources=[passage.source])
+        return answer
+
+    def _ask_local_model(self, a: Asked, on_screen: Callable[[str], bool]) -> Optional[Answer]:
+        assert self.knowledge is not None
+        knowledge = self.knowledge
+
+        def look_up(question: str) -> str:
+            """The same answer that this person would get by typing it. Only reads."""
+            asked = replace(a, said=[scrub_personal_data(question)[0]], confirmed=None)
+            if self.attendance and self.attendance.names_a_student(asked, question):
+                return "Attendance and students are not for this tool."
+            try:
+                found = self._answer_question(asked, Rooms(self.store, a.tenant_id), reading.asked_change(asked.text))
+            except (PermissionDeniedError, ValueError) as exc:  # the model is told, as the person would be
+                return str(exc)
+            return "I did not understand this. Name the room, the day and the time." if found.tool == "help" else found.text
+
+        def proposal(instruction: str) -> str:
+            text = reading.plain(instruction)
+            change = reading.asked_change(text)
+            if not change or change in ("move_booking", "hoarding") or reading.is_question(text) or reading.is_refused(text):
+                raise ValueError("it is not an instruction that OmniSpace knows.")
+            if not on_screen(SCREEN_PATHS.get(change, "")):
+                raise ValueError("this person may not do that.")
+            return instruction[:200]
+
+        before: List[Dict[str, str]] = []
+        person = hashlib.sha256(f"{a.tenant_id}:{a.email}".encode()).hexdigest()[:16] if a.email else None
+        for r in [r for r in self.store.copilot_audit if person and r["tenant_id"] == a.tenant_id and r.get("person") == person][:2]:
+            if utc_now() - parse_iso(r["timestamp"]) < REMEMBERED and r["prompt"] != ABOUT_ATTENDANCE:
+                before = [{"role": "user", "content": r["prompt"][:500]}, {"role": "assistant", "content": r["response"][:500]}, *before]
+        done = ask_model(
+            self.local_model, a.org["name"], f"{a.now:%A}, {a.now.day} {a.now:%B %Y}, {a.now:%H:%M}", a.said[0], before, look_up,
+            lambda query: knowledge.search(a.tenant_id, a.role, query), proposal, _CLAIMS_A_CHANGE.search)
+        return Answer(done.text, "local_model", args={"model": self.local_model.model}, more_tools=done.tools, sources=done.sources, suggestion=done.suggestion) if done else None
+
+    def _sure(self, a: Asked, what: str, target: str) -> Optional[Answer]:
+        """Ask before something is taken away. Only for somebody who can answer: without a login nobody is remembered."""
+        if a.email is None or a.confirmed == target:
+            return None
+        return Answer(f"{what} Say 'yes' to do it.", "ask_to_confirm", args={"confirm": target}, waiting=True)
 
     @staticmethod
     def _is_for_this_door(a: Asked, rooms: Rooms, change: Optional[str]) -> bool:
@@ -620,6 +698,10 @@ class AICopilotAgent:
         state = self.store.room_states(a.tenant_id)[room["space_id"]]
         if not state["now"] and not state["is_occupied"]:
             return Answer(f"{room['code']} is not in use now, so there is nothing to release.", "nothing_changed")
+        now = state["now"]
+        sure = None if a.door_tablet else self._sure(a, f"Release {room['code']}?" + (f" {now['title']} ends early then." if now else ""), f"release:{room['space_id']}:{now['event_id'] if now else ''}")
+        if sure:
+            return sure
         try:
             self.telemetry.qr_action(a.tenant_id, a.role, room["space_id"], "EARLY_RELEASE", reason_code="FINISHED_EARLY", who=a.email)
         except RoomInUseError as exc:
@@ -712,6 +794,10 @@ class AICopilotAgent:
         if later:
             return later
         try:
+            self.bms.may_throttle(a.tenant_id, a.role, room["space_id"])
+            sure = self._sure(a, f"Turn down cooling and lights in {room['code']}?", f"energy:{room['space_id']}")
+            if sure:
+                return sure
             done = self.bms.throttle_space(a.tenant_id, a.role, room["space_id"])
         except (BMSExclusionViolationError, BMSOccupancyGuardError, BMSValidationRequiredError) as exc:
             return Answer(f"{exc} Nothing was switched.", "bms_throttle", args={"room": room["code"]})
@@ -721,6 +807,9 @@ class AICopilotAgent:
         a = self._as(a, "see_reports")
         if not ROLE_PERMISSIONS.get(a.role, {}).get("run_analytics"):
             return self._unattended(a)
+        sure = self._sure(a, "Look for booked rooms where nobody came, and free those that are empty for too long?", "ghost_scan")
+        if sure:
+            return sure
         found = self.free_empty_rooms(a.tenant_id)
         freed = [g["room"] for g in found if g["action_taken"].startswith("AUTO")]
         empty = [g["room"] for g in found if g["room"] not in freed]
@@ -865,6 +954,10 @@ class AICopilotAgent:
         if len(found) > 1 or not (room or when or titled) or (other_words and not titled):  # "cancel chemistry", and only physics is booked
             return Answer(f"Which booking? {self._list(a, found)}. Say the room and the time.", "ask_which_booking", waiting=True)
         ev = found[0]
+        span = campus_when(ev["start_time"], ev["end_time"], a.org)
+        sure = self._sure(a, f"Cancel {class_title(ev)} in {self.store.spaces[ev['space_id']]['code']}, {span}?", f"cancel:{ev['event_id']}")
+        if sure:
+            return sure
         self.scheduler.cancel(a.tenant_id, a.role, ev["event_id"], a.email)
         code = self.store.spaces[ev["space_id"]]["code"]
         return Answer(
@@ -1283,6 +1376,10 @@ class AICopilotAgent:
     # ------------------------------------------------------------------
     # The cloud model
     # ------------------------------------------------------------------
+    def models(self) -> Dict[str, Any]:
+        """What the page shows about the assistant."""
+        return {**self.gemini_status(), "local": self.local_model.status()}
+
     def gemini_status(self) -> Dict[str, Any]:
         primary_model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip() or "gemini-3.5-flash-lite"
         fallback_model = "gemini-3.1-flash-lite" if primary_model != "gemini-3.1-flash-lite" else "gemini-3.6-flash"

@@ -63,9 +63,11 @@ from backend.engines import (
 from backend.exams import ExamPlanner
 from backend.governance import GovernanceEngine
 from backend.gpu_adapter import SpatialGPUAdapter
+from backend.knowledge import Knowledge
 from backend.layout import current_work
 from backend.licensing import Ed25519LicenseVerifier
 from backend.live_release import booked_by
+from backend.local_llm import LocalModel
 from backend.logging_utils import get_json_logger, log_event
 from backend.org_workspace import OrgWorkspaceEngine
 from backend.people import People
@@ -292,6 +294,8 @@ def _teachers_of(tenant_id: str) -> Callable[[Dict[str, Any]], List[str]]:
     return lambda ev: named(ev) or booked_by(ev)
 
 
+knowledge = Knowledge(store, tenant_vault, LocalModel.from_env())
+copilot_agent.knowledge, copilot_agent.local_model = knowledge, knowledge.model
 exam_planner = ExamPlanner(store, governance_engine.members)
 exam_planner.teachers_of = _teachers_of
 telemetry_engine.live_release.teachers_of = _teachers_of

@@ -41,6 +41,7 @@ def _raised(*roles: str, to: str) -> Dict[str, str]:
 ORG, SLA, GATE = "/api/v1/governance/org/{target_tenant_id}", "/api/v1/sla/{target_tenant_id}", "/api/v1/gatepasses/{target_tenant_id}"
 CAMPUS, SPATIAL, ATT = "/api/v1/campus/{target_tenant_id}", "/api/v1/spatial/{target_tenant_id}", "/api/v1/attendance/{target_tenant_id}"
 WORK, EXAMS = "/api/v1/org-workspace/{target_tenant_id}", "/api/v1/exams/{target_tenant_id}"
+KNOWS = "/api/v1/knowledge/{target_tenant_id}"
 
 RIGHTS: Tuple[Right, ...] = (
     Right(
@@ -109,9 +110,9 @@ RIGHTS: Tuple[Right, ...] = (
         ("GET /api/v1/pilot/audit-report", "POST /api/v1/pilot/spot-check", "POST /api/v1/telemetry/evaluate-ghosts", "GET /api/v1/analytics/right-sizing", "POST /api/v1/analytics/space-hoarding",
          "GET /api/v1/records/{target_tenant_id}/older", "GET /api/v1/records/{target_tenant_id}/older.csv", "GET /api/v1/records/{target_tenant_id}/keep")),
     Right(
-        "add_material", "Reports and more", "Add tasks and reading materials", "What everybody finds under Our institution.",
+        "add_material", "Reports and more", "Add tasks and reading materials", "What everybody finds under Our institution, and the documents that the assistant answers from.",
         {TEACHER: "YES", MANAGER: "YES"}, _raised(MEMBER, to=TEACHER),
-        (f"POST {WORK}/materials", f"POST {WORK}/tasks", f"PATCH {WORK}/tasks/{{task_id}}")),
+        (f"POST {WORK}/materials", f"POST {WORK}/tasks", f"PATCH {WORK}/tasks/{{task_id}}", f"POST {KNOWS}", f"DELETE {KNOWS}/{{doc_id}}")),
     Right(
         "use_assistant", "Reports and more", "Use the assistant", "Ask questions and give instructions by typing or speaking.",
         {MEMBER: "YES", TEACHER: "YES", MANAGER: "YES"}, {},

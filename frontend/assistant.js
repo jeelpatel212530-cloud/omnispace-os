@@ -7,10 +7,12 @@
 
   async function draw() {
     const { ai_copilot: ai, active_org: org, spaces } = state.data;
-    $("geminiStatusBadge").textContent = org.ai_copilot_mode === "COPILOT_DISABLED" ? "Switched off by your admin" : ai.configured && org.ai_copilot_mode !== "LOCAL_BUILT_IN" ? "Answers with Gemini" : "Answers from your own data";
+    $("geminiStatusBadge").textContent = org.ai_copilot_mode === "COPILOT_DISABLED" ? "Switched off by your admin" : org.ai_copilot_mode === "LOCAL_LLM" ? (ai.local.working ? `Answers with ${ai.local.model}, on your own server` : "The model does not answer, so from your own data")
+      : ai.configured && org.ai_copilot_mode === "GEMINI_FREE_API" ? "Answers with Gemini" : "Answers from your own data";
     const first = spaces[0]?.code;
     const asks = ["Which rooms are free now?", "Find a room for 40 people", first && `Directions to ${first}`, may("takeAttendance") && "Take attendance", may("myAttendance") && "What is my attendance?", may("energy") && "Give me a campus overview", may("advice") && "Which rooms are booked but not used?"].filter(Boolean);
     fill("askChips", asks.map((text) => `<button type="button" class="pill" data-act="askThis" data-text="${esc(text)}">${esc(text)}</button>`).join(""));
+    drawDocuments().catch((err) => toast(err.message, true));
     if (first) $("voiceDirChip").dataset.voiceCmd = `Hey OmniSpace, directions to ${first}`;
     if (!may("energy")) return;
     fillSelect("savingRoom", roomOptions(spaces.filter((s) => !s.bms_exclusion_zone)));
@@ -52,6 +54,9 @@
       const res = await send("POST", "/api/v1/copilot/chat", { prompt, space_id_context: state.selectedSpaceId || null });
       waiting.textContent = res.response;
       if (res.changed) refreshState();
+      if (res.sources?.length) waiting.insertAdjacentHTML("beforeend", `<div class="muted small">From: ${esc(res.sources.join("; "))}</div>`);
+      if (res.suggestion) waiting.insertAdjacentHTML("beforeend", `<div class="inline-actions"><button type="button" class="btn small" data-act="askThis" data-text="${esc(res.suggestion)}">${esc(res.suggestion)}</button></div>`);
+      if (res.needs_answer && res.tool_traces?.[0]?.tool === "ask_to_confirm") waiting.insertAdjacentHTML("beforeend", ' <div class="inline-actions"><button type="button" class="btn small" data-act="askThis" data-text="Yes">Yes, do it</button></div>');
       if (res.ui_action?.type === "open_class") waiting.insertAdjacentHTML("beforeend", ` <button type="button" class="btn small" data-act="openClassFromChat" data-id="${esc(res.ui_action.event_id)}" data-group="${esc(res.ui_action.group_id)}">Open the list</button>`);
       if (res.needs_answer) $("chatPrompt").focus();
     } catch (err) {
@@ -63,6 +68,30 @@
   onSubmit("chatForm", async (f, form) => { form.reset(); await askAssistant(f.prompt); $("chatPrompt").focus(); });
   actions.openClassFromChat = ({ id, group }) => window.openClassAttendance(id, group);
   actions.askThis = ({ text }) => askAssistant(text);
+
+  // ---- documents it answers from ------------------------------------------------------
+  async function drawDocuments() {
+    const { documents, reads_meaning: meaning } = await api(`/api/v1/knowledge/${here()}`);
+    $("documentsCard").classList.toggle("hidden", !documents.length && !may("addDocuments"));
+    fill("documentList", documents.map((d) => `<li><div><strong>${esc(d.name)}</strong> ${d.audience === "STAFF" ? '<span class="badge plain">Staff only</span>' : ""}
+      <div class="muted">${esc([d.pages && plural(d.pages, "page"), `added ${when(d.added_at)}`].filter(Boolean).join(" · "))}</div></div>
+      ${d.may_delete && may("addDocuments") ? `<button type="button" class="btn small danger" data-act="deleteDocument" data-id="${esc(d.doc_id)}" data-name="${esc(d.name)}">Delete</button>` : ""}</li>`).join("")
+      || '<li class="muted">No documents yet.</li>');
+    $("documentsHow").textContent = meaning ? "They are found by their words and by their meaning." : "They are found by their words.";
+  }
+  onSubmit("documentForm", async (f, form) => {
+    const file = form.elements.file.files[0];
+    const done = await api(`/api/v1/knowledge/${here()}`, { method: "POST", body: JSON.stringify({ file_name: file.name, file_base64: (await readFile(file, "readAsDataURL")).split(",").pop(), audience: f.audience }) });
+    form.reset();
+    await drawDocuments();
+    return `${done.replaced ? "The newer version replaces the old one." : "Added."} ${done.note}`.trim();
+  });
+  actions.deleteDocument = async ({ id, name }) => {
+    if (!await ask(`Delete ${name}?`, "The assistant can no longer answer from it.", "Delete it")) return undefined;
+    await api(`/api/v1/knowledge/${here()}/${encodeURIComponent(id)}`, { method: "DELETE" });
+    await drawDocuments();
+    return "Deleted.";
+  };
 
   // ---- energy -----------------------------------------------------------------------
   actions.turnDown = async () => {

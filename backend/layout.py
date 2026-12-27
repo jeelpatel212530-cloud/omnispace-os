@@ -505,6 +505,7 @@ COLLECTIONS: Dict[str, Any] = {
     "voice_configs": Records(_by_key),
     "data_sources": Records(_by_field),
     "exam_plans": Records(_by_field, shared_with_reads=True),  # backend/exams.py
+    "knowledge_documents": Records(_by_field, shared_with_reads=True),  # backend/knowledge.py, the text encrypted
     # backend/attendance.py. Names of students are only in student_groups, encrypted
     "attendance_settings": Records(_by_key),
     "student_groups": Records(_by_field),

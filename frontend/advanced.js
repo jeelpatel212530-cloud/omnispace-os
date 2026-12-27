@@ -142,6 +142,7 @@
     const org = state.data.active_org;
     settle("tierSelect", org.deployment_tier);
     settle("aiModeSelect", org.ai_copilot_mode);
+    $("aiModeSelect").querySelector('[value="LOCAL_LLM"]').disabled = !state.data.ai_copilot.local.configured;
   }
   onChange("tierSelect", async (tier, el) => {
     if (!await ask(`Change hosting to: ${el.selectedOptions[0].textContent}?`, "This only tells OmniSpace where it runs, and which services it may use. It moves no data.", "Change it")) { settle("tierSelect", state.data.active_org.deployment_tier); return undefined; }

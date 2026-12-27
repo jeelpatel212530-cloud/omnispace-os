@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import PlainTextResponse, Response
@@ -68,7 +68,7 @@ class OrgSettingsReq(Body):
     tenant_id: str
     deployment_tier: Optional[str] = None
     wifi_polling_enabled: Optional[bool] = None
-    ai_copilot_mode: Optional[str] = None
+    ai_copilot_mode: Optional[Literal["LOCAL_BUILT_IN", "LOCAL_LLM", "GEMINI_FREE_API", "COPILOT_DISABLED"]] = None
 
 
 class GridSpaceReq(Body):
@@ -554,7 +554,7 @@ def get_state(tenant_id: str = Query("horizon-univ"), request: Request = None) -
         sees_ops_data = viewer_role in OPS_ROLES
         return {
             "persistence": persistence.status(),
-            "ai_copilot": copilot_agent.gemini_status(),
+            "ai_copilot": copilot_agent.models(),
             "organizations": list(store.organizations.values()) if sees_all_orgs else [org],
             "active_org": org,
             "timezone": campus_timezone_name(org),
@@ -592,6 +592,8 @@ def update_org_settings(req: OrgSettingsReq, request: Request = None) -> Dict[st
     try:
         _authorize(request, req.tenant_id, ORG_ADMIN_ROLES)
         org = store._assert_tenant(req.tenant_id)
+        if req.ai_copilot_mode == "LOCAL_LLM" and not copilot_agent.local_model.is_there:
+            raise ValueError("This server has no language model yet. Whoever runs it can add one: see docs/local_model.md.")
         if req.deployment_tier:
             org["deployment_tier"] = req.deployment_tier.upper()
         if req.wifi_polling_enabled is not None:

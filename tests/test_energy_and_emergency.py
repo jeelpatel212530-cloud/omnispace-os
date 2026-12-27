@@ -61,7 +61,7 @@ class TestSwitching(EnergyCase):
         self.measure("A101", 0)
         res = self.throttle("A101")
         self.assertEqual(res.status_code, 200, res.text)
-        self.assertIn("cannot see whether the device did it", res.json()["message"])
+        self.assertIn("cannot see whether it did", res.json()["message"])
         self.assertIn(DEVICE, [e["payload"].get("relay") for e in self.store.event_feed if e["event_type"] == "BMS_THROTTLE_EXECUTED"])
 
     def test_an_old_reading_and_a_lab_are_never_switched(self) -> None:

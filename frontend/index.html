@@ -7,7 +7,7 @@
   <link rel="manifest" href="/manifest.json" />
   <meta name="theme-color" content="#111a2e" />
   <link rel="icon" href="/static/badges/shadow-wolf.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="/static/styles.css?v=abce18b1d4df" />
+  <link rel="stylesheet" href="/static/styles.css?v=259b6a1db6d9" />
 </head>
 <body class="signed-out">
   <a class="skip-link" href="#main">Go to the content</a>
@@ -436,6 +436,12 @@
             <input id="chatPrompt" name="prompt" required autocomplete="off" placeholder="For example: which rooms are free at 3 pm?" /><button type="submit" class="btn primary">Send</button></form>
         </section>
         <div>
+          <section id="documentsCard" class="card hidden" data-may="chat"><h3>Documents it answers from</h3>
+            <p class="muted">Exam rules, library hours, the hostel handbook. The assistant says which document and page an answer is from. They are kept encrypted and are not sent to any AI service outside. <span id="documentsHow"></span></p>
+            <ul id="documentList" class="rows scroll"></ul>
+            <form id="documentForm" class="form-grid" data-may="addDocuments"><label>The file <input name="file" type="file" accept=".pdf,.docx,.txt,.md" required /></label>
+              <label>Who may read it <select name="audience"><option value="EVERYBODY">Everybody here</option><option value="STAFF">Staff only</option></select></label>
+              <div class="full"><button type="submit" class="btn">Add the document</button></div></form></section>
           <section class="card" data-may="energy"><h3>Energy</h3>
             <p id="energyMessage"></p>
             <div id="voEsgSummary" class="tiles"></div>
@@ -796,7 +802,7 @@
           <form id="institutionTypeForm" class="form-grid" data-may="institutionType"><label>Type of institution <select name="vertical_id" id="voVerticalSelect"><option value="academic">School, college or university</option><option value="corporate">Company</option><option value="healthcare">Hospital</option><option value="housing_society">Housing society</option><option value="high_rise">High-rise building</option></select></label>
             <div class="form-button"><button type="submit" class="btn">Change the type</button></div><p class="muted full">Now: <span id="verticalActiveBadge"></span></p></form>
           <div class="form-grid" data-may="settings"><label>Hosting <select id="tierSelect"><option value="SAAS">Our cloud (OmniSpace)</option><option value="BYOC">Our own cloud</option><option value="ON_PREM">Our own server</option></select></label>
-            <label>Assistant <select id="aiModeSelect"><option value="LOCAL_BUILT_IN">Built in, no outside service</option><option value="GEMINI_FREE_API">Gemini by Google</option><option value="COPILOT_DISABLED">Switched off</option></select></label></div></section>
+            <label>Assistant <select id="aiModeSelect"><option value="LOCAL_BUILT_IN">Built in, no outside service</option><option value="LOCAL_LLM">Language model on our own server</option><option value="GEMINI_FREE_API">Gemini by Google</option><option value="COPILOT_DISABLED">Switched off</option></select></label></div></section>
         <section class="card" data-may="vault"><h3>Encryption and backup</h3><div id="ovVaultSummary"></div>
           <div class="inline-actions" data-may="editVault"><button type="button" class="btn" data-act="newKey">Make a new key</button><button type="button" class="btn" data-act="saveBackup">Save an encrypted backup</button></div><div id="ovVaultOutput" class="result hidden"></div></section>
         <section class="card" data-may="vault"><h3>Storage</h3><ul id="ovStorageList" class="rows"></ul>
@@ -835,27 +841,27 @@
     </div>
   </div>
 
-  <script src="/static/roles.js?v=abce18b1d4df"></script>
-  <script src="/static/ui.js?v=abce18b1d4df"></script>
-  <script src="/static/app.js?v=abce18b1d4df"></script>
-  <script src="/static/rooms.js?v=abce18b1d4df"></script>
-  <script src="/static/qr.js?v=abce18b1d4df"></script>
-  <script src="/static/bookings.js?v=abce18b1d4df"></script>
-  <script src="/static/exams.js?v=abce18b1d4df"></script>
-  <script src="/static/sources.js?v=abce18b1d4df"></script>
-  <script src="/static/buildings.js?v=abce18b1d4df"></script>
-  <script src="/static/attendance.js?v=abce18b1d4df"></script>
-  <script src="/static/repairs.js?v=abce18b1d4df"></script>
-  <script src="/static/visitors.js?v=abce18b1d4df"></script>
-  <script src="/static/assistant.js?v=abce18b1d4df"></script>
-  <script src="/static/institution.js?v=abce18b1d4df"></script>
-  <script src="/static/people.js?v=abce18b1d4df"></script>
-  <script src="/static/platform.js?v=abce18b1d4df"></script>
-  <script src="/static/platform_access.js?v=abce18b1d4df"></script>
-  <script src="/static/advanced.js?v=abce18b1d4df"></script>
-  <script src="/static/workspace_spatial.js?v=abce18b1d4df"></script>
-  <script src="/static/vertical_and_upgrades.js?v=abce18b1d4df"></script>
+  <script src="/static/roles.js?v=259b6a1db6d9"></script>
+  <script src="/static/ui.js?v=259b6a1db6d9"></script>
+  <script src="/static/app.js?v=259b6a1db6d9"></script>
+  <script src="/static/rooms.js?v=259b6a1db6d9"></script>
+  <script src="/static/qr.js?v=259b6a1db6d9"></script>
+  <script src="/static/bookings.js?v=259b6a1db6d9"></script>
+  <script src="/static/exams.js?v=259b6a1db6d9"></script>
+  <script src="/static/sources.js?v=259b6a1db6d9"></script>
+  <script src="/static/buildings.js?v=259b6a1db6d9"></script>
+  <script src="/static/attendance.js?v=259b6a1db6d9"></script>
+  <script src="/static/repairs.js?v=259b6a1db6d9"></script>
+  <script src="/static/visitors.js?v=259b6a1db6d9"></script>
+  <script src="/static/assistant.js?v=259b6a1db6d9"></script>
+  <script src="/static/institution.js?v=259b6a1db6d9"></script>
+  <script src="/static/people.js?v=259b6a1db6d9"></script>
+  <script src="/static/platform.js?v=259b6a1db6d9"></script>
+  <script src="/static/platform_access.js?v=259b6a1db6d9"></script>
+  <script src="/static/advanced.js?v=259b6a1db6d9"></script>
+  <script src="/static/workspace_spatial.js?v=259b6a1db6d9"></script>
+  <script src="/static/vertical_and_upgrades.js?v=259b6a1db6d9"></script>
   <!-- Loaded by app.js the first time somebody uses the voice assistant. -->
-  <script type="text/plain" id="voiceScript" data-src="/static/voice_assistant.js?v=abce18b1d4df"></script>
+  <script type="text/plain" id="voiceScript" data-src="/static/voice_assistant.js?v=259b6a1db6d9"></script>
 </body>
 </html>

@@ -173,25 +173,27 @@ class AdapterRegistry:
 
     @staticmethod
     def describe_tier(deployment_tier: str, ai_copilot_mode: str, wifi_polling_enabled: bool) -> Dict[str, Any]:
+        """In plain words, and only what is really there."""
         tier = deployment_tier.upper()
+        ai = {
+            "LOCAL_LLM": "A language model on this server", "GEMINI_FREE_API": "Gemini by Google, for open questions", "COPILOT_DISABLED": "Switched off",
+        }.get(ai_copilot_mode, "Built in, no language model")
         if tier == "SAAS":
-            storage = "Amazon S3 / Azure Blob (Multi-Tenant Logical Isolation)"
-            ai = "Serverless Cloud AI Endpoints (Zero-Data-Retention)"
-            ingestion = "Cloud Webhook Gateway (Google/M365 Calendar + Dynamic QR)"
-            voice = "Tier 1 Cloud Voice (Browser Web Speech + Optional Gemini Cloud Audio STT + Neural TTS)"
-            ip = "Vendor-Managed Cloud Backend"
+            storage = "The shared database, each institution kept apart by the database itself"
+            ingestion = "Calendars, webhooks, QR codes, and your own systems over the internet"
+            voice = "The browser's own speech, or a cloud service if one is set up"
+            ip = "Run by the provider"
         elif tier == "BYOC":
-            storage = "Client Private VPC S3 / Azure Blob / GCS (1-Click Terraform)"
-            ai = "Client Private VPC Endpoints (AWS Bedrock / Azure OpenAI / Vertex AI)"
-            ingestion = "Private VPC Webhooks + Optional Cloud Wi-Fi APIs"
-            voice = "Tier 2 Private VPC Voice (AWS Transcribe/Polly, Azure Speech, Vertex, or VPC Whisper + Browser Fallback)"
-            ip = "Cython-Compiled Docker Containers + Remote License Verification"
+            storage = "The institution's own cloud account"
+            ingestion = "Calendars, webhooks, QR codes, and systems in the same private network"
+            voice = "The browser's own speech, or a speech server in the private network"
+            ip = "Signed license, checked on the server without internet"
         else:
-            storage = "Local Self-Hosted MinIO Object Storage (Air-Gapped LAN)"
-            ai = f"100% Local On-Premise ({ai_copilot_mode}: vLLM / Ollama / CPU-Only)"
-            ingestion = "Local LAN Collectors (Opt-In SNMP Wi-Fi + BACnet/Modbus BMS)"
-            voice = "Tier 3 Air-Gapped LAN Voice (Local Self-Hosted Whisper STT + Piper TTS + Offline Fallback)"
-            ip = "Cython-Compiled Containers + Hardware-Bound Offline Ed25519 License"
+            ai = "Built in, no language model" if ai_copilot_mode == "GEMINI_FREE_API" else ai  # nothing goes out from there
+            storage = "A database on the institution's own server"
+            ingestion = "QR codes, files, Wi-Fi and systems in the campus network"
+            voice = "The browser's own speech, or a speech server on the same machine"
+            ip = "Signed license, checked on the server without internet"
 
         return {
             "deployment_mode": tier,
@@ -1661,7 +1663,8 @@ class SafeguardedBMSController:
         self.store.emit_event(tenant_id, "BMS_DEVICE_SET", {"space_id": space_id, "room": sp["code"]})
         return {"space_id": space_id, "room_code": sp["code"], "device_id": sp["bms_relay_id"]}
 
-    def throttle_space(self, tenant_id: str, role: str, space_id: str) -> Dict[str, Any]:
+    def may_throttle(self, tenant_id: str, role: str, space_id: str) -> str:
+        """Raises with the reason if this room may not be turned down now. Returns how fresh the reading is that shows it empty."""
         self.rbac.check(role, "manage_bms")
         org = self.store._assert_tenant(tenant_id)
         sp = self.store.get_by_tenant(self.store.spaces, tenant_id, space_id)
@@ -1683,14 +1686,19 @@ class SafeguardedBMSController:
         is_fresh, freshness = self._check_telemetry_freshness(live)
         if not is_fresh:
             raise BMSOccupancyGuardError(f"It is not certain that {sp['code']} is empty: {freshness}. Its equipment stays on.")
+        return freshness
 
+    def throttle_space(self, tenant_id: str, role: str, space_id: str) -> Dict[str, Any]:
+        """Asks for it on the live feed. OmniSpace talks to no device itself: a control system that listens there does the rest."""
+        freshness = self.may_throttle(tenant_id, role, space_id)
+        sp = self.store.get_by_tenant(self.store.spaces, tenant_id, space_id)
         self.store.emit_event(tenant_id, "BMS_THROTTLE_EXECUTED", {"space_id": space_id, "room": sp["code"], "relay": sp["bms_relay_id"]})
         return {
             "status": "THROTTLED",
             "room_code": sp["code"],
             "relay_id": sp["bms_relay_id"],
             "telemetry_freshness": freshness,
-            "message": f"Order given to the device of {sp['code']}: cooling back to 26 degrees and lights to 10 percent. The app cannot see whether the device did it.",
+            "message": f"Asked your control system to turn {sp['code']} down: cooling to 26 degrees and lights to 10 percent. OmniSpace cannot see whether it did.",
         }
 
 

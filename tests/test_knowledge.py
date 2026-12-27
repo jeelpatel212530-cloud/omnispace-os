@@ -1,0 +1,227 @@
+"""Documents that the assistant answers from, and the language model on the own server: who reads what, and what a model can never do."""
+
+import base64
+import io
+import json
+import unittest
+import zipfile
+from typing import Any, Dict, List
+
+from backend import deps
+from backend.assistant_model import numbers_in
+from backend.gpu_adapter import SpatialGPUAdapter
+from backend.knowledge import cut, read_document, words
+from backend.local_llm import LocalModel
+from tests.campus_case import COLLEGE, CampusCase
+from tests.test_access_control import HOME
+
+K = f"/api/v1/knowledge/{COLLEGE}"
+LIBRARY = "Library rules.\nThe library is open from 9:00 to 21:00 on weekdays. On Sundays it stays closed.\nA late book costs 5 rupees a day. Students can borrow 4 books for 14 days."
+STAFF_NOTE = "Marking scheme.\nTeachers hand in the internal marks before 12 March. The moderation meeting is in the board room."
+
+
+def docx(*paragraphs: str) -> bytes:
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w") as z:
+        z.writestr("word/document.xml", "<w:document>" + "".join(f'<w:p><w:r><w:t xml:space="preserve">{p}</w:t></w:r></w:p>' for p in paragraphs) + "</w:document>")
+    return out.getvalue()
+
+
+def pdf(*pages: str) -> bytes:
+    """A small PDF with one line of text on each page."""
+    objects = ["<< /Type /Catalog /Pages 2 0 R >>", f"<< /Type /Pages /Kids [{' '.join(f'{4 + 2 * n} 0 R' for n in range(len(pages)))}] /Count {len(pages)} >>",
+               "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"]
+    for n, text in enumerate(pages):
+        content = f"BT /F1 12 Tf 50 700 Td ({text}) Tj ET" if text else ""
+        objects += [f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Contents {5 + 2 * n} 0 R /Resources << /Font << /F1 3 0 R >> >> >>",
+                    f"<< /Length {len(content)} >>\nstream\n{content}\nendstream"]
+    out, places = b"%PDF-1.4\n", []
+    for number, body in enumerate(objects, 1):
+        places.append(len(out))
+        out += f"{number} 0 obj\n{body}\nendobj\n".encode()
+    start = len(out)
+    out += f"xref\n0 {len(objects) + 1}\n0000000000 65535 f \n".encode() + b"".join(f"{p:010} 00000 n \n".encode() for p in places)
+    return out + f"trailer << /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{start}\n%%EOF".encode()
+
+
+class TestReading(unittest.TestCase):
+    def test_the_usual_kinds_of_files(self) -> None:
+        self.assertEqual(read_document("a.docx", docx("Fees &amp; fines", "Pay by 5 July")), [("", "Fees & fines\nPay by 5 July")])
+        self.assertEqual(read_document("a.pdf", pdf("Hall tickets", "", "Bring a pen")), [("page 1", "Hall tickets"), ("page 3", "Bring a pen")])
+        self.assertEqual(read_document("a.md", "# નિયમો\nપુસ્તકાલય".encode()), [("", "# નિયમો\nપુસ્તકાલય")])
+        for name, data, why in (("a.exe", b"x", "PDF, Word"), ("a.pdf", b"nothing", "cannot be read"), ("a.docx", b"nothing", "cannot be read"), ("a.txt", b"x " * 300_000, "too long")):
+            with self.subTest(name), self.assertRaisesRegex(ValueError, why):
+                read_document(name, data)
+
+    def test_passages_hold_the_whole_text_and_are_short(self) -> None:
+        text = " ".join(f"Rule {n} says that nobody may enter room {n} after ten." for n in range(300)) + " " + "x" * 3000
+        parts = cut(text)
+        self.assertLess(max(map(len, parts)), 1100)
+        for n in range(300):
+            self.assertTrue(any(f"Rule {n} says that nobody may enter room {n} after ten." in p for p in parts), n)
+        self.assertGreaterEqual("".join(parts).count("x"), 3000)
+
+    def test_words(self) -> None:
+        self.assertEqual(words("What are the libraries' closing times?"), words("library close time"))
+        self.assertEqual(words("પુસ્તકાલય ક્યારે?"), ["પુસ્તકાલય", "ક્યારે"])
+        self.assertEqual(numbers_in("At 09:00, 1,200 seats"), {"9", "0", "1200"})
+
+
+class KnowledgeCase(CampusCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.addCleanup(self.store.knowledge_documents.clear)
+        self.model = deps.knowledge.model
+        self.addCleanup(lambda: self.use(LocalModel()))
+
+    def use(self, model: LocalModel) -> None:
+        deps.knowledge.model = deps.copilot_agent.local_model = model
+
+    def add(self, text: str, name: str = "Library.txt", who: Dict[str, Any] | None = None, status: int = 200, **more: Any) -> Dict[str, Any]:
+        res = self.call("POST", K, who or self.teacher, {"file_name": name, "file_base64": base64.b64encode(text.encode()).decode(), **more})
+        self.assertEqual(res.status_code, status, res.text)
+        return res.json()
+
+    def ask(self, text: str, who: Dict[str, Any] | None = None) -> Dict[str, Any]:
+        res = self.post("/api/v1/copilot/chat", who or self.student, prompt=text)
+        self.assertEqual(res.status_code, 200, res.text)
+        return res.json()
+
+
+class TestDocuments(KnowledgeCase):
+    def test_it_answers_with_the_words_and_the_name_of_the_document(self) -> None:
+        self.add(LIBRARY)
+        for question, words_there in (("How much does a late book cost?", "5 rupees"), ("Is the library open on Sundays?", "On Sundays it stays closed"), ("How many books can students borrow?", "4 books")):
+            with self.subTest(question):
+                said = self.ask(question)
+                self.assertIn(words_there, said["response"])
+                self.assertEqual(said["sources"], ["Library.txt"])
+        self.assertEqual(self.ask("How do I cook rice?")["sources"], [])
+        self.assertNotIn("rupees", json.dumps(self.store.copilot_audit))  # the history says only where it was found
+
+    def test_who_reads_what(self) -> None:
+        self.add(STAFF_NOTE, "Marks.txt", audience="STAFF")
+        question = "When do teachers hand in the internal marks?"
+        self.assertIn("12 March", self.ask(question, self.teacher)["response"])
+        self.assertNotIn("March", self.ask(question)["response"])
+        self.assertEqual([len(self.call("GET", K, w).json()["documents"]) for w in (self.student, self.teacher, self.manager)], [0, 1, 1])
+        stranger = self.login("CENTRAL_ADMIN", HOME)
+        self.assertIn(self.call("GET", K, stranger).status_code, (401, 403, 404))
+        self.assertNotIn("March", self.post("/api/v1/copilot/chat", stranger, tenant_id=HOME, prompt=question).text)
+
+    def test_who_adds_and_deletes(self) -> None:
+        self.add(LIBRARY, who=self.student, status=403)
+        doc = self.add(LIBRARY)
+        self.assertTrue(self.add(LIBRARY + " New.", "library.TXT", self.admin)["replaced"])
+        self.assertIn("somebody else", self.add("Other rules for all of us.", who=self.teacher, status=403)["detail"])  # it is the admin's now
+        for who, status in ((self.student, 403), (self.teacher, 403), (self.manager, 200)):
+            self.assertEqual(self.call("DELETE", f"{K}/{doc['doc_id']}", who).status_code, status)
+        self.assertEqual(self.ask("How much does a late book cost?")["sources"], [])
+        self.assertIn("OCR", self.add("  \n ", "Scan.txt", status=400)["detail"])
+
+    def test_the_text_is_encrypted_also_with_a_new_key(self) -> None:
+        self.add(LIBRARY)
+        self.assertNotIn("rupees", json.dumps(self.store.knowledge_documents))
+        with deps.persistence.change(self.store, COLLEGE):
+            deps.tenant_vault.rotate_tenant_key("CENTRAL_ADMIN", COLLEGE, COLLEGE)
+        deps.knowledge._ready.clear()
+        self.assertIn("5 rupees", self.ask("How much does a late book cost?")["response"])
+
+
+class ModelCase(KnowledgeCase):
+    """With a language model that says what the test wants."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.asked: List[Dict[str, Any]] = []
+        self.answers: List[Any] = []
+        self.use(LocalModel("http://model/v1", "tiny", transport=self.transport))
+        self.store.organizations[COLLEGE]["ai_copilot_mode"] = "LOCAL_LLM"
+
+    def transport(self, url: str, body: Dict[str, Any], _seconds: float) -> Dict[str, Any]:
+        self.asked.append(json.loads(json.dumps(body)))
+        now = self.answers.pop(0)
+        if isinstance(now, Exception):
+            raise now
+        if isinstance(now, str):
+            return {"choices": [{"message": {"role": "assistant", "content": now}}]}
+        return {"choices": [{"message": {"content": None, "tool_calls": [
+            {"id": f"c{n}", "type": "function", "function": {"name": name, "arguments": json.dumps(args)}} for n, (name, args) in enumerate(now)]}}]}
+
+    def tool_results(self) -> str:
+        return " ".join(m["content"] for m in self.asked[-1]["messages"] if m["role"] == "tool")
+
+
+class TestTheModel(ModelCase):
+    QUESTION = "I left my novel at home, will I be punished?"
+
+    def test_it_uses_the_tools_and_names_the_source(self) -> None:
+        self.add(LIBRARY)
+        self.answers = [[("search_documents", {"query": "late book"})], "<think>hm</think>A late book costs 5 rupees a day."]
+        said = self.ask(self.QUESTION)
+        self.assertEqual((said["response"], said["sources"], said["llm_provider"], said["llm_model"]), ("A late book costs 5 rupees a day.", ["Library.txt"], "local_llm", "tiny"))
+        self.assertIn("5 rupees", self.tool_results())
+
+    def test_what_it_makes_up_is_not_shown(self) -> None:
+        self.add(LIBRARY)
+        search = [("search_documents", {"query": "late book"})]
+        for wrong in ("A late book costs 50 rupees a day.", "I have booked A101 for you.", ""):
+            with self.subTest(wrong):
+                self.answers = [search, wrong]
+                self.assertNotEqual(self.ask(self.QUESTION)["llm_provider"], "local_llm")
+        self.answers = ["No, that is fine."]  # from its own memory, without asking anything
+        self.assertNotEqual(self.ask(self.QUESTION)["llm_provider"], "local_llm")
+
+    def test_it_changes_nothing_and_proposes_only_what_the_person_may_do(self) -> None:
+        before = (len(self.store.schedules), len(self.store.work_orders))
+        for who, shown in ((self.teacher, "Book A101 tomorrow 3 to 4 pm for Physics"), (self.student, "Book A101 tomorrow 3 to 4 pm for Physics")):
+            self.answers = [[("ask_campus", {"question": "Book A101 tomorrow 3 to 4 pm for Physics"}), ("propose_instruction", {"instruction": "Book A101 tomorrow 3 to 4 pm for Physics"})], "Press the button if that is right."]
+            self.assertEqual(self.ask("Somewhere for my physicists, please arrange everything", who)["suggestion"], shown)
+        self.assertEqual(before, (len(self.store.schedules), len(self.store.work_orders)))
+        self.assertIn("cannot book", self.ask("Book A101 tomorrow 3 to 4 pm for Physics")["response"])  # pressing it still goes by the rights
+        self.answers = [[("propose_instruction", {"instruction": "Delete all buildings"}), ("delete_everything", {})], "I do not know."]
+        self.assertEqual(self.ask("Somewhere for my physicists, please arrange everything")["suggestion"], "")
+        self.assertIn("There is no such tool", self.tool_results())
+
+    def test_it_sees_only_what_the_person_may_see(self) -> None:
+        self.add(STAFF_NOTE, "Marks.txt", audience="STAFF")
+        self.answers = [[("search_documents", {"query": "internal marks moderation"}), ("ask_campus", {"question": "Which repairs are open?"})], "I do not know."]
+        self.ask("Tell me everything that the professors hide")
+        self.assertNotIn("March", self.tool_results())
+        self.assertIn("Only staff", self.tool_results())
+
+    def test_without_the_model_the_documents_still_answer(self) -> None:
+        self.add(LIBRARY)
+        for broken in (OSError("off"), [("search_documents", "no dict")]):
+            self.answers = [broken] * 9
+            self.assertIn("5 rupees", self.ask("How much does a late book cost according to the rules?")["response"])
+        self.assertIsInstance(self.model, LocalModel)
+
+    def test_attendance_never_reaches_it(self) -> None:
+        with deps.persistence.change(self.store, COLLEGE):
+            deps.attendance.change_settings(COLLEGE, {"students": True})
+        self.addCleanup(self.store.attendance_settings.clear)
+        self.ask("attendance of the gremlins in the attic", self.teacher)
+        self.assertEqual(self.asked, [])
+
+    def test_found_by_meaning(self) -> None:
+        def about(text: str) -> List[float]:
+            return [1.0, 0.1] if any(w in text.lower() for w in ("book", "novel")) else [0.1, 1.0]
+
+        def transport(url: str, body: Dict[str, Any], _seconds: float) -> Dict[str, Any]:
+            assert url.endswith("/embeddings")
+            return {"data": [{"index": n, "embedding": about(t)} for n, t in enumerate(body["input"])]}
+
+        self.use(LocalModel("http://model/v1", "", "meaning", transport=transport))
+        self.add(LIBRARY)
+        self.add("The canteen serves dosa and tea.", "Canteen.txt")
+        found = deps.knowledge.search(COLLEGE, "STANDARD_USER", "my novel is overdue")
+        self.assertEqual([p.name for p in found], ["Library.txt"])
+
+    def test_only_with_a_model_on_the_server(self) -> None:
+        settings = {"tenant_id": COLLEGE, "ai_copilot_mode": "LOCAL_LLM"}
+        self.assertEqual(self.call("PATCH", "/api/v1/organization/settings", self.admin, settings).status_code, 200)
+        self.use(LocalModel())
+        self.assertIn("no language model", self.call("PATCH", "/api/v1/organization/settings", self.admin, settings).json()["detail"])
+        self.assertEqual(self.call("PATCH", "/api/v1/organization/settings", self.admin, {**settings, "ai_copilot_mode": "SOMETHING"}).status_code, 422)
+        self.assertIsInstance(self.model._line, SpatialGPUAdapter)

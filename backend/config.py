@@ -121,6 +121,11 @@ class OmniSpaceSettings(BaseModel):
     gpu_circuit_failure_threshold: int = Field(default=3, ge=1, le=20)
     gpu_circuit_recovery_seconds: float = Field(default=30.0, ge=1.0, le=600.0)
 
+    # The assistant's language model on this server (read from the environment by backend.local_llm), see docs/local_model.md
+    local_llm_url: str = ""  # with /v1 at the end, for example http://ollama:11434/v1
+    local_llm_model: str = ""
+    local_embed_model: str = ""  # finds documents by their meaning; without it they are found by their words
+
     # AI Co-Pilot & Voice
     gemini_api_key: str = ""
     gemini_model: str = "gemini-3.5-flash-lite"
@@ -179,6 +184,9 @@ class OmniSpaceSettings(BaseModel):
             gpu_max_concurrency=int(src.get("GPU_MAX_CONCURRENCY") or "4"),
             gpu_circuit_failure_threshold=int(src.get("GPU_CIRCUIT_FAILURE_THRESHOLD") or "3"),
             gpu_circuit_recovery_seconds=float(src.get("GPU_CIRCUIT_RECOVERY_SECONDS") or "30.0"),
+            local_llm_url=(src.get("LOCAL_LLM_URL") or "").strip(),
+            local_llm_model=(src.get("LOCAL_LLM_MODEL") or "").strip(),
+            local_embed_model=(src.get("LOCAL_EMBED_MODEL") or "").strip(),
             gemini_api_key=(src.get("GEMINI_API_KEY") or "").strip(),
             gemini_model=(src.get("GEMINI_MODEL") or "gemini-3.5-flash-lite").strip(),
         )
