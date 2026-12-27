@@ -57,7 +57,8 @@ numbers the mark counts: 1-11 is not 11-1.
 D-101) and the number on the door is kept (`number`). This happens by itself with a list of rooms and with a building plan; a room that is known
 as 101 gets its new code then, and everything about it stays. A timetable, a calendar, a machine at the door or the assistant can say C-101, "Block C
 101", "101 (Block C)", or 101 with the building in its own column. If nobody says the building, nothing is guessed: it is named, except that a class that
-already came from this source stays in its room. When a list has a known number in another building, it is another room, or the building was wrong
+already came from this source at this day and time stays in its room. Another meeting of the same course can be in another building, so it is named too.
+If a list has both 101 in Block C and a room that is really called C-101, the first one becomes BLOCK C-101. When a list has a known number in another building, it is another room, or the building was wrong
 before: the preview says which of the two it takes and lets the admin choose. A101 in Block A is no other 101: its letter is on the door. "C Block" and "C" are the building "Block C".
 
 **A list of rooms for each building.** If the list has no column for the building, the admin says it once for the whole list; a sheet or a file that
@@ -66,6 +67,7 @@ is called "Block C" is suggested. Several sheets of the same kind are read toget
 **Holidays.** The admin or the facility manager enters them under *Timetable > Days without classes* (`backend/days_off.py`). Weekly classes make
 a pause on them: rooms are free, attendance is not expected, a timetable that is read later knows the day, and everything comes back when the
 day is taken off the list. What was planned for that very day stays: a booking, an exam, a line with a date, a single event of a calendar.
+Whoever says last when a class takes place decides: a weekly timetable that replaces a list with dates makes the pause again.
 
 **Floors.** "Ground", "G", "GF" and 0 are the ground floor; "1", "1st", "First floor" and "I" are floor 1 above it. What is not clear
 (a basement, two floors at once) is named, and the room stays where it is or goes to floor 1.
