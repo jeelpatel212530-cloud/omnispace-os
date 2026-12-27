@@ -13,9 +13,9 @@ report, the user guide and the documents.
 - Section 5b: 8 of 8, with one real error found and fixed by Gemini (`e6106c6`, `3c54e46`): the list came back above the class while a teacher was taking
   attendance. Section 5c: 6 of 6.
 - Section 5d: 6 of 6. N-01 to N-03 failed on `0a2f0c4` (A101 in Academic Block A was taken for another 101), fixed in `b4fb9be`, passed on `1e51432`.
-- Section 5e: 5 of 5 on `48da38d`, and F-06 (a wet lab is never freed) on `19394d0`. Section 6: all six documents are written and corrected.
-- **Still to do, on the newest commit: section 5f (QR codes) and 5g (a break), and what they change in the documents.** First stop the test server and start it
-  again with `scripts/test_campus.py --fresh`, and load the page again. If anything asks for a password or a key, skip it, write NOT TESTED and why, and go on.
+- Section 5e: 6 of 6. Sections 5f and 5g: 12 of 13 on `7e9e45c` and later; F-09 takes an hour, the tests do it. Section 6: all six documents are written.
+- **Still to do, on the newest commit: section 5h, and what it changes in the documents.** First stop the test server and start it again with
+  `scripts/test_campus.py --fresh`, and load the page again. If anything asks for a password or a key, skip it, write NOT TESTED and why, and go on.
 
 ## Before you begin
 
@@ -236,6 +236,20 @@ It is only in the test program, never in the real one.
 | F-07 | Asha Rao: "free it automatically" in all buildings. Take a classroom whose class began more than 15 minutes ago and in which nobody is. Run the line above for it, then *Find unused bookings* | It stands under "Freed now" |
 | F-08 | The same with another classroom, but instead of the line: *Room sensors*, *Try it with one reading*, 20 people, then a second reading with 0. Then *Find unused bookings* | It is not freed and not in the list: the class was there, this is a break |
 | F-09 | Meera Iyer books a free classroom for the next hour, and the same room for the hour after it, both with the same title. She checks in once | Both hours belong to her now. In the second hour nobody asks her "Is your class in ...?" (if you cannot wait that long, write NOT TESTED; `tests/test_live_release.py` does it) |
+
+## 5h. After Codex's third round
+
+| No. | What to do | What must be seen |
+|---|---|---|
+| R-01 | Meera Iyer: *QR codes*, "Occupy the room" with the picture of a free classroom. Arjun Pillai (incognito window): the same picture, "Occupy the room" | Arjun reads "Somebody else is using ... now. If you are at its door and nobody is inside, free it first." |
+| R-02 | Arjun: "Free the room" with the picture, then "Occupy the room" | Both work |
+| R-03 | Vikram Shah (facility manager): *Repairs*, *Add equipment*, a projector in A102 with 1950 of 2000 hours. Then *Serviced*, then *Remove* | It is in the list with its hours; after *Serviced* it begins again at 0; after *Remove* it is gone. Each time a question first |
+| R-04 | Vikram: *Visitors and shifts*, add a shift of Ravi, then *Remove* | Gone after a question. Meera does not see the button |
+| R-05 | Vikram: *Find your way*, *Manage this building*, *Enter walking times to other buildings*, 7 minutes | "On foot from here" says about 7 minutes, also from the other building |
+| R-06 | Asha Rao: *Attendance*, take a class that is on. Then *Timetable*, cancel this class. Then *Attendance*, *Reports* | The class does not count in the percentages |
+
+In the documents: the user guide gets equipment, shifts and walking times (facility manager and admin), and one sentence in freeing empty rooms: nobody is thrown out of a
+room, also not at the door. The report gets round 3 of Codex: 18 findings, all fixed.
 
 ## 6. The documents
 
