@@ -173,11 +173,17 @@ class BuildingPlans:
 
     # ---- versions ----
     def _keep(self, plan: Dict[str, Any], layout: Layout, what: str, email: Optional[str]) -> None:
-        """A new version behind the one on the screen. What had been undone is gone then."""
-        for v in self._versions(plan):
-            if v["number"] > plan["version"] or v["number"] <= plan["version"] + 1 - MOST_VERSIONS:
+        """
+        A new version behind the one on the screen. What had been undone is gone then, but its number is never used again: it may be
+        the number that was published, or the one that somebody else still has on the screen.
+        """
+        there = self._versions(plan)
+        number = max([plan["version"], plan.get("last_number", 0), *(v["number"] for v in there)]) + 1
+        stay = [v["number"] for v in there if v["number"] <= plan["version"]][-(MOST_VERSIONS - 1):]
+        for v in there:
+            if v["number"] not in stay:
                 del self.store.building_plan_versions[f"{plan['plan_id']}:{v['number']}"]
-        number = plan["version"] + 1
+        plan["last_number"] = number
         self.store.building_plan_versions[f"{plan['plan_id']}:{number}"] = {
             "plan_id": plan["plan_id"], "tenant_id": plan["tenant_id"], "number": number, "what": what[:120], "at": iso_now(), "by": email, "layout": layout}
         self._show_version(plan, number)

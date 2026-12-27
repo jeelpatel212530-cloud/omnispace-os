@@ -87,6 +87,18 @@ class TestForecast(LookingAhead):
             self.assertEqual((word["checked"], word["held"], word["drifted"]), (8, 8 - wrong, drifted))
 
 
+    def test_what_is_written_down_is_what_the_page_shows(self) -> None:
+        numbers = random.Random(5)
+        for _ in range(12):
+            self.store.schedules.clear()
+            level = numbers.choice((0, 0.5))
+            self.weeks([max(1, round(3 + level * n + numbers.choice((-2, 0, 0, 2)))) for n in range(20)])
+            said = {s["measure"]: s for s in self.look.every_week(self.tenant)["said"]}
+            for measure in ("hours", "peak"):
+                page = self.look.ahead(self.tenant, measure)["forecast"]
+                self.assertEqual({k: said[measure][k] for k in ("low", "value", "high", "method", "off")}, {**{k: page["points"][0][k] for k in ("low", "value", "high")}, "method": page["method"], "off": page["off"]})
+
+
 class TestWhatIf(LookingAhead):
     def setUp(self) -> None:
         super().setUp()

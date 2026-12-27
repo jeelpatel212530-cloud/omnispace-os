@@ -166,8 +166,8 @@ class Foresight:
         self._check(tenant_id, measure, scope)
         weeks = self._weeks(tenant_id)
         row = self._row(tenant_id, measure, scope, weeks)
-        rooms = [s for s in self._rooms(tenant_id) if not scope or scope in (f"b:{s['building_id']}", f"t:{s['type']}")]
-        comes = forecast([value for _, value in row], WEEKS_AHEAD, 0, 0, 100 if measure == "empty" else len(rooms) if measure == "peak" else None)
+        rooms = self._rooms(tenant_id, scope)
+        comes = self._forecast(tenant_id, measure, scope, row)
         this = _monday(utc_now().astimezone(campus_timezone(self.store.organizations[tenant_id])).date())
         points = []
         for n, point in enumerate(comes.get("points", [])):
@@ -181,6 +181,10 @@ class Foresight:
             "scopes": self._scopes(tenant_id),
         }
 
+    def _forecast(self, tenant_id: str, measure: str, scope: str, row: List[Tuple[str, float]]) -> Dict[str, Any]:
+        """The one forecast there is, for the page and for what is written down. The method depends on how far it looks ahead, so both look equally far."""
+        return forecast([value for _, value in row], WEEKS_AHEAD, 0, 0, 100 if measure == "empty" else len(self._rooms(tenant_id, scope)) if measure == "peak" else None)
+
     def _check(self, tenant_id: str, measure: str, scope: str) -> None:
         if measure not in MEASURES:
             raise CannotLookAhead(f"Choose one of: {', '.join(MEASURES)}.")
@@ -189,8 +193,8 @@ class Foresight:
         if scope and measure == "empty":
             raise CannotLookAhead("What the sensors saw is only added up for the whole campus.")
 
-    def _rooms(self, tenant_id: str) -> List[Dict[str, Any]]:
-        return [s for s in self.store.spaces.values() if s["tenant_id"] == tenant_id]
+    def _rooms(self, tenant_id: str, scope: str = "") -> List[Dict[str, Any]]:
+        return [s for s in self.store.spaces.values() if s["tenant_id"] == tenant_id and (not scope or scope in (f"b:{s['building_id']}", f"t:{s['type']}"))]
 
     def _scopes(self, tenant_id: str) -> List[Dict[str, str]]:
         rooms = self._rooms(tenant_id)
@@ -205,7 +209,7 @@ class Foresight:
         said = list(known["said"])
         if weeks and not any(s["week"] == this for s in said):
             for measure in MEASURES:
-                comes = forecast([value for _, value in self._row(tenant_id, measure, "", weeks)], 1, 0, 0)
+                comes = self._forecast(tenant_id, measure, "", self._row(tenant_id, measure, "", weeks))
                 if comes.get("points"):
                     said.append({"week": this, "measure": measure, "made": iso_now(), "method": comes["method"], "version": VERSION, "off": comes["off"], **comes["points"][0]})
         if weeks.keys() == known["weeks"].keys() and len(said) == len(known["said"]):

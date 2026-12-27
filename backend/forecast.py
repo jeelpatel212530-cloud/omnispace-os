@@ -11,7 +11,7 @@ from __future__ import annotations
 from math import ceil
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
-VERSION = 1  # of the methods below. Goes with every forecast, so that an old one can be told from a new one
+VERSION = 2  # of the methods below, and of how they are used. Goes with every forecast, so that an old one can be told from a new one
 FEWEST = 8  # numbers
 TRIED = 16  # points in the past from which a forecast is tried
 BETTER = 0.95  # of the error of the simplest guess, or it stays

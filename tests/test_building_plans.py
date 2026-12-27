@@ -173,8 +173,30 @@ class TestPlans(PlanCase):
         self.assertEqual(self.ask("POST", f"/{plan['plan_id']}/go", {"version": 2, "to": 3})["layout"], three["layout"])
         self.ask("POST", f"/{plan['plan_id']}/go", {"version": 3, "to": 1})
         new = self.do({**plan, "version": 1}, {"do": "floors", "count": 2})
-        self.assertEqual([v["number"] for v in new["versions"]], [1, 2])
+        self.assertEqual([v["number"] for v in new["versions"]], [1, 4])  # 2 and 3 are never used again: a page that still shows them has to load the plan first
+        self.do({**plan, "version": 3}, {"do": "floors", "count": 3}, status=409)
         self.do({**plan, "version": 1}, {"do": "floors", "count": 2}, status=409)
+
+    def test_another_change_after_undo_is_not_the_published_version(self) -> None:
+        plan = self.ask("POST", body={"text": "one floor block called East Wing with 4 classrooms"})
+        rooms = of(plan["layout"], "classroom")
+        two = self.do(plan, {"do": "set", "id": rooms[0]["id"], "seats": 30})
+        self.ask("POST", f"/{plan['plan_id']}/publish", {"version": two["version"]})
+        back = self.ask("POST", f"/{plan['plan_id']}/go", {"version": two["version"], "to": plan["version"]})
+        self.assertEqual(back["status"], "DRAFT")
+        self.assertEqual(self.ask("POST", f"/{plan['plan_id']}/go", {"version": back["version"], "to": two["version"]})["status"], "PUBLISHED")
+        self.ask("POST", f"/{plan['plan_id']}/go", {"version": two["version"], "to": plan["version"]})
+        other = self.do(plan, {"do": "remove", "id": rooms[1]["id"]})
+        self.assertEqual((other["status"], other["rooms"]), ("DRAFT", 3))
+        self.assertEqual(self.ask("POST", f"/{plan['plan_id']}/publish", {"version": other["version"]})["building_id"], self.ask("GET", f"/{plan['plan_id']}")["building_id"])
+
+    def test_only_the_newest_versions_are_kept(self) -> None:
+        plan = self.ask("POST", body={"text": "one floor block called East Wing with 4 classrooms"})
+        room = of(plan["layout"], "classroom")[0]["id"]
+        with patch("backend.building_plans.MOST_VERSIONS", 3):
+            for seats in (21, 22, 23, 24):
+                plan = self.do(plan, {"do": "set", "id": room, "seats": seats})
+        self.assertEqual([v["number"] for v in plan["versions"]], [3, 4, 5])
 
     def test_into_the_campus_and_once_more(self) -> None:
         plan = self.ask("POST", body={"text": "two floor block called East Wing with 4 classrooms and one office on each floor, 1 lift"})
