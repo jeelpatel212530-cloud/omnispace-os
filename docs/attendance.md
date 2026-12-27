@@ -37,6 +37,7 @@ Never: fingerprints, faces, photos, phone numbers, addresses, reasons for being 
 | Student | only their own attendance |
 | Teacher | the classes they teach. A course without a named teacher can be taken by any teacher; who did it is always noted |
 | Facility manager | who of the staff is here today. No students |
+| Somebody whom the admin allows more | only what was allowed, see [extra roles](extra_roles.md). A class representative: the names of their own group, until the day after the class, and only until the teacher has taken it |
 | Admin | everything of the institution |
 | Platform owner and master admins | nothing, **also not when the institution has given them access** |
 

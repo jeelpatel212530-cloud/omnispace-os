@@ -7,7 +7,7 @@
   <link rel="manifest" href="/manifest.json" />
   <meta name="theme-color" content="#111a2e" />
   <link rel="icon" href="/static/badges/shadow-wolf.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="/static/styles.css?v=726a1f5e5946" />
+  <link rel="stylesheet" href="/static/styles.css?v=65bda6b8ddf1" />
 </head>
 <body class="signed-out">
   <a class="skip-link" href="#main">Go to the content</a>
@@ -19,7 +19,7 @@
     <span class="topbar-end">
       <button type="button" id="dbBadge" class="badge HEALTHY"></button>
       <span id="sseLiveBadge" class="badge hidden" role="status"></span>
-      <button type="button" id="voiceTopbarBtn" class="voice-topbar-btn voice-state-idle" title="Ask by voice (Alt+V)">
+      <button type="button" id="voiceTopbarBtn" class="voice-topbar-btn voice-state-idle" data-may="chat" title="Ask by voice (Alt+V)">
         <span class="voice-orb-dot" aria-hidden="true"></span><span id="voiceTopbarStatus">Voice</span>
       </button>
     </span>
@@ -59,7 +59,7 @@
     <div class="account">
       <label id="viewAs" class="hidden">See the app as <select id="roleSelect"></select></label>
       <p id="viewAsNote" class="muted small hidden">You are looking with another role. Your own rights have not changed.</p>
-      <button type="button" id="voiceWakeToggleBtn" class="btn small" title="Listen all the time for “Hey OmniSpace”">Listen for “Hey OmniSpace”</button>
+      <button type="button" id="voiceWakeToggleBtn" class="btn small" data-may="chat" title="Listen all the time for “Hey OmniSpace”">Listen for “Hey OmniSpace”</button>
       <div id="authControls"></div>
     </div>
   </nav>
@@ -496,7 +496,7 @@
           <section class="card" data-may="guestCode"><h3>Guest codes for rooms</h3><ul id="guestCodes" class="rows"></ul></section>
         </div>
       </div>
-      <section class="card" data-may="shifts"><div class="card-head"><h3>Who is on duty</h3><button type="button" class="btn small" data-act="checkLate" data-may="gate">Look for late repairs now</button></div>
+      <section class="card" data-may="shifts"><div class="card-head"><h3>Who is on duty</h3><button type="button" class="btn small" data-act="checkLate" data-may="acknowledge">Look for late repairs now</button></div>
         <div id="voRosterBox"></div>
         <details data-may="editShifts"><summary>Add a shift</summary>
           <form id="shiftForm" class="form-grid">
@@ -791,26 +791,26 @@
     </div>
   </div>
 
-  <script src="/static/roles.js?v=726a1f5e5946"></script>
-  <script src="/static/ui.js?v=726a1f5e5946"></script>
-  <script src="/static/app.js?v=726a1f5e5946"></script>
-  <script src="/static/rooms.js?v=726a1f5e5946"></script>
-  <script src="/static/qr.js?v=726a1f5e5946"></script>
-  <script src="/static/bookings.js?v=726a1f5e5946"></script>
-  <script src="/static/sources.js?v=726a1f5e5946"></script>
-  <script src="/static/buildings.js?v=726a1f5e5946"></script>
-  <script src="/static/attendance.js?v=726a1f5e5946"></script>
-  <script src="/static/repairs.js?v=726a1f5e5946"></script>
-  <script src="/static/visitors.js?v=726a1f5e5946"></script>
-  <script src="/static/assistant.js?v=726a1f5e5946"></script>
-  <script src="/static/institution.js?v=726a1f5e5946"></script>
-  <script src="/static/people.js?v=726a1f5e5946"></script>
-  <script src="/static/platform.js?v=726a1f5e5946"></script>
-  <script src="/static/platform_access.js?v=726a1f5e5946"></script>
-  <script src="/static/advanced.js?v=726a1f5e5946"></script>
-  <script src="/static/workspace_spatial.js?v=726a1f5e5946"></script>
-  <script src="/static/vertical_and_upgrades.js?v=726a1f5e5946"></script>
+  <script src="/static/roles.js?v=65bda6b8ddf1"></script>
+  <script src="/static/ui.js?v=65bda6b8ddf1"></script>
+  <script src="/static/app.js?v=65bda6b8ddf1"></script>
+  <script src="/static/rooms.js?v=65bda6b8ddf1"></script>
+  <script src="/static/qr.js?v=65bda6b8ddf1"></script>
+  <script src="/static/bookings.js?v=65bda6b8ddf1"></script>
+  <script src="/static/sources.js?v=65bda6b8ddf1"></script>
+  <script src="/static/buildings.js?v=65bda6b8ddf1"></script>
+  <script src="/static/attendance.js?v=65bda6b8ddf1"></script>
+  <script src="/static/repairs.js?v=65bda6b8ddf1"></script>
+  <script src="/static/visitors.js?v=65bda6b8ddf1"></script>
+  <script src="/static/assistant.js?v=65bda6b8ddf1"></script>
+  <script src="/static/institution.js?v=65bda6b8ddf1"></script>
+  <script src="/static/people.js?v=65bda6b8ddf1"></script>
+  <script src="/static/platform.js?v=65bda6b8ddf1"></script>
+  <script src="/static/platform_access.js?v=65bda6b8ddf1"></script>
+  <script src="/static/advanced.js?v=65bda6b8ddf1"></script>
+  <script src="/static/workspace_spatial.js?v=65bda6b8ddf1"></script>
+  <script src="/static/vertical_and_upgrades.js?v=65bda6b8ddf1"></script>
   <!-- Loaded by app.js the first time somebody uses the voice assistant. -->
-  <script type="text/plain" id="voiceScript" data-src="/static/voice_assistant.js?v=726a1f5e5946"></script>
+  <script type="text/plain" id="voiceScript" data-src="/static/voice_assistant.js?v=65bda6b8ddf1"></script>
 </body>
 </html>

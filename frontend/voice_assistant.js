@@ -2448,7 +2448,7 @@
 
     // Keyboard shortcut: Alt+V for Push-to-Talk
     document.addEventListener("keydown", (e) => {
-      if (e.altKey && (e.key === "v" || e.key === "V")) {
+      if (e.altKey && (e.key === "v" || e.key === "V") && may("chat")) {
         e.preventDefault();
         togglePushToTalk();
       }

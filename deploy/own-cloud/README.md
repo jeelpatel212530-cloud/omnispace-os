@@ -26,5 +26,5 @@ MOVE_KEY='the key' docker compose -f deploy/own-cloud/docker-compose.yml run --r
 
 A daily backup in your own cloud (*Records and settings > Connect your own storage*) is a file of the same kind and is put back the same way.
 
-**State:** the settings and the start-up checks are tested. The complete start on a real machine is not yet
-(26 December 2026).
+**State:** the complete start is tested in Docker on a Mac, with PostgreSQL, HTTPS, backup, restore and a restart
+(27 December 2026, `bash scripts/docker_check.sh`). Not yet on a rented machine with a real address.

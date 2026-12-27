@@ -110,6 +110,13 @@ Four AI testers used the test institution (owner, staff and students, an attacke
     Not proven with real sensors. How it works: [docs/freeing_rooms.md](docs/freeing_rooms.md). Code: `backend/live_release.py`. Tests: `test_live_release`,
     and `empty_rooms_are_freed_and_given_back` in the browser. Written by the other Claude session, checked and taken over here.
 
+30. **Extra roles count** (Jeel, 27 December: "fix it ASAP"). Before, an admin could allow and forbid things under *People and permissions*, and nothing asked them.
+    Now there are fifteen things, each with a sentence that says what it is and who can do it anyway. What is forbidden is refused by the server and gone from
+    the pages; what is allowed works, at once, also through the assistant and the QR codes. The admin can always do everything. Example: a class
+    representative is a student who books rooms and takes attendance for their own group. How it works: [docs/extra_roles.md](docs/extra_roles.md).
+    Code: `backend/extra_rights.py`. Tests: `test_extra_rights`, and in the browser `extra_rights_count_at_once` and
+    `no_right_opens_a_page_that_is_refused` (each right alone, every page). Not possible: an extra role for one building or one department alone.
+
 Gemini's fixes from live test part 1 (25 December, 51 of 64 checks passed, 13 had no screen yet) are merged. Its unfinished rooms draft is kept on the branch `gemini-rooms-draft`.
 
 Compared with `main`, no feature is lost. Two old addresses were replaced on purpose: emergency grants and "service provider" access are now ask, allow or refuse, take back.
@@ -124,7 +131,8 @@ The whole plan with the reasons is in [docs/plan_2026-12-26.md](docs/plan_2026-1
 | Fix what part 3 finds | Claude, directly in this folder | All fixed. Since 26 December, late: QR codes have their own section again (`7e9e45c`; Jeel missed them after the screens were rebuilt); a break does not cost a class its room (`2cd815e`); wet labs and server rooms are never freed (`19394d0`); typing a room number frees no colleague's room, and a closed room cannot be occupied (`d5ffb14`); the codes and the Wi-Fi program name the encrypted address behind Render or Caddy (`ba88f1b`) |
 | Correctness review, round 3 | Codex; Claude fixes | Codex found 18 things on 27 December, all real. Fixed, each with a test in `tests/test_findings_codex_round3.py` (`d6f035a`, `f4a1761`, `844e13a`, `594934f`). Codex's own 49 checks and the 16 of round 2 all pass on the fixed version, on SQLite and PostgreSQL. About saving Codex found nothing lost |
 | Made-up days | Claude | New on 27 December: `tests/test_random_days.py` plays days of a small college at random (bookings, exams, scans, tablets without a connection, sensors, repairs, holidays, attendance) and checks after every step that the rules hold. More than 500 days played, two errors found that no list of cases had: a class lost its room after a check-in in the last 15 minutes before the next class, and a late press on a tablet checked in a class that had not begun. Both fixed. `RANDOM_DAYS=200` plays more. `tests/test_random_timetables.py` does the same with timetables that are read one after the other, and works out a second time what must be in the calendar: more than 1,000 played, three small errors with two connected lists found and fixed, one of them only on PostgreSQL (the same list read again looked like corrections) |
-| First real Docker build, without a deploy | Claude | Waits for Jeel: Claude's workspace may not reach Docker Hub (decision 5 in the plan) |
+| First real Docker build, without a deploy | Jeel ran `scripts/docker_check.sh` in VS Code | Done on 27 December, `c7f2fc4`: everything good. The image (340 MB, also for Render's kind of processor), the shared service, the own server and the own cloud start with PostgreSQL and HTTPS; backup, restore and a restart work |
+| Extra roles count | Claude; Gemini tests them (section 5i of part 3) | Built on 27 December, item 30. Live test open |
 | First deploy with the site still closed | Claude, with Jeel's OK | Later |
 
 ## How to carry on in a new session

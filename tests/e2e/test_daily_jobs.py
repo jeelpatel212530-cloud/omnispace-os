@@ -1163,6 +1163,13 @@ def extra_rights_count_at_once(browser: Browser) -> None:
     assert refused == "The admin of your institution has switched this off for you: Book rooms.", refused
     assert [e for e in teacher.errors if not e.startswith("403 POST")] == [], teacher.errors
 
+    # Without the assistant there is no voice button either.
+    expect(theirs.locator("#voiceTopbarBtn")).to_be_visible()
+    set_alone(teacher, "Use the assistant", "Forbid")
+    expect(seen_by(teacher).locator("#voiceTopbarBtn")).to_be_hidden()
+    assert "tab-ai" not in teacher.sections()
+    set_alone(teacher, "Use the assistant", "Not set")
+
     # A helper for the people sees the list, but not the extra roles, and cannot make an admin.
     set_alone(teacher, "Invite and remove people", "Allow")
     seen_by(teacher)

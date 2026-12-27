@@ -58,6 +58,7 @@ Done once: the work on freeing empty rooms (`43f1cd8`) was taken over in `bd7379
 - The Claude Doc about the project (its status section is old).
 - `fix/voice-stale-interim-guard` is an old branch of another tool (23 December), its working copy in `/private/tmp` is gone. The same change is in `main` as `1510c8e`.
 - The last test with AI agents as owner, staff and students, on the finished build.
-- Unproven outside the workspace: a real SQL Server, a real attendance machine, the own-cloud start on a rented server, the Docker build.
-  What the Dockerfile does was done by hand on 26 December, without Docker: Python 3.12, only `requirements.lock`, only the files it copies, a user
-  without rights, production settings, PostgreSQL, two workers. It starts and `/health/ready` is good. Only the base image itself is unproven.
+- Unproven outside the workspace: a real SQL Server, a real attendance machine, the own-cloud start on a rented server.
+- The Docker build is proven: `scripts/docker_check.sh` builds the image (also for Render's kind of processor) and starts all three setups with PostgreSQL,
+  HTTPS, backup, restore and a restart. Claude's workspace cannot reach Docker Hub, and Gemini may not use Docker, so Jeel runs that one line himself in the
+  terminal of VS Code. 27 December, `c7f2fc4`: everything good. Run it again when `Dockerfile`, `requirements.lock` or `deploy/` change.

@@ -5,6 +5,8 @@ by the server and not only by the screens, and the assistant goes by the same ru
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from backend import deps, extra_rights
 from tests.campus_case import COLLEGE
 from tests.test_access_control import api_routes
@@ -56,6 +58,10 @@ class TestTheList(RightsCase):
             self.assertTrue(right.routes, right.key)
             for role in extra_rights.BASIC_ROLES:  # it can be allowed to everybody who has not got it
                 self.assertTrue(right.basic.get(role) == "YES" or role in right.acts_as, f"{right.key} for {role}")
+
+    def test_the_page_about_them_names_every_right(self) -> None:
+        page = (Path(__file__).parent.parent / "docs" / "extra_roles.md").read_text(encoding="utf-8")
+        self.assertEqual([r.label for r in extra_rights.RIGHTS if f"| {r.label} |" not in page], [])
 
     def test_without_extra_roles_nothing_changes(self) -> None:
         self.assertEqual([deps.governance_engine.rights_of(COLLEGE, e, r) for e, r in ((self.student_email, "STANDARD_USER"), (self.manager_email, "FACILITY_MANAGER"))], [{}, {}])

@@ -256,6 +256,34 @@ It is only in the test program, never in the real one.
 | User guide and pilot plan, freeing empty rooms | Say it like this: "a sensor that has already seen people **in this very room** saw nobody". If a sensor misses a class that was there, it does not count until it sees people again. A room with several Wi-Fi access points is only empty if all of them say so. "We are here" throws nobody out, also not at the door. A class that has to move for an exam gets its 15 minutes anew in the other room |
 | Report | Codex's third review: 49 checks, 18 findings, all fixed, each with an automatic test; now all 49, and the 16 of the second review, pass on SQLite and PostgreSQL. Your results of section 5h. The new numbers and the new commit on the first page |
 
+## 5i. Extra roles count now
+
+New on 27 December. Until then "Allow" and "Forbid" under *People and permissions*, *Extra roles* did nothing. How it is meant: `docs/extra_roles.md`.
+Asha Rao is the admin. After each change of hers, load the other person's page again. For E-05 switch attendance on first and give Kabir Das a place in a
+group (his email address in the list of students), with a course that has a class now.
+
+| No. | What to do | What must be seen |
+|---|---|---|
+| E-01 | Asha: *Extra roles*, *Example: class representative*, *Make the role*. Choose Kabir Das, tick it, *Save for this person* | The table shows "Yes" at "Book rooms", with the name of the role |
+| E-02 | Kabir: *Timetable and booking*, *Book a room*, a free room tomorrow | He can book it, and cancel it again. He could not before |
+| E-03 | Asha: Meera Iyer alone, "Book rooms", *Forbid*. Then Meera: *Timetable*, *Book a room*; then ask the assistant "Book A101 tomorrow 3 to 4 pm for Physics" | No button "Book the room". The assistant says that the admin has switched this off for her. *Show free rooms* still works |
+| E-04 | Asha: Meera alone, "Use the assistant", *Forbid* | Meera has no section *Assistant* and no button *Voice* |
+| E-05 | Kabir: *Attendance*, the class of his group, take it. Then Meera takes or corrects the same class. Then Kabir opens it again | He can take it for his group only. After Meera he reads "Your teacher has taken the attendance of this class." and sees no marks |
+| E-06 | Asha: Meera alone, "Invite and remove people", *Allow*. Then Meera: *People and permissions* | She sees the list and can invite a student or a teacher. No *Extra roles*, no access of the platform team. Facility managers and admins have no buttons |
+| E-07 | Asha: Kabir alone, "See reports and older records", *Allow*. Then Kabir | He has *Records and settings* with the older records and the report, and no settings or keys there |
+| E-08 | Asha: *Forbidden for the whole institution*, "Ask for visitor passes", *Save*. Then Vikram Shah and Asha: *Visitors and shifts* | Vikram has no form for a new pass, Asha still has it |
+| E-09 | Asha: take everything back: the tick at E-08, *Not set* for each thing, *Delete* the role | Everybody sees the same as before E-01, and the class representative is gone |
+| E-10 | The same page on a phone-sized window (390 wide) | Nothing is cut off, every button can be pressed |
+
+**What changes in the documents:**
+
+| Document | What changes |
+|---|---|
+| User guide, admin | New: *Extra roles*, in short words from `docs/extra_roles.md`: the two ways, the table of fifteen things, which rule is stronger, and the class representative as the example |
+| User guide, student | If the admin has made you class representative: booking a room, and taking attendance for your group until the teacher has |
+| 01 Who can see your data | The admin can allow somebody more or less than their basic role. A class representative sees the names and roll numbers of their own group. The institution decides that and tells its students. Nothing of this opens anything for the platform team |
+| Report | Your results of 5i. The first real Docker build passed on 27 December on Jeel's Mac (`docker_check.txt` in the report folder): take the Docker build out of "not proven" |
+
 ## 6. The documents
 
 1. **Report** `OmniSpace_Final_Test_Report_...pdf`: one more part for this test, with the numbers, the pictures and an honest list of what is not proven.

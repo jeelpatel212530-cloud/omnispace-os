@@ -71,10 +71,12 @@ Found by testing on 25 December 2026. Tick an item only when a test proves it.
 
 **Extra roles (Claude, 27 December)**
 - [x] The screen says that extra roles do not change yet what somebody can open or do (before, "Forbid" looked as if it worked)
-- [ ] Connect them, or take them out: Jeel decides. Until then the four basic roles are the only ones that count
+- [x] They count now (Jeel: "fix it ASAP"): fifteen things to allow or forbid, on the server, on every page and for the assistant ([docs/extra_roles.md](docs/extra_roles.md))
+- [ ] An extra role for one building or one department alone. Today it counts for the whole institution
 
 **Outside the code**
-- [ ] First real Docker build and deploy on Render, with the site still closed to the public
+- [x] First real Docker build, on Jeel's Mac (27 December): the shared service, the own server and the own cloud start, with backup, restore and a restart
+- [ ] First deploy on Render, with the site still closed to the public
 - [ ] Move the Google client secret and the GitHub recovery codes out of Downloads (Jeel)
 - [ ] Privacy statements in the proposal match what the app does
 
@@ -85,7 +87,7 @@ Found by testing on 25 December 2026. Tick an item only when a test proves it.
 - [ ] One booking at a time in the assistant; "every Monday" goes through the timetable import
 - [ ] Connect real key services (AWS, Azure, Google), or keep them hidden
 - [ ] Local AI model on a rented GPU, one day, before buying hardware
-- [ ] On-campus version tested on one ordinary computer (`deploy/own-cloud/README.md`)
+- [ ] On-campus version tested on one ordinary computer of a college. On Jeel's Mac it starts and works (`scripts/docker_check.sh`)
 - [ ] Attendance of staff on night shifts: today a day ends at midnight
 - [ ] Attendance: try it with a real machine (eSSL, ZKTeco); staff can say "I am here" from home, so allow it only from the campus network if an institution wants that; students marking themselves present with a code that the teacher shows; a message when somebody falls below the limit
 - [ ] A message on a closed phone when a colleague would like the room (today it is shown when OmniSpace is open)
