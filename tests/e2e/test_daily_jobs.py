@@ -1068,7 +1068,6 @@ def admin_runs_the_institution(browser: Browser) -> None:
     page.get_by_role("button", name="Change the role").click()
     expect(page.locator(".toast")).to_contain_text("Ravi Kumar is now teacher")
     page.locator("#extraRoles > summary").click()
-    expect(page.locator("#extraRoles .notice")).to_contain_text("they do not change yet what somebody can open or do")  # as long as nothing asks them
     page.get_by_role("button", name="Example: class representative").click()
     page.get_by_role("button", name="Make the role").click()
     expect(page.locator("#crRoleList")).to_contain_text("Class representative")
@@ -1104,6 +1103,118 @@ def admin_runs_the_institution(browser: Browser) -> None:
     page.get_by_role("button", name="I understand, show the rooms").click()
     expect(page.locator("#triageOutput tbody tr")).to_have_count(len(page.request.get(f"{base}/api/v1/state?tenant_id=test-campus-university").json()["spaces"]))
     assert not w.errors, w.errors
+
+
+def extra_rights_count_at_once(browser: Browser) -> None:
+    owner, student, teacher = Window(browser, "institution-owner"), Window(browser, "student"), Window(browser, "teacher")
+    names = {w: w.page.evaluate("() => state.authUser.name") for w in (student, teacher)}
+    page = owner.open("tab-governance")
+    page.locator("#extraRoles > summary").click()
+
+    def why(right: str):
+        return page.locator("#crEvalTableBody tr").filter(has=page.get_by_text(right, exact=True))
+
+    def set_alone(w: Window, right: str, effect: str) -> None:
+        page.select_option("#crAssignMemberSelect", label=names[w])
+        expect(page.locator("#crEvalTableBody tr")).to_have_count(15)
+        page.select_option("#crIndivPermKey", label=right)
+        page.select_option('#assignForm [name="own_effect"]', label=effect)
+        page.get_by_role("button", name="Save for this person").click()
+        expect(page.locator("#assignForm .form-msg")).to_contain_text(f"Saved for {names[w]}. It counts at once.")
+
+    def seen_by(w: Window) -> Page:
+        w.page.reload()  # opens the section that was open before
+        w.page.wait_for_function("() => state.data")
+        return w.page
+
+    # A student becomes class representative with the ready-made example, and books a room.
+    page.get_by_role("button", name="Example: class representative").click()
+    page.fill("#crRoleName", "Representative of CSE 4A")
+    page.get_by_role("button", name="Make the role").click()
+    page.select_option("#crAssignMemberSelect", label=names[student])
+    expect(why("Book rooms")).to_contain_text("No")
+    expect(why("Book rooms")).to_contain_text("Basic role")
+    page.locator("#crAssignRoleCheckboxes").get_by_label("Representative of CSE 4A").check()
+    page.get_by_role("button", name="Save for this person").click()
+    expect(why("Book rooms")).to_contain_text("Yes")
+    expect(why("Book rooms")).to_contain_text("Representative of CSE 4A")
+    page.get_by_role("button", name="From another role").click()  # this role builds on no other one
+    expect(page.locator("#crEvalTableBody")).to_have_text("None.")
+    page.locator('#crEvalFilterBar [data-filter="ALL"]').click()
+    seen_by(student)
+    mine = student.open("tab-scheduler")
+    mine.click('[data-view="book"]')
+    for name, value in (("date", mine.evaluate("() => addDays(campusParts().date, 4)")), ("start", "06:00"), ("end", "07:00"), ("people", "20"), ("title", "Group study")):
+        mine.locator(f'#bookingForm [name="{name}"]').fill(value)
+    mine.get_by_role("button", name="Show free rooms").click()
+    mine.locator('#bookingResult [data-act="bookThis"]').first.click()
+    expect(mine.locator("#bookingResult h3")).to_contain_text("Booked: Group study")
+
+    # Forbidden for one teacher alone: the button is gone, and the server refuses it too.
+    set_alone(teacher, "Book rooms", "Forbid")
+    expect(why("Book rooms")).to_contain_text("Forbidden for this person")
+    seen_by(teacher)
+    theirs = teacher.open("tab-scheduler")
+    theirs.click('[data-view="book"]')
+    expect(theirs.get_by_role("button", name="Show free rooms")).to_be_visible()
+    expect(theirs.get_by_role("button", name="Book the room")).to_be_hidden()
+    refused = theirs.evaluate("""() => send("POST", "/api/v1/scheduler/book", { space_id: state.data.spaces[0].space_id, course_code: "X", title: "X", min_capacity: 1, start_time: null, end_time: null, priority_weight: 50 })
+        .then(() => "booked", (e) => e.message)""")
+    assert refused == "The admin of your institution has switched this off for you: Book rooms.", refused
+    assert [e for e in teacher.errors if not e.startswith("403 POST")] == [], teacher.errors
+
+    # A helper for the people sees the list, but not the extra roles, and cannot make an admin.
+    set_alone(teacher, "Invite and remove people", "Allow")
+    seen_by(teacher)
+    theirs = teacher.open("tab-governance")
+    expect(theirs.locator("#govOrgMembersList > li", has_text=names[student])).to_be_visible()
+    expect(theirs.locator("#extraRoles")).to_be_hidden()
+    expect(theirs.locator("#platformAccessCard")).to_be_hidden()
+    assert theirs.locator("#inviteRole option").all_inner_texts() == ["Student or member", "Teacher"], theirs.locator("#inviteRole option").all_inner_texts()
+
+    # Everything back as it was: at once, also on a page that is still open.
+    set_alone(teacher, "Invite and remove people", "Not set")
+    set_alone(teacher, "Book rooms", "Not set")
+    page.locator("#crRoleList > li", has_text="Representative of CSE 4A").get_by_role("button", name="Delete").click()
+    page.get_by_role("button", name="Delete the role").click()
+    expect(page.locator("#crRoleList > li", has_text="Representative of CSE 4A")).to_have_count(0)
+    seen_by(teacher)
+    assert "tab-governance" not in teacher.sections()
+    seen_by(student)
+    mine = student.open("tab-scheduler")
+    mine.click('[data-view="book"]')
+    expect(mine.get_by_role("button", name="Book the room")).to_be_hidden()
+    assert not owner.errors and not student.errors, owner.errors + student.errors
+
+
+def no_right_opens_a_page_that_is_refused(browser: Browser) -> None:
+    """Each right alone on top for a student, and each one taken from a facility manager: the pages never ask for what the server refuses."""
+    owner, student, manager = (Window(browser, who) for who in ("institution-owner", "student", "manager"))
+    seen = owner.page.evaluate("""async () => { const path = `/api/v1/attendance/${here()}/settings`, before = await api(path);
+        await send("PUT", path, { ...before, students: true, staff: true });
+        const d = await api(`/api/v1/governance/org/${here()}/custom-roles?actor_role=CENTRAL_ADMIN`);
+        return { before, rights: d.permission_catalog.map((x) => x.key), members: Object.fromEntries(d.members.map((m) => [m.display_name, m.member_id])) }; }""")
+    refused = []
+    for w, effect in ((student, "ALLOW"), (manager, "DENY")):
+        member = seen["members"][w.page.evaluate("() => state.authUser.name")]
+        put = """([id, own]) => send("PUT", `/api/v1/governance/org/${here()}/members/${id}/custom-roles`, { custom_role_ids: [], individual_permissions: own })"""
+        for right in [*seen["rights"], "ask_visitors manage_visitors"]:
+            owner.page.evaluate(put, [member, dict.fromkeys(right.split(), effect)])
+            w.errors.clear()
+            w.page.reload()
+            w.page.wait_for_function("() => state.data")
+            for section in w.sections():
+                w.open(section)
+                w.page.wait_for_timeout(60)
+                for part in w.page.locator("#attendanceViews button:not(.hidden)").all() if section == "tab-attendance" else []:
+                    if part.is_visible():  # with one part alone there are no buttons
+                        part.click()
+                        w.page.wait_for_timeout(80)
+            w.page.wait_for_timeout(150)
+            refused += [f"{effect} {right}: {e}" for e in w.errors]
+        owner.page.evaluate(put, [member, {}])
+    owner.page.evaluate("(before) => send('PUT', `/api/v1/attendance/${here()}/settings`, before)", seen["before"])
+    assert not refused, refused
 
 
 def voice_is_loaded_when_it_is_used(browser: Browser) -> None:
@@ -1243,7 +1354,7 @@ CHECKS = [
     signing_out_leaves_nothing, nothing_is_too_wide_on_a_phone, first_room_is_on_the_first_phone_screen, the_counters_add_up, works_with_the_keyboard,
     teacher_uses_and_frees_a_room, a_room_in_use_is_asked_for, door_code_opens_the_room_on_a_phone, qr_codes_occupy_and_free_a_room, booking_clash_and_cancel, timetable_by_day_and_week, a_holiday_makes_a_pause, timetable_files_are_looked_at_first, own_data_is_found_and_brought_in, every_building_has_the_same_numbers,
     attendance_from_the_list_to_the_report, empty_rooms_are_freed_and_given_back, own_storage_with_a_key_that_does_not_work,
-    student_reports_a_fault_and_staff_repair_it, buildings_and_rooms_are_changed_and_deleted, shifts_equipment_and_walking_times, visitor_from_request_to_leaving, advanced_tools_answer_in_words, admin_runs_the_institution, voice_is_loaded_when_it_is_used,
+    student_reports_a_fault_and_staff_repair_it, buildings_and_rooms_are_changed_and_deleted, shifts_equipment_and_walking_times, visitor_from_request_to_leaving, advanced_tools_answer_in_words, admin_runs_the_institution, extra_rights_count_at_once, no_right_opens_a_page_that_is_refused, voice_is_loaded_when_it_is_used,
     everything_has_a_name_for_a_screen_reader, platform_asks_and_the_admin_sees_it_first, new_institution_gets_one_first_step, door_tablet, nothing_from_the_data_runs_as_a_script,
 ]
 

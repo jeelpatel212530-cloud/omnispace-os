@@ -6,6 +6,9 @@
  *   I platform or on-premise administrator of the institution
  *   P the platform's own team, while the institution allows them to look       C ... and to change things too
  *   O the platform's own team, always        W the platform owner alone
+ *
+ * The admin can add single rights to a basic role or take them away (People and permissions, Extra roles). RIGHT says which
+ * right a thing belongs to; the server sends what is different for this person in state.data.my_rights.
  */
 const MAY = {
   // sections
@@ -66,6 +69,8 @@ const MAY = {
   // attendance. The platform's own team is never in here, whatever an institution allows
   myAttendance: "S",
   takeAttendance: "TAI",
+  attendanceReports: "TAI",
+  studentLists: "AI",
   staffHere: "TMA",
   staffList: "MAI",
   manageAttendance: "AI",
@@ -85,7 +90,8 @@ const MAY = {
   removeMaterial: "A",
   editStages: "A",
   myFiles: "STMA",
-  people: "A",
+  people: "A", // everything about them, also extra roles and the access of the platform team
+  peopleList: "A", // who is there, inviting and removing
   adminPrivacy: "I",
 
   // records and settings
@@ -108,6 +114,22 @@ const MAY = {
   platformOwner: "W",
 };
 
+const RIGHT = {
+  book: "book_rooms", moveOthers: "move_classes", cancelAny: "manage_timetable", importCalendar: "manage_timetable", importCsv: "manage_timetable", daysOff: "manage_timetable",
+  reportFault: "report_faults", closeRoom: "manage_repairs", repairs: "manage_repairs", acknowledge: "manage_repairs", addUse: "manage_repairs", editEquipment: "manage_repairs",
+  shifts: "manage_repairs", editShifts: "manage_repairs", editCampus: "manage_rooms", addRoomOnly: "manage_rooms", buildingMode: "manage_rooms", closeWing: "manage_rooms",
+  walkingTimes: "manage_rooms", askPass: "ask_visitors", approvePass: "manage_visitors", revokePass: "manage_visitors", gate: "manage_visitors", takeAttendance: "take_attendance",
+  attendanceReports: "see_attendance", studentLists: "student_lists", peopleList: "manage_people", report: "see_reports", spotCheck: "see_reports", olderRecords: "see_reports",
+  findEmpty: "see_reports", advice: "see_reports", addMaterial: "add_material", chat: "use_assistant",
+};
+const OPENS = { // a section is there for whom it holds something
+  "tab-attendance": ["manageAttendance", "myAttendance", "takeAttendance", "attendanceReports", "studentLists", "staffHere", "staffList"],
+  "tab-ai": ["chat", "energy"],
+  "tab-vertical-ops": ["askPass", "approvePass", "shifts"],
+  "tab-governance": ["peopleList", "adminPrivacy", "platform"],
+  "tab-devops": ["olderRecords", "report", "settings", "messages", "vault", "platform"],
+};
+
 const ROLE_LETTER = {
   STANDARD_USER: "S", INSTRUCTOR: "T", FACILITY_MANAGER: "M", CENTRAL_ADMIN: "A", PLATFORM_ADMIN: "I", ON_PREM_ADMIN: "I",
 };
@@ -124,12 +146,15 @@ function myLetters() {
 }
 
 const NOT_IN_DEMO = ["editMessages"]; // the server keeps the platform team out of these everywhere
-const WHEN_SWITCHED_ON = { myAttendance: "students", takeAttendance: "students", staffHere: "staff", staffList: "staff" }; // attendance is off to begin with
+const WHEN_SWITCHED_ON = { myAttendance: "students", takeAttendance: "students", attendanceReports: "students", studentLists: "students", staffHere: "staff", staffList: "staff" }; // attendance is off to begin with
 
 function may(what) {
   if (isPlatformRole(state.role) && NOT_IN_DEMO.includes(what)) return false;
   if (WHEN_SWITCHED_ON[what] && !state.data?.attendance?.[WHEN_SWITCHED_ON[what]]) return false;
-  if (what === "tab-attendance") return may("manageAttendance") || Object.keys(WHEN_SWITCHED_ON).some(may);
+  if (OPENS[what]) return OPENS[what].some(may);
+  const mine = state.data?.my_rights?.[RIGHT[what]];
+  if (what === "book" && state.data?.my_rights?.move_classes) return true; // an exam is booked with the same form
+  if (mine !== undefined) return mine;
   return [...myLetters()].some((letter) => (MAY[what] || "").includes(letter));
 }
 

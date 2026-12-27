@@ -12,7 +12,7 @@
 
   async function draw() {
     const [list, roster, rules] = await Promise.all([
-      api(`/api/v1/gatepasses/${here()}`),
+      may("askPass") || may("approvePass") ? api(`/api/v1/gatepasses/${here()}`) : { gatepasses: [], telemetry: { gates: {}, parking_bays: {} } },
       may("shifts") ? api(`/api/v1/sla/${here()}/roster`) : null,
       api(`/api/v1/sla/${here()}/policy`),
     ]);

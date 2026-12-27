@@ -6,6 +6,7 @@ The assistant's part about attendance: "All present except 12, 15 and 31". It sa
 from __future__ import annotations
 
 import re
+from dataclasses import replace
 from datetime import timedelta
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
@@ -14,6 +15,7 @@ from backend.assistant import Answer, Asked, Rooms
 from backend.attendance import ADMINS, STAFF, Attendance, Option, _some, pack, percent, unpack
 from backend.attendance_reading import CLOCK, Heard, Pupils
 from backend.core import OmniSpaceStore, PermissionDeniedError, campus_timezone, parse_iso, utc_now
+from backend.extra_rights import CLASS_REPRESENTATIVE, current_rights, role_for
 
 SCREEN = "/api/v1/attendance/"  # the platform team has no access to this address, so none here either
 YES = re.compile(r"^(?:yes|yeah|yep|yup|ya|ok|okay|sure|correct|right|confirm(?:ed)?|save|do\s+it|go\s+ahead|please\s+do|that'?s\s+(?:right|correct)|haan?|ji|theek)\b(?!.*\b(?:but|except|not|no)\b)")
@@ -41,7 +43,7 @@ class AttendanceAssistant:
             return {}
 
     def names_a_student(self, a: Asked, text: str) -> bool:
-        return (a.role in ADMINS or a.role in STAFF) and self.attendance.knows_name_in(a.tenant_id, text)
+        return (a.role in ADMINS or a.role in STAFF or "take_attendance" in current_rights()) and self.attendance.knows_name_in(a.tenant_id, text)
 
     # ------------------------------------------------------------------
     def answer(self, a: Asked, text: str, draft: Optional[Dict[str, Any]], only_read: bool, on_screen: Callable[[str], bool]) -> Optional[Answer]:
@@ -59,7 +61,7 @@ class AttendanceAssistant:
     def _answer(self, a: Asked, text: str, draft: Dict[str, Any], only_read: bool, on_screen: Callable[[str], bool]) -> Optional[Answer]:
         said = hearing.plain(text)
         if draft and YES.match(said) and draft.get("marks"):
-            return Answer("Please finish your sentence. Nothing was saved.", "attendance") if only_read else self._save(a, draft)
+            return Answer("Please finish your sentence. Nothing was saved.", "attendance") if only_read else self._save(self._taking(a), draft)
         if draft and NO.match(said):
             return Answer("All right, nothing was saved.", "attendance", "CANCELLED_ACTION")
         names = self._names(a)
@@ -89,7 +91,8 @@ class AttendanceAssistant:
             return self._staff(a, heard, only_read)
         if heard.kind == "MINE":
             return self._mine(a)
-        if a.role not in ADMINS and a.role != "INSTRUCTOR":
+        a = self._taking(a)
+        if a.role not in ADMINS and a.role not in ("INSTRUCTOR", CLASS_REPRESENTATIVE):
             raise PermissionDeniedError(
                 "Your teacher takes the attendance. You can ask 'What is my attendance?'" if a.role == "STANDARD_USER" else "Only the teacher of a class and the admin can see its attendance.")
         chosen = self._class(a, said, rooms, draft, heard)
@@ -100,6 +103,11 @@ class AttendanceAssistant:
         if heard.kind == "TAKE":
             return self._propose(a, chosen, heard, draft)
         return self._who(a, chosen, heard, names, text)
+
+    @staticmethod
+    def _taking(a: Asked) -> Asked:
+        """With what the admin has allowed or forbidden this person on top of their basic role."""
+        return replace(a, role=role_for("take_attendance", a.role))
 
     # -- which class ------------------------------------------------------
     def _names(self, a: Asked) -> List[str]:

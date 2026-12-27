@@ -8,7 +8,7 @@ from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import PlainTextResponse, Response
 
-from backend import archive
+from backend import archive, extra_rights
 from backend.core import PermissionDeniedError, campus_timezone_name, class_title, parse_campus_time, utc_now
 from backend.deps import (
     OPS_ROLES,
@@ -296,13 +296,6 @@ class OrgSecurityRestrictionsReq(Body):
     restricted_permissions: List[str] = []
 
 
-class EnforcePermissionReq(Body):
-    tenant_id: str
-    role: str = "CENTRAL_ADMIN"
-    member_id: str
-    permission_key: str
-
-
 class OrgProvisionReq(Body):
     name: str
     deployment_tier: str = "BYOC"
@@ -542,12 +535,12 @@ class VerticalProfileUpdateReq(Body):
 # ------------------------------------------------------------------
 # Unified State Snapshot & Phase 1-6 Space / Ops Endpoints
 # ------------------------------------------------------------------
-def _classes_for(tenant_id: str, viewer_role: str, start: datetime, end: datetime) -> List[Dict[str, Any]]:
-    """Part of the timetable. Students do not see the email address of whoever made a booking."""
+def _classes_for(tenant_id: str, viewer_role: str, start: datetime, end: datetime, me: Optional[str] = None) -> List[Dict[str, Any]]:
+    """Part of the timetable. Students do not see the email address of whoever made a booking, except their own."""
     classes = store.classes_between(tenant_id, start, end)
     for ev in classes:
         ev["title"] = class_title(ev)
-        ev["created_by"] = ev.get("created_by") if viewer_role in STAFF_ROLES else None
+        ev["created_by"] = ev.get("created_by") if viewer_role in STAFF_ROLES or me and ev.get("created_by") == me else None
     return classes
 
 
@@ -574,7 +567,7 @@ def get_state(tenant_id: str = Query("horizon-univ"), request: Request = None) -
             "zones": store.list_by_tenant(store.zones, tenant_id),
             "spaces": store.get_enriched_spaces(tenant_id),
             # From yesterday to two weeks from now. Any other days: /api/v1/scheduler/classes
-            "schedules": _classes_for(tenant_id, viewer_role, utc_now() - timedelta(days=1), utc_now() + timedelta(days=14)),
+            "schedules": _classes_for(tenant_id, viewer_role, utc_now() - timedelta(days=1), utc_now() + timedelta(days=14), _session_email(request)),
             "assets": store.list_by_tenant(store.assets, tenant_id),
             "work_orders": store.list_by_tenant(store.work_orders, tenant_id),
             "predictive_alerts": asset_wo_engine.alerts(tenant_id),
@@ -584,6 +577,7 @@ def get_state(tenant_id: str = Query("horizon-univ"), request: Request = None) -
             "events": [e for e in store.event_feed if e["tenant_id"] == tenant_id and may_see_event(viewer_role, e["event_type"])][:20],
             "copilot_audit": [c for c in store.copilot_audit if c["tenant_id"] == tenant_id][:12] if sees_ops_data else [],
             "attendance": attendance.is_on(tenant_id),
+            "my_rights": extra_rights.current_rights(),  # what differs from the basic role, for the screens
             "room_wishes": store.wishes_for(tenant_id, _session_email(request)),
             "class_notices": store.class_notices(tenant_id, _session_email(request)),
             "voice_config": voice_engine.get_config(tenant_id, mask_secrets=True),
@@ -705,10 +699,9 @@ def get_classes(
         if not timedelta(0) < end - start <= timedelta(days=100):
             raise ValueError("Choose an end after the start, and at most 100 days.")
         me = _session_email(request)
-        booked_by_me = {ev["event_id"] for ev in store.classes_between(tenant_id, start, end) if ev.get("created_by") == me} if mine else set()
         return {"classes": [
-            ev for ev in _classes_for(tenant_id, role, start, end)
-            if space_id in (None, ev["space_id"]) and (not mine or ev["event_id"] in booked_by_me)
+            ev for ev in _classes_for(tenant_id, role, start, end, me)
+            if space_id in (None, ev["space_id"]) and (not mine or ev.get("created_by") == me)
         ]}
     except Exception as exc:
         _handle_err(exc)
@@ -1159,6 +1152,9 @@ def get_org_workspace(
     try:
         resolved_tenant, resolved_role = _resolve_actor(request, tenant_id, role)
         workspace = governance_engine.get_org_workspace(resolved_role, resolved_tenant, target_tenant_id)
+        if extra_rights.is_raised():  # only what is needed to invite and remove people
+            shown = ("member_id", "display_name", "email", "role", "department", "status")
+            workspace = {"tenant_id": target_tenant_id, "members": [{k: m.get(k) for k in shown} for m in workspace["members"]], "private_activity": []}
         workspace["members"] = people.with_joined(target_tenant_id, workspace["members"])
         return workspace
     except Exception as exc:
@@ -1176,10 +1172,20 @@ def update_org_workspace(target_tenant_id: str, req: OrgWorkspaceUpdateReq, requ
         _handle_err(exc)
 
 
+def _only_members_and_teachers(*roles: Optional[str], custom: Any = None, is_me: bool = False) -> None:
+    """Whoever helps the admin with the people of the institution cannot make anybody more than a teacher, nor change themselves."""
+    if is_me:
+        raise PermissionDeniedError("You cannot change or remove yourself. Ask the admin of your institution.")
+    if custom or any(role and role.strip().upper() not in ("STANDARD_USER", "INSTRUCTOR") for role in roles):
+        raise PermissionDeniedError("You can invite, change and remove students, members and teachers. Everybody else is for the admin of your institution.")
+
+
 @router.post("/api/v1/governance/org/{target_tenant_id}/members")
 def add_org_member(target_tenant_id: str, req: OrgMemberCreateReq, request: Request) -> Dict[str, Any]:
     try:
         resolved_tenant, resolved_role = _resolve_actor(request, req.tenant_id, req.role)
+        if extra_rights.is_raised():
+            _only_members_and_teachers(req.member_role, custom=req.custom_permissions)
         people.check_free(req.email, target_tenant_id)
         return governance_engine.add_org_member(
             resolved_role, resolved_tenant, target_tenant_id,
@@ -1194,6 +1200,8 @@ def update_org_member(target_tenant_id: str, member_id: str, req: OrgMemberUpdat
     try:
         resolved_tenant, resolved_role = _resolve_actor(request, req.tenant_id, req.role)
         before = dict(governance_engine.member_by_id(target_tenant_id, member_id)) if resolved_tenant == target_tenant_id else {}
+        if extra_rights.is_raised():
+            _only_members_and_teachers(before.get("role"), req.member_role, custom=req.permissions, is_me=before.get("email") == _session_email(request))
         if before.get("role") == "CENTRAL_ADMIN" and req.member_role not in (None, "CENTRAL_ADMIN"):
             people.check_an_admin_remains(target_tenant_id, before["email"])
         member = governance_engine.update_org_member(
@@ -1218,6 +1226,8 @@ def remove_org_member(
         resolved_tenant, resolved_role = _resolve_actor(request, tenant_id, role)
         if resolved_tenant == target_tenant_id:
             before = governance_engine.member_by_id(target_tenant_id, member_id)
+            if extra_rights.is_raised():
+                _only_members_and_teachers(before["role"], is_me=before["email"] == _session_email(request))
             if before["role"] == "CENTRAL_ADMIN":
                 people.check_an_admin_remains(target_tenant_id, before["email"])
         result = governance_engine.remove_org_member(resolved_role, resolved_tenant, target_tenant_id, member_id)
@@ -1400,19 +1410,6 @@ def get_member_permission_evaluation(
         resolved_tenant, resolved_role = _resolve_actor(request, tenant_id, role)
         return governance_engine.get_member_permission_evaluation(
             resolved_role, resolved_tenant, target_tenant_id, member_id
-        )
-    except Exception as exc:
-        _handle_err(exc)
-
-
-@router.post("/api/v1/governance/org/{target_tenant_id}/enforce-permission")
-def enforce_member_permission(
-    target_tenant_id: str, req: EnforcePermissionReq, request: Request
-) -> Dict[str, Any]:
-    try:
-        resolved_tenant, resolved_role = _resolve_actor(request, req.tenant_id, req.role)
-        return governance_engine.enforce_member_permission(
-            resolved_role, resolved_tenant, target_tenant_id, req.member_id, req.permission_key
         )
     except Exception as exc:
         _handle_err(exc)

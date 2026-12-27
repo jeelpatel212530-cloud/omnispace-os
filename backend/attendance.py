@@ -18,15 +18,17 @@ from typing import Any, Callable, Dict, Iterable, List, NamedTuple, Optional, Tu
 
 from backend import source_reader
 from backend.core import ConflictError, OmniSpaceStore, PermissionDeniedError, campus_timezone, class_title, iso_now, parse_iso, utc_now
+from backend.extra_rights import CLASS_REPRESENTATIVE
 from backend.platform_access import PLATFORM_ROLES
 from backend.room_names import RoomNames
 
 ADMINS = PLATFORM_ROLES | {"CENTRAL_ADMIN", "PLATFORM_ADMIN", "ON_PREM_ADMIN"}  # the platform's own only in a demo institution, see deps.platform_gate
 STAFF = ("CENTRAL_ADMIN", "FACILITY_MANAGER", "INSTRUCTOR")
+TAKERS = ADMINS | {"INSTRUCTOR", CLASS_REPRESENTATIVE}
 MARKS = ("P", "L", "E", "A")  # present, late, excused, absent
 DEFAULTS: Dict[str, Any] = {"students": False, "staff": False, "late_after": 10, "by_itself": False, "enough": 75, "keep_days": 1095}
 LIMITS = {"late_after": (0, 60), "enough": (0, 100), "keep_days": (90, 3650)}
-TEACHER_DAYS, ADMIN_DAYS = 7, 30  # how long after a class its attendance can be corrected
+TEACHER_DAYS, ADMIN_DAYS, STUDENT_DAYS = 7, 30, 1  # how long after a class its attendance can be corrected
 SAME_READING = 5  # minutes
 BEFORE_CLASS = timedelta(minutes=20)  # somebody who comes that early came for this class
 NOBODY_TOOK_IT = timedelta(minutes=10)  # after a class, until the machine's list counts by itself
@@ -370,9 +372,15 @@ class Attendance:
     # ------------------------------------------------------------------
     # Taking attendance
     # ------------------------------------------------------------------
+    def _roll_of(self, group: Dict[str, Any], email: str) -> Optional[str]:
+        """The roll number of the student who signs in with this address."""
+        return next((s["roll"] for s in self.students(group) if s["email"] == email or not s["email"] and s["roll"].lower() == email.partition("@")[0]), None)
+
     def may_take(self, role: str, email: Optional[str], ev: Dict[str, Any], option: Option) -> bool:
         if role in ADMINS:
             return True
+        if role == CLASS_REPRESENTATIVE:  # a student whom the admin allows it, and only for the group they sit in
+            return bool(email and self._roll_of(option.group, email.lower()))
         return role == "INSTRUCTOR" and bool(not option.teacher or email and email in (option.teacher, str(ev.get("created_by") or "").lower()))
 
     def is_theirs(self, email: Optional[str], ev: Dict[str, Any], options: List[Option]) -> bool:
@@ -381,12 +389,14 @@ class Attendance:
     def _choose(self, tenant_id: str, role: str, email: Optional[str], event_id: str, group_id: Optional[str]) -> Tuple[Dict[str, Any], List[Option], Optional[Option]]:
         """The class, the groups this person may take attendance for, and the one that is meant if that is clear."""
         self._need(tenant_id, "students")
-        self._need_role(role, ADMINS | {"INSTRUCTOR"}, "Only the teacher of a class and the admin can see its attendance.")
+        self._need_role(role, TAKERS, "Only the teacher of a class and the admin can see its attendance.")
         ev = self.store.get_by_tenant(self.store.schedules, tenant_id, event_id)
         options = _Groups(self.store, tenant_id).options(ev)
         if not options:
             raise ValueError(f"There is no group of students for {class_title(ev)} yet. The admin adds it under Attendance.")
         mine = [o for o in options if self.may_take(role, email, ev, o)]
+        if not mine and role == CLASS_REPRESENTATIVE:
+            raise PermissionDeniedError("This is not a class of your own group.")
         if not mine:
             raise PermissionDeniedError(f"{options[0].course} is taught by {options[0].teacher}. Only they and the admin can see this.")
         if group_id:
@@ -406,14 +416,20 @@ class Attendance:
 
     def why_not_now(self, role: str, ev: Dict[str, Any]) -> str:
         """Why this class cannot be taken or corrected now, or nothing."""
-        now, days = utc_now(), ADMIN_DAYS if role in ADMINS else TEACHER_DAYS
+        now, days = utc_now(), ADMIN_DAYS if role in ADMINS else STUDENT_DAYS if role == CLASS_REPRESENTATIVE else TEACHER_DAYS
         if ev["status"] == "CANCELLED":
             return "This class was cancelled."
         if now < parse_iso(ev["start_time"]) - BEFORE_CLASS:
             return "This class has not begun yet."
         if now > parse_iso(ev["end_time"]) + timedelta(days=days):
-            return f"This class was more than {days} days ago." + ("" if role in ADMINS else " The admin can correct it for 30 days.")
+            return f"This class was more than {days} day{'s' if days > 1 else ''} ago." + ("" if role in ADMINS else " The admin can correct it for 30 days.")
         return ""
+
+    def _taken_by_a_teacher(self, role: str, email: Optional[str], event_id: str, group_id: str) -> str:
+        """A student who takes attendance neither sees nor changes what the teacher has saved."""
+        record = self.store.attendance_records.get(f"{event_id}:{group_id}", {})
+        theirs = record.get("state") == "TAKEN" and {record.get("taken_by"), *(c["by"] for c in record.get("changes", []))} != {email}
+        return "Your teacher has taken the attendance of this class." if role == CLASS_REPRESENTATIVE and theirs else ""
 
     def _room(self, ev: Dict[str, Any]) -> str:
         return str(self.store.spaces.get(ev["space_id"], {}).get("code") or "")
@@ -428,8 +444,9 @@ class Attendance:
                 "taken": self.store.attendance_records.get(f"{event_id}:{o.group['group_id']}", {}).get("state") == "TAKEN"} for o in options],
             "group_id": None, "group": None, "course": options[0].course, "why_not": self.why_not_now(role, ev), "students": [], "state": "OPEN",
         }
-        if chosen is None:
-            return shown
+        done = self._taken_by_a_teacher(role, email, event_id, chosen.group["group_id"]) if chosen else ""
+        if chosen is None or done:
+            return {**shown, "why_not": done or shown["why_not"]}
         record = self.store.attendance_records.get(f"{event_id}:{chosen.group['group_id']}")
         marks, came = (unpack(record["marks"]), _unpack_numbers(record["came"])) if record else ({}, {})
         begins = parse_iso(ev["start_time"])
@@ -453,7 +470,7 @@ class Attendance:
         ev, options, chosen = self._choose(tenant_id, role, email, event_id, group_id)
         if chosen is None or not group_id and len(options) > 1:
             raise ValueError("Which group is this? Choose one.")
-        problem = self.why_not_now(role, ev)
+        problem = self.why_not_now(role, ev) or self._taken_by_a_teacher(role, email, event_id, chosen.group["group_id"])
         if problem:
             raise ValueError(problem)
         students = {s["roll"].lower(): s for s in self.students(chosen.group)}
@@ -578,7 +595,7 @@ class Attendance:
 
     def today(self, tenant_id: str, role: str, email: Optional[str], day: Optional[str] = None) -> Dict[str, Any]:
         self._need(tenant_id, "students")
-        self._need_role(role, ADMINS | {"INSTRUCTOR"}, "Only teachers and the admin can see this.")
+        self._need_role(role, TAKERS, "Only teachers and the admin can see this.")
         zone = campus_timezone(self.store.organizations.get(tenant_id))
         on = date.fromisoformat(day) if day else utc_now().astimezone(zone).date()
         classes = []
@@ -665,7 +682,7 @@ class Attendance:
         self._need(tenant_id, "students")
         courses, classes, email = [], [], (email or "").lower()
         for group in _Groups(self.store, tenant_id).all if email else []:
-            roll = next((s["roll"] for s in self.students(group) if s["email"] == email or not s["email"] and s["roll"].lower() == email.partition("@")[0]), None)
+            roll = self._roll_of(group, email)
             if not roll:
                 continue
             for total in self._totals(tenant_id, group["group_id"]):

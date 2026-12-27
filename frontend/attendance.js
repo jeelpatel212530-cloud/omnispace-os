@@ -26,10 +26,7 @@
     $("attendanceViews").classList.toggle("hidden", visible.length < 2);
     return PARTS[view.name]();
   }
-  const draw = () => {
-    document.querySelector('#attendanceViews [data-view="groups"]').classList.toggle("hidden", !may("manageAttendance") || !state.data.attendance.students);
-    return show(view.name);
-  };
+  const draw = () => show(view.name);
   actions.attendanceView = ({ view: name }) => show(name);
 
   // ---- today: I am here ------------------------------------------------------------
@@ -83,13 +80,14 @@
     $("hereCard").classList.toggle("hidden", !may("staffHere"));
     ({ classes } = await api(address(`/today?day=${view.day}`)));
     const isAdmin = may("manageAttendance");
+    const everyClass = state.data.my_rights.take_attendance; // allowed by the admin on top: all classes, for a student those of their group
     const theirs = classes.filter((c) => c.theirs);
     const rest = classes.filter((c) => !c.theirs);
     const list = (rows) => `<ul class="rows">${rows.map(classRow).join("")}</ul>`;
     const taken = classes.filter((c) => c.state === "TAKEN").length;
-    fill("attendanceClasses", !classes.length ? `<p class="muted">${isAdmin ? "No class on this day has a group of students. Add the groups and their courses first." : "None of your classes is on this day. Your admin says which courses you teach."}</p>`
+    fill("attendanceClasses", !classes.length ? `<p class="muted">${isAdmin ? "No class on this day has a group of students. Add the groups and their courses first." : everyClass ? "No class on this day." : "None of your classes is on this day. Your admin says which courses you teach."}</p>`
       : isAdmin ? `<p class="muted">Attendance was taken in ${taken} of ${plural(classes.length, "class", "classes")}.</p>${list(rest)}`
-        : theirs.length ? list(theirs) + (rest.length ? `<details><summary>Courses without a named teacher (${rest.length})</summary>${list(rest)}</details>` : "") : list(rest));
+        : theirs.length ? list(theirs) + (rest.length ? `<details><summary>${everyClass ? "Classes of others" : "Courses without a named teacher"} (${rest.length})</summary>${list(rest)}</details>` : "") : list(rest));
   }
   actions.attendanceDay = ({ by }) => { view.day = by === "0" ? today() : addDays(view.day, Number(by)); return drawClasses(); };
   $("attendanceDate").addEventListener("change", (e) => { if (e.target.value) { view.day = e.target.value; drawClasses().catch((err) => toast(err.message, true)); } });

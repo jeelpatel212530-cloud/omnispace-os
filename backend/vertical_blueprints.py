@@ -63,21 +63,21 @@ VERTICAL_BLUEPRINTS: Dict[str, Dict[str, Any]] = {
         "suggested_custom_roles": [
             {
                 "name": "Head of Department (HOD)",
-                "description": "Manages departmental timetables, faculty allocations, and lab approvals.",
-                "scope_label": "Assigned Department",
-                "permissions": {"view_specific_info": "ALLOW", "manage_assigned_classes_depts": "ALLOW", "approve_reject_requests": "ALLOW", "access_reports_analytics": "ALLOW"},
+                "description": "Changes the timetable, decides about visitors, and sees the attendance of all groups and the reports.",
+                "scope_label": "Whole institution",
+                "permissions": {"manage_timetable": "ALLOW", "manage_visitors": "ALLOW", "see_attendance": "ALLOW", "see_reports": "ALLOW"},
             },
             {
                 "name": "Lab Technician",
-                "description": "Monitors lab equipment runtime, reports faults, and handles safety checks.",
-                "scope_label": "Assigned Labs Only",
-                "permissions": {"view_specific_info": "ALLOW", "manage_assigned_tasks": "ALLOW"},
+                "description": "Looks after repairs and equipment.",
+                "scope_label": "Whole institution",
+                "permissions": {"manage_repairs": "ALLOW"},
             },
             {
                 "name": "Class Representative (CR)",
-                "description": "Coordinates class notices, reading materials, and room check-in updates.",
-                "scope_label": "Assigned Batch Only",
-                "permissions": {"view_specific_info": "ALLOW", "communicate_selected_members": "ALLOW"},
+                "description": "A student who books rooms and takes attendance for their own group.",
+                "scope_label": "Whole institution",
+                "permissions": {"book_rooms": "ALLOW", "take_attendance": "ALLOW", "add_material": "ALLOW"},
             },
         ],
         "space_types": [
@@ -139,21 +139,21 @@ VERTICAL_BLUEPRINTS: Dict[str, Dict[str, Any]] = {
         "suggested_custom_roles": [
             {
                 "name": "Workplace Operations Lead",
-                "description": "Manages hybrid desk neighborhoods, meeting no-show policies, and ESG reports.",
-                "scope_label": "Assigned Site / Campus",
-                "permissions": {"view_specific_info": "ALLOW", "manage_assigned_tasks": "ALLOW", "access_reports_analytics": "ALLOW"},
+                "description": "Changes the calendar of the rooms and sees the reports.",
+                "scope_label": "Whole institution",
+                "permissions": {"manage_timetable": "ALLOW", "see_reports": "ALLOW"},
             },
             {
                 "name": "IT / AV Support Admin",
-                "description": "Handles boardroom AV tickets, VC hardware runtime, and SLA resolution.",
-                "scope_label": "All Meeting Rooms",
-                "permissions": {"manage_assigned_tasks": "ALLOW", "view_specific_info": "ALLOW"},
+                "description": "Looks after repairs and equipment.",
+                "scope_label": "Whole institution",
+                "permissions": {"manage_repairs": "ALLOW"},
             },
             {
                 "name": "Executive Floor Coordinator",
-                "description": "Scoped access to executive boardrooms and VIP visitor passes.",
-                "scope_label": "Executive Floor Only",
-                "permissions": {"approve_reject_requests": "ALLOW", "communicate_selected_members": "ALLOW"},
+                "description": "Books rooms and decides about visitors.",
+                "scope_label": "Whole institution",
+                "permissions": {"book_rooms": "ALLOW", "manage_visitors": "ALLOW"},
             },
         ],
         "space_types": [
@@ -215,15 +215,15 @@ VERTICAL_BLUEPRINTS: Dict[str, Dict[str, Any]] = {
         "suggested_custom_roles": [
             {
                 "name": "ICU Shift Lead",
-                "description": "Oversees ICU bed turnover, shift handoffs, and urgent biomed escalations.",
-                "scope_label": "ICU Wing Only",
-                "permissions": {"view_specific_info": "ALLOW", "manage_assigned_tasks": "ALLOW", "access_reports_analytics": "ALLOW"},
+                "description": "Looks after repairs and sees the reports.",
+                "scope_label": "Whole institution",
+                "permissions": {"manage_repairs": "ALLOW", "see_reports": "ALLOW"},
             },
             {
                 "name": "OT Coordinator",
-                "description": "Coordinates Operating Theatre schedules, sterilization cycles, and equipment readiness.",
-                "scope_label": "Operating Theatres",
-                "permissions": {"view_specific_info": "ALLOW", "approve_reject_requests": "ALLOW", "manage_assigned_tasks": "ALLOW"},
+                "description": "Changes the schedule and gives an urgent case a room that is taken.",
+                "scope_label": "Whole institution",
+                "permissions": {"manage_timetable": "ALLOW", "move_classes": "ALLOW"},
             },
         ],
         "space_types": [
@@ -284,21 +284,21 @@ VERTICAL_BLUEPRINTS: Dict[str, Dict[str, Any]] = {
         "suggested_custom_roles": [
             {
                 "name": "RWA Treasurer",
-                "description": "Oversees amenity bookings, vendor maintenance tickets, and society notices.",
-                "scope_label": "Society Committee",
-                "permissions": {"access_reports_analytics": "ALLOW", "view_specific_info": "ALLOW"},
+                "description": "Sees the reports and older records.",
+                "scope_label": "Whole institution",
+                "permissions": {"see_reports": "ALLOW"},
             },
             {
                 "name": "Security Gate Supervisor",
-                "description": "Validates visitor & delivery QR gatepasses and monitors visitor parking capacity.",
-                "scope_label": "Gatehouse & Visitor Parking",
-                "permissions": {"view_specific_info": "ALLOW", "manage_assigned_tasks": "ALLOW"},
+                "description": "Decides about visitors and checks them in and out.",
+                "scope_label": "Whole institution",
+                "permissions": {"manage_visitors": "ALLOW"},
             },
             {
                 "name": "Domestic Staff (Scoped)",
-                "description": "Time-bound gate entry only; zero access to resident private records.",
-                "scope_label": "Gate Check-In Only",
-                "permissions": {},
+                "description": "Sees the rooms, and nothing more.",
+                "scope_label": "Whole institution",
+                "permissions": {"report_faults": "DENY", "use_assistant": "DENY"},
             },
         ],
         "space_types": [
@@ -359,21 +359,21 @@ VERTICAL_BLUEPRINTS: Dict[str, Dict[str, Any]] = {
         "suggested_custom_roles": [
             {
                 "name": "Chief Tower Engineer",
-                "description": "Manages vertical HVAC/chiller load, elevator SLAs, and mechanical floors.",
-                "scope_label": "Mechanical & Elevator Cores",
-                "permissions": {"access_reports_analytics": "ALLOW", "manage_assigned_tasks": "ALLOW", "view_specific_info": "ALLOW"},
+                "description": "Looks after repairs and sees the reports.",
+                "scope_label": "Whole institution",
+                "permissions": {"manage_repairs": "ALLOW", "see_reports": "ALLOW"},
             },
             {
                 "name": "Commercial Tenant Admin",
-                "description": "Strictly isolated to assigned commercial office floors inside the tower.",
-                "scope_label": "Assigned Commercial Floors Only",
-                "permissions": {"approve_reject_requests": "ALLOW", "view_specific_info": "ALLOW"},
+                "description": "Books rooms and decides about visitors.",
+                "scope_label": "Whole institution",
+                "permissions": {"book_rooms": "ALLOW", "manage_visitors": "ALLOW"},
             },
             {
                 "name": "Fire & Refuge Safety Marshal",
-                "description": "Monitors refuge-floor readiness, fire drills, and statutory emergency overlays.",
-                "scope_label": "Refuge Floors & Stair Cores",
-                "permissions": {"view_specific_info": "ALLOW", "manage_assigned_tasks": "ALLOW"},
+                "description": "Looks after repairs.",
+                "scope_label": "Whole institution",
+                "permissions": {"manage_repairs": "ALLOW"},
             },
         ],
         "space_types": [

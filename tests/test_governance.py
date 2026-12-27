@@ -297,22 +297,21 @@ class TestMasterOwnerAndOrgGovernance(unittest.TestCase):
             description="Assists CR for Section B only.",
             scope_label="CS-2026 Section B",
             permissions={
-                "view_specific_info": "ALLOW",
-                "manage_attendance": "ALLOW",
-                "communicate_selected_members": "ALLOW",
-                "delete_info": "DENY",
-                "invite_manage_members": "DENY",
+                "book_rooms": "ALLOW",
+                "take_attendance": "ALLOW",
+                "add_material": "ALLOW",
+                "report_faults": "DENY",
+                "manage_people": "DENY",
             },
         )
-        self.assertEqual(acr["permissions"]["view_specific_info"], "ALLOW")
-        self.assertEqual(acr["permissions"]["delete_info"], "DENY")
-        self.assertEqual(acr["permissions"]["invite_manage_members"], "DENY")
+        self.assertEqual(acr["permissions"]["book_rooms"], "ALLOW")
+        self.assertEqual(acr["permissions"]["report_faults"], "DENY")
+        self.assertEqual(acr["permissions"]["manage_people"], "DENY")
 
         # Preview role permissions before assigning
         preview = self.gov.preview_org_custom_role("CENTRAL_ADMIN", "horizon-univ", "horizon-univ", acr["role_id"])
         self.assertEqual(preview["allowed_count"], 3)
-        self.assertIn("Attendance Management", preview["visible_modules"])
-        self.assertNotIn("Member Management", preview["visible_modules"])
+        self.assertEqual([p["key"] for p in preview["explicit_deny_permissions"]], ["report_faults", "manage_people"])
 
         # Duplicate & Edit role
         dup = self.gov.duplicate_org_custom_role("CENTRAL_ADMIN", "horizon-univ", "horizon-univ", acr["role_id"])
@@ -320,7 +319,7 @@ class TestMasterOwnerAndOrgGovernance(unittest.TestCase):
         edited = self.gov.update_org_custom_role(
             "CENTRAL_ADMIN", "horizon-univ", "horizon-univ", dup["role_id"],
             name="Department Coordinator",
-            permissions={"view_specific_info": "ALLOW", "access_reports_analytics": "ALLOW"},
+            permissions={"book_rooms": "ALLOW", "see_reports": "ALLOW"},
         )
         self.assertEqual(edited["name"], "Department Coordinator")
 
@@ -331,19 +330,18 @@ class TestMasterOwnerAndOrgGovernance(unittest.TestCase):
             target_tenant_id="horizon-univ",
             member_id="mem-hz-02",
             custom_role_ids=[acr["role_id"], edited["role_id"]],
-            individual_permissions={"communicate_selected_members": "DENY"},
+            individual_permissions={"add_material": "DENY"},
         )
         eff = assigned["effective"]
-        self.assertIn("manage_attendance", eff["allowed_keys"])
-        self.assertIn("access_reports_analytics", eff["allowed_keys"])
+        self.assertIn("take_attendance", eff["allowed_keys"])
+        self.assertIn("see_reports", eff["allowed_keys"])
         # Individual DENY overrides role ALLOW immediately
-        self.assertNotIn("communicate_selected_members", eff["allowed_keys"])
+        self.assertNotIn("add_material", eff["allowed_keys"])
 
         # Deactivating a role immediately removes its permissions from effective access
         self.gov.set_org_custom_role_status("CENTRAL_ADMIN", "horizon-univ", "horizon-univ", edited["role_id"], "INACTIVE")
-        dash_after_deact = self.gov.get_org_custom_roles_dashboard("CENTRAL_ADMIN", "horizon-univ", "horizon-univ")
-        mem_after = next(m for m in dash_after_deact["members"] if m["member_id"] == "mem-hz-02")
-        self.assertNotIn("access_reports_analytics", mem_after["effective"]["allowed_keys"])
+        after = self.gov.get_member_permission_evaluation("CENTRAL_ADMIN", "horizon-univ", "horizon-univ", "mem-hz-02")
+        self.assertNotIn("see_reports", after["effective"]["allowed_keys"])
 
         # Disabling multi-role policy blocks assigning 2 roles to a member
         self.gov.update_org_multi_role_policy("CENTRAL_ADMIN", "horizon-univ", "horizon-univ", False)
@@ -395,12 +393,8 @@ class TestMasterOwnerAndOrgGovernance(unittest.TestCase):
         # 1. Seeded parent -> child inheritance (crole-cr -> crole-jcr)
         jcr_prev = self.gov.preview_org_custom_role("CENTRAL_ADMIN", "horizon-univ", "horizon-univ", "crole-jcr")
         self.assertEqual(jcr_prev["parent_role_name"], "Class Representative (CR)")
-        inherited_keys = {p["key"] for p in jcr_prev["inherited_permissions"]}
-        explicit_deny_keys = {p["key"] for p in jcr_prev["explicit_deny_permissions"]}
-        self.assertIn("view_specific_info", inherited_keys)
-        self.assertIn("manage_attendance", inherited_keys)
-        self.assertIn("delete_info", explicit_deny_keys)
-        self.assertIn("approve_reject_requests", explicit_deny_keys)
+        self.assertEqual({p["key"] for p in jcr_prev["inherited_permissions"]}, {"take_attendance", "add_material"})
+        self.assertEqual({p["key"] for p in jcr_prev["explicit_deny_permissions"]}, {"book_rooms", "manage_people"})
 
         # 2. Cycle detection & cross-org parent role rejection
         with self.assertRaises(ValueError):
@@ -416,105 +410,37 @@ class TestMasterOwnerAndOrgGovernance(unittest.TestCase):
                 "CENTRAL_ADMIN", "horizon-univ", "horizon-univ", "Cross Org Child", parent_role_id="crole-att"
             )
 
-        # 3. Create two roles to test all 8 conflict-resolution priority levels
+        # 3. Two roles that disagree, something forbidden for everybody, and something set for this person alone
         role_a = self.gov.create_org_custom_role(
-            "CENTRAL_ADMIN", "horizon-univ", "horizon-univ",
-            name="Exam Coordinator Plus",
-            permissions={
-                "manage_exam_activities": "ALLOW",
-                "view_attendance_records": "ALLOW",
-                "access_reports_analytics": "ALLOW",
-            },
+            "CENTRAL_ADMIN", "horizon-univ", "horizon-univ", name="Exam Coordinator Plus",
+            permissions={"move_classes": "ALLOW", "see_attendance": "ALLOW", "see_reports": "ALLOW"},
         )
         role_b = self.gov.create_org_custom_role(
-            "CENTRAL_ADMIN", "horizon-univ", "horizon-univ",
-            name="Restricted Class Helper",
-            parent_role_id="crole-cr",
-            permissions={
-                "view_attendance_records": "DENY",
-            },
+            "CENTRAL_ADMIN", "horizon-univ", "horizon-univ", name="Restricted Class Helper", parent_role_id="crole-cr", permissions={"see_attendance": "DENY"},
         )
-
-        # Priority 2: Org-level security restriction blocks access_reports_analytics org-wide
-        self.gov.update_org_security_restrictions(
-            "CENTRAL_ADMIN", "horizon-univ", "horizon-univ", ["access_reports_analytics"]
-        )
-
-        # Assign both Role A + Role B + individual overrides (Priority 3 DENY & Priority 5 ALLOW)
+        self.gov.update_org_security_restrictions("CENTRAL_ADMIN", "horizon-univ", "horizon-univ", ["see_reports"])
         self.gov.assign_member_custom_roles(
-            "CENTRAL_ADMIN", "horizon-univ", "horizon-univ",
-            member_id="mem-hz-02",
-            custom_role_ids=[role_a["role_id"], role_b["role_id"]],
-            individual_permissions={
-                "manage_exam_activities": "DENY",
-                "edit_existing_info": "ALLOW",
-                "access_reports_analytics": "ALLOW",
-            },
+            "CENTRAL_ADMIN", "horizon-univ", "horizon-univ", member_id="mem-hz-02", custom_role_ids=[role_a["role_id"], role_b["role_id"]],
+            individual_permissions={"move_classes": "DENY", "student_lists": "ALLOW", "see_reports": "ALLOW"},
         )
 
-        ev = self.gov.get_member_permission_evaluation("CENTRAL_ADMIN", "horizon-univ", "horizon-univ", "mem-hz-02")
-        by_key = {row["key"]: row for row in ev["effective"]["evaluation"]}
+        def rule(key: str) -> tuple:
+            seen = self.gov.get_member_permission_evaluation("CENTRAL_ADMIN", "horizon-univ", "horizon-univ", "mem-hz-02")
+            row = next(r for r in seen["effective"]["evaluation"] if r["key"] == key)
+            return row["decision"], row["priority_level"], row["winning_rule"], row["has_conflict"]
 
-        # Priority 2: Org-Level Security Restriction beats Individual ALLOW + Role ALLOW
-        self.assertEqual(by_key["access_reports_analytics"]["decision"], "DENY")
-        self.assertEqual(by_key["access_reports_analytics"]["priority_level"], 2)
-        self.assertTrue(by_key["access_reports_analytics"]["has_conflict"])
+        self.assertEqual(rule("see_reports"), ("DENY", 2, "ORG_SECURITY_RESTRICTION", True))
+        self.assertEqual(rule("move_classes"), ("DENY", 3, "EXPLICIT_INDIVIDUAL_DENY", True))
+        self.assertEqual(rule("see_attendance"), ("DENY", 4, "EXPLICIT_ROLE_DENY", True))
+        self.assertEqual(rule("student_lists"), ("ALLOW", 5, "EXPLICIT_INDIVIDUAL_ALLOW", False))
+        self.assertEqual(rule("take_attendance"), ("ALLOW", 7, "INHERITED_ALLOW", False))  # from the role above
+        self.assertEqual(rule("manage_people"), ("DENY", 7, "INHERITED_DENY", False))
+        self.assertEqual(rule("report_faults"), ("ALLOW", 8, "BASIC_ROLE", False))
+        self.assertEqual(rule("manage_repairs"), ("DENY", 8, "BASIC_ROLE", False))
 
-        # Priority 3: Explicit Individual DENY beats Explicit Role ALLOW
-        self.assertEqual(by_key["manage_exam_activities"]["decision"], "DENY")
-        self.assertEqual(by_key["manage_exam_activities"]["priority_level"], 3)
-        self.assertTrue(by_key["manage_exam_activities"]["has_conflict"])
-
-        # Priority 4: Explicit Role DENY (Role B) beats Explicit Role ALLOW (Role A)
-        self.assertEqual(by_key["view_attendance_records"]["decision"], "DENY")
-        self.assertEqual(by_key["view_attendance_records"]["priority_level"], 4)
-        self.assertTrue(by_key["view_attendance_records"]["has_conflict"])
-
-        # Priority 5: Explicit Individual ALLOW
-        self.assertEqual(by_key["edit_existing_info"]["decision"], "ALLOW")
-        self.assertEqual(by_key["edit_existing_info"]["priority_level"], 5)
-
-        # Priority 7: Inherited ALLOW from parent role (crole-cr -> Role B)
-        self.assertEqual(by_key["communicate_selected_members"]["decision"], "ALLOW")
-        self.assertEqual(by_key["communicate_selected_members"]["priority_level"], 7)
-        self.assertTrue(by_key["communicate_selected_members"]["is_inherited"])
-        self.assertIn("Class Representative (CR)", by_key["communicate_selected_members"]["source"])
-
-        # Priority 7 (Inherited DENY): crole-cr explicitly denies invite_manage_members -> inherited by Role B
-        self.assertEqual(by_key["invite_manage_members"]["decision"], "DENY")
-        self.assertEqual(by_key["invite_manage_members"]["priority_level"], 7)
-        self.assertEqual(by_key["invite_manage_members"]["winning_rule"], "INHERITED_DENY")
-
-        # Priority 8: Default DENY when no rule grants or denies permission
-        self.assertEqual(by_key["view_exam_records"]["decision"], "DENY")
-        self.assertEqual(by_key["view_exam_records"]["priority_level"], 8)
-        self.assertEqual(by_key["view_exam_records"]["winning_rule"], "DEFAULT_DENY")
-
-        # 4. Backend-level live enforcement (Section 7E)
-        ok = self.gov.enforce_member_permission(
-            "CENTRAL_ADMIN", "horizon-univ", "horizon-univ", "mem-hz-02", "communicate_selected_members"
-        )
-        self.assertTrue(ok["authorized"])
-        self.assertEqual(ok["priority_level"], 7)
-
-        for blocked_key in (
-            "modify_master_owner",
-            "access_reports_analytics",
-            "manage_exam_activities",
-            "view_attendance_records",
-            "invite_manage_members",
-        ):
-            with self.assertRaises(PermissionDeniedError):
-                self.gov.enforce_member_permission(
-                    "CENTRAL_ADMIN", "horizon-univ", "horizon-univ", "mem-hz-02", blocked_key
-                )
-
-        # Immediate revocation: deactivating parent role crole-cr immediately blocks inherited permission
+        # Switching off the role above ends at once what came from it.
         self.gov.set_org_custom_role_status("CENTRAL_ADMIN", "horizon-univ", "horizon-univ", "crole-cr", "INACTIVE")
-        with self.assertRaises(PermissionDeniedError):
-            self.gov.enforce_member_permission(
-                "CENTRAL_ADMIN", "horizon-univ", "horizon-univ", "mem-hz-02", "communicate_selected_members"
-            )
+        self.assertEqual(rule("take_attendance"), ("PART", 8, "BASIC_ROLE", False))
 
         # 5. Structured Permission Audit & History (Section 7F) — strictly org-private
         audit = self.gov.get_org_permission_audit("CENTRAL_ADMIN", "horizon-univ", "horizon-univ")

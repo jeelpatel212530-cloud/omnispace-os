@@ -18,7 +18,7 @@ import re
 import urllib.error
 import urllib.request
 from collections import Counter, defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 from time import monotonic
 from typing import Any, Callable, Dict, List, Optional, Tuple
@@ -26,6 +26,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 from backend import assistant_reading as reading
 from backend.assistant_reading import When
 from backend.days_off import names_on
+from backend.extra_rights import current_rights, role_at, role_for
 from backend.source_reader import floor_of
 from backend.core import (
     HARD_EXCLUDED_SPACE_TYPES,
@@ -549,6 +550,11 @@ class AICopilotAgent:
             r"\b(?:in|at|on|for|the|room|one|please|it|its|it's|is|use|take|and|then|to|from|i|mean|yes|ok|okay|booking)\b|[^a-z0-9]+", " ", rooms.without(rest))
         return bool(when or people or named or rooms.unknown(rest)) and not re.sub("|".join(c.lower() for c in rooms.unknown(rest)) or "$^", "", words).strip()
 
+    @staticmethod
+    def _as(a: Asked, right: str) -> Asked:
+        """The same question, asked with what the admin has allowed this person on top of their basic role. Refused if it is forbidden."""
+        return replace(a, role=role_for(right, a.role))
+
     def _need(self, a: Asked, permission: str, refusal: str) -> None:
         if not ROLE_PERMISSIONS.get(a.role, {}).get(permission):
             raise PermissionDeniedError(refusal)
@@ -636,6 +642,7 @@ class AICopilotAgent:
         return answer
 
     def _do_fault(self, a: Asked, rooms: Rooms) -> Answer:
+        a = self._as(a, "report_faults")
         room, ask = self._room(a, rooms, "Report a broken projector in {}")
         if ask or not room:
             return ask or Answer(NOTHING_CHANGED)
@@ -655,6 +662,7 @@ class AICopilotAgent:
         return Answer(text, "create_work_order", args={"room": room["code"], "ticket_id": ticket["ticket_id"]}, changed=True)
 
     def _do_ticket(self, a: Asked, rooms: Rooms) -> Answer:
+        a = self._as(a, "manage_repairs")
         self._need(a, "manage_work_orders", "Your account cannot give work to the facility team; you can report a fault instead.")
         room, ask = self._room(a, rooms, "Prepare {} for a seminar")
         if ask or not room:
@@ -673,6 +681,7 @@ class AICopilotAgent:
         """'Find a seminar hall for 80 people and assign A/V prep': look for rooms, then a ticket for the named one or the best one found."""
         found, best = self._search(a, rooms)
         try:
+            a = self._as(a, "manage_repairs")
             self._need(a, "manage_work_orders", "Your account cannot give work to the facility team, so no ticket was opened.")
             if rooms.named(a.text) or rooms.unknown(a.text) or rooms.other_place(rooms.destination(a.text)):
                 room, ask = self._room(a, rooms, "Prepare {} for a seminar")
@@ -709,6 +718,7 @@ class AICopilotAgent:
         return Answer(done["message"], "bms_throttle", args={"room": room["code"]}, changed=done["status"] == "THROTTLED")
 
     def _do_ghost_scan(self, a: Asked, rooms: Rooms) -> Answer:
+        a = self._as(a, "see_reports")
         if not ROLE_PERMISSIONS.get(a.role, {}).get("run_analytics"):
             return self._unattended(a)
         found = self.free_empty_rooms(a.tenant_id)
@@ -735,6 +745,7 @@ class AICopilotAgent:
 
     # ---- Bookings ----
     def _do_book(self, a: Asked, rooms: Rooms) -> Answer:
+        a = self._as(a, "book_rooms")
         self._need(a, "schedule_events", "Your account cannot book rooms; a teacher or an admin can do it for you.")
         if re.search(r"\b(?:every|each|weekly|daily)\b", a.text):
             return Answer("I can book one day at a time, so nothing was booked. Weekly classes come in with the timetable import.", "nothing_changed")
@@ -829,6 +840,8 @@ class AICopilotAgent:
                 return Answer(f"There is no room {rooms.unknown(rest)[0]} here. In which room is the booking?", "ask_which_booking", waiting=True)
         if room is None and a.here and reading.THIS_ROOM.search(a.text):
             room = a.here
+        role = role_at("DELETE /api/v1/scheduler/events/{event_id}", a.role, current_rights())  # their own they can always cancel
+        a = replace(a, role=role)
         now = utc_now()
         start, end = (when.start, when.end or when.start + timedelta(minutes=1)) if when else (now, now + timedelta(days=100))
         found = [
@@ -1245,6 +1258,7 @@ class AICopilotAgent:
         return Answer(f"{_count(len(tickets), 'repair is', 'repairs are')} {'late' if only_late else 'open'}: {'; '.join(lines)}{more}.", "open_repairs", args={"count": len(tickets)})
 
     def _right_sizing(self, a: Asked) -> Answer:
+        a = self._as(a, "see_reports")
         self._need(a, "run_analytics", "Your account cannot run this analysis; ask the facility team or an admin.")
         found = self.right_sizing.generate_recommendations(a.tenant_id)["recommendations"]
         text = " ".join(r["suggested_action"] for r in found[:SHOWN]) if found else "Nothing to suggest: there are not enough readings yet that show a room is too large or a class ends early."
@@ -1260,7 +1274,7 @@ class AICopilotAgent:
         if not code:
             return Answer("No rooms have been added yet, so there is nothing I can look up.", "help")
         can = ["'Which rooms are free tomorrow at 3 pm for 40 people?'", f"'What is on in {code} today?'", f"'When is {code} free?'", f"'Where is {code}?'"]
-        if ROLE_PERMISSIONS.get(a.role, {}).get("schedule_events"):
+        if current_rights().get("book_rooms", ROLE_PERMISSIONS.get(a.role, {}).get("schedule_events")):
             can.append(f"'Book {code} tomorrow 3 to 4 pm for Physics'")
         can.append(f"'Report a broken projector in {code}'")
         start = "" if _GREETING.match(a.text) else "I did not understand that. "

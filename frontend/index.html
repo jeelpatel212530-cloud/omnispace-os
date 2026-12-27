@@ -7,7 +7,7 @@
   <link rel="manifest" href="/manifest.json" />
   <meta name="theme-color" content="#111a2e" />
   <link rel="icon" href="/static/badges/shadow-wolf.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="/static/styles.css?v=e4b75f8ad09d" />
+  <link rel="stylesheet" href="/static/styles.css?v=726a1f5e5946" />
 </head>
 <body class="signed-out">
   <a class="skip-link" href="#main">Go to the content</a>
@@ -301,8 +301,8 @@
       <div id="attendanceViews" class="pills big" role="group" aria-label="What do you want to do">
         <button type="button" class="pill" data-act="attendanceView" data-view="today" data-may="takeAttendance staffHere myAttendance" aria-pressed="true">Today</button>
         <button type="button" class="pill" data-act="attendanceView" data-view="staff" data-may="staffList" aria-pressed="false">Staff</button>
-        <button type="button" class="pill" data-act="attendanceView" data-view="reports" data-may="takeAttendance" aria-pressed="false">Reports</button>
-        <button type="button" class="pill" data-act="attendanceView" data-view="groups" data-may="manageAttendance" aria-pressed="false">Groups of students</button>
+        <button type="button" class="pill" data-act="attendanceView" data-view="reports" data-may="attendanceReports" aria-pressed="false">Reports</button>
+        <button type="button" class="pill" data-act="attendanceView" data-view="groups" data-may="studentLists" aria-pressed="false">Groups of students</button>
         <button type="button" class="pill" data-act="attendanceView" data-view="settings" data-may="manageAttendance" aria-pressed="false">Settings</button>
       </div>
 
@@ -473,7 +473,7 @@
     <section id="tab-vertical-ops" class="panel" aria-labelledby="h-visitors">
       <div class="section-head"><h2 id="h-visitors" tabindex="-1">Visitors and shifts</h2></div>
       <div class="grid-2">
-        <section class="card"><div class="card-head"><h3>Visitors</h3><button type="button" class="btn small" data-act="editGates" data-may="gate">Gates and parking</button></div>
+        <section class="card" data-may="askPass approvePass"><div class="card-head"><h3>Visitors</h3><button type="button" class="btn small" data-act="editGates" data-may="gate">Gates and parking</button></div>
           <div id="voGateTelemetry" class="tiles"></div>
           <form id="passCodeForm" class="chat-input-row" data-may="gate"><label class="sr-only" for="passCode">Code of a pass</label>
             <input id="passCode" name="code" required autocomplete="off" placeholder="Scan or type the code of a pass" /><button type="submit" class="btn">Check in or out</button></form>
@@ -619,7 +619,7 @@
     <section id="tab-governance" class="panel" aria-labelledby="h-people">
       <div class="section-head"><h2 id="h-people" tabindex="-1">People and permissions</h2></div>
 
-      <div data-may="people">
+      <div data-may="peopleList">
         <div class="grid-2">
           <section class="card"><h3>People</h3><ul id="govOrgMembersList" class="rows"></ul></section>
           <div>
@@ -627,7 +627,7 @@
               <form id="govAddOrgMemberForm" class="form-grid"><label>Name <input name="display_name" required maxlength="80" /></label><label>Their Google email <input name="email" type="email" required /></label>
                 <label>Role <select name="member_role" id="inviteRole"></select></label><label>Department <input name="department" maxlength="80" /></label>
                 <div class="full"><button type="submit" class="btn primary">Invite</button></div></form></section>
-            <section class="card" id="platformAccessCard"><div class="card-head"><h3>Access for the platform team</h3><span id="platformAccessBadge" class="badge AVAILABLE">Closed</span></div>
+            <section class="card" id="platformAccessCard" data-may="people"><div class="card-head"><h3>Access for the platform team</h3><span id="platformAccessBadge" class="badge AVAILABLE">Closed</span></div>
               <p class="muted">You decide whether the people who run OmniSpace can open your data.</p>
               <ul id="platformAccessWaiting" class="rows"></ul><div id="platformAccessNow"></div>
               <details><summary>Allow access</summary><form id="allowAccessForm" class="form-grid">
@@ -637,11 +637,11 @@
                 <div class="full"><button type="submit" class="btn">Allow access</button></div></form>
                 <p class="muted">People, roles, keys, door tablets, messages and private notes stay yours alone.</p></details>
               <details><summary>Every use of this access</summary><ul id="platformAccessLog" class="rows plain"></ul></details></section>
-            <section class="card"><h3>What was changed</h3><ul id="govOrgActivityList" class="rows plain scroll"></ul></section>
+            <section class="card" data-may="people"><h3>What was changed</h3><ul id="govOrgActivityList" class="rows plain scroll"></ul></section>
           </div>
         </div>
-        <details class="card" id="extraRoles"><summary><strong>Extra roles</strong> <span class="muted">for example a class representative or an exam coordinator</span></summary>
-          <p class="notice"><strong>Not connected yet.</strong> Extra roles are kept, but they do not change yet what somebody can open or do. What counts is the role under <em>People</em>: student or member, teacher, facility manager, admin.</p>
+        <details class="card" id="extraRoles" data-may="people"><summary><strong>Extra roles</strong> <span class="muted">for example a class representative or an exam coordinator</span></summary>
+          <p class="muted">An extra role adds single rights to somebody's basic role, or takes some away. It counts at once and for the whole institution. An admin may always do everything.</p>
           <div class="grid-2">
             <div>
               <h3>Your extra roles</h3><ul id="crRoleList" class="rows"></ul>
@@ -649,14 +649,14 @@
               <div id="crPreviewBox"></div>
               <form id="crRoleForm" class="form-grid mt"><h3 id="crEditorHeading" class="full">Make a new role</h3>
                 <label>Name <input id="crRoleName" required maxlength="80" /></label><label>Builds on <select id="crParentRoleSelect"></select></label>
-                <label>For which part <input id="crRoleScope" placeholder="Whole institution" /></label><label>What it is for <input id="crRoleDesc" /></label>
+                <label class="full">What it is for <input id="crRoleDesc" /></label>
                 <div class="inline-actions full"><button type="button" class="btn small" data-act="permissionAll" data-effect="INHERIT">Clear all</button><button type="button" class="btn small" data-act="permissionAll" data-effect="DENY">Forbid all</button>
                   <button type="button" class="btn small" data-act="roleExample">Example: class representative</button><button type="button" class="btn small" data-act="roleNew">Start again</button></div>
                 <div id="crPermissionCategories" class="full scroll tall"></div>
                 <div class="full"><button type="submit" id="btnCrSaveRole" class="btn primary">Make the role</button></div></form>
             </div>
             <div>
-              <h3>What one person would be allowed</h3>
+              <h3>What one person may do</h3>
               <form id="assignForm" class="form-grid"><label class="full">Person <select id="crAssignMemberSelect"></select></label>
                 <fieldset class="full"><legend>Extra roles</legend><div id="crAssignRoleCheckboxes" class="checks"></div></fieldset>
                 <label>Set for this person alone <select id="crIndivPermKey" name="own_key"></select></label>
@@ -666,7 +666,7 @@
               <div id="crEvalFilterBar" class="pills" role="group" aria-label="Show"><button type="button" class="pill" data-act="evalFilter" data-filter="ALL">All</button><button type="button" class="pill" data-act="evalFilter" data-filter="ALLOW">Allowed</button>
                 <button type="button" class="pill" data-act="evalFilter" data-filter="INHERITED">From another role</button><button type="button" class="pill" data-act="evalFilter" data-filter="DENY">Not allowed</button><button type="button" class="pill" data-act="evalFilter" data-filter="CONFLICT">Rules that disagree</button></div>
               <div class="table-wrap scroll"><table class="table"><thead><tr><th>Permission</th><th>May</th><th>Why</th></tr></thead><tbody id="crEvalTableBody"></tbody></table></div>
-              <details><summary>Forbidden for the whole institution</summary><form id="restrictionForm"><p class="muted">Stronger than every extra role, once they are connected.</p><div id="crOrgRestrictionsGrid" class="checks scroll"></div><button type="submit" class="btn danger">Save</button></form></details>
+              <details><summary>Forbidden for the whole institution</summary><form id="restrictionForm"><p class="muted">Stronger than every extra role. Only admins may still do it.</p><div id="crOrgRestrictionsGrid" class="checks scroll"></div><button type="submit" class="btn danger">Save</button></form></details>
               <details><summary>Changes to roles</summary><ul id="crHistoryList" class="rows plain scroll"></ul></details>
             </div>
           </div>
@@ -791,26 +791,26 @@
     </div>
   </div>
 
-  <script src="/static/roles.js?v=e4b75f8ad09d"></script>
-  <script src="/static/ui.js?v=e4b75f8ad09d"></script>
-  <script src="/static/app.js?v=e4b75f8ad09d"></script>
-  <script src="/static/rooms.js?v=e4b75f8ad09d"></script>
-  <script src="/static/qr.js?v=e4b75f8ad09d"></script>
-  <script src="/static/bookings.js?v=e4b75f8ad09d"></script>
-  <script src="/static/sources.js?v=e4b75f8ad09d"></script>
-  <script src="/static/buildings.js?v=e4b75f8ad09d"></script>
-  <script src="/static/attendance.js?v=e4b75f8ad09d"></script>
-  <script src="/static/repairs.js?v=e4b75f8ad09d"></script>
-  <script src="/static/visitors.js?v=e4b75f8ad09d"></script>
-  <script src="/static/assistant.js?v=e4b75f8ad09d"></script>
-  <script src="/static/institution.js?v=e4b75f8ad09d"></script>
-  <script src="/static/people.js?v=e4b75f8ad09d"></script>
-  <script src="/static/platform.js?v=e4b75f8ad09d"></script>
-  <script src="/static/platform_access.js?v=e4b75f8ad09d"></script>
-  <script src="/static/advanced.js?v=e4b75f8ad09d"></script>
-  <script src="/static/workspace_spatial.js?v=e4b75f8ad09d"></script>
-  <script src="/static/vertical_and_upgrades.js?v=e4b75f8ad09d"></script>
+  <script src="/static/roles.js?v=726a1f5e5946"></script>
+  <script src="/static/ui.js?v=726a1f5e5946"></script>
+  <script src="/static/app.js?v=726a1f5e5946"></script>
+  <script src="/static/rooms.js?v=726a1f5e5946"></script>
+  <script src="/static/qr.js?v=726a1f5e5946"></script>
+  <script src="/static/bookings.js?v=726a1f5e5946"></script>
+  <script src="/static/sources.js?v=726a1f5e5946"></script>
+  <script src="/static/buildings.js?v=726a1f5e5946"></script>
+  <script src="/static/attendance.js?v=726a1f5e5946"></script>
+  <script src="/static/repairs.js?v=726a1f5e5946"></script>
+  <script src="/static/visitors.js?v=726a1f5e5946"></script>
+  <script src="/static/assistant.js?v=726a1f5e5946"></script>
+  <script src="/static/institution.js?v=726a1f5e5946"></script>
+  <script src="/static/people.js?v=726a1f5e5946"></script>
+  <script src="/static/platform.js?v=726a1f5e5946"></script>
+  <script src="/static/platform_access.js?v=726a1f5e5946"></script>
+  <script src="/static/advanced.js?v=726a1f5e5946"></script>
+  <script src="/static/workspace_spatial.js?v=726a1f5e5946"></script>
+  <script src="/static/vertical_and_upgrades.js?v=726a1f5e5946"></script>
   <!-- Loaded by app.js the first time somebody uses the voice assistant. -->
-  <script type="text/plain" id="voiceScript" data-src="/static/voice_assistant.js?v=e4b75f8ad09d"></script>
+  <script type="text/plain" id="voiceScript" data-src="/static/voice_assistant.js?v=726a1f5e5946"></script>
 </body>
 </html>

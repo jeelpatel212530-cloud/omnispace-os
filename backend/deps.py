@@ -19,7 +19,7 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
 from fastapi import HTTPException, Request
 
-from backend import archive, backup
+from backend import archive, backup, extra_rights
 from backend.attendance import Attendance
 from backend.attendance_assistant import AttendanceAssistant
 from backend.assistant import AICopilotAgent
@@ -384,7 +384,17 @@ def _resolve_actor(request: Request, tenant_id: str, role: str) -> Tuple[str, st
         tenant_id = scope.get("path_params", {}).get("target_tenant_id", tenant_id)  # named in the address, so not the default
     session = _current_session(request)
     actor_tenant, actor_role = auth_manager.resolve_actor(session, tenant_id, role)
-    return actor_tenant, platform_gate(request, session, actor_tenant, actor_role)
+    return actor_tenant, _with_extra_rights(request, session, actor_tenant, platform_gate(request, session, actor_tenant, actor_role))
+
+
+def _with_extra_rights(request: Optional[Request], session: Optional[Dict[str, Any]], tenant_id: str, role: str) -> str:
+    """The role for this one request, with what the institution's admin has allowed or forbidden this person on top (backend/extra_rights.py)."""
+    if session is None or role not in extra_rights.BASIC_ROLES:
+        return extra_rights.role_at("", role, {})
+    scope = getattr(request, "scope", None) or {}
+    route = f"{scope.get('method')} {getattr(scope.get('route'), 'path', '')}"
+    rights = governance_engine.rights_of(tenant_id, str(session.get("email") or ""), role) if route in extra_rights.AT_ROUTE or route in extra_rights.ASKS_ITSELF else {}
+    return extra_rights.role_at(route, role, rights)
 
 
 # ------------------------------------------------------------------
@@ -557,7 +567,7 @@ def _authorize(
     actor_tenant, role = auth_manager.resolve_actor(session, tenant_id, "")
     if actor_tenant != tenant_id:
         raise PermissionDeniedError("You do not have access to this organisation.")
-    role = platform_gate(request, session, tenant_id, role)
+    role = _with_extra_rights(request, session, tenant_id, platform_gate(request, session, tenant_id, role))
     if allowed_roles is not None:
         _require_role(role, allowed_roles)
     return actor_tenant, role

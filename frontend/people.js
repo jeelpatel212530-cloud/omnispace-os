@@ -1,11 +1,11 @@
 /*
  * People and permissions, for the institution's admin: members and their roles, the institution's own extra roles,
- * and what somebody may do in the end.
+ * and what somebody may do in the end. Whoever only helps with the people sees the list and can invite and remove.
  */
 (() => {
   const TAB = "tab-governance";
   const org = () => `/api/v1/governance/org/${here()}`;
-  const memberRoles = ["CENTRAL_ADMIN", "FACILITY_MANAGER", "INSTRUCTOR", "STANDARD_USER"];
+  const memberRoles = () => (may("people") ? ["CENTRAL_ADMIN", "FACILITY_MANAGER", "INSTRUCTOR", "STANDARD_USER"] : ["INSTRUCTOR", "STANDARD_USER"]);
   let members = [];
   const permissionNames = (keys) => keys.map((key) => roles.data.permission_catalog.find((p) => p.key === key)?.label || words(key)).join(", ");
   const ROLE_CHANGES = { // what is in the history of the extra roles, see "Changes to roles"
@@ -15,25 +15,26 @@
     CUSTOM_ROLE_DELETED: (h) => `${h.target_name} was deleted`,
     MULTI_ROLE_POLICY_UPDATED: () => "Whether one person can have several extra roles was changed",
     ORG_SECURITY_RESTRICTIONS_UPDATED: (h) => (h.permissions_denied.length ? `Forbidden for the whole institution: ${permissionNames(h.permissions_denied)}` : "Nothing is forbidden for the whole institution any more"),
-    MEMBER_CUSTOM_ROLES_ASSIGNED: (h) => `The extra roles of ${h.target_name} were set${h.permissions_granted.length ? `. In them: ${permissionNames(h.permissions_granted)}` : ""}`,
+    MEMBER_CUSTOM_ROLES_ASSIGNED: (h) => `The extra roles of ${h.target_name} were set${h.permissions_granted.length ? `. Allowed now: ${permissionNames(h.permissions_granted)}` : ""}`,
     CUSTOM_ROLES_INITIALIZED: () => "Extra roles can be used",
   };
 
   async function draw() {
     if (may("platform")) return window.platformPage.draw();
     if (may("adminPrivacy")) return window.platformPage.drawOwnPrivacy();
-    if (!may("people")) return undefined;
+    if (!may("peopleList")) return undefined;
     const ws = await api(withRole(`${org()}/workspace`));
     members = ws.members;
     fill("govOrgMembersList", members.map((m) => {
       const self = m.email === state.authUser?.email;
       return `<li><div><strong>${esc(m.display_name)}</strong>${self ? " (you)" : ""}
         <div class="muted">${esc([m.email, m.department, !m.joined && "invited, has not signed in yet"].filter(Boolean).join(" · "))}</div></div>
-        <div class="inline-actions"><label class="sr-only" for="role-${esc(m.member_id)}">Role of ${esc(m.display_name)}</label>
-        <select id="role-${esc(m.member_id)}" data-member="${esc(m.member_id)}">${memberRoles.map((r) => `<option value="${r}" ${r === m.role ? "selected" : ""}>${esc(roleName(r))}</option>`).join("")}</select>
-        <button type="button" class="btn danger" data-act="removeMember" data-id="${esc(m.member_id)}" aria-label="Remove ${esc(m.display_name)}">Remove</button></div></li>`;
+        ${!may("people") && (self || !memberRoles().includes(m.role)) ? `<span class="muted">${esc(roleName(m.role))}</span>` : `<div class="inline-actions"><label class="sr-only" for="role-${esc(m.member_id)}">Role of ${esc(m.display_name)}</label>
+        <select id="role-${esc(m.member_id)}" data-member="${esc(m.member_id)}">${memberRoles().map((r) => `<option value="${r}" ${r === m.role ? "selected" : ""}>${esc(roleName(r))}</option>`).join("")}</select>
+        <button type="button" class="btn danger" data-act="removeMember" data-id="${esc(m.member_id)}" aria-label="Remove ${esc(m.display_name)}">Remove</button></div>`}</li>`;
     }).join("") || '<li class="muted">Nobody yet.</li>');
-    fillSelect("inviteRole", ["STANDARD_USER", "INSTRUCTOR", "FACILITY_MANAGER", "CENTRAL_ADMIN"].map((r) => [r, roleName(r)]));
+    fillSelect("inviteRole", memberRoles().reverse().map((r) => [r, roleName(r)]));
+    if (!may("people")) return undefined;
     fill("govOrgActivityList", ws.private_activity.filter((a) => !ROLE_CHANGES[a.action]).slice(0, 30).map((a) => `<li><span>${esc(inPlainWords(a.summary))}</span>${a.timestamp ? ` <span class="muted">${esc(when(a.timestamp))}</span>` : ""}</li>`).join("") || '<li class="muted">Nothing yet.</li>');
     if (window.platformAccess) await window.platformAccess.renderCard();
     return drawRoles();
@@ -74,8 +75,8 @@
   const roles = { data: null, draft: {}, editing: "", preview: "", filter: "ALL" };
   const EFFECT = { ALLOW: "Allow", DENY: "Forbid", INHERIT: "Not set" };
   const RULE = { // why the answer is what it is, strongest first
-    1: "Never possible", 2: "Forbidden for everyone in the institution", 3: "Forbidden for this person", 4: "Forbidden by their role",
-    5: "Allowed for this person", 6: "Allowed by their role", 7: "From the role above", 8: "Nobody allowed it",
+    0: "An admin may do everything", 1: "Not active", 2: "Forbidden for everybody but the admins", 3: "Forbidden for this person", 4: "Forbidden by an extra role",
+    5: "Allowed for this person", 6: "Allowed by an extra role", 7: "From the role above", 8: "Basic role",
   };
   const emptyDraft = (value = "INHERIT") => Object.fromEntries(roles.data.permission_catalog.map((p) => [p.key, value]));
 
@@ -114,13 +115,19 @@
     return "";
   }
 
+  /** Which basic roles have a right without any extra role. A part of it is in its description. */
+  function anyway(p) {
+    const who = Object.keys(p.basic).filter((role) => p.basic[role] === "YES").map((role) => ({ STANDARD_USER: "students and members", INSTRUCTOR: "teachers", FACILITY_MANAGER: "facility managers" }[role]));
+    return !who.length ? "" : who.length === 3 ? "Everybody can do this anyway." : `${who.join(" and ").replace(/^./, (c) => c.toUpperCase())} can do this anyway.`;
+  }
+
   function drawPermissions() {
     const blocked = new Set(roles.data.org_security_restrictions);
     fill("crPermissionCategories", [...groupBy(roles.data.permission_catalog, (p) => p.category)].map(([category, items]) => `
       <h4>${esc(category)}</h4>${items.map((p) => {
         const value = roles.draft[p.key] || "INHERIT";
         const above = value === "INHERIT" ? fromAbove(p.key) : "";
-        return `<div class="permission"><div><span id="perm-${esc(p.key)}">${esc(p.label)}</span><div class="muted">${esc(p.description)}${above ? ` (${esc(above)})` : ""}${blocked.has(p.key) ? " Forbidden for the whole institution." : ""}</div></div>
+        return `<div class="permission"><div><span id="perm-${esc(p.key)}">${esc(p.label)}</span><div class="muted">${esc(p.description)} ${esc(anyway(p))}${above ? ` (${esc(above)})` : ""}${blocked.has(p.key) ? " Forbidden for the whole institution." : ""}</div></div>
           <div class="choice" role="group" aria-labelledby="perm-${esc(p.key)}">${Object.entries(EFFECT).map(([effect, text]) => `<button type="button" class="${effect}" data-act="permission" data-key="${esc(p.key)}" data-effect="${effect}" aria-pressed="${value === effect}">${text}</button>`).join("")}</div></div>`;
       }).join("")}`).join(""));
   }
@@ -133,7 +140,6 @@
     $("crEditorHeading").textContent = role ? `Change the role ${role.name}` : "Make a new role";
     $("btnCrSaveRole").textContent = role ? "Save the role" : "Make the role";
     $("crRoleName").value = role?.name || "";
-    $("crRoleScope").value = role?.scope_label || "";
     $("crRoleDesc").value = role?.description || "";
     drawParents();
     $("crParentRoleSelect").value = role?.parent_role_id || "";
@@ -144,15 +150,14 @@
   actions.roleExample = () => { // a class representative, as a start
     editRole(null);
     $("crRoleName").value = "Class representative";
-    $("crRoleScope").value = "Their own class";
-    $("crRoleDesc").value = "Helps with class information, attendance and tasks of their class.";
-    Object.assign(roles.draft, { view_specific_info: "ALLOW", manage_attendance: "ALLOW", communicate_selected_members: "ALLOW", manage_assigned_tasks: "ALLOW", delete_info: "DENY" });
+    $("crRoleDesc").value = "A student who books rooms and takes attendance for their own group.";
+    Object.assign(roles.draft, { book_rooms: "ALLOW", take_attendance: "ALLOW", add_material: "ALLOW" });
     drawPermissions();
   };
   actions.roleEdit = ({ id }) => { editRole(roles.data.roles.find((r) => r.role_id === id)); $("crRoleName").focus(); };
   onSubmit("crRoleForm", async () => {
     const body = {
-      name: $("crRoleName").value.trim(), description: $("crRoleDesc").value.trim(), scope_label: $("crRoleScope").value.trim() || "Whole institution",
+      name: $("crRoleName").value.trim(), description: $("crRoleDesc").value.trim(), scope_label: "Whole institution",
       parent_role_id: $("crParentRoleSelect").value || null, permissions: roles.draft,
     };
     const saved = roles.editing
@@ -191,7 +196,7 @@
     const p = await api(withRole(`${org()}/custom-roles/${encodeURIComponent(id)}/preview`));
     const names = (list) => (list?.length ? `<ul>${list.map((x) => `<li>${esc(x.label)}${x.is_inherited ? ` <span class="muted">from ${esc(x.source)}</span>` : ""}</li>`).join("")}</ul>` : '<p class="muted">Nothing.</p>');
     fill("crPreviewBox", `<h3>What ${esc(p.name)} allows</h3><div class="two"><div><h4>Allowed</h4>${names(p.allowed_permissions)}</div>
-      <div><h4>Forbidden</h4>${names(p.explicit_deny_permissions)}<p class="muted">Everything else is not allowed either.</p></div></div>`);
+      <div><h4>Forbidden</h4>${names(p.explicit_deny_permissions)}<p class="muted">Everything else stays as the basic role says.</p></div></div>`);
   }
   actions.roleShow = ({ id }) => showRole(id);
 
@@ -201,7 +206,7 @@
   }
   onSubmit("restrictionForm", async () => {
     const chosen = [...document.querySelectorAll('#crOrgRestrictionsGrid input:checked')].map((el) => el.value);
-    if (!await ask(`Forbid ${plural(chosen.length, "permission")} for the whole institution?`, "It is stronger than every extra role. Like them it is kept, but does not change yet what somebody can do.", "Save")) return undefined;
+    if (!await ask(`Forbid ${plural(chosen.length, "permission")} for the whole institution?`, "It counts at once for everybody except the admins, and is stronger than every extra role.", "Save")) return undefined;
     await send("PATCH", `${org()}/security-restrictions`, { restricted_permissions: chosen });
     await drawRoles();
     return "Saved.";
@@ -214,7 +219,7 @@
 
   // ---- what one person may do ------------------------------------------------------
   const chosenMember = () => roles.data.members.find((m) => m.member_id === $("crAssignMemberSelect").value) || roles.data.members[0];
-  function drawAssignment() {
+  async function drawAssignment() {
     const d = roles.data;
     fillSelect("crAssignMemberSelect", d.members.map((m) => [m.member_id, m.display_name]));
     fillSelect("crIndivPermKey", [["", "None"], ...d.permission_catalog.map((p) => [p.key, p.label])]);
@@ -223,11 +228,13 @@
     const mine = new Set(m.custom_role_ids);
     fill("crAssignRoleCheckboxes", d.roles.map((r) => `<label class="check"><input type="${d.allow_multiple_custom_roles ? "checkbox" : "radio"}" name="cr_assign_role" value="${esc(r.role_id)}" ${mine.has(r.role_id) ? "checked" : ""} /> ${esc(r.name)}</label>`).join("") || '<p class="muted">Make an extra role first.</p>');
     const own = Object.entries(m.individual_permissions || {}).map(([k, v]) => `${d.permission_catalog.find((p) => p.key === k)?.label || words(k)}: ${EFFECT[v]?.toLowerCase()}`);
+    const { effective } = await api(withRole(`${org()}/members/${encodeURIComponent(m.member_id)}/permission-evaluation`));
+    if (m !== chosenMember()) return; // somebody else was chosen meanwhile
     fill("crMemberEffectiveBox", own.length ? `<p class="muted">Set for ${esc(m.display_name)} alone: ${esc(own.join(", "))}.</p>` : "");
-    const rows = (m.effective?.evaluation || []).filter((r) => ({ ALLOW: r.decision === "ALLOW", DENY: r.decision === "DENY", CONFLICT: r.has_conflict }[roles.filter] ?? true));
+    const rows = effective.evaluation.filter((r) => ({ ALLOW: r.decision !== "DENY", DENY: r.decision === "DENY", INHERITED: r.priority_level === 7, CONFLICT: r.has_conflict }[roles.filter] ?? true));
     document.querySelectorAll("#crEvalFilterBar button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.filter === roles.filter)));
-    fill("crEvalTableBody", rows.map((r) => `<tr><td>${esc(r.label)}</td><td><span class="badge ${r.decision === "ALLOW" ? "AVAILABLE" : "plain"}">${r.decision === "ALLOW" ? "Yes" : "No"}</span></td>
-      <td>${esc(RULE[r.priority_level] || words(r.winning_rule))}${r.source && ![1, 2, 8].includes(r.priority_level) ? ` <span class="muted">(${esc(r.source)})</span>` : ""}${r.has_conflict ? '<div class="muted">Two rules disagree. The stronger one counts.</div>' : ""}</td></tr>`).join("") || '<tr><td colspan="3" class="muted">None.</td></tr>');
+    fill("crEvalTableBody", rows.map((r) => `<tr><td>${esc(r.label)}</td><td><span class="badge ${r.decision === "DENY" ? "plain" : "AVAILABLE"}">${{ ALLOW: "Yes", PART: "In part", DENY: "No" }[r.decision]}</span></td>
+      <td>${esc(RULE[r.priority_level] || words(r.winning_rule))}${r.source && r.priority_level > 3 && r.priority_level !== 5 ? ` <span class="muted">(${esc(r.source)})</span>` : ""}${r.has_conflict ? '<div class="muted">Two rules disagree. The stronger one counts.</div>' : ""}</td></tr>`).join("") || '<tr><td colspan="3" class="muted">None.</td></tr>');
   }
   $("crAssignMemberSelect").addEventListener("change", drawAssignment);
   actions.evalFilter = ({ filter }) => { roles.filter = filter; drawAssignment(); };

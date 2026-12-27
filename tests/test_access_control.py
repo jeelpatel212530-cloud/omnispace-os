@@ -35,7 +35,7 @@ FRAMEWORK_ROUTES = {"/", "/openapi.json", "/docs", "/docs/oauth2-redirect", "/re
 def api_routes():
     for router in (
         main_mod.health_router, main_mod.auth_router, main_mod.kiosks_router,
-        main_mod.telemetry_router, main_mod.copilot_router, main_mod.spaces_router,
+        main_mod.telemetry_router, main_mod.copilot_router, main_mod.spaces_router, main_mod.sources_router, main_mod.attendance_router,
     ):
         for route in router.routes:
             for method in sorted(route.methods - {"HEAD", "OPTIONS"}):
