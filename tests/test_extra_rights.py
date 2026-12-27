@@ -70,6 +70,16 @@ class TestTheList(RightsCase):
 
 
 class TestAllowed(RightsCase):
+    def test_somebody_else_who_may_approve_plans(self) -> None:
+        plans = f"/api/v1/room-plans/{COLLEGE}"
+        self.assertEqual(self.call("GET", plans, self.teacher).status_code, 403)
+        teacher = self.email(self.teacher)
+        self.set(teacher, [self.role("Dean", approve_plans="yes")])
+        seen = self.call("GET", plans, self.teacher)
+        self.assertEqual((seen.status_code, seen.json()["may_approve"]), (200, True))
+        self.assertEqual(self.call("POST", f"{plans}/plans/none/approve", self.teacher, {"revision": "x"}).status_code, 404)
+        self.assertEqual(self.call("POST", f"{plans}/plans/none/solve", self.teacher).status_code, 403)
+
     def test_a_student_who_may_book(self) -> None:
         self.assertEqual(self.book(self.student).status_code, 403)
         self.set(self.student_email, [self.role("Class representative", book_rooms="yes")])

@@ -15,6 +15,7 @@ const MAY = {
   "tab-command": "STMAIP",
   "tab-qr": "STMAIP",
   "tab-scheduler": "STMAIP",
+  "tab-allocation": "MAIC",
   "tab-exams": "STMAIP",
   "tab-agent": "MAIP",
   "tab-wayfinding": "STMAIP",
@@ -48,6 +49,8 @@ const MAY = {
   importCsv: "MAIC",
   daysOff: "MAIC", // holidays and vacations
   planExams: "MAIC", // published exams are for everybody
+  giveRooms: "MAIC", // rooms for many classes at once
+  approvePlans: "AIC",
   connectData: "A",
 
   // buildings
@@ -121,6 +124,7 @@ const MAY = {
 
 const RIGHT = {
   book: "book_rooms", moveOthers: "move_classes", cancelAny: "manage_timetable", importCalendar: "manage_timetable", importCsv: "manage_timetable", daysOff: "manage_timetable", planExams: "manage_timetable",
+  giveRooms: "manage_timetable", approvePlans: "approve_plans",
   reportFault: "report_faults", closeRoom: "manage_repairs", repairs: "manage_repairs", acknowledge: "manage_repairs", addUse: "manage_repairs", editEquipment: "manage_repairs",
   shifts: "manage_repairs", editShifts: "manage_repairs", editCampus: "manage_rooms", addRoomOnly: "manage_rooms", buildingMode: "manage_rooms", closeWing: "manage_rooms",
   walkingTimes: "manage_rooms", askPass: "ask_visitors", approvePass: "manage_visitors", revokePass: "manage_visitors", gate: "manage_visitors", takeAttendance: "take_attendance",
@@ -128,6 +132,7 @@ const RIGHT = {
   findEmpty: "see_reports", advice: "see_reports", addMaterial: "add_material", addDocuments: "add_material", chat: "use_assistant",
 };
 const OPENS = { // a section is there for whom it holds something
+  "tab-allocation": ["giveRooms", "approvePlans"],
   "tab-attendance": ["manageAttendance", "myAttendance", "takeAttendance", "attendanceReports", "studentLists", "staffHere", "staffList"],
   "tab-ai": ["chat", "energy"],
   "tab-vertical-ops": ["askPass", "approvePass", "shifts"],

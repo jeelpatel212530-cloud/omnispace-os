@@ -116,8 +116,8 @@ def each_role_sees_what_it_can_use(browser: Browser) -> None:
     want = {
         "student": everybody,
         "teacher": everybody | {"tab-vertical-ops"},
-        "manager": everybody | {"tab-agent", "tab-vertical-ops", "tab-telemetry", "tab-devops"},
-        "institution-owner": everybody | {"tab-agent", "tab-vertical-ops", "tab-telemetry", "tab-devops", "tab-governance", "tab-attendance"},
+        "manager": everybody | {"tab-allocation", "tab-agent", "tab-vertical-ops", "tab-telemetry", "tab-devops"},
+        "institution-owner": everybody | {"tab-allocation", "tab-agent", "tab-vertical-ops", "tab-telemetry", "tab-devops", "tab-governance", "tab-attendance"},
         "platform-owner": {"tab-governance", "tab-devops"},
     }
     for who, sections in want.items():
@@ -1396,6 +1396,48 @@ def door_tablet(browser: Browser) -> None:
     expect(tablet.locator("#kioskWorkOrdersBox")).to_contain_text("Tap is dripping")
 
 
+def rooms_for_many_classes_and_the_admin_approves(browser: Browser) -> None:
+    m, a = Window(browser, "manager"), Window(browser, "institution-owner")
+    page = m.open("tab-allocation")
+    page.get_by_role("button", name="New plan").click()
+    first = page.evaluate("() => { let d = addDays(campusParts().date, 90); while (new Date(d + 'T12:00:00Z').getUTCDay() !== 1) d = addDays(d, 1); return d; }")
+    page.fill("#allocForm [name=name]", "Summer term")
+    page.fill("#allocForm [name=first_day]", first)
+    page.fill("#allocForm [name=last_day]", page.evaluate("(d) => addDays(d, 11)", first))
+    largest = page.evaluate("() => Math.max(...state.data.spaces.filter((s) => s.type !== 'wet_lab' && s.type !== 'server_room').map((s) => s.capacity))")
+    text = f"Course,Groups,Students,Day,Start time,End time,Equipment\nCS1,4A,20,Mon/Wed,09:00,10:00,Projector\nCS2,4B,20,Mon,09:00,10:00,\nHUGE,4C,{largest + 1},Tue,09:00,10:00,\nBAD,4C,many,Tue,09:00,10:00,\n"
+    page.set_input_files("#allocFile", {"name": "classes.csv", "mimeType": "text/csv", "buffer": text.encode()})
+    expect(page.locator("#toast")).to_contain_text("3 classes read. 1 line left out")
+    page.get_by_role("button", name="Work it out").click()
+    expect(page.locator("#allocWithout")).to_contain_text("HUGE", timeout=60000)
+    expect(page.locator("#allocWithout")).to_contain_text(f"too few seats for {largest + 1}")
+    expect(page.locator("#allocButtons button")).to_have_count(0)
+    page.locator("#allocLines tr", has=page.locator('[name=code][value="HUGE"]')).get_by_role("button", name="Remove this class").click()
+    page.get_by_role("button", name="Work it out").click()
+    expect(page.locator("#allocWithout")).to_be_empty(timeout=60000)
+    assert page.locator("#allocTable tbody tr").filter(has=page.locator('[data-act="allocRoom"]')).count() == 2
+    page.locator('[data-act="allocRoom"]').first.click()
+    page.locator('dialog.window [name="space_id"]').select_option(index=2)
+    chosen = page.locator('dialog.window [name="space_id"] option:checked').inner_text().split(",")[0]
+    page.get_by_role("button", name="Use this room").click()
+    expect(page.locator("#allocTable")).to_contain_text("Chosen by hand.", timeout=60000)
+    expect(page.locator("#allocTable tbody tr").first).to_contain_text(chosen)
+    page.get_by_role("button", name="Ask for approval").click()
+    expect(page.locator("#allocState")).to_have_text("Waiting for approval")
+    expect(page.locator("#allocForm")).to_be_hidden()
+    boss = a.open("tab-allocation")
+    boss.click('#allocPlans [data-act="openAlloc"]')
+    boss.get_by_role("button", name="Approve: into the timetable").click()
+    expect(boss.locator("#toast")).to_contain_text("In the timetable: 6 new bookings", timeout=20000)
+    boss.get_by_role("button", name="Take it back").click()
+    boss.locator("dialog [data-yes]").click()
+    expect(boss.locator("#toast")).to_contain_text("Taken back: 6 bookings removed", timeout=20000)
+    boss.get_by_role("button", name="Delete this plan").click()
+    boss.locator("dialog [data-yes]").click()
+    expect(boss.locator("#allocPlans")).to_contain_text("No plans yet")
+    assert not m.errors and not a.errors, (m.errors, a.errors)
+
+
 def exams_from_the_list_to_the_timetable(browser: Browser) -> None:
     m, s = Window(browser, "manager"), Window(browser, "student")
     page = m.open("tab-exams")
@@ -1544,7 +1586,7 @@ def signing_in_with_a_password_on_an_own_server(browser: Browser) -> None:
 CHECKS = [
     signed_out_shows_and_asks_nothing, every_role_loads_only_its_own_institution, slow_sign_in_still_gives_the_right_page, each_role_sees_what_it_can_use,
     signing_out_leaves_nothing, nothing_is_too_wide_on_a_phone, first_room_is_on_the_first_phone_screen, the_counters_add_up, works_with_the_keyboard,
-    teacher_uses_and_frees_a_room, a_room_in_use_is_asked_for, door_code_opens_the_room_on_a_phone, qr_codes_occupy_and_free_a_room, booking_clash_and_cancel, timetable_by_day_and_week, a_holiday_makes_a_pause, exams_from_the_list_to_the_timetable, the_assistant_answers_from_a_document_and_asks_before_it_cancels, the_admin_sees_who_changed_what, the_agent_moves_a_class_and_takes_it_back, signing_in_with_a_password_on_an_own_server, timetable_files_are_looked_at_first, own_data_is_found_and_brought_in, every_building_has_the_same_numbers,
+    teacher_uses_and_frees_a_room, a_room_in_use_is_asked_for, door_code_opens_the_room_on_a_phone, qr_codes_occupy_and_free_a_room, booking_clash_and_cancel, timetable_by_day_and_week, a_holiday_makes_a_pause, rooms_for_many_classes_and_the_admin_approves, exams_from_the_list_to_the_timetable, the_assistant_answers_from_a_document_and_asks_before_it_cancels, the_admin_sees_who_changed_what, the_agent_moves_a_class_and_takes_it_back, signing_in_with_a_password_on_an_own_server, timetable_files_are_looked_at_first, own_data_is_found_and_brought_in, every_building_has_the_same_numbers,
     attendance_from_the_list_to_the_report, empty_rooms_are_freed_and_given_back, own_storage_with_a_key_that_does_not_work,
     student_reports_a_fault_and_staff_repair_it, buildings_and_rooms_are_changed_and_deleted, shifts_equipment_and_walking_times, visitor_from_request_to_leaving, advanced_tools_answer_in_words, admin_runs_the_institution, extra_rights_count_at_once, no_right_opens_a_page_that_is_refused, the_admin_chooses_who_answers_questions, voice_is_loaded_when_it_is_used,
     everything_has_a_name_for_a_screen_reader, platform_asks_and_the_admin_sees_it_first, new_institution_gets_one_first_step, door_tablet, nothing_from_the_data_runs_as_a_script,

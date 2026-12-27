@@ -82,6 +82,7 @@
     ["STORAGE", "Stores", { storage_room: "Store room", cold_storage: "Cold store", archive_vault: "Archive", equipment_store: "Equipment store", pharmacy_store: "Pharmacy store", janitor_closet: "Cleaning cupboard" }],
     ["UTILITY", "Technical rooms", { electrical_room: "Electrical room", hvac_ahu: "Air conditioning plant", ups_battery: "Battery room", fire_pump_room: "Fire pump room", water_utility: "Water room", telecom_idf: "Network cupboard" }],
   ];
+  const EQUIPMENT = { projector: "Projector", smartboard: "Smartboard", av_mic: "Microphone", workstations: "Computers", exam_desks: "Exam desks", lab_apparatus: "Lab equipment", fume_hood: "Fume hood", video_call: "Video calls", air_conditioning: "Air conditioning" };
   const categoryOf = (type) => ROOM_TYPES.find(([, , types]) => type in types)?.[0] || "ROOM";
   const typeSelect = (current) => `<select name="space_type">${ROOM_TYPES.map(([, title, types]) => `<optgroup label="${title}">${Object.entries(types).map(([v, t]) => `<option value="${v}" ${v === current ? "selected" : ""}>${t}</option>`).join("")}</optgroup>`).join("")}
     ${current && !ROOM_TYPES.some(([, , types]) => current in types) ? `<option value="${esc(current)}" selected>${esc(words(current))}</option>` : ""}</select>`;
@@ -205,8 +206,15 @@
   };
   actions.editRoom = ({ id }) => {
     const sp = roomById(id);
-    askForm(`Change room ${sp.code}`, `${roomFields(sp)}${buildingAndFloor(sp.building_id, floorOf(sp))}`, "Save", async (f) => {
-      const res = await send("PATCH", `/api/v1/spatial/${here()}/units/${encodeURIComponent(id)}`, { ...f, capacity: Number(f.capacity), floor_number: Number(f.floor_number) });
+    const has = [...(sp.tags || []), ...(sp.has_projector ? ["projector"] : [])];
+    askForm(`Change room ${sp.code}`, `${roomFields(sp)}${buildingAndFloor(sp.building_id, floorOf(sp))}
+      <label>Department <input name="department" maxlength="80" value="${esc(sp.department)}" /><small>Whose room it is. General for everybody.</small></label>
+      <fieldset class="full"><legend>In the room</legend><div class="form-grid three">${Object.entries(EQUIPMENT).map(([key, label]) => `<label class="check"><input type="checkbox" name="equipment" value="${key}" ${has.includes(key) ? "checked" : ""} /> ${label}</label>`).join("")}</div></fieldset>
+      <label class="check"><input type="checkbox" name="step_free" ${sp.step_free ? "checked" : ""} /> Step-free, also with a wheelchair</label>
+      <label class="check"><input type="checkbox" name="exam_grade" ${sp.exam_grade ? "checked" : ""} /> Good for exams</label>`, "Save", async (f, form) => {
+      const res = await send("PATCH", `/api/v1/spatial/${here()}/units/${encodeURIComponent(id)}`, {
+        code: f.code, name: f.name, space_type: f.space_type, building_id: f.building_id, department: f.department, capacity: Number(f.capacity), floor_number: Number(f.floor_number),
+        step_free: Boolean(f.step_free), exam_grade: Boolean(f.exam_grade), equipment: [...form.querySelectorAll("[name=equipment]:checked")].map((i) => i.value) });
       return changed(`Room ${res.code} is saved.`);
     });
   };

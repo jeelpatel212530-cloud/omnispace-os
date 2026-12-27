@@ -823,7 +823,8 @@ class RoomPlanner:
     @staticmethod
     def _figures(p: Problem, chosen: Dict[int, str]) -> Dict[str, Any]:
         """How well the rooms are used by this plan."""
-        hours, seats, students = defaultdict(float), 0.0, 0.0
+        hours: Dict[str, float] = defaultdict(float)
+        seats = students = 0.0
         by_room: Dict[str, List[float]] = defaultdict(lambda: [0.0, 0.0])
         for c, r in chosen.items():
             for start, end in {(t.start, t.end) for t in p.times[c]}:

@@ -468,6 +468,7 @@ class VoiceRecognitionEngine:
         (("3d", "3-d", "3 d", "three d", "free d", "architectural", "spatial", "stage 5"), "tab-spatial-stage5", "3D Architectural Twin"),
         (("building view", "campus map", "wayfinding"), "tab-wayfinding", "Building View & Wayfinding"),
         (("floor plan", "live twin", "dashboard", "home"), "tab-command", "Live Floor Plan Twin"),
+        (("rooms for classes", "room plan", "allocation"), "tab-allocation", "Rooms for classes"),
         (("exam",), "tab-exams", "Exams"),
         (("agent",), "tab-agent", "Operations agent"),
         (("scheduler", "timetable", "calendar", "grid builder"), "tab-scheduler", "Scheduler & ETL"),

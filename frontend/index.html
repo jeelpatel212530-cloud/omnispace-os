@@ -7,7 +7,7 @@
   <link rel="manifest" href="/manifest.json" />
   <meta name="theme-color" content="#111a2e" />
   <link rel="icon" href="/static/badges/shadow-wolf.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="/static/styles.css?v=0909d57c1518" />
+  <link rel="stylesheet" href="/static/styles.css?v=d449eabee5a6" />
 </head>
 <body class="signed-out">
   <a class="skip-link" href="#main">Go to the content</a>
@@ -44,6 +44,7 @@
         <button type="button" class="tab" data-tab="tab-command">Rooms</button>
         <button type="button" class="tab" data-tab="tab-qr">QR codes</button>
         <button type="button" class="tab" data-tab="tab-scheduler">Timetable and booking</button>
+        <button type="button" class="tab" data-tab="tab-allocation">Rooms for classes</button>
         <button type="button" class="tab" data-tab="tab-exams">Exams</button>
         <button type="button" class="tab" data-tab="tab-wayfinding">Find your way</button>
         <button type="button" class="tab" data-tab="tab-assets">Repairs</button>
@@ -261,6 +262,42 @@
             <button type="button" id="btnApplyCsv" class="btn primary hidden" data-act="applyCsv">Import this timetable</button>
           </section>
         </div>
+      </div>
+    </section>
+
+    <!-- ROOMS FOR MANY CLASSES -->
+    <section id="tab-allocation" class="panel" aria-labelledby="h-alloc">
+      <div class="section-head"><h2 id="h-alloc" tabindex="-1">Rooms for classes</h2></div>
+      <div id="allocList">
+        <section class="card"><h3>Now in the timetable</h3><div id="allocTrouble"></div></section>
+        <section class="card"><div class="card-head"><h3>Plans</h3><div class="inline-actions" data-may="giveRooms"><button type="button" class="btn" data-act="allocFromTimetable">Take classes from the timetable</button>
+          <button type="button" class="btn primary" data-act="newAlloc">New plan</button></div></div>
+          <p class="muted">Say which classes there are, when they are and what the room must have. OmniSpace gives each one a room, says why, and says what is in the way when there is none.</p>
+          <ul id="allocPlans" class="rows"></ul></section>
+      </div>
+
+      <div id="allocPlan" class="hidden">
+        <div class="card-head"><h3 id="allocTitle" tabindex="-1"></h3><span id="allocState" class="badge"></span><button type="button" class="btn small" data-act="closeAlloc">Back to all plans</button></div>
+        <div id="allocRemark"></div>
+        <form id="allocForm" class="card hidden">
+          <div class="form-grid three">
+            <label>Name <input name="name" maxlength="100" required placeholder="Rooms for the summer term" /></label>
+            <label>First day <input name="first_day" type="date" required /></label>
+            <label>Last day <input name="last_day" type="date" required /></label>
+          </div>
+          <details><summary>What matters how much</summary>
+            <p class="muted">From 0, not at all, to 10. Enough seats, the equipment, closed rooms and one class to a room are never given up for any of these.</p>
+            <div id="allocWishes" class="form-grid three"></div></details>
+          <h4>The classes</h4>
+          <p class="muted">Bring in a list from Excel or CSV (course, groups, students, day, start time, end time, equipment, building, department), or write them here. Without a number of students, the lists of the groups are counted.</p>
+          <div class="table-wrap"><table class="table exam-lines"><thead><tr><th>Course</th><th>Groups</th><th>Students</th><th>Days</th><th>From</th><th>To</th><th>What it needs</th><th><span class="sr-only">Remove</span></th></tr></thead><tbody id="allocLines"></tbody></table></div>
+          <div class="inline-actions"><button type="button" class="btn" data-act="addClass">Add a class</button>
+            <label class="btn file-button">Bring in a list <input id="allocFile" type="file" class="sr-only" accept=".xlsx,.xlsm,.csv,.txt" /></label></div>
+          <div class="inline-actions"><button type="submit" class="btn">Save</button><button type="button" class="btn primary" data-act="solveAlloc">Work it out</button>
+            <button type="button" class="btn danger" data-act="deleteAlloc">Delete this plan</button></div>
+        </form>
+        <section id="allocResult" class="card hidden" aria-label="The rooms"><div id="allocWithout"></div><p id="allocFigures"></p>
+          <ul id="allocNotes" class="notes"></ul><div id="allocTable"></div><div id="allocButtons" class="inline-actions"></div></section>
       </div>
     </section>
 
@@ -865,28 +902,29 @@
     </div>
   </div>
 
-  <script src="/static/roles.js?v=0909d57c1518"></script>
-  <script src="/static/ui.js?v=0909d57c1518"></script>
-  <script src="/static/app.js?v=0909d57c1518"></script>
-  <script src="/static/rooms.js?v=0909d57c1518"></script>
-  <script src="/static/qr.js?v=0909d57c1518"></script>
-  <script src="/static/bookings.js?v=0909d57c1518"></script>
-  <script src="/static/agent.js?v=0909d57c1518"></script>
-  <script src="/static/exams.js?v=0909d57c1518"></script>
-  <script src="/static/sources.js?v=0909d57c1518"></script>
-  <script src="/static/buildings.js?v=0909d57c1518"></script>
-  <script src="/static/attendance.js?v=0909d57c1518"></script>
-  <script src="/static/repairs.js?v=0909d57c1518"></script>
-  <script src="/static/visitors.js?v=0909d57c1518"></script>
-  <script src="/static/assistant.js?v=0909d57c1518"></script>
-  <script src="/static/institution.js?v=0909d57c1518"></script>
-  <script src="/static/people.js?v=0909d57c1518"></script>
-  <script src="/static/platform.js?v=0909d57c1518"></script>
-  <script src="/static/platform_access.js?v=0909d57c1518"></script>
-  <script src="/static/advanced.js?v=0909d57c1518"></script>
-  <script src="/static/workspace_spatial.js?v=0909d57c1518"></script>
-  <script src="/static/vertical_and_upgrades.js?v=0909d57c1518"></script>
+  <script src="/static/roles.js?v=d449eabee5a6"></script>
+  <script src="/static/ui.js?v=d449eabee5a6"></script>
+  <script src="/static/app.js?v=d449eabee5a6"></script>
+  <script src="/static/rooms.js?v=d449eabee5a6"></script>
+  <script src="/static/qr.js?v=d449eabee5a6"></script>
+  <script src="/static/bookings.js?v=d449eabee5a6"></script>
+  <script src="/static/agent.js?v=d449eabee5a6"></script>
+  <script src="/static/allocation.js?v=d449eabee5a6"></script>
+  <script src="/static/exams.js?v=d449eabee5a6"></script>
+  <script src="/static/sources.js?v=d449eabee5a6"></script>
+  <script src="/static/buildings.js?v=d449eabee5a6"></script>
+  <script src="/static/attendance.js?v=d449eabee5a6"></script>
+  <script src="/static/repairs.js?v=d449eabee5a6"></script>
+  <script src="/static/visitors.js?v=d449eabee5a6"></script>
+  <script src="/static/assistant.js?v=d449eabee5a6"></script>
+  <script src="/static/institution.js?v=d449eabee5a6"></script>
+  <script src="/static/people.js?v=d449eabee5a6"></script>
+  <script src="/static/platform.js?v=d449eabee5a6"></script>
+  <script src="/static/platform_access.js?v=d449eabee5a6"></script>
+  <script src="/static/advanced.js?v=d449eabee5a6"></script>
+  <script src="/static/workspace_spatial.js?v=d449eabee5a6"></script>
+  <script src="/static/vertical_and_upgrades.js?v=d449eabee5a6"></script>
   <!-- Loaded by app.js the first time somebody uses the voice assistant. -->
-  <script type="text/plain" id="voiceScript" data-src="/static/voice_assistant.js?v=0909d57c1518"></script>
+  <script type="text/plain" id="voiceScript" data-src="/static/voice_assistant.js?v=d449eabee5a6"></script>
 </body>
 </html>

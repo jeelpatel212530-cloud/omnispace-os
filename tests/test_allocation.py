@@ -2,11 +2,13 @@
 
 import base64
 import random
+import re
 from collections import defaultdict
 from datetime import timedelta
+from pathlib import Path
 
 from backend import deps
-from backend.core import equipment_of, parse_iso, takes_classes
+from backend.core import EQUIPMENT, equipment_of, parse_iso, takes_classes
 from tests.campus_case import COLLEGE
 from tests.test_csv_timetable import CsvCase
 
@@ -212,7 +214,7 @@ class TestApproval(AllocationCase):
         self.assertIn("S102 is taken by Exam", self.do(plan, "approve", self.admin, 409)["detail"])
         self.assertEqual({ev["title"] for ev in self.rows()}, {"Exam"})
 
-    def test_others_do_not_see_plans_and_the_admin_can_hand_on_the_approval(self) -> None:
+    def test_others_do_not_see_plans(self) -> None:
         plan = self.solved(cls("PHY", 50))
         for who in (self.teacher, self.student):
             self.ask("GET", who=who, status=403)
@@ -291,4 +293,9 @@ class TestRoomsHaveThings(AllocationCase):
         self.assertEqual((equipment_of(room), room["step_free"], room["department"], room["exam_grade"], room["capacity"]), ({"workstations"}, True, "Physics", False, 60))
         self.assertEqual(equipment_of(edit(name="Lab")), {"workstations"})
         edit(400, equipment=["rocket"])
+
+    def test_the_page_offers_the_same_equipment(self) -> None:
+        page = (Path(__file__).parent.parent / "frontend" / "buildings.js").read_text(encoding="utf-8")
+        listed = re.search(r"const EQUIPMENT = \{(.*?)\};", page)
+        self.assertEqual(dict(re.findall(r'(\w+): "([^"]+)"', listed[1])), EQUIPMENT)
 

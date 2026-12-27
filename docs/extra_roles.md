@@ -19,6 +19,7 @@ There are two ways, and they can be used together:
 | Book rooms | teachers, facility managers |
 | Give an exam a room that is taken | only the admin |
 | Change the timetable | facility managers; teachers can read in a calendar file |
+| Approve plans | only the admin |
 | Report a fault | everybody |
 | Look after repairs | facility managers |
 | Change buildings and rooms | only the admin; facility managers a part of it |
