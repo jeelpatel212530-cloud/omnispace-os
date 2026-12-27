@@ -1068,6 +1068,7 @@ def admin_runs_the_institution(browser: Browser) -> None:
     page.get_by_role("button", name="Change the role").click()
     expect(page.locator(".toast")).to_contain_text("Ravi Kumar is now teacher")
     page.locator("#extraRoles > summary").click()
+    expect(page.locator("#extraRoles .notice")).to_contain_text("they do not change yet what somebody can open or do")  # as long as nothing asks them
     page.get_by_role("button", name="Example: class representative").click()
     page.get_by_role("button", name="Make the role").click()
     expect(page.locator("#crRoleList")).to_contain_text("Class representative")

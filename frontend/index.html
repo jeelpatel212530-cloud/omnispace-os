@@ -7,7 +7,7 @@
   <link rel="manifest" href="/manifest.json" />
   <meta name="theme-color" content="#111a2e" />
   <link rel="icon" href="/static/badges/shadow-wolf.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="/static/styles.css?v=d5135d8ba648" />
+  <link rel="stylesheet" href="/static/styles.css?v=bdfaa03fe8b1" />
 </head>
 <body class="signed-out">
   <a class="skip-link" href="#main">Go to the content</a>
@@ -640,6 +640,7 @@
           </div>
         </div>
         <details class="card" id="extraRoles"><summary><strong>Extra roles</strong> <span class="muted">for example a class representative or an exam coordinator</span></summary>
+          <p class="notice"><strong>Not connected yet.</strong> Extra roles are kept, but they do not change yet what somebody can open or do. What counts is the role under <em>People</em>: student or member, teacher, facility manager, admin.</p>
           <div class="grid-2">
             <div>
               <h3>Your extra roles</h3><ul id="crRoleList" class="rows"></ul>
@@ -654,7 +655,7 @@
                 <div class="full"><button type="submit" id="btnCrSaveRole" class="btn primary">Make the role</button></div></form>
             </div>
             <div>
-              <h3>What one person may do</h3>
+              <h3>What one person would be allowed</h3>
               <form id="assignForm" class="form-grid"><label class="full">Person <select id="crAssignMemberSelect"></select></label>
                 <fieldset class="full"><legend>Extra roles</legend><div id="crAssignRoleCheckboxes" class="checks"></div></fieldset>
                 <label>Set for this person alone <select id="crIndivPermKey" name="own_key"></select></label>
@@ -664,7 +665,7 @@
               <div id="crEvalFilterBar" class="pills" role="group" aria-label="Show"><button type="button" class="pill" data-act="evalFilter" data-filter="ALL">All</button><button type="button" class="pill" data-act="evalFilter" data-filter="ALLOW">Allowed</button>
                 <button type="button" class="pill" data-act="evalFilter" data-filter="INHERITED">From another role</button><button type="button" class="pill" data-act="evalFilter" data-filter="DENY">Not allowed</button><button type="button" class="pill" data-act="evalFilter" data-filter="CONFLICT">Rules that disagree</button></div>
               <div class="table-wrap scroll"><table class="table"><thead><tr><th>Permission</th><th>May</th><th>Why</th></tr></thead><tbody id="crEvalTableBody"></tbody></table></div>
-              <details><summary>Forbidden for the whole institution</summary><form id="restrictionForm"><p class="muted">Stronger than every role.</p><div id="crOrgRestrictionsGrid" class="checks scroll"></div><button type="submit" class="btn danger">Save</button></form></details>
+              <details><summary>Forbidden for the whole institution</summary><form id="restrictionForm"><p class="muted">Stronger than every extra role, once they are connected.</p><div id="crOrgRestrictionsGrid" class="checks scroll"></div><button type="submit" class="btn danger">Save</button></form></details>
               <details><summary>Changes to roles</summary><ul id="crHistoryList" class="rows plain scroll"></ul></details>
             </div>
           </div>
@@ -789,26 +790,26 @@
     </div>
   </div>
 
-  <script src="/static/roles.js?v=d5135d8ba648"></script>
-  <script src="/static/ui.js?v=d5135d8ba648"></script>
-  <script src="/static/app.js?v=d5135d8ba648"></script>
-  <script src="/static/rooms.js?v=d5135d8ba648"></script>
-  <script src="/static/qr.js?v=d5135d8ba648"></script>
-  <script src="/static/bookings.js?v=d5135d8ba648"></script>
-  <script src="/static/sources.js?v=d5135d8ba648"></script>
-  <script src="/static/buildings.js?v=d5135d8ba648"></script>
-  <script src="/static/attendance.js?v=d5135d8ba648"></script>
-  <script src="/static/repairs.js?v=d5135d8ba648"></script>
-  <script src="/static/visitors.js?v=d5135d8ba648"></script>
-  <script src="/static/assistant.js?v=d5135d8ba648"></script>
-  <script src="/static/institution.js?v=d5135d8ba648"></script>
-  <script src="/static/people.js?v=d5135d8ba648"></script>
-  <script src="/static/platform.js?v=d5135d8ba648"></script>
-  <script src="/static/platform_access.js?v=d5135d8ba648"></script>
-  <script src="/static/advanced.js?v=d5135d8ba648"></script>
-  <script src="/static/workspace_spatial.js?v=d5135d8ba648"></script>
-  <script src="/static/vertical_and_upgrades.js?v=d5135d8ba648"></script>
+  <script src="/static/roles.js?v=bdfaa03fe8b1"></script>
+  <script src="/static/ui.js?v=bdfaa03fe8b1"></script>
+  <script src="/static/app.js?v=bdfaa03fe8b1"></script>
+  <script src="/static/rooms.js?v=bdfaa03fe8b1"></script>
+  <script src="/static/qr.js?v=bdfaa03fe8b1"></script>
+  <script src="/static/bookings.js?v=bdfaa03fe8b1"></script>
+  <script src="/static/sources.js?v=bdfaa03fe8b1"></script>
+  <script src="/static/buildings.js?v=bdfaa03fe8b1"></script>
+  <script src="/static/attendance.js?v=bdfaa03fe8b1"></script>
+  <script src="/static/repairs.js?v=bdfaa03fe8b1"></script>
+  <script src="/static/visitors.js?v=bdfaa03fe8b1"></script>
+  <script src="/static/assistant.js?v=bdfaa03fe8b1"></script>
+  <script src="/static/institution.js?v=bdfaa03fe8b1"></script>
+  <script src="/static/people.js?v=bdfaa03fe8b1"></script>
+  <script src="/static/platform.js?v=bdfaa03fe8b1"></script>
+  <script src="/static/platform_access.js?v=bdfaa03fe8b1"></script>
+  <script src="/static/advanced.js?v=bdfaa03fe8b1"></script>
+  <script src="/static/workspace_spatial.js?v=bdfaa03fe8b1"></script>
+  <script src="/static/vertical_and_upgrades.js?v=bdfaa03fe8b1"></script>
   <!-- Loaded by app.js the first time somebody uses the voice assistant. -->
-  <script type="text/plain" id="voiceScript" data-src="/static/voice_assistant.js?v=d5135d8ba648"></script>
+  <script type="text/plain" id="voiceScript" data-src="/static/voice_assistant.js?v=bdfaa03fe8b1"></script>
 </body>
 </html>

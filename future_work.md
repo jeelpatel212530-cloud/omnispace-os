@@ -69,6 +69,10 @@ Found by testing on 25 December 2026. Tick an item only when a test proves it.
 - [x] Only for a reason, never during an exam; the teacher is asked first and gets the room back with one press; one choice for all buildings
 - [ ] Try it with real sensors in one building, and look at "taken back" in the report every day of the first week
 
+**Extra roles (Claude, 27 December)**
+- [x] The screen says that extra roles do not change yet what somebody can open or do (before, "Forbid" looked as if it worked)
+- [ ] Connect them, or take them out: Jeel decides. Until then the four basic roles are the only ones that count
+
 **Outside the code**
 - [ ] First real Docker build and deploy on Render, with the site still closed to the public
 - [ ] Move the Google client secret and the GitHub recovery codes out of Downloads (Jeel)
@@ -79,7 +83,6 @@ Found by testing on 25 December 2026. Tick an item only when a test proves it.
 - [x] Delete a shift; add equipment, note a service, and enter walking times on a screen (27 December)
 - [ ] Sensors and switches: the app sends orders on its live feed, a small gateway in the building has to carry them out (BACnet, Modbus)
 - [ ] One booking at a time in the assistant; "every Monday" goes through the timetable import
-- [ ] Custom roles do not yet change what a person can open: finish them or remove them
 - [ ] Connect real key services (AWS, Azure, Google), or keep them hidden
 - [ ] Local AI model on a rented GPU, one day, before buying hardware
 - [ ] On-campus version tested on one ordinary computer (`deploy/own-cloud/README.md`)

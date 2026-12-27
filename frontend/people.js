@@ -15,7 +15,7 @@
     CUSTOM_ROLE_DELETED: (h) => `${h.target_name} was deleted`,
     MULTI_ROLE_POLICY_UPDATED: () => "Whether one person can have several extra roles was changed",
     ORG_SECURITY_RESTRICTIONS_UPDATED: (h) => (h.permissions_denied.length ? `Forbidden for the whole institution: ${permissionNames(h.permissions_denied)}` : "Nothing is forbidden for the whole institution any more"),
-    MEMBER_CUSTOM_ROLES_ASSIGNED: (h) => `The extra roles of ${h.target_name} were set${h.permissions_granted.length ? `. Allowed now: ${permissionNames(h.permissions_granted)}` : ""}`,
+    MEMBER_CUSTOM_ROLES_ASSIGNED: (h) => `The extra roles of ${h.target_name} were set${h.permissions_granted.length ? `. In them: ${permissionNames(h.permissions_granted)}` : ""}`,
     CUSTOM_ROLES_INITIALIZED: () => "Extra roles can be used",
   };
 
@@ -201,7 +201,7 @@
   }
   onSubmit("restrictionForm", async () => {
     const chosen = [...document.querySelectorAll('#crOrgRestrictionsGrid input:checked')].map((el) => el.value);
-    if (!await ask(`Forbid ${plural(chosen.length, "permission")} for the whole institution?`, "This is stronger than every role, and counts at once.", "Save")) return undefined;
+    if (!await ask(`Forbid ${plural(chosen.length, "permission")} for the whole institution?`, "It is stronger than every extra role. Like them it is kept, but does not change yet what somebody can do.", "Save")) return undefined;
     await send("PATCH", `${org()}/security-restrictions`, { restricted_permissions: chosen });
     await drawRoles();
     return "Saved.";
