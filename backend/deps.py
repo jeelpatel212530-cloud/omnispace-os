@@ -297,11 +297,15 @@ telemetry_engine.live_release.ask_by_mail = lambda tenant_id, to, title, message
 
 
 def _run_attendance_job() -> Dict[str, Any]:
-    """Where an institution wants it, the list of the machine counts when nobody took attendance."""
+    """
+    A class that was cancelled after attendance was taken leaves the sums. And where an institution wants it, the list of the machine
+    counts when nobody took attendance.
+    """
     done = 0
     for tid in _institutions():
-        if store.attendance_settings.get(tid, {}).get("by_itself"):
+        if store.attendance_settings.get(tid, {}).get("by_itself") or attendance.has_cancelled(tid):
             with persistence.change(store, tid):
+                attendance.leave_out_cancelled(tid)
                 done += attendance.finish_classes(tid)
     return {"classes": done}
 

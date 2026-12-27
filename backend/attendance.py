@@ -27,6 +27,7 @@ MARKS = ("P", "L", "E", "A")  # present, late, excused, absent
 DEFAULTS: Dict[str, Any] = {"students": False, "staff": False, "late_after": 10, "by_itself": False, "enough": 75, "keep_days": 1095}
 LIMITS = {"late_after": (0, 60), "enough": (0, 100), "keep_days": (90, 3650)}
 TEACHER_DAYS, ADMIN_DAYS = 7, 30  # how long after a class its attendance can be corrected
+SAME_READING = 5  # minutes
 BEFORE_CLASS = timedelta(minutes=20)  # somebody who comes that early came for this class
 NOBODY_TOOK_IT = timedelta(minutes=10)  # after a class, until the machine's list counts by itself
 TWICE = timedelta(minutes=10)  # a finger put down again this soon says the same thing, not that somebody leaves
@@ -491,30 +492,73 @@ class Attendance:
         if record["state"] != "TAKEN":
             record.update(state="TAKEN", taken_by=by, taken_at=iso_now())
         record["marks"] = pack(marks)
-        self._add_up(record, before, marks)
+        self._add_up(record, {} if record.pop("left_out", False) else before, marks)
 
         counts = self._counts(marks)
         there = counts["P"] + counts["L"]
         ev = self.store.schedules.get(ev["event_id"], ev)
         until = self._they_are_here(tenant_id, ev) if there else None
         if until:
-            self.store.record_signal(ev["space_id"], "ATTENDANCE", True, until, there)
-            self.store.log_occupancy(tenant_id, ev["space_id"], there, True, "ATTENDANCE")
+            people = self._people_in(ev["event_id"])
+            self.store.record_signal(ev["space_id"], "ATTENDANCE", True, until, people)
+            self.store.log_occupancy(tenant_id, ev["space_id"], people, True, "ATTENDANCE")
         self.store.emit_event(tenant_id, "ATTENDANCE_TAKEN", {
             "space_id": ev["space_id"], "room": self._room(ev), "course": option.course, "group": option.group["name"], "present": there, "of": len(marks)})
         return {"event_id": ev["event_id"], "group_id": option.group["group_id"], "group": option.group["name"], "course": option.course, "state": "TAKEN", "counts": counts}
 
+    def _people_in(self, event_id: str) -> int:
+        """How many students are in a class, of all its groups. Where the teacher has taken attendance, that counts, otherwise what a machine saw."""
+        marks = [mark for r in self.store.attendance_records.values() if r["event_id"] == event_id for mark in unpack(r["marks"]).values()]
+        return sum(mark in "PL" for mark in marks)
+
+    @staticmethod
+    def _total_id(record: Dict[str, Any]) -> str:
+        return f"{record['group_id']}:{_key(record['course'])}"
+
     def _add_up(self, record: Dict[str, Any], before: Dict[str, str], now: Dict[str, str]) -> None:
-        total_id = f"{record['group_id']}:{_key(record['course'])}"
+        total_id = self._total_id(record)
         total = self.store.attendance_totals.get(total_id)
         if total is None:
             total = self.store.attendance_totals[total_id] = {
                 "total_id": total_id, "tenant_id": record["tenant_id"], "group_id": record["group_id"], "course": record["course"], "classes": 0, "sums": ""}
+        self._shift(total, before, now)
+
+    @staticmethod
+    def _shift(total: Dict[str, Any], before: Dict[str, str], now: Dict[str, str]) -> None:
+        """Take one class out of the sums as it was `before`, and put it in as it is `now`."""
         sums = _unpack_numbers(total["sums"])
         for marks, step in ((before, -1), (now, 1)):
             for roll, mark in marks.items():
                 sums.setdefault(roll, [0, 0, 0, 0])[MARKS.index(mark)] += step
-        total.update(classes=total["classes"] + (0 if before else 1), sums=_pack_numbers(sums))
+        total.update(classes=total["classes"] + bool(now) - bool(before), sums=_pack_numbers(sums))
+
+    def _is_cancelled(self, record: Dict[str, Any]) -> bool:
+        ev = self.store.schedules.get(record["event_id"])
+        return ev["status"] == "CANCELLED" if ev else bool(record.get("left_out"))
+
+    def _changed_since(self, tenant_id: str, group_id: str = "") -> List[Tuple[Dict[str, Any], Dict[str, str], Dict[str, str]]]:
+        """
+        A class can be cancelled after attendance was taken, and take place after all. The records for which the sums do not know that
+        yet, with what the sums have and what they should have.
+        """
+        found = []
+        for record in self.store.attendance_records.values():
+            if record["tenant_id"] == tenant_id and group_id in ("", record["group_id"]) and record["state"] == "TAKEN":
+                cancelled, marks = self._is_cancelled(record), unpack(record["marks"])
+                if cancelled != bool(record.get("left_out")):
+                    found.append((record, marks if cancelled else {}, {} if cancelled else marks))
+        return found
+
+    def has_cancelled(self, tenant_id: str) -> bool:
+        return bool(self._changed_since(tenant_id))
+
+    def leave_out_cancelled(self, tenant_id: str) -> int:
+        """The regular round writes into the sums what every report already shows."""
+        changed = self._changed_since(tenant_id)
+        for record, before, now in changed:
+            self._add_up(record, before, now)
+            record["left_out"] = not now
+        return len(changed)
 
     # ------------------------------------------------------------------
     # Lists and reports
@@ -562,8 +606,11 @@ class Attendance:
         return [t for t in totals if teachers.get(_key(t["course"]), "") in ("", email)]
 
     def _totals(self, tenant_id: str, group_id: str) -> List[Dict[str, Any]]:
-        found = (t for t in self.store.attendance_totals.values() if t["tenant_id"] == tenant_id and t["group_id"] == group_id)
-        return sorted(found, key=lambda t: t["course"].lower())
+        found = {total_id: dict(t) for total_id, t in self.store.attendance_totals.items() if t["tenant_id"] == tenant_id and t["group_id"] == group_id}
+        for record, before, now in self._changed_since(tenant_id, group_id):
+            if self._total_id(record) in found:
+                self._shift(found[self._total_id(record)], before, now)
+        return sorted(found.values(), key=lambda t: t["course"].lower())
 
     def report(self, tenant_id: str, role: str, email: Optional[str], group_id: str) -> Dict[str, Any]:
         """Everybody of a group with their percentage per course. A teacher sees only the courses they may take."""
@@ -608,7 +655,7 @@ class Attendance:
             raise ValueError("Choose a first and a last day, one year at most.")
         records = [r for r in self.store.attendance_records.values() if r["tenant_id"] == tenant_id and r["group_id"] == group_id]
         records += self.persistence.archived_about(tenant_id, "attendance_records", group_id, begin, end)
-        records = sorted((r for r in records if r["state"] == "TAKEN" and _key(r["course"]) in allowed and begin <= parse_iso(r["start_time"]) < end), key=lambda r: r["start_time"])
+        records = sorted((r for r in records if r["state"] == "TAKEN" and not self._is_cancelled(r) and _key(r["course"]) in allowed and begin <= parse_iso(r["start_time"]) < end), key=lambda r: r["start_time"])
         marks = [unpack(r["marks"]) for r in records]
         head = [f"{parse_iso(r['start_time']).astimezone(zone):%d %b %Y %H:%M} {r['course']}" for r in records]
         return _csv([["Roll number", "Name", *head], *([s["roll"], s["name"], *(m.get(s["roll"], "") for m in marks)] for s in shown["students"])])
@@ -623,12 +670,12 @@ class Attendance:
                 continue
             for total in self._totals(tenant_id, group["group_id"]):
                 sums = _unpack_numbers(total["sums"]).get(roll)
-                if sums:
+                if sums and any(sums):
                     courses.append({
                         "group": group["name"], "course": total["course"], "classes": sum(sums), "percent": percent(sums),
                         **dict(zip(("present", "late", "excused", "absent"), sums, strict=True))})
             for record in self.store.attendance_records.values():
-                if record["tenant_id"] == tenant_id and record["group_id"] == group["group_id"] and record["state"] == "TAKEN":
+                if record["tenant_id"] == tenant_id and record["group_id"] == group["group_id"] and record["state"] == "TAKEN" and not self._is_cancelled(record):
                     mark = unpack(record["marks"]).get(roll)
                     if mark:
                         classes.append({"course": record["course"], "start_time": record["start_time"], "mark": mark})
@@ -709,12 +756,9 @@ class Attendance:
 
     def _rooms_in_use(self, tenant_id: str, running: Dict[str, Dict[str, Any]]) -> None:
         """Students that a machine saw are people in the room of their class."""
-        there: Dict[str, int] = defaultdict(int)
-        for record in self.store.attendance_records.values():
-            if record["tenant_id"] == tenant_id and record["event_id"] in running and record["state"] == "MACHINE":
-                there[record["event_id"]] += len(unpack(record["marks"]))
-        for event_id, people in there.items():
-            ev = self.store.schedules.get(event_id, running[event_id])
+        seen = {r["event_id"] for r in self.store.attendance_records.values() if r["tenant_id"] == tenant_id and r["event_id"] in running and r["state"] == "MACHINE" and unpack(r["marks"])}
+        for event_id in seen:
+            ev, people = self.store.schedules.get(event_id, running[event_id]), self._people_in(event_id)
             until = self._they_are_here(tenant_id, ev)
             if until is None:
                 continue
@@ -738,14 +782,17 @@ class Attendance:
         due = [c for c in classes if parse_iso(c[0]["start_time"]) - BEFORE_CLASS <= at < parse_iso(c[0]["end_time"]) and space_id in (None, c[0]["space_id"])]
         for n, (ev, option, roll) in enumerate(due):
             record = self.store.attendance_records.get(f"{ev['event_id']}:{option.group['group_id']}")
-            seen_before = bool(record) and roll in _unpack_numbers(record["came"])  # type: ignore[index]
+            after = int((at - parse_iso(ev["start_time"])).total_seconds() // 60)
+            came = _unpack_numbers(record["came"]).get(roll) if record else None
+            seen_before = came is not None
+            if came is not None and abs(after - came[0]) <= SAME_READING:
+                return ""  # machines send things twice; it is not about the next class
             nearly_over = parse_iso(ev["end_time"]) - at < timedelta(minutes=10)
             if n + 1 < len(due) and (seen_before or nearly_over):
                 continue  # they came for the next one
             if seen_before:
                 return ""
             record = self._record(tenant_id, ev, option)
-            after = int((at - parse_iso(ev["start_time"])).total_seconds() // 60)
             record["came"] = f"{record['came']} {roll}={after}".strip()
             if record["state"] == "MACHINE":
                 record["marks"] = pack({**unpack(record["marks"]), roll: "L" if after > late_after else "P"})

@@ -223,3 +223,83 @@ class TestTheWayBack(RoomCase):
         self.sensor(room)
         self.job()
         self.assertEqual(self.status(event), "RELEASED_GHOST")
+
+
+class TestAttendance(AttendanceCase):
+    """16, 17, 18: a cancelled class never counts, the same reading twice is one, and a room holds everybody in it."""
+
+    def percent(self, group: str, who: dict | None = None) -> dict:
+        report = self.ok("GET", f"/groups/{group}/report")
+        return {**{s["roll"][-1]: s["percent"] for s in report["students"]}, "classes": sum(c["classes"] for c in report["courses"])}
+
+    def off(self, event: str) -> None:
+        res = self.call("DELETE", f"/api/v1/scheduler/events/{event}", self.admin, tenant_id=COLLEGE)
+        self.assertEqual(res.status_code, 200, res.text)
+
+    def test_a_class_that_is_cancelled_after_attendance_was_taken(self) -> None:
+        group = self.ready()
+        self.take(self.lesson(-200, -140), _1="P", _2="P", _3="P", _4="A")
+        event = self.lesson()
+        self.take(event, _1="A", _2="P", _3="P", _4="P")
+        self.assertEqual(self.percent(group), {"1": 50, "2": 100, "3": 100, "4": 50, "classes": 2})
+        self.off(event)
+        self.assertEqual(self.percent(group), {"1": 100, "2": 100, "3": 100, "4": 0, "classes": 1})
+        mine = self.ok("GET", "/mine", self.student)
+        self.assertEqual(([c["percent"] for c in mine["courses"]], len(mine["classes"])), ([100], 1))
+        day = {"first": self.at(-60 * 24).date().isoformat(), "last": self.at(60 * 24).date().isoformat()}
+        register = self.call("GET", f"/api/v1/attendance/{COLLEGE}/groups/{group}/register.csv", self.admin, **day).text
+        self.assertEqual(register.splitlines()[1].count(","), 2, register)
+        # The regular round writes it down, once
+        for _ in range(2):
+            deps._run_attendance_job()
+            self.assertEqual(self.percent(group), {"1": 100, "2": 100, "3": 100, "4": 0, "classes": 1})
+            self.assertEqual([t["classes"] for t in self.store.attendance_totals.values()], [1])
+        # and a class that takes place after all counts again
+        with deps.persistence.change(self.store, COLLEGE):
+            self.store.schedules[event].update(status="ACTIVE", cancelled_in_app=False)
+        self.assertEqual(self.percent(group), {"1": 50, "2": 100, "3": 100, "4": 50, "classes": 2})
+        self.take(event, _1="P", _2="P", _3="P", _4="P")
+        self.assertEqual(self.percent(group), {"1": 100, "2": 100, "3": 100, "4": 50, "classes": 2})
+        deps._run_attendance_job()
+        self.assertEqual(self.percent(group), {"1": 100, "2": 100, "3": 100, "4": 50, "classes": 2})
+
+    def test_the_machines_list_of_a_cancelled_class_does_not_count_either(self) -> None:
+        group = self.ready(by_itself=True)
+        event = self.lesson(-100, 5)
+        self.came({"person": "21CS001", "at": self.at(-99).isoformat()})
+        self.off(event)
+        self.assertEqual(self.percent(group)["classes"], 0)
+
+    def came(self, *events) -> dict:
+        key = self.call("POST", f"/api/v1/connectors/{COLLEGE}/keys", self.admin, {"label": "Machine"}).json()["key"]
+        res = self.call("POST", f"/api/v1/connectors/{COLLEGE}/attendance", {"X-Connector-Key": key}, {"events": list(events)})
+        self.assertEqual(res.status_code, 200, res.text)
+        return res.json()
+
+    def test_the_same_reading_again_is_not_the_next_class(self) -> None:
+        self.ready()
+        first, second = self.lesson(-50, 5), self.lesson(5, 60)
+        once = {"person": "21CS001", "at": self.at(-12).isoformat()}
+        for _ in range(3):
+            self.came(once)
+        self.came({"person": "21CS001", "at": self.at(-11.5).isoformat()})  # the card twice, to be sure
+        self.assertEqual((self.marks(first)["1"], self.marks(second)["1"]), ("L", None))
+        self.came({"person": "21CS001", "at": self.at(-1).isoformat()})  # now they come for the next one
+        self.assertEqual(self.marks(second)["1"], "P")
+
+    def test_two_groups_in_one_room_are_added_up(self) -> None:
+        self.ready()
+        self.ok("POST", "/groups", body={"name": "CSE 4B", "courses": [{"course": "DBMS", "teacher": ""}]})
+        self.bring("Enrollment No,Student Name\n21CS101,Mira\n21CS102,Om\n21CS103,Tara\n", "CSE 4B")
+        event = self.lesson(cohort_id="CSE 4A, CSE 4B")
+        groups = {g["name"]: g["group_id"] for g in self.ok("GET", "/groups")["groups"]}
+
+        def people() -> int:
+            return self.store.space_live_state["A101"]["anon_device_count"]
+
+        self.ok("PUT", f"/classes/{event}", self.teacher, {"group_id": groups["CSE 4A"], "marks": {}, "rest": "P"})
+        self.assertEqual(people(), 4)
+        self.ok("PUT", f"/classes/{event}", self.teacher, {"group_id": groups["CSE 4B"], "marks": {"21CS101": "A"}, "rest": "P"})
+        self.assertEqual(people(), 6)
+        self.came({"person": "21CS101", "at": self.at(0).isoformat()})  # the machine says one more, the teacher has the last word
+        self.assertEqual(people(), 6)
