@@ -97,6 +97,20 @@ class TestSomebodyIsInTheRoom(InUseCase):
         self.use()
         self.assertEqual(scan(self.colleague, door, "EARLY_RELEASE").status_code, 200)  # they have met
 
+    def test_two_people_want_the_same_room_at_the_same_moment(self) -> None:
+        """Whoever is first has it. A scan at the door does not take it over silently; seeing that it is empty, one frees it first."""
+        scan = lambda who, action: self.post("/api/v1/connectors/qr-scan", who, qr_payload=door, action=action)  # noqa: E731
+        door = deps.qr_plaque_renderer.build_checkin_url(COLLEGE, "A101", "http://x")[0]
+        self.assertEqual(scan(self.teacher, "CLAIM_ADHOC").status_code, 200)
+        for action in ("CLAIM_ADHOC", "CHECK_IN"):
+            self.refused(scan(self.colleague, action), 409, "Somebody else is using A101")
+        self.assertEqual(self.store.space_live_state["A101"]["used_by"], "instructor.north-college@example.com")
+        self.assertEqual(scan(self.colleague, "EARLY_RELEASE").status_code, 200)
+        self.assertEqual(scan(self.colleague, "CLAIM_ADHOC").status_code, 200)
+        self.add_class("A101", 10, 60, "Physics")
+        self.assertEqual(scan(self.teacher, "CHECK_IN").status_code, 200)  # their class is about to begin
+        self.assertNotIn("used_by", self.store.space_live_state["A101"])
+
     def test_a_room_that_is_closed_for_repair_cannot_be_occupied(self) -> None:
         self.post("/api/v1/work-orders", self.manager, space_id="A101", description="The ceiling comes down", priority="HIGH")
         door = deps.qr_plaque_renderer.build_checkin_url(COLLEGE, "A101", "http://x")[0]

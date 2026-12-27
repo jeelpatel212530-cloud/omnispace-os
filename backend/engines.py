@@ -1076,6 +1076,8 @@ class TelemetryAndGhostRoomEngine:
             coming = self.store.classes_by_room(tenant_id, now, now + timedelta(hours=1)).get(space_id, [])
             # A teacher often arrives while the previous class is still on, so a class about to start counts too.
             theirs = [ev for ev in coming if parse_iso(ev["start_time"]) <= now + timedelta(minutes=15)]
+            if not theirs and who and live.get("used_by") not in (None, who) and not ROLE_PERMISSIONS.get(role, {}).get("manage_hierarchy"):
+                raise RoomInUseError(f"Somebody else is using {sp['code']} now. If you are at its door and nobody is inside, free it first.", held=True)
             if theirs:
                 until = self.live_release.checked_in(theirs[-1])
             else:
