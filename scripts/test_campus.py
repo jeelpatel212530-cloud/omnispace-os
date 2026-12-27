@@ -193,8 +193,11 @@ def build_app() -> Tuple[Any, Callable[[str], str]]:
         with persistence.change(store):
             if space_id not in store.space_live_state:
                 raise HTTPException(status_code=404)
-            store.record_signal(space_id, "IOT_WEBHOOK", True, now, 20)["people_seen_at"] = (now - timedelta(hours=1)).isoformat()
-            store.record_signal(space_id, "IOT_WEBHOOK", False, now)
+            live = store.space_live_state[space_id]
+            for known in ("people_seen_at", "seen_by"):
+                live.pop(known, None)
+            store.record_reading(space_id, "IOT_WEBHOOK", 20, now, [], now - timedelta(hours=1))
+            store.record_reading(space_id, "IOT_WEBHOOK", 0, now, [])
         return {"room": store.spaces[space_id]["code"], "sensor": "saw people an hour ago, and nobody now"}
 
     @app.get("/test-login/{key}", response_class=RedirectResponse)
