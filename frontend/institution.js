@@ -64,9 +64,10 @@
   });
 
   // ---- reading materials ------------------------------------------------------------
+  const WHERE = { ON_PREMISE: () => "on our own server", PERSONAL: (m) => `ask ${m.uploaded_by} for it` };
   function drawMaterials(items) {
     fill("ovMaterialsList", items.map((m) => `<li><div><strong>${/^https?:/i.test(m.resource_url || "") ? `<a href="${esc(safeUrl(m.resource_url))}" target="_blank" rel="noopener">${esc(m.title)}</a>` : esc(m.title)}</strong>
-      <div class="muted">${esc([words(m.category), m.discipline, m.summary, /^https?:/i.test(m.resource_url || "") ? "" : m.resource_url].filter(Boolean).join(" · "))}</div></div>
+      <div class="muted">${esc([words(m.category), m.discipline, m.summary, /^https?:/i.test(m.resource_url || "") ? "" : m.resource_url, WHERE[m.storage_target]?.(m)].filter(Boolean).join(" · "))}</div></div>
       ${may("removeMaterial") ? `<button type="button" class="btn small danger" data-act="removeMaterial" data-id="${esc(m.material_id)}" data-title="${esc(m.title)}">Remove</button>` : ""}</li>`).join("") || '<li class="muted">Nothing here yet.</li>');
   }
   onSubmit("ovAddMaterialForm", async (f, form) => {
