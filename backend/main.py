@@ -112,6 +112,7 @@ from backend.routers.agent import router as agent_router
 from backend.routers.attendance import router as attendance_router
 from backend.routers.audit import router as audit_router
 from backend.routers.allocation import router as allocation_router
+from backend.routers.tasks import router as tasks_router
 from backend.routers.foresight import router as foresight_router
 from backend.routers.building_plans import router as building_plans_router
 from backend.routers.exams import router as exams_router
@@ -238,7 +239,7 @@ app = FastAPI(
 
 # Requests that wait for an outside service (AI, speech, cloud). They must not keep a whole institution
 # waiting, so they run without its turn, and once more with it if its data changed in the meantime.
-SLOW_PATHS = re.compile(r"^/api/v1/(copilot/chat$|voice/|spatial/[^/]+/(generate|extract)|(storage|notifications)/.+/test$|storage/.+/backups$|sources/[^/]+/(look|preview|connect|.+/read)$|exams/[^/]+/plans/[^/]+/solve$|room-plans/[^/]+/plans/[^/]+/(solve|classes/[^/]+/room)$|building-plans/[^/]+$|knowledge/[^/]+$)")
+SLOW_PATHS = re.compile(r"^/api/v1/(copilot/chat$|voice/|spatial/[^/]+/(generate|extract)|(storage|notifications)/.+/test$|storage/.+/backups$|sources/[^/]+/(look|preview|connect|.+/read)$|exams/[^/]+/plans/[^/]+/solve$|tasks/[^/]+/[^/]+/step$|room-plans/[^/]+/plans/[^/]+/(solve|classes/[^/]+/room)$|building-plans/[^/]+$|knowledge/[^/]+$)")
 # These open no change of their own here. Signing in makes its change itself, in backend/people.py and backend/local_accounts.py.
 NO_DATA_PATHS = re.compile(
     r"^/(static/.*|sw\.js|manifest\.json|health/live|api/v1/health/live|api/v1/persistence/reset|api/(v1/)?auth/callback|api/v1/auth/password)?$"
@@ -527,6 +528,7 @@ app.include_router(exams_router)
 app.include_router(allocation_router)
 app.include_router(building_plans_router)
 app.include_router(foresight_router)
+app.include_router(tasks_router)
 app.include_router(audit_router)
 app.include_router(agent_router)
 app.include_router(knowledge_router)

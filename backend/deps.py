@@ -66,6 +66,7 @@ from backend.engines import (
 from backend.building_plans import BuildingPlans
 from backend.exam_seats import ExamSeats
 from backend.foresight import Foresight
+from backend.supervisor import Supervisor, recognised
 from backend.exams import ExamPlanner
 from backend.allocation import RoomPlanner
 from backend.governance import GovernanceEngine
@@ -333,6 +334,8 @@ operations_agent = OperationsAgent(store, scheduler_engine, asset_wo_engine)
 operations_agent.teachers_of = _teachers_of
 operations_agent.tell = lambda tenant_id, event, title, message, only_to=(): notification_dispatcher.dispatch(tenant_id, event, title, message, only_to=only_to) and None
 copilot_agent.operations = operations_agent
+copilot_agent.recognise_task = recognised
+supervisor = Supervisor(store, design=building_plans, exams=exam_planner, rooms=room_planner, scheduler=scheduler_engine, trends=attendance_trends, ahead=foresight, knowledge=knowledge, models=ai_models)
 
 
 def _run_agent_job() -> Dict[str, Any]:

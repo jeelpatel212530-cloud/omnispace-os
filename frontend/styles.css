@@ -642,3 +642,10 @@ pre.code-area { white-space: pre-wrap; overflow-wrap: anywhere; margin: 6px 0 0;
 .line-chart .band { fill: #3b82f6; opacity: 0.2; }
 .line-chart .cross { stroke: var(--muted); stroke-width: 1; }
 .line-chart .spot { fill: #3b82f6; stroke: var(--surface); stroke-width: 2; }
+
+/* ---- tasks ---- */
+.steps { display: grid; gap: 10px; margin: 12px 0; padding: 0; list-style: none; }
+.steps li { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 10px; align-items: start; }
+.steps .mark { width: 22px; font-weight: 700; text-align: center; }
+.steps .is-later { color: var(--muted); }
+.steps ul { margin: 4px 0 0; padding-left: 18px; color: var(--muted); font-size: 0.9rem; }

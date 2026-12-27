@@ -7,7 +7,7 @@
   <link rel="manifest" href="/manifest.json" />
   <meta name="theme-color" content="#111a2e" />
   <link rel="icon" href="/static/badges/shadow-wolf.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="/static/styles.css?v=f8b14f03ebd6" />
+  <link rel="stylesheet" href="/static/styles.css?v=16cd0ec9cde3" />
 </head>
 <body class="signed-out">
   <a class="skip-link" href="#main">Go to the content</a>
@@ -48,6 +48,7 @@
         <button type="button" class="tab" data-tab="tab-exams">Exams</button>
         <button type="button" class="tab" data-tab="tab-wayfinding">Find your way</button>
         <button type="button" class="tab" data-tab="tab-assets">Repairs</button>
+        <button type="button" class="tab" data-tab="tab-tasks">Tasks and approvals</button>
         <button type="button" class="tab" data-tab="tab-agent">Operations agent</button>
         <button type="button" class="tab" data-tab="tab-attendance">Attendance</button>
         <button type="button" class="tab" data-tab="tab-ai">Assistant and energy</button>
@@ -496,6 +497,17 @@
     </section>
 
     <!-- OPERATIONS AGENT -->
+    <section id="tab-tasks" class="panel" aria-labelledby="h-tasks">
+      <div class="section-head"><h2 id="h-tasks" tabindex="-1">Tasks and approvals</h2></div>
+      <section class="card"><h3>What should be done?</h3>
+        <form id="taskForm" class="form-grid"><label class="full">In your own words <textarea name="text" rows="3" maxlength="4000" required placeholder="Generate next month's exam timetable"></textarea></label>
+          <div class="inline-actions full"><button type="submit" class="btn primary">Start</button></div></form>
+        <div id="taskExamples" class="pills"></div>
+        <p class="muted">OmniSpace works through the steps while this window is open. It makes drafts and checks them. Before anything on the campus changes, it asks for a yes.</p></section>
+      <section id="taskWaitingCard" class="card hidden"><h3>Waiting for a decision on other pages</h3><ul id="taskWaiting" class="rows"></ul></section>
+      <div id="taskList"></div>
+    </section>
+
     <section id="tab-agent" class="panel" aria-labelledby="h-agent">
       <div class="section-head"><h2 id="h-agent" tabindex="-1">Operations agent</h2><button type="button" class="btn" data-act="agentRun" data-may="agent">Look now</button></div>
       <section class="card"><h3>Your decision</h3><p id="agentState" class="muted"></p><ul id="agentOpen" class="rows"></ul></section>
@@ -997,31 +1009,32 @@
     </div>
   </div>
 
-  <script src="/static/roles.js?v=f8b14f03ebd6"></script>
-  <script src="/static/ui.js?v=f8b14f03ebd6"></script>
-  <script src="/static/app.js?v=f8b14f03ebd6"></script>
-  <script src="/static/rooms.js?v=f8b14f03ebd6"></script>
-  <script src="/static/qr.js?v=f8b14f03ebd6"></script>
-  <script src="/static/bookings.js?v=f8b14f03ebd6"></script>
-  <script src="/static/agent.js?v=f8b14f03ebd6"></script>
-  <script src="/static/allocation.js?v=f8b14f03ebd6"></script>
-  <script src="/static/exams.js?v=f8b14f03ebd6"></script>
-  <script src="/static/sources.js?v=f8b14f03ebd6"></script>
-  <script src="/static/buildings.js?v=f8b14f03ebd6"></script>
-  <script src="/static/building_plans.js?v=f8b14f03ebd6"></script>
-  <script src="/static/foresight.js?v=f8b14f03ebd6"></script>
-  <script src="/static/attendance.js?v=f8b14f03ebd6"></script>
-  <script src="/static/repairs.js?v=f8b14f03ebd6"></script>
-  <script src="/static/visitors.js?v=f8b14f03ebd6"></script>
-  <script src="/static/assistant.js?v=f8b14f03ebd6"></script>
-  <script src="/static/institution.js?v=f8b14f03ebd6"></script>
-  <script src="/static/people.js?v=f8b14f03ebd6"></script>
-  <script src="/static/platform.js?v=f8b14f03ebd6"></script>
-  <script src="/static/platform_access.js?v=f8b14f03ebd6"></script>
-  <script src="/static/advanced.js?v=f8b14f03ebd6"></script>
-  <script src="/static/workspace_spatial.js?v=f8b14f03ebd6"></script>
-  <script src="/static/vertical_and_upgrades.js?v=f8b14f03ebd6"></script>
+  <script src="/static/roles.js?v=16cd0ec9cde3"></script>
+  <script src="/static/ui.js?v=16cd0ec9cde3"></script>
+  <script src="/static/app.js?v=16cd0ec9cde3"></script>
+  <script src="/static/rooms.js?v=16cd0ec9cde3"></script>
+  <script src="/static/qr.js?v=16cd0ec9cde3"></script>
+  <script src="/static/bookings.js?v=16cd0ec9cde3"></script>
+  <script src="/static/agent.js?v=16cd0ec9cde3"></script>
+  <script src="/static/allocation.js?v=16cd0ec9cde3"></script>
+  <script src="/static/exams.js?v=16cd0ec9cde3"></script>
+  <script src="/static/sources.js?v=16cd0ec9cde3"></script>
+  <script src="/static/buildings.js?v=16cd0ec9cde3"></script>
+  <script src="/static/building_plans.js?v=16cd0ec9cde3"></script>
+  <script src="/static/foresight.js?v=16cd0ec9cde3"></script>
+  <script src="/static/tasks.js?v=16cd0ec9cde3"></script>
+  <script src="/static/attendance.js?v=16cd0ec9cde3"></script>
+  <script src="/static/repairs.js?v=16cd0ec9cde3"></script>
+  <script src="/static/visitors.js?v=16cd0ec9cde3"></script>
+  <script src="/static/assistant.js?v=16cd0ec9cde3"></script>
+  <script src="/static/institution.js?v=16cd0ec9cde3"></script>
+  <script src="/static/people.js?v=16cd0ec9cde3"></script>
+  <script src="/static/platform.js?v=16cd0ec9cde3"></script>
+  <script src="/static/platform_access.js?v=16cd0ec9cde3"></script>
+  <script src="/static/advanced.js?v=16cd0ec9cde3"></script>
+  <script src="/static/workspace_spatial.js?v=16cd0ec9cde3"></script>
+  <script src="/static/vertical_and_upgrades.js?v=16cd0ec9cde3"></script>
   <!-- Loaded by app.js the first time somebody uses the voice assistant. -->
-  <script type="text/plain" id="voiceScript" data-src="/static/voice_assistant.js?v=f8b14f03ebd6"></script>
+  <script type="text/plain" id="voiceScript" data-src="/static/voice_assistant.js?v=16cd0ec9cde3"></script>
 </body>
 </html>

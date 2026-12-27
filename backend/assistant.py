@@ -434,6 +434,7 @@ class AICopilotAgent:
         self.models = AiModels(store)
         # Set in backend/deps.py to the regular round, which also tells the office what was freed
         self.free_empty_rooms: Callable[[str], List[Dict[str, Any]]] = lambda tenant: self.telemetry.run_ghost_room_evaluation(tenant)["evaluated_ghosts"]
+        self.recognise_task: Callable[[str], str] = lambda _text: ""  # which task of several steps a sentence asks for (backend/supervisor.py)
 
     def chat(self, tenant_id: str, role: str, prompt: str, **who_and_where: Any) -> Dict[str, Any]:
         """A typed question. The institution can switch this off; see reply() for the rest."""
@@ -558,6 +559,9 @@ class AICopilotAgent:
     # ------------------------------------------------------------------
     def _answer(self, a: Asked, unfinished: Optional[List[str]], only_read: bool, on_screen: Callable[[str], bool]) -> Answer:
         rooms = Rooms(self.store, a.tenant_id)
+        task = "" if a.at_door or a.door_tablet or a.confirmed else self.recognise_task(a.said[0])
+        if task and on_screen("/api/v1/tasks/") and a.role in ("CENTRAL_ADMIN", "FACILITY_MANAGER"):
+            return self._offer_task(a, task)
         change = reading.asked_change(a.text)
         question = reading.is_question(a.text)
         if reading.ONLY_STOP.match(a.text) or (
@@ -583,6 +587,14 @@ class AICopilotAgent:
         if not on_screen(SCREEN_PATHS.get(change, "")) and change != "move_booking":
             raise PermissionDeniedError("Only this institution's own people can do that.")
         return getattr(self, f"_do_{change}")(a, rooms)
+
+    @staticmethod
+    def _offer_task(a: Asked, name: str) -> Answer:
+        """More than one step. The assistant does not begin by itself: it says what would happen, and a button starts it."""
+        steps = {"BUILDING": "draw it, check it, and ask you before it is put into the campus", "EXAMS": "list the exams, work out times and rooms, check every rule, and ask you before it is published",
+                 "ROOMS": "collect the classes, work out better rooms, check every rule, and ask you before the timetable is changed",
+                 "SEATS": "find free rooms with enough seats, check them, and ask you before they are booked", "REPORT": "count rooms, repairs, exams and use, add the forecast, and check the numbers"}[name]
+        return Answer(f"This is a task of several steps. I would {steps}. Shall I start?", "offer_task", args={"task": name}, ui_action={"type": "start_task", "text": a.said[0]})
 
     def _from_documents_or_model(self, a: Asked, answer: Answer, on_screen: Callable[[str], bool]) -> Answer:
         """What the code did not understand, or what is about rules: from the documents, or from the model on this server."""

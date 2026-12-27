@@ -117,8 +117,8 @@ def each_role_sees_what_it_can_use(browser: Browser) -> None:
     want = {
         "student": everybody,
         "teacher": everybody | {"tab-vertical-ops"},
-        "manager": everybody | {"tab-foresight", "tab-allocation", "tab-agent", "tab-vertical-ops", "tab-telemetry", "tab-devops"},
-        "institution-owner": everybody | {"tab-foresight", "tab-allocation", "tab-agent", "tab-vertical-ops", "tab-telemetry", "tab-devops", "tab-governance", "tab-attendance", "tab-building-plans"},
+        "manager": everybody | {"tab-tasks", "tab-foresight", "tab-allocation", "tab-agent", "tab-vertical-ops", "tab-telemetry", "tab-devops"},
+        "institution-owner": everybody | {"tab-tasks", "tab-foresight", "tab-allocation", "tab-agent", "tab-vertical-ops", "tab-telemetry", "tab-devops", "tab-governance", "tab-attendance", "tab-building-plans"},
         "platform-owner": {"tab-governance", "tab-devops"},
     }
     for who, sections in want.items():
@@ -842,6 +842,43 @@ def attendance_from_the_list_to_the_report(browser: Browser) -> None:
     expect(page.locator('#attendanceSettings [name="students"]')).not_to_be_checked()
     for w in (owner, teacher, student, manager):
         assert not w.errors, w.errors
+
+
+def tasks_of_several_steps(browser: Browser) -> None:
+    owner = Window(browser, "institution-owner")
+    # The assistant offers a task, a button starts it, and nothing is on the campus before the yes.
+    page = owner.open("tab-ai")
+    page.fill("#chatPrompt", "Create a new academic building called Banyan Block with two floors and 3 classrooms for 40 students on each floor")
+    page.press("#chatPrompt", "Enter")
+    page.get_by_role("button", name="Start the task").click()
+    card = page.locator("#taskList section").first
+    expect(card).to_contain_text("Needs a yes", timeout=20000)
+    expect(card).to_contain_text("seats for 240 people")
+    assert not page.evaluate("async () => (await api(`/api/v1/state?tenant_id=${here()}`)).buildings.some((b) => b.name === 'Banyan Block')")
+    card.get_by_role("button", name="Yes, do it").click()
+    page.locator("dialog [data-yes]").click()
+    expect(card).to_contain_text("The building is on the campus")
+    page.wait_for_function("() => state.data.buildings.some((b) => b.name === 'Banyan Block')")
+    # Something is missing, so it asks.
+    page.fill('#taskForm [name="text"]', "Allocate classrooms for 60 students")
+    page.get_by_role("button", name="Start", exact=True).click()
+    card = page.locator("#taskList section").first
+    expect(card).to_contain_text("Needs an answer from you")
+    card.locator('[name="day"]').fill(page.evaluate("() => addDays(campusParts().date, 40)"))
+    card.locator('[name="start"]').fill("06:00")
+    card.locator('[name="end"]').fill("07:00")
+    card.get_by_role("button", name="Go on").click()
+    expect(card).to_contain_text("Needs a yes", timeout=20000)
+    card.get_by_role("button", name="No, only keep the draft").click()
+    expect(card).to_contain_text("It was not put into effect")
+    # A report, on a phone too.
+    page.fill('#taskForm [name="text"]', "Generate an institutional performance report")
+    page.get_by_role("button", name="Start", exact=True).click()
+    card = page.locator("#taskList section").first
+    expect(card).to_contain_text("Every number is counted", timeout=20000)
+    page.set_viewport_size(PHONE)
+    assert page.evaluate("() => document.documentElement.scrollWidth <= innerWidth"), "too wide"
+    page.set_viewport_size(LAPTOP)
 
 
 def looking_ahead_and_what_if(browser: Browser) -> None:
@@ -1809,7 +1846,7 @@ CHECKS = [
     signed_out_shows_and_asks_nothing, every_role_loads_only_its_own_institution, slow_sign_in_still_gives_the_right_page, each_role_sees_what_it_can_use,
     signing_out_leaves_nothing, nothing_is_too_wide_on_a_phone, first_room_is_on_the_first_phone_screen, the_counters_add_up, works_with_the_keyboard,
     teacher_uses_and_frees_a_room, a_room_in_use_is_asked_for, door_code_opens_the_room_on_a_phone, qr_codes_occupy_and_free_a_room, booking_clash_and_cancel, timetable_by_day_and_week, a_holiday_makes_a_pause, rooms_for_many_classes_and_the_admin_approves, a_building_from_words_to_the_campus, exams_from_the_list_to_the_timetable, students_have_a_seat_and_more_time, the_assistant_answers_from_a_document_and_asks_before_it_cancels, the_admin_sees_who_changed_what, the_agent_moves_a_class_and_takes_it_back, signing_in_with_a_password_on_an_own_server, timetable_files_are_looked_at_first, own_data_is_found_and_brought_in, every_building_has_the_same_numbers,
-    attendance_from_the_list_to_the_report, looking_ahead_and_what_if, a_code_in_class_a_correction_and_a_forecast, empty_rooms_are_freed_and_given_back, own_storage_with_a_key_that_does_not_work,
+    attendance_from_the_list_to_the_report, tasks_of_several_steps, looking_ahead_and_what_if, a_code_in_class_a_correction_and_a_forecast, empty_rooms_are_freed_and_given_back, own_storage_with_a_key_that_does_not_work,
     student_reports_a_fault_and_staff_repair_it, buildings_and_rooms_are_changed_and_deleted, shifts_equipment_and_walking_times, visitor_from_request_to_leaving, advanced_tools_answer_in_words, admin_runs_the_institution, extra_rights_count_at_once, no_right_opens_a_page_that_is_refused, the_admin_chooses_who_answers_questions, voice_is_loaded_when_it_is_used,
     everything_has_a_name_for_a_screen_reader, platform_asks_and_the_admin_sees_it_first, new_institution_gets_one_first_step, door_tablet, nothing_from_the_data_runs_as_a_script,
 ]
