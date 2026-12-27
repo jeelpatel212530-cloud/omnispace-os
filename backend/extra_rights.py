@@ -103,11 +103,13 @@ RIGHTS: Tuple[Right, ...] = (
         "take_attendance", "Attendance", "Take attendance", "Teachers can do it for their own classes anyway, and with this for every class. A student can do it with this for their own "
         "group, on the same day, as long as the teacher has not. They see the names in their group then.",
         {TEACHER: "PART"}, {MEMBER: CLASS_REPRESENTATIVE, TEACHER: ADMIN, MANAGER: ADMIN},
-        (f"GET {ATT}/today", f"GET {ATT}/classes/{{event_id}}", f"PUT {ATT}/classes/{{event_id}}")),
+        (f"GET {ATT}/today", f"GET {ATT}/classes/{{event_id}}", f"PUT {ATT}/classes/{{event_id}}", f"GET {ATT}/classes/{{event_id}}/code", f"PUT {ATT}/classes/{{event_id}}/code",
+         f"GET {ATT}/requests", f"POST {ATT}/requests/{{request_id}}")),
     Right(
         "see_attendance", "Attendance", "See the attendance of all groups", "The percentages and the register of every group. Teachers see their own groups anyway.",
         {TEACHER: "PART"}, _raised(MEMBER, TEACHER, MANAGER, to=ADMIN),
-        (f"GET {ATT}/reports", f"GET {ATT}/groups/{{group_id}}/report", f"GET {ATT}/groups/{{group_id}}/insights", f"GET {ATT}/groups/{{group_id}}/report.csv", f"GET {ATT}/groups/{{group_id}}/register.csv")),
+        (f"GET {ATT}/reports", f"GET {ATT}/groups/{{group_id}}/report", f"GET {ATT}/groups/{{group_id}}/insights", f"GET {ATT}/groups/{{group_id}}/report.csv", f"GET {ATT}/groups/{{group_id}}/register.csv",
+         f"GET {ATT}/compare", f"GET {ATT}/compare.csv", f"GET {ATT}/over-time", f"GET {ATT}/over-time.csv")),
     Right(
         "student_lists", "Attendance", "Look after the lists of students", "Make groups, bring in lists of students and correct them.",
         {}, _raised(MEMBER, TEACHER, MANAGER, to=ADMIN),

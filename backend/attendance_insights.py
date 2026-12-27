@@ -14,6 +14,7 @@ from statistics import median
 from typing import Any, Dict, List, Optional, Tuple
 
 from backend.attendance import Attendance, _key, _unpack_numbers, still_needed, unpack
+from backend.attendance_trends import Trends
 from backend.core import campus_timezone, parse_iso, utc_now
 
 LOOK_BACK = timedelta(days=120)
@@ -79,18 +80,26 @@ def insights(attendance: Attendance, tenant_id: str, role: str, email: Optional[
     names = {s["roll"]: s["name"] or s["roll"] for s in report["students"]}
     findings = _about_students([c for c in classes if not c.unusual], list(names), now)
     sums = attendance.course_sums(tenant_id, role, email, group_id)
-    students = []
+    trends = Trends(attendance)
+    left, recent = trends.classes_left(tenant_id), trends.recently(tenant_id, group_id)
+    students, close = [], []
     for s in report["students"]:
         courses = [
             {"course": course, "percent": s["courses"][course], **still_needed(per_roll[s["roll"]], enough)}
             for course, per_roll in sums.items() if s["roll"] in per_roll and s["courses"].get(course) is not None]
+        for c in courses:
+            key = _key(c["course"])
+            c["outlook"] = trends.outlook(sums[c["course"]][s["roll"]], left.get((group_id, key), 0), enough, recent.get((key, s["roll"]), (0, 0)))
         low = [c for c in courses if c["needed"]]
+        soon = [c for c in courses if not c["needed"] and c["outlook"].get("chance", 100) < 50]
+        if soon:
+            close.append({"roll": s["roll"], "name": s["name"], "courses": soon})
         if findings.get(s["roll"]) or low:
             students.append({"roll": s["roll"], "name": s["name"], "percent": s["percent"], "findings": findings.get(s["roll"], []), "low": low})
     students.sort(key=lambda s: (-len(s["findings"]), s["percent"] if s["percent"] is not None else 101))
     return {
         "group_id": group_id, "group": report["group"], "enough": enough, "days": LOOK_BACK.days, "classes": len(classes),
-        "enough_classes": len(classes) >= FEWEST_RECENT + FEWEST_BEFORE, "students": students, "empty_classes": unusual, "please_check": _disagreements(classes, names),
+        "enough_classes": len(classes) >= FEWEST_RECENT + FEWEST_BEFORE, "students": students, "close": close, "empty_classes": unusual, "please_check": _disagreements(classes, names),
     }
 
 

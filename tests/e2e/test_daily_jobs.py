@@ -20,6 +20,7 @@ import tempfile
 import time
 import traceback
 import urllib.request
+from datetime import date, timedelta
 from pathlib import Path
 
 from playwright.sync_api import Browser, Page, expect, sync_playwright
@@ -841,6 +842,68 @@ def attendance_from_the_list_to_the_report(browser: Browser) -> None:
     expect(page.locator('#attendanceSettings [name="students"]')).not_to_be_checked()
     for w in (owner, teacher, student, manager):
         assert not w.errors, w.errors
+
+
+def a_code_in_class_a_correction_and_a_forecast(browser: Browser) -> None:
+    owner, s = Window(browser, "institution-owner"), Window(browser, "student", PHONE)
+    page = owner.open("tab-attendance")
+    # Two classes that are on now. In one of them the student was marked absent.
+    page.evaluate("""async () => {
+        const at = (rest) => `/api/v1/attendance/${here()}${rest}`;
+        await send("PUT", at("/settings"), { students: true, staff: true });
+        const students = ["Roll,Name,Email", ...Array.from({ length: 10 }, (_, n) => `77X${n},Student ${n},${n ? "" : "student@test.invalid"}`)].join("\\n");
+        await send("POST", at("/students"), { file_name: "s.csv", file_base64: btoa(students), group: "Bio 1", apply: true });
+        const g = (await api(at("/groups"))).groups.find((x) => x.name === "Bio 1");
+        await send("PUT", at(`/groups/${g.group_id}`), { name: "Bio 1", department: "Life sciences", courses: [{ course: "Botany", teacher: "" }, { course: "Zoology", teacher: "" }] });
+        const today = campusParts().date;
+        const rooms = state.data.spaces.filter((x) => x.live_state === "AVAILABLE").slice(-2).map((x) => x.code);
+        const lines = ["course_code,room_code,date,start_time,end_time,group,day", ...["Botany", "Zoology"].map((c, n) => `${c},${rooms[n]},${today},00:01,23:59,Bio 1,`)];
+        await send("POST", "/api/v1/etl/sanitize-csv", { csv_text: lines.join("\\n"), first_day: today, last_day: today, apply: true });
+        const zoology = (await api(at("/today"))).classes.find((x) => x.course === "Zoology");
+        await send("PUT", at(`/classes/${encodeURIComponent(zoology.event_id)}`), { group_id: g.group_id, marks: { "77X0": "A" }, rest: "P" });
+        await refreshState(); }""")
+    page.locator('#attendanceViews [data-view="today"]').click()
+    page.locator("#attendanceClasses li", has_text="Botany").get_by_role("button", name="Take attendance").click()
+    page.get_by_role("button", name="Let students check in with a code").click()
+    expect(page.locator("#codeCount")).to_have_text("0 of 10 have checked in")
+    link = page.locator("#codePicture").get_attribute("data-link")
+    # The student's phone opens the address in the code.
+    phone = s.page
+    phone.goto(link)
+    expect(phone.locator("#toast")).to_contain_text("You are checked in: Botany")
+    expect(page.locator("#codeCount")).to_have_text("1 of 10 have checked in", timeout=9000)
+    page.locator("dialog").get_by_role("button", name="Stop and look at the list").click()
+    expect(page.locator("#classInfo")).to_contain_text("from the code on the screen")
+    page.locator("#classForm select").select_option("P")
+    page.locator("#classForm button[type=submit]").click()
+    # The student says that one class is wrong, and the admin corrects it.
+    phone = s.open("tab-attendance")
+    phone.get_by_text("My last classes").click()
+    phone.locator("#myAttendance li", has_text="Absent").get_by_role("button", name="This is wrong").first.click()
+    phone.locator("dialog").get_by_role("button", name="Ask my teacher").click()
+    expect(phone.locator("#myAttendance")).to_contain_text("You asked")
+    page.reload()
+    page = owner.open("tab-attendance")
+    expect(page.locator('[data-tab="tab-attendance"] .tab-count')).to_contain_text("1")
+    expect(page.locator("#requestList")).to_contain_text('marked as absent, says "I was there"')
+    page.locator("#requestList").get_by_role("button", name="Correct it").click()
+    expect(page.locator("#requestsCard")).to_be_hidden()
+    # A server that was started a minute ago has no past, so the numbers of the past weeks are given here; the forecast is the real one.
+    sys.path.insert(0, str(ROOT))
+    from backend.forecast import forecast
+
+    past = [84, 82, 85, 80, 83, 81, 78, 82, 80, 77, 79, 78]
+    day = lambda n: str(date(2026, 9, 7) + timedelta(weeks=n))  # noqa: E731
+    comes = forecast(past, 4, 0, 0, 100)
+    comes["points"] = [{"from": day(len(past) + n), **p} for n, p in enumerate(comes["points"])]
+    page.route("**/over-time?*", lambda route: route.fulfill(json={
+        "step": "week", "first": day(0), "last": "", "classes": 60, "percent": 80.8, "enough": 75, "points": [{"from": day(n), "classes": 5, "percent": v} for n, v in enumerate(past)], "forecast": comes}))
+    page.locator('#attendanceViews [data-view="compare"]').click()
+    page.select_option("#compareGroup", label="Bio 1")
+    expect(page.locator("#forecastText")).to_contain_text("off by")
+    expect(page.locator("#overTimeChart .band")).to_have_count(1)
+    page.select_option('#compareForm [name="by"]', "department")
+    expect(page.locator("#compareTable")).to_contain_text("Life sciences")
 
 
 def own_storage_with_a_key_that_does_not_work(browser: Browser) -> None:
@@ -1716,7 +1779,7 @@ CHECKS = [
     signed_out_shows_and_asks_nothing, every_role_loads_only_its_own_institution, slow_sign_in_still_gives_the_right_page, each_role_sees_what_it_can_use,
     signing_out_leaves_nothing, nothing_is_too_wide_on_a_phone, first_room_is_on_the_first_phone_screen, the_counters_add_up, works_with_the_keyboard,
     teacher_uses_and_frees_a_room, a_room_in_use_is_asked_for, door_code_opens_the_room_on_a_phone, qr_codes_occupy_and_free_a_room, booking_clash_and_cancel, timetable_by_day_and_week, a_holiday_makes_a_pause, rooms_for_many_classes_and_the_admin_approves, a_building_from_words_to_the_campus, exams_from_the_list_to_the_timetable, students_have_a_seat_and_more_time, the_assistant_answers_from_a_document_and_asks_before_it_cancels, the_admin_sees_who_changed_what, the_agent_moves_a_class_and_takes_it_back, signing_in_with_a_password_on_an_own_server, timetable_files_are_looked_at_first, own_data_is_found_and_brought_in, every_building_has_the_same_numbers,
-    attendance_from_the_list_to_the_report, empty_rooms_are_freed_and_given_back, own_storage_with_a_key_that_does_not_work,
+    attendance_from_the_list_to_the_report, a_code_in_class_a_correction_and_a_forecast, empty_rooms_are_freed_and_given_back, own_storage_with_a_key_that_does_not_work,
     student_reports_a_fault_and_staff_repair_it, buildings_and_rooms_are_changed_and_deleted, shifts_equipment_and_walking_times, visitor_from_request_to_leaving, advanced_tools_answer_in_words, admin_runs_the_institution, extra_rights_count_at_once, no_right_opens_a_page_that_is_refused, the_admin_chooses_who_answers_questions, voice_is_loaded_when_it_is_used,
     everything_has_a_name_for_a_screen_reader, platform_asks_and_the_admin_sees_it_first, new_institution_gets_one_first_step, door_tablet, nothing_from_the_data_runs_as_a_script,
 ]

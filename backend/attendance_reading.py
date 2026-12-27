@@ -15,7 +15,7 @@ MARKS = {"P": "present", "L": "late", "E": "excused", "A": "absent"}
 
 @dataclass
 class Heard:
-    kind: str  # TAKE, START, WHO, HOW_MANY, MINE, STAFF_IN, STAFF_OUT, NOTHING
+    kind: str  # TAKE, START, WHO, HOW_MANY, MINE, STAFF_IN, STAFF_OUT, BELOW, COMPARE, OVER_TIME, NOTHING
     rest: Optional[str] = None  # the mark of everybody who is not named; None: they stay as they are
     named: Dict[str, List[str]] = field(default_factory=dict)  # mark: who, as it was said
     text: str = ""
@@ -29,6 +29,9 @@ _STAFF_IN = re.compile(r"\b(?:clock|punch)(?:ing)?\s+(?:me\s+)?in\b|\bmark\s+me\
 _MINE = re.compile(r"\bmy\s+(?:own\s+)?(?:attendance|absences?|percentage)\b|\b(?:was|am)\s+i\s+(?:marked\s+)?(?:absent|present|late)\b|\bhow\s+(?:often|many\s+times)\s+(?:was|have)\s+i\b")
 _WHO = re.compile(r"\b(?:who|which\s+students?|whom)\b.*\b(?:absent|missing|present|late|not\s+(?:here|there|come|came))\b|\b(?:list|show|name)\s+(?:me\s+)?(?:the\s+|all\s+)*(?:absent|absentees)|^(?:is|was|are|were)\b.*\b(?:absent|present|late)\b")
 _HOW_MANY = re.compile(r"\bhow\s+many\b.*\b(?:absent|present|missing|late|came|here)\b|\battendance\s+(?:summary|percentage|today)\b")
+_BELOW = re.compile(r"\b(?:below|under|less\s+than|short\s+of|not\s+enough|low|lowest|poor|shortage)\b")
+_COMPARE = re.compile(r"\b(?:compar\w*|wise|which\s+(?:department|group|section|course|subject|teacher|weekday|day)|(?:by|per|each|every)\s+(?:department|group|section|course|subject|teacher|weekday|day))\b")
+_OVER_TIME = re.compile(r"\b(?:trend\w*|forecast\w*|predict\w*|over\s+time|develop\w*|next\s+(?:weeks?|months?)|each\s+week|weekly|per\s+week|monthly)\b")
 _NOT_TO = re.compile(r"\b(?:don't|do\s+not|dont|never|not\s+yet)\s+(?:mark|take|save|put|set)\b")
 _EVERYONE = re.compile(r"\b(?:all|every(?:one|body)|sab(?:hi)?|the\s+(?:whole|entire|full)\s+class|whole\s+class|full\s+class)\b")
 _NOBODY = re.compile(r"\b(?:nobody|no\s+one|noone|none)\b|\bkoi\b(?=.*\bnahin?\b)")
@@ -123,6 +126,10 @@ def hear(text: str, names: Sequence[str] = ()) -> Optional[Heard]:
         return Heard("NOTHING", text=said)
     if _MINE.search(said):
         return Heard("MINE", text=said)
+    if "attendance" in said:  # about many classes, not about one
+        for kind, words in (("BELOW", _BELOW), ("COMPARE", _COMPARE), ("OVER_TIME", _OVER_TIME)):
+            if words.search(said):
+                return Heard(kind, text=said)
     if _HOW_MANY.search(said):
         return Heard("HOW_MANY", text=said)
     if _WHO.search(said) or question and marked:

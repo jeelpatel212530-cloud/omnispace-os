@@ -627,3 +627,18 @@ pre.code-area { white-space: pre-wrap; overflow-wrap: anywhere; margin: 6px 0 0;
 .floor-plan .handle[data-side="E"], .floor-plan .handle[data-side="W"] { cursor: ew-resize; }
 .floor-plan .handle[data-side="N"], .floor-plan .handle[data-side="S"] { cursor: ns-resize; }
 @media (max-width: 700px) { .floor-plan { height: 360px; } }
+
+/* ---- attendance: code in class, compare ---- */
+#codePicture { display: block; width: min(70vh, 100%); margin: 8px auto; background: #fff; border-radius: 10px; }
+#codePicture path { fill: #000; }
+.big-line { font-size: 1.3rem; text-align: center; }
+.tab-count { display: inline-block; min-width: 20px; padding: 1px 6px; border-radius: 99px; background: #7c2d12; color: #ffedd5; font-size: 0.74rem; font-weight: 700; text-align: center; }
+.line-chart { display: block; width: 100%; max-width: 900px; }
+.line-chart text { fill: var(--muted); font-size: 12px; }
+.line-chart .grid { stroke: var(--border); stroke-width: 1; }
+.line-chart .limit { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 2 4; }
+.line-chart .line { fill: none; stroke: #3b82f6; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.line-chart .ahead { stroke-dasharray: 6 5; }
+.line-chart .band { fill: #3b82f6; opacity: 0.2; }
+.line-chart .cross { stroke: var(--muted); stroke-width: 1; }
+.line-chart .spot { fill: #3b82f6; stroke: var(--surface); stroke-width: 2; }

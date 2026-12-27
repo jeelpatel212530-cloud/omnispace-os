@@ -518,6 +518,7 @@ COLLECTIONS: Dict[str, Any] = {
     "student_groups": Records(_by_field),
     "attendance_records": Records(_by_field, shared_with_reads=True),
     "attendance_totals": Records(_by_field, shared_with_reads=True),
+    "attendance_requests": Records(_by_field),  # students ask for a correction, backend/attendance_codes.py
     "staff_days": Records(_by_field, shared_with_reads=True),
 }
 

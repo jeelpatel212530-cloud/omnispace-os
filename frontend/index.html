@@ -7,7 +7,7 @@
   <link rel="manifest" href="/manifest.json" />
   <meta name="theme-color" content="#111a2e" />
   <link rel="icon" href="/static/badges/shadow-wolf.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="/static/styles.css?v=d7d6d2bdd547" />
+  <link rel="stylesheet" href="/static/styles.css?v=9711efd67342" />
 </head>
 <body class="signed-out">
   <a class="skip-link" href="#main">Go to the content</a>
@@ -391,6 +391,7 @@
         <button type="button" class="pill" data-act="attendanceView" data-view="staff" data-may="staffList" aria-pressed="false">Staff</button>
         <button type="button" class="pill" data-act="attendanceView" data-view="reports" data-may="attendanceReports" aria-pressed="false">Reports</button>
         <button type="button" class="pill" data-act="attendanceView" data-view="insights" data-may="attendanceReports" aria-pressed="false">Worth a look</button>
+        <button type="button" class="pill" data-act="attendanceView" data-view="compare" data-may="attendanceReports" aria-pressed="false">Compare and forecast</button>
         <button type="button" class="pill" data-act="attendanceView" data-view="groups" data-may="studentLists" aria-pressed="false">Groups of students</button>
         <button type="button" class="pill" data-act="attendanceView" data-view="settings" data-may="manageAttendance" aria-pressed="false">Settings</button>
       </div>
@@ -399,6 +400,7 @@
         <section id="hereCard" class="card" data-may="staffHere"><div class="card-head"><h3>Are you here?</h3><span id="hereState" class="badge"></span></div>
           <p id="hereText"></p><div id="hereButtons" class="inline-actions"></div>
           <details><summary>My last days</summary><ul id="myDays" class="rows plain"></ul></details></section>
+        <section id="requestsCard" class="card hidden"><h3>Students ask for a correction</h3><ul id="requestList" class="rows"></ul></section>
         <section class="card" data-may="myAttendance"><h3>My attendance</h3><div id="myAttendance"></div></section>
         <section id="classesCard" class="card" data-may="takeAttendance">
           <div class="card-head"><h3>Classes</h3><span class="date-steps">
@@ -410,6 +412,7 @@
         <section id="classCard" class="card hidden" aria-labelledby="classTitle">
           <div class="card-head"><h3 id="classTitle" tabindex="-1"></h3><button type="button" class="btn small" data-act="closeClass">Back to all classes</button></div>
           <p id="classInfo" class="muted"></p><div id="classGroups" class="inline-actions"></div>
+          <div class="inline-actions"><button type="button" id="btnShowCode" class="btn" data-act="showCode">Let students check in with a code</button></div>
           <ul id="classList" class="marks"></ul>
           <form id="classForm" class="save-bar hidden"><span id="classCounts" aria-live="polite"></span>
             <label id="classRest">Everybody else is <select name="rest"><option value="P">present</option><option value="A">absent</option></select></label>
@@ -438,6 +441,20 @@
           <div id="insightList"></div></section>
       </div>
 
+      <div data-attendance="compare" class="hidden">
+        <section class="card"><form id="compareForm" class="filters"><label>Group <select id="compareGroup" name="group_id"></select></label>
+            <label>From <input name="first" type="date" /></label><label>To <input name="last" type="date" /></label>
+            <label>Over time <select name="step"><option value="week">each week</option><option value="day">each day</option><option value="month">each month</option></select></label>
+            <label>Side by side <select name="by"><option value="group">groups</option><option value="department">departments</option><option value="course">courses</option><option value="teacher">teachers</option><option value="weekday">days of the week</option><option value="hour">times of day</option></select></label></form>
+          <h3>Over time</h3><p id="overTimeText"></p>
+          <div id="overTime"><svg id="overTimeChart" class="line-chart" role="img" aria-label="Attendance over time, with a forecast. The same numbers are in the table below."></svg><p id="overTimeNow" class="muted"></p></div>
+          <p id="forecastText"></p>
+          <details><summary>The numbers</summary><div id="overTimeTable" class="table-wrap scroll"></div></details>
+          <h3>Side by side</h3><div id="compareTable"></div>
+          <p class="muted">Compared are whole classes, never single students. A difference is only called clear when it is hardly chance. It still does not say why: another subject or an early hour can be the reason. Nothing here should be the only reason for a decision about anybody.</p>
+          <div class="inline-actions"><button type="button" class="btn" data-act="overTimeCsv">Save over time as a spreadsheet</button><button type="button" class="btn" data-act="compareCsv">Save side by side as a spreadsheet</button></div></section>
+      </div>
+
       <div data-attendance="groups" class="hidden">
         <section class="card"><div class="card-head"><h3>Groups of students</h3><button type="button" class="btn small" data-act="editGroup">Add a group</button></div>
           <p class="muted">A group is a section or batch that sits in classes together. OmniSpace knows from the course which group is in which class.</p>
@@ -462,6 +479,7 @@
             <label>Somebody is late after <select name="late_after"><option value="0">0 minutes</option><option value="5">5 minutes</option><option value="10">10 minutes</option><option value="15">15 minutes</option><option value="20">20 minutes</option><option value="30">30 minutes</option></select></label>
             <label>Students need at least, percent <input name="enough" type="number" min="0" max="100" required /></label>
             <label>Kept for <select name="keep_days"><option value="365">1 year</option><option value="1095">3 years</option><option value="1825">5 years</option><option value="3650">10 years</option></select></label>
+            <label>The term begins <input name="term_first" type="date" /></label><label>and ends <input name="term_last" type="date" /></label>
             <label class="check full"><input type="checkbox" name="by_itself" /> When nobody took attendance, the list of the machine counts after the class</label>
             <div class="full"><button type="submit" class="btn primary">Save</button></div></form></section>
         <section class="card"><h3>Smart attendance machines</h3>
@@ -959,30 +977,30 @@
     </div>
   </div>
 
-  <script src="/static/roles.js?v=d7d6d2bdd547"></script>
-  <script src="/static/ui.js?v=d7d6d2bdd547"></script>
-  <script src="/static/app.js?v=d7d6d2bdd547"></script>
-  <script src="/static/rooms.js?v=d7d6d2bdd547"></script>
-  <script src="/static/qr.js?v=d7d6d2bdd547"></script>
-  <script src="/static/bookings.js?v=d7d6d2bdd547"></script>
-  <script src="/static/agent.js?v=d7d6d2bdd547"></script>
-  <script src="/static/allocation.js?v=d7d6d2bdd547"></script>
-  <script src="/static/exams.js?v=d7d6d2bdd547"></script>
-  <script src="/static/sources.js?v=d7d6d2bdd547"></script>
-  <script src="/static/buildings.js?v=d7d6d2bdd547"></script>
-  <script src="/static/building_plans.js?v=d7d6d2bdd547"></script>
-  <script src="/static/attendance.js?v=d7d6d2bdd547"></script>
-  <script src="/static/repairs.js?v=d7d6d2bdd547"></script>
-  <script src="/static/visitors.js?v=d7d6d2bdd547"></script>
-  <script src="/static/assistant.js?v=d7d6d2bdd547"></script>
-  <script src="/static/institution.js?v=d7d6d2bdd547"></script>
-  <script src="/static/people.js?v=d7d6d2bdd547"></script>
-  <script src="/static/platform.js?v=d7d6d2bdd547"></script>
-  <script src="/static/platform_access.js?v=d7d6d2bdd547"></script>
-  <script src="/static/advanced.js?v=d7d6d2bdd547"></script>
-  <script src="/static/workspace_spatial.js?v=d7d6d2bdd547"></script>
-  <script src="/static/vertical_and_upgrades.js?v=d7d6d2bdd547"></script>
+  <script src="/static/roles.js?v=9711efd67342"></script>
+  <script src="/static/ui.js?v=9711efd67342"></script>
+  <script src="/static/app.js?v=9711efd67342"></script>
+  <script src="/static/rooms.js?v=9711efd67342"></script>
+  <script src="/static/qr.js?v=9711efd67342"></script>
+  <script src="/static/bookings.js?v=9711efd67342"></script>
+  <script src="/static/agent.js?v=9711efd67342"></script>
+  <script src="/static/allocation.js?v=9711efd67342"></script>
+  <script src="/static/exams.js?v=9711efd67342"></script>
+  <script src="/static/sources.js?v=9711efd67342"></script>
+  <script src="/static/buildings.js?v=9711efd67342"></script>
+  <script src="/static/building_plans.js?v=9711efd67342"></script>
+  <script src="/static/attendance.js?v=9711efd67342"></script>
+  <script src="/static/repairs.js?v=9711efd67342"></script>
+  <script src="/static/visitors.js?v=9711efd67342"></script>
+  <script src="/static/assistant.js?v=9711efd67342"></script>
+  <script src="/static/institution.js?v=9711efd67342"></script>
+  <script src="/static/people.js?v=9711efd67342"></script>
+  <script src="/static/platform.js?v=9711efd67342"></script>
+  <script src="/static/platform_access.js?v=9711efd67342"></script>
+  <script src="/static/advanced.js?v=9711efd67342"></script>
+  <script src="/static/workspace_spatial.js?v=9711efd67342"></script>
+  <script src="/static/vertical_and_upgrades.js?v=9711efd67342"></script>
   <!-- Loaded by app.js the first time somebody uses the voice assistant. -->
-  <script type="text/plain" id="voiceScript" data-src="/static/voice_assistant.js?v=d7d6d2bdd547"></script>
+  <script type="text/plain" id="voiceScript" data-src="/static/voice_assistant.js?v=9711efd67342"></script>
 </body>
 </html>

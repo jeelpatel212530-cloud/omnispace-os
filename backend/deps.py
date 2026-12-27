@@ -21,6 +21,8 @@ from fastapi import HTTPException, Request
 
 from backend import archive, backup, extra_rights
 from backend.attendance import Attendance
+from backend.attendance_codes import Codes
+from backend.attendance_trends import Trends
 from backend.audit_trail import AuditTrail
 from backend.attendance_assistant import AttendanceAssistant
 from backend.assistant import AICopilotAgent
@@ -292,7 +294,9 @@ data_sources = DataSources(
 
 
 attendance = Attendance(store, tenant_vault, persistence, members=governance_engine.members)
-copilot_agent.attendance = AttendanceAssistant(store, tenant_vault, attendance)
+attendance_trends = Trends(attendance)
+attendance_codes = Codes(attendance)
+copilot_agent.attendance = AttendanceAssistant(store, tenant_vault, attendance, attendance_trends)
 attendance.class_is_here = telemetry_engine.class_is_here
 copilot_agent.free_empty_rooms = free_empty_rooms
 
@@ -335,8 +339,11 @@ def _run_attendance_job() -> Dict[str, Any]:
     """
     done = 0
     for tid in _institutions():
-        if store.attendance_settings.get(tid, {}).get("by_itself") or attendance.has_cancelled(tid):
+        old = attendance_codes.too_old(tid)
+        if store.attendance_settings.get(tid, {}).get("by_itself") or attendance.has_cancelled(tid) or old:
             with persistence.change(store, tid):
+                for request_id in old:
+                    store.attendance_requests.pop(request_id, None)
                 attendance.leave_out_cancelled(tid)
                 done += attendance.finish_classes(tid)
     return {"classes": done}

@@ -146,6 +146,7 @@
 
   async function scanned(code) {
     $("qrTypedForm").querySelector(".form-msg")?.remove(); // the last answer was about something else
+    if (/[?&]attend=/.test(code)) return told(await window.checkInToClass(code)); // the code of a class, not of a door
     const sp = window.doorScan.remember(code);
     if (mode === "open") return window.openRoom(sp.space_id);
     if (mode === "fault") return reportBroken(sp, code);

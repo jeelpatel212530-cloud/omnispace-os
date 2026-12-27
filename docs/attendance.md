@@ -11,6 +11,15 @@ this part is **off until the institution's admin switches it on**, and it is bui
 - **Smart attendance machines** (card, fingerprint, face) send only "this number came at 9:03". A student who is due in a
   class then is marked present, or late. The teacher sees that and has the last word. If the institution wants, the
   machine's list is taken over by itself when a class is over and nobody took attendance.
+- **A code in class.** The teacher presses *Let students check in with a code* and shows the screen. Students scan it with their phone, signed in to
+  OmniSpace. The code changes every 20 seconds and stops working when the window is closed. Students land on the list like with a machine: the teacher
+  sees who and when, and has the last word. No place, no picture and nothing about the phone is asked for. **Honest limit:** somebody in the
+  room can send the code to a friend within those seconds. The number of those who checked in stands beside it, so a look into the room helps.
+- **Corrections.** For 7 days a student can say about a class "I was there", "I came late" or "I was excused". Only a choice, no words, so that
+  nobody writes down why they were ill. The teacher or the admin decides; nothing changes before. After two answers they have to talk to each other.
+- **Compare and forecast.** Per day, week or month, and departments, groups, courses, teachers (admin only), weekdays and hours side by side.
+- **What is still possible.** From the classes left in the timetable: whether somebody can still reach the percentage that is needed, and where they
+  probably end if they go on as they did.
 - Attendance also tells OmniSpace that a room is really in use, and how many people are in it.
 
 ## What is stored
@@ -22,6 +31,7 @@ this part is **off until the institution's admin switches it on**, and it is bui
 | Sums per roll number and course | plain, without a name | as long as the group |
 | Who needs more time or a step-free room in exams | encrypted, see [exams](exams.md) | until the admin removes it |
 | Who sits where in a published exam | encrypted | until the plan is taken back or deleted |
+| A question for a correction: roll number, class, what was and what should be | plain, without a name | 30 days after the answer |
 | Staff: date, came, went | with the email that is in the list of members anyway | the same |
 
 A teacher can correct a class for 7 days, the admin for 30. Every correction notes who made it and when. When the admin has
@@ -43,7 +53,22 @@ Never: fingerprints, faces, photos, phone numbers, addresses, reasons for being 
 | Admin | everything of the institution |
 | Platform owner and master admins | nothing, **also not when the institution has given them access** |
 
+## Comparing and forecasts: what the numbers mean
+
+- **Compared are classes, not students.** Sixty students who stay away from one lecture are one event. The range beside a percentage comes from how much
+  the classes differ among themselves. With fewer than 5 classes nothing is said.
+- **"Clearly lower" means hardly chance** (95 %, and stricter the more is compared), and at least 3 points. It does not say why.
+- **The forecast is tried on the past first.** Six simple methods forecast what is known already; the simplest guess ("as last time") stays unless another one
+  was at least 5 % closer. The page says how far off it was. The band should hold the number in 80 of 100 cases, as long as things go on as before:
+  holidays, a strike or a new timetable are not in it. Fewer than 8 weeks: no forecast. Weeks with fewer than 3 classes are left out.
+- **For one student** the range takes in that a few classes say little about somebody, and counts the last three weeks twice.
+- **No decision is made by it.** Nobody is warned, marked or shut out by a forecast. It is a reason to talk to somebody in time.
+- Tested with made-up numbers (`tests/test_attendance_trends.py`), not yet with the attendance of a real institution. The begin and end of the term
+  are set under *Settings*; without them the forecast goes four weeks ahead and the timetable half a year.
+
 ## The assistant
+
+"Show students whose attendance is below 75%", "Compare department-wise attendance" and "How does attendance develop?" are answered from the same numbers.
 
 Sentences about attendance are understood by the program itself and never go to an AI service. The history of the
 assistant keeps "(about attendance)" instead of the words. **Honest limit:** when somebody *speaks* in Chrome, the browser

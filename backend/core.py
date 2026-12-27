@@ -378,6 +378,7 @@ class OmniSpaceStore:
         self.student_groups: Dict[str, Dict[str, Any]] = {}
         self.attendance_records: Dict[str, Dict[str, Any]] = {}
         self.attendance_totals: Dict[str, Dict[str, Any]] = {}
+        self.attendance_requests: Dict[str, Dict[str, Any]] = {}
         self.staff_days: Dict[str, Dict[str, Any]] = {}
         self.notification_dispatch_log: List[Dict[str, Any]] = []
         self.voice_configs: Dict[str, Dict[str, Any]] = {}

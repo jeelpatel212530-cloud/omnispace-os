@@ -508,6 +508,7 @@ async function start() {
     state.tenantId = (await api("/api/v1/state")).active_org.tenant_id;
   }
   const room = asked.get("qr_room");
+  const attend = asked.get("attend"); // the code of a class, scanned with the camera of the phone
   if (room) window.doorScan?.arrive(room, asked.get("tenant"), window.location.href);
   const wanted = location.hash.slice(1);
   if (asked.size) history.replaceState(null, "", window.location.pathname + location.hash);
@@ -521,6 +522,7 @@ async function start() {
   document.querySelector(`#phaseTabs [data-tab="${state.section}"]`)?.setAttribute("aria-current", "page");
   if (isPlatformRole(state.role) && state.tenantId) await window.platformPage.loadInstitutions();
   await chooseInstitution(state.tenantId);
+  if (attend) window.checkInToClass(`attend=${attend}`).then(async (text) => { toast(text); await refreshState(); openSection("tab-attendance"); }).catch((err) => toast(err.message, true));
   api("/api/v1/governance/badges").then((res) => { // the emblems beside the roles
     state.roleBadges = res.badges;
     renderAccount();

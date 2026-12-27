@@ -14,7 +14,10 @@ from pydantic import ConfigDict, Field
 from backend.attendance import ADMINS
 from backend.attendance_insights import insights
 from backend.core import parse_campus_time
-from backend.deps import _authorize, _authorize_device, _handle_err, _require_role, _session_email, attendance, exam_seats, require_access, store
+from backend.deps import (
+    _authorize, _authorize_device, _handle_err, _require_role, _session_email, attendance, attendance_codes, attendance_trends, exam_seats, require_access, store,
+)
+from backend.public_address import public_address
 from backend.routers.body import Body, FileText
 
 router = APIRouter(tags=["attendance"], dependencies=[Depends(require_access)])
@@ -30,6 +33,8 @@ class SettingsReq(Body):
     by_itself: Optional[bool] = None
     enough: Optional[int] = None
     keep_days: Optional[int] = None
+    term_first: Optional[str] = Field(default=None, max_length=10)
+    term_last: Optional[str] = Field(default=None, max_length=10)
 
 
 class Course(Body):
@@ -40,6 +45,7 @@ class Course(Body):
 class GroupReq(Body):
     name: str = Field(max_length=80)
     courses: Optional[List[Course]] = Field(default=None, max_length=60)
+    department: Optional[str] = Field(default=None, max_length=80)
 
 
 class StudentsReq(Body):
@@ -146,7 +152,7 @@ def list_groups(target_tenant_id: str, request: Request) -> Dict[str, Any]:
 def add_group(target_tenant_id: str, req: GroupReq, request: Request) -> Dict[str, Any]:
     try:
         role, _ = _who(request, target_tenant_id)
-        return attendance.save_group(target_tenant_id, role, req.name, [c.model_dump() for c in req.courses or []])
+        return attendance.save_group(target_tenant_id, role, req.name, [c.model_dump() for c in req.courses or []], department=req.department)
     except Exception as exc:
         _handle_err(exc)
 
@@ -155,7 +161,7 @@ def add_group(target_tenant_id: str, req: GroupReq, request: Request) -> Dict[st
 def change_group(target_tenant_id: str, group_id: str, req: GroupReq, request: Request) -> Dict[str, Any]:
     try:
         role, _ = _who(request, target_tenant_id)
-        return attendance.save_group(target_tenant_id, role, req.name, None if req.courses is None else [c.model_dump() for c in req.courses], group_id)
+        return attendance.save_group(target_tenant_id, role, req.name, None if req.courses is None else [c.model_dump() for c in req.courses], group_id, req.department)
     except Exception as exc:
         _handle_err(exc)
 
@@ -283,7 +289,128 @@ def group_register_file(
 def my_attendance(target_tenant_id: str, request: Request) -> Dict[str, Any]:
     try:
         _, email = _who(request, target_tenant_id)
-        return attendance.mine(target_tenant_id, email)
+        return attendance_trends.mine(target_tenant_id, email, attendance_codes.of_student)
+    except Exception as exc:
+        _handle_err(exc)
+
+
+class CorrectionReq(Body):
+    record_id: str = Field(max_length=120)
+    wants: Literal["P", "L", "E"]  # a choice and no words, so that nobody writes down why they were ill
+
+
+class ScannedReq(Body):
+    code: str = Field(max_length=300)
+
+
+class CodeReq(Body):
+    on: bool
+
+
+class DecisionReq(Body):
+    accept: bool
+
+
+@router.post(f"{BASE}/mine/ask")
+def ask_for_a_correction(target_tenant_id: str, req: CorrectionReq, request: Request) -> Dict[str, Any]:
+    try:
+        return attendance_codes.ask(target_tenant_id, _who(request, target_tenant_id)[1], req.record_id, req.wants)
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@router.post(f"{BASE}/mine/scan")
+def check_in_with_the_code(target_tenant_id: str, req: ScannedReq, request: Request) -> Dict[str, Any]:
+    try:
+        return attendance_codes.scanned(target_tenant_id, _who(request, target_tenant_id)[1], req.code)
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@router.get(f"{BASE}/alerts")
+def what_needs_me(target_tenant_id: str, request: Request) -> Dict[str, Any]:
+    """The line at the top of the page: courses in which a student is short, or questions of students that wait for a teacher."""
+    try:
+        role, email = _who(request, target_tenant_id)
+        on = attendance.is_on(target_tenant_id)["students"]
+        waiting = len(attendance_codes.requests(target_tenant_id, role, email, count_only=True)) if on and store.attendance_requests else 0
+        return attendance_trends.alerts(target_tenant_id, role, email, waiting)
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@router.get(f"{BASE}/classes/{{event_id}}/code")
+def code_of_this_moment(target_tenant_id: str, event_id: str, request: Request) -> Dict[str, Any]:
+    try:
+        role, email = _who(request, target_tenant_id)
+        return attendance_codes.now(target_tenant_id, role, email, event_id, public_address(request))
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@router.put(f"{BASE}/classes/{{event_id}}/code")
+def show_or_hide_the_code(target_tenant_id: str, event_id: str, req: CodeReq, request: Request) -> Dict[str, Any]:
+    try:
+        role, email = _who(request, target_tenant_id)
+        return attendance_codes.show(target_tenant_id, role, email, event_id, req.on)
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@router.get(f"{BASE}/requests")
+def corrections_asked_for(target_tenant_id: str, request: Request) -> Dict[str, Any]:
+    try:
+        role, email = _who(request, target_tenant_id)
+        return {"requests": attendance_codes.requests(target_tenant_id, role, email)}
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@router.post(f"{BASE}/requests/{{request_id}}")
+def decide_a_correction(target_tenant_id: str, request_id: str, req: DecisionReq, request: Request) -> Dict[str, Any]:
+    try:
+        role, email = _who(request, target_tenant_id)
+        return attendance_codes.decide(target_tenant_id, role, email, request_id, req.accept)
+    except Exception as exc:
+        _handle_err(exc)
+
+
+# -- side by side and over time ----------------------------------------------------------
+def _only(
+    first: str = Query("", max_length=10), last: str = Query("", max_length=10), group_id: str = Query("", max_length=40),
+    course: str = Query("", max_length=120), department: str = Query("", max_length=80),
+) -> Dict[str, str]:
+    return {"first": first, "last": last, "group_id": group_id, "course": course, "department": department}
+
+
+@router.get(f"{BASE}/compare")
+def compare(target_tenant_id: str, request: Request, by: str = Query("group", max_length=20), only: Dict[str, str] = Depends(_only)) -> Dict[str, Any]:
+    try:
+        return attendance_trends.compare(target_tenant_id, *_who(request, target_tenant_id), by, **only)
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@router.get(f"{BASE}/compare.csv")
+def compare_file(target_tenant_id: str, request: Request, by: str = Query("group", max_length=20), only: Dict[str, str] = Depends(_only)) -> Response:
+    try:
+        return _as_file(attendance_trends.compare_csv(target_tenant_id, *_who(request, target_tenant_id), by, **only), "attendance-compared.csv")
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@router.get(f"{BASE}/over-time")
+def over_time(target_tenant_id: str, request: Request, step: str = Query("week", max_length=10), only: Dict[str, str] = Depends(_only)) -> Dict[str, Any]:
+    try:
+        return attendance_trends.over_time(target_tenant_id, *_who(request, target_tenant_id), step, **only)
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@router.get(f"{BASE}/over-time.csv")
+def over_time_file(target_tenant_id: str, request: Request, step: str = Query("week", max_length=10), only: Dict[str, str] = Depends(_only)) -> Response:
+    try:
+        return _as_file(attendance_trends.over_time_csv(target_tenant_id, *_who(request, target_tenant_id), step, **only), "attendance-over-time.csv")
     except Exception as exc:
         _handle_err(exc)
 

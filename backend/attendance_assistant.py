@@ -15,6 +15,7 @@ from backend.assistant import Answer, Asked, Rooms
 from backend.assistant_reading import CLEAR_YES
 from backend.attendance import ADMINS, STAFF, Attendance, Option, _some, pack, percent, unpack
 from backend.attendance_reading import CLOCK, Heard, Pupils
+from backend.attendance_trends import BY, Trends
 from backend.core import OmniSpaceStore, PermissionDeniedError, campus_timezone, parse_iso, utc_now
 from backend.extra_rights import CLASS_REPRESENTATIVE, current_rights, role_for
 
@@ -27,10 +28,11 @@ ClassAndGroup = Tuple[Dict[str, Any], Option]
 
 
 class AttendanceAssistant:
-    def __init__(self, store: OmniSpaceStore, vault: Any, attendance: Attendance) -> None:
+    def __init__(self, store: OmniSpaceStore, vault: Any, attendance: Attendance, trends: Optional[Trends] = None) -> None:
         self.store = store
         self.vault = vault
         self.attendance = attendance
+        self.trends = trends or Trends(attendance)
 
     # -- what the next message completes: encrypted, because it holds roll numbers and names --
     def seal(self, tenant_id: str, content: Dict[str, Any]) -> Dict[str, Any]:
@@ -91,6 +93,8 @@ class AttendanceAssistant:
             return self._staff(a, heard, only_read)
         if heard.kind == "MINE":
             return self._mine(a)
+        if heard.kind in ("BELOW", "COMPARE", "OVER_TIME"):
+            return self._many(replace(a, role=role_for("see_attendance", a.role)), heard, hearing.plain(text))
         a = self._taking(a)
         if a.role not in ADMINS and a.role not in ("INSTRUCTOR", CLASS_REPRESENTATIVE):
             raise PermissionDeniedError(
@@ -276,6 +280,43 @@ class AttendanceAssistant:
                 return Answer(f"{name} ({roll}) is {hearing.MARKS.get(marks.get(roll) or '', 'not marked yet')} in {label}.", "attendance")
         start = "From the machine, not confirmed yet: " if shown["state"] == "MACHINE" else ""
         return Answer(f"{label}. {start}{self._in_words(shown['students'], marks)}".strip(), "attendance")
+
+    def _many(self, a: Asked, heard: Heard, said: str) -> Answer:
+        """Questions about many classes: who is below the limit, which department is lower, how it goes on."""
+        groups = self.attendance.my_groups(a.tenant_id, a.role, a.email)
+        named = [g for g in groups if re.search(rf"(?<!\w){re.escape(hearing.plain(g['name']))}(?!\w)", said)]
+        if heard.kind == "BELOW":
+            number = re.search(r"(\d{1,3})\s*(?:%|per\s*cent|percent)", said)
+            low, limit = [], 0
+            for g in named or groups:
+                report = self.attendance.report(a.tenant_id, a.role, a.email, g["group_id"])
+                limit = int(number[1]) if number else report["enough"]
+                low += [(s["percent"], f"{s['name'] or s['roll']} ({s['roll']}, {g['name']}) {s['percent']}%") for s in report["students"] if s["percent"] is not None and s["percent"] < limit]
+            where = f" in {_some([g['name'] for g in named])}" if named else ""
+            if not low:
+                return Answer(f"Nobody{where} is below {limit}%, of those whose attendance was taken.", "attendance")
+            return Answer(f"{len(low)} {'student is' if len(low) == 1 else 'students are'} below {limit}%{where}: {_some([text for _, text in sorted(low)], 15)}. A low number is a reason to ask, not a judgement.", "attendance")
+        only = {"group_id": named[0]["group_id"]} if len(named) == 1 else {}
+        if heard.kind == "COMPARE":
+            words = {"department": "department|branch", "teacher": "teacher|faculty|instructor", "course": "course|subject", "weekday": "weekday|day", "hour": "hour|time"}
+            by = next((k for k, w in words.items() if re.search(rf"\b(?:{w})s?\b", said)), "group")
+            shown = self.trends.compare(a.tenant_id, a.role, a.email, by, **only)
+            if not shown["rows"]:
+                return Answer("No attendance has been taken in this time yet.", "attendance")
+            if by == "department" and [r["name"] for r in shown["rows"]] == ["No department"]:
+                return Answer("No group has a department yet. The admin writes it down under Attendance, Groups of students, Courses.", "attendance")
+            lines = [f"{r['name']} {r['percent']}%{' (few classes)' if r['low'] is None else ''}" for r in shown["rows"]]
+            clear = [f"{r['name']} is clearly {'lower' if r['clear'] == 'LOWER' else 'higher'} than the rest" for r in shown["rows"] if r["clear"]]
+            return Answer(f"Attendance by {BY[by].lower()}: {_some(lines, 12)}. {'; '.join(clear) + '.' if clear else 'The differences can be chance.'}", "attendance")
+        shown = self.trends.over_time(a.tenant_id, a.role, a.email, "month" if "month" in said else "week", **only)
+        if not shown["points"]:
+            return Answer("No attendance has been taken in this time yet.", "attendance")
+        text = f"Attendance is {shown['percent']}% on average. Most recently: {', '.join(str(p['percent']) + '%' for p in shown['points'][-4:])}."
+        comes = shown["forecast"]
+        if comes["enough"] and comes["points"]:
+            one = comes["points"][0]
+            return Answer(f"{text} Next {shown['step']} probably {round(one['value'])}%, between {round(one['low'])}% and {round(one['high'])}%. This forecast was off by {comes['off']} points on average in the past.", "attendance")
+        return Answer(f"{text} {comes.get('why', 'The term is over.')}", "attendance")
 
     def _mine(self, a: Asked) -> Answer:
         if a.role != "STANDARD_USER":

@@ -26,7 +26,7 @@ ADMINS = PLATFORM_ROLES | {"CENTRAL_ADMIN", "PLATFORM_ADMIN", "ON_PREM_ADMIN"}  
 STAFF = ("CENTRAL_ADMIN", "FACILITY_MANAGER", "INSTRUCTOR")
 TAKERS = ADMINS | {"INSTRUCTOR", CLASS_REPRESENTATIVE}
 MARKS = ("P", "L", "E", "A")  # present, late, excused, absent
-DEFAULTS: Dict[str, Any] = {"students": False, "staff": False, "late_after": 10, "by_itself": False, "enough": 75, "keep_days": 1095}
+DEFAULTS: Dict[str, Any] = {"students": False, "staff": False, "late_after": 10, "by_itself": False, "enough": 75, "keep_days": 1095, "term_first": "", "term_last": ""}
 LIMITS = {"late_after": (0, 60), "enough": (0, 100), "keep_days": (90, 3650)}
 TEACHER_DAYS, ADMIN_DAYS, STUDENT_DAYS = 7, 30, 1  # how long after a class its attendance can be corrected
 SAME_READING = 5  # minutes
@@ -183,6 +183,11 @@ class Attendance:
                     "keep_days": f"Choose between {least} days and {most // 365} years.",
                 }[name])
         before = self.settings(tenant_id)
+        first, last = (wanted.get(name, before[name]) for name in ("term_first", "term_last"))
+        for day in filter(None, (first, last)):
+            date.fromisoformat(day)
+        if first and last and first >= last:
+            raise ValueError("The term has to begin before it ends.")
         record = {**self.store.attendance_settings.get(tenant_id, {}), **before, **{k: v for k, v in wanted.items() if k in DEFAULTS}, "tenant_id": tenant_id}
         self.store.attendance_settings[tenant_id] = record
         for part, words in (("students", "of students"), ("staff", "of staff")):
@@ -192,7 +197,7 @@ class Attendance:
 
     def delete_everything(self, tenant_id: str) -> Dict[str, Any]:
         """All lists, all attendance, also the archived, and switched off."""
-        for name in ("student_groups", "attendance_records", "attendance_totals", "staff_days"):
+        for name in ("student_groups", "attendance_records", "attendance_totals", "attendance_requests", "staff_days"):
             kept = getattr(self.store, name)
             for record_id in [key for key, record in kept.items() if record["tenant_id"] == tenant_id]:
                 del kept[record_id]
@@ -240,7 +245,7 @@ class Attendance:
 
     @staticmethod
     def _shown(group: Dict[str, Any]) -> Dict[str, Any]:
-        return {name: group[name] for name in ("group_id", "name", "courses", "count")}
+        return {"department": "", **{name: group[name] for name in ("group_id", "name", "courses", "count", "department") if name in group}}
 
     def groups(self, tenant_id: str, role: str) -> Dict[str, Any]:
         self._only_admin(tenant_id, role)
@@ -249,8 +254,8 @@ class Attendance:
         teachers = sorted(({"email": m["email"].lower(), "name": m.get("display_name") or m["email"]} for m in self.members(tenant_id) if m["role"] in STAFF), key=lambda t: str(t["name"]).lower())
         return {"groups": found, "teachers": teachers, "courses_in_timetable": sorted({str(ev["course_or_dept_code"]) for ev in classes if ev.get("course_or_dept_code")})[:1000]}
 
-    def save_group(self, tenant_id: str, role: str, name: str, courses: Optional[List[Dict[str, str]]], group_id: Optional[str] = None) -> Dict[str, Any]:
-        """A new group, or a changed one. `courses` None: they stay as they are."""
+    def save_group(self, tenant_id: str, role: str, name: str, courses: Optional[List[Dict[str, str]]], group_id: Optional[str] = None, department: Optional[str] = None) -> Dict[str, Any]:
+        """A new group, or a changed one. `courses` or `department` None: they stay as they are."""
         self._only_admin(tenant_id, role)
         name = re.sub(r"\s+", " ", name).strip()
         if not _key(name):
@@ -267,6 +272,9 @@ class Attendance:
             group = {"group_id": f"grp-{uuid.uuid4().hex[:10]}", "tenant_id": tenant_id, "courses": [], "count": 0, "students": None, "made_at": iso_now()}
             self.store.student_groups[group["group_id"]] = group
         group["name"] = name
+        if department is not None:
+            department = re.sub(r"\s+", " ", department).strip()
+            group["department"] = next((g["department"] for g in known.all if g.get("department") and _key(g["department"]) == _key(department)), department)  # "cse" and "CSE" are one
         if courses is not None:
             chosen: Dict[str, Dict[str, str]] = {}
             for entry in courses:
@@ -285,7 +293,7 @@ class Attendance:
         """With its students and all of their attendance, also the archived."""
         self._only_admin(tenant_id, role)
         group = self._group(tenant_id, group_id)
-        for name in ("attendance_records", "attendance_totals"):
+        for name in ("attendance_records", "attendance_totals", "attendance_requests"):
             kept = getattr(self.store, name)
             for record_id in [key for key, record in kept.items() if record["tenant_id"] == tenant_id and record["group_id"] == group_id]:
                 del kept[record_id]
@@ -397,6 +405,8 @@ class Attendance:
                 sums = _unpack_numbers(total["sums"])
                 sums.pop(roll, None)
                 total["sums"] = _pack_numbers(sums)
+        for request_id in [k for k, r in self.store.attendance_requests.items() if r["tenant_id"] == tenant_id and r["group_id"] == group_id and r["roll"] == roll]:
+            del self.store.attendance_requests[request_id]
         self.persistence.change_archive(tenant_id, "attendance_records", group_id, without)
 
     # ------------------------------------------------------------------
@@ -486,7 +496,7 @@ class Attendance:
         } for s in self.students(chosen.group)]
         shown.update(group_id=chosen.group["group_id"], group=chosen.group["name"], course=chosen.course, students=students)
         if record:
-            shown.update({name: record.get(name) for name in ("state", "taken_by", "taken_at", "changes")}, counts=self._counts(marks))
+            shown.update({name: record.get(name) for name in ("state", "taken_by", "taken_at", "changes", "by_code")}, counts=self._counts(marks))
         return shown
 
     @staticmethod
@@ -552,6 +562,27 @@ class Attendance:
         self.store.emit_event(tenant_id, "ATTENDANCE_TAKEN", {
             "space_id": ev["space_id"], "room": self._room(ev), "course": option.course, "group": option.group["name"], "present": there, "of": len(marks)})
         return {"event_id": ev["event_id"], "group_id": option.group["group_id"], "group": option.group["name"], "course": option.course, "state": "TAKEN", "counts": counts}
+
+    def correct_one(self, tenant_id: str, role: str, email: Optional[str], event_id: str, group_id: str, roll: str, mark: str) -> None:
+        """One mark of a class whose attendance was taken, because the student asked. Whoever calls this has asked who may."""
+        ev = self.store.get_by_tenant(self.store.schedules, tenant_id, event_id)
+        option = next((o for o in _Groups(self.store, tenant_id).options(ev) if o.group["group_id"] == group_id), None)
+        record = self.store.attendance_records.get(f"{event_id}:{group_id}")
+        problem = self.why_not_now(role, ev)
+        if problem or not option or not record or roll not in unpack(record["marks"]):
+            raise ValueError(problem or "The attendance of this class is not there any more.")
+        self._save(tenant_id, ev, option, {roll: mark}, email or role)
+
+    def came_with_code(self, tenant_id: str, ev: Dict[str, Any], option: Option, roll: str, at: datetime) -> None:
+        """A student scanned the code in class (backend/attendance_codes.py): the same as if a machine had seen them."""
+        record = self._record(tenant_id, ev, option)
+        record["by_code"] = True
+        if roll not in _unpack_numbers(record["came"]):
+            after = int((at - parse_iso(ev["start_time"])).total_seconds() // 60)
+            record["came"] = f"{record['came']} {roll}={after}".strip()
+            if record["state"] == "MACHINE":
+                record["marks"] = pack({**unpack(record["marks"]), roll: "L" if after > self.settings(tenant_id)["late_after"] else "P"})
+        self._rooms_in_use(tenant_id, {ev["event_id"]: ev})
 
     def _people_in(self, event_id: str) -> int:
         """How many students are in a class, of all its groups. Where the teacher has taken attendance, that counts, otherwise what a machine saw."""
@@ -725,13 +756,15 @@ class Attendance:
                 sums = _unpack_numbers(total["sums"]).get(roll)
                 if sums and any(sums):
                     courses.append({
-                        "group": group["name"], "course": total["course"], "classes": sum(sums), "percent": percent(sums), **still_needed(sums, enough),
+                        "group": group["name"], "group_id": group["group_id"], "roll": roll, "course": total["course"], "classes": sum(sums), "percent": percent(sums), **still_needed(sums, enough),
                         **dict(zip(("present", "late", "excused", "absent"), sums, strict=True))})
             for record in self.store.attendance_records.values():
                 if record["tenant_id"] == tenant_id and record["group_id"] == group["group_id"] and record["state"] == "TAKEN" and not self._is_cancelled(record):
                     mark = unpack(record["marks"]).get(roll)
                     if mark:
-                        classes.append({"course": record["course"], "start_time": record["start_time"], "mark": mark})
+                        classes.append({
+                            "record_id": record["record_id"], "group_id": group["group_id"], "roll": roll, "course": record["course"], "start_time": record["start_time"], "mark": mark,
+                            "can_ask": utc_now() <= parse_iso(record["end_time"]) + timedelta(days=TEACHER_DAYS)})
         classes.sort(key=lambda c: c["start_time"], reverse=True)
         return {"courses": courses, "classes": classes[:60], "enough": enough}
 
