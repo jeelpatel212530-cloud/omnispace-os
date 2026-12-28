@@ -48,6 +48,12 @@ are not in the plan any more are named, and you delete them yourself. A new room
 
 Saved files: SVG (one floor, a picture), DXF (all floors side by side, for drawing programs), JSON (the whole plan, can be brought in again).
 
+## Seen by everybody
+
+Whoever belongs to the institution sees what was published, under **Find your way**: flat, in 3D, and with the way from an entrance or a door to a room, without steps too
+(`backend/way_inside.py`, `frontend/way.js`). A draft is seen only here. Outside, *Where am I?* shows how far the buildings are and in which direction, with the position of the phone,
+which is not sent to OmniSpace, and opens Google Maps for the way there. The map position of a building is entered by the admin, who can also take the position of the device at the entrance.
+
 ## Limits
 
 20 floors, 400 rooms, 250 m, 30 plans. Rooms are rectangles beside straight corridors. Reading DXF or IFC files is not possible.

@@ -61,7 +61,7 @@ If the service was made by hand and not from the Blueprint, these need entering 
 | The old data cannot be moved without loss | The app does not start and says which part differs. Nothing was changed | Send the message, not the data. The Neon branch is untouched |
 | Going back to the old version | It reads the old text, so everything since the move is missing. The old text also holds the old, weakly protected keys | Go back only on the first day. Later remove the old text, as the README says under *Upgrading* |
 | `TRUSTED_PROXY_HOPS` too small. Developers report that Render passes a request through more than one proxy; Render itself says only that the visitor is the *first* entry, which a visitor can fake | Everybody counts as the same few addresses, so limits hit too early | After the deploy: sign in as the owner, press *Security settings* next to the backups, and read *Your network address, as this server sees it*. If it is not your own, use `2` or more |
-| Not enough memory (512 MB on the free plan) | The app restarts, "out of memory" in Render's log | Enough for the closed check, not for planning the rooms of a whole campus: see 5 |
+| Not enough memory (512 MB on the free plan) | The app restarts, "out of memory" in Render's log | Large plans are not worked out there: a computer of the institution does it (`SOLVE_HERE_UP_TO`), see 5 |
 | Mail | Messages by e-mail never arrive | Render's free plan blocks the mail ports 25, 465 and 587. A webhook works, or a paid instance |
 | Render's disk | Empty after every deploy, restart and sleep | Nothing to do: all data is in Neon. Do not use `BACKUP_DIR` there; run `scripts/backup.py` on another computer |
 
@@ -86,20 +86,21 @@ Not rehearsed: Neon and Render themselves, Google's sign-in, and the data that i
 | Giving 200 classes one of 150 rooms | 320 MB |
 | Giving 300 classes one of 300 rooms | **600 MB: more than 512 MB, the app would be stopped** |
 
-The memory stays taken after planning. Planning also needs processor time: with other work on the computer, the last case found no plan in its 20 seconds. So the closed check fits
-on the free plan, and **a pilot in which the rooms of many classes are planned on Render needs the instance with 2 GB**. Planning exams uses the same
-kind of solver; it was not measured.
+The memory stays taken after planning. So since the evening of 28 December large plans go to a **computer of the institution** ([campus_computers.md](campus_computers.md)). The
+server then needs 180 MB for the first of the two plans and 232 MB for the second. `render.yaml` sets `SOLVE_HERE_UP_TO` to 25,000: what is larger is refused with a sentence that says
+which computer can do it, instead of stopping the app. Planning exams uses the same way; its memory was not measured.
 
 ## 6. What it costs
 
 | | Price | Good for |
 |---|---|---|
 | Render *free* + Neon *free* | **$0** | The closed check. Sleeps after 15 minutes without visitors, then needs about a minute to wake up. While it sleeps nothing runs by itself: no empty room is freed, no late repair is reported |
-| Render 512 MB, always on | **$7 a month** | A small pilot in which nobody plans the rooms of many classes on Render |
-| Render 1 processor, 2 GB, always on | **$25 a month** | The pilot |
+| The same, with a computer of the institution that asks for work from 8 to 18 | **$0** | A pilot during the day: the questions of that computer keep the app awake, so nobody waits for it to wake up, and at night both sleep. By my sum Neon then computes about 75 of its 100 free hours a month. Render does not promise anything for free instances |
+| Render 512 MB, always on | **$7 a month** | Also at night: late repairs are reported, rooms freed, the first visitor waits for nothing |
+| Render 1 processor, 2 GB, always on | **$25 a month** | Only if the institution has no computer for large plans |
 | The database behind an always-on app | **about $19 a month at Neon**, or Render's own from $6 (256 MB) or $19 (1 GB) | The app asks the database every few seconds, so Neon never sleeps. By my sum that is about 180 hours of computing a month; Neon's free plan stops at 100, after about two weeks |
 
-So the first closed deploy costs nothing. **An always-on pilot costs about $31 to $44 a month with 2 GB, depending on the database, or from $13 with 512 MB. That is Jeel's decision.**
+So the first closed deploy costs nothing. **A pilot during the day can stay at $0 with a computer of the institution. Always on it costs from $13 a month (512 MB and Render's smallest database). That is Jeel's decision.**
 
 Sources: render.com/pricing, render.com/docs/free, render.com/docs/blueprint-spec, render.com/docs/maintenance-mode, neon.com/docs/introduction/plans, ai.google.dev/gemini-api/docs/pricing,
 feedback.render.com (first entry is the visitor, 28 May 2021; entries can be faked, 3 March 2024).

@@ -4,6 +4,9 @@ Without one the assistant still answers questions about rooms, classes and booki
 With one it also understands free questions and puts the answer into its own words, in the language of the question.
 Nothing is sent outside. An AI service on the internet answers instead only if your admin chose one to stand in, see [language_models.md](language_models.md).
 
+**OmniSpace runs in the cloud and the graphics card is in the campus?** Connect that computer, see [campus_computers.md](campus_computers.md). The rest of this page is for a server that
+reaches the model itself; which model to choose is the same for both.
+
 ## With Docker, on your own server
 
 1. In `.env.onprem`:

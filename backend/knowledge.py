@@ -15,6 +15,7 @@ from collections import Counter
 from threading import Lock
 from typing import Any, Dict, Iterable, List, NamedTuple, Optional, Set, Tuple
 
+from backend.campus_computers import campus_model
 from backend.core import ConflictError, OmniSpaceStore, PermissionDeniedError, iso_now
 from backend.extra_rights import is_visitor
 from backend.file_reading import read_document
@@ -84,6 +85,10 @@ class Knowledge:
         self._lock = Lock()
         self._reading: Set[str] = set()  # institutions with a file that is being read
 
+    def _model(self, tenant_id: str) -> LocalModel:
+        """The embedding model on a computer in the campus if one is connected, otherwise the one on this server."""
+        return campus_model(tenant_id, "embed") or self.model
+
     # ------------------------------------------------------------------
     # The documents
     # ------------------------------------------------------------------
@@ -102,7 +107,7 @@ class Knowledge:
         found = sorted(self._of(tenant_id, role), key=lambda d: d["name"].lower())
         return {"documents": [
             {**{k: d[k] for k in ("doc_id", "name", "audience", "added_at", "passages", "pages")}, "may_delete": self._may_delete(role, email, d)} for d in found],
-            "reads_meaning": self.model.can_embed}
+            "reads_meaning": self._model(tenant_id).can_embed}
 
     @staticmethod
     def _may_delete(role: str, email: Optional[str], document: Dict[str, Any]) -> bool:
@@ -125,11 +130,12 @@ class Knowledge:
         if not same and sum(d["tenant_id"] == tenant_id for d in self.store.knowledge_documents.values()) >= MOST_DOCUMENTS:
             raise ValueError(f"An institution can have {MOST_DOCUMENTS} documents at most. Delete some that are out of date.")
         note, embedded_by = "", ""
-        if self.model.can_embed:
+        model = self._model(tenant_id)
+        if model.can_embed:
             try:
-                vectors = self.model.embed([p["text"] for p in parts])
+                vectors = model.embed([p["text"] for p in parts])
                 parts = [{**p, "vector": pack_vector(v)} for p, v in zip(parts, vectors, strict=True)]
-                embedded_by = self.model.embed_model
+                embedded_by = model.embed_model
             except LocalModelError:
                 note = "The model on the server did not answer, so this document is found by its words only."
         doc_id = same["doc_id"] if same else f"doc-{uuid.uuid4().hex[:10]}"
@@ -197,7 +203,7 @@ class Knowledge:
             if score > 0:
                 by_words.append((score, at))
         by_words.sort(key=lambda s: (-s[0], s[1]))
-        ranked = [by_words[:40], self._by_meaning(question, every)]
+        ranked = [by_words[:40], self._by_meaning(tenant_id, question, every)]
         together: Counter[int] = Counter()
         for ranking in ranked:  # reciprocal rank fusion: the two scores cannot be compared, the places can
             for place, (_, at) in enumerate(ranking):
@@ -208,18 +214,19 @@ class Knowledge:
             found.append(Passage(d["doc_id"], d["name"], r.parts[n]["where"], for_readers(r.parts[n]["text"]), score, covers[at]))
         return found
 
-    def _by_meaning(self, question: str, every: List[Tuple[Dict[str, Any], _Ready, int]]) -> List[Tuple[float, int]]:
-        if not self.model.can_embed or not any(d["embedded_by"] == self.model.embed_model for d, _, _ in every):
+    def _by_meaning(self, tenant_id: str, question: str, every: List[Tuple[Dict[str, Any], _Ready, int]]) -> List[Tuple[float, int]]:
+        model = self._model(tenant_id)
+        if not model.can_embed or not any(d["embedded_by"] == model.embed_model for d, _, _ in every):
             return []
         try:
-            [vector] = self.model.embed([question])
+            [vector] = model.embed([question])
         except LocalModelError:
             return []
         asked = unpack_vector(pack_vector(vector))
         found = []
         for at, (d, r, n) in enumerate(every):
             own = r.vectors[n]
-            close = alike(asked, own) if own is not None and d["embedded_by"] == self.model.embed_model else None
+            close = alike(asked, own) if own is not None and d["embedded_by"] == model.embed_model else None
             if close is not None and close > 0.45:
                 found.append((close, at))
         return sorted(found, key=lambda s: (-s[0], s[1]))[:40]

@@ -49,6 +49,7 @@ The app refuses to start without the first two, and refuses to start with login 
 | `DATA_ENCRYPTION_SECRET` | Protects each institution's encryption keys. At least 32 random characters. See *Encryption* before changing it. |
 | `BACKUP_KEY` | Encrypts backup files. At least 32 random characters. Without it no backups are made. |
 | `TRUSTED_PROXY_HOPS` | Number of proxies in front of the app: `1` on Render or behind Caddy, `0` if there are none. |
+| `SOLVE_HERE_UP_TO` | How large a plan of rooms or exams this server works out itself, in variables of the solver. Default `0`: every plan. `render.yaml` sets `25000`; what is larger needs a computer of the institution, see [docs/campus_computers.md](docs/campus_computers.md). |
 | `RATE_LIMIT_AUTH_RPM` | Sign-in requests one network address may make in a minute. Default `30`, which is about ten people; `render.yaml` sets `600`, because a campus often has one address for everybody. |
 | `CAMPUS_TIMEZONE` | Time zone for kiosks and staff shifts. Default `Asia/Kolkata`. |
 

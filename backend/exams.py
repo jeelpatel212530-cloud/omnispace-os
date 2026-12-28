@@ -46,6 +46,7 @@ from backend.core import (
     utc_now,
 )
 from backend.days_off import names_on
+from backend.solving import solve
 
 MOST_EXAMS, MOST_DAYS, MOST_SESSIONS, MOST_PLANS = 400, 60, 6, 40
 MOST_EXTRA = 240  # minutes more for somebody who needs them
@@ -685,11 +686,8 @@ class ExamPlanner:
                     cost.append(2 * close)
         if cost:
             model.minimize(sum(cost))
-        solver = cp_model.CpSolver()
-        solver.parameters.max_time_in_seconds = max(1.0, min(give_up_at - monotonic(), self.seconds * 0.5))
-        solver.parameters.num_workers = 4
-        solver.parameters.random_seed = 7
-        status = solver.solve(model)
+        solver = solve(model, max(1.0, min(give_up_at - monotonic(), self.seconds * 0.5)), plan["tenant_id"])
+        status = solver.status
         if status in (cp_model.OPTIMAL, cp_model.FEASIBLE):
             return {e: s for (e, s), var in x.items() if solver.value(var)}, status == cp_model.OPTIMAL
         if status == cp_model.INFEASIBLE:
@@ -728,11 +726,8 @@ class ExamPlanner:
                     model.add(var == 0).only_enforce_if(~uses)
             cost.append(3 * most * uses)
         model.minimize(sum(cost))
-        solver = cp_model.CpSolver()
-        solver.parameters.max_time_in_seconds = 1.0
-        solver.parameters.num_workers = 4
-        solver.parameters.random_seed = 7
-        if solver.solve(model) not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+        solver = solve(model, 1.0)
+        if solver.status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
             return None
         chosen: Dict[int, List[str]] = {}
         given: Set[str] = set()
@@ -805,11 +800,8 @@ class ExamPlanner:
         for some in load.values():
             model.add(sum(some) <= busiest)
         model.minimize(sum(cost) + 10 * busiest)
-        solver = cp_model.CpSolver()
-        solver.parameters.max_time_in_seconds = seconds
-        solver.parameters.num_workers = 4
-        solver.parameters.random_seed = 7
-        if solver.solve(model) not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+        solver = solve(model, seconds, tenant_id)
+        if solver.status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
             return needed
         for (who, d), var in a.items():
             if solver.value(var):

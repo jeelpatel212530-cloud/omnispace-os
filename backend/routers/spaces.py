@@ -564,7 +564,7 @@ def get_state(tenant_id: str = Query("horizon-univ"), request: Request = None) -
         sees_ops_data = viewer_role in OPS_ROLES
         return {
             "persistence": persistence.status(),
-            "ai_copilot": copilot_agent.status(),
+            "ai_copilot": copilot_agent.status(org),
             "organizations": list(store.organizations.values()) if sees_all_orgs else [org],
             "active_org": org,
             "timezone": campus_timezone_name(org),

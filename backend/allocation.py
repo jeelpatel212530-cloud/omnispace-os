@@ -42,6 +42,7 @@ from backend.core import (
 )
 from backend.days_off import names_on
 from backend.exams import CannotPlan, _key, groups_in, read_count
+from backend.solving import solve
 
 MOST_CLASSES, MOST_DAYS, MOST_PLANS, MOST_TIMES, MOST_CHOICES = 600, 200, 40, 20_000, 200_000
 SECONDS = 20.0  # for the whole plan: somebody is waiting
@@ -619,8 +620,8 @@ class RoomPlanner:
             model.add_exactly_one([missing[c], *(x[c, r] for r in p.options[c])])
         left = sum((MAX_CAPACITY * len(p.classes) + p.classes[c]["students"]) * var for c, var in missing.items())  # few classes, and rather a small one
         model.minimize(left)
-        solver = _solver(max(1.0, (give_up_at - monotonic()) * 0.4))
-        status = solver.solve(model)
+        solver = solve(model, max(1.0, (give_up_at - monotonic()) * 0.4), tenant_id)
+        status = solver.status
         if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
             raise CannotPlan("No plan was found in time. Split the classes into two plans.")
         proven = status == cp_model.OPTIMAL
@@ -643,8 +644,8 @@ class RoomPlanner:
             model.add_hint(var, chosen.get(c) == r)
         for c, var in missing.items():
             model.add_hint(var, c not in chosen)
-        solver = _solver(max(1.0, (give_up_at - monotonic()) * 0.6))
-        status = solver.solve(model)
+        solver = solve(model, max(1.0, (give_up_at - monotonic()) * 0.6), tenant_id)
+        status = solver.status
         if status in (cp_model.OPTIMAL, cp_model.FEASIBLE):
             chosen = {c: r for (c, r), var in x.items() if solver.value(var)}
         return chosen, proven, proven and status == cp_model.OPTIMAL
@@ -778,7 +779,7 @@ class RoomPlanner:
             model, x = RoomPlanner._model(p, some)
             for o in some:
                 model.add_exactly_one([x[o, r] for r in p.options[o]])
-            return bool(_solver(1.0).solve(model) != cp_model.INFEASIBLE)
+            return bool(solve(model, 1.0).status != cp_model.INFEASIBLE)
 
         those = {c}
         while fits(those):  # the classes around it first: mostly that is enough
@@ -1093,13 +1094,3 @@ def people_in(some: List[Dict[str, Any]]) -> int:
 def _on_purpose(ev: Dict[str, Any], other: Dict[str, Any]) -> bool:
     """The timetable of the institution puts both into one room, for example two sections that sit together."""
     return bool(ev.get("sync_source")) and ev.get("sync_source") == other.get("sync_source")
-
-
-def _solver(seconds: float) -> Any:
-    from ortools.sat.python import cp_model
-
-    solver = cp_model.CpSolver()
-    solver.parameters.max_time_in_seconds = seconds
-    solver.parameters.num_workers = 4
-    solver.parameters.random_seed = 7
-    return solver

@@ -7,7 +7,7 @@
   <link rel="manifest" href="/manifest.json" />
   <meta name="theme-color" content="#111a2e" />
   <link rel="icon" href="/static/badges/shadow-wolf.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="/static/styles.css?v=bf5d6155d885" />
+  <link rel="stylesheet" href="/static/styles.css?v=f0a3afabd477" />
 </head>
 <body class="signed-out">
   <a class="skip-link" href="#main">Go to the content</a>
@@ -810,6 +810,18 @@
                 <label>X <input name="twitter_x" type="url" /></label><label>Facebook <input name="facebook" type="url" /></label><label>GitHub <input name="github" type="url" /></label>
                 <div class="full"><button type="submit" class="btn primary">Save</button></div></form></details>
           </section>
+          <section class="card" data-may="sensorKeys"><h3>Computers of our institution</h3>
+            <p class="muted">Your own computers can do the heavy work: plan rooms and exams, and run your own language model on their graphics card. Then OmniSpace itself needs only a small server, and what is asked stays with you. Plans in 3D are drawn by the device that shows them.</p>
+            <ul id="campusComputers" class="rows"></ul><p id="campusModelHint" class="notice hidden">One of them has a language model. To let it answer, choose "Language model on our own server" under Records and settings.</p>
+            <button type="button" class="btn small" data-act="computersAgain">Look again</button>
+            <details><summary>Connect a computer</summary><ol class="steps">
+              <li><button type="button" class="link" data-act="campusProgram">Save the program</button> on a computer that is often on. It needs Python. No port has to be opened: the program only calls OmniSpace.</li>
+              <li>For planning: <code>pip install ortools</code>. For a language model: install Ollama or vLLM there and load a model.</li>
+              <li>Make a key for it here:
+                <form id="computerForm" class="inline-actions"><label>Name of the computer <input name="label" required maxlength="80" placeholder="For example: server in the computer centre" /></label><button type="submit" class="btn">Make a key</button></form></li>
+              <li>Run <code>python omnispace_campus.py --setup</code>, choose <strong>computing</strong> and answer the questions. The institution is <code id="campusInstitution"></code>.</li>
+              <li>Start it with <code>python omnispace_campus.py --compute</code> and leave it running. It appears here within a minute.</li></ol></details>
+          </section>
           <section class="card"><h3>Reading materials</h3><ul id="ovMaterialsList" class="rows"></ul>
             <details data-may="addMaterial"><summary>Add something to read</summary>
               <form id="ovAddMaterialForm" class="form-grid">
@@ -951,7 +963,7 @@
           <p><button type="button" class="btn" data-act="collectorScript">Save the collector program (.py)</button> <span class="muted">It runs in your network and sends the counts here.</span></p></section>
         <div>
           <section class="card" data-may="sensorKeys"><h3>Keys for your devices</h3><ul id="sensorKeys" class="rows"></ul>
-            <form id="sensorKeyForm" class="form-grid"><label>Name of the device <input name="label" required maxlength="80" placeholder="For example: Wi-Fi collector in Block A" /></label><label>What may it send? <select name="purpose"><option value="counts">How many people are in a room</option><option value="attendance">Attendance: who came and when</option><option value="lists">Timetable and other lists</option></select></label><div class="full"><button type="submit" class="btn primary">Make a key</button></div></form></section>
+            <form id="sensorKeyForm" class="form-grid"><label>Name of the device <input name="label" required maxlength="80" placeholder="For example: Wi-Fi collector in Block A" /></label><label>What may it send? <select name="purpose"><option value="counts">How many people are in a room</option><option value="attendance">Attendance: who came and when</option><option value="computing">Nothing: it does heavy work for us</option><option value="lists">Timetable and other lists</option></select></label><div class="full"><button type="submit" class="btn primary">Make a key</button></div></form></section>
           <section class="card" data-may="sensors"><h3>Try it with one reading</h3>
             <form id="testReadingForm" class="form-grid"><label>Sent by <select name="kind"><option value="sensor">A sensor</option><option value="wifi">A Wi-Fi access point</option></select></label><label>Room <select name="space_id" id="testRoom" required></select></label>
               <label>Devices in the room <input name="devices" type="number" min="0" max="5000" value="12" required /></label><label>Good for, minutes <input name="minutes" type="number" min="1" max="480" value="60" required /></label>
@@ -1031,35 +1043,36 @@
     </div>
   </div>
 
-  <script src="/static/roles.js?v=bf5d6155d885"></script>
-  <script src="/static/ui.js?v=bf5d6155d885"></script>
-  <script src="/static/app.js?v=bf5d6155d885"></script>
-  <script src="/static/rooms.js?v=bf5d6155d885"></script>
-  <script src="/static/qr.js?v=bf5d6155d885"></script>
-  <script src="/static/bookings.js?v=bf5d6155d885"></script>
-  <script src="/static/agent.js?v=bf5d6155d885"></script>
-  <script src="/static/allocation.js?v=bf5d6155d885"></script>
-  <script src="/static/exams.js?v=bf5d6155d885"></script>
-  <script src="/static/sources.js?v=bf5d6155d885"></script>
-  <script src="/static/plan_view.js?v=bf5d6155d885"></script>
-  <script src="/static/buildings.js?v=bf5d6155d885"></script>
-  <script src="/static/building_plans.js?v=bf5d6155d885"></script>
-  <script src="/static/way.js?v=bf5d6155d885"></script>
-  <script src="/static/foresight.js?v=bf5d6155d885"></script>
-  <script src="/static/tasks.js?v=bf5d6155d885"></script>
-  <script src="/static/parts.js?v=bf5d6155d885"></script>
-  <script src="/static/attendance.js?v=bf5d6155d885"></script>
-  <script src="/static/repairs.js?v=bf5d6155d885"></script>
-  <script src="/static/visitors.js?v=bf5d6155d885"></script>
-  <script src="/static/assistant.js?v=bf5d6155d885"></script>
-  <script src="/static/institution.js?v=bf5d6155d885"></script>
-  <script src="/static/people.js?v=bf5d6155d885"></script>
-  <script src="/static/platform.js?v=bf5d6155d885"></script>
-  <script src="/static/platform_access.js?v=bf5d6155d885"></script>
-  <script src="/static/advanced.js?v=bf5d6155d885"></script>
-  <script src="/static/workspace_spatial.js?v=bf5d6155d885"></script>
-  <script src="/static/vertical_and_upgrades.js?v=bf5d6155d885"></script>
+  <script src="/static/roles.js?v=f0a3afabd477"></script>
+  <script src="/static/ui.js?v=f0a3afabd477"></script>
+  <script src="/static/app.js?v=f0a3afabd477"></script>
+  <script src="/static/rooms.js?v=f0a3afabd477"></script>
+  <script src="/static/qr.js?v=f0a3afabd477"></script>
+  <script src="/static/bookings.js?v=f0a3afabd477"></script>
+  <script src="/static/agent.js?v=f0a3afabd477"></script>
+  <script src="/static/allocation.js?v=f0a3afabd477"></script>
+  <script src="/static/exams.js?v=f0a3afabd477"></script>
+  <script src="/static/sources.js?v=f0a3afabd477"></script>
+  <script src="/static/plan_view.js?v=f0a3afabd477"></script>
+  <script src="/static/buildings.js?v=f0a3afabd477"></script>
+  <script src="/static/building_plans.js?v=f0a3afabd477"></script>
+  <script src="/static/way.js?v=f0a3afabd477"></script>
+  <script src="/static/foresight.js?v=f0a3afabd477"></script>
+  <script src="/static/tasks.js?v=f0a3afabd477"></script>
+  <script src="/static/parts.js?v=f0a3afabd477"></script>
+  <script src="/static/attendance.js?v=f0a3afabd477"></script>
+  <script src="/static/repairs.js?v=f0a3afabd477"></script>
+  <script src="/static/visitors.js?v=f0a3afabd477"></script>
+  <script src="/static/assistant.js?v=f0a3afabd477"></script>
+  <script src="/static/computers.js?v=f0a3afabd477"></script>
+  <script src="/static/institution.js?v=f0a3afabd477"></script>
+  <script src="/static/people.js?v=f0a3afabd477"></script>
+  <script src="/static/platform.js?v=f0a3afabd477"></script>
+  <script src="/static/platform_access.js?v=f0a3afabd477"></script>
+  <script src="/static/advanced.js?v=f0a3afabd477"></script>
+  <script src="/static/workspace_spatial.js?v=f0a3afabd477"></script>
+  <script src="/static/vertical_and_upgrades.js?v=f0a3afabd477"></script>
   <!-- Loaded by app.js the first time somebody uses the voice assistant. -->
-  <script type="text/plain" id="voiceScript" data-src="/static/voice_assistant.js?v=bf5d6155d885"></script>
+  <script type="text/plain" id="voiceScript" data-src="/static/voice_assistant.js?v=f0a3afabd477"></script>
 </body>
 </html>

@@ -500,7 +500,7 @@ class AICopilotAgent:
             student_named = bool(self.attendance and self.attendance.names_a_student(asked, as_said))
         private = answer.private or bool(draft) or bool(student_named)
         traces = [{"tool": answer.tool, "args": answer.args, "rbac_status": allowed}, *answer.more_tools]
-        provider, model = ("local_llm", self.local_model.model) if answer.tool == "local_model" else ("local_built_in", "deterministic_rbac_v1")
+        provider, model = ("local_llm", answer.args["model"]) if answer.tool == "local_model" else ("local_built_in", "deterministic_rbac_v1")
         outside = not door_tablet and not private and bool(self.models.outside(org))
         if outside and answer.tool == "help" and not self._may_go_outside(tenant_id, as_said):
             answer.text += f" Your question was not sent to {SERVICES[self.models.outside(org)[0]].title}, because it may be about a person. Only questions about rooms in everyday words are."
@@ -514,7 +514,7 @@ class AICopilotAgent:
                     "args": {"model": model_used, "zero_pii": True}, "rbac_status": "ALLOWED",
                 })
             elif not answer.may_reword and "local" in self.models.order(org)[1:] and (own := self._ask_local_model(asked, on_screen)):
-                answer, provider, model = own, "local_llm", self.local_model.model
+                answer, provider, model = own, "local_llm", own.args["model"]
                 traces = [{"tool": own.tool, "args": own.args, "rbac_status": allowed}, *own.more_tools]
             elif not answer.may_reword:
                 answer.text = f"{SERVICES[service].title} is temporarily unavailable. {answer.text}"
@@ -664,10 +664,13 @@ class AICopilotAgent:
                 return "The operations agent is switched off."
             return self.operations.in_words(a.tenant_id, a.role) if ROLE_PERMISSIONS[a.role].get("manage_hierarchy") else "Only the facility manager and admins can see this."
 
+        own = next(iter(self.models.one(a.org, "local", "question", CAMPUS)), None)
+        if own is None:  # its computer has just been switched off
+            return None
         done = ask_model(
-            self.models.one(a.org, "local", "question", CAMPUS)[0], a.org["name"], f"{a.now:%A}, {a.now.day} {a.now:%B %Y}, {a.now:%H:%M}", a.said[0], before, look_up,
+            own, a.org["name"], f"{a.now:%A}, {a.now.day} {a.now:%B %Y}, {a.now:%H:%M}", a.said[0], before, look_up,
             lambda query: knowledge.search(a.tenant_id, a.role, query), proposal, _CLAIMS_A_CHANGE.search, problems, parts, one_part)
-        return Answer(done.text, "local_model", args={"model": self.local_model.model}, more_tools=done.tools, sources=done.sources, suggestion=done.suggestion) if done else None
+        return Answer(done.text, "local_model", args={"model": own.name}, more_tools=done.tools, sources=done.sources, suggestion=done.suggestion) if done else None
 
     def _sure(self, a: Asked, what: str, target: str) -> Optional[Answer]:
         """Ask before something is taken away. Only for somebody who can answer: without a login nobody is remembered."""
@@ -1466,9 +1469,9 @@ class AICopilotAgent:
     def local_model(self, model: LocalModel) -> None:
         self.models.local = model
 
-    def status(self) -> Dict[str, Any]:
+    def status(self, org: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         """What the page shows about the language models."""
-        return {**self.models.status()["gemini"], "local": self.local_model.status(), "services": list(self.models.status().values())}
+        return {**self.models.status()["gemini"], "local": (self.models.own(org) if org else self.local_model).status(), "services": list(self.models.status().values())}
 
     def _build_zero_pii_context(self, tenant_id: str, role: str) -> str:
         """What the cloud model is told: rooms and their state now. No names of people or classes; repairs only for staff."""

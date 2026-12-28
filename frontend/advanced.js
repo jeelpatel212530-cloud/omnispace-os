@@ -20,7 +20,7 @@
     await send("PATCH", "/api/v1/organization/settings", { wifi_polling_enabled: on });
     return changed(on ? "Counting by Wi-Fi is on." : "Counting by Wi-Fi is off.");
   });
-  const MAY_SEND = { counts: "sends how many people are in a room", attendance: "sends attendance", lists: "sends timetables and other lists" };
+  const MAY_SEND = { counts: "sends how many people are in a room", attendance: "sends attendance", lists: "sends timetables and other lists", computing: "does heavy work for you" };
   onSubmit("sensorKeyForm", async (f, form) => {
     const k = await api(`/api/v1/connectors/${here()}/keys`, { method: "POST", body: JSON.stringify({ role: state.role, label: f.label, purpose: f.purpose }) });
     form.reset();

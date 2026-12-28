@@ -30,6 +30,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from backend import outbound
 from backend.ai_models import SERVICES, AiModels
+from backend.campus_computers import campus_model
 from backend.core import (
     BUILDING_DETAILS,
     EQUIPMENT,
@@ -45,6 +46,7 @@ from backend.core import (
     parse_iso,
     utc_now,
 )
+from backend.local_llm import LocalModelError
 from backend.platform_access import SAMPLE_ORGS
 from backend.prompts import BUILDING
 from backend.room_names import RoomNames, is_a_number
@@ -2139,6 +2141,26 @@ class SpatialAIEngine:
         except Exception as exc:
             return None, f"Local Tier 3 request failed: {type(exc).__name__}"
 
+    @staticmethod
+    def _ask_a_computer_in_the_campus(tenant_id: Optional[str], prompt: str, blueprint_b64: Optional[str] = None) -> tuple[Optional[tuple[Dict[str, Any], str]], Optional[str]]:
+        """The model on a computer of the institution, for a picture one that reads pictures: ((layout, model) or None, what went wrong)."""
+        picture = bool(blueprint_b64) and not str(blueprint_b64).strip().startswith("<svg")
+        model = campus_model(tenant_id or "", "pictures" if picture else "chat")
+        if model is None:
+            return None, None
+        words: List[Dict[str, Any]] = [{"type": "text", "text": f"Input:\n{prompt}"}]
+        if picture:
+            words.append({"type": "image_url", "image_url": {"url": f"data:image/png;base64,{blueprint_b64}"}})
+        try:
+            said = model.chat([{"role": "system", "content": BUILDING.text}, {"role": "user", "content": words if picture else words[0]["text"]}])["content"]
+            found = re.search(r"\{[\s\S]*\}", said)
+            layout = json.loads(found.group(0)) if found else {}
+        except (LocalModelError, ValueError) as exc:
+            return None, f"The computer in the campus: {exc}"
+        if isinstance(layout, dict) and "building" in layout and "rooms" in layout:
+            return (layout, model.model), None
+        return None, "The model on the computer in the campus gave no usable plan"
+
     def _ask_a_service_outside(self, tenant_id: Optional[str], prompt: str, blueprint_b64: Optional[str] = None) -> tuple[Optional[Dict[str, Any]], Optional[str], str, str]:
         """Only a service that the admin of this institution chose: (layout or None, what went wrong, service, model)."""
         org = self.store.organizations.get(tenant_id or "")
@@ -2170,6 +2192,13 @@ class SpatialAIEngine:
         cfg = self._get_configured_inference_target(tenant_id)
         fallback_reasons: List[str] = []
 
+        campus, err = self._ask_a_computer_in_the_campus(tenant_id, prompt or source_name, blueprint_b64)
+        if campus:
+            return {
+                "layout": campus[0], "configured_provider": "CAMPUS_COMPUTER", "configured_model": campus[1], "provider_used": "CAMPUS_COMPUTER", "model_used": campus[1],
+                "inference_mode": "LIVE_LOCAL_LLM", "fallback_reason": None, "inference_timestamp": iso_now()}
+        if err:
+            fallback_reasons.append(err)
         if cfg["local_llm_configured"]:
             layout, err = self._call_local_tier3_spatial_llm(prompt or source_name, blueprint_b64=blueprint_b64, tenant_id=tenant_id)
             if layout:

@@ -49,8 +49,8 @@ SESSION_COOKIE_NAME = "omnispace_session"
 REFRESH_COOKIE_NAME = "omnispace_refresh"
 REFRESH_COOKIE_PATH = "/api"  # /api/auth and /api/v1/auth both need it, to renew and to sign out
 SENSOR_KEY = "snk"  # how the key of an institution's own devices begins. Then comes what it is for: snk_counts_...
-COUNTS, ATTENDANCE, LISTS = "counts", "attendance", "lists"  # how many are in a room; who came; timetable and other lists
-PURPOSES = {COUNTS: "counting people in rooms", ATTENDANCE: "attendance", LISTS: "timetables and other lists"}
+COUNTS, ATTENDANCE, LISTS, COMPUTING = "counts", "attendance", "lists", "computing"  # how many are in a room; who came; timetable and other lists; heavy work
+PURPOSES = {COUNTS: "counting people in rooms", ATTENDANCE: "attendance", LISTS: "timetables and other lists", COMPUTING: "computing"}
 STATE_COOKIE_NAME = "omnispace_oauth_state"
 
 

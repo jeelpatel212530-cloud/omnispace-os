@@ -604,7 +604,7 @@ AUTH_EXEMPT_MUTATION_PATHS = {
 }
 
 CONNECTOR_PATHS = ("/api/v1/connectors/wifi-snmp/ingest", "/api/v1/telemetry/webhook")
-CONNECTOR_PATH_PATTERN = re.compile(r"^/api/v1/(gatepasses/[^/]+/telemetry|connectors/[^/]+/(source-lines|attendance))$")
+CONNECTOR_PATH_PATTERN = re.compile(r"^/api/v1/(gatepasses/[^/]+/telemetry|connectors/[^/]+/(source-lines|attendance|jobs/take|jobs/[0-9a-f]+/done))$")
 
 
 def kiosk_cookie_name(tenant_id: str, space_id: str) -> str:

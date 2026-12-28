@@ -12,6 +12,7 @@ from fastapi.responses import JSONResponse, RedirectResponse, Response
 from pydantic import Field
 
 from backend.auth import REFRESH_COOKIE_NAME, REFRESH_COOKIE_PATH, SESSION_COOKIE_NAME, STATE_COOKIE_NAME, AuthError
+from backend.campus_computers import computers
 from backend.core import PermissionDeniedError, TenantIsolationError
 from backend.database import DatabaseUnavailableError
 from backend.deps import (
@@ -443,7 +444,7 @@ def create_guest_token(req: GuestTokenReq, request: Request) -> Dict[str, Any]:
 class SensorKeyReq(Body):
     role: str = "CENTRAL_ADMIN"
     label: str = Field(min_length=1, max_length=80)
-    purpose: Literal["counts", "attendance", "lists"] = "counts"
+    purpose: Literal["counts", "attendance", "lists", "computing"] = "counts"
 
 
 @router.post("/api/v1/connectors/{target_tenant_id}/keys")
@@ -473,7 +474,9 @@ def end_sensor_key(target_tenant_id: str, key_id: str, request: Request, role: s
         _institution_admin(request, target_tenant_id, role)
         if key_id not in {k["key_id"] for k in auth_manager.sensor_keys(target_tenant_id)}:
             raise TenantIsolationError("This key does not exist or was already ended.")
-        return {"key_id": key_id, "ended": auth_manager.revoke_kiosk_device_token(key_id, reason="ended_by_admin")}
+        ended = auth_manager.revoke_kiosk_device_token(key_id, reason="ended_by_admin")
+        computers.forget(key_id)
+        return {"key_id": key_id, "ended": ended}
     except Exception as exc:
         _handle_err(exc)
 

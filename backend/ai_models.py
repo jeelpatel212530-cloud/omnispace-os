@@ -22,6 +22,7 @@ from time import monotonic
 from typing import Any, Callable, Dict, List, NamedTuple, Optional, Protocol, Tuple
 
 from backend import institution_parts, measuring
+from backend.campus_computers import campus_model
 from backend.core import OmniSpaceStore, campus_timezone, iso_now, parse_iso, utc_now
 from backend.gpu_adapter import SpatialGPUAdapter
 from backend.local_llm import ANSWER_TOKENS, LocalModel, LocalModelError
@@ -295,10 +296,14 @@ class AiModels:
         """For the page: which ones this server has."""
         return {service: {"id": service, "title": s.title, "choice": s.choice, "configured": bool(self.names(service)), "model": next(iter(self.names(service)), "")} for service, s in SERVICES.items()}
 
+    def own(self, org: Dict[str, Any]) -> LocalModel:
+        """The institution's own language model: on a computer in its campus if one is connected, otherwise on this server."""
+        return campus_model(org["tenant_id"]) or self.local
+
     def check_choice(self, org: Dict[str, Any], choice: str) -> None:
         """Refuses, with the reason, what could never answer."""
-        if choice == LOCAL and not self.local.is_there:
-            raise ValueError("This server has no language model yet. Whoever runs it can add one: see docs/local_model.md.")
+        if choice == LOCAL and not self.own(org).is_there:
+            raise ValueError("This server has no language model yet, and no computer of your institution that has one is connected. Connect one under Our institution, or see docs/local_model.md.")
         if choice in OUTSIDE:
             if is_on_premise(org):
                 raise ValueError("An institution on its own server uses no service outside. Choose the language model on your own server.")
@@ -309,7 +314,7 @@ class AiModels:
     def order(self, org: Dict[str, Any]) -> List[str]:
         """The services that may answer for this institution, first the chosen one, then the one that stands in: "local" or a name of SERVICES."""
         chosen = dict.fromkeys(c for c in (org.get("ai_copilot_mode"), org.get("ai_stand_in")) if c and may_use(org, c))
-        return ["local" if c == LOCAL else OUTSIDE[c] for c in chosen if (self.local.is_there if c == LOCAL else bool(self.names(OUTSIDE[c])))]
+        return ["local" if c == LOCAL else OUTSIDE[c] for c in chosen if (self.own(org).is_there if c == LOCAL else bool(self.names(OUTSIDE[c])))]
 
     def outside(self, org: Dict[str, Any]) -> List[str]:
         return [s for s in self.order(org) if s != "local"]
@@ -319,7 +324,7 @@ class AiModels:
         if service not in self.order(org):
             return []
         if service == "local":
-            return [Counted(self.local, "local", self._noting(org, task, prompt))]
+            return [Counted(self.own(org), "local", self._noting(org, task, prompt))]
         key = os.environ[f"{SERVICES[service].env}_API_KEY"].strip()
         note = self._noting(org, task, prompt)
         return [Counted(OutsideModel(service, key, model, self._line(service, model)), service, note) for model in self.names(service)]
