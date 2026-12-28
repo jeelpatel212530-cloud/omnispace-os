@@ -7,7 +7,7 @@ from datetime import timedelta
 from backend import deps
 from backend.attendance import pack, percent, still_needed
 from backend.attendance_insights import FALSE_ALARMS, _not_by_chance, chance_of_so_few
-from backend.core import utc_now
+from backend.core import campus_timezone, utc_now
 from tests.campus_case import COLLEGE
 from tests.test_attendance import STUDENTS, AttendanceCase
 
@@ -71,8 +71,9 @@ class TestInsights(InsightsCase):
 
     def test_missing_in_a_row_needs_two_days(self) -> None:
         group = self.ready()
+        early = utc_now().astimezone(campus_timezone()).hour < 6  # then the hours go forward, or they would lie on two days
         for hour in range(4):
-            self.past(group, 1, dict.fromkeys(ROLLS, "P") | {ROLLS[1]: "A", ROLLS[2]: "A"}, hour=hour)
+            self.past(group, 1, dict.fromkeys(ROLLS, "P") | {ROLLS[1]: "A", ROLLS[2]: "A"}, hour=-1 - hour if early else hour)
         self.assertEqual(self.kinds(self.look(group)), {})
         self.past(group, 3, dict.fromkeys(ROLLS, "P") | {ROLLS[1]: "A"})
         self.assertEqual(self.kinds(self.look(group)), {ROLLS[1]: ["AWAY"]})
