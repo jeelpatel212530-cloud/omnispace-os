@@ -20,7 +20,8 @@ from functools import lru_cache
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
 MOST_ROWS = 50_000
-MOST_UNPACKED = 80_000_000  # bytes of an Excel file after unpacking
+MOST_UNPACKED = 15_000_000  # bytes of an Excel file after unpacking; opened it needs about 25 times as much memory
+MOST_CELLS = 1_000_000  # of all sheets together, counted from the first cell to the last one, also the empty ones between them
 SECONDS = 30  # for one question to a database
 PORTS = {"POSTGRESQL": 5432, "MYSQL": 3306, "SQL_SERVER": 1433}
 WEEK = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
@@ -563,7 +564,7 @@ def tables_of_file(name: str, data: bytes) -> List[Table]:
     if low.endswith(".xls") or data[:4] == b"\xd0\xcf\x11\xe0":
         raise SourceProblem("This is an old Excel file. Open it in Excel and save it as .xlsx.")
     if data[:2] == b"PK" or low.endswith((".xlsx", ".xlsm")):
-        sheets = _excel(data)
+        sheets = read_excel(data)
     elif b"\0" in data[:2000] or data[:4] == b"%PDF":
         raise SourceProblem("This file cannot be read. Use an Excel file (.xlsx) or a CSV file.")
     else:
@@ -599,7 +600,10 @@ def _csv(data: bytes) -> List[List[Any]]:
     return rows
 
 
-def _excel(data: bytes) -> List[Tuple[str, List[List[Any]]]]:
+Sheets = List[Tuple[str, List[List[Any]]]]
+
+
+def read_excel_here(data: bytes) -> Sheets:
     try:
         import openpyxl
     except ImportError as exc:
@@ -608,16 +612,19 @@ def _excel(data: bytes) -> List[Tuple[str, List[List[Any]]]]:
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as packed:
             if sum(part.file_size for part in packed.infolist()) > MOST_UNPACKED:
-                raise SourceProblem("This Excel file is too large. Keep only the sheets with the rooms or the timetable.")
+                raise SourceProblem(_TOO_LARGE)
+            for part in packed.namelist():
+                if part.startswith("xl/worksheets/") and part.endswith(".xml"):
+                    _look_before_opening(packed.read(part))
         book = openpyxl.load_workbook(io.BytesIO(data), data_only=True)
     except SourceProblem:
         raise
     except Exception as exc:
         raise SourceProblem("This Excel file could not be opened. Save it again as .xlsx, without a password.") from exc
     sheets = []
+    if sum(sheet.max_row * min(sheet.max_column, 200) for sheet in book.worksheets) > MOST_CELLS or any(sheet.max_row > MOST_ROWS for sheet in book.worksheets):
+        raise SourceProblem(_TOO_LARGE)
     for sheet in book.worksheets:
-        if sheet.max_row > MOST_ROWS:
-            raise SourceProblem(f"The sheet '{sheet.title}' has more than {MOST_ROWS:,} lines. Split it into smaller files.")
         rows = [list(row) for row in sheet.iter_rows(values_only=True, max_col=min(sheet.max_column, 200))]
         for area in sheet.merged_cells.ranges:  # a merged cell counts for every cell it covers
             value = rows[area.min_row - 1][area.min_col - 1] if area.min_row <= len(rows) and area.min_col <= len(rows[0]) else None
@@ -626,6 +633,33 @@ def _excel(data: bytes) -> List[Tuple[str, List[List[Any]]]]:
                     rows[r][c] = value
         sheets.append((sheet.title, rows))
     return sheets
+
+
+_TOO_LARGE = "This Excel file is too large. Keep only the sheets with the rooms or the timetable, and delete empty lines and columns after the table."
+_ROW = re.compile(rb"<(?:\w+:)?row[\s/>]")
+_MERGED = re.compile(rb"<(?:\w+:)?mergeCell\s[^<>]*?ref=[\"']([A-Z]{1,3})(\d{1,7}):([A-Z]{1,3})(\d{1,7})[\"']")
+
+
+def _look_before_opening(sheet: bytes) -> None:
+    """A few bytes can say 'one million lines' or 'one cell over the whole sheet', and opening that would take all the memory."""
+    if sum(1 for _ in _ROW.finditer(sheet)) > MOST_ROWS:
+        raise SourceProblem(f"A sheet of this file has more than {MOST_ROWS:,} lines. Split it into smaller files.")
+
+    def column(letters: bytes) -> int:
+        number = 0
+        for letter in letters:
+            number = number * 26 + letter - 64
+        return number
+
+    covered = 0
+    for left, top, right, bottom in _MERGED.findall(sheet):
+        covered += (abs(column(right) - column(left)) + 1) * (abs(int(bottom) - int(top)) + 1)
+        if covered > MOST_CELLS // 4:
+            raise SourceProblem("Merged cells in this Excel file cover far more than a table. Undo them and save the file again.")
+
+
+# The server puts a reader in its place that works in a program of its own (backend/file_reading.py).
+read_excel: Callable[[bytes], Sheets] = read_excel_here
 
 
 def _table(name: str, rows: List[List[Any]]) -> Table:

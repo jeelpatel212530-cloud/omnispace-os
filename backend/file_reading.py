@@ -1,13 +1,14 @@
 """
-Reading PDF, Word and text files that somebody uploads.
+Reading PDF, Word, Excel and text files that somebody uploads.
 
-A few kilobytes can be made so that reading them takes minutes or gigabytes. PDF and Word files are therefore read by a
+A few kilobytes can be made so that reading them takes minutes or gigabytes. PDF, Word and Excel files are therefore read by a
 separate program, which this file is too (`python -m backend.file_reading pdf`): it ends after SECONDS, may use MEMORY and no
 more, and is not told any secret of the server. The server itself only waits for it, so nobody else notices.
 """
 
 from __future__ import annotations
 
+import datetime as dt
 import html
 import io
 import json
@@ -15,17 +16,22 @@ import os
 import re
 import subprocess
 import sys
+import threading
 import zipfile
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
+
+from backend import source_reader
 
 MOST_CHARACTERS, MOST_BYTES, MOST_PAGES = 400_000, 10_000_000, 400
 SECONDS = 20.0
 MEMORY = 600_000_000  # bytes; only Linux keeps to it, macOS has no such limit
 MOST_ON_A_PAGE = 8_000_000  # bytes of content after unpacking
+READERS = 2  # at the same time on this server
+free_readers = threading.BoundedSemaphore(READERS)
 Pages = List[Tuple[str, str]]  # (where, text)
 _ROOT = str(Path(__file__).resolve().parent.parent)
-_TOO_SLOW = "This file takes too long to read. Save it again as a simpler PDF or as text, or split it, please."
+_TOO_SLOW = "This file takes too long to read. Save it again as a simpler file, or split it, please."
 _TOO_MUCH = "There is too much on one page of this PDF. Save it again as a simpler PDF or as text, please."
 
 
@@ -35,7 +41,7 @@ def read_document(name: str, data: bytes) -> Pages:
         raise ValueError(f"This file is too large. At most {MOST_BYTES // 1_000_000} MB, please.")
     ending = name.lower().rpartition(".")[2]
     if ending in ("pdf", "docx"):
-        pages = _read_apart(ending, data)
+        pages = [(where, text) for where, text in _read_apart(ending, data)]
     elif ending in ("txt", "md", "markdown"):
         try:
             pages = [("", data.decode("utf-8-sig"))]
@@ -58,7 +64,29 @@ def _too_long() -> str:
 # ----------------------------------------------------------------------
 # The server's side
 # ----------------------------------------------------------------------
-def _read_apart(kind: str, data: bytes) -> Pages:
+def read_excel(data: bytes) -> source_reader.Sheets:
+    """Takes the place of source_reader.read_excel_here, and gives the same."""
+    try:
+        return [(title, [[_opened(v) for v in row] for row in rows]) for title, rows in _read_apart("xlsx", data)]
+    except ValueError as exc:
+        raise source_reader.SourceProblem(str(exc)) from None
+
+
+source_reader.read_excel = read_excel
+
+
+def _read_apart(kind: str, data: bytes) -> List[Any]:
+    from backend.core import ConflictError  # not at the top, because the other program does not need it
+
+    if not free_readers.acquire(blocking=False):  # waiting would take a place that other requests need
+        raise ConflictError("Other files are being read just now. Please try again in half a minute.")
+    try:
+        return _ask_the_other_program(kind, data)
+    finally:
+        free_readers.release()
+
+
+def _ask_the_other_program(kind: str, data: bytes) -> List[Any]:
     known = {k: v for k, v in os.environ.items() if k in ("PATH", "LANG", "LC_ALL", "SYSTEMROOT", "LD_LIBRARY_PATH")}
     with subprocess.Popen(  # noqa: S603  (this very program, and nothing from outside in its arguments)
         [sys.executable, "-m", "backend.file_reading", kind, str(int(SECONDS) + 1)], cwd=_ROOT, env={**known, "PYTHONPATH": _ROOT, "PYTHONDONTWRITEBYTECODE": "1"},
@@ -75,7 +103,7 @@ def _read_apart(kind: str, data: bytes) -> Pages:
         raise ValueError(_TOO_SLOW) from None
     if "problem" in answer:
         raise ValueError(answer["problem"])
-    return [(where, text) for where, text in answer["pages"]]
+    return list(answer["pages"])
 
 
 # ----------------------------------------------------------------------
@@ -137,12 +165,36 @@ def _docx(data: bytes) -> Pages:
     return [("", "\n".join(line for line in lines if line.strip())[:4 * MOST_CHARACTERS + 1])]
 
 
+def _xlsx(data: bytes) -> List[Any]:
+    return [(title, [[_packed(v) for v in row] for row in rows]) for title, rows in source_reader.read_excel_here(data)]
+
+
+_KINDS: Dict[str, Any] = {"datetime": dt.datetime, "date": dt.date, "time": dt.time}
+
+
+def _packed(value: Any) -> Any:
+    """JSON knows no times. A list of two is one of them: which kind, and its text."""
+    if value is None or isinstance(value, (bool, int, float, str)):
+        return value
+    if isinstance(value, dt.timedelta):
+        return ["timedelta", value.total_seconds()]
+    kind = type(value).__name__
+    return [kind, value.isoformat()] if kind in _KINDS else str(value)
+
+
+def _opened(value: Any) -> Any:
+    if not isinstance(value, list):
+        return value
+    kind, text = value
+    return dt.timedelta(seconds=text) if kind == "timedelta" else _KINDS[kind].fromisoformat(text)
+
+
 def main() -> None:
     kind, seconds = sys.argv[1], int(sys.argv[2])
     _limit_this_program(seconds)
     answer: Dict[str, Any]
     try:
-        answer = {"pages": {"pdf": _pdf, "docx": _docx}[kind](sys.stdin.buffer.read())}
+        answer = {"pages": {"pdf": _pdf, "docx": _docx, "xlsx": _xlsx}[kind](sys.stdin.buffer.read())}
     except MemoryError:
         answer = {"problem": _TOO_MUCH}
     except ValueError as exc:

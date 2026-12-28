@@ -27,7 +27,6 @@ STAFF = frozenset({"CENTRAL_ADMIN", "PLATFORM_ADMIN", "ON_PREM_ADMIN", "FACILITY
 OFFICE = STAFF - {"INSTRUCTOR"}
 AUDIENCES = ("EVERYBODY", "STAFF")
 MOST_DOCUMENTS = 200
-READERS = 2  # files read at the same time on this server, one of each institution
 PASSAGE, OVERLAP = 900, 150  # characters
 QUOTED = 420
 KNOWN = 60  # documents kept ready in memory, so that not every question decrypts all of them
@@ -143,7 +142,7 @@ class Knowledge:
     def _read(self, tenant_id: str, name: str, data: bytes) -> List[Tuple[str, str]]:
         """Whoever comes while another file is read is told so at once: waiting would take a place that other requests need."""
         with self._lock:
-            if tenant_id in self._reading or len(self._reading) >= READERS:
+            if tenant_id in self._reading:
                 raise ConflictError("Another document is being read just now. Please try again in half a minute.")
             self._reading.add(tenant_id)
         try:

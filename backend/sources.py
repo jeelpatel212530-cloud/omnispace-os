@@ -20,7 +20,7 @@ import zlib
 from datetime import timedelta
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
-from backend import outbound, source_reader
+from backend import file_reading, outbound, source_reader  # noqa: F401 (file_reading puts its own reader for Excel files into source_reader)
 from backend.core import (
     HARD_EXCLUDED_SPACE_TYPES,
     MAX_CAPACITY,

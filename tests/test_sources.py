@@ -72,7 +72,7 @@ class TestAFile(SourcesCase):
 
     def test_a_server_that_cannot_read_excel_says_so(self) -> None:
         given = {"kind": "FILE", "file_name": "t.xlsx", "file_base64": base64.b64encode(b"PK00").decode()}
-        with patch.dict("sys.modules", {"openpyxl": None}):
+        with patch.dict("sys.modules", {"openpyxl": None}), patch("backend.source_reader.read_excel", source_reader.read_excel_here):  # the other program has modules of its own
             said = self.send("look", status=400, what="TIMETABLE", given=given)["detail"]
         self.assertIn("cannot read Excel files", said)
         self.assertIn("CSV", said)
