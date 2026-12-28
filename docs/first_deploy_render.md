@@ -19,6 +19,7 @@ a word**, so they are entered by hand under *Environment*, before the deploy.
 | `MASTER_OWNER_EMAIL` | **yes** | Who is the platform's owner | Jeel's Google address. `progress.md` says it is entered |
 | `ALLOWED_EMAIL_DOMAINS` | **yes** | Whole domains that may join without an invitation | **Leave it empty** for the closed start |
 | `RATE_LIMIT_AUTH_RPM` | **yes** | How many requests for signing in one network address may make in a minute (30 if not set) | `600`, now in `render.yaml` too. A campus often has one address for everybody, and one sign-in needs about three requests: with 30, about ten people a minute get in |
+| `SOLVE_HERE_UP_TO` | **yes** | How large a plan the server works out itself, so that it never runs out of memory | `25000` as in `render.yaml` |
 | `TRUSTED_PROXY_HOPS` | **yes** | Which entry in the list of addresses is the visitor's | `1` as in `render.yaml`, then check it: see 4 |
 | `DATABASE_URL` | no | The database at Neon | Neon's connection text, with the app's own role: see 2 |
 | `JWT_SECRET` | no | Signs logins and door codes | Leave the one that is there, if it has 32 characters or more. Otherwise the app does not start |
@@ -41,7 +42,7 @@ If the service was made by hand and not from the Blueprint, these need entering 
    institutions. The app starts with it, but says so on `/health/ready`.
 4. **Google console:** check the redirect address.
 5. **Render: enter the settings** of part 1.
-6. **Jeel says yes to the deploy.** Without touching `main`: in Render under *Settings*, choose the branch `campus-os`. Or `campus-os` goes into `main`, which deploys by itself.
+6. **Jeel says yes to the deploy.** Without touching `main`: in Render under *Settings*, choose the branch `claude/campus-pilot-dec28`, which holds everything of `campus-os` and the work of 28 December. Or that branch goes into `main`, which deploys by itself.
 7. **Resume, wait for the deploy, then check:** `bash scripts/smoke_test_live.sh https://<address>`; `/health/ready` must show no `problems`; sign in as the owner;
    sign in with a Google account that nobody invited: it must be refused.
 8. **Suspend it again** until the pilot begins.
