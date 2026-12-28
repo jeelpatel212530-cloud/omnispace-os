@@ -51,3 +51,19 @@ class TestFindings(CampusCase):
             self.assertEqual("GUEST_TOKEN_ISSUED" in kinds, sees)
             self.assertIn("SCHEDULE_BOOKED", kinds)
             self.assertEqual("Secret guest" in self.call("GET", f"/api/v1/stream/{COLLEGE}", who, max_events=2).text, sees)
+
+
+class TestAnotherSite(CampusCase):
+    """A page on another site must not press a button here in the name of somebody who is signed in."""
+
+    def switch(self, **headers: str):
+        return self.call("PUT", f"/api/v1/institution/{COLLEGE}/parts", {**self.admin, **headers}, {"off": []})
+
+    def test_a_change_from_another_site_is_refused(self) -> None:
+        self.assertEqual(self.switch(**{"Sec-Fetch-Site": "cross-site"}).status_code, 403)
+        for own in ("same-origin", "same-site", "none"):
+            self.assertNotEqual(self.switch(**{"Sec-Fetch-Site": own}).status_code, 403, own)
+        self.assertNotEqual(self.switch().status_code, 403)  # a device or an old browser does not send it
+
+    def test_looking_and_coming_back_from_the_sign_in_still_work(self) -> None:
+        self.assertEqual(self.call("GET", "/health/live", {"Sec-Fetch-Site": "cross-site"}).status_code, 200)

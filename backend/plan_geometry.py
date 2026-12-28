@@ -10,9 +10,12 @@ The space for one seat and the widths are rules of thumb for a first idea. They 
 
 from __future__ import annotations
 
+import base64
 import copy
+import json
 import math
 import re
+import struct
 from collections import defaultdict
 from html import escape
 from typing import Any, Dict, Iterable, List, NamedTuple, Optional, Tuple
@@ -541,6 +544,51 @@ def _door_ends(part: Part, door: Dict[str, Any]) -> Tuple[Tuple[float, float], T
         return (a, y), (b, y)
     x = part["x"] + (part["w"] if door["side"] == "E" else 0)
     return (x, a), (x, b)
+
+
+COLORS_3D = {"corridor": (0.55, 0.6, 0.68), "lobby": (0.62, 0.67, 0.74), "stairs": (0.58, 0.64, 0.72), "lift": (0.58, 0.64, 0.72), "washroom": (0.05, 0.45, 0.56), "wet_lab": (0.7, 0.33, 0.04),
+             "computer_lab": (0.49, 0.23, 0.93), "auditorium": (0.75, 0.09, 0.36), "library": (0.08, 0.5, 0.24), "canteen": (0.76, 0.25, 0.05), "office": (0.39, 0.45, 0.55)}
+
+
+def as_gltf(layout: Layout, name: str) -> str:
+    """The building as a 3D model for Blender, Unity, viewers and others (glTF 2.0, metres, y goes up): one body for each part, with its name."""
+    storey, data = float(layout.get("storey") or STOREY), bytearray()
+    views: List[Dict[str, Any]] = []
+    accessors: List[Dict[str, Any]] = []
+    meshes: List[Dict[str, Any]] = []
+    nodes: List[Dict[str, Any]] = []
+    kinds = sorted({p["kind"] for p in layout["parts"]})
+
+    def add(numbers: List[float], count: int, what: Dict[str, Any], kind: str, target: int) -> int:
+        while len(data) % 4:
+            data.append(0)
+        packed = struct.pack(f"<{len(numbers)}{kind}", *numbers)
+        views.append({"buffer": 0, "byteOffset": len(data), "byteLength": len(packed), "target": target})
+        data.extend(packed)
+        accessors.append({"bufferView": len(views) - 1, "count": count, **what})
+        return len(accessors) - 1
+
+    for p in layout["parts"]:
+        gap = 0.1  # so that two rooms do not become one body
+        low = (p["floor"] - 1) * storey
+        high = low + (0.1 if p["kind"] in WALKS else storey * 0.75)
+        x, z, right, back = p["x"] + gap, p["y"] + gap, p["x"] + p["w"] - gap, p["y"] + p["d"] - gap
+        sides = (  # normal, then the four corners, seen from outside against the clock
+            ((0, 1, 0), ((x, high, z), (x, high, back), (right, high, back), (right, high, z))), ((0, -1, 0), ((x, low, z), (right, low, z), (right, low, back), (x, low, back))),
+            ((0, 0, 1), ((x, low, back), (right, low, back), (right, high, back), (x, high, back))), ((0, 0, -1), ((right, low, z), (x, low, z), (x, high, z), (right, high, z))),
+            ((1, 0, 0), ((right, low, back), (right, low, z), (right, high, z), (right, high, back))), ((-1, 0, 0), ((x, low, z), (x, low, back), (x, high, back), (x, high, z))))
+        points = [struct.unpack("<f", struct.pack("<f", v))[0] for _, corners in sides for corner in corners for v in corner]
+        normals = [float(v) for normal, _ in sides for _ in range(4) for v in normal]
+        order = [n * 4 + k for n in range(6) for k in (0, 1, 2, 0, 2, 3)]
+        meshes.append({"primitives": [{"attributes": {
+            "POSITION": add(points, 24, {"componentType": 5126, "type": "VEC3", "min": [min(points[k::3]) for k in range(3)], "max": [max(points[k::3]) for k in range(3)]}, "f", 34962),
+            "NORMAL": add(normals, 24, {"componentType": 5126, "type": "VEC3"}, "f", 34962)}, "indices": add(order, 36, {"componentType": 5123, "type": "SCALAR"}, "H", 34963), "material": kinds.index(p["kind"])}]})
+        nodes.append({"name": f"{p['code']} {p['name']}".strip(), "mesh": len(meshes) - 1, "extras": {"floor": p["floor"], "kind": p["kind"], "seats": p.get("seats", 0)}})
+    nodes.append({"name": name, "children": list(range(len(nodes)))})
+    return json.dumps({
+        "asset": {"version": "2.0", "generator": "OmniSpace", "copyright": NOT_CERTIFIED}, "scene": 0, "scenes": [{"nodes": [len(nodes) - 1]}], "nodes": nodes, "meshes": meshes,
+        "materials": [{"name": TITLES[k], "pbrMetallicRoughness": {"baseColorFactor": [*COLORS_3D.get(k, (0.15, 0.39, 0.92)), 1], "metallicFactor": 0, "roughnessFactor": 0.9}} for k in kinds],
+        "accessors": accessors, "bufferViews": views, "buffers": [{"byteLength": len(data), "uri": f"data:application/octet-stream;base64,{base64.b64encode(bytes(data)).decode()}"}]}, ensure_ascii=False)
 
 
 def as_dxf(layout: Layout, name: str) -> str:

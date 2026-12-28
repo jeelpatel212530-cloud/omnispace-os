@@ -305,6 +305,8 @@ class BuildingPlans:
             return geometry.as_svg(layout, floor, plan["name"]), "image/svg+xml", f"{name}_floor_{floor}.svg"
         if kind == "dxf":
             return geometry.as_dxf(layout, plan["name"]), "application/dxf", f"{name}.dxf"
+        if kind == "gltf":
+            return geometry.as_gltf(layout, plan["name"]), "model/gltf+json", f"{name}.gltf"
         clean = {**layout, "parts": [{k: v for k, v in p.items() if k not in ("space_id", "type")} for p in layout["parts"]]}
         return json.dumps({"format": "omnispace-plan-1", "name": plan["name"], "note": NOT_CERTIFIED, "layout": clean}, indent=1, ensure_ascii=False), "application/json", f"{name}.json"
 

@@ -1,6 +1,8 @@
 """Plans of buildings: what a description says is in the plan, what is drawn keeps the rules of geometry, and only a plan without mistakes gets into the campus."""
 
+import base64
 import random
+import struct
 import unittest
 from unittest.mock import patch
 
@@ -288,6 +290,31 @@ class TestPlans(PlanCase):
         self.assertTrue(dxf.endswith("EOF\n"))
         for bad in ({}, {"format": "omnispace-plan-1", "layout": {"floors": 1, "parts": [{"kind": "classroom", "floor": 1, "x": "NaN", "y": 0, "w": 5, "d": 5}]}}, {"format": "omnispace-plan-1", "layout": {"floors": 1, "parts": [{"kind": "x"}]}}):
             self.ask("POST", body={"file": bad}, status=400)
+
+    def test_a_3d_model_for_other_programs(self) -> None:
+        plan = self.ask("POST", body={"text": "two floor block called East Wing with 2 classrooms on each floor"})
+        res = self.call("GET", f"/api/v1/building-plans/{COLLEGE}/{plan['plan_id']}/plan.gltf", self.admin)
+        self.assertEqual((res.status_code, res.headers["content-type"]), (200, "model/gltf+json"))
+        model = res.json()
+        data = base64.b64decode(model["buffers"][0]["uri"].partition(",")[2])
+        self.assertEqual((model["asset"]["version"], len(data)), ("2.0", model["buffers"][0]["byteLength"]))
+        self.assertIn("not an architect", model["asset"]["copyright"])
+        self.assertEqual(len(model["nodes"]), len(plan["layout"]["parts"]) + 1)
+        room = of(plan["layout"], "classroom", 2)[0]
+        node = next(n for n in model["nodes"] if n["name"] == f"{room['code']} {room['name']}")
+        at = model["accessors"][model["meshes"][node["mesh"]]["primitives"][0]["attributes"]["POSITION"]]
+        view = model["bufferViews"][at["bufferView"]]
+        numbers = struct.unpack_from(f"<{at['count'] * 3}f", data, view.get("byteOffset", 0))
+        xs, ys, zs = numbers[0::3], numbers[1::3], numbers[2::3]
+        self.assertAlmostEqual(max(xs) - min(xs), room["w"], delta=0.21)
+        self.assertAlmostEqual(max(zs) - min(zs), room["d"], delta=0.21)
+        self.assertAlmostEqual(min(ys), 3.6, places=3)  # the second floor begins one storey up
+        for face in range(6):  # every side looks outwards, or it would be invisible in some programs
+            a, b, c = (numbers[(face * 4 + k) * 3:(face * 4 + k) * 3 + 3] for k in range(3))
+            u, v, middle = [q - p for p, q in zip(a, b, strict=True)], [q - p for p, q in zip(a, c, strict=True)], [(min(k) + max(k)) / 2 for k in (xs, ys, zs)]
+            out = (u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0])
+            self.assertGreater(sum(o * (p - m) for o, p, m in zip(out, a, middle, strict=True)), 0, face)
+        self.assertEqual((at["min"], at["max"]), ([min(xs), min(ys), min(zs)], [max(xs), max(ys), max(zs)]))
 
     def test_only_who_may_change_buildings(self) -> None:
         plan = self.ask("POST", body={"text": "one floor, 2 classrooms"})

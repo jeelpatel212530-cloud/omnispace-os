@@ -168,7 +168,7 @@ def delete_plan(target_tenant_id: str, plan_id: str, request: Request) -> Dict[s
 
 
 @router.get(f"{BASE}/{{plan_id}}/plan.{{kind}}")
-def plan_file(target_tenant_id: str, plan_id: str, kind: Literal["json", "svg", "dxf"], request: Request, floor: int = Query(1)) -> Response:
+def plan_file(target_tenant_id: str, plan_id: str, kind: Literal["json", "svg", "dxf", "gltf"], request: Request, floor: int = Query(1)) -> Response:
     try:
         role, actor, _ = _who(request, target_tenant_id)
         building_plans._need(role, actor, target_tenant_id)

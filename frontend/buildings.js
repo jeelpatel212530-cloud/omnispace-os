@@ -51,7 +51,8 @@
     await window.way.show(chosen, target);
     $("wayfindingBldgTitle").textContent = b.building.name;
     fill("wayfindingMetaBox", `<dl class="facts">
-      <dt>Address</dt><dd>${esc(b.building.address || "Not entered yet")}</dd>
+      <dt>Address</dt><dd>${esc(b.building.address || "Not entered yet")}</dd>${b.building.department ? `
+      <dt>Department</dt><dd>${esc(b.building.department)}</dd>` : ""}
       <dt>Entrance</dt><dd>${esc(b.building.entrance_landmark || "Not entered yet")}</dd>
       <dt>Step-free access</dt><dd>${esc(b.building.accessibility_notes || "Not entered yet. Please ask before you rely on it.")}</dd></dl>${mapLinks(b.navigation_links)}`);
     fill("corridorMap", [...groupBy(b.corridor_rooms, (r) => r.floor_name)].map(([floor, rooms]) => {
@@ -136,6 +137,7 @@
     <label class="full">Map position <input name="position" value="${esc(b.latitude === null || b.latitude === undefined ? "" : `${b.latitude}, ${b.longitude}`)}" placeholder="23.03650, 72.54620" />
       <small>In Google Maps, press and hold on the entrance and copy the two numbers. Or stand at the entrance: <button type="button" class="link" data-act="positionHere">take the position of this device</button></small></label>
     <label class="full">Where is the entrance? <input name="entrance_landmark" value="${esc(b.entrance_landmark)}" placeholder="For example: glass doors facing the bus stop" /></label>
+    <label class="full">Department <input name="department" value="${esc(b.department)}" maxlength="80" placeholder="Whose building it is, if it belongs to one" /></label>
     <label class="full">Step-free access <input name="accessibility_notes" value="${esc(b.accessibility_notes)}" placeholder="For example: ramp at the north door, lift to all floors" />
       <small>Only what you have checked. People in wheelchairs rely on it.</small></label>`;
 

@@ -18,10 +18,10 @@ from backend.core import PermissionDeniedError, campus_timezone, parse_iso, utc_
 from backend.forecast import chance_of_reaching, forecast
 
 BY = {"department": "Department", "group": "Group", "course": "Course", "teacher": "Teacher", "weekday": "Day", "hour": "Beginning of the class"}
-STEPS = {"day": 1, "week": 7, "month": 31}
+STEPS = {"day": 1, "week": 7, "month": 31, "semester": 184}  # a semester begins on 1 January and 1 July here
 FEW = 5  # classes: with fewer nothing is said about a difference
 FEWEST_IN_STEP = 3  # classes, or a week says nothing about the usual attendance and is left out of the forecast
-AHEAD = {"day": 10, "week": 4, "month": 2}
+AHEAD = {"day": 10, "week": 4, "month": 2, "semester": 1}
 RECENT = timedelta(days=21)
 MOST_DAYS = 400
 DAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
@@ -114,7 +114,7 @@ class Trends:
     # ---- over time -------------------------------------------------------------------------
     def over_time(self, tenant_id: str, role: str, email: Optional[str], step: str, first: str = "", last: str = "", **only: str) -> Dict[str, Any]:
         if step not in STEPS:
-            raise ValueError("Choose day, week or month.")
+            raise ValueError("Choose day, week, month or semester.")
         classes, begin, end = self._classes(tenant_id, role, email, first, last, **only)
         parts: Dict[date, List[Dict[str, Any]]] = {}
         for c in classes:
@@ -227,8 +227,12 @@ def _share(classes: List[Dict[str, Any]]) -> Tuple[float, float]:
 
 
 def _begin_of(day: date, step: str) -> date:
+    if step == "semester":
+        return date(day.year, 1 if day.month < 7 else 7, 1)
     return day.replace(day=1) if step == "month" else day - timedelta(days=day.weekday()) if step == "week" else day
 
 
 def _next(day: date, step: str) -> date:
+    if step == "semester":
+        return _begin_of(day + timedelta(days=STEPS[step]), step)
     return (day.replace(day=1) + timedelta(days=32)).replace(day=1) if step == "month" else day + timedelta(days=STEPS[step])

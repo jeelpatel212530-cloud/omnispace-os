@@ -7,7 +7,7 @@
   <link rel="manifest" href="/manifest.json" />
   <meta name="theme-color" content="#111a2e" />
   <link rel="icon" href="/static/badges/shadow-wolf.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="/static/styles.css?v=f0a3afabd477" />
+  <link rel="stylesheet" href="/static/styles.css?v=4236b45ba20b" />
 </head>
 <body class="signed-out">
   <a class="skip-link" href="#main">Go to the content</a>
@@ -462,7 +462,7 @@
       <div data-attendance="compare" class="hidden">
         <section class="card"><form id="compareForm" class="filters"><label>Group <select id="compareGroup" name="group_id"></select></label>
             <label>From <input name="first" type="date" /></label><label>To <input name="last" type="date" /></label>
-            <label>Over time <select name="step"><option value="week">each week</option><option value="day">each day</option><option value="month">each month</option></select></label>
+            <label>Over time <select name="step"><option value="week">each week</option><option value="day">each day</option><option value="month">each month</option><option value="semester">each half year</option></select></label>
             <label>Side by side <select name="by"><option value="group">groups</option><option value="department">departments</option><option value="course">courses</option><option value="teacher">teachers</option><option value="weekday">days of the week</option><option value="hour">times of day</option></select></label></form>
           <h3>Over time</h3><p id="overTimeText"></p>
           <div id="overTime"><svg id="overTimeChart" class="line-chart" role="img" aria-label="Attendance over time, with a forecast. The same numbers are in the table below."></svg><p id="overTimeNow" class="muted"></p></div>
@@ -778,7 +778,7 @@
         <section class="card"><h3>Checks</h3><p id="designChecks"></p><ul id="designProblems" class="notes"></ul>
           <details id="designNotesBox" open><summary>What OmniSpace decided or did not understand</summary><ul id="designNotes" class="notes"></ul></details>
           <div class="inline-actions"><button type="button" id="btnPublishDesign" class="btn primary" data-act="publishDesign">Publish: into the campus</button>
-            <button type="button" class="btn" data-act="designSave" data-kind="svg">Save this floor as a picture (SVG)</button><button type="button" class="btn" data-act="designSave" data-kind="dxf">Save for a drawing program (DXF)</button>
+            <button type="button" class="btn" data-act="designSave" data-kind="svg">Save this floor as a picture (SVG)</button><button type="button" class="btn" data-act="designSave" data-kind="dxf">Save for a drawing program (DXF)</button><button type="button" class="btn" data-act="designSave" data-kind="gltf">Save the 3D model (glTF)</button>
             <button type="button" class="btn" data-act="designSave" data-kind="json">Save the plan (JSON)</button><button type="button" class="btn danger" data-act="deleteDesign">Delete this plan</button></div></section>
         <details id="designAgain" class="card"><summary>Change the list of rooms and draw it again</summary>
           <form id="designWishes"><div class="form-grid three"><label>Floors <input name="floors" type="number" min="1" max="20" required /></label><label>Students in the whole building <input name="capacity" type="number" min="0" max="100000" /></label><label>Staircases <input name="stairs" type="number" min="0" max="4" /></label>
@@ -1043,36 +1043,36 @@
     </div>
   </div>
 
-  <script src="/static/roles.js?v=f0a3afabd477"></script>
-  <script src="/static/ui.js?v=f0a3afabd477"></script>
-  <script src="/static/app.js?v=f0a3afabd477"></script>
-  <script src="/static/rooms.js?v=f0a3afabd477"></script>
-  <script src="/static/qr.js?v=f0a3afabd477"></script>
-  <script src="/static/bookings.js?v=f0a3afabd477"></script>
-  <script src="/static/agent.js?v=f0a3afabd477"></script>
-  <script src="/static/allocation.js?v=f0a3afabd477"></script>
-  <script src="/static/exams.js?v=f0a3afabd477"></script>
-  <script src="/static/sources.js?v=f0a3afabd477"></script>
-  <script src="/static/plan_view.js?v=f0a3afabd477"></script>
-  <script src="/static/buildings.js?v=f0a3afabd477"></script>
-  <script src="/static/building_plans.js?v=f0a3afabd477"></script>
-  <script src="/static/way.js?v=f0a3afabd477"></script>
-  <script src="/static/foresight.js?v=f0a3afabd477"></script>
-  <script src="/static/tasks.js?v=f0a3afabd477"></script>
-  <script src="/static/parts.js?v=f0a3afabd477"></script>
-  <script src="/static/attendance.js?v=f0a3afabd477"></script>
-  <script src="/static/repairs.js?v=f0a3afabd477"></script>
-  <script src="/static/visitors.js?v=f0a3afabd477"></script>
-  <script src="/static/assistant.js?v=f0a3afabd477"></script>
-  <script src="/static/computers.js?v=f0a3afabd477"></script>
-  <script src="/static/institution.js?v=f0a3afabd477"></script>
-  <script src="/static/people.js?v=f0a3afabd477"></script>
-  <script src="/static/platform.js?v=f0a3afabd477"></script>
-  <script src="/static/platform_access.js?v=f0a3afabd477"></script>
-  <script src="/static/advanced.js?v=f0a3afabd477"></script>
-  <script src="/static/workspace_spatial.js?v=f0a3afabd477"></script>
-  <script src="/static/vertical_and_upgrades.js?v=f0a3afabd477"></script>
+  <script src="/static/roles.js?v=4236b45ba20b"></script>
+  <script src="/static/ui.js?v=4236b45ba20b"></script>
+  <script src="/static/app.js?v=4236b45ba20b"></script>
+  <script src="/static/rooms.js?v=4236b45ba20b"></script>
+  <script src="/static/qr.js?v=4236b45ba20b"></script>
+  <script src="/static/bookings.js?v=4236b45ba20b"></script>
+  <script src="/static/agent.js?v=4236b45ba20b"></script>
+  <script src="/static/allocation.js?v=4236b45ba20b"></script>
+  <script src="/static/exams.js?v=4236b45ba20b"></script>
+  <script src="/static/sources.js?v=4236b45ba20b"></script>
+  <script src="/static/plan_view.js?v=4236b45ba20b"></script>
+  <script src="/static/buildings.js?v=4236b45ba20b"></script>
+  <script src="/static/building_plans.js?v=4236b45ba20b"></script>
+  <script src="/static/way.js?v=4236b45ba20b"></script>
+  <script src="/static/foresight.js?v=4236b45ba20b"></script>
+  <script src="/static/tasks.js?v=4236b45ba20b"></script>
+  <script src="/static/parts.js?v=4236b45ba20b"></script>
+  <script src="/static/attendance.js?v=4236b45ba20b"></script>
+  <script src="/static/repairs.js?v=4236b45ba20b"></script>
+  <script src="/static/visitors.js?v=4236b45ba20b"></script>
+  <script src="/static/assistant.js?v=4236b45ba20b"></script>
+  <script src="/static/computers.js?v=4236b45ba20b"></script>
+  <script src="/static/institution.js?v=4236b45ba20b"></script>
+  <script src="/static/people.js?v=4236b45ba20b"></script>
+  <script src="/static/platform.js?v=4236b45ba20b"></script>
+  <script src="/static/platform_access.js?v=4236b45ba20b"></script>
+  <script src="/static/advanced.js?v=4236b45ba20b"></script>
+  <script src="/static/workspace_spatial.js?v=4236b45ba20b"></script>
+  <script src="/static/vertical_and_upgrades.js?v=4236b45ba20b"></script>
   <!-- Loaded by app.js the first time somebody uses the voice assistant. -->
-  <script type="text/plain" id="voiceScript" data-src="/static/voice_assistant.js?v=f0a3afabd477"></script>
+  <script type="text/plain" id="voiceScript" data-src="/static/voice_assistant.js?v=4236b45ba20b"></script>
 </body>
 </html>

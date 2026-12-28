@@ -241,6 +241,16 @@ class TestSideBySide(AttendanceCase):
         self.assertEqual(self.ok("GET", "/over-time", step="week", first=(utc_now() - timedelta(days=100)).date().isoformat())["forecast"]["points"], [])
         self.assertIn("begin before", self.ok("PUT", "/settings", body={"term_first": "2021-01-01"}, status=400)["detail"])
 
+    def test_a_semester_is_half_a_year(self) -> None:
+        for week in range(1, 13):
+            self.held(self.one, "DBMS", 7 * week, 30)
+        shown = self.ok("GET", "/over-time", step="semester")
+        self.assertTrue(shown["points"])
+        self.assertTrue(all(p["from"][5:] in ("01-01", "07-01") for p in shown["points"]), shown["points"])
+        self.assertEqual(sum(p["classes"] for p in shown["points"]), shown["classes"])
+        self.assertEqual(shown["forecast"]["points"], [])  # two halves of a year say nothing about the next one
+        self.assertIn("semester", self.ok("GET", "/over-time", step="year", status=400)["detail"])
+
     def test_the_forecast_begins_after_the_weeks_that_have_been(self) -> None:
         for week in range(1, 13):
             for n in range(1 if week <= 2 else 3):  # the last two weeks have too few classes to count on

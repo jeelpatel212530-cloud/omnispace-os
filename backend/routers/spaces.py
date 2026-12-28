@@ -447,6 +447,7 @@ class BuildingCreateReq(Body):
     longitude: Optional[float] = None
     entrance_landmark: Optional[str] = None
     accessibility_notes: Optional[str] = None
+    department: Optional[str] = None  # whose building it is
 
 
 class BuildingEditReq(Body):
@@ -459,6 +460,7 @@ class BuildingEditReq(Body):
     longitude: Optional[float] = None
     entrance_landmark: Optional[str] = None
     accessibility_notes: Optional[str] = None
+    department: Optional[str] = None  # whose building it is
 
 
 class UnitEditReq(Body):
@@ -1917,7 +1919,7 @@ def create_campus_building(target_tenant_id: str, req: BuildingCreateReq, reques
         return spatial_ai_engine.add_building(
             resolved_role, resolved_tenant, target_tenant_id,
             req.name, req.floors_count, req.discipline_id, address=req.address, latitude=req.latitude,
-            longitude=req.longitude, entrance_landmark=req.entrance_landmark, accessibility_notes=req.accessibility_notes,
+            longitude=req.longitude, entrance_landmark=req.entrance_landmark, accessibility_notes=req.accessibility_notes, department=req.department,
         )
     except Exception as exc:
         _handle_err(exc)

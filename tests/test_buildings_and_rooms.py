@@ -75,10 +75,10 @@ class TestBuildings(BuildingCase):
         self.assertEqual(self.building("arts")["name"], "Arts Block")
 
     def test_editing(self) -> None:
-        res = self.edit("building", "arts", name="Humanities", address="Gate 2", latitude=28.61, longitude=77.2, accessibility_notes="Ramp at the back")
+        res = self.edit("building", "arts", name="Humanities", address="Gate 2", latitude=28.61, longitude=77.2, accessibility_notes="Ramp at the back", department="History")
         self.assertEqual(res.status_code, 200, res.text)
         building = self.building("arts")
-        self.assertEqual((building["name"], building["address"], building["latitude"], building["accessibility_notes"]), ("Humanities", "Gate 2", 28.61, "Ramp at the back"))
+        self.assertEqual((building["name"], building["address"], building["latitude"], building["accessibility_notes"], building["department"]), ("Humanities", "Gate 2", 28.61, "Ramp at the back", "History"))
         self.assertIn("28.61,77.2", self.directions("A101")["navigation_links"]["google_maps_walking"])
         self.assertIsNone(self.edit("building", "arts", address=None).json()["address"])
         self.assertEqual(self.building("arts")["latitude"], 28.61)

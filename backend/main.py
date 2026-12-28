@@ -481,6 +481,9 @@ async def database_unavailable(_request: Request, exc: DatabaseUnavailableError)
 
 @app.middleware("http")
 async def security_headers_and_rate_limit(request: Request, call_next):
+    if request.method not in ("GET", "HEAD", "OPTIONS") and request.headers.get("sec-fetch-site") == "cross-site" and request.headers.get("origin", "") not in CORS_ALLOWED_ORIGINS:
+        # The cookies are SameSite=Lax already, so this is a second lock: every browser of today says where a request comes from.
+        return JSONResponse(status_code=403, content={"detail": "This came from another website, so nothing was changed. Please do it in OmniSpace itself."})
     client_ip = _rate_limit_identity(request)
     rl = rate_limiter.check(client_ip, request.url.path, request.method)
     if not rl["allowed"]:

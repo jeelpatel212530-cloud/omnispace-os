@@ -40,7 +40,7 @@ SENSORS = ("WIFI_SNMP", "IOT_WEBHOOK")
 SIGNAL_SOURCES = ("QR_PLAQUE", *SENSORS)
 OPEN_TICKET_STATES = ("OPEN", "IN_PROGRESS")
 MAX_CAPACITY = 5000
-BUILDING_DETAILS = ("address", "latitude", "longitude", "entrance_landmark", "accessibility_notes", "corridor_layout")
+BUILDING_DETAILS = ("address", "latitude", "longitude", "entrance_landmark", "accessibility_notes", "corridor_layout", "department")
 
 PII_FORBIDDEN_KEYS = {
     "name", "full_name", "student_name", "employee_name", "faculty_name",
