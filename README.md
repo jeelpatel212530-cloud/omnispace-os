@@ -161,6 +161,8 @@ The old text stays in the table `omnispace_state_store` as a safety copy. It sti
 
 ## Push to GitHub & Deploy Free on Render (No Credit Card Required)
 
+For the first deploy of this version onto the existing service, with every setting, the costs and what can go wrong: [docs/first_deploy_render.md](docs/first_deploy_render.md).
+
 1. Create a new empty repository on GitHub (e.g., `omnispace-os`).
 2. Push this folder:
    ```bash

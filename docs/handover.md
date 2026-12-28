@@ -3,6 +3,23 @@
 Written on 26 December 2026 and kept up to date by each Claude session. For the next one.
 State and order of work are in `progress.md`; this is only what one cannot see from the code.
 
+## Since 28 December 2026, afternoon: branch `claude/campus-pilot-dec28` (Claude in Claude Duet, in the cloud)
+
+Jeel's other Claude is at its weekly limit until 31 December, 02:30, so this session works in its stead. The branch begins at `campus-os` (`9168265`); `main`, `campus-os` and
+`pilot-readiness` stay as they are, and nothing is deployed. **For the Claude who comes back: read this part, bring the branch in, go on with "Next".**
+
+| Step | State |
+|---|---|
+| Full check on `campus-os` | Not run yet: waits for Jeel's yes to install the packages of the two `.lock` files and MariaDB in the cloud |
+| List of settings for the first deploy on Render, with costs and what could go wrong | Done: [first_deploy_render.md](first_deploy_render.md). Open in it: measuring the memory, and a rehearsal of the move from `main`'s data on PostgreSQL |
+| Every commit of all branches searched for keys and passwords, because the repository is public | Done: only invented test values. Jeel's own e-mail address stands in `main` (`backend/auth.py`, `config.py`, `governance.py`), no longer in `campus-os` |
+
+**Next:** the full check, what it finds, the two open points of the Render list, then the open items of `future_work.md` that need no decision, then the PDF report since `cdaad7c`.
+The browser tests cannot run in this workspace (no browser may be installed there). They need GitHub's CI or Jeel's Mac.
+
+To bring it into the folder on the Mac, once the branch is on GitHub: `git fetch origin && git merge --ff-only origin/claude/campus-pilot-dec28` (on `campus-os`, with nothing unsaved).
+Until then it is a bundle, `omnispace-work-dec28.bundle`, among the files of the Claude Duet channel: `git fetch <where it is>/omnispace-work-dec28.bundle claude/campus-pilot-dec28 && git merge --ff-only FETCH_HEAD`.
+
 ## Since 28 December 2026: branch `campus-os`
 
 The six areas and the campus operating system are on the branch `campus-os`, 32 commits after `pilot-readiness` (`cdaad7c`), which was left as it was. The working copy was
