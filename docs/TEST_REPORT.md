@@ -8,14 +8,15 @@
 |---|---|---|
 | All tests on SQLite | Cloud computer, Linux, Python 3.12 | 1,373 tests: 1,351 passed, 22 left out because they need another database |
 | The same on PostgreSQL 16 and MariaDB 10.11, with an ordinary role | The same | 1,373 passed, none left out |
-| Made-up days of a small college | The same | 40 days played, every rule kept. Before the last changes of this evening |
+| Made-up days of a small college | The same | 40 days played, every rule kept |
 | Style, types, security patterns, pages and their versions (`scripts/check_all.sh`) | The same | Passed |
 | Known weaknesses of packages (`pip-audit`) | The same, afternoon | None |
 | Backup, put back, compared | The same, afternoon | Identical |
 | Data of `main` with this version | The same, afternoon | Nothing lost, 10 of 10 checks from outside ([first_deploy_render.md](first_deploy_render.md)) |
 | Real server, the real program for the campus, over HTTP | The same, evening | Connected after 0.6 s; rooms, a description of a building and a question worked out by the program; none failed. The language model was a stand-in |
-| Docker image, all tests once more, putting a backup back | GitHub, version `9d56529` | Passed |
-| Browser: 6 scenarios, 49 daily jobs, every button as each of 9 kinds of people | GitHub, version `0dbdc6b` | 6 of 6; 48 of 49; 9 of 9 without an error of the server. The one that failed was real and is corrected: on a phone the words "Without steps" beside a tick box stood outside the screen |
+| Everything on GitHub, version `33b0bcb`: Docker image, all tests on SQLite and PostgreSQL, putting a backup back, browser | GitHub, run 52342138241 | Passed. Browser: 6 of 6 scenarios, 49 of 49 daily jobs, every button as each of 9 kinds of people without an error of the server |
+
+The run before found one real mistake: on a phone the words "Without steps" beside a tick box stood outside the screen. Corrected.
 
 A test was written before the code for everything that is new. One test of the afternoon was wrong itself (it looked past the wall between institutions) and was corrected, not switched off.
 

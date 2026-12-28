@@ -76,6 +76,7 @@ Found by testing on 25 December 2026. Tick an item only when a test proves it.
 
 **Outside the code**
 - [x] First real Docker build, on Jeel's Mac (27 December): the shared service, the own server and the own cloud start, with backup, restore and a restart
+- [x] The specification "Campus Operating System" compared with the program, gaps built (28 December): [docs/FEATURE_MATRIX.md](docs/FEATURE_MATRIX.md)
 - [ ] First deploy on Render, with the site still closed to the public. Rehearsed on 28 December with the data of `main` on PostgreSQL; the settings, the order and the costs: [docs/first_deploy_render.md](docs/first_deploy_render.md)
 - [x] A lecture hall behind one network address can sign in at once (28 December); before, about ten people a minute
 - [ ] Move the Google client secret and the GitHub recovery codes out of Downloads (Jeel)
