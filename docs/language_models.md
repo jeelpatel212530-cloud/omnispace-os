@@ -17,14 +17,16 @@ There are four: a model on your own server ([local_model.md](local_model.md)), G
 
 | It gets | It never gets |
 | --- | --- |
-| The open question, without email addresses and phone numbers | Attendance, and sentences that name a student |
+| An open question about rooms, if every word in it is known to be harmless | Attendance, and any question with a word that is not known: a name, an illness, a roll number |
 | The rooms: code, type, seats, building, free or not. For staff also the number of open repairs | Names of classes and teachers, bookings |
 | Overviews that it only puts into other words, such as saved energy | Your documents |
 | Descriptions and pictures of buildings, when a plan is made from them and the fixed rules do not understand all of it | Keys, passwords, settings |
 | Recordings, only for Gemini and only if "Gemini" is also chosen for speech | |
 
-Someone who types a name into an open question sends that name: it cannot be recognised safely. The tools of the assistant,
-which can see classes and documents, are only used by the model on your own server.
+A name cannot be recognised safely, so it is the other way round: `backend/outside_words.py` holds the words that say nothing
+about a person. A question with any other word is answered from your own data, and the assistant says that it was not sent.
+Recordings and descriptions of buildings are not checked in this way: do not speak or write names of people there. The tools of
+the assistant, which can see classes and documents, are only used by the model on your own server.
 
 ## Settings of the server
 

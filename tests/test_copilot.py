@@ -7,6 +7,7 @@ import os
 import unittest
 from unittest.mock import MagicMock, patch
 
+from backend import deps
 from backend.core import OmniSpaceStore
 from backend.assistant import AICopilotAgent
 from backend.engines import (
@@ -128,13 +129,44 @@ class TestWhatTheCloudModelGetsAndMaySay(CampusCase):
         self.post("/api/v1/work-orders/report", self.student, space_id="A102", description="Lamp")
         for who, sees_repairs in ((self.student, False), (self.manager, True)):
             self.sent.clear()
-            self.ask("How should I plan the open house? Mail me at kabir@north.example or 9876543210", who)
+            self.ask("How should I plan the open house?", who)
             told = json.dumps(self.sent)
             for word in ("A101", "North College"):
                 self.assertIn(word, told)
             for word in ("Mehta", "@", "9876543210", "LH-204", "Horizon", "SH-201"):
                 self.assertNotIn(word, told)
             self.assertEqual("open_repairs" in told, sees_repairs)
+
+    def test_what_may_be_about_a_person_stays_here(self) -> None:
+        for text in (
+            "Why is Someone Unlisted always ill, she has epilepsy", "Is professor Asha Rao on leave because of her surgery", "Why does Kabir never come to room A101",
+            "What about roll 21CS045", "What about 2101045", "Is she pregnant", "How should I plan the open house? Mail me at kabir@north.example", "Call me on 98 76 54 32 10 about the open house",
+            "आशा राव बीमार क्यों है",
+        ):
+            for who in (self.student, self.teacher, self.manager, self.admin):
+                self.sent.clear()
+                with self.subTest(text):
+                    said = self.ask(text, who)
+                    self.assertEqual(self.sent, [])
+                    self.assertEqual(said["llm_provider"], "local_built_in")
+        self.assertIn("was not sent to Gemini", self.ask("Why is Someone Unlisted always ill")["response"])
+
+    def test_questions_about_rooms_still_go_there(self) -> None:
+        for text in ("How should I plan the open house?", "How can we save energy at night?", "How do we make the Science Block more sustainable?", "Why is it important to save water?"):
+            self.sent.clear()
+            with self.subTest(text):
+                self.ask(text, self.manager)
+                self.assertEqual(len(self.sent), 1)
+                self.assertIn(text, self.sent[0]["contents"][0]["parts"][0]["text"])
+
+    def test_a_summary_is_reworded_without_a_name_in_the_question(self) -> None:
+        self.ask("campus status, Asha Rao is ill")
+        self.assertEqual(self.sent, [])
+
+    def test_names_of_classes_stay_here(self) -> None:
+        with patch.object(deps.copilot_agent.right_sizing, "generate_recommendations", return_value={"recommendations": [{"suggested_action": "Trim Counselling Farida by 15 mins."}]}):
+            self.assertIn("Farida", self.ask("run predictive right-sizing", self.manager)["response"])
+        self.assertEqual(self.sent, [])
 
     def test_a_claim_that_something_was_done_is_not_shown(self) -> None:
         for claim in ("I have booked A101 for you.", "Done! A101 has been released.", "Your booking is confirmed for 3 pm.", "I've just reported it.", "Room A101 is now reserved."):
@@ -173,6 +205,36 @@ class TestWhatTheCloudModelGetsAndMaySay(CampusCase):
         self.assertIn("You can say", answer)
         self.assertNotRegex(answer, "GEMINI|KEY|Render|env")
         self.assertEqual(self.sent, [])
+
+
+class TestWhatIsKeptOfAQuestion(CampusCase):
+    """The words of a question and of its answer stand nowhere readable, and nobody else is shown them."""
+
+    def ask(self, text: str, who: dict, **more: object) -> dict:
+        res = self.post("/api/v1/copilot/chat", who, prompt=text, **more)
+        self.assertEqual(res.status_code, 200, res.text)
+        return res.json()
+
+    def test_it_is_not_readable_in_the_database(self) -> None:
+        self.add_class("A101", -10, 50, "Counselling Farida")
+        for text in ("Why is Someone Unlisted always ill?", "what is on in A101 today", "cancel the class of Someone Unlisted", "report that Someone Unlisted broke the lamp in A103"):
+            self.ask(text, self.teacher)
+        kept = json.dumps(self.store.copilot_audit)
+        self.assertNotIn("Unlisted", kept)
+        self.assertNotIn("Farida", kept)
+
+    def test_the_office_is_not_shown_the_questions_of_others(self) -> None:
+        self.ask("Why is Someone Unlisted always ill?", self.teacher)
+        for who in (self.manager, self.admin):
+            res = self.call("GET", "/api/v1/state", who, tenant_id=COLLEGE)
+            self.assertEqual(res.status_code, 200)
+            self.assertNotIn("Unlisted", res.text)
+
+    def test_a_second_message_still_completes_the_first(self) -> None:
+        self.ask("book A102 for Physics", self.teacher)
+        self.assertFalse([e for e in self.store.schedules.values() if e["space_id"] == "A102" and e["tenant_id"] == COLLEGE])
+        self.ask("tomorrow 3 to 4 pm", self.teacher)
+        self.assertTrue([e for e in self.store.schedules.values() if e["space_id"] == "A102" and e["tenant_id"] == COLLEGE])
 
 
 if __name__ == "__main__":

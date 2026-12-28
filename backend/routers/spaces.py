@@ -584,7 +584,6 @@ def get_state(tenant_id: str = Query("horizon-univ"), request: Request = None) -
             "overflow_pool": [p for p in store.overflow_pool if p["tenant_id"] == tenant_id],
             "guest_tokens": store.list_by_tenant(store.guest_tokens, tenant_id) if sees_ops_data else [],
             "events": [e for e in store.event_feed if e["tenant_id"] == tenant_id and may_see_event(viewer_role, e["event_type"])][:20],
-            "copilot_audit": [c for c in store.copilot_audit if c["tenant_id"] == tenant_id][:12] if sees_ops_data else [],
             "attendance": attendance.is_on(tenant_id),
             "my_rights": extra_rights.current_rights(),  # what differs from the basic role, for the screens
             "room_wishes": store.wishes_for(tenant_id, _session_email(request)),

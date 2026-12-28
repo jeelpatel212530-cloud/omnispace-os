@@ -143,7 +143,7 @@ class TestSettingsAndUse(CloudCase):
     def test_what_was_used_and_what_it_cost_without_the_question(self) -> None:
         self.choose("OPENAI_API")
         with patch.dict("os.environ", {"AI_PRICES": "other=9/9, gpt-test=2/10"}):
-            self.ask("How should I plan the secret party?")
+            self.ask("How should I plan the party?")
         self.assertNotIn("party", json.dumps(self.store.ai_usage_log))
         found = self.call("GET", self.PATH, self.admin).json()
         row = found["rows"][0]

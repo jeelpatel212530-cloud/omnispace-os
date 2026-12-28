@@ -10,6 +10,9 @@
     const service = ai.services.find((s) => s.choice === org.ai_copilot_mode);
     $("geminiStatusBadge").textContent = org.ai_copilot_mode === "COPILOT_DISABLED" ? "Switched off by your admin" : org.ai_copilot_mode === "LOCAL_LLM" ? (ai.local.working ? `Answers with ${ai.local.model}, on your own server` : "The model does not answer, so from your own data")
       : service?.configured ? `Answers with ${service.title}` : "Answers from your own data";
+    const outside = [org.ai_copilot_mode, org.ai_stand_in].map((choice) => ai.services.find((s) => s.choice === choice && s.configured)?.title).filter(Boolean);
+    $("askOutside").classList.toggle("hidden", !outside.length || org.ai_copilot_mode === "COPILOT_DISABLED");
+    $("askOutside").textContent = `Open questions about rooms may go to ${outside.join(" or ")} on the internet. Questions that may be about a person stay here.`;
     const first = spaces[0]?.code;
     const asks = ["Which rooms are free now?", "Find a room for 40 people", first && `Directions to ${first}`, may("takeAttendance") && "Take attendance", may("myAttendance") && "What is my attendance?", may("energy") && "Give me a campus overview", may("advice") && "Which rooms are booked but not used?"].filter(Boolean);
     fill("askChips", asks.map((text) => `<button type="button" class="pill" data-act="askThis" data-text="${esc(text)}">${esc(text)}</button>`).join(""));

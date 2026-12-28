@@ -29,6 +29,7 @@ from backend.extra_rights import current_rights, role_at, role_for
 from backend.institution_parts import is_on
 from backend.knowledge import Knowledge
 from backend.local_llm import LocalModel
+from backend.outside_words import may_go_outside
 from backend.prompts import CAMPUS, ROOMS_ONLY
 from backend.source_reader import floor_of
 from backend.core import (
@@ -70,6 +71,7 @@ _ABOUT_DOCUMENTS = re.compile(
     r"\b(?:rules?|polic(?:y|ies)|regulations?|handbook|circulars?|notices?|syllabus|guidelines?|documents?|procedure|penalt(?:y|ies)|fines?|fees?|costs?|prices?|charges?|deadlines?|according\s+to|allowed"
     r"|opening\s+(?:hours|times)|(?:when|what\s+time)\b.*\b(?:opens?|close[sd]?))\b")
 ABOUT_ATTENDANCE = "(about attendance, not kept)"
+NOT_READABLE = "(kept encrypted)"
 CLOUD_SECONDS = 25
 
 # Where the same change is made on the screen: whoever may not use that address may not ask for it here either.
@@ -476,8 +478,8 @@ class AICopilotAgent:
         if isinstance(unfinished, dict) and "confirm" in unfinished:
             asked.confirmed = unfinished["confirm"] if reading.CLEAR_YES.match(asked.text) else None
             unfinished = unfinished["said"] if asked.confirmed else None
-        elif isinstance(unfinished, dict):  # kept encrypted: in the middle of taking attendance, or a sentence that names a student
-            draft = self.attendance.open(tenant_id, unfinished)
+        elif isinstance(unfinished, dict):  # in the middle of taking attendance, or a sentence that is not complete yet
+            draft = unfinished
             unfinished = draft.pop("said", None)
         try:
             answer = self.attendance.answer(asked, as_said, draft, only_read, on_screen) if self.attendance and not at_door else None
@@ -499,7 +501,9 @@ class AICopilotAgent:
         traces = [{"tool": answer.tool, "args": answer.args, "rbac_status": allowed}, *answer.more_tools]
         provider, model = ("local_llm", self.local_model.model) if answer.tool == "local_model" else ("local_built_in", "deterministic_rbac_v1")
         outside = not door_tablet and not private and bool(self.models.outside(org))
-        if outside and (answer.tool == "help" or answer.may_reword):
+        if outside and answer.tool == "help" and not self._may_go_outside(tenant_id, as_said):
+            answer.text += f" Your question was not sent to {SERVICES[self.models.outside(org)[0]].title}, because it may be about a person. Only questions about rooms in everyday words are."
+        elif outside and (answer.tool == "help" or answer.may_reword and self._may_go_outside(tenant_id, as_said)):
             reply, service, model_used, error = self._ask_outside(org, role, prompt, answer.text if answer.may_reword else None)
             new_numbers = set(re.findall(r"\d+", reply or "")) - set(re.findall(r"\d+", answer.text)) if answer.may_reword else set()
             if reply and not _CLAIMS_A_CHANGE.search(reply) and not new_numbers:
@@ -527,16 +531,16 @@ class AICopilotAgent:
             "prompt": prompt,
             "tool_traces": traces,
             "response": answer.text,
-            "waiting": ({"said": asked.said, "confirm": answer.args["confirm"], "name": name} if "confirm" in answer.args else asked.said) if answer.waiting else None,
         }
+        # People write names and illnesses into a question, so its words are kept only encrypted, for the few minutes in which the next message may refer to them.
+        if answer.waiting and not answer.private:
+            answer.remember = self._seal(tenant_id, {"said": asked.said, **({"confirm": answer.args["confirm"], "name": name} if name else {})})
+        kept = {**record, "prompt": NOT_READABLE, "response": NOT_READABLE, "tool_traces": without_text(traces), "waiting": answer.remember, "words": None}
         if private:
-            if answer.waiting and not answer.private:
-                answer.remember = self.attendance.seal(tenant_id, {"said": asked.said})
-            kept = {**record, "prompt": ABOUT_ATTENDANCE, "response": ABOUT_ATTENDANCE, "waiting": answer.remember,
-                    "tool_traces": [{"tool": answer.tool, "args": {}, "rbac_status": allowed}]}
-        elif answer.sources:  # the text stays where it is encrypted
-            kept = {**record, "response": answered_from(answer.sources), "tool_traces": without_text(traces)}
-        self.store.copilot_audit.insert(0, kept if private or answer.sources else record)
+            kept.update(prompt=ABOUT_ATTENDANCE, response=ABOUT_ATTENDANCE, tool_traces=[{"tool": answer.tool, "args": {}, "rbac_status": allowed}])
+        else:
+            kept["words"] = self._seal(tenant_id, {"prompt": prompt, "response": answered_from(answer.sources) if answer.sources else answer.text})
+        self.store.copilot_audit.insert(0, kept)
         return {
             **record, "private": private, "intent": answer.intent, "changed": answer.changed, "ui_action": answer.ui_action,
             "confirms": name, "sources": answer.sources, "suggestion": answer.suggestion, "needs_answer": answer.waiting, "refused": allowed == "DENIED",
@@ -548,7 +552,14 @@ class AICopilotAgent:
             return None
         last = next((r for r in self.store.copilot_audit if r["tenant_id"] == tenant_id and r.get("person") == person), None)
         fresh = last and utc_now() - parse_iso(last["timestamp"]) < REMEMBERED
-        return last.get("waiting") if last and fresh else None
+        return self._open(tenant_id, last["waiting"]) if last and fresh and last.get("waiting") else None
+
+    def _seal(self, tenant_id: str, content: Dict[str, Any]) -> Any:
+        """Encrypted with the key of the institution. Without one, in a test say, nothing is kept."""
+        return self.attendance.seal(tenant_id, content) if self.attendance else None
+
+    def _open(self, tenant_id: str, sealed: Any) -> Dict[str, Any]:
+        return self.attendance.open(tenant_id, sealed) if self.attendance and sealed else {}
 
     # ------------------------------------------------------------------
     # What to do with a sentence
@@ -644,8 +655,9 @@ class AICopilotAgent:
         before: List[Dict[str, str]] = []
         person = remembered_as(a.tenant_id, a.email, a.role)
         for r in [r for r in self.store.copilot_audit if person and r["tenant_id"] == a.tenant_id and r.get("person") == person][:2]:
-            if utc_now() - parse_iso(r["timestamp"]) < REMEMBERED and r["prompt"] != ABOUT_ATTENDANCE:
-                before = [{"role": "user", "content": r["prompt"][:500]}, {"role": "assistant", "content": r["response"][:500]}, *before]
+            said = self._open(a.tenant_id, r.get("words")) if utc_now() - parse_iso(r["timestamp"]) < REMEMBERED else {}
+            if said:
+                before = [{"role": "user", "content": said["prompt"][:500]}, {"role": "assistant", "content": said["response"][:500]}, *before]
         def problems() -> str:
             if not is_on(self.store, a.tenant_id, "agent"):
                 return "The operations agent is switched off."
@@ -1420,7 +1432,7 @@ class AICopilotAgent:
         self._need(a, "run_analytics", "Your account cannot run this analysis; ask the facility team or an admin.")
         found = self.right_sizing.generate_recommendations(a.tenant_id)["recommendations"]
         text = " ".join(r["suggested_action"] for r in found[:SHOWN]) if found else "Nothing to suggest: there are not enough readings yet that show a room is too large or a class ends early."
-        return Answer(text, "run_predictive_right_sizing", args={"count": len(found)}, may_reword=True)
+        return Answer(text, "run_predictive_right_sizing", args={"count": len(found)})  # it names classes, so no cloud model may reword it
 
     def _energy(self, a: Asked) -> Answer:
         self._need(a, "manage_bms", "Only the facility team and admins can see the energy controls.")
@@ -1468,6 +1480,10 @@ class AICopilotAgent:
             f"Institution={scrub_personal_data(org['name'])[0]} ({tenant_id}) | rooms={len(spaces)}, free={counts['AVAILABLE']}, booked={counts['BOOKED']}, "
             f"in_use={counts['OCCUPIED']}, booked_but_empty={counts['GHOST_CANDIDATE']}, closed={counts['MAINTENANCE_ACTIVE']}. Rooms: {'; '.join(lines)}"
         )
+
+    def _may_go_outside(self, tenant_id: str, text: str) -> bool:
+        """A name cannot be recognised safely, so only questions whose every word is known to be harmless may leave this server."""
+        return may_go_outside(text, [s["code"] for s in self.store.list_by_tenant(self.store.spaces, tenant_id)] + [b["name"] for b in self.store.list_by_tenant(self.store.buildings, tenant_id)])
 
     def _ask_outside(self, org: Dict[str, Any], role: str, prompt: str, facts: Optional[str] = None) -> Tuple[Optional[str], str, str, str]:
         """(answer or None, service, model, what went wrong). It gets the question and the list of rooms, nothing else."""

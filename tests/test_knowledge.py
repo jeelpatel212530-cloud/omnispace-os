@@ -3,9 +3,15 @@
 import base64
 import io
 import json
+import os
+import subprocess
+import threading
+import time
 import unittest
 import zipfile
+import zlib
 from typing import Any, Dict, List
+from unittest.mock import patch
 
 from backend import deps
 from backend.assistant_model import numbers_in
@@ -87,6 +93,73 @@ class KnowledgeCase(CampusCase):
         res = self.post("/api/v1/copilot/chat", who or self.student, prompt=text)
         self.assertEqual(res.status_code, 200, res.text)
         return res.json()
+
+
+def heavy_pdf(pages: int, megabytes: int) -> bytes:
+    """A few kilobytes that become much work: all pages share one block of content."""
+    content = zlib.compress(b"BT /F1 1 Tf (a) Tj ET\n" * (megabytes * 1_000_000 // 22), 9)
+    objects = [b"<</Type/Catalog/Pages 2 0 R>>", b"<</Type/Pages/Kids[%s]/Count %d>>" % (b" ".join(b"%d 0 R" % (5 + n) for n in range(pages)), pages),
+               b"<</Length %d/Filter/FlateDecode>>stream\n" % len(content) + content + b"\nendstream", b"<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>"]
+    objects += [b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 99 99]/Contents 3 0 R/Resources<</Font<</F1 4 0 R>>>>>>"] * pages
+    out, places = b"%PDF-1.4\n", []
+    for number, body in enumerate(objects, 1):
+        places.append(len(out))
+        out += b"%d 0 obj\n%s\nendobj\n" % (number, body)
+    start = len(out)
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objects) + 1) + b"".join(b"%010d 00000 n \n" % p for p in places)
+    return out + b"trailer<</Size %d/Root 1 0 R>>\nstartxref\n%d\n%%%%EOF" % (len(objects) + 1, start)
+
+
+class TestFilesThatAreMuchWork(KnowledgeCase):
+    """A small file can be made so that reading it takes minutes. Nobody else may notice."""
+
+    def test_reading_ends_after_a_while(self) -> None:
+        with patch("backend.file_reading.SECONDS", 1.5):
+            begun = time.monotonic()
+            with self.assertRaisesRegex(ValueError, "takes too long"):
+                read_document("a.pdf", heavy_pdf(300, 1))
+        self.assertLess(time.monotonic() - begun, 6)
+
+    def test_the_server_itself_does_not_do_the_reading(self) -> None:
+        """Its own processor time is what everybody else waits for."""
+        for name, data in (("a.pdf", heavy_pdf(3, 1)), ("a.docx", docx("word " * 60_000))):
+            with self.subTest(name):
+                before = time.process_time()
+                read_document(name, data)
+                self.assertLess(time.process_time() - before, 0.5)
+
+    def test_a_page_with_far_too_much_on_it(self) -> None:
+        with self.assertRaisesRegex(ValueError, "too much on one page|takes too long"):
+            read_document("a.pdf", heavy_pdf(1, 30))
+
+    def test_a_word_file_made_to_be_slow(self) -> None:
+        packed = io.BytesIO()
+        with zipfile.ZipFile(packed, "w", zipfile.ZIP_DEFLATED) as z:
+            z.writestr("word/document.xml", "<w:t " * 2_000_000)
+        begun = time.monotonic()
+        self.assertEqual(read_document("a.docx", packed.getvalue()), [])
+        self.assertLess(time.monotonic() - begun, 5)
+
+    def test_one_file_at_a_time(self) -> None:
+        """A second one is refused at once and does not wait: whoever waits takes a place that others need."""
+        first: list = []
+        with patch("backend.file_reading.SECONDS", 4):
+            at_work = threading.Thread(target=lambda: first.append(self.post(K, self.teacher, file_name="a.pdf", file_base64=base64.b64encode(heavy_pdf(300, 1)).decode())))
+            at_work.start()
+            time.sleep(1)
+            begun = time.monotonic()
+            second = self.post(K, self.admin, file_name="b.pdf", file_base64=base64.b64encode(pdf("Hall tickets")).decode())
+            self.assertLess(time.monotonic() - begun, 1)
+            at_work.join()
+        self.assertEqual(second.status_code, 409, second.text)
+        self.assertEqual(first[0].status_code, 400, first[0].text)
+        self.assertEqual(self.post(K, self.admin, file_name="b.pdf", file_base64=base64.b64encode(pdf("Hall tickets")).decode()).status_code, 200)
+
+    def test_what_reads_the_file_does_not_know_the_secrets(self) -> None:
+        with patch.dict(os.environ, {"JWT_SECRET": "x" * 40, "GEMINI_API_KEY": "a-key"}), patch("subprocess.Popen", wraps=subprocess.Popen) as started:
+            read_document("a.pdf", pdf("Hall tickets"))
+        given = started.call_args.kwargs["env"]
+        self.assertFalse({"JWT_SECRET", "GEMINI_API_KEY"} & set(given))
 
 
 class TestDocuments(KnowledgeCase):

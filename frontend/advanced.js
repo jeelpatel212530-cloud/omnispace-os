@@ -178,7 +178,7 @@
   }
   $("aiUsed").addEventListener("toggle", () => { if ($("aiUsed").open) drawUsed().catch((err) => toast(err.message, true)); });
   // What goes to a service outside, said before it does
-  const goesOut = (el) => ask(`Let ${el.selectedOptions[0].textContent} answer?`, "Open questions, and overviews to be put into words, then go to this service on the internet, together with the list of rooms and whether they are free. So do descriptions and pictures of buildings when you make a plan. Email addresses and phone numbers are taken out of questions. Attendance, students and your documents are never sent.", "Allow it");
+  const goesOut = (el) => ask(`Let ${el.selectedOptions[0].textContent} answer?`, "Open questions about rooms, and overviews to be put into words, then go to this service on the internet, together with the list of rooms and whether they are free. A question with any word that may be a name, an illness or a number of a person stays on this server. Attendance and your documents are never sent. Descriptions and pictures of buildings are sent as they are when you make a plan, so leave names of people out of them.", "Allow it");
   const isOutside = (choice) => state.data.ai_copilot.services.some((s) => s.choice === choice);
   onChange("tierSelect", async (tier, el) => {
     if (!await ask(`Change hosting to: ${el.selectedOptions[0].textContent}?`, "This only tells OmniSpace where it runs, and which services it may use. It moves no data.", "Change it")) { settle("tierSelect", state.data.active_org.deployment_tier); return undefined; }

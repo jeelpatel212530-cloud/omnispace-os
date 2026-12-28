@@ -1,0 +1,154 @@
+"""
+Reading PDF, Word and text files that somebody uploads.
+
+A few kilobytes can be made so that reading them takes minutes or gigabytes. PDF and Word files are therefore read by a
+separate program, which this file is too (`python -m backend.file_reading pdf`): it ends after SECONDS, may use MEMORY and no
+more, and is not told any secret of the server. The server itself only waits for it, so nobody else notices.
+"""
+
+from __future__ import annotations
+
+import html
+import io
+import json
+import os
+import re
+import subprocess
+import sys
+import zipfile
+from pathlib import Path
+from typing import Any, Dict, List, Tuple
+
+MOST_CHARACTERS, MOST_BYTES, MOST_PAGES = 400_000, 10_000_000, 400
+SECONDS = 20.0
+MEMORY = 600_000_000  # bytes; only Linux keeps to it, macOS has no such limit
+MOST_ON_A_PAGE = 8_000_000  # bytes of content after unpacking
+Pages = List[Tuple[str, str]]  # (where, text)
+_ROOT = str(Path(__file__).resolve().parent.parent)
+_TOO_SLOW = "This file takes too long to read. Save it again as a simpler PDF or as text, or split it, please."
+_TOO_MUCH = "There is too much on one page of this PDF. Save it again as a simpler PDF or as text, please."
+
+
+def read_document(name: str, data: bytes) -> Pages:
+    """[(where, text)] of a PDF, Word, text or Markdown file."""
+    if len(data) > MOST_BYTES:
+        raise ValueError(f"This file is too large. At most {MOST_BYTES // 1_000_000} MB, please.")
+    ending = name.lower().rpartition(".")[2]
+    if ending in ("pdf", "docx"):
+        pages = _read_apart(ending, data)
+    elif ending in ("txt", "md", "markdown"):
+        try:
+            pages = [("", data.decode("utf-8-sig"))]
+        except UnicodeDecodeError:
+            pages = [("", data.decode("cp1252", errors="replace"))]
+    else:
+        raise ValueError("OmniSpace reads PDF, Word (.docx), text and Markdown files. Save it as one of these, please.")
+    if sum(len(text) for _, text in pages) > 4 * MOST_CHARACTERS:  # not worth tidying up first
+        raise ValueError(_too_long())
+    pages = [(where, re.sub(r"[ \t\xa0]+", " ", text.replace("\x00", "")).strip()) for where, text in pages]
+    if sum(len(text) for _, text in pages) > MOST_CHARACTERS:
+        raise ValueError(_too_long())
+    return [(where, text) for where, text in pages if text]
+
+
+def _too_long() -> str:
+    return f"This document is too long. At most {MOST_CHARACTERS:,} characters, which is about 150 pages: please split it."
+
+
+# ----------------------------------------------------------------------
+# The server's side
+# ----------------------------------------------------------------------
+def _read_apart(kind: str, data: bytes) -> Pages:
+    known = {k: v for k, v in os.environ.items() if k in ("PATH", "LANG", "LC_ALL", "SYSTEMROOT", "LD_LIBRARY_PATH")}
+    with subprocess.Popen(  # noqa: S603  (this very program, and nothing from outside in its arguments)
+        [sys.executable, "-m", "backend.file_reading", kind, str(int(SECONDS) + 1)], cwd=_ROOT, env={**known, "PYTHONPATH": _ROOT, "PYTHONDONTWRITEBYTECODE": "1"},
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+    ) as reader:
+        try:
+            said, _ = reader.communicate(data, timeout=SECONDS)
+        except subprocess.TimeoutExpired:
+            reader.kill()
+            raise ValueError(_TOO_SLOW) from None
+    try:
+        answer = json.loads(said)
+    except ValueError:  # it was stopped by its limits
+        raise ValueError(_TOO_SLOW) from None
+    if "problem" in answer:
+        raise ValueError(answer["problem"])
+    return [(where, text) for where, text in answer["pages"]]
+
+
+# ----------------------------------------------------------------------
+# The other program
+# ----------------------------------------------------------------------
+def _limit_this_program(seconds: int) -> None:
+    try:
+        import resource
+    except ImportError:  # Windows
+        return
+    os.nice(10)  # everybody else first
+    for what, most in ((resource.RLIMIT_CPU, seconds), (resource.RLIMIT_AS, MEMORY)):
+        try:
+            resource.setrlimit(what, (most, most))
+        except (ValueError, OSError):  # macOS knows no limit for memory
+            pass
+
+
+def _pdf(data: bytes) -> Pages:
+    from pypdf import PdfReader
+    from pypdf.errors import LimitReachedError, PyPdfError
+
+    try:
+        reader = PdfReader(io.BytesIO(data))
+        if reader.is_encrypted and not reader.decrypt(""):
+            raise ValueError("This PDF has a password. Save it without one, please.")
+        if len(reader.pages) > MOST_PAGES:
+            raise ValueError(f"This PDF has {len(reader.pages)} pages. At most {MOST_PAGES}, please.")
+        found, length = [], 0
+        for number, page in enumerate(reader.pages, 1):
+            content = page.get_contents()
+            if content is not None and len(content.get_data()) > MOST_ON_A_PAGE:
+                raise ValueError(_TOO_MUCH)
+            text = (page.extract_text() or "")[:MOST_CHARACTERS + 1]
+            length += len(text)
+            found.append((f"page {number}", re.sub(r"-\n(?=[a-z])", "", text)))
+            if length > MOST_CHARACTERS:
+                break
+        return found
+    except LimitReachedError as exc:
+        raise ValueError(_TOO_MUCH) from exc
+    except (PyPdfError, KeyError, TypeError, IndexError, AttributeError, RecursionError, NotImplementedError) as exc:
+        raise ValueError("This PDF cannot be read. Open it and save it again, please.") from exc
+
+
+def _docx(data: bytes) -> Pages:
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as packed:
+            entry = packed.getinfo("word/document.xml")
+            if entry.file_size > 40_000_000:
+                raise ValueError("This document is too long. Please split it.")
+            xml = packed.read(entry).decode("utf-8", errors="replace")
+    except (zipfile.BadZipFile, KeyError, RuntimeError, NotImplementedError) as exc:
+        raise ValueError("This Word file cannot be read. Save it again as .docx, please.") from exc
+    lines = []
+    for paragraph in re.split(r"</w:p>", xml):
+        pieces = re.findall(r"<w:t(?: [^<>]*)?>([^<]*)</w:t>|<w:(tab|br)\b", paragraph)
+        lines.append("".join(html.unescape(text) if text else " " if gap else "" for text, gap in pieces))
+    return [("", "\n".join(line for line in lines if line.strip())[:4 * MOST_CHARACTERS + 1])]
+
+
+def main() -> None:
+    kind, seconds = sys.argv[1], int(sys.argv[2])
+    _limit_this_program(seconds)
+    answer: Dict[str, Any]
+    try:
+        answer = {"pages": {"pdf": _pdf, "docx": _docx}[kind](sys.stdin.buffer.read())}
+    except MemoryError:
+        answer = {"problem": _TOO_MUCH}
+    except ValueError as exc:
+        answer = {"problem": str(exc)}
+    sys.stdout.write(json.dumps(answer))
+
+
+if __name__ == "__main__":
+    main()

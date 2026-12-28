@@ -8,18 +8,16 @@ the institution's own key and is never sent to an AI service outside.
 
 from __future__ import annotations
 
-import html
-import io
 import math
 import re
 import uuid
-import zipfile
 from collections import Counter
 from threading import Lock
-from typing import Any, Dict, Iterable, List, NamedTuple, Optional, Tuple
+from typing import Any, Dict, Iterable, List, NamedTuple, Optional, Set, Tuple
 
-from backend.core import OmniSpaceStore, PermissionDeniedError, iso_now
+from backend.core import ConflictError, OmniSpaceStore, PermissionDeniedError, iso_now
 from backend.extra_rights import is_visitor
+from backend.file_reading import read_document
 from backend.institution_parts import is_on
 from backend.local_llm import LocalModel, LocalModelError, alike, pack_vector, unpack_vector
 from backend.platform_access import PLATFORM_ROLES, SAMPLE_ORGS
@@ -28,7 +26,8 @@ from backend.prompts import FOR_A_MODEL
 STAFF = frozenset({"CENTRAL_ADMIN", "PLATFORM_ADMIN", "ON_PREM_ADMIN", "FACILITY_MANAGER", "INSTRUCTOR"})
 OFFICE = STAFF - {"INSTRUCTOR"}
 AUDIENCES = ("EVERYBODY", "STAFF")
-MOST_DOCUMENTS, MOST_CHARACTERS, MOST_BYTES, MOST_PAGES = 200, 400_000, 10_000_000, 400
+MOST_DOCUMENTS = 200
+READERS = 2  # files read at the same time on this server, one of each institution
 PASSAGE, OVERLAP = 900, 150  # characters
 QUOTED = 420
 KNOWN = 60  # documents kept ready in memory, so that not every question decrypts all of them
@@ -84,6 +83,7 @@ class Knowledge:
         self.model = model
         self._ready: Dict[Tuple[str, str], _Ready] = {}
         self._lock = Lock()
+        self._reading: Set[str] = set()  # institutions with a file that is being read
 
     # ------------------------------------------------------------------
     # The documents
@@ -116,7 +116,7 @@ class Knowledge:
         if audience not in AUDIENCES:
             raise ValueError("Choose who may read it: everybody or the staff.")
         name = re.sub(r"[\x00-\x1f\\/]+", " ", file_name).strip()[:120]
-        pages = read_document(name, data)
+        pages = self._read(tenant_id, name, data)
         parts = [{"where": where, "text": text} for where, page in pages for text in cut(page)]
         if not parts:
             raise ValueError("There is no text in this file. If it is a scan, it needs text recognition (OCR) first.")
@@ -139,6 +139,18 @@ class Knowledge:
             "pages": sum(1 for where, _ in pages if where), "embedded_by": embedded_by, "version": uuid.uuid4().hex[:8],
             "content": self.vault.encrypt_tenant_json(tenant_id, parts, "knowledge")}
         return {"doc_id": doc_id, "name": name, "passages": len(parts), "replaced": bool(same), "note": note}
+
+    def _read(self, tenant_id: str, name: str, data: bytes) -> List[Tuple[str, str]]:
+        """Whoever comes while another file is read is told so at once: waiting would take a place that other requests need."""
+        with self._lock:
+            if tenant_id in self._reading or len(self._reading) >= READERS:
+                raise ConflictError("Another document is being read just now. Please try again in half a minute.")
+            self._reading.add(tenant_id)
+        try:
+            return read_document(name, data)
+        finally:
+            with self._lock:
+                self._reading.discard(tenant_id)
 
     def delete(self, tenant_id: str, role: str, email: Optional[str], doc_id: str) -> Dict[str, Any]:
         document = self.store.get_by_tenant(self.store.knowledge_documents, tenant_id, doc_id)
@@ -248,7 +260,7 @@ def best_sentences(text: str, asked: Iterable[str]) -> str:
 
 
 # ----------------------------------------------------------------------
-# Reading files
+# Passages
 # ----------------------------------------------------------------------
 def cut(text: str) -> List[str]:
     """Passages of about the same length, which end where a sentence ends and overlap a little."""
@@ -272,63 +284,3 @@ def cut(text: str) -> List[str]:
             now = kept if sum(map(len, kept)) + len(sentence) < PASSAGE else []
         now.append(sentence)
     return [*found, "\n".join(now)] if now else found
-
-
-def read_document(name: str, data: bytes) -> List[Tuple[str, str]]:
-    """[(where, text)] of a PDF, Word, text or Markdown file."""
-    if len(data) > MOST_BYTES:
-        raise ValueError(f"This file is too large. At most {MOST_BYTES // 1_000_000} MB, please.")
-    ending = name.lower().rpartition(".")[2]
-    if ending == "pdf":
-        pages = _pdf(data)
-    elif ending == "docx":
-        pages = [("", _docx(data))]
-    elif ending in ("txt", "md", "markdown"):
-        try:
-            pages = [("", data.decode("utf-8-sig"))]
-        except UnicodeDecodeError:
-            pages = [("", data.decode("cp1252", errors="replace"))]
-    else:
-        raise ValueError("OmniSpace reads PDF, Word (.docx), text and Markdown files. Save it as one of these, please.")
-    pages = [(where, re.sub(r"[ \t\xa0]+", " ", text.replace("\x00", "")).strip()) for where, text in pages]
-    if sum(len(text) for _, text in pages) > MOST_CHARACTERS:
-        raise ValueError(f"This document is too long. At most {MOST_CHARACTERS:,} characters, which is about 150 pages: please split it.")
-    return [(where, text) for where, text in pages if text]
-
-
-def _pdf(data: bytes) -> List[Tuple[str, str]]:
-    from pypdf import PdfReader
-    from pypdf.errors import PyPdfError
-
-    try:
-        reader = PdfReader(io.BytesIO(data))
-        if reader.is_encrypted and not reader.decrypt(""):
-            raise ValueError("This PDF has a password. Save it without one, please.")
-        if len(reader.pages) > MOST_PAGES:
-            raise ValueError(f"This PDF has {len(reader.pages)} pages. At most {MOST_PAGES}, please.")
-        found, length = [], 0
-        for number, page in enumerate(reader.pages, 1):
-            text = page.extract_text() or ""
-            length += len(text)
-            found.append((f"page {number}", re.sub(r"-\n(?=[a-z])", "", text)))
-            if length > MOST_CHARACTERS:
-                break
-        return found
-    except (PyPdfError, KeyError, TypeError, IndexError, AttributeError, RecursionError, NotImplementedError) as exc:
-        raise ValueError("This PDF cannot be read. Open it and save it again, please.") from exc
-
-
-def _docx(data: bytes) -> str:
-    try:
-        with zipfile.ZipFile(io.BytesIO(data)) as packed:
-            entry = packed.getinfo("word/document.xml")
-            if entry.file_size > 40_000_000:
-                raise ValueError("This document is too long. Please split it.")
-            xml = packed.read(entry).decode("utf-8", errors="replace")
-    except (zipfile.BadZipFile, KeyError, RuntimeError, NotImplementedError) as exc:
-        raise ValueError("This Word file cannot be read. Save it again as .docx, please.") from exc
-    lines = []
-    for paragraph in re.split(r"</w:p>", xml):
-        pieces = re.findall(r"<w:t(?: [^>]*)?>([^<]*)</w:t>|<w:(tab|br)\b", paragraph)
-        lines.append("".join(html.unescape(text) if text else " " if gap else "" for text, gap in pieces))
-    return "\n".join(line for line in lines if line.strip())
