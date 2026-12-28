@@ -403,6 +403,7 @@ class OmniSpaceStore:
         self.looks: Dict[str, Dict[str, Any]] = {}  # own logo and colour (backend/institution_parts.py)
         self.tasks: Dict[str, Dict[str, Any]] = {}  # tasks of several steps (backend/supervisor.py)
         self.foresight: Dict[str, Dict[str, Any]] = {}  # by institution: finished weeks added up, and forecasts that were made (backend/foresight.py)
+        self.building_models: Dict[str, Dict[str, Any]] = {}  # what was published last, backend/way_inside.py
         self.building_plan_versions: Dict[str, Dict[str, Any]] = {}
         self.room_plans: Dict[str, Dict[str, Any]] = {}
         self.knowledge_documents: Dict[str, Dict[str, Any]] = {}

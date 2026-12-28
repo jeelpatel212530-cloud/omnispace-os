@@ -258,6 +258,8 @@
 
   window.doorScan = {
     roomOf: roomOfCode,
+    /** The room whose door code was scanned last: that is where somebody stands. */
+    at: () => door?.space_id || "",
     /** A code was scanned: its room. Whoever has scanned the real code of a door may check in there. */
     remember(code) {
       const sp = roomOfCode(code);

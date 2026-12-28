@@ -7,7 +7,7 @@
   <link rel="manifest" href="/manifest.json" />
   <meta name="theme-color" content="#111a2e" />
   <link rel="icon" href="/static/badges/shadow-wolf.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="/static/styles.css?v=548f68759b6a" />
+  <link rel="stylesheet" href="/static/styles.css?v=bf5d6155d885" />
 </head>
 <body class="signed-out">
   <a class="skip-link" href="#main">Go to the content</a>
@@ -359,11 +359,25 @@
       <div class="card">
         <label class="search">Which room are you looking for? <input id="wayfindingRoomSearch" type="search" placeholder="Code or name" autocomplete="off" /></label>
         <ul id="wayfindingRoomResults" class="rows"></ul>
+        <div class="inline-actions"><button type="button" id="btnWhereAmI" class="btn" data-act="whereAmI">Where am I?</button></div>
+        <div id="nearMe" role="status"></div>
       </div>
       <div id="wayfindingBuildingStrip" class="bldg-strip"></div>
       <div id="buildingCard" class="grid-2">
         <section class="card"><h3 id="wayfindingBldgTitle"></h3><div id="wayfindingMetaBox"></div><div id="wayfindingTransitList"></div></section>
         <section class="card"><h3>Its rooms</h3><div id="corridorMap"></div></section>
+        <section class="card full"><h3>The way inside</h3>
+          <div class="filters"><label>From <select id="wayFrom"></select></label><label>To <select id="wayTo"></select></label><label class="check"><input type="checkbox" id="wayStepFree" /> Without steps</label></div>
+          <div id="waySteps" role="status"></div>
+          <p id="noBuildingPlan" class="muted hidden"></p>
+          <div id="buildingPlan" class="hidden">
+            <div class="filters"><span class="pills" role="group" aria-label="View"><button type="button" class="pill" data-act="wayView" data-view="flat" aria-pressed="true">Plan</button><button type="button" class="pill" data-act="wayView" data-view="3d" aria-pressed="false">3D</button></span>
+              <span id="wayFloors" class="pills" role="group" aria-label="Floor"></span></div>
+            <svg id="waySvg" class="floor-plan" role="group" aria-label="Plan of this floor. Tab goes from room to room, Enter shows the way to one."></svg>
+            <div id="waySolid" class="hidden"><canvas id="wayCanvas" class="model" tabindex="0" role="img" aria-label="3D view of the building. Arrow keys turn it, plus and minus come closer."></canvas>
+              <div class="filters"><span class="date-steps"><button type="button" class="btn" data-act="wayTurn" data-move="left" aria-label="Turn left">⟲</button><button type="button" class="btn" data-act="wayTurn" data-move="right" aria-label="Turn right">⟳</button><button type="button" class="btn" data-act="wayTurn" data-move="up" aria-label="Look more from above">↑</button><button type="button" class="btn" data-act="wayTurn" data-move="down" aria-label="Look more from the side">↓</button><button type="button" class="btn" data-act="wayTurn" data-move="closer" aria-label="Closer">+</button><button type="button" class="btn" data-act="wayTurn" data-move="further" aria-label="Further away">−</button></span><label class="check"><input type="checkbox" id="wayOneFloor" /> Only this floor</label></div></div>
+            <p class="muted small">Yellow: the way. Orange: doors. Green lines: entrances. Green rooms are free now. The plan was drawn in OmniSpace and is not an escape plan.</p>
+          </div></section>
       </div>
       <section class="card" data-may="editCampus closeWing buildingMode"><h3>Manage this building</h3>
         <div id="cascadeOutput" class="result hidden"></div>
@@ -1017,33 +1031,35 @@
     </div>
   </div>
 
-  <script src="/static/roles.js?v=548f68759b6a"></script>
-  <script src="/static/ui.js?v=548f68759b6a"></script>
-  <script src="/static/app.js?v=548f68759b6a"></script>
-  <script src="/static/rooms.js?v=548f68759b6a"></script>
-  <script src="/static/qr.js?v=548f68759b6a"></script>
-  <script src="/static/bookings.js?v=548f68759b6a"></script>
-  <script src="/static/agent.js?v=548f68759b6a"></script>
-  <script src="/static/allocation.js?v=548f68759b6a"></script>
-  <script src="/static/exams.js?v=548f68759b6a"></script>
-  <script src="/static/sources.js?v=548f68759b6a"></script>
-  <script src="/static/buildings.js?v=548f68759b6a"></script>
-  <script src="/static/building_plans.js?v=548f68759b6a"></script>
-  <script src="/static/foresight.js?v=548f68759b6a"></script>
-  <script src="/static/tasks.js?v=548f68759b6a"></script>
-  <script src="/static/parts.js?v=548f68759b6a"></script>
-  <script src="/static/attendance.js?v=548f68759b6a"></script>
-  <script src="/static/repairs.js?v=548f68759b6a"></script>
-  <script src="/static/visitors.js?v=548f68759b6a"></script>
-  <script src="/static/assistant.js?v=548f68759b6a"></script>
-  <script src="/static/institution.js?v=548f68759b6a"></script>
-  <script src="/static/people.js?v=548f68759b6a"></script>
-  <script src="/static/platform.js?v=548f68759b6a"></script>
-  <script src="/static/platform_access.js?v=548f68759b6a"></script>
-  <script src="/static/advanced.js?v=548f68759b6a"></script>
-  <script src="/static/workspace_spatial.js?v=548f68759b6a"></script>
-  <script src="/static/vertical_and_upgrades.js?v=548f68759b6a"></script>
+  <script src="/static/roles.js?v=bf5d6155d885"></script>
+  <script src="/static/ui.js?v=bf5d6155d885"></script>
+  <script src="/static/app.js?v=bf5d6155d885"></script>
+  <script src="/static/rooms.js?v=bf5d6155d885"></script>
+  <script src="/static/qr.js?v=bf5d6155d885"></script>
+  <script src="/static/bookings.js?v=bf5d6155d885"></script>
+  <script src="/static/agent.js?v=bf5d6155d885"></script>
+  <script src="/static/allocation.js?v=bf5d6155d885"></script>
+  <script src="/static/exams.js?v=bf5d6155d885"></script>
+  <script src="/static/sources.js?v=bf5d6155d885"></script>
+  <script src="/static/plan_view.js?v=bf5d6155d885"></script>
+  <script src="/static/buildings.js?v=bf5d6155d885"></script>
+  <script src="/static/building_plans.js?v=bf5d6155d885"></script>
+  <script src="/static/way.js?v=bf5d6155d885"></script>
+  <script src="/static/foresight.js?v=bf5d6155d885"></script>
+  <script src="/static/tasks.js?v=bf5d6155d885"></script>
+  <script src="/static/parts.js?v=bf5d6155d885"></script>
+  <script src="/static/attendance.js?v=bf5d6155d885"></script>
+  <script src="/static/repairs.js?v=bf5d6155d885"></script>
+  <script src="/static/visitors.js?v=bf5d6155d885"></script>
+  <script src="/static/assistant.js?v=bf5d6155d885"></script>
+  <script src="/static/institution.js?v=bf5d6155d885"></script>
+  <script src="/static/people.js?v=bf5d6155d885"></script>
+  <script src="/static/platform.js?v=bf5d6155d885"></script>
+  <script src="/static/platform_access.js?v=bf5d6155d885"></script>
+  <script src="/static/advanced.js?v=bf5d6155d885"></script>
+  <script src="/static/workspace_spatial.js?v=bf5d6155d885"></script>
+  <script src="/static/vertical_and_upgrades.js?v=bf5d6155d885"></script>
   <!-- Loaded by app.js the first time somebody uses the voice assistant. -->
-  <script type="text/plain" id="voiceScript" data-src="/static/voice_assistant.js?v=548f68759b6a"></script>
+  <script type="text/plain" id="voiceScript" data-src="/static/voice_assistant.js?v=bf5d6155d885"></script>
 </body>
 </html>

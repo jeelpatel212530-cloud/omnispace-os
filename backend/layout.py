@@ -510,6 +510,7 @@ COLLECTIONS: Dict[str, Any] = {
     "looks": Records(_by_key),  # backend/institution_parts.py
     "foresight": Records(_by_key),  # backend/foresight.py
     "building_plans": Records(_by_field),  # backend/building_plans.py
+    "building_models": Records(_by_field),  # backend/way_inside.py
     "building_plan_versions": Records(_by_field, shared_with_reads=True),  # one for each change, never changed itself
     "room_plans": Records(_by_field, shared_with_reads=True),  # backend/allocation.py
     "local_passwords": Records(_by_field),  # scrypt hashes, see backend/local_accounts.py

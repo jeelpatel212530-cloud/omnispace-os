@@ -25,6 +25,7 @@ from backend.deps import (
     asset_wo_engine,
     attendance,
     bms_engine,
+    building_plans,
     cloud_backups,
     copilot_agent,
     days_off,
@@ -811,6 +812,29 @@ def get_building_wayfinding(
     try:
         _authorize(request, tenant_id)
         return store.get_building_wayfinding(tenant_id, building_id)
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@router.get("/api/v1/buildings/{building_id}/model")
+def get_building_model(building_id: str, tenant_id: str = Query("horizon-univ"), request: Request = None) -> Dict[str, Any]:  # type: ignore[assignment]
+    """The published plan of a building, flat and in 3D, for everybody of the institution."""
+    try:
+        _authorize(request, tenant_id)
+        return building_plans.ways.model(tenant_id, building_id)
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@router.get("/api/v1/way")
+def get_way(
+    to: str = Query(max_length=80), start: str = Query("", max_length=80), step_free: bool = Query(False),
+    tenant_id: str = Query("horizon-univ"), request: Request = None,  # type: ignore[assignment]
+) -> Dict[str, Any]:
+    """From an entrance or a room to a room: steps in words and lines on the plan. Nothing about it is written down."""
+    try:
+        _authorize(request, tenant_id)
+        return building_plans.ways.way(tenant_id, to, start, step_free)
     except Exception as exc:
         _handle_err(exc)
 

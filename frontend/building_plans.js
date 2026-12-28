@@ -1,19 +1,17 @@
 /*
  * Plans of buildings: from a description to a drawing that can be changed by hand, flat or in 3D, and then into the campus.
  * The server reads, draws and checks (backend/building_plans.py). The flat plan is SVG, so every room is an element that can be
- * reached with the keyboard; the 3D view is drawn here on a canvas, without a library.
+ * reached with the keyboard; the 3D view is in plan_view.js.
  */
 (() => {
   const TAB = "tab-building-plans";
-  const WALKS = ["corridor", "lobby"];
-  const SHAFTS = ["stairs", "lift", "washroom"];
+  const { WALKS, SHAFTS, doorEnds } = planView;
   const STEP = 0.5; // metres that dragging and the arrow keys move
   let all = { plans: [], kinds: [], others: {}, note: "" };
   let plan = null;
   let floor = 1;
   let chosen = ""; // the id of a part
   let solid = false; // 3D
-  const look = { yaw: -0.6, pitch: 0.75, zoom: 1, apart: 1 };
   const address = (rest = "") => `/api/v1/building-plans/${here()}${rest}`;
   const ofPlan = (rest = "") => address(`/${encodeURIComponent(plan.plan_id)}${rest}`);
   const metres = (n) => String(Math.round(n * 10) / 10);
@@ -164,12 +162,6 @@
 
   // ---- the flat plan --------------------------------------------------------------------------
   const wrongParts = () => new Set(plan.problems.filter((p) => p.wrong).flatMap((p) => p.parts));
-  function doorEnds(p, door) {
-    const along = "NS".includes(door.side);
-    const a = (along ? p.x : p.y) + door.at;
-    const across = along ? p.y + (door.side === "S" ? p.d : 0) : p.x + (door.side === "E" ? p.w : 0);
-    return along ? [a, across, a + door.w, across] : [across, a, across, a + door.w];
-  }
   function drawFlat() {
     const svg = $("designSvg");
     const wrong = wrongParts();
@@ -244,104 +236,18 @@
   });
 
   // ---- 3D ---------------------------------------------------------------------------------------
-  const COLORS = { corridor: [51, 65, 85], lobby: [71, 85, 105], stairs: [148, 163, 184], lift: [148, 163, 184], washroom: [14, 116, 144], wet_lab: [180, 83, 9], computer_lab: [124, 58, 237], auditorium: [190, 24, 93], library: [21, 128, 61], canteen: [194, 65, 12], office: [100, 116, 139] };
-  let faces = []; // what is on the canvas, for pressing on it
-  function drawSolid() {
-    const canvas = $("designCanvas");
-    const box = canvas.getBoundingClientRect();
-    const ratio = window.devicePixelRatio || 1;
-    canvas.width = box.width * ratio;
-    canvas.height = box.height * ratio;
-    const g = canvas.getContext("2d");
-    g.setTransform(ratio, 0, 0, ratio, 0, 0);
-    g.clearRect(0, 0, box.width, box.height);
-    const one = $("designOneFloor").checked;
-    const high = plan.layout.storey;
-    const lift = high * (1 + look.apart * 1.6);
-    const { w, d } = plan.size;
-    const floors = one ? 1 : plan.layout.floors;
-    const tall = (floors - 1) * lift + high;
-    const [cy, sy, cp, sp] = [Math.cos(look.yaw), Math.sin(look.yaw), Math.cos(look.pitch), Math.sin(look.pitch)];
-    const reach = Math.hypot(w, d);
-    const scale = Math.min(box.width / reach, box.height / (reach * sp + tall * cp)) * 0.92 * look.zoom;
-    const depth = (x, y) => (x - w / 2) * sy + (y - d / 2) * cy;
-    const flat = (x, y, z) => [box.width / 2 + ((x - w / 2) * cy - (y - d / 2) * sy) * scale, box.height / 2 + depth(x, y) * sp * scale - (z - tall / 2) * cp * scale];
-    const area = (points, color) => { g.beginPath(); points.forEach(([x, y], n) => (n ? g.lineTo(x, y) : g.moveTo(x, y))); g.closePath(); g.fillStyle = color; g.fill(); g.stroke(); };
-    const wrong = wrongParts();
-    faces = [];
-    for (let f = one ? floor : 1; f <= (one ? floor : plan.layout.floors); f += 1) {
-      const z = one ? 0 : (f - 1) * lift;
-      const parts = plan.layout.parts.filter((p) => p.floor === f).sort((a, b) => depth(a.x + a.w / 2, a.y + a.d / 2) - depth(b.x + b.w / 2, b.y + b.d / 2));
-      for (const p of parts) {
-        const walk = WALKS.includes(p.kind);
-        const color = wrong.has(p.id) ? [220, 38, 38] : COLORS[p.kind] || [37, 99, 235];
-        const tone = (k) => `rgb(${color.map((c) => Math.round(Math.min(255, c * k))).join()})`;
-        const top = z + (walk ? 0.1 : high * 0.55);
-        const corners = [[p.x, p.y], [p.x + p.w, p.y], [p.x + p.w, p.y + p.d], [p.x, p.y + p.d]];
-        g.lineWidth = p.id === chosen ? 2.5 : 0.8;
-        g.strokeStyle = p.id === chosen ? "#fde047" : "#020617";
-        if (!walk) {
-          for (let n = 0; n < 4; n += 1) {
-            const [a, b] = [corners[n], corners[(n + 1) % 4]];
-            const [nx, ny] = [[0, -1], [1, 0], [0, 1], [-1, 0]][n];
-            if (nx * sy + ny * cy > 0) area([flat(...a, z), flat(...b, z), flat(...b, top), flat(...a, top)], tone(n % 2 ? 0.6 : 0.75));
-          }
-        }
-        const roof = corners.map((c) => flat(...c, top));
-        area(roof, tone(1));
-        faces.push([p, roof]);
-        g.strokeStyle = "#fb923c";
-        g.lineWidth = 3;
-        for (const door of p.doors) {
-          const [x1, y1, x2, y2] = doorEnds(p, door);
-          if (door.out) { g.strokeStyle = "#4ade80"; }
-          const visible = { N: -cy, S: cy, W: -sy, E: sy }[door.side] > 0;
-          if (visible || door.out) { g.beginPath(); g.moveTo(...flat(x1, y1, z + 0.1)); g.lineTo(...flat(x2, y2, z + 0.1)); g.stroke(); }
-        }
-        const wide = Math.hypot(roof[1][0] - roof[0][0], roof[1][1] - roof[0][1]);
-        if (wide > 26 && !walk) {
-          g.fillStyle = "#f8fafc";
-          g.font = `${Math.min(13, Math.max(9, wide / 5))}px system-ui, sans-serif`;
-          g.textAlign = "center";
-          g.fillText(nameOf(p), (roof[0][0] + roof[2][0]) / 2, (roof[0][1] + roof[2][1]) / 2 + 4, wide);
-        }
-      }
-    }
-  }
-  const inside = ([x, y], points) => points.reduce((is, [ax, ay], n) => { const [bx, by] = points[(n + 1) % points.length]; return (ay > y) !== (by > y) && x < ((bx - ax) * (y - ay)) / (by - ay) + ax ? !is : is; }, false);
   const canvas = $("designCanvas");
-  let turning = null;
-  canvas.addEventListener("pointerdown", (e) => { turning = { x: e.clientX, y: e.clientY, far: 0 }; canvas.setPointerCapture(e.pointerId); });
-  canvas.addEventListener("pointermove", (e) => {
-    if (!turning) return;
-    const [dx, dy] = [e.clientX - turning.x, e.clientY - turning.y];
-    turning = { x: e.clientX, y: e.clientY, far: turning.far + Math.abs(dx) + Math.abs(dy) };
-    turn(dx * 0.008, dy * 0.006);
-  });
-  canvas.addEventListener("pointerup", (e) => {
-    const far = turning?.far ?? 9;
-    turning = null;
-    if (far > 5) return;
-    const box = canvas.getBoundingClientRect();
-    const hit = faces.findLast(([, points]) => inside([e.clientX - box.left, e.clientY - box.top], points));
-    chosen = hit ? hit[0].id : "";
-    if (hit) floor = hit[0].floor;
+  const solidView = planView.solid(canvas, () => {
+    const wrong = wrongParts();
+    return { parts: plan.layout.parts, storey: plan.layout.storey, floors: plan.layout.floors, size: plan.size, only: $("designOneFloor").checked ? floor : 0, chosen, isWrong: (p) => wrong.has(p.id) };
+  }, (hit) => {
+    chosen = hit ? hit.id : "";
+    if (hit) floor = hit.floor;
     show();
   });
-  canvas.addEventListener("pointercancel", () => { turning = null; });
-  function turn(yaw, pitch, zoom = 1) {
-    look.yaw += yaw;
-    look.pitch = Math.max(0.15, Math.min(1.5, look.pitch + pitch));
-    look.zoom = Math.max(0.5, Math.min(5, look.zoom * zoom));
-    drawSolid();
-  }
-  const MOVES = { left: [-0.2, 0], right: [0.2, 0], up: [0, 0.12], down: [0, -0.12], closer: [0, 0, 1.2], further: [0, 0, 1 / 1.2] };
-  actions.designTurn = ({ move }) => { turn(...MOVES[move]); };
-  canvas.addEventListener("keydown", (e) => {
-    const move = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down", "+": "closer", "=": "closer", "-": "further" }[e.key];
-    if (move) { e.preventDefault(); turn(...MOVES[move]); }
-  });
-  ["designOneFloor", "designApart"].forEach((id) => $(id).addEventListener("input", () => { look.apart = Number($("designApart").value); drawSolid(); }));
+  const drawSolid = () => solidView.draw();
+  actions.designTurn = ({ move }) => solidView.move(move);
+  ["designOneFloor", "designApart"].forEach((id) => $(id).addEventListener("input", () => { solidView.look.apart = Number($("designApart").value); drawSolid(); }));
   window.addEventListener("resize", () => { if (plan && solid && !$(TAB).classList.contains("hidden") && canvas.offsetWidth) drawSolid(); });
 
   // ---- the list of rooms, to draw it again ----------------------------------------------------------

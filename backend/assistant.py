@@ -32,6 +32,7 @@ from backend.local_llm import LocalModel
 from backend.outside_words import may_go_outside
 from backend.prompts import CAMPUS, ROOMS_ONLY
 from backend.source_reader import floor_of
+from backend.way_inside import Ways
 from backend.core import (
     HARD_EXCLUDED_SPACE_TYPES,
     OPEN_TICKET_STATES,
@@ -1135,6 +1136,10 @@ class AICopilotAgent:
             room = a.here
         if room:
             way = self.store.get_space_navigation(a.tenant_id, room["space_id"])["step_by_step"]
+            begin = a.here["space_id"] if a.here and a.here["building_id"] == room["building_id"] else ""
+            inside = Ways(self.store).way(a.tenant_id, room["space_id"], begin)["parts"][0]
+            if inside["on_plan"]:
+                way = " ".join([f"{room['code']} is in {inside['building']}.", *inside["steps"]])
             name = f" ({room['name']})" if room["name"] != room["code"] else ""
             return Answer(
                 f"Directions to {room['code']}{name}: {way}", "space_wayfinding", "WAYFINDING", {"room": room["code"]},

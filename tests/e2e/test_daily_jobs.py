@@ -1687,6 +1687,32 @@ def a_building_from_words_to_the_campus(browser: Browser) -> None:
     expect(page.locator("#designState")).to_have_text("In the campus")
     page = a.open("tab-wayfinding")
     expect(page.locator("#tab-wayfinding")).to_contain_text("Curie Block")
+    # Now everybody of the institution has it, a student on a phone too: flat, in 3D, and with the way to a room upstairs.
+    s = Window(browser, "student", PHONE)
+    page = s.open("tab-wayfinding")
+    page.locator("#wayfindingBuildingStrip button", has_text="Curie Block").click()
+    expect(page.locator("#waySvg .kind-classroom").first).to_be_visible()
+    upstairs = page.evaluate("() => state.data.spaces.find((s) => s.building_name === 'Curie Block' && /2/.test(s.floor_name)).space_id")
+    page.select_option("#wayTo", upstairs)
+    expect(page.locator("#waySteps")).to_contain_text("up to Floor 2")
+    expect(page.locator("#waySvg .way-line")).to_have_count(1)
+    page.locator("#wayFloors button", has_text="Floor 2").click()
+    expect(page.locator("#waySvg .is-chosen .way-line, #waySvg .way-line")).to_have_count(1)
+    page.check("#wayStepFree")
+    expect(page.locator("#waySteps")).to_contain_text("Lift 1")
+    page.click('#buildingPlan [data-view="3d"]')
+    assert page.evaluate(drawn.replace("designCanvas", "wayCanvas")) > 300
+    page.locator('#waySolid [data-move="left"]').click()
+    # And from outside: the phone says where it is, and that stays on the phone.
+    page.evaluate("() => { const b = state.data.buildings.find((x) => x.name === 'Curie Block'); b.latitude = 23.05; b.longitude = 72.52; }")
+    s.context.grant_permissions(["geolocation"])
+    s.context.set_geolocation({"latitude": 23.049, "longitude": 72.52, "accuracy": 10})
+    before = len(s.asked)
+    page.click("#btnWhereAmI")
+    expect(page.locator("#nearMe")).to_contain_text("110 m to the north")
+    assert not [url for url in s.asked[before:] if "23.0" in url], "the position left the phone"
+    page.click("#btnWhereAmI")
+    assert not s.errors, s.errors
 
 
 def exams_from_the_list_to_the_timetable(browser: Browser) -> None:

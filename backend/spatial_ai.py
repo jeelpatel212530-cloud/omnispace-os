@@ -638,6 +638,7 @@ class SpatialAIEngine:
         self.store.building_transit_matrix = [
             t for t in self.store.building_transit_matrix if building_id not in (t["from_building_id"], t["to_building_id"])
         ]
+        self.store.building_models.pop(building_id, None)
         del self.store.buildings[building_id]
         self.store.emit_event(target_tenant_id, "BUILDING_DELETED", {"building": bldg["name"]})
         return {"deleted": building_id}

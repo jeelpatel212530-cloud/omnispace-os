@@ -1,6 +1,6 @@
 /*
  * Find your way: buildings, their entrance and map links, where each room is, and for those who may, changing
- * buildings and rooms.
+ * buildings and rooms. The plan and the way inside are in way.js.
  */
 (() => {
   const TAB = "tab-wayfinding";
@@ -21,7 +21,7 @@
     openDialog(`<h2>How to get to ${esc(n.code)}</h2><p class="lead">${esc(n.step_by_step)}</p>
       <dl class="facts">${n.address ? `<dt>Address</dt><dd>${esc(n.address)}</dd>` : ""}${n.accessibility_notes ? `<dt>Step-free access</dt><dd>${esc(n.accessibility_notes)}</dd>` : ""}</dl>
       ${mapLinks(n.navigation_links)}
-      <div class="inline-actions"><button type="button" class="btn" data-act="showInBuilding" data-id="${esc(id)}" data-close>Show it in the building</button>
+      <div class="inline-actions"><button type="button" class="btn primary" data-act="showInBuilding" data-id="${esc(id)}" data-close>Show the way in the building</button>
       <button type="button" class="btn" data-act="copy" data-text="${esc([n.step_by_step, n.address].filter(Boolean).join(" "))}">Copy the directions</button>
       <button type="button" class="btn" data-close>Close</button></div>`, `How to get to ${n.code}`);
   }
@@ -48,6 +48,7 @@
     if (!chosen) return;
     const b = await api(`/api/v1/buildings/${encodeURIComponent(chosen)}/wayfinding?tenant_id=${here()}`);
     if (b.building.building_id !== chosen) return;
+    await window.way.show(chosen, target);
     $("wayfindingBldgTitle").textContent = b.building.name;
     fill("wayfindingMetaBox", `<dl class="facts">
       <dt>Address</dt><dd>${esc(b.building.address || "Not entered yet")}</dd>
@@ -133,7 +134,7 @@
     ${b.building_id ? "" : '<label>Floors <input name="floors_count" type="number" min="1" max="60" value="2" required /><small>Above the ground floor. The ground floor is added with its first room.</small></label>'}
     <label class="full">Address <input name="address" value="${esc(b.address)}" /></label>
     <label class="full">Map position <input name="position" value="${esc(b.latitude === null || b.latitude === undefined ? "" : `${b.latitude}, ${b.longitude}`)}" placeholder="23.03650, 72.54620" />
-      <small>In Google Maps, press and hold on the entrance and copy the two numbers.</small></label>
+      <small>In Google Maps, press and hold on the entrance and copy the two numbers. Or stand at the entrance: <button type="button" class="link" data-act="positionHere">take the position of this device</button></small></label>
     <label class="full">Where is the entrance? <input name="entrance_landmark" value="${esc(b.entrance_landmark)}" placeholder="For example: glass doors facing the bus stop" /></label>
     <label class="full">Step-free access <input name="accessibility_notes" value="${esc(b.accessibility_notes)}" placeholder="For example: ramp at the north door, lift to all floors" />
       <small>Only what you have checked. People in wheelchairs rely on it.</small></label>`;

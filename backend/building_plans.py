@@ -23,6 +23,7 @@ from backend.plan_geometry import KINDS, NOT_CERTIFIED, Layout
 from backend.plan_words import check_spec, complete, read_words
 from backend.prompts import DESIGN
 from backend.spatial_ai import _scrub_training_pii
+from backend.way_inside import Ways
 
 MOST_PLANS, MOST_VERSIONS, MOST_TEXT = 30, 60, 4000
 
@@ -30,6 +31,7 @@ MOST_PLANS, MOST_VERSIONS, MOST_TEXT = 30, 60, 4000
 class BuildingPlans:
     def __init__(self, store: OmniSpaceStore, spatial: Any, models: Any) -> None:
         self.store, self.spatial, self.models = store, spatial, models
+        self.ways = Ways(store)
 
     def _need(self, role: str, actor_tenant: str, tenant_id: str) -> None:
         self.spatial._may_edit_campus(role, actor_tenant, tenant_id, "design_building")
@@ -287,6 +289,7 @@ class BuildingPlans:
                     space["department"] = p["department"]
         left = sorted(s["code"] for s in here.values() if s["space_id"] not in spaces.values())
         plan.update(building_id=building["building_id"], spaces=spaces, status="PUBLISHED", published_version=plan["version"], published_at=iso_now(), published_by=email)
+        self.ways.keep(building, layout, spaces, lowest, plan["published_at"])
         self.store.emit_event(tenant_id, "BUILDING_PLAN_PUBLISHED", {"name": plan["name"], "rooms": len(rooms)})
         return {"building_id": building["building_id"], "created": done["spaces_created"], "updated": done["spaces_updated"], "remarks": done["remarks"], "not_in_plan": left}
 
