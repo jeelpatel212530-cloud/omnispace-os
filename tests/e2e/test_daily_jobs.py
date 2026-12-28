@@ -1685,7 +1685,7 @@ def a_building_from_words_to_the_campus(browser: Browser) -> None:
     assert page.evaluate(size, name) == before
     # With the keyboard onto another room: that is wrong, and it cannot be published.
     # Gemini, 28 December: after a click with the mouse the arrow keys did nothing, and quick presses were lost.
-    room.locator("rect").click()
+    page.locator(f'#designSvg [data-part="{name}"] rect').click()  # the chosen room is drawn last, so "the first" is another one now
     for _ in range(5):
         page.keyboard.press("ArrowRight")
     page.wait_for_function(f"([id, x]) => Math.abs(({size})(id)[0] - x) < 0.01", arg=[name, before[0] + 2.5])
