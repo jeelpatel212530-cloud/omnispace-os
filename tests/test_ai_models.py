@@ -95,6 +95,18 @@ class TestServices(unittest.TestCase):
         said = {"choices": [{"message": {"content": "Yes."}}], "usage": {"prompt_tokens": 7, "completion_tokens": 2}}
         self.assertEqual(LocalModel("http://x/v1", "m", transport=lambda *_: said).chat([QUESTION])["used"], (7, 2))
 
+    def test_a_thinking_model_can_be_told_to_answer_at_once(self) -> None:
+        asked = []
+        def transport(_url, body, _seconds):
+            asked.append(body.get("reasoning_effort"))
+            return {"choices": [{"message": {"content": "Yes."}}]}
+        for setting in ("", "no"):
+            with patch.dict("os.environ", {"LOCAL_LLM_URL": "http://x/v1", "LOCAL_LLM_MODEL": "m", "LOCAL_LLM_THINKING": setting}):
+                model = LocalModel.from_env()
+                model._line = SpatialGPUAdapter("http://x/v1", "m", transport=transport)
+                model.chat([QUESTION])
+        self.assertEqual(asked, [None, "none"])
+
     def test_cost(self) -> None:
         with patch.dict("os.environ", {"AI_PRICES": "a=1/2,b=cheap"}):
             self.assertEqual((cost("a", (1_000_000, 500_000)), cost("b", (1, 1)), cost("c", (1, 1)), cost("a", (None, 1))), (2.0, None, None, None))

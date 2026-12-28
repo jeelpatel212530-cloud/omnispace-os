@@ -7,15 +7,16 @@ on:
     branches: [main]
   workflow_dispatch:
     inputs:
-      only_browser:
-        description: Only the browser tests, for a second look after they failed
-        type: boolean
-        default: false
+      only:
+        description: What to run. The own server takes about half an hour, with a real language model
+        type: choice
+        options: [everything, browser, own server]
+        default: everything
 
 jobs:
   static-and-security-gates:
     name: Static Analysis, Security Lint & Dependency Audit
-    if: ${{ !inputs.only_browser }}
+    if: ${{ !contains(fromJSON('["browser", "own server"]'), inputs.only) }}
     runs-on: ubuntu-latest
 
     steps:
@@ -110,7 +111,7 @@ jobs:
 
   container-build:
     name: Production Image Builds & Pinned Images Exist
-    if: ${{ !inputs.only_browser }}
+    if: ${{ !contains(fromJSON('["browser", "own server"]'), inputs.only) }}
     runs-on: ubuntu-latest
 
     steps:
@@ -139,7 +140,7 @@ jobs:
 
   playwright-e2e:
     name: Headless Chromium E2E Suite
-    if: ${{ !cancelled() && (needs.verify.result == 'success' || inputs.only_browser) }}
+    if: ${{ !cancelled() && (needs.verify.result == 'success' || inputs.only == 'browser') }}
     runs-on: ubuntu-latest
     needs: verify
 
@@ -170,3 +171,110 @@ jobs:
       - name: Press every button that each person can see
         if: ${{ !cancelled() }}
         run: python tests/e2e/test_every_button.py
+
+  # A fresh computer becomes the own server of a college, step by step as in docs/installation_guide.md, with a real language model,
+  # and then loses the internet. Started by hand only.
+  own-server:
+    name: Own server, installed from the guide, without internet
+    if: ${{ inputs.only == 'own server' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      UP: docker compose --env-file deploy/onprem/.env.onprem -f docker-compose.onprem.yml --profile llm
+      LOCAL_LLM_MODEL: qwen3:4b-instruct
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Settings and folder for backups, steps 1 to 5
+        run: |
+          free -g | head -2; nproc; df -h / | tail -1
+          cp deploy/onprem/.env.onprem.example deploy/onprem/.env.onprem
+          put() { sed -i "s|^$1=.*|$1=$2|" deploy/onprem/.env.onprem; grep -q "^$1=$2" deploy/onprem/.env.onprem || { echo "the example has no $1"; exit 1; }; }
+          for name in POSTGRES_PASSWORD OMNISPACE_DB_PASSWORD CONNECTOR_API_KEY; do put $name "$(openssl rand -hex 24)"; done
+          for name in JWT_SECRET DATA_ENCRYPTION_SECRET BACKUP_KEY; do put $name "$(openssl rand -hex 32)"; done
+          code=$(openssl rand -hex 12); echo "FIRST_ADMIN_CODE=$code" >> "$GITHUB_ENV"
+          put FIRST_ADMIN_CODE "$code"; put LOCAL_ACCOUNTS true; put LOCAL_LLM_URL http://llm:11434/v1; put LOCAL_LLM_MODEL "$LOCAL_LLM_MODEL"; put LOCAL_EMBED_MODEL bge-m3
+          put LOCAL_LLM_SECONDS 280  # this computer has four processors and no graphics card
+          mkdir backups && sudo chown 10001 backups
+      - name: Load the language model, the only step that needs the internet
+        run: docker compose --env-file deploy/onprem/.env.onprem -f docker-compose.onprem.yml --profile llm-load run --rm llm-load
+      - name: Start it, step 6
+        run: |
+          $UP up -d --build 2>&1 | tail -15
+          for _ in $(seq 60); do curl -ksf https://localhost/health/ready > /dev/null && break; sleep 2; done
+          curl -ks https://localhost/health/ready | python3 -m json.tool
+      - name: Take the internet away from it
+        run: |
+          out=$(ip route show default | awk '{print $5; exit}')
+          sudo iptables -I DOCKER-USER -o "$out" -j REJECT
+          for box in omnispace-app omnispace-scheduler; do
+            if docker exec "$box" python3 -c "import urllib.request; urllib.request.urlopen('https://pypi.org', timeout=6)" 2> /dev/null; then echo "$box still reaches the internet"; exit 1; else echo "$box: no internet"; fi
+          done
+      - name: The first day of a college
+        run: python3 scripts/try_own_server.py https://localhost admin@campus.edu first "$LOCAL_LLM_MODEL"
+      - name: How much memory it uses
+        if: ${{ !cancelled() }}
+        run: docker stats --no-stream --format 'table {{.Name}}\t{{.MemUsage}}\t{{.CPUPerc}}'
+      - name: The power fails
+        run: |
+          docker kill $(docker ps -q) > /dev/null
+          sleep 3; $UP up -d 2>&1 | tail -3
+          for _ in $(seq 60); do curl -ksf https://localhost/health/ready > /dev/null && break; sleep 2; done
+          python3 scripts/try_own_server.py https://localhost admin@campus.edu again
+      - name: The disk is lost, and the backup comes back
+        run: |
+          $UP exec -T omnispace-scheduler python scripts/backup.py --to /backups
+          file=$(sudo ls backups | grep everything | tail -1); echo "$file"
+          $UP down 2>&1 | tail -2
+          docker volume rm "$(docker volume ls -q | grep pgdata)"
+          $UP up -d postgres postgres-setup 2>&1 | tail -2; sleep 15
+          $UP run --rm omnispace-scheduler python scripts/restore.py "/backups/$file"
+          $UP up -d 2>&1 | tail -3
+          for _ in $(seq 60); do curl -ksf https://localhost/health/ready > /dev/null && break; sleep 2; done
+          python3 scripts/try_own_server.py https://localhost admin@campus.edu again
+      - name: Pictures for the report
+        if: ${{ !cancelled() }}
+        run: |
+          pip install -q playwright && python -m playwright install --with-deps chromium > /dev/null
+          python tests/e2e/pictures.py https://localhost pictures --email admin@campus.edu --password "three green kettles 91"
+      - name: What the programs wrote down
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p pictures
+          for box in $(docker ps -a --format '{{.Names}}'); do docker logs "$box" > "pictures/$box.log" 2>&1 || true; done
+          grep -l "Traceback\|\"level\":\"ERROR\"" pictures/*.log || echo "no error in any log"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: own-server
+          path: pictures
+
+  # The other ways of running it, and the check for a graphics card tried out on a computer without one
+  own-server-more:
+    name: Every way of running it in Docker, and the check for a graphics card tried without one
+    if: ${{ inputs.only == 'own server' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+      - name: Shared service, own server and own cloud
+        run: bash scripts/docker_check.sh
+      - name: The check for a graphics card
+        if: ${{ !cancelled() }}
+        run: |
+          pip install -q --require-hashes -r requirements-dev.lock
+          pip install -q playwright && python -m playwright install --with-deps chromium > /dev/null
+          image=$(sed -n 's/^ *image: *\(ollama.*\)/\1/p' docker-compose.onprem.yml | head -1)
+          docker run -d --name ollama -p 127.0.0.1:11434:11434 -e OLLAMA_CONTEXT_LENGTH=8192 "$image"
+          python scripts/gpu_check.py gpu --quick --without-card --models qwen3:4b-instruct --pictures
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: check-for-a-graphics-card
+          path: gpu

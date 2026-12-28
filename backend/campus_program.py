@@ -269,7 +269,8 @@ def do(settings: Dict[str, Any], job: Dict[str, Any]) -> Dict[str, Any]:
     if kind not in ("chat", "embed", "pictures") or not settings.get(kind):
         raise ValueError("This computer does not do that.")
     # The model and the address are those of this computer, whatever the task says.
-    return _ask_model(f"{settings['model_url']}/{'embeddings' if kind == 'embed' else 'chat/completions'}", {**content, "model": settings[kind]}, float(job["seconds"]))
+    at_once = {"reasoning_effort": "none"} if kind != "embed" and not settings.get("thinking", True) else {}
+    return _ask_model(f"{settings['model_url']}/{'embeddings' if kind == 'embed' else 'chat/completions'}", {**content, **at_once, "model": settings[kind]}, float(job["seconds"]))
 
 
 def about_this_computer() -> str:

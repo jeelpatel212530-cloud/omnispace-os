@@ -1,0 +1,14 @@
+# Lets the language model of the own server use the graphics card (NVIDIA, with the NVIDIA Container Toolkit installed). Add it to the others:
+#
+#   docker compose --env-file deploy/onprem/.env.onprem -f docker-compose.onprem.yml -f docker-compose.gpu.yml --profile llm up -d
+#
+# "docker exec omnispace-llm ollama ps" then says "100% GPU".
+services:
+  llm:
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]

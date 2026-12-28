@@ -29,18 +29,18 @@ class LocalModelError(Exception):
 
 
 class LocalModel:
-    def __init__(self, url: str = "", model: str = "", embed_model: str = "", seconds: float = 60, at_once: int = 2, transport: Optional[Transport] = None) -> None:
+    def __init__(self, url: str = "", model: str = "", embed_model: str = "", seconds: float = 60, at_once: int = 2, transport: Optional[Transport] = None, thinking: bool = True) -> None:
         self.url = url.strip().rstrip("/")
         self.model = model.strip()
         self.embed_model = embed_model.strip()
-        self.seconds = seconds
+        self.seconds, self.thinking = seconds, thinking
         self._line = SpatialGPUAdapter(self.url, self.model or "none", timeout_seconds=seconds, max_concurrency=at_once, transport=transport)
 
     @classmethod
     def from_env(cls) -> "LocalModel":
         return cls(
             os.getenv("LOCAL_LLM_URL", ""), os.getenv("LOCAL_LLM_MODEL", ""), os.getenv("LOCAL_EMBED_MODEL", ""),
-            float(os.getenv("LOCAL_LLM_SECONDS") or 60), int(os.getenv("LOCAL_LLM_AT_ONCE") or 2))
+            float(os.getenv("LOCAL_LLM_SECONDS") or 60), int(os.getenv("LOCAL_LLM_AT_ONCE") or 2), thinking=os.getenv("LOCAL_LLM_THINKING", "").strip().lower() not in ("no", "false", "off"))
 
     @property
     def is_there(self) -> bool:
@@ -60,6 +60,8 @@ class LocalModel:
         if left < 1:
             raise LocalModelError("no time left")
         body: Dict[str, Any] = {"model": self.model, "messages": messages, "temperature": 0, "max_tokens": ANSWER_TOKENS, "stream": False}
+        if not self.thinking:
+            body["reasoning_effort"] = "none"  # understood by Ollama; others leave it out
         if tools:
             body["tools"] = tools
         said, problem = self._line.invoke(body, override_url=f"{self.url}/chat/completions", timeout_seconds=left)

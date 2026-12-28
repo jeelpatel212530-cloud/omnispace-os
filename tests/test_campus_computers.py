@@ -199,6 +199,13 @@ class TestModel(ComputerCase):
         used = deps.ai_models.used(COLLEGE)["rows"]
         self.assertEqual([(r["service"], r["model"], r["calls"], r["cost_usd"]) for r in used], [("Own server", "qwen3:14b", 1, 0)])
 
+    def test_the_computer_decides_whether_its_model_thinks_first(self) -> None:
+        with patch.object(campus_program, "_ask_model") as ask:
+            for thinking in ({}, {"thinking": False}):
+                campus_program.do({"model_url": "http://m/v1", "chat": "a", "embed": "b", **thinking}, {"kind": "chat", "content": {}, "seconds": 5})
+            campus_program.do({"model_url": "http://m/v1", "chat": "a", "embed": "b", "thinking": False}, {"kind": "embed", "content": {}, "seconds": 5})
+        self.assertEqual([call.args[1].get("reasoning_effort") for call in ask.call_args_list], [None, "none", None])
+
     def test_without_the_computer_no_other_service_stands_in(self) -> None:
         self.connect(("chat",), model=self.model)
         self.choose()

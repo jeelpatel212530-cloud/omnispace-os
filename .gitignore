@@ -11,3 +11,7 @@ OmniSpace_Phase*_Report.pdf
 
 # what the Claude app saves here by itself
 Claude outputs/
+
+# settings and backups of an own server
+.env.onprem
+backups/
