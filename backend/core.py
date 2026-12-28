@@ -17,6 +17,7 @@ import json
 import os
 import secrets
 import uuid
+from contextvars import ContextVar
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone, tzinfo
 from typing import Any, Container, Dict, List, Optional, Sequence, Tuple
@@ -257,8 +258,39 @@ def sensors_that_work(live: Dict[str, Any]) -> List[str]:
     return list(SENSORS) if works is True else list(works or [])  # it was only yes or no before
 
 
+# Who is asking, if it is somebody who does not get the free text of staff: a student ("their@address") or a tablet at a door ("").
+# None is everybody else, also the server itself. Set for each request in backend/deps.py.
+_outsider: ContextVar[Optional[str]] = ContextVar("outsider", default=None)
+_FREE_TEXT = frozenset({"course", "course_or_dept_code", "event", "class", "title", "description", "text", "notification"})
+REPAIR_FOR_STUDENTS = ("ticket_id", "tenant_id", "space_id", "space_code", "asset_id", "assigned_role", "status", "priority", "closes_room", "created_at", "resolved_at", "sla_due_at", "sla_status")
+
+
+def note_outsider(email: Optional[str]) -> None:
+    _outsider.set(email)
+
+
 def class_title(ev: Dict[str, Any]) -> str:
+    """What somebody typed when they booked a room can name a person ("Counselling Farida"), so only staff and whoever typed it read it."""
+    me = _outsider.get()
+    typed = ev.get("created_by") and not (ev.get("sync_source") or ev.get("exam_plan_id") or ev.get("room_plan_id") or str(ev.get("event_id", "")).startswith("ev-csv-"))
+    if me is not None and typed and ev["created_by"] != me:
+        return "Booked"
     return str(ev.get("title") or ev.get("course_or_dept_code") or "Booked")
+
+
+def repair_shown(ticket: Dict[str, Any]) -> Dict[str, Any]:
+    """Students see that a room has a repair and how far it is, not what somebody wrote about it or who took it on."""
+    return ticket if _outsider.get() is None else {**{k: ticket[k] for k in REPAIR_FOR_STUDENTS if k in ticket}, "description": "Reported for repair"}
+
+
+def event_for_outsiders(evt: Dict[str, Any]) -> Dict[str, Any]:
+    """The news without what somebody typed. The page only uses it to know what has changed."""
+    payload = evt.get("payload")
+    return {**evt, "payload": {k: "a booking" if k in _FREE_TEXT else v for k, v in payload.items()}} if isinstance(payload, dict) else evt
+
+
+def event_shown(evt: Dict[str, Any]) -> Dict[str, Any]:
+    return evt if _outsider.get() is None else event_for_outsiders(evt)
 
 
 def class_summary(ev: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:

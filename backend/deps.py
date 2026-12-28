@@ -45,6 +45,7 @@ from backend.core import (
     RoomInUseError,
     TenantIsolationError,
     ZeroPIIViolationError,
+    note_outsider,
 )
 from backend.engines import (
     AssetAndWorkOrderEngine,
@@ -447,6 +448,12 @@ def _resolve_actor(request: Request, tenant_id: str, role: str) -> Tuple[str, st
 
 
 def _with_extra_rights(request: Optional[Request], session: Optional[Dict[str, Any]], tenant_id: str, role: str) -> str:
+    acting = _role_with_extra_rights(request, session, tenant_id, role)
+    note_outsider(None if session is None or acting in STAFF_ROLES else str(session.get("email") or "").strip().lower())
+    return acting
+
+
+def _role_with_extra_rights(request: Optional[Request], session: Optional[Dict[str, Any]], tenant_id: str, role: str) -> str:
     """The role for this one request, with what the institution's admin has allowed or forbidden this person on top (backend/extra_rights.py)."""
     institution_parts.check_path(store, tenant_id, str((getattr(request, "scope", None) or {}).get("path", "")))
     if session is None or role not in extra_rights.BASIC_ROLES:
@@ -661,6 +668,7 @@ def _authorize_kiosk(
 ) -> Tuple[str, str]:
     """Allow the kiosk registered to this exact room, otherwise fall back to a user check."""
     if _kiosk_device(request, tenant_id, space_id):
+        note_outsider("")
         return tenant_id, "KIOSK_DEVICE"
     return _authorize(request, tenant_id, allowed_roles)
 

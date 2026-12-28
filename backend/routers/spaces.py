@@ -10,7 +10,7 @@ from fastapi.responses import PlainTextResponse, Response
 from pydantic import Field
 
 from backend import archive, extra_rights, institution_parts
-from backend.core import PermissionDeniedError, campus_timezone_name, class_title, parse_campus_time, utc_now
+from backend.core import PermissionDeniedError, campus_timezone_name, class_title, event_shown, parse_campus_time, repair_shown, utc_now
 from backend.deps import (
     OPS_ROLES,
     ORG_ADMIN_ROLES,
@@ -547,6 +547,8 @@ def _classes_for(tenant_id: str, viewer_role: str, start: datetime, end: datetim
     classes = store.classes_between(tenant_id, start, end)
     for ev in classes:
         ev["title"] = class_title(ev)
+        if viewer_role not in STAFF_ROLES and ev["title"] == "Booked":
+            ev["course_or_dept_code"] = "Booked"
         ev["created_by"] = ev.get("created_by") if viewer_role in STAFF_ROLES or me and ev.get("created_by") == me else None
     return classes
 
@@ -578,12 +580,12 @@ def get_state(tenant_id: str = Query("horizon-univ"), request: Request = None) -
             # From yesterday to two weeks from now. Any other days: /api/v1/scheduler/classes
             "schedules": _classes_for(tenant_id, viewer_role, utc_now() - timedelta(days=1), utc_now() + timedelta(days=14), _session_email(request)),
             "assets": store.list_by_tenant(store.assets, tenant_id),
-            "work_orders": store.list_by_tenant(store.work_orders, tenant_id),
+            "work_orders": [repair_shown(w) for w in store.list_by_tenant(store.work_orders, tenant_id)],
             "predictive_alerts": asset_wo_engine.alerts(tenant_id),
             "override_events": [o for o in store.override_events if o["tenant_id"] == tenant_id][:12],
             "overflow_pool": [p for p in store.overflow_pool if p["tenant_id"] == tenant_id],
             "guest_tokens": store.list_by_tenant(store.guest_tokens, tenant_id) if sees_ops_data else [],
-            "events": [e for e in store.event_feed if e["tenant_id"] == tenant_id and may_see_event(viewer_role, e["event_type"])][:20],
+            "events": [event_shown(e) for e in store.event_feed if e["tenant_id"] == tenant_id and may_see_event(viewer_role, e["event_type"])][:20],
             "attendance": attendance.is_on(tenant_id),
             "my_rights": extra_rights.current_rights(),  # what differs from the basic role, for the screens
             "room_wishes": store.wishes_for(tenant_id, _session_email(request)),

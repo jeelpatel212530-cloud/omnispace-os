@@ -40,7 +40,8 @@ class TestTimes(BookingCase):
         self.assertAlmostEqual(parse_iso(event["start_time"]).timestamp(), self.at(60).timestamp(), delta=5)
         self.assertAlmostEqual(parse_iso(event["end_time"]).timestamp(), self.at(120).timestamp(), delta=5)
         self.assertEqual((res["assigned_room"], event["title"], event["course_or_dept_code"]), ("A101", "Guest lecture", "PHY-1"))
-        self.assertEqual(self.room("A101")["next"]["title"], "Guest lecture")
+        self.assertEqual(self.room("A101", self.teacher)["next"]["title"], "Guest lecture")
+        self.assertEqual(self.room("A101", self.student)["next"]["title"], "Booked")
         self.assertEqual(self.room("A101")["live_state"], "AVAILABLE")
 
     def test_without_times_it_is_the_next_hour(self) -> None:

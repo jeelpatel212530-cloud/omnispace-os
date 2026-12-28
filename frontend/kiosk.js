@@ -219,11 +219,11 @@
     $("kioskHero").style.borderColor = colour;
     $("btnKioskCheckIn").classList.toggle("hidden", live === "OCCUPIED" || live === "MAINTENANCE_ACTIVE");
     const freed = !cur && live === "AVAILABLE" && sp.freed && new Date(sp.freed.end_time) > serverNow() ? sp.freed : null;
-    $("btnKioskCheckIn").textContent = cur ? `Check in to ${cur.title}` : freed ? "Use this room" : "Check in";
+    $("btnKioskCheckIn").textContent = cur && cur.title !== "Booked" ? `Check in to ${cur.title}` : freed ? "Use this room" : "Check in";
     $("btnKioskClassHere").classList.toggle("hidden", !freed);
-    $("btnKioskClassHere").textContent = freed ? `We are ${freed.title}: give the room back` : "";
+    $("btnKioskClassHere").textContent = freed ? `${freed.title === "Booked" ? "We booked it" : `We are ${freed.title}`}: give the room back` : "";
     $("btnKioskRelease").classList.toggle("hidden", live !== "OCCUPIED" && !cur);
-    $("kioskBookingsBox").innerHTML = `<dl class="facts"><dt>Now</dt><dd>${cur ? `<strong>${esc(cur.title)}</strong>, until ${esc(when(cur.end_time))}${sp.frees_at && live !== "OCCUPIED" ? `. Nobody has checked in: without a check-in the room is free for others from ${esc(clock(sp.frees_at))}` : ""}` : freed ? `Free. Nobody checked in to ${esc(freed.title)}` : "Nothing booked"}</dd>
+    $("kioskBookingsBox").innerHTML = `<dl class="facts"><dt>Now</dt><dd>${cur ? `<strong>${esc(cur.title)}</strong>, until ${esc(when(cur.end_time))}${sp.frees_at && live !== "OCCUPIED" ? `. Nobody has checked in: without a check-in the room is free for others from ${esc(clock(sp.frees_at))}` : ""}` : freed ? `Free. Nobody checked in to ${freed.title === "Booked" ? "the booking" : esc(freed.title)}` : "Nothing booked"}</dd>
       <dt>Next</dt><dd>${nxt ? `${esc(nxt.title)}, ${esc(when(nxt.start_time))}–${esc(clock(nxt.end_time))}` : "Nothing in the next 24 hours"}</dd></dl>`;
     const repairs = data.open_work_orders || [];
     $("kioskWorkOrdersBox").innerHTML = repairs.length

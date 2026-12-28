@@ -20,7 +20,7 @@
     if (sp.live_state === "GHOST_CANDIDATE") return `${sp.now?.title || "Booked"}, nobody seen`;
     if (sp.now) return `${sp.now.title}, until ${until(sp.now.end_time)}`;
     if (sp.live_state === "OCCUPIED") return "In use";
-    if (sp.freed) return `Free, nobody came to ${sp.freed.title}`;
+    if (sp.freed) return `Free, nobody came to ${sp.freed.title === "Booked" ? "the booking" : sp.freed.title}`;
     return sp.free_until ? `Free until ${until(sp.free_until)}` : "Free";
   }
 
@@ -134,7 +134,7 @@
       if (sp.freed) main.push(act("classIsHere", `${sp.freed.title} is here: give the room back`));
     } else if (!closed && door?.space_id === sp.space_id && sp.live_state !== "OCCUPIED") {
       main.push(act("checkInAtDoor", "Check in", "primary"));
-      if (sp.freed) main.push(act("classIsHereAtDoor", `We are ${sp.freed.title}: give the room back`));
+      if (sp.freed) main.push(act("classIsHereAtDoor", `${sp.freed.title === "Booked" ? "We booked it" : `We are ${sp.freed.title}`}: give the room back`));
     }
     if (may("book") && !closed) main.push(act("bookRoom", "Book this room"));
     if (may("reportFault")) main.push(act("reportFault", "Report a fault"));
@@ -156,7 +156,7 @@
       <dl class="facts">
         <dt>Now</dt><dd>${esc(sp.now ? `${sp.now.title}, ${span(sp.now.start_time, sp.now.end_time)}` : sp.live_state === "OCCUPIED" ? "In use without a booking" : "Nothing booked")}</dd>
         <dt>Next</dt><dd>${esc(sp.next ? `${sp.next.title}, ${when(sp.next.start_time)}–${clock(sp.next.end_time)}` : "Nothing in the next 24 hours")}</dd>
-        ${sp.freed ? `<dt>Freed</dt><dd>Nobody checked in to ${esc(sp.freed.title)}, planned until ${esc(clock(sp.freed.end_time))}.${sp.freed.look_first && !sp.is_occupied ? " Please look inside before you use the room." : ""}</dd>` : ""}
+        ${sp.freed ? `<dt>Freed</dt><dd>Nobody checked in to ${sp.freed.title === "Booked" ? "the booking" : esc(sp.freed.title)}, planned until ${esc(clock(sp.freed.end_time))}.${sp.freed.look_first && !sp.is_occupied ? " Please look inside before you use the room." : ""}</dd>` : ""}
         ${sp.free_until ? `<dt>Free until</dt><dd>${esc(when(sp.free_until))}</dd>` : ""}
         ${sp.anon_device_count ? `<dt>Devices seen</dt><dd>${esc(sp.anon_device_count)}</dd>` : ""}
         ${sp.open_work_orders ? `<dt>Repairs</dt><dd><button type="button" class="link" data-act="roomRepairs" data-id="${esc(sp.space_id)}">${plural(sp.open_work_orders, "open repair")}</button></dd>` : ""}
@@ -206,6 +206,7 @@
     askForm(fixed ? `Report a fault in ${fixed.code}` : "Report a fault", `
       ${fixed ? "" : `<label class="full">Room <select name="space_id" required>${roomOptions().map(([v, t]) => `<option value="${esc(v)}">${esc(t)}</option>`).join("")}</select></label>`}
       <label class="full">What is wrong? <textarea name="description" rows="3" maxlength="1000" required autofocus></textarea></label>
+      <p class="muted full">All staff read this. Please write about the room, not about people.</p>
       <label class="check full"><input type="checkbox" name="urgent" /> It is urgent</label>
       ${may("closeRoom") ? '<label class="check full"><input type="checkbox" name="close" /> Close the room until it is repaired</label>' : ""}`,
     "Report the fault", async (f) => {

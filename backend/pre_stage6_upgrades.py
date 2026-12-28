@@ -40,6 +40,7 @@ from backend.core import (
     iso_now,
     parse_campus_time,
     parse_iso,
+    repair_shown,
     utc_now,
     validate_zero_pii,
 )
@@ -124,6 +125,7 @@ class RealtimeEventBroker:
         only_space_id: Optional[str] = None,
         still_allowed: Callable[[], bool] = lambda: True,
         sees: Callable[[str], bool] = lambda _event_type: True,
+        shown: Callable[[Dict[str, Any]], Dict[str, Any]] = lambda evt: evt,
     ) -> AsyncGenerator[str, None]:
         self.store._assert_tenant(tenant_id)
         loop = asyncio.get_running_loop()
@@ -181,7 +183,7 @@ class RealtimeEventBroker:
                         return
                     sent_ids.add(eid)
                     ev_type = ev.get("event_type", "EVENT")
-                    yield f"id: {eid}\nevent: {ev_type}\ndata: {json.dumps(ev)}\n\n"
+                    yield f"id: {eid}\nevent: {ev_type}\ndata: {json.dumps(shown(ev))}\n\n"
                     sent += 1
                     if max_events is not None and sent >= max_events:
                         return
@@ -200,7 +202,7 @@ class RealtimeEventBroker:
                     if len(sent_ids) > 500:
                         sent_ids = set(list(sent_ids)[-250:])
                     ev_type = evt.get("event_type", "EVENT")
-                    yield f"id: {eid}\nevent: {ev_type}\ndata: {json.dumps(evt)}\n\n"
+                    yield f"id: {eid}\nevent: {ev_type}\ndata: {json.dumps(shown(evt))}\n\n"
                     sent += 1
                     if max_events is not None and sent >= max_events:
                         return
@@ -1070,7 +1072,7 @@ class KioskActionEngine:
             "next_booking": self._booking(sp["next"]),
             "changes_at": self._next_change(sp),
             "timezone": campus_timezone_name(self.store.organizations.get(tenant_id)),
-            "open_work_orders": open_wos,
+            "open_work_orders": [{**w, "description": repair_shown(w)["description"]} for w in open_wos],
             "qr_token": qr_info["rotating_qr_token"],
             "stream_url": f"/api/v1/stream/{tenant_id}",
             "timestamp": iso_now(),
@@ -1080,7 +1082,8 @@ class KioskActionEngine:
         """The whole class for the tablet, without the email address of whoever booked it."""
         if summary is None:
             return None
-        return {**{k: v for k, v in self.store.schedules[summary["event_id"]].items() if k != "created_by"}, "title": summary["title"]}
+        hidden = {"course_or_dept_code": "Booked"} if summary["title"] == "Booked" else {}
+        return {**{k: v for k, v in self.store.schedules[summary["event_id"]].items() if k != "created_by"}, "title": summary["title"], **hidden}
 
     def _next_change(self, sp: Dict[str, Any]) -> Optional[str]:
         """The next moment this room shows something else by itself: a class or a check-in begins or ends."""

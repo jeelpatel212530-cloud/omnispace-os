@@ -69,8 +69,8 @@ class CampusCase(AccessControlCase):
         self.assertEqual(res.status_code, 200, res.text)
         return res.json()
 
-    def room(self, code: str) -> dict:
-        return next(s for s in self.state()["spaces"] if s["code"] == code)
+    def room(self, code: str, who: dict | None = None) -> dict:
+        return next(s for s in self.state(who)["spaces"] if s["code"] == code)
 
     def email(self, who: dict) -> str:
         return self.call("GET", "/api/auth/me", who).json()["user"]["email"]

@@ -234,7 +234,7 @@ class TestTheWayBack(ReleaseCase):
 
     def test_the_class_gets_its_room_back(self) -> None:
         event = self.freed()
-        freed = self.room("A101")["freed"]
+        freed = self.room("A101", self.teacher)["freed"]
         self.assertEqual((freed["title"], freed["look_first"]), ("Physics", True))
         self.assertEqual(self.qr(self.teacher, "A101", "CLASS_IS_HERE").status_code, 200)
         self.assertEqual((self.status(event), self.room("A101")["live_state"], self.room("A101")["freed"]), ("ACTIVE", "OCCUPIED", None))

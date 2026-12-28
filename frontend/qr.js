@@ -171,6 +171,7 @@
   function reportBroken(sp, code) {
     askForm(`Free ${sp.code} and report a fault`, `
       <label class="full">What is broken? <textarea name="description" rows="3" maxlength="1000" required autofocus></textarea></label>
+      <p class="muted full">All staff read this. Please write about the room, not about people.</p>
       <label class="check full"><input type="checkbox" name="urgent" /> It is urgent</label>`, "Free the room and report it", async (f) => {
       const { ticket_id: ticket } = await send("POST", "/api/v1/work-orders/report", { space_id: sp.space_id, description: f.description, urgent: Boolean(f.urgent) });
       await send("POST", "/api/v1/connectors/qr-scan", { qr_payload: code, action: "EARLY_RELEASE" });
