@@ -7,6 +7,7 @@ db/schema.sql and nowhere else.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import sqlite3
@@ -114,6 +115,9 @@ class Postgres:
                 session.raw.execute(sql)
                 session.raw.execute(f"COMMENT ON TABLE omnispace_versions IS '{version}'")
 
+    def forget_deleted(self) -> None:
+        """PostgreSQL frees the space of old rows by itself, and uses it again. Emptying it at once would lock every table."""
+
     def role_check(self) -> Dict[str, Any]:
         with transaction(self) as session:
             role, is_super, bypasses = session.execute(
@@ -158,6 +162,16 @@ class SQLite:
             for column, kind in (("show_role_publicly", "BOOLEAN NOT NULL DEFAULT TRUE"), ("account_id", "TEXT NOT NULL DEFAULT ''")):
                 if column not in known:
                     raw.execute(f"ALTER TABLE omnispace_users ADD COLUMN {column} {kind}")
+        finally:
+            raw.close()
+
+    def forget_deleted(self) -> None:
+        """What was overwritten or deleted stays in the free parts of the file until they are used again. This leaves them out."""
+        raw = sqlite3.connect(str(self.path), timeout=LOCK_WAIT_SECONDS, isolation_level=None)
+        try:
+            with contextlib.suppress(sqlite3.OperationalError):  # somebody is reading: it is only tidier, not needed
+                raw.execute("VACUUM")
+                raw.execute("PRAGMA wal_checkpoint(TRUNCATE)")
         finally:
             raw.close()
 

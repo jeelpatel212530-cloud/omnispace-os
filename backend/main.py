@@ -127,6 +127,7 @@ from backend.routers.spaces import (
     test_org_storage_connection,
 )
 from backend.stage6_hardening import apply_security_headers
+from backend.tenant_vault import ProtectedDataLockedError
 
 __all__ = [
     "CORS_ALLOWED_ORIGINS",
@@ -287,7 +288,7 @@ class SaveChanges:
             except ChangedMeanwhile as exc:
                 # Nothing was saved or sent, so do it again, this time with every turn it needs.
                 answer = await self._run(scope, receive, body, sorted({*hold, *exc.institutions}), reading=False, strict=False)
-        except (ChangedMeanwhile, institution_parts.LimitReached) as exc:
+        except (ChangedMeanwhile, institution_parts.LimitReached, ProtectedDataLockedError) as exc:
             answer = self._error(409, str(exc))
         except DatabaseUnavailableError as exc:
             answer = self._error(503, str(exc) if reading else f"Your change could not be saved. {exc}")

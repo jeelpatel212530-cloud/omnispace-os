@@ -161,22 +161,27 @@ class TenantVaultEngine:
             vault = self.move_old_vault(tenant_id)
         return vault
 
-    def _new_vault(self, tenant_id: str, version: int) -> Dict[str, Any]:
-        vault = {
+    @classmethod
+    def new_vault(cls, tenant_id: str, version: int = 1) -> Dict[str, Any]:
+        vault: Dict[str, Any] = {
             "tenant_id": tenant_id, "kms_provider": SERVER_KEY, "kms_key_uri": "Kept by the server, outside the database",
             "salt": secrets.token_hex(16), "key_version": 0, "keys": {}, "created_at": iso_now(), "rotated_at": iso_now(),
         }
-        self.store.tenant_vaults[tenant_id] = vault
-        self._add_key(vault, version)
+        cls._add_key(vault, version)
+        return vault
+
+    def _new_vault(self, tenant_id: str, version: int) -> Dict[str, Any]:
+        vault = self.store.tenant_vaults[tenant_id] = self.new_vault(tenant_id, version)
         return vault
 
     @staticmethod
     def _wrapping_key(vault: Dict[str, Any], secret: str) -> bytes:
         return derive_key(secret, bytes.fromhex(vault["salt"]), f"institution:{vault['tenant_id']}")
 
-    def _add_key(self, vault: Dict[str, Any], version: int) -> None:
+    @classmethod
+    def _add_key(cls, vault: Dict[str, Any], version: int) -> None:
         """New data is encrypted with the newest key. Earlier ones stay, to read what they encrypted."""
-        vault["keys"][str(version)] = self._wrap(vault, server_secret(), version, secrets.token_bytes(32))
+        vault["keys"][str(version)] = cls._wrap(vault, server_secret(), version, secrets.token_bytes(32))
         vault["key_version"], vault["rotated_at"] = version, iso_now()
 
     @classmethod

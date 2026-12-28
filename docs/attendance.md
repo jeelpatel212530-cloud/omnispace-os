@@ -27,12 +27,12 @@ this part is **off until the institution's admin switches it on**, and it is bui
 | What | Where | How long |
 |---|---|---|
 | Name and, if given, email of a student | encrypted with the institution's own key, in the list of the group | until the admin deletes the group |
-| Roll number and P, L, E or A for one class | plain, without a name | 30 days at hand, then in the archive for 3 years (the admin chooses) |
-| Sums per roll number and course | plain, without a name | as long as the group |
+| Roll number and P, L, E or A for one class | encrypted, without a name | 30 days at hand, then in the archive for 3 years (the admin chooses) |
+| Sums per roll number and course | encrypted, without a name | as long as the group |
 | Who needs more time or a step-free room in exams | encrypted, see [exams](exams.md) | until the admin removes it |
 | Who sits where in a published exam | encrypted | until the plan is taken back or deleted |
-| A question for a correction: roll number, class, what was and what should be | plain, without a name | 30 days after the answer |
-| Staff: date, came, went | with the email that is in the list of members anyway | the same |
+| A question for a correction: roll number, class, what was and what should be | encrypted, without a name | 30 days after the answer |
+| Staff: date, came, went | the times encrypted; that there is an entry for an email and a date can be seen in the database | the same |
 
 A teacher can correct a class for 7 days, the admin for 30. Every correction notes who made it and when. When the admin has
 corrected the day of a member of staff, a machine that sends its older list later does not change it again.

@@ -198,6 +198,7 @@ tenant_vault.seal_old_settings()
 
 _starting.finish()
 current_work.reset(_this_start)
+persistence.seal_old_records()
 # The data just loaded stays for as long as the process runs. Without this, Python's garbage collector
 # walks through all of it again and again, which at campus size costs a third of the time of a change.
 gc.collect()

@@ -46,6 +46,7 @@ def started(db) -> tuple:
     workspace, storage = OrgWorkspaceEngine(store, vault), StorageAndOrgProvisioningEngine(store, vault)
     work.finish()
     current_work.reset(token)
+    db.seal_old_records()
     return store, vault, workspace, storage
 
 

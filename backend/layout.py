@@ -495,7 +495,7 @@ COLLECTIONS: Dict[str, Any] = {
     "platform_access": Records(_by_field),
     "platform_access_log": RecordList("id"),  # not a Log: each line counts its uses. platform_access.py says how long it is kept
     "org_vertical_profiles": Records(_by_key),
-    "gatepasses": Records(_by_field),
+    "gatepasses": Records(_by_field),  # saved encrypted, backend/sealed_records.py
     "gate_parking_telemetry": Records(_by_key),
     "shift_rosters": Records(_by_key),
     "sla_policies": Records(_by_key),
@@ -516,7 +516,7 @@ COLLECTIONS: Dict[str, Any] = {
     "agent_settings": Records(_by_key),  # backend/operations_agent.py
     "agent_proposals": Records(_by_field),
     "knowledge_documents": Records(_by_field, shared_with_reads=True),  # backend/knowledge.py, the text encrypted
-    # backend/attendance.py. Names of students are only in student_groups, encrypted
+    # backend/attendance.py. Names of students are only in student_groups, encrypted. The other four are saved encrypted: backend/sealed_records.py
     "attendance_settings": Records(_by_key),
     "student_groups": Records(_by_field),
     "attendance_records": Records(_by_field, shared_with_reads=True),
@@ -558,6 +558,12 @@ class Changes:
     def __init__(self) -> None:
         self.rows: Dict[str, List[Tuple[str, str, Any]]] = {}  # institution -> (collection, record id, content)
         self.entries: Dict[str, List[Tuple[str, Any]]] = {}  # institution -> (log, entry)
+
+    @classmethod
+    def of(cls, tenant_id: str, rows: List[Tuple[str, str, Any]]) -> "Changes":
+        made = cls()
+        made.rows[tenant_id] = rows
+        return made
 
     def __bool__(self) -> bool:
         return bool(self.rows or self.entries)

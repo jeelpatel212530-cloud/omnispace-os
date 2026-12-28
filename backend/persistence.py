@@ -16,6 +16,7 @@ the institution's turn, so the numbers become visible in order and none is ever 
 from __future__ import annotations
 
 import contextlib
+import itertools
 import json
 import logging
 import os
@@ -29,7 +30,7 @@ from types import SimpleNamespace
 from typing import Any, Callable, Dict, Iterable, Iterator, List, Optional, Set, Tuple
 from weakref import WeakKeyDictionary
 
-from backend import audit_trail, occupancy
+from backend import audit_trail, occupancy, sealed_records
 from backend.core import campus_timezone
 from backend.database import (
     LOCK_WAIT_SECONDS,
@@ -53,6 +54,8 @@ from backend.layout import (
     parts_that_differ,
 )
 from backend.logging_utils import get_json_logger, log_event
+from backend.sealed_records import SEALED, ChangedOutsideError
+from backend.tenant_vault import ProtectedDataLockedError, TenantVaultEngine
 
 __all__ = ["ChangedMeanwhile", "DatabaseUnavailableError", "PersistenceManager", "Work"]
 
@@ -98,6 +101,8 @@ class _Copy:
         self.loaded = False
         self.began = 0.0  # when the last refresh began
         self.shorten_at: Dict[str, int] = {}
+        self.locked: Set[str] = set()  # institutions whose encrypted records could not be opened: read again once they have another key
+        self.changed_outside: Set[Tuple[str, str, str]] = set()  # records that somebody else wrote into the database
 
 
 class Work:
@@ -300,6 +305,10 @@ class PersistenceManager:
                 seen[tenant] = max(seen.get(tenant, 0), versions[tenant][0])
             if behind:
                 db.name_institution("")
+        if starting:
+            copy.locked, copy.changed_outside = set(), set()
+        has_new_key = {tenant for tenant, _, _ in rows.get("tenant_vaults", ())} & copy.locked
+        self._unseal(copy, rows, {**data["tenant_vaults"], **{tenant: vault for tenant, _, vault in rows.get("tenant_vaults", ())}})
         for name, changed in rows.items():
             data[name] = COLLECTIONS[name].apply(data[name], changed)
         for name, added in entries.items():
@@ -308,8 +317,25 @@ class PersistenceManager:
                 data[name] = LOGS[name].shorten(data[name])
                 copy.shorten_at[name] = len(data[name]) + max(100, LOGS[name].keep // 10)
         store.shared_data = data
-        copy.seen, copy.epochs, copy.loaded = seen, {tenant: epoch for tenant, (_, epoch) in versions.items()}, True
+        copy.seen, copy.epochs = seen, {tenant: epoch for tenant, (_, epoch) in versions.items()}
+        copy.loaded = not has_new_key or starting  # what could not be opened before is read again next time
         return [] if starting else entries["event_feed"]
+
+    @staticmethod
+    def _unseal(copy: _Copy, rows: Dict[str, List[Any]], vaults: Dict[str, Any]) -> None:
+        """Open what is saved encrypted. What cannot be opened is left out and reported by problems(): everything else still works."""
+        for name in SEALED & rows.keys():
+            opened = []
+            for tenant, record_id, body in rows[name]:
+                copy.changed_outside.discard((tenant, name, record_id))
+                try:
+                    opened.append((tenant, record_id, body and sealed_records.unseal(vaults.get(tenant) or {}, name, record_id, body)))
+                except ProtectedDataLockedError:
+                    copy.locked.add(tenant)
+                except ChangedOutsideError:
+                    copy.changed_outside.add((tenant, name, record_id))
+                    log_event(logger, "record_changed_outside", level=logging.ERROR, institution=tenant, collection=name)
+            rows[name] = opened
 
     # ------------------------------------------------------------------
     # The store: writing
@@ -319,11 +345,20 @@ class PersistenceManager:
         with self._guard:
             return [self._all_turns[name] for name in names]
 
-    def write(self, session: Session, changes: Changes, organizations: Dict[str, Any], new_epoch: bool = False) -> None:
-        """`organizations` says in which time zone an institution's sensor readings are added up."""
+    def write(self, session: Session, changes: Changes, organizations: Dict[str, Any], new_epoch: bool = False, as_it_is: bool = False) -> None:
+        """
+        `organizations` says in which time zone an institution's sensor readings are added up.
+        `as_it_is`: these rows come from a backup, so what is encrypted in them already is.
+        """
         for tenant in changes.institutions():
             session.name_institution(tenant)
             entries, rows = changes.entries.get(tenant, []), list(changes.rows.get(tenant, ()))
+            if not as_it_is and any(name in SEALED and content is not None for name, _, content in rows):
+                vault = next((content for name, _, content in rows if name == "tenant_vaults" and content), None) or self._vault(session, tenant)
+                if not vault:
+                    vault = TenantVaultEngine.new_vault(tenant)
+                    rows.append(("tenant_vaults", tenant, vault))
+                rows = [(name, record_id, self._sealed(vault, name, record_id, content)) for name, record_id, content in rows]
             if any(name == audit_trail.LOG for name, _ in entries):
                 sealed, head = audit_trail.chain(session, tenant, [entry for name, entry in entries if name == audit_trail.LOG])
                 in_turn = iter(sealed)  # each stays where it was: a backup is compared line by line after it was put back
@@ -379,6 +414,63 @@ class PersistenceManager:
             log_event(logger, "task_after_saving_failed", level=logging.ERROR, error=str(exc))
 
     # ------------------------------------------------------------------
+    # What is saved encrypted: backend/sealed_records.py
+    # ------------------------------------------------------------------
+    @staticmethod
+    def _vault(session: Session, tenant: str) -> Optional[Dict[str, Any]]:
+        """The keys of the institution that the session has named."""
+        row = session.execute(
+            "SELECT body FROM omnispace_records WHERE tenant_id = ? AND collection = 'tenant_vaults' AND record_id = ?", (tenant, tenant)).fetchone()
+        return session.loads(row[0]) if row else None
+
+    @staticmethod
+    def _sealed(vault: Dict[str, Any], name: str, record_id: str, content: Any) -> Any:
+        if name not in SEALED or content is None or sealed_records.is_sealed(content) or not sealed_records.can_seal(vault):
+            return content
+        return sealed_records.seal(vault, name, record_id, content)
+
+    def seal_old_records(self) -> int:
+        """
+        Encrypt what was saved before December 2026, at every start and after a backup was put back. In steps, so that others
+        get their turn. Returns how many there were. What the records say stays the same, so nobody has to read them again.
+        """
+        done, step = 0, 1000
+        with transaction(self.database) as session:
+            tenants = [row[0] for row in session.execute("SELECT tenant_id FROM omnispace_versions").fetchall()]
+        for tenant in tenants:
+            for table in ("omnispace_records", "omnispace_archive"):
+                changed = step
+                while changed == step:
+                    with transaction(self.database, change=True) as session:
+                        session.lock(tenant)
+                        session.name_institution(tenant)
+                        changed = self._seal_some(session, tenant, table, step)
+                    done += changed
+        if done:
+            with plain_errors():
+                self.database.forget_deleted()
+        return done
+
+    def _seal_some(self, session: Session, tenant: str, table: str, step: int) -> int:
+        plain = session.execute(
+            f"SELECT collection, record_id, body FROM {table} WHERE tenant_id = ? AND collection IN ({', '.join('?' * len(SEALED))}) "  # noqa: S608  # nosec B608 - names from above
+            "AND body IS NOT NULL AND CAST(body AS TEXT) NOT LIKE ? LIMIT ?", (tenant, *sorted(SEALED), sealed_records.BEGINS, step)).fetchall()
+        if not plain:
+            return 0
+        vault = self._vault(session, tenant)
+        if not vault:
+            vault = TenantVaultEngine.new_vault(tenant)
+            self.write(session, Changes.of(tenant, [("tenant_vaults", tenant, vault)]), {})
+            session.name_institution(tenant)
+        try:
+            sealed = [
+                (json.dumps(sealed_records.seal(vault, name, record_id, session.loads(body))), tenant, name, record_id) for name, record_id, body in plain]
+        except ProtectedDataLockedError:
+            return 0  # the readiness page already asks the operator to unlock it
+        session.many(f"UPDATE {table} SET body = ? WHERE tenant_id = ? AND collection = ? AND record_id = ?", sealed)  # noqa: S608  # nosec B608
+        return len(sealed)
+
+    # ------------------------------------------------------------------
     # The store: first start, reset, and moving the old single text
     # ------------------------------------------------------------------
     def start(self, store: Any) -> Work:
@@ -400,7 +492,7 @@ class PersistenceManager:
         """Replace everything in the database with this store."""
         with transaction(self.database, change=True) as session:
             session.lock("start")
-            self.replace_all(session, store.shared_data)
+            store.shared_data = self.replace_all(session, store.shared_data)
             versions = session.execute("SELECT tenant_id, seq, epoch FROM omnispace_versions").fetchall()
         store.shared_data = {**store.shared_data, **{name: LOGS[name].empty() for name in NOT_IN_MEMORY}}
         copy = self._copy_of(store)
@@ -413,7 +505,9 @@ class PersistenceManager:
         store.__init__()
         self.save_store(store)
 
-    def replace_all(self, session: Session, data: Dict[str, Any]) -> None:
+    def replace_all(self, session: Session, data: Dict[str, Any]) -> Dict[str, Any]:
+        """Returns the data as it is saved: with a key for every institution that needs one."""
+        data = sealed_records.with_vaults(data)
         changes = differences(empty_data(), data)
         for (tenant,) in session.execute("SELECT tenant_id FROM omnispace_versions").fetchall():
             changes.rows.setdefault(tenant, [])  # also tells every worker about institutions that are gone
@@ -421,6 +515,7 @@ class PersistenceManager:
             session.lock(tenant)
             self.delete_rows(session, tenant)
         self.write(session, changes, data["organizations"], new_epoch=True)
+        return data
 
     @staticmethod
     def delete_rows(session: Session, tenant_id: str) -> None:
@@ -441,8 +536,7 @@ class PersistenceManager:
             if text:
                 old = session.loads(text[0])
                 data = {name: old.get(name, content) for name, content in store.shared_data.items()}
-                self.replace_all(session, data)
-                self._check_moved(session, data)
+                self._check_moved(session, self.replace_all(session, data))
             elif sample_data:
                 self.replace_all(session, store.shared_data)
 
@@ -536,6 +630,12 @@ class PersistenceManager:
     def add_to_archive(self, tenant_id: str, rows: List[Tuple[str, str, str, str]]) -> None:
         """(collection, record id, content, over since). See backend/archive.py."""
         with self.transaction_of(tenant_id) as db:
+            if any(name in SEALED for name, *_ in rows):
+                # Without a key there was nothing to encrypt it with when it was saved either: seal_old_records() makes one.
+                vault = self._vault(db, tenant_id) or {}
+                rows = [
+                    (name, record_id, json.dumps(self._sealed(vault, name, record_id, json.loads(text))) if name in SEALED else text, over_since)
+                    for name, record_id, text, over_since in rows]
             db.many(
                 "INSERT INTO omnispace_archive (tenant_id, collection, record_id, body, over_since) VALUES (?, ?, ?, ?, ?) "
                 "ON CONFLICT (tenant_id, collection, record_id) DO UPDATE SET body = excluded.body, over_since = excluded.over_since",
@@ -558,8 +658,15 @@ class PersistenceManager:
         times = [moment.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ") for moment in (begin, end)]
         with self.transaction_of(tenant_id) as db:
             rows = db.execute(
-                f"SELECT body FROM omnispace_archive WHERE {where} AND over_since >= ? AND over_since < ?", [*params, *times]).fetchall()  # noqa: S608  # nosec B608
-            return [db.loads(body) for (body,) in rows]
+                f"SELECT record_id, body FROM omnispace_archive WHERE {where} AND over_since >= ? AND over_since < ?", [*params, *times]).fetchall()  # noqa: S608  # nosec B608
+            return self._opened(db, tenant_id, name, rows)
+
+    def _opened(self, db: Session, tenant_id: str, name: str, rows: Iterable[Tuple[str, Any]]) -> List[Dict[str, Any]]:
+        """The content of rows of the archive, given as (record id, body)."""
+        if name not in SEALED:
+            return [db.loads(body) for _, body in rows]
+        vault = self._vault(db, tenant_id) or {}
+        return [sealed_records.unseal(vault, name, record_id, db.loads(body)) for record_id, body in rows]
 
     def change_archive(self, tenant_id: str, name: str, text: str, change: Callable[[Dict[str, Any]], bool]) -> None:
         """Let `change` correct each record; it says whether it did."""
@@ -578,11 +685,14 @@ class PersistenceManager:
         if search:
             for special in "\\%_":
                 search = search.replace(special, f"\\{special}")
-            where, params = f"{where} AND LOWER(CAST(body AS TEXT)) LIKE ? ESCAPE '\\'", [*params, f"%{search.lower()}%"]
+            text = "record_id" if name in SEALED else "CAST(body AS TEXT)"  # an encrypted text cannot be searched, but its group is in the id
+            where, params = f"{where} AND LOWER({text}) LIKE ? ESCAPE '\\'", [*params, f"%{search.lower()}%"]
         return where, params
 
     def read_archive(self, tenant_id: str, name: str, search: str, after: Tuple[str, str], limit: int) -> List[Tuple[str, str, Any]]:
         """Newest first, from just after the record `after` (over since, record id) on."""
+        if search and name == "gatepasses":
+            return list(itertools.islice(self._search_archive(tenant_id, name, search, after), limit))
         where, params = self._archive_where(tenant_id, name, search)
         if after[0]:
             where, params = f"{where} AND (over_since, record_id) < (?, ?)", [*params, *after]
@@ -591,9 +701,22 @@ class PersistenceManager:
                 f"SELECT over_since, record_id, body FROM omnispace_archive WHERE {where} "  # noqa: S608  # nosec B608 - built above
                 "ORDER BY over_since DESC, record_id DESC LIMIT ?", [*params, limit],
             ).fetchall()
-            return [(over_since, record_id, db.loads(body)) for over_since, record_id, body in rows]
+            opened = self._opened(db, tenant_id, name, [(record_id, body) for _, record_id, body in rows])
+            return [(over_since, record_id, record) for (over_since, record_id, _), record in zip(rows, opened, strict=True)]
+
+    def _search_archive(self, tenant_id: str, name: str, search: str, after: Tuple[str, str] = ("", "")) -> Iterator[Tuple[str, str, Any]]:
+        """The database cannot look into what is encrypted, so it is opened and searched here."""
+        page = 1000
+        while True:
+            rows = self.read_archive(tenant_id, name, "", after, page)
+            yield from (row for row in rows if search.lower() in json.dumps(row[2], ensure_ascii=False).lower())
+            if len(rows) < page:
+                return
+            after = rows[-1][:2]
 
     def count_archive(self, tenant_id: str, name: str, search: str) -> int:
+        if search and name == "gatepasses":
+            return sum(1 for _ in self._search_archive(tenant_id, name, search))
         where, params = self._archive_where(tenant_id, name, search)
         with self.transaction_of(tenant_id) as db:
             return db.execute(f"SELECT COUNT(*) FROM omnispace_archive WHERE {where}", params).fetchone()[0]  # noqa: S608  # nosec B608
@@ -806,12 +929,15 @@ class PersistenceManager:
     # ------------------------------------------------------------------
     def problems(self) -> List[str]:
         """What the operator should fix. Shown on the public readiness page, so it names nobody."""
-        if self.rls_role_audit["safe"]:
-            return []
-        return [
+        found = [] if self.rls_role_audit["safe"] else [
             "The app's database role ignores the walls between institutions (row-level security). "
             "Use an ordinary role in DATABASE_URL. See README, Database role."
         ]
+        with self._guard:
+            strange = max((len(copy.changed_outside) for copy in self._copies.values()), default=0)
+        if strange:
+            found.append(f"{strange} encrypted record(s) were changed outside the app and cannot be opened. Put them back from a backup.")
+        return found
 
     def verify_rls_role_safety(self) -> Dict[str, Any]:
         with plain_errors():

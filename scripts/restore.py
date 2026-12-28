@@ -48,6 +48,7 @@ def main() -> int:
         f"Restored and identical to the backup: {', '.join(done['institutions'])}. "
         f"{done['records']} records, {done['log_entries']} log entries, {done['accounts']} accounts."
     )
+    persistence.seal_old_records()  # a backup from before December 2026 holds attendance and visitors as readable text
     store = OmniSpaceStore()
     persistence.load_store(store)
     for problem in TenantVaultEngine(store).problems():

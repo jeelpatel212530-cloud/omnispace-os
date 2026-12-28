@@ -63,7 +63,7 @@ flowchart LR
 | `platform_access` |  |
 | `platform_access_log` | not a Log: each line counts its uses. platform_access.py says how long it is kept |
 | `org_vertical_profiles` |  |
-| `gatepasses` |  |
+| `gatepasses` | saved encrypted, backend/sealed_records.py |
 | `gate_parking_telemetry` |  |
 | `shift_rosters` |  |
 | `sla_policies` |  |

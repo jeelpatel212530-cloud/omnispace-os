@@ -237,7 +237,7 @@ def restore(
             db.lock(tenant)
             persistence.delete_rows(db, tenant)
         organizations = {record_id: body for _, name, record_id, body in content["records"] if name == "organizations"}
-        persistence.write(db, changes, organizations, new_epoch=True)
+        persistence.write(db, changes, organizations, new_epoch=True, as_it_is=True)
         for table, rows in content["tables"].items():
             if table in CLOSED:
                 for tenant in changes.institutions():

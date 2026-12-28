@@ -36,18 +36,20 @@ Needs Docker with Compose and a name for the server, for example `omnispace.coll
    | `ADMIN_EMAILS` | who is the first admin |
 
 3. **Keep copies of `BACKUP_KEY` and `DATA_ENCRYPTION_SECRET` somewhere else.** Without them a backup cannot be opened.
-4. Make the folder for backups: `mkdir backups && sudo chown 10001 backups`.
-5. Start it:
+4. Encrypt the disk of the server (LUKS, BitLocker, or the switch of the cloud provider). OmniSpace encrypts names of students, attendance, visitors and
+   documents itself, but the addresses of the members, the timetable and repairs are readable for whoever takes the disk.
+5. Make the folder for backups: `mkdir backups && sudo chown 10001 backups`.
+6. Start it:
 
    ```bash
    docker compose --env-file deploy/onprem/.env.onprem -f docker-compose.onprem.yml up -d --build
    ```
 
-6. Open `https://<name>/health/ready`. `problems` lists what is still to be done.
+7. Open `https://<name>/health/ready`. `problems` lists what is still to be done.
 
 Signing in without Google: [local_accounts.md](local_accounts.md). A language model on the same server: [local_model.md](local_model.md). Watching the server: [monitoring.md](monitoring.md).
 
-**A new version:** make a backup, get the new files, run the command of step 5 again. **Going back:** the old files and, if the data changed, `scripts/restore.py`.
+**A new version:** make a backup, get the new files, run the command of step 6 again. **Going back:** the old files and `scripts/restore.py` with that backup: an older version cannot read what a newer one has encrypted.
 
 ## 3. Own cloud account
 
@@ -56,6 +58,7 @@ Signing in without Google: [local_accounts.md](local_accounts.md). A language mo
 ## Before real people use it
 
 - `/health/ready` shows no problems, and the app's database role is no superuser.
+- The disk of the server is encrypted.
 - A backup was made and restored once: `python scripts/verify_restore_drill.py`.
 - The first admin can sign in, and a second one is named.
 - Only the people who need it can reach the server.

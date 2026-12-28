@@ -48,7 +48,8 @@ Done once: the work on freeing empty rooms (`43f1cd8`) was taken over in `bd7379
   The PostgreSQL user must not be a superuser (`NOSUPERUSER CREATEDB`), otherwise the test of the wall between institutions fails.
   It needs `GRANT CREATE ON DATABASE postgres`, and the server must ask for the password (`scram-sha-256`, not `trust`).
 - After any change in `frontend/`: `python scripts/sync_asset_version.py`.
-- Everything encrypted must be listed in `_encrypted_records` (`backend/tenant_vault.py`), every new collection in `backend/layout.py`, every address that
+- What a record holds encrypted must be listed in `_encrypted_records` (`backend/tenant_vault.py`); collections that are encrypted as a whole are in
+  `SEALED` (`backend/sealed_records.py`), where the database cannot search them. Every new collection in `backend/layout.py`, every address that
   waits for another server in `SLOW_PATHS` (`backend/main.py`), and every request to an address that somebody typed in goes through `backend/outbound.py`.
 - Gemini (Mac app): type into the text field of its window, then press *Submit*; check with a picture that it was sent. Codex does not take presses in
   the background: Jeel pastes the text there himself. In the list of apps Codex is called *ChatGPT* (`com.openai.codex`). Reading both works in the background.

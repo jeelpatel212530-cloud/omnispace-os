@@ -107,7 +107,7 @@ END $$;
 
 ### Encryption
 
-Documents, tasks, the institution's profile, cloud passwords and personal storage are encrypted with the institution's own key. That key is protected by `DATA_ENCRYPTION_SECRET`, which is not in the database, so a copy of the database alone cannot be read. Without that setting `JWT_SECRET` is used. Keys held at AWS, Azure, Google or HashiCorp are not available yet.
+Documents, tasks, the institution's profile, cloud passwords and personal storage are encrypted with the institution's own key. That key is protected by `DATA_ENCRYPTION_SECRET`, which is not in the database, so a copy of the database alone cannot be read. Without that setting `JWT_SECRET` is used. Attendance of students and staff and visitor passes are encrypted in the same way; what a server saved before that is encrypted at its next start, and an older version of the app cannot read it any more. Still readable in a copy of the database: names, addresses and roles of the members (needed for signing in), the timetable, repairs, bookings, and on which day an address has an entry for staff attendance. So the disk of the server should be encrypted too. Keys held at AWS, Azure, Google or HashiCorp are not available yet.
 
 If you change the secret, or set `DATA_ENCRYPTION_SECRET` for the first time on a server that already runs, protected data cannot be opened until you run this once:
 
