@@ -103,7 +103,8 @@
         <div class="inline-actions"><button type="button" class="btn small" data-act="modeForAll">Do the same in all buildings</button></div>
         <p class="muted">Automatically means: 15 minutes after the class began, and only if a sensor in the room saw nobody, or if this class always checks in and today did not. The teacher is asked first and can take the room back with one press. Exams, wet labs, server rooms and other protected rooms are never freed.</p>` : ""}
       ${may("walkingTimes") && state.data.buildings.length > 1 ? `<div class="inline-actions"><button type="button" class="btn small" data-act="walkingTimes" data-id="${esc(chosen)}">Enter walking times to other buildings</button></div>` : ""}
-      ${may("closeWing") && wings.length ? `<details ${wings.some((z) => z.status !== "ACTIVE") ? "open" : ""}><summary>Close a floor or wing for repairs</summary><ul class="rows">${wings.map((z) => `<li><span>${esc(z.name)} ${z.status === "ACTIVE" ? "" : '<span class="badge MAINTENANCE_ACTIVE">Closed</span>'}</span>
+      ${may("closeWing") && wings.length ? `<details ${wings.some((z) => z.status !== "ACTIVE") ? "open" : ""}><summary>Close the building, a floor or a wing for repairs</summary><ul class="rows">${wings.length > 1 ? `<li><span>The whole building</span>
+        <button type="button" class="btn ${wings.some((z) => z.status === "ACTIVE") ? "danger" : ""}" data-act="${wings.some((z) => z.status === "ACTIVE") ? "closeWholeBuilding" : "openWholeBuilding"}" data-id="${esc(chosen)}">${wings.some((z) => z.status === "ACTIVE") ? "Close it" : "Open it again"}</button></li>` : ""}${wings.map((z) => `<li><span>${esc(z.name)} ${z.status === "ACTIVE" ? "" : '<span class="badge MAINTENANCE_ACTIVE">Closed</span>'}</span>
         <button type="button" class="btn ${z.status === "ACTIVE" ? "danger" : ""}" data-act="${z.status === "ACTIVE" ? "closeWing" : "openWing"}" data-id="${esc(z.zone_id)}">${z.status === "ACTIVE" ? "Close it" : "Open it again"}</button></li>`).join("")}</ul></details>` : ""}
       ${may("editCampus") && rooms.length ? `<h3>${plural(rooms.length, "room")} in ${esc(b.name)}</h3><div class="table-wrap"><table class="table"><thead><tr><th>Code</th><th>Name</th><th>Seats</th><th>Floor</th><th><span class="sr-only">Change</span></th></tr></thead>
         <tbody>${rooms.map((s) => `<tr><td>${esc(s.code)}</td><td>${esc(s.name)}</td><td>${esc(s.capacity)}</td><td>${floorOf(s) || "Ground"}</td>
@@ -228,8 +229,8 @@
     return changed(`Room ${code} is deleted.`);
   };
 
-  async function wing(id, status) {
-    const res = await send("POST", `/api/v1/hierarchy/zones/${encodeURIComponent(id)}/status`, { status });
+  async function wing(id, status, kind = "zones") {
+    const res = await send("POST", `/api/v1/hierarchy/${kind}/${encodeURIComponent(id)}/status`, { status });
     const classes = res.reallocation_flagged_events;
     showBox("cascadeOutput", { html: `<p>${esc(res.zone_name)} is ${status === "ACTIVE" ? "open again" : "closed"}: ${esc(res.cascaded_spaces.join(", ") || "no rooms")}.</p>
       ${status !== "ACTIVE" && classes.length ? `<p>${plural(classes.length, "coming class needs", "coming classes need")} another room: ${esc([...new Set(classes)].slice(0, 12).join(", "))}${new Set(classes).size > 12 ? " and more" : ""}. They are not moved automatically.</p>` : ""}` });
@@ -242,6 +243,15 @@
     return wing(id, "MAINTENANCE_CLOSED");
   };
   actions.openWing = ({ id }) => wing(id, "ACTIVE");
+  actions.closeWholeBuilding = async ({ id }) => {
+    const b = state.data.buildings.find((x) => x.building_id === id);
+    const floors = state.data.floors.filter((f) => f.building_id === id).map((f) => f.floor_id);
+    const zones = state.data.zones.filter((z) => floors.includes(z.floor_id)).map((z) => z.zone_id);
+    const count = state.data.spaces.filter((s) => zones.includes(s.zone_id)).length;
+    if (!await ask(`Close ${b.name}?`, `${plural(count, "room")} cannot be booked or used until you open the building again. Coming classes stay in the timetable and are listed, so that you can move them.`, "Close the building")) return undefined;
+    return wing(id, "MAINTENANCE_CLOSED", "buildings");
+  };
+  actions.openWholeBuilding = ({ id }) => wing(id, "ACTIVE", "buildings");
 
   sections[TAB] = draw;
   document.addEventListener("institution-changed", () => { chosen = ""; target = ""; $("wayfindingRoomSearch").value = ""; $("wayfindingBldgTitle").textContent = ""; });

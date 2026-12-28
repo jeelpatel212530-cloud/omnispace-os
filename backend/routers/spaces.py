@@ -652,6 +652,15 @@ def cascade_zone(zone_id: str, req: ZoneCascadeReq, request: Request) -> Dict[st
         _handle_err(exc)
 
 
+@router.post("/api/v1/hierarchy/buildings/{building_id}/status")
+def close_or_open_building(building_id: str, req: ZoneCascadeReq, request: Request) -> Dict[str, Any]:
+    try:
+        tenant_id, role = _resolve_actor(request, req.tenant_id, req.role)
+        return hierarchy_engine.set_building_status(tenant_id, role, building_id, req.status)
+    except Exception as exc:
+        _handle_err(exc)
+
+
 @router.post("/api/v1/grid-builder/spaces")
 def publish_grid_space(req: GridSpaceReq, request: Request) -> Dict[str, Any]:
     try:

@@ -2,7 +2,7 @@
 
 Made by `scripts/make_reference.py` from the running app. The full description, with every field, is at `/openapi.json` of a server.
 
-325 operations in 55 parts.
+331 operations in 57 parts.
 
 - **Signing in:** the browser gets a cookie after the sign-in. A program sends `Authorization: Bearer <token>`. Sensors send `X-Connector-Key`.
 - **Institution:** `{target_tenant_id}` is the id of the institution. Somebody else's gives `403`.
@@ -144,6 +144,7 @@ Made by `scripts/make_reference.py` from the running app. The full description, 
 |---|---|---|
 | `PUT` | `/api/v1/buildings/empty-rooms` | What happens to booked rooms that stay empty: in all buildings, and in those that are added later. |
 | `PATCH` | `/api/v1/buildings/{building_id}/mode` | Set Building Mode |
+| `GET` | `/api/v1/buildings/{building_id}/model` | The published plan of a building, flat and in 3D, for everybody of the institution. |
 | `PUT` | `/api/v1/buildings/{building_id}/walking-times` | Set Walk Times |
 | `GET` | `/api/v1/buildings/{building_id}/wayfinding` | Get Building Wayfinding |
 
@@ -158,6 +159,14 @@ Made by `scripts/make_reference.py` from the running app. The full description, 
 | `POST` | `/api/v1/campus/{target_tenant_id}/coes` | Create Campus Coe |
 | `POST` | `/api/v1/campus/{target_tenant_id}/disciplines` | Create Campus Discipline |
 | `GET` | `/api/v1/campus/{target_tenant_id}/overview` | Get Campus Overview |
+
+## Computers of the institution
+
+| | Address | What it does |
+|---|---|---|
+| `GET` | `/api/v1/connectors/{target_tenant_id}/computers` | For the admin: which computers are there, what they can do, and what they have done since this server started. |
+| `POST` | `/api/v1/connectors/{target_tenant_id}/jobs/take` | Is there something to do? The question is held for some seconds, so that work begins at once and few questions are needed. |
+| `POST` | `/api/v1/connectors/{target_tenant_id}/jobs/{job_id}/done` | Job Done |
 
 ## Connectors
 
@@ -276,6 +285,7 @@ Made by `scripts/make_reference.py` from the running app. The full description, 
 
 | | Address | What it does |
 |---|---|---|
+| `POST` | `/api/v1/hierarchy/buildings/{building_id}/status` | Close Or Open Building |
 | `POST` | `/api/v1/hierarchy/zones/{zone_id}/status` | Cascade Zone |
 
 ## Institution
@@ -600,6 +610,12 @@ Made by `scripts/make_reference.py` from the running app. The full description, 
 | `PUT` | `/api/v1/voice/{target_tenant_id}/config` | Update Voice Config |
 | `POST` | `/api/v1/voice/{target_tenant_id}/speak` | Speak Voice Text |
 | `POST` | `/api/v1/voice/{target_tenant_id}/transcribe` | Transcribe Voice Audio |
+
+## Way
+
+| | Address | What it does |
+|---|---|---|
+| `GET` | `/api/v1/way` | From an entrance or a room to a room: steps in words and lines on the plan. Nothing about it is written down. |
 
 ## Work-orders
 

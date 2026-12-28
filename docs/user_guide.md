@@ -5,9 +5,10 @@ You see only the parts that are for you and that your institution uses. With pic
 ## Everybody
 
 - **Rooms:** what is free now, and until when. Scanning the code at a door opens that room.
-- **Find your way:** the way to a room, also without steps.
+- **Find your way:** the building flat and in 3D, and the way from its entrance to a room, also without steps. *Where am I?* shows how far the buildings are and opens Google Maps. Your position stays on
+  your phone. It cannot tell the floor or the corridor: inside, scan the code at a door and start from there.
 - **Repairs:** say what is broken. You see when it is done.
-- **Assistant:** ask in your own words, for example "Which rooms are free tomorrow at 10?". It says where an answer comes from. It asks before it books something.
+- **Assistant:** ask in your own words, for example "Which rooms are free tomorrow at 10?". It says where an answer comes from. It asks before it books something. You can go on with "And tomorrow?". The usual questions about rooms also work in Hindi and Gujarati; the answer is in English.
 
 ## Students
 
@@ -26,6 +27,7 @@ You see only the parts that are for you and that your institution uses. With pic
 - **Rooms for classes:** enter classes or take them from the timetable, press *Work it out*, read why each room was chosen, and ask for approval. [rooms_for_classes.md](rooms_for_classes.md)
 - **Exams:** plan days, rooms and invigilators, compare two plans, and ask for approval. [exams.md](exams.md)
 - **Repairs:** what is open and what is late. A repair can close a room; its classes are then listed as a problem.
+- **Buildings:** close a room, a wing or a whole building for repairs. Classes that need another room are listed, not moved.
 - **Look ahead:** what happens with more students, or without one of the buildings. Nothing is changed by it.
 - **Tasks and approvals:** say in one sentence what you need. It asks for what is missing.
 

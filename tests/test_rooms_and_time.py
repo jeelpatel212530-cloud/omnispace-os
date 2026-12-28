@@ -151,6 +151,21 @@ class TestClosingAWing(CampusCase):
         self.assertEqual(self.room("A101")["live_state"], "AVAILABLE")
         self.assertFalse(self.store.schedules[coming]["reallocation_required"])
 
+    def test_a_whole_building_at_once(self) -> None:
+        coming, elsewhere = self.add_class("A101", 30, 90), self.add_class("S101", 30, 90)
+        way = "/api/v1/hierarchy/buildings/arts/status"
+        self.refused(self.post(way, self.student, status="MAINTENANCE_CLOSED"), 403)
+        self.refused(self.post(way, self.manager, status="BANANA"), 400, "open", "closed")
+        self.refused(self.post("/api/v1/hierarchy/buildings/nowhere/status", self.manager, status="ACTIVE"), 404)
+        res = self.post(way, self.manager, status="MAINTENANCE_CLOSED").json()
+        self.assertEqual((res["zone_name"], res["cascaded_spaces"]), (self.store.buildings["arts"]["name"], ["A101", "A102", "A103"]))
+        self.assertEqual([self.room(r)["live_state"] for r in ("A101", "S101")], ["MAINTENANCE_ACTIVE", "AVAILABLE"])
+        self.assertTrue(self.store.schedules[coming]["reallocation_required"])
+        self.assertNotIn("reallocation_required", self.store.schedules[elsewhere])
+        self.assertEqual(len(res["reallocation_flagged_events"]), 1)
+        self.post(way, self.manager, status="ACTIVE")
+        self.assertEqual(self.room("A101")["live_state"], "AVAILABLE")
+
     def test_only_real_states_are_accepted(self) -> None:
         self.refused(self.close("BANANA"), 400, "open", "closed")
         self.assertEqual(self.store.spaces["A101"]["status"], "ACTIVE")

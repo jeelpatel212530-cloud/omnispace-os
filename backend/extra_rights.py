@@ -84,7 +84,7 @@ RIGHTS: Tuple[Right, ...] = (
         "manage_rooms", "Buildings and repairs", "Change buildings and rooms", "Add, change and remove buildings and rooms, and choose what happens to empty ones. Facility managers can do a part of it anyway.",
         {MANAGER: "PART"}, _raised(MEMBER, TEACHER, MANAGER, to=ADMIN),
         ("PATCH /api/v1/buildings/{building_id}/mode", "PUT /api/v1/buildings/empty-rooms", "PUT /api/v1/buildings/{building_id}/walking-times",
-         "POST /api/v1/hierarchy/zones/{zone_id}/status", "POST /api/v1/grid-builder/spaces", f"POST {CAMPUS}/disciplines", f"POST {CAMPUS}/coes",
+         "POST /api/v1/hierarchy/zones/{zone_id}/status", "POST /api/v1/hierarchy/buildings/{building_id}/status", "POST /api/v1/grid-builder/spaces", f"POST {CAMPUS}/disciplines", f"POST {CAMPUS}/coes",
          f"POST {CAMPUS}/areas", f"POST {CAMPUS}/buildings", f"PATCH {CAMPUS}/buildings/{{building_id}}", f"DELETE {CAMPUS}/buildings/{{building_id}}",
          f"POST {SPATIAL}/units", f"PATCH {SPATIAL}/units/{{space_id}}", f"DELETE {SPATIAL}/units/{{space_id}}", f"POST {SPATIAL}/generate-from-prompt",
          f"POST {SPATIAL}/extract-blueprint", f"POST {SPATIAL}/publish",

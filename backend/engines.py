@@ -145,9 +145,23 @@ class HierarchyCascadeEngine:
         if status not in ZONE_STATES:
             raise ValueError("A wing can only be open (ACTIVE) or closed (MAINTENANCE_CLOSED).")
         zone = self.store.get_by_tenant(self.store.zones, tenant_id, zone_id)
-        zone["status"] = status
+        return self._set(tenant_id, [zone], status, {"zone_id": zone_id, "zone_name": zone["name"]})
+
+    def set_building_status(self, tenant_id: str, role: str, building_id: str, status: str) -> Dict[str, Any]:
+        self.rbac.check(role, "manage_hierarchy")
+        if status not in ZONE_STATES:
+            raise ValueError("A building can only be open (ACTIVE) or closed (MAINTENANCE_CLOSED).")
+        building = self.store.get_by_tenant(self.store.buildings, tenant_id, building_id)
+        floors = {f["floor_id"] for f in self.store.floors.values() if f["tenant_id"] == tenant_id and f["building_id"] == building_id}
+        zones = [z for z in self.store.zones.values() if z["tenant_id"] == tenant_id and z["floor_id"] in floors]
+        return self._set(tenant_id, zones, status, {"building_id": building_id, "zone_name": building["name"]})
+
+    def _set(self, tenant_id: str, zones: List[Dict[str, Any]], status: str, what: Dict[str, Any]) -> Dict[str, Any]:
+        for zone in zones:
+            zone["status"] = status
+        inside = {z["zone_id"] for z in zones}
         closed = status == "MAINTENANCE_CLOSED"
-        rooms = {s["space_id"]: s for s in self.store.spaces.values() if s["tenant_id"] == tenant_id and s["zone_id"] == zone_id}
+        rooms = {s["space_id"]: s for s in self.store.spaces.values() if s["tenant_id"] == tenant_id and s["zone_id"] in inside}
         for room in rooms.values():
             room["status"] = status
         flagged_schedules = []
@@ -159,8 +173,7 @@ class HierarchyCascadeEngine:
                 flagged_schedules.append(ev["course_or_dept_code"])
 
         payload = {
-            "zone_id": zone_id,
-            "zone_name": zone["name"],
+            **what,
             "new_status": status,
             "cascaded_spaces": [r["code"] for r in rooms.values()],
             "reallocation_flagged_events": flagged_schedules,

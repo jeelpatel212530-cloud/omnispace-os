@@ -7,7 +7,9 @@ You run the institution in OmniSpace. Facility managers do much of the daily wor
 1. **Rooms.** *Plan a building* draws one from a description, or bring in what you have under *Records and settings*. [building_design.md](building_design.md), [connect_your_data.md](connect_your_data.md)
 2. **Timetable.** *Timetable and booking* takes a CSV or calendar file and says what does not fit before anything is saved.
 3. **People.** *People and permissions*: invite people and give each one a role. Single rights can be given or taken on top of that. [extra_roles.md](extra_roles.md)
-4. **Parts.** *Records and settings*, *Parts and plan*: switch off what you do not need. Nothing is deleted. [parts_and_plans.md](parts_and_plans.md)
+4. **Position and entrance of each building.** *Find your way*, *Change* the building. Stand at its door with your phone and press *Take the position of this device*. After that Google Maps leads people there.
+5. **A computer of your own, if you like.** *Our institution*, *Computers of our institution*: it works out large plans and can run a language model, so that a small server is enough. [campus_computers.md](campus_computers.md)
+6. **Parts.** *Records and settings*, *Parts and plan*: switch off what you do not need. Nothing is deleted. [parts_and_plans.md](parts_and_plans.md)
 
 ## What only you decide
 
