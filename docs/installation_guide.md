@@ -46,6 +46,10 @@ Needs Docker with Compose and a name for the server, for example `omnispace.coll
    ```
 
 7. Open `https://<name>/health/ready`. `problems` lists what is still to be done.
+8. If you like, while it is still empty: `FIRST_ADMIN_CODE=... python3 scripts/try_own_server.py https://<name> <admin>` plays the first day of a college on it. It leaves a building and a teacher
+   there, so afterwards begin again with an empty database: `docker compose ... down`, remove the volume `..._omnispace_pgdata`, step 6.
+
+A graphics card can be checked before anything is installed: `scripts/gpu_check.py`, or `notebooks/gpu_check.ipynb` with a free one of Google Colab.
 
 Signing in without Google: [local_accounts.md](local_accounts.md). A language model on the same server: [local_model.md](local_model.md). Watching the server: [monitoring.md](monitoring.md).
 

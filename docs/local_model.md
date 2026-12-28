@@ -22,6 +22,9 @@ reaches the model itself; which model to choose is the same for both.
 
        docker compose --env-file .env.onprem -f docker-compose.onprem.yml --profile llm up -d
 
+   **With an NVIDIA graphics card** and the NVIDIA Container Toolkit on that computer, add the file that lets the model use it:
+   `-f docker-compose.onprem.yml -f docker-compose.gpu.yml`. `docker exec omnispace-llm ollama ps` then says "100% GPU".
+
 4. As admin: Records and settings, Settings, Assistant: "Language model on our own server".
 
 A server without any internet: do step 2 on another computer and copy the Docker volume `omnispace_llm_models`.
@@ -44,6 +47,7 @@ were added before are found by their words until they are added again.
 | Setting | What it does |
 | --- | --- |
 | `LOCAL_LLM_SECONDS` | How long an answer may take in all, 60 if it is not set. After that the assistant answers without the model. |
+| `LOCAL_LLM_THINKING` | `no` lets a model that thinks first, such as `qwen3:14b`, answer at once (Ollama). On a computer of the institution: `"thinking": false` in `omnispace_computing.json`. |
 | `LOCAL_LLM_AT_ONCE` | How many people it answers at the same time, 2 if it is not set. |
 
 ## What it can and cannot do
