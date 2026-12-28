@@ -1853,6 +1853,11 @@ def students_have_a_seat_and_more_time(browser: Browser) -> None:
     assert not a.errors and not s.errors, (a.errors, s.errors)
 
 
+def far_from_now(hour: int) -> int:
+    """An hour at which no class of the test campus is on: they lie from two hours before now to six after it, on every day."""
+    return {0: 13, 11: 22, 12: 1, 23: 10}.get(hour, (hour + 12) % 24)  # never to or from 12 o'clock, which can be said in two ways
+
+
 def the_assistant_answers_from_a_document_and_asks_before_it_cancels(browser: Browser) -> None:
     t, s = Window(browser, "teacher"), Window(browser, "student")
     page = t.open("tab-ai")
@@ -1865,10 +1870,12 @@ def the_assistant_answers_from_a_document_and_asks_before_it_cancels(browser: Br
     s.page.locator("#chatForm").get_by_role("button", name="Send").click()
     expect(s.page.locator("#chatHistory")).to_contain_text("5 rupees")
     expect(s.page.locator("#chatHistory")).to_contain_text("From: Library rules.txt")
-    page.fill("#chatPrompt", "Book A301 tomorrow 4 to 5 am for Chess club")
+    hour = far_from_now(page.evaluate("() => Number(campusParts().time.slice(0, 2))"))
+    half = "am" if hour < 12 else "pm"
+    page.fill("#chatPrompt", f"Book A301 tomorrow {hour % 12} to {hour % 12 + 1} {half} for Chess club")
     page.locator("#chatForm").get_by_role("button", name="Send").click()
     expect(page.locator("#chatHistory")).to_contain_text("Booked A301")
-    page.fill("#chatPrompt", "Cancel my booking in A301 tomorrow at 4 am")
+    page.fill("#chatPrompt", f"Cancel my booking in A301 tomorrow at {hour % 12} {half}")
     page.locator("#chatForm").get_by_role("button", name="Send").click()
     page.get_by_role("button", name="Yes, do it").click()
     expect(page.locator("#chatHistory")).to_contain_text("Cancelled: Chess club")
