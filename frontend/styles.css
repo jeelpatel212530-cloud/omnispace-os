@@ -590,7 +590,7 @@ pre.code-area { white-space: pre-wrap; overflow-wrap: anywhere; margin: 6px 0 0;
   .section-head .btn { flex: 1 1 auto; }
   .filters > label { flex: 1 1 140px; }
   #aheadForm > label { flex-basis: 100%; }
-  .filters select, .filters input { width: 100%; }
+  .filters select, .filters input:not([type="checkbox"], [type="radio"]) { width: 100%; }
   .model { height: 360px; }
   .corridor { gap: 0 12px; }
   .facts { gap: 5px 10px; }

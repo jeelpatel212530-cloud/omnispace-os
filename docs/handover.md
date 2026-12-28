@@ -28,7 +28,7 @@ Jeel's other Claude is at its weekly limit until 31 December, 02:30, so this ses
 - New in `styles.css`, `sw.js`, `index.html`: run `scripts/sync_asset_version.py` after every change in `frontend/`.
 
 **Next:** the deploy waits for Jeel's yes. Then what stands at the end of [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md).
-The browser tests cannot run in this workspace (no browser may be installed there). They need GitHub's CI or Jeel's Mac.
+The browser tests cannot run in this workspace (no browser may be installed there). They need GitHub's CI or Jeel's Mac. On GitHub: *Actions*, *OmniSpace CI*, *Run workflow*; with *only browser* it takes 13 minutes instead of 25. It never deploys.
 
 To bring it into the folder on the Mac, once the branch is on GitHub: `git fetch origin && git merge --ff-only origin/claude/campus-pilot-dec28` (on `campus-os`, with nothing unsaved).
 Until then it is a bundle, `omnispace-work-dec28.bundle`, among the files of the Claude Duet channel: `git fetch <where it is>/omnispace-work-dec28.bundle claude/campus-pilot-dec28 && git merge --ff-only FETCH_HEAD`.
