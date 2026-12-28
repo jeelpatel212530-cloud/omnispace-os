@@ -17,7 +17,7 @@ from backend import deps
 from backend.assistant_model import numbers_in
 from backend.gpu_adapter import SpatialGPUAdapter
 from backend.knowledge import best_sentences, cut, read_document, words
-from backend.local_llm import LocalModel
+from backend.local_llm import LocalModel, LocalModelError
 from tests.campus_case import COLLEGE, CampusCase
 from tests.test_access_control import HOME
 
@@ -316,6 +316,29 @@ class TestTheModel(ModelCase):
         self.answers = ["I do not know.", "I do not know."]
         self.ask(self.QUESTION, self.teacher)
         self.assertNotIn("Nothing is on", json.dumps(self.asked[-1]["messages"]))
+
+    def test_a_number_that_no_tool_gave_is_pointed_out_once(self) -> None:
+        self.add(LIBRARY)
+        self.answers = ["5 days late at 5 rupees a day are 25 rupees.", "A late book costs 5 rupees a day."]
+        said = self.ask("How much does a late book cost after 7 days?")
+        self.assertEqual((said["llm_provider"], said["response"]), ("local_llm", "A late book costs 5 rupees a day."))
+        self.assertIn("25", self.asked[-1]["messages"][-1]["content"])
+        self.answers = ["It costs 25 rupees.", "It costs 25 rupees."]
+        self.assertNotEqual(self.ask("How much does a late book cost after 7 days?")["llm_provider"], "local_llm")
+        self.assertEqual(self.answers, [])
+
+    def test_a_document_that_it_did_not_look_at_is_shown_to_it(self) -> None:
+        self.add(LIBRARY)
+        question = "My friend forgot a book, will somebody be angry?"
+        self.answers = [[("ask_campus", {"question": question})], "I do not know that. The office can help.", "A late book costs 5 rupees a day."]
+        self.assertEqual(self.ask(question)["sources"], ["Library.txt"])
+        self.assertIn("5 rupees", self.tool_results())
+        # what it said first stays when it takes too long the second time, and nobody is asked twice about what it has seen
+        self.answers = [[("ask_campus", {"question": question})], "I do not know that. The office can help.", LocalModelError("too slow")]
+        slow = self.ask(question)
+        self.assertEqual((slow["response"], slow["sources"]), ("I do not know that. The office can help.", []))
+        self.answers = [[("search_documents", {"query": "book"})], "I do not know that. The office can help."]
+        self.assertEqual(self.ask(question)["response"], "I do not know that. The office can help.")
 
     def test_times_may_be_said_in_another_way(self) -> None:
         self.answers = [[("find_free_rooms", {"day": "tomorrow", "start": "15:00", "end": "16:00"})], "Room A101 is free tomorrow from 3 to 4 pm."]

@@ -43,6 +43,7 @@ TOOLS = [
           instruction="Like 'Book A101 tomorrow 3 to 4 pm for Physics' or 'Report a broken projector in A101'"),
 ]
 NO_TOOL_YET = "You answered without a tool. Call the tool that fits this question now: {question}"
+NOT_GIVEN = "Your answer holds a number that no tool gave: {numbers}. Say it again with the numbers of the tools only, and do not calculate."
 
 
 @dataclass
@@ -121,15 +122,35 @@ def ask_model(
         if at_hand and at_hand[0].covers >= 0.5:  # clearly about the question
             ready("search_documents", {"query": part}, use("search_documents", {"query": part})[:TOOL_TEXT])
             break
+
+    def not_given(text: str) -> set[str]:
+        return numbers_in(text) - _given(known if sources else [*known, *asked])
+
+    def once_more(text: str) -> bool:
+        """Whether something is told or shown to the model after which it may answer better: numbers it made up, or passages it did not look for."""
+        wrong = not_given(text)
+        if wrong:
+            messages.extend([{"role": "assistant", "content": text}, {"role": "user", "content": NOT_GIVEN.format(numbers=", ".join(sorted(wrong)))}])
+        elif not sources and not done.suggestion and not any(_used(text, k) for k in known) and documents(question):
+            ready("search_documents", {"query": question}, use("search_documents", {"query": question})[:TOOL_TEXT])
+        else:
+            return False
+        return True
+
+    second, seen_first = False, sources
     try:
-        for turn in range(ROUNDS + 1):
-            message = model.chat(messages, TOOLS if turn < ROUNDS else None, give_up_at)
+        for turn in range(ROUNDS + 2):
+            message = model.chat(messages, TOOLS if turn < ROUNDS and not second else None, give_up_at)
             if not message["tool_calls"] and not done.tools and turn == 0:  # small models forget it, and remember when told
                 messages += [message["raw"], {"role": "user", "content": NO_TOOL_YET.format(question=question)}]
                 continue
             if not message["tool_calls"]:
-                done.text = message["content"]
-                break
+                done.text = message["content"] or done.text
+                before_it = dict(sources)
+                if second or not done.text or not done.tools or not once_more(done.text):
+                    break
+                second, seen_first = True, before_it
+                continue
             messages.append(message["raw"])
             for call_id, tool, given in message["tool_calls"][:4]:
                 result = use(tool, given)[:TOOL_TEXT]
@@ -139,11 +160,13 @@ def ask_model(
             for call_id, _, _ in message["tool_calls"][4:]:
                 messages.append({"role": "tool", "tool_call_id": call_id, "content": "Too many at once. Ask again if you still need it."})
     except LocalModelError:
-        return None
+        if not second:
+            return None
+        sources = seen_first  # what it said before stays, and it had not seen the documents then
     if done.suggestion:  # always the same words, so that nobody takes the button for something that is done
         done.text = "I have not done anything yet. If this is what you want, press it."
     # Without a tool it speaks from its own memory, which knows nothing about this campus.
-    if not done.text or not done.tools or claims_a_change(done.text) or numbers_in(done.text) - _given(known if sources else [*known, *asked]):
+    if not done.text or not done.tools or claims_a_change(done.text) or not_given(done.text):
         return None
     done.sources = [s for s, text in sources.items() if _used(done.text, text)][:3] or list(sources)[:1]
     return done

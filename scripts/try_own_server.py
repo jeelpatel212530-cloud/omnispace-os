@@ -146,6 +146,8 @@ def model(base: str, email: str, name: str) -> None:
         if its:
             times.append(took)
         print(f"        {'right' if fits else 'WRONG'}, {took:.1f} s, by {'the model' if its else 'the rules'}: {question}\n            {re.sub(chr(10), ' ', text)[:300]}", flush=True)
+        if not fits and isinstance(said, dict):
+            print("            it asked:", json.dumps([[x.get("tool"), x.get("args")] for x in said.get("tool_traces", [])], ensure_ascii=False)[:500], flush=True)
     say(by_model >= 3, f"the language model {name} answers", f"{by_model} of {len(QUESTIONS)}" + (f", {statistics.median(times):.1f} s in the middle" if times else ""))
     say(right >= 4, "its answers are right", f"{right} of {len(QUESTIONS)}")
 
