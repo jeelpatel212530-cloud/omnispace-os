@@ -1,0 +1,66 @@
+# The settings of this version for Render. They wait here until the first deploy: a changed render.yaml in the main folder can start a deploy
+# by itself, also with Auto-Deploy off. At the deploy: git mv -f deploy/render.yaml render.yaml (docs/first_deploy_render.md, part 2).
+services:
+  - type: web
+    name: omnispace-os
+    runtime: docker
+    plan: free
+    healthCheckPath: /health/ready
+    envVars:
+      - key: DEPLOY_MODE
+        value: saas
+      - key: DEPLOYMENT_MODE
+        value: SAAS
+      - key: REQUIRE_AUTH
+        value: "true"
+      - key: DATABASE_URL
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-3.5-flash-lite
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: GOOGLE_REDIRECT_URI
+        sync: false
+      - key: OIDC_ISSUER
+        value: https://accounts.google.com
+      - key: JWT_SECRET
+        sync: false
+      - key: CONNECTOR_API_KEY
+        sync: false
+      # Protects each institution's encryption keys. Set it once; see README before changing it.
+      - key: DATA_ENCRYPTION_SECRET
+        sync: false
+      # Encrypts backup files. Keep a copy outside Render.
+      - key: BACKUP_KEY
+        sync: false
+      - key: OMNISPACE_LICENSE_PUBLIC_KEY_PATH
+        value: /app/deploy/keys/omnispace_license_pub.pem
+      - key: ADMIN_EMAILS
+        sync: false
+      # Your own Google email. Without it nobody holds the top platform role.
+      - key: MASTER_OWNER_EMAIL
+        sync: false
+      # Who may join without an invitation, e.g. "college.edu=horizon-univ". Empty = invited people only.
+      - key: ALLOWED_EMAIL_DOMAINS
+        sync: false
+      - key: DB_POOL_MIN_SIZE
+        value: "2"
+      - key: DB_POOL_MAX_SIZE
+        value: "12"
+      - key: DB_POOL_TIMEOUT_SECONDS
+        value: "10"
+      # Render adds one proxy in front of the app; only that address entry is trusted for rate limits.
+      - key: TRUSTED_PROXY_HOPS
+        value: "1"
+      # Sign-in requests one network address may make in a minute. A campus often has one address for everybody, and a sign-in is three requests.
+      - key: RATE_LIMIT_AUTH_RPM
+        value: "600"
+      # How large a plan of rooms or exams this server works out itself. With more, 512 MB are not enough: a computer of the institution does it (docs/campus_computers.md).
+      - key: SOLVE_HERE_UP_TO
+        value: "25000"
+      - key: PORT
+        value: "8000"

@@ -3,13 +3,13 @@
 What is done, what is being done, and how to carry on. Updated after every step.
 Future work is in [future_work.md](future_work.md).
 
-**Last update:** 28 December 2026, evening. The newest branch is `claude/campus-pilot-dec28`, which continues `campus-os`; see the top of [docs/handover.md](docs/handover.md)
+**Last update:** 29 December 2026. Everything is on `main` now, and nothing is deployed; see the top of [docs/handover.md](docs/handover.md)
 
 ## Who does what
 
 | Who | Job |
 |---|---|
-| Claude | Writes the code, in this folder, in small commits on the branch `pilot-readiness` |
+| Claude | Writes the code, in this folder, in small commits on the branch `main` |
 | Gemini | Live Chrome testing, small error fixes, the PDF report with screenshots, and all documentation |
 | Codex | Independent test of the code |
 | Jeel | Decisions, approvals, sign-ins, secrets |
@@ -18,7 +18,7 @@ Future work is in [future_work.md](future_work.md).
 
 - The live site stays suspended until the "Before launch" list in future_work.md is done.
 - The platform owner and master admins see nothing of an institution until its admin allows it.
-- Commit each finished step once its tests pass. Do not push: a push starts a deploy on Render.
+- Commit each finished step once its tests pass. Push only with Jeel's yes. Auto-Deploy is off in Render since 29 December, and a deploy needs its own yes.
 - One person writes in `backend/` and `frontend/` at a time. Gemini fixes small errors only after "Build ready for testing".
 - Never put passwords, keys or tokens in the code, in these files or in a chat.
 
@@ -71,7 +71,7 @@ Four AI testers used the test institution (owner, staff and students, an attacke
     - A "yes" to a much smaller timetable applies exactly what was shown, and works for the campus program and for an empty timetable.
     - A class that had to leave its room for an exam stays where it was moved to, until the timetable itself says something else. A new time that runs into somebody's booking is told to the admin.
     - A list of rooms also changes building, floor and kind of room. A lab or server room does not lose its protection by an import.
-    - A room that a colleague is using without a booking (Jeel's decision, see `docs/plan_2026-12-26.md`): refused, other rooms offered, and the colleague is told. The test institution has a second teacher for this.
+    - A room that a colleague is using without a booking (Jeel's decision of 26 December, see `docs/handover.md`): refused, other rooms offered, and the colleague is told. The test institution has a second teacher for this.
     - Found on the way: a column like "Caretaker name" was taken for the name of a room. Fixed.
 
 25. **Claude's own second reading** (26 December, evening), before a real college uses it. Each fix has a test that failed first:
@@ -127,13 +127,13 @@ Gemini's fixes from live test part 1 (25 December, 51 of 64 checks passed, 13 ha
 
 Compared with `main`, no feature is lost. Two old addresses were replaced on purpose: emergency grants and "service provider" access are now ask, allow or refuse, take back.
 
-The whole plan with the reasons is in [docs/plan_2026-12-26.md](docs/plan_2026-12-26.md).
+The plan of 26 December, the test briefs and the reviews are in the folder with the guides and reports, beside this one on Jeel's Mac.
 
 ## Next, in this order
 
 | Part | Who | State |
 |---|---|---|
-| Live test part 3 in Chrome. The text is in [docs/gemini_live_test_part3.md](docs/gemini_live_test_part3.md) | Gemini | Done on 27 December: QR codes 10 of 10, a break 2 of 3 (F-09 needs an hour; the tests do it). Guide, pilot plan and report are compared with the program and right. Section 5h: 6 of 6 on 27 December, and the guide, the pilot plan and the report say what round 3 changed. Nothing left here |
+| Live test part 3 in Chrome. The text is in the folder with the guides and reports | Gemini | Done on 27 December: QR codes 10 of 10, a break 2 of 3 (F-09 needs an hour; the tests do it). Guide, pilot plan and report are compared with the program and right. Section 5h: 6 of 6 on 27 December, and the guide, the pilot plan and the report say what round 3 changed. Nothing left here |
 | Fix what part 3 finds | Claude, directly in this folder | All fixed. Since 26 December, late: QR codes have their own section again (`7e9e45c`; Jeel missed them after the screens were rebuilt); a break does not cost a class its room (`2cd815e`); wet labs and server rooms are never freed (`19394d0`); typing a room number frees no colleague's room, and a closed room cannot be occupied (`d5ffb14`); the codes and the Wi-Fi program name the encrypted address behind Render or Caddy (`ba88f1b`) |
 | Correctness review, round 3 | Codex; Claude fixes | Codex found 18 things on 27 December, all real. Fixed, each with a test in `tests/test_findings_codex_round3.py` (`d6f035a`, `f4a1761`, `844e13a`, `594934f`). Codex's own 49 checks and the 16 of round 2 all pass on the fixed version, on SQLite and PostgreSQL. About saving Codex found nothing lost |
 | Made-up days | Claude | New on 27 December: `tests/test_random_days.py` plays days of a small college at random (bookings, exams, scans, tablets without a connection, sensors, repairs, holidays, attendance) and checks after every step that the rules hold. More than 500 days played, two errors found that no list of cases had: a class lost its room after a check-in in the last 15 minutes before the next class, and a late press on a tablet checked in a class that had not begun. Both fixed. `RANDOM_DAYS=200` plays more. `tests/test_random_timetables.py` does the same with timetables that are read one after the other, and works out a second time what must be in the calendar: more than 1,000 played, three small errors with two connected lists found and fixed, one of them only on PostgreSQL (the same list read again looked like corrections) |
@@ -143,7 +143,7 @@ The whole plan with the reasons is in [docs/plan_2026-12-26.md](docs/plan_2026-1
 
 ## How to carry on in a new session
 
-1. Read this file, then future_work.md and docs/plan_2026-12-26.md.
+1. Read this file, then future_work.md and docs/handover.md.
 2. `./.venv/bin/pip install -r requirements-dev.txt`, then `scripts/check_all.sh` after each change and `scripts/check_all.sh full` before each commit (the browser tests need `playwright`; they start their own server and test institution).
 3. [docs/handover.md](docs/handover.md) holds what the last session learned about working with this folder, with Gemini and with Codex.
 4. Continue with the first unfinished row above.

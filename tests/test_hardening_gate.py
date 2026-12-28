@@ -155,7 +155,8 @@ class TestStep1AuthRBACAndRLSIsolation(unittest.TestCase):
         self.assertTrue(report["passed"])
         self.assertTrue(report["require_auth"])
 
-        render_cfg = yaml.safe_load((ROOT / "render.yaml").read_text(encoding="utf-8"))
+        waiting = ROOT / "deploy" / "render.yaml"  # until the first deploy of this version
+        render_cfg = yaml.safe_load((waiting if waiting.exists() else ROOT / "render.yaml").read_text(encoding="utf-8"))
         env_vars = {e["key"]: e.get("value") for e in render_cfg["services"][0]["envVars"]}
         self.assertEqual(str(env_vars.get("REQUIRE_AUTH")).lower(), "true")
         # One sign-in with Google is three requests, and a campus often has one address for everybody: a lecture hall must get in at once.

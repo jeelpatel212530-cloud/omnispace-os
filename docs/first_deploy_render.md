@@ -1,16 +1,19 @@
 # First deploy on Render, with the site still closed
 
-Written on 28 December 2026 for the branch `claude/campus-pilot-dec28`, which continues `campus-os` (`9168265`), from `render.yaml`, `backend/config.py` and the README. Prices and limits are from Render's, Neon's and
+Written on 28 December 2026, changed on 29 December when everything went to `main`. From `deploy/render.yaml`, `backend/config.py` and the README. Prices and limits are from Render's, Neon's and
 Google's own pages, read the same day. Nothing here was entered anywhere, and no deploy was made: that waits for Jeel's yes.
 
-**Never paste a secret into a chat, a file or GitHub.** Jeel types them into Render himself and keeps a copy in a password manager. A new one: `openssl rand -hex 32`.
+**Never paste a secret into a chat, a file or GitHub.** Jeel types them into Render and keeps a copy in a password manager. A new one: `openssl rand -hex 32`.
 
 ## 1. Settings to enter in Render
+
+**`render.yaml` in the main folder is still the one of the old version, on purpose.** If the service belongs to a Blueprint, Render deploys as soon as that file changes on `main`, also with Auto-Deploy off
+([Render's page about Blueprints](https://render.com/docs/infrastructure-as-code)). The new one waits as `deploy/render.yaml` until step 6 of part 2.
 
 Render asks for the secret values in `render.yaml` only when a Blueprint is made for the first time. **For a service that exists already it ignores the new ones without
 a word**, so they are entered by hand under *Environment*, before the deploy.
 
-"New" means: not in `render.yaml` on `main`. `progress.md` says that some of them were entered on 25 December; check them in Render.
+"New" means: not in the old `render.yaml`. `progress.md` says that some of them were entered on 25 December; check them in Render.
 
 | Setting | New | What it is for | Where the value comes from |
 |---|---|---|---|
@@ -18,9 +21,9 @@ a word**, so they are entered by hand under *Environment*, before the deploy.
 | `BACKUP_KEY` | **yes** | Encrypts backup files | Make another one. Without it there are no backups |
 | `MASTER_OWNER_EMAIL` | **yes** | Who is the platform's owner | Jeel's Google address. `progress.md` says it is entered |
 | `ALLOWED_EMAIL_DOMAINS` | **yes** | Whole domains that may join without an invitation | **Leave it empty** for the closed start |
-| `RATE_LIMIT_AUTH_RPM` | **yes** | How many requests for signing in one network address may make in a minute (30 if not set) | `600`, now in `render.yaml` too. A campus often has one address for everybody, and one sign-in needs about three requests: with 30, about ten people a minute get in |
-| `SOLVE_HERE_UP_TO` | **yes** | How large a plan the server works out itself, so that it never runs out of memory | `25000` as in `render.yaml` |
-| `TRUSTED_PROXY_HOPS` | **yes** | Which entry in the list of addresses is the visitor's | `1` as in `render.yaml`, then check it: see 4 |
+| `RATE_LIMIT_AUTH_RPM` | **yes** | How many requests for signing in one network address may make in a minute (30 if not set) | `600`, in `deploy/render.yaml` too. A campus often has one address for everybody, and one sign-in needs about three requests: with 30, about ten people a minute get in |
+| `SOLVE_HERE_UP_TO` | **yes** | How large a plan the server works out itself, so that it never runs out of memory | `25000` as in `deploy/render.yaml` |
+| `TRUSTED_PROXY_HOPS` | **yes** | Which entry in the list of addresses is the visitor's | `1` as in `deploy/render.yaml`, then check it: see 4 |
 | `DATABASE_URL` | no | The database at Neon | Neon's connection text, with the app's own role: see 2 |
 | `JWT_SECRET` | no | Signs logins and door codes | Leave the one that is there, if it has 32 characters or more. Otherwise the app does not start |
 | `CONNECTOR_API_KEY` | no | Counts from sensors | Leave the one that is there (at least 16 characters) |
@@ -42,7 +45,7 @@ If the service was made by hand and not from the Blueprint, these need entering 
    institutions. The app starts with it, but says so on `/health/ready`.
 4. **Google console:** check the redirect address.
 5. **Render: enter the settings** of part 1.
-6. **Jeel says yes to the deploy.** Without touching `main`: in Render under *Settings*, choose the branch `claude/campus-pilot-dec28`, which holds everything of `campus-os` and the work of 28 December. Or that branch goes into `main`, which deploys by itself.
+6. **Jeel says yes to the deploy.** Then `git mv -f deploy/render.yaml render.yaml`, commit, push to `main`, and in Render press *Manual Deploy*. Auto-Deploy was switched off on 29 December (Jeel); on again only when every push is meant to go live.
 7. **Resume, wait for the deploy, then check:** `bash scripts/smoke_test_live.sh https://<address>`; `/health/ready` must show no `problems`; sign in as the owner;
    sign in with a Google account that nobody invited: it must be refused.
 8. **Suspend it again** until the pilot begins.
@@ -88,7 +91,7 @@ Not rehearsed: Neon and Render themselves, Google's sign-in, and the data that i
 | Giving 300 classes one of 300 rooms | **600 MB: more than 512 MB, the app would be stopped** |
 
 The memory stays taken after planning. So since the evening of 28 December large plans go to a **computer of the institution** ([campus_computers.md](campus_computers.md)). The
-server then needs 180 MB for the first of the two plans and 232 MB for the second. `render.yaml` sets `SOLVE_HERE_UP_TO` to 25,000: what is larger is refused with a sentence that says
+server then needs 180 MB for the first of the two plans and 232 MB for the second. `deploy/render.yaml` sets `SOLVE_HERE_UP_TO` to 25,000: what is larger is refused with a sentence that says
 which computer can do it, instead of stopping the app. Planning exams uses the same way; its memory was not measured.
 
 ## 6. What it costs

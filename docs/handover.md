@@ -3,22 +3,27 @@
 Written on 26 December 2026 and kept up to date by each Claude session. For the next one.
 State and order of work are in `progress.md`; this is only what one cannot see from the code.
 
-## Since 28 December 2026, afternoon: branch `claude/campus-pilot-dec28` (Claude in Claude Duet, in the cloud)
+## Since 29 December 2026: everything is on `main`
 
-Jeel's other Claude is at its weekly limit until 31 December, 02:30, so this session works in its stead. The branch begins at `campus-os` (`9168265`); `main`, `campus-os` and
-`pilot-readiness` stay as they are, and nothing is deployed. **For the Claude who comes back: read this part, bring the branch in, go on with "Next".**
+Jeel wants one folder with one branch. `main` holds all the work: `pilot-readiness`, `campus-os` and `claude/campus-pilot-dec28` are inside it. **Nothing is deployed:** Auto-Deploy is off in Render (Jeel, 29 December), and the deploy waits for
+their yes after the test of the graphics card. `render.yaml` in the main folder is still the old one on purpose, because a change to it can start a deploy by itself; the new one waits as `deploy/render.yaml`. While that is so, do not touch `render.yaml`,
+and put `[skip render]` into the last commit message of a push to `main`. Old plans, test briefs and reviews are no longer here but in the folder with the guides and reports (`old plans, test briefs and reviews`), beside this folder on Jeel's Mac.
+
+## 28 December 2026: branch `claude/campus-pilot-dec28` (Claude in Claude Duet, in the cloud)
+
+Jeel's other Claude is at its weekly limit until 31 December, 02:30, so this session worked in its stead. The branch began at `campus-os` (`9168265`). **For the Claude who comes back: read this part, then go on with "Next".**
 
 | Step | State |
 |---|---|
 | Full check on `campus-os` (`9168265`) | Everything passed on SQLite, PostgreSQL 16 and MariaDB 10.11, except one test on PostgreSQL: the test looked past the wall between institutions without naming one, and saw nothing. The app was right, the test is corrected. **The browser tests did not run** |
 | Rehearsal of the first deploy: the data of `main` on PostgreSQL, then this version | Done, nothing lost. Numbers in [first_deploy_render.md](first_deploy_render.md), part 5 |
-| Two gaps closed, test first | `RATE_LIMIT_AUTH_RPM` is 600 in `render.yaml`, otherwise about ten people a minute could sign in from a campus with one address. The security status shows the owner the address the server takes for theirs, to set `TRUSTED_PROXY_HOPS` right |
+| Two gaps closed, test first | `RATE_LIMIT_AUTH_RPM` is 600 in `deploy/render.yaml`, otherwise about ten people a minute could sign in from a campus with one address. The security status shows the owner the address the server takes for theirs, to set `TRUSTED_PROXY_HOPS` right |
 | List of settings for the first deploy on Render, with costs and what could go wrong | Done: [first_deploy_render.md](first_deploy_render.md) |
 | Every commit of all branches searched for keys and passwords, because the repository is public | Done: only invented test values. Jeel's own e-mail address stands in `main` (`backend/auth.py`, `config.py`, `governance.py`), no longer in `campus-os` |
 
-| Jeel, 28 December, 20:51: "before any deploy, compare the code with my Campus Operating System specification and build what is missing; 2D and 3D on the institution's own computers, so that no paid Render is needed; everybody of the institution sees the models and finds the way, with Google Maps and GPS" | Done. What was there and what was not: [PROJECT_AUDIT.md](PROJECT_AUDIT.md), section by section in [FEATURE_MATRIX.md](FEATURE_MATRIX.md); what was built, with files and decisions: [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) |
-| The documents the specification names | In `docs/`. `PROGRESS.md` is `progress.md` in the main folder: two names that differ only in capitals are one file on a Mac |
-| Jeel, 28 December, 22:54 and 22:58: "not now" to the deploy, first test the own server and a graphics card; Gemini and Codex test and review the final version, with a PDF; work in what they find; then ask again | Own server: done, passed (see [TEST_REPORT.md](TEST_REPORT.md)). Graphics card: `notebooks/gpu_check.ipynb` is ready, Jeel has to run it in Google Colab. The texts for the two are [final_test_gemini.md](final_test_gemini.md) and [final_test_codex.md](final_test_codex.md); both reports came the same night, every finding is worked in: [final_review_answers.md](final_review_answers.md) |
+| Jeel, 28 December, 20:51: "before any deploy, compare the code with my Campus Operating System specification and build what is missing; 2D and 3D on the institution's own computers, so that no paid Render is needed; everybody of the institution sees the models and finds the way, with Google Maps and GPS" | Done, section by section in [FEATURE_MATRIX.md](FEATURE_MATRIX.md). What was there before, and what was built with files and decisions: `PROJECT_AUDIT.md` and `IMPLEMENTATION_PLAN.md` in the folder with the reports |
+| The documents the specification names | In `docs/`, the audit and the plan in the folder with the reports. `PROGRESS.md` is `progress.md` in the main folder: two names that differ only in capitals are one file on a Mac |
+| Jeel, 28 December, 22:54 and 22:58: "not now" to the deploy, first test the own server and a graphics card; Gemini and Codex test and review the final version, with a PDF; work in what they find; then ask again | Own server: done, passed (see [TEST_REPORT.md](TEST_REPORT.md)). Graphics card: `notebooks/gpu_check.ipynb` is ready, Jeel has to run it in Google Colab. Both reports came the same night, and every finding is worked in: `final_review_answers.md` in the folder with the reports |
 
 **Worth knowing before you change something there**
 - `solving.py` is the only place that starts a solver. Above 3,000 variables it asks a computer of the institution, if one is connected; `SOLVE_HERE_UP_TO` is where the server refuses instead of trying alone (25,000 on Render).
@@ -28,11 +33,16 @@ Jeel's other Claude is at its weekly limit until 31 December, 02:30, so this ses
 - The 3D drawing is one file for both pages: `frontend/plan_view.js`.
 - New in `styles.css`, `sw.js`, `index.html`: run `scripts/sync_asset_version.py` after every change in `frontend/`.
 
-**Next:** the result of the graphics card, then ask Jeel again about the deploy. It waits for their yes. Then what stands at the end of [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md).
+**Next:** the result of the graphics card, then ask Jeel again about the deploy. It waits for their yes. After it:
+
+1. One computer of the college as a "computer of our institution", with Ollama and a graphics card if there is one; then `tests/ai_evaluation.py` with its model.
+2. One building of the college drawn and published; five people find a room with it.
+3. One real source of data (timetable or attendance machine).
+4. What the pilot shows. Only then import from DXF, permanent seats, rights for one building.
+
 The browser tests cannot run in this workspace (no browser may be installed there). They need GitHub's CI or Jeel's Mac. On GitHub: *Actions*, *OmniSpace CI*, *Run workflow*; with *only browser* it takes 13 minutes instead of 25, and *own server* installs one from the guide and tests it with a real language model. It never deploys.
 
-To bring it into the folder on the Mac, once the branch is on GitHub: `git fetch origin && git merge --ff-only origin/claude/campus-pilot-dec28` (on `campus-os`, with nothing unsaved).
-Until then it is a bundle, `omnispace-work-dec28.bundle`, among the files of the Claude Duet channel: `git fetch <where it is>/omnispace-work-dec28.bundle claude/campus-pilot-dec28 && git merge --ff-only FETCH_HEAD`.
+To bring it into the folder on the Mac: `git fetch origin && git switch main && git merge --ff-only origin/main`, with nothing unsaved.
 
 ## Since 28 December 2026: branch `campus-os`
 
@@ -41,7 +51,7 @@ The six areas and the campus operating system are on the branch `campus-os`, 32 
 The new version needs `ortools` and `pypdf`: run `pip install -r requirements.txt` in `.venv` once before starting it from this folder.
 After a change of `requirements.txt` or `requirements-dev.txt`: `scripts/lock_packages.sh`. After a change of addresses or collections: `scripts/make_reference.py` writes `docs/api.md` and `docs/database.md` again.
 
-## One writer (Jeel, 26 December, 21:05)
+## One writer (Jeel, 26 December, 21:05; the branches named here are history)
 
 Two Claude sessions were working on this folder at the same time. Jeel wants all of it in one: the session that supervises Gemini's live test (its last commits are
 about room 101, `b4fb9be` and later). **If you are another session:** do not start anything new and do not merge into `pilot-readiness`. Put what you have finished or
@@ -52,12 +62,13 @@ Done once: the work on freeing empty rooms (`43f1cd8`) was taken over in `bd7379
 ## What Jeel wants
 
 - Claude writes the code, Gemini tests live in Chrome, fixes small errors and writes all documents and PDFs, Codex tests on its own. Whatever Codex
-  refuses or fails at goes to Gemini. He asks for short, plain answers.
-- Work in the main folder on the branch `pilot-readiness`, small commits. **Every finished step goes into the folder at once** (Jeel, 26 December), so that he,
+  refuses or fails at goes to Gemini. Jeel asks for short, plain answers.
+- Work in the main folder on the branch `main` (Jeel, 29 December), small commits. **Every finished step goes into the folder at once** (Jeel, 26 December), so that Jeel,
   Gemini and Codex always see the newest code; do not collect commits in the workspace. Only what passes its tests. Nothing is rebuilt from scratch, no feature gets lost.
-- `main` stays as it is. **Never push**: a push deploys on Render, and he has not allowed that. The live site is never tested.
+- **No push without Jeel's yes**, and no deploy without a yes of its own. The live site is never tested.
 - Neither the platform owner nor master admins see an institution's data unless its admin allows it, and attendance never.
-- He decides everything that costs money or goes public. What he decided on 26 December is in `docs/plan_2026-12-26.md`.
+- Jeel decides everything that costs money or goes public. Decided on 26 December: a teacher who wants a room that a colleague uses without a booking is refused and sees other rooms, and the colleague is told; the admin and
+  the facility manager are asked "Book it anyway?". Two classes may both move to the same new room when they are not there at the same time.
 
 ## What is never done
 

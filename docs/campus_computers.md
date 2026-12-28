@@ -36,7 +36,7 @@ Several computers can be connected, each with its own key. The next one that ask
   outside instead, unless the admin chose one to stand in.
 - It asks only in the hours that were set up (usually 8 to 18), so that a free server and its database can sleep at night.
 
-`SOLVE_HERE_UP_TO` says how large a plan the server takes on itself, in variables of the solver (0, the default: every plan). `render.yaml` sets 25,000,
+`SOLVE_HERE_UP_TO` says how large a plan the server takes on itself, in variables of the solver (0, the default: every plan). `deploy/render.yaml` sets 25,000,
 which is about 200 classes for 150 rooms: with more, the 512 MB of the free server are not enough.
 
 ## Measured on 28 December 2026
