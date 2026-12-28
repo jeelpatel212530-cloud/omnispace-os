@@ -6,10 +6,16 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      only_browser:
+        description: Only the browser tests, for a second look after they failed
+        type: boolean
+        default: false
 
 jobs:
   static-and-security-gates:
     name: Static Analysis, Security Lint & Dependency Audit
+    if: ${{ !inputs.only_browser }}
     runs-on: ubuntu-latest
 
     steps:
@@ -104,6 +110,7 @@ jobs:
 
   container-build:
     name: Production Image Builds & Pinned Images Exist
+    if: ${{ !inputs.only_browser }}
     runs-on: ubuntu-latest
 
     steps:
@@ -132,6 +139,7 @@ jobs:
 
   playwright-e2e:
     name: Headless Chromium E2E Suite
+    if: ${{ !cancelled() && (needs.verify.result == 'success' || inputs.only_browser) }}
     runs-on: ubuntu-latest
     needs: verify
 
@@ -156,7 +164,9 @@ jobs:
         run: python tests/e2e/test_playwright_e2e.py
 
       - name: Run the daily jobs of each role in the browser
+        if: ${{ !cancelled() }}
         run: python tests/e2e/test_daily_jobs.py
 
       - name: Press every button that each person can see
+        if: ${{ !cancelled() }}
         run: python tests/e2e/test_every_button.py

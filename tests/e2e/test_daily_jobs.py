@@ -156,7 +156,23 @@ TOO_WIDE = """() => {
     while (p && p !== document.body && getComputedStyle(p).overflowX === 'visible') p = p.parentElement;
     if (!p || p === document.body) found.push(`${el.tagName}#${el.id}.${el.className} ${Math.round(box.right)}`);
   }
-  return { page: document.documentElement.scrollWidth - wide, found: found.slice(0, 5) };
+  const over = () => document.documentElement.scrollWidth - wide;
+  const page = over();
+  if (page > 0 && !found.length) {  // text or something placed freely: go down to the innermost thing without which the page fits
+    let el = document.body;
+    for (let next = el; next;) {
+      el = next;
+      next = [...el.children].find((child) => {
+        const was = child.style.getPropertyValue('display');
+        child.style.setProperty('display', 'none', 'important');
+        const fits = over() < page;
+        child.style.setProperty('display', was);
+        return fits;
+      });
+    }
+    found.push(`without it the page fits: ${el.outerHTML.slice(0, 300)} | ${JSON.stringify(el.getBoundingClientRect())} | in ${el.parentElement?.outerHTML.slice(0, 200)}`);
+  }
+  return { page, found: found.slice(0, 5) };
 }"""
 TOO_LOW = """() => [...document.querySelectorAll('main button, main select, main a.btn, main input, .topbar button')]
   .filter((el) => el.offsetParent && !['checkbox', 'radio', 'range'].includes(el.type) && !el.classList.contains('link') && el.getBoundingClientRect().height < 39.5)

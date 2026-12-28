@@ -65,8 +65,6 @@ def _clock(hour: str, minute: Optional[str], half: str) -> str:
     if n > 12:
         return f"{n}:{minute or '00'}"
     half = half or ("am" if 7 <= n <= 11 else "pm")  # a campus is open from seven in the morning
-    if half == "pm" and n == 12:
-        half = "pm"
     return f"{n}{f':{minute}' if minute else ''} {half}"
 
 
