@@ -92,6 +92,9 @@ class TestOwnRooms(SeatsCase):
         shown = self.att("GET", f"/exam-seats/{some['plan_id']}")["exams"][0]
         self.assertEqual((sum(len(r["seats"]) for r in shown["rooms"]), shown["without"]), (4, []))
 
+    def test_one_student_is_written_as_one(self) -> None:
+        self.assertIn("1 student of A needs a step-free room", self.solve(self.plan(exam("A", "4A", 40, special=1, step_free=True)), 400)["detail"])
+
     def test_a_group_without_a_list_needs_only_the_number(self) -> None:
         self.publish(self.solved(exam("A", "4A", 40, special=3, extra=20)))
 

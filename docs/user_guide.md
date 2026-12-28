@@ -1,0 +1,36 @@
+# Guide for students, teachers and facility managers
+
+You see only the parts that are for you and that your institution uses. With pictures: `OmniSpace_Guide_Six_Areas.pdf` and `OmniSpace_Guide_Campus_OS.pdf` in the folder with the test reports.
+
+## Everybody
+
+- **Rooms:** what is free now, and until when. Scanning the code at a door opens that room.
+- **Find your way:** the way to a room, also without steps.
+- **Repairs:** say what is broken. You see when it is done.
+- **Assistant:** ask in your own words, for example "Which rooms are free tomorrow at 10?". It says where an answer comes from. It asks before it books something.
+
+## Students
+
+- **Exams:** your own exams, with room, seat, and your time if you get more of it.
+- **Attendance:** scan the code in class to check in. If a mark is wrong, press *This is wrong* and your teacher decides.
+
+## Teachers
+
+- **Timetable and booking:** book a free room, or ask a colleague for theirs.
+- **Attendance:** open the class and tick who is there, or press *Let students check in with a code*. The code changes every 20 seconds. Look at the marks and press *Save*: you have the last word.
+- **Corrections:** the number at *Attendance* in the menu says how many students are waiting. If you changed the mark since they asked, you see the new one first.
+- **Exams:** where you invigilate, and who sits where.
+
+## Facility managers
+
+- **Rooms for classes:** enter classes or take them from the timetable, press *Work it out*, read why each room was chosen, and ask for approval. [rooms_for_classes.md](rooms_for_classes.md)
+- **Exams:** plan days, rooms and invigilators, compare two plans, and ask for approval. [exams.md](exams.md)
+- **Repairs:** what is open and what is late. A repair can close a room; its classes are then listed as a problem.
+- **Look ahead:** what happens with more students, or without one of the buildings. Nothing is changed by it.
+- **Tasks and approvals:** say in one sentence what you need. It asks for what is missing.
+
+## What it does not do
+
+- It does not find out why somebody is absent.
+- A drawing of a building is an idea, not an architect's plan.
+- A forecast is a range, not a promise.

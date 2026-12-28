@@ -536,7 +536,7 @@ class ExamPlanner:
                 raise CannotPlan(f"{exam['code']} has to be on {exam['day']}, but that day is not in the plan or has no exams.")
             most = max(sum(n for room, n in s.free[exam["minutes"]].items() if not exam["step_free"] or room in step_free) for s in slots if not exam["day"] or s.day.isoformat() == exam["day"])
             if exam["students"] > most and exam["step_free"]:
-                raise CannotPlan(f"{exam['students']} students of {exam['code']} need a step-free room, but at most {most} places are free in rooms marked as step-free. Mark the rooms under Find your way.")
+                raise CannotPlan(f"{exam['students']} student{'s' if exam['students'] != 1 else ''} of {exam['code']} need{'s' if exam['students'] == 1 else ''} a step-free room, but at most {most} places are free in rooms marked as step-free. Mark the rooms under Find your way.")
             if exam["students"] > most:
                 raise CannotPlan(
                     f"{exam['code']} has {exam['students']} students, but at most {most} places are free at one time. "

@@ -24,6 +24,7 @@
   const saveLook = async (body) => wear(await send("PUT", `/api/v1/institution/${here()}/look`, body));
   onSubmit("lookForm", async (f, form) => {
     const file = form.elements.logo.files[0];
+    if (file && file.size > 60000) throw new Error("The logo is too large. 60 KB is the most, so make it smaller first.");
     await saveLook({ colour: f.colour, ...(file ? { logo: await readFile(file, "readAsDataURL") } : {}) });
     form.elements.logo.value = "";
     toast("Saved. Everybody sees it when they open OmniSpace again.");
