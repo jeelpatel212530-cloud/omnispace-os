@@ -14,7 +14,7 @@ Needs Python 3.12 or newer.
 
 ```bash
 python3 -m venv .venv
-./.venv/bin/pip install -r requirements.txt
+./.venv/bin/pip install --require-hashes -r requirements.lock
 ./.venv/bin/python scripts/test_campus.py
 ```
 

@@ -8,7 +8,7 @@ State and order of work are in `progress.md`; this is only what one cannot see f
 The six areas and the campus operating system are on the branch `campus-os`, 32 commits after `pilot-readiness` (`cdaad7c`), which was left as it was. The working copy was
 `OmniSpace_test&guide_report/omnispace_build`, branch `six-areas`. Reports, live tests and PDFs are in `OmniSpace_test&guide_report`; begin with `START_HERE.md` there.
 The new version needs `ortools` and `pypdf`: run `pip install -r requirements.txt` in `.venv` once before starting it from this folder.
-After a change of addresses or collections: `scripts/make_reference.py` writes `docs/api.md` and `docs/database.md` again.
+After a change of `requirements.txt` or `requirements-dev.txt`: `scripts/lock_packages.sh`. After a change of addresses or collections: `scripts/make_reference.py` writes `docs/api.md` and `docs/database.md` again.
 
 ## One writer (Jeel, 26 December, 21:05)
 

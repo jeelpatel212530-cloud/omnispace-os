@@ -11,7 +11,7 @@ RUN groupadd --gid 10001 omnispace \
     && useradd --uid 10001 --gid 10001 --home-dir /app --shell /usr/sbin/nologin omnispace
 
 COPY requirements.lock .
-RUN pip install --no-cache-dir -r requirements.lock
+RUN pip install --no-cache-dir --require-hashes -r requirements.lock
 
 COPY --chown=omnispace:omnispace backend ./backend
 COPY --chown=omnispace:omnispace frontend ./frontend

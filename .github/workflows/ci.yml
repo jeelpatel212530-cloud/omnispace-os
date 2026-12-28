@@ -25,7 +25,7 @@ jobs:
       - name: Install runtime & security gate tooling
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements-dev.txt
+          pip install --require-hashes -r requirements-dev.lock
 
       - name: Ruff lint gate (hardened modules & routers)
         run: ruff check backend/config.py backend/logging_utils.py backend/licensing.py backend/svg_sanitizer.py backend/scheduler.py backend/gpu_adapter.py backend/deps.py backend/main.py backend/layout.py backend/database.py backend/persistence.py backend/backup.py backend/occupancy.py backend/archive.py backend/tenant_vault.py backend/routers/ scripts/sync_asset_version.py scripts/verify_restore_drill.py scripts/run_migrations.py scripts/backup.py scripts/restore.py scripts/reencrypt.py
@@ -37,7 +37,7 @@ jobs:
         run: bandit -c pyproject.toml -r backend/ -ll
 
       - name: Dependency CVE audit (pip-audit)
-        run: pip-audit -r requirements.lock --strict || pip-audit -r requirements.txt
+        run: pip-audit -r requirements.lock --require-hashes --disable-pip --strict
 
       - name: Single-source frontend cache version check
         run: python scripts/sync_asset_version.py --check
@@ -67,7 +67,7 @@ jobs:
       - name: Install Python dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements-dev.txt
+          pip install --require-hashes -r requirements-dev.lock
 
       - name: Python syntax check (py_compile)
         run: python -m py_compile backend/*.py backend/routers/*.py scripts/*.py tests/*.py tests/e2e/*.py
@@ -148,7 +148,8 @@ jobs:
       - name: Install Python dependencies & Playwright Chromium
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt playwright
+          pip install --require-hashes -r requirements.lock
+          pip install playwright
           python -m playwright install --with-deps chromium
 
       - name: Run Playwright E2E scenarios
