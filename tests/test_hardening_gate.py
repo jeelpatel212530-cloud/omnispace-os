@@ -158,6 +158,8 @@ class TestStep1AuthRBACAndRLSIsolation(unittest.TestCase):
         render_cfg = yaml.safe_load((ROOT / "render.yaml").read_text(encoding="utf-8"))
         env_vars = {e["key"]: e.get("value") for e in render_cfg["services"][0]["envVars"]}
         self.assertEqual(str(env_vars.get("REQUIRE_AUTH")).lower(), "true")
+        # One sign-in with Google is three requests, and a campus often has one address for everybody: a lecture hall must get in at once.
+        self.assertGreaterEqual(int(env_vars.get("RATE_LIMIT_AUTH_RPM") or 30), 3 * 200)
 
     def test_02_default_deny_mutation_routes_and_scoped_kiosk_tokens(self) -> None:
         orig_require = main_mod.auth_manager.require_auth

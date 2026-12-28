@@ -22,9 +22,10 @@ def visitor(n: str, name: str, **more) -> dict:
         "status": "approved", "valid_from": iso_now(), "valid_until": (utc_now() + timedelta(hours=1)).isoformat(), "created_at": iso_now(), **more}
 
 
-def saved(db, name: str = "gatepasses") -> str:
-    """All of it as somebody sees it who opens the database file."""
+def saved(db, name: str = "gatepasses", tenant_id: str = HOME) -> str:
+    """All of it as somebody sees it who opens the database file, or on PostgreSQL gets past the wall between institutions."""
     with db.steady_view() as session:
+        session.name_institution(tenant_id)
         rows = session.execute("SELECT body FROM omnispace_records WHERE collection = ?", (name,)).fetchall()
         rows += session.execute("SELECT body FROM omnispace_archive WHERE collection = ?", (name,)).fetchall()
     return json.dumps([row[0] for row in rows])
@@ -44,7 +45,7 @@ class TestThroughTheApp(AttendanceCase):
         with deps.persistence.change(self.store, COLLEGE):
             deps.attendance._staff_punch(COLLEGE, self.teacher_email, utc_now(), "IN", "machine")
         for name in ("attendance_records", "attendance_totals", "staff_days"):
-            text = saved(deps.persistence, name)
+            text = saved(deps.persistence, name, COLLEGE)
             self.assertIn("sealed", text, name)
             for readable in ("21CS00", "marks", "DBMS", "came_at", "machine"):
                 self.assertNotIn(readable, text, name)

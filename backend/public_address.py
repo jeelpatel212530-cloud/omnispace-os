@@ -6,6 +6,7 @@ request on as http. What is printed on a door or sent with a key must still name
 from __future__ import annotations
 
 import os
+from typing import List
 
 from starlette.requests import Request
 
@@ -21,13 +22,21 @@ def public_address(request: Request) -> str:
     return "https://" + address.removeprefix("http://") if is_https(request) and address.startswith("http://") else address
 
 
+def trusted_hops() -> int:
+    return max(0, int(os.getenv("TRUSTED_PROXY_HOPS", "0") or "0"))
+
+
+def passed_on(request: Request) -> List[str]:
+    """The addresses in X-Forwarded-For: each entrance on the way adds the one it saw at the end, the visitor can write anything before."""
+    return [p.strip() for p in request.headers.get("x-forwarded-for", "").split(",") if p.strip()]
+
+
 def sender_of(request: Request) -> str:
     """
     The network address a request came from. Only the entry added by our own proxy is trusted,
     because earlier entries in X-Forwarded-For are written by the caller.
     """
-    hops = max(0, int(os.getenv("TRUSTED_PROXY_HOPS", "0") or "0"))
-    forwarded = [p.strip() for p in request.headers.get("x-forwarded-for", "").split(",") if p.strip()]
+    hops, forwarded = trusted_hops(), passed_on(request)
     if hops and len(forwarded) >= hops:
         return forwarded[-hops]
     return request.client.host if request.client else "unknown"

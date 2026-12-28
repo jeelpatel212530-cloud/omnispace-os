@@ -34,7 +34,7 @@ from backend.deps import (
     store,
     tenant_vault,
 )
-from backend.public_address import public_address
+from backend.public_address import passed_on, public_address, sender_of, trusted_hops
 from backend.routers.body import Body
 from backend.voice_assistant import VoiceRecognitionEngine
 
@@ -208,6 +208,7 @@ def get_ops_security_status(request: Request = None) -> Dict[str, Any]:  # type:
             "auth_rpm": rate_limiter.auth_rpm,
             "window_seconds": rate_limiter.window_seconds,
         },
+        "your_address": {"taken": sender_of(request), "from_the_end": trusted_hops(), "passed_on": passed_on(request)[-10:]} if request is not None else None,
         "cors_allowed_origins": CORS_ALLOWED_ORIGINS,
         "security_headers": [
             "Content-Security-Policy",

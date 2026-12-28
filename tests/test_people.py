@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import unittest
+from unittest.mock import patch
 
 import backend.main as main_mod
 from backend.auth import AuthError
@@ -117,6 +118,15 @@ class TestWhatStudentsAndTeachersCanOpen(PeopleCase):
             self.assertEqual(self.call(method, path, self.admin, body).status_code, 403)
         owner = self.login("MASTER_OWNER", HOME, "owner@example.com")
         self.assertEqual(self.call("GET", "/api/v1/ops/db-snapshots", owner).status_code, 200)
+
+    def test_the_owner_sees_which_address_the_server_takes_for_theirs(self) -> None:
+        """Behind Render or another entrance the owner has to find out whether TRUSTED_PROXY_HOPS is right."""
+        owner = self.login("MASTER_OWNER", HOME, "owner@example.com")
+        passed_on = {"X-Forwarded-For": "6.6.6.6, 203.0.113.7, 10.0.0.1"}  # the first was made up by the visitor, the last is an entrance
+        for hops, taken in (("1", "10.0.0.1"), ("2", "203.0.113.7")):
+            with patch.dict("os.environ", {"TRUSTED_PROXY_HOPS": hops}):
+                res = self.client.get("/api/v1/ops/security-status", headers={**owner, **passed_on})
+            self.assertEqual(res.json()["your_address"], {"taken": taken, "from_the_end": int(hops), "passed_on": ["6.6.6.6", "203.0.113.7", "10.0.0.1"]})
 
     def test_reset_is_refused_once_real_people_have_joined(self) -> None:
         owner = self.login("MASTER_OWNER", HOME, "owner@example.com")

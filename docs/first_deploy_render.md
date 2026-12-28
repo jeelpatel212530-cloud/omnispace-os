@@ -1,6 +1,6 @@
 # First deploy on Render, with the site still closed
 
-Written on 28 December 2026 for `campus-os` (`9168265`), from `render.yaml`, `backend/config.py` and the README. Prices and limits are from Render's, Neon's and
+Written on 28 December 2026 for the branch `claude/campus-pilot-dec28`, which continues `campus-os` (`9168265`), from `render.yaml`, `backend/config.py` and the README. Prices and limits are from Render's, Neon's and
 Google's own pages, read the same day. Nothing here was entered anywhere, and no deploy was made: that waits for Jeel's yes.
 
 **Never paste a secret into a chat, a file or GitHub.** Jeel types them into Render himself and keeps a copy in a password manager. A new one: `openssl rand -hex 32`.
@@ -18,7 +18,7 @@ a word**, so they are entered by hand under *Environment*, before the deploy.
 | `BACKUP_KEY` | **yes** | Encrypts backup files | Make another one. Without it there are no backups |
 | `MASTER_OWNER_EMAIL` | **yes** | Who is the platform's owner | Jeel's Google address. `progress.md` says it is entered |
 | `ALLOWED_EMAIL_DOMAINS` | **yes** | Whole domains that may join without an invitation | **Leave it empty** for the closed start |
-| `RATE_LIMIT_AUTH_RPM` | **yes** | How many requests for signing in one network address may make in a minute (30 if not set) | `600` before the pilot. A campus often has one address for everybody, and one sign-in needs about three requests: with 30, about ten people a minute get in |
+| `RATE_LIMIT_AUTH_RPM` | **yes** | How many requests for signing in one network address may make in a minute (30 if not set) | `600`, now in `render.yaml` too. A campus often has one address for everybody, and one sign-in needs about three requests: with 30, about ten people a minute get in |
 | `TRUSTED_PROXY_HOPS` | **yes** | Which entry in the list of addresses is the visitor's | `1` as in `render.yaml`, then check it: see 4 |
 | `DATABASE_URL` | no | The database at Neon | Neon's connection text, with the app's own role: see 2 |
 | `JWT_SECRET` | no | Signs logins and door codes | Leave the one that is there, if it has 32 characters or more. Otherwise the app does not start |
@@ -60,21 +60,46 @@ If the service was made by hand and not from the Blueprint, these need entering 
 | `DATA_ENCRYPTION_SECRET` entered only after the first start | Protected data "cannot be opened" | Run `scripts/reencrypt.py` once from the Mac. Render's free plan has no command line |
 | The old data cannot be moved without loss | The app does not start and says which part differs. Nothing was changed | Send the message, not the data. The Neon branch is untouched |
 | Going back to the old version | It reads the old text, so everything since the move is missing. The old text also holds the old, weakly protected keys | Go back only on the first day. Later remove the old text, as the README says under *Upgrading* |
-| `TRUSTED_PROXY_HOPS` too small. Developers report that Render passes a request through more than one proxy; Render itself says only that the visitor is the *first* entry, which a visitor can fake | Everybody counts as the same few addresses, so limits hit too early | After the deploy compare the address the app sees with your own, and use `2` or more if they differ |
-| Not enough memory (512 MB on the free plan) | The app restarts, "out of memory" in Render's log | See 5 |
+| `TRUSTED_PROXY_HOPS` too small. Developers report that Render passes a request through more than one proxy; Render itself says only that the visitor is the *first* entry, which a visitor can fake | Everybody counts as the same few addresses, so limits hit too early | After the deploy: sign in as the owner, press *Security settings* next to the backups, and read *Your network address, as this server sees it*. If it is not your own, use `2` or more |
+| Not enough memory (512 MB on the free plan) | The app restarts, "out of memory" in Render's log | Enough for the closed check, not for planning the rooms of a whole campus: see 5 |
 | Mail | Messages by e-mail never arrive | Render's free plan blocks the mail ports 25, 465 and 587. A webhook works, or a paid instance |
 | Render's disk | Empty after every deploy, restart and sleep | Nothing to do: all data is in Neon. Do not use `BACKUP_DIR` there; run `scripts/backup.py` on another computer |
 
-## 5. What it costs
+## 5. Rehearsed and measured on 28 December, in the cloud
+
+**The move of the old data.** The version on `main` ran against PostgreSQL 16 with a database owner like Neon's (one that walks through the walls), and got a document, a
+task, a private note, a visitor, a booking and a repair. Then the steps of part 2: the app's own role, the new settings, the first start of the new version.
+
+- Everything was there afterwards, and nobody who has only the database can read the document, the note or the visitor's name. The start took two seconds.
+- `/health/ready` had no problems, and all ten checks of `scripts/smoke_test_live.sh` passed.
+- With `DATA_ENCRYPTION_SECRET` entered too late, `/health/ready` said so, and `scripts/reencrypt.py` put it right without loss.
+
+Not rehearsed: Neon and Render themselves, Google's sign-in, and the data that is really in the database now.
+
+**Memory of the app**, one worker (Python 3.12, Linux; Render counts the same way):
+
+| | Highest |
+|---|---|
+| Started | 110 MB |
+| 1,500 rooms and 20,000 classes in it | 160 MB |
+| Reading an Excel file of 20,000 lines, on top, for three seconds | 120 MB |
+| Giving 200 classes one of 150 rooms | 320 MB |
+| Giving 300 classes one of 300 rooms | **600 MB: more than 512 MB, the app would be stopped** |
+
+The memory stays taken after planning. Planning also needs processor time: with other work on the computer, the last case found no plan in its 20 seconds. So the closed check fits
+on the free plan, and **a pilot in which the rooms of many classes are planned on Render needs the instance with 2 GB**. Planning exams uses the same
+kind of solver; it was not measured.
+
+## 6. What it costs
 
 | | Price | Good for |
 |---|---|---|
 | Render *free* + Neon *free* | **$0** | The closed check. Sleeps after 15 minutes without visitors, then needs about a minute to wake up. While it sleeps nothing runs by itself: no empty room is freed, no late repair is reported |
-| Render 512 MB, always on | **$7 a month** | Only if 512 MB is enough |
-| Render 1 processor, 2 GB, always on | **$25 a month** | The pilot, if 512 MB is not enough |
+| Render 512 MB, always on | **$7 a month** | A small pilot in which nobody plans the rooms of many classes on Render |
+| Render 1 processor, 2 GB, always on | **$25 a month** | The pilot |
 | The database behind an always-on app | **about $19 a month at Neon**, or Render's own from $6 (256 MB) or $19 (1 GB) | The app asks the database every few seconds, so Neon never sleeps. By my sum that is about 180 hours of computing a month; Neon's free plan stops at 100, after about two weeks |
 
-So the first closed deploy costs nothing. **An always-on pilot costs about $13 to $44 a month, depending on the memory and the database, and that is Jeel's decision.**
+So the first closed deploy costs nothing. **An always-on pilot costs about $31 to $44 a month with 2 GB, depending on the database, or from $13 with 512 MB. That is Jeel's decision.**
 
 Sources: render.com/pricing, render.com/docs/free, render.com/docs/blueprint-spec, render.com/docs/maintenance-mode, neon.com/docs/introduction/plans, ai.google.dev/gemini-api/docs/pricing,
 feedback.render.com (first entry is the visitor, 28 May 2021; entries can be faked, 3 March 2024).

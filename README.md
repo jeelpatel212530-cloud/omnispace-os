@@ -49,6 +49,7 @@ The app refuses to start without the first two, and refuses to start with login 
 | `DATA_ENCRYPTION_SECRET` | Protects each institution's encryption keys. At least 32 random characters. See *Encryption* before changing it. |
 | `BACKUP_KEY` | Encrypts backup files. At least 32 random characters. Without it no backups are made. |
 | `TRUSTED_PROXY_HOPS` | Number of proxies in front of the app: `1` on Render or behind Caddy, `0` if there are none. |
+| `RATE_LIMIT_AUTH_RPM` | Sign-in requests one network address may make in a minute. Default `30`, which is about ten people; `render.yaml` sets `600`, because a campus often has one address for everybody. |
 | `CAMPUS_TIMEZONE` | Time zone for kiosks and staff shifts. Default `Asia/Kolkata`. |
 
 **Door kiosks:** select a room as an admin or facility manager, choose **Set Up Door Kiosk**, and open the link once on the tablet.

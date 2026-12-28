@@ -54,5 +54,8 @@ services:
       # Render adds one proxy in front of the app; only that address entry is trusted for rate limits.
       - key: TRUSTED_PROXY_HOPS
         value: "1"
+      # Sign-in requests one network address may make in a minute. A campus often has one address for everybody, and a sign-in is three requests.
+      - key: RATE_LIMIT_AUTH_RPM
+        value: "600"
       - key: PORT
         value: "8000"

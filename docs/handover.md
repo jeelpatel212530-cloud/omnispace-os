@@ -10,11 +10,13 @@ Jeel's other Claude is at its weekly limit until 31 December, 02:30, so this ses
 
 | Step | State |
 |---|---|
-| Full check on `campus-os` | Not run yet: waits for Jeel's yes to install the packages of the two `.lock` files and MariaDB in the cloud |
-| List of settings for the first deploy on Render, with costs and what could go wrong | Done: [first_deploy_render.md](first_deploy_render.md). Open in it: measuring the memory, and a rehearsal of the move from `main`'s data on PostgreSQL |
+| Full check on `campus-os` (`9168265`) | Everything passed on SQLite, PostgreSQL 16 and MariaDB 10.11, except one test on PostgreSQL: the test looked past the wall between institutions without naming one, and saw nothing. The app was right, the test is corrected. **The browser tests did not run** |
+| Rehearsal of the first deploy: the data of `main` on PostgreSQL, then this version | Done, nothing lost. Numbers in [first_deploy_render.md](first_deploy_render.md), part 5 |
+| Two gaps closed, test first | `RATE_LIMIT_AUTH_RPM` is 600 in `render.yaml`, otherwise about ten people a minute could sign in from a campus with one address. The security status shows the owner the address the server takes for theirs, to set `TRUSTED_PROXY_HOPS` right |
+| List of settings for the first deploy on Render, with costs and what could go wrong | Done: [first_deploy_render.md](first_deploy_render.md) |
 | Every commit of all branches searched for keys and passwords, because the repository is public | Done: only invented test values. Jeel's own e-mail address stands in `main` (`backend/auth.py`, `config.py`, `governance.py`), no longer in `campus-os` |
 
-**Next:** the full check, what it finds, the two open points of the Render list, then the open items of `future_work.md` that need no decision, then the PDF report since `cdaad7c`.
+**Next:** the open items of `future_work.md` that need no decision, then the PDF report since `cdaad7c`. The deploy waits for Jeel's yes.
 The browser tests cannot run in this workspace (no browser may be installed there). They need GitHub's CI or Jeel's Mac.
 
 To bring it into the folder on the Mac, once the branch is on GitHub: `git fetch origin && git merge --ff-only origin/claude/campus-pilot-dec28` (on `campus-os`, with nothing unsaved).

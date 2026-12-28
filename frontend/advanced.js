@@ -314,6 +314,7 @@
     const s = await api("/api/v1/ops/security-status");
     const rows = [
       ["Requests a minute, for one person", s.rate_limiting.enabled ? `${s.rate_limiting.default_rpm} to look, ${s.rate_limiting.write_rpm} to change, ${s.rate_limiting.auth_rpm} to sign in` : "No limit"],
+      ["Your network address, as this server sees it", `${s.your_address.taken}${s.your_address.passed_on.length ? ` (it was given: ${s.your_address.passed_on.join(", ")})` : ""}. If this is not your own, TRUSTED_PROXY_HOPS is wrong.`],
       ["Signing out ends the session at once", s.jwt_refresh_and_revocation],
       ["Database", s.persistence.backend],
       ["Institutions are kept apart in the database", s.rls_role_audit.note || s.rls_role_audit.safe],
