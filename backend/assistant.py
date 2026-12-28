@@ -29,6 +29,7 @@ from backend.extra_rights import current_rights, role_at, role_for
 from backend.institution_parts import is_on
 from backend.knowledge import Knowledge
 from backend.local_llm import LocalModel
+from backend.other_languages import in_english
 from backend.outside_words import may_go_outside
 from backend.prompts import CAMPUS, ROOMS_ONLY
 from backend.source_reader import floor_of
@@ -65,6 +66,7 @@ from backend.engines import (
 )
 
 _WANTS = re.compile(r"\b(?:please|need|want|wanna|(?:would|'d)\s+like|arrange|reserve|book\s+(?:me|us|a|the)|(?:can|could|would|will)\s+(?:you|i|we))\b")
+_GOES_ON = re.compile(r"^(?:and|or|what\s+about|how\s+about|and\s+what\s+about)\b[\s,]*")
 NOTHING_CHANGED = "Okay, nothing was changed."
 SHOWN = 5  # rooms or classes named in one answer
 REMEMBERED = timedelta(minutes=5)
@@ -485,7 +487,8 @@ class AICopilotAgent:
         try:
             answer = self.attendance.answer(asked, as_said, draft, only_read, on_screen) if self.attendance and not at_door else None
             if answer is None:
-                answer = self._answer(asked, unfinished, only_read, on_screen)
+                other = None if at_door or unfinished or asked.confirmed else in_english(prompt) or self._going_on(asked, person)
+                answer = (self._in_other_words(asked, other, on_screen) if other else None) or self._answer(asked, unfinished, only_read, on_screen)
                 student_named = bool(self.attendance and self.attendance.names_a_student(asked, as_said))
                 if not door_tablet and not student_named:
                     answer = self._from_documents_or_model(asked, answer, on_screen)
@@ -595,6 +598,36 @@ class AICopilotAgent:
         if not on_screen(SCREEN_PATHS.get(change, "")) and change != "move_booking":
             raise PermissionDeniedError("Only this institution's own people can do that.")
         return getattr(self, f"_do_{change}")(a, rooms)
+
+    def _in_other_words(self, a: Asked, english: str, on_screen: Callable[[str], bool]) -> Optional[Answer]:
+        """The sentence out of Hindi or Gujarati, or as going on from the question before ("And tomorrow?"). Only questions are answered like this."""
+        again = replace(a, said=[english], confirmed=None)
+        if reading.asked_change(again.text) and not reading.is_question(again.text):
+            return Answer(f"I understood: “{english}”. Press it if that is what you want. Nothing was changed.", "other_language", suggestion=english)
+        found = self._answer(again, None, True, on_screen)
+        return found if found.tool != "help" else None
+
+    def _going_on(self, a: Asked, person: Optional[str]) -> Optional[str]:
+        """The question before, with the day, the time or the room of this one."""
+        last = next((r for r in self.store.copilot_audit if person and r["tenant_id"] == a.tenant_id and r.get("person") == person), None)
+        if not last or utc_now() - parse_iso(last["timestamp"]) > REMEMBERED or not _GOES_ON.match(a.text):
+            return None
+        before = reading.plain(self._open(a.tenant_id, last.get("words")).get("prompt", ""))
+        before = reading.plain(in_english(before) or before)
+        if not before or reading.asked_change(before) and not reading.is_question(before):
+            return None
+        said = _GOES_ON.sub("", a.text).strip(" ?.!")
+        rooms = Rooms(self.store, a.tenant_id)
+        named = rooms.named(said)
+        when, _ = reading.read_time(said, a.now)
+        if len(named) == 1:
+            old = rooms.named(before)
+            if len(old) != 1 or old[0]["code"].lower() not in before:
+                return None
+            return before.replace(old[0]["code"].lower(), named[0]["code"])
+        if when and len(said.split()) <= 8:
+            return f"{reading.read_time(before, a.now)[1].strip(' ?.!')} {said}?"
+        return None
 
     @staticmethod
     def _offer_task(a: Asked, name: str) -> Answer:
