@@ -72,11 +72,12 @@ Found by testing on 25 December 2026. Tick an item only when a test proves it.
 **Extra roles (Claude, 27 December)**
 - [x] The screen says that extra roles do not change yet what somebody can open or do (before, "Forbid" looked as if it worked)
 - [x] They count now (Jeel: "fix it ASAP"): fifteen things to allow or forbid, on the server, on every page and for the assistant ([docs/extra_roles.md](docs/extra_roles.md))
-- [ ] An extra role for one building or one department alone. Today it counts for the whole institution
+- [ ] An extra role for one building or one department alone. Today it counts for the whole institution. Jeel decides first which of the sixteen things should be limited in this way, and whether the pilot needs it: it touches more than sixty addresses
 
 **Outside the code**
 - [x] First real Docker build, on Jeel's Mac (27 December): the shared service, the own server and the own cloud start, with backup, restore and a restart
-- [ ] First deploy on Render, with the site still closed to the public
+- [ ] First deploy on Render, with the site still closed to the public. Rehearsed on 28 December with the data of `main` on PostgreSQL; the settings, the order and the costs: [docs/first_deploy_render.md](docs/first_deploy_render.md)
+- [x] A lecture hall behind one network address can sign in at once (28 December); before, about ten people a minute
 - [ ] Move the Google client secret and the GitHub recovery codes out of Downloads (Jeel)
 - [ ] Privacy statements in the proposal match what the app does
 

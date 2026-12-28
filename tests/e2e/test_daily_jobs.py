@@ -578,21 +578,21 @@ def every_building_has_the_same_numbers(browser: Browser) -> None:
         expect(page.locator('#sourceColumns [name="table"]')).to_have_value("Rooms")
         page.get_by_role("button", name="Show what would happen").click()
 
-    look([101, "Yellow Block", 1, 40], [102, "Yellow Block", 1, 40])
+    look([301, "Yellow Block", 1, 40], [302, "Yellow Block", 1, 40])
     expect(out).to_contain_text("2 rooms to add")
-    expect(out).not_to_contain_text("in front")  # the test institution has an A101 in Academic Block A, which is no other 101
+    expect(out).not_to_contain_text("in front")
     expect(page.locator("#sameNumber")).to_be_hidden()
     page.get_by_role("button", name="Import it", exact=True).click()
     expect(out).to_contain_text("2 rooms added")
-    look([101, "Green Block", 1, 30])  # another building with the same number: another room, unless somebody says that it moved
-    expect(out).to_contain_text("101 in Yellow Block will be called YELLOW-101")
+    look([301, "Green Block", 1, 30])  # another building with the same number: another room, unless somebody says that it moved
+    expect(out).to_contain_text("301 in Yellow Block will be called YELLOW-301")
     expect(page.locator('#sameNumber select')).to_have_value("OTHER")
     page.select_option("#sameNumber select", "MOVED")
-    expect(out).to_contain_text("The building changes for 101 from Yellow Block to Green Block.")
+    expect(out).to_contain_text("The building changes for 301 from Yellow Block to Green Block.")
     page.select_option("#sameNumber select", "OTHER")
     expect(out).to_contain_text("1 room to add, 0 to change")
     page.get_by_role("button", name="Import it", exact=True).click()
-    expect(out).to_contain_text("101 in Yellow Block is now called YELLOW-101")
+    expect(out).to_contain_text("301 in Yellow Block is now called YELLOW-301")
     # One sheet for each building, and a list that says the building nowhere.
     page.select_option('#sourceWhere [name="what"]', "ROOMS")
     sheet = [["Room No", "Seats"], [101, 20], [103, 20]]
@@ -609,7 +609,7 @@ def every_building_has_the_same_numbers(browser: Browser) -> None:
     expect(out).to_contain_text("New buildings: Violet Block.")
     # A timetable says the building in its own column.
     page.select_option('#sourceWhere [name="what"]', "TIMETABLE")
-    page.set_input_files('#sourceWhere [name="file"]', _excel(("Week", [["Subject", "Room No", "Block", "Day", "From", "To"], ["Weaving", 101, "Green", "Mon", "6:00", "7:00"], ["Dyeing", 101, "", "Mon", "6:00", "7:00"]])))
+    page.set_input_files('#sourceWhere [name="file"]', _excel(("Week", [["Subject", "Room No", "Block", "Day", "From", "To"], ["Weaving", 301, "Green", "Mon", "6:00", "7:00"], ["Dyeing", 301, "", "Mon", "6:00", "7:00"]])))
     page.click("#btnFindData")
     expect(page.locator('#sourceColumns [name="col_building"]')).to_have_value("Block")
     first, last = page.evaluate("() => [addDays(campusParts().date, 1), addDays(campusParts().date, 7)]")
@@ -617,7 +617,7 @@ def every_building_has_the_same_numbers(browser: Browser) -> None:
     page.fill('#sourceColumns [name="last_day"]', last)
     page.get_by_role("button", name="Show what would happen").click()
     expect(out).to_contain_text("1 class to add")
-    expect(out).to_contain_text("101 is in more than one building: YELLOW-101 in Yellow Block, GREEN-101 in Green Block.")
+    expect(out).to_contain_text("301 is in more than one building: YELLOW-301 in Yellow Block, GREEN-301 in Green Block.")
     assert not w.errors, w.errors
 
 
@@ -822,7 +822,7 @@ def attendance_from_the_list_to_the_report(browser: Browser) -> None:
     # What is worth a look: two were absent in the only class of this course.
     page.click('[data-view="insights"]')
     expect(page.locator("#insightList")).to_contain_text("Below 75% in a course")
-    expect(page.locator("#insightList")).to_contain_text("classes without a break bring them to 75%")
+    expect(page.locator("#insightList")).to_contain_text(re.compile("without a break bring them to 75%|not enough for 75%"))  # depends on how many classes are left in the calendar
     # The admin: who is here, and the report.
     page.click('[data-view="staff"]')
     expect(page.locator("#staffList li", has_text="Meera Iyer")).to_contain_text("Here")
@@ -1591,7 +1591,8 @@ def door_tablet(browser: Browser) -> None:
     stranger.context.set_offline(False)
     tablet.evaluate("() => window.dispatchEvent(new Event('online'))")
     expect(tablet.locator("#kioskQueueCard")).to_be_hidden(timeout=10000)
-    expect(tablet.locator("#kioskWorkOrdersBox")).to_contain_text("Tap is dripping")
+    expect(tablet.locator("#kioskWorkOrdersBox")).to_contain_text("Reported for repair")  # what somebody wrote is not for a door that everybody passes
+    expect(tablet.locator("#kioskWorkOrdersBox")).not_to_contain_text("dripping")
 
 
 def rooms_for_many_classes_and_the_admin_approves(browser: Browser) -> None:
