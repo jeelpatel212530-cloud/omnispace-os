@@ -302,6 +302,7 @@
     GATEPASS_CREATED: () => "A visitor pass was asked for",
     GATEPASS_APPROVED: () => "A visitor pass was approved",
     GATEPASS_REVOKED: () => "A visitor pass was taken back",
+    SIGN_IN_PAUSED: (p) => `Too many wrong sign-in tries for ${p.who}, from ${p.from}. More from there are refused for 15 minutes`,
     GATEPASS_SCANNED: (p) => `A visitor was checked ${p.action === "CHECK_IN" ? "in" : "out"}`,
     CALENDAR_ICS_SYNC: (p) => `A calendar file was imported (${plural(p.imported, "new class", "new classes")})`,
     TIMETABLE_CSV_IMPORTED: (p) => `A timetable was imported (${plural(p.added, "class", "classes")})`,

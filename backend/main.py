@@ -87,7 +87,7 @@ from backend.layout import PLATFORM, Changes, current_work
 from backend.logging_utils import log_event
 from backend.persistence import ChangedMeanwhile, DatabaseUnavailableError, Work
 from backend.platform_access import PLATFORM_ROLES
-from backend.public_address import is_https
+from backend.public_address import is_https, sender_of
 from backend.routers import auth as _auth_mod
 from backend.routers import (
     auth_router,
@@ -458,17 +458,12 @@ def _signed_in(request: Request) -> Optional[Dict[str, Any]]:
 def _rate_limit_identity(request: Request) -> str:
     """
     Count signed-in people by account, so a campus behind one address does not share a limit.
-    Everyone else is counted by address: only the entry added by our own proxy is trusted,
-    because earlier entries in X-Forwarded-For are written by the caller.
+    Everyone else is counted by address.
     """
     claims = _signed_in(request)
     if claims and claims.get("email"):
         return f"user:{claims['email']}"
-    hops = max(0, int(os.getenv("TRUSTED_PROXY_HOPS", "0") or "0"))
-    forwarded = [p.strip() for p in request.headers.get("x-forwarded-for", "").split(",") if p.strip()]
-    if hops and len(forwarded) >= hops:
-        return forwarded[-hops]
-    return request.client.host if request.client else "unknown"
+    return sender_of(request)
 
 
 @app.exception_handler(RequestValidationError)

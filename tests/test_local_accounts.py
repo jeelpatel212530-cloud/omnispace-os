@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import json
 import os
 from typing import Any, Dict
 from unittest.mock import patch
 
 import backend.main as main_mod
-from backend import deps
+from backend import deps, local_accounts
 from backend.auth import AuthError
 from backend.local_accounts import TRIES, LocalAccounts, hashed, matches
 from tests.test_access_control import OTHER
@@ -25,6 +26,9 @@ class TestPasswords(PeopleCase):
             p.start()
             self.addCleanup(p.stop)
         self.addCleanup(main_mod.store.local_passwords.clear)
+        for change in (patch("backend.local_accounts.A_REFUSAL_TAKES", 0), patch.dict("os.environ", {"TRUSTED_PROXY_HOPS": "1"})):
+            change.start()
+            self.addCleanup(change.stop)
 
     def invited(self, email: str, role: str = "INSTRUCTOR") -> str:
         body = {"tenant_id": OTHER, "role": "CENTRAL_ADMIN", "display_name": "Nisha Shah", "email": email, "member_role": role}
@@ -33,8 +37,13 @@ class TestPasswords(PeopleCase):
     def code(self, member: str, who: Dict[str, str] | None = None) -> Any:
         return self.call("POST", f"/api/v1/auth/{OTHER}/codes/{member}", who or self.admin, {"role": "CENTRAL_ADMIN"})
 
-    def enter(self, email: str, password: str, code: str = "") -> Any:
-        return self.call("POST", "/api/v1/auth/password", body={"email": email, "password": password, "code": code})
+    def enter(self, email: str, password: str, code: str = "", sender: str = "10.0.0.1", **headers: str) -> Any:
+        self.client.cookies.clear()
+        return self.call("POST", "/api/v1/auth/password", {"X-Forwarded-For": sender, **headers}, {"email": email, "password": password, "code": code})
+
+    def nisha(self) -> Any:
+        """Somebody with a password, who signed in on her own computer."""
+        return self.enter("nisha@example.com", GOOD, self.code(self.invited("nisha@example.com")).json()["code"])
 
     def session(self, res: Any) -> Dict[str, str]:
         self.assertEqual(res.status_code, 200, res.text)
@@ -123,6 +132,39 @@ class TestPasswords(PeopleCase):
             self.assertIn("not right", self.enter("nisha@example.com", "wrong wrong wrong").json()["detail"])
         self.assertIn("Too many", self.enter("nisha@example.com", GOOD).json()["detail"])
         self.assertEqual(self.enter("nisha@example.com", GOOD, self.code(member).json()["code"]).status_code, 200)
+
+    def test_a_stranger_cannot_keep_somebody_out(self) -> None:
+        self.nisha()
+        for _ in range(TRIES + 1):
+            stranger = self.enter("nisha@example.com", "wrong wrong wrong", sender="203.0.113.7")
+        self.assertIn("Too many", stranger.json()["detail"])
+        self.assertIn("Too many", self.enter("nisha@example.com", GOOD, sender="203.0.113.7").json()["detail"])
+        self.assertEqual(self.enter("nisha@example.com", GOOD).status_code, 200)
+
+    def test_many_strangers_do_not_keep_out_a_browser_that_was_there_before(self) -> None:
+        known = next(f"{name}={value}" for name, value in self.nisha().cookies.items() if "known" in name)
+        for n in range(local_accounts.TRIES_OF_ALL):
+            self.enter("nisha@example.com", "wrong wrong wrong", sender=f"203.0.113.{n}")
+        self.assertIn("Too many", self.enter("nisha@example.com", GOOD, sender="203.0.113.250").json()["detail"])
+        self.assertIn("Too many", self.enter("nisha@example.com", GOOD, sender="203.0.113.251", Cookie=known + "x").json()["detail"])
+        self.assertEqual(self.enter("nisha@example.com", GOOD, sender="203.0.113.252", Cookie=known).status_code, 200)
+
+    def test_another_worker_and_a_new_start_know_the_wrong_tries(self) -> None:
+        self.nisha()
+        for _ in range(TRIES):
+            self.enter("nisha@example.com", "wrong wrong wrong")
+        self.local._wrong.clear()
+        self.assertIn("Too many", self.enter("nisha@example.com", GOOD).json()["detail"])
+
+    def test_wrong_tries_are_written_down_and_the_admin_hears_of_a_pause(self) -> None:
+        self.nisha()
+        for _ in range(TRIES + 3):
+            self.enter("nisha@example.com", "wrong wrong wrong", sender="203.0.113.7")
+        lines = [r for r in self.call("GET", f"/api/v1/audit/{OTHER}", self.admin).json()["lines"] if r["who"] == "nisha@example.com"]
+        self.assertEqual(sum(r["did"] == "SIGN IN REFUSED" for r in lines), TRIES)
+        self.assertTrue(all(r["about"]["from"] == "203.0.113.7" for r in lines if r["did"] == "SIGN IN REFUSED"))
+        self.assertEqual(sum(e["event_type"] == "SIGN_IN_PAUSED" and e["tenant_id"] == OTHER for e in main_mod.store.event_feed), 1)
+        self.assertNotIn("wrong wrong", json.dumps(lines))
 
     def test_an_unknown_address_gets_the_same_answer(self) -> None:
         self.assertEqual(self.enter("nobody@example.com", GOOD).json(), self.enter("apex.admin@example.com", GOOD).json())

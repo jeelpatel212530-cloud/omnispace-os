@@ -36,7 +36,7 @@ from backend.deps import (
 )
 from backend.local_accounts import LONGEST
 from backend.logging_utils import log_event
-from backend.public_address import is_https, public_address
+from backend.public_address import is_https, public_address, sender_of
 from backend.routers.body import Body
 
 router = APIRouter(dependencies=[Depends(require_mutation_auth)])
@@ -100,12 +100,14 @@ def _keep_signed_in(resp: Response, access: str, refresh: str, secure: bool) -> 
 def sign_in_with_password(req: PasswordReq, request: Request) -> JSONResponse:
     """Only on an institution's own server. With a code from the admin the password becomes the new one."""
     try:
-        user, done = local_accounts.sign_in(store, req.email, req.password, req.code)
+        cookie = local_accounts.cookie_name(req.email)
+        user, done = local_accounts.sign_in(store, req.email, req.password, req.code, sender_of(request), request.cookies.get(cookie, ""))
     except AuthError as exc:
         raise HTTPException(status_code=401, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     resp = JSONResponse({"status": done})
+    resp.set_cookie(cookie, local_accounts.known_browser(req.email), max_age=86400 * 365, path="/api/v1/auth/password", httponly=True, samesite="lax", secure=is_https(request))
     _keep_signed_in(resp, auth_manager.issue_session_token(user), auth_manager.issue_refresh_token(user), is_https(request))
     return resp
 
