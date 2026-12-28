@@ -117,6 +117,12 @@ Four AI testers used the test institution (owner, staff and students, an attacke
     Code: `backend/extra_rights.py`. Tests: `test_extra_rights`, and in the browser `extra_rights_count_at_once` and
     `no_right_opens_a_page_that_is_refused` (each right alone, every page). Not possible: an extra role for one building or one department alone.
 
+31. **The specification "Campus Operating System"** (Jeel, 28 December: check it before the deploy, build what is missing). Nearly everything was there. New: computers of the institution do the
+    heavy work (`backend/campus_computers.py`, `backend/solving.py`, [docs/campus_computers.md](docs/campus_computers.md)); everybody sees a building flat and in 3D and finds the way inside and to it
+    (`backend/way_inside.py`, `frontend/way.js`); questions about rooms in Hindi and Gujarati and "And tomorrow?" (`backend/other_languages.py`); attendance by semester; 3D model as glTF; department of a
+    building; closing a whole building; changes sent from other websites are refused. Tests: `test_campus_computers`, `test_way_inside`, `test_other_languages` and additions in six others.
+    Section by section: [docs/FEATURE_MATRIX.md](docs/FEATURE_MATRIX.md). Measured: [docs/TEST_REPORT.md](docs/TEST_REPORT.md).
+
 Gemini's fixes from live test part 1 (25 December, 51 of 64 checks passed, 13 had no screen yet) are merged. Its unfinished rooms draft is kept on the branch `gemini-rooms-draft`.
 
 Compared with `main`, no feature is lost. Two old addresses were replaced on purpose: emergency grants and "service provider" access are now ask, allow or refuse, take back.

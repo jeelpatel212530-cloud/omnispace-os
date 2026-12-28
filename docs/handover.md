@@ -16,7 +16,18 @@ Jeel's other Claude is at its weekly limit until 31 December, 02:30, so this ses
 | List of settings for the first deploy on Render, with costs and what could go wrong | Done: [first_deploy_render.md](first_deploy_render.md) |
 | Every commit of all branches searched for keys and passwords, because the repository is public | Done: only invented test values. Jeel's own e-mail address stands in `main` (`backend/auth.py`, `config.py`, `governance.py`), no longer in `campus-os` |
 
-**Next:** the open items of `future_work.md` that need no decision, then the PDF report since `cdaad7c`. The deploy waits for Jeel's yes.
+| Jeel, 28 December, 20:51: "before any deploy, compare the code with my Campus Operating System specification and build what is missing; 2D and 3D on the institution's own computers, so that no paid Render is needed; everybody of the institution sees the models and finds the way, with Google Maps and GPS" | Done. What was there and what was not: [PROJECT_AUDIT.md](PROJECT_AUDIT.md), section by section in [FEATURE_MATRIX.md](FEATURE_MATRIX.md); what was built, with files and decisions: [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) |
+| The documents the specification names | In `docs/`. `PROGRESS.md` is `progress.md` in the main folder: two names that differ only in capitals are one file on a Mac |
+
+**Worth knowing before you change something there**
+- `solving.py` is the only place that starts a solver. Above 3,000 variables it asks a computer of the institution, if one is connected; `SOLVE_HERE_UP_TO` is where the server refuses instead of trying alone (25,000 on Render).
+- `campus_computers.py` holds its list only in memory. Nothing in it may be needed after a restart.
+- `campus_program.py` is one file that a college downloads and runs. `campus_program.text()` puts it together with `source_reader.py`; what stands after `# ---- the program ----` must not import anything of `backend/`, and `test_campus_computers` watches that.
+- `way_inside.py` reads the published plan (`building_models`), not the draft. Publishing again replaces it.
+- The 3D drawing is one file for both pages: `frontend/plan_view.js`.
+- New in `styles.css`, `sw.js`, `index.html`: run `scripts/sync_asset_version.py` after every change in `frontend/`.
+
+**Next:** the deploy waits for Jeel's yes. Then what stands at the end of [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md).
 The browser tests cannot run in this workspace (no browser may be installed there). They need GitHub's CI or Jeel's Mac.
 
 To bring it into the folder on the Mac, once the branch is on GitHub: `git fetch origin && git merge --ff-only origin/claude/campus-pilot-dec28` (on `campus-os`, with nothing unsaved).

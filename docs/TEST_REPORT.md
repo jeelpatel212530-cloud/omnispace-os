@@ -1,0 +1,139 @@
+# Tests and measurements
+
+28 December 2026, branch `claude/campus-pilot-dec28`. Only what was really run stands here, with its result. "Measured" means on the day and the computer named; "estimated" is said where it is one.
+
+## Tests
+
+| What | Where | Result |
+|---|---|---|
+| All tests on SQLite | Cloud computer, Linux, Python 3.12 | 1,373 tests: 1,351 passed, 22 left out because they need another database |
+| The same on PostgreSQL 16 and MariaDB 10.11, with an ordinary role | The same | 1,373 passed, none left out |
+| Made-up days of a small college | The same | 40 days played, every rule kept. Before the last changes of this evening |
+| Style, types, security patterns, pages and their versions (`scripts/check_all.sh`) | The same | Passed |
+| Known weaknesses of packages (`pip-audit`) | The same, afternoon | None |
+| Backup, put back, compared | The same, afternoon | Identical |
+| Data of `main` with this version | The same, afternoon | Nothing lost, 10 of 10 checks from outside ([first_deploy_render.md](first_deploy_render.md)) |
+| Real server, the real program for the campus, over HTTP | The same, evening | Connected after 0.6 s; rooms, a description of a building and a question worked out by the program; none failed. The language model was a stand-in |
+| Docker image, browser tests | GitHub | On the version of the afternoon (`840c920`): Docker passed; 46 of 49 browser checks passed. The other three were checks that did not know the new pages; they are corrected. Not yet run again |
+
+A test was written before the code for everything that is new. One test of the afternoon was wrong itself (it looked past the wall between institutions) and was corrected, not switched off.
+
+### Which kinds
+
+| Kind | Where |
+|---|---|
+| Rules of planning | `test_allocation`, `test_random_timetables`, `test_exams`, `test_exam_seats`, `test_random_days` |
+| Geometry | `test_building_plans`, `test_generated_plans`, `test_way_inside` |
+| Addresses, rights, institutions | `test_access_control`, `test_institution_privacy`, `test_extra_rights`, `test_hardening_gate` |
+| Database, saving, restart | `test_storage_postgres`, `test_saving`, `test_encryption_and_backup`, `test_large_files` |
+| Attacks | `test_outbound`, `test_size_limits`, `test_request_limits`, `test_security_findings_gemini`, `test_findings_codex_round2` and `3` |
+| Model: wrong tool, invented number, orders in a document, no answer, broken answer | `test_ai_models`, `test_cloud_choice`, `test_supervisor`, `test_knowledge`, `test_campus_computers` |
+| Browser | `tests/e2e` |
+
+## Measurements
+
+### Planning, compared with a careful person who has a list
+
+`python -m tests.planning_benchmark`, made-up classes, four processors. "By hand" gives one class after the other a free room and never goes back.
+
+| Classes | Way | Without a room | Empty seats in an hour of class, on average | Time | Rules broken |
+|---|---|---|---|---|---|
+| 220 in 27 rooms | First room that fits | 0 | 20.4 | at once |  |
+| 220 in 27 rooms | Smallest room that fits | 0 | 8.9 | at once |  |
+| 220 in 27 rooms | Largest class first | 0 | 8.9 | at once |  |
+| 220 in 27 rooms | **OmniSpace** | 0 | 8.8 | 12.3 s | 0 |
+| | *OmniSpace says:* | proven: no more classes fit | | | |
+| 400 in 27 rooms | First room that fits | 14 | 20.1 | at once |  |
+| 400 in 27 rooms | Smallest room that fits | 14 | 12.6 | at once |  |
+| 400 in 27 rooms | Largest class first | 15 | 11.6 | at once |  |
+| 400 in 27 rooms | **OmniSpace** | 2 | 12.1 | 15.5 s | 0 |
+| | *OmniSpace says:* | proven: no more classes fit | | | |
+| 600 in 50 rooms | First room that fits | 17 | 16.9 | at once |  |
+| 600 in 50 rooms | Smallest room that fits | 12 | 9.6 | at once |  |
+| 600 in 50 rooms | Largest class first | 13 | 9.1 | at once |  |
+| 600 in 50 rooms | **OmniSpace** | 8 | 9.6 | 15.6 s | 0 |
+| | *OmniSpace says:* | perhaps more would fit with more time | | | |
+
+| Exams | Time | Planned | Rules broken |
+|---|---|---|---|
+| 40 exams, 10 groups, 12 days | 0.6 s | 40 of 40 | 0 |
+| 150 exams, 30 groups, 19 days | 8.6 s | 150 of 150 | 0 |
+
+**What it says:** with many free rooms a list does as well. When rooms are scarce, 14 classes stay without a room by hand and 2 with OmniSpace, in the same 27 rooms. The empty seats are then about the same,
+because more classes sit somewhere. A person would need hours for such a list; that is an estimate.
+
+### Answers of the server
+
+`python -m tests.benchmarks`. Linux-6.18.44-fc-v5796-x86_64-with-glibc2.39, Python 3.12.3, one worker, SQLite. Asked from the same computer, so without a network.
+
+**27 rooms**
+
+| What | Asked | Middle | 95 of 100 within | Refused or failed |
+| --- | --- | --- | --- | --- |
+| Everything a page needs (`/state`) | 60 | 13 ms | 17 ms | 0 |
+| Free rooms | 60 | 7 ms | 9 ms | 0 |
+| A question to the assistant, without a model | 60 | 14 ms | 18 ms | 0 |
+| Tasks and approvals | 60 | 7 ms | 8 ms | 0 |
+| Look ahead | 60 | 47 ms | 69 ms | 0 |
+| Booking a room (saved) | 60 | 10 ms | 13 ms | 0 |
+
+**427 rooms**
+
+| What | Asked | Middle | 95 of 100 within | Refused or failed |
+| --- | --- | --- | --- | --- |
+| Everything a page needs (`/state`) | 30 | 27 ms | 37 ms | 0 |
+| Free rooms | 30 | 20 ms | 29 ms | 0 |
+| A question to the assistant, without a model | 30 | 32 ms | 56 ms | 0 |
+| Tasks and approvals | 30 | 8 ms | 9 ms | 0 |
+| Look ahead | 30 | 46 ms | 75 ms | 0 |
+| Booking a room (saved) | 30 | 23 ms | 33 ms | 0 |
+
+**Many people at once, 427 rooms**
+
+Nine of ten requests read, one books a room. Nobody waits between two requests, so one line here stands for many more real people.
+
+| At once | Requests a second | Middle | 95 of 100 within | Server errors |
+| --- | --- | --- | --- | --- |
+| 1 | 36 | 25 ms | 49 ms | 0 |
+| 10 | 28 | 192 ms | 1174 ms | 0 |
+| 40 | 23 | 775 ms | 4046 ms | 0 |
+
+After all of this the server used 141 MB of memory and had computed for 00:00:37 (minutes:seconds). The database was 2.2 MB.
+
+**What it says:** one process answers 23 to 36 requests a second. If a person asks for something every 20 seconds, that is enough for about 500 people at the same time; **this is estimated**. Render's free
+plan has a much weaker processor than this computer, so expect clearly less there. It was not measured.
+
+### Buildings
+
+Middle and 95 of 100 within, on the same computer:
+
+| | 4 floors, 58 parts | 20 floors, 522 parts |
+|---|---|---|
+| Drawing it from the finished description | 0.8 ms | 4.2 ms |
+| Checking every rule | 0.3 ms | 2.8 ms |
+| The way to a room | 1.3 ms | 13.7 ms |
+| 3D file (glTF) | 2.2 ms, 94 kB | 21 ms, 847 kB |
+
+The phone or computer of the person draws the 3D picture. How smooth that is on a cheap phone was **not measured**.
+
+### Memory of the server
+
+| | Alone | With a computer of the institution |
+|---|---|---|
+| 200 classes, 150 rooms | 320 MB | 180 MB |
+| 300 classes, 300 rooms | 600 MB | 232 MB |
+
+Render's free plan has 512 MB.
+
+### Language model
+
+| | Result |
+|---|---|
+| Without a model | 14 ms for a question (27 rooms), no cost |
+| `qwen3:4b-instruct` on a Mac M4 without a graphics card | 4 to 16 s an answer, measured on 27 December by the other Claude, five questions |
+| Services outside | **Not measured**, no key was used. OmniSpace counts tokens and cost of each call itself |
+| Share of tasks done right, right tool chosen, with a model | **Not measured on 28 December.** `tests/ai_evaluation.py` does it as soon as a model runs |
+
+## Not tested
+
+Render itself; Google sign-in at the real address; real sensors, attendance machines, SQL Server, ERP; a graphics card; GPS in a real building; people who do not know the program.

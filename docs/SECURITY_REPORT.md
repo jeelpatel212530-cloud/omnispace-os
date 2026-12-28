@@ -39,7 +39,6 @@ Google Maps, which then knows what Google Maps knows.
 ## Open
 
 - `X-Forwarded-For` behind Render: the owner has to compare the shown address once after the deploy ([first_deploy_render.md](first_deploy_render.md)).
-- The repository is public, and an e-mail address of the owner stands in the code of `main`.
-- The Google client secret and the GitHub recovery codes lie in the Downloads folder of the owner.
+- What only the owner can put in order outside the code stands in [../future_work.md](../future_work.md), "Outside the code". The repository is public: everything in it can be read by anybody.
 - No test by an independent company. For more than a pilot that is worth its price.
 - Whether an institution may do all this under its own rules and the law on data protection (in India the DPDP Act) is for the institution and its lawyers. Nobody has checked it.

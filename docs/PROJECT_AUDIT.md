@@ -8,7 +8,7 @@ Read were the code, not only the documents; what counts as there has a test that
 
 | | |
 |---|---|
-| Server | Python 3.12, FastAPI, one process; about 42,000 lines in `backend/`, 330 addresses in `backend/routers/` ([api.md](api.md)) |
+| Server | Python 3.12, FastAPI, one process; about 42,000 lines in `backend/`, 331 addresses in `backend/routers/` ([api.md](api.md)) |
 | Pages | HTML, CSS and plain JavaScript in `frontend/`, no build step and no script from outside; 33 scripts, about one for each part of the menu |
 | Data | PostgreSQL (Neon in the cloud) or SQLite; one row for each record, walls between institutions in the database itself ([database.md](database.md)) |
 | Solving | Google OR-Tools (CP-SAT) for rooms, exams and invigilators |

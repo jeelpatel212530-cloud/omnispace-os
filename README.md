@@ -13,7 +13,7 @@ A complete, runnable, 100% free-to-host full-stack web application unifying all 
 
 ## Guides
 
-[Installing](docs/installation_guide.md) · [Admins](docs/admin_guide.md) · [Students, teachers, facility managers](docs/user_guide.md) · [Demo data](docs/demo_data.md) · [API](docs/api.md) · [Database](docs/database.md)
+[What is there and what is not](docs/FEATURE_MATRIX.md) · [How it is built](docs/SYSTEM_ARCHITECTURE.md) · [Installing](docs/installation_guide.md) · [Admins](docs/admin_guide.md) · [Students, teachers, facility managers](docs/user_guide.md) · [Demo data](docs/demo_data.md) · [API](docs/api.md) · [Database](docs/database.md)
 
 ## Run Locally (Free)
 
