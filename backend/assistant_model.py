@@ -5,7 +5,8 @@ asked this way: what the tools say can hold names of classes and teachers.
 The model decides which of the tools below to ask, and puts what they say into words. It has no tool that changes
 anything: at most it proposes an instruction, which the person sees and presses, and which then goes the same way as if
 they had typed it. Its answer is thrown away when it holds a number that no tool gave, or claims that something was done.
-What a document says is never proved by the question: "is the fine 50?" does not make 50 a number that the document gave.
+What a document says is never proved by the question: "is the fine 50?" does not make 50 a number that the document gave. It gets one
+more try when a number is wrong or when it did not look at a document that fits.
 """
 
 from __future__ import annotations
@@ -43,7 +44,7 @@ TOOLS = [
           instruction="Like 'Book A101 tomorrow 3 to 4 pm for Physics' or 'Report a broken projector in A101'"),
 ]
 NO_TOOL_YET = "You answered without a tool. Call the tool that fits this question now: {question}"
-NOT_GIVEN = "Your answer holds a number that no tool gave: {numbers}. Say it again with the numbers of the tools only, and do not calculate."
+NOT_GIVEN = "Your answer holds a number that no tool gave: {numbers}. Say it again with the numbers of the tools only. If you multiply, write both numbers too, like '3 days at 7 are 21'."
 
 
 @dataclass
@@ -124,7 +125,13 @@ def ask_model(
             break
 
     def not_given(text: str) -> set[str]:
-        return numbers_in(text) - _given(known if sources else [*known, *asked])
+        said, given = numbers_in(text), _given(known if sources else [*known, *asked])
+        # "5 days at 2 rupees are 10 rupees": one from the tools, one from the question, and both are there for everybody to check
+        for ours in numbers_in(" ".join(asked)) & said:
+            products = {str(int(ours) * int(theirs)) for theirs in given & said if int(theirs) > 1} & said
+            if products and int(ours) > 1:
+                given = given | {ours} | products
+        return said - given
 
     def once_more(text: str) -> bool:
         """Whether something is told or shown to the model after which it may answer better: numbers it made up, or passages it did not look for."""

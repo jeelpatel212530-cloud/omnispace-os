@@ -202,7 +202,9 @@ jobs:
         run: docker compose --env-file deploy/onprem/.env.onprem -f docker-compose.onprem.yml --profile llm-load run --rm llm-load
       - name: Start it, step 6
         run: |
+          sudo ss -ltnp '( sport = :80 or sport = :443 )'  # nobody else should be there
           $UP up -d --build 2>&1 | tail -15
+          docker ps --format '{{.Names}}' | grep -q proxy || { sudo ss -tanp '( sport = :80 or sport = :443 )'; sleep 15; $UP up -d 2>&1 | tail -5; }
           for _ in $(seq 60); do curl -ksf https://localhost/health/ready > /dev/null && break; sleep 2; done
           curl -ks https://localhost/health/ready | python3 -m json.tool
       - name: Take the internet away from it

@@ -340,9 +340,10 @@ class TestFromTheTimetable(AllocationCase):
     def test_a_class_without_a_room_is_not_in_the_way_of_the_plan(self) -> None:
         for room in ("A102", "A103", "S101", "S102"):
             self.change(room, status="MAINTENANCE")
+        then = self.days_from_now(7)
         for n, people in enumerate((60, 10)):
             with deps.persistence.change(self.store, COLLEGE):
-                self.add_class("A101", 60 * 24 * 7, 60 * 24 * 7 + 60, name=f"C{n}", attendee_count=people)
+                self.add_class("A101", then, then + 60, name=f"C{n}", attendee_count=people)
         self.change("A101", capacity=30)
         first = self.rows()[0]["start_time"]
         day = str(parse_iso(first).date())

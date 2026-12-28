@@ -219,6 +219,13 @@ class TestDocuments(KnowledgeCase):
         deps.knowledge._ready.clear()
         self.assertIn("5 rupees", self.ask("How much does a late book cost?")["response"])
 
+    def test_one_sentence_that_fits_well_is_enough(self) -> None:
+        self.add(LIBRARY)
+        said = self.ask("What do I pay if I bring my book back 5 days late?")
+        self.assertIn("A late book costs 5 rupees a day", said["response"])
+        self.assertEqual(said["sources"], ["Library.txt"])
+        self.assertEqual(self.ask("Who may enter the server room at night with a book?")["sources"], [])
+
 
 class ModelCase(KnowledgeCase):
     """With a language model that says what the test wants."""
@@ -326,6 +333,15 @@ class TestTheModel(ModelCase):
         self.answers = ["It costs 25 rupees.", "It costs 25 rupees."]
         self.assertNotEqual(self.ask("How much does a late book cost after 7 days?")["llm_provider"], "local_llm")
         self.assertEqual(self.answers, [])
+
+    def test_it_may_multiply_when_everybody_can_see_what(self) -> None:
+        self.add(LIBRARY)
+        question = "How much does a late book cost after 7 days?"
+        self.answers = ["5 rupees a day for 7 days, that is 35 rupees."]
+        self.assertEqual(self.ask(question)["llm_provider"], "local_llm")
+        for wrong in ("That is 35 rupees.", "5 rupees a day for 7 days, that is 45 rupees.", "7 rupees a day.", "7 rupees a day, from 9:00 on 1 desk."):
+            self.answers = [wrong, wrong]
+            self.assertNotEqual(self.ask(question)["llm_provider"], "local_llm", wrong)
 
     def test_a_document_that_it_did_not_look_at_is_shown_to_it(self) -> None:
         self.add(LIBRARY)

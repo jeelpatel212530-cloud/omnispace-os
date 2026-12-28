@@ -236,10 +236,10 @@ class Knowledge:
         asked = set(words(question))
         for passage in sorted(self.search(tenant_id, role, question), key=lambda p: -p.covers):
             hits = len(asked & set(words(passage.text)))
-            if passage.covers >= 0.6 and hits >= min(2, len(asked)):
-                said = best_sentences(passage.text, asked)
-                if asked & set(words(said)):  # not when the words stood only in a sentence that is left out
-                    return said, passage
+            said = best_sentences(passage.text, asked)
+            there = len(asked & set(words(said)))  # 0 when the words stood only in a sentence that is left out
+            if there and passage.covers >= 0.6 and hits >= min(2, len(asked)) or there >= 3 and passage.covers >= 0.35:
+                return said, passage
         return None
 
 

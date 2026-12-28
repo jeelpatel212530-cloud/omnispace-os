@@ -649,7 +649,8 @@ class AICopilotAgent:
             found = self._ask_local_model(a, on_screen, parts, answer.text if several and answer.tool != "help" else "")
             if found:
                 return found
-        for part in dict.fromkeys([a.text, *parts]):
+        # with a half that is about the campus the question is not read as one, or that half would get no answer
+        for part in dict.fromkeys([*parts, a.text] if several and answer.tool != "help" else [a.text, *parts]):
             quoted = self.knowledge.quote(a.tenant_id, a.role, part)
             if quoted:
                 words, passage = quoted

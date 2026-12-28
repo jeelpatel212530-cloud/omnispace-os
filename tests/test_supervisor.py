@@ -179,7 +179,8 @@ class TestTasks(TaskCase):
         self.assertIn("does not know who writes which exam", task["why"])
 
     def test_rooms_for_the_timetable(self) -> None:
-        moved = self.add_class("A103", 60 * 24 * 2, 60 * 24 * 2 + 60, attendee_count=50)  # 30 seats
+        then = self.days_from_now(2)
+        moved = self.add_class("A103", then, then + 60, attendee_count=50)  # 30 seats
         first, last = ((utc_now() + timedelta(days=n)).date().isoformat() for n in (1, 5))
         task = self.work(self.new("Fix the room problems", args={"first_day": first, "last_day": last}))
         self.assertEqual(task["status"], "NEEDS_YES", task)
