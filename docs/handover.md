@@ -3,6 +3,13 @@
 Written on 26 December 2026 and kept up to date by each Claude session. For the next one.
 State and order of work are in `progress.md`; this is only what one cannot see from the code.
 
+## Since 28 December 2026: branch `campus-os`
+
+The six areas and the campus operating system are on the branch `campus-os`, 32 commits after `pilot-readiness` (`cdaad7c`), which was left as it was. The working copy was
+`OmniSpace_test&guide_report/omnispace_build`, branch `six-areas`. Reports, live tests and PDFs are in `OmniSpace_test&guide_report`; begin with `START_HERE.md` there.
+The new version needs `ortools` and `pypdf`: run `pip install -r requirements.txt` in `.venv` once before starting it from this folder.
+After a change of addresses or collections: `scripts/make_reference.py` writes `docs/api.md` and `docs/database.md` again.
+
 ## One writer (Jeel, 26 December, 21:05)
 
 Two Claude sessions were working on this folder at the same time. Jeel wants all of it in one: the session that supervises Gemini's live test (its last commits are
