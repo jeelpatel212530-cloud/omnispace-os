@@ -15,6 +15,8 @@
 | Data of `main` with this version | The same, afternoon | Nothing lost, 10 of 10 checks from outside ([first_deploy_render.md](first_deploy_render.md)) |
 | Real server, the real program for the campus, over HTTP | The same, evening | Connected after 0.6 s; rooms, a description of a building and a question worked out by the program; none failed. The language model was a stand-in |
 | Everything on GitHub, version `33b0bcb`: Docker image, all tests on SQLite and PostgreSQL, putting a backup back, browser | GitHub, run 52342138241 | Passed. Browser: 6 of 6 scenarios, 49 of 49 daily jobs, every button as each of 9 kinds of people without an error of the server |
+| After the findings of Gemini and Codex, version `875f7ce`: Docker image, all tests on SQLite and PostgreSQL, putting a backup back | GitHub, run 52363578213 | Passed |
+| Browser, version `eace226` | GitHub, run 52371505704 | Passed: 6 of 6 scenarios, 49 of 49 daily jobs, every button as each of 9 kinds of people without an error of the server |
 | **Own server, installed from the guide**, version `ff9676d`, and again `875f7ce` after the findings of Gemini and Codex: a fresh computer with 4 processors, 16 GB and no graphics card; the internet is taken away after the installation | GitHub, runs 52355467532 and 52363587727 | Passed: signing in with the code, a building, a teacher, a booking, 150 classes in 0.6 s, a document. After every program was killed at once, and after the database was deleted and the backup put back, everything was there. No error in any log |
 | The language model there, `qwen3:4b-instruct` | The same runs | 5 of 5 questions right both times, all by the model, 38 s and 61 s in the middle. The Spanish and the Hindi question were understood and answered in English |
 
