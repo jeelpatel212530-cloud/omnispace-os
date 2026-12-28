@@ -76,7 +76,7 @@ turns speech into text at Google, before OmniSpace gets it. Say roll numbers, no
 
 ## Connecting a machine
 
-`POST /api/v1/connectors/{institution}/attendance` with the header `X-Connector-Key` (made under *Room sensors*):
+`POST /api/v1/connectors/{institution}/attendance` with the header `X-Connector-Key` (made under *Room sensors*, for attendance; a key for counting people is refused):
 
 ```json
 {"events": [{"person": "21CS045", "at": "2027-01-05T09:03:00+05:30", "room": "LH-204", "direction": "IN"}]}

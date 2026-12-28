@@ -48,7 +48,9 @@ GOOGLE_FALLBACK_USERINFO_ENDPOINT = "https://openidconnect.googleapis.com/v1/use
 SESSION_COOKIE_NAME = "omnispace_session"
 REFRESH_COOKIE_NAME = "omnispace_refresh"
 REFRESH_COOKIE_PATH = "/api"  # /api/auth and /api/v1/auth both need it, to renew and to sign out
-SENSOR_KEY = "snk"  # how the key of an institution's sensors begins
+SENSOR_KEY = "snk"  # how the key of an institution's own devices begins. Then comes what it is for: snk_counts_...
+COUNTS, ATTENDANCE, LISTS = "counts", "attendance", "lists"  # how many are in a room; who came; timetable and other lists
+PURPOSES = {COUNTS: "counting people in rooms", ATTENDANCE: "attendance", LISTS: "timetables and other lists"}
 STATE_COOKIE_NAME = "omnispace_oauth_state"
 
 
@@ -192,6 +194,7 @@ class AuthManager:
         self.member_joined: Callable[[Dict[str, Any]], None] = lambda user: None
         # When True, only the owner, ADMIN_EMAILS, invited people and approved domains can sign up.
         self.invite_only = False
+        self.shared_server = False  # several institutions use it (DEPLOY_MODE=saas), set in backend/deps.py
         self.allowed_domains = self._parse_allowed_domains(os.getenv("ALLOWED_EMAIL_DOMAINS", ""))
         self._oidc_cache: Optional[Dict[str, str]] = None
         # Step 1: Durable role-switch state (Postgres / SQLite)
@@ -233,9 +236,11 @@ class AuthManager:
         zone_id: str = "",
         label: str = "Room Kiosk",
         ttl_days: int = 90,
+        purpose: str = "",
     ) -> Dict[str, Any]:
-        """A key for one device. A door tablet's names its room; a sensor key names none."""
-        token_id = f"{'kdt' if space_id else SENSOR_KEY}_{secrets.token_hex(8)}"
+        """A key for one device. A door tablet's names its room; another device's names what it is for."""
+        kind = "kdt" if space_id else f"{SENSOR_KEY}_{purpose}" if purpose else SENSOR_KEY
+        token_id = f"{kind}_{secrets.token_hex(8)}"
         secret_part = secrets.token_urlsafe(24)
         raw_token = f"{token_id}.{secret_part}"
         expires_at = (datetime.now(timezone.utc) + timedelta(days=max(1, int(ttl_days)))).isoformat()
@@ -269,17 +274,34 @@ class AuthManager:
         """An institution's own sensor keys that still work, without their secret part."""
         now = datetime.now(timezone.utc)
         return [
-            {"key_id": k["token_id"], "label": k["label"], "expires_at": k["expires_at"]}
+            {"key_id": k["token_id"], "label": k["label"], "expires_at": k["expires_at"], "purpose": self.purpose_of(k["token_id"])}
             for k in self.persistence.list_kiosk_tokens(tenant_id)
             if not k["space_id"] and not k["revoked"] and datetime.fromisoformat(k["expires_at"]) > now
         ]
 
-    def may_send_readings(self, raw_key: Optional[str], tenant_id: str) -> bool:
-        """An institution's own key writes only there. The server's key works until the institution has its own."""
+    @staticmethod
+    def purpose_of(key_id: str) -> str:
+        """It is part of the saved id, so nobody can change it. Keys from before 28 December 2026 name none: they only count."""
+        purpose = key_id.removeprefix(f"{SENSOR_KEY}_").rpartition("_")[0]
+        return purpose if purpose in PURPOSES else COUNTS
+
+    def may_send(self, raw_key: Optional[str], tenant_id: str, purpose: str) -> bool:
+        """
+        An institution's own key writes only there, and only what it is for. The server's key only counts, and ends for good when the
+        institution makes a key of its own. On a server that several share it also ends when the institution has people.
+        """
         own = self.sensor_key(raw_key)
         if own:
-            return own["tenant_id"] == tenant_id
-        return bool(raw_key) and self.verify_connector_key(raw_key) and not self.sensor_keys(tenant_id)
+            if own["tenant_id"] != tenant_id:
+                return False
+            if self.purpose_of(own["token_id"]) != purpose:
+                raise PermissionDeniedError(f"This key is for another purpose. Make one for {PURPOSES[purpose]} under Room sensors.")
+            return True
+        if not raw_key or purpose != COUNTS or not self.verify_connector_key(raw_key):
+            return False
+        if any(not k["space_id"] for k in self.persistence.list_kiosk_tokens(tenant_id)):  # also one that was ended
+            return False
+        return not (self.shared_server and self.persistence.has_users(tenant_id))
 
     def verify_kiosk_device_token(
         self,

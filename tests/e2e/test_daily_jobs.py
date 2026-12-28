@@ -695,7 +695,7 @@ def own_data_is_found_and_brought_in(browser: Browser) -> None:
     # It sends its timetable, and later one that is empty: nothing is cancelled without a yes to exactly that.
     send = """async ([source, days]) => {
       const post = (path, body, more = {}) => fetch(path, { method: "POST", headers: { "Content-Type": "application/json", ...more }, body: JSON.stringify(body) }).then((r) => r.json());
-      window.testKey ||= (await post(`/api/v1/connectors/${state.tenantId}/keys`, { label: "ERP" })).key;
+      window.testKey ||= (await post(`/api/v1/connectors/${state.tenantId}/keys`, { label: "ERP", purpose: "lists" })).key;
       const lines = days ? [{ line: 1, course_code: "Robotics", room_code: "Z-101", day: days, start_time: "18:00", end_time: "19:00" }] : [];
       return (await post(`/api/v1/connectors/${state.tenantId}/source-lines`, { source_id: source, lines }, { "X-Connector-Key": window.testKey })).state;
     }"""

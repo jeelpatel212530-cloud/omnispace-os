@@ -29,6 +29,7 @@ from backend.audit_trail import AuditTrail
 from backend.attendance_assistant import AttendanceAssistant
 from backend.assistant import AICopilotAgent
 from backend.auth import (
+    COUNTS,
     SESSION_COOKIE_NAME,
     AuthError,
     AuthManager,
@@ -130,6 +131,7 @@ _starting = persistence.start(store)
 _this_start = current_work.set(_starting)
 
 auth_manager = AuthManager(persistence, require_auth_default=settings.require_auth)
+auth_manager.shared_server = settings.deploy_mode == "saas"
 license_verifier = Ed25519LicenseVerifier(
     public_key_path=settings.license_public_key_path,
     public_key_hex=settings.license_public_key_hex,
@@ -657,9 +659,9 @@ def _require_role(role: str, allowed_roles: Iterable[str]) -> None:
         raise PermissionDeniedError("You don't have permission to do this. Ask your organisation's admin.")
 
 
-def _authorize_device(request: Optional[Request], tenant_id: str, allowed_roles: Iterable[str]) -> Tuple[str, str]:
-    """Allow a sensor or collector whose X-Connector-Key is good for this institution, otherwise fall back to a user check."""
-    if auth_manager.may_send_readings(_connector_key(request), tenant_id):
+def _authorize_device(request: Optional[Request], tenant_id: str, allowed_roles: Iterable[str], purpose: str = COUNTS) -> Tuple[str, str]:
+    """Allow a device whose X-Connector-Key is good for this institution and purpose, otherwise fall back to a user check."""
+    if auth_manager.may_send(_connector_key(request), tenant_id, purpose):
         return tenant_id, "CONNECTOR"
     return _authorize(request, tenant_id, allowed_roles)
 

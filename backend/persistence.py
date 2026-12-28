@@ -781,6 +781,9 @@ class PersistenceManager:
         row = self._one(f"{SELECT_USER} WHERE email = ?", (email.strip().lower(),))
         return self._user(row) if row else None
 
+    def has_users(self, tenant_id: str) -> bool:
+        return self._one("SELECT 1 FROM omnispace_users WHERE tenant_id = ? LIMIT 1", (tenant_id,)) is not None
+
     def list_users(self, tenant_id: Optional[str] = None) -> List[Dict[str, Any]]:
         where, params = ("WHERE tenant_id = ?", (tenant_id,)) if tenant_id else ("", ())
         with self._db() as db:

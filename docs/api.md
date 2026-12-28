@@ -173,7 +173,7 @@ Made by `scripts/make_reference.py` from the running app. The full description, 
 | `POST` | `/api/v1/connectors/wifi-snmp/ingest` | Ingest Wifi Snmp |
 | `GET` | `/api/v1/connectors/wifi-snmp/mappings` | List Wifi Snmp Mappings |
 | `POST` | `/api/v1/connectors/wifi-snmp/mappings` | Upsert Wifi Snmp Mapping |
-| `POST` | `/api/v1/connectors/{target_tenant_id}/keys` | A key with which this institution's own sensors and Wi-Fi collector send counts. Shown once, never again. |
+| `POST` | `/api/v1/connectors/{target_tenant_id}/keys` | A key for one device of this institution, good for one purpose: counts, attendance or lists. Shown once, never again. |
 | `GET` | `/api/v1/connectors/{target_tenant_id}/keys` | List Sensor Keys |
 | `DELETE` | `/api/v1/connectors/{target_tenant_id}/keys/{key_id}` | End Sensor Key |
 

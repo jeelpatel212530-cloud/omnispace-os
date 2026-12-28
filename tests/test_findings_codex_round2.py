@@ -232,7 +232,7 @@ class TestTheQuestionForTheCampusProgram(RoundTwoCase):
     def setUp(self) -> None:
         super().setUp()
         self.made = self.send("connect", name="ERP", given={"kind": "CAMPUS_PROGRAM"}, plan=self.plan(table="", columns={}))["source"]
-        self.key = {"X-Connector-Key": self.call("POST", f"/api/v1/connectors/{COLLEGE}/keys", self.admin, {"label": "ERP"}).json()["key"]}
+        self.key = {"X-Connector-Key": self.call("POST", f"/api/v1/connectors/{COLLEGE}/keys", self.admin, {"label": "ERP", "purpose": "lists"}).json()["key"]}
         self.assertEqual(self.deliver("Mon/Tue/Wed")["state"], "OK")
 
     def deliver(self, days: str = "") -> dict:
@@ -361,7 +361,7 @@ class TestTheListOfRooms(RoundTwoCase):
 
         table = source_reader.Table("rooms", list(self.COLUMNS.values()), [["A101", "Science Block", "upstairs", 60, "Lab"], ["A102", "", "", "", ""]])
         made = self.send("connect", name="ERP", given={"kind": "CAMPUS_PROGRAM"}, plan={"what": "ROOMS"})["source"]
-        key = {"X-Connector-Key": self.call("POST", f"/api/v1/connectors/{COLLEGE}/keys", self.admin, {"label": "ERP"}).json()["key"]}
+        key = {"X-Connector-Key": self.call("POST", f"/api/v1/connectors/{COLLEGE}/keys", self.admin, {"label": "ERP", "purpose": "lists"}).json()["key"]}
         res = self.call("POST", f"/api/v1/connectors/{COLLEGE}/source-lines", key, {
             "source_id": made["source_id"], "lines": source_reader.room_lines(table, self.COLUMNS)})
         self.assertEqual((res.status_code, res.json()["left_out"]), (200, []), res.text)

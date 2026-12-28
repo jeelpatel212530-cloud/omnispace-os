@@ -290,7 +290,7 @@ class TestAttendance(AttendanceCase):
         self.assertEqual(self.percent(group)["classes"], 0)
 
     def came(self, *events) -> dict:
-        key = self.call("POST", f"/api/v1/connectors/{COLLEGE}/keys", self.admin, {"label": "Machine"}).json()["key"]
+        key = self.call("POST", f"/api/v1/connectors/{COLLEGE}/keys", self.admin, {"label": "Machine", "purpose": "attendance"}).json()["key"]
         res = self.call("POST", f"/api/v1/connectors/{COLLEGE}/attendance", {"X-Connector-Key": key}, {"events": list(events)})
         self.assertEqual(res.status_code, 200, res.text)
         return res.json()

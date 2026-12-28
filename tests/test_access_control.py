@@ -225,7 +225,7 @@ class TestDevices(AccessControlCase):
         import os
         from unittest.mock import patch
 
-        with patch.dict(os.environ, {"CONNECTOR_API_KEY": "test-connector-key-24-characters"}):
+        with patch.dict(os.environ, {"CONNECTOR_API_KEY": "test-connector-key-24-characters"}), patch.object(self.am, "shared_server", False):
             key = {"X-Connector-Key": "test-connector-key-24-characters"}
             reading = {"space_id": "sp-lh204", "anon_device_count": 3}
             self.assertEqual(self.call("POST", "/api/v1/telemetry/webhook", key, reading, tenant_id=HOME).status_code, 200)

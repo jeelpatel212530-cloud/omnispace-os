@@ -276,7 +276,7 @@ class TestWhoSeesWhat(AttendanceCase):
 
 class TestMachines(AttendanceCase):
     def key(self) -> dict:
-        return {"X-Connector-Key": self.call("POST", f"/api/v1/connectors/{COLLEGE}/keys", self.admin, {"label": "Gate"}).json()["key"]}
+        return {"X-Connector-Key": self.call("POST", f"/api/v1/connectors/{COLLEGE}/keys", self.admin, {"label": "Gate", "purpose": "attendance"}).json()["key"]}
 
     def came(self, *events, key: dict | None = None, status: int = 200) -> dict:
         res = self.call("POST", f"/api/v1/connectors/{COLLEGE}/attendance", key or self.key(), {"events": list(events)})

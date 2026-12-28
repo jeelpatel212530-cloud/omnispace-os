@@ -13,23 +13,24 @@
       may("sensorKeys") ? api(withRole(`/api/v1/connectors/${here()}/keys`)) : { keys: [] },
     ]);
     fill("accessPoints", maps.mappings.map((m) => `<li><span><strong>${esc(m.ap_id)}</strong> counts people in ${esc(m.room_code)}</span></li>`).join("") || '<li class="muted">No access point is linked to a room yet.</li>');
-    fill("sensorKeys", keys.keys.map((k) => `<li><div><strong>${esc(k.label)}</strong><div class="muted">${esc([k.expires_at && `good until ${dayName(campusParts(k.expires_at).date, true)}`, k.last_used_at ? `last used ${when(k.last_used_at)}` : "not used yet"].filter(Boolean).join(" · "))}</div></div>
-      <button type="button" class="btn small danger" data-act="endKey" data-id="${esc(k.key_id)}" data-label="${esc(k.label)}">End this key</button></li>`).join("") || '<li class="muted">No key yet. Your sensors and Wi-Fi collector need one.</li>');
+    fill("sensorKeys", keys.keys.map((k) => `<li><div><strong>${esc(k.label)}</strong><div class="muted">${esc([MAY_SEND[k.purpose], k.expires_at && `good until ${dayName(campusParts(k.expires_at).date, true)}`, k.last_used_at ? `last used ${when(k.last_used_at)}` : "not used yet"].filter(Boolean).join(" · "))}</div></div>
+      <button type="button" class="btn small danger" data-act="endKey" data-id="${esc(k.key_id)}" data-label="${esc(k.label)}">End this key</button></li>`).join("") || '<li class="muted">No key yet. Each device that sends something here needs one.</li>');
   }
   onChange("wifiToggle", async (on) => {
     await send("PATCH", "/api/v1/organization/settings", { wifi_polling_enabled: on });
     return changed(on ? "Counting by Wi-Fi is on." : "Counting by Wi-Fi is off.");
   });
+  const MAY_SEND = { counts: "sends how many people are in a room", attendance: "sends attendance", lists: "sends timetables and other lists" };
   onSubmit("sensorKeyForm", async (f, form) => {
-    const k = await api(`/api/v1/connectors/${here()}/keys`, { method: "POST", body: JSON.stringify({ role: state.role, label: f.label }) });
+    const k = await api(`/api/v1/connectors/${here()}/keys`, { method: "POST", body: JSON.stringify({ role: state.role, label: f.label, purpose: f.purpose }) });
     form.reset();
     await drawSensors();
     openDialog(`<h2>Key for ${esc(k.label)}</h2><p>Copy it now. For safety it is never shown again.</p><p><code class="secret">${esc(k.key)}</code></p>
-      <p class="muted">Send it with every reading, in the header <code>X-Connector-Key</code>.</p>
-      <div class="inline-actions"><button type="button" class="btn primary" data-act="copy" data-text="${esc(k.key)}">Copy the key</button><button type="button" class="btn" data-close>I have saved it</button></div>`, "Sensor key");
+      <p class="muted">A device with this key only ${esc(MAY_SEND[k.purpose])}. It sends the key along every time, in the header <code>X-Connector-Key</code>.</p>
+      <div class="inline-actions"><button type="button" class="btn primary" data-act="copy" data-text="${esc(k.key)}">Copy the key</button><button type="button" class="btn" data-close>I have saved it</button></div>`, "Device key");
   });
   actions.endKey = async ({ id, label }) => {
-    if (!await ask(`End the key ${label}?`, "Everything that uses it stops sending counts at once.", "End the key")) return undefined;
+    if (!await ask(`End the key ${label}?`, "The device that uses it cannot send anything any more, at once.", "End the key")) return undefined;
     await api(withRole(`/api/v1/connectors/${here()}/keys/${encodeURIComponent(id)}`), { method: "DELETE" });
     await drawSensors();
     return "The key no longer works.";

@@ -9,6 +9,7 @@ from fastapi.responses import PlainTextResponse
 from pydantic import ConfigDict, Field
 
 from backend import campus_program
+from backend.auth import LISTS
 from backend.deps import _authorize_device, _handle_err, _session_email, data_sources, require_access
 from backend.routers.auth import _institution_admin
 from backend.routers.body import Body, FileText
@@ -195,7 +196,7 @@ def download_campus_program(target_tenant_id: str, request: Request, role: str =
 def receive_source_lines(target_tenant_id: str, req: LinesReq, request: Request) -> Dict[str, Any]:
     """Finished lines from the program inside the campus, with a key that this institution's admin made."""
     try:
-        _authorize_device(request, target_tenant_id, ())
+        _authorize_device(request, target_tenant_id, (), LISTS)
         return data_sources.received(target_tenant_id, req.source_id, [
             {k: v for k, v in line.model_dump().items() if v is not None or k in ("capacity", "floor", "building", "name", "code") and line.code is not None}
             for line in req.lines

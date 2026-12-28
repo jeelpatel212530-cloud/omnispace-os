@@ -79,7 +79,7 @@ def setup() -> None:
     settings: Dict[str, Any] = {
         "omnispace": _ask("Address of OmniSpace, for example https://campus.example.org").rstrip("/"),
         "institution": _ask("Institution (shown there)"), "source": "" if what == "ATTENDANCE" else _ask("Number of the source (shown there, src-...)"),
-        "key": getpass.getpass("Key (made under Room sensors, it is not shown while you type): ").strip(), "what": what,
+        "key": getpass.getpass(f"Key (made under Room sensors for {'attendance' if what == 'ATTENDANCE' else 'timetables and other lists'}, it is not shown while you type): ").strip(), "what": what,
     }
     kind_of_table = "PUNCHES" if what == "ATTENDANCE" else what
     kinds, old = list(PORTS), {"kind": "MYSQL", "host": "localhost", "port": "", "database": "", "user": ""}

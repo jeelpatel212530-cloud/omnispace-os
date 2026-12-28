@@ -14,6 +14,7 @@ from pydantic import ConfigDict, Field
 from backend.attendance import ADMINS
 from backend.attendance_insights import insights
 from backend.core import parse_campus_time
+from backend.auth import ATTENDANCE
 from backend.deps import (
     _authorize, _authorize_device, _handle_err, _require_role, _session_email, attendance, attendance_codes, attendance_trends, exam_seats, require_access, store,
 )
@@ -519,7 +520,7 @@ def staff_month_file(target_tenant_id: str, request: Request, month: str = Query
 def machine_saw(target_tenant_id: str, req: SeenReq, request: Request) -> Dict[str, Any]:
     """From a card, finger or face reader, with a key that this institution's admin made."""
     try:
-        _authorize_device(request, target_tenant_id, ())
+        _authorize_device(request, target_tenant_id, (), ATTENDANCE)
         org = store._assert_tenant(target_tenant_id)
         events = []
         for seen in req.events:

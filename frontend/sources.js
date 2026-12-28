@@ -43,7 +43,7 @@
   }
 
   const howToInstall = (s) => `<ol class="steps"><li><button type="button" class="link" data-act="campusProgram">Save the program</button> on a computer inside the campus that is always on. It needs Python.</li>
-    <li>Make a key for it under <button type="button" class="link" data-act="openSensors">Room sensors</button>.</li>
+    <li>Make a key for it under <button type="button" class="link" data-act="openSensors">Room sensors</button>. Choose <em>Timetable and other lists</em>.</li>
     <li>Run <code>python omnispace_campus.py --setup</code>. It asks for: institution <code>${esc(s.tenant_id)}</code> and source <code>${esc(s.source_id)}</code>.</li></ol>
     <p class="muted">The password of the database stays on that computer. Only courses, rooms and times are sent, never a name.</p>`;
   actions.campusProgram = () => download(withRole(address("/campus-program.py")), "omnispace_campus.py");

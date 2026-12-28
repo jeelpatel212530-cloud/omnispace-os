@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import secrets
 import urllib.parse
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Literal, Optional, Tuple
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, RedirectResponse, Response
@@ -443,16 +443,17 @@ def create_guest_token(req: GuestTokenReq, request: Request) -> Dict[str, Any]:
 class SensorKeyReq(Body):
     role: str = "CENTRAL_ADMIN"
     label: str = Field(min_length=1, max_length=80)
+    purpose: Literal["counts", "attendance", "lists"] = "counts"
 
 
 @router.post("/api/v1/connectors/{target_tenant_id}/keys")
 def create_sensor_key(target_tenant_id: str, req: SensorKeyReq, request: Request) -> Dict[str, Any]:
-    """A key with which this institution's own sensors and Wi-Fi collector send counts. Shown once, never again."""
+    """A key for one device of this institution, good for one purpose: counts, attendance or lists. Shown once, never again."""
     try:
         _institution_admin(request, target_tenant_id, req.role)
         store._assert_tenant(target_tenant_id)
-        made = auth_manager.issue_kiosk_device_token(target_tenant_id, "", label=req.label.strip(), ttl_days=730)
-        return {"key_id": made["token_id"], "key": made["kiosk_token"], "label": made["label"], "expires_at": made["expires_at"]}
+        made = auth_manager.issue_kiosk_device_token(target_tenant_id, "", label=req.label.strip(), ttl_days=730, purpose=req.purpose)
+        return {"key_id": made["token_id"], "key": made["kiosk_token"], "label": made["label"], "expires_at": made["expires_at"], "purpose": req.purpose}
     except Exception as exc:
         _handle_err(exc)
 

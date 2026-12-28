@@ -20,7 +20,7 @@ A complete, runnable, 100% free-to-host full-stack web application unifying all 
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-pip install -r requirements.txt
+pip install --require-hashes -r requirements.lock
 ./start.sh
 ```
 
@@ -43,7 +43,7 @@ The app refuses to start without the first two, and refuses to start with login 
 | Setting | What it is for |
 |---|---|
 | `JWT_SECRET` | Signs logins, gate passes and door codes. At least 32 random characters. Changing it signs everyone out and voids printed codes. |
-| `CONNECTOR_API_KEY` | Lets sensors and the Wi-Fi collector send counts, for every institution that has no sensor key of its own. An institution's admin makes one with `POST /api/v1/connectors/{institution}/keys`; from then on only that key works there, and it works nowhere else. At least 16 random characters. |
+| `CONNECTOR_API_KEY` | Lets sensors and the Wi-Fi collector send counts of people, and nothing else. It ends for an institution as soon as its admin makes a key under *Room sensors*, and on a shared server (`DEPLOY_MODE=saas`) as soon as somebody of the institution has signed in. A key made there works only for that institution and for one purpose: counts, attendance, or timetables and other lists. At least 16 random characters. |
 | `MASTER_OWNER_EMAIL` | Your own Google email. Without it nobody has the top platform role. |
 | `ALLOWED_EMAIL_DOMAINS` | Who can join without an invitation, for example `college.edu=horizon-univ`. Leave empty for invited people only. |
 | `DATA_ENCRYPTION_SECRET` | Protects each institution's encryption keys. At least 32 random characters. See *Encryption* before changing it. |

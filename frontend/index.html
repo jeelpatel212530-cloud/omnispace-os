@@ -7,7 +7,7 @@
   <link rel="manifest" href="/manifest.json" />
   <meta name="theme-color" content="#111a2e" />
   <link rel="icon" href="/static/badges/shadow-wolf.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="/static/styles.css?v=f99c573452fd" />
+  <link rel="stylesheet" href="/static/styles.css?v=c70114a5da2c" />
 </head>
 <body class="signed-out">
   <a class="skip-link" href="#main">Go to the content</a>
@@ -488,7 +488,7 @@
             <div class="full"><button type="submit" class="btn primary">Save</button></div></form></section>
         <section class="card"><h3>Smart attendance machines</h3>
           <p>A card, finger or face reader can tell OmniSpace who came. It sends only a number and a time, never a picture or a fingerprint. The teacher sees it on the list and has the last word.</p>
-          <ol class="steps"><li>Make a key under <button type="button" class="link" data-act="openSensors">Room sensors</button>.</li>
+          <ol class="steps"><li>Make a key for attendance under <button type="button" class="link" data-act="openSensors">Room sensors</button>.</li>
             <li>Students: the machine must send the roll number that is in your list. Staff: enter the number of each person under Staff.</li>
             <li data-may="connectData">Most machines (eSSL, ZKTeco and others) come with a program that keeps their list in a database on a computer of yours. <button type="button" class="link" data-act="campusProgram">Save our small program</button> on that computer and run <code>python omnispace_campus.py --setup</code>. Choose attendance, and enter the institution <code id="machineInstitution"></code> and the key. Then start it with <code>--every 5m</code>.</li></ol>
           <details><summary>For a machine that can send by itself</summary><p>It sends this to <code id="machineAddress"></code>, with the key in the header <code>X-Connector-Key</code>. Room and direction (IN or OUT) can be left out.</p>
@@ -936,8 +936,8 @@
           <form id="mapForm" class="form-grid" data-may="sensors"><label>Name of the access point <input name="ap_id" required maxlength="80" /></label><label>Room <select name="space_id" id="mapRoom" required></select></label><div class="full"><button type="submit" class="btn">Link them</button></div></form>
           <p><button type="button" class="btn" data-act="collectorScript">Save the collector program (.py)</button> <span class="muted">It runs in your network and sends the counts here.</span></p></section>
         <div>
-          <section class="card" data-may="sensorKeys"><h3>Keys for your sensors</h3><ul id="sensorKeys" class="rows"></ul>
-            <form id="sensorKeyForm" class="form-grid"><label class="full">What is the key for? <input name="label" required maxlength="80" placeholder="For example: Wi-Fi collector in Block A" /></label><div class="full"><button type="submit" class="btn primary">Make a key</button></div></form></section>
+          <section class="card" data-may="sensorKeys"><h3>Keys for your devices</h3><ul id="sensorKeys" class="rows"></ul>
+            <form id="sensorKeyForm" class="form-grid"><label>Name of the device <input name="label" required maxlength="80" placeholder="For example: Wi-Fi collector in Block A" /></label><label>What may it send? <select name="purpose"><option value="counts">How many people are in a room</option><option value="attendance">Attendance: who came and when</option><option value="lists">Timetable and other lists</option></select></label><div class="full"><button type="submit" class="btn primary">Make a key</button></div></form></section>
           <section class="card" data-may="sensors"><h3>Try it with one reading</h3>
             <form id="testReadingForm" class="form-grid"><label>Sent by <select name="kind"><option value="sensor">A sensor</option><option value="wifi">A Wi-Fi access point</option></select></label><label>Room <select name="space_id" id="testRoom" required></select></label>
               <label>Devices in the room <input name="devices" type="number" min="0" max="5000" value="12" required /></label><label>Good for, minutes <input name="minutes" type="number" min="1" max="480" value="60" required /></label>
@@ -1017,33 +1017,33 @@
     </div>
   </div>
 
-  <script src="/static/roles.js?v=f99c573452fd"></script>
-  <script src="/static/ui.js?v=f99c573452fd"></script>
-  <script src="/static/app.js?v=f99c573452fd"></script>
-  <script src="/static/rooms.js?v=f99c573452fd"></script>
-  <script src="/static/qr.js?v=f99c573452fd"></script>
-  <script src="/static/bookings.js?v=f99c573452fd"></script>
-  <script src="/static/agent.js?v=f99c573452fd"></script>
-  <script src="/static/allocation.js?v=f99c573452fd"></script>
-  <script src="/static/exams.js?v=f99c573452fd"></script>
-  <script src="/static/sources.js?v=f99c573452fd"></script>
-  <script src="/static/buildings.js?v=f99c573452fd"></script>
-  <script src="/static/building_plans.js?v=f99c573452fd"></script>
-  <script src="/static/foresight.js?v=f99c573452fd"></script>
-  <script src="/static/tasks.js?v=f99c573452fd"></script>
-  <script src="/static/parts.js?v=f99c573452fd"></script>
-  <script src="/static/attendance.js?v=f99c573452fd"></script>
-  <script src="/static/repairs.js?v=f99c573452fd"></script>
-  <script src="/static/visitors.js?v=f99c573452fd"></script>
-  <script src="/static/assistant.js?v=f99c573452fd"></script>
-  <script src="/static/institution.js?v=f99c573452fd"></script>
-  <script src="/static/people.js?v=f99c573452fd"></script>
-  <script src="/static/platform.js?v=f99c573452fd"></script>
-  <script src="/static/platform_access.js?v=f99c573452fd"></script>
-  <script src="/static/advanced.js?v=f99c573452fd"></script>
-  <script src="/static/workspace_spatial.js?v=f99c573452fd"></script>
-  <script src="/static/vertical_and_upgrades.js?v=f99c573452fd"></script>
+  <script src="/static/roles.js?v=c70114a5da2c"></script>
+  <script src="/static/ui.js?v=c70114a5da2c"></script>
+  <script src="/static/app.js?v=c70114a5da2c"></script>
+  <script src="/static/rooms.js?v=c70114a5da2c"></script>
+  <script src="/static/qr.js?v=c70114a5da2c"></script>
+  <script src="/static/bookings.js?v=c70114a5da2c"></script>
+  <script src="/static/agent.js?v=c70114a5da2c"></script>
+  <script src="/static/allocation.js?v=c70114a5da2c"></script>
+  <script src="/static/exams.js?v=c70114a5da2c"></script>
+  <script src="/static/sources.js?v=c70114a5da2c"></script>
+  <script src="/static/buildings.js?v=c70114a5da2c"></script>
+  <script src="/static/building_plans.js?v=c70114a5da2c"></script>
+  <script src="/static/foresight.js?v=c70114a5da2c"></script>
+  <script src="/static/tasks.js?v=c70114a5da2c"></script>
+  <script src="/static/parts.js?v=c70114a5da2c"></script>
+  <script src="/static/attendance.js?v=c70114a5da2c"></script>
+  <script src="/static/repairs.js?v=c70114a5da2c"></script>
+  <script src="/static/visitors.js?v=c70114a5da2c"></script>
+  <script src="/static/assistant.js?v=c70114a5da2c"></script>
+  <script src="/static/institution.js?v=c70114a5da2c"></script>
+  <script src="/static/people.js?v=c70114a5da2c"></script>
+  <script src="/static/platform.js?v=c70114a5da2c"></script>
+  <script src="/static/platform_access.js?v=c70114a5da2c"></script>
+  <script src="/static/advanced.js?v=c70114a5da2c"></script>
+  <script src="/static/workspace_spatial.js?v=c70114a5da2c"></script>
+  <script src="/static/vertical_and_upgrades.js?v=c70114a5da2c"></script>
   <!-- Loaded by app.js the first time somebody uses the voice assistant. -->
-  <script type="text/plain" id="voiceScript" data-src="/static/voice_assistant.js?v=f99c573452fd"></script>
+  <script type="text/plain" id="voiceScript" data-src="/static/voice_assistant.js?v=c70114a5da2c"></script>
 </body>
 </html>

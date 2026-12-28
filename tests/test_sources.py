@@ -308,7 +308,7 @@ class TestFromInsideTheCampus(SourcesCase):
     def test_the_program_there_sends_finished_lines(self) -> None:
         made = self.send("connect", name="ERP on campus", given={"kind": "CAMPUS_PROGRAM"}, plan=self.plan(table="", columns={}), every_hours=24)["source"]
         self.assertEqual(made["state"], "WAITING_FOR_DATA")
-        key = {"X-Connector-Key": self.call("POST", f"/api/v1/connectors/{COLLEGE}/keys", self.admin, {"label": "ERP"}).json()["key"]}
+        key = {"X-Connector-Key": self.call("POST", f"/api/v1/connectors/{COLLEGE}/keys", self.admin, {"label": "ERP", "purpose": "lists"}).json()["key"]}
         row = {"line": 1, "course_code": "DBMS", "room_code": "A101", "day": "Mon", "start_time": "09:00", "end_time": "10:00"}
         path = f"/api/v1/connectors/{COLLEGE}/source-lines"
         res = self.call("POST", path, key, {"source_id": made["source_id"], "lines": [row]})

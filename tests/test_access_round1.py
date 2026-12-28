@@ -205,7 +205,7 @@ class Test08SensorKeys(RoundOneCase):
         self.assertEqual(self.reading(key, OTHER, "sp-ap101"), 401)
 
     def test_the_servers_own_key_stops_working_where_an_institution_has_its_own(self) -> None:
-        with patch.dict("os.environ", {"CONNECTOR_API_KEY": "server-wide-key-for-tests"}):
+        with patch.dict("os.environ", {"CONNECTOR_API_KEY": "server-wide-key-for-tests"}), patch.object(self.am, "shared_server", False):
             self.assertEqual(self.reading("server-wide-key-for-tests", OTHER, "sp-ap101"), 200)
             self.call("POST", f"/api/v1/connectors/{OTHER}/keys", self.admin, {"label": "Ours"})
             self.assertEqual(self.reading("server-wide-key-for-tests", OTHER, "sp-ap101"), 401)
