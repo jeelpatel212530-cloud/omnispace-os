@@ -2020,7 +2020,7 @@ def main() -> int:
                     except Exception:
                         failed += 1
                         where, what = traceback.format_exc().split("Error: ", 1)
-                        number = re.findall(r'line (\d+), in', where)[-1]
+                        number = re.findall(r'test_daily_jobs.py", line (\d+), in', where)[-1]
                         print(f"  [FAIL] {check.__name__}, line {number}: {what[:900]}", flush=True)
                     for context in browser.contexts:
                         context.close()

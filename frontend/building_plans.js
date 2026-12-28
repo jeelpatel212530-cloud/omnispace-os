@@ -162,10 +162,12 @@
 
   // ---- the flat plan --------------------------------------------------------------------------
   const wrongParts = () => new Set(plan.problems.filter((p) => p.wrong).flatMap((p) => p.parts));
+  const hold = (id) => $("designSvg").querySelector(`[data-part="${CSS.escape(id)}"]`)?.focus({ preventScroll: true });
   function drawFlat() {
     const svg = $("designSvg");
     const wrong = wrongParts();
     const parts = plan.layout.parts.filter((p) => p.floor === floor).sort((a, b) => (a.id === chosen) - (b.id === chosen));
+    const held = svg.contains(document.activeElement) ? document.activeElement.dataset.part : ""; // a key that comes next must not get lost
     svg.setAttribute("viewBox", `-1.5 -1.5 ${plan.size.w + 3} ${plan.size.d + 6}`);
     svg.innerHTML = parts.map((p) => {
       const label = nameOf(p);
@@ -178,6 +180,7 @@
         ${p.doors.map((door) => { const [x1, y1, x2, y2] = doorEnds(p, door); return `<line class="${door.out ? "way-in" : "door"}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" />`; }).join("")}
         ${p.id === chosen ? [["W", p.x, cy], ["E", p.x + p.w, cy], ["N", cx, p.y], ["S", cx, p.y + p.d]].map(([side, x, y]) => `<circle class="handle" data-side="${side}" cx="${x}" cy="${y}" r="0.6" />`).join("") : ""}</g>`;
     }).join("");
+    if (held) hold(held);
   }
   const snap = (n) => Math.round(n / STEP) * STEP;
   let drag = null;
@@ -216,16 +219,15 @@
   $("designSvg").addEventListener("pointerup", () => {
     const { now, old, side } = drag || {};
     drag = null;
-    if (now && isNew(now, old)) place(now, side).then(() => hold(chosen));
+    if (now && isNew(now, old)) place(now, side);
   });
   $("designSvg").addEventListener("pointercancel", () => { drag = null; show(); });
-  const hold = (id) => $("designSvg").querySelector(`[data-part="${CSS.escape(id)}"]`)?.focus({ preventScroll: true });
   let sending = false; // one step after the other. What is pressed meanwhile goes together into the next one
   let pressed = null;
   $("designSvg").addEventListener("keydown", async (e) => {
     const id = e.target.dataset?.part;
     if (!id) return;
-    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); chosen = id; show(); hold(id); }
+    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); chosen = id; show(); }
     const way = { ArrowLeft: [-STEP, 0], ArrowRight: [STEP, 0], ArrowUp: [0, -STEP], ArrowDown: [0, STEP] }[e.key];
     if (!way || id !== chosen) return;
     e.preventDefault();
@@ -244,7 +246,6 @@
       pressed = null;
       sending = false;
     }
-    hold(id);
   });
 
   // ---- 3D ---------------------------------------------------------------------------------------
