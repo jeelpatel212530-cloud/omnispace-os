@@ -160,7 +160,9 @@ def again(base: str, email: str) -> None:
 
 
 def main() -> int:
-    base, email, what, name = (*sys.argv[1:], "first", "")[:4] if len(sys.argv) > 3 else (*sys.argv[1:3], sys.argv[3] if len(sys.argv) > 3 else "first", "")
+    base, email = sys.argv[1:3]
+    what, name = (*sys.argv[3:5], "first", "")[:2] if len(sys.argv) < 5 else sys.argv[3:5]
+    name = "" if name == "first" else name
     status, ready = Person(base).ask("GET", "/health/ready")
     say(status == 200, "the server is ready", "; ".join(ready.get("problems", [])) or "no problems" if isinstance(ready, dict) else str(ready)[:200])
     if what == "again":

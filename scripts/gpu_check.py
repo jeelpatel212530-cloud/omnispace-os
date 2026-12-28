@@ -106,7 +106,7 @@ class Admin:
             return {"refused": problem.code, "detail": problem.read().decode("utf-8", "replace")[:300]}
 
 
-def through_the_campus(model: str, embed: str, thinking: bool, work: Path) -> List[subprocess.Popen]:
+def through_the_campus(model: str, embed: str, thinking: bool, work: Path, fast: bool) -> List[subprocess.Popen]:
     """A running OmniSpace, and beside it the program for a computer of the institution, exactly as an admin saves it."""
     home, computer = work / "server", work / "computer"
     (home / "scripts").mkdir(parents=True)
@@ -147,7 +147,11 @@ def through_the_campus(model: str, embed: str, thinking: bool, work: Path) -> Li
     began = time.monotonic()
     plan = admin.ask("POST", f"/api/v1/building-plans/{t}", {"text": "Two-floor block called Curie Block with 6 classrooms on each floor and 1 lift. Downstairs there should also be somewhere quiet for prayers and three places to rehearse dancing"})
     rooms = [p["name"] or p["kind"] for p in plan.get("layout", {}).get("parts", []) if p["kind"] not in ("corridor", "lobby", "stairs", "lift", "washroom")]
-    check(len(rooms) >= 13, f"a building is drawn from a free description in {time.monotonic() - began:.1f} s: {len(rooms)} rooms")
+    said = f"a building is drawn from a free description in {time.monotonic() - began:.1f} s: {len(rooms)} rooms"
+    if len(rooms) < 13 and not fast:
+        note(f"- **too slow** without a graphics card: {said}. The rules drew what they understood; the model needed more than its 90 seconds")
+    else:
+        check(len(rooms) >= 13, said)
     if "plan_id" in plan:
         check("refused" not in admin.ask("POST", f"/api/v1/building-plans/{t}/{plan['plan_id']}/publish", {"version": plan["version"]}), "and put into the campus")
 
@@ -182,6 +186,7 @@ def main() -> int:
     parser.add_argument("--without-card", action="store_true", help="go on although there is no graphics card, to try this program")
     parser.add_argument("--pictures", action="store_true", help="also pictures of the pages; needs playwright with chromium")
     args = parser.parse_args()
+    args.folder = args.folder.resolve()
     args.folder.mkdir(parents=True, exist_ok=True)
     name, memory = card()
     note(f"# OmniSpace with a graphics card, {time.strftime('%d %B %Y, %H:%M')}\n")
@@ -210,7 +215,7 @@ def main() -> int:
             thinks = "thinking" in fetch(f"{OLLAMA}/api/show", {"model": model}).get("capabilities", [])
             speed = measure(model)
             tried.append({"model": model, "thinks": thinks, **speed})
-            note(f"| `{model}` | {'yes' if thinks else 'no'} | {speed['size']:.1f} GB | {speed['on_card']} % | {speed['tokens']:.0f} |")
+            note(f"| `{model}` | {'yes' if thinks else 'no'} | {speed['size']:.1f} GB | {f"{speed['on_card']} %" if name else 'there is none'} | {speed['tokens']:.0f} |")
         note("")
         if name:
             check(all(m["on_card"] >= 95 for m in tried), "every model lies completely on the graphics card")
@@ -218,13 +223,13 @@ def main() -> int:
         note("\n## How well they answer\n\n`tests/ai_evaluation.py`: questions with rules written beforehand, each once without and once with the model.\n")
         best: Tuple[float, Dict[str, Any], bool] = (-1, tried[0], True)
         for m in tried:
-            for thinking in ((True, False) if m["thinks"] and not args.quick else (False,) if m["thinks"] else (True,)):
+            for thinking, few in (((False, args.quick), *(() if args.quick else ((True, True),))) if m["thinks"] else ((True, args.quick),)):  # thinking takes long: only a few
                 label = f"{m['model']}{'' if not m['thinks'] else ', thinking first' if thinking else ', answering at once'}"
                 print("asking", label, flush=True)
                 report = args.folder / f"answers_{re.sub(r'[^a-z0-9]+', '_', label.lower())}.md"
                 env = {**os.environ, "PYTHONPATH": str(ROOT), "LOCAL_LLM_URL": f"{OLLAMA}/v1", "LOCAL_LLM_MODEL": m["model"], "LOCAL_LLM_THINKING": "" if thinking else "no",
                        "LOCAL_LLM_SECONDS": "60" if name else "240"}
-                run = subprocess.run([sys.executable, "-m", "tests.ai_evaluation", str(report), *(["library"] if args.quick else [])], cwd=ROOT, env=env, capture_output=True, text=True, check=False)  # nosec B603
+                run = subprocess.run([sys.executable, "-m", "tests.ai_evaluation", str(report), *(["library"] if few else [])], cwd=ROOT, env=env, capture_output=True, text=True, check=False)  # nosec B603
                 if run.returncode:
                     check(False, f"{label}: {run.stderr[-400:]}")
                     continue
@@ -235,13 +240,13 @@ def main() -> int:
                 assert whole
                 note(f"- **{label}**: {whole[3]} of {whole[1]} right (without a model {whole[2]})" + (f", {took[1]} s in the middle, {took[2]} s at most" if took else "")
                      + (f"; wishes for a task read right: {wishes.count('right')} of {len(wishes)}" if wishes else ""))
-                if int(whole[3]) > best[0]:
+                if not few and int(whole[3]) > best[0] or best[0] < 0:
                     best = (int(whole[3]), m, thinking)
 
         chosen, thinking = best[1], best[2]
         note(f"\n## Through a computer of the institution, with `{chosen['model']}`\n")
         with tempfile.TemporaryDirectory() as folder:
-            started += through_the_campus(chosen["model"], args.embed, thinking, Path(folder))
+            started += through_the_campus(chosen["model"], args.embed, thinking, Path(folder), bool(name))
             if args.pictures:
                 asked = [a for q, _ in QUESTIONS[:2] for a in ("--ask", q)]
                 shot = subprocess.run([sys.executable, "tests/e2e/pictures.py", f"http://localhost:{PORT}", str(args.folder / "pictures"), *asked], cwd=ROOT, check=False)  # nosec B603
@@ -257,6 +262,9 @@ def main() -> int:
                 program.terminate()
         note(f"\n**{'ALL GOOD' if not failed else f'NOT GOOD: {len(failed)} failed'}**")
         (args.folder / "gpu_check.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+        if args.pictures:
+            subprocess.run([sys.executable, "tests/e2e/pdf_report.py", str(args.folder / "OmniSpace on a graphics card.pdf"), "OmniSpace on a graphics card", str(args.folder / "gpu_check.md"),  # nosec B603
+                            str(args.folder / "pictures"), "Everything ran on this computer, with an invented college."], cwd=ROOT, check=False)
     return 1 if failed else 0
 
 

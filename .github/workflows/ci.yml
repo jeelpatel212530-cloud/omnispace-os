@@ -213,16 +213,23 @@ jobs:
             if docker exec "$box" python3 -c "import urllib.request; urllib.request.urlopen('https://pypi.org', timeout=6)" 2> /dev/null; then echo "$box still reaches the internet"; exit 1; else echo "$box: no internet"; fi
           done
       - name: The first day of a college
-        run: python3 scripts/try_own_server.py https://localhost admin@campus.edu first "$LOCAL_LLM_MODEL"
+        shell: bash
+        run: |
+          mkdir -p report
+          printf '## The first day of a college, without internet\n```\n' >> report/results.md
+          python3 scripts/try_own_server.py https://localhost admin@campus.edu first "$LOCAL_LLM_MODEL" | tee -a report/results.md || ok=1
+          echo '```' >> report/results.md; [ -z "$ok" ]
       - name: How much memory it uses
         if: ${{ !cancelled() }}
-        run: docker stats --no-stream --format 'table {{.Name}}\t{{.MemUsage}}\t{{.CPUPerc}}'
+        run: |
+          { printf '## Memory of each part\n```\n'; docker stats --no-stream --format 'table {{.Name}}\t{{.MemUsage}}'; echo '```'; } | tee -a report/results.md
       - name: The power fails
         run: |
           docker kill $(docker ps -q) > /dev/null
           sleep 3; $UP up -d 2>&1 | tail -3
           for _ in $(seq 60); do curl -ksf https://localhost/health/ready > /dev/null && break; sleep 2; done
-          python3 scripts/try_own_server.py https://localhost admin@campus.edu again
+          printf '## After a power cut\n```\n' >> report/results.md
+          python3 scripts/try_own_server.py https://localhost admin@campus.edu again > again.txt || ok=1; tee -a report/results.md < again.txt; echo '```' >> report/results.md; [ -z "$ok" ]
       - name: The disk is lost, and the backup comes back
         run: |
           $UP exec -T omnispace-scheduler python scripts/backup.py --to /backups
@@ -233,23 +240,27 @@ jobs:
           $UP run --rm omnispace-scheduler python scripts/restore.py "/backups/$file"
           $UP up -d 2>&1 | tail -3
           for _ in $(seq 60); do curl -ksf https://localhost/health/ready > /dev/null && break; sleep 2; done
-          python3 scripts/try_own_server.py https://localhost admin@campus.edu again
-      - name: Pictures for the report
+          printf '## After the disk was lost: a new, empty database and the backup\n```\n' >> report/results.md
+          python3 scripts/try_own_server.py https://localhost admin@campus.edu again > again.txt || ok=1; tee -a report/results.md < again.txt; echo '```' >> report/results.md; [ -z "$ok" ]
+      - name: The report with pictures
         if: ${{ !cancelled() }}
         run: |
+          sudo apt-get -qq install -y fonts-noto-core > /dev/null
           pip install -q playwright && python -m playwright install --with-deps chromium > /dev/null
-          python tests/e2e/pictures.py https://localhost pictures --email admin@campus.edu --password "three green kettles 91"
+          python tests/e2e/pictures.py https://localhost report/pictures --email admin@campus.edu --password "three green kettles 91"
+          python tests/e2e/pdf_report.py "report/OmniSpace own server.pdf" "OmniSpace on an own server" report/results.md report/pictures \
+            "Version $(git rev-parse --short HEAD), $(date '+%d %B %Y'). A fresh computer with $(nproc) processors, $(free -g | awk '/Mem/{print $2}') GB of memory and no graphics card, installed with the guide step by step. Then it lost the internet. Language model: $LOCAL_LLM_MODEL. The college is invented."
       - name: What the programs wrote down
         if: ${{ !cancelled() }}
         run: |
-          mkdir -p pictures
-          for box in $(docker ps -a --format '{{.Names}}'); do docker logs "$box" > "pictures/$box.log" 2>&1 || true; done
-          grep -l "Traceback\|\"level\":\"ERROR\"" pictures/*.log || echo "no error in any log"
+          mkdir -p report/logs
+          for box in $(docker ps -a --format '{{.Names}}'); do docker logs "$box" > "report/logs/$box.log" 2>&1 || true; done
+          grep -l "Traceback\|\"level\":\"ERROR\"" report/logs/*.log || echo "no error in any log"
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
           name: own-server
-          path: pictures
+          path: report
 
   # The other ways of running it, and the check for a graphics card tried out on a computer without one
   own-server-more:
@@ -268,6 +279,7 @@ jobs:
       - name: The check for a graphics card
         if: ${{ !cancelled() }}
         run: |
+          sudo apt-get -qq install -y fonts-noto-core > /dev/null
           pip install -q --require-hashes -r requirements-dev.lock
           pip install -q playwright && python -m playwright install --with-deps chromium > /dev/null
           image=$(sed -n 's/^ *image: *\(ollama.*\)/\1/p' docker-compose.onprem.yml | head -1)
