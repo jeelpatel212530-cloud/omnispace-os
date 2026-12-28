@@ -36,6 +36,7 @@ Choose one that can call tools and that answers without a long thinking step.
 | Model | Size | What we measured |
 | --- | --- | --- |
 | `qwen3:4b-instruct` | 2.5 GB, about 4.5 GB of memory while running | 4 to 16 seconds for an answer, in Docker on an Apple M4 without a graphics card (27 December 2026, five questions) |
+| The same | 6.5 GB with room for long questions | 13 to 50 seconds, 38 in the middle, on a server with 4 processors and no graphics card (28 December 2026, five questions, all right) |
 | `qwen3:4b` | 2.5 GB | Too slow there: it thinks first, about 50 seconds for each step |
 
 These are single measurements on one computer, not a promise for yours. A bigger model reasons better and needs a graphics card.

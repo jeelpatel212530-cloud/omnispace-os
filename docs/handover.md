@@ -18,6 +18,7 @@ Jeel's other Claude is at its weekly limit until 31 December, 02:30, so this ses
 
 | Jeel, 28 December, 20:51: "before any deploy, compare the code with my Campus Operating System specification and build what is missing; 2D and 3D on the institution's own computers, so that no paid Render is needed; everybody of the institution sees the models and finds the way, with Google Maps and GPS" | Done. What was there and what was not: [PROJECT_AUDIT.md](PROJECT_AUDIT.md), section by section in [FEATURE_MATRIX.md](FEATURE_MATRIX.md); what was built, with files and decisions: [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) |
 | The documents the specification names | In `docs/`. `PROGRESS.md` is `progress.md` in the main folder: two names that differ only in capitals are one file on a Mac |
+| Jeel, 28 December, 22:54 and 22:58: "not now" to the deploy, first test the own server and a graphics card; Gemini and Codex test and review the final version, with a PDF; work in what they find; then ask again | Own server: done, passed (see [TEST_REPORT.md](TEST_REPORT.md)). Graphics card: `notebooks/gpu_check.ipynb` is ready, Jeel has to run it in Google Colab. The texts for the two are [final_test_gemini.md](final_test_gemini.md) and [final_test_codex.md](final_test_codex.md); their findings are open |
 
 **Worth knowing before you change something there**
 - `solving.py` is the only place that starts a solver. Above 3,000 variables it asks a computer of the institution, if one is connected; `SOLVE_HERE_UP_TO` is where the server refuses instead of trying alone (25,000 on Render).
@@ -27,8 +28,8 @@ Jeel's other Claude is at its weekly limit until 31 December, 02:30, so this ses
 - The 3D drawing is one file for both pages: `frontend/plan_view.js`.
 - New in `styles.css`, `sw.js`, `index.html`: run `scripts/sync_asset_version.py` after every change in `frontend/`.
 
-**Next:** the deploy waits for Jeel's yes. Then what stands at the end of [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md).
-The browser tests cannot run in this workspace (no browser may be installed there). They need GitHub's CI or Jeel's Mac. On GitHub: *Actions*, *OmniSpace CI*, *Run workflow*; with *only browser* it takes 13 minutes instead of 25. It never deploys.
+**Next:** the result of the graphics card, then the findings of Gemini and Codex, then ask Jeel again about the deploy. It waits for their yes. Then what stands at the end of [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md).
+The browser tests cannot run in this workspace (no browser may be installed there). They need GitHub's CI or Jeel's Mac. On GitHub: *Actions*, *OmniSpace CI*, *Run workflow*; with *only browser* it takes 13 minutes instead of 25, and *own server* installs one from the guide and tests it with a real language model. It never deploys.
 
 To bring it into the folder on the Mac, once the branch is on GitHub: `git fetch origin && git merge --ff-only origin/claude/campus-pilot-dec28` (on `campus-os`, with nothing unsaved).
 Until then it is a bundle, `omnispace-work-dec28.bundle`, among the files of the Claude Duet channel: `git fetch <where it is>/omnispace-work-dec28.bundle claude/campus-pilot-dec28 && git merge --ff-only FETCH_HEAD`.

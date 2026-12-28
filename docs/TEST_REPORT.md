@@ -15,8 +15,14 @@
 | Data of `main` with this version | The same, afternoon | Nothing lost, 10 of 10 checks from outside ([first_deploy_render.md](first_deploy_render.md)) |
 | Real server, the real program for the campus, over HTTP | The same, evening | Connected after 0.6 s; rooms, a description of a building and a question worked out by the program; none failed. The language model was a stand-in |
 | Everything on GitHub, version `33b0bcb`: Docker image, all tests on SQLite and PostgreSQL, putting a backup back, browser | GitHub, run 52342138241 | Passed. Browser: 6 of 6 scenarios, 49 of 49 daily jobs, every button as each of 9 kinds of people without an error of the server |
+| **Own server, installed from the guide**, version `ff9676d`: a fresh computer with 4 processors, 16 GB and no graphics card; the internet is taken away after the installation | GitHub, run 52355467532 | Passed: signing in with the code, a building, a teacher, a booking, 150 classes in 0.6 s, a document. After every program was killed at once, and after the database was deleted and the backup put back, everything was there. No error in any log |
+| The language model there, `qwen3:4b-instruct` | The same run | 5 of 5 questions right, all five by the model, 38 s in the middle. The Spanish and the Hindi question were understood and answered in English |
 
 The run before found one real mistake: on a phone the words "Without steps" beside a tick box stood outside the screen. Corrected.
+
+A run of the own server before (52351142223) was not good: the model answered 3 of 5 questions right. It calculated a fine ("5 days at 2 rupees are 10") and the check on numbers threw that away, and it said "I do not know"
+although the document was there. Now it may multiply when both numbers stand in the answer, is told once when a number is wrong, and is shown a document that it did not look for. Two tests failed only between 23:00 and midnight, because
+their class went over midnight; the tests are corrected.
 
 A test was written before the code for everything that is new. One test of the afternoon was wrong itself (it looked past the wall between institutions) and was corrected, not switched off.
 
@@ -133,8 +139,10 @@ Render's free plan has 512 MB.
 |---|---|
 | Without a model | 14 ms for a question (27 rooms), no cost |
 | `qwen3:4b-instruct` on a Mac M4 without a graphics card | 4 to 16 s an answer, measured on 27 December by the other Claude, five questions |
+| `qwen3:4b-instruct` on 4 processors of a server, no graphics card (28 December) | 13 to 50 s an answer, 38 s in the middle, 5 of 5 right; 8 to 16 words or parts of words a second |
+| Memory of the own server | app 234 MB, timed work 72 MB, database 151 MB, entrance 14 MB, model 6.5 GB |
 | Services outside | **Not measured**, no key was used. OmniSpace counts tokens and cost of each call itself |
-| Share of tasks done right, right tool chosen, with a model | **Not measured on 28 December.** `tests/ai_evaluation.py` does it as soon as a model runs |
+| Share of tasks done right, with a model | **Not measured on 28 December.** The check for a graphics card does it, see [notebooks/gpu_check.ipynb](../notebooks/gpu_check.ipynb) |
 
 ## Not tested
 
