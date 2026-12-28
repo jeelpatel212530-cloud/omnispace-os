@@ -29,7 +29,7 @@ from backend.extra_rights import current_rights, role_at, role_for
 from backend.institution_parts import is_on
 from backend.knowledge import Knowledge
 from backend.local_llm import LocalModel
-from backend.other_languages import in_english
+from backend.other_languages import in_english, what_is_unclear
 from backend.outside_words import may_go_outside
 from backend.prompts import CAMPUS, ROOMS_ONLY
 from backend.source_reader import floor_of
@@ -474,7 +474,7 @@ class AICopilotAgent:
             tenant_id, role, email, org, utc_now().astimezone(campus_timezone(org)), [prompt],
             here if here and here["tenant_id"] == tenant_id else None, at_door, door_tablet,
         )
-        allowed, student_named = "ALLOWED", None
+        allowed, student_named, going_on = "ALLOWED", None, ""
         unfinished, draft = self._unfinished(tenant_id, person), None
         if confirms and not (isinstance(unfinished, dict) and unfinished.get("name") == confirms):
             raise ConflictError("This question is not open any more, so nothing was changed. Please say again what you want.")
@@ -487,8 +487,10 @@ class AICopilotAgent:
         try:
             answer = self.attendance.answer(asked, as_said, draft, only_read, on_screen) if self.attendance and not at_door else None
             if answer is None:
-                other = None if at_door or unfinished or asked.confirmed else in_english(prompt) or self._going_on(asked, person)
-                answer = (self._in_other_words(asked, other, on_screen) if other else None) or self._answer(asked, unfinished, only_read, on_screen)
+                going_on = "" if at_door or unfinished or asked.confirmed or in_english(prompt) else self._going_on(asked, person) or ""
+                other = None if at_door or asked.confirmed else in_english(prompt) or going_on
+                unclear = None if at_door or asked.confirmed or other else what_is_unclear(prompt)
+                answer = Answer(unclear, "other_language") if unclear else (self._in_other_words(asked, other, on_screen) if other else None) or self._answer(asked, unfinished, only_read, on_screen)
                 student_named = bool(self.attendance and self.attendance.names_a_student(asked, as_said))
                 if not door_tablet and not student_named:
                     answer = self._from_documents_or_model(asked, answer, on_screen)
@@ -543,7 +545,7 @@ class AICopilotAgent:
         if private:
             kept.update(prompt=ABOUT_ATTENDANCE, response=ABOUT_ATTENDANCE, tool_traces=[{"tool": answer.tool, "args": {}, "rbac_status": allowed}])
         else:
-            kept["words"] = self._seal(tenant_id, {"prompt": prompt, "response": answered_from(answer.sources) if answer.sources else answer.text})
+            kept["words"] = self._seal(tenant_id, {"prompt": prompt, **({"meant": going_on} if going_on else {}), "response": answered_from(answer.sources) if answer.sources else answer.text})
         self.store.copilot_audit.insert(0, kept)
         return {
             **record, "private": private, "intent": answer.intent, "changed": answer.changed, "ui_action": answer.ui_action,
@@ -612,7 +614,8 @@ class AICopilotAgent:
         last = next((r for r in self.store.copilot_audit if person and r["tenant_id"] == a.tenant_id and r.get("person") == person), None)
         if not last or utc_now() - parse_iso(last["timestamp"]) > REMEMBERED or not _GOES_ON.match(a.text):
             return None
-        before = reading.plain(self._open(a.tenant_id, last.get("words")).get("prompt", ""))
+        words = self._open(a.tenant_id, last.get("words"))
+        before = reading.plain(words.get("meant") or words.get("prompt", ""))
         before = reading.plain(in_english(before) or before)
         if not before or reading.asked_change(before) and not reading.is_question(before):
             return None
@@ -626,7 +629,7 @@ class AICopilotAgent:
                 return None
             return before.replace(old[0]["code"].lower(), named[0]["code"])
         if when and len(said.split()) <= 8:
-            return f"{reading.read_time(before, a.now)[1].strip(' ?.!')} {said}?"
+            return f"{reading.without_what_is_said_again(before, said, a.now).strip(' ?.!')} {said}?"
         return None
 
     @staticmethod

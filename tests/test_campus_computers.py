@@ -1,5 +1,8 @@
 """Heavy work on a computer of the institution: planning rooms and exams, and its language model. The computer asks for work; nobody can reach into the campus."""
 
+import base64
+import gzip
+import re
 import threading
 import time
 import unittest
@@ -168,6 +171,38 @@ class TestPlanning(ComputerCase, AllocationCase):
             for answer in ({}, {"status": "OPTIMAL", "objective": 1, "solution": "x"}, {"status": 4, "objective": 1.0, "solution": campus_program.packed([1, 2])}, {"status": 4, "objective": float("nan"), "solution": ""}):
                 with patch.object(computers, "do", lambda *_a, answer=answer: answer):
                     self.check(self.solved(*self.LIST))  # done here instead
+
+    def test_an_answer_that_breaks_a_rule_is_worked_out_again_here(self) -> None:
+        """Codex, 28 December: two classes in one room at the same time ended in "Internal server error"."""
+        big = [cls("P1", 100), cls("P2", 100)]  # only S102 has so many seats
+
+        def both(_tenant, _kind, job, _seconds):
+            lines = gzip.decompress(base64.b64decode(job["model"])).decode()
+            names = re.findall(r'variables \{\s*name: "([^"]*)"', lines)
+            return {"status": 4, "objective": 0.0, "solution": campus_program.packed([int(not n.startswith("missing")) for n in names])}
+
+        with patch.object(solving, "SMALL", 0), patch.object(computers, "there", lambda *_: True), patch.object(computers, "do", both):
+            plan = self.solved(*big)
+        self.check(plan)
+        self.assertEqual(len(plan["result"]["without_room"]), 1)
+
+    def test_impossible_is_believed_only_after_trying_it_here(self) -> None:
+        impossible = {"status": 3, "objective": 0.0, "solution": campus_program.packed([1])}
+        with patch.object(solving, "SMALL", 0), patch.object(computers, "there", lambda *_: True), patch.object(computers, "do", lambda *_: impossible):
+            self.assertEqual(self.solved(*self.LIST)["result"]["without_room"], [])
+
+    def test_every_rule_of_a_model_is_checked(self) -> None:
+        from ortools.sat.python import cp_model
+        m = cp_model.CpModel()
+        a, b, n = m.new_bool_var("a"), m.new_bool_var("b"), m.new_int_var(0, 9, "n")
+        m.add_at_most_one([a, b])
+        m.add_max_equality(n, [a, b])
+        m.add(n + a <= 1).only_enforce_if(~b)
+        m.minimize(2 * n + 3)
+        for values, objective, good in (([0, 1, 1], 5, True), ([0, 0, 0], 3, True), ([1, 1, 1], 5, False), ([0, 1, 0], 3, False), ([1, 0, 1], 5, False), ([0, 1, 1], 4, False), ([0, 2, 2], 7, False)):
+            self.assertEqual(solving.keeps_every_rule(m.proto, values, objective), good, values)
+        m.add_all_different([a, n])  # a kind of rule that nobody uses here yet: not checked is not kept
+        self.assertFalse(solving.keeps_every_rule(m.proto, [0, 1, 1], 5))
 
 
 class TestModel(ComputerCase):

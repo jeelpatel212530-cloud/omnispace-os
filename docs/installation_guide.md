@@ -35,6 +35,13 @@ Needs Docker with Compose and a name for the server, for example `omnispace.coll
    | `CONNECTOR_API_KEY` | `openssl rand -hex 24` |
    | `ADMIN_EMAILS` | who is the first admin |
 
+   **And how people sign in. Without one of the two nobody can:**
+
+   | Way | What to put there |
+   |---|---|
+   | Own passwords, also without internet | `LOCAL_ACCOUNTS=true` and `FIRST_ADMIN_CODE`, for example from `openssl rand -hex 12`. The first admin signs in with it once. More: [local_accounts.md](local_accounts.md) |
+   | Google | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and `GOOGLE_REDIRECT_URI` |
+
 3. **Keep copies of `BACKUP_KEY` and `DATA_ENCRYPTION_SECRET` somewhere else.** Without them a backup cannot be opened.
 4. Encrypt the disk of the server (LUKS, BitLocker, or the switch of the cloud provider). OmniSpace encrypts names of students, attendance, visitors and
    documents itself, but the addresses of the members, the timetable and repairs are readable for whoever takes the disk.
@@ -45,13 +52,13 @@ Needs Docker with Compose and a name for the server, for example `omnispace.coll
    docker compose --env-file deploy/onprem/.env.onprem -f docker-compose.onprem.yml up -d --build
    ```
 
-7. Open `https://<name>/health/ready`. `problems` lists what is still to be done.
-8. If you like, while it is still empty: `FIRST_ADMIN_CODE=... python3 scripts/try_own_server.py https://<name> <admin>` plays the first day of a college on it. It leaves a building and a teacher
+7. Open `https://<name>/health/ready`. `problems` lists what is still to be done. Go on when it is empty: `"ready": true` alone only says that the server answers.
+8. If you like, while it is still empty: `FIRST_ADMIN_CODE=... python3 scripts/try_own_server.py https://<name> <admin>`, with the code of step 2, plays the first day of a college on it. It leaves a building and a teacher
    there, so afterwards begin again with an empty database: `docker compose ... down`, remove the volume `..._omnispace_pgdata`, step 6.
 
 A graphics card can be checked before anything is installed: `scripts/gpu_check.py`, or `notebooks/gpu_check.ipynb` with a free one of Google Colab.
 
-Signing in without Google: [local_accounts.md](local_accounts.md). A language model on the same server: [local_model.md](local_model.md). Watching the server: [monitoring.md](monitoring.md).
+A language model on the same server: [local_model.md](local_model.md). Watching the server: [monitoring.md](monitoring.md).
 
 **A new version:** make a backup, get the new files, run the command of step 6 again. **Going back:** the old files and `scripts/restore.py` with that backup: an older version cannot read what a newer one has encrypted.
 

@@ -58,7 +58,7 @@ not understand. One picture of each section as the admin, and one of the menu of
 | P-03 | Rahul sees nothing of Test Campus University |
 | P-04 | Platform owner and master admin see nothing until Asha allows it, and never *Attendance* |
 | P-05 | After *Sign out* and the back button of Chrome: nothing |
-| P-06 | Zoom of Chrome at 50 %, 100 % and 200 %, a narrow window, light and dark setting of the Mac: everything can be read and pressed |
+| P-06 | Zoom of Chrome at 50 %, 100 % and 200 %, a narrow window, light and dark setting of the Mac: everything can be read and pressed. OmniSpace itself is always dark |
 | P-07 | With the keyboard alone: menu, a room, a window, *Escape*. You always see where you are |
 
 ## 3. The daily work, from beginning to end
@@ -68,7 +68,7 @@ not understand. One picture of each section as the admin, and one of the menu of
 | S-01 | Asha invites a teacher, gives an extra right, takes it back. It counts at once |
 | S-02 | `timetable.csv`, `rooms.csv` and `students.csv` of `docs/gemini_live_test_part3.md` are brought in; twice; with one correction |
 | S-03 | Meera books a room; Arjun wants the same time; the clash is explained and another room is offered |
-| S-04 | Two people want the same room now, "A colleague would like ..." |
+| S-04 | Arjun presses *Use this room now* for a free room without booking it. Meera wants to book the same room for now: she is told that somebody uses it, and Arjun sees "A colleague would like ..." |
 | S-05 | A holiday is added and taken off again |
 | S-06 | Attendance: list, code in class, a student asks for a correction, Meera decides, the percentage is the same in the report, on the student's page and in the file |
 | S-07 | Exams: a list of 12 exams, plan them, a student with more time, seats, compare two plans, approve. Look for a clash by hand: same group, same room, same invigilator |

@@ -27,20 +27,38 @@ def _word(text: str) -> "re.Pattern[str]":
 
 
 DAYS: Words = (
-    ("par?so|परसों|પરમ ?દિવસે?", "the day after tomorrow"), ("kal|कल|કાલે|આવતી ?કાલે", "tomorrow"), ("aa?j|आज|આજે", "today"), ("abhi|अभी|હમણાં|અત્યારે|હાલ", "now"),
-    ("som(?:vaa?r)|सोमवार|સોમવારે?", "monday"), ("mangal(?:vaa?r)|मंगलवार|મંગળવારે?", "tuesday"), ("budh(?:vaa?r)|बुधवार|બુધવારે?", "wednesday"),
-    ("guru(?:vaa?r)|brihaspati(?:vaa?r)|गुरुवार|गुरूवार|ગુરુવારે?|ગુરૂવારે?", "thursday"), ("shukra(?:vaa?r)|शुक्रवार|શુક્રવારે?", "friday"), ("shani(?:vaa?r)|शनिवार|શનિવારે?", "saturday"),
-    ("ravi(?:vaa?r)|itvaa?r|रविवार|इतवार|રવિવારે?", "sunday"),
+    ("par?so|परसों|પરમ ?દિવસે?|param ?divase?", "the day after tomorrow"),
+    ("kal|(?:aa?v[ti]i? ?)?kaa?le|कल|(?:આવતી ?|ગઈ ?|ગઇ ?)?કાલે|ga[iy]i? ?kaa?le?", "tomorrow"), ("aa?je?|आज|આજે?", "today"), ("abhi|अभी|હમણાં|અત્યારે|હાલ|hamna|atyare", "now"),
+    ("som(?:vaa?re?)|सोमवार|સોમવારે?", "monday"), ("mangal(?:vaa?re?)|मंगलवार|મંગળવારે?", "tuesday"), ("budh(?:vaa?re?)|बुधवार|બુધવારે?", "wednesday"),
+    ("guru(?:vaa?re?)|brihaspati(?:vaa?r)|गुरुवार|गुरूवार|ગુરુવારે?|ગુરૂવારે?", "thursday"), ("shukra(?:vaa?re?)|शुक्रवार|શુક્રવારે?", "friday"), ("shani(?:vaa?re?)|शनिवार|શનિવારે?", "saturday"),
+    ("ravi(?:vaa?re?)|itvaa?r|रविवार|इतवार|રવિવારે?", "sunday"),
 )
+# Hindi has one word for yesterday and tomorrow, and Gujarati nearly: the verb tells which.
+_BEFORE = {"tomorrow": "yesterday", "the day after tomorrow": "the day before yesterday", "today": "today"}
 _DAYS = [(_word(p), e) for p, e in DAYS]
-_HALF = (("am", _word("subah|savere|सुबह|सवेरे|સવારે|સવારના")), ("pm", _word("dopa?har|shaa?m|raat|दोपहर|शाम|रात|બપોરે|બપોરના|સાંજે|સાંજના|રાત્રે")))
+_YESTERDAY = _word("ગઈ ?કાલે?|ગઇ ?કાલે?|ga[iy]i? ?kaa?le?|बीते कल|beete kal")
+_NEXT, _LAST = _word("agl[ei]|अगले|अगली|આવતા|આવતી|aa?vta"), _word("pi[ck]?c?hh?l[ei]|gaye?|पिछले|पिछली|ગયા|ગત|gaya")
+_WEEK = _word("haft[ea]|saptaa?h|हफ़्ते|हफ्ते|हफ़्ता|हफ्ता|सप्ताह|અઠવાડિયે|અઠવાડિયા|અઠવાડિયું|athvadiye")
+_DATE = re.compile(rf"{_BEGIN}(\d{{1,2}} (?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*|\d{{4}}-\d\d-\d\d){_END}")
+_HALF = (("morning", _word("subah|savere|savaa?re?|savarna|सुबह|सवेरे|સવારે?|સવારના")), ("afternoon", _word("dopa?har|bapore?|दोपहर|બપોરે?|બપોરના")), ("evening", _word("shaa?m|saa?nje?|शाम|સાંજે?|સાંજના")),
+         ("night", _word("raat|raatre?|ratre|रात|રાત્રે|રાતે|રાતના")))
+_BAJE = "(?:baje|बजे|vaa?gy?[ea]|વાગ્યે|વાગે|વાગ્યા|વાગ્યાના)"
 _AT = r"(\d{1,2})(?:[:.](\d\d))?"
-_TO = re.compile(rf"{_BEGIN}{_AT}\s*(?:baje\s+)?(?:se|से|થી|-|to)\s*{_AT}\s*(?:baje|बजे|વાગ્યે|વાગે|વાગ્યા)")
-_ONE = re.compile(rf"{_BEGIN}{_AT}\s*(?:baje|बजे|વાગ્યે|વાગે|વાગ્યા)")
+_FROM = "(?:se|से|થી|thi|-|to)"
+_TO = re.compile(rf"{_BEGIN}{_AT}\s*(?:{_BAJE}\s*)?{_FROM}\s*{_AT}\s*{_BAJE}")
+_ONE = re.compile(rf"{_BEGIN}{_AT}\s*{_BAJE}")
+_HOURS = re.compile(rf"{_BEGIN}(\d)\s*(?:ghante?|ghanta|kalaa?k|घंटे|घंटा|घण्टे|કલાક){_END}")
+_NUMBERS = {word: n for n, words in enumerate((
+    "ek|एक|એક", "do|दो|બે|be", "teen|tin|तीन|ત્રણ|tran", "chaa?r|चार|ચાર", "paa?n?ch|पाँच|पांच|પાંચ", "chh?[ae]h?|छह|छः|छे|છ", "saa?t|सात|સાત", "aa?th|आठ|આઠ", "nau|nav|नौ|નવ", "das|दस|દસ|દશ",
+    "gya?a?rah|agiyaa?r|ग्यारह|અગિયાર", "baa?rah?|बारह|બાર"), 1) for word in words.split("|")}
+_NUMBER = "|".join(_NUMBERS)
+_HALVES = (("sadhe|saa?dh?e|saa?da|साढ़े|साढे|સાડા", 30), ("savaa?|सवा|સવા", 15), ("pau?ne|pona|पौने|પોણા", -15))
+_CLOCK_WORDS = re.compile(rf"{_BEGIN}(?:{_BAJE}|baj\w*|बज\w*|{'|'.join(words for words, _ in _HALVES)}|dedh|dhaa?i|adhaa?i|डेढ़|ढाई|દોઢ|અઢી){_END}")
+_PLACE = _word("block|building|bhavan|floor|manzil|ब्लॉक|बिल्डिंग|भवन|मंज़िल|मंजिल|બ્લોક|બિલ્ડિંગ|ભવન|માળે?")
 _PEOPLE = re.compile(rf"{_BEGIN}(\d{{1,4}})\s*(?:logo?n?|log|chhaa?tro?n?|students?|bacch?o?n?|लोगों|लोग|छात्रों|छात्र|विद्यार्थियों|विद्यार्थी|बच्चों|લોકો|વિદ્યાર્થીઓ|વિદ્યાર્થી|છાત્રો|જણ){_END}")
 _CODE = re.compile(r"(?<![A-Za-z0-9])[A-Za-z]{1,6}-?\d{1,4}[A-Za-z]?(?![A-Za-z0-9])")
 _ROOM = _word("room|rooms|kamr[ae]|class ?rooms?|hall|lab|कमरा|कमरे|रूम|क्लासरूम|हॉल|लैब|રૂમ|ઓરડો|ઓરડા|ક્લાસરૂમ|હોલ|લેબ|વર્ગખંડ")
-_FREE = _word("khaa?l[iy]|free|खाली|फ्री|ખાલી|ફ્રી")
+_FREE = _word("khaa?l[iy]|khaa?lee|free|खाली|फ्री|ખાલી|ફ્રી")
 _WHEN = _word("kab|कब|ક્યારે")
 _WHERE = _word("kahaa?n?|kidhar|कहाँ|कहां|किधर|ક્યાં")
 _HOW = _word("kaise|कैसे|કેવી રીતે|કેમ")
@@ -49,57 +67,145 @@ _LESSON = _word("class|lecture|क्लास|कक्षा|लेक्च�
 _HOLIDAY = _word("chh?utti|avkash|छुट्टी|अवकाश|રજા")
 _BROKEN = _word("kharaa?b|toota|tuta|band pada|खराब|ख़राब|टूटा|टूटी|ખરાબ|તૂટેલું|બગડેલું")
 _BOOK = _word("book(?: kar(?:o|na|do|iye)?)?|बुक(?: कर(?:ो|ना|ें)?)?|બુક(?: કરો)?")
-_PAST = _word("tha|thi|the|hua|था|थी|थे|हुआ|હતો|હતી|હતું")
+_PAST = _word("tha|thi|the|thee|था|थी|थे|थीं|હતો|હતી|હતું|હતા|હતાં|hat[aio]|hatun?")
+_DONE = _word("hua|hui|हुआ|हुई|થયું|થયો")
 _THINGS = (("projector", _word("projector|प्रोजेक्टर|પ્રોજેક્ટર")), ("fan", _word("pankh?a|fan|पंखा|પંખો")), ("light", _word("light|batti|bulb|लाइट|बत्ती|बल्ब|લાઈટ|લાઇટ|બલ્બ")),
            ("air conditioner", _word("ac|a\\.c\\.|एसी|એસી")), ("microphone", _word("mike?|माइक|માઈક")), ("computer", _word("computer|कंप्यूटर|કમ્પ્યુટર")), ("door", _word("darwaa?za|दरवाज़ा|दरवाजा|દરવાજો")))
 # Words that only these languages have. Without one of them the sentence is not looked at.
-_THEIRS = re.compile(r"[\u0900-\u097f\u0a80-\u0aff]|" + _word("hai|hain|kya|kaun(?: ?s[aei])?|kab|kahaa?n?|kidhar|kaise|baje|khaa?l[iy]|kamr[ae]|chh?utti|kharaa?b|kal|aaj|abhi|karo|mein|koi").pattern)
+_THEIRS = re.compile(r"[\u0900-\u097f\u0a80-\u0aff]|" + _word("hai|hain|kya|kaun(?: ?s[aei])?|kab|kahaa?n?|kidhar|kaise|baje|khaa?l[iy]|kamr[ae]|chh?utti|kharaa?b|kal|aaj|abhi|karo|mein|koi|chh?e|kayo|kaya|vaa?gye|baje").pattern)
 
 
 def _digits(text: str) -> str:
     return "".join(str(unicodedata.digit(c)) if c.isdigit() and not c.isascii() else c for c in text)
 
 
-def _clock(hour: str, minute: Optional[str], half: str) -> str:
+def _with_digits(text: str) -> str:
+    """'sadhe teen baje' as '3:30 baje', and 'teen baje' as '3 baje'."""
+    text = re.sub(rf"{_BEGIN}(?:dedh|डेढ़|દોઢ)(?=\s*{_BAJE})", "1:30", text)
+    text = re.sub(rf"{_BEGIN}(?:dhaa?i|adhaa?i|ढाई|અઢી)(?=\s*{_BAJE})", "2:30", text)
+    text = re.sub(rf"{_BEGIN}({_NUMBER})(?=\s*(?:{_BAJE}|{_FROM}\s+(?:\d|{_NUMBER})))", lambda m: _number(m[1]), text)
+    for words, minutes in _HALVES:
+        def told(m: "re.Match[str]", minutes: int = minutes) -> str:
+            hour = int(_number(m[1]))
+            return f"{hour}:{minutes}" if minutes > 0 else f"{hour - 1 or 12}:{60 + minutes}"
+        text = re.sub(rf"{_BEGIN}(?:{words})\s+(\d{{1,2}}|{_NUMBER})(?=\s*(?:{_BAJE}|{_FROM}\s))", told, text)
+    return text
+
+
+def _number(word: str) -> str:
+    return word if word.isdigit() else str(next(n for pattern, n in _NUMBERS.items() if re.fullmatch(pattern, word)))
+
+
+class _Unclear(Exception):
+    """The day or the time could mean something else than what would be answered."""
+
+
+def _clock(hour: str, minute: Optional[str], half: str, after: int = 0) -> Tuple[str, int]:
+    """The time in English, and its hour. `after`: the hour at which it begins, for the end of a time."""
     n = int(hour)
-    if n > 12:
-        return f"{n}:{minute or '00'}"
-    half = half or ("am" if 7 <= n <= 11 else "pm")  # a campus is open from seven in the morning
-    return f"{n}{f':{minute}' if minute else ''} {half}"
+    if n > 24 or half == "night" and n < 5:
+        raise _Unclear
+    if n > 12 or n == 0:
+        return f"{n}:{minute or '00'}", n
+    if half == "night" and n == 12 and not minute:
+        return "midnight", 24
+    pm = {"morning": n == 12, "afternoon": n not in (10, 11), "evening": True, "night": True}.get(half, not 7 <= n <= 11)  # a campus is open from seven in the morning
+    if after and n % 12 + (12 if pm else 0) <= after:
+        pm = True
+    return f"{n}{f':{minute}' if minute else ''} {'pm' if pm else 'am'}", n % 12 + (12 if pm else 0)
+
+
+def _when(low: str, code: str) -> Tuple[str, str]:
+    """The day and the time in English. Every word about them must be understood: a wrong day looks as sure as the right one."""
+    past = bool(_PAST.search(low))
+    days = list(dict.fromkeys(english for pattern, english in _DAYS if pattern.search(low)))
+    halves = [half for half, pattern in _HALF if pattern.search(low)]
+    if len(days) > 1 or len(halves) > 1 or _PLACE.search(low):
+        raise _Unclear
+    day, half = "".join(days), "".join(halves)
+    rest = low.replace(code.lower(), " ") if code else low
+    following, last = _NEXT.search(low), _LAST.search(low)
+    if _YESTERDAY.search(low):
+        day = "yesterday"
+    elif _WEEK.search(low):
+        if day or half:
+            raise _Unclear
+        day = "last week" if last else "next week" if following else "this week"
+    elif day in ("today", "tomorrow", "the day after tomorrow"):
+        day = _BEFORE[day] if past else day
+    elif day and day != "now":
+        day = f"last {day}" if past or last else f"next {day}" if following else day
+    if m := _DATE.search(rest):
+        if day:
+            raise _Unclear
+        day, rest = f"on {m[1]}", rest.replace(m[0], " ")
+    if m := _PEOPLE.search(rest):
+        rest = rest.replace(m[0], " ")
+    length = ""
+    if m := _HOURS.search(rest):
+        length, rest = f" for {m[1]} hour{'s' if m[1] != '1' else ''}", rest.replace(m[0], " ")
+    time = ""
+    if m := _TO.search(rest):
+        begin, hour = _clock(m[1], m[2], half)
+        time = f" from {begin} to {_clock(m[3], m[4], half, hour)[0]}"
+    elif m := _ONE.search(rest):
+        time = f" at {_clock(m[1], m[2], half)[0]}"
+    if time and m:
+        rest = rest.replace(m[0], " ")
+    elif half:  # only "tomorrow in the evening"
+        if day.startswith("last ") or day.endswith("week"):
+            raise _Unclear
+        time, day = (" tonight", "") if day in ("", "today") and half == "night" else (f" this {half}", "") if day in ("", "today") else (f" {half}", day)
+    if re.search(r"\d", rest) or _CLOCK_WORDS.search(rest) or past and (not day or day == "now"):
+        raise _Unclear
+    return day, f"{f' {day}' if day else ''}{time}{length}"
+
+
+def what_is_unclear(text: str) -> Optional[str]:
+    """What to ask back when the sentence is a question about rooms, but not every word about its time was understood."""
+    try:
+        _read(text)
+    except _Unclear:
+        return ("I am not sure which day and time you mean, so I looked up nothing. Please say the day and the time with numbers, like 'kal 3 baje' or 'કાલે 3 વાગ્યે', "
+                "or ask in English: 'Which rooms are free on 30 December from 3 to 4 pm?'")
+    return None
 
 
 def in_english(text: str) -> Optional[str]:
+    try:
+        return _read(text)
+    except _Unclear:
+        return None
+
+
+def _read(text: str) -> Optional[str]:
     said = re.sub(r"\s+", " ", _digits(text or "")).strip()
-    low = said.lower()
-    if not said or not _THEIRS.search(low) or _PAST.search(low):
+    low = _with_digits(said.lower())
+    if not said or not _THEIRS.search(low) or _DONE.search(low):
         return None
     codes = _CODE.findall(said)
     code = codes[0].upper() if len(codes) == 1 else ""
-    day = next((english for pattern, english in _DAYS if pattern.search(low)), "")
-    half = next((h for h, pattern in _HALF if pattern.search(low)), "")
-    time = ""
-    if m := _TO.search(low):
-        end = _clock(m[3], m[4], half)
-        time = f" from {_clock(m[1], m[2], half)} to {end}"
-    elif m := _ONE.search(low):
-        time = f" at {_clock(m[1], m[2], half)}"
-    people = f" for {m[1]} people" if (m := _PEOPLE.search(low)) else ""
-    when = f"{f' {day}' if day else ''}{time}"
-    if _BROKEN.search(low) and code:
+    past = bool(_PAST.search(low))
+    if _BROKEN.search(low) and code and not past:
         thing = next((name for name, pattern in _THINGS if pattern.search(low)), "")
         return f"report a broken {thing} in {code}" if thing else None
-    if _BOOK.search(low) and code and time:
-        return f"book {code}{when}"
-    if _HOLIDAY.search(low) and day:
+    if _BOOK.search(low) and code and not past:
+        when = _when(low, code)[1]
+        return f"book {code}{when}" if _TO.search(low) or _ONE.search(low) else None
+    if _HOLIDAY.search(low) and (day := _when(low, code)[0]) and not past:
         return f"is {day} a holiday?"
     if _FREE.search(low):
+        people = f" for {m[1]} people" if (m := _PEOPLE.search(low)) else ""
+        if not (code or people or _ROOM.search(low)):
+            return None
+        day, when = _when(low, code)
         if code:
             return f"when is {code} free{f' {day}' if day and day != 'now' else ''}?" if _WHEN.search(low) else f"is {code} free{when}?"
-        return f"which rooms are free{when or ' now'}{people}?" if _ROOM.search(low) or people else None
-    if code and _WHERE.search(low):
+        return f"which rooms are free{when or ' now'}{people}?"
+    if code and _WHERE.search(low) and not past:
         return f"where is {code}?"
-    if code and _HOW.search(low) and _GO.search(low):
+    if code and _HOW.search(low) and _GO.search(low) and not past:
         return f"directions to {code}"
     if code and _LESSON.search(low):
-        return f"what is on in {code}{when or ' now'}?"
+        return f"what is on in {code}{_when(low, code)[1] or ' now'}?"
     return None

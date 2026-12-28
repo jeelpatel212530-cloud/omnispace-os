@@ -30,7 +30,7 @@ Several computers can be connected, each with its own key. The next one that ask
 - Its key is good for nothing else, and only for its own institution. *End this key* under Room sensors stops it at once.
 - It does four kinds of work and nothing else: solve a model of numbers, ask the language model, compare texts, read a picture. The address and the name of
   the model come from its own settings, never from OmniSpace. It never runs a program that it was sent.
-- A plan is sent as numbers only: which class, room or teacher they stand for is not in it. The answer is checked against every rule before it becomes a plan, as if the server had found it.
+- A plan is sent as numbers only: which class, room or teacher they stand for is not in it. The answer is checked against every rule before it becomes a plan. If it breaks one, or says that there is no solution, the server works it out itself, or says that the plan is too large for it.
 - A question for the language model does hold what somebody wrote. It is kept in the memory of the server only while somebody waits for the answer, never saved.
 - If the computer does not answer, a plan is worked out on the server if it is small enough; otherwise the page says that a computer is needed. A question is never sent to a service
   outside instead, unless the admin chose one to stand in.

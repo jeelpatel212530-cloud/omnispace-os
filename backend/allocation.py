@@ -383,7 +383,7 @@ class RoomPlanner:
         return sorted(found, key=lambda f: (f["start_time"], f["title"]))
 
     def from_timetable(self, tenant_id: str, role: str, first_day: str, last_day: str, only_trouble: bool, email: Optional[str]) -> Dict[str, Any]:
-        """A new plan with the classes that are in the timetable already, to give them other rooms. Exams stay with their own plan."""
+        """A new plan with the classes that are in the timetable already, to give them other rooms. Exams stay with their own plan. A class over midnight belongs to the day it begins."""
         self._need(role)
         first, last = self._days(first_day, last_day)
         zone = campus_timezone(self.store._assert_tenant(tenant_id))
@@ -393,7 +393,7 @@ class RoomPlanner:
         found: Dict[Tuple[Any, ...], List[Tuple[datetime, datetime, Dict[str, Any]]]] = defaultdict(list)  # entries that sit together, for one day
         for ev in self.store.classes_between(tenant_id, begin, end):
             start, until = parse_iso(ev["start_time"]).astimezone(zone), parse_iso(ev["end_time"]).astimezone(zone)
-            if ev["status"] != "ACTIVE" or ev.get("exam_plan_id") or start <= now or start < begin or start.date() != until.date() or (wanted is not None and ev["event_id"] not in wanted):
+            if ev["status"] != "ACTIVE" or ev.get("exam_plan_id") or start <= now or start < begin or until - start >= timedelta(days=1) or (wanted is not None and ev["event_id"] not in wanted):
                 continue
             found[ev["space_id"], start, until, ev.get("sync_source") or ev["event_id"]].append((start, until, ev))
         series: Dict[Tuple[Any, ...], List[Tuple[datetime, datetime, Dict[str, Any]]]] = defaultdict(list)  # the same on every day

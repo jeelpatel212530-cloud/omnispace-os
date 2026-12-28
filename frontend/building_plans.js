@@ -187,6 +187,7 @@
     if (!group || e.button) return;
     const side = e.target.dataset.side || "";
     if (chosen !== group.dataset.part) { chosen = group.dataset.part; show(); }
+    hold(chosen); // so that the arrow keys go on from here
     const p = partOf(chosen);
     drag = { side, from: at(e), old: { x: p.x, y: p.y, w: p.w, d: p.d }, now: null };
     $("designSvg").setPointerCapture(e.pointerId);
@@ -215,24 +216,35 @@
   $("designSvg").addEventListener("pointerup", () => {
     const { now, old, side } = drag || {};
     drag = null;
-    if (now && isNew(now, old)) place(now, side);
+    if (now && isNew(now, old)) place(now, side).then(() => hold(chosen));
   });
   $("designSvg").addEventListener("pointercancel", () => { drag = null; show(); });
-  let sending = false; // one step after the other, also when a key is held
+  const hold = (id) => $("designSvg").querySelector(`[data-part="${CSS.escape(id)}"]`)?.focus({ preventScroll: true });
+  let sending = false; // one step after the other. What is pressed meanwhile goes together into the next one
+  let pressed = null;
   $("designSvg").addEventListener("keydown", async (e) => {
     const id = e.target.dataset?.part;
     if (!id) return;
-    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); chosen = id; show(); }
+    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); chosen = id; show(); hold(id); }
     const way = { ArrowLeft: [-STEP, 0], ArrowRight: [STEP, 0], ArrowUp: [0, -STEP], ArrowDown: [0, STEP] }[e.key];
     if (!way || id !== chosen) return;
     e.preventDefault();
-    const p = partOf(id);
-    const box = e.shiftKey ? { x: p.x, y: p.y, w: Math.max(1, p.w + way[0]), d: Math.max(1, p.d + way[1]) } : { x: Math.max(0, p.x + way[0]), y: Math.max(0, p.y + way[1]), w: p.w, d: p.d };
-    if (sending || !isNew(box, p)) return;
+    const more = pressed?.size === e.shiftKey ? pressed : { size: e.shiftKey, x: 0, y: 0 };
+    pressed = { ...more, x: more.x + way[0], y: more.y + way[1] };
+    if (sending) return;
     sending = true;
-    await place(box, e.shiftKey ? "E" : "");
-    sending = false;
-    $("designSvg").querySelector(`[data-part="${CSS.escape(id)}"]`)?.focus();
+    try {
+      while (pressed && chosen === id) {
+        const [{ size, x, y }, p] = [pressed, partOf(id)];
+        pressed = null;
+        const box = size ? { x: p.x, y: p.y, w: Math.max(1, p.w + x), d: Math.max(1, p.d + y) } : { x: Math.max(0, p.x + x), y: Math.max(0, p.y + y), w: p.w, d: p.d };
+        if (isNew(box, p)) await place(box, size ? "E" : "");
+      }
+    } finally {
+      pressed = null;
+      sending = false;
+    }
+    hold(id);
   });
 
   // ---- 3D ---------------------------------------------------------------------------------------

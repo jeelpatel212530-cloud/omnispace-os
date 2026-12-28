@@ -2,7 +2,7 @@
 
 import unittest
 
-from backend.other_languages import in_english
+from backend.other_languages import in_english, what_is_unclear
 from tests.campus_case import CampusCase
 
 
@@ -30,8 +30,50 @@ class TestReading(unittest.TestCase):
             self.assertEqual(in_english(said), meant, said)
 
     def test_what_it_does_not_understand_it_leaves_alone(self) -> None:
-        for said in ("", "Which rooms are free?", "kal ka mausam kaisa hai", "aap kaise ho", "What is a kab?", "Report the free karma room", "मुझे मदद चाहिए", "kal kaun sa room khali tha"):
+        for said in ("", "Which rooms are free?", "kal ka mausam kaisa hai", "aap kaise ho", "What is a kab?", "Report the free karma room", "मुझे मदद चाहिए"):
             self.assertIsNone(in_english(said), said)
+
+    def test_every_word_about_the_time_counts(self) -> None:
+        """Codex, 28 December: a question about yesterday showed the rooms of tomorrow."""
+        for said, meant in (
+            ("kal kaun sa room khali tha", "which rooms are free yesterday?"),
+            ("ગઈકાલે કયા રૂમ ખાલી હતા?", "which rooms are free yesterday?"),
+            ("કાલે કયા રૂમ ખાલી હતા?", "which rooms are free yesterday?"),
+            ("gai kale kya room khali hata", "which rooms are free yesterday?"),
+            ("कल 3 बजे कौन से कमरे खाली थे?", "which rooms are free yesterday at 3 pm?"),
+            ("parso kaunse room khali the", "which rooms are free the day before yesterday?"),
+            ("aaj raat 12 baje kaunsa room khali hai", "which rooms are free today at midnight?"),
+            ("raat 12 baje kaunsa room khali hai", "which rooms are free at midnight?"),
+            ("kal raat 10 se 12 baje kaunsa room khali hai", "which rooms are free tomorrow from 10 pm to midnight?"),
+            ("kal dopahar 12 baje kaunsa room khali hai", "which rooms are free tomorrow at 12 pm?"),
+            ("कल साढ़े तीन बजे कौन सा कमरा खाली है?", "which rooms are free tomorrow at 3:30 pm?"),
+            ("kal sadhe 3 baje kaunsa room khali hai", "which rooms are free tomorrow at 3:30 pm?"),
+            ("kal sava das baje kaunsa room khali hai", "which rooms are free tomorrow at 10:15 am?"),
+            ("कल पौने चार बजे कौन सा कमरा खाली है?", "which rooms are free tomorrow at 3:45 pm?"),
+            ("kal dedh baje kaunsa room khali hai", "which rooms are free tomorrow at 1:30 pm?"),
+            ("કાલે સાડા ત્રણ વાગ્યે કયો રૂમ ખાલી છે?", "which rooms are free tomorrow at 3:30 pm?"),
+            ("kale savare 9 vagye kayo room khali chhe", "which rooms are free tomorrow at 9 am?"),
+            ("aavti kale savare nav vagye kayo room khali che", "which rooms are free tomorrow at 9 am?"),
+            ("કાલે 9 વાગ્યાથી 11 વાગ્યા સુધી કયો રૂમ ખાલી છે?", "which rooms are free tomorrow from 9 am to 11 am?"),
+            ("kal subah 11 se 1 baje kaunsa room khali hai", "which rooms are free tomorrow from 11 am to 1 pm?"),
+            ("kal subah kaunsa room khali hai", "which rooms are free tomorrow morning?"),
+            ("aaj shaam ko kaunsa room khali hai", "which rooms are free this evening?"),
+            ("agle hafte kaunsa room khali hai", "which rooms are free next week?"),
+            ("agle somvar 3 baje kaunsa room khali hai", "which rooms are free next monday at 3 pm?"),
+            ("pichhle somvar 3 baje kaunsa room khali tha", "which rooms are free last monday at 3 pm?"),
+            ("kal 3 baje 2 ghante ke liye kaunsa room khali hai", "which rooms are free tomorrow at 3 pm for 2 hours?"),
+            ("30 december 3 baje kaunsa room khali hai", "which rooms are free on 30 december at 3 pm?"),
+        ):
+            self.assertEqual((in_english(said), what_is_unclear(said)), (meant, None), said)
+
+    def test_what_is_not_clear_is_asked(self) -> None:
+        for said in ("kal raat 2 baje kaunsa room khali hai", "aaj ya kal kaunsa room khali hai", "kal 3 bajkar 20 minute par kaunsa room khali hai", "kaunsa room khali tha",
+                     "kal bajne ke baad 45 kaunsa room khali hai", "kal science block mein kaunsa room khali hai", "15 tarikh ko kaunsa room khali hai", "kal dhalti baje kaunsa room khali hai",
+                     "kal subah aur shaam kaunsa room khali hai"):
+            self.assertIsNone(in_english(said), said)
+            self.assertTrue(what_is_unclear(said), said)
+        for said in ("", "Which rooms are free?", "kal ka mausam kaisa hai", "मुझे मदद चाहिए", "I like kale at 9", "A101 ka projector kharab hai"):
+            self.assertIsNone(what_is_unclear(said), said)
 
 
 class TestTheAssistant(CampusCase):
@@ -48,6 +90,16 @@ class TestTheAssistant(CampusCase):
         self.assertEqual(self.ask("S102 kahan hai?")["response"], self.ask("Where is S102?")["response"])
         self.assertIn("S102", self.ask("कल 3 बजे 100 लोगों के लिए कौन सा कमरा खाली है?")["response"])
 
+    def test_the_day_that_was_meant(self) -> None:
+        self.assertEqual(self.ask("કાલે કયા રૂમ ખાલી હતા?", self.teacher)["response"], self.ask("Which rooms were free yesterday?", self.manager)["response"])
+        said = self.ask("kal raat 2 baje kaunsa room khali hai", self.admin)
+        self.assertIn("day and the time", said["response"])
+        self.assertNotIn("A101 (", said["response"])
+
+    def test_after_an_answer_about_a_whole_day_too(self) -> None:
+        self.ask("Which rooms are free tomorrow?")
+        self.assertIn("15:30 to 16:30", self.ask("कल साढ़े तीन बजे कौन सा कमरा खाली है?")["response"])
+
     def test_nothing_is_changed_by_a_translation_alone(self) -> None:
         before = len(self.store.schedules)
         said = self.ask("A101 kal 3 se 4 baje book karo", self.teacher)
@@ -63,6 +115,17 @@ class TestTheAssistant(CampusCase):
         self.ask("What is on in A101 tomorrow?")
         other = self.ask("What about A102?")["response"]
         self.assertEqual(other, self.ask("What is on in A102 tomorrow?")["response"])
+
+    def test_the_third_question_keeps_the_day_of_the_second(self) -> None:
+        """Gemini, 28 December: "What about at 3 pm?" went back to today."""
+        self.ask("Which rooms are free tomorrow at 10?")
+        full = self.ask("Which rooms are free on friday at 10?", self.manager)["response"]
+        self.assertEqual(self.ask("And on Friday?")["response"], full)  # the hour stays
+        third = self.ask("What about at 3 pm?")["response"]
+        self.assertEqual(third, self.ask("Which rooms are free on friday at 3 pm?", self.manager)["response"])
+        self.assertEqual(self.ask("And tomorrow from 11 to 12?")["response"], self.ask("Which rooms are free tomorrow from 11 to 12?", self.manager)["response"])
+        self.assertEqual(self.ask("And now?")["response"], self.ask("Which rooms are free now?", self.manager)["response"])
+        self.assertEqual(self.ask("And tomorrow?")["response"], self.ask("Which rooms are free tomorrow?", self.manager)["response"])
 
     def test_another_person_does_not_go_on_from_it(self) -> None:
         self.ask("Which rooms are free tomorrow at 3 pm for 100 people?")

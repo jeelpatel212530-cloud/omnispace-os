@@ -532,8 +532,11 @@ def a_holiday_makes_a_pause(browser: Browser) -> None:
     page.get_by_role("button", name="Take Uttarayan off the list").click()
     page.locator("dialog").last.get_by_role("button", name="Take it off the list", exact=True).click()
     expect(page.locator("#toast")).to_contain_text("1 class takes place again")
+    expect(page.locator("#dayOffList")).not_to_contain_text("Uttarayan")
     page.locator("dialog.window").first.get_by_role("button", name="Close").click()
     expect(page.locator("#timetable")).to_contain_text("Kite making")
+    # Gemini, 28 December: a holiday stayed on the list, because newer data was not waited for while older data was on its way.
+    assert page.evaluate("async () => { const old = state.data; refreshState(); await refreshState(); return state.data !== old; }")
     for x in (w, student):
         assert not x.errors, x.errors
 
@@ -1681,11 +1684,19 @@ def a_building_from_words_to_the_campus(browser: Browser) -> None:
     expect(page.locator("#designRedo")).to_be_enabled()
     assert page.evaluate(size, name) == before
     # With the keyboard onto another room: that is wrong, and it cannot be published.
-    page.locator(f'#designSvg [data-part="{name}"]').focus()
-    page.keyboard.press("ArrowRight")
+    # Gemini, 28 December: after a click with the mouse the arrow keys did nothing, and quick presses were lost.
+    room.locator("rect").click()
+    for _ in range(5):
+        page.keyboard.press("ArrowRight")
+    page.wait_for_function(f"([id, x]) => Math.abs(({size})(id)[0] - x) < 0.01", arg=[name, before[0] + 2.5])
     expect(page.locator("#designProblems")).to_contain_text("overlap")
     expect(page.locator("#btnPublishDesign")).to_be_disabled()
-    page.click("#designUndo")
+    for _ in range(5):
+        if page.evaluate(size, name) == before:
+            break
+        now = page.evaluate(size, name)
+        page.click("#designUndo")
+        page.wait_for_function(f"([id, now]) => ({size})(id)[0] !== now[0]", arg=[name, now])
     expect(page.locator("#designProblems")).not_to_contain_text("overlap")
     page.fill("#designPartForm [name=name]", "Radium room")
     page.click("#designPartForm [type=submit]")

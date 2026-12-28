@@ -8,7 +8,7 @@ from datetime import timedelta
 from pathlib import Path
 
 from backend import deps
-from backend.core import EQUIPMENT, equipment_of, parse_iso, takes_classes
+from backend.core import EQUIPMENT, campus_timezone, equipment_of, parse_iso, takes_classes, utc_now
 from tests.campus_case import COLLEGE
 from tests.test_csv_timetable import CsvCase
 
@@ -350,6 +350,22 @@ class TestFromTheTimetable(AllocationCase):
         plan = self.ask("POST", "/from-timetable", body={"first_day": day, "last_day": str(parse_iso(day + "T00:00:00+00:00").date() + timedelta(days=1)), "only_trouble": False})
         plan = self.do(plan, "solve")
         self.assertEqual((self.rooms(plan), [c["code"] for c in plan["result"]["without_room"]]), ({"C1": "A101"}, ["C0"]))
+
+    def test_a_class_over_midnight_belongs_to_the_day_it_begins(self) -> None:
+        """Codex, 28 December: a class from 23:10 to 00:10 was silently left out."""
+        zone = campus_timezone(self.store.organizations[COLLEGE])
+        first = (utc_now().astimezone(zone) + timedelta(days=7)).replace(hour=23, minute=10, second=0, microsecond=0)
+        ago = lambda t: (t - utc_now()).total_seconds() / 60  # noqa: E731
+        with deps.persistence.change(self.store, COLLEGE):
+            self.add_class("A101", ago(first), ago(first) + 60, name="Night", attendee_count=30)
+            self.add_class("A102", ago(first) + 55, ago(first) + 115, name="Early", attendee_count=30)  # 00:05 on the next day
+        for room in ("A102", "A103", "S101", "S102"):
+            self.change(room, status="MAINTENANCE")
+        plan = self.ask("POST", "/from-timetable", body={"first_day": str(first.date()), "last_day": str(first.date() + timedelta(days=1)), "only_trouble": False})
+        night = next(c for c in plan["classes"] if c["code"] == "Night")
+        self.assertEqual((night["date"], night["start"], night["end"]), (str(first.date()), "23:10", "00:10"))
+        plan = self.do(plan, "solve")
+        self.assertEqual((len(self.rooms(plan)), len(plan["result"]["without_room"])), (1, 1))  # they overlap by five minutes, and one room is left
 
     def test_a_class_that_is_cancelled_since_is_said(self) -> None:
         self.add("Physics,A101,Mon,09:00,10:00,10,4A", head=self.HEAD)

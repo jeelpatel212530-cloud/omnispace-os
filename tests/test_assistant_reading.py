@@ -75,6 +75,13 @@ class TestReadTime(unittest.TestCase):
             "27/12 at 10 am": ("27 10:00", None),
             "2026-12-27 10:00 to 11:00": ("27 10:00", "27 11:00"),
             "yesterday at 10 am": ("24 10:00", None),
+            "the day before yesterday at 10 am": ("23 10:00", None),
+            "last monday at 10 am": ("21 10:00", None),
+            "last friday at 10 am": ("18 10:00", None),
+            "last week": ("14 00:00", "21 00:00"),
+            "tonight at 12": ("25 23:59", None),
+            "tomorrow at 12 at night": ("26 23:59", None),
+            "tomorrow night from 10 to 12": ("26 22:00", "26 23:59"),
             "tomorrow morning": ("26 08:00", "26 12:00"),
             "this afternoon": ("25 12:10", "25 17:00"),  # the part that is left
             "tomorrow": ("26 00:00", "27 00:00"),

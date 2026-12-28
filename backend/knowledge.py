@@ -248,9 +248,13 @@ def for_readers(text: str) -> str:
     return " ".join(s for s in _SENTENCE.split(text) if not FOR_A_MODEL.search(s)) if FOR_A_MODEL.search(text) else text
 
 
+_MONEY = set(words("cost costs price prices fee fees pay paid charge charges fine fines rupees euro dollars"))
+
+
 def best_sentences(text: str, asked: Iterable[str]) -> str:
     """The part of a passage with most of the words that were asked for."""
     asked = set(asked)
+    price = asked & _MONEY  # "what does it cost": the sentence with the price is part of the answer, also when it calls it a fee
     sentences = [s.strip() for s in _SENTENCE.split(text) if s.strip() and not FOR_A_MODEL.search(s)]
     best, best_score = " ".join(sentences)[:QUOTED], -1.0
     for start in range(len(sentences)):
@@ -259,7 +263,8 @@ def best_sentences(text: str, asked: Iterable[str]) -> str:
             if part and len(part) + len(sentence) >= QUOTED:
                 break
             part = f"{part} {sentence}".strip()
-            score = len(asked & set(words(part))) - len(part) / (4 * QUOTED)
+            there = set(words(part))
+            score = len(asked & there) - len(part) / (4 * QUOTED) + (1.5 if price and there & _MONEY and re.search(r"\d", part) else 0)
             if score > best_score:
                 best, best_score = part, score
     return best if len(best) <= QUOTED + 100 else best[:QUOTED].rsplit(" ", 1)[0] + " …"

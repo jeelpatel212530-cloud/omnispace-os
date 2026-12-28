@@ -219,6 +219,11 @@ class TestDocuments(KnowledgeCase):
         deps.knowledge._ready.clear()
         self.assertIn("5 rupees", self.ask("How much does a late book cost?")["response"])
 
+    def test_what_it_costs_is_answered_with_the_price(self) -> None:
+        """Codex, 28 December: the fee stood in the next sentence, and the answer was a list of free rooms."""
+        self.add("The main hall may be booked for private events only with the written consent of the registrar. The fee for private events is 4,500 rupees for each evening. Music has to end at 22:30.")
+        self.assertIn("4,500 rupees", self.ask("What does it cost to use the main hall for a private event?")["response"])
+
     def test_one_sentence_that_fits_well_is_enough(self) -> None:
         self.add(LIBRARY)
         said = self.ask("What do I pay if I bring my book back 5 days late?")

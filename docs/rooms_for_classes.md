@@ -16,6 +16,8 @@ Enough seats, the equipment, step-free where it is asked for, marked for exams w
 
 If there is no such room, the class gets none, and the plan cannot be approved. It says how many rooms fall out for which reason, which classes want the same rooms at the same time, what would help, and at which other hours a room is free.
 
+A class over midnight belongs to the day it begins.
+
 ## What is weighed
 
 Few empty seats, short ways between two classes of a group, rooms of the own department, the building that was asked for, staying in the room a class has. Each from 0 to 10. If nobody has entered how long the way between two buildings is, 5 minutes are counted, and the plan says so.

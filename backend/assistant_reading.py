@@ -45,12 +45,13 @@ _DAY_PATTERNS = (
     ("ordinal", re.compile(_LEADING + r"\b(\d{1,2})(?:st|nd|rd|th)\b(?!\s*(?:floor|block|year|sem|std|standard|class))")),
     ("after_tomorrow", re.compile(r"\b(?:the\s+)?day\s+after\s+tomorrow\b")),
     ("tomorrow", re.compile(r"\b(?:tomorrow|tomorow|tommorow|tommorrow|tmrw|tmr)(?:'s)?\b")),
+    ("before_yesterday", re.compile(r"\b(?:the\s+)?day\s+before\s+yesterday\b")),
     ("yesterday", re.compile(r"\byesterday(?:'s)?\b")),
     ("today", re.compile(r"\btoday(?:'s)?\b|\bthis\s+(?=morning|afternoon|evening)|\bto(?=night\b)")),
-    ("weekday", re.compile(rf"\b(?:on\s+)?(next\s+|this\s+|coming\s+)?({'|'.join(WEEKDAYS)})\b,?")),
+    ("weekday", re.compile(rf"\b(?:on\s+)?(next\s+|this\s+|coming\s+|last\s+|past\s+)?({'|'.join(WEEKDAYS)})\b,?")),
 )
 _WEEKDAY = _DAY_PATTERNS[-1][1]
-_WEEK = re.compile(r"\b(?:in\s+)?(this|next|coming)\s+week\b")
+_WEEK = re.compile(r"\b(?:in\s+)?(this|next|coming|last|past|previous)\s+week\b")
 _PART_OF_DAY = re.compile(r"(?<!\bgood )\b(?:in\s+the\s+|at\s+)?(morning|afternoon|evening|night)\b")
 _NOW = re.compile(r"\b(?:right\s+now|just\s+now|now|currently|at\s+the\s+moment|at\s+present|this\s+(?:moment|minute))\b")
 
@@ -95,12 +96,14 @@ def _read_day(text: str, today: date) -> Tuple[Optional[date], str]:
         if not m:
             continue
         rest = f"{text[:m.start()]} {text[m.end():]}"
-        if kind in ("after_tomorrow", "tomorrow", "yesterday", "today"):
-            return today + timedelta(days={"after_tomorrow": 2, "tomorrow": 1, "yesterday": -1, "today": 0}[kind]), rest
+        if kind in ("after_tomorrow", "tomorrow", "before_yesterday", "yesterday", "today"):
+            return today + timedelta(days={"after_tomorrow": 2, "tomorrow": 1, "before_yesterday": -2, "yesterday": -1, "today": 0}[kind]), rest
         if kind == "weekday":
             ahead = (WEEKDAYS.index(m.group(2)) - today.weekday()) % 7
             if (m.group(1) or "").startswith("next"):
                 ahead = ahead or 7
+            elif (m.group(1) or "").startswith(("last", "past")):
+                ahead -= 7
             return today + timedelta(days=ahead), rest
         rest = _WEEKDAY.sub(" ", rest, count=1)  # 'friday, 27 december'
         if kind == "ordinal":
@@ -135,6 +138,10 @@ def _clock_words(text: str) -> str:
 
     text = re.sub(rf"\b(?:a\s+)?(half\s+past|quarter\s+past|quarter\s+to)\s+(\d{{1,2}}|{_SMALL})\b", shift, text)
     text = re.sub(r"\b([01]\d|2[0-3])([0-5]\d)\s*(?:hours|hrs|h)\b", r"\1:\2", text)
+    # twelve at night is not noon
+    text = re.sub(r"\b(?:12|twelve)\s+at\s+night\b", "midnight", text)
+    if re.search(r"\b(?:tonight|night)\b", text):
+        text = re.sub(r"\b(at|to|till|until|-)\s*(?:12|twelve)(?:[:.]00)?\b(?!\s*(?:[:.]\d|am\b|pm\b|noon))", r"\1 midnight", text)
     text = re.sub(r"\b(?:12\s+)?(?:noon|midday)\b", "12:00 pm", text)
     return re.sub(r"\b(?:12\s+)?midnight\b", "11:59 pm", text)
 
@@ -155,10 +162,11 @@ def read_time(text: str, now: datetime, day: Optional[date] = None) -> Tuple[Opt
     if week:
         rest = f"{rest[:week.start()]} {rest[week.end():]}"
         this_monday = now.date() - timedelta(days=now.weekday())
+        weeks = -1 if week.group(1) in ("last", "past", "previous") else 1
         if named_day and week.group(1) != "this":
-            named_day = this_monday + timedelta(days=7 + named_day.weekday())
+            named_day = this_monday + timedelta(days=weeks * 7 + named_day.weekday())
         elif not named_day:
-            first = now.date() if week.group(1) == "this" else this_monday + timedelta(days=7)
+            first = now.date() if week.group(1) == "this" else this_monday + timedelta(days=weeks * 7)
             midnight = datetime.combine(first, time(), now.tzinfo)
             return When(midnight, midnight + timedelta(days=7 - first.weekday()), whole_day=True), rest
     part_match = _PART_OF_DAY.search(rest)
@@ -250,6 +258,20 @@ def read_time(text: str, now: datetime, day: Optional[date] = None) -> Tuple[Opt
         midnight = at(0, None)
         return When(midnight, midnight + timedelta(days=1), whole_day=True), rest
     return None, rest
+
+
+def without_what_is_said_again(before: str, said: str, now: datetime) -> str:
+    """
+    A question without the time that a shorter one after it gives anew. "And on Friday?" keeps the hour of the question before, and
+    "What about at 3 pm?" keeps its day.
+    """
+    when, _ = read_time(said, now)
+    day, rest = _read_day(_clock_words(before), now.date())
+    if when is None or when.now or _WEEK.search(before) or _WEEK.search(said):
+        return read_time(before, now)[1]
+    if _read_day(_clock_words(said), now.date())[0] is None:  # only an hour
+        return read_time(before, now)[1] + (f" on {day.isoformat()}" if day else "")
+    return _NOW.sub(" ", rest) if when.whole_day else read_time(before, now)[1]
 
 
 _PEOPLE_COUNT = re.compile(rf"(?:\b(?:for|with|of)\s+)?(?:\b(?:at\s+least|about|around|up\s+to|more\s+than|minimum(?:\s+of)?)\s+)?\b(?:\d{{1,4}}\s*(?:to|-)\s*)?({_COUNT})\s*\+?\s*-?\s*{PEOPLE}\b")

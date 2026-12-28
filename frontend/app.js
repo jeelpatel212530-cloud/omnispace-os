@@ -103,6 +103,7 @@ let refreshStatePendingManual = false;
 let refreshStateRetryTimer = null;
 let refreshStateRetryCount = 0;
 let refreshStateBlockedUntil = 0;
+let refreshStateNext = null; // whoever asks while the data is on its way waits for the run after this one: what is on its way may be from before their change
 
 function clearRefreshRetryTimer() {
   if (refreshStateRetryTimer) {
@@ -145,7 +146,11 @@ async function refreshState(opts = {}) {
   if (refreshStateInFlight) {
     refreshStatePending = true;
     refreshStatePendingManual = refreshStatePendingManual || forceManual;
-    return;
+    if (!refreshStateNext) {
+      refreshStateNext = {};
+      refreshStateNext.done = new Promise((resolve) => { refreshStateNext.resolve = resolve; });
+    }
+    return refreshStateNext.done;
   }
   if (forceManual) clearRefreshRetryTimer();
   refreshStateInFlight = true;
@@ -204,12 +209,15 @@ async function refreshState(opts = {}) {
     }
   } finally {
     refreshStateInFlight = false;
+    const next = refreshStateNext;
+    refreshStateNext = null;
     if (refreshStatePending) {
       const runManual = refreshStatePendingManual;
       refreshStatePending = false;
       refreshStatePendingManual = false;
-      if (refreshStateBlockedUntil <= Date.now()) refreshState(runManual ? { manual: true } : {});
-    }
+      if (refreshStateBlockedUntil <= Date.now()) refreshState(runManual ? { manual: true } : {}).finally(() => next?.resolve());
+      else next?.resolve();
+    } else next?.resolve();
   }
 }
 window.refreshOmniSpaceState = refreshState;
