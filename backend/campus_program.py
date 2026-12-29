@@ -221,7 +221,7 @@ def setup_computing() -> None:
     if _ask("Does a language model run on this computer or in your network (Ollama, vLLM)? yes or no", "no").lower().startswith("y"):
         settings["model_url"] = _ask("Its address, with /v1 at the end", "http://localhost:11434/v1").rstrip("/")
         settings["chat"] = _ask("Name of the model that answers questions, for example qwen3:14b (- for none)", "-").strip("-")
-        settings["pictures"] = _ask("Name of a model that reads pictures of floor plans, for example qwen2.5vl:7b (- for none)", "-").strip("-")
+        settings["pictures"] = _ask("Name of a model that reads pictures of floor plans, for example qwen3-vl:4b-instruct (- for none)", "-").strip("-")
         settings["embed"] = _ask("Name of a model that finds documents by their meaning, for example bge-m3 (- for none)", "-").strip("-")
     begin, _, end = _ask("From which hour to which hour should it be ready? Outside these hours it asks for nothing, so that a free server can sleep", "8-18").partition("-")
     settings["hours"] = [int(begin), int(end)]

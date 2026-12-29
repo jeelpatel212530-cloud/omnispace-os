@@ -17,9 +17,10 @@ import urllib.parse
 import urllib.request
 from typing import Any, Dict, List, Tuple
 
-from backend.building_plans import BuildingPlans
+from backend.building_plans import LARGEST_NICHE, BuildingPlans
 from backend.local_llm import LocalModel, LocalModelError
 from backend.plan_files import read_plan
+from backend.plan_geometry import KINDS
 from backend.plan_reading import ask_names, ask_rooms, json_in, understood, words_in
 from tests import drawings
 
@@ -102,6 +103,11 @@ def read(name: str, data: bytes, model: LocalModel, names: bool = True) -> Tuple
                 words |= ask_names(sheet, missing[:36], ask)[0]
             seen[id(sheet)] = words
     layout, _, _, notes = BuildingPlans._layout_of(plans, seen, 0.0)
+    if names and model.is_there:  # as read_names() does: small, and the model saw nothing there
+        for number in range(1, len(plans) + 1):
+            here = [p for p in layout["parts"] if p["floor"] == number and p["kind"] in KINDS]
+            most = min(LARGEST_NICHE, 0.2 * sorted(p["w"] * p["d"] for p in here)[len(here) // 2]) if here else 0
+            layout["parts"] = [p for p in layout["parts"] if p not in here or p["w"] * p["d"] > most or "kind" not in p.get("unsure", ())]
     for note in notes:
         print(f"   note: {note['text']}")
     return layout, plans

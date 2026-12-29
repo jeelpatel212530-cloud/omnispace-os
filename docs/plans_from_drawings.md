@@ -49,7 +49,36 @@ At most 10 MB, 8 floors in one file, 400 rooms.
 
 ## How well it works
 
-RESULTS
+Measured on 29 December 2026. "At the right place" means that the found room and the real one overlap by at least half.
+
+**Drawings made for the test** (their rooms are known, 60 modern ones and 12 like a surveyor's drawing of an old building; with double, solid and thin walls, with desks, hatching and a sheet frame):
+
+| Drawing | Rooms at the right place | Rooms that are not there |
+| --- | --- | --- |
+| Modern building, all 60 | 792 of 880 (90 of 100) | 91 |
+| Old building with thick walls, all 12 | 158 of 176 (90 of 100) | 18 |
+
+**Real drawings from Wikimedia Commons, walls alone.** Much worse. Take these as a first sketch and correct it, or draw the building new:
+
+| Drawing | Rooms at the right place |
+| --- | --- |
+| Measured drawing of a dormitory, clean | 6 of 12, and 14 pieces too many |
+| Photo of an old, creased copy of a school | 2 of 10, and 24 pieces too many |
+| House as a coloured SVG, two floors on one sheet | 1 of 13 |
+| Sketch by hand with open rooms | 0 of 7 |
+
+**Names and kinds**, read by `qwen3-vl:4b-instruct` in the rooms that were at the right place, one test drawing:
+
+| Drawing | Words read right | Kind read right |
+| --- | --- | --- |
+| Clean | 15 of 15 | 14 of 15 |
+| Scanned | 14 of 14 | 13 of 14 |
+| Photographed from the side | 14 of 15 | 13 of 15 |
+| Poor photo, small and blurred | 5 of 14 | 11 of 14 |
+
+Reading 12 rooms took about 105 seconds on 4 processor cores. A graphics card has not been measured yet.
+
+So: a clean PDF, a CAD file or a straight scan of a modern plan gives a good start. A photo of an old plan does not. In every case somebody has to look at the result before it is saved, and OmniSpace asks for that.
 
 ## Limits
 

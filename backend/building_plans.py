@@ -33,6 +33,7 @@ from backend.way_inside import Ways
 
 MOST_PLANS, MOST_VERSIONS, MOST_TEXT = 30, 60, 4000
 NAMES_READ = "Names read from the drawing"
+LARGEST_NICHE = 6.0  # square metres; smaller spaces without a word are no rooms
 _LARGE_FROM = {  # what how_large() says -> for people, and whether somebody has to check it first of all
     "length": ("How large everything is comes from the length that you gave.", False), "units": ("How large everything is comes from the drawing program.", False),
     "scale": ("How large everything is comes from the scale that is written on the sheet.", False), "sizes": ("How large everything is comes from the sizes that are written in the rooms.", False),
@@ -255,6 +256,11 @@ class BuildingPlans:
                 describe(part, understood(words), kind, codes, written)
                 if part["kind"] != was:
                     part["doors"] = []
+        # A window, a basin, a cupboard: small, no word in it, and the model does not know it as anything.
+        sizes = sorted(p["w"] * p["d"] for p in layout["parts"] if p["floor"] == floor and p["kind"] in KINDS)
+        most = min(LARGEST_NICHE, 0.2 * sizes[len(sizes) // 2]) if sizes else 0.0
+        nothing = {p["id"] for n, p in enumerate(some) if not any(found.get(n, ("", ""))) and p["w"] * p["d"] <= most}
+        layout["parts"] = [p for p in layout["parts"] if p["id"] not in nothing]
         for part in layout["parts"]:
             if part["kind"] in KINDS and not part["code"]:
                 part["code"] = next(c for n in range(1, 2000) if (c := f"{part['floor']}{n:02d}") not in codes)
@@ -263,6 +269,10 @@ class BuildingPlans:
         self._keep(plan, layout, NAMES_READ, email)
         if old["what"] == NAMES_READ and old["number"] != plan.get("published_version"):  # one version for all of them is enough
             self.store.building_plan_versions.pop(f"{plan_id}:{old['number']}", None)
+        if nothing:
+            before = next((n for n in plan["notes"] if n.get("left_out")), None)
+            count = len(nothing) + (before["left_out"] if before else 0)
+            plan["notes"] = [n for n in plan["notes"] if n is not before] + [{"kind": "assumed", "left_out": count, "text": f"{count} small space{'s' if count > 1 else ''} without any word, like a cupboard or a window, {'were' if count > 1 else 'was'} left out. If one is a room, add it."}]
         if not any(n.get("by") == by for n in plan["notes"]):
             plan["notes"] = [*plan["notes"], {"kind": "assumed", "by": by, "text": f"The names in the picture were read by the language model {by}. It can misread a number: compare each room with the drawing."}]
         return self.show(tenant_id, plan_id)

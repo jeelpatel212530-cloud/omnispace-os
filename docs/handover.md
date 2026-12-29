@@ -10,9 +10,9 @@ Jeel, 11:44: Gemini and Codex test them in the browser. The order is: their find
 
 | What | State | Read |
 |---|---|---|
-| Own roles, whoever adds somebody is in charge of them | Built, tested, in the browser too. Round 2 of the tests runs on `0e180b5` | [extra_roles.md](extra_roles.md), `backend/in_charge.py` |
+| Own roles, whoever adds somebody is in charge of them | Built, tested, in the browser too. Codex tested `0e180b5` and its findings are corrected; Gemini's report is still to come | [extra_roles.md](extra_roles.md), `backend/in_charge.py` |
 | Other places on the campus | The same | [places.md](places.md), `backend/amenities.py` |
-| Plans from drawings and photos | Built; real drawings are being tried on GitHub (*Run workflow*, *plans*). Round 3 of the tests comes for it | [plans_from_drawings.md](plans_from_drawings.md) |
+| Plans from drawings and photos | Built. 9 of 10 rooms on test drawings, at best half on real old plans, measured on GitHub (*Run workflow*, *plans*). Round 3 of the tests comes for it | [plans_from_drawings.md](plans_from_drawings.md) |
 
 **Codex, second round (29 December, on `0e180b5`): every finding was repeated here first, then corrected with a test.**
 

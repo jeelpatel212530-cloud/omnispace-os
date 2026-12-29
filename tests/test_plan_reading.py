@@ -224,6 +224,21 @@ class TestNames(DrawingCase):
         self.assertEqual(self.names(now).json()["to_ask"].get("1", 0), max(0, left - 24))
         self.assertIn("eyes", " ".join(n["text"] for n in now["notes"]))
 
+    def test_a_cupboard_in_which_the_model_sees_nothing_is_no_room(self) -> None:
+        plan = self.read("photo.png", as_file(drawings.draw(drawings.plan(BLOCK), labels=False)))
+        kept = self.store.building_plan_versions[f"{plan['plan_id']}:{plan['version']}"]["layout"]["parts"]
+        guessed = [p for p in kept if p["floor"] == 1 and "kind" in p.get("unsure", ())]
+        small, named = guessed[1], guessed[2]
+        for part in (small, named):
+            part.update(w=1.2, d=1.4)
+        self.answers = [{"rooms": {"1": {"text": "Lecture Hall", "kind": "lecture_hall"}, "3": {"text": "Store", "kind": "storage_room"}, **{str(n): {"text": "", "kind": ""} for n in (2, *range(4, 13))}}}]
+        now = self.names(plan).json()
+        ids = {p["id"] for p in now["layout"]["parts"]}
+        self.assertNotIn(small["id"], ids)
+        self.assertIn(named["id"], ids)
+        self.assertEqual(len(ids), len(kept) - 1)  # large rooms without a name stay
+        self.assertIn("1 small space", " ".join(n["text"] for n in now["notes"]))
+
     def test_what_a_person_has_changed_is_not_asked_again(self) -> None:
         plan = self.read("photo.png", as_file(drawings.draw(drawings.plan(BLOCK), labels=False)))
         room = next(p for p in plan["layout"]["parts"] if p["code"])

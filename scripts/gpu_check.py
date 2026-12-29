@@ -120,7 +120,8 @@ def drawings_become_buildings(admin: Admin, eyes: str, folder: Path) -> None:
     note(f"\nPhotos of a drawing with {sum(bool(p['code']) for p in drawings.truth(known))} numbered rooms, corridor, stairs and washrooms. Names are read by `{eyes}`.\n\n| Photo | Rooms at the right place | Kind read right | Number and name read right | Seconds |\n|---|---|---|---|---|")
     results = []
     for what, picture in (("straight from above", drawings.draw(known)), ("scan, a little crooked", drawings.scanned(drawings.draw(known, walls="double"))),
-                          ("from the side, with a shadow", drawings.photographed(drawings.draw(known))), ("poor: small and blurred", drawings.photographed(drawings.draw(known), poor=True))):
+                          ("from the side, with a shadow", drawings.photographed(drawings.draw(known))), ("poor: small and blurred", drawings.photographed(drawings.draw(known), poor=True)),
+                          ("an old building with thick walls, scanned", drawings.scanned(drawings.on_a_sheet(drawings.surveyed(known))))):
         out = io.BytesIO()
         picture.save(out, "JPEG", quality=80)
         (folder / f"{re.sub(r'[^a-z]+', '_', what)}.jpg").write_bytes(out.getvalue())
@@ -139,7 +140,7 @@ def drawings_become_buildings(admin: Admin, eyes: str, folder: Path) -> None:
         results.append(s)
         note(f"| {what} | {s['at the right place']} of {s['rooms']} | {s.get('right kind', 0)} of {s.get('of', 0)} | {s.get('right words', 0)} of {s.get('of these', 0)} | {time.monotonic() - began:.0f} |")
     note("")
-    check(len(results) == 4 and sum(s["at the right place"] for s in results) >= 0.8 * sum(s["rooms"] for s in results), "at least 8 of 10 rooms are found where they are, over all photos")
+    check(len(results) == 5 and sum(s["at the right place"] for s in results) >= 0.8 * sum(s["rooms"] for s in results), "at least 8 of 10 rooms are found where they are, over all photos")
     check(bool(results) and sum(s.get("right words", 0) for s in results) >= 0.7 * sum(s.get("of these", 1) for s in results), "at least 7 of 10 names and numbers in them are read right")
 
 

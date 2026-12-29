@@ -7,6 +7,7 @@ You see only the parts that are for you and that your institution uses. With pic
 - **Rooms:** what is free now, and until when. Scanning the code at a door opens that room.
 - **Find your way:** the building flat and in 3D, and the way from its entrance to a room, also without steps. *Where am I?* shows how far the buildings are and opens Google Maps. Your position stays on
   your phone. It cannot tell the floor or the corridor: inside, scan the code at a door and start from there.
+- **Places:** parking, playground, cafe, pool, hostel and others that your institution entered, with their opening times. Some can be booked.
 - **Repairs:** say what is broken. You see when it is done.
 - **Assistant:** ask in your own words, for example "Which rooms are free tomorrow at 10?". It says where an answer comes from. It asks before it books something. You can go on with "And tomorrow?". The usual questions about rooms also work in Hindi and Gujarati; the answer is in English. If the day or the hour is not clear, it asks.
 
@@ -34,5 +35,5 @@ You see only the parts that are for you and that your institution uses. With pic
 ## What it does not do
 
 - It does not find out why somebody is absent.
-- A drawing of a building is an idea, not an architect's plan.
+- A drawing of a building is an idea, not an architect's plan. A building read from a plan or a photo has to be compared with it by a person first.
 - A forecast is a range, not a promise.

@@ -4,10 +4,10 @@ You run the institution in OmniSpace. Facility managers do much of the daily wor
 
 ## The first day
 
-1. **Rooms.** *Plan a building* draws one from a description, or bring in what you have under *Records and settings*. [building_design.md](building_design.md), [connect_your_data.md](connect_your_data.md)
+1. **Rooms.** *Plan a building* draws one from a description, or reads the floor plan that you have, from a CAD file, a PDF, a scan or a photo ([plans_from_drawings.md](plans_from_drawings.md)). Or bring in what you have under *Records and settings*. [building_design.md](building_design.md), [connect_your_data.md](connect_your_data.md)
 2. **Timetable.** *Timetable and booking* takes a CSV or calendar file and says what does not fit before anything is saved.
-3. **People.** *People and permissions*: invite people and give each one a role. Single rights can be given or taken on top of that. [extra_roles.md](extra_roles.md)
-4. **Position and entrance of each building.** *Find your way*, *Change* the building. Stand at its door with your phone and press *Take the position of this device*. After that Google Maps leads people there.
+3. **People.** *People and permissions*: invite people and give each one a role. Single rights can be given or taken on top of that. A head of department can make roles for their own people, never with more than they may do themselves. [extra_roles.md](extra_roles.md)
+4. **Position and entrance of each building.** *Find your way*, *Change* the building. Stand at its door with your phone and press *Take the position of this device*. After that Google Maps leads people there. *Add another place* there: parking, playground, hostel, cafe, pool and others ([places.md](places.md)).
 5. **A computer of your own, if you like.** *Our institution*, *Computers of our institution*: it works out large plans and can run a language model, so that a small server is enough. [campus_computers.md](campus_computers.md)
 6. **Parts.** *Records and settings*, *Parts and plan*: switch off what you do not need. Nothing is deleted. [parts_and_plans.md](parts_and_plans.md)
 

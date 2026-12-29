@@ -38,7 +38,7 @@ OpenAI, Claude, Gemini, Ollama, vLLM and others with the same form; choice, stan
 | 2D and 3D, choose and move rooms, versions, undo and redo, publish with all rooms | Yes |
 | Rules on size, doors, corridors, stairs, lifts, collisions, neighbours | Yes: `plan_geometry.py`, `test_generated_plans` |
 | Export | SVG, DXF, JSON; **new** glTF for Blender and other 3D programs |
-| Import | **Partly**: from a picture or a description, and OmniSpace's own JSON. Not from DXF or IFC |
+| Import | From a description, DXF, PDF, SVG, scans and photos, with a person who compares it before it counts, and OmniSpace's own JSON. **Not** from DWG, Revit or IFC: `plan_files.py`, `plan_sight.py`, `test_plan_reading`, [plans_from_drawings.md](plans_from_drawings.md) |
 | Shapes | **Partly**: rooms are rectangles |
 | Three.js and others looked at | Yes: canvas without a library was kept, reasons in [building_design.md](building_design.md) and [SYSTEM_ARCHITECTURE.md](SYSTEM_ARCHITECTURE.md) |
 | Says that a plan is no approved architect's plan | Yes, on the page and in the files |
@@ -68,7 +68,7 @@ for models; there is no authorised data, and 52 weekly numbers do not need it. F
 
 ## 11. Many institutions
 
-Separation, own settings, roles, 16 single rights, plans with limits, parts to switch off, own look, own choice of models, import, export, backups, list of who changed what: **yes**.
+Separation, own settings, roles, 17 single rights, roles that people make for those in their charge and never with more than they have themselves, plans with limits, parts to switch off, own look, own choice of models, import, export, backups, list of who changed what: **yes**.
 **Partly:** a right for one building or one department alone. Jeel decides whether the pilot needs it. There is no payment in OmniSpace.
 
 ## 12. Cloud and own server

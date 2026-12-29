@@ -123,6 +123,13 @@ Four AI testers used the test institution (owner, staff and students, an attacke
     building; closing a whole building; changes sent from other websites are refused. Tests: `test_campus_computers`, `test_way_inside`, `test_other_languages` and additions in six others.
     Section by section: [docs/FEATURE_MATRIX.md](docs/FEATURE_MATRIX.md). Measured: [docs/TEST_REPORT.md](docs/TEST_REPORT.md).
 
+32. **Three additions** (Jeel, 29 December, before the test of the graphics card and the deploy).
+    *Own roles*: whoever may do it makes roles for the people in their charge, with no right that they have not got themselves; whoever adds somebody is in charge of them (`backend/in_charge.py`, [docs/extra_roles.md](docs/extra_roles.md)).
+    *Other places*: playground, parking, sports complex, hostel, cafe, swimming pool, canteen and fourteen more, with opening times, courts that are booked, and the assistant (`backend/amenities.py`, [docs/places.md](docs/places.md)).
+    *Buildings from drawings*: DXF, PDF, SVG, scans and photos; walls by geometry, names by a language model that sees pictures, on the institution's own computer or, with a tick for each drawing, a service outside
+    (`backend/plan_files.py`, `plan_sight.py`, `plan_reading.py`, [docs/plans_from_drawings.md](docs/plans_from_drawings.md)).
+    Tests: `test_in_charge`, `test_rights_attacks`, `test_amenities`, `test_plan_reading`, and four jobs in the browser. Codex and Gemini test them in a second round.
+
 Gemini's fixes from live test part 1 (25 December, 51 of 64 checks passed, 13 had no screen yet) are merged. Its unfinished rooms draft is kept on the branch `gemini-rooms-draft`.
 
 Compared with `main`, no feature is lost. Two old addresses were replaced on purpose: emergency grants and "service provider" access are now ask, allow or refuse, take back.

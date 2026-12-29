@@ -405,22 +405,23 @@ def _rooms(level: Mask, up: Mask, level_shut: Mask, up_shut: Mask, ink: Mask, wa
             if len(members) < 3:
                 continue
             # The word "Stairs", an arrow or the way of a door breaks a few steps, so the slice there is wider. It lies between the same two walls.
-            near, added = max(9.0, 0.4 * door), True
-            while added:
-                added = False
-                ys, xs = np.nonzero(here)
-                for m in range(1, count + 1):
-                    if m in members or m in outside:
-                        continue
-                    a, b, c, e = spans[m]
-                    beside = abs(a - xs.min()) < near and abs(c - xs.max()) < near and (abs(b - ys.max()) < near or abs(e - ys.min()) < near) and e - b < 2.2 * max(door, thin)
-                    above = abs(b - ys.min()) < near and abs(e - ys.max()) < near and (abs(a - xs.max()) < near or abs(c - xs.min()) < near) and c - a < 2.2 * max(door, thin)
-                    corner = a > xs.min() - near and c < xs.max() + near and b > ys.min() - near and e < ys.max() + near  # the first steps on one side only
-                    if beside or above or corner:
-                        here = here.copy()
-                        here[min(b, ys.min()):max(e, ys.max() + 1), min(a, xs.min()):max(c, xs.max() + 1)] = True
-                        members, added = np.append(members, m), True
-                        break
+            near, most = max(9.0, 0.4 * door), 2.2 * max(door, thin)
+            taken = np.zeros(count + 1, bool)
+            taken[0], taken[members], taken[outside] = True, True, True
+            a, b, c, e = spans.T
+            x0, y0, x1, y1 = xs.min(), ys.min(), xs.max(), ys.max()
+            while True:
+                in_line = (abs(a - x0) < near) & (abs(c - x1) < near) & ((abs(b - y1) < near) | (abs(e - y0) < near)) & (e - b < most)
+                in_row = (abs(b - y0) < near) & (abs(e - y1) < near) & ((abs(a - x1) < near) | (abs(c - x0) < near)) & (c - a < most)
+                corner = (a > x0 - near) & (c < x1 + near) & (b > y0 - near) & (e < y1 + near)  # the first steps on one side only
+                more = np.nonzero((in_line | in_row | corner) & ~taken)[0]
+                if not len(more):
+                    break
+                m = more[0]  # one after the other: what fits beside the steps changes with each
+                taken[m] = True
+                x0, y0, x1, y1 = min(x0, a[m]), min(y0, b[m]), max(x1, c[m] - 1), max(y1, e[m] - 1)
+                here = here.copy()
+                here[y0:y1 + 1, x0:x1 + 1] = True
             ys, xs = np.nonzero(here)
             if min(np.ptp(xs), np.ptp(ys)) >= max(thin, 0.7 * door):
                 walls = walls & ~(here & ~_ring(here, 5))

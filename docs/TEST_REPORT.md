@@ -1,6 +1,6 @@
 # Tests and measurements
 
-28 December 2026, branch `claude/campus-pilot-dec28`. Only what was really run stands here, with its result. "Measured" means on the day and the computer named; "estimated" is said where it is one.
+28 and 29 December 2026, branch `claude/campus-pilot-dec28`. Only what was really run stands here, with its result. "Measured" means on the day and the computer named; "estimated" is said where it is one.
 
 ## Tests
 
@@ -29,6 +29,17 @@ their class went over midnight; the tests are corrected.
 On 29 December all tests on SQLite ran with the clock set to other moments, from December 2026 to December 2027, at different hours. Three tests would have failed later: one on the first of a month before 5:30 in the morning,
 one from the end of January on, because it had a fixed date, and one whenever the clock showed 35 minutes, because the model may use the numbers of the time it is told. All are corrected. In the app one place took the day in London for the day at the institution: a timetable with a date for each class lost the classes
 of the evening west of London. Corrected; it changed nothing in India.
+
+### 29 December, places, own roles and plans from drawings
+
+| What | Where | Result |
+|---|---|---|
+| All tests on SQLite, version `3dc7b09` | Cloud computer | 3,208 tests: 3,185 passed, 23 left out because they need another database |
+| The tests for PostgreSQL 16, among them two servers with four workers each that change rights at the same moment | The same | Passed |
+| Trying to get more rights than one has: about 1,300 requests, 480 random steps | The same | All refused. On the way two gaps were found and closed ([extra_roles.md](extra_roles.md)) |
+| Reading plans | Cloud computer and GitHub | [plans_from_drawings.md](plans_from_drawings.md), with what does not work |
+| Browser, version `02f8d51` | GitHub, run 52474519705 | Passed. The run before, on `3dc7b09`, found that the tablet at a door stayed empty; corrected, with a test for every page |
+| Known weaknesses of packages (`pip-audit`) | GitHub, run 52471710188 | **Failed**: Pillow 13.0.0 has CVE-2026-137940 in `ImageMath`, and there is no corrected version yet. OmniSpace does not use `ImageMath`. The check stays on, so the run counts as failed until a corrected version exists or Jeel allows this one by name |
 
 A test was written before the code for everything that is new. One test of the afternoon was wrong itself (it looked past the wall between institutions) and was corrected, not switched off.
 
