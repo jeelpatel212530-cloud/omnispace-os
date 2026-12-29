@@ -43,6 +43,7 @@ of the evening west of London. Corrected; it changed nothing in India.
 | The same 132 drawings read with Pillow and with OpenCV | Cloud computer | Rooms at the right place: 1,753 of 1,936 before, 1,807 after (1,786 with the new library alone, the rest from two rules that the comparison showed to be too strict). Rooms that are not there: 194 before, 170 after |
 | `pip-audit` on `requirements.lock` without Pillow | Cloud computer | No known vulnerabilities found |
 | Everything with OpenCV, version `3130d8a` | GitHub, runs 52495402950 (all tests, `pip-audit`, Docker image), 52495411745 (browser) and 52495428832 (plans) | Passed. Browser: 6 of 6 scenarios, 52 of 52 daily jobs, every button as each of 9 kinds of people, no error of the server |
+| An own server without internet, version `f5576af`: installed from the guide, a first day, a restart, a lost disk and its backup | GitHub, run 52498721757 | Passed. It also reads a picture of a floor plan now, 6 of 6 rooms in 3 seconds |
 | 81 pictures of every kind (PNG, JPG, WebP, TIFF, BMP, GIF; colours, grey, transparent, 16 bits, several pages, turned phones), opened with both | Cloud computer | 78 the same. Two with 16 bits are better now: Pillow made them white. One is refused now with a clear message: a grey TIFF with transparency, which hardly any program writes |
 
 A test was written before the code for everything that is new. One test of the afternoon was wrong itself (it looked past the wall between institutions) and was corrected, not switched off.
