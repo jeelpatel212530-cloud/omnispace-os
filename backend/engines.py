@@ -29,6 +29,7 @@ from typing import Any, Callable, Container, Dict, Iterable, List, Optional, Seq
 
 from backend.core import (
     HARD_EXCLUDED_SPACE_TYPES,
+    HOME_SPACE_TYPES,
     MAX_CAPACITY,
     OPEN_TICKET_STATES,
     ROLE_PERMISSIONS,
@@ -836,15 +837,18 @@ class PriorityPreemptionScheduler:
             raise ValueError("A booking can last 24 hours at most.")
         return start, end
 
-    def _free_spaces(self, tenant_id: str, start: datetime, end: datetime) -> List[Dict[str, Any]]:
-        """Rooms nobody has booked, closed or is sitting in at any moment from start to end. Smallest first."""
+    def _free_spaces(self, tenant_id: str, start: datetime, end: datetime, kinds: Container[str] = ()) -> List[Dict[str, Any]]:
+        """
+        Rooms nobody has booked, closed or is sitting in at any moment from start to end. Smallest first.
+        `kinds`: only these, which are courts and fields that nobody gets without asking for one.
+        """
         taken = self.store.classes_by_room(tenant_id, start, end)
         return sorted(
             (
                 sp for sp in self.store.get_enriched_spaces(tenant_id)
                 if sp["space_id"] not in taken
                 and sp["live_state"] != "MAINTENANCE_ACTIVE"
-                and takes_classes(sp)  # a lab, a store or a server room is only booked by name
+                and (sp["type"] in kinds if kinds else takes_classes(sp))  # a lab, a store or a server room is only booked by name
                 and not self.store.people_present(self.store.space_live_state.get(sp["space_id"], {}), start)
             ),
             key=lambda sp: (sp["capacity"], sp["code"]),
@@ -852,7 +856,7 @@ class PriorityPreemptionScheduler:
 
     def free_rooms(
         self, tenant_id: str, start_time: Optional[str] = None, end_time: Optional[str] = None,
-        min_capacity: int = 1, building_id: Optional[str] = None,
+        min_capacity: int = 1, building_id: Optional[str] = None, kinds: Container[str] = (),
     ) -> List[Dict[str, Any]]:
         start, end = self.booking_window(tenant_id, start_time, end_time)
         following = self.store.classes_by_room(tenant_id, end, end + timedelta(hours=24))
@@ -861,13 +865,15 @@ class PriorityPreemptionScheduler:
                 **{k: sp[k] for k in ("space_id", "code", "name", "building_name", "floor_name", "capacity", "type")},
                 "free_until": following[sp["space_id"]][0]["start_time"] if sp["space_id"] in following else None,
             }
-            for sp in self._free_spaces(tenant_id, start, end)
+            for sp in self._free_spaces(tenant_id, start, end, kinds)
             if sp["capacity"] >= min_capacity and building_id in (None, "", sp["building_id"])
         ]
 
     @staticmethod
     def _unsuitable(sp: Dict[str, Any], seats: int, projector: bool, exam: bool) -> Optional[str]:
         """Why this room cannot be used, in words, or None."""
+        if sp["type"] in HOME_SPACE_TYPES:
+            return f"{sp['code']} cannot be booked, because somebody lives there."
         if sp["live_state"] == "MAINTENANCE_ACTIVE":
             return f"{sp['code']} is closed."
         if sp["capacity"] < seats:

@@ -17,6 +17,7 @@ from collections import Counter
 from typing import Any, Dict, List, Optional, Tuple
 
 from backend import plan_geometry as geometry
+from backend.amenities import kind_for
 from backend.core import ConflictError, OmniSpaceStore, iso_now
 from backend.local_llm import LocalModelError
 from backend.plan_geometry import KINDS, NOT_CERTIFIED, Layout
@@ -276,7 +277,10 @@ class BuildingPlans:
         if twice:
             raise ConflictError(f"Two rooms would have the code {twice[0]}. Give one of them another code first.")
         done = self.spatial.publish_spatial_layout(role, actor_tenant, tenant_id, {"building": {"name": building["name"] if building else plan["name"], "floors_count": layout["floors"] + lowest - 1}, "rooms": rooms}, source_type="BUILDING_PLAN", source_prompt=plan["text"])
+        new = building is None
         building = self.store.buildings[done["building"]["building_id"]]
+        if new:
+            building["kind"] = kind_for([p["kind"] for p in parts if not KINDS[p["kind"]].area])
         width, depth = geometry.outline(layout)
         building.update(plan_id=plan_id, dimensions={"w": width, "d": depth, "storey": layout["storey"]})
         here = {(s["code"], s.get("number")): s for s in self.store.spaces.values() if s["building_id"] == building["building_id"]}

@@ -7,7 +7,7 @@
   <link rel="manifest" href="/manifest.json" />
   <meta name="theme-color" content="#111a2e" />
   <link rel="icon" href="/static/badges/shadow-wolf.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="/static/styles.css?v=83e2928a051e" />
+  <link rel="stylesheet" href="/static/styles.css?v=299c3822035c" />
 </head>
 <body class="signed-out">
   <a class="skip-link" href="#main">Go to the content</a>
@@ -353,20 +353,22 @@
       <div class="section-head"><h2 id="h-way" tabindex="-1">Find your way</h2>
         <div class="inline-actions">
           <button type="button" class="btn" data-act="addBuilding" data-may="editCampus">Add a building</button>
+          <button type="button" class="btn" data-act="addPlace" data-may="editCampus">Add another place</button>
           <button type="button" class="btn" data-act="addRoom" data-may="editCampus addRoomOnly">Add a room</button>
         </div>
       </div>
       <div class="card">
-        <label class="search">Which room are you looking for? <input id="wayfindingRoomSearch" type="search" placeholder="Code or name" autocomplete="off" /></label>
+        <label class="search">Which room or place are you looking for? <input id="wayfindingRoomSearch" type="search" placeholder="Code or name" autocomplete="off" /></label>
         <ul id="wayfindingRoomResults" class="rows"></ul>
         <div class="inline-actions"><button type="button" id="btnWhereAmI" class="btn" data-act="whereAmI">Where am I?</button></div>
         <div id="nearMe" role="status"></div>
       </div>
       <div id="wayfindingBuildingStrip" class="bldg-strip"></div>
+      <div id="otherPlaces" class="hidden"><h3>Other places on the campus</h3><div id="placeStrip" class="bldg-strip"></div></div>
       <div id="buildingCard" class="grid-2">
         <section class="card"><h3 id="wayfindingBldgTitle"></h3><div id="wayfindingMetaBox"></div><div id="wayfindingTransitList"></div></section>
-        <section class="card"><h3>Its rooms</h3><div id="corridorMap"></div></section>
-        <section class="card full"><h3>The way inside</h3>
+        <section id="roomsHere" class="card"><h3>Its rooms</h3><div id="corridorMap"></div></section>
+        <section id="wayInsideCard" class="card full"><h3>The way inside</h3>
           <div class="filters"><label>From <select id="wayFrom"></select></label><label>To <select id="wayTo"></select></label><label class="check"><input type="checkbox" id="wayStepFree" /> Without steps</label></div>
           <div id="waySteps" role="status"></div>
           <p id="noBuildingPlan" class="muted hidden"></p>
@@ -715,10 +717,8 @@
           <form id="s5AddDisciplineForm" class="form-grid" data-may="editCampus"><label>Name <input name="name" required maxlength="120" /></label><label>Short name <input name="code" required maxlength="20" /></label><div class="full"><button type="submit" class="btn">Add</button></div></form></section>
         <section class="card"><h3>Centres of excellence</h3><ul id="s5CoesList" class="rows"></ul>
           <form id="s5AddCoeForm" class="form-grid" data-may="editCampus"><label>Name <input name="name" required maxlength="120" /></label><label>Subjects, separated by commas <input name="focus_areas" /></label><div class="full"><button type="submit" class="btn">Add</button></div></form></section>
-        <section class="card"><h3>Outdoor and shared areas</h3><ul id="s5AreasList" class="rows"></ul>
-          <form id="s5AddAreaForm" class="form-grid" data-may="editCampus"><label>Name <input name="name" required maxlength="120" /></label>
-            <label>Kind <select name="area_type"><option value="garden">Garden</option><option value="canteen">Canteen</option><option value="cafeteria">Cafeteria</option><option value="open_air_theatre">Open-air theatre</option><option value="sports_complex">Sports grounds</option><option value="auditorium">Auditorium</option><option value="library">Library</option><option value="plaza">Square</option><option value="hostel">Hostel</option></select></label>
-            <label>Room for how many <input name="capacity" type="number" min="1" max="100000" value="200" required /></label><label>Open <input name="operating_hours" value="06:00 - 21:00" /></label><div class="full"><button type="submit" class="btn">Add</button></div></form></section>
+        <section class="card"><h3>Other places</h3><p class="muted">Playground, parking, sports, hostels, canteens and more.</p><ul id="s5AreasList" class="rows"></ul>
+          <button type="button" class="btn" data-act="addPlace" data-may="editCampus">Add another place</button></section>
       </div>
     </section>
 
@@ -1047,36 +1047,37 @@
     </div>
   </div>
 
-  <script src="/static/roles.js?v=83e2928a051e"></script>
-  <script src="/static/ui.js?v=83e2928a051e"></script>
-  <script src="/static/app.js?v=83e2928a051e"></script>
-  <script src="/static/rooms.js?v=83e2928a051e"></script>
-  <script src="/static/qr.js?v=83e2928a051e"></script>
-  <script src="/static/bookings.js?v=83e2928a051e"></script>
-  <script src="/static/agent.js?v=83e2928a051e"></script>
-  <script src="/static/allocation.js?v=83e2928a051e"></script>
-  <script src="/static/exams.js?v=83e2928a051e"></script>
-  <script src="/static/sources.js?v=83e2928a051e"></script>
-  <script src="/static/plan_view.js?v=83e2928a051e"></script>
-  <script src="/static/buildings.js?v=83e2928a051e"></script>
-  <script src="/static/building_plans.js?v=83e2928a051e"></script>
-  <script src="/static/way.js?v=83e2928a051e"></script>
-  <script src="/static/foresight.js?v=83e2928a051e"></script>
-  <script src="/static/tasks.js?v=83e2928a051e"></script>
-  <script src="/static/parts.js?v=83e2928a051e"></script>
-  <script src="/static/attendance.js?v=83e2928a051e"></script>
-  <script src="/static/repairs.js?v=83e2928a051e"></script>
-  <script src="/static/visitors.js?v=83e2928a051e"></script>
-  <script src="/static/assistant.js?v=83e2928a051e"></script>
-  <script src="/static/computers.js?v=83e2928a051e"></script>
-  <script src="/static/institution.js?v=83e2928a051e"></script>
-  <script src="/static/people.js?v=83e2928a051e"></script>
-  <script src="/static/platform.js?v=83e2928a051e"></script>
-  <script src="/static/platform_access.js?v=83e2928a051e"></script>
-  <script src="/static/advanced.js?v=83e2928a051e"></script>
-  <script src="/static/workspace_spatial.js?v=83e2928a051e"></script>
-  <script src="/static/vertical_and_upgrades.js?v=83e2928a051e"></script>
+  <script src="/static/roles.js?v=299c3822035c"></script>
+  <script src="/static/ui.js?v=299c3822035c"></script>
+  <script src="/static/app.js?v=299c3822035c"></script>
+  <script src="/static/rooms.js?v=299c3822035c"></script>
+  <script src="/static/qr.js?v=299c3822035c"></script>
+  <script src="/static/bookings.js?v=299c3822035c"></script>
+  <script src="/static/agent.js?v=299c3822035c"></script>
+  <script src="/static/allocation.js?v=299c3822035c"></script>
+  <script src="/static/exams.js?v=299c3822035c"></script>
+  <script src="/static/sources.js?v=299c3822035c"></script>
+  <script src="/static/plan_view.js?v=299c3822035c"></script>
+  <script src="/static/places.js?v=299c3822035c"></script>
+  <script src="/static/buildings.js?v=299c3822035c"></script>
+  <script src="/static/building_plans.js?v=299c3822035c"></script>
+  <script src="/static/way.js?v=299c3822035c"></script>
+  <script src="/static/foresight.js?v=299c3822035c"></script>
+  <script src="/static/tasks.js?v=299c3822035c"></script>
+  <script src="/static/parts.js?v=299c3822035c"></script>
+  <script src="/static/attendance.js?v=299c3822035c"></script>
+  <script src="/static/repairs.js?v=299c3822035c"></script>
+  <script src="/static/visitors.js?v=299c3822035c"></script>
+  <script src="/static/assistant.js?v=299c3822035c"></script>
+  <script src="/static/computers.js?v=299c3822035c"></script>
+  <script src="/static/institution.js?v=299c3822035c"></script>
+  <script src="/static/people.js?v=299c3822035c"></script>
+  <script src="/static/platform.js?v=299c3822035c"></script>
+  <script src="/static/platform_access.js?v=299c3822035c"></script>
+  <script src="/static/advanced.js?v=299c3822035c"></script>
+  <script src="/static/workspace_spatial.js?v=299c3822035c"></script>
+  <script src="/static/vertical_and_upgrades.js?v=299c3822035c"></script>
   <!-- Loaded by app.js the first time somebody uses the voice assistant. -->
-  <script type="text/plain" id="voiceScript" data-src="/static/voice_assistant.js?v=83e2928a051e"></script>
+  <script type="text/plain" id="voiceScript" data-src="/static/voice_assistant.js?v=299c3822035c"></script>
 </body>
 </html>

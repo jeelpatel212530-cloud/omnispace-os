@@ -276,6 +276,15 @@ class VisitorGatepassAndParkingEngine:
                     },
                 },
             }
+        lots = self.store.gate_parking_telemetry[tenant_id]["parking_bays"]
+        # The parking places of the campus are where visitors park, with the number and the name they have now.
+        places = {b["building_id"]: b for b in self.store.buildings.values() if b["tenant_id"] == tenant_id and b.get("kind") == "parking" and b.get("holds")}
+        for lot_id in [k for k, lot in lots.items() if lot.get("is_place") and k not in places]:
+            del lots[lot_id]
+        for lot_id, b in places.items():
+            old = lots.get(lot_id) or {"bay_id": lot_id, "occupied_slots": 0, "updated_at": iso_now(), "is_place": True}
+            if (old.get("label"), old.get("total_slots")) != (b["name"], b["holds"]):
+                lots[lot_id] = {**old, "label": b["name"], "total_slots": b["holds"]}
         return self.store.gate_parking_telemetry[tenant_id]
 
     def _known_gate(self, tenant_id: str, gate_id: str) -> Dict[str, Any]:

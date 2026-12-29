@@ -23,6 +23,7 @@ from datetime import datetime, timedelta, timezone, tzinfo
 from typing import Any, Container, Dict, List, Optional, Sequence, Tuple
 from zoneinfo import ZoneInfo
 
+from backend.amenities import PLACE_DETAILS, shown
 from backend.layout import PARTS, class_ids, current_work, empty_data
 from backend.occupancy import LOOK_BACK_DAYS, USUAL_DAY_COLUMNS, per_hour, usual_day
 from backend.room_names import in_front
@@ -40,7 +41,7 @@ SENSORS = ("WIFI_SNMP", "IOT_WEBHOOK")
 SIGNAL_SOURCES = ("QR_PLAQUE", *SENSORS)
 OPEN_TICKET_STATES = ("OPEN", "IN_PROGRESS")
 MAX_CAPACITY = 5000
-BUILDING_DETAILS = ("address", "latitude", "longitude", "entrance_landmark", "accessibility_notes", "corridor_layout", "department")
+BUILDING_DETAILS = ("address", "latitude", "longitude", "entrance_landmark", "accessibility_notes", "corridor_layout", "department", *PLACE_DETAILS)
 
 PII_FORBIDDEN_KEYS = {
     "name", "full_name", "student_name", "employee_name", "faculty_name",
@@ -53,7 +54,10 @@ PII_FORBIDDEN_KEYS = {
 }
 
 # Rooms for something else than a class.
-OTHER_SPACE_TYPES = {"office", "faculty_office", "library", "canteen", "cafeteria", "washroom"}
+# Booked for sport and events, by who asks for it, never for a class by itself.
+LEISURE_SPACE_TYPES = {"sports_court", "playing_field", "swimming_pool", "gym", "open_air_stage", "event_lawn"}
+HOME_SPACE_TYPES = {"hostel_room"}  # somebody lives there: not booked, and air and power are never switched off
+OTHER_SPACE_TYPES = {"office", "faculty_office", "library", "canteen", "cafeteria", "washroom", "guest_room"} | LEISURE_SPACE_TYPES | HOME_SPACE_TYPES
 
 HARD_EXCLUDED_SPACE_TYPES = {
     "wet_lab", "cold_storage", "server_room",
@@ -767,6 +771,7 @@ class OmniSpaceStore:
         """What people entered about a building. None means nobody has said."""
         known = {**self.DEFAULT_BUILDING_WAYFINDING.get(bldg["building_id"], {}), **bldg}
         details = {k: None if known.get(k) == "" else known.get(k) for k in BUILDING_DETAILS}
+        details["kind"] = details["kind"] or "building"
         if bldg["building_id"] in self.DEFAULT_BUILDING_WAYFINDING:
             return details
         # Older versions filled these in by themselves, the same for every building.
@@ -886,6 +891,7 @@ class OmniSpaceStore:
         ]
         return {
             "building": bldg,
+            "place": shown(bldg, utc_now().astimezone(campus_timezone(self.organizations.get(tenant_id)))),
             "navigation_links": self._map_links(bldg, bldg["name"]),
             "corridor_rooms": rooms,
             "inter_building_transit": transit,

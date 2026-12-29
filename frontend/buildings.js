@@ -22,6 +22,7 @@
       <dl class="facts">${n.address ? `<dt>Address</dt><dd>${esc(n.address)}</dd>` : ""}${n.accessibility_notes ? `<dt>Step-free access</dt><dd>${esc(n.accessibility_notes)}</dd>` : ""}</dl>
       ${mapLinks(n.navigation_links)}
       <div class="inline-actions"><button type="button" class="btn primary" data-act="showInBuilding" data-id="${esc(id)}" data-close>Show the way in the building</button>
+      <button type="button" class="btn" data-act="openRoom" data-id="${esc(id)}" data-close>See when it is free</button>
       <button type="button" class="btn" data-act="copy" data-text="${esc([n.step_by_step, n.address].filter(Boolean).join(" "))}">Copy the directions</button>
       <button type="button" class="btn" data-close>Close</button></div>`, `How to get to ${n.code}`);
   }
@@ -37,7 +38,11 @@
   async function draw() {
     const { buildings, spaces } = state.data;
     if (!buildingById(chosen)) { chosen = buildings[0]?.building_id || ""; target = ""; }
-    fill("wayfindingBuildingStrip", buildings.map((b) => {
+    const [places, houses] = [buildings.filter((b) => b.place), buildings.filter((b) => !b.place)];
+    $("otherPlaces").classList.toggle("hidden", !places.length);
+    fill("placeStrip", places.map((b) => `<button type="button" class="bldg-card" data-act="chooseBuilding" data-id="${esc(b.building_id)}" aria-pressed="${b.building_id === chosen}">
+      <strong>${esc(b.name)}</strong><span class="muted">${esc(window.places.words(b))}</span></button>`).join(""));
+    fill("wayfindingBuildingStrip", houses.map((b) => {
       const rooms = spaces.filter((s) => s.building_id === b.building_id);
       return `<button type="button" class="bldg-card" data-act="chooseBuilding" data-id="${esc(b.building_id)}" aria-pressed="${b.building_id === chosen}">
         <strong>${esc(b.name)}</strong><span class="muted">${rooms.length ? `${rooms.filter((s) => s.live_state === "AVAILABLE").length} of ${plural(rooms.length, "room")} free` : "No rooms yet"}</span></button>`;
@@ -48,9 +53,15 @@
     if (!chosen) return;
     const b = await api(`/api/v1/buildings/${encodeURIComponent(chosen)}/wayfinding?tenant_id=${here()}`);
     if (b.building.building_id !== chosen) return;
-    await window.way.show(chosen, target);
+    const { place } = b;
+    $("wayInsideCard").classList.toggle("hidden", place.outdoor);
+    $("roomsHere").classList.toggle("hidden", place.is_place && !b.corridor_rooms.length);
+    $("roomsHere").querySelector("h3").textContent = place.is_place ? "What is in it" : "Its rooms";
+    if (!place.outdoor) await window.way.show(chosen, target);
     $("wayfindingBldgTitle").textContent = b.building.name;
-    fill("wayfindingMetaBox", `<dl class="facts">
+    fill("wayfindingMetaBox", `<dl class="facts">${place.is_place ? `
+      <dt>What it is</dt><dd>${esc(place.title)}${place.holds ? `, for ${esc(place.holds)}` : ""}</dd>
+      <dt>Open</dt><dd>${place.hours ? `${esc(place.hours)} <span class="badge ${place.open_now ? "AVAILABLE" : "plain"}">${place.open_now ? "Open now" : "Closed now"}</span>` : "Not entered yet"}</dd>` : ""}
       <dt>Address</dt><dd>${esc(b.building.address || "Not entered yet")}</dd>${b.building.department ? `
       <dt>Department</dt><dd>${esc(b.building.department)}</dd>` : ""}
       <dt>Entrance</dt><dd>${esc(b.building.entrance_landmark || "Not entered yet")}</dd>
@@ -71,16 +82,20 @@
   function drawSearch() {
     const text = $("wayfindingRoomSearch").value.trim().toLowerCase();
     const hits = text ? state.data.spaces.filter((s) => `${s.code} ${s.name} ${s.building_name}`.toLowerCase().includes(text)).slice(0, 12) : [];
-    fill("wayfindingRoomResults", !text ? "" : hits.map((s) => `<li><div><strong>${esc(s.code)}</strong> ${esc(s.name)} ${roomStateBadge(s.live_state)}<div class="muted">${esc(s.building_name)}, ${esc(s.floor_name)}</div></div>
-      <button type="button" class="btn" data-act="directions" data-id="${esc(s.space_id)}">How to get there</button></li>`).join("") || '<li class="muted">No room has this code or name.</li>');
+    const found = text ? state.data.buildings.filter((b) => `${b.name} ${b.place?.title || ""}`.toLowerCase().includes(text)).slice(0, 6) : [];
+    fill("wayfindingRoomResults", !text ? "" : found.map((b) => `<li><div><strong>${esc(b.name)}</strong><div class="muted">${esc(b.place ? window.places.words(b) : "Building")}</div></div>
+      <button type="button" class="btn" data-act="showPlace" data-id="${esc(b.building_id)}">Show it</button></li>`).join("") + hits.map((s) => `<li><div><strong>${esc(s.code)}</strong> ${esc(s.name)} ${roomStateBadge(s.live_state)}<div class="muted">${esc(s.building_name)}, ${esc(s.floor_name)}</div></div>
+      <button type="button" class="btn" data-act="directions" data-id="${esc(s.space_id)}">How to get there</button></li>`).join("") || (found.length ? "" : '<li class="muted">No room or place has this code or name.</li>'));
   }
+  actions.showPlace = ({ id }) => { chosen = id; target = ""; return openSection(TAB); };
   $("wayfindingRoomSearch").addEventListener("input", drawSearch);
   actions.chooseBuilding = ({ id }) => { chosen = id; target = ""; return draw(); };
 
   // ---- changing buildings and rooms ---------------------------------------------
   const MODES = { BASELINE_ONLY: "only write it down", SHADOW_RECOMMEND: "mark it as empty", ACTIVE_RELEASE: "free it automatically" };
   const ROOM_TYPES = [
-    ["ROOM", "Rooms", { classroom: "Classroom", seminar_room: "Seminar room", lecture_hall: "Lecture hall", computer_lab: "Computer lab", wet_lab: "Wet lab", study_room: "Study room", boardroom: "Meeting room", auditorium: "Auditorium", exam_hall: "Examination hall", library: "Library", office: "Office", canteen: "Canteen", washroom: "Washroom", icu: "Intensive care bay", operating_theatre: "Operating theatre", flat_unit: "Flat" }],
+    ["ROOM", "Rooms", { classroom: "Classroom", seminar_room: "Seminar room", lecture_hall: "Lecture hall", computer_lab: "Computer lab", wet_lab: "Wet lab", study_room: "Study room", boardroom: "Meeting room", auditorium: "Auditorium", exam_hall: "Examination hall", library: "Library", office: "Office", canteen: "Canteen", guest_room: "Guest room", hostel_room: "Hostel room", washroom: "Washroom", icu: "Intensive care bay", operating_theatre: "Operating theatre", flat_unit: "Flat" }],
+    ["ROOM", "Sport and events", { sports_court: "Sports court", playing_field: "Playing field", swimming_pool: "Swimming pool", gym: "Gym", open_air_stage: "Open-air stage", event_lawn: "Lawn or square" }],
     ["STORAGE", "Stores", { storage_room: "Store room", cold_storage: "Cold store", archive_vault: "Archive", equipment_store: "Equipment store", pharmacy_store: "Pharmacy store", janitor_closet: "Cleaning cupboard" }],
     ["UTILITY", "Technical rooms", { electrical_room: "Electrical room", hvac_ahu: "Air conditioning plant", ups_battery: "Battery room", fire_pump_room: "Fire pump room", water_utility: "Water room", telecom_idf: "Network cupboard" }],
   ];
@@ -142,21 +157,26 @@
     <label class="full">Step-free access <input name="accessibility_notes" value="${esc(b.accessibility_notes)}" placeholder="For example: ramp at the north door, lift to all floors" />
       <small>Only what you have checked. People in wheelchairs rely on it.</small></label>`;
 
-  function buildingBody(f) {
-    const { position, floors_count: floors, ...rest } = f;
-    const numbers = position.trim() ? position.split(/[,\s]+/).filter(Boolean).map(Number) : [null, null];
+  window.places.position = position;
+  window.places.show = (id) => { chosen = id; };
+  function position(text) {
+    const numbers = text.trim() ? text.split(/[,\s]+/).filter(Boolean).map(Number) : [null, null];
     if (numbers.length !== 2 || numbers.some(Number.isNaN)) throw new Error("Write the map position as two numbers, like 23.03650, 72.54620.");
-    return { ...rest, latitude: numbers[0], longitude: numbers[1], ...(floors ? { floors_count: Number(floors) } : {}) };
+    return { latitude: numbers[0], longitude: numbers[1] };
+  }
+  function buildingBody(f) {
+    const { position: map, floors_count: floors, ...rest } = f;
+    return { ...rest, ...position(map), ...(floors ? { floors_count: Number(floors) } : {}) };
   }
   actions.addBuilding = () => askForm("Add a building", buildingFields(), "Add the building", async (f) => {
     const res = await send("POST", `/api/v1/campus/${here()}/buildings`, buildingBody(f));
     chosen = res.building.building_id;
     return changed(`${res.building.name} is added. Now add its rooms.`);
   });
-  actions.editBuilding = ({ id }) => askForm(`Change ${buildingById(id).name}`, buildingFields(buildingById(id)), "Save", async (f) => {
+  actions.editBuilding = ({ id }) => (buildingById(id).place ? window.places.edit(buildingById(id)) : askForm(`Change ${buildingById(id).name}`, buildingFields(buildingById(id)), "Save", async (f) => {
     const res = await send("PATCH", `/api/v1/campus/${here()}/buildings/${encodeURIComponent(id)}`, buildingBody(f));
     return changed(`${res.name} is saved.`);
-  });
+  }));
   actions.walkingTimes = async ({ id }) => {
     const { inter_building_transit: known } = await api(withRole(`/api/v1/buildings/${encodeURIComponent(id)}/wayfinding`));
     const minutes = Object.fromEntries(known.map((t) => [t.to_building_id, t.walk_time_mins]));
@@ -168,8 +188,8 @@
     });
   };
   actions.deleteBuilding = async ({ id }) => {
-    const { name } = buildingById(id);
-    if (!await ask(`Delete ${name}?`, "This cannot be undone. A building that still has rooms cannot be deleted.", "Delete the building")) return undefined;
+    const { name, place } = buildingById(id);
+    if (!await ask(`Delete ${name}?`, `This cannot be undone. A ${place ? "place" : "building"} that still has rooms cannot be deleted.`, `Delete the ${place ? "place" : "building"}`)) return undefined;
     await api(`/api/v1/campus/${here()}/buildings/${encodeURIComponent(id)}`, { method: "DELETE" });
     return changed(`${name} is deleted.`);
   };

@@ -22,6 +22,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from backend import assistant_reading as reading
 from backend.ai_models import SERVICES, AiModels
+from backend.amenities import KINDS, asked_kinds, hours_in_words, is_open, is_place, opens_next, shown
 from backend.assistant_model import ask_model
 from backend.assistant_reading import When
 from backend.days_off import names_on
@@ -36,6 +37,7 @@ from backend.source_reader import floor_of
 from backend.way_inside import Ways
 from backend.core import (
     HARD_EXCLUDED_SPACE_TYPES,
+    LEISURE_SPACE_TYPES,
     OPEN_TICKET_STATES,
     ROLE_PERMISSIONS,
     ConflictError,
@@ -98,6 +100,8 @@ _DIRECTIONS_TO = re.compile(
     r"(?:directions?(?:\s+(?:to|for))?|route\s+to|wayfinding\s+to|guide\s+me\s+to|direct\s+me\s+to|navigate\s+to|take\s+me\s+to|walk\s+to|locate"
     r"|way\s+to|find\s+room|show\s+me\s+room|how\s+(?:do\s+i|to|can\s+i)\s+(?:get\s+to|reach|find)|where\s+(?:is|are))\s+(.+)"
 )
+_OPENING = re.compile(r"\bopen(?:s|ing)?\b|\bclos(?:e|es|ed|ing)\b|\b(?:hours|timings?)\b")
+_ABOUT_PLACE = re.compile(rf"{DIRECTIONS.pattern}|{_OPENING.pattern}|\b(?:where|which|what|how\s+many|how\s+much|is\s+there|are\s+there|do\s+(?:we|you)\s+have|does|tell\s+me|list|show)\b")
 _MINE = re.compile(rf"\bmy\b.*\b(?:{reading._BOOKED_THING}|schedule|timetable|rooms?)\b|\b(?:do\s+i\s+have|have\s+i\s+booked|did\s+i\s+book|am\s+i\s+teaching|i\s+booked)\b")
 _REPAIRS = re.compile(r"\b(?:repairs?|tickets?|work\s+orders?|faults?|maintenance)\b")
 _SUMMARY = re.compile(
@@ -1089,6 +1093,9 @@ class AICopilotAgent:
             return Answer("I cannot do that from here, so nothing was changed. Please use the screen for it.", "nothing_changed")
         if _HOLIDAY.search(text) and not _FREE.search(text) and not named:
             return self._holidays(a, when)
+        place = None if named else self._about_places(a, rooms, text, when)
+        if place:
+            return place
         if DIRECTIONS.search(text) and not (_MINE.search(text) or _FREE.search(text) and not named):
             return self._directions(a, rooms, text)
         if _MINE.search(text):
@@ -1195,6 +1202,71 @@ class AICopilotAgent:
         if wanted:
             return Answer(f"I couldn't match '{wanted}' to a room here. Please say one room code{rooms.such_as()}.", "space_wayfinding", "WAYFINDING")
         return Answer(f"Please name a room code{rooms.such_as()}, and I will tell you where it is.", "space_wayfinding", "WAYFINDING")
+
+    # ---- A cafe, a playground, parking ... (backend/amenities.py) ----
+    def _about_places(self, a: Asked, rooms: Rooms, text: str, when: Optional[When]) -> Optional[Answer]:
+        """Where a place is, when it is open and what there is. None when the sentence is about something else."""
+        every = re.search(r"\b(?:amenit(?:y|ies)|facilities)\b", text)
+        kinds = [] if every else asked_kinds(text)
+        places = [{**b, **self.store.building_details(b)} for b in rooms.buildings if is_place(b)]
+        called = {b["building_id"] for b in rooms.building_named(text)[0]}
+        meant = [p for p in places if p["building_id"] in called] or [p for p in places if every or p["kind"] in kinds]
+        if not (every or kinds or meant) or _FREE.search(text) or not _ABOUT_PLACE.search(text):
+            return None
+        if not meant:
+            types = {KINDS[k].unit_type for k in kinds} | set(kinds)
+            if called or any(r["type"] in types or any(re.search(rf"\b{re.escape(KINDS[k].title.lower())}\b", r["name"].lower()) for k in kinds) for r in rooms.all):
+                return None  # a building or a room of this name or kind
+            what = f"no {KINDS[kinds[0]].title.lower()}" if len(kinds) == 1 else "no place for that" if kinds else "no place besides the buildings"
+            return Answer(f"There is {what} here that I know of. Your admin can add places under Find your way.", "campus_places")
+        meant.sort(key=lambda p: p["name"])
+        if every or len(meant) > 4:
+            listed = [f"{p['name']} ({shown(p, a.now)['title'].lower()})" for p in meant]
+            return Answer(f"{_count(len(meant), 'place')} on the campus besides the buildings: {_some(listed)}.", "campus_places")
+        asks_hours = _OPENING.search(text)
+        yes_no = len(meant) == 1 and re.match(r"(?:is|are)\b", text)
+        said = [self._open_when(a, p, when, bool(yes_no)) if asks_hours else self._this_place(a, p) for p in meant]
+        return Answer(" ".join(said), "campus_places", args={"places": [p["name"] for p in meant]})
+
+    def _shut(self, place: Dict[str, Any]) -> bool:
+        """Closed for repairs, all of it."""
+        floors = {f["floor_id"] for f in self.store.floors.values() if f["building_id"] == place["building_id"]}
+        states = [z["status"] for z in self.store.zones.values() if z["floor_id"] in floors]
+        return bool(states) and "ACTIVE" not in states
+
+    def _open_when(self, a: Asked, place: Dict[str, Any], when: Optional[When], yes_no: bool) -> str:
+        name, hours = place["name"], hours_in_words(place)
+        now = when is None or when.now
+        if now and self._shut(place):
+            return f"{'No, ' if yes_no else ''}{name} is closed for repairs at the moment."
+        if not hours:
+            return f"Nobody has entered when {name} is open."
+        if not now and when.whole_day:
+            days = place.get("open_days")
+            open_then, then = days is None or when.start.weekday() in days, f"on {when.start:%A}"
+        else:
+            open_then = bool(is_open(place, a.now if now else when.start))
+            then = "now" if now else f"on {when.start:%A} at {when.start:%H:%M}"
+        after = opens_next(place, a.now) if now and not open_then else None
+        again = f" It opens again on {after:%A} at {after:%H:%M}." if after else ""
+        return f"{('Yes, ' if open_then else 'No, ') if yes_no else ''}{name} is {'open' if open_then else 'closed'} {then}. Its times: {hours}.{again}"
+
+    def _this_place(self, a: Asked, place: Dict[str, Any]) -> str:
+        words = shown(place, a.now)
+        said = [f"{place['name']} is a {words['title'].lower()}{', for ' + words['holds'] if words['holds'] else ''}."]
+        if place["address"]:
+            said.append(f"Address: {place['address']}.")
+        if place["entrance_landmark"]:
+            said.append(f"Entrance: {place['entrance_landmark']}.")
+        if self._shut(place):
+            said.append("It is closed for repairs at the moment.")
+        elif words["hours"]:
+            said.append(f"Open {words['hours']}.")
+        if place["latitude"] is not None:
+            said.append("Find your way has the map links to it.")
+        elif not place["address"] and not place["entrance_landmark"]:
+            said.append("Nobody has entered where it is.")
+        return " ".join(said)
 
     # ---- One room ----
     def _about_room(self, a: Asked, room: Dict[str, Any], text: str, when: Optional[When]) -> str:
@@ -1323,8 +1395,9 @@ class AICopilotAgent:
             return Answer(f"At what time on {when.start:%A}, {when.start.day} {when.start:%B}? For example 'free rooms tomorrow 3 to 4 pm'.", "ask_when", waiting=True), None
         end = when.end if when else None
         start_text = when.start.isoformat() if when and not when.now else None
+        sport = {t for t in LEISURE_SPACE_TYPES if re.search(rf"\b{t.split('_')[-1]}s?\b", rest)}
         if only_free:
-            free = self.scheduler.free_rooms(a.tenant_id, start_text, end.isoformat() if end else None)
+            free = self.scheduler.free_rooms(a.tenant_id, start_text, end.isoformat() if end else None, kinds=sport)
         else:
             free = sorted(self.store.get_enriched_spaces(a.tenant_id), key=lambda r: (r["capacity"], r["code"]))
         notes = list(when.notes) if when else []
@@ -1333,7 +1406,7 @@ class AICopilotAgent:
         if buildings:
             free = [r for r in free if r["building_name"] in {b["name"] for b in buildings}]
         kinds = {t: str(t).replace("_", " ") for t in {s["type"] for s in rooms.all}}
-        wanted = [t for t, words in kinds.items() if re.search(rf"\b{re.escape(words)}s?\b", rest)]
+        wanted = [t for t, words in kinds.items() if t in sport or re.search(rf"\b{re.escape(words)}s?\b", rest)]
         if not wanted and re.search(r"\blabs?\b", rest):
             labs = [t for t, words in kinds.items() if words.endswith("lab")]
             wanted = [t for t in labs if t not in HARD_EXCLUDED_SPACE_TYPES] or labs

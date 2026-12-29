@@ -502,10 +502,17 @@ def tables_of_these_days(chosen: str, tables: Iterable[Table], moments: Iterable
 
 _ROOM_TYPES = (
     ("operating_theatre", r"operat(ing|ion) (theat|room)|surg|\bot\b"), ("icu", r"\bicu\b|intensive"), ("cold_storage", r"cold stor|cold room"),
+    ("seminar_room", r"moot"), ("canteen", r"canteen|cafe|\bmess\b|dining|food court"), ("hostel_room", r"hostel|dormitor|bed ?room"), ("guest_room", r"guest ?(room|house)"), ("gym", r"\bgym|fitness"), ("swimming_pool", r"swim|\bpool"),
+    ("sports_court", r"\bcourts?\b|badminton|tennis|squash|sports? hall"), ("playing_field", r"play ?ground|(cricket|football|hockey|sports?) (ground|field|pitch)"),
     ("computer_lab", r"comput|\bit\b|language lab"), ("wet_lab", r"wet lab|chem|bio|physics|workshop"), ("lab", r"\blab"), ("server_room", r"server|data cent"),
     ("lecture_hall", r"lecture|auditor|theatre|hall"), ("seminar_room", r"seminar|tutorial|conference"), ("boardroom", r"board|meeting"), ("study_room", r"study|library|reading"),
     ("classroom", r"class|theory"),
 )
+
+
+def room_type(words: str) -> Optional[str]:
+    """The kind of room that is meant, or None."""
+    return next((name for name, pattern in _ROOM_TYPES if re.search(pattern, words.lower())), None)
 
 
 _FLOOR_WORDS = {
@@ -549,7 +556,7 @@ def room_lines(table: Table, columns: Dict[str, str], building: str = "") -> Lis
             "line": number, "code": said("code"), "name": said("name"), "building": said("building") or building,
             "floor": level, **({"floor_text": floor} if floor and level is None else {}),
             "capacity": int(seats) if seats.isdigit() else None,
-            "type": next((name for name, pattern in _ROOM_TYPES if re.search(pattern, kind)), None),
+            "type": room_type(kind),
         })
     return lines
 

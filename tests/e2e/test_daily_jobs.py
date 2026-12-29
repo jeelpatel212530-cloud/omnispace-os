@@ -1185,6 +1185,66 @@ def buildings_and_rooms_are_changed_and_deleted(browser: Browser) -> None:
     expect(page.locator("#wayfindingBuildingStrip")).not_to_contain_text("Sports Hall")
 
 
+def places_are_added_found_and_booked(browser: Browser) -> None:
+    """The admin adds a sports complex with courts and a parking place in one form each; a student finds them, and a teacher books a court."""
+    owner = Window(browser, "institution-owner")
+    page = owner.open("tab-wayfinding")
+    page.click('#tab-wayfinding [data-act="addPlace"]')
+    form = page.locator("dialog form")
+    form.locator('[name="kind"]').select_option(label="Parking")
+    expect(form.locator("[data-units]")).to_be_hidden()  # nothing to book there
+    expect(form.locator("[data-floors]")).to_be_hidden()
+    expect(form).to_contain_text("For how many parking places?")
+    form.locator('[name="kind"]').select_option(label="Something else")
+    expect(form.locator('[name="kind_name"]')).to_be_visible()
+    form.locator('[name="kind"]').select_option(label="Sports complex")
+    form.locator('[name="name"]').fill("Tagore Sports Complex")
+    form.locator('[name="units"]').fill("2")
+    form.locator('[name="opens"]').fill("00:00")
+    form.locator('[name="closes"]').fill("00:00")
+    form.locator('[name="position"]').fill("23.0310, 72.5810")
+    page.get_by_role("button", name="Add the place").click()
+    expect(page.locator("#wayfindingBldgTitle")).to_have_text("Tagore Sports Complex")
+    expect(page.locator("#wayfindingMetaBox")).to_contain_text("every day, day and night")
+    expect(page.locator("#wayfindingMetaBox")).to_contain_text("Open now")
+    expect(page.locator("#corridorMap .room")).to_have_count(2)
+    page.click('#tab-wayfinding [data-act="addPlace"]')
+    form = page.locator("dialog form")
+    form.locator('[name="kind"]').select_option(label="Parking")
+    form.locator('[name="name"]').fill("North Gate Parking")
+    form.locator('[name="holds"]').fill("80")
+    page.get_by_role("button", name="Add the place").click()
+    expect(page.locator("#wayfindingBldgTitle")).to_have_text("North Gate Parking")
+    expect(page.locator("#wayInsideCard")).to_be_hidden()
+    expect(page.locator("#roomsHere")).to_be_hidden()
+    page.get_by_role("button", name="Change North Gate Parking").click()
+    page.locator('dialog [name="holds"]').fill("90")
+    page.get_by_role("button", name="Save", exact=True).click()
+    expect(page.locator("#wayfindingMetaBox")).to_contain_text("for 90 parking places")
+
+    student = Window(browser, "student")
+    page = student.open("tab-wayfinding")
+    expect(page.locator('#tab-wayfinding [data-act="addPlace"]')).to_be_hidden()
+    page.fill("#wayfindingRoomSearch", "sports")
+    page.locator("#wayfindingRoomResults li", has_text="Tagore Sports Complex").first.get_by_role("button", name="Show it").click()
+    expect(page.locator("#wayfindingMetaBox a").first).to_have_attribute("href", re.compile("23.031"))
+    assert "Parking" in page.evaluate("() => api('/api/v1/copilot/chat', { method: 'POST', body: JSON.stringify({ tenant_id: state.tenantId, role: '', prompt: 'Where can I park?' }) }).then((r) => r.response)")
+
+    teacher = Window(browser, "teacher")
+    page = teacher.open("tab-wayfinding")
+    page.locator("#placeStrip button", has_text="Tagore Sports Complex").click()
+    page.locator("#corridorMap .room").first.click()
+    page.get_by_role("button", name="See when it is free").click()
+    expect(page.locator("#roomInspector")).to_contain_text("Court 1")
+
+    # Away again, so that the next check finds the institution as it was.
+    page = owner.open("tab-wayfinding")
+    page.locator("#placeStrip button", has_text="North Gate Parking").click()
+    page.get_by_role("button", name="Delete North Gate Parking").click()
+    page.get_by_role("button", name="Delete the place").click()
+    expect(page.locator("#placeStrip")).not_to_contain_text("North Gate Parking")
+
+
 def shifts_equipment_and_walking_times(browser: Browser) -> None:
     w = Window(browser, "manager")
     page = w.open("tab-assets")
@@ -2026,7 +2086,7 @@ CHECKS = [
     signing_out_leaves_nothing, nothing_is_too_wide_on_a_phone, first_room_is_on_the_first_phone_screen, the_counters_add_up, works_with_the_keyboard,
     teacher_uses_and_frees_a_room, a_room_in_use_is_asked_for, door_code_opens_the_room_on_a_phone, qr_codes_occupy_and_free_a_room, booking_clash_and_cancel, timetable_by_day_and_week, a_holiday_makes_a_pause, rooms_for_many_classes_and_the_admin_approves, a_building_from_words_to_the_campus, exams_from_the_list_to_the_timetable, students_have_a_seat_and_more_time, the_assistant_answers_from_a_document_and_asks_before_it_cancels, the_admin_sees_who_changed_what, the_agent_moves_a_class_and_takes_it_back, signing_in_with_a_password_on_an_own_server, timetable_files_are_looked_at_first, own_data_is_found_and_brought_in, every_building_has_the_same_numbers,
     attendance_from_the_list_to_the_report, parts_plan_and_look, tasks_of_several_steps, looking_ahead_and_what_if, a_code_in_class_a_correction_and_a_forecast, empty_rooms_are_freed_and_given_back, own_storage_with_a_key_that_does_not_work,
-    student_reports_a_fault_and_staff_repair_it, buildings_and_rooms_are_changed_and_deleted, shifts_equipment_and_walking_times, visitor_from_request_to_leaving, advanced_tools_answer_in_words, admin_runs_the_institution, extra_rights_count_at_once, a_head_makes_roles_for_their_people, no_right_opens_a_page_that_is_refused, the_admin_chooses_who_answers_questions, voice_is_loaded_when_it_is_used,
+    student_reports_a_fault_and_staff_repair_it, buildings_and_rooms_are_changed_and_deleted, places_are_added_found_and_booked, shifts_equipment_and_walking_times, visitor_from_request_to_leaving, advanced_tools_answer_in_words, admin_runs_the_institution, extra_rights_count_at_once, a_head_makes_roles_for_their_people, no_right_opens_a_page_that_is_refused, the_admin_chooses_who_answers_questions, voice_is_loaded_when_it_is_used,
     everything_has_a_name_for_a_screen_reader, platform_asks_and_the_admin_sees_it_first, new_institution_gets_one_first_step, door_tablet, nothing_from_the_data_runs_as_a_script,
 ]
 

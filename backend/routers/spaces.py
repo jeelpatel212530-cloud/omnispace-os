@@ -10,7 +10,8 @@ from fastapi.responses import PlainTextResponse, Response
 from pydantic import Field
 
 from backend import archive, extra_rights, institution_parts
-from backend.core import PermissionDeniedError, campus_timezone_name, class_title, event_shown, parse_campus_time, repair_shown, utc_now
+from backend.amenities import PLACE_DETAILS, is_place, kinds_shown, shown
+from backend.core import PermissionDeniedError, campus_timezone, campus_timezone_name, class_title, event_shown, parse_campus_time, repair_shown, utc_now
 from backend.deps import (
     OPS_ROLES,
     ORG_ADMIN_ROLES,
@@ -456,6 +457,14 @@ class BuildingCreateReq(Body):
     entrance_landmark: Optional[str] = None
     accessibility_notes: Optional[str] = None
     department: Optional[str] = None  # whose building it is
+    kind: Optional[str] = Field(None, max_length=40)  # what it is, of the list in backend/amenities.py; a building when it is left out
+    kind_name: Optional[str] = Field(None, max_length=60)  # the own word for "other"
+    holds: Optional[int] = None  # people, seats, beds or parking places
+    opens: Optional[str] = Field(None, max_length=5)  # "08:30"
+    closes: Optional[str] = Field(None, max_length=5)  # at or before `opens`: on the next day
+    open_days: Optional[List[int]] = Field(None, max_length=7)  # 0 is Monday; null is every day
+    units: int = 0  # courts, fields, halls or rooms to add at once
+    from_area: Optional[str] = Field(None, max_length=80)  # an outdoor area from before that becomes this place
 
 
 class BuildingEditReq(Body):
@@ -469,6 +478,12 @@ class BuildingEditReq(Body):
     entrance_landmark: Optional[str] = None
     accessibility_notes: Optional[str] = None
     department: Optional[str] = None  # whose building it is
+    kind: Optional[str] = Field(None, max_length=40)  # what it is, of the list in backend/amenities.py; a building when it is left out
+    kind_name: Optional[str] = Field(None, max_length=60)  # the own word for "other"
+    holds: Optional[int] = None  # people, seats, beds or parking places
+    opens: Optional[str] = Field(None, max_length=5)  # "08:30"
+    closes: Optional[str] = Field(None, max_length=5)  # at or before `opens`: on the next day
+    open_days: Optional[List[int]] = Field(None, max_length=7)  # 0 is Monday; null is every day
 
 
 class UnitEditReq(Body):
@@ -572,6 +587,7 @@ def get_state(tenant_id: str = Query("horizon-univ"), request: Request = None) -
         signed_in = request is not None and _current_session(request) is not None
         sees_all_orgs = not signed_in or viewer_role in PLATFORM_ROLES
         sees_ops_data = viewer_role in OPS_ROLES
+        here = utc_now().astimezone(campus_timezone(org))
         return {
             "persistence": persistence.status(),
             "ai_copilot": copilot_agent.status(org),
@@ -583,7 +599,10 @@ def get_state(tenant_id: str = Query("horizon-univ"), request: Request = None) -
             "adapters": AdapterRegistry.describe_tier(
                 org["deployment_tier"], org["ai_copilot_mode"], org["wifi_polling_enabled"]
             ),
-            "buildings": [store.enrich_building(b) for b in store.list_by_tenant(store.buildings, tenant_id)],
+            "buildings": [
+                {**known, **({"place": shown(known, here)} if is_place(known) else {})}
+                for known in map(store.enrich_building, store.list_by_tenant(store.buildings, tenant_id))
+            ],
             "building_transit_matrix": [t for t in store.building_transit_matrix if t["tenant_id"] == tenant_id],
             "floors": store.list_by_tenant(store.floors, tenant_id),
             "zones": store.list_by_tenant(store.zones, tenant_id),
@@ -1946,7 +1965,18 @@ def create_campus_building(target_tenant_id: str, req: BuildingCreateReq, reques
             resolved_role, resolved_tenant, target_tenant_id,
             req.name, req.floors_count, req.discipline_id, address=req.address, latitude=req.latitude,
             longitude=req.longitude, entrance_landmark=req.entrance_landmark, accessibility_notes=req.accessibility_notes, department=req.department,
+            units=req.units, from_area=req.from_area, **{k: getattr(req, k) for k in PLACE_DETAILS},
         )
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@router.get("/api/v1/campus/{target_tenant_id}/place-kinds")
+def list_place_kinds(target_tenant_id: str, request: Request) -> List[Dict[str, Any]]:
+    """What a campus can have besides buildings: a playground, parking, a cafe ... For the form that adds one."""
+    try:
+        _authorize(request, target_tenant_id)
+        return kinds_shown()
     except Exception as exc:
         _handle_err(exc)
 

@@ -32,6 +32,7 @@ HASHED_ASSETS = [
     "agent.js",
     "sources.js",
     "plan_view.js",
+    "places.js",
     "buildings.js",
     "building_plans.js",
     "way.js",

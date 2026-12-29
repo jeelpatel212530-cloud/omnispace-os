@@ -1,6 +1,6 @@
 /*
  * 3D campus: a model of buildings, floors and rooms to turn and look into, and the tools that build it: a
- * description in words, a plan, departments, centres and outdoor areas.
+ * description in words, a plan, departments, centres and other places.
  */
 (() => {
   const TAB = "tab-spatial-stage5";
@@ -889,7 +889,7 @@
     fill("s5LegendStrip", [`<span>${plural((scene.buildings_3d || []).length, "building")}</span>`, `<span>${plural(totalRooms, "room")}</span>`,
       totalStorages ? box("#D97706", plural(totalStorages, "store")) : "", totalUtilities ? box("#7C3AED", plural(totalUtilities, "technical room")) : "",
       totalWashrooms ? box("#06B6D4", plural(totalWashrooms, "washroom")) : "", box("#EF4444", "air and power never turned down"),
-      (scene.campus_areas_3d || []).length ? `<span>${plural(scene.campus_areas_3d.length, "outdoor area")}</span>` : ""].join(""));
+      (scene.campus_areas_3d || []).length ? `<span>${plural(scene.campus_areas_3d.length, "place outside", "places outside")}</span>` : ""].join(""));
   }
 
   /** What was pressed in the model. */
@@ -970,11 +970,16 @@
   });
   window.addEventListener("resize", () => { if (state.section === TAB) render3DCampusCanvas(s5SceneCache); });
 
-  // ---- departments, centres and outdoor areas ---------------------------------------
+  // ---- departments, centres and other places ---------------------------------------
   function drawLists(overview) {
     fill("s5DisciplinesList", overview.disciplines.map((d) => `<li><strong>${esc(d.name)}</strong> <span class="muted">${esc(d.code)}</span></li>`).join("") || '<li class="muted">None yet.</li>');
     fill("s5CoesList", overview.centers_of_excellence.map((c) => `<li><div><strong>${esc(c.name)}</strong><div class="muted">${esc((c.focus_areas || []).join(", "))}</div></div></li>`).join("") || '<li class="muted">None yet.</li>');
-    fill("s5AreasList", overview.campus_areas.map((a) => `<li><div><strong>${esc(a.name)}</strong><div class="muted">${esc([words(a.area_type), a.capacity && `room for ${a.capacity}`, a.operating_hours && `open ${a.operating_hours}`].filter(Boolean).join(" · "))}</div></div></li>`).join("") || '<li class="muted">None yet.</li>');
+    const places = state.data.buildings.filter((b) => b.place);
+    fill("s5AreasList", [
+      ...places.map((b) => `<li><div><strong>${esc(b.name)}</strong><div class="muted">${esc(window.places.words(b))}</div></div><button type="button" class="btn small" data-act="showPlace" data-id="${esc(b.building_id)}">Show</button></li>`),
+      ...overview.campus_areas.map((a) => `<li><div><strong>${esc(a.name)}</strong><div class="muted">${esc([words(a.area_type), a.capacity && `room for ${a.capacity}`].filter(Boolean).join(" · "))}</div></div>${may("editCampus")
+        ? `<button type="button" class="btn small" data-act="addPlace" data-area="${esc(a.area_id)}" data-name="${esc(a.name)}" data-kind="${esc(a.area_type)}" data-holds="${esc(a.capacity)}">Let people find it</button>` : ""}</li>`),
+    ].join("") || '<li class="muted">None yet.</li>');
   }
   const add = (id, path, body) => onSubmit(id, async (f, form) => {
     await send("POST", `/api/v1/campus/${here()}/${path}`, body(f));
@@ -984,7 +989,6 @@
   });
   add("s5AddDisciplineForm", "disciplines", (f) => f);
   add("s5AddCoeForm", "coes", (f) => ({ name: f.name, focus_areas: f.focus_areas.split(",").map((s) => s.trim()).filter(Boolean) }));
-  add("s5AddAreaForm", "areas", (f) => ({ ...f, capacity: Number(f.capacity) }));
 
   // ---- a plan from words or from a drawing -----------------------------------------------
   let plan = null; // the plan that was looked at and can be added to the campus: { layout, source_type, source_prompt }
