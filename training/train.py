@@ -48,7 +48,7 @@ def prepared(tokenizer: Any, example: Dict[str, Any]) -> Optional[Tuple[List[int
     return ids, [n for n, (a, b) in enumerate(read["offset_mapping"]) if any(start <= a and b <= end for start, end in found) and n > 0]
 
 
-def tune(examples: Path, folder: Path, base: str, minutes: float, rate: float, rank: int, passes: float, seed: int) -> None:
+def tune(examples: Path, folder: Path, base: str, words: str, minutes: float, rate: float, rank: int, passes: float, seed: int) -> None:
     import torch
     from peft import LoraConfig, get_peft_model, prepare_model_for_kbit_training
     from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
@@ -58,7 +58,7 @@ def tune(examples: Path, folder: Path, base: str, minutes: float, rate: float, r
     folder.mkdir(parents=True, exist_ok=True)
     card = torch.cuda.is_available()
     half = torch.bfloat16 if not card or torch.cuda.is_bf16_supported(including_emulation=False) else torch.float16
-    tokenizer = AutoTokenizer.from_pretrained(base)
+    tokenizer = AutoTokenizer.from_pretrained(words or base)
     rows = [json.loads(line) for line in examples.read_text(encoding="utf-8").splitlines() if line.strip()]
     data = [p for p in (prepared(tokenizer, r) for r in rows) if p and p[1]]
     random.shuffle(data)
@@ -163,6 +163,7 @@ def main() -> None:
     one.add_argument("examples", type=Path)
     one.add_argument("folder", type=Path)
     one.add_argument("--base", default=BASE)
+    one.add_argument("--words-of", default="", help="take the form of a conversation from this model (for a try with a tiny one)")
     one.add_argument("--minutes", type=float, default=80, help="at most so long")
     one.add_argument("--rate", type=float, default=1e-4)
     one.add_argument("--rank", type=int, default=16)
@@ -172,7 +173,7 @@ def main() -> None:
     two.add_argument("folder", type=Path)
     a = args.parse_args()
     if a.way == "tune":
-        tune(a.examples, a.folder, a.base, a.minutes, a.rate, a.rank, a.passes, a.seed)
+        tune(a.examples, a.folder, a.base, a.words_of, a.minutes, a.rate, a.rank, a.passes, a.seed)
     else:
         merge(a.folder)
 

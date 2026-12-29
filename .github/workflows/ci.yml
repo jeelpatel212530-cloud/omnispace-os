@@ -10,7 +10,7 @@ on:
       only:
         description: What to run. The own server takes about half an hour, with a real language model
         type: choice
-        options: [everything, browser, own server, plans, assistant, examples, training]
+        options: [everything, browser, own server, plans, assistant, judge again, examples, training]
         default: everything
       model:
         description: For "assistant", which language model takes the exam (a name of Ollama)
@@ -23,6 +23,9 @@ on:
         type: choice
         options: [open, all, sealed]
         default: open
+      runs:
+        description: For "judge again", the numbers of the runs
+        default: ""
       colleges:
         description: For "examples", how many invented colleges each of ten computers asks about
         default: "8"
@@ -30,7 +33,7 @@ on:
 jobs:
   static-and-security-gates:
     name: Static Analysis, Security Lint & Dependency Audit
-    if: ${{ !contains(fromJSON('["browser", "own server", "plans", "assistant", "examples", "training"]'), inputs.only) }}
+    if: ${{ !contains(fromJSON('["browser", "own server", "plans", "assistant", "judge again", "examples", "training"]'), inputs.only) }}
     runs-on: ubuntu-latest
 
     steps:
@@ -125,7 +128,7 @@ jobs:
 
   container-build:
     name: Production Image Builds & Pinned Images Exist
-    if: ${{ !contains(fromJSON('["browser", "own server", "plans", "assistant", "examples", "training"]'), inputs.only) }}
+    if: ${{ !contains(fromJSON('["browser", "own server", "plans", "assistant", "judge again", "examples", "training"]'), inputs.only) }}
     runs-on: ubuntu-latest
 
     steps:
@@ -399,6 +402,28 @@ jobs:
       - run: |
           python3 -m tests.assistant_exam show answers-*.json | tee -a "$GITHUB_STEP_SUMMARY"
           python3 -m tests.assistant_exam flags answers-*.json
+          python3 -m tests.assistant_exam show --answers answers-*.json | grep '^OPEN'
+
+  # Earlier runs of the exam, judged again by the rules of today and set side by side
+  assistant-exam-again:
+    name: Earlier exams judged again
+    if: ${{ inputs.only == 'judge again' }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          RUNS: ${{ inputs.runs }}
+        run: |
+          for r in $RUNS; do
+            gh run download "$r" --repo "$GITHUB_REPOSITORY" --pattern 'answers-*' --dir "run-$r"
+            echo "## Run $r"; python3 -c "import json,glob;d=json.load(open(sorted(glob.glob('run-$r/*/*.json'))[0]));print(d['model'],d['embed'])"
+            python3 -m tests.assistant_exam show --answers run-$r/*/*.json
+            python3 -m tests.assistant_exam flags run-$r/*/*.json
+          done
 
   # Examples for the training of the assistant's model, made by the model itself and checked by rules (training/make_examples.py)
   make-examples:
