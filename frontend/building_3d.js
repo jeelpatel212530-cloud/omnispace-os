@@ -1200,9 +1200,10 @@ dark_glass: () => (LEVELS[level].plain ? new THREE.MeshStandardMaterial({ vertex
       waiting = 0;
       stats.frames += 1;
       if (disposed) return;
-      const step = last ? time - last : 16;
+      const step = last ? Math.max(0, time - last) : 16; // two pictures can have the same time
       let goesOn = false; // in small steps, so that a slow device walks as fast as others and nobody jumps through a wall
-      if (live) for (let left = Math.min(step, 500); left > 0; left -= 100) goesOn = live.frame(Math.min(left, 100) / 1000);
+      let left = Math.min(step, 500);
+      if (live) do { goesOn = live.frame(Math.min(left, 100) / 1000); left -= 100; } while (left > 0);
       const shows = own ? own.frame(Math.min(step, 100) / 1000, inside && { floor: inside.floor, x: inside.x, y: inside.y, room: live?.roomNow()?.id }) : false;
       const k = calm ? 1 : 1 - Math.exp(-Math.min(step, 60) / 70);
       let moving = false;
