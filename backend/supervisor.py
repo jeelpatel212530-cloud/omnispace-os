@@ -365,6 +365,11 @@ class Supervisor:
                     args = {k: v for k, v in found.items() if k in RECIPES[name].args.model_fields and v not in (None, "")}
                     if str(args.get("students", "")) not in numbers:
                         args.pop("students", None)  # it made that up
+                    for key, day in zip(("first_day", "last_day"), sorted(set(days)) if len(set(days := re.findall(r"\b\d{4}-\d\d-\d\d\b", text))) == 2 else ()):
+                        if key in RECIPES[name].args.model_fields:
+                            args[key] = day  # as it was written, and not as it was copied
+                    if name == "SEATS" and "students" not in args and "day" not in args:  # "How many seats does S102 have?" is no wish for seats
+                        return "", {}, model.name, calls
                     return name, {**args, **({"text": text} if name == "BUILDING" else {})}, model.name, calls
                 except (LocalModelError, ValueError, KeyError, TypeError, AttributeError):
                     continue

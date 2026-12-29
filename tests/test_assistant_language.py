@@ -7,9 +7,10 @@ import unittest
 from typing import Any, Dict, List
 
 from backend import deps
-from backend.assistant_model import not_english, numbers_in
+from backend.assistant_model import in_simple_english, not_english, numbers_in
 from backend.knowledge import for_readers
 from backend.local_llm import ANSWER_TOKENS, SHORT_TOKENS, LocalModel
+from backend.other_languages import SAY, language_of
 from tests.campus_case import COLLEGE
 from tests.test_knowledge import ModelCase
 
@@ -38,9 +39,57 @@ class TestLanguage(unittest.TestCase):
             self.assertFalse(not_english(question), question)
 
 
+    def test_which_language_it_is(self) -> None:
+        for language, question in (("hi", "मेरिट छात्रवृत्ति के लिए कितना ग्रेड औसत चाहिए?"), ("mr", "सर्वात मोठी खोली कोणती आहे?"), ("gu", "A101 માં કેટલી સીટ છે?"), ("ta", "S102 அறையில் எத்தனை பேர் அமரலாம்?"), ("bn", "বাস পাসের দাম কত?"),
+                                   ("de", "Wie viele Plätze hat A103?"), ("fr", "Combien de places y a-t-il dans A102 ?"), ("es", "¿Cuántos asientos tiene S102?"), ("hinglish", "bus pass kitne ka hai?"), ("en", "Is A101 free?")):
+            self.assertEqual(language_of(question), language, question)
+        for sentences in SAY.values():
+            self.assertEqual(set(sentences), {"en", "hi", "mr", "gu", "ta", "bn", "es", "fr", "de", "hinglish"})
+
+    def test_what_a_translation_must_keep(self) -> None:
+        def said(english: str) -> Any:
+            return LocalModel("http://model/v1", "m", transport=lambda *_: {"choices": [{"message": {"role": "assistant", "content": english}}]})
+
+        for question, good in (("A101 kal 3 baje khali hai?", "Is A101 free tomorrow at 15:00?"), ("Bitte A102 morgen von 10 bis 11 Uhr buchen.", "Book A102 tomorrow from 10:00 to 11:00."), ("दो लोगों के लिए कमरा?", "A room for 2 people?")):
+            self.assertEqual(in_simple_english(said(good), question), good)
+        for question, bad in (("A101 kal 3 baje khali hai?", "Is A102 free tomorrow at 15:00?"), ("Bitte A102 morgen von 10 bis 11 Uhr buchen.", "Book A102 tomorrow."), ("Was kostet ein Busausweis?", "A bus pass costs 1850 rupees."), ("Was kostet das?", "")):
+            self.assertIsNone(in_simple_english(said(bad), question), bad)
+
+
 class TestWithAModel(ModelCase):
+    def test_a_wish_in_another_language_becomes_a_button(self) -> None:
+        self.answers = ["Book A102 tomorrow from 10:00 to 11:00 for my seminar."]
+        said = self.ask("Bitte A102 morgen von 10 bis 11 Uhr für mein Seminar buchen.", self.teacher)
+        self.assertEqual(said["suggestion"], "Book A102 tomorrow from 10:00 to 11:00 for my seminar.")
+        self.assertIn("nichts getan", said["response"])
+        self.answers = ["Report a broken light in A103."]
+        self.assertEqual(self.ask("La lumière de A103 ne marche plus.")["suggestion"], "Report a broken light in A103.")
+
+    def test_what_nobody_knows_is_said_in_the_language_of_the_question(self) -> None:
+        self.answers = ["What is the name of the principal?", "I do not know the name of the principal.", "I do not know that."]
+        self.assertIn("नहीं", self.ask("प्रिंसिपल का नाम क्या है?")["response"])
+        self.answers = ["Who heads the physics department?", OSError("off"), OSError("off"), OSError("off")]
+        self.assertIn("Je ne le sais pas", self.ask("Qui dirige le département de physique ?")["response"])
+
+    def test_a_document_is_before_a_list_of_classes(self) -> None:
+        self.add("A lost bus pass is replaced for 75 rupees at the transport desk.", "Bus.txt")
+        self.add("Shoes with light soles are required in the sports hall.", "Sports.txt")
+        for question, words in (("I lost my bus pass. What now?", "75"), ("Which shoes do I need for the sports hall?", "light")):
+            self.answers = [OSError("off")] * 3
+            self.assertIn(words, self.ask(question)["response"], question)
+
+    def test_rooms_and_classes(self) -> None:
+        self.answers = []
+        self.assertIn("150 seats", self.ask("How many people fit in the Arts Block all together?")["response"])
+        self.add_class("S101", self.days_from_now(1), self.days_from_now(1) + 50, "Chemistry")
+        self.assertIn("S101", self.ask("Where is chemistry tomorrow?")["response"])
+        said = self.ask("Is S102 free the day after tomorrow from 11:00 to 12:00?", self.teacher)
+        self.assertRegex(said["suggestion"], r"^Book S102 on \d+ \w+ from 11:00 to 12:00$")
+        self.assertEqual(self.ask("Is S102 free the day after tomorrow from 11:00 to 12:00?")["suggestion"], "")  # a student may not
+        self.assertIn("Booked", self.ask(said["suggestion"], self.teacher)["response"])
+
     def test_facts_that_the_code_knows_are_said_in_the_language_of_the_question(self) -> None:
-        self.answers = ["S102 hat 120 Sitzplätze."]
+        self.answers = ["How many seats does S102 have?", "S102 hat 120 Sitzplätze."]
         said = self.ask("Wie viele Sitzplätze hat S102?")
         self.assertEqual((said["response"], said["llm_provider"]), ("S102 hat 120 Sitzplätze.", "local_llm"))
         self.assertIn("120", self.tool_results())
@@ -99,7 +148,7 @@ class TestWithAModel(ModelCase):
     def test_who_finds_nothing_is_told_what_there_is(self) -> None:
         self.add("The gate closes at 21:45.", "Hostel.txt")
         self.add("For staff only.", "Secret plans.txt", audience="STAFF")
-        self.answers = [[("search_documents", {"query": "Wohnheim Tor"})], [("search_documents", {"query": "hostel gate closes"})], "Das Tor schließt um 21:45."]
+        self.answers = ["Until when can I get into the hostel at night when the gate is closed?", [("search_documents", {"query": "Wohnheim Tor"})], [("search_documents", {"query": "hostel gate closes"})], "Das Tor schließt um 21:45."]
         self.assertEqual(self.ask("Bis wann komme ich nachts ins Wohnheim, wenn das Tor zu ist?", self.student)["response"], "Das Tor schließt um 21:45.")
         self.assertIn("Hostel.txt", self.tool_results())
         self.assertNotIn("Secret", self.tool_results())

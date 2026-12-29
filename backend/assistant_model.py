@@ -21,7 +21,8 @@ from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Sequence
 
 from backend.knowledge import Passage
 from backend.local_llm import LocalModelError
-from backend.prompts import CAMPUS
+from backend.other_languages import say
+from backend.prompts import CAMPUS, TRANSLATE
 
 if TYPE_CHECKING:
     from backend.ai_models import AiModel
@@ -48,8 +49,10 @@ TOOLS = [
 NO_TOOL_YET = "You answered without a tool. Call the tool that fits this question now: {question}"
 NOT_GIVEN = "Your answer holds a number that no tool gave: {numbers}. Say it again with the numbers of the tools only. If you multiply, write both numbers too, like '3 days at 7 are 21'."
 OTHER_LANGUAGE = "Answer once more, in the language of the question: {question}"
+CODES = "Write the codes of rooms exactly as they are, in Latin letters: {codes}. Say it once more in the language of the question."
 CHOOSE = "The tools named rooms that are free. Choose one of them for this person and say in one sentence why, for example because its seats fit the number of people best."
 _NOT_KNOWN = re.compile(r"\b(?:do not|don't|cannot|can't) (?:know|say|tell|choose|recommend)\b", re.I)
+_NOTHING = re.compile(r"\b(?:do not|don't|cannot|can't|does not|doesn't) (?:know|say|tell|have|find|see|mention)\b|\bno (?:information|details|mention)\b|\bnot (?:known|mentioned|listed|given|stated)\b", re.I)
 _FREE_ROOM = re.compile(r"\b([A-Z][A-Z0-9-]*\d) \(\d+ seats")
 
 
@@ -110,14 +113,31 @@ def _given(texts: List[str]) -> set[str]:
     return numbers_in(text) | {str(int(hour) - 12) for hour in re.findall(r"\b(1[3-9]|2[0-3]):\d\d", text)}
 
 
+_CODE = re.compile(r"\b[A-Z]{1,4}-?\d{1,4}[A-Z]?\b")
+
+
+def in_simple_english(model: AiModel, question: str) -> Optional[str]:
+    """What somebody said in another language, as the English that the rules read. None if a number or the code of a room got lost or came in."""
+    try:
+        said = model.chat([{"role": "system", "content": TRANSLATE.text}, {"role": "user", "content": question}], None, monotonic() + model.seconds / 2, short=True)["content"] or ""
+    except LocalModelError:
+        return None
+    said = re.sub(r"\s+", " ", said).strip().strip("\"'“”").strip()
+    was, now = numbers_in(question), numbers_in(said)
+    if not said or len(said) > 2 * len(question) + 60 or not said.isascii() and _script(said) != "LATIN" or set(_CODE.findall(question)) != set(_CODE.findall(said)):
+        return None
+    small = {str(n) for n in range(25)}  # "two" may become 2, and "3 baje" 15:00
+    return said if was <= _given([said]) | {str(int(n) - 12) for n in now if 12 < int(n) < 24} and now <= _given([question]) | small else None
+
+
 def ask_model(
     model: AiModel, name: str, now: str, question: str, before: List[Dict[str, str]],
     look_up: Callable[[str], str], documents: Callable[[str], List[Passage]], proposal: Callable[[str], str], claims_a_change: Callable[[str], Any],
-    problems: Callable[[], str] = lambda: "Nothing is known.", parts: Sequence[str] = (), one_part: str = "", names: Sequence[str] = (),
+    problems: Callable[[], str] = lambda: "Nothing is known.", parts: Sequence[str] = (), one_part: str = "", names: Sequence[str] = (), english: str = "",
 ) -> Optional[ModelAnswer]:
     """
     `look_up` answers a question from the data, with the rights of this person. `proposal` gives the instruction back if this
-    person could really give it, or raises ValueError with the reason. `one_part` answers one of several questions already. None: the model was no help, and the caller answers as if it was not there.
+    person could really give it, or raises ValueError with the reason. `english` is the question in English, if it is in another language. `one_part` answers one of several questions already. None: the model was no help, and the caller answers as if it was not there.
     """
     give_up_at = monotonic() + model.seconds
     known = [now, name, *(m["content"] for m in before if m["role"] == "assistant")]
@@ -162,8 +182,8 @@ def ask_model(
             {"role": "tool", "tool_call_id": call, "content": result}])
 
     if one_part:
-        ready("ask_campus", {"question": question}, one_part[:TOOL_TEXT])
-    for part in dict.fromkeys([question, *parts]):
+        ready("ask_campus", {"question": english or question}, one_part[:TOOL_TEXT])
+    for part in dict.fromkeys([*parts, question] if english else [question, *parts]):
         at_hand = documents(part)
         if at_hand and (at_hand[0].covers >= 0.5 or max(p.close for p in at_hand) >= 0.58):  # clearly about the question, by its words or by its meaning
             ready("search_documents", {"query": part}, use("search_documents", {"query": part})[:TOOL_TEXT])
@@ -196,6 +216,9 @@ def ask_model(
         again = NOT_GIVEN.format(numbers=", ".join(sorted(wrong))) if wrong else ""
         if not again and rooms and _NOT_KNOWN.search(text) and not any(r in text for r in rooms):
             again = CHOOSE
+        codes = {c for c in _CODE.findall(" ".join(known)) if re.sub(r"\D", "", c) in numbers_in(text)}
+        if not again and codes and not _CODE.search(text) and not text.isascii():  # "सी 102" is no room of this campus
+            again = CODES.format(codes=", ".join(sorted(codes)))
         other = _other_language(question, text)
         if again:
             messages.extend([{"role": "assistant", "content": text}, {"role": "user", "content": again}])
@@ -245,7 +268,9 @@ def ask_model(
             return None
         sources = seen_first  # what it said before stays, and it had not seen the documents then
     if done.suggestion:  # always the same words, so that nobody takes the button for something that is done
-        done.text = "I have not done anything yet. If this is what you want, press it."
+        done.text = say("press", question)
+    elif done.tools and _other_language(question, done.text) and _NOTHING.search(done.text):  # that it knows nothing about it can be said in the right language without a model
+        done.text, sources = say("unknown", question), {}
     # Without a tool it speaks from its own memory, which knows nothing about this campus.
     if not done.tools or not fit(done.text):
         return None

@@ -209,3 +209,58 @@ def _read(text: str) -> Optional[str]:
     if code and _LESSON.search(low):
         return f"what is on in {code}{_when(low, code)[1] or ' now'}?"
     return None
+
+
+# ---- Which language a sentence is in, and the two sentences that the assistant says without a language model ----
+_LATIN = {
+    "de": re.compile(r"\b(?:der|die|das|den|dem|ist|sind|ein|eine[nmrs]?|und|für|wie|wo|wann|wer|was|welche[rsnm]?|viele?|nicht|ich|wir|gibt|uhr|morgen|bitte|kann|darf|kostet|bis|zum|im|am|von|hat)\b", re.I),
+    "fr": re.compile(r"\b(?:le|la|les|des|du|est|sont|une?|que|qui|quelle?s?|combien|où|quand|je|nous|dans|pour|puis|peut|ne|pas|il|elle|demain|au|et|mon|ma|sur|cette?)\b|\b[ldjnmcsq]['’](?=\w)", re.I),
+    "es": re.compile(r"\b(?:el|la|los|las|del|de|es|está|son|una?|que|qué|cuánt[oa]s?|cuál|cuándo|quién|dónde|hay|para|por|puedo|mañana|en|mi|no|se|y|al)\b|[¿¡ñ]", re.I),
+    "hinglish": re.compile(r"\b(?:hai|hain|ka|ki|ke|ko|kitn[aei]|kaun(?:s[aei])?|kya|kab|kahan?|mein|nahi|liye|kal|aaj|se|tak|ho|karo|karna|chahiye|baje|mera|meri|raha|rahi|sab|sabse)\b", re.I),
+}
+_MARATHI = re.compile(r"आहे|नाही|किती|कधी|कोण(?:ता|ती|ते)|कुठे|मध्ये|साठी|आणि|(?:चा|ची|चे|च्या)(?=[\s,.?!।]|$)|ळ")
+_ENGLISH = re.compile(r"\b(?:the|is|are|what|which|how|who|when|where|does|can|for|with|my|and|of|you|your|it|we|there|this|that|has|have|from|to|a|an|in|on|at|i)\b", re.I)
+
+
+def language_of(text: str) -> str:
+    """hi, mr, gu, ta, bn, de, fr, es, hinglish, or en for everything else."""
+    scripts = [unicodedata.name(c, "").split(" ")[0] for c in text if c.isalpha()]
+    for script, language in (("GUJARATI", "gu"), ("TAMIL", "ta"), ("BENGALI", "bn"), ("DEVANAGARI", "mr" if _MARATHI.search(text) else "hi")):
+        if scripts.count(script) > 0.3 * len(scripts):
+            return language
+    counts = {name: len(pattern.findall(text)) for name, pattern in _LATIN.items()}
+    best = max(counts, key=lambda name: counts[name])
+    return best if counts[best] > len(_ENGLISH.findall(text)) else "en"
+
+
+SAY = {
+    "unknown": {
+        "en": "I do not know that: neither the data of the campus nor the documents say it. The office can help.",
+        "hi": "यह मुझे नहीं पता: यह न कैंपस के डेटा में है, न दस्तावेज़ों में। कार्यालय मदद कर सकता है।",
+        "mr": "हे मला माहीत नाही: कॅम्पसच्या माहितीत किंवा कागदपत्रांत ते नाही. कार्यालय मदत करू शकेल.",
+        "gu": "આ મને ખબર નથી: કેમ્પસની માહિતીમાં કે દસ્તાવેજોમાં તે નથી. કાર્યાલય મદદ કરી શકે છે.",
+        "ta": "இது எனக்குத் தெரியவில்லை: வளாகத்தின் தரவிலோ ஆவணங்களிலோ இது இல்லை. அலுவலகம் உதவ முடியும்.",
+        "bn": "এটা আমার জানা নেই: ক্যাম্পাসের তথ্যে বা নথিতে এটি নেই। অফিস সাহায্য করতে পারে।",
+        "es": "No lo sé: no está ni en los datos del campus ni en los documentos. La oficina puede ayudar.",
+        "fr": "Je ne le sais pas : ce n'est ni dans les données du campus ni dans les documents. Le secrétariat peut vous aider.",
+        "de": "Das weiß ich nicht: Es steht weder in den Daten des Campus noch in den Dokumenten. Das Büro kann helfen.",
+        "hinglish": "Yeh mujhe nahi pata: yeh na campus ke data mein hai, na documents mein. Office madad kar sakta hai.",
+    },
+    "press": {
+        "en": "I have not done anything yet. If this is what you want, press it.",
+        "hi": "मैंने अभी कुछ नहीं किया है। अगर आप यही चाहते हैं, तो इसे दबाएँ।",
+        "mr": "मी अजून काहीही केलेले नाही. तुम्हाला हेच हवे असेल तर ते दाबा.",
+        "gu": "મેં હજી કંઈ કર્યું નથી. જો તમારે આ જ જોઈતું હોય તો તેને દબાવો.",
+        "ta": "நான் இன்னும் எதுவும் செய்யவில்லை. இதுதான் வேண்டுமென்றால், இதை அழுத்துங்கள்.",
+        "bn": "আমি এখনও কিছু করিনি। এটাই চাইলে, এটি চাপুন।",
+        "es": "Todavía no he hecho nada. Si es esto lo que quieres, púlsalo.",
+        "fr": "Je n'ai encore rien fait. Si c'est bien ce que vous voulez, appuyez dessus.",
+        "de": "Ich habe noch nichts getan. Wenn du das möchtest, drücke darauf.",
+        "hinglish": "Maine abhi kuch nahi kiya hai. Agar yahi chahiye, to ise dabaiye.",
+    },
+}
+
+
+def say(what: str, question: str) -> str:
+    """One of the sentences above, in the language of the question."""
+    return SAY[what][language_of(question)]
