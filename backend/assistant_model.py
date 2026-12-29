@@ -292,8 +292,8 @@ def ask_model(
             if results & said and int(ours) > 1:
                 given = given | {ours} | results
         # "two sandwiches and one juice": 2 times 55 and 35
-        if looked_up and _AND.search(question):
-            counts, prices = [int(n) for n in asked_for() | {"1"} if int(n) < 100], [int(n) for n in looked_up if 1 < int(n) < 10**7]
+        if sources and _AND.search(question):
+            counts, prices = [int(n) for n in asked_for() | {"1"} if int(n) < 100], sorted({int(n) for n, unit in quantities(" ".join(sources.values())) if unit == "rupee" and n.isdigit()})
             given = given | {str(one * a + two * b) for a, b in combinations(prices[:12], 2) for one in counts for two in counts}
         # "You have 5 devices, and 4 are allowed": what the person has is no claim about the campus
         if looked_up:
