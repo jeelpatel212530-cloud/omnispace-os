@@ -59,7 +59,12 @@ The model with rewards goes into the last exam only if it did better than the on
 
 | | qwen3-vl:4b-instruct | qwen3-vl:8b-instruct |
 | --- | --- | --- |
-RESULTS
+| Clean drawings | 77 of 79 (98 %) | 78 of 79 (99 %) |
+| Scans | 93 of 97 (96 %) | 96 of 97 (99 %) |
+| Ordinary photos | 175 of 186 (94 %) | 181 of 186 (97 %) |
+| Poor photos | 47 of 160 (29 %) | 82 of 160 (51 %) |
+| Without the poor photos | 345 of 362 (95 %) | 355 of 362 (98 %) |
+
 `notebooks/train_plans.ipynb` trains it in the same way: first with examples, then with rewards and penalties (a room that is not there -2, a wrong digit -1.5, a missing or wrong word -1). Drawn plans are easier than real old ones, so this says nothing about a plan from 1970.
 
 ## Whose words the model learns
