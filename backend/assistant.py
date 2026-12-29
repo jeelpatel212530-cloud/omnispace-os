@@ -136,7 +136,7 @@ _FREE = re.compile(r"\b(?:free|available|availability|empty|vacant|unoccupied|un
 _BUSY = re.compile(r"\b(?:in\s+use|busy|occupied|booked|taken|full|used)\b")
 _SEARCH = re.compile(
     r"\b(?:find|search|need|looking\s+for|look\s+for|suggest|recommend|which|what|any|list|show|get|give|want|available|somewhere)\b"
-    r".*\b(?:rooms?|halls?|spaces?|classrooms?|labs?|auditoriums?|place|seats)\b|\bwhere\s+(?:can\s+(?:i|we)|(?:i|we)\s+can)\b"
+    r".*\b(?:rooms?|halls?|spaces?|classrooms?|labs?|auditoriums?|(?<!take )(?<!takes )(?<!took )(?<!taking )place|seats)\b|\bwhere\s+(?:can\s+(?:i|we)|(?:i|we)\s+can)\b"
 )
 _WHEN_FREE = re.compile(r"\b(?:when|until\s+when|till\s+when|how\s+long|next\s+free|free\s+next|what\s+time)\b")
 _ROOM_FACTS = re.compile(r"\b(?:how\s+many\s+(?:seats|people|students)(?!\s+(?:are|is)\s+in)|capacity|how\s+(?:big|large)|size|seats|(?:has|have|with|got)\s+(?:a\s+)?projector|tell\s+me\s+about|details?|what\s+(?:kind|type)|(?:which|what)\s+(?:building|block|house|floor))\b")

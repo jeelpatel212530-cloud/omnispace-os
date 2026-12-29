@@ -318,8 +318,16 @@ class TestWithAModel(ModelCase):
         look = [("search_documents", {"query": "studio drinks"})]
         self.assertTrue(_YES_AND_NO.search("Yes, you may write in pencil only, not with a pen."))
         self.assertFalse(_YES_AND_NO.search("Yes, you may. It is not expensive."))
+        self.assertTrue(_YES_AND_NO.search("Yes, there is an excursion to the dam. This is not to the sea."))
+        self.answers = [look, *["Yes, you do not need to bring your own cup."] * 2]
+        self.assertEqual(self.ask("Do I have to bring my own cup into the studio?")["response"], "No, you do not need to bring your own cup.")
         self.answers = [look, "Yes, you may bring drinks as far as the door. Inside the studio they are not allowed.", "No, drinks stay outside of the studio."]
         self.assertEqual(self.ask("Can I bring drinks into the studio?")["response"], "No, drinks stay outside of the studio.")
+
+    def test_what_takes_place_needs_no_room(self) -> None:
+        self.answers = [[("search_documents", {"query": "yoga"})], "I do not know."]
+        self.assertNotIn("rooms are free", self.ask("Which days does the yoga class take place?")["response"])
+        self.assertIn("free", self.ask("Which place is free now?")["response"])
 
     def test_other_things_can_be_reserved_too(self) -> None:
         self.add("Practice rooms. A practice room can be reserved for 2 hours a day at most.", "Practice rooms.txt")
