@@ -53,6 +53,18 @@ class TestWithAModel(ModelCase):
         self.answers = []
         self.assertIn("no bookings", self.ask("What do I have tomorrow?")["response"])
 
+    def test_what_can_be_worked_out_from_two_numbers_that_are_said(self) -> None:
+        self.add("Looking at a paper again costs 600 rupees. The grant pays 40 percent of the fee. Parking costs 900 rupees for a car and 350 rupees for a motorcycle.", "Fees.txt")
+        look = [("search_documents", {"query": "paper grant parking costs"})]
+        for question, good, bad in (("What does looking at three papers again cost?", "3 papers at 600 rupees are 1,800 rupees.", "3 papers at 600 rupees are 1,900 rupees."),
+                                    ("My fee is 50,000 rupees, how much does the grant pay?", "The grant pays 40 percent of 50,000 rupees, so 20,000 rupees.", "The grant pays 40 percent of 50,000 rupees, so 25,000 rupees."),
+                                    ("Is parking a motorcycle cheaper than a car?", "Yes: 350 rupees, not 900 rupees, so 550 rupees less.", "Yes: 350 rupees, not 900 rupees, so 650 rupees less."),
+                                    ("Is it 700 rupees to look at my five papers again?", "No, 600 rupees for one, and you have 5 papers.", "Yes, 700 rupees.")):
+            self.answers = [look, good, good]
+            self.assertEqual(self.ask(question)["response"], good)
+            self.answers = [look, bad, bad]
+            self.assertNotEqual(self.ask(question)["response"], bad)
+
     def test_passages_that_are_hardly_about_it_are_not_given_to_the_model(self) -> None:
         self.add("A locker costs 145 rupees a term.", "Lockers.txt")
         self.add("The canteen is open in every term except for the last week.", "Canteen.txt")

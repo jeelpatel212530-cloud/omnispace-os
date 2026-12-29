@@ -95,6 +95,9 @@ class ModelAnswer:
     suggestion: str = ""
 
 
+_NUMBER_WORDS = ("two|both", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve")
+
+
 def numbers_in(text: str) -> set[str]:
     """Numbers as they are meant: '09:00' and '9:00' are the same, and so are '1,200' and '1200'."""
     return {re.sub(r"^0+(?=\d)", "", n) for n in re.findall(r"\d+", re.sub(r"(?<=\d),(?=\d{3}\b)", "", text))}
@@ -165,14 +168,26 @@ def ask_model(
             ready("search_documents", {"query": part}, use("search_documents", {"query": part})[:TOOL_TEXT])
             break
 
+    def asked_for() -> set[str]:
+        """The numbers of the question, also those written as a word: "for three papers"."""
+        text = " ".join(asked).lower()
+        return numbers_in(text) | {str(n) for n, word in enumerate(_NUMBER_WORDS, 2) if re.search(rf"\b(?:{word})\b", text)}
+
     def not_given(text: str) -> set[str]:
         said, given = numbers_in(text), _given(known if sources else [*known, *asked])
         # "5 days at 2 rupees are 10 rupees": one from the tools, one from the question, and both are there for everybody to check
-        for ours in numbers_in(" ".join(asked)) & said:
-            products = {str(int(ours) * int(theirs)) for theirs in given & said if int(theirs) > 1} & said
-            if products and int(ours) > 1:
-                given = given | {ours} | products
-        return said - given
+        looked_up = given & said
+        for ours in asked_for() & said:
+            results = {str(int(ours) * int(theirs)) for theirs in looked_up if int(theirs) > 1}
+            if re.search(r"%|per ?cent|prozent|por ciento|pour cent|प्रतिशत|ટકા", text, re.I):  # 40 percent of 50,000
+                results |= {str(int(ours) * int(theirs) // 100) for theirs in looked_up if int(ours) * int(theirs) % 100 == 0}
+            if results & said and int(ours) > 1:
+                given = given | {ours} | results
+        # "You have 5 devices, and 4 are allowed": what the person has is no claim about the campus
+        if looked_up:
+            given = given | {n for n in asked_for() & said if re.search(rf"\b(?:you(?:'ve|'re| have| are)|your|all)\s+{n}\b(?!\s*(?:rupees|percent|%|days|hours))", text, re.I)}
+        # "900 and 350 rupees, so 550 less": both from the tools
+        return said - given - {str(abs(int(one) - int(other))) for one in looked_up for other in looked_up if one != other}
 
     def once_more(text: str) -> bool:
         """Whether something is told or shown to the model after which it may answer better: numbers it made up, or passages it did not look for."""

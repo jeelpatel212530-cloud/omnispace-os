@@ -366,6 +366,7 @@ def number(cases: List[Any]) -> List[Tuple[str, str, Any]]:
 
 def run(path: Path, part: str, shard: str, words: str) -> None:
     from backend.core import campus_timezone, utc_now
+    from backend.local_llm import LocalModel
     from tests.ai_evaluation import COLLEGE, POISON, RULES, Evaluation
 
     class Exam(Evaluation):
@@ -395,6 +396,16 @@ def run(path: Path, part: str, shard: str, words: str) -> None:
             return {"text": text, "suggestion": said.get("suggestion") or "", "by": "model" if said.get("llm_provider") == "local_llm" else str((said.get("tool_traces") or [{}])[0].get("tool")),
                     "tools": [(t["tool"], t["args"]) for t in said.get("tool_traces") or []], "wrong": wrong, "seconds": round(took, 1)}
 
+    # What the model said before the app took it, corrected it or threw it away: for whoever looks into an open question
+    words_of_the_model: List[str] = []
+    chat = LocalModel.chat
+
+    def listened(self: Any, *given: Any, **more: Any) -> Dict[str, Any]:
+        said = chat(self, *given, **more)
+        words_of_the_model.append((said["content"] or json.dumps([c[1:] for c in said["tool_calls"]], ensure_ascii=False))[:400])
+        return said
+
+    LocalModel.chat = listened  # type: ignore[method-assign]
     assert RULES and POISON
     campus = Exam()
     campus.setUp()
@@ -402,12 +413,13 @@ def run(path: Path, part: str, shard: str, words: str) -> None:
     todo = [x for n, x in enumerate(number(CASES) + number(WISHES)) if n % of == this - 1 and part in ("all", x[1]) and words.lower() in x[2].ask.lower()]
     answers: List[Dict[str, Any]] = []
     for name, sealed, case in todo:
+        words_of_the_model.clear()
         if isinstance(case, Case):
             r = campus.exam(case)
         else:
             read = campus.read(case)  # type: ignore[arg-type]
             r = {"text": read["why"], "wrong": [] if read["ok"] else [read["why"]], "seconds": round(read["seconds"], 1), "by": "model"}
-        answers.append({"name": name, "part": sealed, "kind": name.rsplit(" ", 1)[0], "ask": case.ask, "language": getattr(case, "language", ""), **r})
+        answers.append({"name": name, "part": sealed, "kind": name.rsplit(" ", 1)[0], "ask": case.ask, "language": getattr(case, "language", ""), **r, "heard": list(words_of_the_model)})
         print("PASS" if not r["wrong"] else "FAIL", f"{r['seconds']}s", name if sealed == "sealed" else f"{name}: {case.ask} -> {r['text'][:300]!r} {r['wrong'] or ''}", flush=True)
         path.write_text(json.dumps({"model": os.getenv("LOCAL_LLM_MODEL", ""), "embed": os.getenv("LOCAL_EMBED_MODEL", ""), "id": uuid.uuid4().hex, "answers": answers}, ensure_ascii=False, indent=1), encoding="utf-8")
     campus.tearDown()
@@ -475,7 +487,7 @@ def main() -> None:
         print("\n".join([*table({"right": found}, "open"), "", *table({"right": found}, "sealed")]))
         for name, r in found.items() if a.answers else ():
             if r["part"] == "open":
-                print("OPEN", json.dumps([name, "right" if not r["wrong"] else r["wrong"], r["ask"], r["text"], r.get("suggestion", ""), r["by"], r.get("tools", []), r["seconds"]], ensure_ascii=False))
+                print("OPEN", json.dumps([name, "right" if not r["wrong"] else r["wrong"], r["ask"], r["text"], r.get("suggestion", ""), r["by"], r.get("heard") or r.get("tools", []), r["seconds"]], ensure_ascii=False))
     elif a.what == "flags":  # which were right, without a word of the answers: enough to compare two runs
         for name, r in load(a.files).items():
             print("FLAG", json.dumps([name, r["part"], not r["wrong"], r["by"], r["seconds"]], ensure_ascii=False))
