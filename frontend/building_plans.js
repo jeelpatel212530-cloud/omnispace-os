@@ -347,7 +347,7 @@
   // ---- 3D ---------------------------------------------------------------------------------------
   const solidView = planView.both("design", () => {
     const wrong = wrongParts();
-    return { parts: plan.layout.parts, storey: plan.layout.storey, floors: plan.layout.floors, size: plan.size, only: $("designOneFloor").checked ? floor : 0, floor, chosen, isWrong: (p) => wrong.has(p.id) };
+    return { parts: plan.layout.parts, storey: plan.layout.storey, floors: plan.layout.floors, size: plan.size, title: plan.name, only: $("designOneFloor").checked ? floor : 0, floor, chosen, isWrong: (p) => wrong.has(p.id) };
   }, (hit) => {
     chosen = hit ? hit.id : "";
     if (hit) floor = hit.floor;

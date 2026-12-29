@@ -86,7 +86,7 @@ def test_plans_by_chance() -> None:
 def test_the_detailed_view_is_loaded_only_when_somebody_opens_it() -> None:
     page = (PAGES / "index.html").read_text(encoding="utf-8")
     later = re.findall(r'<script type="text/plain" class="for-3d" data-src="/static/([^"?]+)', page)
-    assert [Path(f).name.split("-")[0] for f in later] == ["three", "building_shapes.js", "building_furniture.js", "building_3d.js"], "in this order, because each needs the one before"
+    assert [Path(f).name.split("-")[0] for f in later] == ["three", "building_shapes.js", "building_furniture.js", "building_light.js", "building_fine.js", "building_pictures.js", "building_3d.js"], "in this order, because each needs the one before"
     for file in later:
         assert (PAGES / file).exists(), file
         assert f'<script src="/static/{file}' not in page
@@ -96,7 +96,7 @@ def test_the_detailed_view_is_loaded_only_when_somebody_opens_it() -> None:
 
 
 def test_nothing_comes_from_another_place_and_the_page_says_what_is_made_up() -> None:
-    for name in ("building_shapes.js", "building_furniture.js", "building_3d.js", "plan_view.js"):
+    for name in ("building_shapes.js", "building_furniture.js", "building_light.js", "building_fine.js", "building_pictures.js", "building_3d.js", "plan_view.js"):
         text = (PAGES / name).read_text(encoding="utf-8")
         assert not re.search(r"https?://|fetch\(|importScripts|\beval\(|new Function", text), name
     assert "Windows, furniture, materials and everything around the building are made up" in (PAGES / "plan_view.js").read_text(encoding="utf-8")

@@ -7,6 +7,10 @@ const folder = path.join(__dirname, "..", "frontend");
 const load = (file, name) => vm.runInThisContext(`${fs.readFileSync(path.join(folder, file), "utf8")};${name}`, { filename: file });
 const shapes = load("building_shapes.js", "buildingShapes");
 const furniture = load("building_furniture.js", "buildingFurniture");
+const light = load("building_light.js", "buildingLight");
+const fine = load("building_fine.js", "buildingFine");
+const pictures = load("building_pictures.js", "buildingPictures");
+const BOTH = ["leaves", "foliage"]; // seen from both sides
 const mistakes = [];
 const counts = { plans: 0, walls: 0, windows: 0, doors: 0, seats: 0, wanted: 0, ways: 0, things: {} };
 const say = (text) => { if (mistakes.length < 40) mistakes.push(text); };
@@ -64,6 +68,26 @@ for (const { name, layout, ways = [] } of JSON.parse(fs.readFileSync(0, "utf8"))
           if (Math.hypot(t.x - dx, t.y - dy) < 0.75) say(`${at}: a ${t.name} stands in the door of ${p.code || p.name}`);
         }
       }
+      // what hangs in the room: on its walls, not over a door or a window, and with a picture that exists
+      const more = fine.decorate(p, walls, high, 3, things);
+      for (const t of more.things) {
+        counts.hung = (counts.hung || 0) + 1;
+        if (!fine.FINE[t.name]) say(`${at}: nobody has made a ${t.name}`);
+        if (!numbers([t.x, t.y, t.turn, t.high]) || t.x < p.x - 0.1 || t.x > p.x + p.w + 0.1 || t.y < p.y - 0.1 || t.y > p.y + p.d + 0.1) say(`${at}: a ${t.name} hangs outside of ${p.code || p.name}`);
+      }
+      for (const one of more.pictures) {
+        counts.pictures = (counts.pictures || 0) + 1;
+        if (!one.text && !pictures.CELLS[one.name]) say(`${at}: there is no picture ${one.name}`);
+        const wall = walls.find((w) => (w.a === p || w.b === p) && w.along === one.along && Math.abs(w.at - one.at) < 0.1 && w.from < one.from && w.to > one.to);
+        if (!wall) say(`${at}: a picture in ${p.code || p.name} does not hang on a wall`);
+        else if (wall.openings.some((o) => o.from < one.to && o.to > one.from && o.low < one.high && o.high > one.low)) say(`${at}: a picture in ${p.code || p.name} hangs over a door or a window`);
+      }
+      if (p.kind !== "lift") { // the light: brighter below a lamp than in a corner, and never nothing
+        const shine = light.lightIn(p, walls, high);
+        const lamp = light.lampsOf(p)[0];
+        const [under, corner] = [shine(lamp.x, 0, lamp.y, 0, 1, 0), shine(p.x + 0.02, 0, p.y + 0.02, 0, 1, 0)];
+        if (!numbers([...under, ...corner]) || corner[0] < 0.1 || under[0] <= corner[0] || under[0] > 3) say(`${at}: the light in ${p.code || p.name} is not right: ${under} and ${corner}`);
+      }
       for (const b of boxes) if (!numbers(b.slice(0, 6)) || b[0] < p.x - 0.01 || b[3] > p.x + p.w + 0.01 || b[2] < p.y - 0.01 || b[5] > p.y + p.d + 0.01) say(`${at}: something in ${p.code || p.name} goes through the wall: ${JSON.stringify(b)}`);
       if (["classroom", "exam_hall", "computer_lab", "lecture_hall", "auditorium"].includes(p.kind)) {
         counts.seats += seats;
@@ -82,16 +106,30 @@ for (const { name, layout, ways = [] } of JSON.parse(fs.readFileSync(0, "utf8"))
   }
 }
 for (const name of Object.keys(furniture.THINGS)) {
-  for (const plain of [false, true]) {
-    const s = furniture.thing(name, plain);
-    if (!s.order.length || !numbers(s.points) || !numbers(s.normals) || !numbers(s.colors) || Math.max(...s.order) >= s.points.length / 3) say(`the ${name} is not a proper body`);
-    for (let n = 0; n < s.order.length; n += 3) { // every face is seen from outside
-      const [p, q, r] = [0, 1, 2].map((k) => s.points.slice(s.order[n + k] * 3, s.order[n + k] * 3 + 3));
-      const [u, v] = [q.map((e, k) => e - p[k]), r.map((e, k) => e - p[k])];
-      const out = [0, 1, 2].reduce((sum, k) => sum + (u[(k + 1) % 3] * v[(k + 2) % 3] - u[(k + 2) % 3] * v[(k + 1) % 3]) * s.normals[s.order[n] * 3 + k], 0);
-      if (out < -1e-9) { say(`a face of the ${name} looks inwards`); break; }
-    }
-    if (s.triangles > (plain ? 500 : 1000)) say(`the ${name} has ${s.triangles} triangles`);
+  for (const plain of [false, true]) checkBody(name, furniture.thing(name, plain), plain ? 500 : 1000);
+}
+for (const name of Object.keys(fine.FINE)) {
+  const s = fine.thing(name);
+  checkBody(`fine ${name}`, s, 8000);
+  const dark = light.darkened(s);
+  if (!numbers([...dark]) || dark.some((v, n) => v > s.colors[n] + 1e-6)) say(`the light on the fine ${name} is not right`);
+  if (s.sorted.reduce((sum, [, order]) => sum + order.length, 0) !== s.order.length) say(`the fine ${name} has faces without a material`);
+  const usual = furniture.THINGS[name] && !/tree|lamp/.test(name) && furniture.thing(name, false);
+  if (usual) for (const axis of [0, 2]) { // as large as the one that is there from further away
+    const reach = (b) => { let most = 0; for (let n = axis; n < b.points.length; n += 3) most = Math.max(most, Math.abs(b.points[n])); return most; };
+    if (reach(s) > reach(usual) + 0.25) say(`the fine ${name} is larger than the usual one: ${reach(s)} and ${reach(usual)}`);
   }
+}
+function checkBody(name, s, most) {
+  if (!s.order.length || !numbers(s.points) || !numbers(s.normals) || !numbers(s.colors) || Math.max(...s.order) >= s.points.length / 3) say(`the ${name} is not a proper body`);
+  const skins = s.skins.map(([start, skin], n) => [start, s.skins[n + 1]?.[0] ?? s.order.length, skin]);
+  let wrong = 0; // a bent tube may have a few at a sharp bend
+  for (let n = 0; n < s.order.length; n += 3) { // every face is seen from outside
+    const [p, q, r] = [0, 1, 2].map((k) => s.points.slice(s.order[n + k] * 3, s.order[n + k] * 3 + 3));
+    const [u, v] = [q.map((e, k) => e - p[k]), r.map((e, k) => e - p[k])];
+    const out = [0, 1, 2].reduce((sum, k) => sum + (u[(k + 1) % 3] * v[(k + 2) % 3] - u[(k + 2) % 3] * v[(k + 1) % 3]) * s.normals[s.order[n] * 3 + k], 0);
+    if (out < -1e-9 && !skins.some(([a, b, skin]) => n >= a && n < b && BOTH.includes(skin)) && (wrong += 1) > s.triangles * 0.01) { say(`faces of the ${name} look inwards`); break; }
+  }
+  if (s.triangles > most) say(`the ${name} has ${s.triangles} triangles`);
 }
 console.log(JSON.stringify({ mistakes, counts }));

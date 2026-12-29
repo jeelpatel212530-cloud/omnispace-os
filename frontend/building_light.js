@@ -1,0 +1,185 @@
+/*
+ * How light falls in the detailed 3D view, worked out once for a floor and not for every picture, so that a phone can show it:
+ *  - lightIn(): lamps and windows of a room, and the darker corners, as a brightness for every point of its walls, floor and ceiling;
+ *  - contactOf(): the soft shadow under and around furniture and along the walls, as one picture for the whole floor.
+ * Only numbers in and out, tested without a browser. It is a look, not a calculation of lux: nobody should plan lamps with it.
+ */
+const buildingLight = (() => {
+  const { OUT } = buildingShapes;
+  const LAMP = [1.0, 0.95, 0.86];
+  const DAY = [0.82, 0.93, 1.08];
+
+  /** Where the lamps of a room hang: {x, y, half: along x, thin: along y}. In rows, about three metres apart. */
+  function lampsOf(p) {
+    const [cols, lines] = [Math.max(1, Math.round(p.w / 3)), Math.max(1, Math.round(p.d / 3))];
+    const lamps = [];
+    for (let c = 0; c < cols; c += 1) for (let r = 0; r < lines; r += 1) lamps.push({ x: p.x + (p.w * (c + 0.5)) / cols, y: p.y + (p.d * (r + 0.5)) / lines, half: Math.min(0.6, p.w / 3), thin: Math.min(0.15, p.d / 6) });
+    return lamps;
+  }
+
+  /**
+   * The light of one room. Gives at(x, height, y, nx, nh, ny): how bright a surface is there that looks along (nx, nh, ny), as red, green and blue
+   * around 1. `walls` are those of the floor, `high` is the ceiling.
+   */
+  function lightIn(p, walls, high) {
+    const lamps = lampsOf(p);
+    const windows = [];
+    for (const w of walls) {
+      if (!w.side || (w.a !== p && w.b !== p)) continue;
+      for (const o of w.openings) {
+        if (o.kind !== "window" && o.style !== "entrance") continue;
+        const [t, h] = [(o.from + o.to) / 2, (o.low + Math.min(o.high, high)) / 2];
+        const area = (o.to - o.from) * (Math.min(o.high, high) - o.low);
+        const inward = -OUT[w.side];
+        windows.push(w.along ? { x: t, h, y: w.at, nx: 0, ny: inward, area } : { x: w.at, h, y: t, nx: inward, ny: 0, area });
+      }
+    }
+    const strong = 1.5 * Math.sqrt(9 / Math.max(5, (p.w * p.d) / lamps.length)); // a room is lit as well with few lamps as with many
+    const near = (d) => 1 - 0.42 * Math.exp(-Math.max(0, d) / 0.32); // darker where two surfaces meet
+    const [x0, x1, y0, y1] = [p.x, p.x + p.w, p.y, p.y + p.d];
+    return (x, h, y, nx, nh, ny) => {
+      let [lamp, day] = [0, 0];
+      for (const l of lamps) {
+        const [dx, dh, dy] = [l.x - x, high - 0.03 - h, l.y - y];
+        const far = dx * dx + dh * dh + dy * dy + 0.35;
+        if (far > 120) continue;
+        const long = Math.sqrt(far);
+        const face = (dx * nx + dh * nh + dy * ny) / long;
+        if (face > 0) lamp += (face * Math.max(0, dh / long)) / far;
+      }
+      for (const w of windows) {
+        const [dx, dh, dy] = [w.x - x, w.h - h, w.y - y];
+        const far = dx * dx + dh * dh + dy * dy + 0.6;
+        const long = Math.sqrt(far);
+        const face = (dx * nx + dh * nh + dy * ny) / long;
+        const from = -(dx * w.nx + dy * w.ny) / long;
+        if (face > -0.15 && from > 0) day += (w.area * (face + 0.15) * from) / far;
+      }
+      let corner = 1;
+      if (!nh) corner *= near(h) * near(high - h);
+      if (!nx) corner *= near(x - x0) * near(x1 - x);
+      if (!ny) corner *= near(y - y0) * near(y1 - y);
+      const still = (nh < 0 ? 0.62 : 0.44) * corner; // what comes back from all the other surfaces
+      const l = Math.min(1.1, lamp * strong) * (0.55 + 0.45 * corner);
+      const d = Math.min(0.75, day * 0.32) * (0.6 + 0.4 * corner);
+      return [0, 1, 2].map((c) => still + l * LAMP[c] + d * DAY[c]);
+    };
+  }
+
+  // ---- soft shadows on the floor ------------------------------------------------------------------
+  const CELL = 0.1;
+  const prints = new Map();
+  /** How much a thing keeps the light from the floor below it: points {x, y, dark} around its middle. */
+  function printOf(name, solids) {
+    if (prints.has(name)) return prints.get(name);
+    const cells = new Map();
+    const { points, order } = solids;
+    for (let n = 0; n < order.length; n += 3) {
+      const [a, b, c] = [order[n] * 3, order[n + 1] * 3, order[n + 2] * 3];
+      const low = Math.min(points[a + 1], points[b + 1], points[c + 1]);
+      if (low > 1.4) continue;
+      const dark = 0.95 * Math.exp(-Math.max(0, low) / 0.36);
+      const [xa, xb] = [Math.min(points[a], points[b], points[c]), Math.max(points[a], points[b], points[c])];
+      const [ya, yb] = [Math.min(points[a + 2], points[b + 2], points[c + 2]), Math.max(points[a + 2], points[b + 2], points[c + 2])];
+      const share = Math.min(1, 0.35 + ((xb - xa) * (yb - ya)) / (CELL * CELL)); // a thin leg is less than its cell
+      for (let x = Math.round(xa / CELL); x <= Math.round(xb / CELL); x += 1) for (let y = Math.round(ya / CELL); y <= Math.round(yb / CELL); y += 1) { const key = `${x} ${y}`; cells.set(key, Math.max(cells.get(key) || 0, dark * share)); }
+    }
+    const list = [...cells].map(([key, dark]) => { const [x, y] = key.split(" ").map(Number); return { x: x * CELL, y: y * CELL, dark }; });
+    prints.set(name, list);
+    return list;
+  }
+
+  /**
+   * One picture for the floor: {wide, deep, metres: of one point, x, y: its corner, data: 0 where it is dark, 255 where it is not}. `things` as from furnish(), `solidsOf(name)` gives their bodies.
+   */
+  function contactOf(parts, walls, things, boxes, solidsOf) {
+    const [x0, y0] = [Math.min(...parts.map((p) => p.x)), Math.min(...parts.map((p) => p.y))];
+    const [w, d] = [Math.max(...parts.map((p) => p.x + p.w)) - x0, Math.max(...parts.map((p) => p.y + p.d)) - y0];
+    const metres = Math.max(CELL, Math.max(w, d) / 1500);
+    const [wide, deep] = [Math.ceil(w / metres), Math.ceil(d / metres)];
+    let dark = new Float32Array(wide * deep);
+    const put = (x, y, much) => { const [c, r] = [Math.floor((x - x0) / metres), Math.floor((y - y0) / metres)]; if (c >= 0 && r >= 0 && c < wide && r < deep) { const n = r * wide + c; if (much > dark[n]) dark[n] = much; } };
+    for (const t of things) {
+      const [s, c] = [Math.sin(t.turn), Math.cos(t.turn)];
+      for (const q of printOf(t.name, solidsOf(t.name))) put(t.x + q.x * c + q.y * s, t.y - q.x * s + q.y * c, q.dark);
+    }
+    for (const [bx, low, by, bx1, , by1] of boxes) {
+      if (low > 1.2) continue;
+      const much = 0.95 * Math.exp(-low / 0.36);
+      if (bx1 - bx < 0.12 && by1 - by < 0.12) { put((bx + bx1) / 2, (by + by1) / 2, much * 0.5); continue; }
+      for (let x = bx; x <= bx1; x += metres) for (let y = by; y <= by1; y += metres) put(x, y, much);
+    }
+    for (const wall of walls) {
+      for (let t = wall.from; t <= wall.to; t += metres) {
+        if (wall.openings.some((o) => o.low < 0.1 && t > o.from && t < o.to)) continue;
+        for (const k of [-0.06, 0.06]) put(wall.along ? t : wall.at + k, wall.along ? wall.at + k : t, 0.85);
+      }
+    }
+    const reach = Math.max(1, Math.round(0.16 / metres));
+    for (let pass = 0; pass < 2; pass += 1) for (const [step, count, lines, line] of [[1, wide, deep, wide], [wide, deep, wide, 1]]) { // twice along x and along y: soft edges
+      const next = new Float32Array(dark.length);
+      for (let l = 0; l < lines; l += 1) {
+        let sum = 0;
+        const start = l * line;
+        for (let n = -reach; n < count; n += 1) {
+          if (n + reach < count) sum += dark[start + (n + reach) * step];
+          if (n - reach - 1 >= 0) sum -= dark[start + (n - reach - 1) * step];
+          if (n >= 0) next[start + n * step] = sum / (reach * 2 + 1);
+        }
+      }
+      dark = next;
+    }
+    const data = new Uint8Array(wide * deep);
+    dark.forEach((v, n) => { data[n] = 255 - Math.min(255, v * 1.1 * 255); });
+    return { wide, deep, metres, x: x0, y: y0, data };
+  }
+  // ---- a thing keeps light from itself ------------------------------------------------------------
+  const ROUND = []; // directions all around, evenly
+  for (let n = 0; n < 40; n += 1) { const y = 1 - (2 * n + 1) / 40; const a = n * 2.39996; const r = Math.sqrt(1 - y * y); ROUND.push([Math.cos(a) * r, y, Math.sin(a) * r]); }
+  /** The colours of a thing, darker where little light comes: under a seat, between books. The floor below it counts, too. */
+  function darkened(solids) {
+    const { points, normals, colors, order } = solids;
+    const [low, high] = [[Infinity, Infinity, Infinity], [-Infinity, -Infinity, -Infinity]];
+    for (let n = 0; n < points.length; n += 1) { low[n % 3] = Math.min(low[n % 3], points[n]); high[n % 3] = Math.max(high[n % 3], points[n]); }
+    const cell = Math.max(0.04, Math.max(...high.map((h, n) => h - low[n])) / 56);
+    const size = high.map((h, n) => Math.ceil((h - low[n]) / cell) + 1);
+    const full = new Uint8Array(size[0] * size[1] * size[2]);
+    const cellOf = (x, y, z) => {
+      const [a, b, c] = [Math.floor((x - low[0]) / cell), Math.floor((y - low[1]) / cell), Math.floor((z - low[2]) / cell)];
+      return a < 0 || b < 0 || c < 0 || a >= size[0] || b >= size[1] || c >= size[2] ? -1 : (c * size[1] + b) * size[0] + a;
+    };
+    for (let n = 0; n < order.length; n += 3) {
+      const [p, q, r] = [order[n] * 3, order[n + 1] * 3, order[n + 2] * 3];
+      const far = (i, j) => Math.hypot(points[i] - points[j], points[i + 1] - points[j + 1], points[i + 2] - points[j + 2]);
+      const steps = Math.max(1, Math.ceil(Math.max(far(p, q), far(p, r), far(q, r)) / cell));
+      for (let i = 0; i <= steps; i += 1) for (let j = 0; j <= steps - i; j += 1) {
+        const [u, v] = [i / steps, j / steps];
+        const at = (k) => points[p + k] * (1 - u - v) + points[q + k] * u + points[r + k] * v;
+        const is = cellOf(at(0), at(1), at(2));
+        if (is >= 0) full[is] = 1;
+      }
+    }
+    const REACH = 0.55;
+    const shades = new Float32Array(points.length / 3);
+    for (let n = 0; n < shades.length; n += 1) {
+      const [nx, ny, nz] = [normals[n * 3], normals[n * 3 + 1], normals[n * 3 + 2]];
+      const [x, y, z] = [points[n * 3] + nx * cell * 1.6, points[n * 3 + 1] + ny * cell * 1.6, points[n * 3 + 2] + nz * cell * 1.6];
+      let [sum, kept] = [0, 0];
+      for (const [dx, dy, dz] of ROUND) {
+        const face = dx * nx + dy * ny + dz * nz;
+        if (face < 0.08) continue;
+        const weight = face * (1.15 + dy); // more light comes from above
+        sum += weight;
+        for (let t = cell; t < REACH; t += cell) {
+          const h = y + dy * t;
+          const under = h < 0 && low[1] > -0.02; // the floor; a clock or a fan hangs and has none
+          const is = under ? 0 : cellOf(x + dx * t, h, z + dz * t);
+          if (under || (is >= 0 && full[is])) { kept += weight * (1 - t / REACH) ** 0.7; break; }
+        }
+      }
+      shades[n] = 1 - 0.85 * (sum ? kept / sum : 0);
+    }
+    return Float32Array.from(colors, (c, n) => c * shades[Math.floor(n / 3)]);
+  }
+  return { lampsOf, lightIn, contactOf, darkened };
+})();

@@ -85,7 +85,7 @@ window.way = (() => {
     return find();
   }
   const view = planView.both("way", () => ({
-    parts: shown.model.parts, storey: shown.model.storey, floors: shown.model.floors.length, size: shown.model.size, only: $("wayOneFloor").checked ? floor : 0, floor, isFree: (p) => Boolean(p.space_id) && roomById(p.space_id)?.live_state === "AVAILABLE",
+    parts: shown.model.parts, storey: shown.model.storey, floors: shown.model.floors.length, size: shown.model.size, title: state.data.buildings.find((b) => b.building_id === shown.building_id)?.name || "", only: $("wayOneFloor").checked ? floor : 0, floor, isFree: (p) => Boolean(p.space_id) && roomById(p.space_id)?.live_state === "AVAILABLE",
     chosen: roomPart()?.id || "", lines: mine()?.lines || [] }), (hit) => {
     if (hit) floor = hit.floor;
     if (hit?.space_id) choose(hit.space_id).catch((err) => toast(err.message, true));

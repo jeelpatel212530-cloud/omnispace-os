@@ -13,7 +13,16 @@ const buildingFurniture = (() => {
     return known.get(hex);
   }
   class Solids {
-    constructor() { this.points = []; this.normals = []; this.colors = []; this.uv = []; this.order = []; }
+    constructor() { this.points = []; this.normals = []; this.colors = []; this.uv = []; this.order = []; this.skins = []; }
+
+    /** From here on everything is of this material: wood, cloth, steel, gloss, screen, leaves, or "things" for the rest. */
+    as(skin) { this.skins.push([this.order.length, skin]); return this; }
+    /** The faces sorted by material: [[skin, order]]. */
+    get sorted() {
+      const by = new Map();
+      [[0, "things"], ...this.skins].forEach(([start, skin], n, all) => { const end = n + 1 < all.length ? all[n + 1][0] : this.order.length; if (end > start) by.set(skin, [...(by.get(skin) || []), [start, end]]); });
+      return [...by].map(([skin, runs]) => [skin, runs.flatMap(([a, b]) => this.order.slice(a, b))]);
+    }
 
     /** Four corners against the clock, seen from outside. `shades`: how bright each corner is. uv in metres. */
     face(corners, normal, color, uv, shades = [1, 1, 1, 1]) {
@@ -32,6 +41,86 @@ const buildingFurniture = (() => {
       if (faces.includes("Z")) this.face([[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]], [0, 0, 1], color, [[x0, y0], [x1, y0], [x1, y1], [x0, y1]], s);
       if (faces.includes("Y")) this.face([[x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0]], [0, 1, 0], color, [[x0, z1], [x1, z1], [x1, z0], [x0, z0]]);
       if (faces.includes("y")) this.face([[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]], [0, -1, 0], color, [[x0, z0], [x1, z0], [x1, z1], [x0, z1]]);
+      return this;
+    }
+
+    /**
+     * A flat piece in many small ones, so that light can change along it: from `corner` along `u` and `v` (two ways with their length), in nu by nv pieces.
+     * lit(point) gives red, green and blue as shares of the colour.
+     */
+    sheet(corner, u, v, nu, nv, normal, color, uvOf, lit) {
+      const c = rgb(color);
+      const first = this.points.length / 3;
+      for (let b = 0; b <= nv; b += 1) for (let a = 0; a <= nu; a += 1) {
+        const p = corner.map((k, n) => k + (u[n] * a) / nu + (v[n] * b) / nv);
+        const l = lit(p);
+        this.points.push(...p); this.normals.push(...normal); this.colors.push(c[0] * l[0], c[1] * l[1], c[2] * l[2]); this.uv.push(...uvOf(p));
+      }
+      const turn = (u[1] * v[2] - u[2] * v[1]) * normal[0] + (u[2] * v[0] - u[0] * v[2]) * normal[1] + (u[0] * v[1] - u[1] * v[0]) * normal[2] > 0;
+      for (let b = 0; b < nv; b += 1) for (let a = 0; a < nu; a += 1) { const k = first + b * (nu + 1) + a; const m = k + nu + 1; this.order.push(...(turn ? [k, k + 1, m + 1, k, m + 1, m] : [k, m + 1, k + 1, k, m, m + 1])); }
+      return this;
+    }
+
+    /** A bent tube through these points, for the frames of chairs. */
+    tube(points, radius, color, { sides = 7, round = 0.05 } = {}) {
+      const path = [points[0]]; // every corner becomes a small bow
+      for (let n = 1; n + 1 < points.length; n += 1) {
+        const [a, b, c] = [points[n - 1], points[n], points[n + 1]];
+        if (round < 0.005) { path.push(b); continue; }
+        const [la, lc] = [Math.hypot(...a.map((e, k) => e - b[k])), Math.hypot(...c.map((e, k) => e - b[k]))];
+        const [p, q] = [b.map((e, k) => e + ((a[k] - e) * Math.min(round, la / 2)) / la), b.map((e, k) => e + ((c[k] - e) * Math.min(round, lc / 2)) / lc)];
+        for (const t of [0, 0.33, 0.67, 1]) path.push(p.map((e, k) => e * (1 - t) ** 2 + b[k] * 2 * t * (1 - t) + q[k] * t * t));
+      }
+      path.push(points[points.length - 1]);
+      const c = rgb(color);
+      const first = this.points.length / 3;
+      const unit = (v) => { const l = Math.hypot(...v) || 1; return v.map((e) => e / l); };
+      const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+      let side = null;
+      path.forEach((p, n) => {
+        const way = unit((path[n + 1] || p).map((e, k) => e - (path[n - 1] || p)[k]));
+        side = side ? unit(side.map((e, k) => e - way[k] * (side[0] * way[0] + side[1] * way[1] + side[2] * way[2]))) : unit(cross(way, Math.abs(way[1]) > 0.8 ? [1, 0, 0] : [0, 1, 0]));
+        const up = cross(way, side);
+        for (let s = 0; s <= sides; s += 1) {
+          const [co, si] = [Math.cos((s / sides) * Math.PI * 2), Math.sin((s / sides) * Math.PI * 2)];
+          const m = side.map((e, k) => e * co + up[k] * si);
+          this.points.push(...p.map((e, k) => e + m[k] * radius)); this.normals.push(...m); this.colors.push(...c); this.uv.push(s / sides, n);
+        }
+      });
+      for (let n = 0; n + 1 < path.length; n += 1) for (let s = 0; s < sides; s += 1) { const k = first + n * (sides + 1) + s; const m = k + sides + 1; this.order.push(k, k + 1, m + 1, k, m + 1, m); }
+      return this;
+    }
+
+    /** A bent plate, for seats and backs: at(u, v) gives the points of its middle for u and v from 0 to 1. `puff`: thicker in the middle, like a cushion. */
+    plate(at, nu, nv, thick, color, { puff = 0, metres = 0.5 } = {}) {
+      const c = rgb(color);
+      const e = 0.001;
+      const normal = (u, v) => {
+        const [a, b, d, f] = [at(u - e, v), at(u + e, v), at(u, v - e), at(u, v + e)];
+        const [x, y] = [b.map((k, n) => k - a[n]), f.map((k, n) => k - d[n])];
+        const n = [x[1] * y[2] - x[2] * y[1], x[2] * y[0] - x[0] * y[2], x[0] * y[1] - x[1] * y[0]];
+        const l = Math.hypot(...n) || 1;
+        return n.map((k) => k / l);
+      };
+      const half = (u, v) => thick / 2 + puff * (1 - (2 * u - 1) ** 4) * (1 - (2 * v - 1) ** 4);
+      const layers = [1, -1].map((k) => {
+        const first = this.points.length / 3;
+        for (let b = 0; b <= nv; b += 1) for (let a = 0; a <= nu; a += 1) {
+          const [u, v] = [a / nu, b / nv];
+          const [p, n] = [at(u, v), normal(u, v)];
+          const lean = [u === 0 ? -1 : u === 1 ? 1 : 0, v === 0 ? -1 : v === 1 ? 1 : 0]; // round towards the edge
+          const [q, w] = [at(u + e, v).map((z, i) => z - p[i]), at(u, v + e).map((z, i) => z - p[i])];
+          const m = n.map((z, i) => z * k + (lean[0] * q[i] * 0.8) / (Math.hypot(...q) || 1) + (lean[1] * w[i] * 0.8) / (Math.hypot(...w) || 1));
+          const l = Math.hypot(...m);
+          this.points.push(...p.map((z, i) => z + n[i] * k * half(u, v))); this.normals.push(...m.map((z) => z / l)); this.colors.push(...c); this.uv.push(u * metres, v * metres);
+        }
+        for (let b = 0; b < nv; b += 1) for (let a = 0; a < nu; a += 1) { const i = first + b * (nu + 1) + a; const j = i + nu + 1; this.order.push(...(k > 0 ? [i, i + 1, j + 1, i, j + 1, j] : [i, j + 1, i + 1, i, j, j + 1])); }
+        return first;
+      });
+      const [t, b] = layers;
+      const rim = (i, j) => this.order.push(t + i, b + i, b + j, t + i, b + j, t + j);
+      for (let a = 0; a < nu; a += 1) { rim(a, a + 1); rim(nv * (nu + 1) + a + 1, nv * (nu + 1) + a); }
+      for (let n = 0; n < nv; n += 1) { rim((n + 1) * (nu + 1), n * (nu + 1)); rim(n * (nu + 1) + nu, (n + 1) * (nu + 1) + nu); }
       return this;
     }
 
@@ -215,6 +304,8 @@ const buildingFurniture = (() => {
         }
       }
     },
+    shelf_2: (s, plain) => THINGS.shelf(s, plain),
+    shelf_3: (s, plain) => THINGS.shelf(s, plain),
     round_table(s, plain) {
       s.post(0, 0.7, 0, 0.035, 0.55, BIRCH, { sides: plain ? 10 : 20 }).post(0, 0, 0, 0.7, 0.04, DARK, { sides: 8 }).post(0, 0, 0, 0.03, 0.3, DARK, { sides: 12 });
       [[0, 0.78, false], [0, -0.78, true]].forEach(([x, z, back]) => moved(s, x, z, (t) => THINGS.green_chair(t, plain), back));
@@ -290,8 +381,9 @@ const buildingFurniture = (() => {
       for (let n = 0; n < (plain ? 6 : 16); n += 1) { const y = 0.12 + n * (plain ? 0.31 : 0.118); s.box(-0.26, y, 0.451, 0.26, y + 0.08, 0.462, 0x39424e).box(0.12, y + 0.03, 0.463, 0.16, y + 0.05, 0.466, 0x4ade80, { faces: "Z" }).box(0.19, y + 0.03, 0.463, 0.23, y + 0.05, 0.466, n % 4 ? 0x4aa3ff : 0xf0b429, { faces: "Z" }); }
     },
     toilet(s, plain) { // in its cubicle, 0.95 by 1.5 m, the door towards +z
-      s.box(-0.49, 0.12, -0.75, -0.46, 2.0, 0.75, 0x8fb0bd).box(0.46, 0.12, -0.75, 0.49, 2.0, 0.75, 0x8fb0bd);
-      s.box(-0.46, 0.12, 0.72, -0.36, 2.0, 0.75, 0x8fb0bd).box(0.32, 0.12, 0.72, 0.46, 2.0, 0.75, 0x8fb0bd).box(-0.36, 0.15, 0.7, 0.32, 1.95, 0.73, 0xaac6d0);
+      const panel = 0x7d9a90;
+      for (const x of [-0.475, 0.475]) s.box(x - 0.015, 0.15, -0.75, x + 0.015, 2.0, 0.75, panel).box(x - 0.018, 2.0, -0.75, x + 0.018, 2.03, 0.75, PALE);
+      s.box(-0.46, 0.15, -0.75, 0.46, 2.0, -0.735, panel).box(-0.46, 0.15, 0.72, -0.34, 2.0, 0.75, panel).box(0.34, 0.15, 0.72, 0.46, 2.0, 0.75, panel).box(-0.34, 0.17, 0.71, 0.34, 1.97, 0.73, 0x92ada3);
       cushion(s, plain, -0.2, 0.05, -0.45, 0.2, 0.42, 0.02, WHITE, 0.08);
       s.box(-0.2, 0.4, -0.72, 0.2, 0.82, -0.5, WHITE);
     },
@@ -348,6 +440,7 @@ const buildingFurniture = (() => {
   function furnish(part, frame, storey = 3.6) {
     const things = [];
     const boxes = [];
+    const writing = []; // on the board: {name, u0, u1, low, high} becomes a picture like those of buildingFine.decorate()
     let seats = 0;
     const { wide, deep } = frame;
     const doors = part.doors.map((d) => { // nothing stands in the way of a door
@@ -362,7 +455,8 @@ const buildingFurniture = (() => {
       const [[x0, y0], [x1, y1]] = [frame.at(u - halfU, v - halfV), frame.at(u + halfU, v + halfV)];
       if (!free(Math.min(x0, x1), Math.min(y0, y1), Math.max(x0, x1), Math.max(y0, y1))) return false;
       const [x, y] = frame.at(u, v);
-      things.push({ name, x, y, turn: frame.turn(to) });
+      const other = name === "shelf" ? ["shelf", "shelf_2", "shelf_3"][things.length % 3] : name; // not the same books everywhere
+      things.push({ name: other, x, y, turn: frame.turn(to) });
       seats += sits;
       return true;
     }
@@ -394,7 +488,7 @@ const buildingFurniture = (() => {
         for (let n = 0; n < many && left > 0; n += 1) if (put(name, start + across * (n + 0.5) + Math.floor(n / block) * gap, v, "front", across / 2 - 0.02, 0.45, holds)) left -= 1;
       }
     }
-    const board = (color, frame_color = STEEL, from = 0.95, to = 2.15, share = 0.5) => { const w = Math.min(4.5, wide * share); box(wide / 2 - w / 2 - 0.05, 0.02, wide / 2 + w / 2 + 0.05, 0.1, from - 0.05, to + 0.05, frame_color); box(wide / 2 - w / 2, 0.02, wide / 2 + w / 2, 0.115, from, to, color); };
+    const board = (color, frame_color = STEEL, from = 0.95, to = 2.15, share = 0.5) => { const w = Math.min(4.5, wide * share); box(wide / 2 - w / 2 - 0.05, 0.02, wide / 2 + w / 2 + 0.05, 0.1, from - 0.05, to + 0.05, frame_color); box(wide / 2 - w / 2, 0.02, wide / 2 + w / 2, 0.115, from, to, color); writing.push({ name: color === WHITE ? (part.kind === "lecture_hall" || part.kind === "auditorium" ? "slide" : "marker") : color === 0x1b2027 ? "slide" : "chalk", u0: wide / 2 - w / 2, u1: wide / 2 + w / 2, low: from, high: to }); };
     const along = (name, v, to, across, from = 0.3, end = wide - 0.3, halfV = 0.32, most = 99) => { let n = 0; for (let u = from + across / 2; u + across / 2 <= end + 0.01 && n < most; u += across) n += put(name, u, v, to, across / 2 - 0.03, halfV) ? 1 : 0; return n; };
     const table = (u0, v0, u1, v1, color = WALNUT) => { box(u0, v0, u1, v1, 0.7, 0.75, color); for (const u of [u0 + 0.25, u1 - 0.35]) for (const v of [v0 + 0.2, v1 - 0.3]) box(u, v, u + 0.1, v + 0.1, 0, 0.7, DARK); };
     const plants = (...places) => places.forEach(([u, v]) => put("plant", u, v, "front", 0.25, 0.25));
@@ -498,14 +592,14 @@ const buildingFurniture = (() => {
       electrical_room() { along("electric_box", deep - 0.3, "front", 0.95, 0.2, wide - 0.2, 0.23); },
       server_room() { for (let v = 1.4; v + 0.6 < deep; v += 2.2) along("server_rack", v, v > 2 ? "back" : "front", 0.62, 0.9, wide - 0.9, 0.46); },
       washroom() {
-        const cubicles = along("toilet", deep - 0.8, "front", 0.98, 0.1, wide - 0.1, 0.72);
+        const cubicles = along("toilet", deep - 0.8, "back", 0.98, 0.1, wide - 0.1, 0.72);
         along("basin", 0.33, "back", 0.85, 0.3, wide - 0.3, 0.25, 6);
         if (deep > 6 && cubicles) along("toilet", deep - 3.9, "front", 0.98, 0.1, wide - 1.3, 0.72);
       },
       lobby() { put("reception", wide / 2, deep * 0.5, "back", 1.15, 0.9); put("sofa", wide / 2, deep * 0.78, "front", 1.05, 0.45); plants([0.45, deep - 1.6], [wide - 0.45, deep - 1.6], [0.45, 0.6], [wide - 0.45, 0.6]); },
     };
     rooms[part.kind]?.();
-    return { things, boxes, seats };
+    return { things, boxes, seats, writing };
   }
 
   /** Benches and plants of a corridor: against its walls where no door is near, so that the way stays free. */
@@ -526,8 +620,8 @@ const buildingFurniture = (() => {
         start = o.to;
       }
     }
-    return { things, boxes: [], seats: 0 };
+    return { things, boxes: [], seats: 0, writing: [] };
   }
 
-  return { Solids, thing, THINGS, FLOORS, furnish, furnishCorridor, rgb };
+  return { Solids, thing, THINGS, moved, FLOORS, furnish, furnishCorridor, rgb };
 })();
