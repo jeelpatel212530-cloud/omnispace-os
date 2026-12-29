@@ -1,0 +1,49 @@
+/* What lies over the detailed 3D view while somebody walks in a building (building_play.js), and the editor for it (building_editor.js). */
+.play { position: absolute; inset: 0; pointer-events: none; overflow: hidden; font-size: 0.95rem; color: #f1f5f9; border-radius: inherit; }
+.play[hidden], .play [hidden] { display: none !important; }
+.play > *, .play-top > * { pointer-events: auto; }
+.play button, .play a.play-button { min-height: 44px; font: inherit; color: #f8fafc; cursor: pointer; }
+.play :focus-visible { outline: 3px solid #7dd3fc; outline-offset: 2px; }
+.play h3:focus { outline: none; }
+.play-top { position: absolute; inset: 10px 10px auto; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 8px; pointer-events: none !important; }
+.play-where { max-width: min(100%, 460px); padding: 8px 14px; text-align: left; background: rgba(11, 17, 32, 0.84); border: 1px solid rgba(148, 163, 184, 0.45); border-radius: 12px; font-weight: 600 !important; }
+.play .play-where:disabled { cursor: default; }
+.play-now { display: block; font-weight: 400; font-size: 0.86rem; color: #cbd5e1; }
+.play-tools { display: flex; flex-wrap: wrap; gap: 6px; }
+.play-tool { padding: 6px 13px; background: rgba(11, 17, 32, 0.84); border: 1px solid rgba(148, 163, 184, 0.45); border-radius: 12px; }
+.play-tool[aria-pressed=true] { background: #1d4ed8; border-color: #93c5fd; }
+.play-act { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); max-width: calc(100% - 24px); padding: 10px 20px; background: #1d4ed8; border: 2px solid rgba(255, 255, 255, 0.85); border-radius: 999px; font-weight: 700 !important; box-shadow: 0 4px 18px rgba(2, 6, 23, 0.45); }
+.play-act kbd { margin-left: 10px; padding: 1px 7px; border: 1px solid rgba(255, 255, 255, 0.7); border-radius: 6px; font: 600 0.82rem ui-monospace, monospace; }
+.play-says { position: absolute; left: 50%; bottom: 82px; transform: translateX(-50%); width: max-content; max-width: calc(100% - 24px); margin: 0; padding: 7px 14px; background: rgba(11, 17, 32, 0.88); border-radius: 10px; opacity: 0; pointer-events: none !important; text-align: center; }
+.play-says.is-seen { opacity: 1; }
+.play-stick { position: absolute; left: 16px; bottom: 16px; width: 116px; height: 116px; display: none; border: 2px solid rgba(255, 255, 255, 0.55); border-radius: 50%; background: rgba(11, 17, 32, 0.34); touch-action: none; }
+.play-knob { position: absolute; left: 50%; top: 50%; width: 50px; height: 50px; margin: -25px 0 0 -25px; border-radius: 50%; background: rgba(255, 255, 255, 0.86); pointer-events: none; }
+.play-card { position: absolute; top: 66px; right: 10px; bottom: auto; width: min(400px, calc(100% - 20px)); max-height: calc(100% - 82px); overflow-y: auto; overscroll-behavior: contain; padding: 14px 16px 16px; background: rgba(17, 26, 46, 0.97); border: 1px solid #35507f; border-radius: 16px; box-shadow: 0 10px 34px rgba(2, 6, 23, 0.55); z-index: 2; }
+.play-card header { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+.play-card h3 { margin: 8px 0; font-size: 1.1rem; overflow-wrap: anywhere; }
+.play-card h4 { margin: 12px 0 4px; }
+.play-card p { margin: 6px 0; line-height: 1.5; overflow-wrap: anywhere; }
+.play-card figure { margin: 8px 0; }
+.play-card img, .play-card video { display: block; width: 100%; max-height: 46vh; object-fit: contain; background: #0b1120; border-radius: 10px; }
+.play-card figcaption, .play-small { font-size: 0.86rem; color: #b6c3d6; }
+.play-logo img { padding: 14px; background: #ffffff; max-height: 130px; }
+.play-close { flex: none; width: 44px; background: none; border: 0; font-size: 1.6rem !important; line-height: 1; }
+.play-button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 8px 15px; text-decoration: none; background: #1e2c4d; border: 1px solid #47639a; border-radius: 10px; }
+.play-button.primary { background: #1d4ed8; border-color: #93c5fd; }
+.play-row { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+.play-list { display: grid; gap: 6px; margin: 8px 0; }
+.play-list .play-button { justify-content: flex-start; flex-wrap: wrap; text-align: left; }
+.play-list .play-button.is-here { background: #1d4ed8; }
+.play-list .play-button span { font-size: 0.88rem; color: #cbd5e1; }
+.play-card input[type=search] { width: 100%; min-height: 44px; padding: 8px 12px; font: inherit; color: #f8fafc; background: #0b1120; border: 1px solid #47639a; border-radius: 10px; }
+@media (pointer: coarse) {
+  .play-stick { display: block; }
+  .play-act kbd { display: none; }
+  .play-act { left: auto; right: 14px; bottom: 26px; transform: none; max-width: calc(100% - 160px); }
+  .play-says { bottom: 146px; }
+}
+@media (max-width: 620px) {
+  .play { font-size: 0.92rem; }
+  .play-card { top: auto; right: 0; left: 0; bottom: 0; width: 100%; max-height: 64%; border-radius: 16px 16px 0 0; }
+}
+@media (prefers-reduced-motion: no-preference) { .play-says { transition: opacity 0.25s; } }

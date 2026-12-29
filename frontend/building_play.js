@@ -36,6 +36,7 @@ const buildingPlay = (() => {
     let timer = 0;
     let wasInside = false;
     let sitting = null;
+    let rode = false; // they have just come with the lift
     const urlOf = (one, then) => (one.file ? hooks.url?.(one.file, then) || "" : one.url || "");
 
     // ---- what lies over the picture -------------------------------------------------------------
@@ -149,8 +150,7 @@ const buildingPlay = (() => {
       const draw = () => {
         const text = field.value.trim().toLowerCase();
         const hits = all.filter((p) => !text || `${p.code} ${p.name} ${p.kind.replace(/_/g, " ")}`.toLowerCase().includes(text));
-        found.replaceChildren(...hits.slice(0, 40).map((p) => button(`${nameOf(p)} · ${floorName(hooks, p.floor)}`, () => walk(p))), hits.length ? null : node("p", {}, "Nothing here has this name."), hits.length > 40 ? node("p", { className: "play-small" }, `And ${hits.length - 40} more. Write part of the name.`) : null);
-        found.querySelectorAll(":scope > :empty").forEach((e) => e.remove());
+        found.replaceChildren(...[...hits.slice(0, 40).map((p) => button(`${nameOf(p)} · ${floorName(hooks, p.floor)}`, () => walk(p))), hits.length ? null : node("p", {}, "Nothing here has this name."), hits.length > 40 ? node("p", { className: "play-small" }, `And ${hits.length - 40} more. Write part of the name.`) : null].filter(Boolean));
       };
       field.addEventListener("input", draw);
       field.addEventListener("keydown", (e) => { if (e.key === "Enter") found.querySelector("button")?.click(); });
@@ -248,7 +248,7 @@ const buildingPlay = (() => {
       const here = view.here().floor;
       const same = (f) => plan.on(f).find((q) => q.kind === "stairs" && (p.shaft ? q.shaft === p.shaft : Math.abs(q.x - p.x) + Math.abs(q.y - p.y) < 0.6));
       const ways = [[here + 1, "Up"], [here - 1, "Down"]].filter(([f]) => f >= 1 && f <= plan.floors && same(f));
-      const take = ([f]) => { close(); live.goTo(same(f), { keep: true, done: () => { const c = plan.on(f).find((q) => q.kind === "corridor"); say(`You are on ${floorName(hooks, f)}${c ? "" : ""}`); } }); };
+      const take = ([f]) => { close(); live.goTo(same(f), { keep: true, done: () => { say(`You are on ${floorName(hooks, f)}`); } }); };
       if (ways.length === 1) return void take(ways[0]);
       open("stairs", "Stairs", [row(...ways.map((w) => button(`${w[1]} to ${floorName(hooks, w[0])}`, () => take(w), "primary")))]);
     }
@@ -311,9 +311,9 @@ const buildingPlay = (() => {
     /** From building_3d.js. Says whether it was for us. */
     function tell(m) {
       if (m.aim !== undefined) { aim = m.aim; show(); }
-      if (m.room !== undefined) { room = m.room ? partOf(m.room.id) || m.room : null; if (card?.of === "lift" && room?.kind !== "lift") close(); if (room?.kind === "lift" && !live.isRiding() && !live.isFollowing?.()) liftCard(); show(); }
+      if (m.room !== undefined) { room = m.room ? partOf(m.room.id) || m.room : null; if ((card?.of === "lift" && room?.kind !== "lift") || card?.of === "list") close(); if (room?.kind === "lift" && !rode && !live.isRiding() && !live.isFollowing()) liftCard(); if (room?.kind !== "lift") rode = false; show(); }
       if (m.use) use(m.use);
-      if (m.lift) say(m.lift.now === m.lift.to ? `${floorName(hooks, m.lift.to)}` : `The lift goes to ${floorName(hooks, m.lift.to)}: ${floorName(hooks, m.lift.now)}`, 6000);
+      if (m.lift) { rode = true; close(); say(m.lift.now === m.lift.to ? `${floorName(hooks, m.lift.to)}` : `The lift goes to ${floorName(hooks, m.lift.to)}: ${floorName(hooks, m.lift.now)}`, 6000); }
       if (m.lift === null && view.isInside()) say(`${floorName(hooks, view.here().floor)}. The doors open.`);
       if (sitting && !live.isSitting()) { sitting = null; aimed(); }
     }

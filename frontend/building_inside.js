@@ -91,12 +91,12 @@ const buildingInside = (scene) => {
     return false;
   }
   /** With the lift one is in to another floor. */
-  function ride(to) {
+  function ride(to, goesOn = false) {
     const part = roomNow();
     if (!part || part.kind !== "lift" || riding || to === inside().floor || to < 1 || to > plan().floors) return false;
     const there = plan().on(to).find((p) => p.kind === "lift" && (p.shaft ? p.shaft === part.shaft : Math.abs(p.x - part.x) + Math.abs(p.y - part.y) < 0.6));
     if (!there) return false;
-    route = route?.keep ? route : null;
+    if (!goesOn) route = null;
     riding = { to, part, there, from: inside().floor, since: 0, long: calm ? 0.1 : 0.9 + 0.55 * Math.abs(to - inside().floor) };
     if (!scene.still) setTimeout(() => { if (riding?.to === to) scene.prepare(to); }, 350);
     tell({ lift: { from: riding.from, to, now: riding.from } });
@@ -194,7 +194,7 @@ const buildingInside = (scene) => {
       const [dx, dy] = [p.x - i.x, p.y - i.y];
       const far = Math.hypot(dx, dy);
       if (far < 0.03) {
-        if (p.lift && p.lift !== i.floor) { if (!riding) { const part = roomNow(); if (!part || part.kind !== "lift") { halt(); return false; } ride(p.lift); p.lift = 0; } return true; }
+        if (p.lift && p.lift !== i.floor) { if (!riding) { const part = roomNow(); if (!part || part.kind !== "lift") { halt(); return false; } ride(p.lift, true); p.lift = 0; } return true; }
         route.points.shift();
         continue;
       }
@@ -207,13 +207,14 @@ const buildingInside = (scene) => {
         return t > 0 && t <= 1 && at > d.o.from && at < d.o.to;
       });
       if (shut) { if (shut.slides) call(partOf(shut)); if (calm) { setDoor(shut, 1); stays.set(shut.id, 1); continue; } face(p, dt); return true; }
-      if (!left) return true;
+      if (left < 1e-6) return true;
       const k = Math.min(left, far, 0.3) / far;
       face(p, dt);
       go(dx * k, dy * k, true);
       left -= far * k;
       if (inside() !== i) return true;
     }
+    if (route?.points.length) return true;
     const done = route?.done;
     route = null;
     done?.();

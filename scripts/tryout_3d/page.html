@@ -1,0 +1,78 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>OmniSpace, walk through a building</title>
+<style>:root{color-scheme:dark}*{box-sizing:border-box}html,body{height:100%}body{margin:0;height:100dvh;display:flex;flex-direction:column;background:#0b1120;color:#e5e7eb;font:16px system-ui,sans-serif;overflow:hidden;overscroll-behavior:none;-webkit-user-select:none;user-select:none}
+.bar{display:flex;gap:6px;padding:8px;overflow-x:auto;align-items:center}.bar>*{flex:none}.bar button,.bar select{min-height:44px;padding:6px 13px;background:#17213a;color:#e5e7eb;border:1px solid #35507f;border-radius:10px;font:inherit}.bar button.main{background:#1d4ed8;border-color:#93c5fd;font-weight:700}.bar button[aria-pressed=true]{background:#2563eb}
+.stage{position:relative;flex:1;min-height:0}canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}.names{pointer-events:none}#says{margin:0;padding:6px 12px calc(6px + env(safe-area-inset-bottom));color:#a8b3c7;font-size:13px}
+/*STYLE*/</style></head><body>
+<div class="bar"><button id="inside" class="main">Go in</button><select id="which" aria-label="Building"></select><select id="floor" aria-label="Floor"></select><select id="level" aria-label="Detail"><option value="">Detail: by itself</option><option value="0">Best</option><option value="1">Good</option><option value="2">Fast</option><option value="3">Fastest</option></select><button id="empty" aria-pressed="false">Without their own things</button></div>
+<div class="stage" id="stage"></div>
+<p id="says"></p>
+/*SCRIPTS*/
+<script>
+const all = /*DATA*/; const files = /*FILES*/; const $ = (id) => document.getElementById(id);
+// ---- the files of the invented university, made here ----
+const art = kestrelArt((width, height) => Object.assign(document.createElement("canvas"), { width, height }));
+for (const [name, c] of Object.entries(art)) files[name] = { url: c.toDataURL("image/png"), w: c.width, h: c.height };
+const bytes = (text) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+files.welcome = { url: URL.createObjectURL(new Blob([bytes(files.welcome)], { type: "video/mp4" })) };
+files.bell = { url: URL.createObjectURL(new Blob([(() => { // a small bell
+  const rate = 22050, n = rate * 1.4, d = new DataView(new ArrayBuffer(44 + n * 2)); const put = (at, s) => [...s].forEach((c, i) => d.setUint8(at + i, c.charCodeAt(0)));
+  put(0, "RIFF"); d.setUint32(4, 36 + n * 2, true); put(8, "WAVEfmt "); d.setUint32(16, 16, true); d.setUint16(20, 1, true); d.setUint16(22, 1, true); d.setUint32(24, rate, true); d.setUint32(28, rate * 2, true); d.setUint16(32, 2, true); d.setUint16(34, 16, true); put(36, "data"); d.setUint32(40, n * 2, true);
+  for (let i = 0; i < n; i += 1) { const t = i / rate; d.setInt16(44 + i * 2, 9000 * Math.exp(-t * 4) * (Math.sin(t * 6283 * 1.32) + 0.5 * Math.sin(t * 6283 * 2.64) + 0.25 * Math.sin(t * 6283 * 3.96)), true); }
+  return d; })()], { type: "audio/wav" })) };
+
+let key = "campus", floor = 1, outside = true, chosen = "", view = null, play = null, way = "";
+const without = { on: false };
+for (const [k, b] of Object.entries(all)) $("which").add(new Option(`${b.title}, ${b.floors} floor${b.floors > 1 ? "s" : ""}`, k));
+const b = () => all[key];
+const own = () => { const o = b().own; if (!o || without.on) return null; o.look ||= { logo: files.logo.url, colour: "#17355c" }; o.files ||= Object.fromEntries(Object.entries(files).map(([n, f]) => [n, { w: f.w, h: f.h }])); return o; };
+const named = (names) => { for (const p of b().parts) { p.was ??= p.name; p.name = (names && names[p.id]) || p.was; } };
+const scene = () => ({ parts: b().parts, storey: b().storey, floors: b().floors, size: b().size, title: b().title, tags: own()?.tags || [], floor, outside, chosen: view?.isInside() ? "" : chosen, own: own(), lines: outside ? [] : b().ways[way] || [] });
+const free = (p) => (p.id.charCodeAt(p.id.length - 1) % 3 ? "Free until 14:00" : "In use until 11:00");
+const isRoom = (p) => p && p.code;
+const pretend = (what) => () => play.open("pretend", what, [play.node("p", {}, "In OmniSpace this opens the real page, with what each person may do. In this file nothing is connected.")]);
+const hooks = {
+  url: (id) => files[id]?.url || "",
+  room: (p) => { const tags = own()?.settings?.tags?.[p.id] || []; return isRoom(p) ? { short: free(p), lines: [`${p.kind.replace(/_/g, " ")}${p.seats ? `, ${p.seats} seats` : ""}. ${free(p)}.`, tags.length ? `Tags: ${tags.join(", ")}` : ""], buttons: [{ label: "Book this room", look: "primary", run: pretend("Book this room") }, { label: "Report a fault", run: pretend("Report a fault") }] } : null; },
+  pages: () => [{ id: "timetable", label: "Open the timetable", run: pretend("Timetable") }],
+  way: (p) => { if (!b().ways[p.id]) return false; way = p.id; view.draw(); return true; },
+  outside: () => { outside = true; view.stand(null); bar(); },
+};
+function bar() {
+  const inside = view.isInside();
+  $("inside").textContent = inside ? "Go outside" : "Go in";
+  $("floor").innerHTML = `<option value="0">From outside</option>` + Array.from({ length: b().floors }, (_, n) => `<option value="${n + 1}">Floor ${n + 1}</option>`).join("");
+  $("floor").value = !inside && outside ? 0 : floor;
+  $("floor").hidden = inside;
+  $("empty").hidden = !b().own;
+  $("says").textContent = inside ? (matchMedia("(pointer: coarse)").matches ? "Round pad: walk. Drag the picture: look around. Press a thing: use it." : "Arrow keys or W A S D: walk. Drag: look around. E or a click: use a thing.") : "Drag to turn, two fingers to come closer. Everything in this file is invented.";
+}
+function start() {
+  play?.dispose(); view?.dispose(); $("stage").innerHTML = '<canvas id="a" tabindex="0" aria-label="The building in 3D"></canvas><canvas id="n" class="names"></canvas>';
+  named(own()?.settings?.names);
+  const level = $("level").value;
+  view = building3d.solid($("a"), $("n"), scene, (hit) => { if (hit) { outside = false; floor = hit.floor; } chosen = hit?.id || ""; draw(); view.toPart(hit); }, (m) => {
+    if (m.floor) floor = m.floor;
+    if (m.slow) $("says").textContent = "This device is slow with it. In OmniSpace the simple view would come now.";
+    play?.tell(m);
+  }, { live: true, hooks: { url: hooks.url, roomLines: () => { const p = b().parts.find((q) => q.code === "101") || {}; return { title: `${p.name || "Room"} 101`, text: "Now: Physics I, until 11:00\nNext: free until 14:00" }; } }, ...(level ? { level: Number(level), fixed: true } : {}) });
+  play = buildingPlay.make($("stage"), view, hooks);
+  play.own(own());
+  draw();
+}
+function draw() { view.draw(); play.show(); bar(); }
+$("floor").onchange = (e) => { const f = Number(e.target.value); outside = !f; if (f) floor = f; draw(); };
+$("inside").onclick = () => {
+  if (view.isInside()) { outside = true; view.stand(null); } else {
+    outside = false; way = "";
+    const here = b().parts.filter((p) => p.floor === floor);
+    view.stand(here.find((p) => p.id === chosen && !["stairs", "lift"].includes(p.kind)) || here.find((p) => p.kind === "lobby") || here.find((p) => p.kind === "corridor"));
+    $("a").focus({ preventScroll: true });
+  }
+  draw();
+};
+$("which").onchange = () => { key = $("which").value; floor = 1; outside = true; chosen = way = ""; start(); };
+$("level").onchange = start;
+$("empty").onclick = () => { without.on = !without.on; $("empty").setAttribute("aria-pressed", String(without.on)); named(own()?.settings?.names); play.own(own()); draw(); };
+addEventListener("resize", () => view.draw());
+if (building3d.possible()) start(); else $("says").textContent = "This browser cannot draw it. OmniSpace would show its simple view here.";
+</script></body></html>
