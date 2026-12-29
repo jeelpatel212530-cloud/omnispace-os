@@ -40,7 +40,7 @@ TOOLS = [
     _tool("find_free_rooms", "Which rooms are free at a time.", day="today, tomorrow, a weekday or a date like 14 January", start="Start, like 15:00", end="End, like 16:00",
           people="Optional: how many people", building="Optional: name of a building", with_projector="Optional: yes if a projector is needed"),
     _tool("ask_campus", "Live facts about rooms, classes, bookings of this person, holidays, repairs and directions. Ask one short question in English that names the room or the day, "
-          "like 'What is on in A101 tomorrow?', 'When is A101 free?', 'Where is A101?', 'Which room has the most seats?', 'What are my bookings?', 'When is the next holiday?'", question="The question"),
+          "like 'What is on in A101 tomorrow?', 'When is A101 free?', 'Where is A101?', 'Which room has the most seats?', 'Which room has the fewest seats?', 'What is on tomorrow at 10?', 'What are my bookings?', 'When is the next holiday?'", question="The question"),
     _tool("coming_problems", "What will go wrong in the coming week, and what the operations agent proposes: closed rooms, two classes in one room, too few seats, equipment due for service."),
     _tool("propose_instruction", "When the person wants something booked, cancelled, released or reported: propose the instruction. It is NOT carried out; the person has to press it.",
           instruction="Like 'Book A101 tomorrow 3 to 4 pm for Physics' or 'Report a broken projector in A101'"),
@@ -164,7 +164,7 @@ def ask_model(
         ready("ask_campus", {"question": question}, one_part[:TOOL_TEXT])
     for part in dict.fromkeys([question, *parts]):
         at_hand = documents(part)
-        if at_hand and at_hand[0].covers >= 0.5:  # clearly about the question
+        if at_hand and (at_hand[0].covers >= 0.5 or max(p.close for p in at_hand) >= 0.58):  # clearly about the question, by its words or by its meaning
             ready("search_documents", {"query": part}, use("search_documents", {"query": part})[:TOOL_TEXT])
             break
 
@@ -215,7 +215,10 @@ def ask_model(
     try:
         for turn in range(ROUNDS + 2):
             message = model.chat(messages, TOOLS if turn < ROUNDS and not second else None, give_up_at, short=True)
-            if not message["tool_calls"] and not done.tools and turn == 0:  # small models forget it, and remember when told
+            if not message["tool_calls"] and not done.tools and turn == 0:  # small models forget it: then the documents are looked through for them
+                if documents(question):
+                    ready("search_documents", {"query": question}, use("search_documents", {"query": question})[:TOOL_TEXT])
+                    continue
                 messages += [message["raw"], {"role": "user", "content": NO_TOOL_YET.format(question=question)}]
                 continue
             if not message["tool_calls"]:
