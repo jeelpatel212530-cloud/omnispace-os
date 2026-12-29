@@ -115,10 +115,13 @@ def main() -> None:
     args.add_argument("pairs", type=Path)
     args.add_argument("--from", dest="parts", type=Path, nargs="+", required=True)
     args.add_argument("--pairs-from", type=Path, nargs="*", default=[])
+    args.add_argument("--apart-from", type=Path, nargs="*", default=[], help="more exams; what is nearly a question or a sentence of them is left out, as with the open ones")
     args.add_argument("--most", type=int, default=1500)
     args.add_argument("--most-pairs", type=int, default=500)
     a = args.parse_args()
     from backend.assistant_model import to_translate
+    from tests import assistant_exam as other
+    from training.check_apart import exams, in_common
     luck = random.Random(3)
     seen, rows, counts = set(), [], collections.Counter()  # type: ignore[var-annotated]
     for part in a.parts:
@@ -134,6 +137,13 @@ def main() -> None:
                     row["messages"][0] = to_translate(row["ask"])[0]
                 rows.append(row)
             seen.add(key)
+    own = [json.loads(line) for part in a.pairs_from for line in part.read_text(encoding="utf-8").splitlines()]
+    for exam in [*exams(), *a.apart_from]:
+        other.take(exam)
+        near = {n for n, _ in in_common(rows)}
+        counts["nearly in an exam"] += len(near)
+        rows, own_near = [r for n, r in enumerate(rows) if n not in near], {n for n, _ in in_common(own)}
+        own = [r for n, r in enumerate(own) if n not in own_near]
     helped = [r for r in rows if r["how"] == "with help"]
     alone = [r for r in rows if r["how"] != "with help"]
     luck.shuffle(alone)
@@ -158,7 +168,6 @@ def main() -> None:
         for text, why in worse_ones(r, guesses, luck):
             made[why].append({"kind": r["kind"], "language": r["language"], "ask": r["ask"], "messages": r["messages"][:-1], "tools": r["tools"], "better": r["messages"][-1], "worse": {"role": "assistant", "content": text},
                               "points": [REWARD["right"], round(REWARD[why] + (REWARD["missing"] if why == "made up" else 0), 2)], "why": [why]})
-    own = [json.loads(line) for part in a.pairs_from for line in part.read_text(encoding="utf-8").splitlines()]
     pairs = list(own)
     for of_why in made.values():
         luck.shuffle(of_why)
