@@ -33,6 +33,12 @@ class TestUnderstanding(unittest.TestCase):
                      "Assign a room for 30 students", "The exam plan is wrong", "Release A101", "Plan a party in the guest house with 20 rooms", "I need a seminar hall with rooms nearby", "How do I draw a house with two floors?"):
             self.assertEqual(sv.recognised(text), "", text)
 
+    def test_a_building_in_another_language(self) -> None:
+        for text in ("Zeichne ein Gebäude mit vier Stockwerken und 20 Räumen", "Dessine une résidence de deux étages", "Diseña una biblioteca con tres plantas", "दो मंज़िल का एक हॉस्टल डिज़ाइन करो", "ek hostel design karo jisme 30 rooms ho", "બે માળનું એક મકાન બનાવો"):
+            self.assertTrue(sv._BUILDING_ABROAD.search(text), text)
+        for text in ("Wie viele Etagen hat das Gebäude?", "¿Dónde está la biblioteca?", "Plane die Klausuren im März", "Raum H12 reservieren", "हॉस्टल में कितने कमरे हैं", "Réserve la salle 12 au premier étage"):
+            self.assertFalse(sv._BUILDING_ABROAD.search(text), text)
+
     def test_periods(self) -> None:
         today = date(2026, 12, 27)
         for text, first, last in (

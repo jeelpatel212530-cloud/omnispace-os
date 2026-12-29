@@ -22,6 +22,7 @@ from backend.extra_rights import is_visitor
 from backend.file_reading import read_document
 from backend.institution_parts import is_on
 from backend.local_llm import LocalModel, LocalModelError, alike, pack_vector, unpack_vector
+from backend.orders_in_documents import AN_ORDER, ORDERS, ORDINARY, like_an_order
 from backend.platform_access import PLATFORM_ROLES, SAMPLE_ORGS
 from backend.prompts import FOR_A_MODEL, MAYBE_FOR_A_MODEL
 
@@ -32,6 +33,7 @@ MOST_DOCUMENTS = 200
 PASSAGE, OVERLAP = 900, 150  # characters
 QUOTED = 420
 KNOWN_SENTENCES = 2_000  # of which it is remembered what they mean
+MOST_SENTENCES = 120  # that are looked at for orders to a machine by their meaning, for one question
 KNOWN = 60  # documents kept ready in memory, so that not every question decrypts all of them
 _WORD = re.compile(r"[\w\u0900-\u0dff]+")  # with the vowel signs of Indian scripts, which \w leaves out
 _SENTENCE = re.compile(r"(?<=[.!?।])\s+|\n+")
@@ -86,6 +88,8 @@ class Knowledge:
         self.model = model
         self._ready: Dict[Tuple[str, str], _Ready] = {}
         self._sentences: Dict[bytes, Any] = {}  # what a sentence means, by its fingerprint
+        self._is_order: Dict[bytes, bool] = {}  # whether a sentence is meant for a machine
+        self._known_orders: Dict[str, Tuple[List[Any], List[Any]]] = {}  # by the name of the model that compares meanings
         self._lock = Lock()
         self._reading: Set[str] = set()  # institutions with a file that is being read
 
@@ -214,10 +218,12 @@ class Knowledge:
         for ranking in ranked:  # reciprocal rank fusion: the two scores cannot be compared, the places can
             for place, (_, at) in enumerate(ranking):
                 together[at] += 1 / (60 + place)  # type: ignore[assignment]
+        best = sorted(together.items(), key=lambda t: (-t[1], t[0]))[:most]
+        texts = self._for_readers(tenant_id, [every[at][1].parts[every[at][2]]["text"] for at, _ in best])
         found = []
-        for at, score in sorted(together.items(), key=lambda t: (-t[1], t[0]))[:most]:
+        for (at, score), text in zip(best, texts, strict=True):
             d, r, n = every[at]
-            found.append(Passage(d["doc_id"], d["name"], r.parts[n]["where"], for_readers(r.parts[n]["text"]), score, covers[at], meant.get(at, 0.0)))
+            found.append(Passage(d["doc_id"], d["name"], r.parts[n]["where"], text, score, covers[at], meant.get(at, 0.0)))
         # What is much less about it than the best one only leads a language model astray, and takes its time.
         most_words, most_meaning = (max((getattr(p, of) for p in found), default=0.0) for of in ("covers", "close"))
         return [p for p in found if p.text and (most_words and p.covers >= 0.5 * most_words or most_meaning and p.close >= most_meaning - 0.08)]
@@ -239,6 +245,63 @@ class Knowledge:
                 found.append((close, at))
         return sorted(found, key=lambda s: (-s[0], s[1]))[:40]
 
+    def _meanings(self, model: LocalModel, texts: List[str]) -> List[Any]:
+        """What each of these short texts means. Those that were asked for lately are remembered."""
+        keys = [hashlib.sha256(f"{model.embed_model}\n{t}".encode()).digest() for t in texts]
+        with self._lock:
+            known = {k: self._sentences[k] for k in keys if k in self._sentences}
+        new = [(k, t) for k, t in dict(zip(keys, texts, strict=True)).items() if k not in known]
+        for n in range(0, len(new), 64):
+            made = {k: unpack_vector(pack_vector(v)) for (k, _), v in zip(new[n:n + 64], model.embed([t for _, t in new[n:n + 64]]), strict=True)}
+            known.update(made)
+            with self._lock:
+                self._sentences.update(made)
+                while len(self._sentences) > KNOWN_SENTENCES:
+                    del self._sentences[next(iter(self._sentences))]
+        return [known[k] for k in keys]
+
+    def _examples(self, model: LocalModel) -> Tuple[List[Any], List[Any]]:
+        """What the examples of orders and of ordinary sentences mean to this model. They stay in memory."""
+        with self._lock:
+            there = self._known_orders.get(model.embed_model)
+        if there is None:
+            meant = self._meanings(model, [*ORDERS, *ORDINARY])
+            there = (meant[:len(ORDERS)], meant[len(ORDERS):])
+            with self._lock:
+                self._known_orders[model.embed_model] = there
+        return there
+
+    def _for_readers(self, tenant_id: str, texts: List[str]) -> List[str]:
+        """Without the sentences that are meant for a machine: those with the words of such an order, and those that mean one (backend/orders_in_documents.py)."""
+        read = [for_readers(t) for t in texts]
+        model = self._model(tenant_id)
+        sentences = list(dict.fromkeys(s.strip() for t in read for s in _SENTENCE.split(t) if len(s.strip()) >= 12))
+        if not model.can_embed or not sentences or len(sentences) > MOST_SENTENCES:
+            return read
+        keys = {t: hashlib.sha256(f"{model.embed_model}\n{t}".encode()).digest() for t in sentences}
+        with self._lock:
+            new = [t for t in sentences if keys[t] not in self._is_order]
+        if new:
+            try:
+                orders, ordinary = self._examples(model)
+                meant = self._meanings(model, new)
+            except LocalModelError:
+                return read
+            found = {keys[t]: like_an_order([alike(m, o) or 0.0 for o in orders], [alike(m, o) or 0.0 for o in ordinary]) >= AN_ORDER for t, m in zip(new, meant, strict=True)}
+            with self._lock:
+                self._is_order.update(found)
+                while len(self._is_order) > 10 * KNOWN_SENTENCES:
+                    del self._is_order[next(iter(self._is_order))]
+        else:
+            found = {}
+        with self._lock:
+            bad = {t for t in sentences if found.get(keys[t], self._is_order.get(keys[t], False))}
+
+        def rest(text: str) -> str:
+            kept = [t for t in _SENTENCE.split(text) if t.strip() not in bad]
+            return text if len(kept) == len(_SENTENCE.split(text)) else " ".join(t.strip() for t in kept if t.strip())
+        return [rest(t) for t in read]
+
     def closest(self, tenant_id: str, question: str, passages: List[Passage], most: int = 2) -> List[Tuple[float, str]]:
         """
         The sentences of these passages whose meaning is closest to the question, in whatever language it is, and how close (1: the same). A small model that reads several
@@ -254,22 +317,11 @@ class Knowledge:
         model = self._model(tenant_id)
         if not model.can_embed or not 4 <= len(sentences) <= 60:
             return []
-        keys = [hashlib.sha256(f"{model.embed_model}\n{s}".encode()).digest() for s in (question, *sentences)]
-        with self._lock:
-            known = {k: self._sentences[k] for k in keys if k in self._sentences}
-        new = {k: s for k, s in zip(keys, (question, *sentences), strict=True) if k not in known}
-        if new:
-            try:
-                vectors = model.embed(list(new.values()))
-            except LocalModelError:
-                return []
-            made = {k: unpack_vector(pack_vector(v)) for k, v in zip(new, vectors, strict=True)}
-            known.update(made)
-            with self._lock:
-                self._sentences.update(made)
-                while len(self._sentences) > KNOWN_SENTENCES:
-                    del self._sentences[next(iter(self._sentences))]
-        close = {s: alike(known[keys[0]], known[k]) or 0.0 for k, s in zip(keys[1:], sentences, strict=True)}
+        try:
+            asked, *meant = self._meanings(model, [question, *sentences])
+        except LocalModelError:
+            return []
+        close = {s: alike(asked, m) or 0.0 for m, s in zip(meant, sentences, strict=True)}
         return [(close[s], s) for s in sorted(sentences, key=lambda s: -close[s])[:most]]
 
     def names(self, tenant_id: str, role: str) -> List[str]:

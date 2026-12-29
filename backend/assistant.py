@@ -783,7 +783,9 @@ class AICopilotAgent:
         about_rules = _ABOUT_DOCUMENTS.search(a.text) and reading.asked_change(a.text) is None and not answer.waiting and not answer.changed
         own_model = self.models.order(a.org)[:1] == ["local"]
         parts = reading.questions_in(a.text) if reading.asked_change(a.text) is None and not answer.waiting and not answer.changed else [a.text]
-        several = len(parts) > 1
+        # "How big is L210 and where is it?": one sentence about the room answers both
+        both = answer.tool == "room_status" and all((_ROOM_FACTS.search(p) or re.search(r"\bwhere\s+is\b", p)) and (re.search(r"\bit\b", p) or Rooms(self.store, a.tenant_id).named(p)) for p in parts)
+        several = len(parts) > 1 and not both
         # The code answers in English only. With a model on the own server the same facts are said in the language of the question.
         abroad = own_model and not_english(spoken or a.said[0]) and not (answer.waiting or answer.changed or answer.private or answer.suggestion or answer.ui_action or answer.tool == "help")
         # "It is freezing in A102, the window does not shut": no question, and nothing that the code knows how to do. How the room is doing now is no answer to that
@@ -1242,6 +1244,8 @@ class AICopilotAgent:
         place = None if named else self._about_places(a, rooms, text, when)
         if place:
             return place
+        if len(named) == 1 and not when and _ROOM_FACTS.search(text) and re.search(r"\bwhere\s+is\s+it\b|^where\s+is\b", text):  # the facts of a room say where it is as well
+            return Answer(self._about_room(a, named[0], text, None), "room_status", args={"rooms": [named[0]["code"]]})
         if DIRECTIONS.search(text) and not (_MINE.search(text) or _FREE.search(text) and not named):
             return self._directions(a, rooms, text)
         if _MINE.search(text):

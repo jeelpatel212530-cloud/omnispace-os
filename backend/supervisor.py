@@ -144,6 +144,11 @@ _WISHES: Tuple[Tuple[str, re.Pattern[str]], ...] = (
     ("ROOMS", re.compile(r"\b(?:optimi[sz]e|improve|better|rebalance)\b.*\b(?:rooms?|classrooms?|space)\b.*\b(?:utili[sz]ation|use|usage|allocation|rooms|classrooms)\b|"
                          r"\b(?:fix|solve|clear up|repair)\b.*\b(?:double bookings?|room (?:conflicts?|problems?|clashes))\b")),
 )
+# "Entwirf uns ein Wohnheim mit drei Etagen", when the model does not see that this is a wish
+_BUILDING_ABROAD = re.compile(
+    r"^(?=.*(?:\b(?:entwirf|entwerfen?|zeichne[nt]?|gestalte[nt]?|plane[nt]?|dessine[rz]?|con[çc]ois|concevez|concevoir|imagine[rz]?|dise[ñn]a[rd]?|dise[ñn]e[n]?|dibuja[r]?|proyecta[r]?|design|bana(?:o|iye|do|ye)|plan)\b|डिज़ाइन|डिजाइन|डिझाइन|बनाओ|बनाइए|बनाएं|बनवा|तयार कर|ડિઝાઇન|ડિઝાઈન|બનાવો|બનાવી|வடிவமை|ডিজাইন|নকশা))"
+    r"(?=.*(?:\b(?:geb[äa]ude|\w*wohnheim|\w*bibliothek|\w*haus|schule|mensa|b[âa]timent|r[ée]sidence|biblioth[èe]que|[ée]cole|edificio|residencia|biblioteca|escuela|hostel|building|imarat)\b|इमारत|भवन|छात्रावास|हॉस्टल|होस्टल|वसतिगृह|पुस्तकालय|ઇમારત|મકાન|હોસ્ટેલ|છાત્રાલય|પુસ્તકાલય|கட்டிட|விடுதி|நூலக|ভবন|হোস্টেল|ছাত্রাবাস))"
+    r"(?=.*(?:\b(?:etagen?|stockwerke?|stöckig\w*|geschosse?|r[äa]umen?|zimmern?|[ée]tages?|chambres|salles|plantas?|pisos?|aulas|habitaciones|rooms?|kamre|manzil|floors?)\b|मंज़िल|मंजिल|मजल|कमर|कमरे|खोल|માળ|રૂમ|ઓરડ|மாடி|அறை|তলা|ঘর|কক্ষ))", re.I)
 _MONTHS = ("january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december")
 
 
@@ -364,7 +369,7 @@ class Supervisor:
                     found = json.loads(re.search(r"\{[\s\S]*\}", said or "").group(0))  # type: ignore[union-attr]
                     name = str(found.get("task") or "").upper()
                     if name not in RECIPES:
-                        return "", {}, model.name, calls
+                        return ("BUILDING", {"text": text}, "rules", calls) if _BUILDING_ABROAD.search(text) and not text.rstrip().endswith("?") else ("", {}, model.name, calls)
                     numbers = {n.replace(",", "") for n in re.findall(r"\d[\d,]*", text)}
                     args = {k: v for k, v in found.items() if k in RECIPES[name].args.model_fields and v not in (None, "")}
                     if str(args.get("students", "")) not in numbers:

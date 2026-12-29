@@ -55,6 +55,7 @@ CODES = "Write the codes of rooms exactly as they are, in Latin letters: {codes}
 NOT_THERE = "The tools never used the word: {words}. Read again what they said. If it means the same thing in other words, say your answer once more. If it is about something else, say that you do not know."
 READ_AGAIN = "Read this sentence again: {sentence} If it answers the question, say your answer once more with it, in the language of the question. If it does not, repeat your answer."
 CLOSE, SURELY_CLOSE = 0.55, 0.7  # how close a sentence has to be to count; where nothing is known the closest one has 0.68 at most (tests/closest_exam.py)
+ONLY_ASKED = "That is the question again. Answer it with what the tools said, in the same language."
 CHOOSE = "The tools named rooms that are free. Choose one of them for this person and say in one sentence why, for example because its seats fit the number of people best."
 _NOT_KNOWN = re.compile(r"\b(?:do not|don't|cannot|can't) (?:know|say|tell|choose|recommend)\b", re.I)
 _NOTHING = re.compile(r"\b(?:do not|don't|cannot|can't|does not|doesn't) (?:know|say|tell|have|find|see|mention)\b|\bno (?:information|details|mention)\b|\bnot (?:known|mentioned|listed|given|stated)\b", re.I)
@@ -331,6 +332,8 @@ def ask_model(
         """Whether something is told or shown to the model after which it may answer better: numbers it made up, or passages it did not look for."""
         wrong, rooms = not_given(text), _FREE_ROOM.findall(" ".join(known))
         again = NOT_GIVEN.format(numbers=", ".join(sorted(wrong))) if wrong else ""
+        if not again and _only_asks(text, question):
+            again = ONLY_ASKED
         if not again and rooms and _NOT_KNOWN.search(text) and not any(r in text for r in rooms):
             again = CHOOSE
         codes = {c for c in _CODE.findall(" ".join(known)) if re.sub(r"\D", "", c) in numbers_in(text)}
@@ -359,7 +362,7 @@ def ask_model(
 
     def fit(text: str) -> bool:
         done_abroad = _DONE_ABROAD.search(text) and not re.search(r"\b(?:book|reserv|cancel|report)", " ".join(known), re.I)  # "ist gebucht" is fine where a source says "booked"
-        return bool(text) and not claims_a_change(text) and not done_abroad and not not_given(text)
+        return bool(text) and not claims_a_change(text) and not done_abroad and not _only_asks(text, question) and not not_given(text)
 
     second, seen_first, first = False, sources, ""
     try:
@@ -407,6 +410,12 @@ def ask_model(
         return done
     done.sources = [s for s, text in sources.items() if _used(done.text, text)][:3] or list(sources)[:1]
     return done
+
+
+def _only_asks(answer: str, question: str) -> bool:
+    """The question again, and no answer: "boat last 17 baje nikalti hai?"."""
+    ours, theirs = (set(re.findall(r"[^\W\d_]{2,}", t.lower())) for t in (answer, question))
+    return answer.rstrip().endswith("?") and len(re.findall(r"[.!?।](?:\s|$)", answer)) == 1 and len(ours & theirs) >= 0.6 * len(ours)
 
 
 def _bare(text: str) -> str:

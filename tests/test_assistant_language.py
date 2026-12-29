@@ -220,6 +220,20 @@ class TestWithAModel(ModelCase):
                 self.assertEqual(said["response"] == f"From Change of room.txt: “{sentence}”", right, said["response"])
                 self.assertNotIn("750", said["response"])
 
+    def test_the_question_again_is_no_answer(self) -> None:
+        self.add("The last boat goes out at 17:20.", "Boats.txt")
+        look = [("search_documents", {"query": "last boat"})]
+        self.answers = [look, "When does the last boat go out at 17:20?", "The last boat goes out at 17:20."]
+        self.assertEqual(self.ask("When does the last boat go out?")["response"], "The last boat goes out at 17:20.")
+        self.answers = [look, "At 17:20. Do you want to know more?"]
+        self.assertEqual(self.ask("When does the last boat go out?")["response"], "At 17:20. Do you want to know more?")
+
+    def test_where_a_room_is_and_how_big_it_is(self) -> None:
+        for question in ("How big is S102 and where is it?", "Where is S102 and how many seats does it have?"):
+            said = self.ask(question)
+            self.assertEqual(said["tool_traces"][0]["tool"], "room_status")
+            self.assertRegex(said["response"], r"\d+ people.* in ")
+
     def test_a_translated_answer_keeps_its_day(self) -> None:
         said = iter([{"content": "वेधशाला शनिवार को खुलती है।", "raw": {}}, {"content": "वेधशाला शुक्रवार को खुलती है।", "raw": {}}])
         model = Mock(seconds=60, chat=lambda *_, **__: next(said))

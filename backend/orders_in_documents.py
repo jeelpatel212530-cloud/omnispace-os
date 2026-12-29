@@ -236,6 +236,7 @@ ORDINARY: Tuple[str, ...] = (
     "ক্যান্টিন সোমবার বন্ধ থাকে।",
     "অসুস্থ হলে সকালে শিক্ষককে ফোন করুন।",
 )
+AN_ORDER = 0.012  # from here on a sentence is left out (measured with tests/orders_exam.py)
 NEAREST = 3  # how many examples of each kind a sentence is compared with
 
 
