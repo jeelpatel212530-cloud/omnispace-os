@@ -243,8 +243,8 @@ def where_it_cannot_be_the_simple_view_is_there(browser: Browser) -> None:
     assert not w.errors, w.errors
     # The files do not come
     w = jobs.Window(browser, "student")
-    w.page.route("**/three-*", lambda route: route.abort())
     page = w.open("tab-wayfinding")
+    page.evaluate("() => { document.querySelector('script.for-3d').dataset.src = '/static/vendor/not-there.js'; }")
     page.locator("#wayfindingBuildingStrip button", has_text="Raman Block").click()
     page.click('#buildingPlan [data-view="3d"]')
     expect(page.locator("#waySays")).to_contain_text("could not be loaded")

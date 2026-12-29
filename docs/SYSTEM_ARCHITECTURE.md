@@ -76,7 +76,7 @@ Every record has an id of its own and belongs to one institution. A single seat 
 | Records in memory, saved row by row | An answer in milliseconds; rules see everything at once | One process holds all; memory grows with the campus (160 MB for 20,000 classes) |
 | One change at a time for an institution | No two bookings for one room, ever | Changes of one large institution wait for each other, about 10 to 30 ms each |
 | Rules and a solver instead of a language model wherever something can be counted | The same input gives the same result, and it can be tested | A sentence in an unusual form needs a model |
-| 3D drawn on a canvas without a library | No build step, works offline, 300 lines | No materials, light or furniture; for that there is the glTF file |
+| 3D drawn by the device that shows it, with Three.js from the own server, loaded only when opened | Materials, light and furniture without any work for the server or anything from the internet; still no build step | 137 kB more for whoever opens it; a simple view on a canvas stays for devices that cannot |
 | Heavy work goes to a computer of the institution | A free server is enough, and questions stay in the campus | That computer has to be on |
 | The way inside is worked out from the published plan | The same drawing that everybody sees, nothing to maintain twice | A building without a plan has only a description |
 | Tasks have fixed recipes, not agents that talk to each other | Can be tested, cannot go astray, costs nothing | A new kind of task is a piece of code |

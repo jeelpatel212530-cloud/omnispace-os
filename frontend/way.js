@@ -24,7 +24,8 @@ window.way = (() => {
     if (buildingId !== shown.building_id || target !== asked) [goal, asked] = [target, target]; // not when only something live has changed
     const got = await api(`/api/v1/buildings/${encodeURIComponent(buildingId)}/model?tenant_id=${here()}`);
     if (shown.building_id !== got.building_id) floor = 1;
-    shown = got;
+    const same = shown.model && shown.building_id === got.building_id && JSON.stringify(shown.model) === JSON.stringify(got.model);
+    if (!same) shown = got; // an unchanged plan stays the same object, so that the detailed 3D view does not build everything anew
     $("buildingPlan").classList.toggle("hidden", !got.model);
     $("noBuildingPlan").classList.toggle("hidden", Boolean(got.model));
     $("noBuildingPlan").textContent = may("tab-building-plans") ? "Nobody has published a plan of this building yet. Draw it under Plan a building; then everybody sees it here and finds the way inside."

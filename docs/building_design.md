@@ -60,12 +60,33 @@ which is not sent to OmniSpace, and opens Google Maps for the way there. The map
 
 20 floors, 400 rooms, 250 m, 30 plans. Rooms are rectangles beside straight corridors. IFC, DWG and Revit files cannot be read; DXF, PDF, SVG and pictures can.
 
-## Why it is drawn without a library
+## The two views in 3D
 
-The flat plan is SVG: every room is an element that the keyboard and a screen reader reach. The 3D view is drawn on a canvas with a few
-lines of code. Three.js and React Three Fiber were looked at: they would add a build step or a large file to a page that works offline
-and without any outside script, for boxes that a canvas draws just as well. If real materials or models are wanted one day, Three.js
-is the one to add.
+**The detailed one** comes first where a device can do it: from outside with walls, windows, roof and entrances; one floor at a time, open from above, with floors, doors, stairs and furniture; and *Stand inside*, where
+one looks around in a room and walks through its doors. The names of the rooms are written over it, a green dot means free now, and the way to a room is a yellow line on the floor.
+
+| Do | How |
+| --- | --- |
+| Turn it | Drag, the arrow keys or the buttons |
+| Come closer, move it | Two fingers; Ctrl and the wheel; the wheel alone once the building was pressed; the right mouse button moves it |
+| Look at a floor, or at the whole building again | The floors above the picture; *From outside* |
+| Go in | Press a room, then *Stand inside*. Drag to look around, press on the floor to walk there |
+| See it over the whole window | *Large*, and Escape or *Close* to go back |
+
+**What is real and what is made up.** Rooms, corridors, doors, stairs, lifts, sizes and the height of a floor are from the plan. The plan knows no windows, no furniture and no materials, so all of these are made up by fixed rules, and
+the text under the picture says so: windows in outer walls where the open air is, chairs as many as the plan has seats (or as many as fit), a board beside the door, trees and a lawn around the house. How the steps lie in their shaft is made up too.
+Nobody should order furniture or count windows from this picture. The glTF file still holds only what is in the plan.
+
+**The simple one** is the view that was there before: coloured boxes on a canvas, without a library, with floors that can be pulled apart. It is there with one tick (*Simple drawing*, remembered on this device), and by itself when a device has no
+graphics chip that can do it, when the files do not come, when the chip gives up, or when one picture takes longer than about a fifth of a second even in the fastest setting. The flat plan is SVG as before: every room is an element
+that the keyboard and a screen reader reach, and everything that can be done in 3D can be done there.
+
+**How it gets fast enough.** It is drawn only while something moves. It begins with fine detail and goes down by itself (sharpness, shadows, simpler furniture) when a picture takes more than 45 ms: four steps, `LEVELS` in `building_3d.js`.
+From outside no furniture is drawn, and of an open floor only that one. Numbers are in [TEST_REPORT.md](TEST_REPORT.md).
+
+**Three.js** (MIT License) is in `frontend/vendor/`, one file with only the parts that are used, 552 kB, 137 kB compressed. It comes from the own server, not from the internet, and is loaded only when somebody opens 3D; there is still no build
+step. For a newer version: `scripts/make_three.sh`. Pictures of surfaces (wood, brick, terrazzo, lawn) are calculated in `building_3d.js`, and the furniture is made of simple bodies in `building_furniture.js`: no picture, model or texture of anybody else is in it.
 
 Code: `backend/plan_words.py` (reading), `backend/plan_geometry.py` (drawing and checks), `backend/building_plans.py` (versions,
-publishing), `frontend/building_plans.js`. Tests: `tests/test_building_plans.py`.
+publishing), `frontend/building_plans.js`, `frontend/plan_view.js` (the simple view, and which one is shown), `frontend/building_shapes.js` (walls, windows and steps from a plan),
+`building_furniture.js`, `building_3d.js`. Tests: `tests/test_building_plans.py`, `tests/test_building_3d.py`, `tests/e2e/test_detailed_3d.py`.

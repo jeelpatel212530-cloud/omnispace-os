@@ -3,6 +3,15 @@
 Written on 26 December 2026 and kept up to date by each Claude session. For the next one.
 State and order of work are in `progress.md`; this is only what one cannot see from the code.
 
+## 29 December 2026, evening: a detailed 3D view, on the branch `claude/detailed-3d-view`, NOT on `main`
+
+Jeel asked whether 2D and 3D can be drawn in more detail and said yes to a new view with materials, light, doors, windows and furniture, drawn by each person's own device. **It goes into `main` only after Jeel has seen the pictures and says so.**
+What it does, what is made up and why Three.js: [building_design.md](building_design.md), "The two views in 3D". Worth knowing before you change something there:
+- `planView.both()` in `plan_view.js` decides which view is shown. `solid()` beside it is the old view, unchanged; keep it, because it is what a device without a graphics chip gets.
+- `building_shapes.js` and `building_furniture.js` only calculate and are tested with Node (`tests/test_building_3d.py`, 60 plans by chance, and every way of `way_inside.py` can be walked in the picture). `building_3d.js` draws.
+- A browser for tests has no graphics chip: `tests/e2e/test_detailed_3d.py` starts it with switches that let the processor draw. On GitHub: *Run workflow*, *3D view* (3 minutes). Its pictures are the download "pictures-3d".
+- Not done: the campus model (*3D campus*, `workspace_spatial.js`) is as before, because it only knows that a building is there and not its shape; the glTF file holds the plan without windows and furniture; no real phone was measured.
+
 ## 29 December 2026: three additions, built on the branch `claude/campus-pilot-dec28`, for `main`
 
 Jeel, 10:48: a language model shall see plans, photos and PDFs and make buildings from them; amenities such as playground, parking, hostel, pool; institutions make their own roles, and nobody can give more than they have themselves.

@@ -130,6 +130,9 @@ Four AI testers used the test institution (owner, staff and students, an attacke
     (`backend/plan_files.py`, `plan_sight.py`, `plan_reading.py`, [docs/plans_from_drawings.md](docs/plans_from_drawings.md)).
     Tests: `test_in_charge`, `test_rights_attacks`, `test_amenities`, `test_plan_reading`, and four jobs in the browser. Codex and Gemini test them in a second round.
 
+33. **A detailed 3D view of buildings** (Jeel, 29 December), on the branch `claude/detailed-3d-view` until Jeel has seen it. From outside, one floor open with furniture, and *Stand inside* to walk through the rooms, with the way as a line on
+    the floor. Three.js is in `frontend/vendor/` and loaded only when somebody opens 3D; the simple view stays. Code: `frontend/building_shapes.js`, `building_furniture.js`, `building_3d.js`. Tests: `test_building_3d`, `tests/e2e/test_detailed_3d.py`.
+
 Gemini's fixes from live test part 1 (25 December, 51 of 64 checks passed, 13 had no screen yet) are merged. Its unfinished rooms draft is kept on the branch `gemini-rooms-draft`.
 
 Compared with `main`, no feature is lost. Two old addresses were replaced on purpose: emergency grants and "service provider" access are now ask, allow or refuse, take back.
