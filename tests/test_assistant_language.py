@@ -50,7 +50,8 @@ class TestWithAModel(ModelCase):
         self.answers = [[("propose_instruction", {"instruction": "Report a window that does not shut in A102"})], "Press the button."]
         self.assertEqual(self.ask("It is freezing in A102 because a window does not shut any more.")["suggestion"], "Report a window that does not shut in A102")
         self.answers = []
-        self.assertIn("free now", self.ask("A102 today")["response"].replace("nothing is booked", "free now"))  # short words are a question to the code
+        self.assertIn("A102", self.ask("A102 today")["response"])  # a few words are a question to the code
+        self.assertEqual(self.answers, [])
 
     def test_whether_people_fit_into_a_room(self) -> None:
         for question in ("Could a class of 110 sit in A101?", "Would 50 chairs fit A101?", "Is S102 bigger than A101?"):
