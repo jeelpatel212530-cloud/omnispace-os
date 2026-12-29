@@ -120,6 +120,11 @@ for (const name of Object.keys(fine.FINE)) {
     if (reach(s) > reach(usual) + 0.12) say(`the fine ${name} is larger than the usual one: ${reach(s)} and ${reach(usual)}`);
   }
 }
+for (const [name, apart] of [["desk_for_two", 0.95], ["exam_desk", 1.05], ["computer_desk", 1.25], ["lecture_seat", 1.0], ["cinema_seat", 0.95]]) for (const s of [furniture.thing(name, false), fine.thing(name)]) { // rows stand so close
+  let [front, back] = [0, 0];
+  for (let n = 0; n < s.points.length; n += 3) if (s.points[n + 1] > 0.5) { front = Math.min(front, s.points[n + 2]); back = Math.max(back, s.points[n + 2]); }
+  if (back - front > apart) say(`the back of a ${name} goes through the one behind it: ${(back - front).toFixed(2)} m`);
+}
 function checkBody(name, s, most) {
   if (!s.order.length || !numbers(s.points) || !numbers(s.normals) || !numbers(s.colors) || Math.max(...s.order) >= s.points.length / 3) say(`the ${name} is not a proper body`);
   const skins = s.skins.map(([start, skin], n) => [start, s.skins[n + 1]?.[0] ?? s.order.length, skin]);

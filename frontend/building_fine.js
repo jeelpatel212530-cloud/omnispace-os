@@ -144,7 +144,7 @@ const buildingFine = (() => {
       set(s, -0.3, -0.22, 0.08, (t) => { page(t, 0, 0.736, 0, 0xf6f7f4, 0.3, 0.21, 0.008); t.box(-0.001, 0.744, -0.1, 0.001, 0.7445, 0.1, 0xb9bdc2, { faces: "Y" }); for (let n = 0; n < 9; n += 1) t.box(-0.14, 0.7441, -0.085 + n * 0.018, -0.03 - ((n * 5) % 4) * 0.012, 0.7443, -0.082 + n * 0.018, 0x4a5f8a, { faces: "Y" }); });
       pen(s, -0.1, 0.736, -0.26, 0x2f5ea8);
       book(s, 0.34, 0.736, -0.25, 0x2f6b8f, -0.15); book(s, 0.35, 0.761, -0.25, 0xb5662f, 0.1);
-      set(s, -0.3, 0.24, 0.05, FINE.chair); set(s, 0.31, 0.29, -0.12, FINE.chair);
+      set(s, -0.3, 0.17, 0.04, FINE.chair); set(s, 0.31, 0.185, -0.06, FINE.chair); // the next row begins 0.95 m behind
     },
     exam_desk(s) {
       board(s, -0.32, 0.705, -0.45, 0.32, 0.735, -0.03, BIRCH);

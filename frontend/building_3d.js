@@ -1171,7 +1171,7 @@ dark_glass: () => (LEVELS[level].plain ? new THREE.MeshStandardMaterial({ vertex
       shown = next;
       mode = nextMode;
       if (inside && inside.floor !== next.floor) { inside = null; mode = next.outside ? "outside" : "open"; }
-      if (changed) { build(); light(); }
+      if (changed) { build(); light(); } else if (nearThings()) light(); // into another room of the same floor
       if (!turned) { // a house is looked at from the side, a floor from above, and a long one lies along a narrow screen
         look.pitch = mode === "outside" ? 0.42 : 0.72;
         look.yaw = camera.aspect < 1.05 && plan.size.w > plan.size.d * 1.3 ? -1.2 : -0.6;
