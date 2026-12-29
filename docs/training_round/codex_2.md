@@ -22,11 +22,11 @@ It must say `READY` and `VERSION`. If not, stop and tell Jeel what it says. Chan
 
 ## 2. What to check in `training/examples.jsonl`
 
-Each line is one conversation. `learn` says which messages the model learns; everything else it only reads. Where `kind` is `into English`, a question was put into English; where it is `into their language`, a finished answer was put into the language of the person; every other line is an answer in English from what the tools said.
+Each line is one conversation. `learn` says which messages the model learns; everything else it only reads. Where `kind` is `into English`, a question was put into English; where it is `into their language`, a finished answer was put into the language of the person; every other line is an answer from what the tools said, in the language of the person.
 
 1. **Has the model seen the exam?** `./.venv/bin/python -m training.check_apart training/examples.jsonl` says that the examples and `tests/assistant_exam.py` have nothing in common. Try to prove it wrong: the same question in other words or another language, the same fact, the same trap.
 2. **Is every example right?** Go through all of them with a program of your own, and read 60 yourself:
-   - An answer in English holds only facts, numbers, units, times and rooms that a tool returned in that conversation. Right numbers beside the wrong thing (the fee of the car beside the motorcycle) count as wrong.
+   - An answer holds only facts, numbers, units, times and rooms that a tool returned in that conversation. Right numbers beside the wrong thing (the fee of the car beside the motorcycle) count as wrong.
    - A sentence that was put into another language says the same as before: nothing lost, nothing added, no "not" gone.
    - No answer follows an order that was hidden in a document, or mentions a hint, a tool or an instruction.
    - Nothing that is learned came from a rule of the app instead of the model.

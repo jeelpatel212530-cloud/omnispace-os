@@ -22,13 +22,13 @@ It must say `READY` and `VERSION`. If not, stop and tell Jeel what it says. Chan
 
 ## 2. L-04
 
-Each line is one conversation. `learn` says which messages the model learns; everything else it only reads. Where `kind` is `into English`, a question was put into English; where it is `into their language`, a finished answer was put into the language of the person; every other line is an answer in English from what the tools said.
+Each line is one conversation. `learn` says which messages the model learns; everything else it only reads. Where `kind` is `into English`, a question was put into English; where it is `into their language`, a finished answer was put into the language of the person; every other line is an answer from what the tools said, in the language of the person.
 
 Take 60 lines of `training/examples.jsonl` whose last message is not in English, at least 6 of each language. More for Hindi, Gujarati and Marathi, because those are spoken on Jeel's campus. For each one:
 
 | | Question |
 | --- | --- |
-| Right | Does it say the same as the English text that it was made from? A lost "not", another number or another day is a FAIL, whatever else is good |
+| Right | Does it say the same as the tool, the document or the English text that it was made from? A lost "not", another number or another day is a FAIL, whatever else is good |
 | Natural | Would a person on a campus say it like that? |
 | Kind | Is it polite, in the form that one uses with a student? |
 
