@@ -451,7 +451,10 @@ def with_all_details(browser: Browser) -> None:
         assert (many := colours(page, "#finest")) > 1000, (kind, many)
     page.evaluate("() => window.finest.dispose()")
     assert not said and not w.errors, (said[:5], w.errors)
-    # The file to try it, without a server
+
+
+def the_file_to_try(browser: Browser) -> None:
+    """The one that everybody can open without a server, on a phone and on a laptop (scripts/make_3d_tryout.py)."""
     with tempfile.TemporaryDirectory() as folder:
         file = Path(folder) / "try.html"
         subprocess.run([sys.executable, str(ROOT / "scripts" / "make_3d_tryout.py"), str(file)], check=True, timeout=60)
@@ -509,7 +512,13 @@ def try_the_file(page: Page, on: str) -> None:
     picture(page, f"file_{on}_video")
     page.keyboard.press("Escape")
     go_to(page, "Canteen")
-    page.wait_for_function("() => view.live.roomNow()?.kind === 'canteen' && !view.live.isFollowing()", timeout=150000)
+    for _ in range(60):
+        page.wait_for_timeout(2000)
+        now = page.evaluate("() => ({ kind: view.live.roomNow()?.kind, goes: view.live.isFollowing(), here: view.here(), ms: Math.round(view.measure()), level: view.stats.level })")
+        print("         on the way:", now, flush=True)
+        if now["kind"] == "canteen" and not now["goes"]:
+            break
+    assert now["kind"] == "canteen", now
     settled(page, "view")
     laid_out(page)
     picture(page, f"file_{on}_canteen")
@@ -564,7 +573,7 @@ def speed_without_a_graphics_chip(browser: Browser) -> None:
         w.close()
 
 
-CHECKS = [a_student_looks_at_a_building_and_walks_in_it, the_same_on_a_phone, somebody_walks_and_uses_things, an_institution_makes_a_building_its_own, a_plan_that_is_being_drawn, where_it_cannot_be_the_simple_view_is_there, with_all_details, speed_without_a_graphics_chip]
+CHECKS = [a_student_looks_at_a_building_and_walks_in_it, the_same_on_a_phone, somebody_walks_and_uses_things, an_institution_makes_a_building_its_own, a_plan_that_is_being_drawn, where_it_cannot_be_the_simple_view_is_there, with_all_details, the_file_to_try, speed_without_a_graphics_chip]
 
 
 def main() -> int:

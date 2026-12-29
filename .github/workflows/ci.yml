@@ -180,7 +180,8 @@ jobs:
         part:
           - { name: "on a laptop, on a phone and where it cannot be", checks: "a_student the_same a_plan where_it", pictures: pictures-3d }
           - { name: walking and making it your own, checks: "somebody an_institution", pictures: pictures-3d-own }
-          - { name: "all details, the file to try, and speed", checks: "with_all speed", pictures: pictures-3d-file }
+          - { name: "all details, and speed", checks: "with_all speed", pictures: pictures-3d-best }
+          - { name: the file to try, checks: "the_file", pictures: pictures-3d-file }
     if: ${{ !cancelled() && (needs.verify.result == 'success' || contains(fromJSON('["browser", "3D view"]'), inputs.only)) }}
     runs-on: ubuntu-latest
     needs: verify

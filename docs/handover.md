@@ -22,7 +22,7 @@ What it does, what is made up and why Three.js: [building_design.md](building_de
 - `building_shapes.js`, `building_furniture.js`, `building_light.js` and `building_fine.js` only calculate and are tested with Node (`tests/test_building_3d.py`, 60 plans by chance, and every way of `way_inside.py` can be walked in the picture). `building_3d.js` draws.
 - A new file for the 3D view belongs into four places: `class="for-3d"` in `index.html`, `HASHED_ASSETS` in `scripts/sync_asset_version.py`, `SCRIPTS` in `scripts/make_3d_tryout.py`, and the list in `tests/test_building_3d.py`.
 - New names of Three.js in `building_3d.js` need `scripts/make_three.sh` once more (a test says so).
-- A browser for tests has no graphics chip and would only ever show the fastest level, so the check `with_all_details` asks for the best one. That browser: `tests/e2e/test_detailed_3d.py` starts it with switches that let the processor draw. On GitHub: *Run workflow*, *3D view*, in three parts side by side. Its pictures are the downloads that begin with "pictures-3d".
+- A browser for tests has no graphics chip and would only ever show the fastest level, so the check `with_all_details` asks for the best one. That browser: `tests/e2e/test_detailed_3d.py` starts it with switches that let the processor draw. On GitHub: *Run workflow*, *3D view*, in parts side by side. Its pictures are the downloads that begin with "pictures-3d".
 - Not done: the campus model (*3D campus*, `workspace_spatial.js`) is as before, because it only knows that a building is there and not its shape; the glTF file holds the plan without windows and furniture; no real phone was measured.
 
 ## 29 December 2026: three additions, built on the branch `claude/campus-pilot-dec28`, for `main`
