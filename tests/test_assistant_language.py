@@ -254,6 +254,10 @@ class TestWithAModel(ModelCase):
 
         self.assertEqual(in_their_language(Mock(seconds=60, chat=chat), "B204 is free on Friday, 46 seats.", "यह कैसे होता है?"), "B204 शुक्रवार को खाली है, 46 सीटें।")
         self.assertIn("Friday = शुक्रवार", asked[0][0]["content"])
+        for answer, right in (("B204 is taken on Thursday from 10:00 to 12:00: Statistics.", "B204 गुरुवार को 10:00 से 12:00 तक बुक है: Statistics."), ("2 rooms are free: B204 (46 seats) and B210 (80 seats).", "दो कमरे खाली हैं: B204 (46 सीटें) और B210 (80 सीटें)।")):
+            model = Mock(seconds=60, chat=lambda *_, said=right, **__: {"content": said, "raw": {}})
+            self.assertEqual(in_their_language(model, answer, "यह कैसे होता है?"), right)
+            self.assertIsNone(in_their_language(Mock(seconds=60, chat=lambda *_, said=answer, **__: {"content": said, "raw": {}}), answer, "यह कैसे होता है?"))
 
     def test_the_question_again_is_no_answer(self) -> None:
         self.add("The last boat goes out at 17:20.", "Boats.txt")

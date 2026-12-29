@@ -188,7 +188,9 @@ def in_their_language(model: AiModel, answer: str, question: str) -> Optional[st
         now = numbers_in(said)
         lost = sorted((was - _given([said]) - {str(int(n) - 12) for n in now if 12 < int(n) < 24} - {"0"}) | (codes - set(_CODE.findall(said))))
         came = sorted(now - _given([answer]) - {str(int(n) + 12) for n in was if n.isdigit() and int(n) < 12} - {"0"}) + sorted(weekdays_in(said) - weekdays_in(answer))  # "On clear Fridays" must not become a Saturday
-        wrong_language = language not in ("en", "hinglish") and (_script(said) != _script(question) or _other_language(question + " " * 5, said) or language_of(said) == "en" and len(said.split()) > 4)
+        lost = [] if codes and lost == [str(len(codes))] else lost  # "दो कमरे: B204, B210" for "2 rooms"
+        own_words = said if (_script(question) or "LATIN") == "LATIN" else re.sub(r"[A-Za-z][\w.]*", lambda m, there=answer: "" if m[0].rstrip(".") in there else m[0], said)  # names stay as they are  # type: ignore[misc]
+        wrong_language = language not in ("en", "hinglish") and (_script(own_words) != _script(question) or _other_language(question + " " * 5, own_words) or language_of(said) == "en" and len(said.split()) > 4)
         claims = _DONE_ABROAD.search(said) and not re.search(r"\b(?:book|reserv|cancel|report)", answer, re.I)  # "Ich habe es gebucht" was not in the answer
         if said and not claims and len(said) < 4 * len(answer) + 80 and not lost and not came and not wrong_language:
             return said
