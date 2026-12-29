@@ -1058,7 +1058,15 @@ dark_glass: () => (LEVELS[level].plain ? new THREE.MeshStandardMaterial({ vertex
       const was = LEVELS[level];
       level = Math.min(to, LEVELS.length - 1);
       stats.level = level;
-      if (was.plain !== LEVELS[level].plain) { forget(); build(); } else nearThings(true);
+      if (was.plain !== LEVELS[level].plain) { // the fine materials cost a slow device too much as well
+        forget();
+        nearThings(true);
+        materials.forEach((m) => { m.map?.dispose(); m.normalMap?.dispose(); m.dispose(); });
+        materials.clear();
+        shapes.forEach((b) => b.geometry.dispose());
+        shapes.clear();
+        build();
+      } else nearThings(true);
       light();
       return true;
     }

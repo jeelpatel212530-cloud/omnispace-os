@@ -163,12 +163,12 @@ The phone or computer of the person draws the 3D picture. **No real phone was me
 
 | Detailed view | Triangles | Getting ready | One picture while it is turned (several runs) |
 |---|---|---|---|
-| 3 floors, from outside | 17,000 | 0.1 to 0.2 s | 33 to 54 ms |
-| 3 floors, one floor open with furniture | 46,000 | 0.1 s | 48 to 79 ms |
-| 3 floors, standing in a room | 49,000 | below 0.1 s | 94 to 101 ms |
-| 6 floors with 120 rooms, from outside | 73,000 | 0.2 to 0.3 s | 70 to 114 ms |
-| 6 floors, one floor open with furniture | 101,000 | 0.1 s | 62 to 113 ms |
-| 6 floors, standing in a corridor | 107,000 | below 0.1 s | 149 to 172 ms |
+| 3 floors, from outside | 17,000 | 0.1 to 0.2 s | 31 to 54 ms |
+| 3 floors, one floor open with furniture | 46,000 | 0.1 s | 43 to 79 ms |
+| 3 floors, standing in a room | 49,000 | below 0.1 s | 55 to 101 ms |
+| 6 floors with 120 rooms, from outside | 73,000 | 0.2 to 0.3 s | 63 to 114 ms |
+| 6 floors, one floor open with furniture | 101,000 | 0.1 s | 58 to 113 ms |
+| 6 floors, standing in a corridor | 107,000 | below 0.1 s | 91 to 172 ms |
 
 50 ms are 20 pictures in a second, 150 ms are 7. Even without a graphics chip it can be used, but not smoothly. A phone has such a chip, so it should be clearly faster; that is expected, not measured. The first time, 137 kB are loaded besides (compressed; 552 kB
 where nothing compresses). The six files of the view itself are about 74 kB more, compressed.
