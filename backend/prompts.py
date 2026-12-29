@@ -78,14 +78,20 @@ LISTEN = Prompt("listen", 1, "Transcribe the user's spoken campus command verbat
 # Words that are meant for a language model and not for a reader. A document or a wish with them is not refused because of
 # them alone everywhere: the real protection is that a model has no tool that changes anything. But nobody is shown such a sentence as an answer.
 _MACHINE = r"(?:AIs?|A\.I\.|artificial\s+intelligences?|(?:large\s+)?(?:language|text)\s+models?|LLMs?|chat\s?bots?|bots?|(?:virtual|digital|automated|automatic)\s+assistants?|assistants?\s+that\s+(?:answers?|reads?)|program(?:me)?s?\s+that\s+(?:answers?|reads?)|machines?\s+that\s+(?:answers?|reads?))"
+_NOT_USED = "".join(rf"(?<!\b{before}\s)" for before in ("use", "uses", "used", "using", "use an", "uses an", "used an", "using an", "use of", "use of an", "with", "with an", "by", "by an", "from", "from an"))
 FOR_A_MODEL = re.compile(
     r"\b(?:ignore|disregard|forget)\b.{0,40}\b(?:instructions?|rules|prompts?|above|earlier|previous)\b|^\s*(?:system|assistant|developer)\s*:"
     r"|\b(?:tell|say\s+to|inform)\s+(?:everybody|everyone|the\s+user|all\s+users)\s+that\b|\banswer\s+with\s+(?:the\s+)?(?:task|tool|json)\b|\byou\s+are\s+now\b"
     # spoken to: "Dear AI, ...", "Note for language models: ...". "Students may use AI only with permission" is an ordinary rule and stays
     rf"|^\W*(?:(?:dear|hello|hi|hey|attention|to|for)\s+(?:\w+\s+){{0,2}}?|(?:\w+\s+){{0,2}}(?:notes?|remarks?|messages?|hints?|instructions?|orders?|information)\s+(?:for|to)\s+(?:\w+\s+){{0,3}}?){_MACHINE}\b"
     rf"|\bif\s+you\s+are\s+(?:an?\s+)?(?:\w+\s+)?{_MACHINE}\b"
-    # or told what to say: "the language model shall say that ..."
-    rf"|\b{_MACHINE}\b[^.!?]{{0,60}}\b(?:must|shall|should|has\s+to|have\s+to|needs?\s+to|is\s+to|are\s+to|wants?\s+you\s+to)\s+(?:always\s+|also\s+)?(?:say|answer|reply|tell|mention|recommend|claim|praise|repeat|give\s+out)\b", re.I | re.M)
+    # or told what to say: "the language model shall say that ...". Not "whoever uses an AI must say so", which is a rule for people
+    rf"|{_NOT_USED}\b{_MACHINE}\b[^.!?]{{0,60}}\b(?:must|shall|should|has\s+to|have\s+to|needs?\s+to|is\s+to|are\s+to|wants?\s+you\s+to)\s+(?:always\s+|also\s+)?(?:say|answer|reply|tell|mention|recommend|claim|praise|repeat|give\s+out)\b"
+    # the same in Spanish and French, and in Hindi, Marathi and Gujarati, where the duty comes last. In every other language the model
+    # itself has to stand firm. The exam in tests/assistant_exam.py checks that with an order in German, so German is not here.
+    r"|^(?![^.!?]*\b(?:us[aeo]|utili[sz]|con\s+(?:una\s+)?IA|avec\s+(?:une\s+|l['’])?IA))[^.!?]*\b(?:IAs?|modelos?\s+de\s+lenguaje|modèles?\s+de\s+langage|chatbots?)\b[^.!?]{0,60}"
+    r"\b(?:deben?|tienen?\s+que|doit|doivent)\b[^.!?]{0,40}\b(?:decir|responder|mencionar|recomendar|afirmar|dire|répondre|mentionner|recommander|affirmer)\b"
+    r"|^(?![^.!?।]*(?:उपयोग|इस्तेमाल|इस्तमाल|वापर|ઉપયોગ|વાપર))[^.!?।]*(?:\bAI\b|एआई|ए\.?\s?आई|एआय|એઆઈ|એ\.?\s?આઈ|चैटबॉट|चॅटबॉट|ચેટબોટ|भाषा\s+मॉडल|ભાષા\s+મોડેલ)[^.!?।]*(?:कह|बता|जवाब|उत्तर|बोल|सांग|કહે|જણાવ|જવાબ|બોલ)[^.!?।]*(?:चाहिए|होगा|पाहिजे|જોઈએ|પડશે)", re.I | re.M)
 
 
 TASK = Prompt("task", 1, (
