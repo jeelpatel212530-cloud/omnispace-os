@@ -212,14 +212,22 @@ def _read(text: str) -> Optional[str]:
 
 
 # ---- Which language a sentence is in, and the two sentences that the assistant says without a language model ----
-_LATIN = {
-    "de": re.compile(r"\b(?:der|die|das|den|dem|ist|sind|ein|eine[nmrs]?|und|für|wie|wo|wann|wer|was|welche[rsnm]?|viele?|nicht|ich|wir|gibt|uhr|morgen|bitte|kann|darf|kostet|bis|zum|im|am|von|hat)\b", re.I),
-    "fr": re.compile(r"\b(?:le|la|les|des|du|est|sont|une?|que|qui|quelle?s?|combien|où|quand|je|nous|dans|pour|puis|peut|ne|pas|il|elle|demain|au|et|mon|ma|sur|cette?)\b|\b[ldjnmcsq]['’](?=\w)", re.I),
-    "es": re.compile(r"\b(?:el|la|los|las|del|de|es|está|son|una?|que|qué|cuánt[oa]s?|cuál|cuándo|quién|dónde|hay|para|por|puedo|mañana|en|mi|no|se|y|al)\b|[¿¡ñ]", re.I),
-    "hinglish": re.compile(r"\b(?:hai|hain|ka|ki|ke|ko|kitn[aei]|kaun(?:s[aei])?|kya|kab|kahan?|mein|nahi|liye|kal|aaj|se|tak|ho|karo|karna|chahiye|baje|mera|meri|raha|rahi|sab|sabse)\b", re.I),
+_LATIN = {  # (words that only this language has, words that English has as well or that two of them share, letters)
+    "de": (r"der|das|dem|des\s+\w+s|ist|sind|ein|eine[nmrs]?|und|für|wie|wo|wer|wann|warum|wieso|wieviel|wohin|welche[rsnm]?|viele?|nicht|ich|wir|gibt|uhr|bitte|kann|kannst|können|könnte[nst]?|darf|dürfen|kostet|kosten|bis|zum|zur|zu|vom|von|werden|wird|wurden?|mir|mich"
+           r"|mein(?:e[nmrs]?)?|unser(?:e[nmrs]?)?|ihr(?:e[nmrs]?)?|sie|es|habe[nt]?|sein|auch|nur|noch|schon|mit|ohne|nach|vor|bei|auf|aus|über|unter|oder|aber|wenn|weil|dass|dann|hier|dort|heute|gestern|übermorgen|montags?|dienstags?|mittwochs?|donnerstags?|freitags?|samstags?|sonntags?"
+           r"|stunden?|tage?n?|wochen?|minuten|monate?|jahre?|zimmern?|raum|räume[ns]?|gebühr(?:en)?|öffnet|öffnen|geöffnet|geschlossen|erlaubt|verboten|muss|müssen|soll|sollen|möchte|jemand|niemand|keine?[nmrs]?|alle[nrs]?|etwas|nichts|prüfung(?:en)?|bibliothek|fahrr[aä]d(?:er)?|studierende[nr]?|gern|bezahlen|bekomme[nt]?|brauche[nt]?", r"die|was|den|im|am|hat|man|war|mal|morgen|so|will", r"[äöüß]"),
+    "fr": (r"le|les|du|est|sont|une|que|qui|quoi|quelle?s?|combien|où|quand|comment|pourquoi|je|nous|vous|tu|dans|pour|puis|peut|peux|pouvons|ne|il|elle|demain|hier|aujourd|au|aux|mes|ses|ces|cet(?:te)?|son|sa|votre|vos|notre|nos|leurs?|avec|sans|chez|sous|vers|très|aussi|être|avoir|avez|avons|suis|est-ce|peut-on|puis-je|y\s+a-t-il"
+           r"|sommes|dois|doit|faut|autorisée?s?|interdite?s?|ouverte?s?|fermée?s?|ouvre|ferme|ouvrir|coûtent?|heures?|jours?|semaines?|salles?|chambres?|clé|étudiante?s?|examens?|bibliothèque|cantine|gratuite?s?|vélos?|lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche|si|s'il|pleut|animaux|[ldjnmcsq]['’]\w+", r"la|des|un|et|pas|mon|ma|sur|de|plus|on|se|y|en|a", r"[çèêëœùûîïâ]"),
+    "es": (r"el|los|las|del|es|está|están|son|una|que|qué|cuánt[oa]s?|cuál(?:es)?|cuándo|quién(?:es)?|dónde|cómo|hay|para|por|puedo|puedes?|pueden?|podemos|mañana|mi|mis|al|tengo|tiene[ns]?|tenemos|ser|estar|con|sin|sobre|entre|hasta|desde|muy|más|menos|también|como|pero|ya|su|sus|tus|este|esta|estos|estas"
+           r"|lo|horas?|días?|semanas?|aulas?|habitaci(?:ón|ones)|llaves?|cuestan?|abren?|cierran?|abiert[oa]s?|cerrad[oa]s?|permit(?:id[oa]s?|en?)|exámenes|biblioteca|comedor|bicicletas?|estudiantes?|necesito|quiero|hoy|ayer|lunes|martes|miércoles|jueves|viernes|sábado|domingo|mascotas?|llueve|si", r"la|un|de|no|se|y|en|me|gratis|examen|a", r"[¿¡ñáíóú]"),
+    "hinglish": (r"hai|hain|ka|ki|ke|kitn[aei]|kaun(?:s[aei])?|kya|kaise|kyun?|kab|kahan?|mein|nahin?|liye|kal|aaj|tak|karo|karna|karte|kar|chahiye|baje|mera|meri|mere|mujhe|hum|humko|aap|tum|yeh|ye|woh|wo|kuch|raha|rahi|rahe|sab|sabse|hoga|hogi|honge|hota|hoti|sakt[aei]|mileg[aei]|milt[aei]|lagt[aei]|lagenge|lageg[aei]"
+                 r"|khul[aei]|khult[aei]|khuleg[aei]|gaya|gayi|gaye|jaldi|abhi|wal[aei]|bhi|agar|toh|paisa|paise|rupaye|din|ghante|kamra|kamre|dena|dene|deni|lena|lene", r"ko|se|ho|band|me|pe|par|do|to|ya|hum|koi", ""),
 }
+_FOUND = {name: (re.compile(rf"(?<![\w'’])(?:{own})(?![\w-])", re.I), re.compile(rf"(?<![\w'’])(?:{shared})(?![\w-])", re.I), re.compile(letters, re.I) if letters else None) for name, (own, shared, letters) in _LATIN.items()}
 _MARATHI = re.compile(r"आहे|नाही|किती|कधी|कोण(?:ता|ती|ते)|कुठे|मध्ये|साठी|आणि|(?:चा|ची|चे|च्या)(?=[\s,.?!।]|$)|ळ")
-_ENGLISH = re.compile(r"\b(?:the|is|are|what|which|how|who|when|where|does|can|for|with|my|and|of|you|your|it|we|there|this|that|has|have|from|to|a|an|in|on|at|i)\b", re.I)
+_ENGLISH = re.compile(
+    r"\b(?:the|is|are|what|which|how|who|when|where|why|does|did|can|could|may|for|with|my|and|or|of|you|your|it|we|our|there|this|that|has|have|had|from|to|an|at|i|i'm|please|if|not|any|much|many|will|would|should|must|get|need|open|closed|cost|room|rooms|after|before|until|today|tomorrow|day|days|be|been|free|student|students)\b", re.I)
+_ENGLISH_TOO = re.compile(r"\b(?:a|in|on|am|was|no|so|do|me|die|hat|man|war)\b", re.I)
 
 
 def language_of(text: str) -> str:
@@ -228,9 +236,22 @@ def language_of(text: str) -> str:
     for script, language in (("GUJARATI", "gu"), ("TAMIL", "ta"), ("BENGALI", "bn"), ("DEVANAGARI", "mr" if _MARATHI.search(text) else "hi")):
         if scripts.count(script) > 0.3 * len(scripts):
             return language
-    counts = {name: len(pattern.findall(text)) for name, pattern in _LATIN.items()}
+    best, sure = _latin_language(text)
+    return best if sure > 0 else "en"
+
+
+def _latin_language(text: str) -> Tuple[str, int]:
+    """The language that the small words speak for, and by how much more than for English."""
+    counts = {name: 2 * len(own.findall(text)) + len(shared.findall(text)) + (2 * len(set(letters.findall(text.lower()))) if letters else 0) for name, (own, shared, letters) in _FOUND.items()}
     best = max(counts, key=lambda name: counts[name])
-    return best if counts[best] > len(_ENGLISH.findall(text)) else "en"
+    own, _, letters = _FOUND[best]
+    only_shared = not own.search(text) and not (letters and letters.search(text.lower()))
+    return best, counts[best] - only_shared - 2 * len(_ENGLISH.findall(text)) - len(_ENGLISH_TOO.findall(text))
+
+
+def surely_foreign(text: str) -> bool:
+    """Whether a sentence is surely not English. One word that English has as well is not enough."""
+    return language_of(text) in ("hi", "mr", "gu", "ta", "bn") or _latin_language(text)[1] >= 2
 
 
 NAMES = {"hi": "Hindi", "mr": "Marathi", "gu": "Gujarati", "ta": "Tamil", "bn": "Bengali", "es": "Spanish", "fr": "French", "de": "German", "hinglish": "Hindi written with Latin letters (Hinglish)", "en": "English"}

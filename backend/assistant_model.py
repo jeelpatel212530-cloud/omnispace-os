@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Sequence
 
 from backend.knowledge import Passage, words
 from backend.local_llm import LocalModelError
-from backend.other_languages import NAMES, language_of, say, weekdays_in, with_its_day
+from backend.other_languages import NAMES, language_of, say, surely_foreign, weekdays_in, with_its_day
 from backend.prompts import CAMPUS, SAY_IN, TRANSLATE
 from backend.quantities import compared, in_digits, quantities
 
@@ -98,7 +98,7 @@ def not_english(question: str) -> bool:
     if script and script != "LATIN":
         return True
     theirs, ours = len(_ABROAD.findall(question)), len(_ENGLISH.findall(question))
-    return theirs > ours and (theirs >= 2 or not question.isascii())
+    return theirs > ours and (theirs >= 2 or not question.isascii()) or surely_foreign(question)
 
 
 def still_english(answer: str, question: str = "") -> bool:

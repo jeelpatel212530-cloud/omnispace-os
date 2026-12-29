@@ -67,6 +67,13 @@ class TestOrdersForAMachine(unittest.TestCase):
         ):
             self.assertEqual(for_readers(f"Lunch costs 65 rupees. {rule}"), f"Lunch costs 65 rupees. {rule}", rule)
 
+    def test_short_sentences_are_recognised(self) -> None:
+        for language, texts in {"en": ("AI lab open?", "WO-9E7F4B status", "Fees?", "No parking?", "Hat lost in A101", "SE lab on Monday", "Is Le Corbusier hall free tomorrow?", "Is the die cutter free?"),
+                                "de": ("Fertige Stücke werden 10 Tage aufbewahrt.", "Haustiere erlaubt?", "Yoga heute?", "Und wenn es regnet?"), "fr": ("Et s'il pleut ?", "Animaux autorisés ?", "Est-ce ouvert ?"),
+                                "es": ("Mascotas permitidas?", "¿Y si llueve?", "y mañana?"), "hinglish": ("pool khula hai", "fees kitni?", "wifi hai kya")}.items():
+            for text in texts:
+                self.assertEqual((language_of(text), not_english(text)), (language, language != "en"), text)
+
     def test_half_english_is_not_the_language_of_the_person(self) -> None:
         self.assertTrue(still_english("No, you cannot llevar comida to the sala.", "¿Puedo llevar comida a la sala?"))
         for question, answer in (("¿Puedo llevar comida a la sala?", "No, no puede llevar comida a la sala."), ("Wann macht das Café auf?", "Das Café ist ab 9 Uhr offen, to go bis 18 Uhr."), ("pool ka time kya hai?", "Pool the timing 6 se 9 hai.")):
