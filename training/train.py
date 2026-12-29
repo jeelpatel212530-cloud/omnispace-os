@@ -169,12 +169,19 @@ def merge(folder: Path, tidy: bool = False) -> None:
     pairs = {k.removeprefix("base_model.model.").removesuffix(".lora_A.weight"): (v, small[k.replace(".lora_A.", ".lora_B.")]) for k, v in small.items() if ".lora_A." in k}
     there, out, card = Path(snapshot_download(base, allow_patterns=["*.json", "*.safetensors", "*.txt", "*.jinja"])), folder / "merged", "cuda" if torch.cuda.is_available() else "cpu"
     out.mkdir(exist_ok=True)
+    config = json.loads((there / "config.json").read_text(encoding="utf-8"))
+    tied = config.get("tie_word_embeddings", False)  # then the words that go in and those that come out are one table, and a second one in the files is a left-over that llama.cpp would use
     for file in sorted(there.iterdir()):
         if file.suffix != ".safetensors":
-            shutil.copy(file, out / file.name)
+            text = file.read_text(encoding="utf-8")
+            if tied and file.name.endswith(".index.json"):
+                index = json.loads(text)
+                index["weight_map"].pop("lm_head.weight", None)
+                text = json.dumps(index)
+            (out / file.name).write_text(text, encoding="utf-8")
             continue
         with safe_open(file, "pt") as one:
-            tensors = {name: one.get_tensor(name) for name in one.keys()}
+            tensors = {name: one.get_tensor(name) for name in one.keys() if not (tied and name == "lm_head.weight")}
         for name, tensor in tensors.items():
             if (key := name.removesuffix(".weight")) in pairs:
                 a, b = (x.to(card).float() for x in pairs.pop(key))
