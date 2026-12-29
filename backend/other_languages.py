@@ -283,6 +283,20 @@ SAY = {
 }
 
 
+_PLACE_IS = {
+    "hi": "{room} {house} में है, मंज़िल {floor}।", "mr": "{room} {house} मध्ये आहे, मजला {floor}.", "gu": "{room} {house} માં છે, માળ {floor}.", "ta": "{room} {house} கட்டிடத்தில் உள்ளது, தளம் {floor}.",
+    "bn": "{room} {house} ভবনে আছে, তলা {floor}।", "es": "{room} está en {house}, planta {floor}.", "fr": "{room} se trouve dans {house}, étage {floor}.", "de": "{room} ist in {house}, Etage {floor}.",
+    "hinglish": "{room} {house} mein hai, floor {floor}.",
+}
+
+
+def place_in_words(answer: str, question: str) -> str:
+    """Where a room is, in the language of the question and without a language model. "" if the answer says anything else."""
+    found = re.fullmatch(r"(?:Directions to [^:]+: )?(?P<room>[\w-]+) is (?:an? [\w /-]+ for \d+ people(?:, with [^,]+)?, )?in (?P<house>[^.,]+), Floor (?P<floor>-?\w+)\.", answer.strip())
+    form = _PLACE_IS.get(language_of(question))
+    return form.format(**found.groupdict()) if found and form else ""
+
+
 def say(what: str, question: str) -> str:
     """One of the sentences above, in the language of the question."""
     return SAY[what][language_of(question)]

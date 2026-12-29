@@ -30,7 +30,7 @@ from backend.extra_rights import current_rights, role_at, role_for
 from backend.institution_parts import is_on
 from backend.knowledge import Knowledge, words
 from backend.local_llm import LocalModel
-from backend.other_languages import in_english, say, what_is_unclear, with_its_day
+from backend.other_languages import in_english, place_in_words, say, what_is_unclear, with_its_day
 from backend.outside_words import may_go_outside
 from backend.prompts import CAMPUS, ROOMS_ONLY, SAY_IN, TRANSLATE
 from backend.source_reader import floor_of
@@ -721,6 +721,10 @@ class AICopilotAgent:
                 answer = self._answer(again, None, True, on_screen)
             except (PermissionDeniedError, ValueError):
                 pass
+        if answer.tool == "space_wayfinding" or re.match(r"(?:where is|in which building is)\b", again.text):
+            place = place_in_words(answer.text, spoken)
+            if place:
+                return replace(answer, text=place)
         found, first = self._found_in_documents_or_model(again, answer, on_screen, spoken), True
         if found.tool == "help" or found.tool == "local_model" and not found.suggestion and not re.search(r"\d", found.text) and (says_nothing(found.text) or found.text == say("unknown", spoken)):
             found, first = self._found_in_documents_or_model(again, answer, on_screen), False

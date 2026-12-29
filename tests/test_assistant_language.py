@@ -145,9 +145,9 @@ class TestWithAModel(ModelCase):
         said = self.ask("Wie viele Sitzplätze hat S102?")
         self.assertEqual((said["response"], said["llm_provider"]), ("S102 hat 120 Sitzplätze, Etage 1.", "local_llm"))
         self.assertIn("120", self.asked[-1]["messages"][-1]["content"])  # the answer of the code is what gets translated
-        self.answers = ["Where is S102?", "S102 ist im Science Block, Floor 1."]
-        way = self.ask("Wo ist der Raum S102 bitte?")
-        self.assertEqual((way["response"], way["ui_action"]["type"]), ("S102 ist im Science Block, Floor 1.", "open_nav"))
+        for question, english, place in (("Wo ist der Raum S102 bitte?", "Where is S102?", "S102 ist in Science Block, Etage 1."), ("S102 કઈ બિલ્ડિંગમાં છે?", "Is S102 free?", "S102 Science Block માં છે, માળ 1.")):
+            self.answers = [english]  # and no more of the model: a place is said without it
+            self.assertEqual(self.ask(question)["response"], place)
         for wrong in ("S102 hat 12 Sitzplätze, Etage 1.", "S101 hat 120 Sitzplätze, Etage 1.", "S102 hat 120 Sitzplätze, Etage 1. Ich habe es gebucht."):  # a number or a room lost, or more than was said
             self.answers = ["How many seats does S102 have?", wrong, wrong]
             self.assertNotEqual(self.ask("Wie viele Sitzplätze hat S102?")["response"], wrong)
