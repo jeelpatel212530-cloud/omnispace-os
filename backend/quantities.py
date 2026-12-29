@@ -80,13 +80,22 @@ def _so_at(sentence: str, clock: str, later: bool) -> str:
     return ", so that is too early" if not later and re.search(begin, sentence, re.I) else _so(sentence, clock, later)
 
 
+_SINCE = re.compile(r"\bago\b|\b(?:minutes?|hours?|days?|weeks?|months?)\s+(?:too\s+)?late\b", re.I)
+_UNTIL = re.compile(r"\b(?:minutes?|hours?|days?|weeks?|months?)\s+(?:too\s+)?(?:early|before|ahead|in\s+advance)\b", re.I)
+_BEFORE_IT = re.compile(r"\b\d+\s+(?:\w+\s+)?(?:minutes?|hours?|days?|weeks?|months?)\s+(?:before|ahead|earlier|in\s+advance|beforehand)\b", re.I)
+_SINCE_IT = re.compile(r"\b\d+\s+(?:\w+\s+)?(?:minutes?|hours?|days?|weeks?|months?)\s+(?:after|late|later)\b", re.I)
+
+
 def compared(question: str, sources: Sequence[str]) -> List[str]:
     """
     "20 days is more than 15 days", for a question like "The term began 20 days ago, may I still change?". A small model takes 20 for less than 15 now
     and then. `sources`: sentences, the ones closest to the question first; the first with the same unit counts.
     """
-    said = []
-    for n, unit in quantities(in_digits(question)):  # "three weeks ago" too
+    said, words = [], in_digits(question)
+    # "It began 40 minutes ago" is about what holds after the start, not about being there "20 minutes before the start"
+    side = _BEFORE_IT if _SINCE.search(words) else _SINCE_IT if _UNTIL.search(words) else None
+    sources = sorted(sources, key=lambda s: bool(side and side.search(digits(s))))
+    for n, unit in quantities(words):  # "three weeks ago" too
         if unit not in _COMPARED:
             continue
         number, called, first = float(n), unit, ""
