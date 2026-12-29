@@ -494,7 +494,8 @@ const building3d = (() => {
     }
 
     // ---- where one looks from ---------------------------------------------------------------------
-    const look = { yaw: -0.6, pitch: 0.62, zoom: 1, apart: 1 };
+    const look = { yaw: -0.6, pitch: 0.42, zoom: 1, apart: 1 };
+    let turned = false; // by somebody: from then on the view is not chosen for them
     let inside = null; // {x, y, floor, yaw, pitch}, when somebody stands in the building
     let middle = null; // what the view turns around, if not the middle of the building
     const now = { yaw: look.yaw, pitch: look.pitch, far: 0, x: 0, y: 0, z: 0, fov: 32 }; // on the screen
@@ -773,6 +774,10 @@ const building3d = (() => {
       mode = nextMode;
       if (inside && inside.floor !== next.floor) { inside = null; mode = next.outside ? "outside" : "open"; }
       if (changed) { build(); light(); }
+      if (!turned) { // a house is looked at from the side, a floor from above, and a long one lies along a narrow screen
+        look.pitch = mode === "outside" ? 0.42 : 0.72;
+        look.yaw = camera.aspect < 1.05 && plan.size.w > plan.size.d * 1.3 ? -1.2 : -0.6;
+      }
       drawMarks(next);
       where();
       go(first);
@@ -790,7 +795,7 @@ const building3d = (() => {
     // ---- moving --------------------------------------------------------------------------------------------
     const turnBy = (yaw, pitch) => {
       if (inside) { inside.yaw += yaw; inside.pitch = Math.max(-1.1, Math.min(1.1, inside.pitch + pitch)); }
-      else { look.yaw += yaw; look.pitch = Math.max(0.08, Math.min(1.5, look.pitch + pitch)); }
+      else { turned = true; look.yaw += yaw; look.pitch = Math.max(0.08, Math.min(1.5, look.pitch + pitch)); }
     };
     const nearer = (by) => { look.zoom = Math.max(0.5, Math.min(9, look.zoom * by)); };
     function walkTo(x, y) {
