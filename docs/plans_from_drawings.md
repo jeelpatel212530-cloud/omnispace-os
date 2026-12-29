@@ -1,0 +1,59 @@
+# A building from its drawing
+
+**Plan a building > From a drawing or a photo** makes a building out of its floor plan: a photo, a scan, a PDF, a CAD drawing or an SVG. Only the admin, and people with the right
+"Change buildings and rooms", see this page. The result is a plan like every other one there ([building_design.md](building_design.md)): flat and in 3D, to be corrected by hand, and into the campus with **Publish**.
+
+**A program reads the drawing, and it makes mistakes.** So the drawing lies under the plan, everything that was guessed has a dashed edge, and nothing gets into the campus before
+somebody has ticked "I have compared this plan with the drawing".
+
+## What can be read
+
+| File | How |
+| --- | --- |
+| DXF from AutoCAD, Revit, ArchiCAD, LibreCAD ... | Best. Lines, words and the size come from the file. Floors beside each other become floors of the building |
+| PDF from a drawing program | Every page is a floor. Words come from the file, the size from "1:100" on a sheet of its true size |
+| SVG | Lines and words come from the file |
+| Photo or scan: JPG, PNG, WebP, TIFF, BMP, GIF | The paper is straightened and the shadow taken out. The names in it need a language model that sees pictures (below), or you type them |
+| A sketch by hand | Closed walls are found like in a drawing. Without them the language model has to say where the rooms are |
+| DWG, Revit, IFC, SketchUp, HEIC, Word, PowerPoint | Not possible. The page says what to save it as |
+
+At most 10 MB, 8 floors in one file, 400 rooms.
+
+## The steps
+
+1. Choose the file. If you know how long the building is from left to right, say it: most drawings do not.
+2. The plan is there after some seconds. If your institution has a language model that sees pictures, it now reads the names, twelve rooms at a time, while you can already work.
+3. **Next room to look at** goes through everything that was guessed. *It is right*, or change it: kind, number, name, seats, size. A room can also become a corridor or stairs here.
+4. Set the **real length** if the page says that the size was guessed. All rooms and the drawing change with it.
+5. **Publish**, with the tick.
+
+## How it works
+
+1. `backend/plan_files.py`, a separate program with a limit of time and memory and without any secret of the server, opens the file.
+2. `backend/plan_sight.py` finds walls, closes doors, and takes what is enclosed as rooms. This is arithmetic (NumPy), no language model: the same drawing always gives the same rooms, and nobody can write
+   something into a drawing that changes it.
+3. Words that the file holds are used as they are. Otherwise the rooms are cut out and shown, numbered, to the language model (`backend/plan_reading.py`). It only says what is written in room No. 7;
+   where No. 7 is was found in step 2. What it answers is checked like a form: kinds from the list, numbers and names with a limit. An instruction in a drawing is only a strange name.
+4. Rooms become rectangles in metres that share their walls. How large a metre is comes, in this order, from: your length, the drawing program, the sizes written in the rooms, the scale on the sheet, the doors.
+
+## The language model
+
+| Where | Setting |
+| --- | --- |
+| On your own server | `LOCAL_VISION_MODEL`, for example `qwen3-vl:4b-instruct`, at the same address as `LOCAL_LLM_URL` ([local_model.md](local_model.md)) |
+| On a computer in the campus | "Name of a model that reads pictures of floor plans" when it is connected ([campus_computers.md](campus_computers.md)) |
+| None | Walls, and the words in PDF, DXF and SVG, are read all the same. In photos you type the names |
+
+**The drawing stays in the institution.** If your admin chose Gemini, OpenAI or Claude for the assistant, that service can read the names of one drawing, but only after somebody has ticked it for this one drawing
+(or pressed *Send it*). An institution on its own server never has this choice.
+
+## How well it works
+
+RESULTS
+
+## Limits
+
+- Every room is a rectangle. A round room, or one with many corners, becomes the largest rectangle inside of it and is marked. Wings at an angle are found badly.
+- Furniture that touches the walls can cut a room in two. Rooms without a wall between them become one.
+- Upper floors are laid with their upper left corner on that of the ground floor. If a floor is smaller, move it.
+- A photo of a building from outside does not show its rooms. Describe such a building in words.

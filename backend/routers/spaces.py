@@ -533,6 +533,7 @@ class BlueprintExtractReq(Body):
     blueprint_notes: LongText = ""
     blueprint_base64: FileText = ""
     auto_publish: bool = False
+    picture_outside: bool = False  # this one picture may go to the AI service that the admin chose
 
 
 class SpatialPublishReq(Body):
@@ -2063,7 +2064,7 @@ def extract_spatial_blueprint(target_tenant_id: str, req: BlueprintExtractReq, r
         resolved_tenant, resolved_role = _resolve_actor(request, req.tenant_id, req.role)
         return spatial_ai_engine.extract_from_blueprint(
             resolved_role, resolved_tenant, target_tenant_id,
-            req.filename, req.blueprint_notes, req.blueprint_base64, req.auto_publish,
+            req.filename, req.blueprint_notes, req.blueprint_base64, req.auto_publish, req.picture_outside,
         )
     except Exception as exc:
         _handle_err(exc)

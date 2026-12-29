@@ -18,7 +18,7 @@ Before anybody builds, an architect and the authority have to. The same sentence
    for 400, or step-free without a lift).
 
 You can also begin with a building that is in OmniSpace (its rooms keep their codes; where they really are is not known, so move them) or
-with a saved plan.
+with a saved plan, or with a drawing or a photo of a floor plan: [plans_from_drawings.md](plans_from_drawings.md).
 
 ## Changing it
 
@@ -56,7 +56,7 @@ which is not sent to OmniSpace, and opens Google Maps for the way there. The map
 
 ## Limits
 
-20 floors, 400 rooms, 250 m, 30 plans. Rooms are rectangles beside straight corridors. Reading DXF or IFC files is not possible.
+20 floors, 400 rooms, 250 m, 30 plans. Rooms are rectangles beside straight corridors. IFC, DWG and Revit files cannot be read; DXF, PDF, SVG and pictures can.
 
 ## Why it is drawn without a library
 

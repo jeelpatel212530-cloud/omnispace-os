@@ -43,46 +43,6 @@ class TestWords(CampusCase):
         self.assertIsNone(json_in("I cannot see a plan."))
 
 
-def two_page_pdf() -> bytes:
-    """A real PDF of a drawing program: lines and words of two floors, at 1:100 on their true size."""
-    pages = []
-    for title, code in (("GROUND FLOOR PLAN  SCALE 1:100", 0), ("FIRST FLOOR PLAN  SCALE 1:100", 100)):
-        point = 72 / 0.0254 / 100  # for a metre at 1:100
-        lines, words = ["6 w"], ["BT /F1 14 Tf 60 40 Td (%s) Tj ET" % title]
-        def wall(x1: float, y1: float, x2: float, y2: float) -> None:
-            lines.append(f"{60 + x1 * point:.1f} {80 + y1 * point:.1f} m {60 + x2 * point:.1f} {80 + y2 * point:.1f} l S")
-        for y in (0, 8, 10.5, 18.5):
-            for x in range(0, 24, 8):
-                if y in (0, 18.5):
-                    wall(x, y, x + 8, y)
-                else:  # with a door
-                    wall(x, y, x + 1, y)
-                    wall(x + 2, y, x + 8, y)
-        for x in (0, 8, 16, 24):
-            wall(x, 0, x, 8)
-            wall(x, 10.5, x, 18.5)
-        wall(0, 8, 0, 10.5)
-        wall(24, 8, 24, 10.5)
-        for n in range(6):
-            x, y = 60 + (n % 3 * 8 + 2) * point, 80 + (4 if n < 3 else 14.5) * point
-            words.append(f"BT /F1 10 Tf {x:.1f} {y:.1f} Td ({'Physics Lab' if n == 5 else 'Class room'} {code + n + 1:03d}) Tj ET")
-        words.append(f"BT /F1 10 Tf {60 + 10 * point:.1f} {80 + 9 * point:.1f} Td (Corridor) Tj ET")
-        # Many short lines, as a drawing has them, so that it is not taken for a scan.
-        lines += ["0.5 w"] + [f"{60 + k * 14} 30 m {60 + k * 14} 34 l S" for k in range(45)]
-        pages.append("\n".join(lines + words))
-    objects = ["<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [4 0 R 6 0 R] /Count 2 >>", "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"]
-    for n, content in enumerate(pages):
-        objects.append(f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 800 640] /Contents {5 + 2 * n} 0 R /Resources << /Font << /F1 3 0 R >> >> >>")
-        objects.append(f"<< /Length {len(content)} >>\nstream\n{content}\nendstream")
-    out, places = b"%PDF-1.4\n", []
-    for n, one in enumerate(objects, 1):
-        places.append(len(out))
-        out += f"{n} 0 obj\n{one}\nendobj\n".encode()
-    start = len(out)
-    out += f"xref\n0 {len(objects) + 1}\n0000000000 65535 f \n".encode() + b"".join(f"{p:010d} 00000 n \n".encode() for p in places)
-    return out + f"trailer << /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{start}\n%%EOF".encode()
-
-
 class DrawingCase(CampusCase):
     BASE = f"/api/v1/building-plans/{COLLEGE}"
 
@@ -124,7 +84,7 @@ class TestDrawings(DrawingCase):
         self.assertEqual({v["lowest"] for v in self.store.building_plans.values()}, {1})  # "floor 1" is the entrance, for the guide and the lift too
 
     def test_a_pdf_with_two_floors(self) -> None:
-        plan = self.read("Newton Block.pdf", two_page_pdf())
+        plan = self.read("Newton Block.pdf", drawings.two_page_pdf())
         self.assertEqual((plan["name"], plan["floors"], plan["rooms"], plan["pictures"]), ("Newton Block", 2, 12, [1, 2]))
         self.assertAlmostEqual(plan["size"]["w"], 24, delta=0.5)  # from "1:100"
         self.assertAlmostEqual(plan["size"]["d"], 18.5, delta=0.5)
@@ -136,7 +96,7 @@ class TestDrawings(DrawingCase):
         self.assertEqual(plan["to_ask"], {})
 
     def test_nothing_counts_before_somebody_has_compared_it(self) -> None:
-        plan = self.read("Newton Block.pdf", two_page_pdf())
+        plan = self.read("Newton Block.pdf", drawings.two_page_pdf())
         path = f"{self.BASE}/{plan['plan_id']}/publish"
         self.refused(self.call("POST", path, self.admin, {"version": plan["version"]}), 409, "compare it with the drawing")
         self.assertFalse(any(b["name"] == "Newton Block" for b in self.store.buildings.values()))
@@ -147,7 +107,7 @@ class TestDrawings(DrawingCase):
 
     def test_what_a_building_really_is_like_is_no_mistake_of_the_plan(self) -> None:
         """A room without a door to a corridor is wrong in a new plan, but may be true in an old building. An overlap and a code that is there twice stay wrong."""
-        plan = self.read("Newton Block.pdf", two_page_pdf())
+        plan = self.read("Newton Block.pdf", drawings.two_page_pdf())
         parts = plan["layout"]["parts"]
         lab = next(p for p in parts if p["kind"] == "wet_lab")
         change = lambda **does: self.call("POST", f"{self.BASE}/{plan['plan_id']}/change", self.admin, {"version": self.store.building_plans[plan["plan_id"]]["version"], "does": [does]}).json()  # noqa: E731
@@ -158,7 +118,7 @@ class TestDrawings(DrawingCase):
         self.assertTrue(any("own code" in p["text"] and p["wrong"] for p in twice["problems"]))
 
     def test_a_corridor_that_was_taken_for_a_room_becomes_one(self) -> None:
-        plan = self.read("Newton Block.pdf", two_page_pdf())
+        plan = self.read("Newton Block.pdf", drawings.two_page_pdf())
         room = next(p for p in plan["layout"]["parts"] if p["code"] == "001")
         path = f"{self.BASE}/{plan['plan_id']}/change"
         now = self.call("POST", path, self.admin, {"version": plan["version"], "does": [{"do": "set", "id": room["id"], "kind": "stairs"}]}).json()

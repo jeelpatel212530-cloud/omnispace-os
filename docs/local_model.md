@@ -42,6 +42,8 @@ Choose one that can call tools and that answers without a long thinking step.
 These are single measurements on one computer, not a promise for yours. A bigger model reasons better and needs a graphics card.
 A GPU server can use vLLM or any other server that speaks the OpenAI way of asking: only `LOCAL_LLM_URL` and `LOCAL_LLM_MODEL` change.
 
+`LOCAL_VISION_MODEL` is optional: a model that sees pictures reads the names in photos and scans of floor plans ([plans_from_drawings.md](plans_from_drawings.md)).
+
 `LOCAL_EMBED_MODEL` is optional. With it documents are also found by their meaning, not only by their words. Documents that
 were added before are found by their words until they are added again.
 

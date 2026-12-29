@@ -1012,7 +1012,7 @@
     const file = $("s5BlueprintFile").files[0];
     if (!file && !f.notes.trim()) throw new Error("Choose a file, or write what the plan shows.");
     const res = await send("POST", `/api/v1/spatial/${here()}/extract-blueprint`, {
-      filename: file?.name || "notes.txt", blueprint_notes: f.notes, blueprint_base64: file ? (await readFile(file, "readAsDataURL")).split(",").pop() : "", auto_publish: false,
+      filename: file?.name || "notes.txt", blueprint_notes: f.notes, blueprint_base64: file ? (await readFile(file, "readAsDataURL")).split(",").pop() : "", auto_publish: false, picture_outside: Boolean(f.outside),
     });
     showPlan("s5BlueprintOutput", res, { source_type: "BLUEPRINT_2D", source_prompt: f.notes, blueprint_fingerprint: res.blueprint_fingerprint || "" });
   });

@@ -163,3 +163,43 @@ def compared(there: List[Dict[str, Any]], found: List[Dict[str, Any]], enough: f
 
 def far_apart(a: float, b: float) -> float:
     return abs(math.log(a / b)) if a > 0 and b > 0 else math.inf
+
+
+def two_page_pdf() -> bytes:
+    """A real PDF of a drawing program: lines and words of two floors, at 1:100 on their true size."""
+    pages = []
+    for title, code in (("GROUND FLOOR PLAN  SCALE 1:100", 0), ("FIRST FLOOR PLAN  SCALE 1:100", 100)):
+        point = 72 / 0.0254 / 100  # for a metre at 1:100
+        lines, words = ["6 w"], ["BT /F1 14 Tf 60 40 Td (%s) Tj ET" % title]
+        def wall(x1: float, y1: float, x2: float, y2: float) -> None:
+            lines.append(f"{60 + x1 * point:.1f} {80 + y1 * point:.1f} m {60 + x2 * point:.1f} {80 + y2 * point:.1f} l S")
+        for y in (0, 8, 10.5, 18.5):
+            for x in range(0, 24, 8):
+                if y in (0, 18.5):
+                    wall(x, y, x + 8, y)
+                else:  # with a door
+                    wall(x, y, x + 1, y)
+                    wall(x + 2, y, x + 8, y)
+        for x in (0, 8, 16, 24):
+            wall(x, 0, x, 8)
+            wall(x, 10.5, x, 18.5)
+        wall(0, 8, 0, 10.5)
+        wall(24, 8, 24, 10.5)
+        for n in range(6):
+            x, y = 60 + (n % 3 * 8 + 2) * point, 80 + (4 if n < 3 else 14.5) * point
+            words.append(f"BT /F1 10 Tf {x:.1f} {y:.1f} Td ({'Physics Lab' if n == 5 else 'Class room'} {code + n + 1:03d}) Tj ET")
+        words.append(f"BT /F1 10 Tf {60 + 10 * point:.1f} {80 + 9 * point:.1f} Td (Corridor) Tj ET")
+        # Many short lines, as a drawing has them, so that it is not taken for a scan.
+        lines += ["0.5 w"] + [f"{60 + k * 14} 30 m {60 + k * 14} 34 l S" for k in range(45)]
+        pages.append("\n".join(lines + words))
+    objects = ["<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [4 0 R 6 0 R] /Count 2 >>", "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"]
+    for n, content in enumerate(pages):
+        objects.append(f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 800 640] /Contents {5 + 2 * n} 0 R /Resources << /Font << /F1 3 0 R >> >> >>")
+        objects.append(f"<< /Length {len(content)} >>\nstream\n{content}\nendstream")
+    out, places = b"%PDF-1.4\n", []
+    for n, one in enumerate(objects, 1):
+        places.append(len(out))
+        out += f"{n} 0 obj\n{one}\nendobj\n".encode()
+    start = len(out)
+    out += f"xref\n0 {len(objects) + 1}\n0000000000 65535 f \n".encode() + b"".join(f"{p:010d} 00000 n \n".encode() for p in places)
+    return out + f"trailer << /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{start}\n%%EOF".encode()

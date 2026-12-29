@@ -6,7 +6,7 @@ import unittest
 from unittest.mock import MagicMock, patch
 
 import backend.main as main_mod
-from backend.ai_models import SERVICES
+from backend.ai_models import SERVICES, OutsideModel
 from backend.local_llm import LocalModel
 from tests.campus_case import COLLEGE, CampusCase
 
@@ -114,6 +114,17 @@ class TestCloudChoice(CloudCase):
             with self.subTest(mode), patch.object(engine, "_call_local_tier3_spatial_llm", return_value=(None, "off")):
                 found = engine._run_spatial_inference("Add 2 labs to Arts Block", "RULES", tenant_id=COLLEGE)
                 self.assertEqual((self.asked, found["inference_mode"]), ([], "DETERMINISTIC_FALLBACK"))
+
+    def test_a_picture_of_a_building_goes_outside_only_when_somebody_allows_it(self) -> None:
+        """The words go to the service that the admin chose; the picture needs a tick each time."""
+        self.choose("GEMINI_FREE_API", "SAAS")
+        sent: list = []
+        with patch.object(OutsideModel, "chat", lambda _self, messages, *_a, **_k: sent.append(messages) or {"content": "{}"}):
+            for allowed in (False, True):
+                sent.clear()
+                main_mod.spatial_ai_engine._run_spatial_inference("a plan", "none", blueprint_b64="iVBORw0KGgo=", tenant_id=COLLEGE, picture_outside=allowed)
+                self.assertTrue(sent)
+                self.assertEqual("iVBORw0KGgo=" in str(sent), allowed)
 
     def test_a_recording_stays_here(self) -> None:
         for mode in ("LOCAL_BUILT_IN", "OPENAI_API"):

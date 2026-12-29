@@ -2236,7 +2236,9 @@ class SpatialAIEngine:
         blueprint_b64: Optional[str] = None,
         raw_blueprint_text: str = "",
         tenant_id: Optional[str] = None,
+        picture_outside: bool = False,
     ) -> Dict[str, Any]:
+        """`picture_outside`: a person allows that this one picture goes to the service outside that the admin chose. Otherwise only the words go there."""
         cfg = self._get_configured_inference_target(tenant_id)
         fallback_reasons: List[str] = []
 
@@ -2263,7 +2265,7 @@ class SpatialAIEngine:
             if err:
                 fallback_reasons.append(err)
 
-        layout, err, service, model = self._ask_a_service_outside(tenant_id, prompt or source_name, blueprint_b64)
+        layout, err, service, model = self._ask_a_service_outside(tenant_id, prompt or source_name, blueprint_b64 if picture_outside else None)
         if layout:
             return {
                 "layout": layout,
@@ -2359,6 +2361,7 @@ class SpatialAIEngine:
         blueprint_notes: str = "",
         blueprint_base64: str = "",
         auto_publish: bool = False,
+        picture_outside: bool = False,
     ) -> Dict[str, Any]:
         self._ensure_initialized()
         self.vault.assert_tenant_content_access(
@@ -2400,6 +2403,7 @@ class SpatialAIEngine:
                 fallback_provider="BLUEPRINT_STRUCTURED_EXTRACTOR",
                 source_name=filename,
                 blueprint_b64=blueprint_base64 or None,
+                picture_outside=picture_outside,
                 raw_blueprint_text=raw_blueprint_text,
                 tenant_id=target_tenant_id,
             )

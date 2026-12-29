@@ -20,7 +20,7 @@ There are four: a model on your own server ([local_model.md](local_model.md)), G
 | An open question about rooms, if every word in it is known to be harmless | Attendance, and any question with a word that is not known: a name, an illness, a roll number |
 | The rooms: code, type, seats, building, free or not. For staff also the number of open repairs | Names of classes and teachers, bookings |
 | Overviews that it only puts into other words, such as saved energy | Your documents |
-| Descriptions and pictures of buildings, when a plan is made from them and the fixed rules do not understand all of it | Keys, passwords, settings |
+| Descriptions of buildings that the fixed rules do not understand. A floor plan only if somebody allows it for this one drawing ([plans_from_drawings.md](plans_from_drawings.md)) | Keys, passwords, settings |
 | Recordings, only for Gemini and only if "Gemini" is also chosen for speech | |
 
 A name cannot be recognised safely, so it is the other way round: `backend/outside_words.py` holds the words that say nothing

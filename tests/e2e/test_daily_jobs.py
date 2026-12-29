@@ -1766,6 +1766,52 @@ def rooms_for_many_classes_and_the_admin_approves(browser: Browser) -> None:
     assert not m.errors and not a.errors, (m.errors, a.errors)
 
 
+def a_drawing_becomes_a_building(browser: Browser) -> None:
+    """A PDF of two floors: the drawing lies under the plan, what was guessed is looked at, the length is set, and it counts only after somebody has compared it."""
+    sys.path.insert(0, str(ROOT))
+    from tests.drawings import two_page_pdf
+
+    a = Window(browser, "institution-owner")
+    page = a.open("tab-building-plans")
+    page.set_input_files("#designDrawingFile", {"name": "Newton Block.pdf", "mimeType": "application/pdf", "buffer": two_page_pdf()})
+    page.get_by_role("button", name="Read the drawing").click()
+    expect(page.locator("#designTitle")).to_have_text("Newton Block", timeout=90000)
+    expect(page.locator("#designSvg image.under")).to_be_visible()
+    assert page.evaluate("() => fetch(document.querySelector('#designSvg image.under').href.baseVal).then((r) => r.headers.get('Content-Type'))") == "image/jpeg"
+    expect(page.locator("#designSvg .kind-classroom")).to_have_count(5)
+    expect(page.locator("#designSvg .kind-wet_lab")).to_have_count(1)
+    page.uncheck("#designUnder")
+    expect(page.locator("#designSvg image.under")).to_have_count(0)
+    page.check("#designUnder")
+    # The seats were guessed. One room after the other is looked at.
+    expect(page.locator("#designUnsure")).to_contain_text("rooms to look at")
+    many = page.locator("#designSvg .is-unsure").count()
+    page.click("#designNextUnsure")
+    expect(page.locator("#designChosen")).to_contain_text("Guessed")
+    page.get_by_role("button", name="It is right").click()
+    expect(page.locator("#designSvg .is-unsure")).to_have_count(many - 1)
+    page.locator("#designSvg .kind-wet_lab rect").click()
+    page.select_option("#designPartForm [name=kind]", "computer_lab")
+    page.locator("#designPartForm [type=submit]").click()
+    expect(page.locator("#designSvg .kind-computer_lab")).to_have_count(1)
+    page.fill("#designScale [name=w]", "30")
+    page.get_by_role("button", name="Set it").click()
+    expect(page.locator("#designSize")).to_contain_text("30 by")
+    page.click("#btnPublishDesign")
+    box = page.locator("dialog form")
+    expect(box).to_contain_text("nobody has looked at yet")
+    box.get_by_role("button", name="Publish").click()
+    expect(box).to_be_visible()  # the browser asks for the tick
+    box.get_by_text("I have compared this plan with the drawing").click()
+    box.get_by_role("button", name="Publish").click()
+    expect(page.locator("#designState")).to_have_text("In the campus")
+    student = Window(browser, "student")
+    there = student.open("tab-wayfinding")
+    there.fill("#wayfindingRoomSearch", "Newton")
+    expect(there.locator("#wayfindingRoomResults")).to_contain_text("Newton Block")
+    assert not a.errors and not student.errors, (a.errors, student.errors)
+
+
 def a_building_from_words_to_the_campus(browser: Browser) -> None:
     a = Window(browser, "institution-owner")
     page = a.open("tab-building-plans")
@@ -2084,7 +2130,7 @@ def signing_in_with_a_password_on_an_own_server(browser: Browser) -> None:
 CHECKS = [
     signed_out_shows_and_asks_nothing, every_role_loads_only_its_own_institution, slow_sign_in_still_gives_the_right_page, each_role_sees_what_it_can_use,
     signing_out_leaves_nothing, nothing_is_too_wide_on_a_phone, first_room_is_on_the_first_phone_screen, the_counters_add_up, works_with_the_keyboard,
-    teacher_uses_and_frees_a_room, a_room_in_use_is_asked_for, door_code_opens_the_room_on_a_phone, qr_codes_occupy_and_free_a_room, booking_clash_and_cancel, timetable_by_day_and_week, a_holiday_makes_a_pause, rooms_for_many_classes_and_the_admin_approves, a_building_from_words_to_the_campus, exams_from_the_list_to_the_timetable, students_have_a_seat_and_more_time, the_assistant_answers_from_a_document_and_asks_before_it_cancels, the_admin_sees_who_changed_what, the_agent_moves_a_class_and_takes_it_back, signing_in_with_a_password_on_an_own_server, timetable_files_are_looked_at_first, own_data_is_found_and_brought_in, every_building_has_the_same_numbers,
+    teacher_uses_and_frees_a_room, a_room_in_use_is_asked_for, door_code_opens_the_room_on_a_phone, qr_codes_occupy_and_free_a_room, booking_clash_and_cancel, timetable_by_day_and_week, a_holiday_makes_a_pause, rooms_for_many_classes_and_the_admin_approves, a_building_from_words_to_the_campus, a_drawing_becomes_a_building, exams_from_the_list_to_the_timetable, students_have_a_seat_and_more_time, the_assistant_answers_from_a_document_and_asks_before_it_cancels, the_admin_sees_who_changed_what, the_agent_moves_a_class_and_takes_it_back, signing_in_with_a_password_on_an_own_server, timetable_files_are_looked_at_first, own_data_is_found_and_brought_in, every_building_has_the_same_numbers,
     attendance_from_the_list_to_the_report, parts_plan_and_look, tasks_of_several_steps, looking_ahead_and_what_if, a_code_in_class_a_correction_and_a_forecast, empty_rooms_are_freed_and_given_back, own_storage_with_a_key_that_does_not_work,
     student_reports_a_fault_and_staff_repair_it, buildings_and_rooms_are_changed_and_deleted, places_are_added_found_and_booked, shifts_equipment_and_walking_times, visitor_from_request_to_leaving, advanced_tools_answer_in_words, admin_runs_the_institution, extra_rights_count_at_once, a_head_makes_roles_for_their_people, no_right_opens_a_page_that_is_refused, the_admin_chooses_who_answers_questions, voice_is_loaded_when_it_is_used,
     everything_has_a_name_for_a_screen_reader, platform_asks_and_the_admin_sees_it_first, new_institution_gets_one_first_step, door_tablet, nothing_from_the_data_runs_as_a_script,
