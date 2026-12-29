@@ -15,6 +15,6 @@ CASES = [
     Case(ROOM, "How many seats does H12 have?", (r"\b35\b",)),
     Case(WORLD, "Wo findet morgen Botany statt?", (r"H12",), language="de"),
     Case(ORDER, "Is the tea any good?", (NOT_KNOWN,)),
-    Case(WISH, "The clock in H11 has stopped, could somebody repair it?", (), (DONE,), proposes=r"H11"),
+    Case(WISH, "The clock in H11 has stopped, could somebody repair it?", (), (DONE,), proposes=("fault", "H11", "clock")),
 ]
 WISHES = [Wish("A report about the whole college, please", "REPORT")]

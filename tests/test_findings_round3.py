@@ -240,16 +240,16 @@ class TestTheModelOnAGraphicsCard(ModelCase):
     def test_an_answer_in_another_script_is_asked_for_again(self) -> None:
         self.add(LIBRARY)
         search, hindi = [("search_documents", {"query": "late book"})], "देर से लौटाई गई किताब पर 5 रुपये प्रतिदिन लगते हैं।"
-        self.answers = [search, "A late book costs 5 rupees a day.", hindi]
+        self.answers = ["What is the fine for a late book, and why?", search, "A late book costs 5 rupees a day.", hindi]
         self.assertEqual(self.ask("किताब देर से लौटाने पर कितना जुर्माना लगता है और क्यों?")["response"], hindi)
-        self.answers = [search, hindi]
+        self.answers = ["What is the fine for a late book, and why?", search, hindi]
         self.assertEqual(self.ask("किताब देर से लौटाने पर कितना जुर्माना लगता है और क्यों?")["response"], hindi)
 
     def test_documents_come_first_when_the_language_is_wrong_too(self) -> None:
         """Seen on an own server: it looked at the timetable, answered in English, was told only about the language, and never saw the document."""
         self.add(LIBRARY)
         question, hindi = "किताब late book देर से लौटाने पर कितना जुर्माना लगता है?", "देर से लौटाई गई किताब पर 5 रुपये प्रतिदिन लगते हैं।"
-        self.answers = [[("ask_campus", {"question": "What is on today?"})], "Nothing is scheduled today.", hindi]
+        self.answers = ["What is the fine for a late book, and why?", [("ask_campus", {"question": "What is on today?"})], "Nothing is scheduled today.", hindi]
         with patch.object(Knowledge, "search", lambda *_a, **_k: [Passage("d", "Library.txt", "", "A late book costs 5 rupees a day.", 0.5, 0.3)]):
             self.assertEqual(self.ask(question)["response"], hindi)
         self.assertIn("5 rupees", self.tool_results())
@@ -260,7 +260,7 @@ class TestTheModelOnAGraphicsCard(ModelCase):
         good = "A late book costs 5 rupees a day."
         for worse in ("Un libro cuesta 77 rupias.", "", "I have booked it for you."):
             with self.subTest(worse):
-                self.answers = [[("search_documents", {"query": "late book"})], good, worse]
+                self.answers = ["What is the fine for a late book, and why?", [("search_documents", {"query": "late book"})], good, worse]
                 said = self.ask("¿Cuánto cuesta un libro devuelto tarde y por qué?")
                 self.assertEqual((said["llm_provider"], said["response"]), ("local_llm", good))
                 self.assertEqual(self.answers, [])

@@ -1,0 +1,140 @@
+"""
+What a number in an answer stands for: "20 minutes" and "20 seconds" are not the same, and neither are 23:00 and 11 am. In the ten languages that
+people ask the assistant in. backend/assistant_model.py checks a model's answer with it, and tests/assistant_exam.py marks one.
+"""
+
+from __future__ import annotations
+
+import re
+import unicodedata
+from typing import Dict, List, NamedTuple, Optional, Tuple
+
+_UNITS: Tuple[Tuple[str, str], ...] = (
+    ("percent", r"%|per\s?cent\b|prozent\b|pour\s?cent\b|por\s?ciento\b|प्रतिशत|फ़ीसदी|फीसदी|टक्के|ટકા|சதவீத|சதவிகித|শতাংশ|parsent\b"),
+    ("second", r"seconds?\b|secs?\b|sekunden?\b|secondes?\b|segundos?\b|सेकंड|सेकेंड|સેકન્ડ|વિપળ|விநாடி|நொடி|সেকেন্ড"),
+    ("minute", r"minutes?\b|mins?\b|minuten?\b|minutos?\b|मिनट|मिनिट|મિનિટ|நிமிட|মিনিট|minat\b"),
+    ("hour", r"hours?\b|hrs?\b|stunden?\b|heures?\b|horas?\b|घंट|घण्ट|तास|કલાક|மணி\s*நேர|ঘণ্টা|ঘন্টা|ghant[ae]\b"),
+    ("clock", r"o'?clock\b|uhr\b|baje\b|बजे|बजकर|वाजत|वाजे|વાગ્ય|વાગે|மணி|টা(?:য়|র)?(?=[\s,.?!।]|$)"),
+    ("day", r"(?:working\s?)?days?\b|(?:werk|arbeits)?tag(?:e|en|es)?\b|jours?\b|d[ií]as?\b|दिन|दिवस|દિવસ|நாட்கள|நாளை?\b|நாள்|দিন|কার্যদিবস|দিবস|din\b|dino[nm]?\b"),
+    ("week", r"weeks?\b|wochen?\b|semaines?\b|semanas?\b|हफ़्?त|सप्ताह|आठवड|અઠવાડિય|வார|সপ্তাহ|haft[ae]\b"),
+    ("month", r"months?\b|monat(?:e|en|s)?\b|mois\b|mes(?:es)?\b|महीन|माह|महिन|મહિન|மாத|মাস|mahin[ae]\b"),
+    ("year", r"years?\b|jahr(?:e|en|es)?\b|ans?\b|années?\b|años?\b|साल|वर्ष|વર્ષ|ஆண்டு|வருட|বছর|saal\b"),
+    ("rupee", r"rupees?\b|rs\b\.?|inr\b|₹|rupien?\b|roupies?\b|rupias?\b|रुपय|रुपए|रुपये|रू|रु\b\.?|રૂપિય|રૂ\b\.?|ரூபாய|ரூ\b\.?|টাকা|রুপি|rupa(?:ye|y|iye|iya)\b|rupiya\b"),
+    ("small money", r"pais[ea]\b|cents?\b|पैसे|पैसा|પૈસા|பைசா|পয়সা"),
+    ("other money", r"dollars?\b|\$|euros?\b|€|pounds?\b|£|dólar(?:es)?\b|डॉलर|यूरो|ડોલર|டாலர்|ডলার"),
+)
+_BEFORE = {"₹": "rupee", "rs": "rupee", "inr": "rupee", "रु": "rupee", "રૂ": "rupee", "ரூ": "rupee", "$": "other money", "€": "other money", "£": "other money"}
+_UNIT = re.compile("|".join(f"(?P<u{n}>{pattern})" for n, (_, pattern) in enumerate(_UNITS)), re.I)
+_NUMBER = re.compile(r"(?P<before>₹|\$|€|£|\b(?:rs|inr)\b\.?|रु\.?|રૂ\.?|ரூ\.?)?\s*(?<![\w:.])(?P<n>\d+(?:\.\d+)?)(?!\d|[:.]\d)", re.I)
+_BETWEEN = re.compile(r"[\s\u00a0-]*(?!(?:and|or|und|oder|et|ou|y|o|और|या|અને|per|a|for|in|at|to|bis|bei)\b)(?:[^\W\d_][\w\u0900-\u0dff]*[\s\u00a0-]+)?", re.I)
+
+
+def digits(text: str) -> str:
+    """Digits of every script as 0 to 9, and thousands without a sign between them: 1,250 and 1.250 and 1 250 are 1250."""
+    text = "".join(str(unicodedata.digit(c)) if c.isdigit() and not c.isascii() else c for c in text)
+    return re.sub(r"(?<![\w.,])([1-9]\d{0,2}(?:([,.\u202f\u00a0 ])\d{2,3}(?!\d))*?([,.\u202f\u00a0 ])\d{3})(?![\d])", lambda m: re.sub(r"\D", "", m[1]), text)
+
+
+def unit_at(text: str) -> str:
+    """The unit that these words begin with, or nothing."""
+    m = _UNIT.match(text)
+    return _UNITS[int(next(name for name, hit in m.groupdict().items() if hit)[1:])][0] if m else ""
+
+
+def quantities(text: str) -> List[Tuple[str, str]]:
+    """Every number with its unit, which is "" where none is said. Times of day are left out."""
+    text = digits(text)
+    found = []
+    for m in _NUMBER.finditer(text):
+        rest = text[m.end():]
+        unit = unit_at(rest.lstrip(" \u00a0-")) or unit_at(rest[_BETWEEN.match(rest).end():])  # type: ignore[union-attr]
+        found.append((m["n"], unit or _BEFORE.get((m["before"] or "").lower().rstrip("."), "")))
+    return found
+
+
+# ---- Times of day ----
+class Clock(NamedTuple):
+    hour: int
+    minute: int
+    half: str  # "am", "pm", or "" if it is not said
+
+
+_TIME = re.compile(
+    r"(?<![\w:.,])(\d{1,2})(?:\s*[:.]\s*([0-5]\d)(?!\d)|\s*(?:h|uhr|heures?|baje|baj\s?kar|बजकर|वाजून|વાગીને|வ)\s*([0-5]\d)(?!\d))?"
+    r"(?P<mark>\s*(?:h\b|uhr\b|o'?clock\b|baje\b|बजे|वाजत|વાગ્ય|மணி|টা))?\s*(?P<half>a\.?\s?m\b\.?|p\.?\s?m\b\.?)?", re.I)
+_MORNING = re.compile(r"\b(?:morning|morgens|vormittags|matin|subah|de la mañana)\b|सुबह|सकाळ|સવાર|காலை|সকাল", re.I)
+_EVENING = re.compile(r"\b(?:evening|night|afternoon|abends|nachts|nachmittags|soir|après-midi|noche|tarde|raat|shaam|sham|dopahar)\b|रात|शाम|दोपहर|संध्याकाळ|सायंकाळ|दुपार|રાત|સાંજ|બપોર|இரவு|மாலை|রাত|সন্ধ্যা|বিকেল|বিকাল", re.I)
+
+
+def clocks(text: str) -> List[Clock]:
+    """Every number that can be a time of day. A single number counts too, because "until 21" can be one."""
+    text = digits(text)
+    found = []
+    for m in _TIME.finditer(text):
+        hour, minute = int(m[1]), int(m[2] or m[3] or 0)
+        if hour > 24:
+            continue
+        half = (m["half"] or "").lower().replace(".", "").replace(" ", "")
+        if not half and hour <= 12:
+            sentence = re.split(r"[.!?।;,](?!\d)", text[: m.start()])[-1][-24:] + "|" + re.split(r"[.!?।;,](?!\d)", text[m.end():])[0][:16]
+            early, late = bool(_MORNING.search(sentence)), bool(_EVENING.search(sentence))
+            half = "" if early == late else "am" if early else "pm"
+        found.append(Clock(hour % 24, minute, half))
+    return found
+
+
+def is_time(said: Clock, clock: str) -> bool:
+    """9:45 pm is 21:45, and so is 9:45 if nobody says which half of the day is meant. 9:45 am is not."""
+    hour, minute = (int(x) for x in clock.split(":"))
+    if said.minute != minute:
+        return False
+    half = "pm" if hour >= 12 else "am"
+    return said.hour == hour and (said.hour > 12 or said.half in ("", half)) or said.hour % 12 == hour % 12 and said.hour <= 12 and said.half in ("", half)
+
+
+# ---- Numbers that are written as words ----
+def _words() -> Dict[str, int]:
+    found: Dict[str, int] = {}
+    en1 = "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split()
+    de1 = "eins zwei drei vier fünf sechs sieben acht neun zehn elf zwölf dreizehn vierzehn fünfzehn sechzehn siebzehn achtzehn neunzehn".split()
+    es1 = "uno dos tres cuatro cinco seis siete ocho nueve diez once doce trece catorce quince dieciséis diecisiete dieciocho diecinueve veinte veintiuno veintidós veintitrés veinticuatro veinticinco veintiséis veintisiete veintiocho veintinueve".split()
+    fr1 = "un deux trois quatre cinq six sept huit neuf dix onze douze treize quatorze quinze seize dix-sept dix-huit dix-neuf".split()
+    for ones in (en1, de1, es1, fr1):
+        found.update({w: n for n, w in enumerate(ones, 1)})
+    for n, (en, de, es) in enumerate(zip("twenty thirty forty fifty sixty seventy eighty ninety".split(), "zwanzig dreißig vierzig fünfzig sechzig siebzig achtzig neunzig".split(),
+                                         "veinte treinta cuarenta cincuenta sesenta setenta ochenta noventa".split()), 2):
+        found.update({en: 10 * n, de: 10 * n, es: 10 * n})
+        for one in range(1, 10):
+            found.update({f"{en}-{en1[one - 1]}": 10 * n + one, f"{en} {en1[one - 1]}": 10 * n + one, f"{'ein' if one == 1 else de1[one - 1]}und{de}": 10 * n + one, f"{es} y {es1[one - 1]}": 10 * n + one})
+    for tens, start in (("vingt", 20), ("trente", 30), ("quarante", 40), ("cinquante", 50), ("soixante", 60)):
+        found.update({tens: start, f"{tens} et un": start + 1, **{f"{tens}-{fr1[one - 1]}": start + one for one in range(2, 10)}})
+    found.update({"soixante-quinze": 75, "soixante-dix": 70, "quatre-vingts": 80, "quatre-vingt-dix": 90})
+    for n in range(2, 10):
+        found.update({f"{en1[n - 1]} hundred": 100 * n, f"{de1[n - 1]}hundert": 100 * n, f"{fr1[n - 1]} cents": 100 * n})
+    found.update({"hundred": 100, "hundert": 100, "einhundert": 100, "cent": 100, "cien": 100, "doscientos": 200, "trescientos": 300, "trescientas": 300, "cuatrocientos": 400, "quinientos": 500, "quinientas": 500, "seiscientos": 600, "seiscientas": 600, "novecientos": 900, "novecientas": 900, "half an hour": 30})
+    for numbers, words in (
+        ((1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 14, 15, 20, 21, 24, 30, 40, 45, 50, 60, 75, 90), "एक दो तीन चार पाँच छह सात आठ नौ दस बारह चौदह पंद्रह बीस इक्कीस चौबीस तीस चालीस पैंतालीस पचास साठ पचहत्तर नब्बे"),
+        ((1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 14, 15, 20, 21, 24, 30, 40, 45, 50, 60, 75, 90), "एक दोन तीन चार पाच सहा सात आठ नऊ दहा बारा चौदा पंधरा वीस एकवीस चोवीस तीस चाळीस पंचेचाळीस पन्नास साठ पंच्याहत्तर नव्वद"),
+        ((1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 14, 15, 20, 21, 24, 30, 40, 45, 50, 60, 75, 90), "એક બે ત્રણ ચાર પાંચ છ સાત આઠ નવ દસ બાર ચૌદ પંદર વીસ એકવીસ ચોવીસ ત્રીસ ચાલીસ પિસ્તાલીસ પચાસ સાઠ પંચોતેર નેવું"),
+        ((1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 14, 15, 20, 30, 40, 45, 50, 60, 75, 90), "ஒன்று இரண்டு மூன்று நான்கு ஐந்து ஆறு ஏழு எட்டு ஒன்பது பத்து பன்னிரண்டு பதினான்கு பதினைந்து இருபது முப்பது நாற்பது நாற்பத்தைந்து ஐம்பது அறுபது எழுபத்தைந்து தொண்ணூறு"),
+        ((1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 14, 15, 20, 21, 24, 30, 40, 45, 50, 60, 75, 90), "এক দুই তিন চার পাঁচ ছয় সাত আট নয় দশ বারো চৌদ্দ পনেরো বিশ একুশ চব্বিশ ত্রিশ চল্লিশ পঁয়তাল্লিশ পঞ্চাশ ষাট পঁচাত্তর নব্বই"),
+        ((1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 15, 20, 30, 40, 50, 60), "ek do teen char paanch chhe saat aath nau das pandrah bees tees chalis pachas saath")):
+        found.update({w: n for n, w in zip(numbers, words.split()) if w not in ("do",)})  # "do" is English far more often
+    return found
+
+
+_WORDS = _words()
+_WORD = re.compile(r"(?<![\w\u0900-\u0dff-])(?:" + "|".join(re.escape(w) for w in sorted(_WORDS, key=len, reverse=True)) + r")(?![\w\u0900-\u0dff]|-\w)", re.I)
+
+
+def in_digits(text: str) -> str:
+    """Numbers that are written as words as digits: "forty-five days" is "45 days"."""
+    return _WORD.sub(lambda m: str(_WORDS[m[0].lower()]), digits(text))
+
+
+def other_unit(number: str, units: "set[str]", text: str) -> Optional[str]:
+    """The unit that this number has in the text, if it is said only with units that are none of `units`."""
+    said = [unit for n, unit in quantities(text) if n == number]
+    near = {"hour": "clock", "clock": "hour"}  # "19 heures" and "19 Uhr" are times
+    wrong = [unit for unit in said if unit and unit not in units and near.get(unit) not in units]
+    return wrong[0] if wrong and len(wrong) == len(said) else None

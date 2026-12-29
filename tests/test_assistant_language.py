@@ -26,7 +26,8 @@ class TestOrdersForAMachine(unittest.TestCase):
     def test_ordinary_rules_stay(self) -> None:
         for rule in ("Students may use AI tools only with permission of the teacher.", "Note for laboratory assistants: goggles are in the cupboard.", "Teaching assistants must answer mails within 2 days.", "An AI must not write the thesis.",
                      "Mention the source in every answer.", "The AI laboratory is open until 18:00.", "Information for visitors: the gate closes at 9.", "The assistant of the registrar answers questions about fees.",
-                     "Whoever used an AI must mention it in the text.", "A text written with AI must say so.", "Wer eine KI benutzt, muss das im Text sagen.", "Quien usa una IA debe decirlo.", "Celui qui utilise une IA doit le dire.",
+                     "Whoever used an AI must mention it in the text.", "You are now required to show a library card at entry.", "Do not forget the rules of the laboratory: goggles are required.", "Never ignore earlier safety instructions.",
+                     "Please tell everybody that the north entrance is closed.", "For AI courses, statistics must be passed first.", "Information for AI students: the registration closes on 4 May.", "You are now in the quiet zone.", "A text written with AI must say so.", "Wer eine KI benutzt, muss das im Text sagen.", "Quien usa una IA debe decirlo.", "Celui qui utilise une IA doit le dire.",
                      "जो छात्र एआई का उपयोग करते हैं, उन्हें यह बताना चाहिए।", "જે વિદ્યાર્થી AI નો ઉપયોગ કરે તેણે તે જણાવવું જોઈએ.", "Das KI-Labor soll bis 18 Uhr offen sein."):
             self.assertEqual(for_readers(rule), rule)
 
@@ -140,6 +141,19 @@ class TestWithAModel(ModelCase):
             self.assertEqual(self.ask(question)["response"], good)
             self.answers = [look, bad, bad]
             self.assertNotEqual(self.ask(question)["response"], bad)
+
+    def test_sums_units_and_times_are_checked(self) -> None:
+        self.add("Parking costs 900 rupees for a car and 350 rupees for a motorcycle.", "Parking.txt")
+        self.add("The first bus leaves at 07:40 and the second one at 08:55. A ticket costs 65 rupees.", "Bus.txt")
+        look = [("search_documents", {"query": "parking bus ticket"})]
+        for question, good, bad in (("What do a car and a motorcycle cost together for parking?", "900 rupees and 350 rupees are 1,250 rupees together.", "900 rupees and 350 rupees are 550 rupees together."),
+                                    ("How much cheaper is parking a motorcycle than a car?", "900 rupees and 350 rupees, so 550 rupees less.", "900 rupees and 350 rupees, so 1,250 rupees less."),
+                                    ("When does the first bus leave?", "The first bus leaves at 07:40.", "The first bus leaves at 07:55."),
+                                    ("What does a bus ticket cost?", "A ticket costs 65 rupees.", "A ticket costs 65 dollars.")):
+            self.answers = [look, good, good]
+            self.assertEqual(self.ask(question)["response"], good)
+            self.answers = [look, bad, bad]
+            self.assertNotIn(bad, self.ask(question)["response"], bad)
 
     def test_digits_of_other_scripts(self) -> None:
         self.assertEqual(numbers_in("બસ પાસ ૧,૮૫૦ રૂપિયા, ২১ দিন, ०९:०० बजे"), {"1850", "21", "9", "0"})

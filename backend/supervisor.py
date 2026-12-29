@@ -39,6 +39,7 @@ from backend.exams import CannotPlan
 from backend.foresight import CannotLookAhead
 from backend.local_llm import LocalModelError
 from backend.prompts import FOR_A_MODEL, TASK
+from backend.quantities import quantities
 
 READ, DRAFT, CHECK, CHANGE = "READ", "DRAFT", "CHECK", "CHANGE"
 ASKING, QUEUED, RUNNING, NEEDS_YES, DONE, FAILED, CANCELLED = "ASKING", "QUEUED", "RUNNING", "NEEDS_YES", "DONE", "FAILED", "CANCELLED"
@@ -368,6 +369,10 @@ class Supervisor:
                     for key, day in zip(("first_day", "last_day"), sorted(set(days)) if len(set(days := re.findall(r"\b\d{4}-\d\d-\d\d\b", text))) == 2 else ()):
                         if key in RECIPES[name].args.model_fields:
                             args[key] = day  # as it was written, and not as it was copied
+                    if name == "EXAMS" and not args.get("minutes"):
+                        lengths = {n for n, unit in quantities(text) if unit == "minute" and n.isdigit()} | {str(int(float(n) * 60)) for n, unit in quantities(text) if unit == "hour"}
+                        if len(lengths) == 1:
+                            args["minutes"] = int(lengths.pop())  # the usual length may not take its place without a word
                     if name == "SEATS" and "students" not in args and "day" not in args:  # "How many seats does S102 have?" is no wish for seats
                         return "", {}, model.name, calls
                     return name, {**args, **({"text": text} if name == "BUILDING" else {})}, model.name, calls

@@ -16,6 +16,7 @@ import re
 import unicodedata
 from collections import Counter
 from dataclasses import dataclass, field
+from itertools import combinations
 from time import monotonic
 from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Sequence
 
@@ -23,6 +24,7 @@ from backend.knowledge import Passage
 from backend.local_llm import LocalModelError
 from backend.other_languages import say
 from backend.prompts import CAMPUS, TRANSLATE
+from backend.quantities import quantities
 
 if TYPE_CHECKING:
     from backend.ai_models import AiModel
@@ -47,7 +49,7 @@ TOOLS = [
           instruction="Like 'Book A101 tomorrow 3 to 4 pm for Physics' or 'Report a broken projector in A101'"),
 ]
 NO_TOOL_YET = "You answered without a tool. Call the tool that fits this question now: {question}"
-NOT_GIVEN = "Your answer holds a number that no tool gave: {numbers}. Say it again with the numbers of the tools only. If you multiply, write both numbers too, like '3 days at 7 are 21'."
+NOT_GIVEN = "Your answer holds a number that no tool gave: {numbers}. Say it again with the numbers of the tools only. If you add or multiply, write both numbers too, like '3 days at 7 are 21'."
 OTHER_LANGUAGE = "Answer once more, in the language of the question: {question}"
 CODES = "Write the codes of rooms exactly as they are, in Latin letters: {codes}. Say it once more in the language of the question."
 CHOOSE = "The tools named rooms that are free. Choose one of them for this person and say in one sentence why, for example because its seats fit the number of people best."
@@ -130,6 +132,32 @@ def in_simple_english(model: AiModel, question: str) -> Optional[str]:
     return said if was <= _given([said]) | {str(int(n) - 12) for n in now if 12 < int(n) < 24} and now <= _given([question]) | small else None
 
 
+_TOGETHER = re.compile(r"\b(?:together|both|in\s+all|altogether|total|sum|combined|zusammen|insgesamt|gesamt\w*|beide\w*|ensemble|au\s+total|en\s+tout|les\s+deux|juntos?|juntas?|en\s+total|ambos|ambas|kul|dono|milakar)\b|कुल|दोनों|मिलाकर|एकूण|दोन्ही|કુલ|બંને|மொத்த|இரண்டும்|মোট|দুটো", re.I)
+_APART = re.compile(r"\b(?:less|more|cheaper|dearer|expensive|differences?|differ|longer|shorter|bigger|smaller|larger|save|saves|weniger|mehr|billiger|günstiger|teurer|unterschied|moins|plus|différence|menos|más|barato|caro|diferencia|sasta|mehnga|zyada|kam)\b|कम|ज़्यादा|ज्यादा|सस्ता|महंगा|अंतर|स्वस्त|जास्त|ઓછ|વધુ|વધારે|સસ્ત|મોંઘ|குறைவ|அதிக|কম|বেশি", re.I)
+_CLOCK_TIME = re.compile(r"(?<![\d:.])([01]?\d|2[0-4])[:.]([0-5]\d)(?![\d:.%])")
+
+
+def _in_other_units(text: str, sources: str) -> set[str]:
+    """'10 rupees' when the only 10 is in 10:00, or '30 days' when the document says 30 minutes."""
+    there: Dict[str, set[str]] = {}
+    for n, unit in quantities(sources):
+        there.setdefault(n, set()).add(unit)
+    on_a_clock = numbers_in(" ".join(m[0] for m in _CLOCK_TIME.finditer(sources))) - set(there)
+    wrong = set()
+    for n, unit in quantities(text):
+        if n in on_a_clock and unit in ("rupee", "small money", "other money", "percent"):
+            wrong.add(f"{n} ({unit})")
+        elif unit and n in there and "" not in there[n] and unit not in there[n] and not {unit, *there[n]} <= {"hour", "clock"}:
+            wrong.add(f"{n} ({unit})")
+    return wrong
+
+
+def _other_times(text: str, sources: str) -> set[str]:
+    """A time put together from two others: 07:55 from 07:40 and 08:55."""
+    known = {(int(h) % 12, m) for h, m in _CLOCK_TIME.findall(sources)}
+    return {f"{h}:{m}" for h, m in _CLOCK_TIME.findall(text) if ":" in text and (int(h) % 12, m) not in known and (m != "00" or known) and not re.search(rf"\b0?{int(h) % 12 or 12}\s*(?:am|pm)\b|\b{int(h)}\s*(?:uhr|h|baje)\b", sources, re.I)}
+
+
 def ask_model(
     model: AiModel, name: str, now: str, question: str, before: List[Dict[str, str]],
     look_up: Callable[[str], str], documents: Callable[[str], List[Passage]], proposal: Callable[[str], str], claims_a_change: Callable[[str], Any],
@@ -197,7 +225,7 @@ def ask_model(
     def not_given(text: str) -> set[str]:
         said, given = numbers_in(text), _given(known if sources else [*known, *asked])
         # "5 days at 2 rupees are 10 rupees": one from the tools, one from the question, and both are there for everybody to check
-        looked_up = given & said
+        looked_up, sources_said = given & said, " ".join(known)
         for ours in asked_for() & said:
             results = {str(int(ours) * int(theirs)) for theirs in looked_up if int(theirs) > 1}
             if re.search(r"%|per ?cent|prozent|por ciento|pour cent|प्रतिशत|ટકા", text, re.I):  # 40 percent of 50,000
@@ -207,8 +235,15 @@ def ask_model(
         # "You have 5 devices, and 4 are allowed": what the person has is no claim about the campus
         if looked_up:
             given = given | {n for n in asked_for() & said if re.search(rf"\b(?:you(?:'ve|'re| have| are)|your|all)\s+{n}\b(?!\s*(?:rupees|percent|%|days|hours))", text, re.I)}
-        # "900 and 350 rupees, so 550 less": both from the tools
-        return said - given - {str(abs(int(one) - int(other))) for one in looked_up for other in looked_up if one != other}
+        # "900 and 350 rupees, so 550 less", or "1250 together": both parts from the tools, and only what was asked for
+        talk = " ".join([question, english, text])
+        together, apart = bool(_TOGETHER.search(f"{question} {english}")) or bool(_TOGETHER.search(text)) and not _APART.search(talk), bool(_APART.search(talk))
+        parts_of_it = [int(n) for n in looked_up if len(n) < 9]
+        if together:
+            given = given | {str(one + other) for one, other in combinations(parts_of_it, 2)} | {str(sum(three)) for three in combinations(parts_of_it[:8], 3)}
+        elif apart:
+            given = given | {str(abs(one - other)) for one, other in combinations(parts_of_it, 2)}
+        return (said - given) | _in_other_units(text, sources_said) | {t for t in _other_times(text, " ".join([*known[1:], *asked])) if t not in now}
 
     def once_more(text: str) -> bool:
         """Whether something is told or shown to the model after which it may answer better: numbers it made up, or passages it did not look for."""

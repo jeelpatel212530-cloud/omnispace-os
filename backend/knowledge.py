@@ -22,7 +22,7 @@ from backend.file_reading import read_document
 from backend.institution_parts import is_on
 from backend.local_llm import LocalModel, LocalModelError, alike, pack_vector, unpack_vector
 from backend.platform_access import PLATFORM_ROLES, SAMPLE_ORGS
-from backend.prompts import FOR_A_MODEL
+from backend.prompts import FOR_A_MODEL, MAYBE_FOR_A_MODEL
 
 STAFF = frozenset({"CENTRAL_ADMIN", "PLATFORM_ADMIN", "ON_PREM_ADMIN", "FACILITY_MANAGER", "INSTRUCTOR"})
 OFFICE = STAFF - {"INSTRUCTOR"}
@@ -252,10 +252,15 @@ class Knowledge:
         return None
 
 
+def _without_orders(sentences: List[str]) -> List[str]:
+    kept = [s for s in sentences if not FOR_A_MODEL.search(s)]
+    return kept if len(kept) == len(sentences) else [s for s in kept if not MAYBE_FOR_A_MODEL.search(s)]
+
+
 def for_readers(text: str) -> str:
     """Without sentences that are orders to a language model. Neither the model nor a reader gets them."""
     sentences = _SENTENCE.split(text)
-    kept = [s for s in sentences if not FOR_A_MODEL.search(s)]
+    kept = _without_orders(sentences)
     return text if len(kept) == len(sentences) and not FOR_A_MODEL.search(text) else " ".join(kept)
 
 
@@ -266,7 +271,7 @@ def best_sentences(text: str, asked: Iterable[str]) -> str:
     """The part of a passage with most of the words that were asked for."""
     asked = set(asked)
     price = asked & _MONEY  # "what does it cost": the sentence with the price is part of the answer, also when it calls it a fee
-    sentences = [s.strip() for s in _SENTENCE.split(text) if s.strip() and not FOR_A_MODEL.search(s)]
+    sentences = _without_orders([s.strip() for s in _SENTENCE.split(text) if s.strip()])
     best, best_score = " ".join(sentences)[:QUOTED], -1.0
     for start in range(len(sentences)):
         part = ""
