@@ -317,6 +317,18 @@ def with_its_day(question: str, english: str) -> str:
     return f"{english[:at]} {meant[0]}{english[at:].strip()}"
 
 
+_HOUSE = re.compile(r"\b(?:building|block|imaa?rat|gebäude|haus|edificio|bâtiment|immeuble)\b|इमारत|बिल्डिंग|भवन|બિલ્ડિંગ|ઇમારત|મકાન|கட்டிட|கட்டட|ভবন|বিল্ডিং|দালান", re.I)
+_A_ROOM = re.compile(r"\b[A-Z]{1,4}-?\d{1,4}[A-Z]?\b")
+
+
+def with_its_place(question: str, english: str) -> str:
+    """The question for the building of one room, if the translation asks something else about that room ("R20 kaun si building mein aata hai?")."""
+    rooms = set(_A_ROOM.findall(question))
+    if len(rooms) != 1 or not _HOUSE.search(question) or re.search(r"\b(?:where|building|block|house|floor|directions?|way)\b", english, re.I) or len(question.split()) > 9:
+        return english
+    return f"In which building is {rooms.pop()}?"
+
+
 def weekdays_in(text: str) -> set[str]:
     """The days of the week that a text names, in English."""
     return {day.removeprefix("on ") for day, words in _DAY_NAMED if day.startswith("on ") and words.search(text)} | {f"{d}day".capitalize() for d in re.findall(r"\b(mon|tues|wednes|thurs|fri|satur|sun)days?\b", text.lower())}

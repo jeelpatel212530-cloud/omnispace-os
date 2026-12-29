@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Sequence,
 
 from backend.knowledge import Passage, words
 from backend.local_llm import LocalModelError
-from backend.other_languages import NAMES, language_of, say, surely_foreign, weekdays_in, with_its_day
+from backend.other_languages import NAMES, language_of, say, surely_foreign, weekdays_in, with_its_day, with_its_place
 from backend.prompts import CAMPUS, HINDI_WORDS, SAY_IN, TRANSLATE
 from backend.quantities import compared, in_digits, quantities, times_compared
 
@@ -147,7 +147,7 @@ def in_simple_english(model: AiModel, question: str) -> Optional[str]:
         said = model.chat(to_translate(question), None, monotonic() + model.seconds / 2, short=True)["content"] or ""
     except LocalModelError:
         return None
-    said = with_its_day(question, re.sub(r"\s+", " ", said).strip().strip("\"'“”").strip())
+    said = with_its_place(question, with_its_day(question, re.sub(r"\s+", " ", said).strip().strip("\"'“”").strip()))
     was, now = numbers_in(question), numbers_in(said)
     if not said or len(said) > 2 * len(question) + 60 or re.search(r"\bkitn[aei]\b", said) or not said.isascii() and _script(said) != "LATIN" or set(_CODE.findall(question)) != set(_CODE.findall(said)):
         return None

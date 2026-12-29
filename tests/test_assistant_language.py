@@ -11,7 +11,7 @@ from backend import deps
 from backend.assistant_model import in_simple_english, not_english, numbers_in, still_english
 from backend.knowledge import for_readers
 from backend.local_llm import ANSWER_TOKENS, SHORT_TOKENS, LocalModel
-from backend.other_languages import SAY, language_of, weekdays_in, with_its_day
+from backend.other_languages import SAY, language_of, weekdays_in, with_its_day, with_its_place
 from backend.quantities import compared, times_compared
 from tests.campus_case import COLLEGE
 from tests.test_knowledge import ModelCase
@@ -223,6 +223,8 @@ class TestWithAModel(ModelCase):
         self.answers = [[("propose_instruction", {"instruction": "Book S102 from 13:00 to 14:00"})], "Press the button."]
         with patch("backend.assistant.AICopilotAgent._translated", lambda *_: ""):
             self.assertEqual(self.ask("Kannst du mir morgen S102 von 13 bis 14 Uhr besorgen?", self.teacher)["suggestion"], "Book S102 from 13:00 to 14:00 tomorrow")
+        for question, english, right in (("R20 kaun si building mein aata hai?", "Is R20 available?", "In which building is R20?"), ("Wo ist das Gebäude mit R20?", "Where is the building of R20?", "Where is the building of R20?"), ("S102 कल खाली है?", "Is S102 free?", "Is S102 free?")):
+            self.assertEqual(with_its_place(question, english), right)
         for question, english, right in (("Übermorgen ab 9 Uhr", "Is A101 free tomorrow from 9:00?", "Is A101 free the day after tomorrow from 9:00?"), ("வெள்ளிக்கிழமை எந்தப் படம்?", "Which film is shown?", "Which film is shown on Friday?"),
                                          ("ગઈકાલે કોણ આવ્યું?", "Who came?", "Who came?"), ("Abierto de 8 de la mañana a 9", "Open from 8 to 9?", "Open from 8 to 9?"), ("Demain à 9h", "Tomorrow at 9?", "Tomorrow at 9?")):
             self.assertEqual(with_its_day(question, english), right)
