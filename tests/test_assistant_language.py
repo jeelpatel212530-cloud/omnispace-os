@@ -100,9 +100,11 @@ class TestWithAModel(ModelCase):
         self.answers = ["Where is S102?", "S102 ist im Science Block, Floor 1."]
         way = self.ask("Wo ist der Raum S102 bitte?")
         self.assertEqual((way["response"], way["ui_action"]["type"]), ("S102 ist im Science Block, Floor 1.", "open_nav"))
-        for wrong in ("S102 hat 12 Sitzplätze, Etage 1.", "S101 hat 120 Sitzplätze, Etage 1.", "S102 has 120 seats.", "S102 hat 120 Sitzplätze, Etage 1. Ich habe es gebucht."):  # a number or a room lost, still English, or more than was said
+        for wrong in ("S102 hat 12 Sitzplätze, Etage 1.", "S101 hat 120 Sitzplätze, Etage 1.", "S102 hat 120 Sitzplätze, Etage 1. Ich habe es gebucht."):  # a number or a room lost, or more than was said
             self.answers = ["How many seats does S102 have?", wrong, wrong]
             self.assertNotEqual(self.ask("Wie viele Sitzplätze hat S102?")["response"], wrong)
+        self.answers = ["How many seats does S102 have?", "S102 has 120 seats.", "S102 hat 120 Sitzplätze."]  # still English: once more, only to translate it
+        self.assertEqual(self.ask("Wie viele Sitzplätze hat S102?")["response"], "S102 hat 120 Sitzplätze.")
         self.answers = [OSError("off")] * 4  # without the model the answer of the code stays
         self.assertIn("120", self.ask("Wie viele Sitzplätze hat S102?")["response"])
         self.answers, self.asked = [], []
@@ -177,6 +179,30 @@ class TestWithAModel(ModelCase):
         self.assertEqual(self.ask("Bis wann komme ich nachts ins Wohnheim, wenn das Tor zu ist?", self.student)["response"], "Das Tor schließt um 21:45.")
         self.assertIn("Hostel.txt", self.tool_results())
         self.assertNotIn("Secret", self.tool_results())
+
+    def test_what_people_tell_about_themselves_may_be_said_again(self) -> None:
+        self.add("Exam rules. Nobody may enter later than 30 minutes after the start.", "Exam rules.txt")
+        right = "No. Nobody may enter later than 30 minutes after the start, and it began 40 minutes ago."
+        self.answers = [right] * 3
+        self.assertEqual(self.ask("I got stuck in traffic and the exam began 40 minutes ago. Will they still let me in?", self.student)["response"], right)
+        wrong = "Nobody may enter later than 40 minutes after the start, not 30 rupees."
+        self.answers = [wrong] * 3
+        self.assertNotEqual(self.ask("Is it true that nobody may enter an exam later than 40 minutes after the start?", self.student)["response"], wrong)
+
+    def test_the_same_thing_in_other_words_is_no_reason_to_know_nothing(self) -> None:
+        self.add("Hostel fees. The mess fee is 3,200 rupees a month.", "Hostel.txt")
+        self.answers = ["The food in the hostel costs 3,200 rupees a month.", "The food in the hostel costs 3,200 rupees a month."]
+        self.assertIn("3,200", self.ask("How much is the food in the hostel for a month?", self.student)["response"])
+        self.assertIn("never used the word: food", self.asked[-1]["messages"][-1]["content"])
+        self.answers = ["Three papers cost 1,800 rupees, 600 each."]  # a number written as a word is nothing strange
+        self.add("Revaluation. The fee for one paper is 600 rupees.", "Revaluation.txt")
+        self.answers *= 3
+        self.assertIn("1,800", self.ask("What would I pay to have three papers revalued?", self.student)["response"])
+
+    def test_attendance_that_is_off_does_not_hide_a_document(self) -> None:
+        self.add("Hostel leave. Who goes home for more than one night tells the warden.", "Hostel.txt")
+        self.answers = ["Yes, tell the warden."] * 3
+        self.assertNotIn("Attendance", self.ask("I am going home for a week. Do I have to tell somebody at the hostel?", self.student)["response"])
 
     def test_a_model_that_answers_at_once_cannot_go_on_for_ever(self) -> None:
         sent: List[Dict[str, Any]] = []

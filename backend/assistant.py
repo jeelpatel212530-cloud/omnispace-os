@@ -23,7 +23,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 from backend import assistant_reading as reading
 from backend.ai_models import SERVICES, AiModels
 from backend.amenities import KINDS, a_house_of_prayer, a_name_of_its_own, asked_kinds, hours_in_words, is_open, is_place, opens_next, shown, wants_to_do
-from backend.assistant_model import ask_model, in_simple_english, in_their_language, not_english, says_nothing
+from backend.assistant_model import ask_model, in_simple_english, in_their_language, not_english, says_nothing, still_english
 from backend.assistant_reading import When
 from backend.days_off import names_on
 from backend.extra_rights import current_rights, role_at, role_for
@@ -505,12 +505,9 @@ class AICopilotAgent:
             draft = unfinished
             unfinished = draft.pop("said", None)
         try:
-            try:
-                answer = self.attendance.answer(asked, as_said, draft, only_read, on_screen) if self.attendance and not at_door else None
-            except PermissionDeniedError as exc:  # nobody takes attendance here, but "how often must I be in class" can stand in the documents
-                if not str(exc).startswith("Attendance is switched off") or door_tablet or not self._in_documents(asked, asked.text, one_word=True):
-                    raise
-                answer = None
+            answer = self.attendance.answer(asked, as_said, draft, only_read, on_screen) if self.attendance and not at_door else None
+            if answer and answer.refused and answer.text.startswith("Attendance is switched off") and not door_tablet and self._in_documents(asked, asked.text, one_word=True):
+                answer = None  # nobody takes attendance here, but "how often must I be in class" can stand in the documents
             if answer is None:
                 going_on = "" if at_door or unfinished or asked.confirmed or in_english(prompt) else self._going_on(asked, person) or ""
                 other = None if at_door or asked.confirmed else in_english(prompt) or going_on
@@ -692,14 +689,15 @@ class AICopilotAgent:
     def _from_documents_or_model(self, a: Asked, answer: Answer, on_screen: Callable[[str], bool]) -> Answer:
         """
         What the code did not understand, or what is about rules: from the documents, or from the model on this server. A question in another
-        language is put into English first, because the rules, most documents and small models are best in it, and the finished answer back into the language of the person.
+        language is also put into English, for the rules and for documents in English. The model reads what the person really said, because a translation
+        loses details. Only if that leads to nothing does it work in English alone, and the answer is put into the language of the person.
         """
         spoken = a.said[0]
         foreign = self.knowledge is not None and self.models.order(a.org)[:1] == ["local"] and not_english(spoken)
         done = answer.refused or answer.waiting or answer.changed or answer.private or answer.suggestion or answer.ui_action and answer.tool != "space_wayfinding"
         english = (in_english(spoken) or self._translated(a)) if foreign and not done else ""
         if not english:
-            answer = self._found_in_documents_or_model(a, answer, on_screen, "")
+            answer = self._found_in_documents_or_model(a, answer, on_screen)
             if foreign and answer.tool == "help":
                 answer.text = say("unknown", spoken)
             return answer
@@ -713,7 +711,10 @@ class AICopilotAgent:
                 answer = self._answer(again, None, True, on_screen)
             except (PermissionDeniedError, ValueError):
                 pass
-        return self._in_their_words(a, self._found_in_documents_or_model(again, answer, on_screen, spoken))
+        found, first = self._found_in_documents_or_model(again, answer, on_screen, spoken), True
+        if found.tool == "help" or found.tool == "local_model" and not found.suggestion and not re.search(r"\d", found.text) and (says_nothing(found.text) or found.text == say("unknown", spoken)):
+            found, first = self._found_in_documents_or_model(again, answer, on_screen), False
+        return found if first and found.tool == "local_model" and not still_english(found.text) else self._in_their_words(a, found)
 
     def _in_their_words(self, a: Asked, answer: Answer) -> Answer:
         """The finished English answer in the language of the question. If the model cannot do that without losing a number, the English one stays."""
@@ -729,10 +730,10 @@ class AICopilotAgent:
             return replace(answer, text=said)
         return replace(answer, text=said, tool="local_model", args={**answer.args, "model": own.name}, more_tools=[{"tool": answer.tool, "args": answer.args, "rbac_status": "ALLOWED"}, *answer.more_tools])  # type: ignore[union-attr]
 
-    def _found_in_documents_or_model(self, a: Asked, answer: Answer, on_screen: Callable[[str], bool], spoken: str) -> Answer:
-        """`spoken` is what the person said, if `a` holds the English for it."""
+    def _found_in_documents_or_model(self, a: Asked, answer: Answer, on_screen: Callable[[str], bool], spoken: str = "") -> Answer:
+        """`spoken`: what the person said, if `a` holds the English for it and the model should read and answer it in that language."""
         no_place = answer.tool == "campus_places" and answer.text.startswith("There is no")
-        if (answer.tool in _STRAYS or no_place) and not _ABOUT_ROOMS.search(a.text) and not Rooms(self.store, a.tenant_id).named(a.text) and self._in_documents(a, a.text, one_word=no_place or self.models.order(a.org)[:1] == ["local"]):
+        if (answer.tool in _STRAYS and not answer.args.get("min_capacity") or no_place) and not _ABOUT_ROOMS.search(a.text) and not Rooms(self.store, a.tenant_id).named(a.text) and self._in_documents(a, a.text, one_word=no_place or self.models.order(a.org)[:1] == ["local"]):
             answer = self._help(a, Rooms(self.store, a.tenant_id))
         self._offer_booking(a, answer, on_screen)
         return self._documents_or_model(a, answer, on_screen, spoken)
@@ -743,7 +744,7 @@ class AICopilotAgent:
         parts = reading.questions_in(a.text) if reading.asked_change(a.text) is None and not answer.waiting and not answer.changed else [a.text]
         several = len(parts) > 1
         # The code answers in English only. With a model on the own server the same facts are said in the language of the question.
-        abroad = own_model and not_english(a.said[0]) and not (answer.waiting or answer.changed or answer.private or answer.suggestion or answer.ui_action or answer.tool == "help")
+        abroad = own_model and not_english(spoken or a.said[0]) and not (answer.waiting or answer.changed or answer.private or answer.suggestion or answer.ui_action or answer.tool == "help")
         # "It is freezing in A102, the window does not shut": no question, and nothing that the code knows how to do. How the room is doing now is no answer to that
         abroad = abroad or own_model and answer.tool == "room_status" and (not reading.is_question(a.text) or _SOMEBODY.search(a.text)) and reading.asked_change(a.text) is None and len(a.text.split()) >= 6
         if self.knowledge is None or _GREETING.match(a.text) or answer.refused or not (answer.tool == "help" or about_rules or several or abroad):
@@ -755,7 +756,7 @@ class AICopilotAgent:
                 rooms, report = Rooms(self.store, a.tenant_id), "Report a fault: " + re.sub(r"\s+", " ", a.said[0]).strip()[:180]
                 named = rooms.named(reading.plain(report))
                 if len(named) == 1 and not rooms.names_a_second_place(reading.plain(report), named[0]):
-                    return Answer(f"{answer.text} If something has to be repaired there, press the button and it is reported.", "room_status", args=answer.args, suggestion=report)
+                    return Answer(f"{answer.text} If something has to be repaired there, press the button to report it.", "room_status", args=answer.args, suggestion=report)
             if found or abroad:
                 return found or answer
         # with a half that is about the campus the question is not read as one, or that half would get no answer
@@ -811,8 +812,8 @@ class AICopilotAgent:
         if own is None:  # its computer has just been switched off
             return None
         done = ask_model(
-            own, a.org["name"], f"{a.now:%A}, {a.now.day} {a.now:%B %Y}, {a.now:%H:%M}", a.said[0], before, look_up,
-            lambda query: knowledge.search(a.tenant_id, a.role, query), proposal, _CLAIMS_A_CHANGE.search, problems, parts, one_part, knowledge.names(a.tenant_id, a.role), spoken)
+            own, a.org["name"], f"{a.now:%A}, {a.now.day} {a.now:%B %Y}, {a.now:%H:%M}", spoken or a.said[0], before, look_up,
+            lambda query: knowledge.search(a.tenant_id, a.role, query), proposal, _CLAIMS_A_CHANGE.search, problems, parts, one_part, knowledge.names(a.tenant_id, a.role), a.said[0] if spoken else "")
         return Answer(done.text, "local_model", args={"model": own.name}, more_tools=done.tools, sources=done.sources, suggestion=done.suggestion) if done else None
 
     def _sure(self, a: Asked, what: str, target: str) -> Optional[Answer]:
