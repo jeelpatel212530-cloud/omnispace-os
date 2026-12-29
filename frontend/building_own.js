@@ -101,7 +101,9 @@ const buildingOwn = (() => {
       wait.then((img) => { if (img) then(); });
       return null;
     }
-    const url = (id) => (id ? (hooks.url ? hooks.url(id) : id) : "");
+    /** Where the browser gets a file: one of the institution's from OmniSpace, or its own web address as it is. */
+    const url = (id) => (/^https:/.test(id || "") ? id : id ? (hooks.url ? hooks.url(id, later) : id) : "");
+    const later = () => { placed.forEach((o) => o.canvas && face(o)); scene.again(); };
     function videoOf(address) {
       if (!videos.has(address)) {
         const video = document.createElement("video");
@@ -321,6 +323,8 @@ const buildingOwn = (() => {
       /** For buildingLive.find() and for walking around it. */
       on: (f) => placed.filter((o) => o.spot && !o.spot.outside && o.spot.floor === f).map((o) => ({ item: o.item, spot: o.spot })),
       standing: () => placed.filter((o) => o.spot && (o.item.kind === "thing" || o.item.kind === "stand")).map((o) => ({ name: o.item.kind === "stand" ? "stand" : o.item.thing, x: o.spot.x, y: o.spot.y, turn: o.spot.turn, floor: o.spot.floor })),
+      /** The middle of each thing, for what happens near it. */
+      places: () => placed.filter((o) => o.spot && !o.spot.outside).map(({ item, spot }) => ({ id: item.id, floor: spot.floor, room: spot.part, x: spot.look ? (spot.along ? (spot.from + spot.to) / 2 : spot.at) : spot.x, y: spot.look ? (spot.along ? spot.at : (spot.from + spot.to) / 2) : spot.y })),
       lost: () => placed.filter((o) => !o.spot).map((o) => o.item.id),
       dispose() { placed.forEach(drop); placed = []; for (const { video } of videos.values()) { video.pause(); video.removeAttribute("src"); } videos.clear(); } };
   }

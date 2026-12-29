@@ -29,6 +29,7 @@ const buildingInside = (scene) => {
       const [things, boxes] = [[], []];
       parts.forEach((p, n) => {
         const what = p.kind === "corridor" ? buildingFurniture.furnishCorridor(p, walls, n) : buildingFurniture.furnish(p, buildingShapes.frameOf(p, buildingShapes.frontOf(p)), plan().storey);
+        buildingLive.makeRoom(p, what, plan().own?.(f) || [], plan().emptied?.has(p.id));
         things.push(...what.things);
         boxes.push(...what.boxes);
       });
@@ -410,6 +411,7 @@ const buildingInside = (scene) => {
     },
     isSitting: () => Boolean(inside()?.eyes),
     isRiding: () => Boolean(riding),
+    isFollowing: () => Boolean(route),
     set(own) { Object.assign(rules, own); wants.clear(); again(); },
     /** What the institution has put on the floors: things to walk around, and things to use. */
     own(things, find) { added = things; extra = find; floors.clear(); again(); },

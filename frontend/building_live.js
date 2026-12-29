@@ -132,6 +132,15 @@ const buildingLive = (() => {
     const spot = { part: part.id, floor: part.floor, side: wall.side, along: wall.w.along, at: wall.at, look: wall.look, from: t - wide / 2, to: t + wide / 2, low, high };
     return { ...spot, box: flat(spot) };
   }
+  /** Whether something that hangs would be behind or in front of what the institution has hung there. */
+  const hides = (own, part, one) => own.some(({ spot }) => spot.part === part.id && spot.look && spot.along === one.along && Math.abs(spot.at - one.at) < 0.4 && overlaps(spot.from - 0.05, spot.to + 0.05, one.from, one.to) && overlaps(spot.low - 0.05, spot.high + 0.05, one.low, one.high));
+  /** Made-up furniture gives way to what the institution has put there, and a room it wants to furnish itself is empty. Changes `what` of furnish(). */
+  function makeRoom(part, what, own, empty) {
+    const mine = own.filter(({ spot }) => spot.part === part.id && !spot.look).map(({ spot }) => spot.box);
+    if (empty) { what.things = []; what.boxes = []; what.writing = []; }
+    else if (mine.length) what.things = what.things.filter((t) => !mine.some((b) => overlaps(b[0], b[3], t.x - 0.3, t.x + 0.3) && overlaps(b[2], b[5], t.y - 0.3, t.y + 0.3)));
+    return what;
+  }
   /** Which wall and where on it somebody has pressed, for the editor: {part, side, at, high}. */
   function wallAt(part, walls, x, y, h) {
     let best = null;
@@ -193,5 +202,5 @@ const buildingLive = (() => {
     return shut + angle(shut, open) * share * 0.98;
   }
 
-  return { USES, OWN, find, fitOn, spotOf, wallAt, wallsOf, leaf, slider, cabin, reaches, turnOf, holds, isAlong };
+  return { USES, OWN, SIZES, hides, makeRoom, find, fitOn, spotOf, wallAt, wallsOf, leaf, slider, cabin, reaches, turnOf, holds, isAlong };
 })();

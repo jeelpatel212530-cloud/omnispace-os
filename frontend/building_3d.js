@@ -426,6 +426,7 @@ const building3d = (() => {
     const high = inside ? full : Math.min(CUT, full);
     const parts = plan.on(f);
     const walls = plan.walls(f);
+    const own = live && inside ? plan.own?.(f) || [] : []; // what the institution has put here
     const things = [];
     const boxes = [];
     const [texts, signs] = [[], []]; // beside the doors
@@ -472,6 +473,7 @@ const building3d = (() => {
       }
       if (p.kind === "lift") pile.on("metal").box(p.x + 0.1, base + 0.01, p.y + 0.1, p.x + p.w - 0.1, base + 0.03, p.y + p.d - 0.1, 0x8d969f, { faces: "Y" });
       const what = p.kind === "corridor" ? buildingFurniture.furnishCorridor(p, walls, n) : buildingFurniture.furnish(p, buildingShapes.frameOf(p, buildingShapes.frontOf(p)), storey);
+      if (inside && live) buildingLive.makeRoom(p, what, own, finishes.get(p)?.empty);
       const floor = pile.on("things");
       for (const [x0, y0, z0, x1, y1, z1, color] of what.boxes) if (y1 <= high + 0.02 || inside) floor.box(x0, base + y0, z0, x1, base + y1, z1, color); else if (y0 < high) floor.box(x0, base + y0, z0, x1, base + high, z1, color);
       boxes.push(...what.boxes);
@@ -486,13 +488,14 @@ const building3d = (() => {
           more.pictures.push({ name: w.name, along, at: along ? ay : ax, look: Math.sign(along ? inY - ay : inX - ax), from: Math.min(along ? ax : ay, along ? bx : by), to: Math.max(along ? ax : ay, along ? bx : by), low: w.low, high: w.high, away: 0.001 });
         }
         for (const one of more.pictures) {
+          if (own.length && buildingLive.hides(own, p, one)) continue;
           if (moving && one.name && one.away === undefined) hanging.push({ ...one, room: p });
           if (one.text) { texts.push(one.text); signs.push([one, light]); }
           else hung(pile.on("pictures"), one, buildingPictures.CELLS[one.name], buildingPictures.WIDE, buildingPictures.HIGH, base, one.away || 0.012, light);
           if (!one.away) { const [c0, c1] = [one.at, one.at + one.look * 0.011]; across(pile.on("paint"), one.along, one.from - 0.008, one.to + 0.008, Math.min(c0, c1), Math.max(c0, c1), base + one.low - 0.008, base + one.high + 0.008, one.text ? 0x9aa3ad : 0x4b3a2a, {}); }
         }
         for (const one of more.curtains) curtain(pile.on("cloth"), one, base, light);
-        what.things.push(...more.things);
+        what.things.push(...(finishes.get(p)?.empty ? more.things.filter((t) => ["switches", "exit_sign", "extinguisher"].includes(t.name)) : more.things));
       }
       if (moving) for (const w of what.writing) { const [[ax, ay], [bx, by]] = [buildingShapes.frameOf(p, buildingShapes.frontOf(p)).at(w.u0, 0.12), buildingShapes.frameOf(p, buildingShapes.frontOf(p)).at(w.u1, 0.12)]; const along = Math.abs(bx - ax) > Math.abs(by - ay); hanging.push({ name: w.name, board: true, dark: ["boardroom"].includes(p.kind), room: p, along, at: along ? ay : ax, look: along ? Math.sign(p.y + p.d / 2 - ay) : Math.sign(p.x + p.w / 2 - ax), from: Math.min(along ? ax : ay, along ? bx : by), to: Math.max(along ? ax : ay, along ? bx : by), low: w.low, high: w.high }); }
       things.push(...what.things.map((t) => ({ ...t, base: base + (t.high || 0), room: n, light: lit && inside ? lightOf(p)(t.x, 0.7, t.y, 0, 1, 0).map((v) => 0.25 + 0.75 * v) : null })));
@@ -598,9 +601,9 @@ const building3d = (() => {
   function planOf({ parts, storey, floors, size, title = "", own = null }) {
     for (const p of parts) finishes.delete(p);
     const color = (hex) => (hex ? parseInt(hex.slice(1), 16) : undefined);
-    for (const [id, { wall, lower, floor }] of Object.entries(own?.rooms || {})) { const p = parts.find((q) => q.id === id); if (p) finishes.set(p, { wall: color(wall), lower: color(lower), floor: Object.values(FLOORS).includes(floor) ? floor : undefined }); }
+    for (const [id, { wall, lower, floor, empty }] of Object.entries(own?.rooms || {})) { const p = parts.find((q) => q.id === id); if (p) finishes.set(p, { wall: color(wall), lower: color(lower), floor: Object.values(FLOORS).includes(floor) ? floor : undefined, empty }); }
     const [on, walls] = [new Map(), new Map()];
-    const plan = { parts, storey, floors, size, title, rooms: JSON.stringify([own?.rooms || {}, own?.outside || {}]), facade: own?.outside?.wall ? color(own.outside.wall) : null, bricks: own?.outside?.bricks || "",
+    const plan = { parts, storey, floors, size, title, rooms: JSON.stringify([own?.rooms || {}, own?.outside || {}]), facade: own?.outside?.wall ? color(own.outside.wall) : null, bricks: own?.outside?.bricks || "", emptied: new Set(Object.entries(own?.rooms || {}).filter(([, r]) => r.empty).map(([id]) => id)),
       on: (f) => { if (!on.has(f)) on.set(f, parts.filter((p) => p.floor === f)); return on.get(f); },
       walls: (f) => { if (!walls.has(f)) walls.set(f, buildingShapes.wallsOf(plan.on(f), storey - SLAB)); return walls.get(f); } };
     return plan;
@@ -932,6 +935,15 @@ dark_glass: () => (LEVELS[level].plain ? new THREE.MeshStandardMaterial({ vertex
     }
     const own = options.live ? buildingOwn.make({ THREE, canvasOf: () => canvasOf(), geometryOf: (...all) => geometryOf(...all), dressed: (solids) => dressed(solids), bodyOf: (name) => bodyOf(name, LEVELS[level].plain ? false : "fine"), plan: () => plan, bright: brightAt, again: () => again() }, options.hooks) : null;
     if (own) world.add(own.root);
+    /** Another set of things from the institution. A floor whose made-up things have to give way is built again. */
+    function takeOwn(next, always) {
+      const places = (f) => JSON.stringify(own.on(f).map(({ spot }) => [spot.part, spot.box, spot.look]));
+      const was = plan.own ? Array.from({ length: plan.floors }, (_, n) => places(n + 1)) : [];
+      plan.own = (f) => own.on(f);
+      own.set(next, always);
+      live?.own(own.standing(), ownThings());
+      if (!always) for (let f = 1; f <= plan.floors; f += 1) if (was[f - 1] !== undefined && was[f - 1] !== places(f)) forget((key) => key === `inside ${f}`);
+    }
     const ownThings = () => (f) => buildingLive.find({ parts: plan.on(f), walls: [], own: own.on(f) });
     /** The lamps of a room are switched: only the colours of what has its light change. */
     function relight(roomId) {
@@ -1279,7 +1291,7 @@ dark_glass: () => (LEVELS[level].plain ? new THREE.MeshStandardMaterial({ vertex
       const finish = JSON.stringify([next.own?.rooms || {}, next.own?.outside || {}]);
       const newPlan = !plan || plan.rooms !== finish || plan.parts !== next.parts || plan.storey !== next.storey || plan.title !== (next.title || "") || plan.floors !== next.floors;
       if (newPlan) { forget(); live?.forget(); plan = planOf(next); if (inside && !plan.on(inside.floor).some((p) => holds(p, inside.x, inside.y))) inside = null; }
-      if (own && (newPlan || next.own !== shown?.own)) { own.set(next.own || null, newPlan); live?.own(own.standing(), ownThings()); }
+      if (own && (newPlan || next.own !== shown?.own)) { takeOwn(next.own || null, newPlan); }
       const nextMode = inside ? "inside" : next.outside ? "outside" : "open";
       const changed = newPlan || nextMode !== mode || (mode !== "outside" && next.floor !== shown?.floor) || (inside && (inside.floor !== next.floor || !kept.get(`inside ${inside.floor}`)?.visible));
       const first = !shown;
@@ -1458,7 +1470,7 @@ dark_glass: () => (LEVELS[level].plain ? new THREE.MeshStandardMaterial({ vertex
 
     if (options.live) live = buildingInside({ THREE, plan: () => plan, inside: () => inside, set: (v) => { inside = v; }, kept, group, again, go, draw, moved, where, setDoor, stays, dark, tell, calm, now: () => now, camera, storey: () => plan.storey, EYES,
       relight, shadows: () => { shadowsOld = true; }, still: options.still, holds, prepare: (f) => { if (!kept.has(`inside ${f}`)) { group(`inside ${f}`, () => openFloor(plan, f, true, LEVELS[level].plain, { live: true, dark })).visible = false; } } });
-    return { draw, look, move, stand, live, own, rayAt, partAt, here: () => inside, toPart, stats, measure, paint, isInside: () => Boolean(inside),
+    return { draw, look, move, stand, live, own, rayAt, partAt, plan: () => plan, go: () => go(), here: () => inside, toPart, stats, measure, paint, isInside: () => Boolean(inside),
       dispose() { disposed = true; cancelAnimationFrame(waiting); clearTimeout(pause); own?.dispose(); clearTimeout(lostTimer); for (const [name, does] of Object.entries(on)) canvas.removeEventListener(name, does); forget(); materials.forEach((m) => { m.map?.dispose(); m.normalMap?.dispose(); m.dispose(); }); shapes.forEach((s) => s.geometry.dispose()); openAir.dispose(); indoors?.dispose(); renderer.dispose(); } };
   }
 
