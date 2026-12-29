@@ -18,10 +18,12 @@ import os
 import re
 import ssl
 import statistics
+import struct
 import sys
 import time
 import urllib.error
 import urllib.request
+import zlib
 from datetime import date, timedelta
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -80,6 +82,27 @@ class Person:
         return self.ask("GET", f"/api/v1/state?tenant_id={self.tenant}")[1]
 
 
+def plan_as_png() -> bytes:
+    """A floor plan with six rooms on both sides of a corridor, each with a door."""
+    wide, high, wall = 1250, 850, 12
+    rows = [bytearray(b"\xff" * wide) for _ in range(high)]
+
+    def paint(x0: int, y0: int, x1: int, y1: int, ink: int) -> None:
+        for y in range(y0, y1):
+            rows[y][x0:x1] = bytes([ink]) * (x1 - x0)
+
+    for top, low, door in ((100, 380, 380), (460, 740, 460)):
+        for x in (100, 450, 800, 1150):
+            paint(x - wall // 2, top, x + wall // 2, low, 0)
+        for y in (top, low):
+            paint(100 - wall // 2, y - wall // 2, 1150 + wall // 2, y + wall // 2, 0)
+        for x in (100, 450, 800):
+            paint(x + 40, door - wall // 2, x + 85, door + wall // 2, 255)
+    data = zlib.compress(b"".join(b"\0" + bytes(row) for row in rows))
+    parts = ((b"IHDR", struct.pack(">IIBBBBB", wide, high, 8, 0, 0, 0, 0)), (b"IDAT", data), (b"IEND", b""))
+    return b"\x89PNG\r\n\x1a\n" + b"".join(struct.pack(">I", len(body)) + name + body + struct.pack(">I", zlib.crc32(name + body)) for name, body in parts)
+
+
 def first(base: str, email: str) -> None:
     code = os.environ["FIRST_ADMIN_CODE"]
     admin = Person(base)
@@ -94,6 +117,10 @@ def first(base: str, email: str) -> None:
     if say(status == 200, "a building is drawn from a sentence", f"{time.monotonic() - began:.2f} s" if status == 200 else str(plan)[:200]):
         status, said = admin.ask("POST", f"/api/v1/building-plans/{t}/{plan['plan_id']}/publish", {"version": plan["version"]})
         say(status == 200, "it is put into the campus", "" if status == 200 else str(said)[:200])
+    began = time.monotonic()
+    status, plan = admin.ask("POST", f"/api/v1/building-plans/{t}/drawing", {"filename": "plan.png", "file_base64": base64.b64encode(plan_as_png()).decode()})
+    rooms = sum(p["kind"] != "corridor" for p in plan["layout"]["parts"]) if status == 200 else 0
+    say(rooms == 6, "a picture of a floor plan is read", f"{rooms} of 6 rooms in {time.monotonic() - began:.1f} s" if status == 200 else str(plan)[:200])
 
     status, member = admin.ask("POST", f"/api/v1/governance/org/{t}/members", {"tenant_id": t, "role": "", "display_name": "Try Teacher", "email": TEACHER, "member_role": "INSTRUCTOR", "department": "Physics"})
     say(status == 200, "a teacher is invited", "" if status == 200 else str(member)[:200])
