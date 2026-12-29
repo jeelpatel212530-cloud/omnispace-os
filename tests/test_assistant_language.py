@@ -12,7 +12,7 @@ from backend.assistant_model import _YES_AND_NO, _other_half, in_simple_english,
 from backend.knowledge import for_readers
 from backend.local_llm import ANSWER_TOKENS, SHORT_TOKENS, LocalModel
 from backend.other_languages import SAY, language_of, weekdays_in, with_its_day, with_its_half, with_its_place, words_for
-from backend.quantities import compared, days_ahead, saved, times_compared, worked_out
+from backend.quantities import compared, counted, days_ahead, saved, times_compared, worked_out
 from tests.campus_case import COLLEGE
 from tests.test_knowledge import ModelCase
 
@@ -212,6 +212,9 @@ class TestWithAModel(ModelCase):
         uniform, late = ["The first set of the uniform costs 850 rupees and every further set 620 rupees."], ["Whoever comes back late pays 60 rupees for every 15 minutes."]
         self.assertEqual(worked_out("What do three sets of the uniform cost?", uniform), ["3 of them cost 850 + 2 times 620 = 2090 rupees."])
         self.assertEqual(worked_out("We were 30 minutes late. What do we pay?", late), ["30 minutes are 2 times 15 minutes, so 2 times 60 rupees = 120 rupees."])
+        self.assertEqual(counted("I have a phone, a laptop and a watch. Can all five use the wifi?", ["Each student may connect up to 4 devices."]), ["5 is more than 4 devices, so that is over the limit."])
+        self.assertEqual(counted("There are six of us. Do we fit into one boat?", ["A boat costs 140 rupees an hour and carries up to 8 people."]), ["6 is less than 8 people, so that is within the limit."])
+        self.assertEqual(counted("What do 3 tickets cost?", ["Tickets are sold until 28 August."]), [])
         studio, court = ["Bookings are made at least 5 days ahead."], ["Courts can be reserved up to 2 days in advance."]
         self.assertEqual(days_ahead("Can I book the studio for the day after tomorrow?", "Tuesday", studio), ["The day after tomorrow is 2 days ahead.", "2 days is less than 5 days, so that is not enough."])
         self.assertEqual(days_ahead("Today is Monday. Can I already reserve a court for Friday?", "Sunday", court), ["Friday is 4 days ahead.", "4 days is more than 2 days, so that is over the limit."])

@@ -102,6 +102,19 @@ def compared(question: str, sources: Sequence[str]) -> List[str]:
     return list(dict.fromkeys(said))[:3]
 
 
+def counted(question: str, sources: Sequence[str]) -> List[str]:
+    """ "All five of my devices", when "up to 4 devices" are allowed: a count without a unit against the first limit for things or people."""
+    many = [int(n) for n, unit in quantities(in_digits(question)) if not unit and n.isdigit() and 1 < int(n) < 10_000]
+    if len(many) != 1:
+        return []
+    for sentence in sources:
+        for limit, noun in re.findall(rf"\b{_AT_MOST}\s+(\d+)\s+([a-z]{{3,}})", digits(sentence), re.I):
+            if not unit_at(noun) and noun.lower() not in ("and", "the", "january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december") and int(limit) != many[0]:
+                over = many[0] > int(limit)
+                return [f"{many[0]} is {'more' if over else 'less'} than {limit} {noun}, so that is {'over' if over else 'within'} the limit."]
+    return []
+
+
 _WEEK = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
 _AHEAD = re.compile(r"\b\d+\s+(?:\w+\s+)?days?\s+(?:ahead|before|in\s+advance|earlier|beforehand)\b", re.I)
 

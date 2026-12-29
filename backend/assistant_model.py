@@ -24,7 +24,7 @@ from backend.knowledge import Passage, words
 from backend.local_llm import LocalModelError
 from backend.other_languages import NAMES, language_of, say, surely_foreign, weekdays_in, with_its_day, with_its_half, with_its_place, words_for
 from backend.prompts import CAMPUS, HINDI_WORDS, SAY_IN, TRANSLATE
-from backend.quantities import compared, days_ahead, in_digits, quantities, saved, times_compared, worked_out
+from backend.quantities import compared, counted, days_ahead, in_digits, quantities, saved, times_compared, worked_out
 
 if TYPE_CHECKING:
     from backend.ai_models import AiModel
@@ -286,7 +286,7 @@ def ask_model(
                     both[sentence] = max(close, both.get(sentence, 0.0))
                 near[:] = sorted(((close, sentence) for sentence, close in both.items()), key=lambda n: -n[0])[:2]
             sentences = [*(s for _, s in near), *(s for p in found for s in re.split(r"(?<=[.!?])\s+", p.text))]
-            sizes = [*compared(question, sentences), *times_compared(question, sentences), *saved(question, sentences), *worked_out(question, sentences), *days_ahead(in_english or question, now.split(",")[0], sentences)]
+            sizes = [*compared(question, sentences), *counted(question, sentences), *times_compared(question, sentences), *saved(question, sentences), *worked_out(question, sentences), *days_ahead(in_english or question, now.split(",")[0], sentences)]
             first = "Closest to the question: " + " ".join(s for _, s in near) + "\n" if near else ""
             first += "Compared: " + " ".join(sizes) + "\n" if sizes else ""
             days = words_for(" ".join(s for _, s in near) or " ".join(p.text for p in found), language_of(question), only_days=True) if not_english(question) else ""
@@ -324,7 +324,10 @@ def ask_model(
         ready("ask_campus", {"question": question}, one_part[:TOOL_TEXT])
     for part in dict.fromkeys([question, *parts, *([in_english] if in_english else [])]):
         at_hand = documents(part)
-        if at_hand and (at_hand[0].covers >= 0.5 or max(p.close for p in at_hand) >= 0.58):  # clearly about the question, by its words or by its meaning
+        # Clearly about the question, by its words or by its meaning. For a question that the data does not answer less is enough: a small model that has to
+        # look for itself first says what is usual elsewhere ("There are no restrictions on pens"), and then holds on to it.
+        enough = (0.3, 0.5) if question.rstrip().endswith("?") and not one_part else (0.5, 0.58)
+        if at_hand and (at_hand[0].covers >= enough[0] or max(p.close for p in at_hand) >= enough[1]):
             ready("search_documents", {"query": part}, use("search_documents", {"query": part})[:TOOL_TEXT])
             break
 
