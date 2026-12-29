@@ -30,6 +30,11 @@ def spans(render: Any, example: Dict[str, Any]) -> Tuple[str, List[Tuple[int, in
     text = render(messages, tools=tools, tokenize=False)
     found = []
     for n in learn:
+        m = messages[n]
+        if m["role"] != "assistant" or any(str(call.get("id", "")).startswith("ready-") for call in m.get("tool_calls") or []):
+            raise ValueError(f"message {n} was not said by the model")
+        if m.get("content") and m["content"] != m["content"].lstrip():
+            raise ValueError(f"message {n} begins with a space or a new line, which the tokens would mix with what comes before")
         start = render(messages[:n], tools=tools, tokenize=False, add_generation_prompt=True)
         end = render(messages[:n + 1], tools=tools, tokenize=False).rstrip("\n")
         if not text.startswith(end) or not end.startswith(start):
