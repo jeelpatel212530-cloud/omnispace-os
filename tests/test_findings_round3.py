@@ -270,6 +270,13 @@ class TestSizes(unittest.TestCase):
         self.assertAlmostEqual(metre, 25.0, delta=0.1)
         self.assertEqual(how_large(sheet, {}, 60)[1], "length")
 
+    def test_cupboards_do_not_make_a_guessed_building_larger(self) -> None:
+        """A real dormitory, read as 8 rooms and 12 pieces of its walls, became 117 metres long."""
+        rooms = [[(300.0 * k, 0.0, 300.0, 250.0)] for k in range(8)] + [[(100.0 * k, 260.0, 60.0, 60.0)] for k in range(12)]
+        metre, source = how_large({"rooms": rooms, "door": 0.0}, {})
+        self.assertEqual(source, "guess")
+        self.assertTrue(40 < 2400 / metre < 80, 2400 / metre)
+
 
 if __name__ == "__main__":
     unittest.main()

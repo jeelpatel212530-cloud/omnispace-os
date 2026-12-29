@@ -65,10 +65,10 @@ A second program draws in another way, with doors and their swings, windows, gap
 
 | Drawing | Rooms at the right place |
 | --- | --- |
-| Measured drawing of a dormitory, clean | 7 of 12, and 9 pieces too many |
+| Measured drawing of a dormitory, clean | 7 of 12, and 13 pieces too many |
 | Photo of an old, creased copy of a school | 2 of 10, and 47 pieces too many |
 | House as a coloured SVG, two floors on one sheet | 2 of 13 |
-| Sketch by hand with open rooms | 0 of 7 |
+| Sketch by hand with open rooms | 3 of 7, and 3 pieces too many |
 
 **Names and kinds**, read by `qwen3-vl:4b-instruct` in the rooms that were at the right place:
 

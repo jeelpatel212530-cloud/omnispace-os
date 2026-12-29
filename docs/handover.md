@@ -65,7 +65,7 @@ could be removed and invited again without it. It also showed that whoever was a
 
 Kept on purpose: names are cut at 100 characters (documented).
 
-**Gemini, third round (29 December, on `3215bb9`): 13 of 13 rows passed.** Its smaller points: a sketch lost its corridor and became twice as long (small gaps of a shaky line counted as doors; corrected), "too slow" on a server that forbids `nice`
+**Gemini, third round (29 December, on `3215bb9`): 13 of 13 rows passed.** Its smaller points: a sketch lost its corridor and became twice as long (small gaps of a shaky line counted as doors; corrected. Without real doors the size is guessed from the rooms, counted by their size), "too slow" on a server that forbids `nice`
 (works there now, and a real mistake is written to the log), *Save* left the mark "guessed" (gone), words over the walls of narrow rooms (they fit now, a browser test measures it).
 
 **Graphics card (Jeel, Google Colab, Tesla T4, 29 December, `c874992`): everything ran on the card, one thing failed.** A building drawn by the model was refused at publishing, because the model had made up "8 people in 4 by 4 metres". Sizes that are not
