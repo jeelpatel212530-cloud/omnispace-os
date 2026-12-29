@@ -88,9 +88,10 @@ def main() -> None:
     do("check-apart", [python, "-m", "training.check_apart", str(a.examples)])
     exam("today", TODAY)
     free_the_card()
+    do("quantizer", ["bash", "training/build_quantizer.sh", str(here / "llama.cpp")])
     do("training", [a.trainer, "-u", "training/train.py", "tune", str(a.examples), str(here), "--minutes", str(a.minutes)])
     do("merging", [a.trainer, "training/train.py", "merge", str(here)])
-    do("to-ollama", [a.trainer, "training/to_ollama.py", str(here), "--like", TODAY, "--name", NEW])
+    do("to-ollama", [a.trainer, "training/to_ollama.py", str(here), "--like", TODAY, "--name", NEW, "--llama-cpp", str(here / "llama.cpp")])
     exam("trained", NEW)
 
     sys.path.insert(0, str(ROOT))

@@ -4,8 +4,9 @@
 # $1: a folder that the container "ollama" sees, $2: the Python of the training
 set -e
 folder=$1; python=$2; sample=training/sample.jsonl
-git clone -q --depth 1 https://github.com/ggml-org/llama.cpp /tmp/llama.cpp
 "$python" training/same_words.py $sample --base Qwen/Qwen3-4B-Instruct-2507 --model qwen3:4b-instruct --most 3
 "$python" -u training/train.py tune $sample "$folder" --base Qwen/Qwen3-0.6B --words-of Qwen/Qwen3-4B-Instruct-2507 --minutes 12 --passes 6 --rate 3e-4 --together 4
-"$python" training/to_ollama.py "$folder" --like qwen3:0.6b --name omnispace-tiny --ollama "docker exec ollama ollama" --converter /tmp/llama.cpp
+"$python" training/train.py merge "$folder"
+date; bash training/build_quantizer.sh /tmp/llama.cpp > /tmp/build.txt 2>&1 || { tail -30 /tmp/build.txt; exit 1; }; date
+"$python" training/to_ollama.py "$folder" --like qwen3:0.6b --name omnispace-tiny --ollama "docker exec ollama ollama" --llama-cpp /tmp/llama.cpp > /tmp/ollama.txt 2>&1 || { tail -30 /tmp/ollama.txt; exit 1; }; tail -25 /tmp/ollama.txt
 "$python" training/same_answers.py $sample qwen3:0.6b omnispace-tiny

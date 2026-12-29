@@ -665,7 +665,8 @@ class AICopilotAgent:
         if self.knowledge is None or _GREETING.match(a.text) or answer.refused or not (answer.tool == "help" or about_rules or several or abroad):
             return answer
         if own_model:
-            found = self._ask_local_model(a, on_screen, parts, answer.text if (several or abroad) and answer.tool != "help" else "")
+            described = answer.tool == "room_status" and not several and not a.said[0].rstrip().endswith("?")  # "the light in A103 is out": the model decides what to do about it
+            found = self._ask_local_model(a, on_screen, parts, answer.text if (several or abroad) and answer.tool != "help" and not described else "")
             if found or abroad:
                 return found or answer
         # with a half that is about the campus the question is not read as one, or that half would get no answer

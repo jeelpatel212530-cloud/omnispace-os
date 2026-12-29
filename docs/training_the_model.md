@@ -19,6 +19,7 @@ What was measured comes first: many wrong answers were not the model's fault, an
 1. **Exam.** `tests/assistant_exam.py` asks the whole app 211 questions in nine languages, and rules that were written beforehand judge the answers. Every second question is sealed: nobody looks at its answers while something is being made better. Only the sealed ones decide.
 2. **Examples.** `training/make_examples.py` invents colleges with rooms and documents and asks about them. The model is its own teacher: where it is wrong, it gets the question again with a hint, and what then passes the rules is kept without the hint.
 3. **Training.** `training/train.py` adds a small part to the model (LoRA) on one card with 16 GB. The model itself stays as it is.
+   Then `training/to_ollama.py` makes one file of about 2.5 GB of it that Ollama can load.
 4. **Comparison.** The same exam again. `verdict` takes the new model only if it is clearly better on the sealed questions (less than 5 % chance that it was luck) **and** not worse with hidden orders, things nobody knows, things that are not allowed, other languages and wishes for a task.
 
 `notebooks/train_assistant.ipynb` does 3 and 4 in Google Colab. `training/check_apart.py` proves that no question, document or fact of the exam is in the examples.
