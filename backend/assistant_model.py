@@ -99,7 +99,8 @@ _NUMBER_WORDS = ("two|both", "three", "four", "five", "six", "seven", "eight", "
 
 
 def numbers_in(text: str) -> set[str]:
-    """Numbers as they are meant: '09:00' and '9:00' are the same, and so are '1,200', '1.200' and '1200'."""
+    """Numbers as they are meant: '09:00' and '9:00' are the same, and so are '1,200', '1200' and '૧,૨૦૦'."""
+    text = "".join(str(unicodedata.digit(c)) if c.isdigit() and not c.isascii() else c for c in text)
     return {re.sub(r"^0+(?=\d)", "", n) for n in re.findall(r"\d+", re.sub(r"(?<=\d)[,.\xa0\u202f](?=\d{3}\b)", "", text))}
 
 

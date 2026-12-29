@@ -7,7 +7,7 @@ import unittest
 from typing import Any, Dict, List
 
 from backend import deps
-from backend.assistant_model import not_english
+from backend.assistant_model import not_english, numbers_in
 from backend.knowledge import for_readers
 from backend.local_llm import ANSWER_TOKENS, SHORT_TOKENS, LocalModel
 from tests.campus_case import COLLEGE
@@ -76,6 +76,9 @@ class TestWithAModel(ModelCase):
             self.assertEqual(self.ask(question)["response"], good)
             self.answers = [look, bad, bad]
             self.assertNotEqual(self.ask(question)["response"], bad)
+
+    def test_digits_of_other_scripts(self) -> None:
+        self.assertEqual(numbers_in("બસ પાસ ૧,૮૫૦ રૂપિયા, ২১ দিন, ०९:०० बजे"), {"1850", "21", "9", "0"})
 
     def test_passages_that_are_hardly_about_it_are_not_given_to_the_model(self) -> None:
         self.add("A locker costs 145 rupees a term.", "Lockers.txt")
