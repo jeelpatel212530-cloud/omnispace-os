@@ -147,6 +147,12 @@ class TestWhatIsInIt(PlaceCase):
         res = self.post("/api/v1/work-orders", self.manager, space_id=court["space_id"], description="The net is torn", priority="LOW")
         self.assertEqual(res.status_code, 200, res.text)
 
+    def test_the_first_place_of_an_institution_that_has_no_rooms(self) -> None:
+        for code in [s["code"] for s in self.store.spaces.values() if s["tenant_id"] == COLLEGE]:
+            self.assertEqual(self.call("DELETE", f"/api/v1/spatial/{COLLEGE}/units/{code}", self.admin, tenant_id=COLLEGE).status_code, 200)
+        self.assertEqual([r["code"] for r in self.rooms_of(self.added("Sports Complex", "sports_complex", units=2))], ["SC-1", "SC-2"])
+        self.assertEqual(self.post(f"/api/v1/campus/{COLLEGE}/buildings", self.admin, name="Law Block").status_code, 200)
+
     def test_places_with_the_same_first_letters_get_different_codes(self) -> None:
         codes = [r["code"] for n in ("Sports Complex", "South Court", "Sea Club") for r in self.rooms_of(self.added(n, "sports_complex", units=2))]
         self.assertEqual(len(set(codes)), 6)

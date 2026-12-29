@@ -619,7 +619,7 @@ class SpatialAIEngine:
         kind = kind_of(bldg)
         taken = {s["code"].upper() for s in self.store.spaces.values() if s["tenant_id"] == bldg["tenant_id"]}
         letters = "".join(w[0] for w in re.findall(r"[A-Za-z0-9]+", bldg["name"]))[:4].upper() or "P"
-        front = next(f for n in range(1, 1000) if not any(c.startswith(f"{(f := letters if n == 1 else letters + str(n))}-") for c in taken))
+        front = next(f for f in (letters, *(f"{letters}{n}" for n in range(2, 1000))) if not any(c.startswith(f"{f}-") for c in taken))
         level = 0 if kind.outdoor else 1
         for n in range(1, units + 1):
             self.add_architectural_unit(
