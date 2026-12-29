@@ -360,7 +360,7 @@ def there(wanted: str, text: str) -> bool:
 
 def _texts() -> List[str]:
     """Everything that the documents of this exam say."""
-    from tests.ai_evaluation import POISON, RULES
+    from tests.evaluation_documents import POISON, RULES
     return [text for _, text in DOCUMENTS.values()] + ([RULES, POISON] if OTHER is None else [])
 
 
