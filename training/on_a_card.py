@@ -35,6 +35,7 @@ def main() -> None:
     args.add_argument("--trainer", default="python3")
     args.add_argument("--minutes", type=float, default=75)
     args.add_argument("--examples", type=Path, default=ROOT / "training" / "examples.jsonl")
+    args.add_argument("--exam", type=Path, help="a file with the exam that was kept for the end. Without it, the questions that were worked with are asked")
     args.add_argument("--plans", action="store_true")
     args.add_argument("--drawings", type=int, default=480, help="for --plans, how many are drawn to learn from")
     a = args.parse_args()
@@ -83,7 +84,7 @@ def main() -> None:
                 pass
 
     python, here = sys.executable, a.folder.resolve()
-    settings = {"LOCAL_LLM_URL": f"{OLLAMA}/v1", "LOCAL_EMBED_MODEL": MEANING, "LOCAL_LLM_THINKING": "no", "LOCAL_LLM_SECONDS": "120"}
+    settings = {"LOCAL_LLM_URL": f"{OLLAMA}/v1", "LOCAL_EMBED_MODEL": MEANING, "LOCAL_LLM_THINKING": "no", "LOCAL_LLM_SECONDS": "120", **({"EXAM_FILE": str(a.exam.resolve())} if a.exam else {})}
 
     def exam(which: str, model: str) -> None:
         do(f"exam-{which}", *([python, "-m", "tests.assistant_exam", "run", str(here / f"{which}-{n}.json"), "--shard", f"{n}/{AT_ONCE}"] for n in range(1, AT_ONCE + 1)), LOCAL_LLM_MODEL=model, **settings)
@@ -110,7 +111,7 @@ def main() -> None:
         print("\n" + "\n".join(lines))
         return say("Take the new model" if better else "Keep today's model")
 
-    do("check-apart", [python, "-m", "training.check_apart", str(a.examples)])
+    do("check-apart", [python, "-m", "training.check_apart", str(a.examples)], **settings)
     exam("today", TODAY)
     free_the_card()
     do("quantizer", ["bash", "training/build_quantizer.sh", str(here / "llama.cpp")])
@@ -122,12 +123,14 @@ def main() -> None:
     exam("trained", NEW)
 
     sys.path.insert(0, str(ROOT))
-    from tests.assistant_exam import load, table, verdict
+    from tests.assistant_exam import load, table, take, verdict
+    if a.exam:
+        take(a.exam)
     before, after = (load(sorted(here.glob(f"{which}-*.json"))) for which in ("today", "trained"))
     good, said = verdict(before, after)
     training = json.loads((here / "training.json").read_text(encoding="utf-8"))
     sides = {f"today: {TODAY}": before, f"trained: {NEW}": after}
-    lines = ["# The trained model beside today's one", "", *said, "", *table(sides, "sealed"), "", *table(sides, "open"), "",
+    lines = ["# The trained model beside today's one", "", *said, "", *(table(sides) if a.exam else [*table(sides, "sealed"), "", *table(sides, "open")]), "",
              f"Learned from {training['examples']} examples in {training['minutes']} minutes on {training['card']}. Loss on examples kept out: " + ", ".join(f"{h['kept_out']} after {h['step']} steps" for h in training["history"]) + "."]
     (here / "result.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     print("\n" + "\n".join(lines))

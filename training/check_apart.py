@@ -3,19 +3,21 @@
 Proves that the model never practised on the exam: no question of the exam, no document and no fact of it is in the examples, also not in
 other numbers or room codes. A comparison is worth nothing without that.
 
-    python -m training.check_apart examples.jsonl
+    python -m training.check_apart examples.jsonl        (EXAM_FILE=file.py: another exam than the one in the repository)
 """
 
 from __future__ import annotations
 
 import json
+import os
 import re
 import sys
 from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Iterator, List
 
-from tests.assistant_exam import CASES, DOCUMENTS, WISHES, plain
+from tests import assistant_exam as other
+from tests.assistant_exam import plain
 
 
 def bare(text: str) -> str:
@@ -25,11 +27,11 @@ def bare(text: str) -> str:
 
 
 def exam_words() -> Iterator[str]:
-    for case in CASES:
+    for case in other.CASES:
         yield case.ask
         if case.before:
             yield case.before
-    for wish in WISHES:
+    for wish in other.WISHES:
         yield wish.ask
 
 
@@ -46,10 +48,12 @@ def alike(asks: List[str], most: float = 0.9) -> List[str]:
 
 
 def main() -> None:
+    if os.getenv("EXAM_FILE"):
+        other.take(Path(os.environ["EXAM_FILE"]))
     rows = [json.loads(line) for line in Path(sys.argv[1]).read_text(encoding="utf-8").splitlines() if line.strip()]
     problems = alike([r["ask"] for r in rows])
     everything = "\n".join(str(m.get("content") or "") for r in rows for m in r["messages"])
-    for name, (_, text) in DOCUMENTS.items():
+    for name, (_, text) in other.DOCUMENTS.items():
         problems += [f"{name}: {s[:80]}" for s in re.split(r"(?<=[.!?])\s+", text) if len(s) > 30 and s in everything]
     print(f"{len(rows)} examples with {len({r['ask'] for r in rows})} different questions, {len(list(exam_words()))} sentences of the exam: " + ("nothing in common" if not problems else "TOO ALIKE"))
     print("\n".join(problems))
