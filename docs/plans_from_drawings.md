@@ -72,11 +72,11 @@ Measured on 29 December 2026. "At the right place" means that the found room and
 
 | Drawing | Words read right | Kind read right |
 | --- | --- | --- |
-| Test drawing, clean | 14 of 14 | 13 of 14 |
+| Test drawing, clean | 15 of 15 | 14 of 15 |
 | The same, scanned | 15 of 15 | 14 of 15 |
-| The same, photographed from the side | 14 of 15 | 13 of 15 |
-| The same, a poor photo, small and blurred | 5 of 14 | 11 of 14 |
-| The real dormitory above | 6 of 6 | 5 of 6 |
+| The same, photographed from the side | 15 of 15 | 14 of 15 |
+| The same, a poor photo, small and blurred | 9 of 14 | 10 of 14 |
+| The real dormitory above | 7 of 7 | 6 of 7 |
 
 Reading 12 rooms took about 105 seconds on 4 processor cores. A graphics card has not been measured yet.
 
