@@ -1490,7 +1490,7 @@ dark_glass: () => (LEVELS[level].plain ? new THREE.MeshStandardMaterial({ vertex
     if (options.live) live = buildingInside({ THREE, plan: () => plan, inside: () => inside, set: (v) => { inside = v; }, kept, group, again, go, draw, moved, where, setDoor, stays, dark, tell, calm, now: () => now, camera, storey: () => plan.storey, EYES,
       relight, shadows: () => { shadowsOld = true; }, still: options.still, holds, prepare: (f) => { if (!kept.has(`inside ${f}`)) { group(`inside ${f}`, () => openFloor(plan, f, true, LEVELS[level].plain, { live: true, dark })).visible = false; } } });
     return { draw, look, move, stand, live, own, rayAt, partAt, plan: () => plan, go: () => go(), here: () => inside, toPart, stats, measure, paint, isInside: () => Boolean(inside),
-      dispose() { disposed = true; cancelAnimationFrame(waiting); clearTimeout(pause); own?.dispose(); clearTimeout(lostTimer); for (const [name, does] of Object.entries(on)) canvas.removeEventListener(name, does); forget(); materials.forEach((m) => { m.map?.dispose(); m.normalMap?.dispose(); m.dispose(); }); shapes.forEach((s) => s.geometry.dispose()); openAir.dispose(); indoors?.dispose(); renderer.dispose(); } };
+      dispose() { disposed = true; cancelAnimationFrame(waiting); clearTimeout(pause); clearTimeout(guard); own?.dispose(); clearTimeout(lostTimer); for (const [name, does] of Object.entries(on)) canvas.removeEventListener(name, does); forget(); materials.forEach((m) => { m.map?.dispose(); m.normalMap?.dispose(); m.dispose(); }); shapes.forEach((s) => s.geometry.dispose()); openAir.dispose(); indoors?.dispose(); renderer.dispose(); } };
   }
 
   /** Can this browser do it at all? */

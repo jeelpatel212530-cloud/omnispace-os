@@ -514,7 +514,7 @@ def try_the_file(page: Page, on: str) -> None:
     go_to(page, "Canteen")
     for _ in range(60):
         page.wait_for_timeout(2000)
-        now = page.evaluate("() => ({ kind: view.live.roomNow()?.kind, goes: view.live.isFollowing(), here: view.here(), stats: { ...view.stats, chip: "" }, raf: null })")
+        now = page.evaluate("() => ({ kind: view.live.roomNow()?.kind, goes: view.live.isFollowing(), here: view.here(), stats: { ...view.stats, chip: '' }, raf: null })")
         now["raf"] = page.evaluate("() => Promise.race([new Promise((r) => requestAnimationFrame(() => r('runs'))), new Promise((r) => setTimeout(() => r('frozen'), 1500))])")
         print("         on the way:", now, flush=True)
         if now["kind"] == "canteen" and not now["goes"]:
