@@ -12,7 +12,7 @@ from backend.assistant_model import in_simple_english, not_english, numbers_in, 
 from backend.knowledge import for_readers
 from backend.local_llm import ANSWER_TOKENS, SHORT_TOKENS, LocalModel
 from backend.other_languages import SAY, language_of, weekdays_in, with_its_day
-from backend.quantities import compared
+from backend.quantities import compared, times_compared
 from tests.campus_case import COLLEGE
 from tests.test_knowledge import ModelCase
 
@@ -192,6 +192,9 @@ class TestWithAModel(ModelCase):
         self.assertIn("15 days", self.ask("The term began 20 days ago. May I still swap my room with a friend?")["response"])
         self.assertIn("Compared: 20 days is more than 15 days.", self.tool_results())
         self.assertEqual(compared("My kettle has 1,500 watts", ["Kettles with up to 1,000 watts are allowed."]), ["1500 watts is more than 1000 watts."])
+        late = ["A bicycle that comes back after 18:30 is charged for another day."]
+        for question, said in (("I bring it back at 7 in the evening.", ["19:00 is later than 18:30."]), ("Ich bringe es um 18:15 Uhr zurück.", ["18:15 is earlier than 18:30."]), ("I bring 15 bicycles back.", []), ("6 pm?", ["18:00 is earlier than 18:30."])):
+            self.assertEqual(times_compared(question, late), said, question)
         self.assertEqual(compared("What do 3 days cost?", ["A bicycle costs 25 rupees a day."]), [])
 
     def test_a_day_that_no_document_names_is_not_said(self) -> None:

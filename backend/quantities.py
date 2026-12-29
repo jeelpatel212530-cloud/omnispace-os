@@ -157,3 +157,21 @@ def other_unit(number: str, units: "set[str]", text: str) -> Optional[str]:
     near = {"hour": "clock", "clock": "hour"}  # "19 heures" and "19 Uhr" are times
     wrong = [unit for unit in said if unit and unit not in units and near.get(unit) not in units]
     return wrong[0] if wrong and len(wrong) == len(said) else None
+
+
+def _minutes(said: Clock) -> int:
+    hour = said.hour % 12 + (12 if said.half == "pm" else 0) if said.half and said.hour <= 12 else said.hour
+    return hour * 60 + said.minute
+
+
+def times_compared(question: str, sources: Sequence[str]) -> List[str]:
+    """ "19:00 is later than 18:30", for "I bring it back at 7 in the evening, does that cost extra?". Only times that are clear: with am, pm, evening, or written 18:30."""
+    text = digits(question)
+    asked = [_minutes(c) for c in clocks(question) if c.half or re.search(rf"(?<!\d)0?{c.hour}[:.]{c.minute:02d}(?!\d)", text)]
+    if not asked:
+        return []
+    for sentence in sources:
+        theirs = [int(h) * 60 + int(m) for h, m in re.findall(r"(?<![\d:])([01]?\d|2[0-3]):([0-5]\d)(?![\d:])", sentence)]
+        if theirs:
+            return [f"{a // 60:02d}:{a % 60:02d} is {'later' if a > t else 'earlier'} than {t // 60:02d}:{t % 60:02d}." for a in dict.fromkeys(asked) for t in dict.fromkeys(theirs) if a != t][:3]
+    return []
