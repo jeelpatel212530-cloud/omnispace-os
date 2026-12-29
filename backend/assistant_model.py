@@ -143,13 +143,23 @@ def to_translate(question: str) -> List[Dict[str, Any]]:
 
 def in_simple_english(model: AiModel, question: str) -> Optional[str]:
     """What somebody said in another language, as the English that the rules read. None if a number or the code of a room got lost or came in."""
-    try:
-        said = model.chat(to_translate(question), None, monotonic() + model.seconds / 2, short=True)["content"] or ""
-    except LocalModelError:
-        return None
+    messages, give_up_at = to_translate(question), monotonic() + model.seconds / 2
+    for _ in range(2):
+        try:
+            message = model.chat(messages, None, give_up_at, short=True)
+        except LocalModelError:
+            return None
+        said = _right_english(question, message["content"] or "")
+        if said:
+            return said
+        messages = [*messages, message["raw"], {"role": "user", "content": "That is not the English sentence. Translate it once more into English, word for word: " + question}]
+    return None
+
+
+def _right_english(question: str, said: str) -> Optional[str]:
     said = with_its_place(question, with_its_day(question, re.sub(r"\s+", " ", said).strip().strip("\"'“”").strip()))
     was, now = numbers_in(question), numbers_in(said)
-    if not said or len(said) > 2 * len(question) + 60 or re.search(r"\bkitn[aei]\b", said) or not said.isascii() and _script(said) != "LATIN" or set(_CODE.findall(question)) != set(_CODE.findall(said)):
+    if not said or len(said) > 2 * len(question) + 60 or said.rstrip(".!") in TRANSLATE.text.split("\n")[0] or re.search(r"\b(?:kitn[aei]|kaun[ -]?s[aei]|hai|hain)\b", said) or not_english(said) or not said.isascii() and _script(said) != "LATIN" or set(_CODE.findall(question)) != set(_CODE.findall(said)):
         return None
     small = {str(n) for n in range(25)}  # "two" may become 2, and "3 baje" 15:00
     return said if was <= _given([said]) | {str(int(n) - 12) for n in now if 12 < int(n) < 24} and now <= _given([question]) | small else None
@@ -173,7 +183,7 @@ def in_their_language(model: AiModel, answer: str, question: str) -> Optional[st
         said = (message["content"] or "").strip()
         now = numbers_in(said)
         lost = sorted((was - _given([said]) - {str(int(n) - 12) for n in now if 12 < int(n) < 24} - {"0"}) | (codes - set(_CODE.findall(said))))
-        came = sorted(now - _given([answer]) - {str(int(n) + 12) for n in was if n.isdigit() and int(n) < 12} - {"0"})
+        came = sorted(now - _given([answer]) - {str(int(n) + 12) for n in was if n.isdigit() and int(n) < 12} - {"0"}) + sorted(weekdays_in(said) - weekdays_in(answer))  # "On clear Fridays" must not become a Saturday
         wrong_language = language not in ("en", "hinglish") and (_script(said) != _script(question) or _other_language(question + " " * 5, said) or language_of(said) == "en" and len(said.split()) > 4)
         claims = _DONE_ABROAD.search(said) and not re.search(r"\b(?:book|reserv|cancel|report)", answer, re.I)  # "Ich habe es gebucht" was not in the answer
         if said and not claims and len(said) < 4 * len(answer) + 80 and not lost and not came and not wrong_language:
@@ -389,9 +399,18 @@ def ask_model(
         done.text, sources = say("unknown", question), {}
     # Without a tool it speaks from its own memory, which knows nothing about this campus.
     if not done.tools or not fit(done.text):
-        return None
+        # What it said cannot be used. The sentence that is surely about the question can, word for word.
+        source = next((name for close, sentence in near[:1] if close >= SURELY_CLOSE for name, text in sources.items() if _bare(sentence.split(": ", 1)[-1]) in _bare(text)), "")
+        if not source or done.suggestion:
+            return None
+        done.text, done.sources = f"From {source}: “{near[0][1].split(': ', 1)[-1]}”", [source]
+        return done
     done.sources = [s for s, text in sources.items() if _used(done.text, text)][:3] or list(sources)[:1]
     return done
+
+
+def _bare(text: str) -> str:
+    return re.sub(r"\s+", " ", text).strip().lower()
 
 
 def _used(answer: str, passage: str) -> bool:

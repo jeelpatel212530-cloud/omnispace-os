@@ -5,10 +5,10 @@ from __future__ import annotations
 import json
 import unittest
 from typing import Any, Dict, List
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from backend import deps
-from backend.assistant_model import in_simple_english, not_english, numbers_in, still_english
+from backend.assistant_model import in_simple_english, in_their_language, not_english, numbers_in, still_english
 from backend.knowledge import for_readers
 from backend.local_llm import ANSWER_TOKENS, SHORT_TOKENS, LocalModel
 from backend.other_languages import SAY, language_of, weekdays_in, with_its_day, with_its_place
@@ -208,6 +208,28 @@ class TestWithAModel(ModelCase):
             self.assertIn("Read this sentence again: Bicycles: A key", self.asked[-1]["messages"][-1]["content"])
             self.answers = [look, "It costs 110 rupees."]
             self.assertEqual(self.ask("What do I pay if I lose the key of the bicycle?")["response"], "It costs 110 rupees.")
+
+    def test_the_closest_sentence_stands_in_for_an_answer_that_cannot_be_used(self) -> None:
+        self.add("A change can be asked for in the first 15 days of a term and costs 500 rupees. Kettles are allowed. Pets are not allowed.", "Change of room.txt")
+        look = [("search_documents", {"query": "a change in the first days of a term"})]
+        sentence = "A change can be asked for in the first 15 days of a term and costs 500 rupees."
+        for close, right in ((0.72, True), (0.6, False)):
+            with patch("backend.knowledge.Knowledge.closest", lambda *_, near=close: [(near, "Change of room: " + sentence)]):
+                self.answers = [look, "It costs 750 rupees.", "It costs 750 rupees."]
+                said = self.ask("What is the fee for moving elsewhere?")
+                self.assertEqual(said["response"] == f"From Change of room.txt: “{sentence}”", right, said["response"])
+                self.assertNotIn("750", said["response"])
+
+    def test_a_translated_answer_keeps_its_day(self) -> None:
+        said = iter([{"content": "वेधशाला शनिवार को खुलती है।", "raw": {}}, {"content": "वेधशाला शुक्रवार को खुलती है।", "raw": {}}])
+        model = Mock(seconds=60, chat=lambda *_, **__: next(said))
+        self.assertIn("शुक्रवार", in_their_language(model, "The observatory opens on clear Fridays.", "वेधशाला किस दिन खुली रहती है?") or "")
+
+    def test_a_translation_that_is_none_is_asked_for_again(self) -> None:
+        for wrong in ("Copy the codes of rooms, all numbers and all names exactly.", "¿Cuántos libros caben?", "kitne books?", "It costs 40 rupees."):
+            said = iter([{"content": wrong, "raw": {}}, {"content": "How many books fit in?", "raw": {}}, {"content": "?", "raw": {}}])
+            model = Mock(seconds=60, chat=lambda *_, **__: next(said))  # noqa: B023 - used at once
+            self.assertEqual(in_simple_english(model, "¿Cuántos libros caben?"), "How many books fit in?")
 
     def test_a_day_that_no_document_names_is_not_said(self) -> None:
         self.add("The observatory opens on clear Fridays from 20:30 to 23:15.", "Observatory.txt")
