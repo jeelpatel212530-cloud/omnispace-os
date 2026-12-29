@@ -404,7 +404,7 @@ QUESTION = re.compile(
     r"^(?:is|are|was|were|am|does|do|did|has|have|had|can|could|would|will|shall|should|may|might|what|which|when|where|why|who|whose|how|any)\b(?!'|\s*not\b)|\?\s*$"
 )
 _POLITE = re.compile(
-    r"^(?:(?:please|kindly|hey|hi|hello|ok|okay|now|then|just|also|and|so|well|um|uh|go\s+ahead\s+and|let'?s|let\s+us|help\s+me"
+    r"^(?:(?:please|pls|plz|kindly|hey|hi|hello|ok|okay|now|then|just|also|and|so|well|um|uh|go\s+ahead\s+and|let'?s|let\s+us|help\s+me"
     r"|(?:i|we)(?:'d|\s+would)?\s+(?:want|need|like)\s+(?:you\s+)?to|i'?m|i\s+am|the\s+app\s+should)\b[\s,.:!-]*)+"
 )
 

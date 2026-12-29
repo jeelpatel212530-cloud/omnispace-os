@@ -138,6 +138,18 @@ class TestWithAModel(ModelCase):
         self.answers = []
         self.assertIn("no bookings", self.ask("What do I have tomorrow?")["response"])
 
+    def test_one_word_of_the_rooms_does_not_make_it_a_question_about_rooms(self) -> None:
+        self.add("Wi-Fi in the hostel costs nothing. Ragging is reported to the dean of students, also without a name. A change of the hostel room is asked for in writing.", "Living here.txt")
+        for question, answer in (("Is wifi free in the hostel?", "Yes, Wi-Fi costs nothing in the hostel."), ("How do I report ragging?", "You report it to the dean of students, also without a name."),
+                                 ("I want to swap my hostel room with a friend, what do I do?", "You ask for a change of the hostel room in writing."), ("From what date can I get my hall ticket?", "The documents do not say from what date.")):
+            self.answers = [[("search_documents", {"query": question})], answer, answer]
+            said = self.ask(question)
+            self.assertEqual(said["llm_provider"], "local_llm", (question, said["response"]))
+        self.answers = []
+        for question, tool in (("Which rooms are free now?", "find_available_spaces"), ("What's free tomorrow at 3 pm?", "find_available_spaces"), ("How do I book a room?", "question_guard"), ("Never mind", "nothing_changed"), ("The projector is broken", "ask_which_room"),
+                               ("What is on today?", "timetable"), ("Is S102 free tomorrow from 11:00 to 12:00 for my class?", "room_status"), ("Which house is S102 in?", "room_status")):
+            self.assertEqual(self.ask(question)["tool_traces"][0]["tool"], tool, question)
+
     def test_what_can_be_worked_out_from_two_numbers_that_are_said(self) -> None:
         self.add("Looking at a paper again costs 600 rupees. The grant pays 40 percent of the fee. Parking costs 900 rupees for a car and 350 rupees for a motorcycle.", "Fees.txt")
         look = [("search_documents", {"query": "paper grant parking costs"})]
