@@ -6,6 +6,7 @@ codes and letters that the training doesn't have), so every word is known. It co
     python -m tests.plan_words_exam run answers.json [--drawings 48] [--seed 1] [--shard 1/8]
     python -m tests.plan_words_exam show answers*.json
 
+--twice: every sheet is read a second time with its rooms in the other order. Where both readings differ, the app could say that it is not sure.
 LOCAL_LLM_URL and LOCAL_VISION_MODEL say which model. Another --seed gives an exam that nobody has seen.
 """
 
@@ -29,25 +30,33 @@ def plain(text: Any) -> str:
     return "".join(c for c in str(text or "").lower() if c.isalnum())
 
 
-def run(out: Path, drawings: int, seed: int, shard: Tuple[int, int]) -> None:
+def run(out: Path, drawings: int, seed: int, shard: Tuple[int, int], twice: bool = False) -> None:
     from backend.local_llm import LocalModel, LocalModelError
     from backend.plan_reading import ask_names
     from training.plan_examples import apart, one
     model = LocalModel.that_sees()
     model.seconds = 1500
     made: List[Dict[str, Any]] = []
+
+    def reading(sheet: Dict[str, Any], picture: str) -> Tuple[Dict[int, Tuple[str, str]], str]:
+        try:
+            said = model.chat([{"role": "system", "content": sheet["system"]}, {"role": "user", "content": [{"text": sheet["ask"]}, {"mime": "image/jpeg", "data": picture}]}])["content"]
+        except LocalModelError as problem:
+            return {}, str(problem)
+        return _as_the_app(ask_names, said, len(sheet["answer"])), ""
+
     numbers = range(shard[0] - 1, drawings, shard[1])
     with apart() as pool:
         drawn = pool.map(one, [(seed * 100_000 + k, True) for k in numbers], chunksize=1)
     for k, sheets in zip(numbers, drawn, strict=True):
         for sheet in sheets:
-            began, said, wrong = time.monotonic(), "", ""
-            try:
-                said = model.chat([{"role": "system", "content": sheet["system"]}, {"role": "user", "content": [{"text": sheet["ask"]}, {"mime": "image/jpeg", "data": sheet["picture"]}]}])["content"]
-            except LocalModelError as problem:
-                wrong = str(problem)
-            read = _as_the_app(ask_names, said, len(sheet["answer"]))
+            began = time.monotonic()
+            read, wrong = reading(sheet, sheet["picture"])
             rooms = [{"wanted": w["text"], "kind": w["kind"], "said": read.get(n, ("", ""))[0], "said_kind": read.get(n, ("", ""))[1]} for n, w in enumerate(sheet["answer"].values())]
+            if twice:
+                other, _ = reading(sheet, sheet["again"])
+                for n, r in enumerate(rooms):
+                    r["said_again"] = other.get(len(rooms) - 1 - n, ("", ""))[0]
             made.append({"how": sheet["how"], "drawing": k, "seconds": round(time.monotonic() - began), "problem": wrong, "picture": hashlib.sha256(sheet["picture"].encode()).hexdigest()[:12], "rooms": rooms})
             print(f"{k} {sheet['how']}: {sum(plain(r['wanted']) == plain(r['said']) for r in rooms)} of {len(rooms)} in {made[-1]['seconds']} s, picture {made[-1]['picture']} {wrong}", flush=True)
             if os.getenv("SHOW_WRONG") and sheet["how"] == "clean" and any(plain(r["wanted"]) != plain(r["said"]) for r in rooms):
@@ -131,6 +140,11 @@ def show(files: List[Path]) -> None:
     sheets = load(files)
     print("\n".join(table(sheets)))
     seconds = sorted(s["seconds"] for s in sheets)
+    twice = [(s["how"], r) for s in sheets for r in s["rooms"] if "said_again" in r and plain(r["wanted"])]
+    for how, name in GROUPS.items():
+        some = [(plain(r["wanted"]) == plain(r["said"]), plain(r["said"]) == plain(r["said_again"])) for h, r in twice if h == how]
+        if some:
+            print(f"read twice, {name}: both readings the same for {sum(same for _, same in some)} of {len(some)}, {sum(same and not right for right, same in some)} of those wrong; different for {sum(not same for _, same in some)}, {sum(right and not same for right, same in some)} of those right the first time")
     print(f"{len(sheets)} sheets, {seconds[len(seconds) // 2] if seconds else 0} s for one in the middle")
     for sheet in sheets:
         for r in sheet["rooms"]:
@@ -146,11 +160,12 @@ def main() -> None:
     args.add_argument("--drawings", type=int, default=48)
     args.add_argument("--seed", type=int, default=1)
     args.add_argument("--shard", default="1/1")
+    args.add_argument("--twice", action="store_true")
     a = args.parse_args()
     if a.what == "show":
         return show(a.files)
     n, of = a.shard.split("/")
-    run(a.files[0], a.drawings, a.seed, (int(n), int(of)))
+    run(a.files[0], a.drawings, a.seed, (int(n), int(of)), a.twice)
 
 
 if __name__ == "__main__":

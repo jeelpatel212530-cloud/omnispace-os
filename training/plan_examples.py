@@ -135,7 +135,7 @@ def one(job: Tuple[int, bool], together: int = 0) -> List[Dict[str, Any]]:
         for k, n in enumerate(some, 1):
             text = _written(right[n], sizes)
             answer[str(k)] = {"text": text, "kind": (understood(text).kind or right[n]["kind"]) if text else ""}  # as the app understands these words
-        made.append({"how": how, "picture": _cut_out(sheet, some), "system": READ_ROOMS.text, "ask": f"There are {len(some)} rooms, No. 1 to No. {len(some)}.", "answer": answer})
+        made.append({"how": how, "picture": _cut_out(sheet, some), **({"again": _cut_out(sheet, some[::-1])} if exam else {}), "system": READ_ROOMS.text, "ask": f"There are {len(some)} rooms, No. 1 to No. {len(some)}.", "answer": answer})
     return made
 
 

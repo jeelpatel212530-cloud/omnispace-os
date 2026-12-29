@@ -384,7 +384,7 @@ jobs:
           docker run -d --name ollama -p 127.0.0.1:11434:11434 -e OLLAMA_CONTEXT_LENGTH=8192 -e OLLAMA_KEEP_ALIVE=3h "$image"
           for _ in $(seq 30); do curl -fs http://127.0.0.1:11434/api/version && break; sleep 1; done
           docker exec ollama ollama pull "$LOCAL_VISION_MODEL" > /dev/null 2>&1 || { echo "no model $LOCAL_VISION_MODEL"; exit 1; }
-          python -m tests.plan_words_exam run answers.json --seed "${SEED:-1}" --shard "${{ matrix.shard }}/8"
+          python -m tests.plan_words_exam run answers.json --seed "${SEED:-1}" --shard "${{ matrix.shard }}/8" ${{ inputs.part == 'all' && '--twice' || '' }}
       - if: ${{ !cancelled() }}
         run: |
           python -m tests.plan_words_exam show answers.json
