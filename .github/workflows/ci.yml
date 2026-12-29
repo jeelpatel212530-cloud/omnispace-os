@@ -349,7 +349,7 @@ jobs:
           docker exec ollama ollama pull "$LOCAL_VISION_MODEL" > /dev/null 2>&1
           python -m tests.plan_evaluation 0 1 2 4 8 drawn
 
-  # How well a language model does as the assistant: more than two hundred questions to the whole app (tests/assistant_exam.py), on six computers without a graphics card
+  # How well a language model does as the assistant: more than two hundred questions to the whole app (tests/assistant_exam.py), on eight computers without a graphics card
   assistant-exam:
     name: Exam of the assistant
     if: ${{ inputs.only == 'assistant' }}
@@ -358,7 +358,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: ["1", "2", "3", "4", "5", "6"]
+        shard: ["1", "2", "3", "4", "5", "6", "7", "8"]
     env:
       LOCAL_LLM_URL: http://127.0.0.1:11434/v1
       LOCAL_LLM_MODEL: ${{ inputs.model }}
@@ -381,7 +381,7 @@ jobs:
           for m in $LOCAL_LLM_MODEL $LOCAL_EMBED_MODEL; do docker exec ollama ollama pull "$m" > /dev/null 2>&1 || { echo "no model $m"; exit 1; }; done
           docker exec ollama ollama list
       - name: The exam
-        run: python -m tests.assistant_exam run "answers-${{ matrix.shard }}.json" --part "$PART" --shard "${{ matrix.shard }}/6"
+        run: python -m tests.assistant_exam run "answers-${{ matrix.shard }}.json" --part "$PART" --shard "${{ matrix.shard }}/8"
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
