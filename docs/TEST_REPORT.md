@@ -163,17 +163,17 @@ The phone or computer of the person draws the 3D picture. **No real phone was me
 
 | Detailed view | Triangles | Getting ready | One picture while it is turned (several runs) |
 |---|---|---|---|
-| 3 floors, from outside | 17,000 | 0.1 to 0.2 s | 31 to 54 ms |
-| 3 floors, one floor open with furniture | 46,000 | 0.1 s | 43 to 79 ms |
-| 3 floors, standing in a room | 49,000 | below 0.1 s | 55 to 101 ms |
-| 6 floors with 120 rooms, from outside | 73,000 | 0.2 to 0.3 s | 63 to 114 ms |
-| 6 floors, one floor open with furniture | 101,000 | 0.1 s | 58 to 113 ms |
-| 6 floors, standing in a corridor | 107,000 | below 0.1 s | 91 to 172 ms |
+| 3 floors, from outside | 17,000 | 0.1 to 0.2 s | 31 to 68 ms |
+| 3 floors, one floor open with furniture | 46,000 | 0.1 s | 43 to 96 ms |
+| 3 floors, standing in a room | 49,000 | below 0.1 s | 55 to 126 ms |
+| 6 floors with 120 rooms, from outside | 73,000 | 0.2 to 0.5 s | 63 to 137 ms |
+| 6 floors, one floor open with furniture | 101,000 | 0.1 s | 58 to 126 ms |
+| 6 floors, standing in a corridor | 107,000 | below 0.1 s | 91 to 210 ms |
 
-50 ms are 20 pictures in a second, 150 ms are 7. Even without a graphics chip it can be used, but not smoothly. A phone has such a chip, so it should be clearly faster; that is expected, not measured. The first time, 137 kB are loaded besides (compressed; 552 kB
+GitHub gives a faster or a slower computer by chance, so the same version takes twice as long on one day as on another. 50 ms are 20 pictures in a second, 150 ms are 7. Even without a graphics chip it can be used, but not smoothly. A phone has such a chip, so it should be clearly faster; that is expected, not measured. The first time, 137 kB are loaded besides (compressed; 552 kB
 where nothing compresses). The six files of the view itself are about 74 kB more, compressed.
 
-The light, the fine furniture and the richer surroundings that were added in the evening are only in the two finest settings, so the numbers above did not change. At the finest setting a picture has 150,000 to 450,000 triangles, the soft shadows
+The light, the fine furniture and the richer surroundings that were added in the evening are only in the two finest settings, so what a slow device has to draw did not change. At the finest setting a picture has 150,000 to 450,000 triangles, the soft shadows
 included. A computer with its own graphics chip should manage that easily, and what cannot goes down by itself; this too is expected, not measured. Making a floor ready with light took 0.1 to 0.3 s in Node, and up to 0.4 s more the first time
 that every kind of furniture is made. That the finest setting draws without an error, in the app and in the file to try it, is checked in a real browser (`with_all_details`).
 
