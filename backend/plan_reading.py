@@ -180,6 +180,12 @@ def how_large(sheet: Dict[str, Any], said: Dict[int, Said], length: float = 0.0)
         return wide / length, "length"
     if sheet.get("metre_from") == "units":
         return sheet["metre"], "units"
+
+    def can_be(guess: float) -> bool:
+        """A building between 5 m and the longest one possible, whose rooms have the size of rooms."""
+        rooms = sorted(b[2] * b[3] / guess ** 2 for b in boxes)
+        return 5 < wide / guess < geometry.MOST_LENGTH and bool(rooms) and 4 < rooms[len(rooms) // 2] < 400
+
     each = []
     for n, words in said.items():
         a, b = words.size
@@ -191,14 +197,13 @@ def how_large(sheet: Dict[str, Any], said: Dict[int, Said], length: float = 0.0)
                 each.append((pair[0] * pair[1]) ** 0.5)
     if each:
         middle = sorted(each)[len(each) // 2]
-        if sum(abs(e / middle - 1) < 0.2 for e in each) * 2 > len(each):
+        if sum(abs(e / middle - 1) < 0.2 for e in each) * 2 > len(each) and can_be(middle):
             return middle, "sizes"
     if sheet.get("metre") and 5 < wide / sheet["metre"] < geometry.MOST_LENGTH:
         return sheet["metre"], "scale"
     if sheet.get("door"):
         guess = sheet["door"] / DOOR
-        rooms = sorted(b[2] * b[3] / guess ** 2 for b in boxes)
-        if 5 < wide / guess < geometry.MOST_LENGTH and rooms and 4 < rooms[len(rooms) // 2] < 400:
+        if can_be(guess):
             return guess, "door"
     return max(wide / 40.0, 1e-6), "guess"
 

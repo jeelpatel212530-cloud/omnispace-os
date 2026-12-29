@@ -38,6 +38,14 @@ class TestWords(CampusCase):
         self.assertEqual(understood("BED ROOM\n12'-0\" x 10'-6\"").size, (3.66, 3.2))
         self.assertEqual(understood("Lab 6,5 x 8 m").size, (6.5, 8.0))
 
+    def test_a_size_that_cannot_be_the_room_does_not_say_how_large_the_building_is(self) -> None:
+        """On a real plan the opening of a flue, 41 x 26, was the only size that could be read, and the school became longer than half a kilometre."""
+        rooms = [[(200.0 * k, 0.0, 190.0, 160.0)] for k in range(6)]
+        rooms[2] = [(400.0, 0.0, 60.0, 38.0)]
+        sheet = {"rooms": rooms, "door": 24.0}
+        self.assertEqual(how_large(sheet, {2: understood("VENT\nFLUE\n41 x 26")})[1], "door")
+        self.assertEqual(how_large(sheet, {0: understood("Lab 9.5 x 8 m")}), (20.0, "sizes"))
+
     def test_an_answer_that_was_cut_off_is_used_as_far_as_it_goes(self) -> None:
         self.assertEqual(json_in('Here: {"rooms": {"1": {"text": "A"}, "2": {"text": "B"}, "3": {"te'), {"rooms": {"1": {"text": "A"}, "2": {"text": "B"}}})
         self.assertIsNone(json_in("I cannot see a plan."))
@@ -100,6 +108,16 @@ class TestDrawings(DrawingCase):
         self.assertGreaterEqual(self.near(plan, first), 0.85)
         self.assertLessEqual(len(plan["layout"]["parts"]), len(first) + 2)
         self.assertAlmostEqual(plan["size"]["w"] / max(p["x"] + p["w"] for p in first), 1, delta=0.2)  # from the doors
+
+    def test_two_floors_close_together_on_one_sheet(self) -> None:
+        """What lies between them looks like a corridor, but no door leads into it."""
+        there = drawings.plan("Two floors with 4 classrooms and 2 offices on each floor and stairs")
+        plan = self.read("sheet.png", as_file(drawings.two_floors_on_one_sheet(there)))
+        self.assertEqual(plan["floors"], 2)
+        for floor in (1, 2):
+            found = drawings.compared(drawings.truth(there, floor), drawings.truth(plan["layout"], floor))
+            self.assertGreaterEqual(found["right"], 10, floor)
+            self.assertLessEqual(found["found"], 12)
 
     def test_a_pdf_with_two_floors(self) -> None:
         plan = self.read("Newton Block.pdf", drawings.two_page_pdf())
@@ -211,7 +229,7 @@ class TestNames(DrawingCase):
         now = res.json()
         self.assertEqual(now["to_ask"]["1"], left - 12)
         parts = {p["id"]: p for p in now["layout"]["parts"]}
-        first, second, third, fourth = [parts[p["id"]] for p in plan["layout"]["parts"] if p["floor"] == 1 and "kind" in p["unsure"]][:4]
+        first, second, third, fourth = (parts[p["id"]] for p in [p for p in plan["layout"]["parts"] if p["floor"] == 1 and "kind" in p["unsure"]][:4])
         self.assertEqual((first["code"], first["kind"], first["name"], first["seats"], first["unsure"]), ("LH-101", "lecture_hall", "Lecture Hall", 80, []))
         self.assertEqual((second["code"], second["kind"]), ("102", "office"))
         self.assertEqual((third["kind"], third["code"]), ("stairs", ""))
@@ -231,7 +249,8 @@ class TestNames(DrawingCase):
         small, named = guessed[1], guessed[2]
         for part in (small, named):
             part.update(w=1.2, d=1.4)
-        self.answers = [{"rooms": {"1": {"text": "Lecture Hall", "kind": "lecture_hall"}, "3": {"text": "Store", "kind": "storage_room"}, **{str(n): {"text": "", "kind": ""} for n in (2, *range(4, 13))}}}]
+        self.answers = [{"rooms": {"1": {"text": "Lecture Hall", "kind": "lecture_hall"}, "3": {"text": "Store", "kind": "storage_room"}, "8": {"text": "", "kind": "lift"},
+                                    **{str(n): {"text": "", "kind": ""} for n in (2, 4, 5, 6, 7, 9, 10, 11, 12)}}}]
         now = self.names(plan).json()
         ids = {p["id"] for p in now["layout"]["parts"]}
         self.assertNotIn(small["id"], ids)

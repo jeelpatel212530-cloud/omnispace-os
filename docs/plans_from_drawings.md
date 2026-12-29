@@ -51,11 +51,12 @@ At most 10 MB, 8 floors in one file, 400 rooms.
 
 Measured on 29 December 2026. "At the right place" means that the found room and the real one overlap by at least half.
 
-**Drawings made for the test** (their rooms are known, 60 modern ones and 12 like a surveyor's drawing of an old building; with double, solid and thin walls, with desks, hatching and a sheet frame):
+**Drawings made for the test** (their rooms are known, 120 modern ones, half of them with windows, and 12 like a surveyor's drawing of an old building; with double, solid and thin walls, with desks, hatching and a sheet frame, clean, scanned and photographed):
 
 | Drawing | Rooms at the right place | Rooms that are not there |
 | --- | --- | --- |
-| Modern building, all 60 | 792 of 880 (90 of 100) | 91 |
+| Modern building, 60 without windows | 801 of 880 (91 of 100) | 85 |
+| Modern building, 60 with windows | 794 of 880 (90 of 100) | 81 |
 | Old building with thick walls, all 12 | 158 of 176 (90 of 100) | 18 |
 
 **Real drawings from Wikimedia Commons, walls alone.** Much worse. Take these as a first sketch and correct it, or draw the building new:
@@ -67,14 +68,15 @@ Measured on 29 December 2026. "At the right place" means that the found room and
 | House as a coloured SVG, two floors on one sheet | 1 of 13 |
 | Sketch by hand with open rooms | 0 of 7 |
 
-**Names and kinds**, read by `qwen3-vl:4b-instruct` in the rooms that were at the right place, one test drawing:
+**Names and kinds**, read by `qwen3-vl:4b-instruct` in the rooms that were at the right place:
 
 | Drawing | Words read right | Kind read right |
 | --- | --- | --- |
-| Clean | 15 of 15 | 14 of 15 |
-| Scanned | 14 of 14 | 13 of 14 |
-| Photographed from the side | 14 of 15 | 13 of 15 |
-| Poor photo, small and blurred | 5 of 14 | 11 of 14 |
+| Test drawing, clean | 14 of 14 | 13 of 14 |
+| The same, scanned | 15 of 15 | 14 of 15 |
+| The same, photographed from the side | 14 of 15 | 13 of 15 |
+| The same, a poor photo, small and blurred | 5 of 14 | 11 of 14 |
+| The real dormitory above | 6 of 6 | 5 of 6 |
 
 Reading 12 rooms took about 105 seconds on 4 processor cores. A graphics card has not been measured yet.
 

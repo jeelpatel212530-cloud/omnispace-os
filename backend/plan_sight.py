@@ -447,7 +447,8 @@ def _rooms(level: Mask, up: Mask, level_shut: Mask, up_shut: Mask, ink: Mask, wa
         if not entered and max((x1 - x0) / (right - left + 1), (y1 - y0) / (bottom - top + 1)) > 0.55 and min(x0 - left, y0 - top, right - x1, bottom - y1) < 2 * wall + 6:
             continue
         # A window niche, a basin, a cupboard: small, and nobody can go in.
-        if door and not entered and (sizes[n] < 5 * door * door or min(x1 - x0, y1 - y0) < 1.1 * door):
+        to_the_open = any(n in (one, two) and not whole and max(c - a, e - b) > 0.6 * door for one, two, whole, (a, b, c, e) in doors)  # an open corridor, or outside
+        if door and not entered and (sizes[n] < (2.5 if to_the_open else 5) * door * door or min(x1 - x0, y1 - y0) < 1.1 * door):
             continue
         boxes = [(x + x0, y + y0, w, h) for x, y, w, h in _rectangles(region, thin)]
         boxes = [b for b in boxes if min(b[2], b[3]) >= thin]
@@ -546,10 +547,10 @@ def _look(big: Image.Image, box: Tuple[int, int, int, int], deep: int) -> List[F
         for lines in (level, up):
             lines[:y0], lines[y1:], lines[:, :x0], lines[:, x1:] = False, False, False, False
     rooms, wall, door = _all_rooms(level, up, ink, side)
-    parts = _own_plans(rooms, level | up, door)
+    parts = _own_plans(rooms, level | up, door)  # before the corridors: what lies between two plans looks like one
     if len(parts) > 1 and deep < 6:
         return [found for part in parts for found in _look(big, part_of_big(*part), deep + 1)]
-    return [Found(seen, rooms, wall, door, (float(box[0]), float(box[1]), zoom))]
+    return [Found(seen, _with_corridors(rooms, level | up, wall, door, side), wall, door, (float(box[0]), float(box[1]), zoom))]
 
 
 def _all_rooms(level: Mask, up: Mask, ink: Mask, side: int) -> Tuple[List[List[Box]], float, float]:
@@ -571,7 +572,7 @@ def _all_rooms(level: Mask, up: Mask, ink: Mask, side: int) -> Tuple[List[List[B
             score = share + 0.15 * single / max(1, len(rooms)) - 0.7 * ((shut[0] | shut[1]) & ~(level | up)).sum() / max(1, (level | up).sum())
             if score > best[0]:
                 best = (score, rooms, wide or float(door))
-    return _with_corridors(best[1], level | up, wall, best[2], side), wall, best[2]
+    return best[1], wall, best[2]
 
 
 def _inside_the_frame(lines: Mask) -> Optional[Tuple[int, int, int, int]]:
@@ -641,22 +642,41 @@ def _own_plans(rooms: List[List[Box]], lines: Mask, door: float) -> List[Tuple[i
     """The parts of a sheet that show a plan of their own: two floors beside each other, and no wall goes from one to the other."""
     h, w = lines.shape
 
+    def opens_into(some: List[List[Box]], axis: int, edge: float, way: int, deep: int) -> List[bool]:
+        """Of each room that ends at this edge: is there a door in its wall there?"""
+        out = []
+        for room in some:
+            for b in room:
+                at = b[axis] + b[axis + 2] if way > 0 else b[axis]
+                if abs(at - edge) < 0.7 * door:
+                    low, high = max(0, int(b[1 - axis] - 0.4 * door)), int(b[1 - axis] + b[3 - axis] + 0.4 * door)  # with the corners: a door is often right beside one
+                    a, c = (int(at) - 2, int(at) + deep) if way > 0 else (int(at) - deep, int(at) + 2)
+                    strip = lines[low:high, max(0, a):c] if axis == 0 else lines[max(0, a):c, low:high].T
+                    _rows, starts, ends = _gaps(strip.any(1)[None, :])
+                    out.append(bool(((ends - starts > 0.5 * door) & (ends - starts < 2.2 * door)).any()))
+        return out
+
     def split(some: List[List[Box]], box: Tuple[int, int, int, int]) -> List[Tuple[int, int, int, int]]:
         for axis in (0, 1):
             across = 1 - axis
             spans = sorted((min(b[axis] for b in room), max(b[axis] + b[axis + 2] for b in room)) for room in some)
             end = spans[0][1]
             for start, _stop in spans[1:]:
-                if start - end > max(0.035 * max(w, h), 3.2 * door):  # wider than a corridor
+                if start - end > 0.035 * max(w, h):
                     first, second = [r for r in some if r[0][axis] < end], [r for r in some if r[0][axis] >= end]
-                    low = int(max(min(b[across] for r in side for b in r) for side in (first, second)))
-                    high = int(min(max(b[across] + b[across + 2] for r in side for b in r) for side in (first, second)))
+                    ends = round(0.015 * max(w, h))  # with the walls at both ends: they close a corridor
+                    low = max(0, int(max(min(b[across] for r in side for b in r) for side in (first, second))) - ends)
+                    high = int(min(max(b[across] + b[across + 2] for r in side for b in r) for side in (first, second))) + ends
                     third = (start - end) / 3  # walls are drawn beside the rooms, so only the middle has to be free
                     a, b = int(end + third), int(start - third)
                     between = lines[low:high, a:b] if axis == 0 else lines[a:b, low:high].T
+                    doors = [*opens_into(first, axis, end, 1, a - int(end)), *opens_into(second, axis, start, -1, int(start) - b)]
+                    if start - end < 3.2 * door and sum(doors) > 0.3 * len(doors):
+                        end = max(end, _stop)
+                        continue  # a corridor: the rooms on both sides open into it
                     if between.size and min(len(first), len(second)) >= 3 and _closed(between, 6).mean(1).max() < 0.8:
-                        cut = round((start + end) / 2)
-                        one, two = ((box[0], box[1], cut, box[3]), (cut, box[1], box[2], box[3])) if axis == 0 else ((box[0], box[1], box[2], cut), (box[0], cut, box[2], box[3]))
+                        # what stands in the middle belongs to neither: a line between the two, a title
+                        one, two = ((box[0], box[1], a, box[3]), (b, box[1], box[2], box[3])) if axis == 0 else ((box[0], box[1], box[2], a), (box[0], b, box[2], box[3]))
                         return split(first, one) + split(second, two)
                 end = max(end, _stop)
         return [box]

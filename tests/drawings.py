@@ -25,10 +25,11 @@ def _font(size: float) -> Any:
     return ImageFont.load_default(max(8, round(size)))
 
 
-def draw(layout: Dict[str, Any], floor: int = 1, walls: str = "solid", scale: float = 24, labels: bool = True, furniture: bool = True, sizes: bool = False, desks: bool = False, hatched: bool = False, margin: int = 90, seed: int = 1) -> Image.Image:
+def draw(layout: Dict[str, Any], floor: int = 1, walls: str = "solid", scale: float = 24, labels: bool = True, furniture: bool = True, sizes: bool = False, desks: bool = False, hatched: bool = False, windows: bool = False, margin: int = 90, seed: int = 1) -> Image.Image:
     """
     One floor as a picture. `walls`: "solid" (thick black), "double" (two thin lines) or "thin" (one line). `scale`: pixels for a metre.
     `desks`: long benches drawn as rows of touching boxes. `hatched`: slanting lines inside of double walls.
+    `windows`: most of each outer wall is glass, drawn as three fine lines across the opening.
     """
     luck = random.Random(seed)
     parts = [p for p in layout["parts"] if p["floor"] == floor]
@@ -63,6 +64,21 @@ def draw(layout: Dict[str, Any], floor: int = 1, walls: str = "solid", scale: fl
             for x in range(-picture.height, picture.width, 5):
                 pen.line((x, 0, x + picture.height, picture.height), fill=70)
             picture.paste(lines, (0, 0), inner)
+    for p in parts if windows else []:
+        reach = max(half, 0.1 * scale)
+        for side, outer, long in (("N", p["y"] < 0.01, p["w"]), ("S", p["y"] + p["d"] > depth - 0.01, p["w"]), ("W", p["x"] < 0.01, p["d"]), ("E", p["x"] + p["w"] > width - 0.01, p["d"])):
+            if not outer or p["kind"] not in KINDS or long < 2.2 or any(door["side"] == side for door in p["doors"]):
+                continue
+            a, b = (p["x"], p["x"] + p["w"]) if side in "NS" else (p["y"], p["y"] + p["d"])
+            a, b = a + 0.18 * long, b - 0.18 * long
+            across = {"N": p["y"], "S": p["y"] + p["d"], "W": p["x"], "E": p["x"] + p["w"]}[side]
+            ends = ((a, across), (b, across)) if side in "NS" else ((across, a), (across, b))
+            bar(*ends[0], *ends[1], reach, 0)  # the frame, then the glass
+            (x1, y1), (x2, y2) = at(*ends[0]), at(*ends[1])
+            one = (x1 + 2 - reach * (side in "WE"), y1 + 2 - reach * (side in "NS"), x2 - 2 + reach * (side in "WE"), y2 - 2 + reach * (side in "NS"))
+            d.rectangle(one, fill=255)
+            d.rectangle((x1 - reach * (side in "WE"), y1 - reach * (side in "NS"), x2 + reach * (side in "WE"), y2 + reach * (side in "NS")), outline=0, width=1)
+            d.line((x1, y1, x2, y2), fill=0, width=1)
     for p in parts:  # doors: the wall is open, with the leaf and the quarter circle of its way
         for door in p["doors"]:
             w = door["w"]
@@ -246,6 +262,24 @@ def on_a_sheet(picture: Image.Image, names: Tuple[str, ...] = ("PROJECT", "NEW A
         y = 22 + n * step
         d.line((left, y, sheet.width - 23, y), fill=0, width=2)
         d.text((left + 12, y + 14), words, font=_font(17), fill=0)
+    return sheet
+
+
+def two_floors_on_one_sheet(layout: Dict[str, Any], apart: float = 1.4) -> Image.Image:
+    """The upper floor above the ground floor in one frame, closer together than a corridor is wide, with a broken line between them."""
+    def alone(floor: int) -> Image.Image:
+        right, bottom = (max(p[at] + p[size] for p in layout["parts"] if p["floor"] == floor) for at, size in (("x", "w"), ("y", "d")))
+        return draw(layout, floor, windows=True).crop((78, 78, round(24 * right) + 102, round(24 * bottom) + 102))  # without its title and its measures
+
+    upper, ground = alone(2), alone(1)
+    between = round(apart * 22)
+    sheet = Image.new("L", (max(upper.width, ground.width) + 80, upper.height + ground.height + between + 60), 255)
+    sheet.paste(upper, (40, 30))
+    sheet.paste(ground, (40, 30 + upper.height + between))
+    d, y = ImageDraw.Draw(sheet), 30 + upper.height + between // 2
+    for x in range(6, sheet.width - 6, 16):
+        d.line((x, y, x + 9, y), fill=0, width=3)
+    d.rectangle((3, 3, sheet.width - 4, sheet.height - 4), outline=0, width=5)
     return sheet
 
 
