@@ -23,6 +23,9 @@ on:
         type: choice
         options: [open, all, sealed]
         default: open
+      app:
+        description: For "assistant", take the app of this branch, with the exam of this one
+        default: ""
       runs:
         description: For "judge again", the numbers of the runs. For "some tests", the files
         default: ""
@@ -369,8 +372,11 @@ jobs:
       LOCAL_LLM_THINKING: "no"
       LOCAL_LLM_SECONDS: "400"
       PART: ${{ inputs.part }}
+      APP: ${{ inputs.app }}
     steps:
       - uses: actions/checkout@v4
+      - if: ${{ inputs.app != '' }}
+        run: git fetch -q --depth 1 origin "$APP" && git rm -rq backend && git checkout FETCH_HEAD -- backend && git log -1 --format='the app of %h %s' FETCH_HEAD
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
