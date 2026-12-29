@@ -114,7 +114,7 @@ _ALL_ROOMS = re.compile(r"\b(?:list|show|which|what)\b.*\b(?:rooms?|halls?|space
 _SEATS_OF_ALL = re.compile(r"\bhow\s+many\s+(?:seats|people|students|chairs|places|persons)\b(?!\s+(?:are|is)\s+(?:in|there\s+now))|\bcapacity\b|\b(?:total|all)\b.*\bseats\b")
 # Answers about rooms that a question gets because of one word in it, like "class" or "find", although no room is meant
 _STRAYS = ("timetable", "find_available_spaces", "my_bookings")
-_ABOUT_ROOMS = re.compile(r"\b(?:rooms?|classrooms?|class(?:es)?|lectures?|lessons?|labs?|halls?|free|available|booked|bookings?|seats?|timetable|schedule|taught|teaching|happening|going\s+on)\b")
+_ABOUT_ROOMS = re.compile(r"\b(?:rooms?|classrooms?|class(?:es)?|lectures?|lessons?|labs?|(?:which|any|an?|find|other)\s+halls?|free|available|booked|bookings?|seats?|timetable|schedule|taught|teaching|happening|going\s+on)\b")
 _HOW_MANY_ROOMS = re.compile(r"\bhow\s+many\s+(?:rooms|spaces|halls|classrooms)\b")
 _FREE = re.compile(r"\b(?:free|available|availability|empty|vacant|unoccupied|unused|idle|unbooked)\b")
 _BUSY = re.compile(r"\b(?:in\s+use|busy|occupied|booked|taken|full|used)\b")
@@ -661,8 +661,14 @@ class AICopilotAgent:
         """One room is free at the time that was asked for: whoever may book it gets the button for it, however they put it."""
         codes = answer.args.get("rooms") or []
         when = reading.read_time(a.text, a.now)[0] if answer.tool == "room_status" and len(codes) == 1 and not answer.suggestion and not answer.waiting else None
-        if when and when.end and not when.now and not when.whole_day and when.start.date() == when.end.date() and f"{codes[0]} is free" in answer.text and on_screen(SCREEN_PATHS["book"]):
+        if when and when.end and not when.now and not when.whole_day and when.start.date() == when.end.date() and f"{codes[0]} is free" in answer.text and self._may(a, "book", on_screen):
             answer.suggestion = f"Book {codes[0]} on {when.start.day} {when.start:%B} from {when.start:%H:%M} to {when.end:%H:%M}"
+
+    @staticmethod
+    def _may(a: Asked, change: str, on_screen: Callable[[str], bool]) -> bool:
+        """Whether it makes sense to offer this person that button."""
+        books = change != "book" or bool(current_rights().get("book_rooms", ROLE_PERMISSIONS.get(a.role, {}).get("schedule_events")))
+        return books and change not in ("move_booking", "hoarding") and on_screen(SCREEN_PATHS.get(change, ""))
 
     def _in_documents(self, a: Asked, question: str) -> bool:
         """Whether a document is clearly about it, by its words or by its meaning."""
@@ -683,7 +689,7 @@ class AICopilotAgent:
             again = replace(a, said=[english], confirmed=None)
             change = reading.asked_change(again.text)
             if change and not reading.is_question(again.text) and not reading.is_refused(again.text):
-                if change not in ("move_booking", "hoarding") and on_screen(SCREEN_PATHS.get(change, "")):
+                if self._may(a, change, on_screen):
                     return Answer(say("press", spoken), "other_language", suggestion=english[:200])
             else:
                 try:
