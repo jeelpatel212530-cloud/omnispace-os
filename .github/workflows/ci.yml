@@ -550,7 +550,7 @@ jobs:
           for _ in $(seq 30); do curl -fs http://127.0.0.1:11434/api/version && break; sleep 1; done
           for m in $LOCAL_LLM_MODEL $LOCAL_EMBED_MODEL; do docker exec ollama ollama pull "$m" > /dev/null 2>&1 || { echo "no model $m"; exit 1; }; done
       - name: Ask, check, keep
-        run: python -m training.make_examples examples.jsonl --colleges "$COLLEGES" --seed "${{ matrix.seed }}" --minutes 320
+        run: python -m training.make_examples examples.jsonl --colleges "$COLLEGES" --seed "${{ matrix.seed }}" --minutes 200
       - name: The examples, packed
         if: ${{ !cancelled() }}
         run: |
