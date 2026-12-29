@@ -208,6 +208,15 @@ def how_large(sheet: Dict[str, Any], said: Dict[int, Said], length: float = 0.0)
     return max(wide / 40.0, 1e-6), "guess"
 
 
+def hard_to_read(sheet: Dict[str, Any], metre: float) -> bool:
+    """
+    A building is made of rooms. One or two spaces alone, many that are too small to stand in, or rooms as large as halls all over: then the walls were not understood.
+    It finds the worst cases only: the small rooms of a hostel look like pieces of a wall, and a warning that is often wrong is not read.
+    """
+    areas = sorted(sum(b[2] * b[3] for b in room) / metre ** 2 for room in sheet["rooms"])
+    return len(areas) < 3 or sum(a < 3 for a in areas) >= 0.3 * len(areas) or (len(areas) > 9 and areas[len(areas) // 2] > 100)
+
+
 def _snapped(values: Iterable[float], tolerance: float) -> Callable[[float], float]:
     """Walls that are nearly in one line are in one line."""
     groups: List[List[float]] = []

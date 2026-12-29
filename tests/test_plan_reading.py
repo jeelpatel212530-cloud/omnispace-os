@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 from backend import plan_geometry
 from backend.plan_files import read_plan
-from backend.plan_reading import how_large, json_in, understood, words_in
+from backend.plan_reading import hard_to_read, how_large, json_in, understood, words_in
 from tests import drawings
 from tests.campus_case import COLLEGE, CampusCase
 from tests.test_building_plans import wrong
@@ -45,6 +45,8 @@ class TestWords(CampusCase):
         sheet = {"rooms": rooms, "door": 24.0}
         self.assertEqual(how_large(sheet, {2: understood("VENT\nFLUE\n41 x 26")})[1], "door")
         self.assertEqual(how_large(sheet, {0: understood("Lab 9.5 x 8 m")}), (20.0, "sizes"))
+        self.assertEqual([hard_to_read(sheet, metre) for metre in (20.0, 200.0, 5.0)], [False, True, False])
+        self.assertTrue(hard_to_read({"rooms": 2 * rooms}, 10.0))
 
     def test_an_answer_that_was_cut_off_is_used_as_far_as_it_goes(self) -> None:
         self.assertEqual(json_in('Here: {"rooms": {"1": {"text": "A"}, "2": {"text": "B"}, "3": {"te'), {"rooms": {"1": {"text": "A"}, "2": {"text": "B"}}})
@@ -108,6 +110,19 @@ class TestDrawings(DrawingCase):
         self.assertGreaterEqual(self.near(plan, first), 0.85)
         self.assertLessEqual(len(plan["layout"]["parts"]), len(first) + 2)
         self.assertAlmostEqual(plan["size"]["w"] / max(p["x"] + p["w"] for p in first), 1, delta=0.2)  # from the doors
+
+    def test_a_drawing_that_was_hard_to_read_says_so(self) -> None:
+        from PIL import Image, ImageDraw
+        sketch = Image.new("L", (900, 600), 255)  # one outer wall, a room in the corner, and the rest open
+        d = ImageDraw.Draw(sketch)
+        d.rectangle((60, 60, 840, 540), outline=0, width=6)
+        d.line((60, 300, 330, 300), fill=0, width=6)
+        d.line((330, 60, 330, 240), fill=0, width=6)
+        said = " ".join(n["text"] for n in self.read("sketch.png", as_file(sketch))["notes"])
+        self.assertIn("hard to read", said)
+        for text in ("One floor with 4 classrooms for 60 students, 1 library, 3 offices", "Two floors, 12 hostel rooms on each floor, 1 canteen, stairs"):
+            said = " ".join(n["text"] for n in self.read("clear.png", as_file(drawings.draw(drawings.plan(text), windows=True)))["notes"])
+            self.assertNotIn("hard to read", said)
 
     def test_two_floors_close_together_on_one_sheet(self) -> None:
         """What lies between them looks like a corridor, but no door leads into it."""

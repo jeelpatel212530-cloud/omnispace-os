@@ -25,7 +25,7 @@ from backend.core import ConflictError, OmniSpaceStore, iso_now
 from backend.local_llm import LocalModelError
 from backend.plan_files import read_plan
 from backend.plan_geometry import KINDS, NOT_CERTIFIED, Layout
-from backend.plan_reading import ON_ONE_SHEET, ask_names, ask_rooms, describe, finished, floor_of_sheet, floor_parts, how_large, json_in, understood, words_in
+from backend.plan_reading import ON_ONE_SHEET, ask_names, ask_rooms, describe, finished, floor_of_sheet, floor_parts, hard_to_read, how_large, json_in, understood, words_in
 from backend.plan_words import check_spec, complete, read_words
 from backend.prompts import DESIGN
 from backend.spatial_ai import _scrub_training_pii
@@ -205,6 +205,8 @@ class BuildingPlans:
         for sheet, known, (metre, _), level in sorted(zip(sheets, names, large, known_levels, strict=True), key=lambda one: one[3]):
             floor = level - low + 1
             some, (left, top) = floor_parts(sheet, known, floor, metre, codes)
+            if len(some) < 3 or hard_to_read(sheet, metre):
+                notes.insert(0, {"kind": "unread", "text": f"The walls{f' of floor {floor}' if len(sheets) > 1 else ''} were hard to read, so many rooms are probably wrong. Compare every room, or describe the building in words: that can be quicker."})
             parts += some
             pictures[floor] = sheet["picture"]
             places[str(floor)] = {"x": round(-left / metre, 3), "y": round(-top / metre, 3), "w": round(sheet["size"][0] / metre, 3), "h": round(sheet["size"][1] / metre, 3), "metre": round(metre, 4)}

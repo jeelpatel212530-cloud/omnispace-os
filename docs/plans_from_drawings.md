@@ -80,7 +80,7 @@ Measured on 29 December 2026. "At the right place" means that the found room and
 
 Reading 12 rooms took about 105 seconds on 4 processor cores. A graphics card has not been measured yet.
 
-So: a clean PDF, a CAD file or a straight scan of a modern plan gives a good start. A photo of an old plan does not. In every case somebody has to look at the result before it is saved, and OmniSpace asks for that.
+So: a clean PDF, a CAD file or a straight scan of a modern plan gives a good start. A photo of an old plan does not. If the walls were very hard to read, the page says so first. In every case somebody has to look at the result before it is saved, and OmniSpace asks for that.
 
 ## Limits
 
