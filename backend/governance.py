@@ -1261,6 +1261,17 @@ class GovernanceEngine:
         if self.charge.is_under(tenant_id, helper, member["email"].lower()):
             raise PermissionDeniedError(f"{member['display_name']} is in charge of you. Ask the admin of your institution.")
 
+    def _nothing_is_switched_off(self, tenant_id: str, member: Dict[str, Any]) -> None:
+        """What the admin has forbidden somebody would be gone if a helper could remove them and invite them again."""
+        helper, org_roles = extra_rights.helper(), self._ensure_state()["org_custom_roles"].get(tenant_id, {})
+        if helper is None:
+            return
+        others = [org_roles[r] for r in member.get("custom_role_ids", []) if r in org_roles and not self.charge.sees_role(tenant_id, helper, org_roles[r])]
+        forbidden = "DENY" in extra_rights.current(member.get("individual_permissions") or {}).values() or any(
+            extra_rights.current(role["permissions"]).get(key) == "DENY" or self._from_above(org_roles, role, key)[0] == "DENY" for role in others for key in extra_rights.BY_KEY)
+        if forbidden:
+            raise PermissionDeniedError(f"The admin of your institution has switched something off for {member['display_name']}, so only an admin can remove them.")
+
     def _put_in_charge(self, tenant_id: str, member: Dict[str, Any], boss: Optional[str]) -> None:
         """Only an admin decides who is in charge of whom."""
         if extra_rights.helper() is not None:
@@ -1295,6 +1306,7 @@ class GovernanceEngine:
         if idx is None:
             raise TenantIsolationError(f"Member '{member_id}' not found in organisation '{target_tenant_id}'.")
         self._may_change(target_tenant_id, members[idx])
+        self._nothing_is_switched_off(target_tenant_id, members[idx])
         self.charge.leaves(target_tenant_id, members[idx]["email"].lower())
         removed = members.pop(idx)
         gov["org_removed"].setdefault(target_tenant_id, []).append(removed["email"].lower())

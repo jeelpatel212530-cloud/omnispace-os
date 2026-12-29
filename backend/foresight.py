@@ -20,7 +20,7 @@ from time import monotonic
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from backend.allocation import people_in, special_kind
-from backend.core import OmniSpaceStore, campus_timezone, class_title, iso_now, parse_iso, utc_now
+from backend.core import LEISURE_SPACE_TYPES, OmniSpaceStore, campus_timezone, class_title, for_teaching, iso_now, parse_iso, utc_now
 from backend.days_off import names_on
 from backend.exams import _key, groups_in
 from backend.forecast import VERSION, forecast
@@ -222,7 +222,7 @@ class Foresight:
 
     def _scopes(self, tenant_id: str) -> List[Dict[str, str]]:
         rooms = self._rooms(tenant_id)
-        return [{"id": "", "name": "The whole campus"}] + [
+        return [{"id": "", "name": "The whole campus" + (", with courts and fields" if any(s["type"] in LEISURE_SPACE_TYPES for s in rooms) else "")}] + [
             {"id": f"b:{b['building_id']}", "name": b["name"]} for b in self.store.buildings.values() if b["tenant_id"] == tenant_id
         ] + [{"id": f"t:{kind}", "name": kind.replace("_", " ").capitalize()} for kind in sorted({s["type"] for s in rooms})]
 
@@ -274,7 +274,8 @@ class Foresight:
             raise CannotLookAhead(f"There are no classes in the week from {monday.isoformat()}. Choose a week of the term.")
         kinds = {s["space_id"]: special_kind(s) for s in rooms}
         shut = self.store.closed_rooms(tenant_id)
-        usable = [s for s in rooms if s["space_id"] not in shut]
+        asked_for = {kinds.get(ev["space_id"], "") for ev in classes}  # a class in the library or on a court: then such rooms count too
+        usable = [s for s in rooms if s["space_id"] not in shut and (for_teaching(s) or kinds[s["space_id"]] in asked_for)]
         now = [(int(s["capacity"]), kinds[s["space_id"]]) for s in usable]
         then = [(int(s["capacity"]), kinds[s["space_id"]]) for s in usable if not {s["space_id"], s["building_id"]} & set(closed)]
         then += [(seats, "") for count, seats in new_rooms for _ in range(count)]

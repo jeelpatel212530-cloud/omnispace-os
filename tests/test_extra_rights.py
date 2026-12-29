@@ -59,6 +59,10 @@ class TestTheList(RightsCase):
             for role in extra_rights.BASIC_ROLES:  # it can be allowed to everybody who has not got it
                 self.assertTrue(right.basic.get(role) == "YES" or role in right.acts_as, f"{right.key} for {role}")
 
+    def test_whoever_may_change_buildings_may_do_all_of_the_designing(self) -> None:
+        designing = {f"{method} {path}" for method, path in api_routes() if "/building-plans/" in path}
+        self.assertEqual(designing - set(extra_rights.BY_KEY["manage_rooms"].routes), set())
+
     def test_the_page_about_them_names_every_right(self) -> None:
         page = (Path(__file__).parent.parent / "docs" / "extra_roles.md").read_text(encoding="utf-8")
         self.assertEqual([r.label for r in extra_rights.RIGHTS if f"| {r.label} |" not in page], [])
@@ -233,7 +237,7 @@ class TestAttendance(RightsCase):
 
 class TestPeople(RightsCase):
     def test_who_helps_with_the_people_cannot_make_an_admin(self) -> None:
-        self.set(self.manager_email, manage_people="yes")
+        self.set(self.manager_email, manage_people="yes", take_attendance="yes", see_attendance="yes")  # what teachers may do in part
         invite = lambda role, email: self.post(f"{ORG}/members", self.manager, display_name="New", email=email, member_role=role)  # noqa: E731
         made = invite("INSTRUCTOR", "new@example.com")
         self.assertEqual(made.status_code, 200, made.text)

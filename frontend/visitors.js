@@ -27,6 +27,7 @@
 
   const nameOf = (label) => (label.includes("_") || label === label.toUpperCase() ? words(label) : label); // a new gate has no other name than its code
   const gateName = (id) => nameOf(telemetry.gates[id]?.label || id);
+  const parkingOf = (p) => p.parking_bay_id && (telemetry.parking_bays[p.parking_bay_id] ? `parks at ${nameOf(telemetry.parking_bays[p.parking_bay_id].label)}` : "the parking place is not there any more");
   function drawPasses() {
     const gates = Object.values(telemetry.gates);
     const lots = Object.values(telemetry.parking_bays);
@@ -40,7 +41,7 @@
       const act = (name, text, look = "") => `<button type="button" class="btn ${look}" data-act="${name}" data-id="${esc(p.pass_id)}">${text}</button>`;
       const live = ["requested", "approved", "checked_in"].includes(p.status);
       return `<li><div><strong>${esc(p.visitor_badge_ref)}</strong> <span class="badge ${{ requested: "WARNING", approved: "BOOKED", checked_in: "AVAILABLE" }[p.status] || "plain"}">${esc(STATUS[p.status] || words(p.status))}</span>
-        <div class="muted">${esc([KIND[p.pass_type] || words(p.pass_type), `for ${p.host_label}`, p.destination_space_id && roomById(p.destination_space_id)?.code, gateName(p.gate_id), live ? `valid until ${when(p.valid_until)}` : `was valid until ${when(p.valid_until)}`].filter(Boolean).join(" · "))}</div></div>
+        <div class="muted">${esc([KIND[p.pass_type] || words(p.pass_type), `for ${p.host_label}`, p.destination_space_id && roomById(p.destination_space_id)?.code, gateName(p.gate_id), live && parkingOf(p), live ? `valid until ${when(p.valid_until)}` : `was valid until ${when(p.valid_until)}`].filter(Boolean).join(" · "))}</div></div>
         <div class="inline-actions">
           ${p.status === "requested" && may("approvePass") ? act("approvePass", "Approve", "primary") : ""}
           ${p.status === "approved" && may("gate") ? act("passIn", "Check in", "primary") : ""}
@@ -73,7 +74,7 @@
     const res = await send("POST", `/api/v1/gatepasses/${here()}/scan`, { qr_token: token, action });
     await draw();
     if (!res.accepted) throw new Error("This pass has expired. Make a new one.");
-    return `${res.gatepass.visitor_badge_ref} is checked ${action === "CHECK_IN" ? "in" : "out"}.`;
+    return `${res.gatepass.visitor_badge_ref} is checked ${action === "CHECK_IN" ? "in" : "out"}.${res.note ? ` ${res.note}` : ""}`;
   }
   actions.passIn = ({ id }) => scan(pass(id).qr_token, "CHECK_IN");
   actions.passOut = ({ id }) => scan(pass(id).qr_token, "CHECK_OUT");

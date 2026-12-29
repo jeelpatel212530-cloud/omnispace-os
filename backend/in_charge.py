@@ -10,6 +10,7 @@ them, and nobody can give, make, change or keep more rights than they have thems
   counted. If the admin gives somebody more than the person in charge has, they move up as well (settle).
 
 A right that a basic role has only in part (a teacher takes attendance for their own classes) cannot be handed on: a role gives all of it.
+It counts as more than nothing, though: a facility manager, who takes no attendance at all, cannot make anybody a teacher.
 """
 
 from __future__ import annotations
@@ -67,6 +68,11 @@ class InCharge:
         allowed = self.engine._decide(tenant_id, who, key, self.engine._forbidden_for_all(tenant_id), seen | {email})[0]
         return extra_rights.BY_KEY[key].basic.get(who["role"]) == "YES" if allowed is None else allowed
 
+    def _share(self, tenant_id: str, who: Mapping[str, Any], key: str, for_all: List[str]) -> int:
+        """How much of a right this person has: all of it (2), a part (1) or nothing (0)."""
+        allowed = self.engine._decide(tenant_id, dict(who), key, for_all)[0]
+        return {"YES": 2, "PART": 1}.get(extra_rights.BY_KEY[key].basic.get(who["role"], ""), 0) if allowed is None else 2 * allowed
+
     def counts(self, tenant_id: str, role: Mapping[str, Any], key: str, seen: FrozenSet[str]) -> bool:
         return self.holds(tenant_id, role.get("in_charge"), key, seen)
 
@@ -82,12 +88,9 @@ class InCharge:
         if RANK.get(who["role"], 9) > RANK[chief["role"]]:
             return [f"being a {extra_rights.ROLE_NAMES.get(who['role'], 'admin')}"]
         for_all = self.engine._forbidden_for_all(tenant_id)
-        has = []
-        for right in extra_rights.RIGHTS:
-            allowed = self.engine._decide(tenant_id, dict(who), right.key, for_all)[0]
-            if allowed or allowed is None and right.basic.get(who["role"]) == "YES":
-                has.append(right)
-        return [right.label for right in has if not self.holds(tenant_id, boss, right.key)]
+        active = str(chief.get("status", "ACTIVE")).upper() == "ACTIVE"
+        theirs = {r.key: self._share(tenant_id, who, r.key, for_all) for r in extra_rights.RIGHTS}
+        return [f"{r.label}{' (a part of it)' if theirs[r.key] == 1 else ''}" for r in extra_rights.RIGHTS if theirs[r.key] > (self._share(tenant_id, chief, r.key, for_all) if active else 0)]
 
     def check_role(self, tenant_id: str, boss: Email, permissions: Mapping[str, str]) -> None:
         """Refuses rights that the person in charge of a role has not got."""

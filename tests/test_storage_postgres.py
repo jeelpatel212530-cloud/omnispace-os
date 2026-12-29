@@ -203,6 +203,53 @@ def test_30_edits_at_once_none_is_lost(site) -> None:
     assert set(made) - {""} <= passes and len(set(made)) == 31
 
 
+def test_a_right_given_on_at_the_moment_it_is_withdrawn_and_a_head_who_is_removed(site) -> None:
+    """Two machines with four workers each. Whoever comes first: afterwards nobody has more than the person in charge of them."""
+    machines = [site.start(workers=4), site.start(workers=4)]
+    org, base = f"/api/v1/governance/org/{HOME}", {"tenant_id": HOME}
+    db = PersistenceManager(database_url=site.url)
+
+    def person(email: str, role: str, by: dict = ADMIN) -> dict:
+        added = site.ok("POST", f"{org}/members", {**base, "display_name": email.split("@")[0], "email": email, "member_role": role}, who=by)
+        who = {"email": email, "sub": email, "name": email, "tenant_id": HOME, "role": role, "provider": "test"}
+        db.upsert_user({**who, "last_login_at": iso_now()})
+        return {**who, "member_id": added["member_id"]}
+
+    def allow(who: dict, *rights: str, port: int = 0) -> int:
+        return site.call("PUT", f"{org}/members/{who['member_id']}/custom-roles", {**base, "custom_role_ids": [], "individual_permissions": dict.fromkeys(rights, "ALLOW")}, port)[0]
+
+    orders = set()
+    for n in range(12):
+        head = person(f"head{n}@horizon.edu", "INSTRUCTOR")
+        assert allow(head, "make_roles", "manage_people", "manage_repairs") == 200
+        helper = person(f"helper{n}@horizon.edu", "STANDARD_USER", head)
+        role = site.ok("POST", f"{org}/custom-roles", {**base, "name": f"Helper {n}", "permissions": {"book_rooms": "ALLOW"}}, who=head)["role_id"]
+        removed = n % 2
+        calls = [
+            (lambda: site.call("DELETE", f"{org}/members/{head['member_id']}?tenant_id={HOME}", port=machines[0])[0]) if removed else (lambda: allow(head, "make_roles", port=machines[0])),
+            lambda: site.call("PATCH", f"{org}/custom-roles/{role}", {**base, "permissions": {"manage_repairs": "ALLOW"}}, machines[1], head)[0],
+            lambda: site.call("PUT", f"{org}/members/{helper['member_id']}/custom-roles", {**base, "custom_role_ids": [role]}, machines[1], head)[0],
+            lambda: site.call("POST", f"{org}/custom-roles", {**base, "name": f"Late {n}", "permissions": {"manage_repairs": "ALLOW"}}, machines[0], head)[0],
+        ]
+        with ThreadPoolExecutor(4) as pool:
+            answers = [f.result() for f in [pool.submit(c) for c in (calls if n % 3 else calls[1:] + calls[:1])]]
+        answers = answers if n % 3 else answers[3:] + answers[:3]
+        assert answers[0] == 200 and set(answers[1:]) <= {200, 401, 403}, answers
+        orders.add(tuple(answers[1:]))
+        seen = site.ok("GET", f"{org}/custom-roles?tenant_id={HOME}")
+        here = {m["email"] for m in seen["members"]}
+        for r in seen["roles"]:
+            assert not r["in_charge"] or r["in_charge"] in here, r
+        status = site.call(*ticket(n), who=helper)[0]
+        if removed:  # the role went to the admin with what still counted at that moment, and only then may it count
+            given = next(r for r in seen["roles"] if r["role_id"] == role)
+            assert (status == 200) == (given["permissions"]["manage_repairs"] == "ALLOW" and given["in_charge"] is None and answers[2] == 200), (answers, given)
+        else:
+            assert status == 403, answers  # the head has lost it, so it counts for nobody below, whoever was first
+    print(f"\n{len(orders)} different orders: {sorted(orders)}")
+    db.database.pool.close()
+
+
 def test_the_scheduler_process_and_the_web_workers_see_each_others_changes(site) -> None:
     site.start(workers=2)
     late = site.ok("POST", f"/api/v1/sla/{HOME}/work-orders", {

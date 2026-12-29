@@ -295,15 +295,20 @@ class VisitorGatepassAndParkingEngine:
         return gate
 
     def _known_lot(self, tenant_id: str, bay_id: str) -> Dict[str, Any]:
-        lot = self._ensure_telemetry(tenant_id)["parking_bays"].get(bay_id)
+        lots = self._ensure_telemetry(tenant_id)["parking_bays"]
+        lot = lots.get(bay_id) or next((lot for name, lot in lots.items() if name.lower() == bay_id.strip().lower()), None)
         if not lot:
             raise ValueError(f"There is no parking lot called {bay_id}.")
         return lot
 
+    def _lot_of(self, rec: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        """Where the visitor of this pass parks. None as well when that place was taken away since: nobody is held at the gate for it."""
+        return self._ensure_telemetry(rec["tenant_id"])["parking_bays"].get(rec.get("parking_bay_id") or "")
+
     @staticmethod
     def _check_not_full(lot: Dict[str, Any]) -> None:
         if lot["occupied_slots"] >= lot["total_slots"]:
-            raise ValueError(f"Parking lot {lot['bay_id']} is full ({lot['occupied_slots']} of {lot['total_slots']}).")
+            raise ValueError(f"{lot['label']} is full ({lot['occupied_slots']} of {lot['total_slots']}).")
 
     def _sign_pass(self, pass_id: str, tenant_id: str) -> str:
         msg = f"{pass_id}:{tenant_id}".encode("utf-8")
@@ -334,8 +339,9 @@ class VisitorGatepassAndParkingEngine:
         gate_id = gate_id.strip().upper() or "MAIN_GATE"
         self._known_gate(tenant_id, gate_id)
         if parking_bay_id:
-            parking_bay_id = parking_bay_id.strip().upper()
-            self._check_not_full(self._known_lot(tenant_id, parking_bay_id))
+            lot = self._known_lot(tenant_id, parking_bay_id)
+            self._check_not_full(lot)
+            parking_bay_id = lot["bay_id"]
 
         now = utc_now()
         if valid_until_iso:
@@ -410,7 +416,7 @@ class VisitorGatepassAndParkingEngine:
         rec["revoked_reason"] = reason
         rec["revoked_at"] = iso_now()
         if was_checked_in:
-            self._adjust_zero_pii_counts(tenant_id, rec["gate_id"], rec.get("parking_bay_id"), delta=-1)
+            self._adjust_zero_pii_counts(tenant_id, rec["gate_id"], self._lot_of(rec), delta=-1)
         self.broker.emit_structured(
             tenant_id,
             "GATEPASS_REVOKED",
@@ -423,7 +429,7 @@ class VisitorGatepassAndParkingEngine:
         self,
         tenant_id: str,
         gate_id: str,
-        parking_bay_id: Optional[str],
+        bay: Optional[Dict[str, Any]],
         delta: int,
     ) -> List[Dict[str, Any]]:
         alerts: List[Dict[str, Any]] = []
@@ -443,15 +449,14 @@ class VisitorGatepassAndParkingEngine:
             alerts.append(alert)
             self.broker.emit_structured(tenant_id, "GATE_CAPACITY_ALERT", payload=alert)
 
-        if parking_bay_id:
-            bay = self._known_lot(tenant_id, parking_bay_id)
+        if bay:
             bay["occupied_slots"] = max(0, int(bay["occupied_slots"]) + delta)
             bay["updated_at"] = iso_now()
             validate_zero_pii(bay)
             if bay["total_slots"] > 0 and (bay["occupied_slots"] / bay["total_slots"]) >= 0.9:
                 p_alert = {
                     "alert_type": "PARKING_CAPACITY_ALERT",
-                    "bay_id": parking_bay_id,
+                    "bay_id": bay["bay_id"],
                     "occupied_slots": bay["occupied_slots"],
                     "total_slots": bay["total_slots"],
                     "utilization_pct": round(bay["occupied_slots"] / bay["total_slots"] * 100.0, 1),
@@ -490,7 +495,7 @@ class VisitorGatepassAndParkingEngine:
         if valid_until.tzinfo is None:
             valid_until = valid_until.replace(tzinfo=timezone.utc)
 
-        act = action.strip().upper()
+        act, note = action.strip().upper(), ""
         if act == "CHECK_IN":
             if rec["status"] in ("revoked", "checked_out", "expired"):
                 raise ValueError(f"Gatepass '{pass_id}' cannot check in from state '{rec['status']}'.")
@@ -506,17 +511,20 @@ class VisitorGatepassAndParkingEngine:
             if rec["status"] != "approved":
                 raise ValueError(f"Gatepass '{pass_id}' must be approved before check-in (current: '{rec['status']}').")
             self._known_gate(tenant_id, rec["gate_id"])
-            if rec.get("parking_bay_id"):
-                self._check_not_full(self._known_lot(tenant_id, rec["parking_bay_id"]))
+            lot = self._lot_of(rec)
+            if lot:
+                self._check_not_full(lot)
+            elif rec.get("parking_bay_id"):
+                note = "The parking place on this pass is not there any more. Send the visitor to another one."
             rec["status"] = "checked_in"
             rec["checked_in_at"] = now.isoformat()
-            alerts = self._adjust_zero_pii_counts(tenant_id, rec["gate_id"], rec.get("parking_bay_id"), delta=1)
+            alerts = self._adjust_zero_pii_counts(tenant_id, rec["gate_id"], lot, delta=1)
         elif act == "CHECK_OUT":
             if rec["status"] != "checked_in":
                 raise ValueError(f"Gatepass '{pass_id}' is not currently checked in (current: '{rec['status']}').")
             rec["status"] = "checked_out"
             rec["checked_out_at"] = now.isoformat()
-            alerts = self._adjust_zero_pii_counts(tenant_id, rec["gate_id"], rec.get("parking_bay_id"), delta=-1)
+            alerts = self._adjust_zero_pii_counts(tenant_id, rec["gate_id"], self._lot_of(rec), delta=-1)
         else:
             raise ValueError("action must be CHECK_IN or CHECK_OUT.")
 
@@ -537,6 +545,7 @@ class VisitorGatepassAndParkingEngine:
             "accepted": True,
             "action": act,
             "gatepass": copy.deepcopy(rec),
+            "note": note,
             "alerts": alerts,
             "telemetry": copy.deepcopy(self._ensure_telemetry(tenant_id)),
         }
@@ -595,9 +604,9 @@ class VisitorGatepassAndParkingEngine:
                 self.broker.emit_structured(tenant_id, "GATE_CAPACITY_ALERT", payload=al)
 
         if "bay_id" in payload:
-            bid = str(payload["bay_id"]).upper()
-            if payload.get("total_slots"):
-                tel["parking_bays"].setdefault(bid, {"bay_id": bid, "label": bid, "occupied_slots": 0})
+            bid = str(payload["bay_id"]).strip()
+            if payload.get("total_slots") and bid.lower() not in {name.lower() for name in tel["parking_bays"]}:
+                tel["parking_bays"][bid.upper()] = {"bay_id": bid.upper(), "label": bid.upper(), "occupied_slots": 0}
             bay = self._known_lot(tenant_id, bid)
             if "occupied_slots" in payload:
                 bay["occupied_slots"] = max(0, int(payload["occupied_slots"]))
@@ -607,7 +616,7 @@ class VisitorGatepassAndParkingEngine:
             if bay["occupied_slots"] / bay["total_slots"] >= 0.9:
                 al = {
                     "alert_type": "PARKING_CAPACITY_ALERT",
-                    "bay_id": bid,
+                    "bay_id": bay["bay_id"],
                     "occupied_slots": bay["occupied_slots"],
                     "total_slots": bay["total_slots"],
                 }

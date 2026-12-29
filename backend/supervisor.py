@@ -34,7 +34,7 @@ from backend import extra_rights
 from backend.institution_parts import why_off
 from backend import plan_geometry as geometry
 from backend.assistant import scrub_personal_data
-from backend.core import OPEN_TICKET_STATES, ConflictError, OmniSpaceStore, PermissionDeniedError, campus_timezone, campus_when, iso_now, parse_iso, takes_classes, utc_now
+from backend.core import OPEN_TICKET_STATES, ConflictError, OmniSpaceStore, PermissionDeniedError, campus_timezone, campus_when, for_teaching, iso_now, parse_iso, takes_classes, utc_now
 from backend.exams import CannotPlan
 from backend.foresight import CannotLookAhead
 from backend.local_llm import LocalModelError
@@ -674,14 +674,14 @@ class Supervisor:
     # ------------------------------------------------------------------
     def _count(self, tenant_id: str) -> Dict[str, int]:
         rooms = [s for s in self.store.spaces.values() if s["tenant_id"] == tenant_id]
-        return {"rooms": len(rooms), "seats": sum(int(s["capacity"]) for s in rooms), "for_classes": sum(map(takes_classes, rooms)),
+        return {"rooms": len(rooms), "seats": sum(int(s["capacity"]) for s in rooms if for_teaching(s)), "for_classes": sum(map(takes_classes, rooms)),
                 "open_repairs": sum(w["tenant_id"] == tenant_id and w["status"] in OPEN_TICKET_STATES for w in self.store.work_orders.values())}
 
     def _room_figures(self, d: Doing) -> Said:
         found = self._count(d.tenant_id)
         month = (utc_now() - timedelta(days=30)).isoformat()
         solved = [w for w in self.store.work_orders.values() if w["tenant_id"] == d.tenant_id and (w.get("resolved_at") or "") >= month]
-        rows = [["Rooms", f"{found['rooms']:,}"], ["Rooms for classes", f"{found['for_classes']:,}"], ["Seats", f"{found['seats']:,}"],
+        rows = [["Rooms", f"{found['rooms']:,}"], ["Rooms for classes", f"{found['for_classes']:,}"], ["Seats in rooms for teaching", f"{found['seats']:,}"],
                 ["Repairs open", f"{found['open_repairs']:,}"], ["Repairs finished in the last 30 days", f"{len(solved):,}"]]
         return Said(f"{_n(found['rooms'], 'room')}, {_n(found['open_repairs'], 'open repair')}.", state={"counted": found, "rooms": rows})
 

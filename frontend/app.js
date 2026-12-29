@@ -232,7 +232,7 @@ async function changed(sentence) {
 const dayOff = (date) => (state.data?.active_org.days_off || []).filter((d) => d.first_day <= date && date <= d.last_day).map((d) => d.name).join(", ");
 const roomById = (id) => state.data?.spaces.find((s) => s.space_id === id);
 const buildingById = (id) => state.data?.buildings.find((b) => b.building_id === id);
-const roomOptions = (rooms = state.data.spaces) => rooms.map((s) => [s.space_id, `${s.code}, ${s.name} (${plural(s.capacity, "seat")})`]);
+const roomOptions = (rooms = state.data.spaces) => rooms.map((s) => [s.space_id, `${s.code}, ${s.name} (${roomSize(s)})`]);
 const buildingOptions = () => state.data.buildings.map((b) => [b.building_id, b.name]);
 
 // ---- the menu and the sections ----------------------------------------

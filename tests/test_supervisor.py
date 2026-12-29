@@ -192,7 +192,7 @@ class TestTasks(TaskCase):
         task = self.work(self.new("Generate an institutional performance report"))
         self.assertEqual(task["status"], "DONE", task)
         rows = dict(row for s in task["report"]["sections"] for row in s["rows"])
-        self.assertEqual((rows["Rooms"], rows["Seats"]), ("5", "330"))
+        self.assertEqual((rows["Rooms"], rows["Seats in rooms for teaching"]), ("5", "330"))
         self.assertNotIn("Attendance", [s["title"] for s in task["report"]["sections"]])  # switched off here
 
 

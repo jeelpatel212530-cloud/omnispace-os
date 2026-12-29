@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
-from typing import List, Optional, Tuple
+from typing import List, Optional, Sequence, Tuple
 
 NUMBER_WORDS = {
     "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10,
@@ -88,6 +88,36 @@ def _length(m: re.Match) -> timedelta:
         n = float(amount) if amount[0].isdigit() else float(NUMBER_WORDS[amount])
     n += 0.5 if and_a_half else 0
     return timedelta(minutes=round(n * 60 if unit.startswith("h") else n))
+
+
+def _every_day_like(word: str) -> str:
+    return rf"\b(?:on\s+|at\s+|during\s+)?(?:(?:every|each)\s+(?:{word})|(?:the\s+)?(?:{word})s)\b"
+
+
+def days_of_every_week(text: str) -> List[int]:
+    """The weekdays that are meant in general: 'on Sundays', 'every Friday', 'at weekends'. Not 'on Sunday', which is one day."""
+    found = {n for n, day in enumerate(WEEKDAYS) if re.search(_every_day_like(day), text)}
+    if re.search(r"\bweek\s?-?ends?\b", text) and not re.search(r"\b(?:this|next|last)\s+week\s?-?end\b", text):
+        found |= {5, 6}
+    if re.search(_every_day_like(r"week\s?-?day|working\s+day"), text):
+        found |= set(range(5))
+    return sorted(found)
+
+
+def one_of_them(text: str, days: Sequence[int]) -> str:
+    """The sentence as if it were about the first of these days, so that a time in it can be read."""
+    for word in (*WEEKDAYS, r"week\s?-?day", r"working\s+day"):
+        text = re.sub(_every_day_like(word), " ", text)
+    return f"{re.sub(r'(?:on |at )?(?:the )?week ?-?ends?', ' ', text)} on {WEEKDAYS[days[0]]}"
+
+
+def every(days: Sequence[int]) -> str:
+    if list(days) == list(range(7)):
+        return "every day"
+    if list(days) == list(range(5)):
+        return "weekdays"
+    names = [f"{WEEKDAYS[d].capitalize()}s" for d in days]
+    return " and ".join(filter(None, [", ".join(names[:-1]), names[-1]]))
 
 
 def _read_day(text: str, today: date) -> Tuple[Optional[date], str]:

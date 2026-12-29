@@ -68,7 +68,7 @@
     <button type="button" class="room ${esc(s.live_state)}" data-act="openRoom" data-id="${esc(s.space_id)}">
       <strong>${esc(s.code)}</strong>${s.open_work_orders ? '<span class="fault" title="Open repair" aria-label="open repair">!</span>' : ""}
       <span class="room-name">${esc(s.name)}</span>
-      <span class="room-seats">${plural(s.capacity, "seat")}</span>
+      <span class="room-seats">${roomSize(s)}</span>
       <span class="room-now">${esc(roomLine(s))}</span>
     </button>`;
 
@@ -151,7 +151,7 @@
     const wishes = window.roomWishes?.(sp.space_id); // on a phone this window covers the notice at the top of the page
     fill("roomInspector", `
       <div class="card-head"><h2 id="roomTitle">${esc(sp.code)} <span class="room-title-name">${esc(sp.name)}</span></h2>${stateBadge(sp.live_state)}</div>
-      <p class="muted">${esc([sp.building_name, sp.floor_name, plural(sp.capacity, "seat"), words(sp.type)].join(" · "))}</p>
+      <p class="muted">${esc([sp.building_name, sp.floor_name, roomSize(sp), words(sp.type)].join(" · "))}</p>
       ${wishes ? `<div class="notice only-phone">${wishes}</div>` : ""}
       <dl class="facts">
         <dt>Now</dt><dd>${esc(sp.now ? `${sp.now.title}, ${span(sp.now.start_time, sp.now.end_time)}` : sp.live_state === "OCCUPIED" ? "In use without a booking" : "Nothing booked")}</dd>

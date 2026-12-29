@@ -898,7 +898,7 @@
     const place = [m.building_name, m.floor_name].filter(Boolean).join(", ");
     const room = roomById(m.space_id || m.room_id || item.id) || state.data.spaces.find((s) => s.code === m.code && s.building_name === m.building_name);
     showBox("s5SelectedInspector", { html: room
-      ? `<strong>${esc(room.code)}</strong> ${esc(room.name)} ${roomStateBadge(room.live_state)}<p class="muted">${esc(place)}, ${plural(room.capacity, "seat")}</p>
+      ? `<strong>${esc(room.code)}</strong> ${esc(room.name)} ${roomStateBadge(room.live_state)}<p class="muted">${esc(place)}, ${roomSize(room)}</p>
         <button type="button" class="btn" data-act="openRoom" data-id="${esc(room.space_id)}">Open the room</button>`
       : `<strong>${esc(m.name || words(item.kind))}</strong><p class="muted">${esc([place, m.fixtures, m.spec, m.area_type && words(m.area_type), m.capacity && `room for ${m.capacity}`, m.operating_hours].filter(Boolean).join(", "))}</p>` });
   }

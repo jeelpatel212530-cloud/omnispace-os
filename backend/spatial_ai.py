@@ -630,9 +630,18 @@ class SpatialAIEngine:
     def _set_details(self, bldg: Dict[str, Any], given: Dict[str, Any]) -> None:
         details = {**self.store.building_details(bldg), **self._checked_details(given)}
         details.update(checked(details))
+        self._keeps_what_is_in_it(bldg, details)
         if (details["latitude"] is None) != (details["longitude"] is None):
             raise ValueError("Give both the latitude and the longitude, or neither.")
         bldg.update(details)
+
+    def _keeps_what_is_in_it(self, bldg: Dict[str, Any], details: Dict[str, Any]) -> None:
+        """A playground with two fields does not become a hostel with two fields. A building with rooms may become a library."""
+        old, new = kind_of(bldg), kind_of(details)
+        left = 0 if new.unit_type == old.unit_type or not old.unit_type else sum(
+            s["building_id"] == bldg.get("building_id") and s["type"] == old.unit_type for s in self.store.spaces.values())
+        if left:
+            raise ConflictError(f"{bldg['name']} still has {left} room{'s' if left > 1 else ''} of the kind '{old.unit.lower()}'. Move or delete them first, then change what it is.")
 
     def edit_building(
         self, actor_role: str, actor_tenant_id: str, target_tenant_id: str, building_id: str, changes: Dict[str, Any]

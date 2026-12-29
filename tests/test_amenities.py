@@ -4,8 +4,10 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
+from zoneinfo import ZoneInfo
 
-from backend.amenities import KINDS, hours_in_words, is_open
+from backend.amenities import KINDS, hours_in_words, is_open, opens_next
+from backend.deps import supervisor
 from tests.campus_case import COLLEGE, CampusCase
 
 MONDAY = datetime(2026, 11, 30, tzinfo=timezone(timedelta(hours=5, minutes=30)))
@@ -97,6 +99,17 @@ class TestDetails(PlaceCase):
         self.assertEqual([is_open(night, at(*t)) for t in ((4, 1), (4, 23), (5, 1), (5, 2), (5, 23))], [False, True, True, False, False])
         self.assertTrue(is_open({"opens": "00:00", "closes": "00:00", "open_days": None}, at(3, 3)))
         self.assertIsNone(is_open({"opens": None, "closes": None, "open_days": None}, at(3, 3)))
+
+    def test_on_the_nights_when_the_clocks_change(self) -> None:
+        """Codex, second round. In Berlin, 02:30 does not exist on 29 March 2026 and comes twice on 25 October."""
+        berlin, night = ZoneInfo("Europe/Berlin"), {"opens": "02:30", "closes": "05:00"}
+        spring = opens_next(night, datetime(2026, 3, 29, 1, 0, tzinfo=berlin))
+        self.assertEqual(f"{spring:%d %H:%M}", "29 03:30")  # as the clocks on the wall show it then
+        self.assertEqual((is_open(night, datetime(2026, 3, 29, 3, 15, tzinfo=berlin)), is_open(night, datetime(2026, 3, 29, 3, 45, tzinfo=berlin))), (False, True))
+        first, second = (datetime(2026, 10, 25, 2, 45, tzinfo=berlin, fold=n) for n in (0, 1))
+        self.assertEqual((is_open(night, first), is_open(night, second), is_open(night, datetime(2026, 10, 25, 2, 15, tzinfo=berlin, fold=1))), (True, True, True))
+        late = {"opens": "18:00", "closes": "02:30"}  # over the night: until the first 02:30
+        self.assertEqual((is_open(late, first), is_open(late, second)), (False, False))
 
     def test_hours_in_words(self) -> None:
         for days, words in ((None, "every day"), ([0, 1, 2, 3, 4], "Monday to Friday"), ([5, 6], "Saturday and Sunday"), ([0, 2, 4], "Monday, Wednesday and Friday")):
@@ -223,6 +236,66 @@ class TestAsking(PlaceCase):
         self.assertNotIn("A101", answer)
         self.assertNotIn("TS-1", self.ask("Which rooms are free now?", self.teacher))
 
+    def test_the_whole_name_and_what_somebody_wants_to_do_count_before_one_word(self) -> None:
+        """Codex, second round: 'Where can I park?' led to Park View Hostel, the Pool Block to the pool, and a library to the Library Cafe."""
+        self.added("Park View Hostel", "hostel", entrance_landmark="Opposite the park")
+        self.added("Library Cafe", "cafe")
+        self.added("Pool Block", "building", entrance_landmark="By the west gate")
+        for words, right, wrong in (
+            ("Where can I park?", "Visitor Parking", "Park View"), ("Where can I park my bike?", "Visitor Parking", "Park View"),
+            ("Where is Pool Block?", "Pool Block", "Lake Pool"), ("How do I get to the Pool Block?", "west gate", "Lake Pool"),
+            ("Where is the library?", "no library", "Library Cafe is"), ("Directions to the library", "", "Library Cafe:"), ("When does the library open?", "no library", "Cafe"),
+            ("Where is Library Cafe?", "Library Cafe", "Corner Cafe"), ("Where is Park View?", "Park View Hostel", "Parking"),
+            ("Where is Park View Hostel?", "Opposite the park", "Parking"), ("Where is the hostel?", "Park View Hostel", "Parking"),
+            ("Where is the pool?", "Lake Pool", "Pool Block"), ("Where is the park?", "no garden", "Hostel is"),
+        ):
+            with self.subTest(words=words):
+                answer = self.ask(words)
+                self.assertIn(right, answer)
+                self.assertNotIn(wrong, answer)
+
+    def test_a_name_narrows_what_was_asked_for(self) -> None:
+        self.added("Tagore Hostel", "hostel")
+        self.added("Kaveri Hostel", "hostel")
+        answer = self.ask("Where is the Tagore hostel?")
+        self.assertIn("Tagore Hostel", answer)
+        for other in ("Kaveri", "Tagore Sports"):
+            self.assertNotIn(other, answer)
+
+    def test_on_a_day_that_comes_again_and_again(self) -> None:
+        """Codex, second round: 'on Sundays' was answered with the times of today."""
+        monday_noon = at(0, 12)
+        for words, begins, says in (
+            ("Is the cafe open on Sunday?", "No", "closed on Sunday"), ("Is the cafe open on Sundays?", "No", "closed on Sundays"),
+            ("Is the cafe open every Sunday?", "No", "closed on Sundays"), ("Is the cafe open on Mondays?", "Yes", "open on Mondays"),
+            ("Is the cafe open on weekends?", "No", "closed on Saturdays and Sundays"), ("Is the cafe open at the weekend?", "No", "closed on Saturdays and Sundays"),
+            ("Is the cafe open on weekdays?", "Yes", "open on weekdays"), ("Is the cafe open on Mondays at 7 pm?", "No", "closed on Mondays at 19:00"),
+            ("Is the cafe open on Fridays and Saturdays?", "Not on all of them", "open on Fridays, closed on Saturdays"),
+        ):
+            with self.subTest(words=words):
+                answer = self.ask_at(words, monday_noon)
+                self.assertTrue(answer.startswith(begins), answer)
+                self.assertIn(says, answer)
+                self.assertNotIn("now", answer)
+
+    def test_can_i_do_it_now(self) -> None:
+        self.assertIn("Yes, Lake Pool is open now", self.ask_at("Can I swim now?", at(1, 12)))
+        self.assertIn("No, Lake Pool is closed now", self.ask_at("Can I swim now?", at(1, 23)))
+        self.assertIn("No, Lake Pool is closed on Monday", self.ask_at("Can we swim on Monday at 5 am?", at(5, 12)))
+        self.assertIn("Visitor Parking", self.ask("Can I park here?"))
+
+    def test_the_largest_of_a_kind(self) -> None:
+        """Codex, second round: the list of the largest classrooms left the largest out."""
+        self.add_room("BIG", "sci", 200)
+        self.add_room("AUD", "sci", 400, "auditorium")
+        for words in ("Which is the largest classroom?", "What is the largest classroom we have?", "Which classroom has the most seats?"):
+            with self.subTest(words=words):
+                answer = self.ask(words)
+                self.assertIn("BIG", answer)
+                self.assertNotIn("AUD", answer)
+                self.assertNotIn("TS-1", answer)
+        self.assertIn("AUD", self.ask("Which is the largest room?"))
+
     def test_closed_for_repairs(self) -> None:
         pool = next(b for b in self.store.buildings.values() if b["name"] == "Lake Pool")
         floors = [f["floor_id"] for f in self.store.floors.values() if f["building_id"] == pool["building_id"]]
@@ -243,6 +316,75 @@ class TestElsewhere(PlaceCase):
         lots = self.call("GET", f"/api/v1/gatepasses/{COLLEGE}", self.manager).json()["telemetry"]["parking_bays"]
         self.assertEqual({x["label"] for x in lots.values()} - {"Visitor Parking Lot A"}, {"Gate Parking"})
         self.assertEqual(lots[lot["building_id"]]["total_slots"], 50)
+
+    def lots(self) -> dict:
+        return self.call("GET", f"/api/v1/gatepasses/{COLLEGE}", self.manager).json()["telemetry"]["parking_bays"]
+
+    def visitor(self, lot: str):
+        return self.post(f"/api/v1/gatepasses/{COLLEGE}", self.manager, visitor_label="Guest 7", parking_bay_id=lot, auto_approve=True)
+
+    def scan(self, visit: dict, action: str):
+        return self.post(f"/api/v1/gatepasses/{COLLEGE}/scan", self.manager, qr_token=visit["pass_id"], action=action)
+
+    def test_a_visitor_parks_there_from_the_pass_to_the_way_out(self) -> None:
+        """Codex, second round: the form offered the place, and the pass for it was refused."""
+        lot = self.added("North Parking", "parking", holds=1)["building_id"]
+        first, second = (self.visitor(lot) for _ in range(2))
+        self.assertEqual((first.status_code, second.status_code), (200, 200), first.text)
+        self.assertEqual(first.json()["parking_bay_id"], lot)
+        self.assertEqual(self.scan(first.json(), "CHECK_IN").status_code, 200)
+        self.assertEqual(self.lots()[lot]["occupied_slots"], 1)
+        self.refused(self.scan(second.json(), "CHECK_IN"), 400, "full")
+        self.refused(self.visitor(lot), 400, "full")
+        self.assertEqual(self.scan(first.json(), "CHECK_OUT").status_code, 200)
+        self.assertEqual(self.lots()[lot]["occupied_slots"], 0)
+        self.assertEqual(self.visitor("visitor_lot_a").json()["parking_bay_id"], "VISITOR_LOT_A")
+        self.refused(self.visitor("nowhere"), 400, "no parking lot")
+
+    def test_a_counter_at_the_barrier_can_say_how_full_it_is(self) -> None:
+        lot = self.added("North Parking", "parking", holds=10)["building_id"]
+        sent = self.call("POST", f"/api/v1/gatepasses/{COLLEGE}/telemetry", self.manager, {"parking_bay_id": lot, "occupied_bays": 4, "total_bays": 10})
+        self.assertEqual(sent.status_code, 200, sent.text)
+        self.assertEqual({k: v["occupied_slots"] for k, v in self.lots().items()}, {"VISITOR_LOT_A": 0, lot: 4})
+
+    def test_nobody_is_held_at_the_gate_when_the_parking_place_is_taken_away(self) -> None:
+        lot = self.added("North Parking", "parking", holds=5)["building_id"]
+        inside, coming, parked_too = (self.visitor(lot).json() for _ in range(3))
+        for visit in (inside, parked_too):
+            self.scan(visit, "CHECK_IN")
+        gate = lambda: self.call("GET", f"/api/v1/gatepasses/{COLLEGE}", self.manager).json()["telemetry"]["gates"]["MAIN_GATE"]["active_visitor_count"]  # noqa: E731
+        gone = self.call("DELETE", f"/api/v1/campus/{COLLEGE}/buildings/{lot}", self.admin, tenant_id=COLLEGE)
+        self.assertEqual(gone.status_code, 200, gone.text)
+        self.assertEqual(self.scan(inside, "CHECK_OUT").status_code, 200)
+        self.assertEqual(self.post(f"/api/v1/gatepasses/{COLLEGE}/{parked_too['pass_id']}/revoke", self.manager).status_code, 200)
+        self.assertEqual(gate(), 0)
+        arrived = self.scan(coming, "CHECK_IN")
+        self.assertEqual(arrived.status_code, 200, arrived.text)
+        self.assertIn("parking place", arrived.json()["note"])
+        self.assertEqual(gate(), 1)
+
+    def test_a_place_with_something_in_it_does_not_become_another_kind(self) -> None:
+        """Codex, second round: a playground became a hostel and kept its two fields."""
+        ground = self.added("Play Meadow", "playground", units=2)
+        self.refused(self.change(ground, kind="hostel"), 409, "2 rooms")
+        self.assertEqual(self.change(ground, kind="playground", name="Meadow").status_code, 200)
+        self.assertEqual(self.change(self.added("Old Shed", "shop"), kind="cafe").status_code, 200)
+
+    def test_seats_are_not_beds_and_not_people_on_a_field(self) -> None:
+        """Codex, second round: courts and beds were counted as seats for teaching."""
+        self.added("Ganga Hostel", "hostel", units=1)
+        self.added("Tagore Sports", "sports_complex", units=1)
+        self.assertEqual({s["type"]: s["capacity_in"] for s in self.state()["spaces"]}, {"classroom": "seats", "hostel_room": "beds", "sports_court": "people"})
+        counted = supervisor._count(COLLEGE)
+        self.assertEqual((counted["rooms"], counted["seats"]), (7, 330))
+
+    def test_a_list_of_rooms_keeps_what_the_name_says(self) -> None:
+        from backend.source_reader import room_type
+
+        for words, kind in (("Reading Hall", "study_room"), ("Reading Hall 3", "study_room"), ("Lecture Hall (Physics)", "lecture_hall"), ("Physics Lecture Hall", "lecture_hall"), ("Chemistry classroom", "classroom"),
+                            ("Seminar room, Biology", "seminar_room"), ("Physics", "wet_lab"), ("Chemistry Lab", "wet_lab"), ("Bio Lab", "wet_lab"), ("Computer lecture hall", "lecture_hall"), ("Dining Hall", "canteen"),
+                            ("Workshop hall", "wet_lab"), ("Practice Ground", "playing_field"), ("Athletics track", "playing_field"), ("Library", "study_room"), ("Examination Hall", "lecture_hall")):
+            self.assertEqual(room_type(words), kind, words)
 
     def test_a_list_of_rooms_knows_courts_and_hostel_rooms(self) -> None:
         from backend.source_reader import room_type

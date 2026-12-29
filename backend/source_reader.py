@@ -503,7 +503,8 @@ def tables_of_these_days(chosen: str, tables: Iterable[Table], moments: Iterable
 _ROOM_TYPES = (
     ("operating_theatre", r"operat(ing|ion) (theat|room)|surg|\bot\b"), ("icu", r"\bicu\b|intensive"), ("cold_storage", r"cold stor|cold room"),
     ("seminar_room", r"moot"), ("canteen", r"canteen|cafe|\bmess\b|dining|food court"), ("hostel_room", r"hostel|dormitor|bed ?room"), ("guest_room", r"guest ?(room|house)"), ("gym", r"\bgym|fitness"), ("swimming_pool", r"swim|\bpool"),
-    ("sports_court", r"\bcourts?\b|badminton|tennis|squash|sports? hall"), ("playing_field", r"play ?ground|(cricket|football|hockey|sports?) (ground|field|pitch)"),
+    ("sports_court", r"\bcourts?\b|badminton|tennis|squash|sports? hall"), ("playing_field", r"play ?ground|(cricket|football|hockey|sports?|practi[cs]e|athletics?) (ground|field|pitch|track)|running track"),
+    ("study_room", r"reading (hall|room)|library"), ("lecture_hall", r"lecture (hall|room|theat)|auditor|exam\w* hall"), ("seminar_room", r"(seminar|tutorial|conference) (room|hall)"), ("classroom", r"class ?room"),
     ("computer_lab", r"comput|\bit\b|language lab"), ("wet_lab", r"wet lab|chem|bio|physics|workshop"), ("lab", r"\blab"), ("server_room", r"server|data cent"),
     ("lecture_hall", r"lecture|auditor|theatre|hall"), ("seminar_room", r"seminar|tutorial|conference"), ("boardroom", r"board|meeting"), ("study_room", r"study|library|reading"),
     ("classroom", r"class|theory"),

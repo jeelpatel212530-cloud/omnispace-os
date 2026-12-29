@@ -3,6 +3,40 @@
 Written on 26 December 2026 and kept up to date by each Claude session. For the next one.
 State and order of work are in `progress.md`; this is only what one cannot see from the code.
 
+## 29 December 2026: three additions on the branch `claude/campus-pilot-dec28`, not on `main` yet
+
+Jeel, 10:48: a language model shall see plans, photos and PDFs and make buildings from them; amenities such as playground, parking, hostel, pool; institutions make their own roles, and nobody can give more than they have themselves.
+Jeel, 11:44: Gemini and Codex test them in the browser. The order is: their findings worked in, everything green, then `main`, then the test of the graphics card, then the question about the deploy.
+
+| What | State | Read |
+|---|---|---|
+| Own roles, whoever adds somebody is in charge of them | Built, tested, in the browser too. Round 2 of the tests runs on `0e180b5` | [extra_roles.md](extra_roles.md), `backend/in_charge.py` |
+| Other places on the campus | The same | [places.md](places.md), `backend/amenities.py` |
+| Plans from drawings and photos | Built; real drawings are being tried on GitHub (*Run workflow*, *plans*). Round 3 of the tests comes for it | [plans_from_drawings.md](plans_from_drawings.md) |
+
+**Codex, second round (29 December, on `0e180b5`): every finding was repeated here first, then corrected with a test.**
+
+| Finding | What was done |
+|---|---|
+| A visitor pass for a new parking place was refused | The identifier is kept as it is, from the form to the way out |
+| "Where can I park?" led to Park View Hostel, "Pool Block" to the pool, "library" to the Library Cafe | The whole name counts first, then what somebody wants to do or the kind of place, then one word of a name |
+| The library's hours from a document were not found | Already corrected in `6e1c8df` |
+| "On Sundays" was answered with today | Days that come again and again are read as such: on Sundays, every Friday, at weekends, on weekdays |
+| 1. A parking place is deleted while cars are in it | The gate never holds anybody: checking in and out goes on, and the gate is told to send the visitor to another parking place |
+| 2. A playground with two fields becomes a hostel | Refused as long as there is something of the old kind in it |
+| 3. Beds and courts counted as seats | Reports and "what if" count seats in rooms for teaching. A hostel room shows beds, a court people |
+| 4. Opening times in the nights when the clocks change | Calculated in UTC, shown as the clock on the wall |
+| 5. Names in lists of rooms | "Reading hall", "Lecture hall (Physics)", "Practice ground" and others are read by the kind of room before the subject |
+| 6. "Can I swim now?", "the largest classroom" | Both are answered. The two sentences about dates stay unanswered on purpose: the assistant asks instead of guessing |
+
+Codex did not try to get around the roles. `tests/test_rights_attacks.py` does: about 1,300 requests for rights that somebody has not got, 480 steps by chance with the rule checked after each, and changes at the same moment; on PostgreSQL with two
+machines of four workers each. It found two gaps, both closed: a facility manager could make somebody a teacher, who may take attendance of their own classes, which the manager may not; and somebody for whom the admin had switched something off
+could be removed and invited again without it. It also showed that whoever was allowed to change buildings could not use the new reading of drawings.
+
+- `docs/round2/` holds the briefs for Gemini and Codex. Take it out before `main`.
+- A drawing goes to a service outside only with a tick for this one drawing. Jeel decides about anything that costs money or sends plans outside.
+- `tests/drawings.py` draws plans whose rooms are known, also as scan and photo; `tests/plan_evaluation.py` reads real ones and says how many rooms are right. After a change in `plan_sight.py` run both: what helps one drawing often harms another.
+
 ## Since 29 December 2026: everything is on `main`
 
 Jeel wants one folder with one branch. `main` holds all the work: `pilot-readiness`, `campus-os` and `claude/campus-pilot-dec28` are inside it. **Nothing is deployed:** Auto-Deploy is off in Render (Jeel, 29 December), and the deploy waits for

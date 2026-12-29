@@ -69,7 +69,7 @@ The stronger one counts, in this order:
 ## What it never does
 
 - Keys, settings, backups and the access of the platform team stay with the admin, whatever is allowed. So does everything that counts for the whole institution: what is forbidden for all, and who is in charge of whom.
-- Who may invite and remove people can do that with students, members and teachers. They cannot make a facility manager or an admin, not change themselves, and not touch anybody who may do more than they or is in charge of them.
+- Who may invite and remove people can do that with students, members and teachers. They cannot make a facility manager or an admin, not change themselves, and not touch anybody who may do more than they or is in charge of them. A right that somebody has in part counts too: teachers take the attendance of their own classes, so a facility manager can make somebody a teacher only if you allow them "Take attendance" and "See the attendance of all groups" as well. If you have switched something off for a person, only an admin can remove them.
 - **A student who may take attendance** can do it only for the group they are in, from the class until the next day, and only as long as the teacher has not
   taken it. They see the names and roll numbers of their own group then, and nothing that the teacher has saved. Tell the students before you allow it.
 - What somebody has booked themselves they can always cancel.

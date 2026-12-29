@@ -11,7 +11,7 @@ a word of its own. The admin does it under **Find your way > Add another place**
 | Courts, fields, halls, hostel rooms | Added at once by their number, and changed like rooms: name, seats, equipment, repairs, door sign. |
 | Booking | Courts, fields, pools, gyms and stages are booked like a room, by whoever may book rooms. No class is ever put there by itself. |
 | Hostel rooms | Nobody can book one, and air and power are never switched off there automatically. |
-| Parking | A parking place with a number of places can be chosen on a visitor's pass, and the gate counts it. |
+| Parking | A parking place with a number of places can be chosen on a visitor's pass, and the gate counts it. If the place is removed while visitors are on the way or inside, their passes still work at the gate, which then says to send them to another parking place. |
 | Repairs | The whole place or a part of it can be closed and opened again, like a building. |
 | The assistant | "Where is the canteen?", "Is the pool open?", "Where can I park?", "Which amenities do we have?", "Which courts are free now?" |
 | The campus model | A house (hostel, canteen ...) is a building with floors; ground (playground, parking, garden ...) is flat. The model shows that it is there, not exactly where. |

@@ -90,8 +90,8 @@ RIGHTS: Tuple[Right, ...] = (
          f"POST {CAMPUS}/areas", f"POST {CAMPUS}/buildings", f"PATCH {CAMPUS}/buildings/{{building_id}}", f"DELETE {CAMPUS}/buildings/{{building_id}}",
          f"POST {SPATIAL}/units", f"PATCH {SPATIAL}/units/{{space_id}}", f"DELETE {SPATIAL}/units/{{space_id}}", f"POST {SPATIAL}/generate-from-prompt",
          f"POST {SPATIAL}/extract-blueprint", f"POST {SPATIAL}/publish",
-         f"GET {DESIGNS}", f"POST {DESIGNS}", f"GET {DESIGNS}/{{plan_id}}", f"GET {DESIGNS}/{{plan_id}}/plan.{{kind}}", f"DELETE {DESIGNS}/{{plan_id}}",
-         *(f"POST {DESIGNS}/{{plan_id}}/{what}" for what in ("change", "go", "again", "publish")))),
+         f"GET {DESIGNS}", f"POST {DESIGNS}", f"GET {DESIGNS}/{{plan_id}}", f"GET {DESIGNS}/{{plan_id}}/plan.{{kind}}", f"POST {DESIGNS}/drawing", f"GET {DESIGNS}/{{plan_id}}/drawing.jpg", f"DELETE {DESIGNS}/{{plan_id}}",
+         *(f"POST {DESIGNS}/{{plan_id}}/{what}" for what in ("change", "go", "again", "names", "publish")))),
     Right(
         "ask_visitors", "Visitors", "Ask for visitor passes", "Ask for a pass for a guest.",
         {TEACHER: "YES", MANAGER: "YES"}, _raised(MEMBER, to=TEACHER),

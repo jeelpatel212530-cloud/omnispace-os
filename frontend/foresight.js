@@ -52,7 +52,7 @@
     const row = (name, get) => `<tr><td>${name}</td><td>${get(r.now)}</td><td>${get(r.then)}</td></tr>`;
     showBox("whatIfOutput", { html: `<p><strong>${r.then.without ? `${plural(r.then.without, "class", "classes")} of ${r.classes} would find no room${more > 0 && r.now.without ? `, ${more} more than today` : ""}.` : `All ${r.classes} classes would find a room with enough seats.`}</strong></p>
       <div class="table-wrap"><table class="table"><thead><tr><th>Week from ${esc(dayName(r.week, true))}</th><th>As it is</th><th>What if</th></tr></thead><tbody>
-      ${row("Classes without a room", (x) => x.without)}${row("Rooms", (x) => x.rooms)}${row("Seats", (x) => x.seats)}${row("Most classes at once", (x) => `${x.fullest.in_use}${x.fullest.at ? ` (${esc(when(x.fullest.at))})` : ""}`)}</tbody></table></div>
+      ${row("Classes without a room", (x) => x.without)}${row("Rooms for classes and labs", (x) => x.rooms)}${row("Seats in them", (x) => x.seats)}${row("Most classes at once", (x) => `${x.fullest.in_use}${x.fullest.at ? ` (${esc(when(x.fullest.at))})` : ""}`)}</tbody></table></div>
       ${missing ? `<h4>Rooms that are missing</h4><ul class="notes">${missing}</ul>` : ""}
       ${r.then.shown.length ? `<details><summary>The classes without a room</summary><ul class="rows">${r.then.shown.map((c) => `<li><span>${esc(c.title)}, ${esc(when(c.start_time))}</span><span>${plural(c.students, "student")}</span></li>`).join("")}</ul></details>` : ""}
       <ul class="notes muted">${r.notes.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>` });

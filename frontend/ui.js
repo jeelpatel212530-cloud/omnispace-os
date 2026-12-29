@@ -18,6 +18,7 @@ function safeUrl(value) {
 const groupBy = (list, key) => list.reduce((map, item) => map.set(key(item), [...(map.get(key(item)) || []), item]), new Map());
 
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+const roomSize = (s) => (s.capacity_in === "people" ? plural(s.capacity, "person", "people") : plural(s.capacity, s.capacity_in === "beds" ? "bed" : "seat")); // what is counted in this room
 
 // ---- times, always on the campus clock -----------------------------
 function campusZone() {

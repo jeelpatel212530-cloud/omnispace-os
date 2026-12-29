@@ -9,7 +9,7 @@ how many people or cars they hold, and when they are open.
 from __future__ import annotations
 
 import re
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, NamedTuple, Optional, Tuple
 
 MOST_HELD = 100_000
@@ -59,7 +59,12 @@ _PURPOSES = {
     "swim": r"swim", "train": r"train|work\s*out|exercise|lift\s+weights", "sleep": r"sleep|stay|live", "read": r"study|read", "see a doctor": r"doctor|medicine|first\s+aid",
     "buy something": r"buy|print", "get cash": r"cash|withdraw", "pray": r"pray|meditate",
 }
+_TO_DO_THERE = re.compile(r"(\bwhere\s+)?\b(?:can|could|do|may|should)\s+(?:i|we|you|people|students?|visitors?|one)\s+(?:go\s+)?(.+)")
 _CLOCK = re.compile(r"([01]?\d|2[0-3]):([0-5]\d)")
+
+
+def _said(kind: Kind) -> str:
+    return rf"\b(?:{re.escape(kind.title.lower())}|{kind.words or 'x{99}'})s?\b"
 
 
 def kind_of(building: Dict[str, Any]) -> Kind:
@@ -116,17 +121,18 @@ def _around(hours: Dict[str, Any], now: datetime) -> List[Tuple[datetime, dateti
         day = midnight + timedelta(days=n)
         if hours.get("open_days") is None or day.weekday() in hours["open_days"]:
             start, end = day.replace(hour=h1, minute=m1), day.replace(hour=h2, minute=m2)
-            found.append((start, end if end > start else end + timedelta(days=1)))
+            end = end if end > start else end + timedelta(days=1)
+            found.append((start.astimezone(timezone.utc), end.astimezone(timezone.utc)))  # so that it is right in the nights when the clocks change
     return found
 
 
 def is_open(hours: Dict[str, Any], now: datetime) -> Optional[bool]:
     """`now` in the time of the campus. None: nobody has entered it."""
-    return any(start <= now < end for start, end in _around(hours, now)) if hours.get("opens") else None
+    return any(start <= now.astimezone(timezone.utc) < end for start, end in _around(hours, now)) if hours.get("opens") else None
 
 
 def opens_next(hours: Dict[str, Any], now: datetime) -> Optional[datetime]:
-    return next((start for start, _ in _around(hours, now) if start > now), None) if hours.get("opens") else None
+    return next((start.astimezone(now.tzinfo) for start, _ in _around(hours, now) if start > now.astimezone(timezone.utc)), None) if hours.get("opens") else None
 
 
 def hours_in_words(hours: Dict[str, Any]) -> str:
@@ -159,13 +165,27 @@ def kinds_shown() -> List[Dict[str, Any]]:
 
 def asked_kinds(text: str) -> List[str]:
     """The kinds a sentence names, by their name or by what somebody wants to do there."""
-    found = [k for k, kind in KINDS.items() if k not in ("building", "other")
-             and re.search(rf"\b(?:{re.escape(kind.title.lower())}|{kind.words or 'x{99}'})s?\b", text)]
-    m = re.search(r"\bwhere\s+(?:can|could|do|may|should)\s+(?:i|we|you|people|students?|visitors?|one)\s+(.+)", text)
-    if m:
-        wanted = [purpose for purpose, words in _PURPOSES.items() if re.search(rf"\b(?:{words})\b", m.group(1))]
-        found += [k for k, kind in KINDS.items() if kind.purpose and kind.purpose in wanted and k not in found]
-    return found
+    m = _TO_DO_THERE.search(text)
+    wanted = [purpose for purpose, words in _PURPOSES.items() if m and re.search(rf"\b(?:{words})\b", m.group(2))]
+    if m and (m.group(1) or wanted):  # "where can I park?" is not about a park
+        by_wish = [k for k, kind in KINDS.items() if kind.purpose and kind.purpose in wanted]
+        if by_wish:
+            return by_wish
+    return [k for k, kind in KINDS.items() if k not in ("building", "other") and re.search(_said(kind), text)]
+
+
+def wants_to_do(text: str) -> bool:
+    """'Can I swim now?': whether the place for it is open."""
+    m = _TO_DO_THERE.search(text)
+    return bool(m and not m.group(1) and any(re.search(rf"\b(?:{words})\b", m.group(2)) for words in _PURPOSES.values()))
+
+
+def a_name_of_its_own(word: str, name: str) -> bool:
+    """Whether this one word of a place's name can stand for the place. In 'Library Cafe', 'library' cannot: that would be a library."""
+    words = re.findall(r"[a-z0-9]+", name.lower())
+    while len(words) > 1 and words[-1] in ("block", "building", "wing", "tower", "annex", "annexe", "hall", "house"):
+        words.pop()
+    return word == words[-1] or not any(re.fullmatch(_said(kind), word) for k, kind in KINDS.items() if k not in ("building", "other"))
 
 
 def kind_for(rooms: List[str]) -> str:

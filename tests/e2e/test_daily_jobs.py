@@ -1237,6 +1237,20 @@ def places_are_added_found_and_booked(browser: Browser) -> None:
     page.get_by_role("button", name="See when it is free").click()
     expect(page.locator("#roomInspector")).to_contain_text("Court 1")
 
+    # A visitor parks there, from the request to the way out.
+    page = owner.open("tab-vertical-ops")
+    page.fill('#voGatepassForm [name="visitor_label"]', "Dr. Driver")
+    page.select_option("#passParking", label="North Gate Parking (90 free)")
+    page.get_by_role("button", name="Ask for the pass").click()
+    row = page.locator("#voGatepassList > li", has_text="Dr. Driver")
+    expect(row).to_contain_text("parks at North Gate Parking")
+    row.get_by_role("button", name="Approve").click()
+    row.get_by_role("button", name="Check in").click()
+    tile = page.locator("#voGateTelemetry .fact-tile", has_text="North Gate Parking")
+    expect(tile).to_contain_text("1 of 90")
+    row.get_by_role("button", name="Check out").click()
+    expect(tile).to_contain_text("0 of 90")
+
     # Away again, so that the next check finds the institution as it was.
     page = owner.open("tab-wayfinding")
     page.locator("#placeStrip button", has_text="North Gate Parking").click()

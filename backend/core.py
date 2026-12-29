@@ -86,6 +86,16 @@ def equipment_of(space: Dict[str, Any]) -> set[str]:
     return {t for t in space.get("tags") or () if t in EQUIPMENT and t != "projector"} | ({"projector"} if space.get("has_projector") else set())
 
 
+def for_teaching(space: Dict[str, Any]) -> bool:
+    """Do its seats count when an institution asks how many students it can teach? Labs do; a canteen, a court or a hostel does not."""
+    return space["type"] not in STORAGE_SPACE_TYPES | UTILITY_SPACE_TYPES | OTHER_SPACE_TYPES | {"icu", "operating_theatre", "ot", "negative_pressure_room"} and space.get("unit_category", "ROOM") not in ("STORAGE", "UTILITY")
+
+
+def capacity_in(space: Dict[str, Any]) -> str:
+    """What is counted in a room: beds in a hostel, people on a court, otherwise seats."""
+    return "beds" if space["type"] in HOME_SPACE_TYPES | {"guest_room"} else "people" if space["type"] in LEISURE_SPACE_TYPES - {"open_air_stage"} else "seats"
+
+
 def takes_classes(space: Dict[str, Any]) -> bool:
     """Is this a room that can be given to a class without anybody asking for it by name? Not a lab, a store or a technical room."""
     return space["type"] not in HARD_EXCLUDED_SPACE_TYPES | STORAGE_SPACE_TYPES | UTILITY_SPACE_TYPES | OTHER_SPACE_TYPES and space.get("unit_category", "ROOM") not in ("STORAGE", "UTILITY")
@@ -738,6 +748,7 @@ class OmniSpaceStore:
             s["operational_mode"] = building.get("operational_mode", "SHADOW_RECOMMEND")
             s["zone_name"] = self.zones.get(s["zone_id"], {}).get("name", "")
             s["asset_count"] = assets[space_id]
+            s["capacity_in"] = capacity_in(s)
             s["open_work_orders"] = tickets[space_id]
         return sorted(result, key=lambda x: x["code"])
 
