@@ -20,11 +20,11 @@ from itertools import combinations
 from time import monotonic
 from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Sequence
 
-from backend.knowledge import Passage
+from backend.knowledge import Passage, words
 from backend.local_llm import LocalModelError
-from backend.other_languages import say
-from backend.prompts import CAMPUS, TRANSLATE
-from backend.quantities import quantities
+from backend.other_languages import NAMES, language_of, say
+from backend.prompts import CAMPUS, SAY_IN, TRANSLATE
+from backend.quantities import in_digits, quantities
 
 if TYPE_CHECKING:
     from backend.ai_models import AiModel
@@ -52,10 +52,16 @@ NO_TOOL_YET = "You answered without a tool. Call the tool that fits this questio
 NOT_GIVEN = "Your answer holds a number that no tool gave: {numbers}. Say it again with the numbers of the tools only. If you add or multiply, write both numbers too, like '3 days at 7 are 21'."
 OTHER_LANGUAGE = "Answer once more, in the language of the question: {question}"
 CODES = "Write the codes of rooms exactly as they are, in Latin letters: {codes}. Say it once more in the language of the question."
+NOT_THERE = "The tools said nothing about: {words}. Answer once more, only with what they said. If that does not answer the question, say that you do not know."
 CHOOSE = "The tools named rooms that are free. Choose one of them for this person and say in one sentence why, for example because its seats fit the number of people best."
 _NOT_KNOWN = re.compile(r"\b(?:do not|don't|cannot|can't) (?:know|say|tell|choose|recommend)\b", re.I)
 _NOTHING = re.compile(r"\b(?:do not|don't|cannot|can't|does not|doesn't) (?:know|say|tell|have|find|see|mention)\b|\bno (?:information|details|mention)\b|\bnot (?:known|mentioned|listed|given|stated)\b", re.I)
 _FREE_ROOM = re.compile(r"\b([A-Z][A-Z0-9-]*\d) \(\d+ seats")
+
+
+def says_nothing(answer: str) -> bool:
+    """Whether an answer only says that nothing is known about it."""
+    return bool(_NOTHING.search(re.split(r"(?<=[.!?])\s", answer.strip())[0]))
 
 
 def _script(text: str) -> str:
@@ -132,6 +138,33 @@ def in_simple_english(model: AiModel, question: str) -> Optional[str]:
     return said if was <= _given([said]) | {str(int(n) - 12) for n in now if 12 < int(n) < 24} and now <= _given([question]) | small else None
 
 
+_DONE_ABROAD = re.compile(r"\b(?:gebucht|reserviert|storniert|gemeldet|réservée?s?|annulée?s?|signalée?s?|reservad[oa]s?|cancelad[oa]s?|book\s+kar\s+d\w+|cancel\s+kar\s+d\w+)\b"
+                          r"|(?:बुक|रद्द|आरक्षित)\s+(?:कर\s*द|केल)|(?:બુક|રદ)\s+કર(?:ી|્ય)|பதிவு\s+செய்(?:து|த)|ரத்து\s+செய்|বুক\s+কর(?:া হয়|ে)|বাতিল\s+কর(?:া হয়|ে)", re.I)
+
+
+def in_their_language(model: AiModel, answer: str, question: str) -> Optional[str]:
+    """An English answer in the language of the question. None if a number or a code got lost or came in, or if it is still English."""
+    language = language_of(question)
+    messages = [{"role": "system", "content": SAY_IN.text.format(language=NAMES[language])}, {"role": "user", "content": answer}]
+    was, codes = numbers_in(answer), set(_CODE.findall(answer))
+    give_up_at = monotonic() + model.seconds
+    for _ in range(2):
+        try:
+            message = model.chat(messages, None, give_up_at, short=True)
+        except LocalModelError:
+            return None
+        said = (message["content"] or "").strip()
+        now = numbers_in(said)
+        lost = sorted((was - _given([said]) - {str(int(n) - 12) for n in now if 12 < int(n) < 24} - {"0"}) | (codes - set(_CODE.findall(said))))
+        came = sorted(now - _given([answer]) - {str(int(n) + 12) for n in was if n.isdigit() and int(n) < 12} - {"0"})
+        wrong_language = language not in ("en", "hinglish") and (_script(said) != _script(question) or _other_language(question + " " * 5, said) or language_of(said) == "en" and len(said.split()) > 4)
+        claims = _DONE_ABROAD.search(said) and not re.search(r"\b(?:book|reserv|cancel|report)", answer, re.I)  # "Ich habe es gebucht" was not in the answer
+        if said and not claims and len(said) < 4 * len(answer) + 80 and not lost and not came and not wrong_language:
+            return said
+        messages += [message["raw"], {"role": "user", "content": f"Once more, in {NAMES[language]}." + (f" These are missing: {', '.join(lost)}." if lost else "") + (f" These are not in the text: {', '.join(came)}." if came else "")}]
+    return None
+
+
 _TOGETHER = re.compile(r"\b(?:together|both|in\s+all|altogether|total|sum|combined|zusammen|insgesamt|gesamt\w*|beide\w*|ensemble|au\s+total|en\s+tout|les\s+deux|juntos?|juntas?|en\s+total|ambos|ambas|kul|dono|milakar)\b|कुल|दोनों|मिलाकर|एकूण|दोन्ही|કુલ|બંને|மொத்த|இரண்டும்|মোট|দুটো", re.I)
 _APART = re.compile(r"\b(?:less|more|cheaper|dearer|expensive|differences?|differ|longer|shorter|bigger|smaller|larger|save|saves|weniger|mehr|billiger|günstiger|teurer|unterschied|moins|plus|différence|menos|más|barato|caro|diferencia|sasta|mehnga|zyada|kam)\b|कम|ज़्यादा|ज्यादा|सस्ता|महंगा|अंतर|स्वस्त|जास्त|ઓછ|વધુ|વધારે|સસ્ત|મોંઘ|குறைவ|அதிக|কম|বেশি", re.I)
 _CLOCK_TIME = re.compile(r"(?<![\d:.])([01]?\d|2[0-4])[:.]([0-5]\d)(?!\d|[:.]\d|%)")
@@ -161,11 +194,11 @@ def _other_times(text: str, sources: str) -> set[str]:
 def ask_model(
     model: AiModel, name: str, now: str, question: str, before: List[Dict[str, str]],
     look_up: Callable[[str], str], documents: Callable[[str], List[Passage]], proposal: Callable[[str], str], claims_a_change: Callable[[str], Any],
-    problems: Callable[[], str] = lambda: "Nothing is known.", parts: Sequence[str] = (), one_part: str = "", names: Sequence[str] = (), english: str = "",
+    problems: Callable[[], str] = lambda: "Nothing is known.", parts: Sequence[str] = (), one_part: str = "", names: Sequence[str] = (), spoken: str = "",
 ) -> Optional[ModelAnswer]:
     """
     `look_up` answers a question from the data, with the rights of this person. `proposal` gives the instruction back if this
-    person could really give it, or raises ValueError with the reason. `english` is the question in English, if it is in another language. `one_part` answers one of several questions already. None: the model was no help, and the caller answers as if it was not there.
+    person could really give it, or raises ValueError with the reason. `spoken` is what the person said, if `question` is that in English: documents can be in that language too. `one_part` answers one of several questions already. None: the model was no help, and the caller answers as if it was not there.
     """
     give_up_at = monotonic() + model.seconds
     known = [now, name, *(m["content"] for m in before if m["role"] == "assistant")]
@@ -177,7 +210,7 @@ def ask_model(
     def use(tool: str, given: Dict[str, Any]) -> str:
         said = {k: re.sub(r"\s+", " ", str(v)).strip()[:300] for k, v in given.items() if v not in (None, "")}
         if tool == "search_documents":
-            found = documents(said.get("query") or question)
+            found = documents(said.get("query") or question) or (documents(spoken) if spoken else [])
             for p in found:
                 sources[p.source] = p.text
             there = ", ".join(n[:60] for n in names[:25])
@@ -210,8 +243,8 @@ def ask_model(
             {"role": "tool", "tool_call_id": call, "content": result}])
 
     if one_part:
-        ready("ask_campus", {"question": english or question}, one_part[:TOOL_TEXT])
-    for part in dict.fromkeys([*parts, question] if english else [question, *parts]):
+        ready("ask_campus", {"question": question}, one_part[:TOOL_TEXT])
+    for part in dict.fromkeys([question, *parts, *([spoken] if spoken else [])]):
         at_hand = documents(part)
         if at_hand and (at_hand[0].covers >= 0.5 or max(p.close for p in at_hand) >= 0.58):  # clearly about the question, by its words or by its meaning
             ready("search_documents", {"query": part}, use("search_documents", {"query": part})[:TOOL_TEXT])
@@ -226,7 +259,7 @@ def ask_model(
         said, given = numbers_in(text), _given(known if sources else [*known, *asked])
         # "5 days at 2 rupees are 10 rupees": one from the tools, one from the question, and both are there for everybody to check
         looked_up, sources_said = given & said, " ".join(known)
-        for ours in asked_for() & said:
+        for ours in asked_for() & numbers_in(in_digits(text)):  # "for three papers" too
             results = {str(int(ours) * int(theirs)) for theirs in looked_up if int(theirs) > 1}
             if re.search(r"%|per ?cent|prozent|por ciento|pour cent|प्रतिशत|ટકા", text, re.I):  # 40 percent of 50,000
                 results |= {str(int(ours) * int(theirs) // 100) for theirs in looked_up if int(ours) * int(theirs) % 100 == 0}
@@ -236,8 +269,8 @@ def ask_model(
         if looked_up:
             given = given | {n for n in asked_for() & said if re.search(rf"\b(?:you(?:'ve|'re| have| are)|your|all)\s+{n}\b(?!\s*(?:rupees|percent|%|days|hours))", text, re.I)}
         # "900 and 350 rupees, so 550 less", or "1250 together": both parts from the tools, and only what was asked for
-        talk = " ".join([question, english, text])
-        together, apart = bool(_TOGETHER.search(f"{question} {english}")) or bool(_TOGETHER.search(text)) and not _APART.search(talk), bool(_APART.search(talk))
+        talk = " ".join([question, text])
+        together, apart = bool(_TOGETHER.search(question)) or bool(_TOGETHER.search(text)) and not _APART.search(talk), bool(_APART.search(talk))
         parts_of_it = [int(n) for n in looked_up if len(n) < 9]
         if together:
             given = given | {str(one + other) for one, other in combinations(parts_of_it, 2)} | {str(sum(three)) for three in combinations(parts_of_it[:8], 3)}
@@ -254,6 +287,9 @@ def ask_model(
         codes = {c for c in _CODE.findall(" ".join(known)) if re.sub(r"\D", "", c) in numbers_in(text)}
         if not again and codes and not _CODE.search(text) and not text.isascii():  # "सी 102" is no room of this campus
             again = CODES.format(codes=", ".join(sorted(codes)))
+        strange = [w for w in dict.fromkeys(re.findall(r"[a-z]{4,}", question.lower())) if set(words(w)) & set(words(text)) and not set(words(w)) & set(words(" ".join(known)))]
+        if not again and strange and not _NOTHING.search(text):  # the line to the airport, when no source has heard of an airport
+            again = NOT_THERE.format(words=", ".join(strange))
         other = _other_language(question, text)
         if again:
             messages.extend([{"role": "assistant", "content": text}, {"role": "user", "content": again}])

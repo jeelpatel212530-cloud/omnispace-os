@@ -111,7 +111,7 @@ class TestTheAssistant(CampusCase):
         self.ask("Which rooms are free tomorrow at 3 pm for 100 people?")
         on = self.ask("And the day after tomorrow?")["response"]
         self.assertIn("S102", on)
-        self.assertNotIn("did not understand", on)
+        self.assertNotIn("do not know that", on)
         self.ask("What is on in A101 tomorrow?")
         other = self.ask("What about A102?")["response"]
         self.assertEqual(other, self.ask("What is on in A102 tomorrow?")["response"])
@@ -129,7 +129,7 @@ class TestTheAssistant(CampusCase):
 
     def test_another_person_does_not_go_on_from_it(self) -> None:
         self.ask("Which rooms are free tomorrow at 3 pm for 100 people?")
-        self.assertIn("did not understand", self.ask("And the day after tomorrow?", self.teacher)["response"])
+        self.assertIn("do not know that", self.ask("And the day after tomorrow?", self.teacher)["response"])
 
     def test_a_change_is_never_repeated_by_going_on(self) -> None:
         self.ask("Book A101 tomorrow 3 to 4 pm for Physics", self.teacher)

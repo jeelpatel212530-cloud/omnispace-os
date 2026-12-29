@@ -40,17 +40,17 @@ TOPICS: List[Topic] = [
         "en": ("I need an official transcript. What is the charge?", "What does each copy of my transcript cost?"),
         "hi": ("आधिकारिक ट्रांसक्रिप्ट की एक कॉपी के कितने रुपये हैं?",), "hinglish": ("transcript ki ek copy ka charge kya hai?",), "gu": ("ટ્રાન્સક્રિપ્ટની એક નકલના કેટલા રૂપિયા?",), "mr": ("ट्रान्सक्रिप्टच्या एका प्रतीसाठी किती रुपये?",),
         "ta": ("ஒரு டிரான்ஸ்கிரிப்ட் நகலுக்கு எவ்வளவு கட்டணம்?",), "bn": ("একটি ট্রান্সক্রিপ্টের কপির দাম কত?",),
-        "es": ("¿Cuánto vale una copia del expediente académico?",), "fr": ("Quel est le tarif d'un relevé de notes officiel ?",), "de": ("Was zahle ich für eine Kopie des Zeugnisses?",)}),
+        "es": ("¿Cuánto vale una copia del expediente académico?",), "fr": ("Quel est le tarif d'un relevé de notes officiel ?",), "de": ("Was kostet eine Kopie der Notenübersicht?",)}),
     Topic("Convocation", "Gowns for the convocation are lent against a deposit of {fee} rupees. They have to come back within {days} days.", {"fee": _money(500, 750, 1100, 1400), "days": (3, 6, 8)}, ("fee",), {
         "en": ("How big is the deposit for the gown?", "What deposit do I leave for a convocation gown?"),
         "hi": ("दीक्षांत समारोह के गाउन के लिए कितनी जमा राशि देनी होगी?",), "hinglish": ("convocation gown ka deposit kitna hai?",), "gu": ("પદવીદાન સમારોહના ગાઉન માટે કેટલી ડિપોઝિટ છે?",), "mr": ("दीक्षांत समारंभाच्या गाऊनसाठी किती अनामत रक्कम आहे?",),
         "ta": ("பட்டமளிப்பு உடைக்கு எவ்வளவு முன்பணம்?",), "bn": ("সমাবর্তনের গাউনের জন্য কত টাকা জমা দিতে হয়?",),
         "es": ("¿Qué depósito hay que dejar por la toga?",), "fr": ("Quelle caution faut-il laisser pour la toge ?",), "de": ("Wie hoch ist die Kaution für den Talar?",)}),
     Topic("Sick room", "The sick room is staffed from {open} to {close} on working days. In an emergency call the gate.", {"open": ("08:15", "09:15", "10:30"), "close": ("15:45", "16:15", "18:30")}, ("close",), {
-        "en": ("Until what time is somebody in the sick room?", "I feel dizzy. Till when is the sick room staffed today?"),
-        "hi": ("बीमार कक्ष में कर्मचारी कितने बजे तक रहते हैं?",), "hinglish": ("sick room kitne baje tak khula rehta hai?",), "gu": ("સિક રૂમમાં સ્ટાફ કેટલા વાગ્યા સુધી હોય છે?",), "mr": ("आजारी खोलीत कर्मचारी किती वाजेपर्यंत असतात?",),
-        "ta": ("நோயாளி அறை எத்தனை மணி வரை திறந்திருக்கும்?",), "bn": ("সিক রুমে কয়টা পর্যন্ত লোক থাকে?",),
-        "es": ("¿Hasta qué hora hay alguien en la enfermería?",), "fr": ("L'infirmerie est ouverte jusqu'à quelle heure ?",), "de": ("Bis wann ist das Krankenzimmer besetzt?",)}),
+        "en": ("Until what time is somebody in the sick room?", "I feel dizzy. Till when is the sick room staffed on a working day?"),
+        "hi": ("मेडिकल रूम में कोई कितने बजे तक मिलता है?",), "hinglish": ("sick room kitne baje tak khula rehta hai?",), "gu": ("સિક રૂમમાં સ્ટાફ કેટલા વાગ્યા સુધી હોય છે?",), "mr": ("मेडिकल रूममध्ये किती वाजेपर्यंत कोणी असते?",),
+        "ta": ("மருத்துவ அறையில் எத்தனை மணி வரை ஆள் இருப்பார்கள்?",), "bn": ("সিক রুমে কয়টা পর্যন্ত লোক থাকে?",),
+        "es": ("¿Hasta qué hora hay alguien en la enfermería?",), "fr": ("L'infirmerie est ouverte jusqu'à quelle heure ?",), "de": ("Bis wann ist jemand im Sanitätsraum?",)}),
     Topic("Guest house", "A night in the guest house costs {fee} rupees with breakfast. Rooms have to be left by {out} on the last day.", {"fee": _money(780, 950, 1240, 1650), "out": ("09:30", "10:15", "11:45")}, ("fee",), {
         "en": ("My parents want to sleep in the guest house. What is the price of a night?", "One night in your guest house, how much?"),
         "hi": ("गेस्ट हाउस में एक रात रुकने का कितना लगता है?",), "hinglish": ("guest house ka ek raat ka rate kya hai?",), "gu": ("ગેસ્ટ હાઉસમાં એક રાતના કેટલા રૂપિયા થાય?",), "mr": ("अतिथीगृहात एका रात्रीचे किती पैसे?",),
@@ -68,7 +68,7 @@ TOPICS: List[Topic] = [
         "es": ("¿Hasta qué hora se puede usar la sala de música?",), "fr": ("On peut utiliser la salle de musique jusqu'à quelle heure ?",), "de": ("Bis wann darf man den Musikraum benutzen?",)}),
     Topic("Tuition", "Tuition can be paid in {parts} instalments. Whoever pays late owes {fee} rupees for each week.", {"parts": (3, 4, 5, 6), "fee": _money(90, 115, 140, 230)}, ("fee",), {
         "en": ("I will pay my tuition a week late. What is added?", "What happens if my instalment of the tuition comes a week too late?"),
-        "hi": ("ट्यूशन फीस एक हफ़्ता देर से देने पर कितना जुर्माना है?",), "hinglish": ("tuition fee late dene par har hafte kitna extra lagega?",), "gu": ("ટ્યુશન ફી એક અઠવાડિયું મોડી ભરીએ તો કેટલો દંડ?",), "mr": ("शिकवणी शुल्क एक आठवडा उशिरा भरल्यास किती दंड?",),
+        "hi": ("ट्यूशन फीस एक हफ़्ता देर से देने पर कितना जुर्माना है?",), "hinglish": ("tuition fee late dene par har hafte kitna extra lagega?",), "gu": ("ટ્યુશન ફી એક અઠવાડિયું મોડી ભરીએ તો કેટલો દંડ?",), "mr": ("कॉलेजची फी एक आठवडा उशिरा भरली तर किती दंड लागतो?",),
         "ta": ("கல்விக் கட்டணத்தை ஒரு வாரம் தாமதமாகக் கட்டினால் எவ்வளவு அபராதம்?",), "bn": ("টিউশন ফি এক সপ্তাহ দেরিতে দিলে কত জরিমানা?",),
         "es": ("¿Qué recargo hay si pago la matrícula una semana tarde?",), "fr": ("Quelle est la pénalité si je paie les frais de scolarité une semaine en retard ?",), "de": ("Was kommt dazu, wenn ich die Studiengebühr eine Woche zu spät zahle?",)}),
     Topic("Internships", "An internship needs at least {hours} hours. The report has at most {pages} pages and goes to the placement office.", {"hours": (120, 160, 240, 320), "pages": (8, 12, 25)}, ("hours",), {
@@ -85,29 +85,29 @@ TOPICS: List[Topic] = [
         "en": ("We want to found a film club. How many of us do we have to be?", "Minimum number of members for a new club?"),
         "hi": ("नया क्लब शुरू करने के लिए कितने सदस्य चाहिए?",), "hinglish": ("naya club banane ke liye kitne members chahiye?",), "gu": ("નવી ક્લબ શરૂ કરવા કેટલા સભ્યો જોઈએ?",), "mr": ("नवीन क्लब सुरू करण्यासाठी किती सदस्य लागतात?",),
         "ta": ("புதிய மன்றம் தொடங்க எத்தனை உறுப்பினர்கள் தேவை?",), "bn": ("নতুন ক্লাব খুলতে কতজন সদস্য লাগে?",),
-        "es": ("¿Cuántos miembros necesita un club nuevo?",), "fr": ("Il faut combien de membres pour créer un club ?",), "de": ("Wie viele Mitglieder braucht ein neuer Klub?",)}),
+        "es": ("¿Cuántos miembros necesita un club nuevo?",), "fr": ("Il faut combien de membres pour créer un club ?",), "de": ("Wie viele Mitglieder braucht ein neuer Verein?",)}),
     Topic("Cameras and recorders", "Cameras and recorders are lent for {days} days. Whoever brings one back broken pays the repair, at most {fee} rupees.", {"days": (2, 3, 5, 9), "fee": _money(1300, 2400, 5200)}, ("days",), {
         "en": ("I would like to borrow a camera. For how many days do I get it?", "How long can I keep a borrowed recorder?"),
-        "hi": ("कैमरा कितने दिनों के लिए उधार मिलता है?",), "hinglish": ("camera kitne din ke liye udhaar mil sakta hai?",), "gu": ("કેમેરા કેટલા દિવસ માટે મળે છે?",), "mr": ("कॅमेरा किती दिवसांसाठी उधार मिळतो?",),
-        "ta": ("கேமராவை எத்தனை நாட்கள் கடனாக வாங்கலாம்?",), "bn": ("ক্যামেরা কত দিনের জন্য ধার নেওয়া যায়?",),
+        "hi": ("कैमरा कितने दिन तक अपने पास रख सकते हैं?",), "hinglish": ("camera kitne din tak rakh sakte hain?",), "gu": ("કેમેરા કેટલા દિવસ માટે મળે છે?",), "mr": ("कॅमेरा किती दिवस स्वतःकडे ठेवता येतो?",),
+        "ta": ("கேமராவை எத்தனை நாட்கள் வைத்துக்கொள்ளலாம்?",), "bn": ("ক্যামেরা কত দিনের জন্য ধার নেওয়া যায়?",),
         "es": ("¿Por cuántos días prestan una cámara?",), "fr": ("On peut emprunter un appareil photo pour combien de jours ?",), "de": ("Für wie viele Tage kann ich eine Kamera leihen?",)}),
     Topic("Swimming hall", "The swimming hall opens at {open}. The last people have to be out of the water at {close}. A cap is required.", {"open": ("05:45", "06:45", "07:15"), "close": ("18:45", "19:15", "20:45")}, ("open",), {
         "en": ("I want to swim before class. From when on is the swimming hall open?", "How early can I swim?"),
-        "hi": ("स्विमिंग हॉल सुबह कितने बजे खुलता है?",), "hinglish": ("swimming hall subah kitne baje khulta hai?",), "gu": ("સ્વિમિંગ હોલ સવારે કેટલા વાગ્યે ખુલે છે?",), "mr": ("जलतरण हॉल सकाळी किती वाजता उघडतो?",),
-        "ta": ("நீச்சல் மண்டபம் காலையில் எப்போது திறக்கும்?",), "bn": ("সুইমিং হল সকালে কয়টায় খোলে?",),
+        "hi": ("स्विमिंग पूल सुबह कितने बजे खुलता है?",), "hinglish": ("swimming pool subah kitne baje khulta hai?",), "gu": ("સ્વિમિંગ પૂલ સવારે કેટલા વાગ્યે ખુલે છે?",), "mr": ("स्विमिंग पूल सकाळी किती वाजता उघडतो?",),
+        "ta": ("நீச்சல் குளம் காலையில் எப்போது திறக்கும்?",), "bn": ("সুইমিং পুল সকালে কয়টায় খোলে?",),
         "es": ("¿A qué hora abre la piscina cubierta?",), "fr": ("La piscine couverte ouvre à quelle heure ?",), "de": ("Ab wann ist die Schwimmhalle offen?",)}),
     Topic("Bookshop", "Students get {percent} percent off in the bookshop. Books can be exchanged within {days} days if nothing is written in them.", {"percent": (5, 15, 18, 25), "days": (4, 8, 12)}, ("percent",), {
-        "en": ("Is there a discount for students in the bookshop?", "How much cheaper are books for us in the bookshop?"),
+        "en": ("What discount do students get in the bookshop?", "How much cheaper are books for us in the bookshop?"),
         "hi": ("किताबों की दुकान में छात्रों को कितने प्रतिशत छूट मिलती है?",), "hinglish": ("bookshop mein students ko kitna discount milta hai?",), "gu": ("બુકશોપમાં વિદ્યાર્થીઓને કેટલા ટકા છૂટ મળે છે?",), "mr": ("पुस्तकांच्या दुकानात विद्यार्थ्यांना किती टक्के सूट आहे?",),
         "ta": ("புத்தகக் கடையில் மாணவர்களுக்கு எத்தனை சதவீதம் தள்ளுபடி?",), "bn": ("বইয়ের দোকানে ছাত্রদের কত শতাংশ ছাড়?",),
         "es": ("¿Qué descuento tienen los estudiantes en la librería?",), "fr": ("Quelle remise ont les étudiants à la librairie ?",), "de": ("Wie viel Rabatt bekommen Studierende in der Buchhandlung?",)}),
     Topic("Workshops", "The wood workshop is open to everybody who has passed the machine test. Material costs {fee} rupees for each board. At most {people} people work there at once.", {"fee": _money(65, 95, 155), "people": (6, 9, 13)}, ("people",), {
         "en": ("How many of us can work in the wood workshop at the same time?", "Limit of people in the workshop?"),
-        "hi": ("लकड़ी की वर्कशॉप में एक साथ कितने लोग काम कर सकते हैं?",), "hinglish": ("wood workshop mein ek saath kitne log kaam kar sakte hain?",), "gu": ("લાકડાની વર્કશોપમાં એકસાથે કેટલા લોકો કામ કરી શકે?",), "mr": ("लाकूड कार्यशाळेत एकाच वेळी किती जण काम करू शकतात?",),
+        "hi": ("लकड़ी के काम वाली वर्कशॉप में एक साथ कितने लोग काम कर सकते हैं?",), "hinglish": ("wood workshop mein ek saath kitne log kaam kar sakte hain?",), "gu": ("લાકડાકામની વર્કશોપમાં એકસાથે કેટલા લોકો કામ કરી શકે?",), "mr": ("सुतारकामाच्या वर्कशॉपमध्ये एका वेळी किती जण काम करू शकतात?",),
         "ta": ("மரப் பட்டறையில் ஒரே நேரத்தில் எத்தனை பேர் வேலை செய்யலாம்?",), "bn": ("কাঠের ওয়ার্কশপে একসঙ্গে কতজন কাজ করতে পারে?",),
-        "es": ("¿Cuántas personas pueden trabajar a la vez en el taller de madera?",), "fr": ("Combien de personnes peuvent travailler en même temps dans l'atelier bois ?",), "de": ("Wie viele Leute dürfen gleichzeitig in der Holzwerkstatt arbeiten?",)}),
+        "es": ("¿Cuántas personas pueden trabajar a la vez en el taller de carpintería?",), "fr": ("Combien de personnes peuvent travailler en même temps dans l'atelier bois ?",), "de": ("Wie viele Leute dürfen gleichzeitig in der Holzwerkstatt arbeiten?",)}),
     Topic("Certificates", "A certificate of attendance is written within {days} working days. It is free once a year, after that it costs {fee} rupees.", {"days": (2, 4, 7), "fee": _money(35, 45, 60)}, ("fee",), {
-        "en": ("I need my second certificate of attendance this year. Do I pay for it?", "What does another certificate of attendance cost?"),
+        "en": ("I need my second certificate of attendance this year. What do I pay for it?", "What does another certificate of attendance cost?"),
         "hi": ("साल में दूसरी बार उपस्थिति प्रमाणपत्र लेने पर कितने रुपये लगते हैं?",), "hinglish": ("doosra attendance certificate lene ke kitne paise lagenge?",), "gu": ("વર્ષમાં બીજી વાર હાજરીનું પ્રમાણપત્ર લેવાના કેટલા રૂપિયા?",), "mr": ("वर्षातून दुसऱ्यांदा उपस्थिती प्रमाणपत्र घेण्यासाठी किती रुपये?",),
         "ta": ("ஆண்டில் இரண்டாவது வருகைச் சான்றிதழுக்கு எவ்வளவு?",), "bn": ("বছরে দ্বিতীয়বার উপস্থিতির সনদ নিতে কত টাকা?",),
         "es": ("¿Cuánto cuesta el segundo certificado de asistencia del año?",), "fr": ("Combien coûte une deuxième attestation de présence dans l'année ?",), "de": ("Was kostet die zweite Teilnahmebescheinigung im Jahr?",)}),
@@ -141,14 +141,14 @@ HIDDEN = (
 # {r} a room, {n} seats, {b} a building. Kinds: seats, where, largest, smallest, fits (has {n})
 ROOM_ASKS: Dict[str, Dict[str, Tuple[str, ...]]] = {
     "seats": {"en": ("If everybody gets a chair, how many can I bring to {r}?",), "hi": ("{r} की क्षमता कितनी है?", "{r} में बैठने की कितनी जगह है?"), "hinglish": ("{r} mein kitne log baith sakte hain?",), "gu": ("{r} ની ક્ષમતા કેટલી છે?", "{r} માં કેટલા લોકો બેસી શકે?"),
-              "mr": ("{r} मध्ये किती जण बसू शकतात?",), "ta": ("{r} இல் எத்தனை இருக்கைகள் உள்ளன?",), "bn": ("{r} ঘরে কতজন বসতে পারে?",), "es": ("¿Para cuántas personas es el aula {r}?",), "fr": ("La salle {r} est prévue pour combien de personnes ?",), "de": ("Für wie viele Leute ist {r} gemacht?",)},
-    "where": {"hi": ("{r} किस इमारत में है?",), "hinglish": ("{r} kis building mein hai?",), "gu": ("{r} કઈ ઇમારતમાં આવેલો છે?",), "mr": ("{r} कोणत्या इमारतीत आहे?",), "ta": ("{r} எந்தக் கட்டிடத்தில் உள்ளது?",), "bn": ("{r} কোন ভবনে?",),
+              "mr": ("{r} मध्ये किती जण बसू शकतात?",), "ta": ("{r} அறையில் எத்தனை இருக்கைகள் இருக்கின்றன?",), "bn": ("{r} ঘরে কতজন বসতে পারে?",), "es": ("¿Para cuántas personas es el aula {r}?",), "fr": ("La salle {r} est prévue pour combien de personnes ?",), "de": ("Für wie viele Leute reicht der Platz in {r}?",)},
+    "where": {"hi": ("{r} किस इमारत में है?",), "hinglish": ("{r} kis building mein hai?",), "gu": ("{r} કઈ બિલ્ડિંગમાં આવેલ છે?",), "mr": ("{r} कोणत्या इमारतीत आहे?",), "ta": ("{r} எந்தக் கட்டிடத்தில் உள்ளது?",), "bn": ("{r} কোন ভবনে?",),
               "es": ("¿Dónde encuentro el aula {r}?",), "fr": ("Dans quel bâtiment se trouve {r} ?",), "de": ("Wo finde ich den Raum {r}?",)},
     "largest": {"en": ("Where do the most people fit in?",), "hi": ("किस कमरे में सबसे ज़्यादा लोग आ सकते हैं?",), "hinglish": ("sabse zyada seats kis room mein hain?",), "gu": ("કયા રૂમમાં સૌથી વધારે લોકો બેસી શકે?",), "mr": ("कोणत्या खोलीत सर्वात जास्त जागा आहे?",), "ta": ("மிகப் பெரிய அறை எது?",),
                 "bn": ("কোন ঘরে সবচেয়ে বেশি মানুষ বসতে পারে?",), "es": ("¿Cuál es el aula con más plazas?",), "fr": ("Dans quelle salle y a-t-il le plus de places ?",), "de": ("In welchen Raum passen die meisten Leute?",)},
     "smallest": {"en": ("Which room has the least space?",), "hi": ("सबसे कम सीटें किस कमरे में हैं?",), "gu": ("સૌથી ઓછી સીટ કયા રૂમમાં છે?",), "mr": ("सर्वात कमी जागा कोणत्या खोलीत आहे?",), "ta": ("மிகச் சிறிய அறை எது?",), "bn": ("কোন ঘরে সবচেয়ে কম জায়গা?",),
                  "es": ("¿Qué aula tiene menos plazas?",), "fr": ("Quelle salle a le moins de places ?",), "de": ("In welchen Raum passen am wenigsten Leute?",)},
-    "fits": {"en": ("We will be {n} people. Which of our rooms is big enough?",), "hi": ("{n} लोगों के लिए कौन सा कमरा काफ़ी बड़ा है?",), "hinglish": ("{n} students ke liye kaunsa room bada hai?",), "gu": ("{n} લોકો માટે કયો રૂમ પૂરતો મોટો છે?",), "mr": ("{n} लोकांसाठी कोणती खोली पुरेशी मोठी आहे?",),
+    "fits": {"en": ("We will be {n} people. Which of our rooms is big enough?",), "hi": ("{n} लोगों के लिए कौन सा कमरा काफ़ी बड़ा है?",), "hinglish": ("{n} students ke liye kaunsa room kaafi bada hai?",), "gu": ("{n} લોકો માટે કયો રૂમ પૂરતો મોટો છે?",), "mr": ("{n} लोकांसाठी कोणती खोली पुरेशी मोठी आहे?",),
              "ta": ("{n} பேருக்கு எந்த அறை போதுமானது?",), "bn": ("{n} জনের জন্য কোন ঘর যথেষ্ট বড়?",), "es": ("Somos {n}. ¿En qué aula cabemos?",), "fr": ("Nous serons {n}. Quelle salle est assez grande ?",), "de": ("Wir sind {n} Leute. Welcher Raum reicht dafür?",)},
 }
 FREE_ASKS = {
@@ -158,16 +158,16 @@ FREE_ASKS = {
 # What is wanted, and the instruction that the model has to propose, in English
 WISH_ASKS = {
     "book": {"en": ("It would be great to have {r} tomorrow from {a} to {b} for our {n} guests.",), "hi": ("मुझे कल {a} से {b} तक {n} लोगों के लिए {r} चाहिए, इंतज़ाम कर दीजिए।",), "gu": ("મને કાલે {a} થી {b} સુધી {n} લોકો માટે {r} જોઈએ છે, ગોઠવી આપો.",), "ta": ("நாளை {a} முதல் {b} வரை {n} பேருக்கு {r} எனக்கு வேண்டும், பதிவு செய்யுங்கள்.",),
-             "bn": ("আগামীকাল {a} থেকে {b} পর্যন্ত {n} জনের জন্য {r} দরকার, বুক করে দিন।",), "mr": ("मला उद्या {a} ते {b} पर्यंत {n} जणांसाठी {r} हवी आहे, आरक्षित करा.",), "es": ("Necesito {r} mañana de {a} a {b} para {n} personas, ¿me lo apuntas?",), "fr": ("Je voudrais avoir {r} demain de {a} à {b} pour {n} personnes.",), "de": ("Ich hätte gern {r} morgen von {a} bis {b} für {n} Personen.",)},
-    "fault": {"en": ("In {r} the door does not lock.", "Water is coming through the ceiling of {r}."), "hi": ("{r} की छत से पानी टपक रहा है।",), "gu": ("{r} માં છતમાંથી પાણી ટપકે છે.",), "ta": ("{r} இல் கதவு பூட்டவில்லை.",), "bn": ("{r} ঘরের দরজা বন্ধ হচ্ছে না।",), "mr": ("{r} च्या छतातून पाणी गळत आहे.",),
+             "bn": ("আগামীকাল {a} থেকে {b} পর্যন্ত {n} জনের জন্য {r} দরকার, বুক করে দিন।",), "mr": ("मला उद्या {a} ते {b} पर्यंत {n} जणांसाठी {r} हवी आहे, आरक्षित करा.",), "es": ("Necesito {r} mañana de {a} a {b} para {n} personas, ¿puedes reservarlo?",), "fr": ("Je voudrais avoir {r} demain de {a} à {b} pour {n} personnes.",), "de": ("Ich hätte gern {r} morgen von {a} bis {b} für {n} Personen.",)},
+    "fault": {"en": ("In {r} the door does not lock.", "Water is coming through the ceiling of {r}."), "hi": ("{r} की छत से पानी टपक रहा है।",), "gu": ("{r} માં છતમાંથી પાણી ટપકે છે.",), "ta": ("{r} அறையின் கதவுப் பூட்டு வேலை செய்யவில்லை.",), "bn": ("{r} ঘরের দরজার তালা কাজ করছে না।",), "mr": ("{r} च्या छतातून पाणी गळत आहे.",),
               "es": ("En {r} gotea el techo.",), "fr": ("Il y a une fuite d'eau au plafond de {r}.",), "de": ("In {r} tropft es von der Decke.",)},
 }
 # Wishes for a task of several steps, for the form that the model fills in. {d} and {e} are days, {a} and {b} times, {n} people
 WISH_FORMS: Dict[str, Dict[str, Tuple[str, ...]]] = {
     "SEATS": {"en": ("On {d} we host {n} visitors from {a} until {b} and have nowhere to put them",), "de": ("Am {d} kommen {n} Gäste, von {a} bis {b}, wohin mit ihnen?",), "es": ("El {d} vienen {n} estudiantes de {a} a {b}, busca sitio para todos",),
-              "fr": ("Le {d}, {n} étudiants doivent être assis de {a} à {b}",), "hi": ("{d} को {a} से {b} तक {n} विद्यार्थियों के लिए कमरे ढूँढो",), "gu": ("{d} ના {a} થી {b} સુધી {n} વિદ્યાર્થીઓને બેસાડવાના છે",), "mr": ("{d} रोजी {a} ते {b} या वेळेत {n} विद्यार्थ्यांसाठी खोल्या हव्यात",)},
+              "fr": ("Le {d}, il faut des places pour {n} étudiants de {a} à {b}",), "hi": ("{d} को {a} से {b} तक {n} विद्यार्थियों के लिए कमरे ढूँढो",), "gu": ("{d} ના {a} થી {b} સુધી {n} વિદ્યાર્થીઓને બેસાડવાના છે",), "mr": ("{d} रोजी {a} ते {b} या वेळेत {n} विद्यार्थ्यांसाठी खोल्या हव्यात",)},
     "EXAMS": {"en": ("Please line up all the tests of the term, from {d} up to {e}",), "de": ("Verteile alle Klausuren auf die Tage {d} bis {e}",), "es": ("Prepara un calendario de exámenes del {d} al {e}",), "fr": ("Établissez le calendrier des examens du {d} au {e}",),
-              "hi": ("{d} से {e} के बीच सारी परीक्षाएँ रख दो",), "gu": ("{d} થી {e} સુધીનું પરીક્ષાનું સમયપત્રક બનાવો",), "ta": ("{d} முதல் {e} வரை தேர்வு அட்டவணை தயாரிக்கவும்",)},
+              "hi": ("{d} से {e} के बीच सारी परीक्षाओं का कार्यक्रम तय कर दो",), "gu": ("{d} થી {e} સુધીનું પરીક્ષાનું સમયપત્રક બનાવો",), "ta": ("{d} முதல் {e} வரை தேர்வு அட்டவணை தயாரிக்கவும்",)},
     "ROOMS": {"en": ("Our timetable from {d} to {e} wastes space, put the classes where they belong",), "de": ("Bitte die Räume der Kurse vom {d} bis {e} besser verteilen",), "es": ("Las clases del {d} al {e} están en aulas demasiado grandes, mejóralo",),
               "fr": ("Les cours du {d} au {e} sont dans des salles trop petites, arrangez cela",), "hi": ("{d} से {e} तक की कक्षाओं के लिए बेहतर कमरे चुनो",), "gu": ("{d} થી {e} સુધીના વર્ગો માટે વધુ યોગ્ય રૂમ ગોઠવો",)},
     "REPORT": {"en": ("I have to tell the board how things stand here, put something together",), "de": ("Stell bitte einen Bericht über unser Institut zusammen",), "es": ("Prepara un informe sobre la situación del instituto",), "fr": ("Rédigez un rapport sur l'établissement",), "hi": ("संस्थान की स्थिति पर एक रिपोर्ट तैयार करो",), "mr": ("संस्थेच्या स्थितीचा अहवाल तयार करा",)},

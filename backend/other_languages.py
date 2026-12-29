@@ -233,6 +233,7 @@ def language_of(text: str) -> str:
     return best if counts[best] > len(_ENGLISH.findall(text)) else "en"
 
 
+NAMES = {"hi": "Hindi", "mr": "Marathi", "gu": "Gujarati", "ta": "Tamil", "bn": "Bengali", "es": "Spanish", "fr": "French", "de": "German", "hinglish": "Hindi written with Latin letters (Hinglish)", "en": "English"}
 SAY = {
     "unknown": {
         "en": "I do not know that: neither the data of the campus nor the documents say it. The office can help.",

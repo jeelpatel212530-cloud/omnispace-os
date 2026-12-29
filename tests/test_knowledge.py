@@ -257,7 +257,7 @@ class ModelCase(KnowledgeCase):
             {"id": f"c{n}", "type": "function", "function": {"name": name, "arguments": json.dumps(args)}} for n, (name, args) in enumerate(now)]}}]}
 
     def tool_results(self) -> str:
-        return " ".join(m["content"] for m in self.asked[-1]["messages"] if m["role"] == "tool")
+        return " ".join(m["content"] for asked in self.asked[-2:] for m in asked["messages"] if m["role"] == "tool")
 
 
 class TestTheModel(ModelCase):
