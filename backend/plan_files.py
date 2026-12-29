@@ -22,7 +22,7 @@ SECONDS, MEMORY = 75.0, 1_800_000_000
 MOST_SHEETS = 8
 MOST_SHAPES = 400_000  # lines in a drawing
 KINDS = {**dict.fromkeys(("png", "jpg", "jpeg", "webp", "bmp", "gif", "tif", "tiff"), "picture"), "pdf": "pdf", "dxf": "dxf", "svg": "svg"}
-ACCEPTED = "a photo or picture (PNG, JPG, WebP, TIFF, BMP), a PDF, a CAD drawing (DXF) or an SVG"
+ACCEPTED = "a photo or picture (PNG, JPG, WebP, TIFF, BMP, GIF), a PDF, a CAD drawing (DXF) or an SVG"
 _SAVE_AS = {
     "dwg": "DWG is a closed format of AutoCAD. Save the drawing as DXF or PDF there, please.",
     "rvt": "Revit files cannot be read. Export the floor plan as DXF or PDF, please.",
@@ -54,12 +54,18 @@ def read_plan(name: str, data: bytes) -> List[Dict[str, Any]]:
 # ----------------------------------------------------------------------
 # The other program
 # ----------------------------------------------------------------------
+def too_many(there: int, what: str) -> None:
+    if there > MOST_SHEETS:
+        raise ValueError(f"This file has {there} {what}, and a plan can be read from {MOST_SHEETS} floors at most. Keep only the floor plans, or fewer of them, and send the file again.")
+
+
 def _sheets(name: str, picture: Any, flat: bool, texts: Iterable[Text] = (), metre: float = 0.0, metre_from: str = "") -> List[Dict[str, Any]]:
     """`texts` and `metre` in the pixels of `picture`. Several plans beside each other on one sheet become one sheet each."""
     from backend.pictures import jpeg
     from backend.plan_sight import find
 
-    plans = find(picture, flat)[:MOST_SHEETS]
+    plans = find(picture, flat)
+    too_many(len(plans), "floors on one sheet")
     boxes = [(p.place[0], p.place[1], p.place[0] + p.picture.shape[1] / p.place[2], p.place[1] + p.picture.shape[0] / p.place[2]) for p in plans]
     words = list(texts) if flat else []  # a photo is turned and straightened, so its words have no place of their own
     sheets = []
@@ -80,11 +86,13 @@ def _picture(data: bytes) -> List[Dict[str, Any]]:
     from backend import pictures
 
     try:
-        pages = pictures.opened(data, MOST_SHEETS)
+        pages = pictures.opened(data, MOST_SHEETS + 1)
     except pictures.TooLarge as exc:
         raise ValueError("This picture is too large. Save it smaller, please.") from exc
     except pictures.NotReadable as exc:
         raise ValueError("This picture cannot be read. Open it and save it again as PNG or JPG, please.") from exc
+    if len(pages) > MOST_SHEETS:
+        raise ValueError(f"This file has more than {MOST_SHEETS} pages, and a plan can be read from {MOST_SHEETS} floors at most. Keep only the floor plans, and send the file again.")
     if min(pages[0].shape) < 200:
         raise ValueError("This picture is too small to read. Use one with at least 800 pixels on its longer side, please.")
     return [sheet for n, page in enumerate(pages, 1) for sheet in _sheets(f"page {n}" if len(pages) > 1 else "", _dark_on_light(page), False)]
@@ -106,33 +114,47 @@ _SCALE = re.compile(r"(?<![\d:.])1\s*[:/]\s*(\d{2,4})(?![\d:.])")
 
 def _pdf(data: bytes) -> List[Dict[str, Any]]:
     import pypdfium2 as pdfium
-    import pypdfium2.raw as raw
 
     try:
         document = pdfium.PdfDocument(data)
     except pdfium.PdfiumError as exc:
         raise ValueError("This PDF cannot be read. If it has a password, save it without one, please.") from exc
+    too_many(len(document), "pages")
     sheets = []
-    for n in range(min(len(document), MOST_SHEETS)):
+    for n in range(len(document)):
         page = document[n]
         width, height = page.get_size()
         if not (20 < width < 20_000 and 20 < height < 20_000):
             raise ValueError("A page of this PDF has no usual size. Save it again, please.")
         zoom = 2400 / max(width, height)
-        picture = page.render(scale=zoom, grayscale=True, may_draw_forms=False).to_numpy()
+        drawn = page.render(scale=zoom, grayscale=True, may_draw_forms=False)
+        picture, place = drawn.to_numpy(), drawn.get_posconv(page)
         texts: List[Text] = []
         words = page.get_textpage()
         for i in range(min(words.count_rects(), 6000)):
             left, bottom, right, top = words.get_rect(i)
             said = words.get_text_bounded(left, bottom, right, top).strip()
             if said:
-                texts.append((said[:200], (left + right) / 2 * zoom, (height - (bottom + top) / 2) * zoom, (top - bottom) * zoom))
-        lines = sum(1 for _ in zip(range(41), page.get_objects(filter=[raw.FPDF_PAGEOBJ_PATH], max_depth=4), strict=False))
+                texts.append((said[:200], *place.to_bitmap((left + right) / 2, (bottom + top) / 2), (top - bottom) * zoom))  # as a person sees the page, turned or not
         scales = {int(m) for t, *_ in texts for m in _SCALE.findall(t)}
         # On a page of its true size one point is 1/72 of an inch.
         metre = zoom * 72 / 0.0254 / scales.pop() if len(scales) == 1 else 0.0
-        sheets.extend(_sheets(f"page {n + 1}" if len(document) > 1 else "", picture, lines > 40, texts, metre, "scale" if metre else ""))
+        sheets.extend(_sheets(f"page {n + 1}" if len(document) > 1 else "", picture, _is_drawn(page), texts, metre, "scale" if metre else ""))
     return sheets
+
+
+def _is_drawn(page: Any) -> bool:
+    """Made by a drawing program, so its lines are straight and its words lie where they say. A scan is one large picture, sometimes with a few lines or hidden words of its own."""
+    import pypdfium2.raw as raw
+
+    lines = sum(1 for _ in zip(range(41), page.get_objects(filter=[raw.FPDF_PAGEOBJ_PATH], max_depth=4), strict=False))
+    if not lines or lines > 40:
+        return lines > 40
+    whole, covered = page.get_width() * page.get_height(), 0.0
+    for one in page.get_objects(filter=[raw.FPDF_PAGEOBJ_IMAGE], max_depth=4):
+        left, bottom, right, top = one.get_bounds()
+        covered = max(covered, (right - left) * (top - bottom))
+    return covered < 0.25 * whole
 
 
 class _Paper:
@@ -154,7 +176,8 @@ class _Paper:
         if len(self.lines) < 4:
             raise ValueError("There are no lines of a floor plan in this file.")
         groups = sorted(_apart(self.lines), key=len, reverse=True)
-        groups = [g for g in groups if len(g) > max(8, len(groups[0]) / 12)][:MOST_SHEETS] or groups[:1]
+        groups = [g for g in groups if len(g) > max(8, len(groups[0]) / 12)] or groups[:1]
+        too_many(len(groups), "plans beside each other")
         boxes = [(min(p[0] for line in g for p in line), min(p[1] for line in g for p in line), max(p[0] for line in g for p in line), max(p[1] for line in g for p in line)) for g in groups]
         order = sorted(range(len(groups)), key=lambda n: (round(boxes[n][1] / (max(b[3] - b[1] for b in boxes) or 1)), boxes[n][0]))
         out = []
@@ -255,8 +278,8 @@ def _dxf(data: bytes) -> List[Dict[str, Any]]:
     xs = sorted(p[0] for line in paper.lines for p in line)
     long = _without_strays(xs)[1] - _without_strays(xs)[0]
     if not unit or not 3 < long * unit < 2000:  # nothing is said, or it cannot be: a building is between 3 metres and 2 kilometres long
-        unit = next((u for u in (1.0, 0.001, 0.01, 0.0254, 0.3048) if 6 < long * u < 400), 0.0)
-    return paper.sheets(1 / unit if unit else 0.0, "units" if unit else "")
+        return paper.sheets(1.0, "no unit")
+    return paper.sheets(1 / unit, "units")
 
 
 _NUMBER = r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?"
@@ -288,6 +311,40 @@ def _transform(text: str) -> Matrix:
     return out
 
 
+_HIDES = ("display", "visibility", "opacity")
+
+
+def _says(style: str) -> Dict[str, str]:
+    """What a style says about being seen: "stroke: red; display: none"."""
+    pairs = (one.partition(":") for one in style.split(";"))
+    return {k.strip().lower(): v.replace("!important", "").strip().lower() for k, _, v in pairs if k.strip().lower() in _HIDES}
+
+
+def _hiding(css: str) -> List[Tuple[List[str], Dict[str, str]]]:
+    """The rules of the style sheets of an SVG that hide something or show it again, in their order: ([part of the selector for each level], what they say)."""
+    css = re.sub(r"/\*.*?\*/", "", css[:500_000], flags=re.DOTALL)
+    css = re.sub(r"@[^{};]*(?:;|\{(?:[^{}]*\{[^{}]*\})*[^{}]*\})", "", css)  # for printing, fonts and the like
+    return [(re.sub(r"\s*>\s*", " ", selector).split(), says) for selectors, inside in re.findall(r"([^{}]+)\{([^{}]*)\}", css) if (says := _says(inside)) for selector in selectors.split(",")]
+
+
+def _fits(path: List[str], way: List[Any]) -> bool:
+    """Whether a selector like "g.old line" means the last one of these nodes, each inside of the one before."""
+    def one(selector: str, node: Any) -> bool:
+        parts = re.fullmatch(r"(\*|[\w-]+)?((?:[.#][\w-]+)*)", selector)
+        if not parts:
+            return False
+        marks = {f".{c}" for c in (node.get("class") or "").split()} | {f"#{node.get('id')}"}
+        return parts[1] in (None, "*", str(node.tag).rpartition("}")[2]) and set(re.findall(r"[.#][\w-]+", parts[2])) <= marks
+
+    if not path or not one(path[-1], way[-1]):
+        return False
+    left = path[:-1]
+    for node in reversed(way[:-1]):
+        if left and one(left[-1], node):
+            left = left[:-1]
+    return not left
+
+
 def _svg(data: bytes) -> List[Dict[str, Any]]:
     import xml.etree.ElementTree as ET  # nosec B405 - a file with its own entities is refused before
 
@@ -297,14 +354,23 @@ def _svg(data: bytes) -> List[Dict[str, Any]]:
         root = ET.fromstring(data)  # nosec B314
     except ET.ParseError as exc:
         raise ValueError("This SVG cannot be read. Save it again, please.") from exc
-    paper = _Paper()
+    paper, styles = _Paper(), _hiding("".join(s.text or "" for s in root.iter() if str(s.tag).rpartition("}")[2] == "style"))
 
-    def walk(node: Any, m: Matrix, deep: int) -> None:
-        if deep > 60:
+    def walk(node: Any, m: Matrix, above: List[Any], hidden: bool) -> None:
+        if len(above) > 60:
             return
         name = str(node.tag).rpartition("}")[2]
-        if name in ("defs", "clipPath", "mask", "symbol", "metadata", "style", "script", "foreignObject", "pattern", "marker") or node.get("display") == "none":
+        if name in ("defs", "clipPath", "mask", "symbol", "metadata", "style", "script", "foreignObject", "pattern", "marker"):
             return
+        way = [*above, node]
+        looks = {k: str(node.get(k)).strip() for k in _HIDES if node.get(k)}
+        for path, says in styles:
+            if _fits(path, way):
+                looks.update(says)
+        looks.update(_says(node.get("style") or ""))
+        if looks.get("display") == "none" or re.fullmatch(r"(?:0+\.?0*|\.0+)%?", looks.get("opacity", "1")):
+            return
+        hidden = looks["visibility"] != "visible" if looks.get("visibility") in ("hidden", "collapse", "visible") else hidden  # a visible part of a hidden group is seen
         m = _times(m, _transform(node.get("transform", "")))
 
         def at(x: float, y: float) -> Tuple[float, float]:
@@ -314,7 +380,9 @@ def _svg(data: bytes) -> List[Dict[str, Any]]:
             found = re.match(_NUMBER, (node.get(key) or "0").strip())
             return float(found.group(0)) if found else 0.0
 
-        if name == "line":
+        if hidden:
+            pass
+        elif name == "line":
             paper.line([at(number("x1"), number("y1")), at(number("x2"), number("y2"))])
         elif name == "rect":
             x, y, w, h = (number(k) for k in ("x", "y", "width", "height"))
@@ -338,9 +406,9 @@ def _svg(data: bytes) -> List[Dict[str, Any]]:
                     middle = {"middle": 0.0, "end": -1.0}.get(str(anchor), 1.0) * 0.28 * size * len(said.strip())
                     paper.texts.append((said.strip()[:200], *at(x + middle, y - 0.35 * size), size * math.hypot(m[0], m[1])))
         for child in node:
-            walk(child, m, deep + 1)
+            walk(child, m, way, hidden)
 
-    walk(root, (1, 0, 0, 1, 0, 0), 0)
+    walk(root, (1, 0, 0, 1, 0, 0), [], False)
     return paper.sheets()
 
 

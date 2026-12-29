@@ -40,6 +40,8 @@ If two people change the same plan, the second one is told and sees the new stat
 *Correct this* (cannot be published): rooms overlap, no door or no way to a door, too small for the seats, a code twice, stairs or lift not at
 the same place on every floor, a floor without stairs, no entrance, no lift although one is wanted, outside of the plot.
 *Worth a look*: long ways to the next stairs, long and narrow rooms, fewer seats than asked for.
+A building that stands already, read from its drawing, is not judged like a new one: only overlaps and codes that are missing or there twice stop it. A room without a door is only *worth a look* then, and the
+way to it says that the plan shows no door there. A size that was guessed has to be confirmed before anything is published.
 
 ## Into the campus
 

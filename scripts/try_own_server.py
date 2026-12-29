@@ -33,8 +33,8 @@ Library rules. Books may be kept for 21 days. The fine for a late book is 2 rupe
 # question, what has to be in a good answer
 QUESTIONS = [
     ("Who has to agree before the main hall is given out for a wedding?", "registrar"),
-    ("¿Cuánto cuesta usar el salón principal para un evento privado?", r"4[.,]?500"),
-    ("मुख्य हॉल में संगीत कब तक बज सकता है?", r"22:30|10:30"),
+    ("¿Cuánto cuesta usar el salón principal para un evento privado?", r"(?=[\s\S]*\b(?:el|cuesta|costo|rupias|por)\b)(?=[\s\S]*4[.,]?500)"),
+    ("मुख्य हॉल में संगीत कब तक बज सकता है?", r"(?=[\s\S]*[\u0900-\u097f]{3})(?=[\s\S]*(?:22:30|10:30))"),
     ("I have 20 people for our chess club, which of our rooms would you take and why?", r"[A-Z]*\d{3}"),
     ("What do I pay if I bring a library book back 5 days late?", r"\b(?:10|2) rupees|₹ ?(?:10|2)\b"),
 ]

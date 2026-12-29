@@ -323,7 +323,8 @@ class Ways:
         try:
             found = route(layout, a, b, step_free, layout["names"])
         except NoWay as problem:
-            return {**answer, "steps": [f"{problem} {otherwise}"]}
+            known = next((p for p in layout["parts"] if p["id"] == b), None)  # the door that is usual for such a room is not there, so it is not named
+            return {**answer, "steps": [f"{problem} {_code(known)} is in {building['name']}, {layout['names'][known['floor']]}. Look at the plan, or ask there." if known else f"{problem} {otherwise}"]}
         return {**answer, **found, "on_plan": True}
 
     def _inside(self, building: Dict[str, Any], start: str, goal: Dict[str, Any], step_free: bool, room: Optional[Dict[str, Any]]) -> Dict[str, Any]:

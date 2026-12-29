@@ -213,6 +213,19 @@ def more_contrast(a: Grey, cut: float = 1.0) -> Grey:
     return a if high <= low else np.clip((a - low) * (255.0 / (high - low)), 0, 255).astype(np.uint8)
 
 
+# ---- masks: what is ink and what is not ------------------------------------------------------------------------------
+def pieces(mask: np.ndarray) -> Tuple[np.ndarray, int]:
+    """Every True pixel gets the number of the connected piece that it belongs to, from 1. Pixels that only touch at a corner are not connected."""
+    count, numbers = cv2.connectedComponents(mask.view(np.uint8) if mask.flags.c_contiguous else mask.astype(np.uint8), connectivity=4, ltype=cv2.CV_32S)
+    return np.asarray(numbers), count - 1
+
+
+def thicker(mask: np.ndarray, by: int) -> np.ndarray:
+    """What is True grows by so many pixels upwards and downwards."""
+    grown = cv2.dilate(mask.astype(np.uint8), np.ones((2 * by + 1, 1), np.uint8), borderType=cv2.BORDER_CONSTANT, borderValue=(0,))
+    return np.asarray(grown).astype(bool)
+
+
 # ---- drawing and saving ----------------------------------------------------------------------------------------------
 def lines(a: Grey, points: Sequence[Tuple[float, float]], ink: int = 0, thick: int = 2) -> None:
     cv2.polylines(a, [np.round(np.asarray(points, np.float64)).astype(np.int32)], False, (ink,), thick)

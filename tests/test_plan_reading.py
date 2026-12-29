@@ -248,6 +248,11 @@ class TestNames(DrawingCase):
         content = self.asked[0]["messages"][1]["content"]
         self.assertEqual([c["type"] for c in content], ["text", "image_url"])
         self.assertTrue(content[1]["image_url"]["url"].startswith("data:image/jpeg;base64,/9j/"))
+        before = now
+        res = self.names(now)  # this time it answers nothing: these rooms stay to be asked, and nothing changes
+        self.assertEqual(res.status_code, 409, res.text)
+        self.assertEqual(self.call("GET", f"{self.BASE}/{plan['plan_id']}", self.admin).json()["to_ask"], before["to_ask"])
+        self.answers = [{"rooms": {"1": {"text": "", "kind": "office"}}}]
         self.assertEqual(self.names(now).json()["to_ask"].get("1", 0), max(0, left - 24))
         self.assertIn("eyes", " ".join(n["text"] for n in now["notes"]))
 

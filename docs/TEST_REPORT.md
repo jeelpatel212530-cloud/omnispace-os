@@ -46,6 +46,15 @@ of the evening west of London. Corrected; it changed nothing in India.
 | An own server without internet, version `f5576af`: installed from the guide, a first day, a restart, a lost disk and its backup | GitHub, run 52498721757 | Passed. It also reads a picture of a floor plan now, 6 of 6 rooms in 3 seconds |
 | 81 pictures of every kind (PNG, JPG, WebP, TIFF, BMP, GIF; colours, grey, transparent, 16 bits, several pages, turned phones), opened with both | Cloud computer | 78 the same. Two with 16 bits are better now: Pillow made them white. One is refused now with a clear message: a grey TIFF with transparency, which hardly any program writes |
 
+### 29 December, evening: third round of Codex and Gemini, and a graphics card
+
+| What | Where | Result |
+|---|---|---|
+| Jeel's run of the notebook on a Tesla T4 with 16 GB, version `c874992` | Google Colab | 47 pieces of work, none failed; both language models completely on the card. `qwen3:4b-instruct` 44 of 47 right, 1.6 s in the middle; `qwen3:14b` 44 of 47, 3.6 s. 200 classes planned in 12.7 s. **One thing failed:** a building drawn by the model was refused at publishing. Corrected |
+| Reading plans again after the corrections, the same 132 drawings | Cloud computer | 1,800 of 1,936 rooms at the right place, 169 that are not there (before 1,807 and 170) |
+| 80 drawings of a second program, with doors that swing, windows, gaps and colours | The same | 781 of 786 rooms, 4 that are not there. Before the correction about 7 of 10 where doors swing |
+| Each finding of the third round, as a test (`tests/test_findings_round3.py`) | The same | Passed |
+
 A test was written before the code for everything that is new. One test of the afternoon was wrong itself (it looked past the wall between institutions) and was corrected, not switched off.
 
 ### Which kinds

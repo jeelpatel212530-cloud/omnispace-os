@@ -422,6 +422,7 @@ def _change(layout: Layout, one: Dict[str, Any]) -> None:
         return
     if what == "scale":
         rescale(layout, one.get("w") or 0.0)
+        layout.pop("size_guessed", None)  # somebody has said it
         return
     part = next((p for p in parts if p["id"] == one.get("id")), None)
     if part is None:

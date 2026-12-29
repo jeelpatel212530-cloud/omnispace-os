@@ -12,6 +12,7 @@ import datetime as dt
 import html
 import io
 import json
+import logging
 import os
 import re
 import subprocess
@@ -86,22 +87,30 @@ def read_apart(kind: str, data: bytes, module: str = "backend.file_reading", sec
         free_readers.release()
 
 
+def _where_it_broke(trace: str) -> str:
+    """The places in the code and the kind of the mistake, without its words: those could hold something of the file."""
+    return " > ".join([f"{os.path.basename(f)}:{line}" for f, line in re.findall(r'File "([^"]+)", line (\d+)', trace)][-6:] + re.findall(r"^([\w.]+(?:Error|Exception|Interrupt))\b", trace, re.MULTILINE)[-1:]) or "no trace"
+
+
 def _ask_the_other_program(kind: str, data: bytes, module: str, seconds: float, memory: int) -> List[Any]:
     known = {k: v for k, v in os.environ.items() if k in ("PATH", "LANG", "LC_ALL", "SYSTEMROOT", "LD_LIBRARY_PATH")}
     with subprocess.Popen(  # noqa: S603  (this very program, and nothing from outside in its arguments)
         [sys.executable, "-m", module, kind, str(int(seconds) + 1), str(memory)], cwd=_ROOT,
         env={**known, "PYTHONPATH": _ROOT, "PYTHONDONTWRITEBYTECODE": "1", "OPENBLAS_NUM_THREADS": "1"},
-        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
     ) as reader:
         try:
-            said, _ = reader.communicate(data, timeout=seconds)
+            said, wrong = reader.communicate(data, timeout=seconds)
         except subprocess.TimeoutExpired:
             reader.kill()
             raise ValueError(_TOO_SLOW) from None
     try:
         answer = json.loads(said)
-    except ValueError:  # it was stopped by its limits
-        raise ValueError(_TOO_SLOW) from None
+    except ValueError:
+        if reader.returncode < 0 or re.search(rb"MemoryError|Insufficient memory|out of memory", wrong):  # it was stopped by its limits
+            raise ValueError(_TOO_SLOW) from None
+        logging.getLogger("omnispace.files").error("The program that reads files ended with %s: %s", reader.returncode, _where_it_broke(wrong.decode("utf-8", "replace")))
+        raise ValueError("Files could not be read here just now. Tell the people who look after OmniSpace: its log says why.") from None
     if "problem" in answer:
         raise ValueError(answer["problem"])
     return list(answer["pages"])
@@ -115,7 +124,10 @@ def limit_this_program(seconds: int, memory: int) -> None:
         import resource
     except ImportError:  # Windows
         return
-    os.nice(10)  # everybody else first
+    try:
+        os.nice(10)  # everybody else first
+    except OSError:  # some servers forbid it
+        pass
     for what, most in ((resource.RLIMIT_CPU, seconds), (resource.RLIMIT_AS, memory)):
         try:
             resource.setrlimit(what, (most, most))

@@ -13,6 +13,8 @@ from __future__ import annotations
 
 import json
 import re
+import unicodedata
+from collections import Counter
 from dataclasses import dataclass, field
 from time import monotonic
 from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Sequence
@@ -37,14 +39,36 @@ TOOLS = [
     _tool("search_documents", "Search the institution's own documents: rules, handbooks, opening hours, deadlines, contacts of offices.", query="What to look for, in a few words"),
     _tool("find_free_rooms", "Which rooms are free at a time.", day="today, tomorrow, a weekday or a date like 14 January", start="Start, like 15:00", end="End, like 16:00",
           people="Optional: how many people", building="Optional: name of a building", with_projector="Optional: yes if a projector is needed"),
-    _tool("ask_campus", "Live facts about rooms, classes, bookings of this person, holidays, repairs and directions. Ask one short question that names the room or the day, "
-          "like 'What is on in A101 tomorrow?', 'When is A101 free?', 'Where is A101?', 'What are my bookings?', 'When is the next holiday?'", question="The question"),
+    _tool("ask_campus", "Live facts about rooms, classes, bookings of this person, holidays, repairs and directions. Ask one short question in English that names the room or the day, "
+          "like 'What is on in A101 tomorrow?', 'When is A101 free?', 'Where is A101?', 'Which room has the most seats?', 'What are my bookings?', 'When is the next holiday?'", question="The question"),
     _tool("coming_problems", "What will go wrong in the coming week, and what the operations agent proposes: closed rooms, two classes in one room, too few seats, equipment due for service."),
     _tool("propose_instruction", "When the person wants something booked, cancelled, released or reported: propose the instruction. It is NOT carried out; the person has to press it.",
           instruction="Like 'Book A101 tomorrow 3 to 4 pm for Physics' or 'Report a broken projector in A101'"),
 ]
 NO_TOOL_YET = "You answered without a tool. Call the tool that fits this question now: {question}"
 NOT_GIVEN = "Your answer holds a number that no tool gave: {numbers}. Say it again with the numbers of the tools only. If you multiply, write both numbers too, like '3 days at 7 are 21'."
+OTHER_LANGUAGE = "Say the same once more, in the language of the question: {question}"
+CHOOSE = "The tools named rooms that are free. Choose one of them for this person and say in one sentence why, for example because its seats fit the number of people best."
+_NOT_KNOWN = re.compile(r"\b(?:do not|don't|cannot|can't) (?:know|say|tell|choose|recommend)\b", re.I)
+_FREE_ROOM = re.compile(r"\b([A-Z][A-Z0-9-]*\d) \(\d+ seats")
+
+
+def _script(text: str) -> str:
+    """The script that most letters of this text are written in: LATIN, DEVANAGARI ..."""
+    names = Counter(unicodedata.name(c, "").split(" ")[0] for c in text if c.isalpha())
+    return names.most_common(1)[0][0] if names else ""
+
+
+_ENGLISH = re.compile(r"\b(?:the|is|are|what|which|how|who|when|where|does|can|for|with|my|and|of|you|your|it|we|there|this|that)\b", re.I)
+
+
+def _other_language(question: str, answer: str) -> bool:
+    """Whether the answer is surely not in the language of the question: in another script, or in English although nothing in the question is."""
+    if not _script(answer):  # only numbers
+        return False
+    if _script(question) != _script(answer):
+        return True
+    return len(question.split()) >= 5 and not _ENGLISH.search(question) and len(_ENGLISH.findall(answer)) >= 2
 
 
 @dataclass
@@ -135,9 +159,14 @@ def ask_model(
 
     def once_more(text: str) -> bool:
         """Whether something is told or shown to the model after which it may answer better: numbers it made up, or passages it did not look for."""
-        wrong = not_given(text)
-        if wrong:
-            messages.extend([{"role": "assistant", "content": text}, {"role": "user", "content": NOT_GIVEN.format(numbers=", ".join(sorted(wrong)))}])
+        wrong, rooms = not_given(text), _FREE_ROOM.findall(" ".join(known))
+        again = NOT_GIVEN.format(numbers=", ".join(sorted(wrong))) if wrong else ""
+        if not again and rooms and _NOT_KNOWN.search(text) and not any(r in text for r in rooms):
+            again = CHOOSE
+        if not again and _other_language(question, text):
+            again = OTHER_LANGUAGE.format(question=question)
+        if again:
+            messages.extend([{"role": "assistant", "content": text}, {"role": "user", "content": again}])
         elif not sources and not done.suggestion and not any(_used(text, k) for k in known) and documents(question):
             ready("search_documents", {"query": question}, use("search_documents", {"query": question})[:TOOL_TEXT])
         else:

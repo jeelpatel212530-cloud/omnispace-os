@@ -134,6 +134,7 @@
       : n ? `${plural(n, "room")} to look at: something was guessed there. They have a dashed edge.` : "Everything has been looked at.";
     $("designNextUnsure").classList.toggle("hidden", !n);
     $("designReadNames").classList.toggle("hidden", !left() || Boolean(reading) || !(all.sees.own || all.sees.outside));
+    $("designSizeGuessed").classList.toggle("hidden", !plan.size_guessed);
     if (document.activeElement !== $("designScale").elements.w) $("designScale").elements.w.value = metres(plan.size.w);
   }
   actions.nextUnsure = () => {
@@ -246,6 +247,7 @@
       const door = p.doors[0];
       if (f.at.value !== "" && (f.side.value !== door?.side || Number(f.at.value) !== door?.at)) does.push({ do: "door", id: p.id, side: f.side.value, at: Number(f.at.value) });
     }
+    if (p.unsure?.length && !does.some((d) => d.do === "set")) does.push({ do: "set", id: p.id }); // saved as it is: somebody has looked at it
     if (!does.length) return;
     try { await change(does); } catch (err) { toast(err.message, true); }
   });
@@ -264,12 +266,13 @@
     svg.classList.toggle("has-drawing", Boolean(under));
     svg.innerHTML = (under ? `<image class="under" href="${esc(ofPlan(`/drawing.jpg?floor=${floor}`))}" x="${under.x}" y="${under.y}" width="${under.w}" height="${under.h}" preserveAspectRatio="none" />` : "") + parts.map((p) => {
       const label = nameOf(p);
-      const size = Math.min(1.5, Math.max(0.55, (p.w / Math.max(4, label.length)) * 1.5));
+      const size = Math.min(1.5, Math.max(0.3, (p.w / Math.max(4, label.length)) * 1.5));
       const [cx, cy] = [p.x + p.w / 2, p.y + p.d / 2];
+      const below = `${metres(p.w)} × ${metres(p.d)} m${p.seats > 1 ? `, ${p.seats}` : ""}`;
       return `<g class="part kind-${esc(p.kind)} ${isRoom(p) ? "is-room" : ""} ${wrong.has(p.id) ? "is-wrong" : ""} ${p.unsure?.length ? "is-unsure" : ""} ${p.id === chosen ? "is-chosen" : ""}" data-part="${esc(p.id)}" tabindex="0" role="button" aria-pressed="${p.id === chosen}"
           aria-label="${esc(`${label}, ${titleOf(p.kind)}, ${metres(p.w)} by ${metres(p.d)} metres${p.seats ? `, ${p.seats} seats` : ""}${wrong.has(p.id) ? ", something is wrong" : ""}${p.unsure?.length ? ", guessed" : ""}`)}">
         <rect x="${p.x}" y="${p.y}" width="${p.w}" height="${p.d}" /><text x="${cx}" y="${cy}" font-size="${size}">${esc(label)}</text>
-        ${isRoom(p) && p.w > 4 ? `<text class="part-size" x="${cx}" y="${cy + size * 1.1}" font-size="${size * 0.55}">${metres(p.w)} × ${metres(p.d)} m${p.seats > 1 ? `, ${p.seats}` : ""}</text>` : ""}
+        ${isRoom(p) && p.w > 4 ? `<text class="part-size" x="${cx}" y="${cy + size * 1.1}" font-size="${Math.min(size * 0.55, (p.w * 1.6) / below.length)}">${below}</text>` : ""}
         ${p.doors.map((door) => { const [x1, y1, x2, y2] = doorEnds(p, door); return `<line class="${door.out ? "way-in" : "door"}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" />`; }).join("")}
         ${p.id === chosen ? [["W", p.x, cy], ["E", p.x + p.w, cy], ["N", cx, p.y], ["S", cx, p.y + p.d]].map(([side, x, y]) => `<circle class="handle" data-side="${side}" cx="${x}" cy="${y}" r="0.6" />`).join("") : ""}</g>`;
     }).join("");
@@ -401,6 +404,7 @@
       await changed();
       return `In the campus: ${plural(done.created, "new room")}, ${done.updated} updated.${done.not_in_plan.length ? ` Still there, but not in this plan: ${done.not_in_plan.slice(0, 6).join(", ")}. Delete them under Find your way if they are gone.` : ""}`;
     };
+    if (plan.size_guessed) { $("designScale").elements.w.focus(); throw new Error("The size of this building was only guessed. Set its real length first. If the length there is right already, press Set it."); }
     if (plan.drawing) {
       const n = unsure().length;
       askForm(`${there ? "Change" : "Add"} ${plan.name} in the campus?`, `<p class="full">${there ? "Rooms get the size, seats and names of this plan, and new rooms are added. No room is deleted." : `The building with its ${plural(plan.layout.floors, "floor")} and ${plural(plan.rooms, "room")} can be seen and booked from now on.`}</p>

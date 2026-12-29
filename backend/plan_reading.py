@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import base64
 import json
+import math
 import re
 from typing import Any, Callable, Dict, Iterable, List, NamedTuple, Optional, Tuple
 
@@ -19,6 +20,8 @@ from backend.plan_geometry import KINDS, SHAFTS, TITLES, WALKS, Layout
 from backend.prompts import READ_DRAWING, READ_ROOMS
 
 Box = Tuple[float, float, float, float]
+UNITS = (1.0, 0.001, 0.01, 0.0254, 0.3048)  # metres in one step of a drawing: metres, millimetres, centimetres, inches, feet
+USUAL_ROOM = 35.0  # square metres; the last thing to go by, when nothing says how large a drawing is
 DOOR = 0.95  # metres; the usual door, when a drawing does not say how large it is
 ON_ONE_SHEET = 12  # rooms that a model sees at once
 MOST_QUESTIONS = 12  # to a model for one file
@@ -137,7 +140,9 @@ def ask_names(sheet: Dict[str, Any], missing: List[int], ask: Ask) -> Tuple[Dict
             one = {"text": one} if isinstance(one, str) else one
             if isinstance(one, dict):
                 text, kind = str(one.get("text") or "")[:200], str(one.get("kind") or "")
-                found[n] = ("" if text.strip().lower() in ("", "none", "null", "n/a", "empty", "no text") else text, kind if kind in TITLES else "")
+                text = "" if text.strip().lower() in ("", "none", "null", "n/a", "empty", "no text") else text
+                if text or not kind or kind in TITLES:  # a kind that does not exist says nothing
+                    found[n] = (text, kind if kind in TITLES else "")
     return found, by
 
 
@@ -170,7 +175,7 @@ def _part_of(a: Box, b: Box) -> float:
 
 # ---- metres --------------------------------------------------------------------------------------------------------------
 def how_large(sheet: Dict[str, Any], said: Dict[int, Said], length: float = 0.0) -> Tuple[float, str]:
-    """Pixels for a metre, and from what: "length", "units", "scale", "sizes", "door" or "guess"."""
+    """Pixels for a metre, and from what: "length", "units", "scale", "sizes", "unit", "door" or "guess"."""
     boxes = [b for room in sheet["rooms"] for b in room]
     wide = max(b[0] + b[2] for b in boxes) - min(b[0] for b in boxes)
     if length:
@@ -196,13 +201,18 @@ def how_large(sheet: Dict[str, Any], said: Dict[int, Said], length: float = 0.0)
         middle = sorted(each)[len(each) // 2]
         if sum(abs(e / middle - 1) < 0.2 for e in each) * 2 > len(each) and can_be(middle):
             return middle, "sizes"
+    if sheet.get("metre_from") == "no unit":  # a drawing with numbers, but nobody says of what: the usual ones, and the doors tell which
+        some = [guess for u in UNITS if can_be(guess := sheet["metre"] / u)] or [guess for u in UNITS if 6 < wide / (guess := sheet["metre"] / u) < 400]
+        usual = sheet["door"] / DOOR if sheet.get("door") else some[0] if some else 0
+        return (min(some, key=lambda guess: abs(math.log(guess / usual))), "unit") if some else (max(wide / 40.0, 1e-6), "guess")
     if sheet.get("metre") and 5 < wide / sheet["metre"] < geometry.MOST_LENGTH:
         return sheet["metre"], "scale"
     if sheet.get("door"):
         guess = sheet["door"] / DOOR
         if can_be(guess):
             return guess, "door"
-    return max(wide / 40.0, 1e-6), "guess"
+    each = sorted(b[2] * b[3] for b in boxes)
+    return max((each[len(each) // 2] / USUAL_ROOM) ** 0.5, wide / geometry.MOST_LENGTH, 1e-6), "guess"
 
 
 def hard_to_read(sheet: Dict[str, Any], metre: float) -> bool:
@@ -298,7 +308,7 @@ def describe(part: Dict[str, Any], said: Said, seen: str, codes: set[str], writt
         codes.add(part["code"])
         usual = KINDS[kind]
         part["seats"] = said.seats or (min(5000, max(1, geometry.holds(part))) if usual.per_seat else 1)
-        if not said.seats and usual.teaches:
+        if not said.seats and usual.per_seat:
             unsure.append("seats")
     part["unsure"] = unsure
 

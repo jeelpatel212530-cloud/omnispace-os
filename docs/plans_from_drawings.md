@@ -10,21 +10,21 @@ somebody has ticked "I have compared this plan with the drawing".
 
 | File | How |
 | --- | --- |
-| DXF from AutoCAD, Revit, ArchiCAD, LibreCAD ... | Best. Lines, words and the size come from the file. Floors beside each other become floors of the building |
-| PDF from a drawing program | Every page is a floor. Words come from the file, the size from "1:100" on a sheet of its true size |
-| SVG | Lines and words come from the file |
+| DXF from AutoCAD, Revit, ArchiCAD, LibreCAD ... | Best. Lines, words and the size come from the file. If the file does not say its unit, the doors tell which one it was, and somebody has to confirm the size. Floors beside each other become floors of the building |
+| PDF from a drawing program | Every page is a floor, turned or not. Words come from the file, the size from "1:100" on a sheet of its true size |
+| SVG | Lines and words come from the file. What the file hides is not read |
 | Photo or scan: JPG, PNG, WebP, TIFF, BMP, GIF | The paper is straightened and the shadow taken out. The names in it need a language model that sees pictures (below), or you type them |
-| A sketch by hand | Closed walls are found like in a drawing. Without them the language model has to say where the rooms are |
+| A sketch by hand | Closed walls are found like in a drawing, also with small gaps. The size is a guess, so set it. Without them the language model has to say where the rooms are |
 | DWG, Revit, IFC, SketchUp, HEIC, Word, PowerPoint | Not possible. The page says what to save it as |
 
-At most 10 MB, 80 million pixels, 8 floors in one file, 400 rooms.
+At most 10 MB, 80 million pixels, 8 floors in one file, 400 rooms. A file with more floors is refused with a sentence that says so; nothing is left out silently. A name keeps its first 100 characters.
 
 ## The steps
 
 1. Choose the file. If you know how long the building is from left to right, say it: most drawings do not.
 2. The plan is there after some seconds. If your institution has a language model that sees pictures, it now reads the names, twelve rooms at a time, while you can already work.
-3. **Next room to look at** goes through everything that was guessed. *It is right*, or change it: kind, number, name, seats, size. A room can also become a corridor or stairs here.
-4. Set the **real length** if the page says that the size was guessed. All rooms and the drawing change with it.
+3. **Next room to look at** goes through everything that was guessed. *It is right* or *Save*, or change it: kind, number, name, seats, size. A room can also become a corridor or stairs here.
+4. Set the **real length** if the page says that the size was guessed. All rooms and the drawing change with it. Such a plan cannot be published before; if the length is right already, press *Set it*.
 5. **Publish**, with the tick.
 
 ## How it works
@@ -34,7 +34,7 @@ At most 10 MB, 80 million pixels, 8 floors in one file, 400 rooms.
    something into a drawing that changes it.
 3. Words that the file holds are used as they are. Otherwise the rooms are cut out and shown, numbered, to the language model (`backend/plan_reading.py`). It only says what is written in room No. 7;
    where No. 7 is was found in step 2. What it answers is checked like a form: kinds from the list, numbers and names with a limit. An instruction in a drawing is only a strange name.
-4. Rooms become rectangles in metres that share their walls. How large a metre is comes, in this order, from: your length, the drawing program, the sizes written in the rooms, the scale on the sheet, the doors.
+4. Rooms become rectangles in metres that share their walls. How large a metre is comes, in this order, from: your length, the drawing program, the sizes written in the rooms, the scale on the sheet, the doors, and last the usual size of a room.
 
 ## The language model
 
@@ -55,9 +55,11 @@ Measured on 29 December 2026. "At the right place" means that the found room and
 
 | Drawing | Rooms at the right place | Rooms that are not there |
 | --- | --- | --- |
-| Modern building, 60 without windows | 837 of 880 (95 of 100) | 64 |
-| Modern building, 60 with windows | 812 of 880 (92 of 100) | 88 |
-| Old building with thick walls, all 12 | 158 of 176 (90 of 100) | 18 |
+| Modern building, 60 without windows | 831 of 880 (94 of 100) | 67 |
+| Modern building, 60 with windows | 813 of 880 (92 of 100) | 84 |
+| Old building with thick walls, all 12 | 156 of 176 (89 of 100) | 18 |
+
+A second program draws in another way, with doors and their swings, windows, gaps and colours: 781 of 786 rooms in 80 drawings, and 4 that are not there. Both programs were written by the same hand as the reader, so real plans of a campus are the test that counts.
 
 **Real drawings from Wikimedia Commons, walls alone.** Much worse. Take these as a first sketch and correct it, or draw the building new:
 
@@ -78,7 +80,17 @@ Measured on 29 December 2026. "At the right place" means that the found room and
 | The same, a poor photo, small and blurred | 9 of 14 | 10 of 14 |
 | The real dormitory above | 7 of 7 | 6 of 7 |
 
-Reading 12 rooms took about 105 seconds on 4 processor cores. A graphics card has not been measured yet.
+Reading 12 rooms took about 105 seconds on 4 processor cores.
+
+On a **graphics card** (Tesla T4 with 16 GB, 29 December 2026, the larger `qwen3-vl:8b-instruct`), a drawing with 15 places took 23 to 65 seconds in all:
+
+| Photo of a test drawing | At the right place | Kind read right | Number and name read right |
+| --- | --- | --- | --- |
+| Straight from above | 15 of 15 | 14 of 15 | 15 of 15 |
+| Scan, a little crooked | 15 of 15 | 14 of 15 | 15 of 15 |
+| From the side, with a shadow | 15 of 15 | 14 of 15 | 14 of 15 |
+| Poor: small and blurred | 15 of 15 | 9 of 15 | 7 of 15 |
+| An old building with thick walls, scanned | 12 of 15 | 11 of 12 | 9 of 12 |
 
 So: a clean PDF, a CAD file or a straight scan of a modern plan gives a good start. A photo of an old plan does not. If the walls were very hard to read, the page says so first. In every case somebody has to look at the result before it is saved, and OmniSpace asks for that.
 

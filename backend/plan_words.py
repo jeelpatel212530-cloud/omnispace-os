@@ -57,6 +57,15 @@ def _kind(found: re.Match[str]) -> str:
     return next((kind for kind in KINDS if found[kind]), "")
 
 
+def only_said(spec: Dict[str, Any], text: str) -> Dict[str, Any]:
+    """The wishes a language model read, without the sizes that are not in the text: it likes to add usual ones, and they need not fit its seats."""
+    there = {float(n.replace(",", ".")) for n in re.findall(r"\d+(?:[.,]\d+)?", _numbers(text))}
+    for room in spec["rooms"]:
+        if room["w"] not in there or room["d"] not in there:
+            room["w"] = room["d"] = 0.0
+    return spec
+
+
 def read_words(text: str) -> Tuple[Dict[str, Any], List[str]]:
     """The wishes in this text, and the pieces with a number in them that were not understood."""
     name = re.search(r"\b(?:called|named|name:)\s+[\"“']?([A-Z0-9][\w&.' -]{0,60}?)[\"”']?(?=\s+(?:with|for|of|on|that|which|has|having)\b|[,.;\n\"”]|:|$)", text)
@@ -261,5 +270,9 @@ def complete(spec: Dict[str, Any]) -> Tuple[Dict[str, Any], List[Dict[str, Any]]
                 r["seats"] = max(1, min(r["seats"], int(r["w"] * r["d"] / KINDS[r["kind"]].per_seat)))
             if KINDS[r["kind"]].per_seat:
                 assume(f"{KINDS[r['kind']].title}: {r['seats']} seats each.")
+        k = KINDS[r["kind"]]
+        if k.per_seat and r["w"] and r["d"] and not r.get("given") and r["seats"] > (most := max(1, int(r["w"] * r["d"] / k.per_seat + 1e-6))):  # both were said, and a plan like that could not be published
+            notes.append({"kind": "conflict", "text": f"{k.title}: {r['w']:g} by {r['d']:g} m is not enough for {r['seats']}. Taken: {most} seats. Make the rooms larger if more should fit."})
+            r["seats"] = most
     new["rooms"] = rooms
     return new, notes

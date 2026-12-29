@@ -23,10 +23,10 @@ from backend import plan_geometry as geometry
 from backend.amenities import kind_for
 from backend.core import ConflictError, OmniSpaceStore, iso_now
 from backend.local_llm import LocalModelError
-from backend.plan_files import read_plan
+from backend.plan_files import read_plan, too_many
 from backend.plan_geometry import KINDS, NOT_CERTIFIED, Layout
 from backend.plan_reading import ON_ONE_SHEET, ask_names, ask_rooms, describe, finished, floor_of_sheet, floor_parts, hard_to_read, how_large, json_in, understood, words_in
-from backend.plan_words import check_spec, complete, read_words
+from backend.plan_words import check_spec, complete, only_said, read_words
 from backend.prompts import DESIGN
 from backend.spatial_ai import _scrub_training_pii
 from backend.way_inside import Ways
@@ -37,8 +37,9 @@ LARGEST_NICHE = 6.0  # square metres; smaller spaces without a word are no rooms
 _LARGE_FROM = {  # what how_large() says -> for people, and whether somebody has to check it first of all
     "length": ("How large everything is comes from the length that you gave.", False), "units": ("How large everything is comes from the drawing program.", False),
     "scale": ("How large everything is comes from the scale that is written on the sheet.", False), "sizes": ("How large everything is comes from the sizes that are written in the rooms.", False),
+    "unit": ("How large everything is was guessed: the drawing has numbers, but does not say whether they are metres, millimetres or feet. Set the real length of the building under the plan.", True),
     "door": ("How large everything is was guessed from the width of the doors. Set the real length of the building under the plan.", True),
-    "guess": ("The drawing does not say how large it is. Set the real length of the building under the plan.", True),
+    "guess": ("How large everything is was guessed, because the drawing does not say it. Set the real length of the building under the plan.", True),
 }
 
 
@@ -74,7 +75,7 @@ class BuildingPlans:
         plan = self._plan(tenant_id, plan_id)
         layout, versions = self._version(plan)["layout"], self._versions(plan)
         width, depth = geometry.outline(layout)
-        return {**plan, "layout": layout, "problems": geometry.problems(layout), "size": {"w": width, "d": depth}, "holds": geometry.capacity(layout), "note": NOT_CERTIFIED,
+        return {**plan, "layout": layout, "size_guessed": bool(layout.get("size_guessed")), "problems": geometry.problems(layout), "size": {"w": width, "d": depth}, "holds": geometry.capacity(layout), "note": NOT_CERTIFIED,
                 "pictures": sorted(p["floor"] for p in self._pictures(plan)), "to_ask": {f: n for f in range(1, layout["floors"] + 1) if (n := len(self._to_ask(layout, f)))} if layout.get("as_built") else {},
                 "versions": [{k: v[k] for k in ("number", "what", "at", "by")} for v in versions], "can_undo": versions[0]["number"] < plan["version"], "can_redo": plan["version"] < versions[-1]["number"]}
 
@@ -90,7 +91,7 @@ class BuildingPlans:
                 try:
                     said = model.chat(messages)["content"] if service == "local" else model.chat(messages, None, None, as_json=True)["content"]
                     found = re.search(r"\{[\s\S]*\}", said or "")
-                    return check_spec(json.loads(found.group(0)) if found else None), model.name
+                    return only_said(check_spec(json.loads(found.group(0)) if found else None), text), model.name
                 except (LocalModelError, ValueError, KeyError, TypeError):
                     continue
         return None, ""
@@ -142,6 +143,7 @@ class BuildingPlans:
         read = self._once((tenant_id, file, filename), lambda: read_plan(filename, data))
         by, notes, seen = "drawing", [], {}  # type: str, List[Dict[str, Any]], Dict[int, Dict[int, Tuple[str, str]]]
         sheets = [s for s in read if len(s["rooms"]) > 1]
+        too_many(len(sheets), "floors")
         if not sheets:  # a sketch, for example: only a model can tell where the rooms are
             shows = ""
             for sheet in read[:2]:
@@ -160,6 +162,7 @@ class BuildingPlans:
         elif len(sheets) < len(read):
             notes.append({"kind": "unread", "text": f"{len(read) - len(sheets)} of {len(read)} pages show no floor plan and were left out."})
         layout, pictures, lowest, more = self._layout_of(sheets, seen, length)
+        layout["size_guessed"] = any(n["kind"] == "conflict" and n["text"].startswith("How large") for n in more)
         notes += more
         plan_id = f"plan-{uuid.uuid4().hex[:10]}"
         plan = {"plan_id": plan_id, "tenant_id": tenant_id, "name": re.sub(r"[_\W]+", " ", filename.rpartition(".")[0] or filename).strip()[:100] or "Building from a drawing", "text": "", "spec": None, "notes": notes,
@@ -243,6 +246,9 @@ class BuildingPlans:
         if not by:
             self._answers.pop(key, None)  # so that trying again asks again
             raise ConflictError("The language model did not answer. Try it again, or name the rooms by hand.")
+        if not found:  # rooms that do not exist, or no form at all: nobody has read these rooms
+            self._answers.pop(key, None)
+            raise ConflictError("The answer of the language model could not be used, so nothing was changed. Try it again, or name the rooms by hand.")
         # The model needed a while. What somebody has changed meanwhile counts.
         plan = self._now(tenant_id, role, actor_tenant, plan_id, version)
         written = {c for words, _ in found.values() if (c := understood(words).code)}
@@ -251,7 +257,7 @@ class BuildingPlans:
                 part["code"] = ""
         codes = {p["code"] for p in layout["parts"] if p["code"]}
         for n, part in enumerate(some):
-            part["asked"] = True
+            part["asked"] = True  # also a room that the answer leaves out, or it would be asked for again and again
             words, kind = found.get(n, ("", ""))
             if words or kind:
                 was = part["kind"]
@@ -261,7 +267,7 @@ class BuildingPlans:
         # A window, a basin, a cupboard: small, no word in it, and the model does not know it as anything.
         sizes = sorted(p["w"] * p["d"] for p in layout["parts"] if p["floor"] == floor and p["kind"] in KINDS)
         most = min(LARGEST_NICHE, 0.2 * sizes[len(sizes) // 2]) if sizes else 0.0
-        nothing = {p["id"] for n, p in enumerate(some) if not any(found.get(n, ("", ""))) and p["w"] * p["d"] <= most}
+        nothing = {p["id"] for n, p in enumerate(some) if n in found and not any(found[n]) and p["w"] * p["d"] <= most}
         layout["parts"] = [p for p in layout["parts"] if p["id"] not in nothing]
         for part in layout["parts"]:
             if part["kind"] in KINDS and not part["code"]:
@@ -467,6 +473,8 @@ class BuildingPlans:
         if plan.get("drawing") and not compared:
             raise ConflictError("This plan was read from a drawing by a program, which makes mistakes. Compare it with the drawing first, and say that you did.")
         layout = self._version(plan)["layout"]
+        if layout.get("size_guessed"):
+            raise ConflictError("The size of this building was only guessed. Set its real length under the plan first. If the length there is right already, press Set it.")
         wrong = [p["text"] for p in geometry.problems(layout) if p["wrong"]]
         if wrong:
             raise ConflictError(f"This plan cannot be published yet: {' '.join(wrong[:3])}{f' And {len(wrong) - 3} more.' if len(wrong) > 3 else ''}")

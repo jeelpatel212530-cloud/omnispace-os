@@ -1833,6 +1833,11 @@ def a_drawing_becomes_a_building(browser: Browser) -> None:
     expect(page.locator("#designChosen")).to_contain_text("Guessed")
     page.get_by_role("button", name="It is right").click()
     expect(page.locator("#designSvg .is-unsure")).to_have_count(many - 1)
+    page.click("#designNextUnsure")
+    page.locator("#designPartForm [type=submit]").click()  # saved as it is, which says the same
+    expect(page.locator("#designSvg .is-unsure")).to_have_count(many - 2)
+    wide = page.evaluate("() => [...document.querySelectorAll('#designSvg .part')].flatMap((g) => [...g.querySelectorAll('text')].filter((t) => t.getBBox().width > g.querySelector('rect').getBBox().width).map((t) => t.textContent))")
+    assert not wide, f"words over the walls: {wide}"
     page.locator("#designSvg .kind-wet_lab rect").click()
     page.select_option("#designPartForm [name=kind]", "computer_lab")
     page.locator("#designPartForm [type=submit]").click()

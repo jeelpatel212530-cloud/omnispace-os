@@ -37,9 +37,11 @@ Choose one that can call tools and that answers without a long thinking step.
 | --- | --- | --- |
 | `qwen3:4b-instruct` | 2.5 GB, about 4.5 GB of memory while running | 4 to 16 seconds for an answer, in Docker on an Apple M4 without a graphics card (27 December 2026, five questions) |
 | The same | 6.5 GB with room for long questions | 13 to 50 seconds, 38 in the middle, on a server with 4 processors and no graphics card (28 December 2026, five questions, all right) |
+| **`qwen3:4b-instruct` on a graphics card** (Tesla T4, 16 GB, 29 December 2026) | 3.9 GB on the card | **Our advice.** 1.6 seconds in the middle, 4.4 at most. 44 of 47 questions right, 8 of 8 wishes for a task read right |
+| `qwen3:14b` on the same card | 10.5 GB on the card | Not better: 3.6 seconds in the middle, 20 at most. 44 of 47 questions right, 4 of 8 wishes for a task |
 | `qwen3:4b` | 2.5 GB | Too slow there: it thinks first, about 50 seconds for each step |
 
-These are single measurements on one computer, not a promise for yours. A bigger model reasons better and needs a graphics card.
+These are single measurements on one computer, not a promise for yours. A bigger model needs a larger graphics card, and here it was slower without being better.
 A GPU server can use vLLM or any other server that speaks the OpenAI way of asking: only `LOCAL_LLM_URL` and `LOCAL_LLM_MODEL` change.
 
 `LOCAL_VISION_MODEL` is optional: a model that sees pictures reads the names in photos and scans of floor plans ([plans_from_drawings.md](plans_from_drawings.md)).

@@ -7,7 +7,7 @@
   <link rel="manifest" href="/manifest.json" />
   <meta name="theme-color" content="#111a2e" />
   <link rel="icon" href="/static/badges/shadow-wolf.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="/static/styles.css?v=ac833d81066f" />
+  <link rel="stylesheet" href="/static/styles.css?v=204a06bef6bd" />
 </head>
 <body class="signed-out">
   <a class="skip-link" href="#main">Go to the content</a>
@@ -773,7 +773,7 @@
             <p id="designUnsure" role="status"></p>
             <div class="filters"><button type="button" id="designNextUnsure" class="btn small primary" data-act="nextUnsure">Next room to look at</button><button type="button" id="designReadNames" class="btn small" data-act="readNames">Read the names from the picture</button>
               <label class="check"><input type="checkbox" id="designUnder" checked /> Show the drawing under the plan</label></div>
-            <form id="designScale" class="filters"><label>Real length of the building from left to right, in metres <input name="w" type="number" min="3" max="250" step="0.1" required /></label><button type="submit" class="btn small">Set it</button></form>
+            <form id="designScale" class="filters"><label>Real length of the building from left to right, in metres <input name="w" type="number" min="3" max="250" step="0.1" required /></label><button type="submit" class="btn small">Set it</button><p id="designSizeGuessed" class="hidden"><span class="badge WARNING">Guessed</span> The drawing does not say how large it is. Set the real length, or press <b>Set it</b> if this is right. Then the plan can be published.</p></form>
           </div>
           <div id="designFlat">
             <svg id="designSvg" class="floor-plan" role="group" aria-label="Plan of this floor. Tab goes from room to room, Enter chooses one, the arrow keys move it, with Shift they change its size."></svg>
@@ -1064,37 +1064,37 @@
     </div>
   </div>
 
-  <script src="/static/roles.js?v=ac833d81066f"></script>
-  <script src="/static/ui.js?v=ac833d81066f"></script>
-  <script src="/static/app.js?v=ac833d81066f"></script>
-  <script src="/static/rooms.js?v=ac833d81066f"></script>
-  <script src="/static/qr.js?v=ac833d81066f"></script>
-  <script src="/static/bookings.js?v=ac833d81066f"></script>
-  <script src="/static/agent.js?v=ac833d81066f"></script>
-  <script src="/static/allocation.js?v=ac833d81066f"></script>
-  <script src="/static/exams.js?v=ac833d81066f"></script>
-  <script src="/static/sources.js?v=ac833d81066f"></script>
-  <script src="/static/plan_view.js?v=ac833d81066f"></script>
-  <script src="/static/places.js?v=ac833d81066f"></script>
-  <script src="/static/buildings.js?v=ac833d81066f"></script>
-  <script src="/static/building_plans.js?v=ac833d81066f"></script>
-  <script src="/static/way.js?v=ac833d81066f"></script>
-  <script src="/static/foresight.js?v=ac833d81066f"></script>
-  <script src="/static/tasks.js?v=ac833d81066f"></script>
-  <script src="/static/parts.js?v=ac833d81066f"></script>
-  <script src="/static/attendance.js?v=ac833d81066f"></script>
-  <script src="/static/repairs.js?v=ac833d81066f"></script>
-  <script src="/static/visitors.js?v=ac833d81066f"></script>
-  <script src="/static/assistant.js?v=ac833d81066f"></script>
-  <script src="/static/computers.js?v=ac833d81066f"></script>
-  <script src="/static/institution.js?v=ac833d81066f"></script>
-  <script src="/static/people.js?v=ac833d81066f"></script>
-  <script src="/static/platform.js?v=ac833d81066f"></script>
-  <script src="/static/platform_access.js?v=ac833d81066f"></script>
-  <script src="/static/advanced.js?v=ac833d81066f"></script>
-  <script src="/static/workspace_spatial.js?v=ac833d81066f"></script>
-  <script src="/static/vertical_and_upgrades.js?v=ac833d81066f"></script>
+  <script src="/static/roles.js?v=204a06bef6bd"></script>
+  <script src="/static/ui.js?v=204a06bef6bd"></script>
+  <script src="/static/app.js?v=204a06bef6bd"></script>
+  <script src="/static/rooms.js?v=204a06bef6bd"></script>
+  <script src="/static/qr.js?v=204a06bef6bd"></script>
+  <script src="/static/bookings.js?v=204a06bef6bd"></script>
+  <script src="/static/agent.js?v=204a06bef6bd"></script>
+  <script src="/static/allocation.js?v=204a06bef6bd"></script>
+  <script src="/static/exams.js?v=204a06bef6bd"></script>
+  <script src="/static/sources.js?v=204a06bef6bd"></script>
+  <script src="/static/plan_view.js?v=204a06bef6bd"></script>
+  <script src="/static/places.js?v=204a06bef6bd"></script>
+  <script src="/static/buildings.js?v=204a06bef6bd"></script>
+  <script src="/static/building_plans.js?v=204a06bef6bd"></script>
+  <script src="/static/way.js?v=204a06bef6bd"></script>
+  <script src="/static/foresight.js?v=204a06bef6bd"></script>
+  <script src="/static/tasks.js?v=204a06bef6bd"></script>
+  <script src="/static/parts.js?v=204a06bef6bd"></script>
+  <script src="/static/attendance.js?v=204a06bef6bd"></script>
+  <script src="/static/repairs.js?v=204a06bef6bd"></script>
+  <script src="/static/visitors.js?v=204a06bef6bd"></script>
+  <script src="/static/assistant.js?v=204a06bef6bd"></script>
+  <script src="/static/computers.js?v=204a06bef6bd"></script>
+  <script src="/static/institution.js?v=204a06bef6bd"></script>
+  <script src="/static/people.js?v=204a06bef6bd"></script>
+  <script src="/static/platform.js?v=204a06bef6bd"></script>
+  <script src="/static/platform_access.js?v=204a06bef6bd"></script>
+  <script src="/static/advanced.js?v=204a06bef6bd"></script>
+  <script src="/static/workspace_spatial.js?v=204a06bef6bd"></script>
+  <script src="/static/vertical_and_upgrades.js?v=204a06bef6bd"></script>
   <!-- Loaded by app.js the first time somebody uses the voice assistant. -->
-  <script type="text/plain" id="voiceScript" data-src="/static/voice_assistant.js?v=ac833d81066f"></script>
+  <script type="text/plain" id="voiceScript" data-src="/static/voice_assistant.js?v=204a06bef6bd"></script>
 </body>
 </html>

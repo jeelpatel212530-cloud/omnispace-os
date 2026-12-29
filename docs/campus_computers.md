@@ -18,7 +18,7 @@ institution has already. So nobody has to pay for a large server, and what is as
     python omnispace_campus.py --setup        # choose "computing"; asks for the address, the institution, the key and the models
     python omnispace_campus.py --compute      # leave it running
 
-For a language model install Ollama or vLLM there first, and load a model, for example `ollama pull qwen3:14b`. Then the admin chooses *Language
+For a language model install Ollama or vLLM there first, and load a model, for example `ollama pull qwen3:4b-instruct`, and `ollama pull qwen3-vl:8b-instruct` for the names in photos of floor plans (they used 3.9 and 7.9 GB of the card in our test; `qwen3-vl:4b-instruct` is smaller). Then the admin chooses *Language
 model on our own server* under Records and settings; nothing is chosen without that. Which model fits which card: [local_model.md](local_model.md).
 
 Several computers can be connected, each with its own key. The next one that asks gets the next piece of work.

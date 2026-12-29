@@ -3,7 +3,7 @@
 Written on 26 December 2026 and kept up to date by each Claude session. For the next one.
 State and order of work are in `progress.md`; this is only what one cannot see from the code.
 
-## 29 December 2026: three additions on the branch `claude/campus-pilot-dec28`, not on `main` yet
+## 29 December 2026: three additions, built on the branch `claude/campus-pilot-dec28`, for `main`
 
 Jeel, 10:48: a language model shall see plans, photos and PDFs and make buildings from them; amenities such as playground, parking, hostel, pool; institutions make their own roles, and nobody can give more than they have themselves.
 Jeel, 11:44: Gemini and Codex test them in the browser. The order is: their findings worked in, everything green, then `main`, then the question about the deploy.
@@ -11,13 +11,13 @@ Jeel, 11:44: Gemini and Codex test them in the browser. The order is: their find
 **Pillow is gone.** Pillow 13.0.0 has CVE-2026-137940 (GHSA-rr9w-vmjp-9cg9) without a corrected version. Jeel, 14:44: "Wait for the fix"; 14:53: "just use something better than this one". So OpenCV
 (`opencv-python-headless`, Apache 2.0, no known open weakness on that day) took its place, in the app, in the tests and in both lock files. `backend/pictures.py` is the only place in the app that calls it.
 Two things to know: OpenCV can open many more kinds of files than people need here, so only the kinds on the list, told by their first bytes, ever get to it; and its own limit of pixels counts only if it is set
-before OpenCV is loaded, so the size is read from the head of the file first. On a Mac without Docker it needs macOS 15 or newer. The notebook for the graphics card takes this branch meanwhile; set it back to `main` when the additions are there.
+before OpenCV is loaded, so the size is read from the head of the file first. On a Mac without Docker it needs macOS 15 or newer. The notebook for the graphics card takes `main`; it needs the repository to be public, because it copies it without signing in.
 
 | What | State | Read |
 |---|---|---|
-| Own roles, whoever adds somebody is in charge of them | Built, tested, in the browser too. Codex tested `0e180b5` and its findings are corrected; Gemini's report is still to come | [extra_roles.md](extra_roles.md), `backend/in_charge.py` |
+| Own roles, whoever adds somebody is in charge of them | Built, tested, in the browser too. Codex and Gemini tested `0e180b5`, and their findings are corrected | [extra_roles.md](extra_roles.md), `backend/in_charge.py` |
 | Other places on the campus | The same | [places.md](places.md), `backend/amenities.py` |
-| Plans from drawings and photos | Built. 9 of 10 rooms on test drawings, at best a little over half on real old plans, measured on GitHub (*Run workflow*, *plans*). Round 3 of the tests comes for it | [plans_from_drawings.md](plans_from_drawings.md) |
+| Plans from drawings and photos | Built. 9 of 10 rooms on test drawings, at best a little over half on real old plans, measured on GitHub (*Run workflow*, *plans*). Round 3 of the tests is worked in | [plans_from_drawings.md](plans_from_drawings.md) |
 
 **Gemini, second round (29 December, on `0e180b5`): 33 of 35 rows passed.**
 
@@ -49,7 +49,31 @@ Codex did not try to get around the roles. `tests/test_rights_attacks.py` does: 
 machines of four workers each. It found two gaps, both closed: a facility manager could make somebody a teacher, who may take attendance of their own classes, which the manager may not; and somebody for whom the admin had switched something off
 could be removed and invited again without it. It also showed that whoever was allowed to change buildings could not use the new reading of drawings.
 
-- `docs/round2/` and `docs/round3/` hold the briefs for Gemini and Codex. Take them out before `main`.
+**Codex, third round (29 December, on `3215bb9`): 8 findings, each repeated here first and corrected with a test (`tests/test_findings_round3.py`).**
+
+| Finding | What was done |
+|---|---|
+| On a turned PDF page the room numbers landed in other rooms | Words are placed as a person sees the page, turned or moved |
+| Of nine floors one was lost without a word | A file with more than 8 pages or floors is refused with a sentence |
+| A CAD drawing without a unit became 1,000 times too large or small in silence | The doors tell which unit it was. It counts as a guess, and somebody has to confirm the size |
+| A simple PDF lost its words | It counted as drawn only from 40 lines on. Now what decides is whether a large picture covers the page |
+| Guessed seats were marked only in rooms for teaching | In every kind of room |
+| Walls that an SVG hides with a style sheet were read | `display`, `visibility` and `opacity` count, also from classes |
+| An answer of the model that could not be used emptied the queue of names | Nothing changes, and the rooms are asked again |
+| The way to a room without a door named "the fourth door on the left" | It says that the plan shows no door there |
+| 4 of 10 doors with a drawn swing made the reader miss rooms | Door leaves and arcs are told from walls. 32 new drawings, most with swings: 312 of 312 rooms, before about 7 of 10. The 132 older drawings: 1,800 of 1,936, before 1,807 |
+
+Kept on purpose: names are cut at 100 characters (documented).
+
+**Gemini, third round (29 December, on `3215bb9`): 13 of 13 rows passed.** Its smaller points: a sketch lost its corridor and became twice as long (small gaps of a shaky line counted as doors; corrected), "too slow" on a server that forbids `nice`
+(works there now, and a real mistake is written to the log), *Save* left the mark "guessed" (gone), words over the walls of narrow rooms (they fit now, a browser test measures it).
+
+**Graphics card (Jeel, Google Colab, Tesla T4, 29 December, `c874992`): everything ran on the card, one thing failed.** A building drawn by the model was refused at publishing, because the model had made up "8 people in 4 by 4 metres". Sizes that are not
+in the text are not taken from a model any more, and seats that do not fit a size somebody did write are lowered with a note. Besides: a free room is chosen when somebody asks which one to take, an answer in another language than the question is asked for again,
+and the checks for the Spanish and the Hindi question want these languages. The guides recommend `qwen3:4b-instruct` now: as many right answers as `qwen3:14b` in less than half the time. Numbers: [local_model.md](local_model.md), [plans_from_drawings.md](plans_from_drawings.md).
+The notebook does not have to run again: what failed does not depend on a graphics card, and it is tested without one.
+
+- The briefs for Gemini and Codex (rounds 2 and 3) are in the folder with the reports, no longer here.
 - A drawing goes to a service outside only with a tick for this one drawing. Jeel decides about anything that costs money or sends plans outside.
 - `tests/drawings.py` draws plans whose rooms are known, also as scan and photo; `tests/plan_evaluation.py` reads real ones and says how many rooms are right. After a change in `plan_sight.py` run both: what helps one drawing often harms another.
 
