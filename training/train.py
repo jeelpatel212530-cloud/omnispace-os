@@ -7,7 +7,7 @@ Trains a small addition (LoRA) to the assistant's language model with the exampl
 
 Runs on one graphics card with 16 GB, also the free one of Google Colab (Tesla T4), in 4 bits. Without a card it runs too, for a try with a
 tiny model. Only what the model itself said is learned: the instructions, the questions and what the tools returned are read, never learned.
-Needs torch, transformers, peft, accelerate, safetensors and, on a card, bitsandbytes.
+Needs torch, transformers, peft, accelerate, safetensors, huggingface_hub and, on a card, bitsandbytes.
 """
 
 from __future__ import annotations
@@ -80,27 +80,35 @@ def tune(examples: Path, folder: Path, base: str, words: str, minutes: float, ra
         model = prepare_model_for_kbit_training(model, use_gradient_checkpointing=True, gradient_checkpointing_kwargs={"use_reentrant": False})
     model = get_peft_model(model, LoraConfig(r=rank, lora_alpha=rank, lora_dropout=0.05, bias="none", task_type="CAUSAL_LM",
                                              target_modules=["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"]))
+    inside = model.get_base_model()
+
+    def loss_of(example: Tuple[List[int], List[int]]) -> Any:
+        ids = torch.tensor([example[0]], device=model.device)
+        at = torch.tensor(example[1], device=model.device)
+        hidden = inside.model(input_ids=ids, use_cache=False).last_hidden_state[0, at - 1]  # only where something is learned: saves memory
+        return torch.nn.functional.cross_entropy(inside.lm_head(hidden).float(), ids[0, at])
+
+    learn(model, data, kept_out, loss_of, folder, base, half, minutes, rate, rank, passes, together)
+
+
+def learn(model: Any, data: List[Any], kept_out: List[Any], loss_of: Any, folder: Path, base: str, half: Any, minutes: float, rate: float, rank: int, passes: float, together: int) -> None:
+    """The steps of the training. What did best on the examples that were kept out is saved."""
+    import torch
+    card = torch.cuda.is_available()
     learned = [p for p in model.parameters() if p.requires_grad]
     for p in learned:
         p.data = p.data.float()  # the small part is kept exact, the large one stays as it is
-    inside = model.get_base_model()
-    device = learned[0].device
-    fast = torch.autocast("cuda" if card else "cpu", dtype=half, enabled=card)
     scaler = torch.amp.GradScaler("cuda", enabled=card and half == torch.float16)
     optimizer = torch.optim.AdamW(learned, lr=rate, weight_decay=0.01)
 
-    def loss_of(example: Tuple[List[int], List[int]]) -> Any:
-        ids = torch.tensor([example[0]], device=device)
-        at = torch.tensor(example[1], device=device)
-        with fast:
-            hidden = inside.model(input_ids=ids, use_cache=False).last_hidden_state[0, at - 1]  # only where something is learned: saves memory
-            logits = inside.lm_head(hidden)
-        return torch.nn.functional.cross_entropy(logits.float(), ids[0, at])
+    def loss_on(example: Any) -> Any:
+        with torch.autocast("cuda" if card else "cpu", dtype=half, enabled=card):
+            return loss_of(example)
 
     def exam() -> float:
         model.eval()
         with torch.no_grad():
-            said = sum(float(loss_of(e)) for e in kept_out) / len(kept_out)
+            said = sum(float(loss_on(e)) for e in kept_out) / len(kept_out)
         model.train()
         return said
 
@@ -116,7 +124,7 @@ def tune(examples: Path, folder: Path, base: str, words: str, minutes: float, ra
         for _ in range(together):
             if not order:
                 order = random.sample(range(len(data)), len(data))
-            loss = loss_of(data[order.pop()]) / together
+            loss = loss_on(data[order.pop()]) / together
             scaler.scale(loss).backward()
             total += loss.item()
         scaler.unscale_(optimizer)
@@ -147,16 +155,33 @@ def tune(examples: Path, folder: Path, base: str, words: str, minutes: float, ra
 
 
 def merge(folder: Path) -> None:
+    """The model and its addition become one, file by file: also a model that is larger than the memory of this computer."""
+    import shutil
+
     import torch
-    from peft import PeftModel
-    from transformers import AutoModelForCausalLM, AutoTokenizer
+    from huggingface_hub import snapshot_download
+    from safetensors import safe_open
+    from safetensors.torch import load_file, save_file
 
     base = json.loads((folder / "training.json").read_text(encoding="utf-8"))["base"]
-    card = torch.cuda.is_available()
-    model = AutoModelForCausalLM.from_pretrained(base, dtype=torch.float16 if card else torch.bfloat16, **({"device_map": {"": 0}} if card else {}))
-    model = PeftModel.from_pretrained(model, folder / "addition").merge_and_unload()
-    model.save_pretrained(folder / "merged", max_shard_size="2GB")
-    AutoTokenizer.from_pretrained(base).save_pretrained(folder / "merged")
+    said = json.loads((folder / "addition" / "adapter_config.json").read_text(encoding="utf-8"))
+    much, small = said["lora_alpha"] / said["r"], load_file(folder / "addition" / "adapter_model.safetensors")
+    pairs = {k.removeprefix("base_model.model.").removesuffix(".lora_A.weight"): (v, small[k.replace(".lora_A.", ".lora_B.")]) for k, v in small.items() if ".lora_A." in k}
+    there, out, card = Path(snapshot_download(base, allow_patterns=["*.json", "*.safetensors", "*.txt", "*.jinja"])), folder / "merged", "cuda" if torch.cuda.is_available() else "cpu"
+    out.mkdir(exist_ok=True)
+    for file in sorted(there.iterdir()):
+        if file.suffix != ".safetensors":
+            shutil.copy(file, out / file.name)
+            continue
+        with safe_open(file, "pt") as one:
+            tensors = {name: one.get_tensor(name) for name in one.keys()}
+        for name, tensor in tensors.items():
+            if (key := name.removesuffix(".weight")) in pairs:
+                a, b = (x.to(card).float() for x in pairs.pop(key))
+                tensors[name] = (tensor.to(card).float() + much * (b @ a)).to(tensor.dtype).cpu()
+        save_file(tensors, out / file.name, metadata={"format": "pt"})
+    if pairs:
+        raise SystemExit(f"{len(pairs)} parts of the addition do not belong to this model, {next(iter(pairs))} for example.")
     print("merged", flush=True)
 
 

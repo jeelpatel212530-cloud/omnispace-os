@@ -26,6 +26,7 @@ def main() -> None:
     args.add_argument("--name", default="omnispace-4b")
     args.add_argument("--ollama", default="ollama")
     args.add_argument("--llama-cpp", type=Path, default=Path("llama.cpp"))
+    args.add_argument("--sees", action="store_true", help="the model reads pictures: its eyes become a second file")
     a = args.parse_args()
     out = a.folder.resolve() / "for_ollama"
     out.mkdir(exist_ok=True)
@@ -33,9 +34,12 @@ def main() -> None:
     subprocess.run([sys.executable, str(a.llama_cpp / "convert_hf_to_gguf.py"), str(a.folder / "merged"), "--outfile", str(large), "--outtype", "f16"], check=True)  # nosec B603
     subprocess.run([str(a.llama_cpp / "build" / "bin" / "llama-quantize"), str(large), str(small), "Q4_K_M"], check=True)  # nosec B603
     large.unlink()
+    eyes = out / f"{a.name}-sees.gguf"
+    if a.sees:
+        subprocess.run([sys.executable, str(a.llama_cpp / "convert_hf_to_gguf.py"), str(a.folder / "merged"), "--mmproj", "--outfile", str(eyes), "--outtype", "f16"], check=True)  # nosec B603
     was = subprocess.run([*ollama, "show", "--modelfile", a.like], capture_output=True, text=True, check=True).stdout  # nosec B603
     rest = "\n".join(line for line in was.splitlines() if not re.match(r"(?:#|FROM\b)", line))
-    (out / "Modelfile").write_text(f"FROM ./{small.name}\n{rest}\n", encoding="utf-8")
+    (out / "Modelfile").write_text(f"FROM ./{small.name}\n" + (f"FROM ./{eyes.name}\n" if a.sees else "") + f"{rest}\n", encoding="utf-8")
     subprocess.run([*ollama, "create", a.name, "-f", str(out / "Modelfile")], check=True)  # nosec B603
     print(subprocess.run([*ollama, "show", a.name], capture_output=True, text=True, check=True).stdout)  # nosec B603
     print(f"{small.name}: {small.stat().st_size / 1e6:.0f} MB")
