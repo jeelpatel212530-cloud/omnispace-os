@@ -120,6 +120,7 @@ _SEARCH = re.compile(
 )
 _WHEN_FREE = re.compile(r"\b(?:when|until\s+when|till\s+when|how\s+long|next\s+free|free\s+next|what\s+time)\b")
 _ROOM_FACTS = re.compile(r"\b(?:how\s+many\s+(?:seats|people|students)(?!\s+(?:are|is)\s+in)|capacity|how\s+(?:big|large)|size|seats|(?:has|have|with|got)\s+(?:a\s+)?projector|tell\s+me\s+about|details?|what\s+(?:kind|type)|(?:which|what)\s+(?:building|block|floor))\b")
+_FITS = re.compile(r"\b(?:fits?|sit|holds?|accommodate|enough\s+(?:seats|room|space|chairs)|(?:big|large)\s+enough|roomier|bigger|smaller|larger)\b")  # "could a class of 110 sit in A101?"
 _WITH_PROJECTOR = re.compile(r"\bwith\s+(?:a\s+|the\s+)?projector\b")
 _MAY_I = re.compile(r".*?\b(?:can|could|would|will|may|shall|should|do|to)\s+(?:(?:you|i|we)\s+)?(?:please\s+)?")
 _CANNOT = re.compile(r"^(?:please\s+)?(?:close|open(?!\s+(?:repairs?|tickets?|work|faults?)\b)|reopen|lock|unlock|acknowledge|resolve|delete|remove|rename|add|create|edit|change|move|send|invite|approve)\b")
@@ -659,6 +660,8 @@ class AICopilotAgent:
         several = len(parts) > 1
         # The code answers in English only. With a model on the own server the same facts are said in the language of the question.
         abroad = own_model and not_english(a.said[0]) and not (answer.waiting or answer.changed or answer.private or answer.suggestion or answer.ui_action or answer.tool == "help")
+        # "It is freezing in A102, the window does not shut": no question, and nothing that the code knows how to do. How the room is doing now is no answer to that
+        abroad = abroad or own_model and answer.tool == "room_status" and not reading.is_question(a.text) and reading.asked_change(a.text) is None and len(a.text.split()) >= 6
         if self.knowledge is None or _GREETING.match(a.text) or answer.refused or not (answer.tool == "help" or about_rules or several or abroad):
             return answer
         if own_model:
@@ -1317,7 +1320,7 @@ class AICopilotAgent:
         asks_free = _FREE.search(text) or _BUSY.search(text)
         if reading.FAULT.search(text) or _REPAIRS.search(text) or re.search(rf"\b{reading.EQUIPMENT}\b", text) and re.search(r"\bwork", text):
             return self._repairs_of(a, room)
-        if _ROOM_FACTS.search(text) and not asks_free:
+        if (_ROOM_FACTS.search(text) or _FITS.search(text) and not when) and not asks_free:
             return self._facts(room)
         if when and when.whole_day:
             return self._off(a, when.start.date()) + self._day_of(a, room, when)

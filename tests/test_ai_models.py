@@ -118,7 +118,7 @@ class TestPrompts(unittest.TestCase):
         self.assertEqual({p.label: hashlib.sha256(p.text.encode()).hexdigest()[:12] for p in PROMPTS}, KNOWN)
 
 
-KNOWN = {"task/1": "4b8098911475", "design/3": "ce667f5b717d", "campus/2": "225b1d1412ee", "rooms_only/1": "56e560d901ea", "building/1": "01e289941df2", "listen/1": "b6153d4eeb30",
+KNOWN = {"task/1": "4b8098911475", "design/3": "ce667f5b717d", "campus/3": "f7611dca2852", "rooms_only/1": "56e560d901ea", "building/1": "01e289941df2", "listen/1": "b6153d4eeb30",
          "read_rooms/1": "ec08c2bdcaf3", "read_drawing/1": "656dd4eece5e"}
 
 if __name__ == "__main__":

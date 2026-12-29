@@ -46,6 +46,17 @@ class TestWithAModel(ModelCase):
         self.assertIn("120", self.ask("How many seats does S102 have?")["response"])
         self.assertEqual(self.asked, [])  # English needs no model for that
 
+    def test_somebody_who_describes_a_fault_gets_a_button(self) -> None:
+        self.answers = [[("propose_instruction", {"instruction": "Report a window that does not shut in A102"})], "Press the button."]
+        self.assertEqual(self.ask("It is freezing in A102 because a window does not shut any more.")["suggestion"], "Report a window that does not shut in A102")
+        self.answers = []
+        self.assertIn("free now", self.ask("A102 today")["response"].replace("nothing is booked", "free now"))  # short words are a question to the code
+
+    def test_whether_people_fit_into_a_room(self) -> None:
+        for question in ("Could a class of 110 sit in A101?", "Would 50 chairs fit A101?", "Is S102 bigger than A101?"):
+            self.assertIn("60 people", self.ask(question)["response"])
+        self.assertEqual(self.asked, [])
+
     def test_what_do_i_have_to_do_is_not_about_bookings(self) -> None:
         self.add("Candidates must be there 20 minutes before the start of a test.", "Tests.txt")
         self.answers = [[("search_documents", {"query": "candidates before test start"})], "20 minutes before the start."]
