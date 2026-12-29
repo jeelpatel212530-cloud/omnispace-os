@@ -43,6 +43,7 @@ TABLES = {
     "omnispace_users": ("email", "sub", "name", "picture", "tenant_id", "role", "provider", "last_login_at", "show_role_publicly", "account_id"),
     "omnispace_occupancy_hours": ("tenant_id", *HOURS_COLUMNS),
     "omnispace_archive": ("tenant_id", "collection", "record_id", "body", "over_since"),
+    "omnispace_files": ("tenant_id", "file_id", "data"),
     "omnispace_kiosk_tokens": (
         "token_id", "tenant_id", "space_id", "zone_id", "token_hash", "label", "revoked", "revoked_reason", "created_at", "expires_at",
     ),
@@ -50,7 +51,7 @@ TABLES = {
     "omnispace_revoked_tokens": ("jti", "exp", "reason", "revoked_at"),
     "omnispace_role_switch_state": ("email", "enabled", "updated_at"),
 }
-CLOSED = ("omnispace_occupancy_hours", "omnispace_archive")  # the database shows these only while their institution is named
+CLOSED = ("omnispace_occupancy_hours", "omnispace_archive", "omnispace_files")  # the database shows these only while their institution is named
 TIMES = {"created_at", "expires_at", "revoked_at", "updated_at"}
 JSON = {"response_json", "body"}
 YES_NO = {"show_role_publicly", "revoked", "enabled"}

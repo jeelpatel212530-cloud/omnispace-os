@@ -380,7 +380,7 @@ const building3d = (() => {
         for (let x = p.x + 1.6; x + 1.1 < p.x + p.w - 0.6; x += 2.1) for (let y = p.y + 1.8; y + 1 < p.y + p.d - 0.6; y += 2.4) things.push({ name: "solar_panel", x: x + 0.3, y, turn: Math.PI, base: top });
       });
     }
-    return { pile, things, grade: plain ? undefined : "fine", texts: signs.length ? [[plan.title, ""]] : [], signs };
+    return { pile, things, grade: plain ? undefined : "fine", texts: signs.length ? [[plan.title, plan.tags]] : [], signs };
   }
 
   /** A picture on a wall: `cell` is its place on the sheet of `wide` by `high` points, as much of it as has the right form. */
@@ -598,12 +598,12 @@ const building3d = (() => {
   }
 
   /** The plan of one building with what is calculated from it, kept as long as the plan is the same. */
-  function planOf({ parts, storey, floors, size, title = "", own = null }) {
+  function planOf({ parts, storey, floors, size, title = "", tags = [], own = null }) {
     for (const p of parts) finishes.delete(p);
     const color = (hex) => (hex ? parseInt(hex.slice(1), 16) : undefined);
     for (const [id, { wall, lower, floor, empty }] of Object.entries(own?.rooms || {})) { const p = parts.find((q) => q.id === id); if (p) finishes.set(p, { wall: color(wall), lower: color(lower), floor: Object.values(FLOORS).includes(floor) ? floor : undefined, empty }); }
     const [on, walls] = [new Map(), new Map()];
-    const plan = { parts, storey, floors, size, title, rooms: JSON.stringify([own?.rooms || {}, own?.outside || {}]), facade: own?.outside?.wall ? color(own.outside.wall) : null, bricks: own?.outside?.bricks || "", emptied: new Set(Object.entries(own?.rooms || {}).filter(([, r]) => r.empty).map(([id]) => id)),
+    const plan = { parts, storey, floors, size, title, tags: tags.slice(0, 3).join(" · "), rooms: JSON.stringify([own?.rooms || {}, own?.outside || {}]), facade: own?.outside?.wall ? color(own.outside.wall) : null, bricks: own?.outside?.bricks || "", emptied: new Set(Object.entries(own?.rooms || {}).filter(([, r]) => r.empty).map(([id]) => id)),
       on: (f) => { if (!on.has(f)) on.set(f, parts.filter((p) => p.floor === f)); return on.get(f); },
       walls: (f) => { if (!walls.has(f)) walls.set(f, buildingShapes.wallsOf(plan.on(f), storey - SLAB)); return walls.get(f); } };
     return plan;
@@ -1289,7 +1289,7 @@ dark_glass: () => (LEVELS[level].plain ? new THREE.MeshStandardMaterial({ vertex
       if (disposed || !size()) return;
       const next = scene();
       const finish = JSON.stringify([next.own?.rooms || {}, next.own?.outside || {}]);
-      const newPlan = !plan || plan.rooms !== finish || plan.parts !== next.parts || plan.storey !== next.storey || plan.title !== (next.title || "") || plan.floors !== next.floors;
+      const newPlan = !plan || plan.rooms !== finish || plan.parts !== next.parts || plan.storey !== next.storey || plan.title !== (next.title || "") || plan.tags !== (next.tags || []).slice(0, 3).join(" · ") || plan.floors !== next.floors;
       if (newPlan) { forget(); live?.forget(); plan = planOf(next); if (inside && !plan.on(inside.floor).some((p) => holds(p, inside.x, inside.y))) inside = null; }
       if (own && (newPlan || next.own !== shown?.own)) { takeOwn(next.own || null, newPlan); }
       const nextMode = inside ? "inside" : next.outside ? "outside" : "open";

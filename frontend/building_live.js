@@ -100,8 +100,8 @@ const buildingLive = (() => {
    */
   function spotOf(item, plan, tall = null) {
     if (item.spot === "entrance") {
-      const w = plan.walls(1).find((q) => q.openings.some((o) => o.style === "entrance") && q.side);
-      const o = w?.openings.find((q) => q.style === "entrance");
+      const all = plan.walls(1).filter((q) => q.side).flatMap((q) => q.openings.filter((o) => o.style === "entrance").map((o) => [q, o])); // the entrance hall first, not the end of a corridor
+      const [w, o] = all.find(([q]) => (q.a || q.b)?.kind === "lobby") || all[0] || [];
       if (!w) return null;
       const out = OUT[w.side];
       const wide = item.wide || 1.6;
@@ -141,15 +141,24 @@ const buildingLive = (() => {
     else if (mine.length) what.things = what.things.filter((t) => !mine.some((b) => overlaps(b[0], b[3], t.x - 0.3, t.x + 0.3) && overlaps(b[2], b[5], t.y - 0.3, t.y + 0.3)));
     return what;
   }
-  /** Which wall and where on it somebody has pressed, for the editor: {part, side, at, high}. */
-  function wallAt(part, walls, x, y, h) {
+  /**
+   * What a ray from somewhere in a room meets of the room itself: {part, side, at, high} on a wall, {part, x, y} on the floor, both counted from the corner of the room
+   * as in an item, or null. `base`: how high the floor lies.
+   */
+  function placeOn(part, walls, { from, way }, base, high) {
     let best = null;
+    const round = (n) => Math.round(n * 100) / 100;
     for (const m of wallsOf(part, walls)) {
-      const [c, t] = m.w.along ? [y, x] : [x, y];
-      const far = Math.abs(c - m.at) + Math.max(0, m.from - t, t - m.to);
-      if (!best || far < best.far) best = { far, side: m.side, at: t - (m.w.along ? part.x : part.y) };
+      const [c, k, a, b] = m.w.along ? [from.z, way.z, from.x, way.x] : [from.x, way.x, from.z, way.z];
+      const t = (m.at - c) / k;
+      if (!(t > 0) || k * m.look > 0 || (best && best.t < t)) continue;
+      const [along, up] = [a + b * t, from.y + way.y * t - base];
+      if (along < m.from - 0.05 || along > m.to + 0.05 || up < 0 || up > high) continue;
+      best = { t, spot: { part: part.id, side: m.side, at: round(along - (m.w.along ? part.x : part.y)), high: round(up) } };
     }
-    return best && { part: part.id, side: best.side, at: Math.round(best.at * 100) / 100, high: Math.round(h * 100) / 100 };
+    const t = (base - from.y) / way.y;
+    if (t > 0 && (!best || t < best.t)) { const [x, y] = [from.x + way.x * t, from.z + way.z * t]; if (holds(part, x, y)) best = { t, spot: { part: part.id, x: round(x - part.x), y: round(y - part.y) } }; }
+    return best && best.spot;
   }
 
   // ---- bodies of what moves ----------------------------------------------------------------------------------
@@ -202,5 +211,5 @@ const buildingLive = (() => {
     return shut + angle(shut, open) * share * 0.98;
   }
 
-  return { USES, OWN, SIZES, hides, makeRoom, find, fitOn, spotOf, wallAt, wallsOf, leaf, slider, cabin, reaches, turnOf, holds, isAlong };
+  return { USES, OWN, SIZES, hides, makeRoom, find, fitOn, spotOf, wallsOf, placeOn, leaf, slider, cabin, reaches, turnOf, holds, isAlong };
 })();

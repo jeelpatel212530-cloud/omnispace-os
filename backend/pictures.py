@@ -241,6 +241,43 @@ def words(a: Grey, text: str, x: int, y: int, size: int, ink: int = 0) -> None:
     cv2.putText(a, text, (x, y), (ink,), cv2.FontFace("sans"), size)
 
 
+def for_the_web(data: bytes, most: int) -> Tuple[bytes, int, int]:
+    """In colour, upright, at most this many pixels wide or high, saved anew as WebP: the picture and nothing else that was in the file."""
+    kind = kind_of(data)
+    if kind not in ("png", "jpeg", "webp", "gif"):
+        raise NotReadable("not a picture for the web")
+    try:
+        width, height = _size(data, kind)
+    except (struct.error, IndexError) as exc:
+        raise NotReadable("broken") from exc
+    if width * height > MOST_PIXELS:
+        raise TooLarge(f"{width} x {height}")
+    try:
+        a = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_UNCHANGED)
+    except cv2.error as exc:
+        raise NotReadable(str(exc)[:200]) from exc
+    if a is None or a.dtype not in (np.uint8, np.uint16) or not min(a.shape[:2]):
+        raise NotReadable("broken")
+    if a.dtype == np.uint16:
+        a = (a / 257.0).round().astype(np.uint8)
+    if a.ndim == 2:
+        a = cv2.cvtColor(a, cv2.COLOR_GRAY2BGR)
+    turned = _turned(data, kind)  # as in _upright(), with colours
+    if turned in (5, 6, 7, 8):
+        a = a.transpose(1, 0, 2)
+    if turned in (2, 3, 6, 7):
+        a = a[:, ::-1]
+    if turned in (3, 4, 7, 8):
+        a = a[::-1]
+    share = min(1.0, most / max(a.shape[:2]))
+    if share < 1:
+        a = cv2.resize(np.ascontiguousarray(a), (max(1, round(a.shape[1] * share)), max(1, round(a.shape[0] * share))), interpolation=cv2.INTER_AREA)
+    ok, out = cv2.imencode(".webp", np.ascontiguousarray(a), [cv2.IMWRITE_WEBP_QUALITY, 84])
+    if not ok:
+        raise NotReadable("could not be saved")
+    return bytes(out), int(a.shape[1]), int(a.shape[0])
+
+
 def jpeg(a: Grey, quality: int = 80) -> bytes:
     ok, out = cv2.imencode(".jpg", a, [cv2.IMWRITE_JPEG_QUALITY, quality, cv2.IMWRITE_JPEG_OPTIMIZE, 1])
     if not ok:

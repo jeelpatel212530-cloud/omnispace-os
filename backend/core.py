@@ -418,6 +418,8 @@ class OmniSpaceStore:
         self.tasks: Dict[str, Dict[str, Any]] = {}  # tasks of several steps (backend/supervisor.py)
         self.foresight: Dict[str, Dict[str, Any]] = {}  # by institution: finished weeks added up, and forecasts that were made (backend/foresight.py)
         self.building_models: Dict[str, Dict[str, Any]] = {}  # what was published last, backend/way_inside.py
+        self.interiors: Dict[str, Dict[str, Any]] = {}  # what an institution has put into a building in 3D (backend/interiors.py)
+        self.own_files: Dict[str, Dict[str, Any]] = {}  # what its pictures, videos and sounds for it are; their content is in a table of its own (backend/own_files.py)
         self.building_plan_versions: Dict[str, Dict[str, Any]] = {}
         self.building_plan_pictures: Dict[str, Dict[str, Any]] = {}
         self.room_plans: Dict[str, Dict[str, Any]] = {}

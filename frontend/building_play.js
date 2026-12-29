@@ -36,6 +36,7 @@ const buildingPlay = (() => {
     let timer = 0;
     let wasInside = false;
     let sitting = null;
+    let editing = null; // gets every press while somebody changes the building, building_editor.js
     let rode = false; // they have just come with the lift
     const urlOf = (one, then) => (one.file ? hooks.url?.(one.file, then) || "" : one.url || "");
 
@@ -44,7 +45,8 @@ const buildingPlay = (() => {
     const sound = node("button", { type: "button", className: "play-tool", act: () => { sounds = !sounds; keep(SOUND, sounds ? "1" : "0"); if (!sounds) hush(); show(); } });
     const list = node("button", { type: "button", className: "play-tool", act: () => (card?.of === "list" ? close() : listCard()) }, "What is here");
     const go = node("button", { type: "button", className: "play-tool", act: () => (card?.of === "go" ? close() : goCard()) }, "Go to");
-    const edit = hooks.edit ? node("button", { type: "button", className: "play-tool", act: () => hooks.edit.run() }, hooks.edit.label) : null;
+    const change = () => (typeof hooks.edit === "function" ? hooks.edit() : hooks.edit); // for whom may change it
+    const edit = node("button", { type: "button", className: "play-tool", act: () => change()?.run() });
     const act = node("button", { type: "button", className: "play-act", hidden: true, act: () => aim && use(aim) });
     const knob = node("span", { className: "play-knob" });
     const stick = node("div", { className: "play-stick", data: { "aria-hidden": "true" } }, knob);
@@ -65,6 +67,9 @@ const buildingPlay = (() => {
       sound.textContent = sounds ? "Sounds on" : "Sounds off";
       sound.setAttribute("aria-pressed", String(sounds));
       sound.hidden = !own?.rules?.some((r) => r.then.some((a) => a.do === "sound"));
+      edit.hidden = !change() || Boolean(editing);
+      edit.textContent = change()?.label || "";
+      if (card?.of.startsWith("room ") && card.info !== JSON.stringify(hooks.room?.(card.part)?.lines)) roomCard(card.part, false, card.title, card.before); // somebody has just booked or freed it
       const words = aim && wordsFor(aim);
       act.hidden = !words;
       if (words) act.replaceChildren(words, node("kbd", {}, "E"));
@@ -129,11 +134,14 @@ const buildingPlay = (() => {
     function roomParts(p) {
       const info = hooks.room?.(p);
       if (!info) return [];
-      return [...lines(info.lines), info.buttons?.length ? row(...info.buttons.map((b) => button(b.label, () => b.run(), b.look))) : null].filter(Boolean);
+      return [...lines(info.lines), info.buttons?.length ? row(...info.buttons.map(doer)) : null].filter(Boolean);
     }
+    /** A button of the page: one of its own actions (ui.js), or a function. */
+    const doer = (b) => (b.act ? node("button", { type: "button", className: `play-button ${b.look || ""}`, act: () => hooks.leaves?.(b.act), data: { "data-act": b.act, "data-id": b.id } }, b.label) : button(b.label, () => b.run(), b.look));
     function roomCard(p, asked, title = "", before = []) {
       const parts = [...before, ...roomParts(p)];
       open(`room ${p.id}`, title || nameOf(p), parts.length ? parts : [node("p", {}, "Nothing more is known about this place.")], asked);
+      Object.assign(card, { part: p, title, before, info: JSON.stringify(hooks.room?.(p)?.lines) });
     }
     const partOf = (id) => view.plan().parts.find((p) => p.id === id);
     const stepFree = () => Boolean(hooks.stepFree?.());
@@ -310,12 +318,15 @@ const buildingPlay = (() => {
     function aimed() { aim = live.aimed(); show(); }
     /** From building_3d.js. Says whether it was for us. */
     function tell(m) {
+      if (m.press) return editing ? editing(m.press) : undefined;
+      if (editing && (m.use || m.pick)) { if (m.use?.kind === "own" || !m.use) return undefined; }
       if (m.aim !== undefined) { aim = m.aim; show(); }
       if (m.room !== undefined) { room = m.room ? partOf(m.room.id) || m.room : null; if ((card?.of === "lift" && room?.kind !== "lift") || card?.of === "list") close(); if (room?.kind === "lift" && !rode && !live.isRiding() && !live.isFollowing()) liftCard(); if (room?.kind !== "lift") rode = false; show(); }
       if (m.use) use(m.use);
       if (m.lift) { rode = true; close(); say(m.lift.now === m.lift.to ? `${floorName(hooks, m.lift.to)}` : `The lift goes to ${floorName(hooks, m.lift.to)}: ${floorName(hooks, m.lift.now)}`, 6000); }
       if (m.lift === null && view.isInside()) say(`${floorName(hooks, view.here().floor)}. The doors open.`);
       if (sitting && !live.isSitting()) { sitting = null; aimed(); }
+      return undefined;
     }
     function tick() {
       const now = performance.now();
@@ -324,6 +335,7 @@ const buildingPlay = (() => {
       const i = view.here();
       if (Boolean(i) !== wasInside) { wasInside = Boolean(i); if (!i) { close(); hush(); room = null; sitting = null; } show(); if (i && own?.settings?.welcome && !tick.met) { tick.met = true; open("welcome", own.name || "Welcome", [own.look?.logo ? node("figure", { className: "play-logo" }, node("img", { src: own.look.logo, alt: "" })) : null, ...lines(own.settings.welcome.split("\n"))].filter(Boolean), false); } }
       if (document.hidden) return;
+      if (editing) return;
       const actions = rules.tick(i && { floor: i.floor, x: i.x, y: i.y, room: live.roomNow() || null }, dt);
       if (actions.length) perform(actions);
       if (i && now - (tick.shown || 0) > 5000) { tick.shown = now; show(); }
@@ -331,6 +343,8 @@ const buildingPlay = (() => {
     timer = setInterval(tick, 200);
 
     return { tell, close, show, say, open, use, node, button, row, box,
+      /** While somebody changes the building, presses go to `does` and the rules rest. */
+      edits(does) { editing = does; over.classList.toggle("is-editing", Boolean(does)); if (does) close(); else rules.forget(); show(); },
       isOpen: () => Boolean(card),
       /** What the institution has set, after it was loaded or changed. */
       own(next) {

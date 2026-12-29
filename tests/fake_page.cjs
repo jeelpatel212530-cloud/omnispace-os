@@ -17,9 +17,10 @@ class Node {
   dispatch(name, more = {}) { const e = { type: name, target: this, stopped: false, prevented: false, preventDefault() { this.prevented = true; }, stopPropagation() { this.stopped = true; }, ...more }; for (let n = this; n && !e.stopped; n = n.parent) for (const d of n.on[name] || []) d(e); return e; }
   click() { if (!this.disabled) this.dispatch("click"); }
   focus() { document.activeElement = this; }
+  get parentElement() { return this.parent; }
   contains(o) { for (let n = o; n; n = n.parent) if (n === this) return true; return false; }
   get all() { return this.children.flatMap((c) => [c, ...c.all]); }
-  matches(sel) { return sel.split(",").some((s) => { const t = s.trim().split(/\s+/).pop().replace(/:not\([^)]*\)/g, ""); const [, tag, rest] = /^([a-z]*)(.*)$/i.exec(t); if (tag && this.tagName !== tag.toUpperCase()) return false; return [...rest.matchAll(/\.([\w-]+)|\[([\w-]+)(?:=["']?([^\]"']*)["']?)?\]/g)].every(([, cls, key, val]) => (cls ? this.classList.contains(cls) : val === undefined ? this.getAttribute(key) !== null || this[key] !== undefined : (this.getAttribute(key) ?? String(this[key])) === val)); }); }
+  matches(sel) { return sel.split(",").some((s) => { const t = s.trim().split(/\s+/).pop().replace(/:not\([^)]*\)/g, ""); const [, tag, rest] = /^([a-z0-9]*)(.*)$/i.exec(t); if (tag && this.tagName !== tag.toUpperCase()) return false; return [...rest.matchAll(/\.([\w-]+)|\[([\w-]+)(?:=["']?([^\]"']*)["']?)?\]/g)].every(([, cls, key, val]) => (cls ? this.classList.contains(cls) : val === undefined ? this.getAttribute(key) !== null || this[key] !== undefined : (this.getAttribute(key) ?? String(this[key])) === val)); }); }
   querySelectorAll(sel) { return this.all.filter((c) => c.text === undefined && c.matches(sel)); }
   querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
   closest(sel) { for (let n = this; n; n = n.parent) if (n.matches(sel)) return n; return null; }

@@ -3,6 +3,16 @@
 Written on 26 December 2026 and kept up to date by each Claude session. For the next one.
 State and order of work are in `progress.md`; this is only what one cannot see from the code.
 
+## 30 December 2026: walking, using and customising the 3D, branch `claude/interactive-3d`
+
+Jeel asked for a 3D view in which one moves through the floors and uses amenities, and in which an institution, or the assistant in its place, sets logos, videos and how the interaction works; then for own names and tags of buildings; and to play with it on a phone.
+Not in `main` until Jeel says so. What it does: [building_design.md](building_design.md), "Walk through a building" and "Make a building your own". Worth knowing:
+- What an institution makes is one JSON per building (`interiors.py`, `checked()`), from fixed lists (`catalogue()`), which the editor, the rules in `building_rules.js` and the model's proposals all share. A new action or thing goes into the list, into `building_rules.js` or `building_own.js`, and into the wish prompt.
+- Files are in the table `omnispace_files`, base64, not in memory; a worker keeps a copy in its temporary folder. Buildings and spaces have a field `labels` for tags. The older `tags` of a space is its equipment.
+- `tests/fake_page.cjs` is a very small page for Node. `tests/building_play_check.cjs` walks through whole buildings with it, uses things and works the editor in seconds; look there first when something about walking is wrong.
+- `scripts/make_3d_tryout.py` makes the file to try. It has an invented university (Blue Kestrel University, `scripts/tryout_3d/`) and no server: the assistant is not in it.
+- Jeel's decision: an institution may keep long videos on its own server. Paid storage was only named, nothing was built on it.
+
 ## 29 December 2026, night: a detailed 3D view, on `main`
 
 Jeel asked whether 2D and 3D can be drawn in more detail and said yes to a new view with materials, light, doors, windows and furniture, drawn by each person's own device. Built on the branch `claude/detailed-3d-view`; Jeel saw the pictures of the second version and said "Put it into main" (22:50). It is not deployed.

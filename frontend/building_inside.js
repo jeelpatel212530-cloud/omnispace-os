@@ -289,7 +289,7 @@ const buildingInside = (scene) => {
   }
   function pressed(ray) {
     const i = inside();
-    if (riding) return;
+    if (riding || tell({ press: ray }) === true) return;
     const base = (i.floor - 1) * scene.storey() + (i.high || 0);
     const found = meets(ray);
     const t = (base - ray.from.y) / ray.way.y;

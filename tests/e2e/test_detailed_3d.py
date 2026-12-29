@@ -198,6 +198,122 @@ def the_same_on_a_phone(browser: Browser) -> None:
     assert not w.errors, w.errors
 
 
+def me(page: Page, view: str = "planView.views.way.detailed") -> dict[str, Any]:
+    """Where the person stands: {x, y, floor, yaw}."""
+    return dict(page.evaluate(f"() => ({{ ...{view}.here() }})"))
+
+
+def push_the_stick(page: Page, seconds: float) -> None:
+    """The round pad with a thumb, forward."""
+    box = page.locator(".play-stick").bounding_box()
+    assert box and box["width"] >= 80, f"the pad for the thumb is not there or too small: {box}"
+    x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+    cdp = page.context.new_cdp_session(page)
+    cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": x, "y": y, "id": 0}]})
+    for far in (10, 25, 45):
+        cdp.send("Input.dispatchTouchEvent", {"type": "touchMove", "touchPoints": [{"x": x, "y": y - far, "id": 0}]})
+        page.wait_for_timeout(50)
+    page.wait_for_timeout(int(seconds * 1000))
+    cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+
+
+def go_to(page: Page, room: str) -> None:
+    """With the list, as everybody can who does not want to steer."""
+    page.locator(".play-tool", has_text="Go to").click()
+    page.locator(".play-card input").fill(room)
+    page.locator(".play-card .play-list button", has_text=room).first.click()
+
+
+def somebody_walks_and_uses_things(browser: Browser) -> None:
+    w = detailed(browser)
+    page = w.page
+    page.locator("#waySolid [data-does=large]").click()
+    page.locator("#wayMore [data-does=inside]").click()
+    expect(page.locator(".play-where")).to_be_visible()
+    still(page)
+    before = me(page)
+    page.locator("#wayDetail").focus()
+    page.keyboard.down("w")
+    page.wait_for_timeout(1500)
+    page.keyboard.up("w")
+    after = me(page)
+    assert abs(after["x"] - before["x"]) + abs(after["y"] - before["y"]) > 0.5, (before, after)
+    # to another floor, without steering, and the room says what the app knows about it
+    code = page.evaluate("() => state.data.spaces.find((s) => s.building_name === 'Raman Block' && /2/.test(s.floor_name)).code")
+    go_to(page, code)
+    page.wait_for_function("() => planView.views.way.detailed.here()?.floor === 2 && !planView.views.way.detailed.live.isFollowing()", timeout=150000)
+    expect(page.locator(".play-where")).to_contain_text(code)
+    page.locator(".play-where").click()
+    expect(page.locator(".play-card")).to_be_visible()
+    expect(page.locator(".play-card")).to_contain_text(code)
+    still(page)
+    picture(page, "walk_room_card")
+    page.keyboard.press("Escape")
+    expect(page.locator(".play-card")).to_be_hidden()
+    page.locator(".play-tool", has_text="What is here").click()
+    page.locator(".play-card .play-list button", has_text="Light").first.click()
+    page.wait_for_function("() => !planView.views.way.detailed.live.isFollowing()", timeout=60000)
+    still(page)
+    picture(page, "walk_light_off")
+    expect(page.locator(".play-tool", has_text="Change it")).to_be_hidden()  # a student changes nothing
+    assert not w.errors, w.errors
+
+
+def an_institution_makes_a_building_its_own(browser: Browser) -> None:
+    """The admin says what they would like, sends a video, writes a rule by pressing, and saves. A student sees it, and finds the building by its tag."""
+    a = jobs.Window(browser, "institution-owner")
+    a.page.evaluate(WANTS_IT)
+    page = a.open("tab-wayfinding")
+    page.locator("#wayfindingBuildingStrip button", has_text="Raman Block").click()
+    page.click('#buildingPlan [data-view="3d"]')
+    expect(page.locator("#wayDetail")).to_be_visible(timeout=60000)
+    page.locator("#wayMore [data-does=inside]").click()
+    page.locator(".play-tool", has_text="Change it").click()
+    edit = page.locator(".play-edit")
+    edit.get_by_role("button", name="Pictures, videos and sounds").click()
+    edit.locator("input[type=file]").set_input_files(str(ROOT / "scripts" / "tryout_3d" / "welcome.mp4"))
+    expect(edit).to_contain_text("welcome is here", timeout=60000)
+    edit.get_by_role("button", name="Back").click()
+    edit.locator("textarea").fill('play the welcome video in the hall, put two sofas in the library and when somebody enters the library show "Please speak quietly"')
+    edit.get_by_role("button", name="Do it for me").click()
+    expect(edit).to_contain_text("only a draft", timeout=60000)
+    still(page)
+    picture(page, "own_draft")
+    edit.get_by_role("button", name="Welcome, doors, outside, name and tags").click()
+    edit.locator("textarea").first.fill("Good to see you. The library is on this floor.")
+    edit.locator("textarea").first.press("Tab")
+    edit.get_by_role("button", name="Save for everybody").click()
+    expect(edit).to_contain_text("aved", timeout=20000)
+    picture(page, "own_editor")
+    edit.locator(".play-close").first.click()
+    page.locator("#waySolid [data-does=large]").click()
+    # a name of one's own for a building is in the ordinary pages, so a tag is given there
+    building = page.evaluate("() => state.data.buildings.find((b) => b.name === 'Raman Block').building_id")
+    assert building and not a.errors, a.errors
+    w = detailed(browser, size=jobs.PHONE)
+    page = w.page
+    page.locator("#waySolid [data-does=large]").click()
+    page.locator("#wayMore [data-does=inside]").click()
+    expect(page.locator(".play-card")).to_contain_text("Good to see you", timeout=20000)
+    still(page)
+    picture(page, "own_phone_welcome")
+    page.locator(".play-card .play-close").click()
+    push_the_stick(page, 1.0)
+    page.locator(".play-tool", has_text="What is here").click()
+    page.locator(".play-card .play-list button", has_text=re.compile("welcome", re.IGNORECASE)).first.click()
+    page.wait_for_function("() => !planView.views.way.detailed.live.isFollowing()", timeout=60000)
+    page.wait_for_timeout(2500)
+    still(page)
+    picture(page, "own_phone_video")
+    page.keyboard.press("Escape")
+    go_to(page, "ibrary")
+    expect(page.locator(".play-card")).to_contain_text("speak quietly", timeout=150000)
+    page.wait_for_timeout(1000)
+    picture(page, "own_phone_library")
+    assert page.evaluate("() => document.documentElement.scrollWidth - innerWidth") <= 1, "wider than the phone"
+    assert not w.errors, w.errors
+
+
 def a_plan_that_is_being_drawn(browser: Browser) -> None:
     a = jobs.Window(browser, "institution-owner")
     a.page.evaluate(WANTS_IT)
@@ -308,29 +424,77 @@ def with_all_details(browser: Browser) -> None:
     with tempfile.TemporaryDirectory() as folder:
         file = Path(folder) / "try.html"
         subprocess.run([sys.executable, str(ROOT / "scripts" / "make_3d_tryout.py"), str(file)], check=True, timeout=60)
-        alone = browser.new_page(viewport={"width": 1280, "height": 760})
-        wrong: list[str] = []
-        alone.on("pageerror", lambda e: wrong.append(str(e)))
-        alone.on("console", lambda m: wrong.append(m.text) if m.type in ("error", "warning") else None)
-        alone.on("request", lambda r: wrong.append(f"asked for {r.url}") if not r.url.startswith(("file:", "data:", "blob:")) else None)
-        alone.goto(file.as_uri())
-        expect(alone.locator("#says")).to_contain_text("The buildings are invented", timeout=60000)
-        for level, least in (("0", 60000), ("3", 5000)):
-            alone.select_option("#level", level)
-            assert settled(alone, "view")["triangles"] > least
-            assert colours(alone, "#stage") > 300
-        for building in ("hostel", "hall", "campus"):
-            alone.select_option("#which", building)
-            settled(alone, "view")
-            assert colours(alone, "#stage") > 300, building
-        alone.locator("#floors button", has_text="Floor 2").click()
-        settled(alone, "view")
-        alone.click("#inside")
-        expect(alone.locator("#says")).to_contain_text("You are in")
-        settled(alone, "view")
-        picture(alone, "file_to_try")
-        alone.close()
-        assert not wrong, wrong[:5]
+        assert file.stat().st_size < 2_000_000, "too heavy for a phone"
+        for size, touch in ((jobs.PHONE, True), ({"width": 1280, "height": 760}, False)):
+            context = browser.new_context(viewport=size, has_touch=touch, is_mobile=touch)
+            alone = context.new_page()
+            wrong: list[str] = []
+            alone.on("pageerror", lambda e, wrong=wrong: wrong.append(str(e)))
+            alone.on("console", lambda m, wrong=wrong: wrong.append(m.text) if m.type in ("error", "warning") else None)
+            alone.on("request", lambda r, wrong=wrong: wrong.append(f"asked for {r.url}") if not r.url.startswith(("file:", "data:", "blob:")) else None)
+            alone.goto(file.as_uri())
+            expect(alone.locator("#inside")).to_be_visible(timeout=60000)
+            try_the_file(alone, "phone" if touch else "laptop")
+            context.close()
+            assert not wrong, wrong[:5]
+
+
+def try_the_file(page: Page, on: str) -> None:
+    page.wait_for_function("() => typeof view === 'object' && view", timeout=60000)
+    settled(page, "view")
+    assert colours(page, "#stage") > 300
+    assert page.evaluate("() => document.documentElement.scrollWidth - innerWidth") <= 1, "wider than the screen"
+    picture(page, f"file_{on}_outside")
+    page.click("#inside")
+    expect(page.locator(".play-card")).to_contain_text("invented", timeout=20000)
+    settled(page, "view")
+    picture(page, f"file_{on}_welcome")
+    page.locator(".play-card .play-close").click()
+    before = me(page, "view")
+    if on == "phone":
+        push_the_stick(page, 1.2)
+    else:
+        page.locator("#a").focus()
+        page.keyboard.down("ArrowUp")
+        page.wait_for_timeout(1200)
+        page.keyboard.up("ArrowUp")
+    after = me(page, "view")
+    assert abs(after["x"] - before["x"]) + abs(after["y"] - before["y"]) > 0.4, (before, after)
+    settled(page, "view")
+    picture(page, f"file_{on}_walked")
+    page.locator(".play-tool", has_text="What is here").click()
+    page.locator(".play-card .play-list button", has_text="Welcome").first.click()
+    page.wait_for_function("() => !view.live.isFollowing()", timeout=60000)
+    page.wait_for_timeout(2500)
+    picture(page, f"file_{on}_video")
+    page.keyboard.press("Escape")
+    go_to(page, "Canteen")
+    page.wait_for_function("() => view.live.roomNow()?.kind === 'canteen' && !view.live.isFollowing()", timeout=150000)
+    settled(page, "view")
+    picture(page, f"file_{on}_canteen")
+    page.locator(".play-tool", has_text="What is here").click()
+    page.locator(".play-card .play-list button", has_text="ounter").first.click()
+    expect(page.locator(".play-card")).to_contain_text("What would you like?", timeout=60000)
+    picture(page, f"file_{on}_counter")
+    page.locator(".play-card .play-close").click()
+    page.locator(".play-tool", has_text="Change it").click()
+    edit = page.locator(".play-edit")
+    edit.get_by_role("button", name=re.compile("Add something in")).click()
+    picture(page, f"file_{on}_editor")
+    edit.get_by_role("button", name="Plant").click()
+    edit.get_by_role("button", name="Save for everybody").click()
+    expect(edit).to_contain_text("aved")
+    settled(page, "view")
+    picture(page, f"file_{on}_saved")
+    edit.locator(".play-close").first.click()
+    page.click("#inside")
+    for building in ("hostel", "hall", "campus") if on == "laptop" else ("hostel",):
+        page.select_option("#which", building)
+        settled(page, "view")
+        assert colours(page, "#stage") > 300, building
+    for level, least in (("0", 60000), ("3", 5000)) if on == "laptop" else ():
+        page.select_option("#level", level)
+        assert settled(page, "view")["triangles"] > least
 
 
 def speed_without_a_graphics_chip(browser: Browser) -> None:
@@ -356,7 +520,7 @@ def speed_without_a_graphics_chip(browser: Browser) -> None:
         w.close()
 
 
-CHECKS = [a_student_looks_at_a_building_and_walks_in_it, the_same_on_a_phone, a_plan_that_is_being_drawn, where_it_cannot_be_the_simple_view_is_there, with_all_details, speed_without_a_graphics_chip]
+CHECKS = [a_student_looks_at_a_building_and_walks_in_it, the_same_on_a_phone, somebody_walks_and_uses_things, an_institution_makes_a_building_its_own, a_plan_that_is_being_drawn, where_it_cannot_be_the_simple_view_is_there, with_all_details, speed_without_a_graphics_chip]
 
 
 def main() -> int:
@@ -381,7 +545,7 @@ def main() -> int:
                         print(f"  [FAIL] {check.__name__}: {traceback.format_exc()[-1500:]}", flush=True)
                         for context in browser.contexts:
                             for page in context.pages:
-                                print("         the page says:", page.locator("#waySays").text_content(), flush=True)
+                                print("         the page says:", page.evaluate("() => ['waySays', 'says'].map((i) => document.getElementById(i)?.textContent || '').join(' ') + [...document.querySelectorAll('.play-card:not([hidden]), .play-edit, .play-says')].map((e) => ' | ' + e.innerText).join('').slice(0, 900)"), flush=True)
                                 picture(page, f"failed_{check.__name__}")
                     for context in browser.contexts:
                         context.close()

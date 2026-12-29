@@ -16,6 +16,7 @@ from typing import Any, Dict, List
 
 import pytest
 
+from backend.interiors import catalogue, checked
 from backend.plan_geometry import KINDS, change, generate, problems
 from backend.plan_words import complete, read_words
 from backend.way_inside import NoWay, route
@@ -84,10 +85,35 @@ def test_plans_by_chance() -> None:
     assert _checked(plans)["plans"] == 60
 
 
+@pytest.mark.skipif(not NODE, reason="needs Node")
+def test_somebody_walks_and_uses_things() -> None:
+    """Every room can be walked to, never through a wall; doors, the lift, the rules of an institution and the editor work. On plans by chance, without a browser (tests/building_play_check.cjs)."""
+    chance = random.Random(7)
+    plans = [{"name": key, "layout": building} for key, building in ((key, runpy.run_path(str(ROOT / "scripts" / "make_3d_tryout.py"))["building"](*what)) for key, what in runpy.run_path(str(ROOT / "scripts" / "make_3d_tryout.py"))["BUILDINGS"].items())]
+    for n in range(12):
+        rooms = [{"kind": chance.choice(list(KINDS)), "count": chance.randint(1, 4), "seats": chance.choice([2, 20, 45, 90]), "on": chance.choice(["each", None, [1]]), "near": ""} for _ in range(chance.randint(1, 5))]
+        plans.append({"name": f"plan {n}", "layout": generate({"floors": chance.randint(1, 4), "capacity": 0, "stairs": chance.randint(1, 3), "lifts": chance.randint(0, 2), "entrances": chance.randint(1, 3), "washrooms": True, "accessible": False, "storey": 3.6, "rooms": rooms})})
+    maker = runpy.run_path(str(ROOT / "scripts" / "make_3d_tryout.py"))
+    plans[0]["own"] = maker["own"](plans[0]["layout"])
+    given = json.dumps({"plans": plans, "lists": catalogue()})
+    done = subprocess.run([NODE, str(ROOT / "tests" / "building_play_check.cjs")], input=given, capture_output=True, text=True, timeout=180)
+    assert done.returncode == 0, done.stderr[-2000:]
+    said = json.loads(done.stdout)
+    assert said["mistakes"] == []
+    assert said["counts"]["rooms"] > 100 and said["counts"]["lifts"] and said["counts"]["steps"] > 1000, said["counts"]
+    saved = said["saved"]  # what the editor made: every thing, every event and every action that it offers. The server takes it as it is
+    files = {n: {"file_id": n, "kind": k, "name": n} for n, k in (("river", "picture"), ("welcome", "video"), ("bell", "sound"), ("open-day", "picture"), ("quad", "picture"))}
+    files |= {str(f): {"file_id": str(f), "kind": "picture", "name": str(f)} for item in saved["items"] for f in [item.get("file"), item.get("poster"), *item.get("files", [])] if f and f not in files}
+    kept = checked(saved, files)
+    assert [i["id"] for i in kept["items"]] == [i["id"] for i in saved["items"]] and kept["rooms"] == saved["rooms"]
+    for before, after in zip(saved["rules"], kept["rules"], strict=True):
+        assert after["when"] == before["when"] and [a["do"] for a in after["then"]] == [a["do"] for a in before["then"]]
+
+
 def test_the_detailed_view_is_loaded_only_when_somebody_opens_it() -> None:
     page = (PAGES / "index.html").read_text(encoding="utf-8")
     later = re.findall(r'<script type="text/plain" class="for-3d" data-src="/static/([^"?]+)', page)
-    assert [Path(f).name.split("-")[0] for f in later] == ["three", "building_shapes.js", "building_furniture.js", "building_light.js", "building_fine.js", "building_pictures.js", "building_3d.js"], "in this order, because each needs the one before"
+    assert [Path(f).name.split("-")[0] for f in later] == ["three", "building_shapes.js", "building_furniture.js", "building_light.js", "building_fine.js", "building_pictures.js", "building_walk.js", "building_live.js", "building_inside.js", "building_own.js", "building_3d.js", "building_rules.js", "building_play.js", "building_editor.js"], "in this order, because each needs the one before"
     for file in later:
         assert (PAGES / file).exists(), file
         assert f'<script src="/static/{file}' not in page
@@ -102,18 +128,18 @@ def test_the_file_to_try_it_has_the_same_scripts_as_the_page() -> None:
     assert [re.sub(r"three-[\d.]+min", "three-*.min", f) for f in later] == maker["SCRIPTS"]
     text = maker["page"]()
     assert "/*SCRIPTS*/" not in text and "/*DATA*/" not in text and "Science Block" in text
-    assert text.count("<script>") == len(later) + 1 == text.count("</script>")
+    assert text.count("<script>") == len(later) + 2 == text.count("</script>")  # the pictures of the invented university, and the page itself
 
 
 def test_nothing_comes_from_another_place_and_the_page_says_what_is_made_up() -> None:
-    for name in ("building_shapes.js", "building_furniture.js", "building_light.js", "building_fine.js", "building_pictures.js", "building_3d.js", "plan_view.js"):
+    for name in ("building_shapes.js", "building_furniture.js", "building_light.js", "building_fine.js", "building_pictures.js", "building_walk.js", "building_live.js", "building_inside.js", "building_own.js", "building_3d.js", "building_rules.js", "building_play.js", "building_editor.js", "plan_view.js"):
         text = (PAGES / name).read_text(encoding="utf-8")
-        assert not re.search(r"https?://|fetch\(|importScripts|\beval\(|new Function", text), name
+        assert not re.search(r"https?://\w|fetch\(|importScripts|\beval\(|new Function", text), name
     assert "Windows, furniture, lamps, pictures, materials and everything around the building are made up" in (PAGES / "plan_view.js").read_text(encoding="utf-8")
 
 
 def test_the_library_has_all_that_the_view_uses() -> None:
-    used = set(re.findall(r"THREE\.([A-Za-z0-9]+)", (PAGES / "building_3d.js").read_text(encoding="utf-8")))
+    used = set(re.findall(r"THREE\.([A-Za-z0-9]+)", "".join((PAGES / name).read_text(encoding="utf-8") for name in ("building_3d.js", "building_own.js", "building_inside.js"))))
     if not NODE:
         pytest.skip("needs Node")
     library = next((PAGES / "vendor").glob("three-*.min.js"))

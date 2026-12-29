@@ -18,12 +18,13 @@ const buildingRules = (() => {
   const MOST = 6; // actions of one event, however many rules there are
   const AGAIN = 1.5; // seconds before the same rule may answer once more
 
-  /** Does "room:p12", "kind:library", "floor:2", "item:i3", "thing:shelf" or "building" mean this? */
+  /** Does "room:p12", "kind:library", "floor:2", "tag:quiet", "item:i3", "thing:shelf" or "building" mean this? */
   function means(what, { room = null, item = "", thing = "", floor = 0 }) {
     const [kind, name] = [what.split(":")[0], what.slice(what.indexOf(":") + 1)];
     if (what === "building") return true;
     if (kind === "room") return room?.id === name;
     if (kind === "kind") return room?.kind === name;
+    if (kind === "tag") return (room?.tags || []).some((t) => t.toLowerCase() === name.toLowerCase());
     if (kind === "floor") return floor === Number(name);
     if (kind === "item") return Boolean(item) && item === name;
     return kind === "thing" && Boolean(thing) && thing === name;

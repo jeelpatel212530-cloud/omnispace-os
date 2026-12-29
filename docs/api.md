@@ -2,7 +2,7 @@
 
 Made by `scripts/make_reference.py` from the running app. The full description, with every field, is at `/openapi.json` of a server.
 
-337 operations in 57 parts.
+346 operations in 58 parts.
 
 - **Signing in:** the browser gets a cookie after the sign-in. A program sends `Authorization: Bearer <token>`. Sensors send `X-Connector-Key`.
 - **Institution:** `{target_tenant_id}` is the id of the institution. Somebody else's gives `403`.
@@ -150,6 +150,20 @@ Made by `scripts/make_reference.py` from the running app. The full description, 
 | `GET` | `/api/v1/buildings/{building_id}/model` | The published plan of a building, flat and in 3D, for everybody of the institution. |
 | `PUT` | `/api/v1/buildings/{building_id}/walking-times` | Set Walk Times |
 | `GET` | `/api/v1/buildings/{building_id}/wayfinding` | Get Building Wayfinding |
+
+## Buildings in 3D
+
+| | Address | What it does |
+|---|---|---|
+| `GET` | `/api/v1/interiors/{target_tenant_id}/buildings/{building_id}` | For everybody of the institution: what they see in this building. |
+| `PUT` | `/api/v1/interiors/{target_tenant_id}/buildings/{building_id}` | Save |
+| `GET` | `/api/v1/interiors/{target_tenant_id}/buildings/{building_id}/earlier` | The states before this one, or one of them as a draft. |
+| `POST` | `/api/v1/interiors/{target_tenant_id}/buildings/{building_id}/wish` | What somebody would like, in their own words: a draft to look at. Nothing is saved by this. |
+| `GET` | `/api/v1/interiors/{target_tenant_id}/files` | List Files |
+| `POST` | `/api/v1/interiors/{target_tenant_id}/files` | Add File |
+| `DELETE` | `/api/v1/interiors/{target_tenant_id}/files/{file_id}` | Delete File |
+| `GET` | `/api/v1/interiors/{target_tenant_id}/files/{file_id}` | The file itself, for everybody of the institution. A player gets a video in parts. |
+| `GET` | `/api/v1/interiors/{target_tenant_id}/lists` | What can be chosen from in the editor. |
 
 ## Campus
 

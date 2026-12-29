@@ -440,6 +440,7 @@ class AICopilotAgent:
         self.hoarding = hoarding
         self.right_sizing = right_sizing
         self.bms = bms
+        self.changes_inside: Callable[[str, str, str], Any] = lambda tenant_id, text, role: None  # set in backend/deps.py
         self.attendance: Any = None  # backend/attendance_assistant.py
         self.knowledge: Optional[Knowledge] = None
         self.operations: Any = None  # backend/operations_agent.py
@@ -586,6 +587,9 @@ class AICopilotAgent:
         task = "" if a.at_door or a.door_tablet or a.confirmed else self.recognise_task(a.said[0])
         if task and on_screen("/api/v1/tasks/") and a.role in ("CENTRAL_ADMIN", "FACILITY_MANAGER"):
             return self._offer_task(a, task)
+        inside = None if a.at_door or a.door_tablet or a.confirmed or not on_screen("/api/v1/interiors/") else self.changes_inside(a.tenant_id, a.said[0], a.role)
+        if inside:  # "put our logo over the entrance": a draft in 3D, see backend/interior_words.py
+            return Answer(inside[0], "change_3d", ui_action=inside[1])
         change = reading.asked_change(a.text)
         question = reading.is_question(a.text)
         if reading.ONLY_STOP.match(a.text) or (

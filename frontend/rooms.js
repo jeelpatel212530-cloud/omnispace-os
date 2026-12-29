@@ -46,7 +46,7 @@
 
     const text = filter.text.trim().toLowerCase();
     const shown = inBuilding.filter((s) => (!filter.state || s.live_state === filter.state) && (!filter.floor || s.floor_name === filter.floor)
-      && (!text || `${s.code} ${s.name} ${words(s.type)}`.toLowerCase().includes(text)));
+      && (!text || `${s.code} ${s.name} ${words(s.type)} ${(s.labels || []).join(" ")} ${(buildingById(s.building_id)?.labels || []).join(" ")}`.toLowerCase().includes(text)));
     const groups = groupBy(shown, (s) => `${s.building_name}, ${s.floor_name}`);
     fill("roomMap", [...groups].sort(([a], [b]) => byFloor(a, b)).map(([name, rooms]) => `
       <h3>${esc(name)} <span class="muted">${rooms.filter((r) => r.live_state === "AVAILABLE").length} of ${rooms.length} free</span></h3>
@@ -115,6 +115,33 @@
   fitPanel();
   $("roomPanel").addEventListener("click", (e) => { if (e.target === e.currentTarget && phone.matches) e.currentTarget.close(); });
 
+  /** What this person may do with a room: [{act, label, look}]. The panel of a room and the 3D view (way.js) offer the same. */
+  function roomButtons(sp) {
+    const closed = sp.live_state === "MAINTENANCE_ACTIVE";
+    const soon = sp.next && new Date(sp.next.start_time) - Date.now() < 15 * 60000;
+    const main = [];
+    const add = (act, label, look = "") => main.push({ act, label, look });
+    if (may("useRoom") && !closed) {
+      if (sp.live_state === "OCCUPIED") add("finishRoom", "Finished: free the room", "primary");
+      else if (sp.now || soon) {
+        add("checkIn", `Check in to ${(sp.now || sp.next).title}`, "primary");
+        if (sp.now) add("finishRoom", "Not taking place: free the room");
+      } else add("checkIn", "Use this room now", "primary");
+      if (sp.freed) add("classIsHere", `${sp.freed.title} is here: give the room back`);
+    } else if (!closed && door?.space_id === sp.space_id && sp.live_state !== "OCCUPIED") {
+      add("checkInAtDoor", "Check in", "primary");
+      if (sp.freed) add("classIsHereAtDoor", `${sp.freed.title === "Booked" ? "We booked it" : `We are ${sp.freed.title}`}: give the room back`);
+    }
+    if (may("book") && !closed) add("bookRoom", "Book this room");
+    if (may("reportFault")) add("reportFault", "Report a fault");
+    if (may("doorCodes")) add("qrOfRoom", "QR code for the door");
+    add("roomTimetable", "Timetable");
+    add("directions", "How to get there");
+    return main;
+  }
+  window.roomButtons = roomButtons;
+  window.roomLine = roomLine;
+
   function drawPanel() {
     const sp = roomById(state.selectedSpaceId);
     if (!sp) {
@@ -123,23 +150,7 @@
     }
     const act = (name, text, look = "", extra = "") => `<button type="button" class="btn ${look}" data-act="${name}" data-id="${esc(sp.space_id)}" ${extra}>${esc(text)}</button>`;
     const closed = sp.live_state === "MAINTENANCE_ACTIVE";
-    const soon = sp.next && new Date(sp.next.start_time) - Date.now() < 15 * 60000;
-    const main = [];
-    if (may("useRoom") && !closed) {
-      if (sp.live_state === "OCCUPIED") main.push(act("finishRoom", "Finished: free the room", "primary"));
-      else if (sp.now || soon) {
-        main.push(act("checkIn", `Check in to ${(sp.now || sp.next).title}`, "primary"));
-        if (sp.now) main.push(act("finishRoom", "Not taking place: free the room"));
-      } else main.push(act("checkIn", "Use this room now", "primary"));
-      if (sp.freed) main.push(act("classIsHere", `${sp.freed.title} is here: give the room back`));
-    } else if (!closed && door?.space_id === sp.space_id && sp.live_state !== "OCCUPIED") {
-      main.push(act("checkInAtDoor", "Check in", "primary"));
-      if (sp.freed) main.push(act("classIsHereAtDoor", `${sp.freed.title === "Booked" ? "We booked it" : `We are ${sp.freed.title}`}: give the room back`));
-    }
-    if (may("book") && !closed) main.push(act("bookRoom", "Book this room"));
-    if (may("reportFault")) main.push(act("reportFault", "Report a fault"));
-    if (may("doorCodes")) main.push(act("qrOfRoom", "QR code for the door"));
-    main.push(act("roomTimetable", "Timetable"), act("directions", "How to get there"));
+    const main = roomButtons(sp).map((b) => act(b.act, b.label, b.look));
 
     const more = [
       may("editCampus") && act("editRoom", "Change room details"),
@@ -152,6 +163,7 @@
     fill("roomInspector", `
       <div class="card-head"><h2 id="roomTitle">${esc(sp.code)} <span class="room-title-name">${esc(sp.name)}</span></h2>${stateBadge(sp.live_state)}</div>
       <p class="muted">${esc([sp.building_name, sp.floor_name, roomSize(sp), words(sp.type)].join(" · "))}</p>
+      ${tagList(sp.labels)}
       ${wishes ? `<div class="notice only-phone">${wishes}</div>` : ""}
       <dl class="facts">
         <dt>Now</dt><dd>${esc(sp.now ? `${sp.now.title}, ${span(sp.now.start_time, sp.now.end_time)}` : sp.live_state === "OCCUPIED" ? "In use without a booking" : "Nothing booked")}</dd>

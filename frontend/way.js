@@ -25,12 +25,14 @@ window.way = (() => {
     const got = await api(`/api/v1/buildings/${encodeURIComponent(buildingId)}/model?tenant_id=${here()}`);
     if (shown.building_id !== got.building_id) floor = 1;
     const same = shown.model && shown.building_id === got.building_id && JSON.stringify(shown.model) === JSON.stringify(got.model);
+    if (shown.building_id !== got.building_id) { view.editor?.leave(true); interior = null; draft = null; }
     if (!same) shown = got; // an unchanged plan stays the same object, so that the detailed 3D view does not build everything anew
     $("buildingPlan").classList.toggle("hidden", !got.model);
     $("noBuildingPlan").classList.toggle("hidden", Boolean(got.model));
     $("noBuildingPlan").textContent = may("tab-building-plans") ? "Nobody has published a plan of this building yet. Draw it under Plan a building; then everybody sees it here and finds the way inside."
       : "There is no plan of this building yet, so the way inside is only described in words.";
     fillStarts();
+    if (got.model) await loadOwn(got.building_id);
     await find();
   }
   function fillStarts() {
@@ -53,19 +55,23 @@ window.way = (() => {
     const outside = out ? `<li><strong>From ${esc(out.from)} to ${esc(out.to)}</strong><p>${out.minutes ? `On foot ${minutes(out.minutes)}.` : "Nobody has entered how far it is."}</p>${out.map_link ? `<a class="btn" target="_blank" rel="noopener" href="${esc(safeUrl(out.map_link))}">Show this part in Google Maps</a>` : ""}</li>` : "";
     return `<ul class="way-steps">${found.parts.map((p, n) => inside(p) + (n ? "" : outside)).join("")}</ul>`;
   }
+  function drawFloors() {
+    const lines = mine()?.lines || [];
+    fill("wayFloors", shown.model.floors.map((f) => `<button type="button" class="pill" data-act="wayFloor" data-floor="${f.number}" aria-pressed="${f.number === floor}">${esc(f.name)}${lines.some((l) => l.floor === f.number) ? " •" : ""}</button>`).join(""));
+  }
   function draw() {
     fill("waySteps", steps());
     if (!shown.model) return;
-    const { floors, size, parts, entrances } = shown.model;
+    const { size, entrances } = shown.model;
     const lines = mine()?.lines || [];
-    fill("wayFloors", floors.map((f) => `<button type="button" class="pill" data-act="wayFloor" data-floor="${f.number}" aria-pressed="${f.number === floor}">${esc(f.name)}${lines.some((l) => l.floor === f.number) ? " •" : ""}</button>`).join(""));
+    drawFloors();
     document.querySelectorAll("#buildingPlan [data-view]").forEach((b) => b.setAttribute("aria-pressed", String((b.dataset.view === "3d") === solid)));
     $("waySvg").classList.toggle("hidden", solid);
     $("waySolid").classList.toggle("hidden", !solid);
     if (solid) return view.draw();
     const svg = $("waySvg");
     svg.setAttribute("viewBox", `-1.5 -2 ${size.w + 3} ${size.d + 4}`);
-    fill(svg, parts.filter((p) => p.floor === floor).map((p) => {
+    fill(svg, parts().filter((p) => p.floor === floor).map((p) => {
       const label = p.code || p.name;
       const text = Math.min(1.5, Math.max(0.55, (p.w / Math.max(4, label.length)) * 1.5));
       const room = isRoom(p) && p.space_id;
@@ -84,15 +90,107 @@ window.way = (() => {
     $("wayTo").value = id;
     return find();
   }
+  // ---- walking in it, and what the institution has put there -----------------------------------------
+  let interior = null; // of this building, from the server
+  let draft = null; // what somebody who may change it is trying out, building_editor.js
+  const own = () => draft || interior;
+  const file = (id) => `/api/v1/interiors/${here()}/files/${encodeURIComponent(id)}`;
+  /** The parts with the names and tags that the institution gives those that are no rooms. The same list as long as nothing has changed. */
+  let named = { of: null, by: null, parts: [] };
+  function parts() {
+    const said = own()?.settings;
+    if (named.of !== shown.model || named.by !== JSON.stringify([said?.names, said?.tags])) {
+      named = { of: shown.model, by: JSON.stringify([said?.names, said?.tags]), parts: shown.model.parts.map((p) => (said?.names?.[p.id] || said?.tags?.[p.id] ? { ...p, name: said.names?.[p.id] || p.name, tags: [...(p.tags || []), ...(said.tags?.[p.id] || [])] } : p)) };
+    }
+    return named.parts;
+  }
+  async function loadOwn(building) {
+    const got = await api(`/api/v1/interiors/${here()}/buildings/${encodeURIComponent(building)}`).catch(() => null); // without it the building is there all the same
+    if (building !== shown.building_id || (interior && got && interior.building_id === got.building_id && interior.version === got.version && JSON.stringify(interior.look) === JSON.stringify(got.look))) return;
+    interior = got;
+  }
+  const LEAVES = ["bookRoom", "roomTimetable", "qrOfRoom", "openRoom"]; // these open another page, so the large view goes away
+  const hooks = {
+    own, url: (id) => file(id), floor: (n) => { if (n !== floor) { floor = n; drawFloors(); } },
+    leaves: (act) => { if (LEAVES.includes(act)) view.close(); },
+    time: () => clock(new Date()), stepFree: () => $("wayStepFree").checked,
+    floorName: (n) => shown.model?.floors.find((f) => f.number === n)?.name || `Floor ${n}`,
+    /** What is known about a room and what this person may do there: the same as in the panel of the room. */
+    room(p) {
+      const sp = p.space_id && roomById(p.space_id);
+      const tags = [...new Set([...(sp?.labels || []), ...(p.tags || [])])];
+      if (!sp) return tags.length ? { lines: [`Tags: ${tags.join(", ")}`] } : null;
+      return { short: window.roomLine(sp), lines: [`${sp.code}, ${sp.name}: ${roomSize(sp)}. ${window.roomLine(sp)}.`, sp.next ? `Next: ${sp.next.title}, ${when(sp.next.start_time)}.` : "", tags.length ? `Tags: ${tags.join(", ")}` : ""], buttons: window.roomButtons(sp).filter((b) => b.act !== "directions").map((b) => ({ ...b, id: sp.space_id })) };
+    },
+    roomLines(id) {
+      const p = shown.model?.parts.find((q) => q.id === id);
+      const sp = p?.space_id && roomById(p.space_id);
+      const b = buildingById(shown.building_id);
+      return sp ? { title: `${sp.code} ${sp.name === sp.code ? "" : sp.name}`, text: [sp.now ? `Now: ${sp.now.title}, until ${clock(sp.now.end_time)}` : window.roomLine(sp), sp.next ? `Next: ${sp.next.title}, ${when(sp.next.start_time)}` : ""].filter(Boolean).join("\n") }
+        : { title: b?.name || "", text: `${state.data.spaces.filter((s) => s.building_id === shown.building_id && s.live_state === "AVAILABLE").length} rooms are free now\n${when(new Date())}` };
+    },
+    pages() {
+      const go = (tab) => () => { view.close(); openSection(tab, { focus: true }); };
+      const room = (act) => (p) => { hooks.leaves(act); return actions[act]({ id: p?.space_id }); };
+      return [["timetable", "Open the timetable", "tab-scheduler"], ["rooms", "See all rooms", "tab-command"], ["map", "Find your way", "tab-wayfinding"], ["assistant", "Ask the assistant", "tab-ai"], ["institution", "Our institution", "tab-org-vault"]].filter(([, , tab]) => may(tab)).map(([id, label, tab]) => ({ id, label, run: go(tab) }))
+        .concat(may("book") ? [{ id: "book", label: "Book this room", run: room("bookRoom") }] : [], may("reportFault") ? [{ id: "fault", label: "Report a fault", run: room("reportFault") }] : []);
+    },
+    way(p) {
+      if (!p.space_id) return false;
+      choose(p.space_id).catch((err) => toast(err.message, true));
+      return true;
+    },
+    edit: () => (may("editInside") && interior ? { label: "Change it", run: () => openEditor().catch((err) => toast(err.message, true)) } : null),
+  };
+  /** The editor over the 3D view, for whoever may change what is in the building. */
+  async function openEditor() {
+    const building = shown.building_id;
+    const at = `/api/v1/interiors/${here()}`;
+    const path = `${at}/buildings/${encodeURIComponent(building)}`;
+    const lists = await api(`${at}/lists`);
+    if (!$("buildingPlan").classList.contains("is-large")) view.large(true);
+    const campus = may("editCampus");
+    const show = (next) => { draft = next; view.draw(); };
+    view.editor = buildingEditor.make(view.play, view.detailed, {
+      lists, get: () => interior, try: show, url: file,
+      async save(content) { interior = await send("PUT", path, { version: interior.version, content }); draft = null; view.draw(); return interior; },
+      files: () => api(`${at}/files`),
+      upload: async (picked) => send("POST", `${at}/files`, { name: picked.name, file_base64: (await readFile(picked, "readAsDataURL")).split(",").pop() }),
+      remove: (id) => api(`${at}/files/${encodeURIComponent(id)}`, { method: "DELETE" }),
+      wish: (text, content, room) => send("POST", `${path}/wish`, { text, content, here: room }),
+      async elsewhere({ space_id: id, name, tags }) {
+        if (!campus) throw new Error("Names and tags of buildings and rooms are changed by those who may change buildings and rooms.");
+        const labels = tags && [...new Set([...((id ? roomById(id) : buildingById(building))?.labels || []), ...tags])];
+        const res = await send("PATCH", id ? `/api/v1/spatial/${here()}/units/${encodeURIComponent(id)}` : `/api/v1/campus/${here()}/buildings/${encodeURIComponent(building)}`, { ...(name ? { name } : {}), ...(labels ? { labels } : {}) });
+        await changed();
+        return `${res.code || res.name} is saved.`;
+      },
+      earlier: async (version) => { const got = await api(`${path}/earlier${version === undefined ? "" : `?version=${version}`}`); return got.content || got.earlier; },
+      room: campus ? (p) => actions.editRoom({ id: p.space_id }) : null,
+      building: () => { const b = buildingById(building); return campus && b ? { name: b.name, tags: b.labels, async save(name, labels) { const res = await send("PATCH", `/api/v1/campus/${here()}/buildings/${encodeURIComponent(building)}`, { name, labels }); await changed(); view.draw(); return `${res.name} is saved.`; } } : null; },
+      done: () => { view.editor = null; show(null); },
+    });
+  }
+  /** From the assistant: the building opens in 3D, and the wish is tried out there as a draft. */
+  actions.tryInside = async ({ building, text }) => {
+    actions.showPlace({ id: building });
+    await show(building, "");
+    await actions.wayView({ view: "3d" });
+    if (!view.detailed || $("waySimple").checked) throw new Error("This needs the detailed 3D view, and this device shows the simple drawing. Try it on another device, or take the tick away at Simple drawing.");
+    if (!view.detailed.isInside()) { floor = 1; view.inside(); }
+    if (!view.editor) await openEditor();
+    await view.editor.wish(text);
+  };
   const view = planView.both("way", () => ({
-    parts: shown.model.parts, storey: shown.model.storey, floors: shown.model.floors.length, size: shown.model.size, title: state.data.buildings.find((b) => b.building_id === shown.building_id)?.name || "", only: $("wayOneFloor").checked ? floor : 0, floor, isFree: (p) => Boolean(p.space_id) && roomById(p.space_id)?.live_state === "AVAILABLE",
+    own: own(), tags: buildingById(shown.building_id)?.labels || [],
+    parts: parts(), storey: shown.model.storey, floors: shown.model.floors.length, size: shown.model.size, title: state.data.buildings.find((b) => b.building_id === shown.building_id)?.name || "", only: $("wayOneFloor").checked ? floor : 0, floor, isFree: (p) => Boolean(p.space_id) && roomById(p.space_id)?.live_state === "AVAILABLE",
     chosen: roomPart()?.id || "", lines: mine()?.lines || [] }), (hit) => {
     if (hit) floor = hit.floor;
     if (hit?.space_id) choose(hit.space_id).catch((err) => toast(err.message, true));
     else draw();
-  });
+  }, hooks);
   actions.wayFloor = ({ floor: n }) => { floor = Number(n); view.open(); draw(); };
-  actions.wayView = ({ view: v }) => { solid = v === "3d"; if (!solid) view.close(); draw(); };
+  actions.wayView = ({ view: v }) => { solid = v === "3d"; if (!solid) view.close(); return draw(); };
   actions.wayTurn = ({ move }) => view.move(move);
   actions.wayPart = ({ id }) => choose(id);
   $("waySvg").addEventListener("keydown", (e) => {
@@ -150,6 +248,6 @@ window.way = (() => {
     document.querySelector("dialog.window [name=position]").value = `${c.latitude.toFixed(6)}, ${c.longitude.toFixed(6)}`;
     return `Entered, to about ${plural(Math.round(c.accuracy), "metre")}. Save it when that is close enough.`;
   };
-  document.addEventListener("institution-changed", () => { stop(); shown = { building_id: "", model: null }; goal = ""; asked = ""; found = null; solid = false; });
+  document.addEventListener("institution-changed", () => { stop(); shown = { building_id: "", model: null }; goal = ""; asked = ""; found = null; solid = false; view.editor?.leave(true); interior = null; draft = null; });
   return { show };
 })();

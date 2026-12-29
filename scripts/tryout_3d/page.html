@@ -22,12 +22,28 @@ files.bell = { url: URL.createObjectURL(new Blob([(() => { // a small bell
 
 let key = "campus", floor = 1, outside = true, chosen = "", view = null, play = null, way = "";
 const without = { on: false };
+const lists = /*LISTS*/;
+let draft = null, editor = null;
+const kindOf = (f) => (f.type?.startsWith("video") ? "video" : f.type?.startsWith("audio") ? "sound" : "picture");
+files.welcome.type = "video/mp4"; files.bell.type = "audio/wav"; for (const [n, name] of [["logo", "Logo"], ["river", "River"], ["fair", "Open day"], ["reading", "Read a book"], ["first", "Welcome picture"], ["welcome", "Welcome video"], ["bell", "Bell"]]) files[n].name = name;
 for (const [k, b] of Object.entries(all)) $("which").add(new Option(`${b.title}, ${b.floors} floor${b.floors > 1 ? "s" : ""}`, k));
 const b = () => all[key];
-const own = () => { const o = b().own; if (!o || without.on) return null; o.look ||= { logo: files.logo.url, colour: "#17355c" }; o.files ||= Object.fromEntries(Object.entries(files).map(([n, f]) => [n, { w: f.w, h: f.h }])); return o; };
+const own = () => { if (draft) return draft; const o = b().own; if (!o || without.on) return null; o.look ||= { logo: files.logo.url, colour: "#17355c" }; o.files ||= Object.fromEntries(Object.entries(files).map(([n, f]) => [n, { w: f.w, h: f.h }])); return o; };
 const named = (names) => { for (const p of b().parts) { p.was ??= p.name; p.name = (names && names[p.id]) || p.was; } };
 const scene = () => ({ parts: b().parts, storey: b().storey, floors: b().floors, size: b().size, title: b().title, tags: own()?.tags || [], floor, outside, chosen: view?.isInside() ? "" : chosen, own: own(), lines: outside ? [] : b().ways[way] || [] });
 const free = (p) => (p.id.charCodeAt(p.id.length - 1) % 3 ? "Free until 14:00" : "In use until 11:00");
+function change() { // the same editor as in OmniSpace. What is saved here stays in this window
+  if (without.on) $("empty").click();
+  b().own ||= { name: "Blue Kestrel University", settings: {}, tags: [], rooms: {}, outside: {}, items: [], rules: [] };
+  own();
+  const show = (next) => { draft = next; named(own()?.settings?.names); draw(); };
+  editor = buildingEditor.make(play, view, { lists, get: () => b().own, try: show, url: (id) => files[id]?.url || "",
+    save: async (next) => { Object.assign(b().own, JSON.parse(JSON.stringify(next))); show(null); return b().own; },
+    files: async () => ({ files: Object.entries(files).filter(([n]) => n !== "logo").map(([n, f]) => ({ file_id: n, name: f.name, kind: kindOf(f), bytes: f.bytes || 90000, w: f.w, h: f.h })), used: 0, most: 0 }),
+    upload: async (f) => { const id = `f${Object.keys(files).length}`; const url = URL.createObjectURL(f); files[id] = { url, name: f.name.replace(/\.[^.]*$/, ""), type: f.type, bytes: f.size }; if (kindOf(f) === "picture") await new Promise((ok, no) => { const i = new Image(); i.onload = () => { Object.assign(files[id], { w: i.naturalWidth, h: i.naturalHeight }); ok(); }; i.onerror = () => { delete files[id]; no(new Error("This is not a picture that can be shown.")); }; i.src = url; }); return { file_id: id, name: files[id].name }; },
+    remove: async (id) => { delete files[id]; }, building: () => ({ name: b().title, tags: b().own.tags, save: async (name, tags) => { b().title = name; b().own.tags = tags; draw(); return `${name} is saved in this window.`; } }),
+    done: () => { editor = null; show(null); } });
+}
 const isRoom = (p) => p && p.code;
 const pretend = (what) => () => play.open("pretend", what, [play.node("p", {}, "In OmniSpace this opens the real page, with what each person may do. In this file nothing is connected.")]);
 const hooks = {
@@ -36,6 +52,7 @@ const hooks = {
   pages: () => [{ id: "timetable", label: "Open the timetable", run: pretend("Timetable") }],
   way: (p) => { if (!b().ways[p.id]) return false; way = p.id; view.draw(); return true; },
   outside: () => { outside = true; view.stand(null); bar(); },
+  edit: { label: "Change it", run: () => change() },
 };
 function bar() {
   const inside = view.isInside();
@@ -47,19 +64,19 @@ function bar() {
   $("says").textContent = inside ? (matchMedia("(pointer: coarse)").matches ? "Round pad: walk. Drag the picture: look around. Press a thing: use it." : "Arrow keys or W A S D: walk. Drag: look around. E or a click: use a thing.") : "Drag to turn, two fingers to come closer. Everything in this file is invented.";
 }
 function start() {
-  play?.dispose(); view?.dispose(); $("stage").innerHTML = '<canvas id="a" tabindex="0" aria-label="The building in 3D"></canvas><canvas id="n" class="names"></canvas>';
+  editor?.leave(true); draft = null; play?.dispose(); view?.dispose(); $("stage").innerHTML = '<canvas id="a" tabindex="0" aria-label="The building in 3D"></canvas><canvas id="n" class="names"></canvas>';
   named(own()?.settings?.names);
   const level = $("level").value;
   view = building3d.solid($("a"), $("n"), scene, (hit) => { if (hit) { outside = false; floor = hit.floor; } chosen = hit?.id || ""; draw(); view.toPart(hit); }, (m) => {
     if (m.floor) floor = m.floor;
     if (m.slow) $("says").textContent = "This device is slow with it. In OmniSpace the simple view would come now.";
-    play?.tell(m);
+    return play?.tell(m);
   }, { live: true, hooks: { url: hooks.url, roomLines: () => { const p = b().parts.find((q) => q.code === "101") || {}; return { title: `${p.name || "Room"} 101`, text: "Now: Physics I, until 11:00\nNext: free until 14:00" }; } }, ...(level ? { level: Number(level), fixed: true } : {}) });
   play = buildingPlay.make($("stage"), view, hooks);
   play.own(own());
   draw();
 }
-function draw() { view.draw(); play.show(); bar(); }
+function draw() { if (draw.own !== own()) { draw.own = own(); play.own(draw.own); } view.draw(); play.show(); bar(); }
 $("floor").onchange = (e) => { const f = Number(e.target.value); outside = !f; if (f) floor = f; draw(); };
 $("inside").onclick = () => {
   if (view.isInside()) { outside = true; view.stand(null); } else {

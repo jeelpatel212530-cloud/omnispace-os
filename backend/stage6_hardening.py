@@ -90,7 +90,7 @@ def build_csp_header() -> str:
         "img-src 'self' data: blob: https:; "
         "font-src 'self' data: https:; "
         "connect-src 'self'; "
-        "media-src 'self' blob:; "
+        "media-src 'self' blob: https:; "  # a video that an institution keeps at its own address; it is only loaded when somebody presses play
         "frame-ancestors 'none'; "
         "base-uri 'self'; "
         f"form-action {form_action}"

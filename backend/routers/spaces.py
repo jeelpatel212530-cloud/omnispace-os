@@ -492,6 +492,7 @@ class BuildingEditReq(Body):
     opens: Optional[str] = Field(None, max_length=5)  # "08:30"
     closes: Optional[str] = Field(None, max_length=5)  # at or before `opens`: on the next day
     open_days: Optional[List[int]] = Field(None, max_length=7)  # 0 is Monday; null is every day
+    labels: Optional[List[str]] = Field(None, max_length=40)  # its own tags, backend/own_tags.py
 
 
 class UnitEditReq(Body):
@@ -508,6 +509,7 @@ class UnitEditReq(Body):
     step_free: Optional[bool] = None
     exam_grade: Optional[bool] = None
     department: Optional[str] = Field(default=None, max_length=80)
+    labels: Optional[List[str]] = Field(default=None, max_length=40)  # its own tags, not its equipment
 
 
 class ArchitecturalUnitCreateReq(Body):

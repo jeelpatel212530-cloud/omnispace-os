@@ -44,6 +44,7 @@ ORG, SLA, GATE = "/api/v1/governance/org/{target_tenant_id}", "/api/v1/sla/{targ
 CAMPUS, SPATIAL, ATT = "/api/v1/campus/{target_tenant_id}", "/api/v1/spatial/{target_tenant_id}", "/api/v1/attendance/{target_tenant_id}"
 WORK, EXAMS = "/api/v1/org-workspace/{target_tenant_id}", "/api/v1/exams/{target_tenant_id}"
 DESIGNS = "/api/v1/building-plans/{target_tenant_id}"
+INSIDE = "/api/v1/interiors/{target_tenant_id}"
 ROOMS = "/api/v1/room-plans/{target_tenant_id}"
 KNOWS = "/api/v1/knowledge/{target_tenant_id}"
 
@@ -92,6 +93,11 @@ RIGHTS: Tuple[Right, ...] = (
          f"POST {SPATIAL}/extract-blueprint", f"POST {SPATIAL}/publish",
          f"GET {DESIGNS}", f"POST {DESIGNS}", f"GET {DESIGNS}/{{plan_id}}", f"GET {DESIGNS}/{{plan_id}}/plan.{{kind}}", f"POST {DESIGNS}/drawing", f"GET {DESIGNS}/{{plan_id}}/drawing.jpg", f"DELETE {DESIGNS}/{{plan_id}}",
          *(f"POST {DESIGNS}/{{plan_id}}/{what}" for what in ("change", "go", "again", "names", "publish")))),
+    Right(
+        "decorate_buildings", "Buildings and repairs", "Change how buildings look in 3D", "Put the logo, pictures, videos, texts and furniture into a building in 3D, and set what happens when people use them.",
+        {}, _raised(MEMBER, TEACHER, MANAGER, to=ADMIN),
+        (f"GET {INSIDE}/lists", f"PUT {INSIDE}/buildings/{{building_id}}", f"GET {INSIDE}/buildings/{{building_id}}/earlier", f"POST {INSIDE}/buildings/{{building_id}}/wish",
+         f"GET {INSIDE}/files", f"POST {INSIDE}/files", f"DELETE {INSIDE}/files/{{file_id}}")),
     Right(
         "ask_visitors", "Visitors", "Ask for visitor passes", "Ask for a pass for a guest.",
         {TEACHER: "YES", MANAGER: "YES"}, _raised(MEMBER, to=TEACHER),

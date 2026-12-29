@@ -36,6 +36,37 @@
 .play-list .play-button.is-here { background: #1d4ed8; }
 .play-list .play-button span { font-size: 0.88rem; color: #cbd5e1; }
 .play-card input[type=search] { width: 100%; min-height: 44px; padding: 8px 12px; font: inherit; color: #f8fafc; background: #0b1120; border: 1px solid #47639a; border-radius: 10px; }
+/* the editor */
+.play-edit { position: absolute; top: 66px; left: 10px; bottom: 10px; width: min(400px, calc(100% - 20px)); display: flex; flex-direction: column; padding: 10px 14px; background: rgba(17, 26, 46, 0.98); border: 1px solid #35507f; border-radius: 16px; box-shadow: 0 10px 34px rgba(2, 6, 23, 0.55); z-index: 3; }
+.play-edit header { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.play-edit h3 { margin: 4px 0; font-size: 1.1rem; }
+.play-edit h4 { margin: 16px 0 6px; font-size: 1rem; }
+.play-edit p { margin: 6px 0; line-height: 1.45; }
+.play-edit.is-busy { cursor: progress; }
+.edit-head { margin: 4px 0; }
+.edit-says { min-height: 1.3em; }
+.edit-says.is-wrong { color: #fecaca; }
+.edit-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 2px 10px; }
+.edit-two { grid-template-columns: 1fr 1fr; }
+.edit-field { display: block; margin: 8px 0; }
+.edit-field > span { display: block; margin-bottom: 3px; color: #cbd5e1; font-size: 0.9rem; }
+.edit-field small { display: block; margin-top: 3px; color: #b6c3d6; }
+.play-edit input:not([type=checkbox]):not([type=color]), .play-edit select, .play-edit textarea { width: 100%; min-height: 44px; padding: 8px 10px; font: inherit; color: #f8fafc; background: #0b1120; border: 1px solid #47639a; border-radius: 10px; }
+.play-edit input[type=color] { width: 74px; height: 44px; padding: 3px; background: #0b1120; border: 1px solid #47639a; border-radius: 10px; }
+.play-edit input[type=checkbox] { width: 20px; height: 20px; flex: none; }
+.play-edit button:disabled { opacity: 0.5; cursor: default; }
+.edit-tick { display: flex; align-items: center; gap: 10px; min-height: 44px; }
+.edit-colour { display: flex; align-items: flex-end; gap: 10px; }
+.edit-colour .edit-small { margin-bottom: 8px; }
+.play-edit .edit-link { padding: 4px 0; background: none; border: 0; color: #93c5fd; }
+.play-edit .edit-danger { background: #5b1a24; border-color: #f87171; }
+.edit-wish { display: grid; gap: 8px; margin: 10px 0; padding: 10px; background: #0f1b33; border: 1px solid #35507f; border-radius: 12px; }
+.edit-action, .edit-files { margin: 10px 0; padding: 8px 12px 12px; border: 1px solid #35507f; border-radius: 12px; }
+.edit-all { display: grid; gap: 8px; margin: 10px 0; padding: 0; list-style: none; }
+.edit-all li { display: grid; grid-template-columns: 58px 1fr auto; align-items: center; gap: 10px; overflow-wrap: anywhere; }
+.edit-all img, .edit-kind { display: grid; place-items: center; width: 58px; height: 44px; object-fit: cover; background: #0b1120; border-radius: 8px; }
+.edit-back { position: absolute; left: 50%; top: 66px; transform: translateX(-50%); background: #1d4ed8 !important; z-index: 3; }
+.is-editing .play-where { visibility: hidden; }
 @media (pointer: coarse) {
   .play-stick { display: block; }
   .play-act kbd { display: none; }
@@ -45,5 +76,8 @@
 @media (max-width: 620px) {
   .play { font-size: 0.92rem; }
   .play-card { top: auto; right: 0; left: 0; bottom: 0; width: 100%; max-height: 64%; border-radius: 16px 16px 0 0; }
+  .play-edit { top: auto; left: 0; right: 0; bottom: 0; width: 100%; height: 52%; border-radius: 16px 16px 0 0; }
+  .is-editing .play-stick { bottom: calc(52% + 10px); width: 92px; height: 92px; }
+  .is-editing .play-act { bottom: calc(52% + 14px); }
 }
 @media (prefers-reduced-motion: no-preference) { .play-says { transition: opacity 0.25s; } }

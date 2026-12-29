@@ -53,6 +53,14 @@ CREATE TABLE IF NOT EXISTS omnispace_archive (
 );
 CREATE INDEX IF NOT EXISTS omnispace_archive_by_age ON omnispace_archive (tenant_id, collection, over_since, record_id);
 
+-- Pictures, videos and sounds that institutions show in their buildings in 3D, as base64 text (backend/own_files.py).
+CREATE TABLE IF NOT EXISTS omnispace_files (
+    tenant_id TEXT NOT NULL,
+    file_id TEXT NOT NULL,
+    data TEXT NOT NULL,
+    PRIMARY KEY (tenant_id, file_id)
+);
+
 -- The number of the last saved change per institution. epoch goes up when its data was replaced as a whole.
 CREATE TABLE IF NOT EXISTS omnispace_versions (
     tenant_id TEXT PRIMARY KEY,
@@ -149,7 +157,7 @@ DECLARE
     named CONSTANT TEXT := 'COALESCE(current_setting(''app.current_tenant_id'', true), '''')';
 BEGIN
     -- An institution's data: nothing is visible until an institution is named.
-    FOREACH t IN ARRAY ARRAY['omnispace_records', 'omnispace_logs', 'omnispace_occupancy_hours', 'omnispace_archive'] LOOP
+    FOREACH t IN ARRAY ARRAY['omnispace_records', 'omnispace_logs', 'omnispace_occupancy_hours', 'omnispace_archive', 'omnispace_files'] LOOP
         EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t);
         EXECUTE format('ALTER TABLE %I FORCE ROW LEVEL SECURITY', t);
         EXECUTE format('DROP POLICY IF EXISTS one_institution ON %I', t);
