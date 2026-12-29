@@ -149,6 +149,7 @@ def main() -> None:
     args.add_argument("--minutes", type=float, default=300, help="stops after that time")
     a = args.parse_args()
 
+    import tests.conftest  # noqa: F401  (first of all: a temporary database, never the real one)
     import backend.knowledge as knowledge
     import backend.main as main_mod
     import backend.assistant_model as assistant_model
