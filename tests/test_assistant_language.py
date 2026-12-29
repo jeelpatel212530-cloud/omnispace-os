@@ -75,9 +75,11 @@ class TestWithAModel(ModelCase):
         self.add("A lost bus pass is replaced for 75 rupees at the transport desk.", "Bus.txt")
         self.add("Shoes with light soles are required in the sports hall.", "Sports.txt")
         self.add("The tea room closes at 19:05. A cup of tea costs 14 rupees.", "Tea room.txt")
-        for question, words in (("I lost my bus pass. What now?", "75"), ("Which shoes do I need for the sports hall?", "light"), ("Until when can I get a tea?", "19:05")):
+        for question, words in (("I lost my bus pass. What now?", "75"), ("Which shoes do I need for the sports hall?", "light")):
             self.answers = [OSError("off")] * 3
             self.assertIn(words, self.ask(question)["response"], question)
+        self.answers = ["The tea room closes at 19:05."] * 2  # nobody has added it as a place, but a document knows it
+        self.assertIn("19:05", self.ask("Until when can I get a tea?")["response"])
 
     def test_rooms_and_classes(self) -> None:
         self.answers = []

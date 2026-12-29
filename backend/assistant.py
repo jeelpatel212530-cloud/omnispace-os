@@ -671,10 +671,10 @@ class AICopilotAgent:
         books = change != "book" or bool(current_rights().get("book_rooms", ROLE_PERMISSIONS.get(a.role, {}).get("schedule_events")))
         return books and change not in ("move_booking", "hoarding") and on_screen(SCREEN_PATHS.get(change, ""))
 
-    def _in_documents(self, a: Asked, question: str) -> bool:
+    def _in_documents(self, a: Asked, question: str, least: float = 0.5) -> bool:
         """Whether a document is clearly about it, by its words or by its meaning."""
         found = self.knowledge.search(a.tenant_id, a.role, question) if self.knowledge else []
-        return bool(found) and (max(p.covers for p in found) >= 0.5 or max(p.close for p in found) >= 0.58)
+        return bool(found) and (max(p.covers for p in found) >= least or max(p.close for p in found) >= 0.58)
 
     def _translated(self, a: Asked) -> str:
         own = next(iter(self.models.one(a.org, "local", "question", TRANSLATE)), None)
@@ -698,7 +698,8 @@ class AICopilotAgent:
                 except (PermissionDeniedError, ValueError):
                     pass
             a = again
-        if (answer.tool in _STRAYS or answer.tool == "campus_places" and answer.text.startswith("There is no")) and not _ABOUT_ROOMS.search(a.text) and not Rooms(self.store, a.tenant_id).named(a.text) and self._in_documents(a, a.text):
+        no_place = answer.tool == "campus_places" and answer.text.startswith("There is no")
+        if (answer.tool in _STRAYS or no_place) and not _ABOUT_ROOMS.search(a.text) and not Rooms(self.store, a.tenant_id).named(a.text) and self._in_documents(a, a.text, 0.3 if no_place else 0.5):
             answer = self._help(a, Rooms(self.store, a.tenant_id))
         answer = self._from_documents_or_model_in(a, answer, on_screen, spoken, english)
         if foreign and answer.tool == "help":
