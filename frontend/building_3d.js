@@ -545,7 +545,7 @@ const building3d = (() => {
     // ---- the way, the chosen room -------------------------------------------------------------------
     let marks = new THREE.Group();
     const flat = (color, opacity, through) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthTest: !through, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
-    const inks = { way: flat(0xfde047, 1, false), wayBehind: flat(0xfde047, 0.38, true), arrow: flat(0x9a3412, 1, false), room: flat(0xfde047, 0.16, false), edge: flat(0xfde047, 0.95, true), wrong: flat(0xdc2626, 0.42, false) };
+    const inks = { way: flat(0xfde047, 1, false), wayBehind: flat(0xfde047, 0.62, true), arrow: flat(0x9a3412, 1, false), room: flat(0xfde047, 0.16, false), edge: flat(0xfde047, 0.95, true), wrong: flat(0xdc2626, 0.42, false) };
     function drawMarks({ lines = [], chosen, isWrong = () => false }) {
       world.remove(marks);
       marks.traverse((m) => m.geometry?.dispose());
@@ -556,14 +556,14 @@ const building3d = (() => {
         const y = (line.floor - 1) * plan.storey + 0.05;
         const [ribbon, arrows] = [new Solids(), new Solids()];
         line.points.forEach(([x, z], n) => {
-          ribbon.post(x, y - 0.01, z, 0.01, 0.19, 0xffffff, { sides: 12 });
+          ribbon.post(x, y - 0.01, z, 0.01, 0.24, 0xffffff, { sides: 12 });
           if (!n) return void ribbon.post(x, y - 0.01, z, 0.012, 0.42, 0xffffff, { sides: 18 });
           const [px, pz] = line.points[n - 1];
           const long = Math.hypot(x - px, z - pz);
           if (long < 0.01) return;
           const [ux, uz] = [(x - px) / long, (z - pz) / long];
           const at = (t, s, h = y) => [px + ux * t - uz * s, h, pz + uz * t + ux * s];
-          ribbon.face([at(0, -0.19), at(0, 0.19), at(long, 0.19), at(long, -0.19)], [0, 1, 0], 0xffffff, [[0, 0], [1, 0], [1, 1], [0, 1]]);
+          ribbon.face([at(0, -0.24), at(0, 0.24), at(long, 0.24), at(long, -0.24)], [0, 1, 0], 0xffffff, [[0, 0], [1, 0], [1, 1], [0, 1]]);
           for (let t = 1; t < long - 0.5; t += 1.6) arrows.face([at(t - 0.12, -0.12, y + 0.012), at(t - 0.12, 0.12, y + 0.012), at(t + 0.16, 0.001, y + 0.012), at(t + 0.16, -0.001, y + 0.012)], [0, 1, 0], 0xffffff, [[0, 0], [1, 0], [1, 1], [0, 1]]);
         });
         add(ribbon, "wayBehind", 4); add(ribbon, "way", 5); add(arrows, "arrow", 6);
