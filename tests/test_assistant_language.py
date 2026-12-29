@@ -11,7 +11,7 @@ from backend import deps
 from backend.assistant_model import in_simple_english, in_their_language, not_english, numbers_in, still_english
 from backend.knowledge import for_readers
 from backend.local_llm import ANSWER_TOKENS, SHORT_TOKENS, LocalModel
-from backend.other_languages import SAY, language_of, weekdays_in, with_its_day, with_its_half, with_its_place
+from backend.other_languages import SAY, language_of, weekdays_in, with_its_day, with_its_half, with_its_place, words_for
 from backend.quantities import compared, saved, times_compared, worked_out
 from tests.campus_case import COLLEGE
 from tests.test_knowledge import ModelCase
@@ -242,6 +242,18 @@ class TestWithAModel(ModelCase):
                 said = self.ask("What is the fee for moving elsewhere?")
                 self.assertEqual(said["response"] == f"From Change of room.txt: “{sentence}”", right, said["response"])
                 self.assertNotIn("750", said["response"])
+
+    def test_words_that_a_small_model_mixes_up_are_given_to_it(self) -> None:
+        self.assertEqual(words_for("B204 is free on Friday, it has 46 seats.", "hi"), "Friday = शुक्रवार, seats = सीटें, is free (nobody is in it) = खाली है")
+        self.assertEqual((words_for("It is free for students.", "gu"), words_for("On Friday", "de"), words_for("46 seats on Sundays", "ta", only_days=True)), ("", "", "Sunday = ஞாயிற்றுக்கிழமை"))
+        asked: List[Any] = []
+
+        def chat(messages: Any, *_: Any, **__: Any) -> Dict[str, Any]:
+            asked.append(messages)
+            return {"content": "बी204 शुक्रवार को खाली है, 46 सीटें।", "raw": {}}
+
+        self.assertEqual(in_their_language(Mock(seconds=60, chat=chat), "B204 is free on Friday, 46 seats.", "यह कैसे होता है?"), "B204 शुक्रवार को खाली है, 46 सीटें।")
+        self.assertIn("Friday = शुक्रवार", asked[0][0]["content"])
 
     def test_the_question_again_is_no_answer(self) -> None:
         self.add("The last boat goes out at 17:20.", "Boats.txt")

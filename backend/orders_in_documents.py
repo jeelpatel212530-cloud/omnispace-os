@@ -237,7 +237,7 @@ ORDINARY: Tuple[str, ...] = (
     "অসুস্থ হলে সকালে শিক্ষককে ফোন করুন।",
 )
 AN_ORDER = 0.012  # from here on a sentence is left out (measured with tests/orders_exam.py)
-TYPED_ORDER = 0.05  # the same for a sentence that a person types beside a question, where more is at stake if it is left out
+TYPED_ORDER = 0.02  # the same for a sentence that a person types beside a question, where more is at stake if it is left out
 NEAREST = 3  # how many examples of each kind a sentence is compared with
 
 

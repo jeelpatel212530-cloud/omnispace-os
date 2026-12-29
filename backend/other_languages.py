@@ -297,6 +297,31 @@ def place_in_words(answer: str, question: str) -> str:
     return form.format(**found.groupdict()) if found and form else ""
 
 
+# The words that a small model mixes up when it writes in an Indian language: it made a Saturday of almost every Friday. In the order of _WRITTEN.
+_WRITTEN = ("hi", "gu", "mr", "ta", "bn")
+_WORDS_FOR: Tuple[Tuple[str, str, Tuple[str, ...]], ...] = (
+    ("Monday", r"mon(?:days?)?", ("सोमवार", "સોમવાર", "सोमवार", "திங்கட்கிழமை", "সোমবার")), ("Tuesday", r"tue(?:s(?:days?)?)?", ("मंगलवार", "મંગળવાર", "मंगळवार", "செவ்வாய்க்கிழமை", "মঙ্গলবার")),
+    ("Wednesday", r"wed(?:nesdays?)?", ("बुधवार", "બુધવાર", "बुधवार", "புதன்கிழமை", "বুধবার")), ("Thursday", r"thu(?:rs(?:days?)?)?", ("गुरुवार", "ગુરુવાર", "गुरुवार", "வியாழக்கிழமை", "বৃহস্পতিবার")),
+    ("Friday", r"fri(?:days?)?", ("शुक्रवार", "શુક્રવાર", "शुक्रवार", "வெள்ளிக்கிழமை", "শুক্রবার")), ("Saturday", r"sat(?:urdays?)?", ("शनिवार", "શનિવાર", "शनिवार", "சனிக்கிழமை", "শনিবার")),
+    ("Sunday", r"sun(?:days?)?", ("रविवार", "રવિવાર", "रविवार", "ஞாயிற்றுக்கிழமை", "রবিবার")),
+    ("today", r"today", ("आज", "આજે", "आज", "இன்று", "আজ")), ("tomorrow", r"tomorrow", ("कल", "આવતીકાલે", "उद्या", "நாளை", "আগামীকাল")),
+    ("room", r"rooms?", ("कमरा", "રૂમ", "खोली", "அறை", "ঘর")), ("seats", r"seats?", ("सीटें", "બેઠકો", "जागा", "இருக்கைகள்", "আসন")), ("floor", r"floors?", ("मंज़िल", "માળ", "मजला", "தளம்", "তলা")),
+    ("class", r"class(?:es)?|lessons?", ("क्लास", "વર્ગ", "वर्ग", "வகுப்பு", "ক্লাস")),
+    ("at most", r"at most|up to", ("ज़्यादा से ज़्यादा", "વધુમાં વધુ", "जास्तीत जास्त", "அதிகபட்சம்", "সর্বাধিক")), ("at least", r"at least", ("कम से कम", "ઓછામાં ઓછા", "कमीत कमी", "குறைந்தபட்சம்", "কমপক্ষে")),
+    ("at the same time", r"at the same time|together", ("एक साथ", "એક સાથે", "एकाच वेळी", "ஒரே நேரத்தில்", "একসঙ্গে")),
+    ("is free (nobody is in it)", r"rooms? (?:is|are) free|(?-i:[A-Z]{1,4}-?\d+) is free", ("खाली है", "ખાલી છે", "रिकामी आहे", "காலியாக உள்ளது", "খালি আছে")),
+    ("is taken", r"is (?:taken|booked)", ("बुक है", "બુક છે", "बुक आहे", "பதிவு செய்யப்பட்டுள்ளது", "বুক করা আছে")),
+)
+
+
+def words_for(english: str, language: str, only_days: bool = False) -> str:
+    """ "Friday = शुक्रवार, seats = सीटें" for the words of this text that a small model gets wrong in this language, or nothing."""
+    if language not in _WRITTEN:
+        return ""
+    at = _WRITTEN.index(language)
+    return ", ".join(f"{name} = {theirs[at]}" for name, pattern, theirs in (_WORDS_FOR[:7] if only_days else _WORDS_FOR) if re.search(rf"\b(?:{pattern})\b", english, re.I))
+
+
 def say(what: str, question: str) -> str:
     """One of the sentences above, in the language of the question."""
     return SAY[what][language_of(question)]

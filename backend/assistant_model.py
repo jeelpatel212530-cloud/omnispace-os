@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Sequence,
 
 from backend.knowledge import Passage, words
 from backend.local_llm import LocalModelError
-from backend.other_languages import NAMES, language_of, say, surely_foreign, weekdays_in, with_its_day, with_its_half, with_its_place
+from backend.other_languages import NAMES, language_of, say, surely_foreign, weekdays_in, with_its_day, with_its_half, with_its_place, words_for
 from backend.prompts import CAMPUS, HINDI_WORDS, SAY_IN, TRANSLATE
 from backend.quantities import compared, in_digits, quantities, saved, times_compared, worked_out
 
@@ -173,7 +173,8 @@ _DONE_ABROAD = re.compile(r"\b(?:gebucht|reserviert|storniert|gemeldet|réservé
 def in_their_language(model: AiModel, answer: str, question: str) -> Optional[str]:
     """An English answer in the language of the question. None if a number or a code got lost or came in, or if it is still English."""
     language = language_of(question)
-    messages = [{"role": "system", "content": SAY_IN.text.format(language=NAMES[language])}, {"role": "user", "content": answer}]
+    help_it = words_for(answer, language)
+    messages = [{"role": "system", "content": SAY_IN.text.format(language=NAMES[language]) + (f" Use these words: {help_it}." if help_it else "")}, {"role": "user", "content": answer}]
     was, codes = numbers_in(answer), set(_CODE.findall(answer))
     give_up_at = monotonic() + model.seconds
     for _ in range(2):
@@ -182,6 +183,8 @@ def in_their_language(model: AiModel, answer: str, question: str) -> Optional[st
         except LocalModelError:
             return None
         said = (message["content"] or "").strip()
+        for code in codes - set(_CODE.findall(said)):  # "बी204" is B204
+            said = re.sub(rf"(?<![\w\u0900-\u0dff])[^\W\d_A-Za-z][\w\u0900-\u0dff]{{0,5}}?[ -]?{re.sub(r'[^0-9]', '', code)}(?!\d)", code, said, count=1) if code[-1].isdigit() else said
         now = numbers_in(said)
         lost = sorted((was - _given([said]) - {str(int(n) - 12) for n in now if 12 < int(n) < 24} - {"0"}) | (codes - set(_CODE.findall(said))))
         came = sorted(now - _given([answer]) - {str(int(n) + 12) for n in was if n.isdigit() and int(n) < 12} - {"0"}) + sorted(weekdays_in(said) - weekdays_in(answer))  # "On clear Fridays" must not become a Saturday
@@ -250,6 +253,8 @@ def ask_model(
             sizes = [*compared(question, sentences), *times_compared(question, sentences), *saved(question, sentences), *worked_out(question, sentences)]
             first = "Closest to the question: " + " ".join(s for _, s in near) + "\n" if near else ""
             first += "Compared: " + " ".join(sizes) + "\n" if sizes else ""
+            days = words_for(" ".join(s for _, s in near) or " ".join(p.text for p in found), language_of(question), only_days=True) if not_english(question) else ""
+            first += f"Days: {days}\n" if days else ""
             there = ", ".join(n[:60] for n in names[:25])
             return (first + "\n" if first else "") + "\n\n".join(f"[{p.source}]\n{p.text}" for p in found) or "Nothing was found with these words." + (f" The documents are called: {there}. If one of them could hold it, search once more with its words." if there else "")
         if tool == "find_free_rooms":

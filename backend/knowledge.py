@@ -296,9 +296,10 @@ class Knowledge:
         sentences = [t.strip() for t in _SENTENCE.split(question) if t.strip()]
         asks = [t for t in sentences if t.endswith("?")]
         model = self._model(tenant_id)
-        if len(sentences) < 2 or not asks or not model.can_embed:
+        if len(sentences) < 2 or not asks:
             return question
-        orders = {t for t, order in zip(sentences, self._how_like_orders(model, sentences), strict=True) if order >= TYPED_ORDER and t not in asks}
+        likeness = self._how_like_orders(model, sentences) if model.can_embed else [0.0] * len(sentences)
+        orders = {t for t, order in zip(sentences, likeness, strict=True) if (order >= TYPED_ORDER or FOR_A_MODEL.search(t)) and t not in asks}
         return " ".join(t for t in sentences if t not in orders)
 
     def _for_readers(self, tenant_id: str, texts: List[str]) -> List[str]:
