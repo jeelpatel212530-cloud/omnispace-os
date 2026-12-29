@@ -3,10 +3,12 @@
 import base64
 import copy
 import json
+import os
 import re
 import struct
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import cv2
 import numpy as np
@@ -261,6 +263,20 @@ class TestWhoMay(CampusCase):
         res = self.call("PUT", f"{as_theirs}/buildings/{building}", theirs, {"version": 0, "content": stolen})
         self.assertEqual(res.status_code, 400)
         self.assertIn("not there any more", res.json()["detail"])
+
+    def test_files_come_back_with_a_backup(self) -> None:
+        from backend import backup
+
+        persistence.save_store(self.store)
+        film = self.upload(FILM, "Welcome.mp4")
+        with patch.dict(os.environ, {"BACKUP_KEY": "b" * 20 + "7Tz1" * 5}):
+            document = backup.make(persistence, COLLEGE)
+            with persistence.transaction_of(COLLEGE) as db:
+                db.execute("DELETE FROM omnispace_files WHERE tenant_id = ?", (COLLEGE,))
+            backup.restore(persistence, document, replace=True)
+        with persistence.transaction_of(COLLEGE) as db:
+            kept = db.execute("SELECT data FROM omnispace_files WHERE tenant_id = ? AND file_id = ?", (COLLEGE, film["file_id"])).fetchone()
+        self.assertEqual(self.call("GET", f"{BASE}/files/{film['file_id']}", self.student).content, base64.b64decode(kept[0]))
 
     def test_a_building_has_a_name_and_tags_of_its_own(self) -> None:
         path = f"/api/v1/campus/{COLLEGE}/buildings/{self.building}"

@@ -90,7 +90,7 @@ from place to place without the walk, and sound is off until somebody switches i
 ## Make a building your own
 
 *Stand inside*, then *Change it*, for the admin and for everybody with the right *Change how buildings look in 3D* ([extra_roles.md](extra_roles.md)). Press a wall, the floor or a thing and choose. Only you see the draft, *Undo* takes a step back,
-*Try it* lets you walk through it, and *Save for everybody* puts it into effect. The last ten states can be brought back.
+*Try it* lets you walk through it, and *Save for everybody* puts it into effect. The last five states can be brought back.
 
 | What | Choices |
 | --- | --- |

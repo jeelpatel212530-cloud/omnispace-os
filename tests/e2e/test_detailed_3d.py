@@ -287,9 +287,13 @@ def an_institution_makes_a_building_its_own(browser: Browser) -> None:
     picture(page, "own_editor")
     edit.locator(".play-close").first.click()
     page.locator("#waySolid [data-does=large]").click()
-    # a name of one's own for a building is in the ordinary pages, so a tag is given there
-    building = page.evaluate("() => state.data.buildings.find((b) => b.name === 'Raman Block').building_id")
-    assert building and not a.errors, a.errors
+    # said to the assistant: it offers to try it, and the draft opens in 3D. Closed without saving, nothing of it is left
+    page.evaluate("() => { window.askedIn3d = actions.tryInside({ building: state.data.buildings.find((b) => b.name === 'Raman Block').building_id, text: 'put three plants in the hall' }); }")
+    expect(edit).to_contain_text("only a draft", timeout=60000)
+    page.evaluate("() => window.askedIn3d")
+    edit.get_by_role("button", name="Undo").click()
+    edit.locator(".play-close").first.click()
+    assert not a.errors, a.errors
     w = detailed(browser, size=jobs.PHONE)
     page = w.page
     page.locator("#waySolid [data-does=large]").click()
