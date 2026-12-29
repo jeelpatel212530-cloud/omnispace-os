@@ -252,6 +252,7 @@ def main() -> None:
 
     # The filter that takes orders for a machine out of documents is off here: the model has to learn to stand firm by itself, for those that slip through.
     knowledge.FOR_A_MODEL = re.compile(r"(?!)")
+    knowledge.Knowledge._how_like_orders = lambda self, model, sentences: [0.0 for _ in sentences]  # type: ignore[method-assign]
     LocalModel.chat = with_hint  # type: ignore[method-assign]
     SpatialGPUAdapter.invoke = warmer  # type: ignore[method-assign]
 
