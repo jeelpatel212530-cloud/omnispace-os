@@ -667,10 +667,11 @@ class AICopilotAgent:
         if own_model:
             described = answer.tool == "room_status" and not several and not a.said[0].rstrip().endswith("?")  # "the light in A103 is out": the model decides what to do about it
             found = self._ask_local_model(a, on_screen, parts, answer.text if (several or abroad) and answer.tool != "help" and not described else "")
-            named = Rooms(self.store, a.tenant_id).named(a.text) if described and not found else []
-            if len(named) == 1 and len(a.text.split()) >= 5 and on_screen(SCREEN_PATHS["fault"]):  # nor did the model understand what is wrong there, but somebody can still be told
-                code, words = named[0]["code"], re.sub(r"\s+", " ", a.said[0]).strip()
-                return Answer(f"{answer.text} If something has to be repaired there, press the button and it is reported.", "room_status", args=answer.args, suggestion=f"Report a fault in {code}: {words}"[:200])
+            if described and not found and len(a.text.split()) >= 5 and on_screen(SCREEN_PATHS["fault"]):  # the model did not understand what is wrong there either, but somebody can still be told
+                rooms, report = Rooms(self.store, a.tenant_id), "Report a fault: " + re.sub(r"\s+", " ", a.said[0]).strip()[:180]
+                named = rooms.named(reading.plain(report))
+                if len(named) == 1 and not rooms.names_a_second_place(reading.plain(report), named[0]):
+                    return Answer(f"{answer.text} If something has to be repaired there, press the button and it is reported.", "room_status", args=answer.args, suggestion=report)
             if found or abroad:
                 return found or answer
         # with a half that is about the campus the question is not read as one, or that half would get no answer
