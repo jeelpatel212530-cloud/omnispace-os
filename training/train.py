@@ -48,7 +48,7 @@ def prepared(tokenizer: Any, example: Dict[str, Any]) -> Optional[Tuple[List[int
     return ids, [n for n, (a, b) in enumerate(read["offset_mapping"]) if any(start <= a and b <= end for start, end in found) and n > 0]
 
 
-def tune(examples: Path, folder: Path, base: str, words: str, minutes: float, rate: float, rank: int, passes: float, seed: int) -> None:
+def tune(examples: Path, folder: Path, base: str, words: str, minutes: float, rate: float, rank: int, passes: float, seed: int, together: int) -> None:
     import torch
     from peft import LoraConfig, get_peft_model, prepare_model_for_kbit_training
     from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
@@ -99,7 +99,6 @@ def tune(examples: Path, folder: Path, base: str, words: str, minutes: float, ra
         model.train()
         return said
 
-    together, began = 8, time.monotonic()
     steps = max(1, math.ceil(len(data) * passes / together))
     best, history = exam(), []
     history.append({"step": 0, "kept_out": round(best, 4)})
@@ -169,11 +168,12 @@ def main() -> None:
     one.add_argument("--rank", type=int, default=16)
     one.add_argument("--passes", type=float, default=2, help="how often every example is seen")
     one.add_argument("--seed", type=int, default=7)
+    one.add_argument("--together", type=int, default=8, help="examples for one step")
     two = ways.add_parser("merge")
     two.add_argument("folder", type=Path)
     a = args.parse_args()
     if a.way == "tune":
-        tune(a.examples, a.folder, a.base, a.words_of, a.minutes, a.rate, a.rank, a.passes, a.seed)
+        tune(a.examples, a.folder, a.base, a.words_of, a.minutes, a.rate, a.rank, a.passes, a.seed, a.together)
     else:
         merge(a.folder)
 
