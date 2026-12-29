@@ -23,13 +23,14 @@ class TestUnderstanding(unittest.TestCase):
             ("Create a new academic building with five floors.", "BUILDING"), ("Allocate classrooms for 2,000 students.", "SEATS"),
             ("Generate next month's examination timetable.", "EXAMS"), ("Optimize classroom utilization.", "ROOMS"),
             ("Generate an institutional performance report.", "REPORT"), ("Plan the exams for March", "EXAMS"), ("please fix the double bookings", "ROOMS"),
+            ("Design a hostel with 40 rooms", "BUILDING"), ("We need a new clinic with three floors and a lift", "BUILDING"),
         ):
             self.assertEqual(sv.recognised(text), task, text)
 
     def test_what_the_assistant_does_itself_stays_with_it(self) -> None:
         for text in ("Find available classrooms for tomorrow.", "Show students whose attendance is below 75%.", "Compare department-wise attendance.", "Book a room for 40 people tomorrow at 10",
                      "Report a broken projector in A101", "When is the exam timetable published?", "Do not create a new building with two floors", "Which building has five floors?",
-                     "Assign a room for 30 students", "The exam plan is wrong", "Release A101"):
+                     "Assign a room for 30 students", "The exam plan is wrong", "Release A101", "Plan a party in the guest house with 20 rooms", "I need a seminar hall with rooms nearby", "How do I draw a house with two floors?"):
             self.assertEqual(sv.recognised(text), "", text)
 
     def test_periods(self) -> None:
