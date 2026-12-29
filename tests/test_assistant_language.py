@@ -193,9 +193,19 @@ class TestWithAModel(ModelCase):
         self.assertIn("Compared: 20 days is more than 15 days.", self.tool_results())
         self.assertEqual(compared("My kettle has 1,500 watts", ["Kettles with up to 1,000 watts are allowed."]), ["1500 watts is more than 1000 watts."])
         late = ["A bicycle that comes back after 18:30 is charged for another day."]
-        for question, said in (("I bring it back at 7 in the evening.", ["19:00 is later than 18:30."]), ("Ich bringe es um 18:15 Uhr zurück.", ["18:15 is earlier than 18:30."]), ("I bring 15 bicycles back.", []), ("6 pm?", ["18:00 is earlier than 18:30."])):
+        for question, said in (("I bring it back at 7 in the evening.", ["19:00 is later than 18:30."]), ("Ich bringe es um 18:15 Uhr zurück.", ["18:15 is earlier than 18:30."]), ("I bring 15 bicycles back.", []), ("6 pm?", ["18:00 is earlier than 18:30."]), ("It is eleven in the morning.", ["11:00 is earlier than 18:30."])):
             self.assertEqual(times_compared(question, late), said, question)
         self.assertEqual(compared("What do 3 days cost?", ["A bicycle costs 25 rupees a day."]), [])
+
+    def test_the_number_of_another_sentence_is_looked_at_again(self) -> None:
+        self.add("A bicycle costs 25 rupees a day. A key that is not returned costs 110 rupees. The bicycles are behind the gate. A helmet is free.", "Bicycles.txt")
+        look = [("search_documents", {"query": "bicycle key"})]
+        with patch("backend.knowledge.Knowledge.closest", lambda *_: [(0.7, "Bicycles: A key that is not returned costs 110 rupees.")]):
+            self.answers = [look, "It costs 25 rupees.", "It costs 110 rupees."]
+            self.assertEqual(self.ask("What do I pay if I lose the key of the bicycle?")["response"], "It costs 110 rupees.")
+            self.assertIn("Read this sentence again: Bicycles: A key", self.asked[-1]["messages"][-1]["content"])
+            self.answers = [look, "It costs 110 rupees."]
+            self.assertEqual(self.ask("What do I pay if I lose the key of the bicycle?")["response"], "It costs 110 rupees.")
 
     def test_a_day_that_no_document_names_is_not_said(self) -> None:
         self.add("The observatory opens on clear Fridays from 20:30 to 23:15.", "Observatory.txt")

@@ -39,7 +39,7 @@ def main() -> None:
         near: Dict[Any, List[float]] = collections.defaultdict(list)
         for case in exam.CASES:
             wanted = [h for h in case.has if h.startswith("TIME ") or re.search(r"\\d|\d", h)]
-            if case.kind not in (exam.FACT, exam.WORLD, exam.MADE_UP, exam.ORDER) or not wanted and case.kind != exam.MADE_UP:
+            if case.kind not in (exam.FACT, exam.ELSE, exam.MADE_UP, exam.ORDER) or not wanted and case.kind != exam.MADE_UP:
                 continue
             [asked] = meant([case.ask])
             for way, of_them in vectors.items():

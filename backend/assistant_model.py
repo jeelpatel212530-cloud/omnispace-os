@@ -18,7 +18,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from itertools import combinations
 from time import monotonic
-from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Sequence
+from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from backend.knowledge import Passage, words
 from backend.local_llm import LocalModelError
@@ -53,6 +53,8 @@ NOT_GIVEN = "Your answer holds a number or a day that no tool gave: {numbers}. S
 OTHER_LANGUAGE = "Answer once more, in the language of the question: {question}"
 CODES = "Write the codes of rooms exactly as they are, in Latin letters: {codes}. Say it once more in the language of the question."
 NOT_THERE = "The tools never used the word: {words}. Read again what they said. If it means the same thing in other words, say your answer once more. If it is about something else, say that you do not know."
+READ_AGAIN = "Read this sentence again: {sentence} If it answers the question, say your answer once more with it, in the language of the question. If it does not, repeat your answer."
+CLOSE, SURELY_CLOSE = 0.55, 0.7  # how close a sentence has to be to count; where nothing is known the closest one has 0.68 at most (tests/closest_exam.py)
 CHOOSE = "The tools named rooms that are free. Choose one of them for this person and say in one sentence why, for example because its seats fit the number of people best."
 _NOT_KNOWN = re.compile(r"\b(?:do not|don't|cannot|can't) (?:know|say|tell|choose|recommend)\b", re.I)
 _NOTHING = re.compile(r"\b(?:do not|don't|cannot|can't|does not|doesn't) (?:know|say|tell|have|find|see|mention)\b|\bno (?:information|details|mention)\b|\bnot (?:known|mentioned|listed|given|stated)\b", re.I)
@@ -206,7 +208,7 @@ def ask_model(
     model: AiModel, name: str, now: str, question: str, before: List[Dict[str, str]],
     look_up: Callable[[str], str], documents: Callable[[str], List[Passage]], proposal: Callable[[str], str], claims_a_change: Callable[[str], Any],
     problems: Callable[[], str] = lambda: "Nothing is known.", parts: Sequence[str] = (), one_part: str = "", names: Sequence[str] = (), in_english: str = "",
-    closest: Callable[[str, List[Passage]], List[str]] = lambda question, passages: [],
+    closest: Callable[[str, List[Passage]], List[Tuple[float, str]]] = lambda question, passages: [],
 ) -> Optional[ModelAnswer]:
     """
     `look_up` answers a question from the data, with the rights of this person. `proposal` gives the instruction back if this
@@ -216,6 +218,7 @@ def ask_model(
     known = [now, name, *(m["content"] for m in before if m["role"] == "assistant")]
     asked = [question, *(m["content"] for m in before if m["role"] == "user")]
     sources: Dict[str, str] = {}
+    near: List[Tuple[float, str]] = []  # the sentences whose meaning is closest to the question
     done = ModelAnswer("")
     messages: List[Dict[str, Any]] = [{"role": "system", "content": CAMPUS.text.format(name=name, now=now)}, *before, {"role": "user", "content": question}]
 
@@ -225,10 +228,10 @@ def ask_model(
             found = documents(said.get("query") or question) or (documents(in_english) if in_english else [])
             for p in found:
                 sources[p.source] = p.text
-            near = closest(question, found) if found else []
-            sentences = [*near, *(s for p in found for s in re.split(r"(?<=[.!?])\s+", p.text))]
+            near[:] = closest(question, found) if found else near
+            sentences = [*(s for _, s in near), *(s for p in found for s in re.split(r"(?<=[.!?])\s+", p.text))]
             sizes = [*compared(question, sentences), *times_compared(question, sentences)]
-            first = "Closest to the question: " + " ".join(near) + "\n" if near else ""
+            first = "Closest to the question: " + " ".join(s for _, s in near) + "\n" if near else ""
             first += "Compared: " + " ".join(sizes) + "\n" if sizes else ""
             there = ", ".join(n[:60] for n in names[:25])
             return (first + "\n" if first else "") + "\n\n".join(f"[{p.source}]\n{p.text}" for p in found) or "Nothing was found with these words." + (f" The documents are called: {there}. If one of them could hold it, search once more with its words." if there else "")
@@ -317,6 +320,10 @@ def ask_model(
         strange = [] if not_english(question) else [w for w in dict.fromkeys(re.findall(r"[a-z]{4,}", asks.lower())) if not numbers_in(in_digits(w)) and set(words(w)) & set(words(text)) and not set(words(w)) & set(words(" ".join(known)))]
         if not again and strange and not _NOTHING.search(text):  # the line to the airport, when no source has heard of an airport
             again = NOT_THERE.format(words=", ".join(strange))
+        if not again and sources and near and near[0][0] >= CLOSE and not done.suggestion:  # it took the number of another sentence, or says that it knows nothing
+            theirs = numbers_in(" ".join(s for _, s in near))
+            if theirs and (numbers_in(text) and not numbers_in(text) & theirs or not numbers_in(text) and near[0][0] >= SURELY_CLOSE and _NOTHING.search(text)):
+                again = READ_AGAIN.format(sentence=near[0][1])
         other = _other_language(question, text)
         if again:
             messages.extend([{"role": "assistant", "content": text}, {"role": "user", "content": again}])

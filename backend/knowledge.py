@@ -239,12 +239,18 @@ class Knowledge:
                 found.append((close, at))
         return sorted(found, key=lambda s: (-s[0], s[1]))[:40]
 
-    def closest(self, tenant_id: str, question: str, passages: List[Passage], most: int = 2) -> List[str]:
+    def closest(self, tenant_id: str, question: str, passages: List[Passage], most: int = 2) -> List[Tuple[float, str]]:
         """
-        The sentences of these passages whose meaning is closest to the question, in whatever language it is. A small model that reads several
+        The sentences of these passages whose meaning is closest to the question, in whatever language it is, and how close (1: the same). A small model that reads several
         passages at once takes the number of the sentence beside it. Nothing if there are only a few sentences, or no model that compares meanings.
+        With the name of its document in front a sentence is found much better (tests/closest_exam.py): "It costs 90 rupees" alone is about anything.
         """
-        sentences = list(dict.fromkeys(s for p in passages for part in _SENTENCE.split(p.text) if len(s := re.sub(r"\s+", " ", part).strip()) >= 12))
+        sentences = []
+        for p in passages:
+            title = re.sub(r"\.\w{2,5}$", "", p.name).replace("_", " ").strip()
+            own = (re.sub(r"\s+", " ", part).strip() for part in _SENTENCE.split(p.text))
+            sentences += [s if s.lower().startswith(title.lower()) else f"{title}: {s}" for s in own if len(s) >= 12 and s.rstrip(".").lower() != title.lower()]
+        sentences = list(dict.fromkeys(sentences))
         model = self._model(tenant_id)
         if not model.can_embed or not 4 <= len(sentences) <= 60:
             return []
@@ -264,7 +270,7 @@ class Knowledge:
                 while len(self._sentences) > KNOWN_SENTENCES:
                     del self._sentences[next(iter(self._sentences))]
         close = {s: alike(known[keys[0]], known[k]) or 0.0 for k, s in zip(keys[1:], sentences, strict=True)}
-        return sorted(sentences, key=lambda s: -close[s])[:most]
+        return [(close[s], s) for s in sorted(sentences, key=lambda s: -close[s])[:most]]
 
     def names(self, tenant_id: str, role: str) -> List[str]:
         """What the documents are called that this person may read."""

@@ -422,7 +422,7 @@ class TestTheModel(ModelCase):
         self.assertEqual([p.name for p in found], ["Library.txt"])
         self.add("Lost things. Keys go to the gate. A lost novel costs its price. Umbrellas are kept for a month. Bags are opened by the guard.", "Lost.txt")
         found = [p for p in deps.knowledge.search(COLLEGE, "STANDARD_USER", "my novel is lost") if p.name == "Lost.txt"]
-        self.assertEqual(deps.knowledge.closest(COLLEGE, "my novel is lost", found, 1), ["A lost novel costs its price."])
+        self.assertEqual(deps.knowledge.closest(COLLEGE, "my novel is lost", found, 1)[0][1], "Lost: A lost novel costs its price.")
         self.use(LocalModel("http://model/v1", "", "meaning", transport=lambda *_a: {"data": None}))
         self.assertEqual(deps.knowledge.closest(COLLEGE, "another novel", found), [])
 

@@ -166,8 +166,8 @@ def _minutes(said: Clock) -> int:
 
 def times_compared(question: str, sources: Sequence[str]) -> List[str]:
     """ "19:00 is later than 18:30", for "I bring it back at 7 in the evening, does that cost extra?". Only times that are clear: with am, pm, evening, or written 18:30."""
-    text = digits(question)
-    asked = [_minutes(c) for c in clocks(question) if c.half or re.search(rf"(?<!\d)0?{c.hour}[:.]{c.minute:02d}(?!\d)", text)]
+    text = in_digits(question)  # "eleven in the morning" as well
+    asked = [_minutes(c) for c in clocks(text) if c.half or re.search(rf"(?<!\d)0?{c.hour}[:.]{c.minute:02d}(?!\d)", text)]
     if not asked:
         return []
     for sentence in sources:
