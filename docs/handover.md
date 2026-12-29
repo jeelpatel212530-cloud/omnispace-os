@@ -92,7 +92,38 @@ and put `[skip render]` into the last commit message of a push to `main`. Old pl
 - Seven tests in all depended on the clock or on a fixed date, three of them had not failed yet. All are corrected. **To look for more of them,** run the suite with another clock (`time-machine`, started before the first import); done for 11 moments from December 2026 to December 2027.
 - 7 runs on 29 December: browser tests of the new parts (`496694c`, `3dc7b09`), the flaw in Pillow (`3dc7b09`), a language model too slow without a graphics card (`fcef494`, `3130d8a`, `f5576af`), two answers of the language model (`7976042`). All corrected.
 - 32 commits from the Mac between 7 and 26 December carry the name of the Mac instead of Jeel's address, so GitHub does not count them as Jeel's. Setting `git config --global user.email` on the Mac to the private address of GitHub corrects it for new commits; the old ones could only be changed by rewriting the history, which nobody should do without Jeel's word.
-Old commits keep their red cross. That is history, not a fault of today.
+
+**The 26 failed runs of `main` and `claude/campus-pilot-dec28` are to be deleted on GitHub (Jeel's yes, 29 December, 20:58).** This list stays in their place. The cause of each is corrected: the same checks pass on `b0439fd` (runs 52530382186, 52525031234,
+52495428832). Deleted with them are the other jobs of these runs, so the runs 52351142223, 52363578213, 52471710188, 52498721757 and 52523062882 that [TEST_REPORT.md](TEST_REPORT.md) names cannot be opened any more. The 14 failed deploys on Render and the runs of other branches stay.
+
+| Run | When (UTC) | Version | Why it failed |
+|---|---|---|---|
+| 51540874358 | 2026-12-24 07:58 | `5e689cf` | 78 places against the style rules |
+| 51543316485 | 2026-12-24 08:13 | `8623dbf` | The same 78 places |
+| 51619761903 | 2026-12-24 15:57 | `78c9564` | Three wrong types in `backend/licensing.py` |
+| 51625676284 | 2026-12-24 16:33 | `c309f66` | The same three |
+| 51627109446 | 2026-12-24 16:41 | `ed4a5a6` | Packages with known weaknesses, among them `cryptography` |
+| 51627589264 | 2026-12-24 16:45 | `9bca8cd` | The browser tests were collected with the others by mistake |
+| 51628109737 | 2026-12-24 16:48 | `bcfcc7b` | The server for the browser test did not become ready in 20 seconds |
+| 52324557574 | 2026-12-28 15:19 | `840c920` | Three daily jobs: numbers of a building, attendance, the tablet at a door |
+| 52335633512 | 2026-12-28 16:21 | `9d56529` | A tick box too wide on a phone |
+| 52339442385 | 2026-12-28 16:42 | `0dbdc6b` | The same tick box |
+| 52348151049 | 2026-12-28 17:30 | `57c94e3` | Check without a graphics card: one part failed |
+| 52351142223 | 2026-12-28 17:48 | `33e0dee` | Own server: 3 of 5 answers right (a sum was thrown away, a document not looked at); in the other job Ollama was not installed |
+| 52353230213 | 2026-12-28 18:00 | `0031c0f` | Own server: GitHub's computer could not give the web server its port |
+| 52363578213 | 2026-12-28 18:59 | `875f7ce` | Browser test of the building planner pressed the wrong room |
+| 52368823807 | 2026-12-28 19:28 | `64b7b2e` | The same |
+| 52376887262 | 2026-12-28 20:15 | `94a92d8` | A test of attendance depended on the hour it ran at |
+| 52378847318 | 2026-12-28 20:26 | `a79c3aa` | The same |
+| 52378860088 | 2026-12-28 20:26 | `a79c3aa` | The same |
+| 52381410974 | 2026-12-28 20:41 | `16f5c56` | A browser test booked a room while a demo class was on |
+| 52462378150 | 2026-12-29 06:12 | `496694c` | Browser tests of the new parts |
+| 52471710188 | 2026-12-29 07:19 | `3dc7b09` | The weakness in Pillow (CVE-2026-137940) |
+| 52471980487 | 2026-12-29 07:20 | `3dc7b09` | The tablet at a door stayed empty |
+| 52489575291 | 2026-12-29 09:17 | `fcef494` | Check without a graphics card: the model was too slow |
+| 52495420488 | 2026-12-29 09:53 | `3130d8a` | The same |
+| 52498721757 | 2026-12-29 10:13 | `f5576af` | The same |
+| 52523062882 | 2026-12-29 12:43 | `7976042` | Two answers of the language model, Hindi and Spanish |
 
 The folder on Jeel's Mac is on `main` since 29 December; both test copies are removed.
 
