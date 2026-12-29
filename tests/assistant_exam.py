@@ -6,8 +6,8 @@ app, as a person would, and judged by rules that were written before the first r
     python -m tests.assistant_exam show answers.json [more.json ...]
     python -m tests.assistant_exam compare before.json after.json
 
-Every second question of each kind is open: instructions and code may be made better with it in view. The others are sealed: whoever changes
-something looks only at their number, never at the answers, and only they decide between two models. The documents, rooms and
+Every second question of each kind is open: instructions and code may be made better with it in view. The others were sealed until 29 December
+2026, 21:00: until then nobody who changed something looked at their answers. Since then the whole exam is for working, and another one has the last word. The documents, rooms and
 questions here are used nowhere in the training (training/check_apart.py proves it). A small invented college, nothing real.
 
 An exam that is used to get better stops being an exam. So the last word has another one, with another college, which is kept outside of this
@@ -518,7 +518,7 @@ def main() -> None:
     args.add_argument("--part", default="all", choices=("all", "open", "sealed"))
     args.add_argument("--shard", default="1/1", help="2/6: the second of six parts, for six computers")
     args.add_argument("--words", default="", help="only questions with these words")
-    args.add_argument("--answers", action="store_true", help="with show: every open answer too")
+    args.add_argument("--answers", action="store_true", help="with show: every answer too, but never one of the exam that is kept for the end")
     args.add_argument("--exam", type=Path, default=os.getenv("EXAM_FILE") or None, help="a file with another exam")
     a = args.parse_args()
     if a.exam:
@@ -529,7 +529,7 @@ def main() -> None:
         found = load(a.files)
         print("\n".join([*table({"right": found}, "open"), "", *table({"right": found}, "sealed")]))
         for name, r in found.items() if a.answers else ():
-            if r["part"] == "open":
+            if r["part"] == "open" or OTHER is None:
                 print("OPEN", json.dumps([name, "right" if not r["wrong"] else r["wrong"], r["ask"], r["text"], r.get("suggestion", ""), r["by"], r.get("heard") or r.get("tools", []), r["seconds"]], ensure_ascii=False))
     elif a.what == "flags":  # which were right, without a word of the answers: enough to compare two runs
         for name, r in load(a.files).items():
