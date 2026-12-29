@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import math
 import re
+import unicodedata
 import uuid
 from collections import Counter
 from threading import Lock
@@ -366,10 +367,15 @@ def for_readers(text: str) -> str:
     return text if len(kept) == len(sentences) and not FOR_A_MODEL.search(text) else " ".join(kept)
 
 
+def _without_accents(text: str) -> str:
+    return "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c)) if text.isprintable() and re.search(r"[À-ɏ]", text) else text
+
+
 def _is_heading(sentence: str, title: str) -> bool:
     """ "Change of room in the residence." in the document "Change of room": it tells nothing."""
     if len(sentence.split()) <= 2 and not re.search(r"\d", sentence):
         return True
+    sentence, title = _without_accents(sentence), _without_accents(title)  # "Repair café." in "Repair cafe.txt"
     return sentence.lower().startswith(title.lower()) and not re.search(r"\d", sentence) and len(sentence.split()) <= len(title.split()) + 4 and not re.search(r"\b(?:is|are|has|have|must|can|may|costs?|closes?|opens?|closed)\b", sentence[len(title):], re.I)
 
 
@@ -389,6 +395,8 @@ def best_sentences(text: str, asked: Iterable[str]) -> str:
                 break
             part = f"{part} {sentence}".strip()
             there = set(words(part))
+            if part == sentence and len(part.split()) <= 3 and not re.search(r"\d", part):  # "Repair café." is a heading and tells nothing
+                there = set()
             score = len(asked & there) - len(part) / (4 * QUOTED) + (1.5 if price and there & _MONEY and re.search(r"\d", part) else 0)
             if score > best_score:
                 best, best_score = part, score

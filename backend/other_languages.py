@@ -314,8 +314,17 @@ _WORDS_FOR: Tuple[Tuple[str, str, Tuple[str, ...]], ...] = (
 )
 
 
+_DAYS_IN = {
+    **{language: tuple(theirs[at] for _, _, theirs in _WORDS_FOR[:7]) for at, language in enumerate(_WRITTEN)},
+    "es": ("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"), "fr": ("lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"),
+    "de": ("Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"),
+}
+
+
 def words_for(english: str, language: str, only_days: bool = False) -> str:
     """ "Friday = शुक्रवार, seats = सीटें" for the words of this text that a small model gets wrong in this language, or nothing."""
+    if language in _DAYS_IN and language not in _WRITTEN:
+        return ", ".join(f"{name} = {theirs}" for (name, pattern, _), theirs in zip(_WORDS_FOR, _DAYS_IN[language]) if re.search(rf"\b(?:{pattern})\b", english, re.I))  # noqa: B905 - only the days
     if language not in _WRITTEN:
         return ""
     at = _WRITTEN.index(language)
@@ -349,6 +358,8 @@ def with_its_day(question: str, english: str) -> str:
         return re.sub(r"(?<!after )\btomorrow\b", "the day after tomorrow", english, count=1)
     if "the day after tomorrow" in meant:
         meant = [day for day in meant if day != "tomorrow"]
+    if len(meant) == 1 and "tomorrow" in meant[0] and not _IT_WAS.search(english):  # "परसों" became "on Saturday", and nobody spoke of a Saturday
+        english = re.sub(r"\bon\s+(?:mon|tues|wednes|thurs|fri|satur|sun)day\b", meant[0], english, count=1, flags=re.I)
     if len(meant) != 1 or _A_DAY.search(english) or meant[0] == "tomorrow" and _IT_WAS.search(english):
         return english
     end = re.search(r"[\s.?!]*$", english)
@@ -382,3 +393,18 @@ def with_its_place(question: str, english: str) -> str:
 def weekdays_in(text: str) -> set[str]:
     """The days of the week that a text names, in English."""
     return {day.removeprefix("on ") for day, words in _DAY_NAMED if day.startswith("on ") and words.search(text)} | {f"{d}day".capitalize() for d in re.findall(r"\b(mon|tues|wednes|thurs|fri|satur|sun)days?\b", text.lower())}
+
+
+def with_right_day(said: str, english: str, language: str) -> str:
+    """ "los martes y viernes" for "on Tuesdays and Saturdays": if exactly one day is wrong and exactly one is missing, it is that one."""
+    there, wanted = weekdays_in(said), weekdays_in(english)
+    wrong, missing = there - wanted, wanted - there
+    if len(wrong) != 1 or len(missing) != 1 or language not in _DAYS_IN:
+        return said
+    pattern = next(words for day, words in _DAY_NAMED if day == f"on {next(iter(wrong))}")
+    right = _DAYS_IN[language][[name for name, _, _ in _WORDS_FOR[:7]].index(next(iter(missing)))]
+
+    def put(m: re.Match[str]) -> str:
+        many = language == "es" and right[-1] == "o" and re.search(r"\blos\s[^.]{0,30}$", said[:m.start()])
+        return right + ("s" if many else "")
+    return pattern.sub(put, said)

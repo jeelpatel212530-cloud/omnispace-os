@@ -10,9 +10,9 @@ from unittest.mock import Mock, patch
 from backend import deps
 from backend.assistant import _claims_a_change
 from backend.assistant_model import _YES_AND_NO, _other_half, in_simple_english, in_their_language, not_english, numbers_in, still_english
-from backend.knowledge import for_readers
+from backend.knowledge import best_sentences, for_readers
 from backend.local_llm import ANSWER_TOKENS, SHORT_TOKENS, LocalModel
-from backend.other_languages import SAY, language_of, weekdays_in, with_its_day, with_its_half, with_its_place, words_for
+from backend.other_languages import SAY, language_of, weekdays_in, with_its_day, with_its_half, with_its_place, with_right_day, words_for
 from backend.quantities import compared, counted, days_ahead, saved, times_compared, worked_out
 from tests.campus_case import COLLEGE
 from tests.test_knowledge import ModelCase
@@ -264,7 +264,7 @@ class TestWithAModel(ModelCase):
 
     def test_words_that_a_small_model_mixes_up_are_given_to_it(self) -> None:
         self.assertEqual(words_for("B204 is free on Friday, it has 46 seats.", "hi"), "Friday = शुक्रवार, seats = सीटें, is free (nobody is in it) = खाली है")
-        self.assertEqual((words_for("It is free for students.", "gu"), words_for("On Friday", "de"), words_for("46 seats on Sundays", "ta", only_days=True)), ("", "", "Sunday = ஞாயிற்றுக்கிழமை"))
+        self.assertEqual((words_for("It is free for students.", "gu"), words_for("On Friday", "de"), words_for("46 seats on Sundays", "ta", only_days=True)), ("", "Friday = Freitag", "Sunday = ஞாயிற்றுக்கிழமை"))
         asked: List[Any] = []
 
         def chat(messages: Any, *_: Any, **__: Any) -> Dict[str, Any]:
@@ -288,6 +288,28 @@ class TestWithAModel(ModelCase):
         for claim in ("The room has been booked for you.", "If you like it, A101 has been booked.", "Once more: the booking has been cancelled."):
             self.assertTrue(_claims_a_change(claim), claim)
         self.assertTrue(_YES_AND_NO.search("हां, परीक्षा में स्मार्ट वॉच पहनना नहीं किया जा सकता है।"))
+
+    def test_a_wrong_day_is_put_right(self) -> None:
+        for said, english, language, right in (
+            ("El taller está abierto los martes y viernes.", "The workshop is open on Tuesdays and Saturdays.", "es", "El taller está abierto los martes y sábados."),
+            ("सोमवार और शनिवार को", "on Mondays and Fridays", "hi", "सोमवार और शुक्रवार को"), ("Le studio ouvre le samedi.", "The studio opens on Sunday.", "fr", "Le studio ouvre le dimanche."),
+            ("Es ist am Montag offen.", "It is open on Monday.", "de", "Es ist am Montag offen."), ("Mardi et samedi.", "On Friday and Sunday.", "fr", "Mardi et samedi."),
+        ):
+            self.assertEqual(with_right_day(said, english, language), right)
+        self.assertEqual(with_its_day("मुझे परसों 2 से 3 बजे L106 चाहिए।", "Book L106 on Saturday from 02:00 to 03:00."), "Book L106 the day after tomorrow from 02:00 to 03:00.")
+        self.assertEqual(with_its_day("मुझे शनिवार को L106 चाहिए।", "Book L106 on Saturday."), "Book L106 on Saturday.")
+
+    def test_a_yes_that_the_sum_speaks_against_is_looked_at_again(self) -> None:
+        self.add("Uniforms. A set of the wrong size is exchanged within 12 days, with the bill. Uniforms are washed at 60 degrees. They cost 850 rupees.", "Uniforms.txt")
+        look = [("search_documents", {"query": "uniform exchange"})]
+        self.answers = [look, "Yes, you can exchange it, 3 weeks are within the 12 days.", "No, a uniform is only exchanged within 12 days."]
+        self.assertEqual(self.ask("My uniform is too small. I bought it 3 weeks ago. Will you exchange it?")["response"], "No, a uniform is only exchanged within 12 days.")
+        self.assertIn("21 days is more than 12 days, so that is over the limit", self.asked[-1]["messages"][-1]["content"])
+        self.answers = [look, "Yes, it is too late: only 12 days are possible."]
+        self.assertTrue(self.ask("I bought my uniform 3 weeks ago. Is it too late to exchange it?")["response"].startswith("Yes"))
+
+    def test_a_heading_is_no_quotation(self) -> None:
+        self.assertIn("first Sunday", best_sentences("Repair café. On the first Sunday of every month volunteers repair small things. Phones are not repaired.", ["next", "repair", "café"]))
 
     def test_yes_it_is_not_allowed_is_a_no(self) -> None:
         self.add("Food and drinks stay outside of the studio.", "Studio.txt")

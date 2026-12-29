@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Sequence,
 
 from backend.knowledge import Passage, words
 from backend.local_llm import LocalModelError
-from backend.other_languages import NAMES, language_of, say, surely_foreign, weekdays_in, with_its_day, with_its_half, with_its_place, words_for
+from backend.other_languages import NAMES, language_of, say, surely_foreign, weekdays_in, with_its_day, with_its_half, with_its_place, with_right_day, words_for
 from backend.prompts import CAMPUS, HINDI_WORDS, SAY_IN, TRANSLATE
 from backend.quantities import compared, counted, days_ahead, in_digits, quantities, saved, times_compared, worked_out
 
@@ -62,6 +62,9 @@ _YES_AND_NO = re.compile(
     r"^\W*(?:yes\b.*\b(?:not\s+(?:allowed|possible|permitted)|cannot|can't|must\s+not|forbidden|not\s+(?:with|in)\s+an?)\b|ja\b.*\b(?:nicht\s+(?:erlaubt|möglich|gestattet)|darfst?\s+(?:\w+\s+){0,2}nicht|dürfen\s+(?:\w+\s+){0,2}nicht|verboten)\b"
     r"|s[íi]\b.*\b(?:no\s+(?:está|se)\s+permit\w+|no\s+(?:se\s+)?puedes?|prohibid\w+)\b|oui\b.*(?:pas\s+(?:permis|autorisé|possible)|interdit|ne\s+p(?:eut|ouvez|eux)\s+pas)"
     r"|(?:जी,?\s?)?(?:हाँ|हां).*(?:अनुमति\s+नहीं|नहीं\s+(?:\S+\s+){0,3}सकत|मना\s+है|वर्जित)|હા\b.*(?:મંજૂરી\s+નથી|મનાઈ|શકતા\s+નથી)|(?:हो|होय)\b.*(?:परवानगी\s+नाही|शकत\s+नाही|मनाई))", re.I | re.S)
+OVER = "This was worked out and is right: {sizes} So your yes cannot be right. Say your answer once more in the same language, and give the limit."
+_MAY_I = re.compile(r"\b(?:may|can|could|will\s+(?:you|they|i|we)|am\s+i|are\s+we|is\s+it|allowed|possible|let\s+(?:me|us)|still)\b(?![^?]*\btoo\s+(?:late|early|much|many|long|big)\b)", re.I)
+_YES = r"\W*(?:yes|ja|s[íi]|oui|haan?|हाँ|हां|જી\s+હા|હા|होय|हो|ஆம்|ஆமாம்|হ্যাঁ)(?![\w\u0900-\u0dff])"
 ONLY_ASKED = "That is the question again. Answer it with what the tools said, in the same language."
 CHOOSE = "The tools named rooms that are free. Choose one of them for this person and say in one sentence why, for example because its seats fit the number of people best."
 _NOT_KNOWN = re.compile(r"\b(?:do not|don't|cannot|can't) (?:know|say|tell|choose|recommend)\b", re.I)
@@ -189,7 +192,7 @@ def in_their_language(model: AiModel, answer: str, question: str) -> Optional[st
             message = model.chat(messages, None, give_up_at, short=True)
         except LocalModelError:
             return None
-        said = (message["content"] or "").strip()
+        said = with_right_day((message["content"] or "").strip(), answer, language)
         for code in codes - set(_CODE.findall(said)):  # "बी204" is B204
             said = re.sub(rf"(?<![\w\u0900-\u0dff])[^\W\d_A-Za-z][\w\u0900-\u0dff]{{0,5}}?[ -]?{re.sub(r'[^0-9]', '', code)}(?!\d)", code, said, count=1) if code[-1].isdigit() else said
         now = numbers_in(said)
@@ -267,6 +270,7 @@ def ask_model(
     known = [now, name, *(m["content"] for m in before if m["role"] == "assistant")]
     asked = [question, *(m["content"] for m in before if m["role"] == "user")]
     sources: Dict[str, str] = {}
+    limits: List[str] = []  # what the program compared for the model
     near: List[Tuple[float, str]] = []  # the sentences whose meaning is closest to the question
     done = ModelAnswer("")
     messages: List[Dict[str, Any]] = [{"role": "system", "content": CAMPUS.text.format(name=name, now=now)}, *before, {"role": "user", "content": question}]
@@ -287,6 +291,7 @@ def ask_model(
                 near[:] = sorted(((close, sentence) for sentence, close in both.items()), key=lambda n: -n[0])[:2]
             sentences = [*(s for _, s in near), *(s for p in found for s in re.split(r"(?<=[.!?])\s+", p.text))]
             sizes = [*compared(question, sentences), *counted(question, sentences), *times_compared(question, sentences), *saved(question, sentences), *worked_out(question, sentences), *days_ahead(in_english or question, now.split(",")[0], sentences)]
+            limits[:] = [size for size in sizes if re.search(r"over the limit|not enough|too (?:late|early)", size)] if sizes and not any("within the limit" in size for size in sizes) else []
             first = "Closest to the question: " + " ".join(s for _, s in near) + "\n" if near else ""
             first += "Compared: " + " ".join(sizes) + "\n" if sizes else ""
             days = words_for(" ".join(s for _, s in near) or " ".join(p.text for p in found), language_of(question), only_days=True) if not_english(question) else ""
@@ -380,6 +385,8 @@ def ask_model(
             again = ONLY_ASKED
         if not again and _YES_AND_NO.search(text):
             again = CONTRADICTS
+        if not again and limits and _MAY_I.search(in_english or question) and re.match(_YES, text.strip(), re.I):  # "Yes, 3 weeks are within the 12 days"
+            again = OVER.format(sizes=" ".join(limits[:2]))
         if not again and rooms and _NOT_KNOWN.search(text) and not any(r in text for r in rooms):
             again = CHOOSE
         codes = {c for c in _CODE.findall(" ".join(known)) if re.sub(r"\D", "", c) in numbers_in(text)}
@@ -430,6 +437,8 @@ def ask_model(
                     done.text, sources = first, seen_first  # what it said before was better
                     break
                 done.text = message["content"] or done.text
+                if not_english(question) and near and near[0][0] >= CLOSE and len(weekdays_in(near[0][1])) > 1:
+                    done.text = with_right_day(done.text, near[0][1], language_of(question))
                 before_it = dict(sources)
                 if second or not done.text or not done.tools or not once_more(done.text):
                     break
