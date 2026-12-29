@@ -23,7 +23,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 from backend import assistant_reading as reading
 from backend.ai_models import SERVICES, AiModels
 from backend.amenities import KINDS, a_house_of_prayer, a_name_of_its_own, asked_kinds, hours_in_words, is_open, is_place, opens_next, shown, wants_to_do
-from backend.assistant_model import ask_model
+from backend.assistant_model import ask_model, not_english
 from backend.assistant_reading import When
 from backend.days_off import names_on
 from backend.extra_rights import current_rights, role_at, role_for
@@ -104,7 +104,7 @@ _DIRECTIONS_TO = re.compile(
 )
 _OPENING = re.compile(r"\bopen(?:s|ing)?\b|\bclos(?:e|es|ed|ing)\b|\b(?:hours|timings?)\b")
 _ABOUT_PLACE = re.compile(rf"{DIRECTIONS.pattern}|{_OPENING.pattern}|\b(?:where|which|what|how\s+many|how\s+much|is\s+there|are\s+there|do\s+(?:we|you)\s+have|does|tell\s+me|list|show)\b")
-_MINE = re.compile(rf"\bmy\b.*\b(?:{reading._BOOKED_THING}|schedule|timetable|rooms?)\b|\b(?:do\s+i\s+have|have\s+i\s+booked|did\s+i\s+book|am\s+i\s+teaching|i\s+booked)\b")
+_MINE = re.compile(rf"\bmy\b.*\b(?:{reading._BOOKED_THING}|schedule|timetable|rooms?)\b|\b(?:do\s+i\s+have(?!\s+to\b)|have\s+i\s+booked|did\s+i\s+book|am\s+i\s+teaching|i\s+booked)\b")
 _REPAIRS = re.compile(r"\b(?:repairs?|tickets?|work\s+orders?|faults?|maintenance)\b")
 _SUMMARY = re.compile(
     r"\b(?:campus\s+(?:status|summary|overview|briefing|occupancy)|status\s+briefing|(?:daily|live|campus)\s+(?:campus\s+)?briefing|briefing|room\s+summary"
@@ -657,12 +657,14 @@ class AICopilotAgent:
         own_model = self.models.order(a.org)[:1] == ["local"]
         parts = reading.questions_in(a.text) if reading.asked_change(a.text) is None and not answer.waiting and not answer.changed else [a.text]
         several = len(parts) > 1
-        if self.knowledge is None or _GREETING.match(a.text) or answer.refused or not (answer.tool == "help" or about_rules or several):
+        # The code answers in English only. With a model on the own server the same facts are said in the language of the question.
+        abroad = own_model and not_english(a.said[0]) and not (answer.waiting or answer.changed or answer.private or answer.suggestion or answer.ui_action or answer.tool == "help")
+        if self.knowledge is None or _GREETING.match(a.text) or answer.refused or not (answer.tool == "help" or about_rules or several or abroad):
             return answer
         if own_model:
-            found = self._ask_local_model(a, on_screen, parts, answer.text if several and answer.tool != "help" else "")
-            if found:
-                return found
+            found = self._ask_local_model(a, on_screen, parts, answer.text if (several or abroad) and answer.tool != "help" else "")
+            if found or abroad:
+                return found or answer
         # with a half that is about the campus the question is not read as one, or that half would get no answer
         for part in dict.fromkeys([*parts, a.text] if several and answer.tool != "help" else [a.text, *parts]):
             quoted = self.knowledge.quote(a.tenant_id, a.role, part)
@@ -717,7 +719,7 @@ class AICopilotAgent:
             return None
         done = ask_model(
             own, a.org["name"], f"{a.now:%A}, {a.now.day} {a.now:%B %Y}, {a.now:%H:%M}", a.said[0], before, look_up,
-            lambda query: knowledge.search(a.tenant_id, a.role, query), proposal, _CLAIMS_A_CHANGE.search, problems, parts, one_part)
+            lambda query: knowledge.search(a.tenant_id, a.role, query), proposal, _CLAIMS_A_CHANGE.search, problems, parts, one_part, knowledge.names(a.tenant_id, a.role))
         return Answer(done.text, "local_model", args={"model": own.name}, more_tools=done.tools, sources=done.sources, suggestion=done.suggestion) if done else None
 
     def _sure(self, a: Asked, what: str, target: str) -> Optional[Answer]:

@@ -21,6 +21,7 @@ from backend.gpu_adapter import SpatialGPUAdapter
 
 Transport = Callable[[str, Dict[str, Any], float], Dict[str, Any]]
 ANSWER_TOKENS = 3_000  # with room for a model that thinks before it answers; the time limit ends it earlier
+SHORT_TOKENS = 1_000  # one that answers at once needs no more for a few sentences, also in Tamil or Gujarati. Small models sometimes go on without an end
 _THOUGHTS = re.compile(r"<think>.*?(?:</think>|\Z)", re.DOTALL)
 
 
@@ -67,13 +68,14 @@ class LocalModel:
         health = self._line.health_status()
         return {"configured": self.is_there, "model": self.model, "reads_meaning": self.can_embed, "working": self.is_there and health["circuit_state"] != "OPEN"}
 
-    def chat(self, messages: List[Dict[str, Any]], tools: Optional[List[Dict[str, Any]]] = None, give_up_at: Optional[float] = None) -> Dict[str, Any]:
-        """The next message of the model: {"content": text, "tool_calls": [(id, name, arguments)], "raw": to send back, "used": tokens in and out}."""
+    def chat(self, messages: List[Dict[str, Any]], tools: Optional[List[Dict[str, Any]]] = None, give_up_at: Optional[float] = None, short: bool = False) -> Dict[str, Any]:
+        """The next message of the model: {"content": text, "tool_calls": [(id, name, arguments)], "raw": to send back, "used": tokens in and out}. `short`: a few sentences are wanted."""
         left = self.seconds if give_up_at is None else min(self.seconds, give_up_at - monotonic())
         if left < 1:
             raise LocalModelError("no time left")
         messages = [{**m, "content": [_part(p) for p in m["content"]]} if isinstance(m.get("content"), list) else m for m in messages]
-        body: Dict[str, Any] = {"model": self.model, "messages": messages, "temperature": 0, "max_tokens": ANSWER_TOKENS, "stream": False}
+        at_once = not self.thinking or "instruct" in self.model or self.model.startswith("omnispace")  # models that do not think first
+        body: Dict[str, Any] = {"model": self.model, "messages": messages, "temperature": 0, "max_tokens": SHORT_TOKENS if short and at_once else ANSWER_TOKENS, "stream": False}
         if not self.thinking:
             body["reasoning_effort"] = "none"  # understood by Ollama; others leave it out
         if tools:

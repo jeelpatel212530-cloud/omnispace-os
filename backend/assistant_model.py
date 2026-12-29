@@ -36,7 +36,7 @@ def _tool(name: str, what: str, **fields: str) -> Dict[str, Any]:
 
 
 TOOLS = [
-    _tool("search_documents", "Search the institution's own documents: rules, handbooks, opening hours, deadlines, contacts of offices.", query="What to look for, in a few words"),
+    _tool("search_documents", "Search the institution's own documents: rules, handbooks, opening hours, deadlines, contacts of offices.", query="What to look for: a few words in English, as such a document would put it"),
     _tool("find_free_rooms", "Which rooms are free at a time.", day="today, tomorrow, a weekday or a date like 14 January", start="Start, like 15:00", end="End, like 16:00",
           people="Optional: how many people", building="Optional: name of a building", with_projector="Optional: yes if a projector is needed"),
     _tool("ask_campus", "Live facts about rooms, classes, bookings of this person, holidays, repairs and directions. Ask one short question in English that names the room or the day, "
@@ -71,6 +71,22 @@ def _other_language(question: str, answer: str) -> bool:
     return len(question.split()) >= 5 and not _ENGLISH.search(question) and len(_ENGLISH.findall(answer)) >= 2
 
 
+_ABROAD = re.compile(
+    r"\b(?:welche[rsnm]?|wie|viele?|wo|wann|wer|ist|sind|der|das|dem|und|für|eine?[nmrs]?|nicht|bitte|kann|ich|wir|gibt|uhr|morgen|wurde|geöffnet"
+    r"|que|qué|cuánt[oa]s?|cuál|cuándo|quién|dónde|está|hay|para|los|las|del|una|puedo|mañana|el|aula|aire"
+    r"|quel(?:le)?s?|combien|où|est|sont|les|des|dans|pour|puis|je|nous|demain|qui|quand|du|le|la|à|ne|pas|salle|coûte|ferme|marche"
+    r"|qual|quais|quant[oi]s?|onde|quando|para|dove|quanti|sono|della|hoeveel|welk[e]?|waar|het|een|hai|ka|ki|ke|ko|kitn[aei]|kaun(?:s[aei])?|kya|kab|mein|nahi|liye)\b|[¿¡]", re.I)
+
+
+def not_english(question: str) -> bool:
+    """Whether a question is surely in another language: written in other letters, or with small words that English does not have."""
+    script = _script(question)
+    if script and script != "LATIN":
+        return True
+    theirs, ours = len(_ABROAD.findall(question)), len(_ENGLISH.findall(question))
+    return theirs > ours and (theirs >= 2 or not question.isascii())
+
+
 @dataclass
 class ModelAnswer:
     text: str
@@ -93,7 +109,7 @@ def _given(texts: List[str]) -> set[str]:
 def ask_model(
     model: AiModel, name: str, now: str, question: str, before: List[Dict[str, str]],
     look_up: Callable[[str], str], documents: Callable[[str], List[Passage]], proposal: Callable[[str], str], claims_a_change: Callable[[str], Any],
-    problems: Callable[[], str] = lambda: "Nothing is known.", parts: Sequence[str] = (), one_part: str = "",
+    problems: Callable[[], str] = lambda: "Nothing is known.", parts: Sequence[str] = (), one_part: str = "", names: Sequence[str] = (),
 ) -> Optional[ModelAnswer]:
     """
     `look_up` answers a question from the data, with the rights of this person. `proposal` gives the instruction back if this
@@ -112,7 +128,8 @@ def ask_model(
             found = documents(said.get("query") or question)
             for p in found:
                 sources[p.source] = p.text
-            return "\n\n".join(f"[{p.source}]\n{p.text}" for p in found) or "The documents say nothing about this."
+            there = ", ".join(n[:60] for n in names[:25])
+            return "\n\n".join(f"[{p.source}]\n{p.text}" for p in found) or "Nothing was found with these words." + (f" The documents are called: {there}. If one of them could hold it, search once more with its words." if there else "")
         if tool == "find_free_rooms":
             people, building = re.search(r"\d+", said.get("people", "")), said.get("building", "")
             asked = f"Which rooms are free {said.get('day', 'today')} {said.get('start', '')}{' to ' + said['end'] if said.get('end') else ''}"
@@ -176,7 +193,7 @@ def ask_model(
     second, seen_first = False, sources
     try:
         for turn in range(ROUNDS + 2):
-            message = model.chat(messages, TOOLS if turn < ROUNDS and not second else None, give_up_at)
+            message = model.chat(messages, TOOLS if turn < ROUNDS and not second else None, give_up_at, short=True)
             if not message["tool_calls"] and not done.tools and turn == 0:  # small models forget it, and remember when told
                 messages += [message["raw"], {"role": "user", "content": NO_TOOL_YET.format(question=question)}]
                 continue

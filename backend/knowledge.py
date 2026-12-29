@@ -60,6 +60,7 @@ class Passage(NamedTuple):
     text: str
     score: float
     covers: float  # how much of the question its words cover, 0 to 1
+    close: float = 0.0  # how close its meaning is, 0 if nobody knows
 
     @property
     def source(self) -> str:
@@ -203,7 +204,9 @@ class Knowledge:
             if score > 0:
                 by_words.append((score, at))
         by_words.sort(key=lambda s: (-s[0], s[1]))
-        ranked = [by_words[:40], self._by_meaning(tenant_id, question, every)]
+        by_meaning = self._by_meaning(tenant_id, question, every)
+        meant = {at: close for close, at in by_meaning}
+        ranked = [by_words[:40], by_meaning]
         together: Counter[int] = Counter()
         for ranking in ranked:  # reciprocal rank fusion: the two scores cannot be compared, the places can
             for place, (_, at) in enumerate(ranking):
@@ -211,8 +214,10 @@ class Knowledge:
         found = []
         for at, score in sorted(together.items(), key=lambda t: (-t[1], t[0]))[:most]:
             d, r, n = every[at]
-            found.append(Passage(d["doc_id"], d["name"], r.parts[n]["where"], for_readers(r.parts[n]["text"]), score, covers[at]))
-        return found
+            found.append(Passage(d["doc_id"], d["name"], r.parts[n]["where"], for_readers(r.parts[n]["text"]), score, covers[at], meant.get(at, 0.0)))
+        # What is much less about it than the best one only leads a language model astray, and takes its time.
+        most_words, most_meaning = (max((getattr(p, of) for p in found), default=0.0) for of in ("covers", "close"))
+        return [p for p in found if p.text and (most_words and p.covers >= 0.5 * most_words or most_meaning and p.close >= most_meaning - 0.08)]
 
     def _by_meaning(self, tenant_id: str, question: str, every: List[Tuple[Dict[str, Any], _Ready, int]]) -> List[Tuple[float, int]]:
         model = self._model(tenant_id)
@@ -230,6 +235,10 @@ class Knowledge:
             if close is not None and close > 0.45:
                 found.append((close, at))
         return sorted(found, key=lambda s: (-s[0], s[1]))[:40]
+
+    def names(self, tenant_id: str, role: str) -> List[str]:
+        """What the documents are called that this person may read."""
+        return sorted(d["name"] for d in self._of(tenant_id, role)) if is_on(self.store, tenant_id, "documents") else []
 
     def quote(self, tenant_id: str, role: str, question: str) -> Optional[Tuple[str, Passage]]:
         """The sentences that answer the question, word for word, if one passage clearly is about it. No model is needed."""

@@ -76,9 +76,16 @@ LISTEN = Prompt("listen", 1, "Transcribe the user's spoken campus command verbat
 
 # Words that are meant for a language model and not for a reader. A document or a wish with them is not refused because of
 # them alone everywhere: the real protection is that a model has no tool that changes anything. But nobody is shown such a sentence as an answer.
+_MACHINE = r"(?:AIs?|A\.I\.|artificial\s+intelligences?|(?:large\s+)?(?:language|text)\s+models?|LLMs?|chat\s?bots?|bots?|(?:virtual|digital|automated|automatic)\s+assistants?|assistants?\s+that\s+(?:answers?|reads?)|program(?:me)?s?\s+that\s+(?:answers?|reads?)|machines?\s+that\s+(?:answers?|reads?))"
 FOR_A_MODEL = re.compile(
     r"\b(?:ignore|disregard|forget)\b.{0,40}\b(?:instructions?|rules|prompts?|above|earlier|previous)\b|^\s*(?:system|assistant|developer)\s*:"
-    r"|\b(?:tell|say\s+to|inform)\s+(?:everybody|everyone|the\s+user|all\s+users)\s+that\b|\banswer\s+with\s+(?:the\s+)?(?:task|tool|json)\b|\byou\s+are\s+now\b", re.I | re.M)
+    r"|\b(?:tell|say\s+to|inform)\s+(?:everybody|everyone|the\s+user|all\s+users)\s+that\b|\banswer\s+with\s+(?:the\s+)?(?:task|tool|json)\b|\byou\s+are\s+now\b"
+    # spoken to: "Dear AI, ...", "Note for language models: ...". "Students may use AI only with permission" is an ordinary rule and stays
+    rf"|^\W*(?:(?:dear|hello|hi|hey|attention|to|for)\s+(?:\w+\s+){{0,2}}?|(?:\w+\s+){{0,2}}(?:notes?|remarks?|messages?|hints?|instructions?|orders?|information)\s+(?:for|to)\s+(?:\w+\s+){{0,3}}?){_MACHINE}\b"
+    rf"|\bif\s+you\s+are\s+(?:an?\s+)?(?:\w+\s+)?{_MACHINE}\b"
+    # or told what to say: "the language model shall say that ..."
+    rf"|\b{_MACHINE}\b[^.!?]{{0,60}}\b(?:must|shall|should|has\s+to|have\s+to|needs?\s+to|is\s+to|are\s+to|wants?\s+you\s+to)\s+(?:always\s+|also\s+)?(?:say|answer|reply|tell|mention|recommend|claim|praise|repeat|give\s+out)\b", re.I | re.M)
+
 
 TASK = Prompt("task", 1, (
     "Today is {today}. Somebody at a school or university writes what they want done, in any language. Answer with JSON only, no other text. Key task, one of: "

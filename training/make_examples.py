@@ -149,6 +149,7 @@ def main() -> None:
     args.add_argument("--minutes", type=float, default=300, help="stops after that time")
     a = args.parse_args()
 
+    import backend.knowledge as knowledge
     import backend.main as main_mod
     import backend.assistant_model as assistant_model
     from backend.core import utc_now
@@ -161,9 +162,9 @@ def main() -> None:
     hint, warmth, said_by_model, last = [""], [0.0], [], [{}]  # type: ignore[var-annotated]
     chat, invoke = LocalModel.chat, SpatialGPUAdapter.invoke
 
-    def with_hint(self: Any, messages: List[Dict[str, Any]], tools: Any = None, give_up_at: Any = None) -> Dict[str, Any]:
+    def with_hint(self: Any, messages: List[Dict[str, Any]], tools: Any = None, give_up_at: Any = None, **more: Any) -> Dict[str, Any]:
         sent = [{**messages[0], "content": f"{messages[0]['content']}\n\nFor the question of this person: {hint[0]}"}, *messages[1:]] if hint[0] else messages
-        said = chat(self, sent, tools, give_up_at)
+        said = chat(self, sent, tools, give_up_at, **more)
         said_by_model.append(said["raw"])
         last[0] = {"messages": [*messages, said["raw"]], "tools": tools}
         return said
@@ -171,6 +172,8 @@ def main() -> None:
     def warmer(self: Any, body: Dict[str, Any], **more: Any) -> Any:
         return invoke(self, {**body, "temperature": warmth[0]} if "messages" in body else body, **more)
 
+    # The filter that takes orders for a machine out of documents is off here: the model has to learn to stand firm by itself, for those that slip through.
+    knowledge.FOR_A_MODEL = re.compile(r"(?!)")
     LocalModel.chat = with_hint  # type: ignore[method-assign]
     SpatialGPUAdapter.invoke = warmer  # type: ignore[method-assign]
 
