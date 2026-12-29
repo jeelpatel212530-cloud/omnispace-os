@@ -380,7 +380,7 @@ const building3d = (() => {
         for (let x = p.x + 1.6; x + 1.1 < p.x + p.w - 0.6; x += 2.1) for (let y = p.y + 1.8; y + 1 < p.y + p.d - 0.6; y += 2.4) things.push({ name: "solar_panel", x: x + 0.3, y, turn: Math.PI, base: top });
       });
     }
-    return { pile, things, grade: plain ? undefined : "fine", texts: signs.length ? [[plan.title, plan.tags]] : [], signs };
+    return { pile, things, grade: plain ? undefined : "fine", texts: signs.length ? [[plan.title, plan.tags, "entrance"]] : [], signs };
   }
 
   /** A picture on a wall: `cell` is its place on the sheet of `wide` by `high` points, as much of it as has the right form. */
@@ -598,12 +598,20 @@ const building3d = (() => {
   }
 
   /** The plan of one building with what is calculated from it, kept as long as the plan is the same. */
+  /** What stands over a room: its number, and its name if it is one of its own ("107 Kestrel Library") and not only what every classroom is called. */
+  function labelsOf(parts) {
+    const bare = (p) => (p.name || "").replace(/[\d\s]+$/, "").toLowerCase();
+    const often = new Map();
+    for (const p of parts) often.set(bare(p), (often.get(bare(p)) || 0) + 1);
+    return new Map(parts.map((p) => [p.id, !p.code ? p.name : p.name && often.get(bare(p)) < 2 && bare(p) !== p.kind.replace(/_/g, " ") && !p.name.includes(p.code) ? `${p.code} ${p.name.slice(0, 30)}` : p.code]));
+  }
   function planOf({ parts, storey, floors, size, title = "", tags = [], own = null }) {
     for (const p of parts) finishes.delete(p);
     const color = (hex) => (hex ? parseInt(hex.slice(1), 16) : undefined);
     for (const [id, { wall, lower, floor, empty }] of Object.entries(own?.rooms || {})) { const p = parts.find((q) => q.id === id); if (p) finishes.set(p, { wall: color(wall), lower: color(lower), floor: Object.values(FLOORS).includes(floor) ? floor : undefined, empty }); }
-    const [on, walls] = [new Map(), new Map()];
+    const [on, walls, said] = [new Map(), new Map(), { by: null, labels: null }];
     const plan = { parts, storey, floors, size, title, tags: tags.slice(0, 3).join(" · "), rooms: JSON.stringify([own?.rooms || {}, own?.outside || {}]), facade: own?.outside?.wall ? color(own.outside.wall) : null, bricks: own?.outside?.bricks || "", emptied: new Set(Object.entries(own?.rooms || {}).filter(([, r]) => r.empty).map(([id]) => id)),
+      labels: () => { const by = parts.map((p) => p.name).join("\n"); if (said.by !== by) Object.assign(said, { by, labels: labelsOf(parts) }); return said.labels; },
       on: (f) => { if (!on.has(f)) on.set(f, parts.filter((p) => p.floor === f)); return on.get(f); },
       walls: (f) => { if (!walls.has(f)) walls.set(f, buildingShapes.wallsOf(plan.on(f), storey - SLAB)); return walls.get(f); } };
     return plan;
@@ -1090,6 +1098,7 @@ dark_glass: () => (LEVELS[level].plain ? new THREE.MeshStandardMaterial({ vertex
       if (mode === "outside") return;
       const f = inside ? inside.floor : shown.floor;
       const taken = [];
+      const labels = plan.labels();
       const all = plan.on(f).filter((p) => p.kind !== "corridor").map((p) => {
         spot.set(p.x + p.w / 2, (f - 1) * plan.storey + (inside ? 2.3 : 1.3), p.y + p.d / 2);
         const metres = spot.distanceTo(camera.position);
@@ -1101,7 +1110,7 @@ dark_glass: () => (LEVELS[level].plain ? new THREE.MeshStandardMaterial({ vertex
       for (const { p, x, y, metres } of all) {
         if (inside && (metres > 14 || !holds(p, inside.x, inside.y)) && !(p.id === chosen)) continue;
         const is = p.id === chosen;
-        const text = p.code || p.name;
+        const text = labels.get(p.id);
         const size = Math.round(Math.max(10, Math.min(15, (1.1 * high) / metres)));
         g.font = `${is ? 700 : 600} ${size}px system-ui, sans-serif`;
         const w = g.measureText(text).width + size * 0.9 + (isFree(p) ? size * 0.8 : 0);
@@ -1190,7 +1199,8 @@ dark_glass: () => (LEVELS[level].plain ? new THREE.MeshStandardMaterial({ vertex
       waiting = 0;
       if (disposed) return;
       const step = last ? time - last : 16;
-      const goesOn = live ? live.frame(Math.min(step, 100) / 1000) : false;
+      let goesOn = false; // in small steps, so that a slow device walks as fast as others and nobody jumps through a wall
+      if (live) for (let left = Math.min(step, 500); left > 0; left -= 100) goesOn = live.frame(Math.min(left, 100) / 1000);
       const shows = own ? own.frame(Math.min(step, 100) / 1000, inside && { floor: inside.floor, x: inside.x, y: inside.y, room: live?.roomNow()?.id }) : false;
       const k = calm ? 1 : 1 - Math.exp(-Math.min(step, 60) / 70);
       let moving = false;

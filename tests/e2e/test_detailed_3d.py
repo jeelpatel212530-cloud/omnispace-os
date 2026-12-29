@@ -215,6 +215,7 @@ def push_the_stick(page: Page, seconds: float) -> None:
         page.wait_for_timeout(50)
     page.wait_for_timeout(int(seconds * 1000))
     cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+    page.wait_for_timeout(300)
 
 
 def laid_out(page: Page) -> None:
@@ -253,7 +254,7 @@ def somebody_walks_and_uses_things(browser: Browser) -> None:
     before = me(page)
     page.locator("#wayDetail").focus()
     page.keyboard.down("w")
-    page.wait_for_timeout(1500)
+    page.wait_for_function("(b) => { const h = planView.views.way.detailed.here(); return Math.hypot(h.x - b.x, h.y - b.y) > 0.6; }", arg=before, timeout=20000)
     page.keyboard.up("w")
     after = me(page)
     assert abs(after["x"] - before["x"]) + abs(after["y"] - before["y"]) > 0.5, (before, after)

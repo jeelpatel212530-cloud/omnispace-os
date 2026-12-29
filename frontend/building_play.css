@@ -1,5 +1,5 @@
 /* What lies over the detailed 3D view while somebody walks in a building (building_play.js), and the editor for it (building_editor.js). */
-.play { position: absolute; inset: 0; pointer-events: none; overflow: hidden; font-size: 0.95rem; color: #f1f5f9; border-radius: inherit; }
+.play { container: play / size; position: absolute; inset: 0; pointer-events: none; overflow: hidden; font-size: 0.95rem; color: #f1f5f9; border-radius: inherit; }
 .play[hidden], .play [hidden] { display: none !important; }
 .play > *, .play-top > * { pointer-events: auto; }
 .play button, .play a.play-button { min-height: 44px; font: inherit; color: #f8fafc; cursor: pointer; }
@@ -75,9 +75,14 @@
 }
 @media (max-width: 620px) {
   .play { font-size: 0.92rem; }
-  .play-card { top: auto; right: 0; left: 0; bottom: 0; width: 100%; max-height: 64%; border-radius: 16px 16px 0 0; }
+  .play-card { top: auto; right: 8px; left: 8px; bottom: 144px; width: auto; max-height: calc(100% - 144px - 124px); } /* over the pad for the thumb, so that one can go on walking */
+  .play:has(.play-card:not([hidden])) .play-says { visibility: hidden; }
   .play-edit { top: auto; left: 0; right: 0; bottom: 0; width: 100%; height: 52%; border-radius: 16px 16px 0 0; }
   .is-editing .play-stick { bottom: calc(52% + 10px); width: 92px; height: 92px; }
   .is-editing .play-act { bottom: calc(52% + 14px); }
+}
+@container play (max-height: 520px) { /* a small picture in the page: the message has the place alone */
+  .play-card { bottom: 8px; max-height: calc(100% - 74px); }
+  .play:has(.play-card:not([hidden])) :is(.play-stick, .play-act, .play-says) { visibility: hidden; }
 }
 @media (prefers-reduced-motion: no-preference) { .play-says { transition: opacity 0.25s; } }

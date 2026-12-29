@@ -293,7 +293,8 @@ const buildingOwn = (() => {
           if (wanted && !one.video && !one.held) start(one);
           if (!wanted && one.video) stop(one);
           const v = one.video;
-          if (v && v.readyState >= 2 && !v.paused) {
+          if (v && v.readyState >= 2 && !v.paused && v.videoWidth) {
+            if (v.width !== v.videoWidth) Object.assign(v, { width: v.videoWidth, height: v.videoHeight }); // Three.js reads the size of the element, which is 0 by itself
             if (one.face.material.map !== one.moving) { one.face.material.map = one.moving; one.face.material.needsUpdate = true; }
             if (since > 0.055) one.moving.needsUpdate = true;
             moving = true;
