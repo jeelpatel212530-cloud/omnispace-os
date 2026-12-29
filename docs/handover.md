@@ -93,7 +93,7 @@ and put `[skip render]` into the last commit message of a push to `main`. Old pl
 - 7 runs on 29 December: browser tests of the new parts (`496694c`, `3dc7b09`), the flaw in Pillow (`3dc7b09`), a language model too slow without a graphics card (`fcef494`, `3130d8a`, `f5576af`), two answers of the language model (`7976042`). All corrected.
 - 32 commits from the Mac between 7 and 26 December carry the name of the Mac instead of Jeel's address, so GitHub does not count them as Jeel's. Setting `git config --global user.email` on the Mac to the private address of GitHub corrects it for new commits; the old ones could only be changed by rewriting the history, which nobody should do without Jeel's word.
 
-**The 26 failed runs of `main` and `claude/campus-pilot-dec28` are to be deleted on GitHub (Jeel's yes, 29 December, 20:58).** This list stays in their place. The cause of each is corrected: the same checks pass on `b0439fd` (runs 52530382186, 52525031234,
+**The 26 failed runs of `main` and `claude/campus-pilot-dec28` are deleted on GitHub (Jeel's yes, 29 December, 20:58).** Two stopped runs on `16f5c56` (52381403348 and 52381394211, browser tests cancelled when a newer version came, nothing failed) are deleted as well (Jeel's word, 21:12). No commit on `main` shows a red cross since. This list stays in their place. The cause of each is corrected: the same checks pass on `b0439fd` (runs 52530382186, 52525031234,
 52495428832). Deleted with them are the other jobs of these runs, so the runs 52351142223, 52363578213, 52471710188, 52498721757 and 52523062882 that [TEST_REPORT.md](TEST_REPORT.md) names cannot be opened any more. The 14 failed deploys on Render and the runs of other branches stay.
 
 | Run | When (UTC) | Version | Why it failed |
