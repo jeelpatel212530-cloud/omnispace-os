@@ -118,6 +118,31 @@ def saved(question: str, sources: Sequence[str]) -> List[str]:
     return []
 
 
+_PRICE = re.compile(r"\b(?:costs?|price|pay|charged?|fees?|fine|how\s+much|kosten?|kostet|zahlen?|bezahlen?|combien|coûte\w*|paye\w*|payer|cu[aá]nto|cuesta\w*|pag\w+|kitn[aei]|paise)\b|कितन|रुपय|पैसे|किती|કેટલ|રૂપિય|எவ்வளவு|কত|টাকা", re.I)
+
+
+def worked_out(question: str, sources: Sequence[str]) -> List[str]:
+    """
+    Two ways in which prices are written and that a small model gets wrong: "The first set costs 850 rupees and every further set 620 rupees" for three
+    sets, and "60 rupees for every 15 minutes" for 30 minutes.
+    """
+    if not _PRICE.search(question):
+        return []
+    asked = quantities(in_digits(question))
+    for sentence in sources:
+        text = digits(sentence)
+        first = re.search(r"\bfirst\b[^.;]*?(\d+)\s*rupees[^.;]*?\b(?:further|other|additional|more|next|extra)\b[^.;]*?(\d+)\s*rupees", text, re.I)
+        many = [int(n) for n, unit in asked if not unit and n.isdigit() and 1 < int(n) < 100]
+        if first and len(many) == 1:
+            one, more, n = int(first[1]), int(first[2]), many[0]
+            return [f"{n} of them cost {one} + {n - 1} times {more} = {one + (n - 1) * more} rupees."]
+        for price, step, unit in re.findall(r"(\d+)\s*rupees\s+(?:for|per)\s+(?:every|each)?\s*(\d+)\s*(minutes|hours|days|weeks|kilograms|pages|kilometres)", text, re.I):
+            for n, theirs in asked:
+                if theirs == unit_at(unit) and theirs and n.isdigit() and int(step) and int(n) % int(step) == 0 and int(n) > int(step):
+                    return [f"{n} {unit} are {int(n) // int(step)} times {step} {unit}, so {int(n) // int(step)} times {price} rupees = {int(n) // int(step) * int(price)} rupees."]
+    return []
+
+
 # ---- Times of day ----
 class Clock(NamedTuple):
     hour: int

@@ -284,8 +284,8 @@ SAY = {
 
 
 _PLACE_IS = {
-    "hi": "{room} {house} में है, मंज़िल {floor}।", "mr": "{room} {house} मध्ये आहे, मजला {floor}.", "gu": "{room} {house} માં છે, માળ {floor}.", "ta": "{room} {house} கட்டிடத்தில் உள்ளது, தளம் {floor}.",
-    "bn": "{room} {house} ভবনে আছে, তলা {floor}।", "es": "{room} está en {house}, planta {floor}.", "fr": "{room} se trouve dans {house}, étage {floor}.", "de": "{room} ist in {house}, Etage {floor}.",
+    "hi": "कमरा {room} {house} इमारत में है, मंज़िल {floor}।", "mr": "खोली {room} {house} इमारतीत आहे, मजला {floor}.", "gu": "રૂમ {room} {house} મકાનમાં છે, માળ {floor}.", "ta": "அறை {room} {house} கட்டிடத்தில் உள்ளது, தளம் {floor}.",
+    "bn": "ঘর {room} {house} ভবনে আছে, তলা {floor}।", "es": "{room} está en {house}, planta {floor}.", "fr": "{room} se trouve dans {house}, étage {floor}.", "de": "{room} ist in {house}, Etage {floor}.",
     "hinglish": "{room} {house} mein hai, floor {floor}.",
 }
 
@@ -329,6 +329,17 @@ def with_its_day(question: str, english: str) -> str:
     end = re.search(r"[\s.?!]*$", english)
     at = end.start() if end else len(english)
     return f"{english[:at]} {meant[0]}{english[at:].strip()}"
+
+
+_AFTER_NOON = re.compile(r"\b(?:nachmittags?|abends?|après-midi|soir|tarde|noche|dopahar|shaam|sham|raat)\b|दोपहर|शाम|रात|दुपार|संध्याकाळ|सायंकाळ|બપોર|સાંજ|રાત|மதிய|மாலை|இரவு|দুপুর|বিকেল|বিকাল|সন্ধ্যা|রাত", re.I)
+_BEFORE_NOON = re.compile(r"\b(?:morgens|vormittags?|matin|(?:de|por|en)\s+la\s+mañana|subah|savere|frühs?)\b|सुबह|सवेरे|सकाळ|સવાર|காலை|সকাল|ভোর", re.I)
+
+
+def with_its_half(question: str, english: str) -> str:
+    """ "from 02:00 to 03:00" as "from 14:00 to 15:00", if the question says that it is in the afternoon or evening. "13 Uhr nachmittags" has it already."""
+    if not _AFTER_NOON.search(question) or _BEFORE_NOON.search(question) or re.search(r"\b(?:1[3-9]|2[0-3])\s*(?:[:.h]|uhr)|\bafternoon|\bevening|\bnight|\bpm\b", f"{question} {english}", re.I):
+        return english
+    return re.sub(r"(?<![\d:])0?([1-9]|1[01]):([0-5]\d)(?![\d:])", lambda m: f"{int(m[1]) + 12}:{m[2]}", english)
 
 
 _HOUSE = re.compile(r"\b(?:building|block|imaa?rat|gebäude|haus|edificio|bâtiment|immeuble)\b|इमारत|बिल्डिंग|भवन|બિલ્ડિંગ|ઇમારત|મકાન|கட்டிட|கட்டட|ভবন|বিল্ডিং|দালান", re.I)

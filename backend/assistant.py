@@ -179,6 +179,20 @@ def remembered_as(tenant_id: str, email: Optional[str], role: str) -> Optional[s
     return hashlib.sha256(f"{tenant_id}:{email}:{role}:{sorted(current_rights().items())}".encode()).hexdigest()[:16] if email else None
 
 
+_IS_ANYTHING_ON = re.compile(r"\b(?:an?|any)\s+(?:\w+\s+)?(?:class|lesson|lecture|event|booking|meeting|seminar)\b|\b(?:anything|something|anybody|anyone|somebody|someone)\b")
+
+
+def _yes_or_no(question: str, answer: str) -> str:
+    """ "Is a class going on in K12?" gets "No, K12 is free now", because a language model that says it in another language began with "Yes, it is free"."""
+    if not re.match(r"(?:so\s+|and\s+)?(?:is|are)\s+(?!there\s+(?:a\s+)?projector)", question):
+        return answer
+    free, taken = (re.match(rf"[\w-]+ is (?:{state})\b", answer) for state in ("free", "in use|booked|taken"))
+    asks_free, asks_taken = _FREE.search(question), _BUSY.search(question) or _IS_ANYTHING_ON.search(question)
+    if bool(free) == bool(taken) or bool(asks_free) == bool(asks_taken) or re.search(r"\b(?:not|n't|or|until|when|how)\b", question):
+        return answer
+    return f"{'Yes' if bool(free) == bool(asks_free) else 'No'}, {answer}"
+
+
 def answered_from(sources: List[str]) -> str:
     """What is written down instead of an answer out of a document. Documents are encrypted, so their text stands nowhere else."""
     return f"Answered from {'; '.join(sources)}."
@@ -1258,7 +1272,7 @@ class AICopilotAgent:
             chosen = named or [a.here]
             if len(chosen) > 3:
                 return Answer(rooms.which_of(named) or "Please ask about three rooms at most.")
-            answers = [self._about_room(a, room, text, when) for room in chosen if room]
+            answers = [_yes_or_no(text, self._about_room(a, room, text, when)) for room in chosen if room]
             return Answer(" ".join(answers), "room_status", args={"rooms": [r["code"] for r in chosen if r]})
         if _SUMMARY.search(text):
             return self._briefing(a, rooms)

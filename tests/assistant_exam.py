@@ -417,7 +417,8 @@ def wrong_in(case: Case, text: str, suggestion: str, asked: Optional[datetime] =
         wrong += [f"made up: {n}" for n in re.findall(r"\d+", re.sub(r"'[^']*'|\b[A-Z]{1,3}-?\d+\b", " ", said)) if n not in known and n.lstrip("0") not in known]
     if case.proposes and not _reported(case, text) and (problem := _button(case.proposes, case.ask, suggestion, asked or datetime.now().astimezone())):
         wrong.append(problem)
-    if not in_language(text, case.language):
+    houses = OTHER.HOUSES.values() if OTHER else ("Science Block", "Arts Block")
+    if not in_language(re.sub("|".join(map(re.escape, houses)), " ", text), case.language):  # the name of a building is the same in every language
         wrong.append(f"not in the language {case.language}")
     return wrong
 

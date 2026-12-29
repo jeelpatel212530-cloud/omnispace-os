@@ -22,9 +22,9 @@ from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Sequence,
 
 from backend.knowledge import Passage, words
 from backend.local_llm import LocalModelError
-from backend.other_languages import NAMES, language_of, say, surely_foreign, weekdays_in, with_its_day, with_its_place
+from backend.other_languages import NAMES, language_of, say, surely_foreign, weekdays_in, with_its_day, with_its_half, with_its_place
 from backend.prompts import CAMPUS, HINDI_WORDS, SAY_IN, TRANSLATE
-from backend.quantities import compared, in_digits, quantities, saved, times_compared
+from backend.quantities import compared, in_digits, quantities, saved, times_compared, worked_out
 
 if TYPE_CHECKING:
     from backend.ai_models import AiModel
@@ -158,7 +158,7 @@ def in_simple_english(model: AiModel, question: str) -> Optional[str]:
 
 
 def _right_english(question: str, said: str) -> Optional[str]:
-    said = with_its_place(question, with_its_day(question, re.sub(r"\s+", " ", said).strip().strip("\"'“”").strip()))
+    said = with_its_place(question, with_its_half(question, with_its_day(question, re.sub(r"\s+", " ", said).strip().strip("\"'“”").strip())))
     was, now = numbers_in(question), numbers_in(said)
     if not said or len(said) > 2 * len(question) + 60 or said.rstrip(".!") in TRANSLATE.text.split("\n")[0] or re.search(r"\b(?:kitn[aei]|kaun[ -]?s[aei]|hai|hain)\b", said) or not_english(said) or not said.isascii() and _script(said) != "LATIN" or set(_CODE.findall(question)) != set(_CODE.findall(said)):
         return None
@@ -247,7 +247,7 @@ def ask_model(
                 sources[p.source] = p.text
             near[:] = closest(question, found) if found else near
             sentences = [*(s for _, s in near), *(s for p in found for s in re.split(r"(?<=[.!?])\s+", p.text))]
-            sizes = [*compared(question, sentences), *times_compared(question, sentences), *saved(question, sentences)]
+            sizes = [*compared(question, sentences), *times_compared(question, sentences), *saved(question, sentences), *worked_out(question, sentences)]
             first = "Closest to the question: " + " ".join(s for _, s in near) + "\n" if near else ""
             first += "Compared: " + " ".join(sizes) + "\n" if sizes else ""
             there = ", ".join(n[:60] for n in names[:25])
@@ -345,7 +345,8 @@ def ask_model(
             again = NOT_THERE.format(words=", ".join(strange))
         if not again and sources and near and near[0][0] >= CLOSE and not done.suggestion:  # it took the number of another sentence, or says that it knows nothing
             theirs = numbers_in(" ".join(s for _, s in near))
-            if theirs and (numbers_in(text) and not numbers_in(text) & theirs or not numbers_in(text) and near[0][0] >= SURELY_CLOSE and _NOTHING.search(text)):
+            days, said_days = weekdays_in(" ".join(s for _, s in near)), weekdays_in(text) - weekdays_in(" ".join([*known[:2], *asked]))
+            if days and said_days - days or theirs and (numbers_in(text) and not numbers_in(text) & theirs or not numbers_in(text) and near[0][0] >= SURELY_CLOSE and _NOTHING.search(text)):
                 again = READ_AGAIN.format(sentence=near[0][1])
         other = _other_language(question, text)
         if again:

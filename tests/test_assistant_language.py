@@ -11,8 +11,8 @@ from backend import deps
 from backend.assistant_model import in_simple_english, in_their_language, not_english, numbers_in, still_english
 from backend.knowledge import for_readers
 from backend.local_llm import ANSWER_TOKENS, SHORT_TOKENS, LocalModel
-from backend.other_languages import SAY, language_of, weekdays_in, with_its_day, with_its_place
-from backend.quantities import compared, saved, times_compared
+from backend.other_languages import SAY, language_of, weekdays_in, with_its_day, with_its_half, with_its_place
+from backend.quantities import compared, saved, times_compared, worked_out
 from tests.campus_case import COLLEGE
 from tests.test_knowledge import ModelCase
 
@@ -145,7 +145,7 @@ class TestWithAModel(ModelCase):
         said = self.ask("Wie viele Sitzplätze hat S102?")
         self.assertEqual((said["response"], said["llm_provider"]), ("S102 hat 120 Sitzplätze, Etage 1.", "local_llm"))
         self.assertIn("120", self.asked[-1]["messages"][-1]["content"])  # the answer of the code is what gets translated
-        for question, english, place in (("Wo ist der Raum S102 bitte?", "Where is S102?", "S102 ist in Science Block, Etage 1."), ("S102 કઈ બિલ્ડિંગમાં છે?", "Is S102 free?", "S102 Science Block માં છે, માળ 1.")):
+        for question, english, place in (("Wo ist der Raum S102 bitte?", "Where is S102?", "S102 ist in Science Block, Etage 1."), ("S102 કઈ બિલ્ડિંગમાં છે?", "Is S102 free?", "રૂમ S102 Science Block મકાનમાં છે, માળ 1.")):
             self.answers = [english]  # and no more of the model: a place is said without it
             self.assertEqual(self.ask(question)["response"], place)
         for wrong in ("S102 hat 12 Sitzplätze, Etage 1.", "S101 hat 120 Sitzplätze, Etage 1.", "S102 hat 120 Sitzplätze, Etage 1. Ich habe es gebucht."):  # a number or a room lost, or more than was said
@@ -208,6 +208,19 @@ class TestWithAModel(ModelCase):
         lesson = ["A lesson costs 380 rupees, ten lessons together cost 3,500 rupees."]
         self.assertEqual(saved("What do I save with ten lessons?", lesson), ["10 times 380 rupees is 3800 rupees, and 3500 rupees is 300 rupees less."])
         self.assertEqual(saved("What do ten lessons cost?", lesson), [])
+        uniform, late = ["The first set of the uniform costs 850 rupees and every further set 620 rupees."], ["Whoever comes back late pays 60 rupees for every 15 minutes."]
+        self.assertEqual(worked_out("What do three sets of the uniform cost?", uniform), ["3 of them cost 850 + 2 times 620 = 2090 rupees."])
+        self.assertEqual(worked_out("We were 30 minutes late. What do we pay?", late), ["30 minutes are 2 times 15 minutes, so 2 times 60 rupees = 120 rupees."])
+        self.assertEqual(worked_out("We were 20 minutes late. What do we pay?", late) + worked_out("Which colour do three sets have?", uniform), [])
+
+    def test_the_afternoon_is_not_lost_in_a_translation(self) -> None:
+        for question, english, right in (("मुझे परसों 2 से 3 बजे दोपहर में S102 चाहिए।", "Book S102 from 02:00 to 03:00", "Book S102 from 14:00 to 15:00"), ("Mañana a las 5 de la tarde", "Tomorrow at 05:00", "Tomorrow at 17:00"),
+                                         ("Mañana a las 9 de la mañana", "Tomorrow at 09:00", "Tomorrow at 09:00"), ("Morgen Nachmittag um 15 Uhr", "Tomorrow at 15:00", "Tomorrow at 15:00"), ("Abends von 19:00 bis 21:00", "From 19:00 to 21:00", "From 19:00 to 21:00")):
+            self.assertEqual(with_its_half(question, english), right)
+
+    def test_yes_or_no_stands_first(self) -> None:
+        for question, begin in (("Is S102 free now?", "Yes, S102 is free now"), ("Is there a class in S102 now?", "No, S102 is free now"), ("Is S102 busy now?", "No, S102 is free now"), ("What is on in S102 now?", "S102 is free now"), ("Is S102 free tomorrow from 11:00 to 12:00?", "Yes, S102 is free")):
+            self.assertTrue(self.ask(question)["response"].startswith(begin), (question, self.ask(question)["response"]))
 
     def test_the_number_of_another_sentence_is_looked_at_again(self) -> None:
         self.add("A bicycle costs 25 rupees a day. A key that is not returned costs 110 rupees. The bicycles are behind the gate. A helmet is free.", "Bicycles.txt")

@@ -266,8 +266,8 @@ class TestNumbersInASentence(RoomsCase):
 
         self.assertIn("rooms with at least 40 seats", say("find a room for 40 students tomorrow at 10 am"))
         self.assertIn("rooms with at least 12 seats", say("which rooms are free for 12 people tomorrow 3 to 4 pm"))
-        self.assertTrue(say("is 40 free tomorrow at 10 am").startswith("40 is free"))
-        self.assertTrue(say("is 40 free for 12 people tomorrow at 10 am").startswith("40 is free"))
+        self.assertTrue(say("is 40 free tomorrow at 10 am").startswith("Yes, 40 is free"))
+        self.assertTrue(say("is 40 free for 12 people tomorrow at 10 am").startswith("Yes, 40 is free"))
         self.assertIn("60", say("how many people can room 40 seat?"))
 
 
