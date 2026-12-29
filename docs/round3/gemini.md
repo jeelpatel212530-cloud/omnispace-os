@@ -11,16 +11,16 @@ RESULTS="$HOME/OmniSpace_test&guide_report/08_Plans_2026-12-29"
 cd "$HOME/OmniSpace" || exit 1
 git fetch origin || exit 1
 [ -e "$COPY" ] && { echo "STOP: $COPY is there already. Is it from this round? Then go on with step 2."; exit 1; }
-git worktree add --detach "$COPY" 1aef986 || exit 1
+git worktree add --detach "$COPY" e3a36c1 || exit 1
 cd "$COPY" || exit 1
 echo "The copy is here:    $(pwd)"
-echo "It is this version:  $(git rev-parse --short HEAD)   (must be 1aef986)"
+echo "It is this version:  $(git rev-parse --short HEAD)   (must be e3a36c1)"
 mkdir -p "$RESULTS" && echo "Results go here:     $RESULTS"
 python3 -m venv .venv && ./.venv/bin/pip install -q -r requirements-dev.txt && echo "READY"
 )
 ```
 
-It must say `1aef986` and `READY`. If not, stop and tell Jeel what it says.
+It must say `e3a36c1` and `READY`. If not, stop and tell Jeel what it says.
 
 Then start the test institution, and leave this window open:
 
