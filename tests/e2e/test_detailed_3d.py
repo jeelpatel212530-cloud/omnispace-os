@@ -231,7 +231,7 @@ def a_plan_that_is_being_drawn(browser: Browser) -> None:
 
 
 def where_it_cannot_be_the_simple_view_is_there(browser: Browser) -> None:
-    none = "HTMLCanvasElement.prototype.getContext = ((own) => function (kind, ...more) { return /webgl/.test(kind) ? null : own.call(this, kind, ...more); })(HTMLCanvasElement.prototype.getContext);"
+    none = "(() => { const own = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (kind, ...more) { return /webgl/.test(kind) ? null : own.call(this, kind, ...more); }; })()"
     w = way_to(browser, "Raman Block", before=none)
     page = w.page
     page.click('#buildingPlan [data-view="3d"]')
@@ -261,7 +261,7 @@ def where_it_cannot_be_the_simple_view_is_there(browser: Browser) -> None:
 
 
 def speed_without_a_graphics_chip(browser: Browser) -> None:
-    """Numbers for docs/building_design.md. The processor draws everything here, so a real phone is faster; the last two columns slow it down further."""
+    """Numbers for docs/building_design.md. The processor draws everything here, which a phone leaves to its graphics chip. The last two columns slow down only what the page itself does, not the drawing."""
     print("\n    | Building | Seen | Triangles | Calls | Made ready | One picture | 4 times slower | 6 times slower |")
     for name in ("Raman Block", "Bhabha Block"):
         w = detailed(browser, name, jobs.PHONE)

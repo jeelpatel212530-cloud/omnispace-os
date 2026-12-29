@@ -22,3 +22,12 @@ def test_no_page_calls_what_it_does_not_load() -> None:
                 if name in everywhere and everywhere[name] not in loaded and (page.name, file, name) not in ONLY_ON_THE_DASHBOARD:
                     missing.append(f"{page.name}: {file} calls {name}() from {everywhere[name]}")
     assert not missing, missing
+
+
+def test_no_button_has_two_meanings() -> None:
+    """actions.name = ... in two files: the file that is loaded last wins, and the button of the other one does nothing."""
+    made: dict = {}
+    for f in sorted(PAGES.glob("*.js")):
+        for name in re.findall(r"^\s*actions\.(\w+) = ", f.read_text(encoding="utf-8"), re.MULTILINE):
+            made.setdefault(name, []).append(f.name)
+    assert not {n: files for n, files in made.items() if len(files) > 1}

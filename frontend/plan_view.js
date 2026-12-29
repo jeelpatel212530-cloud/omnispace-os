@@ -222,6 +222,6 @@ const planView = (() => {
       } };
     return view;
   }
-  actions.view3d = ({ view, does }) => { views[view][does](); };
+  actions.buildingView = ({ which, does }) => { views[which][does](); };
   return { WALKS, SHAFTS, doorEnds, solid, both, views };
 })();

@@ -7,7 +7,7 @@
   <link rel="manifest" href="/manifest.json" />
   <meta name="theme-color" content="#111a2e" />
   <link rel="icon" href="/static/badges/shadow-wolf.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="/static/styles.css?v=d618932b76a2" />
+  <link rel="stylesheet" href="/static/styles.css?v=fb3f97cd34cb" />
 </head>
 <body class="signed-out">
   <a class="skip-link" href="#main">Go to the content</a>
@@ -379,8 +379,8 @@
             <div id="waySolid" class="hidden"><div class="stage"><canvas id="wayCanvas" class="model" tabindex="0" role="img" aria-label="3D view of the building. Arrow keys turn it, plus and minus come closer."></canvas>
                 <canvas id="wayDetail" class="model hidden" tabindex="0" role="img" aria-label="Detailed 3D view of the building. Arrow keys turn it, plus and minus come closer."></canvas><canvas id="wayNames" class="names hidden" aria-hidden="true"></canvas></div>
               <p id="waySays" class="muted small" role="status"></p>
-                            <div class="filters"><span class="date-steps"><button type="button" class="btn" data-act="wayTurn" data-move="left" aria-label="Turn left">⟲</button><button type="button" class="btn" data-act="wayTurn" data-move="right" aria-label="Turn right">⟳</button><button type="button" class="btn" data-act="wayTurn" data-move="up" aria-label="Look more from above">↑</button><button type="button" class="btn" data-act="wayTurn" data-move="down" aria-label="Look more from the side">↓</button><button type="button" class="btn" data-act="wayTurn" data-move="closer" aria-label="Closer">+</button><button type="button" class="btn" data-act="wayTurn" data-move="further" aria-label="Further away">−</button></span><span id="wayMore" class="inline-actions hidden"><button type="button" class="btn" data-act="view3d" data-view="way" data-does="outside" aria-pressed="false">From outside</button><button type="button" class="btn" data-act="view3d" data-view="way" data-does="inside" aria-pressed="false">Stand inside</button></span>
-              <button type="button" class="btn" data-act="view3d" data-view="way" data-does="large" aria-pressed="false">Large</button><span id="waySimpleOnly" class="inline-actions"><label class="check"><input type="checkbox" id="wayOneFloor" /> Only this floor</label></span><label class="check"><input type="checkbox" id="waySimple" /> Simple drawing</label></div></div>
+                            <div class="filters"><span class="date-steps"><button type="button" class="btn" data-act="wayTurn" data-move="left" aria-label="Turn left">⟲</button><button type="button" class="btn" data-act="wayTurn" data-move="right" aria-label="Turn right">⟳</button><button type="button" class="btn" data-act="wayTurn" data-move="up" aria-label="Look more from above">↑</button><button type="button" class="btn" data-act="wayTurn" data-move="down" aria-label="Look more from the side">↓</button><button type="button" class="btn" data-act="wayTurn" data-move="closer" aria-label="Closer">+</button><button type="button" class="btn" data-act="wayTurn" data-move="further" aria-label="Further away">−</button></span><span id="wayMore" class="inline-actions hidden"><button type="button" class="btn" data-act="buildingView" data-which="way" data-does="outside" aria-pressed="false">From outside</button><button type="button" class="btn" data-act="buildingView" data-which="way" data-does="inside" aria-pressed="false">Stand inside</button></span>
+              <button type="button" class="btn" data-act="buildingView" data-which="way" data-does="large" aria-pressed="false">Large</button><span id="waySimpleOnly" class="inline-actions"><label class="check"><input type="checkbox" id="wayOneFloor" /> Only this floor</label></span><label class="check"><input type="checkbox" id="waySimple" /> Simple drawing</label></div></div>
             <p class="muted small">Yellow: the way. Orange: doors. Green lines: entrances. Green rooms are free now. The plan was drawn in OmniSpace and is not an escape plan.</p>
           </div></section>
       </div>
@@ -791,8 +791,8 @@
                           <div class="filters"><span class="date-steps"><button type="button" class="btn" data-act="designTurn" data-move="left" aria-label="Turn left">⟲</button><button type="button" class="btn" data-act="designTurn" data-move="right" aria-label="Turn right">⟳</button>
               <button type="button" class="btn" data-act="designTurn" data-move="up" aria-label="Look more from above">↑</button><button type="button" class="btn" data-act="designTurn" data-move="down" aria-label="Look more from the side">↓</button>
               <button type="button" class="btn" data-act="designTurn" data-move="closer" aria-label="Closer">+</button><button type="button" class="btn" data-act="designTurn" data-move="further" aria-label="Further away">−</button></span>
-              <span id="designMore" class="inline-actions hidden"><button type="button" class="btn" data-act="view3d" data-view="design" data-does="outside" aria-pressed="false">From outside</button><button type="button" class="btn" data-act="view3d" data-view="design" data-does="inside" aria-pressed="false">Stand inside</button></span>
-              <button type="button" class="btn" data-act="view3d" data-view="design" data-does="large" aria-pressed="false">Large</button><span id="designSimpleOnly" class="inline-actions"><label class="check"><input type="checkbox" id="designOneFloor" /> Only this floor</label><label>Floors apart <input id="designApart" type="range" min="0" max="2" step="0.1" value="1" /></label></span><label class="check"><input type="checkbox" id="designSimple" /> Simple drawing</label></div>
+              <span id="designMore" class="inline-actions hidden"><button type="button" class="btn" data-act="buildingView" data-which="design" data-does="outside" aria-pressed="false">From outside</button><button type="button" class="btn" data-act="buildingView" data-which="design" data-does="inside" aria-pressed="false">Stand inside</button></span>
+              <button type="button" class="btn" data-act="buildingView" data-which="design" data-does="large" aria-pressed="false">Large</button><span id="designSimpleOnly" class="inline-actions"><label class="check"><input type="checkbox" id="designOneFloor" /> Only this floor</label><label>Floors apart <input id="designApart" type="range" min="0" max="2" step="0.1" value="1" /></label></span><label class="check"><input type="checkbox" id="designSimple" /> Simple drawing</label></div>
           </div>
           <p id="designSize"></p>
         </section>
@@ -1070,41 +1070,41 @@
     </div>
   </div>
 
-  <script src="/static/roles.js?v=d618932b76a2"></script>
-  <script src="/static/ui.js?v=d618932b76a2"></script>
-  <script src="/static/app.js?v=d618932b76a2"></script>
-  <script src="/static/rooms.js?v=d618932b76a2"></script>
-  <script src="/static/qr.js?v=d618932b76a2"></script>
-  <script src="/static/bookings.js?v=d618932b76a2"></script>
-  <script src="/static/agent.js?v=d618932b76a2"></script>
-  <script src="/static/allocation.js?v=d618932b76a2"></script>
-  <script src="/static/exams.js?v=d618932b76a2"></script>
-  <script src="/static/sources.js?v=d618932b76a2"></script>
+  <script src="/static/roles.js?v=fb3f97cd34cb"></script>
+  <script src="/static/ui.js?v=fb3f97cd34cb"></script>
+  <script src="/static/app.js?v=fb3f97cd34cb"></script>
+  <script src="/static/rooms.js?v=fb3f97cd34cb"></script>
+  <script src="/static/qr.js?v=fb3f97cd34cb"></script>
+  <script src="/static/bookings.js?v=fb3f97cd34cb"></script>
+  <script src="/static/agent.js?v=fb3f97cd34cb"></script>
+  <script src="/static/allocation.js?v=fb3f97cd34cb"></script>
+  <script src="/static/exams.js?v=fb3f97cd34cb"></script>
+  <script src="/static/sources.js?v=fb3f97cd34cb"></script>
   <script type="text/plain" class="for-3d" data-src="/static/vendor/three-0.188.0.min.js"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_shapes.js?v=d618932b76a2"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_furniture.js?v=d618932b76a2"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_3d.js?v=d618932b76a2"></script>
-  <script src="/static/plan_view.js?v=d618932b76a2"></script>
-  <script src="/static/places.js?v=d618932b76a2"></script>
-  <script src="/static/buildings.js?v=d618932b76a2"></script>
-  <script src="/static/building_plans.js?v=d618932b76a2"></script>
-  <script src="/static/way.js?v=d618932b76a2"></script>
-  <script src="/static/foresight.js?v=d618932b76a2"></script>
-  <script src="/static/tasks.js?v=d618932b76a2"></script>
-  <script src="/static/parts.js?v=d618932b76a2"></script>
-  <script src="/static/attendance.js?v=d618932b76a2"></script>
-  <script src="/static/repairs.js?v=d618932b76a2"></script>
-  <script src="/static/visitors.js?v=d618932b76a2"></script>
-  <script src="/static/assistant.js?v=d618932b76a2"></script>
-  <script src="/static/computers.js?v=d618932b76a2"></script>
-  <script src="/static/institution.js?v=d618932b76a2"></script>
-  <script src="/static/people.js?v=d618932b76a2"></script>
-  <script src="/static/platform.js?v=d618932b76a2"></script>
-  <script src="/static/platform_access.js?v=d618932b76a2"></script>
-  <script src="/static/advanced.js?v=d618932b76a2"></script>
-  <script src="/static/workspace_spatial.js?v=d618932b76a2"></script>
-  <script src="/static/vertical_and_upgrades.js?v=d618932b76a2"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_shapes.js?v=fb3f97cd34cb"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_furniture.js?v=fb3f97cd34cb"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_3d.js?v=fb3f97cd34cb"></script>
+  <script src="/static/plan_view.js?v=fb3f97cd34cb"></script>
+  <script src="/static/places.js?v=fb3f97cd34cb"></script>
+  <script src="/static/buildings.js?v=fb3f97cd34cb"></script>
+  <script src="/static/building_plans.js?v=fb3f97cd34cb"></script>
+  <script src="/static/way.js?v=fb3f97cd34cb"></script>
+  <script src="/static/foresight.js?v=fb3f97cd34cb"></script>
+  <script src="/static/tasks.js?v=fb3f97cd34cb"></script>
+  <script src="/static/parts.js?v=fb3f97cd34cb"></script>
+  <script src="/static/attendance.js?v=fb3f97cd34cb"></script>
+  <script src="/static/repairs.js?v=fb3f97cd34cb"></script>
+  <script src="/static/visitors.js?v=fb3f97cd34cb"></script>
+  <script src="/static/assistant.js?v=fb3f97cd34cb"></script>
+  <script src="/static/computers.js?v=fb3f97cd34cb"></script>
+  <script src="/static/institution.js?v=fb3f97cd34cb"></script>
+  <script src="/static/people.js?v=fb3f97cd34cb"></script>
+  <script src="/static/platform.js?v=fb3f97cd34cb"></script>
+  <script src="/static/platform_access.js?v=fb3f97cd34cb"></script>
+  <script src="/static/advanced.js?v=fb3f97cd34cb"></script>
+  <script src="/static/workspace_spatial.js?v=fb3f97cd34cb"></script>
+  <script src="/static/vertical_and_upgrades.js?v=fb3f97cd34cb"></script>
   <!-- Loaded by app.js the first time somebody uses the voice assistant. -->
-  <script type="text/plain" id="voiceScript" data-src="/static/voice_assistant.js?v=d618932b76a2"></script>
+  <script type="text/plain" id="voiceScript" data-src="/static/voice_assistant.js?v=fb3f97cd34cb"></script>
 </body>
 </html>
