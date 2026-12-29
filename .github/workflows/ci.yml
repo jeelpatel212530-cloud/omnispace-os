@@ -10,7 +10,7 @@ on:
       only:
         description: What to run. The own server takes about half an hour, with a real language model
         type: choice
-        options: [everything, browser, own server, plans, assistant, judge again, examples, training]
+        options: [everything, browser, own server, plans, assistant, judge again, some tests, examples, training]
         default: everything
       model:
         description: For "assistant", which language model takes the exam (a name of Ollama)
@@ -24,7 +24,7 @@ on:
         options: [open, all, sealed]
         default: open
       runs:
-        description: For "judge again", the numbers of the runs
+        description: For "judge again", the numbers of the runs. For "some tests", the files
         default: ""
       colleges:
         description: For "examples", how many invented colleges each of ten computers asks about
@@ -33,7 +33,7 @@ on:
 jobs:
   static-and-security-gates:
     name: Static Analysis, Security Lint & Dependency Audit
-    if: ${{ !contains(fromJSON('["browser", "own server", "plans", "assistant", "judge again", "examples", "training"]'), inputs.only) }}
+    if: ${{ !contains(fromJSON('["browser", "own server", "plans", "assistant", "judge again", "some tests", "examples", "training"]'), inputs.only) }}
     runs-on: ubuntu-latest
 
     steps:
@@ -128,7 +128,7 @@ jobs:
 
   container-build:
     name: Production Image Builds & Pinned Images Exist
-    if: ${{ !contains(fromJSON('["browser", "own server", "plans", "assistant", "judge again", "examples", "training"]'), inputs.only) }}
+    if: ${{ !contains(fromJSON('["browser", "own server", "plans", "assistant", "judge again", "some tests", "examples", "training"]'), inputs.only) }}
     runs-on: ubuntu-latest
 
     steps:
@@ -403,6 +403,21 @@ jobs:
           python3 -m tests.assistant_exam show answers-*.json | tee -a "$GITHUB_STEP_SUMMARY"
           python3 -m tests.assistant_exam flags answers-*.json
           python3 -m tests.assistant_exam show --answers answers-*.json | grep '^OPEN'
+
+  some-tests:
+    name: Some of the tests
+    if: ${{ inputs.only == 'some tests' }}
+    runs-on: ubuntu-latest
+    env:
+      FILES: ${{ inputs.runs }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+      - run: pip install -q --require-hashes -r requirements-dev.lock
+      - run: PYTHONPATH=. pytest -q --tb=short $FILES
 
   # Earlier runs of the exam, judged again by the rules of today and set side by side
   assistant-exam-again:
