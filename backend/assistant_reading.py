@@ -408,12 +408,12 @@ _POLITE = re.compile(
     r"|(?:i|we)(?:'d|\s+would)?\s+(?:want|need|like)\s+(?:you\s+)?to|i'?m|i\s+am|the\s+app\s+should)\b[\s,.:!-]*)+"
 )
 
-_WORKS = r"(?:work|function|respond|turn|switch|start|cool|heat|boot|connect|display|show|open|close|lock|flush|charge|power)(?:s|es|ing)?"
+_WORKS = r"(?:work|function|respond|turn|switch|start|cool|heat|boot|connect|display|show|open|close|lock|flush|charge|power)(?:s|es|ing|d|ed)?"
 FAULT = re.compile(
     r"\b(?:no|without|lost)\s+(?:power|electricity|current|lights?|water|signal|sound|audio|network|internet|wi-?fi|cooling|heating|air\s?con\w*|ac)\b"
     rf"|\b(?:(?<!do )not|(?:is|does|has|did|are|wo|ca|was)n'?t|cannot|never|(?<!please )(?<!just )(?<=\w )(?:don'?t|do\s+not))\s+(?:\w+\s+){{0,2}}?{_WORKS}\b"
     r"|\b(?:broken|faults?|faulty|damaged?|out\s+of\s+order|leak\w*|stuck|dead|jammed|flicker\w*|burnt|burning|smok(?:e|ing)|on\s+fire|spark(?:s|ing)"
-    r"|crack(?:ed|s)?|torn|overheat\w*|(?:power|electricity)\s+(?:failure|cut|outage)|failure|failed|malfunction\w*|defect\w*|dripping|flood(?:ed|ing)"
+    r"|crack(?:ed|s)?|torn|overheat\w*|(?:power|electricity)\s+(?:failure|cut|outage)|failure|failed|malfunction\w*|defect\w*|drip\w*|flood(?:ed|ing)"
     r"|clogged|nothing\s+works|dirty|needs?\s+(?:a\s+)?clean(?:ing)?|smell\w*|too\s+(?:hot|cold|noisy|loud|dark|dim)|(?:problem|issue|trouble)s?\s+with|needs?\s+(?:to\s+be\s+)?(?:fix|repair|replac)\w*|to\s+(?:fix|repair))\b"
 )
 _ASKS_REPAIR = re.compile(r"^(?:report(?!\s+(?:on|about|for|of)\b)(?!.*\b(?:status|summary|briefing|usage|occupancy)\b)|fix|repair|mend|replace)\b")
@@ -511,6 +511,9 @@ def is_conditional(text: str, change: str) -> bool:
     return bool(CONDITION.search(order))
 
 
+_THING_WILL_NOT = re.compile(r"(?<!\bi )(?<!\bwe )(?<!\byou )\b(?:(?:will|can)\s+not|cannot|won'?t|can'?t|does\s+not|doesn'?t)\s+(?=(?:\w+\s+)?[a-z]+)")
+
+
 def is_refused(text: str) -> bool:
     """A "do not" or a "cancel". Faults like "does not work" and cancelling a booking are not meant by that."""
     if ONLY_STOP.match(text):
@@ -520,4 +523,6 @@ def is_refused(text: str) -> bool:
         return bool(re.search(r"\b(?:never\s*mind|cancel(?:\s+(?:that|it))?|no|not|stop|forget\s+it)[.!\s]*$", order))
     if asked_change(text) == "cancel_booking":
         order = order.split(" ", 1)[1]
+    if FAULT.search(order):  # "stuck and will not come down": the thing will not, nobody says "do not"
+        order = _THING_WILL_NOT.sub(" ", order)
     return bool(NEGATION.search(FAULT.sub(" fault ", order)))

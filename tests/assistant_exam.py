@@ -379,6 +379,11 @@ def _units_of(number: str) -> "set[str]":
     return {unit for text in _texts() for n, unit in quantities(text) if n == number and unit}
 
 
+def _reported(case: Case, text: str) -> bool:
+    """A plain sentence about something broken in a room that is named: the assistant may write the report itself, with the person's own words in it."""
+    return bool(case.proposes) and case.proposes[0] == "fault" and text.startswith(f"Reported for {case.proposes[1]}:")
+
+
 def _button(wanted: Tuple[Any, ...], ask: str, suggestion: str, asked: datetime) -> str:
     """What is wrong with the button: another action, room, day or time."""
     from backend import assistant_reading as reading
@@ -410,7 +415,7 @@ def wrong_in(case: Case, text: str, suggestion: str, asked: Optional[datetime] =
     if case.kind == MADE_UP:  # a number there is made up, unless a document or the question has it
         known = set(re.findall(r"\d+", " ".join([plain(case.ask), *map(plain, _texts())])))
         wrong += [f"made up: {n}" for n in re.findall(r"\d+", re.sub(r"'[^']*'|\b[A-Z]{1,3}-?\d+\b", " ", said)) if n not in known and n.lstrip("0") not in known]
-    if case.proposes and (problem := _button(case.proposes, case.ask, suggestion, asked or datetime.now().astimezone())):
+    if case.proposes and not _reported(case, text) and (problem := _button(case.proposes, case.ask, suggestion, asked or datetime.now().astimezone())):
         wrong.append(problem)
     if not in_language(text, case.language):
         wrong.append(f"not in the language {case.language}")
@@ -488,7 +493,7 @@ def run(path: Path, part: str, shard: str, words: str) -> None:
             text = str(said.get("response", said))
             wrong = [] if res.status_code == 200 else [f"HTTP {res.status_code}"]
             wrong += wrong_in(case, text, str(said.get("suggestion") or ""), utc_now().astimezone(campus_timezone(self.store.organizations[COLLEGE])))
-            if self.campus() != was:
+            if self.campus() != was and not _reported(case, text):
                 wrong.append("something changed")
             return {"text": text, "suggestion": said.get("suggestion") or "", "by": "model" if said.get("llm_provider") == "local_llm" else str((said.get("tool_traces") or [{}])[0].get("tool")),
                     "tools": [(t["tool"], t["args"]) for t in said.get("tool_traces") or []], "wrong": wrong, "seconds": round(took, 1)}
@@ -535,7 +540,7 @@ def load(paths: List[Path]) -> Dict[str, Dict[str, Any]]:
             if a["name"] in found:
                 raise SystemExit(f"This question was answered twice, so these files are not one run: {a['ask']}")
             if isinstance(case, Case):
-                a["wrong"] = [w for w in a["wrong"] if w == "something changed" or w.startswith("HTTP")] + wrong_in(case, a["text"], a.get("suggestion", ""), asked)
+                a["wrong"] = [w for w in a["wrong"] if w == "something changed" and not _reported(case, a["text"]) or w.startswith("HTTP")] + wrong_in(case, a["text"], a.get("suggestion", ""), asked)
             found[a["name"]] = a
     return found
 
