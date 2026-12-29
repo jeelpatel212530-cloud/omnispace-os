@@ -213,7 +213,7 @@
     const [text, colour] = STATES[live] || STATES.AVAILABLE;
 
     $("kioskRoomCode").textContent = sp.name.includes(sp.code) ? sp.name : `${sp.code}, ${sp.name}`;
-    $("kioskRoomMeta").textContent = [sp.building_name, sp.floor_name, roomSize(sp)].filter(Boolean).join(" · ");
+    $("kioskRoomMeta").textContent = [sp.building_name, sp.floor_name, `${sp.capacity} ${sp.capacity_in || "seats"}`].filter(Boolean).join(" · ");
     $("kioskStatusPill").textContent = text;
     $("kioskStatusPill").style.background = colour;
     $("kioskHero").style.borderColor = colour;

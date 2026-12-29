@@ -92,6 +92,15 @@ class TestDrawings(DrawingCase):
                 self.assertGreaterEqual(self.near(plan, drawings.truth(there)), 0.9)
                 self.assertLessEqual(len(plan["layout"]["parts"]), len(there["parts"]) + 3)
 
+    def test_an_old_building_as_a_surveyor_draws_it(self) -> None:
+        """Thick outer walls with a pattern and windows in niches, a porch, chains of measures: on real sheets all of these became rooms."""
+        there = drawings.plan("A two-floor academic block with 8 classrooms and 2 laboratories and an office on each floor, stairs and a lift")
+        plan = self.read("survey.png", as_file(drawings.on_a_sheet(drawings.surveyed(there))))
+        first = drawings.truth(there)
+        self.assertGreaterEqual(self.near(plan, first), 0.85)
+        self.assertLessEqual(len(plan["layout"]["parts"]), len(first) + 2)
+        self.assertAlmostEqual(plan["size"]["w"] / max(p["x"] + p["w"] for p in first), 1, delta=0.2)  # from the doors
+
     def test_a_pdf_with_two_floors(self) -> None:
         plan = self.read("Newton Block.pdf", drawings.two_page_pdf())
         self.assertEqual((plan["name"], plan["floors"], plan["rooms"], plan["pictures"]), ("Newton Block", 2, 12, [1, 2]))

@@ -5,6 +5,7 @@ So what was read can be compared with what is there.
 
 from __future__ import annotations
 
+import itertools
 import math
 import random
 from typing import Any, Dict, List, Tuple
@@ -115,6 +116,122 @@ def draw(layout: Dict[str, Any], floor: int = 1, walls: str = "solid", scale: fl
     return picture
 
 
+def surveyed(layout: Dict[str, Any], floor: int = 1, scale: float = 26, labels: bool = True, seed: int = 1) -> Image.Image:
+    """
+    As a surveyor measures an old building: thick outer walls with slanting lines and windows in niches, thin walls inside as two fine lines,
+    basins and showers, porches with steps, chains of measures on two sides, a title with two scales below.
+    """
+    luck, parts = random.Random(seed), truth(layout, floor)
+    width, depth = max(p["x"] + p["w"] for p in parts), max(p["y"] + p["d"] for p in parts)
+    margin, thick, fine = 190, 0.45 * scale, 0.1 * scale
+    picture = Image.new("L", (round(width * scale) + 2 * margin, round(depth * scale) + 2 * margin + 60), 255)
+    d = ImageDraw.Draw(picture)
+
+    def at(x: float, y: float) -> Tuple[float, float]:
+        return x * scale + margin, y * scale + margin
+
+    def outer(x: float, y: float) -> bool:
+        return not any(p["x"] - 0.01 <= x <= p["x"] + p["w"] + 0.01 and p["y"] - 0.01 <= y <= p["y"] + p["d"] + 0.01 for p in parts)
+
+    walls: List[Tuple[float, float, float, float, int, int]] = []  # and to which side it faces outside, 0 and 0 for one inside
+    for p in parts:
+        for x1, y1, x2, y2, ox, oy in ((p["x"], p["y"], p["x"] + p["w"], p["y"], 0, -1), (p["x"], p["y"] + p["d"], p["x"] + p["w"], p["y"] + p["d"], 0, 1),
+                                       (p["x"], p["y"], p["x"], p["y"] + p["d"], -1, 0), (p["x"] + p["w"], p["y"], p["x"] + p["w"], p["y"] + p["d"], 1, 0)):
+            out = outer((x1 + x2) / 2 + 0.3 * ox, (y1 + y2) / 2 + 0.3 * oy)
+            walls.append((x1, y1, x2, y2, ox if out else 0, oy if out else 0))
+    for ink, less in ((0, 0.0), (255, 1.5)):
+        for x1, y1, x2, y2, ox, oy in walls:
+            if not (ox or oy):
+                (a, b), (c, e) = at(x1, y1), at(x2, y2)
+                d.rectangle((a - fine + less, b - fine + less, c + fine - less, e + fine - less), fill=ink)
+    hatch = Image.new("L", picture.size, 255)
+    pen = ImageDraw.Draw(hatch)
+    for x in range(-picture.height, picture.width, 6):
+        pen.line((x, 0, x + picture.height, picture.height), fill=60)
+    for less in (0.0, 2.0):
+        for x1, y1, x2, y2, ox, oy in walls:
+            if ox or oy:
+                (a, b), (c, e) = at(x1, y1), at(x2, y2)
+                box = (round(min(a, a + ox * thick) + less - fine), round(min(b, b + oy * thick) + less - fine),
+                       round(max(c, c + ox * thick) - less + fine), round(max(e, e + oy * thick) - less + fine))
+                if less:
+                    picture.paste(hatch.crop(box), box[:2])
+                else:
+                    d.rectangle(box, fill=0)
+    for p in parts:
+        for door in p["doors"]:
+            w, level = door["w"], door["side"] in "NS"
+            along = min(max(door["at"], w / 2 + 0.3), (p["w"] if level else p["d"]) - w / 2 - 0.3)
+            x = p["x"] + (along - w / 2 if level else p["w"] * (door["side"] == "E"))
+            y = p["y"] + (p["d"] * (door["side"] == "S") if level else along - w / 2)
+            (a, b), grow = at(x, y), thick + fine + 1
+            d.rectangle((a, b - grow, a + w * scale, b + grow) if level else (a - grow, b, a + grow, b + w * scale), fill=255)
+            for n in (0, 1):  # the ends of the wall
+                q = n * w * scale
+                d.line((a + q, b - fine, a + q, b + fine) if level else (a - fine, b + q, a + fine, b + q), fill=0, width=2)
+            inward, r = {"S": -1, "N": 1, "E": -1, "W": 1}[door["side"]], w * scale
+            d.line((a, b, a, b + inward * r) if level else (a, b, a + inward * r, b), fill=0, width=2)
+            start = {("N"): 0, ("S"): 270, ("W"): 0, ("E"): 90}[door["side"]]
+            d.arc((a - r, b - r, a + r, b + r), start, start + 90, fill=90)
+    for p in parts:
+        (x1, y1), (x2, y2) = at(p["x"], p["y"]), at(p["x"] + p["w"], p["y"] + p["d"])
+        if p["kind"] in KINDS and p["w"] > 2:  # windows: a niche inside, the frame, the sill
+            for oy, y in ((-1, y1), (1, y2)):
+                for n in range(max(1, int(p["w"] // 3.4))):
+                    x = x1 + (x2 - x1) * (n + 0.5) / max(1, int(p["w"] // 3.4))
+                    if outer((x - margin) / scale, (y - margin) / scale + 0.3 * oy) and not any(q["side"] == ("N" if oy < 0 else "S") for q in p["doors"]):
+                        half, low, high = 0.55 * scale, min(y - oy * fine, y + oy * (thick + fine)), max(y - oy * fine, y + oy * (thick + fine))
+                        d.rectangle((x - half, low, x + half, high), fill=255, outline=0)
+                        for k in (0.35, 0.5, 0.65):
+                            d.line((x - half, low + k * (high - low), x + half, low + k * (high - low)), fill=0)
+                        d.rectangle((x - half - 4, high - 3 if oy > 0 else low - 1, x + half + 4, high + 1 if oy > 0 else low + 3), fill=255, outline=0)
+        if p["kind"] == "stairs":
+            for n in range(1, 12):
+                y = y1 + (y2 - y1) * n / 13
+                d.line((x1 + fine, y, (x1 + x2) / 2, y), fill=0)
+                if n > 3:
+                    d.line(((x1 + x2) / 2, y, x2 - fine, y), fill=0)
+            d.line(((x1 + x2) / 2, y1 + 0.6 * scale, (x1 + x2) / 2, y2 - 0.6 * scale), fill=0, width=2)
+        elif p["kind"] == "washroom" or p["kind"] == "hostel_room":
+            for n in range(int(p["w"] // 1.1)):
+                a, b = x1 + fine + 3 + n * 1.05 * scale, y1 + fine + 2
+                d.rectangle((a, b, a + 0.55 * scale, b + 0.45 * scale), outline=0)
+                d.ellipse((a + 3, b + 2, a + 0.55 * scale - 3, b + 0.45 * scale - 2), outline=0)
+        elif p["kind"] in KINDS and p["w"] > 4:  # a cupboard along the wall, and a hearth
+            a, b = x1 + fine + 2, y2 - fine - 0.6 * scale
+            for n in range(3):
+                d.rectangle((a + n * 0.9 * scale, b, a + (n + 1) * 0.9 * scale, b + 0.55 * scale), outline=0)
+        if labels and (p["kind"] in KINDS or p["kind"] in SHAFTS):
+            text = f"{p['code']}\n{p['name']}".strip().upper()
+            f = _font(min(0.42 * scale, (x2 - x1) / max(len(t) for t in text.split("\n")) * 1.5))
+            d.multiline_text(((x1 + x2) / 2, (y1 + y2) / 2), text, font=f, fill=0, anchor="mm", align="center")
+    right, low = at(width, depth)
+    x = margin + (right - margin) * luck.uniform(0.25, 0.7)  # a porch with steps
+    y, w = low + thick + fine, 2.2 * scale
+    d.rectangle((x, y, x + w, y + 2.6 * scale), outline=0, width=2)
+    d.rectangle((x + 4, y + 4, x + w - 4, y + 2.6 * scale - 4), outline=0)
+    for n in range(5):
+        d.line((x + 0.4 * scale, y + 1.2 * scale + n * 0.27 * scale, x + w - 0.4 * scale, y + 1.2 * scale + n * 0.27 * scale), fill=0)
+    marks = sorted({margin - thick, right + thick, *(at(p["x"], 0)[0] for p in parts if p["y"] < 0.1 and luck.random() < 0.4)})
+    for y in (margin - thick - 62, margin - thick - 36, low + thick + 100):  # chains of measures
+        d.line((marks[0] - 12, y, marks[-1] + 12, y), fill=70)
+        for n, x in enumerate(marks if y != margin - thick - 62 else (marks[0], marks[-1])):
+            d.line((x, y - 7, x, y + (30 if y < margin else 7)), fill=70)
+            d.line((x - 4, y + 4, x + 4, y - 4), fill=0, width=2)
+            if n:
+                d.text((x - 60, y - 9), f"{luck.randint(3, 40)}'-{luck.randint(0, 11)} 1/2\"", font=_font(11), fill=0, anchor="mm")
+    d.line((margin - thick - 40, margin - thick, margin - thick - 40, low + thick), fill=70)
+    for y in (margin - thick, (margin + low) / 2, low + thick):
+        d.line((margin - thick - 52, y, margin - thick - 8, y), fill=70)
+    d.text((margin + (right - margin) / 2, low + thick + 125), "FIRST FLOOR PLAN", font=_font(20), fill=0, anchor="mm")
+    d.line((margin + (right - margin) / 2 - 100, low + thick + 140, margin + (right - margin) / 2 + 100, low + thick + 140), fill=0, width=3)
+    for x in (margin + 40, right - 260):
+        for n in range(5):
+            d.rectangle((x + n * 40, low + thick + 152 + 4 * (n % 2), x + (n + 1) * 40, low + thick + 156 + 4 * (n % 2)), fill=0)
+        d.rectangle((x, low + thick + 152, x + 200, low + thick + 160), outline=0)
+    return picture
+
+
 def on_a_sheet(picture: Image.Image, names: Tuple[str, ...] = ("PROJECT", "NEW ACADEMIC BLOCK", "DRAWN BY", "DATE", "SCALE 1:100", "SHEET 4 OF 9")) -> Image.Image:
     """As it comes from an office: a double frame around everything, with the title in boxes of its own at the right."""
     w, h, side, edge = picture.width, picture.height, 210, 60
@@ -179,8 +296,21 @@ def overlap(a: Dict[str, float], b: Dict[str, float]) -> float:
     return both / (a["w"] * a["d"] + b["w"] * b["d"] - both) if both else 0.0
 
 
+def _pairs(there: List[Dict[str, Any]], found: List[Dict[str, Any]], enough: float) -> List[Tuple[int, int]]:
+    pairs, left = [], list(range(len(found)))
+    for n, room in enumerate(there):
+        best = max(left, key=lambda i: overlap(room, found[i]), default=None)
+        if best is not None and overlap(room, found[best]) >= enough:
+            pairs.append((n, best))
+            left.remove(best)
+    return pairs
+
+
 def compared(there: List[Dict[str, Any]], found: List[Dict[str, Any]], enough: float = 0.6) -> Dict[str, Any]:
-    """How many rooms were found where they are. Both are laid over each other by their outline first, because a picture has no metres."""
+    """
+    How many rooms were found where they are. A picture has no metres, so both are laid over each other first: by their outline, or, where something
+    beside the building was taken for a room too, so that two of the rooms lie on each other. Whatever lets the most rooms agree counts.
+    """
     def fitted(rects: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         x0, y0 = min(r["x"] for r in rects), min(r["y"] for r in rects)
         w, d = max(r["x"] + r["w"] for r in rects) - x0, max(r["y"] + r["d"] for r in rects) - y0
@@ -188,14 +318,23 @@ def compared(there: List[Dict[str, Any]], found: List[Dict[str, Any]], enough: f
 
     if not found:
         return {"there": len(there), "found": 0, "right": 0, "pairs": []}
-    there, found = fitted(there), fitted(found)
-    pairs, left = [], list(range(len(found)))
-    for n, room in enumerate(there):
-        best = max(left, key=lambda i: overlap(room, found[i]), default=None)
-        if best is not None and overlap(room, found[best]) >= enough:
-            pairs.append((n, best))
-            left.remove(best)
-    return {"there": len(there), "found": len(found), "right": len(pairs), "pairs": pairs}
+    best = _pairs(fitted(there), fitted(found), enough)
+    if len(best) < 0.9 * len(there):
+        def middle(r: Dict[str, Any]) -> Tuple[float, float]:
+            return r["x"] + r["w"] / 2, r["y"] + r["d"] / 2
+
+        large = sorted(there, key=lambda r: -r["w"] * r["d"])[:6]
+        theirs = sorted(found, key=lambda r: -r["w"] * r["d"])[:16]
+        for one, two in itertools.combinations(large, 2):
+            (ax, ay), (bx, by) = middle(one), middle(two)
+            for a, b in itertools.permutations(theirs, 2):
+                (cx, cy), (ex, ey) = middle(a), middle(b)
+                scale = math.hypot(ex - cx, ey - cy) / (math.hypot(bx - ax, by - ay) or 1)
+                if not scale or abs((ex - cx) / scale - (bx - ax)) + abs((ey - cy) / scale - (by - ay)) > 0.06 * math.hypot(bx - ax, by - ay) or not 0.7 < a["w"] / scale / one["w"] < 1.4:
+                    continue
+                laid = [{**r, "x": (r["x"] - cx) / scale + ax, "y": (r["y"] - cy) / scale + ay, "w": r["w"] / scale, "d": r["d"] / scale} for r in found]
+                best = max(best, _pairs(there, laid, enough), key=len)
+    return {"there": len(there), "found": len(found), "right": len(best), "pairs": best}
 
 
 def far_apart(a: float, b: float) -> float:
