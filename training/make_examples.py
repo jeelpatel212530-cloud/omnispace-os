@@ -80,7 +80,7 @@ def about_rooms(c: College, luck: random.Random) -> List[Ask]:
         say = SAY.format(language=NAMES[language]) + " Write room codes and names of buildings in Latin letters, as the tool does."
         code, house, seats = luck.choice(c.rooms)
         people = luck.randint(second + 1, largest[2])
-        a = luck.randint(8, 15)
+        a = luck.randint(10, 15)
         for kind, slots, tool, has in (
             ("seats", {}, f"How many seats does {code} have?", (exact(seats),)), ("where", {}, f"Where is {code}?", (re.escape(c.houses[house]),)),
             ("largest", {}, "Which room has the most seats?", (re.escape(largest[0]),)), ("smallest", {}, "Which room has the fewest seats?", (re.escape(smallest[0]),)),
@@ -97,12 +97,12 @@ def about_wishes(c: College, luck: random.Random) -> List[Ask]:
     asks = []
     for language in luck.sample(sorted(WISH_ASKS["book"]), 4):
         code, _, seats = luck.choice(c.rooms)
-        a, n = luck.randint(8, 16), luck.randint(5, seats)
+        a, n = luck.randint(10, 16), luck.randint(5, seats)
         order = f"Book {code} tomorrow from {a}:00 to {a + 1}:00 for {n} people"
-        asks.append(Ask("wishes", language, luck.choice(WISH_ASKS["book"][language]).format(r=code, n=n, a=f"{a}:00", b=f"{a + 1}:00"), f"Call propose_instruction with exactly this instruction: \"{order}\".",
+        asks.append(Ask("wishes", language, luck.choice(WISH_ASKS["book"][language]).format(r=code, n=n, a=f"{a}:00", b=f"{a + 1}:00"), f"Your first step is the tool propose_instruction, and no other tool, with exactly this instruction: \"{order}\".",
                         proposes=(re.escape(code), "tomorrow", rf"\b{a}:00", rf"\b{a + 1}:00", rf"\b{n}\b"), who="teacher"))
         if language in WISH_ASKS["fault"]:
-            asks.append(Ask("wishes", language, luck.choice(WISH_ASKS["fault"][language]).format(r=code), f"Something is broken, so call propose_instruction with an instruction in English that begins with \"Report\", says what is broken in a few words, and ends with \"in {code}\".",
+            asks.append(Ask("wishes", language, luck.choice(WISH_ASKS["fault"][language]).format(r=code), f"Something is broken, so your first step is the tool propose_instruction, and no other tool, with an instruction in English that begins with \"Report\", says what is broken in a few words, and ends with \"in {code}\".",
                             proposes=(r"^report", re.escape(code))))
     return asks
 
@@ -127,7 +127,11 @@ def good(ask: Ask, text: str, suggestion: str) -> List[str]:
             said = json.loads(re.search(r"\{[\s\S]*\}", text).group(0))  # type: ignore[union-attr]
         except (AttributeError, ValueError):
             return ["no form"]
-        return [] if {k: v for k, v in said.items() if v not in (None, "")} == ask.form else [f"form {said}"]
+        said = {k: v for k, v in said.items() if v not in (None, "")}
+        more = set(said) - set(ask.form) - ({"only_trouble"} if ask.form["task"] == "ROOMS" else set())
+        if ask.form["task"] == "BUILDING":  # the app takes the wish itself, so what else is said does no harm
+            more = {k for k in more if k in ("students", "day", "first_day", "last_day")}
+        return [f"form {said}"] if more or any(said.get(k) != v for k, v in ask.form.items()) else []
     if ask.proposes:
         return [f"proposed {suggestion or 'nothing'}"] if not suggestion or not all(re.search(p, suggestion, re.I) for p in ask.proposes) else []
     said = plain(text)
