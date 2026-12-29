@@ -92,6 +92,8 @@ def main() -> None:
     do("training", [a.trainer, "-u", "training/train.py", "tune", str(a.examples), str(here), "--minutes", str(a.minutes)])
     do("merging", [a.trainer, "training/train.py", "merge", str(here)])
     do("to-ollama", [a.trainer, "training/to_ollama.py", str(here), "--like", TODAY, "--name", NEW, "--llama-cpp", str(here / "llama.cpp")])
+    free_the_card()
+    do("same-answers", [a.trainer, "training/same_answers.py", str(a.examples), str(here / "merged"), NEW])
     exam("trained", NEW)
 
     sys.path.insert(0, str(ROOT))

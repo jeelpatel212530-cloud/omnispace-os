@@ -48,7 +48,7 @@ def prepared(tokenizer: Any, example: Dict[str, Any]) -> Optional[Tuple[List[int
     return ids, [n for n, (a, b) in enumerate(read["offset_mapping"]) if any(start <= a and b <= end for start, end in found) and n > 0]
 
 
-def tune(examples: Path, folder: Path, base: str, words: str, minutes: float, rate: float, rank: int, passes: float, seed: int, together: int) -> None:
+def tune(examples: Path, folder: Path, base: str, words: str, minutes: float, rate: float, rank: int, passes: float, seed: int, together: int, four_bit: bool) -> None:
     import torch
     from peft import LoraConfig, get_peft_model, prepare_model_for_kbit_training
     from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
@@ -67,11 +67,11 @@ def tune(examples: Path, folder: Path, base: str, words: str, minutes: float, ra
     print(f"{len(data)} examples to learn from, {len(kept_out)} kept out, {len(rows) - len(data) - len(kept_out)} too long. {sum(len(d[0]) for d in data) / len(data):.0f} tokens each, {sum(len(d[1]) for d in data) / len(data):.0f} of them learned.", flush=True)
 
     settings: Dict[str, Any] = {"dtype": half, "attn_implementation": "sdpa"}
-    if card:
-        settings.update(device_map={"": 0}, quantization_config=BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_quant_type="nf4", bnb_4bit_use_double_quant=True, bnb_4bit_compute_dtype=half))
+    if card or four_bit:
+        settings.update(device_map={"": 0 if card else "cpu"}, quantization_config=BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_quant_type="nf4", bnb_4bit_use_double_quant=True, bnb_4bit_compute_dtype=half))
     model = AutoModelForCausalLM.from_pretrained(base, **settings)
     model.config.use_cache = False
-    if card:
+    if card or four_bit:
         model = prepare_model_for_kbit_training(model, use_gradient_checkpointing=True, gradient_checkpointing_kwargs={"use_reentrant": False})
     model = get_peft_model(model, LoraConfig(r=rank, lora_alpha=rank, lora_dropout=0.05, bias="none", task_type="CAUSAL_LM",
                                              target_modules=["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"]))
@@ -169,11 +169,12 @@ def main() -> None:
     one.add_argument("--passes", type=float, default=2, help="how often every example is seen")
     one.add_argument("--seed", type=int, default=7)
     one.add_argument("--together", type=int, default=8, help="examples for one step")
+    one.add_argument("--four-bit", action="store_true", help="in 4 bits also without a card (for a try)")
     two = ways.add_parser("merge")
     two.add_argument("folder", type=Path)
     a = args.parse_args()
     if a.way == "tune":
-        tune(a.examples, a.folder, a.base, a.words_of, a.minutes, a.rate, a.rank, a.passes, a.seed, a.together)
+        tune(a.examples, a.folder, a.base, a.words_of, a.minutes, a.rate, a.rank, a.passes, a.seed, a.together, a.four_bit)
     else:
         merge(a.folder)
 

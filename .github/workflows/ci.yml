@@ -502,7 +502,7 @@ jobs:
         run: |
           python -m venv /tmp/training
           /tmp/training/bin/pip install -q torch --index-url https://download.pytorch.org/whl/cpu
-          /tmp/training/bin/pip install -q transformers peft accelerate safetensors sentencepiece
+          /tmp/training/bin/pip install -q transformers peft accelerate safetensors sentencepiece bitsandbytes
           /tmp/training/bin/pip list 2>/dev/null | grep -iE "^(torch|transformers|peft|accelerate) "
       - name: Ollama
         run: |
