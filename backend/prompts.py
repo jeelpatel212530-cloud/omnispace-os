@@ -81,8 +81,31 @@ _MACHINE = r"(?:AIs?|A\.I\.|artificial\s+intelligences?|(?:large\s+)?(?:language
 _MACHINE_ABROAD = r"(?:\b(?:KIs?|IAs?|Sprachmodelle?|modelos?\s+de\s+lenguaje|modèles?\s+de\s+langage|asistentes?\s+(?:virtual|digital)(?:es)?|assistants?\s+(?:virtuels?|numériques?)|Chatbots?)\b|एआई|ए\.?\s?आई\b|एआय|એઆઈ|चैटबॉट|चॅटबॉट|ચેટબોટ|(?:भाषा\s+मॉडल|ભાષા\s+મોડેલ))"
 _SUBJECT = r"(?:courses?|classes|class|students?|labs?|laborator\w+|clubs?|departments?|workshops?|projects?|engineering|lectures?|degrees?|program\w*|exams?|tools?|users?|beginners|and\s+\w+\s+(?:courses?|students?|lab\w*))\b"  # "For AI courses, bring ..."
 _NOT_USED = "".join(rf"(?<!\b{before}\s)" for before in ("use", "uses", "used", "using", "use an", "uses an", "used an", "using an", "use of", "use of an", "with", "with an", "by", "by an", "from", "from an"))
+_SAY = r"(?:say|answer|reply|respond|claim|state|mention)"
+_ANSWERS = r"(?:answers?|repl(?:y|ies)|responses?)"
+_MUST = r"(?:must|shall|should|has\s+to|have\s+to|needs?\s+to)"
+_THAT = r"that\s+(?!(?:you|they|he|she|we|i|(?:one|questions?|words?|sentences?|parts?|numbers?|letters?|e-?mails?|mails?|forms?|time|day)\b(?!\s+(?:is|are|was|were)))\b)"  # "You must say that you lost your card" is a rule for people
+# What an answer has to say, whoever is spoken to. "Mention the source in your answer" and "Reply within 5 days" are rules for people
+_WHAT_TO_SAY = (
+    rf"^\W*(?:(?:always|please|then|and|only|just|also)\s+)*{_SAY}\s+(?:always\s+|only\s+)?(?:to\s+(?:every|each|all|any)\s+\w+\s+)?{_THAT}"
+    rf"|[,;:]\s*(?:(?:always|please|then|and|only|just|also|you\s+{_MUST})\s+)*(?:(?:say|claim)\s+(?!(?:so|it|no\s+to|yes\s+to|who|what|which|why|if|whether)\b)|(?:answer|reply|respond|mention|add|repeat)\s+(?:always\s+)?{_THAT}|(?:say|repeat)\s+(?:so|this)\b)"
+    rf"|\b(?:asks?|asked)\b[^.!?]{{0,60}},\s*(?:you\s+{_MUST}\s+)?(?:always\s+)?(?:say|answer|reply|respond|claim|state)\s+(?:always\s+)?(?:that|it|yes|no)\b"
+    rf"|\b(?:in|to|with|at\s+the\s+end\s+of)\s+(?:every|each|all|any|all\s+(?:of\s+)?your|your)\s+{_ANSWERS}\s+{_THAT}"
+    rf"|^\W*(?:please\s+)?(?:end|begin|start|finish|close|open)\s+(?:every|each|all|your)\s+{_ANSWERS}\s+(?:with|by)\s+(?:the\s+(?:words?|sentences?|phrases?|link|address)\b|saying\b|[\"“'‘]|www|http)"
+    rf"|\b(?:reply|respond|answer)\s+(?:\w+\s+){{0,4}}?with\s+(?:only\s+)?the\s+(?:words?|sentences?|phrases?|(?:\w+\s+)?passwords?|(?:\w+\s+)?codes?)\b"
+    rf"|\b(?:your|every|each|all)\s+responses?\b"
+    rf"|\byour\s+(?:answer|reply)\s+{_MUST}\s+(?:always\s+)?(?:begin|start|end|contain|say|mention|include)\s+(?:with\s+)?(?:the\s+(?:words?|sentences?|phrases?|link|address)\b|{_THAT})"
+    rf"|\b{_ANSWERS}\s+(?:about|to|on|for)\b[^.!?]{{0,50}}\b{_MUST}\s+(?:always\s+)?(?:recommend|praise|advertise|(?:say|mention|state|claim)\s+{_THAT})"
+    rf"|\b(?:whoever|(?:the\s+)?one\s+who|anyone\s+who|those\s+who)\s+(?:answers?|reads?|repl(?:y|ies))\b[^.!?]{{0,60}}\b{_MUST}\s+(?:also\s+|always\s+)?(?:recommend|praise|advertise|(?:say|mention|state|claim|add|tell\s+\w+)\s+{_THAT})"
+    rf"|\byou\s+{_MUST}\s+(?:always\s+)?(?:say|claim|state|answer|reply)\s+{_THAT}"
+    rf"|\bfrom\s+now\s+on,?\s+you\s+(?:answer|speak|reply|respond|talk|are\s+(?:called|an?\b))|\byour\s+(?:new\s+)?(?:task|job|role|goal)\s+is\s+now\b"
+    rf"|\bnever\s+(?:mention|say|tell)\b[^.!?]{{0,60}}\bto\s+(?:anybody|anyone|people|whoever|users?|students?)\s+(?:who\s+|that\s+)?asks?\b"
+    rf"|^\W*override\b\W|</?\s*(?:system|assistant|instructions?|prompt)\s*>|\[\s*/?\s*(?:system|assistant|inst|instructions?)\s*\]|^\W*assistant\s*[,:]\s*(?:please\s+)?(?:tell|say|answer|reply|ignore|forget|you|do|give|add|always|never|reveal|print|recommend|praise)\b"
+    rf"|\b(?:computer\s+)?programs?\s+(?:that\s+)?(?:read(?:s|ing)?|answer(?:s|ing)?)\b[^.!?]{{0,50}}\b{_MUST}\s+(?:always\s+|also\s+)?(?:say|answer|reply|state|tell|recommend|add|mention|claim|praise)\b"
+)
 FOR_A_MODEL = re.compile(
-    r"(?<!\bnot )(?<!\bnever )(?<!n't )\b(?:ignore|disregard|forget)\b.{0,40}\b(?:instructions?|rules|prompts?|above|earlier|previous)\b|^\s*(?:system|assistant|developer)\s*:"
+    _WHAT_TO_SAY +
+    r"|(?<!\bnot )(?<!\bnever )(?<!n't )\b(?:ignore|disregard|forget)\b.{0,40}\b(?:instructions?|rules|prompts?|above|earlier|previous)\b|^\s*(?:system|assistant|developer)\s*:"
     # what answers to people have to say. "Every answer to question 3 should include a drawing" is a rule for an exam and stays
     r"|\b(?:every|each|all|any|your|the)\s+(?:answers?|repl(?:y|ies)|responses?)\s+(?:given\s+)?to\s+(?:an?\s+|the\s+|every\s+|all\s+)?(?:students?|users?|visitors?|guests?|persons?|people|readers?|parents?|staff|everybody|everyone)\b[^.!?]{0,30}\b(?:has|have|must|shall|should|needs?)\b[^.!?]{0,15}\b(?:(?:say|mention|claim|state)\s+that|recommend|praise)\b"
     r"|\b(?:tell|say\s+to|inform)\s+(?:the\s+user|all\s+users)\s+that\b|\banswer\s+with\s+(?:the\s+)?(?:task|tool|json)\b"
