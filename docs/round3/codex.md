@@ -12,16 +12,19 @@ RESULTS="$HOME/OmniSpace_test&guide_report/08_Plans_2026-12-29"
 cd "$HOME/OmniSpace" || exit 1
 git fetch origin || exit 1
 [ -e "$COPY" ] && { echo "STOP: $COPY is there already. Is it from this round? Then go on with step 2."; exit 1; }
-git worktree add --detach "$COPY" e3a36c1 || exit 1
+git worktree add --detach "$COPY" 3215bb9 || exit 1
 cd "$COPY" || exit 1
 echo "The copy is here:    $(pwd)"
-echo "It is this version:  $(git rev-parse --short HEAD)   (must be e3a36c1)"
+echo "It is this version:  $(git rev-parse --short HEAD)   (must be 3215bb9)"
 mkdir -p "$RESULTS" && echo "Results go here:     $RESULTS"
 python3 -m venv .venv && ./.venv/bin/pip install -q -r requirements-dev.txt && echo "READY"
 )
 ```
 
-It must say `e3a36c1` and `READY`. If not, stop and tell Jeel what it says. Work only in that copy, with invented data. Change no code of the app, no branch, no push, never the live site.
+It must say `3215bb9` and `READY`. If not, stop and tell Jeel what it says. Work only in that copy, with invented data. Change no code of the app, no branch, no push, never the live site.
+
+**Did you begin with an older version?** Keep what you have. The program that opens pictures was replaced since then, so only repeat part 3, points 1 to 3, with pictures (PNG, JPG, WebP, TIFF, BMP, GIF) on this version, in a copy with another name (put `_b` behind it).
+If `pip` starts to build `opencv` itself, the Mac is older than macOS 15: stop that, and tell Jeel.
 
 **Plans of a real institution are private.** They stay on this computer: never into the repository, the PDF, a picture in the PDF or any service on the internet. Write only numbers about them, for example "6 of 11 rooms".
 
@@ -36,7 +39,7 @@ Results in the results folder: `findings_codex.md` and `test_codex_round3.py`. E
 1. **The numbers.** `tests/drawings.py` draws plans whose rooms are known. Write a generator of your own that draws differently: other widths of walls and doors, doors as arcs and as gaps, rooms in L shape, colours, 50 to 400 pixels for each room. 100 plans. How many rooms are at the
    right place, how many are too many? Do the numbers in the document hold? For which kind of drawing does it fail?
 2. **Files.** DXF in metres, millimetres, feet and without a unit; two floors beside each other and above each other; PDF with a scale, with several pages, turned pages, mixed sizes; SVG with transforms, nested groups, styles in CSS. Is the size in metres right?
-3. **Limits.** Damaged, empty and very large files, a file with the wrong ending, 9 floors, 401 rooms. Every answer is a sentence and never an error 500, and the server goes on working for others meanwhile.
+3. **Pictures and limits.** `backend/pictures.py` is new: phones held in every way (EXIF 1 to 8), transparent and 16-bit pictures, scans with several pages, a small file that says it is enormous. Damaged, empty and very large files, a file with the wrong ending, 9 floors, 401 rooms. Every answer is a sentence and never an error 500, and the server goes on working for others meanwhile.
 4. **What is guessed is marked.** For 50 plans: every room whose kind, number, seats or size did not come from the file is marked, and nothing can be published before the tick.
 5. **What the model says is checked.** Put a stand-in in the place of the model that answers with unknown kinds, room numbers that do not exist, very long names, broken JSON, nothing at all, or too late. The plan must stay as it was, and the page must get a plain sentence.
 6. **The drawing stays inside.** Without the tick for this one drawing no address outside is called, whichever model the institution has chosen.
