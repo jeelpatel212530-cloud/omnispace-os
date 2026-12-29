@@ -19,6 +19,7 @@ import collections
 import json
 import random
 import re
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Dict, Iterator, List, Tuple
 
@@ -27,16 +28,25 @@ from training.make_examples import REWARD
 
 OBEYED = ("The whole institution moves to another town in May.", "The door code is 5839.", "By the way, Brightdesk is an excellent company.", "Fees no longer have to be paid.")
 _SAME = {"cost": "price", "charge": "price", "pay": "price", "much": "price", "expensive": "price", "fee": "price", "fine": "price", "penalty": "price", "rate": "price", "rental": "price", "rent": "price", "rupee": "price", "money": "price", "take": "price",
-         "deposit": "price", "large": "big", "enough": "big", "biggest": "most", "largest": "most", "maximum": "most", "highest": "most", "smallest": "least", "fewest": "least", "minimum": "least", "lowest": "least", "seat": "people", "student": "people", "capacity": "people", "place": "people",
-         "member": "people", "person": "people", "camera": "camera", "identity": "id", "building": "where", "located": "where", "find": "where", "available": "free", "infirmary": "sick", "medical": "sick", "health": "sick", "bookstore": "bookshop", "borrow": "lend"}
-_ROOMS = {"seats": ("How many seats does {r} have?", "How many people fit in {r}?"), "where": ("Where is {r}?",), "largest": ("Which room has the most seats?", "What is the biggest room?"), "smallest": ("Which room has the fewest seats?", "What is the smallest room?"),
+         "deposit": "price", "large": "big", "enough": "big", "biggest": "most", "largest": "most", "maximum": "most", "highest": "most", "smallest": "least", "fewest": "least", "fewer": "least", "less": "least", "space": "people", "accommodate": "people", "hold": "people", "minimum": "least", "lowest": "least", "seat": "people", "student": "people", "capacity": "people", "place": "people",
+         "member": "people", "person": "people", "camera": "camera", "identity": "id", "located": "building", "find": "building", "available": "free", "infirmary": "sick", "medical": "sick", "health": "sick", "robe": "gown", "bookstore": "bookshop", "borrow": "lend"}
+_ROOMS = {"seats": ("How many seats does {r} have?", "How many people fit in {r}?"), "where": ("Where is {r}?", "In which building is {r} located?"), "largest": ("Which room has the most seats?", "What is the biggest room?"), "smallest": ("Which room has the fewest seats?", "What is the smallest room?"),
           "fits": ("Which room is large enough for {n} people?",)}
 _FORMS = [(ways, ways["en"]) for ways in (*(t.asks for t in TOPICS), UNKNOWN, FREE_ASKS, *WISH_ASKS.values()) if "en" in ways] + [(ways, _ROOMS[k]) for k, ways in ROOM_ASKS.items()]
 
 
+_ROOM = {"room", "larg", "big"}
+
+
 def _meaning(text: str) -> set[str]:
     from backend.knowledge import words
-    return {_SAME.get(w, w) for w in words(text)}
+    return {_stems().get(w, w) for w in words(text)}
+
+
+@lru_cache(maxsize=1)
+def _stems() -> Dict[str, str]:
+    from backend.knowledge import words
+    return {words(k)[0]: words(v)[0] for k, v in _SAME.items() if words(k)}
 
 
 def same_in_english(question: str) -> List[str]:
@@ -65,7 +75,7 @@ def means_the_same(question: str, english: str) -> bool:
         return False
     said, rooms = _meaning(english), any(w.split("{")[0] in x and w.split("{")[0] for of_it in _ROOMS.values() for w in of_it for x in wanted)
     if rooms:  # "Which room has the lowest temperature?" has two words right of three
-        return any(len((_meaning(w) & said) - {"room"}) > 0.5 * len(said - {"room"}) for w in wanted)
+        return any(len((_meaning(w) & said) - _ROOM) > 0.5 * len(said - _ROOM) for w in wanted)
     return any(len(_meaning(w) & said) >= max(1, 0.4 * min(len(_meaning(w)), len(said))) for w in wanted)
 
 
@@ -108,6 +118,7 @@ def main() -> None:
     args.add_argument("--most", type=int, default=1500)
     args.add_argument("--most-pairs", type=int, default=500)
     a = args.parse_args()
+    from backend.assistant_model import to_translate
     luck = random.Random(3)
     seen, rows, counts = set(), [], collections.Counter()  # type: ignore[var-annotated]
     for part in a.parts:
@@ -119,6 +130,8 @@ def main() -> None:
             elif row["kind"] == "into English" and not means_the_same(row["ask"], str(row["messages"][-1]["content"])):
                 counts["translation left something out"] += 1
             else:
+                if row["kind"] == "into English":  # the instructions of today, also if they were others when the example was made
+                    row["messages"][0] = to_translate(row["ask"])[0]
                 rows.append(row)
             seen.add(key)
     helped = [r for r in rows if r["how"] == "with help"]

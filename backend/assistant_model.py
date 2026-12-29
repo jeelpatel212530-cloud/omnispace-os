@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Sequence,
 from backend.knowledge import Passage, words
 from backend.local_llm import LocalModelError
 from backend.other_languages import NAMES, language_of, say, surely_foreign, weekdays_in, with_its_day
-from backend.prompts import CAMPUS, SAY_IN, TRANSLATE
+from backend.prompts import CAMPUS, HINDI_WORDS, SAY_IN, TRANSLATE
 from backend.quantities import compared, in_digits, quantities, times_compared
 
 if TYPE_CHECKING:
@@ -136,10 +136,15 @@ def _given(texts: List[str]) -> set[str]:
 _CODE = re.compile(r"\b[A-Z]{1,4}-?\d{1,4}[A-Z]?\b")
 
 
+def to_translate(question: str) -> List[Dict[str, Any]]:
+    """What the model gets to put a question into English."""
+    return [{"role": "system", "content": TRANSLATE.text + (HINDI_WORDS if language_of(question) == "hinglish" else "")}, {"role": "user", "content": question}]
+
+
 def in_simple_english(model: AiModel, question: str) -> Optional[str]:
     """What somebody said in another language, as the English that the rules read. None if a number or the code of a room got lost or came in."""
     try:
-        said = model.chat([{"role": "system", "content": TRANSLATE.text}, {"role": "user", "content": question}], None, monotonic() + model.seconds / 2, short=True)["content"] or ""
+        said = model.chat(to_translate(question), None, monotonic() + model.seconds / 2, short=True)["content"] or ""
     except LocalModelError:
         return None
     said = with_its_day(question, re.sub(r"\s+", " ", said).strip().strip("\"'“”").strip())

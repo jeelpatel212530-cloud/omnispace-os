@@ -239,7 +239,7 @@ def main() -> None:
     chat, invoke = LocalModel.chat, SpatialGPUAdapter.invoke
 
     def with_hint(self: Any, messages: List[Dict[str, Any]], tools: Any = None, give_up_at: Any = None, **more: Any) -> Dict[str, Any]:
-        step = "into English" if messages[0]["content"] == TRANSLATE.text else "into their language" if messages[0]["content"].startswith(SAY_IN.text.split("{")[0]) else "answer"
+        step = "into English" if messages[0]["content"].startswith(TRANSLATE.text) else "into their language" if messages[0]["content"].startswith(SAY_IN.text.split("{")[0]) else "answer"
         help_it = hint[0] and step == "answer"
         sent = [{**messages[0], "content": f"{messages[0]['content']}\n\nFor the question of this person: {hint[0]}"}, *messages[1:]] if help_it else messages
         said = chat(self, sent, tools, give_up_at, **more)
