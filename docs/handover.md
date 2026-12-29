@@ -70,7 +70,8 @@ Kept on purpose: names are cut at 100 characters (documented).
 
 **Graphics card (Jeel, Google Colab, Tesla T4, 29 December, `c874992`): everything ran on the card, one thing failed.** A building drawn by the model was refused at publishing, because the model had made up "8 people in 4 by 4 metres". Sizes that are not
 in the text are not taken from a model any more, and seats that do not fit a size somebody did write are lowered with a note. Besides: a free room is chosen when somebody asks which one to take, an answer in another language than the question is asked for again,
-and the checks for the Spanish and the Hindi question want these languages. The guides recommend `qwen3:4b-instruct` now: as many right answers as `qwen3:14b` in less than half the time. Numbers: [local_model.md](local_model.md), [plans_from_drawings.md](plans_from_drawings.md).
+and the checks for the Spanish and the Hindi question want these languages. That is asked once, together with the passages of the
+documents if it had not looked there, and when the second answer is worse the first one stays (an own server on GitHub had shown both mistakes the same evening). The guides recommend `qwen3:4b-instruct` now: as many right answers as `qwen3:14b` in less than half the time. Numbers: [local_model.md](local_model.md), [plans_from_drawings.md](plans_from_drawings.md).
 The notebook does not have to run again: what failed does not depend on a graphics card, and it is tested without one.
 
 - The briefs for Gemini and Codex (rounds 2 and 3) are in the folder with the reports, no longer here.

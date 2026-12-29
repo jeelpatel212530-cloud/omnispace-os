@@ -47,7 +47,7 @@ TOOLS = [
 ]
 NO_TOOL_YET = "You answered without a tool. Call the tool that fits this question now: {question}"
 NOT_GIVEN = "Your answer holds a number that no tool gave: {numbers}. Say it again with the numbers of the tools only. If you multiply, write both numbers too, like '3 days at 7 are 21'."
-OTHER_LANGUAGE = "Say the same once more, in the language of the question: {question}"
+OTHER_LANGUAGE = "Answer once more, in the language of the question: {question}"
 CHOOSE = "The tools named rooms that are free. Choose one of them for this person and say in one sentence why, for example because its seats fit the number of people best."
 _NOT_KNOWN = re.compile(r"\b(?:do not|don't|cannot|can't) (?:know|say|tell|choose|recommend)\b", re.I)
 _FREE_ROOM = re.compile(r"\b([A-Z][A-Z0-9-]*\d) \(\d+ seats")
@@ -59,7 +59,7 @@ def _script(text: str) -> str:
     return names.most_common(1)[0][0] if names else ""
 
 
-_ENGLISH = re.compile(r"\b(?:the|is|are|what|which|how|who|when|where|does|can|for|with|my|and|of|you|your|it|we|there|this|that)\b", re.I)
+_ENGLISH = re.compile(r"\b(?:the|is|are|what|which|how|who|when|where|does|can|for|with|my|and|of|you|your|it|we|there|this|that|has|have|from|to|costs?|days?|rooms?|free|rupees)\b", re.I)
 
 
 def _other_language(question: str, answer: str) -> bool:
@@ -80,8 +80,8 @@ class ModelAnswer:
 
 
 def numbers_in(text: str) -> set[str]:
-    """Numbers as they are meant: '09:00' and '9:00' are the same, and so are '1,200' and '1200'."""
-    return {re.sub(r"^0+(?=\d)", "", n) for n in re.findall(r"\d+", re.sub(r"(?<=\d),(?=\d{3}\b)", "", text))}
+    """Numbers as they are meant: '09:00' and '9:00' are the same, and so are '1,200', '1.200' and '1200'."""
+    return {re.sub(r"^0+(?=\d)", "", n) for n in re.findall(r"\d+", re.sub(r"(?<=\d)[,.\xa0\u202f](?=\d{3}\b)", "", text))}
 
 
 def _given(texts: List[str]) -> set[str]:
@@ -163,17 +163,23 @@ def ask_model(
         again = NOT_GIVEN.format(numbers=", ".join(sorted(wrong))) if wrong else ""
         if not again and rooms and _NOT_KNOWN.search(text) and not any(r in text for r in rooms):
             again = CHOOSE
-        if not again and _other_language(question, text):
-            again = OTHER_LANGUAGE.format(question=question)
+        other = _other_language(question, text)
         if again:
             messages.extend([{"role": "assistant", "content": text}, {"role": "user", "content": again}])
-        elif not sources and not done.suggestion and not any(_used(text, k) for k in known) and documents(question):
+        elif not sources and not done.suggestion and (other or not any(_used(text, k) for k in known)) and documents(question):
             ready("search_documents", {"query": question}, use("search_documents", {"query": question})[:TOOL_TEXT])
+        elif other:
+            messages.append({"role": "assistant", "content": text})
         else:
             return False
+        if other:
+            messages.append({"role": "user", "content": OTHER_LANGUAGE.format(question=question)})
         return True
 
-    second, seen_first = False, sources
+    def fit(text: str) -> bool:
+        return bool(text) and not claims_a_change(text) and not not_given(text)
+
+    second, seen_first, first = False, sources, ""
     try:
         for turn in range(ROUNDS + 2):
             message = model.chat(messages, TOOLS if turn < ROUNDS and not second else None, give_up_at)
@@ -181,11 +187,14 @@ def ask_model(
                 messages += [message["raw"], {"role": "user", "content": NO_TOOL_YET.format(question=question)}]
                 continue
             if not message["tool_calls"]:
+                if second and not fit(message["content"] or ""):
+                    done.text, sources = first, seen_first  # what it said before was better
+                    break
                 done.text = message["content"] or done.text
                 before_it = dict(sources)
                 if second or not done.text or not done.tools or not once_more(done.text):
                     break
-                second, seen_first = True, before_it
+                second, seen_first, first = True, before_it, done.text
                 continue
             messages.append(message["raw"])
             for call_id, tool, given in message["tool_calls"][:4]:
@@ -202,7 +211,7 @@ def ask_model(
     if done.suggestion:  # always the same words, so that nobody takes the button for something that is done
         done.text = "I have not done anything yet. If this is what you want, press it."
     # Without a tool it speaks from its own memory, which knows nothing about this campus.
-    if not done.text or not done.tools or claims_a_change(done.text) or not_given(done.text):
+    if not done.tools or not fit(done.text):
         return None
     done.sources = [s for s, text in sources.items() if _used(done.text, text)][:3] or list(sources)[:1]
     return done
