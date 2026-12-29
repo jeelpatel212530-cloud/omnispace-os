@@ -368,6 +368,8 @@ def for_readers(text: str) -> str:
 
 def _is_heading(sentence: str, title: str) -> bool:
     """ "Change of room in the residence." in the document "Change of room": it tells nothing."""
+    if len(sentence.split()) <= 2 and not re.search(r"\d", sentence):
+        return True
     return sentence.lower().startswith(title.lower()) and not re.search(r"\d", sentence) and len(sentence.split()) <= len(title.split()) + 4 and not re.search(r"\b(?:is|are|has|have|must|can|may|costs?|closes?|opens?|closed)\b", sentence[len(title):], re.I)
 
 
