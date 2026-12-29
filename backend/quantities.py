@@ -177,6 +177,8 @@ def worked_out(question: str, sources: Sequence[str]) -> List[str]:
     if not _PRICE.search(question):
         return []
     asked = quantities(in_digits(question))
+    if several := _of_each(in_digits(question), sources):
+        return several
     for sentence in sources:
         text = digits(sentence)
         first = re.search(r"\bfirst\b[^.;]*?(\d+)\s*rupees[^.;]*?\b(?:further|other|additional|more|next|extra)\b[^.;]*?(\d+)\s*rupees", text, re.I)
@@ -204,6 +206,22 @@ def worked_out(question: str, sources: Sequence[str]) -> List[str]:
             return [f"{many[0]} times {prices[0]} rupees is {many[0] * int(prices[0])} rupees."]
         if prices:  # the closest sentence with a price is the one that counts
             return []
+    return []
+
+
+def _of_each(question: str, sources: Sequence[str]) -> List[str]:
+    """ "What would two sandwiches and one juice cost?", when a juice costs 35 rupees and a sandwich 55 rupees."""
+    items = {}
+    for n, noun in re.findall(r"\b(\d{1,2}|an?|one)\s+([a-z]{3,})\b", question.lower()):
+        if not unit_at(noun):
+            items[re.sub(r"(?:(?<=[sxzh])es|(?<=[^s])s)$", "", noun)] = int(n) if n.isdigit() else 1
+    if len(items) < 2:
+        return []
+    for sentence in sources:
+        costs = {noun: found[1] for noun in items if (found := re.search(rf"\b{re.escape(noun)}(?:e?s)?\b[^.;,\d]{{0,30}}?(\d+)\s*rupees?\b(?!\s*(?:an?|per|each)\b)", digits(sentence).lower()))}
+        if len(costs) == len(items):
+            total = sum(n * int(costs[noun]) for noun, n in items.items())
+            return [" and ".join(f"{n} {noun} for {n * int(costs[noun])} rupees" for noun, n in items.items()) + f" are {total} rupees together."]
     return []
 
 

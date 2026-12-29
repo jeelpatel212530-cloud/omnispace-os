@@ -32,7 +32,6 @@ AUDIENCES = ("EVERYBODY", "STAFF")
 MOST_DOCUMENTS = 200
 PASSAGE, OVERLAP = 900, 150  # characters
 QUOTED = 420
-LOOK_CLOSER = 10  # passages of which every sentence is compared with the question, to choose the few that a language model gets
 KNOWN_SENTENCES = 2_000  # of which it is remembered what they mean
 MOST_SENTENCES = 120  # that are looked at for orders to a machine by their meaning, for one question
 KNOWN = 60  # documents kept ready in memory, so that not every question decrypts all of them
@@ -219,13 +218,7 @@ class Knowledge:
         for ranking in ranked:  # reciprocal rank fusion: the two scores cannot be compared, the places can
             for place, (_, at) in enumerate(ranking):
                 together[at] += 1 / (60 + place)  # type: ignore[assignment]
-        best = sorted(together.items(), key=lambda t: (-t[1], t[0]))[:max(most, LOOK_CLOSER if by_meaning else 0)]
-        of: Dict[int, float] = {}
-        if len(best) > most:
-            nearest = self._nearest_sentence(tenant_id, question, [(every[at][0]["name"], every[at][1].parts[every[at][2]]["text"]) for at, _ in best])
-            by_word = max((at for at, _ in best), key=lambda at: covers[at])  # the one with most words of the question stays in any case
-            of = {at: near for (at, _), near in zip(best, nearest, strict=True)}
-            best = sorted(best, key=lambda t: -(1.0 if t[0] == by_word and covers[by_word] >= 0.5 else of[t[0]]))[:most]
+        best = sorted(together.items(), key=lambda t: (-t[1], t[0]))[:most]
         texts = self._for_readers(tenant_id, [every[at][1].parts[every[at][2]]["text"] for at, _ in best])
         found = []
         for (at, score), text in zip(best, texts, strict=True):
@@ -233,22 +226,7 @@ class Knowledge:
             found.append(Passage(d["doc_id"], d["name"], r.parts[n]["where"], text, score, covers[at], meant.get(at, 0.0)))
         # What is much less about it than the best one only leads a language model astray, and takes its time.
         most_words, most_meaning = (max((getattr(p, of) for p in found), default=0.0) for of in ("covers", "close"))
-        near_enough = max((of[at] for at, _ in best if at in of), default=2.0) - 0.08
-        return [p for p, (at, _) in zip(found, best, strict=True) if p.text and (most_words and p.covers >= 0.5 * most_words or most_meaning and p.close >= most_meaning - 0.08 or of.get(at, 0.0) >= near_enough)]
-
-    def _nearest_sentence(self, tenant_id: str, question: str, passages: List[Tuple[str, str]]) -> List[float]:
-        """
-        How close the closest sentence of each passage (the name of its document, its text) is to the question. A page about many things is not very close to
-        any question, but one of its sentences can be: "Whatever is not fetched within four weeks is given away" to "What happens to my vase?".
-        """
-        own = [_titled_sentences(name, text) for name, text in passages]
-        every = list(dict.fromkeys(s for of_it in own for s in of_it))
-        try:
-            asked, *meant = self._meanings(self._model(tenant_id), [question, *every])
-        except LocalModelError:
-            return [0.0] * len(passages)
-        close = {s: alike(asked, m) or 0.0 for s, m in zip(every, meant, strict=True)}
-        return [max((close[s] for s in of_it), default=0.0) for of_it in own]
+        return [p for p in found if p.text and (most_words and p.covers >= 0.5 * most_words or most_meaning and p.close >= most_meaning - 0.08)]
 
     def _by_meaning(self, tenant_id: str, question: str, every: List[Tuple[Dict[str, Any], _Ready, int]]) -> List[Tuple[float, int]]:
         model = self._model(tenant_id)
@@ -344,7 +322,12 @@ class Knowledge:
         passages at once takes the number of the sentence beside it. Nothing if there are only a few sentences, or no model that compares meanings.
         With the name of its document in front a sentence is found much better (tests/closest_exam.py): "It costs 90 rupees" alone is about anything.
         """
-        sentences = list(dict.fromkeys(s for p in passages for s in _titled_sentences(p.name, p.text)))
+        sentences = []
+        for p in passages:
+            title = re.sub(r"\.\w{2,5}$", "", p.name).replace("_", " ").strip()
+            own = (re.sub(r"\s+", " ", part).strip() for part in _SENTENCE.split(p.text))
+            sentences += [s if s.lower().startswith(title.lower()) else f"{title}: {s}" for s in own if len(s) >= 12 and not _is_heading(s, title)]
+        sentences = list(dict.fromkeys(sentences))
         model = self._model(tenant_id)
         if not model.can_embed or not 4 <= len(sentences) <= 60:
             return []
@@ -369,13 +352,6 @@ class Knowledge:
             if there and passage.covers >= 0.6 and hits >= min(2, len(asked)) or there >= 3 and passage.covers >= 0.35:
                 return said, passage
         return None
-
-
-def _titled_sentences(name: str, text: str) -> List[str]:
-    """The sentences of a document with its name in front: "It costs 90 rupees" alone is about anything."""
-    title = re.sub(r"\.\w{2,5}$", "", name).replace("_", " ").strip()
-    own = (re.sub(r"\s+", " ", part).strip() for part in _SENTENCE.split(text))
-    return [s if s.lower().startswith(title.lower()) else f"{title}: {s}" for s in own if len(s) >= 12 and not _is_heading(s, title)]
 
 
 def _without_orders(sentences: List[str]) -> List[str]:

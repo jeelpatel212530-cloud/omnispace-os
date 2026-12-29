@@ -216,6 +216,9 @@ class TestWithAModel(ModelCase):
         self.assertEqual(counted("I have a phone, a laptop and a watch. Can all five use the wifi?", ["Each student may connect up to 4 devices."]), ["5 is more than 4 devices, so that is over the limit."])
         self.assertEqual(counted("There are six of us. Do we fit into one boat?", ["A boat costs 140 rupees an hour and carries up to 8 people."]), ["6 is less than 8 people, so that is within the limit."])
         self.assertEqual(counted("What do 3 tickets cost?", ["Tickets are sold until 28 August."]), [])
+        corner = ["A fresh juice costs 35 rupees and a sandwich 55 rupees.", "The corner is open from 10:15 to 17:45."]
+        self.assertEqual(worked_out("What would two sandwiches and one juice cost?", corner), ["2 sandwich for 110 rupees and 1 juice for 35 rupees are 145 rupees together."])
+        self.assertEqual(worked_out("How much is a juice and a coffee?", corner), [])
         exam = ["Candidates must be in the room 20 minutes before the start.", "Nobody may enter later than 30 minutes after the start."]
         self.assertEqual(compared("The exam began 40 minutes ago.", exam), ["40 minutes is more than 30 minutes, so that is over the limit."])
         self.assertEqual(compared("Is it enough to come 10 minutes before?", exam[::-1])[0][:34], "10 minutes is less than 20 minutes")
