@@ -73,6 +73,9 @@ def _script(text: str) -> str:
 _ENGLISH = re.compile(r"\b(?:the|is|are|what|which|how|who|when|where|does|can|for|with|my|and|of|you|your|it|we|there|this|that|has|have|from|to|costs?|days?|rooms?|free|rupees)\b", re.I)
 
 
+_ENGLISH_ONLY = re.compile(r"\b(?:the|is|are|what|which|how|who|when|where|does|can|cannot|with|my|and|of|you|your|it|we|there|this|that|has|have|from|to|not|costs|days|rooms|open|until|between)\b", re.I)
+
+
 def _other_language(question: str, answer: str) -> bool:
     """Whether the answer is surely not in the language of the question: in another script, or in English although nothing in the question is."""
     if not _script(answer):  # only numbers
@@ -98,7 +101,10 @@ def not_english(question: str) -> bool:
     return theirs > ours and (theirs >= 2 or not question.isascii())
 
 
-def still_english(answer: str) -> bool:
+def still_english(answer: str, question: str = "") -> bool:
+    """English, or half of it: "No, you cannot planchar en tu habitación."."""
+    if language_of(question) in ("es", "fr", "de") and len({w.lower() for w in _ENGLISH_ONLY.findall(answer)}) >= 2:
+        return True
     return language_of(answer) == "en" and bool(_ENGLISH.search(answer))
 
 

@@ -279,7 +279,7 @@ _DAY_IN = (
 )
 _DAY_NAMED = [(english, re.compile(rf"(?<![\w])(?:{words})(?![\w])", re.I)) for english, words in _DAY_IN]
 _A_DAY = re.compile(r"\b(?:today|tonight|tomorrow|yesterday|(?:mon|tues|wednes|thurs|fri|satur|sun)days?|\d{4}-\d\d-\d\d|\d{1,2}(?:st|nd|rd|th)?\s+(?:january|february|march|april|may|june|july|august|september|october|november|december))\b", re.I)
-_PAST = re.compile(r"\b(?:was|were|did|had|went|yesterday|ago|last)\b", re.I)
+_IT_WAS = re.compile(r"\b(?:was|were|did|had|went|yesterday|ago|last)\b", re.I)
 
 
 def with_its_day(question: str, english: str) -> str:
@@ -289,7 +289,7 @@ def with_its_day(question: str, english: str) -> str:
         return re.sub(r"(?<!after )\btomorrow\b", "the day after tomorrow", english, count=1)
     if "the day after tomorrow" in meant:
         meant = [day for day in meant if day != "tomorrow"]
-    if len(meant) != 1 or _A_DAY.search(english) or meant[0] == "tomorrow" and _PAST.search(english):
+    if len(meant) != 1 or _A_DAY.search(english) or meant[0] == "tomorrow" and _IT_WAS.search(english):
         return english
     end = re.search(r"[\s.?!]*$", english)
     at = end.start() if end else len(english)

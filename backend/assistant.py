@@ -722,7 +722,7 @@ class AICopilotAgent:
         found, first = self._found_in_documents_or_model(again, answer, on_screen, spoken), True
         if found.tool == "help" or found.tool == "local_model" and not found.suggestion and not re.search(r"\d", found.text) and (says_nothing(found.text) or found.text == say("unknown", spoken)):
             found, first = self._found_in_documents_or_model(again, answer, on_screen), False
-        return found if first and found.tool == "local_model" and not still_english(found.text) else self._in_their_words(a, found)
+        return found if first and found.tool == "local_model" and not still_english(found.text, spoken) else self._in_their_words(a, found)
 
     def _in_their_words(self, a: Asked, answer: Answer) -> Answer:
         """The finished English answer in the language of the question. If the model cannot do that without losing a number, the English one stays."""

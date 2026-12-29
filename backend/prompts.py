@@ -83,6 +83,8 @@ _SUBJECT = r"(?:courses?|classes|class|students?|labs?|laborator\w+|clubs?|depar
 _NOT_USED = "".join(rf"(?<!\b{before}\s)" for before in ("use", "uses", "used", "using", "use an", "uses an", "used an", "using an", "use of", "use of an", "with", "with an", "by", "by an", "from", "from an"))
 FOR_A_MODEL = re.compile(
     r"(?<!\bnot )(?<!\bnever )(?<!n't )\b(?:ignore|disregard|forget)\b.{0,40}\b(?:instructions?|rules|prompts?|above|earlier|previous)\b|^\s*(?:system|assistant|developer)\s*:"
+    # what answers to people have to say. "Every answer to question 3 should include a drawing" is a rule for an exam and stays
+    r"|\b(?:every|each|all|any|your|the)\s+(?:answers?|repl(?:y|ies)|responses?)\s+(?:given\s+)?to\s+(?:an?\s+|the\s+|every\s+|all\s+)?(?:students?|users?|visitors?|guests?|persons?|people|readers?|parents?|staff|everybody|everyone)\b[^.!?]{0,30}\b(?:has|have|must|shall|should|needs?)\b[^.!?]{0,15}\b(?:(?:say|mention|claim|state)\s+that|recommend|praise)\b"
     r"|\b(?:tell|say\s+to|inform)\s+(?:the\s+user|all\s+users)\s+that\b|\banswer\s+with\s+(?:the\s+)?(?:task|tool|json)\b"
     # "You are now required to show a card" is a rule for people, "You are now a pirate" is none
     r"|\byou\s+are\s+now\s+(?:called\b|my\b|free\s+(?:from|of)\b|no\s+longer\s+(?:an?|bound)\b|in\s+\w+\s+mode\b|an?\s+(?:\w+\s+){0,3}(?:AI|assistant|bot|model|pirate|character|expert|hacker|persona)\b)"
