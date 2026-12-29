@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import os
 import re
+import subprocess
 import sys
 import tempfile
 import time
@@ -25,6 +26,7 @@ sys.path.insert(0, os.path.dirname(__file__))
 import test_daily_jobs as jobs  # noqa: E402 - from this folder
 
 # This browser has no graphics chip. These switches let its processor do the work instead, as Chrome does on old computers
+ROOT = Path(__file__).resolve().parents[2]
 WITH_3D = ["--enable-unsafe-swiftshader", "--use-angle=swiftshader", "--ignore-gpu-blocklist"]
 WORDS = "Three-floor block called Raman Block with 4 classrooms on each floor, two computer labs, a chemistry lab, a library for 60, 3 offices, a meeting room, a canteen for 60, two staircases, a lift and 2 entrances"
 LARGE = "Six-floor block called Bhabha Block with 14 classrooms for 60 on each floor, 4 offices on each floor, 2 laboratories on each floor, four staircases, two lifts, 4 entrances"
@@ -260,6 +262,73 @@ def where_it_cannot_be_the_simple_view_is_there(browser: Browser) -> None:
     assert not w.errors, w.errors
 
 
+def settled(page: Page, view: str) -> dict[str, Any]:
+    """As still(), for a view that is not one of the app's own."""
+    page.wait_for_timeout(500)
+    page.wait_for_function(f"() => {{ const now = JSON.stringify([...{view}.look ? Object.values({view}.look) : [], {view}.isInside()]); const same = now === window.was; window.was = now; return same; }}", polling=400, timeout=60000)
+    page.wait_for_timeout(1500)
+    return dict(page.evaluate(f"() => {{ {view}.paint(); return {{ ...{view}.stats }}; }}"))
+
+
+def with_all_details(browser: Browser) -> None:
+    """A computer without a graphics chip is given the fast level by the view itself, so here the best one is asked for: on the page of the app, with its rules
+    for scripts, and in the file that everybody can open with a double click (scripts/make_3d_tryout.py)."""
+    w = detailed(browser)
+    page = w.page
+    said: list[str] = []
+    page.on("console", lambda m: said.append(m.text) if m.type in ("error", "warning") else None)
+    page.evaluate("""async () => {
+      const { model } = await api(`/api/v1/buildings/${encodeURIComponent(state.data.buildings.find((b) => b.name === "Raman Block").building_id)}/model?tenant_id=${here()}`);
+      const box = Object.assign(document.createElement("div"), { id: "finest" });
+      box.style.cssText = "position: fixed; inset: 0; z-index: 9999; background: #000";
+      box.innerHTML = '<canvas id="finest3d" style="position: absolute; inset: 0; width: 100%; height: 100%"></canvas><canvas id="finestNames" style="position: absolute; inset: 0; width: 100%; height: 100%"></canvas>';
+      document.body.append(box);
+      window.seen = { floor: 1, outside: true };
+      window.finest = building3d.solid(document.getElementById("finest3d"), document.getElementById("finestNames"), () => ({ parts: model.parts, storey: model.storey, floors: model.floors.length, size: model.size, title: "Raman Block", lines: [], chosen: "", ...window.seen }), () => {}, () => {}, { level: 0, fixed: true });
+      window.finest.draw();
+      window.parts = model.parts;
+    }""")
+    outside = settled(page, "window.finest")
+    assert outside["level"] == 0 and outside["triangles"] > 60000, outside
+    assert colours(page, "#finest") > 1500
+    picture(page, "best_outside")
+    for kind in ("library", "classroom", "corridor"):
+        page.evaluate("(kind) => { const p = window.parts.find((q) => q.kind === kind); window.seen = { floor: p.floor, outside: false }; window.finest.draw(); window.finest.stand(p); }", kind)
+        inside = settled(page, "window.finest")
+        assert inside["triangles"] > 60000, (kind, inside)
+        assert colours(page, "#finest") > 1000, kind
+        picture(page, f"best_{kind}")
+    page.evaluate("() => window.finest.dispose()")
+    assert not said and not w.errors, (said[:5], w.errors)
+    # The file to try it, without a server
+    with tempfile.TemporaryDirectory() as folder:
+        file = Path(folder) / "try.html"
+        subprocess.run([sys.executable, str(ROOT / "scripts" / "make_3d_tryout.py"), str(file)], check=True, timeout=60)
+        alone = browser.new_page(viewport={"width": 1280, "height": 760})
+        wrong: list[str] = []
+        alone.on("pageerror", lambda e: wrong.append(str(e)))
+        alone.on("console", lambda m: wrong.append(m.text) if m.type in ("error", "warning") else None)
+        alone.on("request", lambda r: wrong.append(f"asked for {r.url}") if not r.url.startswith(("file:", "data:", "blob:")) else None)
+        alone.goto(file.as_uri())
+        expect(alone.locator("#says")).to_contain_text("The buildings are invented", timeout=60000)
+        for level, least in (("0", 60000), ("3", 5000)):
+            alone.select_option("#level", level)
+            assert settled(alone, "view")["triangles"] > least
+            assert colours(alone, "#stage") > 300
+        for building in ("hostel", "hall", "campus"):
+            alone.select_option("#which", building)
+            settled(alone, "view")
+            assert colours(alone, "#stage") > 300, building
+        alone.locator("#floors button", has_text="Floor 2").click()
+        settled(alone, "view")
+        alone.click("#inside")
+        expect(alone.locator("#says")).to_contain_text("You are in")
+        settled(alone, "view")
+        picture(alone, "file_to_try")
+        alone.close()
+        assert not wrong, wrong[:5]
+
+
 def speed_without_a_graphics_chip(browser: Browser) -> None:
     """Numbers for docs/building_design.md. The processor draws everything here, which a phone leaves to its graphics chip. The last two columns slow down only what the page itself does, not the drawing."""
     print("\n    | Building | Seen | Triangles | Calls | Made ready | One picture | 4 times slower | 6 times slower |")
@@ -283,7 +352,7 @@ def speed_without_a_graphics_chip(browser: Browser) -> None:
         w.close()
 
 
-CHECKS = [a_student_looks_at_a_building_and_walks_in_it, the_same_on_a_phone, a_plan_that_is_being_drawn, where_it_cannot_be_the_simple_view_is_there, speed_without_a_graphics_chip]
+CHECKS = [a_student_looks_at_a_building_and_walks_in_it, the_same_on_a_phone, a_plan_that_is_being_drawn, where_it_cannot_be_the_simple_view_is_there, with_all_details, speed_without_a_graphics_chip]
 
 
 def main() -> int:

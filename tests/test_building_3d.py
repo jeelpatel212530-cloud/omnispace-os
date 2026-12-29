@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import random
 import re
+import runpy
 import shutil
 import subprocess
 from pathlib import Path
@@ -93,6 +94,15 @@ def test_the_detailed_view_is_loaded_only_when_somebody_opens_it() -> None:
     assert "building_3d" not in re.sub(r"//[^\n]*", "", (PAGES / "sw.js").read_text(encoding="utf-8")), "half a megabyte that most people never need"
     library = PAGES / later[0]
     assert "MIT License" in library.read_text(encoding="utf-8")[:300] and (PAGES / "vendor" / "three.LICENSE.txt").exists()
+
+
+def test_the_file_to_try_it_has_the_same_scripts_as_the_page() -> None:
+    maker = runpy.run_path(str(ROOT / "scripts" / "make_3d_tryout.py"))
+    later = re.findall(r'class="for-3d" data-src="/static/([^"?]+)', (PAGES / "index.html").read_text(encoding="utf-8"))
+    assert [re.sub(r"three-[\d.]+min", "three-*.min", f) for f in later] == maker["SCRIPTS"]
+    text = maker["page"]()
+    assert "/*SCRIPTS*/" not in text and "/*DATA*/" not in text and "Science Block" in text
+    assert text.count("<script>") == len(later) + 1 == text.count("</script>")
 
 
 def test_nothing_comes_from_another_place_and_the_page_says_what_is_made_up() -> None:

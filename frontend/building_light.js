@@ -134,8 +134,8 @@ const buildingLight = (() => {
     return { wide, deep, metres, x: x0, y: y0, data };
   }
   // ---- a thing keeps light from itself ------------------------------------------------------------
-  const ROUND = []; // directions all around, evenly
-  for (let n = 0; n < 40; n += 1) { const y = 1 - (2 * n + 1) / 40; const a = n * 2.39996; const r = Math.sqrt(1 - y * y); ROUND.push([Math.cos(a) * r, y, Math.sin(a) * r]); }
+  const ROUND = new Float64Array(28 * 3); // directions all around, evenly: x, y, z, x, …
+  for (let n = 0; n < 28; n += 1) { const y = 1 - (2 * n + 1) / 28; const a = n * 2.39996; const r = Math.sqrt(1 - y * y); ROUND.set([Math.cos(a) * r, y, Math.sin(a) * r], n * 3); }
   /** The colours of a thing, darker where little light comes: under a seat, between books. The floor below it counts, too. */
   function darkened(solids) {
     const { points, normals, colors, order } = solids;
@@ -151,30 +151,40 @@ const buildingLight = (() => {
     for (let n = 0; n < order.length; n += 3) {
       const [p, q, r] = [order[n] * 3, order[n + 1] * 3, order[n + 2] * 3];
       const far = (i, j) => Math.hypot(points[i] - points[j], points[i + 1] - points[j + 1], points[i + 2] - points[j + 2]);
-      const steps = Math.max(1, Math.ceil(Math.max(far(p, q), far(p, r), far(q, r)) / cell));
-      for (let i = 0; i <= steps; i += 1) for (let j = 0; j <= steps - i; j += 1) {
-        const [u, v] = [i / steps, j / steps];
+      const parts = Math.max(1, Math.ceil(Math.max(far(p, q), far(p, r), far(q, r)) / cell));
+      for (let i = 0; i <= parts; i += 1) for (let j = 0; j <= parts - i; j += 1) {
+        const [u, v] = [i / parts, j / parts];
         const at = (k) => points[p + k] * (1 - u - v) + points[q + k] * u + points[r + k] * v;
         const is = cellOf(at(0), at(1), at(2));
         if (is >= 0) full[is] = 1;
       }
     }
     const REACH = 0.55;
+    const steps = []; // of a way: [cells, how much what is there keeps away], further apart the further it goes
+    for (let t = 1; t * cell < REACH; t += Math.max(1, t * 0.3)) steps.push(t, (1 - (t * cell) / REACH) ** 0.7);
+    const floor = low[1] > -0.02 ? -low[1] / cell : -Infinity; // a clock or a fan hangs and has no floor below it
+    const [wide, tall, deep] = size;
     const shades = new Float32Array(points.length / 3);
     for (let n = 0; n < shades.length; n += 1) {
       const [nx, ny, nz] = [normals[n * 3], normals[n * 3 + 1], normals[n * 3 + 2]];
-      const [x, y, z] = [points[n * 3] + nx * cell * 1.6, points[n * 3 + 1] + ny * cell * 1.6, points[n * 3 + 2] + nz * cell * 1.6];
-      let [sum, kept] = [0, 0];
-      for (const [dx, dy, dz] of ROUND) {
+      const x = (points[n * 3] - low[0]) / cell + nx * 1.6;
+      const y = (points[n * 3 + 1] - low[1]) / cell + ny * 1.6;
+      const z = (points[n * 3 + 2] - low[2]) / cell + nz * 1.6;
+      let sum = 0;
+      let kept = 0;
+      for (let k = 0; k < ROUND.length; k += 3) {
+        const [dx, dy, dz] = [ROUND[k], ROUND[k + 1], ROUND[k + 2]];
         const face = dx * nx + dy * ny + dz * nz;
         if (face < 0.08) continue;
         const weight = face * (1.15 + dy); // more light comes from above
         sum += weight;
-        for (let t = cell; t < REACH; t += cell) {
+        for (let i = 0; i < steps.length; i += 2) {
+          const t = steps[i];
           const h = y + dy * t;
-          const under = h < 0 && low[1] > -0.02; // the floor; a clock or a fan hangs and has none
-          const is = under ? 0 : cellOf(x + dx * t, h, z + dz * t);
-          if (under || (is >= 0 && full[is])) { kept += weight * (1 - t / REACH) ** 0.7; break; }
+          if (h < floor) { kept += weight * steps[i + 1]; break; }
+          const [a, b, c] = [Math.floor(x + dx * t), Math.floor(h), Math.floor(z + dz * t)];
+          if (a < 0 || b < 0 || c < 0 || a >= wide || b >= tall || c >= deep) continue;
+          if (full[(c * tall + b) * wide + a]) { kept += weight * steps[i + 1]; break; }
         }
       }
       shades[n] = 1 - 0.85 * (sum ? kept / sum : 0);

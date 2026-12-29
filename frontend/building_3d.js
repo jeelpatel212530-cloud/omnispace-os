@@ -846,9 +846,11 @@ dark_glass: () => (LEVELS[level].plain ? new THREE.MeshStandardMaterial({ vertex
       const all = inside && kept.get(`inside ${inside.floor}`)?.userData.things;
       if (!all) return false;
       close = { group: new THREE.Group(), x: inside.x, y: inside.y };
+      const room = plan.on(inside.floor).findIndex((p) => holds(p, inside.x, inside.y));
+      const seen = all.filter((t) => t.room === room || Math.hypot(t.x - inside.x, t.y - inside.y) < 14); // through an open door one does not see further
       const isNear = (t) => Math.hypot(t.x - inside.x, t.y - inside.y) < LEVELS[level].fine;
-      putThings(close.group, all.filter(isNear), "fine");
-      putThings(close.group, all.filter((t) => !isNear(t)), false);
+      putThings(close.group, seen.filter(isNear), "fine");
+      putThings(close.group, seen.filter((t) => !isNear(t)), false);
       world.add(close.group);
       return true;
     }
@@ -1047,7 +1049,7 @@ dark_glass: () => (LEVELS[level].plain ? new THREE.MeshStandardMaterial({ vertex
       const was = LEVELS[level];
       level = Math.min(to, LEVELS.length - 1);
       stats.level = level;
-      if (was.plain !== LEVELS[level].plain) { forget((key) => key !== "never"); build(); }
+      if (was.plain !== LEVELS[level].plain) { forget(); build(); } else nearThings(true);
       light();
       return true;
     }
