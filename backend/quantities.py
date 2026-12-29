@@ -272,8 +272,16 @@ def times_compared(question: str, sources: Sequence[str]) -> List[str]:
     asked = [_minutes(c) for c in clocks(text) if c.half or re.search(rf"(?<!\d)0?{c.hour}[:.]{c.minute:02d}(?!\d)", text)]
     if not asked:
         return []
-    for sentence in sources:
+    said, seen = [], []
+    for sentence in dict.fromkeys(sources):
         theirs = [int(h) * 60 + int(m) for h, m in re.findall(r"(?<![\d:])([01]?\d|2[0-3]):([0-5]\d)(?![\d:])", sentence)]
-        if theirs:
-            return [f"{a // 60:02d}:{a % 60:02d} is {'later' if a > t else 'earlier'} than {t // 60:02d}:{t % 60:02d}{_so_at(sentence, f'{t // 60:02d}:{t % 60:02d}', a > t)}." for a in dict.fromkeys(asked) for t in dict.fromkeys(theirs) if a != t][:3]
-    return []
+        if not theirs or any(sentence in other or other in sentence for other in seen):
+            continue
+        seen.append(sentence)
+        said.append((sentence, [f"{a // 60:02d}:{a % 60:02d} is {'later' if a > t else 'earlier'} than {t // 60:02d}:{t % 60:02d}{_so_at(sentence, f'{t // 60:02d}:{t % 60:02d}', a > t)}." for a in dict.fromkeys(asked) for t in dict.fromkeys(theirs) if a != t][:3]))
+        if len(said) == 2:
+            break
+    if len(said) < 2:
+        return said[0][1] if said else []
+    # Two sentences with times: the model has to see which comparison belongs to which rule
+    return [f"With \"{sentence[:160]}\": {' '.join(found)}" for sentence, found in said if found]

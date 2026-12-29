@@ -525,6 +525,8 @@ def run(path: Path, part: str, shard: str, words: str) -> None:
             r = {"text": read["why"], "wrong": [] if read["ok"] else [read["why"]], "seconds": round(read["seconds"], 1), "by": "model"}
         answers.append({"name": name, "part": sealed, "kind": name.rsplit(" ", 1)[0], "ask": case.ask, "language": getattr(case, "language", ""), **r, "heard": list(words_of_the_model)})
         print("PASS" if not r["wrong"] else "FAIL", f"{r['seconds']}s", name if sealed == "sealed" else f"{name}: {case.ask} -> {r['text'][:300]!r} {r['wrong'] or ''}", flush=True)
+        if r["wrong"] and sealed != "sealed":
+            print("SAID", " || ".join(re.sub(r"\s+", " ", w)[:260] for w in words_of_the_model), flush=True)
         path.write_text(json.dumps({"model": os.getenv("LOCAL_LLM_MODEL", ""), "embed": os.getenv("LOCAL_EMBED_MODEL", ""), "asked": began_at.isoformat(), "id": uuid.uuid4().hex, "answers": answers}, ensure_ascii=False, indent=1), encoding="utf-8")
     campus.tearDown()
 

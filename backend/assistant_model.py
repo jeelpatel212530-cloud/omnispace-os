@@ -53,6 +53,8 @@ NOT_GIVEN = "Your answer holds a number or a day that no tool gave: {numbers}. S
 OTHER_LANGUAGE = "Answer once more, in the language of the question: {question}"
 CODES = "Write the codes of rooms exactly as they are, in Latin letters: {codes}. Say it once more in the language of the question."
 NOT_THERE = "The tools never used the word: {words}. Read again what they said. If it means the same thing in other words, say your answer once more. If it is about something else, say that you do not know."
+UNHEARD = "No tool said anything about: {words}. If what the tools said still answers the question, say your answer once more. If it is about another thing, say that you do not know."
+_EVERYDAY = frozenset("there where which about would could should today tomorrow yesterday please somebody someone anybody anything something still after before during until while their these those myself friend friends tell know think happens happen possible allowed whole every other again first extra right college campus university people person students student minutes hours weeks months years rupees price costs charge cheap expensive money payment owing three four seven eight eleven twelve twenty".split())
 READ_AGAIN = "Read this sentence again: {sentence} If it answers the question, say your answer once more with it, in the language of the question. If it does not, repeat your answer."
 CLOSE, SURELY_CLOSE = 0.55, 0.7  # how close a sentence has to be to count; where nothing is known the closest one has 0.68 at most (tests/closest_exam.py)
 CONTRADICTS = "Your answer begins with yes, and then says that it is not allowed or not possible. Say it once more in the same language, and begin with the word that is right."
@@ -381,6 +383,10 @@ def ask_model(
         strange = [] if not_english(question) else [w for w in dict.fromkeys(re.findall(r"[a-z]{4,}", asks.lower())) if not numbers_in(in_digits(w)) and set(words(w)) & set(words(text)) and not set(words(w)) & set(words(" ".join(known)))]
         if not again and strange and not _NOTHING.search(text):  # the line to the airport, when no source has heard of an airport
             again = NOT_THERE.format(words=", ".join(strange))
+        # "Yes, there is a merit scholarship" to somebody who asked for one for athletes: no source has the word, and nothing is really close
+        unheard = [] if not_english(question) or not sources or done.suggestion else [w for w in dict.fromkeys(re.findall(r"[a-z]{5,}", asks.lower())) if set(words(w)) and not set(words(w)) & set(words(" ".join(known[2:]))) and w not in _EVERYDAY]
+        if not again and unheard and not _NOTHING.search(text) and (not near or near[0][0] < SURELY_CLOSE) and (re.match(r"\W*yes\b", text, re.I) or near and near[0][0] < 0.62 and re.search(r"\d", text)):
+            again = UNHEARD.format(words=", ".join(unheard[:4]))
         if not again and sources and near and near[0][0] >= CLOSE and not done.suggestion:  # it took the number of another sentence, or says that it knows nothing
             theirs = numbers_in(" ".join(s for _, s in near))
             days, said_days = weekdays_in(" ".join(s for _, s in near)), weekdays_in(text) - weekdays_in(" ".join([*known[:2], *asked]))
