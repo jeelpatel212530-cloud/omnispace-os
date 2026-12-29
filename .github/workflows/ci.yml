@@ -27,8 +27,11 @@ on:
         description: For "judge again", the numbers of the runs. For "some tests", the files
         default: ""
       colleges:
-        description: For "examples", how many invented colleges each of ten computers asks about
+        description: For "examples", how many invented colleges each computer asks about
         default: "8"
+      seeds:
+        description: For "examples", one number for each computer
+        default: "[1, 2, 3, 4, 5, 6, 7, 8, 9, 10]"
 
 jobs:
   static-and-security-gates:
@@ -449,7 +452,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        seed: ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"]
+        seed: ${{ fromJSON(inputs.seeds) }}
     env:
       LOCAL_LLM_URL: http://127.0.0.1:11434/v1
       LOCAL_LLM_MODEL: ${{ inputs.model }}
