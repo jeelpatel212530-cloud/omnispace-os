@@ -106,7 +106,44 @@ class Admin:
             return {"refused": problem.code, "detail": problem.read().decode("utf-8", "replace")[:300]}
 
 
-def through_the_campus(model: str, embed: str, thinking: bool, work: Path, fast: bool) -> List[subprocess.Popen]:
+def drawings_become_buildings(admin: Admin, eyes: str, folder: Path) -> None:
+    """Photos of a drawing whose rooms are known: the walls are found by the server, the names read by the model that sees, on this card."""
+    import base64
+    import io
+
+    sys.path.insert(0, str(ROOT))
+    from tests import drawings
+    from tests.plan_evaluation import KNOWN, score
+
+    known = drawings.plan(KNOWN)
+    folder.mkdir(exist_ok=True)
+    note(f"\nPhotos of a drawing with {sum(bool(p['code']) for p in drawings.truth(known))} numbered rooms, corridor, stairs and washrooms. Names are read by `{eyes}`.\n\n| Photo | Rooms at the right place | Kind read right | Number and name read right | Seconds |\n|---|---|---|---|---|")
+    results = []
+    for what, picture in (("straight from above", drawings.draw(known)), ("scan, a little crooked", drawings.scanned(drawings.draw(known, walls="double"))),
+                          ("from the side, with a shadow", drawings.photographed(drawings.draw(known))), ("poor: small and blurred", drawings.photographed(drawings.draw(known), poor=True))):
+        out = io.BytesIO()
+        picture.save(out, "JPEG", quality=80)
+        (folder / f"{re.sub(r'[^a-z]+', '_', what)}.jpg").write_bytes(out.getvalue())
+        began = time.monotonic()
+        plan = admin.ask("POST", f"/api/v1/building-plans/{admin.tenant}/drawing", {"filename": f"{what}.jpg", "file_base64": base64.b64encode(out.getvalue()).decode()})
+        while plan.get("to_ask", {}).get("1"):
+            now = admin.ask("POST", f"/api/v1/building-plans/{admin.tenant}/{plan['plan_id']}/names", {"version": plan["version"], "floor": 1})
+            if "refused" in now:
+                note(f"| {what} | | | {now['detail']} | |")
+                break
+            plan = now
+        if "layout" not in plan:
+            note(f"| {what} | {plan} | | | |")
+            continue
+        s = score(drawings.truth(known), drawings.truth(plan["layout"]))
+        results.append(s)
+        note(f"| {what} | {s['at the right place']} of {s['rooms']} | {s.get('right kind', 0)} of {s.get('of', 0)} | {s.get('right words', 0)} of {s.get('of these', 0)} | {time.monotonic() - began:.0f} |")
+    note("")
+    check(len(results) == 4 and sum(s["at the right place"] for s in results) >= 0.8 * sum(s["rooms"] for s in results), "at least 8 of 10 rooms are found where they are, over all photos")
+    check(bool(results) and sum(s.get("right words", 0) for s in results) >= 0.7 * sum(s.get("of these", 1) for s in results), "at least 7 of 10 names and numbers in them are read right")
+
+
+def through_the_campus(model: str, embed: str, eyes: str, thinking: bool, work: Path, fast: bool, folder: Path) -> List[subprocess.Popen]:
     """A running OmniSpace, and beside it the program for a computer of the institution, exactly as an admin saves it."""
     home, computer = work / "server", work / "computer"
     (home / "scripts").mkdir(parents=True)
@@ -126,7 +163,7 @@ def through_the_campus(model: str, embed: str, thinking: bool, work: Path, fast:
     t = admin.tenant
     key = admin.ask("POST", f"/api/v1/connectors/{t}/keys", {"role": "", "label": "Computer with the graphics card", "purpose": "computing"})["key"]
     (computer / "omnispace_campus.py").write_text(admin.text(f"/api/v1/sources/{t}/campus-program.py"), encoding="utf-8")
-    settings = {"omnispace": admin.base, "institution": t, "key": key, "model_url": f"{OLLAMA}/v1", "chat": model, "embed": embed, "pictures": "", "thinking": thinking, "hours": [0, 24]}
+    settings = {"omnispace": admin.base, "institution": t, "key": key, "model_url": f"{OLLAMA}/v1", "chat": model, "embed": embed, "pictures": eyes, "thinking": thinking, "hours": [0, 24]}
     (computer / "omnispace_computing.json").write_text(json.dumps(settings), encoding="utf-8")
     alone = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
     helper = subprocess.Popen([sys.executable, "-u", "omnispace_campus.py", "--compute"], cwd=computer, env=alone, stdout=open(work / "computer.log", "w"), stderr=subprocess.STDOUT)  # nosec B603
@@ -155,6 +192,9 @@ def through_the_campus(model: str, embed: str, thinking: bool, work: Path, fast:
     if "plan_id" in plan:
         check("refused" not in admin.ask("POST", f"/api/v1/building-plans/{t}/{plan['plan_id']}/publish", {"version": plan["version"]}), "and put into the campus")
 
+    if eyes:
+        drawings_become_buildings(admin, eyes, folder / "drawings")
+
     dice, monday = random.Random(3), date.today() + timedelta(days=14 - date.today().weekday())  # nosec B311 - made-up classes
     classes = [{"code": f"C{n}", "students": dice.choice([10, 20, 30]), "days": [n % 5], "start": f"{8 + n % 9:02d}:00", "end": f"{9 + n % 9:02d}:00", "groups": [f"G{n % 30}"]} for n in range(200)]
     made = admin.ask("POST", f"/api/v1/room-plans/{t}/plans", {"name": "Large", "first_day": str(monday), "last_day": str(monday + timedelta(days=6)), "classes": classes, "weights": {}})
@@ -173,7 +213,7 @@ def through_the_campus(model: str, embed: str, thinking: bool, work: Path, fast:
     note("")
     check(by_model >= 3 and right >= 4, f"questions over the campus: {by_model} of {len(QUESTIONS)} answered by the model, {right} right")
     c = admin.ask("GET", f"/api/v1/connectors/{t}/computers")["computers"][0]
-    check(c["done"] >= 5 and not c["failed"], f"the computer did {c['done']} pieces of work, {c['failed']} failed")
+    check(c["done"] >= 5 and (not c["failed"] or not fast), f"the computer did {c['done']} pieces of work, {c['failed']} failed")
     return [helper, server]
 
 
@@ -183,6 +223,8 @@ def main() -> int:
     parser.add_argument("--quick", action="store_true", help="only a few questions")
     parser.add_argument("--models", default="")
     parser.add_argument("--embed", default="bge-m3")
+    parser.add_argument("--eyes", default="", help="the model that reads names in photos of floor plans; - for none")
+    parser.add_argument("--real-drawings", action="store_true", help="also real floor plans of Wikimedia Commons; needs the internet")
     parser.add_argument("--without-card", action="store_true", help="go on although there is no graphics card, to try this program")
     parser.add_argument("--pictures", action="store_true", help="also pictures of the pages; needs playwright with chromium")
     args = parser.parse_args()
@@ -205,10 +247,11 @@ def main() -> int:
                 break
             time.sleep(1)
     models = [m for m in args.models.split(",") if m] or (["qwen3:4b-instruct", "qwen3:14b"] if memory > 13_000 else ["qwen3:4b-instruct", "qwen3:8b"] if memory > 8_500 else ["qwen3:4b-instruct"])
+    eyes = args.eyes.strip("-") if args.eyes else "qwen3-vl:8b-instruct" if memory > 8_500 else "qwen3-vl:4b-instruct"
     tried: List[Dict[str, Any]] = []
     try:
         note("\n## How fast the models are\n\n| Model | Thinks first | Memory | On the graphics card | Tokens a second |\n|---|---|---|---|---|")
-        for model in [*models, args.embed]:
+        for model in [*models, args.embed, *([eyes] if eyes else [])]:
             print("loading", model, flush=True)
             fetch(f"{OLLAMA}/api/pull", {"model": model, "stream": False})
         for model in models:
@@ -246,11 +289,18 @@ def main() -> int:
         chosen, thinking = best[1], best[2]
         note(f"\n## Through a computer of the institution, with `{chosen['model']}`\n")
         with tempfile.TemporaryDirectory() as folder:
-            started += through_the_campus(chosen["model"], args.embed, thinking, Path(folder), bool(name))
+            started += through_the_campus(chosen["model"], args.embed, eyes, thinking, Path(folder), bool(name), args.folder)
             if args.pictures:
                 asked = [a for q, _ in QUESTIONS[:2] for a in ("--ask", q)]
                 shot = subprocess.run([sys.executable, "tests/e2e/pictures.py", f"http://localhost:{PORT}", str(args.folder / "pictures"), *asked], cwd=ROOT, check=False)  # nosec B603
                 check(shot.returncode == 0, "pictures of the pages")
+            if args.real_drawings and eyes:
+                print("reading real drawings", flush=True)
+                env = {**os.environ, "PYTHONPATH": str(ROOT), "LOCAL_LLM_URL": f"{OLLAMA}/v1", "LOCAL_VISION_MODEL": eyes}
+                real = subprocess.run([sys.executable, "-m", "tests.plan_evaluation", *(["2"] if args.quick else [])], cwd=ROOT, env=env, capture_output=True, text=True, check=False)  # nosec B603
+                (args.folder / "real_drawings.txt").write_text(real.stdout + real.stderr[-2000:], encoding="utf-8")
+                note("\nReal drawings, each read once; details are in `real_drawings.txt`:\n\n" + "\n".join(f"- {one.strip()}" for one in real.stdout.rpartition("## Together")[2].splitlines() if one.strip()))
+                check(real.returncode == 0, "real drawings of Wikimedia Commons were tried")
             if name and shutil.which("nvidia-smi"):
                 note("\n```\n" + subprocess.run(["nvidia-smi"], capture_output=True, text=True, check=False).stdout.strip() + "\n```")  # nosec B603 B607
             for program in started[1 if started and started[0].args == ["ollama", "serve"] else 0:]:

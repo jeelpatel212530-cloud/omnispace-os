@@ -59,53 +59,23 @@ def _sheets(name: str, picture: Any, flat: bool, texts: Iterable[Text] = (), met
     """`texts` and `metre` in the pixels of `picture`. Several plans beside each other on one sheet become one sheet each."""
     from backend.plan_sight import find
 
-    found = find(picture, flat)
-    factor = found.picture.width / picture.width if flat else 0.0  # a photo is turned and straightened, so its words have no place of their own
-    words = [(t, x * factor, y * factor, h * factor) for t, x, y, h in texts] if factor else []
+    plans = find(picture, flat)[:MOST_SHEETS]
+    boxes = [(p.place[0], p.place[1], p.place[0] + p.picture.width / p.place[2], p.place[1] + p.picture.height / p.place[2]) for p in plans]
+    words = list(texts) if flat else []  # a photo is turned and straightened, so its words have no place of their own
     sheets = []
-    boxes = _own_plans(found.rooms, found.picture)
-    for n, (left, top, right, low) in enumerate(boxes):
-        part = found.picture.crop((left, top, right, low))
+    for n, plan in enumerate(plans):
         out = io.BytesIO()
-        part.save(out, "JPEG", quality=72, optimize=True)
+        plan.picture.save(out, "JPEG", quality=72, optimize=True)
+        left, top, zoom = plan.place
         sheets.append({
-            "name": name, "picture": base64.b64encode(out.getvalue()).decode(), "size": list(part.size), "wall": round(found.wall, 1), "door": found.door,
-            "rooms": [[[x - left, y - top, w, d] for x, y, w, d in room] for room in found.rooms if left <= room[0][0] < right and top <= room[0][1] < low],
-            "texts": [[t, round(x - left, 1), round(y - top, 1), round(h, 1)] for t, x, y, h in words if _nearest(boxes, x, y) == n],
-            "metre": round(metre * factor, 3), "metre_from": metre_from if factor else ""})
+            "name": name, "picture": base64.b64encode(out.getvalue()).decode(), "size": list(plan.picture.size), "wall": round(plan.wall, 1), "door": plan.door, "rooms": plan.rooms,
+            "texts": [[t, round((x - left) * zoom, 1), round((y - top) * zoom, 1), round(h * zoom, 1)] for t, x, y, h in words if _nearest(boxes, x, y) == n],
+            "metre": round(metre * zoom, 3) if flat else 0.0, "metre_from": metre_from if flat else ""})
     return sheets
-
-
-Rect = Tuple[int, int, int, int]  # left, top, right, low
 
 
 def _nearest(boxes: List[Any], x: float, y: float) -> int:
     return min(range(len(boxes)), key=lambda n: max(boxes[n][0] - x, x - boxes[n][2], 0) + max(boxes[n][1] - y, y - boxes[n][3], 0))
-
-
-def _own_plans(rooms: List[Any], picture: Any) -> List[Rect]:
-    """The parts of a sheet that show a plan of their own: two floors beside each other, with nothing but paper between them."""
-    import numpy as np
-
-    dark = np.asarray(picture.convert("L")) < 128
-
-    def split(some: List[Any], box: Rect) -> List[Rect]:
-        for axis in (0, 1):
-            spans = sorted((min(b[axis] for b in room), max(b[axis] + b[axis + 2] for b in room)) for room in some)
-            end = spans[0][1]
-            for start, stop in spans[1:]:
-                if start - end > 0.04 * max(picture.size):
-                    between = dark[box[1]:box[3], int(end) + 12:int(start) - 12] if axis == 0 else dark[int(end) + 12:int(start) - 12, box[0]:box[2]]
-                    first, second = [r for r in some if r[0][axis] < end], [r for r in some if r[0][axis] >= end]
-                    if between.size and between.mean() < 0.02 and min(len(first), len(second)) >= 3:
-                        cut = round((start + end) / 2)
-                        one, two = ((box[0], box[1], cut, box[3]), (cut, box[1], box[2], box[3])) if axis == 0 else ((box[0], box[1], box[2], cut), (box[0], cut, box[2], box[3]))
-                        return split(first, one) + split(second, two)
-                end = max(end, stop)
-        return [box]
-
-    whole = (0, 0, picture.width, picture.height)
-    return split(rooms, whole)[:MOST_SHEETS] if rooms else [whole]
 
 
 def _picture(data: bytes) -> List[Dict[str, Any]]:
@@ -240,9 +210,14 @@ def _apart(lines: List[List[Tuple[float, float]]], deep: int = 0) -> List[List[L
     if len(lines) < 24 or deep > 12:
         return [lines]
     ranges = [[(min(p[axis] for p in line), max(p[axis] for p in line)) for line in lines] for axis in (0, 1)]
-    longest = max(max(b for _, b in r) - min(a for a, _ in r) for r in ranges)
+    size = [max(b for _, b in r) - min(a for a, _ in r) for r in ranges]
+    longest = max(size)
+    # A frame, or a line that divides the sheet, goes over the whole of it. It would hold everything together.
+    inside = [n for n in range(len(lines)) if not any(ranges[k][n][1] - ranges[k][n][0] > 0.93 * size[k] for k in (0, 1))] if deep == 0 else list(range(len(lines)))
+    if len(inside) < 24:
+        return [lines]
     for spans in ranges:
-        order = sorted(range(len(lines)), key=lambda n: spans[n][0])
+        order = sorted(inside, key=lambda n: spans[n][0])
         end = spans[order[0]][1]
         for k, n in enumerate(order):
             if spans[n][0] - end > 0.03 * longest:

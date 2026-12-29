@@ -24,9 +24,10 @@ def _font(size: float) -> Any:
     return ImageFont.load_default(max(8, round(size)))
 
 
-def draw(layout: Dict[str, Any], floor: int = 1, walls: str = "solid", scale: float = 24, labels: bool = True, furniture: bool = True, sizes: bool = False, margin: int = 90, seed: int = 1) -> Image.Image:
+def draw(layout: Dict[str, Any], floor: int = 1, walls: str = "solid", scale: float = 24, labels: bool = True, furniture: bool = True, sizes: bool = False, desks: bool = False, hatched: bool = False, margin: int = 90, seed: int = 1) -> Image.Image:
     """
     One floor as a picture. `walls`: "solid" (thick black), "double" (two thin lines) or "thin" (one line). `scale`: pixels for a metre.
+    `desks`: long benches drawn as rows of touching boxes. `hatched`: slanting lines inside of double walls.
     """
     luck = random.Random(seed)
     parts = [p for p in layout["parts"] if p["floor"] == floor]
@@ -49,6 +50,18 @@ def draw(layout: Dict[str, Any], floor: int = 1, walls: str = "solid", scale: fl
     if walls == "double":
         for e in edges:
             bar(*e, half - max(1.5, scale * 0.05), 255)
+        if hatched:
+            inner = Image.new("L", picture.size, 0)
+            pen = ImageDraw.Draw(inner)
+            for x1, y1, x2, y2 in edges:
+                (a, b), (c, e) = at(min(x1, x2), min(y1, y2)), at(max(x1, x2), max(y1, y2))
+                grow = half - max(1.5, scale * 0.05)
+                pen.rectangle((a - grow, b - grow, c + grow, e + grow), fill=255)
+            lines = Image.new("L", picture.size, 255)
+            pen = ImageDraw.Draw(lines)
+            for x in range(-picture.height, picture.width, 5):
+                pen.line((x, 0, x + picture.height, picture.height), fill=70)
+            picture.paste(lines, (0, 0), inner)
     for p in parts:  # doors: the wall is open, with the leaf and the quarter circle of its way
         for door in p["doors"]:
             w = door["w"]
@@ -74,10 +87,17 @@ def draw(layout: Dict[str, Any], floor: int = 1, walls: str = "solid", scale: fl
             d.line((x1, y1, x2, y2), fill=0, width=1)
             d.line((x1, y2, x2, y1), fill=0, width=1)
         elif furniture and p["kind"] in KINDS and p["w"] > 4 and p["d"] > 4:
-            for row in range(int((p["d"] - 2.5) // 1.8)):
-                for col in range(int((p["w"] - 1.5) // 1.6)):
-                    a, b = at(p["x"] + 0.9 + col * 1.6, p["y"] + 1.6 + row * 1.8)
-                    d.rectangle((a, b, a + 1.0 * scale, b + 0.5 * scale), outline=90)
+            if desks:  # three benches from front to back, each divided into places
+                for col in range(3):
+                    a, b = at(p["x"] + p["w"] * (0.2 + 0.24 * col), p["y"] + 1.3)
+                    places = int((p["d"] - 2.6) / 0.8)
+                    for place in range(places):
+                        d.rectangle((a, b + place * 0.8 * scale, a + 1.1 * scale, b + (place + 1) * 0.8 * scale), outline=0)
+            else:
+                for row in range(int((p["d"] - 2.5) // 1.8)):
+                    for col in range(int((p["w"] - 1.5) // 1.6)):
+                        a, b = at(p["x"] + 0.9 + col * 1.6, p["y"] + 1.6 + row * 1.8)
+                        d.rectangle((a, b, a + 1.0 * scale, b + 0.5 * scale), outline=90)
         if labels and (p["kind"] in KINDS or p["kind"] in SHAFTS):
             text = f"{p['code']}\n{p['name']}" if p.get("code") else p["name"]
             if sizes:
@@ -93,6 +113,23 @@ def draw(layout: Dict[str, Any], floor: int = 1, walls: str = "solid", scale: fl
     d.text(((x1 + x2) / 2, y1 - 58), f"{width:.2f} m", font=_font(16), fill=0, anchor="mm")
     d.text((x1, y2 + 45), f"FLOOR PLAN  LEVEL {floor}   SCALE 1:100   SHEET {luck.randint(1, 20)}", font=_font(18), fill=0)
     return picture
+
+
+def on_a_sheet(picture: Image.Image, names: Tuple[str, ...] = ("PROJECT", "NEW ACADEMIC BLOCK", "DRAWN BY", "DATE", "SCALE 1:100", "SHEET 4 OF 9")) -> Image.Image:
+    """As it comes from an office: a double frame around everything, with the title in boxes of its own at the right."""
+    w, h, side, edge = picture.width, picture.height, 210, 60
+    sheet = Image.new("L", (w + side + 3 * edge, h + 2 * edge), 255)
+    sheet.paste(picture, (edge + 20, edge))
+    d = ImageDraw.Draw(sheet)
+    d.rectangle((14, 14, sheet.width - 15, sheet.height - 15), outline=0, width=2)
+    d.rectangle((22, 22, sheet.width - 23, sheet.height - 23), outline=0, width=4)
+    left, step = sheet.width - side - 23, (sheet.height - 46) / len(names)
+    d.line((left, 22, left, sheet.height - 23), fill=0, width=3)
+    for n, words in enumerate(names):
+        y = 22 + n * step
+        d.line((left, y, sheet.width - 23, y), fill=0, width=2)
+        d.text((left + 12, y + 14), words, font=_font(17), fill=0)
+    return sheet
 
 
 def scanned(picture: Image.Image, degrees: float = 1.2, seed: int = 2) -> Image.Image:

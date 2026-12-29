@@ -242,7 +242,7 @@ app = FastAPI(
 
 # Requests that wait for an outside service (AI, speech, cloud). They must not keep a whole institution
 # waiting, so they run without its turn, and once more with it if its data changed in the meantime.
-SLOW_PATHS = re.compile(r"^/api/v1/(copilot/chat$|voice/|spatial/[^/]+/(generate|extract)|(storage|notifications)/.+/test$|storage/.+/backups$|sources/[^/]+/(look|preview|connect|.+/read)$|exams/[^/]+/plans/[^/]+/solve$|tasks/[^/]+/[^/]+/step$|room-plans/[^/]+/plans/[^/]+/(solve|classes/[^/]+/room)$|building-plans/[^/]+$|foresight/[^/]+/what-if$|knowledge/[^/]+$)")
+SLOW_PATHS = re.compile(r"^/api/v1/(copilot/chat$|voice/|spatial/[^/]+/(generate|extract)|(storage|notifications)/.+/test$|storage/.+/backups$|sources/[^/]+/(look|preview|connect|.+/read)$|exams/[^/]+/plans/[^/]+/solve$|tasks/[^/]+/[^/]+/step$|room-plans/[^/]+/plans/[^/]+/(solve|classes/[^/]+/room)$|building-plans/[^/]+(/drawing|/[^/]+/names)?$|foresight/[^/]+/what-if$|knowledge/[^/]+$)")
 # These open no change of their own here. Signing in makes its change itself, in backend/people.py and backend/local_accounts.py.
 NO_DATA_PATHS = re.compile(
     r"^/(static/.*|sw\.js|manifest\.json|health/live|api/v1/health/live|api/v1/persistence/reset|api/(v1/)?auth/callback|api/v1/auth/password|api/v1/connectors/[^/]+/jobs/(take|[0-9a-f]+/done))?$"

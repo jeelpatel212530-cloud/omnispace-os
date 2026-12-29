@@ -83,6 +83,15 @@ class TestDrawings(DrawingCase):
                 self.assertGreaterEqual(self.near(plan, drawings.truth(there, 2), 2), 0.85)
         self.assertEqual({v["lowest"] for v in self.store.building_plans.values()}, {1})  # "floor 1" is the entrance, for the guide and the lift too
 
+    def test_a_sheet_from_an_office(self) -> None:
+        """Real ones (29 December) had a frame with a title in boxes, rows of desks and hatched walls: the frame became one large room, and each desk a store."""
+        there = drawings.plan("One floor with 4 classrooms for 60 students, 1 library, 3 offices")
+        for walls, more in (("solid", {"desks": True}), ("double", {"hatched": True})):
+            with self.subTest(walls):
+                plan = self.read("sheet.png", as_file(drawings.on_a_sheet(drawings.draw(there, walls=walls, **more))))
+                self.assertGreaterEqual(self.near(plan, drawings.truth(there)), 0.9)
+                self.assertLessEqual(len(plan["layout"]["parts"]), len(there["parts"]) + 3)
+
     def test_a_pdf_with_two_floors(self) -> None:
         plan = self.read("Newton Block.pdf", drawings.two_page_pdf())
         self.assertEqual((plan["name"], plan["floors"], plan["rooms"], plan["pictures"]), ("Newton Block", 2, 12, [1, 2]))
@@ -223,6 +232,23 @@ class TestNames(DrawingCase):
         self.refused(self.names(plan), 409, "did not answer", "by hand")
         self.assertEqual(self.call("GET", f"{self.BASE}/{plan['plan_id']}", self.admin).json()["version"], plan["version"])
         self.assertEqual(self.names(plan, self.student).status_code, 403)
+
+    def test_the_institution_goes_on_while_a_model_is_asked(self) -> None:
+        """Other people's changes neither wait for the model nor make it answer twice."""
+        plan = self.read("photo.png", as_file(drawings.draw(drawings.plan(BLOCK), labels=False)))
+        answered = self.transport
+
+        def slow(url: str, body: dict, seconds: float) -> dict:
+            res = self.call("PATCH", "/api/v1/organization/settings", self.admin, {"tenant_id": COLLEGE, "role": "", "ai_calls_per_day": 100 + len(self.asked)})
+            self.assertEqual(res.status_code, 200, res.text)
+            return answered(url, body, seconds)
+
+        self.models.eyes._line = type(self.models.eyes._line)("http://own/v1", "eyes", transport=slow)
+        self.answers = [{"rooms": {"1": {"text": "LH 101", "kind": "lecture_hall"}}}]
+        res = self.names(plan)
+        self.assertEqual(res.status_code, 200, res.text)
+        self.assertIn("LH-101", [p["code"] for p in res.json()["layout"]["parts"]])
+        self.assertEqual(len(self.asked), 1)
 
     def test_a_sketch_without_walls_is_read_by_the_model(self) -> None:
         from PIL import Image, ImageDraw

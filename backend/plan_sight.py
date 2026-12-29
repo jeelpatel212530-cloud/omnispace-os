@@ -7,7 +7,7 @@ Works on grey pictures as numpy arrays, white paper and dark lines. Runs in a se
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, NamedTuple, Optional, Sequence, Tuple
+from typing import Dict, List, NamedTuple, Optional, Sequence, Tuple
 
 import numpy as np
 from PIL import Image
@@ -16,6 +16,7 @@ Grey = np.ndarray  # height x width, 0 is black
 Mask = np.ndarray
 Box = Tuple[float, float, float, float]  # x, y, w, d in pixels
 SIDE = 1600  # pixels of the longer side that are looked at
+BIG = 3600  # and what is kept of a larger picture, to look at a part of it once more
 
 
 class Found(NamedTuple):
@@ -23,6 +24,7 @@ class Found(NamedTuple):
     rooms: List[List[Box]]  # each room as one rectangle, or several when it has corners
     wall: float  # thickness in pixels
     door: float  # width in pixels, 0 when none was seen
+    place: Tuple[float, float, float] = (0.0, 0.0, 1.0)  # a point x, y of the picture that was given is at (x - place[0]) * place[2] here
 
 
 # ---- small tools -----------------------------------------------------------------------------------------------------
@@ -127,7 +129,8 @@ def fitted(picture: Image.Image, side: int = SIDE) -> Image.Image:
 
 def flattened(picture: Image.Image) -> Image.Image:
     """A photo of a sheet on a darker table: only the sheet, seen from above. Everything else stays as it is."""
-    small = picture.resize((max(1, picture.width // 4), max(1, picture.height // 4)), Image.Resampling.BOX)
+    by = max(1, round(max(picture.size) / 400))
+    small = picture.resize((max(1, picture.width // by), max(1, picture.height // by)), Image.Resampling.BOX)
     grey = _mean_around(np.asarray(small, np.float32), 1)
     light = np.log(np.maximum(grey, 4.0))  # a shadow makes everything darker by a factor, not by an amount
     step = np.zeros(grey.shape, np.float32)
@@ -155,7 +158,7 @@ def flattened(picture: Image.Image) -> Image.Image:
             darker.append(both[1] < 0.82 * both[0])
     if np.mean(darker) < 0.75:
         return picture
-    (ax, ay), (bx, by), (cx, cy), (ex, ey) = [(x * 4 + 2, y * 4 + 2) for x, y in corners]
+    (ax, ay), (bx, by), (cx, cy), (ex, ey) = [(x * by + by / 2, y * by + by / 2) for x, y in corners]
     w = round((np.hypot(ex - ax, ey - ay) + np.hypot(cx - bx, cy - by)) / 2)
     h = round((np.hypot(bx - ax, by - ay) + np.hypot(cx - ex, cy - ey)) / 2)
     inset = 0.008 * max(w, h)  # the edge of the sheet itself is no wall
@@ -174,7 +177,8 @@ def ink_of(grey: Grey) -> Mask:
 
 def upright(picture: Image.Image) -> Image.Image:
     """Turned by the few degrees that make its lines level."""
-    small = picture.resize((max(1, picture.width // 2), max(1, picture.height // 2)), Image.Resampling.BOX)
+    by = max(1, round(max(picture.size) / 800))
+    small = picture.resize((max(1, picture.width // by), max(1, picture.height // by)), Image.Resampling.BOX)
     ink = Image.fromarray((ink_of(np.asarray(small)) * 255).astype(np.uint8))
 
     def level(angle: float) -> float:
@@ -421,11 +425,14 @@ def _rooms(level: Mask, up: Mask, level_shut: Mask, up_shut: Mask, ink: Mask, wa
         return [], 0.0
     left, top, right, bottom = xs.min(), ys.min(), xs.max(), ys.max()
     found, covered = [], 0.0
-    for n in np.nonzero(sizes >= (thin * 1.5) ** 2)[0]:
-        if n == 0 or n in outside:
-            continue
+    enough = [n for n in np.nonzero(sizes >= (thin * 1.5) ** 2)[0] if n and n not in outside]
+    for n in enough:
         x0, y0, x1, y1 = spans[n]
         region = _filled(free[y0:y1, x0:x1] == n)
+        # What goes around rooms and is much wider than a corridor is the paper between the plan and its frame.
+        around = sum(int(sizes[m]) for m in enough if m != n and x0 <= spans[m, 0] and y0 <= spans[m, 1] and spans[m, 2] <= x1 and spans[m, 3] <= y1 and region[(spans[m, 1] + spans[m, 3]) // 2 - y0, (spans[m, 0] + spans[m, 2]) // 2 - x0])
+        if around > 0.25 * sizes[n]:
+            continue
         # Between the outer wall and the line with its length there is a long strip at the very edge too, but no door leads into it.
         entered = any(n in (one, two) and one not in outside and two not in outside for one, two, _, _ in doors)
         if not entered and max((x1 - x0) / (right - left + 1), (y1 - y0) / (bottom - top + 1)) > 0.55 and min(x0 - left, y0 - top, right - x1, bottom - y1) < 2 * wall + 6:
@@ -458,19 +465,54 @@ def _ring(mask: Mask, by: int) -> Mask:
     return mask & ~inner[by:-by, by:-by]
 
 
-def find(picture: Image.Image, is_flat: bool = False) -> Found:
-    """`is_flat`: made by a program, so there is no table, shadow or crooked paper."""
-    seen = fitted(picture)
+def find(picture: Image.Image, is_flat: bool = False) -> List[Found]:
+    """Each plan on the sheet. `is_flat`: made by a program, so there is no table, shadow or crooked paper."""
+    big = picture.convert("L")
+    if max(big.size) > BIG:
+        big = fitted(big, BIG)
     if not is_flat:
-        seen = upright(fitted(flattened(seen)))
+        big = upright(flattened(big))
+    zoom = big.width / picture.width
+    return [one._replace(place=(one.place[0] / zoom, one.place[1] / zoom, one.place[2] * zoom)) for one in _look(big, (0, 0, big.width, big.height), 0)]
+
+
+def _look(big: Image.Image, box: Tuple[int, int, int, int], deep: int) -> List[Found]:
+    """The plans in this part of the picture. What fills only a part of it is looked at again, larger."""
+    seen = fitted(big.crop(box))
+    zoom = seen.width / (box[2] - box[0])
+
+    def part_of_big(x0: float, y0: float, x1: float, y1: float) -> Tuple[int, int, int, int]:
+        return max(box[0], int(box[0] + x0 / zoom)), max(box[1], int(box[1] + y0 / zoom)), min(box[2], int(box[0] + x1 / zoom) + 1), min(box[3], int(box[1] + y1 / zoom) + 1)
+
     grey = np.asarray(seen)
     side = max(grey.shape)
     ink = ink_of(grey)
     level, up = _lines(_without_things(ink, side), max(14, side // 55))
+    framed = _inside_the_frame(level | up)
+    if framed is not None:
+        x0, y0, x1, y1 = framed
+        if deep < 6:
+            return _look(big, part_of_big(x0, y0, x1, y1), deep + 1)
+        level, up = level.copy(), up.copy()
+        for lines in (level, up):
+            lines[:y0], lines[y1:], lines[:, :x0], lines[:, x1:] = False, False, False, False
+    rooms, wall, door = _all_rooms(level, up, ink, side)
+    parts = _own_plans(rooms, level | up)
+    if len(parts) > 1 and deep < 6:
+        return [found for part in parts for found in _look(big, part_of_big(*part), deep + 1)]
+    return [Found(seen, rooms, wall, door, (float(box[0]), float(box[1]), zoom))]
+
+
+def _all_rooms(level: Mask, up: Mask, ink: Mask, side: int) -> Tuple[List[List[Box]], float, float]:
+    """(rooms, thickness of the walls, width of the doors)"""
     level, up = _pairs_filled(level, 0.0135 * side), _pairs_filled(up.T, 0.0135 * side).T
     wall = _thickness(ink | level | up, level, up)
+    doors = _door_widths(level, up, side, wall)
+    if doors:
+        things = _furniture(level | up, doors[0])
+        level, up = level & ~things, up & ~things
     best: Tuple[float, List[List[Box]], float] = (-1.0, [], 0.0)
-    for door in _door_widths(level, up, side, wall) or [0]:
+    for door in doors or [0]:
         for factor in (1.2, 1.6, 2.1) if door else (1.0,):
             most = max(3, round(door * factor))
             shut = _shut(level, up, most, wall), _shut(up.T, level.T, most, wall).T
@@ -480,7 +522,97 @@ def find(picture: Image.Image, is_flat: bool = False) -> Found:
             score = share + 0.15 * single / max(1, len(rooms)) - 0.7 * ((shut[0] | shut[1]) & ~(level | up)).sum() / max(1, (level | up).sum())
             if score > best[0]:
                 best = (score, rooms, float(door))
-    return Found(seen, _with_corridors(best[1], level | up, wall, best[2], side), wall, best[2])
+    return _with_corridors(best[1], level | up, wall, best[2], side), wall, best[2]
+
+
+def _inside_the_frame(lines: Mask) -> Optional[Tuple[int, int, int, int]]:
+    """
+    Around the plan there may be a frame, often with the title in boxes of its own that hang on it. It touches nothing of the plan, and most of what is drawn is
+    inside of it. Gives the box around what is inside, or None. A building with a free-standing core looks alike, but its outer walls hold more than the core.
+    """
+    pieces, count = labels(_thicker(_thicker(lines, 1).T, 1).T)
+    if count < 2:
+        return None
+    spans = _spans(pieces, count)
+    areas = (spans[:, 2] - spans[:, 0]) * (spans[:, 3] - spans[:, 1])
+    areas[0] = 0
+    h, w = lines.shape
+    for n in np.argsort(-areas)[:3]:
+        x0, y0, x1, y1 = spans[n]
+        if n == 0 or (x1 - x0) < 0.4 * w or (y1 - y0) < 0.4 * h:
+            continue
+        frame = pieces == n
+        free, many = labels(~frame)
+        others = lines & ~frame
+        amount = np.bincount(free.ravel(), weights=others.ravel(), minlength=many + 1)
+        amount[0] = 0
+        amount[_inside_out(free)] = 0
+        inner = int(amount.argmax())
+        if amount[inner] < 0.6 * (lines & frame).sum():
+            continue
+        left, top, right, low = _spans(free, many)[inner]
+        if frame[top + 5:low - 5, left + 5:right - 5].sum() > 0.01 * frame.sum():
+            continue  # walls go from it into the space inside: a building
+        ys, xs = np.nonzero(others & (free == inner))
+        a, b, c, d = np.percentile(xs, 0.2), np.percentile(ys, 0.2), np.percentile(xs, 99.8), np.percentile(ys, 99.8)
+        if (c - a) < 0.25 * (x1 - x0) or (d - b) < 0.2 * (y1 - y0):
+            continue
+        edge = 0.02 * max(h, w)
+        margins = sorted((a - left, b - top, right - c, low - d))
+        if margins[2] < edge:
+            continue  # the outer one of the two lines of a wall
+        return int(max(left + 2, a - edge)), int(max(top + 2, b - edge)), int(min(right - 2, c + edge)), int(min(low - 2, d + edge))
+    return None
+
+
+def _furniture(lines: Mask, door: float) -> Mask:
+    """Pieces that stand alone and hold only spaces too small for a room: rows of desks, shelves, cubicles."""
+    pieces, count = labels(_thicker(_thicker(lines, 1).T, 1).T)
+    free, many = labels(~lines)
+    outside, spans, sizes = _inside_out(free), _spans(free, many), np.bincount(free.ravel(), minlength=many + 1)
+    own: Dict[int, List[int]] = {}
+    for n in range(1, many + 1):
+        if n in outside or sizes[n] < 9:
+            continue
+        x0, y0, x1, y1 = spans[n]
+        around = pieces[max(0, y0 - 2):y1 + 2, max(0, x0 - 2):x1 + 2]
+        beside = np.bincount(around.ravel())[1:]
+        if len(beside):
+            own.setdefault(int(beside.argmax()) + 1, []).append(n)
+    all_spans = _spans(pieces, count)
+    drop = np.zeros(count + 1, bool)
+    for piece, cells in own.items():
+        x0, y0, x1, y1 = all_spans[piece]
+        within = [n for n in cells if spans[n, 0] >= x0 and spans[n, 1] >= y0 and spans[n, 2] <= x1 and spans[n, 3] <= y1]
+        drop[piece] = sum(sizes[n] for n in within) > 0.55 * (x1 - x0) * (y1 - y0) and all(sizes[n] < 2.5 * door * door or min(spans[n, 2] - spans[n, 0], spans[n, 3] - spans[n, 1]) < 0.75 * door for n in within)
+    return drop[pieces]
+
+
+def _own_plans(rooms: List[List[Box]], lines: Mask) -> List[Tuple[int, int, int, int]]:
+    """The parts of a sheet that show a plan of their own: two floors beside each other, and no wall goes from one to the other."""
+    h, w = lines.shape
+
+    def split(some: List[List[Box]], box: Tuple[int, int, int, int]) -> List[Tuple[int, int, int, int]]:
+        for axis in (0, 1):
+            across = 1 - axis
+            spans = sorted((min(b[axis] for b in room), max(b[axis] + b[axis + 2] for b in room)) for room in some)
+            end = spans[0][1]
+            for start, _stop in spans[1:]:
+                if start - end > 0.035 * max(w, h):
+                    first, second = [r for r in some if r[0][axis] < end], [r for r in some if r[0][axis] >= end]
+                    low = int(max(min(b[across] for r in side for b in r) for side in (first, second)))
+                    high = int(min(max(b[across] + b[across + 2] for r in side for b in r) for side in (first, second)))
+                    third = (start - end) / 3  # walls are drawn beside the rooms, so only the middle has to be free
+                    a, b = int(end + third), int(start - third)
+                    between = lines[low:high, a:b] if axis == 0 else lines[a:b, low:high].T
+                    if between.size and min(len(first), len(second)) >= 3 and _closed(between, 6).mean(1).max() < 0.8:
+                        cut = round((start + end) / 2)
+                        one, two = ((box[0], box[1], cut, box[3]), (cut, box[1], box[2], box[3])) if axis == 0 else ((box[0], box[1], box[2], cut), (box[0], cut, box[2], box[3]))
+                        return split(first, one) + split(second, two)
+                end = max(end, _stop)
+        return [box]
+
+    return split(rooms, (0, 0, w, h)) if len(rooms) >= 6 else [(0, 0, w, h)]
 
 
 def _with_corridors(rooms: List[List[Box]], walls: Mask, wall: float, door: float, side: int) -> List[List[Box]]:

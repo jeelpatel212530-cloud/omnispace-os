@@ -10,12 +10,14 @@ kept, but not published. Publishing writes the rooms into the campus the same wa
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 import math
 import re
 import uuid
 from collections import Counter
-from typing import Any, Dict, List, Optional, Tuple
+from time import monotonic
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from backend import plan_geometry as geometry
 from backend.amenities import kind_for
@@ -43,6 +45,7 @@ class BuildingPlans:
     def __init__(self, store: OmniSpaceStore, spatial: Any, models: Any) -> None:
         self.store, self.spatial, self.models = store, spatial, models
         self.ways = Ways(store)
+        self._answers: Dict[Tuple[Any, ...], Tuple[float, Any]] = {}
 
     def _need(self, role: str, actor_tenant: str, tenant_id: str) -> None:
         self.spatial._may_edit_campus(role, actor_tenant, tenant_id, "design_building")
@@ -92,6 +95,17 @@ class BuildingPlans:
         return None, ""
 
     # ---- from a drawing ----
+    def _once(self, key: Tuple[Any, ...], work: Callable[[], Any]) -> Any:
+        """
+        Reading and asking take long, so these requests run without the turn of their institution (SLOW_PATHS in backend/main.py), and once more with it if its data
+        changed meanwhile. The second time nothing is read or asked again, because everybody else waits then.
+        """
+        now = monotonic()
+        self._answers = {k: v for k, v in self._answers.items() if now - v[0] < 120}
+        if key not in self._answers:
+            self._answers[key] = (monotonic(), work())
+        return self._answers[key][1]
+
     def _pictures(self, plan: Dict[str, Any]) -> List[Dict[str, Any]]:
         return [p for p in self.store.building_plan_pictures.values() if p["plan_id"] == plan["plan_id"]]
 
@@ -123,13 +137,14 @@ class BuildingPlans:
             raise ValueError(f"There can be {MOST_PLANS} plans at most. Delete an old one.")
         if length and not 3 <= length <= geometry.MOST_LENGTH:
             raise ValueError(f"A building is between 3 and {geometry.MOST_LENGTH:.0f} metres long.")
-        read = read_plan(filename, data)
+        file = hashlib.sha256(data).hexdigest()
+        read = self._once((tenant_id, file, filename), lambda: read_plan(filename, data))
         by, notes, seen = "drawing", [], {}  # type: str, List[Dict[str, Any]], Dict[int, Dict[int, Tuple[str, str]]]
         sheets = [s for s in read if len(s["rooms"]) > 1]
         if not sheets:  # a sketch, for example: only a model can tell where the rooms are
             shows = ""
             for sheet in read[:2]:
-                boxes, names, name, shows = ask_rooms(sheet, self._asker(tenant_id, outside))
+                boxes, names, name, shows = self._once((tenant_id, file, sheet["name"], outside), lambda sheet=sheet: ask_rooms(sheet, self._asker(tenant_id, outside)))
                 if len(boxes) > 1:
                     seen[id(sheet)], by = names, name
                     sheets.append({**sheet, "rooms": [[list(b)] for b in boxes], "door": 0.0})
@@ -220,8 +235,10 @@ class BuildingPlans:
         sees = self._sees(tenant_id)
         if not sees["own"] and not (outside and sees["outside"]):
             raise ValueError("Your institution has no language model that sees pictures. Name the rooms by hand: press a room, then type.")
-        found, by = ask_names({"picture": kept["picture"], "rooms": [[p["seen"]] for p in some]}, list(range(len(some))), self._asker(tenant_id, outside))
+        key = (tenant_id, plan_id, version, floor, outside)
+        found, by = self._once(key, lambda: ask_names({"picture": kept["picture"], "rooms": [[p["seen"]] for p in some]}, list(range(len(some))), self._asker(tenant_id, outside)))
         if not by:
+            self._answers.pop(key, None)  # so that trying again asks again
             raise ConflictError("The language model did not answer. Try it again, or name the rooms by hand.")
         # The model needed a while. What somebody has changed meanwhile counts.
         plan = self._now(tenant_id, role, actor_tenant, plan_id, version)
