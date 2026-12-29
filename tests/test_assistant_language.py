@@ -141,18 +141,19 @@ class TestWithAModel(ModelCase):
         self.assertIn("Booked", self.ask(said["suggestion"], self.teacher)["response"])
 
     def test_facts_that_the_code_knows_are_said_in_the_language_of_the_question(self) -> None:
-        self.answers = ["How many seats does S102 have?", "S102 hat 120 Sitzplätze, Etage 1."]
-        said = self.ask("Wie viele Sitzplätze hat S102?")
-        self.assertEqual((said["response"], said["llm_provider"]), ("S102 hat 120 Sitzplätze, Etage 1.", "local_llm"))
+        right, asks, translated = "Im Science Block sind 2 Räume: S101 (60 Plätze) und S102 (120 Plätze).", "Welche Räume gibt es im Science Block?", "Which rooms are in Science Block?"
+        self.answers = [translated, right]
+        said = self.ask(asks)
+        self.assertEqual((said["response"], said["llm_provider"]), (right, "local_llm"))
         self.assertIn("120", self.asked[-1]["messages"][-1]["content"])  # the answer of the code is what gets translated
         for question, english, place in (("Wo ist der Raum S102 bitte?", "Where is S102?", "S102 ist in Science Block, Etage 1."), ("S102 કઈ બિલ્ડિંગમાં છે?", "Is S102 free?", "રૂમ S102 Science Block મકાનમાં છે, માળ 1.")):
             self.answers = [english]  # and no more of the model: a place is said without it
             self.assertEqual(self.ask(question)["response"], place)
-        for wrong in ("S102 hat 12 Sitzplätze, Etage 1.", "S101 hat 120 Sitzplätze, Etage 1.", "S102 hat 120 Sitzplätze, Etage 1. Ich habe es gebucht."):  # a number or a room lost, or more than was said
-            self.answers = ["How many seats does S102 have?", wrong, wrong]
-            self.assertNotEqual(self.ask("Wie viele Sitzplätze hat S102?")["response"], wrong)
-        self.answers = ["How many seats does S102 have?", "S102 has 120 seats.", "S102 hat 120 Sitzplätze."]  # still English: once more, only to translate it
-        self.assertEqual(self.ask("Wie viele Sitzplätze hat S102?")["response"], "S102 hat 120 Sitzplätze.")
+        for wrong in (right.replace("120", "12"), right.replace("S102", "S103"), f"{right} Ich habe es gebucht."):  # a number or a room lost, or more than was said
+            self.answers = [translated, wrong, wrong]
+            self.assertNotEqual(self.ask(asks)["response"], wrong)
+        self.answers = [translated, "2 rooms in Science Block: S101 (60 seats), S102 (120 seats).", right]  # still English: once more, only to translate it
+        self.assertEqual(self.ask(asks)["response"], right)
         self.answers = [OSError("off")] * 4  # without the model the answer of the code stays
         self.assertIn("120", self.ask("Wie viele Sitzplätze hat S102?")["response"])
         self.answers, self.asked = [], []

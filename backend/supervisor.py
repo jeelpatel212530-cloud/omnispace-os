@@ -389,7 +389,7 @@ class Supervisor:
                             args["minutes"] = int(lengths.pop())  # the usual length may not take its place without a word
                     at = times_in(text)
                     if name == "SEATS" and len(at) == 2 and at[0] < at[1]:  # "de 8h00 à 9h30", which the model left out
-                        args = {"start": at[0], "end": at[1], **args}
+                        args = {**args, "start": at[0], "end": at[1]}
                     if name == "SEATS" and "students" not in args and "day" not in args:  # "How many seats does S102 have?" is no wish for seats
                         return "", {}, model.name, calls
                     return name, {**args, **({"text": text} if name == "BUILDING" else {})}, model.name, calls

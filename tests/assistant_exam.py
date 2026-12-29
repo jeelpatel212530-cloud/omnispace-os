@@ -515,7 +515,7 @@ def run(path: Path, part: str, shard: str, words: str) -> None:
     this, of = (int(x) for x in shard.split("/"))
     todo = [x for n, x in enumerate(number(CASES) + number(WISHES)) if n % of == this - 1 and part in ("all", x[1]) and words.lower() in x[2].ask.lower()]
     answers: List[Dict[str, Any]] = []
-    began_at = datetime.now().astimezone()
+    began_at = datetime.now().astimezone(campus_timezone(campus.store.organizations[COLLEGE]))  # "tomorrow" is a day of the campus, wherever this computer stands
     for name, sealed, case in todo:
         words_of_the_model.clear()
         if isinstance(case, Case):

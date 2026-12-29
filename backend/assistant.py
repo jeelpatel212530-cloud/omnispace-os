@@ -33,6 +33,7 @@ from backend.local_llm import LocalModel
 from backend.other_languages import in_english, place_in_words, say, what_is_unclear, with_its_day
 from backend.outside_words import may_go_outside
 from backend.prompts import CAMPUS, ROOMS_ONLY, SAY_IN, TRANSLATE
+from backend.room_words import room_in_words
 from backend.source_reader import floor_of
 from backend.way_inside import Ways
 from backend.core import (
@@ -151,7 +152,9 @@ _CLAIMS_A_CHANGE = re.compile(
     # "I recommend checking with the office" and "I have not booked it" claim nothing
     r"\b(?:i|we)(?:'ve|'ll|\s+have|\s+will)?\s+(?!(?:\w+\s+)?(?:recommend|suggest|advise|not|never|cannot|can't|don't|didn't|do|did)\b)(?:\w+\s+){0,2}?(?:book|reserv|releas|cancel|creat|open|report|log|switch|turn|assign|notif|sen[dt]|schedul|updat|chang|check|mov|add|delet|clos)\w*"
     r"|\b(?:has|have)\s+(?:now\s+|just\s+)?been\s+(?:\w+\s+)?(?:booked|reserved|released|cancelled|canceled|created|opened|reported|logged|switched|turned|assigned|notified|sent|scheduled|updated|changed|moved|added|deleted|closed)"
-    r"|\b(?:booking|reservation|ticket|request|release|cancellation)\s+(?:is\s+|was\s+)?(?:confirmed|created|made|done|complete|successful|cancelled|opened)"
+    # not "only if the request is made within the first 15 days"
+    r"|(?<!\bif the )(?<!\bif a )(?<!\bif your )(?<!\bwhen the )(?<!\bwhen a )(?<!\bonce the )(?<!\bonce a )(?<!\bunless the )(?<!\bunless a )(?<!\bafter the )(?<!\buntil the )"
+    r"\b(?:booking|reservation|ticket|request|release|cancellation)\s+(?:is\s+|was\s+)?(?:confirmed|created|made|done|complete|successful|cancelled|opened)(?!\s+(?:within|before|by|at\s+least|in\s+the\s+first)\b)"
     r"|\b(?:(?:was|were|is|are|been|now)\s+)?success\w*\s+(?:booked|reserved|released|cancelled|canceled|created|reported|sent|scheduled|updated|changed|moved|added|deleted|closed)"
     r"|\b(?:booked|reserved|released|cancelled|canceled|created|reported|sent|scheduled|updated|changed|moved|added|deleted|closed)\s+(?:\w+\s+){0,2}?successfully\b"
     r"|\byour\s+[^.?!]{0,60}?\b(?:was|were)\s+(?:booked|reserved|released|cancelled|canceled|created|reported|scheduled|updated|changed|moved|deleted|closed)"
@@ -740,6 +743,11 @@ class AICopilotAgent:
         if answer.tool == "space_wayfinding" or re.match(r"(?:where is|in which building is)\b", again.text):
             place = place_in_words(answer.text, spoken)
             if place:
+                return replace(answer, text=place)
+        if (answer.tool in ("room_status", "find_available_spaces") or answer.text.startswith(("The largest room", "The smallest room"))) and len(reading.questions_in(again.text)) == 1 and not self._is_misread(again, answer):
+            place = room_in_words(answer.text, spoken)
+            if place:
+                self._offer_booking(again, answer, on_screen)
                 return replace(answer, text=place)
         found, first = self._found_in_documents_or_model(again, answer, on_screen, spoken), True
         if found.tool == "help" or found.tool == "local_model" and not found.suggestion and not re.search(r"\d", found.text) and (says_nothing(found.text) or found.text == say("unknown", spoken)):
