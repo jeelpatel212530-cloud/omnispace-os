@@ -60,23 +60,60 @@ def _as_the_app(ask_names: Any, said: str, rooms: int) -> Dict[int, Tuple[str, s
         reading._cut_out = before
 
 
-def show(files: List[Path]) -> None:
-    sheets = [s for f in files for s in json.loads(f.read_text(encoding="utf-8"))["sheets"]]
-    count: Dict[str, collections.Counter[str]] = {how: collections.Counter() for how in GROUPS}
+def load(files: List[Path]) -> List[Dict[str, Any]]:
+    return [s for f in files for s in json.loads(f.read_text(encoding="utf-8"))["sheets"]]
+
+
+def counted(sheets: List[Dict[str, Any]], groups: Tuple[str, ...]) -> Dict[str, int]:
+    c: collections.Counter[str] = collections.Counter({"rooms": 0, "words": 0, "blank": 0, "left blank": 0, "kind": 0, "first line": 0, "no answer": 0, "invented": 0})
     for sheet in sheets:
-        c = count[sheet["how"]]
+        if sheet["how"] not in groups:
+            continue
         c["no answer"] += bool(sheet["problem"])
         for r in sheet["rooms"]:
-            written = bool(plain(r["wanted"]))
-            c["rooms" if written else "blank"] += 1
-            c["words" if written else "left blank"] += plain(r["wanted"]) == plain(r["said"])
-            c["kind"] += written and r["kind"] == r["said_kind"]
-            c["number"] += written and plain(r["wanted"].split("\n")[0]) in plain(r["said"])
-    print(f"{'':18}rooms with words | every letter right | first line right | kind right | empty rooms left empty")
-    for name, some in [*((GROUPS[how], (how,)) for how in GROUPS), ("without poor ones", TARGET)]:
-        c = sum((count[how] for how in some), collections.Counter())
+            wanted, read = plain(r["wanted"]), plain(r["said"])
+            c["rooms" if wanted else "blank"] += 1
+            c["words" if wanted else "left blank"] += wanted == read
+            c["kind"] += bool(wanted) and r["kind"] == r["said_kind"]
+            c["first line"] += bool(wanted) and plain(r["wanted"].split("\n")[0]) in read
+            c["invented"] += bool(read) and wanted != read  # words that are not there look right to a person
+    return dict(c)
+
+
+def table(sheets: List[Dict[str, Any]]) -> List[str]:
+    lines = ["| | rooms with words | every letter right | first line right | kind right | something wrong was read | empty rooms left empty |", "|---|---|---|---|---|---|---|"]
+    for name, groups in [*((GROUPS[how], (how,)) for how in GROUPS), ("without the poor photos", TARGET)]:
+        c = counted(sheets, groups)
         n = c["rooms"] or 1
-        print(f"{name:18}{c['rooms']:16} | {c['words']:6} ({c['words'] / n:6.1%}) | {c['number']:6} ({c['number'] / n:6.1%}) | {c['kind'] / n:10.1%} | {c['left blank']} of {c['blank']}" + (f", {c['no answer']} sheets without an answer" if c["no answer"] else ""))
+        lines.append(f"| {name} | {c['rooms']} | {c['words']} ({c['words'] / n:.1%}) | {c['first line']} ({c['first line'] / n:.1%}) | {c['kind'] / n:.1%} | {c['invented']} | {c['left blank']} of {c['blank']}" + (f", {c['no answer']} sheets without an answer" if c["no answer"] else "") + " |")
+    return lines
+
+
+def verdict(before: List[Dict[str, Any]], after: List[Dict[str, Any]]) -> Tuple[bool, List[str]]:
+    """Whether the trained model may take the place of today's one: clearly more rooms right, and in no group and in nothing else worse."""
+    def same(sheets: List[Dict[str, Any]]) -> List[Any]:
+        return [[s["drawing"], s["how"], [r["wanted"] for r in s["rooms"]]] for s in sorted(sheets, key=lambda s: (s["drawing"], s["rooms"][0]["wanted"], len(s["rooms"])))]
+
+    if same(before) != same(after) or not before:
+        return False, ["The two did not answer the same sheets, so nothing can be said."]
+    b, a, why = counted(before, TARGET), counted(after, TARGET), []
+    if a["words"] - b["words"] < 0.02 * b["rooms"]:
+        why.append(f"Not clearly better: {b['words']} before, {a['words']} after, of {b['rooms']}.")
+    for how, name in GROUPS.items():
+        x, y = counted(before, (how,)), counted(after, (how,))
+        for key, what in (("words", "rooms read right"), ("kind", "kinds"), ("left blank", "empty rooms left empty")):
+            if y[key] < x[key] - 0.01 * x["rooms"]:
+                why.append(f"Worse on {name}, {what}: {x[key]} before, {y[key]} after.")
+        if y["no answer"] > x["no answer"]:
+            why.append(f"More sheets without an answer on {name}.")
+    share = a["words"] / (a["rooms"] or 1)
+    return not why, [("Better: the trained model may take the place of today's one." if not why else "Keep today's model."), *why,
+                     f"Every letter right in {share:.1%} of the rooms with words, without the poor photos. " + ("That is more than 95 %." if share > 0.95 else "That is not more than 95 %.")]
+
+
+def show(files: List[Path]) -> None:
+    sheets = load(files)
+    print("\n".join(table(sheets)))
     seconds = sorted(s["seconds"] for s in sheets)
     print(f"{len(sheets)} sheets, {seconds[len(seconds) // 2] if seconds else 0} s for one in the middle")
     for sheet in sheets:

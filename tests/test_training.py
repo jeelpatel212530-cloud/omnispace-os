@@ -139,5 +139,40 @@ class TestThePractice(unittest.TestCase):
             self.assertNotIn("For the question of this person:", r["messages"][0]["content"])  # the hint is gone
 
 
+class TestTheModelThatReadsPlans(unittest.TestCase):
+    def test_the_program_knows_what_is_written_in_the_rooms_that_it_shows(self) -> None:
+        from training.plan_examples import NAMES, one
+        for exam_too in (False, True):
+            sheets = one((2, exam_too))
+            self.assertTrue(sheets)
+            for sheet in sheets:
+                self.assertIn(f"{len(sheet['answer'])} rooms", sheet["ask"])
+                for room in sheet["answer"].values():
+                    self.assertEqual(bool(room["text"]), bool(room["kind"]))
+            self.assertEqual(sheets, one((2, exam_too)))
+        learned, asked = ({n for names in side.values() for n in names} for side in NAMES)
+        self.assertFalse(learned & asked)
+
+    def test_every_kind_exists_in_the_app(self) -> None:
+        from backend.plan_geometry import KINDS, SHAFTS
+        from training.plan_examples import NAMES, WAYS
+        for side in (*NAMES, WAYS):
+            self.assertLessEqual(set(side), {*KINDS, *SHAFTS})
+
+    def test_a_trained_model_must_be_better_and_nowhere_worse(self) -> None:
+        from tests.plan_words_exam import verdict
+
+        def sheet(how: str, right: int, invents: bool = False) -> dict:
+            rooms = [{"wanted": f"R{n}\nOffice", "kind": "office", "said": f"R{n} Office" if n < right else "", "said_kind": "office"} for n in range(10)]
+            return {"how": how, "drawing": 1, "problem": "", "seconds": 1, "rooms": [*rooms, {"wanted": "", "kind": "", "said": "Hall" if invents else "", "said_kind": ""}]}
+
+        before = [sheet("clean", 8), sheet("poor photo", 5)]
+        self.assertTrue(verdict(before, [sheet("clean", 10), sheet("poor photo", 5)])[0])
+        self.assertFalse(verdict(before, [sheet("clean", 8), sheet("poor photo", 5)])[0])
+        self.assertFalse(verdict(before, [sheet("clean", 10), sheet("poor photo", 4)])[0])
+        self.assertFalse(verdict(before, [sheet("clean", 10, invents=True), sheet("poor photo", 5)])[0])
+        self.assertFalse(verdict(before, [sheet("clean", 10)])[0])
+
+
 if __name__ == "__main__":
     unittest.main()

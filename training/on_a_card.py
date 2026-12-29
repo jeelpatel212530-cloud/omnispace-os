@@ -3,6 +3,7 @@
 The whole training on one graphics card, from the examples to the comparison: notebooks/train_assistant.ipynb runs this in Google Colab.
 
     /content/venv/bin/python training/on_a_card.py folder --trainer python3 [--minutes 75]
+    /content/venv/bin/python training/on_a_card.py folder --trainer python3 --plans      (the model that reads floor plans: notebooks/train_plans.ipynb)
 
 --trainer is a Python with torch, transformers, peft and bitsandbytes; the Python that runs this one has the packages of the app. Each step
 that is done is remembered in the folder, so after a problem the same command goes on where it stopped. In the end folder/result.md says,
@@ -25,6 +26,7 @@ ROOT = Path(__file__).resolve().parent.parent
 TODAY, NEW, MEANING = "qwen3:4b-instruct", "omnispace-4b", "bge-m3"
 OLLAMA = "http://127.0.0.1:11434"
 AT_ONCE = 3
+SEES, NEW_SEES = "qwen3-vl:8b-instruct", "omnispace-plans-8b"
 
 
 def main() -> None:
@@ -33,6 +35,8 @@ def main() -> None:
     args.add_argument("--trainer", default="python3")
     args.add_argument("--minutes", type=float, default=75)
     args.add_argument("--examples", type=Path, default=ROOT / "training" / "examples.jsonl")
+    args.add_argument("--plans", action="store_true")
+    args.add_argument("--drawings", type=int, default=480, help="for --plans, how many are drawn to learn from")
     a = args.parse_args()
     a.folder.mkdir(parents=True, exist_ok=True)
     log = (a.folder / "log.txt").open("a", encoding="utf-8")
@@ -72,7 +76,7 @@ def main() -> None:
         say(f"{name}: done")
 
     def free_the_card() -> None:
-        for m in (TODAY, NEW, MEANING):
+        for m in (SEES, NEW_SEES) if a.plans else (TODAY, NEW, MEANING):
             try:
                 urllib.request.urlopen(urllib.request.Request(f"{OLLAMA}/api/generate", json.dumps({"model": m, "keep_alive": 0}).encode(), {"Content-Type": "application/json"}), timeout=60).close()  # nosec B310
             except OSError:
@@ -84,6 +88,27 @@ def main() -> None:
     def exam(which: str, model: str) -> None:
         do(f"exam-{which}", *([python, "-m", "tests.assistant_exam", "run", str(here / f"{which}-{n}.json"), "--shard", f"{n}/{AT_ONCE}"] for n in range(1, AT_ONCE + 1)), LOCAL_LLM_MODEL=model, **settings)
         do(f"old-questions-{which}", [python, "-m", "tests.ai_evaluation", str(here / f"old_questions_{which}.md")], LOCAL_LLM_MODEL=model, **settings)
+
+    if a.plans:
+        def reads(which: str, model: str) -> None:
+            do(f"exam-{which}", [python, "-m", "tests.plan_words_exam", "run", str(here / f"{which}.json"), "--drawings", "42", "--seed", "2"], LOCAL_VISION_MODEL=model, **settings)
+
+        do("drawing-plans", [python, "-m", "training.plan_examples", str(here / "sheets"), "--sheets", str(a.drawings)])
+        reads("today", SEES)
+        free_the_card()
+        do("quantizer", ["bash", "training/build_quantizer.sh", str(here / "llama.cpp")])
+        do("training", [a.trainer, "-u", "training/train_plans.py", str(here / "sheets"), str(here), "--minutes", str(a.minutes)])
+        do("merging", [a.trainer, "training/train.py", "merge", str(here), "--tidy"])
+        do("to-ollama", [a.trainer, "training/to_ollama.py", str(here), "--sees", "--like", SEES, "--name", NEW_SEES, "--llama-cpp", str(here / "llama.cpp")])
+        reads("trained", NEW_SEES)
+        sys.path.insert(0, str(ROOT))
+        from tests import plan_words_exam as words
+        was, now = words.load([here / "today.json"]), words.load([here / "trained.json"])
+        better, said = words.verdict(was, now)
+        lines = ["# The trained model for floor plans beside today's one", "", *said, "", f"Today: {SEES}", "", *words.table(was), "", f"Trained: {NEW_SEES}", "", *words.table(now)]
+        (here / "result.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+        print("\n" + "\n".join(lines))
+        return say("Take the new model" if better else "Keep today's model")
 
     do("check-apart", [python, "-m", "training.check_apart", str(a.examples)])
     exam("today", TODAY)

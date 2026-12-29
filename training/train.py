@@ -154,7 +154,7 @@ def learn(model: Any, data: List[Any], kept_out: List[Any], loss_of: Any, folder
         "card": torch.cuda.get_device_name(0) if card else "none", "history": history}, indent=1), encoding="utf-8")
 
 
-def merge(folder: Path) -> None:
+def merge(folder: Path, tidy: bool = False) -> None:
     """The model and its addition become one, file by file: also a model that is larger than the memory of this computer."""
     import shutil
 
@@ -182,6 +182,8 @@ def merge(folder: Path) -> None:
         save_file(tensors, out / file.name, metadata={"format": "pt"})
     if pairs:
         raise SystemExit(f"{len(pairs)} parts of the addition do not belong to this model, {next(iter(pairs))} for example.")
+    if tidy:  # the copy of the model as it was downloaded, three folders up: models--name/snapshots/fingerprint
+        shutil.rmtree(there.parent.parent)
     print("merged", flush=True)
 
 
@@ -202,11 +204,12 @@ def main() -> None:
     one.add_argument("--four-bit", action="store_true", help="in 4 bits also without a card (for a try)")
     two = ways.add_parser("merge")
     two.add_argument("folder", type=Path)
+    two.add_argument("--tidy", action="store_true", help="delete the downloaded model afterwards, when the disk is small")
     a = args.parse_args()
     if a.way == "tune":
         tune(a.examples, a.folder, a.base, a.words_of, a.minutes, a.rate, a.rank, a.passes, a.seed, a.together, a.four_bit)
     else:
-        merge(a.folder)
+        merge(a.folder, a.tidy)
 
 
 if __name__ == "__main__":
