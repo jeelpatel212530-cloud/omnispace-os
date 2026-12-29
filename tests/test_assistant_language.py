@@ -169,6 +169,9 @@ class TestWithAModel(ModelCase):
         said = self.ask("मुझे कल 11:00 से 12:00 तक 40 लोगों के लिए S102 चाहिए, इंतज़ाम कर दीजिए।", self.teacher)
         self.assertEqual(said["suggestion"], "Book S102 from 11:00 to 12:00 for 40 people tomorrow.")
         self.assertIn("Booked S102", self.ask(said["suggestion"], self.teacher)["response"])
+        self.answers = [[("propose_instruction", {"instruction": "Book S102 from 13:00 to 14:00"})], "Press the button."]
+        with patch("backend.assistant.AICopilotAgent._translated", lambda *_: ""):
+            self.assertEqual(self.ask("Kannst du mir morgen S102 von 13 bis 14 Uhr besorgen?", self.teacher)["suggestion"], "Book S102 from 13:00 to 14:00 tomorrow")
         for question, english, right in (("Übermorgen ab 9 Uhr", "Is A101 free tomorrow from 9:00?", "Is A101 free the day after tomorrow from 9:00?"), ("வெள்ளிக்கிழமை எந்தப் படம்?", "Which film is shown?", "Which film is shown on Friday?"),
                                          ("ગઈકાલે કોણ આવ્યું?", "Who came?", "Who came?"), ("Abierto de 8 de la mañana a 9", "Open from 8 to 9?", "Open from 8 to 9?"), ("Demain à 9h", "Tomorrow at 9?", "Tomorrow at 9?")):
             self.assertEqual(with_its_day(question, english), right)

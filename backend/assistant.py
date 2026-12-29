@@ -30,7 +30,7 @@ from backend.extra_rights import current_rights, role_at, role_for
 from backend.institution_parts import is_on
 from backend.knowledge import Knowledge, words
 from backend.local_llm import LocalModel
-from backend.other_languages import in_english, say, what_is_unclear
+from backend.other_languages import in_english, say, what_is_unclear, with_its_day
 from backend.outside_words import may_go_outside
 from backend.prompts import CAMPUS, ROOMS_ONLY, SAY_IN, TRANSLATE
 from backend.source_reader import floor_of
@@ -69,7 +69,9 @@ from backend.engines import (
     TelemetryAndGhostRoomEngine,
 )
 
-_WANTS = re.compile(r"\b(?:please|need|want|wanna|(?:would|'d)\s+like|arrange|reserve|book\s+(?:me|us|a|the)|(?:can|could|would|will)\s+(?:you|i|we))\b")
+_WANTS = re.compile(r"\b(?:please|need|want|wanna|(?:would|'d)\s+like|arrange|reserve|book\s+(?:me|us|a|the)|(?:can|could|would|will)\s+(?:you|i|we))\b"
+                    r"|\b(?:kannst\s+du|k[oö]nn(?:t?en)\s+sie|bitte|brauch(?:e|en|t)|h[aä]tten?\s+gern\w*|puedes?|podr[ií]as?|necesit\w+|quisiera|por\s+favor|peux-tu|pouvez-vous|pourri?ez-vous|pourrais-tu|voudrais|voudrions|besoin|chahiye|kar\s+d(?:o|ijiye|ena)|kara\s+do)\b"
+                    r"|s['’]il\s+(?:vous|te)\s+pla[iî]t|चाहिए|कर\s?(?:दो|दीजिए|दें|देना)|हवी|हवा\s+आहे|हवे|करा\b|જોઈએ|કરી\s?(?:આપો|દો)|வேண்டும்|செய்யுங்கள்|দরকার|চাই|করে\s?দিন")
 _GOES_ON = re.compile(r"^(?:and|or|what\s+about|how\s+about|and\s+what\s+about)\b[\s,]*")
 NOTHING_FOUND = "I do not know that. If it is about rules, fees or people, the office can help."
 NOTHING_CHANGED = "Okay, nothing was changed."
@@ -820,6 +822,7 @@ class AICopilotAgent:
             return "I did not understand this. Name the room, the day and the time." if found.tool == "help" else found.text
 
         def proposal(instruction: str) -> str:
+            instruction = with_its_day(spoken or a.said[0], instruction.strip())
             text = reading.plain(instruction)
             change = reading.asked_change(text)
             if not change or change in ("move_booking", "hoarding") or reading.is_question(text) or reading.is_refused(text):
