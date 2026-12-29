@@ -423,6 +423,8 @@ class TestTheModel(ModelCase):
         self.add("Lost things. Keys go to the gate. A lost novel costs its price. Umbrellas are kept for a month. Bags are opened by the guard.", "Lost.txt")
         found = [p for p in deps.knowledge.search(COLLEGE, "STANDARD_USER", "my novel is lost") if p.name == "Lost.txt"]
         self.assertEqual(deps.knowledge.closest(COLLEGE, "my novel is lost", found, 1)[0][1], "Lost: A lost novel costs its price.")
+        from backend.knowledge import _is_heading
+        self.assertEqual([_is_heading(t, "Change of room") for t in ("Change of room in the residence.", "Change of room costs 500 rupees.", "A change is free.")], [True, False, False])
         self.use(LocalModel("http://model/v1", "", "meaning", transport=lambda *_a: {"data": None}))
         self.assertEqual(deps.knowledge.closest(COLLEGE, "another novel", found), [])
 

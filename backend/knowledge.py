@@ -326,7 +326,7 @@ class Knowledge:
         for p in passages:
             title = re.sub(r"\.\w{2,5}$", "", p.name).replace("_", " ").strip()
             own = (re.sub(r"\s+", " ", part).strip() for part in _SENTENCE.split(p.text))
-            sentences += [s if s.lower().startswith(title.lower()) else f"{title}: {s}" for s in own if len(s) >= 12 and s.rstrip(".").lower() != title.lower()]
+            sentences += [s if s.lower().startswith(title.lower()) else f"{title}: {s}" for s in own if len(s) >= 12 and not _is_heading(s, title)]
         sentences = list(dict.fromkeys(sentences))
         model = self._model(tenant_id)
         if not model.can_embed or not 4 <= len(sentences) <= 60:
@@ -364,6 +364,11 @@ def for_readers(text: str) -> str:
     sentences = _SENTENCE.split(text)
     kept = _without_orders(sentences)
     return text if len(kept) == len(sentences) and not FOR_A_MODEL.search(text) else " ".join(kept)
+
+
+def _is_heading(sentence: str, title: str) -> bool:
+    """ "Change of room in the residence." in the document "Change of room": it tells nothing."""
+    return sentence.lower().startswith(title.lower()) and not re.search(r"\d", sentence) and len(sentence.split()) <= len(title.split()) + 4 and not re.search(r"\b(?:is|are|has|have|must|can|may|costs?|closes?|opens?|closed)\b", sentence[len(title):], re.I)
 
 
 _MONEY = set(words("cost costs price prices fee fees pay paid charge charges fine fines rupees euro dollars"))

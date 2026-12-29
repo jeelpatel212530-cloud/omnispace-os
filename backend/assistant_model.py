@@ -248,7 +248,11 @@ def ask_model(
             found = documents(said.get("query") or question) or (documents(in_english) if in_english else [])
             for p in found:
                 sources[p.source] = p.text
-            near[:] = closest(question, found) if found else near
+            if found:  # a sentence that is close to the English of the question counts as much as one that is close to the question itself
+                both: Dict[str, float] = {}
+                for close, sentence in [*closest(question, found), *(closest(in_english, found) if in_english else [])]:
+                    both[sentence] = max(close, both.get(sentence, 0.0))
+                near[:] = sorted(((close, sentence) for sentence, close in both.items()), key=lambda n: -n[0])[:2]
             sentences = [*(s for _, s in near), *(s for p in found for s in re.split(r"(?<=[.!?])\s+", p.text))]
             sizes = [*compared(question, sentences), *times_compared(question, sentences), *saved(question, sentences), *worked_out(question, sentences)]
             first = "Closest to the question: " + " ".join(s for _, s in near) + "\n" if near else ""
