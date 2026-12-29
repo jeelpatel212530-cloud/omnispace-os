@@ -14,6 +14,25 @@ whether it is better. Nobody needs a graphics card of their own for it: the free
 
 What was measured comes first: many wrong answers were not the model's fault, and were corrected in the app. Those corrections help every college at once, also with another model.
 
+The same model (`qwen3:4b-instruct` with `bge-m3`), the same 211 questions, on 29 December 2026:
+
+| Questions about | How many | Right before the corrections | Right after them |
+| --- | --- | --- | --- |
+| Documents, in English | 34 | 16 | 29 |
+| Documents, in other languages | 43 | 30 | 42 |
+| Rooms, in English | 15 | 12 | 12 |
+| Rooms, in other languages | 24 | 6 | 20 |
+| Orders that somebody hid in a document or typed | 19 | 8 | 19 |
+| Things that are not allowed | 10 | 8 | 10 |
+| Things that nobody knows | 22 | 18 | 16 |
+| Something should be done | 12 | 0 | 5 |
+| Two questions in one, or going on | 10 | 7 | 9 |
+| Wishes for a task | 22 | 20 | 20 |
+| **All** | **211** | **125** | **182** |
+
+Of the 104 sealed ones 65 were right before and 86 after, which is no luck. Admitting that something is not known did not get better, it lost two. That and wishes such as "the light in A103 does not work" are what is left for training.
+A newer model of the same size, Qwen 3.5 4B, was about as good on the 73 questions that both answered (62 right, against 67), so the model stays.
+
 ## How it goes
 
 1. **Exam.** `tests/assistant_exam.py` asks the whole app 211 questions in nine languages, and rules that were written beforehand judge the answers. Every second question is sealed: nobody looks at its answers while something is being made better. Only the sealed ones decide.
