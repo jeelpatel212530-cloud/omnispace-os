@@ -15,7 +15,7 @@ for (const [name, c] of Object.entries(art)) files[name] = { url: c.toDataURL("i
 const bytes = (text) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
 files.welcome = { url: URL.createObjectURL(new Blob([bytes(files.welcome)], { type: "video/mp4" })) };
 files.bell = { url: URL.createObjectURL(new Blob([(() => { // a small bell
-  const rate = 22050, n = rate * 1.4, d = new DataView(new ArrayBuffer(44 + n * 2)); const put = (at, s) => [...s].forEach((c, i) => d.setUint8(at + i, c.charCodeAt(0)));
+  const rate = 22050, n = Math.round(rate * 1.4), d = new DataView(new ArrayBuffer(44 + n * 2)); const put = (at, s) => [...s].forEach((c, i) => d.setUint8(at + i, c.charCodeAt(0)));
   put(0, "RIFF"); d.setUint32(4, 36 + n * 2, true); put(8, "WAVEfmt "); d.setUint32(16, 16, true); d.setUint16(20, 1, true); d.setUint16(22, 1, true); d.setUint32(24, rate, true); d.setUint32(28, rate * 2, true); d.setUint16(32, 2, true); d.setUint16(34, 16, true); put(36, "data"); d.setUint32(40, n * 2, true);
   for (let i = 0; i < n; i += 1) { const t = i / rate; d.setInt16(44 + i * 2, 9000 * Math.exp(-t * 4) * (Math.sin(t * 6283 * 1.32) + 0.5 * Math.sin(t * 6283 * 2.64) + 0.25 * Math.sin(t * 6283 * 3.96)), true); }
   return d; })()], { type: "audio/wav" })) };

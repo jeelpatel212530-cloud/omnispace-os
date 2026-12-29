@@ -217,6 +217,25 @@ def push_the_stick(page: Page, seconds: float) -> None:
     cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
 
 
+def laid_out(page: Page) -> None:
+    """What lies over the picture is inside it, large enough for a finger, and nothing lies on something else that can be pressed."""
+    found = page.evaluate("""() => {
+      const over = document.querySelector(".play");
+      const stage = over.parentElement.getBoundingClientRect();
+      const seen = (e) => e.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && e.getBoundingClientRect().width > 0;
+      const box = (e) => { const r = e.getBoundingClientRect(); return { name: (e.innerText || e.className).trim().slice(0, 30), x: r.x, y: r.y, r: r.right, b: r.bottom }; };
+      const pieces = [...document.querySelectorAll(".play-where, .play-tool, .play-stick, .play-act, .play-card, .play-edit")].filter(seen).map(box);
+      const wrong = [];
+      for (const p of pieces) if (p.x < stage.x - 1 || p.r > stage.right + 1 || p.y < stage.y - 1 || p.b > stage.bottom + 1) wrong.push(`${p.name} is not inside: ${JSON.stringify(p)} in ${JSON.stringify(stage)}`);
+      for (const [n, a] of pieces.entries()) for (const b of pieces.slice(n + 1)) if (Math.min(a.r, b.r) - Math.max(a.x, b.x) > 2 && Math.min(a.b, b.b) - Math.max(a.y, b.y) > 2) wrong.push(`${a.name} lies on ${b.name}: ${JSON.stringify([a, b])}`);
+      for (const e of [...over.parentElement.querySelectorAll(".play button, .play-edit button")].filter(seen)) { const r = e.getBoundingClientRect(); if (r.height < 32 || r.width < 32) wrong.push(`${box(e).name} is only ${Math.round(r.width)} by ${Math.round(r.height)}`); }
+      return { wrong, pieces: pieces.map((p) => `${p.name} ${[p.x, p.y, p.r, p.b].map(Math.round).join(" ")}`), stage: [stage.x, stage.y, stage.right, stage.bottom].map(Math.round) };
+    }""")
+    if found["wrong"]:
+        print("         laid out:", found["stage"], found["pieces"], flush=True)
+    assert not found["wrong"], found["wrong"][:6]
+
+
 def go_to(page: Page, room: str) -> None:
     """With the list, as everybody can who does not want to steer."""
     page.locator(".play-tool", has_text="Go to").click()
@@ -247,14 +266,16 @@ def somebody_walks_and_uses_things(browser: Browser) -> None:
     expect(page.locator(".play-card")).to_be_visible()
     expect(page.locator(".play-card")).to_contain_text(code)
     still(page)
+    laid_out(page)
     picture(page, "walk_room_card")
     page.keyboard.press("Escape")
     expect(page.locator(".play-card")).to_be_hidden()
     page.locator(".play-tool", has_text="What is here").click()
-    page.locator(".play-card .play-list button", has_text="Light").first.click()
-    page.wait_for_function("() => !planView.views.way.detailed.live.isFollowing()", timeout=60000)
+    page.locator(".play-card .play-list button", has_text="Board").first.click()
+    expect(page.locator(".play-card")).to_contain_text(code, timeout=60000)
     still(page)
-    picture(page, "walk_light_off")
+    laid_out(page)
+    picture(page, "walk_board")
     expect(page.locator(".play-tool", has_text="Change it")).to_be_hidden()  # a student changes nothing
     assert not w.errors, w.errors
 
@@ -278,12 +299,14 @@ def an_institution_makes_a_building_its_own(browser: Browser) -> None:
     edit.get_by_role("button", name="Do it for me").click()
     expect(edit).to_contain_text("only a draft", timeout=60000)
     still(page)
+    laid_out(page)
     picture(page, "own_draft")
     edit.get_by_role("button", name="Welcome, doors, outside, name and tags").click()
     edit.locator("textarea").first.fill("Good to see you. The library is on this floor.")
     edit.locator("textarea").first.press("Tab")
     edit.get_by_role("button", name="Save for everybody").click()
     expect(edit).to_contain_text("aved", timeout=20000)
+    laid_out(page)
     picture(page, "own_editor")
     edit.locator(".play-close").first.click()
     page.locator("#waySolid [data-does=large]").click()
@@ -300,6 +323,7 @@ def an_institution_makes_a_building_its_own(browser: Browser) -> None:
     page.locator("#wayMore [data-does=inside]").click()
     expect(page.locator(".play-card")).to_contain_text("Good to see you", timeout=20000)
     still(page)
+    laid_out(page)
     picture(page, "own_phone_welcome")
     page.locator(".play-card .play-close").click()
     push_the_stick(page, 1.0)
@@ -308,11 +332,13 @@ def an_institution_makes_a_building_its_own(browser: Browser) -> None:
     page.wait_for_function("() => !planView.views.way.detailed.live.isFollowing()", timeout=60000)
     page.wait_for_timeout(2500)
     still(page)
+    laid_out(page)
     picture(page, "own_phone_video")
     page.keyboard.press("Escape")
     go_to(page, "ibrary")
     expect(page.locator(".play-card")).to_contain_text("speak quietly", timeout=150000)
     page.wait_for_timeout(1000)
+    laid_out(page)
     picture(page, "own_phone_library")
     assert page.evaluate("() => document.documentElement.scrollWidth - innerWidth") <= 1, "wider than the phone"
     assert not w.errors, w.errors
@@ -438,7 +464,12 @@ def with_all_details(browser: Browser) -> None:
             alone.on("request", lambda r, wrong=wrong: wrong.append(f"asked for {r.url}") if not r.url.startswith(("file:", "data:", "blob:")) else None)
             alone.goto(file.as_uri())
             expect(alone.locator("#inside")).to_be_visible(timeout=60000)
-            try_the_file(alone, "phone" if touch else "laptop")
+            try:
+                try_the_file(alone, "phone" if touch else "laptop")
+            except Exception:
+                print("         the file says:", wrong[:5], alone.evaluate("() => document.body.innerText.slice(0, 1500)").replace("\n", " / "), flush=True)
+                picture(alone, "failed_file")
+                raise
             context.close()
             assert not wrong, wrong[:5]
 
@@ -452,6 +483,7 @@ def try_the_file(page: Page, on: str) -> None:
     page.click("#inside")
     expect(page.locator(".play-card")).to_contain_text("invented", timeout=20000)
     settled(page, "view")
+    laid_out(page)
     picture(page, f"file_{on}_welcome")
     page.locator(".play-card .play-close").click()
     before = me(page, "view")
@@ -465,30 +497,36 @@ def try_the_file(page: Page, on: str) -> None:
     after = me(page, "view")
     assert abs(after["x"] - before["x"]) + abs(after["y"] - before["y"]) > 0.4, (before, after)
     settled(page, "view")
+    laid_out(page)
     picture(page, f"file_{on}_walked")
     page.locator(".play-tool", has_text="What is here").click()
     page.locator(".play-card .play-list button", has_text="Welcome").first.click()
     page.wait_for_function("() => !view.live.isFollowing()", timeout=60000)
     page.wait_for_timeout(2500)
+    laid_out(page)
     picture(page, f"file_{on}_video")
     page.keyboard.press("Escape")
     go_to(page, "Canteen")
     page.wait_for_function("() => view.live.roomNow()?.kind === 'canteen' && !view.live.isFollowing()", timeout=150000)
     settled(page, "view")
+    laid_out(page)
     picture(page, f"file_{on}_canteen")
     page.locator(".play-tool", has_text="What is here").click()
     page.locator(".play-card .play-list button", has_text="ounter").first.click()
     expect(page.locator(".play-card")).to_contain_text("What would you like?", timeout=60000)
+    laid_out(page)
     picture(page, f"file_{on}_counter")
     page.locator(".play-card .play-close").click()
     page.locator(".play-tool", has_text="Change it").click()
     edit = page.locator(".play-edit")
     edit.get_by_role("button", name=re.compile("Add something in")).click()
+    laid_out(page)
     picture(page, f"file_{on}_editor")
     edit.get_by_role("button", name="Plant").click()
     edit.get_by_role("button", name="Save for everybody").click()
     expect(edit).to_contain_text("aved")
     settled(page, "view")
+    laid_out(page)
     picture(page, f"file_{on}_saved")
     edit.locator(".play-close").first.click()
     page.click("#inside")

@@ -131,6 +131,16 @@ def test_the_file_to_try_it_has_the_same_scripts_as_the_page() -> None:
     assert text.count("<script>") == len(later) + 2 == text.count("</script>")  # the pictures of the invented university, and the page itself
 
 
+@pytest.mark.skipif(not NODE, reason="needs Node")
+def test_the_file_to_try_starts(tmp_path: Path) -> None:
+    file = tmp_path / "try.html"
+    file.write_text(runpy.run_path(str(ROOT / "scripts" / "make_3d_tryout.py"))["page"](), encoding="utf-8")
+    done = subprocess.run([str(NODE), str(ROOT / "tests" / "tryout_page_check.cjs"), str(file)], capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0, done.stderr[-1500:]
+    said = json.loads(done.stdout)
+    assert said["says"].startswith("This browser cannot draw it") and said["files"]
+
+
 def test_nothing_comes_from_another_place_and_the_page_says_what_is_made_up() -> None:
     for name in ("building_shapes.js", "building_furniture.js", "building_light.js", "building_fine.js", "building_pictures.js", "building_walk.js", "building_live.js", "building_inside.js", "building_own.js", "building_3d.js", "building_rules.js", "building_play.js", "building_editor.js", "plan_view.js"):
         text = (PAGES / name).read_text(encoding="utf-8")
