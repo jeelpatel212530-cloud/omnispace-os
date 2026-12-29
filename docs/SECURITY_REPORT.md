@@ -36,6 +36,12 @@ were in the list for everybody before. An institution that does not want this le
 **The position of the phone** is only used in the page. Only OmniSpace's own pages may ask for it (`Permissions-Policy`), and no request holds it (checked in the browser). Pressing *Go there* opens
 Google Maps, which then knows what Google Maps knows.
 
+**What an institution puts into its buildings in 3D** (30 December, [building_design.md](building_design.md))
+- No program, HTML or style can be saved, only values from fixed lists. The page builds everything from text, never as HTML, and the strict rules for scripts stay as they were. Rules open a web address only when somebody presses it.
+- Files are recognised by their content, not their name. Pictures are written anew in a small separate program with little memory; videos lose the place where they were filmed; SVG is refused. They are sent with their own type, `nosniff` and a closed sandbox, only to signed-in people of the same institution. Other institutions get "not found".
+- Changing needs the right *Change how buildings look in 3D* (the admin, or whoever has it). A model only proposes, a program checks each step, and a person saves.
+- New: videos may come from any https address that the institution names (`media-src https:`). That server then learns the internet address of whoever presses play; the page says so before. Scripts and requests to other places stay forbidden, and the 3D takes no picture from another address.
+
 ## Open
 
 - `X-Forwarded-For` behind Render: the owner has to compare the shown address once after the deploy ([first_deploy_render.md](first_deploy_render.md)).

@@ -1210,11 +1210,12 @@ dark_glass: () => (LEVELS[level].plain ? new THREE.MeshStandardMaterial({ vertex
         else { now[key] += gap * k; moving = true; }
       }
       paint();
-      if (last && step < 1000 && !paced) times.push(step);
+      if (last && step < 8000 && !paced) times.push(step); // longer than that: the page was in the background
       paced = Boolean(shows) && !moving && !goesOn; // then it is not the device that takes its time
       last = moving || goesOn || shows ? time : 0;
-      if (times.length >= 10) {
-        const usual = [...times].sort((a, b) => a - b)[5];
+      const crawls = times.length >= 4 && times.slice(-4).every((t) => t > 300); // nobody waits for ten such pictures
+      if (times.length >= 10 || crawls) {
+        const usual = crawls ? 300 : [...times].sort((a, b) => a - b)[5];
         times = [];
         if (usual > SLOW && !options.fixed && !lower() && usual > TOO_SLOW) tell({ slow: true });
       }

@@ -468,6 +468,7 @@ def with_all_details(browser: Browser) -> None:
             try:
                 try_the_file(alone, "phone" if touch else "laptop")
             except Exception:
+                print("         the view:", alone.evaluate("() => JSON.stringify([view.here(), view.stats, view.live.isFollowing()])"), flush=True)
                 print("         the file says:", wrong[:5], alone.evaluate("() => document.body.innerText.slice(0, 1500)").replace("\n", " / "), flush=True)
                 picture(alone, "failed_file")
                 raise
