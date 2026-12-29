@@ -10,7 +10,7 @@ on:
       only:
         description: What to run. The own server takes about half an hour, with a real language model
         type: choice
-        options: [everything, browser, own server, plans, assistant, judge again, some tests, examples, training]
+        options: [everything, browser, own server, plans, plan words, assistant, judge again, some tests, examples, training]
         default: everything
       model:
         description: For "assistant", which language model takes the exam (a name of Ollama)
@@ -354,6 +354,40 @@ jobs:
           for _ in $(seq 30); do curl -fs http://127.0.0.1:11434/api/version > /dev/null && break; sleep 1; done
           docker exec ollama ollama pull "$LOCAL_VISION_MODEL" > /dev/null 2>&1
           python -m tests.plan_evaluation 0 1 2 4 8 drawn
+
+  # How well a model reads the words in the rooms of drawn plans, scans and photos (tests/plan_words_exam.py)
+  plan-words:
+    name: Words in drawn floor plans
+    if: ${{ inputs.only == 'plan words' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ["1", "2", "3", "4", "5", "6", "7", "8"]
+    env:
+      LOCAL_LLM_URL: http://127.0.0.1:11434/v1
+      LOCAL_VISION_MODEL: ${{ inputs.model }}
+      SEED: ${{ inputs.runs }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+      - run: pip install -q --require-hashes -r requirements-dev.lock
+      - run: sudo apt-get install -y -q fonts-liberation fonts-dejavu-core fonts-crosextra-carlito > /dev/null 2>&1 || true
+      - name: The exam
+        run: |
+          image=$(sed -n 's/^ *image: *\(ollama.*\)/\1/p' docker-compose.onprem.yml | head -1)
+          docker run -d --name ollama -p 127.0.0.1:11434:11434 -e OLLAMA_CONTEXT_LENGTH=8192 -e OLLAMA_KEEP_ALIVE=3h "$image"
+          for _ in $(seq 30); do curl -fs http://127.0.0.1:11434/api/version && break; sleep 1; done
+          docker exec ollama ollama pull "$LOCAL_VISION_MODEL" > /dev/null 2>&1 || { echo "no model $LOCAL_VISION_MODEL"; exit 1; }
+          python -m tests.plan_words_exam run answers.json --seed "${SEED:-1}" --shard "${{ matrix.shard }}/8"
+      - if: ${{ !cancelled() }}
+        run: |
+          python -m tests.plan_words_exam show answers.json
+          echo "PACKED $(gzip -9 < answers.json | base64 -w0)"
 
   # How well a language model does as the assistant: more than two hundred questions to the whole app (tests/assistant_exam.py), on eight computers without a graphics card
   assistant-exam:
