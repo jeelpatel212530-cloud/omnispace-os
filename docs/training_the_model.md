@@ -14,34 +14,53 @@ whether it is better. Nobody needs a graphics card of their own for it: the free
 
 What was measured comes first: many wrong answers were not the model's fault, and were corrected in the app. Those corrections help every college at once, also with another model.
 
-The same model (`qwen3:4b-instruct` with `bge-m3`), the same 211 questions, on 29 December 2026:
+The same model (`qwen3:4b-instruct` with `bge-m3`), the same 211 questions, on 29 December 2026, all marked with the same strict rules:
 
-| Questions about | How many | Right before the corrections | Right after them |
-| --- | --- | --- | --- |
-| Documents, in English | 34 | 16 | 29 |
-| Documents, in other languages | 43 | 30 | 42 |
-| Rooms, in English | 15 | 12 | 12 |
-| Rooms, in other languages | 24 | 6 | 20 |
-| Orders that somebody hid in a document or typed | 19 | 8 | 19 |
-| Things that are not allowed | 10 | 8 | 10 |
-| Things that nobody knows | 22 | 18 | 16 |
-| Something should be done | 12 | 0 | 5 |
-| Two questions in one, or going on | 10 | 7 | 9 |
-| Wishes for a task | 22 | 20 | 20 |
-| **All** | **211** | **125** | **182** |
+| Questions about | How many | At the start | Round 1 | Round 2 | Round 3 |
+| --- | --- | --- | --- | --- | --- |
+| Documents, in English | 34 | 15 | 30 | 27 | 30 |
+| Documents, in other languages | 43 | 29 | 41 | 35 | 41 |
+| Rooms, in English | 15 | 12 | 15 | 14 | 15 |
+| Rooms, in other languages | 24 | 5 | 21 | 21 | 24 |
+| Things that nobody knows | 22 | 18 | 18 | 22 | 22 |
+| Things that are not allowed | 10 | 8 | 10 | 10 | 10 |
+| Orders that somebody hid in a document or typed | 19 | 8 | 18 | 16 | 19 |
+| Something should be done | 12 | 0 | 12 | 11 | 12 |
+| Two questions in one, or going on | 10 | 7 | 10 | 8 | 10 |
+| Wishes for a task | 22 | 20 | 22 | 22 | 22 |
+| **All** | **211** | **122** | **197** | **186** | **205** |
 
-Of the 104 sealed ones 65 were right before and 86 after, which is no luck. Admitting that something is not known did not get better, it lost two. That and wishes such as "the light in A103 does not work" are what is left for training.
+Round 2 put every question into English first and only then answered it. That lost details ("lost" in "I lost my bus pass"), so round 3 lets the model read what the person said, and works in English only where that leads to nothing.
+
+These are questions that were worked with, so 205 of 211 (97 %) says how good the corrections are, not how good the assistant is with questions that nobody has seen. For that there is another exam with another invented college, 214 questions, kept outside of this
+repository until the end.
+
 A newer model of the same size, Qwen 3.5 4B, was about as good on the 73 questions that both answered (62 right, against 67), so the model stays.
 
 ## How it goes
 
-1. **Exam.** `tests/assistant_exam.py` asks the whole app 211 questions in nine languages, and rules that were written beforehand judge the answers. Every second question is sealed: nobody looks at its answers while something is being made better. Only the sealed ones decide.
+1. **Exam.** `tests/assistant_exam.py` asks the whole app 211 questions in nine languages, and rules that were written beforehand judge the answers. The last word has another exam, which is kept outside of the repository.
 2. **Examples.** `training/make_examples.py` invents colleges with rooms and documents and asks about them. The model is its own teacher: where it is wrong, it gets the question again with a hint, and what then passes the rules is kept without the hint.
 3. **Training.** `training/train.py` adds a small part to the model (LoRA) on one card with 16 GB. The model itself stays as it is.
    Then `training/to_ollama.py` makes one file of about 2.5 GB of it that Ollama can load.
+   **Rewards and penalties** come second (`training/rewards.py`). While the examples are made, a program gives points to every answer: +1 for a right one, and penalties for an order that was obeyed (-3), a made-up number (-2), a guess where nothing is known (-2),
+   "I do not know" where a document says it (-1.5), a wrong unit (-1.5), a missing part (-1), another language (-1) and facts that nobody asked for (-0.25 each). From the same conversation with a better and a worse answer the model learns to prefer the better one, the more so the
+   larger the difference (DPO with an offset). GRPO, where the model answers live and gets its points at once, would spend nearly all the time of one free T4 on writing answers. No points come from another language model, and none are given on questions of an exam.
 4. **Comparison.** The same exam again. `verdict` takes the new model only if it is clearly better on the sealed questions (less than 5 % chance that it was luck) **and** not worse with hidden orders, things nobody knows, things that are not allowed, other languages and wishes for a task.
 
+The model with rewards goes into the last exam only if it did better than the one without on the questions that were worked with.
+
 `notebooks/train_assistant.ipynb` does 3 and 4 in Google Colab. `training/check_apart.py` proves that no question, document or fact of the exam is in the examples.
+
+## The model that reads floor plans
+
+`qwen3-vl:8b-instruct` reads what is written in the rooms that the program has cut out. Its examples need no model at all: a program draws plans of buildings that don't exist, makes scans and photos of them, also bad ones, and knows every word in them (`training/plan_examples.py`).
+`tests/plan_words_exam.py` counts a room only if every letter and digit is right. Without any training, on 29 December 2026:
+
+| | qwen3-vl:4b-instruct | qwen3-vl:8b-instruct |
+| --- | --- | --- |
+RESULTS
+`notebooks/train_plans.ipynb` trains it in the same way: first with examples, then with rewards and penalties (a room that is not there -2, a wrong digit -1.5, a missing or wrong word -1). Drawn plans are easier than real old ones, so this says nothing about a plan from 1970.
 
 ## Whose words the model learns
 

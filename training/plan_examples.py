@@ -94,7 +94,7 @@ def _made_worse(picture: Any, how: str, luck: random.Random) -> Any:
     return picture
 
 
-HOW = ("clean", "scan", "photo", "photo", "poor photo", "poor photo")
+HOW = (("clean", "scan", "photo", "poor photo", "poor photo", "poor photo"), ("clean", "scan", "photo", "photo", "poor photo", "poor photo"))  # to learn from: more of what is hard
 
 
 def one(job: Tuple[int, bool], together: int = 0) -> List[Dict[str, Any]]:
@@ -107,7 +107,7 @@ def one(job: Tuple[int, bool], together: int = 0) -> List[Dict[str, Any]]:
     from backend.prompts import READ_ROOMS
     from tests import drawings
     luck = random.Random(f"{'exam' if exam else 'training'} {seed}")
-    how = HOW[seed % len(HOW)]
+    how = HOW[exam][seed % 6]
     layout, floor = _layout(luck, exam), luck.choice((1, 2))
     sizes = luck.random() < 0.35
     style: Dict[str, Any] = {"walls": luck.choice(("solid", "double", "thin")), "scale": luck.choice((22, 24, 28, 32)), "sizes": sizes, "desks": luck.random() < 0.3, "furniture": luck.random() < 0.7, "windows": luck.random() < 0.4, "seed": seed, "font": _font(luck, exam)}

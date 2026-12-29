@@ -3,7 +3,7 @@
 The whole training on one graphics card, from the examples to the comparison: notebooks/train_assistant.ipynb runs this in Google Colab.
 
     /content/venv/bin/python training/on_a_card.py folder --trainer python3 [--minutes 75]
-    /content/venv/bin/python training/on_a_card.py folder --trainer python3 --plans qwen3-vl:4b-instruct      (the model that reads floor plans: notebooks/train_plans.ipynb)
+    /content/venv/bin/python training/on_a_card.py folder --trainer python3 --plans qwen3-vl:8b-instruct      (the model that reads floor plans: notebooks/train_plans.ipynb)
 
 --trainer is a Python with torch, transformers, peft and bitsandbytes; the Python that runs this one has the packages of the app. Each step
 that is done is remembered in the folder, so after a problem the same command goes on where it stopped. In the end folder/result.md says,
@@ -125,10 +125,10 @@ def main() -> None:
         do("training", [a.trainer, "-u", "training/train_plans.py", str(here / "sheets"), str(here), "--minutes", str(a.minutes), "--base", PICTURE_MODELS[sees]])
         if a.reward_minutes:
             do("rewards", [a.trainer, "-u", "training/rewards.py", "plans", str(here / "small_sheets"), str(here), "--minutes", str(a.reward_minutes)])
-        into_ollama(here, new_sees, sees, "--sees")
+        into_ollama(here, new_sees, sees, "--sees", "--tidy")
         best, choice = new_sees, []
         if rewarded():  # which of the two is better is decided on other drawings than those of the last word
-            into_ollama(here / "rewarded", f"{new_sees}-rewarded", sees, "--sees")
+            into_ollama(here / "rewarded", f"{new_sees}-rewarded", sees, "--sees", "--tidy")
             one, two = (sum(reading.counted(reads(f"choice-{n}", m, 18, 1000 + a.seed), tuple(reading.GROUPS))[k] * f for k, f in (("words", 1), ("invented", -1))) for n, m in enumerate((new_sees, f"{new_sees}-rewarded")))
             best = f"{new_sees}-rewarded" if two > one else new_sees
             choice = [f"With rewards and penalties {two}, without {one} (rooms read right, less those with something invented), on 18 other drawings. So {best} goes into the last exam."]
