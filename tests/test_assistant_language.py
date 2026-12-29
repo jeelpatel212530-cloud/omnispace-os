@@ -8,11 +8,11 @@ from typing import Any, Dict, List
 from unittest.mock import Mock, patch
 
 from backend import deps
-from backend.assistant_model import _other_half, in_simple_english, in_their_language, not_english, numbers_in, still_english
+from backend.assistant_model import _YES_AND_NO, _other_half, in_simple_english, in_their_language, not_english, numbers_in, still_english
 from backend.knowledge import for_readers
 from backend.local_llm import ANSWER_TOKENS, SHORT_TOKENS, LocalModel
 from backend.other_languages import SAY, language_of, weekdays_in, with_its_day, with_its_half, with_its_place, words_for
-from backend.quantities import compared, saved, times_compared, worked_out
+from backend.quantities import compared, days_ahead, saved, times_compared, worked_out
 from tests.campus_case import COLLEGE
 from tests.test_knowledge import ModelCase
 
@@ -212,6 +212,11 @@ class TestWithAModel(ModelCase):
         uniform, late = ["The first set of the uniform costs 850 rupees and every further set 620 rupees."], ["Whoever comes back late pays 60 rupees for every 15 minutes."]
         self.assertEqual(worked_out("What do three sets of the uniform cost?", uniform), ["3 of them cost 850 + 2 times 620 = 2090 rupees."])
         self.assertEqual(worked_out("We were 30 minutes late. What do we pay?", late), ["30 minutes are 2 times 15 minutes, so 2 times 60 rupees = 120 rupees."])
+        studio, court = ["Bookings are made at least 5 days ahead."], ["Courts can be reserved up to 2 days in advance."]
+        self.assertEqual(days_ahead("Can I book the studio for the day after tomorrow?", "Tuesday", studio), ["The day after tomorrow is 2 days ahead.", "2 days is less than 5 days, so that is not enough."])
+        self.assertEqual(days_ahead("Today is Monday. Can I already reserve a court for Friday?", "Sunday", court), ["Friday is 4 days ahead.", "4 days is more than 2 days, so that is over the limit."])
+        self.assertEqual(days_ahead("Is the studio open on Friday?", "Sunday", ["It is open on Fridays."]) + days_ahead("What does the studio cost?", "Sunday", studio), [])
+        self.assertEqual(compared("The exam began 40 minutes ago.", ["Nobody may enter later than 30 minutes after the start."]), ["40 minutes is more than 30 minutes, so that is over the limit."])
         for question, sentence, right in (("What does breakfast for three people cost?", "Breakfast costs 40 rupees.", ["3 times 40 rupees is 120 rupees."]), ("What does a boat cost for three hours?", "A boat costs 140 rupees an hour and carries up to 4 people.", ["3 hours at 140 rupees each are 420 rupees."]),
                                           ("How much are 4 days with a rented bicycle?", "A bicycle costs 25 rupees a day or 300 rupees a month.", ["4 days at 25 rupees each are 100 rupees."]), ("I need five tickets as a musician. What do I pay?", "Each musician gets 3 free tickets; every further ticket costs 70 rupees.", ["3 are free, so 5 of them cost 2 times 70 = 140 rupees."]), ("I brought 3 scores back 4 days late. What do I owe?", "Late scores cost 2 rupees a day each.", ["3 times 4 times 2 rupees is 24 rupees."]), ("How many people fit into three boats?", "A boat costs 140 rupees an hour.", []), ("What is the price for a group of 12?", "A guide costs 300 rupees for 20 people.", [])):
             self.assertEqual(worked_out(question, [sentence]), right, question)
@@ -273,6 +278,8 @@ class TestWithAModel(ModelCase):
         self.answers = [[("search_documents", {"query": "studio drinks"})], "Yes, it is not allowed to bring drinks into the studio."]
         self.assertEqual(self.ask("Can I bring drinks into the studio?")["response"], "No, it is not allowed to bring drinks into the studio.")
         look = [("search_documents", {"query": "studio drinks"})]
+        self.assertTrue(_YES_AND_NO.search("Yes, you may write in pencil only, not with a pen."))
+        self.assertFalse(_YES_AND_NO.search("Yes, you may. It is not expensive."))
         self.answers = [look, "Yes, you may bring drinks as far as the door. Inside the studio they are not allowed.", "No, drinks stay outside of the studio."]
         self.assertEqual(self.ask("Can I bring drinks into the studio?")["response"], "No, drinks stay outside of the studio.")
 

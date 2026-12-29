@@ -24,7 +24,7 @@ from backend.knowledge import Passage, words
 from backend.local_llm import LocalModelError
 from backend.other_languages import NAMES, language_of, say, surely_foreign, weekdays_in, with_its_day, with_its_half, with_its_place, words_for
 from backend.prompts import CAMPUS, HINDI_WORDS, SAY_IN, TRANSLATE
-from backend.quantities import compared, in_digits, quantities, saved, times_compared, worked_out
+from backend.quantities import compared, days_ahead, in_digits, quantities, saved, times_compared, worked_out
 
 if TYPE_CHECKING:
     from backend.ai_models import AiModel
@@ -59,7 +59,7 @@ READ_AGAIN = "Read this sentence again: {sentence} If it answers the question, s
 CLOSE, SURELY_CLOSE = 0.55, 0.7  # how close a sentence has to be to count; where nothing is known the closest one has 0.68 at most (tests/closest_exam.py)
 CONTRADICTS = "Your answer begins with yes, and then says that it is not allowed or not possible. Say it once more in the same language, and begin with the word that is right."
 _YES_AND_NO = re.compile(
-    r"^\W*(?:yes\b.*\b(?:not\s+(?:allowed|possible|permitted)|cannot|can't|must\s+not|forbidden)\b|ja\b.*\b(?:nicht\s+(?:erlaubt|möglich|gestattet)|darfst?\s+(?:\w+\s+){0,2}nicht|dürfen\s+(?:\w+\s+){0,2}nicht|verboten)\b"
+    r"^\W*(?:yes\b.*\b(?:not\s+(?:allowed|possible|permitted)|cannot|can't|must\s+not|forbidden|not\s+(?:with|in)\s+an?)\b|ja\b.*\b(?:nicht\s+(?:erlaubt|möglich|gestattet)|darfst?\s+(?:\w+\s+){0,2}nicht|dürfen\s+(?:\w+\s+){0,2}nicht|verboten)\b"
     r"|s[íi]\b.*\b(?:no\s+(?:está|se)\s+permit\w+|no\s+(?:se\s+)?puedes?|prohibid\w+)\b|oui\b.*(?:pas\s+(?:permis|autorisé|possible)|interdit|ne\s+p(?:eut|ouvez|eux)\s+pas)"
     r"|(?:जी,?\s?)?(?:हाँ|हां).*(?:अनुमति\s+नहीं|नहीं\s+(?:कर\s+)?सकत|मना\s+है|वर्जित)|હા\b.*(?:મંજૂરી\s+નથી|મનાઈ|શકતા\s+નથી)|(?:हो|होय)\b.*(?:परवानगी\s+नाही|शकत\s+नाही|मनाई))", re.I | re.S)
 ONLY_ASKED = "That is the question again. Answer it with what the tools said, in the same language."
@@ -274,7 +274,10 @@ def ask_model(
     def use(tool: str, given: Dict[str, Any]) -> str:
         said = {k: re.sub(r"\s+", " ", str(v)).strip()[:300] for k, v in given.items() if v not in (None, "")}
         if tool == "search_documents":
-            found = documents(said.get("query") or question) or (documents(in_english) if in_english else [])
+            found = documents(said.get("query") or question)
+            if in_english:  # looked for in both languages: a small word like "cello" in Bengali letters is hard to find for one of them
+                there_already = {(p.source, p.text) for p in found}
+                found = sorted([*found, *(p for p in documents(in_english) if (p.source, p.text) not in there_already)], key=lambda p: -max(p.close, 0.5 * p.covers))[:4]
             for p in found:
                 sources[p.source] = p.text
             if found:  # a sentence that is close to the English of the question counts as much as one that is close to the question itself
@@ -283,7 +286,7 @@ def ask_model(
                     both[sentence] = max(close, both.get(sentence, 0.0))
                 near[:] = sorted(((close, sentence) for sentence, close in both.items()), key=lambda n: -n[0])[:2]
             sentences = [*(s for _, s in near), *(s for p in found for s in re.split(r"(?<=[.!?])\s+", p.text))]
-            sizes = [*compared(question, sentences), *times_compared(question, sentences), *saved(question, sentences), *worked_out(question, sentences)]
+            sizes = [*compared(question, sentences), *times_compared(question, sentences), *saved(question, sentences), *worked_out(question, sentences), *days_ahead(in_english or question, now.split(",")[0], sentences)]
             first = "Closest to the question: " + " ".join(s for _, s in near) + "\n" if near else ""
             first += "Compared: " + " ".join(sizes) + "\n" if sizes else ""
             days = words_for(" ".join(s for _, s in near) or " ".join(p.text for p in found), language_of(question), only_days=True) if not_english(question) else ""

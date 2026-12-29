@@ -56,7 +56,7 @@ def quantities(text: str) -> List[Tuple[str, str]]:
     return found
 
 
-_AT_MOST = r"(?:(?:in|within|during|for)\s+the\s+first|within|up\s+to|at\s+most|(?:no|not)\s+(?:more|longer|later)\s+than|maximum(?:\s+of)?|until|till|before|by|not\s+after)"
+_AT_MOST = r"(?:nobody\b[^.]*\blater\s+than|(?:in|within|during|for)\s+the\s+first|within|up\s+to|at\s+most|(?:no|not)\s+(?:more|longer|later)\s+than|maximum(?:\s+of)?|until|till|before|by|not\s+after)"
 _AT_LEAST = r"(?:at\s+least|(?:a\s+)?minimum(?:\s+of)?|no\s+less\s+than|not\s+less\s+than)"
 
 
@@ -100,6 +100,32 @@ def compared(question: str, sources: Sequence[str]) -> List[str]:
                 said += [f"{first}{number:g} {_COMPARED[called]} is {'more' if number > float(m) else 'less'} than {m} {_COMPARED[called]}{_so(sentence, m, number > float(m))}." for m in dict.fromkeys(theirs)][:2]
                 break
     return list(dict.fromkeys(said))[:3]
+
+
+_WEEK = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+_AHEAD = re.compile(r"\b\d+\s+(?:\w+\s+)?days?\s+(?:ahead|before|in\s+advance|earlier|beforehand)\b", re.I)
+
+
+def days_ahead(question: str, today: str, sources: Sequence[str]) -> List[str]:
+    """ "Can I book the studio for the day after tomorrow?", when bookings are made 5 days ahead: that is 2 days ahead. `question` in English, `today` as Monday."""
+    rules = [s for s in sources if _AHEAD.search(digits(s))]
+    asked = question.lower()
+    if not rules:
+        return []
+    said_today = re.search(r"\btoday\s+is\s+(?:a\s+)?(\w+day)\b|\bit\s+is\s+(\w+day)\b", asked)
+    begin = (said_today[1] or said_today[2]) if said_today else today.lower()
+    named = [d for d in _WEEK if re.search(rf"\b{d}s?\b", asked[said_today.end():] if said_today else asked)]
+    if "day after tomorrow" in asked:
+        name, n = "The day after tomorrow", 2
+    elif re.search(r"\btomorrow\b", asked):
+        name, n = "Tomorrow", 1
+    elif re.search(r"\btoday\b|\btonight\b", asked) and not said_today:
+        name, n = "Today", 0
+    elif len(named) == 1 and begin in _WEEK:
+        name, n = named[0].title(), (_WEEK.index(named[0]) - _WEEK.index(begin)) % 7 or 7
+    else:
+        return []
+    return [f"{name} is {n} days ahead.", *compared(f"{n} days", rules[:1])]
 
 
 _SAVES = re.compile(r"\b(?:save|saves|saving|cheaper|discount|sparen?|spare|billiger|günstiger|rabatt|économi\w*|moins\s+cher|réduction|ahorr\w*|más\s+barato|descuento|bach\w*|sasta|chhoot)\b|बच|सस्त|छूट|स्वस्त|બચ|સસ્ત|மிச்ச|குறைவ|সাশ্রয়|সস্তা", re.I)
