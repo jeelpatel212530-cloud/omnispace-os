@@ -8,7 +8,7 @@ from typing import Any, Dict, List
 from unittest.mock import Mock, patch
 
 from backend import deps
-from backend.assistant_model import in_simple_english, in_their_language, not_english, numbers_in, still_english
+from backend.assistant_model import _other_half, in_simple_english, in_their_language, not_english, numbers_in, still_english
 from backend.knowledge import for_readers
 from backend.local_llm import ANSWER_TOKENS, SHORT_TOKENS, LocalModel
 from backend.other_languages import SAY, language_of, weekdays_in, with_its_day, with_its_half, with_its_place, words_for
@@ -258,6 +258,16 @@ class TestWithAModel(ModelCase):
             model = Mock(seconds=60, chat=lambda *_, said=right, **__: {"content": said, "raw": {}})
             self.assertEqual(in_their_language(model, answer, "यह कैसे होता है?"), right)
             self.assertIsNone(in_their_language(Mock(seconds=60, chat=lambda *_, said=answer, **__: {"content": said, "raw": {}}), answer, "यह कैसे होता है?"))
+
+    def test_nine_in_the_morning_does_not_become_nine_at_night(self) -> None:
+        hours = "They are open from 06:30 to 22:45, on Sundays from 09:00."
+        for text, wrong in (("रविवार को रात 09:00 बजे खुलते हैं।", True), ("रविवार को सुबह 09:00 बजे खुलते हैं।", False), ("Sonntags um 9:00 Uhr abends.", True), ("They close at 10:45 pm.", False), ("They close at 10:45 am.", True), ("सुबह 06:30 से रात 22:45 तक", False), ("From 6:30 in the morning to 22:45", False)):
+            self.assertEqual(bool(_other_half(text, hours)), wrong, text)
+
+    def test_yes_it_is_not_allowed_is_a_no(self) -> None:
+        self.add("Food and drinks stay outside of the studio.", "Studio.txt")
+        self.answers = [[("search_documents", {"query": "studio drinks"})], "Yes, it is not allowed to bring drinks into the studio."]
+        self.assertEqual(self.ask("Can I bring drinks into the studio?")["response"], "No, it is not allowed to bring drinks into the studio.")
 
     def test_the_question_again_is_no_answer(self) -> None:
         self.add("The last boat goes out at 17:20.", "Boats.txt")

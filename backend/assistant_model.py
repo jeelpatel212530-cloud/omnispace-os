@@ -226,6 +226,26 @@ def _other_times(text: str, sources: str) -> set[str]:
     return {f"{h}:{m}" for h, m in _CLOCK_TIME.findall(text) if ":" in text and (int(h) % 12, m) not in known and (m != "00" or known) and not re.search(rf"\b0?{int(h) % 12 or 12}\s*(?:am|pm)\b|\b{int(h)}\s*(?:uhr|h|baje)\b", sources, re.I)}
 
 
+_LATE = r"(?:रात|शाम|दोपहर|संध्याकाळी|सायंकाळी|दुपारी|रात्री|રાત્રે|રાતે|સાંજે|બપોરે|இரவு|மாலை|মাঝরাত|রাত|সন্ধ্যা|বিকেল|raat|shaam|sham|dopahar|abends|nachts)"
+_EARLY = r"(?:सुबह|सवेरे|सकाळी|સવારે|காலை|সকাল|subah|morgens|vormittags)"
+_HALF_BEFORE = re.compile(rf"(?:(?P<late>{_LATE})|(?P<early>{_EARLY}))\s*(?:को|के|में|ko|ke|um)?\s*(?P<h>\d{{1,2}}):(?P<m>[0-5]\d)(?!\d)", re.I)
+_HALF_AFTER = re.compile(r"(?<![\d:])(?P<h>\d{1,2}):(?P<m>[0-5]\d)\s*(?:uhr\s*)?(?:(?P<late>p\.?m\b|at\s+night|in\s+the\s+(?:evening|afternoon)|abends|nachts|de\s+la\s+(?:tarde|noche)|du\s+soir|de\s+l['’]après-midi)|(?P<early>a\.?m\b|in\s+the\s+morning|morgens|de\s+la\s+mañana|du\s+matin))", re.I)
+
+
+def _other_half(text: str, sources: str) -> set[str]:
+    """ "रात 09:00", nine at night, when the document says 09:00 in the way that knows 21:00 as well."""
+    there = {(int(h), m) for h, m in re.findall(r"(?<![\d:])([01]\d|2[0-3]):([0-5]\d)(?![\d:])", sources)}
+    wrong = set()
+    for said in (*_HALF_BEFORE.finditer(text), *_HALF_AFTER.finditer(text)):
+        hour, minute = int(said["h"]), said["m"]
+        if hour > 12:
+            continue
+        meant, other = (hour % 12 + 12, hour % 12) if said["late"] else (hour % 12, hour % 12 + 12)
+        if (meant, minute) not in there and (other, minute) in there:
+            wrong.add(f"{said[0].strip()} (it is {other:02d}:{minute})")
+    return wrong
+
+
 def ask_model(
     model: AiModel, name: str, now: str, question: str, before: List[Dict[str, str]],
     look_up: Callable[[str], str], documents: Callable[[str], List[Passage]], proposal: Callable[[str], str], claims_a_change: Callable[[str], Any],
@@ -332,7 +352,7 @@ def ask_model(
             given = given | {str(one + other) for one, other in combinations(parts_of_it, 2)} | {str(sum(three)) for three in combinations(parts_of_it[:8], 3)}
         elif apart:
             given = given | {str(abs(one - other)) for one, other in combinations(parts_of_it, 2)}
-        return (said - given) | (_in_other_units(text, sources_said) - {f"{n} ({unit})" for n, unit in told}) | {t for t in _other_times(text, " ".join([*known[1:], *asked])) if t not in now} | other_days(text)
+        return (said - given) | (_in_other_units(text, sources_said) - {f"{n} ({unit})" for n, unit in told}) | {t for t in _other_times(text, " ".join([*known[1:], *asked])) if t not in now} | other_days(text) | _other_half(text, sources_said)
 
     def other_days(text: str) -> set[str]:
         """A day of the week that nothing speaks of: Sunday, where the document says Friday."""
@@ -408,6 +428,8 @@ def ask_model(
         if not second:
             return None
         sources = seen_first  # what it said before stays, and it had not seen the documents then
+    if re.match(r"(?:is|are|may|can|could|am|would)\b", question.strip(), re.I) and re.match(r"yes,?\s+(?:it|you|that|this|they|there)\b[^.!?]*\b(?:(?:is|are)\s+not\s+(?:allowed|possible|permitted)|cannot|can't|may\s+not|must\s+not|are\s+not\s+allowed)\b", done.text.strip(), re.I):
+        done.text = "No" + done.text.strip()[3:]  # "Yes, it is not allowed to bring coffee"
     if done.suggestion:  # always the same words, so that nobody takes the button for something that is done
         done.text = say("press", question)
     elif done.tools and _other_language(question, done.text) and _NOTHING.search(done.text):  # that it knows nothing about it can be said in the right language without a model
