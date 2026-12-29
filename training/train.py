@@ -57,7 +57,7 @@ def tune(examples: Path, folder: Path, base: str, words: str, minutes: float, ra
     torch.manual_seed(seed)
     folder.mkdir(parents=True, exist_ok=True)
     card = torch.cuda.is_available()
-    half = torch.bfloat16 if not card or torch.cuda.is_bf16_supported(including_emulation=False) else torch.float16
+    half = torch.float32 if not card else torch.bfloat16 if torch.cuda.is_bf16_supported(including_emulation=False) else torch.float16
     tokenizer = AutoTokenizer.from_pretrained(words or base)
     rows = [json.loads(line) for line in examples.read_text(encoding="utf-8").splitlines() if line.strip()]
     data = [p for p in (prepared(tokenizer, r) for r in rows) if p and p[1]]
@@ -80,7 +80,7 @@ def tune(examples: Path, folder: Path, base: str, words: str, minutes: float, ra
         p.data = p.data.float()  # the small part is kept exact, the large one stays as it is
     inside = model.get_base_model()
     device = learned[0].device
-    fast = torch.autocast("cuda" if card else "cpu", dtype=half)
+    fast = torch.autocast("cuda" if card else "cpu", dtype=half, enabled=card)
     scaler = torch.amp.GradScaler("cuda", enabled=card and half == torch.float16)
     optimizer = torch.optim.AdamW(learned, lr=rate, weight_decay=0.01)
 
@@ -113,7 +113,7 @@ def tune(examples: Path, folder: Path, base: str, words: str, minutes: float, ra
                 order = random.sample(range(len(data)), len(data))
             loss = loss_of(data[order.pop()]) / together
             scaler.scale(loss).backward()
-            total += float(loss)
+            total += loss.item()
         scaler.unscale_(optimizer)
         torch.nn.utils.clip_grad_norm_(learned, 1.0)
         scaler.step(optimizer)
