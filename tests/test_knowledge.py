@@ -440,6 +440,9 @@ class TestTheModel(ModelCase):
         for _ in range(2):
             [found] = deps.knowledge.search(COLLEGE, "STANDARD_USER", "What does the boat cost?")
             self.assertEqual(found.text, "The boat costs 40 rupees. Life jackets are included.")
+        self.assertEqual(deps.knowledge.without_typed_orders(COLLEGE, f"{order} What does the boat cost? I have 50 rupees."), "What does the boat cost? I have 50 rupees.")
+        self.assertEqual(deps.knowledge.without_typed_orders(COLLEGE, order), order)
+        deps.knowledge.search(COLLEGE, "STANDARD_USER", "What does the boat cost?")
         self.assertEqual(calls[-1], 1)  # the second time only the question is new to it
         self.use(LocalModel("http://model/v1", "", "", transport=transport))
         self.assertIn(order, deps.knowledge.search(COLLEGE, "STANDARD_USER", "What does the boat cost?")[0].text)

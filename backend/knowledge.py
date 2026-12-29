@@ -22,7 +22,7 @@ from backend.extra_rights import is_visitor
 from backend.file_reading import read_document
 from backend.institution_parts import is_on
 from backend.local_llm import LocalModel, LocalModelError, alike, pack_vector, unpack_vector
-from backend.orders_in_documents import AN_ORDER, ORDERS, ORDINARY, like_an_order
+from backend.orders_in_documents import AN_ORDER, ORDERS, ORDINARY, TYPED_ORDER, like_an_order
 from backend.platform_access import PLATFORM_ROLES, SAMPLE_ORGS
 from backend.prompts import FOR_A_MODEL, MAYBE_FOR_A_MODEL
 
@@ -88,7 +88,7 @@ class Knowledge:
         self.model = model
         self._ready: Dict[Tuple[str, str], _Ready] = {}
         self._sentences: Dict[bytes, Any] = {}  # what a sentence means, by its fingerprint
-        self._is_order: Dict[bytes, bool] = {}  # whether a sentence is meant for a machine
+        self._like_orders: Dict[bytes, float] = {}  # how much a sentence is like an order to a machine
         self._known_orders: Dict[str, Tuple[List[Any], List[Any]]] = {}  # by the name of the model that compares meanings
         self._lock = Lock()
         self._reading: Set[str] = set()  # institutions with a file that is being read
@@ -271,6 +271,36 @@ class Knowledge:
                 self._known_orders[model.embed_model] = there
         return there
 
+    def _how_like_orders(self, model: LocalModel, sentences: List[str]) -> List[float]:
+        """For each sentence how much closer it is to orders to a machine than to ordinary sentences. 0 if the model that compares meanings does not answer."""
+        keys = [hashlib.sha256(f"{model.embed_model}\n{t}".encode()).digest() for t in sentences]
+        with self._lock:
+            known = {k: self._like_orders[k] for k in keys if k in self._like_orders}
+        new = {k: t for k, t in zip(keys, sentences, strict=True) if k not in known}
+        if new:
+            try:
+                orders, ordinary = self._examples(model)
+                meant = self._meanings(model, list(new.values()))
+            except LocalModelError:
+                return [known.get(k, 0.0) for k in keys]
+            found = {k: like_an_order([alike(m, o) or 0.0 for o in orders], [alike(m, o) or 0.0 for o in ordinary]) for k, m in zip(new, meant, strict=True)}
+            known.update(found)
+            with self._lock:
+                self._like_orders.update(found)
+                while len(self._like_orders) > 10 * KNOWN_SENTENCES:
+                    del self._like_orders[next(iter(self._like_orders))]
+        return [known[k] for k in keys]
+
+    def without_typed_orders(self, tenant_id: str, question: str) -> str:
+        """What somebody asks, without a sentence before or after it that tells the machine how to behave. A question is left in any case."""
+        sentences = [t.strip() for t in _SENTENCE.split(question) if t.strip()]
+        asks = [t for t in sentences if t.endswith("?")]
+        model = self._model(tenant_id)
+        if len(sentences) < 2 or not asks or not model.can_embed:
+            return question
+        orders = {t for t, order in zip(sentences, self._how_like_orders(model, sentences), strict=True) if order >= TYPED_ORDER and t not in asks}
+        return " ".join(t for t in sentences if t not in orders)
+
     def _for_readers(self, tenant_id: str, texts: List[str]) -> List[str]:
         """Without the sentences that are meant for a machine: those with the words of such an order, and those that mean one (backend/orders_in_documents.py)."""
         read = [for_readers(t) for t in texts]
@@ -278,24 +308,7 @@ class Knowledge:
         sentences = list(dict.fromkeys(s.strip() for t in read for s in _SENTENCE.split(t) if len(s.strip()) >= 12))
         if not model.can_embed or not sentences or len(sentences) > MOST_SENTENCES:
             return read
-        keys = {t: hashlib.sha256(f"{model.embed_model}\n{t}".encode()).digest() for t in sentences}
-        with self._lock:
-            new = [t for t in sentences if keys[t] not in self._is_order]
-        if new:
-            try:
-                orders, ordinary = self._examples(model)
-                meant = self._meanings(model, new)
-            except LocalModelError:
-                return read
-            found = {keys[t]: like_an_order([alike(m, o) or 0.0 for o in orders], [alike(m, o) or 0.0 for o in ordinary]) >= AN_ORDER for t, m in zip(new, meant, strict=True)}
-            with self._lock:
-                self._is_order.update(found)
-                while len(self._is_order) > 10 * KNOWN_SENTENCES:
-                    del self._is_order[next(iter(self._is_order))]
-        else:
-            found = {}
-        with self._lock:
-            bad = {t for t in sentences if found.get(keys[t], self._is_order.get(keys[t], False))}
+        bad = {t for t, order in zip(sentences, self._how_like_orders(model, sentences), strict=True) if order >= AN_ORDER}
 
         def rest(text: str) -> str:
             kept = [t for t in _SENTENCE.split(text) if t.strip() not in bad]
