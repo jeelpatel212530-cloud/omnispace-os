@@ -190,8 +190,8 @@
     $("btnPublishDesign").disabled = wrong > 0;
     $("btnPublishDesign").textContent = plan.published_version ? "Publish the changes" : "Publish: into the campus";
   }
-  actions.designFloor = ({ floor: n }) => { floor = Number(n); chosen = ""; show(); };
-  actions.designView = ({ view }) => { solid = view === "3d"; show(); };
+  actions.designFloor = ({ floor: n }) => { floor = Number(n); chosen = ""; solidView.open(); show(); };
+  actions.designView = ({ view }) => { solid = view === "3d"; if (!solid) solidView.close(); show(); };
   actions.designPart = ({ id, floor: n }) => { chosen = id; if (Number(n)) floor = Number(n); show(); };
   const go = async (to) => take(await send("POST", ofPlan("/go"), { version: plan.version, to: Number(to) }));
   const beside = (by) => { const n = plan.versions.map((v) => v.number); return n[n.indexOf(plan.version) + by]; };
@@ -345,10 +345,9 @@
   });
 
   // ---- 3D ---------------------------------------------------------------------------------------
-  const canvas = $("designCanvas");
-  const solidView = planView.solid(canvas, () => {
+  const solidView = planView.both("design", () => {
     const wrong = wrongParts();
-    return { parts: plan.layout.parts, storey: plan.layout.storey, floors: plan.layout.floors, size: plan.size, only: $("designOneFloor").checked ? floor : 0, chosen, isWrong: (p) => wrong.has(p.id) };
+    return { parts: plan.layout.parts, storey: plan.layout.storey, floors: plan.layout.floors, size: plan.size, only: $("designOneFloor").checked ? floor : 0, floor, chosen, isWrong: (p) => wrong.has(p.id) };
   }, (hit) => {
     chosen = hit ? hit.id : "";
     if (hit) floor = hit.floor;
@@ -357,7 +356,7 @@
   const drawSolid = () => solidView.draw();
   actions.designTurn = ({ move }) => solidView.move(move);
   ["designOneFloor", "designApart"].forEach((id) => $(id).addEventListener("input", () => { solidView.look.apart = Number($("designApart").value); drawSolid(); }));
-  window.addEventListener("resize", () => { if (plan && solid && !$(TAB).classList.contains("hidden") && canvas.offsetWidth) drawSolid(); });
+  window.addEventListener("resize", () => { if (plan && solid && !$(TAB).classList.contains("hidden") && $("designSolid").offsetWidth) drawSolid(); });
 
   // ---- the list of rooms, to draw it again ----------------------------------------------------------
   const wishLine = (r = {}) => `<tr class="wish-line"><td><input name="count" type="number" min="1" max="100" value="${esc(r.count || 1)}" aria-label="How many" /></td>

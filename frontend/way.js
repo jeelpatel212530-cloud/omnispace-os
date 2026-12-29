@@ -83,11 +83,15 @@ window.way = (() => {
     $("wayTo").value = id;
     return find();
   }
-  const view = planView.solid($("wayCanvas"), () => ({
-    parts: shown.model.parts, storey: shown.model.storey, floors: shown.model.floors.length, size: shown.model.size, only: $("wayOneFloor").checked ? floor : 0,
-    chosen: roomPart()?.id || "", lines: mine()?.lines || [] }), (hit) => { if (hit?.space_id) choose(hit.space_id).catch((err) => toast(err.message, true)); });
-  actions.wayFloor = ({ floor: n }) => { floor = Number(n); draw(); };
-  actions.wayView = ({ view: v }) => { solid = v === "3d"; draw(); };
+  const view = planView.both("way", () => ({
+    parts: shown.model.parts, storey: shown.model.storey, floors: shown.model.floors.length, size: shown.model.size, only: $("wayOneFloor").checked ? floor : 0, floor, isFree: (p) => Boolean(p.space_id) && roomById(p.space_id)?.live_state === "AVAILABLE",
+    chosen: roomPart()?.id || "", lines: mine()?.lines || [] }), (hit) => {
+    if (hit) floor = hit.floor;
+    if (hit?.space_id) choose(hit.space_id).catch((err) => toast(err.message, true));
+    else draw();
+  });
+  actions.wayFloor = ({ floor: n }) => { floor = Number(n); view.open(); draw(); };
+  actions.wayView = ({ view: v }) => { solid = v === "3d"; if (!solid) view.close(); draw(); };
   actions.wayTurn = ({ move }) => view.move(move);
   actions.wayPart = ({ id }) => choose(id);
   $("waySvg").addEventListener("keydown", (e) => {

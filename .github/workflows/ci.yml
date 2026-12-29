@@ -172,6 +172,19 @@ jobs:
         if: ${{ !cancelled() }}
         run: python tests/e2e/test_every_button.py
 
+      - name: The detailed 3D view, on a laptop, on a phone and where it cannot be
+        if: ${{ !cancelled() }}
+        env:
+          PICTURES: pictures-3d
+        run: python tests/e2e/test_detailed_3d.py
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: pictures-3d
+          path: pictures-3d
+          if-no-files-found: ignore
+
   # A fresh computer becomes the own server of a college, step by step as in docs/installation_guide.md, with a real language model,
   # and then loses the internet. Started by hand only.
   own-server:

@@ -20,7 +20,7 @@ if [ "$1" = full ]; then
     TEST_DATABASE_URL=$database "$PYTHON" -m pytest -p no:cacheprovider -q --ignore=tests/e2e > "$LOGS/postgres.txt" 2>&1 || { grep -E "^(FAILED|ERROR)" "$LOGS/postgres.txt"; exit 1; }
     echo "tests on PostgreSQL: passed"
   fi
-  for t in test_playwright_e2e test_daily_jobs test_every_button; do
+  for t in test_playwright_e2e test_daily_jobs test_every_button test_detailed_3d; do
     "$PYTHON" "tests/e2e/$t.py" > "$LOGS/$t.txt" 2>&1 || { echo "$t: FAILED"; grep -A3 "\[FAIL\]" "$LOGS/$t.txt" || tail -5 "$LOGS/$t.txt"; exit 1; }
     echo "$t: $(grep -c "\[PASS\]" "$LOGS/$t.txt") passed"
   done

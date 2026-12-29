@@ -7,7 +7,7 @@
   <link rel="manifest" href="/manifest.json" />
   <meta name="theme-color" content="#111a2e" />
   <link rel="icon" href="/static/badges/shadow-wolf.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="/static/styles.css?v=204a06bef6bd" />
+  <link rel="stylesheet" href="/static/styles.css?v=c0e95203ae77" />
 </head>
 <body class="signed-out">
   <a class="skip-link" href="#main">Go to the content</a>
@@ -372,12 +372,15 @@
           <div class="filters"><label>From <select id="wayFrom"></select></label><label>To <select id="wayTo"></select></label><label class="check"><input type="checkbox" id="wayStepFree" /> Without steps</label></div>
           <div id="waySteps" role="status"></div>
           <p id="noBuildingPlan" class="muted hidden"></p>
-          <div id="buildingPlan" class="hidden">
+          <div id="buildingPlan" class="hidden" data-large>
             <div class="filters"><span class="pills" role="group" aria-label="View"><button type="button" class="pill" data-act="wayView" data-view="flat" aria-pressed="true">Plan</button><button type="button" class="pill" data-act="wayView" data-view="3d" aria-pressed="false">3D</button></span>
               <span id="wayFloors" class="pills" role="group" aria-label="Floor"></span></div>
             <svg id="waySvg" class="floor-plan" role="group" aria-label="Plan of this floor. Tab goes from room to room, Enter shows the way to one."></svg>
-            <div id="waySolid" class="hidden"><canvas id="wayCanvas" class="model" tabindex="0" role="img" aria-label="3D view of the building. Arrow keys turn it, plus and minus come closer."></canvas>
-              <div class="filters"><span class="date-steps"><button type="button" class="btn" data-act="wayTurn" data-move="left" aria-label="Turn left">⟲</button><button type="button" class="btn" data-act="wayTurn" data-move="right" aria-label="Turn right">⟳</button><button type="button" class="btn" data-act="wayTurn" data-move="up" aria-label="Look more from above">↑</button><button type="button" class="btn" data-act="wayTurn" data-move="down" aria-label="Look more from the side">↓</button><button type="button" class="btn" data-act="wayTurn" data-move="closer" aria-label="Closer">+</button><button type="button" class="btn" data-act="wayTurn" data-move="further" aria-label="Further away">−</button></span><label class="check"><input type="checkbox" id="wayOneFloor" /> Only this floor</label></div></div>
+            <div id="waySolid" class="hidden"><div class="stage"><canvas id="wayCanvas" class="model" tabindex="0" role="img" aria-label="3D view of the building. Arrow keys turn it, plus and minus come closer."></canvas>
+                <canvas id="wayDetail" class="model hidden" tabindex="0" role="img" aria-label="Detailed 3D view of the building. Arrow keys turn it, plus and minus come closer."></canvas><canvas id="wayNames" class="names hidden" aria-hidden="true"></canvas></div>
+              <p id="waySays" class="muted small" role="status"></p>
+                            <div class="filters"><span class="date-steps"><button type="button" class="btn" data-act="wayTurn" data-move="left" aria-label="Turn left">⟲</button><button type="button" class="btn" data-act="wayTurn" data-move="right" aria-label="Turn right">⟳</button><button type="button" class="btn" data-act="wayTurn" data-move="up" aria-label="Look more from above">↑</button><button type="button" class="btn" data-act="wayTurn" data-move="down" aria-label="Look more from the side">↓</button><button type="button" class="btn" data-act="wayTurn" data-move="closer" aria-label="Closer">+</button><button type="button" class="btn" data-act="wayTurn" data-move="further" aria-label="Further away">−</button></span><span id="wayMore" class="inline-actions hidden"><button type="button" class="btn" data-act="view3d" data-view="way" data-does="outside" aria-pressed="false">From outside</button><button type="button" class="btn" data-act="view3d" data-view="way" data-does="inside" aria-pressed="false">Stand inside</button></span>
+              <button type="button" class="btn" data-act="view3d" data-view="way" data-does="large" aria-pressed="false">Large</button><span id="waySimpleOnly" class="inline-actions"><label class="check"><input type="checkbox" id="wayOneFloor" /> Only this floor</label></span><label class="check"><input type="checkbox" id="waySimple" /> Simple drawing</label></div></div>
             <p class="muted small">Yellow: the way. Orange: doors. Green lines: entrances. Green rooms are free now. The plan was drawn in OmniSpace and is not an escape plan.</p>
           </div></section>
       </div>
@@ -765,7 +768,7 @@
       <div id="designPlan" class="hidden">
         <div class="card-head"><h3 id="designTitle" tabindex="-1"></h3><span id="designState" class="badge"></span><button type="button" class="btn small" data-act="renameDesign">Rename</button><button type="button" class="btn small" data-act="closeDesign">Back to all plans</button></div>
         <p id="designNotice" class="notice"></p>
-        <section class="card">
+        <section class="card" data-large>
           <div class="filters"><span class="pills" role="group" aria-label="View"><button type="button" class="pill" data-act="designView" data-view="flat" aria-pressed="true">Plan</button><button type="button" class="pill" data-act="designView" data-view="3d" aria-pressed="false">3D</button></span>
             <span id="designFloors" class="pills" role="group" aria-label="Floor"></span><button type="button" class="btn small" data-act="designFloorCount">Number of floors</button>
             <button type="button" id="designUndo" class="btn small" data-act="designUndo">Undo</button><button type="button" id="designRedo" class="btn small" data-act="designRedo">Redo</button></div>
@@ -782,11 +785,14 @@
             <p class="muted small">Press a room to choose it, drag it to move it, drag a dot to move a wall. Orange: doors. Green: entrances.</p>
           </div>
           <div id="designSolid" class="hidden">
-            <canvas id="designCanvas" class="model" tabindex="0" role="img" aria-label="3D view of the plan. Arrow keys turn it, plus and minus come closer."></canvas>
-            <div class="filters"><span class="date-steps"><button type="button" class="btn" data-act="designTurn" data-move="left" aria-label="Turn left">⟲</button><button type="button" class="btn" data-act="designTurn" data-move="right" aria-label="Turn right">⟳</button>
+            <div class="stage"><canvas id="designCanvas" class="model" tabindex="0" role="img" aria-label="3D view of the plan. Arrow keys turn it, plus and minus come closer."></canvas>
+                <canvas id="designDetail" class="model hidden" tabindex="0" role="img" aria-label="Detailed 3D view of the plan. Arrow keys turn it, plus and minus come closer."></canvas><canvas id="designNames" class="names hidden" aria-hidden="true"></canvas></div>
+              <p id="designSays" class="muted small" role="status"></p>
+                          <div class="filters"><span class="date-steps"><button type="button" class="btn" data-act="designTurn" data-move="left" aria-label="Turn left">⟲</button><button type="button" class="btn" data-act="designTurn" data-move="right" aria-label="Turn right">⟳</button>
               <button type="button" class="btn" data-act="designTurn" data-move="up" aria-label="Look more from above">↑</button><button type="button" class="btn" data-act="designTurn" data-move="down" aria-label="Look more from the side">↓</button>
               <button type="button" class="btn" data-act="designTurn" data-move="closer" aria-label="Closer">+</button><button type="button" class="btn" data-act="designTurn" data-move="further" aria-label="Further away">−</button></span>
-              <label class="check"><input type="checkbox" id="designOneFloor" /> Only this floor</label><label>Floors apart <input id="designApart" type="range" min="0" max="2" step="0.1" value="1" /></label></div>
+              <span id="designMore" class="inline-actions hidden"><button type="button" class="btn" data-act="view3d" data-view="design" data-does="outside" aria-pressed="false">From outside</button><button type="button" class="btn" data-act="view3d" data-view="design" data-does="inside" aria-pressed="false">Stand inside</button></span>
+              <button type="button" class="btn" data-act="view3d" data-view="design" data-does="large" aria-pressed="false">Large</button><span id="designSimpleOnly" class="inline-actions"><label class="check"><input type="checkbox" id="designOneFloor" /> Only this floor</label><label>Floors apart <input id="designApart" type="range" min="0" max="2" step="0.1" value="1" /></label></span><label class="check"><input type="checkbox" id="designSimple" /> Simple drawing</label></div>
           </div>
           <p id="designSize"></p>
         </section>
@@ -1064,37 +1070,41 @@
     </div>
   </div>
 
-  <script src="/static/roles.js?v=204a06bef6bd"></script>
-  <script src="/static/ui.js?v=204a06bef6bd"></script>
-  <script src="/static/app.js?v=204a06bef6bd"></script>
-  <script src="/static/rooms.js?v=204a06bef6bd"></script>
-  <script src="/static/qr.js?v=204a06bef6bd"></script>
-  <script src="/static/bookings.js?v=204a06bef6bd"></script>
-  <script src="/static/agent.js?v=204a06bef6bd"></script>
-  <script src="/static/allocation.js?v=204a06bef6bd"></script>
-  <script src="/static/exams.js?v=204a06bef6bd"></script>
-  <script src="/static/sources.js?v=204a06bef6bd"></script>
-  <script src="/static/plan_view.js?v=204a06bef6bd"></script>
-  <script src="/static/places.js?v=204a06bef6bd"></script>
-  <script src="/static/buildings.js?v=204a06bef6bd"></script>
-  <script src="/static/building_plans.js?v=204a06bef6bd"></script>
-  <script src="/static/way.js?v=204a06bef6bd"></script>
-  <script src="/static/foresight.js?v=204a06bef6bd"></script>
-  <script src="/static/tasks.js?v=204a06bef6bd"></script>
-  <script src="/static/parts.js?v=204a06bef6bd"></script>
-  <script src="/static/attendance.js?v=204a06bef6bd"></script>
-  <script src="/static/repairs.js?v=204a06bef6bd"></script>
-  <script src="/static/visitors.js?v=204a06bef6bd"></script>
-  <script src="/static/assistant.js?v=204a06bef6bd"></script>
-  <script src="/static/computers.js?v=204a06bef6bd"></script>
-  <script src="/static/institution.js?v=204a06bef6bd"></script>
-  <script src="/static/people.js?v=204a06bef6bd"></script>
-  <script src="/static/platform.js?v=204a06bef6bd"></script>
-  <script src="/static/platform_access.js?v=204a06bef6bd"></script>
-  <script src="/static/advanced.js?v=204a06bef6bd"></script>
-  <script src="/static/workspace_spatial.js?v=204a06bef6bd"></script>
-  <script src="/static/vertical_and_upgrades.js?v=204a06bef6bd"></script>
+  <script src="/static/roles.js?v=c0e95203ae77"></script>
+  <script src="/static/ui.js?v=c0e95203ae77"></script>
+  <script src="/static/app.js?v=c0e95203ae77"></script>
+  <script src="/static/rooms.js?v=c0e95203ae77"></script>
+  <script src="/static/qr.js?v=c0e95203ae77"></script>
+  <script src="/static/bookings.js?v=c0e95203ae77"></script>
+  <script src="/static/agent.js?v=c0e95203ae77"></script>
+  <script src="/static/allocation.js?v=c0e95203ae77"></script>
+  <script src="/static/exams.js?v=c0e95203ae77"></script>
+  <script src="/static/sources.js?v=c0e95203ae77"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/vendor/three-0.188.0.min.js"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_shapes.js?v=c0e95203ae77"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_furniture.js?v=c0e95203ae77"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_3d.js?v=c0e95203ae77"></script>
+  <script src="/static/plan_view.js?v=c0e95203ae77"></script>
+  <script src="/static/places.js?v=c0e95203ae77"></script>
+  <script src="/static/buildings.js?v=c0e95203ae77"></script>
+  <script src="/static/building_plans.js?v=c0e95203ae77"></script>
+  <script src="/static/way.js?v=c0e95203ae77"></script>
+  <script src="/static/foresight.js?v=c0e95203ae77"></script>
+  <script src="/static/tasks.js?v=c0e95203ae77"></script>
+  <script src="/static/parts.js?v=c0e95203ae77"></script>
+  <script src="/static/attendance.js?v=c0e95203ae77"></script>
+  <script src="/static/repairs.js?v=c0e95203ae77"></script>
+  <script src="/static/visitors.js?v=c0e95203ae77"></script>
+  <script src="/static/assistant.js?v=c0e95203ae77"></script>
+  <script src="/static/computers.js?v=c0e95203ae77"></script>
+  <script src="/static/institution.js?v=c0e95203ae77"></script>
+  <script src="/static/people.js?v=c0e95203ae77"></script>
+  <script src="/static/platform.js?v=c0e95203ae77"></script>
+  <script src="/static/platform_access.js?v=c0e95203ae77"></script>
+  <script src="/static/advanced.js?v=c0e95203ae77"></script>
+  <script src="/static/workspace_spatial.js?v=c0e95203ae77"></script>
+  <script src="/static/vertical_and_upgrades.js?v=c0e95203ae77"></script>
   <!-- Loaded by app.js the first time somebody uses the voice assistant. -->
-  <script type="text/plain" id="voiceScript" data-src="/static/voice_assistant.js?v=204a06bef6bd"></script>
+  <script type="text/plain" id="voiceScript" data-src="/static/voice_assistant.js?v=c0e95203ae77"></script>
 </body>
 </html>
