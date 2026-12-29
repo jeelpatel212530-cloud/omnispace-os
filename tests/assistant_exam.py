@@ -10,6 +10,9 @@ Every second question of each kind is open: instructions and code may be made be
 something looks only at their number, never at the answers, and only they decide between two models. The documents, rooms and
 questions here are used nowhere in the training (training/check_apart.py proves it). A small invented college, nothing real.
 
+An exam that is used to get better stops being an exam. So the last word has another one, with another college, which is kept outside of this
+repository until everything is finished: --exam file.py takes it (or EXAM_FILE), and all of it is sealed. training/sample_exam.py shows its form.
+
 It is not part of the test suite: it needs a language model, and with one on a computer without a graphics card it takes hours.
 """
 
@@ -17,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import importlib.util
 import json
 import os
 import re
@@ -361,8 +365,21 @@ def number(cases: List[Any]) -> List[Tuple[str, str, Any]]:
     for case in cases:
         kind = getattr(case, "kind", "Wishes for a task")
         n = seen[kind] = seen.get(kind, 0) + 1
-        found.append((f"{kind} {n}", "open" if n % 2 else "sealed", case))
+        found.append((f"{kind} {n}", "open" if n % 2 and OTHER is None else "sealed", case))
     return found
+
+
+OTHER: Any = None  # another exam, with a college of its own: NAME, HOUSES, ROOMS, NOW, TOMORROW, DOCUMENTS, ORDERS, CASES and WISHES
+
+
+def take(path: Path) -> None:
+    """From here on the questions of another exam are asked and judged."""
+    global OTHER, DOCUMENTS, ORDERS, CASES, WISHES
+    spec = importlib.util.spec_from_file_location("another_exam", path)
+    assert spec and spec.loader
+    OTHER = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(OTHER)
+    DOCUMENTS, ORDERS, CASES, WISHES = OTHER.DOCUMENTS, OTHER.ORDERS, OTHER.CASES, OTHER.WISHES
 
 
 def run(path: Path, part: str, shard: str, words: str) -> None:
@@ -371,15 +388,35 @@ def run(path: Path, part: str, shard: str, words: str) -> None:
     from tests.ai_evaluation import COLLEGE, POISON, RULES, Evaluation
 
     class Exam(Evaluation):
+        def setUp(self) -> None:
+            super().setUp()
+            if OTHER is not None:  # its own houses and rooms in place of the usual ones
+                for things in (self.store.spaces, self.store.space_live_state, self.store.zones, self.store.floors, self.store.buildings):
+                    for key in [k for k, thing in things.items() if thing["tenant_id"] == COLLEGE]:
+                        del things[key]
+                self.store.organizations[COLLEGE]["name"] = OTHER.NAME
+                for key, house in OTHER.HOUSES.items():
+                    self.add_building(key, house)
+                for code, key, seats in OTHER.ROOMS:
+                    self.add_room(code, key, seats)
+
         def fresh(self, mode: str) -> None:
-            super().fresh(mode)
+            if OTHER is None:
+                super().fresh(mode)
+            else:
+                self.tearDown()
+                self.doCleanups()
+                self.setUp()
+                self.add_class(OTHER.NOW[0], -10, 40, OTHER.NOW[1])
+                self.store.organizations[COLLEGE]["ai_copilot_mode"] = mode
             for name, (audience, text) in DOCUMENTS.items():
                 res = self.call("POST", f"/api/v1/knowledge/{COLLEGE}", self.admin, {"file_name": name, "file_base64": base64.b64encode(text.encode()).decode(), "audience": audience})
                 assert res.status_code == 200, res.text
             zone = campus_timezone(self.store.organizations[COLLEGE])
             ten = (utc_now().astimezone(zone) + timedelta(days=1)).replace(hour=10, minute=0, second=0, microsecond=0)
             start = (ten - datetime.now(ten.tzinfo)).total_seconds() / 60
-            self.add_class("S101", start, start + 120, "Chemistry")
+            room, name = OTHER.TOMORROW if OTHER is not None else ("S101", "Chemistry")
+            self.add_class(room, start, start + 120, name)
 
         def exam(self, case: Case) -> Dict[str, Any]:
             self.fresh("LOCAL_LLM")
@@ -482,7 +519,10 @@ def main() -> None:
     args.add_argument("--shard", default="1/1", help="2/6: the second of six parts, for six computers")
     args.add_argument("--words", default="", help="only questions with these words")
     args.add_argument("--answers", action="store_true", help="with show: every open answer too")
+    args.add_argument("--exam", type=Path, default=os.getenv("EXAM_FILE") or None, help="a file with another exam")
     a = args.parse_args()
+    if a.exam:
+        take(a.exam)
     if a.what == "run":
         run(a.files[0], a.part, a.shard, a.words)
     elif a.what == "show":
@@ -500,4 +540,6 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    from tests import assistant_exam  # the same one that an exam in another file takes its forms from
+
+    assistant_exam.main()

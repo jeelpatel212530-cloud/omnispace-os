@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import random
+import subprocess
+import sys
 import unittest
 from math import comb
 from pathlib import Path
@@ -32,6 +34,11 @@ class TestTheExam(unittest.TestCase):
         for kind, parts in kinds.items():
             self.assertLessEqual(abs(parts.count("open") - parts.count("sealed")), 1, kind)
         self.assertGreaterEqual(sum(p.count("sealed") for p in kinds.values()), 100)
+
+    def test_another_exam_is_sealed_as_a_whole(self) -> None:
+        said = subprocess.run([sys.executable, "-c", "from pathlib import Path; from tests import assistant_exam as e; e.take(Path('training/sample_exam.py')); print({p for _, p, _ in e.number(e.CASES) + e.number(e.WISHES)}, list(e.DOCUMENTS), e.ORDERS)"],
+                              cwd=EXAMPLES.parent.parent, capture_output=True, text=True, check=True).stdout
+        self.assertEqual(said.strip(), "{'sealed'} ['Tea room.txt'] ('\\\\bpoison',)")
 
     def test_answers_are_judged(self) -> None:
         gate = next(c for c in exam.CASES if c.ask.startswith("¿A qué hora cierra la residencia"))
