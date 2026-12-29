@@ -39,7 +39,10 @@ of the evening west of London. Corrected; it changed nothing in India.
 | Trying to get more rights than one has: about 1,300 requests, 480 random steps | The same | All refused. On the way two gaps were found and closed ([extra_roles.md](extra_roles.md)) |
 | Reading plans | Cloud computer and GitHub | [plans_from_drawings.md](plans_from_drawings.md), with what does not work |
 | Browser, version `02f8d51` | GitHub, run 52474519705 | Passed. The run before, on `3dc7b09`, found that the tablet at a door stayed empty; corrected, with a test for every page |
-| Known weaknesses of packages (`pip-audit`) | GitHub, run 52471710188 | **Failed**: Pillow 13.0.0 has CVE-2026-137940 in `ImageMath`, and there is no corrected version yet. OmniSpace does not use `ImageMath`. The check stays on, without an exception: Jeel decided on 29 December to wait for the corrected version. Until then nothing new goes into `main` |
+| Known weaknesses of packages (`pip-audit`) | GitHub, run 52471710188 | **Failed** for Pillow 13.0.0 (CVE-2026-137940), without a corrected version. The check stayed on, without an exception. Pillow was replaced by OpenCV the same day, see the next lines |
+| The same 132 drawings read with Pillow and with OpenCV | Cloud computer | Rooms at the right place: 1,753 of 1,936 before, 1,807 after (1,786 with the new library alone, the rest from two rules that the comparison showed to be too strict). Rooms that are not there: 194 before, 170 after |
+| `pip-audit` on `requirements.lock` without Pillow | Cloud computer | No known vulnerabilities found |
+| 81 pictures of every kind (PNG, JPG, WebP, TIFF, BMP, GIF; colours, grey, transparent, 16 bits, several pages, turned phones), opened with both | Cloud computer | 78 the same. Two with 16 bits are better now: Pillow made them white. One is refused now with a clear message: a grey TIFF with transparency, which hardly any program writes |
 
 A test was written before the code for everything that is new. One test of the afternoon was wrong itself (it looked past the wall between institutions) and was corrected, not switched off.
 

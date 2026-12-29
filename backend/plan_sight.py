@@ -10,7 +10,8 @@ from __future__ import annotations
 from typing import Dict, List, NamedTuple, Optional, Sequence, Tuple
 
 import numpy as np
-from PIL import Image
+
+from backend.pictures import resized, rotated, seen_from_above
 
 Grey = np.ndarray  # height x width, 0 is black
 Mask = np.ndarray
@@ -20,7 +21,7 @@ BIG = 3600  # and what is kept of a larger picture, to look at a part of it once
 
 
 class Found(NamedTuple):
-    picture: Image.Image  # straightened, what the boxes belong to
+    picture: Grey  # straightened, what the boxes belong to
     rooms: List[List[Box]]  # each room as one rectangle, or several when it has corners
     wall: float  # thickness in pixels
     door: float  # width in pixels, 0 when none was seen
@@ -28,15 +29,6 @@ class Found(NamedTuple):
 
 
 # ---- small tools -----------------------------------------------------------------------------------------------------
-def homography(source: Sequence[Tuple[float, float]], target: Sequence[Tuple[float, float]]) -> List[float]:
-    """The eight numbers with which Pillow takes each point of `source` from `target`."""
-    rows, right = [], []
-    for (x, y), (u, v) in zip(source, target, strict=True):
-        rows += [[x, y, 1, 0, 0, 0, -u * x, -u * y], [0, 0, 0, x, y, 1, -v * x, -v * y]]
-        right += [u, v]
-    return [float(n) for n in np.linalg.solve(np.array(rows, float), np.array(right, float))]
-
-
 def _mean_around(a: np.ndarray, r: int) -> np.ndarray:
     """The mean of the square of 2r+1 around each pixel."""
     p = np.pad(a.astype(np.float32), r + 1, mode="edge").cumsum(0, dtype=np.float64).cumsum(1, dtype=np.float64)
@@ -120,18 +112,20 @@ def labels(mask: Mask) -> Tuple[np.ndarray, int]:
 
 
 # ---- the paper -------------------------------------------------------------------------------------------------------
-def fitted(picture: Image.Image, side: int = SIDE) -> Image.Image:
-    """In grey, upright, and as large as is looked at."""
-    grey = picture.convert("L")
-    scale = side / max(grey.size)
-    return grey.resize((max(1, round(grey.width * scale)), max(1, round(grey.height * scale))), Image.Resampling.LANCZOS if scale < 1 else Image.Resampling.BICUBIC) if abs(scale - 1) > 0.02 else grey
+def fitted(grey: Grey, side: int = SIDE) -> Grey:
+    """As large as is looked at."""
+    (h, w), scale = grey.shape, side / max(grey.shape)
+    return resized(grey, max(1, round(w * scale)), max(1, round(h * scale))) if abs(scale - 1) > 0.02 else grey
 
 
-def flattened(picture: Image.Image) -> Image.Image:
+def _by(grey: Grey, by: int) -> Grey:
+    return resized(grey, max(1, grey.shape[1] // by), max(1, grey.shape[0] // by))
+
+
+def flattened(picture: Grey) -> Grey:
     """A photo of a sheet on a darker table: only the sheet, seen from above. Everything else stays as it is."""
-    by = max(1, round(max(picture.size) / 400))
-    small = picture.resize((max(1, picture.width // by), max(1, picture.height // by)), Image.Resampling.BOX)
-    grey = _mean_around(np.asarray(small, np.float32), 1)
+    by = max(1, round(max(picture.shape) / 400))
+    grey = _mean_around(_by(picture, by).astype(np.float32), 1)
     light = np.log(np.maximum(grey, 4.0))  # a shadow makes everything darker by a factor, not by an amount
     step = np.zeros(grey.shape, np.float32)
     step[1:-1, 1:-1] = np.maximum(np.abs(light[1:-1, 2:] - light[1:-1, :-2]), np.abs(light[2:, 1:-1] - light[:-2, 1:-1]))
@@ -163,7 +157,7 @@ def flattened(picture: Image.Image) -> Image.Image:
     h = round((np.hypot(bx - ax, by - ay) + np.hypot(cx - ex, cy - ey)) / 2)
     inset = 0.008 * max(w, h)  # the edge of the sheet itself is no wall
     target = [(-inset, -inset), (-inset, h + inset), (w + inset, h + inset), (w + inset, -inset)]
-    return picture.transform((w, h), Image.Transform.PERSPECTIVE, homography(target, [(ax, ay), (bx, by), (cx, cy), (ex, ey)]), resample=Image.Resampling.BICUBIC)
+    return seen_from_above(picture, [(ax, ay), (bx, by), (cx, cy), (ex, ey)], target, w, h)
 
 
 def ink_of(grey: Grey) -> Mask:
@@ -175,14 +169,13 @@ def ink_of(grey: Grey) -> Mask:
     return (around - a > max(14.0, 0.28 * spread)) | solid
 
 
-def upright(picture: Image.Image) -> Image.Image:
+def upright(picture: Grey) -> Grey:
     """Turned by the few degrees that make its lines level."""
-    by = max(1, round(max(picture.size) / 800))
-    small = picture.resize((max(1, picture.width // by), max(1, picture.height // by)), Image.Resampling.BOX)
-    ink = Image.fromarray((ink_of(np.asarray(small)) * 255).astype(np.uint8))
+    by = max(1, round(max(picture.shape) / 800))
+    ink = (ink_of(_by(picture, by)) * 255).astype(np.uint8)
 
     def level(angle: float) -> float:
-        a = np.asarray(ink.rotate(angle, resample=Image.Resampling.BILINEAR), np.float32)
+        a = rotated(ink, angle, fine=False).astype(np.float32)
         return float((np.diff(a.sum(0)) ** 2).sum() + (np.diff(a.sum(1)) ** 2).sum())
 
     best = max(np.arange(-7, 7.1, 1.0), key=level)
@@ -190,8 +183,7 @@ def upright(picture: Image.Image) -> Image.Image:
         best = max((best - step, best, best + step), key=level)
     if abs(best) < 0.08:
         return picture
-    edge = int(np.percentile(np.asarray(picture), 70))
-    return picture.rotate(float(best), expand=True, fillcolor=edge, resample=Image.Resampling.BICUBIC)
+    return rotated(picture, float(best), larger=True, fill=int(np.percentile(picture, 70)))
 
 
 # ---- walls and doors -------------------------------------------------------------------------------------------------
@@ -515,28 +507,25 @@ def _ring(mask: Mask, by: int) -> Mask:
     return mask & ~inner[by:-by, by:-by]
 
 
-def find(picture: Image.Image, is_flat: bool = False) -> List[Found]:
+def find(picture: Grey, is_flat: bool = False) -> List[Found]:
     """Each plan on the sheet. `is_flat`: made by a program, so there is no table, shadow or crooked paper."""
-    big = picture.convert("L")
-    if max(big.size) > BIG:
-        big = fitted(big, BIG)
+    big = fitted(picture, BIG) if max(picture.shape) > BIG else picture
     if not is_flat:
         big = upright(flattened(big))
-    zoom = big.width / picture.width
-    return [one._replace(place=(one.place[0] / zoom, one.place[1] / zoom, one.place[2] * zoom)) for one in _look(big, (0, 0, big.width, big.height), 0)]
+    zoom = big.shape[1] / picture.shape[1]
+    return [one._replace(place=(one.place[0] / zoom, one.place[1] / zoom, one.place[2] * zoom)) for one in _look(big, (0, 0, big.shape[1], big.shape[0]), 0)]
 
 
-def _look(big: Image.Image, box: Tuple[int, int, int, int], deep: int) -> List[Found]:
+def _look(big: Grey, box: Tuple[int, int, int, int], deep: int) -> List[Found]:
     """The plans in this part of the picture. What fills only a part of it is looked at again, larger."""
-    seen = fitted(big.crop(box))
-    zoom = seen.width / (box[2] - box[0])
+    seen = fitted(big[box[1]:box[3], box[0]:box[2]])
+    zoom = seen.shape[1] / (box[2] - box[0])
 
     def part_of_big(x0: float, y0: float, x1: float, y1: float) -> Tuple[int, int, int, int]:
         return max(box[0], int(box[0] + x0 / zoom)), max(box[1], int(box[1] + y0 / zoom)), min(box[2], int(box[0] + x1 / zoom) + 1), min(box[3], int(box[1] + y1 / zoom) + 1)
 
-    grey = np.asarray(seen)
-    side = max(grey.shape)
-    ink = ink_of(grey)
+    side = max(seen.shape)
+    ink = ink_of(seen)
     level, up = _lines(_without_things(ink, side), max(14, side // 55))
     framed = _inside_the_frame(level | up)
     if framed is not None:
@@ -567,9 +556,10 @@ def _all_rooms(level: Mask, up: Mask, ink: Mask, side: int) -> Tuple[List[List[B
             most = max(3, round(door * factor))
             shut = _shut(level, up, most, wall), _shut(up.T, level.T, most, wall).T
             rooms, share, wide = _rooms(level, up, *shut, ink, wall, door, side)
-            single = sum(len(r) == 1 for r in rooms)
+            sizes = [sum(b[2] * b[3] for b in r) for r in rooms]
+            single = sum(size for size, r in zip(sizes, rooms, strict=True) if len(r) == 1)  # what goes round corners is mostly several rooms with an open door between them
             # Every gap that is closed has to be worth it: with long ones everything can be closed, also what is open.
-            score = share + 0.15 * single / max(1, len(rooms)) - 0.7 * ((shut[0] | shut[1]) & ~(level | up)).sum() / max(1, (level | up).sum())
+            score = share + 0.15 * single / max(1.0, sum(sizes)) - 0.7 * ((shut[0] | shut[1]) & ~(level | up)).sum() / max(1, (level | up).sum())
             if score > best[0]:
                 best = (score, rooms, wide or float(door))
     return best[1], wall, best[2]
@@ -601,7 +591,8 @@ def _inside_the_frame(lines: Mask) -> Optional[Tuple[int, int, int, int]]:
         if amount[inner] < 0.6 * (lines & frame).sum():
             continue
         left, top, right, low = _spans(free, many)[inner]
-        if frame[top + 5:low - 5, left + 5:right - 5].sum() > 0.01 * frame.sum():
+        near = max(5, max(h, w) // 160)  # on a photo even a straight line is a little bent
+        if frame[top + near:low - near, left + near:right - near].sum() > 0.01 * frame.sum():
             continue  # walls go from it into the space inside: a building
         ys, xs = np.nonzero(others & (free == inner))
         a, b, c, d = np.percentile(xs, 0.2), np.percentile(ys, 0.2), np.percentile(xs, 99.8), np.percentile(ys, 99.8)

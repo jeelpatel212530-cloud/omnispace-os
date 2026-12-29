@@ -9,7 +9,6 @@ pixels of a view of it, good to about a wall. Without LOCAL_VISION_MODEL only th
 
 from __future__ import annotations
 
-import io
 import os
 import sys
 import time
@@ -19,6 +18,7 @@ from typing import Any, Dict, List, Tuple
 
 from backend.building_plans import LARGEST_NICHE, BuildingPlans
 from backend.local_llm import LocalModel, LocalModelError
+from backend.pictures import jpeg
 from backend.plan_files import read_plan
 from backend.plan_geometry import KINDS
 from backend.plan_reading import ask_names, ask_rooms, json_in, understood, words_in
@@ -167,9 +167,7 @@ def main() -> None:
         for what, picture in (("drawn, clean", drawings.draw(there)), ("drawn, scanned", drawings.scanned(drawings.draw(there, walls="double"))), ("drawn, photographed", drawings.photographed(drawings.draw(there))),
                               ("drawn, poor photo", drawings.photographed(drawings.draw(there), poor=True))):
             print(f"\n## {what}", flush=True)
-            out = io.BytesIO()
-            picture.save(out, "JPEG", quality=80)
-            layout, _ = read("drawn.jpg", out.getvalue(), model)
+            layout, _ = read("drawn.jpg", jpeg(picture), model)
             if layout:
                 shown(layout)
                 total.append((what, score(drawings.truth(there), drawings.truth(layout))))

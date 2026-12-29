@@ -20,7 +20,6 @@ from backend.file_reading import MOST_BYTES, limit_this_program, read_apart
 
 SECONDS, MEMORY = 75.0, 1_800_000_000
 MOST_SHEETS = 8
-MOST_PIXELS = 80_000_000
 MOST_SHAPES = 400_000  # lines in a drawing
 KINDS = {**dict.fromkeys(("png", "jpg", "jpeg", "webp", "bmp", "gif", "tif", "tiff"), "picture"), "pdf": "pdf", "dxf": "dxf", "svg": "svg"}
 ACCEPTED = "a photo or picture (PNG, JPG, WebP, TIFF, BMP), a PDF, a CAD drawing (DXF) or an SVG"
@@ -36,7 +35,7 @@ _SAVE_AS = {
 }
 _SAVE_AS |= {"heif": _SAVE_AS["heic"], "doc": _SAVE_AS["docx"], "ppt": _SAVE_AS["pptx"], "dwf": _SAVE_AS["dwg"], "dgn": _SAVE_AS["dwg"], "rar": _SAVE_AS["zip"], "7z": _SAVE_AS["zip"]}
 Text = Tuple[str, float, float, float]  # words, x and y of the middle, height
-_CUTS = {b"\x89PNG": "picture", b"\xff\xd8\xff": "picture", b"RIFF": "picture", b"GIF8": "picture", b"BM": "picture", b"II*\x00": "picture", b"MM\x00*": "picture", b"%PDF": "pdf"}
+_CUTS = {**dict.fromkeys((b"\x89PNG", b"\xff\xd8\xff", b"RIFF", b"GIF8", b"BM", b"II*\x00", b"MM\x00*"), "picture"), b"%PDF": "pdf"}
 
 
 def read_plan(name: str, data: bytes) -> List[Dict[str, Any]]:
@@ -57,18 +56,17 @@ def read_plan(name: str, data: bytes) -> List[Dict[str, Any]]:
 # ----------------------------------------------------------------------
 def _sheets(name: str, picture: Any, flat: bool, texts: Iterable[Text] = (), metre: float = 0.0, metre_from: str = "") -> List[Dict[str, Any]]:
     """`texts` and `metre` in the pixels of `picture`. Several plans beside each other on one sheet become one sheet each."""
+    from backend.pictures import jpeg
     from backend.plan_sight import find
 
     plans = find(picture, flat)[:MOST_SHEETS]
-    boxes = [(p.place[0], p.place[1], p.place[0] + p.picture.width / p.place[2], p.place[1] + p.picture.height / p.place[2]) for p in plans]
+    boxes = [(p.place[0], p.place[1], p.place[0] + p.picture.shape[1] / p.place[2], p.place[1] + p.picture.shape[0] / p.place[2]) for p in plans]
     words = list(texts) if flat else []  # a photo is turned and straightened, so its words have no place of their own
     sheets = []
     for n, plan in enumerate(plans):
-        out = io.BytesIO()
-        plan.picture.save(out, "JPEG", quality=72, optimize=True)
         left, top, zoom = plan.place
         sheets.append({
-            "name": name, "picture": base64.b64encode(out.getvalue()).decode(), "size": list(plan.picture.size), "wall": round(plan.wall, 1), "door": plan.door, "rooms": plan.rooms,
+            "name": name, "picture": base64.b64encode(jpeg(plan.picture, 72)).decode(), "size": list(plan.picture.shape[::-1]), "wall": round(plan.wall, 1), "door": plan.door, "rooms": plan.rooms,
             "texts": [[t, round((x - left) * zoom, 1), round((y - top) * zoom, 1), round(h * zoom, 1)] for t, x, y, h in words if _nearest(boxes, x, y) == n],
             "metre": round(metre * zoom, 3) if flat else 0.0, "metre_from": metre_from if flat else ""})
     return sheets
@@ -79,45 +77,28 @@ def _nearest(boxes: List[Any], x: float, y: float) -> int:
 
 
 def _picture(data: bytes) -> List[Dict[str, Any]]:
-    from PIL import Image, ImageOps, ImageSequence
+    from backend import pictures
 
-    Image.MAX_IMAGE_PIXELS = MOST_PIXELS
     try:
-        with Image.open(io.BytesIO(data), formats=["PNG", "JPEG", "WEBP", "BMP", "GIF", "TIFF"]) as opened:
-            if opened.width * opened.height > MOST_PIXELS:
-                raise ValueError("This picture is too large. Save it smaller, please.")
-            if min(opened.size) < 200:
-                raise ValueError("This picture is too small to read. Use one with at least 800 pixels on its longer side, please.")
-            sheets = []
-            many = getattr(opened, "n_frames", 1) if opened.format == "TIFF" else 1
-            for n, frame in enumerate(ImageSequence.Iterator(opened), 1):
-                if n > min(many, MOST_SHEETS):
-                    break
-                upright = ImageOps.exif_transpose(frame)
-                if upright.mode in ("RGBA", "LA", "P", "PA"):  # what is clear is paper
-                    paper = Image.new("RGBA", upright.size, (255, 255, 255, 255))
-                    paper.alpha_composite(upright.convert("RGBA"))
-                    upright = paper
-                sheets.extend(_sheets(f"page {n}" if many > 1 else "", _dark_on_light(upright.convert("L")), False))
-            return sheets
-    except (OSError, SyntaxError, Image.DecompressionBombError) as exc:
+        pages = pictures.opened(data, MOST_SHEETS)
+    except pictures.TooLarge as exc:
+        raise ValueError("This picture is too large. Save it smaller, please.") from exc
+    except pictures.NotReadable as exc:
         raise ValueError("This picture cannot be read. Open it and save it again as PNG or JPG, please.") from exc
+    if min(pages[0].shape) < 200:
+        raise ValueError("This picture is too small to read. Use one with at least 800 pixels on its longer side, please.")
+    return [sheet for n, page in enumerate(pages, 1) for sheet in _sheets(f"page {n}" if len(pages) > 1 else "", _dark_on_light(page), False)]
 
 
 def _dark_on_light(grey: Any) -> Any:
     """A real blueprint has white lines on blue: turned round."""
-    from PIL import ImageOps
+    import numpy as np
 
-    histogram = grey.histogram()
-    middle = sum(histogram) / 2
-    below = 0
-    for value, count in enumerate(histogram):
-        below += count
-        if below >= middle:
-            break
+    counts = np.bincount(grey.ravel(), minlength=256)
     # The paper is the most common brightness. If much more of the rest is lighter than darker, the lines are light.
-    dark, light = sum(histogram[:max(0, value - 25)]), sum(histogram[value + 25:])
-    return ImageOps.invert(grey) if value < 150 and light > 1.5 * dark else grey
+    value = int((counts.cumsum() >= counts.sum() / 2).argmax())
+    dark, light = counts[:max(0, value - 25)].sum(), counts[value + 25:].sum()
+    return 255 - grey if value < 150 and light > 1.5 * dark else grey
 
 
 _SCALE = re.compile(r"(?<![\d:.])1\s*[:/]\s*(\d{2,4})(?![\d:.])")
@@ -138,7 +119,7 @@ def _pdf(data: bytes) -> List[Dict[str, Any]]:
         if not (20 < width < 20_000 and 20 < height < 20_000):
             raise ValueError("A page of this PDF has no usual size. Save it again, please.")
         zoom = 2400 / max(width, height)
-        picture = page.render(scale=zoom, grayscale=True, may_draw_forms=False).to_pil().convert("L")
+        picture = page.render(scale=zoom, grayscale=True, may_draw_forms=False).to_numpy()
         texts: List[Text] = []
         words = page.get_textpage()
         for i in range(min(words.count_rects(), 6000)):
@@ -184,7 +165,9 @@ class _Paper:
         return out
 
     def _sheet(self, metre: float, metre_from: str) -> List[Dict[str, Any]]:
-        from PIL import Image, ImageDraw
+        import numpy as np
+
+        from backend import pictures
 
         xs, ys = sorted(p[0] for line in self.lines for p in line), sorted(p[1] for line in self.lines for p in line)
         # A forgotten line far away would make the plan tiny.
@@ -194,14 +177,13 @@ class _Paper:
         if longest <= 0:
             raise ValueError("There are no lines of a floor plan in this file.")
         zoom, edge = 1440 / longest, 80
-        picture = Image.new("L", (round((x1 - x0) * zoom) + 2 * edge, round((y1 - y0) * zoom) + 2 * edge), 255)
-        pen = ImageDraw.Draw(picture)
+        picture = np.full((round((y1 - y0) * zoom) + 2 * edge, round((x1 - x0) * zoom) + 2 * edge), 255, np.uint8)
 
         def at(x: float, y: float) -> Tuple[float, float]:
             return (min(max((x - x0) * zoom, -9e3), 9e3) + edge, min(max((y - y0) * zoom, -9e3), 9e3) + edge)
 
         for line in self.lines:
-            pen.line([at(*p) for p in line], fill=0, width=2)
+            pictures.lines(picture, [at(*p) for p in line])
         return _sheets("", picture, True, [(t, *at(x, y), h * zoom) for t, x, y, h in self.texts[:6000]], metre * zoom, metre_from)
 
 

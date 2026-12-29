@@ -10,7 +10,6 @@ for this one drawing.
 from __future__ import annotations
 
 import base64
-import io
 import json
 import re
 from typing import Any, Callable, Dict, Iterable, List, NamedTuple, Optional, Tuple
@@ -96,29 +95,27 @@ def words_in(sheet: Dict[str, Any]) -> Dict[int, str]:
 
 def _cut_out(sheet: Dict[str, Any], numbers: List[int]) -> str:
     """The rooms one by one in a table with large numbers, so that a model sees each of them large and cannot mix them up."""
-    from PIL import Image, ImageDraw, ImageFont, ImageOps
+    import numpy as np
 
-    with Image.open(io.BytesIO(base64.b64decode(sheet["picture"]))) as opened:
-        picture = opened.convert("L")
+    from backend import pictures
+
+    picture = pictures.opened(base64.b64decode(sheet["picture"]))[0]
     across, w, h, head = 3, 440, 330, 44
     rows = (len(numbers) + across - 1) // across
-    table = Image.new("L", (across * w, rows * (h + head)), 255)
-    pen, large = ImageDraw.Draw(table), ImageFont.load_default(34)
+    table = np.full((rows * (h + head), across * w), 255, np.uint8)
     for k, n in enumerate(numbers):
         x, y, bw, bd = max(sheet["rooms"][n], key=lambda b: b[2] * b[3])
-        crop = ImageOps.autocontrast(picture.crop((round(x), round(y), round(x + bw), round(y + bd))), cutoff=1)
-        if crop.height > 1.6 * crop.width and crop.height > 200:  # the middle of a long room is where its name is
-            pass
-        zoom = min((w - 16) / crop.width, (h - 12) / crop.height, 4.0)
-        crop = crop.resize((max(1, round(crop.width * zoom)), max(1, round(crop.height * zoom))), Image.Resampling.LANCZOS)
+        crop = pictures.more_contrast(picture[max(0, round(y)):max(1, round(y + bd)), max(0, round(x)):max(1, round(x + bw))])
+        zoom = min((w - 16) / crop.shape[1], (h - 12) / crop.shape[0], 4.0)
+        crop = pictures.resized(crop, max(1, round(crop.shape[1] * zoom)), max(1, round(crop.shape[0] * zoom)))
         left, top = (k % across) * w, (k // across) * (h + head)
-        pen.rectangle((left, top, left + w - 1, top + h + head - 1), outline=0, width=2)
-        pen.rectangle((left, top, left + w - 1, top + head), fill=0)
-        pen.text((left + 12, top + 3), f"No. {k + 1}", font=large, fill=255)
-        table.paste(crop, (left + (w - crop.width) // 2, top + head + (h - crop.height) // 2))
-    out = io.BytesIO()
-    table.save(out, "JPEG", quality=85)
-    return base64.b64encode(out.getvalue()).decode()
+        pictures.box(table, left, top, left + w - 1, top + h + head - 1)
+        pictures.box(table, left, top, left + w - 1, top + head, thick=-1)
+        pictures.words(table, f"No. {k + 1}", left + 12, top + 33, 30, 255)
+        d, r = crop.shape
+        at_y, at_x = top + head + (h - d) // 2, left + (w - r) // 2
+        table[at_y:at_y + d, at_x:at_x + r] = crop
+    return base64.b64encode(pictures.jpeg(table, 85)).decode()
 
 
 Ask = Callable[[Any, List[Dict[str, Any]]], Tuple[Optional[Dict[str, Any]], str]]  # (prompt, content) -> (the JSON it answered, who answered)

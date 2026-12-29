@@ -10,10 +10,12 @@ import math
 import random
 from typing import Any, Dict, List, Tuple
 
-from PIL import Image, ImageDraw, ImageFilter, ImageFont
+import numpy as np
 
+from backend import pictures
 from backend.plan_geometry import KINDS, SHAFTS, generate
 from backend.plan_words import check_spec, complete, read_words
+from tests.pen import Grey, Pen, blurred, far, mixed, noise, paper, paste
 
 
 def plan(text: str) -> Dict[str, Any]:
@@ -21,11 +23,15 @@ def plan(text: str) -> Dict[str, Any]:
     return generate(complete(check_spec(spec))[0])
 
 
-def _font(size: float) -> Any:
-    return ImageFont.load_default(max(8, round(size)))
+def _slanting(width: int, height: int, step: int, ink: int) -> Grey:
+    sheet = paper(width, height)
+    pen = Pen(sheet)
+    for x in range(-height, width, step):
+        pen.line((x, 0, x + height, height), fill=ink)
+    return sheet
 
 
-def draw(layout: Dict[str, Any], floor: int = 1, walls: str = "solid", scale: float = 24, labels: bool = True, furniture: bool = True, sizes: bool = False, desks: bool = False, hatched: bool = False, windows: bool = False, margin: int = 90, seed: int = 1) -> Image.Image:
+def draw(layout: Dict[str, Any], floor: int = 1, walls: str = "solid", scale: float = 24, labels: bool = True, furniture: bool = True, sizes: bool = False, desks: bool = False, hatched: bool = False, windows: bool = False, margin: int = 90, seed: int = 1) -> Grey:
     """
     One floor as a picture. `walls`: "solid" (thick black), "double" (two thin lines) or "thin" (one line). `scale`: pixels for a metre.
     `desks`: long benches drawn as rows of touching boxes. `hatched`: slanting lines inside of double walls.
@@ -34,8 +40,8 @@ def draw(layout: Dict[str, Any], floor: int = 1, walls: str = "solid", scale: fl
     luck = random.Random(seed)
     parts = [p for p in layout["parts"] if p["floor"] == floor]
     width, depth = max(p["x"] + p["w"] for p in parts), max(p["y"] + p["d"] for p in parts)
-    picture = Image.new("L", (round(width * scale) + 2 * margin, round(depth * scale) + 2 * margin), 255)
-    d = ImageDraw.Draw(picture)
+    picture = paper(round(width * scale) + 2 * margin, round(depth * scale) + 2 * margin)
+    d = Pen(picture)
     half = {"solid": 0.12, "double": 0.12, "thin": 0.03}[walls] * scale
 
     def at(x: float, y: float) -> Tuple[float, float]:
@@ -53,17 +59,15 @@ def draw(layout: Dict[str, Any], floor: int = 1, walls: str = "solid", scale: fl
         for e in edges:
             bar(*e, half - max(1.5, scale * 0.05), 255)
         if hatched:
-            inner = Image.new("L", picture.size, 0)
-            pen = ImageDraw.Draw(inner)
+            height, across_all = picture.shape
+            inner = paper(across_all, height, 0)
+            pen = Pen(inner)
             for x1, y1, x2, y2 in edges:
                 (a, b), (c, e) = at(min(x1, x2), min(y1, y2)), at(max(x1, x2), max(y1, y2))
                 grow = half - max(1.5, scale * 0.05)
                 pen.rectangle((a - grow, b - grow, c + grow, e + grow), fill=255)
-            lines = Image.new("L", picture.size, 255)
-            pen = ImageDraw.Draw(lines)
-            for x in range(-picture.height, picture.width, 5):
-                pen.line((x, 0, x + picture.height, picture.height), fill=70)
-            picture.paste(lines, (0, 0), inner)
+            slanting = _slanting(across_all, height, 5, 70)
+            picture[inner > 0] = slanting[inner > 0]
     for p in parts if windows else []:
         reach = max(half, 0.1 * scale)
         for side, outer, long in (("N", p["y"] < 0.01, p["w"]), ("S", p["y"] + p["d"] > depth - 0.01, p["w"]), ("W", p["x"] < 0.01, p["d"]), ("E", p["x"] + p["w"] > width - 0.01, p["d"])):
@@ -119,20 +123,17 @@ def draw(layout: Dict[str, Any], floor: int = 1, walls: str = "solid", scale: fl
             text = f"{p['code']}\n{p['name']}" if p.get("code") else p["name"]
             if sizes:
                 text += f"\n{p['w']:.1f} x {p['d']:.1f} m"
-            f = _font(min(0.6 * scale, (x2 - x1) / max(len(t) for t in text.split("\n")) * 1.6))
-            box = d.multiline_textbbox(((x1 + x2) / 2, (y1 + y2) / 2), text, font=f, anchor="mm", align="center")
-            d.rectangle((box[0] - 3, box[1] - 3, box[2] + 3, box[3] + 3), fill=255)
-            d.multiline_text(((x1 + x2) / 2, (y1 + y2) / 2), text, font=f, fill=0, anchor="mm", align="center")
+            d.text(((x1 + x2) / 2, (y1 + y2) / 2), text, min(0.6 * scale, (x2 - x1) / max(len(t) for t in text.split("\n")) * 1.6), paper=True)
     (x1, y1), (x2, y2) = at(0, 0), at(width, depth)  # a line with the length, outside
     d.line((x1, y1 - 45, x2, y1 - 45), fill=0, width=1)
     for x in (x1, x2):
         d.line((x, y1 - 52, x, y1 - 20), fill=0, width=1)
-    d.text(((x1 + x2) / 2, y1 - 58), f"{width:.2f} m", font=_font(16), fill=0, anchor="mm")
-    d.text((x1, y2 + 45), f"FLOOR PLAN  LEVEL {floor}   SCALE 1:100   SHEET {luck.randint(1, 20)}", font=_font(18), fill=0)
+    d.text(((x1 + x2) / 2, y1 - 58), f"{width:.2f} m", 16)
+    d.text((x1, y2 + 45), f"FLOOR PLAN  LEVEL {floor}   SCALE 1:100   SHEET {luck.randint(1, 20)}", 18, middle=False)
     return picture
 
 
-def surveyed(layout: Dict[str, Any], floor: int = 1, scale: float = 26, labels: bool = True, seed: int = 1) -> Image.Image:
+def surveyed(layout: Dict[str, Any], floor: int = 1, scale: float = 26, labels: bool = True, seed: int = 1) -> Grey:
     """
     As a surveyor measures an old building: thick outer walls with slanting lines and windows in niches, thin walls inside as two fine lines,
     basins and showers, porches with steps, chains of measures on two sides, a title with two scales below.
@@ -140,8 +141,8 @@ def surveyed(layout: Dict[str, Any], floor: int = 1, scale: float = 26, labels: 
     luck, parts = random.Random(seed), truth(layout, floor)
     width, depth = max(p["x"] + p["w"] for p in parts), max(p["y"] + p["d"] for p in parts)
     margin, thick, fine = 190, 0.45 * scale, 0.1 * scale
-    picture = Image.new("L", (round(width * scale) + 2 * margin, round(depth * scale) + 2 * margin + 60), 255)
-    d = ImageDraw.Draw(picture)
+    picture = paper(round(width * scale) + 2 * margin, round(depth * scale) + 2 * margin + 60)
+    d = Pen(picture)
 
     def at(x: float, y: float) -> Tuple[float, float]:
         return x * scale + margin, y * scale + margin
@@ -160,10 +161,7 @@ def surveyed(layout: Dict[str, Any], floor: int = 1, scale: float = 26, labels: 
             if not (ox or oy):
                 (a, b), (c, e) = at(x1, y1), at(x2, y2)
                 d.rectangle((a - fine + less, b - fine + less, c + fine - less, e + fine - less), fill=ink)
-    hatch = Image.new("L", picture.size, 255)
-    pen = ImageDraw.Draw(hatch)
-    for x in range(-picture.height, picture.width, 6):
-        pen.line((x, 0, x + picture.height, picture.height), fill=60)
+    hatch = _slanting(picture.shape[1], picture.shape[0], 6, 60)
     for less in (0.0, 2.0):
         for x1, y1, x2, y2, ox, oy in walls:
             if ox or oy:
@@ -171,7 +169,7 @@ def surveyed(layout: Dict[str, Any], floor: int = 1, scale: float = 26, labels: 
                 box = (round(min(a, a + ox * thick) + less - fine), round(min(b, b + oy * thick) + less - fine),
                        round(max(c, c + ox * thick) - less + fine), round(max(e, e + oy * thick) - less + fine))
                 if less:
-                    picture.paste(hatch.crop(box), box[:2])
+                    picture[box[1]:box[3], box[0]:box[2]] = hatch[box[1]:box[3], box[0]:box[2]]
                 else:
                     d.rectangle(box, fill=0)
     for p in parts:
@@ -212,15 +210,14 @@ def surveyed(layout: Dict[str, Any], floor: int = 1, scale: float = 26, labels: 
             for n in range(int(p["w"] // 1.1)):
                 a, b = x1 + fine + 3 + n * 1.05 * scale, y1 + fine + 2
                 d.rectangle((a, b, a + 0.55 * scale, b + 0.45 * scale), outline=0)
-                d.ellipse((a + 3, b + 2, a + 0.55 * scale - 3, b + 0.45 * scale - 2), outline=0)
+                d.arc((a + 3, b + 2, a + 0.55 * scale - 3, b + 0.45 * scale - 2))
         elif p["kind"] in KINDS and p["w"] > 4:  # a cupboard along the wall, and a hearth
             a, b = x1 + fine + 2, y2 - fine - 0.6 * scale
             for n in range(3):
                 d.rectangle((a + n * 0.9 * scale, b, a + (n + 1) * 0.9 * scale, b + 0.55 * scale), outline=0)
         if labels and (p["kind"] in KINDS or p["kind"] in SHAFTS):
             text = f"{p['code']}\n{p['name']}".strip().upper()
-            f = _font(min(0.42 * scale, (x2 - x1) / max(len(t) for t in text.split("\n")) * 1.5))
-            d.multiline_text(((x1 + x2) / 2, (y1 + y2) / 2), text, font=f, fill=0, anchor="mm", align="center")
+            d.text(((x1 + x2) / 2, (y1 + y2) / 2), text, min(0.42 * scale, (x2 - x1) / max(len(t) for t in text.split("\n")) * 1.5))
     right, low = at(width, depth)
     x = margin + (right - margin) * luck.uniform(0.25, 0.7)  # a porch with steps
     y, w = low + thick + fine, 2.2 * scale
@@ -235,11 +232,11 @@ def surveyed(layout: Dict[str, Any], floor: int = 1, scale: float = 26, labels: 
             d.line((x, y - 7, x, y + (30 if y < margin else 7)), fill=70)
             d.line((x - 4, y + 4, x + 4, y - 4), fill=0, width=2)
             if n:
-                d.text((x - 60, y - 9), f"{luck.randint(3, 40)}'-{luck.randint(0, 11)} 1/2\"", font=_font(11), fill=0, anchor="mm")
+                d.text((x - 60, y - 9), f"{luck.randint(3, 40)}'-{luck.randint(0, 11)} 1/2\"", 11)
     d.line((margin - thick - 40, margin - thick, margin - thick - 40, low + thick), fill=70)
     for y in (margin - thick, (margin + low) / 2, low + thick):
         d.line((margin - thick - 52, y, margin - thick - 8, y), fill=70)
-    d.text((margin + (right - margin) / 2, low + thick + 125), "FIRST FLOOR PLAN", font=_font(20), fill=0, anchor="mm")
+    d.text((margin + (right - margin) / 2, low + thick + 125), "FIRST FLOOR PLAN", 20)
     d.line((margin + (right - margin) / 2 - 100, low + thick + 140, margin + (right - margin) / 2 + 100, low + thick + 140), fill=0, width=3)
     for x in (margin + 40, right - 260):
         for n in range(5):
@@ -248,74 +245,69 @@ def surveyed(layout: Dict[str, Any], floor: int = 1, scale: float = 26, labels: 
     return picture
 
 
-def on_a_sheet(picture: Image.Image, names: Tuple[str, ...] = ("PROJECT", "NEW ACADEMIC BLOCK", "DRAWN BY", "DATE", "SCALE 1:100", "SHEET 4 OF 9")) -> Image.Image:
+def on_a_sheet(picture: Grey, names: Tuple[str, ...] = ("PROJECT", "NEW ACADEMIC BLOCK", "DRAWN BY", "DATE", "SCALE 1:100", "SHEET 4 OF 9")) -> Grey:
     """As it comes from an office: a double frame around everything, with the title in boxes of its own at the right."""
-    w, h, side, edge = picture.width, picture.height, 210, 60
-    sheet = Image.new("L", (w + side + 3 * edge, h + 2 * edge), 255)
-    sheet.paste(picture, (edge + 20, edge))
-    d = ImageDraw.Draw(sheet)
-    d.rectangle((14, 14, sheet.width - 15, sheet.height - 15), outline=0, width=2)
-    d.rectangle((22, 22, sheet.width - 23, sheet.height - 23), outline=0, width=4)
-    left, step = sheet.width - side - 23, (sheet.height - 46) / len(names)
-    d.line((left, 22, left, sheet.height - 23), fill=0, width=3)
+    (h, w), side, edge = picture.shape, 210, 60
+    width, height = w + side + 3 * edge, h + 2 * edge
+    sheet = paper(width, height)
+    paste(sheet, picture, edge + 20, edge)
+    d = Pen(sheet)
+    d.rectangle((14, 14, width - 15, height - 15), outline=0, width=2)
+    d.rectangle((22, 22, width - 23, height - 23), outline=0, width=4)
+    left, step = width - side - 23, (height - 46) / len(names)
+    d.line((left, 22, left, height - 23), fill=0, width=3)
     for n, words in enumerate(names):
         y = 22 + n * step
-        d.line((left, y, sheet.width - 23, y), fill=0, width=2)
-        d.text((left + 12, y + 14), words, font=_font(17), fill=0)
+        d.line((left, y, width - 23, y), fill=0, width=2)
+        d.text((left + 12, y + 14), words, 17, middle=False)
     return sheet
 
 
-def two_floors_on_one_sheet(layout: Dict[str, Any], apart: float = 1.4) -> Image.Image:
+def two_floors_on_one_sheet(layout: Dict[str, Any], apart: float = 1.4) -> Grey:
     """The upper floor above the ground floor in one frame, closer together than a corridor is wide, with a broken line between them."""
-    def alone(floor: int) -> Image.Image:
+    def alone(floor: int) -> Grey:
         right, bottom = (max(p[at] + p[size] for p in layout["parts"] if p["floor"] == floor) for at, size in (("x", "w"), ("y", "d")))
-        return draw(layout, floor, windows=True).crop((78, 78, round(24 * right) + 102, round(24 * bottom) + 102))  # without its title and its measures
+        return draw(layout, floor, windows=True)[78:round(24 * bottom) + 102, 78:round(24 * right) + 102]  # without its title and its measures
 
     upper, ground = alone(2), alone(1)
     between = round(apart * 22)
-    sheet = Image.new("L", (max(upper.width, ground.width) + 80, upper.height + ground.height + between + 60), 255)
-    sheet.paste(upper, (40, 30))
-    sheet.paste(ground, (40, 30 + upper.height + between))
-    d, y = ImageDraw.Draw(sheet), 30 + upper.height + between // 2
-    for x in range(6, sheet.width - 6, 16):
+    width, height, middle = max(upper.shape[1], ground.shape[1]) + 80, len(upper) + len(ground) + between + 60, 30 + len(upper)
+    sheet = paper(width, height)
+    paste(sheet, upper, 40, 30)
+    paste(sheet, ground, 40, middle + between)
+    d, y = Pen(sheet), middle + between // 2
+    for x in range(6, width - 6, 16):
         d.line((x, y, x + 9, y), fill=0, width=3)
-    d.rectangle((3, 3, sheet.width - 4, sheet.height - 4), outline=0, width=5)
+    d.rectangle((3, 3, width - 4, height - 4), outline=0, width=5)
     return sheet
 
 
-def scanned(picture: Image.Image, degrees: float = 1.2, seed: int = 2) -> Image.Image:
+def scanned(picture: Grey, degrees: float = 1.2, seed: int = 2) -> Grey:
     """Paper that lay a little crooked, grey and with dust."""
     luck = random.Random(seed)
-    out = picture.rotate(degrees, expand=True, fillcolor=250, resample=Image.Resampling.BICUBIC).filter(ImageFilter.GaussianBlur(0.8))
-    out = Image.blend(out, Image.effect_noise(out.size, 40), 0.12)
-    d = ImageDraw.Draw(out)
+    out = blurred(pictures.rotated(picture, degrees, larger=True, fill=250), 0.8)
+    (h, w) = out.shape
+    out = mixed(out, noise(w, h, 40, seed), 0.12)
+    d = Pen(out)
     for _ in range(80):
-        x, y = luck.randrange(out.width), luck.randrange(out.height)
-        d.ellipse((x, y, x + 2, y + 2), fill=80)
+        x, y = luck.randrange(w), luck.randrange(h)
+        d.arc((x, y, x + 2, y + 2), fill=80, width=-1)
     return out
 
 
-def photographed(picture: Image.Image, seed: int = 3, poor: bool = False) -> Image.Image:
+def photographed(picture: Grey, seed: int = 3, poor: bool = False) -> Grey:
     """The paper on a table, seen from the side, with a shadow. `poor`: more of everything, small and blurred."""
     luck = random.Random(seed)
-    w, h = picture.size
+    h, w = picture.shape
     lean = 0.10 if poor else 0.05
     corners = [(luck.uniform(0.01, lean) * w, luck.uniform(0.01, lean) * h), (luck.uniform(0.01, lean) * w, (1 - luck.uniform(0.01, lean)) * h),
                ((1 - luck.uniform(0.01, lean)) * w, (1 - luck.uniform(0.01, lean)) * h), ((1 - luck.uniform(0.01, lean)) * w, luck.uniform(0.01, lean) * h)]
-    paper = Image.new("L", (w, h), 0)
-    from backend.plan_sight import homography
-
-    seen = picture.convert("RGBA").transform((w, h), Image.Transform.PERSPECTIVE, homography(corners, [(0, 0), (0, h), (w, h), (w, 0)]), resample=Image.Resampling.BICUBIC)
-    paper = Image.new("RGBA", (w, h), (92, 84, 70, 255))
-    paper.alpha_composite(seen)
-    out = paper.convert("L")
-    shade = Image.linear_gradient("L").rotate(luck.choice((0, 90, 180))).resize((w, h))
-    out = Image.composite(out, out.point(lambda v: int(v * (0.45 if poor else 0.65))), shade)
-    out = out.filter(ImageFilter.GaussianBlur(1.6 if poor else 0.9))
-    out = Image.blend(out, Image.effect_noise(out.size, 60), 0.14 if poor else 0.07)
-    if poor:
-        out = out.resize((int(w * 0.62), int(h * 0.62)))
-    return out
+    out = far(picture, corners, 84)
+    across, down = np.linspace(0, 1, w), np.linspace(0, 1, h)[:, None]
+    light = luck.choice((down, across, 1 - down))  # the shadow falls from one side
+    out = (out * (light + (1 - light) * (0.45 if poor else 0.65))).astype(np.uint8)
+    out = mixed(blurred(out, 1.6 if poor else 0.9), noise(w, h, 60, seed), 0.14 if poor else 0.07)
+    return pictures.resized(out, int(w * 0.62), int(h * 0.62)) if poor else out
 
 
 def truth(layout: Dict[str, Any], floor: int = 1) -> List[Dict[str, Any]]:

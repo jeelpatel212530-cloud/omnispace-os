@@ -8,7 +8,10 @@ State and order of work are in `progress.md`; this is only what one cannot see f
 Jeel, 10:48: a language model shall see plans, photos and PDFs and make buildings from them; amenities such as playground, parking, hostel, pool; institutions make their own roles, and nobody can give more than they have themselves.
 Jeel, 11:44: Gemini and Codex test them in the browser. The order is: their findings worked in, everything green, then `main`, then the question about the deploy.
 
-**Jeel, 14:44: "Wait for the fix".** Pillow 13.0.0 has CVE-2026-137940 (GHSA-rr9w-vmjp-9cg9, a crash in `ImageMath`, which OmniSpace does not use), and there is no corrected version. So: no exception in `pip-audit`, nothing skipped, and **nothing new goes into `main` until a corrected Pillow is out** and every test has passed with it (`requirements.lock` and `requirements-dev.lock` have to be made again then). The work goes on on this branch. The notebook for the graphics card takes this branch meanwhile; set it back to `main` when the additions are there.
+**Pillow is gone.** Pillow 13.0.0 has CVE-2026-137940 (GHSA-rr9w-vmjp-9cg9) without a corrected version. Jeel, 14:44: "Wait for the fix"; 14:53: "just use something better than this one". So OpenCV
+(`opencv-python-headless`, Apache 2.0, no known open weakness on that day) took its place, in the app, in the tests and in both lock files. `backend/pictures.py` is the only place in the app that calls it.
+Two things to know: OpenCV can open many more kinds of files than people need here, so only the kinds on the list, told by their first bytes, ever get to it; and its own limit of pixels counts only if it is set
+before OpenCV is loaded, so the size is read from the head of the file first. On a Mac without Docker it needs macOS 15 or newer. The notebook for the graphics card takes this branch meanwhile; set it back to `main` when the additions are there.
 
 | What | State | Read |
 |---|---|---|

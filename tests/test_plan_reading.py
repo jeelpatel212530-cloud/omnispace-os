@@ -3,24 +3,24 @@
 from __future__ import annotations
 
 import base64
-import io
 import json
 from unittest.mock import patch
+
+import cv2
+import numpy as np
 
 from backend import plan_geometry
 from backend.plan_files import read_plan
 from backend.plan_reading import hard_to_read, how_large, json_in, understood, words_in
-from tests import drawings
+from tests import drawings, pen
 from tests.campus_case import COLLEGE, CampusCase
 from tests.test_building_plans import wrong
 
 BLOCK = "A two-floor academic block with 8 classrooms and 2 laboratories and an office on each floor, stairs and a lift"
 
 
-def as_file(picture, kind: str = "PNG") -> bytes:
-    out = io.BytesIO()
-    picture.save(out, kind)
-    return out.getvalue()
+def as_file(picture, kind: str = "png") -> bytes:
+    return bytes(cv2.imencode(f".{kind}", picture)[1])
 
 
 class TestWords(CampusCase):
@@ -80,12 +80,8 @@ class TestDrawings(DrawingCase):
 
     def test_floors_beside_each_other_on_one_sheet(self) -> None:
         """As drawing programs and scans of large sheets have them."""
-        from PIL import Image
         there = drawings.plan(BLOCK)
-        one, two = drawings.draw(there, 1), drawings.draw(there, 2)
-        sheet = Image.new("L", (one.width, one.height + two.height), 255)
-        sheet.paste(one, (0, 0))
-        sheet.paste(two, (0, one.height))
+        sheet = np.vstack([drawings.draw(there, 1), drawings.draw(there, 2)])
         for name, data in (("block.dxf", plan_geometry.as_dxf(there, "Block").encode()), ("sheet.png", as_file(sheet))):
             with self.subTest(name=name):
                 plan = self.read(name, data)
@@ -112,9 +108,8 @@ class TestDrawings(DrawingCase):
         self.assertAlmostEqual(plan["size"]["w"] / max(p["x"] + p["w"] for p in first), 1, delta=0.2)  # from the doors
 
     def test_a_drawing_that_was_hard_to_read_says_so(self) -> None:
-        from PIL import Image, ImageDraw
-        sketch = Image.new("L", (900, 600), 255)  # one outer wall, a room in the corner, and the rest open
-        d = ImageDraw.Draw(sketch)
+        sketch = pen.paper(900, 600)  # one outer wall, a room in the corner, and the rest open
+        d = pen.Pen(sketch)
         d.rectangle((60, 60, 840, 540), outline=0, width=6)
         d.line((60, 300, 330, 300), fill=0, width=6)
         d.line((330, 60, 330, 240), fill=0, width=6)
@@ -207,8 +202,7 @@ class TestDrawings(DrawingCase):
         ):
             with self.subTest(name=name, data=data[:20]):
                 self.refused(self.send(name, data), 400, word)
-        from PIL import Image
-        self.refused(self.send("tree.jpg", as_file(Image.effect_noise((900, 700), 60), "JPEG")), 400, "no rooms with closed walls", "sketch")
+        self.refused(self.send("tree.jpg", as_file(pen.noise(900, 700, 60), "jpg")), 400, "no rooms with closed walls", "sketch")
 
 
 class TestNames(DrawingCase):
@@ -309,20 +303,18 @@ class TestNames(DrawingCase):
         self.assertEqual(len(self.asked), 1)
 
     def test_a_sketch_without_walls_is_read_by_the_model(self) -> None:
-        from PIL import Image, ImageDraw
-        sketch = Image.new("L", (1000, 700), 255)
-        ImageDraw.Draw(sketch).text((200, 200), "Room A   Room B", fill=0)
+        sketch = pen.paper(1000, 700)
+        pen.Pen(sketch).text((200, 200), "Room A   Room B", 14)
         self.answers = [{"rooms": [{"text": "Class 1", "kind": "classroom", "box": [100, 100, 500, 400]}, {"text": "Class 2", "kind": "classroom", "box": [500, 100, 900, 400]},
                                    {"text": "Corridor", "kind": "corridor", "box": [100, 400, 900, 520]}, {"text": "again", "kind": "office", "box": [110, 110, 490, 390]}, {"text": "bad", "box": [1, 2]}]}]
-        plan = self.read("sketch.jpg", as_file(sketch, "JPEG"), length=30)
+        plan = self.read("sketch.jpg", as_file(sketch, "jpg"), length=30)
         self.assertEqual(sorted(p["name"] for p in plan["layout"]["parts"]), ["Class 1", "Class 2", "Corridor"])
         self.assertAlmostEqual(plan["size"]["w"], 30, delta=0.5)
         self.assertIn("Compare every room", " ".join(n["text"] for n in plan["notes"]))
 
     def test_a_picture_of_something_else_is_no_plan(self) -> None:
-        from PIL import Image
         self.answers = [{"rooms": [], "shows": "A large school building of brick <b>from</b> outside."}]
-        self.refused(self.send("school.jpg", as_file(Image.effect_noise((900, 700), 60), "JPEG")), 400, "does not look like a floor plan", "school building of brick", "in words")
+        self.refused(self.send("school.jpg", as_file(pen.noise(900, 700, 60, seed=8), "jpg")), 400, "does not look like a floor plan", "school building of brick", "in words")
 
     def test_a_service_outside_sees_a_drawing_only_when_somebody_allows_it_for_this_one(self) -> None:
         from backend.ai_models import OutsideModel

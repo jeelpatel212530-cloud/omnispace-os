@@ -17,7 +17,7 @@ somebody has ticked "I have compared this plan with the drawing".
 | A sketch by hand | Closed walls are found like in a drawing. Without them the language model has to say where the rooms are |
 | DWG, Revit, IFC, SketchUp, HEIC, Word, PowerPoint | Not possible. The page says what to save it as |
 
-At most 10 MB, 8 floors in one file, 400 rooms.
+At most 10 MB, 80 million pixels, 8 floors in one file, 400 rooms.
 
 ## The steps
 
@@ -30,7 +30,7 @@ At most 10 MB, 8 floors in one file, 400 rooms.
 ## How it works
 
 1. `backend/plan_files.py`, a separate program with a limit of time and memory and without any secret of the server, opens the file.
-2. `backend/plan_sight.py` finds walls, closes doors, and takes what is enclosed as rooms. This is arithmetic (NumPy), no language model: the same drawing always gives the same rooms, and nobody can write
+2. `backend/plan_sight.py` finds walls, closes doors, and takes what is enclosed as rooms. This is arithmetic (NumPy and OpenCV), no language model: the same drawing always gives the same rooms, and nobody can write
    something into a drawing that changes it.
 3. Words that the file holds are used as they are. Otherwise the rooms are cut out and shown, numbered, to the language model (`backend/plan_reading.py`). It only says what is written in room No. 7;
    where No. 7 is was found in step 2. What it answers is checked like a form: kinds from the list, numbers and names with a limit. An instruction in a drawing is only a strange name.
@@ -55,8 +55,8 @@ Measured on 29 December 2026. "At the right place" means that the found room and
 
 | Drawing | Rooms at the right place | Rooms that are not there |
 | --- | --- | --- |
-| Modern building, 60 without windows | 801 of 880 (91 of 100) | 85 |
-| Modern building, 60 with windows | 794 of 880 (90 of 100) | 81 |
+| Modern building, 60 without windows | 837 of 880 (95 of 100) | 64 |
+| Modern building, 60 with windows | 812 of 880 (92 of 100) | 88 |
 | Old building with thick walls, all 12 | 158 of 176 (90 of 100) | 18 |
 
 **Real drawings from Wikimedia Commons, walls alone.** Much worse. Take these as a first sketch and correct it, or draw the building new:
