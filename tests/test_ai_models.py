@@ -119,7 +119,7 @@ class TestPrompts(unittest.TestCase):
 
 
 KNOWN = {"task/1": "4b8098911475", "design/2": "6ba0350c5bb1", "campus/1": "483e21f7cb9c", "rooms_only/1": "56e560d901ea", "building/1": "01e289941df2", "listen/1": "b6153d4eeb30",
-         "read_rooms/1": "ec08c2bdcaf3", "read_drawing/1": "6966e67a435c"}
+         "read_rooms/1": "ec08c2bdcaf3", "read_drawing/1": "656dd4eece5e"}
 
 if __name__ == "__main__":
     unittest.main()

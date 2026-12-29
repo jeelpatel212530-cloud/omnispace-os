@@ -127,14 +127,17 @@ class BuildingPlans:
         by, notes, seen = "drawing", [], {}  # type: str, List[Dict[str, Any]], Dict[int, Dict[int, Tuple[str, str]]]
         sheets = [s for s in read if len(s["rooms"]) > 1]
         if not sheets:  # a sketch, for example: only a model can tell where the rooms are
+            shows = ""
             for sheet in read[:2]:
-                boxes, names, name = ask_rooms(sheet, self._asker(tenant_id, outside))
+                boxes, names, name, shows = ask_rooms(sheet, self._asker(tenant_id, outside))
                 if len(boxes) > 1:
                     seen[id(sheet)], by = names, name
                     sheets.append({**sheet, "rooms": [[list(b)] for b in boxes], "door": 0.0})
                     seen[id(sheets[-1])] = names
             if not sheets:
                 can = self._sees(tenant_id)
+                if shows:
+                    raise ValueError(f"This does not look like a floor plan. The language model sees: {shows}. A photo from outside does not show the rooms: describe such a building in words above.")
                 raise ValueError("No rooms with closed walls were found in this drawing. A picture taken straight from above, in good light and with nothing else on it, works better; best is the PDF or DXF from the drawing program." + (
                     "" if can["own"] or outside else " A sketch by hand needs a language model that sees pictures, and your institution has none connected."))
             notes.append({"kind": "assumed", "text": "No clear walls were found, so a language model said where the rooms are. Compare every room with the drawing."})

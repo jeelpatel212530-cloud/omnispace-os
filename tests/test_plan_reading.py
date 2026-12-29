@@ -275,6 +275,11 @@ class TestNames(DrawingCase):
         self.assertAlmostEqual(plan["size"]["w"], 30, delta=0.5)
         self.assertIn("Compare every room", " ".join(n["text"] for n in plan["notes"]))
 
+    def test_a_picture_of_something_else_is_no_plan(self) -> None:
+        from PIL import Image
+        self.answers = [{"rooms": [], "shows": "A large school building of brick <b>from</b> outside."}]
+        self.refused(self.send("school.jpg", as_file(Image.effect_noise((900, 700), 60), "JPEG")), 400, "does not look like a floor plan", "school building of brick", "in words")
+
     def test_a_service_outside_sees_a_drawing_only_when_somebody_allows_it_for_this_one(self) -> None:
         from backend.ai_models import OutsideModel
         from backend.local_llm import LocalModel

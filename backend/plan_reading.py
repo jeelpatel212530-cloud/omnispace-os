@@ -144,8 +144,8 @@ def ask_names(sheet: Dict[str, Any], missing: List[int], ask: Ask) -> Tuple[Dict
     return found, by
 
 
-def ask_rooms(sheet: Dict[str, Any], ask: Ask) -> Tuple[List[Box], Dict[int, Tuple[str, str]], str]:
-    """When no walls were found, a sketch by hand for example: the model says itself where the rooms are."""
+def ask_rooms(sheet: Dict[str, Any], ask: Ask) -> Tuple[List[Box], Dict[int, Tuple[str, str]], str, str]:
+    """When no walls were found, a sketch by hand for example: the model says itself where the rooms are, or what else the picture shows."""
     said, who = ask(READ_DRAWING, [{"text": "This is the drawing."}, {"mime": "image/jpeg", "data": sheet["picture"]}])
     width, height = sheet["size"]
     boxes: List[Box] = []
@@ -163,7 +163,7 @@ def ask_rooms(sheet: Dict[str, Any], ask: Ask) -> Tuple[List[Box], Dict[int, Tup
         kind = str(room.get("kind") or "")
         names[len(boxes)] = (str(room.get("text") or "")[:200], kind if kind in TITLES else "")
         boxes.append(box)
-    return boxes, names, who
+    return boxes, names, who, re.sub(r"[^\w ,.'-]", " ", str((said or {}).get("shows") or ""))[:120].strip(" .")
 
 
 def _part_of(a: Box, b: Box) -> float:

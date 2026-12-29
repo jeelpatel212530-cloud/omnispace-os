@@ -1217,6 +1217,8 @@ class AICopilotAgent:
             types = {KINDS[k].unit_type for k in kinds} | set(kinds)
             if called or any(r["type"] in types or any(re.search(rf"\b{re.escape(KINDS[k].title.lower())}\b", r["name"].lower()) for k in kinds) for r in rooms.all):
                 return None  # a building or a room of this name or kind
+            if self.knowledge is not None and self.knowledge.quote(a.tenant_id, a.role, text):
+                return None  # nobody has added it as a place, but a document speaks about it
             what = f"no {KINDS[kinds[0]].title.lower()}" if len(kinds) == 1 else "no place for that" if kinds else "no place besides the buildings"
             return Answer(f"There is {what} here that I know of. Your admin can add places under Find your way.", "campus_places")
         meant.sort(key=lambda p: p["name"])
