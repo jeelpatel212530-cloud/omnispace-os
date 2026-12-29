@@ -114,7 +114,7 @@ _SUMMARY = re.compile(
     r"\b(?:campus\s+(?:status|summary|overview|briefing|occupancy)|status\s+briefing|(?:daily|live|campus)\s+(?:campus\s+)?briefing|briefing|room\s+summary"
     r"|occupancy\s+summary|executive\s+summary|what(?:'s|\s+is)\s+the\s+status)\b"
 )
-_ALL_ROOMS = re.compile(r"\b(?:list|show|which|what)\b.*\b(?:rooms?|halls?|spaces?|classrooms?|labs?)\b.*\b(?:have|has|with|in|are\s+there|more\s+than|bigger)\b|\ball\s+(?:the\s+)?rooms\b"
+_ALL_ROOMS = re.compile(r"\b(?:list|show|which|what)\b.*\b(?:rooms?|halls?|spaces?|classrooms?|labs?)\b.*\b(?:have|has|with|in|of|belong|are\s+there|more\s+than|bigger)\b|\ball\s+(?:the\s+)?rooms\b"
                         r"|^(?:the\s+)?(?:rooms|classrooms|labs|halls)\s+(?:in|of)\s+(?!.*\b(?:are|is|was|were|costs?|for|free|dirty|need|have|with)\b)[\w' ]{2,40}[?.!,]*(?:\s*please)?[?.!]*$")
 _SEATS_OF_ALL = re.compile(r"\bhow\s+many\s+(?:seats|people|students|chairs|places|persons)\b(?!\s+(?:are|is)\s+(?:in|there\s+now))|\bcapacity\b|\b(?:total|all)\b.*\bseats\b")
 # Answers about rooms that a question gets because of one word in it, like "class" or "find", although no room is meant
