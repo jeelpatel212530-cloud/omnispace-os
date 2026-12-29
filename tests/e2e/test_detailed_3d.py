@@ -284,7 +284,11 @@ def with_all_details(browser: Browser) -> None:
       const { model } = await api(`/api/v1/buildings/${encodeURIComponent(state.data.buildings.find((b) => b.name === "Raman Block").building_id)}/model?tenant_id=${here()}`);
       const box = Object.assign(document.createElement("div"), { id: "finest" });
       box.style.cssText = "position: fixed; inset: 0; z-index: 9999; background: #000";
-      box.innerHTML = '<canvas id="finest3d" style="position: absolute; inset: 0; width: 100%; height: 100%"></canvas><canvas id="finestNames" style="position: absolute; inset: 0; width: 100%; height: 100%"></canvas>';
+      for (const id of ["finest3d", "finestNames"]) { // not as text: the page allows no style in it
+        const canvas = Object.assign(document.createElement("canvas"), { id });
+        canvas.style.cssText = "position: absolute; inset: 0; width: 100%; height: 100%";
+        box.append(canvas);
+      }
       document.body.append(box);
       window.seen = { floor: 1, outside: true };
       window.finest = building3d.solid(document.getElementById("finest3d"), document.getElementById("finestNames"), () => ({ parts: model.parts, storey: model.storey, floors: model.floors.length, size: model.size, title: "Raman Block", lines: [], chosen: "", ...window.seen }), () => {}, () => {}, { level: 0, fixed: true });

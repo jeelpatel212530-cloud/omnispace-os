@@ -75,18 +75,24 @@ one looks around in a room and walks through its doors. The names of the rooms a
 
 **What is real and what is made up.** Rooms, corridors, doors, stairs, lifts, sizes and the height of a floor are from the plan. The plan knows no windows, no furniture and no materials, so all of these are made up by fixed rules, and
 the text under the picture says so: windows in outer walls where the open air is, chairs as many as the plan has seats (or as many as fit), a board beside the door, trees and a lawn around the house. How the steps lie in their shaft is made up too.
-Nobody should order furniture or count windows from this picture. The glTF file still holds only what is in the plan.
+Made up as well: the lamps and how bright a room is (a look, not a calculation of lux), fans, air conditioners, posters, what is written on the boards, tanks and solar panels on the roof, beds, benches and bicycles. Real are the signs beside the
+doors (number and name from the plan) and the name of the building over its entrances. Nobody should order furniture, plan lamps or count windows from this picture. The glTF file still holds only what is in the plan.
 
 **The simple one** is the view that was there before: coloured boxes on a canvas, without a library, with floors that can be pulled apart. It is there with one tick (*Simple drawing*, remembered on this device), and by itself when a device has no
 graphics chip that can do it, when the files do not come, when the chip gives up, or when one picture takes longer than about a fifth of a second even in the fastest setting. The flat plan is SVG as before: every room is an element
 that the keyboard and a screen reader reach, and everything that can be done in 3D can be done there.
 
+**What the two best levels add.** In the room where one stands: light from its lamps and windows, darker corners, soft shadows under and between things, sun through the windows, what shines reflects a lit room, and furniture within some metres
+is finely made (bent tubes, single books, keys, cups). Outside: windows with a room behind the glass, trees with leaves, beds, clouds, hills. The light is worked out once for a floor and kept in the colours of its walls and things, so it costs
+nothing for each picture. Levels three and four leave all of it out, so a weak device draws what it drew before.
+
 **How it gets fast enough.** It is drawn only while something moves. It begins with fine detail and goes down by itself (sharpness, shadows, simpler furniture) when a picture takes more than 45 ms: four steps, `LEVELS` in `building_3d.js`.
 From outside no furniture is drawn, and of an open floor only that one. Numbers are in [TEST_REPORT.md](TEST_REPORT.md).
 
 **Three.js** (MIT License) is in `frontend/vendor/`, one file with only the parts that are used, 552 kB, 137 kB compressed. It comes from the own server, not from the internet, and is loaded only when somebody opens 3D; there is still no build
-step. For a newer version: `scripts/make_three.sh`. Pictures of surfaces (wood, brick, terrazzo, lawn) are calculated in `building_3d.js`, and the furniture is made of simple bodies in `building_furniture.js`: no picture, model or texture of anybody else is in it.
+step. For a newer version: `scripts/make_three.sh`. Pictures of surfaces (wood, brick, terrazzo, lawn) are calculated in `building_3d.js`, and the furniture is made of simple bodies in `building_furniture.js` and `building_fine.js`; posters, boards and leaves are drawn on a canvas in `building_pictures.js`: no picture, model or texture of anybody else is in it.
 
 Code: `backend/plan_words.py` (reading), `backend/plan_geometry.py` (drawing and checks), `backend/building_plans.py` (versions,
 publishing), `frontend/building_plans.js`, `frontend/plan_view.js` (the simple view, and which one is shown), `frontend/building_shapes.js` (walls, windows and steps from a plan),
-`building_furniture.js`, `building_3d.js`. Tests: `tests/test_building_plans.py`, `tests/test_building_3d.py`, `tests/e2e/test_detailed_3d.py`.
+`building_furniture.js` (what stands where), `building_fine.js` (the same things finely made, what hangs on walls, plants), `building_light.js` (light and soft shadows, only numbers), `building_pictures.js`, `building_3d.js` (drawing).
+`scripts/make_3d_tryout.py` makes one file with three invented buildings that opens with a double click, to try the view on a device. Tests: `tests/test_building_plans.py`, `tests/test_building_3d.py`, `tests/e2e/test_detailed_3d.py`.

@@ -156,7 +156,7 @@ const planView = (() => {
     let broken = false;
     const lasting = () => $of("Simple").checked || broken;
     const says = () => (why || (where ? `You are in ${where}. Drag to look around, press on the floor to walk there, or use + and −.`
-      : "Rooms, doors, stairs and sizes are from the plan. Windows, furniture, materials and everything around the building are made up. Two fingers move the building."));
+      : "Rooms, doors, stairs and sizes are from the plan. Windows, furniture, lamps, pictures, materials and everything around the building are made up. Two fingers move the building."));
     function show() {
       const is = Boolean(detailed) && !lasting();
       $of("Canvas").classList.toggle("hidden", is);

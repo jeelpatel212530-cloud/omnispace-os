@@ -109,7 +109,7 @@ def test_nothing_comes_from_another_place_and_the_page_says_what_is_made_up() ->
     for name in ("building_shapes.js", "building_furniture.js", "building_light.js", "building_fine.js", "building_pictures.js", "building_3d.js", "plan_view.js"):
         text = (PAGES / name).read_text(encoding="utf-8")
         assert not re.search(r"https?://|fetch\(|importScripts|\beval\(|new Function", text), name
-    assert "Windows, furniture, materials and everything around the building are made up" in (PAGES / "plan_view.js").read_text(encoding="utf-8")
+    assert "Windows, furniture, lamps, pictures, materials and everything around the building are made up" in (PAGES / "plan_view.js").read_text(encoding="utf-8")
 
 
 def test_the_library_has_all_that_the_view_uses() -> None:
