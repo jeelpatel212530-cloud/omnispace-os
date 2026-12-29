@@ -12,6 +12,7 @@ questions here are used nowhere in the training (training/check_apart.py proves 
 
 An exam that is used to get better stops being an exam. So the last word has another one, with another college, which is kept outside of this
 repository until everything is finished: --exam file.py takes it (or EXAM_FILE), and all of it is sealed. training/sample_exam.py shows its form.
+tests/assistant_exam_two.py is a second one to work with, and so all of it is open.
 
 It is not part of the test suite: it needs a language model, and with one on a computer without a graphics card it takes hours.
 """
@@ -423,7 +424,7 @@ def number(cases: List[Any]) -> List[Tuple[str, str, Any]]:
     for case in cases:
         kind = getattr(case, "kind", "Wishes for a task")
         n = seen[kind] = seen.get(kind, 0) + 1
-        found.append((f"{kind} {n}", "open" if n % 2 and OTHER is None else "sealed", case))
+        found.append((f"{kind} {n}", "open" if getattr(OTHER, "OPEN", OTHER is None and n % 2) else "sealed", case))
     return found
 
 

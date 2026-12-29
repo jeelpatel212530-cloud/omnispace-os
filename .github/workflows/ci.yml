@@ -32,6 +32,9 @@ on:
       colleges:
         description: For "examples", how many invented colleges each computer asks about
         default: "8"
+      at_once:
+        description: For "assistant" and "plan words", how many computers at the same time. The account has 20 for everything
+        default: "8"
       seeds:
         description: For "examples", one number for each computer
         default: "[1, 2, 3, 4, 5, 6, 7, 8, 9, 10]"
@@ -363,6 +366,7 @@ jobs:
     timeout-minutes: 240
     strategy:
       fail-fast: false
+      max-parallel: ${{ fromJSON(inputs.at_once || '8') }}
       matrix:
         shard: ["1", "2", "3", "4", "5", "6", "7", "8"]
     env:
@@ -398,6 +402,7 @@ jobs:
     timeout-minutes: 180
     strategy:
       fail-fast: false
+      max-parallel: ${{ fromJSON(inputs.at_once || '8') }}
       matrix:
         shard: ["1", "2", "3", "4", "5", "6", "7", "8"]
     env:
