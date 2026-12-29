@@ -12,7 +12,7 @@ from backend.assistant_model import in_simple_english, in_their_language, not_en
 from backend.knowledge import for_readers
 from backend.local_llm import ANSWER_TOKENS, SHORT_TOKENS, LocalModel
 from backend.other_languages import SAY, language_of, weekdays_in, with_its_day, with_its_place
-from backend.quantities import compared, times_compared
+from backend.quantities import compared, saved, times_compared
 from tests.campus_case import COLLEGE
 from tests.test_knowledge import ModelCase
 
@@ -198,6 +198,16 @@ class TestWithAModel(ModelCase):
         for question, said in (("I bring it back at 7 in the evening.", ["19:00 is later than 18:30."]), ("Ich bringe es um 18:15 Uhr zurück.", ["18:15 is earlier than 18:30."]), ("I bring 15 bicycles back.", []), ("6 pm?", ["18:00 is earlier than 18:30."]), ("It is eleven in the morning.", ["11:00 is earlier than 18:30."])):
             self.assertEqual(times_compared(question, late), said, question)
         self.assertEqual(compared("What do 3 days cost?", ["A bicycle costs 25 rupees a day."]), [])
+        shop = ["A uniform of the wrong size is exchanged within 12 days."]
+        for question in ("I bought it 3 weeks ago.", "Ich habe es vor drei Wochen gekauft."):
+            self.assertEqual(compared(question, shop), ["3 weeks are 21 days, and 21 days is more than 12 days, so that is over the limit."])
+        self.assertEqual(compared("I weigh 46 kilos.", ["Donors weigh at least 50 kilograms."]), ["46 kilograms is less than 50 kilograms, so that is not enough."])
+        for question in ("A boat at half past five in the afternoon?", "Ein Boot um halb sechs nachmittags?", "¿A las cinco y media de la tarde?", "शाम साढ़े पाँच बजे नाव मिलेगी?"):
+            self.assertEqual(times_compared(question, ["The last boat goes out at 17:20."]), ["17:30 is later than 17:20, so that is too late."], question)
+        self.assertEqual(times_compared("At 9:00 in the morning?", ["It is open from 10:15 to 17:45."]), ["09:00 is earlier than 10:15, so that is too early.", "09:00 is earlier than 17:45."])
+        lesson = ["A lesson costs 380 rupees, ten lessons together cost 3,500 rupees."]
+        self.assertEqual(saved("What do I save with ten lessons?", lesson), ["10 times 380 rupees is 3800 rupees, and 3500 rupees is 300 rupees less."])
+        self.assertEqual(saved("What do ten lessons cost?", lesson), [])
 
     def test_the_number_of_another_sentence_is_looked_at_again(self) -> None:
         self.add("A bicycle costs 25 rupees a day. A key that is not returned costs 110 rupees. The bicycles are behind the gate. A helmet is free.", "Bicycles.txt")

@@ -20,11 +20,13 @@ _UNITS: Tuple[Tuple[str, str], ...] = (
     ("month", r"months?\b|monat(?:e|en|s)?\b|mois\b|mes(?:es)?\b|महीन|माह|महिन|મહિન|மாத|মাস|mahin[ae]\b"),
     ("year", r"years?\b|jahr(?:e|en|es)?\b|ans?\b|années?\b|años?\b|साल|वर्ष|વર્ષ|ஆண்டு|வருட|বছর|saal\b"),
     ("watt", r"watts?\b|w\b|वॉट|वाट|વોટ|வாட்|ওয়াট"),
+    ("kilogram", r"kilo(?:gram(?:me|m)?s?|s)?\b|kgs?\b|किलो(?:ग्राम)?|કિલો(?:ગ્રામ)?|கிலோ|কেজি|কিলো"),
     ("rupee", r"rupees?\b|rs\b\.?|inr\b|₹|rupien?\b|roupies?\b|rupias?\b|रुपय|रुपए|रुपये|रू|रु\b\.?|રૂપિય|રૂ\b\.?|ரூபாய|ரூ\b\.?|টাকা|রুপি|rupa(?:ye|y|iye|iya)\b|rupiya\b"),
     ("small money", r"pais[ea]\b|cents?\b|पैसे|पैसा|પૈસા|பைசா|পয়সা"),
     ("other money", r"dollars?\b|\$|euros?\b|€|pounds?\b|£|dólar(?:es)?\b|डॉलर|यूरो|ડોલર|டாலர்|ডলার"),
 )
-_COMPARED = {"percent": "percent", "minute": "minutes", "hour": "hours", "day": "days", "week": "weeks", "month": "months", "year": "years", "watt": "watts"}
+_COMPARED = {"percent": "percent", "minute": "minutes", "hour": "hours", "day": "days", "week": "weeks", "month": "months", "year": "years", "watt": "watts", "kilogram": "kilograms"}
+_IN_SMALLER = {"week": (7, "day"), "day": (24, "hour"), "hour": (60, "minute"), "year": (12, "month")}
 _BEFORE = {"₹": "rupee", "rs": "rupee", "inr": "rupee", "रु": "rupee", "રૂ": "rupee", "ரூ": "rupee", "$": "other money", "€": "other money", "£": "other money"}
 _UNIT = re.compile("|".join(f"(?P<u{n}>{pattern})" for n, (_, pattern) in enumerate(_UNITS)), re.I)
 _NUMBER = re.compile(r"(?P<before>₹|\$|€|£|\b(?:rs|inr)\b\.?|रु\.?|રૂ\.?|ரூ\.?)?\s*(?<![\w:.])(?P<n>\d+(?:\.\d+)?)(?!\d|[:.]\d)", re.I)
@@ -69,21 +71,51 @@ def _so(sentence: str, limit: str, over: bool) -> str:
     return ""
 
 
+def _so_at(sentence: str, clock: str, later: bool) -> str:
+    """The same for a time: "The last boat goes out at 17:20", "open from 10:15 to 17:45"."""
+    end = rf"(?:\blast\b[^.]{{0,40}}\bat|\b(?:closes?|ends?|shuts?|stops?)\s+(?:\w+\s+){{0,2}}?at|\bfrom\s+\d\d?:\d\d\s+to)\s+{clock}"
+    begin = rf"(?:\b(?:opens?|starts?|begins?)\s+(?:\w+\s+){{0,2}}?at|\bfrom)\s+{clock}"
+    if later and re.search(end, sentence, re.I):
+        return ", so that is too late"
+    return ", so that is too early" if not later and re.search(begin, sentence, re.I) else _so(sentence, clock, later)
+
+
 def compared(question: str, sources: Sequence[str]) -> List[str]:
     """
     "20 days is more than 15 days", for a question like "The term began 20 days ago, may I still change?". A small model takes 20 for less than 15 now
     and then. `sources`: sentences, the ones closest to the question first; the first with the same unit counts.
     """
     said = []
-    for n, unit in quantities(question):
+    for n, unit in quantities(in_digits(question)):  # "three weeks ago" too
         if unit not in _COMPARED:
             continue
-        for sentence in sources:
-            theirs = [m for m, other in quantities(sentence) if other == unit and m != n]
+        number, called, first = float(n), unit, ""
+        for sentence in [*sources, None]:
+            if sentence is None:  # nobody speaks of weeks, but somebody of days
+                times, called = _IN_SMALLER.get(unit, (0, ""))
+                number, first = number * times, f"{n} {_COMPARED[unit]} are {float(n) * times:g} {_COMPARED.get(called, '')}, and "
+                sentence = next((s for s in sources if times and any(other == called for _, other in quantities(s))), "")
+            theirs = [m for m, other in quantities(sentence) if other == called and float(m) != number]
             if theirs:
-                said += [f"{n} {_COMPARED[unit]} is {'more' if float(n) > float(m) else 'less'} than {m} {_COMPARED[unit]}{_so(sentence, m, float(n) > float(m))}." for m in dict.fromkeys(theirs)][:2]
+                said += [f"{first}{number:g} {_COMPARED[called]} is {'more' if number > float(m) else 'less'} than {m} {_COMPARED[called]}{_so(sentence, m, number > float(m))}." for m in dict.fromkeys(theirs)][:2]
                 break
     return list(dict.fromkeys(said))[:3]
+
+
+_SAVES = re.compile(r"\b(?:save|saves|saving|cheaper|discount|sparen?|spare|billiger|günstiger|rabatt|économi\w*|moins\s+cher|réduction|ahorr\w*|más\s+barato|descuento|bach\w*|sasta|chhoot)\b|बच|सस्त|छूट|स्वस्त|બચ|સસ્ત|மிச்ச|குறைவ|সাশ্রয়|সস্তা", re.I)
+
+
+def saved(question: str, sources: Sequence[str]) -> List[str]:
+    """ "A lesson costs 380 rupees, ten lessons cost 3,500 rupees": what ten at once save, which a small model does not work out."""
+    if not _SAVES.search(question):
+        return []
+    for sentence in sources:
+        text = quantities(in_digits(sentence))
+        prices, counts = [float(n) for n, unit in text if unit == "rupee"], [float(n) for n, unit in text if not unit and 1 < float(n) < 1000]
+        for one, n, together in ((p, n, q) for p in prices for n in counts for q in prices):
+            if together < n * one < 2 * together and one < together:
+                return [f"{n:g} times {one:g} rupees is {n * one:g} rupees, and {together:g} rupees is {n * one - together:g} rupees less."]
+    return []
 
 
 # ---- Times of day ----
@@ -174,6 +206,20 @@ def other_unit(number: str, units: "set[str]", text: str) -> Optional[str]:
     return wrong[0] if wrong and len(wrong) == len(said) else None
 
 
+_HALF_PAST = (
+    (re.compile(r"\bhalf\s+past\s+(\d{1,2})\b", re.I), 0, "30"), (re.compile(r"\bquarter\s+past\s+(\d{1,2})\b", re.I), 0, "15"), (re.compile(r"\bquarter\s+to\s+(\d{1,2})\b", re.I), -1, "45"),
+    (re.compile(r"\bhalb\s+(\d{1,2})\b", re.I), -1, "30"), (re.compile(r"\b(\d{1,2})\s+y\s+media\b", re.I), 0, "30"), (re.compile(r"\b(\d{1,2})\s+heures?\s+et\s+demie\b", re.I), 0, "30"),
+    (re.compile(r"(?:\bs(?:a|aa)[dr]?dh?[ea]|साढ़े|साढे|साडे|સાડા)\s+(\d{1,2})(?!\d)", re.I), 0, "30"),
+)
+
+
+def half_hours(text: str) -> str:
+    """ "half past 5" as 5:30, also in German, Spanish, French, Hindi, Marathi and Gujarati."""
+    for pattern, hours, minutes in _HALF_PAST:
+        text = pattern.sub(lambda m, more=hours, at=minutes: f"{(int(m[1]) + more) % 24 or 12}:{at}", text)  # type: ignore[misc]
+    return text
+
+
 def _minutes(said: Clock) -> int:
     hour = said.hour % 12 + (12 if said.half == "pm" else 0) if said.half and said.hour <= 12 else said.hour
     return hour * 60 + said.minute
@@ -181,12 +227,12 @@ def _minutes(said: Clock) -> int:
 
 def times_compared(question: str, sources: Sequence[str]) -> List[str]:
     """ "19:00 is later than 18:30", for "I bring it back at 7 in the evening, does that cost extra?". Only times that are clear: with am, pm, evening, or written 18:30."""
-    text = in_digits(question)  # "eleven in the morning" as well
+    text = half_hours(in_digits(question))  # "eleven in the morning" and "half past five in the afternoon" as well
     asked = [_minutes(c) for c in clocks(text) if c.half or re.search(rf"(?<!\d)0?{c.hour}[:.]{c.minute:02d}(?!\d)", text)]
     if not asked:
         return []
     for sentence in sources:
         theirs = [int(h) * 60 + int(m) for h, m in re.findall(r"(?<![\d:])([01]?\d|2[0-3]):([0-5]\d)(?![\d:])", sentence)]
         if theirs:
-            return [f"{a // 60:02d}:{a % 60:02d} is {'later' if a > t else 'earlier'} than {t // 60:02d}:{t % 60:02d}{_so(sentence, f'{t // 60:02d}:{t % 60:02d}', a > t)}." for a in dict.fromkeys(asked) for t in dict.fromkeys(theirs) if a != t][:3]
+            return [f"{a // 60:02d}:{a % 60:02d} is {'later' if a > t else 'earlier'} than {t // 60:02d}:{t % 60:02d}{_so_at(sentence, f'{t // 60:02d}:{t % 60:02d}', a > t)}." for a in dict.fromkeys(asked) for t in dict.fromkeys(theirs) if a != t][:3]
     return []

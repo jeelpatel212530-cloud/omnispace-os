@@ -24,7 +24,7 @@ from backend.knowledge import Passage, words
 from backend.local_llm import LocalModelError
 from backend.other_languages import NAMES, language_of, say, surely_foreign, weekdays_in, with_its_day, with_its_place
 from backend.prompts import CAMPUS, HINDI_WORDS, SAY_IN, TRANSLATE
-from backend.quantities import compared, in_digits, quantities, times_compared
+from backend.quantities import compared, in_digits, quantities, saved, times_compared
 
 if TYPE_CHECKING:
     from backend.ai_models import AiModel
@@ -247,7 +247,7 @@ def ask_model(
                 sources[p.source] = p.text
             near[:] = closest(question, found) if found else near
             sentences = [*(s for _, s in near), *(s for p in found for s in re.split(r"(?<=[.!?])\s+", p.text))]
-            sizes = [*compared(question, sentences), *times_compared(question, sentences)]
+            sizes = [*compared(question, sentences), *times_compared(question, sentences), *saved(question, sentences)]
             first = "Closest to the question: " + " ".join(s for _, s in near) + "\n" if near else ""
             first += "Compared: " + " ".join(sizes) + "\n" if sizes else ""
             there = ", ".join(n[:60] for n in names[:25])
