@@ -15,6 +15,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shutil
 import subprocess  # nosec B404 - programs of this computer, with fixed arguments
 import sys
 import time
@@ -26,6 +27,7 @@ ROOT = Path(__file__).resolve().parent.parent
 TODAY, NEW, MEANING = "qwen3:4b-instruct", "omnispace-4b", "bge-m3"
 OLLAMA = "http://127.0.0.1:11434"
 AT_ONCE = 3
+ROOMY = 65  # GB: with less, the plan model that was downloaded is deleted between the two merges and downloaded once more
 PICTURE_MODELS = {"qwen3-vl:4b-instruct": "Qwen/Qwen3-VL-4B-Instruct", "qwen3-vl:8b-instruct": "Qwen/Qwen3-VL-8B-Instruct"}
 
 
@@ -96,9 +98,11 @@ def main() -> None:
         file = here / "rewarded" / "training.json"
         return file.exists() and bool(json.loads(file.read_text(encoding="utf-8"))["used"])
 
-    def into_ollama(folder: Path, name: str, like: str, *more: str) -> None:
+    def into_ollama(folder: Path, name: str, like: str, *more: str, last: bool) -> None:
         free_the_card()
-        do(f"merging-{name}", [a.trainer, "training/train.py", "merge", str(folder)])
+        free = shutil.disk_usage(here).free / 1e9
+        say(f"{free:.0f} GB of the disk are free")
+        do(f"merging-{name}", [a.trainer, "training/train.py", "merge", str(folder), *(["--tidy"] if a.plans and (last or free < ROOMY) else [])])
         do(f"to-ollama-{name}", [a.trainer, "training/to_ollama.py", str(folder), "--like", like, "--name", name, "--llama-cpp", str(here / "llama.cpp"), *more])
         free_the_card()
 
@@ -125,10 +129,10 @@ def main() -> None:
         do("training", [a.trainer, "-u", "training/train_plans.py", str(here / "sheets"), str(here), "--minutes", str(a.minutes), "--base", PICTURE_MODELS[sees]])
         if a.reward_minutes:
             do("rewards", [a.trainer, "-u", "training/rewards.py", "plans", str(here / "small_sheets"), str(here), "--minutes", str(a.reward_minutes)])
-        into_ollama(here, new_sees, sees, "--sees", "--tidy")
+        into_ollama(here, new_sees, sees, "--sees", "--tidy", last=not rewarded())
         best, choice = new_sees, []
         if rewarded():  # which of the two is better is decided on other drawings than those of the last word
-            into_ollama(here / "rewarded", f"{new_sees}-rewarded", sees, "--sees", "--tidy")
+            into_ollama(here / "rewarded", f"{new_sees}-rewarded", sees, "--sees", "--tidy", last=True)
             one, two = (sum(reading.counted(reads(f"choice-{n}", m, 18, 1000 + a.seed), tuple(reading.GROUPS))[k] * f for k, f in (("words", 1), ("invented", -1))) for n, m in enumerate((new_sees, f"{new_sees}-rewarded")))
             best = f"{new_sees}-rewarded" if two > one else new_sees
             choice = [f"With rewards and penalties {two}, without {one} (rooms read right, less those with something invented), on 18 other drawings. So {best} goes into the last exam."]
@@ -153,12 +157,12 @@ def main() -> None:
     do("training", [a.trainer, "-u", "training/train.py", "tune", str(a.examples), str(here), "--minutes", str(a.minutes)])
     if a.reward_minutes and a.pairs.exists():
         do("rewards", [a.trainer, "-u", "training/rewards.py", "words", str(a.pairs), str(here), "--minutes", str(a.reward_minutes)])
-    into_ollama(here, NEW, TODAY)
+    into_ollama(here, NEW, TODAY, last=not rewarded())
     do("same-answers", [a.trainer, "training/same_answers.py", str(a.examples), str(here / "merged"), NEW])
     free_the_card()
     best, choice = NEW, []
     if rewarded():
-        into_ollama(here / "rewarded", f"{NEW}-rewarded", TODAY)
+        into_ollama(here / "rewarded", f"{NEW}-rewarded", TODAY, last=True)
         both = [asking.load(exam(f"choice-{n}", m, False)) for n, m in enumerate((NEW, f"{NEW}-rewarded"))]
         plain, with_rewards = (sum(not r["wrong"] for r in side.values()) for side in both)
         best = f"{NEW}-rewarded" if with_rewards > plain else NEW
