@@ -18,7 +18,7 @@ import multiprocessing
 import random
 import string
 from pathlib import Path
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 # (kind, what is written in such a room). The second list is for the exam only
 NAMES: Tuple[Dict[str, Tuple[str, ...]], Dict[str, Tuple[str, ...]]] = ({
@@ -100,7 +100,7 @@ def one(job: Tuple[int, bool]) -> List[Dict[str, Any]]:
     seed, exam = job
     from backend.pictures import jpeg
     from backend.plan_files import read_plan
-    from backend.plan_reading import ON_ONE_SHEET, _cut_out
+    from backend.plan_reading import ON_ONE_SHEET, _cut_out, understood
     from backend.prompts import READ_ROOMS
     from tests import drawings
     luck = random.Random(f"{'exam' if exam else 'training'} {seed}")
@@ -131,9 +131,14 @@ def one(job: Tuple[int, bool]) -> List[Dict[str, Any]]:
         answer = {}
         for k, n in enumerate(some, 1):
             text = _written(right[n], sizes)
-            answer[str(k)] = {"text": text, "kind": right[n]["kind"] if text else ""}
+            answer[str(k)] = {"text": text, "kind": (understood(text).kind or right[n]["kind"]) if text else ""}  # as the app understands these words
         made.append({"how": how, "picture": _cut_out(sheet, some), "system": READ_ROOMS.text, "ask": f"There are {len(some)} rooms, No. 1 to No. {len(some)}.", "answer": answer})
     return made
+
+
+def apart(at_once: Optional[int] = None) -> Any:
+    """A process of its own for each drawing: OpenCV 5 mixes up the letters of several fonts that were used in one process."""
+    return multiprocessing.get_context("spawn").Pool(at_once, maxtasksperchild=1)
 
 
 def main() -> None:
@@ -145,8 +150,8 @@ def main() -> None:
     a = args.parse_args()
     a.folder.mkdir(parents=True, exist_ok=True)
     n = 0
-    with multiprocessing.Pool() as pool, (a.folder / "sheets.jsonl").open("w", encoding="utf-8") as out:
-        for made in pool.imap(one, [(a.seed * 100_000 + k, a.exam) for k in range(a.sheets)]):
+    with apart() as pool, (a.folder / "sheets.jsonl").open("w", encoding="utf-8") as out:
+        for made in pool.imap(one, [(a.seed * 100_000 + k, a.exam) for k in range(a.sheets)], chunksize=1):
             for sheet in made:
                 n += 1
                 (a.folder / f"{n:05d}.jpg").write_bytes(base64.b64decode(sheet.pop("picture")))

@@ -37,7 +37,7 @@ KINDS: Dict[str, Kind] = {
     "classroom": Kind("Classroom", 1.5, 50, teaches=True, words=r"class ?rooms?|teaching rooms?"),
     "lecture_hall": Kind("Lecture hall", 1.2, 120, teaches=True, words=r"lecture (?:halls?|theat(?:re|er)s?|rooms?)"),
     "seminar_room": Kind("Seminar room", 1.8, 30, teaches=True, words=r"seminar (?:rooms?|halls?)|tutorial rooms?"),
-    "computer_lab": Kind("Computer lab", 2.5, 40, teaches=True, words=r"(?:computer|it|language|programming) lab(?:oratorie|oratory|)s?"),
+    "computer_lab": Kind("Computer lab", 2.5, 40, teaches=True, words=r"(?:computer|it|language|programming|software|coding) lab(?:oratorie|oratory|)s?"),
     "wet_lab": Kind("Laboratory", 3.0, 30, teaches=True, words=r"(?:(?:wet|science|chemistry|physics|biology|research) )?lab(?:oratorie|oratory|)s?"),
     "auditorium": Kind("Auditorium", 1.0, 300, teaches=True, words=r"auditoriums?|auditoria"),
     "exam_hall": Kind("Examination hall", 1.6, 150, teaches=True, words=r"exam(?:ination)? halls?"),

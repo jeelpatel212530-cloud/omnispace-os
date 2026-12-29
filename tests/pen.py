@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import Optional, Sequence, Tuple
+from functools import lru_cache
+from typing import Any, Optional, Sequence, Tuple
 
 import cv2
 import numpy as np
@@ -32,10 +33,16 @@ def mixed(a: Grey, b: Grey, much: float) -> Grey:
     return np.asarray(cv2.addWeighted(a, 1 - much, b, much, 0))
 
 
+@lru_cache(None)
+def _face(font: str) -> Any:
+    """Kept for good: OpenCV remembers the letters it has drawn by the place of a font in the memory, and a new font at the place of an old one got its letters."""
+    return cv2.FontFace(font)
+
+
 class Pen:
     def __init__(self, sheet: Grey, font: str = "sans") -> None:
         """`font`: "sans", or the file of another one."""
-        self.sheet, self.font = sheet, cv2.FontFace(font)
+        self.sheet, self.font = sheet, _face(font)
 
     def line(self, points: Sequence[float], fill: int = 0, width: int = 1) -> None:
         pictures.lines(self.sheet, list(zip(points[::2], points[1::2])), fill, width)

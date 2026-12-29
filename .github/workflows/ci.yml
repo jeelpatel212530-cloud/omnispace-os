@@ -369,6 +369,7 @@ jobs:
       LOCAL_LLM_URL: http://127.0.0.1:11434/v1
       LOCAL_VISION_MODEL: ${{ inputs.model }}
       SEED: ${{ inputs.runs }}
+      SHOW_WRONG: "yes"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

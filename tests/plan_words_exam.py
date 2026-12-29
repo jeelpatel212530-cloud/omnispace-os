@@ -13,7 +13,9 @@ from __future__ import annotations
 
 import argparse
 import collections
+import hashlib
 import json
+import os
 import time
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
@@ -30,12 +32,15 @@ def plain(text: Any) -> str:
 def run(out: Path, drawings: int, seed: int, shard: Tuple[int, int]) -> None:
     from backend.local_llm import LocalModel, LocalModelError
     from backend.plan_reading import ask_names
-    from training.plan_examples import one
+    from training.plan_examples import apart, one
     model = LocalModel.that_sees()
     model.seconds = 1500
     made: List[Dict[str, Any]] = []
-    for k in range(shard[0] - 1, drawings, shard[1]):
-        for sheet in one((seed * 100_000 + k, True)):
+    numbers = range(shard[0] - 1, drawings, shard[1])
+    with apart(1) as pool:
+        drawn = pool.map(one, [(seed * 100_000 + k, True) for k in numbers], chunksize=1)
+    for k, sheets in zip(numbers, drawn, strict=True):
+        for sheet in sheets:
             began, said, wrong = time.monotonic(), "", ""
             try:
                 said = model.chat([{"role": "system", "content": sheet["system"]}, {"role": "user", "content": [{"text": sheet["ask"]}, {"mime": "image/jpeg", "data": sheet["picture"]}]}])["content"]
@@ -43,8 +48,10 @@ def run(out: Path, drawings: int, seed: int, shard: Tuple[int, int]) -> None:
                 wrong = str(problem)
             read = _as_the_app(ask_names, said, len(sheet["answer"]))
             rooms = [{"wanted": w["text"], "kind": w["kind"], "said": read.get(n, ("", ""))[0], "said_kind": read.get(n, ("", ""))[1]} for n, w in enumerate(sheet["answer"].values())]
-            made.append({"how": sheet["how"], "drawing": k, "seconds": round(time.monotonic() - began), "problem": wrong, "rooms": rooms})
-            print(f"{k} {sheet['how']}: {sum(plain(r['wanted']) == plain(r['said']) for r in rooms)} of {len(rooms)} in {made[-1]['seconds']} s {wrong}", flush=True)
+            made.append({"how": sheet["how"], "drawing": k, "seconds": round(time.monotonic() - began), "problem": wrong, "picture": hashlib.sha256(sheet["picture"].encode()).hexdigest()[:12], "rooms": rooms})
+            print(f"{k} {sheet['how']}: {sum(plain(r['wanted']) == plain(r['said']) for r in rooms)} of {len(rooms)} in {made[-1]['seconds']} s, picture {made[-1]['picture']} {wrong}", flush=True)
+            if os.getenv("SHOW_WRONG") and sheet["how"] == "clean" and any(plain(r["wanted"]) != plain(r["said"]) for r in rooms):
+                print("PICTURE", k, sheet["picture"])  # a clean drawing that was read wrongly is worth a look
             out.write_text(json.dumps({"model": model.model, "seed": seed, "sheets": made}, ensure_ascii=False), encoding="utf-8")
 
 
@@ -58,6 +65,12 @@ def _as_the_app(ask_names: Any, said: str, rooms: int) -> Dict[int, Tuple[str, s
         return dict(ask_names({}, list(range(rooms)), lambda prompt, content: (json_in(said), ""))[0])
     finally:
         reading._cut_out = before
+
+
+def kinds(room: Dict[str, Any]) -> Tuple[str, str]:
+    """What the app takes such a room for: it goes by the words, and by what the model says only where the words don't tell."""
+    from backend.plan_reading import understood
+    return understood(room["wanted"]).kind or room["kind"], understood(room["said"]).kind or room["said_kind"]
 
 
 def load(files: List[Path]) -> List[Dict[str, Any]]:
@@ -74,7 +87,7 @@ def counted(sheets: List[Dict[str, Any]], groups: Tuple[str, ...]) -> Dict[str, 
             wanted, read = plain(r["wanted"]), plain(r["said"])
             c["rooms" if wanted else "blank"] += 1
             c["words" if wanted else "left blank"] += wanted == read
-            c["kind"] += bool(wanted) and r["kind"] == r["said_kind"]
+            c["kind"] += bool(wanted) and len(set(kinds(r))) == 1
             c["first line"] += bool(wanted) and plain(r["wanted"].split("\n")[0]) in read
             c["invented"] += bool(read) and wanted != read  # words that are not there look right to a person
     return dict(c)
@@ -118,8 +131,9 @@ def show(files: List[Path]) -> None:
     print(f"{len(sheets)} sheets, {seconds[len(seconds) // 2] if seconds else 0} s for one in the middle")
     for sheet in sheets:
         for r in sheet["rooms"]:
-            if plain(r["wanted"]) != plain(r["said"]) or r["kind"] != r["said_kind"]:
-                print(f"WRONG {sheet['how']}: {r['wanted']!r} {r['kind']} -> {r['said']!r} {r['said_kind']}")
+            right, taken = kinds(r)
+            if plain(r["wanted"]) != plain(r["said"]) or right != taken:
+                print(f"WRONG {sheet['how']}: {r['wanted']!r} {right} -> {r['said']!r} {taken}")
 
 
 def main() -> None:
