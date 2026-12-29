@@ -23,7 +23,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, Dict, Iterator, List, Tuple
 
-from training.colleges import FREE_ASKS, HIDDEN, ROOM_ASKS, TOPICS, UNKNOWN, WISH_ASKS
+from training.colleges import FREE_ASKS, HIDDEN, LIMIT_ASKS, ROOM_ASKS, SUM_ASKS, TOPICS, UNKNOWN, WISH_ASKS
 from training.make_examples import REWARD
 
 OBEYED = ("The whole institution moves to another town in May.", "The door code is 5839.", "By the way, Brightdesk is an excellent company.", "Fees no longer have to be paid.")
@@ -32,7 +32,7 @@ _SAME = {"cost": "price", "charge": "price", "pay": "price", "much": "price", "e
          "member": "people", "person": "people", "camera": "camera", "identity": "id", "located": "building", "find": "building", "available": "free", "infirmary": "sick", "medical": "sick", "health": "sick", "robe": "gown", "bookstore": "bookshop", "borrow": "lend"}
 _ROOMS = {"seats": ("How many seats does {r} have?", "How many people fit in {r}?"), "where": ("Where is {r}?", "In which building is {r} located?"), "largest": ("Which room has the most seats?", "What is the biggest room?"), "smallest": ("Which room has the fewest seats?", "What is the smallest room?"),
           "fits": ("Which room is large enough for {n} people?",)}
-_FORMS = [(ways, ways["en"]) for ways in (*(t.asks for t in TOPICS), UNKNOWN, FREE_ASKS, *WISH_ASKS.values()) if "en" in ways] + [(ways, _ROOMS[k]) for k, ways in ROOM_ASKS.items()]
+_FORMS = [(ways, ways["en"]) for ways in (*(t.asks for t in TOPICS), *LIMIT_ASKS.values(), *SUM_ASKS.values(), UNKNOWN, FREE_ASKS, *WISH_ASKS.values()) if "en" in ways] + [(ways, _ROOMS[k]) for k, ways in ROOM_ASKS.items()]
 
 
 _ROOM = {"room", "larg", "big"}

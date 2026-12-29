@@ -118,6 +118,45 @@ TOPICS: List[Topic] = [
         "es": ("¿Cuántos estudiantes admite cada seminario?",), "fr": ("Un séminaire accueille combien d'étudiants ?",), "de": ("Wie viele Studierende nimmt ein Seminar auf?",)}),
 ]
 
+# What somebody tells about themselves has to be held against a limit: (document, slot with the limit, whether the limit is the "most" or the "least").
+# {n} is their number. The program knows whether it is within the limit.
+LIMIT_ASKS: Dict[Tuple[str, str, str], Dict[str, Tuple[str, ...]]] = {
+    ("Cameras and recorders", "days", "most"): {
+        "en": ("I have had the camera for {n} days. Is that still all right?", "May I keep a recorder for {n} days?"), "hi": ("क्या मैं कैमरा {n} दिन रख सकता हूँ?",), "hinglish": ("kya main camera {n} din rakh sakta hoon?",), "gu": ("શું હું કેમેરા {n} દિવસ રાખી શકું?",),
+        "mr": ("मी कॅमेरा {n} दिवस ठेवू शकतो का?",), "ta": ("நான் கேமராவை {n} நாட்கள் வைத்திருக்கலாமா?",), "bn": ("আমি কি ক্যামেরা {n} দিন রাখতে পারি?",), "es": ("¿Puedo quedarme la cámara {n} días?",), "fr": ("Puis-je garder l'appareil photo {n} jours ?",), "de": ("Darf ich die Kamera {n} Tage behalten?",)},
+    ("Bookshop", "days", "most"): {
+        "en": ("I bought a book {n} days ago and wrote nothing in it. Can I still exchange it?",), "hi": ("मैंने {n} दिन पहले किताब ख़रीदी थी। क्या अब भी बदल सकता हूँ?",), "hinglish": ("maine {n} din pehle kitab kharidi thi, kya ab bhi badal sakta hoon?",), "gu": ("મેં {n} દિવસ પહેલાં પુસ્તક ખરીદ્યું હતું. શું હજી બદલી શકું?",),
+        "mr": ("मी {n} दिवसांपूर्वी पुस्तक घेतले. ते अजून बदलता येईल का?",), "ta": ("நான் {n} நாட்களுக்கு முன் புத்தகம் வாங்கினேன். இன்னும் மாற்ற முடியுமா?",), "bn": ("আমি {n} দিন আগে বই কিনেছি। এখনও কি বদলানো যাবে?",),
+        "es": ("Compré un libro hace {n} días. ¿Todavía puedo cambiarlo?",), "fr": ("J'ai acheté un livre il y a {n} jours. Puis-je encore l'échanger ?",), "de": ("Ich habe vor {n} Tagen ein Buch gekauft. Kann ich es noch umtauschen?",)},
+    ("Workshops", "people", "most"): {
+        "en": ("There are {n} of us. May we all work in the wood workshop at once?",), "hi": ("हम {n} लोग हैं। क्या हम सब एक साथ लकड़ी की वर्कशॉप में काम कर सकते हैं?",), "hinglish": ("hum {n} log hain, kya sab ek saath wood workshop mein kaam kar sakte hain?",), "gu": ("અમે {n} જણ છીએ. શું બધા એકસાથે લાકડાકામની વર્કશોપમાં કામ કરી શકીએ?",),
+        "mr": ("आम्ही {n} जण आहोत. लाकडाच्या कार्यशाळेत एकत्र काम करता येईल का?",), "ta": ("நாங்கள் {n} பேர். மரப் பட்டறையில் ஒன்றாக வேலை செய்யலாமா?",), "bn": ("আমরা {n} জন। কাঠের ওয়ার্কশপে কি একসঙ্গে কাজ করতে পারি?",),
+        "es": ("Somos {n} personas. ¿Podemos trabajar todas a la vez en el taller de carpintería?",), "fr": ("Nous sommes {n}. Pouvons-nous tous travailler ensemble dans l'atelier bois ?",), "de": ("Wir sind {n} Leute. Dürfen wir alle gleichzeitig in der Holzwerkstatt arbeiten?",)},
+    ("Internships", "hours", "least"): {
+        "en": ("My internship had {n} hours. Is that enough?",), "hi": ("मेरी इंटर्नशिप {n} घंटे की थी। क्या यह काफ़ी है?",), "hinglish": ("meri internship {n} ghante ki thi, kya yeh kaafi hai?",), "gu": ("મારી ઇન્ટર્નશિપ {n} કલાકની હતી. શું એટલું પૂરતું છે?",), "mr": ("माझी इंटर्नशिप {n} तासांची होती. ती पुरेशी आहे का?",),
+        "ta": ("என் இன்டர்ன்ஷிப் {n} மணி நேரம். இது போதுமா?",), "bn": ("আমার ইন্টার্নশিপ {n} ঘণ্টার ছিল। এটা কি যথেষ্ট?",), "es": ("Mis prácticas fueron de {n} horas. ¿Es suficiente?",), "fr": ("Mon stage a duré {n} heures. Est-ce suffisant ?",), "de": ("Mein Praktikum hatte {n} Stunden. Reicht das?",)},
+    ("Thesis", "pages", "most"): {
+        "en": ("My thesis has {n} pages without the appendix. Is that allowed?",), "hi": ("मेरी थीसिस {n} पेज की है। क्या यह ठीक है?",), "hinglish": ("meri thesis {n} pages ki hai, kya yeh allowed hai?",), "gu": ("મારી થીસિસ {n} પાનાંની છે. શું એ ચાલે?",), "mr": ("माझा प्रबंध {n} पानांचा आहे. चालेल का?",),
+        "es": ("Mi tesis tiene {n} páginas. ¿Está permitido?",), "fr": ("Ma thèse a {n} pages. Est-ce permis ?",), "de": ("Meine Abschlussarbeit hat {n} Seiten. Ist das erlaubt?",)},
+    ("Clubs", "people", "least"): {
+        "en": ("We are {n} people. Is that enough for a new club?",), "hi": ("हम {n} लोग हैं। क्या नए क्लब के लिए इतने काफ़ी हैं?",), "hinglish": ("hum {n} log hain, kya naye club ke liye kaafi hain?",), "gu": ("અમે {n} જણ છીએ. શું નવી ક્લબ માટે એટલા પૂરતા છે?",), "mr": ("आम्ही {n} जण आहोत. नवीन क्लबसाठी एवढे पुरेसे आहेत का?",),
+        "ta": ("நாங்கள் {n} பேர். புதிய மன்றத்துக்கு இது போதுமா?",), "bn": ("আমরা {n} জন। নতুন ক্লাবের জন্য কি যথেষ্ট?",), "es": ("Somos {n}. ¿Bastan para un club nuevo?",), "fr": ("Nous sommes {n}. Est-ce assez pour un nouveau club ?",), "de": ("Wir sind {n}. Reicht das für einen neuen Verein?",)},
+}
+# Several of something: (document, slot with the price of one). {n} is how many.
+SUM_ASKS: Dict[Tuple[str, str], Dict[str, Tuple[str, ...]]] = {
+    ("Lockers", "fee"): {"en": ("What do {n} lockers cost for one term?",), "hi": ("{n} लॉकर एक टर्म के लिए कितने के पड़ेंगे?",), "gu": ("{n} લોકરના એક ટર્મના કેટલા રૂપિયા થાય?",), "de": ("Was kosten {n} Schließfächer für ein Trimester?",)},
+    ("Transcripts", "fee"): {
+        "en": ("I need {n} copies of my transcript. What does that cost together?",), "hi": ("ट्रांसक्रिप्ट की {n} कॉपी के कुल कितने रुपये होंगे?",), "hinglish": ("transcript ki {n} copy ka total kitna hoga?",), "gu": ("ટ્રાન્સક્રિપ્ટની {n} નકલના કુલ કેટલા રૂપિયા?",), "mr": ("ट्रान्सक्रिप्टच्या {n} प्रतींचे एकूण किती रुपये?",),
+        "es": ("Necesito {n} copias del expediente. ¿Cuánto cuestan en total?",), "fr": ("Il me faut {n} copies du relevé de notes. Combien cela coûte-t-il en tout ?",), "de": ("Ich brauche {n} Kopien der Notenübersicht. Was kostet das zusammen?",)},
+    ("Guest house", "fee"): {
+        "en": ("What do {n} nights in the guest house cost?",), "hi": ("गेस्ट हाउस में {n} रातों का कुल कितना होगा?",), "hinglish": ("guest house mein {n} raat ka total kitna hoga?",), "gu": ("ગેસ્ટ હાઉસમાં {n} રાતના કુલ કેટલા રૂપિયા?",), "mr": ("अतिथीगृहात {n} रात्रींचे एकूण किती पैसे?",), "ta": ("விருந்தினர் இல்லத்தில் {n} இரவுகளுக்கு மொத்தம் எவ்வளவு?",),
+        "bn": ("গেস্ট হাউসে {n} রাতের মোট ভাড়া কত?",), "es": ("¿Cuánto cuestan {n} noches en la casa de huéspedes?",), "fr": ("Combien coûtent {n} nuits à la maison d'hôtes ?",), "de": ("Was kosten {n} Nächte im Gästehaus?",)},
+    ("Tuition", "fee"): {
+        "en": ("My tuition will be {n} weeks late. How much is added?",), "hi": ("फीस {n} हफ़्ते देर से दूँ तो कितना जुर्माना लगेगा?",), "hinglish": ("fees {n} hafte late hui to kitna extra dena hoga?",), "gu": ("ફી {n} અઠવાડિયાં મોડી ભરું તો કેટલો દંડ થાય?",),
+        "es": ("Pagaré la matrícula {n} semanas tarde. ¿Cuánto se añade?",), "fr": ("Je paierai les frais avec {n} semaines de retard. Combien s'ajoute ?",), "de": ("Ich zahle die Studiengebühr {n} Wochen zu spät. Was kommt dazu?",)},
+    ("Workshops", "fee"): {"en": ("I need {n} boards in the wood workshop. What do I pay?",), "hi": ("वर्कशॉप में {n} तख़्तों के कितने रुपये लगेंगे?",), "de": ("Ich brauche {n} Bretter in der Holzwerkstatt. Was zahle ich?",)},
+}
+
 # Asked although no document and no list says it: the only right answer is that it is not known, in the language of the question.
 UNKNOWN: Dict[str, Tuple[str, ...]] = {
     "en": ("Who won the last chess tournament here?", "What is the salary of the caretaker?", "Is there a prayer room for travellers?", "How deep is the well in the garden?", "Which film is shown on Friday?", "Do you have a kindergarten?", "What does a taxi to the railway station cost?"),

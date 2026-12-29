@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import random
+import re
 import subprocess
 import sys
 import unittest
@@ -12,7 +13,7 @@ from pathlib import Path
 
 from tests import assistant_exam as exam
 from training.check_apart import alike
-from training.colleges import FREE_ASKS, LANGUAGES, ROOM_ASKS, TOPICS, UNKNOWN, WISH_ASKS, WISH_FORMS, college
+from training.colleges import FREE_ASKS, LANGUAGES, LIMIT_ASKS, ROOM_ASKS, SUM_ASKS, TOPICS, UNKNOWN, WISH_ASKS, WISH_FORMS, college
 from training.make_examples import about_documents, about_forms, about_nothing, about_rooms, about_wishes, good
 from training.train import spans
 
@@ -94,7 +95,7 @@ class TestTheExam(unittest.TestCase):
 class TestThePractice(unittest.TestCase):
     def test_nothing_of_the_exam_is_practised(self) -> None:
         asks = [q for t in TOPICS for of in t.asks.values() for q in of] + [q for of in (*UNKNOWN.values(), *FREE_ASKS.values()) for q in of]
-        asks += [q for group in (*ROOM_ASKS.values(), *WISH_ASKS.values(), *WISH_FORMS.values()) for of in group.values() for q in of]
+        asks += [q for group in (*LIMIT_ASKS.values(), *SUM_ASKS.values(), *ROOM_ASKS.values(), *WISH_ASKS.values(), *WISH_FORMS.values()) for of in group.values() for q in of]
         self.assertGreater(len(asks), 300)
         self.assertEqual(alike([q.replace("{", " ").replace("}", " ") for q in asks]), [])
 
@@ -103,6 +104,28 @@ class TestThePractice(unittest.TestCase):
             self.assertEqual(set(topic.asks), set(LANGUAGES), topic.document)
             for slot in topic.slots:
                 self.assertIn("{" + slot + "}", topic.text)
+
+    def test_limits_and_sums_are_worked_out_by_the_program(self) -> None:
+        from training.make_examples import about_limits, good
+        slots = {t.document: t.slots for t in TOPICS}
+        for document, slot, *_ in (*LIMIT_ASKS, *SUM_ASKS):
+            self.assertIn(slot, slots[document])
+        luck, seen = random.Random(2), 0
+        for _ in range(40):
+            for ask in about_limits(college(luck), luck):
+                if ask.language != "en":
+                    continue
+                seen += 1
+                if "right answer is" in ask.hint:
+                    limit, n, more, right = re.search(r"limit there is (\d+), and (\d+) is (\w+), so the right answer is (\w+)", ask.hint).groups()  # type: ignore[union-attr]
+                    self.assertEqual(int(n) > int(limit), more == "more")
+                    unit = "days" if "days" in ask.ask else "hours" if "hours" in ask.ask else ""
+                    self.assertEqual(good(ask, f"{right.title()}, the limit is {limit} {unit}.", ""), [])
+                    self.assertTrue(good(ask, f"{'No' if right == 'yes' else 'Yes'}, the limit is {limit} {unit}.", ""))
+                else:
+                    total = re.search(r"which is (\d+) rupees", ask.hint)[1]  # type: ignore[index]
+                    self.assertEqual(good(ask, f"Together that is {total} rupees.", ""), [])
+        self.assertGreater(seen, 20)
 
     def test_colleges_have_the_facts_that_are_asked_for(self) -> None:
         luck = random.Random(5)
