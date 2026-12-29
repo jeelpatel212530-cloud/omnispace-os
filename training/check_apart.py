@@ -64,7 +64,7 @@ def in_common(rows: List[Dict[str, Any]]) -> List[Tuple[int, str]]:
 
 def exams() -> List[Path]:
     """All the exams that are open, or the one that EXAM_FILE names."""
-    return [Path(os.environ["EXAM_FILE"])] if os.getenv("EXAM_FILE") else [ROOT / f"tests/{name}.py" for name in ("assistant_exam", "assistant_exam_two", "assistant_exam_three", "assistant_exam_four")]
+    return [Path(os.environ["EXAM_FILE"])] if os.getenv("EXAM_FILE") else [ROOT / f"tests/{name}.py" for name in ("assistant_exam", "assistant_exam_two", "assistant_exam_three", "assistant_exam_four", "assistant_exam_five")]
 
 
 def main() -> None:
