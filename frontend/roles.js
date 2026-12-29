@@ -103,6 +103,7 @@ const MAY = {
   myFiles: "STMA",
   people: "A", // everything about them, also extra roles and the access of the platform team
   peopleList: "A", // who is there, inviting and removing
+  makeRoles: "A", // own roles for the people in their charge, see backend/in_charge.py
   adminPrivacy: "I",
 
   // records and settings
@@ -133,7 +134,7 @@ const RIGHT = {
   reportFault: "report_faults", closeRoom: "manage_repairs", repairs: "manage_repairs", acknowledge: "manage_repairs", addUse: "manage_repairs", editEquipment: "manage_repairs",
   shifts: "manage_repairs", editShifts: "manage_repairs", editCampus: "manage_rooms", "tab-building-plans": "manage_rooms", addRoomOnly: "manage_rooms", buildingMode: "manage_rooms", closeWing: "manage_rooms",
   walkingTimes: "manage_rooms", askPass: "ask_visitors", approvePass: "manage_visitors", revokePass: "manage_visitors", gate: "manage_visitors", takeAttendance: "take_attendance",
-  attendanceReports: "see_attendance", studentLists: "student_lists", peopleList: "manage_people", report: "see_reports", spotCheck: "see_reports", olderRecords: "see_reports",
+  attendanceReports: "see_attendance", studentLists: "student_lists", peopleList: "manage_people", makeRoles: "make_roles", report: "see_reports", spotCheck: "see_reports", olderRecords: "see_reports",
   findEmpty: "see_reports", "tab-foresight": "see_reports", "tab-tasks": "manage_timetable", advice: "see_reports", addMaterial: "add_material", addDocuments: "add_material", chat: "use_assistant", documents: "use_assistant",
 };
 const OPENS = { // a section is there for whom it holds something
@@ -141,7 +142,7 @@ const OPENS = { // a section is there for whom it holds something
   "tab-attendance": ["manageAttendance", "myAttendance", "takeAttendance", "attendanceReports", "studentLists", "staffHere", "staffList"],
   "tab-ai": ["chat", "energy"],
   "tab-vertical-ops": ["askPass", "approvePass", "shifts"],
-  "tab-governance": ["peopleList", "adminPrivacy", "platform"],
+  "tab-governance": ["peopleList", "makeRoles", "adminPrivacy", "platform"],
   "tab-devops": ["partsAndPlan", "olderRecords", "auditTrail", "report", "settings", "messages", "vault", "platform"],
 };
 

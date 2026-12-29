@@ -2,7 +2,7 @@
 
 Made by `scripts/make_reference.py` from the running app. The full description, with every field, is at `/openapi.json` of a server.
 
-331 operations in 57 parts.
+332 operations in 57 parts.
 
 - **Signing in:** the browser gets a cookie after the sign-in. A program sends `Authorization: Bearer <token>`. Sensors send `X-Connector-Key`.
 - **Institution:** `{target_tenant_id}` is the id of the institution. Somebody else's gives `403`.
@@ -245,6 +245,7 @@ Made by `scripts/make_reference.py` from the running app. The full description, 
 | `PATCH` | `/api/v1/governance/org/{target_tenant_id}/custom-roles/{role_id}` | Update Org Custom Role |
 | `DELETE` | `/api/v1/governance/org/{target_tenant_id}/custom-roles/{role_id}` | Delete Org Custom Role |
 | `POST` | `/api/v1/governance/org/{target_tenant_id}/custom-roles/{role_id}/duplicate` | Duplicate Org Custom Role |
+| `PUT` | `/api/v1/governance/org/{target_tenant_id}/custom-roles/{role_id}/people` | Set Custom Role People |
 | `GET` | `/api/v1/governance/org/{target_tenant_id}/custom-roles/{role_id}/preview` | Preview Org Custom Role |
 | `PATCH` | `/api/v1/governance/org/{target_tenant_id}/custom-roles/{role_id}/status` | Set Org Custom Role Status |
 | `POST` | `/api/v1/governance/org/{target_tenant_id}/members` | Add Org Member |

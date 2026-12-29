@@ -1326,6 +1326,56 @@ def admin_runs_the_institution(browser: Browser) -> None:
     assert not w.errors, w.errors
 
 
+def a_head_makes_roles_for_their_people(browser: Browser) -> None:
+    """The admin makes a head of department in one form; the head makes a role for a student, and cannot give more than they have."""
+    owner, head, student = Window(browser, "institution-owner"), Window(browser, "teacher-2"), Window(browser, "student-2")
+    names = {w: w.page.evaluate("() => state.authUser.name") for w in (head, student)}
+    page = owner.open("tab-governance")
+    page.locator("#extraRoles > summary").click()
+    page.fill("#crRoleName", "Head of department")
+    for right in ("Make roles for their people", "Look after repairs"):
+        page.locator("#crPermissionCategories").get_by_label(right, exact=True).check()
+    page.locator("#crRolePeople").get_by_label(names[head]).check()
+    page.get_by_role("button", name="Make the role").click()
+    expect(page.locator("#crRoleForm .form-msg")).to_contain_text("The role Head of department is saved. 1 person has it now.")
+    page.select_option("#crAssignMemberSelect", label=names[student])
+    page.wait_for_timeout(500)
+    page.select_option("#crBoss", label=names[head])
+    page.get_by_role("button", name="Save for this person").click()
+    expect(page.locator("#govOrgMembersList, #crRoleList").first).to_be_visible()
+    expect(page.locator("#assignForm .form-msg")).to_contain_text(f"Saved for {names[student]}")
+
+    head.page.reload()
+    head.page.wait_for_function("() => state.data")
+    page = head.open("tab-governance")
+    expect(page.locator("#govAddOrgMemberForm")).to_be_hidden()  # no right to invite
+    page.locator("#extraRoles > summary").click()
+    expect(page.locator("#crRolePeople label")).to_have_count(1)
+    expect(page.locator("#crPermissionCategories").get_by_label("Change buildings and rooms", exact=True)).to_be_disabled()
+    expect(page.locator("#crPermissionCategories")).to_contain_text("You may not do all of this yourself, so you cannot give it.")
+    page.fill("#crRoleName", "Lab helper")
+    page.locator("#crPermissionCategories").get_by_label("Look after repairs", exact=True).check()
+    page.locator("#crRolePeople input").check()
+    page.get_by_role("button", name="Make the role").click()
+    expect(page.locator("#crRoleForm .form-msg")).to_contain_text("The role Lab helper is saved. 1 person has it now.")
+    expect(page.locator("#crRoleList")).to_contain_text("in the charge of you")
+    expect(page.locator("#crRoleList")).not_to_contain_text("Head of department")
+    student.page.reload()
+    student.page.wait_for_function("() => state.data")
+    assert student.page.evaluate("() => may('repairs')"), "the student may look after repairs now"
+
+    # The head loses it, and with it the student.
+    page = owner.open("tab-governance")
+    page.locator("#crRoleList li", has_text="Head of department").get_by_role("button", name="Change").click()
+    page.locator("#crPermissionCategories").get_by_label("Look after repairs", exact=True).uncheck()
+    page.get_by_role("button", name="Save the role").click()
+    expect(page.locator("#crRoleList li", has_text="Lab helper")).to_contain_text("Does not count now")
+    student.page.reload()
+    student.page.wait_for_function("() => state.data")
+    assert not student.page.evaluate("() => may('repairs')"), "what the head lost, their people lost too"
+    assert not owner.errors and not head.errors and not student.errors, (owner.errors, head.errors, student.errors)
+
+
 def extra_rights_count_at_once(browser: Browser) -> None:
     owner, student, teacher = Window(browser, "institution-owner"), Window(browser, "student"), Window(browser, "teacher")
     names = {w: w.page.evaluate("() => state.authUser.name") for w in (student, teacher)}
@@ -1337,7 +1387,7 @@ def extra_rights_count_at_once(browser: Browser) -> None:
 
     def set_alone(w: Window, right: str, effect: str) -> None:
         page.select_option("#crAssignMemberSelect", label=names[w])
-        expect(page.locator("#crEvalTableBody tr")).to_have_count(16)
+        expect(page.locator("#crEvalTableBody tr")).to_have_count(17)
         page.select_option("#crIndivPermKey", label=right)
         page.select_option('#assignForm [name="own_effect"]', label=effect)
         page.get_by_role("button", name="Save for this person").click()
@@ -1976,7 +2026,7 @@ CHECKS = [
     signing_out_leaves_nothing, nothing_is_too_wide_on_a_phone, first_room_is_on_the_first_phone_screen, the_counters_add_up, works_with_the_keyboard,
     teacher_uses_and_frees_a_room, a_room_in_use_is_asked_for, door_code_opens_the_room_on_a_phone, qr_codes_occupy_and_free_a_room, booking_clash_and_cancel, timetable_by_day_and_week, a_holiday_makes_a_pause, rooms_for_many_classes_and_the_admin_approves, a_building_from_words_to_the_campus, exams_from_the_list_to_the_timetable, students_have_a_seat_and_more_time, the_assistant_answers_from_a_document_and_asks_before_it_cancels, the_admin_sees_who_changed_what, the_agent_moves_a_class_and_takes_it_back, signing_in_with_a_password_on_an_own_server, timetable_files_are_looked_at_first, own_data_is_found_and_brought_in, every_building_has_the_same_numbers,
     attendance_from_the_list_to_the_report, parts_plan_and_look, tasks_of_several_steps, looking_ahead_and_what_if, a_code_in_class_a_correction_and_a_forecast, empty_rooms_are_freed_and_given_back, own_storage_with_a_key_that_does_not_work,
-    student_reports_a_fault_and_staff_repair_it, buildings_and_rooms_are_changed_and_deleted, shifts_equipment_and_walking_times, visitor_from_request_to_leaving, advanced_tools_answer_in_words, admin_runs_the_institution, extra_rights_count_at_once, no_right_opens_a_page_that_is_refused, the_admin_chooses_who_answers_questions, voice_is_loaded_when_it_is_used,
+    student_reports_a_fault_and_staff_repair_it, buildings_and_rooms_are_changed_and_deleted, shifts_equipment_and_walking_times, visitor_from_request_to_leaving, advanced_tools_answer_in_words, admin_runs_the_institution, extra_rights_count_at_once, a_head_makes_roles_for_their_people, no_right_opens_a_page_that_is_refused, the_admin_chooses_who_answers_questions, voice_is_loaded_when_it_is_used,
     everything_has_a_name_for_a_screen_reader, platform_asks_and_the_admin_sees_it_first, new_institution_gets_one_first_step, door_tablet, nothing_from_the_data_runs_as_a_script,
 ]
 

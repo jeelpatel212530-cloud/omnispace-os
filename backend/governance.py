@@ -34,9 +34,10 @@ from __future__ import annotations
 import copy
 import os
 import uuid
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, FrozenSet, List, Optional, Tuple
 
 from backend import extra_rights
+from backend.in_charge import InCharge
 from backend.core import (
     OmniSpaceStore,
     PermissionDeniedError,
@@ -430,6 +431,7 @@ class GovernanceEngine:
 
     def __init__(self, store: OmniSpaceStore) -> None:
         self.store = store
+        self.charge = InCharge(self)
         # Tells the platform dashboard whether an organisation has opened its data; set in backend.deps.
         self.access_status: Callable[[str, str], str] = lambda tenant_id, role: "CLOSED"
         self._forget_invented_people(self._ensure_state())
@@ -1091,11 +1093,12 @@ class GovernanceEngine:
         elif member["role"] != role:
             member["role"] = role
             member["permissions"] = list(ORG_MEMBER_DEFAULT_PERMISSIONS[role])
+            self.charge.settle(tenant_id)
             self.store.needs_save = True
 
     @staticmethod
     def _new_member(
-        tenant_id: str, name: str, email: str, role: str, department: str = "General", permissions: Optional[List[str]] = None
+        tenant_id: str, name: str, email: str, role: str, department: str = "General", permissions: Optional[List[str]] = None, in_charge: Optional[str] = None,
     ) -> Dict[str, Any]:
         return {
             "member_id": f"mem-{str(uuid.uuid4())[:6]}",
@@ -1106,6 +1109,7 @@ class GovernanceEngine:
             "department": department.strip() or "General",
             "permissions": list(permissions or ORG_MEMBER_DEFAULT_PERMISSIONS[role]),
             "status": "ACTIVE",
+            "in_charge": in_charge,  # backend/in_charge.py; None: the admins
             "created_at": iso_now(),
         }
 
@@ -1187,7 +1191,9 @@ class GovernanceEngine:
         if any(m["email"].lower() == clean_email for m in members):
             raise ValueError(f"Member with email '{clean_email}' already exists in this organisation.")
 
-        member = self._new_member(target_tenant_id, clean_name, clean_email, norm_role, department, custom_permissions)
+        boss = extra_rights.helper()
+        self.charge.check_person(target_tenant_id, boss, {"role": norm_role, "email": clean_email})
+        member = self._new_member(target_tenant_id, clean_name, clean_email, norm_role, department, custom_permissions, boss)
         members.append(member)
         removed = gov["org_removed"].get(target_tenant_id, [])
         if clean_email in removed:
@@ -1209,6 +1215,7 @@ class GovernanceEngine:
         role: Optional[str] = None,
         permissions: Optional[List[str]] = None,
         department: Optional[str] = None,
+        in_charge: Optional[str] = None,
     ) -> Dict[str, Any]:
         if actor_role not in ORG_AFFILIATED_ADMIN_ROLES or actor_tenant_id != target_tenant_id:
             raise PermissionDeniedError(
@@ -1220,11 +1227,15 @@ class GovernanceEngine:
         member = next((m for m in members if m["member_id"] == member_id), None)
         if not member:
             raise TenantIsolationError(f"Member '{member_id}' not found in organisation '{target_tenant_id}'.")
+        self._may_change(target_tenant_id, member)
+        if in_charge is not None:
+            self._put_in_charge(target_tenant_id, member, in_charge.strip().lower() or None)
 
         if role is not None:
             norm_role = role.strip().upper()
             if norm_role not in ORG_MEMBER_ROLES:
                 raise ValueError(f"Invalid org member role '{role}'.")
+            self.charge.check_person(target_tenant_id, extra_rights.helper(), {**member, "role": norm_role})
             member["role"] = norm_role
             if permissions is None:
                 member["permissions"] = list(ORG_MEMBER_DEFAULT_PERMISSIONS[norm_role])
@@ -1232,6 +1243,7 @@ class GovernanceEngine:
             member["permissions"] = list(permissions)
         if department is not None and department.strip():
             member["department"] = department.strip()
+        self.charge.settle(target_tenant_id)
 
         self._log_org_private_event(
             target_tenant_id,
@@ -1239,6 +1251,31 @@ class GovernanceEngine:
             f"Updated {member['display_name']} -> {ORG_MEMBER_ROLES[member['role']]}.",
         )
         return copy.deepcopy(member)
+
+    def _may_change(self, tenant_id: str, member: Dict[str, Any]) -> None:
+        """Whoever helps the admin with the people cannot touch somebody who may do more than they, or who is in charge of them."""
+        helper = extra_rights.helper()
+        if helper is None:
+            return
+        self.charge.check_person(tenant_id, helper, member)
+        if self.charge.is_under(tenant_id, helper, member["email"].lower()):
+            raise PermissionDeniedError(f"{member['display_name']} is in charge of you. Ask the admin of your institution.")
+
+    def _put_in_charge(self, tenant_id: str, member: Dict[str, Any], boss: Optional[str]) -> None:
+        """Only an admin decides who is in charge of whom."""
+        if extra_rights.helper() is not None:
+            raise PermissionDeniedError("Only the admin of your institution decides who is in charge of whom.")
+        email = member["email"].lower()
+        if boss is not None:
+            chief = self.charge.person(tenant_id, boss)
+            if chief is None or str(chief.get("status", "ACTIVE")).upper() != "ACTIVE":
+                raise ValueError("Choose somebody who belongs to your institution.")
+            if boss == email or self.charge.is_under(tenant_id, boss, email):
+                raise ValueError(f"{chief['display_name']} is in the charge of {member['display_name']}, so it cannot be the other way round too." if boss != email else "Nobody is in charge of themselves.")
+            more = self.charge.missing(tenant_id, boss, member)
+            if more:
+                raise ValueError(f"{member['display_name']} may do more than {chief['display_name']}: {', '.join(more)}. Whoever is in charge needs at least the same rights.")
+        member["in_charge"] = boss
 
     def remove_org_member(
         self,
@@ -1257,6 +1294,8 @@ class GovernanceEngine:
         idx = next((i for i, m in enumerate(members) if m["member_id"] == member_id), None)
         if idx is None:
             raise TenantIsolationError(f"Member '{member_id}' not found in organisation '{target_tenant_id}'.")
+        self._may_change(target_tenant_id, members[idx])
+        self.charge.leaves(target_tenant_id, members[idx]["email"].lower())
         removed = members.pop(idx)
         gov["org_removed"].setdefault(target_tenant_id, []).append(removed["email"].lower())
         self._log_org_private_event(
@@ -1394,6 +1433,7 @@ class GovernanceEngine:
             "timestamp": iso_now(),
             "actor_role": actor_role,
             "authorized_by": actor_role,
+            "by": self.charge.name(tenant_id, extra_rights.helper()),
             "action": action,
             "target_name": target_name,
             "permissions_granted": list(permissions_granted or []),
@@ -1434,24 +1474,25 @@ class GovernanceEngine:
         return pid
 
     @staticmethod
-    def _from_above(org_roles: Dict[str, Dict[str, Any]], role: Dict[str, Any], key: str) -> Tuple[Optional[str], str]:
+    def _from_above(org_roles: Dict[str, Dict[str, Any]], role: Dict[str, Any], key: str) -> Tuple[Optional[str], Dict[str, Any]]:
         """What the nearest role above says when the role itself says nothing, and which one that is."""
         seen, above = {role["role_id"]}, org_roles.get(role.get("parent_role_id") or "")
         while above and above["role_id"] not in seen:
             seen.add(above["role_id"])
             said = extra_rights.current(above["permissions"]).get(key) if above.get("status") == "ACTIVE" else None
             if said:
-                return said, above["name"]
+                return said, above
             above = org_roles.get(above.get("parent_role_id") or "")
-        return None, ""
+        return None, {"name": ""}
 
     def _forbidden_for_all(self, tenant_id: str) -> List[str]:
         return extra_rights.current_keys(self._ensure_state()["org_workspaces"].get(tenant_id, {}).get("org_security_restrictions") or [])
 
-    def _decide(self, tenant_id: str, member: Dict[str, Any], key: str, for_all: List[str]) -> Tuple[Optional[bool], int, str, str, bool]:
+    def _decide(self, tenant_id: str, member: Dict[str, Any], key: str, for_all: List[str], seen: FrozenSet[str] = frozenset()) -> Tuple[Optional[bool], int, str, str, bool]:
         """
         Whether a right is allowed (True), forbidden (False), or as the basic role says (None); how strong the rule is, 2 being the
-        strongest; its name; where it comes from; and whether a weaker rule says the opposite.
+        strongest; its name; where it comes from; and whether a weaker rule says the opposite. What a role allows counts only if the
+        person in charge of the role may do it too; `seen` are those who have been asked already.
         """
         org_roles = self._ensure_state()["org_custom_roles"].get(tenant_id, {})
         roles = [org_roles[rid] for rid in member.get("custom_role_ids", []) if org_roles.get(rid, {}).get("status") == "ACTIVE"]
@@ -1459,13 +1500,12 @@ class GovernanceEngine:
         said: Dict[str, List[str]] = {"ALLOW": [], "DENY": []}
         above: Dict[str, List[str]] = {"ALLOW": [], "DENY": []}
         for role in roles:
-            here = extra_rights.current(role["permissions"]).get(key)
-            if here:
-                said[here].append(role["name"])
-            else:
-                inherited, name = self._from_above(org_roles, role, key)
-                if inherited:
-                    above[inherited].append(f"{name}, through {role['name']}")
+            here, by, where, name = extra_rights.current(role["permissions"]).get(key), role, said, role["name"]
+            if not here:
+                here, by = self._from_above(org_roles, role, key)
+                where, name = above, f"{by['name']}, through {role['name']}"
+            if here == "DENY" or here and all(self.charge.counts(tenant_id, r, key, seen) for r in (role, by)):
+                where[here].append(name)
         rules = (
             (False, 2, "ORG_SECURITY_RESTRICTION", ["the whole institution"] if key in for_all else []),
             (False, 3, "EXPLICIT_INDIVIDUAL_DENY", [member.get("display_name", "")] if own == "DENY" else []),
@@ -1516,6 +1556,20 @@ class GovernanceEngine:
                 org_roles[rid]["name"] + ("" if org_roles[rid].get("status") == "ACTIVE" else " (switched off)") for rid in member.get("custom_role_ids", []) if rid in org_roles],
         }
 
+    def _their_role(self, tenant_id: str, role_id: Optional[str]) -> Dict[str, Any]:
+        """An extra role that this person may look at and change: an admin every one, others those that they or people below them are in charge of."""
+        role = self._ensure_state()["org_custom_roles"][tenant_id].get(role_id or "")
+        if role is None:
+            raise TenantIsolationError(f"Custom role '{role_id}' not found in organisation '{tenant_id}'.")
+        if not self.charge.sees_role(tenant_id, extra_rights.helper(), role):
+            raise PermissionDeniedError("Somebody else is in charge of this role.")
+        return role
+
+    def _in_their_charge(self, tenant_id: str, member: Dict[str, Any]) -> None:
+        helper = extra_rights.helper()
+        if helper is not None and not self.charge.is_under(tenant_id, member["email"].lower(), helper):
+            raise PermissionDeniedError(f"{member['display_name']} is not in your charge. The admin of your institution can change that.")
+
     def _compute_role_preview_payload(self, role: Dict[str, Any], org_roles: Dict[str, Dict[str, Any]], for_all: List[str]) -> Dict[str, Any]:
         """What an extra role adds and takes away, before anybody has it."""
         lists: Dict[str, List[Dict[str, Any]]] = {"allowed_permissions": [], "inherited_permissions": [], "explicit_deny_permissions": []}
@@ -1526,8 +1580,10 @@ class GovernanceEngine:
             if right.key in for_all:
                 said, source = "DENY", "the whole institution"
             elif not said:
-                said, source = self._from_above(org_roles, role, right.key)
-                inherited = bool(said)
+                said, above = self._from_above(org_roles, role, right.key)
+                source, inherited = above["name"], bool(said)
+            if said == "ALLOW" and not self.charge.holds(role["tenant_id"], role.get("in_charge"), right.key):
+                continue  # the person in charge of this role may not do it any more
             row = {"key": right.key, "label": right.label, "category": right.category, "decision": said, "source": source, "is_inherited": inherited}
             if said == "ALLOW":
                 lists["allowed_permissions"].append(row)
@@ -1553,23 +1609,29 @@ class GovernanceEngine:
         gov = self._ensure_state()
         org_roles, members = gov["org_custom_roles"][target_tenant_id], gov["org_members"][target_tenant_id]
         for_all = self._forbidden_for_all(target_tenant_id)
-        roles = []
+        roles, helper = [], extra_rights.helper()
+        members = [m for m in members if helper is None or self.charge.is_under(target_tenant_id, m["email"].lower(), helper)]
         for role in org_roles.values():
+            if not self.charge.sees_role(target_tenant_id, helper, role):
+                continue
+            owner = role.get("in_charge")
             preview = self._compute_role_preview_payload(role, org_roles, for_all)
             roles.append({
-                **copy.deepcopy(role), "permissions": _normalize_custom_role_permissions(role["permissions"]),
+                **copy.deepcopy(role), "permissions": _normalize_custom_role_permissions(role["permissions"]), "in_charge": owner, "in_charge_name": self.charge.name(target_tenant_id, owner),
+                "not_counting": [k for k, v in extra_rights.current(role["permissions"]).items() if v == "ALLOW" and not self.charge.holds(target_tenant_id, owner, k)],
                 "assigned_member_count": sum(role["role_id"] in m.get("custom_role_ids", []) for m in members),
                 **{name: preview[name] for name in ("parent_role_name", "allowed_count", "inherited_count", "explicit_deny_count")}})
         return {
             "tenant_id": target_tenant_id,
             "allow_multiple_custom_roles": bool(gov["org_workspaces"][target_tenant_id].get("allow_multiple_custom_roles", True)),
             "org_security_restrictions": for_all,
-            "permission_catalog": [{"key": r.key, "category": r.category, "label": r.label, "description": r.description, "basic": r.basic} for r in extra_rights.RIGHTS],
+            "permission_catalog": [{"key": r.key, "category": r.category, "label": r.label, "description": r.description, "basic": r.basic, "mine": self.charge.holds(target_tenant_id, helper, r.key)} for r in extra_rights.RIGHTS],
+            "helper": helper is not None,
             "roles": sorted(roles, key=lambda r: str(r["name"]).lower()),
             "members": [{
-                **{name: m.get(name) for name in ("member_id", "display_name", "email", "role", "department", "status")}, "custom_role_ids": list(m.get("custom_role_ids", [])),
+                **{name: m.get(name) for name in ("member_id", "display_name", "email", "role", "department", "status", "in_charge")}, "custom_role_ids": list(m.get("custom_role_ids", [])),
                 "individual_permissions": extra_rights.current(m.get("individual_permissions") or {})} for m in members],
-            "permission_change_history": copy.deepcopy(gov["org_permission_history"][target_tenant_id][:40]),
+            "permission_change_history": copy.deepcopy(gov["org_permission_history"][target_tenant_id][:40]) if helper is None else [],
             "master_owner_blocked": True,
         }
 
@@ -1593,8 +1655,12 @@ class GovernanceEngine:
         if any(r["name"].strip().lower() == clean_name.lower() for r in org_roles.values()):
             raise ValueError(f"A custom role named '{clean_name}' already exists in this organisation.")
 
+        helper = extra_rights.helper()
         valid_parent = self._assert_valid_parent_role(org_roles, None, parent_role_id, target_tenant_id)
+        if valid_parent:
+            self._their_role(target_tenant_id, valid_parent)
         norm_perms = _normalize_custom_role_permissions(permissions)
+        self.charge.check_role(target_tenant_id, helper, norm_perms)
         now = iso_now()
         rid = f"crole-{str(uuid.uuid4())[:6]}"
         record = {
@@ -1606,6 +1672,7 @@ class GovernanceEngine:
             "parent_role_id": valid_parent,
             "status": "ACTIVE",
             "permissions": norm_perms,
+            "in_charge": helper,  # backend/in_charge.py; None: the admins
             "created_by_role": actor_role,
             "created_at": now,
             "updated_at": now,
@@ -1637,13 +1704,26 @@ class GovernanceEngine:
         permissions: Optional[Dict[str, Any]] = None,
         status: Optional[str] = None,
         parent_role_id: Optional[str] = None,
+        in_charge: Optional[str] = None,
     ) -> Dict[str, Any]:
         self._assert_org_custom_role_admin(actor_role, actor_tenant_id, target_tenant_id)
         gov = self._ensure_state()
         org_roles = gov["org_custom_roles"][target_tenant_id]
-        role = org_roles.get(role_id)
-        if not role:
-            raise TenantIsolationError(f"Custom role '{role_id}' not found in organisation '{target_tenant_id}'.")
+        role = self._their_role(target_tenant_id, role_id)
+        # everything is looked at before anything is changed
+        owner = role.get("in_charge")
+        if in_charge is not None:
+            if extra_rights.helper() is not None:
+                raise PermissionDeniedError("Only the admin of your institution decides who is in charge of whom.")
+            owner = in_charge.strip().lower() or None
+            if owner is not None and self.charge.person(target_tenant_id, owner) is None:
+                raise ValueError("Choose somebody who belongs to your institution.")
+        if permissions is not None:
+            permissions = _normalize_custom_role_permissions(permissions)
+        if permissions is not None or in_charge is not None:
+            self.charge.check_role(target_tenant_id, owner, permissions if permissions is not None else role["permissions"])
+        if parent_role_id:
+            self._their_role(target_tenant_id, self._assert_valid_parent_role(org_roles, role_id, parent_role_id, target_tenant_id))
 
         if name is not None and name.strip():
             clean_name = name.strip()
@@ -1659,13 +1739,15 @@ class GovernanceEngine:
                 org_roles, role_id, parent_role_id, target_tenant_id
             )
         if permissions is not None:
-            role["permissions"] = _normalize_custom_role_permissions(permissions)
+            role["permissions"] = permissions
+        role["in_charge"] = owner
         if status is not None:
             norm_status = status.strip().upper()
             if norm_status not in {"ACTIVE", "INACTIVE"}:
                 raise ValueError("status must be 'ACTIVE' or 'INACTIVE'.")
             role["status"] = norm_status
         role["updated_at"] = iso_now()
+        self.charge.settle(target_tenant_id)
         granted = [k for k, v in role["permissions"].items() if v == "ALLOW"]
         denied = [k for k, v in role["permissions"].items() if v == "DENY"]
         self._log_org_permission_change(
@@ -1690,9 +1772,8 @@ class GovernanceEngine:
         self._assert_org_custom_role_admin(actor_role, actor_tenant_id, target_tenant_id)
         gov = self._ensure_state()
         org_roles = gov["org_custom_roles"][target_tenant_id]
-        src = org_roles.get(role_id)
-        if not src:
-            raise TenantIsolationError(f"Custom role '{role_id}' not found in organisation '{target_tenant_id}'.")
+        src = self._their_role(target_tenant_id, role_id)
+        self.charge.check_role(target_tenant_id, extra_rights.helper(), src["permissions"])
         base_name = (new_name or f"{src['name']} (Copy)").strip()
         candidate = base_name
         suffix = 2
@@ -1710,6 +1791,7 @@ class GovernanceEngine:
             "parent_role_id": src.get("parent_role_id"),
             "status": "ACTIVE",
             "permissions": copy.deepcopy(src["permissions"]),
+            "in_charge": extra_rights.helper(),
             "created_by_role": actor_role,
             "created_at": now,
             "updated_at": now,
@@ -1748,9 +1830,8 @@ class GovernanceEngine:
         self._assert_org_custom_role_admin(actor_role, actor_tenant_id, target_tenant_id)
         gov = self._ensure_state()
         org_roles = gov["org_custom_roles"][target_tenant_id]
-        removed = org_roles.pop(role_id, None)
-        if not removed:
-            raise TenantIsolationError(f"Custom role '{role_id}' not found in organisation '{target_tenant_id}'.")
+        self._their_role(target_tenant_id, role_id)
+        removed = org_roles.pop(role_id)
         # Detach any child roles that inherited from the deleted role
         for child in org_roles.values():
             if child.get("parent_role_id") == role_id:
@@ -1769,6 +1850,7 @@ class GovernanceEngine:
             f"Deleted custom role '{removed['name']}' (immediately revoked from {revoked_from} member(s)).",
             target_name=removed["name"],
         )
+        self.charge.settle(target_tenant_id)
         return {"deleted": True, "role_id": role_id, "name": removed["name"], "revoked_from_members": revoked_from}
 
     def preview_org_custom_role(
@@ -1781,9 +1863,7 @@ class GovernanceEngine:
         self._assert_org_custom_role_admin(actor_role, actor_tenant_id, target_tenant_id)
         gov = self._ensure_state()
         org_roles = gov["org_custom_roles"][target_tenant_id]
-        role = org_roles.get(role_id)
-        if not role:
-            raise TenantIsolationError(f"Custom role '{role_id}' not found in organisation '{target_tenant_id}'.")
+        role = self._their_role(target_tenant_id, role_id)
         org_restrictions = list(gov["org_workspaces"][target_tenant_id].get("org_security_restrictions", []) or [])
         return self._compute_role_preview_payload(role, org_roles, org_restrictions)
 
@@ -1829,6 +1909,7 @@ class GovernanceEngine:
         gov = self._ensure_state()
         ws = gov["org_workspaces"][target_tenant_id]
         ws["org_security_restrictions"] = clean
+        self.charge.settle(target_tenant_id)
         ws["updated_at"] = iso_now()
         self._log_org_permission_change(
             target_tenant_id,
@@ -1862,13 +1943,19 @@ class GovernanceEngine:
         if not member:
             raise TenantIsolationError(f"Member '{member_id}' not found in organisation '{target_tenant_id}'.")
 
-        unique_ids = []
+        self._in_their_charge(target_tenant_id, member)
+        helper = extra_rights.helper()
+        if helper is not None and individual_permissions is not None and individual_permissions != (member.get("individual_permissions") or {}):
+            raise PermissionDeniedError("What is set for one person alone is for the admin of your institution. Put it into a role.")
+        # roles of others stay as they are: whoever is in charge gives and takes only their own
+        unique_ids = [rid for rid in member.get("custom_role_ids", []) if rid in org_roles and not self.charge.sees_role(target_tenant_id, helper, org_roles[rid])]
         for rid in custom_role_ids:
             if rid not in org_roles:
                 raise PermissionDeniedError(
                     f"Organisational Role Isolation: Role '{rid}' does not belong to organisation '{target_tenant_id}'."
                 )
             if rid not in unique_ids:
+                self._their_role(target_tenant_id, rid)
                 unique_ids.append(rid)
 
         if not ws.get("allow_multiple_custom_roles", True) and len(unique_ids) > 1:
@@ -1888,6 +1975,7 @@ class GovernanceEngine:
             member["individual_permissions"] = clean_indiv
 
         member["custom_role_ids"] = unique_ids
+        self.charge.settle(target_tenant_id)
         effective = self.compute_member_effective_permissions(target_tenant_id, member)
         role_names = [org_roles[rid]["name"] for rid in unique_ids]
         indiv_denied = [k for k, v in member.get("individual_permissions", {}).items() if v == "DENY"]
@@ -1904,6 +1992,24 @@ class GovernanceEngine:
         out["effective"] = effective
         return out
 
+    def set_role_people(self, actor_role: str, actor_tenant_id: str, target_tenant_id: str, role_id: str, member_ids: List[str]) -> Dict[str, Any]:
+        """Who has this role, of the people whom the person asking may give roles to. Everybody else keeps what they have."""
+        self._assert_org_custom_role_admin(actor_role, actor_tenant_id, target_tenant_id)
+        role, helper, wanted = self._their_role(target_tenant_id, role_id), extra_rights.helper(), set(member_ids)
+        for member_id in wanted:
+            self._in_their_charge(target_tenant_id, self.member_by_id(target_tenant_id, member_id))
+        several = self._ensure_state()["org_workspaces"][target_tenant_id].get("allow_multiple_custom_roles", True)
+        theirs = [m for m in self.members(target_tenant_id) if helper is None or self.charge.is_under(target_tenant_id, m["email"].lower(), helper)]
+        change = [m for m in theirs if (role_id in m.get("custom_role_ids", [])) != (m["member_id"] in wanted)]
+        full = [m["display_name"] for m in change if not several and m["member_id"] in wanted and m.get("custom_role_ids")]
+        if full:
+            raise ValueError(f"One person can have one extra role here, and {', '.join(full[:5])} already {'has' if len(full) == 1 else 'have'} one.")
+        org_roles = self._ensure_state()["org_custom_roles"][target_tenant_id]
+        for m in change:
+            seen = [rid for rid in m.get("custom_role_ids", []) if rid != role_id and rid in org_roles and self.charge.sees_role(target_tenant_id, helper, org_roles[rid])]
+            self.assign_member_custom_roles(actor_role, actor_tenant_id, target_tenant_id, m["member_id"], seen + [role_id] * (m["member_id"] in wanted))
+        return {"role_id": role_id, "name": role["name"], "people": sum(role_id in m.get("custom_role_ids", []) for m in self.members(target_tenant_id)), "changed": len(change)}
+
     def get_member_permission_evaluation(
         self,
         actor_role: str,
@@ -1918,6 +2024,8 @@ class GovernanceEngine:
         member = next((m for m in members if m["member_id"] == member_id), None)
         if not member:
             raise TenantIsolationError(f"Member '{member_id}' not found in organisation '{target_tenant_id}'.")
+        if member["email"].lower() != extra_rights.helper():
+            self._in_their_charge(target_tenant_id, member)
         eff = self.compute_member_effective_permissions(target_tenant_id, member)
         return {
             "tenant_id": target_tenant_id,

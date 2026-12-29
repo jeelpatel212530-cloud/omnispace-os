@@ -228,6 +228,7 @@ class OrgMemberUpdateReq(Body):
     member_role: Optional[str] = None
     permissions: Optional[List[str]] = None
     department: Optional[str] = None
+    in_charge: Optional[str] = None  # the address of somebody; "" for the admins
 
 
 class BadgeLogoUpdateReq(Body):
@@ -267,6 +268,7 @@ class CustomRoleUpdateReq(Body):
     parent_role_id: Optional[str] = None
     permissions: Optional[Dict[str, Any]] = None
     status: Optional[str] = None
+    in_charge: Optional[str] = None  # the address of somebody; "" for the admins
 
 
 class CustomRoleDuplicateReq(Body):
@@ -286,6 +288,12 @@ class MemberCustomRolesAssignReq(Body):
     role: str = "CENTRAL_ADMIN"
     custom_role_ids: List[str] = []
     individual_permissions: Optional[Dict[str, Any]] = None
+
+
+class RolePeopleReq(Body):
+    tenant_id: str
+    role: str = "CENTRAL_ADMIN"
+    member_ids: List[str] = Field(default_factory=list, max_length=5000)
 
 
 class MultiRolePolicyReq(Body):
@@ -1215,7 +1223,7 @@ def get_org_workspace(
         resolved_tenant, resolved_role = _resolve_actor(request, tenant_id, role)
         workspace = governance_engine.get_org_workspace(resolved_role, resolved_tenant, target_tenant_id)
         if extra_rights.is_raised():  # only what is needed to invite and remove people
-            shown = ("member_id", "display_name", "email", "role", "department", "status")
+            shown = ("member_id", "display_name", "email", "role", "department", "status", "in_charge")
             workspace = {"tenant_id": target_tenant_id, "members": [{k: m.get(k) for k in shown} for m in workspace["members"]], "private_activity": []}
         workspace["members"] = people.with_joined(target_tenant_id, workspace["members"])
         return workspace
@@ -1268,7 +1276,7 @@ def update_org_member(target_tenant_id: str, member_id: str, req: OrgMemberUpdat
             people.check_an_admin_remains(target_tenant_id, before["email"])
         member = governance_engine.update_org_member(
             resolved_role, resolved_tenant, target_tenant_id, member_id,
-            role=req.member_role, permissions=req.permissions, department=req.department,
+            role=req.member_role, permissions=req.permissions, department=req.department, in_charge=req.in_charge,
         )
         people.role_changed(target_tenant_id, member["email"], member["role"])
         return member
@@ -1358,7 +1366,7 @@ def update_org_custom_role(
         return governance_engine.update_org_custom_role(
             resolved_role, resolved_tenant, target_tenant_id, role_id,
             name=req.name, description=req.description, scope_label=req.scope_label,
-            permissions=req.permissions, status=req.status, parent_role_id=req.parent_role_id,
+            permissions=req.permissions, status=req.status, parent_role_id=req.parent_role_id, in_charge=req.in_charge,
         )
     except Exception as exc:
         _handle_err(exc)
@@ -1430,6 +1438,15 @@ def assign_member_custom_roles(
             resolved_role, resolved_tenant, target_tenant_id, member_id,
             req.custom_role_ids, req.individual_permissions,
         )
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@router.put("/api/v1/governance/org/{target_tenant_id}/custom-roles/{role_id}/people")
+def set_custom_role_people(target_tenant_id: str, role_id: str, req: RolePeopleReq, request: Request) -> Dict[str, Any]:
+    try:
+        resolved_tenant, resolved_role = _resolve_actor(request, req.tenant_id, req.role)
+        return governance_engine.set_role_people(resolved_role, resolved_tenant, target_tenant_id, role_id, req.member_ids)
     except Exception as exc:
         _handle_err(exc)
 

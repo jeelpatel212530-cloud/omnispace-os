@@ -7,7 +7,7 @@
   <link rel="manifest" href="/manifest.json" />
   <meta name="theme-color" content="#111a2e" />
   <link rel="icon" href="/static/badges/shadow-wolf.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="/static/styles.css?v=5c847ad21a9d" />
+  <link rel="stylesheet" href="/static/styles.css?v=83e2928a051e" />
 </head>
 <body class="signed-out">
   <a class="skip-link" href="#main">Go to the content</a>
@@ -883,38 +883,42 @@
             <section class="card" data-may="people"><h3>What was changed</h3><ul id="govOrgActivityList" class="rows plain scroll"></ul></section>
           </div>
         </div>
-        <details class="card" id="extraRoles" data-may="people"><summary><strong>Extra roles</strong> <span class="muted">for example a class representative or an exam coordinator</span></summary>
-          <p class="muted">An extra role adds single rights to somebody's basic role, or takes some away. It counts at once and for the whole institution. An admin may always do everything.</p>
+      </div>
+        <details class="card" id="extraRoles" data-may="makeRoles"><summary><strong>Your own roles</strong> <span class="muted">for example a head of department, a class representative or an exam coordinator</span></summary>
+          <p class="muted">Three steps: name the role, tick what it may do, tick who gets it. It counts at once. Whoever makes a role is in charge of it, and nobody can give more than they may do themselves.</p>
           <div class="grid-2">
             <div>
-              <h3>Your extra roles</h3><ul id="crRoleList" class="rows"></ul>
-              <label class="check"><input type="checkbox" id="crMultiRoleToggle" /> One person can have several extra roles</label>
+              <h3>The roles</h3><ul id="crRoleList" class="rows"></ul>
+              <label class="check" data-may="people"><input type="checkbox" id="crMultiRoleToggle" /> One person can have several of these roles</label>
               <div id="crPreviewBox"></div>
               <form id="crRoleForm" class="form-grid mt"><h3 id="crEditorHeading" class="full">Make a new role</h3>
-                <label>Name <input id="crRoleName" required maxlength="80" /></label><label>Builds on <select id="crParentRoleSelect"></select></label>
-                <label class="full">What it is for <input id="crRoleDesc" /></label>
-                <div class="inline-actions full"><button type="button" class="btn small" data-act="permissionAll" data-effect="INHERIT">Clear all</button><button type="button" class="btn small" data-act="permissionAll" data-effect="DENY">Forbid all</button>
-                  <button type="button" class="btn small" data-act="roleExample">Example: class representative</button><button type="button" class="btn small" data-act="roleNew">Start again</button></div>
-                <div id="crPermissionCategories" class="full scroll tall"></div>
+                <label class="full">1. Its name <input id="crRoleName" required maxlength="80" placeholder="For example: head of the physics department" /></label>
+                <fieldset class="full"><legend>2. What it may do</legend>
+                  <div class="inline-actions"><button type="button" class="btn small" data-act="roleExample">Example: class representative</button><button type="button" class="btn small" data-act="permissionAll" data-effect="INHERIT">Clear all</button><button type="button" class="btn small" data-act="roleNew">Start again</button></div>
+                  <div id="crPermissionCategories" class="scroll tall"></div></fieldset>
+                <fieldset class="full"><legend>3. Who gets it</legend><label id="crPeopleFind"><span class="sr-only">Find a person</span><input id="crPeopleSearch" type="search" placeholder="Find a person" /></label><div id="crRolePeople" class="checks scroll"></div></fieldset>
+                <details class="full" id="crMore"><summary>More</summary><div class="form-grid"><label class="full">What it is for <input id="crRoleDesc" /></label><label>Builds on <select id="crParentRoleSelect"></select></label>
+                  <label data-may="people">In charge of it <select id="crInCharge"></select></label>
+                  <label class="check full"><input type="checkbox" id="crForbidToo" /> This role also forbids things</label></div></details>
                 <div class="full"><button type="submit" id="btnCrSaveRole" class="btn primary">Make the role</button></div></form>
             </div>
             <div>
               <h3>What one person may do</h3>
               <form id="assignForm" class="form-grid"><label class="full">Person <select id="crAssignMemberSelect"></select></label>
-                <fieldset class="full"><legend>Extra roles</legend><div id="crAssignRoleCheckboxes" class="checks"></div></fieldset>
-                <label>Set for this person alone <select id="crIndivPermKey" name="own_key"></select></label>
-                <label>To <select name="own_effect"><option value="ALLOW">Allow</option><option value="DENY">Forbid</option><option value="">Not set</option></select></label>
+                <fieldset class="full"><legend>Their roles</legend><div id="crAssignRoleCheckboxes" class="checks"></div></fieldset>
+                <label class="full" data-may="people">In charge of this person <select id="crBoss" name="in_charge"></select></label>
+                <label data-may="people">Set for this person alone <select id="crIndivPermKey" name="own_key"></select></label>
+                <label data-may="people">To <select name="own_effect"><option value="ALLOW">Allow</option><option value="DENY">Forbid</option><option value="">Not set</option></select></label>
                 <div class="full"><button type="submit" class="btn primary">Save for this person</button></div></form>
               <div id="crMemberEffectiveBox"></div>
               <div id="crEvalFilterBar" class="pills" role="group" aria-label="Show"><button type="button" class="pill" data-act="evalFilter" data-filter="ALL">All</button><button type="button" class="pill" data-act="evalFilter" data-filter="ALLOW">Allowed</button>
                 <button type="button" class="pill" data-act="evalFilter" data-filter="INHERITED">From another role</button><button type="button" class="pill" data-act="evalFilter" data-filter="DENY">Not allowed</button><button type="button" class="pill" data-act="evalFilter" data-filter="CONFLICT">Rules that disagree</button></div>
               <div class="table-wrap scroll"><table class="table"><thead><tr><th>Permission</th><th>May</th><th>Why</th></tr></thead><tbody id="crEvalTableBody"></tbody></table></div>
-              <details><summary>Forbidden for the whole institution</summary><form id="restrictionForm"><p class="muted">Stronger than every extra role. Only admins may still do it.</p><div id="crOrgRestrictionsGrid" class="checks scroll"></div><button type="submit" class="btn danger">Save</button></form></details>
-              <details><summary>Changes to roles</summary><ul id="crHistoryList" class="rows plain scroll"></ul></details>
+              <details data-may="people"><summary>Forbidden for the whole institution</summary><form id="restrictionForm"><p class="muted">Stronger than every extra role. Only admins may still do it.</p><div id="crOrgRestrictionsGrid" class="checks scroll"></div><button type="submit" class="btn danger">Save</button></form></details>
+              <details data-may="people"><summary>Changes to roles</summary><ul id="crHistoryList" class="rows plain scroll"></ul></details>
             </div>
           </div>
         </details>
-      </div>
 
       <section class="card" data-may="adminPrivacy"><h3>My contact details</h3>
         <p class="muted">The platform owner sees your email and phone only if you share them. Your home address is never shown.</p>
@@ -1043,36 +1047,36 @@
     </div>
   </div>
 
-  <script src="/static/roles.js?v=5c847ad21a9d"></script>
-  <script src="/static/ui.js?v=5c847ad21a9d"></script>
-  <script src="/static/app.js?v=5c847ad21a9d"></script>
-  <script src="/static/rooms.js?v=5c847ad21a9d"></script>
-  <script src="/static/qr.js?v=5c847ad21a9d"></script>
-  <script src="/static/bookings.js?v=5c847ad21a9d"></script>
-  <script src="/static/agent.js?v=5c847ad21a9d"></script>
-  <script src="/static/allocation.js?v=5c847ad21a9d"></script>
-  <script src="/static/exams.js?v=5c847ad21a9d"></script>
-  <script src="/static/sources.js?v=5c847ad21a9d"></script>
-  <script src="/static/plan_view.js?v=5c847ad21a9d"></script>
-  <script src="/static/buildings.js?v=5c847ad21a9d"></script>
-  <script src="/static/building_plans.js?v=5c847ad21a9d"></script>
-  <script src="/static/way.js?v=5c847ad21a9d"></script>
-  <script src="/static/foresight.js?v=5c847ad21a9d"></script>
-  <script src="/static/tasks.js?v=5c847ad21a9d"></script>
-  <script src="/static/parts.js?v=5c847ad21a9d"></script>
-  <script src="/static/attendance.js?v=5c847ad21a9d"></script>
-  <script src="/static/repairs.js?v=5c847ad21a9d"></script>
-  <script src="/static/visitors.js?v=5c847ad21a9d"></script>
-  <script src="/static/assistant.js?v=5c847ad21a9d"></script>
-  <script src="/static/computers.js?v=5c847ad21a9d"></script>
-  <script src="/static/institution.js?v=5c847ad21a9d"></script>
-  <script src="/static/people.js?v=5c847ad21a9d"></script>
-  <script src="/static/platform.js?v=5c847ad21a9d"></script>
-  <script src="/static/platform_access.js?v=5c847ad21a9d"></script>
-  <script src="/static/advanced.js?v=5c847ad21a9d"></script>
-  <script src="/static/workspace_spatial.js?v=5c847ad21a9d"></script>
-  <script src="/static/vertical_and_upgrades.js?v=5c847ad21a9d"></script>
+  <script src="/static/roles.js?v=83e2928a051e"></script>
+  <script src="/static/ui.js?v=83e2928a051e"></script>
+  <script src="/static/app.js?v=83e2928a051e"></script>
+  <script src="/static/rooms.js?v=83e2928a051e"></script>
+  <script src="/static/qr.js?v=83e2928a051e"></script>
+  <script src="/static/bookings.js?v=83e2928a051e"></script>
+  <script src="/static/agent.js?v=83e2928a051e"></script>
+  <script src="/static/allocation.js?v=83e2928a051e"></script>
+  <script src="/static/exams.js?v=83e2928a051e"></script>
+  <script src="/static/sources.js?v=83e2928a051e"></script>
+  <script src="/static/plan_view.js?v=83e2928a051e"></script>
+  <script src="/static/buildings.js?v=83e2928a051e"></script>
+  <script src="/static/building_plans.js?v=83e2928a051e"></script>
+  <script src="/static/way.js?v=83e2928a051e"></script>
+  <script src="/static/foresight.js?v=83e2928a051e"></script>
+  <script src="/static/tasks.js?v=83e2928a051e"></script>
+  <script src="/static/parts.js?v=83e2928a051e"></script>
+  <script src="/static/attendance.js?v=83e2928a051e"></script>
+  <script src="/static/repairs.js?v=83e2928a051e"></script>
+  <script src="/static/visitors.js?v=83e2928a051e"></script>
+  <script src="/static/assistant.js?v=83e2928a051e"></script>
+  <script src="/static/computers.js?v=83e2928a051e"></script>
+  <script src="/static/institution.js?v=83e2928a051e"></script>
+  <script src="/static/people.js?v=83e2928a051e"></script>
+  <script src="/static/platform.js?v=83e2928a051e"></script>
+  <script src="/static/platform_access.js?v=83e2928a051e"></script>
+  <script src="/static/advanced.js?v=83e2928a051e"></script>
+  <script src="/static/workspace_spatial.js?v=83e2928a051e"></script>
+  <script src="/static/vertical_and_upgrades.js?v=83e2928a051e"></script>
   <!-- Loaded by app.js the first time somebody uses the voice assistant. -->
-  <script type="text/plain" id="voiceScript" data-src="/static/voice_assistant.js?v=5c847ad21a9d"></script>
+  <script type="text/plain" id="voiceScript" data-src="/static/voice_assistant.js?v=83e2928a051e"></script>
 </body>
 </html>

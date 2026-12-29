@@ -464,7 +464,7 @@ def _role_with_extra_rights(request: Optional[Request], session: Optional[Dict[s
     scope = getattr(request, "scope", None) or {}
     route = f"{scope.get('method')} {getattr(scope.get('route'), 'path', '')}"
     rights = governance_engine.rights_of(tenant_id, str(session.get("email") or ""), role) if route in extra_rights.AT_ROUTE or route in extra_rights.ASKS_ITSELF else {}
-    return extra_rights.role_at(route, role, rights)
+    return extra_rights.role_at(route, role, rights, str(session.get("email") or "").strip().lower())
 
 
 # ------------------------------------------------------------------

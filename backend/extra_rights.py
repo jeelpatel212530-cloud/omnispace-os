@@ -9,19 +9,21 @@ not got it, this one request is made with the smallest basic role that has it. T
 it asks `role_for()` itself before each of them.
 
 Never touched by any of this: the admin of the institution (somebody must be able to undo it), the platform's own team, door
-tablets and sensors. Extra roles themselves, keys, settings and backups are for the admin alone, whatever anybody is allowed.
+tablets and sensors. Keys, settings and backups are for the admin alone, whatever anybody is allowed. Who may make extra roles
+("make_roles") can put into them only what they may do themselves: see backend/in_charge.py.
 """
 
 from __future__ import annotations
 
 from contextvars import ContextVar
-from typing import Any, Dict, List, Mapping, NamedTuple, Tuple
+from typing import Any, Dict, List, Mapping, NamedTuple, Optional, Tuple
 
 from backend.core import PermissionDeniedError
 
 MEMBER, TEACHER, MANAGER, ADMIN = "STANDARD_USER", "INSTRUCTOR", "FACILITY_MANAGER", "CENTRAL_ADMIN"
 CLASS_REPRESENTATIVE = "CLASS_REPRESENTATIVE"  # a student who takes attendance for their own group, see backend/attendance.py
 BASIC_ROLES = (MEMBER, TEACHER, MANAGER)
+ROLE_NAMES = {MEMBER: "student or member", TEACHER: "teacher", MANAGER: "facility manager"}
 
 
 class Right(NamedTuple):
@@ -116,9 +118,14 @@ RIGHTS: Tuple[Right, ...] = (
         (f"GET {ATT}/groups", f"POST {ATT}/groups", f"PUT {ATT}/groups/{{group_id}}", f"DELETE {ATT}/groups/{{group_id}}", f"POST {ATT}/students",
          f"GET {ATT}/groups/{{group_id}}/students", f"POST {ATT}/groups/{{group_id}}/student")),
     Right(
-        "manage_people", "People", "Invite and remove people", "Only students, members and teachers. Facility managers, admins and extra roles stay with the admin.",
+        "manage_people", "People", "Invite and remove people", "Only students, members and teachers, and nobody who may do more than they. Who invites somebody is in charge of them.",
         {}, _raised(MEMBER, TEACHER, MANAGER, to=ADMIN),
         (f"GET {ORG}/workspace", f"POST {ORG}/members", f"PATCH {ORG}/members/{{member_id}}", f"DELETE {ORG}/members/{{member_id}}")),
+    Right(
+        "make_roles", "People", "Make roles for their people", "Make extra roles and give them to the people in their charge. A role can hold only what they may do themselves.",
+        {}, _raised(MEMBER, TEACHER, MANAGER, to=ADMIN),
+        (f"GET {ORG}/custom-roles", f"POST {ORG}/custom-roles", f"PATCH {ORG}/custom-roles/{{role_id}}", f"DELETE {ORG}/custom-roles/{{role_id}}", f"POST {ORG}/custom-roles/{{role_id}}/duplicate",
+         f"PATCH {ORG}/custom-roles/{{role_id}}/status", f"PUT {ORG}/custom-roles/{{role_id}}/people", f"GET {ORG}/custom-roles/{{role_id}}/preview", f"PUT {ORG}/members/{{member_id}}/custom-roles", f"GET {ORG}/members/{{member_id}}/permission-evaluation")),
     Right(
         "see_reports", "Reports and more", "See reports and older records", "The report on empty rooms, advice about unused rooms, how many rooms will be needed, and older bookings, repairs and visitors.",
         {MANAGER: "YES"}, _raised(MEMBER, TEACHER, to=MANAGER),
@@ -176,6 +183,7 @@ def current_keys(keys: List[str]) -> List[str]:
 class Asking(NamedTuple):
     rights: Mapping[str, bool] = {}  # only what differs from the basic role
     raised: bool = False  # this request is made with more than the basic role
+    email: str = ""
 
 
 _asking: ContextVar[Asking] = ContextVar("extra_rights", default=Asking())  # noqa: B039 (never changed, only replaced)
@@ -197,16 +205,16 @@ def refusal(right: Right) -> PermissionDeniedError:
     return PermissionDeniedError(f"The admin of your institution has switched this off for you: {right.label}.")
 
 
-def role_at(route: str, role: str, rights: Mapping[str, bool]) -> str:
+def role_at(route: str, role: str, rights: Mapping[str, bool], email: str = "") -> str:
     """The role this request is made with. Remembers it for role_for() and is_raised()."""
-    _asking.set(Asking(rights))
+    _asking.set(Asking(rights, False, email))
     about = AT_ROUTE.get(route, []) if rights else []
     less = role
     for right in about:
         said = rights.get(right.key)
         if said and right.basic.get(role) != "YES":
             acting = right.acts_as.get(role, role)
-            _asking.set(Asking(rights, acting != role))
+            _asking.set(Asking(rights, acting != role, email))
             return acting
         if said is not False and role in right.basic:
             return less
@@ -233,3 +241,9 @@ def current_rights() -> Dict[str, bool]:
 def is_raised() -> bool:
     """Somebody helps the admin who is not an admin: they get less to see and may change less."""
     return _asking.get().raised
+
+
+def helper() -> Optional[str]:
+    """The address of somebody who does a part of the admin's work with this request, None for the admin. What they may hand on is limited."""
+    asking = _asking.get()
+    return asking.email if asking.raised else None
