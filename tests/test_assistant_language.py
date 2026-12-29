@@ -74,7 +74,8 @@ class TestWithAModel(ModelCase):
     def test_a_document_is_before_a_list_of_classes(self) -> None:
         self.add("A lost bus pass is replaced for 75 rupees at the transport desk.", "Bus.txt")
         self.add("Shoes with light soles are required in the sports hall.", "Sports.txt")
-        for question, words in (("I lost my bus pass. What now?", "75"), ("Which shoes do I need for the sports hall?", "light")):
+        self.add("The tea room closes at 19:05. A cup of tea costs 14 rupees.", "Tea room.txt")
+        for question, words in (("I lost my bus pass. What now?", "75"), ("Which shoes do I need for the sports hall?", "light"), ("Until when can I get a tea?", "19:05")):
             self.answers = [OSError("off")] * 3
             self.assertIn(words, self.ask(question)["response"], question)
 
@@ -108,6 +109,8 @@ class TestWithAModel(ModelCase):
         self.assertEqual(said["suggestion"], "Report a fault: It is freezing in A102 because a window does not shut any more.")
         self.assertIn("press the button", said["response"])
         self.assertIn("ticket", self.ask(said["suggestion"])["response"].lower())
+        self.answers = ["I do not know about a clock."] * 4
+        self.assertEqual(self.ask("The clock in A103 has stopped, could somebody repair it?")["suggestion"], "Report a fault: The clock in A103 has stopped, could somebody repair it?")
         self.answers = []
         self.assertIn("A102", self.ask("A102 today")["response"])  # a few words are a question to the code
         self.assertEqual(self.answers, [])

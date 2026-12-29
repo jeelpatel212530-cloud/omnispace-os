@@ -113,6 +113,7 @@ _SUMMARY = re.compile(
 _ALL_ROOMS = re.compile(r"\b(?:list|show|which|what)\b.*\b(?:rooms?|halls?|spaces?|classrooms?|labs?)\b.*\b(?:have|has|with|in|are\s+there|more\s+than|bigger)\b|\ball\s+(?:the\s+)?rooms\b")
 _SEATS_OF_ALL = re.compile(r"\bhow\s+many\s+(?:seats|people|students|chairs|places|persons)\b(?!\s+(?:are|is)\s+(?:in|there\s+now))|\bcapacity\b|\b(?:total|all)\b.*\bseats\b")
 # Answers about rooms that a question gets because of one word in it, like "class" or "find", although no room is meant
+_SOMEBODY = re.compile(r"\b(?:can|could|would|will|should)\s+(?:somebody|someone|anybody|anyone|you|they)\b.*\b(?:repair|fix|mend|look|check|come|see|replace)\b")
 _STRAYS = ("timetable", "find_available_spaces", "my_bookings")
 _ABOUT_ROOMS = re.compile(r"\b(?:rooms?|classrooms?|class(?:es)?|lectures?|lessons?|labs?|(?:which|any|an?|find|other)\s+halls?|free|available|booked|bookings?|seats?|timetable|schedule|taught|teaching|happening|going\s+on)\b")
 _HOW_MANY_ROOMS = re.compile(r"\bhow\s+many\s+(?:rooms|spaces|halls|classrooms)\b")
@@ -697,7 +698,7 @@ class AICopilotAgent:
                 except (PermissionDeniedError, ValueError):
                     pass
             a = again
-        if answer.tool in _STRAYS and not _ABOUT_ROOMS.search(a.text) and not Rooms(self.store, a.tenant_id).named(a.text) and self._in_documents(a, a.text):
+        if (answer.tool in _STRAYS or answer.tool == "campus_places" and answer.text.startswith("There is no")) and not _ABOUT_ROOMS.search(a.text) and not Rooms(self.store, a.tenant_id).named(a.text) and self._in_documents(a, a.text):
             answer = self._help(a, Rooms(self.store, a.tenant_id))
         answer = self._from_documents_or_model_in(a, answer, on_screen, spoken, english)
         if foreign and answer.tool == "help":
@@ -713,11 +714,11 @@ class AICopilotAgent:
         # The code answers in English only. With a model on the own server the same facts are said in the language of the question.
         abroad = own_model and not_english(spoken) and not (answer.waiting or answer.changed or answer.private or answer.suggestion or answer.ui_action or answer.tool == "help")
         # "It is freezing in A102, the window does not shut": no question, and nothing that the code knows how to do. How the room is doing now is no answer to that
-        abroad = abroad or own_model and answer.tool == "room_status" and not reading.is_question(a.text) and reading.asked_change(a.text) is None and len(a.text.split()) >= 6
+        abroad = abroad or own_model and answer.tool == "room_status" and (not reading.is_question(a.text) or _SOMEBODY.search(a.text)) and reading.asked_change(a.text) is None and len(a.text.split()) >= 6
         if self.knowledge is None or _GREETING.match(a.text) or answer.refused or not (answer.tool == "help" or about_rules or several or abroad):
             return answer
         if own_model:
-            described = answer.tool == "room_status" and not several and not spoken.rstrip().endswith("?")  # "the light in A103 is out": the model decides what to do about it
+            described = answer.tool == "room_status" and not several and (not spoken.rstrip().endswith("?") or bool(_SOMEBODY.search(a.text)))  # "the light in A103 is out": the model decides what to do about it
             found = self._ask_local_model(a, on_screen, parts, answer.text if (several or abroad) and answer.tool != "help" and not described else "", spoken, english)
             if described and not found and len(a.text.split()) >= 5 and on_screen(SCREEN_PATHS["fault"]):  # the model did not understand what is wrong there either, but somebody can still be told
                 rooms, report = Rooms(self.store, a.tenant_id), "Report a fault: " + re.sub(r"\s+", " ", a.said[0]).strip()[:180]
