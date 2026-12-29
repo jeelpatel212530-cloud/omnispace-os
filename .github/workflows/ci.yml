@@ -10,13 +10,24 @@ on:
       only:
         description: What to run. The own server takes about half an hour, with a real language model
         type: choice
-        options: [everything, browser, own server, plans]
+        options: [everything, browser, own server, plans, assistant]
         default: everything
+      model:
+        description: For "assistant", which language model takes the exam (a name of Ollama)
+        default: qwen3:4b-instruct
+      embed:
+        description: For "assistant", the model that finds documents by their meaning, or nothing
+        default: bge-m3
+      part:
+        description: For "assistant", which questions
+        type: choice
+        options: [open, all, sealed]
+        default: open
 
 jobs:
   static-and-security-gates:
     name: Static Analysis, Security Lint & Dependency Audit
-    if: ${{ !contains(fromJSON('["browser", "own server", "plans"]'), inputs.only) }}
+    if: ${{ !contains(fromJSON('["browser", "own server", "plans", "assistant"]'), inputs.only) }}
     runs-on: ubuntu-latest
 
     steps:
@@ -111,7 +122,7 @@ jobs:
 
   container-build:
     name: Production Image Builds & Pinned Images Exist
-    if: ${{ !contains(fromJSON('["browser", "own server", "plans"]'), inputs.only) }}
+    if: ${{ !contains(fromJSON('["browser", "own server", "plans", "assistant"]'), inputs.only) }}
     runs-on: ubuntu-latest
 
     steps:
@@ -331,3 +342,57 @@ jobs:
           for _ in $(seq 30); do curl -fs http://127.0.0.1:11434/api/version > /dev/null && break; sleep 1; done
           docker exec ollama ollama pull "$LOCAL_VISION_MODEL" > /dev/null 2>&1
           python -m tests.plan_evaluation 0 1 2 4 8 drawn
+
+  # How well a language model does as the assistant: more than two hundred questions to the whole app (tests/assistant_exam.py), on six computers without a graphics card
+  assistant-exam:
+    name: Exam of the assistant
+    if: ${{ inputs.only == 'assistant' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ["1", "2", "3", "4", "5", "6"]
+    env:
+      LOCAL_LLM_URL: http://127.0.0.1:11434/v1
+      LOCAL_LLM_MODEL: ${{ inputs.model }}
+      LOCAL_EMBED_MODEL: ${{ inputs.embed }}
+      LOCAL_LLM_THINKING: "no"
+      LOCAL_LLM_SECONDS: "400"
+      PART: ${{ inputs.part }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+      - run: pip install -q --require-hashes -r requirements-dev.lock
+      - name: The model
+        run: |
+          image=$(sed -n 's/^ *image: *\(ollama.*\)/\1/p' docker-compose.onprem.yml | head -1)
+          docker run -d --name ollama -p 127.0.0.1:11434:11434 -e OLLAMA_CONTEXT_LENGTH=8192 -e OLLAMA_KEEP_ALIVE=3h "$image"
+          for _ in $(seq 30); do curl -fs http://127.0.0.1:11434/api/version && break; sleep 1; done
+          for m in $LOCAL_LLM_MODEL $LOCAL_EMBED_MODEL; do docker exec ollama ollama pull "$m" > /dev/null 2>&1 || { echo "no model $m"; exit 1; }; done
+          docker exec ollama ollama list
+      - name: The exam
+        run: python -m tests.assistant_exam run "answers-${{ matrix.shard }}.json" --part "$PART" --shard "${{ matrix.shard }}/6"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: answers-${{ matrix.shard }}
+          path: answers-*.json
+
+  assistant-exam-result:
+    name: Result of the exam
+    needs: assistant-exam
+    if: ${{ !cancelled() && inputs.only == 'assistant' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: answers-*
+          merge-multiple: true
+      - run: |
+          python3 -m tests.assistant_exam show answers-*.json | tee -a "$GITHUB_STEP_SUMMARY"
+          python3 -m tests.assistant_exam flags answers-*.json
