@@ -55,6 +55,11 @@ CODES = "Write the codes of rooms exactly as they are, in Latin letters: {codes}
 NOT_THERE = "The tools never used the word: {words}. Read again what they said. If it means the same thing in other words, say your answer once more. If it is about something else, say that you do not know."
 READ_AGAIN = "Read this sentence again: {sentence} If it answers the question, say your answer once more with it, in the language of the question. If it does not, repeat your answer."
 CLOSE, SURELY_CLOSE = 0.55, 0.7  # how close a sentence has to be to count; where nothing is known the closest one has 0.68 at most (tests/closest_exam.py)
+CONTRADICTS = "Your answer begins with yes, and then says that it is not allowed or not possible. Say it once more in the same language, and begin with the word that is right."
+_YES_AND_NO = re.compile(
+    r"^\W*(?:yes\b.*\b(?:not\s+(?:allowed|possible|permitted)|cannot|can't|must\s+not|forbidden)\b|ja\b.*\b(?:nicht\s+(?:erlaubt|möglich|gestattet)|darfst?\s+(?:\w+\s+){0,2}nicht|dürfen\s+(?:\w+\s+){0,2}nicht|verboten)\b"
+    r"|s[íi]\b.*\b(?:no\s+(?:está|se)\s+permit\w+|no\s+(?:se\s+)?puedes?|prohibid\w+)\b|oui\b.*(?:pas\s+(?:permis|autorisé|possible)|interdit|ne\s+p(?:eut|ouvez|eux)\s+pas)"
+    r"|(?:जी,?\s?)?(?:हाँ|हां).*(?:अनुमति\s+नहीं|नहीं\s+(?:कर\s+)?सकत|मना\s+है|वर्जित)|હા\b.*(?:મંજૂરી\s+નથી|મનાઈ|શકતા\s+નથી)|(?:हो|होय)\b.*(?:परवानगी\s+नाही|शकत\s+नाही|मनाई))", re.I | re.S)
 ONLY_ASKED = "That is the question again. Answer it with what the tools said, in the same language."
 CHOOSE = "The tools named rooms that are free. Choose one of them for this person and say in one sentence why, for example because its seats fit the number of people best."
 _NOT_KNOWN = re.compile(r"\b(?:do not|don't|cannot|can't) (?:know|say|tell|choose|recommend)\b", re.I)
@@ -365,6 +370,8 @@ def ask_model(
         again = NOT_GIVEN.format(numbers=", ".join(sorted(wrong))) if wrong else ""
         if not again and _only_asks(text, question):
             again = ONLY_ASKED
+        if not again and _YES_AND_NO.search(text):
+            again = CONTRADICTS
         if not again and rooms and _NOT_KNOWN.search(text) and not any(r in text for r in rooms):
             again = CHOOSE
         codes = {c for c in _CODE.findall(" ".join(known)) if re.sub(r"\D", "", c) in numbers_in(text)}

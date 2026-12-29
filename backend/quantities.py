@@ -140,6 +140,16 @@ def worked_out(question: str, sources: Sequence[str]) -> List[str]:
             for n, theirs in asked:
                 if theirs == unit_at(unit) and theirs and n.isdigit() and int(step) and int(n) % int(step) == 0 and int(n) > int(step):
                     return [f"{n} {unit} are {int(n) // int(step)} times {step} {unit}, so {int(n) // int(step)} times {price} rupees = {int(n) // int(step) * int(price)} rupees."]
+        # "140 rupees an hour" for three hours, and "Breakfast costs 40 rupees" for three people
+        for price, unit in re.findall(r"(\d+)\s*rupees\s+(?:an?|per|each|for\s+(?:an?|each|every))\s+(minute|hour|day|week|month|year|kilogram|night)", text, re.I):
+            for n, theirs in asked:
+                if n.isdigit() and 1 < int(n) < 100 and theirs and theirs == unit_at(unit):
+                    return [f"{n} times {price} rupees is {int(n) * int(price)} rupees."]
+        prices = [n for n, unit in quantities(text) if unit == "rupee"]
+        if len(prices) == 1 and len(many) == 1 and many[0] <= 20 and prices[0].isdigit() and not any(unit in ("rupee", "day", "hour", "week") for _, unit in asked) and not re.search(r"\bfor\s+\d|\btogether\b|\bgroup\b|\bfine\b", text, re.I):
+            return [f"{many[0]} times {prices[0]} rupees is {many[0] * int(prices[0])} rupees."]
+        if prices:  # the closest sentence with a price is the one that counts
+            return []
     return []
 
 

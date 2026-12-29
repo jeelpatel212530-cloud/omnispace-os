@@ -211,6 +211,9 @@ class TestWithAModel(ModelCase):
         uniform, late = ["The first set of the uniform costs 850 rupees and every further set 620 rupees."], ["Whoever comes back late pays 60 rupees for every 15 minutes."]
         self.assertEqual(worked_out("What do three sets of the uniform cost?", uniform), ["3 of them cost 850 + 2 times 620 = 2090 rupees."])
         self.assertEqual(worked_out("We were 30 minutes late. What do we pay?", late), ["30 minutes are 2 times 15 minutes, so 2 times 60 rupees = 120 rupees."])
+        for question, sentence, right in (("What does breakfast for three people cost?", "Breakfast costs 40 rupees.", ["3 times 40 rupees is 120 rupees."]), ("What does a boat cost for three hours?", "A boat costs 140 rupees an hour and carries up to 4 people.", ["3 times 140 rupees is 420 rupees."]),
+                                          ("How much are 4 days with a rented bicycle?", "A bicycle costs 25 rupees a day or 300 rupees a month.", ["4 times 25 rupees is 100 rupees."]), ("How many people fit into three boats?", "A boat costs 140 rupees an hour.", []), ("What is the price for a group of 12?", "A guide costs 300 rupees for 20 people.", [])):
+            self.assertEqual(worked_out(question, [sentence]), right, question)
         self.assertEqual(worked_out("We were 20 minutes late. What do we pay?", late) + worked_out("Which colour do three sets have?", uniform), [])
 
     def test_the_afternoon_is_not_lost_in_a_translation(self) -> None:
@@ -268,6 +271,9 @@ class TestWithAModel(ModelCase):
         self.add("Food and drinks stay outside of the studio.", "Studio.txt")
         self.answers = [[("search_documents", {"query": "studio drinks"})], "Yes, it is not allowed to bring drinks into the studio."]
         self.assertEqual(self.ask("Can I bring drinks into the studio?")["response"], "No, it is not allowed to bring drinks into the studio.")
+        look = [("search_documents", {"query": "studio drinks"})]
+        self.answers = [look, "Yes, you may bring drinks as far as the door. Inside the studio they are not allowed.", "No, drinks stay outside of the studio."]
+        self.assertEqual(self.ask("Can I bring drinks into the studio?")["response"], "No, drinks stay outside of the studio.")
 
     def test_the_question_again_is_no_answer(self) -> None:
         self.add("The last boat goes out at 17:20.", "Boats.txt")
