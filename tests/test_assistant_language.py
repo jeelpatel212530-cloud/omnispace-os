@@ -54,6 +54,12 @@ class TestWithAModel(ModelCase):
         self.answers = [[("propose_instruction", {"instruction": "Report a window that does not shut in A102"})], "Press the button."]
         self.assertEqual(self.ask("It is freezing in A102 because a window does not shut any more.")["suggestion"], "Report a window that does not shut in A102")
         self.answers = []
+        self.answers = ["I can report it for you.", "I do not know about a window.", "I do not know about a window.", "I do not know about a window."]
+        said = self.ask("It is freezing in A102 because a window does not shut any more.")
+        self.assertEqual(said["suggestion"], "Report a fault in A102: It is freezing in A102 because a window does not shut any more.")
+        self.assertIn("press the button", said["response"])
+        self.assertIn("ticket", self.ask(said["suggestion"])["response"].lower())
+        self.answers = []
         self.assertIn("A102", self.ask("A102 today")["response"])  # a few words are a question to the code
         self.assertEqual(self.answers, [])
 
