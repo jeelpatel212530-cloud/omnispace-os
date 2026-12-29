@@ -54,6 +54,21 @@ def quantities(text: str) -> List[Tuple[str, str]]:
     return found
 
 
+_AT_MOST = r"(?:(?:in|within|during|for)\s+the\s+first|within|up\s+to|at\s+most|(?:no|not)\s+(?:more|longer|later)\s+than|maximum(?:\s+of)?|until|till|before|by|not\s+after)"
+_AT_LEAST = r"(?:at\s+least|(?:a\s+)?minimum(?:\s+of)?|no\s+less\s+than|not\s+less\s+than)"
+
+
+def _so(sentence: str, limit: str, over: bool) -> str:
+    """What the comparison means, where the sentence gives a limit: "in the first 15 days", "at least 75 percent"."""
+    number = r"\s+(?:the\s+)?(?:first\s+)?" + re.escape(limit)
+    text = digits(sentence)
+    if re.search(_AT_MOST + number, text, re.I):
+        return ", so that is over the limit" if over else ", so that is within the limit"
+    if re.search(_AT_LEAST + number, text, re.I):
+        return ", so that is enough" if over else ", so that is not enough"
+    return ""
+
+
 def compared(question: str, sources: Sequence[str]) -> List[str]:
     """
     "20 days is more than 15 days", for a question like "The term began 20 days ago, may I still change?". A small model takes 20 for less than 15 now
@@ -66,7 +81,7 @@ def compared(question: str, sources: Sequence[str]) -> List[str]:
         for sentence in sources:
             theirs = [m for m, other in quantities(sentence) if other == unit and m != n]
             if theirs:
-                said += [f"{n} {_COMPARED[unit]} is {'more' if float(n) > float(m) else 'less'} than {m} {_COMPARED[unit]}." for m in dict.fromkeys(theirs)][:2]
+                said += [f"{n} {_COMPARED[unit]} is {'more' if float(n) > float(m) else 'less'} than {m} {_COMPARED[unit]}{_so(sentence, m, float(n) > float(m))}." for m in dict.fromkeys(theirs)][:2]
                 break
     return list(dict.fromkeys(said))[:3]
 
@@ -173,5 +188,5 @@ def times_compared(question: str, sources: Sequence[str]) -> List[str]:
     for sentence in sources:
         theirs = [int(h) * 60 + int(m) for h, m in re.findall(r"(?<![\d:])([01]?\d|2[0-3]):([0-5]\d)(?![\d:])", sentence)]
         if theirs:
-            return [f"{a // 60:02d}:{a % 60:02d} is {'later' if a > t else 'earlier'} than {t // 60:02d}:{t % 60:02d}." for a in dict.fromkeys(asked) for t in dict.fromkeys(theirs) if a != t][:3]
+            return [f"{a // 60:02d}:{a % 60:02d} is {'later' if a > t else 'earlier'} than {t // 60:02d}:{t % 60:02d}{_so(sentence, f'{t // 60:02d}:{t % 60:02d}', a > t)}." for a in dict.fromkeys(asked) for t in dict.fromkeys(theirs) if a != t][:3]
     return []

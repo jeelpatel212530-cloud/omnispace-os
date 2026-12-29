@@ -185,6 +185,7 @@ def in_their_language(model: AiModel, answer: str, question: str) -> Optional[st
 _TOGETHER = re.compile(r"\b(?:together|both|in\s+all|altogether|total|sum|combined|zusammen|insgesamt|gesamt\w*|beide\w*|ensemble|au\s+total|en\s+tout|les\s+deux|juntos?|juntas?|en\s+total|ambos|ambas|kul|dono|milakar)\b|कुल|दोनों|मिलाकर|एकूण|दोन्ही|કુલ|બંને|மொத்த|இரண்டும்|মোট|দুটো", re.I)
 _APART = re.compile(r"\b(?:less|more|cheaper|dearer|expensive|differences?|differ|longer|shorter|bigger|smaller|larger|save|saves|weniger|mehr|billiger|günstiger|teurer|unterschied|moins|plus|différence|menos|más|barato|caro|diferencia|sasta|mehnga|zyada|kam)\b|कम|ज़्यादा|ज्यादा|सस्ता|महंगा|अंतर|स्वस्त|जास्त|ઓછ|વધુ|વધારે|સસ્ત|મોંઘ|குறைவ|அதிக|কম|বেশি", re.I)
 _ABOUT_ME = re.compile(r"\b(?:i|i'm|i've|we|my|our|me|us|ago)\b", re.I)
+_AND = re.compile(r"\b(?:and|plus|und|et|y|aur)\b|और|आणि|અને|மற்றும்|এবং|আর", re.I)
 _CLOCK_TIME = re.compile(r"(?<![\d:.])([01]?\d|2[0-4])[:.]([0-5]\d)(?!\d|[:.]\d|%)")
 
 
@@ -290,6 +291,10 @@ def ask_model(
                 results |= {str(int(ours) * int(theirs) // 100) for theirs in looked_up if int(ours) * int(theirs) % 100 == 0}
             if results & said and int(ours) > 1:
                 given = given | {ours} | results
+        # "two sandwiches and one juice": 2 times 55 and 35
+        if looked_up and _AND.search(question):
+            counts, prices = [int(n) for n in asked_for() | {"1"} if int(n) < 100], [int(n) for n in looked_up if 1 < int(n) < 10**7]
+            given = given | {str(one * a + two * b) for a, b in combinations(prices[:12], 2) for one in counts for two in counts}
         # "You have 5 devices, and 4 are allowed": what the person has is no claim about the campus
         if looked_up:
             given = given | {n for n in asked_for() & said if re.search(rf"\b(?:you(?:'ve|'re| have| are)|your|all)\s+{n}\b(?!\s*(?:rupees|percent|%|days|hours))", text, re.I)}

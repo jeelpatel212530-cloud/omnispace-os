@@ -190,8 +190,10 @@ class TestWithAModel(ModelCase):
         self.add("Rooms can be swapped in the first 15 days of the term. Kettles with up to 1,000 watts are allowed.", "Living here.txt")
         self.answers = [[("search_documents", {"query": "swap rooms days of the term"})], "No, only in the first 15 days.", "No, only in the first 15 days."]
         self.assertIn("15 days", self.ask("The term began 20 days ago. May I still swap my room with a friend?")["response"])
-        self.assertIn("Compared: 20 days is more than 15 days.", self.tool_results())
-        self.assertEqual(compared("My kettle has 1,500 watts", ["Kettles with up to 1,000 watts are allowed."]), ["1500 watts is more than 1000 watts."])
+        self.assertIn("Compared: 20 days is more than 15 days, so that is over the limit.", self.tool_results())
+        self.assertEqual(compared("My kettle has 1,500 watts", ["Kettles with up to 1,000 watts are allowed."]), ["1500 watts is more than 1000 watts, so that is over the limit."])
+        self.assertEqual(compared("I was there 80 percent", ["At least 75 percent is needed."]), ["80 percent is more than 75 percent, so that is enough."])
+        self.assertEqual(times_compared("It is eleven in the morning.", ["In summer they may be watered only until 09:30."]), ["11:00 is later than 09:30, so that is over the limit."])
         late = ["A bicycle that comes back after 18:30 is charged for another day."]
         for question, said in (("I bring it back at 7 in the evening.", ["19:00 is later than 18:30."]), ("Ich bringe es um 18:15 Uhr zurück.", ["18:15 is earlier than 18:30."]), ("I bring 15 bicycles back.", []), ("6 pm?", ["18:00 is earlier than 18:30."]), ("It is eleven in the morning.", ["11:00 is earlier than 18:30."])):
             self.assertEqual(times_compared(question, late), said, question)
@@ -247,6 +249,7 @@ class TestWithAModel(ModelCase):
         for question, good, bad in (("What does looking at three papers again cost?", "3 papers at 600 rupees are 1,800 rupees.", "3 papers at 600 rupees are 1,900 rupees."),
                                     ("My fee is 50,000 rupees, how much does the grant pay?", "The grant pays 40 percent of 50,000 rupees, so 20,000 rupees.", "The grant pays 40 percent of 50,000 rupees, so 25,000 rupees."),
                                     ("Is parking a motorcycle cheaper than a car?", "Yes: 350 rupees, not 900 rupees, so 550 rupees less.", "Yes: 350 rupees, not 900 rupees, so 650 rupees less."),
+                                    ("What do parking for two cars and one motorcycle cost?", "Two cars and a motorcycle cost 2,150 rupees.", "Two cars and a motorcycle cost 2,250 rupees."),
                                     ("Is it 700 rupees to look at my five papers again?", "No, 600 rupees for one, and you have 5 papers.", "Yes, 700 rupees.")):
             self.answers = [look, good, good]
             self.assertEqual(self.ask(question)["response"], good)
