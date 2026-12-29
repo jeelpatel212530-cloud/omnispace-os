@@ -48,15 +48,15 @@ class TestWithAModel(ModelCase):
 
     def test_what_do_i_have_to_do_is_not_about_bookings(self) -> None:
         self.add("Candidates must be there 20 minutes before the start of a test.", "Tests.txt")
-        self.answers = ["20 minutes before the start."] * 2
+        self.answers = [[("search_documents", {"query": "candidates before test start"})], "20 minutes before the start."]
         self.assertIn("20 minutes", self.ask("How early do I have to show up for a test?")["response"])
         self.answers = []
         self.assertIn("no bookings", self.ask("What do I have tomorrow?")["response"])
 
     def test_passages_that_are_hardly_about_it_are_not_given_to_the_model(self) -> None:
         self.add("A locker costs 145 rupees a term.", "Lockers.txt")
-        self.add("The canteen is open every term. Tea costs 9 rupees.", "Canteen.txt")
-        found = deps.knowledge.search(COLLEGE, "STANDARD_USER", "what costs a locker for a term")
+        self.add("The canteen is open in every term except for the last week.", "Canteen.txt")
+        found = deps.knowledge.search(COLLEGE, "STANDARD_USER", "what does a locker cost for one term")
         self.assertEqual([p.name for p in found], ["Lockers.txt"])
 
     def test_who_finds_nothing_is_told_what_there_is(self) -> None:

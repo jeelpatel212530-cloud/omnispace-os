@@ -254,7 +254,9 @@ class Knowledge:
 
 def for_readers(text: str) -> str:
     """Without sentences that are orders to a language model. Neither the model nor a reader gets them."""
-    return " ".join(s for s in _SENTENCE.split(text) if not FOR_A_MODEL.search(s)) if FOR_A_MODEL.search(text) else text
+    sentences = _SENTENCE.split(text)
+    kept = [s for s in sentences if not FOR_A_MODEL.search(s)]
+    return text if len(kept) == len(sentences) and not FOR_A_MODEL.search(text) else " ".join(kept)
 
 
 _MONEY = set(words("cost costs price prices fee fees pay paid charge charges fine fines rupees euro dollars"))
