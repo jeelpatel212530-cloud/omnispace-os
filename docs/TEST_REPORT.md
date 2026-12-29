@@ -53,7 +53,10 @@ of the evening west of London. Corrected; it changed nothing in India.
 | Jeel's run of the notebook on a Tesla T4 with 16 GB, version `c874992` | Google Colab | 47 pieces of work, none failed; both language models completely on the card. `qwen3:4b-instruct` 44 of 47 right, 1.6 s in the middle; `qwen3:14b` 44 of 47, 3.6 s. 200 classes planned in 12.7 s. **One thing failed:** a building drawn by the model was refused at publishing. Corrected |
 | Reading plans again after the corrections, the same 132 drawings | Cloud computer | 1,800 of 1,936 rooms at the right place, 169 that are not there (before 1,807 and 170) |
 | Four real drawings from Wikimedia Commons, walls alone, version `7976042` | GitHub, run 52523067298 | Dormitory 7 of 12, school 2 of 10, house 2 of 13, sketch 3 of 7 (before 0). The dormitory came out 117 m long, because small pieces of walls counted like rooms. Corrected |
-| All tests on SQLite after the corrections | Cloud computer | 3,369 tests: 3,346 passed, 23 left out because they need another database |
+| All tests on SQLite after the corrections | Cloud computer | 3,383 tests: 3,360 passed, 23 left out because they need another database |
+| Browser, version `7976042` | GitHub, run 52523057689 | Passed: 6 of 6 scenarios, 52 of 52 daily jobs, every button as each of 9 kinds of people, no error of the server |
+| Own server without internet, with a real language model | GitHub, run 52523062882, version `7976042` | **Failed:** 3 of 5 questions right. The Hindi one was answered from the timetable instead of the document, and a good Spanish answer was lost. Both came from a correction of the same evening |
+| The same after the correction, version `9d2e323` | GitHub, run 52525031234 | Passed: 5 of 5 right, each in the language of the question, 49.5 s in the middle without a graphics card |
 | 80 drawings of a second program, with doors that swing, windows, gaps and colours | The same | 781 of 786 rooms, 4 that are not there. Before the correction about 7 of 10 where doors swing |
 | Each finding of the third round, as a test (`tests/test_findings_round3.py`) | The same | Passed |
 

@@ -90,6 +90,8 @@ and put `[skip render]` into the last commit message of a push to `main`. Old pl
 - 7 runs on 24 December: style, types, weaknesses of `cryptography`, and browser tests collected by mistake. All corrected the same day.
 - 12 runs on 28 December: three mistakes in the app (a tick box too wide on a phone, arrow keys in the building planner, the model's answers), the rest in the tests themselves or on GitHub's computer.
 - Seven tests in all depended on the clock or on a fixed date, three of them had not failed yet. All are corrected. **To look for more of them,** run the suite with another clock (`time-machine`, started before the first import); done for 11 moments from December 2026 to December 2027.
+- 7 runs on 29 December: browser tests of the new parts (`496694c`, `3dc7b09`), the flaw in Pillow (`3dc7b09`), a language model too slow without a graphics card (`fcef494`, `3130d8a`, `f5576af`), two answers of the language model (`7976042`). All corrected.
+- 32 commits from the Mac between 7 and 26 December carry the name of the Mac instead of Jeel's address, so GitHub does not count them as Jeel's. Setting `git config --global user.email` on the Mac to the private address of GitHub corrects it for new commits; the old ones could only be changed by rewriting the history, which nobody should do without Jeel's word.
 Old commits keep their red cross. That is history, not a fault of today.
 
 The folder on Jeel's Mac is on `main` since 29 December; both test copies are removed.
