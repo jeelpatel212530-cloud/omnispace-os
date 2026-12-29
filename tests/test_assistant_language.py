@@ -181,7 +181,7 @@ class TestWithAModel(ModelCase):
         self.assertNotIn("Secret", self.tool_results())
 
     def test_what_people_tell_about_themselves_may_be_said_again(self) -> None:
-        self.add("Exam rules. Nobody may enter later than 30 minutes after the start.", "Exam rules.txt")
+        self.add("Exam rules. Whoever is ill hands in a certificate within 40 days. Nobody may enter later than 30 minutes after the start.", "Exam rules.txt")
         right = "No. Nobody may enter later than 30 minutes after the start, and it began 40 minutes ago."
         self.answers = [right] * 3
         self.assertEqual(self.ask("I got stuck in traffic and the exam began 40 minutes ago. Will they still let me in?", self.student)["response"], right)

@@ -274,8 +274,8 @@ def ask_model(
         if looked_up:
             given = given | {n for n in asked_for() & said if re.search(rf"\b(?:you(?:'ve|'re| have| are)|your|all)\s+{n}\b(?!\s*(?:rupees|percent|%|days|hours))", text, re.I)}
         # "Nobody may enter later than 30 minutes after the start, and it began 40 minutes ago": what the person told about themselves, with the same unit
-        if looked_up and _ABOUT_ME.search(question):
-            told = {(n, unit) for n, unit in quantities(question) if unit}
+        told = {(n, unit) for n, unit in quantities(question) if unit} if looked_up and _ABOUT_ME.search(question) else set()
+        if told:
             given = given | {n for n, unit in quantities(text) if (n, unit) in told}
         # "900 and 350 rupees, so 550 less", or "1250 together": both parts from the tools, and only what was asked for
         talk = " ".join([question, text])
@@ -285,7 +285,7 @@ def ask_model(
             given = given | {str(one + other) for one, other in combinations(parts_of_it, 2)} | {str(sum(three)) for three in combinations(parts_of_it[:8], 3)}
         elif apart:
             given = given | {str(abs(one - other)) for one, other in combinations(parts_of_it, 2)}
-        return (said - given) | _in_other_units(text, sources_said) | {t for t in _other_times(text, " ".join([*known[1:], *asked])) if t not in now}
+        return (said - given) | (_in_other_units(text, sources_said) - {f"{n} ({unit})" for n, unit in told}) | {t for t in _other_times(text, " ".join([*known[1:], *asked])) if t not in now}
 
     def once_more(text: str) -> bool:
         """Whether something is told or shown to the model after which it may answer better: numbers it made up, or passages it did not look for."""
@@ -296,7 +296,8 @@ def ask_model(
         codes = {c for c in _CODE.findall(" ".join(known)) if re.sub(r"\D", "", c) in numbers_in(text)}
         if not again and codes and not _CODE.search(text) and not text.isascii():  # "सी 102" is no room of this campus
             again = CODES.format(codes=", ".join(sorted(codes)))
-        strange = [] if not_english(question) else [w for w in dict.fromkeys(re.findall(r"[a-z]{4,}", question.lower())) if not numbers_in(in_digits(w)) and set(words(w)) & set(words(text)) and not set(words(w)) & set(words(" ".join(known)))]
+        asks = " ".join(re.findall(r"[^.!?]*\?", question)) or question  # not what the person tells before: "the exam began 40 minutes ago"
+        strange = [] if not_english(question) else [w for w in dict.fromkeys(re.findall(r"[a-z]{4,}", asks.lower())) if not numbers_in(in_digits(w)) and set(words(w)) & set(words(text)) and not set(words(w)) & set(words(" ".join(known)))]
         if not again and strange and not _NOTHING.search(text):  # the line to the airport, when no source has heard of an airport
             again = NOT_THERE.format(words=", ".join(strange))
         other = _other_language(question, text)
