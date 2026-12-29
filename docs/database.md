@@ -32,7 +32,7 @@ flowchart LR
 
 ## Collections in `omnispace_records`
 
-55 collections. A new one needs no migration.
+56 collections. A new one needs no migration.
 
 | Collection | Where to read more |
 |---|---|
@@ -80,6 +80,7 @@ flowchart LR
 | `building_plans` | backend/building_plans.py |
 | `building_models` | backend/way_inside.py |
 | `building_plan_versions` | one for each change, never changed itself |
+| `building_plan_pictures` | the drawing that a floor was read from, backend/plan_reading.py |
 | `room_plans` | backend/allocation.py |
 | `local_passwords` | scrypt hashes, see backend/local_accounts.py |
 | `agent_settings` | backend/operations_agent.py |

@@ -279,6 +279,7 @@ class AiModels:
     def __init__(self, store: OmniSpaceStore, local: Optional[LocalModel] = None) -> None:
         self.store = store
         self.local = local or LocalModel()
+        self.eyes = LocalModel.that_sees()
         self._lines: Dict[Tuple[str, str], SpatialGPUAdapter] = {}
 
     # ---- what there is ----
@@ -311,6 +312,23 @@ class AiModels:
                 raise ValueError(f"This server has no key for {SERVICES[OUTSIDE[choice]].title} yet. Whoever runs it can add one: see docs/language_models.md.")
 
     # ---- for one institution ----
+    def that_see(self, org: Dict[str, Any], task: str, prompt: Prompt, outside: bool = False) -> List[Counted]:
+        """
+        The models that may look at a picture of this institution. Its own ones always may, because nothing leaves the building then. `outside`: a person has
+        allowed it for this picture; it still is only a service that the admin chose, and never one for an institution on its own server.
+        """
+        own = campus_model(org["tenant_id"], "pictures") or self.eyes
+        found = [Counted(own, "local", self._noting(org, task, prompt))] if own.is_there else []
+        for service in self.outside(org) if outside else ():
+            if self.calls_left(org) > 0:
+                found += self.one(org, service, task, prompt)
+        return found
+
+    def sees(self, org: Dict[str, Any]) -> Dict[str, str]:
+        """For the page: which model of its own looks at plans, and which service outside could be asked too."""
+        own = campus_model(org["tenant_id"], "pictures") or self.eyes
+        return {"own": own.model if own.is_there else "", "outside": next((SERVICES[s].title for s in self.outside(org)), "")}
+
     def order(self, org: Dict[str, Any]) -> List[str]:
         """The services that may answer for this institution, first the chosen one, then the one that stands in: "local" or a name of SERVICES."""
         chosen = dict.fromkeys(c for c in (org.get("ai_copilot_mode"), org.get("ai_stand_in")) if c and may_use(org, c))

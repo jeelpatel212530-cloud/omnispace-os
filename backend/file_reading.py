@@ -41,7 +41,7 @@ def read_document(name: str, data: bytes) -> Pages:
         raise ValueError(f"This file is too large. At most {MOST_BYTES // 1_000_000} MB, please.")
     ending = name.lower().rpartition(".")[2]
     if ending in ("pdf", "docx"):
-        pages = [(where, text) for where, text in _read_apart(ending, data)]
+        pages = [(where, text) for where, text in read_apart(ending, data)]
     elif ending in ("txt", "md", "markdown"):
         try:
             pages = [("", data.decode("utf-8-sig"))]
@@ -67,7 +67,7 @@ def _too_long() -> str:
 def read_excel(data: bytes) -> source_reader.Sheets:
     """Takes the place of source_reader.read_excel_here, and gives the same."""
     try:
-        return [(title, [[_opened(v) for v in row] for row in rows]) for title, rows in _read_apart("xlsx", data)]
+        return [(title, [[_opened(v) for v in row] for row in rows]) for title, rows in read_apart("xlsx", data)]
     except ValueError as exc:
         raise source_reader.SourceProblem(str(exc)) from None
 
@@ -75,25 +75,26 @@ def read_excel(data: bytes) -> source_reader.Sheets:
 source_reader.read_excel = read_excel
 
 
-def _read_apart(kind: str, data: bytes) -> List[Any]:
+def read_apart(kind: str, data: bytes, module: str = "backend.file_reading", seconds: float = 0, memory: int = 0) -> List[Any]:
     from backend.core import ConflictError  # not at the top, because the other program does not need it
 
     if not free_readers.acquire(blocking=False):  # waiting would take a place that other requests need
         raise ConflictError("Other files are being read just now. Please try again in half a minute.")
     try:
-        return _ask_the_other_program(kind, data)
+        return _ask_the_other_program(kind, data, module, seconds or SECONDS, memory or MEMORY)
     finally:
         free_readers.release()
 
 
-def _ask_the_other_program(kind: str, data: bytes) -> List[Any]:
+def _ask_the_other_program(kind: str, data: bytes, module: str, seconds: float, memory: int) -> List[Any]:
     known = {k: v for k, v in os.environ.items() if k in ("PATH", "LANG", "LC_ALL", "SYSTEMROOT", "LD_LIBRARY_PATH")}
     with subprocess.Popen(  # noqa: S603  (this very program, and nothing from outside in its arguments)
-        [sys.executable, "-m", "backend.file_reading", kind, str(int(SECONDS) + 1)], cwd=_ROOT, env={**known, "PYTHONPATH": _ROOT, "PYTHONDONTWRITEBYTECODE": "1"},
+        [sys.executable, "-m", module, kind, str(int(seconds) + 1), str(memory)], cwd=_ROOT,
+        env={**known, "PYTHONPATH": _ROOT, "PYTHONDONTWRITEBYTECODE": "1", "OPENBLAS_NUM_THREADS": "1"},
         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
     ) as reader:
         try:
-            said, _ = reader.communicate(data, timeout=SECONDS)
+            said, _ = reader.communicate(data, timeout=seconds)
         except subprocess.TimeoutExpired:
             reader.kill()
             raise ValueError(_TOO_SLOW) from None
@@ -109,13 +110,13 @@ def _ask_the_other_program(kind: str, data: bytes) -> List[Any]:
 # ----------------------------------------------------------------------
 # The other program
 # ----------------------------------------------------------------------
-def _limit_this_program(seconds: int) -> None:
+def limit_this_program(seconds: int, memory: int) -> None:
     try:
         import resource
     except ImportError:  # Windows
         return
     os.nice(10)  # everybody else first
-    for what, most in ((resource.RLIMIT_CPU, seconds), (resource.RLIMIT_AS, MEMORY)):
+    for what, most in ((resource.RLIMIT_CPU, seconds), (resource.RLIMIT_AS, memory)):
         try:
             resource.setrlimit(what, (most, most))
         except (ValueError, OSError):  # macOS knows no limit for memory
@@ -190,8 +191,8 @@ def _opened(value: Any) -> Any:
 
 
 def main() -> None:
-    kind, seconds = sys.argv[1], int(sys.argv[2])
-    _limit_this_program(seconds)
+    kind, seconds, memory = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
+    limit_this_program(seconds, memory)
     answer: Dict[str, Any]
     try:
         answer = {"pages": {"pdf": _pdf, "docx": _docx, "xlsx": _xlsx}[kind](sys.stdin.buffer.read())}

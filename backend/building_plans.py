@@ -9,6 +9,7 @@ kept, but not published. Publishing writes the rooms into the campus the same wa
 
 from __future__ import annotations
 
+import base64
 import json
 import math
 import re
@@ -20,13 +21,22 @@ from backend import plan_geometry as geometry
 from backend.amenities import kind_for
 from backend.core import ConflictError, OmniSpaceStore, iso_now
 from backend.local_llm import LocalModelError
+from backend.plan_files import read_plan
 from backend.plan_geometry import KINDS, NOT_CERTIFIED, Layout
+from backend.plan_reading import ON_ONE_SHEET, ask_names, ask_rooms, describe, finished, floor_of_sheet, floor_parts, how_large, json_in, understood, words_in
 from backend.plan_words import check_spec, complete, read_words
 from backend.prompts import DESIGN
 from backend.spatial_ai import _scrub_training_pii
 from backend.way_inside import Ways
 
 MOST_PLANS, MOST_VERSIONS, MOST_TEXT = 30, 60, 4000
+NAMES_READ = "Names read from the drawing"
+_LARGE_FROM = {  # what how_large() says -> for people, and whether somebody has to check it first of all
+    "length": ("How large everything is comes from the length that you gave.", False), "units": ("How large everything is comes from the drawing program.", False),
+    "scale": ("How large everything is comes from the scale that is written on the sheet.", False), "sizes": ("How large everything is comes from the sizes that are written in the rooms.", False),
+    "door": ("How large everything is was guessed from the width of the doors. Set the real length of the building under the plan.", True),
+    "guess": ("The drawing does not say how large it is. Set the real length of the building under the plan.", True),
+}
 
 
 class BuildingPlans:
@@ -50,14 +60,18 @@ class BuildingPlans:
     def list(self, tenant_id: str) -> Dict[str, Any]:
         self.store._assert_tenant(tenant_id)
         plans = [{k: p[k] for k in ("plan_id", "name", "status", "changed_at", "floors", "rooms", "capacity")} for p in self.store.building_plans.values() if p["tenant_id"] == tenant_id]
-        return {"plans": sorted(plans, key=lambda p: p["changed_at"], reverse=True), "note": NOT_CERTIFIED,
+        return {"plans": sorted(plans, key=lambda p: p["changed_at"], reverse=True), "note": NOT_CERTIFIED, "sees": self._sees(tenant_id),
                 "kinds": [{"kind": k, "title": v.title, "per_seat": v.per_seat, "teaches": v.teaches} for k, v in KINDS.items()], "others": {**geometry.WALKS, **geometry.SHAFTS}}
+
+    def _sees(self, tenant_id: str) -> Dict[str, str]:
+        return self.models.sees(self.store._assert_tenant(tenant_id)) if self.models else {"own": "", "outside": ""}
 
     def show(self, tenant_id: str, plan_id: str) -> Dict[str, Any]:
         plan = self._plan(tenant_id, plan_id)
         layout, versions = self._version(plan)["layout"], self._versions(plan)
         width, depth = geometry.outline(layout)
         return {**plan, "layout": layout, "problems": geometry.problems(layout), "size": {"w": width, "d": depth}, "holds": geometry.capacity(layout), "note": NOT_CERTIFIED,
+                "pictures": sorted(p["floor"] for p in self._pictures(plan)), "to_ask": {f: n for f in range(1, layout["floors"] + 1) if (n := len(self._to_ask(layout, f)))} if layout.get("as_built") else {},
                 "versions": [{k: v[k] for k in ("number", "what", "at", "by")} for v in versions], "can_undo": versions[0]["number"] < plan["version"], "can_redo": plan["version"] < versions[-1]["number"]}
 
     # ---- a new plan ----
@@ -76,6 +90,169 @@ class BuildingPlans:
                 except (LocalModelError, ValueError, KeyError, TypeError):
                     continue
         return None, ""
+
+    # ---- from a drawing ----
+    def _pictures(self, plan: Dict[str, Any]) -> List[Dict[str, Any]]:
+        return [p for p in self.store.building_plan_pictures.values() if p["plan_id"] == plan["plan_id"]]
+
+    def _asker(self, tenant_id: str, outside: bool) -> Any:
+        """Asks the models that may see this drawing, one after the other: (the JSON that it answered, which model)."""
+        org = self.store._assert_tenant(tenant_id)
+
+        def ask(prompt: Any, content: List[Dict[str, Any]]) -> Tuple[Optional[Dict[str, Any]], str]:
+            for model in self.models.that_see(org, "reading a drawing", prompt, outside) if self.models else ():
+                if model.service != "local" and self.models.calls_left(org) <= 0:
+                    break
+                more = {} if model.service == "local" else {"as_json": True}
+                try:
+                    answer = json_in(model.chat([{"role": "system", "content": prompt.text}, {"role": "user", "content": content}], **more)["content"])
+                except LocalModelError:
+                    continue
+                if answer:
+                    return answer, model.name
+            return None, ""
+        return ask
+
+    def from_drawing(self, tenant_id: str, role: str, actor_tenant: str, email: Optional[str], filename: str, data: bytes, length: float = 0.0, outside: bool = False) -> Dict[str, Any]:
+        """
+        A photo, a scan, a PDF or a CAD drawing of a building that exists. Its walls are found here and its own words are read; what is only visible, the names in a
+        photo, is asked afterwards floor by floor (read_names), because a model can need minutes for a whole building.
+        """
+        self._need(role, actor_tenant, tenant_id)
+        if sum(p["tenant_id"] == tenant_id for p in self.store.building_plans.values()) >= MOST_PLANS:
+            raise ValueError(f"There can be {MOST_PLANS} plans at most. Delete an old one.")
+        if length and not 3 <= length <= geometry.MOST_LENGTH:
+            raise ValueError(f"A building is between 3 and {geometry.MOST_LENGTH:.0f} metres long.")
+        read = read_plan(filename, data)
+        by, notes, seen = "drawing", [], {}  # type: str, List[Dict[str, Any]], Dict[int, Dict[int, Tuple[str, str]]]
+        sheets = [s for s in read if len(s["rooms"]) > 1]
+        if not sheets:  # a sketch, for example: only a model can tell where the rooms are
+            for sheet in read[:2]:
+                boxes, names, name = ask_rooms(sheet, self._asker(tenant_id, outside))
+                if len(boxes) > 1:
+                    seen[id(sheet)], by = names, name
+                    sheets.append({**sheet, "rooms": [[list(b)] for b in boxes], "door": 0.0})
+                    seen[id(sheets[-1])] = names
+            if not sheets:
+                can = self._sees(tenant_id)
+                raise ValueError("No rooms with closed walls were found in this drawing. A picture taken straight from above, in good light and with nothing else on it, works better; best is the PDF or DXF from the drawing program." + (
+                    "" if can["own"] or outside else " A sketch by hand needs a language model that sees pictures, and your institution has none connected."))
+            notes.append({"kind": "assumed", "text": "No clear walls were found, so a language model said where the rooms are. Compare every room with the drawing."})
+        elif len(sheets) < len(read):
+            notes.append({"kind": "unread", "text": f"{len(read) - len(sheets)} of {len(read)} pages show no floor plan and were left out."})
+        layout, pictures, lowest, more = self._layout_of(sheets, seen, length)
+        notes += more
+        plan_id = f"plan-{uuid.uuid4().hex[:10]}"
+        plan = {"plan_id": plan_id, "tenant_id": tenant_id, "name": re.sub(r"[_\W]+", " ", filename.rpartition(".")[0] or filename).strip()[:100] or "Building from a drawing", "text": "", "spec": None, "notes": notes,
+                "read_by": by, "drawing": filename[:120], "lowest": lowest, "status": "DRAFT", "version": 0, "building_id": None, "made_by": email, "made_at": iso_now()}
+        self.store.building_plans[plan_id] = plan
+        for floor, picture in pictures.items():
+            self.store.building_plan_pictures[f"{plan_id}:{floor}"] = {"plan_id": plan_id, "tenant_id": tenant_id, "floor": floor, "picture": picture}
+        self._keep(plan, layout, f"Read from {filename}", email)
+        return self.show(tenant_id, plan_id)
+
+    @staticmethod
+    def _layout_of(sheets: List[Dict[str, Any]], seen: Dict[int, Dict[int, Tuple[str, str]]], length: float) -> Tuple[Layout, Dict[int, str], int, List[Dict[str, Any]]]:
+        """(layout, picture of each floor, which level the lowest one is, notes)"""
+        notes: List[Dict[str, Any]] = []
+        names = [seen.get(id(s)) or {n: (w, "") for n, w in words_in(s).items()} for s in sheets]
+        large = [how_large(s, {n: understood(w) for n, (w, _) in known.items()}, length if k == 0 else 0.0) for k, (s, known) in enumerate(zip(sheets, names, strict=True))]
+        order = list(_LARGE_FROM)
+        best = min(range(len(sheets)), key=lambda k: order.index(large[k][1]))
+        if len(sheets) > 1:  # sheets of one file have one scale, unless each says its own
+            for k, (_, source) in enumerate(large):
+                if _LARGE_FROM[source][1] and sheets[k]["size"] == sheets[best]["size"]:
+                    large[k] = large[best]
+        text, check = _LARGE_FROM[large[best][1]]
+        notes.append({"kind": "conflict" if check else "assumed", "text": text})
+
+        said = [floor_of_sheet(s) for s in sheets]
+        # "Floor 1" is the entrance for whoever counts from 1, and "first floor" the one above it.
+        from_one = all(v and v[1] for v in said) and min(v[0] for v in said if v) >= 1
+        levels = [v[0] - from_one if v else None for v in said]
+        if len(sheets) > 1 and (None in levels or len(set(levels)) < len(levels)):
+            notes.append({"kind": "assumed", "text": "The sheets do not say which floor each one is, so they were taken in their order, from the ground upwards."})
+            levels = list(range(len(sheets)))
+        known_levels = [0 if v is None else v for v in levels]
+        low = min(known_levels)
+        floors = max(known_levels) - low + 1
+        if floors > geometry.MOST_FLOORS:
+            raise ValueError(f"A plan can have {geometry.MOST_FLOORS} floors at most.")
+        if floors > len(sheets):
+            notes.append({"kind": "conflict", "text": "A floor between the others is missing in the file. It is empty in this plan."})
+        parts: List[Dict[str, Any]] = []
+        codes: set[str] = set()
+        pictures, places = {}, {}
+        for sheet, known, (metre, _), level in sorted(zip(sheets, names, large, known_levels, strict=True), key=lambda one: one[3]):
+            floor = level - low + 1
+            some, (left, top) = floor_parts(sheet, known, floor, metre, codes)
+            parts += some
+            pictures[floor] = sheet["picture"]
+            places[str(floor)] = {"x": round(-left / metre, 3), "y": round(-top / metre, 3), "w": round(sheet["size"][0] / metre, 3), "h": round(sheet["size"][1] / metre, 3), "metre": round(metre, 4)}
+        if sum(p["kind"] in KINDS for p in parts) > geometry.MOST_ROOMS:
+            raise ValueError(f"A plan can have {geometry.MOST_ROOMS} rooms at most. Send the floors one by one, please.")
+        if not parts:
+            raise ValueError("The rooms in this drawing would all be less than 1 m wide. Give the real length of the building, please.")
+        width, depth = geometry.outline({"parts": parts})
+        if max(width, depth) > 2 * geometry.MOST_LENGTH:
+            raise ValueError("This building would be longer than half a kilometre. Give its real length, please.")
+        layout = finished(parts, floors)
+        layout["pictures"] = places
+        return layout, pictures, low + 1, notes
+
+    @staticmethod
+    def _to_ask(layout: Layout, floor: int) -> List[Dict[str, Any]]:
+        """Rooms whose words nobody has read yet: neither the drawing had them as text, nor a model has seen them, nor a person changed them."""
+        return [p for p in layout["parts"] if p["floor"] == floor and p.get("seen") and not p.get("asked") and "kind" in p.get("unsure", ())]
+
+    def read_names(self, tenant_id: str, role: str, actor_tenant: str, email: Optional[str], plan_id: str, version: int, floor: int, outside: bool = False) -> Dict[str, Any]:
+        """The next rooms of this floor, cut out of the drawing, for a model that sees pictures. The page asks again until none is left ("to_ask")."""
+        plan = self._now(tenant_id, role, actor_tenant, plan_id, version)
+        kept = self.store.building_plan_pictures.get(f"{plan_id}:{floor}")
+        old = self._version(plan)
+        layout = json.loads(json.dumps(old["layout"]))
+        some = self._to_ask(layout, floor)[:ON_ONE_SHEET]
+        if not kept or not some:
+            return self.show(tenant_id, plan_id)
+        sees = self._sees(tenant_id)
+        if not sees["own"] and not (outside and sees["outside"]):
+            raise ValueError("Your institution has no language model that sees pictures. Name the rooms by hand: press a room, then type.")
+        found, by = ask_names({"picture": kept["picture"], "rooms": [[p["seen"]] for p in some]}, list(range(len(some))), self._asker(tenant_id, outside))
+        if not by:
+            raise ConflictError("The language model did not answer. Try it again, or name the rooms by hand.")
+        # The model needed a while. What somebody has changed meanwhile counts.
+        plan = self._now(tenant_id, role, actor_tenant, plan_id, version)
+        written = {c for words, _ in found.values() if (c := understood(words).code)}
+        for part in layout["parts"]:  # a number that was only a guess makes way for the same one that stands in the drawing
+            if part["code"] in written and "code" in part.get("unsure", ()):
+                part["code"] = ""
+        codes = {p["code"] for p in layout["parts"] if p["code"]}
+        for n, part in enumerate(some):
+            part["asked"] = True
+            words, kind = found.get(n, ("", ""))
+            if words or kind:
+                was = part["kind"]
+                describe(part, understood(words), kind, codes, written)
+                if part["kind"] != was:
+                    part["doors"] = []
+        for part in layout["parts"]:
+            if part["kind"] in KINDS and not part["code"]:
+                part["code"] = next(c for n in range(1, 2000) if (c := f"{part['floor']}{n:02d}") not in codes)
+                codes.add(part["code"])
+        layout = geometry.with_doors(layout)
+        self._keep(plan, layout, NAMES_READ, email)
+        if old["what"] == NAMES_READ and old["number"] != plan.get("published_version"):  # one version for all of them is enough
+            self.store.building_plan_versions.pop(f"{plan_id}:{old['number']}", None)
+        if not any(n.get("by") == by for n in plan["notes"]):
+            plan["notes"] = [*plan["notes"], {"kind": "assumed", "by": by, "text": f"The names in the picture were read by the language model {by}. It can misread a number: compare each room with the drawing."}]
+        return self.show(tenant_id, plan_id)
+
+    def picture(self, tenant_id: str, plan_id: str, floor: int) -> bytes:
+        self._plan(tenant_id, plan_id)
+        kept = self.store.building_plan_pictures.get(f"{plan_id}:{floor}")
+        if not kept:
+            raise ValueError("There is no drawing for this floor.")
+        return base64.b64decode(kept["picture"])
 
     def read(self, tenant_id: str, text: str) -> Tuple[Dict[str, Any], List[Dict[str, Any]], str]:
         """The wishes in a description, what somebody should know about them, and who read it."""
@@ -221,7 +398,7 @@ class BuildingPlans:
         one = does[0]
         part = next((p for p in layout["parts"] if p["id"] == one.get("id")), None)
         name = geometry._name(part) if part else geometry.TITLES.get(one.get("kind") or "", "")
-        words = {"add": f"{name} added", "remove": f"{name} removed", "place": f"{name} moved or resized", "door": f"Door of {name}", "set": f"{name} described", "floors": f"{one.get('count')} floors"}
+        words = {"add": f"{name} added", "remove": f"{name} removed", "place": f"{name} moved or resized", "door": f"Door of {name}", "set": f"{name} described", "floors": f"{one.get('count')} floors", "scale": f"{one.get('w')} m long"}
         return words[one["do"]] + (f" and {len(does) - 1} more" if len(does) > 1 else "")
 
     def go(self, tenant_id: str, role: str, actor_tenant: str, plan_id: str, version: int, to: int) -> Dict[str, Any]:
@@ -246,13 +423,17 @@ class BuildingPlans:
         plan = self._plan(tenant_id, plan_id)
         for v in self._versions(plan):
             del self.store.building_plan_versions[f"{plan_id}:{v['number']}"]
+        for p in self._pictures(plan):
+            del self.store.building_plan_pictures[f"{plan_id}:{p['floor']}"]
         del self.store.building_plans[plan_id]
         return {"deleted": plan["name"]}
 
     # ---- into the campus ----
-    def publish(self, tenant_id: str, role: str, actor_tenant: str, email: Optional[str], plan_id: str, version: int) -> Dict[str, Any]:
+    def publish(self, tenant_id: str, role: str, actor_tenant: str, email: Optional[str], plan_id: str, version: int, compared: bool = False) -> Dict[str, Any]:
         """The building with its floors and rooms, as they are on the screen. Rooms that are there already are updated, none is deleted."""
         plan = self._now(tenant_id, role, actor_tenant, plan_id, version)
+        if plan.get("drawing") and not compared:
+            raise ConflictError("This plan was read from a drawing by a program, which makes mistakes. Compare it with the drawing first, and say that you did.")
         layout = self._version(plan)["layout"]
         wrong = [p["text"] for p in geometry.problems(layout) if p["wrong"]]
         if wrong:
@@ -260,7 +441,7 @@ class BuildingPlans:
         building = self.store.buildings.get(plan["building_id"] or "")
         if building is None:  # a new one, and its name has to be free
             self.store.check_building_name_is_free(tenant_id, plan["name"])
-        lowest = (plan["spec"] or {}).get("lowest", 1)
+        lowest = (plan["spec"] or {}).get("lowest") or plan.get("lowest", 1)
         codes = {s["space_id"]: s["code"] for s in self.store.spaces.values() if building and s["building_id"] == building["building_id"]}
         kept = plan.get("spaces") or {}
         rooms, parts, used = [], [p for p in layout["parts"] if p["kind"] in KINDS], set()
@@ -292,6 +473,8 @@ class BuildingPlans:
                 if p.get("department"):
                     space["department"] = p["department"]
         left = sorted(s["code"] for s in here.values() if s["space_id"] not in spaces.values())
+        if plan.get("drawing"):
+            plan["compared_by"] = email
         plan.update(building_id=building["building_id"], spaces=spaces, status="PUBLISHED", published_version=plan["version"], published_at=iso_now(), published_by=email)
         self.ways.keep(building, layout, spaces, lowest, plan["published_at"])
         self.store.emit_event(tenant_id, "BUILDING_PLAN_PUBLISHED", {"name": plan["name"], "rooms": len(rooms)})
@@ -311,7 +494,8 @@ class BuildingPlans:
             return geometry.as_dxf(layout, plan["name"]), "application/dxf", f"{name}.dxf"
         if kind == "gltf":
             return geometry.as_gltf(layout, plan["name"]), "model/gltf+json", f"{name}.gltf"
-        clean = {**layout, "parts": [{k: v for k, v in p.items() if k not in ("space_id", "type")} for p in layout["parts"]]}
+        clean = {**layout, "parts": [{k: v for k, v in p.items() if k not in ("space_id", "type", "seen", "asked", "unsure")} for p in layout["parts"]]}
+        clean.pop("pictures", None)
         return json.dumps({"format": "omnispace-plan-1", "name": plan["name"], "note": NOT_CERTIFIED, "layout": clean}, indent=1, ensure_ascii=False), "application/json", f"{name}.json"
 
 

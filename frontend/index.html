@@ -7,7 +7,7 @@
   <link rel="manifest" href="/manifest.json" />
   <meta name="theme-color" content="#111a2e" />
   <link rel="icon" href="/static/badges/shadow-wolf.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="/static/styles.css?v=299c3822035c" />
+  <link rel="stylesheet" href="/static/styles.css?v=0e54fe19a9bc" />
 </head>
 <body class="signed-out">
   <a class="skip-link" href="#main">Go to the content</a>
@@ -706,7 +706,7 @@
           <div id="s5PromptOutput" class="result hidden"></div>
         </section>
         <section class="card"><h3>Upload a plan</h3>
-          <form id="planDrawingForm" class="form-grid"><label class="full">Drawing of a campus or floor (picture, PDF, SVG or JSON) <input id="s5BlueprintFile" type="file" accept=".png,.jpg,.jpeg,.svg,.pdf,.json,.txt" /></label>
+          <p class="muted">A floor plan as a photo, PDF or DXF? <button type="button" class="link" data-act="section" data-tab="tab-building-plans">Plan a building</button> finds its walls and rooms.</p><form id="planDrawingForm" class="form-grid"><label class="full">Drawing of a campus or floor (picture, PDF, SVG or JSON) <input id="s5BlueprintFile" type="file" accept=".png,.jpg,.jpeg,.svg,.pdf,.json,.txt" /></label>
             <label class="full">What the drawing shows <textarea name="notes" rows="2" placeholder="For example: Block B, 3 floors, rooms B101 to B312"></textarea></label>
             <div class="full"><button type="submit" class="btn">Look at the plan first</button></div></form>
           <div id="s5BlueprintOutput" class="result hidden"></div>
@@ -750,15 +750,30 @@
           <form id="designWords" class="form-grid"><label class="full">What should be there? <textarea name="text" rows="4" maxlength="4000" required placeholder="A four-floor academic building with eight classrooms on each floor, two laboratories, staircases, elevators, accessible entrances and a total student capacity of 1,500"></textarea></label>
             <div class="inline-actions full"><button type="submit" class="btn primary">Draw it</button><label class="btn file-button">Bring in a saved plan <input id="designFile" type="file" class="sr-only" accept=".json" /></label></div></form>
           <form id="designFromBuilding" class="filters"><label>Or begin with a building you have <select id="designBuilding"></select></label><button type="submit" class="btn">Take its rooms</button></form></section>
+        <section class="card"><h3>From a drawing or a photo</h3>
+          <p class="muted">Send the floor plan of a building that you have: a photo, a scan, a PDF, a CAD drawing (DXF) or an SVG. OmniSpace finds the walls, rooms and doors and puts the drawing under the plan, so that you can compare and correct it.</p>
+          <form id="designDrawing" class="form-grid"><label class="full">The floor plan <input id="designDrawingFile" type="file" required accept="image/png,image/jpeg,image/webp,image/tiff,image/bmp,image/gif,.pdf,.dxf,.svg" /></label>
+            <label>Length of the building from left to right, in metres <input name="length" type="number" min="3" max="250" step="0.1" placeholder="if you know it" /></label>
+            <label id="designOutsideBox" class="check full hidden"><input type="checkbox" id="designOutside" /> <span id="designOutsideText"></span></label>
+            <p id="designSees" class="muted small full"></p>
+            <div class="inline-actions full"><button type="submit" class="btn primary">Read the drawing</button></div></form>
+          <details><summary>What works best</summary><ul class="notes"><li>Best: the DXF or PDF from the drawing program. Every page of a PDF is one floor.</li><li>A photo: from straight above, in even light, with the whole plan and nothing else on it.</li>
+            <li>DWG, Revit, IFC and SketchUp files cannot be read. Save them as DXF or PDF there. HEIC photos: send them as JPEG.</li><li>Every room is a rectangle here. Round rooms and rooms with many corners become the largest rectangle inside of them.</li></ul></details></section>
         <section class="card"><h3>Your plans</h3><ul id="designPlans" class="rows"></ul></section>
       </div>
       <div id="designPlan" class="hidden">
         <div class="card-head"><h3 id="designTitle" tabindex="-1"></h3><span id="designState" class="badge"></span><button type="button" class="btn small" data-act="renameDesign">Rename</button><button type="button" class="btn small" data-act="closeDesign">Back to all plans</button></div>
-        <p class="notice">A first idea, not an architect's plan. Nobody has checked it against building, fire, structural or accessibility rules. Before anybody builds, an architect and the authority have to.</p>
+        <p id="designNotice" class="notice"></p>
         <section class="card">
           <div class="filters"><span class="pills" role="group" aria-label="View"><button type="button" class="pill" data-act="designView" data-view="flat" aria-pressed="true">Plan</button><button type="button" class="pill" data-act="designView" data-view="3d" aria-pressed="false">3D</button></span>
             <span id="designFloors" class="pills" role="group" aria-label="Floor"></span><button type="button" class="btn small" data-act="designFloorCount">Number of floors</button>
             <button type="button" id="designUndo" class="btn small" data-act="designUndo">Undo</button><button type="button" id="designRedo" class="btn small" data-act="designRedo">Redo</button></div>
+          <div id="designFromDrawing" class="hidden">
+            <p id="designUnsure" role="status"></p>
+            <div class="filters"><button type="button" id="designNextUnsure" class="btn small primary" data-act="nextUnsure">Next room to look at</button><button type="button" id="designReadNames" class="btn small" data-act="readNames">Read the names from the picture</button>
+              <label class="check"><input type="checkbox" id="designUnder" checked /> Show the drawing under the plan</label></div>
+            <form id="designScale" class="filters"><label>Real length of the building from left to right, in metres <input name="w" type="number" min="3" max="250" step="0.1" required /></label><button type="submit" class="btn small">Set it</button></form>
+          </div>
           <div id="designFlat">
             <svg id="designSvg" class="floor-plan" role="group" aria-label="Plan of this floor. Tab goes from room to room, Enter chooses one, the arrow keys move it, with Shift they change its size."></svg>
             <div class="filters"><label>New <select id="designAddKind"></select></label><button type="button" class="btn small" data-act="designAdd">Add it</button>
@@ -1047,37 +1062,37 @@
     </div>
   </div>
 
-  <script src="/static/roles.js?v=299c3822035c"></script>
-  <script src="/static/ui.js?v=299c3822035c"></script>
-  <script src="/static/app.js?v=299c3822035c"></script>
-  <script src="/static/rooms.js?v=299c3822035c"></script>
-  <script src="/static/qr.js?v=299c3822035c"></script>
-  <script src="/static/bookings.js?v=299c3822035c"></script>
-  <script src="/static/agent.js?v=299c3822035c"></script>
-  <script src="/static/allocation.js?v=299c3822035c"></script>
-  <script src="/static/exams.js?v=299c3822035c"></script>
-  <script src="/static/sources.js?v=299c3822035c"></script>
-  <script src="/static/plan_view.js?v=299c3822035c"></script>
-  <script src="/static/places.js?v=299c3822035c"></script>
-  <script src="/static/buildings.js?v=299c3822035c"></script>
-  <script src="/static/building_plans.js?v=299c3822035c"></script>
-  <script src="/static/way.js?v=299c3822035c"></script>
-  <script src="/static/foresight.js?v=299c3822035c"></script>
-  <script src="/static/tasks.js?v=299c3822035c"></script>
-  <script src="/static/parts.js?v=299c3822035c"></script>
-  <script src="/static/attendance.js?v=299c3822035c"></script>
-  <script src="/static/repairs.js?v=299c3822035c"></script>
-  <script src="/static/visitors.js?v=299c3822035c"></script>
-  <script src="/static/assistant.js?v=299c3822035c"></script>
-  <script src="/static/computers.js?v=299c3822035c"></script>
-  <script src="/static/institution.js?v=299c3822035c"></script>
-  <script src="/static/people.js?v=299c3822035c"></script>
-  <script src="/static/platform.js?v=299c3822035c"></script>
-  <script src="/static/platform_access.js?v=299c3822035c"></script>
-  <script src="/static/advanced.js?v=299c3822035c"></script>
-  <script src="/static/workspace_spatial.js?v=299c3822035c"></script>
-  <script src="/static/vertical_and_upgrades.js?v=299c3822035c"></script>
+  <script src="/static/roles.js?v=0e54fe19a9bc"></script>
+  <script src="/static/ui.js?v=0e54fe19a9bc"></script>
+  <script src="/static/app.js?v=0e54fe19a9bc"></script>
+  <script src="/static/rooms.js?v=0e54fe19a9bc"></script>
+  <script src="/static/qr.js?v=0e54fe19a9bc"></script>
+  <script src="/static/bookings.js?v=0e54fe19a9bc"></script>
+  <script src="/static/agent.js?v=0e54fe19a9bc"></script>
+  <script src="/static/allocation.js?v=0e54fe19a9bc"></script>
+  <script src="/static/exams.js?v=0e54fe19a9bc"></script>
+  <script src="/static/sources.js?v=0e54fe19a9bc"></script>
+  <script src="/static/plan_view.js?v=0e54fe19a9bc"></script>
+  <script src="/static/places.js?v=0e54fe19a9bc"></script>
+  <script src="/static/buildings.js?v=0e54fe19a9bc"></script>
+  <script src="/static/building_plans.js?v=0e54fe19a9bc"></script>
+  <script src="/static/way.js?v=0e54fe19a9bc"></script>
+  <script src="/static/foresight.js?v=0e54fe19a9bc"></script>
+  <script src="/static/tasks.js?v=0e54fe19a9bc"></script>
+  <script src="/static/parts.js?v=0e54fe19a9bc"></script>
+  <script src="/static/attendance.js?v=0e54fe19a9bc"></script>
+  <script src="/static/repairs.js?v=0e54fe19a9bc"></script>
+  <script src="/static/visitors.js?v=0e54fe19a9bc"></script>
+  <script src="/static/assistant.js?v=0e54fe19a9bc"></script>
+  <script src="/static/computers.js?v=0e54fe19a9bc"></script>
+  <script src="/static/institution.js?v=0e54fe19a9bc"></script>
+  <script src="/static/people.js?v=0e54fe19a9bc"></script>
+  <script src="/static/platform.js?v=0e54fe19a9bc"></script>
+  <script src="/static/platform_access.js?v=0e54fe19a9bc"></script>
+  <script src="/static/advanced.js?v=0e54fe19a9bc"></script>
+  <script src="/static/workspace_spatial.js?v=0e54fe19a9bc"></script>
+  <script src="/static/vertical_and_upgrades.js?v=0e54fe19a9bc"></script>
   <!-- Loaded by app.js the first time somebody uses the voice assistant. -->
-  <script type="text/plain" id="voiceScript" data-src="/static/voice_assistant.js?v=299c3822035c"></script>
+  <script type="text/plain" id="voiceScript" data-src="/static/voice_assistant.js?v=0e54fe19a9bc"></script>
 </body>
 </html>

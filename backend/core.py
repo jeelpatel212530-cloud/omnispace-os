@@ -409,6 +409,7 @@ class OmniSpaceStore:
         self.foresight: Dict[str, Dict[str, Any]] = {}  # by institution: finished weeks added up, and forecasts that were made (backend/foresight.py)
         self.building_models: Dict[str, Dict[str, Any]] = {}  # what was published last, backend/way_inside.py
         self.building_plan_versions: Dict[str, Dict[str, Any]] = {}
+        self.building_plan_pictures: Dict[str, Dict[str, Any]] = {}
         self.room_plans: Dict[str, Dict[str, Any]] = {}
         self.knowledge_documents: Dict[str, Dict[str, Any]] = {}
         self.local_passwords: Dict[str, Dict[str, Any]] = {}

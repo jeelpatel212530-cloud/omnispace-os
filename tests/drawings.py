@@ -1,0 +1,165 @@
+"""
+Drawings of floor plans for tests: from a plan whose rooms are known, in the ways that architects, printers and phones make them.
+So what was read can be compared with what is there.
+"""
+
+from __future__ import annotations
+
+import math
+import random
+from typing import Any, Dict, List, Tuple
+
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
+
+from backend.plan_geometry import KINDS, SHAFTS, generate
+from backend.plan_words import check_spec, complete, read_words
+
+
+def plan(text: str) -> Dict[str, Any]:
+    spec, _ = read_words(text)
+    return generate(complete(check_spec(spec))[0])
+
+
+def _font(size: float) -> Any:
+    return ImageFont.load_default(max(8, round(size)))
+
+
+def draw(layout: Dict[str, Any], floor: int = 1, walls: str = "solid", scale: float = 24, labels: bool = True, furniture: bool = True, sizes: bool = False, margin: int = 90, seed: int = 1) -> Image.Image:
+    """
+    One floor as a picture. `walls`: "solid" (thick black), "double" (two thin lines) or "thin" (one line). `scale`: pixels for a metre.
+    """
+    luck = random.Random(seed)
+    parts = [p for p in layout["parts"] if p["floor"] == floor]
+    width, depth = max(p["x"] + p["w"] for p in parts), max(p["y"] + p["d"] for p in parts)
+    picture = Image.new("L", (round(width * scale) + 2 * margin, round(depth * scale) + 2 * margin), 255)
+    d = ImageDraw.Draw(picture)
+    half = {"solid": 0.12, "double": 0.12, "thin": 0.03}[walls] * scale
+
+    def at(x: float, y: float) -> Tuple[float, float]:
+        return x * scale + margin, y * scale + margin
+
+    def bar(x1: float, y1: float, x2: float, y2: float, grow: float, ink: int) -> None:
+        (a, b), (c, e) = at(min(x1, x2), min(y1, y2)), at(max(x1, x2), max(y1, y2))
+        d.rectangle((a - grow, b - grow, c + grow, e + grow), fill=ink)
+
+    edges = [(p["x"], p["y"], p["x"] + p["w"], p["y"]) for p in parts] + [(p["x"], p["y"] + p["d"], p["x"] + p["w"], p["y"] + p["d"]) for p in parts]
+    edges += [(p["x"], p["y"], p["x"], p["y"] + p["d"]) for p in parts] + [(p["x"] + p["w"], p["y"], p["x"] + p["w"], p["y"] + p["d"]) for p in parts]
+    for e in edges:
+        bar(*e, half, 0)
+    if walls == "double":
+        for e in edges:
+            bar(*e, half - max(1.5, scale * 0.05), 255)
+    for p in parts:  # doors: the wall is open, with the leaf and the quarter circle of its way
+        for door in p["doors"]:
+            w = door["w"]
+            along = min(max(door["at"], w / 2 + 0.3), (p["w"] if door["side"] in "NS" else p["d"]) - w / 2 - 0.3)  # nobody puts a door right into the corner
+            if door["side"] in "NS":
+                y = p["y"] + (p["d"] if door["side"] == "S" else 0)
+                bar(p["x"] + along - w / 2, y, p["x"] + along + w / 2, y, half + 1, 255)
+                x0, (cx, cy) = p["x"] + along - w / 2, at(p["x"] + along - w / 2, y)
+                inward = -1 if door["side"] == "S" else 1
+                d.line((*at(x0, y), *at(x0, y + inward * w)), fill=0, width=2)
+                r = w * scale
+                d.arc((cx - r, cy - r, cx + r, cy + r), *((0, 90) if inward > 0 else (270, 360)), fill=60)
+            else:
+                x = p["x"] + (p["w"] if door["side"] == "E" else 0)
+                bar(x, p["y"] + along - w / 2, x, p["y"] + along + w / 2, half + 1, 255)
+    for p in parts:
+        (x1, y1), (x2, y2) = at(p["x"], p["y"]), at(p["x"] + p["w"], p["y"] + p["d"])
+        if p["kind"] == "stairs":
+            for n in range(1, 10):
+                y = y1 + (y2 - y1) * n / 12 + (y2 - y1) / 12
+                d.line((x1 + half, y, x2 - half, y), fill=0, width=1)
+        elif p["kind"] == "lift":
+            d.line((x1, y1, x2, y2), fill=0, width=1)
+            d.line((x1, y2, x2, y1), fill=0, width=1)
+        elif furniture and p["kind"] in KINDS and p["w"] > 4 and p["d"] > 4:
+            for row in range(int((p["d"] - 2.5) // 1.8)):
+                for col in range(int((p["w"] - 1.5) // 1.6)):
+                    a, b = at(p["x"] + 0.9 + col * 1.6, p["y"] + 1.6 + row * 1.8)
+                    d.rectangle((a, b, a + 1.0 * scale, b + 0.5 * scale), outline=90)
+        if labels and (p["kind"] in KINDS or p["kind"] in SHAFTS):
+            text = f"{p['code']}\n{p['name']}" if p.get("code") else p["name"]
+            if sizes:
+                text += f"\n{p['w']:.1f} x {p['d']:.1f} m"
+            f = _font(min(0.6 * scale, (x2 - x1) / max(len(t) for t in text.split("\n")) * 1.6))
+            box = d.multiline_textbbox(((x1 + x2) / 2, (y1 + y2) / 2), text, font=f, anchor="mm", align="center")
+            d.rectangle((box[0] - 3, box[1] - 3, box[2] + 3, box[3] + 3), fill=255)
+            d.multiline_text(((x1 + x2) / 2, (y1 + y2) / 2), text, font=f, fill=0, anchor="mm", align="center")
+    (x1, y1), (x2, y2) = at(0, 0), at(width, depth)  # a line with the length, outside
+    d.line((x1, y1 - 45, x2, y1 - 45), fill=0, width=1)
+    for x in (x1, x2):
+        d.line((x, y1 - 52, x, y1 - 20), fill=0, width=1)
+    d.text(((x1 + x2) / 2, y1 - 58), f"{width:.2f} m", font=_font(16), fill=0, anchor="mm")
+    d.text((x1, y2 + 45), f"FLOOR PLAN  LEVEL {floor}   SCALE 1:100   SHEET {luck.randint(1, 20)}", font=_font(18), fill=0)
+    return picture
+
+
+def scanned(picture: Image.Image, degrees: float = 1.2, seed: int = 2) -> Image.Image:
+    """Paper that lay a little crooked, grey and with dust."""
+    luck = random.Random(seed)
+    out = picture.rotate(degrees, expand=True, fillcolor=250, resample=Image.Resampling.BICUBIC).filter(ImageFilter.GaussianBlur(0.8))
+    out = Image.blend(out, Image.effect_noise(out.size, 40), 0.12)
+    d = ImageDraw.Draw(out)
+    for _ in range(80):
+        x, y = luck.randrange(out.width), luck.randrange(out.height)
+        d.ellipse((x, y, x + 2, y + 2), fill=80)
+    return out
+
+
+def photographed(picture: Image.Image, seed: int = 3, poor: bool = False) -> Image.Image:
+    """The paper on a table, seen from the side, with a shadow. `poor`: more of everything, small and blurred."""
+    luck = random.Random(seed)
+    w, h = picture.size
+    lean = 0.10 if poor else 0.05
+    corners = [(luck.uniform(0.01, lean) * w, luck.uniform(0.01, lean) * h), (luck.uniform(0.01, lean) * w, (1 - luck.uniform(0.01, lean)) * h),
+               ((1 - luck.uniform(0.01, lean)) * w, (1 - luck.uniform(0.01, lean)) * h), ((1 - luck.uniform(0.01, lean)) * w, luck.uniform(0.01, lean) * h)]
+    paper = Image.new("L", (w, h), 0)
+    from backend.plan_sight import homography
+
+    seen = picture.convert("RGBA").transform((w, h), Image.Transform.PERSPECTIVE, homography(corners, [(0, 0), (0, h), (w, h), (w, 0)]), resample=Image.Resampling.BICUBIC)
+    paper = Image.new("RGBA", (w, h), (92, 84, 70, 255))
+    paper.alpha_composite(seen)
+    out = paper.convert("L")
+    shade = Image.linear_gradient("L").rotate(luck.choice((0, 90, 180))).resize((w, h))
+    out = Image.composite(out, out.point(lambda v: int(v * (0.45 if poor else 0.65))), shade)
+    out = out.filter(ImageFilter.GaussianBlur(1.6 if poor else 0.9))
+    out = Image.blend(out, Image.effect_noise(out.size, 60), 0.14 if poor else 0.07)
+    if poor:
+        out = out.resize((int(w * 0.62), int(h * 0.62)))
+    return out
+
+
+def truth(layout: Dict[str, Any], floor: int = 1) -> List[Dict[str, Any]]:
+    return [p for p in layout["parts"] if p["floor"] == floor]
+
+
+def overlap(a: Dict[str, float], b: Dict[str, float]) -> float:
+    """Shared area divided by the area of both together."""
+    w = min(a["x"] + a["w"], b["x"] + b["w"]) - max(a["x"], b["x"])
+    d = min(a["y"] + a["d"], b["y"] + b["d"]) - max(a["y"], b["y"])
+    both = max(0.0, w) * max(0.0, d)
+    return both / (a["w"] * a["d"] + b["w"] * b["d"] - both) if both else 0.0
+
+
+def compared(there: List[Dict[str, Any]], found: List[Dict[str, Any]], enough: float = 0.6) -> Dict[str, Any]:
+    """How many rooms were found where they are. Both are laid over each other by their outline first, because a picture has no metres."""
+    def fitted(rects: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        x0, y0 = min(r["x"] for r in rects), min(r["y"] for r in rects)
+        w, d = max(r["x"] + r["w"] for r in rects) - x0, max(r["y"] + r["d"] for r in rects) - y0
+        return [{**r, "x": (r["x"] - x0) / w, "y": (r["y"] - y0) / d, "w": r["w"] / w, "d": r["d"] / d} for r in rects]
+
+    if not found:
+        return {"there": len(there), "found": 0, "right": 0, "pairs": []}
+    there, found = fitted(there), fitted(found)
+    pairs, left = [], list(range(len(found)))
+    for n, room in enumerate(there):
+        best = max(left, key=lambda i: overlap(room, found[i]), default=None)
+        if best is not None and overlap(room, found[best]) >= enough:
+            pairs.append((n, best))
+            left.remove(best)
+    return {"there": len(there), "found": len(found), "right": len(pairs), "pairs": pairs}
+
+
+def far_apart(a: float, b: float) -> float:
+    return abs(math.log(a / b)) if a > 0 and b > 0 else math.inf

@@ -7,7 +7,7 @@
   const TAB = "tab-building-plans";
   const { WALKS, SHAFTS, doorEnds } = planView;
   const STEP = 0.5; // metres that dragging and the arrow keys move
-  let all = { plans: [], kinds: [], others: {}, note: "" };
+  let all = { plans: [], kinds: [], others: {}, note: "", sees: {} };
   let plan = null;
   let floor = 1;
   let chosen = ""; // the id of a part
@@ -32,6 +32,12 @@
     fill("designPlans", all.plans.map((p) => `<li><div><strong>${esc(p.name)}</strong> <span class="badge ${p.status === "PUBLISHED" ? "AVAILABLE" : "plain"}">${p.status === "PUBLISHED" ? "In the campus" : "Not published"}</span>
       <div class="muted">${plural(p.floors, "floor")} · ${plural(p.rooms, "room")} · room for ${plural(p.capacity, "student")}</div></div>
       <button type="button" class="btn" data-act="openDesign" data-id="${esc(p.plan_id)}">Open</button></li>`).join("") || '<li class="muted">No plans yet. Describe a building above.</li>');
+    const { own, outside } = all.sees || {};
+    $("designSees").textContent = own ? `The names in a picture are read by ${own}, the language model of your institution. The picture stays with you.`
+      : `Your institution has no language model that sees pictures. The words in a PDF or DXF are read anyway; the rooms in a photo you name yourself${outside ? ", or you allow the service below" : ""}.`;
+    $("designOutsideBox").classList.toggle("hidden", Boolean(own) || !outside);
+    $("designOutside").checked = false;
+    $("designOutsideText").textContent = `Send this one drawing to ${outside || ""}, outside of your institution, so that it reads the names. Leave it empty if the plan is confidential.`;
     fillSelect("designBuilding", (state.data.buildings || []).map((b) => [b.building_id, b.name]));
     $("designFromBuilding").classList.toggle("hidden", !(state.data.buildings || []).length);
     return undefined;
@@ -65,6 +71,84 @@
     return "The plan is here.";
   });
 
+  // ---- from a drawing: the plan is there at once, then a model reads the names in the picture, some rooms at a time --------
+  let mayGoOutside = ""; // the plan whose drawing somebody has allowed to be sent to a service outside
+  onSubmit("designDrawing", async (f, form) => {
+    const file = $("designDrawingFile").files[0];
+    if (!file) throw new Error("Choose the floor plan first.");
+    if (file.size > 10e6) throw new Error("This file is too large. At most 10 MB, please.");
+    say(form, "Looking for the walls. This takes up to a minute.");
+    const outside = $("designOutside").checked && !$("designOutsideBox").classList.contains("hidden");
+    const next = await send("POST", address("/drawing"), { filename: file.name, file_base64: await readFile(file, "readAsDataURL"), length: Number(f.length) || 0, outside });
+    form.reset();
+    mayGoOutside = outside ? next.plan_id : "";
+    await open(Promise.resolve(next));
+    if ((all.sees.own || outside) && left()) readNames().catch((err) => toast(err.message, true));
+    return `${plural(next.rooms, "room")} found. Compare them with the drawing.`;
+  });
+  const left = () => Object.values(plan?.to_ask || {}).reduce((sum, n) => sum + n, 0);
+  let reading = "";
+  async function readNames() {
+    const id = plan.plan_id;
+    if (reading) return "";
+    reading = id;
+    try {
+      while (plan?.plan_id === id && left()) {
+        drawUnsure();
+        const [n] = Object.entries(plan.to_ask).find(([, some]) => some);
+        const before = left();
+        try {
+          const next = await send("POST", address(`/${encodeURIComponent(id)}/names`), { version: plan.version, floor: Number(n), outside: mayGoOutside === id });
+          if (plan?.plan_id !== id) return "";
+          take(next);
+        } catch (err) {
+          if (err.status !== 409 || plan?.plan_id !== id) throw err;
+          const now = await api(ofPlan()); // somebody has changed the plan meanwhile: go on from there
+          const same = now.version === plan.version;
+          take(now);
+          if (same) throw err;
+          continue;
+        }
+        if (left() >= before) break;
+      }
+    } finally {
+      reading = "";
+      if (plan?.plan_id === id) drawUnsure();
+    }
+    return "The names are read. Compare them with the drawing.";
+  }
+  actions.readNames = async () => {
+    if (!all.sees.own && mayGoOutside !== plan.plan_id) {
+      if (!await ask(`Send this drawing to ${all.sees.outside}?`, "The picture of the floor plan leaves your institution, so that a language model there reads the names of the rooms. Only this drawing is sent.", "Send it")) return undefined;
+      mayGoOutside = plan.plan_id;
+    }
+    return readNames();
+  };
+  const unsure = () => plan.layout.parts.filter((p) => p.unsure?.length);
+  function drawUnsure() {
+    const from = Boolean(plan.drawing);
+    $("designFromDrawing").classList.toggle("hidden", !from);
+    if (!from) return;
+    const n = unsure().length;
+    $("designUnsure").textContent = reading === plan.plan_id && left() ? `Reading the names in the picture, ${plural(left(), "room")} left. You can go on meanwhile.`
+      : n ? `${plural(n, "room")} to look at: something was guessed there. They have a dashed edge.` : "Everything has been looked at.";
+    $("designNextUnsure").classList.toggle("hidden", !n);
+    $("designReadNames").classList.toggle("hidden", !left() || Boolean(reading) || !(all.sees.own || all.sees.outside));
+    if (document.activeElement !== $("designScale").elements.w) $("designScale").elements.w.value = metres(plan.size.w);
+  }
+  actions.nextUnsure = () => {
+    const some = unsure();
+    const p = some[(some.findIndex((one) => one.id === chosen) + 1) % some.length];
+    chosen = p.id;
+    floor = p.floor;
+    solid = false;
+    show();
+    $("designChosen").scrollIntoView({ block: "nearest" });
+  };
+  actions.partIsRight = async () => { await change([{ do: "set", id: chosen }]); const n = unsure().length; if (n) actions.nextUnsure(); };
+  onSubmit("designScale", async (f) => { await change([{ do: "scale", w: Number(f.w) }]); return "Every room has its new size now."; });
+  $("designUnder").addEventListener("change", () => drawFlat());
+
   // ---- one plan ---------------------------------------------------------------------------
   async function change(does, more = {}) {
     try {
@@ -90,8 +174,11 @@
     if (solid) drawSolid();
     else drawFlat();
     drawChosen();
+    drawUnsure();
+    $("designNotice").textContent = plan.drawing ? `Read from ${plan.drawing} by a program, which makes mistakes. Nothing of it is in the campus before you have compared it with the drawing.`
+      : "A first idea, not an architect's plan. Nobody has checked it against building, fire, structural or accessibility rules. Before anybody builds, an architect and the authority have to.";
     const wrong = plan.problems.filter((p) => p.wrong).length;
-    $("designChecks").textContent = wrong ? `${plural(wrong, "thing")} to correct before this can be published` : "Nothing overlaps, every room has a door and enough space";
+    $("designChecks").textContent = wrong ? `${plural(wrong, "thing")} to correct before this can be published` : plan.drawing ? "Nothing overlaps, and every room has a number of its own" : "Nothing overlaps, every room has a door and enough space";
     $("designProblems").classList.toggle("hidden", !plan.problems.length);
     fill("designProblems", plan.problems.map((p) => `<li><span class="badge ${p.wrong ? "CRITICAL" : "WARNING"}">${p.wrong ? "Correct this" : "Worth a look"}</span> ${p.parts.length ? `<button type="button" class="link" data-act="designPart" data-id="${esc(p.parts[0])}" data-floor="${p.floor}">${esc(p.text)}</button>` : esc(p.text)}</li>`).join(""));
     fill("designNotes", plan.notes.map((n) => `<li>${n.kind === "conflict" ? '<span class="badge WARNING">Does not add up</span> ' : n.kind === "unread" ? '<span class="badge WARNING">Not understood</span> ' : ""}${esc(n.text)}</li>`).join(""));
@@ -131,10 +218,13 @@
     if (!p) return;
     const room = isRoom(p);
     const door = p.doors[0];
-    fill("designChosen", `<h3>${esc(nameOf(p))}</h3><form id="designPartForm" class="form-grid">
+    const built = Boolean(plan.drawing);
+    const guessed = (p.unsure || []).map((u) => ({ kind: "what it is", code: "its number", seats: "its seats", shape: "its shape, because it has more corners than a rectangle" })[u]);
+    const kinds = [...all.kinds.map((k) => [k.kind, k.title]), ...(built ? Object.entries(all.others) : [])].map(([k, t]) => `<option value="${k}" ${k === p.kind ? "selected" : ""}>${esc(t)}</option>`).join("");
+    fill("designChosen", `<h3>${esc(nameOf(p))}</h3>${guessed.length ? `<p><span class="badge WARNING">Guessed</span> ${esc(guessed.join(", "))}. <button type="button" class="btn small" data-act="partIsRight">It is right</button></p>` : ""}<form id="designPartForm" class="form-grid">
       ${room ? `<label>Code <input name="code" maxlength="20" value="${esc(p.code)}" required /></label><label>Name <input name="name" maxlength="100" value="${esc(p.name)}" /></label>
-        <label>Kind <select name="kind">${all.kinds.map((k) => `<option value="${k.kind}" ${k.kind === p.kind ? "selected" : ""}>${esc(k.title)}</option>`).join("")}</select></label>
-        <label>Seats <input name="seats" type="number" min="0" max="5000" value="${p.seats}" required /></label><label class="full">Department <input name="department" maxlength="80" value="${esc(p.department || "")}" /></label>` : `<p class="muted full">${p.shaft ? "It stands at the same place on every floor, so a change counts for all of them." : "Rooms need a door to a corridor or an entrance hall."}</p>`}
+        <label>Kind <select name="kind">${kinds}</select></label>
+        <label>Seats <input name="seats" type="number" min="0" max="5000" value="${p.seats}" required /></label><label class="full">Department <input name="department" maxlength="80" value="${esc(p.department || "")}" /></label>` : `${built ? `<label class="full">Kind <select name="kind">${kinds}</select></label>` : ""}<p class="muted full">${p.shaft ? "It stands at the same place on every floor, so a change counts for all of them." : "Rooms need a door to a corridor or an entrance hall."}</p>`}
       ${[["x", "From the left, metres"], ["y", "From the top, metres"], ["w", "Width, metres"], ["d", "Depth, metres"]].map(([k, t]) => `<label>${t} <input name="${k}" type="number" step="0.1" min="${k === "x" || k === "y" ? 0 : 1}" max="250" value="${metres(p[k])}" required /></label>`).join("")}
       ${room ? `<label>Door in the wall <select name="side">${[["N", "above"], ["S", "below"], ["W", "on the left"], ["E", "on the right"]].map(([v, t]) => `<option value="${v}" ${door?.side === v ? "selected" : ""}>${t}</option>`).join("")}</select></label>
         <label>Door, metres from the corner <input name="at" type="number" step="0.1" min="0" value="${door ? metres(door.at) : ""}" /></label>` : ""}
@@ -148,6 +238,7 @@
     const does = [];
     const place = Object.fromEntries(["x", "y", "w", "d"].map((k) => [k, Number(f[k].value)]).filter(([k, v]) => v !== p[k]));
     if (Object.keys(place).length) does.push({ do: "place", id: p.id, ...place, neighbours: $("designNeighbours").checked });
+    if (!isRoom(p) && f.kind && f.kind.value !== p.kind) does.push({ do: "set", id: p.id, kind: f.kind.value });
     if (isRoom(p)) {
       const says = { code: f.code.value, name: f.name.value, kind: f.kind.value, seats: Number(f.seats.value), department: f.department.value };
       const words = Object.fromEntries(Object.entries(says).filter(([k, v]) => v !== (p[k] ?? "")));
@@ -169,12 +260,14 @@
     const parts = plan.layout.parts.filter((p) => p.floor === floor).sort((a, b) => (a.id === chosen) - (b.id === chosen));
     const held = svg.contains(document.activeElement) ? document.activeElement.dataset.part : ""; // a key that comes next must not get lost
     svg.setAttribute("viewBox", `-1.5 -1.5 ${plan.size.w + 3} ${plan.size.d + 6}`);
-    svg.innerHTML = parts.map((p) => {
+    const under = plan.drawing && plan.pictures.includes(floor) && $("designUnder").checked ? plan.layout.pictures?.[floor] : null;
+    svg.classList.toggle("has-drawing", Boolean(under));
+    svg.innerHTML = (under ? `<image class="under" href="${esc(ofPlan(`/drawing.jpg?floor=${floor}`))}" x="${under.x}" y="${under.y}" width="${under.w}" height="${under.h}" preserveAspectRatio="none" />` : "") + parts.map((p) => {
       const label = nameOf(p);
       const size = Math.min(1.5, Math.max(0.55, (p.w / Math.max(4, label.length)) * 1.5));
       const [cx, cy] = [p.x + p.w / 2, p.y + p.d / 2];
-      return `<g class="part kind-${esc(p.kind)} ${isRoom(p) ? "is-room" : ""} ${wrong.has(p.id) ? "is-wrong" : ""} ${p.id === chosen ? "is-chosen" : ""}" data-part="${esc(p.id)}" tabindex="0" role="button" aria-pressed="${p.id === chosen}"
-          aria-label="${esc(`${label}, ${titleOf(p.kind)}, ${metres(p.w)} by ${metres(p.d)} metres${p.seats ? `, ${p.seats} seats` : ""}${wrong.has(p.id) ? ", something is wrong" : ""}`)}">
+      return `<g class="part kind-${esc(p.kind)} ${isRoom(p) ? "is-room" : ""} ${wrong.has(p.id) ? "is-wrong" : ""} ${p.unsure?.length ? "is-unsure" : ""} ${p.id === chosen ? "is-chosen" : ""}" data-part="${esc(p.id)}" tabindex="0" role="button" aria-pressed="${p.id === chosen}"
+          aria-label="${esc(`${label}, ${titleOf(p.kind)}, ${metres(p.w)} by ${metres(p.d)} metres${p.seats ? `, ${p.seats} seats` : ""}${wrong.has(p.id) ? ", something is wrong" : ""}${p.unsure?.length ? ", guessed" : ""}`)}">
         <rect x="${p.x}" y="${p.y}" width="${p.w}" height="${p.d}" /><text x="${cx}" y="${cy}" font-size="${size}">${esc(label)}</text>
         ${isRoom(p) && p.w > 4 ? `<text class="part-size" x="${cx}" y="${cy + size * 1.1}" font-size="${size * 0.55}">${metres(p.w)} × ${metres(p.d)} m${p.seats > 1 ? `, ${p.seats}` : ""}</text>` : ""}
         ${p.doors.map((door) => { const [x1, y1, x2, y2] = doorEnds(p, door); return `<line class="${door.out ? "way-in" : "door"}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" />`; }).join("")}
@@ -302,11 +395,20 @@
   actions.designSave = ({ kind }) => download(ofPlan(`/plan.${kind}${kind === "svg" ? `?floor=${floor}` : ""}`), `plan.${kind}`);
   actions.publishDesign = async () => {
     const there = plan.published_version || plan.building_id;
+    const into = async (more = {}) => {
+      const done = await send("POST", ofPlan("/publish"), { version: plan.version, ...more });
+      take(await api(ofPlan()));
+      await changed();
+      return `In the campus: ${plural(done.created, "new room")}, ${done.updated} updated.${done.not_in_plan.length ? ` Still there, but not in this plan: ${done.not_in_plan.slice(0, 6).join(", ")}. Delete them under Find your way if they are gone.` : ""}`;
+    };
+    if (plan.drawing) {
+      const n = unsure().length;
+      askForm(`${there ? "Change" : "Add"} ${plan.name} in the campus?`, `<p class="full">${there ? "Rooms get the size, seats and names of this plan, and new rooms are added. No room is deleted." : `The building with its ${plural(plan.layout.floors, "floor")} and ${plural(plan.rooms, "room")} can be seen and booked from now on.`}</p>
+        ${n ? `<p class="full"><span class="badge WARNING">Guessed</span> ${plural(n, "room")} nobody has looked at yet.</p>` : ""}<label class="check full"><input type="checkbox" name="compared" required /> I have compared this plan with the drawing</label>`, "Publish", () => into({ compared: true }));
+      return undefined;
+    }
     if (!await ask(`${there ? "Change" : "Add"} ${plan.name} in the campus?`, there ? "Rooms get the size, seats and names of this plan, and new rooms are added. No room is deleted." : `The building with its ${plural(plan.layout.floors, "floor")} and ${plural(plan.rooms, "room")} can be seen and booked from now on.`, "Publish")) return undefined;
-    const done = await send("POST", ofPlan("/publish"), { version: plan.version });
-    take(await api(ofPlan()));
-    await changed();
-    return `In the campus: ${plural(done.created, "new room")}, ${done.updated} updated.${done.not_in_plan.length ? ` Still there, but not in this plan: ${done.not_in_plan.slice(0, 6).join(", ")}. Delete them under Find your way if they are gone.` : ""}`;
+    return into();
   };
   actions.deleteDesign = async () => {
     if (!await ask(`Delete the plan of ${plan.name}?`, "The plan and all of its versions are gone. Rooms that are in the campus already stay there.", "Delete it")) return undefined;
@@ -317,5 +419,5 @@
   };
 
   sections[TAB] = draw;
-  document.addEventListener("institution-changed", () => { plan = null; chosen = ""; all = { plans: [], kinds: [], others: {}, note: "" }; });
+  document.addEventListener("institution-changed", () => { plan = null; chosen = ""; all = { plans: [], kinds: [], others: {}, note: "", sees: {} }; });
 })();

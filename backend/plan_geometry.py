@@ -295,10 +295,15 @@ def outline(layout: Layout) -> Tuple[float, float]:
 
 
 def problems(layout: Layout) -> List[Dict[str, Any]]:
-    """What is wrong (it cannot be published like this) and what is only worth a look."""
+    """
+    What is wrong (it cannot be published like this) and what is only worth a look. In a building that exists (`as_built`: the plan was read
+    from its drawing) a narrow room or one without a door to a corridor is no mistake of the plan.
+    """
     found: List[Dict[str, Any]] = []
+    as_built = bool(layout.get("as_built"))
 
-    def say(text: str, *parts: Part, wrong: bool = True) -> None:
+    def say(text: str, *parts: Part, wrong: bool = True, always: bool = False) -> None:
+        wrong = wrong and (always or not as_built)
         found.append({"wrong": wrong, "text": text, "parts": [p["id"] for p in parts], "floor": parts[0]["floor"] if parts else 0})
 
     by_code: Dict[str, List[Part]] = defaultdict(list)
@@ -310,9 +315,9 @@ def problems(layout: Layout) -> List[Dict[str, Any]]:
             shafts[p["shaft"]].append(p)
     for code, some in by_code.items():
         if not code:
-            say(f"{len(some)} room{'s have' if len(some) > 1 else ' has'} no code.", *some)
+            say(f"{len(some)} room{'s have' if len(some) > 1 else ' has'} no code.", *some, always=True)
         elif len(some) > 1:
-            say(f"{code} is there {len(some)} times. Every room needs its own code.", *some)
+            say(f"{code} is there {len(some)} times. Every room needs its own code.", *some, always=True)
 
     for f in range(1, layout["floors"] + 1):
         here = [p for p in layout["parts"] if p["floor"] == f]
@@ -321,7 +326,7 @@ def problems(layout: Layout) -> List[Dict[str, Any]]:
         for n, a in enumerate(here):
             for b in here[n + 1:]:
                 if overlap(a, b):
-                    say(f"{_name(a)} and {_name(b)} overlap.", a, b)
+                    say(f"{_name(a)} and {_name(b)} overlap.", a, b, always=True)
         if not walks:
             say(f"Floor {f} has no corridor.", *here[:1])
         far: List[Part] = []
@@ -415,6 +420,9 @@ def _change(layout: Layout, one: Dict[str, Any]) -> None:
     if what == "floors":
         _floors(layout, one["count"])
         return
+    if what == "scale":
+        rescale(layout, one.get("w") or 0.0)
+        return
     part = next((p for p in parts if p["id"] == one.get("id")), None)
     if part is None:
         raise ValueError("This room is not in the plan any more.")
@@ -441,10 +449,18 @@ def _change(layout: Layout, one: Dict[str, Any]) -> None:
             raise ValueError("Behind this wall there is no corridor.")
         part["doors"] = [d for d in part["doors"] if one.get("more")] + [door]
     elif what == "set":
+        if layout.get("as_built") and one.get("kind") and one["kind"] in TITLES and (one["kind"] not in KINDS or part["kind"] not in KINDS):
+            _become(layout, part, one)
+            return
+        if layout.get("as_built") and part["kind"] not in KINDS and not one.get("kind"):  # "it is right"
+            part.pop("unsure", None)
+            return
         if part["kind"] not in KINDS:
             raise ValueError("Only rooms can be described.")
         if one.get("kind") and one["kind"] not in KINDS:
             raise ValueError("A room cannot become a corridor or stairs. Remove it, then add the other one.")
+        if part.get("unsure"):  # somebody has looked at it
+            part.pop("unsure")
         usual = part["name"] == TITLES[part["kind"]]
         for key in ("kind", "code", "name", "seats", "department"):
             if one.get(key) is not None:
@@ -454,6 +470,48 @@ def _change(layout: Layout, one: Dict[str, Any]) -> None:
         part["code"] = re.sub(r"\s+", "", part["code"]).upper()
     else:
         raise ValueError("This change is not known.")
+
+
+def _become(layout: Layout, part: Part, one: Dict[str, Any]) -> None:
+    """A plan that was read from a drawing took a corridor for a room, or stairs for a store."""
+    part.pop("unsure", None)
+    if part["kind"] == one["kind"]:
+        return
+    usual = part["name"] == TITLES[part["kind"]]
+    part["kind"] = one["kind"]
+    part["name"] = (one.get("name") or "").strip() or (TITLES[one["kind"]] if usual else part["name"])
+    part.pop("shaft", None)
+    part["doors"] = []
+    if part["kind"] in KINDS:
+        codes = {p["code"] for p in layout["parts"]}
+        part["code"] = re.sub(r"\s+", "", one.get("code") or "").upper() or next(c for n in range(1, 2000) if (c := f"{part['floor']}{n:02d}") not in codes)
+        part["seats"] = one.get("seats") or (max(1, holds(part)) if KINDS[part["kind"]].per_seat else 1)
+    else:
+        part["code"], part["seats"] = "", 0
+        if part["kind"] in SHAFTS:
+            part["shaft"] = f"{part['kind']}-{part['id']}"
+
+
+def rescale(layout: Layout, wide: float) -> float:
+    """The whole plan larger or smaller, so that it is `wide` metres from left to right. Gives the factor."""
+    now = outline(layout)[0]
+    if not 3 <= wide <= MOST_LENGTH:
+        raise ValueError(f"A building is between 3 and {MOST_LENGTH:.0f} metres long.")
+    factor = wide / now
+    if any(min(p["w"], p["d"]) * factor < 0.95 for p in layout["parts"]):
+        raise ValueError("Some rooms would be less than 1 m wide then. Is this really the length of the whole building?")
+    for p in layout["parts"]:
+        right, lower = _r((p["x"] + p["w"]) * factor), _r((p["y"] + p["d"]) * factor)
+        p["x"], p["y"] = _r(p["x"] * factor), _r(p["y"] * factor)
+        p["w"], p["d"] = max(1.0, _r(right - p["x"])), max(1.0, _r(lower - p["y"]))
+        p["doors"] = [d for d in p["doors"] if d.get("out")]
+        for door in p["doors"]:
+            door["at"] = _r(door["at"] * factor)
+        if p["kind"] in KINDS and "seats" in p.get("unsure", ()) and KINDS[p["kind"]].per_seat:
+            p["seats"] = min(5000, max(1, holds(p)))
+    for place in (layout.get("pictures") or {}).values():
+        place.update({k: round(place[k] * factor, 3) for k in "xywh"}, metre=round(place["metre"] / factor, 4))
+    return factor
 
 
 def _placed(part: Part, at: Dict[str, Any]) -> Part:

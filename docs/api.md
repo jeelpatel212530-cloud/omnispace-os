@@ -2,7 +2,7 @@
 
 Made by `scripts/make_reference.py` from the running app. The full description, with every field, is at `/openapi.json` of a server.
 
-333 operations in 57 parts.
+336 operations in 57 parts.
 
 - **Signing in:** the browser gets a cookie after the sign-in. A program sends `Authorization: Bearer <token>`. Sensors send `X-Connector-Key`.
 - **Institution:** `{target_tenant_id}` is the id of the institution. Somebody else's gives `403`.
@@ -130,11 +130,14 @@ Made by `scripts/make_reference.py` from the running app. The full description, 
 |---|---|---|
 | `GET` | `/api/v1/building-plans/{target_tenant_id}` | All Plans |
 | `POST` | `/api/v1/building-plans/{target_tenant_id}` | New Plan |
+| `POST` | `/api/v1/building-plans/{target_tenant_id}/drawing` | A photo, scan, PDF, DXF or SVG of a floor plan becomes a plan that can be corrected. |
 | `GET` | `/api/v1/building-plans/{target_tenant_id}/{plan_id}` | One Plan |
 | `DELETE` | `/api/v1/building-plans/{target_tenant_id}/{plan_id}` | Delete Plan |
 | `POST` | `/api/v1/building-plans/{target_tenant_id}/{plan_id}/again` | Draw Again |
 | `POST` | `/api/v1/building-plans/{target_tenant_id}/{plan_id}/change` | Change Plan |
+| `GET` | `/api/v1/building-plans/{target_tenant_id}/{plan_id}/drawing.jpg` | Drawing |
 | `POST` | `/api/v1/building-plans/{target_tenant_id}/{plan_id}/go` | Go To Version |
+| `POST` | `/api/v1/building-plans/{target_tenant_id}/{plan_id}/names` | The next rooms of one floor are read from the picture by a language model. |
 | `GET` | `/api/v1/building-plans/{target_tenant_id}/{plan_id}/plan.{kind}` | Plan File |
 | `POST` | `/api/v1/building-plans/{target_tenant_id}/{plan_id}/publish` | Publish Plan |
 

@@ -28,6 +28,13 @@ class LocalModelError(Exception):
     """The model gave no usable answer. The text is for the log, not for people."""
 
 
+def _part(part: Dict[str, Any]) -> Dict[str, Any]:
+    """{"text"} or a picture as {"mime", "data"}, the way that every model here is asked, in the OpenAI form."""
+    if "mime" in part:
+        return {"type": "image_url", "image_url": {"url": f"data:{part['mime']};base64,{part['data']}"}}
+    return part if "type" in part else {"type": "text", "text": part["text"]}
+
+
 class LocalModel:
     def __init__(self, url: str = "", model: str = "", embed_model: str = "", seconds: float = 60, at_once: int = 2, transport: Optional[Transport] = None, thinking: bool = True) -> None:
         self.url = url.strip().rstrip("/")
@@ -41,6 +48,12 @@ class LocalModel:
         return cls(
             os.getenv("LOCAL_LLM_URL", ""), os.getenv("LOCAL_LLM_MODEL", ""), os.getenv("LOCAL_EMBED_MODEL", ""),
             float(os.getenv("LOCAL_LLM_SECONDS") or 60), int(os.getenv("LOCAL_LLM_AT_ONCE") or 2), thinking=os.getenv("LOCAL_LLM_THINKING", "").strip().lower() not in ("no", "false", "off"))
+
+    @classmethod
+    def that_sees(cls) -> "LocalModel":
+        """The one for pictures of floor plans, on the same server. It can be another model than the one that talks."""
+        name = os.getenv("LOCAL_VISION_MODEL", "").strip()
+        return cls(os.getenv("LOCAL_LLM_URL", "") if name else "", name, "", max(120.0, float(os.getenv("LOCAL_LLM_SECONDS") or 60)), 1, thinking=False)
 
     @property
     def is_there(self) -> bool:
@@ -59,6 +72,7 @@ class LocalModel:
         left = self.seconds if give_up_at is None else min(self.seconds, give_up_at - monotonic())
         if left < 1:
             raise LocalModelError("no time left")
+        messages = [{**m, "content": [_part(p) for p in m["content"]]} if isinstance(m.get("content"), list) else m for m in messages]
         body: Dict[str, Any] = {"model": self.model, "messages": messages, "temperature": 0, "max_tokens": ANSWER_TOKENS, "stream": False}
         if not self.thinking:
             body["reasoning_effort"] = "none"  # understood by Ollama; others leave it out

@@ -629,6 +629,11 @@ pre.code-area { white-space: pre-wrap; overflow-wrap: anywhere; margin: 6px 0 0;
 .floor-plan .handle { fill: #fde047; stroke: #020617; stroke-width: 0.1; }
 .floor-plan .handle[data-side="E"], .floor-plan .handle[data-side="W"] { cursor: ew-resize; }
 .floor-plan .handle[data-side="N"], .floor-plan .handle[data-side="S"] { cursor: ns-resize; }
+.floor-plan .is-unsure rect { stroke: #fbbf24; stroke-width: 0.18; stroke-dasharray: 0.6 0.35; }
+.floor-plan .is-unsure.is-chosen rect { stroke: #fde047; stroke-width: 0.25; }
+.floor-plan.has-drawing .part rect { fill-opacity: 0.45; }
+.floor-plan.has-drawing text { paint-order: stroke; stroke: #020617; stroke-width: 0.18; }
+.floor-plan .under { pointer-events: none; }
 .floor-plan .is-free rect { fill: #166534; }
 .floor-plan .entrance { fill: #16a34a; }
 .floor-plan .way-line { fill: none; stroke: #fde047; stroke-width: 0.55; stroke-linejoin: round; stroke-linecap: round; pointer-events: none; }
