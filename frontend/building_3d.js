@@ -1129,7 +1129,7 @@ dark_glass: () => (LEVELS[level].plain ? new THREE.MeshStandardMaterial({ vertex
     }
 
     // ---- one picture --------------------------------------------------------------------------------
-    const stats = { level, chip, frames: 0, late: 0, built: 0, drawn: 0, triangles: 0, calls: 0 };
+    const stats = { level, chip, built: 0, drawn: 0, triangles: 0, calls: 0 };
     let sunFrom = null; // where somebody stood when the shadows were calculated
     let shadowsOld = true; // the shadows have to be calculated again
     function size() {
@@ -1196,9 +1196,7 @@ dark_glass: () => (LEVELS[level].plain ? new THREE.MeshStandardMaterial({ vertex
     let times = [];
     /** Goes on until the view has arrived where it should be. */
     function frame(time) {
-      clearTimeout(guard);
       waiting = 0;
-      stats.frames += 1;
       if (disposed) return;
       const step = last ? Math.max(0, time - last) : 16; // two pictures can have the same time
       let goesOn = false; // in small steps, so that a slow device walks as fast as others and nobody jumps through a wall
@@ -1227,13 +1225,7 @@ dark_glass: () => (LEVELS[level].plain ? new THREE.MeshStandardMaterial({ vertex
     }
     let pause = 0;
     let paced = false;
-    let guard = 0; // a browser may forget to ask for a picture, for example beside a video. Then somebody would stand still for ever
-    function again() {
-      clearTimeout(pause);
-      if (waiting || options.still) return;
-      waiting = requestAnimationFrame(frame);
-      guard = setTimeout(() => { if (waiting && !document.hidden) { cancelAnimationFrame(waiting); stats.late += 1; frame(performance.now()); } }, 700);
-    }
+    const again = () => { clearTimeout(pause); if (!waiting && !options.still) waiting = requestAnimationFrame(frame); };
     function go(jump = false) {
       aim();
       if (now.far && !want.far) { now.far = 0; now.fov = want.fov; Object.assign(now, want); } // into the building: at once, not through its walls
@@ -1491,7 +1483,7 @@ dark_glass: () => (LEVELS[level].plain ? new THREE.MeshStandardMaterial({ vertex
     if (options.live) live = buildingInside({ THREE, plan: () => plan, inside: () => inside, set: (v) => { inside = v; }, kept, group, again, go, draw, moved, where, setDoor, stays, dark, tell, calm, now: () => now, camera, storey: () => plan.storey, EYES,
       relight, shadows: () => { shadowsOld = true; }, still: options.still, holds, prepare: (f) => { if (!kept.has(`inside ${f}`)) { group(`inside ${f}`, () => openFloor(plan, f, true, LEVELS[level].plain, { live: true, dark })).visible = false; } } });
     return { draw, look, move, stand, live, own, rayAt, partAt, plan: () => plan, go: () => go(), here: () => inside, toPart, stats, measure, paint, isInside: () => Boolean(inside),
-      dispose() { disposed = true; cancelAnimationFrame(waiting); clearTimeout(pause); clearTimeout(guard); own?.dispose(); clearTimeout(lostTimer); for (const [name, does] of Object.entries(on)) canvas.removeEventListener(name, does); forget(); materials.forEach((m) => { m.map?.dispose(); m.normalMap?.dispose(); m.dispose(); }); shapes.forEach((s) => s.geometry.dispose()); openAir.dispose(); indoors?.dispose(); renderer.dispose(); } };
+      dispose() { disposed = true; cancelAnimationFrame(waiting); clearTimeout(pause); own?.dispose(); clearTimeout(lostTimer); for (const [name, does] of Object.entries(on)) canvas.removeEventListener(name, does); forget(); materials.forEach((m) => { m.map?.dispose(); m.normalMap?.dispose(); m.dispose(); }); shapes.forEach((s) => s.geometry.dispose()); openAir.dispose(); indoors?.dispose(); renderer.dispose(); } };
   }
 
   /** Can this browser do it at all? */

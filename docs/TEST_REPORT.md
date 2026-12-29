@@ -171,7 +171,10 @@ The phone or computer of the person draws the 3D picture. **No real phone was me
 | 6 floors, standing in a corridor | 107,000 | below 0.1 s | 91 to 210 ms |
 
 GitHub gives a faster or a slower computer by chance, so the same version takes twice as long on one day as on another. 50 ms are 20 pictures in a second, 150 ms are 7. Even without a graphics chip it can be used, but not smoothly. A phone has such a chip, so it should be clearly faster; that is expected, not measured. The first time, 137 kB are loaded besides (compressed; 552 kB
-where nothing compresses). The six files of the view itself are about 74 kB more, compressed.
+where nothing compresses). The thirteen files of the view itself are about 124 kB more, compressed (74 kB before walking, own content and the editor came on 30 December).
+
+**Walking and own content, 30 December.** The speed is the same as in the table: what an institution adds draws one more surface each, and nothing is calculated for things on another floor. The program without a browser (`tests/building_play_check.cjs`) walks to
+152 rooms in 15 buildings, up stairs and by lift, never through a wall. A real browser walked with the keys and with a thumb on the round pad, played a video on a screen, and an admin's changes were seen by a student on a phone-sized window. No real phone was measured here either.
 
 The light, the fine furniture and the richer surroundings that were added in the evening are only in the two finest settings, so what a slow device has to draw did not change. At the finest setting a picture has 150,000 to 450,000 triangles, the soft shadows
 included. A computer with its own graphics chip should manage that easily, and what cannot goes down by itself; this too is expected, not measured. Making a floor ready with light took 0.1 to 0.3 s in Node, and up to 0.4 s more the first time

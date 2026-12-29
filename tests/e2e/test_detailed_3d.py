@@ -514,7 +514,7 @@ def try_the_file(page: Page, on: str) -> None:
     go_to(page, "Canteen")
     for _ in range(60):
         page.wait_for_timeout(2000)
-        now = page.evaluate("() => ({ kind: view.live.roomNow()?.kind, goes: view.live.isFollowing(), here: view.here(), frames: view.stats.frames, late: view.stats.late })")
+        now = page.evaluate("() => ({ kind: view.live.roomNow()?.kind, goes: view.live.isFollowing(), here: view.here() })")
         if now["kind"] == "canteen" and not now["goes"]:
             break
     assert now["kind"] == "canteen", now
@@ -532,7 +532,7 @@ def try_the_file(page: Page, on: str) -> None:
     edit.get_by_role("button", name=re.compile("Add something in")).click()
     laid_out(page)
     picture(page, f"file_{on}_editor")
-    edit.get_by_role("button", name="Plant").click()
+    edit.get_by_role("button", name="Plant", exact=True).click()
     edit.get_by_role("button", name="Save for everybody").click()
     expect(edit).to_contain_text("aved")
     settled(page, "view")
