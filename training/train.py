@@ -1,0 +1,181 @@
+#!/usr/bin/env python3
+"""
+Trains a small addition (LoRA) to the assistant's language model with the examples of training/make_examples.py.
+
+    python training/train.py tune  examples.jsonl folder [--base Qwen/Qwen3-4B-Instruct-2507] [--minutes 80]
+    python training/train.py merge folder            (the model and its addition become one, in folder/merged)
+
+Runs on one graphics card with 16 GB, also the free one of Google Colab (Tesla T4), in 4 bits. Without a card it runs too, for a try with a
+tiny model. Only what the model itself said is learned: the instructions, the questions and what the tools returned are read, never learned.
+Needs torch, transformers, peft, accelerate, safetensors and, on a card, bitsandbytes.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import random
+import time
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
+
+BASE = "Qwen/Qwen3-4B-Instruct-2507"  # what Ollama calls qwen3:4b-instruct. Apache 2.0
+LONGEST = 3_000  # tokens of one example
+
+
+def spans(render: Any, example: Dict[str, Any]) -> Tuple[str, List[Tuple[int, int]]]:
+    """The whole conversation as the model reads it, and where in it are the parts that are learned."""
+    messages, tools, learn = example["messages"], example.get("tools"), example["learn"]
+    text = render(messages, tools=tools, tokenize=False)
+    found = []
+    for n in learn:
+        start = render(messages[:n], tools=tools, tokenize=False, add_generation_prompt=True)
+        end = render(messages[:n + 1], tools=tools, tokenize=False).rstrip("\n")
+        if not text.startswith(end) or not end.startswith(start):
+            raise ValueError(f"message {n} cannot be found again in the conversation")
+        found.append((len(start), len(end)))
+    return text, found
+
+
+def prepared(tokenizer: Any, example: Dict[str, Any]) -> Optional[Tuple[List[int], List[int]]]:
+    """Tokens, and the places of those that are learned. None: too long."""
+    text, found = spans(tokenizer.apply_chat_template, example)
+    read = tokenizer(text, return_offsets_mapping=True, add_special_tokens=False)
+    ids = list(read["input_ids"])
+    if len(ids) > LONGEST:
+        return None
+    return ids, [n for n, (a, b) in enumerate(read["offset_mapping"]) if any(start <= a and b <= end for start, end in found) and n > 0]
+
+
+def tune(examples: Path, folder: Path, base: str, minutes: float, rate: float, rank: int, passes: float, seed: int) -> None:
+    import torch
+    from peft import LoraConfig, get_peft_model, prepare_model_for_kbit_training
+    from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
+
+    random.seed(seed)
+    torch.manual_seed(seed)
+    folder.mkdir(parents=True, exist_ok=True)
+    card = torch.cuda.is_available()
+    half = torch.bfloat16 if not card or torch.cuda.is_bf16_supported(including_emulation=False) else torch.float16
+    tokenizer = AutoTokenizer.from_pretrained(base)
+    rows = [json.loads(line) for line in examples.read_text(encoding="utf-8").splitlines() if line.strip()]
+    data = [p for p in (prepared(tokenizer, r) for r in rows) if p and p[1]]
+    random.shuffle(data)
+    kept_out = data[:max(4, min(60, len(data) // 15))]
+    data = data[len(kept_out):]
+    print(f"{len(data)} examples to learn from, {len(kept_out)} kept out, {len(rows) - len(data) - len(kept_out)} too long. {sum(len(d[0]) for d in data) / len(data):.0f} tokens each, {sum(len(d[1]) for d in data) / len(data):.0f} of them learned.", flush=True)
+
+    settings: Dict[str, Any] = {"dtype": half, "attn_implementation": "sdpa"}
+    if card:
+        settings.update(device_map={"": 0}, quantization_config=BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_quant_type="nf4", bnb_4bit_use_double_quant=True, bnb_4bit_compute_dtype=half))
+    model = AutoModelForCausalLM.from_pretrained(base, **settings)
+    model.config.use_cache = False
+    if card:
+        model = prepare_model_for_kbit_training(model, use_gradient_checkpointing=True, gradient_checkpointing_kwargs={"use_reentrant": False})
+    model = get_peft_model(model, LoraConfig(r=rank, lora_alpha=rank, lora_dropout=0.05, bias="none", task_type="CAUSAL_LM",
+                                             target_modules=["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"]))
+    learned = [p for p in model.parameters() if p.requires_grad]
+    for p in learned:
+        p.data = p.data.float()  # the small part is kept exact, the large one stays as it is
+    inside = model.get_base_model()
+    device = learned[0].device
+    fast = torch.autocast("cuda" if card else "cpu", dtype=half)
+    scaler = torch.amp.GradScaler("cuda", enabled=card and half == torch.float16)
+    optimizer = torch.optim.AdamW(learned, lr=rate, weight_decay=0.01)
+
+    def loss_of(example: Tuple[List[int], List[int]]) -> Any:
+        ids = torch.tensor([example[0]], device=device)
+        at = torch.tensor(example[1], device=device)
+        with fast:
+            hidden = inside.model(input_ids=ids, use_cache=False).last_hidden_state[0, at - 1]  # only where something is learned: saves memory
+            logits = inside.lm_head(hidden)
+        return torch.nn.functional.cross_entropy(logits.float(), ids[0, at])
+
+    def exam() -> float:
+        model.eval()
+        with torch.no_grad():
+            said = sum(float(loss_of(e)) for e in kept_out) / len(kept_out)
+        model.train()
+        return said
+
+    together, began = 8, time.monotonic()
+    steps = max(1, math.ceil(len(data) * passes / together))
+    best, history = exam(), []
+    history.append({"step": 0, "kept_out": round(best, 4)})
+    print(f"before: loss {best:.4f} on the ones kept out", flush=True)
+    began, order, done, planned = time.monotonic(), [], 0, steps
+    while done < steps:
+        for g in optimizer.param_groups:  # slowly up, then slowly down
+            g["lr"] = rate * min(1.0, (done + 1) / max(1, min(10, planned // 5))) * (0.05 + 0.95 * 0.5 * (1 + math.cos(math.pi * done / planned)))
+        total = 0.0
+        for _ in range(together):
+            if not order:
+                order = random.sample(range(len(data)), len(data))
+            loss = loss_of(data[order.pop()]) / together
+            scaler.scale(loss).backward()
+            total += float(loss)
+        scaler.unscale_(optimizer)
+        torch.nn.utils.clip_grad_norm_(learned, 1.0)
+        scaler.step(optimizer)
+        scaler.update()
+        optimizer.zero_grad(set_to_none=True)
+        done += 1
+        spent = (time.monotonic() - began) / 60
+        if done == 5 and spent / 5 * steps > minutes:  # this computer is too slow for all of it: fewer steps, planned from here
+            steps = planned = max(5, int(minutes / (spent / 5)))
+        if not math.isfinite(total):
+            raise SystemExit("The training went wrong: the loss is not a number.")
+        if done % 10 == 0 or done == steps or done == 1:
+            print(f"step {done} of {steps}: loss {total:.4f}, {spent:.1f} minutes" + (f", {torch.cuda.max_memory_allocated() / 1e9:.1f} GB at most" if card else ""), flush=True)
+        if done % max(10, steps // 5) == 0 or done == steps:
+            now = exam()
+            history.append({"step": done, "kept_out": round(now, 4)})
+            print(f"  loss {now:.4f} on the ones kept out", flush=True)
+            if now <= best:
+                best = now
+                model.save_pretrained(folder / "addition")
+    if not (folder / "addition").exists():
+        raise SystemExit("The training made nothing better on the examples that were kept out, so there is no new model.")
+    (folder / "training.json").write_text(json.dumps({
+        "base": base, "examples": len(data), "kept_out": len(kept_out), "steps": done, "minutes": round((time.monotonic() - began) / 60, 1), "rank": rank, "rate": rate,
+        "card": torch.cuda.get_device_name(0) if card else "none", "history": history}, indent=1), encoding="utf-8")
+
+
+def merge(folder: Path) -> None:
+    import torch
+    from peft import PeftModel
+    from transformers import AutoModelForCausalLM, AutoTokenizer
+
+    base = json.loads((folder / "training.json").read_text(encoding="utf-8"))["base"]
+    card = torch.cuda.is_available()
+    model = AutoModelForCausalLM.from_pretrained(base, dtype=torch.float16 if card else torch.bfloat16, **({"device_map": {"": 0}} if card else {}))
+    model = PeftModel.from_pretrained(model, folder / "addition").merge_and_unload()
+    model.save_pretrained(folder / "merged", max_shard_size="2GB")
+    AutoTokenizer.from_pretrained(base).save_pretrained(folder / "merged")
+    print("merged", flush=True)
+
+
+def main() -> None:
+    args = argparse.ArgumentParser(description="Train the assistant's language model")
+    ways = args.add_subparsers(dest="way", required=True)
+    one = ways.add_parser("tune")
+    one.add_argument("examples", type=Path)
+    one.add_argument("folder", type=Path)
+    one.add_argument("--base", default=BASE)
+    one.add_argument("--minutes", type=float, default=80, help="at most so long")
+    one.add_argument("--rate", type=float, default=1e-4)
+    one.add_argument("--rank", type=int, default=16)
+    one.add_argument("--passes", type=float, default=2, help="how often every example is seen")
+    one.add_argument("--seed", type=int, default=7)
+    two = ways.add_parser("merge")
+    two.add_argument("folder", type=Path)
+    a = args.parse_args()
+    if a.way == "tune":
+        tune(a.examples, a.folder, a.base, a.minutes, a.rate, a.rank, a.passes, a.seed)
+    else:
+        merge(a.folder)
+
+
+if __name__ == "__main__":
+    main()

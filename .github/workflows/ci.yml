@@ -10,7 +10,7 @@ on:
       only:
         description: What to run. The own server takes about half an hour, with a real language model
         type: choice
-        options: [everything, browser, own server, plans, assistant]
+        options: [everything, browser, own server, plans, assistant, examples, training]
         default: everything
       model:
         description: For "assistant", which language model takes the exam (a name of Ollama)
@@ -23,11 +23,14 @@ on:
         type: choice
         options: [open, all, sealed]
         default: open
+      colleges:
+        description: For "examples", how many invented colleges each of ten computers asks about
+        default: "8"
 
 jobs:
   static-and-security-gates:
     name: Static Analysis, Security Lint & Dependency Audit
-    if: ${{ !contains(fromJSON('["browser", "own server", "plans", "assistant"]'), inputs.only) }}
+    if: ${{ !contains(fromJSON('["browser", "own server", "plans", "assistant", "examples", "training"]'), inputs.only) }}
     runs-on: ubuntu-latest
 
     steps:
@@ -122,7 +125,7 @@ jobs:
 
   container-build:
     name: Production Image Builds & Pinned Images Exist
-    if: ${{ !contains(fromJSON('["browser", "own server", "plans", "assistant"]'), inputs.only) }}
+    if: ${{ !contains(fromJSON('["browser", "own server", "plans", "assistant", "examples", "training"]'), inputs.only) }}
     runs-on: ubuntu-latest
 
     steps:
@@ -396,3 +399,70 @@ jobs:
       - run: |
           python3 -m tests.assistant_exam show answers-*.json | tee -a "$GITHUB_STEP_SUMMARY"
           python3 -m tests.assistant_exam flags answers-*.json
+
+  # Examples for the training of the assistant's model, made by the model itself and checked by rules (training/make_examples.py)
+  make-examples:
+    name: Examples for the training
+    if: ${{ inputs.only == 'examples' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        seed: ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"]
+    env:
+      LOCAL_LLM_URL: http://127.0.0.1:11434/v1
+      LOCAL_LLM_MODEL: ${{ inputs.model }}
+      LOCAL_EMBED_MODEL: ${{ inputs.embed }}
+      LOCAL_LLM_THINKING: "no"
+      LOCAL_LLM_SECONDS: "400"
+      COLLEGES: ${{ inputs.colleges }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+      - run: pip install -q --require-hashes -r requirements-dev.lock
+      - name: The model
+        run: |
+          image=$(sed -n 's/^ *image: *\(ollama.*\)/\1/p' docker-compose.onprem.yml | head -1)
+          docker run -d --name ollama -p 127.0.0.1:11434:11434 -e OLLAMA_CONTEXT_LENGTH=8192 -e OLLAMA_KEEP_ALIVE=6h "$image"
+          for _ in $(seq 30); do curl -fs http://127.0.0.1:11434/api/version && break; sleep 1; done
+          for m in $LOCAL_LLM_MODEL $LOCAL_EMBED_MODEL; do docker exec ollama ollama pull "$m" > /dev/null 2>&1 || { echo "no model $m"; exit 1; }; done
+      - name: Ask, check, keep
+        run: python -m training.make_examples examples.jsonl --colleges "$COLLEGES" --seed "${{ matrix.seed }}" --minutes 320
+      - name: The examples, packed
+        if: ${{ !cancelled() }}
+        run: gzip -9 -c examples.jsonl | base64 -w 4000 | sed 's/^/PACKED /'
+
+  # The whole way from examples to a model in Ollama, tried out with a tiny model on a computer without a graphics card
+  try-training:
+    name: Training tried with a tiny model
+    if: ${{ inputs.only == 'training' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+      - run: pip install -q --require-hashes -r requirements-dev.lock
+      - name: What the training needs
+        run: |
+          python -m venv /tmp/training
+          /tmp/training/bin/pip install -q torch --index-url https://download.pytorch.org/whl/cpu
+          /tmp/training/bin/pip install -q transformers peft accelerate safetensors sentencepiece
+          /tmp/training/bin/pip list 2>/dev/null | grep -iE "^(torch|transformers|peft|accelerate) "
+      - name: Ollama
+        run: |
+          image=$(sed -n 's/^ *image: *\(ollama.*\)/\1/p' docker-compose.onprem.yml | head -1)
+          mkdir -p /tmp/model
+          docker run -d --name ollama -v /tmp/model:/tmp/model -p 127.0.0.1:11434:11434 -e OLLAMA_CONTEXT_LENGTH=8192 "$image"
+          for _ in $(seq 30); do curl -fs http://127.0.0.1:11434/api/version && break; sleep 1; done
+          docker exec ollama ollama pull qwen3:0.6b > /dev/null 2>&1
+          docker exec ollama ollama pull qwen3:4b-instruct > /dev/null 2>&1
+          docker exec ollama ollama show --modelfile qwen3:4b-instruct
+      - name: Tune, merge and hand over to Ollama
+        run: bash training/try_tiny.sh /tmp/model /tmp/training/bin/python
