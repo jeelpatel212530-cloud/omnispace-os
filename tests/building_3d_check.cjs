@@ -117,7 +117,7 @@ for (const name of Object.keys(fine.FINE)) {
   const usual = furniture.THINGS[name] && !/tree|lamp/.test(name) && furniture.thing(name, false);
   if (usual) for (const axis of [0, 2]) { // as large as the one that is there from further away
     const reach = (b) => { let most = 0; for (let n = axis; n < b.points.length; n += 3) most = Math.max(most, Math.abs(b.points[n])); return most; };
-    if (reach(s) > reach(usual) + 0.25) say(`the fine ${name} is larger than the usual one: ${reach(s)} and ${reach(usual)}`);
+    if (reach(s) > reach(usual) + 0.12) say(`the fine ${name} is larger than the usual one: ${reach(s)} and ${reach(usual)}`);
   }
 }
 function checkBody(name, s, most) {

@@ -613,7 +613,7 @@ const buildingFurniture = (() => {
       for (const o of [...w.openings.filter((d) => d.kind === "door"), { from: w.to, to: w.to }]) {
         if (o.from - start > 3.2) {
           const middle = (start + o.from) / 2;
-          const away = room ? -0.28 : 0.28; // from the wall into the corridor
+          const away = (room ? -1 : 1) * (n % 3 ? 0.28 : 0.42); // from the wall into the corridor
           things.push({ name: n % 3 ? "bench" : "plant", x: w.along ? middle : w.at + away, y: w.along ? w.at + away : middle, turn: w.along ? (room ? 0 : Math.PI) : room ? Math.PI / 2 : -Math.PI / 2 });
           n += 1;
         }

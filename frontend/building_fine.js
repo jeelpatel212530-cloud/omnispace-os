@@ -297,7 +297,7 @@ const buildingFine = (() => {
       s.as("gloss").post(0, 0, 0, 0.36, 0.13, 0xe9e4da, { end: 0.18, sides: 28 }).post(0, 0.36, 0, 0.012, 0.187, 0xe9e4da, { sides: 28 }).as("things").post(0, 0.3725, 0, 0.001, 0.17, 0x3b2a1e, { sides: 20 });
       const next = pick(4);
       s.as("leaves");
-      for (let n = 0; n < 34; n += 1) { const a = n * 2.39996; const h = 0.42 + (n / 34) * 0.62; leaf(s, Math.cos(a) * 0.03, h, Math.sin(a) * 0.03, a, 1.15 - (n / 34) * -0.2 + next() * 0.15, 0.3 + next() * 0.18, 0.09 + next() * 0.045, [0x4f7d3a, 0x5f8f45, 0x3f6d33, 0x6f9a4c][n % 4]); }
+      for (let n = 0; n < 34; n += 1) { const a = n * 2.39996; const h = 0.42 + (n / 34) * 0.62; leaf(s, Math.cos(a) * 0.03, h, Math.sin(a) * 0.03, a, 1.15 - (n / 34) * -0.2 + next() * 0.15, 0.24 + next() * 0.12, 0.08 + next() * 0.04, [0x4f7d3a, 0x5f8f45, 0x3f6d33, 0x6f9a4c][n % 4]); }
       s.as("things"); for (const [x, z] of [[0, 0], [0.03, 0.02], [-0.03, 0.01]]) s.tube([[x, 0.36, z], [x * 1.5, 1.0, z * 1.5]], 0.008, 0x6a5a3a, { sides: 6 });
     },
     bench(s) { s.as("wood"); for (let n = 0; n < 4; n += 1) s.soft(-0.75, 0.425, -0.2 + n * 0.102, 0.75, 0.455, -0.106 + n * 0.102, OAK, 0.008); s.as("steel"); for (const x of [-0.6, 0.6]) s.tube([[x, 0.01, -0.18], [x, 0.415, -0.16], [x, 0.415, 0.16], [x, 0.01, 0.18]], 0.014, 0x343b44, { sides: 8 }); s.tube([[-0.6, 0.4, 0], [0.6, 0.4, 0]], 0.012, 0x343b44); },
@@ -310,7 +310,7 @@ const buildingFine = (() => {
       s.as("things").box(-0.3, 0.03, -0.45, 0.3, 2.05, 0.43, 0x1a1e24).as("steel"); for (const x of [-0.29, 0.27]) s.box(x, 0.05, 0.43, x + 0.02, 2.03, 0.455, 0x3b424a);
       const next = pick(9);
       for (let y = 0.1; y < 1.95; y += 0.049) { const kind = next(); s.as(kind < 0.4 ? "steel" : "things").box(-0.268, y, 0.43, 0.268, y + 0.044, 0.448, kind < 0.4 ? 0x7a828b : 0x2b3038); if (kind > 0.75) for (let n = 0; n < 12; n += 1) s.as("screen").box(-0.24 + n * 0.028, y + 0.008, 0.4485, -0.222 + n * 0.028, y + 0.012, 0.449, next() < 0.7 ? 0x4ade80 : 0x2b3038, { faces: "Z" }).as("things").box(-0.24 + n * 0.028, y + 0.016, 0.4485, -0.22 + n * 0.028, y + 0.034, 0.449, 0x0c0f13, { faces: "Z" }); else s.as("screen").box(0.2, y + 0.018, 0.4485, 0.208, y + 0.026, 0.449, 0x4ade80, { faces: "Z" }).box(0.22, y + 0.018, 0.4485, 0.228, y + 0.026, 0.449, next() < 0.5 ? 0x4aa3ff : 0xf0b429, { faces: "Z" }); }
-      for (let n = 0; n < 7; n += 1) s.as("gloss").tube([[-0.2 + n * 0.05, 0.4 + n * 0.17, 0.45], [-0.24 + n * 0.05, 0.36 + n * 0.17, 0.5], [0.27, 0.5 + n * 0.12, 0.49], [0.275, 0.2, 0.47]], 0.0035, [0x2563eb, 0xf0b429, 0x4ade80, 0xd64545][n % 4], { sides: 5 });
+      for (let n = 0; n < 7; n += 1) s.as("gloss").tube([[-0.2 + n * 0.05, 0.4 + n * 0.17, 0.45], [-0.24 + n * 0.05, 0.36 + n * 0.17, 0.475], [0.27, 0.5 + n * 0.12, 0.47], [0.275, 0.2, 0.47]], 0.0035, [0x2563eb, 0xf0b429, 0x4ade80, 0xd64545][n % 4], { sides: 5 });
     },
     toilet(s) {
       cubicle(s, true);

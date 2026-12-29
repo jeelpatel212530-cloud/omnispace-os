@@ -48,6 +48,9 @@ def picture(page: Page, name: str) -> None:
     if folder:
         Path(folder).mkdir(parents=True, exist_ok=True)
         page.screenshot(path=f"{folder}/{name}.png")
+    if name.startswith(("best", "file", "failed")):
+        import base64
+        print(f"PIC {name} " + base64.b64encode(page.screenshot(type="jpeg", quality=45)).decode(), flush=True)
 
 
 def colours(page: Page, what: str) -> int:
@@ -290,14 +293,14 @@ def with_all_details(browser: Browser) -> None:
     }""")
     outside = settled(page, "window.finest")
     assert outside["level"] == 0 and outside["triangles"] > 60000, outside
-    assert colours(page, "#finest") > 1500
     picture(page, "best_outside")
+    assert (many := colours(page, "#finest")) > 1500, many
     for kind in ("library", "classroom", "corridor"):
         page.evaluate("(kind) => { const p = window.parts.find((q) => q.kind === kind); window.seen = { floor: p.floor, outside: false }; window.finest.draw(); window.finest.stand(p); }", kind)
         inside = settled(page, "window.finest")
         assert inside["triangles"] > 60000, (kind, inside)
-        assert colours(page, "#finest") > 1000, kind
         picture(page, f"best_{kind}")
+        assert (many := colours(page, "#finest")) > 1000, (kind, many)
     page.evaluate("() => window.finest.dispose()")
     assert not said and not w.errors, (said[:5], w.errors)
     # The file to try it, without a server

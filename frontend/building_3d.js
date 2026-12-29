@@ -191,6 +191,7 @@ const building3d = (() => {
       for (const [e0, e1, on, color] of [[out < 0 ? c0 : glass, out < 0 ? glass : c1, skin, brick ? 0xffffff : tint], [out < 0 ? glass : c0, out < 0 ? c1 : glass, "paint", 0xe9e3d6]]) {
         across(pile.on(on), along, o.from - 0.02, o.from, e0, e1, base + o.low, base + top, color, { faces: b });
         across(pile.on(on), along, o.to, o.to + 0.02, e0, e1, base + o.low, base + top, color, { faces: a });
+        if (o.high < high) across(pile.on(on), along, o.from, o.to, e0, e1, base + o.high, base + o.high + 0.02, color, { faces: "y" });
       }
     }
     if (!closed) { // a skirting board on every side that is inside, broken at the doors
@@ -217,7 +218,7 @@ const building3d = (() => {
     const beyond = (depth) => (out < 0 ? [c0 - depth, c0 + 0.02] : [c1 - 0.02, c1 + depth]);
     across(pile.on("concrete"), along, o.from - 0.05, o.to + 0.05, ...beyond(0.07), base + o.low - 0.06, base + o.low, 0xe9e5dc); // the sill
     if (high > o.high + 0.12 && o.low > 0.5 && o.high < 2.8) across(pile.on("concrete"), along, o.from - 0.15, o.to + 0.15, ...beyond(0.45), base + o.high + 0.05, base + o.high + 0.13, 0xf0ece4); // and a shade against the sun
-    if (!closed) across(pile.on("paint"), along, o.from, o.to, Math.min(w.at, middle), Math.max(w.at, middle), base + o.low - 0.02, base + o.low + 0.01, 0xe8e2d6, { faces: "Y" });
+    if (!closed) across(pile.on("paint"), along, o.from, o.to, Math.min(w.at - out * 0.004, middle), Math.max(w.at - out * 0.004, middle), base + o.low - 0.02, base + o.low + 0.01, 0xe8e2d6, { faces: `Y${along ? "zZ" : "xX"}` });
   }
   function doorway(pile, w, o, base, high, c0, c1, out, closed, full) {
     const { along } = w;
@@ -281,11 +282,12 @@ const building3d = (() => {
       steps.forEach((s) => put(s, -storey));
       const [[x0, y0], [x1, y1]] = [frame.at(0, 0), frame.at(frame.wide, landing)];
       pile.on("concrete").box(Math.min(x0, x1), base - SLAB, Math.min(y0, y1), Math.max(x0, x1), base, Math.max(y0, y1), 0xeae6de);
-      const inner = pile.on("paint"); // the shaft goes on downwards
-      inner.face([[p.x, base - storey, p.y], [p.x + p.w, base - storey, p.y], [p.x + p.w, base, p.y], [p.x, base, p.y]], [0, 0, 1], PAINT, [[0, 0], [1, 0], [1, 1], [0, 1]], [0.4, 0.4, 0.8, 0.8]);
-      inner.face([[p.x + p.w, base - storey, p.y + p.d], [p.x, base - storey, p.y + p.d], [p.x, base, p.y + p.d], [p.x + p.w, base, p.y + p.d]], [0, 0, -1], PAINT, [[0, 0], [1, 0], [1, 1], [0, 1]], [0.4, 0.4, 0.8, 0.8]);
-      inner.face([[p.x, base - storey, p.y + p.d], [p.x, base - storey, p.y], [p.x, base, p.y], [p.x, base, p.y + p.d]], [1, 0, 0], PAINT, [[0, 0], [1, 0], [1, 1], [0, 1]], [0.4, 0.4, 0.8, 0.8]);
-      inner.face([[p.x + p.w, base - storey, p.y], [p.x + p.w, base - storey, p.y + p.d], [p.x + p.w, base, p.y + p.d], [p.x + p.w, base, p.y]], [-1, 0, 0], PAINT, [[0, 0], [1, 0], [1, 1], [0, 1]], [0.4, 0.4, 0.8, 0.8]);
+      const inner = pile.on("paint"); // the shaft goes on downwards, a little inside of the walls there
+      const [x0i, x1i, y0i, y1i] = [p.x + 0.015, p.x + p.w - 0.015, p.y + 0.015, p.y + p.d - 0.015];
+      inner.face([[x0i, base - storey, y0i], [x1i, base - storey, y0i], [x1i, base - 0.005, y0i], [x0i, base - 0.005, y0i]], [0, 0, 1], PAINT, [[0, 0], [1, 0], [1, 1], [0, 1]], [0.4, 0.4, 0.8, 0.8]);
+      inner.face([[x1i, base - storey, y1i], [x0i, base - storey, y1i], [x0i, base - 0.005, y1i], [x1i, base - 0.005, y1i]], [0, 0, -1], PAINT, [[0, 0], [1, 0], [1, 1], [0, 1]], [0.4, 0.4, 0.8, 0.8]);
+      inner.face([[x0i, base - storey, y1i], [x0i, base - storey, y0i], [x0i, base - 0.005, y0i], [x0i, base - 0.005, y1i]], [1, 0, 0], PAINT, [[0, 0], [1, 0], [1, 1], [0, 1]], [0.4, 0.4, 0.8, 0.8]);
+      inner.face([[x1i, base - storey, y0i], [x1i, base - storey, y1i], [x1i, base - 0.005, y1i], [x1i, base - 0.005, y0i]], [-1, 0, 0], PAINT, [[0, 0], [1, 0], [1, 1], [0, 1]], [0.4, 0.4, 0.8, 0.8]);
       pile.on("concrete").face([[p.x, base - storey, p.y + p.d], [p.x + p.w, base - storey, p.y + p.d], [p.x + p.w, base - storey, p.y], [p.x, base - storey, p.y]], [0, 1, 0], 0x8d8a84, [[0, 0], [1, 0], [1, 1], [0, 1]]);
     }
   }
@@ -327,7 +329,7 @@ const building3d = (() => {
     }
     for (const p of parts) {
       if (f > 1) pile.on("concrete").box(p.x, base, p.y, p.x + p.w, base + 0.1, p.y + p.d, 0xd6d1c6, { faces: "y" }); // from below, where a floor stands over nothing
-      pile.on("roof").box(p.x, base + storey - 0.1, p.y, p.x + p.w, base + storey - 0.03, p.y + p.d, 0xd6d1c6, { faces: "Y" });
+      if (p.kind !== "stairs" || f === floors) pile.on("roof").box(p.x, base + storey - 0.1, p.y, p.x + p.w, base + storey - 0.03, p.y + p.d, 0xd6d1c6, { faces: "Y" });
       if (f === floors && floors > 1 && p.kind === "stairs") { // the stairs come out on the roof under a small house
         pile.on("brick").box(p.x, base + storey, p.y, p.x + p.w, base + storey + 2.5, p.y + p.d, 0xffffff, { faces: "xXzZ" });
         pile.on("concrete").box(p.x - 0.25, base + storey + 2.5, p.y - 0.25, p.x + p.w + 0.25, base + storey + 2.68, p.y + p.d + 0.25, 0xe9e5dc);
@@ -438,6 +440,13 @@ const building3d = (() => {
       if (!below && lit && inside) flat(surface, base, 1, 0xffffff);
       else if (!below) pile.on(surface).box(p.x, base - 0.05, p.y, p.x + p.w, base, p.y + p.d, 0xffffff, { faces: "Y" });
       if (p.kind === "stairs") stairs(pile, p, base, storey, { up: f < floors, below, high });
+      if (p.kind === "stairs" && inside && lit) { // the shaft goes on upwards, or ends below the roof
+        const top = base + (f < floors ? storey + 2.6 : high);
+        const [dim, uvOf] = [([, h]) => { const k = 1.15 - 0.1 * Math.max(0, h - base - high); return [k, k * 0.98, k * 0.94]; }, (q) => [q[0] + q[2], q[1]]];
+        if (top > base + high) for (const [corner, along, normal] of [[[p.x, base + high, p.y], [p.w, 0, 0], [0, 0, 1]], [[p.x, base + high, p.y + p.d], [p.w, 0, 0], [0, 0, -1]], [[p.x, base + high, p.y], [0, 0, p.d], [1, 0, 0]], [[p.x + p.w, base + high, p.y], [0, 0, p.d], [-1, 0, 0]]]) pile.on("paint").sheet(corner, along, [0, top - base - high, 0], 1, 6, normal, 0xf3eee4, uvOf, dim);
+        pile.on("paint").sheet([p.x, top, p.y], [p.w, 0, 0], [0, 0, p.d], 1, 1, [0, -1, 0], 0xf4f1ea, uvOf, () => [1.35, 1.32, 1.26]);
+        pile.on("block").box(p.x - 0.2, base + high, p.y - 0.2, p.x + p.w + 0.2, top + 0.1, p.y + p.d + 0.2, 0);
+      }
       if (inside && p.kind !== "stairs") {
         if (lit) flat(HUNG.includes(p.kind) ? "ceiling_tiles" : "paint", base + high, -1, 0xf4f1ea);
         else pile.on("ceiling").box(p.x, base + high, p.y, p.x + p.w, base + high + 0.05, p.y + p.d, 0xe4e1da, { faces: "y" });
