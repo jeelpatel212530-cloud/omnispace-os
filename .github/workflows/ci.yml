@@ -521,7 +521,9 @@ jobs:
         run: python -m training.make_examples examples.jsonl --colleges "$COLLEGES" --seed "${{ matrix.seed }}" --minutes 320
       - name: The examples, packed
         if: ${{ !cancelled() }}
-        run: gzip -9 -c examples.jsonl | base64 -w 4000 | sed 's/^/PACKED /'
+        run: |
+          gzip -9 -c examples.jsonl | base64 -w 4000 | sed 's/^/PACKED /'
+          gzip -9 -c pairs.jsonl | base64 -w 4000 | sed 's/^/PAIRS /'
 
   # The whole way from examples to a model in Ollama, tried out with a tiny model on a computer without a graphics card
   try-training:

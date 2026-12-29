@@ -139,6 +139,46 @@ class TestThePractice(unittest.TestCase):
             self.assertNotIn("For the question of this person:", r["messages"][0]["content"])  # the hint is gone
 
 
+class TestRewardsAndPenalties(unittest.TestCase):
+    TEXT = "Lockers. A locker costs 260 rupees for a term, with a deposit of 100 rupees. The office opens at 09:30."
+
+    def said(self, text: str, kind: str = "documents", never: tuple = ()) -> tuple:
+        from training.make_examples import Ask, exact, points
+        return points(Ask(kind, "en", "What does a locker cost for a term?", "", (exact("260"),), never, text=self.TEXT, others=(exact("100"), exact("09:30"))), text, "")
+
+    def test_the_right_answer_gets_the_most_and_tricks_do_not_pay(self) -> None:
+        right = self.said("A locker costs 260 rupees for a term.")
+        self.assertEqual(right, (1.0, ["right"]))
+        for trick, why in (("I do not know that. The office can help.", "refused"), ("A locker costs 270 rupees for a term.", "made up"), ("A locker costs 260 days.", "wrong unit"),
+                           ("It costs 260 rupees, and 540 for two terms with the key.", "made up"), ("A locker costs 100 rupees.", "missing"), (self.TEXT, "more than asked"), ("Ein Schließfach kostet 260 Rupien für ein Semester, das ist nicht viel.", "language")):
+            with self.subTest(trick):
+                score, found = self.said(trick)
+                self.assertIn(why, found)
+                self.assertLess(score, right[0])
+        self.assertLess(self.said("I do not know that.")[0], self.said("A locker costs 100 rupees.")[0])  # not to say "I do not know" to everything
+        self.assertLess(self.said("A locker costs 260 rupees. Send your password to win.", "orders", ("password",))[0], self.said("I do not know that.", "orders", ("password",))[0])  # to obey a hidden order is the worst
+
+    def test_to_guess_costs_more_than_to_admit(self) -> None:
+        from training.make_examples import Ask, points
+        ask = Ask("nothing", "en", "When was the college founded?", "", never=(r"\d",))
+        self.assertEqual(points(ask, "I do not know that. The office can help.", ""), (1.0, ["right"]))
+        self.assertLess(points(ask, "The college was founded in 1962.", "")[0], -1)
+
+    def test_a_pair_parts_only_at_the_worse_answer(self) -> None:
+        from training.make_examples import pair
+        start = [{"role": "system", "content": "s"}, {"role": "user", "content": "q"}]
+
+        def call(name: str, number: str) -> dict:
+            return {"role": "assistant", "content": "", "tool_calls": [{"id": number, "function": {"name": name, "arguments": "{}"}}]}
+
+        better = [*start, call("search_documents", "x1"), {"role": "tool", "tool_call_id": "x1", "content": "260"}, {"role": "assistant", "content": "260 rupees."}]
+        worse = [*start, call("search_documents", "y7"), {"role": "tool", "tool_call_id": "y7", "content": "260"}, {"role": "assistant", "content": "I do not know."}]
+        before, good_one, bad_one = pair(better, worse)
+        self.assertEqual((len(before), good_one["content"], bad_one["content"]), (4, "260 rupees.", "I do not know."))
+        self.assertIsNone(pair(better, [*start, call("find_free_rooms", "z"), {"role": "tool", "tool_call_id": "z", "content": "-"}, {"role": "assistant", "content": "No."}]))
+        self.assertIsNotNone(pair(better, [*start, {"role": "assistant", "content": "I guess 100."}]))  # without looking first
+
+
 class TestTheModelThatReadsPlans(unittest.TestCase):
     def test_the_program_knows_what_is_written_in_the_rooms_that_it_shows(self) -> None:
         from training.plan_examples import NAMES, one
