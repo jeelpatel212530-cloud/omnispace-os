@@ -14,7 +14,7 @@ from typing import Any, Dict, List
 from unittest.mock import patch
 
 from backend import deps
-from backend.assistant_model import numbers_in
+from backend.assistant_model import ask_model, numbers_in
 from backend.gpu_adapter import SpatialGPUAdapter
 from backend.knowledge import best_sentences, cut, read_document, words
 from backend.local_llm import LocalModel, LocalModelError
@@ -241,6 +241,10 @@ class ModelCase(KnowledgeCase):
         self.answers: List[Any] = []
         self.use(LocalModel("http://model/v1", "tiny", transport=self.transport))
         self.store.organizations[COLLEGE]["ai_copilot_mode"] = "LOCAL_LLM"
+        # the model is told the time and may use its numbers: at 18:35 an invented "35 rupees" would not stand out
+        same_time = patch("backend.assistant.ask_model", lambda model, name, _now, *more: ask_model(model, name, "Monday, 4 January 2027, 10:00", *more))
+        same_time.start()
+        self.addCleanup(same_time.stop)
 
     def transport(self, url: str, body: Dict[str, Any], _seconds: float) -> Dict[str, Any]:
         self.asked.append(json.loads(json.dumps(body)))

@@ -27,6 +27,7 @@ from backend.core import (
     OmniSpaceStore,
     PermissionDeniedError,
     TenantIsolationError,
+    campus_timezone,
     campus_when,
     iso_now,
     parse_iso,
@@ -278,12 +279,13 @@ class DataSources:
         if plan["what"] == "ROOMS":
             return RoomImport(self.store, self.campus, tenant_id).run(lines, apply, plan.get("same_number"))
         first, last = plan.get("first_day"), plan.get("last_day")
+        today = utc_now().astimezone(campus_timezone(self.store.organizations.get(tenant_id))).date()
         dates = sorted(x["date"] for x in lines if re.fullmatch(r"\d{4}-\d{2}-\d{2}", x.get("date") or ""))
         if not (first and last) and dates and not any("day" in x for x in lines):  # every line says its own day
-            first, last = max(dates[0], utc_now().date().isoformat()), dates[-1]
-            last = max(first, min(last, (utc_now().date() + timedelta(days=360)).isoformat()))
+            first, last = max(dates[0], today.isoformat()), dates[-1]
+            last = max(first, min(last, (today + timedelta(days=360)).isoformat()))
         elif not (first and last) and not lines:
-            first = last = utc_now().date().isoformat()
+            first = last = today.isoformat()
         missing = [] if lines or may_be_empty else ["any line with a class"]
         return self.timetable.import_lines(
             tenant_id, [{"room_code": "", **line} for line in lines], first, last, apply=apply and not missing, created_by=by, missing=missing,

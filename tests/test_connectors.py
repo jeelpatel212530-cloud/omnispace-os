@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import struct
 import unittest
+from datetime import timedelta
 from unittest.mock import patch
 
 from backend.connectors import (
@@ -14,7 +15,7 @@ from backend.connectors import (
     encode_qr_matrix,
     render_qr_png_bytes,
 )
-from backend.core import OmniSpaceStore, PermissionDeniedError, ZeroPIIViolationError
+from backend.core import OmniSpaceStore, PermissionDeniedError, ZeroPIIViolationError, utc_now
 from backend.engines import Phase6DeploymentAndAuditEngine, RBACEnforcer
 
 
@@ -28,13 +29,14 @@ class TestStage4PilotConnectors(unittest.TestCase):
         self.phase6 = Phase6DeploymentAndAuditEngine(self.store, self.rbac)
 
     def test_calendar_ics_import_and_export(self) -> None:
+        day = (utc_now() - timedelta(days=1)).strftime("%Y%m%d")
         sample_ics = (
             "BEGIN:VCALENDAR\r\n"
             "VERSION:2.0\r\n"
             "BEGIN:VEVENT\r\n"
             "UID:ics-evt-001\r\n"
-            "DTSTART:20261214T090000Z\r\n"
-            "DTEND:20261214T110000Z\r\n"
+            f"DTSTART:{day}T090000Z\r\n"
+            f"DTEND:{day}T110000Z\r\n"
             "SUMMARY:CS-410 Distributed Systems (prof@horizon.edu)\r\n"
             "LOCATION:East Block - SH-201\r\n"
             "ORGANIZER:prof@horizon.edu\r\n"

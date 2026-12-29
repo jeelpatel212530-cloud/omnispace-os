@@ -26,6 +26,10 @@ A run of the own server before (52351142223) was not good: the model answered 3 
 although the document was there. Now it may multiply when both numbers stand in the answer, is told once when a number is wrong, and is shown a document that it did not look for. Two tests failed only between 23:00 and midnight, because
 their class went over midnight; the tests are corrected.
 
+On 29 December all tests on SQLite ran with the clock set to other moments, from December 2026 to December 2027, at different hours. Three tests would have failed later: one on the first of a month before 5:30 in the morning,
+one from the end of January on, because it had a fixed date, and one whenever the clock showed 35 minutes, because the model may use the numbers of the time it is told. All are corrected. In the app one place took the day in London for the day at the institution: a timetable with a date for each class lost the classes
+of the evening west of London. Corrected; it changed nothing in India.
+
 A test was written before the code for everything that is new. One test of the afternoon was wrong itself (it looked past the wall between institutions) and was corrected, not switched off.
 
 ### Which kinds

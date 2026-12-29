@@ -379,9 +379,8 @@ class TestStaff(AttendanceCase):
         self.ok("GET", "/staff/today", self.teacher, status=403)
         self.assertTrue(self.ok("POST", "/staff/here", self.teacher, {"here": False})["went_at"])
         self.ok("POST", "/staff/here", self.student, {"here": True}, 403)
-        text = self.call("GET", f"{A}/staff/month.csv", self.admin, month=utc_now().strftime("%Y-%m")).text
+        text = self.call("GET", f"{A}/staff/month.csv", self.admin, month=self.today_there()[:7]).text
         self.assertIn(self.teacher_email, text)
-
 
     def test_the_admin_corrects_a_day(self) -> None:
         self.ready()

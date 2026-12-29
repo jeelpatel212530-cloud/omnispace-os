@@ -9,6 +9,16 @@ Jeel wants one folder with one branch. `main` holds all the work: `pilot-readine
 their yes after the test of the graphics card. `render.yaml` in the main folder is still the old one on purpose, because a change to it can start a deploy by itself; the new one waits as `deploy/render.yaml`. While that is so, do not touch `render.yaml`,
 and put `[skip render]` into the last commit message of a push to `main`. Old plans, test briefs and reviews are no longer here but in the folder with the guides and reports (`old plans, test briefs and reviews`), beside this folder on Jeel's Mac.
 
+**Red marks on GitHub (Jeel asked on 29 December why commits had failed).** Each has a known cause, and none stands on the newest commit:
+- 14 deploys on Render, 24 and 25 December: `ee2d43b` had put a made-up fingerprint of the Python image into `Dockerfile`. Docker Hub answers 404 to it. Real since `84c6fcb`, and GitHub builds the image at every push.
+  Render's own log was not read. These marks stay until the first new deploy.
+- 7 runs on 24 December: style, types, weaknesses of `cryptography`, and browser tests collected by mistake. All corrected the same day.
+- 12 runs on 28 December: three mistakes in the app (a tick box too wide on a phone, arrow keys in the building planner, the model's answers), the rest in the tests themselves or on GitHub's computer.
+- Seven tests in all depended on the clock or on a fixed date, three of them had not failed yet. All are corrected. **To look for more of them,** run the suite with another clock (`time-machine`, started before the first import); done for 11 moments from December 2026 to December 2027.
+Old commits keep their red cross. That is history, not a fault of today.
+
+The folder on Jeel's Mac is on `main` since 29 December; both test copies are removed.
+
 ## 28 December 2026: branch `claude/campus-pilot-dec28` (Claude in Claude Duet, in the cloud)
 
 Jeel's other Claude is at its weekly limit until 31 December, 02:30, so this session worked in its stead. The branch began at `campus-os` (`9168265`). **For the Claude who comes back: read this part, then go on with "Next".**
@@ -106,7 +116,7 @@ Done once: the work on freeing empty rooms (`43f1cd8`) was taken over in `bd7379
 ## Loose ends
 
 - The Claude Doc about the project (its status section is old).
-- `fix/voice-stale-interim-guard` is an old branch of another tool (23 December), its working copy in `/private/tmp` is gone. The same change is in `main` as `1510c8e`.
+- `fix/voice-stale-interim-guard` is an old branch of another tool (23 December), its working copy in `/private/tmp` is gone. The same change is in `main` as `1510c8e`: compared line by line on 29 December, every changed line is the same (`git cherry` shows a plus only because `backend/main.py` had been split up in between).
 - The last test with AI agents as owner, staff and students, on the finished build.
 - Unproven outside the workspace: a real SQL Server, a real attendance machine, the own-cloud start on a rented server.
 - The Docker build is proven: `scripts/docker_check.sh` builds the image (also for Render's kind of processor) and starts all three setups with PostgreSQL,

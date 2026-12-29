@@ -3,7 +3,9 @@
 import base64
 import json
 import os
+from datetime import timedelta, timezone
 from unittest.mock import patch
+from zoneinfo import ZoneInfo
 
 import backend.main as main_mod
 from backend import deps, source_reader
@@ -69,6 +71,16 @@ class TestAFile(SourcesCase):
         self.assertEqual((done["result"]["classes_to_add"], done["source"]), (6, None))  # a file is read once
         self.assertEqual(self.coming(), [("DBMS", "A101"), ("OS", "A102")])
         self.assertNotIn("Rao", json.dumps(self.store.schedules))
+
+    def test_today_is_the_day_at_the_institution(self) -> None:
+        self.store.organizations[COLLEGE]["timezone"] = "America/New_York"
+        self.addCleanup(self.store.organizations[COLLEGE].pop, "timezone", None)
+        evening = (utc_now() + timedelta(days=1)).astimezone(ZoneInfo("America/New_York")).replace(hour=20, minute=0)  # in London the next day has begun
+        self.rows = [[name, "A101", (evening + timedelta(days=n)).date().isoformat(), "21:00", "22:00", ""] for n, name in enumerate(("DBMS", "OS"))]
+        plan = self.plan(first_day=None, last_day=None)
+        plan["columns"]["date"] = plan["columns"].pop("day")
+        with patch("backend.sources.utc_now", lambda: evening.astimezone(timezone.utc)):
+            self.assertEqual(self.send("preview", given=self.given(), plan=plan)["classes_to_add"], 2)
 
     def test_a_server_that_cannot_read_excel_says_so(self) -> None:
         given = {"kind": "FILE", "file_name": "t.xlsx", "file_base64": base64.b64encode(b"PK00").decode()}
