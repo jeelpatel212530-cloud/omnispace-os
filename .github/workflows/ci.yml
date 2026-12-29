@@ -39,7 +39,7 @@ on:
 jobs:
   static-and-security-gates:
     name: Static Analysis, Security Lint & Dependency Audit
-    if: ${{ !contains(fromJSON('["browser", "own server", "plans", "assistant", "judge again", "some tests", "examples", "training"]'), inputs.only) }}
+    if: ${{ !contains(fromJSON('["browser", "own server", "plans", "plan words", "assistant", "judge again", "some tests", "examples", "training"]'), inputs.only) }}
     runs-on: ubuntu-latest
 
     steps:
@@ -134,7 +134,7 @@ jobs:
 
   container-build:
     name: Production Image Builds & Pinned Images Exist
-    if: ${{ !contains(fromJSON('["browser", "own server", "plans", "assistant", "judge again", "some tests", "examples", "training"]'), inputs.only) }}
+    if: ${{ !contains(fromJSON('["browser", "own server", "plans", "plan words", "assistant", "judge again", "some tests", "examples", "training"]'), inputs.only) }}
     runs-on: ubuntu-latest
 
     steps:
