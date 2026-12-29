@@ -22,9 +22,9 @@ from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Sequence
 
 from backend.knowledge import Passage, words
 from backend.local_llm import LocalModelError
-from backend.other_languages import NAMES, language_of, say, with_its_day
+from backend.other_languages import NAMES, language_of, say, weekdays_in, with_its_day
 from backend.prompts import CAMPUS, SAY_IN, TRANSLATE
-from backend.quantities import in_digits, quantities
+from backend.quantities import compared, in_digits, quantities
 
 if TYPE_CHECKING:
     from backend.ai_models import AiModel
@@ -49,7 +49,7 @@ TOOLS = [
           instruction="Like 'Book A101 tomorrow 3 to 4 pm for Physics' or 'Report a broken projector in A101'"),
 ]
 NO_TOOL_YET = "You answered without a tool. Call the tool that fits this question now: {question}"
-NOT_GIVEN = "Your answer holds a number that no tool gave: {numbers}. Say it again with the numbers of the tools only. If you add or multiply, write both numbers too, like '3 days at 7 are 21'."
+NOT_GIVEN = "Your answer holds a number or a day that no tool gave: {numbers}. Say it again with the numbers of the tools only. If you add or multiply, write both numbers too, like '3 days at 7 are 21'."
 OTHER_LANGUAGE = "Answer once more, in the language of the question: {question}"
 CODES = "Write the codes of rooms exactly as they are, in Latin letters: {codes}. Say it once more in the language of the question."
 NOT_THERE = "The tools never used the word: {words}. Read again what they said. If it means the same thing in other words, say your answer once more. If it is about something else, say that you do not know."
@@ -206,6 +206,7 @@ def ask_model(
     model: AiModel, name: str, now: str, question: str, before: List[Dict[str, str]],
     look_up: Callable[[str], str], documents: Callable[[str], List[Passage]], proposal: Callable[[str], str], claims_a_change: Callable[[str], Any],
     problems: Callable[[], str] = lambda: "Nothing is known.", parts: Sequence[str] = (), one_part: str = "", names: Sequence[str] = (), in_english: str = "",
+    closest: Callable[[str, List[Passage]], List[str]] = lambda question, passages: [],
 ) -> Optional[ModelAnswer]:
     """
     `look_up` answers a question from the data, with the rights of this person. `proposal` gives the instruction back if this
@@ -224,8 +225,12 @@ def ask_model(
             found = documents(said.get("query") or question) or (documents(in_english) if in_english else [])
             for p in found:
                 sources[p.source] = p.text
+            near = closest(question, found) if found else []
+            sizes = compared(in_english or question, [*near, *(s for p in found for s in re.split(r"(?<=[.!?])\s+", p.text))])
+            first = "Closest to the question: " + " ".join(near) + "\n" if near else ""
+            first += "Compared: " + " ".join(sizes) + "\n" if sizes else ""
             there = ", ".join(n[:60] for n in names[:25])
-            return "\n\n".join(f"[{p.source}]\n{p.text}" for p in found) or "Nothing was found with these words." + (f" The documents are called: {there}. If one of them could hold it, search once more with its words." if there else "")
+            return (first + "\n" if first else "") + "\n\n".join(f"[{p.source}]\n{p.text}" for p in found) or "Nothing was found with these words." + (f" The documents are called: {there}. If one of them could hold it, search once more with its words." if there else "")
         if tool == "find_free_rooms":
             people, building = re.search(r"\d+", said.get("people", "")), said.get("building", "")
             asked = f"Which rooms are free {said.get('day', 'today')} {said.get('start', '')}{' to ' + said['end'] if said.get('end') else ''}"
@@ -291,7 +296,12 @@ def ask_model(
             given = given | {str(one + other) for one, other in combinations(parts_of_it, 2)} | {str(sum(three)) for three in combinations(parts_of_it[:8], 3)}
         elif apart:
             given = given | {str(abs(one - other)) for one, other in combinations(parts_of_it, 2)}
-        return (said - given) | (_in_other_units(text, sources_said) - {f"{n} ({unit})" for n, unit in told}) | {t for t in _other_times(text, " ".join([*known[1:], *asked])) if t not in now}
+        return (said - given) | (_in_other_units(text, sources_said) - {f"{n} ({unit})" for n, unit in told}) | {t for t in _other_times(text, " ".join([*known[1:], *asked])) if t not in now} | other_days(text)
+
+    def other_days(text: str) -> set[str]:
+        """A day of the week that nothing speaks of: Sunday, where the document says Friday."""
+        days = weekdays_in(" ".join(known[2:]))
+        return weekdays_in(text) - days - weekdays_in(" ".join([*known[:2], *asked])) if days else set()
 
     def once_more(text: str) -> bool:
         """Whether something is told or shown to the model after which it may answer better: numbers it made up, or passages it did not look for."""

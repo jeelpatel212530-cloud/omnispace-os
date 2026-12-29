@@ -8,6 +8,7 @@ the institution's own key and is never sent to an AI service outside.
 
 from __future__ import annotations
 
+import hashlib
 import math
 import re
 import uuid
@@ -30,6 +31,7 @@ AUDIENCES = ("EVERYBODY", "STAFF")
 MOST_DOCUMENTS = 200
 PASSAGE, OVERLAP = 900, 150  # characters
 QUOTED = 420
+KNOWN_SENTENCES = 2_000  # of which it is remembered what they mean
 KNOWN = 60  # documents kept ready in memory, so that not every question decrypts all of them
 _WORD = re.compile(r"[\w\u0900-\u0dff]+")  # with the vowel signs of Indian scripts, which \w leaves out
 _SENTENCE = re.compile(r"(?<=[.!?।])\s+|\n+")
@@ -83,6 +85,7 @@ class Knowledge:
         self.vault = vault
         self.model = model
         self._ready: Dict[Tuple[str, str], _Ready] = {}
+        self._sentences: Dict[bytes, Any] = {}  # what a sentence means, by its fingerprint
         self._lock = Lock()
         self._reading: Set[str] = set()  # institutions with a file that is being read
 
@@ -235,6 +238,33 @@ class Knowledge:
             if close is not None and close > 0.45:
                 found.append((close, at))
         return sorted(found, key=lambda s: (-s[0], s[1]))[:40]
+
+    def closest(self, tenant_id: str, question: str, passages: List[Passage], most: int = 2) -> List[str]:
+        """
+        The sentences of these passages whose meaning is closest to the question, in whatever language it is. A small model that reads several
+        passages at once takes the number of the sentence beside it. Nothing if there are only a few sentences, or no model that compares meanings.
+        """
+        sentences = list(dict.fromkeys(s for p in passages for part in _SENTENCE.split(p.text) if len(s := re.sub(r"\s+", " ", part).strip()) >= 12))
+        model = self._model(tenant_id)
+        if not model.can_embed or not 4 <= len(sentences) <= 60:
+            return []
+        keys = [hashlib.sha256(f"{model.embed_model}\n{s}".encode()).digest() for s in (question, *sentences)]
+        with self._lock:
+            known = {k: self._sentences[k] for k in keys if k in self._sentences}
+        new = {k: s for k, s in zip(keys, (question, *sentences), strict=True) if k not in known}
+        if new:
+            try:
+                vectors = model.embed(list(new.values()))
+            except LocalModelError:
+                return []
+            made = {k: unpack_vector(pack_vector(v)) for k, v in zip(new, vectors, strict=True)}
+            known.update(made)
+            with self._lock:
+                self._sentences.update(made)
+                while len(self._sentences) > KNOWN_SENTENCES:
+                    del self._sentences[next(iter(self._sentences))]
+        close = {s: alike(known[keys[0]], known[k]) or 0.0 for k, s in zip(keys[1:], sentences, strict=True)}
+        return sorted(sentences, key=lambda s: -close[s])[:most]
 
     def names(self, tenant_id: str, role: str) -> List[str]:
         """What the documents are called that this person may read."""

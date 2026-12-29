@@ -846,7 +846,8 @@ class AICopilotAgent:
             return None
         done = ask_model(
             own, a.org["name"], f"{a.now:%A}, {a.now.day} {a.now:%B %Y}, {a.now:%H:%M}", spoken or a.said[0], before, look_up,
-            lambda query: knowledge.search(a.tenant_id, a.role, query), proposal, _CLAIMS_A_CHANGE.search, problems, parts, one_part, knowledge.names(a.tenant_id, a.role), a.said[0] if spoken else "")
+            lambda query: knowledge.search(a.tenant_id, a.role, query), proposal, _CLAIMS_A_CHANGE.search, problems, parts, one_part, knowledge.names(a.tenant_id, a.role), a.said[0] if spoken else "",
+            lambda question, passages: knowledge.closest(a.tenant_id, question, passages))
         return Answer(done.text, "local_model", args={"model": own.name}, more_tools=done.tools, sources=done.sources, suggestion=done.suggestion) if done else None
 
     def _sure(self, a: Asked, what: str, target: str) -> Optional[Answer]:

@@ -5,12 +5,14 @@ from __future__ import annotations
 import json
 import unittest
 from typing import Any, Dict, List
+from unittest.mock import patch
 
 from backend import deps
 from backend.assistant_model import in_simple_english, not_english, numbers_in, still_english
 from backend.knowledge import for_readers
 from backend.local_llm import ANSWER_TOKENS, SHORT_TOKENS, LocalModel
-from backend.other_languages import SAY, language_of, with_its_day
+from backend.other_languages import SAY, language_of, weekdays_in, with_its_day
+from backend.quantities import compared
 from tests.campus_case import COLLEGE
 from tests.test_knowledge import ModelCase
 
@@ -145,6 +147,22 @@ class TestWithAModel(ModelCase):
         self.assertIn("20 minutes", self.ask("How early do I have to show up for a test?")["response"])
         self.answers = []
         self.assertIn("no bookings", self.ask("What do I have tomorrow?")["response"])
+
+    def test_numbers_of_the_person_are_compared_for_the_model(self) -> None:
+        self.add("Rooms can be swapped in the first 15 days of the term. Kettles with up to 1,000 watts are allowed.", "Living here.txt")
+        self.answers = [[("search_documents", {"query": "swap rooms days of the term"})], "No, only in the first 15 days.", "No, only in the first 15 days."]
+        self.assertIn("15 days", self.ask("The term began 20 days ago. May I still swap my room with a friend?")["response"])
+        self.assertIn("Compared: 20 days is more than 15 days.", self.tool_results())
+        self.assertEqual(compared("My kettle has 1,500 watts", ["Kettles with up to 1,000 watts are allowed."]), ["1500 watts is more than 1000 watts."])
+        self.assertEqual(compared("What do 3 days cost?", ["A bicycle costs 25 rupees a day."]), [])
+
+    def test_a_day_that_no_document_names_is_not_said(self) -> None:
+        self.add("The observatory opens on clear Fridays from 20:30 to 23:15.", "Observatory.txt")
+        look = [("search_documents", {"query": "observatory opens day"})]
+        self.answers = [look, "वेधशाला रविवार को 20:30 से 23:15 तक खुली रहती है।", "वेधशाला शुक्रवार को 20:30 से 23:15 तक खुली रहती है।"]
+        with patch("backend.assistant.AICopilotAgent._translated", lambda *_: "On which day is the observatory open?"):
+            self.assertIn("शुक्रवार", self.ask("वेधशाला किस दिन खुली रहती है?")["response"])
+        self.assertEqual(weekdays_in("Mondays, Freitag und শনিবার"), {"Monday", "Friday", "Saturday"})
 
     def test_a_translation_does_not_lose_the_day(self) -> None:
         self.answers = ["Book S102 from 11:00 to 12:00 for 40 people."]

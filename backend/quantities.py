@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from typing import Dict, List, NamedTuple, Optional, Tuple
+from typing import Dict, List, NamedTuple, Optional, Sequence, Tuple
 
 _UNITS: Tuple[Tuple[str, str], ...] = (
     ("percent", r"%|per\s?cent\b|prozent\b|pour\s?cent\b|por\s?ciento\b|प्रतिशत|फ़ीसदी|फीसदी|टक्के|ટકા|சதவீத|சதவிகித|শতাংশ|parsent\b"),
@@ -19,10 +19,12 @@ _UNITS: Tuple[Tuple[str, str], ...] = (
     ("week", r"weeks?\b|wochen?\b|semaines?\b|semanas?\b|हफ़्?त|सप्ताह|आठवड|અઠવાડિય|வார|সপ্তাহ|haft[ae]\b"),
     ("month", r"months?\b|monat(?:e|en|s)?\b|mois\b|mes(?:es)?\b|महीन|माह|महिन|મહિન|மாத|মাস|mahin[ae]\b"),
     ("year", r"years?\b|jahr(?:e|en|es)?\b|ans?\b|années?\b|años?\b|साल|वर्ष|વર્ષ|ஆண்டு|வருட|বছর|saal\b"),
+    ("watt", r"watts?\b|w\b|वॉट|वाट|વોટ|வாட்|ওয়াট"),
     ("rupee", r"rupees?\b|rs\b\.?|inr\b|₹|rupien?\b|roupies?\b|rupias?\b|रुपय|रुपए|रुपये|रू|रु\b\.?|રૂપિય|રૂ\b\.?|ரூபாய|ரூ\b\.?|টাকা|রুপি|rupa(?:ye|y|iye|iya)\b|rupiya\b"),
     ("small money", r"pais[ea]\b|cents?\b|पैसे|पैसा|પૈસા|பைசா|পয়সা"),
     ("other money", r"dollars?\b|\$|euros?\b|€|pounds?\b|£|dólar(?:es)?\b|डॉलर|यूरो|ડોલર|டாலர்|ডলার"),
 )
+_COMPARED = {"percent": "percent", "minute": "minutes", "hour": "hours", "day": "days", "week": "weeks", "month": "months", "year": "years", "watt": "watts"}
 _BEFORE = {"₹": "rupee", "rs": "rupee", "inr": "rupee", "रु": "rupee", "રૂ": "rupee", "ரூ": "rupee", "$": "other money", "€": "other money", "£": "other money"}
 _UNIT = re.compile("|".join(f"(?P<u{n}>{pattern})" for n, (_, pattern) in enumerate(_UNITS)), re.I)
 _NUMBER = re.compile(r"(?P<before>₹|\$|€|£|\b(?:rs|inr)\b\.?|रु\.?|રૂ\.?|ரூ\.?)?\s*(?<![\w:.])(?P<n>\d+(?:\.\d+)?)(?!\d|[:.]\d)", re.I)
@@ -50,6 +52,23 @@ def quantities(text: str) -> List[Tuple[str, str]]:
         unit = unit_at(rest.lstrip(" \u00a0-")) or unit_at(rest[_BETWEEN.match(rest).end():])  # type: ignore[union-attr]
         found.append((m["n"], unit or _BEFORE.get((m["before"] or "").lower().rstrip("."), "")))
     return found
+
+
+def compared(question: str, sources: Sequence[str]) -> List[str]:
+    """
+    "20 days is more than 15 days", for a question like "The term began 20 days ago, may I still change?". A small model takes 20 for less than 15 now
+    and then. `sources`: sentences, the ones closest to the question first; the first with the same unit counts.
+    """
+    said = []
+    for n, unit in quantities(question):
+        if unit not in _COMPARED:
+            continue
+        for sentence in sources:
+            theirs = [m for m, other in quantities(sentence) if other == unit and m != n]
+            if theirs:
+                said += [f"{n} {_COMPARED[unit]} is {'more' if float(n) > float(m) else 'less'} than {m} {_COMPARED[unit]}." for m in dict.fromkeys(theirs)][:2]
+                break
+    return list(dict.fromkeys(said))[:3]
 
 
 # ---- Times of day ----

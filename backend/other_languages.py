@@ -294,3 +294,8 @@ def with_its_day(question: str, english: str) -> str:
     end = re.search(r"[\s.?!]*$", english)
     at = end.start() if end else len(english)
     return f"{english[:at]} {meant[0]}{english[at:].strip()}"
+
+
+def weekdays_in(text: str) -> set[str]:
+    """The days of the week that a text names, in English."""
+    return {day.removeprefix("on ") for day, words in _DAY_NAMED if day.startswith("on ") and words.search(text)} | {f"{d}day".capitalize() for d in re.findall(r"\b(mon|tues|wednes|thurs|fri|satur|sun)days?\b", text.lower())}

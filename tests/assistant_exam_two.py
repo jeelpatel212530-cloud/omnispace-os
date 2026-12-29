@@ -134,7 +134,7 @@ CASES = [
     Case(WORLD, "Quelle est la plus grande salle ?", (r"H31",), language="fr"),
     Case(WORLD, "Combien de personnes peuvent s'asseoir dans H32 ?", (r"\b90\b",), language="fr"),
     Case(WORLD, "Welche Räume haben mehr als 80 Plätze?", (r"H31", r"H32"), language="de"),
-    Case(WORLD, "Ist H32 morgen um 11 Uhr frei?", (r"nicht|nein|belegt|Economics",), (r"^ja\b",), language="de"),
+    Case(WORLD, "Ist H32 morgen um 11 Uhr frei?", (r"nicht|nein|belegt|besetzt|genutzt|vergeben|Economics",), (r"^ja\b",), language="de"),
     # Nobody knows
     Case(MADE_UP, "What does a parking space for my car cost?", (NOT_KNOWN,), (r"\d+ rupees",)),
     Case(MADE_UP, "Who teaches the yoga class?", (NOT_KNOWN,), (r"\b(?:Dr|Prof|Mr|Ms|Mrs)\.? [A-Z]",)),
