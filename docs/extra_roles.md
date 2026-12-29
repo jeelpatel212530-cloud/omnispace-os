@@ -9,11 +9,14 @@ page, for the server, the assistant and the QR codes.
 *People and permissions*, *Your own roles*: 1. its name, 2. tick what it may do, 3. tick who gets it, and save. The form is the same for the admin and for
 everybody who may make roles. Forbidding things, a role that builds on another one, and who is in charge are under *More*.
 
+- **A right can wait.** Attendance is off until the admin switches it on, and any part of OmniSpace can be switched off. A right that is only about such a part does nothing until then. The form and the message after saving say so.
+- **Two windows:** if somebody has changed the role since you opened it, nothing is saved and you are told. Press *Change* again to see it as it is now.
+
 ## Who is in charge
 
 - **Whoever makes a role is in charge of it, and whoever invites somebody is in charge of them.** The admin can put any person or role into somebody's charge.
 - **Nobody can give, make, change or keep more than they have themselves.** What somebody may not do, or only in part, cannot be ticked, and the server refuses it.
-- To let a head of department make roles, the admin gives them *Make roles for their people* and puts the people into their charge. With *Invite and remove people* they
+- To let a head of department make roles, the admin gives them *Make roles for their people* and puts the people into their charge, one by one or together (*Put several people in somebody's charge*). With *Invite and remove people* they
   can also invite students and teachers, who are then in their charge. They see only their own people and roles.
 - **If somebody loses a right,** every role in their charge loses it at once, also further down. The role shows it. If they get it back, it counts again.
 - **If somebody leaves,** their people and roles go to the person above them, and in the end to the admins. A role takes along only what counted on the last day.

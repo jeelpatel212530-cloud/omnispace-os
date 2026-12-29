@@ -22,7 +22,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from backend import assistant_reading as reading
 from backend.ai_models import SERVICES, AiModels
-from backend.amenities import KINDS, a_name_of_its_own, asked_kinds, hours_in_words, is_open, is_place, opens_next, shown, wants_to_do
+from backend.amenities import KINDS, a_house_of_prayer, a_name_of_its_own, asked_kinds, hours_in_words, is_open, is_place, opens_next, shown, wants_to_do
 from backend.assistant_model import ask_model
 from backend.assistant_reading import When
 from backend.days_off import names_on
@@ -1242,7 +1242,10 @@ class AICopilotAgent:
                 return None  # nobody has added it as a place, but a document speaks about it
             what = f"no {KINDS[kinds[0]].title.lower()}" if len(kinds) == 1 else "no place for that" if kinds else "no place besides the buildings"
             return Answer(f"There is {what} here that I know of. Your admin can add places under Find your way.", "campus_places")
-        meant.sort(key=lambda p: p["name"])
+        house = a_house_of_prayer(text) if not whole and kinds == ["prayer_room"] else ""
+        theirs = [p for p in meant if house in f"{p['name']} {p.get('kind_name') or ''}".lower()]
+        first = f"There is no {house} here that I know of. " if house and not theirs else ""
+        meant = sorted(theirs or meant, key=lambda p: p["name"])
         if every or len(meant) > 4:
             listed = [f"{p['name']} ({shown(p, a.now)['title'].lower()})" for p in meant]
             return Answer(f"{_count(len(meant), 'place')} on the campus besides the buildings: {_some(listed)}.", "campus_places")
@@ -1251,7 +1254,7 @@ class AICopilotAgent:
         again_and_again = reading.days_of_every_week(text)
         said = [self._on_these_days(a, p, text, again_and_again, yes_no) if asks_hours and again_and_again and p.get("opens")
                 else self._open_when(a, p, when, yes_no) if asks_hours else self._this_place(a, p) for p in meant]
-        return Answer(" ".join(said), "campus_places", args={"places": [p["name"] for p in meant]})
+        return Answer(first + " ".join(said), "campus_places", args={"places": [p["name"] for p in meant]})
 
     def _shut(self, place: Dict[str, Any]) -> bool:
         """Closed for repairs, all of it."""

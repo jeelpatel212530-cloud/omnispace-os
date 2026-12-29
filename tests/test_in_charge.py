@@ -217,3 +217,66 @@ class TestNobodyKeepsMore(ChargeCase):
         self.assertEqual((everything["helper"], all(p["mine"] for p in everything["permission_catalog"])), (False, True))
         self.assertEqual(next(r for r in everything["roles"] if r["role_id"] == self.mine)["in_charge_name"], self.member(self.teacher_email)["display_name"])
         self.assertEqual(everything["permission_change_history"][0]["by"], self.member(self.teacher_email)["display_name"])
+
+    def waits(self) -> dict:
+        return {p["key"]: p["waits_for"] for p in self.seen(self.admin)["permission_catalog"] if p["waits_for"]}
+
+    def test_a_right_that_does_nothing_yet_says_why(self) -> None:
+        """Gemini, 29 December: a student got "Look after the lists of students" and found no Attendance, because attendance is off to begin with."""
+        about_students = {"take_attendance", "see_attendance", "student_lists"}
+        self.assertEqual(set(self.waits()), about_students)
+        self.assertIn("switched off", self.waits()["student_lists"])
+        self.assertIn("under Attendance", self.waits()["student_lists"])
+        on = self.call("PUT", f"/api/v1/attendance/{COLLEGE}/settings", self.admin, {"students": True})
+        self.assertEqual(on.status_code, 200, on.text)
+        self.assertEqual(self.waits(), {})
+        self.set(self.student_email, student_lists="yes")
+        self.assertEqual(self.call("GET", f"/api/v1/attendance/{COLLEGE}/groups", self.student).status_code, 200)
+        self.store.organizations[COLLEGE]["parts_off"] = ["visitors", "attendance", "exams"]
+        self.addCleanup(self.store.organizations[COLLEGE].pop, "parts_off", None)
+        self.assertEqual(set(self.waits()), about_students | {"ask_visitors", "manage_visitors"})  # plans for rooms can still be approved
+        self.assertIn("Records and settings", self.waits()["ask_visitors"])
+
+
+class TestTwoWindows(ChargeCase):
+    def test_the_second_one_does_not_wipe_out_the_first(self) -> None:
+        role = self.make(name="Lab", manage_repairs="yes")
+        both_saw = role["updated_at"]
+        first = self.change(role["role_id"], name="Lab one", seen=both_saw)
+        self.assertEqual(first.status_code, 200, first.text)
+        self.refused(self.change(role["role_id"], name="Lab two", permissions={"book_rooms": "ALLOW"}, seen=both_saw), 409, "changed since you opened it")
+        kept = next(r for r in self.seen()["roles"] if r["role_id"] == role["role_id"])
+        self.assertEqual((kept["name"], kept["permissions"]["manage_repairs"]), ("Lab one", "ALLOW"))
+        self.assertEqual(self.change(role["role_id"], name="Lab two", seen=kept["updated_at"]).status_code, 200)
+
+    def test_who_has_it_counts_as_a_change_too(self) -> None:
+        role = self.make(name="Lab", manage_repairs="yes")
+        people = f"{ORG}/custom-roles/{role['role_id']}/people"
+        given = self.call("PUT", people, self.teacher, {"tenant_id": COLLEGE, "member_ids": [self.member(self.student_email)["member_id"]]})
+        self.assertEqual(given.status_code, 200, given.text)
+        self.refused(self.change(role["role_id"], name="Other", seen=role["updated_at"]), 409, "changed since you opened it")
+
+    def test_a_role_without_a_text_has_none(self) -> None:
+        self.assertEqual(self.make(name="Lab", manage_repairs="yes")["description"], "")
+        old = deps.governance_engine._ensure_state()["org_custom_roles"][COLLEGE]
+        role = next(iter(old.values()))
+        role["description"] = f"Custom organisational role: {role['name']}"  # as it was written until 29 December
+        self.assertEqual([r["description"] for r in self.seen()["roles"]], [""])
+
+
+class TestSeveralAtOnce(ChargeCase):
+    def test_the_admin_puts_several_people_into_somebodys_charge(self) -> None:
+        ids = [self.member(e)["member_id"] for e in (self.student_email, self.manager_email)]
+        path = f"{ORG}/in-charge"
+        body = {"tenant_id": COLLEGE, "member_ids": ids, "in_charge": self.teacher_email}
+        self.refused(self.call("PUT", path, self.teacher, body), 403, "admin")
+        self.refused(self.call("PUT", path, self.admin, {**body, "in_charge": "nobody@example.com"}), 400, "belongs to your institution")
+        self.refused(self.call("PUT", path, self.admin, body), 400, MORE)  # a teacher is not in charge of a facility manager
+        self.assertEqual(self.member(self.manager_email).get("in_charge"), None)
+        self.in_charge(self.student_email, "")
+        self.refused(self.call("PUT", path, self.admin, body), 400, MORE)
+        self.assertIsNone(self.member(self.student_email)["in_charge"])  # all of them or nobody
+        done = self.call("PUT", path, self.admin, {**body, "member_ids": ids[:1], "in_charge": ""})
+        self.assertEqual((done.status_code, done.json()["people"], self.member(self.student_email)["in_charge"]), (200, 1, None), done.text)
+        self.assertEqual(self.call("PUT", path, self.admin, {**body, "member_ids": ids[:1]}).status_code, 200)
+        self.assertEqual(self.member(self.student_email)["in_charge"], self.teacher_email)

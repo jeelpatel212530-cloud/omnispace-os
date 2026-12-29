@@ -270,6 +270,7 @@ class CustomRoleUpdateReq(Body):
     permissions: Optional[Dict[str, Any]] = None
     status: Optional[str] = None
     in_charge: Optional[str] = None  # the address of somebody; "" for the admins
+    seen: Optional[str] = None  # updated_at of the role when the form was opened
 
 
 class CustomRoleDuplicateReq(Body):
@@ -295,6 +296,13 @@ class RolePeopleReq(Body):
     tenant_id: str
     role: str = "CENTRAL_ADMIN"
     member_ids: List[str] = Field(default_factory=list, max_length=5000)
+
+
+class InChargeReq(Body):
+    tenant_id: str
+    role: str = "CENTRAL_ADMIN"
+    member_ids: List[str] = Field(min_length=1, max_length=5000)
+    in_charge: str  # the address of somebody; "" for the admins
 
 
 class MultiRolePolicyReq(Body):
@@ -1386,7 +1394,7 @@ def update_org_custom_role(
         return governance_engine.update_org_custom_role(
             resolved_role, resolved_tenant, target_tenant_id, role_id,
             name=req.name, description=req.description, scope_label=req.scope_label,
-            permissions=req.permissions, status=req.status, parent_role_id=req.parent_role_id, in_charge=req.in_charge,
+            permissions=req.permissions, status=req.status, parent_role_id=req.parent_role_id, in_charge=req.in_charge, seen=req.seen,
         )
     except Exception as exc:
         _handle_err(exc)
@@ -1467,6 +1475,15 @@ def set_custom_role_people(target_tenant_id: str, role_id: str, req: RolePeopleR
     try:
         resolved_tenant, resolved_role = _resolve_actor(request, req.tenant_id, req.role)
         return governance_engine.set_role_people(resolved_role, resolved_tenant, target_tenant_id, role_id, req.member_ids)
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@router.put("/api/v1/governance/org/{target_tenant_id}/in-charge")
+def put_several_in_charge(target_tenant_id: str, req: InChargeReq, request: Request) -> Dict[str, Any]:
+    try:
+        resolved_tenant, resolved_role = _resolve_actor(request, req.tenant_id, req.role)
+        return governance_engine.put_several_in_charge(resolved_role, resolved_tenant, target_tenant_id, req.member_ids, req.in_charge)
     except Exception as exc:
         _handle_err(exc)
 

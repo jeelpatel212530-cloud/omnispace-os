@@ -39,7 +39,7 @@ of the evening west of London. Corrected; it changed nothing in India.
 | Trying to get more rights than one has: about 1,300 requests, 480 random steps | The same | All refused. On the way two gaps were found and closed ([extra_roles.md](extra_roles.md)) |
 | Reading plans | Cloud computer and GitHub | [plans_from_drawings.md](plans_from_drawings.md), with what does not work |
 | Browser, version `02f8d51` | GitHub, run 52474519705 | Passed. The run before, on `3dc7b09`, found that the tablet at a door stayed empty; corrected, with a test for every page |
-| Known weaknesses of packages (`pip-audit`) | GitHub, run 52471710188 | **Failed**: Pillow 13.0.0 has CVE-2026-137940 in `ImageMath`, and there is no corrected version yet. OmniSpace does not use `ImageMath`. The check stays on, so the run counts as failed until a corrected version exists or Jeel allows this one by name |
+| Known weaknesses of packages (`pip-audit`) | GitHub, run 52471710188 | **Failed**: Pillow 13.0.0 has CVE-2026-137940 in `ImageMath`, and there is no corrected version yet. OmniSpace does not use `ImageMath`. The check stays on, without an exception: Jeel decided on 29 December to wait for the corrected version. Until then nothing new goes into `main` |
 
 A test was written before the code for everything that is new. One test of the afternoon was wrong itself (it looked past the wall between institutions) and was corrected, not switched off.
 

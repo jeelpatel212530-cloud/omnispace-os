@@ -13,7 +13,7 @@ a word of its own. The admin does it under **Find your way > Add another place**
 | Hostel rooms | Nobody can book one, and air and power are never switched off there automatically. |
 | Parking | A parking place with a number of places can be chosen on a visitor's pass, and the gate counts it. If the place is removed while visitors are on the way or inside, their passes still work at the gate, which then says to send them to another parking place. |
 | Repairs | The whole place or a part of it can be closed and opened again, like a building. |
-| The assistant | "Where is the canteen?", "Is the pool open?", "Where can I park?", "Which amenities do we have?", "Which courts are free now?" |
+| The assistant | "Where is the canteen?", "Is the pool open?", "Where can I park?", "Which amenities do we have?", "Which courts are free now?" If you ask for a temple, a mosque or a church and there is none, it says so before it names the prayer room |
 | The campus model | A house (hostel, canteen ...) is a building with floors; ground (playground, parking, garden ...) is flat. The model shows that it is there, not exactly where. |
 | Plans | A hostel, a sports hall or a gym can be planned in Plan a building like every other room. A plan full of hostel rooms becomes a hostel. |
 

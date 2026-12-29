@@ -82,6 +82,19 @@ def check_path(store: OmniSpaceStore, tenant_id: str, path: str) -> None:
         raise PermissionDeniedError(why)
 
 
+def waits_for(store: OmniSpaceStore, tenant_id: str, routes: Iterable[str]) -> str:
+    """Why a right does nothing at the moment: everything that it is about is switched off. '' when it counts."""
+    org, keys = store.organizations.get(tenant_id, {}), {part_of(route.partition(" ")[2]) for route in routes}
+    if None in keys or not keys:
+        return ""
+    reasons = [why_off(org, str(key)) for key in sorted(map(str, keys))]
+    if all(reasons):
+        return reasons[0]
+    if keys == {"attendance"} and not store.attendance_settings.get(tenant_id, {}).get("students"):
+        return "Attendance of students is switched off. The admin can switch it on under Attendance."
+    return ""
+
+
 def off(org: Dict[str, Any]) -> List[str]:
     """For the screens: which parts are not there."""
     return [p.key for p in PARTS if why_off(org, p.key)]

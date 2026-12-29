@@ -229,6 +229,13 @@ class TestAsking(PlaceCase):
 
     def test_what_is_not_there_is_said(self) -> None:
         self.assertIn("no hostel", self.ask("Where is the hostel?").lower())
+        self.added("Quiet Room", "prayer_room")  # Gemini, 29 December: "Where is the temple?" named a prayer room as if it were one
+        self.assertIn("no temple", self.ask("Where is the temple?").lower())
+        self.assertIn("Quiet Room is a prayer room", self.ask("Where is the temple?"))
+        self.assertNotIn("no prayer room", self.ask("Where is the prayer room?").lower())
+        self.added("Shiv Temple", "prayer_room")
+        self.assertNotIn("no temple", self.ask("Where is the temple?").lower())
+        self.assertIn("Shiv Temple", self.ask("Where is the temple?"))
 
     def test_a_free_court(self) -> None:
         answer = self.ask("Which courts are free now?", self.teacher)

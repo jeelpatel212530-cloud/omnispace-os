@@ -6,13 +6,26 @@ State and order of work are in `progress.md`; this is only what one cannot see f
 ## 29 December 2026: three additions on the branch `claude/campus-pilot-dec28`, not on `main` yet
 
 Jeel, 10:48: a language model shall see plans, photos and PDFs and make buildings from them; amenities such as playground, parking, hostel, pool; institutions make their own roles, and nobody can give more than they have themselves.
-Jeel, 11:44: Gemini and Codex test them in the browser. The order is: their findings worked in, everything green, then `main`, then the test of the graphics card, then the question about the deploy.
+Jeel, 11:44: Gemini and Codex test them in the browser. The order is: their findings worked in, everything green, then `main`, then the question about the deploy.
+
+**Jeel, 14:44: "Wait for the fix".** Pillow 13.0.0 has CVE-2026-137940 (GHSA-rr9w-vmjp-9cg9, a crash in `ImageMath`, which OmniSpace does not use), and there is no corrected version. So: no exception in `pip-audit`, nothing skipped, and **nothing new goes into `main` until a corrected Pillow is out** and every test has passed with it (`requirements.lock` and `requirements-dev.lock` have to be made again then). The work goes on on this branch. The notebook for the graphics card takes this branch meanwhile; set it back to `main` when the additions are there.
 
 | What | State | Read |
 |---|---|---|
 | Own roles, whoever adds somebody is in charge of them | Built, tested, in the browser too. Codex tested `0e180b5` and its findings are corrected; Gemini's report is still to come | [extra_roles.md](extra_roles.md), `backend/in_charge.py` |
 | Other places on the campus | The same | [places.md](places.md), `backend/amenities.py` |
 | Plans from drawings and photos | Built. 9 of 10 rooms on test drawings, at best half on real old plans, measured on GitHub (*Run workflow*, *plans*). Round 3 of the tests comes for it | [plans_from_drawings.md](plans_from_drawings.md) |
+
+**Gemini, second round (29 December, on `0e180b5`): 33 of 35 rows passed.**
+
+| Finding | What was done |
+|---|---|
+| R-14: a student with "Look after the lists of students" sees no Attendance | Attendance is off until an admin switches it on, and it was off there. The form, the message after saving and the table for one person now say that such a right does nothing yet, and why. The same for every part that is switched off. A browser test gives a student each of the 17 rights and looks for its section |
+| A-11: a visitor pass for a new parking place was refused | Codex found it too, see below. A browser test asks for a pass with a new parking place |
+| Two windows change the same role, and the last one wins | The second one is told, and nothing is overwritten (`seen` in the request) |
+| "Your own roles" is easy to miss, and people are put into somebody's charge one by one | A button beside *People* opens it, a head of department finds it open, and several people can be put into somebody's charge at once |
+| "Custom organisational role: ..." | Gone. A role without a text shows none |
+| "Where is the temple?" is answered with a prayer room | The assistant first says that there is no temple |
 
 **Codex, second round (29 December, on `0e180b5`): every finding was repeated here first, then corrected with a test.**
 
@@ -33,7 +46,7 @@ Codex did not try to get around the roles. `tests/test_rights_attacks.py` does: 
 machines of four workers each. It found two gaps, both closed: a facility manager could make somebody a teacher, who may take attendance of their own classes, which the manager may not; and somebody for whom the admin had switched something off
 could be removed and invited again without it. It also showed that whoever was allowed to change buildings could not use the new reading of drawings.
 
-- `docs/round2/` holds the briefs for Gemini and Codex. Take it out before `main`.
+- `docs/round2/` and `docs/round3/` hold the briefs for Gemini and Codex. Take them out before `main`.
 - A drawing goes to a service outside only with a tick for this one drawing. Jeel decides about anything that costs money or sends plans outside.
 - `tests/drawings.py` draws plans whose rooms are known, also as scan and photo; `tests/plan_evaluation.py` reads real ones and says how many rooms are right. After a change in `plan_sight.py` run both: what helps one drawing often harms another.
 

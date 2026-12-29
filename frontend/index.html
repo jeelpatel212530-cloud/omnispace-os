@@ -7,7 +7,7 @@
   <link rel="manifest" href="/manifest.json" />
   <meta name="theme-color" content="#111a2e" />
   <link rel="icon" href="/static/badges/shadow-wolf.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="/static/styles.css?v=8b89cae997e0" />
+  <link rel="stylesheet" href="/static/styles.css?v=ac833d81066f" />
 </head>
 <body class="signed-out">
   <a class="skip-link" href="#main">Go to the content</a>
@@ -880,7 +880,7 @@
 
       <div data-may="peopleList">
         <div class="grid-2">
-          <section class="card"><h3>People</h3><ul id="govOrgMembersList" class="rows"></ul><div id="signInCodeBox" class="result hidden"></div></section>
+          <section class="card"><div class="card-head"><h3>People</h3><button type="button" class="btn small" data-act="openRoles" data-may="makeRoles">Your own roles</button></div><ul id="govOrgMembersList" class="rows"></ul><div id="signInCodeBox" class="result hidden"></div></section>
           <div>
             <section class="card"><h3>Invite somebody</h3>
               <form id="govAddOrgMemberForm" class="form-grid"><label>Name <input name="display_name" required maxlength="80" /></label><label><span id="inviteEmailLabel">Their Google email</span> <input name="email" type="email" required /></label>
@@ -929,7 +929,8 @@
               <div id="crMemberEffectiveBox"></div>
               <div id="crEvalFilterBar" class="pills" role="group" aria-label="Show"><button type="button" class="pill" data-act="evalFilter" data-filter="ALL">All</button><button type="button" class="pill" data-act="evalFilter" data-filter="ALLOW">Allowed</button>
                 <button type="button" class="pill" data-act="evalFilter" data-filter="INHERITED">From another role</button><button type="button" class="pill" data-act="evalFilter" data-filter="DENY">Not allowed</button><button type="button" class="pill" data-act="evalFilter" data-filter="CONFLICT">Rules that disagree</button></div>
-              <div class="table-wrap scroll"><table class="table"><thead><tr><th>Permission</th><th>May</th><th>Why</th></tr></thead><tbody id="crEvalTableBody"></tbody></table></div>
+              <div class="table-wrap scroll"><table class="table"><thead><tr><th>Right</th><th>May</th><th>Why</th></tr></thead><tbody id="crEvalTableBody"></tbody></table></div>
+              <details data-may="people" id="crSeveral"><summary>Put several people in somebody's charge</summary><form id="severalForm"><label>In the charge of <select id="crSeveralBoss"></select></label><div id="crSeveralPeople" class="checks scroll"></div><button type="submit" class="btn">Save</button></form></details>
               <details data-may="people"><summary>Forbidden for the whole institution</summary><form id="restrictionForm"><p class="muted">Stronger than every extra role. Only admins may still do it.</p><div id="crOrgRestrictionsGrid" class="checks scroll"></div><button type="submit" class="btn danger">Save</button></form></details>
               <details data-may="people"><summary>Changes to roles</summary><ul id="crHistoryList" class="rows plain scroll"></ul></details>
             </div>
@@ -1063,37 +1064,37 @@
     </div>
   </div>
 
-  <script src="/static/roles.js?v=8b89cae997e0"></script>
-  <script src="/static/ui.js?v=8b89cae997e0"></script>
-  <script src="/static/app.js?v=8b89cae997e0"></script>
-  <script src="/static/rooms.js?v=8b89cae997e0"></script>
-  <script src="/static/qr.js?v=8b89cae997e0"></script>
-  <script src="/static/bookings.js?v=8b89cae997e0"></script>
-  <script src="/static/agent.js?v=8b89cae997e0"></script>
-  <script src="/static/allocation.js?v=8b89cae997e0"></script>
-  <script src="/static/exams.js?v=8b89cae997e0"></script>
-  <script src="/static/sources.js?v=8b89cae997e0"></script>
-  <script src="/static/plan_view.js?v=8b89cae997e0"></script>
-  <script src="/static/places.js?v=8b89cae997e0"></script>
-  <script src="/static/buildings.js?v=8b89cae997e0"></script>
-  <script src="/static/building_plans.js?v=8b89cae997e0"></script>
-  <script src="/static/way.js?v=8b89cae997e0"></script>
-  <script src="/static/foresight.js?v=8b89cae997e0"></script>
-  <script src="/static/tasks.js?v=8b89cae997e0"></script>
-  <script src="/static/parts.js?v=8b89cae997e0"></script>
-  <script src="/static/attendance.js?v=8b89cae997e0"></script>
-  <script src="/static/repairs.js?v=8b89cae997e0"></script>
-  <script src="/static/visitors.js?v=8b89cae997e0"></script>
-  <script src="/static/assistant.js?v=8b89cae997e0"></script>
-  <script src="/static/computers.js?v=8b89cae997e0"></script>
-  <script src="/static/institution.js?v=8b89cae997e0"></script>
-  <script src="/static/people.js?v=8b89cae997e0"></script>
-  <script src="/static/platform.js?v=8b89cae997e0"></script>
-  <script src="/static/platform_access.js?v=8b89cae997e0"></script>
-  <script src="/static/advanced.js?v=8b89cae997e0"></script>
-  <script src="/static/workspace_spatial.js?v=8b89cae997e0"></script>
-  <script src="/static/vertical_and_upgrades.js?v=8b89cae997e0"></script>
+  <script src="/static/roles.js?v=ac833d81066f"></script>
+  <script src="/static/ui.js?v=ac833d81066f"></script>
+  <script src="/static/app.js?v=ac833d81066f"></script>
+  <script src="/static/rooms.js?v=ac833d81066f"></script>
+  <script src="/static/qr.js?v=ac833d81066f"></script>
+  <script src="/static/bookings.js?v=ac833d81066f"></script>
+  <script src="/static/agent.js?v=ac833d81066f"></script>
+  <script src="/static/allocation.js?v=ac833d81066f"></script>
+  <script src="/static/exams.js?v=ac833d81066f"></script>
+  <script src="/static/sources.js?v=ac833d81066f"></script>
+  <script src="/static/plan_view.js?v=ac833d81066f"></script>
+  <script src="/static/places.js?v=ac833d81066f"></script>
+  <script src="/static/buildings.js?v=ac833d81066f"></script>
+  <script src="/static/building_plans.js?v=ac833d81066f"></script>
+  <script src="/static/way.js?v=ac833d81066f"></script>
+  <script src="/static/foresight.js?v=ac833d81066f"></script>
+  <script src="/static/tasks.js?v=ac833d81066f"></script>
+  <script src="/static/parts.js?v=ac833d81066f"></script>
+  <script src="/static/attendance.js?v=ac833d81066f"></script>
+  <script src="/static/repairs.js?v=ac833d81066f"></script>
+  <script src="/static/visitors.js?v=ac833d81066f"></script>
+  <script src="/static/assistant.js?v=ac833d81066f"></script>
+  <script src="/static/computers.js?v=ac833d81066f"></script>
+  <script src="/static/institution.js?v=ac833d81066f"></script>
+  <script src="/static/people.js?v=ac833d81066f"></script>
+  <script src="/static/platform.js?v=ac833d81066f"></script>
+  <script src="/static/platform_access.js?v=ac833d81066f"></script>
+  <script src="/static/advanced.js?v=ac833d81066f"></script>
+  <script src="/static/workspace_spatial.js?v=ac833d81066f"></script>
+  <script src="/static/vertical_and_upgrades.js?v=ac833d81066f"></script>
   <!-- Loaded by app.js the first time somebody uses the voice assistant. -->
-  <script type="text/plain" id="voiceScript" data-src="/static/voice_assistant.js?v=8b89cae997e0"></script>
+  <script type="text/plain" id="voiceScript" data-src="/static/voice_assistant.js?v=ac833d81066f"></script>
 </body>
 </html>

@@ -1405,25 +1405,26 @@ def a_head_makes_roles_for_their_people(browser: Browser) -> None:
     owner, head, student = Window(browser, "institution-owner"), Window(browser, "teacher-2"), Window(browser, "student-2")
     names = {w: w.page.evaluate("() => state.authUser.name") for w in (head, student)}
     page = owner.open("tab-governance")
-    page.locator("#extraRoles > summary").click()
+    page.locator("#govOrgMembersList").locator("xpath=..").get_by_role("button", name="Your own roles").click()
+    expect(page.locator("#crRoleName")).to_be_focused()
     page.fill("#crRoleName", "Head of department")
     for right in ("Make roles for their people", "Look after repairs"):
         page.locator("#crPermissionCategories").get_by_label(right, exact=True).check()
     page.locator("#crRolePeople").get_by_label(names[head]).check()
     page.get_by_role("button", name="Make the role").click()
     expect(page.locator("#crRoleForm .form-msg")).to_contain_text("The role Head of department is saved. 1 person has it now.")
-    page.select_option("#crAssignMemberSelect", label=names[student])
-    page.wait_for_timeout(500)
-    page.select_option("#crBoss", label=names[head])
-    page.get_by_role("button", name="Save for this person").click()
-    expect(page.locator("#govOrgMembersList, #crRoleList").first).to_be_visible()
-    expect(page.locator("#assignForm .form-msg")).to_contain_text(f"Saved for {names[student]}")
+    page.locator("#crSeveral > summary").click()
+    page.select_option("#crSeveralBoss", label=names[head])
+    page.locator("#crSeveralPeople").get_by_label(names[student]).check()
+    page.locator("#severalForm").get_by_role("button", name="Save").click()
+    expect(page.locator("#severalForm .form-msg")).to_contain_text(f"1 person is in the charge of {names[head]} now.")
+    expect(page.locator("#crSeveralPeople label", has_text=names[student])).to_contain_text(f"now: {names[head]}")
 
     head.page.reload()
     head.page.wait_for_function("() => state.data")
     page = head.open("tab-governance")
     expect(page.locator("#govAddOrgMemberForm")).to_be_hidden()  # no right to invite
-    page.locator("#extraRoles > summary").click()
+    expect(page.locator("#crRoleName")).to_be_visible()  # it is open already: there is nothing else here for them
     expect(page.locator("#crRolePeople label")).to_have_count(1)
     expect(page.locator("#crPermissionCategories").get_by_label("Change buildings and rooms", exact=True)).to_be_disabled()
     expect(page.locator("#crPermissionCategories")).to_contain_text("You may not do all of this yourself, so you cannot give it.")
@@ -1438,8 +1439,25 @@ def a_head_makes_roles_for_their_people(browser: Browser) -> None:
     student.page.wait_for_function("() => state.data")
     assert student.page.evaluate("() => may('repairs')"), "the student may look after repairs now"
 
-    # The head loses it, and with it the student.
+    # Two windows with the same role: the second one is told, and wipes nothing out.
+    second = Window(browser, "institution-owner")
+    late = second.open("tab-governance")
+    late.locator("#extraRoles > summary").click()
+    late.locator("#crRoleList li", has_text="Head of department").get_by_role("button", name="Change").click()
     page = owner.open("tab-governance")
+    page.locator("#crRoleList li", has_text="Head of department").get_by_role("button", name="Change").click()
+    page.locator("#crMore > summary").click()
+    page.fill("#crRoleDesc", "Leads physics")
+    page.get_by_role("button", name="Save the role").click()
+    expect(page.locator("#crRoleList li", has_text="Head of department")).to_contain_text("Leads physics")
+    late.fill("#crRoleName", "Head of everything")
+    late.get_by_role("button", name="Save the role").click()
+    expect(late.locator("#crRoleForm .form-msg")).to_contain_text("was changed since you opened it, so nothing is saved")
+    expect(late.locator("#crRoleList")).to_contain_text("Leads physics")
+    expect(late.locator("#crRoleList")).not_to_contain_text("Head of everything")
+    assert [e.split()[0] for e in second.errors] == ["409"], second.errors
+
+    # The head loses it, and with it the student.
     page.locator("#crRoleList li", has_text="Head of department").get_by_role("button", name="Change").click()
     page.locator("#crPermissionCategories").get_by_label("Look after repairs", exact=True).uncheck()
     page.get_by_role("button", name="Save the role").click()
@@ -1550,7 +1568,11 @@ def extra_rights_count_at_once(browser: Browser) -> None:
 
 
 def no_right_opens_a_page_that_is_refused(browser: Browser) -> None:
-    """Each right alone on top for a student, and each one taken from a facility manager: the pages never ask for what the server refuses."""
+    """Each right alone on top for a student, and each one taken from a facility manager: the pages never ask for what the server refuses, and the section it is for is there."""
+    for_it = {  # Gemini, 29 December: a right without its section is of no use
+        "book_rooms": "tab-scheduler", "move_classes": "tab-scheduler", "manage_timetable": "tab-allocation", "approve_plans": "tab-allocation", "report_faults": "tab-assets", "manage_repairs": "tab-assets",
+        "manage_rooms": "tab-building-plans", "ask_visitors": "tab-vertical-ops", "manage_visitors": "tab-vertical-ops", "take_attendance": "tab-attendance", "see_attendance": "tab-attendance",
+        "student_lists": "tab-attendance", "manage_people": "tab-governance", "make_roles": "tab-governance", "see_reports": "tab-foresight", "add_material": "tab-org-vault", "use_assistant": "tab-ai"}
     owner, student, manager = (Window(browser, who) for who in ("institution-owner", "student", "manager"))
     seen = owner.page.evaluate("""async () => { const path = `/api/v1/attendance/${here()}/settings`, before = await api(path);
         await send("PUT", path, { ...before, students: true, staff: true });
@@ -1565,6 +1587,8 @@ def no_right_opens_a_page_that_is_refused(browser: Browser) -> None:
             w.errors.clear()
             w.page.reload()
             w.page.wait_for_function("() => state.data")
+            if effect == "ALLOW":
+                refused += [f"{one} without its section" for one in right.split() if for_it[one] not in w.sections()]
             for section in w.sections():
                 w.open(section)
                 w.page.wait_for_timeout(60)
@@ -1575,6 +1599,11 @@ def no_right_opens_a_page_that_is_refused(browser: Browser) -> None:
             w.page.wait_for_timeout(150)
             refused += [f"{effect} {right}: {e}" for e in w.errors]
         owner.page.evaluate(put, [member, {}])
+    # While attendance is off, whoever makes a role reads that the right does nothing yet.
+    owner.page.evaluate("(before) => send('PUT', `/api/v1/attendance/${here()}/settings`, { ...before, students: false })", seen["before"])
+    page = owner.open("tab-governance")
+    page.locator("#extraRoles > summary").click()
+    expect(page.locator("#crPermissionCategories .permission", has_text="Look after the lists of students")).to_contain_text("Does nothing yet. Attendance of students is switched off.")
     owner.page.evaluate("(before) => send('PUT', `/api/v1/attendance/${here()}/settings`, before)", seen["before"])
     assert not refused, refused
 

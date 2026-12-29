@@ -36,9 +36,10 @@ import os
 import uuid
 from typing import Any, Callable, Dict, FrozenSet, List, Optional, Tuple
 
-from backend import extra_rights
+from backend import extra_rights, institution_parts
 from backend.in_charge import InCharge
 from backend.core import (
+    ConflictError,
     OmniSpaceStore,
     PermissionDeniedError,
     TenantIsolationError,
@@ -1288,6 +1289,24 @@ class GovernanceEngine:
                 raise ValueError(f"{member['display_name']} may do more than {chief['display_name']}: {', '.join(more)}. Whoever is in charge needs at least the same rights.")
         member["in_charge"] = boss
 
+    def put_several_in_charge(self, actor_role: str, actor_tenant_id: str, target_tenant_id: str, member_ids: List[str], boss: str) -> Dict[str, Any]:
+        """All of these people into the charge of one person, or none of them."""
+        if actor_role not in ORG_AFFILIATED_ADMIN_ROLES or actor_tenant_id != target_tenant_id:
+            raise PermissionDeniedError("Only the admin of your institution decides who is in charge of whom.")
+        chosen = [self.member_by_id(target_tenant_id, member_id) for member_id in dict.fromkeys(member_ids)]
+        before = [m.get("in_charge") for m in chosen]
+        try:
+            for member in chosen:
+                self._put_in_charge(target_tenant_id, member, boss.strip().lower() or None)
+        except Exception:
+            for member, was in zip(chosen, before, strict=True):
+                member["in_charge"] = was
+            raise
+        self.charge.settle(target_tenant_id)
+        name = self.charge.name(target_tenant_id, boss.strip().lower() or None) or "the admins"
+        self._log_org_private_event(target_tenant_id, "MEMBER_UPDATED", f"Put {', '.join(m['display_name'] for m in chosen[:10])}{' and others' if len(chosen) > 10 else ''} in the charge of {name}.")
+        return {"in_charge": boss.strip().lower() or None, "name": name, "people": len(chosen)}
+
     def remove_org_member(
         self,
         actor_role: str,
@@ -1629,7 +1648,8 @@ class GovernanceEngine:
             owner = role.get("in_charge")
             preview = self._compute_role_preview_payload(role, org_roles, for_all)
             roles.append({
-                **copy.deepcopy(role), "permissions": _normalize_custom_role_permissions(role["permissions"]), "in_charge": owner, "in_charge_name": self.charge.name(target_tenant_id, owner),
+                **copy.deepcopy(role), "description": "" if role.get("description") == f"Custom organisational role: {role['name']}" else role.get("description", ""),  # said nothing, until 29 December 2026
+                "permissions": _normalize_custom_role_permissions(role["permissions"]), "in_charge": owner, "in_charge_name": self.charge.name(target_tenant_id, owner),
                 "not_counting": [k for k, v in extra_rights.current(role["permissions"]).items() if v == "ALLOW" and not self.charge.holds(target_tenant_id, owner, k)],
                 "assigned_member_count": sum(role["role_id"] in m.get("custom_role_ids", []) for m in members),
                 **{name: preview[name] for name in ("parent_role_name", "allowed_count", "inherited_count", "explicit_deny_count")}})
@@ -1637,7 +1657,8 @@ class GovernanceEngine:
             "tenant_id": target_tenant_id,
             "allow_multiple_custom_roles": bool(gov["org_workspaces"][target_tenant_id].get("allow_multiple_custom_roles", True)),
             "org_security_restrictions": for_all,
-            "permission_catalog": [{"key": r.key, "category": r.category, "label": r.label, "description": r.description, "basic": r.basic, "mine": self.charge.holds(target_tenant_id, helper, r.key)} for r in extra_rights.RIGHTS],
+            "permission_catalog": [{"key": r.key, "category": r.category, "label": r.label, "description": r.description, "basic": r.basic, "mine": self.charge.holds(target_tenant_id, helper, r.key),
+                                    "waits_for": institution_parts.waits_for(self.store, target_tenant_id, r.routes)} for r in extra_rights.RIGHTS],
             "helper": helper is not None,
             "roles": sorted(roles, key=lambda r: str(r["name"]).lower()),
             "members": [{
@@ -1679,7 +1700,7 @@ class GovernanceEngine:
             "role_id": rid,
             "tenant_id": target_tenant_id,
             "name": clean_name,
-            "description": description.strip() or f"Custom organisational role: {clean_name}",
+            "description": description.strip(),
             "scope_label": scope_label.strip() or "Assigned Scope Only",
             "parent_role_id": valid_parent,
             "status": "ACTIVE",
@@ -1717,11 +1738,15 @@ class GovernanceEngine:
         status: Optional[str] = None,
         parent_role_id: Optional[str] = None,
         in_charge: Optional[str] = None,
+        seen: Optional[str] = None,
     ) -> Dict[str, Any]:
+        """`seen`: the updated_at of the role when the form was opened, so that the second of two windows does not wipe out the first."""
         self._assert_org_custom_role_admin(actor_role, actor_tenant_id, target_tenant_id)
         gov = self._ensure_state()
         org_roles = gov["org_custom_roles"][target_tenant_id]
         role = self._their_role(target_tenant_id, role_id)
+        if seen is not None and seen != role.get("updated_at"):
+            raise ConflictError(f"The role {role['name']} was changed since you opened it, so nothing is saved. Press Change next to it to see it as it is now.")
         # everything is looked at before anything is changed
         owner = role.get("in_charge")
         if in_charge is not None:
@@ -2020,6 +2045,8 @@ class GovernanceEngine:
         for m in change:
             seen = [rid for rid in m.get("custom_role_ids", []) if rid != role_id and rid in org_roles and self.charge.sees_role(target_tenant_id, helper, org_roles[rid])]
             self.assign_member_custom_roles(actor_role, actor_tenant_id, target_tenant_id, m["member_id"], seen + [role_id] * (m["member_id"] in wanted))
+        if change:
+            org_roles[role_id]["updated_at"] = iso_now()
         return {"role_id": role_id, "name": role["name"], "people": sum(role_id in m.get("custom_role_ids", []) for m in self.members(target_tenant_id)), "changed": len(change)}
 
     def get_member_permission_evaluation(

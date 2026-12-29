@@ -174,6 +174,12 @@ def asked_kinds(text: str) -> List[str]:
     return [k for k, kind in KINDS.items() if k not in ("building", "other") and re.search(_said(kind), text)]
 
 
+def a_house_of_prayer(text: str) -> str:
+    """'temple', 'mosque' ...: people of one faith ask for theirs, and a prayer room for everybody is not that."""
+    found = re.search(r"\b(temple|mosque|chapel|church|gurdwara)(?:e?s)?\b", text.lower())
+    return found.group(1) if found else ""
+
+
 def wants_to_do(text: str) -> bool:
     """'Can I swim now?': whether the place for it is open."""
     m = _TO_DO_THERE.search(text)
