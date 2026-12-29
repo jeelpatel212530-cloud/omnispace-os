@@ -103,13 +103,13 @@ def table(sheets: List[Dict[str, Any]]) -> List[str]:
 
 
 def verdict(before: List[Dict[str, Any]], after: List[Dict[str, Any]]) -> Tuple[bool, List[str]]:
-    """Whether the trained model may take the place of today's one: clearly more rooms right, and in no group and in nothing else worse."""
+    """Whether the trained model may take the place of today's one: clearly more rooms right in all together, and in no group and in nothing else worse."""
     def same(sheets: List[Dict[str, Any]]) -> List[Any]:
         return [[s["drawing"], s["how"], [r["wanted"] for r in s["rooms"]]] for s in sorted(sheets, key=lambda s: (s["drawing"], s["rooms"][0]["wanted"], len(s["rooms"])))]
 
     if same(before) != same(after) or not before:
         return False, ["The two did not answer the same sheets, so nothing can be said."]
-    b, a, why = counted(before, TARGET), counted(after, TARGET), []
+    b, a, why = counted(before, tuple(GROUPS)), counted(after, tuple(GROUPS)), []
     if a["words"] - b["words"] < 0.02 * b["rooms"]:
         why.append(f"Not clearly better: {b['words']} before, {a['words']} after, of {b['rooms']}.")
     for how, name in GROUPS.items():
@@ -119,6 +119,9 @@ def verdict(before: List[Dict[str, Any]], after: List[Dict[str, Any]]) -> Tuple[
                 why.append(f"Worse on {name}, {what}: {x[key]} before, {y[key]} after.")
         if y["no answer"] > x["no answer"]:
             why.append(f"More sheets without an answer on {name}.")
+    if a["invented"] > b["invented"]:
+        why.append(f"More rooms with something wrong in them: {b['invented']} before, {a['invented']} after.")
+    a = counted(after, TARGET)
     share = a["words"] / (a["rooms"] or 1)
     return not why, [("Better: the trained model may take the place of today's one." if not why else "Keep today's model."), *why,
                      f"Every letter right in {share:.1%} of the rooms with words, without the poor photos. " + ("That is more than 95 %." if share > 0.95 else "That is not more than 95 %.")]
