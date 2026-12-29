@@ -3,12 +3,12 @@
 Written on 26 December 2026 and kept up to date by each Claude session. For the next one.
 State and order of work are in `progress.md`; this is only what one cannot see from the code.
 
-## 29 December 2026, evening: a detailed 3D view, on the branch `claude/detailed-3d-view`, NOT on `main`
+## 29 December 2026, night: a detailed 3D view, on `main`
 
-Jeel asked whether 2D and 3D can be drawn in more detail and said yes to a new view with materials, light, doors, windows and furniture, drawn by each person's own device. **It goes into `main` only after Jeel has seen the pictures and says so.**
+Jeel asked whether 2D and 3D can be drawn in more detail and said yes to a new view with materials, light, doors, windows and furniture, drawn by each person's own device. Built on the branch `claude/detailed-3d-view`; Jeel saw the pictures of the second version and said "Put it into main" (22:50). It is not deployed.
 What it does, what is made up and why Three.js: [building_design.md](building_design.md), "The two views in 3D". Worth knowing before you change something there:
 - `planView.both()` in `plan_view.js` decides which view is shown. `solid()` beside it is the old view, unchanged; keep it, because it is what a device without a graphics chip gets.
-- Jeel saw the first pictures and chose "More detail in the 3D" before `main`. So there are now light worked out for each room, fine furniture near the person, things on the walls, and more around the building; only in the two best levels.
+- After the first pictures Jeel chose "More detail in the 3D". So there are now light worked out for each room, fine furniture near the person, things on the walls, and more around the building; only in the two best levels.
 - `building_shapes.js`, `building_furniture.js`, `building_light.js` and `building_fine.js` only calculate and are tested with Node (`tests/test_building_3d.py`, 60 plans by chance, and every way of `way_inside.py` can be walked in the picture). `building_3d.js` draws.
 - A new file for the 3D view belongs into four places: `class="for-3d"` in `index.html`, `HASHED_ASSETS` in `scripts/sync_asset_version.py`, `SCRIPTS` in `scripts/make_3d_tryout.py`, and the list in `tests/test_building_3d.py`.
 - New names of Three.js in `building_3d.js` need `scripts/make_three.sh` once more (a test says so).
