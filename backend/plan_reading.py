@@ -21,7 +21,7 @@ from backend.prompts import READ_DRAWING, READ_ROOMS
 
 Box = Tuple[float, float, float, float]
 UNITS = (1.0, 0.001, 0.01, 0.0254, 0.3048)  # metres in one step of a drawing: metres, millimetres, centimetres, inches, feet
-USUAL_ROOM = 35.0  # square metres; the last thing to go by, when nothing says how large a drawing is
+USUAL_ROOM = 50.0  # square metres, half of a floor lies in rooms at least as large; the last thing to go by, when nothing says how large a drawing is
 DOOR = 0.95  # metres; the usual door, when a drawing does not say how large it is
 ON_ONE_SHEET = 12  # rooms that a model sees at once
 MOST_QUESTIONS = 12  # to a model for one file
@@ -211,8 +211,9 @@ def how_large(sheet: Dict[str, Any], said: Dict[int, Said], length: float = 0.0)
         guess = sheet["door"] / DOOR
         if can_be(guess):
             return guess, "door"
-    each = sorted(b[2] * b[3] for b in boxes)
-    return max((each[len(each) // 2] / USUAL_ROOM) ** 0.5, wide / geometry.MOST_LENGTH, 1e-6), "guess"
+    each, half = sorted((b[2] * b[3] for b in boxes), reverse=True), sum(b[2] * b[3] for b in boxes) / 2
+    room = next(a for n, a in enumerate(each) if sum(each[:n + 1]) >= half)  # counted by their size, so that many small pieces weigh little
+    return max((room / USUAL_ROOM) ** 0.5, wide / geometry.MOST_LENGTH, 1e-6), "guess"
 
 
 def hard_to_read(sheet: Dict[str, Any], metre: float) -> bool:

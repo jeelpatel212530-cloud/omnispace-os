@@ -6,9 +6,11 @@ import subprocess
 import sys
 import unittest
 from unittest import mock
+from unittest.mock import patch
 
 from backend import file_reading
-from backend.assistant_model import _other_language
+from backend.assistant_model import _other_language, numbers_in
+from backend.knowledge import Knowledge, Passage
 from backend.plan_files import read_plan
 from backend.plan_reading import how_large
 from tests import drawings
@@ -243,6 +245,31 @@ class TestTheModelOnAGraphicsCard(ModelCase):
         self.answers = [search, hindi]
         self.assertEqual(self.ask("किताब देर से लौटाने पर कितना जुर्माना लगता है और क्यों?")["response"], hindi)
 
+    def test_documents_come_first_when_the_language_is_wrong_too(self) -> None:
+        """Seen on an own server: it looked at the timetable, answered in English, was told only about the language, and never saw the document."""
+        self.add(LIBRARY)
+        question, hindi = "किताब late book देर से लौटाने पर कितना जुर्माना लगता है?", "देर से लौटाई गई किताब पर 5 रुपये प्रतिदिन लगते हैं।"
+        self.answers = [[("ask_campus", {"question": "What is on today?"})], "Nothing is scheduled today.", hindi]
+        with patch.object(Knowledge, "search", lambda *_a, **_k: [Passage("d", "Library.txt", "", "A late book costs 5 rupees a day.", 0.5, 0.3)]):
+            self.assertEqual(self.ask(question)["response"], hindi)
+        self.assertIn("5 rupees", self.tool_results())
+        self.assertIn("language of the question", self.asked[-1]["messages"][-1]["content"])
+
+    def test_the_first_answer_stays_when_the_second_is_worse(self) -> None:
+        self.add(LIBRARY)
+        good = "A late book costs 5 rupees a day."
+        for worse in ("Un libro cuesta 77 rupias.", "", "I have booked it for you."):
+            with self.subTest(worse):
+                self.answers = [[("search_documents", {"query": "late book"})], good, worse]
+                said = self.ask("¿Cuánto cuesta un libro devuelto tarde y por qué?")
+                self.assertEqual((said["llm_provider"], said["response"]), ("local_llm", good))
+                self.assertEqual(self.answers, [])
+
+    def test_a_point_between_thousands(self) -> None:
+        for said, meant in (("4.500 rupias", {"4500"}), ("4\u202f500 roupies", {"4500"}), ("4\xa0500 roupies", {"4500"}), ("1.250.000", {"1250000"}), ("18.30 Uhr", {"18", "30"}), ("3.5 m", {"3", "5"}), ("Raum 101 500", {"101", "500"})):
+            with self.subTest(said):
+                self.assertEqual(numbers_in(said), meant)
+
     def test_a_choice_between_free_rooms_is_made(self) -> None:
         look = [("find_free_rooms", {"day": "tomorrow", "start": "15:00", "end": "16:00", "people": "20"})]
         self.answers = [look, "I do not know which room to take for your chess club.", "Take A101: it is free, and all of you fit in."]
@@ -269,6 +296,13 @@ class TestSizes(unittest.TestCase):
         self.assertEqual(source, "unit")
         self.assertAlmostEqual(metre, 25.0, delta=0.1)
         self.assertEqual(how_large(sheet, {}, 60)[1], "length")
+
+    def test_cupboards_do_not_make_a_guessed_building_larger(self) -> None:
+        """A real dormitory, read as 8 rooms and 12 pieces of its walls, became 117 metres long."""
+        rooms = [[(300.0 * k, 0.0, 300.0, 250.0)] for k in range(8)] + [[(100.0 * k, 260.0, 60.0, 60.0)] for k in range(12)]
+        metre, source = how_large({"rooms": rooms, "door": 0.0}, {})
+        self.assertEqual(source, "guess")
+        self.assertTrue(40 < 2400 / metre < 80, 2400 / metre)
 
 
 if __name__ == "__main__":
