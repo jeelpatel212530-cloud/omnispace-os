@@ -37,7 +37,7 @@ def run(out: Path, drawings: int, seed: int, shard: Tuple[int, int]) -> None:
     model.seconds = 1500
     made: List[Dict[str, Any]] = []
     numbers = range(shard[0] - 1, drawings, shard[1])
-    with apart(1) as pool:
+    with apart() as pool:
         drawn = pool.map(one, [(seed * 100_000 + k, True) for k in numbers], chunksize=1)
     for k, sheets in zip(numbers, drawn, strict=True):
         for sheet in sheets:
