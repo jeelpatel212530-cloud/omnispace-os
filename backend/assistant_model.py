@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Sequence
 
 from backend.knowledge import Passage, words
 from backend.local_llm import LocalModelError
-from backend.other_languages import NAMES, language_of, say
+from backend.other_languages import NAMES, language_of, say, with_its_day
 from backend.prompts import CAMPUS, SAY_IN, TRANSLATE
 from backend.quantities import in_digits, quantities
 
@@ -134,9 +134,9 @@ def in_simple_english(model: AiModel, question: str) -> Optional[str]:
         said = model.chat([{"role": "system", "content": TRANSLATE.text}, {"role": "user", "content": question}], None, monotonic() + model.seconds / 2, short=True)["content"] or ""
     except LocalModelError:
         return None
-    said = re.sub(r"\s+", " ", said).strip().strip("\"'“”").strip()
+    said = with_its_day(question, re.sub(r"\s+", " ", said).strip().strip("\"'“”").strip())
     was, now = numbers_in(question), numbers_in(said)
-    if not said or len(said) > 2 * len(question) + 60 or not said.isascii() and _script(said) != "LATIN" or set(_CODE.findall(question)) != set(_CODE.findall(said)):
+    if not said or len(said) > 2 * len(question) + 60 or re.search(r"\bkitn[aei]\b", said) or not said.isascii() and _script(said) != "LATIN" or set(_CODE.findall(question)) != set(_CODE.findall(said)):
         return None
     small = {str(n) for n in range(25)}  # "two" may become 2, and "3 baje" 15:00
     return said if was <= _given([said]) | {str(int(n) - 12) for n in now if 12 < int(n) < 24} and now <= _given([question]) | small else None

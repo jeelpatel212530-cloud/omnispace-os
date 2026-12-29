@@ -10,7 +10,7 @@ from backend import deps
 from backend.assistant_model import in_simple_english, not_english, numbers_in
 from backend.knowledge import for_readers
 from backend.local_llm import ANSWER_TOKENS, SHORT_TOKENS, LocalModel
-from backend.other_languages import SAY, language_of
+from backend.other_languages import SAY, language_of, with_its_day
 from tests.campus_case import COLLEGE
 from tests.test_knowledge import ModelCase
 
@@ -137,6 +137,15 @@ class TestWithAModel(ModelCase):
         self.assertIn("20 minutes", self.ask("How early do I have to show up for a test?")["response"])
         self.answers = []
         self.assertIn("no bookings", self.ask("What do I have tomorrow?")["response"])
+
+    def test_a_translation_does_not_lose_the_day(self) -> None:
+        self.answers = ["Book S102 from 11:00 to 12:00 for 40 people."]
+        said = self.ask("मुझे कल 11:00 से 12:00 तक 40 लोगों के लिए S102 चाहिए, इंतज़ाम कर दीजिए।", self.teacher)
+        self.assertEqual(said["suggestion"], "Book S102 from 11:00 to 12:00 for 40 people tomorrow.")
+        self.assertIn("Booked S102", self.ask(said["suggestion"], self.teacher)["response"])
+        for question, english, right in (("Übermorgen ab 9 Uhr", "Is A101 free tomorrow from 9:00?", "Is A101 free the day after tomorrow from 9:00?"), ("வெள்ளிக்கிழமை எந்தப் படம்?", "Which film is shown?", "Which film is shown on Friday?"),
+                                         ("ગઈકાલે કોણ આવ્યું?", "Who came?", "Who came?"), ("Abierto de 8 de la mañana a 9", "Open from 8 to 9?", "Open from 8 to 9?"), ("Demain à 9h", "Tomorrow at 9?", "Tomorrow at 9?")):
+            self.assertEqual(with_its_day(question, english), right)
 
     def test_one_word_of_the_rooms_does_not_make_it_a_question_about_rooms(self) -> None:
         self.add("Wi-Fi in the hostel costs nothing. Ragging is reported to the dean of students, also without a name. A change of the hostel room is asked for in writing.", "Living here.txt")

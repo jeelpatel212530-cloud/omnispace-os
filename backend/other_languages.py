@@ -265,3 +265,32 @@ SAY = {
 def say(what: str, question: str) -> str:
     """One of the sentences above, in the language of the question."""
     return SAY[what][language_of(question)]
+
+
+# The words for a day, because a small model leaves them out when it translates ("कल 3 बजे" became "at 3 o'clock"), and then the wrong day would be booked.
+# कल and কাল also mean yesterday, so they count only where nothing speaks of the past.
+_DAY_IN = (
+    ("the day after tomorrow", r"übermorgen|après-demain|pasado\s+mañana|परसों|परवा|પરમ\s?દિવસે|நாளை\s?மறுநாள்|নাளை\s?மறுதினம்|পরশু|parso|parson"),
+    ("tomorrow", r"morgen(?!s)|demain|(?<!la )(?<!pasado )mañana|कल|उद्या|(?:આવતી\s?)?(?<!ગઈ )(?<!ગઈ)કાલે|நாளை|আগামী\s?কাল|কাল|kal|kaale"),
+    ("on Monday", r"montag|lundi|lunes|सोमवार\w*|સોમવાર\w*|திங்கட்?\w*|সোমবার\w*|somvaa?r"), ("on Tuesday", r"dienstag|mardi|martes|मंगलवार\w*|मंगळवार\w*|મંગળવાર\w*|செவ்வாய்\w*|মঙ্গলবার\w*|mangalvaa?r"),
+    ("on Wednesday", r"mittwoch|mercredi|miércoles|बुधवार\w*|બુધવાર\w*|புதன்\w*|বুধবার\w*|budhvaa?r"), ("on Thursday", r"donnerstag|jeudi|jueves|गुरुवार\w*|गुरूवार\w*|ગુરુવાર\w*|வியாழ\w*|বৃহস্পতিবার\w*|guruvaa?r"),
+    ("on Friday", r"freitag|vendredi|viernes|शुक्रवार\w*|શુક્રવાર\w*|வெள்ளி\w*|শুক্রবার\w*|shukravaa?r"), ("on Saturday", r"samstag|sonnabend|samedi|sábado|शनिवार\w*|શનિવાર\w*|சனிக்?\w*|শনিবার\w*|shanivaa?r"),
+    ("on Sunday", r"sonntag|dimanche|domingo|रविवार\w*|રવિવાર\w*|ஞாயிறு?\w*|রবিবার\w*|ravivaa?r"),
+)
+_DAY_NAMED = [(english, re.compile(rf"(?<![\w])(?:{words})(?![\w])", re.I)) for english, words in _DAY_IN]
+_A_DAY = re.compile(r"\b(?:today|tonight|tomorrow|yesterday|(?:mon|tues|wednes|thurs|fri|satur|sun)days?|\d{4}-\d\d-\d\d|\d{1,2}(?:st|nd|rd|th)?\s+(?:january|february|march|april|may|june|july|august|september|october|november|december))\b", re.I)
+_PAST = re.compile(r"\b(?:was|were|did|had|went|yesterday|ago|last)\b", re.I)
+
+
+def with_its_day(question: str, english: str) -> str:
+    """The translation, with the day in it if the question names one and the translation lost it."""
+    meant = [day for day, words in _DAY_NAMED if words.search(question)]
+    if "the day after tomorrow" in meant and re.search(r"(?<!after )\btomorrow\b", english):
+        return re.sub(r"(?<!after )\btomorrow\b", "the day after tomorrow", english, count=1)
+    if "the day after tomorrow" in meant:
+        meant = [day for day in meant if day != "tomorrow"]
+    if len(meant) != 1 or _A_DAY.search(english) or meant[0] == "tomorrow" and _PAST.search(english):
+        return english
+    end = re.search(r"[\s.?!]*$", english)
+    at = end.start() if end else len(english)
+    return f"{english[:at]} {meant[0]}{english[at:].strip()}"

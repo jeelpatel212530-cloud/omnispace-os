@@ -145,7 +145,9 @@ def good(ask: Ask, text: str, suggestion: str) -> List[str]:
             more = {k for k in more if k in ("students", "day", "first_day", "last_day")}
         return [f"form {said}"] if more or any(said.get(k) != v for k, v in ask.form.items()) else []
     if ask.proposes:
-        return [f"proposed {suggestion or 'nothing'}"] if not suggestion or not all(re.search(p, suggestion, re.I) for p in ask.proposes) else []
+        from backend.assistant_reading import asked_change, plain as read
+        said_so = (p for p in ask.proposes if p != r"^report" or asked_change(read(suggestion)) != "fault")  # "The ceiling in B104 is leaking" is a report as well
+        return [f"proposed {suggestion or 'nothing'}"] if not suggestion or not all(re.search(p, suggestion, re.I) for p in said_so) else []
     said = plain(text)
     units = {n: {unit for m, unit in quantities(ask.text) if m == n and unit} for n, _ in quantities(ask.text)}
     wrong = [f"{n} {other}" for n, right in units.items() if right and (other := other_unit(n, right, in_digits(said)))]
@@ -231,6 +233,7 @@ def main() -> None:
     from backend.prompts import SAY_IN, TASK, TRANSLATE
     from tests.campus_case import COLLEGE, CampusCase
     from tests.test_access_control import AccessControlCase
+    from training.gather import means_the_same
 
     hint, warmth, said_by_model, calls = [""], [0.0], [], []  # type: ignore[var-annotated]
     chat, invoke = LocalModel.chat, SpatialGPUAdapter.invoke
@@ -309,6 +312,8 @@ def main() -> None:
                 continue
             messages, tools = of_it[-1]["messages"], of_it[-1]["tools"] or next((c["tools"] for c in of_it if c["tools"]), None)
             if sum(m["role"] == "user" for m in messages) != 1:
+                continue
+            if step == "into English" and not means_the_same(messages[1]["content"], str(messages[-1]["content"])):
                 continue
             learn = [n for n, m in enumerate(messages) if m["role"] == "assistant" and not str((m.get("tool_calls") or [{"id": ""}])[0].get("id")).startswith("ready-")]
             for m in messages:
