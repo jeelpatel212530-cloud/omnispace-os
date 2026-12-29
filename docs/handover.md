@@ -17,7 +17,7 @@ before OpenCV is loaded, so the size is read from the head of the file first. On
 |---|---|---|
 | Own roles, whoever adds somebody is in charge of them | Built, tested, in the browser too. Codex tested `0e180b5` and its findings are corrected; Gemini's report is still to come | [extra_roles.md](extra_roles.md), `backend/in_charge.py` |
 | Other places on the campus | The same | [places.md](places.md), `backend/amenities.py` |
-| Plans from drawings and photos | Built. 9 of 10 rooms on test drawings, at best half on real old plans, measured on GitHub (*Run workflow*, *plans*). Round 3 of the tests comes for it | [plans_from_drawings.md](plans_from_drawings.md) |
+| Plans from drawings and photos | Built. 9 of 10 rooms on test drawings, at best a little over half on real old plans, measured on GitHub (*Run workflow*, *plans*). Round 3 of the tests comes for it | [plans_from_drawings.md](plans_from_drawings.md) |
 
 **Gemini, second round (29 December, on `0e180b5`): 33 of 35 rows passed.**
 

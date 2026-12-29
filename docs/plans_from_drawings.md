@@ -63,9 +63,9 @@ Measured on 29 December 2026. "At the right place" means that the found room and
 
 | Drawing | Rooms at the right place |
 | --- | --- |
-| Measured drawing of a dormitory, clean | 6 of 12, and 14 pieces too many |
-| Photo of an old, creased copy of a school | 2 of 10, and 24 pieces too many |
-| House as a coloured SVG, two floors on one sheet | 1 of 13 |
+| Measured drawing of a dormitory, clean | 7 of 12, and 9 pieces too many |
+| Photo of an old, creased copy of a school | 2 of 10, and 47 pieces too many |
+| House as a coloured SVG, two floors on one sheet | 2 of 13 |
 | Sketch by hand with open rooms | 0 of 7 |
 
 **Names and kinds**, read by `qwen3-vl:4b-instruct` in the rooms that were at the right place:
