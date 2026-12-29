@@ -39,7 +39,7 @@ from backend.exams import CannotPlan
 from backend.foresight import CannotLookAhead
 from backend.local_llm import LocalModelError
 from backend.prompts import FOR_A_MODEL, TASK
-from backend.quantities import quantities
+from backend.quantities import in_digits, quantities
 
 READ, DRAFT, CHECK, CHANGE = "READ", "DRAFT", "CHECK", "CHANGE"
 ASKING, QUEUED, RUNNING, NEEDS_YES, DONE, FAILED, CANCELLED = "ASKING", "QUEUED", "RUNNING", "NEEDS_YES", "DONE", "FAILED", "CANCELLED"
@@ -189,6 +189,11 @@ def recognised(text: str) -> str:
     return next((name for name, wish in _WISHES if wish.search(plain)), "")
 
 
+def times_in(text: str) -> List[str]:
+    """The times of day in "de 8h00 à 9h30" or "10:00 bis 11 Uhr", in order."""
+    return [f"{int(h):02d}:{m or '00'}" for h, m in re.findall(r"(?<![\d:.-])([01]?\d|2[0-3])(?::|\s?h(?![a-z])|\s?uhr\b\s?)([0-5]\d)?(?![\d-])", text, re.I)]
+
+
 def read_args(name: str, text: str, now: datetime) -> Dict[str, Any]:
     """What the sentence says for this task. What it does not say is asked for."""
     plain = reading.plain(text)
@@ -196,8 +201,9 @@ def read_args(name: str, text: str, now: datetime) -> Dict[str, Any]:
         return {"text": text}
     if name in ("EXAMS", "ROOMS"):
         found: Dict[str, Any] = read_period(plain, now.date())
-        minutes = re.search(r"\b(\d{2,3})[- ]?min", plain)
-        hours = re.search(r"\b(\d)(?:[- ]?hours?|h)\b", plain)
+        counted = in_digits(plain)  # "two hours each"
+        minutes = re.search(r"\b(\d{2,3})[- ]?min", counted)
+        hours = re.search(r"\b(\d)(?:[- ]?hours?|h)\b", counted)
         if name == "EXAMS" and (minutes or hours):
             found["minutes"] = int(minutes.group(1)) if minutes else int(hours.group(1)) * 60  # type: ignore[union-attr]
         if name == "ROOMS":
@@ -381,6 +387,9 @@ class Supervisor:
                         lengths = {n for n, unit in quantities(text) if unit == "minute" and n.isdigit()} | {str(int(float(n) * 60)) for n, unit in quantities(text) if unit == "hour"}
                         if len(lengths) == 1:
                             args["minutes"] = int(lengths.pop())  # the usual length may not take its place without a word
+                    at = times_in(text)
+                    if name == "SEATS" and len(at) == 2 and at[0] < at[1]:  # "de 8h00 à 9h30", which the model left out
+                        args = {"start": at[0], "end": at[1], **args}
                     if name == "SEATS" and "students" not in args and "day" not in args:  # "How many seats does S102 have?" is no wish for seats
                         return "", {}, model.name, calls
                     return name, {**args, **({"text": text} if name == "BUILDING" else {})}, model.name, calls

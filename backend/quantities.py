@@ -118,7 +118,7 @@ def saved(question: str, sources: Sequence[str]) -> List[str]:
     return []
 
 
-_PRICE = re.compile(r"\b(?:costs?|price|pay|charged?|fees?|fine|how\s+much|kosten?|kostet|zahlen?|bezahlen?|combien|coûte\w*|paye\w*|payer|cu[aá]nto|cuesta\w*|pag\w+|kitn[aei]|paise)\b|कितन|रुपय|पैसे|किती|કેટલ|રૂપિય|எவ்வளவு|কত|টাকা", re.I)
+_PRICE = re.compile(r"\b(?:costs?|price|pay|charged?|fees?|fine|how\s+much|owe|kosten?|kostet|zahlen?|bezahlen?|combien|coûte\w*|paye\w*|payer|cu[aá]nto|cuesta\w*|pag\w+|kitn[aei]|paise)\b|कितन|रुपय|पैसे|किती|કેટલ|રૂપિય|எவ்வளவு|কত|টাকা", re.I)
 
 
 def worked_out(question: str, sources: Sequence[str]) -> List[str]:
@@ -136,15 +136,21 @@ def worked_out(question: str, sources: Sequence[str]) -> List[str]:
         if first and len(many) == 1:
             one, more, n = int(first[1]), int(first[2]), many[0]
             return [f"{n} of them cost {one} + {n - 1} times {more} = {one + (n - 1) * more} rupees."]
+        free = re.search(r"\b(\d+)\s+free\b[^.]*?\b(?:further|other|additional|more|next|extra)\b[^.]*?(\d+)\s*rupees", text, re.I)  # "3 free tickets; every further ticket costs 70 rupees"
+        if free and len(many) == 1:
+            n, none, more = many[0], int(free[1]), int(free[2])
+            return [f"{none} are free, so {n} of them cost {max(0, n - none)} times {more} = {max(0, n - none) * more} rupees."]
         for price, step, unit in re.findall(r"(\d+)\s*rupees\s+(?:for|per)\s+(?:every|each)?\s*(\d+)\s*(minutes|hours|days|weeks|kilograms|pages|kilometres)", text, re.I):
             for n, theirs in asked:
                 if theirs == unit_at(unit) and theirs and n.isdigit() and int(step) and int(n) % int(step) == 0 and int(n) > int(step):
                     return [f"{n} {unit} are {int(n) // int(step)} times {step} {unit}, so {int(n) // int(step)} times {price} rupees = {int(n) // int(step) * int(price)} rupees."]
         # "140 rupees an hour" for three hours, and "Breakfast costs 40 rupees" for three people
-        for price, unit in re.findall(r"(\d+)\s*rupees\s+(?:an?|per|each|for\s+(?:an?|each|every))\s+(minute|hour|day|week|month|year|kilogram|night)", text, re.I):
+        for price, unit, each in re.findall(r"(\d+)\s*rupees\s+(?:an?|per|each|for\s+(?:an?|each|every))\s+(minute|hour|day|week|month|year|kilogram|night)(\s+each\b)?", text, re.I):
             for n, theirs in asked:
                 if n.isdigit() and 1 < int(n) < 100 and theirs and theirs == unit_at(unit):
-                    return [f"{n} times {price} rupees is {int(n) * int(price)} rupees."]
+                    if each and len(many) == 1:  # "2 rupees a day each", for 3 books and 4 days
+                        return [f"{many[0]} times {n} times {price} rupees is {many[0] * int(n) * int(price)} rupees."]
+                    return [f"{n} {unit}s at {price} rupees each are {int(n) * int(price)} rupees."]
         prices = [n for n, unit in quantities(text) if unit == "rupee"]
         if len(prices) == 1 and len(many) == 1 and many[0] <= 20 and prices[0].isdigit() and not any(unit in ("rupee", "day", "hour", "week") for _, unit in asked) and not re.search(r"\bfor\s+\d|\btogether\b|\bgroup\b|\bfine\b", text, re.I):
             return [f"{many[0]} times {prices[0]} rupees is {many[0] * int(prices[0])} rupees."]

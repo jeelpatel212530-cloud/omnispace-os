@@ -348,7 +348,9 @@ class TestTheModel(ModelCase):
         question = "How much does a late book cost after 7 days?"
         self.answers = ["5 rupees a day for 7 days, that is 35 rupees."]
         self.assertEqual(self.ask(question)["llm_provider"], "local_llm")
-        for wrong in ("That is 35 rupees.", "5 rupees a day for 7 days, that is 45 rupees.", "7 rupees a day.", "7 rupees a day, from 9:00 on 1 desk."):
+        self.answers = ["That is 35 rupees."]  # the program has worked it out as well
+        self.assertEqual(self.ask(question)["response"], "That is 35 rupees.")
+        for wrong in ("That is 45 rupees.", "5 rupees a day for 7 days, that is 45 rupees.", "7 rupees a day.", "7 rupees a day, from 9:00 on 1 desk."):
             self.answers = [wrong, wrong]
             self.assertNotEqual(self.ask(question)["llm_provider"], "local_llm", wrong)
 

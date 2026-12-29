@@ -108,7 +108,7 @@ _DIRECTIONS_TO = re.compile(
 _OPENING = re.compile(r"\bopen(?:s|ing)?\b|\bclos(?:e|es|ed|ing)\b|\b(?:hours|timings?)\b")
 _ABOUT_PLACE = re.compile(rf"{DIRECTIONS.pattern}|{_OPENING.pattern}|\b(?:where|which|what|how\s+many|how\s+much|is\s+there|are\s+there|do\s+(?:we|you)\s+have|does|tell\s+me|list|show)\b")
 _MINE = re.compile(rf"(?<!for )\bmy\b.*\b(?:{reading._BOOKED_THING}|schedule|timetable|rooms?)\b|\b(?:do\s+i\s+have(?!\s+to\b)|have\s+i\s+booked|did\s+i\s+book|am\s+i\s+teaching|i\s+booked)\b")
-_REPAIRS = re.compile(r"\b(?:repairs?(?!\s+(?:caf[eé]|shops?|workshops?|kits?|courses?|class(?:es)?|clubs?|corner|day|guide|evening|stations?)\b)|(?:^|(?:open|late|overdue|pending|new|repair|fault|service|maintenance|facility|my|our|your|the|these|those|all|any|many|of|on|list|show|assigned|urgent|which|what)\s+)tickets?(?!\s+(?:cost|price|fee|kitne|kitni|to|for\s+the)s?\b)|work\s+orders?|faults?|maintenance)\b")
+_REPAIRS = re.compile(r"\b(?:repairs?(?![\s-]+(?:caf[eé]|shops?|workshops?|kits?|courses?|class(?:es)?|clubs?|corner|day|guide|evening|stations?)\b)|(?:^|(?:open|late|overdue|pending|new|repair|fault|service|maintenance|facility|my|our|your|the|these|those|all|any|many|of|on|list|show|assigned|urgent|which|what)\s+)tickets?(?!\s+(?:cost|price|fee|kitne|kitni|to|for\s+the)s?\b)|work\s+orders?|faults?|maintenance)\b")
 _HOW_REPAIRS_GO = re.compile(r"\bhow\s+(?:long|much|quick\w*|fast|soon|do|can)\b|\bdo(?:es)?\s+(?:the\s+)?(?:campus|college|university|school|institute|you|we)\b|\bwho\s+(?:does|do|pays?|repairs?)\b|\bcosts?\b")
 _SUMMARY = re.compile(
     r"\b(?:campus\s+(?:status|summary|overview|briefing|occupancy)|status\s+briefing|(?:daily|live|campus)\s+(?:campus\s+)?briefing|briefing|room\s+summary"
@@ -128,6 +128,7 @@ _WHERE_PEOPLE_LIVE = re.compile(r"\b(?:hostels?|dorm\w*|residences?|guest\s*hous
 _MY_OTHER_THING = re.compile(r"\bmy\s+(?!own\b|last\b|next\b|rooms?\b|requests?\b|orders?\b)(?!(?:\w+\s+)?(?:%s)\b)\w+" % reading._BOOKED_THING)
 _TO_CHANGE = re.compile(r"\b(?:chang(?:e|ing)|swap|exchange|transfer|switch)\b")
 _IN_WHICH_ROOM = re.compile(r"\b(?:which|what)\s+(?:room|hall|classroom|lab)\s+(?:is|are|will)\s+(?:the|my|our|there)\b")
+_ROOM_WORDS = ("room", "classroom", "hall", "lab", "laboratory", "auditorium", "lesson", "class", "course", "group", "students", "tomorrow", "afternoon", "morning", "evening")
 _NO_THING = set(words("hall seminar lecture meeting conference space spot place free available empty vacant unused anything something everything nothing one ones people persons please still book booking reserve report release check claim say tell how what which who when where can could may do does is are"))
 _HOW_MANY_ROOMS = re.compile(r"\bhow\s+many\s+(?:rooms|spaces|halls|classrooms)\b")
 _FREE = re.compile(r"\b(?:free|available|availability|empty|vacant|unoccupied|unused|idle|unbooked)\b")
@@ -782,6 +783,10 @@ class AICopilotAgent:
             if not lives and (about_rooms or tool == "timetable" and self._things(a) & set(words(answer.text))):  # "Where is chemistry tomorrow?"
                 return False
             return own_model and (lives or tool != "my_bookings") or self._in_documents(a, text, one_word=own_model)
+        # "Can I reserve a practice room for three hours?" when no such room is in the list, but a document speaks of practice rooms
+        asks_leave = tool in ("nothing_changed", "question_guard") and re.match(r"(?:can|may|could)\s+(?:i|we)\s+(?:book|reserve)\b", text) and self._things(a) - set(words(" ".join(_ROOM_WORDS)))
+        if asks_leave and self._in_documents(a, text, one_word=True):
+            return True
         if tool == "nothing_changed" and (not _MY_OTHER_THING.search(text) or re.search(r"\b(?:not|don'?t|never|stop)\b", text)):
             return False
         other_thing = not _ROOM_AFFAIRS.search(text) and bool(self._things(a))

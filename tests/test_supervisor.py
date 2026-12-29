@@ -49,6 +49,13 @@ class TestUnderstanding(unittest.TestCase):
         for text in ("soon", "in march 2020", "2027-02-31 to 2027-03-01"):
             self.assertEqual(sv.read_period(text, today), {}, text)
 
+    def test_the_length_of_exams_in_words(self) -> None:
+        self.assertEqual(sv.read_args("EXAMS", "Make the exam plan from 2027-12-01 to 2027-12-10, two hours each", NOW)["minutes"], 120)
+
+    def test_times_in_other_languages(self) -> None:
+        for text, times in (("Il faut des salles pour 95 étudiants le 2027-09-20 de 8h00 à 9h30", ["08:00", "09:30"]), ("am 2027-09-20 von 10:00 bis 11 Uhr", ["10:00", "11:00"]), ("95 students on 2027-09-20", [])):
+            self.assertEqual(sv.times_in(text), times)
+
     def test_seats(self) -> None:
         self.assertEqual(sv.read_args("SEATS", "Allocate rooms for 2,000 students tomorrow from 10 am to 12 pm", NOW),
                          {"students": 2000, "day": "2026-12-28", "start": "10:00", "end": "12:00"})
