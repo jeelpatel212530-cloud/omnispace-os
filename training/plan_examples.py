@@ -16,7 +16,9 @@ import base64
 import json
 import multiprocessing
 import random
+import re
 import string
+from functools import partial
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -95,12 +97,13 @@ def _made_worse(picture: Any, how: str, luck: random.Random) -> Any:
 HOW = ("clean", "scan", "photo", "photo", "poor photo", "poor photo")
 
 
-def one(job: Tuple[int, bool]) -> List[Dict[str, Any]]:
+def one(job: Tuple[int, bool], together: int = 0) -> List[Dict[str, Any]]:
     """The sheets with cut out rooms of one drawing, and what is written in each room."""
     seed, exam = job
     from backend.pictures import jpeg
     from backend.plan_files import read_plan
     from backend.plan_reading import ON_ONE_SHEET, _cut_out, understood
+    together = together or ON_ONE_SHEET
     from backend.prompts import READ_ROOMS
     from tests import drawings
     luck = random.Random(f"{'exam' if exam else 'training'} {seed}")
@@ -126,14 +129,67 @@ def one(job: Tuple[int, bool]) -> List[Dict[str, Any]]:
     numbers = [n for n in range(len(rooms)) if n in right and (exam or readable(right[n]))]
     luck.shuffle(numbers)
     made = []
-    for start in range(0, len(numbers), ON_ONE_SHEET):
-        some = numbers[start:start + ON_ONE_SHEET]
+    for start in range(0, len(numbers), together):
+        some = numbers[start:start + together]
         answer = {}
         for k, n in enumerate(some, 1):
             text = _written(right[n], sizes)
             answer[str(k)] = {"text": text, "kind": (understood(text).kind or right[n]["kind"]) if text else ""}  # as the app understands these words
         made.append({"how": how, "picture": _cut_out(sheet, some), "system": READ_ROOMS.text, "ask": f"There are {len(some)} rooms, No. 1 to No. {len(some)}.", "answer": answer})
     return made
+
+
+PLAN_REWARD = {"words": 1.0, "kind": 0.5, "invented": -2.0, "wrong digit": -1.5, "wrong words": -1.0, "missing": -1.0, "wrong kind": -0.5}
+
+
+def points(wanted: Dict[str, Dict[str, str]], said: Dict[str, Any]) -> Tuple[float, List[str]]:
+    """
+    The reward of one reading, for each room: every letter right or not, a wrong digit costs more than a wrong letter, and words or rooms that are not there
+    cost the most. To say nothing brings nothing. Shared evenly, so that a large sheet counts no more than a small one.
+    """
+    def plain(text: Any) -> str:
+        return "".join(c for c in str(text or "").lower() if c.isalnum())
+
+    found = ["invented" for k in said if k not in wanted]
+    for k, room in wanted.items():
+        one = said.get(k) if isinstance(said.get(k), dict) else {}
+        right, read = plain(room["text"]), plain(one.get("text"))  # type: ignore[union-attr]
+        if not right:
+            found += ["invented"] if read else []
+            continue
+        digits, theirs = re.findall(r"\d+", right), re.findall(r"\d+", read)
+        found.append("words" if read == right else "missing" if not read else "invented" if not {*_words(room["text"])} & {*_words(str(one.get("text")))} else "wrong digit" if digits != theirs else "wrong words")  # type: ignore[union-attr]
+        found.append("kind" if one.get("kind") == room["kind"] else "wrong kind")  # type: ignore[union-attr]
+    return round(sum(PLAN_REWARD[f] for f in found) / max(1, len(wanted)), 3), found
+
+
+def _words(text: str) -> List[str]:
+    return [w for w in re.split(r"\W+", text.lower()) if len(w) > 1]
+
+
+_LOOKS_LIKE = {"0": "8", "8": "0", "1": "7", "7": "1", "3": "8", "5": "6", "6": "5", "2": "7", "4": "1", "9": "0"}
+
+
+def worse(answer: Dict[str, Dict[str, str]], luck: random.Random) -> Dict[str, Dict[str, str]]:
+    """The same reading with the mistakes that the untrained model made in its first exam: digits that look alike, one label for several rooms, words for an empty room, a label left out."""
+    out = json.loads(json.dumps(answer))
+    named, empty = [k for k, r in out.items() if r["text"]], [k for k, r in out.items() if not r["text"]]
+    ways = ["digit"] * 3 + ["left out", "same label", "made up"] + (["empty"] * 3 if empty else [])
+    for way in luck.sample(ways, 2):
+        k = luck.choice(named) if named else ""
+        if way == "digit" and k and re.search(r"\d", out[k]["text"]):
+            at = luck.choice([m.start() for m in re.finditer(r"\d", out[k]["text"])])
+            out[k]["text"] = out[k]["text"][:at] + _LOOKS_LIKE[out[k]["text"][at]] + out[k]["text"][at + 1:]
+        elif way == "left out" and k:
+            out[k] = {"text": "", "kind": ""}
+        elif way == "same label" and len(named) > 1:
+            one, other = luck.sample(named, 2)
+            out[one] = dict(out[other])
+        elif way == "made up" and k:
+            out[k] = {"text": f"{luck.randrange(100, 999)}\n{luck.choice(('Lecture Room', 'Office', 'Computer Lab'))}", "kind": luck.choice(("lecture_hall", "office", "computer_lab"))}
+        elif way == "empty" and empty:
+            out[luck.choice(empty)] = {"text": luck.choice(("Corridor", "Office", "Store")), "kind": luck.choice(("corridor", "office", "storage_room"))}
+    return out
 
 
 def apart(at_once: Optional[int] = None) -> Any:
@@ -147,11 +203,12 @@ def main() -> None:
     args.add_argument("--sheets", type=int, default=400, help="drawings")
     args.add_argument("--seed", type=int, default=1)
     args.add_argument("--exam", action="store_true")
+    args.add_argument("--together", type=int, default=0, help="rooms on one sheet, usually as many as in the app. Fewer for the training with rewards, which has to read each sheet several times")
     a = args.parse_args()
     a.folder.mkdir(parents=True, exist_ok=True)
     n = 0
     with apart() as pool, (a.folder / "sheets.jsonl").open("w", encoding="utf-8") as out:
-        for made in pool.imap(one, [(a.seed * 100_000 + k, a.exam) for k in range(a.sheets)], chunksize=1):
+        for made in pool.imap(partial(one, together=a.together), [(a.seed * 100_000 + k, a.exam) for k in range(a.sheets)], chunksize=1):
             for sheet in made:
                 n += 1
                 (a.folder / f"{n:05d}.jpg").write_bytes(base64.b64decode(sheet.pop("picture")))

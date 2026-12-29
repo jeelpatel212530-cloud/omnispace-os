@@ -193,6 +193,20 @@ class TestTheModelThatReadsPlans(unittest.TestCase):
         learned, asked = ({n for names in side.values() for n in names} for side in NAMES)
         self.assertFalse(learned & asked)
 
+    def test_mistakes_cost_and_saying_nothing_brings_nothing(self) -> None:
+        from training.plan_examples import points, worse
+        right = {"1": {"text": "K.231\nPhysics Lab", "kind": "wet_lab"}, "2": {"text": "", "kind": ""}, "3": {"text": "205\nOffice", "kind": "office"}}
+        best = points(right, right)[0]
+        digit = points(right, {**right, "3": {"text": "285\nOffice", "kind": "office"}})
+        invented = points(right, {**right, "2": {"text": "Store", "kind": "storage_room"}})
+        one_more = points(right, {**right, "4": {"text": "Store", "kind": "storage_room"}})
+        self.assertEqual((digit[1][2], "invented" in invented[1], "invented" in one_more[1]), ("wrong digit", True, True))
+        for score, _ in (digit, invented, one_more):
+            self.assertLess(score, best)
+        self.assertLess(points(right, {})[0], 0)
+        for seed in range(40):
+            self.assertLessEqual(points(right, worse(right, random.Random(seed)))[0], best)
+
     def test_every_kind_exists_in_the_app(self) -> None:
         from backend.plan_geometry import KINDS, SHAFTS
         from training.plan_examples import NAMES, WAYS

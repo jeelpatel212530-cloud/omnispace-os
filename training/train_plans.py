@@ -16,7 +16,7 @@ import json
 import random
 import sys
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Tuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from training.train import learn  # noqa: E402
@@ -34,6 +34,23 @@ def answer(row: Dict[str, Any]) -> str:
     return json.dumps({"rooms": row["answer"]}, ensure_ascii=False)
 
 
+def read_with(processor: Any, device: Any, folder: Path, row: Dict[str, Any], picture_first: bool) -> Tuple[Dict[str, Any], Any, int]:
+    """What the model reads, with the answer behind it, the tokens of the answer, and how many tokens come before."""
+    import torch
+    from PIL import Image
+    with Image.open(folder / row["picture"]) as file:
+        picture = file.convert("RGB")
+    read = processor.apply_chat_template(said(row, picture, picture_first), tokenize=True, add_generation_prompt=True, return_dict=True, return_tensors="pt")
+    read = {k: v.to(device) for k, v in read.items()}
+    ids = torch.tensor([processor.tokenizer(answer(row), add_special_tokens=False)["input_ids"] + [processor.tokenizer.convert_tokens_to_ids("<|im_end|>")]], device=device)
+    n = read["input_ids"].shape[1]
+    for key, value in read.items():  # the answer comes behind the question, and nothing in it is a picture
+        if value.dim() == 2 and value.shape == (1, n):
+            more = {"input_ids": ids, "attention_mask": torch.ones_like(ids)}.get(key, torch.zeros_like(ids))
+            read[key] = torch.cat([value, more.to(value.dtype)], 1)
+    return read, ids, n
+
+
 def main() -> None:
     args = argparse.ArgumentParser(description="Train the model that reads floor plans")
     args.add_argument("sheets", type=Path)
@@ -49,7 +66,6 @@ def main() -> None:
 
     import torch
     from peft import LoraConfig, get_peft_model
-    from PIL import Image
     from transformers import AutoModelForImageTextToText, AutoProcessor, BitsAndBytesConfig
 
     random.seed(a.seed)
@@ -75,16 +91,7 @@ def main() -> None:
     inside = model.get_base_model()
 
     def loss_of(row: Dict[str, Any]) -> Any:
-        with Image.open(a.sheets / row["picture"]) as file:
-            picture = file.convert("RGB")
-        read = processor.apply_chat_template(said(row, picture, random.random() < 0.5), tokenize=True, add_generation_prompt=True, return_dict=True, return_tensors="pt")
-        read = {k: v.to(model.device) for k, v in read.items()}
-        ids = torch.tensor([processor.tokenizer(answer(row), add_special_tokens=False)["input_ids"] + [processor.tokenizer.convert_tokens_to_ids("<|im_end|>")]], device=model.device)
-        n = read["input_ids"].shape[1]
-        for key, value in read.items():  # the answer comes behind the question, and nothing in it is a picture
-            if value.dim() == 2 and value.shape == (1, n):
-                more = {"input_ids": ids, "attention_mask": torch.ones_like(ids)}.get(key, torch.zeros_like(ids))
-                read[key] = torch.cat([value, more.to(value.dtype)], 1)
+        read, ids, n = read_with(processor, model.device, a.sheets, row, random.random() < 0.5)
         hidden = inside.model(**read, use_cache=False).last_hidden_state[0, n - 1:-1]
         return torch.nn.functional.cross_entropy(inside.lm_head(hidden).float(), ids[0])
 

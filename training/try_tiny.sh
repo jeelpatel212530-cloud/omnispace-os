@@ -10,5 +10,8 @@ folder=$1; python=$2; sample=training/sample.jsonl
 date; bash training/build_quantizer.sh /tmp/llama.cpp > /tmp/build.txt 2>&1 || { tail -30 /tmp/build.txt; exit 1; }; date
 "$python" training/to_ollama.py "$folder" --like qwen3:0.6b --name omnispace-tiny --ollama "docker exec ollama ollama" --llama-cpp /tmp/llama.cpp > /tmp/ollama.txt 2>&1 || { tail -30 /tmp/ollama.txt; exit 1; }; tail -25 /tmp/ollama.txt
 "$python" training/same_answers.py $sample "$folder/merged" omnispace-tiny
+# The second part, with rewards and penalties. What it makes has to fit into the same way
+"$python" -u training/rewards.py words training/sample_pairs.jsonl "$folder" --words-of Qwen/Qwen3-4B-Instruct-2507 --minutes 8 --together 2 --rate 2e-4
+[ -d "$folder/rewarded/addition" ] && "$python" training/train.py merge "$folder/rewarded" && ls -la "$folder/rewarded/merged" | head -5
 # And once in 4 bits, as on the graphics card of Google Colab
 "$python" -u training/train.py tune $sample /tmp/four --base Qwen/Qwen3-0.6B --words-of Qwen/Qwen3-4B-Instruct-2507 --minutes 2 --passes 1 --together 1 --four-bit
