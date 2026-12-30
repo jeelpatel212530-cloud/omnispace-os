@@ -215,6 +215,7 @@ def in_their_language(model: AiModel, answer: str, question: str) -> Optional[st
     return None
 
 
+_BY_WEIGHT = re.compile(r"\b(?:an?|one|per|each|every)\s+(kilo(?:gram)?|kg|litre|liter|metre|meter)\b", re.I)
 _HALF = re.compile(r"\bhalf\b|\bhalb\w*|\bhälfte\b|\bmitad\b|\bmoitié\b|आध|અડધ|अर्ध|निम्म|பாதி|অর্ধেক|\baadh[aei]\b", re.I)
 _TOGETHER = re.compile(r"\b(?:together|both|in\s+all|altogether|total|sum|combined|zusammen|insgesamt|gesamt\w*|beide\w*|ensemble|au\s+total|en\s+tout|les\s+deux|juntos?|juntas?|en\s+total|ambos|ambas|kul|dono|milakar)\b|कुल|दोनों|मिलाकर|एकूण|दोन्ही|કુલ|બંને|மொத்த|இரண்டும்|মোট|দুটো", re.I)
 _APART = re.compile(r"\b(?:less|more|cheaper|dearer|expensive|differences?|differ|longer|shorter|bigger|smaller|larger|save|saves|weniger|mehr|billiger|günstiger|teurer|unterschied|moins|plus|différence|menos|más|barato|caro|diferencia|sasta|mehnga|zyada|kam)\b|कम|ज़्यादा|ज्यादा|सस्ता|महंगा|अंतर|स्वस्त|जास्त|ઓછ|વધુ|વધારે|સસ્ત|મોંઘ|குறைவ|அதிக|কম|বেশি", re.I)
@@ -417,6 +418,9 @@ def ask_model(
         unheard = [] if not_english(question) or not sources or done.suggestion else [w for w in dict.fromkeys(re.findall(r"[a-z]{5,}", asks.lower())) if set(words(w)) and not set(words(w)) & set(words(" ".join(known[2:]))) and w not in _EVERYDAY]
         if not again and unheard and not _NOTHING.search(text) and (not near or near[0][0] < SURELY_CLOSE) and (re.match(r"\W*yes\b", text, re.I) or near and re.search(r"\d", text)):
             again = UNHEARD.format(words=", ".join(unheard[:4]))
+        by_weight = _BY_WEIGHT.search(in_english or question)  # "How much is a kilo of cheese?", when only the trip to the cheese dairy has a price
+        if not again and by_weight and sources and not done.suggestion and re.search(r"\d", text) and not _NOTHING.search(text) and not _BY_WEIGHT.search(" ".join(known[2:])):
+            again = UNHEARD.format(words=by_weight[1])
         if not again and sources and near and near[0][0] >= CLOSE and not done.suggestion:  # it took the number of another sentence, or says that it knows nothing
             theirs = numbers_in(" ".join(s for _, s in near))
             days, said_days = weekdays_in(" ".join(s for _, s in near)), weekdays_in(text) - weekdays_in(" ".join([*known[:2], *asked]))

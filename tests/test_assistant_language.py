@@ -197,6 +197,11 @@ class TestWithAModel(ModelCase):
         self.answers = [[("search_documents", {"query": "training kitchen"})], first, second]
         self.assertIn("07:50", self.ask("when does the kitchen open and do i need an apron")["response"])
 
+    def test_a_price_by_the_kilo_is_not_the_price_of_a_trip(self) -> None:
+        self.add("Cheese dairy. The excursion to the cheese dairy costs 340 rupees.", "Trips.txt")
+        self.answers = [[("search_documents", {"query": "cheese dairy"})], "A kilo of cheese costs 340 rupees.", "I do not know what a kilo of cheese costs."]
+        self.assertNotIn("340", self.ask("How much is a kilo of cheese at the dairy?")["response"])
+
     def test_half_of_a_price_may_be_said(self) -> None:
         self.add("Bakery sale. A loaf of bread costs 65 rupees. Bread from the day before costs half.", "Bakery sale.txt")
         self.answers = [[("search_documents", {"query": "loaf of bread"})], "Half of 65 rupees, so 32.5 rupees."]
