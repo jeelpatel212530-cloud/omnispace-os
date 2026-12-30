@@ -106,6 +106,7 @@ _DIRECTIONS_TO = re.compile(
     r"(?:directions?(?:\s+(?:to|for))?|route\s+to|wayfinding\s+to|guide\s+me\s+to|direct\s+me\s+to|navigate\s+to|take\s+me\s+to|walk\s+to|locate"
     r"|way\s+to|find\s+room|show\s+me\s+room|how\s+(?:do\s+i|to|can\s+i)\s+(?:get\s+to|reach|find)|where\s+(?:is|are))\s+(.+)"
 )
+_ONE_FACT = re.compile(r"\bwhat(?:'s|\s+is|\s+are)\s+the\s+(?!(?:rooms?|halls?|largest|biggest|smallest|best|nearest|next|free|available|capacity)\b)\w+\s+(?:of|in|inside|for)\s+the\s+\w+\s+(?:room|hall|lab)\b|\bhow\s+(?:cold|warm|hot|old|loud|humid)\b")
 _HOURS_OF = re.compile(r"\b(?:until|till|when|how\s+(?:late|long|early)|(?:at|from)\s+what\s+time)\b.*\b(?:open|opens|close|closes|closed|available)\b")
 _OPENING = re.compile(r"\bopen(?:s|ing)?\b|\bclos(?:e|es|ed|ing)\b|\b(?:hours|timings?)\b")
 _ABOUT_PLACE = re.compile(rf"{DIRECTIONS.pattern}|{_OPENING.pattern}|\b(?:where|which|what|how\s+many|how\s+much|is\s+there|are\s+there|do\s+(?:we|you)\s+have|does|tell\s+me|list|show)\b")
@@ -790,8 +791,8 @@ class AICopilotAgent:
             return False
         if no_place or no_way:
             return bool(not _ABOUT_ROOMS.search(text) or _WHERE_PEOPLE_LIVE.search(text)) and self._in_documents(a, text, one_word=True)
-        # "Until what time is the practice room open?" asks for hours, and a document has them; no list of rooms that are free now
-        hours = tool == "find_available_spaces" and _HOURS_OF.search(text) and self._things(a) - set(words(" ".join(_ROOM_WORDS)))
+        # "Until what time is the practice room open?" asks for hours, "What is the temperature of the cold room?" for a number, and a document has them; no list of rooms that are free now
+        hours = tool == "find_available_spaces" and (_HOURS_OF.search(text) or _ONE_FACT.search(text)) and self._things(a) - set(words(" ".join(_ROOM_WORDS)))
         if hours and self._in_documents(a, text, one_word=True):
             return True
         if tool in _STRAYS:

@@ -480,6 +480,14 @@ class TestWithAModel(ModelCase):
         self.assertNotIn("rooms are free", self.ask("Which days does the yoga class take place?")["response"])
         self.assertIn("free", self.ask("Which place is free now?")["response"])
 
+    def test_a_fact_about_one_room_is_no_search_for_free_rooms(self) -> None:
+        self.add("Cold room. Samples are kept in the cold room for 21 days. The temperature is 4 degrees.", "Cold room.txt")
+        self.answers = [[("search_documents", {"query": "cold room temperature"})], "The temperature is 4 degrees."]
+        self.assertEqual(self.ask("What is the temperature of the cold room?")["response"], "The temperature is 4 degrees.")
+        self.answers = []
+        for question in ("What is the largest room in the main building?", "Which rooms are free now?", "What is the capacity of A101?"):
+            self.assertNotEqual(self.ask(question)["tool_traces"][0]["tool"], "help", question)
+
     def test_other_things_can_be_reserved_too(self) -> None:
         self.add("Practice rooms. A practice room can be reserved for 2 hours a day at most.", "Practice rooms.txt")
         self.answers = [[("search_documents", {"query": "practice room reserve hours"})], "No, at most 2 hours a day."]
