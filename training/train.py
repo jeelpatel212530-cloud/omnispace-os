@@ -79,6 +79,9 @@ def tune(examples: Path, folder: Path, base: str, words: str, minutes: float, ra
     model.config.use_cache = False
     if card or four_bit:
         model = prepare_model_for_kbit_training(model, use_gradient_checkpointing=True, gradient_checkpointing_kwargs={"use_reentrant": False})
+    else:  # a long example took 13 GB without it, and GitHub's computers have 16 for everything: they were lost in the middle
+        model.requires_grad_(False)
+        model.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
     model = get_peft_model(model, LoraConfig(r=rank, lora_alpha=rank, lora_dropout=0.05, bias="none", task_type="CAUSAL_LM",
                                              target_modules=["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"]))
     inside = model.get_base_model()
