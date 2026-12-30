@@ -194,15 +194,15 @@ class Branches:
         }
 
     def _count(self) -> Dict[str, Any]:
-        """Buildings, rooms and departments of everybody in one pass."""
+        """Buildings and departments of everybody in one pass."""
         departments: Dict[str, List[str]] = {}
         for d in self.store.peek("disciplines").values():
             departments.setdefault(d["tenant_id"], []).append(d["name"])
-        return {"departments": departments, **{name: Counter(r["tenant_id"] for r in self.store.peek(name).values()) for name in ("buildings", "spaces")}}
+        return {"departments": departments, "buildings": Counter(r["tenant_id"] for r in self.store.peek("buildings").values())}
 
     def sizes(self, tenant_id: str, there: Dict[str, Any]) -> Dict[str, Any]:
         return {
-            "buildings": there["buildings"][tenant_id], "rooms": there["spaces"][tenant_id], "departments": sorted(there["departments"].get(tenant_id, ())), "people": len(self.members(tenant_id)),
+            "buildings": there["buildings"][tenant_id], "rooms": self.store.count("spaces", tenant_id), "departments": sorted(there["departments"].get(tenant_id, ())), "people": len(self.members(tenant_id)),
         }
 
     def most(self, head: str) -> Optional[int]:
@@ -342,6 +342,7 @@ class Branches:
         building = store.get_by_tenant(store.buildings, start, building_id)
         if start == goal or not related(store.organizations, start, goal):
             raise TenantIsolationError("This branch does not belong to your organisation.")
+        store._assert_tenant(goal)
         rooms = {s["space_id"]: s for s in store.spaces.values() if s["tenant_id"] == start and s["building_id"] == building_id}
         self._nothing_goes_on(building, rooms, start)
         store.check_building_name_is_free(goal, building["name"])

@@ -395,6 +395,7 @@ def run_all(agent: OperationsAgent, persistence: Any, institutions: Sequence[str
     """The regular job. An institution where nothing is wrong and nothing waits is only read."""
     done = 0
     for tenant_id in institutions:
+        agent.store.wake(tenant_id)
         if agent.settings(tenant_id)["mode"] == OFF:
             continue
         if agent.look(tenant_id) or any(p["status"] in (WAITING, NEEDS_YOU) for p in agent._of(tenant_id)):

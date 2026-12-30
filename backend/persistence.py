@@ -22,7 +22,7 @@ import logging
 import os
 import threading
 import time
-from collections import defaultdict
+from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -45,6 +45,7 @@ from backend.layout import (
     COLLECTIONS,
     LOGS,
     NOT_IN_MEMORY,
+    ON_DEMAND,
     PARTS,
     Changes,
     Working,
@@ -67,6 +68,13 @@ SELECT_KIOSK = (
 USER_COLUMNS = ("email", "sub", "name", "picture", "tenant_id", "role", "provider", "last_login_at", "show_role_publicly", "account_id")
 SELECT_USER = f"SELECT {', '.join(USER_COLUMNS)} FROM omnispace_users"  # noqa: S608  # nosec B608
 KIOSK_COLUMNS = ("token_id", "tenant_id", "space_id", "zone_id", "token_hash", "label", "revoked", "revoked_reason", "expires_at")
+
+# How much memory all institutions together may take, in MB (LOADED_DATA_MB). Up to that everything is in memory, as it always was. Above it, what is
+# large (layout.ON_DEMAND) is there only for the institutions in use, and those that were not used for longest leave first.
+LOADED_DATA_MB = float(os.getenv("LOADED_DATA_MB", "").strip() or 150)
+MEMORY_PER_SAVED_BYTE = 4.5  # measured with tests/worldwide.py
+IN_USE_SECONDS = 5  # who was here within this time stays, also above the limit: a job reads without holding on to anything
+ON_DEMAND_LIST = ", ".join(f"'{name}'" for name in sorted(ON_DEMAND))
 
 RELOAD_AFTER_SECONDS = 24 * 3600  # a copy not refreshed for this long is read again from the start
 KEEP_DELETED_DAYS = 7  # longer than RELOAD_AFTER_SECONDS, so every copy hears of a deletion
@@ -103,17 +111,23 @@ class _Copy:
         self.shorten_at: Dict[str, int] = {}
         self.locked: Set[str] = set()  # institutions whose encrypted records could not be opened: read again once they have another key
         self.changed_outside: Set[Tuple[str, str, str]] = set()  # records that somebody else wrote into the database
+        self.weight: Dict[str, float] = {}  # institution -> MB in memory for what is loaded on demand, about
+        self.resting: Dict[str, Dict[str, int]] = {}  # institutions that are not loaded -> how many records each collection has
+        self.used: Dict[str, float] = {}  # institution -> when somebody last asked for it
+        self.pinned: Counter[str] = Counter()  # needed by a request or job that is running
 
 
 class Work:
     """One change: its private copies, the institutions whose turn it holds, and its transaction."""
 
-    def __init__(self, persistence: "PersistenceManager", store: Any, hold: Iterable[str] = (), reading: bool = False) -> None:
+    def __init__(self, persistence: "PersistenceManager", store: Any, hold: Iterable[str] = (), reading: bool = False, about: Iterable[str] = ()) -> None:
+        """`hold`: whose turn it waits for before it begins. `about`: which institutions it will look at, as far as that is known."""
         self.persistence = persistence
         self.store = store
         self.view = None  # once the work is over, the store shows the shared data again
         self.session: Optional[Session] = None
         self.held: Set[str] = set()
+        self.pins: Set[str] = set()
         # Slow things to do once this is saved, such as sending a message, so that nobody waits for them.
         # They must also be done if the server stops before: see NotificationDispatcher.send_waiting().
         self.afterwards: List[Callable[[], Any]] = []
@@ -123,11 +137,22 @@ class Work:
             if hold:
                 self._take(hold)
             persistence.refresh(store, self.session)
-            base, self.seen = persistence.shared(store)
+            base, self.seen, resting = persistence.shared(store)
+            self.view = Working(base, reading, resting)
+            for tenant in {*hold, *about}:
+                self.wake(tenant)
         except BaseException:
             self.abandon()
             raise
-        self.view = Working(base, reading)
+
+    def wake(self, tenant_id: str) -> None:
+        """See everything of this institution, whether it was in memory or not. It stays there until this work is over."""
+        if self.view is None or tenant_id in self.pins:
+            return
+        self.pins.add(tenant_id)
+        self.persistence.wake(self.store, tenant_id, self.session, pin=True)
+        if tenant_id in self.view.resting:
+            self.view.add(tenant_id, self.persistence.shared(self.store)[0])
 
     def _take(self, institutions: Iterable[str]) -> None:
         """Wait for our turn: first within this process, so waiting costs no database connection, then across all."""
@@ -212,6 +237,8 @@ class Work:
                     self.persistence.room.release()
         finally:
             self.held = set()
+            pins, self.pins = self.pins, set()
+            self.persistence.unpin(self.store, pins)
             while self._turns:
                 self._turns.pop().release()
 
@@ -253,11 +280,83 @@ class PersistenceManager:
         with self._guard:
             return self._copies.setdefault(store, _Copy())
 
-    def shared(self, store: Any) -> Tuple[Dict[str, Any], Dict[str, int]]:
-        """The shared data, and how far it has followed each institution."""
+    def shared(self, store: Any) -> Tuple[Dict[str, Any], Dict[str, int], Set[str]]:
+        """The shared data, how far it has followed each institution, and which of them are not loaded."""
         copy = self._copy_of(store)
         with copy.lock:
-            return store.shared_data, dict(copy.seen)
+            return store.shared_data, dict(copy.seen), set(copy.resting)
+
+    # ------------------------------------------------------------------
+    # Institutions that nobody uses now are not kept in memory, once all together are too much for it
+    # ------------------------------------------------------------------
+    def wake(self, store: Any, tenant_id: str, session: Optional[Session] = None, pin: bool = False) -> None:
+        """Have everything of this institution in memory."""
+        copy = self._copy_of(store)
+        copy.used[tenant_id] = time.monotonic()
+        if pin:
+            with self._guard:
+                copy.pinned[tenant_id] += 1
+        if tenant_id not in copy.resting:
+            return
+        with contextlib.nullcontext(session) if session else transaction(self.database) as db, copy.lock:
+            if tenant_id not in copy.resting:
+                return  # somebody else has just loaded it
+            with plain_errors():
+                db.name_institution(tenant_id)
+                found = db.execute(
+                    f"SELECT collection, record_id, body FROM omnispace_records WHERE tenant_id = ? AND body IS NOT NULL AND collection IN ({ON_DEMAND_LIST}) ORDER BY id",  # noqa: S608  # nosec B608
+                    (tenant_id,)).fetchall()
+                copy.weight[tenant_id] = self._weigh(db, tenant_id)[0]
+                db.name_institution("")
+            rows: Dict[str, List[Any]] = defaultdict(list)
+            for name, record_id, body in found:
+                rows[name].append((tenant_id, record_id, db.loads(body)))
+            data = dict(store.shared_data)
+            self._unseal(copy, rows, data["tenant_vaults"])
+            for name, changed in rows.items():
+                data[name] = COLLECTIONS[name].apply(data[name], changed)
+            store.shared_data = data
+            del copy.resting[tenant_id]
+            self._make_room(store, copy, db, tenant_id)
+
+    def unpin(self, store: Any, tenants: Iterable[str]) -> None:
+        if tenants:
+            copy = self._copy_of(store)
+            with self._guard:
+                copy.pinned -= Counter(tenants)
+
+    def resting(self, store: Any) -> Dict[str, Dict[str, int]]:
+        """The institutions that are not in memory, with how many records each collection has."""
+        return self._copy_of(store).resting
+
+    def _weigh(self, db: Session, tenant: str) -> Tuple[float, Dict[str, int]]:
+        """About how many MB an institution takes in memory, and how many records there are. The session has named it."""
+        size = "pg_column_size(body)" if self.backend != SQLite.name else "length(body)"
+        found = db.execute(
+            f"SELECT collection, SUM(CASE WHEN COALESCE(body ->> 'status', '') IN ('DELETED', 'ARCHIVED') THEN 0 ELSE 1 END), SUM({size}) FROM omnispace_records WHERE tenant_id = ? AND body IS NOT NULL AND collection IN ({ON_DEMAND_LIST}) GROUP BY collection",  # noqa: S608  # nosec B608
+            (tenant,)).fetchall()
+        return sum(int(size) for _, _, size in found) * MEMORY_PER_SAVED_BYTE / 2**20, {name: int(count) for name, count, _ in found}
+
+    def _make_room(self, store: Any, copy: _Copy, db: Session, just_loaded: str) -> None:
+        """Let go of what nobody uses, longest unused first. A request that is still reading it keeps its own view of it."""
+        total = sum(copy.weight.values())
+        if total <= LOADED_DATA_MB:
+            return
+        now, going = time.monotonic(), {}
+        for tenant in sorted(copy.weight, key=lambda t: copy.used.get(t, 0.0)):
+            if total <= LOADED_DATA_MB:
+                break
+            if tenant == just_loaded or copy.pinned[tenant] > 0 or now - copy.used.get(tenant, -IN_USE_SECONDS) < IN_USE_SECONDS or not copy.weight[tenant]:
+                continue
+            with plain_errors():
+                db.name_institution(tenant)
+                going[tenant] = self._weigh(db, tenant)[1]
+            total -= copy.weight.pop(tenant)
+        if going:
+            with plain_errors():
+                db.name_institution("")
+            store.shared_data = {**store.shared_data, **{name: COLLECTIONS[name].without(store.shared_data[name], going) for name in ON_DEMAND}}
+            copy.resting = {**copy.resting, **going}
 
     def refresh(self, store: Any, session: Optional[Session] = None) -> None:
         """Bring the shared data up to date with what any worker has saved."""
@@ -284,12 +383,28 @@ class PersistenceManager:
             starting = not copy.loaded or was_replaced or time.monotonic() - copy.began > RELOAD_AFTER_SECONDS
             data, seen = (empty_data(), {}) if starting else (dict(store.shared_data), dict(copy.seen))
             behind = [tenant for tenant, (seq, _) in versions.items() if seq > seen.get(tenant, 0)]
+            resting, weight = ({}, {}) if starting else (dict(copy.resting), copy.weight)
+            if starting and not everything:
+                weights = {}
+                for tenant in behind:
+                    db.name_institution(tenant)
+                    weights[tenant] = self._weigh(db, tenant)
+                room = LOADED_DATA_MB if sum(mb for mb, _ in weights.values()) > LOADED_DATA_MB else float("inf")
+                for tenant in sorted(weights, key=lambda t: (-copy.pinned[t], -copy.used.get(t, 0.0))):
+                    mb, counts = weights[tenant]
+                    if mb and room != float("inf") and (mb > room or tenant not in copy.used) and not copy.pinned[tenant]:
+                        resting[tenant] = counts
+                    else:
+                        weight[tenant], room = mb, room - mb
             for tenant in behind:
                 since = seen.get(tenant, 0)
                 db.name_institution(tenant)
+                left_out = f" AND collection NOT IN ({ON_DEMAND_LIST})" if tenant in resting else ""
+                if left_out and not starting:
+                    resting[tenant] = self._weigh(db, tenant)[1]
                 # One statement, so records and logs are from the same moment.
                 found = db.execute(
-                    "SELECT id, seq, collection, record_id, body FROM omnispace_records WHERE tenant_id = ? AND seq > ? "
+                    f"SELECT id, seq, collection, record_id, body FROM omnispace_records WHERE tenant_id = ? AND seq > ?{left_out} "  # noqa: S608  # nosec B608 - names from above
                     "UNION ALL SELECT id, seq, collection, NULL, body FROM omnispace_logs WHERE tenant_id = ? AND seq > ? AND (? OR collection NOT IN (?, ?))",
                     (tenant, since, tenant, since, everything, *NOT_IN_MEMORY),
                 ).fetchall()
@@ -301,6 +416,8 @@ class PersistenceManager:
                         entries[name].append(db.loads(body))
                     else:
                         rows[name].append((tenant, record_id, db.loads(body)))
+                        if name in ON_DEMAND and since:
+                            weight[tenant] = weight.get(tenant, 0.0) + 500 * MEMORY_PER_SAVED_BYTE / 2**20
                     seen[tenant] = max(seen.get(tenant, 0), seq)
                 seen[tenant] = max(seen.get(tenant, 0), versions[tenant][0])
             if behind:
@@ -317,6 +434,7 @@ class PersistenceManager:
                 data[name] = LOGS[name].shorten(data[name])
                 copy.shorten_at[name] = len(data[name]) + max(100, LOGS[name].keep // 10)
         store.shared_data = data
+        copy.resting, copy.weight = resting, weight
         copy.seen, copy.epochs = seen, {tenant: epoch for tenant, (_, epoch) in versions.items()}
         copy.loaded = not has_new_key or starting  # what could not be opened before is read again next time
         return [] if starting else entries["event_feed"]

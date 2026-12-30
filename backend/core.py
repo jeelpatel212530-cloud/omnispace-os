@@ -453,11 +453,35 @@ class OmniSpaceStore:
     # ------------------------------------------------------------------
     # Tenant-scoped helpers (RLS mirror)
     # ------------------------------------------------------------------
-    def _assert_tenant(self, tenant_id: str) -> Dict[str, Any]:
+    def known(self, tenant_id: str) -> Dict[str, Any]:
+        """The institution itself, without loading its rooms and classes."""
         org = self.organizations.get(tenant_id)
         if not org:
             raise TenantIsolationError("This institution is not known here.")
         return org
+
+    def _assert_tenant(self, tenant_id: str) -> Dict[str, Any]:
+        org = self.known(tenant_id)
+        self.wake(tenant_id)
+        return org
+
+    def wake(self, tenant_id: str) -> None:
+        """See everything of this institution. With very many institutions, those that nobody uses are not kept in memory (backend/persistence.py)."""
+        if self.persistence:
+            work = current_work.get()
+            if work is not None and work.store is self and work.view is not None:
+                work.wake(tenant_id)
+            else:
+                self.persistence.wake(self, tenant_id)
+
+    def count(self, name: str, tenant_id: str) -> int:
+        """How many records a collection has for an institution, without loading them. What was deleted does not count."""
+        work = current_work.get() if self.persistence else None
+        mine = work is not None and work.store is self and work.view is not None
+        resting = self.persistence.resting(self).get(tenant_id) if self.persistence else None
+        if resting is not None and not (mine and tenant_id not in work.view.resting):
+            return resting.get(name, 0)
+        return sum(1 for record in dict.values(self.peek(name)) if record["tenant_id"] == tenant_id and record.get("status") not in ("DELETED", "ARCHIVED"))
 
     def list_by_tenant(self, table: Dict[str, Dict[str, Any]], tenant_id: str) -> List[Dict[str, Any]]:
         self._assert_tenant(tenant_id)

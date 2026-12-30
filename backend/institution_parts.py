@@ -18,10 +18,11 @@ import binascii
 import copy
 import re
 from datetime import date
-from typing import Any, Collection, Dict, Iterable, List, NamedTuple, Optional, Tuple
+from typing import Any, Callable, Collection, Dict, Iterable, List, NamedTuple, Optional, Tuple
 
 from backend.branches import family, head_of
 from backend.core import OmniSpaceStore, PermissionDeniedError, iso_now
+from backend.layout import ON_DEMAND
 
 
 class Part(NamedTuple):
@@ -159,16 +160,16 @@ def overview(store: OmniSpaceStore, tenant_id: str) -> Dict[str, Any]:
     shown = plan(org)
     tenants = family(store.organizations, tenant_id)
     for limit in shown["limits"]:
-        limit["used"] = len(tenants) if limit["key"] == "branches" else _count(limit["key"], getattr(store, WATCHED[limit["key"]]), tenants) if limit["key"] in WATCHED else None
+        limit["used"] = len(tenants) if limit["key"] == "branches" else sum(store.count(WATCHED[limit["key"]], t) for t in tenants) if WATCHED.get(limit["key"]) in ON_DEMAND else _count(limit["key"], getattr(store, WATCHED[limit["key"]]), tenants) if limit["key"] in WATCHED else None
     for part in shown["parts"]:
         part["on"] = is_on(store, tenant_id, part["key"])
     return shown
 
 
-def check_limits(changed: Dict[str, Iterable[str]], before: Any, after: Any) -> None:
+def check_limits(changed: Dict[str, Iterable[str]], before: Any, after: Any, count: Callable[[str, str], int] = lambda _name, _tenant: 0) -> None:
     """
     Called with what a request changed (institution -> names of collections), before it is saved. More than the plan
-    allows can stay, be changed and be deleted, but not grow.
+    allows can stay, be changed and be deleted, but not grow. `count` says how much a branch has that is not in memory now.
     """
     for tenant_id, collections in changed.items():
         limits = ((after["organizations"].get(tenant_id) or {}).get("plan") or {}).get("limits") or {}
@@ -177,7 +178,8 @@ def check_limits(changed: Dict[str, Iterable[str]], before: Any, after: Any) -> 
             if where is None or where not in collections:
                 continue
             tenants = family(after["organizations"], tenant_id)
-            now, was = (_count(what, data[where], tenants) for data in (after, before))
+            elsewhere = sum(count(where, t) for t in tenants if t in getattr(after, "resting", ())) if where in ON_DEMAND else 0
+            now, was = (_count(what, data[where], tenants) + elsewhere for data in (after, before))
             if now > most and now > was:
                 raise LimitReached(f"{LIMITS[what]}: your plan allows {most:,}, and this would make {now:,}. Nothing was saved. Ask the people who run OmniSpace for you for more.")
 

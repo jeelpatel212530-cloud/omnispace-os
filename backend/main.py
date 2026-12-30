@@ -283,16 +283,17 @@ class SaveChanges:
         body = b"" if reading else await request.body()
         free = reading or bool(SLOW_PATHS.match(path))  # runs without waiting for a turn
         self._note_branch(scope, request, body)
-        hold = [] if free else self._institution(request, body)
+        about = self._institution(request, body) if not free or _signed_in(request) else []
+        hold = [] if free else about
         try:
             if path.startswith("/api/v1/stream"):
                 await self._stream(scope, receive, send)
                 return
             try:
-                answer = await self._run(scope, receive, body, hold, reading, strict=free)
+                answer = await self._run(scope, receive, body, hold, reading, strict=free, about=about)
             except ChangedMeanwhile as exc:
                 # Nothing was saved or sent, so do it again, this time with every turn it needs.
-                answer = await self._run(scope, receive, body, sorted({*hold, *exc.institutions}), reading=False, strict=False)
+                answer = await self._run(scope, receive, body, sorted({*hold, *exc.institutions}), reading=False, strict=False, about=about)
         except (ChangedMeanwhile, institution_parts.LimitReached, ProtectedDataLockedError) as exc:
             answer = self._error(409, str(exc))
         except DatabaseUnavailableError as exc:
@@ -301,7 +302,7 @@ class SaveChanges:
             await send(message)
 
     async def _run(
-        self, scope: Dict[str, Any], receive: Any, body: bytes, hold: List[str], reading: bool, strict: bool
+        self, scope: Dict[str, Any], receive: Any, body: bytes, hold: List[str], reading: bool, strict: bool, about: List[str]
     ) -> List[Dict[str, Any]]:
         """Run the request on its own copy, save, and return the answer to send."""
         answer: List[Dict[str, Any]] = []
@@ -314,9 +315,9 @@ class SaveChanges:
             answer.append(message)
 
         if hold:
-            work = await _in_waiting_thread(partial(Work, persistence, store, hold), Work.abandon)
+            work = await _in_waiting_thread(partial(Work, persistence, store, hold, about=about), Work.abandon)
         else:
-            work = await run_in_threadpool(Work, persistence, store, (), reading)
+            work = await run_in_threadpool(Work, persistence, store, (), reading, about)
         token = current_work.set(work)
         try:
             inner = dict(scope)
@@ -358,7 +359,7 @@ class SaveChanges:
 
     def _check_and_line(self, scope: Dict[str, Any], start: Dict[str, Any], body: bytes, work: Work, changes: Changes) -> Optional[Dict[str, Any]]:
         if start["status"] < 400 and not scope["path"].startswith(("/api/auth/", "/api/v1/auth/")):  # nobody is locked out by a limit
-            institution_parts.check_limits({tenant: {name for name, _, _ in rows} for tenant, rows in changes.rows.items()}, work.view.base, work.view)
+            institution_parts.check_limits({tenant: {name for name, _, _ in rows} for tenant, rows in changes.rows.items()}, work.view.base, work.view, store.count)
         return self._line(scope, start, body, work, changes)
 
     def _line(self, scope: Dict[str, Any], start: Dict[str, Any], body: bytes, work: Work, changes: Changes) -> Optional[Dict[str, Any]]:

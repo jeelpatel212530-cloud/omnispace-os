@@ -17,7 +17,7 @@ import re
 import traceback
 from functools import partial
 from pathlib import Path
-from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from fastapi import HTTPException, Request
 
@@ -49,6 +49,8 @@ from backend.core import (
     TenantIsolationError,
     ZeroPIIViolationError,
     note_outsider,
+    parse_iso,
+    utc_now,
 )
 from backend.engines import (
     AssetAndWorkOrderEngine,
@@ -225,9 +227,20 @@ def _open_institutions() -> List[str]:
     return [tid for tid in _institutions() if not branches_.is_closed(store.organizations[tid])]
 
 
+def _in_use() -> List[str]:
+    """
+    With so many institutions that not all fit into memory: those that somebody works with. In the others nobody walks into a room that could
+    be freed, and _visit_the_others() looks at them once a day. Late repairs and readings from other systems wait for nobody.
+    """
+    return [tid for tid in _open_institutions() if tid not in persistence.resting(store)]
+
+
 def _run_sla_job() -> Dict[str, Any]:
-    escalated_total = 0
-    for tid in _open_institutions():
+    escalated_total, now = 0, utc_now()
+    late_there = {
+        w["tenant_id"] for w in store.peek("work_orders").values()
+        if w.get("status") in ("OPEN", "IN_PROGRESS") and not w.get("acknowledged_at") and (not w.get("sla_due_at") or parse_iso(w["sla_due_at"]) < now)}
+    for tid in filter(late_there.__contains__, _open_institutions()):
         with persistence.change(store, tid):
             late = sla_engine.run_sla_watchdog(tid)["escalations"]
             notify_late_repairs(tid, late)
@@ -292,7 +305,7 @@ def notify_ghost_rooms(tenant_id: str, ghosts: list) -> None:
 
 def _run_ghost_job() -> Dict[str, Any]:
     findings_total = 0
-    for tid in _open_institutions():
+    for tid in _in_use():
         ghosts = free_empty_rooms(tid)
         findings_total += len(ghosts)
     return {"tenants_checked": len(store.organizations), "findings": findings_total}
@@ -309,6 +322,7 @@ def _run_daily_backup_job() -> Dict[str, Any]:
         if new:
             with persistence.change(store, tid):
                 store.foresight[tid] = new
+    _visit_the_others()
     if settings.backup_dir is None:
         return {**removed, "backup": "Not made here: BACKUP_DIR is not set. See README, Backups."}
     return {**removed, "backup": db_backup_verifier.daily()}
@@ -359,17 +373,18 @@ copilot_agent.recognise_task = recognised
 supervisor = Supervisor(store, design=building_plans, exams=exam_planner, rooms=room_planner, scheduler=scheduler_engine, trends=attendance_trends, ahead=foresight, knowledge=knowledge, models=ai_models)
 
 
-def _run_agent_job() -> Dict[str, Any]:
-    return run_all(operations_agent, persistence, [tid for tid in _open_institutions() if has_part("agent", tid)])
+def _run_agent_job(institutions: Sequence[str] = ()) -> Dict[str, Any]:
+    return run_all(operations_agent, persistence, [tid for tid in institutions or _in_use() if has_part("agent", tid)])
 
 
-def _run_attendance_job() -> Dict[str, Any]:
+def _run_attendance_job(institutions: Sequence[str] = ()) -> Dict[str, Any]:
     """
     A class that was cancelled after attendance was taken leaves the sums. And where an institution wants it, the list of the machine
     counts when nobody took attendance.
     """
     done = 0
-    for tid in _institutions():
+    for tid in institutions or _in_use():
+        store.wake(tid)
         old = attendance_codes.too_old(tid)
         if store.attendance_settings.get(tid, {}).get("by_itself") or attendance.has_cancelled(tid) or old:
             with persistence.change(store, tid):
@@ -378,6 +393,13 @@ def _run_attendance_job() -> Dict[str, Any]:
                 attendance.leave_out_cancelled(tid)
                 done += attendance.finish_classes(tid)
     return {"classes": done}
+
+
+def _visit_the_others() -> None:
+    """Once a day, one after the other: the branches that were not in memory all day."""
+    for tid in [t for t in _open_institutions() if t in persistence.resting(store)]:
+        _run_agent_job([tid])
+        _run_attendance_job([tid])
 
 
 cloud_backups = CloudBackups(
