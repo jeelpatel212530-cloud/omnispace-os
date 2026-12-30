@@ -30,6 +30,17 @@ On 29 December all tests on SQLite ran with the clock set to other moments, from
 one from the end of January on, because it had a fixed date, and one whenever the clock showed 35 minutes, because the model may use the numbers of the time it is told. All are corrected. In the app one place took the day in London for the day at the institution: a timetable with a date for each class lost the classes
 of the evening west of London. Corrected; it changed nothing in India.
 
+### 30 December, branches in other places (`claude/branches-worldwide`)
+
+| What | Where | Result |
+|---|---|---|
+| All tests on SQLite | Cloud computer, Linux, Python 3.13 | 1,566 passed, 23 left out because they need another database |
+| The same on PostgreSQL 16 with an ordinary role | The same | 1,584 passed, 5 left out (MariaDB) |
+| Every page of two branches, with everything in memory and with nothing | The same | The same answers |
+| Browser | GitHub, runs 52694064993 and 52696629108 | 6 of 6 scenarios, 54 of 54 daily jobs, every button as each of 11 kinds of people without an error of the server |
+
+Not tested: Render and Neon themselves, a real phone, an organisation with real branches.
+
 ### 29 December, places, own roles and plans from drawings
 
 | What | Where | Result |
