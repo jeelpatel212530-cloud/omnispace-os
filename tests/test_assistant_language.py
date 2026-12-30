@@ -191,6 +191,17 @@ class TestWithAModel(ModelCase):
         self.answers = []
         self.assertIn("no bookings", self.ask("What do I have tomorrow?")["response"])
 
+    def test_a_second_answer_that_lost_a_number_does_not_replace_the_first(self) -> None:
+        self.add("Training kitchen. The training kitchen is open from 07:50 to 18:10. Nobody works there without closed shoes and a hairnet.", "Training kitchen.txt")
+        first, second = "The kitchen opens at 07:50, and you put on closed shoes and a hairnet, no apron.", "Closed shoes and a hairnet, no apron."
+        self.answers = [[("search_documents", {"query": "training kitchen"})], first, second]
+        self.assertIn("07:50", self.ask("when does the kitchen open and do i need an apron")["response"])
+
+    def test_half_of_a_price_may_be_said(self) -> None:
+        self.add("Bakery sale. A loaf of bread costs 65 rupees. Bread from the day before costs half.", "Bakery sale.txt")
+        self.answers = [[("search_documents", {"query": "loaf of bread"})], "Half of 65 rupees, so 32.5 rupees."]
+        self.assertIn("32.5", self.ask("What does a loaf of bread from the day before cost?")["response"])
+
     def test_numbers_of_the_person_are_compared_for_the_model(self) -> None:
         self.add("Rooms can be swapped in the first 15 days of the term. Kettles with up to 1,000 watts are allowed.", "Living here.txt")
         self.answers = [[("search_documents", {"query": "swap rooms days of the term"})], "No, only in the first 15 days.", "No, only in the first 15 days."]
@@ -219,6 +230,10 @@ class TestWithAModel(ModelCase):
         self.assertEqual(counted("I have a phone, a laptop and a watch. Can all five use the wifi?", ["Each student may connect up to 4 devices."]), ["5 is more than 4 devices, so that is over the limit."])
         self.assertEqual(counted("There are six of us. Do we fit into one boat?", ["A boat costs 140 rupees an hour and carries up to 8 people."]), ["6 is less than 8 people, so that is within the limit."])
         self.assertEqual(counted("What do 3 tickets cost?", ["Tickets are sold until 28 August."]), [])
+        team = ["A team has 4 to 7 members."]
+        for question, said in (("We are three friends and want to run the food truck.", ["3 is less than 4 members, so that is not enough."]), ("There are 9 of us.", ["9 is more than 7 members, so that is over the limit."]),
+                               ("We are five.", ["5 is within 4 to 7 members, so that is within the limit."]), ("What do 3 trucks cost?", [])):
+            self.assertEqual(counted(question, team), said, question)
         corner = ["A fresh juice costs 35 rupees and a sandwich 55 rupees.", "The corner is open from 10:15 to 17:45."]
         self.assertEqual(worked_out("What would two sandwiches and one juice cost?", corner), ["2 sandwich for 110 rupees and 1 juice for 35 rupees are 145 rupees together."])
         self.assertEqual(worked_out("How much is a juice and a coffee?", corner), [])

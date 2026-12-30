@@ -345,6 +345,7 @@ class TestAsked(AssistantCase):
             ("schedule a maths exam in S101 tomorrow 2 pm to 5 pm for 40 people", "S101", "maths exam", 14, 180, 40),
             ("reserve A103 from 6pm to 7pm tomorrow please, for my PhD viva (12 people)", "A103", "PhD viva", 18, 60, 12),
             ("set up an exam in S101 tomorrow at 1 pm with a projector for 20 people", "S101", "exam", 13, 60, 20),
+            ("book me A103 tmrw 3-4pm pls, 30 ppl", "A103", "Booking", 15, 60, 30), ("plz book A102 tmrw 3-4 pm for the quiz, 12 ppl", "A102", "quiz", 15, 60, 12),
             ("book S101 for Dr. Shah's seminar tomorrow 10:30 to 11:30", "S101", "Dr. Shah's seminar", 10, 60, 60),
         ):
             with self.subTest(text):

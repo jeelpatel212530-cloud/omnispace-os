@@ -23,13 +23,13 @@ class TestUnderstanding(unittest.TestCase):
             ("Create a new academic building with five floors.", "BUILDING"), ("Allocate classrooms for 2,000 students.", "SEATS"),
             ("Generate next month's examination timetable.", "EXAMS"), ("Optimize classroom utilization.", "ROOMS"),
             ("Generate an institutional performance report.", "REPORT"), ("Plan the exams for March", "EXAMS"), ("please fix the double bookings", "ROOMS"),
-            ("Design a hostel with 40 rooms", "BUILDING"), ("We need a new clinic with three floors and a lift", "BUILDING"),
+            ("Design a hostel with 40 rooms", "BUILDING"), ("the dean wants numbers about our rooms on paper", "REPORT"), ("can u design a canteen building w/ 2 floors", "BUILDING"), ("We need a new clinic with three floors and a lift", "BUILDING"),
         ):
             self.assertEqual(sv.recognised(text), task, text)
 
     def test_what_the_assistant_does_itself_stays_with_it(self) -> None:
         for text in ("Find available classrooms for tomorrow.", "Show students whose attendance is below 75%.", "Compare department-wise attendance.", "Book a room for 40 people tomorrow at 10",
-                     "Report a broken projector in A101", "When is the exam timetable published?", "Do not create a new building with two floors", "Which building has five floors?",
+                     "Report a broken projector in A101", "We need the numbers of the rooms in the building", "I want numbers for the doors of our rooms", "When is the exam timetable published?", "Do not create a new building with two floors", "Which building has five floors?",
                      "Assign a room for 30 students", "The exam plan is wrong", "Release A101", "Plan a party in the guest house with 20 rooms", "I need a seminar hall with rooms nearby", "How do I draw a house with two floors?"):
             self.assertEqual(sv.recognised(text), "", text)
 
@@ -48,6 +48,13 @@ class TestUnderstanding(unittest.TestCase):
             self.assertEqual(sv.read_period(text, today), {"first_day": first, "last_day": last}, text)
         for text in ("soon", "in march 2020", "2027-02-31 to 2027-03-01"):
             self.assertEqual(sv.read_period(text, today), {}, text)
+
+    def test_a_time_without_its_zero(self) -> None:
+        for said, meant in (("9:00", "09:00"), ("9", "09:00"), ("14:30", "14:30"), ("09:15:00", "09:15")):
+            self.assertEqual(sv.SeatArgs.model_validate({"students": 20, "day": "2027-04-12", "start": said, "end": "23:00"}).start.strftime("%H:%M"), meant)
+        for said in ("25:00", "morning", ""):
+            with self.assertRaises(ValueError):
+                sv.SeatArgs.model_validate({"students": 20, "day": "2027-04-12", "start": said, "end": "23:00"})
 
     def test_the_length_of_exams_in_words(self) -> None:
         self.assertEqual(sv.read_args("EXAMS", "Make the exam plan from 2027-12-01 to 2027-12-10, two hours each", NOW)["minutes"], 120)

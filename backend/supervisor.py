@@ -27,7 +27,7 @@ from datetime import date, datetime, time, timedelta
 from time import monotonic
 from typing import Any, Callable, Dict, List, NamedTuple, Optional, Tuple
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from backend import assistant_reading as reading
 from backend import extra_rights
@@ -85,6 +85,13 @@ class SeatArgs(_Args):
     start: time = Field(title="From")
     end: time = Field(title="To")
 
+    @field_validator("start", "end", mode="before")
+    @classmethod
+    def _in_full(cls, said: Any) -> Any:
+        """The model writes 9:00 or 9 now and then."""
+        short = re.fullmatch(r"(\d{1,2})(?::(\d\d))?", str(said).strip())
+        return f"{int(short[1]):02d}:{short[2] or '00'}" if short else said
+
 
 class ReportArgs(_Args):
     pass
@@ -133,7 +140,9 @@ RECIPES: Dict[str, Recipe] = {
 # ---- understanding a wish --------------------------------------------------------------
 _MAKE = r"\b(?:create|design|draw|draft|generate|make|build|plan|prepare|schedule|write|set up|give me|i need|we need)\b"
 _WISHES: Tuple[Tuple[str, re.Pattern[str]], ...] = (
-    ("REPORT", re.compile(_MAKE + r".*\b(?:institut\w+|performance|campus|management|monthly|annual|yearly)\b.*\breport\b")),
+    ("REPORT", re.compile(_MAKE + r".*\b(?:institut\w+|performance|campus|management|monthly|annual|yearly)\b.*\breport\b|"
+                          # "The dean wants numbers about our rooms on paper"
+                          r"\b(?:want|wants|need|needs|give|send|write|print)\b.*\b(?:numbers|figures|statistics|stats)\b.*\b(?:about|on|of|for)\b.*\b(?:rooms?|institut\w+|campus|college|buildings?)\b.*\b(?:on\s+paper|in\s+writing|written|report|printed)\b")),
     ("EXAMS", re.compile(_MAKE + r".*(?:\bexam\w*\b.*\b(?:time ?table|schedule|plan|date ?sheet)\b|\b(?:time ?table|schedule|date ?sheet)\b.*\bexam\w*\b)|" + r"\b(?:plan|schedule)\b.*\bexams\b")),
     ("BUILDING", re.compile(_MAKE + r".*\b(?:building|block|floor plan)\b.*\b(?:floors?|storeys?|stories|classrooms?|labs?|laborator\w+|rooms)\b|"
                             + _MAKE + r".*\b(?:new|\w+[- ](?:floor|storey|story))\b.*\b(?:building|block)\b|"

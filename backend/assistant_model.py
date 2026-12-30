@@ -55,7 +55,7 @@ OTHER_LANGUAGE = "Answer once more, in the language of the question: {question}"
 CODES = "Write the codes of rooms exactly as they are, in Latin letters: {codes}. Say it once more in the language of the question."
 NOT_THERE = "The tools never used the word: {words}. Read again what they said. If it means the same thing in other words, say your answer once more. If it is about something else, say that you do not know."
 UNHEARD = "No tool said anything about: {words}. If what the tools said still answers the question, say your answer once more. If it is about another thing, say that you do not know."
-_EVERYDAY = frozenset("already keep half year month week hour minute late early there where which about would could should today tomorrow yesterday please somebody someone anybody anything something still after before during until while their these those myself friend friends tell know think happens happen possible allowed whole every other again first extra right college campus university people person students student minutes hours weeks months years rupees price costs charge cheap expensive money payment owing three four seven eight eleven twelve twenty".split())
+_EVERYDAY = frozenset("already keep half year month week hour minute late early there where which about would could should today tomorrow yesterday please somebody someone anybody anything something still after before during until while their these those myself friend friends tell know think happens happen possible allowed wear whole every other again first extra right college campus university people person students student minutes hours weeks months years rupees price costs charge cheap expensive money payment owing three four seven eight eleven twelve twenty".split())
 READ_AGAIN = "Read this sentence again: {sentence} If it answers the question, say your answer once more with it, in the language of the question. If it does not, repeat your answer."
 CLOSE, SURELY_CLOSE = 0.55, 0.7  # how close a sentence has to be to count; where nothing is known the closest one has 0.68 at most (tests/closest_exam.py)
 CONTRADICTS = "Your answer begins with yes, and then says that it is not allowed or not possible. Say it once more in the same language, and begin with the word that is right."
@@ -215,6 +215,7 @@ def in_their_language(model: AiModel, answer: str, question: str) -> Optional[st
     return None
 
 
+_HALF = re.compile(r"\bhalf\b|\bhalb\w*|\bhälfte\b|\bmitad\b|\bmoitié\b|आध|અડધ|अर्ध|निम्म|பாதி|অর্ধেক|\baadh[aei]\b", re.I)
 _TOGETHER = re.compile(r"\b(?:together|both|in\s+all|altogether|total|sum|combined|zusammen|insgesamt|gesamt\w*|beide\w*|ensemble|au\s+total|en\s+tout|les\s+deux|juntos?|juntas?|en\s+total|ambos|ambas|kul|dono|milakar)\b|कुल|दोनों|मिलाकर|एकूण|दोन्ही|કુલ|બંને|மொத்த|இரண்டும்|মোট|দুটো", re.I)
 _APART = re.compile(r"\b(?:less|more|cheaper|dearer|expensive|differences?|differ|longer|shorter|bigger|smaller|larger|save|saves|weniger|mehr|billiger|günstiger|teurer|unterschied|moins|plus|différence|menos|más|barato|caro|diferencia|sasta|mehnga|zyada|kam)\b|कम|ज़्यादा|ज्यादा|सस्ता|महंगा|अंतर|स्वस्त|जास्त|ઓછ|વધુ|વધારે|સસ્ત|મોંઘ|குறைவ|அதிக|কম|বেশি", re.I)
 _ABOUT_ME = re.compile(r"\b(?:i|i'm|i've|we|my|our|me|us|ago)\b", re.I)
@@ -380,6 +381,8 @@ def ask_model(
         talk = " ".join([question, text])
         together, apart = bool(_TOGETHER.search(question)) or bool(_TOGETHER.search(text)) and not _APART.search(talk), bool(_APART.search(talk))
         parts_of_it = [int(n) for n in looked_up if len(n) < 9]
+        if _HALF.search(sources_said) and _HALF.search(text):  # "from the day before costs half": 32.5 of 65
+            given = given | {n for whole in parts_of_it for n in numbers_in(f"{whole / 2:g}")}
         if together:
             given = given | {str(one + other) for one, other in combinations(parts_of_it, 2)} | {str(sum(three)) for three in combinations(parts_of_it[:8], 3)}
         elif apart:
@@ -436,7 +439,11 @@ def ask_model(
         done_abroad = _DONE_ABROAD.search(text) and not re.search(r"\b(?:book|reserv|cancel|report)", " ".join(known), re.I)  # "ist gebucht" is fine where a source says "booked"
         return bool(text) and not claims_a_change(text) and not done_abroad and not _only_asks(text, question) and not not_given(text)
 
-    second, seen_first, first = False, sources, ""
+    def lost(text: str) -> bool:
+        """It was asked again because of a word that no source has, says no word about that, and leaves out a number that it had found."""
+        return not _NOTHING.search(text) and numbers_in(text) < numbers_in(first)
+
+    second, seen_first, first, doubted = False, sources, "", False
     try:
         for turn in range(ROUNDS + 2):
             message = model.chat(messages, TOOLS if turn < ROUNDS and not second else None, give_up_at, short=True)
@@ -447,7 +454,7 @@ def ask_model(
                 messages += [message["raw"], {"role": "user", "content": NO_TOOL_YET.format(question=question)}]
                 continue
             if not message["tool_calls"]:
-                if second and not fit(message["content"] or ""):
+                if second and (not fit(message["content"] or "") or doubted and lost(message["content"] or "")):
                     done.text, sources = first, seen_first  # what it said before was better
                     break
                 done.text = message["content"] or done.text
@@ -457,6 +464,7 @@ def ask_model(
                 if second or not done.text or not done.tools or not once_more(done.text):
                     break
                 second, seen_first, first = True, before_it, done.text
+                doubted = any(str(m["content"]).startswith((NOT_THERE.split("{")[0], UNHEARD.split("{")[0])) for m in messages[-2:] if m["role"] == "user")
                 continue
             messages.append(message["raw"])
             for call_id, tool, given in message["tool_calls"][:4]:

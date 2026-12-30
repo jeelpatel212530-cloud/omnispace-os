@@ -123,8 +123,10 @@ transcript | expediente académico | relevé de notes | Notenübersicht
 locker | taquilla | casier | Schließfach
 certificate | certificado | certificat/attestation | Bescheinigung
 extension (more time) | prórroga | prolongation | Verlängerung
+tasting | degustación/cata | dégustation | Verkostung/Verkostungen
 half price | mitad de precio | moitié prix | halber Preis
 stable (for horses) | establo | écurie | Stall
+hairnet | redecilla/cofia | charlotte/filet à cheveux | Haarnetz/Haarnetze
 glasses | gafas | lunettes | Brille
 sick room | enfermería | infirmerie | Krankenzimmer
 archivist | archivero | archiviste | Archivar
@@ -163,15 +165,27 @@ def _in_questions() -> Dict[str, List[Tuple["re.Pattern[str]", str, str]]]:
     return found
 
 
-def meant(question: str, language: str) -> str:
-    """ "भाजीपाला = vegetables": what the words of a question mean, for the model that puts it into English."""
+def _known(question: str, language: str) -> List[Tuple[int, str, str]]:
+    """Where the words of the list stand in a question, how they are written there, and what they mean."""
     left, said = question, []
     for pattern, _, english in _in_questions().get(language, ()):
         hit = pattern.search(left)
         if hit:
-            said.append((question.find(hit[0]), f"{hit[0]} = {english}"))
+            said.append((question.find(hit[0]), hit[0], english))
             left = left.replace(hit[0], " ; ")
-    return ", ".join(text for _, text in sorted(said)[:MOST])
+    return sorted(said)[:MOST]
+
+
+def meant(question: str, language: str) -> str:
+    """ "भाजीपाला = vegetables": what the words of a question mean, for the model that puts it into English."""
+    return ", ".join(f"{word} = {english}" for _, word, english in _known(question, language))
+
+
+def put_in(question: str, language: str, instead: bool = False) -> str:
+    """The question with the meaning right behind each word of the list, "डबलरोटी (bread) कितने की है?", or `instead` of it."""
+    for _, word, english in _known(question, language):
+        question = question.replace(word, english if instead else f"{word} ({english})", 1)
+    return question
 
 
 def written(english: str, language: str) -> List[str]:

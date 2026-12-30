@@ -235,12 +235,14 @@ class TestRewardsAndPenalties(unittest.TestCase):
     def test_with_two_cards_one_trains_while_the_other_is_examined(self) -> None:
         import sys as system
         import tempfile
+        import threading
         from pathlib import Path
         from unittest import mock
         from tests import assistant_exam as asking
         from training import on_a_card
         for two in (False, True):
             events: list = []
+            began = threading.Event()
 
             class Done:
                 returncode = 0
@@ -250,8 +252,12 @@ class TestRewardsAndPenalties(unittest.TestCase):
                     self.name = "exam" if "assistant_exam run" in words else "training" if " tune " in words else "other"
                     self.left = 3 if self.name == "exam" else 1
                     events.append(("begins", self.name, env.get("CUDA_VISIBLE_DEVICES")))
+                    if self.name == "training":
+                        began.set()
 
                 def poll(self) -> object:
+                    if two and self.name == "exam":
+                        began.wait(5)  # an exam takes longer than it takes to begin the training beside it, also on a busy computer
                     self.left -= 1
                     if self.left == 0:
                         events.append(("ends", self.name, None))

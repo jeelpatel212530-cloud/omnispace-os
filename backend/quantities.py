@@ -112,11 +112,20 @@ def compared(question: str, sources: Sequence[str]) -> List[str]:
     return list(dict.fromkeys(said))[:3]
 
 
+_OF_PEOPLE = re.compile(r"\b(?:we|there)\s+(?:are|will\s+be|would\s+be)\s+(?:only\s+|just\s+)?\d+\b|\b\d+\s+(?:of\s+us|people|persons|friends|students|members|players)\b", re.I)
+
+
 def counted(question: str, sources: Sequence[str]) -> List[str]:
     """ "All five of my devices", when "up to 4 devices" are allowed: a count without a unit against the first limit for things or people."""
     many = [int(n) for n, unit in quantities(in_digits(question)) if not unit and n.isdigit() and 1 < int(n) < 10_000]
     if len(many) != 1:
         return []
+    if _OF_PEOPLE.search(in_digits(question)):  # "We are three friends", when "a team has 4 to 7 members"
+        for sentence in sources:
+            for few, most, noun in re.findall(r"\b(\d+)\s*(?:to|-|–)\s*(\d+)\s+(members|people|persons|players|students|guests|participants)\b", digits(sentence), re.I):
+                if int(few) <= many[0] <= int(most):
+                    return [f"{many[0]} is within {few} to {most} {noun}, so that is within the limit."]
+                return [f"{many[0]} is {'less' if many[0] < int(few) else 'more'} than {few if many[0] < int(few) else most} {noun}, so that is {'not enough' if many[0] < int(few) else 'over the limit'}."]
     for sentence in sources:
         for limit, noun in re.findall(rf"\b{_AT_MOST}\s+(\d+)\s+([a-z]{{3,}})", digits(sentence), re.I):
             if not unit_at(noun) and noun.lower() not in ("and", "the", "january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december") and int(limit) != many[0]:

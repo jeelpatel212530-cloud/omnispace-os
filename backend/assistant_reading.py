@@ -21,7 +21,7 @@ MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", 
 WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
 PARTS_OF_DAY = {"morning": (8, 12), "afternoon": (12, 17), "evening": (17, 21), "night": (18, 22)}
 
-PEOPLE = r"(?:people|persons?|students?|seats?|seater|attendees?|participants?|guests?|kids|children|learners|pax|visitors?)"
+PEOPLE = r"(?:people|persons?|students?|seats?|seater|attendees?|participants?|guests?|kids|children|learners|pax|ppl|visitors?)"
 _SMALL = "|".join(w for w, n in NUMBER_WORDS.items() if n <= 12)
 _COUNT = rf"\d{{1,4}}|{'|'.join(NUMBER_WORDS)}"
 # 3, 3 pm, 3:30, 3.30 pm, three o'clock
@@ -71,6 +71,9 @@ def plain(text: str) -> str:
     """Lower case, straight quotes, single spaces, and am/pm without dots."""
     s = re.sub(r"[’‘ʼ`′]", "'", str(text or "")).strip().lower()
     s = re.sub(r"\b([ap])\s?\.?\s?m\b\.?(?!\w)", r"\1m", s)
+    s = re.sub(r"\b(?:pls|plz|plss)\b\.?", "please", s)
+    s = re.sub(r"(?<!\S)w/\s?(?=[a-z\d])", "with ", s)  # "a canteen w/ 2 floors"
+    s = re.sub(r"\b(can|could|will|would|do|are|if)\s+u\b", r"\1 you", s)
     return re.sub(r"[ \t]+", " ", s)
 
 
