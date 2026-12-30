@@ -10,7 +10,7 @@ on:
       only:
         description: What to run. The own server takes about half an hour, with a real language model
         type: choice
-        options: [everything, browser, 3D view, own server, plans, plan words, assistant, judge again, some tests, examples, training, training for plans, try]
+        options: [everything, browser, 3D view, own server, plans, plan words, assistant, judge again, some tests, examples, training, training for plans, training in two sittings, try]
         default: everything
       model:
         description: For "assistant", which language model takes the exam (a name of Ollama)
@@ -645,3 +645,48 @@ jobs:
           docker exec ollama ollama show --modelfile qwen3-vl:2b-instruct | head -30
       - name: Tune, merge and hand over to Ollama
         run: bash training/try_plans.sh /tmp/model /tmp/training/bin/python
+
+  # Whether a new computer goes on with what the last one kept: like a training in Google Colab, spread over several sittings
+  training-in-two-sittings:
+    name: A training over two computers, sitting ${{ matrix.sitting }}
+    if: ${{ inputs.only == 'training in two sittings' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      max-parallel: 1
+      matrix:
+        sitting: [1, 2]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+      - run: pip install -q --require-hashes -r requirements-dev.lock
+      - name: What the training needs
+        run: |
+          python -m venv /tmp/training
+          /tmp/training/bin/pip install -q torch torchvision --index-url https://download.pytorch.org/whl/cpu
+          /tmp/training/bin/pip install -q transformers peft accelerate safetensors sentencepiece pillow
+          /tmp/training/bin/pip list 2>/dev/null | grep -iE "^(torch|torchvision|transformers|peft|accelerate) "
+      - name: Ollama
+        run: |
+          image=$(sed -n 's/^ *image: *\(ollama.*\)/\1/p' docker-compose.onprem.yml | head -1)
+          mkdir -p /tmp/model
+          docker run -d --name ollama -v /tmp/model:/tmp/model -p 127.0.0.1:11434:11434 -e OLLAMA_CONTEXT_LENGTH=8192 "$image"
+          for _ in $(seq 30); do curl -fs http://127.0.0.1:11434/api/version && break; sleep 1; done
+          docker exec ollama ollama pull qwen3-vl:2b-instruct > /dev/null 2>&1
+          docker exec ollama ollama show --modelfile qwen3-vl:2b-instruct | head -30
+      - if: ${{ matrix.sitting == 2 }}
+        uses: actions/download-artifact@v4
+        with:
+          name: kept
+          path: /tmp/kept
+      - name: Train until the computer is lost, or go on from there
+        run: bash training/try_sittings.sh ${{ matrix.sitting }} /tmp/model /tmp/training/bin/python /tmp/kept
+      - if: ${{ matrix.sitting == 1 }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: kept
+          path: /tmp/kept
+          retention-days: 1

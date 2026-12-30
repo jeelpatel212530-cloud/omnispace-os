@@ -5,7 +5,8 @@ The whole training on one graphics card, from the examples to the comparison: no
     /content/venv/bin/python training/on_a_card.py folder --trainer python3 [--minutes 75] [--two-cards]
     /content/venv/bin/python training/on_a_card.py folder --trainer python3 --plans qwen3-vl:8b-instruct      (the model that reads floor plans: notebooks/train_plans.ipynb)
 
-With --keep, everything that is needed to go on is also copied every few minutes into a folder that outlives a stop, and taken from there when `folder` is empty.
+With --keep, everything that is needed to go on is also copied every few minutes into a folder that is still there when this computer is gone (Google Drive in
+Colab, /kaggle/working in Kaggle), and taken from there when `folder` is empty. So a training can be spread over several short sittings.
 
 --trainer is a Python with torch, transformers, peft and bitsandbytes; the Python that runs this one has the packages of the app. Each step
 that is done is remembered in the folder, so after a problem the same command goes on where it stopped. In the end folder/result.md says,
@@ -22,6 +23,7 @@ import re
 import shutil
 import subprocess  # nosec B404 - programs of this computer, with fixed arguments
 import sys
+import tarfile
 import threading
 import time
 import urllib.request
@@ -33,9 +35,77 @@ TODAY, NEW, MEANING = "qwen3:4b-instruct", "omnispace-4b", "bge-m3"
 OLLAMA = "http://127.0.0.1:11434"
 AT_ONCE = 3
 QUIET = 60.0  # seconds without a line; then a sign of life
-NOT_KEPT = ("drawing", "quantizer", "merging", "to-ollama", "same-answers")  # steps whose results are too large to keep, or done in minutes: made once more after a stop
+NOT_KEPT = ("quantizer", "merging", "to-ollama", "same-answers")  # steps whose results are too large to keep: made once more after a stop, and only if somebody still needs them
+LARGE, LARGE_EVERY = 20_000_000, 10.0  # bytes and minutes
 ROOMY = 65  # GB: with less, the plan model that was downloaded is deleted between the two merges and downloaded once more
-PICTURE_MODELS = {"qwen3-vl:4b-instruct": "Qwen/Qwen3-VL-4B-Instruct", "qwen3-vl:8b-instruct": "Qwen/Qwen3-VL-8B-Instruct"}
+PICTURE_MODELS = {"qwen3-vl:2b-instruct": "Qwen/Qwen3-VL-2B-Instruct", "qwen3-vl:4b-instruct": "Qwen/Qwen3-VL-4B-Instruct", "qwen3-vl:8b-instruct": "Qwen/Qwen3-VL-8B-Instruct"}
+
+
+class Kept:
+    """
+    The copy of a folder that outlives this computer. A large file has two places that are written in turn, and a note says which one is whole: so a stop in the
+    middle of writing costs nothing. Nothing is deleted or moved while it goes on, because Google Drive puts such files into its trash, where they take up room.
+    """
+
+    def __init__(self, folder: Path, there: Path) -> None:
+        self.folder, self.there, self.known, self.large_at = folder, there, {}, {}  # type: ignore[var-annotated]
+        self.one_at_a_time = threading.Lock()
+
+    def put(self, name: str, always: bool) -> None:
+        file, into = self.folder / name, self.there / name
+        about = file.stat()
+        if self.known.get(name) == about.st_mtime_ns or about.st_size >= LARGE and not always and time.monotonic() - self.large_at.get(name, -1e9) < 60 * LARGE_EVERY:
+            return
+        into.parent.mkdir(parents=True, exist_ok=True)
+        if about.st_size < LARGE:
+            shutil.copyfile(file, into)
+        else:
+            note = into.with_name(into.name + ".place")
+            place = 1 - json.loads(note.read_text(encoding="utf-8"))["place"] if note.exists() else 0
+            copy = into.with_name(f"{into.name}.{place}")
+            shutil.copyfile(file, copy)
+            note.write_text(json.dumps({"place": place, "bytes": copy.stat().st_size}), encoding="utf-8")
+            self.large_at[name] = time.monotonic()
+        self.known[name] = about.st_mtime_ns
+
+    def save(self, always: bool = False) -> List[str]:
+        """What went wrong, if anything did: the training itself does not need it."""
+        wrong = []
+        with self.one_at_a_time:
+            files = [f for part in ("", "addition", "rewarded", "rewarded/addition") for f in (self.folder / part).glob("*") if f.is_file() and f.suffix != ".new" and not f.name.startswith(NOT_KEPT)]
+            for file in sorted(files, key=lambda f: f.suffix == ".done"):  # that a step is done comes after its results
+                try:
+                    self.put(str(file.relative_to(self.folder)), always)
+                except (OSError, ValueError) as problem:
+                    wrong.append(f"{file.name} could not be kept: {problem}")
+        return wrong
+
+    def load(self) -> bool:
+        """Into an empty folder. False: nothing is there."""
+        found = [f for f in self.there.rglob("*") if f.is_file()] if self.there.exists() else []
+        for file in found:
+            name, whole = file.relative_to(self.there), file
+            if file.suffix in (".0", ".1"):
+                continue
+            if file.suffix == ".place":
+                try:
+                    said = json.loads(file.read_text(encoding="utf-8"))
+                    whole, name = file.with_suffix(f".{said['place']}"), name.with_suffix("")
+                    if not whole.exists() or whole.stat().st_size != said["bytes"]:
+                        whole = file.with_suffix(f".{1 - said['place']}")
+                except ValueError:  # the stop came while the note was written
+                    whole, name = max((f for f in (file.with_suffix(".0"), file.with_suffix(".1")) if f.exists()), key=lambda f: f.stat().st_mtime), name.with_suffix("")
+            into = self.folder / name
+            into.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(whole, into)
+            self.known[str(name)] = into.stat().st_mtime_ns
+        for sheets, step in (("sheets", "drawing-plans"), ("small_sheets", "drawing-small-plans")):
+            try:
+                with tarfile.open(self.folder / f"{sheets}.tar") as pack:
+                    pack.extractall(self.folder, filter="data")
+            except (OSError, tarfile.TarError):  # not there, or cut off: drawn once more
+                (self.folder / f"{step}.done").unlink(missing_ok=True)
+        return bool(found)
 
 
 def main() -> None:
@@ -51,13 +121,17 @@ def main() -> None:
     args.add_argument("--seed", type=int, default=2, help="for --plans, which drawings the exam has")
     args.add_argument("--drawings", type=int, default=480, help="for --plans, how many are drawn to learn from")
     args.add_argument("--two-cards", action="store_true", help="Ollama was started on the second card (CUDA_VISIBLE_DEVICES=1), so today's model is examined while the first card trains")
-    args.add_argument("--keep", type=Path, help="a folder that is still there after a stop, /kaggle/working for example")
+    args.add_argument("--keep", type=Path, help="a folder that is still there after a stop, in Google Drive for example")
+    args.add_argument("--ollama", default="ollama", help="how to call Ollama, for a try where it runs in a container")
+    args.add_argument("--questions", type=int, default=42, help="for --plans, how many drawings the exam has")
+    args.add_argument("--together", type=int, default=0, help="sheets or examples for one step, if not the usual number")
     a = args.parse_args()
     sees, new_sees = a.plans or "", "omnispace-plans"
     a.folder.mkdir(parents=True, exist_ok=True)
-    if a.keep and a.keep.exists() and not any(a.folder.iterdir()):
-        shutil.copytree(a.keep, a.folder, dirs_exist_ok=True)
-        print("Goes on with what was kept from before the stop.", flush=True)
+    kept = Kept(a.folder, a.keep) if a.keep else None
+    if kept and not any(a.folder.iterdir()) and kept.load():
+        done = sorted((f for f in a.folder.glob("*.done")), key=lambda f: f.stat().st_mtime)
+        print(f"GOES ON where the last sitting stopped. Done so far: {', '.join(f.stem for f in done) or 'nothing yet'}.", flush=True)
     log = (a.folder / "log.txt").open("a", encoding="utf-8")
     began = time.monotonic()
 
@@ -67,27 +141,14 @@ def main() -> None:
         log.write(line + "\n")
         log.flush()
 
-    one_at_a_time, kept_at = threading.Lock(), [time.monotonic()]
+    kept_at = [time.monotonic()]
 
     def keep(minutes: float = 0.0) -> None:
         """What a stop must not cost: the answers, the steps that are done, and what the model has learned so far."""
-        if not a.keep or (time.monotonic() - kept_at[0]) / 60 < minutes:
-            return
-        with one_at_a_time:
+        if kept and (time.monotonic() - kept_at[0]) / 60 >= minutes:
             kept_at[0] = time.monotonic()
-            for file in sorted((f for part in ("", "addition", "rewarded", "rewarded/addition") for f in (a.folder / part).glob("*")), key=lambda f: f.suffix == ".done"):  # that a step is done comes after its results
-                into = a.keep / file.relative_to(a.folder)
-                if not file.is_file() or file.suffix == ".new" or file.name.startswith(NOT_KEPT) or into.exists() and into.stat().st_mtime_ns == file.stat().st_mtime_ns:
-                    continue
-                into.parent.mkdir(parents=True, exist_ok=True)
-                try:
-                    shutil.copy2(file, into.with_name(into.name + ".new"))
-                    into.with_name(into.name + ".new").replace(into)
-                except OSError as problem:  # the training itself does not need it
-                    say(f"{file.name} could not be kept: {problem}")
-            for name in ("going_on.pt", "rewarded/going_on.pt"):  # not needed any more once that part is done
-                if not (a.folder / name).exists():
-                    (a.keep / name).unlink(missing_ok=True)
+            for problem in kept.save(always=not minutes):
+                say(problem)
 
     def room() -> str:
         """How much memory and disk is left, because too little of either ends a program without a word."""
@@ -162,12 +223,18 @@ def main() -> None:
         file = here / "rewarded" / "training.json"
         return file.exists() and bool(json.loads(file.read_text(encoding="utf-8"))["used"])
 
+    def finished(name: str) -> bool:
+        return (a.folder / f"{name}.done").exists()
+
     def into_ollama(folder: Path, name: str, like: str, *more: str, last: bool) -> None:
+        if finished(f"to-ollama-{name}"):
+            return
         free_the_card()
+        do("quantizer", ["bash", "training/build_quantizer.sh", str(here / "llama.cpp")])
         free = shutil.disk_usage(here).free / 1e9
         say(f"{free:.0f} GB of the disk are free")
         do(f"merging-{name}", [a.trainer, "training/train.py", "merge", str(folder), *(["--tidy"] if a.plans and (last or free < ROOMY) else [])])
-        do(f"to-ollama-{name}", [a.trainer, "training/to_ollama.py", str(folder), "--like", like, "--name", name, "--llama-cpp", str(here / "llama.cpp"), *more])
+        do(f"to-ollama-{name}", [a.trainer, "training/to_ollama.py", str(folder), "--like", like, "--name", name, "--llama-cpp", str(here / "llama.cpp"), "--ollama", a.ollama, *more])
         free_the_card()
 
     def finish(good: bool, lines: List[str]) -> None:
@@ -177,8 +244,7 @@ def main() -> None:
         (here / "result.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
         print("\n" + "\n".join(lines))
         say("Take the new model" if good else "Keep today's model")
-        if a.keep:  # all of it is in the results now
-            shutil.rmtree(a.keep, ignore_errors=True)
+        keep()
 
     if a.plans:
         from tests import plan_words_exam as reading
@@ -187,30 +253,40 @@ def main() -> None:
             return start(f"exam-{which}", [python, "-m", "tests.plan_words_exam", "run", str(here / f"{which}.json"), "--drawings", str(drawings), "--seed", str(seed)], LOCAL_VISION_MODEL=model, **settings)
 
         def reads(which: str, model: str, drawings: int, seed: int) -> List[Dict[str, Any]]:
+            if not finished(f"exam-{which}"):  # in a new sitting the model has to be made once more, but only if it still has something to read
+                plain = model == new_sees
+                into_ollama(here if plain else here / "rewarded", model, sees, "--sees", "--tidy", last=not plain or not rewarded() or finished("exam-choice-1"))
             wait(begin(which, model, drawings, seed))
             return reading.load([here / f"{which}.json"])
 
-        do("drawing-plans", [python, "-m", "training.plan_examples", str(here / "sheets"), "--sheets", str(a.drawings)])
-        do("drawing-small-plans", [python, "-m", "training.plan_examples", str(here / "small_sheets"), "--sheets", str(a.drawings // 4), "--seed", "5", "--together", "4"])
-        first = begin("today", sees, 42, a.seed)
+        def draw(step: str, name: str, *more: str) -> None:
+            do(step, [python, "-m", "training.plan_examples", str(here / name), *more])
+            if not (here / f"{name}.tar").exists():  # one file for all of them, because a folder in Google Drive takes minutes for hundreds
+                with tarfile.open(here / f"{name}.new", "w") as pack:
+                    pack.add(here / name, name)
+                (here / f"{name}.new").replace(here / f"{name}.tar")
+                keep()
+
+        draw("drawing-plans", "sheets", "--sheets", str(a.drawings))
+        if a.reward_minutes:
+            draw("drawing-small-plans", "small_sheets", "--sheets", str(a.drawings // 4), "--seed", "5", "--together", "4")
+        first = begin("today", sees, a.questions, a.seed)
         if not a.two_cards:
             wait(first)
             free_the_card()
-        do("quantizer", ["bash", "training/build_quantizer.sh", str(here / "llama.cpp")])
-        do("training", [a.trainer, "-u", "training/train_plans.py", str(here / "sheets"), str(here), "--minutes", str(a.minutes), "--base", PICTURE_MODELS[sees]])
+        together = ["--together", str(a.together)] if a.together else []
+        do("training", [a.trainer, "-u", "training/train_plans.py", str(here / "sheets"), str(here), "--minutes", str(a.minutes), "--base", PICTURE_MODELS[sees], *together])
         if a.reward_minutes:
             do("rewards", [a.trainer, "-u", "training/rewards.py", "plans", str(here / "small_sheets"), str(here), "--minutes", str(a.reward_minutes)])
         if a.two_cards:
             wait(first)
         was = reading.load([here / "today.json"])
-        into_ollama(here, new_sees, sees, "--sees", "--tidy", last=not rewarded())
         best, choice = new_sees, []
         if rewarded():  # which of the two is better is decided on other drawings than those of the last word
-            into_ollama(here / "rewarded", f"{new_sees}-rewarded", sees, "--sees", "--tidy", last=True)
             one, two = (sum(reading.counted(reads(f"choice-{n}", m, 18, 1000 + a.seed), tuple(reading.GROUPS))[k] * f for k, f in (("words", 1), ("invented", -1))) for n, m in enumerate((new_sees, f"{new_sees}-rewarded")))
             best = f"{new_sees}-rewarded" if two > one else new_sees
             choice = [f"With rewards and penalties {two}, without {one} (rooms read right, less those with something invented), on 18 other drawings. So {best} goes into the last exam."]
-        now = reads("trained", best, 42, a.seed)
+        now = reads("trained", best, a.questions, a.seed)
         better, said = reading.verdict(was, now)
         return finish(better, ["# The trained model for floor plans beside today's one", "", *said, "", *choice, "", f"Today: {sees}", "", *reading.table(was), "", f"Trained: {best}", "", *reading.table(now)])
 
@@ -227,8 +303,20 @@ def main() -> None:
 
     def exam(which: str, model: str, last: bool) -> List[List[Path]]:
         for n in range(1, len(questions(last)) + 1):
+            if model != TODAY and not finished(f"exam-{which}-{n}"):  # in a new sitting it has to be made once more
+                make(model)
             wait(ask_part(which, model, last, n))
         return answers(which, last)
+
+    def make(model: str) -> None:
+        plain = model == NEW
+        if finished(f"to-ollama-{model}"):
+            return
+        into_ollama(here if plain else here / "rewarded", model, TODAY, last=not plain or not rewarded())
+        if plain:
+            do("same-answers", [a.trainer, "training/same_answers.py", str(a.examples), str(here / "merged"), NEW])
+            shutil.rmtree(here / "merged", ignore_errors=True)  # 8 GB that nobody needs any more
+            free_the_card()
 
     def answers(which: str, last: bool) -> List[List[Path]]:
         return [sorted(here.glob(f"{which}-{n}-[0-9].json")) for n in range(1, len(questions(last)) + 1)]
@@ -249,21 +337,15 @@ def main() -> None:
     if not a.two_cards:
         beside.join()
         free_the_card()
-    do("quantizer", ["bash", "training/build_quantizer.sh", str(here / "llama.cpp")])
-    do("training", [a.trainer, "-u", "training/train.py", "tune", str(a.examples), str(here), "--minutes", str(a.minutes)])
+    do("training", [a.trainer, "-u", "training/train.py", "tune", str(a.examples), str(here), "--minutes", str(a.minutes), *(["--together", str(a.together)] if a.together else [])])
     if a.reward_minutes and a.pairs.exists():
         do("rewards", [a.trainer, "-u", "training/rewards.py", "words", str(a.pairs), str(here), "--minutes", str(a.reward_minutes)])
     beside.join()
     if today:
         raise today[0]
     before = answers("today", True)
-    into_ollama(here, NEW, TODAY, last=not rewarded())
-    do("same-answers", [a.trainer, "training/same_answers.py", str(a.examples), str(here / "merged"), NEW])
-    shutil.rmtree(here / "merged", ignore_errors=True)  # 8 GB that nobody needs any more
-    free_the_card()
     best, choice = NEW, []
     if rewarded():
-        into_ollama(here / "rewarded", f"{NEW}-rewarded", TODAY, last=True)
         both = [asking.load(exam(f"choice-{n}", m, False)[0]) for n, m in enumerate((NEW, f"{NEW}-rewarded"))]
         plain, with_rewards = (sum(not r["wrong"] for r in side.values()) for side in both)
         best = f"{NEW}-rewarded" if with_rewards > plain else NEW

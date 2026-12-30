@@ -275,46 +275,96 @@ class TestRewardsAndPenalties(unittest.TestCase):
             self.assertEqual(training < examined, two, events)
             self.assertEqual(events[training][2], "0" if two else None)
 
-    def test_after_a_stop_it_goes_on_with_what_was_kept(self) -> None:
-        import shutil
+    def on_a_card(self, t: str, stops_in: str, *more: str) -> list:
+        """What the program of the notebook begins, with programs that only pretend. `stops_in`: the one in which the computer is lost."""
         import sys as system
-        import tempfile
         from pathlib import Path
         from unittest import mock
-        from tests import assistant_exam as asking
+        from tests import assistant_exam as asking, plan_words_exam as reading
         from training import on_a_card
         begun: list = []
-        stops = True
 
         class Program:
-            def __init__(self, command: list, env: dict, stdout: Any, **_: object) -> None:
-                words = " ".join(map(str, command))
-                begun.append("exam" if "assistant_exam run" in words else "training" if " tune " in words else "other")
-                self.returncode = -9 if stops and begun[-1] == "training" else 0
-                if begun[-1] == "training":
-                    file = Path(command[command.index("tune") + 2]) / "going_on.pt"
-                    self.found = file.exists()
-                    file.write_text("70 of 96") if stops else file.unlink(missing_ok=True)
-                    begun.append(f"goes on: {self.found}")
+            def __init__(self, command: list, stdout: Any, **_: object) -> None:
+                words = [str(c) for c in command]
+                self.name = name = Path(stdout.name).stem
+                folder = Path(t) / "work"
+                if name.startswith("drawing"):
+                    Path(words[3]).mkdir(exist_ok=True)
+                    (Path(words[3]) / "sheets.jsonl").write_text("{}")
+                if name in ("training", "rewards"):
+                    here = folder / ("rewarded" if name == "rewards" else "")
+                    (here / "addition").mkdir(parents=True, exist_ok=True)
+                    saved = here / "going_on.pt"
+                    name += f" goes on from {saved.read_text()}" if saved.exists() else ""
+                    saved.write_text("step 70")
+                    if name.split()[0] != stops_in:
+                        saved.unlink()
+                        (here / "training.json").write_text('{"used": true, "base": ""}')
+                if name.startswith("exam"):
+                    Path(words[words.index("run") + 1]).write_text("{}")
+                begun.append(name)
+                self.returncode = -9 if self.name == stops_in else 0
 
             def poll(self) -> int:
                 return self.returncode
 
-        with tempfile.TemporaryDirectory() as t, mock.patch.object(on_a_card.subprocess, "Popen", Program), mock.patch.object(on_a_card.time, "sleep"), mock.patch.object(on_a_card.urllib.request, "urlopen"), \
-                mock.patch.object(asking, "several", return_value=(({}, {}), {})), mock.patch.object(asking, "verdict", return_value=(True, ["fine"])), mock.patch.object(asking, "how_good", return_value=[]), mock.patch.object(asking, "table", return_value=[]), \
-                mock.patch.object(system, "argv", ["on_a_card.py", f"{t}/work", "--keep", f"{t}/kept"]), mock.patch("builtins.print"):
-            with self.assertRaisesRegex(SystemExit, "memory is full"):
+        with mock.patch.object(on_a_card.subprocess, "Popen", Program), mock.patch.object(on_a_card.time, "sleep"), mock.patch.object(on_a_card.urllib.request, "urlopen"), \
+                mock.patch.object(asking, "several", return_value=(({}, {}), {})), mock.patch.object(asking, "load", return_value={}), mock.patch.object(asking, "verdict", return_value=(True, ["fine"])), mock.patch.object(reading, "verdict", return_value=(True, ["fine"])), \
+                mock.patch.object(asking, "how_good", return_value=[]), mock.patch.object(asking, "table", return_value=[]), mock.patch.object(reading, "table", return_value=[]), mock.patch.object(reading, "load", return_value=[]), \
+                mock.patch.object(reading, "counted", return_value={k: {"words": 1, "invented": 0} for k in reading.GROUPS} | {"words": 1, "invented": 0}), \
+                mock.patch.object(system, "argv", ["on_a_card.py", f"{t}/work", "--keep", f"{t}/kept", *more]), mock.patch("builtins.print"):
+            if stops_in:
+                with self.assertRaisesRegex(SystemExit, "memory is full"):
+                    on_a_card.main()
+            else:
                 on_a_card.main()
-            shutil.rmtree(f"{t}/work")  # the computer is gone, and what was kept is there
-            self.assertTrue((Path(t) / "kept" / "going_on.pt").exists())
-            self.assertFalse((Path(t) / "kept" / "quantizer.done").exists())
-            before, stops = begun[:], False
-            begun.clear()
-            on_a_card.main()
-            self.assertTrue((Path(t) / "work" / "result.md").exists())
-            self.assertFalse((Path(t) / "kept").exists())
-        self.assertEqual((before.count("exam"), before[-1]), (3, "goes on: False"))
-        self.assertEqual((begun.count("exam"), "goes on: True" in begun), (3, True))  # only the exam of the new model
+        return begun
+
+    def test_a_new_computer_goes_on_with_what_was_kept(self) -> None:
+        """Google Colab and Kaggle give a new computer every time. Only the folder that is kept is still there."""
+        import shutil
+        import tempfile
+        from pathlib import Path
+        plans = ("--plans", "qwen3-vl:8b-instruct")
+        for more, stop, again, not_again in (
+            (plans, "training", ["training goes on from step 70", "rewards", "quantizer", "exam-choice-0", "exam-trained"], ["drawing-plans", "drawing-small-plans", "exam-today"]),
+            (plans, "rewards", ["rewards goes on from step 70", "exam-trained"], ["drawing-plans", "exam-today", "training"]),
+            (plans, "exam-choice-1", ["merging-omnispace-plans-rewarded", "exam-choice-1", "merging-omnispace-plans", "exam-trained"], ["exam-choice-0", "training", "rewards"]),
+            (plans, "exam-trained", ["merging-omnispace-plans", "exam-trained"], ["exam-choice-0", "exam-choice-1", "merging-omnispace-plans-rewarded", "training"]),
+            ((), "training", ["training goes on from step 70", "rewards", "same-answers", "exam-trained-1-1"], ["exam-today-1-1"]),
+        ):
+            with self.subTest(stop, plans=bool(more)), tempfile.TemporaryDirectory() as t:
+                self.on_a_card(t, stop, *more)
+                shutil.rmtree(f"{t}/work")
+                begun = self.on_a_card(t, "", *more)
+                self.assertEqual([x for x in again if x in begun], again, begun)
+                self.assertEqual([x for x in not_again if x in begun], [], begun)
+                self.assertTrue((Path(t) / "work" / "result.md").exists())
+                self.assertEqual(self.on_a_card(t, "", *more), [])  # all is done: only the result once more
+
+    def test_a_stop_while_it_is_copied_costs_nothing(self) -> None:
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+        from training import on_a_card
+        with tempfile.TemporaryDirectory() as t, mock.patch.object(on_a_card, "LARGE", 5):
+            work, there = Path(t) / "work", Path(t) / "there"
+            work.mkdir()
+            kept = on_a_card.Kept(work, there)
+            for n in range(3):
+                (work / "going_on.pt").write_text(f"step {n} of many")
+                kept.known.clear()
+                self.assertEqual(kept.save(always=True), [])
+            self.assertEqual(sorted(f.name for f in there.iterdir()), ["going_on.pt.0", "going_on.pt.1", "going_on.pt.place"])
+            for n, (broken, left) in enumerate(((None, "step 2 of many"), ("going_on.pt.0", "step 1 of many"))):
+                if broken:
+                    (there / broken).write_text("ste")
+                new = Path(t) / f"new{n}"
+                new.mkdir()
+                self.assertTrue(on_a_card.Kept(new, there).load())
+                self.assertEqual((new / "going_on.pt").read_text(), left)
+            self.assertFalse(on_a_card.Kept(work, Path(t) / "nothing").load())
 
     def test_an_exam_goes_on_where_it_stopped(self) -> None:
         import tempfile
