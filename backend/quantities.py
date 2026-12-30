@@ -176,6 +176,7 @@ def worked_out(question: str, sources: Sequence[str]) -> List[str]:
     """
     if not _PRICE.search(question):
         return []
+    question = re.sub(r"\bboth\b", "2", question, flags=re.I)
     asked = quantities(in_digits(question))
     if several := _of_each(in_digits(question), sources):
         return several

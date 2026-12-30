@@ -221,6 +221,7 @@ class TestWithAModel(ModelCase):
         self.assertEqual(worked_out("How much is a juice and a coffee?", corner), [])
         self.assertEqual(worked_out("What does a full meal cost for 4 people?", ["A full meal costs 65 rupees and a small one 40 rupees."]), ["4 times 65 rupees is 260 rupees."])
         self.assertEqual(worked_out("What do I pay if I keep a table for half a year?", ["A table costs 45 rupees a month."]), ["6 months at 45 rupees each are 270 rupees."])
+        self.assertEqual(worked_out("What does it cost to have both copies bound?", ["Binding costs 130 rupees for each copy."]), ["2 times 130 rupees is 260 rupees."])
         exam = ["Candidates must be in the room 20 minutes before the start.", "Nobody may enter later than 30 minutes after the start."]
         self.assertEqual(compared("The exam began 40 minutes ago.", exam), ["40 minutes is more than 30 minutes, so that is over the limit."])
         self.assertEqual(compared("Is it enough to come 10 minutes before?", exam[::-1])[0][:34], "10 minutes is less than 20 minutes")
@@ -320,6 +321,7 @@ class TestWithAModel(ModelCase):
         look = [("search_documents", {"query": "studio drinks"})]
         self.assertTrue(_YES_AND_NO.search("Yes, you may write in pencil only, not with a pen."))
         self.assertFalse(_YES_AND_NO.search("Yes, you may. It is not expensive."))
+        self.assertTrue(_YES_AND_NO.search("Yes, you can pay by card. However, the shop only accepts cash."))
         self.assertTrue(_YES_AND_NO.search("Yes, there is an excursion to the dam. This is not to the sea."))
         self.answers = [look, *["Yes, you do not need to bring your own cup."] * 2]
         self.assertEqual(self.ask("Do I have to bring my own cup into the studio?")["response"], "No, you do not need to bring your own cup.")
