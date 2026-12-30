@@ -628,5 +628,9 @@ class Working:
     def __setitem__(self, name: str, value: Any) -> None:
         self.mine[name] = value
 
+    def peek(self, name: str) -> Any:
+        """Only to look at: with what this request has changed, but without a copy if it has none yet."""
+        return self.mine.get(name, self.base[name])
+
     def changes(self, refused: bool = False) -> Changes:
         return differences(self.base, self.mine, refused)

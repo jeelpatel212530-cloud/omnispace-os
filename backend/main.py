@@ -32,9 +32,10 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from backend import audit_trail, institution_parts, measuring
+from backend import audit_trail, branches as branches_, institution_parts, measuring
 from backend.auth import SESSION_COOKIE_NAME, verify_jwt
 from backend.deps import (
+    BRANCH_HEADER,
     CORS_ALLOWED_ORIGINS,
     FRONTEND_DIR,
     _current_session,
@@ -44,6 +45,7 @@ from backend.deps import (
     auth_manager,
     background_scheduler,
     bms_engine,
+    branch_asked_for,
     calendar_connector,
     copilot_agent,
     db_backup_verifier,
@@ -112,6 +114,7 @@ from backend.routers.agent import router as agent_router
 from backend.routers.attendance import router as attendance_router
 from backend.routers.audit import router as audit_router
 from backend.routers.allocation import router as allocation_router
+from backend.routers.branches import router as branches_router
 from backend.routers.tasks import router as tasks_router
 from backend.routers.institution_parts import router as institution_parts_router
 from backend.routers.foresight import router as foresight_router
@@ -279,6 +282,7 @@ class SaveChanges:
         request = Request(scope, receive)
         body = b"" if reading else await request.body()
         free = reading or bool(SLOW_PATHS.match(path))  # runs without waiting for a turn
+        self._note_branch(scope, request, body)
         hold = [] if free else self._institution(request, body)
         try:
             if path.startswith("/api/v1/stream"):
@@ -372,6 +376,20 @@ class SaveChanges:
         return audit_trail.of_request(claims, tenant_id, scope["method"], route.path, about, start["status"], changed, self._is_download(start))
 
     @staticmethod
+    def _named_in(body: bytes) -> Optional[str]:
+        if body[:1] == b"{" and b'"tenant_id"' in body:
+            with contextlib.suppress(ValueError):
+                named = json.loads(body).get("tenant_id")
+                return named if isinstance(named, str) else None
+        return None
+
+    def _note_branch(self, scope: Dict[str, Any], request: Request, body: bytes) -> None:
+        """An institution named only in what is sent counts too. Otherwise something meant for London could be done at home."""
+        home = str((_signed_in(request) or {}).get("tenant_id") or "")
+        if body and len(branches_.family(store.organizations, home)) > 1:
+            scope["branch_in_body"] = self._named_in(body)
+
+    @staticmethod
     def _institution(request: Request, body: bytes) -> List[str]:
         """
         Whose turn to wait for. If this is wrong the change is still safe: the check when saving finds
@@ -379,11 +397,11 @@ class SaveChanges:
         """
         claims = _signed_in(request)
         if claims and claims.get("role") not in PLATFORM_ROLES:
-            return [claims["tenant_id"]] if claims.get("tenant_id") in store.organizations else [PLATFORM]
-        named = [*request.url.path.split("/"), request.query_params.get("tenant_id")]
-        if body[:1] == b"{":
-            with contextlib.suppress(ValueError):
-                named.append(json.loads(body).get("tenant_id"))
+            if claims.get("tenant_id") not in store.organizations:
+                return [PLATFORM]
+            named = (*request.url.path.split("/"), request.query_params.get("tenant_id"), request.scope.get("branch_in_body"))
+            return [branch_asked_for(claims["tenant_id"], named, request.headers.get(BRANCH_HEADER))]
+        named = [*request.url.path.split("/"), request.query_params.get("tenant_id"), SaveChanges._named_in(body)]
         return [name for name in named if isinstance(name, str) and name in store.organizations][:1] or [PLATFORM]
 
     @staticmethod
@@ -406,6 +424,7 @@ app.add_middleware(
         "Authorization",
         "Content-Type",
         "Idempotency-Key",
+        "X-Branch",
         "X-Connector-Key",
         "X-Kiosk-Token",
         "X-Request-ID",
@@ -540,6 +559,7 @@ app.include_router(computers_router)
 app.include_router(foresight_router)
 app.include_router(tasks_router)
 app.include_router(institution_parts_router)
+app.include_router(branches_router)
 app.include_router(audit_router)
 app.include_router(agent_router)
 app.include_router(knowledge_router)

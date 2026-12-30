@@ -15,10 +15,12 @@ from __future__ import annotations
 
 import base64
 import binascii
+import copy
 import re
 from datetime import date
-from typing import Any, Dict, Iterable, List, NamedTuple, Optional, Tuple
+from typing import Any, Collection, Dict, Iterable, List, NamedTuple, Optional, Tuple
 
+from backend.branches import family, head_of
 from backend.core import OmniSpaceStore, PermissionDeniedError, iso_now
 
 
@@ -43,7 +45,7 @@ PARTS = (
 )
 BY_KEY = {p.key: p for p in PARTS}
 
-LIMITS = {"buildings": "Buildings", "rooms": "Rooms", "people": "People", "documents": "Documents", "ai_calls_per_day": "Questions a day to AI services outside"}
+LIMITS = {"branches": "Branches", "buildings": "Buildings", "rooms": "Rooms", "people": "People", "documents": "Documents", "ai_calls_per_day": "Questions a day to AI services outside"}
 MOST = 1_000_000
 WATCHED = {"buildings": "buildings", "rooms": "spaces", "people": "governance_state", "documents": "knowledge_documents"}  # the collection each limit is counted in
 
@@ -118,7 +120,8 @@ def switch(org: Dict[str, Any], parts_off: Iterable[str]) -> None:
 # ------------------------------------------------------------------
 # The plan, set by the platform owner
 # ------------------------------------------------------------------
-def set_plan(org: Dict[str, Any], name: str, until: str, parts: Optional[Iterable[str]], limits: Dict[str, Optional[int]]) -> Dict[str, Any]:
+def set_plan(organizations: Any, tenant_id: str, name: str, until: str, parts: Optional[Iterable[str]], limits: Dict[str, Optional[int]]) -> Dict[str, Any]:
+    """The plan of an organisation, for all its branches."""
     if until:
         date.fromisoformat(until)  # a ValueError is shown as it is
     for key, most in limits.items():
@@ -126,9 +129,11 @@ def set_plan(org: Dict[str, Any], name: str, until: str, parts: Optional[Iterabl
             raise ValueError(f"There is no limit called '{key}'.")
         if most is not None and not 0 <= most <= MOST:
             raise ValueError(f"A limit is a number from 0 to {MOST:,}, or empty for no limit.")
-    org["plan"] = {"name": name.strip(), "until": until, "parts": None if parts is None else _known(parts),
-                   "limits": {k: v for k, v in limits.items() if v is not None}, "changed_at": iso_now()}
-    return plan(org)
+    agreed = {"name": name.strip(), "until": until, "parts": None if parts is None else _known(parts),
+              "limits": {k: v for k, v in limits.items() if v is not None}, "changed_at": iso_now()}
+    for branch in family(organizations, tenant_id):
+        organizations[branch]["plan"] = copy.deepcopy(agreed)
+    return plan(organizations[tenant_id])
 
 
 def plan(org: Dict[str, Any]) -> Dict[str, Any]:
@@ -141,18 +146,20 @@ def plan(org: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-def _count(what: str, data: Any, tenant_id: str) -> int:
+def _count(what: str, data: Any, tenants: Collection[str]) -> int:
+    """A plan is for the whole organisation, so all its branches are counted together (backend/branches.py)."""
     if what == "people":
-        return len(data.get("org_members", {}).get(tenant_id, ()))
-    return sum(1 for r in data.values() if r["tenant_id"] == tenant_id and r.get("status") not in ("DELETED", "ARCHIVED"))
+        return sum(len(data.get("org_members", {}).get(t, ())) for t in tenants)
+    return sum(1 for r in data.values() if r["tenant_id"] in tenants and r.get("status") not in ("DELETED", "ARCHIVED"))
 
 
 def overview(store: OmniSpaceStore, tenant_id: str) -> Dict[str, Any]:
     """For the institution's own admin: the plan with what is used of it, and what is switched off."""
     org = store._assert_tenant(tenant_id)
     shown = plan(org)
+    tenants = family(store.organizations, tenant_id)
     for limit in shown["limits"]:
-        limit["used"] = _count(limit["key"], getattr(store, WATCHED[limit["key"]]), tenant_id) if limit["key"] in WATCHED else None
+        limit["used"] = len(tenants) if limit["key"] == "branches" else _count(limit["key"], getattr(store, WATCHED[limit["key"]]), tenants) if limit["key"] in WATCHED else None
     for part in shown["parts"]:
         part["on"] = is_on(store, tenant_id, part["key"])
     return shown
@@ -169,7 +176,8 @@ def check_limits(changed: Dict[str, Iterable[str]], before: Any, after: Any) -> 
             where = WATCHED.get(what)
             if where is None or where not in collections:
                 continue
-            now, was = (_count(what, data[where], tenant_id) for data in (after, before))
+            tenants = family(after["organizations"], tenant_id)
+            now, was = (_count(what, data[where], tenants) for data in (after, before))
             if now > most and now > was:
                 raise LimitReached(f"{LIMITS[what]}: your plan allows {most:,}, and this would make {now:,}. Nothing was saved. Ask the people who run OmniSpace for you for more.")
 
@@ -217,11 +225,13 @@ def check_logo(logo: str) -> str:
 
 def set_look(store: OmniSpaceStore, tenant_id: str, colour: str, logo: Optional[str]) -> Dict[str, Any]:
     """`logo` None leaves it as it is, '' takes it away."""
-    kept = look(store, tenant_id)
-    store.looks[tenant_id] = {"colour": check_colour(colour), "logo": kept["logo"] if logo is None else check_logo(logo)}
+    kept = store.looks.get(tenant_id, {}).get("logo", "")
+    store.looks[tenant_id] = {"colour": check_colour(colour), "logo": kept if logo is None else check_logo(logo)}
     return look(store, tenant_id)
 
 
 def look(store: OmniSpaceStore, tenant_id: str) -> Dict[str, Any]:
+    """A branch without a look of its own has the one of its organisation."""
     store._assert_tenant(tenant_id)
-    return {"colour": "", "logo": "", **store.looks.get(tenant_id, {})}
+    own = {k: v for k, v in store.looks.get(tenant_id, {}).items() if v}
+    return {"colour": "", "logo": "", **store.looks.get(head_of(store.organizations, tenant_id), {}), **own}

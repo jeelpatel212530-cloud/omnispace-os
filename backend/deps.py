@@ -21,13 +21,14 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
 from fastapi import HTTPException, Request
 
-from backend import archive, backup, extra_rights, institution_parts
+from backend import archive, backup, branches as branches_, extra_rights, institution_parts
 from backend.attendance import Attendance
 from backend.attendance_codes import Codes
 from backend.attendance_trends import Trends
 from backend.audit_trail import AuditTrail
 from backend.attendance_assistant import AttendanceAssistant
 from backend.assistant import AICopilotAgent
+from backend.assistant_elsewhere import Elsewhere
 from backend.auth import (
     COUNTS,
     SESSION_COOKIE_NAME,
@@ -35,6 +36,7 @@ from backend.auth import (
     AuthManager,
     load_local_dotenv,
 )
+from backend.campus_computers import computers
 from backend.cloud_backup import CloudBackups
 from backend.config import OmniSpaceSettings, load_settings
 from backend.days_off import DaysOff
@@ -174,6 +176,9 @@ qr_plaque_renderer = QRPlaqueRenderer(store, rbac)
 wifi_snmp_collector = WiFiSNMPCollector(store, rbac)
 governance_engine = GovernanceEngine(store)
 governance_engine.access_status = lambda tenant_id, role: platform_access.status_for(tenant_id, role)["status"]
+branches = branches_.Branches(store, lambda tenant_id: (store.peek("governance_state").get("org_members") or {}).get(tenant_id, []))
+branches.computers_there = computers.connected
+computers.helpers = branches.whose_computers
 audit_trail = AuditTrail(persistence)
 people = People(governance_engine, auth_manager, persistence)
 local_accounts = LocalAccounts(auth_manager, persistence, governance_engine)
@@ -215,9 +220,14 @@ def _institutions() -> List[str]:
     return list(store.organizations)
 
 
+def _open_institutions() -> List[str]:
+    """Without the branches that are closed: nobody works there who could act on a repair, a tip or a plan."""
+    return [tid for tid in _institutions() if not branches_.is_closed(store.organizations[tid])]
+
+
 def _run_sla_job() -> Dict[str, Any]:
     escalated_total = 0
-    for tid in _institutions():
+    for tid in _open_institutions():
         with persistence.change(store, tid):
             late = sla_engine.run_sla_watchdog(tid)["escalations"]
             notify_late_repairs(tid, late)
@@ -282,7 +292,7 @@ def notify_ghost_rooms(tenant_id: str, ghosts: list) -> None:
 
 def _run_ghost_job() -> Dict[str, Any]:
     findings_total = 0
-    for tid in _institutions():
+    for tid in _open_institutions():
         ghosts = free_empty_rooms(tid)
         findings_total += len(ghosts)
     return {"tenants_checked": len(store.organizations), "findings": findings_total}
@@ -294,7 +304,7 @@ def has_part(key: str, tenant_id: str) -> bool:
 
 def _run_daily_backup_job() -> Dict[str, Any]:
     removed = {"moved_to_archive": archive.move_old(persistence, store), **persistence.tidy(store)}
-    for tid in filter(partial(has_part, "foresight"), _institutions()):
+    for tid in filter(partial(has_part, "foresight"), _open_institutions()):
         new = foresight.every_week(tid)
         if new:
             with persistence.change(store, tid):
@@ -316,6 +326,7 @@ attendance_codes = Codes(attendance)
 copilot_agent.attendance = AttendanceAssistant(store, tenant_vault, attendance, attendance_trends)
 attendance.class_is_here = telemetry_engine.class_is_here
 copilot_agent.free_empty_rooms = free_empty_rooms
+copilot_agent.elsewhere = Elsewhere(store, branches, copilot_agent, persistence.get_user, governance_engine.rights_of)
 
 
 def _teachers_of(tenant_id: str) -> Callable[[Dict[str, Any]], List[str]]:
@@ -349,7 +360,7 @@ supervisor = Supervisor(store, design=building_plans, exams=exam_planner, rooms=
 
 
 def _run_agent_job() -> Dict[str, Any]:
-    return run_all(operations_agent, persistence, [tid for tid in _institutions() if has_part("agent", tid)])
+    return run_all(operations_agent, persistence, [tid for tid in _open_institutions() if has_part("agent", tid)])
 
 
 def _run_attendance_job() -> Dict[str, Any]:
@@ -436,9 +447,38 @@ def _current_session(request: Request) -> Optional[Dict[str, Any]]:
         request.cookies.get(SESSION_COOKIE_NAME),
     )
     scope = getattr(request, "scope", None)
-    if session and isinstance(scope, dict):  # with the role and institution of right now, for the list of who changed what
-        scope.setdefault("signed_in_as", dict(session))
+    if session and isinstance(scope, dict):
+        session = _in_branch(request, session)
+        scope.setdefault("signed_in_as", dict(session))  # with the role and institution of right now, for the list of who changed what
     return session
+
+
+ACCOUNT_PATHS = ("/api/auth/me", "/api/v1/auth/me", "/api/auth/logout", "/api/v1/auth/logout")  # about the person, wherever they are
+
+
+def branch_asked_for(home: str, named: Iterable[Optional[str]], header: Optional[str]) -> str:
+    """Which branch of their organisation a request is about: the one in its address, or the one the page says it shows. `home` if it says neither."""
+    for tenant_id in (*named, header):
+        if tenant_id and branches_.related(store.organizations, home, tenant_id):
+            return tenant_id
+    return home
+
+
+def _in_branch(request: Request, session: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Somebody who is looking at another branch of their organisation gets the institution and the role that they have there, for this one
+    request. Whoever has nothing to do there stays who they are at home, and require_access() refuses the request.
+    """
+    home, path = str(session.get("tenant_id") or ""), request.url.path
+    session["home_tenant_id"], session["home_role"] = home, session.get("role")
+    if session.get("role") in PLATFORM_ROLES or path.startswith(ACCOUNT_PATHS):
+        return session
+    named = (request.path_params.get("target_tenant_id"), request.path_params.get("tenant_id"), request.query_params.get("tenant_id"), request.scope.get("branch_in_body"))
+    asked = branch_asked_for(home, named, request.headers.get(BRANCH_HEADER))
+    if asked == home:
+        return session
+    there = branches.standing(home, str(session["role"]), str(session.get("email") or ""), asked)
+    return {**session, "no_branch": asked} if there is None else {**session, "tenant_id": asked, "role": there.role, "visiting": there.visiting}
 
 
 def _resolve_actor(request: Request, tenant_id: str, role: str) -> Tuple[str, str]:
@@ -682,12 +722,27 @@ def _session_email(request: Optional[Request]) -> Optional[str]:
 
 
 METRICS_PATH = "/api/v1/ops/metrics"
+BRANCH_HEADER = "x-branch"  # which branch the page shows, for requests whose address does not say it
+BRANCHES_PATH = "/api/v1/branches/"
 
 
 def _metrics_key(request: Request) -> bool:
     """The monitoring system has a key of its own (METRICS_TOKEN), good for nothing but the numbers."""
     key = os.getenv("METRICS_TOKEN", "").strip()
     return len(key) >= 16 and hmac.compare_digest(request.headers.get("authorization", "").encode(), f"Bearer {key}".encode())
+
+
+def _check_branch(session: Dict[str, Any], path: str, is_read: bool) -> None:
+    """Closed branches stay closed, and visitors from another branch only look."""
+    if is_read and path.startswith(BRANCHES_PATH) or path.startswith(ACCOUNT_PATHS):
+        return  # the list of branches is for everybody of the organisation
+    if session.get("no_branch"):
+        raise HTTPException(status_code=403, detail="This branch is not open to you. Ask its admin to add you.", headers={"X-Access-Reason": "branch-closed"})
+    if session.get("visiting") and not (is_read and branches_.VISITORS_READ.match(path) or path == branches_.VISITORS_ASK):
+        raise HTTPException(status_code=403, detail="You are looking around in this branch as a visitor. Only its own people can do that.", headers={"X-Access-Reason": "branch-visitor"})
+    if session["role"] not in PLATFORM_ROLES and branches_.is_closed(store.organizations.get(session["tenant_id"], {})) and not (
+        session["home_role"] == "CENTRAL_ADMIN" and session["home_tenant_id"] != session["tenant_id"]):
+        raise HTTPException(status_code=403, detail="This branch is closed. Ask the admin of your organisation.", headers={"X-Access-Reason": "branch-closed"})
 
 
 def require_access(request: Request) -> None:
@@ -704,6 +759,7 @@ def require_access(request: Request) -> None:
         return
     session = _current_session(request)
     if session is not None:
+        _check_branch(session, path, is_read)
         # A second check on the institution named in the address, so a new route cannot forget it.
         named = (request.path_params.get("target_tenant_id"), request.path_params.get("tenant_id"), request.query_params.get("tenant_id"))
         for tenant_id in filter(None, named):

@@ -283,6 +283,10 @@ def note_outsider(email: Optional[str]) -> None:
     _outsider.set(email)
 
 
+def outsider() -> Optional[str]:
+    return _outsider.get()
+
+
 def class_title(ev: Dict[str, Any]) -> str:
     """What somebody typed when they booked a room can name a person ("Counselling Farida"), so only staff and whoever typed it read it."""
     me = _outsider.get()
@@ -440,6 +444,11 @@ class OmniSpaceStore:
     def _data(self) -> Any:
         work = current_work.get()
         return work.view if work is not None and work.store is self and work.view is not None else self.shared_data
+
+    def peek(self, name: str) -> Any:
+        """A collection only to look at. Nothing is copied for this request, so nothing in it may be changed."""
+        data = self._data()
+        return data.peek(name) if data is not self.shared_data else data[name]
 
     # ------------------------------------------------------------------
     # Tenant-scoped helpers (RLS mirror)
