@@ -29,15 +29,15 @@
   R.run = (canvas, what, { still = false, limit = 1400000 } = {}) => {
     let [view, timer, last, began, w, h, dots, less, slow, alive, n] = [null, 0, 0, performance.now(), 0, 0, 1, 1, [], true, 0]; const now = () => 40 + (performance.now() - began) / 1000;
     const size = () => { const box = canvas.getBoundingClientRect(); if (!box.width || !box.height) return; [w, h] = [box.width, box.height]; dots = Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(limit / (w * h))) * (less < 0.6 ? 0.6 : 1); view = R.prepare(canvas, what, w, h, dots); view.paint(now(), less); };
-    const tick = (at) => { if (!alive) return; timer = requestAnimationFrame(tick); if (document.hidden || !view || at - last < 24) return; const gap = last ? at - last : 0; last = at; view.paint(now(), less); if (gap && gap < 400) slow.push(gap); if (slow.length > 40) { const usual = slow.sort((a, d) => a - d)[20]; slow = []; if (usual > 46 && less > 0.4) { less -= 0.25; size(); } } };
+    const tick = (at) => { if (!alive) return; timer = requestAnimationFrame(tick); if (document.hidden || R.busy || !view || at - last < 24) return; const gap = last ? at - last : 0; last = at; view.paint(now(), less); if (gap && gap < 400) slow.push(gap); if (slow.length > 40) { const usual = slow.sort((a, d) => a - d)[20]; slow = []; if (usual > 46 && less > 0.4) { less -= 0.25; size(); } } };
     const seen = new ResizeObserver(() => { const box = canvas.getBoundingClientRect(); if (Math.abs(box.width - w) > 1 || Math.abs(box.height - h) > 1) size(); }); seen.observe(canvas); size(); if (!still) timer = requestAnimationFrame(tick);
     return { poke(x, y) { view?.poke(x, y, now(), n += 1); }, stop() { alive = false; cancelAnimationFrame(timer); seen.disconnect(); }, get dots() { return dots; }, get less() { return less; } };
   };
   /** Plays the opening over the whole page once. away() lets it go at once. */
   R.open = (canvas, what, done) => {
-    const [w, h] = [window.innerWidth, window.innerHeight]; let dots = Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(1700000 / (w * h))), view = R.opening(canvas, what, w, h, dots), [t, last, off, over, less, slow] = [0, 0, 0, false, 1, 0];
-    const end = () => { if (over) return; over = true; canvas.style.opacity = ""; done?.(); };
-    const tick = (at) => { if (over) return; const gap = last ? Math.min(100, at - last) : 16; last = at; t += gap / 1000; if (gap > 40 && t > 0.2) slow += 1; if (slow > 8 && dots > 0.6) { slow = 0; less = 0.6; dots *= 0.65; view = R.opening(canvas, what, w, h, dots); } if (off) { off += gap; canvas.style.opacity = String(Math.max(0, 1 - off / 260)); if (off > 270) return end(); } if (!view.paint(t, less)) return end(); requestAnimationFrame(tick); };
-    requestAnimationFrame(tick); return { away() { off ||= 1; }, stop: end };
+    const [w, h] = [window.innerWidth, window.innerHeight]; let dots = Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(1300000 / (w * h))), view = R.opening(canvas, what, w, h, dots), [t, last, off, over, less, slow] = [0, 0, 0, false, 1, 0];
+    const end = () => { if (over) return; over = true; R.busy = false; canvas.style.opacity = ""; done?.(); };
+    const tick = (at) => { if (over) return; const gap = last ? Math.min(100, at - last) : 16; last = at; t += gap / 1000; if (gap > 40 && t > 0.2) slow += 1; if (slow > 8 && dots > 0.6) { slow = 0; less = 0.6; dots = Math.max(0.55, dots * 0.65); view = R.opening(canvas, what, w, h, dots); } if (off) { off += gap; canvas.style.opacity = String(Math.max(0, 1 - off / 260)); if (off > 270) return end(); } if (!view.paint(t, less)) return end(); requestAnimationFrame(tick); };
+    R.busy = true; requestAnimationFrame(tick); return { away() { off ||= 1; }, stop: end };
   };
 })();

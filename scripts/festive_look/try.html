@@ -29,6 +29,6 @@ main{padding:18px;max-width:1240px;margin:auto}h2{font-size:21px;margin:0 0 12px
   $("open").onpointerdown = () => opening?.away(); addEventListener("keydown", (e) => { if (e.key === "Escape") opening?.away(); });
   $("strip").onpointerdown = (e) => { const r = $("strip").getBoundingClientRect(); scene?.poke(e.clientX - r.left, e.clientY - r.top); }; $("signScene").onpointerdown = (e) => back?.poke(e.clientX, e.clientY);
   document.querySelector(".bar").onclick = (e) => { const k = e.target.dataset?.k; if (k) { key = k; show(); open(); } }; $("again").onclick = open; $("where").onclick = () => { signed = !signed; show(); };
-  Promise.race([document.fonts.load('700 40px Festive'), new Promise((r) => setTimeout(r, 1500))]).catch(() => 0).then(() => { show(); open(); });
+  Promise.race([Promise.resolve(document.fonts && document.fonts.load('700 40px Festive')), new Promise((r) => setTimeout(r, 1500))]).catch(() => 0).then(() => { show(); open(); });
 }
 </script></body></html>
