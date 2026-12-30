@@ -44,12 +44,12 @@
   /** Plays the opening over the whole page once. The first touch belongs to the picture, the next one lets it go. */
   R.open = (canvas, what, done) => {
     const [w, h] = [window.innerWidth, window.innerHeight], dots = Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(1300000 / (w * h))), kept = {}; let [t, last, off, over, slow, view, calm] = [0, 0, 0, false, [], null, false];
-    const make = () => { view = R.opening(canvas, what, w, h, dots, LEVELS[Math.min(R.level, 2)], kept); }; const from = performance.now(); make(); view.paint(0); const took = performance.now() - from; if (took > 420 && R.level < 1) { R.level = 1; make(); }
+    const make = () => { view = R.opening(canvas, what, w, h, dots, LEVELS[Math.min(R.level, 2)], kept); }; const from = performance.now(); make(); view.paint(0); const took = performance.now() - from; if (took > 420 && R.level < 1) { R.level = 1; make(); view.paint(0); }
     const end = () => { if (over) return; over = true; R.busy = false; canvas.style.opacity = ""; done?.(); };
     /** For the slowest devices: one picture, and a soft change to the next. */
     const picture = () => { what.still = true; const at = view.touched ? 60 : 3; view.paint(at); };
     const tick = (at) => { if (over) return; const gap = last ? Math.min(100, at - last) : 16, real = last ? at - last : 0; last = at; t += gap / 1000; let on = true;
-      if (!calm) { on = view.paint(t); if (real && t > 0.2) slow.push(real); if (slow.length > 7) { const usual = middle(slow); slow = []; if (usual > 42) { if (R.level < 2) { R.level += 1; make(); } else if (usual > 95) { calm = true; R.level = 3; picture(); } } } }
+      if (!calm) { on = view.paint(t); if (real && t > 0.2) slow.push(real); if (slow.length > 7) { const usual = middle(slow); slow = []; if (usual > 42) { if (R.level < 2) { R.level += 1; make(); on = view.paint(t); } else if (usual > 95) { calm = true; R.level = 3; picture(); } } } }
       else on = t < (view.touched ? view.touched + 4 : 7);
       if (off) { off += Math.max(gap, 16); canvas.style.opacity = String(Math.max(0, 1 - off / 260)); if (off > 270) return end(); } else if (!on) off = 1; requestAnimationFrame(tick); };
     R.busy = true; requestAnimationFrame(tick);
