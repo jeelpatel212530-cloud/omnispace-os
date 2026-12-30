@@ -8,6 +8,7 @@ You see only the parts that are for you and that your institution uses. With pic
 - **Find your way:** the building flat and in 3D, and the way from its entrance to a room, also without steps. In 3D you can press a room and *Stand inside*; windows and furniture there are made up. On a slow phone tick *Simple drawing*. *Where am I?* shows how far the buildings are and opens Google Maps. Your position stays on
   your phone. It cannot tell the floor or the corridor: inside, scan the code at a door and start from there.
 - **Places:** parking, playground, cafe, pool, hostel and others that your institution entered, with their opening times. Some can be booked.
+- **Branches,** if your institution has several: press the name of the branch at the top. A map and a list show all of them with their local time; *Open* lets you look around in another one. Ask the assistant "Which rooms are free in London?" without changing over.
 - **Repairs:** say what is broken. You see when it is done.
 - **Assistant:** ask in your own words, for example "Which rooms are free tomorrow at 10?". It says where an answer comes from. It asks before it books something. You can go on with "And tomorrow?". The usual questions about rooms also work in Hindi and Gujarati; the answer is in English. If the day or the hour is not clear, it asks.
 

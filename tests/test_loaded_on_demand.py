@@ -15,7 +15,7 @@ from tests.campus_case import COLLEGE
 from tests.test_access_control import HOME, OTHER, api_routes, fill
 from tests.test_branches import MARK, BranchCase
 
-CHANGES_EVERY_TIME = re.compile(r"\d{4}-\d\d-\d\d(T[\d:.]+(\+00:00|Z)?)?|\d+\.\d+|[0-9a-f]{8,}|\b\d\d:\d\d\b")
+CHANGES_EVERY_TIME = re.compile(r"\d{8}T\d{6}Z?|\d{4}-\d\d-\d\d(T[\d:.]+(\+00:00|Z)?)?|\d+\.\d+|[0-9a-f]{8,}|\b\d\d:\d\d\b")
 
 
 class RestCase(BranchCase):

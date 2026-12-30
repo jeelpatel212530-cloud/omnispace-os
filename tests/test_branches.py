@@ -327,6 +327,18 @@ class TestMovingABuilding(BranchCase):
         self.assertEqual(self.store.buildings["arts"]["tenant_id"], COLLEGE)
 
 
+class TestCallsOfAPlan(BranchCase):
+    def test_calls_of_a_language_model_count_for_all_branches_together(self) -> None:
+        for tenant in (COLLEGE, self.london):
+            self.store.organizations[tenant].update(ai_calls_per_day=100, plan={"limits": {"ai_calls_per_day": 5}})
+        entry = {"service": "openai", "model": "m", "task": "CHAT", "seconds": 1, "tokens_in": 1, "tokens_out": 1, "cost_usd": 0, "worked": True, "problem": "", "prompt": "p"}
+        for tenant, how_many in ((COLLEGE, 3), (self.london, 1), (OTHER, 9)):
+            self.store.ai_usage_log += [{**entry, "tenant_id": tenant, "timestamp": utc_now().isoformat()} for _ in range(how_many)]
+        self.assertEqual([deps.ai_models.calls_left(self.store.organizations[t]) for t in (COLLEGE, self.london)], [1, 1])
+        self.store.organizations[self.london]["ai_calls_per_day"] = 1  # what a branch wants for itself counts there alone
+        self.assertEqual([deps.ai_models.calls_left(self.store.organizations[t]) for t in (COLLEGE, self.london)], [1, 0])
+
+
 class TestItsOwnDays(BranchCase):
     def test_ten_oclock_stays_ten_oclock_when_the_clocks_change(self) -> None:
         """A weekly class in London across the last Sunday in March."""

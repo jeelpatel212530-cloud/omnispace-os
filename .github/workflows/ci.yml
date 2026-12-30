@@ -10,13 +10,17 @@ on:
       only:
         description: What to run. The own server takes about half an hour, with a real language model
         type: choice
-        options: [everything, browser, 3D view, own server, plans]
+        options: [everything, browser, 3D view, own server, plans, one browser check]
         default: everything
+      check:
+        description: For "one browser check", words from the names of the checks, or of a view of the button test
+        type: string
+        default: ""
 
 jobs:
   static-and-security-gates:
     name: Static Analysis, Security Lint & Dependency Audit
-    if: ${{ !contains(fromJSON('["browser", "3D view", "own server", "plans"]'), inputs.only) }}
+    if: ${{ !contains(fromJSON('["browser", "3D view", "own server", "plans", "one browser check"]'), inputs.only) }}
     runs-on: ubuntu-latest
 
     steps:
@@ -111,7 +115,7 @@ jobs:
 
   container-build:
     name: Production Image Builds & Pinned Images Exist
-    if: ${{ !contains(fromJSON('["browser", "3D view", "own server", "plans"]'), inputs.only) }}
+    if: ${{ !contains(fromJSON('["browser", "3D view", "own server", "plans", "one browser check"]'), inputs.only) }}
     runs-on: ubuntu-latest
 
     steps:
@@ -171,6 +175,27 @@ jobs:
       - name: Press every button that each person can see
         if: ${{ !cancelled() }}
         run: python tests/e2e/test_every_button.py
+
+  # While something is being built. Its log says what passed; the job itself never fails, so green means nothing here.
+  one-check:
+    name: One browser check, a trial (green says nothing, read the log)
+    if: ${{ inputs.only == 'one browser check' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+      - run: |
+          pip install -q --require-hashes -r requirements.lock
+          pip install -q playwright
+          python -m playwright install --with-deps chromium > /dev/null
+      - env:
+          CHECK: ${{ inputs.check }}
+        run: |
+          case "$CHECK" in *" in "*) python tests/e2e/test_every_button.py "$CHECK" ;; *) python tests/e2e/test_daily_jobs.py $CHECK ;; esac || echo "TRIAL FAILED"
 
   detailed-3d:
     name: Detailed 3D view, on a laptop, on a phone and where it cannot be

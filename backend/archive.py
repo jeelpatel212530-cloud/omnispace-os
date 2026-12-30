@@ -77,12 +77,12 @@ def move_old(persistence: Any, store: OmniSpaceStore) -> int:
     persistence.refresh(store)
     moved, now = 0, utc_now()
     for tenant_id, org in store.organizations.items():
-        store.wake(tenant_id)
         limits = {name: now - timedelta(days=kind.leaves_after_days) for name, kind in KINDS.items()}
-        old = [
-            (name, record_id) for name, kind in KINDS.items() for record_id, record in getattr(store, name).items()
-            if record["tenant_id"] == tenant_id and _over_before(kind, record, limits[name])
-        ]
+        with persistence.looking(store, tenant_id):
+            old = [
+                (name, record_id) for name, kind in KINDS.items() for record_id, record in store.peek(name).items()
+                if record["tenant_id"] == tenant_id and _over_before(kind, record, limits[name])
+            ]
         for n in range(0, len(old), BATCH):
             with persistence.change(store, tenant_id):
                 rows = []

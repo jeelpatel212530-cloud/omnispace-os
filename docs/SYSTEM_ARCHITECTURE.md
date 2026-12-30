@@ -73,7 +73,8 @@ Every record has an id of its own and belongs to one institution. A single seat 
 
 | Decision | Reason | What it costs |
 |---|---|---|
-| Records in memory, saved row by row | An answer in milliseconds; rules see everything at once | One process holds all; memory grows with the campus (160 MB for 20,000 classes) |
+| A branch in another place is an institution of its own that knows its main branch | Clock, rights, key, room numbers and the wall in the database are right without a special case | Nothing works over several branches unless it is written for that |
+| Records in memory, saved row by row | An answer in milliseconds; rules see everything at once | One process holds all; memory grows with the campus (160 MB for 20,000 classes). Above `LOADED_DATA_MB` only institutions in use are loaded, see [branches.md](branches.md) |
 | One change at a time for an institution | No two bookings for one room, ever | Changes of one large institution wait for each other, about 10 to 30 ms each |
 | Rules and a solver instead of a language model wherever something can be counted | The same input gives the same result, and it can be tested | A sentence in an unusual form needs a model |
 | 3D drawn by the device that shows it, with Three.js from the own server, loaded only when opened | Materials, light and furniture without any work for the server or anything from the internet; still no build step | 137 kB more for whoever opens it; a simple view on a canvas stays for devices that cannot |

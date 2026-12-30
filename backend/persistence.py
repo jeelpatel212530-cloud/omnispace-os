@@ -71,9 +71,9 @@ KIOSK_COLUMNS = ("token_id", "tenant_id", "space_id", "zone_id", "token_hash", "
 
 # How much memory all institutions together may take, in MB (LOADED_DATA_MB). Up to that everything is in memory, as it always was. Above it, what is
 # large (layout.ON_DEMAND) is there only for the institutions in use, and those that were not used for longest leave first.
-LOADED_DATA_MB = float(os.getenv("LOADED_DATA_MB", "").strip() or 150)
+LOADED_DATA_MB = float(os.getenv("LOADED_DATA_MB", "").strip() or 100)
 MEMORY_PER_SAVED_BYTE = 4.5  # measured with tests/worldwide.py
-IN_USE_SECONDS = 5  # who was here within this time stays, also above the limit: a job reads without holding on to anything
+IN_USE_SECONDS = 1  # whoever was asked for within this time stays, also above the limit. Requests and jobs hold on to theirs anyway
 ON_DEMAND_LIST = ", ".join(f"'{name}'" for name in sorted(ON_DEMAND))
 
 RELOAD_AFTER_SECONDS = 24 * 3600  # a copy not refreshed for this long is read again from the start
@@ -323,7 +323,7 @@ class PersistenceManager:
         if tenants:
             copy = self._copy_of(store)
             with self._guard:
-                copy.pinned -= Counter(tenants)
+                copy.pinned.subtract(tenants)
 
     def resting(self, store: Any) -> Dict[str, Dict[str, int]]:
         """The institutions that are not in memory, with how many records each collection has."""
@@ -523,6 +523,21 @@ class PersistenceManager:
             work.finish()
         finally:
             current_work.reset(token)
+
+    @contextlib.contextmanager
+    def looking(self, store: Any, tenant_id: str) -> Iterator[None]:
+        """For a job that only reads: the institution is in memory, and stays there until the job is through with it."""
+        if current_work.get() is not None:
+            store.wake(tenant_id)
+            yield
+            return
+        work = Work(self, store, reading=True, about=[tenant_id])
+        token = current_work.set(work)
+        try:
+            yield
+        finally:
+            current_work.reset(token)
+            work.abandon()
 
     @staticmethod
     def do_later(task: Callable[[], Any]) -> None:

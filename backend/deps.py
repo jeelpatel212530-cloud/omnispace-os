@@ -318,7 +318,8 @@ def has_part(key: str, tenant_id: str) -> bool:
 def _run_daily_backup_job() -> Dict[str, Any]:
     removed = {"moved_to_archive": archive.move_old(persistence, store), **persistence.tidy(store)}
     for tid in filter(partial(has_part, "foresight"), _open_institutions()):
-        new = foresight.every_week(tid)
+        with persistence.looking(store, tid):
+            new = foresight.every_week(tid)
         if new:
             with persistence.change(store, tid):
                 store.foresight[tid] = new
@@ -384,9 +385,10 @@ def _run_attendance_job(institutions: Sequence[str] = ()) -> Dict[str, Any]:
     """
     done = 0
     for tid in institutions or _in_use():
-        store.wake(tid)
-        old = attendance_codes.too_old(tid)
-        if store.attendance_settings.get(tid, {}).get("by_itself") or attendance.has_cancelled(tid) or old:
+        with persistence.looking(store, tid):
+            old = attendance_codes.too_old(tid)
+            something = store.attendance_settings.get(tid, {}).get("by_itself") or attendance.has_cancelled(tid) or old
+        if something:
             with persistence.change(store, tid):
                 for request_id in old:
                     store.attendance_requests.pop(request_id, None)

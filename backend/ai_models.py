@@ -19,9 +19,10 @@ import urllib.request
 from collections import defaultdict
 from datetime import datetime, timedelta
 from time import monotonic
-from typing import Any, Callable, Dict, List, NamedTuple, Optional, Protocol, Tuple
+from typing import Any, Callable, Dict, Iterable, List, NamedTuple, Optional, Protocol, Tuple
 
 from backend import institution_parts, measuring
+from backend.branches import family
 from backend.campus_computers import campus_model
 from backend.core import OmniSpaceStore, campus_timezone, iso_now, parse_iso, utc_now
 from backend.gpu_adapter import SpatialGPUAdapter
@@ -381,17 +382,21 @@ class AiModels:
 
     def calls_left(self, org: Dict[str, Any]) -> int:
         start = utc_now().astimezone(campus_timezone(org)).replace(hour=0, minute=0, second=0, microsecond=0)
-        made = sum(1 for e in self._since(org, start) if e["service"] != "local")
-        return max(0, self.calls_per_day(org) - made)
+        left = self.calls_per_day(org) - sum(1 for e in self._since([org["tenant_id"]], start) if e["service"] != "local")
+        everywhere = family(self.store.organizations, org["tenant_id"])
+        if len(everywhere) > 1:  # what the plan allows is for all branches together
+            made = sum(1 for e in self._since(everywhere, start) if e["service"] != "local")
+            left = min(left, institution_parts.ai_calls(org, left + made) - made)
+        return max(0, left)
 
-    def _since(self, org: Dict[str, Any], start: datetime) -> List[Dict[str, Any]]:
-        return [e for e in self.store.ai_usage_log if e["tenant_id"] == org["tenant_id"] and parse_iso(e["timestamp"]) >= start]
+    def _since(self, tenants: Iterable[str], start: datetime) -> List[Dict[str, Any]]:
+        return [e for e in self.store.ai_usage_log if e["tenant_id"] in tenants and parse_iso(e["timestamp"]) >= start]
 
     def used(self, tenant_id: str, days: int = 30) -> Dict[str, Any]:
         """Added up per service, model and task. A cost is an estimate from the prices this server was given, None if it has none."""
         org = self.store._assert_tenant(tenant_id)
         groups: Dict[Tuple[str, str, str], List[Dict[str, Any]]] = defaultdict(list)
-        for e in self._since(org, utc_now() - timedelta(days=days)):
+        for e in self._since([tenant_id], utc_now() - timedelta(days=days)):
             groups[e["service"], e["model"], e["task"]].append(e)
 
         def row(of: Tuple[str, str, str], entries: List[Dict[str, Any]]) -> Dict[str, Any]:
