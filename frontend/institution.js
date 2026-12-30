@@ -15,6 +15,7 @@
       may("myFiles") ? api(withRole(`/api/v1/storage/${here()}/personal-vault?owner_id=me&requester_id=me`)) : { items: [] },
     ]);
     window.drawComputers().catch((err) => toast(err.message, true));
+    window.festiveEdit.ours()?.catch((err) => toast(err.message, true));
     drawProfile(profile);
     drawDirectory(directory.members);
     drawMaterials(bundle.reading_materials);

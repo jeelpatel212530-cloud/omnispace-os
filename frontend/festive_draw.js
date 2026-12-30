@@ -117,6 +117,8 @@
         c.drawImage(pic, -w / 2, -h / 2, w, h);
         c.restore();
       },
+      /** A piece of a scene that comes again and again, drawn once. `draw` gets a brush of its own with 0, 0 at the top left. */
+      stamp(key, w, h, draw) { return keep(`stamp${key}`, () => { const s = newCanvas(w * scale, h * scale); const q = s.getContext("2d"); q.scale(scale, scale); draw(q); return s; }); },
       /** Soft light. */
       glow(x, y, r, colour, a = 1) {
         const pic = keep(`glow${colour}`, () => {
@@ -154,7 +156,7 @@
       bowl(x, y, size, tone) { c.fillStyle = tone; c.beginPath(); c.moveTo(x - size, y); c.quadraticCurveTo(x, y + size * 0.28, x + size, y); c.quadraticCurveTo(x + size * 0.62, y + size * 0.85, x, y + size * 0.85); c.quadraticCurveTo(x - size * 0.62, y + size * 0.85, x - size, y); c.fill(); c.fillStyle = lighter(tone, 0.4); for (const q of [-0.45, -0.15, 0.15, 0.45]) oval(c, x + q * size, y + size * (0.42 - abs(q) * 0.12), size * 0.07); },
       pine(x, y, size, tone, snow = "") { c.fillStyle = "#3d2a1d"; c.fillRect(x - size * 0.05, y - size * 0.12, size * 0.1, size * 0.14); for (let n = 0; n < 3; n += 1) { const top = y - size + n * size * 0.24; const w = size * (0.2 + n * 0.1); const low = top + size * 0.4; c.fillStyle = tone; poly(c, [[x, top], [x + w, low], [x - w, low]]); if (snow) { c.fillStyle = snow; poly(c, [[x, top], [x + w * 0.42, top + size * 0.17], [x, top + size * 0.12], [x - w * 0.42, top + size * 0.17]]); } } },
       tree(x, y, size, tone) { c.strokeStyle = "#3a271c"; c.lineCap = "round"; line(c, [[x, y], [x, y - size * 0.5]], size * 0.07); for (const [dx, dy, r] of [[0, -0.72, 0.28], [-0.22, -0.55, 0.22], [0.22, -0.56, 0.22]]) { c.fillStyle = dx > 0 ? darker(tone, 0.12) : tone; oval(c, x + dx * size, y + dy * size, r * size); } },
-      palm(x, y, size, lean = 0) { c.strokeStyle = "#16211c"; c.lineCap = "round"; c.lineWidth = size * 0.045; c.beginPath(); c.moveTo(x, y); c.quadraticCurveTo(x + lean * 0.2, y - size * 0.6, x + lean, y - size); c.stroke(); for (let n = 0; n < 7; n += 1) { const a = PI + (n / 6) * PI; c.lineWidth = size * 0.035; c.beginPath(); c.moveTo(x + lean, y - size); c.quadraticCurveTo(x + lean + cos(a) * size * 0.3, y - size + sin(a) * size * 0.32 - size * 0.05, x + lean + cos(a) * size * 0.46, y - size + size * 0.16 + sin(a) * size * 0.2); c.stroke(); } },
+      palm(x, y, size, lean = 0) { c.strokeStyle = "#0b2a22"; c.lineCap = "round"; c.lineWidth = size * 0.045; c.beginPath(); c.moveTo(x, y); c.quadraticCurveTo(x + lean * 0.2, y - size * 0.6, x + lean, y - size); c.stroke(); for (let n = 0; n < 7; n += 1) { const a = PI + (n / 6) * PI; c.lineWidth = size * 0.035; c.beginPath(); c.moveTo(x + lean, y - size); c.quadraticCurveTo(x + lean + cos(a) * size * 0.3, y - size + sin(a) * size * 0.32 - size * 0.05, x + lean + cos(a) * size * 0.46, y - size + size * 0.16 + sin(a) * size * 0.2); c.stroke(); } },
       cloud(x, y, size, tone) { c.fillStyle = tone; for (const [dx, dy, r] of [[-0.8, 0.12, 0.42], [-0.25, -0.12, 0.6], [0.4, -0.02, 0.5], [0.92, 0.16, 0.36]]) oval(c, x + dx * size, y + dy * size, r * size, r * size * 0.72); },
       branch(x, y, size, side, tone, flowers) { c.save(); c.translate(x, y); c.scale(side, 1); c.strokeStyle = tone; c.lineCap = "round"; const twigs = [[[0, 0], [28, 9], [62, 8]], [[22, 8], [36, 20], [52, 24]], [[38, 9.5], [54, 1], [70, 0]]]; twigs.forEach((pts, n) => line(c, pts.map(([a, d]) => [(a * size) / 60, (d * size) / 60]), size * (n ? 0.022 : 0.036))); c.restore(); for (let n = 0; n < 17; n += 1) { const twig = twigs[n % 3]; const q = b.rnd() * 1.7 + 0.3; const s = min(1, floor(q)); const f = q - s; const at = twig[s].map((v, i) => v + ((twig[s + 1] || twig[s])[i] - v) * min(f, 1)); b.put("flower", flowers[n % flowers.length], x + (side * at[0] * size) / 60, y + (at[1] * size) / 60 + (b.rnd() - 0.5) * 4, 2.6 + b.rnd() * 1.6, b.rnd() * 6); } },
       /** Things that fly through the strip, each on a way of its own. */
@@ -282,7 +284,7 @@
     b.c.fillStyle = "#091531"; b.c.fillRect(0, 93, b.W, 7);
     b.along(120, (m) => { b.c.fillStyle = "#091531"; b.c.beginPath(); b.c.moveTo(m - 15, 94); b.c.bezierCurveTo(m - 19, 80, m - 5, 76, m, 66); b.c.bezierCurveTo(m + 5, 76, m + 19, 80, m + 15, 94); b.c.fill(); b.c.fillRect(m - 34, 84, 68, 16); for (const s of [-38, 38]) { b.c.fillRect(m + s - 2, 62, 4, 38); poly(b.c, [[m + s - 3, 62], [m + s + 3, 62], [m + s, 52]]); } b.c.fillStyle = "#f6cf7a"; for (const s of [-26, -13, 0, 13, 26]) { b.c.beginPath(); b.c.moveTo(m + s - 2.6, 97); b.c.lineTo(m + s - 2.6, 91.5); b.c.quadraticCurveTo(m + s, 86, m + s + 2.6, 91.5); b.c.lineTo(m + s + 2.6, 97); b.c.fill(); } }, 0.35);
   }, (b, t) => {
-    b.along(56, (x, n) => { const r = chance(n * 23 + 9); const d = 8 + r() * 22; const s = 5.4 + r() * 2.4; const a = sin(t * 0.7 + n * 1.7) * 0.08; b.c.save(); b.c.translate(x, 0); b.c.rotate(a); b.c.strokeStyle = "rgba(255,233,176,.55)"; line(b.c, [[0, 0], [0, d]], 0.4); b.glow(0, d + s * 1.6, s * 3, "#ffcf6b", 0.45 + 0.15 * breath(t, 5, n)); const k = b.k(n); b.c.fillStyle = k; b.c.beginPath(); b.c.moveTo(0, d); b.c.quadraticCurveTo(s * 0.9, d + s * 0.4, s, d + s); b.c.lineTo(-s, d + s); b.c.quadraticCurveTo(-s * 0.9, d + s * 0.4, 0, d); b.c.fill(); b.c.fillStyle = "#ffe2a0"; poly(b.c, [[-s * 0.82, d + s], [s * 0.82, d + s], [s * 0.6, d + s * 2.5], [-s * 0.6, d + s * 2.5]]); b.c.strokeStyle = k; for (const q of [-0.82, -0.28, 0.28, 0.82]) line(b.c, [[q * s, d + s], [q * s * 0.73, d + s * 2.5]], 0.8); b.c.fillStyle = k; round(b.c, -s * 0.72, d + s * 2.45, s * 1.44, s * 0.4, 0.6); b.c.restore(); });
+    b.along(56, (x, n) => { if (abs(x - b.W * 0.8) < 25) return; const r = chance(n * 23 + 9); const d = 8 + r() * 22; const s = 5.4 + r() * 2.4; const a = sin(t * 0.7 + n * 1.7) * 0.08; b.c.save(); b.c.translate(x, 0); b.c.rotate(a); b.c.strokeStyle = "rgba(255,233,176,.55)"; line(b.c, [[0, 0], [0, d]], 0.4); b.glow(0, d + s * 1.6, s * 3, "#ffcf6b", 0.45 + 0.15 * breath(t, 5, n)); const k = b.k(n); b.c.fillStyle = k; b.c.beginPath(); b.c.moveTo(0, d); b.c.quadraticCurveTo(s * 0.9, d + s * 0.4, s, d + s); b.c.lineTo(-s, d + s); b.c.quadraticCurveTo(-s * 0.9, d + s * 0.4, 0, d); b.c.fill(); b.c.fillStyle = "#ffe2a0"; poly(b.c, [[-s * 0.82, d + s], [s * 0.82, d + s], [s * 0.6, d + s * 2.5], [-s * 0.6, d + s * 2.5]]); b.c.strokeStyle = k; for (const q of [-0.82, -0.28, 0.28, 0.82]) line(b.c, [[q * s, d + s], [q * s * 0.73, d + s * 2.5]], 0.8); b.c.fillStyle = k; round(b.c, -s * 0.72, d + s * 2.45, s * 1.44, s * 0.4, 0.6); b.c.restore(); });
   }, { shapes: ["star", "dot"], move: "float", count: 26, size: [0.7, 2], tones: ["#ffe9b0", "#ffffff"] });
 
   scene("christmas", "Fir trees, lights and snow: Christmas", "festival", ["#ff4d4d", "#ffd23f", "#3ddc84", "#4aa8ff", "#ff8ad4"], (b) => {
@@ -305,7 +307,8 @@
     b.sky("#3f2145", "#7a3a38", "#a45a24"); b.glow(b.W * 0.78, 62, 58, "#ffcf6b", 0.8); b.c.fillStyle = "#ffdc8a"; oval(b.c, b.W * 0.78, 62, 12); b.hills(70, 4, "#5b3320", 0.8); b.hills(80, 3, "#8a5a1e", 2.2);
     b.along(150, (x) => { b.tree(x, 74, 24, "#4a3a1c"); }, 0.1);
   }, (b, t) => {
-    b.along(5.4, (x, n) => { const s = sin(t * 0.8 + x * 0.045) * 2.6 + sin(n * 7) * 1.4; const y = 66 + ((n * 13) % 9); const k = b.k(n); b.c.strokeStyle = darker(k, 0.25); b.c.lineWidth = 0.7; b.c.beginPath(); b.c.moveTo(x, 101); b.c.quadraticCurveTo(x, y + 14, x + s, y); b.c.stroke(); b.c.fillStyle = k; for (let g = 0; g < 4; g += 1) for (const q of [-1, 1]) oval(b.c, x + s * (1 - g * 0.1) + q * 1.1, y + g * 2.7, 0.85, 1.7, q * 0.5); oval(b.c, x + s, y - 2, 0.8, 1.8); });
+    b.along(5.4, (x, n) => { const s = sin(t * 0.8 + x * 0.045) * 2.6 + sin(n * 7) * 1.4; const y = 66 + ((n * 13) % 9); const k = b.k(n); b.c.strokeStyle = darker(k, 0.25); b.c.lineWidth = 0.7; b.c.beginPath(); b.c.moveTo(x, 101); b.c.quadraticCurveTo(x, y + 14, x + s, y); b.c.stroke();
+      const ear = b.stamp(`ear${n % b.many}`, 6, 15, (q) => { q.fillStyle = k; for (let g = 0; g < 4; g += 1) for (const d of [-1, 1]) oval(q, 3 + d * 1.1, 4.4 + g * 2.7, 0.85, 1.7, d * 0.5); oval(q, 3, 2.2, 0.8, 1.8); }); b.c.drawImage(ear, x + s - 3, y - 4.4, 6, 15); });
     b.along(190, (x, n) => { const [px, py] = [((x + t * 6) % (b.W + 20)) - 10, 22 + n * 3 + sin(t * 0.6 + n) * 3]; const f = sin(t * 1.7 + n) * 2; b.c.strokeStyle = "rgba(40,20,20,.7)"; b.c.lineCap = "round"; line(b.c, [[px - 5, py - f], [px, py], [px + 5, py - f]], 0.8); });
   }, { shapes: ["leaf"], move: "fall", count: 14, size: [1.4, 3] });
 
@@ -338,7 +341,7 @@
 
   scene("sprouts", "Green sprouts, hyacinths and goldfish: Nowruz", "festival", ["#a06cd5", "#ff7eb6", "#5fb0ff"], (b) => {
     b.sky("#14424a", "#1f5f58", "#2f7454"); b.glow(b.W * 0.65, 20, 60, "#fff3b8", 0.35); b.c.fillStyle = "#6d2f3f"; b.c.fillRect(0, 88, b.W, 12); b.c.fillStyle = "#e9b949"; b.c.fillRect(0, 88, b.W, 1.4); b.along(12, (x) => { b.c.fillStyle = "#e9b949"; poly(b.c, [[x - 3, 94.5], [x, 92], [x + 3, 94.5], [x, 97]]); });
-    b.along(150, (x) => { b.c.fillStyle = "#f2efe4"; b.c.beginPath(); b.c.moveTo(x - 20, 78); b.c.quadraticCurveTo(x, 92, x + 20, 78); b.c.lineTo(x + 13, 89); b.c.lineTo(x - 13, 89); b.c.fill(); });
+    b.along(150, (x) => { b.c.fillStyle = "#f2efe4"; b.c.beginPath(); b.c.moveTo(x - 20, 78); b.c.quadraticCurveTo(x - 16, 89, x - 9, 89); b.c.lineTo(x + 9, 89); b.c.quadraticCurveTo(x + 16, 89, x + 20, 78); b.c.fill(); }, 0.62);
   }, (b, t) => {
     b.along(150, (x, n) => {
       b.c.lineCap = "round"; for (let s = 0; s < 34; s += 1) { const r = chance(s * 11 + n); const px = x - 16 + (s / 33) * 32; const h = 15 + r() * 9; b.c.strokeStyle = s % 3 ? "#5fc45a" : "#8be071"; b.c.lineWidth = 0.9; b.c.beginPath(); b.c.moveTo(px, 80); b.c.quadraticCurveTo(px, 80 - h * 0.6, px + sin(t * 0.8 + s * 0.3) * 1.6 + (r() - 0.5) * 3, 80 - h); b.c.stroke(); } b.c.fillStyle = "#d7263d"; b.c.fillRect(x - 17.4, 76, 34.8, 3);
@@ -531,9 +534,16 @@
   /** One still picture, for the choice of the admin. */
   const still = (canvas, what, width, height, t = 43) => prepare(canvas, what, width, height, min(globalThis.devicePixelRatio || 1, 2)).paint(t);
 
+  /** One of the small drawings alone, in a colour of its own. */
+  function thing(canvas, shape) {
+    const c = canvas.getContext("2d");
+    c.setTransform(canvas.width / 2.2, 0, 0, canvas.height / 2.2, canvas.width / 2, canvas.height / 2);
+    SHAPES[shape][1](c, BRIGHT[Object.keys(SHAPES).indexOf(shape) % BRIGHT.length]);
+  }
+
   const list = (from) => Object.fromEntries(Object.entries(from).map(([key, v]) => [key, Array.isArray(v) ? v[0] : v]));
   globalThis.festiveDraw = {
-    run, still, prepare, loadPictures, light, night,
+    run, still, thing, prepare, loadPictures, light, night,
     scenes: Object.fromEntries(Object.entries(S).map(([key, s]) => [key, { label: s.label, kind: s.kind, colours: s.colours }])),
     shapes: list(SHAPES), edges: list(EDGES), moves: MOVES, amounts: Object.keys(AMOUNT),
     withCanvas(make) { newCanvas = make; },

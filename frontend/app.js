@@ -268,6 +268,7 @@ window.omnispaceSwitchTab = (id) => { // the voice assistant opens a section, al
 };
 
 function drawSection() {
+  window.festive?.place(state.section);
   const needsData = state.section !== "tab-governance" && state.section !== "tab-devops";
   if (needsData && !state.data) return;
   Promise.resolve(sections[state.section]?.()).catch((err) => { if (!err.institutionClosed) toast(err.message, true); });
@@ -327,6 +328,7 @@ function renderInstitutionName() {
   $("tenantName").classList.toggle("hidden", choosing);
   $("tenantName").textContent = state.data?.active_org.name || "";
   window.drawLook?.();
+  window.festive?.load(state.data ? state.tenantId : "");
 }
 
 /** An institution without a building or a room gets one clear next step. */
@@ -512,6 +514,7 @@ async function start() {
       $("googleSignIn").classList.toggle("hidden", !me.sign_in_with.google);
     }
     $("signInNotice").classList.remove("hidden");
+    window.festive?.show(me.site);
     return;
   }
   document.body.classList.remove("signed-out");

@@ -20,6 +20,7 @@
   }
 
   async function draw() {
+    window.festiveEdit.site()?.catch((err) => toast(err.message, true));
     const [control, dash] = await Promise.all([api(`/api/v1/governance/personal-control?${q()}`), loadInstitutions()]);
     fill("govOrgRegistryList", state.institutions.map((o) => {
       const [text, look] = ACCESS[o.your_access] || [];

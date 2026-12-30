@@ -266,6 +266,7 @@
         showConnection(true);
         renderStatus(data);
         updateLastSyncedBadge(new Date(serverNow()).toISOString());
+        window.festive?.door(tenantId, spaceId);
       }
     } catch {
       showConnection(false);

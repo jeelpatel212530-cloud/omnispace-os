@@ -114,7 +114,7 @@ def slow_sign_in_still_gives_the_right_page(browser: Browser) -> None:
 
 
 def each_role_sees_what_it_can_use(browser: Browser) -> None:
-    everybody = {"tab-command", "tab-qr", "tab-scheduler", "tab-exams", "tab-wayfinding", "tab-assets", "tab-ai", "tab-spatial-stage5", "tab-org-vault"}
+    everybody = {"tab-command", "tab-qr", "tab-scheduler", "tab-year", "tab-exams", "tab-wayfinding", "tab-assets", "tab-ai", "tab-spatial-stage5", "tab-org-vault"}
     want = {
         "student": everybody,
         "teacher": everybody | {"tab-vertical-ops"},

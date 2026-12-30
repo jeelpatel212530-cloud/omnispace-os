@@ -291,3 +291,11 @@ def test_nothing_comes_from_another_place() -> None:
     for name in ("festive_draw.js", "festive.js", "festive_edit.js", "year.js"):
         text = (PAGES / name).read_text(encoding="utf-8")
         assert not re.search(r"https?://(?!www\.w3\.org/2000/svg)|importScripts|\beval\(|new Function|insertAdjacentHTML", text), name
+
+
+@pytest.mark.skipif(not NODE, reason="needs Node")
+def test_the_calendar_page_offers_what_the_server_offers() -> None:
+    source = (PAGES / "year.js").read_text(encoding="utf-8")
+    fits = re.search(r"const FITS = (\{.*?\});\n", source)
+    assert fits
+    assert json.loads(subprocess.check_output([NODE, "-e", f"console.log(JSON.stringify({fits[1]}))"], text=True, timeout=30)) == festive.SCENES
