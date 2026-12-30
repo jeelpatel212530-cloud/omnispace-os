@@ -114,6 +114,7 @@ from backend.routers.audit import router as audit_router
 from backend.routers.allocation import router as allocation_router
 from backend.routers.tasks import router as tasks_router
 from backend.routers.institution_parts import router as institution_parts_router
+from backend.routers.festive import router as festive_router
 from backend.routers.foresight import router as foresight_router
 from backend.routers.building_plans import router as building_plans_router
 from backend.routers.computers import router as computers_router
@@ -540,6 +541,7 @@ app.include_router(computers_router)
 app.include_router(foresight_router)
 app.include_router(tasks_router)
 app.include_router(institution_parts_router)
+app.include_router(festive_router)
 app.include_router(audit_router)
 app.include_router(agent_router)
 app.include_router(knowledge_router)

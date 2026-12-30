@@ -24,6 +24,7 @@ from backend.deps import (
     _handle_err,
     _resolve_actor,
     auth_manager,
+    festive,
     governance_engine,
     http_logger,
     local_accounts,
@@ -35,6 +36,7 @@ from backend.deps import (
     require_mutation_auth,
     store,
 )
+from backend.layout import PLATFORM
 from backend.local_accounts import LONGEST
 from backend.logging_utils import log_event
 from backend.public_address import is_https, public_address, sender_of
@@ -193,7 +195,14 @@ def auth_me(request: Request) -> Dict[str, Any]:
         "sign_in_with": {"google": auth_manager.is_configured(), "password": local_accounts.on},
         "require_auth": auth_manager.require_auth,
         "role_switch": auth_manager.get_role_switch_policy(session),
+        **({} if session else {"site": _site()}),
     }
+
+
+def _site() -> Dict[str, Any]:
+    """What the platform owner has chosen for the sign-in page (backend/festive.py). With this answer, so that a visitor asks nothing else."""
+    found = festive.shown(PLATFORM)
+    return {**found, "own": {r["own"]: festive.own(PLATFORM, r["own"]) for r in found["runs"] if r["own"]}}
 
 
 @router.patch("/api/auth/me/role-switch")

@@ -228,8 +228,15 @@ async function changed(sentence) {
   return sentence;
 }
 
-/** Why there are no classes on a day: "Uttarayan", or nothing on an ordinary day. */
-const dayOff = (date) => (state.data?.active_org.days_off || []).filter((d) => d.first_day <= date && date <= d.last_day).map((d) => d.name).join(", ");
+/** Why there are no classes on a day: "Uttarayan", or nothing on an ordinary day. The same rule as names_on() in backend/days_off.py. */
+function dayOff(date) {
+  const org = state.data?.active_org || {};
+  const on = (list) => (list || []).filter((d) => d.first_day <= date && date <= d.last_day);
+  if (on(org.work_days).length) return "";
+  const [day, week] = [(new Date(`${date}T12:00:00Z`).getUTCDay() + 6) % 7, Math.ceil(Number(date.slice(8)) / 7)];
+  const rests = (org.rest_days || []).includes(day) || (org.rest_some?.[day] || []).includes(week);
+  return on(org.days_off).map((d) => d.name).join(", ") || (rests ? "weekly day off" : "");
+}
 const roomById = (id) => state.data?.spaces.find((s) => s.space_id === id);
 const buildingById = (id) => state.data?.buildings.find((b) => b.building_id === id);
 const roomOptions = (rooms = state.data.spaces) => rooms.map((s) => [s.space_id, `${s.code}, ${s.name} (${roomSize(s)})`]);

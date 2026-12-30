@@ -30,6 +30,7 @@ from backend.deps import (
     cloud_backups,
     copilot_agent,
     days_off,
+    festive,
     etl_engine,
     governance_engine,
     grid_engine,
@@ -813,7 +814,9 @@ def add_days_off(req: DayOffReq, request: Request) -> Dict[str, Any]:
 def remove_days_off(day_id: str, request: Request, tenant_id: str = Query(...)) -> Dict[str, Any]:
     try:
         _, role = _authorize(request, tenant_id)
-        return days_off.remove(tenant_id, role, day_id)
+        done = days_off.remove(tenant_id, role, day_id)
+        festive.forget_entry(tenant_id, day_id)  # an animation that followed it
+        return done
     except Exception as exc:
         _handle_err(exc)
 

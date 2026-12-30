@@ -45,7 +45,7 @@ from backend.core import (
     takes_classes,
     utc_now,
 )
-from backend.days_off import names_on
+from backend.days_off import names_on, works_anyway
 from backend.solving import solve
 
 MOST_EXAMS, MOST_DAYS, MOST_SESSIONS, MOST_PLANS = 400, 60, 6, 40
@@ -431,7 +431,7 @@ class ExamPlanner:
         places = {sp["space_id"]: self._places(sp, settings) for sp in self.store.get_enriched_spaces(tenant_id) if self._usable(sp, settings)}
         slots, day, last = [], date.fromisoformat(plan["first_day"]), date.fromisoformat(plan["last_day"])
         while day <= last:
-            if not names_on(org, day) and (settings["sundays"] or day.weekday() != 6):
+            if not names_on(org, day, weekly=not settings["sundays"]) and (settings["sundays"] or day.weekday() != 6 or works_anyway(org, day)):
                 for session in settings["sessions"]:
                     start = datetime.combine(day, time.fromisoformat(session), zone)
                     if start > now:
@@ -940,7 +940,7 @@ class ExamPlanner:
             if start <= utc_now():
                 problems.append(f"{s['code']} would have begun already")
             day = start.astimezone(zone).date()
-            if names_on(org, day):
+            if names_on(org, day, weekly=not plan["settings"]["sundays"]):
                 problems.append(f"{day.isoformat()} is a day without classes now")
             longest = max([end, *(_ends(s, room) for room in s["rooms"])])
             for other in others:
