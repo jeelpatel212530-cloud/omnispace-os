@@ -29,6 +29,10 @@ You can give several of these to somebody else as an extra right.
 
 *Tasks and approvals* prepares a building, an exam timetable, rooms or a report from one sentence. It makes drafts and checks them. Nothing changes on the campus before you say yes. [tasks.md](tasks.md)
 
+## The year, festivals and events
+
+*Year calendar* holds holidays, vacations, weekly days off, extra working days and events with their hours and place. Festivals can be taken from a list with checked dates. An entry can bring an animation along, and you can make your own from drawings, colours and pictures: *Our institution* > *Animations*. Nothing is shown before you choose it. [year_and_animations.md](year_and_animations.md)
+
 ## Every week
 
 - *Tasks and approvals* shows what waits for you.

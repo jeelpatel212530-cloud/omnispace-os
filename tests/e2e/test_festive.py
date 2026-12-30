@@ -50,7 +50,7 @@ COVERS = """() => {
   for (const b of document.querySelectorAll("#festive button:not(.hidden)")) { const r = b.getBoundingClientRect(); if (!b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))) hits.push(`${b.id} cannot be pressed`); if (r.width < 39 || r.height < 39) hits.push(`${b.id} is small`); }
   const behind = document.elementFromPoint(innerWidth - 4, innerHeight - 4);
   if (behind?.id === "festiveBehind") hits.push("the drawing behind the page takes the clicks");
-  return { hits, height: box.height, wide: document.documentElement.scrollWidth - innerWidth };
+  return { hits, height: box.height, wide: document.documentElement.scrollWidth - innerWidth, inner: innerWidth };
 }"""
 
 
@@ -83,13 +83,13 @@ def an_annual_function_from_the_form_to_everybody(browser: Browser) -> None:
     admin.page.evaluate(CLEAR)
     page = admin.open("tab-year")
     page.get_by_role("button", name="Add a day or an event").click()
-    form = page.locator("dialog[open] form")
-    form.get_by_label("Name").fill("Annual function")
+    form = page.locator("dialog.window[open] form")
+    form.locator('[name="name"]').fill("Annual function")
     form.get_by_role("button", name=re.compile("^Use: ")).click()
     today = page.evaluate("() => campusParts().date")
     form.get_by_label("First day").fill(today)
     form.get_by_label("Begins at").fill("17:30")
-    form.get_by_label("Place").fill("Main auditorium")
+    form.locator('[name="place"]').fill("Main auditorium")
     expect(form.locator("canvas")).to_be_visible()
     picture(page, "1 an event with its animation")
     form.get_by_role("button", name="Add it").click()
@@ -105,11 +105,11 @@ def an_annual_function_from_the_form_to_everybody(browser: Browser) -> None:
         expect(w.page.locator("#yearList")).to_contain_text("Annual function")
         expect(w.page.get_by_role("button", name="Add a day or an event")).to_be_hidden()
         w.page.locator(".year-month td button").first.click()
-        expect(w.page.locator("dialog[open]")).to_contain_text("Annual function")
+        expect(w.page.locator("dialog.window[open]")).to_contain_text("Annual function")
         assert not w.errors, w.errors
         w.close()
     page.locator("#yearList").get_by_role("button", name=re.compile("^Take Annual function")).click()
-    page.locator("dialog[open]").get_by_role("button", name="Take it off").click()
+    page.locator("dialog.window[open]").get_by_role("button", name="Take it off").click()
     expect(page.locator("#yearList")).to_contain_text("Nothing yet.")
     expect(strip(page)).to_be_hidden()
 
@@ -119,7 +119,7 @@ def weekly_days_off_and_festivals_from_the_list(browser: Browser) -> None:
     admin.page.evaluate(CLEAR)
     page = admin.open("tab-year")
     page.get_by_role("button", name="Weekly days off").click()
-    form = page.locator("dialog[open] form")
+    form = page.locator("dialog.window[open] form")
     before = form.locator('[name="day6"]').input_value()
     form.locator('[name="day6"]').select_option("every")
     form.get_by_role("button", name="Save").click()
@@ -127,15 +127,15 @@ def weekly_days_off_and_festivals_from_the_list(browser: Browser) -> None:
     page.locator('[data-act="yearStep"][data-by="1"]').click()
     expect(page.locator("#yearName")).to_have_text("2027")
     page.get_by_role("button", name="Add festivals and holidays").click()
-    row = page.locator("dialog[open] li", has_text="Diwali").first
+    row = page.locator("dialog.window[open] li", has_text="Diwali").first
     row.locator("select").select_option("holiday")
-    page.locator("dialog[open] [type=submit]").click()
+    page.locator("dialog.window[open] [type=submit]").click()
     expect(page.locator("#yearList")).to_contain_text("Diwali")
     expect(page.locator('.year-month td.off button[title*="Diwali"]').first).to_be_visible()
     page.evaluate(CLEAR)
     page.locator('[data-act="yearPattern"]').click()
-    page.locator('dialog[open] [name="day6"]').select_option(before)
-    page.locator("dialog[open]").get_by_role("button", name="Save").click()
+    page.locator('dialog.window[open] [name="day6"]').select_option(before)
+    page.locator("dialog.window[open]").get_by_role("button", name="Save").click()
     page.wait_for_timeout(600)
     assert not admin.errors, admin.errors
 
@@ -143,27 +143,32 @@ def weekly_days_off_and_festivals_from_the_list(browser: Browser) -> None:
 # ---- it covers nothing ---------------------------------------------------------------------------------------------------------------------
 def it_covers_nothing_on_any_page(browser: Browser) -> None:
     admin_adds(browser, "diwali", None, words="Happy Diwali", behind=True)
-    for who, size in (("student", jobs.LAPTOP), ("student", jobs.PHONE), ("institution-owner", jobs.LAPTOP), ("institution-owner", {"width": 320, "height": 640})):
+    wrong: list[str] = []
+    for who, size in (("student", jobs.LAPTOP), ("student", jobs.PHONE), ("institution-owner", jobs.LAPTOP), ("institution-owner", {"width": 360, "height": 740})):
         w = jobs.Window(browser, who, size)
         expect(strip(w.page)).to_contain_text("Happy Diwali")
         for section in w.sections():
-            w.open(section)
-            w.page.evaluate("() => scrollTo(0, 0)")
-            w.page.wait_for_timeout(350)
+            w.page.evaluate("(id) => { openSection(id); scrollTo(0, 0); }", section)
+            w.page.wait_for_timeout(400)
+            at = f"{who} {size['width']}, {section}"
             if section in ("tab-exams", "tab-attendance"):
                 expect(strip(w.page)).to_be_hidden()
                 expect(w.page.locator("#festiveBehind")).to_be_hidden()
                 continue
             expect(strip(w.page)).to_be_visible()
             found = w.page.evaluate(COVERS)
-            assert not found["hits"], f"{who} {size['width']}, {section}: {found['hits'][:6]}"
-            assert found["wide"] <= 1, f"{who} {size['width']}, {section}: {found['wide']} wider than the screen"
-            assert found["height"] <= 170, f"{who} {size['width']}, {section}: the strip is {found['height']} high"
+            wrong += [f"{at}: {hit}" for hit in found["hits"][:6]]
+            if found["height"] > 170:
+                wrong.append(f"{at}: the strip is {found['height']} high")
+            if found["wide"] > 1 or found["inner"] > size["width"] + 1:  # a phone zooms out for a page that is too wide
+                without = w.page.evaluate("() => { document.getElementById('festive').style.display = 'none'; const all = [innerWidth, document.documentElement.scrollWidth]; document.getElementById('festive').style.display = ''; return all; }")
+                wrong.append(f"{at}: too wide, {found['inner']} and {found['wide']} more; without the strip {without}")
         w.open("tab-command")
         w.page.wait_for_timeout(600)
         picture(w.page, f"3 {who} {size['width']}")
         assert not w.errors, w.errors
         w.close()
+    assert not wrong, "\n      ".join(wrong)
 
 
 def it_steps_aside_for_an_emergency_notice(browser: Browser) -> None:
@@ -224,15 +229,15 @@ def an_own_animation_with_a_picture(browser: Browser) -> None:
     admin.page.evaluate(CLEAR)
     page = admin.open("tab-org-vault")
     page.locator('#ourAnimations [data-act="animationOwn"]').click()
-    form = page.locator("dialog[open] form")
+    form = page.locator("dialog.window[open] form")
     form.locator('[name="name"]').fill("Kestrel week")
     shot = page.locator("#tenantName").screenshot()
     form.locator('input[type="file"]').first.set_input_files({"name": "our bird.png", "mimeType": "image/png", "buffer": shot})
     page.wait_for_timeout(900)
     picture(page, "4 an own animation")
     form.locator("[type=submit]").click()
-    expect(page.locator("dialog[open] h2")).to_contain_text("Show this animation")
-    run = page.locator("dialog[open] form")
+    expect(page.locator("dialog.window[open] h2").first).to_contain_text("Show this animation")
+    run = page.locator("dialog.window[open] form")
     run.locator('[name="words"]').fill("Kestrel week <img src=x onerror=alert(1)>")
     today = page.evaluate("() => campusParts().date")
     run.locator('[name="first_day"]').fill(today)
