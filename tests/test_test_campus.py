@@ -38,6 +38,12 @@ class TestTestCampus(unittest.TestCase):
             self.assertEqual(os.environ["REQUIRE_AUTH"], "true")
             self.assertTrue(os.environ["OMNISPACE_SQLITE_PATH"].endswith("test_campus.db"))
 
+    def test_in_the_wifi_only_with_the_code_of_this_start(self) -> None:
+        may = script().may_choose
+        self.assertTrue(may("127.0.0.1", "", "") and may("::1", "", "1a2b3c4d") and may("192.168.1.20", "1a2b3c4d", "1a2b3c4d"))
+        for host, said, code in (("192.168.1.20", "", ""), ("192.168.1.20", "", "1a2b3c4d"), ("192.168.1.20", "1a2b", "1a2b3c4d"), ("", "é", "1a2b3c4d")):
+            self.assertFalse(may(host, said, code), (host, said, code))
+
     def test_the_real_app_has_no_test_sign_in(self) -> None:
         self.assertFalse([r.path for r in main_mod.app.routes if "test-login" in getattr(r, "path", "")])
 

@@ -10,17 +10,17 @@ on:
       only:
         description: What to run. The own server takes about half an hour, with a real language model
         type: choice
-        options: [everything, browser, 3D view, own server, plans, one browser check]
+        options: [everything, browser, 3D view, own server, plans, one browser check, MariaDB]
         default: everything
       check:
-        description: For "one browser check", words from the names of the checks, or of a view of the button test. Empty for all of them
+        description: For "one browser check", words from the names of the checks, or of a view of the button test. Empty for all of them. "port taken" tries that with the own server
         type: string
         default: ""
 
 jobs:
   static-and-security-gates:
     name: Static Analysis, Security Lint & Dependency Audit
-    if: ${{ !contains(fromJSON('["browser", "3D view", "own server", "plans", "one browser check"]'), inputs.only) }}
+    if: ${{ !contains(fromJSON('["browser", "3D view", "own server", "plans", "one browser check", "MariaDB"]'), inputs.only) }}
     runs-on: ubuntu-latest
 
     steps:
@@ -115,7 +115,7 @@ jobs:
 
   container-build:
     name: Production Image Builds & Pinned Images Exist
-    if: ${{ !contains(fromJSON('["browser", "3D view", "own server", "plans", "one browser check"]'), inputs.only) }}
+    if: ${{ !contains(fromJSON('["browser", "3D view", "own server", "plans", "one browser check", "MariaDB"]'), inputs.only) }}
     runs-on: ubuntu-latest
 
     steps:
@@ -141,6 +141,35 @@ jobs:
             echo "Checking $image"
             docker manifest inspect "$image" > /dev/null
           done
+
+  # The tests that read a MySQL or MariaDB database of a college: one server with encrypted connections, one without
+  mariadb:
+    name: Reading from a MariaDB database
+    if: ${{ inputs.only == 'MariaDB' || !contains(fromJSON('["browser", "3D view", "own server", "plans", "one browser check"]'), inputs.only) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+      - run: pip install -q --require-hashes -r requirements-dev.lock
+      - name: Two databases, with a login that may only read
+        run: |
+          start() { docker run -d --name "$1" -p "127.0.0.1:$2:3306" -e MARIADB_ROOT_PASSWORD=ci -e MARIADB_DATABASE=erp -e MARIADB_USER=writer -e MARIADB_PASSWORD=writer-pw mariadb:11.8 "${@:3}"; }
+          start with-tls 3311; start without-tls 3312 --skip-ssl
+          for box in with-tls without-tls; do
+            for _ in $(seq 60); do docker exec "$box" healthcheck.sh --connect --innodb_initialized 2> /dev/null && break; sleep 1; done
+            docker exec "$box" mariadb -uroot -pci --skip-ssl -e "CREATE USER 'reader'@'%' IDENTIFIED BY 'read-only-pw'; GRANT SELECT ON erp.* TO 'reader'@'%'; SELECT VERSION(), @@have_ssl"
+          done
+      - name: The tests
+        env:
+          TEST_MYSQL: "127.0.0.1:3311"
+          TEST_MYSQL_WITHOUT_TLS: "127.0.0.1:3312"
+        run: |
+          set -o pipefail; PYTHONPATH=. pytest -q --tb=short -rs tests/test_source_databases.py -k MySQL | tee out.txt
+          if grep -q skipped out.txt; then echo "a test was left out"; exit 1; fi
 
   playwright-e2e:
     name: Headless Chromium E2E Suite
@@ -238,7 +267,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
-      UP: docker compose --env-file deploy/onprem/.env.onprem -f docker-compose.onprem.yml --profile llm
+      UP: docker compose --env-file deploy/onprem/.env.onprem -f docker-compose.onprem.yml -f ports.yml --profile llm
       LOCAL_LLM_MODEL: qwen3:4b-instruct
     steps:
       - uses: actions/checkout@v4
@@ -256,13 +285,19 @@ jobs:
           put FIRST_ADMIN_CODE "$code"; put LOCAL_ACCOUNTS true; put LOCAL_LLM_URL http://llm:11434/v1; put LOCAL_LLM_MODEL "$LOCAL_LLM_MODEL"; put LOCAL_EMBED_MODEL bge-m3
           put LOCAL_LLM_SECONDS 280  # this computer has four processors and no graphics card
           mkdir backups && sudo chown 10001 backups
+          echo 'services: {}' > ports.yml
       - name: Load the language model, the only step that needs the internet
         run: docker compose --env-file deploy/onprem/.env.onprem -f docker-compose.onprem.yml --profile llm-load run --rm llm-load
       - name: Start it, step 6
+        env:
+          CHECK: ${{ inputs.check }}
         run: |
-          sudo ss -ltnp '( sport = :80 or sport = :443 )'  # nobody else should be there
+          if [ "$CHECK" = "port taken" ]; then sudo python3 -m http.server 443 --bind 127.0.0.2 > /dev/null 2>&1 & sleep 2; fi  # to try what stands below
+          # Some computers of GitHub have a program of their own on 127.0.0.2:443. Then OmniSpace takes only 127.0.0.1, where this test asks. A college would stop the other program.
+          if sudo ss -Hltnp '( sport = :80 or sport = :443 )' | tee /dev/stderr | grep -q .; then
+            printf 'services:\n  caddy:\n    ports: !override ["127.0.0.1:80:80", "127.0.0.1:443:443"]\n' > ports.yml
+          fi
           $UP up -d --build 2>&1 | tail -15
-          docker ps --format '{{.Names}}' | grep -q proxy || { sudo ss -tanp '( sport = :80 or sport = :443 )'; sleep 15; $UP up -d 2>&1 | tail -5; }
           for _ in $(seq 60); do curl -ksf https://localhost/health/ready > /dev/null && break; sleep 2; done
           curl -ks https://localhost/health/ready | python3 -m json.tool
       - name: Take the internet away from it
