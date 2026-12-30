@@ -25,7 +25,7 @@ from backend.ai_models import SERVICES, AiModels
 from backend.amenities import KINDS, a_house_of_prayer, a_name_of_its_own, asked_kinds, hours_in_words, is_open, is_place, opens_next, shown, wants_to_do
 from backend.assistant_model import ask_model
 from backend.assistant_reading import When
-from backend.days_off import names_on
+from backend.days_off import WEEKLY, names_on
 from backend.extra_rights import current_rights, role_at, role_for
 from backend.institution_parts import is_on
 from backend.knowledge import Knowledge
@@ -443,6 +443,7 @@ class AICopilotAgent:
         self.attendance: Any = None  # backend/attendance_assistant.py
         self.knowledge: Optional[Knowledge] = None
         self.operations: Any = None  # backend/operations_agent.py
+        self.year: Any = None  # backend/year.py
         self.elsewhere: Any = None  # backend/assistant_elsewhere.py
         self.models = AiModels(store)
         # Set in backend/deps.py to the regular round, which also tells the office what was freed
@@ -1105,6 +1106,8 @@ class AICopilotAgent:
             return self._how_to_say_it(a, rooms, wanted or change or "", named, when)
         if _CANNOT.match(text):
             return Answer("I cannot do that from here, so nothing was changed. Please use the screen for it.", "nothing_changed")
+        if self.year and not change and not a.door_tablet and reading.is_question(text) and not _FREE.search(text) and not named and (events := self.year.named(a.tenant_id, text)):
+            return Answer(" ".join(self._event(e) for e in events[:SHOWN]), "year_calendar")
         if _HOLIDAY.search(text) and not _FREE.search(text) and not named:
             return self._holidays(a, when)
         place = None if named else self._about_places(a, rooms, text, when)
@@ -1533,7 +1536,14 @@ class AICopilotAgent:
     @staticmethod
     def _off(a: Asked, day: date) -> str:
         names = names_on(a.org, day)
-        return f"{day:%a} {day.day} {day:%b} is {' and '.join(names)}, a day without classes. " if names else ""
+        return "" if not names else f"{day:%a} {day.day} {day:%b} is " + ("a weekly day off here, so there are no classes. " if names == [WEEKLY] else f"{' and '.join(names)}, a day without classes. ")
+
+    @staticmethod
+    def _event(entry: Dict[str, Any]) -> str:
+        """'Annual function is on Fri 12 Feb at 17:30, Main auditorium.' From the year calendar, backend/year.py."""
+        first, last = date.fromisoformat(entry["first_day"]), date.fromisoformat(entry["last_day"])
+        days = f"on {first:%a} {first.day} {first:%b}" + (f" to {last:%a} {last.day} {last:%b}" if last != first else "")
+        return f"{entry['name']} is {days}" + (f" at {entry['start']}" if entry["start"] else "") + (f", {entry['place']}" if entry["place"] else "") + "."
 
     def _holidays(self, a: Asked, when: Optional[When]) -> Answer:
         if when and not when.now:

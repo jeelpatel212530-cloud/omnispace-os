@@ -2,7 +2,7 @@
 
 Made by `scripts/make_reference.py` from the running app. The full description, with every field, is at `/openapi.json` of a server.
 
-342 operations in 58 parts.
+367 operations in 59 parts.
 
 - **Signing in:** the browser gets a cookie after the sign-in. A program sends `Authorization: Bearer <token>`. Sensors send `X-Connector-Key`.
 - **Institution:** `{target_tenant_id}` is the id of the institution. Somebody else's gives `403`.
@@ -160,6 +160,36 @@ Made by `scripts/make_reference.py` from the running app. The full description, 
 | `GET` | `/api/v1/buildings/{building_id}/model` | The published plan of a building, flat and in 3D, for everybody of the institution. |
 | `PUT` | `/api/v1/buildings/{building_id}/walking-times` | Set Walk Times |
 | `GET` | `/api/v1/buildings/{building_id}/wayfinding` | Get Building Wayfinding |
+
+## Calendar and animations
+
+| | Address | What it does |
+|---|---|---|
+| `GET` | `/api/v1/animations/{target_tenant_id}` | What is on now and in the next days. Each device draws it itself. |
+| `GET` | `/api/v1/animations/{target_tenant_id}/all` | For whoever decides: all animations with their days, the own ones, and ideas for the coming year with the source of each date. |
+| `POST` | `/api/v1/animations/{target_tenant_id}/own` | An animation of one's own: choices from lists, colours, words and small pictures. |
+| `PUT` | `/api/v1/animations/{target_tenant_id}/own/{own_id}` | Change Own |
+| `DELETE` | `/api/v1/animations/{target_tenant_id}/own/{own_id}` | Remove Own |
+| `GET` | `/api/v1/animations/{target_tenant_id}/own/{own_id}` | One own animation with its pictures. Its address holds when it was changed, so a device keeps it and asks only once. |
+| `POST` | `/api/v1/animations/{target_tenant_id}/runs` | An animation for some days, or one that follows an entry of the year calendar. |
+| `PUT` | `/api/v1/animations/{target_tenant_id}/runs/{run_id}` | Change Run |
+| `PATCH` | `/api/v1/animations/{target_tenant_id}/runs/{run_id}` | Off and on again, without losing what was chosen. |
+| `DELETE` | `/api/v1/animations/{target_tenant_id}/runs/{run_id}` | Remove Run |
+| `GET` | `/api/v1/kiosk/{target_tenant_id}/{space_id}/animations` | The same for the tablet at a door, with what an own animation needs. |
+| `GET` | `/api/v1/site-animations/all` | For whoever decides: all animations with their days, the own ones, and ideas for the coming year with the source of each date. |
+| `POST` | `/api/v1/site-animations/own` | An animation of one's own: choices from lists, colours, words and small pictures. |
+| `PUT` | `/api/v1/site-animations/own/{own_id}` | Change Own Site |
+| `DELETE` | `/api/v1/site-animations/own/{own_id}` | Remove Own Site |
+| `POST` | `/api/v1/site-animations/runs` | An animation for some days, or one that follows an entry of the year calendar. |
+| `PUT` | `/api/v1/site-animations/runs/{run_id}` | Change Run Site |
+| `PATCH` | `/api/v1/site-animations/runs/{run_id}` | Off and on again, without losing what was chosen. |
+| `DELETE` | `/api/v1/site-animations/runs/{run_id}` | Remove Run Site |
+| `GET` | `/api/v1/year/{target_tenant_id}` | The year calendar: days without classes, extra working days, weekly days off and events. |
+| `PUT` | `/api/v1/year/{target_tenant_id}` | In which month the year begins, and the days of the week without classes. |
+| `POST` | `/api/v1/year/{target_tenant_id}/entries` | A holiday, a vacation, an extra working day or an event. |
+| `PUT` | `/api/v1/year/{target_tenant_id}/entries/{day_id}` | Change Entry |
+| `DELETE` | `/api/v1/year/{target_tenant_id}/entries/{day_id}` | Remove Entry |
+| `POST` | `/api/v1/year/{target_tenant_id}/take` | Festivals and holidays from the list with checked dates, many at once. |
 
 ## Campus
 

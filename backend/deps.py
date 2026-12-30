@@ -40,6 +40,7 @@ from backend.campus_computers import computers
 from backend.cloud_backup import CloudBackups
 from backend.config import OmniSpaceSettings, load_settings
 from backend.days_off import DaysOff
+from backend.festive import Festive
 from backend.connectors import CalendarICSConnector, QRPlaqueRenderer, WiFiSNMPCollector
 from backend.core import (
     ConflictError,
@@ -111,6 +112,7 @@ from backend.storage_connectors import StorageAndOrgProvisioningEngine
 from backend.tenant_vault import TenantVaultEngine
 from backend.vertical_blueprints import VerticalBlueprintEngine
 from backend.voice_assistant import VoiceRecognitionEngine
+from backend.year import Year
 
 load_local_dotenv()
 
@@ -162,6 +164,8 @@ grid_engine = GridBuilderNormalizer(store, rbac)
 etl_engine = SanitizedETLWorker(store)
 scheduler_engine = PriorityPreemptionScheduler(store, rbac)
 days_off = DaysOff(store)
+festive = Festive(store)
+year = Year(store, days_off, festive)
 telemetry_engine = TelemetryAndGhostRoomEngine(store, rbac)
 asset_wo_engine = AssetAndWorkOrderEngine(store, rbac)
 hoarding_engine = SpaceHoardingBroker(store)
@@ -370,6 +374,7 @@ operations_agent = OperationsAgent(store, scheduler_engine, asset_wo_engine)
 operations_agent.teachers_of = _teachers_of
 operations_agent.tell = lambda tenant_id, event, title, message, only_to=(): notification_dispatcher.dispatch(tenant_id, event, title, message, only_to=only_to) and None
 copilot_agent.operations = operations_agent
+copilot_agent.year = year
 copilot_agent.recognise_task = recognised
 supervisor = Supervisor(store, design=building_plans, exams=exam_planner, rooms=room_planner, scheduler=scheduler_engine, trends=attendance_trends, ahead=foresight, knowledge=knowledge, models=ai_models)
 
@@ -554,7 +559,7 @@ PLATFORM_PATHS = (
 # people, roles and keys, and anything that would keep working (door tablets, guest passes) or
 # keep sending data out (notifications, storage, AI servers) after access is taken back.
 PLATFORM_MAY_CHANGE = (
-    "/api/v1/scheduler/", "/api/v1/exams/", "/api/v1/room-plans/", "/api/v1/connectors/calendar/ics-import", "/api/v1/etl/", "/api/v1/grid-builder/",
+    "/api/v1/scheduler/", "/api/v1/year/", "/api/v1/exams/", "/api/v1/room-plans/", "/api/v1/connectors/calendar/ics-import", "/api/v1/etl/", "/api/v1/grid-builder/",
     "/api/v1/hierarchy/", "/api/v1/buildings/", "/api/v1/campus/", "/api/v1/spatial/", "/api/v1/building-plans/", "/api/v1/work-orders",
     "/api/v1/assets/", "/api/v1/analytics/", "/api/v1/copilot/chat", "/api/v1/telemetry/evaluate-ghosts",
 )

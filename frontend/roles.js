@@ -15,6 +15,7 @@ const MAY = {
   "tab-command": "STMAIP",
   "tab-qr": "STMAIP",
   "tab-scheduler": "STMAIP",
+  "tab-year": "STMAIP",
   "tab-allocation": "MAIC",
   "tab-exams": "STMAIP",
   "tab-agent": "MAIP",

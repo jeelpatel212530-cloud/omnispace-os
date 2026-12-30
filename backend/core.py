@@ -419,6 +419,9 @@ class OmniSpaceStore:
         self.exam_needs: Dict[str, Dict[str, Any]] = {}
         self.building_plans: Dict[str, Dict[str, Any]] = {}
         self.looks: Dict[str, Dict[str, Any]] = {}  # own logo and colour (backend/institution_parts.py)
+        self.year_events: Dict[str, Dict[str, Any]] = {}  # events of the year calendar, by institution (backend/year.py)
+        self.festive: Dict[str, Dict[str, Any]] = {}  # which animations run when, by institution (backend/festive.py)
+        self.festive_own: Dict[str, Dict[str, Any]] = {}  # animations that an institution has made itself
         self.tasks: Dict[str, Dict[str, Any]] = {}  # tasks of several steps (backend/supervisor.py)
         self.foresight: Dict[str, Dict[str, Any]] = {}  # by institution: finished weeks added up, and forecasts that were made (backend/foresight.py)
         self.building_models: Dict[str, Dict[str, Any]] = {}  # what was published last, backend/way_inside.py

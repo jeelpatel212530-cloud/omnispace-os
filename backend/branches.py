@@ -39,7 +39,7 @@ from backend.core import (
     parse_iso,
     utc_now,
 )
-from backend.days_off import names_on
+from backend.days_off import names_on, rests, settle, works_anyway
 
 ADMIN, VISITOR = "CENTRAL_ADMIN", "STANDARD_USER"
 MOST = 500  # branches of one organisation
@@ -49,7 +49,7 @@ WEEK = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sun
 # What a visitor from another branch may open. Everything else is for the people of the branch.
 VISITORS_READ = re.compile(
     r"^/api/v1/(state$|stream(/|$)|branches/|buildings/[^/]+/(wayfinding|model)$|way$|spaces/[^/]+/navigation$|scheduler/(free-rooms|classes)$"
-    r"|campus/[^/]+/(overview|place-kinds)$|spatial/[^/]+/scene-3d$|institution/[^/]+/look$|org/[^/]+/vertical-profile$|voice/[^/]+/config$)")
+    r"|campus/[^/]+/(overview|place-kinds)$|spatial/[^/]+/scene-3d$|institution/[^/]+/look$|animations/[^/]+(/own/[^/]+)?$|year/[^/]+$|org/[^/]+/vertical-profile$|voice/[^/]+/config$)")
 VISITORS_ASK = "/api/v1/copilot/chat"  # questions only, see copilot_chat()
 
 
@@ -180,13 +180,15 @@ class Branches:
         guessed = None in place
         sizes = self.sizes(tenant_id, counted)
         minutes = int((there.utcoffset() or timedelta()).total_seconds() // 60)
-        off = names_on(org, there.date())
+        today = there.date()
+        off = names_on(org, today, weekly=False)
+        resting = not works_anyway(org, today) and (rests(org, today) or today.weekday() in rest_days(org))
         return {
             "tenant_id": tenant_id, "name": short_name(org), "is_main": not org.get("group"), "is_home": is_home, "closed": is_closed(org),
             "country": said.get("country", ""), "country_name": world().get(said.get("country", ""), {}).get("name", ""), "city": said.get("city", ""), "address": said.get("address", ""),
             "latitude": said.get("latitude"), "longitude": said.get("longitude"), "on_map": _places_of_zones().get(zone_name) if guessed else place, "place_is_guessed": guessed,
             "timezone": zone_name, "local_time": there.strftime("%Y-%m-%dT%H:%M"), "utc_offset": minutes, "rest_days": rest_days(org),
-            "no_classes_today": ", ".join(off) or (WEEK[there.weekday()] if there.weekday() in rest_days(org) else ""),
+            "no_classes_today": ", ".join(off) or (WEEK[there.weekday()] if resting else ""),
             "server": elsewhere, "visitors": bool(said.get("visitors", True)),
             "my_role": "" if mine is None else "VISITOR" if mine.visiting else mine.role, "may_open": mine is not None and not elsewhere,
             "buildings": sizes["buildings"], "rooms": sizes["rooms"], "departments": sizes["departments"],
@@ -286,11 +288,14 @@ class Branches:
         orgs = self.store.organizations
         org, head = orgs[tenant_id], head_of(orgs, tenant_id)
         details = {k: v for k, v in clean.items() if k not in ("timezone", "rest_days", "keep_clock")}
+        chosen = "rest_days" in clean and (clean["rest_days"] != rest_days(org) or not about(org))  # the form always sends them: nothing stops because somebody saved another name
         org["branch"] = {**about(org), **details}
-        if "rest_days" in clean:
-            org["rest_days"] = clean["rest_days"]
         if "timezone" in clean:
             org["timezone"] = clean["timezone"]
+        if chosen:  # the same as "Weekly days off" in the year calendar there
+            org["rest_days"] = clean["rest_days"]
+            org["rest_some"] = {day: weeks for day, weeks in org.get("rest_some", {}).items() if int(day) not in org["rest_days"]}
+            settle(self.store, tenant_id)
         if tenant_id != head:
             org["name"] = f"{orgs[head]['name']}, {short_name(org)}"
 

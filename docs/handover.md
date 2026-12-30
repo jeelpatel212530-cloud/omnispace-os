@@ -10,6 +10,17 @@ was left out** (step "Run it again on PostgreSQL"). So a new `skipTest` needs it
 `scripts/test_campus.py --phone` is for Jeel's tests with a real phone. *Own server* with the word `port taken` tries what happens where another program has port 443, as on some computers of GitHub.
 The guide with the tests that need Jeel, before and after the deployment, is a Claude Doc, "OmniSpace tests for Jeel, before and after the deployment".
 
+## 30 December 2026: the year calendar and animations, on `main`
+
+Jeel asked for animations for seasons and festivals on the site and in the app that institutions can add to, also for annual functions and special events, for a calendar of the year that each institution keeps itself, with animations linked to it or not, and for a surprise over the whole page when somebody opens the site. After the first version Jeel wanted much better drawings, a goddess for each norta and ordinary houses for Uttarayan; all 32 were drawn anew and Jeel liked them. Built on the branch `claude/festive-animations`; Jeel said yes to `main` on 30 December, 15:23. It is not deployed.
+What it does and how: [year_and_animations.md](year_and_animations.md). "The site" was taken to be the sign-in page, because there is no other public page in this repository.
+- `names_on` in `backend/days_off.py` stays the only place that says whether a day has classes. `dayOff` in `app.js` says the same for the page; change both together (`tests/test_year.py` compares them). The days off of a branch in the list of branches are the same `rest_days`, so choosing them there also lets the classes pause.
+- The drawings are in `frontend/festive/`, one file each, and only the one of the day is loaded. They are functions of time only. To see all of them: `python scripts/festive_look/build_try.py page.html`.
+- Moving festivals have dates for 2027 and 2028 only. Add 2029 in `backend/festive_days.py` from the same sources before the summer of 2028.
+- Browser: *Run workflow*, *animations* (`tests/e2e/test_festive.py` in the app, `tests/e2e/test_festive_look.py` every drawing on slow devices). With invented days of a year: `scripts/make_festive_tryout.py`.
+- It has not been tried on a real phone.
+- **For whoever joins later** (`claude/interactive-3d`, `claude/assistant-training`): `git merge origin/main` first, no force. By hand, as with the branches: the numbers of the version (`scripts/sync_asset_version.py`), `api.md` (`scripts/make_reference.py`), the list of choices in `ci.yml`, `test_access_control.py` (both sides stay). `frontend/festive/` and `backend/festive*.py` are new files that nobody else has.
+
 ## 30 December 2026: branches in other cities and countries, on `main`
 
 Jeel asked whether an organisation can have branches around the world, with the heavy work on its own resources. Built on the branch `claude/branches-worldwide`; Jeel said "Put it into main" (12:15). It is not deployed. What it does and how it is built: [branches.md](branches.md).
