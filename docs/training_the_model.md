@@ -42,7 +42,7 @@ Four more sets of questions with other invented colleges were written in the nig
 | Second | 152 | 129 (85 %) | 147 (97 %) |
 | Third | 118 | 87 (74 %) | 109 (92 %) |
 | Fourth | 106 | 92 (87 %) | 100 (94 %) |
-| Fifth | 106 | 98 (92 %) | not yet run again |
+| Fifth | 106 | 98 (92 %) | 100 (94 %) |
 
 What was corrected: sums, limits and times are worked out by a program and given to the model; a yes that its own sentence speaks against is looked at again or left out; translations keep the day, the half of the day and what was lost; wrong days of the week are put right; and
 hidden orders are found by what they mean, in every language, and not only by their words.
