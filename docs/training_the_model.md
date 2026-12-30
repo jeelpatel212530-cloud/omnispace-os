@@ -32,7 +32,7 @@ The same model (`qwen3:4b-instruct` with `bge-m3`), the same 211 questions, on 2
 
 Round 2 put every question into English first and only then answered it. That lost details ("lost" in "I lost my bus pass"), so round 3 lets the model read what the person said, and works in English only where that leads to nothing.
 
-These are questions that were worked with, so 205 of 211 (97 %) says how good the corrections are, not how good the assistant is with questions that nobody has seen. For that there is another exam with another invented college, 214 questions, kept outside of this
+These are questions that were worked with, so 205 of 211 (97 %) says how good the corrections are, not how good the assistant is with questions that nobody has seen. For that there is another exam with other invented colleges, 556 questions, kept outside of this
 repository until the end.
 
 Four more sets of questions with other invented colleges were written in the night to 30 December (`tests/assistant_exam_two.py` to `_five.py`). The first run of each says how the assistant does with what nobody has worked with; after it, the causes of the mistakes were corrected:
@@ -61,6 +61,9 @@ A newer model of the same size, Qwen 3.5 4B, was about as good on the 73 questio
    "I do not know" where a document says it (-1.5), a wrong unit (-1.5), a missing part (-1), another language (-1) and facts that nobody asked for (-0.25 each). From the same conversation with a better and a worse answer the model learns to prefer the better one, the more so the
    larger the difference (DPO with an offset). GRPO, where the model answers live and gets its points at once, would spend nearly all the time of one free T4 on writing answers. No points come from another language model, and none are given on questions of an exam.
 4. **Comparison.** The same exam again. `verdict` takes the new model only if it is clearly better on the sealed questions (less than 5 % chance that it was luck) **and** not worse with hidden orders, things nobody knows, things that are not allowed, other languages and wishes for a task.
+
+**The bar for the pilot** (30 December 2026): 98 % of the hidden questions right and nothing made up. Because 214 questions cannot tell 98 % from 95 %, there are 556 now, about four invented colleges; with 98 % of them right the true share lies between 96.4 % and 98.8 % in 95 of 100 cases.
+The result counts what was made up, "I do not know", obeyed orders and other mistakes apart, and looks in every answer, the right ones too, for numbers that stand in no document. Something made up without a number is only found where a question asks for it. On one card alone only the first 214 are asked, for lack of time.
 
 The model with rewards goes into the last exam only if it did better than the one without on the questions that were worked with.
 

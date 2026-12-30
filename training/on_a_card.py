@@ -19,6 +19,7 @@ import os
 import shutil
 import subprocess  # nosec B404 - programs of this computer, with fixed arguments
 import sys
+import threading
 import time
 import urllib.request
 from pathlib import Path
@@ -38,7 +39,7 @@ def main() -> None:
     args.add_argument("--trainer", default="python3")
     args.add_argument("--minutes", type=float, default=75)
     args.add_argument("--examples", type=Path, default=ROOT / "training" / "examples.jsonl")
-    args.add_argument("--exam", type=Path, help="a file with the exam that was kept for the end. Without it, the questions that were worked with are asked")
+    args.add_argument("--exam", type=Path, nargs="*", default=[], help="files with the exam that was kept for the end. Without them, the questions that were worked with are asked")
     args.add_argument("--pairs", type=Path, default=ROOT / "training" / "pairs.jsonl", help="answers with their points, for the part with rewards and penalties")
     args.add_argument("--reward-minutes", type=float, default=30, help="0: without that part")
     args.add_argument("--plans", choices=PICTURE_MODELS, help="train this model that reads floor plans instead of the one that talks")
@@ -164,32 +165,47 @@ def main() -> None:
 
     from tests import assistant_exam as asking
 
-    def begin_exam(which: str, model: str, last: bool) -> List[Any]:
-        """`last`: the exam that was kept for the end, if there is one. Otherwise the questions that everybody has worked with."""
-        more = {"EXAM_FILE": str(a.exam.resolve())} if last and a.exam else {}
-        return start(f"exam-{which}", *([python, "-m", "tests.assistant_exam", "run", str(here / f"{which}-{n}.json"), "--shard", f"{n}/{AT_ONCE}"] for n in range(1, AT_ONCE + 1)), LOCAL_LLM_MODEL=model, **settings, **more)
+    def questions(last: bool) -> List[Any]:
+        """The files with the questions of the last exam, or of the one that everybody has worked with."""
+        return list(a.exam) if last and a.exam else [None]
 
-    def answers(which: str) -> List[Path]:
-        return sorted(here.glob(f"{which}-[0-9].json"))
+    def ask_part(which: str, model: str, last: bool, n: int) -> List[Any]:
+        file = questions(last)[n - 1]
+        return start(f"exam-{which}-{n}", *([python, "-m", "tests.assistant_exam", "run", str(here / f"{which}-{n}-{k}.json"), "--shard", f"{k}/{AT_ONCE}"] for k in range(1, AT_ONCE + 1)),
+                     LOCAL_LLM_MODEL=model, **settings, **({"EXAM_FILE": str(file.resolve())} if file else {}))
 
-    def exam(which: str, model: str, last: bool) -> List[Path]:
-        wait(begin_exam(which, model, last))
-        return answers(which)
+    def exam(which: str, model: str, last: bool) -> List[List[Path]]:
+        for n in range(1, len(questions(last)) + 1):
+            wait(ask_part(which, model, last, n))
+        return answers(which, last)
+
+    def answers(which: str, last: bool) -> List[List[Path]]:
+        return [sorted(here.glob(f"{which}-{n}-[0-9].json")) for n in range(1, len(questions(last)) + 1)]
 
     do("check-apart", [python, "-m", "training.check_apart", str(a.examples)])
-    if a.exam:
-        do("check-apart-from-the-last-exam", [python, "-m", "training.check_apart", str(a.examples)], EXAM_FILE=str(a.exam.resolve()))
-    first_exam = begin_exam("today", TODAY, True)
+    for n, file in enumerate(a.exam, 1):
+        do(f"check-apart-from-the-last-exam-{n}", [python, "-m", "training.check_apart", str(a.examples)], EXAM_FILE=str(file.resolve()))
+    today: List[BaseException] = []
+
+    def examine_today() -> None:
+        try:
+            exam("today", TODAY, True)
+        except BaseException as problem:  # noqa: BLE001 - said once more by the main part, which waits for it
+            today.append(problem)
+
+    beside = threading.Thread(target=examine_today, daemon=True)
+    beside.start()
     if not a.two_cards:
-        wait(first_exam)
+        beside.join()
         free_the_card()
     do("quantizer", ["bash", "training/build_quantizer.sh", str(here / "llama.cpp")])
     do("training", [a.trainer, "-u", "training/train.py", "tune", str(a.examples), str(here), "--minutes", str(a.minutes)])
     if a.reward_minutes and a.pairs.exists():
         do("rewards", [a.trainer, "-u", "training/rewards.py", "words", str(a.pairs), str(here), "--minutes", str(a.reward_minutes)])
-    if a.two_cards:
-        wait(first_exam)
-    before = answers("today")
+    beside.join()
+    if today:
+        raise today[0]
+    before = answers("today", True)
     into_ollama(here, NEW, TODAY, last=not rewarded())
     do("same-answers", [a.trainer, "training/same_answers.py", str(a.examples), str(here / "merged"), NEW])
     shutil.rmtree(here / "merged", ignore_errors=True)  # 8 GB that nobody needs any more
@@ -197,17 +213,14 @@ def main() -> None:
     best, choice = NEW, []
     if rewarded():
         into_ollama(here / "rewarded", f"{NEW}-rewarded", TODAY, last=True)
-        both = [asking.load(exam(f"choice-{n}", m, False)) for n, m in enumerate((NEW, f"{NEW}-rewarded"))]
+        both = [asking.load(exam(f"choice-{n}", m, False)[0]) for n, m in enumerate((NEW, f"{NEW}-rewarded"))]
         plain, with_rewards = (sum(not r["wrong"] for r in side.values()) for side in both)
         best = f"{NEW}-rewarded" if with_rewards > plain else NEW
         choice = [f"With rewards and penalties {with_rewards} right, without {plain}, of the {len(both[0])} questions that were worked with. So {best} goes into the last exam."]
     after = exam("trained", best, True)
-    if a.exam:
-        asking.take(a.exam)
-    was, now = asking.load(before), asking.load(after)  # after taking the last exam, whose rules judge them
-    good, said = asking.verdict(was, now)
-    sides = {f"today: {TODAY}": was, f"trained: {best}": now}
-    finish(good, ["# The trained model beside today's one", "", *said, "", *choice, "", *(asking.table(sides) if a.exam else [*asking.table(sides, "sealed"), "", *asking.table(sides, "open")])])
+    (was, now), cases = asking.several(questions(True), [before, after])  # judged by the rules of each exam
+    good, said = asking.verdict(was, now, cases)
+    finish(good, ["# The trained model beside today's one", "", *said, "", *choice, "", *asking.how_good(f"Trained, {best}", now), "", *asking.how_good(f"Today, {TODAY}", was), "", *asking.table({f"today: {TODAY}": was, f"trained: {best}": now})])
 
 
 if __name__ == "__main__":
