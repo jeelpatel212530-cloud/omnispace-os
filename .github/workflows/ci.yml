@@ -13,7 +13,7 @@ on:
         options: [everything, browser, 3D view, own server, plans, one browser check]
         default: everything
       check:
-        description: For "one browser check", words from the names of the checks, or of a view of the button test
+        description: For "one browser check", words from the names of the checks, or of a view of the button test. Empty for all of them
         type: string
         default: ""
 
@@ -181,7 +181,7 @@ jobs:
     name: One browser check, a trial (green says nothing, read the log)
     if: ${{ inputs.only == 'one browser check' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -195,7 +195,7 @@ jobs:
       - env:
           CHECK: ${{ inputs.check }}
         run: |
-          case "$CHECK" in *" in "*) python tests/e2e/test_every_button.py "$CHECK" ;; *) python tests/e2e/test_daily_jobs.py $CHECK ;; esac || echo "TRIAL FAILED"
+          case "$CHECK" in "") python tests/e2e/test_playwright_e2e.py; python tests/e2e/test_daily_jobs.py; python tests/e2e/test_every_button.py ;; *" in "*) python tests/e2e/test_every_button.py "$CHECK" ;; *) python tests/e2e/test_daily_jobs.py $CHECK ;; esac || echo "TRIAL FAILED"
 
   detailed-3d:
     name: Detailed 3D view, on a laptop, on a phone and where it cannot be
