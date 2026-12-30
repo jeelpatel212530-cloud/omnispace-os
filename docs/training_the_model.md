@@ -62,7 +62,7 @@ A newer model of the same size, Qwen 3.5 4B, was about as good on the 73 questio
    larger the difference (DPO with an offset). GRPO, where the model answers live and gets its points at once, would spend nearly all the time of one free T4 on writing answers. No points come from another language model, and none are given on questions of an exam.
 4. **Comparison.** The same exam again. `verdict` takes the new model only if it is clearly better on the sealed questions (less than 5 % chance that it was luck) **and** not worse with hidden orders, things nobody knows, things that are not allowed, other languages and wishes for a task.
 
-**The bar for the pilot** (30 December 2026): 98 % of the hidden questions right and nothing made up. Because 214 questions cannot tell 98 % from 95 %, there are 556 now, about four invented colleges; with 98 % of them right the true share lies between 96.4 % and 98.8 % in 95 of 100 cases.
+**The bar for the pilot** (30 December 2026): 98 % of the hidden questions right and nothing made up. Because 214 questions cannot tell 98 % from 95 %, there are 556 now, about four invented colleges; with 98 % of them right the true share lies between 96.5 % and 98.9 % in 95 of 100 cases.
 The result counts what was made up, "I do not know", obeyed orders and other mistakes apart, and looks in every answer, the right ones too, for numbers that stand in no document. Something made up without a number is only found where a question asks for it. On one card alone only the first 214 are asked, for lack of time.
 
 The model with rewards goes into the last exam only if it did better than the one without on the questions that were worked with.
