@@ -16,7 +16,7 @@ import uuid
 from collections import deque
 from threading import Condition
 from time import monotonic
-from typing import Any, Deque, Dict, List, Optional, Tuple
+from typing import Any, Callable, Deque, Dict, List, Optional, Tuple
 
 from backend.core import iso_now
 from backend.local_llm import LocalModel
@@ -44,6 +44,8 @@ class CampusComputers:
         self._taken: Dict[str, _Job] = {}
         self._computers: Dict[str, Dict[str, Dict[str, Any]]] = {}  # institution -> key -> computer
         self._keys: Dict[str, Tuple[str, str, str, float]] = {}  # hash of a key -> institution, id, name, until when
+        # Whose computers may work for an institution: its own ones, then those of its organisation if it is a branch (backend/deps.py).
+        self.helpers: Callable[[str], List[str]] = lambda tenant_id: [tenant_id]
 
     def clear(self) -> None:
         with self._changed:
@@ -109,17 +111,24 @@ class CampusComputers:
     def _there(self, tenant_id: str, kind: str) -> List[Dict[str, Any]]:
         return [c for c in self._computers.get(tenant_id, {}).values() if monotonic() - c["seen"] < GONE_AFTER and kind in c["offers"]]
 
-    def there(self, tenant_id: str, kind: str) -> bool:
+    def who_helps(self, tenant_id: str, kind: str) -> Optional[str]:
+        """The institution whose computer does this kind of work for this one now."""
+        helpers = self.helpers(tenant_id)
         with self._changed:
-            return bool(self._there(tenant_id, kind))
+            return next((h for h in helpers if self._there(h, kind)), None)
+
+    def there(self, tenant_id: str, kind: str) -> bool:
+        return self.who_helps(tenant_id, kind) is not None
 
     def offered(self, tenant_id: str, kind: str) -> str:
         """The name of the model, or "" if no computer that is there now has one."""
+        helpers = self.helpers(tenant_id)
         with self._changed:
-            return next((c["offers"][kind] for c in self._there(tenant_id, kind)), "")
+            return next((c["offers"][kind] for h in helpers for c in self._there(h, kind)), "")
 
     def do(self, tenant_id: str, kind: str, content: Dict[str, Any], seconds: float) -> Dict[str, Any]:
-        """Wait for a computer of this institution to do it."""
+        """Wait for a computer of this institution, or of its organisation, to do it."""
+        tenant_id = self.who_helps(tenant_id, kind) or tenant_id
         with self._changed:
             if not self._there(tenant_id, kind):
                 raise ComputerProblem("No computer of the institution is connected for this now")
@@ -136,6 +145,10 @@ class CampusComputers:
         if job.problem or job.answer is None:
             raise ComputerProblem(f"The computer of the institution could not do it: {job.problem}")
         return job.answer
+
+    def connected(self, tenant_id: str) -> int:
+        with self._changed:
+            return sum(1 for c in self._computers.get(tenant_id, {}).values() if monotonic() - c["seen"] < GONE_AFTER)
 
     def status(self, tenant_id: str) -> List[Dict[str, Any]]:
         with self._changed:

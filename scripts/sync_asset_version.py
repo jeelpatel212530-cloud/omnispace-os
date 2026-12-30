@@ -55,6 +55,8 @@ HASHED_ASSETS = [
     "visitors.js",
     "assistant.js",
     "computers.js",
+    "branches.js",
+    "world.json",
     "institution.js",
     "people.js",
     "platform.js",

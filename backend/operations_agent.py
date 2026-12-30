@@ -397,7 +397,9 @@ def run_all(agent: OperationsAgent, persistence: Any, institutions: Sequence[str
     for tenant_id in institutions:
         if agent.settings(tenant_id)["mode"] == OFF:
             continue
-        if agent.look(tenant_id) or any(p["status"] in (WAITING, NEEDS_YOU) for p in agent._of(tenant_id)):
+        with persistence.looking(agent.store, tenant_id):
+            something = agent.look(tenant_id) or any(p["status"] in (WAITING, NEEDS_YOU) for p in agent._of(tenant_id))
+        if something:
             with persistence.change(agent.store, tenant_id):
                 done += agent.run(tenant_id)["done"]
     return {"done": done, "at": datetime.now(timezone.utc).isoformat()}

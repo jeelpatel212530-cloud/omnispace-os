@@ -432,6 +432,7 @@ class GovernanceEngine:
 
     def __init__(self, store: OmniSpaceStore) -> None:
         self.store = store
+        self._checked: Dict[str, Tuple[List[Dict[str, Any]], int]] = {}  # lists of people in which nothing was missing
         self.charge = InCharge(self)
         # Tells the platform dashboard whether an organisation has opened its data; set in backend.deps.
         self.access_status: Callable[[str, str], str] = lambda tenant_id, role: "CLOSED"
@@ -452,6 +453,24 @@ class GovernanceEngine:
         for person in (*gov["platform_admins"].values(), *(m for members in gov["org_members"].values() for m in members)):
             if person.get("email") in INVENTED_ADDRESSES:
                 person["email"] = person["email"].rpartition(".")[0] + ".invalid"  # an ending nobody can ever own
+
+    def _is_complete(self, gov: Dict[str, Any], tid: str) -> bool:
+        """Whether nothing has to be added for an institution. Looked up without making a copy: this runs with every request, for all of them."""
+        def section(name: str) -> Any:
+            found = dict.get(gov, name)
+            return found if isinstance(found, dict) else {}
+
+        workspace, members, roles = dict.get(section("org_workspaces"), tid), dict.get(section("org_members"), tid, ()), dict.get(section("org_custom_roles"), tid)
+        if workspace is None or roles is None or not {"allow_multiple_custom_roles", "org_security_restrictions"} <= workspace.keys():
+            return False
+        if any("parent_role_id" not in r for r in dict.values(roles)):
+            return False
+        known, many = self._checked.get(tid, (None, 0))
+        if known is not members or many != len(members):
+            if any("custom_role_ids" not in m or "individual_permissions" not in m for m in members):
+                return False
+            self._checked[tid] = members, len(members)  # what is shared is never changed, only replaced
+        return True
 
     def _ensure_state(self) -> Dict[str, Any]:
         gov = getattr(self.store, "governance_state", None)
@@ -486,7 +505,13 @@ class GovernanceEngine:
                 badges[role_key] = copy.deepcopy(default_meta)
         gov.setdefault("org_removed", {})
         # Ensure every registered organization has an isolated workspace entry
-        for tid, org in self.store.organizations.items():
+        organizations = self.store.peek("organizations")
+        for name in ("org_members", "org_private_activity", "org_permission_history"):  # an empty list is not saved
+            if isinstance(gov.get(name), dict):
+                for tid in organizations.keys() - gov[name].keys():
+                    gov[name][tid] = []
+        unfinished = [tid for tid in organizations if not self._is_complete(gov, tid)]
+        for tid, org in ((tid, organizations[tid]) for tid in unfinished):
             if tid not in gov["org_workspaces"]:
                 gov["org_workspaces"][tid] = {
                     "tenant_id": tid,
@@ -510,7 +535,7 @@ class GovernanceEngine:
             gov["org_custom_roles"] = build_default_org_custom_roles(self.store.organizations, iso_now())
         if "org_permission_history" not in gov or not isinstance(gov.get("org_permission_history"), dict):
             gov["org_permission_history"] = {tid: [] for tid in self.store.organizations}
-        for tid in self.store.organizations:
+        for tid in unfinished:
             gov["org_custom_roles"].setdefault(tid, {})
             for r in gov["org_custom_roles"][tid].values():
                 r.setdefault("parent_role_id", None)

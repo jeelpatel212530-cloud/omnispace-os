@@ -153,7 +153,7 @@ class TenantVaultEngine:
 
     # -- keys ----------------------------------------------------------
     def ensure_tenant_vault(self, tenant_id: str) -> Dict[str, Any]:
-        self.store._assert_tenant(tenant_id)
+        self.store.known(tenant_id)
         vault = self.store.tenant_vaults.get(tenant_id)
         if vault is None:
             vault = self._new_vault(tenant_id, version=1)

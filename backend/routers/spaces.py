@@ -26,6 +26,7 @@ from backend.deps import (
     asset_wo_engine,
     attendance,
     bms_engine,
+    branches,
     building_plans,
     cloud_backups,
     copilot_agent,
@@ -606,6 +607,7 @@ def get_state(tenant_id: str = Query("horizon-univ"), request: Request = None) -
             "timezone": campus_timezone_name(org),
             "parts_off": institution_parts.off(org),
             "closed_tabs": institution_parts.closed_tabs(org),
+            "branch": branches.for_the_page(tenant_id, _current_session(request) if signed_in else None, viewer_role),
             "adapters": AdapterRegistry.describe_tier(
                 org["deployment_tier"], org["ai_copilot_mode"], org["wifi_polling_enabled"]
             ),

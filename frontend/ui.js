@@ -358,7 +358,7 @@ function saveFile(content, filename, type = "application/json") {
 
 /** Download a file from the server. Returns what happened, as a sentence. */
 async function download(url, fallbackName) {
-  const res = await fetch(url, { credentials: "same-origin" });
+  const res = await fetch(url, { credentials: "same-origin", headers: whichBranch() });
   if (!res.ok) throw new Error(errorText(res.status, await res.json().catch(() => ({}))));
   const name = parseFilenameFromDisposition(res.headers.get("Content-Disposition"), fallbackName);
   saveFile(await res.blob(), name);

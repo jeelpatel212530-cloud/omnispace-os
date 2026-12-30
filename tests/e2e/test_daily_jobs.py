@@ -2175,6 +2175,130 @@ def signing_in_with_a_password_on_an_own_server(browser: Browser) -> None:
             server.wait(timeout=15)
 
 
+# ---- branches in other places ---------------------------------------------------------------
+def a_branch_in_another_country(browser: Browser) -> None:
+    """An admin with one campus adds one in London and one in New York, fills London, and a student looks around there."""
+    admin = Window(browser, "institution-owner")
+    page = admin.page
+    assert "tab-branches" not in admin.sections(), "one campus, and still a section for branches"
+    expect(page.locator("#branchButton")).to_be_hidden()
+    admin.open("tab-org-vault")
+    page.click("#branchStart button")
+    expect(page.locator("#branchesFirst")).to_contain_text("First say where you are")
+    page.click('#branchesFirst [data-act="editBranch"]')
+    form = page.locator("dialog.window form")
+    form.locator("[name=name]").fill("Ahmedabad")
+    form.locator("[name=country]").select_option("IN")
+    assert form.locator("[name=timezone]").input_value() == "Asia/Kolkata", "a country with one time zone, and it was not chosen"
+    form.get_by_role("button", name="Save").click()
+    expect(page.locator("#branchesFirst")).to_contain_text("Add your first branch")
+
+    def add(name: str, country: str, zone: str = "", email: str = "") -> None:
+        page.locator('#tab-branches [data-act="addBranch"]:visible').first.click()
+        form.locator("[name=name]").fill(name)
+        form.locator("[name=country]").select_option(country)
+        if zone:
+            assert form.locator("[name=timezone]").input_value() == "", f"{country} has several time zones, and one was chosen without asking"
+            form.locator("[name=timezone]").select_option(zone)
+        form.locator("[name=admin_email]").fill(email)
+        form.get_by_role("button", name="Add it").click()
+        expect(page.locator("#branchList h3", has_text=name)).to_be_visible(timeout=10000)
+        expect(page.locator("dialog.window")).to_have_count(0)
+
+    add("London", "GB")
+    add("New York", "US", "America/New_York")
+    expect(page.locator("#branchesCount")).to_have_text("3 branches in 3 countries")
+    expect(page.locator("#branchMap .branch-dot")).to_have_count(3)
+    assert "tab-branches" in admin.sections()
+    box = page.locator("#branchMap").bounding_box()
+    dot = page.locator("#branchMap .branch-dot", has=page.locator("title", has_text="London")).locator("circle").last.bounding_box()
+    assert 0.46 < (dot["x"] + dot["width"] / 2 - box["x"]) / box["width"] < 0.54, f"London is not in the middle of the map: {dot} in {box}"
+    london = page.locator(".branch-card", has=page.locator("h3", has_text="London"))
+    there = page.evaluate("() => new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', hour: '2-digit', minute: '2-digit' }).format(new Date())")
+    assert there[:2] in london.inner_text(), f"{there} is not on the card: {london.inner_text()}"
+
+    london.get_by_role("button", name="Open", exact=True).click()
+    expect(page.locator("#branchButton")).to_contain_text("London")
+    expect(page.locator("#firstStep")).to_contain_text("add your first building")
+    page.evaluate("""async () => {
+      const { building } = await send("POST", `/api/v1/campus/${here()}/buildings`, { name: "Thames House", floors_count: 1 });
+      await send("POST", `/api/v1/spatial/${here()}/units`, { building_id: building.building_id, floor_number: 1, code: "T101", name: "River room", capacity: 40 });
+      await refreshState();
+    }""")
+    expect(page.locator("#roomMap .room")).to_have_count(1)
+    assert page.evaluate("() => clock(new Date())")[:2] == there[:2] or there.endswith("59"), "the page does not use London's clock"
+    page.reload()
+    expect(page.locator("#branchButton")).to_contain_text("London", timeout=10000)  # still there after a reload
+    page.click("#branchButton")
+    page.locator(".branch-card", has=page.locator("h3", has_text="Ahmedabad")).get_by_role("button", name="Open", exact=True).click()
+    expect(page.locator("#branchButton")).to_contain_text("Ahmedabad")
+    assert page.locator("#roomMap .room").count() > 5
+    assert not admin.errors, admin.errors
+    admin.close()
+
+    phone = Window(browser, "student", PHONE)
+    page = phone.page
+    phone.open("tab-branches")
+    assert page.evaluate("() => document.documentElement.scrollWidth - innerWidth") <= 1, "the branches are wider than the phone"
+    expect(page.locator("#btnAddBranch")).to_be_hidden()
+    page.locator("#branchMap .branch-dot", has=page.locator("title", has_text="London")).locator("circle").first.tap()
+    expect(page.locator(".branch-card")).to_have_count(1)
+    page.locator(".branch-card").get_by_role("button", name="Open", exact=True).click()
+    expect(page.locator("#roomMap .room strong")).to_have_text("T101")
+    page.click("#btnMenu")
+    expect(page.locator("#authControls")).to_contain_text("Visitor in this branch")
+    page.keyboard.press("Escape")
+    expect(page.locator("#voiceTopbarBtn")).to_be_hidden()  # visitors ask in writing
+    seen = phone.sections()
+    assert set(seen) == {"tab-command", "tab-scheduler", "tab-wayfinding", "tab-ai", "tab-spatial-stage5", "tab-branches"}, seen
+    for section in seen:
+        phone.open(section)
+        page.wait_for_timeout(600)
+        wide, low, bare = (page.evaluate(what) for what in (TOO_WIDE, TOO_LOW, NO_LABEL))
+        assert wide["page"] <= 0 and not wide["found"] and not low and not bare, f"{section}: {wide}, too low {low}, without a label {bare}"
+    phone.open("tab-ai")
+    page.fill("#chatPrompt", "Which rooms are free in Ahmedabad?")
+    page.keyboard.press("Enter")
+    expect(page.locator("#chatHistory")).to_contain_text("Ahmedabad (", timeout=10000)
+    assert not phone.errors, phone.errors
+    phone.close()
+
+    admin = Window(browser, "institution-owner")
+    admin.open("tab-branches")
+    admin.page.locator(".branch-card", has=admin.page.locator("h3", has_text="New York")).get_by_role("button", name="Close", exact=True).click()
+    admin.page.get_by_role("button", name="Close it").click()
+    expect(admin.page.locator(".branch-card", has=admin.page.locator("h3", has_text="New York"))).to_contain_text("Closed")
+    expect(admin.page.locator("#branchMap .branch-dot")).to_have_count(2)
+    assert not admin.errors, admin.errors
+    admin.close()
+
+
+def the_page_to_try_branches(browser: Browser) -> None:
+    """scripts/make_branches_tryout.py: one file, also inside another page that gives it no rights, on a phone."""
+    with tempfile.TemporaryDirectory() as folder:
+        file = Path(folder) / "try.html"
+        subprocess.run([sys.executable, str(ROOT / "scripts" / "make_branches_tryout.py"), str(file)], check=True, env={**os.environ, "PYTHONPATH": str(ROOT)}, timeout=120)
+        for size in (LAPTOP, PHONE):
+            context = browser.new_context(viewport=size, is_mobile=size is PHONE, has_touch=size is PHONE)
+            outer = context.new_page()
+            errors: list[str] = []
+            outer.on("pageerror", lambda e, errors=errors: errors.append(str(e)))
+            outer.on("request", lambda r, errors=errors: errors.append(f"asked for {r.url[:100]}") if r.url.startswith("http") else None)
+            outer.set_content('<style>body{margin:0}iframe{border:0;width:100vw;height:100vh}</style><iframe sandbox="allow-scripts"></iframe>')
+            outer.evaluate("(text) => { document.querySelector('iframe').srcdoc = text; }", file.read_text())
+            inner = outer.frame_locator("iframe")
+            expect(inner.locator("#branchesCount")).to_have_text("16 branches in 14 countries", timeout=20000)
+            assert inner.locator("#branchMap .branch-dot").count() >= 8
+            wide = outer.frames[1].evaluate(TOO_WIDE)
+            assert wide["page"] <= 0 and not wide["found"], wide
+            inner.locator(".branch-card", has=inner.locator("h3", has_text="Tokyo")).get_by_role("button", name="Open", exact=True).click()
+            expect(inner.locator("#branchButton")).to_contain_text("Tokyo")
+            expect(inner.locator("#roomMap .room").first).to_be_visible()
+            unanswered = outer.frames[1].evaluate("() => window.unanswered")
+            assert not unanswered and not errors, f"{unanswered} {errors}"
+            context.close()
+
+
 CHECKS = [
     signed_out_shows_and_asks_nothing, every_role_loads_only_its_own_institution, slow_sign_in_still_gives_the_right_page, each_role_sees_what_it_can_use,
     signing_out_leaves_nothing, nothing_is_too_wide_on_a_phone, first_room_is_on_the_first_phone_screen, the_counters_add_up, works_with_the_keyboard,
@@ -2182,6 +2306,7 @@ CHECKS = [
     attendance_from_the_list_to_the_report, parts_plan_and_look, tasks_of_several_steps, looking_ahead_and_what_if, a_code_in_class_a_correction_and_a_forecast, empty_rooms_are_freed_and_given_back, own_storage_with_a_key_that_does_not_work,
     student_reports_a_fault_and_staff_repair_it, buildings_and_rooms_are_changed_and_deleted, places_are_added_found_and_booked, shifts_equipment_and_walking_times, visitor_from_request_to_leaving, advanced_tools_answer_in_words, admin_runs_the_institution, extra_rights_count_at_once, a_head_makes_roles_for_their_people, no_right_opens_a_page_that_is_refused, the_admin_chooses_who_answers_questions, voice_is_loaded_when_it_is_used,
     everything_has_a_name_for_a_screen_reader, platform_asks_and_the_admin_sees_it_first, new_institution_gets_one_first_step, door_tablet, nothing_from_the_data_runs_as_a_script,
+    a_branch_in_another_country, the_page_to_try_branches,
 ]
 
 

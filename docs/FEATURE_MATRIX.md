@@ -69,6 +69,7 @@ for models; there is no authorised data, and 52 weekly numbers do not need it. F
 ## 11. Many institutions
 
 Separation, own settings, roles, 17 single rights, roles that people make for those in their charge and never with more than they have themselves, plans with limits, parts to switch off, own look, own choice of models, import, export, backups, list of who changed what: **yes**.
+**New, 30 December:** branches in other cities and countries, each with its own buildings, departments, people, clock and free days, on one page with a map; see [branches.md](branches.md). One timetable or one report over several branches: no.
 **Partly:** a right for one building or one department alone. Jeel decides whether the pilot needs it. There is no payment in OmniSpace.
 
 ## 12. Cloud and own server

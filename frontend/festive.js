@@ -107,12 +107,14 @@ window.festive = (() => {
     }
   }
 
+  /** A window that lies over the page. The panel of a room beside the map is a dialog too, but lies over nothing. */
+  const openWindow = () => [...document.querySelectorAll("dialog[open]")].find((d) => { try { return d.matches(":modal"); } catch { return true; } });
   /**
    * The drawing over the whole page. `day`: once for each of these on this device, and only while the page is just being opened; without it somebody has
    * asked for it. Somebody who has begun to work, has a window open or asked for less motion is never held up by it.
    */
   async function surprise(draws, what, day = "") {
-    const free = () => !opening && !still() && !document.hidden && (!day || (!document.querySelector("dialog[open], .is-large") && !begun && performance.now() < SOON));
+    const free = () => !opening && !still() && !document.hidden && (!day || (!openWindow() && !document.querySelector(".is-large") && !begun && performance.now() < SOON));
     if (!free() || (day && keep.get("_opened") === day)) return;
     const layer = Object.assign(document.createElement("div"), { id: "festiveOpening", className: "festive-opening" });
     const canvas = document.createElement("canvas");
@@ -131,8 +133,8 @@ window.festive = (() => {
     const key = (e) => { if (["Shift", "Control", "Alt", "Meta"].includes(e.key)) return; e.preventDefault(); e.stopPropagation(); mine.run?.away(0, 0, true); };
     try {
       await draws.ready(what.own ? "" : what.scene);
-      if (opening !== mine || (day && (begun || performance.now() > SOON || document.querySelector("dialog[open]")))) { opening = opening === mine ? null : opening; return; }
-      (document.querySelector("dialog[open]") || document.body).append(layer); // a window lies over everything else, so it goes into the window
+      if (opening !== mine || (day && (begun || performance.now() > SOON || openWindow()))) { opening = opening === mine ? null : opening; return; }
+      (openWindow() || document.body).append(layer); // a window lies over everything else, so it goes into the window
       mine.run = await draws.open(canvas, { ...what, after: false, touched: () => { mine.touched = true; what.touched(); } }, over);
       if (day) keep.set("_opened", day);
       layer.addEventListener("pointerdown", (e) => { if (e.target !== skip) away(e); });

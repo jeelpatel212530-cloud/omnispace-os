@@ -444,6 +444,7 @@ class AICopilotAgent:
         self.knowledge: Optional[Knowledge] = None
         self.operations: Any = None  # backend/operations_agent.py
         self.year: Any = None  # backend/year.py
+        self.elsewhere: Any = None  # backend/assistant_elsewhere.py
         self.models = AiModels(store)
         # Set in backend/deps.py to the regular round, which also tells the office what was freed
         self.free_empty_rooms: Callable[[str], List[Dict[str, Any]]] = lambda tenant: self.telemetry.run_ghost_room_evaluation(tenant)["evaluated_ghosts"]
@@ -467,8 +468,10 @@ class AICopilotAgent:
         door_tablet: bool = False,
         on_screen: Callable[[str], bool] = lambda _path: True,
         confirms: Optional[str] = None,
+        elsewhere: bool = False,
     ) -> Dict[str, Any]:
         """
+        `elsewhere`: it was asked in another branch and named this one (backend/assistant_elsewhere.py).
         `space_id` is the room selected on the screen ("this room"), or with `at_door` the room of the door
         tablet, which is meant when no room is named. `door_tablet`: anybody passing by is asking, so only
         that room and the way to others. `on_screen` tells whether this person could make a change at the
@@ -477,6 +480,10 @@ class AICopilotAgent:
         if len(prompt) > MAX_DESCRIPTION:
             raise ValueError(f"Please use at most {MAX_DESCRIPTION} characters.")
         org = self.store._assert_tenant(tenant_id)
+        if self.elsewhere and not (elsewhere or at_door or door_tablet or confirms):
+            found = self.elsewhere.answer(tenant_id, role, prompt, email)
+            if found:
+                return found
         mode = org.get("ai_copilot_mode", "LOCAL_BUILT_IN")
         as_said = prompt
         prompt, _ = scrub_personal_data(prompt)

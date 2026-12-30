@@ -81,6 +81,7 @@ def get_plan(target_tenant_id: str, request: Request) -> Dict[str, Any]:
 def set_plan(target_tenant_id: str, req: PlanReq, request: Request) -> Dict[str, Any]:
     try:
         _require_platform_session(request, owner=True)
-        return parts.set_plan(store._assert_tenant(target_tenant_id), req.name, req.until, req.parts, req.limits)
+        store._assert_tenant(target_tenant_id)
+        return parts.set_plan(store.organizations, target_tenant_id, req.name, req.until, req.parts, req.limits)
     except Exception as exc:
         _handle_err(exc)

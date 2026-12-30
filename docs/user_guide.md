@@ -9,6 +9,7 @@ You see only the parts that are for you and that your institution uses. With pic
   your phone. It cannot tell the floor or the corridor: inside, scan the code at a door and start from there.
 - **Places:** parking, playground, cafe, pool, hostel and others that your institution entered, with their opening times. Some can be booked.
 - **Year calendar:** holidays, days with classes and events of the whole year. If your institution shows an animation for a festival or an event, you can let it stand still, hide it for the day, or switch it off for good with *Animations* in the menu.
+- **Branches,** if your institution has several: press the name of the branch at the top. A map and a list show all of them with their local time; *Open* lets you look around in another one. Ask the assistant "Which rooms are free in London?" without changing over.
 - **Repairs:** say what is broken. You see when it is done.
 - **Assistant:** ask in your own words, for example "Which rooms are free tomorrow at 10?". It says where an answer comes from. It asks before it books something. You can go on with "And tomorrow?". The usual questions about rooms also work in Hindi and Gujarati; the answer is in English. If the day or the hour is not clear, it asks.
 
