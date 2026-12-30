@@ -71,6 +71,7 @@ A test was written before the code for everything that is new. One test of the a
 | Words over it: muted text over the drawings behind the page | The same | At least 4.5 to 1, except for single points where two snowflakes meet |
 | Browser: from the form to everybody, every page of a student and an admin on a laptop and on phones (390 and 360 wide), exams, attendance, emergency notice, standing still, hidden, off, less motion, own picture, sign-in page, door tablet | GitHub, run 52691719373 | 10 of 10. The run before stopped at three mistakes in the checks themselves |
 | Everything else, version `56a3846` | GitHub, run 52692733432 | All tests on both databases, the Docker image, the 3D view: passed. The browser found two mistakes: the days of the calendar were too small for a finger, and a platform owner who may change things was refused in the calendar. Both corrected, and both have a check |
+| The browser once more, version `b7d36ed` | GitHub, run 52697636910 | Passed: 6 of 6 scenarios, 52 of 52 daily jobs, every button as each of 9 people, the 3D view, the animations 10 of 10 |
 | Speed in the screen of a phone, without a graphics chip, processor made 6 times slower | The same run | One picture 0.8 thousandths of a second in the middle of all drawings, 3.1 at most; the page goes on drawing 60 times a second |
 
 A real phone has not been measured yet.
