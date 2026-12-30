@@ -9,7 +9,8 @@ from __future__ import annotations
 
 import re
 from contextlib import contextmanager
-from typing import Any, Callable, Dict, Iterator, List, Optional
+from datetime import datetime
+from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
 
 from backend import assistant_reading as reading
 from backend import extra_rights
@@ -30,6 +31,7 @@ _WHERE = re.compile(r"\b(?:where\s+is|address\s+of|how\s+do\s+i\s+get\s+to|which
 class Elsewhere:
     def __init__(self, store: OmniSpaceStore, branches: Branches, agent: Any, account: Callable[[str], Optional[Dict[str, Any]]], rights_of: Callable[[str, str, str], Dict[str, bool]]) -> None:
         self.store, self.branches, self.agent, self.account, self.rights_of = store, branches, agent, account, rights_of
+        self._questions: Dict[str, Tuple[datetime, str]] = {}  # the last question of each person, for "And in Sydney?". Only in memory, never saved
 
     def answer(self, tenant_id: str, role: str, prompt: str, email: Optional[str], **how: Any) -> Optional[Dict[str, Any]]:
         """None: this is about the branch that the person is looking at."""
@@ -49,6 +51,8 @@ class Elsewhere:
             return None
         if len(named) > MOST_AT_ONCE:
             return self._say(tenant_id, role, prompt, email, f"Please ask about {MOST_AT_ONCE} branches at most at once.")
+        prompt = self._whole(prompt, text, named, tenant_id, role, email)
+        text = reading.plain(prompt)
         change = reading.asked_change(text)
         if change and not reading.is_question(text):
             other = next(t for t in named if t != tenant_id)
@@ -61,6 +65,22 @@ class Elsewhere:
         if _WHERE.search(text) and not _ABOUT_A_ROOM.search(text) and self._only_the_branch(prompt, named):
             return self._say(tenant_id, role, prompt, email, " ".join(self._where(t) for t in named), named=named)
         return self._ask_there(tenant_id, role, prompt, email, named, how)
+
+    def _whole(self, prompt: str, text: str, named: List[str], tenant_id: str, role: str, email: Optional[str]) -> str:
+        """'And in Sydney?' asks the last question again, about Sydney."""
+        from backend.assistant import REMEMBERED, remembered_as
+
+        person, now = remembered_as(tenant_id, email, role) or "", utc_now()
+        left = re.sub(r"\b(?:and|or|what|how|about|in|at|the|branch|campus|there|one)\b|[^\w]|_", "", reading.plain(self._without(prompt, named)))
+        when, question = self._questions.get(person, (now - REMEMBERED, ""))
+        if not left and question and now - when < REMEMBERED:
+            prompt = f"{question.rstrip('?. ')} in {' and '.join(short_name(self.store.organizations[t]) for t in named)}?"
+        elif left and person:
+            self._questions.pop(person, None)
+            self._questions[person] = (now, self._without(prompt, named))
+            for old in list(self._questions)[:-1000]:
+                del self._questions[old]
+        return prompt
 
     # ---- which branch ---------------------------------------------------------------------------
     def _named(self, prompt: str, tenant_id: str) -> List[str]:
@@ -116,7 +136,7 @@ class Elsewhere:
     def _list(self, everywhere: List[str]) -> str:
         orgs = self.store.organizations
         countries = {about(orgs[t]).get("country") for t in everywhere} - {None, ""}
-        shown = "; ".join(self._where(t).rstrip(".") for t in everywhere[:12])
+        shown = "; ".join(", ".join(filter(None, (short_name(orgs[t]), world().get(about(orgs[t]).get("country", ""), {}).get("name")))) for t in everywhere[:12])
         more = f"; and {len(everywhere) - 12} more on the page Branches" if len(everywhere) > 12 else ""
         return f"There are {len(everywhere)} branches in {len(countries)} countr{'y' if len(countries) == 1 else 'ies'}. {shown}{more}."
 

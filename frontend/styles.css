@@ -256,6 +256,32 @@ details[open] > summary { margin-bottom: 6px; }
 .room-title-name { font-weight: 400; font-size: 0.95rem; color: #cbd5e1; }
 .more { margin-top: 6px; }
 
+/* ---- branches ---- */
+.branch-button { min-width: 0; flex-shrink: 1; gap: 8px; }
+.branch-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.branch-clock { color: var(--muted); font-variant-numeric: tabular-nums; }
+.branch-map { display: block; width: 100%; height: auto; margin-bottom: 8px; }
+.branch-map .land { fill: #22345a; }
+.branch-dot { cursor: pointer; }
+.branch-dot circle { fill: #fcd34d; stroke: #0b1120; }
+.branch-dot.is-night circle { fill: #818cf8; }
+.branch-dot.is-here circle:not(.branch-touch) { stroke: #fff; }
+.branch-dot .branch-touch { fill: transparent; stroke: none; }
+.branch-dot text { fill: #0b1120; font-weight: 700; pointer-events: none; }
+.branch-dot:hover circle:not(.branch-touch) { stroke: #fff; }
+.branch-dot:focus-visible { outline: none; }
+.branch-dot:focus-visible .branch-touch { fill: none; stroke: var(--focus); stroke-width: 12; }
+.branch-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; }
+.branch-key { width: 12px; height: 12px; border-radius: 50%; background: #fcd34d; margin-left: 10px; }
+.branch-key:first-child { margin-left: 0; }
+.branch-key.is-night { background: #818cf8; }
+.branch-key.is-here { background: none; border: 2px solid #fff; }
+.branch-list { list-style: none; margin: 0 0 12px; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 12px; }
+.branch-card { display: grid; gap: 4px; align-content: start; padding: 14px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; font-size: 0.9rem; min-width: 0; overflow-wrap: anywhere; }
+.branch-card h3 { margin: 0; font-size: 1.05rem; }
+.branch-card.is-here { border-color: #60a5fa; }
+.branch-card .inline-actions { margin: 6px 0 0; align-self: end; }
+
 /* ---- timetable ---- */
 .day { position: relative; }
 .day-hours { position: relative; height: 20px; margin-left: 74px; font-size: 0.75rem; color: var(--muted); }
@@ -588,6 +614,7 @@ pre.code-area { white-space: pre-wrap; overflow-wrap: anywhere; margin: 6px 0 0;
   #bookingForm label:has([name="date"], [name="room"]) { grid-column: 1 / -1; }
   .card { padding: 13px; }
   .brand { font-size: 0; gap: 0; }
+  .branch-clock { display: none; }
   .tenant-name { padding-left: 0; border-left: 0; }
   #voiceTopbarStatus { max-width: 88px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #sseLiveBadge { width: 12px; height: 12px; padding: 0; font-size: 0; background: var(--free); }

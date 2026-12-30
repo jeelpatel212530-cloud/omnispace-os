@@ -7,7 +7,7 @@
   <link rel="manifest" href="/manifest.json" />
   <meta name="theme-color" content="#111a2e" />
   <link rel="icon" href="/static/badges/shadow-wolf.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="/static/styles.css?v=f8b1e4e2fc30" />
+  <link rel="stylesheet" href="/static/styles.css?v=cb7112e5d810" />
 </head>
 <body class="signed-out">
   <a class="skip-link" href="#main">Go to the content</a>
@@ -16,6 +16,7 @@
     <h1 class="brand"><span class="logo-dot" aria-hidden="true"></span>OmniSpace</h1>
     <img id="tenantLogo" class="tenant-logo hidden" alt="" />
     <strong id="tenantName" class="tenant-name hidden"></strong>
+    <button type="button" id="branchButton" class="btn small branch-button hidden" data-act="section" data-tab="tab-branches"></button>
     <label id="tenantPick" class="tenant-pick hidden"><span class="sr-only">Institution</span><select id="tenantSelect"></select></label>
     <span class="topbar-end">
       <button type="button" id="dbBadge" class="badge HEALTHY"></button>
@@ -61,6 +62,7 @@
         <button type="button" class="tab" data-tab="tab-foresight">Look ahead</button>
       </div>
       <div class="nav-group"><h2>Institution</h2>
+        <button type="button" class="tab" data-tab="tab-branches">Branches</button>
         <button type="button" class="tab" data-tab="tab-org-vault">Our institution</button>
         <button type="button" class="tab" data-tab="tab-governance">People and permissions</button>
       </div>
@@ -814,6 +816,18 @@
     </section>
 
     <!-- OUR INSTITUTION -->
+    <section id="tab-branches" class="panel" aria-labelledby="h-branches">
+      <div class="section-head"><h2 id="h-branches" tabindex="-1">Branches</h2><span id="branchesCount" class="muted"></span>
+        <span class="inline-actions"><button type="button" id="btnMoveBuilding" class="btn hidden" data-act="moveBuilding">Move a building</button><button type="button" id="btnAddBranch" class="btn primary hidden" data-act="addBranch">Add a branch</button></span></div>
+      <div id="branchesFirst"></div>
+      <section id="branchMapCard" class="card hidden" aria-label="Map of the branches">
+        <svg id="branchMap" class="branch-map" viewBox="-1800 -840 3600 1420" role="group" aria-label="World map. Every dot is a branch, and the list below has the same branches"></svg>
+        <p class="muted small branch-legend"><span class="branch-key is-day"></span> Day there <span class="branch-key is-night"></span> Night there <span class="branch-key is-here"></span> You are here</p></section>
+      <div id="branchFilters" class="filters hidden"><label class="search">Search <input id="branchSearch" type="search" placeholder="Name, city or department" /></label><label class="search">Country <select id="branchCountry"></select></label></div>
+      <p id="branchesNear" class="hidden"><button type="button" class="link" data-act="allBranches">Show all branches again</button></p>
+      <ul id="branchList" class="branch-list"></ul><p id="branchesMore" class="muted"></p>
+    </section>
+
     <section id="tab-org-vault" class="panel" aria-labelledby="h-institution">
       <div class="section-head"><h2 id="h-institution" tabindex="-1">Our institution</h2></div>
       <div class="grid-2">
@@ -832,6 +846,9 @@
                 <label>X <input name="twitter_x" type="url" /></label><label>Facebook <input name="facebook" type="url" /></label><label>GitHub <input name="github" type="url" /></label>
                 <div class="full"><button type="submit" class="btn primary">Save</button></div></form></details>
           </section>
+          <section id="branchStart" class="card" data-may="addBranches"><h3>Campuses in other places</h3>
+            <p class="muted">Does your institution have branches in other cities or countries? Each one can have its own buildings, departments, people and local time, all under one name.</p>
+            <button type="button" class="btn small" data-act="section" data-tab="tab-branches">Add a branch</button></section>
           <section class="card" data-may="sensorKeys"><h3>Computers of our institution</h3>
             <p class="muted">Your own computers can do the heavy work: plan rooms and exams, and run your own language model on their graphics card. Then OmniSpace itself needs only a small server, and what is asked stays with you. Plans in 3D are drawn by the device that shows them.</p>
             <ul id="campusComputers" class="rows"></ul><p id="campusModelHint" class="notice hidden">One of them has a language model. To let it answer, choose "Language model on our own server" under Records and settings.</p>
@@ -1070,44 +1087,45 @@
     </div>
   </div>
 
-  <script src="/static/roles.js?v=f8b1e4e2fc30"></script>
-  <script src="/static/ui.js?v=f8b1e4e2fc30"></script>
-  <script src="/static/app.js?v=f8b1e4e2fc30"></script>
-  <script src="/static/rooms.js?v=f8b1e4e2fc30"></script>
-  <script src="/static/qr.js?v=f8b1e4e2fc30"></script>
-  <script src="/static/bookings.js?v=f8b1e4e2fc30"></script>
-  <script src="/static/agent.js?v=f8b1e4e2fc30"></script>
-  <script src="/static/allocation.js?v=f8b1e4e2fc30"></script>
-  <script src="/static/exams.js?v=f8b1e4e2fc30"></script>
-  <script src="/static/sources.js?v=f8b1e4e2fc30"></script>
+  <script src="/static/roles.js?v=cb7112e5d810"></script>
+  <script src="/static/ui.js?v=cb7112e5d810"></script>
+  <script src="/static/app.js?v=cb7112e5d810"></script>
+  <script src="/static/rooms.js?v=cb7112e5d810"></script>
+  <script src="/static/qr.js?v=cb7112e5d810"></script>
+  <script src="/static/bookings.js?v=cb7112e5d810"></script>
+  <script src="/static/agent.js?v=cb7112e5d810"></script>
+  <script src="/static/allocation.js?v=cb7112e5d810"></script>
+  <script src="/static/exams.js?v=cb7112e5d810"></script>
+  <script src="/static/sources.js?v=cb7112e5d810"></script>
   <script type="text/plain" class="for-3d" data-src="/static/vendor/three-0.188.0.min.js"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_shapes.js?v=f8b1e4e2fc30"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_furniture.js?v=f8b1e4e2fc30"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_light.js?v=f8b1e4e2fc30"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_fine.js?v=f8b1e4e2fc30"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_pictures.js?v=f8b1e4e2fc30"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_3d.js?v=f8b1e4e2fc30"></script>
-  <script src="/static/plan_view.js?v=f8b1e4e2fc30"></script>
-  <script src="/static/places.js?v=f8b1e4e2fc30"></script>
-  <script src="/static/buildings.js?v=f8b1e4e2fc30"></script>
-  <script src="/static/building_plans.js?v=f8b1e4e2fc30"></script>
-  <script src="/static/way.js?v=f8b1e4e2fc30"></script>
-  <script src="/static/foresight.js?v=f8b1e4e2fc30"></script>
-  <script src="/static/tasks.js?v=f8b1e4e2fc30"></script>
-  <script src="/static/parts.js?v=f8b1e4e2fc30"></script>
-  <script src="/static/attendance.js?v=f8b1e4e2fc30"></script>
-  <script src="/static/repairs.js?v=f8b1e4e2fc30"></script>
-  <script src="/static/visitors.js?v=f8b1e4e2fc30"></script>
-  <script src="/static/assistant.js?v=f8b1e4e2fc30"></script>
-  <script src="/static/computers.js?v=f8b1e4e2fc30"></script>
-  <script src="/static/institution.js?v=f8b1e4e2fc30"></script>
-  <script src="/static/people.js?v=f8b1e4e2fc30"></script>
-  <script src="/static/platform.js?v=f8b1e4e2fc30"></script>
-  <script src="/static/platform_access.js?v=f8b1e4e2fc30"></script>
-  <script src="/static/advanced.js?v=f8b1e4e2fc30"></script>
-  <script src="/static/workspace_spatial.js?v=f8b1e4e2fc30"></script>
-  <script src="/static/vertical_and_upgrades.js?v=f8b1e4e2fc30"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_shapes.js?v=cb7112e5d810"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_furniture.js?v=cb7112e5d810"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_light.js?v=cb7112e5d810"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_fine.js?v=cb7112e5d810"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_pictures.js?v=cb7112e5d810"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_3d.js?v=cb7112e5d810"></script>
+  <script src="/static/plan_view.js?v=cb7112e5d810"></script>
+  <script src="/static/places.js?v=cb7112e5d810"></script>
+  <script src="/static/buildings.js?v=cb7112e5d810"></script>
+  <script src="/static/building_plans.js?v=cb7112e5d810"></script>
+  <script src="/static/way.js?v=cb7112e5d810"></script>
+  <script src="/static/foresight.js?v=cb7112e5d810"></script>
+  <script src="/static/tasks.js?v=cb7112e5d810"></script>
+  <script src="/static/parts.js?v=cb7112e5d810"></script>
+  <script src="/static/attendance.js?v=cb7112e5d810"></script>
+  <script src="/static/repairs.js?v=cb7112e5d810"></script>
+  <script src="/static/visitors.js?v=cb7112e5d810"></script>
+  <script src="/static/assistant.js?v=cb7112e5d810"></script>
+  <script src="/static/computers.js?v=cb7112e5d810"></script>
+  <script src="/static/branches.js?v=cb7112e5d810"></script>
+  <script src="/static/institution.js?v=cb7112e5d810"></script>
+  <script src="/static/people.js?v=cb7112e5d810"></script>
+  <script src="/static/platform.js?v=cb7112e5d810"></script>
+  <script src="/static/platform_access.js?v=cb7112e5d810"></script>
+  <script src="/static/advanced.js?v=cb7112e5d810"></script>
+  <script src="/static/workspace_spatial.js?v=cb7112e5d810"></script>
+  <script src="/static/vertical_and_upgrades.js?v=cb7112e5d810"></script>
   <!-- Loaded by app.js the first time somebody uses the voice assistant. -->
-  <script type="text/plain" id="voiceScript" data-src="/static/voice_assistant.js?v=f8b1e4e2fc30"></script>
+  <script type="text/plain" id="voiceScript" data-src="/static/voice_assistant.js?v=cb7112e5d810"></script>
 </body>
 </html>

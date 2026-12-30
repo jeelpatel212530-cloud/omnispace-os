@@ -25,7 +25,17 @@ OWN, DEMO = "test-campus-university", "horizon-univ"
 VIEWS = {
     "student": None, "teacher": None, "manager": None, "institution-owner": None, "platform-owner": None, "master-admin": None,
     "platform-owner in the demo": (DEMO, None), "platform-owner who may look": (OWN, False), "platform-owner who may change": (OWN, True),
+    "student in another branch": None, "institution-owner in another branch": None,
 }
+IN_LONDON = """async () => {
+  await api(`/api/v1/branches/${here()}/${here()}`, { method: "PATCH", body: JSON.stringify({ name: "Main", country: "IN" }) });
+  const made = await api(`/api/v1/branches/${here()}`, { method: "POST", body: JSON.stringify({ name: "London", country: "GB" }) });
+  await openBranch(made.tenant_id);
+  const { building } = await send("POST", `/api/v1/campus/${here()}/buildings`, { name: "Thames House", floors_count: 1 });
+  for (const code of ["T101", "T102"]) await send("POST", `/api/v1/spatial/${here()}/units`, { building_id: building.building_id, floor_number: 1, code, name: "A room", capacity: 40 });
+  return made.tenant_id;
+}"""
+london = ""
 LEAVE = re.compile(r"sign out|see the app as|hey omnispace|voice|remove|delete|suspend|close$|cancel$", re.I)  # would end the visit or empty the page
 
 LIST = """(scope) => {
@@ -63,10 +73,19 @@ def visit(browser: Browser, view: str) -> tuple[int, list[str]]:
             { method: "POST", body: JSON.stringify({ who: "OWNER", hours: 4, can_change: change }) })""", choice[1])
         admin.close()
     window = jobs.Window(browser, who)
-    page, wrong, pressed, now = window.page, [], set(), "start"
+    page, wrong, pressed, now, leave = window.page, [], set(), "start", LEAVE
     page.on("pageerror", lambda error: wrong.append(f"{now}: script error {error}"))
     page.on("dialog", lambda dialog: dialog.dismiss())
     page.on("response", lambda r: wrong.append(f"{now}: {r.status} {r.request.method} {r.url}") if r.status == 403 or r.status >= 500 else None)
+    if "branch" in view:
+        global london
+        if not london:
+            admin = jobs.Window(browser, "institution-owner")
+            london = admin.page.evaluate(IN_LONDON)
+            admin.close()
+        page.evaluate("async (id) => { await refreshState(); await openBranch(id); }", london)
+        page.wait_for_timeout(500)
+        leave = re.compile(LEAVE.pattern + r"|^open$|open it again|^change$", re.I)  # would go on in another branch
     if choice:
         window.open("tab-governance")
         page.click(f'[data-act="chooseInstitution"][data-id="{choice[0]}"]')
@@ -75,7 +94,7 @@ def visit(browser: Browser, view: str) -> tuple[int, list[str]]:
     def next_button(scope: str, place: str) -> tuple | None:
         for number, label, is_room in page.evaluate(LIST, scope):
             key = (place, "a room" if is_room else re.sub(r"[A-Z]?\d+", "#", label))
-            if key not in pressed and not LEAVE.search(label):
+            if key not in pressed and not leave.search(label):
                 pressed.add(key)
                 return number, label
         return None

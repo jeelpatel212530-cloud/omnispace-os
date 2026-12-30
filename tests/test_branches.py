@@ -378,6 +378,13 @@ class TestAssistant(BranchCase):
         said = self.ask(self.student, "And tomorrow at 10?")["response"]
         self.assertTrue(said.startswith("London ("), said)
 
+    def test_and_in_another_branch_asks_the_same_again(self) -> None:
+        self.ask(self.student, "What time is it in Ahmedabad and London?")
+        self.assertRegex(self.ask(self.student, "And in London?")["response"], r"^It is \d\d:\d\d on \w+ in London\.$")
+        self.ask(self.student, "Which rooms are free in London at 10 tomorrow?")
+        again = self.ask(self.student, "And in the London branch?")["response"]
+        self.assertIn("A101", again)
+
     def test_the_branches_themselves(self) -> None:
         said = self.ask(self.student, "Which branches do we have?")["response"]
         self.assertIn("2 branches in 2 countries", said)

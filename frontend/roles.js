@@ -27,6 +27,7 @@ const MAY = {
   "tab-building-plans": "AC",
   "tab-foresight": "MA",
   "tab-tasks": "MA",
+  "tab-branches": "STMAIP", // in the menu only where there are several, see applyRoles()
   "tab-org-vault": "STMAP",
   "tab-governance": "AIO",
   "tab-telemetry": "MAIP",
@@ -97,6 +98,7 @@ const MAY = {
 
   // institution
   editProfile: "A",
+  addBranches: "A",
   addMaterial: "TMA", addDocuments: "TMA",
   removeMaterial: "A",
   editStages: "A",
@@ -168,7 +170,12 @@ const PART_OF = { chat: "assistant", documents: "documents", addDocuments: "docu
 /** A section that this type of institution does not use, or that is switched off for this one. */
 const isClosed = (tab) => state.hiddenTabs.includes(tab) || (state.data?.closed_tabs || []).includes(tab);
 
+/** What somebody of another branch finds in this one: they look around, and change nothing (backend/branches.py). */
+const VISITORS = ["tab-branches", "tab-command", "tab-scheduler", "tab-wayfinding", "tab-spatial-stage5", "tab-ai", "chat"];
+
 function may(what) {
+  if (state.data?.branch?.visiting && !VISITORS.includes(what)) return false;
+  if (what === "addBranches" && state.data?.branch?.several) return false; // then it is on the page Branches
   if ((state.data?.parts_off || []).includes(PART_OF[what])) return false;
   if (isPlatformRole(state.role) && NOT_IN_DEMO.includes(what)) return false;
   if (WHEN_SWITCHED_ON[what] && !state.data?.attendance?.[WHEN_SWITCHED_ON[what]]) return false;
@@ -183,7 +190,7 @@ function may(what) {
 function applyRoles() {
   document.querySelectorAll("[data-may]").forEach((el) => el.classList.toggle("hidden", !el.dataset.may.split(" ").some(may)));
   document.querySelectorAll("#phaseTabs .tab").forEach((tab) => {
-    tab.classList.toggle("hidden", !may(tab.dataset.tab) || isClosed(tab.dataset.tab));
+    tab.classList.toggle("hidden", !may(tab.dataset.tab) || isClosed(tab.dataset.tab) || (tab.dataset.tab === "tab-branches" && !state.data?.branch?.several));
   });
   const names = { // a section is called after what this person finds in it
     "tab-scheduler": may("book") ? "Timetable and booking" : "Timetable and free rooms",
