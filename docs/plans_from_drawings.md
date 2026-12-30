@@ -34,8 +34,8 @@ At most 10 MB, 80 million pixels, 8 floors in one file, 400 rooms. A file with m
    something into a drawing that changes it.
 3. Words that the file holds are used as they are. Otherwise the rooms are cut out and shown, numbered, to the language model (`backend/plan_reading.py`). It only says what is written in room No. 7;
    where No. 7 is was found in step 2. What it answers is checked like a form: kinds from the list, numbers and names with a limit. An instruction in a drawing is only a strange name.
-   If a model of your own answers within a minute, it reads the same rooms once more in another order, and a room that was not the same both times is marked as guessed. Of 286 rooms on good drawings, scans and photos
-   276 were the same twice, and 272 of those right; the other 10 were all wrong (30 December 2026). On poor photos this helps less: of 74 that were the same twice, 28 were wrong. Take a better photo there.
+   If a model of your own answers within a minute, it reads the same rooms once more in another order, and a room that was not the same both times is marked as guessed. Of 385 rooms on good drawings, scans and photos
+   373 were the same twice, and 368 of those right; of the other 12, 11 were wrong the first time (30 December 2026). On poor photos this helps less: of 104 that were the same twice, 32 were wrong. Take a better photo there.
 4. Rooms become rectangles in metres that share their walls. How large a metre is comes, in this order, from: your length, the drawing program, the sizes written in the rooms, the scale on the sheet, the doors, and last the usual size of a room.
 
 ## The language model

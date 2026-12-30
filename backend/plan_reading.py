@@ -149,8 +149,8 @@ def ask_names(sheet: Dict[str, Any], missing: List[int], ask: Ask) -> Tuple[Dict
 
 def ask_twice(sheet: Dict[str, Any], missing: List[int], ask: Ask, again_within: float) -> Tuple[Dict[int, Tuple[str, str]], str, List[int]]:
     """
-    Like ask_names, and which rooms were read differently a second time, with the rooms in the other order. Measured on 286 rooms that are drawn, scanned or photographed
-    well: 276 were read the same twice and 4 of those wrongly, the other 10 were all wrong the first time. A computer that needs longer than `again_within` seconds is asked once only.
+    Like ask_names, and which rooms were read differently a second time, with the rooms in the other order. Measured on 385 rooms that are drawn, scanned or photographed
+    well: 373 were read the same twice and 5 of those wrongly, of the other 12 the first reading was wrong for 11. A computer that needs longer than `again_within` seconds is asked once only.
     """
     began = monotonic()
     found, by = ask_names(sheet, missing, ask)

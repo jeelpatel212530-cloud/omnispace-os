@@ -100,3 +100,14 @@ The model with rewards goes into the last exam only if it did better than the on
 | The whole training | `notebooks/train_assistant.ipynb` in Google Colab with a T4, or in Kaggle with two |
 
 When the instructions in `backend/prompts.py` or the tools of the assistant change, a trained model has to be examined again: it learned to work with the old ones.
+
+## Where each model was trained
+
+Whoever trains a model writes it down here. OmniSpace is a study project of the third semester at the moment (Jeel, 30 December 2026), and for that Kaggle's terms ("internal, personal, non-commercial use") fit.
+**A model that was trained in Kaggle has to be trained again somewhere else before OmniSpace is sold or run for paying customers**, with the same notebook in Google Colab or on a card of your own. Otherwise take the untrained models, which work without it.
+
+| Model | Trained where | When | Taken into use |
+| --- | --- | --- | --- |
+| `qwen3:4b-instruct` and `qwen3-vl:8b-instruct` | Not by us: Qwen, Apache 2.0 | | Yes |
+| `omnispace-plans` (reads floor plans) | Kaggle, T4 x2, is planned | | |
+| `omnispace-4b` (the assistant) | Kaggle, T4 x2, is planned | | |
