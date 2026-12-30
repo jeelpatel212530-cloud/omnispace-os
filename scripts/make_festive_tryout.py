@@ -44,7 +44,9 @@ def entries() -> List[Dict[str, Any]]:
 
 
 def page() -> str:
-    script = (ROOT / "frontend" / "festive_draw.js").read_text(encoding="utf-8").replace("</script", "<\\/script")
+    folder, shared = ROOT / "frontend" / "festive", ["engine.js", "kit.js", "more.js", "figures.js", "run.js"]
+    files = [folder / name for name in (*shared, *sorted(f.name for f in folder.glob("*.js") if f.name not in shared))] + [ROOT / "frontend" / "festive_draw.js"]
+    script = "\n".join(f.read_text(encoding="utf-8") for f in files).replace("</script", "<\\/script")
     data = json.dumps(entries(), separators=(",", ":"), ensure_ascii=False).replace("</", "<\\/")
     return PAGE.replace("/*DRAWINGS*/", script, 1).replace("/*DAYS*/", data, 1)
 

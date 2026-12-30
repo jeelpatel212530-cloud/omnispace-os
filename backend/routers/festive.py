@@ -60,6 +60,8 @@ class RunReq(Body):
     strip: bool = False
     behind: bool = False
     doors: bool = False
+    opening: bool = True  # over the whole page for a few seconds, once a day on each device
+    nights: str = Field(default="", max_length=10)
     on: bool = True
 
 

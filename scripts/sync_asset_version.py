@@ -48,6 +48,7 @@ HASHED_ASSETS = [
     "festive.js",
     "festive_draw.js",
     "festive_edit.js",
+    *sorted(f"festive/{p.name}" for p in (FRONTEND / "festive").iterdir()),
     "year.js",
     "attendance.js",
     "repairs.js",

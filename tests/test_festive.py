@@ -154,6 +154,33 @@ class TestItFollowsTheCalendar(FestiveCase):
             self.assertTrue(not d.scene or festive.fitting(d.name) == d.scene or d.key == "dussehra", (d.key, festive.fitting(d.name)))
 
 
+class TestTheNineNights(FestiveCase):
+    """Every norta has its goddess, so the page has to know which day was the first one."""
+
+    def shown(self, today: str, **run) -> dict:
+        with patch.object(deps.festive, "today", return_value=date.fromisoformat(today)):
+            self.ask("POST", f"{SHOW}/runs", {"scene": "dance", "strip": True, **run})
+            [found] = self.on_screen()
+        return found
+
+    def test_an_entry_as_long_as_navratri_says_it(self) -> None:
+        day = self.ask("POST", f"/api/v1/year/{COLLEGE}/entries", {"kind": "event", "name": "Navratri", "first_day": "2027-10-01", "last_day": "2027-10-09"})["entry"]["day_id"]
+        run = self.shown("2027-10-03", entry=day, before=2, nights="long-3")
+        self.assertEqual((run["nights_from"], run["nights"], run["opening"]), ("2027-10-01", "long-3", True))  # their own calendar counts more than the list
+
+    def test_a_single_evening_takes_the_list_with_checked_dates(self) -> None:
+        self.assertEqual(self.shown("2027-10-04", first_day="2027-10-04", last_day="2027-10-04", opening=False), {**self.on_screen_at("2027-10-04"), "nights_from": "2027-09-30", "opening": False})
+
+    def test_nobody_knows(self) -> None:
+        self.assertEqual(self.shown("2027-06-01", first_day="2027-06-01")["nights_from"], "")
+        self.assertIn("nortas", self.run_it(scene="dance", nights="long-10", status=400)["detail"])
+        self.assertNotIn("nights_from", self.run_it())
+
+    def on_screen_at(self, today: str) -> dict:
+        with patch.object(deps.festive, "today", return_value=date.fromisoformat(today)):
+            return dict(self.on_screen()[0])
+
+
 class TestOwnAnimations(FestiveCase):
     def make(self, status: int = 200, who: dict | None = None, **more) -> dict:
         return self.ask("POST", f"{SHOW}/own", {"name": "Kestrel week", "shapes": ["star"], "colours": ["#ff9f1c"], "sky": ["#101a3f"], "pictures": [png()], "edge": "lights", "move": "rise", **more}, who, status)
@@ -238,6 +265,9 @@ class TestWhoMay(FestiveCase):
 FAKE = r"""
 const fs = require("fs"), vm = require("vm");
 globalThis.document = undefined;
+const path = require("path"), folder = path.join(path.dirname(process.argv[1]), "festive"), shared = ["engine.js", "kit.js", "more.js", "figures.js", "run.js"];
+const drawings = fs.readdirSync(folder).filter((f) => f.endsWith(".js") && !shared.includes(f));
+for (const f of [...shared, ...drawings]) vm.runInThisContext(fs.readFileSync(path.join(folder, f), "utf8"), f);
 vm.runInThisContext(fs.readFileSync(process.argv[1], "utf8"));
 const D = globalThis.festiveDraw;
 const wrong = new Set(); let calls = 0;
@@ -245,7 +275,9 @@ function context(name) {                         // notes every call with a numb
   const plain = { canvas: null, globalAlpha: 1 };
   return new Proxy(plain, { get(o, key) {
     if (key in o) return o[key];
-    if (/Gradient$/.test(String(key))) return (...a) => { check(name, key, a); return { addColorStop(at, tone) { if (!(at >= 0 && at <= 1) || !/^(#[0-9a-f]{6}|rgba\(\d+,\d+,\d+,[\d.e-]+\))$/.test(tone)) wrong.add(`${name}: ${at} ${tone}`); } }; };
+    if (key === "measureText") return (text) => ({ width: String(text).length * 6 });
+    if (key === "createImageData" || key === "getImageData") return (...a) => { const [w, h] = a.slice(-2); return { width: w, height: h, data: new Uint8ClampedArray(w * h * 4) }; };
+    if (/Gradient$/.test(String(key))) return (...a) => { check(name, key, a); return { addColorStop(at, tone) { if (!(at >= 0 && at <= 1) || !/^(#[0-9a-f]{3}|#[0-9a-f]{6}|rgba?\(\d+, ?\d+, ?\d+(, ?[\d.e-]+)?\))$/i.test(tone)) wrong.add(`${name}: ${at} ${tone}`); } }; };
     return (...a) => { calls += 1; check(name, key, a); };
   }, set(o, key, v) { if (typeof v === "number" && !Number.isFinite(v) || typeof v === "string" && /NaN|undefined/.test(v)) wrong.add(`${name}: ${String(key)} = ${v}`); o[key] = v; return true; } });
 }
@@ -254,17 +286,23 @@ let current = "";
 const canvas = (w, h) => ({ width: Math.max(1, Math.ceil(w)), height: Math.max(1, Math.ceil(h)), getContext() { return (this.c ||= context(current)); } });
 D.withCanvas(canvas);
 const most = {};
-for (const scene of Object.keys(D.scenes)) for (const [w, h] of [[300, 96], [1280, 112], [820, 84]]) for (const behind of [false, true]) {
-  current = scene; const view = D.prepare(canvas(w, h), { scene, behind, quiet: behind }, w, behind ? 800 : h, 1);
-  for (const t of [0, 0.04, 7.3, 43, 1000.5, 86400]) { calls = 0; view.paint(t); most[scene] = Math.max(most[scene] || 0, calls); }
+const once = (view) => { view.paint(43.1); for (const t of [0, 0.04, 7.3, 43, 1000.5, 86400]) { calls = 0; view.paint(t); most[current] = Math.max(most[current] || 0, calls); } };
+for (const scene of Object.keys(D.scenes)) {
+  current = scene;
+  for (const [w, h] of [[360, 132], [1688, 150], [1024, 120]]) for (const after of [false, true]) once(D.prepare(canvas(w, h), { scene, words: "Independence Day 2027", more: "Today.", after, night: 5 }, w, h, 1));
+  for (const [w, h] of [[390, 844], [1280, 800]]) once(D.behindPage(canvas(w, h), { scene, quiet: true }, w, h, 1)); // dim behind the page
+  for (const [w, h] of [[390, 844], [1280, 800]]) { const view = R.opening(canvas(w, h), { scene, words: "Happy day", more: "Today.", night: 9 }, w, h, 1); for (const t of [0, 0.5, 3]) view.paint(t); view.touch?.(3.1, w / 2, h / 2); for (const t of [3.2, 4, 7]) view.paint(t); }
 }
+const told = Object.entries(D.scenes).filter(([key, s]) => JSON.stringify([s.label, s.kind, s.colours]) !== JSON.stringify([R.S[key]?.label, R.S[key]?.kind, R.S[key]?.colours])).map(([key]) => key);
 for (const move of Object.keys(D.moves)) for (const edge of Object.keys(D.edges)) for (const shape of Object.keys(D.shapes)) {
   current = `own ${move} ${edge} ${shape}`;
   const own = { name: "x", sky: ["#ffffff"], colours: [], shapes: [shape], pictures: [], edge, move, amount: "many", size: "large" };
   D.prepare(canvas(600, 100), { own }, 600, 100, 1).paint(12);
+  if (shape === "star") D.prepare(canvas(390, 800), { own, page: true, words: "x" }, 390, 800, 1).paint(12);
 }
 const skies = ["#ffffff", "#ffee00", "#14203c", "#7fd3ff"].map((k) => D.light(D.night(k)));
-console.log(JSON.stringify({ wrong: [...wrong].slice(0, 20), most, scenes: Object.keys(D.scenes), kinds: [...new Set(Object.values(D.scenes).map((s) => s.kind))], shapes: Object.keys(D.shapes), edges: Object.keys(D.edges), moves: Object.keys(D.moves), amounts: D.amounts, skies }));
+const evenings = [["2027-09-29", ""], ["2027-09-30", ""], ["2027-10-04", ""], ["2027-10-08", ""], ["2027-10-09", ""], ["2027-10-04", "long-4"], ["2027-10-04", "short-2"]].map(([day, nights]) => D.evening({ scene: "dance", nights_from: "2027-09-30", nights }, day)).map((e) => [e.night, e.line]);
+console.log(JSON.stringify({ told, evenings, files: drawings.map((f) => f.slice(0, -3)), names: R.K.DEVI.map((d) => d.name).join() === D.goddesses.join(), wrong: [...wrong].slice(0, 20), most, scenes: Object.keys(D.scenes), kinds: [...new Set(Object.values(D.scenes).map((s) => s.kind))], shapes: Object.keys(D.shapes), edges: Object.keys(D.edges), moves: Object.keys(D.moves), amounts: D.amounts, skies }));
 """
 
 
@@ -272,11 +310,16 @@ console.log(JSON.stringify({ wrong: [...wrong].slice(0, 20), most, scenes: Objec
 def test_every_drawing_works_and_both_sides_know_the_same_ones() -> None:
     said = json.loads(subprocess.check_output([NODE, "-e", FAKE, str(PAGES / "festive_draw.js")], text=True, timeout=120))
     assert not said["wrong"], said["wrong"]
+    assert not said["told"], said["told"]  # the list in festive_draw.js and the drawing itself say the same
+    assert set(said["files"]) == set(said["scenes"]) and said["names"]
+    names = ["Shailaputri", "Shailaputri", "Skandamata", "Siddhidatri", "Siddhidatri", "Kushmanda", "Katyayani"]
+    assert [night for night, _ in said["evenings"]] == [1, 1, 5, 9, 9, 4, 6]
+    assert [line.split("Maa ")[-1] for _, line in said["evenings"]] == ["", *names[1:4], "", *names[5:]]
     assert set(said["scenes"]) == set(festive.SCENES) >= {d.scene for d in festive_days.DAYS} - {""}
     assert said["kinds"] == ["festival", "season", "event"]
     assert (set(said["shapes"]), set(said["edges"]), set(said["moves"]), set(said["amounts"])) == tuple(map(set, (festive.SHAPES, festive.EDGES, festive.MOVES, festive.AMOUNTS)))
     assert max(said["skies"]) <= 0.14  # white words stay readable on any sky somebody chooses
-    assert max(said["most"].values()) < 12_000, said["most"]  # calls for one picture on a wide screen
+    assert max(said["most"].values()) < 25_000, said["most"]  # calls for one picture on a wide screen, once everything that is only copied has been drawn
 
 
 def test_the_drawings_are_loaded_only_when_something_is_shown() -> None:
@@ -288,7 +331,7 @@ def test_the_drawings_are_loaded_only_when_something_is_shown() -> None:
 
 
 def test_nothing_comes_from_another_place() -> None:
-    for name in ("festive_draw.js", "festive.js", "festive_edit.js", "year.js"):
+    for name in ("festive_draw.js", "festive.js", "festive_edit.js", "year.js", *(f"festive/{p.name}" for p in (PAGES / "festive").glob("*.js"))):
         text = (PAGES / name).read_text(encoding="utf-8")
         assert not re.search(r"https?://(?!www\.w3\.org/2000/svg)|importScripts|\beval\(|new Function|insertAdjacentHTML", text), name
 

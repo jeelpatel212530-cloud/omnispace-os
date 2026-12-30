@@ -8,9 +8,12 @@ window.festiveEdit = (() => {
   const OURS = () => `/api/v1/animations/${here()}`;
   const SITE = "/api/v1/site-animations";
   const KINDS = { festival: "Festivals", season: "Seasons", event: "Your own events" };
+  /** Navratri follows the moon: in some years a norta lasts two days, or two fall on one day. */
+  const NORTAS = { "": "One for each day", ...Object.fromEntries([1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => [`long-${n}`, `Norta ${n} lasts two days`])), ...Object.fromEntries([1, 2, 3, 4, 5, 6, 7, 8].map((n) => [`short-${n}`, `Nortas ${n} and ${n + 1} are on one day`])) };
   const known = {}; // base address -> the last answer
   const days = (r) => `${dayName(r.first_day, true)}${r.last_day === r.first_day ? "" : ` to ${dayName(r.last_day, true)}`}`;
   const put = (method, url, body) => api(url, { method, ...(body ? { body: JSON.stringify(body) } : {}) });
+  const options = (list, chosen) => Object.entries(list).map(([key, label]) => `<option value="${esc(key)}" ${key === chosen ? "selected" : ""}>${esc(label)}</option>`).join("");
   const baseOf = (which) => (which === "site" ? SITE : OURS());
 
   /** What it is called: the name of the drawing, or of the own one. */
@@ -94,10 +97,12 @@ window.festiveEdit = (() => {
       <label data-follows>Begin so many days earlier <input name="before" type="number" min="0" max="30" value="${Number(run.before ?? 3)}" /></label><label data-follows>End so many days later <input name="after" type="number" min="0" max="30" value="${Number(run.after ?? 0)}" /></label>
       <fieldset class="full"><legend>Where</legend><label class="check"><input type="checkbox" name="strip" ${run.strip ?? true ? "checked" : ""} /> A strip above the page</label>
         <label class="check"><input type="checkbox" name="behind" ${run.behind ? "checked" : ""} /> Also dim, behind the page</label>${which === "site" ? "" : `<label class="check"><input type="checkbox" name="doors" ${run.doors ? "checked" : ""} /> On the tablets at the doors</label>`}</fieldset>
+      <div class="full inline-actions" data-over><label class="check"><input type="checkbox" name="opening" ${run.opening ?? true ? "checked" : ""} /> Also over the whole page for a few seconds, once a day on each device, when somebody opens OmniSpace</label><button type="button" class="btn small" data-see>See it</button></div>
+      ${run.scene === "dance" ? `<label class="full">The nine nortas <select name="nights">${options(NORTAS, run.nights || "")}</select></label>` : ""}
       <label class="check full"><input type="checkbox" name="other" ${run.colours?.length ? "checked" : ""} /> Other colours</label><div class="full" data-colours>${colourInputs("colour", run.colours?.length ? run.colours : defaults.length ? defaults : ["#ff9f1c", "#ffd23f", "#ee4266"])}</div>
       <p class="muted full">It is never there in exams and attendance. Everybody can hide it, let it stand still or switch it off for themselves.</p>`, change ? "Save" : "Show it", async (f, form) => {
       const body = { scene: run.scene || "", own: run.own || "", entry: f.entry || "", before: Number(f.before || 0), after: Number(f.after || 0), first_day: f.first_day, last_day: f.last_day || f.first_day, yearly: Boolean(f.yearly), words: f.words,
-        colours: f.other ? colourValues(form, "colour") : [], strip: Boolean(f.strip), behind: Boolean(f.behind), doors: Boolean(f.doors), on: run.on ?? true };
+        colours: f.other ? colourValues(form, "colour") : [], strip: Boolean(f.strip), behind: Boolean(f.behind), doors: Boolean(f.doors), opening: Boolean(f.opening), nights: f.nights || "", on: run.on ?? true };
       await put(change ? "PUT" : "POST", `${base}/runs${change ? `/${encodeURIComponent(run.run_id)}` : ""}`, body);
       await again(which);
       return "Saved.";
@@ -110,8 +115,14 @@ window.festiveEdit = (() => {
       form.querySelectorAll("[data-free]").forEach((x) => x.classList.toggle("hidden", follows));
       form.querySelectorAll("[data-follows]").forEach((x) => x.classList.toggle("hidden", !follows));
       form.querySelector("[data-colours]").classList.toggle("hidden", !form.elements.other.checked);
+      form.querySelector("[data-over]").classList.toggle("hidden", !form.elements.strip.checked); // it goes with the strip
     };
     const colour = () => show(looks(run, all.own, form.elements.other.checked ? colourValues(form, "colour") : []));
+    form.querySelector("[data-see]").addEventListener("click", async () => {
+      const mine = run.own && all.own.find((o) => o.own_id === run.own);
+      await draws.loadPictures(mine);
+      await window.festive.preview({ scene: run.scene, own: run.own, words: form.elements.words.value || entry?.name || "", colours: form.elements.other.checked ? colourValues(form, "colour") : [], nights: form.elements.nights?.value || "", nights_from: today }, mine);
+    });
     form.addEventListener("change", (e) => { arrange(); if (e.target.type === "color" || e.target.name === "other") colour(); });
     arrange();
     colour();
@@ -130,7 +141,6 @@ window.festiveEdit = (() => {
     }
     throw new Error(`${file.name} is too large.`);
   }
-  const options = (list, chosen) => Object.entries(list).map(([key, label]) => `<option value="${esc(key)}" ${key === chosen ? "selected" : ""}>${esc(label)}</option>`).join("");
 
   async function editOwn(which, old) {
     const base = baseOf(which);

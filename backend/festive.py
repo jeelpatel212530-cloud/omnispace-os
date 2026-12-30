@@ -1,7 +1,7 @@
 """
 Animations for festivals, seasons and an institution's own days: which one runs, from when to when, where, and with which words.
 
-The drawings are in frontend/festive_draw.js and are drawn by each person's own device; the server only says what is on. Nothing runs before the
+The drawings are in frontend/festive/, one file for each, and are drawn by each person's own device; the server only says what is on. Nothing runs before the
 admin of an institution has chosen it. A run has days of its own, or it follows an entry of the year calendar (backend/year.py): then it moves
 with the entry and goes with it. The platform owner chooses for the sign-in page in the same way, under the id PLATFORM.
 
@@ -24,7 +24,7 @@ from backend.institution_parts import PICTURES
 from backend.layout import PLATFORM
 from backend.pictures import _size
 
-# Which drawing fits a day with such a name. The drawings themselves, with their names for people: frontend/festive_draw.js. A test compares the two.
+# Which drawing fits a day with such a name. Their names for people are in frontend/festive_draw.js. A test compares the two.
 SCENES: Dict[str, str] = {
     "diwali": r"diwali|deepavali|dipavali|festival of lights", "holi": r"\bholi\b|dhuleti|dol ?yatra", "kites": r"uttarayan|sankranti|kite", "dance": r"navra(?:t|tr)i|garba|durga|dussehra|dasara|vijaya ?dashami",
     "drums": r"ganesh|vinayak", "feathers": r"janmashtami|krishna", "boats": r"onam", "moon": r"\be?id\b|ramadan|ramzan|bakrid|zuha|milad", "christmas": r"christmas|x-?mas|nativity", "eggs": r"easter",
@@ -40,6 +40,7 @@ EDGES = ("none", "marigolds", "bunting", "lights", "lamps", "hills", "houses")
 MOVES = ("fall", "rise", "float", "cross", "hang")
 AMOUNTS, SIZES = ("few", "some", "many"), ("small", "middle", "large")
 SHOWN_IN = ("strip", "behind", "doors")
+BY_EVENING = {"dance": "navratri", "candles": "hanukkah"}  # drawings with something of its own for each evening, and the entry of festive_days that says when the first one is
 
 PICTURE_BYTES, PICTURE_SIDE, PICTURES_EACH = 40_000, 512, 4
 MOST_RUNS, MOST_OWN, LONGEST = 80, 20, 190  # days
@@ -62,6 +63,13 @@ def _one_of(value: Any, choices: Tuple[str, ...], what: str) -> str:
     if value not in choices:
         raise ValueError(f"Choose {what} from the list.")
     return str(value)
+
+
+def _nights(text: Any) -> str:
+    """Navratri follows the moon: in some years one norta lasts two days, or two fall on one day."""
+    if text and not re.fullmatch(r"long-[1-9]|short-[1-8]", str(text)):
+        raise ValueError("Choose from the list how the nortas fall on the days.")
+    return str(text or "")
 
 
 def _day(text: Any) -> date:
@@ -146,7 +154,9 @@ class Festive:
                 continue
             entry = entries.get(run["entry"], {})
             item = {k: run[k] for k in ("run_id", "scene", "own", "words", "colours", "strip", "behind")}
-            item.update(first_day=days[0].isoformat(), last_day=days[1].isoformat(), words=run["words"] or str(entry.get("name", "")))
+            item.update(first_day=days[0].isoformat(), last_day=days[1].isoformat(), words=run["words"] or str(entry.get("name", "")), opening=run.get("opening", True))
+            if run["scene"] in BY_EVENING:
+                item.update(nights=run.get("nights", ""), nights_from=self._first_evening(tenant_id, BY_EVENING[run["scene"]], entry or item))
             if run["entry"]:
                 item["event"] = {k: entry.get(k, "") for k in ("first_day", "last_day", "start", "end", "place")}
             if run["own"]:
@@ -154,6 +164,17 @@ class Festive:
             found.append((days[1] - days[0], item["first_day"], item))
         found.sort(key=lambda f: f[:2])
         return {"zone": campus_timezone_name(self._org(tenant_id)), "runs": [item for _, _, item in found]}
+
+    def _first_evening(self, tenant_id: str, key: str, shown: Mapping[str, Any]) -> str:
+        """The day of the first norta, or of the first light. What the institution has in its own calendar counts, if it is about as long as the feast; then the list with checked dates."""
+        first, last = date.fromisoformat(shown["first_day"]), date.fromisoformat(shown["last_day"])
+        if 7 <= (last - first).days <= 10:
+            return first.isoformat()
+        for year in range(first.year - 1, last.year + 1):
+            known = festive_days.on(key, year, campus_timezone_name(self._org(tenant_id)))
+            if known and known["first_day"] <= last.isoformat() and first.isoformat() <= known["last_day"]:
+                return str(known["first_day"])
+        return ""
 
     def own(self, tenant_id: str, own_id: str) -> Dict[str, Any]:
         record = self.store.festive_own.get(own_id)
@@ -183,7 +204,7 @@ class Festive:
             raise ValueError(f"There can be {MOST_RUNS} animations on the list at most. Take older ones off.")
         run: Dict[str, Any] = {
             "run_id": run_id or f"run-{uuid.uuid4().hex[:8]}", "scene": "", "own": "", "entry": "", "before": 0, "after": 0, "yearly": False,
-            "words": _words(asked.get("words"), 80), "colours": _colours(asked.get("colours"), 6), "on": bool(asked.get("on", True)), **{k: bool(asked.get(k)) for k in SHOWN_IN}}
+            "words": _words(asked.get("words"), 80), "colours": _colours(asked.get("colours"), 6), "on": bool(asked.get("on", True)), "opening": bool(asked.get("opening", True)), "nights": _nights(asked.get("nights")), **{k: bool(asked.get(k)) for k in SHOWN_IN}}
         if not any(run[k] for k in SHOWN_IN):
             raise ValueError("Choose at least one place where it is shown.")
         if asked.get("own"):

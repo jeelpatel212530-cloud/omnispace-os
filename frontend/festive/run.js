@@ -21,7 +21,7 @@
         m.globalCompositeOperation = "copy"; m.drawImage(L, 0, 0, M.width, M.height);
         l.setTransform(1, 0, 0, 1, 0, 0); l.globalAlpha = 0.5; l.drawImage(M, 0, 0, L.width, L.height); c.save(); c.imageSmoothingQuality = "low"; c.globalCompositeOperation = "lighter"; c.drawImage(L, 0, 0, canvas.width, canvas.height); c.restore();
       }
-      c.restore(); if (W > 200 && !what.page) { c.setTransform(1, 0, 0, 1, 0, 0); c.fillStyle = b.once("shade", () => R.linear(c, 0, 0, canvas.width * 0.5, 0, [[0, "rgba(4,6,16,.62)"], [0.45, "rgba(4,6,16,.4)"], [1, "rgba(4,6,16,0)"]])); c.fillRect(0, 0, canvas.width * 0.5, canvas.height); }
+      c.restore(); if (W > 200 && !what.page) { c.setTransform(1, 0, 0, 1, 0, 0); c.fillStyle = b.once(`words ${canvas.width}`, () => R.linear(c, 0, 0, canvas.width * 0.5, 0, [[0, "rgba(4,6,16,.62)"], [0.45, "rgba(4,6,16,.4)"], [1, "rgba(4,6,16,0)"]])); c.fillRect(0, 0, canvas.width * 0.5, canvas.height); }
     } };
   };
   /** The surprise over the whole page. paint(t) gives false when it is over. */

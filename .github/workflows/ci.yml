@@ -106,7 +106,7 @@ jobs:
 
       - name: Frontend JavaScript syntax check
         run: |
-          for f in frontend/*.js; do node --check "$f"; done
+          for f in frontend/*.js frontend/festive/*.js; do node --check "$f"; done
           echo "All frontend JS files passed syntax check."
 
   container-build:
