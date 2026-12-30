@@ -9,7 +9,6 @@ written, all of them are understood, also with an ending. "-": the word is not n
 from __future__ import annotations
 
 import re
-import unicodedata
 from functools import lru_cache
 from typing import Dict, List, Tuple
 
@@ -165,27 +164,15 @@ def _in_questions() -> Dict[str, List[Tuple["re.Pattern[str]", str, str]]]:
     return found
 
 
-def _known(question: str, language: str) -> List[Tuple[int, str, str]]:
-    """Where the words of the list stand in a question, how they are written there, and what they mean."""
+def meant(question: str, language: str) -> str:
+    """ "भाजीपाला = vegetables": what the words of a question mean, for the model that puts it into English."""
     left, said = question, []
     for pattern, _, english in _in_questions().get(language, ()):
         hit = pattern.search(left)
         if hit:
-            said.append((question.find(hit[0]), hit[0], english))
+            said.append((question.find(hit[0]), f"{hit[0]} = {english}"))
             left = left.replace(hit[0], " ; ")
-    return sorted(said)[:MOST]
-
-
-def meant(question: str, language: str) -> str:
-    """ "भाजीपाला = vegetables": what the words of a question mean, for the model that puts it into English."""
-    return ", ".join(f"{word} = {english}" for _, word, english in _known(question, language))
-
-
-def put_in(question: str, language: str, instead: bool = False) -> str:
-    """The question with the meaning right behind each word of the list, "डबलरोटी (bread) कितने की है?", or `instead` of it."""
-    for _, word, english in _known(question, language):
-        question = question.replace(word, english if instead else f"{word} ({english})", 1)
-    return question
+    return ", ".join(text for _, text in sorted(said)[:MOST])
 
 
 def written(english: str, language: str) -> List[str]:
@@ -197,38 +184,3 @@ def written(english: str, language: str) -> List[str]:
             said.append((english.find(hit[0]), f"{hit[0].lower()} = {theirs[language][0]}"))
             left = pattern.sub(" ; ", left)
     return [text for _, text in sorted(said)[:MOST]]
-
-
-# The scripts of India stand in Unicode in the same order, so one table serves all: from the first sign of a script on. A small model knows "chelo" when it cannot read চেলো.
-_SOUNDS = {
-    0x01: "n", 0x02: "n", 0x03: "h", 0x05: "a", 0x06: "a", 0x07: "i", 0x08: "i", 0x09: "u", 0x0A: "u", 0x0B: "ri", 0x0D: "e", 0x0E: "e", 0x0F: "e", 0x10: "ai", 0x11: "o", 0x12: "o", 0x13: "o", 0x14: "au",
-    0x3E: "a", 0x3F: "i", 0x40: "i", 0x41: "u", 0x42: "u", 0x43: "ri", 0x45: "e", 0x46: "e", 0x47: "e", 0x48: "ai", 0x49: "o", 0x4A: "o", 0x4B: "o", 0x4C: "au", 0x57: "au"}
-_CONSONANTS = dict(zip(range(0x15, 0x3A), "k kh g gh n ch chh j jh n t th d dh n t th d dh n n p ph b bh m y r r l l l v sh sh s h".split(), strict=True))
-_WITH_A_DOT = {0x58: "k", 0x59: "kh", 0x5A: "g", 0x5B: "z", 0x5C: "d", 0x5D: "dh", 0x5E: "f", 0x5F: "y"}
-
-
-def sounds_like(text: str) -> str:
-    """The Indian words of a text in Latin letters, roughly as they are spoken: "ট্রাক্টর কোর্স" is "traktara korsa". Nothing if there are none."""
-    said, hidden = [], ""  # `hidden`: the "a" that every consonant has until another sign takes its place
-    for c in unicodedata.normalize("NFC", text):
-        at = ord(c) - 0x900
-        if not 0 <= at < 0x500 or at % 0x80 >= 0x64 or not (0x900 <= ord(c) < 0xA00 or 0xA80 <= ord(c) < 0xB00 or 0xB80 <= ord(c) < 0xC00):
-            said.append(hidden + (str(unicodedata.digit(c)) if c.isdigit() else c))
-            hidden = ""
-            continue
-        sign = at % 0x80
-        if sign in _CONSONANTS or sign in _WITH_A_DOT:
-            said.append(hidden + (_CONSONANTS.get(sign) or _WITH_A_DOT[sign]))
-            hidden = "a"
-        elif sign == 0x4D:
-            hidden = ""  # the sign that takes the "a" away
-        elif sign == 0x3C:
-            continue
-        elif sign >= 0x3E and sign in _SOUNDS:
-            said.append(_SOUNDS[sign])
-            hidden = ""
-        else:
-            said.append(hidden + _SOUNDS.get(sign, ""))
-            hidden = ""
-    found = "".join(said) + hidden
-    return found if found != text else ""

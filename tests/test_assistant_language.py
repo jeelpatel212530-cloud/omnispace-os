@@ -11,7 +11,6 @@ from unittest.mock import Mock, patch
 from backend import deps
 from backend.assistant import _claims_a_change
 from backend.assistant_model import _YES_AND_NO, _other_half, _right_english, _without_a_doubtful_yes, in_simple_english, in_their_language, not_english, numbers_in, still_english, to_translate
-from backend.campus_words import sounds_like
 from backend.core import campus_timezone, utc_now
 from backend.knowledge import best_sentences, for_readers
 from backend.local_llm import ANSWER_TOKENS, SHORT_TOKENS, LocalModel
@@ -276,10 +275,6 @@ class TestWithAModel(ModelCase):
         self.assertEqual(compared("May I keep it for a month?", ["Scores are lent for 21 days."]), ["1 month is 30 days, and 30 days is more than 21 days, so that is over the limit."])
         self.assertEqual(compared("I need half an hour in there. Is that ok?", ["Nobody stays there longer than 15 minutes."]), ["30 minutes is more than 15 minutes, so that is over the limit."])
         self.assertEqual(compared("What does a locker cost for a month?", ["A locker costs 45 rupees a month."]), [])
-
-    def test_how_an_indian_word_sounds(self) -> None:
-        for text, sound in (("চেলো ভাড়া কত টাকা?", "chelo bhada kata taka?"), ("ट्रैक्टर कोर्स", "traiktara korsa"), ("ગ્રીનહાઉસ", "grinahausa"), ("டிராக்டர் பயிற்சி", "tiraktar payirchi"), ("Was kostet das?", "")):
-            self.assertEqual(sounds_like(text), sound)
 
     def test_marathi_is_not_hindi(self) -> None:
         for text in ("भाजीपाला कोणत्या दिवशी विकला जातो?", "परीक्षा किती वाजता सुरू होते?", "प्रबंध काय असतो?", "फी किती पैसे लागतात?", "मला मदत पाहिजे", "वाचनालय शनिवारपर्यंत बंद असते का?"):
