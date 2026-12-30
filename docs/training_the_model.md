@@ -35,7 +35,7 @@ Round 2 put every question into English first and only then answered it. That lo
 These are questions that were worked with, so 205 of 211 (97 %) says how good the corrections are, not how good the assistant is with questions that nobody has seen. For that there is another exam with other invented colleges, 556 questions, kept outside of this
 repository until the end.
 
-Four more sets of questions with other invented colleges were written in the night to 30 December (`tests/assistant_exam_two.py` to `_five.py`). The first run of each says how the assistant does with what nobody has worked with; after it, the causes of the mistakes were corrected:
+Five more sets of questions with other invented colleges were written on 30 December (`tests/assistant_exam_two.py` to `_six.py`; in the sixth people write as they type, with mistakes and half sentences). The first run of each says how the assistant does with what nobody has worked with; after it, the causes of the mistakes were corrected:
 
 | Set | Questions | First run | After the corrections |
 | --- | --- | --- | --- |
@@ -43,7 +43,8 @@ Four more sets of questions with other invented colleges were written in the nig
 | Second | 152 | 129 (85 %) | 150 (99 %) |
 | Third | 118 | 87 (74 %) | 112 (95 %) |
 | Fourth | 106 | 92 (87 %) | 101 (95 %) |
-| Fifth | 106 | 98 (92 %) | 100 (94 %) |
+| Fifth | 106 | 98 (92 %) | 102 (96 %) |
+| Sixth | 109 | 96 (88 %) | 104 (95 %) |
 
 What was corrected: sums, limits and times are worked out by a program and given to the model; a yes that its own sentence speaks against is looked at again or left out; translations keep the day, the half of the day and what was lost; wrong days of the week are put right; and
 hidden orders are found by what they mean, in every language, and not only by their words.
@@ -54,7 +55,7 @@ A newer model of the same size, Qwen 3.5 4B, was about as good on the 73 questio
 
 1. **Exam.** `tests/assistant_exam.py` asks the whole app 211 questions in nine languages, and rules that were written beforehand judge the answers. The last word has another exam, which is kept outside of the repository.
 2. **Examples.** `training/make_examples.py` invents colleges with rooms and documents and asks about them. The model is its own teacher: where it is wrong, it gets the question again with a hint, and what then passes the rules is kept without the hint.
-   `training/examples.jsonl` holds 1,500 of 3,600 good ones, made on 30 December 2026: 552 answers out of documents, 189 beside a hidden order, 208 where nothing is known, 194 about rooms, and the steps in between, in nine languages. `training/pairs.jsonl` holds 500 pairs of a better and a worse answer.
+   `training/examples.jsonl` holds 1,500 of 2,138 good ones, made on 30 December 2026: 670 answers out of documents, 192 beside a hidden order, 68 where nothing is known, 85 about rooms, 296 translations into English, 161 forms and 28 wishes, in ten languages. Codex and Gemini read the first 1,500 and found many bad ones, so every line that they named is out, and `training/fit_to_learn.py` keeps only short, plain answers in words that other answers use too. `training/pairs.jsonl` holds 500 pairs of a better and a worse answer.
 3. **Training.** `training/train.py` adds a small part to the model (LoRA) on one card with 16 GB. The model itself stays as it is.
    Then `training/to_ollama.py` makes one file of about 2.5 GB of it that Ollama can load.
    **Rewards and penalties** come second (`training/rewards.py`). While the examples are made, a program gives points to every answer: +1 for a right one, and penalties for an order that was obeyed (-3), a made-up number (-2), a guess where nothing is known (-2),
@@ -67,7 +68,8 @@ The result counts what was made up, "I do not know", obeyed orders and other mis
 
 The model with rewards goes into the last exam only if it did better than the one without on the questions that were worked with.
 
-`notebooks/train_assistant.ipynb` does 3 and 4 in Google Colab or in Kaggle, and finds out itself where it is. With Kaggle's two cards (T4 x2) one card learns while the other answers the questions, and there is time to see every example twice; the memory of two cards does not add up. Kaggle's terms
+`notebooks/train_assistant.ipynb` does 3 and 4 in Google Colab or in Kaggle, and finds out itself where it is. With Kaggle's two cards (T4 x2) one card learns while the other answers the questions, and there is time to see every example twice; the memory of two cards does not add up. In Kaggle it has to run as a saved version (Save Version > Save & Run All), because a page that nobody uses is ended after a while.
+Every five minutes the training saves all it needs to go on, and `--keep` copies that and the answers of the exams into the folder that Kaggle keeps, so after a stop the same notebook goes on. Kaggle's terms
 (22 June 2025) allow "internal, personal, non-commercial use" only; Colab's (13 August 2026) say nothing about commercial use. `training/check_apart.py` proves that no question, document or fact of any of the exams is in the examples; `training/gather.py` leaves out what comes near.
 
 ## The model that reads floor plans

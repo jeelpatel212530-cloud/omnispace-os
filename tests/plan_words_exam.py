@@ -37,6 +37,10 @@ def run(out: Path, drawings: int, seed: int, shard: Tuple[int, int], twice: bool
     model = LocalModel.that_sees()
     model.seconds = 1500
     made: List[Dict[str, Any]] = []
+    if os.getenv("GO_ON") and out.exists():  # the program was stopped in the middle: what was read then is not read again
+        there = json.loads(out.read_text(encoding="utf-8"))
+        made = there["sheets"] if (there["model"], there["seed"]) == (model.model, seed) else []
+    left = len(made)
 
     def reading(sheet: Dict[str, Any], picture: str) -> Tuple[Dict[int, Tuple[str, str]], str]:
         try:
@@ -50,6 +54,9 @@ def run(out: Path, drawings: int, seed: int, shard: Tuple[int, int], twice: bool
         drawn = pool.map(one, [(seed * 100_000 + k, True) for k in numbers], chunksize=1)
     for k, sheets in zip(numbers, drawn, strict=True):
         for sheet in sheets:
+            if left:
+                left -= 1
+                continue
             began = time.monotonic()
             read, wrong = reading(sheet, sheet["picture"])
             rooms = [{"wanted": w["text"], "kind": w["kind"], "said": read.get(n, ("", ""))[0], "said_kind": read.get(n, ("", ""))[1]} for n, w in enumerate(sheet["answer"].values())]

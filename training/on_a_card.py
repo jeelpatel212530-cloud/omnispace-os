@@ -5,6 +5,8 @@ The whole training on one graphics card, from the examples to the comparison: no
     /content/venv/bin/python training/on_a_card.py folder --trainer python3 [--minutes 75] [--two-cards]
     /content/venv/bin/python training/on_a_card.py folder --trainer python3 --plans qwen3-vl:8b-instruct      (the model that reads floor plans: notebooks/train_plans.ipynb)
 
+With --keep, everything that is needed to go on is also copied every few minutes into a folder that outlives a stop, and taken from there when `folder` is empty.
+
 --trainer is a Python with torch, transformers, peft and bitsandbytes; the Python that runs this one has the packages of the app. Each step
 that is done is remembered in the folder, so after a problem the same command goes on where it stopped. In the end folder/result.md says,
 by numbers, whether the new model may take the place of today's one.
@@ -16,6 +18,7 @@ import argparse
 import atexit
 import json
 import os
+import re
 import shutil
 import subprocess  # nosec B404 - programs of this computer, with fixed arguments
 import sys
@@ -29,6 +32,8 @@ ROOT = Path(__file__).resolve().parent.parent
 TODAY, NEW, MEANING = "qwen3:4b-instruct", "omnispace-4b", "bge-m3"
 OLLAMA = "http://127.0.0.1:11434"
 AT_ONCE = 3
+QUIET = 60.0  # seconds without a line; then a sign of life
+NOT_KEPT = ("drawing", "quantizer", "merging", "to-ollama", "same-answers")  # steps whose results are too large to keep, or done in minutes: made once more after a stop
 ROOMY = 65  # GB: with less, the plan model that was downloaded is deleted between the two merges and downloaded once more
 PICTURE_MODELS = {"qwen3-vl:4b-instruct": "Qwen/Qwen3-VL-4B-Instruct", "qwen3-vl:8b-instruct": "Qwen/Qwen3-VL-8B-Instruct"}
 
@@ -46,9 +51,13 @@ def main() -> None:
     args.add_argument("--seed", type=int, default=2, help="for --plans, which drawings the exam has")
     args.add_argument("--drawings", type=int, default=480, help="for --plans, how many are drawn to learn from")
     args.add_argument("--two-cards", action="store_true", help="Ollama was started on the second card (CUDA_VISIBLE_DEVICES=1), so today's model is examined while the first card trains")
+    args.add_argument("--keep", type=Path, help="a folder that is still there after a stop, /kaggle/working for example")
     a = args.parse_args()
     sees, new_sees = a.plans or "", "omnispace-plans"
     a.folder.mkdir(parents=True, exist_ok=True)
+    if a.keep and a.keep.exists() and not any(a.folder.iterdir()):
+        shutil.copytree(a.keep, a.folder, dirs_exist_ok=True)
+        print("Goes on with what was kept from before the stop.", flush=True)
     log = (a.folder / "log.txt").open("a", encoding="utf-8")
     began = time.monotonic()
 
@@ -58,12 +67,42 @@ def main() -> None:
         log.write(line + "\n")
         log.flush()
 
+    one_at_a_time, kept_at = threading.Lock(), [time.monotonic()]
+
+    def keep(minutes: float = 0.0) -> None:
+        """What a stop must not cost: the answers, the steps that are done, and what the model has learned so far."""
+        if not a.keep or (time.monotonic() - kept_at[0]) / 60 < minutes:
+            return
+        with one_at_a_time:
+            kept_at[0] = time.monotonic()
+            for file in sorted((f for part in ("", "addition", "rewarded", "rewarded/addition") for f in (a.folder / part).glob("*")), key=lambda f: f.suffix == ".done"):  # that a step is done comes after its results
+                into = a.keep / file.relative_to(a.folder)
+                if not file.is_file() or file.suffix == ".new" or file.name.startswith(NOT_KEPT) or into.exists() and into.stat().st_mtime_ns == file.stat().st_mtime_ns:
+                    continue
+                into.parent.mkdir(parents=True, exist_ok=True)
+                try:
+                    shutil.copy2(file, into.with_name(into.name + ".new"))
+                    into.with_name(into.name + ".new").replace(into)
+                except OSError as problem:  # the training itself does not need it
+                    say(f"{file.name} could not be kept: {problem}")
+            for name in ("going_on.pt", "rewarded/going_on.pt"):  # not needed any more once that part is done
+                if not (a.folder / name).exists():
+                    (a.keep / name).unlink(missing_ok=True)
+
+    def room() -> str:
+        """How much memory and disk is left, because too little of either ends a program without a word."""
+        try:
+            memory = next(int(line.split()[1]) / 1e6 for line in Path("/proc/meminfo").read_text(encoding="utf-8").splitlines() if line.startswith("MemAvailable"))
+        except (OSError, StopIteration):
+            memory = -1.0
+        return f"{memory:.0f} GB of memory and {shutil.disk_usage(a.folder).free / 1e9:.0f} GB of the disk are free"
+
     alive: List[Any] = []
     atexit.register(lambda: [p.kill() for p in alive if p.poll() is None])
 
     def start(name: str, *commands: List[str], **more: str) -> List[Any]:
         """All of them at the same time. Done once, then remembered. Nothing in the list: it was done before."""
-        if (a.folder / f".{name}").exists():
+        if (a.folder / f"{name}.done").exists():
             say(f"{name}: done before")
             return []
         say(f"{name} ...")
@@ -78,21 +117,31 @@ def main() -> None:
     def wait(running: List[Any]) -> None:
         if not running:
             return
-        name, shown = running[0][0], 0
+        name, shown, spoke = running[0][0], 0, time.monotonic()
         while any(p.poll() is None for _, _, p in running):
             time.sleep(5)
             text = running[0][1].read_text(encoding="utf-8", errors="replace")
             for line in text[shown:].splitlines() if name in ("training", "rewards") else []:
-                print("   ", line, flush=True)
+                if line.strip() and "\r" not in line and "it/s" not in line:
+                    print("   ", line, flush=True)
+                    spoke = time.monotonic()
             shown = len(text)
+            if time.monotonic() - spoke > QUIET:
+                spoke = time.monotonic()
+                answered = sum(len(re.findall(r"^(?:PASS|FAIL|\d+ \w+:)", out.read_text(encoding="utf-8", errors="replace"), re.M)) for _, out, _ in running)
+                say(f"{name}: still at it{f', {answered} answered' if answered else ''}; {room()}")
+            keep(5)
         for _, out, p in running:
             if p.returncode:
                 log.write(out.read_text(encoding="utf-8", errors="replace")[-6000:])
                 log.flush()
                 print(out.read_text(encoding="utf-8", errors="replace")[-3000:])
-                raise SystemExit(f"This step did not work: {name}. Everything about it is in the folder; give the zip to Claude.")
-        (a.folder / f".{name}").touch()
+                keep()
+                killed = " The computer ended it from outside, most often because the memory is full." if p.returncode in (-9, 137) else ""
+                raise SystemExit(f"This step did not work: {name}.{killed} {room()}. Everything about it is in the folder; give the zip to Claude.")
+        (a.folder / f"{name}.done").touch()
         say(f"{name}: done")
+        keep()
 
     def do(name: str, *commands: List[str], **more: str) -> None:
         wait(start(name, *commands, **more))
@@ -105,7 +154,7 @@ def main() -> None:
                 pass
 
     python, here = sys.executable, a.folder.resolve()
-    settings = {"LOCAL_LLM_URL": f"{OLLAMA}/v1", "LOCAL_EMBED_MODEL": MEANING, "LOCAL_LLM_THINKING": "no", "LOCAL_LLM_SECONDS": "120"}
+    settings = {"LOCAL_LLM_URL": f"{OLLAMA}/v1", "LOCAL_EMBED_MODEL": MEANING, "LOCAL_LLM_THINKING": "no", "LOCAL_LLM_SECONDS": "120", "GO_ON": "yes"}
     sys.path.insert(0, str(ROOT))
 
     def rewarded() -> bool:
@@ -128,6 +177,8 @@ def main() -> None:
         (here / "result.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
         print("\n" + "\n".join(lines))
         say("Take the new model" if good else "Keep today's model")
+        if a.keep:  # all of it is in the results now
+            shutil.rmtree(a.keep, ignore_errors=True)
 
     if a.plans:
         from tests import plan_words_exam as reading

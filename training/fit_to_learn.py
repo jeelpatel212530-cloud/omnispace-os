@@ -148,6 +148,8 @@ def _answer(row: Dict[str, Any]) -> str:
             return "goes on after the answer"
     elif len(parts) > (2 if of == "en" else 1) or any(not re.search(r"\d", s) or _NOT_KNOWN.search(s) for s in parts[1:]):
         return "goes on after the answer"
+    if row["kind"] != "nothing" and of != "en" and re.sub(r"\W+$", "", question).lower() in text.lower():  # "Until when can the music room be used 20:15"
+        return "the question once more"
     if row["kind"] == "rooms":
         if "There is no room" in read and not re.search(r"\b[A-Z]{1,4}-?\d", question):
             return "the question was misread"

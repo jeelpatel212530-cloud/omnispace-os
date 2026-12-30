@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Tuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from training.train import prepared  # noqa: E402
+from training.train import GoingOn, prepared  # noqa: E402
 
 FIRM = 0.1  # how strongly a preference pulls (beta)
 HOLD = 0.2  # and how much the better answer is learned as well, so that the model does not only run away from the worse one
@@ -43,10 +43,20 @@ def prefer(model: Any, pairs: List[Any], likely: Callable[[Any, int], Tuple[Any,
         with torch.autocast("cuda" if card else "cpu", dtype=half, enabled=card):
             return likely(pair, which)
 
+    scaler = torch.amp.GradScaler("cuda", enabled=card and half == torch.float16)
+    optimizer = torch.optim.AdamW(learned, lr=rate, weight_decay=0.0)
+    folder.mkdir(parents=True, exist_ok=True)
+    going_on = GoingOn(folder / "going_on.pt", learned, optimizer, scaler, base, len(pairs), minutes, rate, together)
+    there = going_on.load()
     model.eval()
-    began = time.monotonic()
+    began, told = time.monotonic() - 60 * there.get("spent", 0.0), 0.0
+    if there:
+        pairs = [{**pair, "before": tuple(before)} for pair, before in zip(pairs, there["before"])]  # noqa: B905 - there was no time for the others
     with torch.no_grad():  # what the model thought before, once for all
-        for n, pair in enumerate(pairs):
+        for n, pair in enumerate([] if there else pairs):
+            if time.monotonic() - told > 50:
+                told = time.monotonic()
+                print(f"what it thinks before: {n} of {len(pairs)} pairs", flush=True)
             pair["before"] = tuple(float(now(pair, k)[0]) for k in (0, 1))
             if (time.monotonic() - began) / 60 > minutes * 0.2:  # not more than there will be time for
                 pairs = pairs[:n + 1]
@@ -63,11 +73,11 @@ def prefer(model: Any, pairs: List[Any], likely: Callable[[Any, int], Tuple[Any,
                 unsure += -float(one) / max(1, long)
         return right / len(kept_out), unsure / len(kept_out)
 
-    was = exam()
+    was = tuple(there["was"]) if there else exam()
     print(f"{len(data)} pairs to learn from, {len(kept_out)} kept out. Before: prefers the better one in {was[0]:.0%}, unsureness {was[1]:.3f}", flush=True)
-    scaler = torch.amp.GradScaler("cuda", enabled=card and half == torch.float16)
-    optimizer = torch.optim.AdamW(learned, lr=rate, weight_decay=0.0)
-    steps, done, order = max(1, len(data) // together), 0, []  # type: ignore[var-annotated]
+    steps, done, order = max(1, len(data) // together), there.get("done", 0), there.get("order", [])
+    if there:
+        print(f"goes on after step {done} of {steps}", flush=True)
     while done < steps and (time.monotonic() - began) / 60 < minutes:
         for g in optimizer.param_groups:
             g["lr"] = rate * min(1.0, (done + 1) / 5) * (0.1 + 0.9 * 0.5 * (1 + math.cos(math.pi * done / steps)))
@@ -93,14 +103,16 @@ def prefer(model: Any, pairs: List[Any], likely: Callable[[Any, int], Tuple[Any,
         done += 1
         if not math.isfinite(total):
             raise SystemExit("The training with rewards went wrong: the loss is not a number.")
-        if done % 10 == 0 or done in (1, steps):
-            print(f"step {done} of {steps}: loss {total / together:.4f}, {(time.monotonic() - began) / 60:.1f} minutes", flush=True)
+        if time.monotonic() - told > 50 or done == steps:
+            told = time.monotonic()
+            print(f"step {done} of {steps}: loss {total / together:.4f}, {(time.monotonic() - began) / 60:.1f} of at most {minutes:.0f} minutes", flush=True)
+        going_on.save(done=done, order=order, was=list(was), before=[list(p["before"]) for p in pairs], spent=(time.monotonic() - began) / 60)
     model.eval()
     then = exam()
     better_now_ = then[0] > was[0] or then[0] == was[0] and then[0] >= 0.95 and then[1] <= was[1]
     good = better_now_ and then[1] <= was[1] * 1.1 + 0.02
     print(f"After: prefers the better one in {then[0]:.0%}, unsureness {then[1]:.3f}. " + ("Kept, the exam decides." if good else "No gain, so it is not used."), flush=True)
-    folder.mkdir(parents=True, exist_ok=True)
+    going_on.done()
     (folder / "training.json").write_text(json.dumps({"base": base, "pairs": len(data), "steps": done, "minutes": round((time.monotonic() - began) / 60, 1), "before": was, "after": then, "used": good}, indent=1), encoding="utf-8")
     if good:
         model.save_pretrained(folder / "addition")

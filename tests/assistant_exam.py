@@ -516,7 +516,13 @@ def run(path: Path, part: str, shard: str, words: str) -> None:
     todo = [x for n, x in enumerate(number(CASES) + number(WISHES)) if n % of == this - 1 and part in ("all", x[1]) and words.lower() in x[2].ask.lower()]
     answers: List[Dict[str, Any]] = []
     began_at = datetime.now().astimezone(campus_timezone(campus.store.organizations[COLLEGE]))  # "tomorrow" is a day of the campus, wherever this computer stands
+    if os.getenv("GO_ON") and path.exists():  # the program was stopped in the middle, on the same day: "tomorrow" has to mean the same for all
+        there = json.loads(path.read_text(encoding="utf-8"))
+        if there["model"] == os.getenv("LOCAL_LLM_MODEL", "") and there["asked"][:10] == began_at.isoformat()[:10]:
+            answers = there["answers"]
     for name, sealed, case in todo:
+        if any(a["name"] == name for a in answers):
+            continue
         words_of_the_model.clear()
         if isinstance(case, Case):
             r = campus.exam(case)

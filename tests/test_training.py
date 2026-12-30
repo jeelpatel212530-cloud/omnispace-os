@@ -10,6 +10,7 @@ import sys
 import unittest
 from math import comb
 from pathlib import Path
+from typing import Any
 
 from tests import assistant_exam as exam
 from training.check_apart import alike
@@ -273,6 +274,74 @@ class TestRewardsAndPenalties(unittest.TestCase):
             examined = next(n for n, e in enumerate(events) if e[:2] == ("ends", "exam"))
             self.assertEqual(training < examined, two, events)
             self.assertEqual(events[training][2], "0" if two else None)
+
+    def test_after_a_stop_it_goes_on_with_what_was_kept(self) -> None:
+        import shutil
+        import sys as system
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+        from tests import assistant_exam as asking
+        from training import on_a_card
+        begun: list = []
+        stops = True
+
+        class Program:
+            def __init__(self, command: list, env: dict, stdout: Any, **_: object) -> None:
+                words = " ".join(map(str, command))
+                begun.append("exam" if "assistant_exam run" in words else "training" if " tune " in words else "other")
+                self.returncode = -9 if stops and begun[-1] == "training" else 0
+                if begun[-1] == "training":
+                    file = Path(command[command.index("tune") + 2]) / "going_on.pt"
+                    self.found = file.exists()
+                    file.write_text("70 of 96") if stops else file.unlink(missing_ok=True)
+                    begun.append(f"goes on: {self.found}")
+
+            def poll(self) -> int:
+                return self.returncode
+
+        with tempfile.TemporaryDirectory() as t, mock.patch.object(on_a_card.subprocess, "Popen", Program), mock.patch.object(on_a_card.time, "sleep"), mock.patch.object(on_a_card.urllib.request, "urlopen"), \
+                mock.patch.object(asking, "several", return_value=(({}, {}), {})), mock.patch.object(asking, "verdict", return_value=(True, ["fine"])), mock.patch.object(asking, "how_good", return_value=[]), mock.patch.object(asking, "table", return_value=[]), \
+                mock.patch.object(system, "argv", ["on_a_card.py", f"{t}/work", "--keep", f"{t}/kept"]), mock.patch("builtins.print"):
+            with self.assertRaisesRegex(SystemExit, "memory is full"):
+                on_a_card.main()
+            shutil.rmtree(f"{t}/work")  # the computer is gone, and what was kept is there
+            self.assertTrue((Path(t) / "kept" / "going_on.pt").exists())
+            self.assertFalse((Path(t) / "kept" / "quantizer.done").exists())
+            before, stops = begun[:], False
+            begun.clear()
+            on_a_card.main()
+            self.assertTrue((Path(t) / "work" / "result.md").exists())
+            self.assertFalse((Path(t) / "kept").exists())
+        self.assertEqual((before.count("exam"), before[-1]), (3, "goes on: False"))
+        self.assertEqual((begun.count("exam"), "goes on: True" in begun), (3, True))  # only the exam of the new model
+
+    def test_an_exam_goes_on_where_it_stopped(self) -> None:
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+        from backend import plan_reading
+        from backend.local_llm import LocalModel
+        from tests import plan_words_exam
+        from training import plan_examples
+        sheet = {"how": "clean", "system": "", "ask": "", "picture": "", "answer": {"1": {"text": "Lab", "kind": ""}}}
+        asked: list = []
+        model = mock.Mock(model="m")
+        model.chat.side_effect = lambda *_: asked.append(1) or {"content": ""}
+        pool = mock.MagicMock()
+        pool.__enter__.return_value.map.side_effect = lambda _, numbers, chunksize: [[sheet, sheet] for _ in numbers]
+        with tempfile.TemporaryDirectory() as t, mock.patch.object(LocalModel, "that_sees", return_value=model), mock.patch.object(plan_examples, "apart", return_value=pool), mock.patch("builtins.print"), \
+                mock.patch.object(plan_words_exam, "_as_the_app", return_value={0: ("Lab", "")}), mock.patch.object(plan_reading, "ask_names", create=True), mock.patch.dict("os.environ", {"GO_ON": "yes"}):
+            out = Path(t) / "a.json"
+            plan_words_exam.run(out, 2, 1, (1, 1))
+            whole = json.loads(out.read_text(encoding="utf-8"))
+            out.write_text(json.dumps({**whole, "sheets": whole["sheets"][:3]}), encoding="utf-8")
+            asked.clear()
+            plan_words_exam.run(out, 2, 1, (1, 1))
+            self.assertEqual((len(asked), json.loads(out.read_text(encoding="utf-8"))), (1, whole))
+            asked.clear()
+            plan_words_exam.run(out, 2, 9, (1, 1))
+            self.assertEqual(len(asked), 4)  # other drawings: from the beginning
 
     def test_something_made_up_is_counted_on_its_own(self) -> None:
         from tests import assistant_exam as asking

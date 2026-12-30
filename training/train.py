@@ -22,6 +22,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 BASE = "Qwen/Qwen3-4B-Instruct-2507"  # what Ollama calls qwen3:4b-instruct. Apache 2.0
 LONGEST = 3_000  # tokens of one example
+SAVE_EVERY = 5.0  # minutes; a stop costs no more than that
 
 
 def spans(render: Any, example: Dict[str, Any]) -> Tuple[str, List[Tuple[int, int]]]:
@@ -91,6 +92,52 @@ def tune(examples: Path, folder: Path, base: str, words: str, minutes: float, ra
     learn(model, data, kept_out, loss_of, folder, base, half, minutes, rate, rank, passes, together)
 
 
+class GoingOn:
+    """Everything that a training needs to go on after a stop, in one file: what was learned so far, the state of the optimizer, and the numbers of the loop."""
+
+    def __init__(self, file: Path, learned: List[Any], optimizer: Any, scaler: Any, *same: Any) -> None:
+        self.file, self.learned, self.optimizer, self.scaler, self.same, self.saved_at = file, learned, optimizer, scaler, json.dumps(same), time.monotonic()
+
+    def load(self) -> Dict[str, Any]:
+        """The numbers of the loop, or nothing: never stopped, or the file belongs to another training."""
+        import torch
+        if not self.file.exists():
+            return {}
+        try:
+            there = torch.load(self.file, map_location="cpu", weights_only=True)
+            if there["same"] != self.same or [p.shape for p in there["learned"]] != [p.shape for p in self.learned]:
+                return {}
+        except Exception as problem:  # noqa: BLE001 - cut off in the middle: then it begins again
+            print(f"what was saved cannot be read ({type(problem).__name__}), so it begins again", flush=True)
+            return {}
+        for p, was in zip(self.learned, there["learned"], strict=True):
+            p.data.copy_(was)
+        self.optimizer.load_state_dict(there["optimizer"])
+        self.scaler.load_state_dict(there["scaler"])
+        state, words, gauss = there["luck"]
+        random.setstate((state, tuple(words), gauss))
+        torch.set_rng_state(there["torch_luck"])
+        return dict(there["loop"])
+
+    def save(self, minutes: float = SAVE_EVERY, **loop: Any) -> None:
+        """At most every few minutes. First a new file and then the old name, so that a stop while it writes costs nothing."""
+        import torch
+        if (time.monotonic() - self.saved_at) / 60 < minutes:
+            return
+        state, words, gauss = random.getstate()
+        new = self.file.with_suffix(".new")
+        self.saved_at = time.monotonic()
+        try:
+            torch.save({"same": self.same, "learned": [p.detach().cpu() for p in self.learned], "optimizer": self.optimizer.state_dict(), "scaler": self.scaler.state_dict(),
+                        "luck": [state, list(words), gauss], "torch_luck": torch.get_rng_state(), "loop": loop}, new)
+            new.replace(self.file)
+        except (OSError, RuntimeError) as problem:  # a full disk: the training itself goes on
+            print(f"  could not be saved for a stop: {str(problem)[:200]}", flush=True)
+
+    def done(self) -> None:
+        self.file.unlink(missing_ok=True)
+
+
 def learn(model: Any, data: List[Any], kept_out: List[Any], loss_of: Any, folder: Path, base: str, half: Any, minutes: float, rate: float, rank: int, passes: float, together: int) -> None:
     """The steps of the training. What did best on the examples that were kept out is saved."""
     import torch
@@ -113,10 +160,18 @@ def learn(model: Any, data: List[Any], kept_out: List[Any], loss_of: Any, folder
         return said
 
     steps = max(1, math.ceil(len(data) * passes / together))
-    best, history = exam(), []
-    history.append({"step": 0, "kept_out": round(best, 4)})
-    print(f"before: loss {best:.4f} on the ones kept out", flush=True)
-    began, order, done, planned = time.monotonic(), [], 0, steps
+    going_on = GoingOn(folder / "going_on.pt", learned, optimizer, scaler, base, len(data), len(kept_out), steps, minutes, rate, rank, together)
+    order: List[int] = []
+    if there := going_on.load():
+        best, history, order, done, steps, planned = (there[k] for k in ("best", "history", "order", "done", "steps", "planned"))
+        began = time.monotonic() - 60 * there["spent"]
+        print(f"goes on after step {done} of {steps}", flush=True)
+    else:
+        best = exam()
+        history = [{"step": 0, "kept_out": round(best, 4)}]
+        print(f"before: loss {best:.4f} on the ones kept out", flush=True)
+        began, done, planned = time.monotonic(), 0, steps
+    told = 0.0
     while done < steps:
         for g in optimizer.param_groups:  # slowly up, then slowly down
             g["lr"] = rate * min(1.0, (done + 1) / max(1, min(10, planned // 5))) * (0.05 + 0.95 * 0.5 * (1 + math.cos(math.pi * done / planned)))
@@ -138,20 +193,24 @@ def learn(model: Any, data: List[Any], kept_out: List[Any], loss_of: Any, folder
             steps = planned = max(5, int(minutes / (spent / 5)))
         if not math.isfinite(total):
             raise SystemExit("The training went wrong: the loss is not a number.")
-        if done % 10 == 0 or done == steps or done == 1:
-            print(f"step {done} of {steps}: loss {total:.4f}, {spent:.1f} minutes" + (f", {torch.cuda.max_memory_allocated() / 1e9:.1f} GB at most" if card else ""), flush=True)
+        if time.monotonic() - told > 50 or done == steps:  # a line a minute, so that nobody takes it for frozen
+            told = time.monotonic()
+            print(f"step {done} of {steps}: loss {total:.4f}, {spent:.1f} minutes, about {spent / done * (steps - done):.0f} left" + (f", {torch.cuda.max_memory_allocated() / 1e9:.1f} GB at most" if card else ""), flush=True)
         if done % max(10, steps // 5) == 0 or done == steps:
+            print("  now the ones kept out", flush=True)
             now = exam()
             history.append({"step": done, "kept_out": round(now, 4)})
             print(f"  loss {now:.4f} on the ones kept out", flush=True)
             if now <= best:
                 best = now
                 model.save_pretrained(folder / "addition")
+        going_on.save(best=best, history=history, order=order, done=done, steps=steps, planned=planned, spent=(time.monotonic() - began) / 60)
     if not (folder / "addition").exists():
         raise SystemExit("The training made nothing better on the examples that were kept out, so there is no new model.")
     (folder / "training.json").write_text(json.dumps({
         "base": base, "examples": len(data), "kept_out": len(kept_out), "steps": done, "minutes": round((time.monotonic() - began) / 60, 1), "rank": rank, "rate": rate,
         "card": torch.cuda.get_device_name(0) if card else "none", "history": history}, indent=1), encoding="utf-8")
+    going_on.done()
 
 
 def merge(folder: Path, tidy: bool = False) -> None:
