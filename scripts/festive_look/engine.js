@@ -38,8 +38,8 @@
   const radial = (c, x, y, r, stops, x1 = x, y1 = y) => { const g = c.createRadialGradient(x1, y1, 0, x, y, r); stops.forEach(([at, k]) => g.addColorStop(at, k)); return g; };
 
   // ---- the brush ----------------------------------------------------------------------------------------------------------
-  function brush(c, W, scale, colours) {
-    const own = new Map(), once = (key, make) => { if (!own.has(key)) own.set(key, make()); return own.get(key); };
+  function brush(c, W, scale, colours, own = new Map()) {
+    const once = (key, make) => { if (!own.has(key)) own.set(key, make()); return own.get(key); };
     const b = {
       c, W, scale, H: 100, rnd: chance(7), k: (n) => colours[((n % colours.length) + colours.length) % colours.length], many: colours.length, L: null,
       wide: W > 200, tall: W < 75, big: W > 200 ? 1.5 : 1,
@@ -52,7 +52,7 @@
       glow(x, y, r, colour, a = 1, flat = 1) { if (a <= 0.004) return; const q = b.L || c; q.save(); if (!b.L) q.globalCompositeOperation = "lighter"; q.globalAlpha = min(1, a); q.drawImage(halo(colour), x - r, y - r * flat, r * 2, r * 2 * flat); q.restore(); },
       bokeh(x, y, r, colour, a) { const q = b.L || c; q.globalAlpha = a; q.drawImage(bokeh(colour), x - r, y - r, r * 2, r * 2); q.globalAlpha = 1; },
       /** Drawn once in full detail, then only copied. w and h in units, 0, 0 is the middle. `soft`: out of focus. */
-      piece(key, w, h, draw, big = 1, soft = 0) { return once(`${key} ${soft ? "soft" : ""}${Math.ceil(Math.log2(max(1, big * scale)))}`, () => { const q = min(big * scale, 640 / max(w, h)), s = newCanvas(w * q, h * q), g = s.getContext("2d"); g.scale(q, q); g.translate(w / 2, h / 2); draw(g); const p = soft ? blurred(s, soft * q) : s; return { p, w, h }; }); },
+      piece(key, w, h, draw, big = 1, soft = 0) { const name = `${key} ${soft ? "soft" : ""}`, need = Math.ceil(Math.log2(max(1, big * scale))); for (let n = need; n < need + 3; n += 1) if (own.has(name + n)) return own.get(name + n); return once(name + need, () => { const q = min(big * scale, 640 / max(w, h)), s = newCanvas(w * q, h * q), g = s.getContext("2d"); g.scale(q, q); g.translate(w / 2, h / 2); draw(g); const p = soft ? blurred(s, soft * q) : s; return { p, w, h }; }); },
       place(piece, x, y, turn = 0, sx = 1, sy = sx, a = 1) { c.save(); c.globalAlpha = a; c.translate(x, y); if (turn) c.rotate(turn); c.scale(sx, sy); c.drawImage(piece.p, -piece.w / 2, -piece.h / 2, piece.w, piece.h); c.restore(); },
       once,
     };
