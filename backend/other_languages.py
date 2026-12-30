@@ -224,7 +224,7 @@ _LATIN = {  # (words that only this language has, words that English has as well
                  r"|khul[aei]|khult[aei]|khuleg[aei]|gaya|gayi|gaye|jaldi|abhi|wal[aei]|bhi|agar|toh|paisa|paise|rupaye|din|ghante|kamra|kamre|dena|dene|deni|lena|lene", r"ko|se|ho|band|me|pe|par|do|to|ya|hum|koi", ""),
 }
 _FOUND = {name: (re.compile(rf"(?<![\w'’])(?:{own})(?![\w-])", re.I), re.compile(rf"(?<![\w'’])(?:{shared})(?![\w-])", re.I), re.compile(letters, re.I) if letters else None) for name, (own, shared, letters) in _LATIN.items()}
-_MARATHI = re.compile(r"आहे|नाही|किती|कधी|कोण(?:ता|ती|ते)|कुठे|मध्ये|साठी|आणि|(?:चा|ची|चे|च्या)(?=[\s,.?!।]|$)|ळ")
+_MARATHI = re.compile(r"आहे|नाही|किती|कधी|कोण(?:ता|ती|ते|त्या)|दिवशी|वाजता|उद्या|(?:^|\s)मी(?=\s)|येईल|घेतल|(?:^|\s)काय(?=[\s?]|$)|पर्यंत|पाहिजे|(?:हो|जा|अस|शक|लाग|मिळ|दे|ये)त(?:ो|ात)(?=[\s?।.]|$)|असते|शकते|मला|माझ|तुम्ही|आम्ही|कुठे|मध्ये|साठी|आणि|(?:चा|ची|चे|च्या)(?=[\s,.?!।]|$)|ळ")
 _ENGLISH = re.compile(
     r"\b(?:the|is|are|what|which|how|who|when|where|why|does|did|can|could|may|for|with|my|and|or|of|you|your|it|we|our|there|this|that|has|have|had|from|to|an|at|i|i'm|please|if|not|any|much|many|will|would|should|must|get|need|open|closed|cost|room|rooms|after|before|until|today|tomorrow|day|days|be|been|free|student|students)\b", re.I)
 _ENGLISH_TOO = re.compile(r"\b(?:a|in|on|am|was|no|so|do|me|die|hat|man|war)\b", re.I)

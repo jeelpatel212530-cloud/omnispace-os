@@ -10,7 +10,7 @@ from unittest.mock import Mock, patch
 
 from backend import deps
 from backend.assistant import _claims_a_change
-from backend.assistant_model import _YES_AND_NO, _other_half, _right_english, _without_a_doubtful_yes, in_simple_english, in_their_language, not_english, numbers_in, still_english
+from backend.assistant_model import _YES_AND_NO, _other_half, _right_english, _without_a_doubtful_yes, in_simple_english, in_their_language, not_english, numbers_in, still_english, to_translate
 from backend.core import campus_timezone, utc_now
 from backend.knowledge import best_sentences, for_readers
 from backend.local_llm import ANSWER_TOKENS, SHORT_TOKENS, LocalModel
@@ -237,6 +237,25 @@ class TestWithAModel(ModelCase):
             self.assertEqual(worked_out(question, [sentence]), right, question)
         self.assertEqual(worked_out("We were 20 minutes late. What do we pay?", late) + worked_out("Which colour do three sets have?", uniform), [])
 
+    def test_what_a_word_means_and_how_it_is_written(self) -> None:
+        from backend.campus_words import LANGUAGES, _rows, meant, written
+        for question, language, wanted in (("ghode ki sawari ek baar ki kitne ki hai?", "hinglish", "ghode ki sawari = horse riding"), ("ग्रंथालयातून पुस्तके किती दिवस मिळतात?", "mr", "ग्रंथालयातून = library, पुस्तके = book"),
+                                           ("કટોકટી ક્યારે છે?", "gu", ""), ("கட்டணத்தை எங்கே செலுத்துவது?", "ta", "கட்டணத்தை = fee"), ("thesis kahan jama karun?", "hinglish", "")):
+            self.assertEqual(meant(question, language), wanted)
+        self.assertEqual(written("The thesis is handed in at the dean's office.", "hi"), ["thesis = शोध प्रबंध", "dean's office = डीन का कार्यालय"])
+        self.assertEqual(written("Vegetables are sold.", "de"), [])
+        letters = {"hi": "\u0900-\u097f", "mr": "\u0900-\u097f", "gu": "\u0a80-\u0aff", "ta": "\u0b80-\u0bff", "bn": "\u0980-\u09ff", "hinglish": "a-z"}
+        for english, _, theirs in _rows():
+            for language in LANGUAGES:
+                for word in theirs[language]:
+                    self.assertRegex(word, rf"^[{letters[language]} .:-]+$", english)
+
+    def test_marathi_is_not_hindi(self) -> None:
+        for text in ("भाजीपाला कोणत्या दिवशी विकला जातो?", "परीक्षा किती वाजता सुरू होते?", "प्रबंध काय असतो?", "फी किती पैसे लागतात?", "मला मदत पाहिजे", "वाचनालय शनिवारपर्यंत बंद असते का?"):
+            self.assertEqual(language_of(text), "mr", text)
+        for text in ("क्या दिवस भर कैंटीन खुली रहती है?", "छात्र यहाँ कब आते हैं और कब जाते हैं?", "फीस कितनी होती है?", "इसकी लागत क्या है?", "कल कौन से कमरे खाली होते हैं?", "परीक्षा कब होती है?", "क्या मैं कल आ सकता हूँ?", "मुझे मदद चाहिए"):
+            self.assertEqual(language_of(text), "hi", text)
+
     def test_short_names_of_days_count_too(self) -> None:
         self.assertEqual(weekdays_in("free Thu 31 Dec, 10:00 to 12:00"), {"Thursday"})
         self.assertEqual(weekdays_in("sat in 4 rooms"), set())
@@ -263,6 +282,13 @@ class TestWithAModel(ModelCase):
                     with self.subTest(question, lost=lost):
                         self.answers = [f"Which room is free for 59 people{lost} from 14:00 to 16:00?", *["-"] * 6]
                         self.assertRegex(self.ask(question)["response"], rf"\b0?{right.day}[./]0?{right.month}\b.*14:00.*16:00.*S102")
+
+    def test_the_words_of_a_college_come_with_the_question_and_the_answer(self) -> None:
+        """The small model did not know the Marathi word for vegetables, and made a horse cart of horse riding."""
+        self.answers = ["On which day are vegetables sold?", *["-"] * 6]
+        self.ask("भाजीपाला कोणत्या दिवशी विकला जातो?")
+        self.assertIn("भाजीपाला = vegetables", self.asked[0]["messages"][0]["content"])
+        self.assertNotIn("In the next text", to_translate("Wo ist A101?")[0]["content"])
 
     def test_yes_or_no_stands_first(self) -> None:
         for question, begin in (("Is S102 free now?", "Yes, S102 is free now"), ("Is there a class in S102 now?", "No, S102 is free now"), ("Is S102 busy now?", "No, S102 is free now"), ("What is on in S102 now?", "S102 is free now"), ("Is S102 free tomorrow from 11:00 to 12:00?", "Yes, S102 is free")):

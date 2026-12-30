@@ -20,6 +20,7 @@ from itertools import combinations
 from time import monotonic
 from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Sequence, Tuple
 
+from backend.campus_words import meant, written
 from backend.knowledge import Passage, words
 from backend.local_llm import LocalModelError
 from backend.other_languages import NAMES, language_of, say, surely_foreign, weekdays_in, with_its_day, with_its_half, with_its_place, with_right_day, with_what_is_lost, words_for
@@ -151,7 +152,9 @@ _CODE = re.compile(r"\b[A-Z]{1,4}-?\d{1,4}[A-Z]?\b")
 
 def to_translate(question: str) -> List[Dict[str, Any]]:
     """What the model gets to put a question into English."""
-    return [{"role": "system", "content": TRANSLATE.text + (HINDI_WORDS if language_of(question) == "hinglish" else "")}, {"role": "user", "content": question}]
+    language = language_of(question)
+    known = meant(question, language)
+    return [{"role": "system", "content": TRANSLATE.text + (HINDI_WORDS if language == "hinglish" else "") + (f"\nIn the next text: {known}." if known else "")}, {"role": "user", "content": question}]
 
 
 def in_simple_english(model: AiModel, question: str) -> Optional[str]:
@@ -187,7 +190,7 @@ _DONE_ABROAD = re.compile(r"\b(?:gebucht|reserviert|storniert|gemeldet|réservé
 def in_their_language(model: AiModel, answer: str, question: str) -> Optional[str]:
     """An English answer in the language of the question. None if a number or a code got lost or came in, or if it is still English."""
     language = language_of(question)
-    help_it = words_for(answer, language)
+    help_it = ", ".join(filter(None, (words_for(answer, language), *written(answer, language))))
     messages = [{"role": "system", "content": SAY_IN.text.format(language=NAMES[language]) + (f" Use these words: {help_it}." if help_it else "")}, {"role": "user", "content": answer}]
     was, codes = numbers_in(answer), set(_CODE.findall(answer))
     give_up_at = monotonic() + model.seconds
@@ -302,6 +305,8 @@ def ask_model(
             first += "Compared: " + " ".join(sizes) + "\n" if sizes else ""
             days = words_for(" ".join(s for _, s in near) or " ".join(p.text for p in found), language_of(question), only_days=True) if not_english(question) else ""
             first += f"Days: {days}\n" if days else ""
+            known = written(" ".join(s for _, s in near), language_of(question)) if near else []
+            first += f"Words: {', '.join(known)}\n" if known else ""
             there = ", ".join(n[:60] for n in names[:25])
             return (first + "\n" if first else "") + "\n\n".join(f"[{p.source}]\n{p.text}" for p in found) or "Nothing was found with these words." + (f" The documents are called: {there}. If one of them could hold it, search once more with its words." if there else "")
         if tool == "find_free_rooms":
