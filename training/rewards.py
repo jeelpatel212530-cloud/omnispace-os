@@ -58,7 +58,7 @@ def prefer(model: Any, pairs: List[Any], likely: Callable[[Any, int], Tuple[Any,
                 told = time.monotonic()
                 print(f"what it thinks before: {n} of {len(pairs)} pairs", flush=True)
             pair["before"] = tuple(float(now(pair, k)[0]) for k in (0, 1))
-            if (time.monotonic() - began) / 60 > minutes * 0.2:  # not more than there will be time for
+            if (time.monotonic() - began) / 60 > minutes * 0.2 and n >= together + 2:  # not more than there will be time for, and never so few that nothing is left to learn from
                 pairs = pairs[:n + 1]
                 break
     kept_out, data = pairs[:max(2, min(40, len(pairs) // 8))], pairs[max(2, min(40, len(pairs) // 8)):]
