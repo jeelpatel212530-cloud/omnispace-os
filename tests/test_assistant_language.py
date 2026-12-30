@@ -326,6 +326,12 @@ class TestWithAModel(ModelCase):
         self.answers = [look, "Yes, you may bring drinks as far as the door. Inside the studio they are not allowed.", "No, drinks stay outside of the studio."]
         self.assertEqual(self.ask("Can I bring drinks into the studio?")["response"], "No, drinks stay outside of the studio.")
 
+    def test_the_average_that_somebody_tells_is_no_invention(self) -> None:
+        self.add("The merit scholarship needs an average of at least 8.5 and no failed papers.", "Scholarships.txt")
+        self.answers = [[("search_documents", {"query": "merit scholarship"})], "No, 8.2 is not enough, it has to be at least 8.5.", "not needed"]
+        self.assertEqual(self.ask("My average is 8.2. Do I get the merit scholarship?")["response"], "No, 8.2 is not enough, it has to be at least 8.5.")
+        self.assertEqual(self.answers, ["not needed"])
+
     def test_a_yes_that_its_own_sentence_speaks_against_is_left_out(self) -> None:
         for question, said, right in (
             ("Is the greenhouse open on Sundays?", "Yes, the greenhouse is closed on Sundays.", "The greenhouse is closed on Sundays."),

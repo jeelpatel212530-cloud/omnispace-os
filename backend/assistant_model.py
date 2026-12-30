@@ -49,7 +49,7 @@ TOOLS = [
           instruction="Like 'Book A101 tomorrow 3 to 4 pm for Physics' or 'Report a broken projector in A101'"),
 ]
 NO_TOOL_YET = "You answered without a tool. Call the tool that fits this question now: {question}"
-NOT_GIVEN = "Your answer holds a number or a day that no tool gave: {numbers}. Say it again with the numbers of the tools only. If you add or multiply, write both numbers too, like '3 days at 7 are 21'."
+NOT_GIVEN = "Your answer holds a number or a day that no tool gave: {numbers}. Say your answer once more, in whole sentences and with the numbers of the tools only. If you add or multiply, write both numbers too, like '3 days at 7 are 21'."
 OTHER_LANGUAGE = "Answer once more, in the language of the question: {question}"
 CODES = "Write the codes of rooms exactly as they are, in Latin letters: {codes}. Say it once more in the language of the question."
 NOT_THERE = "The tools never used the word: {words}. Read again what they said. If it means the same thing in other words, say your answer once more. If it is about something else, say that you do not know."
@@ -363,6 +363,8 @@ def ask_model(
             given = given | {n for n in asked_for() & said if re.search(rf"\b(?:you(?:'ve|'re| have| are)|your|all)\s+{n}\b(?!\s*(?:rupees|percent|%|days|hours))", text, re.I)}
         # "Nobody may enter later than 30 minutes after the start, and it began 40 minutes ago": what the person told about themselves, with the same unit
         told = {(n, unit) for n, unit in quantities(question) if unit} if looked_up and _ABOUT_ME.search(question) else set()
+        if looked_up and _ABOUT_ME.search(question):  # "My average is 8.2"
+            given = given | {n for n in numbers_in(" ".join(re.findall(r"\d+[.,]\d{1,2}(?!\d)", question))) if re.search(rf"\d+[.,]{n}\b|\b{n}[.,]\d", text)}
         if told:
             given = given | {n for n, unit in quantities(text) if (n, unit) in told}
         # "900 and 350 rupees, so 550 less", or "1250 together": both parts from the tools, and only what was asked for
