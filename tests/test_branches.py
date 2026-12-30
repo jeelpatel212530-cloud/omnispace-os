@@ -364,6 +364,31 @@ class TestItsOwnDays(BranchCase):
         self.assertEqual(days(), {0, 1, 2, 3, 6})
         self.assertEqual(days(sundays=True), set(range(7)))
 
+    def test_days_off_chosen_here_are_those_of_the_year_calendar(self) -> None:
+        body = {"tenant_id": self.london, "role": "", "csv_text": "course_code,room_code,day,start_time,end_time\nCH101,A101,Thu/Fri,10:00,11:00", "apply": True,
+                "first_day": str(utc_now().date()), "last_day": str(utc_now().date() + timedelta(days=20))}
+        self.ok(self.call("POST", "/api/v1/etl/sanitize-csv", self.head_there, body))
+
+        def paused() -> set:
+            return {parse_iso(ev["start_time"]).weekday() for ev in self.store.schedules.values() if ev["tenant_id"] == self.london and ev.get("day_off")}
+
+        self.assertEqual(paused(), set())
+        self.ok(self.call("PATCH", f"{BASE}/{self.london}", self.admin, {"rest_days": [4, 5]}))
+        self.assertEqual(paused(), {4})
+        self.assertEqual(self.ok(self.call("GET", f"/api/v1/year/{self.london}", self.head_there))["rest_days"], [4, 5])
+        self.ok(self.call("PATCH", f"{BASE}/{self.london}", self.admin, {"rest_days": [6], "city": "London"}))
+        self.assertEqual(paused(), set())
+        del self.store.organizations[self.london]["rest_days"]  # nobody has chosen any there: the form sends the usual Sunday with everything else
+        self.ok(self.call("PATCH", f"{BASE}/{self.london}", self.admin, {"rest_days": [6], "city": "London"}))
+        self.assertNotIn("rest_days", self.store.organizations[self.london])
+
+    def test_a_visitor_sees_the_calendar_and_the_animations_of_a_branch(self) -> None:
+        for path in (f"/api/v1/year/{self.london}", f"/api/v1/animations/{self.london}"):
+            self.ok(self.call("GET", path, self.student, tenant_id=self.london))
+            self.assertEqual(self.call("GET", path, self.login("STANDARD_USER", OTHER, "s@other.example")).status_code, 403)
+        self.assertEqual(self.call("GET", f"/api/v1/animations/{self.london}/all", self.student).status_code, 403)
+        self.assertEqual(self.call("POST", f"/api/v1/year/{self.london}/entries", self.manager, {"name": "Mine", "first_day": "2027-02-12"}).status_code, 403)
+
     def test_nothing_runs_by_itself_in_a_closed_branch(self) -> None:
         self.assertIn(self.london, deps._open_institutions())
         self.ok(self.call("POST", f"{BASE}/{self.london}/closed", self.admin, {"closed": True}))

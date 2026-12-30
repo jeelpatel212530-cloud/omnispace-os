@@ -66,7 +66,8 @@ On the sign-in page the drawing fills the space behind the form.
   `kit.js` and `more.js` (people, houses, trees, fireworks, titles), `figures.js` (the goddesses, Ganesha, Krishna and what they need), `run.js` (levels for slow devices, the opening) and one
   file for each drawing.
 - A new drawing: a file with `R.scene("key", ...)`, its line in `SCENES` in `festive_draw.js`, its key in `SCENES` in `backend/festive.py`, and if it has a day, in `backend/festive_days.py`.
-  It must be a function of time only, leave a dark place for the words, and must not flash: no spot may change its brightness by a tenth more than three times a second. To see all of them on
+  It must be a function of time only, leave a dark place for the words, and must not flash: no spot may change its brightness by a tenth more than three times a second. A speed that changes at the
+  touch goes through `b.run(t, slow, fast, seconds)`; `t * speed` would make everything tremble while it changes. To see all of them on
   one page: `python scripts/festive_look/build_try.py page.html`.
 - The titles are set in Cinzel Decorative (SIL Open Font License, `frontend/festive/letters.LICENSE.txt`).
 - What an institution adds is checked again on the server: lists of allowed choices, colours as `#rrggbb`, words that are never read as code, pictures
