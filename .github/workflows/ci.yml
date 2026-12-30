@@ -223,6 +223,9 @@ jobs:
         env:
           PICTURES: pictures-animations
         run: python tests/e2e/test_festive.py
+      - name: The new look moves smoothly
+        if: ${{ !cancelled() }}
+        run: python tests/e2e/test_festive_look.py
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
