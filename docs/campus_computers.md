@@ -5,7 +5,7 @@ institution has already. So nobody has to pay for a large server, and what is as
 
 | Work | Where it is done |
 | --- | --- |
-| Drawing buildings, floors and the way to a room, flat and in 3D | On the phone or computer that shows them, by its own graphics card |
+| Drawing buildings, floors and the way to a room, flat and in 3D, also with materials and furniture | On the phone or computer that shows them, by its own graphics card |
 | Giving classes rooms, planning exams and invigilators | On a computer of the institution if one is connected. Small plans are done by the server itself |
 | Understanding the description of a building, reading a picture of a floor plan, open questions, finding documents by their meaning | By a language model on a computer of the institution, on its graphics card. Without one, fixed rules do it, as far as they understand it |
 | Pages, sign-in, bookings, attendance, sensors | On the server |

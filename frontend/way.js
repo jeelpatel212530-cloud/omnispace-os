@@ -24,7 +24,8 @@ window.way = (() => {
     if (buildingId !== shown.building_id || target !== asked) [goal, asked] = [target, target]; // not when only something live has changed
     const got = await api(`/api/v1/buildings/${encodeURIComponent(buildingId)}/model?tenant_id=${here()}`);
     if (shown.building_id !== got.building_id) floor = 1;
-    shown = got;
+    const same = shown.model && shown.building_id === got.building_id && JSON.stringify(shown.model) === JSON.stringify(got.model);
+    if (!same) shown = got; // an unchanged plan stays the same object, so that the detailed 3D view does not build everything anew
     $("buildingPlan").classList.toggle("hidden", !got.model);
     $("noBuildingPlan").classList.toggle("hidden", Boolean(got.model));
     $("noBuildingPlan").textContent = may("tab-building-plans") ? "Nobody has published a plan of this building yet. Draw it under Plan a building; then everybody sees it here and finds the way inside."
@@ -83,11 +84,15 @@ window.way = (() => {
     $("wayTo").value = id;
     return find();
   }
-  const view = planView.solid($("wayCanvas"), () => ({
-    parts: shown.model.parts, storey: shown.model.storey, floors: shown.model.floors.length, size: shown.model.size, only: $("wayOneFloor").checked ? floor : 0,
-    chosen: roomPart()?.id || "", lines: mine()?.lines || [] }), (hit) => { if (hit?.space_id) choose(hit.space_id).catch((err) => toast(err.message, true)); });
-  actions.wayFloor = ({ floor: n }) => { floor = Number(n); draw(); };
-  actions.wayView = ({ view: v }) => { solid = v === "3d"; draw(); };
+  const view = planView.both("way", () => ({
+    parts: shown.model.parts, storey: shown.model.storey, floors: shown.model.floors.length, size: shown.model.size, title: state.data.buildings.find((b) => b.building_id === shown.building_id)?.name || "", only: $("wayOneFloor").checked ? floor : 0, floor, isFree: (p) => Boolean(p.space_id) && roomById(p.space_id)?.live_state === "AVAILABLE",
+    chosen: roomPart()?.id || "", lines: mine()?.lines || [] }), (hit) => {
+    if (hit) floor = hit.floor;
+    if (hit?.space_id) choose(hit.space_id).catch((err) => toast(err.message, true));
+    else draw();
+  });
+  actions.wayFloor = ({ floor: n }) => { floor = Number(n); view.open(); draw(); };
+  actions.wayView = ({ view: v }) => { solid = v === "3d"; if (!solid) view.close(); draw(); };
   actions.wayTurn = ({ move }) => view.move(move);
   actions.wayPart = ({ id }) => choose(id);
   $("waySvg").addEventListener("keydown", (e) => {

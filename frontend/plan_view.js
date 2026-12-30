@@ -1,6 +1,7 @@
 /*
- * A plan of a building in 3D, drawn on a canvas without a library, by the computer or phone that shows it. Used for planning
- * (building_plans.js) and by everybody who looks for a room (way.js).
+ * A plan of a building in 3D, drawn by the computer or phone that shows it. Used for planning (building_plans.js) and by everybody who
+ * looks for a room (way.js). There are two views: a simple one on a canvas without a library, solid(), and a detailed one with materials,
+ * light and furniture (building_3d.js), loaded when somebody opens it. both() shows the detailed one where the device can do it.
  */
 const planView = (() => {
   const WALKS = ["corridor", "lobby"];
@@ -122,5 +123,105 @@ const planView = (() => {
     });
     return { draw, look, move: (name) => { turn(...MOVES[name]); } };
   }
-  return { WALKS, SHAFTS, doorEnds, solid };
+  // ---- the detailed view, and the simple one where it cannot be ------------------------------------
+  const views = {};
+  let scripts = null;
+  /** Three.js and our own three files, one after the other. They stand in index.html with their version. */
+  function loadDetailed() {
+    scripts ||= [...document.querySelectorAll("script.for-3d")].reduce((before, { dataset }) => before.then(() => new Promise((resolve, reject) => {
+      const script = document.createElement("script");
+      script.src = dataset.src;
+      script.onload = resolve;
+      script.onerror = () => { script.remove(); reject(new Error("not loaded")); };
+      document.head.append(script);
+    })), Promise.resolve()).catch((err) => { scripts = null; throw err; });
+    return scripts;
+  }
+  const KEPT = "omnispace_simple_3d"; // "1": the simple view was chosen on this device, "0": the detailed one, whatever we think of the device
+  const remembered = () => { try { return localStorage.getItem(KEPT) || ""; } catch { return ""; } };
+  const remember = (value) => { try { localStorage.setItem(KEPT, value); } catch { /* a private window may refuse it */ } };
+
+  /**
+   * `id`: "way" or "design", what the elements of index.html begin with. `scene` as for solid(), and {floor, isFree}. `press` gets the part
+   * that somebody pressed, or null.
+   */
+  function both(id, scene, press) {
+    const $of = (name) => $(`${id}${name}`);
+    const simple = solid($of("Canvas"), scene, press);
+    let detailed = null;
+    let outside = true;
+    let hadWay = false;
+    let where = "";
+    let why = ""; // the detailed view is not there
+    let broken = false;
+    const lasting = () => $of("Simple").checked || broken;
+    const says = () => (why || (where ? `You are in ${where}. Drag to look around, press on the floor to walk there, or use + and −.`
+      : "Rooms, doors, stairs and sizes are from the plan. Windows, furniture, lamps, pictures, materials and everything around the building are made up. Two fingers move the building."));
+    function show() {
+      const is = Boolean(detailed) && !lasting();
+      $of("Canvas").classList.toggle("hidden", is);
+      $of("Detail").classList.toggle("hidden", !is);
+      $of("Names").classList.toggle("hidden", !is);
+      $of("More").classList.toggle("hidden", !is);
+      $of("SimpleOnly").classList.toggle("hidden", is);
+      $of("Says").textContent = is || why ? says() : "";
+      if (!is) return simple.draw();
+      const s = scene();
+      const way = Boolean(s.lines?.length);
+      if (way && !hadWay) outside = false; // the way is inside
+      hadWay = way;
+      detailed.draw();
+      const inside = detailed.isInside();
+      $of("More").querySelector("[data-does=outside]").setAttribute("aria-pressed", String(outside && !inside));
+      $of("More").querySelector("[data-does=inside]").setAttribute("aria-pressed", String(inside));
+      $of("More").querySelector("[data-does=inside]").textContent = inside ? "Step back out" : "Stand inside";
+      $of("Says").textContent = says();
+      return undefined;
+    }
+    function tell({ where: place, slow, lost }) {
+      if (place !== undefined) { where = place; $of("Says").textContent = says(); }
+      if (slow && remembered() !== "0") { why = "This device is slow with the detailed view, so this is the simple one. Take the tick away to see the detailed one anyway."; $of("Simple").checked = true; setTimeout(show); }
+      if (lost) { why = "The detailed view has stopped on this device, so this is the simple one."; broken = true; setTimeout(show); }
+    }
+    function draw() {
+      if (detailed || lasting()) return show();
+      show();
+      $of("Says").textContent = "Loading the detailed view...";
+      return loadDetailed().then(() => {
+        if (detailed || lasting()) return;
+        if (!building3d.possible()) { broken = true; why = "This device or browser cannot draw the detailed view, so this is the simple one."; $of("Simple").disabled = true; $of("Simple").checked = true; show(); return; }
+        try {
+          detailed = building3d.solid($of("Detail"), $of("Names"), () => ({ ...scene(), outside }), (hit) => { if (hit) outside = false; press(hit); if (hit) detailed.toPart(hit); }, tell);
+        } catch (err) { console.warn("The detailed 3D view did not start", err); broken = true; why = "The detailed view did not start on this device, so this is the simple one."; }
+        show();
+      }, () => { why = "The detailed view could not be loaded, so this is the simple one. Check your connection."; show(); why = ""; });
+    }
+    $of("Simple").checked = remembered() === "1";
+    $of("Simple").addEventListener("change", () => { remember($of("Simple").checked ? "1" : "0"); why = ""; draw(); });
+    /** The view over the whole window, for small screens. */
+    function large(on = !$of("Solid").closest("[data-large]").classList.contains("is-large")) {
+      const box = $of("Solid").closest("[data-large]");
+      box.classList.toggle("is-large", on);
+      document.body.classList.toggle("has-large", on);
+      const button = $of("Solid").querySelector("[data-does=large]");
+      button.textContent = on ? "Close" : "Large";
+      button.setAttribute("aria-pressed", String(on));
+      draw();
+    }
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape") views[id].close(); });
+    const view = views[id] = { get detailed() { return detailed; }, draw, look: simple.look, large, open: () => { outside = false; }, close: () => { if ($of("Solid").closest(".is-large")) large(false); },
+      move: (name) => (detailed && !lasting() ? detailed : simple).move(name),
+      outside() { if (detailed.isInside()) detailed.stand(null); outside = true; show(); },
+      inside() {
+        if (detailed.isInside()) { detailed.stand(null); return show(); }
+        const { parts, chosen, floor } = scene();
+        const here = parts.filter((p) => p.floor === floor);
+        outside = false;
+        detailed.stand(parts.find((p) => p.id === chosen && p.floor === floor && !["stairs", "lift"].includes(p.kind)) || here.find((p) => WALKS.includes(p.kind) && p.doors.some((d) => d.out)) || here.find((p) => WALKS.includes(p.kind)) || here[0]);
+        return show();
+      } };
+    return view;
+  }
+  actions.buildingView = ({ which, does }) => { views[which][does](); };
+  return { WALKS, SHAFTS, doorEnds, solid, both, views };
 })();

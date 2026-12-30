@@ -35,7 +35,7 @@ OpenAI, Claude, Gemini, Ollama, vLLM and others with the same form; choice, stan
 | Asked for | State |
 |---|---|
 | From a sentence to a checked plan, with what is missing or contradicts | Yes: `building_plans.py`, `test_building_plans` |
-| 2D and 3D, choose and move rooms, versions, undo and redo, publish with all rooms | Yes |
+| 2D and 3D, choose and move rooms, versions, undo and redo, publish with all rooms | Yes. **New**: a detailed 3D view with materials, light, doors, windows and furniture, to walk in; windows and furniture are made up, and the page says so: `building_3d.js`, `test_building_3d`, `test_detailed_3d` |
 | Rules on size, doors, corridors, stairs, lifts, collisions, neighbours | Yes: `plan_geometry.py`, `test_generated_plans` |
 | Export | SVG, DXF, JSON; **new** glTF for Blender and other 3D programs |
 | Import | From a description, DXF, PDF, SVG, scans and photos, with a person who compares it before it counts, and OmniSpace's own JSON. **Not** from DWG, Revit or IFC: `plan_files.py`, `plan_sight.py`, `test_plan_reading`, [plans_from_drawings.md](plans_from_drawings.md) |

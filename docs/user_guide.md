@@ -5,7 +5,7 @@ You see only the parts that are for you and that your institution uses. With pic
 ## Everybody
 
 - **Rooms:** what is free now, and until when. Scanning the code at a door opens that room.
-- **Find your way:** the building flat and in 3D, and the way from its entrance to a room, also without steps. *Where am I?* shows how far the buildings are and opens Google Maps. Your position stays on
+- **Find your way:** the building flat and in 3D, and the way from its entrance to a room, also without steps. In 3D you can press a room and *Stand inside*; windows and furniture there are made up. On a slow phone tick *Simple drawing*. *Where am I?* shows how far the buildings are and opens Google Maps. Your position stays on
   your phone. It cannot tell the floor or the corridor: inside, scan the code at a door and start from there.
 - **Places:** parking, playground, cafe, pool, hostel and others that your institution entered, with their opening times. Some can be booked.
 - **Repairs:** say what is broken. You see when it is done.
