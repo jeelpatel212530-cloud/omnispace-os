@@ -9,7 +9,7 @@ from unittest.mock import Mock, patch
 
 from backend import deps
 from backend.assistant import _claims_a_change
-from backend.assistant_model import _YES_AND_NO, _other_half, in_simple_english, in_their_language, not_english, numbers_in, still_english
+from backend.assistant_model import _YES_AND_NO, _other_half, _without_a_doubtful_yes, in_simple_english, in_their_language, not_english, numbers_in, still_english
 from backend.knowledge import best_sentences, for_readers
 from backend.local_llm import ANSWER_TOKENS, SHORT_TOKENS, LocalModel
 from backend.other_languages import SAY, language_of, weekdays_in, with_its_day, with_its_half, with_its_place, with_right_day, with_what_is_lost, words_for
@@ -220,6 +220,7 @@ class TestWithAModel(ModelCase):
         self.assertEqual(worked_out("What would two sandwiches and one juice cost?", corner), ["2 sandwich for 110 rupees and 1 juice for 35 rupees are 145 rupees together."])
         self.assertEqual(worked_out("How much is a juice and a coffee?", corner), [])
         self.assertEqual(worked_out("What does a full meal cost for 4 people?", ["A full meal costs 65 rupees and a small one 40 rupees."]), ["4 times 65 rupees is 260 rupees."])
+        self.assertEqual(worked_out("What do I pay if I keep a table for half a year?", ["A table costs 45 rupees a month."]), ["6 months at 45 rupees each are 270 rupees."])
         exam = ["Candidates must be in the room 20 minutes before the start.", "Nobody may enter later than 30 minutes after the start."]
         self.assertEqual(compared("The exam began 40 minutes ago.", exam), ["40 minutes is more than 30 minutes, so that is over the limit."])
         self.assertEqual(compared("Is it enough to come 10 minutes before?", exam[::-1])[0][:34], "10 minutes is less than 20 minutes")
@@ -324,6 +325,16 @@ class TestWithAModel(ModelCase):
         self.assertEqual(self.ask("Do I have to bring my own cup into the studio?")["response"], "No, you do not need to bring your own cup.")
         self.answers = [look, "Yes, you may bring drinks as far as the door. Inside the studio they are not allowed.", "No, drinks stay outside of the studio."]
         self.assertEqual(self.ask("Can I bring drinks into the studio?")["response"], "No, drinks stay outside of the studio.")
+
+    def test_a_yes_that_its_own_sentence_speaks_against_is_left_out(self) -> None:
+        for question, said, right in (
+            ("Is the greenhouse open on Sundays?", "Yes, the greenhouse is closed on Sundays.", "The greenhouse is closed on Sundays."),
+            ("I have to cancel. Do I get my money back?", "Yes, if you cancel 3 days before, you get it back.", "If you cancel 3 days before, you get it back."),
+            ("Do I need to pack lunch?", "Yes, you need to pack nothing, it is included.", "You need to pack nothing, it is included."),
+            ("Is the gym closed on Sundays?", "Yes, it is closed on Sundays.", "Yes, it is closed on Sundays."), ("Can I pay by card?", "Yes, you can pay by card.", "Yes, you can pay by card."),
+            ("Is there a gym?", "Yes. It is not expensive.", "Yes. It is not expensive."),
+        ):
+            self.assertEqual(_without_a_doubtful_yes(said, question), right)
 
     def test_yes_it_is_not_allowed_is_a_no_in_hindi_too(self) -> None:
         self.add("Food and drinks stay outside of the studio.", "Studio.txt")

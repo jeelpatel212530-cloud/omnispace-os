@@ -63,7 +63,7 @@ _YES_AND_NO = re.compile(
     r"|s[íi]\b.*\b(?:no\s+(?:está|se)\s+permit\w+|no\s+(?:se\s+)?puedes?|prohibid\w+)\b|oui\b.*(?:pas\s+(?:permis|autorisé|possible)|interdit|ne\s+p(?:eut|ouvez|eux)\s+pas)"
     r"|(?:जी,?\s?)?(?:हाँ|हां).*(?:अनुमति\s+नहीं|नहीं\s+अनुमत|नहीं\s+(?:\S+\s+){0,3}सकत|मना\s+है|वर्जित)|હા\b.*(?:મંજૂરી\s+નથી|મનાઈ|શકતા\s+નથી)|(?:हो|होय)\b.*(?:परवानगी\s+नाही|शकत\s+नाही|मनाई))", re.I | re.S)
 OVER = "This was worked out and is right: {sizes} So your yes cannot be right. Say your answer once more in the same language, and give the limit."
-_MAY_I = re.compile(r"\b(?:may|can|could|will\s+(?:you|they|i|we)|am\s+i|are\s+we|is\s+it|allowed|possible|let\s+(?:me|us)|still)\b(?![^?]*\btoo\s+(?:late|early|much|many|long|big)\b)", re.I)
+_MAY_I = re.compile(r"\b(?:may|can|could|will\s+(?:you|they|i|we)|am\s+i|are\s+we|is\s+it|do\s+(?:i|we)\s+(?:still|get)|allowed|possible|let\s+(?:me|us)|still)\b(?![^?]*\btoo\s+(?:late|early|much|many|long|big)\b)", re.I)
 _MUST_I = re.compile(r"(?:may|can|must|should|do|does|am|are|is)\s+(?:i|we|my|it\s+(?:allowed|permitted|all\s+right|ok|okay|possible|forbidden))\b(?!\s+(?:have\s+(?:a|an|any)|booked|teach|use\s+(?:it|this)))", re.I)
 _YES = r"\W*(?:yes|ja|s[íi]|oui|haan?|हाँ|हां|જી\s+હા|હા|होय|हो|ஆம்|ஆமாம்|হ্যাঁ)(?![\w\u0900-\u0dff])"
 _NO_FOR = {r"^(?:जी,?\s?)?(?:हाँ|हां)(?=[\s,])": "नहीं", r"^હા(?=[\s,])": "ના", r"^(?:हो|होय)(?=[\s,])": "नाही"}  # "हां, ... नहीं अनुमत है"
@@ -463,6 +463,7 @@ def ask_model(
         done.text = "No" + done.text.strip()[3:]  # "Yes, it is not allowed to bring coffee"
     if re.match(r"(?:do|does|must|should|will)\b", question.strip(), re.I) and re.match(r"yes,?\s+(?:it|you|they|we|i)\s+(?:do(?:es)?\s+not|don't|doesn't)\s+(?:need|have)\s+to\b", done.text.strip(), re.I):
         done.text = "No" + done.text.strip()[3:]  # "Do I have to?" - "Yes, you do not need to"
+    done.text = _without_a_doubtful_yes(done.text.strip(), question)
     first = re.split(r"(?<=[.!?।])\s", done.text.strip())[0]
     if (no := next((no for yes, no in _NO_FOR.items() if re.match(yes, first)), "")) and _YES_AND_NO.search(first) and re.match(r"(?:is|are|may|can|could)\b", (in_english or "").strip(), re.I):  # the same in other languages
         done.text = re.sub(next(yes for yes, n in _NO_FOR.items() if n == no), no, done.text.strip(), count=1)
@@ -480,6 +481,24 @@ def ask_model(
         return done
     done.sources = [s for s, text in sources.items() if _used(done.text, text)][:3] or list(sources)[:1]
     return done
+
+
+_HEDGED = re.compile(r"\b(?:closed|nothing|only|not|no\s+longer|forbidden|never|cannot|without|unless|nobody|none|too\s+(?:late|early|many|much|big|small))\b|n't\b", re.I)
+
+
+def _without_a_doubtful_yes(answer: str, question: str) -> str:
+    """
+    "Is it open on Sundays?" - "Yes, the greenhouse is closed on Sundays." What stands behind the yes is right much more often than the yes itself. So the yes
+    is left out where the rest of its sentence speaks against it or makes a condition, and the question does not have the same word.
+    """
+    first = re.match(r"yes,?\s+(?P<rest>[^.!?]+)", answer, re.I)
+    if not first or not re.match(r"(?:is|are|am|can|could|may|do|does|will|would|must|should)\b|.*[.!]\s+(?:is|are|can|could|may|do|does|will|would)\b", question.strip(), re.I | re.S):
+        return answer
+    against = _HEDGED.search(first["rest"])
+    if re.match(r"(?:if|only|but|when|unless|provided)\b", first["rest"], re.I) or against and not re.search(rf"\b{re.escape(against[0])}", question, re.I):
+        rest = answer[first.start("rest"):]
+        return rest[0].upper() + rest[1:]
+    return answer
 
 
 def _only_asks(answer: str, question: str) -> bool:

@@ -305,8 +305,14 @@ _WORDS = _words()
 _WORD = re.compile(r"(?<![\w\u0900-\u0dff-])(?:" + "|".join(re.escape(w) for w in sorted(_WORDS, key=len, reverse=True)) + r")(?![\w\u0900-\u0dff]|-\w)", re.I)
 
 
+_SPANS = ((re.compile(r"\bhalf\s+a\s+year\b", re.I), "6 months"), (re.compile(r"\bhalf\s+an\s+hour\b", re.I), "30 minutes"), (re.compile(r"\ba\s+fortnight\b", re.I), "14 days"),
+          (re.compile(r"\ba\s+(?:whole|full)\s+year\b", re.I), "12 months"))
+
+
 def in_digits(text: str) -> str:
     """Numbers that are written as words as digits: "forty-five days" is "45 days"."""
+    for written, meant in _SPANS:
+        text = written.sub(meant, text)
     return _WORD.sub(lambda m: str(_WORDS[m[0].lower()]), digits(text))
 
 
