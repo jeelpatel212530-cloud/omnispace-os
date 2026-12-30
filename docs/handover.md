@@ -11,7 +11,7 @@ Worth knowing before you change something there:
 - The role in the token is the one at home. Take role and institution from `_current_session()`, never from the token itself: `_in_branch()` puts in what the person is where they are looking.
 - `store.spaces`, `store.schedules` and the others in `layout.ON_DEMAND` can lack an institution that nobody uses. `store._assert_tenant()` loads it; a job uses `persistence.looking()` or `persistence.change()`; `store.count()` counts without loading. `buildings`, people, repairs and settings are always there.
 - To test that nobody notices, set `LOADED_DATA_MB` to 0: `tests/test_loaded_on_demand.py` does.
-- **Joining with the other two branches by hand:** `claude/interactive-3d` also changes `core.py`, `index.html`, `sw.js` and `sync_asset_version.py`; `claude/assistant-training` also changes `assistant.py`. Different places, so both sides stay; run `scripts/sync_asset_version.py` afterwards.
+- **Joining with the other two branches by hand:** tried on 30 December. `claude/interactive-3d`: `index.html`, `kiosk.html`, `sw.js` and `version.json` (only the numbers of the version: run `scripts/sync_asset_version.py`), `api.md` (run `scripts/make_reference.py`), this file and `test_access_control.py` (both sides stay). `claude/assistant-training`: only the list of choices in `ci.yml`.
 - `scripts/make_branches_tryout.py` makes one file with sixteen invented branches to try without a server.
 
 ## 29 December 2026, night: a detailed 3D view, on `main`
