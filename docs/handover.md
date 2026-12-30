@@ -3,15 +3,15 @@
 Written on 26 December 2026 and kept up to date by each Claude session. For the next one.
 State and order of work are in `progress.md`; this is only what one cannot see from the code.
 
-## 30 December 2026: branches in other cities and countries, on the branch `claude/branches-worldwide`
+## 30 December 2026: branches in other cities and countries, on `main`
 
-Jeel asked whether an organisation can have branches around the world, with the heavy work on its own resources. Built from `main` (`9431e13`); not in `main` and not deployed before Jeel says so. What it does and how it is built: [branches.md](branches.md).
+Jeel asked whether an organisation can have branches around the world, with the heavy work on its own resources. Built on the branch `claude/branches-worldwide`; Jeel said "Put it into main" (12:15). It is not deployed. What it does and how it is built: [branches.md](branches.md).
 Worth knowing before you change something there:
 - A branch is an institution. Whatever is per institution is per branch already. Only what is meant for the whole organisation needs `family()` of `backend/branches.py`: limits of a plan, calls of a language model, an address that may be used once.
 - The role in the token is the one at home. Take role and institution from `_current_session()`, never from the token itself: `_in_branch()` puts in what the person is where they are looking.
 - `store.spaces`, `store.schedules` and the others in `layout.ON_DEMAND` can lack an institution that nobody uses. `store._assert_tenant()` loads it; a job uses `persistence.looking()` or `persistence.change()`; `store.count()` counts without loading. `buildings`, people, repairs and settings are always there.
 - To test that nobody notices, set `LOADED_DATA_MB` to 0: `tests/test_loaded_on_demand.py` does.
-- **Joining with the other two branches by hand:** tried on 30 December. `claude/interactive-3d`: `index.html`, `kiosk.html`, `sw.js` and `version.json` (only the numbers of the version: run `scripts/sync_asset_version.py`), `api.md` (run `scripts/make_reference.py`), this file and `test_access_control.py` (both sides stay). `claude/assistant-training`: only the list of choices in `ci.yml`.
+- **For whoever joins later** (`claude/interactive-3d`, `claude/festive-animations`, `claude/assistant-training`): bring `main` into your branch first (`git merge origin/main`, no force), run all tests there, and only then ask about `main`. New collections of an institution belong into `layout.py` as before, and into `ON_DEMAND` there if they can get large; what holds for one campus (days off, a calendar, a look) holds for one branch. What has to be joined by hand, tried on 30 December before anything else changed: `claude/interactive-3d`: `index.html`, `kiosk.html`, `sw.js` and `version.json` (only the numbers of the version: run `scripts/sync_asset_version.py`), `api.md` (run `scripts/make_reference.py`), this file and `test_access_control.py` (both sides stay). `claude/assistant-training`: only the list of choices in `ci.yml`.
 - `scripts/make_branches_tryout.py` makes one file with sixteen invented branches to try without a server.
 
 ## 29 December 2026, night: a detailed 3D view, on `main`

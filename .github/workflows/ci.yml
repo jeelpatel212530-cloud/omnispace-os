@@ -176,9 +176,9 @@ jobs:
         if: ${{ !cancelled() }}
         run: python tests/e2e/test_every_button.py
 
-  # While something is being built. Its log says what passed; the job itself never fails, so green means nothing here.
+  # While something is being built: only the check that matters now, or all of them on one computer.
   one-check:
-    name: One browser check, a trial (green says nothing, read the log)
+    name: One browser check
     if: ${{ inputs.only == 'one browser check' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -195,7 +195,11 @@ jobs:
       - env:
           CHECK: ${{ inputs.check }}
         run: |
-          case "$CHECK" in "") python tests/e2e/test_playwright_e2e.py; python tests/e2e/test_daily_jobs.py; python tests/e2e/test_every_button.py ;; *" in "*) python tests/e2e/test_every_button.py "$CHECK" ;; *) python tests/e2e/test_daily_jobs.py $CHECK ;; esac || echo "TRIAL FAILED"
+          case "$CHECK" in
+            "") bad=0; for t in test_playwright_e2e test_daily_jobs test_every_button; do python "tests/e2e/$t.py" || bad=1; done; exit $bad ;;
+            *" in "*) python tests/e2e/test_every_button.py "$CHECK" ;;
+            *) python tests/e2e/test_daily_jobs.py $CHECK ;;
+          esac
 
   detailed-3d:
     name: Detailed 3D view, on a laptop, on a phone and where it cannot be
