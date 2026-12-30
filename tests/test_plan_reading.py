@@ -256,6 +256,22 @@ class TestNames(DrawingCase):
         self.assertEqual(self.names(now).json()["to_ask"].get("1", 0), max(0, left - 24))
         self.assertIn("eyes", " ".join(n["text"] for n in now["notes"]))
 
+    def test_a_room_that_is_read_differently_twice_is_doubtful(self) -> None:
+        from unittest import mock
+        plan = self.read("photo.png", as_file(drawings.draw(drawings.plan(BLOCK), labels=False)))
+        first = {str(n): {"text": f"N{n:03d}\nOffice", "kind": "office"} for n in range(1, 13)}
+        again = {str(13 - n): {"text": f"n{n:03d} OFFICE" if n != 5 else "N006\nOffice", "kind": "office"} for n in range(1, 13)}  # the rooms are in the other order; how it is written does not count
+        self.answers = [{"rooms": first}, {"rooms": again}]
+        with mock.patch("backend.building_plans.READ_AGAIN", 0.0):  # a slow computer is asked once
+            self.assertFalse([p for p in self.names(plan).json()["layout"]["parts"] if "words" in p.get("unsure", ())])
+        self.assertEqual(len(self.asked), 1)
+        plan = self.read("photo2.png", as_file(drawings.draw(drawings.plan(BLOCK), labels=False)))
+        self.asked.clear()
+        self.answers = [{"rooms": first}, {"rooms": again}]
+        now = self.names(plan).json()
+        self.assertEqual([(p["code"], "words" in p["unsure"]) for p in now["layout"]["parts"] if "words" in p.get("unsure", ())], [("N005", True)])
+        self.assertEqual(len(self.asked), 2)
+
     def test_a_cupboard_in_which_the_model_sees_nothing_is_no_room(self) -> None:
         plan = self.read("photo.png", as_file(drawings.draw(drawings.plan(BLOCK), labels=False)))
         kept = self.store.building_plan_versions[f"{plan['plan_id']}:{plan['version']}"]["layout"]["parts"]
@@ -305,7 +321,7 @@ class TestNames(DrawingCase):
         res = self.names(plan)
         self.assertEqual(res.status_code, 200, res.text)
         self.assertIn("LH-101", [p["code"] for p in res.json()["layout"]["parts"]])
-        self.assertEqual(len(self.asked), 1)
+        self.assertEqual(len(self.asked), 2)  # the first and the second reading, and not both once more
 
     def test_a_sketch_without_walls_is_read_by_the_model(self) -> None:
         sketch = pen.paper(1000, 700)

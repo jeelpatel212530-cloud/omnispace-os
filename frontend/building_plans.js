@@ -220,7 +220,7 @@
     const room = isRoom(p);
     const door = p.doors[0];
     const built = Boolean(plan.drawing);
-    const guessed = (p.unsure || []).map((u) => ({ kind: "what it is", code: "its number", seats: "its seats", shape: "its shape, because it has more corners than a rectangle" })[u]);
+    const guessed = (p.unsure || []).map((u) => ({ kind: "what it is", code: "its number", seats: "its seats", shape: "its shape, because it has more corners than a rectangle", words: "what is written in it: read twice, and it was not the same both times" })[u]);
     const kinds = [...all.kinds.map((k) => [k.kind, k.title]), ...(built ? Object.entries(all.others) : [])].map(([k, t]) => `<option value="${k}" ${k === p.kind ? "selected" : ""}>${esc(t)}</option>`).join("");
     fill("designChosen", `<h3>${esc(nameOf(p))}</h3>${guessed.length ? `<p><span class="badge WARNING">Guessed</span> ${esc(guessed.join(", "))}. <button type="button" class="btn small" data-act="partIsRight">It is right</button></p>` : ""}<form id="designPartForm" class="form-grid">
       ${room ? `<label>Code <input name="code" maxlength="20" value="${esc(p.code)}" required /></label><label>Name <input name="name" maxlength="100" value="${esc(p.name)}" /></label>

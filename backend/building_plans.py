@@ -25,7 +25,7 @@ from backend.core import ConflictError, OmniSpaceStore, iso_now
 from backend.local_llm import LocalModelError
 from backend.plan_files import read_plan, too_many
 from backend.plan_geometry import KINDS, NOT_CERTIFIED, Layout
-from backend.plan_reading import ON_ONE_SHEET, ask_names, ask_rooms, describe, finished, floor_of_sheet, floor_parts, hard_to_read, how_large, json_in, understood, words_in
+from backend.plan_reading import ON_ONE_SHEET, ask_rooms, ask_twice, describe, finished, floor_of_sheet, floor_parts, hard_to_read, how_large, json_in, understood, words_in
 from backend.plan_words import check_spec, complete, only_said, read_words
 from backend.prompts import DESIGN
 from backend.spatial_ai import _scrub_training_pii
@@ -34,6 +34,7 @@ from backend.way_inside import Ways
 MOST_PLANS, MOST_VERSIONS, MOST_TEXT = 30, 60, 4000
 NAMES_READ = "Names read from the drawing"
 LARGEST_NICHE = 6.0  # square metres; smaller spaces without a word are no rooms
+READ_AGAIN = 60.0  # seconds; a model of the institution that reads twelve rooms faster reads them twice, and what differs is marked
 _LARGE_FROM = {  # what how_large() says -> for people, and whether somebody has to check it first of all
     "length": ("How large everything is comes from the length that you gave.", False), "units": ("How large everything is comes from the drawing program.", False),
     "scale": ("How large everything is comes from the scale that is written on the sheet.", False), "sizes": ("How large everything is comes from the sizes that are written in the rooms.", False),
@@ -242,7 +243,8 @@ class BuildingPlans:
         if not sees["own"] and not (outside and sees["outside"]):
             raise ValueError("Your institution has no language model that sees pictures. Name the rooms by hand: press a room, then type.")
         key = (tenant_id, plan_id, version, floor, outside)
-        found, by = self._once(key, lambda: ask_names({"picture": kept["picture"], "rooms": [[p["seen"]] for p in some]}, list(range(len(some))), self._asker(tenant_id, outside)))
+        sheet = {"picture": kept["picture"], "rooms": [[p["seen"]] for p in some]}
+        found, by, doubtful = self._once(key, lambda: ask_twice(sheet, list(range(len(some))), self._asker(tenant_id, outside), READ_AGAIN if sees["own"] and not outside else 0.0))  # a service outside costs money each time
         if not by:
             self._answers.pop(key, None)  # so that trying again asks again
             raise ConflictError("The language model did not answer. Try it again, or name the rooms by hand.")
@@ -264,6 +266,8 @@ class BuildingPlans:
                 describe(part, understood(words), kind, codes, written)
                 if part["kind"] != was:
                     part["doors"] = []
+                if n in doubtful:
+                    part["unsure"] = [*part.get("unsure", []), "words"]
         # A window, a basin, a cupboard: small, no word in it, and the model does not know it as anything.
         sizes = sorted(p["w"] * p["d"] for p in layout["parts"] if p["floor"] == floor and p["kind"] in KINDS)
         most = min(LARGEST_NICHE, 0.2 * sizes[len(sizes) // 2]) if sizes else 0.0
