@@ -2272,6 +2272,32 @@ def a_branch_in_another_country(browser: Browser) -> None:
     admin.close()
 
 
+def the_page_to_try_branches(browser: Browser) -> None:
+    """scripts/make_branches_tryout.py: one file, also inside another page that gives it no rights, on a phone."""
+    with tempfile.TemporaryDirectory() as folder:
+        file = Path(folder) / "try.html"
+        subprocess.run([sys.executable, str(ROOT / "scripts" / "make_branches_tryout.py"), str(file)], check=True, env={**os.environ, "PYTHONPATH": str(ROOT)}, timeout=120)
+        for size in (LAPTOP, PHONE):
+            context = browser.new_context(viewport=size, is_mobile=size is PHONE, has_touch=size is PHONE)
+            outer = context.new_page()
+            errors: list[str] = []
+            outer.on("pageerror", lambda e, errors=errors: errors.append(str(e)))
+            outer.on("request", lambda r, errors=errors: errors.append(f"asked for {r.url[:100]}") if r.url.startswith("http") else None)
+            outer.set_content('<style>body{margin:0}iframe{border:0;width:100vw;height:100vh}</style><iframe sandbox="allow-scripts"></iframe>')
+            outer.evaluate("(text) => { document.querySelector('iframe').srcdoc = text; }", file.read_text())
+            inner = outer.frame_locator("iframe")
+            expect(inner.locator("#branchesCount")).to_have_text("16 branches in 14 countries", timeout=20000)
+            assert inner.locator("#branchMap .branch-dot").count() >= 8
+            wide = outer.frames[1].evaluate(TOO_WIDE)
+            assert wide["page"] <= 0 and not wide["found"], wide
+            inner.locator(".branch-card", has=inner.locator("h3", has_text="Tokyo")).get_by_role("button", name="Open", exact=True).click()
+            expect(inner.locator("#branchButton")).to_contain_text("Tokyo")
+            expect(inner.locator("#roomMap .room").first).to_be_visible()
+            unanswered = outer.frames[1].evaluate("() => window.unanswered")
+            assert not unanswered and not errors, f"{unanswered} {errors}"
+            context.close()
+
+
 CHECKS = [
     signed_out_shows_and_asks_nothing, every_role_loads_only_its_own_institution, slow_sign_in_still_gives_the_right_page, each_role_sees_what_it_can_use,
     signing_out_leaves_nothing, nothing_is_too_wide_on_a_phone, first_room_is_on_the_first_phone_screen, the_counters_add_up, works_with_the_keyboard,
@@ -2279,7 +2305,7 @@ CHECKS = [
     attendance_from_the_list_to_the_report, parts_plan_and_look, tasks_of_several_steps, looking_ahead_and_what_if, a_code_in_class_a_correction_and_a_forecast, empty_rooms_are_freed_and_given_back, own_storage_with_a_key_that_does_not_work,
     student_reports_a_fault_and_staff_repair_it, buildings_and_rooms_are_changed_and_deleted, places_are_added_found_and_booked, shifts_equipment_and_walking_times, visitor_from_request_to_leaving, advanced_tools_answer_in_words, admin_runs_the_institution, extra_rights_count_at_once, a_head_makes_roles_for_their_people, no_right_opens_a_page_that_is_refused, the_admin_chooses_who_answers_questions, voice_is_loaded_when_it_is_used,
     everything_has_a_name_for_a_screen_reader, platform_asks_and_the_admin_sees_it_first, new_institution_gets_one_first_step, door_tablet, nothing_from_the_data_runs_as_a_script,
-    a_branch_in_another_country,
+    a_branch_in_another_country, the_page_to_try_branches,
 ]
 
 

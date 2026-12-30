@@ -3,6 +3,17 @@
 Written on 26 December 2026 and kept up to date by each Claude session. For the next one.
 State and order of work are in `progress.md`; this is only what one cannot see from the code.
 
+## 30 December 2026: branches in other cities and countries, on the branch `claude/branches-worldwide`
+
+Jeel asked whether an organisation can have branches around the world, with the heavy work on its own resources. Built from `main` (`9431e13`); not in `main` and not deployed before Jeel says so. What it does and how it is built: [branches.md](branches.md).
+Worth knowing before you change something there:
+- A branch is an institution. Whatever is per institution is per branch already. Only what is meant for the whole organisation needs `family()` of `backend/branches.py`: limits of a plan, calls of a language model, an address that may be used once.
+- The role in the token is the one at home. Take role and institution from `_current_session()`, never from the token itself: `_in_branch()` puts in what the person is where they are looking.
+- `store.spaces`, `store.schedules` and the others in `layout.ON_DEMAND` can lack an institution that nobody uses. `store._assert_tenant()` loads it; a job uses `persistence.looking()` or `persistence.change()`; `store.count()` counts without loading. `buildings`, people, repairs and settings are always there.
+- To test that nobody notices, set `LOADED_DATA_MB` to 0: `tests/test_loaded_on_demand.py` does.
+- **Joining with the other two branches by hand:** `claude/interactive-3d` also changes `core.py`, `index.html`, `sw.js` and `sync_asset_version.py`; `claude/assistant-training` also changes `assistant.py`. Different places, so both sides stay; run `scripts/sync_asset_version.py` afterwards.
+- `scripts/make_branches_tryout.py` makes one file with sixteen invented branches to try without a server.
+
 ## 29 December 2026, night: a detailed 3D view, on `main`
 
 Jeel asked whether 2D and 3D can be drawn in more detail and said yes to a new view with materials, light, doors, windows and furniture, drawn by each person's own device. Built on the branch `claude/detailed-3d-view`; Jeel saw the pictures of the second version and said "Put it into main" (22:50). It is not deployed.

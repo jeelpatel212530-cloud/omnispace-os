@@ -2,7 +2,7 @@
 
 Made by `scripts/make_reference.py` from the running app. The full description, with every field, is at `/openapi.json` of a server.
 
-337 operations in 57 parts.
+342 operations in 58 parts.
 
 - **Signing in:** the browser gets a cookie after the sign-in. A program sends `Authorization: Bearer <token>`. Sensors send `X-Connector-Key`.
 - **Institution:** `{target_tenant_id}` is the id of the institution. Somebody else's gives `403`.
@@ -123,6 +123,16 @@ Made by `scripts/make_reference.py` from the running app. The full description, 
 | `PUT` | `/api/v1/bms/spaces/{space_id}/device` | Set Bms Device |
 | `POST` | `/api/v1/bms/spaces/{space_id}/throttle` | Throttle Bms |
 | `POST` | `/api/v1/bms/unlock` | Unlock Bms |
+
+## Branches
+
+| | Address | What it does |
+|---|---|---|
+| `GET` | `/api/v1/branches/{target_tenant_id}` | All branches of the organisation with their local time, and what the person may do in each. |
+| `POST` | `/api/v1/branches/{target_tenant_id}` | A new branch, empty, with the plan and the settings of the organisation. Whoever is named as its admin gets that role when they sign in. |
+| `POST` | `/api/v1/branches/{target_tenant_id}/move-building` | A building of this branch, with its rooms and drawings, goes to another one. |
+| `PATCH` | `/api/v1/branches/{target_tenant_id}/{branch_id}` | Where a branch is, its time zone, its free days, and who may look around. Its own admin can do that, and the admins of the main branch. |
+| `POST` | `/api/v1/branches/{target_tenant_id}/{branch_id}/closed` | Nobody but the admins of the main branch gets into a closed branch. Nothing is deleted, and it can be opened again. |
 
 ## Building plans
 

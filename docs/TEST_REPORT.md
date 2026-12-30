@@ -186,6 +186,27 @@ that every kind of furniture is made. That the finest setting draws without an e
 
 Render's free plan has 512 MB.
 
+### Many branches
+
+30 December, `python -m tests.worldwide --branches 60 --size 11`: one invented organisation with 60 branches in as many time zones, 17,820 rooms, 332,640 classes and 13,200 people. SQLite, one worker, a cloud computer with 4 processors.
+Render's free plan has 512 MB and a tenth of a processor, so its times are longer; they were not measured there.
+
+| | Everything in memory, as until now | Only the branches in use (`LOADED_DATA_MB`, 100) |
+|---|---|---|
+| Memory after the start | 1,037 MB | **120 MB** |
+| Memory at most, after opening all 60 one after the other | 1,088 MB | **273 MB** |
+| Start | 5.8 s | 3.6 s |
+| Everything a page of the main campus needs (27 rooms) | 127 ms | 21 ms |
+| A branch with 297 rooms, open already | 202 ms | 89 ms |
+| The same branch, the first to open it | | 192 ms |
+| All branches on one page | 19 ms | 12 ms |
+| A question to the assistant | 392 ms | 41 ms |
+
+With 300 small branches (27 rooms and 504 classes each): 110 MB after the start, 231 MB at most, 31 ms for the page with all of them.
+
+What our server still carries: the records in the database. Those 60 branches need 326 MB in PostgreSQL, about 5.4 MB each. Neon's free plan had 1 GB and 5 GB of transfer a month on 29 December (neon.com/docs/introduction/plans), so by my sum about 180 such
+branches fit, and a sleeping branch can be opened about a thousand times a month before the transfer is used up.
+
 ### Language model
 
 | | Result |
