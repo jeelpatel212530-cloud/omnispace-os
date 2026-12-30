@@ -174,6 +174,8 @@ def _right_english(question: str, said: str) -> Optional[str]:
     was, now = numbers_in(question), numbers_in(said)
     if not said or len(said) > 2 * len(question) + 60 or said.rstrip(".!") in TRANSLATE.text.split("\n")[0] or re.search(r"\b(?:kitn[aei]|kaun[ -]?s[aei]|hai|hain)\b", said) or not_english(said) or not said.isascii() and _script(said) != "LATIN" or set(_CODE.findall(question)) != set(_CODE.findall(said)):
         return None
+    if weekdays_in(said) - weekdays_in(question):  # "Quel jour faut-il rendre l'instrument ?" became "Return the instrument on Saturday"
+        return None
     small = {str(n) for n in range(25)}  # "two" may become 2, and "3 baje" 15:00
     return said if was <= _given([said]) | {str(int(n) - 12) for n in now if 12 < int(n) < 24} and now <= _given([question]) | small else None
 

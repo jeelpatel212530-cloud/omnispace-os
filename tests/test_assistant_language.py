@@ -9,7 +9,7 @@ from unittest.mock import Mock, patch
 
 from backend import deps
 from backend.assistant import _claims_a_change
-from backend.assistant_model import _YES_AND_NO, _other_half, _without_a_doubtful_yes, in_simple_english, in_their_language, not_english, numbers_in, still_english
+from backend.assistant_model import _YES_AND_NO, _other_half, _right_english, _without_a_doubtful_yes, in_simple_english, in_their_language, not_english, numbers_in, still_english
 from backend.knowledge import best_sentences, for_readers
 from backend.local_llm import ANSWER_TOKENS, SHORT_TOKENS, LocalModel
 from backend.other_languages import SAY, language_of, weekdays_in, with_its_day, with_its_half, with_its_place, with_right_day, with_what_is_lost, words_for
@@ -364,6 +364,12 @@ class TestWithAModel(ModelCase):
         self.answers = ["Until what time is the practice room open?", [("search_documents", {"query": "practice room"})], *["अभ्यास कक्ष 22:45 बजे तक खुले रहते हैं।"] * 2]
         self.assertIn("22:45", self.ask("अभ्यास कक्ष कितने बजे तक खुले रहते हैं?")["response"])
         self.assertIn("free", self.ask("Until what time are rooms available today?")["response"])
+
+    def test_a_translation_with_a_day_that_nobody_named_is_asked_for_again(self) -> None:
+        self.assertIsNone(_right_english("Quel jour faut-il rendre l'instrument au plus tard ?", "Return the instrument on Saturday at the latest."))
+        self.assertEqual(_right_english("Ist am Samstag offen?", "Is it open on Saturday?"), "Is it open on Saturday?")
+        self.assertEqual(_right_english("शनिवार को कब खुलता है?", "When does it open on Saturday?"), "When does it open on Saturday?")
+        self.assertEqual(_right_english("shanivaar ko kab khulta hai?", "When does it open on Saturday?"), "When does it open on Saturday?")
 
     def test_haan_that_means_nahi(self) -> None:
         self.add("The farm shop is open on Fridays. Only cash is taken.", "Shop.txt")
