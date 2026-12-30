@@ -243,10 +243,10 @@ class TestWithAModel(ModelCase):
                                            ("કટોકટી ક્યારે છે?", "gu", ""), ("கட்டணத்தை எங்கே செலுத்துவது?", "ta", "கட்டணத்தை = fee"), ("thesis kahan jama karun?", "hinglish", "")):
             self.assertEqual(meant(question, language), wanted)
         self.assertEqual(written("The thesis is handed in at the dean's office.", "hi"), ["thesis = शोध प्रबंध", "dean's office = डीन का कार्यालय"])
-        self.assertEqual(written("Vegetables are sold.", "de"), [])
+        self.assertEqual((written("Vegetables are sold.", "de"), written("Two copies are handed in at the dean's office.", "fr")), ([], ["dean's office = bureau du doyen"]))
         letters = {"hi": "\u0900-\u097f", "mr": "\u0900-\u097f", "gu": "\u0a80-\u0aff", "ta": "\u0b80-\u0bff", "bn": "\u0980-\u09ff", "hinglish": "a-z"}
         for english, _, theirs in _rows():
-            for language in LANGUAGES:
+            for language in LANGUAGES if "hi" in theirs else ():
                 for word in theirs[language]:
                     self.assertRegex(word, rf"^[{letters[language]} .:-]+$", english)
 

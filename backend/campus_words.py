@@ -107,6 +107,28 @@ south | दक्षिण | dakshin | દક્ષિણ | दक्षिण |
 east | पूर्व/पूर्वी | purab/poorv | પૂર્વ | पूर्व | கிழக்கு | পূর্ব
 west | पश्चिम/पश्चिमी | paschim | પશ્ચિમ | पश्चिम | மேற்கு | পশ্চিম
 """.strip()
+# The same for three languages that the model knows well: only words of a college that it mixes up. English | Spanish | French | German
+_IN_EUROPE = """
+dean's office | decanato | bureau du doyen | Dekanat
+principal | director | directeur | Direktor
+porter | portero/conserje | concierge/gardien | Pförtner
+deposit | depósito/fianza | caution | Kaution/Pfand
+fine | multa | amende | Strafe/Bußgeld
+gown | toga | toge | Talar
+hostel | residencia | foyer/résidence | Wohnheim
+canteen | comedor/cafetería | cantine | Mensa
+thesis | tesis/trabajo de fin de carrera | mémoire | Abschlussarbeit
+transcript | expediente académico | relevé de notes | Notenübersicht
+locker | taquilla | casier | Schließfach
+certificate | certificado | certificat/attestation | Bescheinigung
+extension (more time) | prórroga | prolongation | Verlängerung
+half price | mitad de precio | moitié prix | halber Preis
+stable (for horses) | establo | écurie | Stall
+glasses | gafas | lunettes | Brille
+sick room | enfermería | infirmerie | Krankenzimmer
+archivist | archivero | archiviste | Archivar
+""".strip()
+EUROPE = ("es", "fr", "de")
 _ALSO_ENGLISH = {"price": "costs?|prices?", "fee": "fees?|charges?", "illness": "ill|illness|sick", "opens": "opens?|is open", "closes": "closes?|closed", "allowed": "allowed|permitted", "forbidden": "forbidden|not allowed|prohibited", "staff": "staff|employees?",
                  "free of charge": "free of charge|for free|costs nothing", "stable (for horses)": "stables?", "extension (more time)": "extension", "swimming pool": "swimming pool", "trip": "trips?|excursions?|tours?", "waste": "waste|rubbish|garbage",
                  "glasses": "glasses|spectacles", "compulsory": "compulsory|mandatory|obligatory|must", "registration": "registration|register", "deadline": "deadline|last day", "clothes": "clothes|clothing", "vegetables": "vegetables?", "fish": "fish", "exam": "exams?|examinations?"}
@@ -116,23 +138,23 @@ MOST = 14  # words for one text; a small model loses its way in a long list
 @lru_cache(maxsize=1)
 def _rows() -> List[Tuple[str, "re.Pattern[str]", Dict[str, List[str]]]]:
     rows = []
-    for line in _TABLE.splitlines():
+    for languages, line in [*((LANGUAGES, line) for line in _TABLE.splitlines()), *((EUROPE, line) for line in _IN_EUROPE.splitlines())]:
         english, *theirs = (part.strip() for part in line.split("|"))
-        rows.append((english, re.compile(rf"\b(?:{_ALSO_ENGLISH.get(english, re.escape(english) + 's?')})\b", re.I), {of: words.split("/") for of, words in zip(LANGUAGES, theirs, strict=True)}))
+        rows.append((english, re.compile(rf"\b(?:{_ALSO_ENGLISH.get(english, re.escape(english) + 's?')})\b", re.I), {of: words.split("/") for of, words in zip(languages, theirs, strict=True)}))
     return rows
 
 
 @lru_cache(maxsize=1)
 def _in_questions() -> Dict[str, List[Tuple["re.Pattern[str]", str, str]]]:
     """For each language what to look for. In Indian letters an ending may follow, but never something before it; a short word has to stand alone."""
-    found: Dict[str, List[Tuple[re.Pattern[str], str, str]]] = {of: [] for of in LANGUAGES}
+    found: Dict[str, List[Tuple[re.Pattern[str], str, str]]] = {of: [] for of in (*LANGUAGES, *EUROPE)}
     for english, there, theirs in _rows():
         for of, words in theirs.items():
             for word in words:
                 if of == "hinglish" and there.search(word):  # "thesis" needs no translation
                     continue
                 word = word.removesuffix("ம்") if of == "ta" and len(word) > 5 else word  # கட்டணம் becomes கட்டணத்தை
-                ending = r"(?![\w\u0900-\u0dff])" if of == "hinglish" or len(word) < 4 else r"[\u0900-\u0dff]{0,7}"
+                ending = r"(?![\w\u0900-\u0dff])" if of in ("hinglish", *EUROPE) or len(word) < 4 else r"[\u0900-\u0dff]{0,7}"
                 if word != "-" and word.lower() != english:
                     found[of].append((re.compile(rf"(?<![\w\u0900-\u0dff]){re.escape(word)}{ending}", re.I), word, english))
     for of in found:
@@ -154,9 +176,9 @@ def meant(question: str, language: str) -> str:
 def written(english: str, language: str) -> List[str]:
     """["vegetables = भाजीपाला"]: how to write the words of an English text in this language."""
     left, said = english, []
-    for name, pattern, theirs in sorted(_rows(), key=lambda row: -len(row[0])):  # "dean's office" before "office"
+    for _, pattern, theirs in sorted((row for row in _rows() if language in row[2]), key=lambda row: -len(row[0])):  # "dean's office" before "office"
         hit = pattern.search(left)
-        if hit and language in theirs and theirs[language][0] != "-":
+        if hit and theirs[language][0] != "-":
             said.append((english.find(hit[0]), f"{hit[0].lower()} = {theirs[language][0]}"))
             left = pattern.sub(" ; ", left)
     return [text for _, text in sorted(said)[:MOST]]
