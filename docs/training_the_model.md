@@ -64,12 +64,13 @@ A newer model of the same size, Qwen 3.5 4B, was about as good on the 73 questio
 4. **Comparison.** The same exam again. `verdict` takes the new model only if it is clearly better on the sealed questions (less than 5 % chance that it was luck) **and** not worse with hidden orders, things nobody knows, things that are not allowed, other languages and wishes for a task.
 
 **The bar for the pilot** (30 December 2026): 98 % of the hidden questions right and nothing made up. Because 214 questions cannot tell 98 % from 95 %, there are 556 now, about four invented colleges; with 98 % of them right the true share lies between 96.5 % and 98.9 % in 95 of 100 cases.
-The result counts what was made up, "I do not know", obeyed orders and other mistakes apart, and looks in every answer, the right ones too, for numbers that stand in no document. Something made up without a number is only found where a question asks for it. On one card alone only the first 214 are asked, for lack of time.
+The result counts what was made up, "I do not know", obeyed orders and other mistakes apart, and looks in every answer, the right ones too, for numbers that stand in no document. Something made up without a number is only found where a question asks for it. In a single sitting with one card only the first 214 are asked, for lack of time.
 
 The model with rewards goes into the last exam only if it did better than the one without on the questions that were worked with.
 
-`notebooks/train_assistant.ipynb` does 3 and 4 in Google Colab or in Kaggle, and finds out itself where it is. With Kaggle's two cards (T4 x2) one card learns while the other answers the questions, and there is time to see every example twice; the memory of two cards does not add up. In Kaggle it has to run as a saved version (Save Version > Save & Run All), because a page that nobody uses is ended after a while.
-Every five minutes the training saves all it needs to go on, and `--keep` copies that and the answers of the exams into the folder that Kaggle keeps, so after a stop the same notebook goes on. Kaggle's terms
+`notebooks/train_assistant.ipynb` does 3 and 4 in Google Colab or in Kaggle, and finds out itself where it is. With Kaggle's two cards (T4 x2) one card learns while the other answers the questions, and there is time to see every example twice; the memory of two cards does not add up. In Kaggle it runs best as a saved version (Save Version > Save & Run All), because a page that nobody uses is ended after a while.
+**It can be spread over several short sittings**, each on a new computer: every five minutes the training saves all it needs to go on, and `--keep` copies that, the answers of the exams and the drawn plans to where the next sitting finds them, in Colab into Google Drive (folder OmniSpace, about 3 GB), in Kaggle into `/kaggle/working`
+(kept with *Persistence: Files only*, or as the output of a version that is added as input). *training in two sittings* tries that on two of GitHub's computers. Kaggle's terms
 (22 June 2025) allow "internal, personal, non-commercial use" only; Colab's (13 August 2026) say nothing about commercial use. `training/check_apart.py` proves that no question, document or fact of any of the exams is in the examples; `training/gather.py` leaves out what comes near.
 
 ## The model that reads floor plans
