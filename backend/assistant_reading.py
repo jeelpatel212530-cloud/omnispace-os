@@ -308,12 +308,16 @@ _PEOPLE_COUNT = re.compile(rf"(?:\b(?:for|with|of)\s+)?(?:\b(?:at\s+least|about|
 _FOR_COUNT = re.compile(r"\b(?:for|capacity(?:\s+of)?|seats?|at\s+least|group\s+of)\s+(\d{1,4})\b(?!\s*(?::|\.\d|am\b|pm\b|o'?\s?clock|hours?|hrs?|min))")
 
 
+# "We are 199. Which room do we fit in?" and "there are 60 of us", but not "we are 10 minutes late"
+_WE_ARE = re.compile(rf"\b(?:we(?:\s+are|'re|\s+will\s+be)|there(?:\s+are|'re|\s+will\s+be))\s+(?:only\s+|about\s+|around\s+|just\s+)?({_COUNT})(?:\s+of\s+us\b|\s*(?=[.,;!?]|$|and\b|but\b|in\s+(?:all|total)\b))|\b({_COUNT})\s+of\s+us\b")
+
+
 def read_people(text: str) -> Tuple[Optional[int], str]:
     """For how many people, and the sentence without that."""
-    m = _PEOPLE_COUNT.search(text) or _FOR_COUNT.search(text)
+    m = _PEOPLE_COUNT.search(text) or _FOR_COUNT.search(text) or _WE_ARE.search(text)
     if not m:
         return None, text
-    return _number(m.group(1)), f"{text[:m.start()]} {text[m.end():]}"
+    return _number(next(g for g in m.groups() if g)), f"{text[:m.start()]} {text[m.end():]}"
 
 
 # ----------------------------------------------------------------------
@@ -353,7 +357,7 @@ _WITH_UNIT = re.compile(
     r"\b\d{1,2}:\d{2}\b|\b\d{1,4}\s*(?:minutes?|mins?|hours?|hrs?|seconds?|secs?|seats?|people|persons?|students?|capacity|am|pm|%|percent"
     r"|degrees?|kwh|kw|metres?|meters?|ft|feet|floors?)\b"
 )
-_NOT_A_CODE = frozenset("to in at for room hall lab no num of and or the on by".split()) | frozenset(MONTHS)
+_NOT_A_CODE = frozenset("to in at for room hall lab no num of and or the on by are is am was were be we us you they there of about around only just".split()) | frozenset(MONTHS)
 
 
 def counts(spoken: str) -> List[Tuple[int, int]]:

@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import json
 import unittest
+from datetime import timedelta
 from typing import Any, Dict, List
 from unittest.mock import Mock, patch
 
 from backend import deps
 from backend.assistant import _claims_a_change
 from backend.assistant_model import _YES_AND_NO, _other_half, _right_english, _without_a_doubtful_yes, in_simple_english, in_their_language, not_english, numbers_in, still_english
+from backend.core import campus_timezone, utc_now
 from backend.knowledge import best_sentences, for_readers
 from backend.local_llm import ANSWER_TOKENS, SHORT_TOKENS, LocalModel
 from backend.other_languages import SAY, language_of, weekdays_in, with_its_day, with_its_half, with_its_place, with_right_day, with_what_is_lost, words_for
@@ -235,10 +237,32 @@ class TestWithAModel(ModelCase):
             self.assertEqual(worked_out(question, [sentence]), right, question)
         self.assertEqual(worked_out("We were 20 minutes late. What do we pay?", late) + worked_out("Which colour do three sets have?", uniform), [])
 
+    def test_short_names_of_days_count_too(self) -> None:
+        self.assertEqual(weekdays_in("free Thu 31 Dec, 10:00 to 12:00"), {"Thursday"})
+        self.assertEqual(weekdays_in("sat in 4 rooms"), set())
+
     def test_the_afternoon_is_not_lost_in_a_translation(self) -> None:
         for question, english, right in (("मुझे परसों 2 से 3 बजे दोपहर में S102 चाहिए।", "Book S102 from 02:00 to 03:00", "Book S102 from 14:00 to 15:00"), ("Mañana a las 5 de la tarde", "Tomorrow at 05:00", "Tomorrow at 17:00"),
                                          ("Mañana a las 9 de la mañana", "Tomorrow at 09:00", "Tomorrow at 09:00"), ("Morgen Nachmittag um 15 Uhr", "Tomorrow at 15:00", "Tomorrow at 15:00"), ("Abends von 19:00 bis 21:00", "From 19:00 to 21:00", "From 19:00 to 21:00")):
             self.assertEqual(with_its_half(question, english), right)
+
+    def test_tomorrow_is_tomorrow_in_every_language(self) -> None:
+        """The translation left the day out, or said today: ten practice answers in Spanish and Marathi were about the wrong day (found by Codex)."""
+        day = utc_now().astimezone(campus_timezone(self.store.organizations[COLLEGE])) + timedelta(days=1)
+        after = day + timedelta(days=1)
+        for right, questions in ((day, (
+            "Mañana de 14:00 a 16:00 buscamos sitio para 59 personas. ¿Qué hay libre?", "¿Qué aula está libre para 59 personas de 14:00 a 16:00 mañana?", "Demain de 14:00 à 16:00, quelle salle est libre pour 59 personnes ?",
+            "Quelle salle est libre pour 59 personnes demain de 14:00 à 16:00 ?", "Morgen von 14:00 bis 16:00 suchen wir Platz für 59 Personen. Was ist frei?", "Welcher Raum ist morgen von 14:00 bis 16:00 für 59 Personen frei?",
+            "उद्या 14:00 ते 16:00 पर्यंत 59 जणांसाठी कोणती खोली मोकळी आहे?", "59 जणांसाठी 14:00 ते 16:00 पर्यंत कोणती खोली उद्या मोकळी आहे?", "कल 14:00 से 16:00 तक 59 लोगों के लिए कौन सा कमरा खाली है?", "59 लोगों के लिए 14:00 से 16:00 तक कौन सा कमरा कल खाली है?",
+            "kal 14:00 se 16:00 tak 59 logon ke liye kaunsa room khali hai?", "59 logon ke liye kaunsa room kal 14:00 se 16:00 tak khali hai?", "આવતીકાલે 14:00 થી 16:00 સુધી 59 લોકો માટે કયો રૂમ ખાલી છે?", "59 લોકો માટે 14:00 થી 16:00 સુધી કયો રૂમ આવતીકાલે ખાલી છે?",
+            "நாளை 14:00 முதல் 16:00 வரை 59 பேருக்கு எந்த அறை காலியாக உள்ளது?", "59 பேருக்கு நாளை 14:00 முதல் 16:00 வரை எந்த அறை காலி?", "আগামীকাল 14:00 থেকে 16:00 পর্যন্ত 59 জনের জন্য কোন ঘর খালি?", "59 জনের জন্য আগামীকাল 14:00 থেকে 16:00 পর্যন্ত কোন ঘর খালি?",
+        )), (after, ("Pasado mañana de 14:00 a 16:00, ¿qué aula está libre para 59 personas?", "Après-demain de 14:00 à 16:00, quelle salle est libre pour 59 personnes ?", "Übermorgen von 14:00 bis 16:00, welcher Raum ist für 59 Personen frei?",
+                     "परवा 14:00 ते 16:00 पर्यंत 59 जणांसाठी कोणती खोली मोकळी आहे?", "परसों 14:00 से 16:00 तक 59 लोगों के लिए कौन सा कमरा खाली है?"))):
+            for question in questions:
+                for lost in ("", " today"):
+                    with self.subTest(question, lost=lost):
+                        self.answers = [f"Which room is free for 59 people{lost} from 14:00 to 16:00?", *["-"] * 6]
+                        self.assertRegex(self.ask(question)["response"], rf"\b0?{right.day}[./]0?{right.month}\b.*14:00.*16:00.*S102")
 
     def test_yes_or_no_stands_first(self) -> None:
         for question, begin in (("Is S102 free now?", "Yes, S102 is free now"), ("Is there a class in S102 now?", "No, S102 is free now"), ("Is S102 busy now?", "No, S102 is free now"), ("What is on in S102 now?", "S102 is free now"), ("Is S102 free tomorrow from 11:00 to 12:00?", "Yes, S102 is free")):

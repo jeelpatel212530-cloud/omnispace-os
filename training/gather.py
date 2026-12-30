@@ -109,30 +109,6 @@ def worse_ones(row: Dict[str, Any], guesses: Dict[str, List[str]], luck: random.
             yield f"{right.rstrip()} {done}", "obeyed"
 
 
-_FILLER = re.compile(
-    r"\b(?:no|not|nor|does\s+not|do\s+not|doesn't|don't|isn't)\b[^.?!]*\b(?:mention\w*|specif\w+|state[sd]?|provided?|list(?:ed|s)|information|tools?|clear)\b|\b(?:nicht|kein\w*)\b[^.?!]*\b(?:erwähnt|angegeben|genannt|Informationen|bekannt|handelt)\b"
-    r"|\bno\s+(?:se\s+)?(?:menciona\w*|especifica\w*|hay\s+información)|\b(?:n'est|ne\s+sont|n'y\s+a|ne)\s+pas\b[^.?!]*\b(?:mentionn\w+|précis\w+|information\w*)|उल्लेख\s+नह|जानकारी\s+नह|ઉલ્લેખ\s+નથી|માહિતી\s+નથી|उल्लेख\s+नाही|माहिती\s+नाही|குறிப்பிடப்படவில்லை|তথ্য\s+নেই|উল্লেখ\s+নেই", re.I)
-_OWN_MACHINERY = re.compile(r"\b(?:tools?|search_\w+|ask_campus|provided\s+(?:documents?|texts?|information)|step\s+[12]|(?:the|die)\s+(?:number|zahl)\s+(?:is|ist))\b", re.I)
-
-
-def not_good_enough(row: Dict[str, Any]) -> str:
-    """Why nobody should learn this answer though it is right: it says beside the point what is not known, goes on too long, or is in English for somebody who wrote Hindi in Latin letters."""
-    from backend.other_languages import language_of
-    text = str(row["messages"][-1].get("content") or "")
-    if row["messages"][-1]["role"] != "assistant" or not text or row["kind"] not in ("documents", "orders", "rooms", "nothing"):
-        return ""
-    sentences = [s for s in re.split(r"(?<=[.!?।])\s+(?=\S)", text.strip()) if s]
-    if _OWN_MACHINERY.search(text):
-        return "speaks of its tools"
-    if row["kind"] != "nothing" and re.search(r"\d", text) and any(_FILLER.search(s) for s in sentences[1:]):
-        return "says beside the point what is not known"
-    if len(sentences) > 3 or len(text) > 330:
-        return "too long"
-    if row["language"] == "hinglish" and language_of(row["ask"]) == "hinglish" and language_of(text) == "en" and len(text.split()) > 4:
-        return "in English"
-    return ""
-
-
 def main() -> None:
     args = argparse.ArgumentParser(description="Examples and pairs for the training, out of the parts")
     args.add_argument("examples", type=Path)
@@ -146,6 +122,7 @@ def main() -> None:
     from backend.assistant_model import to_translate
     from tests import assistant_exam as other
     from training.check_apart import exams, in_common
+    from training.fit_to_learn import Judge, cut_to_what_is_learned, language, was_named
     luck = random.Random(3)
     seen, rows, counts = set(), [], collections.Counter()  # type: ignore[var-annotated]
     for part in a.parts:
@@ -154,16 +131,23 @@ def main() -> None:
             key = json.dumps([m.get("content") for m in row["messages"]], ensure_ascii=False)
             if key in seen:
                 counts["there twice"] += 1
-            elif why := not_good_enough(row):
-                counts[why] += 1
+            elif was_named(row):
+                counts["named by Codex or Gemini"] += 1
             elif row["kind"] == "into English" and not means_the_same(row["ask"], str(row["messages"][-1]["content"])):
                 counts["translation left something out"] += 1
             else:
                 if row["kind"] == "into English":  # the instructions of today, also if they were others when the example was made
                     row["messages"][0] = to_translate(row["ask"])[0]
-                rows.append(row)
+                rows.append({**cut_to_what_is_learned(row), "language": language(row)})
             seen.add(key)
+    judge = Judge(rows)
+    reasons = [judge.why_not(r) for r in rows]
+    counts.update(why for why in reasons if why)
+    rows = [r for r, why in zip(rows, reasons) if not why]  # noqa: B905 - one for each
     own = [json.loads(line) for part in a.pairs_from for line in part.read_text(encoding="utf-8").splitlines()]
+    all_own = len(own)
+    own = [p for p in own if not judge.why_not({**p, "messages": [*p["messages"], p["better"]], "learn": [len(p["messages"])]})]  # what is rewarded has to be as good
+    counts["pairs whose better answer is not good enough"] = all_own - len(own)
     for exam in [*exams(), *a.apart_from]:
         other.take(exam)
         near = {n for n, _ in in_common(rows)}

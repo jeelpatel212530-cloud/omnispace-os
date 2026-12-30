@@ -194,6 +194,13 @@ def times_in(text: str) -> List[str]:
     return [f"{int(h):02d}:{m or '00'}" for h, m in re.findall(r"(?<![\d:.-])([01]?\d|2[0-3])(?::|\s?h(?![a-z])|\s?uhr\b\s?)([0-5]\d)?(?![\d-])", text, re.I)]
 
 
+# Closed, too small, or given away twice: only then may the other classes be left out. A room that is too big is no such trouble.
+_TROUBLE = re.compile(
+    r"\b(?:fix|solve|clear up|repair|problems?|clash\w*|conflict\w*|double|twice|overcrowded|too small|closed|probleme?n?|konflikt\w*|doppelt\w*|überfüllt\w*|zu klein\w*|gesperrt\w*|problemas?|conflictos?|cerrad[ao]s?|(?:demasiado|muy) pequeñ[ao]s?"
+    r"|problèmes?|conflits?|fermée?s?|trop petite?s?|chhot[aei]|takra\w*)\b|समस्या|टकरा|छोटे|छोटी|बंद|સમસ્યા|નાના|બંધ|લહાન|लहान|अडचण|சிக்கல்|சிறிய|সমস্যা|ছোট|বন্ধ", re.I)
+_TOO_BIG = re.compile(r"\b(?:too (?:big|large)|oversized|half[- ]empty|wastes?|zu gro(?:ß|ss)\w*|(?:demasiado|muy) grandes?|trop grande?s?|bahut bad[ei])\b|बहुत बड़|મોટા|मोठ|பெரிய|বড়", re.I)
+
+
 def read_args(name: str, text: str, now: datetime) -> Dict[str, Any]:
     """What the sentence says for this task. What it does not say is asked for."""
     plain = reading.plain(text)
@@ -387,6 +394,8 @@ class Supervisor:
                         lengths = {n for n, unit in quantities(text) if unit == "minute" and n.isdigit()} | {str(int(float(n) * 60)) for n, unit in quantities(text) if unit == "hour"}
                         if len(lengths) == 1:
                             args["minutes"] = int(lengths.pop())  # the usual length may not take its place without a word
+                    if name == "ROOMS" and args.get("only_trouble") and (not _TROUBLE.search(text) or _TOO_BIG.search(text)):
+                        args["only_trouble"] = False  # the model says it nearly always, and then no class in a room that is much too big would be moved
                     at = times_in(text)
                     if name == "SEATS" and len(at) == 2 and at[0] < at[1]:  # "de 8h00 à 9h30", which the model left out
                         args = {**args, "start": at[0], "end": at[1]}

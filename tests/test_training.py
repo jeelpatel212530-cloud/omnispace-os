@@ -196,13 +196,52 @@ class TestRewardsAndPenalties(unittest.TestCase):
             self.assertEqual(means_the_same(question, english), same, english)
 
     def test_right_answers_that_ramble_are_not_learned(self) -> None:
-        from training.gather import not_good_enough
+        from training.fit_to_learn import badly_said
         for language, ask, said, good in (
             ("en", "What does a locker cost?", "A locker costs 145 rupees a term.", True), ("en", "What does a locker cost?", "A locker costs 145 rupees a term. The document does not mention any discount.", False),
             ("en", "What does a locker cost?", "The tools say 145 rupees.", False), ("hinglish", "locker kitne ka hai?", "A locker costs 145 rupees for one term.", False), ("hinglish", "locker kitne ka hai?", "Locker 145 rupees ka hai.", True),
-            ("en", "What does a locker cost?", "It costs 145 rupees. You get a key. Bring your card. The office is open. Come early.", False),
+            ("en", "What does a locker cost?", "It costs 145 rupees. You get a key. Bring your card. The office is open. Come early.", False), ("de", "Was kostet ein Schließfach?", "Ein Schließfach kostet 145 Rupien. Der Schlüssel ist im office.", False),
+            ("mr", "लॉकरचे भाडे किती आहे?", "लॉकरचे भाडे 145 रुपये आहे.", True), ("gu", "લોકરનું ભાડું જણાવશો?", "લોકરનું भाडું 145 રૂપિયા છે.", False),
         ):
-            self.assertEqual(not not_good_enough({"kind": "documents", "language": language, "ask": ask, "messages": [{"role": "assistant", "content": said}]}), good, said)
+            self.assertEqual(not badly_said({"kind": "documents", "language": language, "ask": ask, "learn": [2], "messages": [{"role": "system", "content": ""}, {"role": "user", "content": ask}, {"role": "assistant", "content": said}]}), good, said)
+
+    def test_what_codex_and_gemini_found_is_not_learned(self) -> None:
+        """One case for each kind of fault in their reports of 30 December 2026."""
+        import json as js
+        from training.fit_to_learn import badly_said, cut_to_what_is_learned
+        def row(kind: str, language: str, ask: str, said: str, read: str = "", **more: object) -> dict:
+            tool = [{"role": "tool", "content": read}] if read else []
+            messages = [{"role": "system", "content": "It is Wednesday, 30 December 2026, 10:00."}, {"role": "user", "content": ask}, *tool, {"role": "assistant", "content": said, **more}]
+            return {"kind": kind, "language": language, "ask": ask, "messages": messages, "learn": [len(messages) - 1]}
+        def button(order: str) -> dict:
+            return {"tool_calls": [{"id": "1", "function": {"name": "propose_instruction", "arguments": {"instruction": order}}}]}
+        free = "¿Qué aula está libre para 59 personas de 14:00 a 16:00 mañana?"
+        for one, good in (
+            (row("rooms", "es", free, "El aula S102 está libre.", "Free Thu 31 Dec, 14:00 to 16:00: S102 (120 seats)"), True), (row("rooms", "es", free, "El aula S102 está libre.", "Free Wed 30 Dec, 14:00 to 16:00: S102 (120 seats)"), False),
+            (row("nothing", "en", "What does a taxi cost?", "I do not know that. The office can help."), True), (row("nothing", "en", "What does a taxi cost?", "There is no fee for a taxi."), False), (row("nothing", "gu", "ટેક્સીનું ભાડું?", "મને ખબર નથી."), False),
+            (row("documents", "de", "Meine Arbeit hat 90 Seiten. Geht das?", "Ja, höchstens 80 Seiten sind erlaubt.", "90 is over the limit of 80."), False), (row("documents", "de", "Meine Arbeit hat 90 Seiten. Geht das?", "Nein, höchstens 80 Seiten sind erlaubt.", "90 is over the limit of 80."), True),
+            (row("into English", "de", "Wie hoch ist die Kaution für den Talar?", "What is the deposit for the gown?"), True), (row("into English", "de", "Wie hoch ist die Kaution für den Talar?", "What is the deposit for the heritage gown?"), False),
+            (row("forms", "en", "Better rooms from 2027-02-01 to 2027-02-05", js.dumps({"task": "ROOMS", "first_day": "2027-02-01", "last_day": "2027-02-05"})), True),
+            (row("forms", "en", "Better rooms from 2027-02-01 to 2027-02-05", js.dumps({"task": "ROOMS", "first_day": "2027-02-01", "last_day": "2027-02-05", "only_trouble": True})), False),
+            (row("forms", "en", "Better rooms", js.dumps({"task": "ROOMS", "first_day": None})), False),
+            (row("wishes", "en", "Water is coming through the ceiling of N104.", "", **button("Report a leak in N104")), True), (row("wishes", "en", "Water is coming through the ceiling of N104.", "", **button("Report a broken lock in N104")), False),
+        ):
+            self.assertEqual(not badly_said(one), good, (one["ask"], one["messages"][-1], badly_said(one)))
+        promise = row("wishes", "en", "Water is coming through the ceiling of N104.", "", **button("Report a leak in N104"))
+        promise["messages"] += [{"role": "tool", "content": "shown"}, {"role": "assistant", "content": "Somebody comes and repairs it within the hour."}]
+        promise["learn"] = [2, 4]
+        self.assertEqual((len(cut_to_what_is_learned(promise)["messages"]), cut_to_what_is_learned(promise)["learn"]), (3, [2]))
+
+    def test_a_translation_or_a_form_can_be_too_near_to_the_exam(self) -> None:
+        import json as js
+        from tests import assistant_exam as other
+        from training.check_apart import exams, in_common
+        other.take(exams()[0])
+        wish = next(w for w in other.WISHES if w.args)
+        ask = next(c.ask for c in other.CASES if c.ask.isascii() and len(c.ask) > 25)
+        said = {"kind": "forms", "ask": "xyz", "learn": [1], "messages": [{"role": "user", "content": "xyz"}, {"role": "assistant", "content": js.dumps({"task": wish.task, **wish.args})}]}
+        translated = {"kind": "into English", "ask": "xyz", "learn": [1], "messages": [{"role": "user", "content": "xyz"}, {"role": "assistant", "content": ask}]}
+        self.assertEqual([n for n, _ in in_common([said, translated])], [0, 1])
 
     def test_the_examples_are_there_and_whole(self) -> None:
         import json

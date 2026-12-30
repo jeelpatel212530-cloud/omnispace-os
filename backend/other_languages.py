@@ -360,6 +360,8 @@ def with_its_day(question: str, english: str) -> str:
         meant = [day for day in meant if day != "tomorrow"]
     if len(meant) == 1 and "tomorrow" in meant[0] and not _IT_WAS.search(english):  # "परसों" became "on Saturday", and nobody spoke of a Saturday
         english = re.sub(r"\bon\s+(?:mon|tues|wednes|thurs|fri|satur|sun)day\b", meant[0], english, count=1, flags=re.I)
+        if not re.search(r"\baaj\b|आज|આજ|இன்று|আজ|\b(?:heute|hoy|aujourd'hui)\b", question, re.I):  # and "tomorrow" may not become today
+            english = re.sub(r"\btoday\b", meant[0], english, count=1, flags=re.I)
     if len(meant) != 1 or _A_DAY.search(english) or meant[0] == "tomorrow" and _IT_WAS.search(english):
         return english
     end = re.search(r"[\s.?!]*$", english)
@@ -400,9 +402,13 @@ def with_what_is_lost(question: str, english: str) -> str:
     return f"I have lost it. {english}"
 
 
+_SHORT_DAYS = {"mon": "Monday", "tue": "Tuesday", "wed": "Wednesday", "thu": "Thursday", "fri": "Friday", "sat": "Saturday", "sun": "Sunday"}
+
+
 def weekdays_in(text: str) -> set[str]:
     """The days of the week that a text names, in English."""
-    return {day.removeprefix("on ") for day, words in _DAY_NAMED if day.startswith("on ") and words.search(text)} | {f"{d}day".capitalize() for d in re.findall(r"\b(mon|tues|wednes|thurs|fri|satur|sun)days?\b", text.lower())}
+    return {day.removeprefix("on ") for day, words in _DAY_NAMED if day.startswith("on ") and words.search(text)} | {f"{d}day".capitalize() for d in re.findall(r"\b(mon|tues|wednes|thurs|fri|satur|sun)days?\b", text.lower())} | {
+        _SHORT_DAYS[d] for d in re.findall(r"\b(mon|tue|wed|thu|fri|sat|sun) \d{1,2}\b", text.lower())}  # "Thu 31 Dec"
 
 
 def with_right_day(said: str, english: str, language: str) -> str:

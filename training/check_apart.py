@@ -49,14 +49,28 @@ def alike(asks: List[str], most: float = 0.9) -> List[str]:
     return found
 
 
+def _same_form(row: Dict[str, Any], wishes: Dict[Tuple[Any, ...], str]) -> str:
+    if row["kind"] != "forms" or "learn" not in row:
+        return ""
+    try:
+        said = json.loads(str(row["messages"][-1].get("content")))
+        form = (said.pop("task", ""), *sorted((k, str(v)) for k, v in said.items() if k != "only_trouble"))
+    except (ValueError, AttributeError):
+        return ""
+    return f"the same form as: {wishes[form]}" if form in wishes else ""
+
+
 def in_common(rows: List[Dict[str, Any]]) -> List[Tuple[int, str]]:
     """Which examples have something in common with the exam that is read at the moment, and what."""
-    asks = {why.split("  ~  ")[0]: why for why in alike([r["ask"] for r in rows])}
+    # What is learned counts as well: a translation can be a question of the exam although the question it came from is in Marathi, and so can a filled form.
+    english = {n: str(r["messages"][-1].get("content") or "") for n, r in enumerate(rows) if r["kind"] == "into English" and "learn" in r}
+    asks = {why.split("  ~  ")[0]: why for why in alike([*(r["ask"] for r in rows), *english.values()])}
+    wishes = {(w.task, *sorted((k, str(v)) for k, v in w.args.items() if k != "only_trouble")): w.ask for w in other.WISHES}
     facts = [(name, s) for name, (_, text) in other.DOCUMENTS.items() for s in re.split(r"(?<=[.!?])\s+", text) if len(s) > 30]
     found = []
     for n, r in enumerate(rows):
         said = "\n".join(str(m.get("content") or "") for m in r["messages"])
-        why = asks.get(r["ask"]) or next((f"{name}: {s[:80]}" for name, s in facts if s in said), "")
+        why = asks.get(r["ask"]) or asks.get(english.get(n, "")) or _same_form(r, wishes) or next((f"{name}: {s[:80]}" for name, s in facts if s in said), "")
         if why:
             found.append((n, why))
     return found

@@ -52,6 +52,11 @@ class TestUnderstanding(unittest.TestCase):
     def test_the_length_of_exams_in_words(self) -> None:
         self.assertEqual(sv.read_args("EXAMS", "Make the exam plan from 2027-12-01 to 2027-12-10, two hours each", NOW)["minutes"], 120)
 
+    def test_only_the_classes_with_a_problem_is_a_word_of_the_person(self) -> None:
+        for text, trouble in (("Les cours sont dans des salles trop petites, corrigez cela", True), ("Many classes sit in rooms that are too big, please change that", False), ("Las clases están en aulas demasiado grandes, mejóralo", False),
+                              ("Die Vorlesungen sollen in passendere Räume", False), ("कक्षाओं के लिए बेहतर कमरे चुनो", False), ("Please fix the double bookings", True), ("वर्ग छोटे कमरों में हैं", True)):
+            self.assertEqual(bool(sv._TROUBLE.search(text) and not sv._TOO_BIG.search(text)), trouble, text)
+
     def test_times_in_other_languages(self) -> None:
         for text, times in (("Il faut des salles pour 95 étudiants le 2027-09-20 de 8h00 à 9h30", ["08:00", "09:30"]), ("am 2027-09-20 von 10:00 bis 11 Uhr", ["10:00", "11:00"]), ("95 students on 2027-09-20", [])):
             self.assertEqual(sv.times_in(text), times)

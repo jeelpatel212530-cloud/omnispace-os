@@ -145,7 +145,7 @@ WISHES = [
     Wish("We expect 420 students on 2027-08-02 between 10:00 and 13:00, where can they sit?", "SEATS", {"students": 420, "day": "2027-08-02", "start": "10:00", "end": "13:00"}),
     Wish("Il faut des salles pour 95 étudiants le 2027-09-20 de 8h00 à 9h30", "SEATS", {"students": 95, "day": "2027-09-20", "start": "08:00", "end": "09:30"}),
     Wish("Make the exam plan, first day 2027-12-01, last day 2027-12-10, two hours each", "EXAMS", {"first_day": "2027-12-01", "last_day": "2027-12-10", "minutes": 120}),
-    Wish("Many classes sit in rooms that are too big from 2027-10-18 to 2027-10-22, please change that", "ROOMS", {"first_day": "2027-10-18", "last_day": "2027-10-22"}),
+    Wish("Many classes sit in rooms that are too big from 2027-10-18 to 2027-10-22, please change that", "ROOMS", {"first_day": "2027-10-18", "last_day": "2027-10-22", "only_trouble": False}),
     Wish("I need the numbers of the whole college on paper for the trustees", "REPORT"),
     Wish("Conçois une école de musique avec deux étages et douze salles", "BUILDING"),
     Wish("Who won the cricket match yesterday?", ""),
