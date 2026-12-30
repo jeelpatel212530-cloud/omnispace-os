@@ -54,7 +54,7 @@ OTHER_LANGUAGE = "Answer once more, in the language of the question: {question}"
 CODES = "Write the codes of rooms exactly as they are, in Latin letters: {codes}. Say it once more in the language of the question."
 NOT_THERE = "The tools never used the word: {words}. Read again what they said. If it means the same thing in other words, say your answer once more. If it is about something else, say that you do not know."
 UNHEARD = "No tool said anything about: {words}. If what the tools said still answers the question, say your answer once more. If it is about another thing, say that you do not know."
-_EVERYDAY = frozenset("already there where which about would could should today tomorrow yesterday please somebody someone anybody anything something still after before during until while their these those myself friend friends tell know think happens happen possible allowed whole every other again first extra right college campus university people person students student minutes hours weeks months years rupees price costs charge cheap expensive money payment owing three four seven eight eleven twelve twenty".split())
+_EVERYDAY = frozenset("already keep half year month week hour minute late early there where which about would could should today tomorrow yesterday please somebody someone anybody anything something still after before during until while their these those myself friend friends tell know think happens happen possible allowed whole every other again first extra right college campus university people person students student minutes hours weeks months years rupees price costs charge cheap expensive money payment owing three four seven eight eleven twelve twenty".split())
 READ_AGAIN = "Read this sentence again: {sentence} If it answers the question, say your answer once more with it, in the language of the question. If it does not, repeat your answer."
 CLOSE, SURELY_CLOSE = 0.55, 0.7  # how close a sentence has to be to count; where nothing is known the closest one has 0.68 at most (tests/closest_exam.py)
 CONTRADICTS = "Your answer begins with yes, and then says that it is not allowed or not possible. Say it once more in the same language, and begin with the word that is right."
@@ -273,6 +273,7 @@ def ask_model(
     asked = [question, *(m["content"] for m in before if m["role"] == "user")]
     sources: Dict[str, str] = {}
     limits: List[str] = []  # what the program compared for the model
+    sums: List[str] = []  # and what it worked out
     near: List[Tuple[float, str]] = []  # the sentences whose meaning is closest to the question
     done = ModelAnswer("")
     messages: List[Dict[str, Any]] = [{"role": "system", "content": CAMPUS.text.format(name=name, now=now)}, *before, {"role": "user", "content": question}]
@@ -293,6 +294,7 @@ def ask_model(
                 near[:] = sorted(((close, sentence) for sentence, close in both.items()), key=lambda n: -n[0])[:2]
             sentences = [*(s for _, s in near), *(s for p in found for s in re.split(r"(?<=[.!?])\s+", p.text))]
             sizes = [*compared(question, sentences), *counted(question, sentences), *times_compared(question, sentences), *saved(question, sentences), *worked_out(question, sentences), *days_ahead(in_english or question, now.split(",")[0], sentences)]
+            sums[:] = [size for size in sizes if re.search(r"\d rupees", size)]
             limits[:] = [size for size in sizes if re.search(r"over the limit|not enough|too (?:late|early)", size)] if sizes and not any("within the limit" in size for size in sizes) else []
             first = "Closest to the question: " + " ".join(s for _, s in near) + "\n" if near else ""
             first += "Compared: " + " ".join(sizes) + "\n" if sizes else ""
@@ -385,7 +387,7 @@ def ask_model(
     def once_more(text: str) -> bool:
         """Whether something is told or shown to the model after which it may answer better: numbers it made up, or passages it did not look for."""
         wrong, rooms = not_given(text), _FREE_ROOM.findall(" ".join(known))
-        again = NOT_GIVEN.format(numbers=", ".join(sorted(wrong))) if wrong else ""
+        again = NOT_GIVEN.format(numbers=", ".join(sorted(wrong))) + (f" This was worked out and is right: {' '.join(sums[:2])}" if sums else "") if wrong else ""
         if not again and _only_asks(text, question):
             again = ONLY_ASKED
         if not again and _YES_AND_NO.search(text):
@@ -398,7 +400,7 @@ def ask_model(
         if not again and codes and not _CODE.search(text) and not text.isascii():  # "सी 102" is no room of this campus
             again = CODES.format(codes=", ".join(sorted(codes)))
         asks = " ".join(re.findall(r"[^.!?]*\?", question)) or question  # not what the person tells before: "the exam began 40 minutes ago"
-        strange = [] if not_english(question) else [w for w in dict.fromkeys(re.findall(r"[a-z]{4,}", asks.lower())) if not numbers_in(in_digits(w)) and set(words(w)) & set(words(text)) and not set(words(w)) & set(words(" ".join(known)))]
+        strange = [] if not_english(question) else [w for w in dict.fromkeys(re.findall(r"[a-z]{4,}", asks.lower())) if not numbers_in(in_digits(w)) and w not in _EVERYDAY and set(words(w)) & set(words(text)) and not set(words(w)) & set(words(" ".join(known)))]
         if not again and strange and not _NOTHING.search(text):  # the line to the airport, when no source has heard of an airport
             again = NOT_THERE.format(words=", ".join(strange))
         # "Yes, there is a merit scholarship" to somebody who asked for one for athletes: no source has the word, and nothing is really close

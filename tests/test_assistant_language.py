@@ -328,6 +328,16 @@ class TestWithAModel(ModelCase):
         self.answers = [look, "Yes, you may bring drinks as far as the door. Inside the studio they are not allowed.", "No, drinks stay outside of the studio."]
         self.assertEqual(self.ask("Can I bring drinks into the studio?")["response"], "No, drinks stay outside of the studio.")
 
+    def test_a_wrong_sum_is_said_again_with_the_right_one(self) -> None:
+        self.add("Greenhouse. A table for your own plants costs 45 rupees a month. The doors stay shut in winter.", "Greenhouse.txt")
+        question, look = "What do I pay if I keep a table in the greenhouse for half a year?", [("search_documents", {"query": "greenhouse table"})]
+        self.answers = [look, "You pay 225 rupees.", "You pay 270 rupees for 6 months."]
+        self.assertEqual(self.ask(question)["response"], "You pay 270 rupees for 6 months.")
+        self.assertIn("6 months at 45 rupees each are 270 rupees", self.asked[-1]["messages"][-1]["content"])
+        self.answers = [look, "For half a year you pay 45 × 6 = 270 rupees.", "not needed"]
+        self.assertIn("270", self.ask(question)["response"])
+        self.assertEqual(self.answers, ["not needed"])
+
     def test_the_average_that_somebody_tells_is_no_invention(self) -> None:
         self.add("The merit scholarship needs an average of at least 8.5 and no failed papers.", "Scholarships.txt")
         self.answers = [[("search_documents", {"query": "merit scholarship"})], "No, 8.2 is not enough, it has to be at least 8.5.", "not needed"]

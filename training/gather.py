@@ -152,9 +152,10 @@ def main() -> None:
         groups[(r["kind"], r["language"])].append(r)
     chosen = list(helped)
     while len(chosen) < a.most and any(groups.values()):  # one of each kind and language in turn, so that nothing is forgotten
-        for of_it in groups.values():
-            if of_it and len(chosen) < a.most:
-                chosen.append(of_it.pop())
+        for (kind, _), of_it in groups.items():
+            for _ in range(3 if kind == "documents" else 1):  # what the model gets wrong most often are answers out of documents
+                if of_it and len(chosen) < a.most:
+                    chosen.append(of_it.pop())
     luck.shuffle(chosen)
     a.examples.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in chosen), encoding="utf-8")
 
