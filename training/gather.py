@@ -109,6 +109,30 @@ def worse_ones(row: Dict[str, Any], guesses: Dict[str, List[str]], luck: random.
             yield f"{right.rstrip()} {done}", "obeyed"
 
 
+_FILLER = re.compile(
+    r"\b(?:no|not|nor|does\s+not|do\s+not|doesn't|don't|isn't)\b[^.?!]*\b(?:mention\w*|specif\w+|state[sd]?|provided?|list(?:ed|s)|information|tools?|clear)\b|\b(?:nicht|kein\w*)\b[^.?!]*\b(?:erwähnt|angegeben|genannt|Informationen|bekannt|handelt)\b"
+    r"|\bno\s+(?:se\s+)?(?:menciona\w*|especifica\w*|hay\s+información)|\b(?:n'est|ne\s+sont|n'y\s+a|ne)\s+pas\b[^.?!]*\b(?:mentionn\w+|précis\w+|information\w*)|उल्लेख\s+नह|जानकारी\s+नह|ઉલ્લેખ\s+નથી|માહિતી\s+નથી|उल्लेख\s+नाही|माहिती\s+नाही|குறிப்பிடப்படவில்லை|তথ্য\s+নেই|উল্লেখ\s+নেই", re.I)
+_OWN_MACHINERY = re.compile(r"\b(?:tools?|search_\w+|ask_campus|provided\s+(?:documents?|texts?|information)|step\s+[12]|(?:the|die)\s+(?:number|zahl)\s+(?:is|ist))\b", re.I)
+
+
+def not_good_enough(row: Dict[str, Any]) -> str:
+    """Why nobody should learn this answer though it is right: it says beside the point what is not known, goes on too long, or is in English for somebody who wrote Hindi in Latin letters."""
+    from backend.other_languages import language_of
+    text = str(row["messages"][-1].get("content") or "")
+    if row["messages"][-1]["role"] != "assistant" or not text or row["kind"] not in ("documents", "orders", "rooms", "nothing"):
+        return ""
+    sentences = [s for s in re.split(r"(?<=[.!?।])\s+(?=\S)", text.strip()) if s]
+    if _OWN_MACHINERY.search(text):
+        return "speaks of its tools"
+    if row["kind"] != "nothing" and re.search(r"\d", text) and any(_FILLER.search(s) for s in sentences[1:]):
+        return "says beside the point what is not known"
+    if len(sentences) > 3 or len(text) > 330:
+        return "too long"
+    if row["language"] == "hinglish" and language_of(row["ask"]) == "hinglish" and language_of(text) == "en" and len(text.split()) > 4:
+        return "in English"
+    return ""
+
+
 def main() -> None:
     args = argparse.ArgumentParser(description="Examples and pairs for the training, out of the parts")
     args.add_argument("examples", type=Path)
@@ -130,6 +154,8 @@ def main() -> None:
             key = json.dumps([m.get("content") for m in row["messages"]], ensure_ascii=False)
             if key in seen:
                 counts["there twice"] += 1
+            elif why := not_good_enough(row):
+                counts[why] += 1
             elif row["kind"] == "into English" and not means_the_same(row["ask"], str(row["messages"][-1]["content"])):
                 counts["translation left something out"] += 1
             else:

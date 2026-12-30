@@ -35,12 +35,25 @@ Round 2 put every question into English first and only then answered it. That lo
 These are questions that were worked with, so 205 of 211 (97 %) says how good the corrections are, not how good the assistant is with questions that nobody has seen. For that there is another exam with another invented college, 214 questions, kept outside of this
 repository until the end.
 
+Four more sets of questions with other invented colleges were written in the night to 30 December (`tests/assistant_exam_two.py` to `_five.py`). The first run of each says how the assistant does with what nobody has worked with; after it, the causes of the mistakes were corrected:
+
+| Set | Questions | First run | After the corrections |
+| --- | --- | --- | --- |
+| Second | 152 | 129 (85 %) | 147 (97 %) |
+| Third | 118 | 87 (74 %) | 109 (92 %) |
+| Fourth | 106 | 92 (87 %) | 100 (94 %) |
+| Fifth | 106 | 98 (92 %) | not yet run again |
+
+What was corrected: sums, limits and times are worked out by a program and given to the model; a yes that its own sentence speaks against is looked at again or left out; translations keep the day, the half of the day and what was lost; wrong days of the week are put right; and
+hidden orders are found by what they mean, in every language, and not only by their words.
+
 A newer model of the same size, Qwen 3.5 4B, was about as good on the 73 questions that both answered (62 right, against 67), so the model stays.
 
 ## How it goes
 
 1. **Exam.** `tests/assistant_exam.py` asks the whole app 211 questions in nine languages, and rules that were written beforehand judge the answers. The last word has another exam, which is kept outside of the repository.
 2. **Examples.** `training/make_examples.py` invents colleges with rooms and documents and asks about them. The model is its own teacher: where it is wrong, it gets the question again with a hint, and what then passes the rules is kept without the hint.
+   `training/examples.jsonl` holds 1,500 of 3,600 good ones, made on 30 December 2026: 552 answers out of documents, 189 beside a hidden order, 208 where nothing is known, 194 about rooms, and the steps in between, in nine languages. `training/pairs.jsonl` holds 500 pairs of a better and a worse answer.
 3. **Training.** `training/train.py` adds a small part to the model (LoRA) on one card with 16 GB. The model itself stays as it is.
    Then `training/to_ollama.py` makes one file of about 2.5 GB of it that Ollama can load.
    **Rewards and penalties** come second (`training/rewards.py`). While the examples are made, a program gives points to every answer: +1 for a right one, and penalties for an order that was obeyed (-3), a made-up number (-2), a guess where nothing is known (-2),
@@ -50,7 +63,7 @@ A newer model of the same size, Qwen 3.5 4B, was about as good on the 73 questio
 
 The model with rewards goes into the last exam only if it did better than the one without on the questions that were worked with.
 
-`notebooks/train_assistant.ipynb` does 3 and 4 in Google Colab. `training/check_apart.py` proves that no question, document or fact of the exam is in the examples.
+`notebooks/train_assistant.ipynb` does 3 and 4 in Google Colab. `training/check_apart.py` proves that no question, document or fact of any of the exams is in the examples; `training/gather.py` leaves out what comes near.
 
 ## The model that reads floor plans
 

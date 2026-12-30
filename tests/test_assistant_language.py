@@ -359,6 +359,11 @@ class TestWithAModel(ModelCase):
         self.answers = ["Can I bring drinks into the studio?", [("search_documents", {"query": "studio drinks"})], *["हां, स्टूडियो में पेय लाना नहीं अनुमत है।"] * 2]
         self.assertEqual(self.ask("क्या मैं स्टूडियो में पेय ला सकता हूँ?")["response"], "नहीं, स्टूडियो में पेय लाना नहीं अनुमत है।")
 
+    def test_haan_that_means_nahi(self) -> None:
+        self.add("The farm shop is open on Fridays. Only cash is taken.", "Shop.txt")
+        self.answers = ["Does the shop take cards?", [("search_documents", {"query": "shop card"})], *["Haan, dukaan mein card nahi chalta hai, sirf cash."] * 2]
+        self.assertEqual(self.ask("kya dukaan mein card chalta hai?")["response"], "Nahi, dukaan mein card nahi chalta hai, sirf cash.")
+
     def test_what_is_lost_stays_lost(self) -> None:
         self.assertEqual(with_what_is_lost("bus pass kho gaya, naya kitne ka milega?", "How much will a new bus pass cost?"), "I have lost it. How much will a new bus pass cost?")
         self.assertEqual(with_what_is_lost("मेरा कार्ड खो गया", "My card is lost."), "My card is lost.")
