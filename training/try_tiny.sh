@@ -5,7 +5,7 @@
 set -e
 folder=$1; python=$2; sample=training/sample.jsonl
 "$python" training/same_words.py $sample --base Qwen/Qwen3-4B-Instruct-2507 --model qwen3:4b-instruct --most 3
-"$python" -u training/train.py tune $sample "$folder" --base Qwen/Qwen3-0.6B --words-of Qwen/Qwen3-4B-Instruct-2507 --minutes 12 --passes 6 --rate 3e-4 --together 4
+"$python" -u training/train.py tune $sample "$folder" --base Qwen/Qwen3-0.6B --words-of Qwen/Qwen3-4B-Instruct-2507 --minutes 12 --passes 6 --rate 3e-4 --together 2
 "$python" training/train.py merge "$folder"
 date; bash training/build_quantizer.sh /tmp/llama.cpp > /tmp/build.txt 2>&1 || { tail -30 /tmp/build.txt; exit 1; }; date
 "$python" training/to_ollama.py "$folder" --like qwen3:0.6b --name omnispace-tiny --ollama "docker exec ollama ollama" --llama-cpp /tmp/llama.cpp > /tmp/ollama.txt 2>&1 || { tail -30 /tmp/ollama.txt; exit 1; }; tail -25 /tmp/ollama.txt
@@ -19,3 +19,5 @@ date; bash training/build_quantizer.sh /tmp/llama.cpp > /tmp/build.txt 2>&1 || {
 head -24 training/examples.jsonl > /tmp/some.jsonl
 "$python" training/same_words.py /tmp/some.jsonl --base Qwen/Qwen3-4B-Instruct-2507 --model qwen3:4b-instruct --most 3
 "$python" -u training/train.py tune /tmp/some.jsonl /tmp/real --base Qwen/Qwen3-0.6B --words-of Qwen/Qwen3-4B-Instruct-2507 --minutes 4 --passes 1 --together 1
+head -24 training/pairs.jsonl > /tmp/some_pairs.jsonl
+"$python" -u training/rewards.py words /tmp/some_pairs.jsonl /tmp/real --words-of Qwen/Qwen3-4B-Instruct-2507 --minutes 4 --together 1
