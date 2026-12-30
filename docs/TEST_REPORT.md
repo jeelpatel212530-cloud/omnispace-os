@@ -36,6 +36,7 @@ of the evening west of London. Corrected; it changed nothing in India.
 |---|---|---|
 | All tests on SQLite | Cloud computer, Linux, Python 3.13 | 1,566 passed, 23 left out because they need another database |
 | The same on PostgreSQL 16 with an ordinary role | The same | 1,584 passed, 5 left out (MariaDB) |
+| The same on PostgreSQL 16 and MariaDB 11.8, with and without encrypted connections (30 December, afternoon) | GitHub, for every push to `main` | none left out; the run fails if one is |
 | Every page of two branches, with everything in memory and with nothing | The same | The same answers |
 | Browser | GitHub, runs 52694064993 and 52696629108 | 6 of 6 scenarios, 54 of 54 daily jobs, every button as each of 11 kinds of people without an error of the server |
 

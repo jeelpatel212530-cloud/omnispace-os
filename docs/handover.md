@@ -3,6 +3,13 @@
 Written on 26 December 2026 and kept up to date by each Claude session. For the next one.
 State and order of work are in `progress.md`; this is only what one cannot see from the code.
 
+## 30 December 2026: nothing is left out of the tests any more
+
+Jeel saw five skipped tests and wants all of them done before a deployment. They were the ones for MariaDB. The full run on GitHub now starts two MariaDB servers, one with encrypted connections and one without, and **fails if any test
+was left out** (step "Run it again on PostgreSQL"). So a new `skipTest` needs its condition met there, or the run is red. Without a server (`pytest` alone, SQLite) 23 are still left out, as before.
+`scripts/test_campus.py --phone` is for Jeel's tests with a real phone. *Own server* with the word `port taken` tries what happens where another program has port 443, as on some computers of GitHub.
+The guide with the tests that need Jeel, before and after the deployment, is a Claude Doc, "OmniSpace tests for Jeel, before and after the deployment".
+
 ## 30 December 2026: branches in other cities and countries, on `main`
 
 Jeel asked whether an organisation can have branches around the world, with the heavy work on its own resources. Built on the branch `claude/branches-worldwide`; Jeel said "Put it into main" (12:15). It is not deployed. What it does and how it is built: [branches.md](branches.md).
