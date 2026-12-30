@@ -328,7 +328,7 @@
 
   scene("candles", "Nine candles: Hanukkah", "festival", ["#8ec5ff", "#f4f1e6"], (b) => {
     b.sky("#0b1c46", "#16336b", "#24497c"); b.stars(60, 80); b.c.fillStyle = "#0a1735"; b.c.fillRect(0, 95, b.W, 5);
-    b.along(230, (x) => { b.c.strokeStyle = "#d9b04c"; for (let n = 1; n < 5; n += 1) { b.c.lineWidth = 1.8; b.c.beginPath(); b.c.arc(x, 62, n * 11, 0, PI); b.c.stroke(); } b.c.fillStyle = "#d9b04c"; b.c.fillRect(x - 1.2, 50, 2.4, 45); round(b.c, x - 15, 93, 30, 4, 2); for (let n = -4; n < 5; n += 1) round(b.c, x + n * 11 - 2.6, n ? 60 : 49, 5.2, 2.6, 1); }, 0.72);
+    b.along(230, (x) => { b.c.strokeStyle = "#d9b04c"; for (let n = 1; n < 5; n += 1) { b.c.lineWidth = 1.8; b.c.beginPath(); b.c.ellipse(x, 62, n * 11, n * 7.4, 0, 0, PI); b.c.stroke(); } b.c.fillStyle = "#d9b04c"; b.c.fillRect(x - 1.2, 50, 2.4, 45); round(b.c, x - 15, 93, 30, 4, 2); for (let n = -4; n < 5; n += 1) round(b.c, x + n * 11 - 2.6, n ? 60 : 49, 5.2, 2.6, 1); }, 0.72);
   }, (b, t) => { b.along(230, (x) => { for (let n = -4; n < 5; n += 1) b.candle(x + n * 11, n ? 60 : 49, 3.4, 15, b.k(abs(n)), t, n + 4); }, 0.72); b.flying({ shapes: ["dot"], count: 24, size: [0.4, 0.9], move: "float", tones: ["#cfe4ff", "#ffe9b0"], a: 0.7 }, t); }, { shapes: ["dot"], move: "float", count: 30, size: [0.8, 2.4], tones: ["#8ec5ff", "#f4f1e6"] });
 
   scene("lanterns", "Red lanterns and plum blossom: Lunar New Year", "festival", ["#e63946", "#ff5a4f", "#d62839"], (b) => {

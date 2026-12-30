@@ -62,6 +62,18 @@ of the evening west of London. Corrected; it changed nothing in India.
 
 A test was written before the code for everything that is new. One test of the afternoon was wrong itself (it looked past the wall between institutions) and was corrected, not switched off.
 
+### 30 December, the year calendar and the animations (branch `claude/festive-animations`)
+
+| What | Where | Result |
+|---|---|---|
+| All tests, on SQLite and on PostgreSQL 16 | Cloud computer | Passed |
+| Flashing: all 32 drawings, 8 seconds each, every spot of the picture | The same | In 31 no spot changes its brightness by a tenth more than three times a second. In one (sports day) 0.8 % of the picture does, in small moving balls; the guideline allows far more. The whole picture never changes by more than 0.2 % within a second |
+| Words over it: muted text over the drawings behind the page | The same | At least 4.5 to 1, except for single points where two snowflakes meet |
+| Browser: from the form to everybody, every page of a student and an admin on a laptop and on phones (390 and 360 wide), exams, attendance, emergency notice, standing still, hidden, off, less motion, own picture, sign-in page, door tablet | GitHub, run 52691719373 | 10 of 10. The run before stopped at three mistakes in the checks themselves |
+| Speed in the screen of a phone, without a graphics chip, processor made 6 times slower | The same run | One picture 0.8 thousandths of a second in the middle of all drawings, 3.1 at most; the page goes on drawing 60 times a second |
+
+A real phone has not been measured yet.
+
 ### Which kinds
 
 | Kind | Where |

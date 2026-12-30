@@ -88,6 +88,14 @@ All twelve named pages exist. Phone, keyboard, screen reader and contrast are ch
 
 [TEST_REPORT.md](TEST_REPORT.md). Every document of the list exists. The demonstration data are described in [demo_data.md](demo_data.md).
 
+## Added after the specification, on the branch `claude/festive-animations`
+
+| Asked for | State |
+|---|---|
+| Animations for festivals and seasons on the sign-in page and in the app; institutions add their own | Built: 32, and own ones from drawings, colours and pictures. [year_and_animations.md](year_and_animations.md) |
+| Annual functions and special events with name, date and place | Built |
+| A calendar of the year for each institution: days on and off, holidays, events, linked to an animation or not | Built. **Not there:** a day that follows the timetable of another weekday, copying a year into the next |
+
 ## Not proven with the real thing
 
 Everything above was tested with made-up institutions. Only a pilot can show: real sensors, a real attendance machine, a real SQL Server or ERP, a graphics card with a large model, real phones in

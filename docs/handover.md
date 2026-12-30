@@ -3,6 +3,15 @@
 Written on 26 December 2026 and kept up to date by each Claude session. For the next one.
 State and order of work are in `progress.md`; this is only what one cannot see from the code.
 
+## 30 December 2026: the year calendar and animations, on the branch `claude/festive-animations`, **not on `main`**
+
+Jeel asked for animations for seasons and festivals on the site and in the app that institutions can add to, also for annual functions and special events, and for a calendar of the year that each institution keeps itself, with animations linked to it or not. It goes into `main` only when Jeel says so.
+What it does and how: [year_and_animations.md](year_and_animations.md). "The site" was taken to be the sign-in page, because there is no other public page in this repository.
+- `names_on` in `backend/days_off.py` stays the only place that says whether a day has classes. `dayOff` in `app.js` says the same for the page; change both together (`tests/test_year.py` compares them).
+- Moving festivals have dates for 2027 and 2028 only. Add 2029 in `backend/festive_days.py` from the same sources before the summer of 2028.
+- When it is merged with other branches: `claude/branches-worldwide` also has `rest_days` for an institution and changes the `_slots` line in `exams.py`; keep the one of `days_off.py`. `claude/interactive-3d` changes `ci.yml`, `sync_asset_version.py`, `index.html` and `styles.css` too, `claude/assistant-training` changes `assistant.py`.
+- Browser: *Run workflow*, *animations* (`tests/e2e/test_festive.py`). A page to try: `scripts/make_festive_tryout.py`.
+
 ## 29 December 2026, night: a detailed 3D view, on `main`
 
 Jeel asked whether 2D and 3D can be drawn in more detail and said yes to a new view with materials, light, doors, windows and furniture, drawn by each person's own device. Built on the branch `claude/detailed-3d-view`; Jeel saw the pictures of the second version and said "Put it into main" (22:50). It is not deployed.
