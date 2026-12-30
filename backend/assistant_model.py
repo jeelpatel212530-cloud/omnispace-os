@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Sequence,
 
 from backend.knowledge import Passage, words
 from backend.local_llm import LocalModelError
-from backend.other_languages import NAMES, language_of, say, surely_foreign, weekdays_in, with_its_day, with_its_half, with_its_place, with_right_day, words_for
+from backend.other_languages import NAMES, language_of, say, surely_foreign, weekdays_in, with_its_day, with_its_half, with_its_place, with_right_day, with_what_is_lost, words_for
 from backend.prompts import CAMPUS, HINDI_WORDS, SAY_IN, TRANSLATE
 from backend.quantities import compared, counted, days_ahead, in_digits, quantities, saved, times_compared, worked_out
 
@@ -168,7 +168,7 @@ def in_simple_english(model: AiModel, question: str) -> Optional[str]:
 
 
 def _right_english(question: str, said: str) -> Optional[str]:
-    said = with_its_place(question, with_its_half(question, with_its_day(question, re.sub(r"\s+", " ", said).strip().strip("\"'“”").strip())))
+    said = with_what_is_lost(question, with_its_place(question, with_its_half(question, with_its_day(question, re.sub(r"\s+", " ", said).strip().strip("\"'“”").strip()))))
     was, now = numbers_in(question), numbers_in(said)
     if not said or len(said) > 2 * len(question) + 60 or said.rstrip(".!") in TRANSLATE.text.split("\n")[0] or re.search(r"\b(?:kitn[aei]|kaun[ -]?s[aei]|hai|hain)\b", said) or not_english(said) or not said.isascii() and _script(said) != "LATIN" or set(_CODE.findall(question)) != set(_CODE.findall(said)):
         return None

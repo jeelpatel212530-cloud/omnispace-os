@@ -12,7 +12,7 @@ from backend.assistant import _claims_a_change
 from backend.assistant_model import _YES_AND_NO, _other_half, in_simple_english, in_their_language, not_english, numbers_in, still_english
 from backend.knowledge import best_sentences, for_readers
 from backend.local_llm import ANSWER_TOKENS, SHORT_TOKENS, LocalModel
-from backend.other_languages import SAY, language_of, weekdays_in, with_its_day, with_its_half, with_its_place, with_right_day, words_for
+from backend.other_languages import SAY, language_of, weekdays_in, with_its_day, with_its_half, with_its_place, with_right_day, with_what_is_lost, words_for
 from backend.quantities import compared, counted, days_ahead, saved, times_compared, worked_out
 from tests.campus_case import COLLEGE
 from tests.test_knowledge import ModelCase
@@ -323,6 +323,11 @@ class TestWithAModel(ModelCase):
         self.assertEqual(self.ask("Do I have to bring my own cup into the studio?")["response"], "No, you do not need to bring your own cup.")
         self.answers = [look, "Yes, you may bring drinks as far as the door. Inside the studio they are not allowed.", "No, drinks stay outside of the studio."]
         self.assertEqual(self.ask("Can I bring drinks into the studio?")["response"], "No, drinks stay outside of the studio.")
+
+    def test_what_is_lost_stays_lost(self) -> None:
+        self.assertEqual(with_what_is_lost("bus pass kho gaya, naya kitne ka milega?", "How much will a new bus pass cost?"), "I have lost it. How much will a new bus pass cost?")
+        self.assertEqual(with_what_is_lost("मेरा कार्ड खो गया", "My card is lost."), "My card is lost.")
+        self.assertEqual(with_what_is_lost("bus pass kitne ka hai?", "How much is a bus pass?"), "How much is a bus pass?")
 
     def test_what_takes_place_needs_no_room(self) -> None:
         self.answers = [[("search_documents", {"query": "yoga"})], "I do not know."]

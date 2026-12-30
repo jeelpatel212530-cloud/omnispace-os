@@ -390,6 +390,16 @@ def with_its_place(question: str, english: str) -> str:
     return f"In which building is {rooms.pop()}?"
 
 
+_LOST = re.compile(r"\bkho\s+(?:ga|di)|\bgum\s+(?:ho|ga)|\bperd(?:ido|ida|í|u|ue)\b|\bverloren\b|खो\s?(?:ग|दि)|गुम|हरव|ખોવા|ખોઈ|தொலை|হারি", re.I)
+
+
+def with_what_is_lost(question: str, english: str) -> str:
+    """ "bus pass kho gaya, naya kitne ka?" became "How much is a new bus pass?", and a new one costs something else than one for a lost one."""
+    if not _LOST.search(question) or re.search(r"\b(?:lost|lose|loses|losing|missing|misplaced|gone)\b", english, re.I):
+        return english
+    return f"I have lost it. {english}"
+
+
 def weekdays_in(text: str) -> set[str]:
     """The days of the week that a text names, in English."""
     return {day.removeprefix("on ") for day, words in _DAY_NAMED if day.startswith("on ") and words.search(text)} | {f"{d}day".capitalize() for d in re.findall(r"\b(mon|tues|wednes|thurs|fri|satur|sun)days?\b", text.lower())}
