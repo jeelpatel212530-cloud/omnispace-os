@@ -285,7 +285,7 @@ class TestWithAModel(ModelCase):
                     self.assertRegex(word, rf"^[{letters[language]} .:-]+$", english)
 
     def test_a_month_is_held_against_days(self) -> None:
-        from backend.quantities import compared
+        self.assertEqual(compared("I bought it 3 weeks ago.", ["It is exchanged within 12 days.", "The mentor writes every 2 weeks."]), ["3 weeks are 21 days, and 21 days is more than 12 days, so that is over the limit."])
         self.assertEqual(compared("May I keep it for a month?", ["Scores are lent for 21 days."]), ["1 month is 30 days, and 30 days is more than 21 days, so that is over the limit."])
         self.assertEqual(compared("I need half an hour in there. Is that ok?", ["Nobody stays there longer than 15 minutes."]), ["30 minutes is more than 15 minutes, so that is over the limit."])
         self.assertEqual(compared("What does a locker cost for a month?", ["A locker costs 45 rupees a month."]), [])

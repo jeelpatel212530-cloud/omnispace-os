@@ -99,13 +99,12 @@ def compared(question: str, sources: Sequence[str]) -> List[str]:
     for n, unit in quantities(words):  # "three weeks ago" too
         if unit not in _COMPARED:
             continue
-        number, called, first = float(n), unit, ""
-        for sentence in [*sources, None]:
-            if sentence is None:  # nobody speaks of weeks, but somebody of days
-                times, called = _IN_SMALLER.get(unit, (0, ""))
-                number, first = number * times, f"{n} {_COMPARED[unit] if n != '1' else unit} {'are' if n != '1' else 'is'} {float(n) * times:g} {_COMPARED.get(called, '')}, and "
-                sentence = next((s for s in sources if times and any(other == called for _, other in quantities(s))), "")
-            theirs = [m for m, other in quantities(sentence) if other == called and float(m) != number]
+        times, smaller = _IN_SMALLER.get(unit, (0, ""))
+        for sentence in sources:  # the closest that speaks of weeks, or of days where three weeks were asked about
+            called = unit if any(other == unit and float(m) != float(n) for m, other in quantities(sentence)) else smaller
+            number = float(n) if called == unit else float(n) * times
+            first = "" if called == unit else f"{n} {_COMPARED[unit] if n != '1' else unit} {'are' if n != '1' else 'is'} {number:g} {_COMPARED.get(called, '')}, and "
+            theirs = [m for m, other in quantities(sentence) if called and other == called and float(m) != number]
             if theirs:
                 said += [f"{first}{number:g} {_COMPARED[called]} is {'more' if number > float(m) else 'less'} than {m} {_COMPARED[called]}{_so(sentence, m, number > float(m))}." for m in dict.fromkeys(theirs)][:2]
                 break
