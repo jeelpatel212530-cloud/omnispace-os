@@ -10,7 +10,7 @@ from unittest.mock import Mock, patch
 
 from backend import deps
 from backend.assistant import _claims_a_change
-from backend.assistant_model import _YES_AND_NO, _other_half, _right_english, _without_a_doubtful_yes, in_simple_english, in_their_language, not_english, numbers_in, still_english, to_translate
+from backend.assistant_model import _YES_AND_NO, _other_half, _right_english, _without_a_doubtful_yes, _without_the_question, in_simple_english, in_their_language, not_english, numbers_in, still_english, to_translate
 from backend.core import campus_timezone, utc_now
 from backend.knowledge import best_sentences, for_readers
 from backend.local_llm import ANSWER_TOKENS, SHORT_TOKENS, LocalModel
@@ -195,6 +195,20 @@ class TestWithAModel(ModelCase):
         first, second = "The kitchen opens at 07:50, and you put on closed shoes and a hairnet, no apron.", "Closed shoes and a hairnet, no apron."
         self.answers = [[("search_documents", {"query": "training kitchen"})], first, second]
         self.assertIn("07:50", self.ask("when does the kitchen open and do i need an apron")["response"])
+
+    def test_a_word_of_the_list_is_asked_for_once_more(self) -> None:
+        for said, right in ((["How much is a double loaf?", "How much is the bread?"], "How much is the bread?"), (["How much is a double loaf?", "How much is a double loaf again?"], "How much is a double loaf?"), (["What does the bread cost?"], "What does the bread cost?")):
+            left = list(said)
+            self.assertEqual(in_simple_english(Mock(seconds=60, chat=lambda *_, left=left, **__: {"content": left.pop(0), "raw": {"role": "assistant", "content": ""}}), "डबलरोटी कितने की है?"), right)
+            self.assertEqual(left, [])
+
+    def test_half_past_ten_in_the_morning_is_not_at_night_in_marathi(self) -> None:
+        said = ["ब्रेडची विक्री रात्री 10:40 वाजता सुरू होते.", "ब्रेडची विक्री 10:40 वाजता सुरू होते."]
+        self.assertEqual(in_their_language(Mock(seconds=60, chat=lambda *_, **__: {"content": said.pop(0), "raw": {}}), "The bread sale opens at 10:40.", "ब्रेडची विक्री किती वाजता सुरू होते?"), "ब्रेडची विक्री 10:40 वाजता सुरू होते.")
+
+    def test_the_question_is_not_said_again(self) -> None:
+        for answer, left in (("aur bahar walon ke liye? 480 rupees.", "480 rupees."), ("Aur bahar walon ke liye?", "Aur bahar walon ke liye?"), ("480 rupees.", "480 rupees.")):
+            self.assertEqual(_without_the_question(answer, "aur bahar walon ke liye?"), left)
 
     def test_a_price_by_the_kilo_is_not_the_price_of_a_trip(self) -> None:
         self.add("Cheese dairy. The excursion to the cheese dairy costs 340 rupees.", "Trips.txt")

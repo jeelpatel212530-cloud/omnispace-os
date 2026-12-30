@@ -175,6 +175,12 @@ def meant(question: str, language: str) -> str:
     return ", ".join(text for _, text in sorted(said)[:MOST])
 
 
+def not_there(question: str, english: str, language: str) -> str:
+    """ "डबलरोटी means bread": a word of the list that an English translation says in another way, "How much is a double roti?"."""
+    patterns = {row[0]: row[1] for row in _rows() if language in row[2]}
+    return ", ".join(f"{word} means {there}" for word, there in (one.split(" = ", 1) for one in meant(question, language).split(", ") if one) if there in patterns and not patterns[there].search(english))
+
+
 def written(english: str, language: str) -> List[str]:
     """["vegetables = भाजीपाला"]: how to write the words of an English text in this language."""
     left, said = english, []

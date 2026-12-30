@@ -20,7 +20,7 @@ from itertools import combinations
 from time import monotonic
 from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Sequence, Tuple
 
-from backend.campus_words import meant, written
+from backend.campus_words import meant, not_there, written
 from backend.knowledge import Passage, words
 from backend.local_llm import LocalModelError
 from backend.other_languages import NAMES, language_of, say, surely_foreign, weekdays_in, with_its_day, with_its_half, with_its_place, with_right_day, with_what_is_lost, words_for
@@ -159,17 +159,22 @@ def to_translate(question: str) -> List[Dict[str, Any]]:
 
 def in_simple_english(model: AiModel, question: str) -> Optional[str]:
     """What somebody said in another language, as the English that the rules read. None if a number or the code of a room got lost or came in."""
-    messages, give_up_at = to_translate(question), monotonic() + model.seconds / 2
+    messages, give_up_at, first = to_translate(question), monotonic() + model.seconds / 2, None
     for _ in range(2):
         try:
             message = model.chat(messages, None, give_up_at, short=True)
         except LocalModelError:
-            return None
+            return first
         said = _right_english(question, message["content"] or "")
         if said:
-            return said
+            other = not_there(question, said, language_of(question))
+            if first or not other:
+                return said if not other or first is None else first
+            first = said
+            messages = [*messages, message["raw"], {"role": "user", "content": f"{other}. Translate it once more into English with that: {question}"}]
+            continue
         messages = [*messages, message["raw"], {"role": "user", "content": "That is not the English sentence. Translate it once more into English, word for word: " + question}]
-    return None
+    return first
 
 
 def _right_english(question: str, said: str) -> Optional[str]:
@@ -205,6 +210,7 @@ def in_their_language(model: AiModel, answer: str, question: str) -> Optional[st
         now = numbers_in(said)
         lost = sorted((was - _given([said]) - {str(int(n) - 12) for n in now if 12 < int(n) < 24} - {"0"}) | (codes - set(_CODE.findall(said))))
         came = sorted(now - _given([answer]) - {str(int(n) + 12) for n in was if n.isdigit() and int(n) < 12} - {"0"}) + sorted(weekdays_in(said) - weekdays_in(answer))  # "On clear Fridays" must not become a Saturday
+        came += [] if _HALF_AFTER.search(answer) else sorted(_other_half(said, answer))  # and 10:40 not "at night"
         lost = [] if codes and lost == [str(len(codes))] else lost  # "दो कमरे: B204, B210" for "2 rooms"
         own_words = said if (_script(question) or "LATIN") == "LATIN" else re.sub(r"[A-Za-z][\w.]*", lambda m, there=answer: "" if m[0].rstrip(".") in there else m[0], said)  # names stay as they are  # type: ignore[misc]
         wrong_language = language not in ("en", "hinglish") and (_script(own_words) != _script(question) or _other_language(question + " " * 5, own_words) or language_of(said) == "en" and len(said.split()) > 4)
@@ -461,7 +467,7 @@ def ask_model(
                 if second and (not fit(message["content"] or "") or doubted and lost(message["content"] or "")):
                     done.text, sources = first, seen_first  # what it said before was better
                     break
-                done.text = message["content"] or done.text
+                done.text = _without_the_question(message["content"] or "", question) or done.text
                 if not_english(question) and near and near[0][0] >= CLOSE and len(weekdays_in(near[0][1])) > 1:
                     done.text = with_right_day(done.text, near[0][1], language_of(question))
                 before_it = dict(sources)
@@ -528,6 +534,13 @@ def _without_a_doubtful_yes(answer: str, question: str) -> str:
         rest = answer[first.start("rest"):]
         return rest[0].upper() + rest[1:]
     return answer
+
+
+def _without_the_question(answer: str, question: str) -> str:
+    """ "aur bahar walon ke liye? 480 rupees." begins with what was asked."""
+    asked = question.strip()
+    rest = answer.strip()[len(asked):].lstrip(" ?!.:।\n") if len(asked) > 8 and answer.strip().lower().startswith(asked.lower()) else ""
+    return rest or answer
 
 
 def _only_asks(answer: str, question: str) -> bool:
