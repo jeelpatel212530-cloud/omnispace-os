@@ -39,6 +39,7 @@ Four more sets of questions with other invented colleges were written in the nig
 
 | Set | Questions | First run | After the corrections |
 | --- | --- | --- | --- |
+| First | 211 | 122 (58 %) | 209 (99 %) |
 | Second | 152 | 129 (85 %) | 150 (99 %) |
 | Third | 118 | 87 (74 %) | 112 (95 %) |
 | Fourth | 106 | 92 (87 %) | 101 (95 %) |
