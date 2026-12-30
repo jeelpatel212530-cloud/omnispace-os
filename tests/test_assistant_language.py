@@ -308,6 +308,10 @@ class TestWithAModel(ModelCase):
         self.answers = [look, "Yes, you can exchange it, 3 weeks are within the 12 days.", "No, a uniform is only exchanged within 12 days."]
         self.assertEqual(self.ask("My uniform is too small. I bought it 3 weeks ago. Will you exchange it?")["response"], "No, a uniform is only exchanged within 12 days.")
         self.assertIn("21 days is more than 12 days, so that is over the limit", self.asked[-1]["messages"][-1]["content"])
+        with patch("backend.knowledge.Knowledge.closest", lambda *_: [(0.66, "Uniforms: A set of the wrong size is exchanged within 12 days, with the bill.")]):
+            self.answers = [look, *["Yes, 3 weeks are within the 12 days."] * 2]
+            self.assertEqual(self.ask("My uniform is too small. I bought it 3 weeks ago. Will you exchange it?")["response"],
+                             "From Uniforms.txt: “A set of the wrong size is exchanged within 12 days, with the bill.” 3 weeks are 21 days, and 21 days is more than 12 days, so that is over the limit.")
         self.answers = [look, "Yes, it is too late: only 12 days are possible."]
         self.assertTrue(self.ask("I bought my uniform 3 weeks ago. Is it too late to exchange it?")["response"].startswith("Yes"))
 

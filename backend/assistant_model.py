@@ -478,6 +478,12 @@ def ask_model(
     elif done.tools and _other_language(question, done.text) and _NOTHING.search(done.text):  # that it knows nothing about it can be said in the right language without a model
         done.text, sources = say("unknown", question), {}
     # Without a tool it speaks from its own memory, which knows nothing about this campus.
+    # It says yes for the second time, and the program has worked out that the limit is passed: then the sentence with the limit and the comparison answer.
+    if limits and near and near[0][0] >= CLOSE and not done.suggestion and not not_english(question) and _MAY_I.search(question) and re.match(_YES, done.text.strip(), re.I) and numbers_in(near[0][1]) & numbers_in(limits[0]):
+        source = next((name for name, text in sources.items() if _bare(near[0][1].split(": ", 1)[-1]) in _bare(text)), "")
+        if source:
+            done.text, done.sources = f"From {source}: “{near[0][1].split(': ', 1)[-1]}” {limits[0][0].upper()}{limits[0][1:]}", [source]
+            return done
     if not done.tools or not fit(done.text):
         # What it said cannot be used. The sentence that is surely about the question can, word for word.
         source = next((name for close, sentence in near[:1] if close >= SURELY_CLOSE for name, text in sources.items() if _bare(sentence.split(": ", 1)[-1]) in _bare(text)), "")
