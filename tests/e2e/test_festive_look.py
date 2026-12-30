@@ -11,7 +11,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parents[2]
-COUNT = """() => { for (const name of ['prepare', 'opening']) { const make = R[name]; R[name] = (...a) => { const v = make(...a), paint = v.paint; v.paint = (...b) => { const from = performance.now(), r = paint(...b); window.took = (window.took || 0) + performance.now() - from; window.painted = (window.painted || 0) + 1; window.dotsNow = a[4]; return r; }; return v; }; } }"""
+COUNT = """() => { for (const name of ['prepare', 'opening']) { const make = R[name]; R[name] = (...a) => { const v = make(...a), paint = v.paint; v.paint = (...b) => { if (window.inside) return paint(...b); window.inside = true; const from = performance.now(), r = paint(...b); window.inside = false; window.took = (window.took || 0) + performance.now() - from; window.painted = (window.painted || 0) + 1; window.dotsNow = a[4]; return r; }; return v; }; } }"""
 MEASURE = """async ({ key, open, touch }) => {
   document.querySelector(`[data-k=${key}]`).click();
   if (!open) dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
