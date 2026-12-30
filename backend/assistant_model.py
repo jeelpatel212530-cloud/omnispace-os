@@ -61,10 +61,12 @@ CONTRADICTS = "Your answer begins with yes, and then says that it is not allowed
 _YES_AND_NO = re.compile(
     r"^\W*(?:yes\b.*\b(?:not\s+(?:allowed|possible|permitted)|cannot|can't|must\s+not|forbidden|not\s+(?:with|in)\s+an?|(?:is|are)\s+not\s+(?:to|for|at)\s+the)\b|yes\b[^.]*\b(?:do(?:es)?\s+not|don't|doesn't)\s+(?:need|have)\s+to\b|ja\b.*\b(?:nicht\s+(?:erlaubt|möglich|gestattet)|darfst?\s+(?:\w+\s+){0,2}nicht|dürfen\s+(?:\w+\s+){0,2}nicht|verboten)\b"
     r"|s[íi]\b.*\b(?:no\s+(?:está|se)\s+permit\w+|no\s+(?:se\s+)?puedes?|prohibid\w+)\b|oui\b.*(?:pas\s+(?:permis|autorisé|possible)|interdit|ne\s+p(?:eut|ouvez|eux)\s+pas)"
-    r"|(?:जी,?\s?)?(?:हाँ|हां).*(?:अनुमति\s+नहीं|नहीं\s+(?:\S+\s+){0,3}सकत|मना\s+है|वर्जित)|હા\b.*(?:મંજૂરી\s+નથી|મનાઈ|શકતા\s+નથી)|(?:हो|होय)\b.*(?:परवानगी\s+नाही|शकत\s+नाही|मनाई))", re.I | re.S)
+    r"|(?:जी,?\s?)?(?:हाँ|हां).*(?:अनुमति\s+नहीं|नहीं\s+अनुमत|नहीं\s+(?:\S+\s+){0,3}सकत|मना\s+है|वर्जित)|હા\b.*(?:મંજૂરી\s+નથી|મનાઈ|શકતા\s+નથી)|(?:हो|होय)\b.*(?:परवानगी\s+नाही|शकत\s+नाही|मनाई))", re.I | re.S)
 OVER = "This was worked out and is right: {sizes} So your yes cannot be right. Say your answer once more in the same language, and give the limit."
 _MAY_I = re.compile(r"\b(?:may|can|could|will\s+(?:you|they|i|we)|am\s+i|are\s+we|is\s+it|allowed|possible|let\s+(?:me|us)|still)\b(?![^?]*\btoo\s+(?:late|early|much|many|long|big)\b)", re.I)
+_MUST_I = re.compile(r"(?:may|can|must|should|do|does|am|are|is)\s+(?:i|we|my|it\s+(?:allowed|permitted|all\s+right|ok|okay|possible|forbidden))\b(?!\s+(?:have\s+(?:a|an|any)|booked|teach|use\s+(?:it|this)))", re.I)
 _YES = r"\W*(?:yes|ja|s[íi]|oui|haan?|हाँ|हां|જી\s+હા|હા|होय|हो|ஆம்|ஆமாம்|হ্যাঁ)(?![\w\u0900-\u0dff])"
+_NO_FOR = {r"^(?:जी,?\s?)?(?:हाँ|हां)(?=[\s,])": "नहीं", r"^હા(?=[\s,])": "ના", r"^(?:हो|होय)(?=[\s,])": "नाही"}  # "हां, ... नहीं अनुमत है"
 ONLY_ASKED = "That is the question again. Answer it with what the tools said, in the same language."
 CHOOSE = "The tools named rooms that are free. Choose one of them for this person and say in one sentence why, for example because its seats fit the number of people best."
 _NOT_KNOWN = re.compile(r"\b(?:do not|don't|cannot|can't) (?:know|say|tell|choose|recommend)\b", re.I)
@@ -329,9 +331,10 @@ def ask_model(
         ready("ask_campus", {"question": question}, one_part[:TOOL_TEXT])
     for part in dict.fromkeys([question, *parts, *([in_english] if in_english else [])]):
         at_hand = documents(part)
-        # Clearly about the question, by its words or by its meaning. For a question that the data does not answer less is enough: a small model that has to
-        # look for itself first says what is usual elsewhere ("There are no restrictions on pens"), and then holds on to it.
-        enough = (0.3, 0.5) if question.rstrip().endswith("?") and not one_part else (0.5, 0.58)
+        # Clearly about the question, by its words or by its meaning. For "may I" and "do I have to" less is enough: a small model that has to look for itself
+        # first says what is usual elsewhere ("There are no restrictions on pens"), and then holds on to it. For other questions that leads astray: "Is there
+        # anything that would hold all 85 of us?" is about rooms, whatever some document says about 85.
+        enough = (0.3, 0.5) if _MUST_I.match((in_english or part).strip()) and not one_part and not re.search(r"\d|\b(?:rooms?|halls?|seats?)\b", in_english or part, re.I) else (0.5, 0.58)
         if at_hand and (at_hand[0].covers >= enough[0] or max(p.close for p in at_hand) >= enough[1]):
             ready("search_documents", {"query": part}, use("search_documents", {"query": part})[:TOOL_TEXT])
             break
@@ -460,6 +463,9 @@ def ask_model(
         done.text = "No" + done.text.strip()[3:]  # "Yes, it is not allowed to bring coffee"
     if re.match(r"(?:do|does|must|should|will)\b", question.strip(), re.I) and re.match(r"yes,?\s+(?:it|you|they|we|i)\s+(?:do(?:es)?\s+not|don't|doesn't)\s+(?:need|have)\s+to\b", done.text.strip(), re.I):
         done.text = "No" + done.text.strip()[3:]  # "Do I have to?" - "Yes, you do not need to"
+    first = re.split(r"(?<=[.!?।])\s", done.text.strip())[0]
+    if (no := next((no for yes, no in _NO_FOR.items() if re.match(yes, first)), "")) and _YES_AND_NO.search(first) and re.match(r"(?:is|are|may|can|could)\b", (in_english or "").strip(), re.I):  # the same in other languages
+        done.text = re.sub(next(yes for yes, n in _NO_FOR.items() if n == no), no, done.text.strip(), count=1)
     if done.suggestion:  # always the same words, so that nobody takes the button for something that is done
         done.text = say("press", question)
     elif done.tools and _other_language(question, done.text) and _NOTHING.search(done.text):  # that it knows nothing about it can be said in the right language without a model

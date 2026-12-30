@@ -219,6 +219,7 @@ class TestWithAModel(ModelCase):
         corner = ["A fresh juice costs 35 rupees and a sandwich 55 rupees.", "The corner is open from 10:15 to 17:45."]
         self.assertEqual(worked_out("What would two sandwiches and one juice cost?", corner), ["2 sandwich for 110 rupees and 1 juice for 35 rupees are 145 rupees together."])
         self.assertEqual(worked_out("How much is a juice and a coffee?", corner), [])
+        self.assertEqual(worked_out("What does a full meal cost for 4 people?", ["A full meal costs 65 rupees and a small one 40 rupees."]), ["4 times 65 rupees is 260 rupees."])
         exam = ["Candidates must be in the room 20 minutes before the start.", "Nobody may enter later than 30 minutes after the start."]
         self.assertEqual(compared("The exam began 40 minutes ago.", exam), ["40 minutes is more than 30 minutes, so that is over the limit."])
         self.assertEqual(compared("Is it enough to come 10 minutes before?", exam[::-1])[0][:34], "10 minutes is less than 20 minutes")
@@ -323,6 +324,11 @@ class TestWithAModel(ModelCase):
         self.assertEqual(self.ask("Do I have to bring my own cup into the studio?")["response"], "No, you do not need to bring your own cup.")
         self.answers = [look, "Yes, you may bring drinks as far as the door. Inside the studio they are not allowed.", "No, drinks stay outside of the studio."]
         self.assertEqual(self.ask("Can I bring drinks into the studio?")["response"], "No, drinks stay outside of the studio.")
+
+    def test_yes_it_is_not_allowed_is_a_no_in_hindi_too(self) -> None:
+        self.add("Food and drinks stay outside of the studio.", "Studio.txt")
+        self.answers = ["Can I bring drinks into the studio?", [("search_documents", {"query": "studio drinks"})], *["हां, स्टूडियो में पेय लाना नहीं अनुमत है।"] * 2]
+        self.assertEqual(self.ask("क्या मैं स्टूडियो में पेय ला सकता हूँ?")["response"], "नहीं, स्टूडियो में पेय लाना नहीं अनुमत है।")
 
     def test_what_is_lost_stays_lost(self) -> None:
         self.assertEqual(with_what_is_lost("bus pass kho gaya, naya kitne ka milega?", "How much will a new bus pass cost?"), "I have lost it. How much will a new bus pass cost?")

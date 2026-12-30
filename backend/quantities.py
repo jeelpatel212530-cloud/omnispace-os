@@ -215,6 +215,11 @@ def _of_each(question: str, sources: Sequence[str]) -> List[str]:
     for n, noun in re.findall(r"\b(\d{1,2}|an?|one)\s+([a-z]{3,})\b", question.lower()):
         if not unit_at(noun):
             items[re.sub(r"(?:(?<=[sxzh])es|(?<=[^s])s)$", "", noun)] = int(n) if n.isdigit() else 1
+    each = re.search(r"\b(?:an?|one)\s+((?:[a-z]+\s+)?[a-z]{3,})\s+costs?\b[^.?]*\bfor\s+(\d{1,2})\s+(?:people|persons|students|guests|adults|friends|of\s+us)\b", question.lower())
+    if each and int(each[2]) > 1:  # "What does a full meal cost for 4 people?"
+        for sentence in sources:
+            if price := re.search(rf"\b{re.escape(each[1])}\b[^.;,\d]{{0,30}}?(\d+)\s*rupees?\b", digits(sentence).lower()):
+                return [f"{each[2]} times {price[1]} rupees is {int(each[2]) * int(price[1])} rupees."]
     if len(items) < 2:
         return []
     for sentence in sources:
