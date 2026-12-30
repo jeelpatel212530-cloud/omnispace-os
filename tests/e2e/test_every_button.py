@@ -61,7 +61,7 @@ FILL = """(i) => {
 
 def press(page: Page, number: int) -> None:
     page.evaluate(FILL, number)
-    page.evaluate("(i) => document.querySelector(`[data-press=\"${i}\"]`)?.click()", number)
+    page.evaluate("(i) => document.querySelector(`[data-press=\"${i}\"]`)?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))", number)
     page.wait_for_timeout(250)
 
 

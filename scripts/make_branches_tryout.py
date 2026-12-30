@@ -103,14 +103,15 @@ def page(said: Dict[str, Any]) -> str:
     html = re.sub(r'<script type="text/plain"[^>]*></script>', '<script type="text/plain" id="voiceScript"></script>', html, count=0).replace('id="voiceScript"></script>', '></script>', html.count('type="text/plain"') - 1)
     html = re.sub(r'<script src="/static/([\w.]+)\?v=\w+"></script>', lambda m: f"<script>{file(m[1])}</script>", html)
     html = re.sub(r'if \("serviceWorker" in navigator\)[^\n]*', "", html)
-    html = html.replace("<script>", PLAY.replace("PACKED", packed).replace("WORLD", world.replace("</", "<\\/")) + "<script>", 1).replace("</title>", ", branches to try</title>", 1)
+    html = re.sub(r"(<main[^>]*>)", r'\1<p class="notice">An invented university, to try the branches. Press a dot or <strong>Open</strong> to go to a branch. Nothing can be saved here.</p>', html, count=1)
+    html = html.replace("<script>", PLAY.replace("PACKED", packed).replace("WORLD", world.replace("</", "<\\/")) + "<script>", 1).replace("</title>", ", branches to try</title>" + ABOUT, 1)
     pictures = {p.name: "data:image/svg+xml;base64," + base64.b64encode(p.read_bytes()).decode() for p in (ROOT / "frontend" / "badges").glob("*.svg")}
     return re.sub(r"/static/badges/([\w-]+\.svg)", lambda m: pictures.get(m[1], ""), html)
 
 
+ABOUT = """<meta name="claude:search" content="A demo of a campus app: one invented university with sixteen branches on a dark world map, each with its local time, buildings and rooms. Press a dot or a card to open a branch and see its rooms. Also known as multi-campus overview, branch switcher or world clock map.">"""
 ONLY = """
 #phaseTabs .tab:not([data-tab="tab-command"], [data-tab="tab-branches"]), #voiceTopbarBtn, #sseLiveBadge, #viewAs, #btnSignOut, .panel [data-act="section"] { display: none !important; }
-.try-note { background: #13213d; border-bottom: 1px solid #60a5fa; padding: 8px 20px; font-size: 0.9rem; }
 """
 PLAY = """<script>
 /* The answers of a real server to the invented organisation. Nothing leaves this page, and nothing in it can be saved. */
