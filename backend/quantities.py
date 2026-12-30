@@ -26,7 +26,8 @@ _UNITS: Tuple[Tuple[str, str], ...] = (
     ("other money", r"dollars?\b|\$|euros?\b|€|pounds?\b|£|dólar(?:es)?\b|डॉलर|यूरो|ડોલર|டாலர்|ডলার"),
 )
 _COMPARED = {"percent": "percent", "minute": "minutes", "hour": "hours", "day": "days", "week": "weeks", "month": "months", "year": "years", "watt": "watts", "kilogram": "kilograms"}
-_IN_SMALLER = {"week": (7, "day"), "day": (24, "hour"), "hour": (60, "minute"), "year": (12, "month")}
+_IN_SMALLER = {"week": (7, "day"), "day": (24, "hour"), "hour": (60, "minute"), "year": (12, "month"), "month": (30, "day")}
+_ONE_OF = re.compile(r"\b(for|after|another|takes?|need|about|almost|nearly|over|within|of)\s+(?:about\s+|almost\s+|nearly\s+|over\s+)?(?:an?|the)\s+(?:whole\s+|full\s+|entire\s+)?(minute|hour|day|week|month|year)\b", re.I)
 _BEFORE = {"₹": "rupee", "rs": "rupee", "inr": "rupee", "रु": "rupee", "રૂ": "rupee", "ரூ": "rupee", "$": "other money", "€": "other money", "£": "other money"}
 _UNIT = re.compile("|".join(f"(?P<u{n}>{pattern})" for n, (_, pattern) in enumerate(_UNITS)), re.I)
 _NUMBER = re.compile(r"(?P<before>₹|\$|€|£|\b(?:rs|inr)\b\.?|रु\.?|રૂ\.?|ரூ\.?)?\s*(?<![\w:.])(?P<n>\d+(?:\.\d+)?)(?!\d|[:.]\d)", re.I)
@@ -56,7 +57,7 @@ def quantities(text: str) -> List[Tuple[str, str]]:
     return found
 
 
-_AT_MOST = r"(?:nobody\b[^.]*\blater\s+than|(?:in|within|during|for)\s+the\s+first|within|up\s+to|at\s+most|(?:no|not)\s+(?:more|longer|later)\s+than|maximum(?:\s+of)?|until|till|before|by|not\s+after)"
+_AT_MOST = r"(?:nobody\b[^.]*\b(?:later|longer)\s+than|(?:lent|kept|borrowed|loaned|stored|valid)\s+(?:out\s+)?for(?:\s+up\s+to)?|renewed\s+after|(?:in|within|during|for)\s+the\s+first|within|up\s+to|at\s+most|(?:no|not)\s+(?:more|longer|later)\s+than|maximum(?:\s+of)?|until|till|before|by|not\s+after)"
 _AT_LEAST = r"(?:at\s+least|(?:a\s+)?minimum(?:\s+of)?|no\s+less\s+than|not\s+less\s+than)"
 
 
@@ -91,7 +92,7 @@ def compared(question: str, sources: Sequence[str]) -> List[str]:
     "20 days is more than 15 days", for a question like "The term began 20 days ago, may I still change?". A small model takes 20 for less than 15 now
     and then. `sources`: sentences, the ones closest to the question first; the first with the same unit counts.
     """
-    said, words = [], in_digits(question)
+    said, words = [], _ONE_OF.sub(r"\1 1 \2", re.sub(r"\bhalf\s+an\s+hour\b", "30 minutes", in_digits(question), flags=re.I))  # "for a month" is a length too, "a month" alone may be a price
     # "It began 40 minutes ago" is about what holds after the start, not about being there "20 minutes before the start"
     side = _BEFORE_IT if _SINCE.search(words) else _SINCE_IT if _UNTIL.search(words) else None
     sources = sorted(sources, key=lambda s: bool(side and side.search(digits(s))))
@@ -102,7 +103,7 @@ def compared(question: str, sources: Sequence[str]) -> List[str]:
         for sentence in [*sources, None]:
             if sentence is None:  # nobody speaks of weeks, but somebody of days
                 times, called = _IN_SMALLER.get(unit, (0, ""))
-                number, first = number * times, f"{n} {_COMPARED[unit]} are {float(n) * times:g} {_COMPARED.get(called, '')}, and "
+                number, first = number * times, f"{n} {_COMPARED[unit] if n != '1' else unit} {'are' if n != '1' else 'is'} {float(n) * times:g} {_COMPARED.get(called, '')}, and "
                 sentence = next((s for s in sources if times and any(other == called for _, other in quantities(s))), "")
             theirs = [m for m, other in quantities(sentence) if other == called and float(m) != number]
             if theirs:
