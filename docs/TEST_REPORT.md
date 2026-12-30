@@ -73,7 +73,7 @@ Not tested: Render and Neon themselves, a real phone, an organisation with real 
 
 A test was written before the code for everything that is new. One test of the afternoon was wrong itself (it looked past the wall between institutions) and was corrected, not switched off.
 
-### 30 December, the year calendar and the animations (branch `claude/festive-animations`)
+### 30 December, the year calendar and the animations (from the branch `claude/festive-animations`)
 
 | What | Where | Result |
 |---|---|---|

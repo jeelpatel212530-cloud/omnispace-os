@@ -89,7 +89,7 @@ All twelve named pages exist. Phone, keyboard, screen reader and contrast are ch
 
 [TEST_REPORT.md](TEST_REPORT.md). Every document of the list exists. The demonstration data are described in [demo_data.md](demo_data.md).
 
-## Added after the specification, on the branch `claude/festive-animations`
+## Added after the specification
 
 | Asked for | State |
 |---|---|
