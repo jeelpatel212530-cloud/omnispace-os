@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
-The whole training on one graphics card, from the examples to the comparison: notebooks/train_assistant.ipynb runs this in Google Colab.
+The whole training on one graphics card, from the examples to the comparison: notebooks/train_assistant.ipynb runs this in Google Colab or in Kaggle.
 
-    /content/venv/bin/python training/on_a_card.py folder --trainer python3 [--minutes 75]
+    /content/venv/bin/python training/on_a_card.py folder --trainer python3 [--minutes 75] [--two-cards]
     /content/venv/bin/python training/on_a_card.py folder --trainer python3 --plans qwen3-vl:8b-instruct      (the model that reads floor plans: notebooks/train_plans.ipynb)
 
 --trainer is a Python with torch, transformers, peft and bitsandbytes; the Python that runs this one has the packages of the app. Each step
@@ -13,6 +13,7 @@ by numbers, whether the new model may take the place of today's one.
 from __future__ import annotations
 
 import argparse
+import atexit
 import json
 import os
 import shutil
@@ -43,6 +44,7 @@ def main() -> None:
     args.add_argument("--plans", choices=PICTURE_MODELS, help="train this model that reads floor plans instead of the one that talks")
     args.add_argument("--seed", type=int, default=2, help="for --plans, which drawings the exam has")
     args.add_argument("--drawings", type=int, default=480, help="for --plans, how many are drawn to learn from")
+    args.add_argument("--two-cards", action="store_true", help="Ollama was started on the second card (CUDA_VISIBLE_DEVICES=1), so today's model is examined while the first card trains")
     a = args.parse_args()
     sees, new_sees = a.plans or "", "omnispace-plans"
     a.folder.mkdir(parents=True, exist_ok=True)
@@ -55,32 +57,44 @@ def main() -> None:
         log.write(line + "\n")
         log.flush()
 
-    def do(name: str, *commands: List[str], **more: str) -> None:
-        """All of them at the same time. Done once, then remembered."""
-        done = a.folder / f".{name}"
-        if done.exists():
-            return say(f"{name}: done before")
+    alive: List[Any] = []
+    atexit.register(lambda: [p.kill() for p in alive if p.poll() is None])
+
+    def start(name: str, *commands: List[str], **more: str) -> List[Any]:
+        """All of them at the same time. Done once, then remembered. Nothing in the list: it was done before."""
+        if (a.folder / f".{name}").exists():
+            say(f"{name}: done before")
+            return []
         say(f"{name} ...")
-        env = {**os.environ, "PYTHONPATH": str(ROOT), **more}
+        env = {**os.environ, "PYTHONPATH": str(ROOT), **({"CUDA_VISIBLE_DEVICES": "0"} if a.two_cards else {}), **more}  # the other card belongs to Ollama
         running = []
         for n, command in enumerate(commands):
             out = (a.folder / f"{name}{'' if len(commands) == 1 else f'-{n + 1}'}.txt")
-            running.append((command, out, subprocess.Popen(command, cwd=ROOT, env=env, stdout=out.open("w"), stderr=subprocess.STDOUT)))  # nosec B603
-        shown = 0
+            running.append((name, out, subprocess.Popen(command, cwd=ROOT, env=env, stdout=out.open("w"), stderr=subprocess.STDOUT)))  # nosec B603
+        alive.extend(p for *_, p in running)
+        return running
+
+    def wait(running: List[Any]) -> None:
+        if not running:
+            return
+        name, shown = running[0][0], 0
         while any(p.poll() is None for _, _, p in running):
             time.sleep(5)
             text = running[0][1].read_text(encoding="utf-8", errors="replace")
             for line in text[shown:].splitlines() if name in ("training", "rewards") else []:
                 print("   ", line, flush=True)
             shown = len(text)
-        for command, out, p in running:
+        for _, out, p in running:
             if p.returncode:
                 log.write(out.read_text(encoding="utf-8", errors="replace")[-6000:])
                 log.flush()
                 print(out.read_text(encoding="utf-8", errors="replace")[-3000:])
                 raise SystemExit(f"This step did not work: {name}. Everything about it is in the folder; give the zip to Claude.")
-        done.touch()
+        (a.folder / f".{name}").touch()
         say(f"{name}: done")
+
+    def do(name: str, *commands: List[str], **more: str) -> None:
+        wait(start(name, *commands, **more))
 
     def free_the_card() -> None:
         for m in (sees, new_sees, f"{new_sees}-rewarded") if a.plans else (TODAY, NEW, f"{NEW}-rewarded", MEANING):
@@ -117,18 +131,26 @@ def main() -> None:
     if a.plans:
         from tests import plan_words_exam as reading
 
+        def begin(which: str, model: str, drawings: int, seed: int) -> List[Any]:
+            return start(f"exam-{which}", [python, "-m", "tests.plan_words_exam", "run", str(here / f"{which}.json"), "--drawings", str(drawings), "--seed", str(seed)], LOCAL_VISION_MODEL=model, **settings)
+
         def reads(which: str, model: str, drawings: int, seed: int) -> List[Dict[str, Any]]:
-            do(f"exam-{which}", [python, "-m", "tests.plan_words_exam", "run", str(here / f"{which}.json"), "--drawings", str(drawings), "--seed", str(seed)], LOCAL_VISION_MODEL=model, **settings)
+            wait(begin(which, model, drawings, seed))
             return reading.load([here / f"{which}.json"])
 
         do("drawing-plans", [python, "-m", "training.plan_examples", str(here / "sheets"), "--sheets", str(a.drawings)])
         do("drawing-small-plans", [python, "-m", "training.plan_examples", str(here / "small_sheets"), "--sheets", str(a.drawings // 4), "--seed", "5", "--together", "4"])
-        was = reads("today", sees, 42, a.seed)
-        free_the_card()
+        first = begin("today", sees, 42, a.seed)
+        if not a.two_cards:
+            wait(first)
+            free_the_card()
         do("quantizer", ["bash", "training/build_quantizer.sh", str(here / "llama.cpp")])
         do("training", [a.trainer, "-u", "training/train_plans.py", str(here / "sheets"), str(here), "--minutes", str(a.minutes), "--base", PICTURE_MODELS[sees]])
         if a.reward_minutes:
             do("rewards", [a.trainer, "-u", "training/rewards.py", "plans", str(here / "small_sheets"), str(here), "--minutes", str(a.reward_minutes)])
+        if a.two_cards:
+            wait(first)
+        was = reading.load([here / "today.json"])
         into_ollama(here, new_sees, sees, "--sees", "--tidy", last=not rewarded())
         best, choice = new_sees, []
         if rewarded():  # which of the two is better is decided on other drawings than those of the last word
@@ -142,23 +164,35 @@ def main() -> None:
 
     from tests import assistant_exam as asking
 
-    def exam(which: str, model: str, last: bool) -> List[Path]:
+    def begin_exam(which: str, model: str, last: bool) -> List[Any]:
         """`last`: the exam that was kept for the end, if there is one. Otherwise the questions that everybody has worked with."""
         more = {"EXAM_FILE": str(a.exam.resolve())} if last and a.exam else {}
-        do(f"exam-{which}", *([python, "-m", "tests.assistant_exam", "run", str(here / f"{which}-{n}.json"), "--shard", f"{n}/{AT_ONCE}"] for n in range(1, AT_ONCE + 1)), LOCAL_LLM_MODEL=model, **settings, **more)
+        return start(f"exam-{which}", *([python, "-m", "tests.assistant_exam", "run", str(here / f"{which}-{n}.json"), "--shard", f"{n}/{AT_ONCE}"] for n in range(1, AT_ONCE + 1)), LOCAL_LLM_MODEL=model, **settings, **more)
+
+    def answers(which: str) -> List[Path]:
         return sorted(here.glob(f"{which}-[0-9].json"))
+
+    def exam(which: str, model: str, last: bool) -> List[Path]:
+        wait(begin_exam(which, model, last))
+        return answers(which)
 
     do("check-apart", [python, "-m", "training.check_apart", str(a.examples)])
     if a.exam:
         do("check-apart-from-the-last-exam", [python, "-m", "training.check_apart", str(a.examples)], EXAM_FILE=str(a.exam.resolve()))
-    before = exam("today", TODAY, True)
-    free_the_card()
+    first_exam = begin_exam("today", TODAY, True)
+    if not a.two_cards:
+        wait(first_exam)
+        free_the_card()
     do("quantizer", ["bash", "training/build_quantizer.sh", str(here / "llama.cpp")])
     do("training", [a.trainer, "-u", "training/train.py", "tune", str(a.examples), str(here), "--minutes", str(a.minutes)])
     if a.reward_minutes and a.pairs.exists():
         do("rewards", [a.trainer, "-u", "training/rewards.py", "words", str(a.pairs), str(here), "--minutes", str(a.reward_minutes)])
+    if a.two_cards:
+        wait(first_exam)
+    before = answers("today")
     into_ollama(here, NEW, TODAY, last=not rewarded())
     do("same-answers", [a.trainer, "training/same_answers.py", str(a.examples), str(here / "merged"), NEW])
+    shutil.rmtree(here / "merged", ignore_errors=True)  # 8 GB that nobody needs any more
     free_the_card()
     best, choice = NEW, []
     if rewarded():

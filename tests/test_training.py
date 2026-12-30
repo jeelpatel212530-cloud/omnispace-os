@@ -232,6 +232,41 @@ class TestRewardsAndPenalties(unittest.TestCase):
         promise["learn"] = [2, 4]
         self.assertEqual((len(cut_to_what_is_learned(promise)["messages"]), cut_to_what_is_learned(promise)["learn"]), (3, [2]))
 
+    def test_with_two_cards_one_trains_while_the_other_is_examined(self) -> None:
+        import sys as system
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+        from tests import assistant_exam as asking
+        from training import on_a_card
+        for two in (False, True):
+            events: list = []
+
+            class Done:
+                returncode = 0
+
+                def __init__(self, command: list, env: dict, **_: object) -> None:
+                    words = " ".join(map(str, command))
+                    self.name = "exam" if "assistant_exam run" in words else "training" if " tune " in words else "other"
+                    self.left = 3 if self.name == "exam" else 1
+                    events.append(("begins", self.name, env.get("CUDA_VISIBLE_DEVICES")))
+
+                def poll(self) -> object:
+                    self.left -= 1
+                    if self.left == 0:
+                        events.append(("ends", self.name, None))
+                    return None if self.left > 0 else 0
+
+            with tempfile.TemporaryDirectory() as folder, mock.patch.object(on_a_card.subprocess, "Popen", Done), mock.patch.object(on_a_card.time, "sleep"), mock.patch.object(on_a_card.urllib.request, "urlopen", side_effect=OSError), \
+                    mock.patch.object(asking, "load", return_value={}), mock.patch.object(asking, "verdict", return_value=(True, ["fine"])), mock.patch.object(asking, "table", return_value=[]), \
+                    mock.patch.object(system, "argv", ["on_a_card.py", folder, *(["--two-cards"] if two else [])]), mock.patch("builtins.print"):
+                on_a_card.main()
+                self.assertIn("fine", (Path(folder) / "result.md").read_text(encoding="utf-8"))
+            training = next(n for n, e in enumerate(events) if e[:2] == ("begins", "training"))
+            examined = next(n for n, e in enumerate(events) if e[:2] == ("ends", "exam"))
+            self.assertEqual(training < examined, two, events)
+            self.assertEqual(events[training][2], "0" if two else None)
+
     def test_a_translation_or_a_form_can_be_too_near_to_the_exam(self) -> None:
         import json as js
         from tests import assistant_exam as other

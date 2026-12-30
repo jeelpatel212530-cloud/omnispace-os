@@ -64,7 +64,8 @@ A newer model of the same size, Qwen 3.5 4B, was about as good on the 73 questio
 
 The model with rewards goes into the last exam only if it did better than the one without on the questions that were worked with.
 
-`notebooks/train_assistant.ipynb` does 3 and 4 in Google Colab. `training/check_apart.py` proves that no question, document or fact of any of the exams is in the examples; `training/gather.py` leaves out what comes near.
+`notebooks/train_assistant.ipynb` does 3 and 4 in Google Colab or in Kaggle, and finds out itself where it is. With Kaggle's two cards (T4 x2) one card learns while the other answers the questions, and there is time to see every example twice; the memory of two cards does not add up. Kaggle's terms
+(22 June 2025) allow "internal, personal, non-commercial use" only; Colab's (13 August 2026) say nothing about commercial use. `training/check_apart.py` proves that no question, document or fact of any of the exams is in the examples; `training/gather.py` leaves out what comes near.
 
 ## The model that reads floor plans
 
@@ -96,6 +97,6 @@ The model with rewards goes into the last exam only if it did better than the on
 | The exam on GitHub's computers, for free, with any model of Ollama | Actions, OmniSpace CI, Run workflow, *assistant*, name of the model |
 | Two runs side by side | `python -m tests.assistant_exam compare before.json after.json` |
 | New examples | Run workflow, *examples* |
-| The whole training | `notebooks/train_assistant.ipynb` in Google Colab with a T4 |
+| The whole training | `notebooks/train_assistant.ipynb` in Google Colab with a T4, or in Kaggle with two |
 
 When the instructions in `backend/prompts.py` or the tools of the assistant change, a trained model has to be examined again: it learned to work with the old ones.
