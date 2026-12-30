@@ -106,6 +106,7 @@ _DIRECTIONS_TO = re.compile(
     r"(?:directions?(?:\s+(?:to|for))?|route\s+to|wayfinding\s+to|guide\s+me\s+to|direct\s+me\s+to|navigate\s+to|take\s+me\s+to|walk\s+to|locate"
     r"|way\s+to|find\s+room|show\s+me\s+room|how\s+(?:do\s+i|to|can\s+i)\s+(?:get\s+to|reach|find)|where\s+(?:is|are))\s+(.+)"
 )
+_HOURS_OF = re.compile(r"\b(?:until|till|when|how\s+(?:late|long|early)|(?:at|from)\s+what\s+time)\b.*\b(?:open|opens|close|closes|closed|available)\b")
 _OPENING = re.compile(r"\bopen(?:s|ing)?\b|\bclos(?:e|es|ed|ing)\b|\b(?:hours|timings?)\b")
 _ABOUT_PLACE = re.compile(rf"{DIRECTIONS.pattern}|{_OPENING.pattern}|\b(?:where|which|what|how\s+many|how\s+much|is\s+there|are\s+there|do\s+(?:we|you)\s+have|does|tell\s+me|list|show)\b")
 _MINE = re.compile(rf"(?<!for )\bmy\b.*\b(?:{reading._BOOKED_THING}|schedule|timetable|rooms?)\b|\b(?:do\s+i\s+have(?!\s+to\b)|have\s+i\s+booked|did\s+i\s+book|am\s+i\s+teaching|i\s+booked)\b")
@@ -789,6 +790,10 @@ class AICopilotAgent:
             return False
         if no_place or no_way:
             return bool(not _ABOUT_ROOMS.search(text) or _WHERE_PEOPLE_LIVE.search(text)) and self._in_documents(a, text, one_word=True)
+        # "Until what time is the practice room open?" asks for hours, and a document has them; no list of rooms that are free now
+        hours = tool == "find_available_spaces" and _HOURS_OF.search(text) and self._things(a) - set(words(" ".join(_ROOM_WORDS)))
+        if hours and self._in_documents(a, text, one_word=True):
+            return True
         if tool in _STRAYS:
             # "I was in 70 percent of my classes. Will I get a hall ticket?" speaks of more than bookings, and a document knows about it
             more = tool == "my_bookings" and own_model and re.search(r"\d+\s?(?:%|per\s?cent)|[.!?]\s+\S", text) and self._in_documents(a, text, one_word=True)

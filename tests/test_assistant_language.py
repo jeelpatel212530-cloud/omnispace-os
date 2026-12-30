@@ -359,6 +359,12 @@ class TestWithAModel(ModelCase):
         self.answers = ["Can I bring drinks into the studio?", [("search_documents", {"query": "studio drinks"})], *["हां, स्टूडियो में पेय लाना नहीं अनुमत है।"] * 2]
         self.assertEqual(self.ask("क्या मैं स्टूडियो में पेय ला सकता हूँ?")["response"], "नहीं, स्टूडियो में पेय लाना नहीं अनुमत है।")
 
+    def test_until_when_a_practice_room_is_open_stands_in_a_document(self) -> None:
+        self.add("Practice rooms are open from 06:30 to 22:45. Drums are allowed in the cellar only.", "Practice rooms.txt")
+        self.answers = ["Until what time is the practice room open?", [("search_documents", {"query": "practice room"})], *["अभ्यास कक्ष 22:45 बजे तक खुले रहते हैं।"] * 2]
+        self.assertIn("22:45", self.ask("अभ्यास कक्ष कितने बजे तक खुले रहते हैं?")["response"])
+        self.assertIn("free", self.ask("Until what time are rooms available today?")["response"])
+
     def test_haan_that_means_nahi(self) -> None:
         self.add("The farm shop is open on Fridays. Only cash is taken.", "Shop.txt")
         self.answers = ["Does the shop take cards?", [("search_documents", {"query": "shop card"})], *["Haan, dukaan mein card nahi chalta hai, sirf cash."] * 2]
