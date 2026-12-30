@@ -52,7 +52,7 @@
   }
 
   const details = (e) => [span(e), e.start && `${e.start}${e.end ? ` to ${e.end}` : ""}`, e.place].filter(Boolean).join(", ");
-  const row = (e) => `<li><div><strong>${esc(e.name)}</strong> <span class="badge">${esc(KIND[e.kind])}</span><div class="muted">${esc(details(e))}${e.animation ? `. Animation${e.animation.on ? "" : ", switched off"}: ${esc(e.animation.own ? "your own" : labels[e.animation.scene]?.label || "yes")}` : ""}</div></div>
+  const row = (e) => `<li><div><strong>${esc(e.name)}</strong> <span class="badge">${esc(KIND[e.kind])}</span><div class="muted">${esc(details(e))}${e.animation && may("editProfile") ? `. Animation${e.animation.on ? "" : ", switched off"}: ${esc(e.animation.own ? "your own" : labels[e.animation.scene]?.label || "yes")}` : ""}</div></div>
       ${may("daysOff") ? `<span class="inline-actions"><button type="button" class="btn small" data-act="yearChange" data-id="${esc(e.day_id)}" aria-label="Change ${esc(e.name)}">Change</button><button type="button" class="btn small" data-act="yearRemove" data-id="${esc(e.day_id)}" aria-label="Take ${esc(e.name)} off the calendar">Take off</button></span>` : ""}</li>`;
   function drawList() {
     const months = groupBy(data.entries, (e) => (e.first_day < data.first_day ? data.first_day : e.first_day).slice(0, 7));

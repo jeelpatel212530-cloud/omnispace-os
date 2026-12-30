@@ -472,7 +472,7 @@
   }
   const PAGE = "#0b1120";
   /** How clear something in this colour must be, so that it stays dark enough behind words. */
-  function dimmest(colour) { let a = 0.5; while (a > 0.04 && light(mix(PAGE, colour, a)) > 0.045) a -= 0.02; return a; }
+  function dimmest(colour) { let a = 0.5; while (a > 0.04 && light(mix(PAGE, colour, a)) > 0.036) a -= 0.02; return a; }
 
   const A_SECOND = 24; // pictures. More would not look better at this speed, and cost battery
   const MOVES_FOR = 60; // seconds. Then it stands still until somebody opens another section or comes back
@@ -492,14 +492,15 @@
       if (!moving || !shown || document.hidden || !view) return;
       timer = requestAnimationFrame(frame);
       if (at - last < 1000 / A_SECOND - 4) return;
-      if (last && at - last < 500) left -= (at - last) / 1000;
+      const gap = last ? at - last : 0;
+      if (gap < 500) left -= gap / 1000;
       last = at;
       const before = performance.now();
       began = now();
       view.paint(began, less);
       const took = performance.now() - before;
       stats.frames += 1; stats.spent += took; stats.slowest = max(stats.slowest, took);
-      recent.push(took);
+      recent.push(max(took, gap - 1000 / A_SECOND - 20)); // the picture may be slow to appear although this script was quick
       if (recent.length >= 24) { // slow device: fewer points first, then a still picture
         const usual = recent.sort((a, d) => a - d)[12];
         recent = [];
