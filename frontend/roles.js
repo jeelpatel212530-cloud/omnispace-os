@@ -88,6 +88,7 @@ const MAY = {
 
   // assistant and energy
   chat: "STMAIC",
+  voice: "STMAIC", // not for visitors of a branch: they ask in writing
   documents: "STMAIC",
   energy: "MAIP",
   switchEnergy: "MAI",
@@ -137,7 +138,7 @@ const RIGHT = {
   shifts: "manage_repairs", editShifts: "manage_repairs", editCampus: "manage_rooms", "tab-building-plans": "manage_rooms", addRoomOnly: "manage_rooms", buildingMode: "manage_rooms", closeWing: "manage_rooms",
   walkingTimes: "manage_rooms", askPass: "ask_visitors", approvePass: "manage_visitors", revokePass: "manage_visitors", gate: "manage_visitors", takeAttendance: "take_attendance",
   attendanceReports: "see_attendance", studentLists: "student_lists", peopleList: "manage_people", makeRoles: "make_roles", report: "see_reports", spotCheck: "see_reports", olderRecords: "see_reports",
-  findEmpty: "see_reports", "tab-foresight": "see_reports", "tab-tasks": "manage_timetable", advice: "see_reports", addMaterial: "add_material", addDocuments: "add_material", chat: "use_assistant", documents: "use_assistant",
+  findEmpty: "see_reports", "tab-foresight": "see_reports", "tab-tasks": "manage_timetable", advice: "see_reports", addMaterial: "add_material", addDocuments: "add_material", chat: "use_assistant", voice: "use_assistant", documents: "use_assistant",
 };
 const OPENS = { // a section is there for whom it holds something
   "tab-allocation": ["giveRooms", "approvePlans"],
@@ -166,7 +167,7 @@ function myLetters() {
 const NOT_IN_DEMO = ["editMessages"]; // the server keeps the platform team out of these everywhere
 const WHEN_SWITCHED_ON = { myAttendance: "students", takeAttendance: "students", attendanceReports: "students", studentLists: "students", staffHere: "staff", staffList: "staff" }; // attendance is off to begin with
 
-const PART_OF = { chat: "assistant", documents: "documents", addDocuments: "documents", askPass: "visitors", approvePass: "visitors", revokePass: "visitors", gate: "visitors" }; // backend/institution_parts.py
+const PART_OF = { chat: "assistant", voice: "assistant", documents: "documents", addDocuments: "documents", askPass: "visitors", approvePass: "visitors", revokePass: "visitors", gate: "visitors" }; // backend/institution_parts.py
 /** A section that this type of institution does not use, or that is switched off for this one. */
 const isClosed = (tab) => state.hiddenTabs.includes(tab) || (state.data?.closed_tabs || []).includes(tab);
 

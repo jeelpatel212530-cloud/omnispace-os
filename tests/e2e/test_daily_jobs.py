@@ -2248,6 +2248,7 @@ def a_branch_in_another_country(browser: Browser) -> None:
     page.click("#btnMenu")
     expect(page.locator("#authControls")).to_contain_text("Visitor in this branch")
     page.keyboard.press("Escape")
+    expect(page.locator("#voiceTopbarBtn")).to_be_hidden()  # visitors ask in writing
     seen = phone.sections()
     assert set(seen) == {"tab-command", "tab-scheduler", "tab-wayfinding", "tab-ai", "tab-spatial-stage5", "tab-branches"}, seen
     for section in seen:

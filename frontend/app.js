@@ -486,7 +486,7 @@ for (const id of ["voiceConfigForm", "voiceSimForm"]) {
   });
 }
 document.addEventListener("keydown", (e) => {
-  if (e.altKey && e.key.toLowerCase() === "v" && !window.omnispaceVoice && state.data && may("chat")) loadVoice().then((voice) => voice.togglePushToTalk());
+  if (e.altKey && e.key.toLowerCase() === "v" && !window.omnispaceVoice && state.data && may("voice")) loadVoice().then((voice) => voice.togglePushToTalk());
 });
 window.getOmniSpaceContext = () => ({ tenantId: state.tenantId, role: state.role, spaceId: state.selectedSpaceId });
 
