@@ -191,6 +191,15 @@ class TestInstitutionDecides(InstitutionCase):
         self.allow(can_change=True)
         self.assertEqual(self.call("POST", "/api/v1/work-orders", self.owner, order).status_code, 200)
 
+    def test_the_year_calendar_goes_with_the_timetable_and_the_animations_stay_with_the_admin(self) -> None:
+        entry = {"kind": "event", "name": "Annual function", "first_day": "2027-02-13"}
+        run = {"scene": "stage", "first_day": "2027-02-13", "last_day": "2027-02-13", "strip": True}
+        self.allow(can_change=False)
+        self.assertEqual(self.call("POST", f"/api/v1/year/{OTHER}/entries", self.owner, entry).status_code, 403)
+        self.allow(can_change=True)
+        self.assertEqual(self.call("POST", f"/api/v1/year/{OTHER}/entries", self.owner, entry).status_code, 200)
+        self.assertEqual(self.call("POST", f"/api/v1/animations/{OTHER}/runs", self.owner, run).status_code, 403)
+
     def test_even_full_permission_leaves_people_and_keys_to_the_institution(self) -> None:
         self.allow(can_change=True)
         self.call("POST", f"/api/v1/storage/{OTHER}/personal-vault", self.student, {

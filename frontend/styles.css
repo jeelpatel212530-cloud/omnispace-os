@@ -608,10 +608,12 @@ pre.code-area { white-space: pre-wrap; overflow-wrap: anywhere; margin: 6px 0 0;
   .topbar { padding: 7px 12px; gap: 9px; }
   .btn, .pill, .link, .tab, .choice button, .btn.small, .class, .voice-topbar-btn, select, input:not([type="checkbox"], [type="radio"], [type="range"]) { min-height: 40px; }
   .tab { min-height: 44px; }
+  .year-month td, .year-month td button { height: 40px; min-height: 40px; }
   label.check, details > summary { min-height: 40px; }
   details > summary { padding: 10px 0; }
 }
 @media (pointer: coarse) {
+  .year-month td, .year-month td button { height: 40px; min-height: 40px; }
   .btn, .pill, .tab, .choice button, .btn.small, .class, select, input:not([type="checkbox"], [type="radio"], [type="range"]) { min-height: 40px; }
 }
 @media (max-width: 760px) {

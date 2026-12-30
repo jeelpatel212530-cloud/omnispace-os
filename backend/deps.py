@@ -495,7 +495,7 @@ PLATFORM_PATHS = (
 # people, roles and keys, and anything that would keep working (door tablets, guest passes) or
 # keep sending data out (notifications, storage, AI servers) after access is taken back.
 PLATFORM_MAY_CHANGE = (
-    "/api/v1/scheduler/", "/api/v1/exams/", "/api/v1/room-plans/", "/api/v1/connectors/calendar/ics-import", "/api/v1/etl/", "/api/v1/grid-builder/",
+    "/api/v1/scheduler/", "/api/v1/year/", "/api/v1/exams/", "/api/v1/room-plans/", "/api/v1/connectors/calendar/ics-import", "/api/v1/etl/", "/api/v1/grid-builder/",
     "/api/v1/hierarchy/", "/api/v1/buildings/", "/api/v1/campus/", "/api/v1/spatial/", "/api/v1/building-plans/", "/api/v1/work-orders",
     "/api/v1/assets/", "/api/v1/analytics/", "/api/v1/copilot/chat", "/api/v1/telemetry/evaluate-ghosts",
 )

@@ -40,6 +40,7 @@ Google Maps, which then knows what Google Maps knows.
 
 - What an institution adds to an animation is choices from lists, colours, words and small pictures (PNG, JPEG, WebP; no SVG). Words are put on the page as text. There is no place for a program or an address.
 - An animation is read only by people of that institution and by its own door tablets. Only who may change how the institution looks can change it; only the platform owner changes the sign-in page.
+- Where an institution allows the platform team to change things, that now covers its year calendar, as it covered the days without classes before. Its animations stay with its own admin.
 - A visitor who has not signed in still causes one question to the server, who is signed in; the answer now also holds what is shown on the sign-in page.
 
 ## Open
