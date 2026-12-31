@@ -281,11 +281,17 @@ async function busy(button, work) {
   if (button?.disabled) return;
   const focused = button && button === document.activeElement;
   if (focused) pressed = button;
-  if (button) button.disabled = true;
+  if (button) {
+    button.disabled = true;
+    button.setAttribute("aria-busy", "true"); // a line runs along the button until the answer is there
+  }
   try {
     return await work();
   } finally {
-    if (button) button.disabled = false;
+    if (button) {
+      button.disabled = false;
+      button.removeAttribute("aria-busy");
+    }
     if (pressed === button) pressed = null;
     if (focused && button.isConnected && document.activeElement === document.body) button.focus({ preventScroll: true });
   }
