@@ -42,7 +42,10 @@ _WORDS = [(kind, re.compile(rf"\b(?:{words})\b")) for kind, words in (
 )]
 _SIZE = re.compile(r"(\d{1,2}(?:[.,]\d{1,3})?)\s*(?:m|mts?|metres?)?\s*[x×*X]\s*(\d{1,2}(?:[.,]\d{1,3})?)\s*(m|mts?|metres?)?(?![\w'\"])")
 _FEET = re.compile(r"(\d{1,3})\s*['’′]\s*(?:-?\s*(\d{1,2})\s*(?:[\"”″]|''))?\s*[x×*X]\s*(\d{1,3})\s*['’′]\s*(?:-?\s*(\d{1,2})\s*(?:[\"”″]|''))?")
-_CODE = re.compile(r"(?<![\w.-])(?:(?!LAB|NO|LIFT)[A-Z]{1,4}[-/.]?\d{1,4}[A-Z]?|(?!LAB|NO\b)[A-Z]{1,3} \d{2,4}[A-Z]?|\d{2,4}[A-Za-z]?)(?:[-/.]\d{1,3})?(?![\w])")
+_CODE = re.compile(r"(?<![\w.-])(?<!\d[:/])(?:(?!LAB|NO|LIFT)[A-Z]{1,4}[-/.]?\d{1,4}[A-Z]?|(?!LAB|NO\b)[A-Z]{1,3} \d{2,4}[A-Z]?|\d{2,4}[A-Za-z]?)(?:[-/.]\d{1,3})?(?!\w|[-/.:]\d|['’′])")
+_FLOOR_AND_ROOM = re.compile(r"(?<![\w.,:/'’′\"”″-])\d-\d{2,3}[A-Za-z]?(?![\w:'’′\"”″]|[-/.,]\d|\s*(?:[x×*]|mm|cm|mts?|m|metres?|ft|feet|inch(?:es)?|h|hrs?|hours?|uhr|am|pm|years?|yrs?|days?|weeks?|%)(?![A-Za-z]))", re.IGNORECASE)  # 3-17: room 17 on floor 3
+_NO_ROOM_NUMBER = re.compile(r"(?:\b(?:grades?|class(?:es)?|std|standards?|ages?|aged|years?|weeks?|open|hours?|from|scale|dates?|dated|dt|rev(?:ision)?|sizes?|phases?|sheet)\b[ .:=]*|\d\s*[x×*]\s*)$", re.IGNORECASE)  # what stands before a range, a date, a scale or a size
+_FEET_AND_INCHES = re.compile(r"(?<![\w.-])(\d{1,3})-(\d{1,2})\s*[x×*X]\s*(\d{1,3})-(\d{1,2})(?![\w.-])")  # 12-6 x 10-0, as it is often written without the marks
 _SEATS = re.compile(r"(\d{1,4})\s*(?:seats?|students?|persons?|people|pax|beds?|nos\.? of students)\b|\b(?:capacity|cap\.?|seats?)\s*[:=-]?\s*(\d{1,4})\b", re.IGNORECASE)
 _FLOOR = re.compile(r"\b(?:(basement)|(ground)|(first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth)|(\d{1,2})(?:st|nd|rd|th))\s*(?:floor|level|storey)\b|\b(?:floor|level)\s*(\d{1,2})\b", re.IGNORECASE)
 
@@ -62,6 +65,8 @@ def understood(words: str) -> Said:
     size = (0.0, 0.0)
     if m := _FEET.search(text):
         size = (round((int(m[1]) + int(m[2] or 0) / 12) * 0.3048, 2), round((int(m[3]) + int(m[4] or 0) / 12) * 0.3048, 2))
+    elif (m := _FEET_AND_INCHES.search(text)) and int(m[2]) < 12 and int(m[4]) < 12:
+        size = (round((int(m[1]) + int(m[2]) / 12) * 0.3048, 2), round((int(m[3]) + int(m[4]) / 12) * 0.3048, 2))
     elif m := _SIZE.search(text):
         size = (float(m[1].replace(",", ".")), float(m[2].replace(",", ".")))
     if m:
@@ -74,7 +79,7 @@ def understood(words: str) -> Said:
     low = re.sub(r"[^\w. ]+", " ", text.lower().replace("\n", " "))
     kind = next((k for k, pattern in _WORDS if pattern.search(low)), "")
     code = ""
-    if c := _CODE.search(text):
+    if c := next((m for m in _FLOOR_AND_ROOM.finditer(text) if not _NO_ROOM_NUMBER.search(text[:m.start()])), None) or _CODE.search(text):
         code = re.sub(r"[ .]+", "-" if re.match(r"[A-Z]+ ", c[0]) else "", c[0]).upper()[:20]
         text = text[:c.start()] + " " + text[c.end():]
     name = re.sub(r"\s+", " ", re.sub(r"\b(?:room )?(?:no|number)\b\.?:?|^room$|^[\W_]+|[\W_]+$", " ", re.sub(r"\s+", " ", text), flags=re.IGNORECASE)).strip(" .,:;-/")[:100]

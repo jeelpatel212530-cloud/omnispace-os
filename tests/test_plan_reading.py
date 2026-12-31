@@ -38,6 +38,18 @@ class TestWords(CampusCase):
         self.assertEqual(understood("BED ROOM\n12'-0\" x 10'-6\"").size, (3.66, 3.2))
         self.assertEqual(understood("Lab 6,5 x 8 m").size, (6.5, 8.0))
 
+    def test_a_number_like_3_17_is_a_room_and_a_size_or_a_date_is_not(self) -> None:
+        for label, code in (("3-17", "3-17"), ("3-17\nData Centre", "3-17"), ("1-05A", "1-05A"), ("Room 3-17", "3-17"), ("ROOM NO. 3-117", "3-117"), ("Main Library\n2-04\n60 seats", "2-04"), ("3-17\n6.0 x 9.0 m", "3-17"), ("3-17\n12'-6\" x 10'-0\"", "3-17"),
+                            ("30-17", "30-17"), ("G-17", "G-17"), ("A101", "A101"), ("GS734", "GS734"), ("N.636", "N636"), ("Class Room\n3-17", "3-17"), ("3-17 Exam Cell", "3-17"), ("3-17 Mess Hall", "3-17"), ("3-17 Accounts", "3-17"), ("3-17 Principal", "3-17"), ("3-17 Hall", "3-17")):
+            with self.subTest(label=label):
+                self.assertEqual(understood(label).code, code)
+        for label in ("Lab 6 x 3-5 m", "Lab 6 x 3-50 m", "Lab 3-50 x 6 m", "Store 12'-6\"", "BED ROOM\n12'-10\" x 9'-11\"", "Store 9'-10\"", "Store 9-10\"", "Store\n12-6 x 10-0", "Office 3-12-2026", "Office 31-12-2026", "Date 3-12", "Office\n3/12/26", "3.12.2026", "Scale 1-100", "Scale 1:100", "Plan 1/100",
+                      "Hall 3-10 students", "Hall 5-10 seats", "Seats: 5-10", "Library open 9-17", "Canteen 9-17 h", "Canteen 8-20 hrs", "Classes 9-12", "Grade 9-12", "Ages 3-10", "Store 3-17 mm", "9:30-10:15 Tutorial", "Lab 3-15.5", "Lab 3.17", "Lab +3-17%"):
+            with self.subTest(label=label):
+                self.assertEqual(understood(label).code, "")
+        self.assertEqual(understood("Store\n12-6 x 10-0").size, (3.81, 3.05))
+        self.assertEqual((understood("3-17\nData Centre").name, understood("Room 3-17").name), ("Data Centre", ""))
+
     def test_a_size_that_cannot_be_the_room_does_not_say_how_large_the_building_is(self) -> None:
         """On a real plan the opening of a flue, 41 x 26, was the only size that could be read, and the school became longer than half a kilometre."""
         rooms = [[(200.0 * k, 0.0, 190.0, 160.0)] for k in range(6)]

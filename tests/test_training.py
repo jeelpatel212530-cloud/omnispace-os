@@ -518,7 +518,9 @@ class TestTheModelThatReadsPlans(unittest.TestCase):
         few = verdict(before, better[:4] + before[4:])
         self.assertFalse(few[0])  # better on three drawings and worse on none: that can be luck
         self.assertIn("more drawings", " ".join(few[1]))
-        self.assertIn("Probably better", " ".join(few[1]))
+        self.assertIn("Not decided", " ".join(few[1]))
+        self.assertIn("without the drawing that differs most", " ".join(few[1]).lower())
+        self.assertIn("Without the drawing that differs most, the rooms read right are 48 before and 50 after, of 60.", verdict(before, better[:3] + before[3:])[1])
         good, said = verdict(before[:-1], better)  # one sheet is missing: the others are compared all the same
         self.assertTrue(good)
         self.assertIn("Only the 7 of 8 sheets", said[0])

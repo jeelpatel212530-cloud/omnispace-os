@@ -117,8 +117,9 @@ The model with rewards goes into the last exam only if it did better than the on
 | Poor photos | 71 of 118 (60 %) | 74 of 118 (63 %) |
 | Without the poor photos | 306 of 317 (97 %) | 314 of 317 (99 %) |
 
-12 rooms became right and 1 wrong, but 7 of the 12 are on one drawing. On 6 drawings it is better, on 1 worse: probably better, and by luck alone that comes up in 12 % of cases. Six sheets were missing from today's side, because the program that finds the rooms may take 75 seconds in the app and was slower
-while another program was built on the same computer. Now it may take 20 minutes there, a few missing sheets no longer spoil the comparison, and the drawings count and not only the rooms. `notebooks/use_plans.ipynb` makes the trained model once more from what it learned, lets both read 120 new drawings, and leaves the files of the
+**This does not show that the trained one is better.** 12 rooms became right and 1 wrong, but 7 of the 12 are on one drawing (number 30). Without it the two are even on the drawings that are not poor photos: 301 and 302 of 304. It is better on 6 drawings and worse on 1, which comes up by luck alone in 12 % of cases. So today's
+model stays until both have read more drawings. Six sheets were missing from today's side, because the program that finds the rooms may take 75 seconds in the app and was slower
+while another program was built on the same computer. Now it may take 20 minutes there, a few missing sheets no longer spoil the comparison, and the drawings are counted and not only the rooms, once more without the one that differs most. `notebooks/use_plans.ipynb` makes the trained model once more from what it learned, lets both read 120 new drawings, and leaves the files of the
 model. What it cannot say is how either of them reads a real plan of a real campus; that needs one or two real plans, on a computer of the college.
 
 `notebooks/train_plans.ipynb` trains it in the same way: first with examples, then with rewards and penalties (a room that is not there -2, a wrong digit -1.5, a missing or wrong word -1). Drawn plans are easier than real old ones, so this says nothing about a plan from 1970.

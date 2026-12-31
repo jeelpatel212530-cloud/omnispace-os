@@ -140,6 +140,8 @@ def verdict(before: List[Dict[str, Any]], after: List[Dict[str, Any]]) -> Tuple[
     for x, y in zip(before, after, strict=True):
         more[x["drawing"]] = more.get(x["drawing"], 0) + counted([y], tuple(GROUPS))["words"] - counted([x], tuple(GROUPS))["words"]
     up, down = sum(v > 0 for v in more.values()), sum(v < 0 for v in more.values())
+    odd = max(more, key=lambda k: abs(more[k]))  # one drawing can carry the whole result, so it is also counted without that one
+    most = [counted([s for s in side if s["drawing"] == odd], tuple(GROUPS))[k] for side, k in ((before, "words"), (after, "words"), (before, "rooms"))]
     unsure = up > down and chance(up, down) >= 0.05
     if unsure:
         why.append(f"It read {up} drawings better and {down} worse. By luck alone that comes up in {chance(up, down):.0%} of cases, so ask more drawings before you decide.")
@@ -154,9 +156,10 @@ def verdict(before: List[Dict[str, Any]], after: List[Dict[str, Any]]) -> Tuple[
             why.append(f"More sheets without an answer on {name}.")
     if a["invented"] > b["invented"]:
         why.append(f"More rooms with something wrong in them: {b['invented']} before, {a['invented']} after.")
-    a = counted(after, TARGET)
-    share = a["words"] / (a["rooms"] or 1)
-    return not why, [*([f"Only the {len(both)} of {sheets} sheets that both have read are compared."] if len(both) < sheets else []), f"On {up} drawings the trained model read more rooms right, on {down} fewer, on {len(more) - up - down} as many.", ("Better: the trained model may take the place of today's one." if not why else "Probably better, but not certain yet." if unsure and len(why) == 1 else "Keep today's model."), *why,
+    usual = counted(after, TARGET)
+    share = usual["words"] / (usual["rooms"] or 1)
+    return not why, [*([f"Only the {len(both)} of {sheets} sheets that both have read are compared."] if len(both) < sheets else []), f"On {up} drawings the trained model read more rooms right, on {down} fewer, on {len(more) - up - down} as many.",
+                     f"Without the drawing that differs most, the rooms read right are {b['words'] - most[0]} before and {a['words'] - most[1]} after, of {b['rooms'] - most[2]}.", ("Better: the trained model may take the place of today's one." if not why else "Not decided: the difference may be luck." if unsure and len(why) == 1 else "Keep today's model."), *why,
                      f"Every letter right in {share:.1%} of the rooms with words, without the poor photos. " + ("That is more than 95 %." if share > 0.95 else "That is not more than 95 %.")]
 
 
