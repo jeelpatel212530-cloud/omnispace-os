@@ -337,10 +337,10 @@ class TestTheModel(ModelCase):
         self.add(LIBRARY)
         self.answers = ["5 days late at 5 rupees a day are 25 rupees.", "A late book costs 5 rupees a day."]
         said = self.ask("How much does a late book cost after 7 days?")
-        self.assertEqual((said["llm_provider"], said["response"]), ("local_llm", "A late book costs 5 rupees a day."))
+        self.assertEqual(said["response"], "From Library.txt: “A late book costs 5 rupees a day.” 7 days at 5 rupees each are 35 rupees.")  # the program has worked it out
         self.assertIn("25", self.asked[-1]["messages"][-1]["content"])
         self.answers = ["It costs 25 rupees.", "It costs 25 rupees."]
-        self.assertNotEqual(self.ask("How much does a late book cost after 7 days?")["llm_provider"], "local_llm")
+        self.assertNotIn("25", self.ask("How much does a late book cost after 7 days?")["response"])
         self.assertEqual(self.answers, [])
 
     def test_it_may_multiply_when_everybody_can_see_what(self) -> None:
@@ -352,7 +352,7 @@ class TestTheModel(ModelCase):
         self.assertEqual(self.ask(question)["response"], "That is 35 rupees.")
         for wrong in ("That is 45 rupees.", "5 rupees a day for 7 days, that is 45 rupees.", "7 rupees a day.", "7 rupees a day, from 9:00 on 1 desk."):
             self.answers = [wrong, wrong]
-            self.assertNotEqual(self.ask(question)["llm_provider"], "local_llm", wrong)
+            self.assertTrue(self.ask(question)["response"].endswith("7 days at 5 rupees each are 35 rupees."), wrong)
 
     def test_a_document_that_it_did_not_look_at_is_shown_to_it(self) -> None:
         self.add(LIBRARY)

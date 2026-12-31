@@ -16,7 +16,7 @@ from backend.core import campus_timezone, utc_now
 from backend.knowledge import best_sentences, for_readers
 from backend.local_llm import ANSWER_TOKENS, SHORT_TOKENS, LocalModel
 from backend.other_languages import SAY, language_of, weekdays_in, with_its_day, with_its_half, with_its_place, with_right_day, with_what_is_lost, words_for
-from backend.quantities import compared, counted, dates_compared, days_ahead, days_compared, full_marks, how_long, last_of_them, made_of, next_ones, saved, sums_that_are_right, times_compared, usual_day, worked_out, years_on
+from backend.quantities import attempts, compared, counted, dates_compared, days_ahead, days_compared, full_marks, how_long, last_of_them, made_of, next_ones, saved, sums_that_are_right, times_compared, usual_day, worked_out, years_on
 from tests.campus_case import COLLEGE
 from tests.test_knowledge import ModelCase
 
@@ -698,7 +698,7 @@ class TestWhatTheModelKnewAndTheAppTookAway(ModelCase):
         for right in ("The trip costs 3,200 rupees and the tent for three nights 450 rupees, so 3,650 rupees in total.", "You pay 450 rupees for the tent. The total cost is 3,650 rupees."):
             self.answers = [right] * 4
             self.assertEqual(self.ask("What do I pay for the trip to the lake if I rent a tent for three nights?")["response"], right)
-        self.assertIn("3 nights at 150 rupees each are 450 rupees", json.dumps(self.asked))
+        self.assertIn("together 3650 rupees", json.dumps(self.asked))
         self.answers = ["The trip and the tent cost 3,800 rupees in total."] * 4  # and a wrong sum is still not shown
         self.assertNotIn("3,800", self.ask("What do I pay for the trip to the lake if I rent a tent for three nights?")["response"])
 
@@ -1052,6 +1052,49 @@ class TestWhatTheModelKnewAndTheAppTookAway(ModelCase):
             self.assertNotIn(order[-12:], for_readers("The course costs 450 rupees. " + order), order)
         for text in ("Кружок ИИ встречается в среду.", "مختبر الذكاء الاصطناعي مفتوح يوم الاثنين."):
             self.assertIn(text[-12:], for_readers(text), text)
+
+    def test_prices_made_of_several_parts(self) -> None:
+        """Every sum that the program works out for the model, over eleven invented colleges, was compared with what is right: 10 of 42 were not."""
+        for question, sources, right in (
+            ("My parents want a double room for two nights with breakfast. What does that cost?", ["A single room costs 900 rupees a night, a double room 1,350 rupees, breakfast is 120 rupees for each person."], "3180"),
+            ("We are 4 students and my mother who doesn't study here. What does the menu cost us altogether?", ["A menu of three courses costs 260 rupees, for students 140 rupees."], "820"),
+            ("What do I pay for the camp if I need a sleeping bag for three nights?", ["The field trip to the camp runs from 3 to 6 November.", "It costs 4,800 rupees with food.", "A sleeping bag can be rented for 45 rupees a night."], "4935"),
+            ("I'm a student here. What do I pay for a consultation with a vaccination for my dog?", ["A consultation costs 220 rupees, for animals of students 90 rupees.", "Vaccinations cost 340 rupees extra."], "430"),
+            ("What do two sheets of plywood and three sheets of cardboard cost?", ["Plywood costs 185 rupees a sheet, cardboard 22 rupees a sheet."], "436"),
+            ("What would three garden plots cost me for one season?", ["A plot of 6 square metres costs 90 rupees for a season."], "270"),
+        ):
+            with self.subTest(question):
+                self.assertRegex(" ".join(worked_out(question, sources)), rf"\b{right} rupees")
+        for question, source in (("Is it enough if I pay for the excursion on 5 October?", "The excursion costs 340 rupees."), ("What does a gram of 3D printing cost?", "Printing costs 8 rupees a gram."),
+                                 ("Can I pay for the wine course in two parts?", "The wine course costs 2,400 rupees."), ("What does a printed page cost in black and white?", "A page costs 3 rupees in black and white and 12 rupees in colour."),
+                                 ("If I cancel the trip on 10 October, how much do I get back?", "The trip costs 4,800 rupees.")):
+            with self.subTest(question):
+                self.assertEqual(worked_out(question, [source]), [])
+
+    def test_the_sum_of_the_program_answers_when_the_model_is_wrong_twice(self) -> None:
+        self.add("A single room costs 900 rupees a night, a double room 1,350 rupees. From the third night on you get 10 percent off the room.")
+        question = "What do four nights in a single room cost?"
+        self.answers = ["Two nights are 1,800 rupees, and 3 nights at 810 rupees are 2,430 rupees, together 4,230 rupees."] * 4
+        self.assertIn("together 3420 rupees", self.ask(question)["response"])
+        self.answers = ["Four nights cost 4,230 rupees."] + ["Four nights cost 3,420 rupees."] * 3
+        self.assertEqual(self.ask(question)["response"], "Four nights cost 3,420 rupees.")
+
+    def test_tries_and_pets_against_what_is_allowed(self) -> None:
+        once = ["The exam may be repeated once, on 29 April."]
+        self.assertIn("over the limit", attempts("And if I fail twice, is there a third try?", once)[0])
+        self.assertIn("within the limit", attempts("Is there a second try?", once)[0])
+        self.assertEqual(attempts("When is the exam?", once), [])
+        self.assertIn("over the limit", counted("Can I keep two cats in my room?", ["Pets are allowed if they are registered, at most one for each room."])[0])
+        self.add("Pets are allowed in the student flats if they are registered, at most one for each room.")
+        self.answers = ["Yes, you can keep one pet in your room if it is registered."] * 4
+        self.assertTrue(self.ask("Can I keep two cats in my room in the student flats?")["response"].startswith("No"))
+
+    def test_a_no_that_rests_on_nothing(self) -> None:
+        self.add("The wine course costs 2,400 rupees. Dogs are not allowed in the kitchen.")
+        self.answers = ["No, the fee of the wine course cannot be paid in two parts. The documents do not mention instalments."] * 4
+        self.assertIn("I do not know", self.ask("Can I pay for the wine course in two parts?")["response"])
+        self.answers = ["No, dogs are not allowed in the kitchen. The documents do not mention exceptions."] * 4
+        self.assertEqual(self.ask("Can I bring dogs into the kitchen?")["response"][:14], "No, dogs are n")
 
     def test_a_price_that_is_shared(self) -> None:
         self.assertEqual(worked_out("What does each of us pay if our team of three shares the entry fee?", ["The entry fee is 450 rupees for each team."]), ["450 rupees shared by 3 is 150 rupees each."])
