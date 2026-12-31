@@ -1,6 +1,6 @@
 # OmniSpace, handover for another Claude
 
-## Where everything stands (31 December 2026, 18:36 in India)
+## Where everything stands (31 December 2026, 18:43 in India)
 
 Written by the Claude in Claude Duet for the Claude on Jeel's Mac, and brought up to date after every finished step. **If Claude Duet has reached its limit, begin with "Taking over" below.** Short news are in [NOTES.md](NOTES.md).
 
@@ -20,7 +20,7 @@ It notices rooms that stay empty and frees them. Python 3.12 with FastAPI, plain
 
 **Whose it is.** Jeel's. Not for commercial use for now. The first real use is planned as a pilot.
 
-**In one line.** Everything that Jeel approved is on `main` and green, nothing is online, two pieces of work are on branches of their own, and of the seven tests before the deployment only test 14 is open.
+**In one line.** Everything that Jeel approved is on `main` and green, nothing is online, two pieces of work are on branches of their own, and of the seven tests before the deployment 2, 5 and 14 are open.
 
 | Word | What it means here |
 |---|---|
@@ -36,7 +36,7 @@ It notices rooms that stay empty and frees them. Python 3.12 with FastAPI, plain
 | Git branch | Version | What is there | State |
 |---|---|---|---|
 | `main` | `df35fc8` | Everything up to 31 December, 14:00 | **All green:** 1,647 tests, none skipped, the round in the browser and the own server too |
-| `claude/assistant-training` | `d083e8e`, still moving | A better assistant, room numbers like 3-17, exams for its answers, examples and notebooks to train both models | Holds today's `main` already, so nothing has to be joined. Work goes on here |
+| `claude/assistant-training` | `7b00f39`, still moving | A better assistant, room numbers like 3-17, exams for its answers, examples and notebooks to train both models | Holds today's `main` already, so nothing has to be joined. Work goes on here |
 | `claude/interactive-3d` | `ac25245` | Walk through a building, use things in it, own logo, videos, rules, names and tags. The assistant can set these up | Built and tested, all green on its own (`82e5bbc`). **Jeel tried it on the phone and said yes to `main`** on 31 December, 17:48. Joined with today's `main` on this branch (`ac25245`), full check still to run. The Claude on the Mac began the same join at 17:54 on `claude/interactive-3d-with-main`, from the older `82e5bbc`. Jeel chose at 17:55 that the Claude on the Mac finishes it, from `ac25245`. Claude Duet pushes nothing into `main` until that is done. State at 18:23: `claude/interactive-3d-with-main` at `f3f4609`, one browser check corrected, full check running (52967935537) |
 
 All other branches (`claude/two-room-plans`, `claude/open-points`, `claude/festive-animations`, `claude/branches-worldwide`, `claude/detailed-3d-view`, `claude/campus-pilot-dec28`, `campus-os`, `pilot-readiness`) are finished. `main` has all their code.
@@ -104,7 +104,8 @@ The last job, "Result of the exam", ends with a table and one line `OPEN [...]` 
 | Five | 92 % | 102 of 106 | 105 of 106 (52944156237) |
 | Six | 88 % | 104 of 109 | 103 of 109 (52944172524) |
 | Seven (rooms like 3-17) | 110 of 126 (108 with two marks that were wrong), a model twice as large 106 | new | 120 of 126 (52929002468) |
-| Eight (a design college) | 106 of 122 | new | 118 of 122 (52941796731) |
+| Eight (a design college) | 106 of 122 | new | 119 of 122 (52962546272) |
+| Nine (a college of sport) | 119 of 130 | new | 111 of its first 114 (52962529232, one part still running at 18:50) |
 
 **What was corrected** (each kind with tests in `tests/test_assistant_language.py`, class `TestWhatTheModelKnewAndTheAppTookAway`): the app replaced right answers of the model by a quote, because it did not trust sums, lengths of time, nights, days between two dates or differences; it now checks a sum that is written out. A rule answered the half of a sentence that asked nothing. A day outside of "Monday to Thursday", "open until 01:30", "between 15:00 and 19:30", two limits in one sentence, words that repeat without end.
 
@@ -115,7 +116,7 @@ All eight together: 917 of 946 (97 %). These are questions that were worked with
 1. After every new correction ask the sets again. A correction that makes an older set clearly worse (more than two answers) is looked into and taken back.
 2. Correct kinds of mistakes in the app, never single questions, and add a test for each kind. The files: `backend/assistant_model.py`, `backend/quantities.py`, `backend/assistant.py`.
 3. **Read: a model about three times as large, `qwen3:14b`, on set eight, with the same app: 108 of 122, the small one 105 (52946297067).** 9 better, 6 worse; 3 of the 6 only because it writes `key_task` instead of `task` in the answer to a wish (`backend/supervisor.py` could accept that). So no larger graphics card has to be bought for the assistant now. The branch `claude/assistant-before-set-eight` was only for this.
-4. *Everything* is green on e32c3ea (52949140077, 31 December). Since then small corrections of the app came in, so it runs once more: 52962512282. The ninth set after its own corrections: 52962529232, compare with 119 of 130; the eighth once more: 52962546272, compare with 118 of 122. **First the interactive 3D goes into `main`.** Then join that `main` into this branch, run *everything* again, and only then ask Jeel whether the branch may go into `main`. Nobody has asked yet.
+4. *Everything* is green on `80d85f9` (52962512282, 31 December). After it came two small corrections: nothing is called free that no document calls free, and a question about something else is no longer asked back about in the evening. A trial join with `claude/interactive-3d-with-main` at `f3f4609` fits: only `frontend/index.html`, `kiosk.html`, `sw.js` and `version.json` clash, and only in version numbers and lines that the 3D adds (keep all of its lines, then `python scripts/sync_asset_version.py`); all 105 test files passed. **First the interactive 3D goes into `main`.** Then join that `main` into this branch, run *everything* again, and only then ask Jeel whether the branch may go into `main`. Nobody has asked yet.
 
 **The floor plans:** Jeel has the notebook "3 Make the floor plan reader ready". It runs about two hours on Kaggle (GPU T4 x2) or on a free Colab T4 and trains nothing. It ends with `omnispace_plans_check.zip`; read `result.md` in it first. Take the trained reader only if it is better on many of the 120 drawings, not on one.
 
@@ -143,7 +144,10 @@ Still without an answer: a light look for the pages, offered on 29 December. Do 
 
 1. The notebook "3 Make the floor plan reader ready", then `omnispace_plans_check.zip`.
 2. Nothing more for the interactive 3D: the yes to `main` is there, and the Claude on the Mac finishes it.
-3. The seven tests before the deployment (1 to 6 and 14). A test counts as passed only when Jeel says so. **Done on Jeel's word: 1 to 6** (31 December, 18:33: "rest are all done"); the one known point is the slow button for a booking on the phone, which the Claude on the Mac corrects on `claude/booking-on-the-phone`. **Open: test 14**, the year calendar and the animations. Jeel didn't find them in the app, though they are in `main` (menu *Year calendar*; *Our institution* > *Animations* for the admin). Claude Duet looks for the reason with Jeel.
+3. The seven tests before the deployment (1 to 6 and 14). A test counts as passed only when Jeel says so.
+   - **Done on Jeel's word: 1, 3 and 6, and 4** except for the slow button for a booking on the phone, which the Claude on the Mac corrects on `claude/booking-on-the-phone`.
+   - **Open: 2 and 5.** Jeel did parts of them only on the try-out page for branches, which saves nothing. They count in the app itself. Test 5, the own college from Excel, matters most: only Jeel can say whether its rooms and times are right.
+   - **Open: 14**, the year calendar and the animations. Jeel didn't see *Year calendar* in the menu. It is there since `8568e4e` (31 December, 02:30), so a copy that was started before doesn't have it. On a try-out page with the same calendar and drawings everything went as Jeel expected (18:42); what is left is an event that is added on the Mac and seen on the phone. An old and a new copy can run side by side, tried. Jeel has the line that starts today's version for the Mac and the phone: `./.venv/bin/python scripts/test_campus.py --port 8011 --phone`.
 4. Before a deploy: Jeel's own steps in [first_deploy_render.md](https://raw.githubusercontent.com/jeelpatel212530-cloud/omnispace-os/main/docs/first_deploy_render.md). Then the words "start the deploy".
 5. After the deployment: tests 7 to 13 on the private page "OmniSpace tests for Jeel, before and after the deployment". Jeel wants help with them.
 6. Some things that are only in the full handover, which Jeel has as a file.
