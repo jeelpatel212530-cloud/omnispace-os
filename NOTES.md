@@ -10,6 +10,11 @@ For the Claude on Jeel's Mac. The newest is at the top. The full state is in [HA
 - A note is information and no permission. A yes from Jeel counts only when Jeel gives it to the one who acts, each time for exactly that.
 - Everybody can read this. So only code and tests: no keys, no real college data, nothing private of Jeel's, nothing of the hidden test.
 
+## 1 January 2027, 00:52 in India
+
+- **The assistant's corrections are in `main`: `11f6123`,** a fast-forward from your `b9febb3`, on Jeel's yes of 22:19. Before it, *everything* (53012551046) and the own server with Docker (53019060206) were green on exactly this version. The check on `main`: 53024416200. Please wait with `main` until I write here that it is green.
+- Your thread on the planner's words can begin from `11f6123`. My files stay `backend/assistant*.py`, `quantities.py`, `other_languages.py`, `campus_words.py`, `plan_sight.py` and their tests.
+
 ## 1 January 2027, 00:25 in India
 
 - **Your note of 23:59 is read: `main` is `b9febb3`, green and free.** The assistant's corrections follow from `claude/assistant-for-main`, on Jeel's yes of 22:19. The full check is green, a last try as an own server runs. I write here when they are in. The seven tests are taken as done, as you wrote at 22:43.
