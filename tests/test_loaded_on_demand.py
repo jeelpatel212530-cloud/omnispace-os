@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import re
 import threading
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
-from backend import deps
+from backend import core, deps
 from backend import persistence as saving
 from backend.core import OmniSpaceStore, iso_now, utc_now
 from backend.layout import ON_DEMAND, Classes, parts_that_differ
@@ -16,6 +16,23 @@ from tests.test_access_control import HOME, OTHER, api_routes, fill
 from tests.test_branches import MARK, BranchCase
 
 CHANGES_EVERY_TIME = re.compile(r"\d{8}T\d{6}Z?|\d{4}-\d\d-\d\d(T[\d:.]+(\+00:00|Z)?)?|\d+\.\d+|[0-9a-f]{8,}|\b\d\d:\d\d\b")
+
+
+class AnyDatetime(type):
+    def __instancecheck__(cls, value: object) -> bool:
+        return isinstance(value, datetime)
+
+
+def clock_stands_still():
+    """The app's clock (core.utc_now) stops: a page that counts down the seconds then says the same however long the test takes."""
+    moment = datetime.now(timezone.utc)
+
+    class Stopped(datetime, metaclass=AnyDatetime):
+        @classmethod
+        def now(cls, tz=None) -> datetime:
+            return moment.astimezone(tz)
+
+    return patch.object(core, "datetime", Stopped)
 
 
 class RestCase(BranchCase):
@@ -180,16 +197,17 @@ class TestSameAnswers(RestCase):
                 res = self.call("GET", path, who, tenant_id=tenant)
             return res.status_code, CHANGES_EVERY_TIME.sub("?", res.text)
 
-        compared = 0
+        compared, left_out = 0, set()
         for tenant, building, space in ((COLLEGE, "arts", "A101"), (self.london, self.building, self.room_there)):
             for path in paths:
                 filled = fill(path.replace("{building_id}", building).replace("{space_id}", space), tenant)
-                whole = said(self.admin, filled, tenant, rests=False)
-                if whole != said(self.admin, filled, tenant, rests=False):
-                    continue  # another answer each time
-                compared += 1
-                with self.subTest(path=path, tenant=tenant):
-                    self.assertEqual(said(self.admin, filled, tenant, rests=True), whole)
+                with clock_stands_still():
+                    whole = said(self.admin, filled, tenant, rests=False)
+                    if whole != said(self.admin, filled, tenant, rests=False):
+                        left_out.add(path)  # another answer each time
+                        continue
+                    compared += 1
+                    with self.subTest(path=path, tenant=tenant):
+                        self.assertEqual(said(self.admin, filled, tenant, rests=True), whole)
         self.assertGreater(compared, 150)
-
-
+        self.assertNotIn("/api/v1/telemetry/qr/{space_id}", left_out)
