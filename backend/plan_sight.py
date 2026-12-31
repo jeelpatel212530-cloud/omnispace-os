@@ -305,10 +305,19 @@ def _walls_across(across: Mask, lines: Mask, side: int, wall: float) -> Mask:
     return walls | (thicker(walls, round(1.5 * wall) + 6) & across & long)  # with what lies inside of the other wall
 
 
+def _run_into(walls: Mask, lines: Mask, reach: int) -> Mask:
+    """What of the rows is at most this far from such a wall, with nothing open in between: beyond a door the next wall does not run into it."""
+    at, near = np.arange(lines.shape[1]), np.zeros_like(lines)
+    for back in (1, -1):
+        wall, gap = (np.maximum.accumulate(np.where(m[:, ::back], at, -1), axis=1) for m in (walls, ~(lines | walls)))
+        near |= ((wall > gap) & (at - wall <= reach))[:, ::back]
+    return near
+
+
 def _where_walls_stop(lines: Mask, across: Mask, wall: float) -> Mask:
     """The lines without the places where they run into another wall. Such a wall does not stop there, or every wall between two rooms would go on through the corridor."""
     walls = _walls_across(across, lines, max(lines.shape), wall)
-    stops = lines & ~thicker(thicker(walls, 2).T, max(4, round(wall))).T
+    stops = lines & ~_run_into(thicker(walls, 2), lines | across, max(4, round(wall)))
     return stops | (thicker(stops.T, max(2, round(0.5 * wall))).T & across & ~walls)  # the leaf of a door can cover the very end of the wall
 
 
@@ -327,7 +336,7 @@ def _shut(lines: Mask, across: Mask, stops: Mask, most: int, wall: float, door: 
         r, s, e = _gaps(lines | across)
         few = (e - s <= 1.3 * door) & (e - s >= 0.5 * door) & (lines[r, np.maximum(s - 1, 0)] & lines[r, np.minimum(e, lines.shape[1] - 1)])
         rows, starts, ends = np.concatenate([rows, r[few]]), np.concatenate([starts, s[few]]), np.concatenate([ends, e[few]])
-    least = 0.45 * wall
+    least = (0.3 if wall > 14 else 0.45) * wall  # walls inside an old building are thinner than the outer ones
     keep = ends - starts <= most
     filled = _painted(lines.shape, rows[keep], starts[keep], ends[keep])
     if least > 2 and filled.any():
@@ -653,8 +662,10 @@ def _look(big: Grey, box: Tuple[int, int, int, int], deep: int) -> List[Found]:
     if len(parts) > 1 and deep < 6:
         return [found for part in parts for found in _look(big, part_of_big(*part), deep + 1)]
     if len(rooms) > 3:
+        rooms = _inside_the_building(rooms, _pairs_filled(level, 0.0135 * side) | _pairs_filled(up.T, 0.0135 * side).T, wall)
         rooms = _with_stairs(rooms, ink, level | up, wall, side)
         rooms = _with_what_is_left(rooms, _pairs_filled(level, 0.0135 * side) | _pairs_filled(up.T, 0.0135 * side).T, wall, door)
+        rooms = _without_scraps(_one_room_in_two(rooms, seen, ink, wall, side), wall, side)
     return [Found(seen, _with_corridors(rooms, level | up, wall, door, side), wall, door, (float(box[0]), float(box[1]), zoom))]
 
 
@@ -822,12 +833,12 @@ def _own_plans(rooms: List[List[Box]], lines: Mask, door: float) -> List[Tuple[i
     return split(rooms, (0, 0, w, h)) if len(rooms) >= 6 else [(0, 0, w, h)]
 
 
-def _flights(ink: Mask, side: int) -> List[Tuple[int, int, int, int]]:
-    """Where at least five short level lines of the same length lie above each other at the same distance: a flight of stairs."""
-    pieces, count = pieces_of(_lines(ink, max(10, side // 130))[0])
+def _flights(ink: Mask, side: int, faint: bool = False) -> List[Tuple[int, int, int, int]]:
+    """Where at least five short level lines of the same length lie above each other at the same distance: a flight of stairs. `faint`: a step can be a row of dashes, or end at the rail."""
+    pieces, count = pieces_of(_lines(_closed(ink, max(4, side // 200)) if faint else ink, max(10, side // 130))[0])
     spans = _spans(pieces, count)
     w, d = spans[:, 2] - spans[:, 0], spans[:, 3] - spans[:, 1]
-    steps = sorted((spans[n].tolist() for n in np.nonzero((w >= 0.007 * side) & (w <= 0.07 * side) & (d <= max(4, 0.004 * side)))[0] if n), key=lambda s: (s[1], s[0]))
+    steps = sorted((spans[n].tolist() for n in np.nonzero((w >= 0.007 * side) & (w <= 0.1 * side) & (d <= max(4, 0.004 * side)))[0] if n), key=lambda s: (s[1], s[0]))
     chains: List[List[List[int]]] = []
     for step in steps:
         best = None
@@ -835,7 +846,9 @@ def _flights(ink: Mask, side: int) -> List[Tuple[int, int, int, int]]:
             last = chain[-1]
             gap = step[1] - last[1]
             near = 3 + 0.12 * (last[2] - last[0])
-            if not 3 <= gap <= 0.03 * side or abs(step[0] - last[0]) > near or abs(step[2] - last[2]) > near:
+            off = sorted((abs(step[0] - last[0]), abs(step[2] - last[2])))
+            half = faint and 0.42 < (step[2] - step[0]) / max(1, last[2] - last[0]) < 2.4
+            if not 3 <= gap <= 0.03 * side or off[0] > near or (off[1] > near and not half):
                 continue
             usual = float(np.median([b[1] - a[1] for a, b in itertools.pairwise(chain)])) if len(chain) > 1 else gap
             if any(abs(gap - k * usual) <= 1.5 + 0.2 * usual for k in (1, 2, 3)) and (best is None or last[1] > best[-1][1]):  # a word can hide one
@@ -844,14 +857,25 @@ def _flights(ink: Mask, side: int) -> List[Tuple[int, int, int, int]]:
             chains.append([step])
         else:
             best.append(step)
+    # A label of several lines hides more of them. The steps above and below it are the same flight, when they are as long and as far apart.
+    chains = sorted((c for c in chains if len(c) >= 2), key=lambda c: c[0][1])
+    for n, chain in enumerate(chains):
+        for other in chains[:n]:
+            if len(other) < 2:
+                continue
+            (a, b), gap = (float(np.median([q[1] - p[1] for p, q in itertools.pairwise(c)])) for c in (other, chain)), chain[0][1] - other[-1][1]
+            same = all(abs(chain[0][k] - other[-1][k]) <= max(3.0, 0.004 * side) for k in (0, 2))
+            if same and abs(a - b) <= 1.5 + 0.1 * a and 0 < gap <= min(8.5 * a, 0.06 * side):
+                chain[:0] = other
+                other.clear()
     return [(min(s[0] for s in c), c[0][1], max(s[2] for s in c), c[-1][3]) for c in chains if len(c) >= 5]
 
 
 def _with_stairs(rooms: List[List[Box]], ink: Mask, walls: Mask, wall: float, side: int) -> List[List[Box]]:
     """Stairs whose door or landing stayed open run into nothing or into what is around them. Their steps show where they are, up to the walls around."""
-    for turned in (False, True):
+    for faint, turned in itertools.product((False, True), (False, True)):  # what is faint counts only where nothing else was found
         lines, solid = (ink.T, walls.T) if turned else (ink, walls)
-        flights = _flights(lines, side)
+        flights = _flights(lines, side, faint)
         while flights:  # flights beside each other are the same stairs
             x0, y0, x1, y1 = flights.pop()
             for other in flights[:]:
@@ -867,14 +891,104 @@ def _with_stairs(rooms: List[List[Box]], ink: Mask, walls: Mask, wall: float, si
             right = next((x1 + k for k in range(reach[0]) if x1 + k < solid.shape[1] and solid[y0:y1, x1 + k].mean() > 0.6), x1)
             top = next((y0 - k for k in range(2, reach[1]) if y0 - k >= 0 and solid[y0 - k, left + 1:right].mean() > 0.45), y0)
             bottom = next((y1 + k for k in range(2, reach[1]) if y1 + k < solid.shape[0] and solid[y1 + k, left + 1:right].mean() > 0.45), y1)
+            for room in rooms:  # the last step before the landing
+                x, y, w, d = (room[0][1], room[0][0], room[0][3], room[0][2]) if turned else room[0]
+                if len(room) == 1 and d < 0.4 * across and abs(x - left) + abs(x + w - right) < 0.02 * side:
+                    top, bottom = round(y) - 1 if 0 <= top - y - d < 0.01 * side else top, round(y + d) + 1 if 0 <= y - bottom < 0.01 * side else bottom
+                if len(room) == 1 and w * d < 0.4 * (right - left) * (bottom - top) and x > left - 4 and x + w < right + 4 and y < bottom - 0.2 * d and y + d > top + 0.2 * d:
+                    top, bottom = min(top, round(y) - 1), max(bottom, round(y + d) + 1)
             box = (float(left + 1), float(top + 1), float(right - left - 1), float(bottom - top - 1))
             if turned:
                 box = (box[1], box[0], box[3], box[2])
             size = box[2] * box[3]
             if any(_shared(box, b) > 0.5 * size for room in rooms for b in room if b[2] * b[3] > 0.6 * size) or min(box[2:]) < max(6.0, wall):
                 continue
+            if faint and (min(box[2:]) < 1.6 * wall + 6 or any(_shared(box, b) > 0.05 * size and (_shared(box, b) < 0.8 * b[2] * b[3] or b[2] * b[3] > 0.3 * size) for room in rooms for b in room)):  # the pattern of a wall looks like steps too
+                continue
             rooms = [room for room in rooms if sum(_shared(box, b) for b in room) < 0.6 * sum(b[2] * b[3] for b in room)] + [[box]]
     return rooms
+
+
+def _one_room_in_two(rooms: List[List[Box]], picture: Grey, ink: Mask, wall: float, side: int) -> List[List[Box]]:
+    """
+    A label from wall to wall, the edge of a shadow or a step of the stairs looks like a wall across a small room, and makes two of it. What is between
+    the two then is fainter than their other walls or higher than a wall is thick, or it is many short pieces next to each other.
+    """
+    dark = np.clip(_mean_around(picture.astype(np.float32), side // 40) - picture, 0, None)
+    near = int(max(4, 2 * wall))
+
+    def darkest(strip: np.ndarray, along: int) -> float:
+        return float(strip.mean(along).max()) if strip.size else 0.0
+
+    def no_wall(rows: np.ndarray, lines: Mask, one: Box, two: Box) -> bool:
+        (x, y, w, d), (a, b, c, e) = one, two
+        left, right = int(max(x, a) + 0.08 * w), int(min(x + w, a + c) - 0.08 * w)
+        first, last, top, bottom = max(0, int(y + d) - 3), int(b) + 4, int(y + 0.1 * d), int(y + 0.9 * d)
+        if right - left < 12 or bottom - top < 4:
+            return False
+        others = [darkest(rows[max(0, int(y) - near):int(y) + 2, left:right], 1), darkest(rows[max(0, int(b + e) - 2):int(b + e) + near, left:right], 1),
+                  darkest(rows[top:bottom, max(0, int(x) - near):int(x) + 2], 0), darkest(rows[top:bottom, max(0, int(x + w) - 2):int(x + w) + near], 0)]
+        share = darkest(rows[first:last, left:right], 1) / max(1.0, float(np.median(others)))
+        if share < 0.42 or (share < 0.75 and b - y - d > 1.6 * wall):
+            return True
+        strip = lines[first:last, left:right]
+        filled = strip.mean(1)
+        return bool(0 < filled.max() < (0.72 if wall < 0.007 * side else 0.55) and np.bincount(_runs(strip)[0], minlength=len(strip))[filled > 0.6 * filled.max()].max() >= 4)
+
+    def turned(r: Box) -> Box:
+        return r[1], r[0], r[3], r[2]
+
+    again = True
+    while again:
+        again = False
+        for (m, n), on_its_side in itertools.product(itertools.permutations(range(len(rooms)), 2), (False, True)):
+            if len(rooms[m]) != 1 or len(rooms[n]) != 1:
+                continue
+            one, two = (turned(rooms[m][0]), turned(rooms[n][0])) if on_its_side else (rooms[m][0], rooms[n][0])
+            (x, y, w, d), (a, b, c, e) = one, two
+            if not -3 < b - y - d <= 0.035 * side or abs(x - a) > 0.012 * side or abs(x + w - a - c) > 0.012 * side:
+                continue
+            if no_wall(dark.T if on_its_side else dark, ink.T if on_its_side else ink, one, two):
+                whole = (min(x, a), y, max(x + w, a + c) - min(x, a), b + e - y)
+                rooms = [r for k, r in enumerate(rooms) if k not in (m, n)] + [[turned(whole) if on_its_side else whole]]
+                again = True
+                break
+    return rooms
+
+
+def _inside_the_building(rooms: List[List[Box]], lines: Mask, wall: float) -> List[List[Box]]:
+    """Without the paper between a building with thick walls and the lines of its measures: from there, one side at least looks at thin lines only."""
+    if wall < 8:
+        return rooms
+    solid = _thicker_than(lines, max(1, round(wall / 5)), wall)
+
+    def open_side(box: Box) -> bool:
+        x0, y0, x1, y1 = int(box[0]), int(box[1]), int(box[0] + box[2]), int(box[1] + box[3])
+        x, y = (x0 + x1) // 2, (y0 + y1) // 2
+        return min(solid[y0:y1, :x].any(1).mean(), solid[y0:y1, x:].any(1).mean(), solid[:y, x0:x1].any(0).mean(), solid[y:, x0:x1].any(0).mean()) < 0.15
+
+    outside = [[open_side(box) for box in room] for room in rooms]
+    if sum(any(flags) for flags in outside) > 0.4 * len(rooms):  # then the walls are drawn in another way
+        return rooms
+    return [kept for room, flags in zip(rooms, outside, strict=True) if (kept := [box for box, out in zip(room, flags, strict=True) if not out])]
+
+
+def _without_scraps(rooms: List[List[Box]], wall: float, side: int) -> List[List[Box]]:
+    """Without a table inside a room, and without the letters of the title far from the building."""
+    kept, near = [], 3 * wall + 0.006 * side
+    groups: List[List[Box]] = []
+    for one in rooms:
+        beside = [g for g in groups if any(max(r[0] - b[0] - b[2], b[0] - r[0] - r[2], r[1] - b[1] - b[3], b[1] - r[1] - r[3]) <= near for r in g for b in one)]
+        groups = [g for g in groups if not any(g is b for b in beside)] + [[*one, *(r for g in beside for r in g)]]
+    most = max(sum(r[2] * r[3] for r in g) for g in groups)
+    scraps = {r for g in groups if sum(r[2] * r[3] for r in g) < 0.02 * most and all(min(r[2:]) < 0.03 * side for r in g) for r in g}
+    for n, one in enumerate(rooms):
+        x, y, w, d = one[0]
+        others = [r for k, many in enumerate(rooms) if k != n for r in many]
+        inside = any(r[2] * r[3] > 1.5 * w * d and x >= r[0] - 2 and y >= r[1] - 2 and x + w <= r[0] + r[2] + 2 and y + d <= r[1] + r[3] + 2 for r in others)
+        if one[0] not in scraps and (len(one) > 1 or not inside):
+            kept.append(one)
+    return kept
 
 
 def _with_what_is_left(rooms: List[List[Box]], lines: Mask, wall: float, door: float) -> List[List[Box]]:
@@ -964,8 +1078,11 @@ def _with_corridors(rooms: List[List[Box]], walls: Mask, wall: float, door: floa
             cols = np.nonzero(here.mean(0) > 0.6)[0]
             if not len(cols):
                 continue
-            a, b = x0 + cols[0] + round(wall) + 1, x0 + cols[-1] - round(wall)
-            if b - a >= thin and solid[y0:y1, a:b].mean() < 0.06:
+            a, b = x0 + cols[0], x0 + cols[-1]
+            filled = solid[y0:y1, a:b + 1].mean(0) > 0.2  # the walls of the rooms on both sides, as thick as they are here
+            most = max(4, round(1.6 * wall) + 2)
+            a, b = a + 1 + max(np.nonzero(filled[:most])[0], default=0), b - 1 - max(np.nonzero(filled[::-1][:most])[0], default=0)
+            if b - a >= max(8.0, 1.3 * wall) and solid[y0:y1, a:b].mean() < 0.06:
                 more.append((float(a), float(y0), float(b - a), float(y1 - y0)) if turned else (float(y0), float(a), float(y1 - y0), float(b - a)))
     for strip in more:
         inside = [n for n, room in enumerate(rooms) if sum(_shared(strip, b) for b in room) > 0.6 * sum(b[2] * b[3] for b in room)]

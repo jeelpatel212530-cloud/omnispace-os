@@ -161,6 +161,35 @@ class TestDrawings(DrawingCase):
                 found = [max(boxes, key=lambda b: b[2] * b[3]) for boxes in plan.rooms]
                 self.assertGreaterEqual(drawings.compared(drawings.truth(layout, 1), [{"x": x, "y": y, "w": w, "d": d} for x, y, w, d in found], 0.5)["right"], 16)  # of 18
 
+    def test_old_buildings_with_thick_walls_and_stairs(self) -> None:
+        """The stairs, the lift and what a door let run into the corridor were missing, and on a photo the fainter walls inside."""
+        from backend.plan_sight import find
+        from training.plan_examples import _layout
+        layout = _layout(random.Random("old 1"), False)
+        there = drawings.truth(layout, 1)
+        drawn = drawings.surveyed(layout, 1, seed=3)
+        for name, picture, flat, enough in (("photo", drawings.photographed(drawn), False, 0.85), ("on a sheet", drawings.on_a_sheet(drawn), True, 0.94)):
+            with self.subTest(name):
+                [plan] = find(picture, flat)  # the box with the title and the date is no second plan
+                half = plan.wall / 2
+                found = [max(boxes, key=lambda b: b[2] * b[3]) for boxes in plan.rooms]
+                right = drawings.compared(there, [{"x": x - half, "y": y - half, "w": w + 2 * half, "d": d + 2 * half} for x, y, w, d in found], 0.5)["right"]
+                self.assertGreaterEqual(right, enough * len(there))
+
+    def test_a_label_from_wall_to_wall_is_no_wall(self) -> None:
+        from backend.plan_sight import _one_room_in_two
+        ink = np.zeros((400, 600), bool)
+        for x in range(105, 195, 8):
+            ink[198:206, x:x + 4] = True  # letters
+        for wall in (slice(95, 98), slice(301, 304)):
+            ink[wall, 95:205] = ink[95:304, slice(95, 98)] = ink[95:304, slice(202, 205)] = True
+        picture = np.where(ink, 20, 240).astype(np.uint8)
+        rooms = [[(100.0, 100.0, 100.0, 95.0)], [(100.0, 209.0, 100.0, 90.0)]]
+        self.assertEqual(_one_room_in_two(rooms, picture, ink, 3, 600), [[(100.0, 100.0, 100.0, 199.0)]])
+        ink[200:203, 100:200] = True
+        picture[200:203, 100:200] = 20
+        self.assertEqual(len(_one_room_in_two(rooms, picture, ink, 3, 600)), 2)
+
     def test_a_file_without_rooms_says_what_to_do_with_this_kind_of_file(self) -> None:
         one_line = "75 75 m 700 75 l S"
         for name, data, has, never in (
