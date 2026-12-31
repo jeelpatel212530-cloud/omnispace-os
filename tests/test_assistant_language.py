@@ -731,6 +731,10 @@ class TestWhatTheModelKnewAndTheAppTookAway(ModelCase):
         for question, sources in (("When does it close?", gate), ("When does it close on Tuesday?", [*gate, "It is closed on Tuesdays."]), ("Until when is it open on Sunday?", ["It is open from Monday to Friday until 21:10, on Saturdays until 13:00."])):
             self.assertEqual(usual_day(question, sources), [], question)
 
+    def test_some_are_free_and_the_others_are_not(self) -> None:
+        for sentence in ("Members get 4 massages a year free, every further one costs 210 rupees.", "Members get 4 free massages, every further one costs 210 rupees."):
+            self.assertEqual(worked_out("What do seven massages in one year cost altogether?", [sentence]), ["4 are free, so 7 of them cost 3 times 210 = 630 rupees."], sentence)
+
     def test_nothing_is_free_that_nobody_calls_free(self) -> None:
         self.add("Potter's wheel. Clay costs 25 rupees a kilo. The wheels can be used from 07:50 to 21:30.", "Pottery.txt")
         self.answers = ["A potter's wheel costs nothing.", "A potter's wheel costs nothing."] * 3

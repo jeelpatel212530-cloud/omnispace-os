@@ -371,7 +371,7 @@ def worked_out(question: str, sources: Sequence[str]) -> List[str]:
         if first and len(many) == 1:
             one, more, n = int(first[1]), int(first[2]), many[0]
             return [f"{n} of them cost {one} + {n - 1} times {more} = {one + (n - 1) * more} rupees."]
-        free = re.search(r"\b(\d+)\s+free\b[^.]*?\b(?:further|other|additional|more|next|extra)\b[^.]*?(\d+)\s*rupees", text, re.I)  # "3 free tickets; every further ticket costs 70 rupees"
+        free = re.search(r"\b(\d+)\s+(?:[a-z]+\s+){0,4}?free\b(?!\s+(?:rooms?|places|seats))[^.]*?\b(?:further|other|additional|more|next|extra)\b[^.]*?(\d+)\s*rupees", text, re.I)  # "3 free tickets; every further ticket costs 70 rupees"
         if free and len(many) == 1:
             n, none, more = many[0], int(free[1]), int(free[2])
             return [f"{none} are free, so {n} of them cost {max(0, n - none)} times {more} = {max(0, n - none) * more} rupees."]
