@@ -166,3 +166,21 @@ def test_the_library_has_all_that_the_view_uses() -> None:
     script = f"globalThis.self = globalThis; require('vm').runInThisContext(require('fs').readFileSync({json.dumps(str(library))}, 'utf8')); console.log(Object.keys(vm.runInThisContext('THREE')).join())"
     there = set(subprocess.check_output([NODE, "-e", script], text=True, timeout=30).strip().split(","))
     assert used <= there, f"run scripts/make_three.sh: {used - there} is missing"
+
+
+def test_the_parts_of_the_view_know_what_they_ask_of_each_other() -> None:
+    """A name that one file uses and another does not have is only noticed when somebody presses just that; so it is looked for here."""
+    names = [Path(f).name for f in re.findall(r'class="for-3d" data-src="/static/([^"?]+)', (PAGES / "index.html").read_text(encoding="utf-8")) if "three" not in f]
+    texts = {name: re.sub(r"//[^\n]*|/\*.*?\*/", "", (PAGES / name).read_text(encoding="utf-8"), flags=re.S) for name in names}
+    has = {"own": "building_own.js", "live": "building_inside.js", "scene": "building_3d.js", "pace": "building_sharp.js"}
+    for what, there in has.items():
+        askers = {"own": ("building_3d.js",), "live": ("building_3d.js", "building_play.js", "building_editor.js", "building_parts.js"), "scene": ("building_inside.js",), "pace": ("building_3d.js",)}[what]
+        for name in askers:
+            for asked in sorted(set(re.findall(rf"(?<![\w.]){what}\??\.(\w+)\??\.?\(", texts[name]))):
+                assert re.search(rf"(?:[{{,]\s*(?:async\s+)?|\n\s*){asked}\s*(?:[:,(]|\s\}})", texts[there]), f"{name} asks {what} for {asked}, which {there} does not have"
+    if not NODE:
+        pytest.skip("needs Node")
+    used = sorted({(module, asked) for text in texts.values() for module, asked in re.findall(r"\b(building[A-Z3]\w*)\.(\w+)", text)})
+    load = "".join(f"vm.runInThisContext(fs.readFileSync({json.dumps(str(PAGES / name))}, 'utf8'));" for name in names)
+    script = f"const fs = require('fs'), vm = require('vm'); globalThis.window = globalThis; {load} console.log(JSON.stringify({json.dumps(used)}.filter(([m, n]) => vm.runInThisContext(m)[n] === undefined)))"
+    assert json.loads(subprocess.check_output([NODE, "-e", script], text=True, timeout=30)) == []

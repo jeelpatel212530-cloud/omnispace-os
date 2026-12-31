@@ -329,6 +329,8 @@ const buildingOwn = (() => {
       /** The middle of each thing, for what happens near it. */
       places: () => placed.filter((o) => o.spot && !o.spot.outside).map(({ item, spot }) => ({ id: item.id, floor: spot.floor, room: spot.part, x: spot.look ? (spot.along ? (spot.from + spot.to) / 2 : spot.at) : spot.x, y: spot.look ? (spot.along ? spot.at : (spot.from + spot.to) / 2) : spot.y })),
       lost: () => placed.filter((o) => !o.spot).map((o) => o.item.id),
+      /** Whether one of its things is drawn with this body, see bodyOf() in building_3d.js. */
+      uses: (key) => placed.some((o) => o.body === key),
       dispose() { placed.forEach(drop); placed = []; for (const { video } of videos.values()) { video.pause(); video.removeAttribute("src"); } videos.clear(); } };
   }
 
