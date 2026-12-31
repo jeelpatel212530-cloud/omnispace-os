@@ -883,12 +883,20 @@ dark_glass: () => (LEVELS[level].plain ? new THREE.MeshStandardMaterial({ vertex
         if (p.slopes && !plain) m.normalMap = texture(p.slopes, THREE.NoColorSpace);
         if (detail > 1 && !options.still) { // the finer one comes when nobody moves; floors with shadows of their own use the same picture
           const swap = (t, data, size_) => { t.dispose(); t.image = { data, width: size_, height: size_ }; t.needsUpdate = true; };
-          const off = buildingSurfaces.finer(name, detail, (q) => { later.delete(off); swap(m.map, q.data, q.size); if (m.normalMap) swap(m.normalMap, q.slopes, q.size); pace?.busy(3); again(); }, () => Boolean(waiting || turning));
+          const off = buildingSurfaces.finer(name, detail, (q) => { later.delete(off); swap(m.map, q.data, q.size); if (m.normalMap) swap(m.normalMap, q.slopes, q.size); pace?.busy(3); finerNow(); }, () => Boolean(waiting || turning));
           later.add(off);
         }
       }
       materials.set(surface, m);
       return m;
+    }
+    let finerAt = 0;
+    let finerSoon = 0;
+    /** Some surfaces are finer now: seen at once, but not one picture for each of them. */
+    function finerNow() {
+      clearTimeout(finerSoon);
+      const rest = buildingSurfaces.working() ? Math.max(0, 1500 - (performance.now() - finerAt)) : 0;
+      finerSoon = setTimeout(() => { finerAt = performance.now(); if (!disposed) again(); }, rest);
     }
     const later = new Set(); // what calls off the finer pictures that are still being made
     const canvasOf = options.canvas || (() => document.createElement("canvas"));
@@ -1831,7 +1839,7 @@ dark_glass: () => (LEVELS[level].plain ? new THREE.MeshStandardMaterial({ vertex
     if (options.live) live = buildingInside({ THREE, plan: () => plan, inside: () => inside, set: (v) => { inside = v; }, kept, group, again, go, draw, moved, where, setDoor, stays, dark, tell, calm, now: () => now, camera, storey: () => plan.storey, EYES,
       relight, shadows: () => { shadowsOld = true; }, still: options.still, holds, soft: (ms) => { soft = ms; }, fade, carry: (dx, dy, turn) => { now.x += dx; now.z += dy; now.yaw += turn; }, smooth: () => LEVELS[level].shadow > 2048 && !options.fixed && pace.usual() < 18, prepare: (f) => { if (!kept.has(`inside ${f}`)) { group(`inside ${f}`, () => openFloor(plan, f, true, LEVELS[level].plain, { live: true, dark })).visible = false; } } });
     return { pick, pieces, paletteOf, spotOf, mark, draw, look, move, stand, live, own, rayAt, partAt, plan: () => plan, go: () => go(), here: () => inside, toPart, stats, measure, paint, isInside: () => Boolean(inside),
-      dispose() { disposed = true; cancelAnimationFrame(waiting); clearTimeout(pause); clearTimeout(settling); later.forEach((off) => off()); clearTimeout(shines); own?.dispose(); clearTimeout(lostTimer); for (const [name, does] of Object.entries(on)) canvas.removeEventListener(name, does); forget(); materials.forEach((m) => { m.map?.dispose(); m.normalMap?.dispose(); m.dispose(); }); shapes.forEach((s) => s.geometry.dispose()); openAir.dispose(); indoors?.dispose(); renderer.dispose(); } };
+      dispose() { disposed = true; cancelAnimationFrame(waiting); clearTimeout(pause); clearTimeout(settling); clearTimeout(finerSoon); later.forEach((off) => off()); clearTimeout(shines); own?.dispose(); clearTimeout(lostTimer); for (const [name, does] of Object.entries(on)) canvas.removeEventListener(name, does); forget(); materials.forEach((m) => { m.map?.dispose(); m.normalMap?.dispose(); m.dispose(); }); shapes.forEach((s) => s.geometry.dispose()); openAir.dispose(); indoors?.dispose(); renderer.dispose(); } };
   }
 
   /** Can this browser do it at all? */

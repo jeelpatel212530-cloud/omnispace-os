@@ -532,6 +532,7 @@ def settled(page: Page, view: str) -> dict[str, Any]:
     """As still(), for a view that is not one of the app's own."""
     page.wait_for_timeout(500)
     page.wait_for_function(f"() => {{ const now = JSON.stringify([...{view}.look ? Object.values({view}.look) : [], {view}.isInside()]); const same = now === window.was; window.was = now; return same; }}", polling=400, timeout=60000)
+    page.wait_for_function("() => typeof buildingSurfaces !== 'object' || !buildingSurfaces.working()", polling=500, timeout=180000)  # its surfaces become finer
     page.wait_for_timeout(1500)
     return dict(page.evaluate(f"() => {{ {view}.paint(); return {{ ...{view}.stats }}; }}"))
 

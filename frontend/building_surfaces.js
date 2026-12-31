@@ -197,5 +197,7 @@ const buildingSurfaces = (() => {
     timer ||= setTimeout(work, 300);
     return () => { const n = jobs.indexOf(job); if (n >= 0) jobs.splice(n, 1); };
   }
-  return { SURFACES, SIZE, random, noise, picture, need, finer };
+  /** Whether finer pictures are still being made. */
+  const working = () => jobs.length > 0;
+  return { SURFACES, SIZE, random, noise, picture, need, finer, working };
 })();
