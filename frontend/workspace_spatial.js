@@ -777,6 +777,7 @@
         : (matchedFl ? (matchedFl.floor_index + 1) * fp.floor_height + 0.6 : fp.total_height + 0.6);
       buildingHeaders.push({
         name: b.name,
+        tags: (buildingById(b.building_id)?.labels || []).slice(0, 4).join(" · "), // the institution's own
         x: orig.x,
         y: isBottomView ? -1.45 : visibleTopY + (isTopView ? 0 : 3.4), // above the rooms, not over their names
         z: isTopView ? orig.z - fp.d / 2 - 1.35 : orig.z,
@@ -812,8 +813,9 @@
       const pt = project3D(bh.x, bh.y, bh.z, cx, cy, scale);
       ctx.font = "bold 11.5px system-ui, sans-serif";
       const tw = ctx.measureText(bh.name).width;
-      const bw = tw + 20;
-      const bhPx = 22;
+      ctx.font = "10px system-ui, sans-serif";
+      const bw = Math.max(tw, bh.tags ? ctx.measureText(bh.tags).width : 0) + 20;
+      const bhPx = bh.tags ? 36 : 22;
       if (pt.sx < -bw || pt.sx > cssW + bw || pt.sy < -bhPx || pt.sy > cssH + bhPx) return;
       const bx0 = Math.max(10, Math.min(Math.max(10, cssW - bw - 10), pt.sx - bw / 2));
       const by0 = Math.max(42, Math.min(Math.max(42, cssH - bhPx - 8), pt.sy - bhPx / 2));
@@ -827,7 +829,9 @@
       ctx.fillStyle = "#e0f2fe";
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.fillText(bh.name, bx0 + bw / 2, by0 + bhPx / 2);
+      if (bh.tags) { ctx.fillStyle = "#bae6fd"; ctx.fillText(bh.tags, bx0 + bw / 2, by0 + 26); ctx.fillStyle = "#e0f2fe"; }
+      ctx.font = "bold 11.5px system-ui, sans-serif";
+      ctx.fillText(bh.name, bx0 + bw / 2, by0 + 11);
     });
 
     // 3D Camera Orientation HUD (Top-Left)
@@ -976,7 +980,7 @@
     fill("s5CoesList", overview.centers_of_excellence.map((c) => `<li><div><strong>${esc(c.name)}</strong><div class="muted">${esc((c.focus_areas || []).join(", "))}</div></div></li>`).join("") || '<li class="muted">None yet.</li>');
     const places = state.data.buildings.filter((b) => b.place);
     fill("s5AreasList", [
-      ...places.map((b) => `<li><div><strong>${esc(b.name)}</strong><div class="muted">${esc(window.places.words(b))}</div></div><button type="button" class="btn small" data-act="showPlace" data-id="${esc(b.building_id)}">Show</button></li>`),
+      ...places.map((b) => `<li><div><strong>${esc(b.name)}</strong><div class="muted">${esc([window.places.words(b), ...(b.labels || [])].join(" · "))}</div></div><button type="button" class="btn small" data-act="showPlace" data-id="${esc(b.building_id)}">Show</button></li>`),
       ...overview.campus_areas.map((a) => `<li><div><strong>${esc(a.name)}</strong><div class="muted">${esc([words(a.area_type), a.capacity && `room for ${a.capacity}`].filter(Boolean).join(" · "))}</div></div>${may("editCampus")
         ? `<button type="button" class="btn small" data-act="addPlace" data-area="${esc(a.area_id)}" data-name="${esc(a.name)}" data-kind="${esc(a.area_type)}" data-holds="${esc(a.capacity)}">Let people find it</button>` : ""}</li>`),
     ].join("") || '<li class="muted">None yet.</li>');

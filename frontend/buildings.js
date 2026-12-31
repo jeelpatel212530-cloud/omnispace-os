@@ -59,7 +59,7 @@
     $("roomsHere").querySelector("h3").textContent = place.is_place ? "What is in it" : "Its rooms";
     if (!place.outdoor) await window.way.show(chosen, target);
     $("wayfindingBldgTitle").textContent = b.building.name;
-    fill("wayfindingMetaBox", `<dl class="facts">${place.is_place ? `
+    fill("wayfindingMetaBox", `${tagList(b.building.labels)}<dl class="facts">${place.is_place ? `
       <dt>What it is</dt><dd>${esc(place.title)}${place.holds ? `, for ${esc(place.holds)}` : ""}</dd>
       <dt>Open</dt><dd>${place.hours ? `${esc(place.hours)} <span class="badge ${place.open_now ? "AVAILABLE" : "plain"}">${place.open_now ? "Open now" : "Closed now"}</span>` : "Not entered yet"}</dd>` : ""}
       <dt>Address</dt><dd>${esc(b.building.address || "Not entered yet")}</dd>${b.building.department ? `
@@ -81,9 +81,9 @@
 
   function drawSearch() {
     const text = $("wayfindingRoomSearch").value.trim().toLowerCase();
-    const hits = text ? state.data.spaces.filter((s) => `${s.code} ${s.name} ${s.building_name}`.toLowerCase().includes(text)).slice(0, 12) : [];
-    const found = text ? state.data.buildings.filter((b) => `${b.name} ${b.place?.title || ""}`.toLowerCase().includes(text)).slice(0, 6) : [];
-    fill("wayfindingRoomResults", !text ? "" : found.map((b) => `<li><div><strong>${esc(b.name)}</strong><div class="muted">${esc(b.place ? window.places.words(b) : "Building")}</div></div>
+    const hits = text ? state.data.spaces.filter((s) => `${s.code} ${s.name} ${s.building_name} ${(s.labels || []).join(" ")}`.toLowerCase().includes(text)).slice(0, 12) : [];
+    const found = text ? state.data.buildings.filter((b) => `${b.name} ${b.place?.title || ""} ${(b.labels || []).join(" ")}`.toLowerCase().includes(text)).slice(0, 6) : [];
+    fill("wayfindingRoomResults", !text ? "" : found.map((b) => `<li><div><strong>${esc(b.name)}</strong><div class="muted">${esc([b.place ? window.places.words(b) : "Building", ...(b.labels || [])].join(" · "))}</div></div>
       <button type="button" class="btn" data-act="showPlace" data-id="${esc(b.building_id)}">Show it</button></li>`).join("") + hits.map((s) => `<li><div><strong>${esc(s.code)}</strong> ${esc(s.name)} ${roomStateBadge(s.live_state)}<div class="muted">${esc(s.building_name)}, ${esc(s.floor_name)}</div></div>
       <button type="button" class="btn" data-act="directions" data-id="${esc(s.space_id)}">How to get there</button></li>`).join("") || (found.length ? "" : '<li class="muted">No room or place has this code or name.</li>'));
   }
@@ -155,7 +155,8 @@
     <label class="full">Where is the entrance? <input name="entrance_landmark" value="${esc(b.entrance_landmark)}" placeholder="For example: glass doors facing the bus stop" /></label>
     <label class="full">Department <input name="department" value="${esc(b.department)}" maxlength="80" placeholder="Whose building it is, if it belongs to one" /></label>
     <label class="full">Step-free access <input name="accessibility_notes" value="${esc(b.accessibility_notes)}" placeholder="For example: ramp at the north door, lift to all floors" />
-      <small>Only what you have checked. People in wheelchairs rely on it.</small></label>`;
+      <small>Only what you have checked. People in wheelchairs rely on it.</small></label>
+    ${b.building_id ? tagField(b.labels) : ""}`;
 
   window.places.position = position;
   window.places.show = (id) => { chosen = id; };
@@ -165,8 +166,8 @@
     return { latitude: numbers[0], longitude: numbers[1] };
   }
   function buildingBody(f) {
-    const { position: map, floors_count: floors, ...rest } = f;
-    return { ...rest, ...position(map), ...(floors ? { floors_count: Number(floors) } : {}) };
+    const { position: map, floors_count: floors, labels, ...rest } = f;
+    return { ...rest, ...(labels === undefined ? {} : { labels: tagsOf(labels) }), ...position(map), ...(floors ? { floors_count: Number(floors) } : {}) };
   }
   actions.addBuilding = () => askForm("Add a building", buildingFields(), "Add the building", async (f) => {
     const res = await send("POST", `/api/v1/campus/${here()}/buildings`, buildingBody(f));
@@ -234,11 +235,12 @@
     askForm(`Change room ${sp.code}`, `${roomFields(sp)}${buildingAndFloor(sp.building_id, floorOf(sp))}
       <label>Department <input name="department" maxlength="80" value="${esc(sp.department)}" /><small>Whose room it is. General for everybody.</small></label>
       <fieldset class="full"><legend>In the room</legend><div class="form-grid three">${Object.entries(EQUIPMENT).map(([key, label]) => `<label class="check"><input type="checkbox" name="equipment" value="${key}" ${has.includes(key) ? "checked" : ""} /> ${label}</label>`).join("")}</div></fieldset>
+      ${tagField(sp.labels)}
       <label class="check"><input type="checkbox" name="step_free" ${sp.step_free ? "checked" : ""} /> Step-free, also with a wheelchair</label>
       <label class="check"><input type="checkbox" name="exam_grade" ${sp.exam_grade ? "checked" : ""} /> Good for exams</label>`, "Save", async (f, form) => {
       const res = await send("PATCH", `/api/v1/spatial/${here()}/units/${encodeURIComponent(id)}`, {
         code: f.code, name: f.name, space_type: f.space_type, building_id: f.building_id, department: f.department, capacity: Number(f.capacity), floor_number: Number(f.floor_number),
-        step_free: Boolean(f.step_free), exam_grade: Boolean(f.exam_grade), equipment: [...form.querySelectorAll("[name=equipment]:checked")].map((i) => i.value) });
+        step_free: Boolean(f.step_free), exam_grade: Boolean(f.exam_grade), labels: tagsOf(f.labels), equipment: [...form.querySelectorAll("[name=equipment]:checked")].map((i) => i.value) });
       return changed(`Room ${res.code} is saved.`);
     });
   };

@@ -66,6 +66,7 @@
       if (res.ui_action?.type === "open_class") waiting.insertAdjacentHTML("beforeend", ` <button type="button" class="btn small" data-act="openClassFromChat" data-id="${esc(res.ui_action.event_id)}" data-group="${esc(res.ui_action.group_id)}">Open the list</button>`);
       if (res.ui_action?.type === "open_branch") waiting.insertAdjacentHTML("beforeend", ` <button type="button" class="btn small" data-act="openBranch" data-id="${esc(res.ui_action.tenant_id)}" data-name="${esc(res.ui_action.name)}">Open ${esc(res.ui_action.name)}</button>`);
       if (res.ui_action?.type === "start_task") waiting.insertAdjacentHTML("beforeend", ` <div class="inline-actions"><button type="button" class="btn small primary" data-act="startTask" data-text="${esc(res.ui_action.text)}">Start the task</button></div>`);
+      if (res.ui_action?.type === "change_3d") waiting.insertAdjacentHTML("beforeend", ` <div class="inline-actions"><button type="button" class="btn small primary" data-act="tryInside" data-building="${esc(res.ui_action.building_id)}" data-text="${esc(res.ui_action.text)}">Try it in 3D</button></div>`);
       if (res.needs_answer) $("chatPrompt").focus();
     } catch (err) {
       waiting.textContent = err.message;

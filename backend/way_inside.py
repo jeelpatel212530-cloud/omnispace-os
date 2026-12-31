@@ -275,7 +275,7 @@ class Ways:
                 space = self.store.spaces.get(kept["spaces"].get(p["id"], ""))
                 level = self.store.floors.get(space["floor_id"], {}).get("level") if space else None
                 there = space and space["building_id"] == building["building_id"] and level == p["floor"] + kept["lowest"] - 1
-                part.update({"space_id": space["space_id"], "code": space["code"], "name": space["name"], "seats": space["capacity"]} if space and there else {"code": "", "name": "Not used now", "seats": 0})
+                part.update({"space_id": space["space_id"], "code": space["code"], "name": space["name"], "seats": space["capacity"], **({"tags": space["labels"]} if space.get("labels") else {})} if space and there else {"code": "", "name": "Not used now", "seats": 0})
             parts.append(part)
         by_level = {f.get("level"): f["name"] for f in self.store.floors.values() if f["building_id"] == building["building_id"]}
         floors = kept["layout"]["floors"]

@@ -91,8 +91,20 @@ const buildingPictures = (() => {
     for (const [name, [x, y, w, h]] of Object.entries(CELLS)) { g.save(); g.beginPath(); g.rect(x, y, w, h); g.clip(); g.translate(x, y); DRAW[name](g, w, h); g.restore(); }
     return g.getImageData(0, 0, WIDE, HIGH).data;
   }
+  /** The name of the building over its door, five times as wide as high, and its tags under it. */
+  function entrance(canvas, [title, tags]) {
+    canvas.width = 1280;
+    canvas.height = 256;
+    const g = canvas.getContext("2d", { willReadFrequently: true });
+    g.fillStyle = "#1c3a57"; g.fillRect(0, 0, 1280, 256); g.fillStyle = "#f6c453"; g.fillRect(0, 0, 30, 256);
+    g.fillStyle = "#ffffff"; g.textAlign = "center"; g.textBaseline = "middle";
+    g.font = `800 ${tags ? 128 : 150}px ${PRINT}`; g.fillText(title, 655, tags ? 100 : 134, 1150);
+    if (tags) { g.fillStyle = "#cbd9e6"; g.font = `52px ${PRINT}`; g.fillText(tags, 655, 208, 1150); }
+    return { data: g.getImageData(0, 0, 1280, 256).data, wide: 1280, high: 256, place: () => [0, 0, 1280, 256] };
+  }
   /** The signs beside the doors of one floor: [[number, name]]. Two in a row, 512 by 256 each. */
   function signs(canvas, texts) {
+    if (texts[0]?.[2] === "entrance") return entrance(canvas, texts[0]);
     const rows = Math.max(1, Math.ceil(texts.length / 4));
     canvas.width = 1024;
     canvas.height = rows * 128;

@@ -392,6 +392,7 @@
       timer = 0;
       if (!moving || !shown || document.hidden || !view) return;
       timer = requestAnimationFrame(frame);
+      if (globalThis.document?.body?.classList.contains("has-large")) { last = 0; return; } // something lies over the page, like a building in 3D, and needs the device for itself
       if (at - last < each || globalThis.R?.busy) return;
       const gap = last ? at - last : 0;
       if (gap < 500) left -= gap / 1000;

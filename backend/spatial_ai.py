@@ -50,6 +50,7 @@ from backend.core import (
     utc_now,
 )
 from backend.local_llm import LocalModelError
+from backend.own_tags import checked_tags
 from backend.platform_access import SAMPLE_ORGS
 from backend.prompts import BUILDING
 from backend.room_names import RoomNames, is_a_number
@@ -655,8 +656,11 @@ class SpatialAIEngine:
             if not name:
                 raise ValueError("Building name is required.")
             self.store.check_building_name_is_free(target_tenant_id, name, building_id)
-        self._set_details(bldg, changes)
+        labels = checked_tags(changes["labels"] or ()) if "labels" in changes else None
+        self._set_details(bldg, {k: v for k, v in changes.items() if k != "labels"})
         bldg["name"] = name
+        if labels is not None:
+            bldg["labels"] = labels
         self.store.emit_event(target_tenant_id, "BUILDING_CHANGED", {"building": name})
         return self.store.enrich_building(bldg)
 
@@ -680,6 +684,7 @@ class SpatialAIEngine:
             t for t in self.store.building_transit_matrix if building_id not in (t["from_building_id"], t["to_building_id"])
         ]
         self.store.building_models.pop(building_id, None)
+        self.store.interiors.pop(building_id, None)
         del self.store.buildings[building_id]
         self.store.emit_event(target_tenant_id, "BUILDING_DELETED", {"building": bldg["name"]})
         return {"deleted": building_id}
@@ -809,7 +814,7 @@ class SpatialAIEngine:
     def edit_unit(
         self, actor_role: str, actor_tenant_id: str, target_tenant_id: str, space_id: str, changes: Dict[str, Any]
     ) -> Dict[str, Any]:
-        """Change what is in `changes`: code, name, capacity, space_type, building_id, floor_number, number (on the door), equipment, step_free, exam_grade, department."""
+        """Change what is in `changes`: code, name, capacity, space_type, building_id, floor_number, number (on the door), equipment, step_free, exam_grade, department, labels (its own tags)."""
         self._may_edit_campus(actor_role, actor_tenant_id, target_tenant_id, "edit_unit")
         sp = self.store.get_by_tenant(self.store.spaces, target_tenant_id, space_id)
         given = {k: v.strip() if isinstance(v, str) else v for k, v in changes.items() if v is not None}
@@ -837,6 +842,8 @@ class SpatialAIEngine:
         if "equipment" in given:
             sp.update(has_projector="projector" in given["equipment"], tags=[t for t in sp.get("tags") or [] if t not in EQUIPMENT] + [e for e in EQUIPMENT if e in given["equipment"]])
         sp.update({k: bool(given[k]) for k in ("step_free", "exam_grade") if k in given})
+        if "labels" in given:
+            sp["labels"] = checked_tags(given["labels"])
         if "department" in given:
             sp["department"] = given["department"][:80] or "General"
         if given.get("number"):

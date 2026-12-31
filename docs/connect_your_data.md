@@ -30,6 +30,7 @@ type them in again, and the college keeps control of its data.
 - **A list with dates that begins tomorrow, or is empty, says nothing about today.** Many systems only give out what is still to come. So today's classes stay.
 - Rooms are added and updated, never deleted: name, building, floor, seats and kind of room, and only what the list says. A
   line that cannot be right is left out and named. A lab or server room does not lose its protection by an import.
+- If the list says only "lab", the name of the room decides: *Computer Lab 1* is a computer lab, *Chemistry Lab* one with chemicals. If the name doesn't say it either, the lab is protected and not offered as a free room, and the import says so.
 - An import is saved completely or not at all.
 - Classes that people cancelled or released stay that way, and a class that had to leave its room for an exam stays where it
   was moved to, until the timetable itself says something else.

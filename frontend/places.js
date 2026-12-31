@@ -24,7 +24,8 @@ window.places = (() => {
       <small>In Google Maps, press and hold on the place and copy the two numbers. Or stand there: <button type="button" class="link" data-act="positionHere">take the position of this device</button></small></label>
     <label class="full">Where is the entrance? <input name="entrance_landmark" value="${esc(b.entrance_landmark)}" placeholder="For example: behind the library" /></label>
     <label class="full">Step-free access <input name="accessibility_notes" value="${esc(b.accessibility_notes)}" placeholder="For example: ramp at the north gate" />
-      <small>Only what you have checked. People in wheelchairs rely on it.</small></label>`;
+      <small>Only what you have checked. People in wheelchairs rely on it.</small></label>
+    ${isNew ? "" : tagField(b.labels)}`;
 
   /** Only what this kind of place has. */
   function fit(form) {
@@ -39,11 +40,11 @@ window.places = (() => {
   }
 
   function body(f, form) {
-    const { position, day: _day, kind_name: own, ...rest } = f;
+    const { position, day: _day, kind_name: own, labels, ...rest } = f;
     const kind = kindOf(f.kind);
     const days = [...form.querySelectorAll("[name=day]:checked")].map((i) => Number(i.value));
     return {
-      ...rest, ...window.places.position(position), kind_name: own || null, holds: f.holds ? Number(f.holds) : null, opens: f.opens || null, closes: f.closes || null,
+      ...rest, ...(labels === undefined ? {} : { labels: tagsOf(labels) }), ...window.places.position(position), kind_name: own || null, holds: f.holds ? Number(f.holds) : null, opens: f.opens || null, closes: f.closes || null,
       open_days: f.opens && days.length < 7 ? days : null,
       ...("units" in f ? { units: kind.unit ? Number(f.units || 0) : 0, floors_count: Number(f.floors_count || 1) } : {}),
     };

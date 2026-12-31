@@ -49,7 +49,7 @@ WEEK = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sun
 # What a visitor from another branch may open. Everything else is for the people of the branch.
 VISITORS_READ = re.compile(
     r"^/api/v1/(state$|stream(/|$)|branches/|buildings/[^/]+/(wayfinding|model)$|way$|spaces/[^/]+/navigation$|scheduler/(free-rooms|classes)$"
-    r"|campus/[^/]+/(overview|place-kinds)$|spatial/[^/]+/scene-3d$|institution/[^/]+/look$|animations/[^/]+(/own/[^/]+)?$|year/[^/]+$|org/[^/]+/vertical-profile$|voice/[^/]+/config$)")
+    r"|campus/[^/]+/(overview|place-kinds)$|spatial/[^/]+/scene-3d$|institution/[^/]+/look$|animations/[^/]+(/own/[^/]+)?$|year/[^/]+$|interiors/[^/]+/(buildings|files)/[^/]+$|org/[^/]+/vertical-profile$|voice/[^/]+/config$)")
 VISITORS_ASK = "/api/v1/copilot/chat"  # questions only, see copilot_chat()
 
 
@@ -114,6 +114,7 @@ class Branches:
         self.store = store
         self.members = members
         self.computers_there: Callable[[str], int] = lambda _tenant: 0
+        self.inside_goes_along: Callable[[str, str, str], None] = lambda _building, _start, _goal: None  # backend/interiors.py
 
     def standing(self, home: str, role: str, email: str, branch: str) -> Optional[Standing]:
         """What somebody of `home` with this role is in another branch of the same organisation. None: nothing, they stay outside."""
@@ -340,7 +341,7 @@ class Branches:
     # ------------------------------------------------------------------
     def move_building(self, building_id: str, start: str, goal: str) -> Dict[str, Any]:
         """
-        A building with its floors, rooms, equipment and drawings goes to another branch. What has happened in it until now, like past
+        A building with its floors, rooms, equipment, drawings and what was put into it in 3D goes to another branch. What has happened in it until now, like past
         classes and closed repairs, stays in the records of the old one. Refused as long as something is going on there.
         """
         store = self.store
@@ -355,6 +356,7 @@ class Branches:
         same = sorted(s["code"] for s in rooms.values() if s["code"].upper() in taken)
         if same:
             raise ConflictError(f"{short_name(store.organizations[goal])} already has a room {same[0]}{f' and {len(same) - 1} more with a number from this building' if len(same) > 1 else ''}. Give them other numbers first.")
+        self.inside_goes_along(building_id, start, goal)  # refused if its files do not fit there, before anything has moved
         floors = {f["floor_id"] for f in store.floors.values() if f["building_id"] == building_id}
         plans = {p["plan_id"] for p in store.building_plans.values() if p["tenant_id"] == start and p.get("building_id") == building_id}
         for records, belongs in (

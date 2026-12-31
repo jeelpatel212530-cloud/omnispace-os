@@ -600,6 +600,8 @@
         }
       } else if (res.ui_action?.type === "open_class") {
         window.openClassAttendance?.(res.ui_action.event_id, res.ui_action.group_id).catch((err) => window.toast(err.message, true));
+      } else if (res.ui_action?.type === "change_3d" && typeof actions === "object") { // only a draft: it is saved by a press
+        actions.tryInside?.({ building: res.ui_action.building_id, text: res.ui_action.text }).catch((err) => window.toast(err.message, true));
       } else if (res.ui_action && res.ui_action.type === "open_nav" && res.ui_action.space_id) {
         if (typeof window.openNavModalForRoom === "function") {
           window.openNavModalForRoom(res.ui_action.space_id);

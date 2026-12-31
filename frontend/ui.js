@@ -17,6 +17,10 @@ function safeUrl(value) {
 /** The items of a list by key, as a Map, in the order they first appear. */
 const groupBy = (list, key) => list.reduce((map, item) => map.set(key(item), [...(map.get(key(item)) || []), item]), new Map());
 
+/** The institution's own tags of a building, a place or a room, as small labels. */
+const tagList = (tags) => (tags?.length ? `<ul class="tags" aria-label="Tags">${tags.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>` : "");
+const tagField = (tags) => `<label class="full">Tags <input name="labels" maxlength="400" value="${esc((tags || []).join(", "))}" placeholder="For example: science, open late" /><small>Your own words, with commas between them. People find it by them, and they are shown on the campus and in 3D.</small></label>`;
+const tagsOf = (text) => String(text || "").split(/[,;\n]/).map((t) => t.trim()).filter(Boolean);
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const roomSize = (s) => (s.capacity_in === "people" ? plural(s.capacity, "person", "people") : plural(s.capacity, s.capacity_in === "beds" ? "bed" : "seat")); // what is counted in this room
 

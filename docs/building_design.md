@@ -70,8 +70,53 @@ one looks around in a room and walks through its doors. The names of the rooms a
 | Turn it | Drag, the arrow keys or the buttons |
 | Come closer, move it | Two fingers; Ctrl and the wheel; the wheel alone once the building was pressed; the right mouse button moves it |
 | Look at a floor, or at the whole building again | The floors above the picture; *From outside* |
-| Go in | Press a room, then *Stand inside*. Drag to look around, press on the floor to walk there |
+| Go in | Press a room, then *Stand inside*. What one can do then: [Walk through a building](#walk-through-a-building-and-use-it) |
 | See it over the whole window | *Large*, and Escape or *Close* to go back |
+
+## Walk through a building, and use it
+
+| Do | On a computer | On a phone |
+| --- | --- | --- |
+| Walk | W A S D or the up and down arrow keys, Shift to walk faster, or press the floor | The round pad, or press the floor |
+| Look around | Drag, or the left and right arrow keys | Drag the picture |
+| Another floor | Walk up the stairs, or go into the lift and choose | The same |
+| Use a thing | Press it, or E or Enter when its name is shown | Press it, or the button with its name |
+| Without steering at all | *Go to* walks to any room by the real ways; *What is here* lists everything that can be used in this room | The same |
+
+Walls, shut doors and furniture stop you. Things do what OmniSpace does: a room sign or board shows what is on and opens booking, the way or a fault report, the counter of the canteen its times, the reception the search. These are the ordinary
+pages with the ordinary rights: whoever may not book a room cannot book it here either. Lights and doors are only a picture for the person who presses them; nothing is switched in the real building. Whoever has set *less movement* on their device is moved
+from place to place without the walk, and sound is off until somebody switches it on.
+
+## Make a building your own
+
+*Stand inside*, then *Change it*, for the admin and for everybody with the right *Change how buildings look in 3D* ([extra_roles.md](extra_roles.md)). Press a wall, the floor or a thing and choose. Only you see the draft, *Undo* takes a step back,
+*Try it* lets you walk through it, and *Save for everybody* puts it into effect. The last five states can be brought back.
+
+| What | Choices |
+| --- | --- |
+| Things of yours | Logo, pictures, screens (video, pictures in turn, text, what is on in the room), notices, stands with a text, furniture and plants |
+| Rooms | Colour of the walls, floor, a name and tags. A room can be emptied and furnished anew |
+| The building | Colour and bricks outside, a welcome, how doors open, where people begin, name and tags |
+| What happens | *When* somebody steps into the building, comes into or leaves a room, comes near something or uses it, *then*: show a text or picture, play a video or sound, light, doors, the card of a room, a page of OmniSpace, the way to a room, or a web address with a press |
+
+**Nothing of it is a program.** All of it comes from the lists in `backend/interiors.py`, and the server checks every value once more: no HTML, no scripts, no address that is not https. A rule never opens a web address or leads somebody away by itself; it offers a button.
+
+**In your own words.** *Say what you would like*, or tell the assistant "put our logo over the entrance of the Science Block". Simple sentences are read by rules (`backend/interior_words.py`), the others by the model the institution has chosen, if there is one.
+The model only names things from the same lists, a program checks each of them, and the result is a draft that a person looks at and saves. Without any model the editor does everything.
+
+**Files.** Pictures (PNG, JPG, WebP, GIF; made smaller and written anew, so nothing hidden comes along), MP4 videos with H.264 up to 6 MB, MP3 and WAV up to 1.5 MB, together 20 MB for an institution and 100 MB for all branches of an organisation (`INTERIOR_VIDEO_MB`, `INTERIOR_FILES_MB`, `INTERIOR_FILES_MB_ALL_BRANCHES`). No SVG here. Only
+people of the institution can load them. They are kept in the database, because a free server forgets its disk at each restart.
+**Longer videos stay with you:** give the https address of an MP4 file on your own server. It is asked for only when somebody presses play, and the page says from which address it comes, because that server then sees the visitor's internet address. Pages of video
+services (YouTube and others) are not shown inside; a rule can offer them as a link.
+**What a free server can carry** (looked up on 29 December 2026): Render's free plan sends 5 GB a month, Neon's free database keeps 1 GB and sends 5 GB a month. A video of 6 MB seen 800 times uses up the 5 GB, and then the free service stops until the next month. So keep videos on the
+free server short, or on your own.
+
+**Names and tags** of a building and of rooms are part of the campus: they are changed under *Find your way* and in the forms of rooms, or here with the same right, and found in the search, on the campus map and in the 3D. Rules can use tags ("every room with the tag quiet"). They are kept apart from the
+equipment of a room, which booking looks at.
+
+Everything that can be done in 3D is also there without it: rooms, booking, ways and fault reports in the ordinary pages, and the texts and pictures of an institution as a list under *What is here*.
+
+## What is real, and how it is drawn
 
 **What is real and what is made up.** Rooms, corridors, doors, stairs, lifts, sizes and the height of a floor are from the plan. The plan knows no windows, no furniture and no materials, so all of these are made up by fixed rules, and
 the text under the picture says so: windows in outer walls where the open air is, chairs as many as the plan has seats (or as many as fit), a board beside the door, trees and a lawn around the house. How the steps lie in their shaft is made up too.
@@ -94,5 +139,6 @@ step. For a newer version: `scripts/make_three.sh`. Pictures of surfaces (wood, 
 
 Code: `backend/plan_words.py` (reading), `backend/plan_geometry.py` (drawing and checks), `backend/building_plans.py` (versions,
 publishing), `frontend/building_plans.js`, `frontend/plan_view.js` (the simple view, and which one is shown), `frontend/building_shapes.js` (walls, windows and steps from a plan),
-`building_furniture.js` (what stands where), `building_fine.js` (the same things finely made, what hangs on walls, plants), `building_light.js` (light and soft shadows, only numbers), `building_pictures.js`, `building_3d.js` (drawing).
-`scripts/make_3d_tryout.py` makes one file with three invented buildings that opens with a double click, to try the view on a device. Tests: `tests/test_building_plans.py`, `tests/test_building_3d.py`, `tests/e2e/test_detailed_3d.py`.
+`building_furniture.js` (what stands where), `building_fine.js` (the same things finely made, what hangs on walls, plants), `building_light.js` (light and soft shadows, only numbers), `building_pictures.js`, `building_3d.js` (drawing). Walking and using: `building_walk.js` (where one can walk, ways), `building_live.js` (what can be used, where something of an institution goes), `building_inside.js` (the person), `building_own.js` (draws what an institution has put there),
+`building_rules.js` (when and then), `building_play.js` (what lies over the picture), `building_editor.js`. On the server: `interiors.py`, `interior_words.py`, `own_files.py`, `own_tags.py`, `routers/interiors.py`.
+`scripts/make_3d_tryout.py` makes one file with three invented buildings that opens with a double click, to try the view on a device. Tests: `tests/test_building_plans.py`, `tests/test_building_3d.py`, `tests/test_interiors.py`, `tests/test_interior_words.py`, `tests/e2e/test_detailed_3d.py`.

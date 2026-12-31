@@ -1,0 +1,25 @@
+{
+  "name": "Blue Kestrel University",
+  "settings": {"doors": "near", "speed": "normal", "welcome": "This building and this university are invented. Walk around, open doors, take the lift and use what you find.", "names": {"@library": "Kestrel Library"}, "tags": {"@library": ["quiet", "wifi"], "@canteen": ["food", "vegetarian"], "@lobby": ["reception"]}},
+  "tags": ["science", "step-free", "open late"],
+  "rooms": {"@corridor1": {"lower": "#2e5e7e"}, "@corridor3": {"lower": "#c98a3a"}, "@canteen": {"wall": "#f3e3c8"}},
+  "outside": {},
+  "items": [
+    {"id": "front", "kind": "logo", "spot": "entrance", "wide": 3.4},
+    {"id": "hall", "kind": "screen", "shows": "video", "part": "@lobby", "side": "E", "at": 6, "high": 1.75, "wide": 2.1, "name": "Welcome", "file": "welcome", "poster": "first", "auto": true},
+    {"id": "sign", "kind": "logo", "part": "@corridor1", "side": "S", "at": 14, "high": 1.95, "wide": 1.7},
+    {"id": "fair", "kind": "stand", "part": "@lobby", "x": 3.2, "y": 9.4, "turn": 270, "name": "Open day", "file": "fair"},
+    {"id": "quiet", "kind": "text", "part": "@lobby", "side": "W", "at": 7, "high": 1.6, "wide": 1.3, "name": "Today", "title": "Today in this building", "text": "10:00 Tour of the laboratories\n12:30 Lunch on floor 3\n15:00 Reading hour in the library"},
+    {"id": "books", "kind": "picture", "part": "@library", "side": "E", "at": 4, "high": 1.6, "wide": 0.95, "frame": "black", "name": "Read a book", "file": "reading"},
+    {"id": "river", "kind": "picture", "part": "@corridor1", "side": "N", "at": 9, "high": 1.65, "wide": 1.5, "name": "River Kestrel", "file": "river", "text": "The river behind the campus"},
+    {"id": "door101", "kind": "screen", "shows": "room", "part": "@corridor1", "side": "N", "at": 12.4, "high": 1.6, "wide": 0.8, "name": "Room now"},
+    {"id": "menu", "kind": "screen", "shows": "text", "part": "@canteen", "side": "N", "at": 6, "high": 1.9, "wide": 1.8, "name": "Menu", "title": "Lunch today", "text": "Vegetable curry with rice\nLentil soup and bread\nFruit, tea and coffee"},
+    {"id": "lunch", "kind": "stand", "part": "@corridor3", "x": 27.5, "y": 0.6, "turn": 0, "name": "Canteen", "title": "Canteen", "text": "Open from 8 to 20. Come in, there is a table for everybody."}
+  ],
+  "rules": [
+    {"id": "tour", "name": "Open day", "when": {"does": "touch", "what": "item:fair"}, "then": [{"do": "text", "title": "Open day", "text": "Every Saturday in March. Begin in the library, then have a look at the canteen on floor 3."}, {"do": "way", "part": "@library"}, {"do": "walk", "part": "@canteen"}]},
+    {"id": "hush", "name": "Library", "when": {"does": "enter", "what": "kind:library"}, "then": [{"do": "text", "title": "Kestrel Library", "text": "Please speak quietly here. You can borrow up to five books."}], "once": true},
+    {"id": "eat", "name": "Order", "when": {"does": "touch", "what": "thing:counter"}, "then": [{"do": "text", "title": "What would you like?", "text": "Vegetable curry, lentil soup, or tea with something sweet. Pay at the end of the counter."}, {"do": "room", "part": "@canteen"}]},
+    {"id": "bell", "name": "Bell", "when": {"does": "touch", "what": "thing:reception"}, "then": [{"do": "sound", "file": "bell"}, {"do": "text", "title": "Reception", "text": "Good to see you. How can we help?"}, {"do": "walk", "part": "@library"}, {"do": "walk", "part": "@canteen"}]}
+  ]
+}

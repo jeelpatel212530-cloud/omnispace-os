@@ -202,6 +202,14 @@ def it_stands_still_hides_and_is_switched_off(browser: Browser) -> None:
     page.click("#festiveMove")
     page.wait_for_timeout(700)
     assert frames(page) > a, "it does not move again"
+    page.evaluate("() => document.body.classList.add('has-large')")  # a building in 3D or a plan over the whole page
+    page.wait_for_timeout(200)
+    a = frames(page)
+    page.wait_for_timeout(700)
+    assert frames(page) == a, "it is drawn although something lies over the page"
+    page.evaluate("() => document.body.classList.remove('has-large')")
+    page.wait_for_timeout(700)
+    assert frames(page) > a, "it does not go on afterwards"
     page.click("#festiveHide")
     expect(strip(page)).to_be_hidden()
     page.reload()

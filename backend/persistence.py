@@ -653,7 +653,7 @@ class PersistenceManager:
     @staticmethod
     def delete_rows(session: Session, tenant_id: str) -> None:
         session.name_institution(tenant_id)
-        for table in ("omnispace_records", "omnispace_logs", "omnispace_occupancy_hours", "omnispace_archive"):
+        for table in ("omnispace_records", "omnispace_logs", "omnispace_occupancy_hours", "omnispace_archive", "omnispace_files"):
             session.execute(f"DELETE FROM {table} WHERE tenant_id = ?", (tenant_id,))  # noqa: S608  # nosec B608 - names from above
 
     def _first_rows(self, store: Any, sample_data: bool) -> None:

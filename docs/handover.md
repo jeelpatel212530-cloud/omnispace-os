@@ -3,6 +3,16 @@
 Written on 26 December 2026 and kept up to date by each Claude session. For the next one.
 State and order of work are in `progress.md`; this is only what one cannot see from the code.
 
+## 30 December 2026: walking, using and customising the 3D, on `main` since 31 December
+
+Jeel asked for a 3D view in which one moves through the floors and uses amenities, and in which an institution, or the assistant in its place, sets logos, videos and how the interaction works; then for own names and tags of buildings; and to play with it on a phone.
+Jeel said on 31 December "commit it to main". It is not deployed. What it does: [building_design.md](building_design.md), "Walk through a building" and "Make a building your own". Worth knowing:
+- What an institution makes is one JSON per building (`interiors.py`, `checked()`), from fixed lists (`catalogue()`), which the editor, the rules in `building_rules.js` and the model's proposals all share. A new action or thing goes into the list, into `building_rules.js` or `building_own.js`, and into the wish prompt.
+- Files are in the table `omnispace_files`, base64, not in memory; a worker keeps a copy in its temporary folder. Buildings and spaces have a field `labels` for tags. The older `tags` of a space is its equipment.
+- `tests/fake_page.cjs` is a very small page for Node. `tests/building_play_check.cjs` walks through whole buildings with it, uses things and works the editor in seconds; look there first when something about walking is wrong.
+- `scripts/make_3d_tryout.py` makes the file to try. It has an invented university (Blue Kestrel University, `scripts/tryout_3d/`) and no server: the assistant is not in it.
+- Jeel's decision: an institution may keep long videos on its own server. Paid storage was only named, nothing was built on it.
+
 ## 30 December 2026: nothing is left out of the tests any more
 
 Jeel saw five skipped tests and wants all of them done before a deployment. They were the ones for MariaDB. The full run on GitHub now starts two MariaDB servers, one with encrypted connections and one without, and **fails if any test
@@ -41,7 +51,7 @@ What it does, what is made up and why Three.js: [building_design.md](building_de
 - `building_shapes.js`, `building_furniture.js`, `building_light.js` and `building_fine.js` only calculate and are tested with Node (`tests/test_building_3d.py`, 60 plans by chance, and every way of `way_inside.py` can be walked in the picture). `building_3d.js` draws.
 - A new file for the 3D view belongs into four places: `class="for-3d"` in `index.html`, `HASHED_ASSETS` in `scripts/sync_asset_version.py`, `SCRIPTS` in `scripts/make_3d_tryout.py`, and the list in `tests/test_building_3d.py`.
 - New names of Three.js in `building_3d.js` need `scripts/make_three.sh` once more (a test says so).
-- A browser for tests has no graphics chip and would only ever show the fastest level, so the check `with_all_details` asks for the best one. That browser: `tests/e2e/test_detailed_3d.py` starts it with switches that let the processor draw. On GitHub: *Run workflow*, *3D view* (3 minutes). Its pictures are the download "pictures-3d".
+- A browser for tests has no graphics chip and would only ever show the fastest level, so the check `with_all_details` asks for the best one. That browser: `tests/e2e/test_detailed_3d.py` starts it with switches that let the processor draw. On GitHub: *Run workflow*, *3D view*, in parts side by side. Its pictures are the downloads that begin with "pictures-3d".
 - Not done: the campus model (*3D campus*, `workspace_spatial.js`) is as before, because it only knows that a building is there and not its shape; the glTF file holds the plan without windows and furniture; no real phone was measured.
 
 ## 29 December 2026: three additions, built on the branch `claude/campus-pilot-dec28`, for `main`

@@ -19,10 +19,10 @@ const buildingLight = (() => {
 
   /**
    * The light of one room. Gives at(x, height, y, nx, nh, ny): how bright a surface is there that looks along (nx, nh, ny), as red, green and blue
-   * around 1. `walls` are those of the floor, `high` is the ceiling.
+   * around 1. `walls` are those of the floor, `high` is the ceiling, `on`: whether the lamps are.
    */
-  function lightIn(p, walls, high) {
-    const lamps = lampsOf(p);
+  function lightIn(p, walls, high, on = true) {
+    const lamps = on ? lampsOf(p) : [];
     const windows = [];
     for (const w of walls) {
       if (!w.side || (w.a !== p && w.b !== p)) continue;
@@ -34,7 +34,7 @@ const buildingLight = (() => {
         windows.push(w.along ? { x: t, h, y: w.at, nx: 0, ny: inward, area } : { x: w.at, h, y: t, nx: inward, ny: 0, area });
       }
     }
-    const strong = 1.5 * Math.sqrt(9 / Math.max(5, (p.w * p.d) / lamps.length)); // a room is lit as well with few lamps as with many
+    const strong = 1.5 * Math.sqrt(9 / Math.max(5, (p.w * p.d) / Math.max(1, lamps.length))); // a room is lit as well with few lamps as with many
     const near = (d) => 1 - 0.42 * Math.exp(-Math.max(0, d) / 0.32); // darker where two surfaces meet
     const [x0, x1, y0, y1] = [p.x, p.x + p.w, p.y, p.y + p.d];
     return (x, h, y, nx, nh, ny) => {
@@ -59,7 +59,7 @@ const buildingLight = (() => {
       if (!nh) corner *= near(h) * near(high - h);
       if (!nx) corner *= near(x - x0) * near(x1 - x);
       if (!ny) corner *= near(y - y0) * near(y1 - y);
-      const still = (nh < 0 ? 0.62 : 0.44) * corner; // what comes back from all the other surfaces
+      const still = (nh < 0 ? 0.62 : 0.44) * corner * (on ? 1 : windows.length ? 0.42 : 0.2); // what comes back from all the other surfaces
       const l = Math.min(1.1, lamp * strong) * (0.55 + 0.45 * corner);
       const d = Math.min(0.75, day * 0.32) * (0.6 + 0.4 * corner);
       return [0, 1, 2].map((c) => still + l * LAMP[c] + d * DAY[c]);
@@ -191,5 +191,5 @@ const buildingLight = (() => {
     }
     return Float32Array.from(colors, (c, n) => c * shades[Math.floor(n / 3)]);
   }
-  return { lampsOf, lightIn, contactOf, darkened };
+  return { lampsOf, lightIn, printOf, contactOf, darkened };
 })();

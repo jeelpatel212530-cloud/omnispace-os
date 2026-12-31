@@ -546,6 +546,8 @@ COLLECTIONS: Dict[str, Any] = {
     "foresight": Records(_by_key),  # backend/foresight.py
     "building_plans": Records(_by_field),  # backend/building_plans.py
     "building_models": Records(_by_field),  # backend/way_inside.py
+    "interiors": Records(_by_field),  # backend/interiors.py
+    "own_files": Records(_by_field),  # backend/own_files.py, without the content
     "building_plan_versions": Records(_by_field, shared_with_reads=True),  # one for each change, never changed itself
     "building_plan_pictures": Records(_by_field, shared_with_reads=True),  # the drawing that a floor was read from, backend/plan_reading.py
     "room_plans": Records(_by_field, shared_with_reads=True),  # backend/allocation.py

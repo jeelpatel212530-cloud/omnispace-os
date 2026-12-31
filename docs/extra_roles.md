@@ -43,6 +43,7 @@ There are two ways, and they can be used together:
 | Report a fault | everybody |
 | Look after repairs | facility managers |
 | Change buildings and rooms | only the admin; facility managers a part of it |
+| Change how buildings look in 3D | only the admin |
 | Ask for visitor passes | teachers, facility managers |
 | Decide about visitors | facility managers |
 | Take attendance | teachers for their own classes |

@@ -80,6 +80,7 @@ from backend.exams import ExamPlanner
 from backend.allocation import RoomPlanner
 from backend.governance import GovernanceEngine
 from backend.gpu_adapter import SpatialGPUAdapter
+from backend.interiors import Interiors
 from backend.knowledge import Knowledge
 from backend.layout import current_work
 from backend.licensing import Ed25519LicenseVerifier
@@ -89,6 +90,7 @@ from backend.logging_utils import get_json_logger, log_event
 from backend.operations_agent import OperationsAgent, run_all
 from backend.org_workspace import OrgWorkspaceEngine
 from backend.local_accounts import LocalAccounts
+from backend.own_files import OwnFiles
 from backend.people import People
 from backend.persistence import DatabaseUnavailableError, PersistenceManager
 from backend.platform_access import PLATFORM_ROLES, InstitutionClosedError, PlatformAccess
@@ -112,6 +114,7 @@ from backend.storage_connectors import StorageAndOrgProvisioningEngine
 from backend.tenant_vault import TenantVaultEngine
 from backend.vertical_blueprints import VerticalBlueprintEngine
 from backend.voice_assistant import VoiceRecognitionEngine
+from backend.way_inside import Ways
 from backend.year import Year
 
 load_local_dotenv()
@@ -359,6 +362,9 @@ copilot_agent.knowledge, copilot_agent.local_model = knowledge, knowledge.model
 ai_models = spatial_ai_engine.models = copilot_agent.models
 foresight = Foresight(store, persistence)
 building_plans = BuildingPlans(store, spatial_ai_engine, ai_models)
+own_files = OwnFiles(store, persistence)
+interiors = Interiors(store, own_files, Ways(store), ai_models)
+branches.inside_goes_along = interiors.go_along
 exam_planner = ExamPlanner(store, governance_engine.members)
 exam_planner.teachers_of = _teachers_of
 exam_seats = ExamSeats(store, attendance, exam_planner)
@@ -377,6 +383,7 @@ operations_agent.tell = lambda tenant_id, event, title, message, only_to=(): not
 copilot_agent.operations = operations_agent
 copilot_agent.year = year
 copilot_agent.recognise_task = recognised
+copilot_agent.changes_inside = interiors.for_the_assistant
 supervisor = Supervisor(store, design=building_plans, exams=exam_planner, rooms=room_planner, scheduler=scheduler_engine, trends=attendance_trends, ahead=foresight, knowledge=knowledge, models=ai_models)
 
 

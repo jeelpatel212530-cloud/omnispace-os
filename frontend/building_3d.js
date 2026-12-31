@@ -115,7 +115,9 @@ const building3d = (() => {
   const FACADE = [0xf1e8d8, 0xe9dcc6];
   const PANES = [0x5f7f95, 0x54748a, 0x6d8da2, 0x5a7a90, 0x8a9aa0]; // not every window reflects the same
   class Pile {
-    constructor() { this.by = new Map(); }
+    constructor() { this.by = new Map(); this.lit = []; }
+    /** Remembers which points were made by `draw` with the light of a room in their colour, so that its lamps can be switched off later. */
+    lightedBy(room, surface, color, draw) { const solids = this.on(surface); const from = solids.points.length; draw(solids); this.lit.push({ room, surface, color, from, to: solids.points.length }); }
     on(surface) { if (!this.by.has(surface)) this.by.set(surface, new Solids()); return this.by.get(surface); }
   }
   /** A box that lies along a wall: t along it, c across it. */
@@ -128,7 +130,12 @@ const building3d = (() => {
   const WALLS = { washroom: [0xeef3f3, 0xbfd3d6, 2.1], corridor: [0xf5efe3, 0xc9b79c, 1.05], lobby: [0xf5efe3, 0xf5efe3, 0], stairs: [0xf3eee4, 0xb9b0a2, 1.2], classroom: [0xf6f0e2, 0xd9c7a4, 0.95], exam_hall: [0xf6f0e2, 0xd9c7a4, 0.95], computer_lab: [0xeff2f4, 0xc3ccd6, 0.95],
     wet_lab: [0xf1f4f3, 0xc5d6d2, 0.95], library: [0xf4ecdc, 0xf4ecdc, 0], study_room: [0xf3ecdf, 0xf3ecdf, 0], canteen: [0xfaf1df, 0xe0a876, 1.1], hostel_room: [0xf3eddf, 0xf3eddf, 0], guest_room: [0xf2e8dc, 0xf2e8dc, 0], office: [0xf1eee7, 0xf1eee7, 0], boardroom: [0xece6db, 0xece6db, 0],
     lecture_hall: [0xeee6d8, 0x9a7654, 1.25], auditorium: [0xe6d6c2, 0x7d5236, 1.6], seminar_room: [0xf3eee4, 0xf3eee4, 0], gym: [0xe9ecee, 0x4d5b6a, 1.2], sports_court: [0xeeeae0, 0x8ea6b8, 2.0], storage_room: [0xe4e2dc, 0xe4e2dc, 0], electrical_room: [0xe4e2dc, 0xe4e2dc, 0], server_room: [0xe6ebef, 0xe6ebef, 0], lift: [0xd5dade, 0xd5dade, 0] };
-  const paintOf = (room) => WALLS[room?.kind] || [PAINT, PAINT, 0];
+  const finishes = new WeakMap(); // part -> {wall, lower, floor} that the institution chose
+  const paintOf = (room) => {
+    const [upper, lower, edge] = WALLS[room?.kind] || [PAINT, PAINT, 0];
+    const own = room && finishes.get(room);
+    return own ? [own.wall ?? upper, own.lower ?? own.wall ?? lower, own.lower === undefined ? edge : edge || 1.05] : [upper, lower, edge];
+  };
   /** The inside of a wall, seen from `room`: c is where it stands, k the side it looks to. Light changes along it. */
   function inner(pile, along, t0, t1, c, k, y0, y1, base, room, lit) {
     const [upper, lower, edge] = paintOf(room);
@@ -137,11 +144,11 @@ const building3d = (() => {
     for (const [a, b, color] of [[y0, Math.min(y1, edge), lower], [Math.max(y0, edge), y1, upper]]) {
       if (b - a < 0.005) continue;
       const [nu, nv] = [Math.max(1, Math.ceil((t1 - t0) / 0.4)), Math.max(1, Math.ceil((b - a) / 0.3))];
-      pile.on(room?.kind === "washroom" && color === lower ? "wall_tiles" : "paint").sheet(along ? [t0, base + a, c] : [c, base + a, t0], along ? [t1 - t0, 0, 0] : [0, 0, t1 - t0], [0, b - a, 0], nu, nv, normal, color, (p) => [along ? p[0] : p[2], p[1]],
-        (p) => at(p[0], p[1] - base, p[2], along ? 0 : k, 0, along ? k : 0));
+      pile.lightedBy(room, room?.kind === "washroom" && color === lower ? "wall_tiles" : "paint", color, (solids) => solids.sheet(along ? [t0, base + a, c] : [c, base + a, t0], along ? [t1 - t0, 0, 0] : [0, 0, t1 - t0], [0, b - a, 0], nu, nv, normal, color, (p) => [along ? p[0] : p[2], p[1]],
+        (p) => at(p[0], p[1] - base, p[2], along ? 0 : k, 0, along ? k : 0)));
     }
   }
-  function wall(pile, w, base, high, { closed = false, full = high, brick = false, tint = PAINT, lit = null } = {}) {
+  function wall(pile, w, base, high, { closed = false, full = high, brick = false, tint = PAINT, lit = null, moving = null } = {}) {
     const { along, side } = w;
     const out = side ? OUT[side] : 0;
     const [c0, c1] = side ? [Math.min(w.at, w.at + out * THICK.outside), Math.max(w.at, w.at + out * THICK.outside)] : [w.at - THICK.inside / 2, w.at + THICK.inside / 2];
@@ -181,7 +188,7 @@ const building3d = (() => {
       if (o.low > 0) solid(o.from - wider, o.to + wider, 0, Math.min(o.low, high));
       if (o.high < high) solid(o.from - wider, o.to + wider, o.high, high);
       t = o.to;
-      (o.kind === "window" ? glazing : doorway)(pile, w, o, base, high, c0, c1, out, closed, full);
+      (o.kind === "window" ? glazing : doorway)(pile, w, o, base, high, c0, c1, out, closed, full, moving);
     }
     solid(t, to, 0, high);
     if (side && lit) for (const o of w.openings) { // the edges of a window: as the wall outside of the glass, painted inside of it
@@ -220,7 +227,8 @@ const building3d = (() => {
     if (high > o.high + 0.12 && o.low > 0.5 && o.high < 2.8) across(pile.on("concrete"), along, o.from - 0.15, o.to + 0.15, ...beyond(0.45), base + o.high + 0.05, base + o.high + 0.13, 0xf0ece4); // and a shade against the sun
     if (!closed) across(pile.on("paint"), along, o.from, o.to, Math.min(w.at - out * 0.004, middle), Math.max(w.at - out * 0.004, middle), base + o.low - 0.02, base + o.low + 0.01, 0xe8e2d6, { faces: `Y${along ? "zZ" : "xX"}` });
   }
-  function doorway(pile, w, o, base, high, c0, c1, out, closed, full) {
+  const doorId = (w, o) => `door ${w.along ? "x" : "y"} ${w.at} ${o.from}`;
+  function doorway(pile, w, o, base, high, c0, c1, out, closed, full, moving) {
     const { along } = w;
     const top = Math.min(o.high, high);
     const [a, b] = [c0 - 0.02, c1 + 0.02];
@@ -231,6 +239,7 @@ const building3d = (() => {
     across(pile.on("concrete"), along, o.from, o.to, c0, c1, base - 0.02, base + 0.012, 0xb9b2a6, { faces: "Y" });
     const middle = (c0 + c1) / 2;
     const [t0, t1] = [o.from + 0.06, o.to - 0.06];
+    if (o.style === "lift" && moving) { moving.push({ id: doorId(w, o), w, o, base, top, at: middle, leaves: [[t0, 1], [t1, -1]], long: (t1 - t0) / 2, slides: true }); return; }
     if (o.style === "lift") {
       for (const [s, e] of [[t0, (t0 + t1) / 2 - 0.005], [(t0 + t1) / 2 + 0.005, t1]]) across(metal, along, s, e, middle - 0.03, middle + 0.03, base, base + top, 0xb9c2ca);
       return;
@@ -254,6 +263,7 @@ const building3d = (() => {
     }
     // a leaf that stands open into the room
     const long = t1 - t0 > 1.3 ? (t1 - t0) / 2 : t1 - t0;
+    if (moving) { moving.push({ id: doorId(w, o), w, o, base, top, at: o.into > 0 ? c1 : c0, leaves: t1 - t0 > 1.3 ? [[t0, 1], [t1, -1]] : [[t0, 1]], long, slides: false }); return; }
     const leaf = pile.on("paint");
     for (const [hinge, k] of t1 - t0 > 1.3 ? [[t0, 1], [t1, -1]] : [[t0, 1]]) {
       const edge = o.into > 0 ? c1 : c0;
@@ -293,6 +303,7 @@ const building3d = (() => {
   }
 
   /** The outside of one floor: outer walls, windows, the edge of the ceiling, and the roof where nothing stands on it. */
+  const bricked = (plan, p) => (plan.bricks === "all" ? true : plan.bricks === "none" ? false : ["stairs", "lift", "washroom"].includes(p.kind));
   function outsideOf(plan, f, plain = true) {
     const pile = new Pile();
     const { storey, floors } = plan;
@@ -304,8 +315,8 @@ const building3d = (() => {
       if (!w.side) continue;
       const p = w.a || w.b;
       const out = OUT[w.side];
-      const brick = ["stairs", "lift", "washroom"].includes(p.kind);
-      wall(pile, w, base, storey, { closed: true, brick, tint: FACADE[brick ? 1 : 0] });
+      const brick = bricked(plan, p);
+      wall(pile, w, base, storey, { closed: true, brick, tint: plan.facade ?? FACADE[brick ? 1 : 0] });
       const edge = w.at + out * THICK.outside;
       const [t0, t1] = [w.from - (w.corner[0] ? THICK.outside + 0.04 : 0), w.to + (w.corner[1] ? THICK.outside + 0.04 : 0)];
       const strip = (depth, y0, y1, color, surface = "concrete") => across(pile.on(surface), w.along, t0, t1, Math.min(edge - out * 0.05, edge + out * depth), Math.max(edge - out * 0.05, edge + out * depth), y0, y1, color);
@@ -321,7 +332,7 @@ const building3d = (() => {
         if (!open && start >= 0) {
           const [a, b] = [start === 0 ? t0 : cell(start), n === count ? t1 : cell(n)];
           const [c, d] = [Math.min(w.at + out * 0.1, edge), Math.max(w.at + out * 0.1, edge)];
-          across(pile.on(brick ? "brick" : "render"), w.along, a, b, c, d, base + storey, base + storey + 0.75, brick ? 0xffffff : FACADE[0]);
+          across(pile.on(brick ? "brick" : "render"), w.along, a, b, c, d, base + storey, base + storey + 0.75, brick ? 0xffffff : plan.facade ?? FACADE[0]);
           across(pile.on("concrete"), w.along, a, b, c - 0.04, d + 0.04, base + storey + 0.75, base + storey + 0.82, 0xe9e5dc);
           start = -1;
         }
@@ -369,7 +380,7 @@ const building3d = (() => {
         for (let x = p.x + 1.6; x + 1.1 < p.x + p.w - 0.6; x += 2.1) for (let y = p.y + 1.8; y + 1 < p.y + p.d - 0.6; y += 2.4) things.push({ name: "solar_panel", x: x + 0.3, y, turn: Math.PI, base: top });
       });
     }
-    return { pile, things, grade: plain ? undefined : "fine", texts: signs.length ? [[plan.title, ""]] : [], signs };
+    return { pile, things, grade: plain ? undefined : "fine", texts: signs.length ? [[plan.title, plan.tags, "entrance"]] : [], signs };
   }
 
   /** A picture on a wall: `cell` is its place on the sheet of `wide` by `high` points, as much of it as has the right form. */
@@ -395,13 +406,13 @@ const building3d = (() => {
   }
 
   /** One floor to look into, or with `inside` to stand in: then the walls go up to the ceiling. */
-  function openFloor(plan, f, inside, plain) {
+  function openFloor(plan, f, inside, plain, { live = false, dark = new Set() } = {}) {
     const pile = new Pile();
     const lights = new Map();
     /** How bright it is in a room. Hemisphere light gives less to what looks sideways or down, so that is taken out again here. */
     const lightOf = (room) => {
       if (!lights.has(room)) {
-        const at = room ? buildingLight.lightIn(room, plan.walls(f), storey - SLAB) : () => [1, 1, 1];
+        const at = room ? buildingLight.lightIn(room, plan.walls(f), storey - SLAB, !dark.has(room.id)) : () => [1, 1, 1];
         lights.set(room, inside ? (x, h, y, nx, nh, ny) => { const k = BRIGHT / (0.5 + 0.5 * SIDES + nh * (0.5 - 0.5 * SIDES)); return at(x, h, y, nx, nh, ny).map((v) => v * k); }
           : (x, h) => { const v = 0.8 + 0.2 * Math.min(1, h / 1.4); return [v, v, v]; });
       }
@@ -415,13 +426,16 @@ const building3d = (() => {
     const high = inside ? full : Math.min(CUT, full);
     const parts = plan.on(f);
     const walls = plan.walls(f);
+    const own = live && inside ? plan.own?.(f) || [] : []; // what the institution has put here
     const things = [];
     const boxes = [];
     const [texts, signs] = [[], []]; // beside the doors
+    const moving = live && inside ? [] : null; // doors that open and close
+    const hanging = []; // {name or text, along, at, from, to, low, high, room}
     for (const w of walls) {
       const p = w.side ? w.a || w.b : null;
-      const brick = Boolean(p) && ["stairs", "lift", "washroom"].includes(p.kind);
-      wall(pile, w, base, high, { full, brick, tint: FACADE[brick ? 1 : 0], lit });
+      const brick = Boolean(p) && bricked(plan, p);
+      wall(pile, w, base, high, { full, brick, tint: plan.facade ?? FACADE[brick ? 1 : 0], lit, moving });
       if (w.side) { const out = OUT[w.side]; const edge = w.at + out * THICK.outside; across(pile.on("concrete"), w.along, w.from - (w.corner[0] ? THICK.outside : 0), w.to + (w.corner[1] ? THICK.outside : 0), Math.min(w.at, edge + out * 0.03), Math.max(w.at, edge + out * 0.03), base - SLAB, base, 0xd9d2c4); }
       // the corner between wall and floor is a little darker, as it is in a real room
       if (plain) for (const k of w.side ? [-OUT[w.side]] : [-1, 1]) {
@@ -434,9 +448,9 @@ const building3d = (() => {
       }
     }
     parts.forEach((p, n) => {
-      const surface = FLOORS[p.kind] || "terrazzo";
+      const surface = finishes.get(p)?.floor || FLOORS[p.kind] || "terrazzo";
       const below = p.kind === "stairs" && f > 1;
-      const flat = (on, h, k, color) => pile.on(on).sheet([p.x, h, p.y], [p.w, 0, 0], [0, 0, p.d], Math.ceil(p.w / 0.45), Math.ceil(p.d / 0.45), [0, k, 0], color, (q) => [q[0], q[2]], (q) => lightOf(p)(q[0], h - base, q[2], 0, k, 0));
+      const flat = (on, h, k, color) => pile.lightedBy(p, on, color, (solids) => solids.sheet([p.x, h, p.y], [p.w, 0, 0], [0, 0, p.d], Math.ceil(p.w / 0.45), Math.ceil(p.d / 0.45), [0, k, 0], color, (q) => [q[0], q[2]], (q) => lightOf(p)(q[0], h - base, q[2], 0, k, 0)));
       if (!below && lit && inside) flat(surface, base, 1, 0xffffff);
       else if (!below) pile.on(surface).box(p.x, base - 0.05, p.y, p.x + p.w, base, p.y + p.d, 0xffffff, { faces: "Y" });
       if (p.kind === "stairs") stairs(pile, p, base, storey, { up: f < floors, below, high });
@@ -452,13 +466,14 @@ const building3d = (() => {
         else pile.on("ceiling").box(p.x, base + high, p.y, p.x + p.w, base + high + 0.05, p.y + p.d, 0xe4e1da, { faces: "y" });
         pile.on("concrete").box(p.x - 0.27, base + high + 0.02, p.y - 0.27, p.x + p.w + 0.27, base + storey, p.y + p.d + 0.27, 0xd9d2c4); // no sun through the joints
         for (const { x, y, half, thin } of buildingLight.lampsOf(p)) {
-          pile.on("lamp").box(x - half, base + high - 0.05, y - thin * 0.8, x + half, base + high - 0.04, y + thin * 0.8, 0xfffbef, { faces: "y" });
+          pile.lightedBy(p, "lamp", 0xfffbef, (solids) => solids.box(x - half, base + high - 0.05, y - thin * 0.8, x + half, base + high - 0.04, y + thin * 0.8, dark.has(p.id) ? 0x8f8d87 : 0xfffbef, { faces: "y" }));
           pile.on("paint").box(x - half - 0.03, base + high - 0.055, y - thin * 0.8 - 0.03, x + half + 0.03, base + high, y + thin * 0.8 + 0.03, 0xd9dcdf, { faces: "xXzZ" });
           for (const [a, b, c, d] of [[-half - 0.03, -thin * 0.8 - 0.03, half + 0.03, -thin * 0.8], [-half - 0.03, thin * 0.8, half + 0.03, thin * 0.8 + 0.03], [-half - 0.03, -thin, -half, thin], [half, -thin, half + 0.03, thin]]) pile.on("paint").box(x + a, base + high - 0.055, y + b, x + c, base + high - 0.05, y + d, 0xc9cdd1, { faces: "y" });
         }
       }
       if (p.kind === "lift") pile.on("metal").box(p.x + 0.1, base + 0.01, p.y + 0.1, p.x + p.w - 0.1, base + 0.03, p.y + p.d - 0.1, 0x8d969f, { faces: "Y" });
       const what = p.kind === "corridor" ? buildingFurniture.furnishCorridor(p, walls, n) : buildingFurniture.furnish(p, buildingShapes.frameOf(p, buildingShapes.frontOf(p)), storey);
+      if (inside && live) buildingLive.makeRoom(p, what, own, finishes.get(p)?.empty);
       const floor = pile.on("things");
       for (const [x0, y0, z0, x1, y1, z1, color] of what.boxes) if (y1 <= high + 0.02 || inside) floor.box(x0, base + y0, z0, x1, base + y1, z1, color); else if (y0 < high) floor.box(x0, base + y0, z0, x1, base + high, z1, color);
       boxes.push(...what.boxes);
@@ -473,16 +488,20 @@ const building3d = (() => {
           more.pictures.push({ name: w.name, along, at: along ? ay : ax, look: Math.sign(along ? inY - ay : inX - ax), from: Math.min(along ? ax : ay, along ? bx : by), to: Math.max(along ? ax : ay, along ? bx : by), low: w.low, high: w.high, away: 0.001 });
         }
         for (const one of more.pictures) {
+          if (own.length && buildingLive.hides(own, p, one)) continue;
+          if (moving && one.name && one.away === undefined) hanging.push({ ...one, room: p });
           if (one.text) { texts.push(one.text); signs.push([one, light]); }
           else hung(pile.on("pictures"), one, buildingPictures.CELLS[one.name], buildingPictures.WIDE, buildingPictures.HIGH, base, one.away || 0.012, light);
           if (!one.away) { const [c0, c1] = [one.at, one.at + one.look * 0.011]; across(pile.on("paint"), one.along, one.from - 0.008, one.to + 0.008, Math.min(c0, c1), Math.max(c0, c1), base + one.low - 0.008, base + one.high + 0.008, one.text ? 0x9aa3ad : 0x4b3a2a, {}); }
         }
         for (const one of more.curtains) curtain(pile.on("cloth"), one, base, light);
-        what.things.push(...more.things);
+        what.things.push(...(finishes.get(p)?.empty ? more.things.filter((t) => ["switches", "exit_sign", "extinguisher"].includes(t.name)) : more.things));
       }
+      if (moving) for (const w of what.writing) { const [[ax, ay], [bx, by]] = [buildingShapes.frameOf(p, buildingShapes.frontOf(p)).at(w.u0, 0.12), buildingShapes.frameOf(p, buildingShapes.frontOf(p)).at(w.u1, 0.12)]; const along = Math.abs(bx - ax) > Math.abs(by - ay); hanging.push({ name: w.name, board: true, dark: ["boardroom"].includes(p.kind), room: p, along, at: along ? ay : ax, look: along ? Math.sign(p.y + p.d / 2 - ay) : Math.sign(p.x + p.w / 2 - ax), from: Math.min(along ? ax : ay, along ? bx : by), to: Math.max(along ? ax : ay, along ? bx : by), low: w.low, high: w.high }); }
       things.push(...what.things.map((t) => ({ ...t, base: base + (t.high || 0), room: n, light: lit && inside ? lightOf(p)(t.x, 0.7, t.y, 0, 1, 0).map((v) => 0.25 + 0.75 * v) : null })));
     });
-    return { pile, things, plain, texts, signs: signs.map(([one, light], n) => (solids, { place, wide, high: tall }) => hung(solids, one, place(n), wide, tall, base, 0.012, light)),
+    if (moving) for (const p of parts) if (p.kind === "lift") buildingLive.cabin(p, base, high, (on) => pile.on(plain && ["mirror", "steel"].includes(on) ? "metal" : on));
+    return { pile, things, plain, texts, moving, usable: moving && buildingLive.find({ parts, walls, things, hanging, moving, lit: Boolean(lit) }), signs: signs.map(([one, light], n) => (solids, { place, wide, high: tall }) => hung(solids, one, place(n), wide, tall, base, 0.012, light)),
       contact: plain ? null : buildingLight.contactOf(parts, walls, things.filter((t) => t.base === base), boxes, (name) => buildingFurniture.thing(name, false)) };
   }
 
@@ -579,9 +598,20 @@ const building3d = (() => {
   }
 
   /** The plan of one building with what is calculated from it, kept as long as the plan is the same. */
-  function planOf({ parts, storey, floors, size, title = "" }) {
-    const [on, walls] = [new Map(), new Map()];
-    const plan = { parts, storey, floors, size, title,
+  /** What stands over a room: its number, and its name if it is one of its own ("107 Kestrel Library") and not only what every classroom is called. */
+  function labelsOf(parts) {
+    const bare = (p) => (p.name || "").replace(/[\d\s]+$/, "").toLowerCase();
+    const often = new Map();
+    for (const p of parts) often.set(bare(p), (often.get(bare(p)) || 0) + 1);
+    return new Map(parts.map((p) => [p.id, !p.code ? p.name : p.name && often.get(bare(p)) < 2 && bare(p) !== p.kind.replace(/_/g, " ") && !p.name.includes(p.code) ? `${p.code} ${p.name.slice(0, 30)}` : p.code]));
+  }
+  function planOf({ parts, storey, floors, size, title = "", tags = [], own = null }) {
+    for (const p of parts) finishes.delete(p);
+    const color = (hex) => (hex ? parseInt(hex.slice(1), 16) : undefined);
+    for (const [id, { wall, lower, floor, empty }] of Object.entries(own?.rooms || {})) { const p = parts.find((q) => q.id === id); if (p) finishes.set(p, { wall: color(wall), lower: color(lower), floor: Object.values(FLOORS).includes(floor) ? floor : undefined, empty }); }
+    const [on, walls, said] = [new Map(), new Map(), { by: null, labels: null }];
+    const plan = { parts, storey, floors, size, title, tags: tags.slice(0, 3).join(" · "), rooms: JSON.stringify([own?.rooms || {}, own?.outside || {}]), facade: own?.outside?.wall ? color(own.outside.wall) : null, bricks: own?.outside?.bricks || "", emptied: new Set(Object.entries(own?.rooms || {}).filter(([, r]) => r.empty).map(([id]) => id)),
+      labels: () => { const by = parts.map((p) => p.name).join("\n"); if (said.by !== by) Object.assign(said, { by, labels: labelsOf(parts) }); return said.labels; },
       on: (f) => { if (!on.has(f)) on.set(f, parts.filter((p) => p.floor === f)); return on.get(f); },
       walls: (f) => { if (!walls.has(f)) walls.set(f, buildingShapes.wallsOf(plan.on(f), storey - SLAB)); return walls.get(f); } };
     return plan;
@@ -694,7 +724,7 @@ const building3d = (() => {
 dark_glass: () => (LEVELS[level].plain ? new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.12, metalness: 0.9, envMap: openAir, envMapIntensity: 1.15 }) : roomsBehindGlass()),
         distant: () => new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }),
         foliage: () => { const m = printed(buildingPictures.foliage(canvasOf()), 256, 256); m.alphaTest = 0.4; m.side = THREE.DoubleSide; m.roughness = 0.9; m.envMapIntensity = 0.6; m.onBeforeCompile = (shader) => { shader.fragmentShader = shader.fragmentShader.replace("#include <normal_fragment_begin>", "#include <normal_fragment_begin>\nnormal = normalize(vNormal);"); }; return m; },
-        ceiling: () => new THREE.MeshBasicMaterial({ vertexColors: true }), lamp: () => new THREE.MeshBasicMaterial({ color: 0xfffaf0, toneMapped: false }),
+        ceiling: () => new THREE.MeshBasicMaterial({ vertexColors: true }), lamp: () => new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false }),
         shade: () => new THREE.ShaderMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
           vertexShader: "attribute vec3 color; varying float dark; void main() { dark = color.r; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }", fragmentShader: "varying float dark; void main() { gl_FragColor = vec4(0.05, 0.04, 0.03, dark * dark * 0.42); }" }),
       };
@@ -785,21 +815,22 @@ dark_glass: () => (LEVELS[level].plain ? new THREE.MeshStandardMaterial({ vertex
     }
     const NO_SHADOW = ["glass", "shade", "lamp", "ceiling", "ceiling_tiles", "grass", "paving", "distant", "soil"];
     const shapes = new Map(); // of the things, shared by all floors
+    /** A body whose parts have materials of their own. */
+    function dressed(solids, colors = null) {
+      const geometry = geometryOf(solids, true, colors);
+      const parts = solids.sorted;
+      geometry.setIndex(parts.flatMap(([, order]) => order));
+      let start = 0;
+      return { geometry, material: parts.map(([skin, order], n) => { geometry.addGroup(start, order.length, n); start += order.length; return materialOf(skin === "wood" ? "wood_of_things" : skin); }) };
+    }
     /** One kind of thing as a body to draw, with the materials that its parts have. */
     function bodyOf(name, wanted) {
       const grade = buildingFurniture.THINGS[name] ? wanted : "fine"; // what hangs on the walls is there only once
       const key = `${name} ${grade}`;
       if (!shapes.has(key)) {
         const solids = grade === "fine" ? buildingFine.thing(name) : buildingFurniture.thing(name, grade);
-        const geometry = geometryOf(solids, true, grade === true || PLANTS.test(name) ? null : buildingLight.darkened(solids));
-        let material = materialOf("things");
-        if (grade === "fine") {
-          const parts = solids.sorted;
-          geometry.setIndex(parts.flatMap(([, order]) => order));
-          let start = 0;
-          material = parts.map(([skin, order], n) => { geometry.addGroup(start, order.length, n); start += order.length; return materialOf(skin === "wood" ? "wood_of_things" : skin); });
-        }
-        shapes.set(key, { geometry, material });
+        const colors = grade === true || PLANTS.test(name) ? null : buildingLight.darkened(solids);
+        shapes.set(key, grade === "fine" ? dressed(solids, colors) : { geometry: geometryOf(solids, true, colors), material: materialOf("things") });
       }
       return shapes.get(key);
     }
@@ -822,8 +853,48 @@ dark_glass: () => (LEVELS[level].plain ? new THREE.MeshStandardMaterial({ vertex
         group.add(mesh);
       }
     }
-    function groupOf({ pile, things, contact = null, grade = LEVELS[level].plain, texts = [], signs = [] }) {
+    /** The doors of a floor: the same leaves are drawn in one go, each with its own place. */
+    function putDoors(group, moving) {
+      const by = new Map();
+      const doors = [];
+      for (const d of moving) {
+        const style = d.slides ? "slider" : d.o.style === "stairs" ? "stairs" : "room";
+        const key = `door ${style} ${d.long.toFixed(3)} ${(d.top - 0.07).toFixed(3)}`;
+        if (!shapes.has(key)) shapes.set(key, dressed(d.slides ? buildingLive.slider(d.long, d.top) : buildingLive.leaf(d.long, d.top - 0.07, style)));
+        const door = { ...d, share: -1, leaves: d.leaves.map(([hinge, k]) => ({ hinge, k, key })) };
+        door.leaves.forEach((leaf) => { by.set(key, [...(by.get(key) || []), leaf]); });
+        doors.push(door);
+      }
+      for (const [key, leaves] of by) {
+        const { geometry, material } = shapes.get(key);
+        const mesh = new THREE.InstancedMesh(geometry, material, leaves.length);
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        mesh.frustumCulled = false; // they move
+        leaves.forEach((leaf, n) => { leaf.mesh = mesh; leaf.n = n; });
+        group.add(mesh);
+      }
+      doors.forEach((d) => setDoor(d, stays.get(d.id) || 0));
+      return doors;
+    }
+    const spin = new THREE.Matrix4();
+    function setDoor(d, share) {
+      if (d.share === share) return;
+      d.share = share;
+      const into = d.slides ? 0 : -d.o.into * 0.022;
+      for (const { hinge, k, mesh, n } of d.leaves) {
+        const t = d.slides ? hinge - k * d.long * share * 0.97 : hinge;
+        spin.makeRotationY(d.slides ? buildingLive.turnOf(d, k, 0) : buildingLive.turnOf(d, k, share)).setPosition(d.w.along ? t : d.at + into, d.base, d.w.along ? d.at + into : t);
+        mesh.setMatrixAt(n, spin);
+        mesh.instanceMatrix.needsUpdate = true;
+      }
+    }
+    function groupOf({ pile, things, contact = null, grade = LEVELS[level].plain, texts = [], signs = [], moving = null, usable = null }) {
       const group = new THREE.Group();
+      if (moving) group.userData.doors = putDoors(group, moving);
+      group.userData.usable = usable;
+      group.userData.lit = pile.lit;
+      group.userData.by = new Map();
       const floors = [];
       for (const [surface, solids] of pile.by) {
         if (!solids.order.length) continue;
@@ -834,6 +905,7 @@ dark_glass: () => (LEVELS[level].plain ? new THREE.MeshStandardMaterial({ vertex
         mesh.receiveShadow = !["glass", "shade", "lamp"].includes(surface);
         if (surface === "glass" || surface === "shade") mesh.renderOrder = surface === "glass" ? 2 : 1;
         group.add(mesh);
+        group.userData.by.set(surface, mesh);
       }
       if (texts.length) {
         const sheet = buildingPictures.signs(canvasOf(), texts);
@@ -863,6 +935,49 @@ dark_glass: () => (LEVELS[level].plain ? new THREE.MeshStandardMaterial({ vertex
       world.add(close.group);
       return true;
     }
+    /** How bright a wall is at this place of a room, for what hangs there. Without light of its own (levels three and four) it is as bright as everything. */
+    function brightAt(f, partId, x, h, y, nx, ny) {
+      const room = plan.on(f).find((p) => p.id === partId);
+      if (!room || LEVELS[level].plain) return [1, 1, 1];
+      return buildingLight.lightIn(room, plan.walls(f), plan.storey - SLAB, !dark.has(partId))(x, h, y, nx, 0, ny).map((v) => (v * BRIGHT) / (0.5 + 0.5 * SIDES));
+    }
+    const own = options.live ? buildingOwn.make({ THREE, canvasOf: () => canvasOf(), geometryOf: (...all) => geometryOf(...all), dressed: (solids) => dressed(solids), bodyOf: (name) => bodyOf(name, LEVELS[level].plain ? false : "fine"), plan: () => plan, bright: brightAt, again: () => again() }, options.hooks) : null;
+    if (own) world.add(own.root);
+    /** Another set of things from the institution. A floor whose made-up things have to give way is built again. */
+    function takeOwn(next, always) {
+      const places = (f) => JSON.stringify(own.on(f).map(({ spot }) => [spot.part, spot.box, spot.look]));
+      const was = plan.own ? Array.from({ length: plan.floors }, (_, n) => places(n + 1)) : [];
+      plan.own = (f) => own.on(f);
+      own.set(next, always);
+      live?.own(own.standing(), ownThings());
+      if (!always) for (let f = 1; f <= plan.floors; f += 1) if (was[f - 1] !== undefined && was[f - 1] !== places(f)) forget((key) => key === `inside ${f}`);
+    }
+    const ownThings = () => (f) => buildingLive.find({ parts: plan.on(f), walls: [], own: own.on(f) });
+    /** The lamps of a room are switched: only the colours of what has its light change. */
+    function relight(roomId) {
+      const g = inside && kept.get(`inside ${inside.floor}`);
+      if (!g?.userData.lit) return;
+      const room = plan.on(inside.floor).find((p) => p.id === roomId);
+      const at = buildingLight.lightIn(room, plan.walls(inside.floor), plan.storey - SLAB, !dark.has(roomId));
+      const base = (inside.floor - 1) * plan.storey;
+      const bright = (x, h, y, nx, nh, ny) => { const k = BRIGHT / (0.5 + 0.5 * SIDES + nh * (0.5 - 0.5 * SIDES)); return at(x, h, y, nx, nh, ny).map((v) => v * k); };
+      for (const { room: r, surface, color, from, to } of g.userData.lit) {
+        if (r?.id !== roomId) continue;
+        const { position, normal, color: colors } = g.userData.by.get(surface).geometry.attributes;
+        const c = buildingFurniture.rgb(surface === "lamp" && dark.has(roomId) ? 0x8f8d87 : color);
+        for (let n = from; n < to; n += 3) {
+          const l = surface === "lamp" ? [1, 1, 1] : bright(position.array[n], position.array[n + 1] - base, position.array[n + 2], normal.array[n], normal.array[n + 1], normal.array[n + 2]);
+          for (let j = 0; j < 3; j += 1) colors.array[n + j] = c[j] * l[j];
+        }
+        colors.needsUpdate = true;
+      }
+      const index = plan.on(inside.floor).indexOf(room);
+      for (const t of g.userData.things || []) if (t.room === index && t.light) t.light = bright(t.x, 0.7, t.y, 0, 1, 0).map((v) => 0.25 + 0.75 * v);
+      nearThings(true);
+      own?.show({ floor: inside.floor, inside: true, outside: false });
+      shadowsOld = true;
+      again();
+    }
     const kept = new Map(); // what has been built for this plan
     let plan = null;
     function group(key, make) {
@@ -881,8 +996,11 @@ dark_glass: () => (LEVELS[level].plain ? new THREE.MeshStandardMaterial({ vertex
 
     // ---- where one looks from ---------------------------------------------------------------------
     const look = { yaw: -0.6, pitch: 0.42, zoom: 1, apart: 1 };
+    let live = null; // walking, doors, the lift: building_inside.js
     let turned = false; // by somebody: from then on the view is not chosen for them
     let inside = null; // {x, y, floor, yaw, pitch}, when somebody stands in the building
+    const dark = new Set(); // rooms whose lamps are switched off
+    const stays = new Map(); // how far a door was open when its floor was left
     let middle = null; // what the view turns around, if not the middle of the building
     const now = { yaw: look.yaw, pitch: look.pitch, far: 0, x: 0, y: 0, z: 0, fov: 32 }; // on the screen
     let want = { ...now };
@@ -893,7 +1011,7 @@ dark_glass: () => (LEVELS[level].plain ? new THREE.MeshStandardMaterial({ vertex
 
     function aim() {
       if (inside) {
-        want = { yaw: inside.yaw, pitch: inside.pitch, far: 0, x: inside.x, y: (inside.floor - 1) * plan.storey + EYES, z: inside.y, fov: 68 };
+        want = { yaw: inside.yaw, pitch: inside.pitch, far: 0, x: inside.x, y: (inside.floor - 1) * plan.storey + (inside.eyes || EYES) + (inside.high || 0), z: inside.y, fov: 68 };
         return;
       }
       const { x0, x1, y0, y1, z0, z1 } = bounds;
@@ -980,6 +1098,7 @@ dark_glass: () => (LEVELS[level].plain ? new THREE.MeshStandardMaterial({ vertex
       if (mode === "outside") return;
       const f = inside ? inside.floor : shown.floor;
       const taken = [];
+      const labels = plan.labels();
       const all = plan.on(f).filter((p) => p.kind !== "corridor").map((p) => {
         spot.set(p.x + p.w / 2, (f - 1) * plan.storey + (inside ? 2.3 : 1.3), p.y + p.d / 2);
         const metres = spot.distanceTo(camera.position);
@@ -991,7 +1110,7 @@ dark_glass: () => (LEVELS[level].plain ? new THREE.MeshStandardMaterial({ vertex
       for (const { p, x, y, metres } of all) {
         if (inside && (metres > 14 || !holds(p, inside.x, inside.y)) && !(p.id === chosen)) continue;
         const is = p.id === chosen;
-        const text = p.code || p.name;
+        const text = labels.get(p.id);
         const size = Math.round(Math.max(10, Math.min(15, (1.1 * high) / metres)));
         g.font = `${is ? 700 : 600} ${size}px system-ui, sans-serif`;
         const w = g.measureText(text).width + size * 0.9 + (isFree(p) ? size * 0.8 : 0);
@@ -1012,7 +1131,7 @@ dark_glass: () => (LEVELS[level].plain ? new THREE.MeshStandardMaterial({ vertex
     // ---- one picture --------------------------------------------------------------------------------
     const stats = { level, chip, built: 0, drawn: 0, triangles: 0, calls: 0 };
     let sunFrom = null; // where somebody stood when the shadows were calculated
-    let dark = true; // the shadows have to be calculated again
+    let shadowsOld = true; // the shadows have to be calculated again
     function size() {
       const box = options.size || canvas.getBoundingClientRect();
       const ratio = Math.min(options.ratio || window.devicePixelRatio || 1, LEVELS[level].ratio);
@@ -1034,8 +1153,8 @@ dark_glass: () => (LEVELS[level].plain ? new THREE.MeshStandardMaterial({ vertex
       const box = size();
       if (!box || !plan) return;
       place();
-      renderer.shadowMap.needsUpdate = dark;
-      dark = false;
+      renderer.shadowMap.needsUpdate = shadowsOld;
+      shadowsOld = false;
       renderer.info.reset();
       renderer.render(world, camera);
       stats.triangles = renderer.info.render.triangles;
@@ -1065,6 +1184,7 @@ dark_glass: () => (LEVELS[level].plain ? new THREE.MeshStandardMaterial({ vertex
         materials.clear();
         shapes.forEach((b) => b.geometry.dispose());
         shapes.clear();
+        own?.set(shown.own || null, true);
         build();
       } else nearThings(true);
       light();
@@ -1078,7 +1198,11 @@ dark_glass: () => (LEVELS[level].plain ? new THREE.MeshStandardMaterial({ vertex
     function frame(time) {
       waiting = 0;
       if (disposed) return;
-      const step = last ? time - last : 16;
+      const step = last ? Math.max(0, time - last) : 16; // two pictures can have the same time
+      let goesOn = false; // in small steps, so that a slow device walks as fast as others and nobody jumps through a wall
+      let left = Math.min(step, 500);
+      if (live) do { goesOn = live.frame(Math.min(left, 100) / 1000); left -= 100; } while (left > 0);
+      const shows = own ? own.frame(Math.min(step, 100) / 1000, inside && { floor: inside.floor, x: inside.x, y: inside.y, room: live?.roomNow()?.id }) : false;
       const k = calm ? 1 : 1 - Math.exp(-Math.min(step, 60) / 70);
       let moving = false;
       for (const key of Object.keys(now)) {
@@ -1087,21 +1211,26 @@ dark_glass: () => (LEVELS[level].plain ? new THREE.MeshStandardMaterial({ vertex
         else { now[key] += gap * k; moving = true; }
       }
       paint();
-      if (last && step < 1000) times.push(step);
-      last = moving ? time : 0;
-      if (times.length >= 10) {
-        const usual = [...times].sort((a, b) => a - b)[5];
+      if (last && step < 8000 && !paced) times.push(step); // longer than that: the page was in the background
+      paced = Boolean(shows) && !moving && !goesOn; // then it is not the device that takes its time
+      last = moving || goesOn || shows ? time : 0;
+      const crawls = times.length >= 4 && times.slice(-4).every((t) => t > 300); // nobody waits for ten such pictures
+      if (times.length >= 10 || crawls) {
+        const usual = crawls ? 300 : [...times].sort((a, b) => a - b)[5];
         times = [];
         if (usual > SLOW && !options.fixed && !lower() && usual > TOO_SLOW) tell({ slow: true });
       }
-      if (moving) again();
+      if (moving || goesOn) again();
+      else if (shows && !waiting) pause = setTimeout(again, shows === "slow" ? 250 : 50); // a video needs no more than twenty pictures a second
     }
-    const again = () => { if (!waiting && !options.still) waiting = requestAnimationFrame(frame); };
+    let pause = 0;
+    let paced = false;
+    const again = () => { clearTimeout(pause); if (!waiting && !options.still) waiting = requestAnimationFrame(frame); };
     function go(jump = false) {
       aim();
       if (now.far && !want.far) { now.far = 0; now.fov = want.fov; Object.assign(now, want); } // into the building: at once, not through its walls
       else if (jump || !now.far) Object.assign(now, want);
-      if (options.still) { Object.assign(now, want); paint(); } else again();
+      if (options.still) { Object.assign(now, want); if (!options.quiet) paint(); } else again();
     }
 
     // ---- what is there -----------------------------------------------------------------------------------
@@ -1140,7 +1269,7 @@ dark_glass: () => (LEVELS[level].plain ? new THREE.MeshStandardMaterial({ vertex
       world.environment = lamps ? indoors : openAir;
       world.environmentIntensity = lamps ? 0.35 : inside ? 0.38 : 0.42;
       renderer.toneMappingExposure = inside ? 1.02 : 0.92;
-      dark = true;
+      shadowsOld = true;
     }
     function build() {
       const start = performance.now();
@@ -1155,11 +1284,12 @@ dark_glass: () => (LEVELS[level].plain ? new THREE.MeshStandardMaterial({ vertex
       if (mode !== "outside") {
         const key = `${inside ? "inside" : "open"} ${f}`;
         visible.add(key);
-        group(key, () => openFloor(plan, f, Boolean(inside), plain));
+        group(key, () => openFloor(plan, f, Boolean(inside), plain, { live: options.live, dark }));
         const open = [...kept.keys()].filter((k) => /^(open|inside)/.test(k));
         if (open.length > 4) forget((k) => k === open.find((o) => o !== key)); // the memory of a phone is small
       }
       for (const [key, g2] of kept) g2.visible = visible.has(key);
+      own?.show({ floor: f, inside: mode === "inside", outside: mode === "outside" });
       nearThings(true);
       const { w, d } = plan.size;
       const high = mode === "outside" ? floors * storey + 1 : (f - 1) * storey + CUT;
@@ -1170,15 +1300,18 @@ dark_glass: () => (LEVELS[level].plain ? new THREE.MeshStandardMaterial({ vertex
     function draw() {
       if (disposed || !size()) return;
       const next = scene();
-      const newPlan = !plan || plan.parts !== next.parts || plan.storey !== next.storey || plan.title !== (next.title || "") || plan.floors !== next.floors;
-      if (newPlan) { forget(); plan = planOf(next); if (inside && !plan.on(inside.floor).some((p) => holds(p, inside.x, inside.y))) inside = null; }
+      const finish = JSON.stringify([next.own?.rooms || {}, next.own?.outside || {}]);
+      const newPlan = !plan || plan.rooms !== finish || plan.parts !== next.parts || plan.storey !== next.storey || plan.title !== (next.title || "") || plan.tags !== (next.tags || []).slice(0, 3).join(" · ") || plan.floors !== next.floors;
+      if (newPlan) { forget(); live?.forget(); plan = planOf(next); if (inside && !plan.on(inside.floor).some((p) => holds(p, inside.x, inside.y))) inside = null; }
+      if (own && (newPlan || next.own !== shown?.own)) { takeOwn(next.own || null, newPlan); }
       const nextMode = inside ? "inside" : next.outside ? "outside" : "open";
-      const changed = newPlan || nextMode !== mode || (mode !== "outside" && next.floor !== shown?.floor) || (inside && inside.floor !== next.floor);
+      const changed = newPlan || nextMode !== mode || (mode !== "outside" && next.floor !== shown?.floor) || (inside && (inside.floor !== next.floor || !kept.get(`inside ${inside.floor}`)?.visible));
       const first = !shown;
       if (nextMode !== mode || newPlan) middle = null;
+      const chosenFloor = next.floor !== (shown || next).floor; // by the page, not by walking there
       shown = next;
       mode = nextMode;
-      if (inside && inside.floor !== next.floor) { inside = null; mode = next.outside ? "outside" : "open"; }
+      if (inside && inside.floor !== next.floor && (chosenFloor || !live)) { inside = null; mode = next.outside ? "outside" : "open"; }
       if (changed) { build(); light(); } else if (nearThings()) light(); // into another room of the same floor
       if (!turned) { // a house is looked at from the side, a floor from above, and a long one lies along a narrow screen
         look.pitch = mode === "outside" ? 0.42 : 0.72;
@@ -1204,6 +1337,10 @@ dark_glass: () => (LEVELS[level].plain ? new THREE.MeshStandardMaterial({ vertex
       else { turned = true; look.yaw += yaw; look.pitch = Math.max(0.08, Math.min(1.5, look.pitch + pitch)); }
     };
     const nearer = (by) => { look.zoom = Math.max(0.5, Math.min(9, look.zoom * by)); };
+    /** After somebody has moved: what is near is finer, and the light goes with them. */
+    function moved() {
+      if (nearThings() || (sunFrom && Math.hypot(inside.x - sunFrom[0], inside.y - sunFrom[1]) > 5)) light();
+    }
     function walkTo(x, y) {
       if (!buildingShapes.mayWalk(plan.walls(inside.floor), plan.on(inside.floor), [inside.x, inside.y], [x, y])) return false;
       [inside.x, inside.y] = [x, y];
@@ -1214,6 +1351,7 @@ dark_glass: () => (LEVELS[level].plain ? new THREE.MeshStandardMaterial({ vertex
     }
     const STEPS = { left: [-0.2, 0], right: [0.2, 0], up: [0, 0.12], down: [0, -0.12] };
     function move(name) {
+      if (inside && live && !STEPS[name]) return void live.stride(name === "closer" ? 1 : -1);
       if (inside) {
         if (STEPS[name]) turnBy(-STEPS[name][0] * 1.5, STEPS[name][1]);
         else { const k = name === "closer" ? 1 : -1; for (const far of [1, 0.5, 0.25]) if (walkTo(inside.x + Math.sin(inside.yaw) * far * k, inside.y + Math.cos(inside.yaw) * far * k)) break; }
@@ -1223,6 +1361,7 @@ dark_glass: () => (LEVELS[level].plain ? new THREE.MeshStandardMaterial({ vertex
     }
     /** Into the building: into this room, through its door. Without a part back out again. */
     function stand(part) {
+      live?.halt();
       if (!part) { inside = null; draw(); return; }
       const door = part.doors[0];
       let [x, y, yaw] = [part.x + part.w / 2, part.y + part.d / 2, 0];
@@ -1308,6 +1447,7 @@ dark_glass: () => (LEVELS[level].plain ? new THREE.MeshStandardMaterial({ vertex
         turning = null;
         if (two || far > 6 || e.button === 2) return;
         const ray = rayAt(e.clientX, e.clientY);
+        if (inside && live) return void live.pressed(ray);
         if (inside) { // walk to where somebody pressed on the floor
           const t = ((inside.floor - 1) * plan.storey - ray.from.y) / ray.way.y;
           if (t > 0 && t < 40) { walkTo(ray.from.x + ray.way.x * t, ray.from.z + ray.way.z * t); go(); }
@@ -1324,12 +1464,15 @@ dark_glass: () => (LEVELS[level].plain ? new THREE.MeshStandardMaterial({ vertex
         nearer(Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0012)));
         go();
       },
+      keyup(e) { live?.key(e, false); },
+      blur() { live?.key(null, false); },
       keydown(e) {
+        if (inside && live?.key(e, true)) return void e.preventDefault();
         const name = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: inside ? "closer" : "up", ArrowDown: inside ? "further" : "down", "+": "closer", "=": "closer", "-": "further" }[e.key];
         if (name) { e.preventDefault(); move(name); }
       },
       webglcontextlost(e) { e.preventDefault(); lostTimer = setTimeout(() => tell({ lost: true }), 4000); },
-      webglcontextrestored() { clearTimeout(lostTimer); dark = true; if (plan) paint(); },
+      webglcontextrestored() { clearTimeout(lostTimer); shadowsOld = true; if (plan) paint(); },
     };
     let lostTimer = 0;
     let disposed = false;
@@ -1337,8 +1480,10 @@ dark_glass: () => (LEVELS[level].plain ? new THREE.MeshStandardMaterial({ vertex
     /** Towards the chosen room, for the buttons and after a press. */
     function toPart(p) { if (p && !inside && look.zoom > 1.2) { middle = [p.x + p.w / 2, (p.floor - 1) * plan.storey + 1, p.y + p.d / 2]; go(); } }
 
-    return { draw, look, move, stand, toPart, stats, measure, paint, isInside: () => Boolean(inside),
-      dispose() { disposed = true; cancelAnimationFrame(waiting); clearTimeout(lostTimer); for (const [name, does] of Object.entries(on)) canvas.removeEventListener(name, does); forget(); materials.forEach((m) => { m.map?.dispose(); m.normalMap?.dispose(); m.dispose(); }); shapes.forEach((s) => s.geometry.dispose()); openAir.dispose(); indoors?.dispose(); renderer.dispose(); } };
+    if (options.live) live = buildingInside({ THREE, plan: () => plan, inside: () => inside, set: (v) => { inside = v; }, kept, group, again, go, draw, moved, where, setDoor, stays, dark, tell, calm, now: () => now, camera, storey: () => plan.storey, EYES,
+      relight, shadows: () => { shadowsOld = true; }, still: options.still, holds, prepare: (f) => { if (!kept.has(`inside ${f}`)) { group(`inside ${f}`, () => openFloor(plan, f, true, LEVELS[level].plain, { live: true, dark })).visible = false; } } });
+    return { draw, look, move, stand, live, own, rayAt, partAt, plan: () => plan, go: () => go(), here: () => inside, toPart, stats, measure, paint, isInside: () => Boolean(inside),
+      dispose() { disposed = true; cancelAnimationFrame(waiting); clearTimeout(pause); own?.dispose(); clearTimeout(lostTimer); for (const [name, does] of Object.entries(on)) canvas.removeEventListener(name, does); forget(); materials.forEach((m) => { m.map?.dispose(); m.normalMap?.dispose(); m.dispose(); }); shapes.forEach((s) => s.geometry.dispose()); openAir.dispose(); indoors?.dispose(); renderer.dispose(); } };
   }
 
   /** Can this browser do it at all? */

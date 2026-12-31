@@ -198,6 +198,222 @@ def the_same_on_a_phone(browser: Browser) -> None:
     assert not w.errors, w.errors
 
 
+def me(page: Page, view: str = "planView.views.way.detailed") -> dict[str, Any]:
+    """Where the person stands: {x, y, floor, yaw}."""
+    return dict(page.evaluate(f"() => ({{ ...{view}.here() }})"))
+
+
+def push_the_stick(page: Page, seconds: float) -> None:
+    """The round pad with a thumb, forward."""
+    box = page.locator(".play-stick").bounding_box()
+    assert box and box["width"] >= 80, f"the pad for the thumb is not there or too small: {box}"
+    x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+    cdp = page.context.new_cdp_session(page)
+    cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": x, "y": y, "id": 0}]})
+    for far in (10, 25, 45):
+        cdp.send("Input.dispatchTouchEvent", {"type": "touchMove", "touchPoints": [{"x": x, "y": y - far, "id": 0}]})
+        page.wait_for_timeout(50)
+    page.wait_for_timeout(int(seconds * 1000))
+    cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+    page.wait_for_timeout(300)
+
+
+def laid_out(page: Page) -> None:
+    """What lies over the picture is inside it, large enough for a finger, and nothing lies on something else that can be pressed."""
+    found = page.evaluate("""() => {
+      const over = document.querySelector(".play");
+      const stage = over.parentElement.getBoundingClientRect();
+      const seen = (e) => e.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && e.getBoundingClientRect().width > 0;
+      const box = (e) => { const r = e.getBoundingClientRect(); return { name: (e.innerText || e.className).trim().slice(0, 30), x: r.x, y: r.y, r: r.right, b: r.bottom }; };
+      const pieces = [...document.querySelectorAll(".play-where, .play-tool, .play-stick, .play-act, .play-card, .play-edit")].filter(seen).map(box);
+      const wrong = [];
+      for (const p of pieces) if (p.x < stage.x - 1 || p.r > stage.right + 1 || p.y < stage.y - 1 || p.b > stage.bottom + 1) wrong.push(`${p.name} is not inside: ${JSON.stringify(p)} in ${JSON.stringify(stage)}`);
+      for (const [n, a] of pieces.entries()) for (const b of pieces.slice(n + 1)) if (Math.min(a.r, b.r) - Math.max(a.x, b.x) > 2 && Math.min(a.b, b.b) - Math.max(a.y, b.y) > 2) wrong.push(`${a.name} lies on ${b.name}: ${JSON.stringify([a, b])}`);
+      for (const e of [...over.parentElement.querySelectorAll(".play button, .play-edit button")].filter(seen)) { const r = e.getBoundingClientRect(); if (r.height < 32 || r.width < 32) wrong.push(`${box(e).name} is only ${Math.round(r.width)} by ${Math.round(r.height)}`); }
+      return { wrong, pieces: pieces.map((p) => `${p.name} ${[p.x, p.y, p.r, p.b].map(Math.round).join(" ")}`), stage: [stage.x, stage.y, stage.right, stage.bottom].map(Math.round) };
+    }""")
+    if found["wrong"]:
+        print("         laid out:", found["stage"], found["pieces"], flush=True)
+    assert not found["wrong"], found["wrong"][:6]
+
+
+def go_to(page: Page, room: str) -> None:
+    """With the list, as everybody can who does not want to steer."""
+    page.locator(".play-tool", has_text="Go to").click()
+    page.locator(".play-card input").fill(room)
+    page.locator(".play-card .play-list button", has_text=room).first.click()
+
+
+def somebody_walks_and_uses_things(browser: Browser) -> None:
+    w = detailed(browser)
+    page = w.page
+    page.locator("#waySolid [data-does=large]").click()
+    page.locator("#wayMore [data-does=inside]").click()
+    expect(page.locator(".play-where")).to_be_visible()
+    still(page)
+    before = me(page)
+    page.locator("#wayDetail").focus()
+    page.keyboard.down("w")
+    page.wait_for_function("(b) => { const h = planView.views.way.detailed.here(); return Math.hypot(h.x - b.x, h.y - b.y) > 0.6; }", arg=before, timeout=20000)
+    page.keyboard.up("w")
+    after = me(page)
+    assert abs(after["x"] - before["x"]) + abs(after["y"] - before["y"]) > 0.5, (before, after)
+    # to another floor, without steering, and the room says what the app knows about it
+    code = page.evaluate("() => state.data.spaces.find((s) => s.building_name === 'Raman Block' && /2/.test(s.floor_name)).code")
+    go_to(page, code)
+    page.wait_for_function("() => planView.views.way.detailed.here()?.floor === 2 && !planView.views.way.detailed.live.isFollowing()", timeout=150000)
+    expect(page.locator(".play-where")).to_contain_text(code)
+    page.locator(".play-where").click()
+    expect(page.locator(".play-card")).to_be_visible()
+    expect(page.locator(".play-card")).to_contain_text(code)
+    still(page)
+    laid_out(page)
+    picture(page, "walk_room_card")
+    page.keyboard.press("Escape")
+    expect(page.locator(".play-card")).to_be_hidden()
+    page.locator(".play-tool", has_text="What is here").click()
+    page.locator(".play-card .play-list button", has_text="Board").first.click()
+    expect(page.locator(".play-card")).to_contain_text(code, timeout=60000)
+    still(page)
+    laid_out(page)
+    picture(page, "walk_board")
+    expect(page.locator(".play-tool", has_text="Change it")).to_be_hidden()  # a student changes nothing
+    assert not w.errors, w.errors
+
+
+def an_institution_makes_a_building_its_own(browser: Browser) -> None:
+    """The admin says what they would like, sends a video, writes a rule by pressing, and saves. A student sees it, and finds the building by its tag."""
+    a = jobs.Window(browser, "institution-owner")
+    a.page.evaluate(WANTS_IT)
+    page = a.open("tab-wayfinding")
+    page.locator("#wayfindingBuildingStrip button", has_text="Raman Block").click()
+    page.click('#buildingPlan [data-view="3d"]')
+    expect(page.locator("#wayDetail")).to_be_visible(timeout=60000)
+    page.locator("#wayMore [data-does=inside]").click()
+    page.locator(".play-tool", has_text="Change it").click()
+    edit = page.locator(".play-edit")
+    edit.get_by_role("button", name="Pictures, videos and sounds").click()
+    edit.locator("input[type=file]").set_input_files(str(ROOT / "scripts" / "tryout_3d" / "welcome.mp4"))
+    expect(edit).to_contain_text("welcome is here", timeout=60000)
+    edit.get_by_role("button", name="Back").click()
+    edit.locator("textarea").fill('play the welcome video in the hall, put two sofas in the library and when somebody enters the library show "Please speak quietly"')
+    edit.get_by_role("button", name="Do it for me").click()
+    expect(edit).to_contain_text("only a draft", timeout=60000)
+    still(page)
+    laid_out(page)
+    picture(page, "own_draft")
+    edit.get_by_role("button", name="Welcome, doors, outside, name and tags").click()
+    edit.locator("textarea").first.fill("Good to see you. The library is on this floor.")
+    edit.locator("textarea").first.press("Tab")
+    edit.get_by_role("button", name="Save for everybody").click()
+    expect(edit).to_contain_text("aved", timeout=20000)
+    laid_out(page)
+    picture(page, "own_editor")
+    edit.locator(".play-close").first.click()
+    page.locator("#waySolid [data-does=large]").click()
+    # said to the assistant: it offers to try it, and the draft opens in 3D. Closed without saving, nothing of it is left
+    page.evaluate("() => { window.askedIn3d = actions.tryInside({ building: state.data.buildings.find((b) => b.name === 'Raman Block').building_id, text: 'put three plants in the hall' }); }")
+    expect(edit).to_contain_text("only a draft", timeout=60000)
+    page.evaluate("() => window.askedIn3d")
+    edit.get_by_role("button", name="Undo").click()
+    edit.locator(".play-close").first.click()
+    assert not a.errors, a.errors
+    w = detailed(browser, size=jobs.PHONE)
+    page = w.page
+    page.locator("#waySolid [data-does=large]").click()
+    page.locator("#wayMore [data-does=inside]").click()
+    expect(page.locator(".play-card")).to_contain_text("Good to see you", timeout=20000)
+    still(page)
+    laid_out(page)
+    picture(page, "own_phone_welcome")
+    page.locator(".play-card .play-close").click()
+    push_the_stick(page, 1.0)
+    page.locator(".play-tool", has_text="What is here").click()
+    page.locator(".play-card .play-list button", has_text=re.compile("welcome", re.IGNORECASE)).first.click()
+    page.wait_for_function("() => !planView.views.way.detailed.live.isFollowing()", timeout=60000)
+    page.wait_for_timeout(2500)
+    still(page)
+    laid_out(page)
+    picture(page, "own_phone_video")
+    page.keyboard.press("Escape")
+    go_to(page, "ibrary")
+    expect(page.locator(".play-card")).to_contain_text("speak quietly", timeout=150000)
+    page.wait_for_timeout(1000)
+    laid_out(page)
+    picture(page, "own_phone_library")
+    assert page.evaluate("() => document.documentElement.scrollWidth - innerWidth") <= 1, "wider than the phone"
+    assert not w.errors, w.errors
+
+
+A_BRANCH = """async ({ words, name }) => {
+  const at = `/api/v1/branches/${here()}`;
+  await send("PATCH", `${at}/${here()}`, { name: "Ahmedabad", country: "IN", city: "Ahmedabad", timezone: "Asia/Kolkata" });
+  const day = campusParts().date;
+  const festival = () => send("POST", `/api/v1/animations/${here()}/runs`, { scene: "kites", words: "Happy Uttarayan", strip: true, doors: true, opening: true, first_day: day, last_day: day });
+  await festival();
+  const { tenant_id: branch } = await send("POST", at, { name, country: "GB", city: "London" });
+  await openBranch(branch, name);
+  await festival();
+  const plan = await send("POST", `/api/v1/building-plans/${here()}`, { text: words });
+  const { building_id: building } = await send("POST", `/api/v1/building-plans/${here()}/${plan.plan_id}/publish`, { version: plan.version });
+  const c = Object.assign(document.createElement("canvas"), { width: 320, height: 200 });
+  const g = c.getContext("2d");
+  g.fillStyle = "#2563eb"; g.fillRect(0, 0, 320, 200); g.fillStyle = "#fbbf24"; g.fillRect(40, 60, 240, 80);
+  const { file_id: file } = await send("POST", `/api/v1/interiors/${here()}/files`, { name: "River.png", file_base64: c.toDataURL("image/png").split(",")[1] });
+  const part = plan.layout.parts.find((p) => p.kind === "library").id;
+  await send("PUT", `/api/v1/interiors/${here()}/buildings/${building}`, { version: 0, content: { items: [{ id: "a", kind: "picture", part, file, name: "River" }, { id: "b", kind: "text", part, title: "By the river" }] } });
+  return { branch, file };
+}"""
+
+
+def a_building_of_a_branch_abroad_on_a_festival(browser: Browser) -> None:
+    """A branch in London has its own picture in its own building. A guest from the main branch, on a phone and on a day with an animation, walks there and changes nothing."""
+    a = jobs.Window(browser, "institution-owner")
+    made = a.page.evaluate(A_BRANCH, {"words": "Two-floor block called River Wing with 3 classrooms on each floor, a library for 40, a staircase, 1 entrance", "name": "London"})
+    assert not a.errors, a.errors
+    a.close()
+    w = jobs.Window(browser, "student", jobs.PHONE)
+    page = w.page
+    expect(page.locator("#festiveOpening")).to_be_visible(timeout=15000)
+    page.keyboard.press("Escape")
+    expect(page.locator("#festiveOpening")).to_have_count(0)
+    page.evaluate(WANTS_IT)
+    page.evaluate("(id) => openBranch(id, 'London')", made["branch"])
+    expect(page.locator("#branchButton")).to_contain_text("London")
+    w.open("tab-wayfinding")
+    page.locator("#wayfindingBuildingStrip button", has_text="River Wing").click()
+    page.click('#buildingPlan [data-view="3d"]')
+    expect(page.locator("#wayDetail")).to_be_visible(timeout=60000)
+    expect(page.locator("#festive")).to_contain_text("Uttarayan")
+    page.locator("#waySolid [data-does=large]").click()
+    page.locator("#wayMore [data-does=inside]").click()
+    expect(page.locator(".play-tool", has_text="What is here")).to_be_visible(timeout=20000)
+    expect(page.locator(".play-tool", has_text="Change it")).to_be_hidden()
+    on_top = "() => { const r = document.getElementById('wayDetail').getBoundingClientRect(); return !document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest('.festive, .festive-behind'); }"
+    assert page.evaluate(on_top), "the animation lies over the building"
+    page.locator(".play-tool", has_text="What is here").click()
+    expect(page.locator(".play-card")).to_contain_text("Way out")
+    expect(page.locator(".play-card")).not_to_contain_text("River")  # the list is about the room in which somebody stands, and the picture hangs in the library
+    page.keyboard.press("Escape")
+    go_to(page, "ibrary")
+    page.wait_for_function("() => { const l = planView.views.way.detailed.live; return l.roomNow()?.kind === 'library' && !l.isFollowing(); }", timeout=150000)
+    page.locator(".play-tool", has_text="What is here").click()
+    page.locator(".play-card .play-list button", has_text="River").first.click()
+    page.wait_for_function("() => !planView.views.way.detailed.live.isFollowing()", timeout=60000)
+    still(page)
+    laid_out(page)
+    picture(page, "branch_guest")
+    assert any(f"/interiors/{made['branch']}/files/{made['file']}" in u for u in w.asked), "the picture of the branch was not fetched"
+    page.keyboard.press("Escape")
+    page.locator("#waySolid [data-does=large]").click()
+    expect(page.locator("#festive")).to_be_visible()
+    page.evaluate("(id) => openBranch(id, 'Ahmedabad')", page.evaluate("() => state.authUser.tenant_id"))
+    w.open("tab-wayfinding")
+    expect(page.locator("#wayfindingBuildingStrip button", has_text="Raman Block")).to_be_visible()
+    expect(page.locator("#wayfindingBuildingStrip button", has_text="River Wing")).to_have_count(0)
+    assert not w.errors, w.errors
+
+
 def a_plan_that_is_being_drawn(browser: Browser) -> None:
     a = jobs.Window(browser, "institution-owner")
     a.page.evaluate(WANTS_IT)
@@ -304,33 +520,102 @@ def with_all_details(browser: Browser) -> None:
         assert (many := colours(page, "#finest")) > 1000, (kind, many)
     page.evaluate("() => window.finest.dispose()")
     assert not said and not w.errors, (said[:5], w.errors)
-    # The file to try it, without a server
+
+
+def the_file_to_try(browser: Browser) -> None:
+    """The one that everybody can open without a server, on a phone and on a laptop (scripts/make_3d_tryout.py)."""
     with tempfile.TemporaryDirectory() as folder:
         file = Path(folder) / "try.html"
         subprocess.run([sys.executable, str(ROOT / "scripts" / "make_3d_tryout.py"), str(file)], check=True, timeout=60)
-        alone = browser.new_page(viewport={"width": 1280, "height": 760})
-        wrong: list[str] = []
-        alone.on("pageerror", lambda e: wrong.append(str(e)))
-        alone.on("console", lambda m: wrong.append(m.text) if m.type in ("error", "warning") else None)
-        alone.on("request", lambda r: wrong.append(f"asked for {r.url}") if not r.url.startswith(("file:", "data:", "blob:")) else None)
-        alone.goto(file.as_uri())
-        expect(alone.locator("#says")).to_contain_text("The buildings are invented", timeout=60000)
-        for level, least in (("0", 60000), ("3", 5000)):
-            alone.select_option("#level", level)
-            assert settled(alone, "view")["triangles"] > least
-            assert colours(alone, "#stage") > 300
-        for building in ("hostel", "hall", "campus"):
-            alone.select_option("#which", building)
-            settled(alone, "view")
-            assert colours(alone, "#stage") > 300, building
-        alone.locator("#floors button", has_text="Floor 2").click()
-        settled(alone, "view")
-        alone.click("#inside")
-        expect(alone.locator("#says")).to_contain_text("You are in")
-        settled(alone, "view")
-        picture(alone, "file_to_try")
-        alone.close()
-        assert not wrong, wrong[:5]
+        assert file.stat().st_size < 2_000_000, "too heavy for a phone"
+        for size, touch in ((jobs.PHONE, True), ({"width": 1280, "height": 760}, False)):
+            context = browser.new_context(viewport=size, has_touch=touch, is_mobile=touch)
+            alone = context.new_page()
+            wrong: list[str] = []
+            alone.on("pageerror", lambda e, wrong=wrong: wrong.append(str(e)))
+            alone.on("console", lambda m, wrong=wrong: wrong.append(m.text) if m.type in ("error", "warning") else None)
+            alone.on("request", lambda r, wrong=wrong: wrong.append(f"asked for {r.url}") if not r.url.startswith(("file:", "data:", "blob:")) else None)
+            alone.goto(file.as_uri())
+            expect(alone.locator("#inside")).to_be_visible(timeout=60000)
+            try:
+                try_the_file(alone, "phone" if touch else "laptop")
+            except Exception:
+                print("         the view:", alone.evaluate("() => JSON.stringify([view.here(), view.stats, view.live.isFollowing()])"), flush=True)
+                print("         the file says:", wrong[:5], alone.evaluate("() => document.body.innerText.slice(0, 1500)").replace("\n", " / "), flush=True)
+                picture(alone, "failed_file")
+                raise
+            context.close()
+            assert not wrong, wrong[:5]
+
+
+def try_the_file(page: Page, on: str) -> None:
+    page.wait_for_function("() => typeof view === 'object' && view", timeout=60000)
+    settled(page, "view")
+    assert colours(page, "#stage") > 300
+    assert page.evaluate("() => document.documentElement.scrollWidth - innerWidth") <= 1, "wider than the screen"
+    picture(page, f"file_{on}_outside")
+    page.click("#inside")
+    expect(page.locator(".play-card")).to_contain_text("invented", timeout=20000)
+    settled(page, "view")
+    laid_out(page)
+    picture(page, f"file_{on}_welcome")
+    page.locator(".play-card .play-close").click()
+    before = me(page, "view")
+    if on == "phone":
+        push_the_stick(page, 1.2)
+    else:
+        page.locator("#a").focus()
+        page.keyboard.down("ArrowUp")
+        page.wait_for_timeout(1200)
+        page.keyboard.up("ArrowUp")
+    after = me(page, "view")
+    assert abs(after["x"] - before["x"]) + abs(after["y"] - before["y"]) > 0.4, (before, after)
+    settled(page, "view")
+    laid_out(page)
+    picture(page, f"file_{on}_walked")
+    page.locator(".play-tool", has_text="What is here").click()
+    page.locator(".play-card .play-list button", has_text="Welcome").first.click()
+    page.wait_for_function("() => !view.live.isFollowing()", timeout=60000)
+    page.wait_for_timeout(2500)
+    laid_out(page)
+    picture(page, f"file_{on}_video")
+    page.keyboard.press("Escape")
+    go_to(page, "Canteen")
+    for _ in range(60):
+        page.wait_for_timeout(2000)
+        now = page.evaluate("() => ({ kind: view.live.roomNow()?.kind, goes: view.live.isFollowing(), here: view.here() })")
+        if now["kind"] == "canteen" and not now["goes"]:
+            break
+    assert now["kind"] == "canteen", now
+    settled(page, "view")
+    laid_out(page)
+    picture(page, f"file_{on}_canteen")
+    page.locator(".play-tool", has_text="What is here").click()
+    page.locator(".play-card .play-list button", has_text="ounter").first.click()
+    expect(page.locator(".play-card")).to_contain_text("What would you like?", timeout=60000)
+    laid_out(page)
+    picture(page, f"file_{on}_counter")
+    page.locator(".play-card .play-close").click()
+    page.locator(".play-tool", has_text="Change it").click()
+    edit = page.locator(".play-edit")
+    edit.get_by_role("button", name=re.compile("Add something in")).click()
+    laid_out(page)
+    picture(page, f"file_{on}_editor")
+    edit.get_by_role("button", name="Plant", exact=True).click()
+    edit.get_by_role("button", name="Save for everybody").click()
+    expect(edit).to_contain_text("aved")
+    settled(page, "view")
+    laid_out(page)
+    picture(page, f"file_{on}_saved")
+    edit.locator(".play-close").first.click()
+    page.click("#inside")
+    for building in ("hostel", "hall", "campus") if on == "laptop" else ("hostel",):
+        page.select_option("#which", building)
+        settled(page, "view")
+        assert colours(page, "#stage") > 300, building
+    for level, least in (("0", 60000), ("3", 5000)) if on == "laptop" else ():
+        page.select_option("#level", level)
+        assert settled(page, "view")["triangles"] > least
 
 
 def speed_without_a_graphics_chip(browser: Browser) -> None:
@@ -356,7 +641,7 @@ def speed_without_a_graphics_chip(browser: Browser) -> None:
         w.close()
 
 
-CHECKS = [a_student_looks_at_a_building_and_walks_in_it, the_same_on_a_phone, a_plan_that_is_being_drawn, where_it_cannot_be_the_simple_view_is_there, with_all_details, speed_without_a_graphics_chip]
+CHECKS = [a_student_looks_at_a_building_and_walks_in_it, the_same_on_a_phone, somebody_walks_and_uses_things, an_institution_makes_a_building_its_own, a_building_of_a_branch_abroad_on_a_festival, a_plan_that_is_being_drawn, where_it_cannot_be_the_simple_view_is_there, with_all_details, the_file_to_try, speed_without_a_graphics_chip]
 
 
 def main() -> int:
@@ -381,7 +666,7 @@ def main() -> int:
                         print(f"  [FAIL] {check.__name__}: {traceback.format_exc()[-1500:]}", flush=True)
                         for context in browser.contexts:
                             for page in context.pages:
-                                print("         the page says:", page.locator("#waySays").text_content(), flush=True)
+                                print("         the page says:", page.evaluate("() => ['waySays', 'says'].map((i) => document.getElementById(i)?.textContent || '').join(' ') + [...document.querySelectorAll('.play-card:not([hidden]), .play-edit, .play-says')].map((e) => ' | ' + e.innerText).join('').slice(0, 900)"), flush=True)
                                 picture(page, f"failed_{check.__name__}")
                     for context in browser.contexts:
                         context.close()

@@ -126,7 +126,7 @@ const planView = (() => {
   // ---- the detailed view, and the simple one where it cannot be ------------------------------------
   const views = {};
   let scripts = null;
-  /** Three.js and our own three files, one after the other. They stand in index.html with their version. */
+  /** Three.js and our own files for it, one after the other. They stand in index.html with their version. */
   function loadDetailed() {
     scripts ||= [...document.querySelectorAll("script.for-3d")].reduce((before, { dataset }) => before.then(() => new Promise((resolve, reject) => {
       const script = document.createElement("script");
@@ -143,19 +143,22 @@ const planView = (() => {
 
   /**
    * `id`: "way" or "design", what the elements of index.html begin with. `scene` as for solid(), and {floor, isFree}. `press` gets the part
-   * that somebody pressed, or null.
+   * that somebody pressed, or null. `hooks`: what can be done and seen in the building, as for buildingPlay.make(), and {own(): what the institution
+   * has put there, floor(n): somebody walked to another floor, ready(play, view)}.
    */
-  function both(id, scene, press) {
+  function both(id, scene, press, hooks = {}) {
     const $of = (name) => $(`${id}${name}`);
     const simple = solid($of("Canvas"), scene, press);
     let detailed = null;
+    let play = null; // what lies over it while somebody walks, building_play.js
+    let shownOwn; // what the institution has put there, as it was drawn last
     let outside = true;
     let hadWay = false;
     let where = "";
     let why = ""; // the detailed view is not there
     let broken = false;
     const lasting = () => $of("Simple").checked || broken;
-    const says = () => (why || (where ? `You are in ${where}. Drag to look around, press on the floor to walk there, or use + and −.`
+    const says = () => (why || (where ? `You are in ${where}. ${matchMedia("(pointer: coarse)").matches ? "Round pad: walk. Drag: look around. Press a thing to use it." : "Arrow keys or W A S D: walk. Drag: look around. E or a click: use a thing."}`
       : "Rooms, doors, stairs and sizes are from the plan. Windows, furniture, lamps, pictures, materials and everything around the building are made up. Two fingers move the building."));
     function show() {
       const is = Boolean(detailed) && !lasting();
@@ -170,7 +173,9 @@ const planView = (() => {
       const way = Boolean(s.lines?.length);
       if (way && !hadWay) outside = false; // the way is inside
       hadWay = way;
+      if (play && s.own !== shownOwn) { shownOwn = s.own; play.own(s.own || null); }
       detailed.draw();
+      play?.show();
       const inside = detailed.isInside();
       $of("More").querySelector("[data-does=outside]").setAttribute("aria-pressed", String(outside && !inside));
       $of("More").querySelector("[data-does=inside]").setAttribute("aria-pressed", String(inside));
@@ -178,10 +183,14 @@ const planView = (() => {
       $of("Says").textContent = says();
       return undefined;
     }
-    function tell({ where: place, slow, lost }) {
+    function tell(m) {
+      const { where: place, slow, lost } = m;
+      if (m.floor) hooks.floor?.(m.floor);
+      const answer = play?.tell(m);
       if (place !== undefined) { where = place; $of("Says").textContent = says(); }
       if (slow && remembered() !== "0") { why = "This device is slow with the detailed view, so this is the simple one. Take the tick away to see the detailed one anyway."; $of("Simple").checked = true; setTimeout(show); }
       if (lost) { why = "The detailed view has stopped on this device, so this is the simple one."; broken = true; setTimeout(show); }
+      return answer;
     }
     function draw() {
       if (detailed || lasting()) return show();
@@ -191,7 +200,9 @@ const planView = (() => {
         if (detailed || lasting()) return;
         if (!building3d.possible()) { broken = true; why = "This device or browser cannot draw the detailed view, so this is the simple one."; $of("Simple").disabled = true; $of("Simple").checked = true; show(); return; }
         try {
-          detailed = building3d.solid($of("Detail"), $of("Names"), () => ({ ...scene(), outside }), (hit) => { if (hit) outside = false; press(hit); if (hit) detailed.toPart(hit); }, tell);
+          detailed = building3d.solid($of("Detail"), $of("Names"), () => ({ ...scene(), outside }), (hit) => { if (hit) outside = false; press(hit); if (hit) detailed.toPart(hit); }, tell, { live: true, hooks });
+          play = buildingPlay.make($of("Detail").parentElement, detailed, { ...hooks, outside: () => views[id].outside() });
+          hooks.ready?.(play, detailed);
         } catch (err) { console.warn("The detailed 3D view did not start", err); broken = true; why = "The detailed view did not start on this device, so this is the simple one."; }
         show();
       }, () => { why = "The detailed view could not be loaded, so this is the simple one. Check your connection."; show(); why = ""; });
@@ -208,8 +219,8 @@ const planView = (() => {
       button.setAttribute("aria-pressed", String(on));
       draw();
     }
-    document.addEventListener("keydown", (e) => { if (e.key === "Escape") views[id].close(); });
-    const view = views[id] = { get detailed() { return detailed; }, draw, look: simple.look, large, open: () => { outside = false; }, close: () => { if ($of("Solid").closest(".is-large")) large(false); },
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !play?.close()) views[id].close(); });
+    const view = views[id] = { get detailed() { return detailed; }, get play() { return play; }, draw, look: simple.look, large, open: () => { outside = false; }, close: () => { if ($of("Solid").closest(".is-large")) large(false); },
       move: (name) => (detailed && !lasting() ? detailed : simple).move(name),
       outside() { if (detailed.isInside()) detailed.stand(null); outside = true; show(); },
       inside() {
@@ -217,7 +228,8 @@ const planView = (() => {
         const { parts, chosen, floor } = scene();
         const here = parts.filter((p) => p.floor === floor);
         outside = false;
-        detailed.stand(parts.find((p) => p.id === chosen && p.floor === floor && !["stairs", "lift"].includes(p.kind)) || here.find((p) => WALKS.includes(p.kind) && p.doors.some((d) => d.out)) || here.find((p) => WALKS.includes(p.kind)) || here[0]);
+        const begin = hooks.own?.()?.settings?.start;
+        detailed.stand(parts.find((p) => p.id === chosen && p.floor === floor && !["stairs", "lift"].includes(p.kind)) || (floor === 1 && parts.find((p) => p.id === begin)) || here.find((p) => p.kind === "lobby") || here.find((p) => WALKS.includes(p.kind) && p.doors.some((d) => d.out)) || here.find((p) => WALKS.includes(p.kind)) || here[0]);
         return show();
       } };
     return view;

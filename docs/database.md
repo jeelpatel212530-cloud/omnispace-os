@@ -21,6 +21,7 @@ flowchart LR
 | `omnispace_logs` | Logs: rows are only added, and removed when they pass the institution's retention. | id, tenant_id, collection, body, seq, created_at |
 | `omnispace_occupancy_hours` | Sensor readings added up per room and hour, in the institution's own time (backend/occupancy.py). | tenant_id, space_id, day, hour, readings, devices, booked, booked_empty, booked_devices, most_devices |
 | `omnispace_archive` | Classes, repairs, visitor passes and guest codes that are long over (backend/archive.py). | tenant_id, collection, record_id, body, over_since |
+| `omnispace_files` | Pictures, videos and sounds that institutions show in their buildings in 3D, as base64 text (backend/own_files.py). | tenant_id, file_id, data |
 | `omnispace_versions` | The number of the last saved change per institution. epoch goes up when its data was replaced as a whole. | tenant_id, seq, epoch |
 | `omnispace_state_store` | Up to December 2026 everything was one text in this table. It is kept as a safety copy and never written. | state_key, payload, updated_at |
 | `omnispace_users` | People and sign-in. | email, sub, name, picture, tenant_id, role, provider, last_login_at, show_role_publicly, account_id |
@@ -32,7 +33,7 @@ flowchart LR
 
 ## Collections in `omnispace_records`
 
-59 collections. A new one needs no migration.
+61 collections. A new one needs no migration.
 
 | Collection | Where to read more |
 |---|---|
@@ -82,6 +83,8 @@ flowchart LR
 | `foresight` | backend/foresight.py |
 | `building_plans` | backend/building_plans.py |
 | `building_models` | backend/way_inside.py |
+| `interiors` | backend/interiors.py |
+| `own_files` | backend/own_files.py, without the content |
 | `building_plan_versions` | one for each change, never changed itself |
 | `building_plan_pictures` | the drawing that a floor was read from, backend/plan_reading.py |
 | `room_plans` | backend/allocation.py |

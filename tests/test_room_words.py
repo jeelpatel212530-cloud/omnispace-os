@@ -36,6 +36,15 @@ class TestRoomWords(ModelCase):
         for said in ("H32 is closed now, for repairs or by the staff.", "H32 is free now. The yoga class is on Monday.", "I have not changed anything."):
             self.assertEqual(room_in_words(said, ASKS["de"]), "")
         self.assertEqual(room_in_words("R14 is in use now: Geometry until 14:40.", "Is R14 free?"), "")
+
+    def test_labs_that_are_left_out_are_named_in_every_language(self) -> None:
+        for labs, named in (("Not counted, because the people who run it decide about it: LAB-1.", ("LAB-1",)), ("Not counted, because the people who run them decide about them: LAB-1 and LAB-2.", ("LAB-1", "LAB-2"))):
+            for language, ask in ASKS.items():
+                said = room_in_words(f"1 room is free for the next hour: R14 (40 seats). {labs}", ask)
+                self.assertTrue(said and all(lab in said for lab in ("R14", *named)), (language, said))
+                self.assertNotIn("Not counted", said, language)
+        self.assertEqual(room_in_words("1 room is free for the next hour: R14 (40 seats). Not counted, because the people who run them decide about them: L1, L2 and 3 more.", ASKS["de"]),
+                         "Diese Räume sind in der nächsten Stunde frei: R14 (40 Plätze). Nicht mitgezählt, weil ihre Betreuer darüber entscheiden: L1, L2 und 3 weitere.")
         self.assertEqual({frozenset(w) for w in _SAID.values()}, {frozenset(_SAID["de"])})
 
     def test_nobody_waits_for_a_model(self) -> None:

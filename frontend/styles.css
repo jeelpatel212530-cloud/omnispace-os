@@ -388,6 +388,9 @@ label.permission { cursor: pointer; }
 .chat-input-row .form-msg { flex-basis: 100%; }
 .chat-input-row:has(.form-msg) { flex-wrap: wrap; }
 
+.tags { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; padding: 0; list-style: none; }
+.tags li { padding: 2px 10px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 999px; font-size: 0.85rem; }
+
 /* ---- 3D campus ---- */
 .model { display: block; width: 100%; height: 520px; margin: 8px 0; background: #020617; border: 1px solid var(--border); border-radius: 10px; cursor: grab; touch-action: pan-y; }
 /* the views of a building in 3D: one canvas on top of the other for the names, and the whole window if somebody wants it large */

@@ -270,6 +270,17 @@ class TestAsked(AssistantCase):
         self.assertIn("computer lab", self.says("is a computer lab free tomorrow at 9 am"))
         self.says("free rooms in block D", "no building called block d")
 
+    def test_labs_that_are_left_out_are_named(self) -> None:
+        """A number of free rooms without a word about the labs reads as if they were taken."""
+        for text in ("which rooms are free tomorrow at 10 am?", "free rooms in the Science Block tomorrow at 10 am"):
+            with self.subTest(text):
+                self.says(text, "LAB-12", "Not counted, because the people who run it decide about it: LAB-1.")
+        self.add_room("LAB-2", "sci", 20, "wet_lab")
+        self.says("which rooms are free tomorrow at 10 am?", "Not counted, because the people who run them decide about them: LAB-1 and LAB-2.")
+        for text in ("free rooms in the Arts Block tomorrow at 10 am", "which rooms are free tomorrow at 10 am for 50 people?", "how many rooms do we have"):
+            with self.subTest(text):
+                self.assertNotIn("not counted", self.says(text))
+
     def test_my_bookings(self) -> None:
         mine = self.email(self.teacher)
         self.add_tomorrow("A101", 9, 10, "Mine", created_by=mine)

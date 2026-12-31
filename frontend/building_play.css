@@ -1,0 +1,88 @@
+/* What lies over the detailed 3D view while somebody walks in a building (building_play.js), and the editor for it (building_editor.js). */
+.play { container: play / size; position: absolute; inset: 0; pointer-events: none; overflow: hidden; font-size: 0.95rem; color: #f1f5f9; border-radius: inherit; }
+.play[hidden], .play [hidden] { display: none !important; }
+.play > *, .play-top > * { pointer-events: auto; }
+.play button, .play a.play-button { min-height: 44px; font: inherit; color: #f8fafc; cursor: pointer; }
+.play :focus-visible { outline: 3px solid #7dd3fc; outline-offset: 2px; }
+.play h3:focus { outline: none; }
+.play-top { position: absolute; inset: 10px 10px auto; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 8px; pointer-events: none !important; }
+.play-where { max-width: min(100%, 460px); padding: 8px 14px; text-align: left; background: rgba(11, 17, 32, 0.84); border: 1px solid rgba(148, 163, 184, 0.45); border-radius: 12px; font-weight: 600 !important; }
+.play .play-where:disabled { cursor: default; }
+.play-now { display: block; font-weight: 400; font-size: 0.86rem; color: #cbd5e1; }
+.play-tools { display: flex; flex-wrap: wrap; gap: 6px; }
+.play-tool { padding: 6px 13px; background: rgba(11, 17, 32, 0.84); border: 1px solid rgba(148, 163, 184, 0.45); border-radius: 12px; }
+.play-tool[aria-pressed=true] { background: #1d4ed8; border-color: #93c5fd; }
+.play-act { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); max-width: calc(100% - 24px); padding: 10px 20px; background: #1d4ed8; border: 2px solid rgba(255, 255, 255, 0.85); border-radius: 999px; font-weight: 700 !important; box-shadow: 0 4px 18px rgba(2, 6, 23, 0.45); }
+.play-act kbd { margin-left: 10px; padding: 1px 7px; border: 1px solid rgba(255, 255, 255, 0.7); border-radius: 6px; font: 600 0.82rem ui-monospace, monospace; }
+.play-says { position: absolute; left: 50%; bottom: 82px; transform: translateX(-50%); width: max-content; max-width: calc(100% - 24px); margin: 0; padding: 7px 14px; background: rgba(11, 17, 32, 0.88); border-radius: 10px; opacity: 0; pointer-events: none !important; text-align: center; }
+.play-says.is-seen { opacity: 1; }
+.play-stick { position: absolute; left: 16px; bottom: 16px; width: 116px; height: 116px; display: none; border: 2px solid rgba(255, 255, 255, 0.55); border-radius: 50%; background: rgba(11, 17, 32, 0.34); touch-action: none; }
+.play-knob { position: absolute; left: 50%; top: 50%; width: 50px; height: 50px; margin: -25px 0 0 -25px; border-radius: 50%; background: rgba(255, 255, 255, 0.86); pointer-events: none; }
+.play-card { position: absolute; top: 66px; right: 10px; bottom: auto; width: min(400px, calc(100% - 20px)); max-height: calc(100% - 82px); overflow-y: auto; overscroll-behavior: contain; padding: 14px 16px 16px; background: rgba(17, 26, 46, 0.97); border: 1px solid #35507f; border-radius: 16px; box-shadow: 0 10px 34px rgba(2, 6, 23, 0.55); z-index: 2; }
+.play-card header { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+.play-card h3 { margin: 8px 0; font-size: 1.1rem; overflow-wrap: anywhere; }
+.play-card h4 { margin: 12px 0 4px; }
+.play-card p { margin: 6px 0; line-height: 1.5; overflow-wrap: anywhere; }
+.play-card figure { margin: 8px 0; }
+.play-card img, .play-card video { display: block; width: 100%; max-height: 46vh; object-fit: contain; background: #0b1120; border-radius: 10px; }
+.play-card figcaption, .play-small { font-size: 0.86rem; color: #b6c3d6; }
+.play-logo img { padding: 14px; background: #ffffff; max-height: 130px; }
+.play-close { flex: none; width: 44px; background: none; border: 0; font-size: 1.6rem !important; line-height: 1; }
+.play-button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 8px 15px; text-decoration: none; background: #1e2c4d; border: 1px solid #47639a; border-radius: 10px; }
+.play-button.primary { background: #1d4ed8; border-color: #93c5fd; }
+.play-row { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+.play-list { display: grid; gap: 6px; margin: 8px 0; }
+.play-list .play-button { justify-content: flex-start; flex-wrap: wrap; text-align: left; }
+.play-list .play-button.is-here { background: #1d4ed8; }
+.play-list .play-button span { font-size: 0.88rem; color: #cbd5e1; }
+.play-card input[type=search] { width: 100%; min-height: 44px; padding: 8px 12px; font: inherit; color: #f8fafc; background: #0b1120; border: 1px solid #47639a; border-radius: 10px; }
+/* the editor */
+.play-edit { position: absolute; top: 66px; left: 10px; bottom: 10px; width: min(400px, calc(100% - 20px)); display: flex; flex-direction: column; padding: 10px 14px; background: rgba(17, 26, 46, 0.98); border: 1px solid #35507f; border-radius: 16px; box-shadow: 0 10px 34px rgba(2, 6, 23, 0.55); z-index: 3; }
+.play-edit header { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.play-edit h3 { margin: 4px 0; font-size: 1.1rem; }
+.play-edit h4 { margin: 16px 0 6px; font-size: 1rem; }
+.play-edit p { margin: 6px 0; line-height: 1.45; }
+.play-edit.is-busy { cursor: progress; }
+.edit-head { margin: 4px 0; }
+.edit-says { min-height: 1.3em; }
+.edit-says.is-wrong { color: #fecaca; }
+.edit-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 2px 10px; }
+.edit-two { grid-template-columns: 1fr 1fr; }
+.edit-field { display: block; margin: 8px 0; }
+.edit-field > span { display: block; margin-bottom: 3px; color: #cbd5e1; font-size: 0.9rem; }
+.edit-field small { display: block; margin-top: 3px; color: #b6c3d6; }
+.play-edit input:not([type=checkbox]):not([type=color]), .play-edit select, .play-edit textarea { width: 100%; min-height: 44px; padding: 8px 10px; font: inherit; color: #f8fafc; background: #0b1120; border: 1px solid #47639a; border-radius: 10px; }
+.play-edit input[type=color] { width: 74px; height: 44px; padding: 3px; background: #0b1120; border: 1px solid #47639a; border-radius: 10px; }
+.play-edit input[type=checkbox] { width: 20px; height: 20px; flex: none; }
+.play-edit button:disabled { opacity: 0.5; cursor: default; }
+.edit-tick { display: flex; align-items: center; gap: 10px; min-height: 44px; }
+.edit-colour { display: flex; align-items: flex-end; gap: 10px; }
+.edit-colour .edit-small { margin-bottom: 8px; }
+.play-edit .edit-link { padding: 4px 0; background: none; border: 0; color: #93c5fd; }
+.play-edit .edit-danger { background: #5b1a24; border-color: #f87171; }
+.edit-wish { display: grid; gap: 8px; margin: 10px 0; padding: 10px; background: #0f1b33; border: 1px solid #35507f; border-radius: 12px; }
+.edit-action, .edit-files { margin: 10px 0; padding: 8px 12px 12px; border: 1px solid #35507f; border-radius: 12px; }
+.edit-all { display: grid; gap: 8px; margin: 10px 0; padding: 0; list-style: none; }
+.edit-all li { display: grid; grid-template-columns: 58px 1fr auto; align-items: center; gap: 10px; overflow-wrap: anywhere; }
+.edit-all img, .edit-kind { display: grid; place-items: center; width: 58px; height: 44px; object-fit: cover; background: #0b1120; border-radius: 8px; }
+.edit-back { position: absolute; left: 50%; top: 66px; transform: translateX(-50%); background: #1d4ed8 !important; z-index: 3; }
+.is-editing .play-where { visibility: hidden; }
+@media (pointer: coarse) {
+  .play-stick { display: block; }
+  .play-act kbd { display: none; }
+  .play-act { left: auto; right: 14px; bottom: 26px; transform: none; max-width: calc(100% - 160px); }
+  .play-says { bottom: 146px; }
+}
+@media (max-width: 620px) {
+  .play { font-size: 0.92rem; }
+  .play-card { top: auto; right: 8px; left: 8px; bottom: 144px; width: auto; max-height: calc(100% - 144px - 124px); } /* over the pad for the thumb, so that one can go on walking */
+  .play:has(.play-card:not([hidden])) .play-says { visibility: hidden; }
+  .play-edit { top: auto; left: 0; right: 0; bottom: 0; width: 100%; height: 52%; border-radius: 16px 16px 0 0; }
+  .is-editing .play-stick { bottom: calc(52% + 10px); width: 92px; height: 92px; }
+  .is-editing .play-act { bottom: calc(52% + 14px); }
+}
+@container play (max-height: 520px) { /* a small picture in the page: the message has the place alone */
+  .play-card { bottom: 8px; max-height: calc(100% - 74px); }
+  .play:has(.play-card:not([hidden])) :is(.play-stick, .play-act, .play-says) { visibility: hidden; }
+}
+@media (prefers-reduced-motion: no-preference) { .play-says { transition: opacity 0.25s; } }
