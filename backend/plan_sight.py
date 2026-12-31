@@ -124,13 +124,23 @@ def flattened(picture: Grey) -> Grey:
     return seen_from_above(picture, [(ax, ay), (bx, by), (cx, cy), (ex, ey)], target, w, h)
 
 
-def ink_of(grey: Grey) -> Mask:
-    """Darker than what is around it: works under a shadow too."""
+def _light(grey: Grey) -> np.ndarray:
+    """How much light there is on each part of the photo, against its brightest part: 1 to 0.4."""
+    light = _mean_around(grey, max(grey.shape) // 14)
+    return np.clip(light / max(1.0, float(np.percentile(light, 90))), 0.4, 1.0)
+
+
+def ink_of(grey: Grey, in_shadow: bool = False) -> Mask:
+    """Darker than what is around it. `in_shadow`: also what stands out less where there is little light."""
     a = grey.astype(np.float32)
     around = _mean_around(a, max(12, max(a.shape) // 40))
     spread = float(np.percentile(around - a, 99.5))
     solid = a < np.minimum(around, float(np.percentile(a, 60))) * 0.45  # inside of a thick wall there is only ink around
-    return (around - a > max(9.0, 0.2 * spread)) | solid
+    ink = (around - a > max(9.0, 0.2 * spread)) | solid
+    if in_shadow:  # the grain of the photo is as strong there as elsewhere, so it is evened out first
+        light = _light(grey)
+        ink |= (light < 0.8) & (_mean_around(around - a, 1) > np.maximum(6.0, 0.2 * spread * light ** 1.5))
+    return ink
 
 
 def upright(picture: Grey) -> Grey:
@@ -613,7 +623,28 @@ def find(picture: Grey, is_flat: bool = False) -> List[Found]:
     if not is_flat:
         big = upright(flattened(big))
     zoom = big.shape[1] / picture.shape[1]
-    return [one._replace(place=(one.place[0] / zoom, one.place[1] / zoom, one.place[2] * zoom)) for one in _look(big, (0, 0, big.shape[1], big.shape[0]), 0)]
+    whole = (0, 0, big.shape[1], big.shape[0])
+    found = _look(big, whole, 0)
+    if not is_flat and (_light(big[::4, ::4]) < 0.75).any():
+        found = _with_shadows(found, _look(big, whole, 0, True))
+    return [one._replace(place=(one.place[0] / zoom, one.place[1] / zoom, one.place[2] * zoom)) for one in found]
+
+
+def _with_shadows(found: List[Found], again: List[Found]) -> List[Found]:
+    """With the rooms that only the second look has found, in the dark part of the photo and where the first one saw nothing."""
+    if len(found) != len(again) or any(a.place != b.place or a.picture.shape != b.picture.shape for a, b in zip(found, again, strict=True)):
+        return found
+    both = []
+    for one, more in zip(found, again, strict=True):
+        light, rooms = _light(one.picture), list(one.rooms)
+        least = 0.02 * max(one.picture.shape)
+        for room in more.rooms:
+            size = sum(b[2] * b[3] for b in room)
+            dark = np.mean([light[int(b[1]):int(b[1] + b[3]) + 1, int(b[0]):int(b[0] + b[2]) + 1].mean() for b in room]) < 0.8
+            if dark and len(room) == 1 and min(room[0][2:]) > least and sum(_shared(a, b) for a in room for r in one.rooms for b in r) < 0.1 * size:
+                rooms.append(room)
+        both.append(one._replace(rooms=rooms))
+    return both
 
 
 def _is_a_title(rooms: List[List[Box]], lines: Mask) -> bool:
@@ -631,7 +662,7 @@ def _is_a_title(rooms: List[List[Box]], lines: Mask) -> bool:
     return sum(c > 0.95 for c in closed) >= 0.9 * len(closed)
 
 
-def _look(big: Grey, box: Tuple[int, int, int, int], deep: int) -> List[Found]:
+def _look(big: Grey, box: Tuple[int, int, int, int], deep: int, in_shadow: bool = False) -> List[Found]:
     """The plans in this part of the picture. What fills only a part of it is looked at again, larger."""
     seen = fitted(big[box[1]:box[3], box[0]:box[2]])
     zoom = seen.shape[1] / (box[2] - box[0])
@@ -640,7 +671,7 @@ def _look(big: Grey, box: Tuple[int, int, int, int], deep: int) -> List[Found]:
         return max(box[0], int(box[0] + x0 / zoom)), max(box[1], int(box[1] + y0 / zoom)), min(box[2], int(box[0] + x1 / zoom) + 1), min(box[3], int(box[1] + y1 / zoom) + 1)
 
     side = max(seen.shape)
-    ink = ink_of(seen)
+    ink = ink_of(seen, in_shadow)
     kept, short = _without_things(ink, side)
     level, up = _lines(kept, max(14, side // 55))
     if short.any():  # only there short lines count: elsewhere they are the leaves of doors
@@ -652,7 +683,7 @@ def _look(big: Grey, box: Tuple[int, int, int, int], deep: int) -> List[Found]:
     if framed is not None:
         x0, y0, x1, y1 = framed
         if deep < 6:
-            return _look(big, part_of_big(x0, y0, x1, y1), deep + 1)
+            return _look(big, part_of_big(x0, y0, x1, y1), deep + 1, in_shadow)
         level, up = level.copy(), up.copy()
         for lines in (level, up):
             lines[:y0], lines[y1:], lines[:, :x0], lines[:, x1:] = False, False, False, False
@@ -661,10 +692,10 @@ def _look(big: Grey, box: Tuple[int, int, int, int], deep: int) -> List[Found]:
     if len(parts) > 1:
         plans = [(x0, y0, x1, y1) for x0, y0, x1, y1 in parts if not _is_a_title([r for r in rooms if x0 <= r[0][0] + r[0][2] / 2 <= x1 and y0 <= r[0][1] + r[0][3] / 2 <= y1], level | up)]
         if len(plans) == 1 and deep < 6:
-            return _look(big, part_of_big(*plans[0]), deep + 1)
+            return _look(big, part_of_big(*plans[0]), deep + 1, in_shadow)
         parts = plans or parts
     if len(parts) > 1 and deep < 6:
-        return [found for part in parts for found in _look(big, part_of_big(*part), deep + 1)]
+        return [found for part in parts for found in _look(big, part_of_big(*part), deep + 1, in_shadow)]
     if len(rooms) > 3:
         walls = _pairs_filled(level, 0.0135 * side) | _pairs_filled(up.T, 0.0135 * side).T
         rooms = _inside_the_building(rooms, walls, wall)

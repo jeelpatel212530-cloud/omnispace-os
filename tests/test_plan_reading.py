@@ -242,6 +242,17 @@ class TestDrawings(DrawingCase):
         self.assertTrue(words[165, 340] and words[185, 340])
         self.assertFalse(words[290:310].any())  # between two doors
 
+    def test_rooms_in_the_shadow_of_a_photo(self) -> None:
+        """Ink and paper are darker there by the same factor, so a line stood out too little to be seen as one."""
+        from backend.plan_sight import Found, _with_shadows
+        photo = np.full((400, 900), 220, np.uint8)
+        photo[:, :300] = 100
+        first, corner, twice, bright = [(320.0, 50.0, 200.0, 200.0)], [(40.0, 50.0, 200.0, 200.0)], [(322.0, 52.0, 190.0, 190.0)], [(600.0, 50.0, 200.0, 200.0)]
+        both = _with_shadows([Found(photo, [first], 6, 40)], [Found(photo, [twice, corner, bright], 6, 40)])
+        self.assertEqual(both[0].rooms, [first, corner])
+        other = Found(photo, [corner], 6, 40, (5.0, 0.0, 1.0))  # a different part of the sheet
+        self.assertEqual(_with_shadows([Found(photo, [first], 6, 40)], [other])[0].rooms, [first])
+
     def test_a_room_in_crumbs(self) -> None:
         from backend.plan_sight import _without_crumbs
         picture = np.full((400, 900), 220, np.uint8)
