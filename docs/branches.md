@@ -30,7 +30,7 @@ and people change from one to the other there or with the button at the top. An 
 |---|---|
 | Planning rooms and exams, language model, reading plans and photos | On the computers of the branch ([campus_computers.md](campus_computers.md)). If it has none, on those of the main branch, unless its admin switched that off |
 | Drawing maps, plans and 3D | On the device of the person who looks |
-| Videos and own pictures | On the organisation's own pages, OmniSpace keeps the link |
+| Pictures, videos and sounds in 3D | OmniSpace stores uploads in the branch’s database records. A linked video stays on the organisation’s server |
 | A whole branch | On **its own server**, if it has one: enter its address with the branch. Then nothing of it is here except the card that leads to it |
 | **What our server still does** | Signing in and rights, each search, booking and saved change, the live view, reminders of late repairs, and keeping the records in the database |
 

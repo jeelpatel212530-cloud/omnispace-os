@@ -348,8 +348,10 @@ def an_institution_makes_a_building_its_own(browser: Browser) -> None:
 A_BRANCH = """async ({ words, name }) => {
   const at = `/api/v1/branches/${here()}`;
   await send("PATCH", `${at}/${here()}`, { name: "Ahmedabad", country: "IN", city: "Ahmedabad", timezone: "Asia/Kolkata" });
-  const day = campusParts().date;
-  const festival = () => send("POST", `/api/v1/animations/${here()}/runs`, { scene: "kites", words: "Happy Uttarayan", strip: true, doors: true, opening: true, first_day: day, last_day: day });
+  const festival = () => {
+    const day = campusParts().date;  // Ahmedabad and London can be on different dates.
+    return send("POST", `/api/v1/animations/${here()}/runs`, { scene: "kites", words: "Happy Uttarayan", strip: true, doors: true, opening: true, first_day: day, last_day: day });
+  };
   await festival();
   const { tenant_id: branch } = await send("POST", at, { name, country: "GB", city: "London" });
   await openBranch(branch, name);
@@ -384,6 +386,7 @@ def a_building_of_a_branch_abroad_on_a_festival(browser: Browser) -> None:
     page.locator("#wayfindingBuildingStrip button", has_text="River Wing").click()
     page.click('#buildingPlan [data-view="3d"]')
     expect(page.locator("#wayDetail")).to_be_visible(timeout=60000)
+    expect(page.locator("#festive")).to_be_visible()
     expect(page.locator("#festive")).to_contain_text("Uttarayan")
     page.locator("#waySolid [data-does=large]").click()
     page.locator("#wayMore [data-does=inside]").click()
