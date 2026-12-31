@@ -1090,6 +1090,10 @@ class TestWhatTheModelKnewAndTheAppTookAway(ModelCase):
         self.answers = ["Four costumes cost 560 rupees."] * 4
         self.assertIn("4 times 60 rupees is 240 rupees", self.ask("What do four costumes cost?")["response"])
 
+    def test_how_long_a_course_is_altogether(self) -> None:
+        course = ["Ten lessons of 75 minutes on Thursdays at 17:30, starting on 21 January."]
+        self.assertEqual(how_long("How many hours is the voice training altogether?", course), ["10 lessons of 75 minutes are 750 minutes, which is 12 hours and 30 minutes (12.5 hours)."])
+
     def test_tries_and_pets_against_what_is_allowed(self) -> None:
         once = ["The exam may be repeated once, on 29 April."]
         self.assertIn("over the limit", attempts("And if I fail twice, is there a third try?", once)[0])

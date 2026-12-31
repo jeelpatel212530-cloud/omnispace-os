@@ -402,7 +402,7 @@ class Supervisor:
                     name = str(found.get("task") or found.get("key_task") or "").upper()  # a larger model wrote "key_task"
                     if name not in RECIPES:
                         return ("BUILDING", {"text": text}, "rules", calls) if _BUILDING_ABROAD.search(text) and not text.rstrip().endswith("?") else ("", {}, model.name, calls)
-                    if name == "ROOMS" and _REPORT_ABROAD.search(text) and not _TROUBLE.search(text) and not text.rstrip().endswith("?"):
+                    if name == "ROOMS" and (_REPORT_ABROAD.search(text) or re.search(r"\breport\b", text, re.I) and not re.search(r"\d{4}-\d\d", text)) and not _TROUBLE.search(text) and not text.rstrip().endswith("?"):
                         name = "REPORT"  # it took a report about the rooms for a better use of them
                     numbers = {n.replace(",", "") for n in re.findall(r"\d[\d,]*", text)}
                     args = {k: v for k, v in found.items() if k in RECIPES[name].args.model_fields and v not in (None, "")}

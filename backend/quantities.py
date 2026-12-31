@@ -370,6 +370,12 @@ def how_long(question: str, sources: Sequence[str]) -> List[str]:
     """ "How long is one evening of the course?", when it is from 18:05 to 20:35."""
     if not _HOW_LONG.search(question):
         return []
+    whole = re.search(r"\b(?:altogether|in\s+total|total|overall|in\s+all|whole)\b", question, re.I)
+    for s in sources if whole else []:  # "Ten lessons of 75 minutes"
+        many = re.search(r"\b(\d{1,2})\s+(lessons|evenings|sessions|classes|lectures|units|afternoons|mornings|times)\s+(?:of|with|for|lasting)\s+(\d{1,3})\s+(minutes|hours)\b", in_digits(s), re.I)
+        if many:
+            n = int(many[1]) * int(many[3]) * (60 if many[4].lower() == "hours" else 1)
+            return [f"{many[1]} {many[2].lower()} of {many[3]} {many[4].lower()} are {n} minutes, which is {n // 60} hours{f' and {n % 60} minutes ({n / 60:g} hours)' if n % 60 else ''}."]
     days = [f"From {a} to {b} are {n} days ({n - 1} nights)." for a, b, n in days_between(sources)[:2]] if re.search(r"\bdays?\b|\bnights?\b|\bhow\s+long\b", question, re.I) else []
     return days + [f"From {a} to {b} is {f'{n // 60} hours' if n >= 120 else '1 hour' if n >= 60 else ''}{' and ' if n >= 60 and n % 60 else ''}{f'{n % 60} minutes' if n % 60 else ''}{f', {n} minutes' if n > 60 else ''}." for a, b, n in lengths(sources)[:2]]
 

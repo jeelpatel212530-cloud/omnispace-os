@@ -231,6 +231,33 @@ class TestDrawings(DrawingCase):
         self.assertTrue(100 <= x <= 104 and 64 <= w <= 70, (x, w))
         self.assertEqual(_both_halves([[up], [(102.0, 55.0, 30.0, 130.0)]], picture, walls, 15, 900)[0], [up])  # there is a room already
 
+    def test_a_blurred_word_is_no_piece_of_wall(self) -> None:
+        """A name of three lines in the middle of a room became bars like the wall between two doors, and cut the room in two."""
+        from backend.plan_sight import _blurred_words
+        level, up = np.zeros((500, 900), bool), np.zeros((500, 900), bool)
+        up[50:300, 98:104] = up[50:300, 598:604] = True
+        level[48:54, 98:604] = level[298:304, 98:250] = level[298:304, 290:340] = level[298:304, 380:604] = True
+        level[160:170, 310:370] = level[180:190, 320:360] = True
+        words = _blurred_words(level, up, 900)
+        self.assertTrue(words[165, 340] and words[185, 340])
+        self.assertFalse(words[290:310].any())  # between two doors
+
+    def test_a_room_in_crumbs(self) -> None:
+        from backend.plan_sight import _without_crumbs
+        picture = np.full((400, 900), 220, np.uint8)
+        for x in (50, 350, 650):
+            picture[100:300, x - 3:x + 3] = 40
+        picture[97:103, 47:653] = picture[297:303, 47:653] = 40
+        for x in (420, 442, 540, 562):  # two rows of desks, and a name that touches them
+            picture[100:300, x - 1:x + 1] = 165
+        hall, crumbs = [(54.0, 104.0, 292.0, 192.0)], [(354.0, 104.0, 64.0, 192.0), (422.0, 104.0, 18.0, 192.0), (444.0, 104.0, 94.0, 192.0), (542.0, 104.0, 18.0, 192.0), (564.0, 104.0, 82.0, 192.0), (424.0, 104.0, 14.0, 90.0)]
+        picture[387:393, 47:653] = picture[303:390, 247:253] = picture[303:390, 47:53] = picture[303:390, 447:453] = 40
+        others = [[(54.0, 304.0, 192.0, 82.0)], [(254.0, 304.0, 192.0, 82.0)]]
+        found = _without_crumbs([hall, *([c] for c in crumbs[:5]), *others], picture, 6, 900)
+        self.assertEqual(len(found), 4)
+        self.assertIn(hall, found)
+        self.assertIn([(354.0, 104.0, 292.0, 192.0)], found)
+
     def test_a_row_of_rooms_is_no_furniture(self) -> None:
         from backend.plan_sight import _furniture
         lines = np.zeros((500, 900), bool)

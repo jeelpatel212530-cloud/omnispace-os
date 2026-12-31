@@ -670,7 +670,7 @@ def _look(big: Grey, box: Tuple[int, int, int, int], deep: int) -> List[Found]:
         rooms = _inside_the_building(rooms, walls, wall)
         rooms = _inside_the_building(_with_stairs(rooms, ink, level | up, wall, side), walls, wall, rooms)  # the steps in front of the door are no stairs
         rooms = _with_what_is_left(rooms, walls, wall, door)
-        rooms = _without_scraps(_both_halves(_one_room_in_two(rooms, seen, ink, wall, side), seen, walls, wall, side), wall, side)
+        rooms = _without_scraps(_both_halves(_without_crumbs(_one_room_in_two(rooms, seen, ink, wall, side), seen, wall, side), seen, walls, wall, side), wall, side)
     own = big[box[1]:box[3], box[0]:box[2]]
     fine = fitted(own, min(FINE, max(own.shape))) if max(own.shape) > 1.2 * SIDE else None
     return [Found(seen, _once_each(_with_corridors(rooms, level | up, wall, door, side)), wall, door, (float(box[0]), float(box[1]), zoom), fine)]
@@ -678,6 +678,7 @@ def _look(big: Grey, box: Tuple[int, int, int, int], deep: int) -> List[Found]:
 
 def _all_rooms(level: Mask, up: Mask, ink: Mask, side: int) -> Tuple[List[List[Box]], float, float]:
     """(rooms, thickness of the walls, width of the doors)"""
+    level = level & ~_blurred_words(level, up, side)
     level, up = _pairs_filled(level, 0.0135 * side), _pairs_filled(up.T, 0.0135 * side).T
     wall = _thickness(ink | level | up, level, up)
     measures = _measures(level | up, ink, side, wall)
@@ -688,6 +689,25 @@ def _all_rooms(level: Mask, up: Mask, ink: Mask, side: int) -> Tuple[List[List[B
     # Nothing or one space: a small building on a large sheet, in which a door is a tenth of the whole length and more.
     small = _rooms_with(level, up, ink, side, wall, _door_widths(level, up, side, wall, 0.2))
     return small if 1 < len(small[0]) <= 6 else usual
+
+
+def _blurred_words(level: Mask, up: Mask, side: int) -> Mask:
+    """
+    On a poor photo a word is one dark bar, and becomes a wall when a gap beside it is closed. It is short, touches nothing, and no wall goes on in the
+    same line: a piece of wall between two doors has other pieces to its left or right.
+    """
+    pieces, count = pieces_of(thicker(thicker(level | up, 1).T, 1).T)
+    spans = _spans(pieces, count)
+    w, d = spans[:, 2] - spans[:, 0], spans[:, 3] - spans[:, 1]
+    drop = (w > 0.011 * side) & (w < 0.09 * side) & (d < 0.021 * side) & (w > 1.6 * d) & (d > 4)
+    drop[0] = False
+    walls, reach = level & ~drop[pieces], round(0.09 * side)
+    for n in np.nonzero(drop)[0]:
+        x0, y0, x1, y1 = spans[n]
+        for beside in (walls[max(0, y0 - 1):y1 + 1, max(0, x0 - reach):x0], walls[max(0, y0 - 1):y1 + 1, x1:x1 + reach]):
+            if beside.size and beside.sum(1).max() > 0.012 * side:
+                drop[n] = False
+    return drop[pieces]
 
 
 def _measures(lines: Mask, ink: Mask, side: int, wall: float) -> Mask:
@@ -1032,6 +1052,63 @@ def _one_room_in_two(rooms: List[List[Box]], picture: Grey, ink: Mask, wall: flo
                 again = True
                 break
     return rooms
+
+
+def _without_crumbs(rooms: List[List[Box]], picture: Grey, wall: float, side: int) -> List[List[Box]]:
+    """
+    A room in crumbs: its name touches the rows of desks, and together they part it like walls. The crumbs fill one box with walls all around it, and what is
+    between them is fainter than walls are, or has holes.
+    """
+    dark = np.clip(_mean_around(picture.astype(np.float32), side // 40) - picture, 0, None)
+    near = int(max(4, 1.5 * wall))
+
+    def strength(strip: np.ndarray) -> Tuple[float, float]:
+        """How dark the darkest line along a strip is, all in all and where it is drawn: a door makes a hole in a wall, but the rest is as dark as before."""
+        if min(strip.shape) < 1 or strip.shape[1] < 5:
+            return 0.0, 0.0
+        most = int(strip.mean(1).argmax())
+        line = strip[max(0, most - 1):most + 2].max(0)
+        return float(line.mean()), float(np.percentile(line, 80))
+
+    def sides(box: Box) -> List[Tuple[float, float]]:
+        x0, y0, x1, y1 = int(box[0]), int(box[1]), int(box[0] + box[2]), int(box[1] + box[3])
+        return [strength(s) for s in (dark[max(0, y0 - near):y0 + 3, x0 + 3:x1 - 3], dark[max(0, y1 - 2):y1 + near, x0 + 3:x1 - 3],
+                                      dark[y0 + 3:y1 - 3, max(0, x0 - near):x0 + 3].T, dark[y0 + 3:y1 - 3, max(0, x1 - 2):x1 + near].T)]
+
+    single, own = {}, {}  # each box, and the room that it is a part of
+    for room, (k, b) in zip([n for n, r in enumerate(rooms) for _ in r], enumerate(b for r in rooms for b in r), strict=True):
+        single[k], own[k] = b, room
+    crumbs = {k for k, b in single.items() if min(b[2], b[3]) < 0.032 * side}
+    if len(crumbs) < 2 or len(single) - len(crumbs) < 3:
+        return rooms
+    usual = float(np.median([s[1] for k, b in single.items() if k not in crumbs for s in sides(b)]))
+
+    def open_between(one: Box, two: Box) -> bool:
+        for of, a, b in ((dark, one, two), (dark.T, (one[1], one[0], one[3], one[2]), (two[1], two[0], two[3], two[2]))):
+            for (x, y, w, d), (e, f, g, _h) in ((a, b), (b, a)):
+                left, right = max(x, e), min(x + w, e + g)
+                if -4 < f - y - d < 0.02 * side and right - left > max(6.0, 0.5 * min(w, g)):
+                    _, drawn = strength(of[max(0, int(y + d) - 3):int(f) + 4, int(left) + 1:int(right) - 1])
+                    return drawn < 0.62 * usual
+        return False
+
+    group = dict(own)
+    for m, n in itertools.combinations(single, 2):
+        if (m in crumbs or n in crumbs) and group[m] != group[n] and open_between(single[m], single[n]):
+            old, to = group[n], group[m]
+            group = {k: to if g == old else g for k, g in group.items()}
+    gone, whole = set(), []
+    for g in set(group.values()):
+        them = [k for k in single if group[k] == g]
+        if len(them) < 3 or len(crumbs & set(them)) < 2:
+            continue
+        x, y = min(single[k][0] for k in them), min(single[k][1] for k in them)
+        box = x, y, max(single[k][0] + single[k][2] for k in them) - x, max(single[k][1] + single[k][3] for k in them) - y
+        taken = sum(_shared(box, b) for k, b in single.items() if k not in them)
+        if sum(single[k][2] * single[k][3] for k in them) > 0.55 * box[2] * box[3] and taken < 0.03 * box[2] * box[3] and min(s[1] for s in sides(box)) > 0.62 * usual:
+            gone |= {own[k] for k in them}
+            whole.append([box])
+    return [room for k, room in enumerate(rooms) if k not in gone] + whole
 
 
 def _inside_the_building(rooms: List[List[Box]], lines: Mask, wall: float, known: Sequence[List[Box]] = ()) -> List[List[Box]]:
