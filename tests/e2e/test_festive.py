@@ -261,6 +261,34 @@ def once_a_day_it_covers_the_page_and_goes_at_a_touch(browser: Browser) -> None:
         w.close()
 
 
+def skip_works_before_the_drawing_is_ready(browser: Browser) -> None:
+    """On a slow device the layer is on the screen before its drawing can move. Skip, a key and an emergency notice count from the first moment."""
+    admin_adds(browser, "christmas", None, words="Merry Christmas", opening=True)
+    w = jobs.Window(browser, "student")
+    page = w.page
+    layer = page.locator("#festiveOpening")
+    skip(page)
+    page.evaluate("""async () => { const draws = await festive.drawings(); const open = draws.open;
+      draws.open = async (...all) => { await new Promise((r) => setTimeout(r, 2500)); window.openedLate = (window.openedLate || 0) + 1; return open(...all); }; }""")
+    ways = {
+        "Skip": lambda: page.get_by_role("button", name="Skip").click(),
+        "a key": lambda: page.keyboard.press("Escape"),
+        "a touch": lambda: page.mouse.click(300, 300),
+        "switched off": lambda: page.evaluate("() => festive.choose('off')"),
+    }
+    for count, (name, way) in enumerate(ways.items(), 1):
+        page.evaluate("() => document.getElementById('festiveAgain').click()")
+        expect(layer).to_be_visible(timeout=5000)
+        way()
+        expect(layer, name).to_have_count(0, timeout=1000)
+        page.wait_for_function("(n) => window.openedLate === n", arg=count)
+        page.wait_for_timeout(700)
+        expect(layer, name).to_have_count(0)  # and it does not come back when the drawing is ready
+        assert not page.evaluate("() => festive.state().opening"), name
+    assert not w.errors, w.errors
+    w.close()
+
+
 def it_goes_by_itself_and_stays_away_from_whoever_works(browser: Browser) -> None:
     admin_adds(browser, "winter", None, words="Winter break", opening=True)
     w = jobs.Window(browser, "student")
@@ -428,7 +456,7 @@ def speed_on_a_slow_phone(browser: Browser) -> None:
 
 CHECKS = [
     an_annual_function_from_the_form_to_everybody, weekly_days_off_and_festivals_from_the_list, it_covers_nothing_on_any_page, it_steps_aside_for_an_emergency_notice,
-    it_stands_still_hides_and_is_switched_off, less_motion_on_the_device_is_a_still_picture, once_a_day_it_covers_the_page_and_goes_at_a_touch,
+    it_stands_still_hides_and_is_switched_off, less_motion_on_the_device_is_a_still_picture, skip_works_before_the_drawing_is_ready, once_a_day_it_covers_the_page_and_goes_at_a_touch,
     it_goes_by_itself_and_stays_away_from_whoever_works, every_norta_has_its_goddess, an_own_animation_with_a_picture, the_owners_choice_is_on_the_sign_in_page,
     it_is_on_the_tablet_at_a_door, speed_on_a_slow_phone,
 ]

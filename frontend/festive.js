@@ -82,7 +82,7 @@ window.festive = (() => {
     box.classList.toggle("is-whole", whole);
     el("festiveBehind")?.classList.toggle("hidden", !back && !whole);
     keep.set("_seen", top && !signedOut ? now : "");
-    if (!top) opening?.run?.stop(); // for example an emergency notice
+    if (!top) opening?.close(); // for example an emergency notice
     if (!top && !back) return;
     try {
       const [draws, a, b] = await Promise.all([drawings(), top?.own ? made(top) : null, back?.own ? made(back) : null]);
@@ -129,18 +129,21 @@ window.festive = (() => {
       window.removeEventListener("keydown", key, true);
       if (mine.touched) { shown = ""; draw(); } // the strip shows what the touch has brought
     };
-    const away = (e) => { mine.run?.away(e?.clientX, e?.clientY); if (!mine.run) over(); };
-    const key = (e) => { if (["Shift", "Control", "Alt", "Meta"].includes(e.key)) return; e.preventDefault(); e.stopPropagation(); mine.run?.away(0, 0, true); };
+    // The layer is there a moment before its drawing can move, on a slow device up to a second: whoever wants it away then is not made to ask twice
+    const go = () => { if (mine.run) mine.run.away(0, 0, true); else over(); };
+    const key = (e) => { if (["Shift", "Control", "Alt", "Meta"].includes(e.key)) return; e.preventDefault(); e.stopPropagation(); go(); };
+    mine.close = () => { if (mine.run) mine.run.stop(); else over(); };
     try {
       await draws.ready(what.own ? "" : what.scene);
       if (opening !== mine || (day && (begun || performance.now() > SOON || openWindow()))) { opening = opening === mine ? null : opening; return; }
-      (openWindow() || document.body).append(layer); // a window lies over everything else, so it goes into the window
-      mine.run = await draws.open(canvas, { ...what, after: false, touched: () => { mine.touched = true; what.touched(); } }, over);
-      if (day) keep.set("_opened", day);
-      layer.addEventListener("pointerdown", (e) => { if (e.target !== skip) away(e); });
-      layer.addEventListener("wheel", () => mine.run.away(0, 0, true), { passive: true });
-      skip.addEventListener("click", () => mine.run.away(0, 0, true));
+      layer.addEventListener("pointerdown", (e) => { if (e.target === skip) return; if (mine.run) mine.run.away(e.clientX, e.clientY); else over(); });
+      layer.addEventListener("wheel", go, { passive: true });
+      skip.addEventListener("click", go);
       window.addEventListener("keydown", key, true);
+      (openWindow() || document.body).append(layer); // a window lies over everything else, so it goes into the window
+      if (day) keep.set("_opened", day);
+      const run = await draws.open(canvas, { ...what, after: false, touched: () => { mine.touched = true; what.touched(); } }, over);
+      if (opening === mine) mine.run = run; else run.stop(); // it was sent away before it was ready
     } catch { over(); }
   }
   /** "See today's opening again", in the menu under Animations. */
