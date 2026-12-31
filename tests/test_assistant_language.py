@@ -937,6 +937,27 @@ class TestWhatTheModelKnewAndTheAppTookAway(ModelCase):
         self.answers = [good] * 3
         self.assertEqual(self.ask("When can I get medicines?")["response"], good)
 
+    def test_what_is_left_after_a_share(self) -> None:
+        self.add("Book sale. The student council keeps 15 percent of the price. Only cash is taken.")
+        good = "You get 400 rupees minus 15 percent, which is 340 rupees."
+        for said, right in ((good, True), ("You get 400 rupees minus 15 percent, which is 330 rupees.", False)):
+            self.answers = [said] * 4
+            self.assertEqual(self.ask("I sell a book for 400 rupees at the book sale. How much do I get?")["response"] == said, right, said)
+
+    def test_closed_on_the_day_that_is_not_in_the_row(self) -> None:
+        self.add("Animal clinic. The clinic is open from Monday to Saturday, 08:35 to 18:20.")
+        for said, right in (("The clinic closes at 18:20. It is closed on Sundays.", True), ("The clinic closes at 18:20, on Sundays too.", False), ("The clinic closes at 18:20, on Tuesdays too.", True)):
+            self.answers = [said] * 4
+            self.assertEqual(self.ask("When does the clinic close?")["response"] == said, right, said)
+
+    def test_a_question_that_goes_on_is_looked_for_with_the_one_before(self) -> None:
+        self.add("Animal clinic. A consultation costs 220 rupees, for animals of students 90 rupees.", "clinic.txt")
+        self.add("Dog walking. Other people may come along.", "dogs.txt")
+        self.answers = ["For animals of students a consultation costs 90 rupees."] * 2
+        self.ask("What does a consultation for a student's animal cost?")
+        self.answers = ["A consultation costs 220 rupees."] * 3
+        self.assertIn("220", self.ask("and for other people?")["response"])
+
     def test_a_lab_coat_is_no_lab(self) -> None:
         self.answers = ["I do not know."] * 4
         self.assertNotIn("seats", self.ask("What colour are the lab coats?")["response"])

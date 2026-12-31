@@ -307,6 +307,9 @@ def ask_model(
     sums: List[str] = []  # and what it worked out
     near: List[Tuple[float, str]] = []  # the sentences whose meaning is closest to the question
     done = ModelAnswer("")
+    # "and for other people?" says nothing without the question before it
+    goes_on = len(asked) > 1 and (re.match(r"(?:and|or|what\s+about|how\s+about|also|then)\b", in_english or question, re.I) or len(words(in_english or question)) <= 2)
+    look_for = f"{asked[-1]} {question}" if goes_on else question
     messages: List[Dict[str, Any]] = [{"role": "system", "content": CAMPUS.text.format(name=name, now=now)}, *before, {"role": "user", "content": question}]
 
     def use(tool: str, given: Dict[str, Any]) -> str:
@@ -364,7 +367,7 @@ def ask_model(
 
     if one_part:
         ready("ask_campus", {"question": question}, one_part[:TOOL_TEXT])
-    for part in dict.fromkeys([question, *parts, *([in_english] if in_english else [])]):
+    for part in dict.fromkeys([look_for, question, *parts, *([in_english] if in_english else [])]):
         at_hand = documents(part)
         # Clearly about the question, by its words or by its meaning. For "may I" and "do I have to" less is enough: a small model that has to look for itself
         # first says what is usual elsewhere ("There are no restrictions on pens"), and then holds on to it. For other questions that leads astray: "Is there
@@ -388,7 +391,8 @@ def ask_model(
         for ours in asked_for() & numbers_in(in_digits(text)):  # "for three papers" too
             results = {str(int(ours) * int(theirs)) for theirs in looked_up if int(theirs) > 1}
             if re.search(r"%|per ?cent|prozent|por ciento|pour cent|प्रतिशत|ટકા", text, re.I):  # 40 percent of 50,000
-                results |= {str(int(ours) * int(theirs) // 100) for theirs in looked_up if int(ours) * int(theirs) % 100 == 0}
+                shares = [int(ours) * int(theirs) // 100 for theirs in looked_up if int(theirs) <= 100 and int(ours) * int(theirs) % 100 == 0]
+                results |= {str(n) for share in shares for n in (share, int(ours) - share, int(ours) + share)}  # 15 percent of 400 are kept, so 340 are left
             if results & said and int(ours) > 1:
                 given = given | {ours} | results
         looked_up = looked_up | {n for n in given & said if len(n) < 9} - asked_for()  # "4,800 and 3 nights at 45 are 4,935"
@@ -440,7 +444,10 @@ def ask_model(
         """A day of the week that nothing speaks of: Sunday, where the document says Friday."""
         days = weekdays_in(" ".join(known[2:]))
         if re.search(r"\bon\s+weekdays\b", " ".join(known[2:]), re.I):  # and so "not on Saturdays and Sundays" is right too
-            days = days | {"Monday", "Tuesday", "Wednesday", "Thursday", "Friday"} | ({"Saturday", "Sunday"} if _NOT_THEN.search(text) else set())
+            days = days | set(_WEEK_DAYS[:5]) | (set(_WEEK_DAYS[5:]) if _NOT_THEN.search(text) else set())
+        for one, other in _DAY_TO_DAY.findall(" ".join(known[2:])):  # "Monday to Saturday": Tuesday too, and closed on Sunday
+            begin, end = _WEEK_DAYS.index(one.title()), _WEEK_DAYS.index(other.title())
+            days = days | {_WEEK_DAYS[(begin + n) % 7] for n in range((end - begin) % 7 + 1)} | (set(_WEEK_DAYS) if re.search(_NOT_THEN, re.sub(r"\b(?:no\s+closure|not\s+closed|never\s+closed)\b", " ", text)) else set())
         return weekdays_in(text) - days - weekdays_in(" ".join([*known[:2], *asked])) if days else set()
 
     def free_unsaid(text: str) -> bool:
@@ -491,8 +498,8 @@ def ask_model(
         other = _other_language(question, text)
         if again:
             messages.extend([{"role": "assistant", "content": text}, {"role": "user", "content": again}])
-        elif not sources and not done.suggestion and (other or not any(_used(text, k) for k in known)) and documents(question):
-            ready("search_documents", {"query": question}, use("search_documents", {"query": question})[:TOOL_TEXT])
+        elif not sources and not done.suggestion and (other or not any(_used(text, k) for k in known)) and documents(look_for):
+            ready("search_documents", {"query": look_for}, use("search_documents", {"query": look_for})[:TOOL_TEXT])
         elif other:
             messages.append({"role": "assistant", "content": text})
         else:
@@ -519,8 +526,8 @@ def ask_model(
             message = model.chat(messages, TOOLS if turn < ROUNDS and not second else None, give_up_at, short=True)
             message["content"] = _THOUSANDS.sub("\u202f", message["content"] or "")
             if not message["tool_calls"] and not done.tools and turn == 0:  # small models forget it: then the documents are looked through for them
-                if documents(question):
-                    ready("search_documents", {"query": question}, use("search_documents", {"query": question})[:TOOL_TEXT])
+                if documents(look_for):
+                    ready("search_documents", {"query": look_for}, use("search_documents", {"query": look_for})[:TOOL_TEXT])
                     continue
                 messages += [message["raw"], {"role": "user", "content": NO_TOOL_YET.format(question=question)}]
                 continue
@@ -629,6 +636,8 @@ def _heard(word: str, known: str) -> bool:
 
 
 _NOT_THEN = re.compile(r"\b(?:not|no|closed|except|outside|nicht|kein\w*|geschlossen|außer|fermé\w*|sauf|pas|cerrad\w*|excepto|salvo|nahi\w*|band|chhod\w*)\b|n't\b|नहीं|बंद|छोड़|सिवा|अलावा|बाहर|नाही|वगळ|सोडून|નથી|બંધ|સિવાય|இல்லை|தவிர|மூட|না|বন্ধ|ছাড়া|বাদে", re.I)
+_WEEK_DAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+_DAY_TO_DAY = re.compile(rf"\b({'|'.join(_WEEK_DAYS)})s?\s+(?:to|until|through|till)\s+({'|'.join(_WEEK_DAYS)})\b", re.I)
 _THEN = re.compile(r"[,;]\s*(?:and\s+)?then\b|\band\s+(?:also|then|tell|what|when|where|who|how|which)\b", re.I)
 
 

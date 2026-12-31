@@ -603,6 +603,21 @@ def find(picture: Grey, is_flat: bool = False) -> List[Found]:
     return [one._replace(place=(one.place[0] / zoom, one.place[1] / zoom, one.place[2] * zoom)) for one in _look(big, (0, 0, big.shape[1], big.shape[0]), 0)]
 
 
+def _is_a_title(rooms: List[List[Box]], lines: Mask) -> bool:
+    """The boxes for the project, the date and the scale beside a plan: at least three as wide as each other in one column, and no door in any of them."""
+    boxes = [room[0] for room in rooms if len(room) == 1]
+    if len(boxes) < 3 or len(boxes) != len(rooms):
+        return False
+    lefts, widths = [b[0] for b in boxes], [b[2] for b in boxes]
+    if max(lefts) - min(lefts) > 0.06 * max(widths) or max(widths) - min(widths) > 0.06 * max(widths):
+        return False
+    closed = []
+    for x, y, w, d in boxes:
+        x0, y0, x1, y1, r = int(x), int(y), int(x + w), int(y + d), 9
+        closed += [lines[max(0, y0 - r):y0 + r, x0:x1].any(0).mean(), lines[max(0, y1 - r):y1 + r, x0:x1].any(0).mean(), lines[y0:y1, max(0, x0 - r):x0 + r].any(1).mean(), lines[y0:y1, max(0, x1 - r):x1 + r].any(1).mean()]
+    return sum(c > 0.95 for c in closed) >= 0.9 * len(closed)
+
+
 def _look(big: Grey, box: Tuple[int, int, int, int], deep: int) -> List[Found]:
     """The plans in this part of the picture. What fills only a part of it is looked at again, larger."""
     seen = fitted(big[box[1]:box[3], box[0]:box[2]])
@@ -630,10 +645,16 @@ def _look(big: Grey, box: Tuple[int, int, int, int], deep: int) -> List[Found]:
             lines[:y0], lines[y1:], lines[:, :x0], lines[:, x1:] = False, False, False, False
     rooms, wall, door = _all_rooms(level, up, ink, side)
     parts = _own_plans(rooms, level | up, door)  # before the corridors: what lies between two plans looks like one
+    if len(parts) > 1:
+        plans = [(x0, y0, x1, y1) for x0, y0, x1, y1 in parts if not _is_a_title([r for r in rooms if x0 <= r[0][0] + r[0][2] / 2 <= x1 and y0 <= r[0][1] + r[0][3] / 2 <= y1], level | up)]
+        if len(plans) == 1 and deep < 6:
+            return _look(big, part_of_big(*plans[0]), deep + 1)
+        parts = plans or parts
     if len(parts) > 1 and deep < 6:
         return [found for part in parts for found in _look(big, part_of_big(*part), deep + 1)]
     if len(rooms) > 3:
         rooms = _with_stairs(rooms, ink, level | up, wall, side)
+        rooms = _with_what_is_left(rooms, _pairs_filled(level, 0.0135 * side) | _pairs_filled(up.T, 0.0135 * side).T, wall, door)
     return [Found(seen, _with_corridors(rooms, level | up, wall, door, side), wall, door, (float(box[0]), float(box[1]), zoom))]
 
 
@@ -814,10 +835,10 @@ def _flights(ink: Mask, side: int) -> List[Tuple[int, int, int, int]]:
             last = chain[-1]
             gap = step[1] - last[1]
             near = 3 + 0.12 * (last[2] - last[0])
-            if not 3 <= gap <= 0.022 * side or abs(step[0] - last[0]) > near or abs(step[2] - last[2]) > near:
+            if not 3 <= gap <= 0.03 * side or abs(step[0] - last[0]) > near or abs(step[2] - last[2]) > near:
                 continue
             usual = float(np.median([b[1] - a[1] for a, b in itertools.pairwise(chain)])) if len(chain) > 1 else gap
-            if (abs(gap - usual) <= 1.5 + 0.2 * usual or abs(gap - 2 * usual) <= 1.5 + 0.2 * usual) and (best is None or last[1] > best[-1][1]):  # a word can hide one
+            if any(abs(gap - k * usual) <= 1.5 + 0.2 * usual for k in (1, 2, 3)) and (best is None or last[1] > best[-1][1]):  # a word can hide one
                 best = chain
         if best is None:
             chains.append([step])
@@ -854,6 +875,73 @@ def _with_stairs(rooms: List[List[Box]], ink: Mask, walls: Mask, wall: float, si
                 continue
             rooms = [room for room in rooms if sum(_shared(box, b) for b in room) < 0.6 * sum(b[2] * b[3] for b in room)] + [[box]]
     return rooms
+
+
+def _with_what_is_left(rooms: List[List[Box]], lines: Mask, wall: float, door: float) -> List[List[Box]]:
+    """
+    A door that nothing closed lets a room run into the corridor or out of the building, and then it is missing. What is left between the walls is wider than a
+    door: a square as wide as that fits into the room, and not through the door.
+    """
+    if door < 6 or not lines.any():
+        return rooms
+    fine = max(1, round(wall / 9))
+    # Between thick walls the thin lines are steps and furniture. First only what is about as thick as the outer walls counts, then the walls inside too.
+    for thin in (max(1, round(wall / 5)), fine) if wall >= 8 and fine < round(wall / 5) else (fine,):
+        solid = _thicker_than(lines, thin, max(wall, door)) if wall >= 8 else lines
+        ys, xs = np.nonzero(solid)
+        if not len(xs):
+            continue
+        building = xs.min(), ys.min(), xs.max() + 1, ys.max() + 1
+        width = building[2] - building[0]
+        way = min(max(door, 0.011 * width), 0.03 * width)  # on a poor photo the usual width of the gaps is anything
+        # Several rooms that ran into each other are one so far: each of them is there for itself when only what is wider than a door counts.
+        alone = _between_the_walls(solid, wall, way, building)
+        done: List[List[Box]] = []
+        for room in rooms:
+            within = [a for a in alone if a[2] * a[3] > 12 * way * way and sum(_shared(a, b) for b in room) > 0.85 * a[2] * a[3]]
+            done += [[a] for a in within] if len(within) > 1 and sum(a[2] * a[3] for a in within) > 0.5 * sum(b[2] * b[3] for b in room) else [room]
+        rooms, blocked = done, solid.copy()
+        for room in rooms:
+            for x, y, w, d in room:
+                blocked[max(0, int(y) - 1):int(y + d) + 2, max(0, int(x) - 1):int(x + w) + 2] = True
+        more = _between_the_walls(blocked, wall, way, building, solid)
+        if wall >= 8:  # a porch lies in front of the building, and between the steps of stairs there is no room
+            every = [b for room in rooms for b in room]
+            x0, y0, x1, y1 = min(b[0] for b in every), min(b[1] for b in every), max(b[0] + b[2] for b in every), max(b[1] + b[3] for b in every)
+            more = [(x, y, w, d) for x, y, w, d in more if max(w, d) <= 3.2 * min(w, d) and (w * d > 25 * way * way or x0 - w < x and x + w < x1 + w and y0 - 0.5 * d < y and y + d < y1 + 0.5 * d)
+                    and (thin != fine or (lines & ~solid)[int(y):int(y + d), int(x):int(x + w)].mean() < 0.03)]
+        rooms = rooms + [[a] for a in more]
+    return rooms
+
+
+def _thicker_than(lines: Mask, thin: int, lump: float) -> Mask:
+    """What is thicker than twice this. Two steps with a missing one between them look like a lump of wall and stand alone."""
+    core = ~thicker(thicker(~lines, thin).T, thin).T
+    solid = thicker(thicker(core, thin + 1).T, thin + 1).T & lines
+    pieces, count = pieces_of(solid)
+    spans = _spans(pieces, count)
+    return solid & ~(np.maximum(spans[:, 2] - spans[:, 0], spans[:, 3] - spans[:, 1]) < 1.6 * lump)[pieces]
+
+
+def _between_the_walls(blocked: Mask, wall: float, door: float, building: Tuple[int, int, int, int], solid: Optional[Mask] = None) -> List[Box]:
+    """The rectangles with walls around them into which a square as wide as a door fits. `solid`: the walls, where something else is not free either."""
+    solid = blocked if solid is None else solid
+    left, top, right, bottom = building
+    blocked = blocked.copy()
+    blocked[:top], blocked[bottom:], blocked[:, :left], blocked[:, right:] = True, True, True, True
+    r = max(3, int(0.5 * door + 0.5))
+    fits = ~thicker(thicker(blocked, r).T, r).T
+    pieces, count = pieces_of(thicker(thicker(fits, r).T, r).T & ~blocked)
+    more: List[Box] = []
+    reach = round(wall) + 4
+    for n, (x0, y0, x1, y1) in enumerate(_spans(pieces, count).tolist()):
+        w, d = x1 - x0, y1 - y0
+        if n == 0 or min(w, d) < 1.05 * door or max(w, d) > 0.4 * max(right - left, bottom - top) or (pieces[y0:y1, x0:x1] == n).mean() < 0.8:
+            continue
+        around = [solid[max(0, y0 - reach):y0 + 3, x0:x1].any(0).mean(), solid[y1 - 3:y1 + reach, x0:x1].any(0).mean(), solid[y0:y1, max(0, x0 - reach):x0 + 3].any(1).mean(), solid[y0:y1, x1 - 3:x1 + reach].any(1).mean()]
+        if sorted(around)[1] > 0.75 and min(around) > 0.35:
+            more.append((float(x0), float(y0), float(w), float(d)))
+    return more
 
 
 def _with_corridors(rooms: List[List[Box]], walls: Mask, wall: float, door: float, side: int) -> List[List[Box]]:
