@@ -1,6 +1,6 @@
 # OmniSpace, handover for another Claude
 
-## Where everything stands (31 December 2026, 18:43 in India)
+## Where everything stands (31 December 2026, 18:49 in India)
 
 Written by the Claude in Claude Duet for the Claude on Jeel's Mac, and brought up to date after every finished step. **If Claude Duet has reached its limit, begin with "Taking over" below.** Short news are in [NOTES.md](NOTES.md).
 
@@ -36,7 +36,7 @@ It notices rooms that stay empty and frees them. Python 3.12 with FastAPI, plain
 | Git branch | Version | What is there | State |
 |---|---|---|---|
 | `main` | `df35fc8` | Everything up to 31 December, 14:00 | **All green:** 1,647 tests, none skipped, the round in the browser and the own server too |
-| `claude/assistant-training` | `7b00f39`, still moving | A better assistant, room numbers like 3-17, exams for its answers, examples and notebooks to train both models | Holds today's `main` already, so nothing has to be joined. Work goes on here |
+| `claude/assistant-training` | `413a5e8`, still moving | A better assistant, room numbers like 3-17, exams for its answers, examples and notebooks to train both models | Holds today's `main` already, so nothing has to be joined. Work goes on here |
 | `claude/interactive-3d` | `ac25245` | Walk through a building, use things in it, own logo, videos, rules, names and tags. The assistant can set these up | Built and tested, all green on its own (`82e5bbc`). **Jeel tried it on the phone and said yes to `main`** on 31 December, 17:48. Joined with today's `main` on this branch (`ac25245`), full check still to run. The Claude on the Mac began the same join at 17:54 on `claude/interactive-3d-with-main`, from the older `82e5bbc`. Jeel chose at 17:55 that the Claude on the Mac finishes it, from `ac25245`. Claude Duet pushes nothing into `main` until that is done. State at 18:23: `claude/interactive-3d-with-main` at `f3f4609`, one browser check corrected, full check running (52967935537) |
 
 All other branches (`claude/two-room-plans`, `claude/open-points`, `claude/festive-animations`, `claude/branches-worldwide`, `claude/detailed-3d-view`, `claude/campus-pilot-dec28`, `campus-os`, `pilot-readiness`) are finished. `main` has all their code.
@@ -105,11 +105,11 @@ The last job, "Result of the exam", ends with a table and one line `OPEN [...]` 
 | Six | 88 % | 104 of 109 | 103 of 109 (52944172524) |
 | Seven (rooms like 3-17) | 110 of 126 (108 with two marks that were wrong), a model twice as large 106 | new | 120 of 126 (52929002468) |
 | Eight (a design college) | 106 of 122 | new | 119 of 122 (52962546272) |
-| Nine (a college of sport) | 119 of 130 | new | 111 of its first 114 (52962529232, one part still running at 18:50) |
+| Nine (a college of sport) | 119 of 130 | new | 125 of 130 (52962529232) |
 
 **What was corrected** (each kind with tests in `tests/test_assistant_language.py`, class `TestWhatTheModelKnewAndTheAppTookAway`): the app replaced right answers of the model by a quote, because it did not trust sums, lengths of time, nights, days between two dates or differences; it now checks a sum that is written out. A rule answered the half of a sentence that asked nothing. A day outside of "Monday to Thursday", "open until 01:30", "between 15:00 and 19:30", two limits in one sentence, words that repeat without end.
 
-All eight together: 917 of 946 (97 %). These are questions that were worked with. A new college gives about 87 % at first sight, and only that number says how good the assistant is with a stranger's questions.
+All nine together: 1,043 of 1,076 (97 %). These are questions that were worked with. A new college gives about 87 % at first sight, and only that number says how good the assistant is with a stranger's questions.
 
 **The comparison for the decision about `main`:** set nine (`tests/assistant_exam_nine.py`, a college of sport, 133 questions), written before anything was corrected with it. 52951430188 asks the corrected app, 52954350242 the app of `main` (52951446900 is red because it could not start, not because of the app) (field *app* = `main`), with the same model. **Read at 17:35: of the 128 questions that both answered, `main` has 68 right (53 %), the corrected app 117 (91 %)**; one answer of `main` was right that the corrected one had wrong. (Two of the 130 are missing for `main`, because the marking stopped there, not the app.) Both read the version they began with, so the corrections that this set led to (until when something is valid, a year's price beside a month's, a button for "Can you book …", words of sport) don't touch the comparison. They are pushed.
 
