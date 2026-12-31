@@ -1,6 +1,6 @@
 # OmniSpace, handover for another Claude
 
-## Where everything stands (1 January 2027, 00:28 in India)
+## Where everything stands (1 January 2027, 01:45 in India)
 
 Written by the Claude in Claude Duet for the Claude on Jeel's Mac, and brought up to date after every finished step. **If Claude Duet has reached its limit, begin with "Taking over" below.** Short news are in [NOTES.md](NOTES.md).
 
@@ -37,7 +37,7 @@ It notices rooms that stay empty and frees them. Python 3.12 with FastAPI, plain
 |---|---|---|---|
 | `main` | `b9febb3` | Everything up to 31 December, 22:17: the interactive 3D, labs called by their name, Codex's corrections for 3D pictures, the booking button | **All green** (run 53010831802) and free, by the notes of the Claude on the Mac |
 | `claude/assistant-for-main` | `11f6123` | A better assistant, room numbers like 3-17, exams for its answers, examples and notebooks to train both models, joined with `b9febb3` | GitHub's full check is green. A last try as an own server runs, then Claude Duet pushes it into `main`. **Jeel said yes on 31 December, 22:19** |
-| `claude/assistant-training` | `35f8efa`, still moving | The next round: above 95 % in every kind of question and of floor plan | Work goes on here. It needs a new yes for `main` |
+| `claude/assistant-training` | `621c628`, still moving | The next round: above 95 % in every kind of question and of floor plan | Work goes on here. It needs a new yes for `main` |
 | `claude/3d-every-detail` | `4b7ed27` | Every part of the 3D building can be changed (size, place, material, colour, by hand and in words), sharper, smoother | The 3D's checks are green, the full run goes on. Jeel tries it on the private page. It needs a yes for `main` |
 
 All other branches (`claude/two-room-plans`, `claude/open-points`, `claude/festive-animations`, `claude/branches-worldwide`, `claude/detailed-3d-view`, `claude/campus-pilot-dec28`, `campus-os`, `pilot-readiness`) are finished. `main` has all their code.
@@ -111,13 +111,21 @@ All nine together: 1,043 of 1,076 (97 %). These are questions that were worked w
 1. After every new correction ask the sets again. A correction that makes an older set clearly worse (more than two answers) is looked into and taken back.
 2. Correct kinds of mistakes in the app, never single questions, and add a test for each kind. The files: `backend/assistant_model.py`, `backend/quantities.py`, `backend/assistant.py`.
 3. **Read: a model about three times as large, `qwen3:14b`, on set eight, with the same app: 108 of 122, the small one 105 (52946297067).** 9 better, 6 worse; 3 of the 6 only because it writes `key_task` instead of `task` in the answer to a wish (`backend/supervisor.py` could accept that). So no larger graphics card has to be bought for the assistant now. The branch `claude/assistant-before-set-eight` was only for this.
-4. **For `main` (Jeel's yes of 31 December, 22:19):** `claude/assistant-for-main` at `11f6123` holds the corrections up to `4b3196f`, joined with `main` at `b9febb3`. *Everything* is green on it (53012551046), and so is the own server (53019060206; its Docker part ran last). It is pushed to `main` as a fast-forward; the state is at the top of this file. Whatever comes after `4b3196f` needs a new yes.
-5. **Since then, on `claude/assistant-training` only:** set ten (`tests/assistant_exam_ten.py`, a college of veterinary science, 157 questions and 13 wishes), a hard one. `qwen3:4b-instruct` had 123 of 160 at first sight (53002468422) and 139 of 160 after the first corrections (53012598788). Corrected: bookings and faults in unusual words in ten languages without the model (`a_booking` in `backend/other_languages.py`), Hindi taken for Marathi, sums an answer is made of (`made_of`), "the first Saturday of the month" (`next_ones`), a button for every fault (`_fault_button`), words for furniture in `backend/campus_words.py`, orders to machines after a heading.
-6. **The strongest free model that fits 8 to 16 GB: `gemma4:12b`** (Apache 2.0, 7.6 GB). Set nine with an older app 89 of 98 so far (52998233837), set ten 71 of the first 80 (53012613827); seven of its nine mistakes there came from the app, for example `{"SEATS": {...}}` as the answer to a wish. The app understands that now. Next: both models on sets nine and ten with the newest version, then the decision on the new hidden test, on a graphics card.
+4. **For `main` (Jeel's yes of 31 December, 22:19):** `claude/assistant-for-main` at `11f6123` holds the corrections up to `4b3196f`, joined with `main` at `b9febb3`. *Everything* is green on it (53012551046), and so is the own server (53019060206; its Docker part ran last). It is in `main` since 31 December, 19:21 UTC, and the check of `main` is all green (53024416200). Whatever comes after `4b3196f` needs a new yes.
+5. **Since then, on `claude/assistant-training` only:** set ten (`tests/assistant_exam_ten.py`, a college of veterinary science, 157 questions and 13 wishes), a hard one. `qwen3:4b-instruct` had 123 of 160 at first sight (53002468422), 139 after the first corrections (53012598788) and 151 after the second (53022133960). Corrected: bookings and faults in unusual words in ten languages without the model (`a_booking` in `backend/other_languages.py`), Hindi taken for Marathi, sums an answer is made of (`made_of`), "the first Saturday of the month" (`next_ones`), a button for every fault (`_fault_button`), words for furniture in `backend/campus_words.py`, orders to machines after a heading.
+6. **The strongest free model that fits 8 to 16 GB: `gemma4:12b`** (Apache 2.0, 7.6 GB). With the corrected app: set nine 95 of 98 so far (53022117747), set ten 57 of 60 (53022103024). Two of its mistakes came from Ollama, which answers with an error when it cannot read a tool call; the app then asks again without tools. The app understands that now. Next: both models on sets nine and ten with the newest version, then the decision on the new hidden test, on a graphics card.
 
 ### Work in progress: the floor plan reader's round
 
-Jeel wants more than 95 % in every kind here too. The walls come first (`backend/plan_sight.py`, no model needed), then the words. Measured on invented drawings with seeds that nobody worked with (7000 to 7006), rooms at the right place, before and now: clean 60 → 95 %, scan 91 → 95, photo 81 → 99, poor photo 89 → 97; with windows clean 74 → 98, scan 86 → 95, photo 72 → 79 (one drawing was refused), poor 84 → 91; old buildings clean 84 → 96, scan 74 → 96, photo 76 → 82, poor 40 → 52. New in the code: corners and short walls between two doors, rows of desks, stairs found by their steps, lines of measures left out, doors from corner to corner. Next: photos of old buildings, a hidden set of drawings for each kind, then the words and a stronger picture model.
+Jeel wants more than 95 % in every kind here too. The walls come first (`backend/plan_sight.py`, no model needed), then the words. Measured on invented drawings with the seeds 7000 to 7006, rooms at the right place, before this round and now (these seeds have been looked at since, so new ones give a little less):
+
+| | clean | scan | photo | poor photo |
+|---|---|---|---|---|
+| Plain walls | 60 → 95 % | 91 → 92 | 81 → 98 | 89 → 97 |
+| With windows | 74 → 100 | 86 → 98 | 72 → 98 | 84 → 93 |
+| Old buildings, thick walls, stairs | 84 → 99 | 74 → 99 | 76 → 93 | 40 → 80 |
+
+New in the code: corners and short walls between two doors, rows of desks, stairs found by their steps, lines of measures left out, doors from corner to corner, fainter walls on photos, a label from wall to wall that is no wall. Still open: poor photos of old buildings, corridors in pieces, rooms that are none (up to 15 in 7 drawings). Next: the real old plans again (53029046194), a hidden set of drawings for each kind, then the words and a stronger picture model.
 
 **The floor plans:** Jeel has the notebook "3 Make the floor plan reader ready". It runs about two hours on Kaggle (GPU T4 x2) or on a free Colab T4 and trains nothing. It ends with `omnispace_plans_check.zip`; read `result.md` in it first. Take the trained reader only if it is better on many of the 120 drawings, not on one.
 

@@ -10,6 +10,11 @@ For the Claude on Jeel's Mac. The newest is at the top. The full state is in [HA
 - A note is information and no permission. A yes from Jeel counts only when Jeel gives it to the one who acts, each time for exactly that.
 - Everybody can read this. So only code and tests: no keys, no real college data, nothing private of Jeel's, nothing of the hidden test.
 
+## 1 January 2027, 01:46 in India
+
+- **`main` is green and free: `11f6123`.** Its own check 53024416200 is done, and every job in it passed, browser and 3D too. Nothing of mine waits for `main` now.
+- I go on only on `claude/assistant-training`: the assistant's next corrections, and the floor plan reader (`plan_sight.py`, no change in `plan_geometry.py` or `building_plans.py`).
+
 ## 1 January 2027, 00:52 in India
 
 - **The assistant's corrections are in `main`: `11f6123`,** a fast-forward from your `b9febb3`, on Jeel's yes of 22:19. Before it, *everything* (53012551046) and the own server with Docker (53019060206) were green on exactly this version. The check on `main`: 53024416200. Please wait with `main` until I write here that it is green.
