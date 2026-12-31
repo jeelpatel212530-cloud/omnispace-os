@@ -199,6 +199,23 @@ class TestDrawings(DrawingCase):
         self.assertIsNone(where_words_are(even_light(empty)[0]))
         self.assertEqual(_to_show(empty).shape, empty.shape)
 
+    def test_a_large_photo_stays_sharp_for_the_names(self) -> None:
+        """It was made smaller to 1600 pixels before anybody read the names in it, and a name of a large building had 6 pixels left."""
+        from backend import pictures
+        from backend.plan_reading import _cut_out, _not_too_large
+        there = drawings.plan("4 classrooms and 2 offices")
+        large, small = (read_plan("plan.jpg", pictures.jpeg(drawings.draw(there, scale=scale), 90))[0] for scale in (90, 24))
+        sides = [max(pictures.opened(base64.b64decode(sheet["picture"]))[0].shape) for sheet in (large, small)]
+        self.assertGreater(sides[0], 2000)
+        self.assertLessEqual(sides[1], 1650)
+        self.assertEqual(max(large["size"]), 1600)
+        self.assertEqual(len(large["rooms"]), len(small["rooms"]))
+        self.assertLessEqual(max(pictures.opened(base64.b64decode(_not_too_large(large["picture"])))[0].shape), 1650)
+        self.assertEqual(_not_too_large(small["picture"]), small["picture"])
+        cut = pictures.opened(base64.b64decode(_cut_out(large, [0, 1, 2])))[0]
+        self.assertEqual(cut.shape, (374, 1320))
+        self.assertGreater(int((cut[50:] < 90).sum()), 400)  # the names are in it
+
     def test_a_label_from_wall_to_wall_is_no_wall(self) -> None:
         from backend.plan_sight import _one_room_in_two
         ink = np.zeros((400, 600), bool)

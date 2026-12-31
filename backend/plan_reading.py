@@ -135,7 +135,7 @@ def where_words_are(light: Any) -> Optional[Tuple[int, int, int, int, float]]:
     np.minimum.at(left, n, xs), np.minimum.at(top, n, ys), np.maximum.at(right, n, xs + 1), np.maximum.at(bottom, n, ys + 1)
     wide, high = right - left, bottom - top
     inside = (left > 1) & (top > 1) & (right < w - 1) & (bottom < h - 1)  # what touches the edge is a wall, a door or the steps of stairs
-    letters = np.nonzero(inside & (high >= 5) & (high <= 60) & (wide <= 16 * high) & ~((wide > 4 * high) & (size > 0.7 * wide * high)) & (size >= 0.2 * wide * high) & (size >= 8))[0]
+    letters = np.nonzero(inside & (high >= 5) & (high <= 90) & (wide <= 16 * high) & ~((wide > 4 * high) & (size > 0.7 * wide * high)) & (size >= 0.2 * wide * high) & (size >= 8))[0]
     at_edge = np.minimum(np.minimum(xs - left[n], right[n] - 1 - xs), np.minimum(ys - top[n], bottom[n] - 1 - ys)) < np.maximum(3, 0.2 * np.minimum(wide, high)[n])
     frame = (np.bincount(n, weights=at_edge, minlength=count) > 0.95 * size) & (np.minimum(wide, high) >= 9)  # tables and chairs
     usual = float(np.median(high[letters[~frame[letters]]])) if (~frame[letters]).any() else 0.0
@@ -179,14 +179,16 @@ def _cut_out(sheet: Dict[str, Any], numbers: List[int]) -> str:
     import numpy as np
 
     from backend import pictures
+    from backend.plan_sight import SIDE
 
     picture = pictures.opened(base64.b64decode(sheet["picture"]))[0]
+    times = max(picture.shape) / SIDE if max(picture.shape) > 1.1 * SIDE else 1.0  # a large photo is kept larger than the rooms were looked for in
     across, w, h, head = 3, 440, 330, 44
     rows = (len(numbers) + across - 1) // across
     table = np.full((rows * (h + head), across * w), 255, np.uint8)
     for k, n in enumerate(numbers):
-        x, y, bw, bd = max(sheet["rooms"][n], key=lambda b: b[2] * b[3])
-        more = max(3.0, 0.8 * float(sheet.get("wall") or 0))  # with a little of the walls: a long name reaches into them
+        x, y, bw, bd = (v * times for v in max(sheet["rooms"][n], key=lambda b: b[2] * b[3]))
+        more = times * max(3.0, 0.8 * float(sheet.get("wall") or 0))  # with a little of the walls: a long name reaches into them
         crop = _to_show(picture[max(0, round(y - more)):max(1, round(y + bd + more)), max(0, round(x - more)):max(1, round(x + bw + more))])
         zoom = min((w - 16) / crop.shape[1], (h - 12) / crop.shape[0], 5.0)
         crop = pictures.resized(crop, max(1, round(crop.shape[1] * zoom)), max(1, round(crop.shape[0] * zoom)))
@@ -242,9 +244,18 @@ def ask_twice(sheet: Dict[str, Any], missing: List[int], ask: Ask, again_within:
     return found, by, [n for n in found if again and plain(n, found) != plain(n, again)]
 
 
+def _not_too_large(picture: str) -> str:
+    """The whole drawing for a model, as large as the rooms were looked for in: twice the size would take it four times as long."""
+    from backend import pictures
+    from backend.plan_sight import SIDE, fitted
+
+    drawing = pictures.opened(base64.b64decode(picture))[0]
+    return picture if max(drawing.shape) <= 1.1 * SIDE else base64.b64encode(pictures.jpeg(fitted(drawing), 80)).decode()
+
+
 def ask_rooms(sheet: Dict[str, Any], ask: Ask) -> Tuple[List[Box], Dict[int, Tuple[str, str]], str, str]:
     """When no walls were found, a sketch by hand for example: the model says itself where the rooms are, or what else the picture shows."""
-    said, who = ask(READ_DRAWING, [{"text": "This is the drawing."}, {"mime": "image/jpeg", "data": sheet["picture"]}])
+    said, who = ask(READ_DRAWING, [{"text": "This is the drawing."}, {"mime": "image/jpeg", "data": _not_too_large(sheet["picture"])}])
     width, height = sheet["size"]
     boxes: List[Box] = []
     names: Dict[int, Tuple[str, str]] = {}

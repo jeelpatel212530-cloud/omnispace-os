@@ -19,6 +19,7 @@ Grey = np.ndarray  # height x width, 0 is black
 Mask = np.ndarray
 Box = Tuple[float, float, float, float]  # x, y, w, d in pixels
 SIDE = 1600  # pixels of the longer side that are looked at
+FINE = 2600  # and what is kept to read the names in, when the picture is that large
 BIG = 3600  # and what is kept of a larger picture, to look at a part of it once more
 
 
@@ -28,6 +29,7 @@ class Found(NamedTuple):
     wall: float  # thickness in pixels
     door: float  # width in pixels, 0 when none was seen
     place: Tuple[float, float, float] = (0.0, 0.0, 1.0)  # a point x, y of the picture that was given is at (x - place[0]) * place[2] here
+    fine: Optional[Grey] = None  # the same picture larger, if there is more to see in it than was looked at
 
 
 # ---- small tools -----------------------------------------------------------------------------------------------------
@@ -667,7 +669,9 @@ def _look(big: Grey, box: Tuple[int, int, int, int], deep: int) -> List[Found]:
         rooms = _inside_the_building(_with_stairs(rooms, ink, level | up, wall, side), walls, wall, rooms)  # the steps in front of the door are no stairs
         rooms = _with_what_is_left(rooms, walls, wall, door)
         rooms = _without_scraps(_one_room_in_two(rooms, seen, ink, wall, side), wall, side)
-    return [Found(seen, _with_corridors(rooms, level | up, wall, door, side), wall, door, (float(box[0]), float(box[1]), zoom))]
+    own = big[box[1]:box[3], box[0]:box[2]]
+    fine = fitted(own, min(FINE, max(own.shape))) if max(own.shape) > 1.2 * SIDE else None
+    return [Found(seen, _once_each(_with_corridors(rooms, level | up, wall, door, side)), wall, door, (float(box[0]), float(box[1]), zoom), fine)]
 
 
 def _all_rooms(level: Mask, up: Mask, ink: Mask, side: int) -> Tuple[List[List[Box]], float, float]:
@@ -1006,6 +1010,16 @@ def _inside_the_building(rooms: List[List[Box]], lines: Mask, wall: float, known
     if sum(any(flags) for flags in outside) > 0.4 * len(rooms):  # then the walls are drawn in another way
         return rooms
     return [kept for room, flags in zip(rooms, outside, strict=True) if (kept := [box for box, out in zip(room, flags, strict=True) if not out])]
+
+
+def _once_each(rooms: List[List[Box]]) -> List[List[Box]]:
+    """Two rooms cannot be in the same place: what lies in other, larger rooms for the most part is furniture or a second look at the same lines."""
+    def lies_in_others(k: int) -> bool:
+        own = sum(b[2] * b[3] for b in rooms[k])
+        larger = [b for m, room in enumerate(rooms) if m != k and sum(b[2] * b[3] for b in room) > own for b in room]
+        return sum(_shared(a, b) for a in rooms[k] for b in larger) > 0.7 * own
+
+    return [room for k, room in enumerate(rooms) if not lies_in_others(k)]
 
 
 def _without_scraps(rooms: List[List[Box]], wall: float, side: int) -> List[List[Box]]:
