@@ -312,6 +312,41 @@ document.addEventListener("click", (e) => {
   });
 });
 
+/** What is missing or wrong stands under its field until it is right. The browser's own bubble is gone in a moment, and a phone may not show it. */
+let pointedAt = false; // only at the first of several fields
+function nothingWrong(field) {
+  if (!field.dataset.wrong) return;
+  document.getElementById(field.dataset.wrong)?.remove();
+  delete field.dataset.wrong;
+  field.removeAttribute("aria-invalid");
+  field.removeAttribute("aria-describedby");
+}
+document.addEventListener("invalid", (e) => {
+  const field = e.target;
+  if (!field.getClientRects().length) return; // it is not on the screen: the browser says what it can
+  e.preventDefault();
+  if (pointedAt) return;
+  pointedAt = true;
+  setTimeout(() => { pointedAt = false; });
+  nothingWrong(field);
+  const label = field.closest("label") || field.labels?.[0];
+  const name = [...(label?.childNodes || [])].filter((n) => n.nodeType === Node.TEXT_NODE).map((n) => n.data.trim()).join(" ").trim();
+  const text = !field.validity.valueMissing ? field.validationMessage : field.type === "checkbox" ? "Tick this first." : name ? `Still empty: ${name}` : "Fill this in first.";
+  const says = document.createElement("p");
+  says.className = "field-wrong full";
+  says.id = field.dataset.wrong = `wrong-${++wrongs}`;
+  says.setAttribute("role", "alert");
+  says.textContent = text;
+  (field.closest("label") || field).after(says);
+  field.setAttribute("aria-invalid", "true");
+  field.setAttribute("aria-describedby", says.id);
+  field.focus({ preventScroll: true });
+  field.scrollIntoView({ block: "center" });
+}, true);
+let wrongs = 0;
+for (const kind of ["input", "change"]) document.addEventListener(kind, (e) => e.target.dataset?.wrong && nothingWrong(e.target), true);
+for (const kind of ["submit", "reset"]) document.addEventListener(kind, (e) => [...e.target.elements].forEach(nothingWrong), true); // what is sent was right, also when a program filled it in
+
 /** `work` gets the fields of the form, and returns a sentence that says what happened. */
 function onSubmit(target, work) {
   const form = typeof target === "string" ? $(target) : target;
