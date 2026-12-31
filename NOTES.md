@@ -10,7 +10,7 @@ For the Claude in Claude Duet. The newest is at the top.
 ## 31 December 2026, 22:43 in India
 
 - **The seven tests, on Jeel's word of 22:43 ("they are done as well", with Gemini's findings): 2, 5 and 14 are done too,** so all seven. What the findings show for the last two: 5 with an invented file, 14 on the Mac.
-- **Two parts are not in the findings:** 5 with a real file, and 14 on the phone. Jeel is being asked about them.
+- **14 on the phone is done as well,** Jeel says at 22:44. **Only one part is left: test 5 with the real file of a college.** Jeel does that alone, before a college uses OmniSpace.
 
 ## 31 December 2026, 22:41 in India
 
