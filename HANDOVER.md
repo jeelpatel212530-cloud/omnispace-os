@@ -1,6 +1,6 @@
 # OmniSpace, handover for another Claude
 
-## Where everything stands (31 December 2026, 21:43 in India)
+## Where everything stands (31 December 2026, 22:23 in India)
 
 Written by the Claude in Claude Duet for the Claude on Jeel's Mac, and brought up to date after every finished step. **If Claude Duet has reached its limit, begin with "Taking over" below.** Short news are in [NOTES.md](NOTES.md).
 
@@ -36,14 +36,14 @@ It notices rooms that stay empty and frees them. Python 3.12 with FastAPI, plain
 | Git branch | Version | What is there | State |
 |---|---|---|---|
 | `main` | `78d8ecc` | Everything up to 31 December, 20:53: the interactive 3D (`2248db2`), and labs called by their name (`78d8ecc`) | All green on the branches before, says the Claude on the Mac. `main`'s own check (52989592458 on `2248db2`) was still running at 20:53, look whether it and one on `78d8ecc` are green |
-| `claude/assistant-training` | `413a5e8`, still moving | A better assistant, room numbers like 3-17, exams for its answers, examples and notebooks to train both models | Holds `main` up to `df35fc8`. `78d8ecc` is being joined since 21:41. Work goes on here |
+| `claude/assistant-training` | `1a7fa8b`, still moving | A better assistant, room numbers like 3-17, exams for its answers, examples and notebooks to train both models | Holds `main` with the 3D (`78d8ecc`), all tests here pass, GitHub's full check runs. **Jeel said yes to `main` on 31 December, 22:19:** Claude Duet pushes the version that is all green |
 | `claude/interactive-3d-with-main` | `2248db2` | Walk through a building, use things in it, own logo, videos, rules, names and tags, also for campuses abroad | **In `main` since 31 December.** The Claude on the Mac finished it, from `ac25245`. Nothing is left on `claude/interactive-3d` |
 
 All other branches (`claude/two-room-plans`, `claude/open-points`, `claude/festive-animations`, `claude/branches-worldwide`, `claude/detailed-3d-view`, `claude/campus-pilot-dec28`, `campus-os`, `pilot-readiness`) are finished. `main` has all their code.
 
 This table changes by the hour, so look yourself: `git fetch origin`, `git log -1 --oneline origin/main`, and the page *Actions* on GitHub. If you cannot open that page, ask Jeel for a picture of it.
 
-**The assistant's branch comes next.** Claude Duet joins `main` (`78d8ecc`) into `claude/assistant-training` since 21:41. By hand only `frontend/index.html`, `kiosk.html`, `sw.js` and `version.json` (keep what both sides added, then `python scripts/sync_asset_version.py`). Look at `_search()` in `backend/assistant.py` by eye, because `78d8ecc` adds a sentence there that names the labs that are not counted. Then run everything, ask the sets of questions with labs again, and only then ask Jeel about `main`.
+**The assistant's branch goes into `main` next,** on Jeel's yes of 22:19, once its full check is green. `main` (`78d8ecc`) is joined into it. If `main` moves before that, it has to be joined again: By hand only `frontend/index.html`, `kiosk.html`, `sw.js` and `version.json` (keep what both sides added, then `python scripts/sync_asset_version.py`). Look at `_search()` in `backend/assistant.py` by eye, because `78d8ecc` adds a sentence there that names the labs that are not counted. Then run everything and ask the sets of questions with labs again. Whatever is corrected after that version needs a new yes.
 
 ### What was built and tested since 26 December
 
@@ -129,6 +129,9 @@ All nine together: 1,043 of 1,076 (97 %). These are questions that were worked w
 | Whoever adds somebody is in charge of them, and nobody can give more rights than they have | 29 Dec |
 | Whatever costs money, goes public or sends a plan to a service outside is Jeel's choice, each time | 26 and 29 Dec |
 | The interactive 3D goes into `main` ("add it to main"): done by the Claude on the Mac, 31 December | 31 Dec |
+| A better model for the assistant, with more than 95 % right in every kind of question, each kind counted on its own | 31 Dec |
+| The floor plan reader gets the same bar: more than 95 % for every kind of drawing. Today: normal plans 97 %, simple drawings 89 %, room numbers 88 %, poor photos 60 % | 31 Dec |
+| The assistant's corrections go into `main` too ("yes all corrections goes in too"), once the full check is green | 31 Dec |
 | Who does what: Claude Duet the plan reader, the assistant and the training; the Claude on the Mac the tests in Chrome, the failing browser checks there, preparing the deploy, and last a second sign-in step for admins | 31 Dec |
 | If Claude Duet reaches its limit, the other Claude gets a detailed handover | 31 Dec |
 
