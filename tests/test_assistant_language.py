@@ -678,6 +678,11 @@ class TestWhatTheModelKnewAndTheAppTookAway(ModelCase):
         for question, asks_leave in (("Am I late?", False), ("Is it already overdue?", False), ("Am I still allowed to extend it?", True), ("Is it too late?", False), ("May I come late?", True)):
             self.assertEqual(bool(_MAY_I.search(question)), asks_leave, question)
 
+    def test_between_two_times(self) -> None:
+        keys = ["Keys are handed out between 15:00 and 19:30."]
+        self.assertEqual(times_compared("We arrive at 9 in the evening.", keys), ["21:00 is later than 15:00.", "21:00 is later than 19:30, so that is too late."])
+        self.assertEqual(times_compared("We arrive at 11 in the morning.", keys)[0], "11:00 is earlier than 15:00, so that is too early.")
+
     def test_open_until_after_midnight(self) -> None:
         night = ["During the exam weeks the reading room stays open until 01:30."]
         self.assertEqual(times_compared("Can I get in at 11 pm?", night), ["23:00 is before 01:30 of the next morning, so that is within the limit."])

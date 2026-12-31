@@ -78,8 +78,8 @@ def _so(sentence: str, limit: str, over: bool) -> str:
 
 def _so_at(sentence: str, clock: str, later: bool) -> str:
     """The same for a time: "The last boat goes out at 17:20", "open from 10:15 to 17:45"."""
-    end = rf"(?:\blast\b[^.]{{0,40}}\bat|\b(?:closes?|ends?|shuts?|stops?)\s+(?:\w+\s+){{0,2}}?at|\bfrom\s+\d\d?:\d\d\s+to)\s+{clock}"
-    begin = rf"(?:\b(?:opens?|starts?|begins?)\s+(?:\w+\s+){{0,2}}?at|\bfrom)\s+{clock}"
+    end = rf"(?:\blast\b[^.]{{0,40}}\bat|\b(?:closes?|ends?|shuts?|stops?)\s+(?:\w+\s+){{0,2}}?at|\bfrom\s+\d\d?:\d\d\s+to|\bbetween\s+\d\d?:\d\d\s+and)\s+{clock}"
+    begin = rf"(?:\b(?:opens?|starts?|begins?)\s+(?:\w+\s+){{0,2}}?at|\bfrom|\bbetween)\s+{clock}"
     if later and re.search(end, sentence, re.I):
         return ", so that is too late"
     return ", so that is too early" if not later and re.search(begin, sentence, re.I) else _so(sentence, clock, later)

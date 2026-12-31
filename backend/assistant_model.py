@@ -55,7 +55,7 @@ OTHER_LANGUAGE = "Answer once more, in the language of the question: {question}"
 CODES = "Write the codes of rooms exactly as they are, in Latin letters: {codes}. Say it once more in the language of the question."
 NOT_THERE = "The tools never used the word: {words}. Read again what they said. If it means the same thing in other words, say your answer once more. If it is about something else, say that you do not know."
 UNHEARD = "No tool said anything about: {words}. If what the tools said still answers the question, say your answer once more. If it is about another thing, say that you do not know."
-_EVERYDAY = frozenset("place much does already keep half year month week hour minute late early there where which about would could should today tomorrow yesterday please somebody someone anybody anything something still after before during until while their these those myself friend friends tell know think happens happen possible allowed wear whole every other again first extra right college campus university people person students student minutes hours weeks months years rupees price costs charge cheap expensive money payment owing three four seven eight eleven twelve twenty".split())
+_EVERYDAY = frozenset("arrive arriving leave leaving stay staying reach place much does already keep half year month week hour minute late early there where which about would could should today tomorrow yesterday please somebody someone anybody anything something still after before during until while their these those myself friend friends tell know think happens happen possible allowed wear whole every other again first extra right college campus university people person students student minutes hours weeks months years rupees price costs charge cheap expensive money payment owing three four seven eight eleven twelve twenty".split())
 READ_AGAIN = "Read this sentence again: {sentence} If it answers the question, say your answer once more with it, in the language of the question. If it does not, repeat your answer."
 CLOSE, SURELY_CLOSE = 0.55, 0.7  # how close a sentence has to be to count; where nothing is known the closest one has 0.68 at most (tests/closest_exam.py)
 CONTRADICTS = "Your answer begins with yes, and then says that it is not allowed or not possible. Say it once more in the same language, and begin with the word that is right."
@@ -477,6 +477,8 @@ def ask_model(
 
     def lost(text: str) -> bool:
         """It was asked again because of a word that no source has, says no word about that, and leaves out a number that it had found."""
+        if re.match(_YES, first, re.I) and not re.match(_YES, text.strip(), re.I):  # it has taken its yes back
+            return False
         return not _NOTHING.search(text) and not (not_english(question) and _NOTHING_ABROAD.search(text)) and numbers_in(text) < numbers_in(first)
 
     second, seen_first, first, doubted = False, sources, "", False
