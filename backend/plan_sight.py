@@ -261,14 +261,14 @@ def _thickness(ink: Mask, level: Mask, upright_: Mask) -> float:
     return float(np.percentile(all_runs, 75)) if len(all_runs) else 2.0
 
 
-def _door_widths(level: Mask, upright_: Mask, side: int, wall: float) -> List[int]:
-    """Doors of a plan are about equally wide, so their gaps in the walls are lengths that come up again and again. The most frequent first."""
+def _door_widths(level: Mask, upright_: Mask, side: int, wall: float, widest: float = 0.08) -> List[int]:
+    """Doors of a plan are about equally wide, so their gaps in the walls are lengths that come up again and again. The most frequent first. `widest`: as a part of the sheet."""
     widths: List[np.ndarray] = []
     for lines, across in ((level, upright_), (upright_.T, level.T)):
         rows, starts, ends = _open_ends(lines, across, _where_walls_stop(lines, across, wall))
         widths.append(ends - starts)  # one gap counts once for each pixel of the thickness of its wall
     every = np.concatenate(widths)
-    lowest, highest = max(6.0, 0.008 * side, 1.2 * wall), 0.08 * side
+    lowest, highest = max(6.0, 0.008 * side, 1.2 * wall), widest * side
     every = every[(every >= lowest) & (every <= highest)]
     if len(every) < 6:
         return []
@@ -417,6 +417,10 @@ def _rooms(level: Mask, up: Mask, level_shut: Mask, up_shut: Mask, ink: Mask, wa
     left, top, right, bottom = xs.min(), ys.min(), xs.max(), ys.max()
     found: List[Tuple[int, List[Box]]] = []
     enough = [n for n in np.nonzero(sizes >= (thin * 1.5) ** 2)[0] if n and n not in outside]
+    # How deep a room of this plan is, half of the space lies in deeper ones.
+    depth = np.minimum(spans[:, 2] - spans[:, 0], spans[:, 3] - spans[:, 1])
+    by_depth = sorted(enough, key=lambda n: depth[n])
+    usual_depth = depth[by_depth[int(np.searchsorted(np.cumsum(sizes[by_depth]), sizes[by_depth].sum() / 2))]] if by_depth else 0
     for n in enough:
         x0, y0, x1, y1 = spans[n]
         region = _filled(free[y0:y1, x0:x1] == n)
@@ -424,9 +428,10 @@ def _rooms(level: Mask, up: Mask, level_shut: Mask, up_shut: Mask, ink: Mask, wa
         around = sum(int(sizes[m]) for m in enough if m != n and x0 <= spans[m, 0] and y0 <= spans[m, 1] and spans[m, 2] <= x1 and spans[m, 3] <= y1 and region[(spans[m, 1] + spans[m, 3]) // 2 - y0, (spans[m, 0] + spans[m, 2]) // 2 - x0])
         if around > 0.25 * sizes[n]:
             continue
-        # Between the outer wall and the line with its length there is a long strip at the very edge too, but no door leads into it.
+        # Between the outer wall and the line with its length there is a long strip at the very edge too, but no door leads into it, and it is narrow beside the
+        # rooms. A room as deep as the others is one, also when its door leads outside or was not drawn: in a plan of two rooms both go from edge to edge.
         entered = any(n in (one, two) and one not in outside and two not in outside for one, two, _, _ in doors)
-        if not entered and max((x1 - x0) / (right - left + 1), (y1 - y0) / (bottom - top + 1)) > 0.55 and min(x0 - left, y0 - top, right - x1, bottom - y1) < 2 * wall + 6:
+        if not entered and depth[n] < 0.4 * usual_depth and max((x1 - x0) / (right - left + 1), (y1 - y0) / (bottom - top + 1)) > 0.55 and min(x0 - left, y0 - top, right - x1, bottom - y1) < 2 * wall + 6:
             continue
         # A window niche, a basin, a cupboard: small, and nobody can go in.
         to_the_open = any(n in (one, two) and not whole and max(c - a, e - b) > 0.6 * door for one, two, whole, (a, b, c, e) in doors)  # an open corridor, or outside
@@ -536,7 +541,15 @@ def _all_rooms(level: Mask, up: Mask, ink: Mask, side: int) -> Tuple[List[List[B
     """(rooms, thickness of the walls, width of the doors)"""
     level, up = _pairs_filled(level, 0.0135 * side), _pairs_filled(up.T, 0.0135 * side).T
     wall = _thickness(ink | level | up, level, up)
-    doors = _door_widths(level, up, side, wall)
+    usual = _rooms_with(level, up, ink, side, wall, _door_widths(level, up, side, wall))
+    if len(usual[0]) > 1:
+        return usual
+    # Nothing or one space: a small building on a large sheet, in which a door is a tenth of the whole length and more.
+    small = _rooms_with(level, up, ink, side, wall, _door_widths(level, up, side, wall, 0.2))
+    return small if 1 < len(small[0]) <= 6 else usual
+
+
+def _rooms_with(level: Mask, up: Mask, ink: Mask, side: int, wall: float, doors: List[int]) -> Tuple[List[List[Box]], float, float]:
     if doors:
         things = _furniture(level | up, doors[0])
         level, up = level & ~things, up & ~things
@@ -551,7 +564,7 @@ def _all_rooms(level: Mask, up: Mask, ink: Mask, side: int) -> Tuple[List[List[B
             part = sizes / max(1.0, sizes.sum())
             single = part[[len(r) == 1 for r in rooms] or [False]].sum()  # what goes round corners is mostly several rooms with an open door between them
             # Every gap that is closed has to be worth it: with long ones everything can be closed, also what is open. And one single room is no building.
-            score = share + 0.15 * single + 0.2 * (1 - (part ** 2).sum()) - 0.7 * ((shut[0] | shut[1]) & ~(level | up)).sum() / max(1, (level | up).sum())
+            score = share + 0.15 * single + 0.2 * (1 - (part ** 2).sum()) - 0.7 * ((shut[0] | shut[1]) & ~(level | up)).sum() / max(1, (level | up).sum()) - 0.5 * (len(rooms) == 1)
             if score > best[0]:
                 best = (score, rooms, wide or float(door))
     # The gaps of a shaky hand are no doors: most rooms are not wider than 14 doors.

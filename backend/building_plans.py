@@ -44,6 +44,20 @@ _LARGE_FROM = {  # what how_large() says -> for people, and whether somebody has
 }
 
 
+def _nothing_found(filename: str, one_space: bool, model_sees: bool) -> str:
+    """What to do next, for the kind of file that was sent."""
+    words = "describe the building in words above and correct that plan by hand"
+    sketch = "" if model_sees else " A sketch by hand needs a language model that sees pictures, and your institution has none connected."
+    if one_space:
+        return f"Only one closed space was found in this drawing, and no wall inside of it. If the building has more rooms, their walls have to be drawn as well. If it is one room, {words}."
+    ending = filename.lower().rpartition(".")[2]
+    if ending in ("pdf", "dxf", "svg"):
+        return (f"No rooms with closed walls were found in this {ending.upper()}. A room is found when lines for its walls go all around it, with gaps only for the doors. Look whether the file shows the floor plan "
+                f"{'with its walls switched on' if ending != 'pdf' else 'and not only a title or a view from outside'}, and send it again. Or {words}.{sketch if ending == 'pdf' else ''}")
+    return ("No rooms with closed walls were found in this picture. One taken straight from above, in good light and with nothing else on it, works better; best is the PDF or DXF from the drawing program. "
+            f"Or {words}.{sketch}")
+
+
 class BuildingPlans:
     def __init__(self, store: OmniSpaceStore, spatial: Any, models: Any) -> None:
         self.store, self.spatial, self.models = store, spatial, models
@@ -157,8 +171,7 @@ class BuildingPlans:
                 can = self._sees(tenant_id)
                 if shows:
                     raise ValueError(f"This does not look like a floor plan. The language model sees: {shows}. A photo from outside does not show the rooms: describe such a building in words above.")
-                raise ValueError("No rooms with closed walls were found in this drawing. A picture taken straight from above, in good light and with nothing else on it, works better; best is the PDF or DXF from the drawing program." + (
-                    "" if can["own"] or outside else " A sketch by hand needs a language model that sees pictures, and your institution has none connected."))
+                raise ValueError(_nothing_found(filename, any(s["rooms"] for s in read), can["own"] or outside))
             notes.append({"kind": "assumed", "text": "No clear walls were found, so a language model said where the rooms are. Compare every room with the drawing."})
         elif len(sheets) < len(read):
             notes.append({"kind": "unread", "text": f"{len(read) - len(sheets)} of {len(read)} pages show no floor plan and were left out."})
@@ -209,7 +222,7 @@ class BuildingPlans:
         for sheet, known, (metre, _), level in sorted(zip(sheets, names, large, known_levels, strict=True), key=lambda one: one[3]):
             floor = level - low + 1
             some, (left, top) = floor_parts(sheet, known, floor, metre, codes)
-            if len(some) < 3 or hard_to_read(sheet, metre):
+            if len(some) < min(3, len(sheet["rooms"])) or hard_to_read(sheet, metre):
                 notes.insert(0, {"kind": "unread", "text": f"The walls{f' of floor {floor}' if len(sheets) > 1 else ''} were hard to read, so many rooms are probably wrong. Compare every room, or describe the building in words: that can be quicker."})
             parts += some
             pictures[floor] = sheet["picture"]
