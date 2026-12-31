@@ -107,6 +107,50 @@ class TestDrawings(DrawingCase):
         self.assertLessEqual(len(plan["layout"]["parts"]), len(first) + 2)
         self.assertAlmostEqual(plan["size"]["w"] / max(p["x"] + p["w"] for p in first), 1, delta=0.2)  # from the doors
 
+    def test_two_bare_rooms_are_two_rooms_in_every_kind_of_file(self) -> None:
+        """
+        One outline and one wall down the middle, no door, no word: sent by a person who tried the app (31 December). Both rooms go from edge to edge, so they
+        were taken for the strip between a wall and the line of its measure, and a DXF or SVG with two shapes for a file without lines.
+        """
+        picture = drawings.bare(2)
+        box, middle = '<rect x="75" y="75" width="750" height="450"/>', '<line x1="450" y1="75" x2="450" y2="525"/>'
+        for name, data in (
+            ("twin.png", as_file(picture)), ("twin.jpg", as_file(picture, "jpg")), ("lines.pdf", drawings.one_page_pdf("6 w 75 75 750 450 re S 450 75 m 450 525 l S")), ("picture.pdf", drawings.one_page_pdf(picture=picture)),
+            ("twin.svg", f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 600">{box}{middle}</svg>'.encode()), ("twin.dxf", drawings.bare_dxf()),
+        ):
+            with self.subTest(name):
+                plan = self.read(name, data)
+                left, right = sorted(plan["layout"]["parts"], key=lambda p: p["x"])
+                self.assertEqual((left["x"], left["y"], left["doors"], right["doors"]), (0, 0, [], []))
+                self.assertAlmostEqual(left["w"] / right["w"], 1, delta=0.05)
+                self.assertAlmostEqual(left["w"] / left["d"], 375 / 450, delta=0.05)
+                self.assertTrue({"kind", "code"} <= set(left["unsure"]))  # nothing in the drawing says what they are
+                said = " ".join(n["text"] for n in plan["notes"])
+                self.assertNotIn("hard to read", said)
+                self.assertIn("comes from the drawing program" if name.endswith("dxf") else "Set the real length", said)
+
+    def test_a_few_rooms_with_and_without_doors_and_measures(self) -> None:
+        from backend.plan_sight import find
+        for rooms, more in ((2, {}), (3, {}), (4, {}), (2, {"inner": 90}), (3, {"inner": 90}), (2, {"outer": 90}), (3, {"wall": 14, "outer": 60}), (3, {"wall": 1})):
+            for measures in (0, 45):
+                with self.subTest(rooms=rooms, measures=measures, **more):
+                    [plan] = find(drawings.bare(rooms, measures=measures, **more), True)
+                    self.assertEqual(len(plan.rooms), rooms)  # the strip up to the line of a measure is still no room
+
+    def test_a_file_without_rooms_says_what_to_do_with_this_kind_of_file(self) -> None:
+        one_line = "75 75 m 700 75 l S"
+        for name, data, has, never in (
+            ("a.pdf", drawings.one_page_pdf(one_line), "in this PDF", "best is the PDF"), ("a.png", as_file(cv2.line(pen.paper(900, 600), (75, 75), (700, 75), 0, 6)), "best is the PDF", "in this PDF"),
+            ("a.svg", b'<svg xmlns="http://www.w3.org/2000/svg"><line x1="0" y1="0" x2="9" y2="0"/></svg>', "layer with the walls", "best is"),
+            ("a.pdf", drawings.one_page_pdf("6 w 75 75 750 450 re S"), "Only one closed space", "best is"),
+        ):
+            with self.subTest(name, has=has):
+                res = self.send(name, data)
+                self.assertEqual(res.status_code, 400, res.text)
+                self.assertIn(has, res.json()["detail"])
+                self.assertNotIn(never, res.json()["detail"])
+                self.assertIn("escribe the building in words above", res.json()["detail"])
+
     def test_a_drawing_that_was_hard_to_read_says_so(self) -> None:
         sketch = pen.paper(900, 600)  # one outer wall, a room in the corner, and the rest open
         d = pen.Pen(sketch)

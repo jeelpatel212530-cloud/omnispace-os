@@ -10,6 +10,7 @@ import math
 import random
 from typing import Any, Dict, List, Tuple
 
+import cv2
 import numpy as np
 
 from backend import pictures
@@ -405,3 +406,58 @@ def two_page_pdf() -> bytes:
     start = len(out)
     out += f"xref\n0 {len(objects) + 1}\n0000000000 65535 f \n".encode() + b"".join(f"{p:010d} 00000 n \n".encode() for p in places)
     return out + f"trailer << /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{start}\n%%EOF".encode()
+
+
+def bare(rooms: int = 2, wall: int = 6, inner: int = 0, outer: int = 0, measures: int = 0) -> Grey:
+    """
+    A few rooms in a row and nothing else, 900 x 600. `inner`, `outer`: how wide the doors between them and to the outside are, in pixels. `measures`: so far
+    outside of the walls there is a thin line with the length of the building.
+    """
+    sheet = np.full((600, 900), 255, np.uint8)
+    left, top, right, low = 75, 75, 825, 525
+    sides = [round(left + k * (right - left) / rooms) for k in range(rooms + 1)]
+
+    def line(a: Tuple[int, int], b: Tuple[int, int], thick: int = wall) -> None:
+        cv2.line(sheet, a, b, 0, thick)
+
+    cv2.rectangle(sheet, (left, top), (right, low), 0, wall)
+    for x in sides[1:-1]:
+        line((x, top), (x, 300 - inner // 2)), line((x, 300 + inner // 2), (x, low))
+    for a, b in zip(sides, sides[1:], strict=False) if outer else ():
+        cv2.rectangle(sheet, ((a + b - outer) // 2, low - wall), ((a + b + outer) // 2, low + wall), 255, -1)
+    if measures:
+        for a, b in (((left, top - measures), (right, top - measures)), ((left, top - measures), (left, top)), ((right, top - measures), (right, top))):
+            line(a, b, 1)
+    return sheet
+
+
+def one_page_pdf(lines: str = "", picture: Any = None) -> bytes:
+    """A page of 900 x 600 with these lines, or with nothing but a picture, as a scanner makes it."""
+    objects = [b"<< /Type /Catalog /Pages 2 0 R >>", b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+               b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 900 600] /Contents 4 0 R /Resources << " + (b"/XObject << /I 5 0 R >> " if picture is not None else b"") + b">> >>"]
+    content = b"q 900 0 0 600 0 0 cm /I Do Q" if picture is not None else lines.encode()
+    objects.append(b"<< /Length %d >>\nstream\n%s\nendstream" % (len(content), content))
+    if picture is not None:
+        data = bytes(cv2.imencode(".jpg", picture)[1])
+        objects.append(b"<< /Type /XObject /Subtype /Image /Width %d /Height %d /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /DCTDecode /Length %d >>\nstream\n%s\nendstream" % (*picture.shape[::-1], len(data), data))
+    out, places = b"%PDF-1.4\n", []
+    for n, one in enumerate(objects, 1):
+        places.append(len(out))
+        out += b"%d 0 obj\n%s\nendobj\n" % (n, one)
+    table = b"".join(b"%010d 00000 n \n" % p for p in places)
+    return out + b"xref\n0 %d\n0000000000 65535 f \n%strailer << /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(places) + 1, table, len(places) + 1, len(out))
+
+
+def bare_dxf() -> bytes:
+    """The same two rooms from a drawing program: one line around both, and one between them. 10 x 6 metres."""
+    import io
+
+    import ezdxf
+    document = ezdxf.new()
+    document.header["$INSUNITS"] = 6
+    space = document.modelspace()
+    space.add_lwpolyline([(0, 0), (10, 0), (10, 6), (0, 6)], close=True)
+    space.add_line((5, 0), (5, 6))
+    out = io.StringIO()
+    document.write(out)
+    return out.getvalue().encode()

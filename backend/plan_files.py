@@ -34,6 +34,7 @@ _SAVE_AS = {
     "zip": "Take the plan out of the zip file first, please.",
 }
 _SAVE_AS |= {"heif": _SAVE_AS["heic"], "doc": _SAVE_AS["docx"], "ppt": _SAVE_AS["pptx"], "dwf": _SAVE_AS["dwg"], "dgn": _SAVE_AS["dwg"], "rar": _SAVE_AS["zip"], "7z": _SAVE_AS["zip"]}
+NO_LINES = "There are no lines of a floor plan in this file. Look whether the layer with the walls is switched on, and save it again. Or describe the building in words above."
 Text = Tuple[str, float, float, float]  # words, x and y of the middle, height
 _CUTS = {**dict.fromkeys((b"\x89PNG", b"\xff\xd8\xff", b"RIFF", b"GIF8", b"BM", b"II*\x00", b"MM\x00*"), "picture"), b"%PDF": "pdf"}
 
@@ -171,10 +172,14 @@ class _Paper:
             if len(self.lines) > MOST_SHAPES:
                 raise ValueError("There is too much in this drawing. Save only the floor plan, please.")
 
+    def enough(self) -> bool:
+        """Four walls, whether they are four lines or one line around a room."""
+        return sum(len(line) - 1 for line in self.lines) >= 4
+
     def sheets(self, metre: float = 0.0, metre_from: str = "") -> List[Dict[str, Any]]:
         """Each plan in the drawing as large as possible: programs often put all floors beside each other."""
-        if len(self.lines) < 4:
-            raise ValueError("There are no lines of a floor plan in this file.")
+        if not self.enough():
+            raise ValueError(NO_LINES)
         groups = sorted(_apart(self.lines), key=len, reverse=True)
         groups = [g for g in groups if len(g) > max(8, len(groups[0]) / 12)] or groups[:1]
         too_many(len(groups), "plans beside each other")
@@ -198,7 +203,7 @@ class _Paper:
         y0, y1 = _without_strays(ys)
         longest = max(x1 - x0, y1 - y0)
         if longest <= 0:
-            raise ValueError("There are no lines of a floor plan in this file.")
+            raise ValueError(NO_LINES)
         zoom, edge = 1440 / longest, 80
         picture = np.full((round((y1 - y0) * zoom) + 2 * edge, round((x1 - x0) * zoom) + 2 * edge), 255, np.uint8)
 
@@ -272,8 +277,8 @@ def _dxf(data: bytes) -> List[Dict[str, Any]]:
         if isinstance(exc, ValueError) and str(exc).startswith("There"):
             raise
         raise ValueError("This DXF file cannot be read. Save it again as DXF (R2010 or later), please.") from exc
-    if len(paper.lines) < 4:
-        raise ValueError("There are no lines of a floor plan in this file.")
+    if not paper.enough():
+        raise ValueError(NO_LINES)
     unit = _METRES.get(int(document.header.get("$INSUNITS", 0) or 0), 0.0)
     xs = sorted(p[0] for line in paper.lines for p in line)
     long = _without_strays(xs)[1] - _without_strays(xs)[0]
