@@ -1,12 +1,22 @@
 """Questions about rooms in Hindi, Gujarati and in both written with Latin letters, and questions that go on from the one before. Without any language model."""
 
+import re
 import unittest
+from collections import Counter
+from pathlib import Path
 
 from backend.other_languages import in_english, what_is_unclear
 from tests.campus_case import CampusCase
 
 
 class TestReading(unittest.TestCase):
+    def test_no_name_is_given_twice_in_a_file(self) -> None:
+        """The second one silently replaced the first, twice in one evening."""
+        for file in Path("backend").glob("*.py"):
+            text = file.read_text(encoding="utf-8")
+            names = Counter(re.findall(r"^([A-Za-z_]\w*)(?:: [^=\n]+)? = ", text, re.M) + re.findall(r"^def (\w+)", text, re.M))
+            self.assertEqual([n for n, count in names.items() if count > 1], [], file.name)
+
     def test_the_same_question_in_many_ways(self) -> None:
         for said, meant in (
             ("kal 3 baje kaunsa room khali hai 40 logon ke liye?", "which rooms are free tomorrow at 3 pm for 40 people?"),
@@ -111,7 +121,7 @@ class TestTheAssistant(CampusCase):
         self.ask("Which rooms are free tomorrow at 3 pm for 100 people?")
         on = self.ask("And the day after tomorrow?")["response"]
         self.assertIn("S102", on)
-        self.assertNotIn("did not understand", on)
+        self.assertNotIn("do not know that", on)
         self.ask("What is on in A101 tomorrow?")
         other = self.ask("What about A102?")["response"]
         self.assertEqual(other, self.ask("What is on in A102 tomorrow?")["response"])
@@ -129,7 +139,7 @@ class TestTheAssistant(CampusCase):
 
     def test_another_person_does_not_go_on_from_it(self) -> None:
         self.ask("Which rooms are free tomorrow at 3 pm for 100 people?")
-        self.assertIn("did not understand", self.ask("And the day after tomorrow?", self.teacher)["response"])
+        self.assertIn("do not know that", self.ask("And the day after tomorrow?", self.teacher)["response"])
 
     def test_a_change_is_never_repeated_by_going_on(self) -> None:
         self.ask("Book A101 tomorrow 3 to 4 pm for Physics", self.teacher)

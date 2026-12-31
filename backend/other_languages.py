@@ -209,3 +209,218 @@ def _read(text: str) -> Optional[str]:
     if code and _LESSON.search(low):
         return f"what is on in {code}{_when(low, code)[1] or ' now'}?"
     return None
+
+
+# ---- Which language a sentence is in, and the two sentences that the assistant says without a language model ----
+_LATIN = {  # (words that only this language has, words that English has as well or that two of them share, letters)
+    "de": (r"der|das|dem|des\s+\w+s|ist|sind|ein|eine[nmrs]?|und|für|wie|wo|wer|wann|warum|wieso|wieviel|wohin|welche[rsnm]?|viele?|nicht|ich|wir|gibt|uhr|bitte|kann|kannst|können|könnte[nst]?|darf|dürfen|kostet|kosten|bis|zum|zur|zu|vom|von|werden|wird|wurden?|mir|mich"
+           r"|mein(?:e[nmrs]?)?|unser(?:e[nmrs]?)?|ihr(?:e[nmrs]?)?|sie|es|habe[nt]?|sein|auch|nur|noch|schon|mit|ohne|nach|vor|bei|auf|aus|über|unter|oder|aber|wenn|weil|dass|dann|hier|dort|heute|gestern|übermorgen|montags?|dienstags?|mittwochs?|donnerstags?|freitags?|samstags?|sonntags?"
+           r"|stunden?|tage?n?|wochen?|minuten|monate?|jahre?|zimmern?|raum|räume[ns]?|gebühr(?:en)?|öffnet|öffnen|geöffnet|geschlossen|erlaubt|verboten|muss|müssen|soll|sollen|möchte|jemand|niemand|keine?[nmrs]?|alle[nrs]?|etwas|nichts|prüfung(?:en)?|bibliothek|fahrr[aä]d(?:er)?|studierende[nr]?|gern|bezahlen|bekomme[nt]?|brauche[nt]?|passt|passen|reicht|reichen|leuten?|personen|frei|plätzen?|sitzplätze|stühle", r"die|was|den|im|am|hat|man|war|mal|morgen|so|will", r"[äöüß]"),
+    "fr": (r"le|les|du|est|sont|une|que|qui|quoi|quelle?s?|combien|où|quand|comment|pourquoi|je|nous|vous|tu|dans|pour|puis|peut|peux|pouvons|ne|il|elle|demain|hier|aujourd|au|aux|mes|ses|ces|cet(?:te)?|son|sa|votre|vos|notre|nos|leurs?|avec|sans|chez|sous|vers|très|aussi|être|avoir|avez|avons|suis|est-ce|peut-on|puis-je|y\s+a-t-il"
+           r"|sommes|dois|doit|faut|autorisée?s?|interdite?s?|ouverte?s?|fermée?s?|ouvre|ferme|ouvrir|coûtent?|heures?|jours?|semaines?|salles?|chambres?|clé|étudiante?s?|examens?|bibliothèque|cantine|gratuite?s?|vélos?|lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche|si|s'il|pleut|animaux|personnes|gens|chaises|[ldjnmcsq]['’]\w+", r"la|des|un|et|pas|mon|ma|sur|de|plus|on|se|y|en|a", r"[çèêëœùûîïâ]"),
+    "es": (r"el|los|las|del|es|está|están|son|una|que|qué|cuánt[oa]s?|cuál(?:es)?|cuándo|quién(?:es)?|dónde|cómo|hay|para|por|puedo|puedes?|pueden?|podemos|mañana|mi|mis|al|tengo|tiene[ns]?|tenemos|ser|estar|con|sin|sobre|entre|hasta|desde|muy|más|menos|también|como|pero|ya|su|sus|tus|este|esta|estos|estas"
+           r"|lo|horas?|días?|semanas?|aulas?|habitaci(?:ón|ones)|llaves?|cuestan?|abren?|cierran?|abiert[oa]s?|cerrad[oa]s?|permit(?:id[oa]s?|en?)|exámenes|biblioteca|comedor|bicicletas?|estudiantes?|necesito|quiero|hoy|ayer|personas|gente|caben?|sillas|lunes|martes|miércoles|jueves|viernes|sábado|domingo|mascotas?|llueve|si", r"la|un|de|no|se|y|en|me|gratis|examen|a", r"[¿¡ñáíóú]"),
+    "hinglish": (r"hai|hain|ka|ki|ke|kitn[aei]|kaun(?:s[aei])?|kya|kaise|kyun?|kab|kahan?|mein|nahin?|liye|kal|aaj|tak|karo|karna|karte|kar|chahiye|baje|mera|meri|mere|mujhe|hum|humko|aap|tum|yeh|ye|woh|wo|kuch|raha|rahi|rahe|sab|sabse|hoga|hogi|honge|hota|hoti|sakt[aei]|mileg[aei]|milt[aei]|lagt[aei]|lagenge|lageg[aei]"
+                 r"|khul[aei]|khult[aei]|khuleg[aei]|gaya|gayi|gaye|jaldi|abhi|wal[aei]|bhi|agar|toh|paisa|paise|rupaye|din|ghante|kamra|kamre|dena|dene|deni|lena|lene", r"ko|se|ho|band|me|pe|par|do|to|ya|hum|koi", ""),
+}
+_FOUND = {name: (re.compile(rf"(?<![\w'’])(?:{own})(?![\w-])", re.I), re.compile(rf"(?<![\w'’])(?:{shared})(?![\w-])", re.I), re.compile(letters, re.I) if letters else None) for name, (own, shared, letters) in _LATIN.items()}
+_MARATHI = re.compile(r"आहे|नाही|किती|कधी|कोण(?:ता|ती|ते|त्या)|दिवशी|वाजता|उद्या|(?:^|\s)मी(?=\s)|येईल|घेतल|(?:^|\s)काय(?=[\s?]|$)|पर्यंत|पाहिजे|(?:हो|जा|अस|शक|लाग|मिळ|दे|ये)त(?:ो|ात)(?=[\s?।.]|$)|असते|शकते|मला|माझ|तुम्ही|आम्ही|कुठे|मध्ये|साठी|आणि|(?:चा|ची|चे|च्या)(?=[\s,.?!।]|$)|ळ")
+_ENGLISH = re.compile(
+    r"\b(?:the|is|are|what|which|how|who|when|where|why|does|did|can|could|may|for|with|my|and|or|of|you|your|it|we|our|there|this|that|has|have|had|from|to|an|at|i|i'm|please|if|not|any|much|many|will|would|should|must|get|need|open|closed|cost|room|rooms|after|before|until|today|tomorrow|day|days|be|been|free|student|students)\b", re.I)
+_ENGLISH_TOO = re.compile(r"\b(?:a|in|on|am|was|no|so|do|me|die|hat|man|war)\b", re.I)
+
+
+def language_of(text: str) -> str:
+    """hi, mr, gu, ta, bn, de, fr, es, hinglish, or en for everything else."""
+    scripts = [unicodedata.name(c, "").split(" ")[0] for c in text if c.isalpha()]
+    for script, language in (("GUJARATI", "gu"), ("TAMIL", "ta"), ("BENGALI", "bn"), ("DEVANAGARI", "mr" if _MARATHI.search(text) else "hi")):
+        if scripts.count(script) > 0.3 * len(scripts):
+            return language
+    best, sure = _latin_language(text)
+    return best if sure > 0 else "en"
+
+
+def _latin_language(text: str) -> Tuple[str, int]:
+    """The language that the small words speak for, and by how much more than for English."""
+    counts = {name: 2 * len(own.findall(text)) + len(shared.findall(text)) + (2 * len(set(letters.findall(text.lower()))) if letters else 0) for name, (own, shared, letters) in _FOUND.items()}
+    best = max(counts, key=lambda name: counts[name])
+    own, _, letters = _FOUND[best]
+    only_shared = not own.search(text) and not (letters and letters.search(text.lower()))
+    return best, counts[best] - only_shared - 2 * len(_ENGLISH.findall(text)) - len(_ENGLISH_TOO.findall(text))
+
+
+def surely_foreign(text: str) -> bool:
+    """Whether a sentence is surely not English. One word that English has as well is not enough."""
+    return language_of(text) in ("hi", "mr", "gu", "ta", "bn") or _latin_language(text)[1] >= 2
+
+
+NAMES = {"hi": "Hindi", "mr": "Marathi", "gu": "Gujarati", "ta": "Tamil", "bn": "Bengali", "es": "Spanish", "fr": "French", "de": "German", "hinglish": "Hindi written with Latin letters (Hinglish)", "en": "English"}
+SAY = {
+    "unknown": {
+        "en": "I do not know that: neither the data of the campus nor the documents say it. The office can help.",
+        "hi": "यह मुझे नहीं पता: यह न कैंपस के डेटा में है, न दस्तावेज़ों में। कार्यालय मदद कर सकता है।",
+        "mr": "हे मला माहीत नाही: कॅम्पसच्या माहितीत किंवा कागदपत्रांत ते नाही. कार्यालय मदत करू शकेल.",
+        "gu": "આ મને ખબર નથી: કેમ્પસની માહિતીમાં કે દસ્તાવેજોમાં તે નથી. કાર્યાલય મદદ કરી શકે છે.",
+        "ta": "இது எனக்குத் தெரியவில்லை: வளாகத்தின் தரவிலோ ஆவணங்களிலோ இது இல்லை. அலுவலகம் உதவ முடியும்.",
+        "bn": "এটা আমার জানা নেই: ক্যাম্পাসের তথ্যে বা নথিতে এটি নেই। অফিস সাহায্য করতে পারে।",
+        "es": "No lo sé: no está ni en los datos del campus ni en los documentos. La oficina puede ayudar.",
+        "fr": "Je ne le sais pas : ce n'est ni dans les données du campus ni dans les documents. Le secrétariat peut vous aider.",
+        "de": "Das weiß ich nicht: Es steht weder in den Daten des Campus noch in den Dokumenten. Das Büro kann helfen.",
+        "hinglish": "Yeh mujhe nahi pata: yeh na campus ke data mein hai, na documents mein. Office madad kar sakta hai.",
+    },
+    "press": {
+        "en": "I have not done anything yet. If this is what you want, press it.",
+        "hi": "मैंने अभी कुछ नहीं किया है। अगर आप यही चाहते हैं, तो इसे दबाएँ।",
+        "mr": "मी अजून काहीही केलेले नाही. तुम्हाला हेच हवे असेल तर ते दाबा.",
+        "gu": "મેં હજી કંઈ કર્યું નથી. જો તમારે આ જ જોઈતું હોય તો તેને દબાવો.",
+        "ta": "நான் இன்னும் எதுவும் செய்யவில்லை. இதுதான் வேண்டுமென்றால், இதை அழுத்துங்கள்.",
+        "bn": "আমি এখনও কিছু করিনি। এটাই চাইলে, এটি চাপুন।",
+        "es": "Todavía no he hecho nada. Si es esto lo que quieres, púlsalo.",
+        "fr": "Je n'ai encore rien fait. Si c'est bien ce que vous voulez, appuyez dessus.",
+        "de": "Ich habe noch nichts getan. Wenn du das möchtest, drücke darauf.",
+        "hinglish": "Maine abhi kuch nahi kiya hai. Agar yahi chahiye, to ise dabaiye.",
+    },
+}
+
+
+_PLACE_IS = {
+    "hi": "कमरा {room} {house} इमारत में है, मंज़िल {floor}।", "mr": "खोली {room} {house} इमारतीत आहे, मजला {floor}.", "gu": "રૂમ {room} {house} મકાનમાં છે, માળ {floor}.", "ta": "அறை {room} {house} கட்டிடத்தில் உள்ளது, தளம் {floor}.",
+    "bn": "ঘর {room} {house} ভবনে আছে, তলা {floor}।", "es": "{room} está en {house}, planta {floor}.", "fr": "{room} se trouve dans {house}, étage {floor}.", "de": "{room} ist in {house}, Etage {floor}.",
+    "hinglish": "{room} {house} mein hai, floor {floor}.",
+}
+
+
+def place_in_words(answer: str, question: str) -> str:
+    """Where a room is, in the language of the question and without a language model. "" if the answer says anything else."""
+    found = re.fullmatch(r"(?:Directions to [^:]+: )?(?P<room>[\w-]+) is (?:an? [\w /-]+ for \d+ people(?:, with [^,]+)?, )?in (?P<house>[^.,]+), Floor (?P<floor>-?\w+)\.", answer.strip())
+    form = _PLACE_IS.get(language_of(question))
+    return form.format(**found.groupdict()) if found and form else ""
+
+
+# The words that a small model mixes up when it writes in an Indian language: it made a Saturday of almost every Friday. In the order of _WRITTEN.
+_WRITTEN = ("hi", "gu", "mr", "ta", "bn")
+_WORDS_FOR: Tuple[Tuple[str, str, Tuple[str, ...]], ...] = (
+    ("Monday", r"mon(?:days?)?", ("सोमवार", "સોમવાર", "सोमवार", "திங்கட்கிழமை", "সোমবার")), ("Tuesday", r"tue(?:s(?:days?)?)?", ("मंगलवार", "મંગળવાર", "मंगळवार", "செவ்வாய்க்கிழமை", "মঙ্গলবার")),
+    ("Wednesday", r"wed(?:nesdays?)?", ("बुधवार", "બુધવાર", "बुधवार", "புதன்கிழமை", "বুধবার")), ("Thursday", r"thu(?:rs(?:days?)?)?", ("गुरुवार", "ગુરુવાર", "गुरुवार", "வியாழக்கிழமை", "বৃহস্পতিবার")),
+    ("Friday", r"fri(?:days?)?", ("शुक्रवार", "શુક્રવાર", "शुक्रवार", "வெள்ளிக்கிழமை", "শুক্রবার")), ("Saturday", r"sat(?:urdays?)?", ("शनिवार", "શનિવાર", "शनिवार", "சனிக்கிழமை", "শনিবার")),
+    ("Sunday", r"sun(?:days?)?", ("रविवार", "રવિવાર", "रविवार", "ஞாயிற்றுக்கிழமை", "রবিবার")),
+    ("today", r"today", ("आज", "આજે", "आज", "இன்று", "আজ")), ("tomorrow", r"tomorrow", ("कल", "આવતીકાલે", "उद्या", "நாளை", "আগামীকাল")),
+    ("room", r"rooms?", ("कमरा", "રૂમ", "खोली", "அறை", "ঘর")), ("seats", r"seats?", ("सीटें", "બેઠકો", "जागा", "இருக்கைகள்", "আসন")), ("floor", r"floors?", ("मंज़िल", "માળ", "मजला", "தளம்", "তলা")),
+    ("class", r"class(?:es)?|lessons?", ("क्लास", "વર્ગ", "वर्ग", "வகுப்பு", "ক্লাস")),
+    ("at most", r"at most|up to", ("ज़्यादा से ज़्यादा", "વધુમાં વધુ", "जास्तीत जास्त", "அதிகபட்சம்", "সর্বাধিক")), ("at least", r"at least", ("कम से कम", "ઓછામાં ઓછા", "कमीत कमी", "குறைந்தபட்சம்", "কমপক্ষে")),
+    ("at the same time", r"at the same time|together", ("एक साथ", "એક સાથે", "एकाच वेळी", "ஒரே நேரத்தில்", "একসঙ্গে")),
+    ("is free (nobody is in it)", r"rooms? (?:is|are) free|(?-i:[A-Z]{1,4}-?\d+) is free", ("खाली है", "ખાલી છે", "रिकामी आहे", "காலியாக உள்ளது", "খালি আছে")),
+    ("is taken", r"is (?:taken|booked)", ("बुक है", "બુક છે", "बुक आहे", "பதிவு செய்யப்பட்டுள்ளது", "বুক করা আছে")),
+)
+
+
+_DAYS_IN = {
+    **{language: tuple(theirs[at] for _, _, theirs in _WORDS_FOR[:7]) for at, language in enumerate(_WRITTEN)},
+    "es": ("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"), "fr": ("lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"),
+    "de": ("Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"),
+}
+
+
+def words_for(english: str, language: str, only_days: bool = False) -> str:
+    """ "Friday = शुक्रवार, seats = सीटें" for the words of this text that a small model gets wrong in this language, or nothing."""
+    if language in _DAYS_IN and language not in _WRITTEN:
+        return ", ".join(f"{name} = {theirs}" for (name, pattern, _), theirs in zip(_WORDS_FOR, _DAYS_IN[language]) if re.search(rf"\b(?:{pattern})\b", english, re.I))  # noqa: B905 - only the days
+    if language not in _WRITTEN:
+        return ""
+    at = _WRITTEN.index(language)
+    return ", ".join(f"{name} = {theirs[at]}" for name, pattern, theirs in (_WORDS_FOR[:7] if only_days else _WORDS_FOR) if re.search(rf"\b(?:{pattern})\b", english, re.I))
+
+
+def say(what: str, question: str) -> str:
+    """One of the sentences above, in the language of the question."""
+    return SAY[what][language_of(question)]
+
+
+# The words for a day, because a small model leaves them out when it translates ("कल 3 बजे" became "at 3 o'clock"), and then the wrong day would be booked.
+# कल and কাল also mean yesterday, so they count only where nothing speaks of the past.
+_DAY_IN = (
+    ("the day after tomorrow", r"übermorgen|après-demain|pasado\s+mañana|परसों|परवा|પરમ\s?દિવસે|நாளை\s?மறுநாள்|নাளை\s?மறுதினம்|পরশু|parso|parson"),
+    ("tomorrow", r"morgen(?!s)|demain|(?<!la )(?<!pasado )mañana|कल|उद्या|(?:આવતી\s?)?(?<!ગઈ )(?<!ગઈ)કાલે|நாளை|আগামী\s?কাল|কাল|kal|kaale"),
+    ("on Monday", r"montag|lundi|lunes|सोमवार\w*|સોમવાર\w*|திங்கட்?\w*|সোমবার\w*|somvaa?r"), ("on Tuesday", r"dienstag|mardi|martes|मंगलवार\w*|मंगळवार\w*|મંગળવાર\w*|செவ்வாய்\w*|মঙ্গলবার\w*|mangalvaa?r"),
+    ("on Wednesday", r"mittwoch|mercredi|miércoles|बुधवार\w*|બુધવાર\w*|புதன்\w*|বুধবার\w*|budhvaa?r"), ("on Thursday", r"donnerstag|jeudi|jueves|गुरुवार\w*|गुरूवार\w*|ગુરુવાર\w*|வியாழ\w*|বৃহস্পতিবার\w*|guruvaa?r"),
+    ("on Friday", r"freitag|vendredi|viernes|शुक्रवार\w*|શુક્રવાર\w*|வெள்ளி\w*|শুক্রবার\w*|shukravaa?r"), ("on Saturday", r"samstag|sonnabend|samedi|sábado|शनिवार\w*|શનિવાર\w*|சனிக்?\w*|শনিবার\w*|shanivaa?r"),
+    ("on Sunday", r"sonntag|dimanche|domingo|रविवार\w*|રવિવાર\w*|ஞாயிறு?\w*|রবিবার\w*|ravivaa?r"),
+)
+_DAY_NAMED = [(english, re.compile(rf"(?<![\w])(?:{words})(?![\w])", re.I)) for english, words in _DAY_IN]
+_A_DAY = re.compile(r"\b(?:today|tonight|tomorrow|yesterday|(?:mon|tues|wednes|thurs|fri|satur|sun)days?|\d{4}-\d\d-\d\d|\d{1,2}(?:st|nd|rd|th)?\s+(?:january|february|march|april|may|june|july|august|september|october|november|december))\b", re.I)
+_IT_WAS = re.compile(r"\b(?:was|were|did|had|went|yesterday|ago|last)\b", re.I)
+
+
+def with_its_day(question: str, english: str) -> str:
+    """The translation, with the day in it if the question names one and the translation lost it."""
+    meant = [day for day, words in _DAY_NAMED if words.search(question)]
+    if "the day after tomorrow" in meant and re.search(r"(?<!after )\btomorrow\b", english):
+        return re.sub(r"(?<!after )\btomorrow\b", "the day after tomorrow", english, count=1)
+    if "the day after tomorrow" in meant:
+        meant = [day for day in meant if day != "tomorrow"]
+    if len(meant) == 1 and "tomorrow" in meant[0] and not _IT_WAS.search(english):  # "परसों" became "on Saturday", and nobody spoke of a Saturday
+        english = re.sub(r"\bon\s+(?:mon|tues|wednes|thurs|fri|satur|sun)day\b", meant[0], english, count=1, flags=re.I)
+        if not re.search(r"\baaj\b|आज|આજ|இன்று|আজ|\b(?:heute|hoy|aujourd'hui)\b", question, re.I):  # and "tomorrow" may not become today
+            english = re.sub(r"\btoday\b", meant[0], english, count=1, flags=re.I)
+    if len(meant) != 1 or _A_DAY.search(english) or meant[0] == "tomorrow" and _IT_WAS.search(english):
+        return english
+    end = re.search(r"[\s.?!]*$", english)
+    at = end.start() if end else len(english)
+    return f"{english[:at]} {meant[0]}{english[at:].strip()}"
+
+
+_AFTER_NOON = re.compile(r"\b(?:nachmittags?|abends?|après-midi|soir|tarde|noche|dopahar|shaam|sham|raat)\b|दोपहर|शाम|रात|दुपार|संध्याकाळ|सायंकाळ|બપોર|સાંજ|રાત|மதிய|மாலை|இரவு|দুপুর|বিকেল|বিকাল|সন্ধ্যা|রাত", re.I)
+_BEFORE_NOON = re.compile(r"\b(?:morgens|vormittags?|matin|(?:de|por|en)\s+la\s+mañana|subah|savere|frühs?)\b|सुबह|सवेरे|सकाळ|સવાર|காலை|সকাল|ভোর", re.I)
+
+
+def with_its_half(question: str, english: str) -> str:
+    """ "from 02:00 to 03:00" as "from 14:00 to 15:00", if the question says that it is in the afternoon or evening. "13 Uhr nachmittags" has it already."""
+    if not _AFTER_NOON.search(question) or _BEFORE_NOON.search(question) or re.search(r"\b(?:1[3-9]|2[0-3])\s*(?:[:.h]|uhr)|\bafternoon|\bevening|\bnight|\bpm\b", f"{question} {english}", re.I):
+        return english
+    return re.sub(r"(?<![\d:])0?([1-9]|1[01]):([0-5]\d)(?![\d:])", lambda m: f"{int(m[1]) + 12}:{m[2]}", english)
+
+
+_HOUSE = re.compile(r"\b(?:building|block|imaa?rat|gebäude|haus|edificio|bâtiment|immeuble)\b|इमारत|बिल्डिंग|भवन|બિલ્ડિંગ|ઇમારત|મકાન|கட்டிட|கட்டட|ভবন|বিল্ডিং|দালান", re.I)
+_A_ROOM = re.compile(r"\b[A-Z]{1,4}-?\d{1,4}[A-Z]?\b")
+
+
+def with_its_place(question: str, english: str) -> str:
+    """The question for the building of one room, if the translation asks something else about that room ("R20 kaun si building mein aata hai?")."""
+    rooms = set(_A_ROOM.findall(question))
+    if len(rooms) != 1 or not _HOUSE.search(question) or re.search(r"\b(?:where|building|block|house|floor|directions?|way)\b", english, re.I) or len(question.split()) > 9:
+        return english
+    return f"In which building is {rooms.pop()}?"
+
+
+_LOST = re.compile(r"\bkho\s+(?:ga|di)|\bgum\s+(?:ho|ga)|\bperd(?:ido|ida|í|u|ue)\b|\bverloren\b|खो\s?(?:ग|दि)|गुम|हरव|ખોવા|ખોઈ|தொலை|হারি", re.I)
+
+
+def with_what_is_lost(question: str, english: str) -> str:
+    """ "bus pass kho gaya, naya kitne ka?" became "How much is a new bus pass?", and a new one costs something else than one for a lost one."""
+    if not _LOST.search(question) or re.search(r"\b(?:lost|lose|loses|losing|missing|misplaced|gone)\b", english, re.I):
+        return english
+    return f"I have lost it. {english}"
+
+
+_SHORT_DAYS = {"mon": "Monday", "tue": "Tuesday", "wed": "Wednesday", "thu": "Thursday", "fri": "Friday", "sat": "Saturday", "sun": "Sunday"}
+
+
+def weekdays_in(text: str) -> set[str]:
+    """The days of the week that a text names, in English."""
+    return {day.removeprefix("on ") for day, words in _DAY_NAMED if day.startswith("on ") and words.search(text)} | {f"{d}day".capitalize() for d in re.findall(r"\b(mon|tues|wednes|thurs|fri|satur|sun)days?\b", text.lower())} | {
+        _SHORT_DAYS[d] for d in re.findall(r"\b(mon|tue|wed|thu|fri|sat|sun) \d{1,2}\b", text.lower())}  # "Thu 31 Dec"
+
+
+def with_right_day(said: str, english: str, language: str) -> str:
+    """ "los martes y viernes" for "on Tuesdays and Saturdays": if exactly one day is wrong and exactly one is missing, it is that one."""
+    there, wanted = weekdays_in(said), weekdays_in(english)
+    wrong, missing = there - wanted, wanted - there
+    if len(wrong) != 1 or len(missing) != 1 or language not in _DAYS_IN:
+        return said
+    pattern = next(words for day, words in _DAY_NAMED if day == f"on {next(iter(wrong))}")
+    right = _DAYS_IN[language][[name for name, _, _ in _WORDS_FOR[:7]].index(next(iter(missing)))]
+
+    def put(m: re.Match[str]) -> str:
+        many = language == "es" and right[-1] == "o" and re.search(r"\blos\s[^.]{0,30}$", said[:m.start()])
+        return right + ("s" if many else "")
+    return pattern.sub(put, said)

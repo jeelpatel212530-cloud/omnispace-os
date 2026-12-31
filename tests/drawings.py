@@ -32,17 +32,22 @@ def _slanting(width: int, height: int, step: int, ink: int) -> Grey:
     return sheet
 
 
-def draw(layout: Dict[str, Any], floor: int = 1, walls: str = "solid", scale: float = 24, labels: bool = True, furniture: bool = True, sizes: bool = False, desks: bool = False, hatched: bool = False, windows: bool = False, margin: int = 90, seed: int = 1) -> Grey:
+def size_of_words(text: str, wide: float, scale: float) -> float:
+    """In pixels, so that they fit into a room that is `wide` pixels wide."""
+    return min(0.6 * scale, wide / max(len(line) for line in text.split("\n")) * 1.6)
+
+
+def draw(layout: Dict[str, Any], floor: int = 1, walls: str = "solid", scale: float = 24, labels: bool = True, furniture: bool = True, sizes: bool = False, desks: bool = False, hatched: bool = False, windows: bool = False, margin: int = 90, seed: int = 1, font: str = "sans") -> Grey:
     """
     One floor as a picture. `walls`: "solid" (thick black), "double" (two thin lines) or "thin" (one line). `scale`: pixels for a metre.
     `desks`: long benches drawn as rows of touching boxes. `hatched`: slanting lines inside of double walls.
-    `windows`: most of each outer wall is glass, drawn as three fine lines across the opening.
+    `windows`: most of each outer wall is glass, drawn as three fine lines across the opening. `font`: the file of another one than the usual.
     """
     luck = random.Random(seed)
     parts = [p for p in layout["parts"] if p["floor"] == floor]
     width, depth = max(p["x"] + p["w"] for p in parts), max(p["y"] + p["d"] for p in parts)
     picture = paper(round(width * scale) + 2 * margin, round(depth * scale) + 2 * margin)
-    d = Pen(picture)
+    d = Pen(picture, font)
     half = {"solid": 0.12, "double": 0.12, "thin": 0.03}[walls] * scale
 
     def at(x: float, y: float) -> Tuple[float, float]:
@@ -124,7 +129,7 @@ def draw(layout: Dict[str, Any], floor: int = 1, walls: str = "solid", scale: fl
             text = f"{p['code']}\n{p['name']}" if p.get("code") else p["name"]
             if sizes:
                 text += f"\n{p['w']:.1f} x {p['d']:.1f} m"
-            d.text(((x1 + x2) / 2, (y1 + y2) / 2), text, min(0.6 * scale, (x2 - x1) / max(len(t) for t in text.split("\n")) * 1.6), paper=True)
+            d.text(((x1 + x2) / 2, (y1 + y2) / 2), text, size_of_words(text, x2 - x1, scale), paper=True)
     (x1, y1), (x2, y2) = at(0, 0), at(width, depth)  # a line with the length, outside
     d.line((x1, y1 - 45, x2, y1 - 45), fill=0, width=1)
     for x in (x1, x2):

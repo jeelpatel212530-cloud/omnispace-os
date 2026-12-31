@@ -1,0 +1,556 @@
+"""
+What a number in an answer stands for: "20 minutes" and "20 seconds" are not the same, and neither are 23:00 and 11 am. In the ten languages that
+people ask the assistant in. backend/assistant_model.py checks a model's answer with it, and tests/assistant_exam.py marks one.
+"""
+
+from __future__ import annotations
+
+import re
+import unicodedata
+from datetime import date
+from typing import Dict, List, NamedTuple, Optional, Sequence, Tuple
+
+_UNITS: Tuple[Tuple[str, str], ...] = (
+    ("percent", r"%|per\s?cent\b|prozent\b|pour\s?cent\b|por\s?ciento\b|प्रतिशत|फ़ीसदी|फीसदी|टक्के|ટકા|சதவீத|சதவிகித|শতাংশ|parsent\b"),
+    ("second", r"seconds?\b|secs?\b|sekunden?\b|secondes?\b|segundos?\b|सेकंड|सेकेंड|સેકન્ડ|વિપળ|விநாடி|நொடி|সেকেন্ড"),
+    ("minute", r"minutes?\b|mins?\b|minuten?\b|minutos?\b|मिनट|मिनिट|મિનિટ|நிமிட|মিনিট|minat\b"),
+    ("hour", r"hours?\b|hrs?\b|stunden?\b|heures?\b|horas?\b|घंट|घण्ट|तास|કલાક|மணி\s*நேர|ঘণ্টা|ঘন্টা|ghant[ae]\b"),
+    ("clock", r"o'?clock\b|uhr\b|baje\b|बजे|बजकर|वाजत|वाजे|વાગ્ય|વાગે|மணி|টা(?:য়|র)?(?=[\s,.?!।]|$)"),
+    ("day", r"(?:working\s?)?days?\b|(?:werk|arbeits)?tag(?:e|en|es)?\b|jours?\b|d[ií]as?\b|दिन|दिवस|દિવસ|நாட்கள|நாளை?\b|நாள்|দিন|কার্যদিবস|দিবস|din\b|dino[nm]?\b"),
+    ("week", r"weeks?\b|wochen?\b|semaines?\b|semanas?\b|हफ़्?त|सप्ताह|आठवड|અઠવાડિય|வார|সপ্তাহ|haft[ae]\b"),
+    ("month", r"months?\b|monat(?:e|en|s)?\b|mois\b|mes(?:es)?\b|महीन|माह|महिन|મહિન|மாத|মাস|mahin[ae]\b"),
+    ("year", r"years?\b|jahr(?:e|en|es)?\b|ans?\b|années?\b|años?\b|साल|वर्ष|વર્ષ|ஆண்டு|வருட|বছর|saal\b"),
+    ("watt", r"watts?\b|w\b|वॉट|वाट|વોટ|வாட்|ওয়াট"),
+    ("kilogram", r"kilo(?:gram(?:me|m)?s?|s)?\b|kgs?\b|किलो(?:ग्राम)?|કિલો(?:ગ્રામ)?|கிலோ|কেজি|কিলো"),
+    ("rupee", r"rupees?\b|rs\b\.?|inr\b|₹|rupien?\b|roupies?\b|rupias?\b|रुपय|रुपए|रुपये|रू|रु\b\.?|રૂપિય|રૂ\b\.?|ரூபாய|ரூ\b\.?|টাকা|রুপি|rupa(?:ye|y|iye|iya)\b|rupiya\b"),
+    ("small money", r"pais[ea]\b|cents?\b|पैसे|पैसा|પૈસા|பைசா|পয়সা"),
+    ("other money", r"dollars?\b|\$|euros?\b|€|pounds?\b|£|dólar(?:es)?\b|डॉलर|यूरो|ડોલર|டாலர்|ডলার"),
+)
+_COMPARED = {"percent": "percent", "minute": "minutes", "hour": "hours", "day": "days", "week": "weeks", "month": "months", "year": "years", "watt": "watts", "kilogram": "kilograms"}
+_IN_SMALLER = {"week": (7, "day"), "day": (24, "hour"), "hour": (60, "minute"), "year": (12, "month"), "month": (30, "day")}
+_ONE_OF = re.compile(r"\b(for|after|another|takes?|need|about|almost|nearly|over|within|of)\s+(?:about\s+|almost\s+|nearly\s+|over\s+)?(?:an?|the)\s+(?:whole\s+|full\s+|entire\s+)?(minute|hour|day|week|month|year)\b", re.I)
+_BEFORE = {"₹": "rupee", "rs": "rupee", "inr": "rupee", "रु": "rupee", "રૂ": "rupee", "ரூ": "rupee", "$": "other money", "€": "other money", "£": "other money"}
+_UNIT = re.compile("|".join(f"(?P<u{n}>{pattern})" for n, (_, pattern) in enumerate(_UNITS)), re.I)
+_NUMBER = re.compile(r"(?P<before>₹|\$|€|£|\b(?:rs|inr)\b\.?|रु\.?|રૂ\.?|ரூ\.?)?\s*(?<![\w:.])(?P<n>\d+(?:\.\d+)?)(?!\d|[:.]\d)", re.I)
+_BETWEEN = re.compile(r"[\s\u00a0-]*(?!(?:and|or|und|oder|et|ou|y|o|और|या|અને|per|a|for|in|at|to|bis|bei)\b)(?:[^\W\d_][\w\u0900-\u0dff]*[\s\u00a0-]+)?", re.I)
+
+
+def digits(text: str) -> str:
+    """Digits of every script as 0 to 9, and thousands without a sign between them: 1,250 and 1.250 and 1 250 are 1250."""
+    text = "".join(str(unicodedata.digit(c)) if c.isdigit() and not c.isascii() else c for c in text)
+    return re.sub(r"(?<![\w.,])([1-9]\d{0,2}(?:([,.\u202f\u00a0 ])\d{2,3}(?!\d))*?([,.\u202f\u00a0 ])\d{3})(?![\d])", lambda m: re.sub(r"\D", "", m[1]), text)
+
+
+def unit_at(text: str) -> str:
+    """The unit that these words begin with, or nothing."""
+    m = _UNIT.match(text)
+    return _UNITS[int(next(name for name, hit in m.groupdict().items() if hit)[1:])][0] if m else ""
+
+
+def quantities(text: str) -> List[Tuple[str, str]]:
+    """Every number with its unit, which is "" where none is said. Times of day are left out."""
+    text = digits(text)
+    found = []
+    for m in _NUMBER.finditer(text):
+        rest = text[m.end():]
+        unit = unit_at(rest.lstrip(" \u00a0-")) or unit_at(rest[_BETWEEN.match(rest).end():])  # type: ignore[union-attr]
+        found.append((m["n"], unit or _BEFORE.get((m["before"] or "").lower().rstrip("."), "")))
+    return found
+
+
+_AT_MOST = r"(?:nobody\b[^.]*\b(?:later|longer)\s+than|(?:lent|kept|borrowed|loaned|stored|valid)\s+(?:out\s+)?for(?:\s+up\s+to)?|renewed\s+after|(?:in|within|during|for)\s+the\s+first|within|up\s+to|at\s+most|(?:no|not)\s+(?:more|longer|later)\s+than|maximum(?:\s+of)?|until|till|before|by|not\s+after)"
+_AT_LEAST = r"(?:at\s+least|(?:a\s+)?minimum(?:\s+of)?|no\s+less\s+than|not\s+less\s+than)"
+
+
+_AT_MOST_LATE = re.compile(r"\b(?:nobody|not|no)\b[^.]*\blater\b|\b(?:minutes?|hours?|days?|weeks?)\s+late\b", re.I)
+
+
+def _so(sentence: str, limit: str, over: bool) -> str:
+    """What the comparison means, where the sentence gives a limit: "in the first 15 days", "at least 75 percent"."""
+    number = r"\s+(?:the\s+)?(?:first\s+)?" + re.escape(limit)
+    text = digits(sentence)
+    if re.search(_AT_MOST + number, text, re.I):
+        return ", so that is over the limit" if over else ", so that is within the limit"
+    if re.search(_AT_LEAST + number, text, re.I):
+        return ", so that is enough" if over else ", so that is not enough"
+    return ""
+
+
+def _so_at(sentence: str, clock: str, later: bool) -> str:
+    """The same for a time: "The last boat goes out at 17:20", "open from 10:15 to 17:45"."""
+    end = rf"(?:\blast\b[^.]{{0,40}}\bat|\b(?:closes?|ends?|shuts?|stops?)\s+(?:\w+\s+){{0,2}}?at|\bfrom\s+\d\d?:\d\d\s+to|\bbetween\s+\d\d?:\d\d\s+and)\s+{clock}"
+    begin = rf"(?:\b(?:opens?|starts?|begins?)\s+(?:\w+\s+){{0,2}}?at|\bfrom|\bbetween)\s+{clock}"
+    if later and re.search(end, sentence, re.I):
+        return ", so that is too late"
+    return ", so that is too early" if not later and re.search(begin, sentence, re.I) else _so(sentence, clock, later)
+
+
+_SINCE = re.compile(r"\bago\b|\b(?:minutes?|hours?|days?|weeks?|months?)\s+(?:too\s+)?late\b", re.I)
+_UNTIL = re.compile(r"\b(?:minutes?|hours?|days?|weeks?|months?)\s+(?:too\s+)?(?:early|before|ahead|in\s+advance)\b", re.I)
+_BEFORE_IT = re.compile(r"\b\d+\s+(?:\w+\s+)?(?:minutes?|hours?|days?|weeks?|months?)\s+(?:before|ahead|earlier|in\s+advance|beforehand)\b", re.I)
+_SINCE_IT = re.compile(r"\b\d+\s+(?:\w+\s+)?(?:minutes?|hours?|days?|weeks?|months?)\s+(?:after|late|later)\b", re.I)
+
+
+def _stems(text: str) -> "set[str]":
+    return {re.sub(r"(?<=[a-z]{3})(?:es|s)$", "", w) for w in re.findall(r"[a-z]{4,}", text.lower()) if not unit_at(w)}
+
+
+def _the_one_meant(question: str, sentence: str, unit: str) -> str:
+    """ "A camera is lent out for 4 days, a tripod for 9 days", for a question about the tripod: "A camera is lent out for 9 days", so that the right limit is taken."""
+    parts = [p for p in re.split(r",\s+(?:and\s+)?|;\s+|\s+(?:and|but|while)\s+", sentence) if any(u == unit for _, u in quantities(p))]
+    if len(parts) < 2:
+        return sentence
+    ours = [len(_stems(question) & _stems(p)) for p in parts]
+    best = ours.index(max(ours))
+    if not max(ours) or ours.count(max(ours)) > 1:
+        return sentence
+    theirs, first = next(n for n, u in quantities(parts[best]) if u == unit), next(n for n, u in quantities(parts[0]) if u == unit)
+    return parts[best] if best == 0 or re.search(_AT_MOST + "|" + _AT_LEAST, parts[best], re.I) and not re.search(r"^\S+\s+\S+\s+for\b", parts[best]) else re.sub(rf"\b{re.escape(first)}\b", theirs, digits(parts[0]), count=1)
+
+
+def compared(question: str, sources: Sequence[str]) -> List[str]:
+    """
+    "20 days is more than 15 days", for a question like "The term began 20 days ago, may I still change?". A small model takes 20 for less than 15 now
+    and then. `sources`: sentences, the ones closest to the question first; the first with the same unit counts.
+    """
+    said, words = [], _ONE_OF.sub(r"\1 1 \2", re.sub(r"\bhalf\s+an\s+hour\b", "30 minutes", in_digits(question), flags=re.I))  # "for a month" is a length too, "a month" alone may be a price
+    # "It began 40 minutes ago" is about what holds after the start, not about being there "20 minutes before the start"
+    side = _BEFORE_IT if _SINCE.search(words) else _SINCE_IT if _UNTIL.search(words) else None
+    sources = sorted(sources, key=lambda s: bool(side and side.search(digits(s))))
+    for n, unit in quantities(words):  # "three weeks ago" too
+        if unit not in _COMPARED:
+            continue
+        times, smaller = _IN_SMALLER.get(unit, (0, ""))
+        if re.search(rf"(?<!\d){re.escape(n)}\s+{unit}s?\s+(?:too\s+)?(?:late|overdue)\b", words, re.I) and not any(re.search(r"\blater?\b", s, re.I) and _AT_MOST_LATE.search(s) for s in sources):
+            continue  # "three days late" is not how long it was kept, so it is not within the 4 days
+        for sentence in (_the_one_meant(question, s, unit if any(u == unit for _, u in quantities(s)) else smaller) for s in sources):  # the closest that speaks of weeks, or of days where three weeks were asked about
+            called = unit if any(other == unit and float(m) != float(n) for m, other in quantities(sentence)) else smaller
+            number = float(n) if called == unit else float(n) * times
+            first = "" if called == unit else f"{n} {_COMPARED[unit] if n != '1' else unit} {'are' if n != '1' else 'is'} {number:g} {_COMPARED.get(called, '')}, and "
+            theirs = [m for m, other in quantities(sentence) if called and other == called and float(m) != number]
+            if theirs:
+                said += [f"{first}{number:g} {_COMPARED[called]} is {'more' if number > float(m) else 'less'} than {m} {_COMPARED[called]}{_so(sentence, m, number > float(m))}." for m in dict.fromkeys(theirs)][:2]
+                break
+    return list(dict.fromkeys(said))[:3]
+
+
+_OF_PEOPLE = re.compile(r"\b(?:we|there)\s+(?:are|will\s+be|would\s+be)\s+(?:only\s+|just\s+)?\d+\b|\b\d+\s+(?:of\s+us|people|persons|friends|students|members|players)\b", re.I)
+
+
+def counted(question: str, sources: Sequence[str]) -> List[str]:
+    """ "All five of my devices", when "up to 4 devices" are allowed: a count without a unit against the first limit for things or people."""
+    many = [int(n) for n, unit in quantities(in_digits(question)) if not unit and n.isdigit() and 1 < int(n) < 10_000]
+    if len(many) != 1:
+        return []
+    if _OF_PEOPLE.search(in_digits(question)):  # "We are three friends", when "a team has 4 to 7 members"
+        for sentence in sources:
+            for few, most, noun in re.findall(r"\b(\d+)\s*(?:to|-|–)\s*(\d+)\s+(members|people|persons|players|students|guests|participants)\b", digits(sentence), re.I):
+                if int(few) <= many[0] <= int(most):
+                    return [f"{many[0]} is within {few} to {most} {noun}, so that is within the limit."]
+                return [f"{many[0]} is {'less' if many[0] < int(few) else 'more'} than {few if many[0] < int(few) else most} {noun}, so that is {'not enough' if many[0] < int(few) else 'over the limit'}."]
+    for sentence in sources:  # "I have 20 pages", when it should be "between 8 and 15 pages"
+        for few, most, noun in re.findall(r"(?:\bbetween\s+(?=\d+\s+and)|\b(?=\d+\s*(?:to|-|–)))(\d+)\s*(?:and|to|-|–)\s*(\d+)\s+([a-z]{3,})\b", digits(sentence), re.I):
+            if not unit_at(noun) and re.search(rf"\b{many[0]}\s+(?:\w+\s+)?{re.escape(re.sub('s$', '', noun))}", in_digits(question), re.I):
+                if int(few) <= many[0] <= int(most):
+                    return [f"{many[0]} is within {few} to {most} {noun}, so that is within the limit."]
+                return [f"{many[0]} is {'less' if many[0] < int(few) else 'more'} than {few if many[0] < int(few) else most} {noun}, so that is {'not enough' if many[0] < int(few) else 'over the limit'}."]
+    for sentence in sources:
+        for limit, noun in re.findall(rf"\b{_AT_MOST}\s+(\d+)\s+([a-z]{{3,}})", digits(sentence), re.I):
+            if not unit_at(noun) and noun.lower() not in ("and", "the", "january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december") and int(limit) != many[0]:
+                over = many[0] > int(limit)
+                return [f"{many[0]} is {'more' if over else 'less'} than {limit} {noun}, so that is {'over' if over else 'within'} the limit."]
+    return []
+
+
+_WEEK = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+_AHEAD = re.compile(r"\b\d+\s+(?:\w+\s+)?days?\s+(?:ahead|before|in\s+advance|earlier|beforehand)\b", re.I)
+
+
+def days_ahead(question: str, today: str, sources: Sequence[str]) -> List[str]:
+    """ "Can I book the studio for the day after tomorrow?", when bookings are made 5 days ahead: that is 2 days ahead. `question` in English, `today` as Monday."""
+    rules = [s for s in sources if _AHEAD.search(digits(s))]
+    asked = question.lower()
+    if not rules:
+        return []
+    said_today = re.search(r"\btoday\s+is\s+(?:a\s+)?(\w+day)\b|\bit\s+is\s+(\w+day)\b", asked)
+    begin = (said_today[1] or said_today[2]) if said_today else today.lower()
+    named = [d for d in _WEEK if re.search(rf"\b{d}s?\b", asked[said_today.end():] if said_today else asked)]
+    if "day after tomorrow" in asked:
+        name, n = "The day after tomorrow", 2
+    elif re.search(r"\btomorrow\b", asked):
+        name, n = "Tomorrow", 1
+    elif re.search(r"\btoday\b|\btonight\b", asked) and not said_today:
+        name, n = "Today", 0
+    elif len(named) == 1 and begin in _WEEK:
+        name, n = named[0].title(), (_WEEK.index(named[0]) - _WEEK.index(begin)) % 7 or 7
+    else:
+        return []
+    return [f"{name} is {n} days ahead.", *compared(f"{n} days", rules[:1])]
+
+
+_SAVES = re.compile(r"\b(?:save|saves|saving|cheaper|discount|sparen?|spare|billiger|günstiger|rabatt|économi\w*|moins\s+cher|réduction|ahorr\w*|más\s+barato|descuento|bach\w*|sasta|chhoot)\b|बच|सस्त|छूट|स्वस्त|બચ|સસ્ત|மிச்ச|குறைவ|সাশ্রয়|সস্তা", re.I)
+
+_A_YEAR = re.compile(r"\b(?:year(?:s|ly)?|annual(?:ly)?|month(?:s|ly)|jahr\w*|jährlich\w*|monatlich\w*|année\w*|annuel\w*|par\s+an|par\s+mois|al\s+mes|al\s+año|im\s+monat|(?:a|per|each|every)\s+month|mensuel\w*|año|anual\w*|mensual\w*|sa+l(?:ana)?|mahin\w*)\b|साल|वार्षिक|वर्ष|महीन|महिन|વર્ષ|વાર્ષિક|મહિન|ஆண்டு|வருட|மாத|বছর|বার্ষিক|মাস", re.I)
+
+
+def saved(question: str, sources: Sequence[str]) -> List[str]:
+    """ "A lesson costs 380 rupees, ten lessons cost 3,500 rupees": what ten at once save, which a small model does not work out."""
+    if not _SAVES.search(question):
+        return []
+    for sentence in sources:  # "520 rupees until 31 January and 700 rupees after that"
+        early = re.search(r"(\d+)\s*rupees\s+(?:until|till|before|by|up\s+to)\b[^.;]*?\b(\d+)\s*rupees\s+(?:after|later|from\s+then|afterwards|on\s+the\s+day)", digits(sentence), re.I)
+        if early and int(early[1]) < int(early[2]):
+            return [f"{early[1]} rupees early is {int(early[2]) - int(early[1])} rupees less than {early[2]} rupees later."]
+    for sentence in sources if _A_YEAR.search(question) else ():  # "380 rupees a month or 3,600 rupees a year"
+        month, year = (re.search(rf"(\d+)\s*rupees\s+(?:an?|per|each|every)\s+{unit}\b", digits(sentence), re.I) for unit in ("month", "year"))
+        if month and year and int(month[1]) * 12 != int(year[1]):
+            twelve = int(month[1]) * 12
+            return [f"12 months at {month[1]} rupees each are {twelve} rupees, and {year[1]} rupees a year is {abs(twelve - int(year[1]))} rupees {'less' if int(year[1]) < twelve else 'more'}."]
+    for sentence in sources:
+        text = quantities(in_digits(sentence))
+        prices, counts = [float(n) for n, unit in text if unit == "rupee"], [float(n) for n, unit in text if not unit and 1 < float(n) < 1000]
+        for one, n, together in ((p, n, q) for p in prices for n in counts for q in prices):
+            if together < n * one < 2 * together and one < together:
+                return [f"{n:g} times {one:g} rupees is {n * one:g} rupees, and {together:g} rupees is {n * one - together:g} rupees less."]
+    return []
+
+
+_PRICE = re.compile(r"\b(?:costs?|price|pay|charged?|fees?|fine|how\s+much|owe|kosten?|kostet|zahlen?|bezahlen?|combien|coûte\w*|paye\w*|payer|cu[aá]nto|cuesta\w*|pag\w+|kitn[aei]|paise)\b|कितन|रुपय|पैसे|किती|કેટલ|રૂપિય|எவ்வளவு|কত|টাকা", re.I)
+
+
+_HOW_LONG = re.compile(r"\bhow\s+(?:long|many\s+(?:hours|minutes|days|nights))\b|\b(?:duration|length|last|lasts|takes?)\b|\bwie\s+lange?\b|\bdauert?\b|\bcombien\s+de\s+temps\b|\bdure\w*|\bcu[aá]nto\s+(?:tiempo\s+)?dura\w*|\bkitni\s+der\b", re.I)
+
+
+def lengths(sources: Sequence[str]) -> List[Tuple[str, str, int]]:
+    """From when, to when, and how many minutes that is: "from 18:05 to 20:35", "begins at 05:45 and lasts until 07:30"."""
+    found = []
+    for sentence in sources:
+        for h1, m1, h2, m2 in re.findall(r"(?<![\d:])([01]?\d|2[0-3]):([0-5]\d)(?:\s*(?:to|until|till|-|–)\s*|\s+and\s+(?:lasts|ends|goes\s+on|finishes|stops)\s+(?:until|till|at)\s+)([01]?\d|2[0-4]):([0-5]\d)(?![\d:])", sentence):
+            minutes = (int(h2) * 60 + int(m2) - int(h1) * 60 - int(m1)) % (24 * 60)
+            if minutes:
+                found.append((f"{int(h1):02d}:{m1}", f"{int(h2):02d}:{m2}", minutes))
+    return list(dict.fromkeys(found))
+
+
+_MONTHS = {m: n for n, m in enumerate("january february march april may june july august september october november december".split(), 1)}
+
+
+def days_between(sources: Sequence[str]) -> List[Tuple[str, str, int]]:
+    """ "from 8 to 13 February" and "from 28 May to 3 June": how many days that are, with the first and the last."""
+    found = []
+    for sentence in sources:
+        for a, first, b, last in re.findall(rf"\b(\d{{1,2}})(?:\s+({'|'.join(_MONTHS)}))?\s*(?:to|until|till|-|–)\s*(\d{{1,2}})\s+({'|'.join(_MONTHS)})\b", sentence, re.I):
+            try:
+                days = (date(2027, _MONTHS[last.lower()], int(b)) - date(2027, _MONTHS[(first or last).lower()], int(a))).days % 365 + 1
+            except ValueError:
+                continue
+            if days > 1:
+                found.append((f"{a}{' ' + first if first else ''}", f"{b} {last}", days))
+    return list(dict.fromkeys(found))
+
+
+_OPERATION = {"+": "+", "plus": "+", "-": "-", "−": "-", "–": "-", "minus": "-", "×": "*", "x": "*", "*": "*", "times": "*", "multiplied by": "*"}
+_A_SUM = re.compile(r"(?<![\w.:])\d+(?:\s*(?:rupees|days|nights|hours|minutes|people))?(?:\s*(?:\+|−|–|×|\*|\bplus\b|\bminus\b|\btimes\b|\bmultiplied\s+by\b|(?<=\s)[-x](?=\s))\s*\d+(?:\s*(?:rupees|days|nights|hours|minutes|people))?)+\s*(?:=|\bequals\b|\bis\b|\bare\b|\bmakes?\b|\bgives?\b)\s*(\d+)(?![\d.:])", re.I)
+
+
+def sums_that_are_right(text: str, known: "set[str]") -> "set[str]":
+    """ "6,000 + 2,500 + 2,500 = 11,000", "7,400 minus 500 is 6,900": the results of sums that are written out, right, and made of numbers that are known. Everybody can check them."""
+    results: "set[str]" = set()
+    for m in _A_SUM.finditer(digits(text)):
+        parts = [p for p in re.findall(r"\d+|\+|−|–|×|\*|\bplus\b|\bminus\b|\btimes\b|\bmultiplied\s+by\b|(?<=\s)[-x](?=\s)", m[0][:m.start(1) - m.start()], re.I)]
+        numbers, signs = parts[0::2], [_OPERATION.get(" ".join(p.lower().split()), "") for p in parts[1::2]]
+        if len(numbers) != len(signs) + 1 or not all(signs) or not all(n.isdigit() and n in known | results for n in numbers):
+            continue
+        terms, plus = [int(numbers[0])], ["+"]
+        for sign, n in zip(signs, numbers[1:]):
+            if sign == "*":
+                terms[-1] *= int(n)
+            else:
+                terms.append(int(n))
+                plus.append(sign)
+        if sum(t if s == "+" else -t for s, t in zip(plus, terms)) == int(m[1]):
+            results.add(m[1])
+    return results
+
+
+def years_on(question: str, sources: Sequence[str]) -> List[str]:
+    """ "I got my certificate in May 2025. Until when is it valid?", when it is valid for 3 years."""
+    then = re.findall(rf"\b(?:(\d{{1,2}})(?:st|nd|rd|th)?\s+(?:of\s+)?)?(?:({'|'.join(_MONTHS)})\s+)?(20\d\d)\b", question, re.I)
+    if len(then) != 1:
+        return []
+    for sentence in sources:
+        if span := re.search(r"\b(?:valid|good|lasts?|runs?|expires?|renewed|repeated)\b[^.;]*?\b(?:for|after|every)\s+(\d{1,2})\s+(years?|months)\b", in_digits(digits(sentence)), re.I):
+            day, month, year = then[0]
+            day = day if month and day and int(day) < 29 else ""
+            if span[2].lower().startswith("year"):
+                until = f"{day + ' ' if day else ''}{month + ' ' if month else ''}{int(year) + int(span[1])}"
+            elif month:
+                count = _MONTHS[month.lower()] - 1 + int(span[1])
+                until = f"{day + ' ' if day else ''}{[m.title() for m in _MONTHS][count % 12]} {int(year) + count // 12}"
+            else:
+                continue
+            return [f"{span[1]} {span[2]} from {' '.join(p for p in (day, month, year) if p)} on is {until}."]
+    return []
+
+
+def how_long(question: str, sources: Sequence[str]) -> List[str]:
+    """ "How long is one evening of the course?", when it is from 18:05 to 20:35."""
+    if not _HOW_LONG.search(question):
+        return []
+    days = [f"From {a} to {b} are {n} days ({n - 1} nights)." for a, b, n in days_between(sources)[:2]] if re.search(r"\bdays?\b|\bnights?\b|\bhow\s+long\b", question, re.I) else []
+    return days + [f"From {a} to {b} is {f'{n // 60} hours' if n >= 120 else '1 hour' if n >= 60 else ''}{' and ' if n >= 60 and n % 60 else ''}{f'{n % 60} minutes' if n % 60 else ''}{f', {n} minutes' if n > 60 else ''}." for a, b, n in lengths(sources)[:2]]
+
+
+_NAMED_DAYS = re.compile(r"\b(mon|tues|wednes|thurs|fri|satur|sun)days?\b", re.I)
+_NOT_THEN = re.compile(r"\b(?:not|no|never|closed|except|except\s+for|nobody|until|before|after|by|instead)\b|n't\b", re.I)
+
+
+def days_compared(question: str, sources: Sequence[str]) -> List[str]:
+    """ "Can I return it on Friday?", when the store is open Monday to Thursday. `question` in English, `sources` the closest first."""
+    asked = [_WEEK.index(d.lower() + "day") for d in dict.fromkeys(_NAMED_DAYS.findall(question))]
+    if len(asked) != 1:
+        return []
+    for sentence in sources:
+        named = [_WEEK.index(d.lower() + "day") for d in _NAMED_DAYS.findall(sentence)]
+        if not named or _NOT_THEN.search(re.sub(r"(?:from\s+)?\d\d?:\d\d\s+(?:to|until)\s+\d\d?:\d\d|\buntil\s+\d\d?:\d\d", "", sentence)):
+            continue
+        span = re.search(r"\b(\w+day)s?\s*(?:to|until|till|through|-|–)\s*(\w+day)s?\b", sentence, re.I)
+        if span and len(named) == 2:
+            named = [d % 7 for d in range(named[0], named[1] + (1 if named[1] >= named[0] else 8))]
+            said = f"{span[1].title()} to {span[2].title()}"
+        elif re.search(r"\b(?:only|always)\b", sentence, re.I) or re.search(r"\bon\s+(?:\w+days?)(?:,\s*\w+days?)*(?:\s+and\s+\w+days?)?\b", sentence, re.I):
+            said = " and ".join(_WEEK[d].title() for d in dict.fromkeys(named))
+        else:
+            continue
+        return [] if asked[0] in named else [f"{_WEEK[asked[0]].title()} is not one of the days that are named there ({said}), so that is not possible then."]
+    return []
+
+
+_THE_EXCEPTION = re.compile(r"\b(at|until|till|from)\s+(\d\d?:\d\d)[^.;\d]*?,\s*(?:and\s+|but\s+)?on\s+(\w+days?(?:(?:,\s*|\s+and\s+)\w+days?)*)\s+(?:only\s+|already\s+)?(?:at|until|till|from)\s+(\d\d?:\d\d)", re.I)
+
+
+def usual_day(question: str, sources: Sequence[str]) -> List[str]:
+    """ "When does the gate close on Monday?", when "it closes at 22:15, on Fridays and Saturdays at 23:45". `question` in English, `sources` the closest first."""
+    asked = [_WEEK.index(d.lower() + "day") for d in dict.fromkeys(_NAMED_DAYS.findall(question))]
+    if len(asked) != 1 or any(re.search(r"\bclosed\b", s, re.I) and asked[0] in [_WEEK.index(d.lower() + "day") for d in _NAMED_DAYS.findall(s)] for s in sources):
+        return []
+    for sentence in sources:
+        found = _THE_EXCEPTION.search(sentence)
+        if not found or _NAMED_DAYS.search(sentence[: found.start(2)]):
+            continue
+        day, others = _WEEK[asked[0]].title(), [_WEEK.index(d.lower() + "day") for d in _NAMED_DAYS.findall(found[3])]
+        return [f"{day} is {'one' if asked[0] in others else 'none'} of the days that are named there ({found[3]}), so on {day} it is {found[1].lower()} {found[4] if asked[0] in others else found[2]}."]
+    return []
+
+
+def worked_out(question: str, sources: Sequence[str]) -> List[str]:
+    """
+    Two ways in which prices are written and that a small model gets wrong: "The first set costs 850 rupees and every further set 620 rupees" for three
+    sets, and "60 rupees for every 15 minutes" for 30 minutes.
+    """
+    if not _PRICE.search(question):
+        return []
+    question = re.sub(r"\bboth\b", "2", question, flags=re.I)
+    asked = quantities(in_digits(question))
+    if several := _of_each(in_digits(question), sources):
+        return several
+    nights = re.search(r"\b(\d{1,2})\s+nights\b", in_digits(question), re.I)
+    a_night = next((m for s in sources if (m := re.search(r"(\d+)\s*rupees\s+(?:an?|per|each|for\s+(?:an?|each|every))\s+night\b", digits(s), re.I))), None) if nights and int(nights[1]) > 1 else None
+    if nights and a_night:  # "the trip costs 3,200 rupees, a tent 150 rupees a night"
+        return [f"{nights[1]} nights at {a_night[1]} rupees each are {int(nights[1]) * int(a_night[1])} rupees."]
+    for n, unit in asked:  # "three days late", when "whoever brings a camera back late pays 130 rupees for every day"
+        if unit in ("hour", "day", "week", "month") and n.isdigit() and 1 < int(n) < 100 and "late" in question.lower():
+            for s in sources:
+                each = re.search(rf"(\d+)\s*rupees\s+(?:an?|per|each|for\s+(?:an?|each|every))\s+{unit}\b(?!\s+(?:each|for\s+each))", digits(s), re.I)
+                if each and re.search(r"\blater?\b|\boverdue\b", s, re.I):
+                    return [f"{n} {unit}s at {each[1]} rupees each are {int(n) * int(each[1])} rupees."]
+    for sentence in sources:
+        text = digits(sentence)
+        first = re.search(r"\bfirst\b[^.;]*?(\d+)\s*rupees[^.;]*?\b(?:further|other|additional|more|next|extra)\b[^.;]*?(\d+)\s*rupees", text, re.I)
+        many = [int(n) for n, unit in asked if not unit and n.isdigit() and 1 < int(n) < 100]
+        if first and len(many) == 1:
+            one, more, n = int(first[1]), int(first[2]), many[0]
+            return [f"{n} of them cost {one} + {n - 1} times {more} = {one + (n - 1) * more} rupees."]
+        free = re.search(r"\b(\d+)\s+(?:[a-z]+\s+){0,4}?free\b(?!\s+(?:rooms?|places|seats))[^.]*?\b(?:further|other|additional|more|next|extra)\b[^.]*?(\d+)\s*rupees", text, re.I)  # "3 free tickets; every further ticket costs 70 rupees"
+        if free and len(many) == 1:
+            n, none, more = many[0], int(free[1]), int(free[2])
+            return [f"{none} are free, so {n} of them cost {max(0, n - none)} times {more} = {max(0, n - none) * more} rupees."]
+        for price, step, unit in re.findall(r"(\d+)\s*rupees\s+(?:for|per)\s+(?:every|each)?\s*(\d+)\s*(minutes|hours|days|weeks|kilograms|pages|kilometres)", text, re.I):
+            for n, theirs in asked:
+                if theirs == unit_at(unit) and theirs and n.isdigit() and int(step) and int(n) % int(step) == 0 and int(n) > int(step):
+                    return [f"{n} {unit} are {int(n) // int(step)} times {step} {unit}, so {int(n) // int(step)} times {price} rupees = {int(n) // int(step) * int(price)} rupees."]
+        # "140 rupees an hour" for three hours, and "Breakfast costs 40 rupees" for three people
+        for price, unit, each in re.findall(r"(\d+)\s*rupees\s+(?:an?|per|each|for\s+(?:an?|each|every))\s+(minute|hour|day|week|month|year|kilogram|night)(\s+each\b)?", text, re.I):
+            for n, theirs in asked:
+                if n.isdigit() and 1 < int(n) < 100 and theirs and theirs == unit_at(unit):
+                    if each and len(many) == 1:  # "2 rupees a day each", for 3 books and 4 days
+                        return [f"{many[0]} times {n} times {price} rupees is {many[0] * int(n) * int(price)} rupees."]
+                    return [f"{n} {unit}s at {price} rupees each are {int(n) * int(price)} rupees."]
+        prices = [n for n, unit in quantities(text) if unit == "rupee"]
+        if len(prices) == 1 and len(many) == 1 and many[0] <= 20 and prices[0].isdigit() and not any(unit in ("rupee", "day", "hour", "week") for _, unit in asked) and not re.search(r"\bfor\s+\d|\btogether\b|\bgroup\b|\bfine\b", text, re.I):
+            return [f"{many[0]} times {prices[0]} rupees is {many[0] * int(prices[0])} rupees."]
+        if prices:  # the closest sentence with a price is the one that counts
+            return []
+    return []
+
+
+def _of_each(question: str, sources: Sequence[str]) -> List[str]:
+    """ "What would two sandwiches and one juice cost?", when a juice costs 35 rupees and a sandwich 55 rupees."""
+    items = {}
+    for n, noun in re.findall(r"\b(\d{1,2}|an?|one)\s+([a-z]{3,})\b", question.lower()):
+        if not unit_at(noun):
+            items[re.sub(r"(?:(?<=[sxzh])es|(?<=[^s])s)$", "", noun)] = int(n) if n.isdigit() else 1
+    each = re.search(r"\b(?:an?|one)\s+((?:[a-z]+\s+)?[a-z]{3,})\s+costs?\b[^.?]*\bfor\s+(\d{1,2})\s+(?:people|persons|students|guests|adults|friends|of\s+us)\b", question.lower())
+    if each and int(each[2]) > 1:  # "What does a full meal cost for 4 people?"
+        for sentence in sources:
+            if price := re.search(rf"\b{re.escape(each[1])}\b[^.;,\d]{{0,30}}?(\d+)\s*rupees?\b", digits(sentence).lower()):
+                return [f"{each[2]} times {price[1]} rupees is {int(each[2]) * int(price[1])} rupees."]
+    if len(items) < 2:
+        return []
+    for sentence in sources:
+        costs = {noun: found[1] for noun in items if (found := re.search(rf"\b{re.escape(noun)}(?:e?s)?\b[^.;,\d]{{0,30}}?(\d+)\s*rupees?\b(?!\s*(?:an?|per|each)\b)", digits(sentence).lower()))}
+        if len(costs) == len(items):
+            total = sum(n * int(costs[noun]) for noun, n in items.items())
+            return [" and ".join(f"{n} {noun} for {n * int(costs[noun])} rupees" for noun, n in items.items()) + f" are {total} rupees together."]
+    return []
+
+
+# ---- Times of day ----
+class Clock(NamedTuple):
+    hour: int
+    minute: int
+    half: str  # "am", "pm", or "" if it is not said
+
+
+_TIME = re.compile(
+    r"(?<![\w:.,])(\d{1,2})(?:\s*[:.]\s*([0-5]\d)(?!\d)|\s*(?:h|uhr|heures?|baje|baj\s?kar|बजकर|वाजून|વાગીને|வ)\s*([0-5]\d)(?!\d))?"
+    r"(?P<mark>\s*(?:h\b|uhr\b|o'?clock\b|baje\b|बजे|वाजत|વાગ્ય|மணி|টা))?\s*(?P<half>a\.?\s?m\b\.?|p\.?\s?m\b\.?)?", re.I)
+_MORNING = re.compile(r"\b(?:morning|morgens|vormittags|matin|subah|de la mañana)\b|सुबह|सकाळ|સવાર|காலை|সকাল", re.I)
+_EVENING = re.compile(r"\b(?:evening|night|afternoon|abends|nachts|nachmittags|soir|après-midi|noche|tarde|raat|shaam|sham|dopahar)\b|रात|शाम|दोपहर|संध्याकाळ|सायंकाळ|दुपार|રાત|સાંજ|બપોર|இரவு|மாலை|রাত|সন্ধ্যা|বিকেল|বিকাল", re.I)
+
+
+def clocks(text: str) -> List[Clock]:
+    """Every number that can be a time of day. A single number counts too, because "until 21" can be one."""
+    text = digits(text)
+    found = []
+    for m in _TIME.finditer(text):
+        hour, minute = int(m[1]), int(m[2] or m[3] or 0)
+        if hour > 24:
+            continue
+        half = (m["half"] or "").lower().replace(".", "").replace(" ", "")
+        if not half and hour <= 12:
+            sentence = re.split(r"[.!?।;,](?!\d)", text[: m.start()])[-1][-24:] + "|" + re.split(r"[.!?।;,](?!\d)", text[m.end():])[0][:16]
+            early, late = bool(_MORNING.search(sentence)), bool(_EVENING.search(sentence))
+            half = "" if early == late else "am" if early else "pm"
+        found.append(Clock(hour % 24, minute, half))
+    return found
+
+
+def is_time(said: Clock, clock: str) -> bool:
+    """9:45 pm is 21:45, and so is 9:45 if nobody says which half of the day is meant. 9:45 am is not."""
+    hour, minute = (int(x) for x in clock.split(":"))
+    if said.minute != minute:
+        return False
+    half = "pm" if hour >= 12 else "am"
+    return said.hour == hour and (said.hour > 12 or said.half in ("", half)) or said.hour % 12 == hour % 12 and said.hour <= 12 and said.half in ("", half)
+
+
+# ---- Numbers that are written as words ----
+def _words() -> Dict[str, int]:
+    found: Dict[str, int] = {}
+    en1 = "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split()
+    de1 = "eins zwei drei vier fünf sechs sieben acht neun zehn elf zwölf dreizehn vierzehn fünfzehn sechzehn siebzehn achtzehn neunzehn".split()
+    es1 = "uno dos tres cuatro cinco seis siete ocho nueve diez once doce trece catorce quince dieciséis diecisiete dieciocho diecinueve veinte veintiuno veintidós veintitrés veinticuatro veinticinco veintiséis veintisiete veintiocho veintinueve".split()
+    fr1 = "un deux trois quatre cinq six sept huit neuf dix onze douze treize quatorze quinze seize dix-sept dix-huit dix-neuf".split()
+    for ones in (en1, de1, es1, fr1):
+        found.update({w: n for n, w in enumerate(ones, 1)})
+    for n, (en, de, es) in enumerate(zip("twenty thirty forty fifty sixty seventy eighty ninety".split(), "zwanzig dreißig vierzig fünfzig sechzig siebzig achtzig neunzig".split(),
+                                         "veinte treinta cuarenta cincuenta sesenta setenta ochenta noventa".split()), 2):
+        found.update({en: 10 * n, de: 10 * n, es: 10 * n})
+        for one in range(1, 10):
+            found.update({f"{en}-{en1[one - 1]}": 10 * n + one, f"{en} {en1[one - 1]}": 10 * n + one, f"{'ein' if one == 1 else de1[one - 1]}und{de}": 10 * n + one, f"{es} y {es1[one - 1]}": 10 * n + one})
+    for tens, start in (("vingt", 20), ("trente", 30), ("quarante", 40), ("cinquante", 50), ("soixante", 60)):
+        found.update({tens: start, f"{tens} et un": start + 1, **{f"{tens}-{fr1[one - 1]}": start + one for one in range(2, 10)}})
+    found.update({"soixante-quinze": 75, "soixante-dix": 70, "quatre-vingts": 80, "quatre-vingt-dix": 90})
+    for n in range(2, 10):
+        found.update({f"{en1[n - 1]} hundred": 100 * n, f"{de1[n - 1]}hundert": 100 * n, f"{fr1[n - 1]} cents": 100 * n})
+    found.update({"hundred": 100, "hundert": 100, "einhundert": 100, "cent": 100, "cien": 100, "doscientos": 200, "trescientos": 300, "trescientas": 300, "cuatrocientos": 400, "quinientos": 500, "quinientas": 500, "seiscientos": 600, "seiscientas": 600, "novecientos": 900, "novecientas": 900, "half an hour": 30})
+    for numbers, words in (
+        ((1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 14, 15, 20, 21, 24, 30, 40, 45, 50, 60, 75, 90), "एक दो तीन चार पाँच छह सात आठ नौ दस बारह चौदह पंद्रह बीस इक्कीस चौबीस तीस चालीस पैंतालीस पचास साठ पचहत्तर नब्बे"),
+        ((1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 14, 15, 20, 21, 24, 30, 40, 45, 50, 60, 75, 90), "एक दोन तीन चार पाच सहा सात आठ नऊ दहा बारा चौदा पंधरा वीस एकवीस चोवीस तीस चाळीस पंचेचाळीस पन्नास साठ पंच्याहत्तर नव्वद"),
+        ((1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 14, 15, 20, 21, 24, 30, 40, 45, 50, 60, 75, 90), "એક બે ત્રણ ચાર પાંચ છ સાત આઠ નવ દસ બાર ચૌદ પંદર વીસ એકવીસ ચોવીસ ત્રીસ ચાલીસ પિસ્તાલીસ પચાસ સાઠ પંચોતેર નેવું"),
+        ((1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 14, 15, 20, 30, 40, 45, 50, 60, 75, 90), "ஒன்று இரண்டு மூன்று நான்கு ஐந்து ஆறு ஏழு எட்டு ஒன்பது பத்து பன்னிரண்டு பதினான்கு பதினைந்து இருபது முப்பது நாற்பது நாற்பத்தைந்து ஐம்பது அறுபது எழுபத்தைந்து தொண்ணூறு"),
+        ((1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 14, 15, 20, 21, 24, 30, 40, 45, 50, 60, 75, 90), "এক দুই তিন চার পাঁচ ছয় সাত আট নয় দশ বারো চৌদ্দ পনেরো বিশ একুশ চব্বিশ ত্রিশ চল্লিশ পঁয়তাল্লিশ পঞ্চাশ ষাট পঁচাত্তর নব্বই"),
+        ((1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 15, 20, 30, 40, 50, 60), "ek do teen char paanch chhe saat aath nau das pandrah bees tees chalis pachas saath")):
+        found.update({w: n for n, w in zip(numbers, words.split()) if w not in ("do",)})  # "do" is English far more often
+    return found
+
+
+_WORDS = _words()
+# "a single one 360 rupees" is not 1360 rupees
+_WORD = re.compile(r"(?<![\w\u0900-\u0dff-])(?!one\s+\d)(?:" + "|".join(re.escape(w) for w in sorted(_WORDS, key=len, reverse=True)) + r")(?![\w\u0900-\u0dff]|-\w)", re.I)
+
+
+_SPANS = ((re.compile(r"\bhalf\s+a\s+year\b", re.I), "6 months"), (re.compile(r"\bhalf\s+an\s+hour\b", re.I), "30 minutes"), (re.compile(r"\ba\s+fortnight\b", re.I), "14 days"),
+          (re.compile(r"\ba\s+(?:whole|full)\s+year\b", re.I), "12 months"))
+
+
+def in_digits(text: str) -> str:
+    """Numbers that are written as words as digits: "forty-five days" is "45 days"."""
+    for written, meant in _SPANS:
+        text = written.sub(meant, text)
+    return _WORD.sub(lambda m: str(_WORDS[m[0].lower()]), digits(text))
+
+
+def other_unit(number: str, units: "set[str]", text: str) -> Optional[str]:
+    """The unit that this number has in the text, if it is said only with units that are none of `units`."""
+    said = [unit for n, unit in quantities(text) if n == number]
+    near = {"hour": "clock", "clock": "hour"}  # "19 heures" and "19 Uhr" are times
+    wrong = [unit for unit in said if unit and unit not in units and near.get(unit) not in units]
+    return wrong[0] if wrong and len(wrong) == len(said) else None
+
+
+_HALF_PAST = (
+    (re.compile(r"\bhalf\s+past\s+(\d{1,2})\b", re.I), 0, "30"), (re.compile(r"\bquarter\s+past\s+(\d{1,2})\b", re.I), 0, "15"), (re.compile(r"\bquarter\s+to\s+(\d{1,2})\b", re.I), -1, "45"),
+    (re.compile(r"\bhalb\s+(\d{1,2})\b", re.I), -1, "30"), (re.compile(r"\b(\d{1,2})\s+y\s+media\b", re.I), 0, "30"), (re.compile(r"\b(\d{1,2})\s+heures?\s+et\s+demie\b", re.I), 0, "30"),
+    (re.compile(r"(?:\bs(?:a|aa)[dr]?dh?[ea]|साढ़े|साढे|साडे|સાડા)\s+(\d{1,2})(?!\d)", re.I), 0, "30"),
+)
+
+
+def half_hours(text: str) -> str:
+    """ "half past 5" as 5:30, also in German, Spanish, French, Hindi, Marathi and Gujarati."""
+    for pattern, hours, minutes in _HALF_PAST:
+        text = pattern.sub(lambda m, more=hours, at=minutes: f"{(int(m[1]) + more) % 24 or 12}:{at}", text)  # type: ignore[misc]
+    return text
+
+
+def _minutes(said: Clock) -> int:
+    hour = said.hour % 12 + (12 if said.half == "pm" else 0) if said.half and said.hour <= 12 else said.hour
+    return hour * 60 + said.minute
+
+
+def times_compared(question: str, sources: Sequence[str]) -> List[str]:
+    """ "19:00 is later than 18:30", for "I bring it back at 7 in the evening, does that cost extra?". Only times that are clear: with am, pm, evening, or written 18:30."""
+    text = half_hours(in_digits(question))  # "eleven in the morning" and "half past five in the afternoon" as well
+    asked = [_minutes(c) for c in clocks(text) if c.half or re.search(rf"(?<!\d)0?{c.hour}[:.]{c.minute:02d}(?!\d)", text)]
+    if not asked:
+        return []
+    said, seen = [], []
+    for sentence in dict.fromkeys(sources):
+        theirs = [int(h) * 60 + int(m) for h, m in re.findall(r"(?<![\d:])([01]?\d|2[0-3]):([0-5]\d)(?![\d:])", sentence)]
+        if not theirs or any(sentence in other or other in sentence for other in seen):
+            continue
+        seen.append(sentence)
+        nights = [t for t in dict.fromkeys(theirs) if t < 5 * 60 and re.search(rf"\b(?:until|till|closes\s+at|to)\s+0?{t // 60}:{t % 60:02d}", sentence, re.I)]
+        if nights and any(a > 12 * 60 for a in asked):  # open until 01:30: 23:00 is before that
+            said.append((sentence, [f"{a // 60:02d}:{a % 60:02d} is before {t // 60:02d}:{t % 60:02d} of the next morning, so that is within the limit." for a in dict.fromkeys(asked) if a > 12 * 60 for t in nights][:3]))
+            if len(said) == 2:
+                break
+            continue
+        said.append((sentence, [f"{a // 60:02d}:{a % 60:02d} is {'later' if a > t else 'earlier'} than {t // 60:02d}:{t % 60:02d}{_so_at(sentence, f'{t // 60:02d}:{t % 60:02d}', a > t)}." for a in dict.fromkeys(asked) for t in dict.fromkeys(theirs) if a != t][:3]))
+        if len(said) == 2:
+            break
+    if len(said) < 2:
+        return said[0][1] if said else []
+    # Two sentences with times: the model has to see which comparison belongs to which rule
+    return [f"With \"{sentence[:160]}\": {' '.join(found)}" for sentence, found in said if found]

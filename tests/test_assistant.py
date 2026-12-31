@@ -356,6 +356,7 @@ class TestAsked(AssistantCase):
             ("schedule a maths exam in S101 tomorrow 2 pm to 5 pm for 40 people", "S101", "maths exam", 14, 180, 40),
             ("reserve A103 from 6pm to 7pm tomorrow please, for my PhD viva (12 people)", "A103", "PhD viva", 18, 60, 12),
             ("set up an exam in S101 tomorrow at 1 pm with a projector for 20 people", "S101", "exam", 13, 60, 20),
+            ("book me A103 tmrw 3-4pm pls, 30 ppl", "A103", "Booking", 15, 60, 30), ("plz book A102 tmrw 3-4 pm for the quiz, 12 ppl", "A102", "quiz", 15, 60, 12),
             ("book S101 for Dr. Shah's seminar tomorrow 10:30 to 11:30", "S101", "Dr. Shah's seminar", 10, 60, 60),
         ):
             with self.subTest(text):
@@ -619,6 +620,29 @@ class TestDoorTablet(AssistantCase):
         for who, path in ((self.tablet, "A102"), ({"X-Kiosk-Token": "wrong"}, "A101"), ({}, "A101"), (self.student, "A101")):
             res = self.call("POST", f"/api/v1/kiosk/{COLLEGE}/{path}/voice", who, {"transcript": "check in"})
             self.assertIn(res.status_code, (401, 403), path)
+
+
+class TestRoomsLikeTimes(AssistantCase):
+    """On many campuses 3-17 is room 17 on the third floor. It was heard as "from 3 to 17 o'clock"."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        for code in ("3-17", "3-18", "9-17", "2-04"):
+            self.add_room(code, "sci", 40)
+
+    def test_a_room_like_3_17_is_asked_about_booked_and_reported(self) -> None:
+        for question in ("Is 3-17 free now?", "is room 3-17 free now", "Is 2-04 free now?", "Is room 9-17 free now?"):
+            with self.subTest(question):
+                self.assertRegex(self.ask(question)["response"], r"^Yes, (?:3-17|2-04|9-17) is free now")
+        self.assertIn("40", self.ask("How many seats does 3-17 have?")["response"])
+        self.assertRegex(self.ask("Book 3-17 tomorrow from 10 to 11")["response"], r"3-17.*10:00.*11:00")
+        self.assertRegex(self.ask("Report a broken light in 3-17")["response"], r"3-17")
+        self.assertRegex(self.ask("Book 3-18 tomorrow 14-15")["response"], r"3-18.*14:00.*15:00")
+
+    def test_hours_stay_hours_where_another_room_is_named(self) -> None:
+        self.assertRegex(self.ask("Book A101 tomorrow 9-17")["response"], r"A101.*(?:9:00|09:00).*17:00")
+        self.assertRegex(self.ask("Which rooms are free tomorrow from 9-17?")["response"], r"9:00 to 17:00")
+        self.assertEqual(reading.rooms_like_times("is 3-17 free", ()), "is 3-17 free")  # no such room here
 
 
 if __name__ == "__main__":

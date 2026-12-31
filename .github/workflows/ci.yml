@@ -10,8 +10,34 @@ on:
       only:
         description: What to run. The own server takes about half an hour, with a real language model
         type: choice
-        options: [everything, browser, 3D view, animations, own server, plans, one browser check]
+        options: [everything, browser, 3D view, animations, own server, plans, plan words, assistant, judge again, some tests, examples, training, training for plans, training in two sittings, try, one browser check]
         default: everything
+      model:
+        description: For "assistant", which language model takes the exam (a name of Ollama)
+        default: qwen3:4b-instruct
+      embed:
+        description: For "assistant", the model that finds documents by their meaning, or nothing
+        default: bge-m3
+      part:
+        description: For "assistant", which questions. For "examples", "few" asks only in the languages of which there is too little
+        type: choice
+        options: [open, all, sealed, few]
+        default: open
+      app:
+        description: For "assistant", take the app of this branch, with the exam of this one
+        default: ""
+      runs:
+        description: For "judge again", the numbers of the runs. For "some tests", the files. For "assistant", a file with another exam
+        default: ""
+      colleges:
+        description: For "examples", how many invented colleges each computer asks about
+        default: "8"
+      at_once:
+        description: For "assistant" and "plan words", how many computers at the same time. The account has 20 for everything
+        default: "8"
+      seeds:
+        description: For "examples", one number for each computer
+        default: "[1, 2, 3, 4, 5, 6, 7, 8, 9, 10]"
       check:
         description: For "one browser check", words from the names of the checks, or of a view of the button test. Empty for all of them. "port taken" tries that with the own server
         type: string
@@ -20,7 +46,7 @@ on:
 jobs:
   static-and-security-gates:
     name: Static Analysis, Security Lint & Dependency Audit
-    if: ${{ !contains(fromJSON('["browser", "3D view", "animations", "own server", "plans", "one browser check"]'), inputs.only) }}
+    if: ${{ !contains(fromJSON('["browser", "3D view", "animations", "own server", "plans", "plan words", "assistant", "judge again", "some tests", "examples", "training", "training for plans", "training in two sittings", "try", "one browser check"]'), inputs.only) }}
     runs-on: ubuntu-latest
 
     steps:
@@ -137,7 +163,7 @@ jobs:
 
   container-build:
     name: Production Image Builds & Pinned Images Exist
-    if: ${{ !contains(fromJSON('["browser", "3D view", "animations", "own server", "plans", "one browser check"]'), inputs.only) }}
+    if: ${{ !contains(fromJSON('["browser", "3D view", "animations", "own server", "plans", "plan words", "assistant", "judge again", "some tests", "examples", "training", "training for plans", "training in two sittings", "try", "one browser check"]'), inputs.only) }}
     runs-on: ubuntu-latest
 
     steps:
@@ -461,3 +487,307 @@ jobs:
           for _ in $(seq 30); do curl -fs http://127.0.0.1:11434/api/version > /dev/null && break; sleep 1; done
           docker exec ollama ollama pull "$LOCAL_VISION_MODEL" > /dev/null 2>&1
           python -m tests.plan_evaluation 0 1 2 4 8 drawn
+
+  # How well a model reads the words in the rooms of drawn plans, scans and photos (tests/plan_words_exam.py)
+  plan-words:
+    name: Words in drawn floor plans
+    if: ${{ inputs.only == 'plan words' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      max-parallel: ${{ fromJSON(inputs.at_once || '8') }}
+      matrix:
+        shard: ["1", "2", "3", "4", "5", "6", "7", "8"]
+    env:
+      LOCAL_LLM_URL: http://127.0.0.1:11434/v1
+      LOCAL_VISION_MODEL: ${{ inputs.model }}
+      SEED: ${{ inputs.runs }}
+      SHOW_WRONG: "yes"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+      - run: pip install -q --require-hashes -r requirements-dev.lock
+      - run: sudo apt-get install -y -q fonts-liberation fonts-dejavu-core fonts-crosextra-carlito > /dev/null 2>&1 || true
+      - name: The exam
+        run: |
+          image=$(sed -n 's/^ *image: *\(ollama.*\)/\1/p' docker-compose.onprem.yml | head -1)
+          docker run -d --name ollama -p 127.0.0.1:11434:11434 -e OLLAMA_CONTEXT_LENGTH=8192 -e OLLAMA_KEEP_ALIVE=3h "$image"
+          for _ in $(seq 30); do curl -fs http://127.0.0.1:11434/api/version && break; sleep 1; done
+          docker exec ollama ollama pull "$LOCAL_VISION_MODEL" > /dev/null 2>&1 || { echo "no model $LOCAL_VISION_MODEL"; exit 1; }
+          python -m tests.plan_words_exam run answers.json --seed "${SEED:-1}" --shard "${{ matrix.shard }}/8" ${{ inputs.part == 'all' && '--twice' || '' }}
+      - if: ${{ !cancelled() }}
+        run: |
+          python -m tests.plan_words_exam show answers.json
+          echo "PACKED $(gzip -9 < answers.json | base64 -w0)"
+
+  # How well a language model does as the assistant: more than two hundred questions to the whole app (tests/assistant_exam.py), on eight computers without a graphics card
+  # One module with both models at hand, for a measurement
+  try:
+    name: A try
+    if: ${{ inputs.only == 'try' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      LOCAL_LLM_URL: http://127.0.0.1:11434/v1
+      LOCAL_LLM_MODEL: ${{ inputs.model }}
+      LOCAL_EMBED_MODEL: ${{ inputs.embed }}
+      LOCAL_LLM_THINKING: "no"
+      LOCAL_LLM_SECONDS: ${{ contains(inputs.model, '14b') && '1500' || '400' }}
+      RUNS: ${{ inputs.runs }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+      - run: pip install -q --require-hashes -r requirements-dev.lock
+      - run: |
+          image=$(sed -n 's/^ *image: *\(ollama.*\)/\1/p' docker-compose.onprem.yml | head -1)
+          docker run -d --name ollama -p 127.0.0.1:11434:11434 -e OLLAMA_CONTEXT_LENGTH=8192 -e OLLAMA_KEEP_ALIVE=3h "$image"
+          for _ in $(seq 30); do curl -fs http://127.0.0.1:11434/api/version && break; sleep 1; done
+          for m in $LOCAL_LLM_MODEL $LOCAL_EMBED_MODEL; do docker exec ollama ollama pull "$m" > /dev/null 2>&1 || { echo "no model $m"; exit 1; }; done
+          python -m $RUNS
+
+  assistant-exam:
+    name: Exam of the assistant
+    if: ${{ inputs.only == 'assistant' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      max-parallel: ${{ fromJSON(inputs.at_once || '8') }}
+      matrix:
+        shard: ["1", "2", "3", "4", "5", "6", "7", "8"]
+    env:
+      EXAM_FILE: ${{ inputs.runs }}
+      LOCAL_LLM_URL: http://127.0.0.1:11434/v1
+      LOCAL_LLM_MODEL: ${{ inputs.model }}
+      LOCAL_EMBED_MODEL: ${{ inputs.embed }}
+      LOCAL_LLM_THINKING: "no"
+      LOCAL_LLM_SECONDS: ${{ contains(inputs.model, '14b') && '1500' || '400' }}
+      PART: ${{ inputs.part }}
+      APP: ${{ inputs.app }}
+    steps:
+      - uses: actions/checkout@v4
+      - if: ${{ inputs.app != '' }}
+        run: git fetch -q --depth 1 origin "$APP" && cp backend/quantities.py tests/quantities_for_the_marks.py && git rm -rq backend && git checkout FETCH_HEAD -- backend && git log -1 --format='the app of %h %s' FETCH_HEAD
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+      - run: pip install -q --require-hashes -r requirements-dev.lock
+      - name: The model
+        run: |
+          image=$(sed -n 's/^ *image: *\(ollama.*\)/\1/p' docker-compose.onprem.yml | head -1)
+          docker run -d --name ollama -p 127.0.0.1:11434:11434 -e OLLAMA_CONTEXT_LENGTH=8192 -e OLLAMA_KEEP_ALIVE=3h "$image"
+          for _ in $(seq 30); do curl -fs http://127.0.0.1:11434/api/version && break; sleep 1; done
+          for m in $LOCAL_LLM_MODEL $LOCAL_EMBED_MODEL; do docker exec ollama ollama pull "$m" > /dev/null 2>&1 || { echo "no model $m"; exit 1; }; done
+          docker exec ollama ollama list
+      - name: The exam
+        run: python -m tests.assistant_exam run "answers-${{ matrix.shard }}.json" --part "$PART" --shard "${{ matrix.shard }}/8"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: answers-${{ matrix.shard }}
+          path: answers-*.json
+
+  assistant-exam-result:
+    name: Result of the exam
+    needs: assistant-exam
+    if: ${{ !cancelled() && inputs.only == 'assistant' }}
+    runs-on: ubuntu-latest
+    env:
+      EXAM_FILE: ${{ inputs.runs }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: answers-*
+          merge-multiple: true
+      - run: |
+          python3 -m tests.assistant_exam show answers-*.json | tee -a "$GITHUB_STEP_SUMMARY"
+          python3 -m tests.assistant_exam flags answers-*.json
+          python3 -m tests.assistant_exam show --answers answers-*.json | grep '^OPEN'
+
+  some-tests:
+    name: Some of the tests
+    if: ${{ inputs.only == 'some tests' }}
+    runs-on: ubuntu-latest
+    env:
+      FILES: ${{ inputs.runs }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+      - run: pip install -q --require-hashes -r requirements-dev.lock
+      - run: PYTHONPATH=. pytest -q --tb=short $FILES
+
+  # Earlier runs of the exam, judged again by the rules of today and set side by side
+  assistant-exam-again:
+    name: Earlier exams judged again
+    if: ${{ inputs.only == 'judge again' }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          RUNS: ${{ inputs.runs }}
+        run: |
+          for r in $RUNS; do
+            gh run download "$r" --repo "$GITHUB_REPOSITORY" --pattern 'answers-*' --dir "run-$r"
+            echo "## Run $r"; python3 -c "import json,glob;d=json.load(open(sorted(glob.glob('run-$r/*/*.json'))[0]));print(d['model'],d['embed'])"
+            python3 -m tests.assistant_exam show --answers run-$r/*/*.json
+            python3 -m tests.assistant_exam flags run-$r/*/*.json
+          done
+
+  # Examples for the training of the assistant's model, made by the model itself and checked by rules (training/make_examples.py)
+  make-examples:
+    name: Examples for the training
+    if: ${{ inputs.only == 'examples' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        seed: ${{ fromJSON(inputs.seeds) }}
+    env:
+      LOCAL_LLM_URL: http://127.0.0.1:11434/v1
+      LOCAL_LLM_MODEL: ${{ inputs.model }}
+      LOCAL_EMBED_MODEL: ${{ inputs.embed }}
+      LOCAL_LLM_THINKING: "no"
+      LOCAL_LLM_SECONDS: ${{ contains(inputs.model, '14b') && '1500' || '400' }}
+      COLLEGES: ${{ inputs.colleges }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+      - run: pip install -q --require-hashes -r requirements-dev.lock
+      - name: The model
+        run: |
+          image=$(sed -n 's/^ *image: *\(ollama.*\)/\1/p' docker-compose.onprem.yml | head -1)
+          docker run -d --name ollama -p 127.0.0.1:11434:11434 -e OLLAMA_CONTEXT_LENGTH=8192 -e OLLAMA_KEEP_ALIVE=6h "$image"
+          for _ in $(seq 30); do curl -fs http://127.0.0.1:11434/api/version && break; sleep 1; done
+          for m in $LOCAL_LLM_MODEL $LOCAL_EMBED_MODEL; do docker exec ollama ollama pull "$m" > /dev/null 2>&1 || { echo "no model $m"; exit 1; }; done
+      - name: Ask, check, keep
+        run: python -m training.make_examples examples.jsonl --colleges "$COLLEGES" --seed "${{ matrix.seed }}" --minutes 200 ${{ inputs.part == 'few' && '--few' || '' }}
+      - name: The examples, packed
+        if: ${{ !cancelled() }}
+        run: |
+          gzip -9 -c examples.jsonl | base64 -w 4000 | sed 's/^/PACKED /'
+          gzip -9 -c pairs.jsonl | base64 -w 4000 | sed 's/^/PAIRS /'
+
+  # The whole way from examples to a model in Ollama, tried out with a tiny model on a computer without a graphics card
+  try-training:
+    name: Training tried with a tiny model
+    if: ${{ inputs.only == 'training' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+      - run: pip install -q --require-hashes -r requirements-dev.lock
+      - name: What the training needs
+        run: |
+          python -m venv /tmp/training
+          /tmp/training/bin/pip install -q torch --index-url https://download.pytorch.org/whl/cpu
+          /tmp/training/bin/pip install -q transformers peft accelerate safetensors sentencepiece bitsandbytes
+          /tmp/training/bin/pip list 2>/dev/null | grep -iE "^(torch|transformers|peft|accelerate) "
+      - name: Ollama
+        run: |
+          image=$(sed -n 's/^ *image: *\(ollama.*\)/\1/p' docker-compose.onprem.yml | head -1)
+          mkdir -p /tmp/model
+          docker run -d --name ollama -v /tmp/model:/tmp/model -p 127.0.0.1:11434:11434 -e OLLAMA_CONTEXT_LENGTH=8192 "$image"
+          for _ in $(seq 30); do curl -fs http://127.0.0.1:11434/api/version && break; sleep 1; done
+          docker exec ollama ollama pull qwen3:0.6b > /dev/null 2>&1
+          docker exec ollama ollama pull qwen3:4b-instruct > /dev/null 2>&1
+          docker exec ollama ollama show --modelfile qwen3:4b-instruct
+      - name: Tune, merge and hand over to Ollama
+        run: bash training/try_tiny.sh /tmp/model /tmp/training/bin/python
+
+  training-plans-try:
+    name: Training of the plan model tried without a graphics card
+    if: ${{ inputs.only == 'training for plans' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+      - run: pip install -q --require-hashes -r requirements-dev.lock
+      - name: What the training needs
+        run: |
+          python -m venv /tmp/training
+          /tmp/training/bin/pip install -q torch torchvision --index-url https://download.pytorch.org/whl/cpu
+          /tmp/training/bin/pip install -q transformers peft accelerate safetensors sentencepiece pillow
+          /tmp/training/bin/pip list 2>/dev/null | grep -iE "^(torch|torchvision|transformers|peft|accelerate) "
+      - name: Ollama
+        run: |
+          image=$(sed -n 's/^ *image: *\(ollama.*\)/\1/p' docker-compose.onprem.yml | head -1)
+          mkdir -p /tmp/model
+          docker run -d --name ollama -v /tmp/model:/tmp/model -p 127.0.0.1:11434:11434 -e OLLAMA_CONTEXT_LENGTH=8192 "$image"
+          for _ in $(seq 30); do curl -fs http://127.0.0.1:11434/api/version && break; sleep 1; done
+          docker exec ollama ollama pull qwen3-vl:2b-instruct > /dev/null 2>&1
+          docker exec ollama ollama show --modelfile qwen3-vl:2b-instruct | head -30
+      - name: Tune, merge and hand over to Ollama
+        run: bash training/try_plans.sh /tmp/model /tmp/training/bin/python
+
+  # Whether a new computer goes on with what the last one kept: like a training in Google Colab, spread over several sittings
+  training-in-two-sittings:
+    name: A training over two computers, sitting ${{ matrix.sitting }}
+    if: ${{ inputs.only == 'training in two sittings' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      max-parallel: 1
+      matrix:
+        sitting: [1, 2]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+      - run: pip install -q --require-hashes -r requirements-dev.lock
+      - name: What the training needs
+        run: |
+          python -m venv /tmp/training
+          /tmp/training/bin/pip install -q torch torchvision --index-url https://download.pytorch.org/whl/cpu
+          /tmp/training/bin/pip install -q transformers peft accelerate safetensors sentencepiece pillow
+          /tmp/training/bin/pip list 2>/dev/null | grep -iE "^(torch|torchvision|transformers|peft|accelerate) "
+      - name: Ollama
+        run: |
+          image=$(sed -n 's/^ *image: *\(ollama.*\)/\1/p' docker-compose.onprem.yml | head -1)
+          mkdir -p /tmp/model
+          docker run -d --name ollama -v /tmp/model:/tmp/model -p 127.0.0.1:11434:11434 -e OLLAMA_CONTEXT_LENGTH=8192 "$image"
+          for _ in $(seq 30); do curl -fs http://127.0.0.1:11434/api/version && break; sleep 1; done
+          docker exec ollama ollama pull qwen3-vl:2b-instruct > /dev/null 2>&1
+          docker exec ollama ollama show --modelfile qwen3-vl:2b-instruct | head -30
+      - if: ${{ matrix.sitting == 2 }}
+        uses: actions/download-artifact@v4
+        with:
+          name: kept
+          path: /tmp/kept
+      - name: Train until the computer is lost, or go on from there
+        run: bash training/try_sittings.sh ${{ matrix.sitting }} /tmp/model /tmp/training/bin/python /tmp/kept
+      - if: ${{ matrix.sitting == 1 }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: kept
+          path: /tmp/kept
+          retention-days: 1

@@ -46,6 +46,17 @@ A GPU server can use vLLM or any other server that speaks the OpenAI way of aski
 
 `LOCAL_VISION_MODEL` is optional: a model that sees pictures reads the names in photos and scans of floor plans ([plans_from_drawings.md](plans_from_drawings.md)).
 
+**A model that you trained yourself** ([training_the_model.md](training_the_model.md)) is a folder with a `Modelfile` and one or two `.gguf` files. Ollama takes it in once, in that folder:
+
+    ollama create omnispace-plans -f Modelfile
+
+or, with Docker, in the folder of OmniSpace, with the folder `omnispace-plans` in it:
+
+    docker compose --env-file .env.onprem -f docker-compose.onprem.yml --profile llm-load run --rm -v "$PWD/omnispace-plans:/model:ro" --entrypoint sh llm-load -c "ollama serve > /tmp/log 2>&1 & sleep 5; ollama create omnispace-plans -f /model/Modelfile"
+
+Then write `LOCAL_VISION_MODEL=omnispace-plans` and start OmniSpace again.
+The one that reads plans takes 6.3 GB on the disk and about 8 GB of memory. Loading the models with `llm-load` leaves a model of your own as it is.
+
 `LOCAL_EMBED_MODEL` is optional. With it documents are also found by their meaning, not only by their words. Documents that
 were added before are found by their words until they are added again.
 

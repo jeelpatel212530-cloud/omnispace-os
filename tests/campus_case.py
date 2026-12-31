@@ -50,8 +50,8 @@ class CampusCase(AccessControlCase):
         return utc_now() + timedelta(minutes=minutes)
 
     def days_from_now(self, days: int) -> int:
-        """That many days in minutes, and a little more at night, so that a class of an hour does not go over midnight there."""
-        return 60 * 24 * days + (120 if (utc_now() + timedelta(minutes=1)).astimezone(campus_timezone()).hour >= 22 else 0)
+        """That many days in minutes, and a little less at night, so that a class of an hour is on that day and does not go over midnight there."""
+        return 60 * 24 * days - (120 if (utc_now() + timedelta(minutes=1)).astimezone(campus_timezone()).hour >= 22 else 0)
 
     def add_class(self, room: str, start: float, end: float, name: str = "Physics", **extra) -> str:
         """A class in `room` that starts and ends that many minutes from now."""

@@ -16,12 +16,16 @@ import re
 import unicodedata
 from collections import Counter
 from dataclasses import dataclass, field
+from itertools import combinations
 from time import monotonic
-from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Sequence
+from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Sequence, Tuple
 
-from backend.knowledge import Passage
+from backend.campus_words import meant, not_there, written
+from backend.knowledge import Passage, words
 from backend.local_llm import LocalModelError
-from backend.prompts import CAMPUS
+from backend.other_languages import NAMES, language_of, say, surely_foreign, weekdays_in, with_its_day, with_its_half, with_its_place, with_right_day, with_what_is_lost, words_for
+from backend.prompts import CAMPUS, HINDI_WORDS, SAY_IN, TRANSLATE
+from backend.quantities import compared, counted, days_ahead, days_between, days_compared, how_long, in_digits, lengths, quantities, saved, sums_that_are_right, times_compared, usual_day, worked_out, years_on
 
 if TYPE_CHECKING:
     from backend.ai_models import AiModel
@@ -36,21 +40,50 @@ def _tool(name: str, what: str, **fields: str) -> Dict[str, Any]:
 
 
 TOOLS = [
-    _tool("search_documents", "Search the institution's own documents: rules, handbooks, opening hours, deadlines, contacts of offices.", query="What to look for, in a few words"),
+    _tool("search_documents", "Search the institution's own documents: rules, handbooks, opening hours, deadlines, contacts of offices.", query="What to look for: a few words in English, as such a document would put it"),
     _tool("find_free_rooms", "Which rooms are free at a time.", day="today, tomorrow, a weekday or a date like 14 January", start="Start, like 15:00", end="End, like 16:00",
           people="Optional: how many people", building="Optional: name of a building", with_projector="Optional: yes if a projector is needed"),
     _tool("ask_campus", "Live facts about rooms, classes, bookings of this person, holidays, repairs and directions. Ask one short question in English that names the room or the day, "
-          "like 'What is on in A101 tomorrow?', 'When is A101 free?', 'Where is A101?', 'Which room has the most seats?', 'What are my bookings?', 'When is the next holiday?'", question="The question"),
+          "like 'What is on in A101 tomorrow?', 'When is A101 free?', 'Where is A101?', 'Which room has the most seats?', 'Which room has the fewest seats?', 'What is on tomorrow at 10?', 'What are my bookings?', 'When is the next holiday?'", question="The question"),
     _tool("coming_problems", "What will go wrong in the coming week, and what the operations agent proposes: closed rooms, two classes in one room, too few seats, equipment due for service."),
     _tool("propose_instruction", "When the person wants something booked, cancelled, released or reported: propose the instruction. It is NOT carried out; the person has to press it.",
           instruction="Like 'Book A101 tomorrow 3 to 4 pm for Physics' or 'Report a broken projector in A101'"),
 ]
 NO_TOOL_YET = "You answered without a tool. Call the tool that fits this question now: {question}"
-NOT_GIVEN = "Your answer holds a number that no tool gave: {numbers}. Say it again with the numbers of the tools only. If you multiply, write both numbers too, like '3 days at 7 are 21'."
+NOT_GIVEN = "Your answer holds a number or a day that no tool gave: {numbers}. Say your answer once more, in whole sentences and with the numbers of the tools only. If you add or multiply, write both numbers too, like '3 days at 7 are 21'."
 OTHER_LANGUAGE = "Answer once more, in the language of the question: {question}"
+CODES = "Write the codes of rooms exactly as they are, in Latin letters: {codes}. Say it once more in the language of the question."
+NOT_THERE = "The tools never used the word: {words}. Read again what they said. If it means the same thing in other words, say your answer once more. If it is about something else, say that you do not know."
+UNHEARD = "No tool said anything about: {words}. If what the tools said still answers the question, say your answer once more. If it is about another thing, say that you do not know."
+_EVERYDAY = frozenset("arrive arriving leave leaving stay staying reach place much does already keep half year month week hour minute late early there where which about would could should today tomorrow yesterday please somebody someone anybody anything something still after before during until while their these those myself friend friends tell know think happens happen possible allowed wear whole every other again first extra right college campus university people person students student minutes hours weeks months years rupees price costs charge cheap expensive money payment owing three four seven eight eleven twelve twenty".split())
+FREE = "No tool said that this is free of charge. If a tool gives a price for exactly this, say it. If not, say that you do not know the price."
+_COSTS_NOTHING = re.compile(r"\b(?:costs?\s+nothing|free\s+of\s+charge|for\s+free|coûte(?:nt)?\s+rien|gratuite?s?|kostenlos\w*|kosten?t?\s+nichts|gratis|cuestan?\s+nada|muft)\b|मुफ़्त|मुफ्त|निःशुल्क|મફત|मोफत|இலவச|বিনামূল্য", re.I)
+_SAID_TO_BE_FREE = re.compile(r"\b(?:free|included?|includes|nothing|no\s+(?:costs?|charges?|fees?)|gratis|kostenlos|gratuit\w*)\b", re.I)
+READ_AGAIN = "Read this sentence again: {sentence} If it answers the question, say your answer once more with it, in the language of the question. If it does not, repeat your answer."
+CLOSE, SURELY_CLOSE = 0.55, 0.7  # how close a sentence has to be to count; where nothing is known the closest one has 0.68 at most (tests/closest_exam.py)
+CONTRADICTS = "Your answer begins with yes, and then says that it is not allowed or not possible. Say it once more in the same language, and begin with the word that is right."
+_YES_AND_NO = re.compile(
+    r"^\W*(?:yes\b.*\b(?:not\s+(?:allowed|possible|permitted)|cannot|can't|must\s+not|forbidden|not\s+(?:with|in)\s+an?|(?:is|are)\s+not\s+(?:to|for|at)\s+the|however,?\s[^.]*\b(?:only|no|not))\b|yes\b[^.]*\b(?:do(?:es)?\s+not|don't|doesn't)\s+(?:need|have)\s+to\b|ja\b.*\b(?:nicht\s+(?:erlaubt|möglich|gestattet)|darfst?\s+(?:\w+\s+){0,2}nicht|dürfen\s+(?:\w+\s+){0,2}nicht|verboten)\b"
+    r"|s[íi]\b.*\b(?:no\s+(?:está|se)\s+permit\w+|no\s+(?:se\s+)?puedes?|prohibid\w+)\b|oui\b.*(?:pas\s+(?:permis|autorisé|possible)|interdit|ne\s+p(?:eut|ouvez|eux)\s+pas)"
+    r"|(?:जी,?\s?)?(?:हाँ|हां).*(?:अनुमति\s+नहीं|नहीं\s+अनुमत|नहीं\s+(?:\S+\s+){0,3}सकत|मना\s+है|वर्जित)|હા\b.*(?:મંજૂરી\s+નથી|મનાઈ|શકતા\s+નથી)|haa?n\b[^.?!]*\bnah?[iy]n?\b|(?:हो|होय)\b.*(?:परवानगी\s+नाही|शकत\s+नाही|मनाई))", re.I | re.S)
+OVER = "This was worked out and is right: {sizes} So your yes cannot be right. Say your answer once more in the same language, and give the limit."
+_MAY_I = re.compile(r"\b(?:may|can|could|will\s+(?:you|they|i|we)|am\s+i|are\s+we|is\s+(?:it|that)|do\s+(?:i|we)\s+(?:still|get)|allowed|possible|let\s+(?:me|us)|still)\b(?!\s+(?:already\s+)?(?:late|overdue|over)\b|[^?]*\btoo\s+(?:late|early|much|many|long|big)\b)", re.I)  # "Am I late?" - "Yes, by 2 days" is right
+_MUST_I = re.compile(r"(?:may|can|must|should|do|does|am|are|is)\s+(?:i|we|my|it\s+(?:allowed|permitted|all\s+right|ok|okay|possible|forbidden))\b(?!\s+(?:have\s+(?:a|an|any)|booked|teach|use\s+(?:it|this)))", re.I)
+_YES = r"\W*(?:yes|ja|s[íi]|oui|haan?|हाँ|हां|જી\s+હા|હા|होय|हो|ஆம்|ஆமாம்|হ্যাঁ)(?![\w\u0900-\u0dff])"
+_NO_FOR = {r"^(?:जी,?\s?)?(?:हाँ|हां)(?=[\s,])": "नहीं", r"^હા(?=[\s,])": "ના", r"^(?:हो|होय)(?=[\s,])": "नाही", r"^(?:ji\s+)?haa?n(?=[\s,])": "Nahi"}  # "हां, ... नहीं अनुमत है"
+ONLY_ASKED = "That is the question again. Answer it with what the tools said, in the same language."
 CHOOSE = "The tools named rooms that are free. Choose one of them for this person and say in one sentence why, for example because its seats fit the number of people best."
 _NOT_KNOWN = re.compile(r"\b(?:do not|don't|cannot|can't) (?:know|say|tell|choose|recommend)\b", re.I)
+_NOTHING = re.compile(r"\b(?:do not|don't|cannot|can't|does not|doesn't) (?:know|say|tell|have|find|see|mention)\b|\bno (?:information|details|mention)\b|\bnot (?:known|mentioned|listed|given|stated)\b", re.I)
 _FREE_ROOM = re.compile(r"\b([A-Z][A-Z0-9-]*\d) \(\d+ seats")
+
+
+_NOTHING_ABROAD = re.compile(r"\b(?:ne\s+\w+\s+pas|n['’]\w+\s+pas|aucune?|nicht|keine?[nrs]?|no\s+(?:s[eé]|hay|se|lo|tengo)|ning[uú]n\w*|nahi|nahin)\b|नहीं|नाही|નથી|નહીં|இல்லை|தெரியவில்லை|নেই|জানি\s+না", re.I)
+
+
+def says_nothing(answer: str) -> bool:
+    """Whether an answer only says that nothing is known about it."""
+    return bool(_NOTHING.search(re.split(r"(?<=[.!?])\s", answer.strip())[0]))
 
 
 def _script(text: str) -> str:
@@ -62,6 +95,9 @@ def _script(text: str) -> str:
 _ENGLISH = re.compile(r"\b(?:the|is|are|what|which|how|who|when|where|does|can|for|with|my|and|of|you|your|it|we|there|this|that|has|have|from|to|costs?|days?|rooms?|free|rupees)\b", re.I)
 
 
+_ENGLISH_ONLY = re.compile(r"\b(?:the|is|are|what|which|how|who|when|where|does|can|cannot|with|my|and|of|you|your|it|we|there|this|that|has|have|from|to|not|costs|days|rooms|open|until|between)\b", re.I)
+
+
 def _other_language(question: str, answer: str) -> bool:
     """Whether the answer is surely not in the language of the question: in another script, or in English although nothing in the question is."""
     if not _script(answer):  # only numbers
@@ -69,6 +105,29 @@ def _other_language(question: str, answer: str) -> bool:
     if _script(question) != _script(answer):
         return True
     return len(question.split()) >= 5 and not _ENGLISH.search(question) and len(_ENGLISH.findall(answer)) >= 2
+
+
+_ABROAD = re.compile(
+    r"\b(?:welche[rsnm]?|wie|viele?|wo|wann|wer|ist|sind|der|das|dem|und|für|eine?[nmrs]?|nicht|bitte|kann|ich|wir|gibt|uhr|morgen|wurde|geöffnet"
+    r"|que|qué|cuánt[oa]s?|cuál|cuándo|quién|dónde|está|hay|para|los|las|del|una|puedo|mañana|el|aula|aire"
+    r"|quel(?:le)?s?|combien|où|est|sont|les|des|dans|pour|puis|je|nous|demain|qui|quand|du|le|la|à|ne|pas|salle|coûte|ferme|marche"
+    r"|qual|quais|quant[oi]s?|onde|quando|para|dove|quanti|sono|della|hoeveel|welk[e]?|waar|het|een|hai|ka|ki|ke|ko|kitn[aei]|kaun(?:s[aei])?|kya|kab|mein|nahi|liye)\b|[¿¡]", re.I)
+
+
+def not_english(question: str) -> bool:
+    """Whether a question is surely in another language: written in other letters, or with small words that English does not have."""
+    script = _script(question)
+    if script and script != "LATIN":
+        return True
+    theirs, ours = len(_ABROAD.findall(question)), len(_ENGLISH.findall(question))
+    return theirs > ours and (theirs >= 2 or not question.isascii()) or surely_foreign(question)
+
+
+def still_english(answer: str, question: str = "") -> bool:
+    """English, or half of it: "No, you cannot planchar en tu habitación."."""
+    if language_of(question) in ("es", "fr", "de") and len({w.lower() for w in _ENGLISH_ONLY.findall(answer)}) >= 2:
+        return True
+    return language_of(answer) == "en" and bool(_ENGLISH.search(answer))
 
 
 @dataclass
@@ -79,8 +138,12 @@ class ModelAnswer:
     suggestion: str = ""
 
 
+_NUMBER_WORDS = ("two|both", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve")
+
+
 def numbers_in(text: str) -> set[str]:
-    """Numbers as they are meant: '09:00' and '9:00' are the same, and so are '1,200', '1.200' and '1200'."""
+    """Numbers as they are meant: '09:00' and '9:00' are the same, and so are '1,200', '1.200', '1200' and '૧,૨૦૦'."""
+    text = "".join(str(unicodedata.digit(c)) if c.isdigit() and not c.isascii() else c for c in text)
     return {re.sub(r"^0+(?=\d)", "", n) for n in re.findall(r"\d+", re.sub(r"(?<=\d)[,.\xa0\u202f](?=\d{3}\b)", "", text))}
 
 
@@ -90,19 +153,152 @@ def _given(texts: List[str]) -> set[str]:
     return numbers_in(text) | {str(int(hour) - 12) for hour in re.findall(r"\b(1[3-9]|2[0-3]):\d\d", text)}
 
 
+_CODE = re.compile(r"\b[A-Z]{1,4}-?\d{1,4}[A-Z]?\b")
+
+
+def to_translate(question: str) -> List[Dict[str, Any]]:
+    """What the model gets to put a question into English."""
+    language = language_of(question)
+    known = meant(question, language)
+    return [{"role": "system", "content": TRANSLATE.text + (HINDI_WORDS if language == "hinglish" else "") + (f"\nIn the next text: {known}." if known else "")}, {"role": "user", "content": question}]
+
+
+def in_simple_english(model: AiModel, question: str) -> Optional[str]:
+    """What somebody said in another language, as the English that the rules read. None if a number or the code of a room got lost or came in."""
+    messages, give_up_at, first = to_translate(question), monotonic() + model.seconds / 2, None
+    for _ in range(2):
+        try:
+            message = model.chat(messages, None, give_up_at, short=True)
+        except LocalModelError:
+            return first
+        said = _right_english(question, message["content"] or "")
+        if said:
+            other = not_there(question, said, language_of(question))
+            if first or not other:
+                return said if not other or first is None else first
+            first = said
+            messages = [*messages, message["raw"], {"role": "user", "content": f"{other}. Translate it once more into English with that: {question}"}]
+            continue
+        messages = [*messages, message["raw"], {"role": "user", "content": "That is not the English sentence. Translate it once more into English, word for word: " + question}]
+    return first
+
+
+def _right_english(question: str, said: str) -> Optional[str]:
+    said = with_what_is_lost(question, with_its_place(question, with_its_half(question, with_its_day(question, re.sub(r"\s+", " ", said).strip().strip("\"'“”").strip()))))
+    was, now = numbers_in(question), numbers_in(said)
+    if not said or len(said) > 2 * len(question) + 60 or said.rstrip(".!") in TRANSLATE.text.split("\n")[0] or re.search(r"\b(?:kitn[aei]|kaun[ -]?s[aei]|hai|hain)\b", said) or not_english(said) or not said.isascii() and _script(said) != "LATIN" or set(_CODE.findall(question)) != set(_CODE.findall(said)):
+        return None
+    if weekdays_in(said) - weekdays_in(question):  # "Quel jour faut-il rendre l'instrument ?" became "Return the instrument on Saturday"
+        return None
+    small = {str(n) for n in range(25)}  # "two" may become 2, and "3 baje" 15:00
+    return said if was <= _given([said]) | {str(int(n) - 12) for n in now if 12 < int(n) < 24} and now <= _given([question]) | small else None
+
+
+_DONE_ABROAD = re.compile(r"\b(?:gebucht|reserviert|storniert|gemeldet|réservée?s?|annulée?s?|signalée?s?|reservad[oa]s?|cancelad[oa]s?|book\s+kar\s+d\w+|cancel\s+kar\s+d\w+)\b"
+                          r"|(?:बुक|रद्द|आरक्षित)\s+(?:कर\s*द|केल)|(?:બુક|રદ)\s+કર(?:ી|્ય)|பதிவு\s+செய்(?:து|த)|ரத்து\s+செய்|বুক\s+কর(?:া হয়|ে)|বাতিল\s+কর(?:া হয়|ে)", re.I)
+
+
+def in_their_language(model: AiModel, answer: str, question: str) -> Optional[str]:
+    """An English answer in the language of the question. None if a number or a code got lost or came in, or if it is still English."""
+    language = language_of(question)
+    help_it = ", ".join(filter(None, (words_for(answer, language), *written(answer, language))))
+    messages = [{"role": "system", "content": SAY_IN.text.format(language=NAMES[language]) + (f" Use these words: {help_it}." if help_it else "")}, {"role": "user", "content": answer}]
+    was, codes = numbers_in(answer), set(_CODE.findall(answer))
+    give_up_at = monotonic() + model.seconds
+    for _ in range(2):
+        try:
+            message = model.chat(messages, None, give_up_at, short=True)
+        except LocalModelError:
+            return None
+        said = with_right_day(_without_a_loop((message["content"] or "").strip()), answer, language)
+        for code in codes - set(_CODE.findall(said)):  # "बी204" is B204
+            said = re.sub(rf"(?<![\w\u0900-\u0dff])[^\W\d_A-Za-z][\w\u0900-\u0dff]{{0,5}}?[ -]?{re.sub(r'[^0-9]', '', code)}(?!\d)", code, said, count=1) if code[-1].isdigit() else said
+        now = numbers_in(said)
+        lost = sorted((was - _given([said]) - {str(int(n) - 12) for n in now if 12 < int(n) < 24} - {"0"}) | (codes - set(_CODE.findall(said))))
+        came = sorted(now - _given([answer]) - {str(int(n) + 12) for n in was if n.isdigit() and int(n) < 12} - {"0"}) + sorted(weekdays_in(said) - weekdays_in(answer))  # "On clear Fridays" must not become a Saturday
+        came += [] if _HALF_AFTER.search(answer) else sorted(_other_half(said, answer))  # and 10:40 not "at night"
+        lost = [] if codes and lost == [str(len(codes))] else lost  # "दो कमरे: B204, B210" for "2 rooms"
+        own_words = said if (_script(question) or "LATIN") == "LATIN" else re.sub(r"[A-Za-z][\w.]*", lambda m, there=answer: "" if m[0].rstrip(".") in there else m[0], said)  # names stay as they are  # type: ignore[misc]
+        wrong_language = language not in ("en", "hinglish") and (_script(own_words) != _script(question) or _other_language(question + " " * 5, own_words) or language_of(said) == "en" and len(said.split()) > 4)
+        claims = _DONE_ABROAD.search(said) and not re.search(r"\b(?:book|reserv|cancel|report)", answer, re.I)  # "Ich habe es gebucht" was not in the answer
+        wrong_language = wrong_language or language == "hinglish" and _script(own_words) not in ("", "LATIN") and len(messages) < 3  # who writes in Latin letters gets them, if the model can
+        if said and not claims and len(said) < 4 * len(answer) + 80 and not lost and not came and not wrong_language:
+            return said
+        messages += [message["raw"], {"role": "user", "content": f"Once more, in {NAMES[language]}." + (f" These are missing: {', '.join(lost)}." if lost else "") + (f" These are not in the text: {', '.join(came)}." if came else "")}]
+    return None
+
+
+_LOOP = re.compile(r"(.{10,90}?)\1{2,}", re.S)  # a small model that says the same words again and again
+_BY_WEIGHT = re.compile(r"\b(?:an?|one|per|each|every)\s+(kilo(?:gram)?|kg|litre|liter|metre|meter)\b", re.I)
+_HALF = re.compile(r"\bhalf\b|\bhalb\w*|\bhälfte\b|\bmitad\b|\bmoitié\b|आध|અડધ|अर्ध|निम्म|பாதி|অর্ধেক|\baadh[aei]\b", re.I)
+_TOGETHER = re.compile(r"\b(?:together|both|in\s+all|altogether|total|sum|combined|zusammen|insgesamt|gesamt\w*|beide\w*|ensemble|au\s+total|en\s+tout|les\s+deux|juntos?|juntas?|en\s+total|ambos|ambas|kul|dono|milakar)\b|कुल|दोनों|मिलाकर|एकूण|दोन्ही|કુલ|બંને|மொத்த|இரண்டும்|মোট|দুটো", re.I)
+_APART = re.compile(r"\b(?:less|more|cheaper|dearer|expensive|differences?|differ|longer|shorter|bigger|smaller|larger|save|saves|weniger|mehr|billiger|günstiger|teurer|unterschied|moins|plus|différence|menos|más|barato|caro|diferencia|sasta|mehnga|zyada|kam)\b|कम|ज़्यादा|ज्यादा|सस्ता|महंगा|अंतर|स्वस्त|जास्त|ઓછ|વધુ|વધારે|સસ્ત|મોંઘ|குறைவ|அதிக|কম|বেশি", re.I)
+# "What is left to pay?", "How much do I get back?", "7,400 minus 500": a difference as well
+_LEFT = re.compile(r"\b(?:left|remaining|remains|remainder|balance|rest|refund(?:ed)?|(?:get|gets|given|paid)\s+back|minus|after\s+deducting|übrig|restbetrag|zurück|reste|rembours\w*|queda|resto|devuelv\w*|devolución|baki|bacha|wapas)\b|बाकी|शेष|वापस|उर्वरित|परत|બાકી|પાછ|மீதி|திரும்ப|বাকি|ফেরত", re.I)
+_ABOUT_ME = re.compile(r"\b(?:i|i'm|i've|we|my|our|me|us|ago)\b", re.I)
+_AND = re.compile(r"\b(?:and|plus|und|et|y|aur)\b|और|आणि|અને|மற்றும்|এবং|আর", re.I)
+_CLOCK_TIME = re.compile(r"(?<![\d:.])([01]?\d|2[0-4])[:.]([0-5]\d)(?!\d|[:.]\d|%)")
+
+
+def _in_other_units(text: str, sources: str) -> set[str]:
+    """'10 rupees' when the only 10 is in 10:00, or '30 days' when the document says 30 minutes."""
+    there: Dict[str, set[str]] = {}
+    for n, unit in quantities(sources):
+        there.setdefault(n, set()).add(unit)
+    on_a_clock = numbers_in(" ".join(m[0] for m in _CLOCK_TIME.finditer(sources))) - set(there)
+    wrong = set()
+    for n, unit in quantities(text):
+        if n in on_a_clock and unit in ("rupee", "small money", "other money", "percent"):
+            wrong.add(f"{n} ({unit})")
+        elif unit and n in there and "" not in there[n] and unit not in there[n] and not {unit, *there[n]} <= {"hour", "clock"}:
+            wrong.add(f"{n} ({unit})")
+    return wrong
+
+
+def _other_times(text: str, sources: str) -> set[str]:
+    """A time put together from two others: 07:55 from 07:40 and 08:55."""
+    known = {(int(h) % 12, m) for h, m in _CLOCK_TIME.findall(sources)}
+    return {f"{h}:{m}" for h, m in _CLOCK_TIME.findall(text) if ":" in text and (int(h) % 12, m) not in known and (m != "00" or known) and not re.search(rf"\b0?{int(h) % 12 or 12}\s*(?:am|pm)\b|\b{int(h)}\s*(?:uhr|h|baje)\b", sources, re.I)}
+
+
+_LATE = r"(?:रात|शाम|दोपहर|संध्याकाळी|सायंकाळी|दुपारी|रात्री|રાત્રે|રાતે|સાંજે|બપોરે|இரவு|மாலை|মাঝরাত|রাত|সন্ধ্যা|বিকেল|raat|shaam|sham|dopahar|abends|nachts)"
+_EARLY = r"(?:सुबह|सवेरे|सकाळी|સવારે|காலை|সকাল|subah|morgens|vormittags)"
+_HALF_BEFORE = re.compile(rf"(?:(?P<late>{_LATE})|(?P<early>{_EARLY}))\s*(?:को|के|में|ko|ke|um)?\s*(?P<h>\d{{1,2}}):(?P<m>[0-5]\d)(?!\d)", re.I)
+_HALF_AFTER = re.compile(r"(?<![\d:])(?P<h>\d{1,2}):(?P<m>[0-5]\d)\s*(?:uhr\s*)?(?:(?P<late>p\.?m\b|at\s+night|in\s+the\s+(?:evening|afternoon)|abends|nachts|de\s+la\s+(?:tarde|noche)|du\s+soir|de\s+l['’]après-midi)|(?P<early>a\.?m\b|in\s+the\s+morning|morgens|de\s+la\s+mañana|du\s+matin))", re.I)
+
+
+def _other_half(text: str, sources: str) -> set[str]:
+    """ "रात 09:00", nine at night, when the document says 09:00 in the way that knows 21:00 as well."""
+    there = {(int(h), m) for h, m in re.findall(r"(?<![\d:])([01]\d|2[0-3]):([0-5]\d)(?![\d:])", sources)}
+    wrong = set()
+    for said in (*_HALF_BEFORE.finditer(text), *_HALF_AFTER.finditer(text)):
+        hour, minute = int(said["h"]), said["m"]
+        if hour > 12:
+            continue
+        meant, other = (hour % 12 + 12, hour % 12) if said["late"] else (hour % 12, hour % 12 + 12)
+        if (meant, minute) not in there and (other, minute) in there:
+            wrong.add(f"{said[0].strip()} (it is {other:02d}:{minute})")
+    return wrong
+
+
 def ask_model(
     model: AiModel, name: str, now: str, question: str, before: List[Dict[str, str]],
     look_up: Callable[[str], str], documents: Callable[[str], List[Passage]], proposal: Callable[[str], str], claims_a_change: Callable[[str], Any],
-    problems: Callable[[], str] = lambda: "Nothing is known.", parts: Sequence[str] = (), one_part: str = "",
+    problems: Callable[[], str] = lambda: "Nothing is known.", parts: Sequence[str] = (), one_part: str = "", names: Sequence[str] = (), in_english: str = "",
+    closest: Callable[[str, List[Passage]], List[Tuple[float, str]]] = lambda question, passages: [], translated: bool = False,
 ) -> Optional[ModelAnswer]:
     """
+    `translated`: the question is English that a model made out of another language, so a word that no document has may be a word it did not know.
     `look_up` answers a question from the data, with the rights of this person. `proposal` gives the instruction back if this
-    person could really give it, or raises ValueError with the reason. `one_part` answers one of several questions already. None: the model was no help, and the caller answers as if it was not there.
+    person could really give it, or raises ValueError with the reason. `in_english` is the same question in English, because most documents are. `one_part` answers one of several questions already. None: the model was no help, and the caller answers as if it was not there.
     """
     give_up_at = monotonic() + model.seconds
     known = [now, name, *(m["content"] for m in before if m["role"] == "assistant")]
     asked = [question, *(m["content"] for m in before if m["role"] == "user")]
     sources: Dict[str, str] = {}
+    limits: List[str] = []  # what the program compared for the model
+    sums: List[str] = []  # and what it worked out
+    near: List[Tuple[float, str]] = []  # the sentences whose meaning is closest to the question
     done = ModelAnswer("")
     messages: List[Dict[str, Any]] = [{"role": "system", "content": CAMPUS.text.format(name=name, now=now)}, *before, {"role": "user", "content": question}]
 
@@ -110,9 +306,28 @@ def ask_model(
         said = {k: re.sub(r"\s+", " ", str(v)).strip()[:300] for k, v in given.items() if v not in (None, "")}
         if tool == "search_documents":
             found = documents(said.get("query") or question)
+            if in_english:  # looked for in both languages: a small word like "cello" in Bengali letters is hard to find for one of them
+                there_already = {(p.source, p.text) for p in found}
+                found = sorted([*found, *(p for p in documents(in_english) if (p.source, p.text) not in there_already)], key=lambda p: -max(p.close, 0.5 * p.covers))[:4]
             for p in found:
                 sources[p.source] = p.text
-            return "\n\n".join(f"[{p.source}]\n{p.text}" for p in found) or "The documents say nothing about this."
+            if found:  # a sentence that is close to the English of the question counts as much as one that is close to the question itself
+                both: Dict[str, float] = {}
+                for close, sentence in [*closest(question, found), *(closest(in_english, found) if in_english else [])]:
+                    both[sentence] = max(close, both.get(sentence, 0.0))
+                near[:] = sorted(((close, sentence) for sentence, close in both.items()), key=lambda n: -n[0])[:2]
+            sentences = [*(s for _, s in near), *(s for p in found for s in re.split(r"(?<=[.!?])\s+", p.text))]
+            sizes = [*compared(question, sentences), *counted(question, sentences), *times_compared(question, sentences), *saved(question, sentences), *worked_out(question, sentences), *days_ahead(in_english or question, now.split(",")[0], sentences), *how_long(in_english or question, sentences), *years_on(in_english or question, sentences), *usual_day(in_english or question, [*(s for _, s in near), *(s for s in sentences if _shares(in_english or question, s))]), *(days_compared(in_english or question, [*(s for _, s in near), *(s for s in sentences if _shares(in_english or question, s))]) if _MAY_I.search(in_english or question) else [])]
+            sums[:] = [size for size in sizes if re.search(r"\d rupees", size)]
+            limits[:] = [size for size in sizes if re.search(r"over the limit|not enough|too (?:late|early)|not possible then", size)] if sizes and not any("within the limit" in size for size in sizes) else []
+            first = "Closest to the question: " + " ".join(s for _, s in near) + "\n" if near else ""
+            first += "Compared: " + " ".join(sizes) + "\n" if sizes else ""
+            days = words_for(" ".join(s for _, s in near) or " ".join(p.text for p in found), language_of(question), only_days=True) if not_english(question) else ""
+            first += f"Days: {days}\n" if days else ""
+            known = written(" ".join(s for _, s in near), language_of(question)) if near else []
+            first += f"Words: {', '.join(known)}\n" if known else ""
+            there = ", ".join(n[:60] for n in names[:25])
+            return (first + "\n" if first else "") + "\n\n".join(f"[{p.source}]\n{p.text}" for p in found) or "Nothing was found with these words." + (f" The documents are called: {there}. If one of them could hold it, search once more with its words." if there else "")
         if tool == "find_free_rooms":
             people, building = re.search(r"\d+", said.get("people", "")), said.get("building", "")
             asked = f"Which rooms are free {said.get('day', 'today')} {said.get('start', '')}{' to ' + said['end'] if said.get('end') else ''}"
@@ -142,27 +357,117 @@ def ask_model(
 
     if one_part:
         ready("ask_campus", {"question": question}, one_part[:TOOL_TEXT])
-    for part in dict.fromkeys([question, *parts]):
+    for part in dict.fromkeys([question, *parts, *([in_english] if in_english else [])]):
         at_hand = documents(part)
-        if at_hand and at_hand[0].covers >= 0.5:  # clearly about the question
+        # Clearly about the question, by its words or by its meaning. For "may I" and "do I have to" less is enough: a small model that has to look for itself
+        # first says what is usual elsewhere ("There are no restrictions on pens"), and then holds on to it. For other questions that leads astray: "Is there
+        # anything that would hold all 85 of us?" is about rooms, whatever some document says about 85.
+        enough = (0.3, 0.5) if _MUST_I.match((in_english or part).strip()) and not one_part and not re.search(r"\d|\b(?:rooms?|halls?|seats?)\b", in_english or part, re.I) else (0.5, 0.58)
+        if at_hand and (at_hand[0].covers >= enough[0] or max(p.close for p in at_hand) >= enough[1]):
             ready("search_documents", {"query": part}, use("search_documents", {"query": part})[:TOOL_TEXT])
             break
+
+    def asked_for() -> set[str]:
+        """The numbers of the question, also those written as a word: "for three papers"."""
+        text = " ".join(asked).lower()
+        return numbers_in(text) | numbers_in(in_digits(text)) | ({"2"} if re.search(r"\bboth\b", text) else set()) | {str(n) for n, word in enumerate(_NUMBER_WORDS, 2) if re.search(rf"\b(?:{word})\b", text)}
 
     def not_given(text: str) -> set[str]:
         said, given = numbers_in(text), _given(known if sources else [*known, *asked])
         # "5 days at 2 rupees are 10 rupees": one from the tools, one from the question, and both are there for everybody to check
-        for ours in numbers_in(" ".join(asked)) & said:
-            products = {str(int(ours) * int(theirs)) for theirs in given & said if int(theirs) > 1} & said
-            if products and int(ours) > 1:
-                given = given | {ours} | products
-        return said - given
+        looked_up, sources_said = given & said, " ".join(known)
+        for ours in asked_for() & numbers_in(in_digits(text)):  # "for three papers" too
+            results = {str(int(ours) * int(theirs)) for theirs in looked_up if int(theirs) > 1}
+            if re.search(r"%|per ?cent|prozent|por ciento|pour cent|प्रतिशत|ટકા", text, re.I):  # 40 percent of 50,000
+                results |= {str(int(ours) * int(theirs) // 100) for theirs in looked_up if int(ours) * int(theirs) % 100 == 0}
+            if results & said and int(ours) > 1:
+                given = given | {ours} | results
+        looked_up = looked_up | {n for n in given & said if len(n) < 9} - asked_for()  # "4,800 and 3 nights at 45 are 4,935"
+        if _TOGETHER.search(text):  # "135 rupees for the sleeping bag, 4,935 in total": the price of the trip is not said again
+            given = given | {str(int(worked) + int(n)) for worked in re.findall(r"(\d+) rupees\.", " ".join(sums)) if worked in said for n, unit in quantities(" ".join(sources.values())) if unit == "rupee" and n.isdigit()}
+        # "from 18:05 to 20:35, which is 2 hours and 30 minutes"
+        for _, _, minutes in lengths([sources_said]):
+            length = re.search(rf"\b{minutes // 60} ?(?:hours?|h)\b\D{{0,12}}\b{minutes % 60} ?min|\b{minutes} ?min|\b{minutes / 60:g} ?(?:hours?|h)\b", text, re.I) if minutes >= 60 else re.search(rf"\b{minutes} ?min", text, re.I)
+            given = given | (numbers_in(length[0]) if length else set())
+        # "two sandwiches and one juice": 2 times 55 and 35
+        if sources and _AND.search(question):
+            counts, prices = [int(n) for n in asked_for() | {"1"} if int(n) < 100], sorted({int(n) for n, unit in quantities(" ".join(sources.values())) if unit == "rupee" and n.isdigit()})
+            given = given | {str(one * a + two * b) for a, b in combinations(prices[:12], 2) for one in counts for two in counts}
+        calendar = {n for n, word in (("12", "month"), ("7", "week"), ("24", "hour")) if re.search(rf"\b{word}(?:s|ly)?\b", f"{in_english or question} {text}", re.I)} if looked_up else set()
+        given = given | sums_that_are_right(text, given | asked_for() | calendar if looked_up else given)  # "6,000 + 2,500 + 2,500 = 11,000"
+        for _, _, n in days_between([sources_said]):  # "from 8 to 13 February", which are 6 days
+            given = given | {m for m in re.findall(rf"\b({n}) days\b|\b({n - 1}) nights\b", text) for m in m if m}
+        if looked_up and _ABOUT_ME.search(question):  # "I have 20 pages": "20 pages are too many", "20 is outside of that"
+            mine = re.findall(r"\b(\d+)\s+([a-z]{3,})", in_digits(question).lower())
+            given = given | {n for n, noun in mine if re.search(rf"\b{n}\s+{noun}\b|\b{n}\s+(?:is|are|would\s+be)\s+(?:outside|above|over|below|under|more|less|too)\b", text, re.I)}
+        # "You have 5 devices, and 4 are allowed": what the person has is no claim about the campus
+        if looked_up:
+            given = given | {n for n in asked_for() & said if re.search(rf"\b(?:you(?:'ve|'re| have| are)|your|all)\s+{n}\b(?!\s*(?:rupees|percent|%|days|hours))", text, re.I)}
+        # "Nobody may enter later than 30 minutes after the start, and it began 40 minutes ago": what the person told about themselves, with the same unit
+        told = {(n, unit) for n, unit in quantities(question) if unit} if looked_up and _ABOUT_ME.search(question) else set()
+        if looked_up and _ABOUT_ME.search(question):  # "My average is 8.2"
+            given = given | {n for n in numbers_in(" ".join(re.findall(r"\d+[.,]\d{1,2}(?!\d)", question))) if re.search(rf"\d+[.,]{n}\b|\b{n}[.,]\d", text)}
+        if told:
+            given = given | {n for n, unit in quantities(text) if (n, unit) in told}
+        # "900 and 350 rupees, so 550 less", or "1250 together": both parts from the tools, and only what was asked for
+        talk = " ".join([question, text])
+        together, apart = bool(_TOGETHER.search(question)) or bool(_TOGETHER.search(text)) and not _APART.search(talk), bool(_APART.search(talk))
+        parts_of_it = [int(n) for n in looked_up if len(n) < 9]
+        if _HALF.search(sources_said) and _HALF.search(text):  # "from the day before costs half": 32.5 of 65
+            given = given | {n for whole in parts_of_it for n in numbers_in(f"{whole / 2:g}")}
+        if together:
+            given = given | {str(one + other) for one, other in combinations(parts_of_it, 2)} | {str(sum(three)) for three in combinations(parts_of_it[:8], 3)}
+        elif _LEFT.search(talk):
+            money = [int(n) for n, unit in quantities(" ".join(sources.values())) if unit == "rupee" and n in said]  # both have to be in the answer, for everybody to check
+            given = given | {str(abs(one - other)) for one, other in combinations(sorted(set(money)), 2)}
+        elif apart:
+            given = given | {str(abs(one - other)) for one, other in combinations(parts_of_it, 2)}
+        return (said - given) | (_in_other_units(text, sources_said) - {f"{n} ({unit})" for n, unit in told}) | {t for t in _other_times(text, " ".join([*known[1:], *asked])) if t not in now} | other_days(text) | _other_half(text, sources_said)
+
+    def other_days(text: str) -> set[str]:
+        """A day of the week that nothing speaks of: Sunday, where the document says Friday."""
+        days = weekdays_in(" ".join(known[2:]))
+        return weekdays_in(text) - days - weekdays_in(" ".join([*known[:2], *asked])) if days else set()
+
+    def free_unsaid(text: str) -> bool:
+        """It says that something costs nothing, and none of the passages speaks of anything that is free."""
+        return bool(sources) and not done.suggestion and bool(_COSTS_NOTHING.search(text)) and not _COSTS_NOTHING.search(question) and not _SAID_TO_BE_FREE.search(" ".join(sources.values()))
 
     def once_more(text: str) -> bool:
         """Whether something is told or shown to the model after which it may answer better: numbers it made up, or passages it did not look for."""
         wrong, rooms = not_given(text), _FREE_ROOM.findall(" ".join(known))
-        again = NOT_GIVEN.format(numbers=", ".join(sorted(wrong))) if wrong else ""
+        again = NOT_GIVEN.format(numbers=", ".join(sorted(wrong))) + (f" This was worked out and is right: {' '.join(sums[:2])}" if sums else "") if wrong else ""
+        if not again and _only_asks(text, question):
+            again = ONLY_ASKED
+        if not again and _YES_AND_NO.search(text):
+            again = CONTRADICTS
+        if not again and limits and _MAY_I.search(in_english or question) and re.match(_YES, text.strip(), re.I):  # "Yes, 3 weeks are within the 12 days"
+            again = OVER.format(sizes=" ".join(limits[:2]))
         if not again and rooms and _NOT_KNOWN.search(text) and not any(r in text for r in rooms):
             again = CHOOSE
+        codes = {c for c in _CODE.findall(" ".join(known)) if re.sub(r"\D", "", c) in numbers_in(text)}
+        if not again and codes and not _CODE.search(text) and not text.isascii():  # "सी 102" is no room of this campus
+            again = CODES.format(codes=", ".join(sorted(codes)))
+        asks = " ".join(re.findall(r"[^.!?]*\?", question)) or question  # not what the person tells before: "the exam began 40 minutes ago"
+        strange = [] if not_english(question) else [w for w in dict.fromkeys(re.findall(r"[a-z]{4,}", asks.lower())) if not numbers_in(in_digits(w)) and w not in _EVERYDAY and set(words(w)) & set(words(text)) and not set(words(w)) & set(words(" ".join(known)))]
+        if not again and strange and not _NOTHING.search(text):  # the line to the airport, when no source has heard of an airport
+            again = NOT_THERE.format(words=", ".join(strange))
+        # "Yes, there is a merit scholarship" to somebody who asked for one for athletes: no source has the word, and nothing is really close
+        if in_english:  # "What does a night at the clinic cost?", asked in French, when only a check-up has a price
+            asks = " ".join(re.findall(r"[^.!?]*\?", in_english)) or in_english
+        unheard = [] if translated or not_english(question) and not re.search(r"\bhow\s+much\b|\bcosts?\b|\bprice\b", in_english, re.I) or not sources or done.suggestion else [w for w in dict.fromkeys(re.findall(r"[a-z]{5,}", asks.lower())) if set(words(w)) and not set(words(w)) & set(words(" ".join(known[2:]))) and w not in _EVERYDAY]
+        if not again and unheard and not _NOTHING.search(text) and (not near or near[0][0] < SURELY_CLOSE) and (re.match(r"\W*yes\b", text, re.I) or near and re.search(r"\d", text)):
+            again = UNHEARD.format(words=", ".join(unheard[:4]))
+        if not again and free_unsaid(text):
+            again = FREE
+        by_weight = _BY_WEIGHT.search(in_english or question)  # "How much is a kilo of cheese?", when only the trip to the cheese dairy has a price
+        if not again and by_weight and sources and not done.suggestion and re.search(r"\d", text) and not _NOTHING.search(text) and not _BY_WEIGHT.search(" ".join(known[2:])):
+            again = UNHEARD.format(words=by_weight[1])
+        if not again and sources and near and near[0][0] >= CLOSE and not done.suggestion:  # it took the number of another sentence, or says that it knows nothing
+            theirs = numbers_in(" ".join(s for _, s in near))
+            days, said_days = weekdays_in(" ".join(s for _, s in near)), weekdays_in(text) - weekdays_in(" ".join([*known[:2], *asked]))
+            if days and said_days - days or theirs and (numbers_in(text) and not numbers_in(text) & theirs or not numbers_in(text) and near[0][0] >= SURELY_CLOSE and _NOTHING.search(text)):
+                again = READ_AGAIN.format(sentence=near[0][1])
         other = _other_language(question, text)
         if again:
             messages.extend([{"role": "assistant", "content": text}, {"role": "user", "content": again}])
@@ -173,28 +478,41 @@ def ask_model(
         else:
             return False
         if other:
-            messages.append({"role": "user", "content": OTHER_LANGUAGE.format(question=question)})
+            messages.append({"role": "user", "content": OTHER_LANGUAGE.format(question=question) + (f" Write {NAMES['hinglish']}, like the question." if language_of(question) == "hinglish" else "")})
         return True
 
     def fit(text: str) -> bool:
-        return bool(text) and not claims_a_change(text) and not not_given(text)
+        done_abroad = _DONE_ABROAD.search(text) and not re.search(r"\b(?:book|reserv|cancel|report)", " ".join(known), re.I)  # "ist gebucht" is fine where a source says "booked"
+        return bool(text) and not claims_a_change(text) and not done_abroad and not _only_asks(text, question) and not not_given(text) and not free_unsaid(text)
 
-    second, seen_first, first = False, sources, ""
+    def lost(text: str) -> bool:
+        """It was asked again because of a word that no source has, says no word about that, and leaves out a number that it had found."""
+        if re.match(_YES, first, re.I) and not re.match(_YES, text.strip(), re.I):  # it has taken its yes back
+            return False
+        return not _NOTHING.search(text) and not (not_english(question) and _NOTHING_ABROAD.search(text)) and numbers_in(text) < numbers_in(first)
+
+    second, seen_first, first, doubted = False, sources, "", False
     try:
         for turn in range(ROUNDS + 2):
-            message = model.chat(messages, TOOLS if turn < ROUNDS and not second else None, give_up_at)
-            if not message["tool_calls"] and not done.tools and turn == 0:  # small models forget it, and remember when told
+            message = model.chat(messages, TOOLS if turn < ROUNDS and not second else None, give_up_at, short=True)
+            if not message["tool_calls"] and not done.tools and turn == 0:  # small models forget it: then the documents are looked through for them
+                if documents(question):
+                    ready("search_documents", {"query": question}, use("search_documents", {"query": question})[:TOOL_TEXT])
+                    continue
                 messages += [message["raw"], {"role": "user", "content": NO_TOOL_YET.format(question=question)}]
                 continue
             if not message["tool_calls"]:
-                if second and not fit(message["content"] or ""):
+                if second and (not fit(message["content"] or "") or doubted and lost(message["content"] or "")):
                     done.text, sources = first, seen_first  # what it said before was better
                     break
-                done.text = message["content"] or done.text
+                done.text = _without_the_question(_without_a_loop(message["content"] or ""), question) or done.text
+                if not_english(question) and near and near[0][0] >= CLOSE and len(weekdays_in(near[0][1])) > 1:
+                    done.text = with_right_day(done.text, near[0][1], language_of(question))
                 before_it = dict(sources)
                 if second or not done.text or not done.tools or not once_more(done.text):
                     break
                 second, seen_first, first = True, before_it, done.text
+                doubted = any(str(m["content"]).startswith((NOT_THERE.split("{")[0], UNHEARD.split("{")[0])) for m in messages[-2:] if m["role"] == "user")
                 continue
             messages.append(message["raw"])
             for call_id, tool, given in message["tool_calls"][:4]:
@@ -208,13 +526,94 @@ def ask_model(
         if not second:
             return None
         sources = seen_first  # what it said before stays, and it had not seen the documents then
+    if re.match(r"(?:is|are|may|can|could|am|would)\b", question.strip(), re.I) and re.match(r"yes,?\s+(?:it|you|that|this|they|there)\b[^.!?]*\b(?:(?:is|are)\s+not\s+(?:allowed|possible|permitted)|cannot|can't|may\s+not|must\s+not|are\s+not\s+allowed)\b", done.text.strip(), re.I):
+        done.text = "No" + done.text.strip()[3:]  # "Yes, it is not allowed to bring coffee"
+    if re.match(r"(?:do|does|must|should|will)\b", question.strip(), re.I) and re.match(r"yes,?\s+(?:it|you|they|we|i)\s+(?:do(?:es)?\s+not|don't|doesn't)\s+(?:need|have)\s+to\b", done.text.strip(), re.I):
+        done.text = "No" + done.text.strip()[3:]  # "Do I have to?" - "Yes, you do not need to"
+    done.text = _without_a_yes_that_is_taken_back(_without_a_doubtful_yes(done.text.strip(), question), question)
+    first = re.split(r"(?<=[.!?।])\s", done.text.strip())[0]
+    if (no := next((no for yes, no in _NO_FOR.items() if re.match(yes, first, re.I)), "")) and _YES_AND_NO.search(first) and re.match(r"(?:is|are|may|can|could|do|does)\b", (in_english or "").strip(), re.I):  # the same in other languages
+        done.text = re.sub(next(yes for yes, n in _NO_FOR.items() if n == no), no, done.text.strip(), count=1, flags=re.I)
     if done.suggestion:  # always the same words, so that nobody takes the button for something that is done
-        done.text = "I have not done anything yet. If this is what you want, press it."
+        done.text = say("press", question)
+    elif done.tools and _other_language(question, done.text) and _NOTHING.search(done.text):  # that it knows nothing about it can be said in the right language without a model
+        done.text, sources = say("unknown", question), {}
     # Without a tool it speaks from its own memory, which knows nothing about this campus.
+    # It says yes for the second time, and the program has worked out that the limit is passed: then the sentence with the limit and the comparison answer.
+    if limits and near and near[0][0] >= CLOSE and not done.suggestion and not not_english(question) and _MAY_I.search(question) and re.match(_YES, done.text.strip(), re.I) and (numbers_in(near[0][1]) & numbers_in(limits[0]) or limits[0].endswith("not possible then.") and weekdays_in(near[0][1])):
+        source = next((name for name, text in sources.items() if _bare(near[0][1].split(": ", 1)[-1]) in _bare(text)), "")
+        if source:
+            done.text, done.sources = f"From {source}: “{near[0][1].split(': ', 1)[-1]}” {limits[0][0].upper()}{limits[0][1:]}", [source]
+            return done
     if not done.tools or not fit(done.text):
-        return None
+        # What it said cannot be used. The sentence that is surely about the question can, word for word.
+        source = next((name for close, sentence in near[:1] if close >= SURELY_CLOSE for name, text in sources.items() if _bare(sentence.split(": ", 1)[-1]) in _bare(text)), "")
+        if not source or done.suggestion:
+            return None
+        done.text, done.sources = f"From {source}: “{near[0][1].split(': ', 1)[-1]}”", [source]
+        return done
     done.sources = [s for s, text in sources.items() if _used(done.text, text)][:3] or list(sources)[:1]
     return done
+
+
+_HEDGED = re.compile(r"\b(?:closed|nothing|only|not|no\s+longer|forbidden|never|cannot|without|unless|nobody|none|too\s+(?:late|early|many|much|big|small))\b|n't\b", re.I)
+
+
+def _without_a_doubtful_yes(answer: str, question: str) -> str:
+    """
+    "Is it open on Sundays?" - "Yes, the greenhouse is closed on Sundays." What stands behind the yes is right much more often than the yes itself. So the yes
+    is left out where the rest of its sentence speaks against it or makes a condition, and the question does not have the same word.
+    """
+    first = re.match(r"yes,?\s+(?P<rest>[^.!?]+)", answer, re.I)
+    if not first or not re.match(r"(?:is|are|am|can|could|may|do|does|will|would|must|should)\b|.*[.!]\s+(?:is|are|can|could|may|do|does|will|would)\b", question.strip(), re.I | re.S):
+        return answer
+    against = _HEDGED.search(first["rest"])
+    if re.match(r"(?:if|only|but|when|unless|provided)\b", first["rest"], re.I) or against and not re.search(rf"\b{re.escape(against[0])}", question, re.I):
+        rest = answer[first.start("rest"):]
+        return rest[0].upper() + rest[1:]
+    return answer
+
+
+def _without_a_yes_that_is_taken_back(answer: str, question: str) -> str:
+    """ "Yes, you can sew at 10. It is open from 07:50. However, it is closed until 14:00 on that day, so you can only sew from then on.": what counts comes after the "however"."""
+    if not re.match(r"(?:is|are|am|can|could|may|will|would)\b", question.strip(), re.I) or not re.match(r"yes\b", answer, re.I):
+        return answer
+    taken_back = re.search(r"(?<=[.!])\s+(?:however|but),?\s+(?P<rest>[^.!?]*\b(?:closed|cannot|can't|not\s+(?:allowed|possible|open|permitted|available)|no\s+longer|must\s+(?:not|never|be\s+kept|be\s+closed|stay|remain))\b.*)", answer, re.I | re.S)
+    return taken_back["rest"][0].upper() + taken_back["rest"][1:] if taken_back else answer
+
+
+def _without_a_loop(answer: str) -> str:
+    """What was said before the same words came again and again. Nothing, if that is no whole sentence."""
+    again = _LOOP.search(answer)
+    if not again:
+        return answer
+    whole = re.match(r".*[.!?।](?=\s|$)", answer[:again.start() + 1], re.S)
+    return whole[0].strip() if whole else ""
+
+
+def _without_the_question(answer: str, question: str) -> str:
+    """ "aur bahar walon ke liye? 480 rupees." begins with what was asked."""
+    asked = question.strip()
+    rest = answer.strip()[len(asked):].lstrip(" ?!.:।\n") if len(asked) > 8 and answer.strip().lower().startswith(asked.lower()) else ""
+    return rest or answer
+
+
+def _only_asks(answer: str, question: str) -> bool:
+    """The question again, and no answer: "boat last 17 baje nikalti hai?"."""
+    ours, theirs = (set(re.findall(r"[^\W\d_]{2,}", t.lower())) for t in (answer, question))
+    return answer.rstrip().endswith("?") and len(re.findall(r"[.!?।](?:\s|$)", answer)) == 1 and len(ours & theirs) >= 0.6 * len(ours)
+
+
+_DAYS = frozenset(words("monday tuesday wednesday thursday friday saturday sunday mondays tuesdays wednesdays thursdays fridays saturdays sundays today tomorrow open closed possible allowed"))
+
+
+def _shares(question: str, sentence: str) -> bool:
+    """Whether the sentence has a longer word of the question, besides the days: "return it on Friday", "Pick up and return in the store, Monday to Thursday"."""
+    return bool({w for w in words(question) if len(w) > 3} - _DAYS & set(words(sentence)))
+
+
+def _bare(text: str) -> str:
+    return re.sub(r"\s+", " ", text).strip().lower()
 
 
 def _used(answer: str, passage: str) -> bool:

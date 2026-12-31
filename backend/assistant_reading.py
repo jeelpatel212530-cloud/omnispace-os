@@ -21,7 +21,7 @@ MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", 
 WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
 PARTS_OF_DAY = {"morning": (8, 12), "afternoon": (12, 17), "evening": (17, 21), "night": (18, 22)}
 
-PEOPLE = r"(?:people|persons?|students?|seats?|seater|attendees?|participants?|guests?|kids|children|learners|pax|visitors?)"
+PEOPLE = r"(?:people|persons?|students?|seats?|seater|attendees?|participants?|guests?|kids|children|learners|pax|ppl|visitors?)"
 _SMALL = "|".join(w for w, n in NUMBER_WORDS.items() if n <= 12)
 _COUNT = rf"\d{{1,4}}|{'|'.join(NUMBER_WORDS)}"
 # 3, 3 pm, 3:30, 3.30 pm, three o'clock
@@ -71,6 +71,9 @@ def plain(text: str) -> str:
     """Lower case, straight quotes, single spaces, and am/pm without dots."""
     s = re.sub(r"[’‘ʼ`′]", "'", str(text or "")).strip().lower()
     s = re.sub(r"\b([ap])\s?\.?\s?m\b\.?(?!\w)", r"\1m", s)
+    s = re.sub(r"\b(?:pls|plz|plss)\b\.?", "please", s)
+    s = re.sub(r"(?<!\S)w/\s?(?=[a-z\d])", "with ", s)  # "a canteen w/ 2 floors"
+    s = re.sub(r"\b(can|could|will|would|do|are|if)\s+u\b", r"\1 you", s)
     return re.sub(r"[ \t]+", " ", s)
 
 
@@ -308,12 +311,18 @@ _PEOPLE_COUNT = re.compile(rf"(?:\b(?:for|with|of)\s+)?(?:\b(?:at\s+least|about|
 _FOR_COUNT = re.compile(r"\b(?:for|capacity(?:\s+of)?|seats?|at\s+least|group\s+of)\s+(\d{1,4})\b(?!\s*(?::|\.\d|am\b|pm\b|o'?\s?clock|hours?|hrs?|min))")
 
 
+# "We are 199. Which room do we fit in?" and "there are 60 of us", but not "we are 10 minutes late"
+_WE_ARE = re.compile(rf"\b(?:we(?:\s+are|'re|\s+will\s+be)|there(?:\s+are|'re|\s+will\s+be))\s+(?:only\s+|about\s+|around\s+|just\s+)?({_COUNT})(?:\s+of\s+us\b|\s*(?=[.,;!?]|$|and\b|but\b|in\s+(?:all|total)\b))|\b({_COUNT})\s+of\s+us\b"
+                     # "about 120 will sing"
+                     rf"|(?:,|\band)\s+(?:about\s+|around\s+|up\s+to\s+)?({_COUNT})\s+(?:will|are\s+going\s+to)\s+(?:be\s+)?[a-z]+(?:\s+there)?\b(?!\s+\d)")
+
+
 def read_people(text: str) -> Tuple[Optional[int], str]:
     """For how many people, and the sentence without that."""
-    m = _PEOPLE_COUNT.search(text) or _FOR_COUNT.search(text)
+    m = _PEOPLE_COUNT.search(text) or _FOR_COUNT.search(text) or _WE_ARE.search(text)
     if not m:
         return None, text
-    return _number(m.group(1)), f"{text[:m.start()]} {text[m.end():]}"
+    return _number(next(g for g in m.groups() if g)), f"{text[:m.start()]} {text[m.end():]}"
 
 
 # ----------------------------------------------------------------------
@@ -349,11 +358,23 @@ def spoken_codes(text: str) -> str:
     return re.sub(r"\b(lh|sh|lab|wet|srv|wh|cr|ap|room|hall|to|for|at|number|no)\s+([1-9])\s+(\d)\s+(\d)\b", r"\1 \2\3\4", s)
 
 
+def rooms_like_times(text: str, codes: Sequence[str]) -> str:
+    """'is 3-17 free' -> 'is 317 free', where 3-17 is a room of this campus. 'Book A101 9-17' and 'from 9-17' stay times."""
+    for code in codes:
+        for m in reversed(list(re.finditer(rf"(?<![\w.:-])(?:(?P<room>room|no\.?|number|hall|lab|in|release|book|reserve)\s+)?(?P<code>{re.escape(code)})(?![\w:]|-\d|\s*(?:am|pm|h|hrs?|hours?|o'?clock)\b)", text))):
+            before, first, second = text[:m.start()], *(int(re.sub(r"\D", "", n)) for n in code.split("-"))
+            hours = first < 24 and second <= 24 and not re.search(r"-0", code)
+            if hours and not m["room"] and (re.search(r"\b(?:from|between|open|today|tomorrow|day|hours|at)\s+$", before) or re.search(r"\b[a-z]{1,4}-?\d{2,4}\b", before)):
+                continue
+            text = text[:m.start("code")] + code.replace("-", "") + text[m.end("code"):]
+    return text
+
+
 _WITH_UNIT = re.compile(
     r"\b\d{1,2}:\d{2}\b|\b\d{1,4}\s*(?:minutes?|mins?|hours?|hrs?|seconds?|secs?|seats?|people|persons?|students?|capacity|am|pm|%|percent"
     r"|degrees?|kwh|kw|metres?|meters?|ft|feet|floors?)\b"
 )
-_NOT_A_CODE = frozenset("to in at for room hall lab no num of and or the on by".split()) | frozenset(MONTHS)
+_NOT_A_CODE = frozenset("to in at for room hall lab no num of and or the on by are is am was were be we us you they there of about around only just".split()) | frozenset(MONTHS)
 
 
 def counts(spoken: str) -> List[Tuple[int, int]]:
@@ -404,16 +425,16 @@ QUESTION = re.compile(
     r"^(?:is|are|was|were|am|does|do|did|has|have|had|can|could|would|will|shall|should|may|might|what|which|when|where|why|who|whose|how|any)\b(?!'|\s*not\b)|\?\s*$"
 )
 _POLITE = re.compile(
-    r"^(?:(?:please|kindly|hey|hi|hello|ok|okay|now|then|just|also|and|so|well|um|uh|go\s+ahead\s+and|let'?s|let\s+us|help\s+me"
+    r"^(?:(?:please|pls|plz|kindly|hey|hi|hello|ok|okay|now|then|just|also|and|so|well|um|uh|go\s+ahead\s+and|let'?s|let\s+us|help\s+me"
     r"|(?:i|we)(?:'d|\s+would)?\s+(?:want|need|like)\s+(?:you\s+)?to|i'?m|i\s+am|the\s+app\s+should)\b[\s,.:!-]*)+"
 )
 
-_WORKS = r"(?:work|function|respond|turn|switch|start|cool|heat|boot|connect|display|show|open|close|lock|flush|charge|power)(?:s|es|ing)?"
+_WORKS = r"(?:work|function|respond|turn|switch|start|cool|heat|boot|connect|display|show|open|close|lock|flush|charge|power)(?:s|es|ing|d|ed)?"
 FAULT = re.compile(
     r"\b(?:no|without|lost)\s+(?:power|electricity|current|lights?|water|signal|sound|audio|network|internet|wi-?fi|cooling|heating|air\s?con\w*|ac)\b"
     rf"|\b(?:(?<!do )not|(?:is|does|has|did|are|wo|ca|was)n'?t|cannot|never|(?<!please )(?<!just )(?<=\w )(?:don'?t|do\s+not))\s+(?:\w+\s+){{0,2}}?{_WORKS}\b"
     r"|\b(?:broken|faults?|faulty|damaged?|out\s+of\s+order|leak\w*|stuck|dead|jammed|flicker\w*|burnt|burning|smok(?:e|ing)|on\s+fire|spark(?:s|ing)"
-    r"|crack(?:ed|s)?|torn|overheat\w*|(?:power|electricity)\s+(?:failure|cut|outage)|failure|failed|malfunction\w*|defect\w*|dripping|flood(?:ed|ing)"
+    r"|crack(?:ed|s)?|torn|overheat\w*|(?:power|electricity)\s+(?:failure|cut|outage)|failure|failed|malfunction\w*|defect\w*|drip\w*|flood(?:ed|ing)"
     r"|clogged|nothing\s+works|dirty|needs?\s+(?:a\s+)?clean(?:ing)?|smell\w*|too\s+(?:hot|cold|noisy|loud|dark|dim)|(?:problem|issue|trouble)s?\s+with|needs?\s+(?:to\s+be\s+)?(?:fix|repair|replac)\w*|to\s+(?:fix|repair))\b"
 )
 _ASKS_REPAIR = re.compile(r"^(?:report(?!\s+(?:on|about|for|of)\b)(?!.*\b(?:status|summary|briefing|usage|occupancy)\b)|fix|repair|mend|replace)\b")
@@ -511,6 +532,9 @@ def is_conditional(text: str, change: str) -> bool:
     return bool(CONDITION.search(order))
 
 
+_THING_WILL_NOT = re.compile(r"(?<!\bi )(?<!\bwe )(?<!\byou )\b(?:(?:will|can)\s+not|cannot|won'?t|can'?t|does\s+not|doesn'?t)\s+(?=(?:\w+\s+)?[a-z]+)")
+
+
 def is_refused(text: str) -> bool:
     """A "do not" or a "cancel". Faults like "does not work" and cancelling a booking are not meant by that."""
     if ONLY_STOP.match(text):
@@ -520,4 +544,6 @@ def is_refused(text: str) -> bool:
         return bool(re.search(r"\b(?:never\s*mind|cancel(?:\s+(?:that|it))?|no|not|stop|forget\s+it)[.!\s]*$", order))
     if asked_change(text) == "cancel_booking":
         order = order.split(" ", 1)[1]
+    if FAULT.search(order):  # "stuck and will not come down": the thing will not, nobody says "do not"
+        order = _THING_WILL_NOT.sub(" ", order)
     return bool(NEGATION.search(FAULT.sub(" fault ", order)))

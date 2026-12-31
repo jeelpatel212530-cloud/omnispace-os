@@ -27,7 +27,7 @@ from datetime import date, datetime, time, timedelta
 from time import monotonic
 from typing import Any, Callable, Dict, List, NamedTuple, Optional, Tuple
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from backend import assistant_reading as reading
 from backend import extra_rights
@@ -39,6 +39,7 @@ from backend.exams import CannotPlan
 from backend.foresight import CannotLookAhead
 from backend.local_llm import LocalModelError
 from backend.prompts import FOR_A_MODEL, TASK
+from backend.quantities import in_digits, quantities
 
 READ, DRAFT, CHECK, CHANGE = "READ", "DRAFT", "CHECK", "CHANGE"
 ASKING, QUEUED, RUNNING, NEEDS_YES, DONE, FAILED, CANCELLED = "ASKING", "QUEUED", "RUNNING", "NEEDS_YES", "DONE", "FAILED", "CANCELLED"
@@ -83,6 +84,13 @@ class SeatArgs(_Args):
     day: date = Field(title="Day")
     start: time = Field(title="From")
     end: time = Field(title="To")
+
+    @field_validator("start", "end", mode="before")
+    @classmethod
+    def _in_full(cls, said: Any) -> Any:
+        """The model writes 9:00 or 9 now and then."""
+        short = re.fullmatch(r"(\d{1,2})(?::(\d\d))?", str(said).strip())
+        return f"{int(short[1]):02d}:{short[2] or '00'}" if short else said
 
 
 class ReportArgs(_Args):
@@ -132,14 +140,31 @@ RECIPES: Dict[str, Recipe] = {
 # ---- understanding a wish --------------------------------------------------------------
 _MAKE = r"\b(?:create|design|draw|draft|generate|make|build|plan|prepare|schedule|write|set up|give me|i need|we need)\b"
 _WISHES: Tuple[Tuple[str, re.Pattern[str]], ...] = (
-    ("REPORT", re.compile(_MAKE + r".*\b(?:institut\w+|performance|campus|management|monthly|annual|yearly)\b.*\breport\b")),
+    ("REPORT", re.compile(_MAKE + r".*\b(?:institut\w+|performance|campus|management|monthly|annual|yearly)\b.*\breport\b|"
+                          # "The dean wants numbers about our rooms on paper"
+                          r"\b(?:want|wants|need|needs|give|send|write|print)\b.*\b(?:numbers|figures|statistics|stats)\b.*\b(?:about|on|of|for)\b.*\b(?:rooms?|institut\w+|campus|college|buildings?)\b.*\b(?:on\s+paper|in\s+writing|written|report|printed)\b")),
     ("EXAMS", re.compile(_MAKE + r".*(?:\bexam\w*\b.*\b(?:time ?table|schedule|plan|date ?sheet)\b|\b(?:time ?table|schedule|date ?sheet)\b.*\bexam\w*\b)|" + r"\b(?:plan|schedule)\b.*\bexams\b")),
     ("BUILDING", re.compile(_MAKE + r".*\b(?:building|block|floor plan)\b.*\b(?:floors?|storeys?|stories|classrooms?|labs?|laborator\w+|rooms)\b|"
-                            + _MAKE + r".*\b(?:new|\w+[- ](?:floor|storey|story))\b.*\b(?:building|block)\b")),
+                            + _MAKE + r".*\b(?:new|\w+[- ](?:floor|storey|story))\b.*\b(?:building|block)\b|"
+                            # "Draw us a guest house with two floors": not "a party in the guest house"
+                            + r"\b(?:(?:draw|design|sketch|draft|plan|build|construct)\s+(?:me\s+|us\s+)?an?|need\s+a\s+new)\s+(?:(?!party|class|event|in\b|at\b|for\b)\w+\s+){0,3}(?:house|hostel|dormitory|library|canteen|school|centre|center|clinic|hall|villa|tower|wing|annex\w*)\b"
+                            + r"[^.?!]*\bwith\b[^.?!]*\b(?:floors?|storeys?|stories|rooms|classrooms|labs?|laborator\w+|offices|lifts?)\b")),
+    # "We want a small studio house with one floor and four workshops"
+    ("BUILDING", re.compile(r"\b(?:we|i)\s+(?:want|need|would\s+like)\s+an?\s+(?:(?!party|class|event|in\b|at\b|for\b|room\b)\w+\s+){0,3}(?:house|building|hostel|dormitory|library|centre|center|clinic|villa|wing|annex\w*)\s+with\b[^.?!]*\b(?:floors?|storeys?|stories)\b")),
     ("SEATS", re.compile(r"\b(?:allocate|assign|distribute|spread|split|seat)\b(?=.*\b(?:rooms|classrooms|halls|seats)\b).*\b(?:\d[\d,]*)\s+(?:students|people|candidates|participants)\b")),
     ("ROOMS", re.compile(r"\b(?:optimi[sz]e|improve|better|rebalance)\b.*\b(?:rooms?|classrooms?|space)\b.*\b(?:utili[sz]ation|use|usage|allocation|rooms|classrooms)\b|"
                          r"\b(?:fix|solve|clear up|repair)\b.*\b(?:double bookings?|room (?:conflicts?|problems?|clashes))\b")),
 )
+# "Entwirf uns ein Wohnheim mit drei Etagen", when the model does not see that this is a wish
+_BUILDING_ABROAD = re.compile(
+    r"^(?=.*(?:\b(?:entwirf|entwerfen?|zeichne[nt]?|gestalte[nt]?|plane[nt]?|dessine[rz]?|con[çc]ois|concevez|concevoir|imagine[rz]?|dise[ñn]a[rd]?|dise[ñn]e[n]?|dibuja[r]?|proyecta[r]?|design|bana(?:o|iye|do|ye)|plan)\b|डिज़ाइन|डिजाइन|डिझाइन|बनाओ|बनाइए|बनाएं|बनवा|तयार कर|ડિઝાઇન|ડિઝાઈન|બનાવો|બનાવી|வடிவமை|ডিজাইন|নকশা))"
+    r"(?=.*(?:\b(?:geb[äa]ude|\w*wohnheim|\w*bibliothek|\w*haus|schule|mensa|b[âa]timent|r[ée]sidence|biblioth[èe]que|[ée]cole|edificio|residencia|biblioteca|escuela|hostel|building|imarat)\b|इमारत|भवन|छात्रावास|हॉस्टल|होस्टल|वसतिगृह|पुस्तकालय|ઇમારત|મકાન|હોસ્ટેલ|છાત્રાલય|પુસ્તકાલય|கட்டிட|விடுதி|நூலக|ভবন|হোস্টেল|ছাত্রাবাস))"
+    r"(?=.*(?:\b(?:etagen?|stockwerke?|stöckig\w*|geschosse?|r[äa]umen?|zimmern?|[ée]tages?|chambres|salles|plantas?|pisos?|aulas|habitaciones|rooms?|kamre|manzil|floors?)\b|मंज़िल|मंजिल|मजल|कमर|कमरे|खोल|માળ|રૂમ|ઓરડ|மாடி|அறை|তলা|ঘর|কক্ষ))", re.I)
+# "मुझे कमरों के इस्तेमाल की रिपोर्ट चाहिए": a report about the rooms, and no word about trouble with them
+_REPORT_ABROAD = re.compile(
+    r"(?=.*(?:की\s+रिपोर्ट|रिपोर्ट\s+(?:चाहिए|दो|दीजिए|बनाओ|बनाइए|तैयार)|અહેવાલ|રિપોર્ટ|अहवाल|அறிக்கை|প্রতিবেদন|\b(?:ki\s+report|bericht|rapport|informe|reporte)\b))"
+    r"(?=.*(?:चाहिए|दीजिए|दो|बना|तैयार|હવા|જોઈએ|આપો|બનાવ|हवा|द्या|तयार|வேண்டும்|தயார்|চাই|দরকার|তৈরি|\b(?:chahiye|banao|do|brauche|möchte|erstelle?n?|schreibe?n?|voudrais|veux|besoin|pr[ée]pare[rz]?|quiero|necesito|prepara|haz)\b))"
+    r"(?=.*(?:कमर|उपयोग|इस्तेमाल|संस्थान|कैंपस|રૂમ|ઓરડ|ઉપયોગ|વપરાશ|કેમ્પસ|खोल|वापर|அறை|வளாக|কক্ষ|ব্যবহার|ক্যাম্পাস|\b(?:kamr\w+|campus|r[äa]um\w*|nutzung|hochschule|salles?|utilisation|aulas?|salas?|uso|universidad)\b))", re.I | re.S)
 _MONTHS = ("january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december")
 
 
@@ -180,6 +205,18 @@ def recognised(text: str) -> str:
     return next((name for name, wish in _WISHES if wish.search(plain)), "")
 
 
+def times_in(text: str) -> List[str]:
+    """The times of day in "de 8h00 à 9h30" or "10:00 bis 11 Uhr", in order."""
+    return [f"{int(h):02d}:{m or '00'}" for h, m in re.findall(r"(?<![\d:.-])([01]?\d|2[0-3])(?::|\s?h(?![a-z])|\s?uhr\b\s?)([0-5]\d)?(?![\d-])", text, re.I)]
+
+
+# Closed, too small, or given away twice: only then may the other classes be left out. A room that is too big is no such trouble.
+_TROUBLE = re.compile(
+    r"\b(?:fix|solve|clear up|repair|problems?|clash\w*|conflict\w*|double|twice|overcrowded|too small|closed|probleme?n?|konflikt\w*|doppelt\w*|überfüllt\w*|zu klein\w*|gesperrt\w*|problemas?|conflictos?|cerrad[ao]s?|(?:demasiado|muy) pequeñ[ao]s?"
+    r"|problèmes?|conflits?|fermée?s?|trop petite?s?|chhot[aei]|takra\w*)\b|समस्या|टकरा|छोटे|छोटी|बंद|સમસ્યા|નાના|બંધ|લહાન|लहान|अडचण|சிக்கல்|சிறிய|সমস্যা|ছোট|বন্ধ", re.I)
+_TOO_BIG = re.compile(r"\b(?:too (?:big|large)|oversized|half[- ]empty|wastes?|zu gro(?:ß|ss)\w*|(?:demasiado|muy) grandes?|trop grande?s?|bahut bad[ei])\b|बहुत बड़|મોટા|मोठ|பெரிய|বড়", re.I)
+
+
 def read_args(name: str, text: str, now: datetime) -> Dict[str, Any]:
     """What the sentence says for this task. What it does not say is asked for."""
     plain = reading.plain(text)
@@ -187,8 +224,9 @@ def read_args(name: str, text: str, now: datetime) -> Dict[str, Any]:
         return {"text": text}
     if name in ("EXAMS", "ROOMS"):
         found: Dict[str, Any] = read_period(plain, now.date())
-        minutes = re.search(r"\b(\d{2,3})[- ]?min", plain)
-        hours = re.search(r"\b(\d)(?:[- ]?hours?|h)\b", plain)
+        counted = in_digits(plain)  # "two hours each"
+        minutes = re.search(r"\b(\d{2,3})[- ]?min", counted)
+        hours = re.search(r"\b(\d)(?:[- ]?hours?|h)\b", counted)
         if name == "EXAMS" and (minutes or hours):
             found["minutes"] = int(minutes.group(1)) if minutes else int(hours.group(1)) * 60  # type: ignore[union-attr]
         if name == "ROOMS":
@@ -358,13 +396,29 @@ class Supervisor:
                 try:
                     said = model.chat(messages)["content"] if service == "local" else model.chat(messages, None, None, as_json=True)["content"]
                     found = json.loads(re.search(r"\{[\s\S]*\}", said or "").group(0))  # type: ignore[union-attr]
-                    name = str(found.get("task") or "").upper()
+                    name = str(found.get("task") or found.get("key_task") or "").upper()  # a larger model wrote "key_task"
                     if name not in RECIPES:
-                        return "", {}, model.name, calls
+                        return ("BUILDING", {"text": text}, "rules", calls) if _BUILDING_ABROAD.search(text) and not text.rstrip().endswith("?") else ("", {}, model.name, calls)
+                    if name == "ROOMS" and _REPORT_ABROAD.search(text) and not _TROUBLE.search(text) and not text.rstrip().endswith("?"):
+                        name = "REPORT"  # it took a report about the rooms for a better use of them
                     numbers = {n.replace(",", "") for n in re.findall(r"\d[\d,]*", text)}
                     args = {k: v for k, v in found.items() if k in RECIPES[name].args.model_fields and v not in (None, "")}
                     if str(args.get("students", "")) not in numbers:
                         args.pop("students", None)  # it made that up
+                    for key, day in zip(("first_day", "last_day"), sorted(set(days)) if len(set(days := re.findall(r"\b\d{4}-\d\d-\d\d\b", text))) == 2 else ()):
+                        if key in RECIPES[name].args.model_fields:
+                            args[key] = day  # as it was written, and not as it was copied
+                    if name == "EXAMS" and not args.get("minutes"):
+                        lengths = {n for n, unit in quantities(text) if unit == "minute" and n.isdigit()} | {str(int(float(n) * 60)) for n, unit in quantities(text) if unit == "hour"}
+                        if len(lengths) == 1:
+                            args["minutes"] = int(lengths.pop())  # the usual length may not take its place without a word
+                    if name == "ROOMS" and args.get("only_trouble") and (not _TROUBLE.search(text) or _TOO_BIG.search(text)):
+                        args["only_trouble"] = False  # the model says it nearly always, and then no class in a room that is much too big would be moved
+                    at = times_in(text)
+                    if name == "SEATS" and len(at) == 2 and at[0] < at[1]:  # "de 8h00 à 9h30", which the model left out
+                        args = {**args, "start": at[0], "end": at[1]}
+                    if name == "SEATS" and "students" not in args and "day" not in args:  # "How many seats does S102 have?" is no wish for seats
+                        return "", {}, model.name, calls
                     return name, {**args, **({"text": text} if name == "BUILDING" else {})}, model.name, calls
                 except (LocalModelError, ValueError, KeyError, TypeError, AttributeError):
                     continue
