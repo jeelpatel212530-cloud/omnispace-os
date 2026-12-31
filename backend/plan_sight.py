@@ -7,6 +7,7 @@ Works on grey pictures as numpy arrays, white paper and dark lines. Runs in a se
 
 from __future__ import annotations
 
+import itertools
 from typing import Dict, List, NamedTuple, Optional, Tuple
 
 import numpy as np
@@ -148,6 +149,30 @@ def upright(picture: Grey) -> Grey:
 
 
 # ---- walls and doors -------------------------------------------------------------------------------------------------
+def _rows_of_desks(ink: Mask, pieces: np.ndarray, spans: np.ndarray, side: int) -> np.ndarray:
+    """Which pieces stand alone and are a narrow row of small closed boxes: desks that touch each other, shelves, lockers."""
+    w, d = spans[:, 2] - spans[:, 0], spans[:, 3] - spans[:, 1]
+    narrow = (np.minimum(w, d) < 0.05 * side) & (np.maximum(w, d) >= 0.03 * side) & (np.minimum(w, d) > 6)
+    maybe, close = np.zeros(len(spans), bool), np.zeros(len(spans))
+    rows = [int(n) for n in np.nonzero(narrow)[0] if n]
+    for n in rows:
+        x0, y0, x1, y1 = spans[n]
+        piece = pieces[y0:y1, x0:x1] == n
+        cells, many = pieces_of(np.pad(~(piece & ink[y0:y1, x0:x1]), 1, constant_values=True))
+        sizes = np.bincount(cells.ravel(), minlength=many + 1)[1:]
+        sizes[cells[0, 0] - 1] = 0
+        cell = sizes[sizes > 12]
+        maybe[n] = len(cell) >= 2 and cell.sum() > 0.35 * w[n] * d[n] and cell.max() < 0.0016 * side * side
+    # Stairs between walls that are drawn as two lines have another line close by on their sides. Desks stand in the room, at most with others beside them.
+    r = round(0.014 * side) + 2
+    for n in np.nonzero(maybe)[0]:
+        x0, y0, x1, y1 = spans[n]
+        around = pieces[max(0, y0 - r):y1 + r, max(0, x0 - r):x1 + r]
+        other = (around > 0) & ~maybe[around] & ink[max(0, y0 - r):y1 + r, max(0, x0 - r):x1 + r]
+        close[n] = other.any(0 if w[n] > d[n] else 1).mean()
+    return maybe & (close < 0.4)
+
+
 def _lines(ink: Mask, least: int) -> Tuple[Mask, Mask]:
     """What is part of a long level line, and of a long upright one. A line may be a little uneven."""
     def level(m: Mask) -> Mask:
@@ -173,6 +198,11 @@ def _without_things(ink: Mask, side: int) -> Tuple[Mask, Mask]:
     w, d = spans[:, 2] - spans[:, 0], spans[:, 3] - spans[:, 1]
     drop = np.maximum(w, d) < 0.075 * side
     drop[0] = False
+    rows = _rows_of_desks(ink, pieces, spans, side)
+    drop |= rows
+    amount = np.bincount(pieces.ravel(), weights=ink.ravel(), minlength=count + 1)
+    alike = np.array([n > 0 and drop[n] and min(w[n], d[n]) > 6 and ((np.abs(w - w[n]) <= 2) & (np.abs(d - d[n]) <= 2)).sum() >= 5 for n in range(count + 1)])
+    boxes = rows | alike & (amount < 0.5 * w * d) & (amount > 1.2 * (w + d))  # a hollow box that comes up again and again, and no T or L between two doors
     for n in np.nonzero(drop & (np.minimum(w, d) <= 0.013 * side) & (np.maximum(w, d) >= side // 55))[0]:
         x0, y0, x1, y1 = spans[n]
         piece = ink[y0:y1, x0:x1] & (pieces[y0:y1, x0:x1] == n)
@@ -188,7 +218,7 @@ def _without_things(ink: Mask, side: int) -> Tuple[Mask, Mask]:
     wall = _thickness(ink, *walls)
     for _ in range(2):  # the second time beside those that came back
         more = False
-        for n in np.nonzero(drop & (np.maximum(w, d) >= least))[0]:
+        for n in np.nonzero(drop & ~boxes & (np.maximum(w, d) >= least))[0]:
             if n == 0:
                 continue
             x0, y0, x1, y1 = spans[n]
@@ -210,9 +240,21 @@ def _goes_on(piece: Mask, walls: Mask, at: Tuple[int, int], wall: float, least: 
     for bar in np.split(solid, np.nonzero(np.diff(solid) > 1)[0] + 1):
         row = at[1] + int(bar[len(bar) // 2])
         beside = walls[max(0, row - 1):row + 2]
-        if 0.6 * wall <= len(bar) <= 1.7 * wall + 2 and (beside[:, max(0, at[0] - near):at[0]].any() or beside[:, at[0] + piece.shape[1]:at[0] + piece.shape[1] + near].any()):
+        if 0.6 * wall - 0.8 <= len(bar) <= 1.7 * wall + 2 and (beside[:, max(0, at[0] - near):at[0]].any() or beside[:, at[0] + piece.shape[1]:at[0] + piece.shape[1] + near].any()):
             return True
     return False
+
+
+def _short_ones(kept: Mask, lines: Mask, wall: float, side: int) -> Mask:
+    """The short level lines that go on where a long one stops: the corner of a wall between two doors, drawn as two lines."""
+    few = _lines(kept, max(12, side // 100))[0] & ~lines
+    pieces, count = pieces_of(few)
+    spans = _spans(pieces, count)
+    good = np.zeros(count + 1, bool)
+    for n in range(1, count + 1):
+        x0, y0, x1, y1 = spans[n]
+        good[n] = x1 - x0 >= side // 100 and _goes_on(pieces[y0:y1, x0:x1] == n, lines, (x0, y0), wall, side // 100, side)
+    return good[pieces]
 
 
 def _longest(mask: Mask) -> np.ndarray:
@@ -409,7 +451,9 @@ def _doors(free: np.ndarray, spans: np.ndarray, level: Mask, up: Mask) -> List[T
 def _rooms(level: Mask, up: Mask, level_shut: Mask, up_shut: Mask, ink: Mask, wall: float, door: float, side: int) -> Tuple[List[List[Box]], float, float]:
     """The closed-in spaces, how much of what the walls surround they cover, and how wide the doors between them are (0: too few)."""
     thin = max(6.0, 1.7 * wall, 0.011 * side)
-    walls = _only_the_building(level_shut | up_shut, side)
+    walls = level_shut | up_shut
+    tiny = max(2, min(4, round(0.5 * wall)))  # between the end of a wall and a closed door a hair may be left open
+    walls = _only_the_building(walls | _closed(walls, tiny) | _closed(walls.T, tiny).T, side)
     bridges = (walls & level_shut & ~(level | up), walls & up_shut & ~(level | up))
     free, count = pieces_of(~walls)
     outside, spans = _inside_out(free), _spans(free, count)
@@ -422,7 +466,7 @@ def _rooms(level: Mask, up: Mask, level_shut: Mask, up_shut: Mask, ink: Mask, wa
     # Steps: thin slices that lie on each other. They and the lines between them are one room.
     narrow = max(thin, 0.62 * door)
     slices = np.array([n for n in range(1, count + 1) if n not in outside and 2 <= min(spans[n, 2] - spans[n, 0], spans[n, 3] - spans[n, 1]) < narrow
-                       and max(spans[n, 2] - spans[n, 0], spans[n, 3] - spans[n, 1]) >= 0.8 * max(door, 2 * thin)], dtype=int)
+                       and max(spans[n, 2] - spans[n, 0], spans[n, 3] - spans[n, 1]) >= (0.8 * max(door, 2 * thin) if min(spans[n, 2] - spans[n, 0], spans[n, 3] - spans[n, 1]) > 0.008 * side else max(0.8 * door, 0.011 * side))], dtype=int)
     if len(slices) >= 3:
         together = np.isin(free, slices)
         grown = thicker(thicker(together, 4).T, 4).T
@@ -439,11 +483,12 @@ def _rooms(level: Mask, up: Mask, level_shut: Mask, up_shut: Mask, ink: Mask, wa
             taken[0], taken[members], taken[outside] = True, True, True
             a, b, c, e = spans.T
             x0, y0, x1, y1 = xs.min(), ys.min(), xs.max(), ys.max()
+            climbs_up = bool(np.median((c - a)[members]) >= np.median((e - b)[members]))  # steps lie above each other or beside each other, and so do their missing ones
             while True:
                 in_line = (abs(a - x0) < near) & (abs(c - x1) < near) & ((abs(b - y1) < near) | (abs(e - y0) < near)) & (e - b < most)
                 in_row = (abs(b - y0) < near) & (abs(e - y1) < near) & ((abs(a - x1) < near) | (abs(c - x0) < near)) & (c - a < most)
                 corner = (a > x0 - near) & (c < x1 + near) & (b > y0 - near) & (e < y1 + near)  # the first steps on one side only
-                more = np.nonzero((in_line | in_row | corner) & ~taken)[0]
+                more = np.nonzero(((in_line if climbs_up else in_row) | corner) & ~taken)[0]
                 if not len(more):
                     break
                 m = more[0]  # one after the other: what fits beside the steps changes with each
@@ -572,6 +617,9 @@ def _look(big: Grey, box: Tuple[int, int, int, int], deep: int) -> List[Found]:
     level, up = _lines(kept, max(14, side // 55))
     if short.any():  # only there short lines count: elsewhere they are the leaves of doors
         level, up = (long | few & short for long, few in zip((level, up), _lines(kept, max(12, side // 100)), strict=True))
+    thick = _thickness(ink, level, up) if level.any() or up.any() else 0.0
+    if thick:
+        level, up = level | _short_ones(kept, level, thick, side), up | _short_ones(kept.T, up.T, thick, side).T
     framed = _inside_the_frame(level | up)
     if framed is not None:
         x0, y0, x1, y1 = framed
@@ -584,6 +632,8 @@ def _look(big: Grey, box: Tuple[int, int, int, int], deep: int) -> List[Found]:
     parts = _own_plans(rooms, level | up, door)  # before the corridors: what lies between two plans looks like one
     if len(parts) > 1 and deep < 6:
         return [found for part in parts for found in _look(big, part_of_big(*part), deep + 1)]
+    if len(rooms) > 3:
+        rooms = _with_stairs(rooms, ink, level | up, wall, side)
     return [Found(seen, _with_corridors(rooms, level | up, wall, door, side), wall, door, (float(box[0]), float(box[1]), zoom))]
 
 
@@ -749,6 +799,61 @@ def _own_plans(rooms: List[List[Box]], lines: Mask, door: float) -> List[Tuple[i
         return [box]
 
     return split(rooms, (0, 0, w, h)) if len(rooms) >= 6 else [(0, 0, w, h)]
+
+
+def _flights(ink: Mask, side: int) -> List[Tuple[int, int, int, int]]:
+    """Where at least five short level lines of the same length lie above each other at the same distance: a flight of stairs."""
+    pieces, count = pieces_of(_lines(ink, max(10, side // 130))[0])
+    spans = _spans(pieces, count)
+    w, d = spans[:, 2] - spans[:, 0], spans[:, 3] - spans[:, 1]
+    steps = sorted((spans[n].tolist() for n in np.nonzero((w >= 0.007 * side) & (w <= 0.07 * side) & (d <= max(4, 0.004 * side)))[0] if n), key=lambda s: (s[1], s[0]))
+    chains: List[List[List[int]]] = []
+    for step in steps:
+        best = None
+        for chain in chains:
+            last = chain[-1]
+            gap = step[1] - last[1]
+            near = 3 + 0.12 * (last[2] - last[0])
+            if not 3 <= gap <= 0.022 * side or abs(step[0] - last[0]) > near or abs(step[2] - last[2]) > near:
+                continue
+            usual = float(np.median([b[1] - a[1] for a, b in itertools.pairwise(chain)])) if len(chain) > 1 else gap
+            if (abs(gap - usual) <= 1.5 + 0.2 * usual or abs(gap - 2 * usual) <= 1.5 + 0.2 * usual) and (best is None or last[1] > best[-1][1]):  # a word can hide one
+                best = chain
+        if best is None:
+            chains.append([step])
+        else:
+            best.append(step)
+    return [(min(s[0] for s in c), c[0][1], max(s[2] for s in c), c[-1][3]) for c in chains if len(c) >= 5]
+
+
+def _with_stairs(rooms: List[List[Box]], ink: Mask, walls: Mask, wall: float, side: int) -> List[List[Box]]:
+    """Stairs whose door or landing stayed open run into nothing or into what is around them. Their steps show where they are, up to the walls around."""
+    for turned in (False, True):
+        lines, solid = (ink.T, walls.T) if turned else (ink, walls)
+        flights = _flights(lines, side)
+        while flights:  # flights beside each other are the same stairs
+            x0, y0, x1, y1 = flights.pop()
+            for other in flights[:]:
+                if max(x0, other[0]) - min(x1, other[2]) <= 0.012 * side and min(y1, other[3]) - max(y0, other[1]) > 0.5 * min(y1 - y0, other[3] - other[1]):
+                    x0, y0, x1, y1 = min(x0, other[0]), min(y0, other[1]), max(x1, other[2]), max(y1, other[3])
+                    flights.remove(other)
+            across, along = x1 - x0, y1 - y0
+            if not 0.012 * side <= across <= 0.1 * side or along > 0.2 * side:
+                continue
+            # From the steps on to the next wall on each side, if one is near.
+            reach = [round(0.6 * across), round(0.6 * along + 0.02 * side)]
+            left = next((x0 - k for k in range(1, reach[0]) if x0 - k >= 0 and solid[y0:y1, x0 - k].mean() > 0.6), x0)
+            right = next((x1 + k for k in range(reach[0]) if x1 + k < solid.shape[1] and solid[y0:y1, x1 + k].mean() > 0.6), x1)
+            top = next((y0 - k for k in range(2, reach[1]) if y0 - k >= 0 and solid[y0 - k, left + 1:right].mean() > 0.45), y0)
+            bottom = next((y1 + k for k in range(2, reach[1]) if y1 + k < solid.shape[0] and solid[y1 + k, left + 1:right].mean() > 0.45), y1)
+            box = (float(left + 1), float(top + 1), float(right - left - 1), float(bottom - top - 1))
+            if turned:
+                box = (box[1], box[0], box[3], box[2])
+            size = box[2] * box[3]
+            if any(_shared(box, b) > 0.5 * size for room in rooms for b in room if b[2] * b[3] > 0.6 * size) or min(box[2:]) < max(6.0, wall):
+                continue
+            rooms = [room for room in rooms if sum(_shared(box, b) for b in room) < 0.6 * sum(b[2] * b[3] for b in room)] + [[box]]
+    return rooms
 
 
 def _with_corridors(rooms: List[List[Box]], walls: Mask, wall: float, door: float, side: int) -> List[List[Box]]:
