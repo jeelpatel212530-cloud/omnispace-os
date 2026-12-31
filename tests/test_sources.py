@@ -111,6 +111,27 @@ class TestAFile(SourcesCase):
         self.assertIn("A102", rooms)  # rooms that are not in the file stay
 
 
+    def test_a_lab_is_the_kind_that_its_name_says(self) -> None:
+        """Gemini's test with a college in Excel, 31 December: the list says only "lab" for every lab, and Computer Lab 1 became one with chemicals."""
+        rows = [("L1", "Computer Lab 1", "lab"), ("L2", "Chemistry Lab", "lab"), ("L3", "Optics Lab", "lab"), ("L4", "IT Lab", "Laboratory"), ("L5", "Computational Chemistry Lab", "lab"), ("L6", "Computer Room", "classroom")]
+        text = ("Room No,Block,Seats,Name,Type\n" + "".join(f"{code},New Block,30,{name},{kind}\n" for code, name, kind in rows)).encode()
+        given = {"kind": "FILE", "file_name": "rooms.csv", "file_base64": base64.b64encode(text).decode()}
+        plan = {"what": "ROOMS", "table": "rooms", "columns": {"code": "Room No", "building": "Block", "capacity": "Seats", "name": "Name", "type": "Type"}}
+        before = self.send("preview", given=given, plan=plan)
+        told = [a["detail"] for a in before["anomalies_flagged"]]
+        self.assertEqual(len(told), 1, told)
+        self.assertIn("L3", told[0])  # neither the type nor the name says which kind of lab, so a person can put it right
+        self.assertFalse(before["anomalies_flagged"][0]["left_out"])
+        self.send("connect", name="", given=given, plan=plan)
+        rooms = {s["code"]: s for s in self.store.spaces.values() if s["tenant_id"] == COLLEGE}
+        self.assertEqual({code: rooms[code]["type"] for code, *_ in rows}, {"L1": "computer_lab", "L2": "wet_lab", "L3": "wet_lab", "L4": "computer_lab", "L5": "wet_lab", "L6": "classroom"})
+        self.assertEqual([code for code, *_ in rows if rooms[code]["bms_exclusion_zone"]], ["L2", "L3", "L5"])
+        # What somebody has chosen by hand stays when the same list is read again, and a protected lab never loses its protection by a list
+        rooms["L2"]["type"], rooms["L1"]["type"] = "computer_lab", "wet_lab"
+        again = self.send("preview", given=given, plan=plan)
+        self.assertEqual(again["rooms_to_change"], 0)
+        self.assertEqual([a["detail"][:20] for a in again["anomalies_flagged"]], ["L1 is protected here"])
+
     def test_a_known_room_written_in_another_way_is_not_added_again(self) -> None:
         text = b"Room No,Block,Seats\nA-101,Arts Block,75\nA-105,Arts Block,40\n"
         given = {"kind": "FILE", "file_name": "rooms.csv", "file_base64": base64.b64encode(text).decode()}

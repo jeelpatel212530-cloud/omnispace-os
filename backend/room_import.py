@@ -5,15 +5,23 @@ rooms that are not in the list stay as they are. Two rooms with the same number 
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
 from backend.core import HARD_EXCLUDED_SPACE_TYPES, MAX_CAPACITY, OmniSpaceStore
 from backend.room_names import Building, Room, RoomNames, building_called, is_a_number, some
-from backend.source_reader import plain_code
+from backend.source_reader import plain_code, room_type
 from backend.spatial_ai import SpatialAIEngine, resolve_floor_level
 
 A_WHOLE_BUILDING = 3  # so many equal codes in a building that the list does not mention are not corrections, they are other rooms
+
+
+
+def _which_lab(name: str) -> str:
+    """The kind of lab that its name says: "wet_lab" as soon as there may be chemicals or machines, "computer_lab", or "lab" if the name does not say it either."""
+    kinds = {room_type(word) for word in re.findall(r"wet lab|language lab|\w+", name.lower())}
+    return "wet_lab" if "wet_lab" in kinds else "computer_lab" if "computer_lab" in kinds else "lab"
 
 
 @dataclass
@@ -65,6 +73,11 @@ class RoomImport:
                 home["building_id"] = self.campus.add_building("CENTRAL_ADMIN", self.tenant_id, self.tenant_id, home["name"], 1)["building"]["building_id"]
             for room, code in renamed:
                 self._edit(room, {"code": code, "number": self.names.door(room)})
+        not_said = [r.code for r in added if r.said.get("type") == "lab" and _which_lab(r.said["name"]) == "lab"]
+        if not_said:
+            one = len(not_said) == 1
+            self._flag({}, f"The list does not say what kind of lab {some(not_said)} {'is' if one else 'are'}. To be careful {'it is' if one else 'they are'} protected and not offered as {'a free room' if one else 'free rooms'}. "
+                           f"If {'it is a computer lab' if one else 'one is a computer lab'}, change its kind by hand.", left_out=False)
         changed = 0
         for r in good:
             if r.old:
@@ -154,7 +167,8 @@ class RoomImport:
         """Only what the list says, and only where it is different."""
         kind = r.said.get("type")
         if kind == "lab":
-            kind = None if old["type"].endswith("lab") else "wet_lab"
+            by_name = _which_lab(r.said["name"] or old["name"])
+            kind = None if old["type"].endswith("lab") and (old["type"], by_name) != ("wet_lab", "computer_lab") else {"lab": "wet_lab"}.get(by_name, by_name)
         if kind and old["type"] in HARD_EXCLUDED_SPACE_TYPES and kind not in HARD_EXCLUDED_SPACE_TYPES:
             self._flag(r.said, f"{old['code']} is protected here ({old['type'].replace('_', ' ')}), and the list calls it a {kind.replace('_', ' ')}. "
                                        "That was not taken over. If the list is right, change it by hand.", left_out=False)
@@ -173,7 +187,7 @@ class RoomImport:
         self.campus.edit_unit("CENTRAL_ADMIN", self.tenant_id, self.tenant_id, room["space_id"], change)
 
     def _add(self, r: _Line, home: Building, code: str) -> None:
-        kind, level = r.said.get("type"), r.said["floor"]
+        kind, level = _which_lab(r.said["name"]) if r.said.get("type") == "lab" else r.said.get("type"), r.said["floor"]
         self.campus.add_architectural_unit(
             "CENTRAL_ADMIN", self.tenant_id, self.tenant_id, home["building_id"], 1 if level is None else level, code, r.said["name"] or code,
             space_type={None: "classroom", "lab": "wet_lab"}.get(kind, kind),  # an unknown lab is protected, to be careful

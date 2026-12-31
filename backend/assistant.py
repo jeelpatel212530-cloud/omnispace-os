@@ -1480,6 +1480,13 @@ class AICopilotAgent:
             notes.append(f"Only floor {level}." if level else "Only the ground floor.")
 
         fitting = [r for r in free if r["capacity"] >= (people or 1)]
+        if only_free and not wanted:  # or their number reads as if these were taken
+            inside = {b["building_id"] for b in buildings}
+            labs = sorted(s["code"] for s in self.store.get_enriched_spaces(a.tenant_id) if s["type"] == "wet_lab" and s.get("status", "ACTIVE") == "ACTIVE" and s["capacity"] >= (people or 1)
+                          and (not inside or s["building_id"] in inside) and (level is None or floor_of(s["floor_name"]) == level))
+            if labs:
+                it = "it" if len(labs) == 1 else "them"
+                notes.append(f"Not counted, because the people who run {it} decide about {it}: {' and '.join(labs) if len(labs) < 3 else _some(labs)}.")
         if not when or when.now:
             span = f"now, until {self._clock(a, end.isoformat())}" if end else "for the next hour"
         else:
