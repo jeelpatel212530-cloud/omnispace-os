@@ -396,7 +396,7 @@ class Supervisor:
                 try:
                     said = model.chat(messages)["content"] if service == "local" else model.chat(messages, None, None, as_json=True)["content"]
                     found = json.loads(re.search(r"\{[\s\S]*\}", said or "").group(0))  # type: ignore[union-attr]
-                    name = str(found.get("task") or "").upper()
+                    name = str(found.get("task") or found.get("key_task") or "").upper()  # a larger model wrote "key_task"
                     if name not in RECIPES:
                         return ("BUILDING", {"text": text}, "rules", calls) if _BUILDING_ABROAD.search(text) and not text.rstrip().endswith("?") else ("", {}, model.name, calls)
                     if name == "ROOMS" and _REPORT_ABROAD.search(text) and not _TROUBLE.search(text) and not text.rstrip().endswith("?"):

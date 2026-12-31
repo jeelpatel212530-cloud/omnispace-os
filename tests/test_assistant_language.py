@@ -731,6 +731,16 @@ class TestWhatTheModelKnewAndTheAppTookAway(ModelCase):
         for question, sources in (("When does it close?", gate), ("When does it close on Tuesday?", [*gate, "It is closed on Tuesdays."]), ("Until when is it open on Sunday?", ["It is open from Monday to Friday until 21:10, on Saturdays until 13:00."])):
             self.assertEqual(usual_day(question, sources), [], question)
 
+    def test_nothing_is_free_that_nobody_calls_free(self) -> None:
+        self.add("Potter's wheel. Clay costs 25 rupees a kilo. The wheels can be used from 07:50 to 21:30.", "Pottery.txt")
+        self.answers = ["A potter's wheel costs nothing.", "A potter's wheel costs nothing."] * 3
+        said = self.ask("What does a potter's wheel cost?")["response"]
+        self.assertNotIn("costs nothing", said)
+        self.assertIn("No tool said that this is free of charge", json.dumps(self.asked))
+        self.add("Clay. The clay for the first lesson is free.", "Clay.txt")
+        self.answers = ["The clay for the first lesson costs nothing."] * 4
+        self.assertEqual(self.ask("What does the clay for the first lesson cost?")["response"], "The clay for the first lesson costs nothing.")
+
     def test_a_short_question_about_people_in_a_room(self) -> None:
         for question, language in (("Passen 70 Leute in A101?", "de"), ("Caben 70 personas en A101?", "es"), ("Entrent 70 personnes dans A101 ?", "fr"), ("Is Frei Otto Hall free?", "en"), ("Do 70 people fit into A101?", "en")):
             self.assertEqual((language_of(question), not_english(question)), (language, language != "en"), question)

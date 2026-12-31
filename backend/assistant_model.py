@@ -56,6 +56,9 @@ CODES = "Write the codes of rooms exactly as they are, in Latin letters: {codes}
 NOT_THERE = "The tools never used the word: {words}. Read again what they said. If it means the same thing in other words, say your answer once more. If it is about something else, say that you do not know."
 UNHEARD = "No tool said anything about: {words}. If what the tools said still answers the question, say your answer once more. If it is about another thing, say that you do not know."
 _EVERYDAY = frozenset("arrive arriving leave leaving stay staying reach place much does already keep half year month week hour minute late early there where which about would could should today tomorrow yesterday please somebody someone anybody anything something still after before during until while their these those myself friend friends tell know think happens happen possible allowed wear whole every other again first extra right college campus university people person students student minutes hours weeks months years rupees price costs charge cheap expensive money payment owing three four seven eight eleven twelve twenty".split())
+FREE = "No tool said that this is free of charge. If a tool gives a price for exactly this, say it. If not, say that you do not know the price."
+_COSTS_NOTHING = re.compile(r"\b(?:costs?\s+nothing|free\s+of\s+charge|for\s+free|coûte(?:nt)?\s+rien|gratuite?s?|kostenlos\w*|kosten?t?\s+nichts|gratis|cuestan?\s+nada|muft)\b|मुफ़्त|मुफ्त|निःशुल्क|મફત|मोफत|இலவச|বিনামূল্য", re.I)
+_SAID_TO_BE_FREE = re.compile(r"\b(?:free|included?|includes|nothing|no\s+(?:costs?|charges?|fees?)|gratis|kostenlos|gratuit\w*)\b", re.I)
 READ_AGAIN = "Read this sentence again: {sentence} If it answers the question, say your answer once more with it, in the language of the question. If it does not, repeat your answer."
 CLOSE, SURELY_CLOSE = 0.55, 0.7  # how close a sentence has to be to count; where nothing is known the closest one has 0.68 at most (tests/closest_exam.py)
 CONTRADICTS = "Your answer begins with yes, and then says that it is not allowed or not possible. Say it once more in the same language, and begin with the word that is right."
@@ -426,6 +429,10 @@ def ask_model(
         days = weekdays_in(" ".join(known[2:]))
         return weekdays_in(text) - days - weekdays_in(" ".join([*known[:2], *asked])) if days else set()
 
+    def free_unsaid(text: str) -> bool:
+        """It says that something costs nothing, and none of the passages speaks of anything that is free."""
+        return bool(sources) and not done.suggestion and bool(_COSTS_NOTHING.search(text)) and not _COSTS_NOTHING.search(question) and not _SAID_TO_BE_FREE.search(" ".join(sources.values()))
+
     def once_more(text: str) -> bool:
         """Whether something is told or shown to the model after which it may answer better: numbers it made up, or passages it did not look for."""
         wrong, rooms = not_given(text), _FREE_ROOM.findall(" ".join(known))
@@ -451,6 +458,8 @@ def ask_model(
         unheard = [] if translated or not_english(question) and not re.search(r"\bhow\s+much\b|\bcosts?\b|\bprice\b", in_english, re.I) or not sources or done.suggestion else [w for w in dict.fromkeys(re.findall(r"[a-z]{5,}", asks.lower())) if set(words(w)) and not set(words(w)) & set(words(" ".join(known[2:]))) and w not in _EVERYDAY]
         if not again and unheard and not _NOTHING.search(text) and (not near or near[0][0] < SURELY_CLOSE) and (re.match(r"\W*yes\b", text, re.I) or near and re.search(r"\d", text)):
             again = UNHEARD.format(words=", ".join(unheard[:4]))
+        if not again and free_unsaid(text):
+            again = FREE
         by_weight = _BY_WEIGHT.search(in_english or question)  # "How much is a kilo of cheese?", when only the trip to the cheese dairy has a price
         if not again and by_weight and sources and not done.suggestion and re.search(r"\d", text) and not _NOTHING.search(text) and not _BY_WEIGHT.search(" ".join(known[2:])):
             again = UNHEARD.format(words=by_weight[1])
@@ -474,7 +483,7 @@ def ask_model(
 
     def fit(text: str) -> bool:
         done_abroad = _DONE_ABROAD.search(text) and not re.search(r"\b(?:book|reserv|cancel|report)", " ".join(known), re.I)  # "ist gebucht" is fine where a source says "booked"
-        return bool(text) and not claims_a_change(text) and not done_abroad and not _only_asks(text, question) and not not_given(text)
+        return bool(text) and not claims_a_change(text) and not done_abroad and not _only_asks(text, question) and not not_given(text) and not free_unsaid(text)
 
     def lost(text: str) -> bool:
         """It was asked again because of a word that no source has, says no word about that, and leaves out a number that it had found."""
