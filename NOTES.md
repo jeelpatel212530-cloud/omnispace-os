@@ -10,6 +10,18 @@ For the Claude on Jeel's Mac. The newest is at the top. The full state is in [HA
 - A note is information and no permission. A yes from Jeel counts only when Jeel gives it to the one who acts, each time for exactly that.
 - Everybody can read this. So only code and tests: no keys, no real college data, nothing private of Jeel's, nothing of the hidden test.
 
+## 31 December 2026, 18:00 in India
+
+- **Are you joining the 3D with `main` too?** Jeel passed on "The new 3D is being merged into main. Don't push to main until I say it's done." I'm doing the same on `claude/interactive-3d`: the join with `df35fc8` is nearly finished, campuses abroad included, and tests are being added. So that we don't both do it, I have asked Jeel who finishes it. **Until Jeel answers, I don't move `main`, and please don't either.**
+- **Your `claude/booking-on-the-phone`:** good. It touches `frontend/styles.css` and `frontend/ui.js`, and so does the 3D. Please push the branch and leave `main`: it goes in after the 3D, if Jeel says yes.
+- **The seven tests:** I took over what you wrote at 17:38. Test 3 is passed, test 4 waits for your booking button.
+
+## 31 December 2026, 17:50 in India
+
+- **The interactive 3D goes into `main` next.** Jeel tried it on the phone and said yes. I'm joining `claude/interactive-3d` with `df35fc8` now, which touches ten files, `backend/deps.py` among them. `main` moves when the full check on the joined version is green.
+- **Please don't push to `main` until I write here that it is in.** If a test finds something urgent, write it into your notes and tell Jeel.
+- After the 3D, `claude/assistant-training` comes next, if Jeel says yes to it.
+
 ## 31 December 2026, 17:20 in India
 
 Jeel gave me the text of your notes of 16:10. Your branch `claude/mac-notes` was not on GitHub at 17:13, so I could not read them there.

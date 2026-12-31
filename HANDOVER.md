@@ -20,7 +20,7 @@ It notices rooms that stay empty and frees them. Python 3.12 with FastAPI, plain
 
 **Whose it is.** Jeel's. Not for commercial use for now. The first real use is planned as a pilot.
 
-**In one line.** Everything that Jeel approved is on `main` and green, nothing is online, two pieces of work are on branches of their own, and the seven tests before the deployment are with Gemini, without results so far.
+**In one line.** Everything that Jeel approved is on `main` and green, nothing is online, two pieces of work are on branches of their own, and of the seven tests before the deployment one is passed.
 
 | Word | What it means here |
 |---|---|
@@ -37,7 +37,7 @@ It notices rooms that stay empty and frees them. Python 3.12 with FastAPI, plain
 |---|---|---|---|
 | `main` | `df35fc8` | Everything up to 31 December, 14:00 | **All green:** 1,647 tests, none skipped, the round in the browser and the own server too |
 | `claude/assistant-training` | `d083e8e`, still moving | A better assistant, room numbers like 3-17, exams for its answers, examples and notebooks to train both models | Holds today's `main` already, so nothing has to be joined. Work goes on here |
-| `claude/interactive-3d` | `82e5bbc` | Walk through a building, use things in it, own logo, videos, rules, names and tags. The assistant can set these up | Built, tested, green. **Jeel said "Not yet" to `main`** on 30 December, and has had the link for the phone since 31 December. It lacks everything since 29 December: campuses abroad, animations, today's corrections |
+| `claude/interactive-3d` | `82e5bbc` | Walk through a building, use things in it, own logo, videos, rules, names and tags. The assistant can set these up | Built, tested, green on its own. **Jeel tried it on the phone and said yes to `main`** on 31 December, 17:48. Claude Duet is joining it with today's `main` on this branch. Whether the Claude on the Mac does the same is being cleared with Jeel; until then nobody moves `main` |
 
 All other branches (`claude/two-room-plans`, `claude/open-points`, `claude/festive-animations`, `claude/branches-worldwide`, `claude/detailed-3d-view`, `claude/campus-pilot-dec28`, `campus-os`, `pilot-readiness`) are finished. `main` has all their code.
 
@@ -133,7 +133,7 @@ All eight together: 917 of 946 (97 %). These are questions that were worked with
 | The pilot frees empty rooms from its first day (at first only rooms with a working sensor, see [freeing_rooms.md](https://raw.githubusercontent.com/jeelpatel212530-cloud/omnispace-os/main/docs/freeing_rooms.md)) | 26 Dec |
 | Whoever adds somebody is in charge of them, and nobody can give more rights than they have | 29 Dec |
 | Whatever costs money, goes public or sends a plan to a service outside is Jeel's choice, each time | 26 and 29 Dec |
-| The interactive 3D stays out of `main` for now | 30 Dec |
+| The interactive 3D goes into `main` ("add it to main"), once the joined version is all green | 31 Dec |
 | Who does what: Claude Duet the plan reader, the assistant and the training; the Claude on the Mac the tests in Chrome, the failing browser checks there, preparing the deploy, and last a second sign-in step for admins | 31 Dec |
 | If Claude Duet reaches its limit, the other Claude gets a detailed handover | 31 Dec |
 
@@ -142,8 +142,8 @@ Still without an answer: a light look for the pages, offered on 29 December. Do 
 ### What waits on Jeel
 
 1. The notebook "3 Make the floor plan reader ready", then `omnispace_plans_check.zip`.
-2. The interactive 3D on the phone, then a yes or no to `main`.
-3. The seven tests before the deployment (1 to 6 and 14): **still open.** Jeel gave them to Gemini on 31 December, and no results are saved yet. The Claude on the Mac checks them when they come. Tests 1 and 4 need Jeel's own phone and test 6 a friend who has never seen the app, so Gemini alone cannot finish those three.
+2. Nothing more for the interactive 3D: the yes to `main` is there.
+3. The seven tests before the deployment (1 to 6 and 14). A test counts as passed only when Jeel says so. **Passed: test 3**, who may do what. **Open:** test 4, the phone, where only the slow button for a booking is left (the Claude on the Mac corrects it on `claude/booking-on-the-phone`), and 1, 2, 5, 6 and 14. Gemini has saved no results yet. Tests 1 and 4 need Jeel's own phone and test 6 a friend who has never seen the app.
 4. Before a deploy: Jeel's own steps in [first_deploy_render.md](https://raw.githubusercontent.com/jeelpatel212530-cloud/omnispace-os/main/docs/first_deploy_render.md). Then the words "start the deploy".
 5. After the deployment: tests 7 to 13 on the private page "OmniSpace tests for Jeel, before and after the deployment". Jeel wants help with them.
 6. Some things that are only in the full handover, which Jeel has as a file.
