@@ -1,6 +1,6 @@
 # OmniSpace, handover for another Claude
 
-## Where everything stands (1 January 2027, 01:45 in India)
+## Where everything stands (1 January 2027, 05:03 in India)
 
 Written by the Claude in Claude Duet for the Claude on Jeel's Mac, and brought up to date after every finished step. **If Claude Duet has reached its limit, begin with "Taking over" below.** Short news are in [NOTES.md](NOTES.md).
 
@@ -20,7 +20,7 @@ It notices rooms that stay empty and frees them. Python 3.12 with FastAPI, plain
 
 **Whose it is.** Jeel's. Not for commercial use for now. The first real use is planned as a pilot.
 
-**In one line.** `main` is all green and holds the interactive 3D, nothing is online, the seven tests before the deployment are done, the assistant's corrections go into `main` next, and a new round of the 3D waits until Jeel has tried it.
+**In one line.** `main` is all green and holds the interactive 3D and the assistant's corrections, nothing is online, the seven tests before the deployment are done, and a new round of the 3D waits until Jeel has tried it.
 
 | Word | What it means here |
 |---|---|
@@ -35,16 +35,15 @@ It notices rooms that stay empty and frees them. Python 3.12 with FastAPI, plain
 
 | Git branch | Version | What is there | State |
 |---|---|---|---|
-| `main` | `b9febb3` | Everything up to 31 December, 22:17: the interactive 3D, labs called by their name, Codex's corrections for 3D pictures, the booking button | **All green** (run 53010831802) and free, by the notes of the Claude on the Mac |
-| `claude/assistant-for-main` | `11f6123` | A better assistant, room numbers like 3-17, exams for its answers, examples and notebooks to train both models, joined with `b9febb3` | GitHub's full check is green. A last try as an own server runs, then Claude Duet pushes it into `main`. **Jeel said yes on 31 December, 22:19** |
-| `claude/assistant-training` | `621c628`, still moving | The next round: above 95 % in every kind of question and of floor plan | Work goes on here. It needs a new yes for `main` |
-| `claude/3d-every-detail` | `4b7ed27` | Every part of the 3D building can be changed (size, place, material, colour, by hand and in words), sharper, smoother | The 3D's checks are green, the full run goes on. Jeel tries it on the private page. It needs a yes for `main` |
+| `main` | `11f6123` | Everything up to 1 January, 00:51: the interactive 3D, labs called by their name, Codex's corrections for 3D pictures, the booking button, and the assistant's corrections with exams, examples and notebooks for the training | **All green** (run 53024416200) and free |
+| `claude/assistant-training` | `39607b2`, still moving | The next round: above 95 % in every kind of question and of floor plan | Work goes on here. It needs a new yes for `main` |
+| `claude/3d-every-detail` | `0ce76ee` | Every part of the 3D building can be changed (size, place, material, colour, by hand and in words), sharper, smoother | Holds the newest `main` (`11f6123`), and the full check is all green. Jeel tries it on the private page. It goes into `main` only on Jeel's yes |
 
-All other branches (`claude/two-room-plans`, `claude/open-points`, `claude/festive-animations`, `claude/branches-worldwide`, `claude/detailed-3d-view`, `claude/campus-pilot-dec28`, `campus-os`, `pilot-readiness`) are finished. `main` has all their code.
+All other branches (`claude/assistant-for-main`, `claude/two-room-plans`, `claude/open-points`, `claude/festive-animations`, `claude/branches-worldwide`, `claude/detailed-3d-view`, `claude/campus-pilot-dec28`, `campus-os`, `pilot-readiness`) are finished. `main` has all their code.
 
 This table changes by the hour, so look yourself: `git fetch origin`, `git log -1 --oneline origin/main`, and the page *Actions* on GitHub. If you cannot open that page, ask Jeel for a picture of it.
 
-**The assistant's corrections go into `main` next,** on Jeel's yes of 31 December, 22:19, from `claude/assistant-for-main`. `main` (`b9febb3`) is joined into it. If `main` moves before that, it has to be joined again: By hand only `frontend/index.html`, `kiosk.html`, `sw.js` and `version.json` (keep what both sides added, then `python scripts/sync_asset_version.py`). Look at `_search()` in `backend/assistant.py` by eye, because `78d8ecc` adds a sentence there that names the labs that are not counted. Then run everything and ask the sets of questions with labs again. Whatever is corrected after that version needs a new yes.
+**The assistant's corrections are in `main` since 1 January, 00:51 in India** (`11f6123`), on Jeel's yes of 31 December, 22:19. What is corrected after that version needs a new yes. **Nothing is decided to go in next.** Whoever joins `main` into a branch: by hand only `frontend/index.html`, `kiosk.html`, `sw.js` and `version.json` (keep what both sides added, then `python scripts/sync_asset_version.py`), then run everything.
 
 ### What was built and tested since 26 December
 
@@ -112,20 +111,34 @@ All nine together: 1,043 of 1,076 (97 %). These are questions that were worked w
 2. Correct kinds of mistakes in the app, never single questions, and add a test for each kind. The files: `backend/assistant_model.py`, `backend/quantities.py`, `backend/assistant.py`.
 3. **Read: a model about three times as large, `qwen3:14b`, on set eight, with the same app: 108 of 122, the small one 105 (52946297067).** 9 better, 6 worse; 3 of the 6 only because it writes `key_task` instead of `task` in the answer to a wish (`backend/supervisor.py` could accept that). So no larger graphics card has to be bought for the assistant now. The branch `claude/assistant-before-set-eight` was only for this.
 4. **For `main` (Jeel's yes of 31 December, 22:19):** `claude/assistant-for-main` at `11f6123` holds the corrections up to `4b3196f`, joined with `main` at `b9febb3`. *Everything* is green on it (53012551046), and so is the own server (53019060206; its Docker part ran last). It is in `main` since 31 December, 19:21 UTC, and the check of `main` is all green (53024416200). Whatever comes after `4b3196f` needs a new yes.
-5. **Since then, on `claude/assistant-training` only:** set ten (`tests/assistant_exam_ten.py`, a college of veterinary science, 157 questions and 13 wishes), a hard one. `qwen3:4b-instruct` had 123 of 160 at first sight (53002468422), 139 after the first corrections (53012598788) and 151 after the second (53022133960). Corrected: bookings and faults in unusual words in ten languages without the model (`a_booking` in `backend/other_languages.py`), Hindi taken for Marathi, sums an answer is made of (`made_of`), "the first Saturday of the month" (`next_ones`), a button for every fault (`_fault_button`), words for furniture in `backend/campus_words.py`, orders to machines after a heading.
-6. **The strongest free model that fits 8 to 16 GB: `gemma4:12b`** (Apache 2.0, 7.6 GB). With the corrected app: set nine 95 of 98 so far (53022117747), set ten 57 of 60 (53022103024). Two of its mistakes came from Ollama, which answers with an error when it cannot read a tool call; the app then asks again without tools. The app understands that now. Next: both models on sets nine and ten with the newest version, then the decision on the new hidden test, on a graphics card.
+5. **Since then, on `claude/assistant-training` only** (nothing of it is in `main`, and it needs a new yes): three new colleges, each asked at first sight before anything was corrected with it. All with `qwen3:4b-instruct`:
+
+   | Set | First sight | After its corrections |
+   |---|---|---|
+   | Ten (`tests/assistant_exam_ten.py`, veterinary science) | 123 of 160 (53002468422) | 155 of 160 (53044367785) |
+   | Eleven (`tests/assistant_exam_eleven.py`, hotel work) | 147 of 173 (53036977641) | 167 of 173 (53044348217) |
+   | Twelve (`tests/assistant_exam_twelve.py`, film and sound) | running: 53051418633 | not asked yet |
+
+   Corrected since then: prices made of several parts (`_basket`, `_with_breakfast`, `_students_and_others`, `the_rest`, free days, in `backend/quantities.py`), tries and pets against their limit, dates and deadlines, "who does it" without a name, a "no" that rests on nothing. **New: `other_price` in `backend/assistant_model.py`.** When the program has worked out a price and the model names another one twice, the sentence of the document and the program's sum answer. Of the sums that the program works out over all twelve sets, all fit the question now (10 of 42 did not).
+6. **The strongest free model that fits 8 to 16 GB: `gemma4:12b`** (Apache 2.0, 7.6 GB). Set nine 125 of 130, the same as the small one; set ten 151 of the 156 that it answered (two of GitHub's computers were ended, the model fills their memory); set eleven at first sight 139 of 151. Several of its mistakes were right answers that the app took away; with the corrected app it answers set eleven again (53051043191). It needs a card of 8 to 16 GB, the small one 4 to 6.
+7. Next: more new colleges, better training examples (complete answers, more in the other languages), then the decision on the new hidden test, on a graphics card.
 
 ### Work in progress: the floor plan reader's round
 
-Jeel wants more than 95 % in every kind here too. The walls come first (`backend/plan_sight.py`, no model needed), then the words. Measured on invented drawings with the seeds 7000 to 7006, rooms at the right place, before this round and now (these seeds have been looked at since, so new ones give a little less):
+Jeel wants more than 95 % in every kind here too. `python -m tests.plan_rooms_exam FIRST COUNT [kinds] [files]` counts the rooms at the right place of invented drawings, no model needed; `SHOW=1` names the drawings that lost rooms. Use seeds that nobody has looked at (7000 to 7006, 9400 to 9407, 9500 to 9505 and 9600 to 9604 are used up). Measured on seeds at first sight:
 
-| | clean | scan | photo | poor photo |
-|---|---|---|---|---|
-| Plain walls | 60 → 95 % | 91 → 92 | 81 → 98 | 89 → 97 |
-| With windows | 74 → 100 | 86 → 98 | 72 → 98 | 84 → 93 |
-| Old buildings, thick walls, stairs | 84 → 99 | 74 → 99 | 76 → 93 | 40 → 80 |
+| Rooms found | clean, scan and photo | poor photo |
+|---|---|---|
+| Thin, double, thick walls | 96 to 100 % | 97 to 100 % |
+| Rows of desks | 97 to 99 % | 92 to 96 % |
+| Windows | 98 to 99 % | 96 to 97 % |
+| Old buildings, thick walls, stairs | 94 to 96 % | 88 % before, 92 to 94 % now |
 
-New in the code: corners and short walls between two doors, rows of desks, stairs found by their steps, lines of measures left out, doors from corner to corner, fainter walls on photos, a label from wall to wall that is no wall. Still open: poor photos of old buildings, corridors in pieces, rooms that are none (up to 15 in 7 drawings). Next: the real old plans again (53029046194), a hidden set of drawings for each kind, then the words and a stronger picture model.
+**Real old plans** (*only* = `plans`, 53051055963): 19 of 42 rooms at the right place (14 before this round): dormitory 8 of 12, school 6 of 10 with 44 rooms too many, sketch 3 of 7, coloured house 2 of 13.
+
+New in `backend/plan_sight.py`: a wide corridor between two rows of doors is no gap between two floors (`_own_plans`), walls with a ragged or missing end, stairs found by the even distance of their steps (`_has_steps`, `_both_halves`), a row of rooms is no furniture, no two rooms in the same place (`_once_each`). New in `backend/plan_reading.py`: the picture model sees the name of a room itself, dark on white, enlarged and without the shadow (`_to_show`), and a large photo is kept at 2,600 pixels for that (`Found.fine`). What that brings for the words is being measured on the same drawings as on 29 December (53053354231; then 355 of 362 without the poor photos, 82 of 160 on poor photos).
+
+Next: desks and old buildings on poor photos, the coloured house, a hidden set of drawings for each kind, a stronger picture model.
 
 **The floor plans:** Jeel has the notebook "3 Make the floor plan reader ready". It runs about two hours on Kaggle (GPU T4 x2) or on a free Colab T4 and trains nothing. It ends with `omnispace_plans_check.zip`; read `result.md` in it first. Take the trained reader only if it is better on many of the 120 drawings, not on one.
 
@@ -147,7 +160,7 @@ New in the code: corners and short walls between two doors, rows of desks, stair
 | A better model for the assistant, with more than 95 % right in every kind of question, each kind counted on its own | 31 Dec |
 | The floor plan reader gets the same bar: more than 95 % for every kind of drawing. Today: normal plans 97 %, simple drawings 89 %, room numbers 88 %, poor photos 60 % | 31 Dec |
 | Admins can select and change every single thing in the 3D building. Claude Duet does it on a new branch, in small rounds that Jeel tries. The planner in words (`plan_words.py`, `interior_words.py`) is with the Claude on the Mac | 31 Dec |
-| The assistant's corrections go into `main` too ("yes all corrections goes in too"), once the full check is green | 31 Dec |
+| The assistant's corrections go into `main` too ("yes all corrections goes in too"): done, `11f6123` | 31 Dec |
 | Who does what: Claude Duet the plan reader, the assistant and the training; the Claude on the Mac the tests in Chrome, the failing browser checks there, preparing the deploy, and last a second sign-in step for admins | 31 Dec |
 | If Claude Duet reaches its limit, the other Claude gets a detailed handover | 31 Dec |
 
