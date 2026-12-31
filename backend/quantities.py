@@ -190,18 +190,22 @@ def days_ahead(question: str, today: str, sources: Sequence[str]) -> List[str]:
 
 _SAVES = re.compile(r"\b(?:save|saves|saving|cheaper|discount|sparen?|spare|billiger|günstiger|rabatt|économi\w*|moins\s+cher|réduction|ahorr\w*|más\s+barato|descuento|bach\w*|sasta|chhoot)\b|बच|सस्त|छूट|स्वस्त|બચ|સસ્ત|மிச்ச|குறைவ|সাশ্রয়|সস্তা", re.I)
 
+_A_YEAR = re.compile(r"\b(?:year(?:s|ly)?|annual(?:ly)?|month(?:s|ly)|jahr\w*|jährlich\w*|monatlich\w*|année\w*|annuel\w*|par\s+an|par\s+mois|al\s+mes|al\s+año|im\s+monat|(?:a|per|each|every)\s+month|mensuel\w*|año|anual\w*|mensual\w*|sa+l(?:ana)?|mahin\w*)\b|साल|वार्षिक|वर्ष|महीन|महिन|વર્ષ|વાર્ષિક|મહિન|ஆண்டு|வருட|மாத|বছর|বার্ষিক|মাস", re.I)
+
 
 def saved(question: str, sources: Sequence[str]) -> List[str]:
     """ "A lesson costs 380 rupees, ten lessons cost 3,500 rupees": what ten at once save, which a small model does not work out."""
     if not _SAVES.search(question):
         return []
-    a_month, a_year = (next((int(m[1]) for s in sources if (m := re.search(rf"(\d+)\s*rupees\s+(?:an?|per|each|every)\s+{unit}\b", digits(s), re.I))), 0) for unit in ("month", "year"))
-    if a_month and a_year and a_month * 12 != a_year:  # "380 rupees a month or 3,600 rupees a year"
-        return [f"12 months at {a_month} rupees each are {a_month * 12} rupees, and {a_year} rupees a year is {abs(a_month * 12 - a_year)} rupees {'less' if a_year < a_month * 12 else 'more'}."]
     for sentence in sources:  # "520 rupees until 31 January and 700 rupees after that"
         early = re.search(r"(\d+)\s*rupees\s+(?:until|till|before|by|up\s+to)\b[^.;]*?\b(\d+)\s*rupees\s+(?:after|later|from\s+then|afterwards|on\s+the\s+day)", digits(sentence), re.I)
         if early and int(early[1]) < int(early[2]):
             return [f"{early[1]} rupees early is {int(early[2]) - int(early[1])} rupees less than {early[2]} rupees later."]
+    for sentence in sources if _A_YEAR.search(question) else ():  # "380 rupees a month or 3,600 rupees a year"
+        month, year = (re.search(rf"(\d+)\s*rupees\s+(?:an?|per|each|every)\s+{unit}\b", digits(sentence), re.I) for unit in ("month", "year"))
+        if month and year and int(month[1]) * 12 != int(year[1]):
+            twelve = int(month[1]) * 12
+            return [f"12 months at {month[1]} rupees each are {twelve} rupees, and {year[1]} rupees a year is {abs(twelve - int(year[1]))} rupees {'less' if int(year[1]) < twelve else 'more'}."]
     for sentence in sources:
         text = quantities(in_digits(sentence))
         prices, counts = [float(n) for n, unit in text if unit == "rupee"], [float(n) for n, unit in text if not unit and 1 < float(n) < 1000]

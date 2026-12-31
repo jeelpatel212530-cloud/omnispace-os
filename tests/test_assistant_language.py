@@ -737,7 +737,8 @@ class TestWhatTheModelKnewAndTheAppTookAway(ModelCase):
 
     def test_a_month_and_a_year(self) -> None:
         self.assertEqual(saved("Is the yearly card cheaper than paying every month?", ["The card costs 210 rupees a month or 2,000 rupees a year."]), ["12 months at 210 rupees each are 2520 rupees, and 2000 rupees a year is 520 rupees less."])
-        self.assertEqual(saved("How much do I save if I sign up in May rather than in June?", ["The regatta costs 410 rupees until 31 May and 600 rupees after that."]), ["410 rupees early is 190 rupees less than 600 rupees later."])
+        self.assertEqual(saved("How much do I save if I sign up in May?", ["The card costs 210 rupees a month or 2,000 rupees a year."]), [])  # that is about something else
+        self.assertEqual(saved("How much do I save if I sign up in May rather than in June?", ["The card costs 210 rupees a month or 2,000 rupees a year.", "The regatta costs 410 rupees until 31 May and 600 rupees after that."]), ["410 rupees early is 190 rupees less than 600 rupees later."])
         self.add("Boat club. The card of the boat club costs 210 rupees a month or 2,000 rupees a year.")
         self.answers = ["Yes, the yearly card is cheaper: 210 multiplied by 12 is 2,520 rupees, and a year costs 2,000 rupees."] * 4
         self.assertTrue(self.ask("Is a yearly card of the boat club cheaper than paying every month?")["response"].startswith("Yes, the yearly card"))
