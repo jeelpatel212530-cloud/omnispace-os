@@ -392,6 +392,12 @@ def a_building_of_a_branch_abroad_on_a_festival(browser: Browser) -> None:
     on_top = "() => { const r = document.getElementById('wayDetail').getBoundingClientRect(); return !document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest('.festive, .festive-behind'); }"
     assert page.evaluate(on_top), "the animation lies over the building"
     page.locator(".play-tool", has_text="What is here").click()
+    expect(page.locator(".play-card")).to_contain_text("Way out")
+    expect(page.locator(".play-card")).not_to_contain_text("River")  # the list is about the room in which somebody stands, and the picture hangs in the library
+    page.keyboard.press("Escape")
+    go_to(page, "ibrary")
+    page.wait_for_function("() => { const l = planView.views.way.detailed.live; return l.roomNow()?.kind === 'library' && !l.isFollowing(); }", timeout=150000)
+    page.locator(".play-tool", has_text="What is here").click()
     page.locator(".play-card .play-list button", has_text="River").first.click()
     page.wait_for_function("() => !planView.views.way.detailed.live.isFollowing()", timeout=60000)
     still(page)
