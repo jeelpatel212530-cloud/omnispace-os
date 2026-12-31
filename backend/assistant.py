@@ -121,7 +121,7 @@ _ALL_ROOMS = re.compile(r"\b(?:list|show|which|what)\b.*\b(?:rooms?|halls?|space
                         r"|^(?:the\s+)?(?:rooms|classrooms|labs|halls)\s+(?:in|of)\s+(?!.*\b(?:are|is|was|were|costs?|for|free|dirty|need|have|with)\b)[\w' ]{2,40}[?.!,]*(?:\s*please)?[?.!]*$")
 _SEATS_OF_ALL = re.compile(r"\bhow\s+many\s+(?:seats|people|students|chairs|places|persons)\b(?!\s+(?:are|is)\s+(?:in|there\s+now))|\bcapacity\b|\b(?:total|all)\b.*\bseats\b")
 # Answers about rooms that a question gets because of one word in it, like "class" or "find", although no room is meant
-_SOMEBODY = re.compile(r"\b(?:can|could|would|will|should)\s+(?:somebody|someone|anybody|anyone|you|they)\b.*\b(?:repair|fix|mend|look|check|come|see|replace)\b|\bbe\s+(?:repaired|fixed|mended|looked\s+at|checked|replaced|cleaned)\b")
+_SOMEBODY = re.compile(r"\b(?:can|could|would|will|should)\s+(?:somebody|someone|anybody|anyone|you|they)\b.*\b(?:repair|fix|mend|look|check|come|see|replace)\b|\bbe\s+(?:repaired|fixed|mended|looked\s+at|checked|replaced|cleaned)\b|\b(?:have|get)\s+(?:the|this|that|our|one)\b.*\b(?:repaired|fixed|mended|replaced)\b")
 _MAY_THEY = re.compile(r"\b(?:can|may|could)\s+(?:i|we|my|our|visitors?|guests?|children|parents|friends|people|somebody|someone)\b.*\b(?:visit|see|feed|touch|enter|bring|watch|photograph|stroke|look\s+at)\b")
 _ANYWHERE = set(words("until till open opens close closes get go find want need today tomorrow now time day days week month year long much many somebody tell late early start end last next first use take have campus college"))
 _STRAYS = ("timetable", "find_available_spaces", "my_bookings")
@@ -132,8 +132,8 @@ _WHERE_PEOPLE_LIVE = re.compile(r"\b(?:hostels?|dorm\w*|residences?|guest\s*hous
 _MY_OTHER_THING = re.compile(r"\bmy\s+(?!own\b|last\b|next\b|rooms?\b|requests?\b|orders?\b)(?!(?:\w+\s+)?(?:%s)\b)\w+" % reading._BOOKED_THING)
 _TO_CHANGE = re.compile(r"\b(?:chang(?:e|ing)|swap|exchange|transfer|switch)\b")
 _IN_WHICH_ROOM = re.compile(r"\b(?:which|what)\s+(?:room|hall|classroom|lab)\s+(?:is|are|will)\s+(?:the|my|our|there)\b")
-_WRONG_THERE = re.compile(r"\b(?:cold|freezing|hot|boiling|stuffy|smells?|stinks?|stinking|dark|dirty|filthy|noisy|loud|leaks?|leaking|drips?|dripping|flooded|wet|mou?ldy|stuck|jammed|dead|broken|noise|crack(?:ed)?|(?:has|have)\s+stopped|water\s+on|(?:does|do|did|will|is)\s*(?:not|n't)\s+(?:work|open|close|shut|lock|turn\s+on|start)\w*|(?:nobody|no\s+one)\s+can\s+(?:open|close|shut|lock)|sparks?|sparking|flickers?|flickering)\b")
-_WOULD_LIKE = re.compile(r"\b(?:would\s+like|'d\s+like|(?:would|'d)\s+love|put\s+(?:me|us)\s+(?:down|in)|could\s+use|(?:can|could|may|shall)\s+(?:i|we)\s+(?:meet|sit|hold|do|move\s+into)|give\s+(?:me|us)|want|need|can\s+(?:i|we)\s+(?:have|get|use|take)|could\s+(?:i|we)\s+(?:have|get|use|take)|looking\s+for)\b")
+_WRONG_THERE = re.compile(r"\b(?:cold|freezing|hot|boiling|stuffy|smells?|stinks?|stinking|dark|dirty|filthy|noisy|loud|leaks?|leaking|drips?|dripping|flooded|wet|mou?ldy|stuck|jammed|dead|broken|noise|crack(?:ed)?|(?:has|have)\s+stopped|water\s+on|(?:does|do|did|will|is)\s*(?:not|n't)\s+(?:work|open|close|shut|lock|turn\s+on|start)\w*|(?:nobody|no\s+one)\s+can\s+(?:open|close|shut|lock)|sparks?|sparking|flickers?|flickering|squeak\w*|creak\w*|loose|bent|torn|slippery|spilled|spilt|(?:came|come|comes|has\s+come|fell|fallen)\s+(?:off|down|loose)|out\s+of\s+order|blocked|clogged)\b")
+_WOULD_LIKE = re.compile(r"\b(?:would\s+like|'d\s+like|(?:would|'d)\s+love|put\s+(?:me|us)\s+(?:down|in)|(?:please|can\s+you|could\s+you)\s+(?:get|keep|hold|save|take|grab)|could\s+use|(?:can|could|may|shall)\s+(?:i|we)\s+(?:meet|sit|hold|do|move\s+into)|give\s+(?:me|us)|want|need|can\s+(?:i|we)\s+(?:have|get|use|take)|could\s+(?:i|we)\s+(?:have|get|use|take)|looking\s+for)\b")
 _ROOM_WORDS = ("room", "classroom", "hall", "lab", "laboratory", "auditorium", "lesson", "class", "course", "group", "students", "tomorrow", "afternoon", "morning", "evening")
 _NO_THING = set(words("hall seminar lecture meeting conference space spot place free available empty vacant unused anything something everything nothing one ones people persons please still book booking reserve report release check claim say tell how what which who when where can could may do does is are"))
 _HOW_MANY_ROOMS = re.compile(r"\bhow\s+many\s+(?:rooms|spaces|halls|classrooms)\b")
@@ -836,6 +836,11 @@ class AICopilotAgent:
         hours = tool == "find_available_spaces" and (_HOURS_OF.search(text) or _ONE_FACT.search(text)) and self._things(a) - set(words(" ".join(_ROOM_WORDS)))
         if hours and self._in_documents(a, text, one_word=True):
             return True
+        # "Which languages can I learn in the lab?" asks for languages, not for a lab
+        thing = re.match(r"(?:and\s+|so\s+)?(?:which|what|how\s+many)\s+([a-z]{4,})\s+(?:can|may|could|do|does|is|are|will|should|must)\b", text)
+        if own_model and tool == "find_available_spaces" and thing and thing[1] in self._things(a) - set(words(" ".join(_ROOM_WORDS))) | {thing[1]} and not _ABOUT_ROOMS.search(thing[1]) and not re.search(rf"\b{thing[1]}\b", " ".join(_ROOM_WORDS)) \
+                and thing[1] not in ("spaces", "places", "floors", "buildings", "blocks", "times", "slots", "people", "students", "kind", "sort", "size") and self._in_documents(a, text, one_word=True):
+            return True
         if tool in _STRAYS:
             # "I was in 70 percent of my classes. Will I get a hall ticket?" speaks of more than bookings, and a document knows about it
             more = tool == "my_bookings" and own_model and re.search(r"\d+\s?(?:%|per\s?cent)|[.!?]\s+\S", text) and self._in_documents(a, text, one_word=True)
@@ -1503,6 +1508,7 @@ class AICopilotAgent:
     # ---- A cafe, a playground, parking ... (backend/amenities.py) ----
     def _about_places(self, a: Asked, rooms: Rooms, text: str, when: Optional[When]) -> Optional[Answer]:
         """Where a place is, when it is open and what there is. None when the sentence is about something else."""
+        text = re.sub(r"\bat\s+a\s+(?:stretch|time)\b|\bin\s+a\s+row\b|\bstay\s+(?=(?:in|at)\s+(?:the|a|this)\s+(?!(?:\w+\s+)?(?:hostel|hotel|guest|dorm\w*|flat|residence)))", "", text)  # "How long can I stay in the lab?"
         every = re.search(r"\b(?:amenit(?:y|ies)|facilities)\b", text)
         kinds = [] if every else asked_kinds(text)
         places = [{**b, **self.store.building_details(b)} for b in rooms.buildings if is_place(b)]

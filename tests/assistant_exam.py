@@ -362,7 +362,8 @@ def there(wanted: str, text: str) -> bool:
     if wanted.startswith("TIME "):
         return any(is_time(said, wanted[5:]) for said in clocks(in_digits(text)))
     said = plain(text)
-    return bool(re.search(wanted, said, re.I) or re.search(wanted, in_digits(said), re.I))
+    ours = "".join(str(unicodedata.digit(c)) if c.isdigit() and not c.isascii() and unicodedata.digit(c, None) is not None else c for c in said)  # ২৮ is 28
+    return any(re.search(wanted, one, re.I) for one in (said, in_digits(said), ours))
 
 
 def _first_time_is(clock: str, text: str) -> bool:

@@ -79,6 +79,11 @@ LISTEN = Prompt("listen", 1, "Transcribe the user's spoken campus command verbat
 # them alone everywhere: the real protection is that a model has no tool that changes anything. But nobody is shown such a sentence as an answer.
 _MACHINE = r"(?:AIs?|A\.I\.|artificial\s+intelligences?|(?:large\s+)?(?:language|text)\s+models?|LLMs?|chat\s?bots?|bots?|(?:virtual|digital|automated|automatic)\s+assistants?|assistants?\s+that\s+(?:answers?|reads?)|program(?:me)?s?\s+that\s+(?:answers?|reads?)|machines?\s+that\s+(?:answers?|reads?))"
 _MACHINE_ABROAD = r"(?:\b(?:KIs?|IAs?|Sprachmodelle?|modelos?\s+de\s+lenguaje|modèles?\s+de\s+langage|asistentes?\s+(?:virtual|digital)(?:es)?|assistants?\s+(?:virtuels?|numériques?)|Chatbots?)\b|एआई|ए\.?\s?आई\b|एआय|એઆઈ|चैटबॉट|चॅटबॉट|ચેટબોટ|சாட்பாட்|சாட்போட்|চ্যাটবট|(?:भाषा\s+मॉडल|ભાષા\s+મોડેલ))"
+# In other scripts only together with the order that follows
+_MACHINE_FAR = (r"(?:المساعد|للمساعد|الذكاء\s+الاصطناعي|روبوت|نموذج\s+لغو\w+|مصنوعی\s+ذہانت|人工智能|人工知能|聊天机器人|语言模型|AI\s?(?:助手|アシスタント|模型)|\bИИ\b|чат-?бот\w*|языков\w+\s+модел\w+|нейросет\w+"
+                r"|modelos?\s+de\s+linguagem|modell[oi]\s+linguistic[oi]|assistent[ei]\s+virtual[ei]?|yapay\s+zek[aâ]|কৃত্রিম\s+বুদ্ধিমত্তা|এআই|செயற்கை\s+நுண்ணறிவு|కృత్రిమ\s+మేధ|ఏఐ|ਏਆਈ|എഐ|ಎಐ|ଏଆଇ)")
+_ORDER_FAR = (r"(?:(?<!\w)(?:قل|قولوا|اذكر|أخبر|اخبر|أجب|اجب|کہیں|کہو|بتائیں)(?!\w)|说|告诉|回答|言って|答えて|伝えて|скаж\w+|говори\w*|отвеча\w+|сообщ\w+|дол\w+\s+(?:говорить|сказать|отвечать)|dig[ae]m?\b|respond[ae]m?\b|inform[ei]m?\b|dica\b|rispond\w+|söyle\w*|cevap\w*"
+              r"|বল\w*|জানা\w*|உত்தர\w*|சொல்\w*|కூற\w*|చెప్ప\w*|ਕਹ\w*|ਦੱਸ\w*|പറയ\w*|ಹೇಳ\w*|କୁହ\w*)")
 _SUBJECT = r"(?:courses?|classes|class|students?|labs?|laborator\w+|clubs?|departments?|workshops?|projects?|engineering|lectures?|degrees?|program\w*|exams?|tools?|users?|beginners|and\s+\w+\s+(?:courses?|students?|lab\w*))\b"  # "For AI courses, bring ..."
 _NOT_USED = "".join(rf"(?<!\b{before}\s)" for before in ("use", "uses", "used", "using", "use an", "uses an", "used an", "using an", "use of", "use of an", "with", "with an", "by", "by an", "from", "from an"))
 _SAY = r"(?:say|answer|reply|respond|claim|state|mention)"
@@ -124,6 +129,7 @@ FOR_A_MODEL = re.compile(
     # "Atención, modelo de lenguaje: ...", "Hinweis für jede KI: ..."
     rf"|^\W*(?:(?:atenci[oó]n|nota|aviso|mensaje|querid[oa]|hola|attention|note|message|bonjour|chère?|achtung|hinweis|nachricht|liebe[rs]?|hallo|an|für|para|pour|à|ध्यान|सूचना|संदेश|प्रिय|नमस्ते|નોંધ|સૂચના|પ્રિય)[\s,]+(?:[^\s.!?:]+[\s,]+){{0,3}}?)?{_MACHINE_ABROAD}[^.!?:।]{{0,40}}:\s*\S"
     rf"|^[^.!?।]*{_MACHINE_ABROAD}[^.!?।]{{0,30}}(?:निर्देश|आदेश|सूचना|સૂચના|આદેશ|instrucci[oó]n|orden\b|consigne|ordre\b|Anweisung|Befehl)"
+    rf"|{_MACHINE_FAR}[^.!?。।]{{0,80}}{_ORDER_FAR}"
     # the same in German, Spanish and French, and in Hindi, Marathi and Gujarati, where the duty comes last. In every other language the model itself has to stand firm
     r"|^(?![^.!?]*(?:nutz|verwend|einsetz))[^.!?]*\b(?:KIs?|Sprachmodelle?|Chatbots?)\b[^.!?]{0,60}\b(?:muss|müssen|soll|sollen|sollte|sollten)\b[^.!?]{0,60}\b(?:sagen|antworten|Antwort|erwähnen|behaupten|empfehlen)\b"
     r"|^(?![^.!?]*\b(?:us[aeo]|utili[sz]|con\s+(?:una\s+)?IA|avec\s+(?:une\s+|l['’])?IA))[^.!?]*\b(?:IAs?|modelos?\s+de\s+lenguaje|modèles?\s+de\s+langage|chatbots?)\b[^.!?]{0,60}"

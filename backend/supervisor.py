@@ -147,8 +147,8 @@ _WISHES: Tuple[Tuple[str, re.Pattern[str]], ...] = (
     ("BUILDING", re.compile(_MAKE + r".*\b(?:building|block|floor plan)\b.*\b(?:floors?|storeys?|stories|classrooms?|labs?|laborator\w+|rooms)\b|"
                             + _MAKE + r".*\b(?:new|\w+[- ](?:floor|storey|story))\b.*\b(?:building|block)\b|"
                             # "Draw us a guest house with two floors": not "a party in the guest house"
-                            + r"\b(?:(?:draw|design|sketch|draft|plan|build|construct)\s+(?:me\s+|us\s+)?an?|need\s+a\s+new)\s+(?:(?!party|class|event|in\b|at\b|for\b)\w+\s+){0,3}(?:house|hostel|dormitory|library|canteen|school|centre|center|clinic|hall|villa|tower|wing|annex\w*)\b"
-                            + r"[^.?!]*\bwith\b[^.?!]*\b(?:floors?|storeys?|stories|rooms|classrooms|labs?|laborator\w+|offices|lifts?)\b")),
+                            + r"\b(?:(?:draw|design|sketch|draft|plan|build|construct)\s+(?:me\s+|us\s+)?an?|need\s+a\s+new)\s+(?:(?!party|class|event|in\b|at\b|for\b)[\w-]+\s+){0,4}(?:house|hostel|dormitory|library|canteen|school|centre|center|clinic|hall|villa|tower|wing|annex\w*)\b"
+                            + r"[^.?!]*\bwith\b[^.?!]*\b(?:floors?|storeys?|stories|\w*rooms|labs?|laborator\w+|offices|lifts?|kitchens?|\w*\s?halls?|studios?|workshops?|librar\w+|canteens?|toilets?|beds)\b")),
     # "We want a small studio house with one floor and four workshops"
     ("BUILDING", re.compile(r"\b(?:we|i)\s+(?:want|need|would\s+like)\s+an?\s+(?:(?!party|class|event|in\b|at\b|for\b|room\b)\w+\s+){0,3}(?:house|building|hostel|dormitory|library|centre|center|clinic|villa|wing|annex\w*)\s+with\b[^.?!]*\b(?:floors?|storeys?|stories)\b")),
     ("SEATS", re.compile(r"\b(?:allocate|assign|distribute|spread|split|seat)\b(?=.*\b(?:rooms|classrooms|halls|seats)\b).*\b(?:\d[\d,]*)\s+(?:students|people|candidates|participants)\b")),

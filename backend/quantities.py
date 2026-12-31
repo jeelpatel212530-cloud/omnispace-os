@@ -8,7 +8,7 @@ from __future__ import annotations
 import re
 import unicodedata
 from calendar import monthrange
-from datetime import date
+from datetime import date, timedelta
 from typing import Dict, List, NamedTuple, Optional, Sequence, Tuple
 
 _UNITS: Tuple[Tuple[str, str], ...] = (
@@ -70,6 +70,8 @@ def _so(sentence: str, limit: str, over: bool) -> str:
     """What the comparison means, where the sentence gives a limit: "in the first 15 days", "at least 75 percent"."""
     number = r"\s+(?:the\s+)?(?:first\s+)?" + re.escape(limit)
     text = digits(sentence)
+    if re.search(r"(?:up\s+to|until|till|by|no\s+later\s+than|not\s+later\s+than)" + number + r"\s+(?:minutes?|hours?|days?|weeks?|months?)\s+(?:before|ahead|earlier|in\s+advance|prior)", text, re.I) and re.search(r"\b(?:cancel\w*|withdraw\w*|refund\w*|give\s+back|return\w*|postpon\w*)", text, re.I):
+        return ", so that is early enough" if over else ", so that is too late"  # "free of charge up to 48 hours before"
     if re.search(_AT_MOST + number, text, re.I):
         return ", so that is over the limit" if over else ", so that is within the limit"
     if re.search(_AT_LEAST + number, text, re.I):
@@ -114,7 +116,7 @@ def compared(question: str, sources: Sequence[str]) -> List[str]:
     "20 days is more than 15 days", for a question like "The term began 20 days ago, may I still change?". A small model takes 20 for less than 15 now
     and then. `sources`: sentences, the ones closest to the question first; the first with the same unit counts.
     """
-    said, words = [], _ONE_OF.sub(r"\1 1 \2", re.sub(r"\bhalf\s+an\s+hour\b", "30 minutes", in_digits(question), flags=re.I))  # "for a month" is a length too, "a month" alone may be a price
+    said, words = [], _ONE_OF.sub(r"\1 1 \2", re.sub(r"\bhalf\s+an\s+hour\b", "30 minutes", re.sub(r"\b(?:the|one)\s+day\s+before\b", "1 day before", in_digits(question), flags=re.I), flags=re.I))  # "for a month" is a length too, "a month" alone may be a price
     # "It began 40 minutes ago" is about what holds after the start, not about being there "20 minutes before the start"
     side = _BEFORE_IT if _SINCE.search(words) else _SINCE_IT if _UNTIL.search(words) else None
     sources = sorted(sources, key=lambda s: bool(side and side.search(digits(s))))
@@ -280,6 +282,9 @@ _HALF_A_YEAR = re.compile(r"\bhalf\s+a\s+year\b|\bsix\s+months\b|\bhalbe[ns]?\s+
 _TAKEN_AWAY = re.compile(r"[-−–]\s*\d|\b(?:minus|less|fewer|more|left|remain\w*|difference|cheaper|dearer|save\w*|saving|off|after|before|instead|moins|reste\w*|économi\w*|menos|quedan?|ahorr\w*|weniger|übrig|spar\w*|günstiger|billiger|mehr|bach\w*)\b|बच|कम|शिल्लक|બચ|ઓછ|மீதம்|குறை|বাকি|কম", re.I)
 
 
+_SHARED = re.compile(r"\b(?:shar(?:e|es|ed|ing)|splits?|splitting|divid(?:e|es|ed)|each\s+of\s+(?:us|you|them)|(?:each|every)\s+(?:person|one|member|student)|per\s+(?:person|head))\b", re.I)
+
+
 def made_of(text: str, known: "set[str]", question: str) -> "set[str]":
     """
     Numbers of an answer that can be worked out from others that stand in it, or in the question: "two months' rent at 4,700 a month, so 9,400" and "two halves of 30 minutes and
@@ -303,6 +308,8 @@ def made_of(text: str, known: "set[str]", question: str) -> "set[str]":
     found |= {a + b for a in parts for b in parts if a != b} | ({a - b for a in parts for b in parts} if _TAKEN_AWAY.search(text) else set())
     products = {(a, b) for a in parts for b in parts if 1 < a < 40 and a <= b}
     found |= {a * b + c for a, b in products for c in parts} | ({a * b - c for a, b in products for c in parts} if _TAKEN_AWAY.search(text) else set())
+    if _SHARED.search(f"{question} {text}"):  # a team of three pays 450 rupees, so each of them pays 150
+        found |= {a // b for a in parts for b in parts if 1 < b <= 60 and a > b and a % b == 0}
     found |= halves | {a + b + c for a in parts for b in parts for c in parts if a < b < c}
     apart = {int(n) for n in re.findall(r"(\d+)\s+(?:[^\W\d_]+\s+)?(?:less|fewer|more|cheaper|dearer|weniger|mehr|menos|más|moins|plus)\b", in_digits(digits(text)), re.I)}  # "1,250 rupees less" is a difference and no sum
     return {str(n) for n in left & found if n not in apart or n in {a - b for a in parts for b in parts}}
@@ -338,6 +345,59 @@ def how_long(question: str, sources: Sequence[str]) -> List[str]:
 
 _NAMED_DAYS = re.compile(r"\b(mon|tues|wednes|thurs|fri|satur|sun)days?\b", re.I)
 _NOT_THEN = re.compile(r"\b(?:not|no|never|closed|except|except\s+for|nobody|until|before|after|by|instead)\b|n't\b", re.I)
+
+
+_A_DATE = rf"(?:(\d{{1,2}})(?:st|nd|rd|th)?\s+(?:of\s+)?({'|'.join(_MONTHS)})|({'|'.join(_MONTHS)})\s+(\d{{1,2}})(?:st|nd|rd|th)?)\b(?!\s*\d{{1,2}}:)"
+
+
+_SMALL = frozenset("the and for that thi is are wa you can may will still have has get got our your from until before after with not now then there what when how my".split())
+
+
+def _dates(text: str, before: str = "") -> List[Tuple[int, int]]:
+    """(month, day) of the dates in a text, of those only that stand behind these words."""
+    return [(_MONTHS[(m[2] or m[3]).lower()], int(m[1] or m[4])) for m in re.finditer(before + _A_DATE, text, re.I) if 1 <= int(m[1] or m[4]) <= 31]
+
+
+def dates_compared(question: str, sources: Sequence[str]) -> List[str]:
+    """ "I order it on 25 January, is that still free?", when it is free before 20 January. `question` in English, `sources` the closest first."""
+    asked = _dates(question)
+    if len(asked) != 1:
+        return []
+
+    def after(a: Tuple[int, int], b: Tuple[int, int]) -> Optional[int]:
+        days = [31 * month + day for month, day in (a, b)]
+        apart = (days[0] - days[1] + 186) % 372 - 186  # December and January are next to each other
+        return apart if abs(apart) < 150 else None
+
+    def written(d: Tuple[int, int]) -> str:
+        return f"{d[1]} {list(_MONTHS)[d[0] - 1].title()}"
+
+    for sentence in sources:
+        theirs, ours = ({re.sub(r"(?:ed|ing|s)$", "", w) for w in re.findall(r"[a-z]{3,}", t.lower())} - _MONTHS.keys() - _SMALL for t in (sentence, question))
+        if not theirs & ours or asked[0] in _dates(sentence):
+            continue
+        for words, late in ((r"\bbefore\s+(?:the\s+)?", True), (r"\b(?:until|till|by|to|and|no\s+later\s+than|at\s+the\s+latest\s+on|ends?\s+on|closes?\s+on)\s+(?:the\s+)?", True), (r"\b(?:from|after|since|between|begins?\s+on|starts?\s+on|opens?\s+on)\s+(?:the\s+)?", False)):
+            for limit in _dates(sentence, words)[:1]:
+                apart = after(asked[0], limit)
+                if apart and (apart > 0) == late:
+                    return [f"{written(asked[0])} is {'after' if late else 'before'} {written(limit)}, so that is too {'late' if late else 'early'}."]
+                if apart and late and re.search(words + _A_DATE, sentence, re.I) and not _dates(sentence, r"\b(?:from|after|since|between)\s+(?:the\s+)?"):
+                    return [f"{written(asked[0])} is before {written(limit)}, so that is in time."]
+    return []
+
+
+def last_of_them(question: str, now: str, sources: Sequence[str]) -> List[str]:
+    """ "When is the last evening?", when there are "eight evenings, always on Mondays, beginning on 1 February"."""
+    if not re.search(r"\b(?:last|final|end|ends|finish\w*|over)\b", question, re.I):
+        return []
+    year = re.search(r"\b(20\d\d)\b", now)
+    for text in sources:
+        many = re.search(rf"\b(\d{{1,2}})\s+(?:\w+\s+)?(?:evenings|lessons|classes|sessions|meetings|times|weeks|afternoons|mornings|lectures|dates)\b[^.;]*\b(?:{'|'.join(_WEEK)})s?\b[^.;]*\b(?:beginning|starting|begins|starts|from)\s+(?:on\s+)?{_A_DATE}", in_digits(text), re.I)
+        if many and 1 < int(many[1]) < 53:
+            first = date(int(year[1]) if year else 2027, _MONTHS[(many[3] or many[4]).lower()], int(many[2] or many[5]))
+            last = first + timedelta(weeks=int(many[1]) - 1)
+            return [f"The last of the {many[1]} is {int(many[1]) - 1} weeks after the first, on {last.day} {last:%B}."]
+    return []
 
 
 def days_compared(question: str, sources: Sequence[str]) -> List[str]:
@@ -415,6 +475,9 @@ def usual_day(question: str, sources: Sequence[str]) -> List[str]:
     return []
 
 
+_NTH_NIGHT = {"second": 2, "third": 3, "fourth": 4, "fifth": 5, "sixth": 6, "seventh": 7, "2nd": 2, "3rd": 3, "4th": 4, "5th": 5, "6th": 6, "7th": 7}
+
+
 def worked_out(question: str, sources: Sequence[str]) -> List[str]:
     """
     Two ways in which prices are written and that a small model gets wrong: "The first set costs 850 rupees and every further set 620 rupees" for three
@@ -424,12 +487,42 @@ def worked_out(question: str, sources: Sequence[str]) -> List[str]:
         return []
     question = re.sub(r"\bboth\b", "2", question, flags=re.I)
     asked = quantities(in_digits(question))
+    # "It costs 2,400 rupees; members of the alumni club pay a quarter less"
+    for s in sources:
+        part = re.search(r"(\d+)\s*rupees[^.]*?\b((?:[a-z]+\s+){1,8}?)(?:pays?|gets?|for)\s+(?:it\s+(?:for\s+)?)?(?:only\s+)?(?:(?:an?\s+|one\s+)?(half|third|quarter|fifth|tenth)\s+(?:of\s+(?:that|it)\b|(less|off|cheaper))|(half)\b)", digits(s), re.I)
+        if part and {w for w in re.findall(r"[a-z]{4,}", part[2].lower())} & set(re.findall(r"[a-z]{4,}", question.lower())):
+            price, share = int(part[1]), {"half": 2, "third": 3, "quarter": 4, "fifth": 5, "tenth": 10}[(part[3] or part[5]).lower()]
+            theirs = price - price / share if part[4] else price / share
+            return [f"{'A' if share != 2 else 'Half'}{f' {part[3].lower()}' if share != 2 else ''} {'less than' if part[4] else 'of'} {price} rupees is {theirs:g} rupees."]
+    if re.search(r"\b(?:shar(?:e|es|ing)|split|splitting|divide)\b", question, re.I):  # "What does each of us pay if our team of three shares the fee?"
+        heads = [int(n) for n, unit in asked if not unit and n.isdigit() and 1 < int(n) < 60]
+        price = next((int(m[1]) for s in sources if (m := re.search(r"(\d+)\s*rupees\s+(?:for|per|a|each)\s+(?:(?:each|every|a|the\s+whole)\s+)?(?:team|group|table|room|car|boat|court|hall|flat|class|family)\b", digits(s), re.I))), None)
+        if len(heads) == 1 and price:
+            return [f"{price} rupees shared by {heads[0]} is {price / heads[0]:g} rupees each."]
     if several := _of_each(in_digits(question), sources):
         return several
     nights = re.search(r"\b(\d{1,2})\s+nights\b", in_digits(question), re.I)
-    a_night = next((m for s in sources if (m := re.search(r"(\d+)\s*rupees\s+(?:an?|per|each|for\s+(?:an?|each|every))\s+night\b", digits(s), re.I))), None) if nights and int(nights[1]) > 1 else None
-    if nights and a_night:  # "the trip costs 3,200 rupees, a tent 150 rupees a night"
-        return [f"{nights[1]} nights at {a_night[1]} rupees each are {int(nights[1]) * int(a_night[1])} rupees."]
+    if nights and int(nights[1]) > 1:  # "the trip costs 3,200 rupees, a tent 150 rupees a night"
+        for s in sources:
+            text = digits(s)
+            if not re.search(r"\d+\s*rupees\s+(?:an?|per|each|for\s+(?:an?|each|every))\s+night\b", text, re.I):
+                continue
+            # "A single room costs 900 rupees a night, a double room 1,350 rupees": the one whose words are in the question
+            parts = [part for part in re.split(r"[,;]|\band\b", text) if re.search(r"\d+\s*rupees", part)]
+            others = [set(re.findall(r"[a-z]{4,}", " ".join(p for p in parts if p is not part).lower())) for part in parts]
+            fits = [len((set(re.findall(r"[a-z]{4,}", part.lower())) - rest) & set(re.findall(r"[a-z]{4,}", question.lower()))) for part, rest in zip(parts, others, strict=True)]
+            nightly = [bool(re.search(r"rupees\s+(?:an?|per|each|for\s+(?:an?|each|every))\s+night\b", part, re.I)) for part in parts]
+            best = max(range(len(parts)), key=lambda k: (fits[k], nightly[k], -k))
+            n, price = int(nights[1]), int(re.search(r"(\d+)\s*rupees", parts[best])[1])  # type: ignore[index]
+            said = [f"{n} nights at {price} rupees each are {n * price} rupees."]
+            for other in sources:
+                less = re.search(r"\bfrom\s+(?:the\s+)?(\w+)\s+night\s+on(?:wards?)?\b[^.]*?\b(\d{1,2})\s*(?:percent|%)\s+(?:off|less|cheaper|discount)", other, re.I)
+                nth = _NTH_NIGHT.get(less[1].lower(), 0) if less else 0
+                if less and 1 < nth <= n:
+                    cheap = price * (100 - int(less[2])) / 100
+                    said = [f"{nth - 1} nights at {price} rupees are {(nth - 1) * price} rupees, {n - nth + 1} nights with {less[2]} percent off at {cheap:g} rupees are {(n - nth + 1) * cheap:g} rupees, together {(nth - 1) * price + (n - nth + 1) * cheap:g} rupees."]
+                    break
+            return said
     for n, unit in asked:  # "three days late", when "whoever brings a camera back late pays 130 rupees for every day"
         if unit in ("hour", "day", "week", "month") and n.isdigit() and 1 < int(n) < 100 and "late" in question.lower():
             for s in sources:
@@ -605,10 +698,12 @@ def times_compared(question: str, sources: Sequence[str]) -> List[str]:
     """ "19:00 is later than 18:30", for "I bring it back at 7 in the evening, does that cost extra?". Only times that are clear: with am, pm, evening, or written 18:30."""
     text = half_hours(in_digits(question))  # "eleven in the morning" and "half past five in the afternoon" as well
     asked = [_minutes(c) for c in clocks(text) if c.half or re.search(rf"(?<!\d)0?{c.hour}[:.]{c.minute:02d}(?!\d)", text)]
+    if not asked and (bare := re.search(r"\bat\s+(\d{1,2})\b(?=\s*(?:[,;?!]|\.(?!\d)|$)|\s+(?:and|or|will|is|can|on|in\s+the|tomorrow|today|but|so)\b)", text, re.I)) and int(bare[1]) in (1, 2, 3, 4, 5, 8, 9, 10, 11, 12):
+        asked = [60 * (int(bare[1]) + (12 if int(bare[1]) < 6 else 0))]  # "I bring it on Wednesday at 11"
     if not asked:
         return []
     said, seen = [], []
-    for sentence in dict.fromkeys(sources):
+    for sentence in dict.fromkeys(re.sub(r"(?<![\d:])(\d:[0-5]\d)(?![\d:])", r"0\1", s) for s in sources):
         theirs = [int(h) * 60 + int(m) for h, m in re.findall(r"(?<![\d:])([01]?\d|2[0-3]):([0-5]\d)(?![\d:])", sentence)]
         if not theirs or any(sentence in other or other in sentence for other in seen):
             continue
