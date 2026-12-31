@@ -197,7 +197,7 @@ function applyRoles() {
   const names = { // a section is called after what this person finds in it
     "tab-scheduler": may("book") ? "Timetable and booking" : "Timetable and free rooms",
     "tab-ai": may("energy") ? "Assistant and energy" : "Assistant",
-    "tab-vertical-ops": may("shifts") ? "Visitors and shifts" : "Visitors",
+    "tab-vertical-ops": !may("shifts") ? "Visitors" : may("askPass") || may("approvePass") ? "Visitors and shifts" : "Shifts",
     "tab-governance": isPlatformRole(state.role) ? "Institutions" : "People and permissions",
   };
   for (const [id, name] of Object.entries(names)) {

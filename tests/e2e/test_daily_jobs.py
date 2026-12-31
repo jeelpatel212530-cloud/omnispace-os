@@ -1747,6 +1747,15 @@ def door_tablet(browser: Browser) -> None:
     tablet.goto(link)  # pasted into the same tab, where only the part after "#" changes
     expect(tablet.locator("#kioskRoomCode")).to_contain_text(code)
     expect(tablet.locator("#kioskStatusPill")).to_have_text("Free")
+    # nothing lies over the buttons, on small tablets and with large letters (Gemini, 31 December: the voice button did at 200 %)
+    for width, height in ((1280, 800), (1024, 600), (800, 1280), (800, 480), (680, 425), (680, 330), (390, 844)):
+        tablet.set_viewport_size({"width": width, "height": height})
+        hidden = tablet.evaluate("""() => [...document.querySelectorAll(".kiosk-actions button, .kiosk-voice-orb")].filter((b) => b.getClientRects().length).filter((b) => {
+          b.scrollIntoView({ block: "nearest" }); const r = b.getBoundingClientRect();
+          return ![0.2, 0.5, 0.8].every((x) => [0.2, 0.5, 0.8].every((y) => b.contains(document.elementFromPoint(r.left + r.width * x, r.top + r.height * y))));
+        }).map((b) => b.id)""")
+        assert not hidden, f"covered at {width} x {height}: {hidden}"
+    tablet.set_viewport_size(LAPTOP)
     # Cancel cancels
     before = m.page.evaluate("() => state.data.work_orders.length")
     tablet.click("#btnKioskFault")
@@ -2305,7 +2314,52 @@ def the_page_to_try_branches(browser: Browser) -> None:
             context.close()
 
 
+def the_focus_goes_back_to_the_button(browser: Browser) -> None:
+    """Whoever uses the keyboard goes on where they were when a window closes, and is not sent to the top of the page."""
+    w = Window(browser, "institution-owner")
+    page = w.open("tab-year")
+    at = "() => document.activeElement.dataset.act || document.activeElement.tagName"
+    add = page.locator("#tab-year .section-head [data-act='yearAdd']")
+    for close in ("Escape", "Cancel"):
+        add.focus()
+        page.keyboard.press("Enter")
+        window = page.locator("dialog.window[open]")
+        expect(window).to_be_visible()
+        page.keyboard.press("Tab")
+        page.keyboard.press("Escape") if close == "Escape" else window.get_by_role("button", name="Cancel").press("Enter")
+        expect(window).to_have_count(0)
+        page.wait_for_timeout(200)
+        assert page.evaluate(at) == "yearAdd", f"{close}: {page.evaluate(at)}"
+    # a question that the action waits for
+    page.evaluate("""() => { actions.probeAsk = async () => { await new Promise((r) => setTimeout(r, 100)); await ask("Really?", "", "Yes"); };
+      document.querySelector("#tab-year .section-head").insertAdjacentHTML("beforeend", '<button type="button" data-act="probeAsk">Probe</button>'); }""")
+    page.locator("[data-act='probeAsk']").focus()
+    page.keyboard.press("Enter")
+    expect(page.locator("dialog.window[open]")).to_be_visible()
+    page.keyboard.press("Escape")
+    page.wait_for_timeout(300)
+    assert page.evaluate(at) == "probeAsk", page.evaluate(at)
+    assert not w.errors, w.errors
+
+
+def the_section_is_called_after_what_is_left(browser: Browser) -> None:
+    w = Window(browser, "institution-owner")
+    page = w.page
+    tab, off = page.locator('[data-tab="tab-vertical-ops"]').first, "async (off) => { await send('PUT', `/api/v1/institution/${here()}/parts`, { parts_off: off }); await refreshState(); }"
+    try:
+        page.evaluate(off, ["visitors"])
+        page.reload()
+        expect(tab).to_have_text("Shifts")
+        expect(page.locator("#h-visitors")).to_have_text("Shifts")
+    finally:
+        page.evaluate(off, [])
+    page.reload()
+    expect(tab).to_have_text("Visitors and shifts")
+    w.close()
+
+
 CHECKS = [
+    the_focus_goes_back_to_the_button, the_section_is_called_after_what_is_left,
     signed_out_shows_and_asks_nothing, every_role_loads_only_its_own_institution, slow_sign_in_still_gives_the_right_page, each_role_sees_what_it_can_use,
     signing_out_leaves_nothing, nothing_is_too_wide_on_a_phone, first_room_is_on_the_first_phone_screen, the_counters_add_up, works_with_the_keyboard,
     teacher_uses_and_frees_a_room, a_room_in_use_is_asked_for, door_code_opens_the_room_on_a_phone, qr_codes_occupy_and_free_a_room, booking_clash_and_cancel, timetable_by_day_and_week, a_holiday_makes_a_pause, rooms_for_many_classes_and_the_admin_approves, a_building_from_words_to_the_campus, a_drawing_becomes_a_building, exams_from_the_list_to_the_timetable, students_have_a_seat_and_more_time, the_assistant_answers_from_a_document_and_asks_before_it_cancels, the_admin_sees_who_changed_what, the_agent_moves_a_class_and_takes_it_back, signing_in_with_a_password_on_an_own_server, timetable_files_are_looked_at_first, own_data_is_found_and_brought_in, every_building_has_the_same_numbers,
