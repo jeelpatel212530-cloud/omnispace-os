@@ -471,6 +471,11 @@ def booking_clash_and_cancel(browser: Browser) -> None:
     mine.get_by_role("button", name="Cancel it").click()
     page.get_by_role("button", name="Cancel the booking").click()
     expect(mine).to_have_count(0)
+    # The other one too: at some hours it is in a computer lab, and on some days in the week that looking_ahead_and_what_if counts
+    left = page.locator("#timetable li", has_text="Something else")
+    left.get_by_role("button", name="Cancel it").click()
+    page.get_by_role("button", name="Cancel the booking").click()
+    expect(left).to_have_count(0)
     assert [e for e in w.errors if not e.startswith("400 POST")] == [], w.errors
 
 
