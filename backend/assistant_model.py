@@ -25,7 +25,7 @@ from backend.knowledge import Passage, words
 from backend.local_llm import LocalModelError
 from backend.other_languages import NAMES, language_of, say, surely_foreign, weekdays_in, with_its_day, with_its_half, with_its_place, with_right_day, with_what_is_lost, words_for
 from backend.prompts import CAMPUS, HINDI_WORDS, SAY_IN, TRANSLATE
-from backend.quantities import compared, counted, days_ahead, days_between, days_compared, how_long, in_digits, lengths, made_of, next_ones, quantities, saved, sums_that_are_right, times_compared, usual_day, worked_out, years_on
+from backend.quantities import compared, counted, days_ahead, days_between, days_compared, full_marks, how_long, in_digits, lengths, made_of, next_ones, quantities, saved, sums_that_are_right, times_compared, usual_day, worked_out, years_on
 
 if TYPE_CHECKING:
     from backend.ai_models import AiModel
@@ -327,7 +327,7 @@ def ask_model(
                     both[sentence] = max(close, both.get(sentence, 0.0))
                 near[:] = sorted(((close, sentence) for sentence, close in both.items()), key=lambda n: -n[0])[:2]
             sentences = [*(s for _, s in near), *(s for p in found for s in re.split(r"(?<=[.!?])\s+", p.text))]
-            sizes = [*compared(question, sentences), *counted(question, sentences), *times_compared(question, sentences), *saved(question, sentences), *worked_out(question, sentences), *days_ahead(in_english or question, now.split(",")[0], sentences), *how_long(in_english or question, sentences), *years_on(in_english or question, sentences), *next_ones(in_english or question, now, sentences), *usual_day(in_english or question, [*(s for _, s in near), *(s for s in sentences if _shares(in_english or question, s))]), *(days_compared(in_english or question, [*(s for _, s in near), *(s for s in sentences if _shares(in_english or question, s))]) if _MAY_I.search(in_english or question) else [])]
+            sizes = [*compared(question, sentences), *counted(question, sentences), *times_compared(question, sentences), *saved(question, sentences), *worked_out(question, sentences), *days_ahead(in_english or question, now.split(",")[0], sentences), *how_long(in_english or question, sentences), *years_on(in_english or question, sentences), *next_ones(in_english or question, now, sentences), *full_marks(in_english or question, [*sentences, *(p.text for p in found)]), *usual_day(in_english or question, [*(s for _, s in near), *(s for s in sentences if _shares(in_english or question, s))]), *(days_compared(in_english or question, [*(s for _, s in near), *(s for s in sentences if _shares(in_english or question, s))]) if _MAY_I.search(in_english or question) else [])]
             sums[:] = [size for size in sizes if re.search(r"\d rupees", size)]
             limits[:] = [size for size in sizes if re.search(r"over the limit|not enough|too (?:late|early)|not possible then", size)] if sizes and not any("within the limit" in size for size in sizes) else []
             first = "Closest to the question: " + " ".join(s for _, s in near) + "\n" if near else ""

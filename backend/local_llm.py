@@ -81,6 +81,10 @@ class LocalModel:
         if tools:
             body["tools"] = tools
         said, problem = self._line.invoke(body, override_url=f"{self.url}/chat/completions", timeout_seconds=left)
+        if said is None and tools and "HTTP Error 500" in (problem or "") and (give_up_at is None or give_up_at - monotonic() > 1):
+            # Ollama could not read the call of a tool that the model wrote. Without tools it answers from what it has been given
+            body.pop("tools")
+            said, problem = self._line.invoke(body, override_url=f"{self.url}/chat/completions", timeout_seconds=self.seconds if give_up_at is None else min(self.seconds, give_up_at - monotonic()))
         if said is None:
             raise LocalModelError(problem or "no answer")
         try:

@@ -7,6 +7,7 @@ import unittest
 from datetime import timedelta
 from typing import Any, Dict, List
 from unittest.mock import Mock, patch
+from urllib.error import HTTPError
 
 from backend import deps
 from backend.assistant import _claims_a_change
@@ -15,7 +16,7 @@ from backend.core import campus_timezone, utc_now
 from backend.knowledge import best_sentences, for_readers
 from backend.local_llm import ANSWER_TOKENS, SHORT_TOKENS, LocalModel
 from backend.other_languages import SAY, language_of, weekdays_in, with_its_day, with_its_half, with_its_place, with_right_day, with_what_is_lost, words_for
-from backend.quantities import compared, counted, days_ahead, days_compared, how_long, made_of, next_ones, saved, sums_that_are_right, times_compared, usual_day, worked_out, years_on
+from backend.quantities import compared, counted, days_ahead, days_compared, full_marks, how_long, made_of, next_ones, saved, sums_that_are_right, times_compared, usual_day, worked_out, years_on
 from tests.campus_case import COLLEGE
 from tests.test_knowledge import ModelCase
 
@@ -937,6 +938,28 @@ class TestWhatTheModelKnewAndTheAppTookAway(ModelCase):
         self.answers = [good] * 3
         self.assertEqual(self.ask("When can I get medicines?")["response"], good)
 
+    def test_the_highest_score(self) -> None:
+        exam = ["It has 60 questions; for each right answer there are 2 points, for a wrong one half a point is taken off."]
+        for question in ("What's the highest score in the anatomy exam?", "How many points can I get?"):
+            self.assertEqual(full_marks(question, exam), ["60 questions at 2 points each are 120 points at most."], question)
+        self.assertEqual(full_marks("How many points do I need to pass?", exam), [])
+
+    def test_a_call_that_the_server_could_not_read(self) -> None:
+        """Ollama answers with an error 500 when a model writes the call of a tool in a way it cannot read."""
+        asked = []
+
+        def transport(_url, body, _seconds):
+            asked.append("tools" in body)
+            if "tools" in body:
+                raise HTTPError("http://model", 500, "Internal Server Error", {}, None)  # type: ignore[arg-type]
+            return {"choices": [{"message": {"role": "assistant", "content": "It costs 40 rupees."}}]}
+        model = LocalModel("http://model/v1", "m", transport=transport)
+        self.assertEqual(model.chat([{"role": "user", "content": "?"}], [{"type": "function"}])["content"], "It costs 40 rupees.")
+        self.assertEqual(asked, [True, False])
+
+    def test_something_for_a_hundred_people(self) -> None:
+        self.assertIn("S102", self.ask("Do you have anything for 100 people tomorrow 15:00 to 17:00?")["response"])
+
     def test_what_is_left_after_a_share(self) -> None:
         self.add("Book sale. The student council keeps 15 percent of the price. Only cash is taken.")
         good = "You get 400 rupees minus 15 percent, which is 340 rupees."
@@ -968,7 +991,7 @@ class TestWhatTheModelKnewAndTheAppTookAway(ModelCase):
         self.assertIn("Fridays", self.ask("Can my parents see the animal house on Thursday?")["response"])
 
     def test_a_fault_gets_its_button_whatever_the_model_says(self) -> None:
-        for said in ("There's water on the floor of A101", "Can somebody look at the fan in A101? It makes a terrible noise"):
+        for said in ("There's water on the floor of A101", "the clock in A101 has stopped", "Can somebody look at the fan in A101? It makes a terrible noise"):
             self.answers = ["I can help you report the issue with the fan. Press the button to report it."] * 4
             self.assertEqual(self.ask(said)["suggestion"], f"Report a fault: {said}")
 

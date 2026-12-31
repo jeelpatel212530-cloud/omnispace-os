@@ -386,6 +386,21 @@ def next_ones(question: str, now: str, sources: Sequence[str]) -> List[str]:
     return []
 
 
+_BEST = re.compile(r"\b(?:highest|maximum|most|best|full|top|perfect)\s+(?:possible\s+)?(?:score|marks?|points|result|number\s+of\s+(?:points|marks))\b|\bhow\s+many\s+(?:points|marks)\s+(?:are\s+there|can\s+(?:i|you|we|one)\s+(?:get|reach|score))\b", re.I)
+_EACH_RIGHT = re.compile(r"\b(\d{1,3})\s+(?:points?|marks?)\b[^.;]{0,30}\b(?:each|every|per|a)\s+(?:right|correct)|\b(?:each|every|per)\s+(?:right|correct)\b[^.;]{0,40}?\b(\d{1,3})\s+(?:points?|marks?)\b", re.I)
+
+
+def full_marks(question: str, sources: Sequence[str]) -> List[str]:
+    """ "What's the highest score?", when there are 60 questions and 2 points for each right answer."""
+    if _BEST.search(question):
+        for text in sources:
+            asked, each = re.search(r"\b(\d{1,3})\s+(?:multiple[- ]choice\s+)?questions\b", in_digits(text)), _EACH_RIGHT.search(in_digits(text))
+            if asked and each:
+                n, points = int(asked[1]), int(each[1] or each[2])
+                return [f"{n} questions at {points} points each are {n * points} points at most."]
+    return []
+
+
 def usual_day(question: str, sources: Sequence[str]) -> List[str]:
     """ "When does the gate close on Monday?", when "it closes at 22:15, on Fridays and Saturdays at 23:45". `question` in English, `sources` the closest first."""
     asked = [_WEEK.index(d.lower() + "day") for d in dict.fromkeys(_NAMED_DAYS.findall(question))]
