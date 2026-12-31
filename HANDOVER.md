@@ -1,6 +1,6 @@
 # OmniSpace, handover for another Claude
 
-## Where everything stands (31 December 2026, 22:23 in India)
+## Where everything stands (31 December 2026, 22:29 in India)
 
 Written by the Claude in Claude Duet for the Claude on Jeel's Mac, and brought up to date after every finished step. **If Claude Duet has reached its limit, begin with "Taking over" below.** Short news are in [NOTES.md](NOTES.md).
 
@@ -131,6 +131,8 @@ All nine together: 1,043 of 1,076 (97 %). These are questions that were worked w
 | The interactive 3D goes into `main` ("add it to main"): done by the Claude on the Mac, 31 December | 31 Dec |
 | A better model for the assistant, with more than 95 % right in every kind of question, each kind counted on its own | 31 Dec |
 | The floor plan reader gets the same bar: more than 95 % for every kind of drawing. Today: normal plans 97 %, simple drawings 89 %, room numbers 88 %, poor photos 60 % | 31 Dec |
+| Admins can select and change every single thing in the 3D building. Claude Duet does it on a new branch, in small rounds that Jeel tries. The planner in words (`plan_words.py`, `interior_words.py`) is with the Claude on the Mac | 31 Dec |
+| Order for `main`: the correction for 3D pictures (`5f406dd`), the booking button once Jeel has tried it on the phone, then the assistant's corrections. The Claude on the Mac writes when `main` is free | 31 Dec |
 | The assistant's corrections go into `main` too ("yes all corrections goes in too"), once the full check is green | 31 Dec |
 | Who does what: Claude Duet the plan reader, the assistant and the training; the Claude on the Mac the tests in Chrome, the failing browser checks there, preparing the deploy, and last a second sign-in step for admins | 31 Dec |
 | If Claude Duet reaches its limit, the other Claude gets a detailed handover | 31 Dec |
