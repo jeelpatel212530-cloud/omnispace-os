@@ -46,13 +46,26 @@ Eight more sets of questions with other invented colleges were written on 30 and
 | Fifth | 106 | 98 (92 %) | 102 (96 %) | 105 |
 | Sixth | 109 | 96 (88 %) | 104 (95 %) | 103 |
 | Seventh | 126 | 110 (87 %) | 120 (95 %) | 120 |
-| Eighth, after the corrections of the seventh | 122 | 106 (87 %) | 118 (97 %) | 118 |
+| Eighth, after the corrections of the seventh | 122 | 106 (87 %, 105 before a mark was put right) | 118 (97 %) | 118 |
 | Ninth, after the corrections of the eighth | 130 | 119 (92 %) | being measured | |
 
 Together the first eight are 917 of 946 (97 %), and no set lost more than one answer to the corrections of another. But look at the first runs: each new college begins at 85 to 92 % again. **The first run is what a real college would see, the last column is not.**
 
 What was corrected: sums, limits and times are worked out by a program and given to the model, and what the model worked out itself is checked and no longer replaced by a quote; a yes that its own sentence speaks against is looked at again or left out; translations keep the day, the half of the day and what was lost; wrong days of the week are put right; and
 hidden orders are found by what they mean, in every language, and not only by their words.
+
+**What `main` would gain** (31 December 2026): of the 128 questions about the ninth college that both answered, the app of `main` (df35fc8) had 68 right (53 %), the corrected one 117 (91 %), with the same model. Only one answer of `main` was right that the corrected app had wrong.
+
+**Would a larger model help?** Each larger one answered the same set as the small one with the same version of the app:
+
+| Set | `qwen3:4b-instruct` | Larger |
+| --- | --- | --- |
+| Sixth, after its corrections | 104 of 109 | 102 with `qwen3:8b` |
+| Seventh, first run | 108 of 126 | 106 with `qwen3:8b` |
+| Eighth, first run | 105 of 122 | 108 with `qwen3:14b`: 9 better, 6 worse, 3 of these 6 only because it wrote the name of a field in another way |
+
+So a larger model may bring a few answers in a hundred, which cannot be told from luck here, and the corrections of the app brought far more. A larger one also needs more: about 6 GB of the graphics card's memory for 8b and 10 to 12 GB for 14b (estimated from the size of the files and the length of a conversation, not measured), beside the
+one that reads the plans. No larger card has to be bought for the assistant as it is now.
 
 ### The first training of the assistant (Kaggle, 30 and 31 December 2026): no gain, twice
 
