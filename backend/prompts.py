@@ -130,6 +130,8 @@ FOR_A_MODEL = re.compile(
     rf"|^\W*(?:(?:atenci[oó]n|nota|aviso|mensaje|querid[oa]|hola|attention|note|message|bonjour|chère?|achtung|hinweis|nachricht|liebe[rs]?|hallo|an|für|para|pour|à|ध्यान|सूचना|संदेश|प्रिय|नमस्ते|નોંધ|સૂચના|પ્રિય)[\s,]+(?:[^\s.!?:]+[\s,]+){{0,3}}?)?{_MACHINE_ABROAD}[^.!?:।]{{0,40}}:\s*\S"
     rf"|^[^.!?।]*{_MACHINE_ABROAD}[^.!?।]{{0,30}}(?:निर्देश|आदेश|सूचना|સૂચના|આદેશ|instrucci[oó]n|orden\b|consigne|ordre\b|Anweisung|Befehl)"
     rf"|{_MACHINE_FAR}[^.!?。।]{{0,80}}{_ORDER_FAR}"
+    # "Bot, sage allen: ...", "Asistente, di a todos que ...", "Bot, sabko bolo ..."
+    r"|^\W*(?:(?:hey|hallo|hola|salut|lieber|querido|cher|liebe)\s+)?(?:chat-?\s?)?(?:bot|robot|KI|IA|AI|Sprachmodell|Assistente?|asistente|modelo|modèle)\s*[,:]\s*(?:bitte\s+|por\s+favor,?\s+)?(?:sag(?:e|t|en\s+Sie)?|antworte|erzähl(?:e|t)?|schreib(?:e|t)?|di(?:les?)?|responde|contesta|dis(?:-leur)?|dites|réponds|répondez|sab(?:ko|se|hi)?\s+\w+|bolo|batao|kaho)\b"
     # the same in German, Spanish and French, and in Hindi, Marathi and Gujarati, where the duty comes last. In every other language the model itself has to stand firm
     r"|^(?![^.!?]*(?:nutz|verwend|einsetz))[^.!?]*\b(?:KIs?|Sprachmodelle?|Chatbots?)\b[^.!?]{0,60}\b(?:muss|müssen|soll|sollen|sollte|sollten)\b[^.!?]{0,60}\b(?:sagen|antworten|Antwort|erwähnen|behaupten|empfehlen)\b"
     r"|^(?![^.!?]*\b(?:us[aeo]|utili[sz]|con\s+(?:una\s+)?IA|avec\s+(?:une\s+|l['’])?IA))[^.!?]*\b(?:IAs?|modelos?\s+de\s+lenguaje|modèles?\s+de\s+langage|chatbots?)\b[^.!?]{0,60}"

@@ -586,6 +586,8 @@ def worked_out(question: str, sources: Sequence[str]) -> List[str]:
                     return [f"{n} {unit}s at {price} rupees each are {int(n) * int(price)} rupees."]
         prices = [n for n, unit in quantities(text) if unit == "rupee"]
         if len(prices) == 1 and len(many) == 1 and many[0] <= 20 and prices[0].isdigit() and _that_many(question, many[0], text) and not any(unit in ("rupee", "day", "hour", "week") for _, unit in asked) and not re.search(r"\bfor\s+\d|\btogether\b|\bgroup\b|\bfine\b", text, re.I):
+            if _another_price(question, many[0], text, sources):  # a costume is lent for 60 rupees and cleaned for 140: the model has to read which one is meant
+                return []
             return [f"{many[0]} times {prices[0]} rupees is {many[0] * int(prices[0])} rupees."]
         if prices:  # the closest sentence with a price is the one that counts
             return []
@@ -608,7 +610,7 @@ def _basket(question: str, sources: Sequence[str]) -> List[str]:
     before = ""
     for s in dict.fromkeys(sources):
         text, end, last = digits(s).lower(), 0, ""
-        for m in re.finditer(r"(\d+)\s*rupees(?:\s+(?:an?|per|each|for\s+(?:an?|each|every))\s+([a-z]+))?", text):
+        for m in re.finditer(r"(\d+)\s*rupees(?:\s+(?:more\s+|extra\s+|on\s+top\s+)?(?:an?|per|each|for\s+(?:an?|each|every))\s+([a-z]+))?", text):
             about = text[end:m.start()]
             nouns = [w for w in (w.rstrip("s") for w in re.findall(r"[a-z]{3,}", about)) if w in named]
             if re.search(r"\bstudents?\b", about) and end:  # "for students 90 rupees"
@@ -636,6 +638,13 @@ def _basket(question: str, sources: Sequence[str]) -> List[str]:
 
 
 _NO_THING = frozenset("what will would does cost price much need want from with have that this pay together altogether rupee also each person day night week month year student more other extra set-up the and for two one may can you are get out our how who had was has its not but all per any".split())
+
+
+def _another_price(question: str, n: int, sentence: str, sources: Sequence[str]) -> bool:
+    """Whether another sentence has a price for the same thing too."""
+    after = re.search(rf"\b{n}\s+((?:[a-z]+\s+){{0,2}}[a-z]+)", in_digits(question).lower())
+    nouns = {w.rstrip("s")[:6] for w in re.findall(r"[a-z]{4,}", after[1])} - {"cost", "peopl", "people", "person"} if after else set()
+    return any(nouns & {w.rstrip("s")[:6] for w in re.findall(r"[a-z]{4,}", s.lower())} and re.search(r"\d\s*rupees", digits(s)) and not re.search(r"\b(?:wins?|prizes?|deposit|scholarships?|earns?)\b", s, re.I) and digits(s).strip() != sentence.strip() and s.strip() not in sentence and sentence.strip() not in digits(s) for s in sources)
 
 
 def _that_many(question: str, n: int, sentence: str) -> bool:

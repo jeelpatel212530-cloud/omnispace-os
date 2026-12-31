@@ -617,7 +617,7 @@ def ask_model(
         if re.search(r"^\d+ (?:tries are|is) more than (?:the )?\d+ (?:pets?|that there are)\b", limits[0]) and sources:
             done.text, done.sources = f"No. {limits[0]}", list(sources)[:1]
             return done
-    if done.tools and other_price(done.text) and not not_english(question):
+    if done.tools and other_price(done.text) and not not_english(question) and not re.match(r"\d+ times \d+ rupees is", sums[0]):  # that one is only a guess of what is counted
         # Twice it worked out something else than the program. Then the sentence with the prices and the sum answer.
         source, sentence = next(((name, s) for name, text in sources.items() for s in re.split(r"(?<=[.!?])\s+", text) if (prices := numbers_in(s) & numbers_in(sums[0])) and "rupee" in s and prices - asked_for()), ("", ""))
         if source:

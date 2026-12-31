@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import json
+import itertools
 import random
 from unittest.mock import patch
 
@@ -175,6 +176,28 @@ class TestDrawings(DrawingCase):
                 found = [max(boxes, key=lambda b: b[2] * b[3]) for boxes in plan.rooms]
                 right = drawings.compared(there, [{"x": x - half, "y": y - half, "w": w + 2 * half, "d": d + 2 * half} for x, y, w, d in found], 0.5)["right"]
                 self.assertGreaterEqual(right, enough * len(there))
+
+    def test_a_model_sees_the_name_large_and_without_the_shadow(self) -> None:
+        """In a hall full of desks the name was a few pixels high on grey paper. Desks are no words, and a room without a name is shown whole."""
+        from backend import pictures
+        from backend.plan_reading import _to_show, even_light, where_words_are
+        hall = np.full((400, 700), 230, np.uint8)
+        for x, y in itertools.product(range(60, 640, 60), (60, 130, 270, 340)):
+            pictures.box(hall, x, y, x + 34, y + 20, 60, 2)
+        empty = hall.copy()
+        pictures.words(hall, "B204", 320, 205, 18, 20)
+        pictures.words(hall, "Library", 312, 230, 18, 20)
+        dim = (hall * np.linspace(1.0, 0.45, 700)[None, :]).astype(np.uint8)
+        for picture in (hall, dim):
+            found = where_words_are(even_light(picture)[0])
+            assert found is not None
+            left, top, right, bottom, _ = found
+            self.assertTrue(200 < left < 315 and 150 < top < 195 and 365 < right < 480 and 230 < bottom < 290, found)
+            shown = _to_show(picture)
+            self.assertGreater(int(np.median(shown)), 240)
+            self.assertLess(int(shown.min()), 40)
+        self.assertIsNone(where_words_are(even_light(empty)[0]))
+        self.assertEqual(_to_show(empty).shape, empty.shape)
 
     def test_a_label_from_wall_to_wall_is_no_wall(self) -> None:
         from backend.plan_sight import _one_room_in_two

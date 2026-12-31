@@ -102,6 +102,78 @@ def words_in(sheet: Dict[str, Any]) -> Dict[int, str]:
     return {n: "\n".join(t for *_, t in sorted(lines))[:400] for n, lines in found.items()}
 
 
+def even_light(crop: Any) -> Tuple[Any, Any]:
+    """How bright each point is next to the paper around it, 1.0 for paper: a shadow on a photo is gone then. With less noise, and as it is."""
+    import numpy as np
+
+    from backend.plan_sight import _mean_around
+
+    a = _mean_around(crop.astype(np.float32), 1) * 0.35 + crop * 0.65  # a little less noise
+    paper = np.maximum(_mean_around(a, 12), a)
+    for _ in range(2):  # what is darker than its surroundings is ink and does not count
+        paper = _mean_around(np.maximum(a, paper), 15)
+    light, own = a / np.maximum(paper, 8.0), crop / np.maximum(paper, 8.0)
+    usual = max(0.2, float(np.percentile(light, 60)))
+    return light / usual, own / usual
+
+
+def where_words_are(light: Any) -> Optional[Tuple[int, int, int, int, float]]:
+    """The part of a room with everything that may be letters, left, top, right, bottom, and how dark they are. A name in the middle of a hall is tiny on a picture of the whole hall."""
+    import numpy as np
+
+    from backend import pictures
+
+    h, w = light.shape
+    ink = 1 - min(0.35, max(0.14, 3.5 * float(np.median(np.abs(np.diff(light, axis=1))))))  # darker than the grain of the paper
+    numbers, count = pictures.pieces(light < ink)
+    if not 0 < count < 3000:
+        return None
+    ys, xs = np.nonzero(numbers)
+    n = numbers[ys, xs] - 1
+    size = np.bincount(n, minlength=count)
+    left, top, right, bottom = np.full(count, w), np.full(count, h), np.zeros(count, int), np.zeros(count, int)
+    np.minimum.at(left, n, xs), np.minimum.at(top, n, ys), np.maximum.at(right, n, xs + 1), np.maximum.at(bottom, n, ys + 1)
+    wide, high = right - left, bottom - top
+    inside = (left > 1) & (top > 1) & (right < w - 1) & (bottom < h - 1)  # what touches the edge is a wall, a door or the steps of stairs
+    letters = np.nonzero(inside & (high >= 5) & (high <= 60) & (wide <= 16 * high) & ~((wide > 4 * high) & (size > 0.7 * wide * high)) & (size >= 0.2 * wide * high) & (size >= 8))[0]
+    at_edge = np.minimum(np.minimum(xs - left[n], right[n] - 1 - xs), np.minimum(ys - top[n], bottom[n] - 1 - ys)) < np.maximum(3, 0.2 * np.minimum(wide, high)[n])
+    frame = (np.bincount(n, weights=at_edge, minlength=count) > 0.95 * size) & (np.minimum(wide, high) >= 9)  # tables and chairs
+    usual = float(np.median(high[letters[~frame[letters]]])) if (~frame[letters]).any() else 0.0
+    letters = letters[~(frame[letters] & ((wide[letters] > 1.35 * high[letters]) | (high[letters] > 1.5 * usual)))]
+    if not len(letters):
+        return None
+    # Letters stand close together, desks and chairs do not: what is alone is no word
+    typical = max(6, int(np.median(high[letters])))
+    near = np.zeros((h, w), bool)
+    for k in letters:
+        near[max(0, top[k] - typical // 2):bottom[k] + typical // 2, max(0, left[k] - typical // 2):right[k] + typical // 2] = True
+    groups, _ = pictures.pieces(near)
+    of = groups[top[letters], left[letters]]
+    many = np.bincount(of)
+    words = np.unique(of[(many[of] >= 2) | (wide[letters] > 1.5 * high[letters]) & (size[letters] >= 0.3 * wide[letters] * high[letters])])
+    if not len(words):
+        return None
+    ys, xs = np.nonzero(np.isin(groups, words))
+    more, dark = typical, float(np.percentile(light[ys, xs][light[ys, xs] < ink], 4))
+    x0, x1 = int(xs.min()) - 2 * more, int(xs.max()) + 2 * more
+    x0, x1 = 0 if x0 < 2 * more else x0, w if x1 > w - 2 * more else x1  # the first letter of a long name may touch the wall
+    return x0, max(0, int(ys.min()) - more), x1, min(h, int(ys.max()) + more), dark
+
+
+def _to_show(crop: Any) -> Any:
+    """The words of a room if there are any, and otherwise the whole room, dark on white."""
+    import numpy as np
+
+    if min(crop.shape) < 8:
+        return crop
+    smooth, light = even_light(crop)
+    part = where_words_are(smooth)
+    if part:
+        light = light[part[1]:part[3], part[0]:part[2]]
+    ink = min(0.8, part[4] if part else float(np.percentile(light, 2)))
+    return np.clip((light - ink) / (0.96 - ink) * 255.0, 0, 255).astype(np.uint8)
+
+
 def _cut_out(sheet: Dict[str, Any], numbers: List[int]) -> str:
     """The rooms one by one in a table with large numbers, so that a model sees each of them large and cannot mix them up."""
     import numpy as np
@@ -114,8 +186,9 @@ def _cut_out(sheet: Dict[str, Any], numbers: List[int]) -> str:
     table = np.full((rows * (h + head), across * w), 255, np.uint8)
     for k, n in enumerate(numbers):
         x, y, bw, bd = max(sheet["rooms"][n], key=lambda b: b[2] * b[3])
-        crop = pictures.more_contrast(picture[max(0, round(y)):max(1, round(y + bd)), max(0, round(x)):max(1, round(x + bw))])
-        zoom = min((w - 16) / crop.shape[1], (h - 12) / crop.shape[0], 4.0)
+        more = max(3.0, 0.8 * float(sheet.get("wall") or 0))  # with a little of the walls: a long name reaches into them
+        crop = _to_show(picture[max(0, round(y - more)):max(1, round(y + bd + more)), max(0, round(x - more)):max(1, round(x + bw + more))])
+        zoom = min((w - 16) / crop.shape[1], (h - 12) / crop.shape[0], 5.0)
         crop = pictures.resized(crop, max(1, round(crop.shape[1] * zoom)), max(1, round(crop.shape[0] * zoom)))
         left, top = (k % across) * w, (k // across) * (h + head)
         pictures.box(table, left, top, left + w - 1, top + h + head - 1)
