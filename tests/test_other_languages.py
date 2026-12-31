@@ -169,6 +169,11 @@ class TestTheAssistant(CampusCase):
         for text, language in (("क्या मैं बिना पर्ची के दवा ले सकता हूँ?", "hi"), ("बच्चे कब तैर सकते हैं?", "hi"), ("शेतावर किमान किती तास काम करावे लागते?", "mr"), ("परीक्षेची फी किती आहे?", "mr"), ("उद्या कोणती खोली मोकळी आहे?", "mr")):
             self.assertEqual(language_of(text), language, text)
 
+    def test_what_stands_in_a_room_is_not_mixed_up(self) -> None:
+        from backend.campus_words import meant
+        for text, language, word in (("உடைந்த நாற்காலி S3 இல் உள்ளது", "ta", "chair"), ("Le tableau de S10 est abîmé", "fr", "board"), ("S10 में पंखा नहीं चलता", "hi", "fan"), ("S4 मधला फळा तुटला आहे", "mr", "board")):
+            self.assertIn(f"= {word}", meant(text, language))
+
     def test_a_change_is_never_repeated_by_going_on(self) -> None:
         self.ask("Book A101 tomorrow 3 to 4 pm for Physics", self.teacher)
         before = len(self.store.schedules)

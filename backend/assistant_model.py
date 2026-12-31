@@ -25,7 +25,7 @@ from backend.knowledge import Passage, words
 from backend.local_llm import LocalModelError
 from backend.other_languages import NAMES, language_of, say, surely_foreign, weekdays_in, with_its_day, with_its_half, with_its_place, with_right_day, with_what_is_lost, words_for
 from backend.prompts import CAMPUS, HINDI_WORDS, SAY_IN, TRANSLATE
-from backend.quantities import compared, counted, days_ahead, days_between, days_compared, how_long, in_digits, lengths, made_of, quantities, saved, sums_that_are_right, times_compared, usual_day, worked_out, years_on
+from backend.quantities import compared, counted, days_ahead, days_between, days_compared, how_long, in_digits, lengths, made_of, next_ones, quantities, saved, sums_that_are_right, times_compared, usual_day, worked_out, years_on
 
 if TYPE_CHECKING:
     from backend.ai_models import AiModel
@@ -148,6 +148,8 @@ def numbers_in(text: str) -> set[str]:
 
 
 _PAYS_FOR_SEVERAL = re.compile(r"\b(?:how\s+much|what)\b.*\b(?:pay|cost|costs|price|total)\b.*\b(?:with\s+(?:an?|the|two|three|\d+)|and|plus|including|if\s+i\s+(?:also\s+)?(?:need|want|take|bring|have|hire|rent|add)|together)\b", re.I)
+_ON_TOP = re.compile(r"\bon\s+top\s+of\b|\bin\s+addition\s+to\b|\b(?:plus|besides)\s+the\s+(?:regular|usual|normal|standard)\b", re.I)
+ON_TOP = "You named only what comes on top. Say for this person also the price that it comes on top of, and the sum of both with the calculation, like: 40 + 15 = 55 rupees."
 TOGETHER = "You named several prices. Say the sum of those that this person has to pay for what they asked, with the calculation, like: 40 + 15 = 55 rupees. Leave out prices that they did not ask about."
 _THOUSANDS = re.compile(r"(?<=\b\d) (?=\d{3}\s?(?:roupies?|rupias?|rupien|rupees?|₹|euros?|€))|(?<=\b\d\d) (?=\d{3}\s?(?:roupies?|rupias?|rupien|rupees?|₹|euros?|€))|(?<=\b\d\d\d) (?=\d{3}\s?(?:roupies?|rupias?|rupien|rupees?|₹|euros?|€))", re.I)  # "1 900 roupies" is one number
 
@@ -322,7 +324,7 @@ def ask_model(
                     both[sentence] = max(close, both.get(sentence, 0.0))
                 near[:] = sorted(((close, sentence) for sentence, close in both.items()), key=lambda n: -n[0])[:2]
             sentences = [*(s for _, s in near), *(s for p in found for s in re.split(r"(?<=[.!?])\s+", p.text))]
-            sizes = [*compared(question, sentences), *counted(question, sentences), *times_compared(question, sentences), *saved(question, sentences), *worked_out(question, sentences), *days_ahead(in_english or question, now.split(",")[0], sentences), *how_long(in_english or question, sentences), *years_on(in_english or question, sentences), *usual_day(in_english or question, [*(s for _, s in near), *(s for s in sentences if _shares(in_english or question, s))]), *(days_compared(in_english or question, [*(s for _, s in near), *(s for s in sentences if _shares(in_english or question, s))]) if _MAY_I.search(in_english or question) else [])]
+            sizes = [*compared(question, sentences), *counted(question, sentences), *times_compared(question, sentences), *saved(question, sentences), *worked_out(question, sentences), *days_ahead(in_english or question, now.split(",")[0], sentences), *how_long(in_english or question, sentences), *years_on(in_english or question, sentences), *next_ones(in_english or question, now, sentences), *usual_day(in_english or question, [*(s for _, s in near), *(s for s in sentences if _shares(in_english or question, s))]), *(days_compared(in_english or question, [*(s for _, s in near), *(s for s in sentences if _shares(in_english or question, s))]) if _MAY_I.search(in_english or question) else [])]
             sums[:] = [size for size in sizes if re.search(r"\d rupees", size)]
             limits[:] = [size for size in sizes if re.search(r"over the limit|not enough|too (?:late|early)|not possible then", size)] if sizes and not any("within the limit" in size for size in sizes) else []
             first = "Closest to the question: " + " ".join(s for _, s in near) + "\n" if near else ""
@@ -378,6 +380,8 @@ def ask_model(
         return numbers_in(text) | numbers_in(in_digits(text)) | ({"2"} if re.search(r"\bboth\b", text) else set()) | {str(n) for n, word in enumerate(_NUMBER_WORDS, 2) if re.search(rf"\b(?:{word})\b", text)}
 
     def not_given(text: str) -> set[str]:
+        if re.search(r"\bhalf\b", " ".join(sources.values()), re.I):
+            text = re.sub(r"(?<![\d.,])0[.,]5\b", "half", text)
         said, given = numbers_in(text), _given(known if sources else [*known, *asked])
         # "5 days at 2 rupees are 10 rupees": one from the tools, one from the question, and both are there for everybody to check
         looked_up, sources_said = given & said, " ".join(known)
@@ -435,6 +439,8 @@ def ask_model(
     def other_days(text: str) -> set[str]:
         """A day of the week that nothing speaks of: Sunday, where the document says Friday."""
         days = weekdays_in(" ".join(known[2:]))
+        if re.search(r"\bon\s+weekdays\b", " ".join(known[2:]), re.I):  # and so "not on Saturdays and Sundays" is right too
+            days = days | {"Monday", "Tuesday", "Wednesday", "Thursday", "Friday"} | ({"Saturday", "Sunday"} if _NOT_THEN.search(text) else set())
         return weekdays_in(text) - days - weekdays_in(" ".join([*known[:2], *asked])) if days else set()
 
     def free_unsaid(text: str) -> bool:
@@ -472,6 +478,8 @@ def ask_model(
             money = sorted({int(n) for n, unit in quantities(text) if unit == "rupee" and n.isdigit()})
             if 2 <= len(money) <= 4 and not any(sum(some) in money for size in (2, 3) for some in combinations(money, size)) and not any(a * int(n) in money for a in money for n in asked_for() if int(n) > 1):
                 again = TOGETHER
+        if not again and sources and not done.suggestion and _ON_TOP.search(text) and re.search(r"\bcosts?\b|\bpay\b|\bhow\s+much\b|\bprice\b", in_english or question, re.I) and len({n for n, unit in quantities(text) if unit == "rupee"}) == 1:
+            again = ON_TOP
         by_weight = _BY_WEIGHT.search(in_english or question)  # "How much is a kilo of cheese?", when only the trip to the cheese dairy has a price
         if not again and by_weight and sources and not done.suggestion and re.search(r"\d", text) and not _NOTHING.search(text) and not _BY_WEIGHT.search(" ".join(known[2:])):
             again = UNHEARD.format(words=by_weight[1])
@@ -620,6 +628,7 @@ def _heard(word: str, known: str) -> bool:
     return bool(ours & theirs) or any(ours & same and same & theirs for same in _SAME_THING)
 
 
+_NOT_THEN = re.compile(r"\b(?:not|no|closed|except|outside|nicht|kein\w*|geschlossen|außer|fermé\w*|sauf|pas|cerrad\w*|excepto|salvo|nahi\w*|band|chhod\w*)\b|n't\b|नहीं|बंद|छोड़|सिवा|अलावा|बाहर|नाही|वगळ|सोडून|નથી|બંધ|સિવાય|இல்லை|தவிர|மூட|না|বন্ধ|ছাড়া|বাদে", re.I)
 _THEN = re.compile(r"[,;]\s*(?:and\s+)?then\b|\band\s+(?:also|then|tell|what|when|where|who|how|which)\b", re.I)
 
 

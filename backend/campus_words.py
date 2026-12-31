@@ -112,6 +112,17 @@ opens | खुलता/खुलती/खुलते | khulta/khulti/khulte |
 closes | बंद | band | બંધ | बंद | மூடப்படும்/மூடப்படுகிறது | বন্ধ
 north | उत्तर | uttar | ઉત્તર | उत्तर | வடக்கு | উত্তর
 south | दक्षिण | dakshin | દક્ષિણ | दक्षिण | தெற்கு | দক্ষিণ
+basket | टोकरी/टोकरियाँ | tokri | ટોપલી/ટોપલા | टोपली | கூடை | ঝুড়ি
+chair | कुर्सी/कुर्सियाँ/कुर्सियां | kursi/kursiyan | ખુરશી | खुर्ची/खुर्च्या | நாற்காலி | চেয়ার
+table | मेज़/मेज/टेबल | mez/table | ટેબલ | टेबल | மேசை/மேஜை | টেবিল
+bench | बेंच | bench | બેંચ/બેન્ચ | बाक/बेंच | பெஞ்ச் | বেঞ্চ
+board | -/ब्लैकबोर्ड/बोर्ड | -/board/blackboard | -/બ્લેકબોર્ડ/બોર્ડ | -/फळा/बोर्ड | -/கரும்பலகை/பலகை | -/ব্ল্যাকবোর্ড/বোর্ড
+fan | पंखा/पंखे | pankha/pankhe | પંખો/પંખા | पंखा/पंखे | மின்விசிறி | পাখা/ফ্যান
+light | -/बत्ती/लाइट | -/batti/light | -/લાઇટ/બત્તી | -/लाईट/दिवा | -/விளக்கு | -/বাতি/লাইট
+water tap | नल | nal | નળ | नळ | குழாய் | জলের কল
+cupboard | अलमारी | almari | કબાટ | कपाट | அலமாரி | আলমারি
+mattress | गद्दा/गद्दे | gadda | ગાદલું | गादी | மெத்தை | তোশক
+toilet | शौचालय | shauchalay/toilet | શૌચાલય | शौचालय/स्वच्छतागृह | கழிப்பறை | শৌচাগার/টয়লেট
 east | पूर्व/पूर्वी | purab/poorv | પૂર્વ | पूर्व | கிழக்கு | পূর্ব
 west | पश्चिम/पश्चिमी | paschim | પશ્ચિમ | पश्चिम | மேற்கு | পশ্চিম
 """.strip()
@@ -132,6 +143,10 @@ certificate | certificado | certificat/attestation | Bescheinigung
 extension (more time) | prórroga | prolongation | Verlängerung
 tasting | degustación/cata | dégustation | Verkostung/Verkostungen
 half price | mitad de precio | moitié prix | halber Preis
+board | -/pizarra | -/tableau | -/Tafel
+basket | cesta/canasta | panier | Korb
+water tap | grifo | robinet | Wasserhahn
+fan | ventilador | ventilateur | Ventilator
 stable (for horses) | establo | écurie | Stall
 hairnet | redecilla/cofia | charlotte/filet à cheveux | Haarnetz/Haarnetze
 glasses | gafas | lunettes | Brille

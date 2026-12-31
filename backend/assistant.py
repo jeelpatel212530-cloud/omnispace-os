@@ -122,16 +122,17 @@ _ALL_ROOMS = re.compile(r"\b(?:list|show|which|what)\b.*\b(?:rooms?|halls?|space
 _SEATS_OF_ALL = re.compile(r"\bhow\s+many\s+(?:seats|people|students|chairs|places|persons)\b(?!\s+(?:are|is)\s+(?:in|there\s+now))|\bcapacity\b|\b(?:total|all)\b.*\bseats\b")
 # Answers about rooms that a question gets because of one word in it, like "class" or "find", although no room is meant
 _SOMEBODY = re.compile(r"\b(?:can|could|would|will|should)\s+(?:somebody|someone|anybody|anyone|you|they)\b.*\b(?:repair|fix|mend|look|check|come|see|replace)\b|\bbe\s+(?:repaired|fixed|mended|looked\s+at|checked|replaced|cleaned)\b")
+_MAY_THEY = re.compile(r"\b(?:can|may|could)\s+(?:i|we|my|our|visitors?|guests?|children|parents|friends|people|somebody|someone)\b.*\b(?:visit|see|feed|touch|enter|bring|watch|photograph|stroke|look\s+at)\b")
 _ANYWHERE = set(words("until till open opens close closes get go find want need today tomorrow now time day days week month year long much many somebody tell late early start end last next first use take have campus college"))
 _STRAYS = ("timetable", "find_available_spaces", "my_bookings")
-_ABOUT_ROOMS = re.compile(r"\b(?:rooms?|classrooms?|class(?:es)?|lectures?|lessons?|labs?|(?:which|any|an?|find|other)\s+halls?|free|available|booked|bookings?|seats?|timetable|schedule|taught|teach\w*|happening|what(?:'s|\s+is)\s+on(?!\s+the\s+menu)|going\s+on)\b")
+_ABOUT_ROOMS = re.compile(r"\b(?:rooms?|classrooms?|class(?:es)?|lectures?|lessons?|labs?(?!\s+(?:coats?|gowns?|goggles|glasses|manuals?|reports?|notebooks?|records?|technicians?|assistants?|fees?|exams?|rules?|equipment|animals?)\b)|(?:which|any|an?|find|other)\s+halls?|free|available|booked|bookings?|seats?|timetable|schedule|taught|teach\w*|happening|what(?:'s|\s+is)\s+on(?!\s+the\s+menu)|going\s+on)\b")
 # A question about something else that has a word of the rooms in it: "Is wifi free?", "How do I report ragging?", "I want to swap my hostel room"
 _ROOM_AFFAIRS = re.compile(rf"\b(?:rooms?|classrooms?|halls?|labs?|spaces?|class(?:es)?|lectures?|{reading._BOOKED_THING}|{reading.EQUIPMENT}|faults?|repairs?|broken|damage\w*|tickets?|work\s+orders?|energy)\b")
 _WHERE_PEOPLE_LIVE = re.compile(r"\b(?:hostels?|dorm\w*|residences?|guest\s*house|mess)\b")
 _MY_OTHER_THING = re.compile(r"\bmy\s+(?!own\b|last\b|next\b|rooms?\b|requests?\b|orders?\b)(?!(?:\w+\s+)?(?:%s)\b)\w+" % reading._BOOKED_THING)
 _TO_CHANGE = re.compile(r"\b(?:chang(?:e|ing)|swap|exchange|transfer|switch)\b")
 _IN_WHICH_ROOM = re.compile(r"\b(?:which|what)\s+(?:room|hall|classroom|lab)\s+(?:is|are|will)\s+(?:the|my|our|there)\b")
-_WRONG_THERE = re.compile(r"\b(?:cold|freezing|hot|boiling|stuffy|smells?|stinks?|stinking|dark|dirty|filthy|noisy|loud|leaks?|leaking|drips?|dripping|flooded|wet|mou?ldy|stuck|jammed|dead|broken|sparks?|sparking|flickers?|flickering)\b")
+_WRONG_THERE = re.compile(r"\b(?:cold|freezing|hot|boiling|stuffy|smells?|stinks?|stinking|dark|dirty|filthy|noisy|loud|leaks?|leaking|drips?|dripping|flooded|wet|mou?ldy|stuck|jammed|dead|broken|noise|crack(?:ed)?|water\s+on|(?:does|do|did|will|is)\s*(?:not|n't)\s+(?:work|open|close|shut|lock|turn\s+on|start)\w*|(?:nobody|no\s+one)\s+can\s+(?:open|close|shut|lock)|sparks?|sparking|flickers?|flickering)\b")
 _WOULD_LIKE = re.compile(r"\b(?:would\s+like|'d\s+like|(?:would|'d)\s+love|put\s+(?:me|us)\s+(?:down|in)|could\s+use|(?:can|could|may|shall)\s+(?:i|we)\s+(?:meet|sit|hold|do|move\s+into)|give\s+(?:me|us)|want|need|can\s+(?:i|we)\s+(?:have|get|use|take)|could\s+(?:i|we)\s+(?:have|get|use|take)|looking\s+for)\b")
 _ROOM_WORDS = ("room", "classroom", "hall", "lab", "laboratory", "auditorium", "lesson", "class", "course", "group", "students", "tomorrow", "afternoon", "morning", "evening")
 _NO_THING = set(words("hall seminar lecture meeting conference space spot place free available empty vacant unused anything something everything nothing one ones people persons please still book booking reserve report release check claim say tell how what which who when where can could may do does is are"))
@@ -827,6 +828,8 @@ class AICopilotAgent:
         # "How do I get into the reading room at 11 pm?" and "I have never sat on a horse. When is my lesson on Saturday?": no room and no class is called that, and a document speaks of it
         if own_model and named and (no_way and answer.text.startswith("Please name a room") or tool == "timetable" and answer.text.startswith("Nothing is booked")) and self._in_documents(a, text, one_word=True):
             return True
+        if tool == "timetable" and _MAY_THEY.search(text) and self._in_documents(a, text, one_word=True):  # "Can my parents see the animal house on Thursday?" asks for a rule, not for the classes there
+            return True
         if no_place or no_way:
             return bool(not _ABOUT_ROOMS.search(text) or _WHERE_PEOPLE_LIVE.search(text)) and self._in_documents(a, text, one_word=True)
         # "Until what time is the practice room open?" asks for hours, "What is the temperature of the cold room?" for a number, and a document has them; no list of rooms that are free now
@@ -860,6 +863,8 @@ class AICopilotAgent:
             answer = self._help(a, Rooms(self.store, a.tenant_id))
         self._offer_booking(a, answer, on_screen)
         found = self._documents_or_model(a, answer, on_screen, spoken, translated)
+        if button := self._fault_button(a, found, on_screen, spoken):
+            return button
         if (found.tool == "local_model" and not found.suggestion or found.tool == "room_status" and found.suggestion.startswith("Report a fault")) and (
                 _WOULD_LIKE.search(a.text) or found.tool == "room_status" and not _WRONG_THERE.search(a.text) and not re.search(rf"\b{reading.EQUIPMENT}\b", a.text)):
             # "We are 25 and would like K12 tomorrow between 15:00 and 16:30": the model said that it is free, and whoever may book gets the button
@@ -871,6 +876,18 @@ class AICopilotAgent:
                 if free.suggestion:
                     found = free if found.tool == "room_status" else replace(found, suggestion=free.suggestion)
         return found
+
+    def _fault_button(self, a: Asked, found: Answer, on_screen: Callable[[str], bool], spoken: str) -> Optional[Answer]:
+        """Somebody says that something is wrong in one room, and the answer has no button for it: "Can somebody look at the fan in S14? It makes a terrible noise"."""
+        if found.tool != "local_model" or found.suggestion or found.changed or not _WRONG_THERE.search(a.text) or reading.asked_change(a.text) is not None or not on_screen(SCREEN_PATHS["fault"]):
+            return None
+        if a.said[0].rstrip().endswith("?") and not _SOMEBODY.search(a.text):
+            return None
+        rooms, report = Rooms(self.store, a.tenant_id), "Report a fault: " + re.sub(r"\s+", " ", a.said[0]).strip()[:180]
+        named = rooms.named(reading.plain(report))
+        if len(named) != 1 or rooms.names_a_second_place(reading.plain(report), named[0]):
+            return None
+        return Answer(f"If something has to be repaired in {named[0]['code']}, press the button to report it.", "room_status", args={"room": named[0]["code"]}, suggestion=report)
 
     def _documents_or_model(self, a: Asked, answer: Answer, on_screen: Callable[[str], bool], spoken: str, translated: bool = False) -> Answer:
         about_rules = _ABOUT_DOCUMENTS.search(a.text) and reading.asked_change(a.text) is None and not answer.waiting and not answer.changed

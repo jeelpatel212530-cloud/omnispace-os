@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from calendar import monthrange
 from datetime import date
 from typing import Dict, List, NamedTuple, Optional, Sequence, Tuple
 
@@ -293,11 +294,16 @@ def made_of(text: str, known: "set[str]", question: str) -> "set[str]":
     left = {int(n) for n in said - known - asked if int(n) > 12}
     if not left or len(parts) < 2 and not asked:
         return set()
+    halves = {p // 2 for p in parts if p % 2 == 0 and re.search(rf"\b{p // 2}\b", text)} if re.search(r"\bhalf\b", f"{text} {question}", re.I) or "0.5" in text else set()  # "half a point is taken off" for each of 20
+    parts = sorted({*parts, *halves})
+    left |= halves & {int(n) for n in said - known - asked}
+    steps = {a * b for a in parts for b in parts if 1 < a < b} & left  # what is worked out on the way and said: 80 for 40 right answers, 10 less for 20 wrong ones
+    parts = sorted({*parts, *steps})[:14]
     found = {a * b for a in parts for b in parts if a > 1 and b > 1 and (a != b or str(a) in known & asked)}
     found |= {a + b for a in parts for b in parts if a != b} | ({a - b for a in parts for b in parts} if _TAKEN_AWAY.search(text) else set())
     products = {(a, b) for a in parts for b in parts if 1 < a < 40 and a <= b}
     found |= {a * b + c for a, b in products for c in parts} | ({a * b - c for a, b in products for c in parts} if _TAKEN_AWAY.search(text) else set())
-    found |= {a + b + c for a in parts for b in parts for c in parts if a < b < c}
+    found |= halves | {a + b + c for a in parts for b in parts for c in parts if a < b < c}
     apart = {int(n) for n in re.findall(r"(\d+)\s+(?:[^\W\d_]+\s+)?(?:less|fewer|more|cheaper|dearer|weniger|mehr|menos|más|moins|plus)\b", in_digits(digits(text)), re.I)}  # "1,250 rupees less" is a difference and no sum
     return {str(n) for n in left & found if n not in apart or n in {a - b for a in parts for b in parts}}
 
@@ -356,6 +362,28 @@ def days_compared(question: str, sources: Sequence[str]) -> List[str]:
 
 
 _THE_EXCEPTION = re.compile(r"\b(at|until|till|from)\s+(\d\d?:\d\d)[^.;\d]*?,\s*(?:and\s+|but\s+)?on\s+(\w+days?(?:(?:,\s*|\s+and\s+)\w+days?)*)\s+(?:only\s+|already\s+)?(?:at|until|till|from)\s+(\d\d?:\d\d)", re.I)
+
+
+_WHICH = {"first": 1, "second": 2, "third": 3, "fourth": 4, "last": -1}
+_NTH = re.compile(rf"\b(first|second|third|fourth|last)\s+({'|'.join(_WEEK)})\s+(?:of|in)\s+(?:the|each|every|a)\s+month\b", re.I)
+
+
+def next_ones(question: str, now: str, sources: Sequence[str]) -> List[str]:
+    """ "When is the next course?", when it is on the first Saturday of the month. `now` like "Thursday, 31 December 2026, 10:15"."""
+    today = re.search(r"(\d{1,2}) (\w+) (\d{4})", now)
+    if not today or not re.search(r"\b(?:next|when|which\s+day|what\s+date|soon|this\s+month|this\s+week)\b", question, re.I):
+        return []
+    day = date(int(today[3]), list(_MONTHS).index(today[2].lower()) + 1, int(today[1]))
+    for sentence in sources:
+        if rule := _NTH.search(sentence):
+            for ahead in range(3):
+                year, month = day.year + (day.month - 1 + ahead) // 12, (day.month - 1 + ahead) % 12 + 1
+                days = [d for d in range(1, monthrange(year, month)[1] + 1) if date(year, month, d).weekday() == _WEEK.index(rule[2].lower())]
+                n = _WHICH[rule[1].lower()]
+                then = date(year, month, days[n - 1 if n > 0 else -1])
+                if then >= day:
+                    return [f"The next {rule[1].lower()} {rule[2].title()} of a month is {then:%A}, {then.day} {then:%B %Y}."]
+    return []
 
 
 def usual_day(question: str, sources: Sequence[str]) -> List[str]:

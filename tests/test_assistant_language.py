@@ -15,7 +15,7 @@ from backend.core import campus_timezone, utc_now
 from backend.knowledge import best_sentences, for_readers
 from backend.local_llm import ANSWER_TOKENS, SHORT_TOKENS, LocalModel
 from backend.other_languages import SAY, language_of, weekdays_in, with_its_day, with_its_half, with_its_place, with_right_day, with_what_is_lost, words_for
-from backend.quantities import compared, counted, days_ahead, days_compared, how_long, made_of, saved, sums_that_are_right, times_compared, usual_day, worked_out, years_on
+from backend.quantities import compared, counted, days_ahead, days_compared, how_long, made_of, next_ones, saved, sums_that_are_right, times_compared, usual_day, worked_out, years_on
 from tests.campus_case import COLLEGE
 from tests.test_knowledge import ModelCase
 
@@ -883,6 +883,7 @@ class TestWhatTheModelKnewAndTheAppTookAway(ModelCase):
                 ("Two months' rent: 2 times 4,700 is 9,400 rupees.", {"4700", "2"}, "How much is the deposit?", {"9400"}), ("Two halves of 30 minutes and a break of 10 are 70 minutes.", {"2", "30", "10"}, "How long is a match?", {"70"}),
                 ("Ein Bett kostet 5.200 Rupien, für 6 Monate 31.200.", {"5200"}, "Was kostet ein halbes Jahr?", {"31200"}), ("900 rupees and 350 rupees are 550 rupees together.", {"900", "350"}, "What do both cost?", set()),
                 ("900 rupees and 350 rupees, so 1,250 rupees less.", {"900", "350"}, "How much less?", set()), ("900 rupees instead of 350, so 550 rupees more.", {"900", "350"}, "How much more?", {"550"}),
+                ("For 40 right answers, 40 at 2 are 80. For 20 wrong ones, 20 at 0.5 are 10. 80 minus 10 is 70.", {"2", "60"}, "I expect 40 right answers and 20 wrong ones. How many points is that?", {"80", "70", "10"}),
                 ("5 days late at 5 rupees a day are 25 rupees.", {"5"}, "What after 7 days?", set()), ("There are 2 rooms, S101 and S103.", {"2", "101", "102"}, "Which rooms?", set())):
             self.assertEqual(made_of(text, known, question), fine, text)
 
@@ -917,6 +918,33 @@ class TestWhatTheModelKnewAndTheAppTookAway(ModelCase):
         good = "नहीं, दवा केवल पर्ची के साथ मिलती है, मंगलवार और शुक्रवार को 10:10 से 12:50 तक।"
         self.answers = ["Can I take medicine without a prescription?", "नहीं, दवा केवल पर्ची के साथ ही दी जाती है, रविवार और सोमवार को 10:10 बजे से 12:50 बजे तक।", "No, only with a prescription, on Tuesdays and Fridays from 10:10 to 12:50.", good]
         self.assertEqual(self.ask("क्या मैं बिना पर्ची के दवा ले सकता हूँ?")["response"], good)
+
+    def test_the_first_saturday_of_the_month(self) -> None:
+        rule = ["The course is given on the first Saturday of the month at 11:00."]
+        for now, then in (("Thursday, 31 December 2026, 10:15", "Saturday, 2 January 2027"), ("Friday, 1 January 2027, 10:15", "Saturday, 2 January 2027"), ("Sunday, 3 January 2027, 10:15", "Saturday, 6 February 2027")):
+            self.assertEqual(next_ones("When is the next course?", now, rule), [f"The next first Saturday of a month is {then}."])
+        self.assertEqual(next_ones("When is the next meeting?", "Thursday, 31 December 2026, 10:15", ["It meets on the last Friday of every month."]), ["The next last Friday of a month is Friday, 29 January 2027."])
+        self.assertEqual(next_ones("What does the course cost?", "Thursday, 31 December 2026, 10:15", rule), [])
+
+    def test_what_comes_on_top_is_added(self) -> None:
+        self.add("Animal clinic. A consultation costs 220 rupees. An emergency at night costs 500 rupees on top.")
+        self.answers = ["An emergency at night costs 500 rupees on top of the regular consultation fee.", "220 + 500 = 720 rupees."]
+        self.assertIn("720", self.ask("What does an emergency at night cost somebody from the city?")["response"])
+
+    def test_saturday_is_no_weekday(self) -> None:
+        self.add("Handing out medicines. Medicines are only handed out with a prescription, on weekdays from 10:10 to 12:50.")
+        good = "Medicines are only handed out with a prescription, on weekdays from 10:10 to 12:50, not on Saturdays and Sundays."
+        self.answers = [good] * 3
+        self.assertEqual(self.ask("When can I get medicines?")["response"], good)
+
+    def test_a_lab_coat_is_no_lab(self) -> None:
+        self.answers = ["I do not know."] * 4
+        self.assertNotIn("seats", self.ask("What colour are the lab coats?")["response"])
+
+    def test_who_may_see_the_animals_is_no_question_about_classes(self) -> None:
+        self.add("Rules of the animal house. Visitors come only on Fridays between 15:10 and 16:40.")
+        self.answers = ["No, visitors come only on Fridays between 15:10 and 16:40."] * 3
+        self.assertIn("Fridays", self.ask("Can my parents see the animal house on Thursday?")["response"])
 
     def test_a_fault_gets_its_button_whatever_the_model_says(self) -> None:
         for said in ("There's water on the floor of A101", "Can somebody look at the fan in A101? It makes a terrible noise"):
