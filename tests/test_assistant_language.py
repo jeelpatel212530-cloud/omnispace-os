@@ -10,12 +10,12 @@ from unittest.mock import Mock, patch
 
 from backend import deps
 from backend.assistant import _claims_a_change
-from backend.assistant_model import _MAY_I, _YES_AND_NO, _other_half, _right_english, _without_a_doubtful_yes, _without_a_yes_that_is_taken_back, _without_the_question, in_simple_english, in_their_language, not_english, numbers_in, still_english, to_translate
+from backend.assistant_model import _MAY_I, _YES_AND_NO, _other_half, _right_english, _without_a_doubtful_yes, _without_a_loop, _without_a_yes_that_is_taken_back, _without_the_question, in_simple_english, in_their_language, not_english, numbers_in, still_english, to_translate
 from backend.core import campus_timezone, utc_now
 from backend.knowledge import best_sentences, for_readers
 from backend.local_llm import ANSWER_TOKENS, SHORT_TOKENS, LocalModel
 from backend.other_languages import SAY, language_of, weekdays_in, with_its_day, with_its_half, with_its_place, with_right_day, with_what_is_lost, words_for
-from backend.quantities import compared, counted, days_ahead, days_compared, how_long, saved, times_compared, worked_out
+from backend.quantities import compared, counted, days_ahead, days_compared, how_long, saved, sums_that_are_right, times_compared, worked_out
 from tests.campus_case import COLLEGE
 from tests.test_knowledge import ModelCase
 
@@ -708,6 +708,48 @@ class TestWhatTheModelKnewAndTheAppTookAway(ModelCase):
         self.assertEqual(self.ask("How many needles are available in the sewing room?")["response"], "A needle costs 15 rupees.")
         self.answers = []
         self.assertIn("A101", self.ask("Which rooms are available now?")["response"])
+
+    def test_a_sum_that_is_written_out_is_checked(self) -> None:
+        known = {"6000", "2500", "7400", "500", "45", "3"}
+        for right, result in (("In all 6,000 + 2,500 + 2,500 = 11,000 rupees.", "11000"), ("7,400 minus 500 is 6,900 rupees.", "6900"), ("3 × 45 = 135", "135"), ("3 x 45 + 500 = 635", "635"), ("7,400 rupees - 500 rupees = 6,900 rupees", "6900")):
+            self.assertEqual(sums_that_are_right(right, known), {result}, right)
+        for wrong in ("6,000 + 2,500 = 9,500", "45 + 80 = 125", "from 8 - 13", "It is open 9-17 and that is 8 hours"):
+            self.assertEqual(sums_that_are_right(wrong, known), set(), wrong)
+        self.add("The jury gives a prize of 4,000 rupees and two prizes of 1,500 rupees.")
+        self.answers = ["The prizes are 4,000 + 1,500 + 1,500 = 7,000 rupees."] * 4
+        self.assertIn("7,000", self.ask("How much prize money does the jury give?")["response"])
+        self.answers = ["The prizes are 4,000 + 1,500 + 1,500 = 8,000 rupees."] * 4
+        self.assertNotIn("8,000", self.ask("How much prize money does the jury give?")["response"])
+
+    def test_which_of_two_limits_in_one_sentence_is_meant(self) -> None:
+        lent = ["A drill is lent out for 4 days, a ladder for 9 days."]
+        self.assertEqual(compared("Can I keep the ladder for a week?", lent), ["1 week is 7 days, and 7 days is less than 9 days, so that is within the limit."])
+        self.assertIn("more than 4 days, so that is over the limit", compared("Can I keep the drill for a week?", lent)[0])
+
+    def test_three_days_late(self) -> None:
+        rules = ["The deposit for a drill is 900 rupees.", "A drill is lent out for 4 days.", "Whoever brings a drill back late pays 60 rupees for every day."]
+        question = "My drill is three days late. What will that cost me?"
+        self.assertEqual((compared(question, rules), worked_out(question, rules)), ([], ["3 days at 60 rupees each are 180 rupees."]))
+
+    def test_between_eight_and_fifteen(self) -> None:
+        pages = ["Bring between 8 and 15 pages, printed in A3."]
+        self.assertEqual(counted("I have 20 pages. Is that all right?", pages), ["20 is more than 15 pages, so that is over the limit."])
+        self.assertEqual(counted("I have 10 pages. Is that all right?", pages), ["10 is within 8 to 15 pages, so that is within the limit."])
+        self.assertEqual(counted("I have 20 minutes. Is that all right?", pages), [])
+
+    def test_days_from_a_date_to_another(self) -> None:
+        self.assertEqual(how_long("How many days are we away?", ["The trip is from 8 to 13 February."]), ["From 8 to 13 February are 6 days (5 nights)."])
+        self.add("The trip to the lake is from 28 May to 3 June.")
+        self.answers = ["You are away for 7 days."] * 4
+        self.assertEqual(self.ask("How many days are we away on the trip to the lake?")["response"], "You are away for 7 days.")
+        self.answers = ["You are away for 9 days."] * 4
+        self.assertNotIn("9 days", self.ask("How many days are we away on the trip to the lake?")["response"])
+
+    def test_the_same_words_again_and_again_are_no_answer(self) -> None:
+        self.add("Each student may show 2 works in the exhibition.")
+        self.answers = ["One student may show " + "how many works can be shown, " * 5] * 4
+        self.assertEqual(_without_a_loop("Two works. They can " + "be put on the wall " * 6), "Two works.")
+        self.assertNotIn("how many works can be shown", self.ask("How many works may I show in the exhibition?")["response"])
 
     def test_the_sentence_that_asks_is_answered(self) -> None:
         self.add("Whoever finds a purse brings it to the porter. A locker costs 40 rupees a month.")

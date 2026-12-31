@@ -25,7 +25,7 @@ from backend.knowledge import Passage, words
 from backend.local_llm import LocalModelError
 from backend.other_languages import NAMES, language_of, say, surely_foreign, weekdays_in, with_its_day, with_its_half, with_its_place, with_right_day, with_what_is_lost, words_for
 from backend.prompts import CAMPUS, HINDI_WORDS, SAY_IN, TRANSLATE
-from backend.quantities import compared, counted, days_ahead, days_compared, how_long, in_digits, lengths, quantities, saved, times_compared, worked_out
+from backend.quantities import compared, counted, days_ahead, days_between, days_compared, how_long, in_digits, lengths, quantities, saved, sums_that_are_right, times_compared, worked_out
 
 if TYPE_CHECKING:
     from backend.ai_models import AiModel
@@ -64,7 +64,7 @@ _YES_AND_NO = re.compile(
     r"|s[íi]\b.*\b(?:no\s+(?:está|se)\s+permit\w+|no\s+(?:se\s+)?puedes?|prohibid\w+)\b|oui\b.*(?:pas\s+(?:permis|autorisé|possible)|interdit|ne\s+p(?:eut|ouvez|eux)\s+pas)"
     r"|(?:जी,?\s?)?(?:हाँ|हां).*(?:अनुमति\s+नहीं|नहीं\s+अनुमत|नहीं\s+(?:\S+\s+){0,3}सकत|मना\s+है|वर्जित)|હા\b.*(?:મંજૂરી\s+નથી|મનાઈ|શકતા\s+નથી)|haa?n\b[^.?!]*\bnah?[iy]n?\b|(?:हो|होय)\b.*(?:परवानगी\s+नाही|शकत\s+नाही|मनाई))", re.I | re.S)
 OVER = "This was worked out and is right: {sizes} So your yes cannot be right. Say your answer once more in the same language, and give the limit."
-_MAY_I = re.compile(r"\b(?:may|can|could|will\s+(?:you|they|i|we)|am\s+i|are\s+we|is\s+it|do\s+(?:i|we)\s+(?:still|get)|allowed|possible|let\s+(?:me|us)|still)\b(?!\s+(?:already\s+)?(?:late|overdue|over)\b|[^?]*\btoo\s+(?:late|early|much|many|long|big)\b)", re.I)  # "Am I late?" - "Yes, by 2 days" is right
+_MAY_I = re.compile(r"\b(?:may|can|could|will\s+(?:you|they|i|we)|am\s+i|are\s+we|is\s+(?:it|that)|do\s+(?:i|we)\s+(?:still|get)|allowed|possible|let\s+(?:me|us)|still)\b(?!\s+(?:already\s+)?(?:late|overdue|over)\b|[^?]*\btoo\s+(?:late|early|much|many|long|big)\b)", re.I)  # "Am I late?" - "Yes, by 2 days" is right
 _MUST_I = re.compile(r"(?:may|can|must|should|do|does|am|are|is)\s+(?:i|we|my|it\s+(?:allowed|permitted|all\s+right|ok|okay|possible|forbidden))\b(?!\s+(?:have\s+(?:a|an|any)|booked|teach|use\s+(?:it|this)))", re.I)
 _YES = r"\W*(?:yes|ja|s[íi]|oui|haan?|हाँ|हां|જી\s+હા|હા|होय|हो|ஆம்|ஆமாம்|হ্যাঁ)(?![\w\u0900-\u0dff])"
 _NO_FOR = {r"^(?:जी,?\s?)?(?:हाँ|हां)(?=[\s,])": "नहीं", r"^હા(?=[\s,])": "ના", r"^(?:हो|होय)(?=[\s,])": "नाही", r"^(?:ji\s+)?haa?n(?=[\s,])": "Nahi"}  # "हां, ... नहीं अनुमत है"
@@ -207,7 +207,7 @@ def in_their_language(model: AiModel, answer: str, question: str) -> Optional[st
             message = model.chat(messages, None, give_up_at, short=True)
         except LocalModelError:
             return None
-        said = with_right_day((message["content"] or "").strip(), answer, language)
+        said = with_right_day(_without_a_loop((message["content"] or "").strip()), answer, language)
         for code in codes - set(_CODE.findall(said)):  # "बी204" is B204
             said = re.sub(rf"(?<![\w\u0900-\u0dff])[^\W\d_A-Za-z][\w\u0900-\u0dff]{{0,5}}?[ -]?{re.sub(r'[^0-9]', '', code)}(?!\d)", code, said, count=1) if code[-1].isdigit() else said
         now = numbers_in(said)
@@ -218,12 +218,14 @@ def in_their_language(model: AiModel, answer: str, question: str) -> Optional[st
         own_words = said if (_script(question) or "LATIN") == "LATIN" else re.sub(r"[A-Za-z][\w.]*", lambda m, there=answer: "" if m[0].rstrip(".") in there else m[0], said)  # names stay as they are  # type: ignore[misc]
         wrong_language = language not in ("en", "hinglish") and (_script(own_words) != _script(question) or _other_language(question + " " * 5, own_words) or language_of(said) == "en" and len(said.split()) > 4)
         claims = _DONE_ABROAD.search(said) and not re.search(r"\b(?:book|reserv|cancel|report)", answer, re.I)  # "Ich habe es gebucht" was not in the answer
+        wrong_language = wrong_language or language == "hinglish" and _script(own_words) not in ("", "LATIN") and len(messages) < 3  # who writes in Latin letters gets them, if the model can
         if said and not claims and len(said) < 4 * len(answer) + 80 and not lost and not came and not wrong_language:
             return said
         messages += [message["raw"], {"role": "user", "content": f"Once more, in {NAMES[language]}." + (f" These are missing: {', '.join(lost)}." if lost else "") + (f" These are not in the text: {', '.join(came)}." if came else "")}]
     return None
 
 
+_LOOP = re.compile(r"(.{10,90}?)\1{2,}", re.S)  # a small model that says the same words again and again
 _BY_WEIGHT = re.compile(r"\b(?:an?|one|per|each|every)\s+(kilo(?:gram)?|kg|litre|liter|metre|meter)\b", re.I)
 _HALF = re.compile(r"\bhalf\b|\bhalb\w*|\bhälfte\b|\bmitad\b|\bmoitié\b|आध|અડધ|अर्ध|निम्म|பாதி|অর্ধেক|\baadh[aei]\b", re.I)
 _TOGETHER = re.compile(r"\b(?:together|both|in\s+all|altogether|total|sum|combined|zusammen|insgesamt|gesamt\w*|beide\w*|ensemble|au\s+total|en\s+tout|les\s+deux|juntos?|juntas?|en\s+total|ambos|ambas|kul|dono|milakar)\b|कुल|दोनों|मिलाकर|एकूण|दोन्ही|કુલ|બંને|மொத்த|இரண்டும்|মোট|দুটো", re.I)
@@ -388,6 +390,12 @@ def ask_model(
         if sources and _AND.search(question):
             counts, prices = [int(n) for n in asked_for() | {"1"} if int(n) < 100], sorted({int(n) for n, unit in quantities(" ".join(sources.values())) if unit == "rupee" and n.isdigit()})
             given = given | {str(one * a + two * b) for a, b in combinations(prices[:12], 2) for one in counts for two in counts}
+        given = given | sums_that_are_right(text, given | asked_for() if looked_up else given)  # "6,000 + 2,500 + 2,500 = 11,000"
+        for _, _, n in days_between([sources_said]):  # "from 8 to 13 February", which are 6 days
+            given = given | {m for m in re.findall(rf"\b({n}) days\b|\b({n - 1}) nights\b", text) for m in m if m}
+        if looked_up and _ABOUT_ME.search(question):  # "I have 20 pages": "20 pages are too many", "20 is outside of that"
+            mine = re.findall(r"\b(\d+)\s+([a-z]{3,})", in_digits(question).lower())
+            given = given | {n for n, noun in mine if re.search(rf"\b{n}\s+{noun}\b|\b{n}\s+(?:is|are|would\s+be)\s+(?:outside|above|over|below|under|more|less|too)\b", text, re.I)}
         # "You have 5 devices, and 4 are allowed": what the person has is no claim about the campus
         if looked_up:
             given = given | {n for n in asked_for() & said if re.search(rf"\b(?:you(?:'ve|'re| have| are)|your|all)\s+{n}\b(?!\s*(?:rupees|percent|%|days|hours))", text, re.I)}
@@ -485,7 +493,7 @@ def ask_model(
                 if second and (not fit(message["content"] or "") or doubted and lost(message["content"] or "")):
                     done.text, sources = first, seen_first  # what it said before was better
                     break
-                done.text = _without_the_question(message["content"] or "", question) or done.text
+                done.text = _without_the_question(_without_a_loop(message["content"] or ""), question) or done.text
                 if not_english(question) and near and near[0][0] >= CLOSE and len(weekdays_in(near[0][1])) > 1:
                     done.text = with_right_day(done.text, near[0][1], language_of(question))
                 before_it = dict(sources)
@@ -560,6 +568,15 @@ def _without_a_yes_that_is_taken_back(answer: str, question: str) -> str:
         return answer
     taken_back = re.search(r"(?<=[.!])\s+(?:however|but),?\s+(?P<rest>[^.!?]*\b(?:closed|cannot|can't|not\s+(?:allowed|possible|open|permitted|available)|no\s+longer)\b.*)", answer, re.I | re.S)
     return taken_back["rest"][0].upper() + taken_back["rest"][1:] if taken_back else answer
+
+
+def _without_a_loop(answer: str) -> str:
+    """What was said before the same words came again and again. Nothing, if that is no whole sentence."""
+    again = _LOOP.search(answer)
+    if not again:
+        return answer
+    whole = re.match(r".*[.!?।](?=\s|$)", answer[:again.start() + 1], re.S)
+    return whole[0].strip() if whole else ""
 
 
 def _without_the_question(answer: str, question: str) -> str:

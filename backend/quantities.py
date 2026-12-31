@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from datetime import date
 from typing import Dict, List, NamedTuple, Optional, Sequence, Tuple
 
 _UNITS: Tuple[Tuple[str, str], ...] = (
@@ -61,6 +62,9 @@ _AT_MOST = r"(?:nobody\b[^.]*\b(?:later|longer)\s+than|(?:lent|kept|borrowed|loa
 _AT_LEAST = r"(?:at\s+least|(?:a\s+)?minimum(?:\s+of)?|no\s+less\s+than|not\s+less\s+than)"
 
 
+_AT_MOST_LATE = re.compile(r"\b(?:nobody|not|no)\b[^.]*\blater\b|\b(?:minutes?|hours?|days?|weeks?)\s+late\b", re.I)
+
+
 def _so(sentence: str, limit: str, over: bool) -> str:
     """What the comparison means, where the sentence gives a limit: "in the first 15 days", "at least 75 percent"."""
     number = r"\s+(?:the\s+)?(?:first\s+)?" + re.escape(limit)
@@ -87,6 +91,23 @@ _BEFORE_IT = re.compile(r"\b\d+\s+(?:\w+\s+)?(?:minutes?|hours?|days?|weeks?|mon
 _SINCE_IT = re.compile(r"\b\d+\s+(?:\w+\s+)?(?:minutes?|hours?|days?|weeks?|months?)\s+(?:after|late|later)\b", re.I)
 
 
+def _stems(text: str) -> "set[str]":
+    return {re.sub(r"(?<=[a-z]{3})(?:es|s)$", "", w) for w in re.findall(r"[a-z]{4,}", text.lower()) if not unit_at(w)}
+
+
+def _the_one_meant(question: str, sentence: str, unit: str) -> str:
+    """ "A camera is lent out for 4 days, a tripod for 9 days", for a question about the tripod: "A camera is lent out for 9 days", so that the right limit is taken."""
+    parts = [p for p in re.split(r",\s+(?:and\s+)?|;\s+|\s+(?:and|but|while)\s+", sentence) if any(u == unit for _, u in quantities(p))]
+    if len(parts) < 2:
+        return sentence
+    ours = [len(_stems(question) & _stems(p)) for p in parts]
+    best = ours.index(max(ours))
+    if not max(ours) or ours.count(max(ours)) > 1:
+        return sentence
+    theirs, first = next(n for n, u in quantities(parts[best]) if u == unit), next(n for n, u in quantities(parts[0]) if u == unit)
+    return parts[best] if best == 0 or re.search(_AT_MOST + "|" + _AT_LEAST, parts[best], re.I) and not re.search(r"^\S+\s+\S+\s+for\b", parts[best]) else re.sub(rf"\b{re.escape(first)}\b", theirs, digits(parts[0]), count=1)
+
+
 def compared(question: str, sources: Sequence[str]) -> List[str]:
     """
     "20 days is more than 15 days", for a question like "The term began 20 days ago, may I still change?". A small model takes 20 for less than 15 now
@@ -100,7 +121,9 @@ def compared(question: str, sources: Sequence[str]) -> List[str]:
         if unit not in _COMPARED:
             continue
         times, smaller = _IN_SMALLER.get(unit, (0, ""))
-        for sentence in sources:  # the closest that speaks of weeks, or of days where three weeks were asked about
+        if re.search(rf"(?<!\d){re.escape(n)}\s+{unit}s?\s+(?:too\s+)?(?:late|overdue)\b", words, re.I) and not any(re.search(r"\blater?\b", s, re.I) and _AT_MOST_LATE.search(s) for s in sources):
+            continue  # "three days late" is not how long it was kept, so it is not within the 4 days
+        for sentence in (_the_one_meant(question, s, unit if any(u == unit for _, u in quantities(s)) else smaller) for s in sources):  # the closest that speaks of weeks, or of days where three weeks were asked about
             called = unit if any(other == unit and float(m) != float(n) for m, other in quantities(sentence)) else smaller
             number = float(n) if called == unit else float(n) * times
             first = "" if called == unit else f"{n} {_COMPARED[unit] if n != '1' else unit} {'are' if n != '1' else 'is'} {number:g} {_COMPARED.get(called, '')}, and "
@@ -122,6 +145,12 @@ def counted(question: str, sources: Sequence[str]) -> List[str]:
     if _OF_PEOPLE.search(in_digits(question)):  # "We are three friends", when "a team has 4 to 7 members"
         for sentence in sources:
             for few, most, noun in re.findall(r"\b(\d+)\s*(?:to|-|–)\s*(\d+)\s+(members|people|persons|players|students|guests|participants)\b", digits(sentence), re.I):
+                if int(few) <= many[0] <= int(most):
+                    return [f"{many[0]} is within {few} to {most} {noun}, so that is within the limit."]
+                return [f"{many[0]} is {'less' if many[0] < int(few) else 'more'} than {few if many[0] < int(few) else most} {noun}, so that is {'not enough' if many[0] < int(few) else 'over the limit'}."]
+    for sentence in sources:  # "I have 20 pages", when it should be "between 8 and 15 pages"
+        for few, most, noun in re.findall(r"(?:\bbetween\s+(?=\d+\s+and)|\b(?=\d+\s*(?:to|-|–)))(\d+)\s*(?:and|to|-|–)\s*(\d+)\s+([a-z]{3,})\b", digits(sentence), re.I):
+            if not unit_at(noun) and re.search(rf"\b{many[0]}\s+(?:\w+\s+)?{re.escape(re.sub('s$', '', noun))}", in_digits(question), re.I):
                 if int(few) <= many[0] <= int(most):
                     return [f"{many[0]} is within {few} to {most} {noun}, so that is within the limit."]
                 return [f"{many[0]} is {'less' if many[0] < int(few) else 'more'} than {few if many[0] < int(few) else most} {noun}, so that is {'not enough' if many[0] < int(few) else 'over the limit'}."]
@@ -178,7 +207,7 @@ def saved(question: str, sources: Sequence[str]) -> List[str]:
 _PRICE = re.compile(r"\b(?:costs?|price|pay|charged?|fees?|fine|how\s+much|owe|kosten?|kostet|zahlen?|bezahlen?|combien|coûte\w*|paye\w*|payer|cu[aá]nto|cuesta\w*|pag\w+|kitn[aei]|paise)\b|कितन|रुपय|पैसे|किती|કેટલ|રૂપિય|எவ்வளவு|কত|টাকা", re.I)
 
 
-_HOW_LONG = re.compile(r"\bhow\s+(?:long|many\s+(?:hours|minutes))\b|\b(?:duration|length|last|lasts|takes?)\b|\bwie\s+lange?\b|\bdauert?\b|\bcombien\s+de\s+temps\b|\bdure\w*|\bcu[aá]nto\s+(?:tiempo\s+)?dura\w*|\bkitni\s+der\b", re.I)
+_HOW_LONG = re.compile(r"\bhow\s+(?:long|many\s+(?:hours|minutes|days|nights))\b|\b(?:duration|length|last|lasts|takes?)\b|\bwie\s+lange?\b|\bdauert?\b|\bcombien\s+de\s+temps\b|\bdure\w*|\bcu[aá]nto\s+(?:tiempo\s+)?dura\w*|\bkitni\s+der\b", re.I)
 
 
 def lengths(sources: Sequence[str]) -> List[Tuple[str, str, int]]:
@@ -192,11 +221,53 @@ def lengths(sources: Sequence[str]) -> List[Tuple[str, str, int]]:
     return list(dict.fromkeys(found))
 
 
+_MONTHS = {m: n for n, m in enumerate("january february march april may june july august september october november december".split(), 1)}
+
+
+def days_between(sources: Sequence[str]) -> List[Tuple[str, str, int]]:
+    """ "from 8 to 13 February" and "from 28 May to 3 June": how many days that are, with the first and the last."""
+    found = []
+    for sentence in sources:
+        for a, first, b, last in re.findall(rf"\b(\d{{1,2}})(?:\s+({'|'.join(_MONTHS)}))?\s*(?:to|until|till|-|–)\s*(\d{{1,2}})\s+({'|'.join(_MONTHS)})\b", sentence, re.I):
+            try:
+                days = (date(2027, _MONTHS[last.lower()], int(b)) - date(2027, _MONTHS[(first or last).lower()], int(a))).days % 365 + 1
+            except ValueError:
+                continue
+            if days > 1:
+                found.append((f"{a}{' ' + first if first else ''}", f"{b} {last}", days))
+    return list(dict.fromkeys(found))
+
+
+_OPERATION = {"+": "+", "plus": "+", "-": "-", "−": "-", "–": "-", "minus": "-", "×": "*", "x": "*", "*": "*", "times": "*"}
+_A_SUM = re.compile(r"(?<![\w.:])\d+(?:\s*(?:rupees|days|nights|hours|minutes|people))?(?:\s*(?:\+|−|–|×|\*|\bplus\b|\bminus\b|\btimes\b|(?<=\s)[-x](?=\s))\s*\d+(?:\s*(?:rupees|days|nights|hours|minutes|people))?)+\s*(?:=|\bequals\b|\bis\b|\bare\b|\bmakes?\b|\bgives?\b)\s*(\d+)(?![\d.:])", re.I)
+
+
+def sums_that_are_right(text: str, known: "set[str]") -> "set[str]":
+    """ "6,000 + 2,500 + 2,500 = 11,000", "7,400 minus 500 is 6,900": the results of sums that are written out, right, and made of numbers that are known. Everybody can check them."""
+    results: "set[str]" = set()
+    for m in _A_SUM.finditer(digits(text)):
+        parts = [p for p in re.findall(r"\d+|\+|−|–|×|\*|\bplus\b|\bminus\b|\btimes\b|(?<=\s)[-x](?=\s)", m[0][:m.start(1) - m.start()], re.I)]
+        numbers, signs = parts[0::2], [_OPERATION.get(p.lower(), "") for p in parts[1::2]]
+        if len(numbers) != len(signs) + 1 or not all(signs) or not all(n.isdigit() and n in known | results for n in numbers):
+            continue
+        terms, plus = [int(numbers[0])], ["+"]
+        for sign, n in zip(signs, numbers[1:]):
+            if sign == "*":
+                terms[-1] *= int(n)
+            else:
+                terms.append(int(n))
+                plus.append(sign)
+        if sum(t if s == "+" else -t for s, t in zip(plus, terms)) == int(m[1]):
+            results.add(m[1])
+    return results
+
+
 def how_long(question: str, sources: Sequence[str]) -> List[str]:
     """ "How long is one evening of the course?", when it is from 18:05 to 20:35."""
     if not _HOW_LONG.search(question):
         return []
-    return [f"From {a} to {b} is {f'{n // 60} hours' if n >= 120 else '1 hour' if n >= 60 else ''}{' and ' if n >= 60 and n % 60 else ''}{f'{n % 60} minutes' if n % 60 else ''}{f', {n} minutes' if n > 60 else ''}." for a, b, n in lengths(sources)[:2]]
+    days = [f"From {a} to {b} are {n} days ({n - 1} nights)." for a, b, n in days_between(sources)[:2]] if re.search(r"\bdays?\b|\bnights?\b|\bhow\s+long\b", question, re.I) else []
+    return days + [f"From {a} to {b} is {f'{n // 60} hours' if n >= 120 else '1 hour' if n >= 60 else ''}{' and ' if n >= 60 and n % 60 else ''}{f'{n % 60} minutes' if n % 60 else ''}{f', {n} minutes' if n > 60 else ''}." for a, b, n in lengths(sources)[:2]]
 
 
 _NAMED_DAYS = re.compile(r"\b(mon|tues|wednes|thurs|fri|satur|sun)days?\b", re.I)
@@ -239,6 +310,12 @@ def worked_out(question: str, sources: Sequence[str]) -> List[str]:
     a_night = next((m for s in sources if (m := re.search(r"(\d+)\s*rupees\s+(?:an?|per|each|for\s+(?:an?|each|every))\s+night\b", digits(s), re.I))), None) if nights and int(nights[1]) > 1 else None
     if nights and a_night:  # "the trip costs 3,200 rupees, a tent 150 rupees a night"
         return [f"{nights[1]} nights at {a_night[1]} rupees each are {int(nights[1]) * int(a_night[1])} rupees."]
+    for n, unit in asked:  # "three days late", when "whoever brings a camera back late pays 130 rupees for every day"
+        if unit in ("hour", "day", "week", "month") and n.isdigit() and 1 < int(n) < 100 and "late" in question.lower():
+            for s in sources:
+                each = re.search(rf"(\d+)\s*rupees\s+(?:an?|per|each|for\s+(?:an?|each|every))\s+{unit}\b(?!\s+(?:each|for\s+each))", digits(s), re.I)
+                if each and re.search(r"\blater?\b|\boverdue\b", s, re.I):
+                    return [f"{n} {unit}s at {each[1]} rupees each are {int(n) * int(each[1])} rupees."]
     for sentence in sources:
         text = digits(sentence)
         first = re.search(r"\bfirst\b[^.;]*?(\d+)\s*rupees[^.;]*?\b(?:further|other|additional|more|next|extra)\b[^.;]*?(\d+)\s*rupees", text, re.I)
