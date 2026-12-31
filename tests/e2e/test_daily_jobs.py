@@ -992,7 +992,8 @@ def looking_ahead_and_what_if(browser: Browser) -> None:
     expect(page.locator("#aheadText")).to_contain_text("The next weeks: probably")
     expect(page.locator("#aheadChart .band")).to_have_count(1)
     expect(page.locator("#aheadWord")).to_contain_text("Do not trust this forecast")
-    page.evaluate("""async () => { const day = addDays(campusParts().date, 7); const room = state.data.spaces.filter((s) => s.live_state === "AVAILABLE").sort((a, b) => b.capacity - a.capacity)[0];
+    # An ordinary room, whichever is free now: a class in a computer lab needs another lab, and the rooms that are added below are none
+    page.evaluate("""async () => { const day = addDays(campusParts().date, 7); const room = state.data.spaces.filter((s) => s.live_state === "AVAILABLE" && ["lecture_hall", "classroom", "seminar_room"].includes(s.type)).sort((a, b) => b.capacity - a.capacity)[0];
         await send("POST", "/api/v1/etl/sanitize-csv", { csv_text: `course_code,room_code,date,start_time,end_time,enrolled,day\nHydraulics,${room.code},${day},06:00,06:50,${room.capacity},`, first_day: day, last_day: day, apply: true }); }""")
     page.fill('#whatIfForm [name="more_students"]', "250")
     page.get_by_role("button", name="Count", exact=True).click()
