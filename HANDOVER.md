@@ -1,6 +1,6 @@
 # OmniSpace, handover for another Claude
 
-## Where everything stands (31 December 2026, 18:49 in India)
+## Where everything stands (31 December 2026, 21:43 in India)
 
 Written by the Claude in Claude Duet for the Claude on Jeel's Mac, and brought up to date after every finished step. **If Claude Duet has reached its limit, begin with "Taking over" below.** Short news are in [NOTES.md](NOTES.md).
 
@@ -20,7 +20,7 @@ It notices rooms that stay empty and frees them. Python 3.12 with FastAPI, plain
 
 **Whose it is.** Jeel's. Not for commercial use for now. The first real use is planned as a pilot.
 
-**In one line.** Everything that Jeel approved is on `main` and green, nothing is online, two pieces of work are on branches of their own, and of the seven tests before the deployment 2, 5 and 14 are open.
+**In one line.** Everything that Jeel approved is on `main`, the interactive 3D since this evening too, nothing is online, the assistant's corrections are on a branch of their own, and the seven tests before the deployment are with the Claude on the Mac.
 
 | Word | What it means here |
 |---|---|
@@ -35,22 +35,15 @@ It notices rooms that stay empty and frees them. Python 3.12 with FastAPI, plain
 
 | Git branch | Version | What is there | State |
 |---|---|---|---|
-| `main` | `df35fc8` | Everything up to 31 December, 14:00 | **All green:** 1,647 tests, none skipped, the round in the browser and the own server too |
-| `claude/assistant-training` | `413a5e8`, still moving | A better assistant, room numbers like 3-17, exams for its answers, examples and notebooks to train both models | Holds today's `main` already, so nothing has to be joined. Work goes on here |
-| `claude/interactive-3d` | `ac25245` | Walk through a building, use things in it, own logo, videos, rules, names and tags. The assistant can set these up | Built and tested, all green on its own (`82e5bbc`). **Jeel tried it on the phone and said yes to `main`** on 31 December, 17:48. Joined with today's `main` on this branch (`ac25245`), full check still to run. The Claude on the Mac began the same join at 17:54 on `claude/interactive-3d-with-main`, from the older `82e5bbc`. Jeel chose at 17:55 that the Claude on the Mac finishes it, from `ac25245`. Claude Duet pushes nothing into `main` until that is done. State at 18:23: `claude/interactive-3d-with-main` at `f3f4609`, one browser check corrected, full check running (52967935537) |
+| `main` | `78d8ecc` | Everything up to 31 December, 20:53: the interactive 3D (`2248db2`), and labs called by their name (`78d8ecc`) | All green on the branches before, says the Claude on the Mac. `main`'s own check (52989592458 on `2248db2`) was still running at 20:53, look whether it and one on `78d8ecc` are green |
+| `claude/assistant-training` | `413a5e8`, still moving | A better assistant, room numbers like 3-17, exams for its answers, examples and notebooks to train both models | Holds `main` up to `df35fc8`. `78d8ecc` is being joined since 21:41. Work goes on here |
+| `claude/interactive-3d-with-main` | `2248db2` | Walk through a building, use things in it, own logo, videos, rules, names and tags, also for campuses abroad | **In `main` since 31 December.** The Claude on the Mac finished it, from `ac25245`. Nothing is left on `claude/interactive-3d` |
 
 All other branches (`claude/two-room-plans`, `claude/open-points`, `claude/festive-animations`, `claude/branches-worldwide`, `claude/detailed-3d-view`, `claude/campus-pilot-dec28`, `campus-os`, `pilot-readiness`) are finished. `main` has all their code.
 
 This table changes by the hour, so look yourself: `git fetch origin`, `git log -1 --oneline origin/main`, and the page *Actions* on GitHub. If you cannot open that page, ask Jeel for a picture of it.
 
-**Joining the 3D with `main`** is done on `claude/interactive-3d` at `ac25245`, with today's `main` (`df35fc8`) in it. What is left: run everything on it (here only the tests with SQLite ran, and they passed; two new browser checks, in `test_detailed_3d.py` and `test_festive.py`, have never run), bring `docs/handover.md`, `docs/branches.md` and `docs/FEATURE_MATRIX.md` up to date, and move `main` only when all of it is green. If the join has to be made again, these ten files need a hand:
-
-| By hand | How |
-|---|---|
-| `frontend/index.html`, `kiosk.html`, `sw.js`, `version.json` | Mostly version numbers: keep what both sides added, then `python scripts/sync_asset_version.py` |
-| `docs/api.md`, `docs/database.md` | `python scripts/make_reference.py` writes them |
-| `docs/handover.md`, `docs/SECURITY_REPORT.md`, `tests/test_access_control.py` | Keep what both sides added |
-| `backend/deps.py` | With care: this file decides who may do what |
+**The assistant's branch comes next.** Claude Duet joins `main` (`78d8ecc`) into `claude/assistant-training` since 21:41. By hand only `frontend/index.html`, `kiosk.html`, `sw.js` and `version.json` (keep what both sides added, then `python scripts/sync_asset_version.py`). Look at `_search()` in `backend/assistant.py` by eye, because `78d8ecc` adds a sentence there that names the labs that are not counted. Then run everything, ask the sets of questions with labs again, and only then ask Jeel about `main`.
 
 ### What was built and tested since 26 December
 
@@ -72,6 +65,7 @@ This table changes by the hour, so look yourself: `git fetch origin`, `git log -
 | 31 Dec | `e35277e`, `d2ae5ea`, `e678e58`, by the Claude on Jeel's Mac: the findings of Codex and Gemini in Chrome (clashes in a class plan, an hour that the clocks leave out, the opening animation, the door tablet) | The three commit messages |
 | 31 Dec | `df35fc8`: a bare drawing of two rooms is read (finding F5, `twin.pdf`). Of 360 plain drawings with 2 to 4 rooms 321 are right, before 211. The message for a file without rooms fits the kind of file | [plans_from_drawings.md](https://raw.githubusercontent.com/jeelpatel212530-cloud/omnispace-os/main/docs/plans_from_drawings.md) |
 | 31 Dec | Every address of the app tried on a campus abroad as a student, a teacher and an admin of another college: nobody saw or changed what they should not | A trial on `df35fc8`, no new file |
+| 31 Dec | `2248db2`: the interactive 3D. Walk through a building, use what is in it, own logo, pictures, videos, rules, names and tags, for campuses abroad too | [building_design.md](https://raw.githubusercontent.com/jeelpatel212530-cloud/omnispace-os/main/docs/building_design.md) |
 
 Codex and Gemini tested in several rounds, and what they found was corrected with tests. Higher numbers of tests on older pages, like 3,383, count the smaller checks inside a test as well.
 **Never tried:** a real phone, Render and Neon with this version, Google's sign-in there, a real attendance machine, real sensors, a real SQL Server, the data of a real college.
@@ -134,7 +128,7 @@ All nine together: 1,043 of 1,076 (97 %). These are questions that were worked w
 | The pilot frees empty rooms from its first day (at first only rooms with a working sensor, see [freeing_rooms.md](https://raw.githubusercontent.com/jeelpatel212530-cloud/omnispace-os/main/docs/freeing_rooms.md)) | 26 Dec |
 | Whoever adds somebody is in charge of them, and nobody can give more rights than they have | 29 Dec |
 | Whatever costs money, goes public or sends a plan to a service outside is Jeel's choice, each time | 26 and 29 Dec |
-| The interactive 3D goes into `main` ("add it to main"), once the joined version is all green. The Claude on the Mac does it, and Claude Duet pushes nothing until then | 31 Dec |
+| The interactive 3D goes into `main` ("add it to main"): done by the Claude on the Mac, 31 December | 31 Dec |
 | Who does what: Claude Duet the plan reader, the assistant and the training; the Claude on the Mac the tests in Chrome, the failing browser checks there, preparing the deploy, and last a second sign-in step for admins | 31 Dec |
 | If Claude Duet reaches its limit, the other Claude gets a detailed handover | 31 Dec |
 
@@ -143,8 +137,9 @@ Still without an answer: a light look for the pages, offered on 29 December. Do 
 ### What waits on Jeel
 
 1. The notebook "3 Make the floor plan reader ready", then `omnispace_plans_check.zip`.
-2. Nothing more for the interactive 3D: the yes to `main` is there, and the Claude on the Mac finishes it.
+2. Nothing for the interactive 3D: it is in `main`.
 3. The seven tests before the deployment (1 to 6 and 14). A test counts as passed only when Jeel says so.
+   - **Gemini's results of these tests came on 31 December, 19:19.** Jeel decided that the Claude on the Mac goes through them; Claude Duet does nothing on them. What it found is in `claude/mac-notes`, 19:19 and 20:53. The lines below are the state before that.
    - **Done on Jeel's word: 1, 3 and 6, and 4** except for the slow button for a booking on the phone, which the Claude on the Mac corrects on `claude/booking-on-the-phone`.
    - **Open: 2 and 5.** Jeel did parts of them only on the try-out page for branches, which saves nothing. They count in the app itself. Test 5, the own college from Excel, matters most: only Jeel can say whether its rooms and times are right.
    - **Open: 14**, the year calendar and the animations. Jeel didn't see *Year calendar* in the menu. It is there since `8568e4e` (31 December, 02:30), so a copy that was started before doesn't have it. On a try-out page with the same calendar and drawings everything went as Jeel expected (18:42); what is left is an event that is added on the Mac and seen on the phone. An old and a new copy can run side by side, tried. Jeel has the line that starts today's version for the Mac and the phone: `./.venv/bin/python scripts/test_campus.py --port 8011 --phone`.
