@@ -468,7 +468,7 @@ def ask_model(
         else:
             return False
         if other:
-            messages.append({"role": "user", "content": OTHER_LANGUAGE.format(question=question)})
+            messages.append({"role": "user", "content": OTHER_LANGUAGE.format(question=question) + (f" Write {NAMES['hinglish']}, like the question." if language_of(question) == "hinglish" else "")})
         return True
 
     def fit(text: str) -> bool:

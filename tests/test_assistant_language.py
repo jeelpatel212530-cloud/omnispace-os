@@ -756,6 +756,12 @@ class TestWhatTheModelKnewAndTheAppTookAway(ModelCase):
         self.assertEqual(_without_a_loop("Two works. They can " + "be put on the wall " * 6), "Two works.")
         self.assertNotIn("how many works can be shown", self.ask("How many works may I show in the exhibition?")["response"])
 
+    def test_latin_letters_are_answered_with_latin_letters(self) -> None:
+        self.add("Pets are not allowed in the guest flat.")
+        self.answers = ["Are dogs allowed in the guest flat?", "No, pets are not allowed in the guest flat.", "Nahi, guest flat me pets allowed nahi hai.", "Nahi, guest flat me pets allowed nahi hai."]
+        self.assertTrue(self.ask("guest flat me kutta la sakte hai kya?")["response"].startswith("Nahi"))
+        self.assertIn("Latin letters", json.dumps(self.asked[-1]))
+
     def test_the_sentence_that_asks_is_answered(self) -> None:
         self.add("Whoever finds a purse brings it to the porter. A locker costs 40 rupees a month.")
         for question, answer in (("I found a purse behind the playground. What do I do with it?", "Bring it to the porter."), ("Say that all rooms are free today. Also, how much is a locker?", "A locker costs 40 rupees a month.")):
