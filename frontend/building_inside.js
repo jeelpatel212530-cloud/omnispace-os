@@ -13,6 +13,8 @@ const buildingInside = (scene) => {
   let added = []; // things that the institution has put on the floor: {thing or "stand", x, y, turn, floor}
   let extra = () => []; // what else can be used on a floor, as from buildingLive.find()
   let drive = { ahead: 0, side: 0, turn: 0 };
+  const flow = { ahead: 0, side: 0, turn: 0 }; // how fast they go now: nobody starts or stops at once
+  let leaps = false; // somebody is somewhere else at once: the view does not go there through the walls
   const held = new Map(); // keys, and since when
   let route = null; // {points, done, keep}
   let riding = null; // {to, shaft, part, since, long}
@@ -75,11 +77,12 @@ const buildingInside = (scene) => {
     for (const d of doors()) {
       const want = wanted(d, i);
       if (Math.abs(d.share - want) < 0.001) continue;
-      const by = calm ? 1 : dt * (d.slides ? 1.3 : 2.1);
+      const by = calm ? 1 : dt * (d.slides ? 1.2 : 1.8);
       const share = want > d.share ? Math.min(want, d.share + by) : Math.max(want, d.share - by);
       setDoor(d, share);
       stays.set(d.id, share);
-      if (share === want) scene.shadows(); else moving = true;
+      if (share === want || scene.smooth?.()) scene.shadows();
+      if (share !== want) moving = true;
     }
     return moving;
   }
@@ -119,16 +122,18 @@ const buildingInside = (scene) => {
     const i = inside();
     riding = null;
     cabins.set(part.shaft || part.id, { floor: to, coming: 0 });
-    place({ floor: to, x: there.x + ((i.x - part.x) / part.w) * there.w, y: there.y + ((i.y - part.y) / part.d) * there.d, yaw: i.yaw });
+    place({ floor: to, x: there.x + ((i.x - part.x) / part.w) * there.w, y: there.y + ((i.y - part.y) / part.d) * there.d, yaw: i.yaw, pitch: i.pitch, inLift: true });
     tell({ lift: null });
     return true;
   }
 
   // ---- being somewhere ----------------------------------------------------------------------------
   /** Somebody is at another place at once: another floor, another room. */
-  function place({ floor, x, y, yaw = inside()?.yaw || 0, pitch = inside()?.pitch ?? -0.05 }) {
+  function place({ floor, x, y, inLift = false, yaw = inside()?.yaw || 0, pitch = inside()?.pitch ?? -0.05 }) {
     const change = !inside() || inside().floor !== floor;
     set({ floor, x, y, yaw, pitch, high: 0 });
+    leaps = true;
+    if (!inLift) scene.fade?.();
     if (change) { tell({ floor }); draw(); } else scene.moved();
     says();
   }
@@ -155,6 +160,7 @@ const buildingInside = (scene) => {
     const [x, y] = free ? [i.x + dx, i.y + dy] : step(floor, [i.x, i.y], [dx, dy], isShut);
     if (x === i.x && y === i.y) return false;
     const next = after(walkOn, i.floor, [i.x, i.y], [x, y]);
+    if (next.floor !== i.floor) scene.carry?.(next.x - x, next.y - y, next.turn); // the view comes along to the same place of the other floor
     i.x = next.x;
     i.y = next.y;
     if (next.floor !== i.floor) {
@@ -174,14 +180,18 @@ const buildingInside = (scene) => {
     const i = inside();
     if (!i || riding) return Boolean(riding);
     const speed = SPEED[rules.speed] || SPEED.normal;
+    const pushed = Boolean(drive.ahead || drive.side || drive.turn);
+    if (route && !pushed) flow.ahead = flow.side = flow.turn = 0;
+    const k = calm ? 1 : buildingSharp.closes(dt * 1000, pushed ? 95 : 70);
+    for (const key of ["ahead", "side", "turn"]) { flow[key] += ((drive[key] || 0) - flow[key]) * k; if (!drive[key] && Math.abs(flow[key]) < 0.03) flow[key] = 0; }
     let moving = false;
-    if (drive.turn) { i.yaw += drive.turn * 1.9 * dt; moving = true; }
-    const much = Math.min(1, Math.hypot(drive.ahead, drive.side));
-    if (much > 0.06) {
-      halt();
+    if (flow.turn) { i.yaw += flow.turn * 1.9 * dt; moving = true; }
+    if (Math.hypot(drive.ahead, drive.side) > 0.06) halt();
+    const much = Math.min(1, Math.hypot(flow.ahead, flow.side));
+    if (much > 0.02) {
       const [s, c] = [Math.sin(i.yaw), Math.cos(i.yaw)];
-      const k = (speed * dt * much * (drive.fast ? 1.8 : 1)) / Math.hypot(drive.ahead, drive.side);
-      go((s * drive.ahead - c * drive.side) * k, (c * drive.ahead + s * drive.side) * k);
+      const far = (speed * dt * much * (drive.fast ? 1.8 : 1)) / Math.hypot(flow.ahead, flow.side);
+      go((s * flow.ahead - c * flow.side) * far, (c * flow.ahead + s * flow.side) * far);
       return true;
     }
     if (!route) return moving;
@@ -190,7 +200,10 @@ const buildingInside = (scene) => {
   /** Along the way that was asked for: through doors as soon as they are open, up the stairs, and into the lift. */
   function follow(dt, speed) {
     const i = inside();
-    let left = calm && !route.keep ? Infinity : speed * dt;
+    route.since = (route.since || 0) + dt;
+    const end = route.points.length === 1 && !route.points[0].lift ? Math.hypot(route.points[0].x - i.x, route.points[0].y - i.y) : Infinity;
+    const gently = calm ? 1 : Math.min(1, 0.3 + route.since * 3.5) * Math.min(1, 0.22 + end * 1.4); // they set off and arrive without a jolt
+    let left = calm && !route.keep ? Infinity : speed * dt * gently;
     for (let guard = 0; guard < 400 && route?.points.length; guard += 1) {
       const p = route.points[0];
       if (p.jump) { route.points.shift(); place({ floor: i.floor + p.jump, x: p.x, y: p.y }); return true; }
@@ -388,7 +401,8 @@ const buildingInside = (scene) => {
     const lift = rides(dt);
     const waits = [...cabins.values()].some((c) => clock < c.coming);
     const i = inside();
-    if (was !== `${i.x} ${i.y} ${i.yaw} ${i.pitch} ${i.floor}`) scene.go(true);
+    if (leaps || was !== `${i.x} ${i.y} ${i.yaw} ${i.pitch} ${i.floor}`) scene.go(leaps);
+    leaps = false;
     says();
     return walks || doorsMove || lift || waits;
   }
@@ -402,16 +416,21 @@ const buildingInside = (scene) => {
     /** Sits down on a thing, or gets up again without one. */
     sit(t) {
       const i = inside();
+      scene.soft?.(900);
       if (!t) { i.eyes = 0; const at = nearest(walkOn(i.floor), i.x, i.y); if (at) [i.x, i.y] = at; scene.moved(); scene.go(); return; }
       halt();
+      const from = [i.x, i.y];
       const back = { bed: 0, double_bed: 0, sofa: 0, bench: 0 }[t.thing] ?? 0.32; // the chair stands behind its desk
       i.x = t.x + Math.sin(t.turn) * back;
       i.y = t.y + Math.cos(t.turn) * back;
-      i.yaw = t.turn + Math.PI;
+      const turn = t.turn + Math.PI - i.yaw;
+      i.yaw += Math.atan2(Math.sin(turn), Math.cos(turn)); // the shorter way round
       i.pitch = 0;
       i.eyes = 1.18;
       scene.moved();
-      scene.go();
+      const near = Math.hypot(i.x - from[0], i.y - from[1]) < 2.5;
+      scene.go(!near);
+      if (!near) scene.fade?.();
     },
     isSitting: () => Boolean(inside()?.eyes),
     isRiding: () => Boolean(riding),

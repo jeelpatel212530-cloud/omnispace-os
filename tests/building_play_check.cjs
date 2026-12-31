@@ -20,6 +20,8 @@ load("building_fine.js", "buildingFine");
 const looks = load("building_looks.js", "buildingLooks");
 const walking = load("building_walk.js", "buildingWalk");
 const livings = load("building_live.js", "buildingLive");
+load("building_surfaces.js", "buildingSurfaces");
+load("building_sharp.js", "buildingSharp");
 const inside = load("building_inside.js", "buildingInside");
 const engine = load("building_rules.js", "buildingRules");
 const playing = load("building_play.js", "buildingPlay");
@@ -199,7 +201,8 @@ for (const given of plans) { // to every room, on foot or with the lift, and nev
   view.mark = () => {};
   view.spotOf = (id) => ({ x: 1, y: 1, high: 1, id });
   view.paletteOf = (p) => (p.thing ? looks.paletteOf(p.thing) : { colors: [...(p.colors || [])].map((c) => ({ hex: looks.hexOf(c), skin: "" })), skins: [...(p.skins || [])] });
-  view.pieces = () => { const p = drawn(); const all = view.isInside() ? [drawing.openFloor(p, view.here().floor, true, false, { live: true, dark: new Set() })] : [drawing.ground(p, false), ...Array.from({ length: p.floors }, (_, n) => drawing.outsideOf(p, n + 1, false))]; return [...all.flatMap((g) => [...g.pile.pieces.values()]), { id: "out.sky.0", what: "sky", part: "out", side: "" }]; };
+  const known = new Map(); // the view keeps its floors too, until something on them changes
+  view.pieces = () => { const p = drawn(); const key = `${view.isInside() ? view.here().floor : "out"} ${JSON.stringify([view.content?.looks, view.content?.rooms, view.content?.outside])}`; if (known.has(key)) return known.get(key); const all = view.isInside() ? [drawing.openFloor(p, view.here().floor, true, false, { live: true, dark: new Set() })] : [drawing.ground(p, false), ...Array.from({ length: p.floors }, (_, n) => drawing.outsideOf(p, n + 1, false))]; known.set(key, [...all.flatMap((g) => [...g.pile.pieces.values()]), { id: "out.sky.0", what: "sky", part: "out", side: "" }]); return known.get(key); };
   const editor = editing.make(play, view, { lists, get: () => now, try: (d) => { view.content = d || now; }, save: async (d) => { saved = d; return { ...now, ...d }; }, files: async () => ({ files, used: 1, most: 2 }), upload: async () => files[0], remove: async () => {}, url: (f) => f, done: () => did.push("done") });
   await new Promise((r) => setImmediate(r));
   const on = (text) => { const b = editor.panel.querySelectorAll("button").find((x) => x.textContent.includes(text)); if (b) b.click(); else say(`the editor has no button "${text}": ${editor.panel.textContent.slice(0, 160)}`); };

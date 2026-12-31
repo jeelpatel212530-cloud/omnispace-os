@@ -3,13 +3,14 @@
  * computer that shows it, with Three.js (vendor/). Loaded only when somebody opens it (planView.both in plan_view.js), and never needed:
  * a device that cannot do it, or is too slow, gets the simple view of plan_view.js.
  *
- * What is on the plan and what is made up: buildingShapes and buildingFurniture. All pictures on the surfaces are calculated here, so there
- * is nothing to load from anywhere else.
+ * What is on the plan and what is made up: buildingShapes and buildingFurniture. All pictures on the surfaces are calculated
+ * (building_surfaces.js), so there is nothing to load from anywhere else. How sharp it is: building_sharp.js.
  */
 const building3d = (() => {
   const { WALKS, SLAB, THICK, OUT, isAlong, holds } = buildingShapes;
   const { Solids, FLOORS } = buildingFurniture;
   const { NONE, OUT: AROUND } = buildingLooks;
+  const { SURFACES, SIZE, random, noise } = buildingSurfaces;
   const T = () => window.THREE;
   const CUT = 2.2; // walls of an open floor end here, so that one sees into the rooms
   const EYES = 1.6;
@@ -19,9 +20,18 @@ const building3d = (() => {
   const SIDES = 0.55; // how much light comes from below inside, as a share of that from above
   const BRIGHT = 0.95;
   const HUNG = ["office", "computer_lab", "wet_lab", "library", "boardroom", "seminar_room", "lecture_hall", "server_room", "study_room", "lobby", "corridor", "canteen"]; // where the ceiling has tiles
-  /** From good to fast. `fine`: so many metres around somebody who stands inside the furniture is finely made. A device goes down by itself when it is too slow, never up again. */
-  const LEVELS = [{ ratio: 2, shadow: 2048, plain: false, fine: 9 }, { ratio: 1.25, shadow: 1024, plain: false, fine: 5 }, { ratio: 1, shadow: 0, plain: true }, { ratio: 0.66, shadow: 0, plain: true }];
-  const SLOW = 45; // milliseconds for one picture while it is turned
+  /**
+   * From the best to the fastest. `fine`: so many metres around somebody who stands inside the furniture is finely made. `detail`: how many times finer than at first the
+   * surfaces become. `sheets`: how large posters and signs are drawn. `least`: how much of the points of the screen there always is while somebody moves.
+   */
+  const LEVELS = [
+    { shadow: 4096, plain: false, fine: 16, detail: 4, sheets: 2, edges: 16, least: 0.75 },
+    { shadow: 2048, plain: false, fine: 10, detail: 4, sheets: 2, edges: 8, least: 0.7 },
+    { shadow: 1024, plain: false, fine: 6, detail: 2, sheets: 1, edges: 4, least: 0.65 },
+    { shadow: 0, plain: true, detail: 1, sheets: 1, edges: 4, least: 0.6 },
+    { shadow: 0, plain: true, detail: 1, sheets: 1, edges: 1, least: 0.6 },
+  ];
+  const SLOW = 40; // milliseconds for one picture with few points: a simpler building is better then
   const TOO_SLOW = 220; // even at the lowest level: the simple view is better then
 
   /** What an institution can choose for the time of day: the colours of the sky above and at its edge, how strong and how low the sun is. */
@@ -32,103 +42,6 @@ const building3d = (() => {
     cloudy: { top: [0.62, 0.66, 0.71], rim: [0.80, 0.83, 0.86], glow: [0, 0, 0], sun: 0xeef2f6, strong: 0.18, low: 1, dim: 0.8, cover: 0.95, tint: [0.92, 0.97, 1.04] },
     night: { top: [0.012, 0.02, 0.055], rim: [0.06, 0.08, 0.16], glow: [0.1, 0.12, 0.18], sun: 0x9db4e8, strong: 0.1, low: 1, dim: 0.13, cover: 0.25, stars: true, tint: [0.5, 0.65, 1] },
   };
-  // ---- pictures for the surfaces ------------------------------------------------------------
-  const SIZE = 256;
-  function random(seed) { let s = seed; return () => { s = (s * 16807) % 2147483647; return (s - 1) / 2147483646; }; }
-  /** Soft noise that repeats at the edges, 0 to 1. */
-  function noise(seed, cells) {
-    const next = random(seed);
-    const grid = Array.from({ length: cells * cells }, next);
-    const at = (x, y) => grid[((y + cells) % cells) * cells + ((x + cells) % cells)];
-    const ease = (t) => t * t * (3 - 2 * t);
-    return (x, y) => {
-      const [gx, gy] = [(x / SIZE) * cells, (y / SIZE) * cells];
-      const [ix, iy, fx, fy] = [Math.floor(gx), Math.floor(gy), ease(gx % 1), ease(gy % 1)];
-      return (at(ix, iy) * (1 - fx) + at(ix + 1, iy) * fx) * (1 - fy) + (at(ix, iy + 1) * (1 - fx) + at(ix + 1, iy + 1) * fx) * fy;
-    };
-  }
-  const mix = (a, b, t) => a.map((v, n) => v + (b[n] - v) * t);
-  const hex = (h) => [(h >> 16) & 255, (h >> 8) & 255, h & 255];
-  const speck = (seed) => { const next = random(seed); const all = Array.from({ length: SIZE * SIZE }, next); return (x, y) => all[y * SIZE + x]; };
-  const planks = (light, dark, wide, seed, gloss) => { // boards along x
-    const [tone, grain, fine] = [random(seed), noise(seed + 1, 32), noise(seed + 2, 8)];
-    const tones = Array.from({ length: 64 }, tone);
-    return { metres: 2.4, gloss, paint: (x, y) => {
-      const row = Math.floor(y / wide);
-      const shift = (x + Math.floor(tones[row % 64] * SIZE)) % SIZE;
-      const joint = y % wide < 1 || shift < 1;
-      const c = mix(hex(light), hex(dark), tones[(row * 7 + (shift > SIZE / 2 ? 13 : 0)) % 64] * 0.55 + grain(x / 4, (y * 7) % SIZE) * 0.3 + fine(x, y) * 0.15);
-      return joint ? mix(c, [40, 28, 18], 0.45) : c;
-    }, high: (x, y) => (y % wide < 1 ? 0 : 1) };
-  };
-  const tiles = (one, two, size, joint, metres, gloss, seed = 3) => { const soft = noise(seed, 8); const dots = speck(seed + 5); return { metres, gloss, paint: (x, y) => {
-    if (x % size < 1 || y % size < 1) return hex(joint);
-    const c = hex((Math.floor(x / size) + Math.floor(y / size)) % 2 ? one : two);
-    return mix(c, [120, 112, 100], soft(x, y) * 0.08 + dots(x, y) * 0.05);
-  }, high: (x, y) => (x % size < 1 || y % size < 1 ? 0 : 1) }; };
-  const cloth = (base, other, seed) => { const [dots, soft] = [speck(seed), noise(seed, 10)]; return { metres: 1.2, gloss: 0.98, paint: (x, y) => mix(hex(base), hex(other), dots(x, y) * 0.5 + soft(x, y) * 0.35) }; };
-  const SURFACES = {
-    terrazzo: () => { const [dots, soft] = [speck(11), noise(12, 64)]; const chips = [[120, 104, 88], [168, 150, 126], [92, 96, 100], [226, 220, 208]]; return { metres: 1.2, gloss: 0.38, paint: (x, y) => {
-      if (x % 128 < 1 || y % 128 < 1) return [176, 168, 154];
-      const n = soft(x, y);
-      return n > 0.8 ? mix([214, 207, 194], chips[Math.floor(dots(x >> 2, y >> 2) * 4)], 0.5) : mix([216, 210, 198], [196, 188, 174], dots(x, y) * 0.45);
-    } }; },
-    wood: () => planks(0xd2a878, 0xa9794b, 16, 21, 0.5),
-    court: () => planks(0xe3bd85, 0xcf9f62, 8, 31, 0.28),
-    carpet: () => cloth(0x5b6d80, 0x43525f, 41),
-    red_carpet: () => cloth(0x6e2430, 0x4c1822, 43),
-    rubber: () => { const dots = speck(51); return { metres: 1, gloss: 0.9, paint: (x, y) => (dots(x, y) > 0.965 ? [96, 140, 170] : mix([46, 50, 56], [62, 66, 72], dots(y, x))) }; },
-    vinyl: () => tiles(0xd7dee0, 0xd2dadc, 128, 0xbfc9cb, 1.2, 0.42, 61),
-    tiles: () => tiles(0xe7e2d8, 0xc9c3b8, 64, 0xa39d92, 2.4, 0.3, 63),
-    small_tiles: () => tiles(0xdfecef, 0xcfe1e6, 32, 0xf4f7f7, 1.6, 0.28, 65),
-    wall_tiles: () => tiles(0xffffff, 0xf4f7f7, 32, 0xb9c4c6, 2.4, 0.2, 67),
-    ceiling_tiles: () => { const dots = speck(69); return { metres: 1.2, gloss: 0.95, paint: (x, y) => { const [a, b] = [x % 128, y % 128]; if (a < 3 || b < 3) return [206, 206, 204]; if (a < 5 || b < 5) return [176, 175, 172]; return dots(x, y) > 0.94 ? [222, 219, 212] : [247, 245, 240]; } }; },
-    // for furniture: only lighter and darker, the colour comes from the thing
-    grain: () => { const [wave, fine, dots] = [noise(131, 6), noise(132, 64), speck(133)]; return { metres: 1, gloss: 0.42, paint: (x, y) => { const v = 232 + 22 * Math.sin((y + wave(x / 3, y) * 60) * 0.42) * 0.6 + (fine(x / 6, y) - 0.5) * 44 + dots(x >> 3, y) * 8 - 6; const k = Math.min(255, v); return [k, k * 0.985, k * 0.96]; } }; },
-    weave: () => { const dots = speck(141); return { metres: 0.12, gloss: 0.96, paint: (x, y) => { const k = 214 + (((x >> 3) + (y >> 3)) % 2 ? 22 : 0) + dots(x >> 1, y >> 1) * 19; return [k, k, k]; }, high: (x, y) => (((x >> 3) + (y >> 3)) % 2 ? 0.7 : 0.2) + (x % 8 < 1 || y % 8 < 1 ? -0.2 : 0) }; },
-    concrete: () => { const [soft, more, dots] = [noise(71, 6), noise(72, 24), speck(73)]; return { metres: 3, gloss: 0.9, paint: (x, y) => mix([190, 187, 180], [150, 148, 143], soft(x, y) * 0.5 + more(x, y) * 0.25 + dots(x, y) * 0.15) }; },
-    render: () => { const [soft, dots] = [noise(81, 5), speck(82)]; return { metres: 3, gloss: 0.95, paint: (x, y) => mix([255, 255, 255], [224, 222, 216], soft(x, y) * 0.45 + dots(x, y) * 0.3), high: (x, y) => dots(x, y) * 0.5 }; },
-    brick: () => { const tone = Array.from({ length: 512 }, random(91)); const dots = speck(92); return { metres: 1, gloss: 0.92, paint: (x, y) => {
-      const row = Math.floor(y / 21.34);
-      const sx = (x + (row % 2) * 32) % SIZE;
-      if (y % 21.34 < 2.4 || sx % 64 < 2.4) return mix([196, 188, 176], [170, 162, 150], dots(x, y));
-      return mix(mix([172, 88, 62], [140, 64, 46], tone[row * 17 + Math.floor(sx / 64)]), [200, 120, 90], dots(x, y) * 0.25);
-    }, high: (x, y) => { const row = Math.floor(y / 21.34); return y % 21.34 < 2.4 || ((x + (row % 2) * 32) % SIZE) % 64 < 2.4 ? 0 : 1; } }; },
-    panels: () => { const [tone, grain, fine] = [Array.from({ length: 16 }, random(181)), noise(182, 32), noise(183, 6)]; return { metres: 1.6, gloss: 0.45, paint: (x, y) => { // boards that stand upright
-      const c = mix(hex(0xc89a68), hex(0x9a6c42), tone[Math.floor(x / 32) % 16] * 0.6 + grain((x * 7) % SIZE, y / 4) * 0.28 + fine(y, x) * 0.12);
-      return x % 32 < 1.5 ? mix(c, [40, 26, 16], 0.6) : c;
-    }, high: (x) => (x % 32 < 2 ? 0 : 1) }; },
-    stripes: () => { const dots = speck(191); return { metres: 0.8, gloss: 0.92, paint: (x, y) => mix(x % 64 < 32 ? [250, 247, 240] : [214, 206, 190], [255, 255, 255], dots(x, y) * 0.12) }; },
-    marble: () => { const [a, b, c, d] = [noise(201, 3), noise(202, 8), noise(203, 24), noise(204, 2)]; return { metres: 2.4, gloss: 0.12, paint: (x, y) => { if (x % 128 < 1 || y % 128 < 1) return [202, 200, 196]; const n = a(x, y) * 0.62 + b(y, x) * 0.28 + c(x, y) * 0.1; const vein = (1 - Math.abs(2 * n - 1)) ** 34 * (0.25 + 0.75 * d(x, y)); const fine = (1 - Math.abs(2 * (b(x, y) * 0.8 + c(y, x) * 0.2) - 1)) ** 40; return mix(mix([244, 242, 238], [216, 214, 212], a(y, x) * 0.6), [138, 138, 144], Math.min(0.75, vein * 0.8 + fine * 0.16)); } }; },
-    stone: () => { const tone = Array.from({ length: 256 }, random(211)); const [soft, dots] = [noise(212, 40), speck(213)]; return { metres: 2, gloss: 0.94, paint: (x, y) => { const row = Math.floor(y / 32); const sx = (x + [0, 38, 14, 52, 25, 46, 8, 33][row]) % SIZE; if (y % 32 < 2 || sx % 85 < 2) return [142, 134, 122]; return mix(mix([206, 190, 162], [168, 152, 128], tone[row * 8 + Math.floor(sx / 85)]), [128, 116, 98], soft(x, y) * 0.3 + dots(x, y) * 0.12); }, high: (x, y) => { const row = Math.floor(y / 32); const sx = (x + [0, 38, 14, 52, 25, 46, 8, 33][row]) % SIZE; return y % 32 < 2 || sx % 85 < 2 ? 0 : 1; } }; },
-    sand: () => { const [soft, wave, a, b] = [noise(221, 5), noise(222, 12), speck(223), speck(224)]; return { metres: 1.6, gloss: 1, paint: (x, y) => { const g = a(x, y); const c = mix([226, 202, 156], [198, 168, 118], soft(x, y) * 0.5 + Math.sin((y + wave(x, y) * 34) * 0.196) * 0.12 + 0.12); return g > 0.93 ? mix(c, [120, 92, 60], 0.45) : g < 0.06 ? mix(c, [255, 246, 224], 0.6) : mix(c, [180, 148, 104], b(x, y) * 0.22); }, high: (x, y) => a(x, y) * 0.35 + Math.sin((y + wave(x, y) * 34) * 0.196) * 0.4 }; }, // every grain has its own colour
-    gravel: () => { const next = random(231); const stones = Array.from({ length: 460 }, () => [next() * SIZE, next() * SIZE, 4 + next() * 7, next()]); const made = new Float32Array(SIZE * SIZE); const lift = new Float32Array(SIZE * SIZE);
-      for (const [cx, cy, r, t] of stones) for (let y = Math.floor(cy - r); y <= cy + r; y += 1) for (let x = Math.floor(cx - r); x <= cx + r; x += 1) { const d = Math.hypot(x - cx, (y - cy) * 1.25) / r; if (d > 1) continue; const n = ((y + SIZE) % SIZE) * SIZE + ((x + SIZE) % SIZE); made[n] = 0.15 + t * 0.85; lift[n] = Math.sqrt(1 - d * d); }
-      return { metres: 1.1, gloss: 0.95, paint: (x, y) => { const n = y * SIZE + x; return made[n] ? mix([150, 142, 130], [212, 204, 190], made[n] * 0.75 + lift[n] * 0.25) : [92, 86, 78]; }, high: (x, y) => lift[y * SIZE + x] * 1.6 }; },
-    soil: () => { const [soft, dots] = [noise(171, 30), speck(172)]; return { metres: 1.4, gloss: 1, paint: (x, y) => mix([98, 72, 50], [58, 42, 30], soft(x, y) * 0.6 + dots(x, y) * 0.5) }; },
-    grass: () => { const [soft, more, dots] = [noise(101, 5), noise(102, 40), speck(103)]; return { metres: 9, gloss: 1, paint: (x, y) => mix(mix([112, 134, 78], [98, 121, 68], soft(x, y)), [146, 156, 102], more(x, y) * 0.35 * dots(x, y) + dots(y, x) * 0.16) }; },
-    paving: () => { const tone = Array.from({ length: 512 }, random(111)); const dots = speck(112); return { metres: 1.6, gloss: 0.92, paint: (x, y) => { const row = Math.floor(y / 32); const sx = (x + (row % 2) * 32) % SIZE; return y % 32 < 1.5 || sx % 64 < 1.5 ? [128, 122, 114] : mix(mix([186, 178, 166], [164, 155, 143], tone[row * 9 + Math.floor(sx / 64)]), [140, 132, 122], dots(x, y) * 0.25); } }; },
-  };
-  const pictures = new Map(); // made once for the page, shared by all views
-  function picture(name) {
-    if (!pictures.has(name)) {
-      const { metres, gloss, paint, high } = SURFACES[name]();
-      const data = new Uint8Array(SIZE * SIZE * 4);
-      for (let y = 0; y < SIZE; y += 1) for (let x = 0; x < SIZE; x += 1) { const c = paint(x, y); const n = (y * SIZE + x) * 4; data[n] = c[0]; data[n + 1] = c[1]; data[n + 2] = c[2]; data[n + 3] = 255; }
-      let slopes = null;
-      if (high) {
-        slopes = new Uint8Array(SIZE * SIZE * 4);
-        for (let y = 0; y < SIZE; y += 1) for (let x = 0; x < SIZE; x += 1) {
-          const [dx, dy] = [high((x + SIZE - 1) % SIZE, y) - high((x + 1) % SIZE, y), high(x, (y + SIZE - 1) % SIZE) - high(x, (y + 1) % SIZE)];
-          const long = Math.hypot(dx * 0.6, dy * 0.6, 1);
-          slopes.set([((dx * 0.6) / long) * 127 + 128, ((dy * 0.6) / long) * 127 + 128, 127 / long + 128, 255], (y * SIZE + x) * 4);
-        }
-      }
-      pictures.set(name, { metres, gloss, data, slopes });
-    }
-    return pictures.get(name);
-  }
-
   // ---- one floor as solids, sorted by surface --------------------------------------------------
   const PAINT = 0xf4f1ea;
   const [FRAME, CAP] = [0x39424d, 0x59636f];
@@ -202,6 +115,7 @@ const building3d = (() => {
     return [above, below, look.edge ?? (look.lower || look.lower_surface ? edge || 1.05 : edge), a, b];
   };
   const sideOf = (along, k) => (along ? (k > 0 ? "N" : "S") : k > 0 ? "W" : "E"); // of a room, for a wall that looks to k
+  const LAP = 0.002; // pieces of one wall lie over each other by so much: where they only touch, points of the sky shine through while somebody moves
   /** The inside of a wall, seen from `room`: c is where it stands, k the side it looks to. Light changes along it. */
   function inner(pile, along, t0, t1, c, k, y0, y1, base, room, lit) {
     const at = lit(room);
@@ -209,7 +123,8 @@ const building3d = (() => {
     const draw = (look) => { const [upper, lower, edge, above, below] = paintOf(room, look); for (const [a, b, color, surface] of [[y0, Math.min(y1, edge), lower, below], [Math.max(y0, edge), y1, upper, above]]) {
       if (b - a < 0.005) continue;
       const [nu, nv] = [Math.max(1, Math.ceil((t1 - t0) / 0.4)), Math.max(1, Math.ceil((b - a) / 0.3))];
-      pile.lightedBy(room, surface, color, (solids) => solids.sheet(along ? [t0, base + a, c] : [c, base + a, t0], along ? [t1 - t0, 0, 0] : [0, 0, t1 - t0], [0, b - a, 0], nu, nv, normal, color, (p) => [along ? p[0] : p[2], p[1]],
+      const [s0, s1, h0, h1] = [t0 - LAP, t1 + LAP, a - (a === y0 && a > 0.01 ? LAP : 0), b + (b === y1 ? LAP : 0)];
+      pile.lightedBy(room, surface, color, (solids) => solids.sheet(along ? [s0, base + h0, c] : [c, base + h0, s0], along ? [s1 - s0, 0, 0] : [0, 0, s1 - s0], [0, h1 - h0, 0], nu, nv, normal, color, (p) => [along ? p[0] : p[2], p[1]],
         (p) => at(p[0], p[1] - base, p[2], along ? 0 : k, 0, along ? k : 0)));
     } };
     if (room) pile.piece(room, "wall", sideOf(along, k), draw, sideOf(along, k)); else draw(NONE);
@@ -241,9 +156,10 @@ const building3d = (() => {
       const ends = lit ? `${side && w.corner[0] && t0 === from ? (along ? "x" : "z") : ""}${side && w.corner[1] && t1 === to ? (along ? "X" : "Z") : ""}` : both; // with light, the edges of windows are made below
       const light = { foot: shade(y0), top: shade(y1) };
       if (side) {
-        front((s, color) => across(pile.on(s), along, t0, t1, c0, c1, base + y0, base + y1, color, { faces: outer + ends }));
+        const [a0, a1] = [t0 === from && w.corner[0] ? t0 : t0 - LAP, t1 === to && w.corner[1] ? t1 : t1 + LAP];
+        front((s, color) => across(pile.on(s), along, a0, a1, c0, c1, base + y0 - LAP, base + y1 + (y1 === high && high < full ? 0 : LAP), color, { faces: outer + ends }));
         if (!closed && lit && high === full) across(pile.on("block"), along, t0 === from ? t0 - 0.13 : t0, t1 === to ? t1 + 0.13 : t1, c0 + 0.06, c1 - 0.06, base + y0, y1 === high ? base + y1 + 0.1 : base + y1, 0); // nobody sees it, but it keeps the sun out of the corners
-        if (!closed && lit) inner(pile, along, t0, t1, out < 0 ? c1 : c0, -out, y0, y1, base, w.a || w.b, lit);
+        if (!closed && lit) inner(pile, along, t0, t1, (out < 0 ? c1 : c0) - out * 0.006, -out, y0, y1, base, w.a || w.b, lit); // a little before the end of another wall that meets it from outside
         else if (!closed) innerPlain(pile, along, t0, t1, out < 0 ? c1 : c0, -out, y0, y1, base, w.a || w.b, shade);
       } else if (lit) {
         inner(pile, along, t0, t1, c0, -1, y0, y1, base, w.a, lit);
@@ -823,7 +739,10 @@ const building3d = (() => {
     const info = gl.getExtension("WEBGL_debug_renderer_info");
     const chip = String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER) || "");
     const noChip = /swiftshader|llvmpipe|softpipe|basic render|software/i.test(chip);
-    let level = options.level ?? (noChip ? 3 : (navigator.deviceMemory || 8) <= 2 || (navigator.hardwareConcurrency || 8) <= 2 ? 2 : 0);
+    const small = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches; // a phone or a tablet: less memory, and a battery
+    let level = options.level ?? (noChip ? 4 : (navigator.deviceMemory || 8) <= 2 || (navigator.hardwareConcurrency || 8) <= 2 ? 3 : small || (navigator.deviceMemory || 8) <= 4 ? 1 : 0);
+    let pace = null; // how many points the picture has while somebody moves
+    let rests = false; // nobody moves: the picture has all its points
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.shadowMap.type = THREE.PCFShadowMap;
     renderer.shadowMap.autoUpdate = false;
@@ -944,7 +863,7 @@ const building3d = (() => {
         glass: () => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.06, metalness: 0.1, transparent: true, opacity: 0.28, depthWrite: false }),
 dark_glass: () => (LEVELS[level].plain ? new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.12, metalness: 0.9, envMap: openAir, envMapIntensity: 1.15 }) : roomsBehindGlass()),
         distant: () => new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }),
-        foliage: () => { const m = printed(buildingPictures.foliage(canvasOf()), 256, 256); m.alphaTest = 0.4; m.side = THREE.DoubleSide; m.roughness = 0.9; m.envMapIntensity = 0.6; m.onBeforeCompile = (shader) => { shader.fragmentShader = shader.fragmentShader.replace("#include <normal_fragment_begin>", "#include <normal_fragment_begin>\nnormal = normalize(vNormal);"); }; return m; },
+        foliage: () => { const { sheets } = LEVELS[level]; const m = printed(buildingPictures.foliage(canvasOf(), sheets), 256 * sheets, 256 * sheets); m.alphaTest = 0.4; m.alphaToCoverage = !noChip; m.side = THREE.DoubleSide; m.roughness = 0.9; m.envMapIntensity = 0.6; m.onBeforeCompile = (shader) => { shader.fragmentShader = shader.fragmentShader.replace("#include <normal_fragment_begin>", "#include <normal_fragment_begin>\nnormal = normalize(vNormal);"); }; return m; },
         ceiling: () => new THREE.MeshBasicMaterial({ vertexColors: true }), lamp: () => new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false }),
         shade: () => new THREE.ShaderMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
           vertexShader: "attribute vec3 color; varying float dark; void main() { dark = color.r; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }", fragmentShader: "varying float dark; void main() { gl_FragColor = vec4(0.05, 0.04, 0.03, dark * dark * 0.42); }" }),
@@ -953,22 +872,30 @@ dark_glass: () => (LEVELS[level].plain ? new THREE.MeshStandardMaterial({ vertex
       const plainName = bare(surface);
       const size = Number(/@([\d.]+)/.exec(surface)?.[1] || 1);
       if (surface !== plainName && plainOnes[plainName]) m = plainOnes[plainName]();
-      else if (surface === "pictures") m = printed(buildingPictures.sheet(canvasOf()), buildingPictures.WIDE, buildingPictures.HIGH);
+      else if (surface === "pictures") { const { sheets } = LEVELS[level]; m = printed(buildingPictures.sheet(canvasOf(), sheets), buildingPictures.WIDE * sheets, buildingPictures.HIGH * sheets); }
       else if (plainOnes[surface]) m = plainOnes[surface]();
       else {
-        const p = picture({ roof: "concrete", cloth: "weave", wood_of_things: "grain" }[plainName] || plainName);
-        const texture = (data, space) => { const t = new THREE.DataTexture(data, SIZE, SIZE); t.wrapS = THREE.RepeatWrapping; t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.colorSpace = space; t.anisotropy = Math.min(noChip ? 1 : 4, renderer.capabilities.getMaxAnisotropy()); t.repeat.set(1 / (p.metres * size), 1 / (p.metres * size)); t.needsUpdate = true; return t; };
+        const name = { roof: "concrete", cloth: "weave", wood_of_things: "grain" }[plainName] || plainName;
+        const { detail, edges, plain } = LEVELS[level];
+        const p = buildingSurfaces.picture(name, options.still && options.detail ? buildingSurfaces.need(name, detail) : 1);
+        const texture = (data, space) => { const t = new THREE.DataTexture(data, p.size, p.size); t.wrapS = THREE.RepeatWrapping; t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.colorSpace = space; t.anisotropy = Math.min(edges, renderer.capabilities.getMaxAnisotropy()); t.repeat.set(1 / (p.metres * size), 1 / (p.metres * size)); t.needsUpdate = true; return t; };
         m = new THREE.MeshStandardMaterial({ vertexColors: true, map: texture(p.data, THREE.SRGBColorSpace), roughness: p.gloss });
-        if (p.slopes && !LEVELS[level].plain) m.normalMap = texture(p.slopes, THREE.NoColorSpace);
+        if (p.slopes && !plain) m.normalMap = texture(p.slopes, THREE.NoColorSpace);
+        if (detail > 1 && !options.still) { // the finer one comes when nobody moves; floors with shadows of their own use the same picture
+          const swap = (t, data, size_) => { t.dispose(); t.image = { data, width: size_, height: size_ }; t.needsUpdate = true; };
+          const off = buildingSurfaces.finer(name, detail, (q) => { later.delete(off); swap(m.map, q.data, q.size); if (m.normalMap) swap(m.normalMap, q.slopes, q.size); pace?.busy(3); again(); }, () => Boolean(waiting || turning));
+          later.add(off);
+        }
       }
       materials.set(surface, m);
       return m;
     }
+    const later = new Set(); // what calls off the finer pictures that are still being made
     const canvasOf = options.canvas || (() => document.createElement("canvas"));
     /** A drawn sheet as a material. */
     function printed(data, wide, high) {
       const map = new THREE.DataTexture(new Uint8Array(data.buffer), wide, high);
-      map.magFilter = THREE.LinearFilter; map.minFilter = THREE.LinearMipmapLinearFilter; map.generateMipmaps = true; map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy()); map.needsUpdate = true;
+      map.magFilter = THREE.LinearFilter; map.minFilter = THREE.LinearMipmapLinearFilter; map.generateMipmaps = true; map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = Math.min(Math.max(8, LEVELS[level].edges), renderer.capabilities.getMaxAnisotropy()); map.needsUpdate = true;
       return new THREE.MeshStandardMaterial({ vertexColors: true, map, roughness: 0.55 });
     }
     /**
@@ -998,8 +925,8 @@ dark_glass: () => (LEVELS[level].plain ? new THREE.MeshStandardMaterial({ vertex
             float which = chance(cell + level * 17.0 + vPane * 5.0 + dot(vWall, vec3(3.0, 5.0, 7.0)));
             float deep = 3.4 + which * 2.5;
             float tb = deep / into;
-            float ts = ((da > 0.0 ? (cell + 1.0) * 4.2 : cell * 4.2) - a) / (abs(da) < 0.001 ? 0.001 : da);
-            float th = ((way.y > 0.0 ? storey - 0.35 : 0.0) - h) / (abs(way.y) < 0.001 ? 0.001 : way.y);
+            float ts = da > 0.0 ? ((cell + 1.0) * 4.2 - a) / max(da, 0.001) : (a - cell * 4.2) / max(-da, 0.001);
+            float th = way.y > 0.0 ? max(0.0, storey - 0.35 - h) / max(way.y, 0.001) : h / max(-way.y, 0.001);
             float t = min(tb, min(ts, th));
             float z = t * into / deep;
             vec3 wall = mix(vec3(0.42, 0.38, 0.31), vec3(0.34, 0.38, 0.40), chance(which * 9.0));
@@ -1016,6 +943,7 @@ dark_glass: () => (LEVELS[level].plain ? new THREE.MeshStandardMaterial({ vertex
               if (t == tb && abs(y - 1.6) < 0.35 && abs(fract(x / 2.6) - 0.5) < 0.2) c = mix(vec3(0.16, 0.30, 0.25), vec3(0.5, 0.42, 0.3), step(0.5, chance(which * 5.0)));
             }
             c *= mix(0.85, 0.22, clamp(z, 0.0, 1.0)) * (on > 0.5 ? 1.5 : 0.8);
+            if (t == ts) c *= 0.3 + 0.7 * smoothstep(0.0, 0.6, z * deep); // where two rooms meet behind a pane there is no bright line
             float blind = 2.62 - chance(vPane * 13.0 + cell) * 1.3; // and in some the blind is half down
             if (h > blind && chance(vPane * 3.0 + cell * 2.0) > 0.42) c = vec3(0.50, 0.46, 0.38) * (0.8 + 0.2 * step(0.35, fract(h * 9.0)));
             return c;
@@ -1115,10 +1043,11 @@ dark_glass: () => (LEVELS[level].plain ? new THREE.MeshStandardMaterial({ vertex
     function setDoor(d, share) {
       if (d.share === share) return;
       d.share = share;
+      const wide = buildingSharp.ease(share); // it starts slowly and comes to rest slowly
       const into = d.slides ? 0 : -d.o.into * 0.022;
       for (const { hinge, k, mesh, n } of d.leaves) {
-        const t = d.slides ? hinge - k * d.long * share * 0.97 : hinge;
-        spin.makeRotationY(d.slides ? buildingLive.turnOf(d, k, 0) : buildingLive.turnOf(d, k, share)).setPosition(d.w.along ? t : d.at + into, d.base, d.w.along ? d.at + into : t);
+        const t = d.slides ? hinge - k * d.long * wide * 0.97 : hinge;
+        spin.makeRotationY(d.slides ? buildingLive.turnOf(d, k, 0) : buildingLive.turnOf(d, k, wide)).setPosition(d.w.along ? t : d.at + into, d.base, d.w.along ? d.at + into : t);
         mesh.setMatrixAt(n, spin);
         mesh.instanceMatrix.needsUpdate = true;
       }
@@ -1144,30 +1073,48 @@ dark_glass: () => (LEVELS[level].plain ? new THREE.MeshStandardMaterial({ vertex
         group.userData.by.set(surface, mesh);
       }
       if (texts.length) {
-        const sheet = buildingPictures.signs(canvasOf(), texts);
+        const { sheets } = LEVELS[level];
+        const sheet = buildingPictures.signs(canvasOf(), texts, sheets);
         const solids = new Solids();
         signs.forEach((put) => put(solids, sheet));
-        const material = printed(sheet.data, sheet.wide, sheet.high);
+        const material = printed(sheet.data, sheet.wide * sheets, sheet.high * sheets);
         floors.push(material);
         group.add(new THREE.Mesh(geometryOf(solids), material));
       }
       group.userData.floors = floors; // materials of this floor only
-      if (inside && contact) group.userData.things = things; else putThings(group, things, grade);
+      if (inside && contact) group.userData.things = things; else putThings(group, things, !grade && contact && fineEnough(things) ? "fine" : grade);
       return group;
+    }
+    const MANY = 1600000; // triangles that a good device draws in time
+    /** Whether all these things can be finely made: on a good device, unless it is a very large floor. */
+    function fineEnough(things) {
+      if (level) return false;
+      let sum = 0;
+      for (const t of things) if (!PLANTS.test(t.name) && (sum += bodyOf(t.name, "fine").geometry.index.count / 3) > MANY) return false;
+      return true;
     }
     // Inside, the things that are close are the fine ones; the others are too small on the screen for that.
     let close = null; // {group, x, y, floor}
     function nearThings(anyway = false) {
-      if (!anyway && close && inside && Math.hypot(close.x - inside.x, close.y - inside.y) < 1.5) return false;
-      if (close) { world.remove(close.group); close.group.children.forEach((m) => m.dispose()); close = null; }
+      if (!anyway && close && inside && Math.hypot(close.x - inside.x, close.y - inside.y) < 1) return false;
       const all = inside && kept.get(`inside ${inside.floor}`)?.userData.things;
+      const room = all ? plan.on(inside.floor).findIndex((p) => holds(p, inside.x, inside.y)) : -1;
+      const { fine } = LEVELS[level];
+      const [near, others] = [[], []];
+      const was = anyway ? null : close?.near;
+      for (const t of all || []) {
+        const far = Math.hypot(t.x - inside.x, t.y - inside.y);
+        if (far < fine || (was?.has(t) && far < fine + 2.5)) near.push(t); // what is fine stays so for a while, so that nothing changes to and fro
+        else if (t.room === room || far < Math.max(14, fine)) others.push(t); // through an open door one does not see further
+      }
+      const same = (a, b) => a.size === b.length && b.every((t) => a.has(t));
+      if (!anyway && close && all && same(close.near, near) && same(close.others, others)) { close.x = inside.x; close.y = inside.y; return false; }
+      pace?.busy(2);
+      if (close) { world.remove(close.group); close.group.children.forEach((m) => m.dispose()); close = null; }
       if (!all) return false;
-      close = { group: new THREE.Group(), x: inside.x, y: inside.y };
-      const room = plan.on(inside.floor).findIndex((p) => holds(p, inside.x, inside.y));
-      const seen = all.filter((t) => t.room === room || Math.hypot(t.x - inside.x, t.y - inside.y) < 14); // through an open door one does not see further
-      const isNear = (t) => Math.hypot(t.x - inside.x, t.y - inside.y) < LEVELS[level].fine;
-      putThings(close.group, seen.filter(isNear), "fine");
-      putThings(close.group, seen.filter((t) => !isNear(t)), false);
+      close = { group: new THREE.Group(), x: inside.x, y: inside.y, near: new Set(near), others: new Set(others) };
+      putThings(close.group, near, "fine");
+      putThings(close.group, others, false);
       world.add(close.group);
       if (marked) mark();
       return true;
@@ -1241,6 +1188,8 @@ dark_glass: () => (LEVELS[level].plain ? new THREE.MeshStandardMaterial({ vertex
     let middle = null; // what the view turns around, if not the middle of the building
     const now = { yaw: look.yaw, pitch: look.pitch, far: 0, x: 0, y: 0, z: 0, fov: 32 }; // on the screen
     let want = { ...now };
+    const speeds = {}; // how fast each of them changes
+    const arrive = () => { Object.assign(now, want); for (const key of Object.keys(now)) speeds[key] = 0; };
     let shown = null; // the scene that is drawn
     let mode = "";
     let bounds = null;
@@ -1366,25 +1315,34 @@ dark_glass: () => (LEVELS[level].plain ? new THREE.MeshStandardMaterial({ vertex
     }
 
     // ---- one picture --------------------------------------------------------------------------------
-    const stats = { level, chip, built: 0, drawn: 0, triangles: 0, calls: 0 };
+    const stats = { level, chip, ratio: 0, cost: 0, built: 0, drawn: 0, triangles: 0, calls: 0 };
     let sunFrom = null; // where somebody stood when the shadows were calculated
     let shadowsOld = true; // the shadows have to be calculated again
     function size() {
       const box = options.size || canvas.getBoundingClientRect();
-      const ratio = Math.min(options.ratio || window.devicePixelRatio || 1, LEVELS[level].ratio);
       if (!box.width || !box.height) return null;
       const [w, h] = [Math.round(box.width), Math.round(box.height)];
+      const sharp = options.ratio || window.devicePixelRatio || 1;
+      if (pace?.own !== sharp) begins(sharp);
+      const ratio = options.ratio ? sharp : rests ? buildingSharp.still({ own: sharp, wide: w, high: h, most: small ? 5e6 : 8.5e6, cost: stats.cost, moment: 90 }) : options.fixed ? sharp : pace.ratio();
       if (size.is !== `${w} ${h} ${ratio}`) {
         size.is = `${w} ${h} ${ratio}`;
-        renderer.setPixelRatio(ratio);
-        renderer.setSize(w, h, false);
+        renderer.setDrawingBufferSize(w, h, ratio);
         camera.aspect = w / h;
-        const sharp = options.ratio || window.devicePixelRatio || 1;
-        names.width = Math.round(w * sharp);
-        names.height = Math.round(h * sharp);
+        stats.ratio = ratio;
+        if (names.width !== Math.round(w * sharp) || names.height !== Math.round(h * sharp)) { names.width = Math.round(w * sharp); names.height = Math.round(h * sharp); }
         size.sharp = sharp;
       }
       return [w, h];
+    }
+    /** Starts to find out how many points this device can draw in time. `start`: with which share of them. */
+    function begins(own_, start = 0) { pace = { own: own_, ...buildingSharp.make({ own: own_, least: LEVELS[level].least, start }) }; }
+    let settling = 0;
+    /** Nothing moves any more: in a moment the picture is drawn again with all its points. */
+    function settle() {
+      clearTimeout(settling);
+      if (options.still || rests || disposed) return;
+      settling = setTimeout(() => { if (waiting || disposed || !plan) return; rests = true; paint(); }, turning ? 240 : 130);
     }
     function paint() {
       const box = size();
@@ -1407,6 +1365,7 @@ dark_glass: () => (LEVELS[level].plain ? new THREE.MeshStandardMaterial({ vertex
       paint();
       gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
       stats.drawn = performance.now() - start;
+      stats.cost = stats.drawn / Math.max(0.05, (gl.drawingBufferWidth * gl.drawingBufferHeight) / 1e6);
       return stats.drawn;
     }
     function lower(to = level + 1) {
@@ -1417,6 +1376,8 @@ dark_glass: () => (LEVELS[level].plain ? new THREE.MeshStandardMaterial({ vertex
       if (was.plain !== LEVELS[level].plain) { // the fine materials cost a slow device too much as well
         forget();
         nearThings(true);
+        later.forEach((off) => off());
+        later.clear();
         materials.forEach((m) => { m.map?.dispose(); m.normalMap?.dispose(); m.dispose(); });
         materials.clear();
         shapes.forEach((b) => b.geometry.dispose());
@@ -1425,12 +1386,14 @@ dark_glass: () => (LEVELS[level].plain ? new THREE.MeshStandardMaterial({ vertex
         build();
       } else nearThings(true);
       light();
+      if (pace) begins(pace.own, pace.ratio() / pace.own);
       return true;
     }
 
     let waiting = 0;
     let last = 0;
-    let times = [];
+    let soft = 0; // so long the view goes to its place slowly, after somebody has sat down for example
+    const swing = buildingSharp.glide();
     /** Goes on until the view has arrived where it should be. */
     function frame(time) {
       waiting = 0;
@@ -1440,25 +1403,25 @@ dark_glass: () => (LEVELS[level].plain ? new THREE.MeshStandardMaterial({ vertex
       let left = Math.min(step, 500);
       if (live) do { goesOn = live.frame(Math.min(left, 100) / 1000); left -= 100; } while (left > 0);
       const shows = own ? own.frame(Math.min(step, 100) / 1000, inside && { floor: inside.floor, x: inside.x, y: inside.y, room: live?.roomNow()?.id }) : false;
-      const k = calm ? 1 : 1 - Math.exp(-Math.min(step, 60) / 70);
+      const by = swing.goesOn(Math.min(step, 60));
+      if (by) { swung(...by); aim(); if (!inside) arrive(); goesOn = true; }
+      soft = Math.max(0, soft - step);
       let moving = false;
       for (const key of Object.keys(now)) {
         const gap = want[key] - now[key];
-        if (Math.abs(gap) < (key === "yaw" || key === "pitch" ? 0.0015 : 0.01) || k === 1) now[key] = want[key];
-        else { now[key] += gap * k; moving = true; }
+        const turns = key === "yaw" || key === "pitch";
+        if (calm || (Math.abs(gap) < (turns ? 0.0004 : 0.002) && Math.abs(speeds[key] || 0) < 0.00003)) { now[key] = want[key]; speeds[key] = 0; }
+        else { [now[key], speeds[key]] = buildingSharp.spring(now[key], want[key], speeds[key] || 0, Math.min(step, 60), soft ? 260 : !inside ? 110 : turns ? 70 : 90); moving = true; }
       }
+      if (moving || goesOn) rests = false;
       paint();
-      if (last && step < 8000 && !paced) times.push(step); // longer than that: the page was in the background
+      const says = last && step < 8000 && !paced ? pace.took(step) : ""; // longer than that: the page was in the background
       paced = Boolean(shows) && !moving && !goesOn; // then it is not the device that takes its time
       last = moving || goesOn || shows ? time : 0;
-      const crawls = times.length >= 4 && times.slice(-4).every((t) => t > 300); // nobody waits for ten such pictures
-      if (times.length >= 10 || crawls) {
-        const usual = crawls ? 300 : [...times].sort((a, b) => a - b)[5];
-        times = [];
-        if (usual > SLOW && !options.fixed && !lower() && usual > TOO_SLOW) tell({ slow: true });
-      }
+      if (says === "lower" && !options.fixed) { const { usual } = pace; if (!lower() && usual() > TOO_SLOW) tell({ slow: true }); }
       if (moving || goesOn) again();
       else if (shows && !waiting) pause = setTimeout(again, shows === "slow" ? 250 : 50); // a video needs no more than twenty pictures a second
+      else if (!waiting) settle();
     }
     let pause = 0;
     let paced = false;
@@ -1570,12 +1533,16 @@ dark_glass: () => (LEVELS[level].plain ? new THREE.MeshStandardMaterial({ vertex
       }
       return again();
     }
-    const again = () => { clearTimeout(pause); if (!waiting && !options.still) waiting = requestAnimationFrame(frame); };
+    const again = () => { clearTimeout(pause); clearTimeout(settling); if (!waiting && !options.still) waiting = requestAnimationFrame(frame); };
+    /** The next picture comes up softly, when it has nothing to do with the one before. */
+    function fade() { if (!calm && !options.still) for (const c of [canvas, names]) c.animate?.([{ opacity: 0.15 }, { opacity: 1 }], { duration: 320, easing: "ease-out" }); }
+    let begun = false; // something has been drawn
     function go(jump = false) {
       aim();
-      if (now.far && !want.far) { now.far = 0; now.fov = want.fov; Object.assign(now, want); } // into the building: at once, not through its walls
-      else if (jump || !now.far) Object.assign(now, want);
-      if (options.still) { Object.assign(now, want); if (!options.quiet) paint(); } else again();
+      if (begun && Boolean(now.far) !== Boolean(want.far)) { arrive(); fade(); } // into the building and out of it: at once, not through its walls
+      else if (jump || !begun) arrive();
+      begun = true;
+      if (options.still) { arrive(); if (!options.quiet) paint(); } else again();
     }
 
     // ---- what is there -----------------------------------------------------------------------------------
@@ -1584,12 +1551,20 @@ dark_glass: () => (LEVELS[level].plain ? new THREE.MeshStandardMaterial({ vertex
       const { x0, x1, y0, y1, z0, z1 } = bounds;
       const whole = Math.hypot(x1 - x0, y1 - y0, z1 - z0) / 2 + 2;
       const room = inside && plan.on(inside.floor).find((p) => holds(p, inside.x, inside.y));
-      const r = room ? Math.min(whole, Math.max(12, Math.hypot(Math.max(inside.x - room.x, room.x + room.w - inside.x), Math.max(inside.y - room.y, room.y + room.d - inside.y)) + 4)) : whole; // inside only this room: sharper edges of the sun on the floor
-      const [cx, cy, cz] = r < whole ? [inside.x, (y0 + y1) / 2, inside.y] : [(x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2];
+      const r = room ? Math.min(whole, 2 * Math.ceil(0.5 * Math.max(12, Math.hypot(Math.max(inside.x - room.x, room.x + room.w - inside.x), Math.max(inside.y - room.y, room.y + room.d - inside.y)) + 4))) : whole; // inside only this room: sharper edges of the sun on the floor
+      let [cx, cy, cz] = r < whole ? [inside.x, (y0 + y1) / 2, inside.y] : [(x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2];
       sunFrom = inside ? [inside.x, inside.y] : null;
-      sun.target.position.set(cx, cy, cz);
       const up = Math.max(r * 2, 30);
       const lower = (inside ? 0.55 : 0.78) * air.low; // a lower sun reaches further into the rooms
+      if (shadow) { // the shadows move on by whole points of their picture, so that their edges do not shiver when somebody walks
+        const way = new THREE.Vector3(-0.52, lower, 0.62).normalize();
+        const right = new THREE.Vector3(0, 1, 0).cross(way).normalize();
+        const above = way.clone().cross(right);
+        const at = new THREE.Vector3(cx, cy, cz);
+        for (const axis of [right, above]) { const point = (2 * r) / shadow; const along = at.dot(axis); at.addScaledVector(axis, Math.round(along / point) * point - along); }
+        [cx, cy, cz] = [at.x, at.y, at.z];
+      }
+      sun.target.position.set(cx, cy, cz);
       sun.position.set(cx - 0.52 * up, cy + lower * up, cz + 0.62 * up);
       const was = sun.castShadow;
       sun.castShadow = shadow > 0;
@@ -1599,6 +1574,7 @@ dark_glass: () => (LEVELS[level].plain ? new THREE.MeshStandardMaterial({ vertex
         Object.assign(sun.shadow.camera, { left: -r, right: r, top: r, bottom: -r, near: 1, far: up * 2.2 });
         sun.shadow.camera.updateProjectionMatrix();
         if (sun.shadow.mapSize.x !== shadow) { sun.shadow.mapSize.set(shadow, shadow); sun.shadow.map?.dispose(); sun.shadow.map = null; }
+        sun.shadow.radius = shadow > 2048 ? 1.7 : 1;
         sun.shadow.bias = -0.0004;
         sun.shadow.normalBias = inside ? 0.005 : Math.max(0.02, (r * 2.8) / shadow);
       }
@@ -1621,6 +1597,7 @@ dark_glass: () => (LEVELS[level].plain ? new THREE.MeshStandardMaterial({ vertex
     }
     function build() {
       const start = performance.now();
+      pace?.busy(3);
       const { floors, storey } = plan;
       tall.value = storey;
       dome.material.uniforms.clouds.value = LEVELS[level].plain ? 0 : 1;
@@ -1674,7 +1651,7 @@ dark_glass: () => (LEVELS[level].plain ? new THREE.MeshStandardMaterial({ vertex
       shown = next;
       mode = nextMode;
       if (inside && inside.floor !== next.floor && (chosenFloor || !live)) { inside = null; mode = next.outside ? "outside" : "open"; }
-      if (changed) { build(); light(); } else if (nearThings()) light(); // into another room of the same floor
+      if (changed) { rests = false; build(); light(); } else if (nearThings()) light(); // into another room of the same floor
       if (!turned) { // a house is looked at from the side, a floor from above, and a long one lies along a narrow screen
         look.pitch = mode === "outside" ? 0.42 : 0.72;
         look.yaw = camera.aspect < 1.05 && plan.size.w > plan.size.d * 1.3 ? -1.2 : -0.6;
@@ -1684,7 +1661,8 @@ dark_glass: () => (LEVELS[level].plain ? new THREE.MeshStandardMaterial({ vertex
       go(first);
       if (first && !options.fixed) { // find out what this device can do, before anybody waits for it
         let took = measure();
-        while (took > SLOW * 1.4 && lower(took > 260 ? LEVELS.length - 1 : level + 1)) took = measure();
+        while (took > SLOW && lower(took > 260 ? LEVELS.length - 1 : level + 1)) took = measure();
+        begins(pace.own, (pace.ratio() / pace.own) * Math.sqrt(12 / Math.max(2, took)));
         if (took > TOO_SLOW) tell({ slow: true });
       }
     }
@@ -1699,6 +1677,8 @@ dark_glass: () => (LEVELS[level].plain ? new THREE.MeshStandardMaterial({ vertex
       else { turned = true; look.yaw += yaw; look.pitch = Math.max(0.08, Math.min(1.5, look.pitch + pitch)); }
     };
     const nearer = (by) => { look.zoom = Math.max(0.5, Math.min(9, look.zoom * by)); };
+    /** The view turns with the finger, or goes on turning after it: by so many points of the page. */
+    const swung = (dx, dy) => (inside ? turnBy(dx * 0.005, dy * 0.004) : turnBy(-dx * 0.008, dy * 0.006));
     /** After somebody has moved: what is near is finer, and the light goes with them. */
     function moved() {
       if (nearThings() || (sunFrom && Math.hypot(inside.x - sunFrom[0], inside.y - sunFrom[1]) > 5)) light();
@@ -1713,6 +1693,7 @@ dark_glass: () => (LEVELS[level].plain ? new THREE.MeshStandardMaterial({ vertex
     }
     const STEPS = { left: [-0.2, 0], right: [0.2, 0], up: [0, 0.12], down: [0, -0.12] };
     function move(name) {
+      swing.stop();
       if (inside && live && !STEPS[name]) return void live.stride(name === "closer" ? 1 : -1);
       if (inside) {
         if (STEPS[name]) turnBy(-STEPS[name][0] * 1.5, STEPS[name][1]);
@@ -1724,7 +1705,9 @@ dark_glass: () => (LEVELS[level].plain ? new THREE.MeshStandardMaterial({ vertex
     /** Into the building: into this room, through its door. Without a part back out again. */
     function stand(part) {
       live?.halt();
+      swing.stop();
       if (!part) { inside = null; draw(); return; }
+      const wasIn = Boolean(inside);
       const door = part.doors[0];
       let [x, y, yaw] = [part.x + part.w / 2, part.y + part.d / 2, 0];
       if (door) {
@@ -1738,6 +1721,7 @@ dark_glass: () => (LEVELS[level].plain ? new THREE.MeshStandardMaterial({ vertex
       }
       inside = { x, y, floor: part.floor, yaw, pitch: -0.08 };
       draw();
+      if (wasIn) { go(true); fade(); }
     }
     /** The ray through a place on the canvas. */
     function rayAt(clientX, clientY) {
@@ -1781,6 +1765,7 @@ dark_glass: () => (LEVELS[level].plain ? new THREE.MeshStandardMaterial({ vertex
     const on = {
       pointerdown(e) {
         fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        swing.stop();
         canvas.setPointerCapture(e.pointerId);
         turning = fingers.size === 1 ? { x: e.clientX, y: e.clientY, far: 0, shift: e.button === 2 || e.shiftKey } : { ...spread(), two: true, far2: spread().far };
       },
@@ -1796,17 +1781,18 @@ dark_glass: () => (LEVELS[level].plain ? new THREE.MeshStandardMaterial({ vertex
           const [dx, dy] = [e.clientX - turning.x, e.clientY - turning.y];
           turning = { ...turning, x: e.clientX, y: e.clientY, far: turning.far + Math.abs(dx) + Math.abs(dy) };
           if (turning.shift && !inside) shift(dx, dy);
-          else if (inside) turnBy(dx * 0.005, dy * 0.004);
-          else turnBy(-dx * 0.008, dy * 0.006);
+          else { swung(dx, dy); swing.moves(dx, dy, e.timeStamp); }
         }
+        rests = false;
         go();
-        if (!inside) Object.assign(now, want); // under the finger there is no delay
+        if (!inside) arrive(); // under the finger there is no delay
       },
       pointerup(e) {
         fingers.delete(e.pointerId);
         const { far, two } = turning || { far: 9 };
         if (fingers.size) return;
         turning = null;
+        if (!two && far > 6 && !calm && swing.leaves(e.timeStamp)) again();
         if (two || far > 6 || e.button === 2) return;
         const ray = rayAt(e.clientX, e.clientY);
         if (inside && live) return void live.pressed(ray);
@@ -1843,9 +1829,9 @@ dark_glass: () => (LEVELS[level].plain ? new THREE.MeshStandardMaterial({ vertex
     function toPart(p) { if (p && !inside && look.zoom > 1.2) { middle = [p.x + p.w / 2, (p.floor - 1) * plan.storey + 1, p.y + p.d / 2]; go(); } }
 
     if (options.live) live = buildingInside({ THREE, plan: () => plan, inside: () => inside, set: (v) => { inside = v; }, kept, group, again, go, draw, moved, where, setDoor, stays, dark, tell, calm, now: () => now, camera, storey: () => plan.storey, EYES,
-      relight, shadows: () => { shadowsOld = true; }, still: options.still, holds, prepare: (f) => { if (!kept.has(`inside ${f}`)) { group(`inside ${f}`, () => openFloor(plan, f, true, LEVELS[level].plain, { live: true, dark })).visible = false; } } });
+      relight, shadows: () => { shadowsOld = true; }, still: options.still, holds, soft: (ms) => { soft = ms; }, fade, carry: (dx, dy, turn) => { now.x += dx; now.z += dy; now.yaw += turn; }, smooth: () => LEVELS[level].shadow > 2048 && !options.fixed && pace.usual() < 18, prepare: (f) => { if (!kept.has(`inside ${f}`)) { group(`inside ${f}`, () => openFloor(plan, f, true, LEVELS[level].plain, { live: true, dark })).visible = false; } } });
     return { pick, pieces, paletteOf, spotOf, mark, draw, look, move, stand, live, own, rayAt, partAt, plan: () => plan, go: () => go(), here: () => inside, toPart, stats, measure, paint, isInside: () => Boolean(inside),
-      dispose() { disposed = true; cancelAnimationFrame(waiting); clearTimeout(pause); clearTimeout(shines); own?.dispose(); clearTimeout(lostTimer); for (const [name, does] of Object.entries(on)) canvas.removeEventListener(name, does); forget(); materials.forEach((m) => { m.map?.dispose(); m.normalMap?.dispose(); m.dispose(); }); shapes.forEach((s) => s.geometry.dispose()); openAir.dispose(); indoors?.dispose(); renderer.dispose(); } };
+      dispose() { disposed = true; cancelAnimationFrame(waiting); clearTimeout(pause); clearTimeout(settling); later.forEach((off) => off()); clearTimeout(shines); own?.dispose(); clearTimeout(lostTimer); for (const [name, does] of Object.entries(on)) canvas.removeEventListener(name, does); forget(); materials.forEach((m) => { m.map?.dispose(); m.normalMap?.dispose(); m.dispose(); }); shapes.forEach((s) => s.geometry.dispose()); openAir.dispose(); indoors?.dispose(); renderer.dispose(); } };
   }
 
   /** Can this browser do it at all? */

@@ -86,6 +86,14 @@ def test_plans_by_chance() -> None:
 
 
 @pytest.mark.skipif(not NODE, reason="needs Node")
+def test_it_stays_sharp_and_smooth() -> None:
+    """One slow moment never makes the picture coarse for good, a slow device goes down only as far as it has to, and the surfaces have no seams (tests/building_sharp_check.cjs)."""
+    done = subprocess.run([str(NODE), str(ROOT / "tests" / "building_sharp_check.cjs")], capture_output=True, text=True, timeout=120, check=False)
+    assert done.returncode == 0, done.stderr[-2000:]
+    assert json.loads(done.stdout)["mistakes"] == []
+
+
+@pytest.mark.skipif(not NODE, reason="needs Node")
 def test_somebody_walks_and_uses_things() -> None:
     """Every room can be walked to, never through a wall; doors, the lift, the rules of an institution and the editor work. On plans by chance, without a browser (tests/building_play_check.cjs)."""
     chance = random.Random(7)
@@ -115,7 +123,7 @@ def test_somebody_walks_and_uses_things() -> None:
 def test_the_detailed_view_is_loaded_only_when_somebody_opens_it() -> None:
     page = (PAGES / "index.html").read_text(encoding="utf-8")
     later = re.findall(r'<script type="text/plain" class="for-3d" data-src="/static/([^"?]+)', page)
-    assert [Path(f).name.split("-")[0] for f in later] == ["three", "building_shapes.js", "building_furniture.js", "building_light.js", "building_fine.js", "building_looks.js", "building_pictures.js", "building_walk.js", "building_live.js", "building_inside.js", "building_own.js", "building_3d.js", "building_rules.js", "building_play.js", "building_parts.js", "building_editor.js"], "in this order, because each needs the one before"
+    assert [Path(f).name.split("-")[0] for f in later] == ["three", "building_shapes.js", "building_furniture.js", "building_light.js", "building_fine.js", "building_looks.js", "building_surfaces.js", "building_pictures.js", "building_sharp.js", "building_walk.js", "building_live.js", "building_inside.js", "building_own.js", "building_3d.js", "building_rules.js", "building_play.js", "building_parts.js", "building_editor.js"], "in this order, because each needs the one before"
     for file in later:
         assert (PAGES / file).exists(), file
         assert f'<script src="/static/{file}' not in page
@@ -144,7 +152,7 @@ def test_the_file_to_try_starts(tmp_path: Path) -> None:
 
 
 def test_nothing_comes_from_another_place_and_the_page_says_what_is_made_up() -> None:
-    for name in ("building_shapes.js", "building_furniture.js", "building_light.js", "building_fine.js", "building_looks.js", "building_pictures.js", "building_walk.js", "building_live.js", "building_inside.js", "building_own.js", "building_3d.js", "building_rules.js", "building_play.js", "building_parts.js", "building_editor.js", "plan_view.js"):
+    for name in ("building_shapes.js", "building_furniture.js", "building_light.js", "building_fine.js", "building_looks.js", "building_surfaces.js", "building_pictures.js", "building_sharp.js", "building_walk.js", "building_live.js", "building_inside.js", "building_own.js", "building_3d.js", "building_rules.js", "building_play.js", "building_parts.js", "building_editor.js", "plan_view.js"):
         text = (PAGES / name).read_text(encoding="utf-8")
         assert not re.search(r"https?://\w|fetch\(|importScripts|\beval\(|new Function", text), name
     assert "Windows, furniture, lamps, pictures, materials and everything around the building are made up" in (PAGES / "plan_view.js").read_text(encoding="utf-8")

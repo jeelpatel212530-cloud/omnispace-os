@@ -37,6 +37,8 @@ HASHED_ASSETS = [
     "building_light.js",
     "building_fine.js",
     "building_looks.js",
+    "building_surfaces.js",
+    "building_sharp.js",
     "building_pictures.js",
     "building_walk.js",
     "building_live.js",

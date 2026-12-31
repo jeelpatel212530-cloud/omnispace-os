@@ -104,6 +104,7 @@ def a_student_looks_at_a_building_and_walks_in_it(browser: Browser) -> None:
     expect(page.locator("#wayDetail")).to_be_visible(timeout=60000)
     stats = still(page)
     assert stats["triangles"] > 5000, stats
+    assert stats["ratio"] >= 1, f"coarse although nobody moves: {stats}"
     assert colours(page, "#wayDetail") > 300
     expect(page.locator("#waySays")).to_contain_text("made up")
     expect(page.locator("#wayMore [data-does=outside]")).to_have_attribute("aria-pressed", "true")
@@ -669,7 +670,7 @@ def try_the_file(page: Page, on: str) -> None:
         page.select_option("#which", building)
         settled(page, "view")
         assert colours(page, "#stage") > 300, building
-    for level, least in (("0", 60000), ("3", 5000)) if on == "laptop" else ():
+    for level, least in (("0", 60000), ("4", 5000)) if on == "laptop" else ():
         page.select_option("#level", level)
         assert settled(page, "view")["triangles"] > least
 
