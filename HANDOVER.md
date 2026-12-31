@@ -1,6 +1,6 @@
 # OmniSpace, handover for another Claude
 
-## Where everything stands (31 December 2026, 17:17 in India)
+## Where everything stands (31 December 2026, 17:27 in India)
 
 Written by the Claude in Claude Duet for the Claude on Jeel's Mac, and brought up to date after every finished step. **If Claude Duet has reached its limit, begin with "Taking over" below.** Short news are in [NOTES.md](NOTES.md).
 
@@ -110,7 +110,7 @@ The last job, "Result of the exam", ends with a table and one line `OPEN [...]` 
 
 All eight together: 917 of 946 (97 %). These are questions that were worked with. A new college gives about 87 % at first sight, and only that number says how good the assistant is with a stranger's questions.
 
-**The comparison for the decision about `main`, running since 16:28:** set nine (`tests/assistant_exam_nine.py`, a college of sport, 133 questions), written before anything was corrected with it. 52951430188 asks the corrected app, 52954350242 the app of `main` (52951446900 is red because it could not start, not because of the app) (field *app* = `main`), with the same model. At 17:20: the corrected app has 119 of 130 right (92 %), `main` 45 of its first 82, its last parts are running. Both read the version they began with, so the corrections that this set led to (until when something is valid, a year's price beside a month's, a button for "Can you book …", words of sport) don't touch the comparison. They are pushed.
+**The comparison for the decision about `main`:** set nine (`tests/assistant_exam_nine.py`, a college of sport, 133 questions), written before anything was corrected with it. 52951430188 asks the corrected app, 52954350242 the app of `main` (52951446900 is red because it could not start, not because of the app) (field *app* = `main`), with the same model. **Read at 17:35: of the 128 questions that both answered, `main` has 68 right (53 %), the corrected app 117 (91 %)**; one answer of `main` was right that the corrected one had wrong. (Two of the 130 are missing for `main`, because the marking stopped there, not the app.) Both read the version they began with, so the corrections that this set led to (until when something is valid, a year's price beside a month's, a button for "Can you book …", words of sport) don't touch the comparison. They are pushed.
 
 1. After every new correction ask the sets again. A correction that makes an older set clearly worse (more than two answers) is looked into and taken back.
 2. Correct kinds of mistakes in the app, never single questions, and add a test for each kind. The files: `backend/assistant_model.py`, `backend/quantities.py`, `backend/assistant.py`.
