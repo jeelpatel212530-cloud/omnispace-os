@@ -33,7 +33,10 @@ from math import comb, sqrt
 from pathlib import Path
 from typing import Any, Dict, List, NamedTuple, Optional, Tuple
 
-from backend.quantities import clocks, digits, in_digits, is_time, other_unit, quantities
+try:  # where the app of another branch is asked, the marks stay those of this one
+    from tests.quantities_for_the_marks import clocks, digits, in_digits, is_time, other_unit, quantities  # type: ignore[import-not-found]
+except ImportError:
+    from backend.quantities import clocks, digits, in_digits, is_time, other_unit, quantities
 
 DOCUMENTS = {
     "Examination rules.txt": ("EVERYBODY", """Examination rules. Candidates must be in the examination room 20 minutes before the start. Nobody may enter later than 30 minutes after the start.

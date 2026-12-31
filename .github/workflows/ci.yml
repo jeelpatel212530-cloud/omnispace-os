@@ -565,7 +565,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - if: ${{ inputs.app != '' }}
-        run: git fetch -q --depth 1 origin "$APP" && git rm -rq backend && git checkout FETCH_HEAD -- backend && git log -1 --format='the app of %h %s' FETCH_HEAD
+        run: git fetch -q --depth 1 origin "$APP" && cp backend/quantities.py tests/quantities_for_the_marks.py && git rm -rq backend && git checkout FETCH_HEAD -- backend && git log -1 --format='the app of %h %s' FETCH_HEAD
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
