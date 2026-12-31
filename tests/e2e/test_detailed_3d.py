@@ -27,6 +27,7 @@ import test_daily_jobs as jobs  # noqa: E402 - from this folder
 
 # This browser has no graphics chip. These switches let its processor do the work instead, as Chrome does on old computers
 ROOT = Path(__file__).resolve().parents[2]
+MEASURES = "GPU stall due to ReadPixels"  # the view waits for one picture at the beginning, on purpose, to find out how long it takes; Chrome remarks on it
 WITH_3D = ["--enable-unsafe-swiftshader", "--use-angle=swiftshader", "--ignore-gpu-blocklist"]
 WORDS = "Three-floor block called Raman Block with 4 classrooms on each floor, two computer labs, a chemistry lab, a library for 60, 3 offices, a meeting room, a canteen for 60, two staircases, a lift and 2 entrances"
 LARGE = "Six-floor block called Bhabha Block with 14 classrooms for 60 on each floor, 4 offices on each floor, 2 laboratories on each floor, four staircases, two lifts, 4 entrances"
@@ -543,7 +544,7 @@ def with_all_details(browser: Browser) -> None:
     w = detailed(browser)
     page = w.page
     said: list[str] = []
-    page.on("console", lambda m: said.append(m.text) if m.type in ("error", "warning") else None)
+    page.on("console", lambda m: said.append(m.text) if m.type in ("error", "warning") and MEASURES not in m.text else None)
     page.evaluate("""async () => {
       const { model } = await api(`/api/v1/buildings/${encodeURIComponent(state.data.buildings.find((b) => b.name === "Raman Block").building_id)}/model?tenant_id=${here()}`);
       const box = Object.assign(document.createElement("div"), { id: "finest" });
@@ -584,7 +585,7 @@ def the_file_to_try(browser: Browser) -> None:
             alone = context.new_page()
             wrong: list[str] = []
             alone.on("pageerror", lambda e, wrong=wrong: wrong.append(str(e)))
-            alone.on("console", lambda m, wrong=wrong: wrong.append(m.text) if m.type in ("error", "warning") else None)
+            alone.on("console", lambda m, wrong=wrong: wrong.append(m.text) if m.type in ("error", "warning") and MEASURES not in m.text else None)
             alone.on("request", lambda r, wrong=wrong: wrong.append(f"asked for {r.url}") if not r.url.startswith(("file:", "data:", "blob:")) else None)
             alone.goto(file.as_uri())
             expect(alone.locator("#inside")).to_be_visible(timeout=60000)
