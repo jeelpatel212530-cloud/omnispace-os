@@ -1,6 +1,6 @@
 # OmniSpace, handover for another Claude
 
-## Where everything stands (31 December 2026, 16:13 in India)
+## Where everything stands (31 December 2026, 16:22 in India)
 
 Written by the Claude in Claude Duet for the Claude on Jeel's Mac, and brought up to date after every finished step. **If Claude Duet has reached its limit, begin with "Taking over" below.** Short news are in [NOTES.md](NOTES.md).
 
@@ -36,7 +36,7 @@ It notices rooms that stay empty and frees them. Python 3.12 with FastAPI, plain
 | Git branch | Version | What is there | State |
 |---|---|---|---|
 | `main` | `df35fc8` | Everything up to 31 December, 14:00 | **All green:** 1,647 tests, none skipped, the round in the browser and the own server too |
-| `claude/assistant-training` | `873f385`, still moving | A better assistant, room numbers like 3-17, exams for its answers, examples and notebooks to train both models | Holds today's `main` already, so nothing has to be joined. Work goes on here |
+| `claude/assistant-training` | `81ca080`, still moving | A better assistant, room numbers like 3-17, exams for its answers, examples and notebooks to train both models | Holds today's `main` already, so nothing has to be joined. Work goes on here |
 | `claude/interactive-3d` | `82e5bbc` | Walk through a building, use things in it, own logo, videos, rules, names and tags. The assistant can set these up | Built, tested, green. **Jeel said "Not yet" to `main`** on 30 December, and has had the link for the phone since 31 December. It lacks everything since 29 December: campuses abroad, animations, today's corrections |
 
 All other branches (`claude/two-room-plans`, `claude/open-points`, `claude/festive-animations`, `claude/branches-worldwide`, `claude/detailed-3d-view`, `claude/campus-pilot-dec28`, `campus-os`, `pilot-readiness`) are finished. `main` has all their code.
@@ -109,6 +109,8 @@ The last job, "Result of the exam", ends with a table and one line `OPEN [...]` 
 **What was corrected** (each kind with tests in `tests/test_assistant_language.py`, class `TestWhatTheModelKnewAndTheAppTookAway`): the app replaced right answers of the model by a quote, because it did not trust sums, lengths of time, nights, days between two dates or differences; it now checks a sum that is written out. A rule answered the half of a sentence that asked nothing. A day outside of "Monday to Thursday", "open until 01:30", "between 15:00 and 19:30", two limits in one sentence, words that repeat without end.
 
 All eight together: 917 of 946 (97 %). These are questions that were worked with. A new college gives about 87 % at first sight, and only that number says how good the assistant is with a stranger's questions.
+
+**The comparison for the decision about `main`, running since 16:28:** set nine (`tests/assistant_exam_nine.py`, a college of sport, 133 questions), written before anything was corrected with it. 52951430188 asks the corrected app, 52951446900 the app of `main` (field *app* = `main`), with the same model. Correct nothing with this set before both are read.
 
 1. After every new correction ask the sets again. A correction that makes an older set clearly worse (more than two answers) is looked into and taken back.
 2. Correct kinds of mistakes in the app, never single questions, and add a test for each kind. The files: `backend/assistant_model.py`, `backend/quantities.py`, `backend/assistant.py`.
