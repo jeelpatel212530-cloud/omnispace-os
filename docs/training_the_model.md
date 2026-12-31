@@ -53,26 +53,27 @@ Together that is 917 of 946 (97 %), and no set lost more than one answer to the 
 What was corrected: sums, limits and times are worked out by a program and given to the model, and what the model worked out itself is checked and no longer replaced by a quote; a yes that its own sentence speaks against is looked at again or left out; translations keep the day, the half of the day and what was lost; wrong days of the week are put right; and
 hidden orders are found by what they mean, in every language, and not only by their words.
 
-### The first training of the assistant (Kaggle, 30 December 2026): no gain
+### The first training of the assistant (Kaggle, 30 and 31 December 2026): no gain, twice
 
-On the 556 hidden questions, marked by a program and read by nobody:
+On the 556 hidden questions, marked by a program and read by nobody. The same examples were trained with twice, and each time both models were asked:
 
-| | Today, `qwen3:4b-instruct` | Trained, `omnispace-4b` |
-| --- | --- | --- |
-| Right | 502 (90.3 %) | 499 (89.7 %) |
-| Made something up | 5 | 5 |
-| Said that it does not know, though a document says it | 14 | 11 |
+| | Today, `qwen3:4b-instruct` | Trained, `omnispace-4b` | Today, second time | Trained a second time |
+| --- | --- | --- | --- | --- |
+| Right | 502 (90.3 %) | 499 (89.7 %) | 501 (90.1 %) | 493 (88.7 %) |
+| Made something up | 5 | 5 | 7 | 7 |
+| Said that it does not know, though a document says it | 14 | 11 | 13 | 15 |
 
-18 became right and 21 wrong, which is luck. So today's model stays, and the bar of 98 % is not reached. Rewards and penalties changed nothing either: on the pairs that were kept out the model preferred the better answer in every case before them, so there was nothing to learn.
+18 became right and 21 wrong the first time, 16 and 24 the second time, which can both be luck. So today's model stays, and the bar of 98 % is not reached. Rewards and penalties changed nothing either: on the pairs that were kept out the model preferred the better answer in every case before them, so there was nothing to learn.
 
-Why it did not help, counted by a program over those answers:
+Why it did not help, counted by a program over those answers (the numbers are of the first run; the second one shows the same causes: 21 of today's 55 mistakes without the model's words, 7 against them, and answers a third shorter again). Asked twice, today's model gives the same 51 mistakes and 3 or 4 others, so a difference of four answers says nothing.
 
 - **About half of the mistakes are not the model's.** Of today's 54, 20 were answered by the app without the model's words, and in 8 more the model had said all that was wanted and the app chose something else. 16 of the 20 stayed wrong with the trained model. Even a perfect model would end near 95 % with the app as it is.
 - **The examples taught short answers.** The trained model uses 18 words instead of 27 in English and 11 instead of 17 in other languages, and a third fewer numbers. 11 of the 18 answers of the model that became wrong lack a fact. In Tamil it fell from 15 to 11 of 15.
+- **English gained a little, the other languages lost more.** In both runs: English 241 of 268 instead of 238 and 237, the other eight languages 179 and 175 of 201 instead of 185, and four more things that nobody knows were answered wrongly both times.
 - **It learned from its own good answers**, so it learned the form, and not to do what it could not do before.
 
-What the next round needs, in this order: new open questions about a new college, whose first run shows what the app does wrong with things that nobody has worked with; corrections of the app for whole kinds of mistakes; then examples whose answers say everything that was asked, chosen for that and not for being short; and a
-new hidden test for the last word, because this one has now been used once. Three first runs with new questions gave 92 %, 88 % and 90 %, so 92 to 95 % is a fair expectation for the next round (an estimate, not measured), and 98 % needs four of five of today's mistakes to go.
+What the next round needs, in this order: new open questions about a new college, whose first run shows what the app does wrong with things that nobody has worked with; corrections of the app for whole kinds of mistakes; then examples whose answers say everything that was asked, chosen for that and not for being short, with more of them in other languages; and a
+new hidden test for the last word, because this one has now been used twice (only its totals were looked at). Three first runs with new questions gave 92 %, 88 % and 90 %, so 92 to 95 % is a fair expectation for the next round (an estimate, not measured), and 98 % needs four of five of today's mistakes to go.
 
 A newer model of the same size, Qwen 3.5 4B, was about as good on the 73 questions that both answered (62 right, against 67), so the model stays.
 
