@@ -53,6 +53,7 @@ def own(layout: Dict[str, Any]) -> Dict[str, Any]:
     text = (HERE / "blue_kestrel.json").read_text(encoding="utf-8")
     for name in sorted(ids, key=len, reverse=True):
         text = text.replace(f'"{name}"', json.dumps(ids[name]))
+        text = text.replace(f':{name}"', f':{ids[name]}"')  # "room:@library"
     return dict(json.loads(text))
 
 

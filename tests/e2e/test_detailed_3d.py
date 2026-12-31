@@ -20,7 +20,7 @@ import traceback
 from pathlib import Path
 from typing import Any
 
-from playwright.sync_api import Browser, Page, expect, sync_playwright
+from playwright.sync_api import Browser, Locator, Page, expect, sync_playwright
 
 sys.path.insert(0, os.path.dirname(__file__))
 import test_daily_jobs as jobs  # noqa: E402 - from this folder
@@ -281,6 +281,50 @@ def somebody_walks_and_uses_things(browser: Browser) -> None:
     assert not w.errors, w.errors
 
 
+def every_part(page: Page, edit: Locator) -> None:
+    """One window from the list with the keyboard, a wall by pressing it, all lamps in words, and the sky from outside. Saved for everybody."""
+    looks = "() => planView.views.way.editor.draft.looks"
+    edit.get_by_role("button", name="Back").click()
+    edit.get_by_role("button", name="Every part of this room").click()
+    laid_out(page)
+    picture(page, "parts_list")
+    edit.get_by_role("button", name=re.compile("^Lamp")).first.click()
+    expect(edit.locator(".edit-title")).to_contain_text("Lamp")
+    edit.get_by_role("button", name="Size: more").focus()
+    page.keyboard.press("Enter")
+    page.keyboard.press("Enter")
+    made = page.evaluate(looks)
+    assert made and made[-1]["what"] == "lamp" and made[-1]["set"]["size"] > 1.05, made  # the same button had the focus still
+    edit.locator("input[type=color]").first.evaluate("(e) => { e.value = '#ffb347'; e.dispatchEvent(new Event('change', { bubbles: true })); }")
+    still(page)
+    laid_out(page)
+    picture(page, "parts_lamp")
+    box = page.locator("#wayDetail").bounding_box()
+    assert box
+    page.mouse.click(box["x"] + box["width"] * 0.8, box["y"] + box["height"] * 0.45)
+    expect(edit.locator(".edit-title")).to_be_visible()
+    assert page.evaluate("() => planView.views.way.editor.parts.now?.id"), "a press in the picture chooses nothing"
+    laid_out(page)
+    picture(page, "parts_pressed")
+    edit.get_by_role("button", name="All parts").click()
+    edit.get_by_role("button", name="Back").click()
+    edit.locator("textarea").fill("make all windows on floor 1 wider and make it evening")
+    edit.get_by_role("button", name="Do it for me").click()
+    expect(edit).to_contain_text("width", timeout=60000)
+    page.locator("#wayMore [data-does=inside]").evaluate("(e) => e.click()")  # out of the building, with the editor open
+    expect(edit.get_by_role("button", name="Every part you see from outside")).to_be_visible(timeout=20000)
+    still(page)
+    laid_out(page)
+    picture(page, "parts_outside")
+    page.mouse.click(box["x"] + box["width"] * 0.75, box["y"] + box["height"] * 0.5)
+    expect(edit.locator(".edit-title")).to_be_visible()
+    made = page.evaluate(looks)
+    assert {"sky", "window", "lamp"} <= {one["what"] for one in made}, made
+    edit.get_by_role("button", name="Save for everybody").click()
+    expect(edit).to_contain_text("aved", timeout=20000)
+    page.locator("#wayMore [data-does=inside]").evaluate("(e) => e.click()")
+
+
 def an_institution_makes_a_building_its_own(browser: Browser) -> None:
     """The admin says what they would like, sends a video, writes a rule by pressing, and saves. A student sees it, and finds the building by its tag."""
     a = jobs.Window(browser, "institution-owner")
@@ -309,6 +353,7 @@ def an_institution_makes_a_building_its_own(browser: Browser) -> None:
     expect(edit).to_contain_text("aved", timeout=20000)
     laid_out(page)
     picture(page, "own_editor")
+    every_part(page, edit)
     edit.locator(".play-close").first.click()
     page.locator("#waySolid [data-does=large]").click()
     # said to the assistant: it offers to try it, and the draft opens in 3D. Closed without saving, nothing of it is left
@@ -327,6 +372,7 @@ def an_institution_makes_a_building_its_own(browser: Browser) -> None:
     laid_out(page)
     picture(page, "own_phone_welcome")
     page.locator(".play-card .play-close").click()
+    assert page.evaluate("() => planView.views.way.detailed.plan().looks.list.length") > 2, "what the admin has changed is not there for a student"
     push_the_stick(page, 1.0)
     page.locator(".play-tool", has_text="What is here").click()
     page.locator(".play-card .play-list button", has_text=re.compile("welcome", re.IGNORECASE)).first.click()
@@ -598,6 +644,16 @@ def try_the_file(page: Page, on: str) -> None:
     page.locator(".play-card .play-close").click()
     page.locator(".play-tool", has_text="Change it").click()
     edit = page.locator(".play-edit")
+    edit.get_by_role("button", name="Every part of this room").click()
+    laid_out(page)
+    picture(page, f"file_{on}_parts")
+    edit.get_by_role("button", name=re.compile("^Window")).first.click()
+    edit.get_by_role("button", name="Width: more").click()
+    settled(page, "view")
+    laid_out(page)
+    picture(page, f"file_{on}_window")
+    edit.get_by_role("button", name="All parts").click()
+    edit.get_by_role("button", name="Back").click()
     edit.get_by_role("button", name=re.compile("Add something in")).click()
     laid_out(page)
     picture(page, f"file_{on}_editor")
