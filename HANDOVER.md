@@ -1,0 +1,214 @@
+# OmniSpace, handover for another Claude
+
+## Where everything stands (31 December 2026, 16:06 in India)
+
+Written by the Claude in Claude Duet for the Claude on Jeel's Mac, and brought up to date after every finished step. **If Claude Duet has reached its limit, begin with "Taking over" below.** Short news are in [NOTES.md](NOTES.md).
+
+### Taking over from Claude Duet
+
+1. **See how far it really got.** This file is brought up to date after every finished step, so the last hour can be missing: `git fetch origin`, then `git log -5 --format='%h %ci %s' origin/main origin/claude/assistant-training`, and the page *Actions* on GitHub. Everything that Claude Duet finishes is pushed to its branches.
+2. **Tell Jeel in two or three lines** what you found and what you will do first. If Jeel has given you no order of their own, this is it:
+   1. If `main` is red, find out why, and tell Jeel. Do nothing else on `main`.
+   2. Whatever Jeel's testing finds in the app comes first.
+   3. The first deploy: only prepare it, until Jeel writes "start the deploy".
+   4. The assistant's round on `claude/assistant-training`, see "Work in progress".
+3. **Two Claudes never write on one branch.** While Claude Duet stands still at its limit, you may go on with its branches, if Jeel says so. Write into your last commit message what is open. When Claude Duet is back, Jeel tells it what you did, and you stop there.
+4. **Ask Jeel each time** before `main` changes, before anything goes online, and before something is deleted for good. A yes covers only what was asked.
+
+**What OmniSpace is.** A system for colleges and other institutions: rooms, timetables, exams, attendance, repairs, visitors, finding the way, buildings in 2D and 3D, and an assistant that answers from the institution's own data.
+It notices rooms that stay empty and frees them. Python 3.12 with FastAPI, plain JavaScript without a framework, PostgreSQL (SQLite for trying things out).
+
+**Whose it is.** Jeel's. Not for commercial use for now. The first real use is planned as a pilot.
+
+**In one line.** Everything that Jeel approved is on `main` and green, nothing is online, two pieces of work are on branches of their own, and the seven tests before the deployment are done.
+
+| Word | What it means here |
+|---|---|
+| Claude Duet | Another app of Claude. A Claude there has done the work since 28 December, on GitHub and not on the Mac |
+| Codex, Gemini | OpenAI's and Google's assistants on Jeel's Mac. They test, and Gemini also writes documents |
+| Render, Neon | The services for the website and for its database. This version has never run there |
+| Own server | OmniSpace on a computer of the college itself, also without internet |
+| Colab, Kaggle | Free computers with a graphics card, for training the language models. Jeel starts them |
+| Red, green | How a full check on GitHub ended: failed, or everything passed |
+
+### The state of the code
+
+| Git branch | Version | What is there | State |
+|---|---|---|---|
+| `main` | `df35fc8` | Everything up to 31 December, 14:00 | **All green:** 1,647 tests, none skipped, the round in the browser and the own server too |
+| `claude/assistant-training` | `e32c3ea`, still moving | A better assistant, room numbers like 3-17, exams for its answers, examples and notebooks to train both models | Holds today's `main` already, so nothing has to be joined. Work goes on here |
+| `claude/interactive-3d` | `82e5bbc` | Walk through a building, use things in it, own logo, videos, rules, names and tags. The assistant can set these up | Built, tested, green. **Jeel said "Not yet" to `main`** on 30 December, and has had the link for the phone since 31 December. It lacks everything since 29 December: campuses abroad, animations, today's corrections |
+
+All other branches (`claude/two-room-plans`, `claude/open-points`, `claude/festive-animations`, `claude/branches-worldwide`, `claude/detailed-3d-view`, `claude/campus-pilot-dec28`, `campus-os`, `pilot-readiness`) are finished. `main` has all their code.
+
+This table changes by the hour, so look yourself: `git fetch origin`, `git log -1 --oneline origin/main`, and the page *Actions* on GitHub. If you cannot open that page, ask Jeel for a picture of it.
+
+**Joining the 3D with `main`** was tried with git on 31 December, 15:30. Bring `main` into the branch first (`git merge origin/main`), run everything there, and only then ask Jeel about `main`. Ten files need a hand:
+
+| By hand | How |
+|---|---|
+| `frontend/index.html`, `kiosk.html`, `sw.js`, `version.json` | Mostly version numbers: keep what both sides added, then `python scripts/sync_asset_version.py` |
+| `docs/api.md`, `docs/database.md` | `python scripts/make_reference.py` writes them |
+| `docs/handover.md`, `docs/SECURITY_REPORT.md`, `tests/test_access_control.py` | Keep what both sides added |
+| `backend/deps.py` | With care: this file decides who may do what |
+
+### What was built and tested since 26 December
+
+| When | What | Read |
+|---|---|---|
+| 26 and 27 Dec | Timetables and lists from Excel, CSV or a database; attendance of students and staff; freeing empty rooms; extra roles that count | [progress.md](https://raw.githubusercontent.com/jeelpatel212530-cloud/omnispace-os/main/progress.md), items 20 to 30 |
+| 27 and 28 Dec | Rooms for many classes at once, exams with seats, tasks with a yes before anything changes, forecasts, signing in without Google, an own language model | [rooms_for_classes.md](https://raw.githubusercontent.com/jeelpatel212530-cloud/omnispace-os/main/docs/rooms_for_classes.md), [exams.md](https://raw.githubusercontent.com/jeelpatel212530-cloud/omnispace-os/main/docs/exams.md), [tasks.md](https://raw.githubusercontent.com/jeelpatel212530-cloud/omnispace-os/main/docs/tasks.md), [looking_ahead.md](https://raw.githubusercontent.com/jeelpatel212530-cloud/omnispace-os/main/docs/looking_ahead.md), [local_accounts.md](https://raw.githubusercontent.com/jeelpatel212530-cloud/omnispace-os/main/docs/local_accounts.md), [language_models.md](https://raw.githubusercontent.com/jeelpatel212530-cloud/omnispace-os/main/docs/language_models.md) |
+| 28 Dec | Jeel's specification "Campus Operating System" compared with the program, and the gaps built: computers of the college do the heavy work, everybody sees buildings in 2D and 3D and finds the way | [FEATURE_MATRIX.md](https://raw.githubusercontent.com/jeelpatel212530-cloud/omnispace-os/main/docs/FEATURE_MATRIX.md) |
+| 28 Dec | First deploy rehearsed with the old data, with every setting, cost and risk | [first_deploy_render.md](https://raw.githubusercontent.com/jeelpatel212530-cloud/omnispace-os/main/docs/first_deploy_render.md) |
+| 29 Dec | Own server installed from the guide on a fresh computer: it works without internet, and everything came back after a power cut and after the database was deleted | [TEST_REPORT.md](https://raw.githubusercontent.com/jeelpatel212530-cloud/omnispace-os/main/docs/TEST_REPORT.md) |
+| 29 Dec | Run on a graphics card (Tesla T4): the small model `qwen3:4b-instruct` got 44 of 47 right, as many as the large one, and faster | [local_model.md](https://raw.githubusercontent.com/jeelpatel212530-cloud/omnispace-os/main/docs/local_model.md) |
+| 29 Dec | Roles that a college makes itself, and that never have more rights than the person who adds them; other places such as parking, hostels and pools; buildings from drawings, PDFs and photos | [extra_roles.md](https://raw.githubusercontent.com/jeelpatel212530-cloud/omnispace-os/main/docs/extra_roles.md), [places.md](https://raw.githubusercontent.com/jeelpatel212530-cloud/omnispace-os/main/docs/places.md), [plans_from_drawings.md](https://raw.githubusercontent.com/jeelpatel212530-cloud/omnispace-os/main/docs/plans_from_drawings.md) |
+| 29 Dec | A detailed 3D view with light, furniture and a walk through the rooms. OpenCV in place of Pillow, which had an open weakness | [building_design.md](https://raw.githubusercontent.com/jeelpatel212530-cloud/omnispace-os/main/docs/building_design.md) |
+| 30 Dec | Campuses in other cities and countries on one map, each with its own clock, rooms and rights. 60 of them with 332,640 classes need 273 MB of memory at most | [branches.md](https://raw.githubusercontent.com/jeelpatel212530-cloud/omnispace-os/main/docs/branches.md) |
+| 30 Dec | A year calendar for each college, and 32 animations for festivals, seasons and events | [year_and_animations.md](https://raw.githubusercontent.com/jeelpatel212530-cloud/omnispace-os/main/docs/year_and_animations.md) |
+| 30 Dec | No test is skipped any more: MariaDB runs in the full check on GitHub too | [handover.md](https://raw.githubusercontent.com/jeelpatel212530-cloud/omnispace-os/main/docs/handover.md), 30 December |
+
+| 31 Dec | `9a6fc7a`: the one test that made `main` red now stops its clock. Nobody made it easier: it refuses more than before | `tests/test_loaded_on_demand.py` |
+| 31 Dec | `e35277e`, `d2ae5ea`, `e678e58`, by the Claude on Jeel's Mac: the findings of Codex and Gemini in Chrome (clashes in a class plan, an hour that the clocks leave out, the opening animation, the door tablet) | The three commit messages |
+| 31 Dec | `df35fc8`: a bare drawing of two rooms is read (finding F5, `twin.pdf`). Of 360 plain drawings with 2 to 4 rooms 321 are right, before 211. The message for a file without rooms fits the kind of file | [plans_from_drawings.md](https://raw.githubusercontent.com/jeelpatel212530-cloud/omnispace-os/main/docs/plans_from_drawings.md) |
+| 31 Dec | Every address of the app tried on a campus abroad as a student, a teacher and an admin of another college: nobody saw or changed what they should not | A trial on `df35fc8`, no new file |
+
+Codex and Gemini tested in several rounds, and what they found was corrected with tests. Higher numbers of tests on older pages, like 3,383, count the smaller checks inside a test as well.
+**Never tried:** a real phone, Render and Neon with this version, Google's sign-in there, a real attendance machine, real sensors, a real SQL Server, the data of a real college.
+
+### The two language models
+
+Both were trained once, on Kaggle on 30 December, and **neither training was worth taking over yet**. OmniSpace still uses the free models as they come.
+
+- **The assistant** (`qwen3:4b-instruct`): on the hidden test the trained model got 499 of 556 right, today's 502 (90 %). Rewards and penalties brought nothing either. Counted without reading a question: about half of its mistakes come from the app and not from the model, and the training made the answers a third shorter, so facts went missing.
+- **The reader of floor plans** (`qwen3-vl:8b-instruct`): on the 59 sheets that both read, normal plans went from 306 to 314 of 317 rooms. Seven of those are on a single drawing (number 30); without it, it is 301 and 302 of 304. So this is not a proven gain. 120 new drawings decide it, see below.
+- **The bar for the pilot,** agreed with Jeel on 30 December: 98 % on the hidden test, and nothing made up. Not reached.
+- **The hidden test** is 556 questions that are kept outside of this repository. It was used once, and only its totals were looked at. It never comes to GitHub, and nobody reads it to improve the assistant. `omnispace_training.zip` holds answers from it: do not open that file, and do not ask Jeel for it. The next training needs a new hidden test.
+- **New questions are the honest measure:** each new invented college gave 85 to 92 % at first sight, whatever was corrected before.
+- **`main` still has three faults** that the training branch corrects: "tomorrow" in Spanish and Marathi is read as today, orders hidden in a document can be repeated in an answer, and a poor first answer is kept when time runs out.
+- **No answer of ChatGPT, Codex, Gemini or Claude is ever training material,** because the terms of their makers do not allow it for competing models. A model trained in Kaggle is for personal, non-commercial use, and has to be trained again elsewhere before OmniSpace is sold.
+
+The whole story: [training_the_model.md](https://raw.githubusercontent.com/jeelpatel212530-cloud/omnispace-os/refs/heads/claude/assistant-training/docs/training_the_model.md) on the branch `claude/assistant-training`.
+
+### Work in progress: the assistant's round
+
+All of it is on `claude/assistant-training`. The exams run on GitHub, because they need a model: *Actions*, *OmniSpace CI*, *Run workflow*, that branch, *only* = `assistant`, *runs* = the file of the set (empty for set one), *at_once* = 4. At most 12 computers at the same time.
+The last job, "Result of the exam", ends with a table and one line `OPEN [...]` for each question: what was asked, what the app said, what is wrong, and what the model itself had said. A set takes 25 to 45 minutes.
+
+| Set of questions | First sight | Best before 31 December | Now |
+|---|---|---|---|
+| One (no file; 107 of its 211 questions) | 58 % | 209 of 211 | 106 of 107 (run 52939104739) |
+| Two (`tests/assistant_exam_two.py`) | 85 % | 150 of 152 | 149 of 152 (52933091932) |
+| Three | 74 % | 112 of 118 | 113 of 118 (52933106772) |
+| Four | 87 % | 101 of 106 | 103 of 106 (52939118364) |
+| Five | 92 % | 102 of 106 | 105 of 106 (52944156237) |
+| Six | 88 % | 104 of 109 | 103 of 109 (52944172524) |
+| Seven (rooms like 3-17) | 110 of 126 (108 with two marks that were wrong), a model twice as large 106 | new | 120 of 126 (52929002468) |
+| Eight (a design college) | 106 of 122 | new | 118 of 122 (52941796731) |
+
+**What was corrected** (each kind with tests in `tests/test_assistant_language.py`, class `TestWhatTheModelKnewAndTheAppTookAway`): the app replaced right answers of the model by a quote, because it did not trust sums, lengths of time, nights, days between two dates or differences; it now checks a sum that is written out. A rule answered the half of a sentence that asked nothing. A day outside of "Monday to Thursday", "open until 01:30", "between 15:00 and 19:30", two limits in one sentence, words that repeat without end.
+
+All eight together: 917 of 946 (97 %). These are questions that were worked with. A new college gives about 87 % at first sight, and only that number says how good the assistant is with a stranger's questions.
+
+1. After every new correction ask the sets again. A correction that makes an older set clearly worse (more than two answers) is looked into and taken back.
+2. Correct kinds of mistakes in the app, never single questions, and add a test for each kind. The files: `backend/assistant_model.py`, `backend/quantities.py`, `backend/assistant.py`.
+3. Running since 15:48: a model about three times as large, `qwen3:14b`, on set eight (52946297067, one to two hours). It uses the app from before the corrections of that set (branch `claude/assistant-before-set-eight`, field *app*), so compare it with 106 of 122. If it is clearly better, say which graphics card it would need. Buy nothing: that is Jeel's choice. The branch is only for this comparison.
+4. *Everything* runs on e32c3ea since about 16:10: 52949140077. If it is green and point 3 is read, ask Jeel whether the branch may go into `main`. Nobody has asked yet.
+
+**The floor plans:** Jeel has the notebook "3 Make the floor plan reader ready". It runs about two hours on Kaggle (GPU T4 x2) or on a free Colab T4 and trains nothing. It ends with `omnispace_plans_check.zip`; read `result.md` in it first. Take the trained reader only if it is better on many of the 120 drawings, not on one.
+
+### What Jeel decided
+
+| Decision | When |
+|---|---|
+| Three things need Jeel's yes to exactly that, each time: a change of `main`, a deploy, and deleting something for good | 26 to 29 Dec |
+| "Not yet" to the first deploy. It begins only with the words "start the deploy" | 29 Dec |
+| "Make sure it's all green, don't compromise on anything": no test is made easier or skipped | 30 Dec |
+| All testing is done before the deployment, the seven tests that need Jeel included | 30 Dec |
+| Claude writes the code, Gemini and Codex test. | 26 and 29 Dec |
+| One folder on the Mac with one branch, `main`, and all the code in it. Old plans and reports lie beside it | 29 Dec |
+| The heavy work runs on the college's own computers, and its videos lie there too | 28 to 30 Dec |
+| The pilot frees empty rooms from its first day (at first only rooms with a working sensor, see [freeing_rooms.md](https://raw.githubusercontent.com/jeelpatel212530-cloud/omnispace-os/main/docs/freeing_rooms.md)) | 26 Dec |
+| Whoever adds somebody is in charge of them, and nobody can give more rights than they have | 29 Dec |
+| Whatever costs money, goes public or sends a plan to a service outside is Jeel's choice, each time | 26 and 29 Dec |
+| The interactive 3D stays out of `main` for now | 30 Dec |
+| Who does what: Claude Duet the plan reader, the assistant and the training; the Claude on the Mac the tests in Chrome, the failing browser checks there, preparing the deploy, and last a second sign-in step for admins | 31 Dec |
+| If Claude Duet reaches its limit, the other Claude gets a detailed handover | 31 Dec |
+
+Still without an answer: a light look for the pages, offered on 29 December. Do not build it unasked.
+
+### What waits on Jeel
+
+1. The notebook "3 Make the floor plan reader ready", then `omnispace_plans_check.zip`.
+2. The interactive 3D on the phone, then a yes or no to `main`.
+3. `twin.pdf` once more on the Mac, with `df35fc8`: two rooms, no doors, and the app asks for the size.
+4. Before a deploy: Jeel's own steps in [first_deploy_render.md](https://raw.githubusercontent.com/jeelpatel212530-cloud/omnispace-os/main/docs/first_deploy_render.md). Then the words "start the deploy".
+5. After the deployment: tests 7 to 13 on the private page "OmniSpace tests for Jeel, before and after the deployment". Jeel wants help with them.
+6. Some things that are only in the full handover, which Jeel has as a file.
+7. Two old branches (`campus-os`, `pilot-readiness`) and old failed runs on GitHub can be deleted, if Jeel says so in words.
+
+The seven tests before the deployment (1 to 6 and 14) are done: Jeel wrote on 31 December that they did their part, and named no single results.
+
+### Rules for whoever goes on
+
+1. For something new, ask Jeel first what they want from you.
+2. Work on a branch of your own, `claude/<subject>`, from the newest `origin/main`. Older notes say to work directly on `main`; since 29 December each piece of work has had its own branch and reached `main` on Jeel's yes.
+3. Ask Jeel once before your first push. Then test, show Jeel the result, and ask about `main`.
+4. Before you stop, bring the first part of `docs/handover.md` up to date, and say in your last commit message what is open.
+5. If Jeel has nothing special in mind, offer an open box in [future_work.md](https://raw.githubusercontent.com/jeelpatel212530-cloud/omnispace-os/main/future_work.md) that needs no decision.
+
+**If you worked on this before 28 December:** your last version, `9168265` on `campus-os`, is inside `main`, and more than a hundred commits came after it (`git log 9168265..origin/main`). Do not go on from `pilot-readiness` or `campus-os`. The Mac's folder has been on `main` since 29 December and may be some versions behind.
+Look with `git status` first, then `git fetch origin && git switch main && git merge --ff-only origin/main`.
+
+**You cannot open** the chat and tasks in Claude Duet, the hidden test, or Jeel's accounts. If you need something from there, ask Jeel. Never ask for a password, a key or a connection string.
+
+### Where is what in the code
+
+Requests come in through `backend/main.py` and `backend/routers/`, `backend/deps.py` decides who may do what, and the parts below do the work. The whole picture: [SYSTEM_ARCHITECTURE.md](https://raw.githubusercontent.com/jeelpatel212530-cloud/omnispace-os/main/docs/SYSTEM_ARCHITECTURE.md).
+
+| Subject | Files | Tests |
+|---|---|---|
+| Timetable and booking | `frontend/bookings.js`, `backend/core.py`; reading lists: `backend/sources.py`, `source_reader.py`, `room_import.py` | `test_booking`, `test_sources`, `test_random_timetables` |
+| Freeing empty rooms | `backend/live_release.py` | `test_live_release`, `test_random_days` |
+| Rights and roles | `backend/deps.py`, `extra_rights.py`, `in_charge.py`, `frontend/roles.js` | `test_access_control`, `test_rights_attacks`, `test_in_charge` |
+| Assistant | `backend/assistant.py`, `assistant_reading.py`, `assistant_model.py`, `prompts.py` | `test_assistant`, `test_assistant_reading` |
+| Planning rooms and exams | `backend/allocation.py`, `exams.py`, `solving.py` | `test_allocation`, `test_exams` |
+| Buildings, plans and 3D | `backend/building_plans.py`, `plan_sight.py`, `plan_reading.py`, `frontend/building_3d.js` | `test_building_plans`, `test_plan_reading`, `test_building_3d` |
+| Campuses abroad (called branches in the app) | `backend/branches.py`, `frontend/branches.js` | `test_branches`, `test_loaded_on_demand` |
+| Year calendar and animations | `backend/days_off.py`, `festive.py`, `frontend/festive/` | `test_year`, `tests/e2e/test_festive.py` |
+| Saving, walls between colleges, encryption | `backend/persistence.py`, `layout.py`, `tenant_vault.py`, `sealed_records.py` | `test_saving`, `test_storage_postgres` |
+
+### How to work here
+
+| For | Do |
+|---|---|
+| The packages | `python3 -m venv .venv`, then `./.venv/bin/pip install --require-hashes -r requirements.lock`; for tests also `requirements-dev.lock` |
+| A look at the app | `./.venv/bin/python scripts/test_campus.py`, then http://localhost:8010/test-login. Everybody in it is invented. `--phone` lets a phone in the same Wi-Fi in |
+| Quick checks | `scripts/check_all.sh` |
+| All tests | `scripts/check_all.sh full`. PostgreSQL and MariaDB run only with `TEST_DATABASE_URL`, `TEST_MYSQL` and `TEST_MYSQL_WITHOUT_TLS`. On GitHub everything runs: *Actions*, *OmniSpace CI*, *Run workflow*, *everything* |
+| After a change in `frontend/` | `python scripts/sync_asset_version.py`, otherwise the checks refuse it |
+| After a change of the server's addresses or of what it saves | `python scripts/make_reference.py` |
+| A push to `main`, after Jeel's yes | Only forward, never with force. `[skip render]` in the last commit message. `render.yaml` stays untouched until the deploy, because changing it can start one |
+
+A push to `main` starts the full check by itself. It takes about 40 minutes when GitHub has computers free. If it goes red, find the cause before anything else.
+
+**The repository is public,** and stays so until the training notebooks have run, because they copy the code from it. So: no keys, no real plans, no names or timetables of a real college, nothing of the hidden test. When Jeel makes it private one day, web addresses of its files stop working without a sign-in.
+
+
+## How to open the material
+
+**The code** is at https://github.com/jeelpatel212530-cloud/omnispace-os and can be read without signing in while the repository is public.
+
+- **In Claude Code on Jeel's Mac:** the folder is `~/OmniSpace`. Look with `git status` first, then `git fetch origin && git switch main && git merge --ff-only origin/main`. Another branch can be read without switching: `git show origin/claude/assistant-training:docs/training_the_model.md`.
+- **In a chat that can open web addresses:** every raw.githubusercontent.com address in this file can be fetched as it stands. The api.github.com ones sometimes answer that too many people ask at once; then try later, or ask Jeel. A few more:
+  - All files of `main` as a list: https://api.github.com/repos/jeelpatel212530-cloud/omnispace-os/git/trees/main?recursive=1
+  - The newest versions: https://api.github.com/repos/jeelpatel212530-cloud/omnispace-os/commits?per_page=20
+  - The state of the checks: https://api.github.com/repos/jeelpatel212530-cloud/omnispace-os/actions/runs?per_page=10
+  - How it is built: https://raw.githubusercontent.com/jeelpatel212530-cloud/omnispace-os/main/docs/SYSTEM_ARCHITECTURE.md
+  - Security and privacy: https://raw.githubusercontent.com/jeelpatel212530-cloud/omnispace-os/main/docs/SECURITY_REPORT.md
+  - Everything about settings, keys and backups: https://raw.githubusercontent.com/jeelpatel212530-cloud/omnispace-os/main/README.md
+- **In a chat that cannot:** ask Jeel to add the repository to the chat from GitHub.
+
+## Only with Jeel
+
+Private pages, files and the list of tasks in Claude Duet are in the full handover, "OmniSpace handover, always current.md". Ask Jeel for it if you need one of them. This page is public, so they are not named here.
