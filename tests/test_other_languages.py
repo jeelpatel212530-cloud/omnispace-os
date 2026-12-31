@@ -5,7 +5,7 @@ import unittest
 from collections import Counter
 from pathlib import Path
 
-from backend.other_languages import in_english, what_is_unclear
+from backend.other_languages import a_booking, in_english, what_is_unclear
 from tests.campus_case import CampusCase
 
 
@@ -84,6 +84,29 @@ class TestReading(unittest.TestCase):
             self.assertTrue(what_is_unclear(said), said)
         for said in ("", "Which rooms are free?", "kal ka mausam kaisa hai", "मुझे मदद चाहिए", "I like kale at 9", "A101 ka projector kharab hai"):
             self.assertIsNone(what_is_unclear(said), said)
+
+
+class TestAWishForARoom(unittest.TestCase):
+    def test_in_every_language(self) -> None:
+        for said, meant in (
+            ("Ich hätte gern W21 morgen von 13 bis 15 Uhr", "Book W21 tomorrow from 13:00 to 15:00"), ("Könnte ich S3 am Montag von 9:30 bis 11 Uhr haben? Wir sind 12 Personen.", "Book S3 on Monday from 09:30 to 11:00 for 12 people"),
+            ("Bitte B2 morgen 14-16 Uhr", "Book B2 tomorrow from 14:00 to 16:00"), ("Ich möchte 3-17 morgen von 9 bis 10 Uhr buchen", "Book 3-17 tomorrow from 09:00 to 10:00"),
+            ("Quisiera el aula S14 mañana de 16 a 17 para 25 alumnos", "Book S14 tomorrow from 16:00 to 17:00 for 25 people"), ("Necesitamos S310 pasado mañana de 10 a 12, somos 180.", "Book S310 the day after tomorrow from 10:00 to 12:00 for 180 people"),
+            ("Quiero S3 mañana por la tarde de 4 a 5", "Book S3 tomorrow from 16:00 to 17:00"), ("J'aurais besoin de S3 demain de 10h à 11h", "Book S3 tomorrow from 10:00 to 11:00"),
+            ("Je voudrais S3 demain de 14 h30 à 16 h", "Book S3 tomorrow from 14:30 to 16:00"), ("कल S3 दोपहर 2 से 4 बजे तक 15 लोगों के लिए चाहिए", "Book S3 tomorrow from 14:00 to 16:00 for 15 people"),
+            ("mujhe kal W21 chahiye 11 se 12 baje", "Book W21 tomorrow from 11:00 to 12:00"), ("S3 કાલે સવારે 10 વાગ્યાથી 12 વાગ્યા સુધી જોઈએ છે", "Book S3 tomorrow from 10:00 to 12:00"),
+            ("मला उद्या दुपारी २ ते ३ वाजता S14 पाहिजे", "Book S14 tomorrow from 14:00 to 15:00"), ("நாளை பிற்பகல் 2 மணி முதல் 4 மணி வரை S3 அறை வேண்டும்", "Book S3 tomorrow from 14:00 to 16:00"),
+            ("S3 আগামীকাল ১০টা থেকে ১১টা পর্যন্ত লাগবে", "Book S3 tomorrow from 10:00 to 11:00"),
+        ):
+            with self.subTest(said):
+                self.assertEqual(a_booking(said), meant)
+
+    def test_what_is_no_wish_or_not_clear(self) -> None:
+        for said in ("Ist S3 morgen von 10 bis 11 Uhr frei?", "kya S3 kal 10 se 11 baje khali hai?", "S3 kal 10 se 11 nahi chahiye", "Bitte die Buchung von S3 morgen von 10 bis 11 Uhr stornieren",
+                     "Wer hat S3 morgen von 10 bis 11 Uhr gebucht?", "Ich brauche S3 oder S10 morgen von 10 bis 11 Uhr", "Ich brauche S3 am 5. Januar von 10 bis 11 Uhr",
+                     "Je voudrais S3 demain de 10h à 11h et de 14h à 15h", "Ich brauche S3 morgen", "Bitte S3 von 10 bis 11 Uhr", "Please book S3 tomorrow from 10 to 11"):
+            with self.subTest(said):
+                self.assertIsNone(a_booking(said))
 
 
 class TestTheAssistant(CampusCase):

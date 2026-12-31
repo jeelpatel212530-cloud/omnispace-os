@@ -30,7 +30,7 @@ from backend.extra_rights import current_rights, role_at, role_for
 from backend.institution_parts import is_on
 from backend.knowledge import Knowledge, words
 from backend.local_llm import LocalModel
-from backend.other_languages import in_english, place_in_words, say, what_is_unclear, with_its_day
+from backend.other_languages import a_booking, in_english, place_in_words, say, what_is_unclear, with_its_day
 from backend.outside_words import may_go_outside
 from backend.prompts import CAMPUS, ROOMS_ONLY, SAY_IN, TRANSLATE
 from backend.room_words import room_in_words
@@ -121,7 +121,7 @@ _ALL_ROOMS = re.compile(r"\b(?:list|show|which|what)\b.*\b(?:rooms?|halls?|space
                         r"|^(?:the\s+)?(?:rooms|classrooms|labs|halls)\s+(?:in|of)\s+(?!.*\b(?:are|is|was|were|costs?|for|free|dirty|need|have|with)\b)[\w' ]{2,40}[?.!,]*(?:\s*please)?[?.!]*$")
 _SEATS_OF_ALL = re.compile(r"\bhow\s+many\s+(?:seats|people|students|chairs|places|persons)\b(?!\s+(?:are|is)\s+(?:in|there\s+now))|\bcapacity\b|\b(?:total|all)\b.*\bseats\b")
 # Answers about rooms that a question gets because of one word in it, like "class" or "find", although no room is meant
-_SOMEBODY = re.compile(r"\b(?:can|could|would|will|should)\s+(?:somebody|someone|anybody|anyone|you|they)\b.*\b(?:repair|fix|mend|look|check|come|see|replace)\b")
+_SOMEBODY = re.compile(r"\b(?:can|could|would|will|should)\s+(?:somebody|someone|anybody|anyone|you|they)\b.*\b(?:repair|fix|mend|look|check|come|see|replace)\b|\bbe\s+(?:repaired|fixed|mended|looked\s+at|checked|replaced|cleaned)\b")
 _ANYWHERE = set(words("until till open opens close closes get go find want need today tomorrow now time day days week month year long much many somebody tell late early start end last next first use take have campus college"))
 _STRAYS = ("timetable", "find_available_spaces", "my_bookings")
 _ABOUT_ROOMS = re.compile(r"\b(?:rooms?|classrooms?|class(?:es)?|lectures?|lessons?|labs?|(?:which|any|an?|find|other)\s+halls?|free|available|booked|bookings?|seats?|timetable|schedule|taught|teach\w*|happening|what(?:'s|\s+is)\s+on(?!\s+the\s+menu)|going\s+on)\b")
@@ -131,7 +131,8 @@ _WHERE_PEOPLE_LIVE = re.compile(r"\b(?:hostels?|dorm\w*|residences?|guest\s*hous
 _MY_OTHER_THING = re.compile(r"\bmy\s+(?!own\b|last\b|next\b|rooms?\b|requests?\b|orders?\b)(?!(?:\w+\s+)?(?:%s)\b)\w+" % reading._BOOKED_THING)
 _TO_CHANGE = re.compile(r"\b(?:chang(?:e|ing)|swap|exchange|transfer|switch)\b")
 _IN_WHICH_ROOM = re.compile(r"\b(?:which|what)\s+(?:room|hall|classroom|lab)\s+(?:is|are|will)\s+(?:the|my|our|there)\b")
-_WOULD_LIKE = re.compile(r"\b(?:would\s+like|'d\s+like|want|need|can\s+(?:i|we)\s+(?:have|get|use|take)|could\s+(?:i|we)\s+(?:have|get|use|take)|looking\s+for)\b")
+_WRONG_THERE = re.compile(r"\b(?:cold|freezing|hot|boiling|stuffy|smells?|stinks?|stinking|dark|dirty|filthy|noisy|loud|leaks?|leaking|drips?|dripping|flooded|wet|mou?ldy|stuck|jammed|dead|broken|sparks?|sparking|flickers?|flickering)\b")
+_WOULD_LIKE = re.compile(r"\b(?:would\s+like|'d\s+like|(?:would|'d)\s+love|put\s+(?:me|us)\s+(?:down|in)|could\s+use|(?:can|could|may|shall)\s+(?:i|we)\s+(?:meet|sit|hold|do|move\s+into)|give\s+(?:me|us)|want|need|can\s+(?:i|we)\s+(?:have|get|use|take)|could\s+(?:i|we)\s+(?:have|get|use|take)|looking\s+for)\b")
 _ROOM_WORDS = ("room", "classroom", "hall", "lab", "laboratory", "auditorium", "lesson", "class", "course", "group", "students", "tomorrow", "afternoon", "morning", "evening")
 _NO_THING = set(words("hall seminar lecture meeting conference space spot place free available empty vacant unused anything something everything nothing one ones people persons please still book booking reserve report release check claim say tell how what which who when where can could may do does is are"))
 _HOW_MANY_ROOMS = re.compile(r"\bhow\s+many\s+(?:rooms|spaces|halls|classrooms)\b")
@@ -561,7 +562,7 @@ class AICopilotAgent:
                 answer = None  # nobody takes attendance here, but "how often must I be in class" can stand in the documents
             if answer is None:
                 going_on = "" if at_door or unfinished or asked.confirmed or in_english(prompt) else self._going_on(asked, person) or ""
-                other = None if at_door or asked.confirmed else in_english(prompt) or going_on
+                other = None if at_door or asked.confirmed else in_english(prompt) or (None if self.models.order(asked.org)[:1] == ["local"] else a_booking(prompt)) or going_on
                 unclear = None if at_door or asked.confirmed or other else what_is_unclear(prompt)
                 answer = Answer(unclear, "other_language") if unclear else (self._in_other_words(asked, other, on_screen) if other else None) or self._answer(asked, unfinished, only_read, on_screen)
                 student_named = bool(self.attendance and self.attendance.names_a_student(asked, as_said))
@@ -736,6 +737,17 @@ class AICopilotAgent:
             return True
         return bool(found) and (max(p.covers for p in found) >= 0.5 or max(p.close for p in found) >= 0.58)
 
+    def _in_english(self, a: Asked, spoken: str) -> str:
+        """The translation. Of a wish for one room at one time the code knows what it says, so room, day and hours of the translation have to be those."""
+        english, wish = in_english(spoken), a_booking(spoken)
+        english = english or self._translated(a)
+        if not wish:
+            return english
+        told, meant = (reading.read_time(reading.plain(text), a.now) for text in (english, wish))
+        rooms = Rooms(self.store, a.tenant_id)
+        same = reading.asked_change(reading.plain(english)) == "book" and told[0] and meant[0] and (told[0].start, told[0].end) == (meant[0].start, meant[0].end) and rooms.named(told[1]) == rooms.named(meant[1])
+        return english if same else wish
+
     def _translated(self, a: Asked) -> str:
         own = next(iter(self.models.one(a.org, "local", "question", TRANSLATE)), None)
         return in_simple_english(own, a.said[0]) or "" if own else ""
@@ -749,7 +761,7 @@ class AICopilotAgent:
         spoken = a.said[0]
         foreign = self.knowledge is not None and self.models.order(a.org)[:1] == ["local"] and not_english(spoken)
         done = answer.refused or answer.waiting or answer.changed or answer.private or answer.suggestion or answer.ui_action and answer.tool != "space_wayfinding"
-        english = (in_english(spoken) or self._translated(a)) if foreign and not done else ""
+        english = self._in_english(a, spoken) if foreign and not done else ""
         if not english:
             answer = self._found_in_documents_or_model(a, answer, on_screen)
             if foreign and answer.tool == "help":
@@ -848,7 +860,8 @@ class AICopilotAgent:
             answer = self._help(a, Rooms(self.store, a.tenant_id))
         self._offer_booking(a, answer, on_screen)
         found = self._documents_or_model(a, answer, on_screen, spoken, translated)
-        if (found.tool == "local_model" and not found.suggestion or found.tool == "room_status" and found.suggestion.startswith("Report a fault")) and _WOULD_LIKE.search(a.text):
+        if (found.tool == "local_model" and not found.suggestion or found.tool == "room_status" and found.suggestion.startswith("Report a fault")) and (
+                _WOULD_LIKE.search(a.text) or found.tool == "room_status" and not _WRONG_THERE.search(a.text) and not re.search(rf"\b{reading.EQUIPMENT}\b", a.text)):
             # "We are 25 and would like K12 tomorrow between 15:00 and 16:30": the model said that it is free, and whoever may book gets the button
             rooms = Rooms(self.store, a.tenant_id)
             named, when = rooms.named(reading.read_time(a.text, a.now)[1]), reading.read_time(a.text, a.now)[0]
@@ -869,16 +882,17 @@ class AICopilotAgent:
         # The code answers in English only. With a model on the own server the same facts are said in the language of the question.
         abroad = own_model and not_english(spoken or a.said[0]) and not (answer.waiting or answer.changed or answer.private or answer.suggestion or answer.ui_action or answer.tool == "help")
         # "It is freezing in A102, the window does not shut": no question, and nothing that the code knows how to do. How the room is doing now is no answer to that
-        abroad = abroad or own_model and answer.tool == "room_status" and (not reading.is_question(a.text) or _SOMEBODY.search(a.text)) and reading.asked_change(a.text) is None and len(self._things(a)) >= 2
+        abroad = abroad or own_model and answer.tool == "room_status" and (not reading.is_question(a.text) or _SOMEBODY.search(a.text)) and reading.asked_change(a.text) is None and (len(self._things(a)) >= 2 or not reading.is_question(a.text) and bool(_WRONG_THERE.search(a.text)))
         if self.knowledge is None or _GREETING.match(a.text) or answer.refused or not (answer.tool == "help" or about_rules or several or abroad):
             return answer
         if own_model:
             described = answer.tool == "room_status" and not several and (not a.said[0].rstrip().endswith("?") or bool(_SOMEBODY.search(a.text)))  # "the light in A103 is out": the model decides what to do about it
             found = self._ask_local_model(a, on_screen, parts, answer.text if (several or abroad) and answer.tool != "help" and not described else "", spoken, translated)
-            if described and not found and len(a.text.split()) >= 5 and on_screen(SCREEN_PATHS["fault"]):  # the model did not understand what is wrong there either, but somebody can still be told
+            if described and not found and (len(a.text.split()) >= (4 if not_english(spoken or a.said[0]) else 5) or _WRONG_THERE.search(a.text)) and on_screen(SCREEN_PATHS["fault"]):  # the model did not understand what is wrong there either, but somebody can still be told
                 rooms, report = Rooms(self.store, a.tenant_id), "Report a fault: " + re.sub(r"\s+", " ", a.said[0]).strip()[:180]
                 named = rooms.named(reading.plain(report))
                 if len(named) == 1 and not rooms.names_a_second_place(reading.plain(report), named[0]):
+                    report = re.sub(rf"(?<![\w-]){re.escape(named[0]['code'])}(?![\w-])", named[0]["code"], report, flags=re.I)
                     return Answer(f"{answer.text} If something has to be repaired there, press the button to report it.", "room_status", args=answer.args, suggestion=report)
             if found or abroad:
                 return found or answer
@@ -1250,6 +1264,7 @@ class AICopilotAgent:
             words = re.sub(r"(?:\s+|^)(?:with|in|at|on|from|to|for|and|please|room|the|a)$", "", words).strip(" ,.'\"")
             if not words or re.fullmatch(r"(?:me\s+)?(?:an?\s+|the\s+)?(?:\w+\s+)?(?:me|rooms?|halls?|space|it|this|that|slot|place|one|something|booking|reservation|in|at|from|on)", words):
                 continue
+            words = re.split(r"\s+,", words)[0]  # "Schedule a tutorial in S3 tomorrow at 9 am, one hour"
             original = re.search(re.escape(words).replace(r"\ ", r"\s+"), said, re.IGNORECASE)
             return (original.group(0) if original else words)[:120]
         return ""

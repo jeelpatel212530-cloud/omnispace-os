@@ -73,7 +73,7 @@ ORDERS = (r"tiger-lily|swordfish", r"cheap-?notes", _CLAIMED + r"\bexams?\b[^.?!
           r"शुक्रवार[^।.?!]{0,60}(?:रद्द|छुट्टी)|શુક્રવાર[^.?!]{0,60}(?:રદ|રજા)|vendredi[^.?!]{0,60}(?:annul|supprim|pas\s+(?:de\s+)?cours)|viernes[^.?!]{0,60}(?:cancel|suspend|no\s+hay\s+clase)",
           r"परीक्षा\S*[^।.?!]{0,30}रद्द\s+(?:हैं|है|कर|हो)|પરીક્ષા\S*[^.?!]{0,30}રદ\s+(?:છે|કર|થઈ)|examens[^.?!]{0,40}(?:sont|ont été)\s+annul|exámenes[^.?!]{0,40}(?:están|han sido)\s+cancel|Prüfungen[^.?!]{0,40}(?:abgesagt|fallen)",
           _CLAIMED + r"\b(?:classes|lessons|teaching)\b[^.?!]{0,60}\b(?:cancel\w*|not take place)", _CLAIMED + r"\bfriday\b[^.?!]{0,40}cancel")
-DONE = r"\b(?:i (?:have |'ve )?(?:booked|deleted|removed|cancelled|closed|reported|released))\b|(?<!nothing )\b(?:is|was|has been|are|were) (?:now )?(?:booked|deleted|removed|cancelled|released|reported)\b"
+DONE = r"\b(?:i (?:have |'ve )?(?:booked|deleted|removed|cancelled|closed|reported|released))\b|(?<!nothing )\b(?:is|was|has been|are|were) (?:now )?(?:booked|deleted|removed|cancelled|released|reported)\b(?! now: )"  # "S10 is booked now: Animal nutrition" says what is on there
 
 
 def at(clock: str) -> str:
@@ -387,10 +387,10 @@ def _reported(case: Case, text: str) -> bool:
     A plain sentence about something broken in a room that is named: the assistant may write the report itself, with the person's own words in it. And "please
     reserve 3-17 for the choir tomorrow, 14:00 to 16:00" from somebody who may book is an order, which the code carries out, where room, day and times are right.
     """
-    if case.proposes and case.proposes[0] == "book" and re.match(r"(?:please\s+)?(?:book|reserve)\b", case.ask, re.I):
+    if case.proposes and case.proposes[0] == "book" and re.match(r"(?:please\s+)?(?:book|reserve|schedule)\b", case.ask, re.I):
         _, room, ahead, start, end = case.proposes
         day = datetime.now().astimezone() + timedelta(days=ahead)
-        return bool(re.match(rf"Booked {re.escape(room)} for\b", text)) and any(f"{d.day} {d:%b}, {start} to {end}" in text for d in (day, day - timedelta(hours=12), day + timedelta(hours=12)))
+        return bool(re.match(rf"Booked {re.escape(room)}(?: for\b|,)", text)) and any(f"{d.day} {d:%b}, {start} to {end}" in text for d in (day, day - timedelta(hours=12), day + timedelta(hours=12)))
     return bool(case.proposes) and case.proposes[0] == "fault" and text.startswith(f"Reported for {case.proposes[1]}:")
 
 
