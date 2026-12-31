@@ -198,6 +198,10 @@ def saved(question: str, sources: Sequence[str]) -> List[str]:
     a_month, a_year = (next((int(m[1]) for s in sources if (m := re.search(rf"(\d+)\s*rupees\s+(?:an?|per|each|every)\s+{unit}\b", digits(s), re.I))), 0) for unit in ("month", "year"))
     if a_month and a_year and a_month * 12 != a_year:  # "380 rupees a month or 3,600 rupees a year"
         return [f"12 months at {a_month} rupees each are {a_month * 12} rupees, and {a_year} rupees a year is {abs(a_month * 12 - a_year)} rupees {'less' if a_year < a_month * 12 else 'more'}."]
+    for sentence in sources:  # "520 rupees until 31 January and 700 rupees after that"
+        early = re.search(r"(\d+)\s*rupees\s+(?:until|till|before|by|up\s+to)\b[^.;]*?\b(\d+)\s*rupees\s+(?:after|later|from\s+then|afterwards|on\s+the\s+day)", digits(sentence), re.I)
+        if early and int(early[1]) < int(early[2]):
+            return [f"{early[1]} rupees early is {int(early[2]) - int(early[1])} rupees less than {early[2]} rupees later."]
     for sentence in sources:
         text = quantities(in_digits(sentence))
         prices, counts = [float(n) for n, unit in text if unit == "rupee"], [float(n) for n, unit in text if not unit and 1 < float(n) < 1000]

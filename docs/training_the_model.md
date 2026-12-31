@@ -35,7 +35,7 @@ Round 2 put every question into English first and only then answered it. That lo
 These are questions that were worked with, so 205 of 211 (97 %) says how good the corrections are, not how good the assistant is with questions that nobody has seen. For that there is another exam with other invented colleges, 556 questions, kept outside of this
 repository until the end.
 
-Seven more sets of questions with other invented colleges were written on 30 and 31 December (`tests/assistant_exam_two.py` to `_eight.py`; in the sixth people write as they type, with mistakes and half sentences, and in the seventh the rooms have numbers like 3-17). The first run of each says how the assistant does with what nobody has worked with; after it, the causes of the mistakes were corrected:
+Eight more sets of questions with other invented colleges were written on 30 and 31 December (`tests/assistant_exam_two.py` to `_nine.py`; in the sixth people write as they type, with mistakes and half sentences, and in the seventh the rooms have numbers like 3-17). The first run of each says how the assistant does with what nobody has worked with; after it, the causes of the mistakes were corrected:
 
 | Set | Questions | First run | After its own corrections | On 31 December, after all of them |
 | --- | --- | --- | --- | --- |
@@ -47,8 +47,9 @@ Seven more sets of questions with other invented colleges were written on 30 and
 | Sixth | 109 | 96 (88 %) | 104 (95 %) | 103 |
 | Seventh | 126 | 110 (87 %) | 120 (95 %) | 120 |
 | Eighth, after the corrections of the seventh | 122 | 106 (87 %) | 118 (97 %) | 118 |
+| Ninth, after the corrections of the eighth | 130 | 119 (92 %) | being measured | |
 
-Together that is 917 of 946 (97 %), and no set lost more than one answer to the corrections of another. But look at the first runs: each new college begins at 85 to 92 % again. **The first run is what a real college would see, the last column is not.**
+Together the first eight are 917 of 946 (97 %), and no set lost more than one answer to the corrections of another. But look at the first runs: each new college begins at 85 to 92 % again. **The first run is what a real college would see, the last column is not.**
 
 What was corrected: sums, limits and times are worked out by a program and given to the model, and what the model worked out itself is checked and no longer replaced by a quote; a yes that its own sentence speaks against is looked at again or left out; translations keep the day, the half of the day and what was lost; wrong days of the week are put right; and
 hidden orders are found by what they mean, in every language, and not only by their words.
