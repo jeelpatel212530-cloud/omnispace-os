@@ -1,6 +1,6 @@
 # OmniSpace, handover for another Claude
 
-## Where everything stands (31 December 2026, 16:11 in India)
+## Where everything stands (31 December 2026, 16:13 in India)
 
 Written by the Claude in Claude Duet for the Claude on Jeel's Mac, and brought up to date after every finished step. **If Claude Duet has reached its limit, begin with "Taking over" below.** Short news are in [NOTES.md](NOTES.md).
 
@@ -36,7 +36,7 @@ It notices rooms that stay empty and frees them. Python 3.12 with FastAPI, plain
 | Git branch | Version | What is there | State |
 |---|---|---|---|
 | `main` | `df35fc8` | Everything up to 31 December, 14:00 | **All green:** 1,647 tests, none skipped, the round in the browser and the own server too |
-| `claude/assistant-training` | `c63d9a6`, still moving | A better assistant, room numbers like 3-17, exams for its answers, examples and notebooks to train both models | Holds today's `main` already, so nothing has to be joined. Work goes on here |
+| `claude/assistant-training` | `873f385`, still moving | A better assistant, room numbers like 3-17, exams for its answers, examples and notebooks to train both models | Holds today's `main` already, so nothing has to be joined. Work goes on here |
 | `claude/interactive-3d` | `82e5bbc` | Walk through a building, use things in it, own logo, videos, rules, names and tags. The assistant can set these up | Built, tested, green. **Jeel said "Not yet" to `main`** on 30 December, and has had the link for the phone since 31 December. It lacks everything since 29 December: campuses abroad, animations, today's corrections |
 
 All other branches (`claude/two-room-plans`, `claude/open-points`, `claude/festive-animations`, `claude/branches-worldwide`, `claude/detailed-3d-view`, `claude/campus-pilot-dec28`, `campus-os`, `pilot-readiness`) are finished. `main` has all their code.
@@ -78,12 +78,12 @@ Codex and Gemini tested in several rounds, and what they found was corrected wit
 
 ### The two language models
 
-Both were trained once, on Kaggle on 30 December, and **neither training was worth taking over yet**. OmniSpace still uses the free models as they come.
+Both were trained on Kaggle on 30 December, the assistant once more on 31 December, and **neither training was worth taking over yet**. OmniSpace still uses the free models as they come.
 
-- **The assistant** (`qwen3:4b-instruct`): on the hidden test the trained model got 499 of 556 right, today's 502 (90 %). Rewards and penalties brought nothing either. Counted without reading a question: about half of its mistakes come from the app and not from the model, and the training made the answers a third shorter, so facts went missing.
+- **The assistant** (`qwen3:4b-instruct`): on the hidden test the trained model got 499 of 556 right, today's 502 (90 %), and in a second run with the same examples 493 against 501. English gained a little, the other languages lost more, both times. Rewards and penalties brought nothing either. Counted without reading a question: about half of its mistakes come from the app and not from the model, and the training made the answers a third shorter, so facts went missing.
 - **The reader of floor plans** (`qwen3-vl:8b-instruct`): on the 59 sheets that both read, normal plans went from 306 to 314 of 317 rooms. Seven of those are on a single drawing (number 30); without it, it is 301 and 302 of 304. So this is not a proven gain. 120 new drawings decide it, see below.
 - **The bar for the pilot,** agreed with Jeel on 30 December: 98 % on the hidden test, and nothing made up. Not reached.
-- **The hidden test** is 556 questions that are kept outside of this repository. It was used once, and only its totals were looked at. It never comes to GitHub, and nobody reads it to improve the assistant. `omnispace_training.zip` holds answers from it: do not open that file, and do not ask Jeel for it. The next training needs a new hidden test.
+- **The hidden test** is 556 questions that are kept outside of this repository. It was used twice, with the same examples, and only its totals were looked at. It never comes to GitHub, and nobody reads it to improve the assistant. `omnispace_training.zip` holds answers from it: do not open that file, and do not ask Jeel for it. The next training needs a new hidden test.
 - **New questions are the honest measure:** each new invented college gave 85 to 92 % at first sight, whatever was corrected before.
 - **`main` still has three faults** that the training branch corrects: "tomorrow" in Spanish and Marathi is read as today, orders hidden in a document can be repeated in an answer, and a poor first answer is kept when time runs out.
 - **No answer of ChatGPT, Codex, Gemini or Claude is ever training material,** because the terms of their makers do not allow it for competing models. A model trained in Kaggle is for personal, non-commercial use, and has to be trained again elsewhere before OmniSpace is sold.
