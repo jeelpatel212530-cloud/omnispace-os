@@ -256,10 +256,11 @@ class Asked:
     at_door: bool = False
     door_tablet: bool = False
     confirmed: Any = None  # what the person has just said yes to
+    like_times: Tuple[str, ...] = ()  # rooms of this campus with numbers like 3-17, which could also be "from 3 to 17"
 
     def __post_init__(self) -> None:
-        self.text = reading.plain(self.said[0])
-        self.texts = [reading.plain(s) for s in self.said]
+        self.texts = [reading.rooms_like_times(reading.plain(s), self.like_times) for s in self.said]
+        self.text = self.texts[0]
 
 
 class Rooms:
@@ -285,6 +286,9 @@ class Rooms:
             self.by_name[" ".join(re.findall(r"[a-z0-9]+", s["name"].lower()))].append(s)
             if s.get("number"):  # the 101 of C-101 and D-101
                 self.by_code[re.sub(r"[^a-z0-9]", "", s["number"].lower())].append(s)
+
+    def like_times(self) -> Tuple[str, ...]:
+        return tuple(s["code"].lower() for s in self.all if re.fullmatch(r"\d{1,2}-\d{2,3}[A-Za-z]?", s["code"]) and len(self.by_code[s["code"].lower().replace("-", "")]) == 1)
 
     @property
     def example(self) -> Optional[str]:
@@ -529,7 +533,7 @@ class AICopilotAgent:
         person = remembered_as(tenant_id, email, role)
         asked = Asked(
             tenant_id, role, email, org, utc_now().astimezone(campus_timezone(org)), [prompt],
-            here if here and here["tenant_id"] == tenant_id else None, at_door, door_tablet,
+            here if here and here["tenant_id"] == tenant_id else None, at_door, door_tablet, like_times=Rooms(self.store, tenant_id).like_times(),
         )
         allowed, student_named, going_on = "ALLOWED", None, ""
         unfinished, draft = self._unfinished(tenant_id, person), None

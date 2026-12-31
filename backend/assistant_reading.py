@@ -356,6 +356,18 @@ def spoken_codes(text: str) -> str:
     return re.sub(r"\b(lh|sh|lab|wet|srv|wh|cr|ap|room|hall|to|for|at|number|no)\s+([1-9])\s+(\d)\s+(\d)\b", r"\1 \2\3\4", s)
 
 
+def rooms_like_times(text: str, codes: Sequence[str]) -> str:
+    """'is 3-17 free' -> 'is 317 free', where 3-17 is a room of this campus. 'Book A101 9-17' and 'from 9-17' stay times."""
+    for code in codes:
+        for m in reversed(list(re.finditer(rf"(?<![\w.:-])(?:(?P<room>room|no\.?|number|hall|lab|in|release|book|reserve)\s+)?(?P<code>{re.escape(code)})(?![\w:]|-\d|\s*(?:am|pm|h|hrs?|hours?|o'?clock)\b)", text))):
+            before, first, second = text[:m.start()], *(int(re.sub(r"\D", "", n)) for n in code.split("-"))
+            hours = first < 24 and second <= 24 and not re.search(r"-0", code)
+            if hours and not m["room"] and (re.search(r"\b(?:from|between|open|today|tomorrow|day|hours|at)\s+$", before) or re.search(r"\b[a-z]{1,4}-?\d{2,4}\b", before)):
+                continue
+            text = text[:m.start("code")] + code.replace("-", "") + text[m.end("code"):]
+    return text
+
+
 _WITH_UNIT = re.compile(
     r"\b\d{1,2}:\d{2}\b|\b\d{1,4}\s*(?:minutes?|mins?|hours?|hrs?|seconds?|secs?|seats?|people|persons?|students?|capacity|am|pm|%|percent"
     r"|degrees?|kwh|kw|metres?|meters?|ft|feet|floors?)\b"
