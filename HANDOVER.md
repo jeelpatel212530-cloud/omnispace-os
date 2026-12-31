@@ -1,6 +1,6 @@
 # OmniSpace, handover for another Claude
 
-## Where everything stands (31 December 2026, 16:43 in India)
+## Where everything stands (31 December 2026, 16:49 in India)
 
 Written by the Claude in Claude Duet for the Claude on Jeel's Mac, and brought up to date after every finished step. **If Claude Duet has reached its limit, begin with "Taking over" below.** Short news are in [NOTES.md](NOTES.md).
 
@@ -115,7 +115,7 @@ All eight together: 917 of 946 (97 %). These are questions that were worked with
 1. After every new correction ask the sets again. A correction that makes an older set clearly worse (more than two answers) is looked into and taken back.
 2. Correct kinds of mistakes in the app, never single questions, and add a test for each kind. The files: `backend/assistant_model.py`, `backend/quantities.py`, `backend/assistant.py`.
 3. Running since 15:48: a model about three times as large, `qwen3:14b`, on set eight (52946297067, one to two hours). It uses the app from before the corrections of that set (branch `claude/assistant-before-set-eight`, field *app*), so compare it with 106 of 122. If it is clearly better, say which graphics card it would need. Buy nothing: that is Jeel's choice. The branch is only for this comparison.
-4. *Everything* runs on e32c3ea since about 16:10: 52949140077. If it is green and point 3 is read, ask Jeel whether the branch may go into `main`. Nobody has asked yet.
+4. *Everything* is green on e32c3ea (52949140077, 31 December); after it came only questions, marks and pages, no code of the app. When the comparison and point 3 are read, ask Jeel whether the branch may go into `main`. Nobody has asked yet.
 
 **The floor plans:** Jeel has the notebook "3 Make the floor plan reader ready". It runs about two hours on Kaggle (GPU T4 x2) or on a free Colab T4 and trains nothing. It ends with `omnispace_plans_check.zip`; read `result.md` in it first. Take the trained reader only if it is better on many of the 120 drawings, not on one.
 
