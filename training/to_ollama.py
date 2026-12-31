@@ -29,6 +29,7 @@ def main() -> None:
     args.add_argument("--llama-cpp", type=Path, default=Path("llama.cpp"))
     args.add_argument("--sees", action="store_true", help="the model reads pictures: its eyes become a second file")
     args.add_argument("--tidy", action="store_true", help="delete everything on the way that is not needed any more: for a small disk")
+    args.add_argument("--stay", action="store_true", help="with --tidy: the file of the model stays all the same, for the computer that is going to use it")
     a = args.parse_args()
     out = a.folder.resolve() / "for_ollama"
     out.mkdir(exist_ok=True)
@@ -47,7 +48,7 @@ def main() -> None:
     subprocess.run([*ollama, "create", a.name, "-f", str(out / "Modelfile")], check=True)  # nosec B603
     print(subprocess.run([*ollama, "show", a.name], capture_output=True, text=True, check=True).stdout)  # nosec B603
     print(f"{small.name}: {small.stat().st_size / 1e6:.0f} MB")
-    if a.tidy:  # Ollama has a copy of its own
+    if a.tidy and not a.stay:  # Ollama has a copy of its own
         small.unlink()
         eyes.unlink(missing_ok=True)
 

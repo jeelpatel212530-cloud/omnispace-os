@@ -289,7 +289,7 @@ services:
       - /tmp
     environment:
       MODELS: ${LOCAL_LLM_MODEL:-} ${LOCAL_EMBED_MODEL:-} ${LOCAL_VISION_MODEL:-}
-    entrypoint: ["sh", "-c", "ollama serve > /tmp/log 2>&1 & until ollama list > /dev/null 2>&1; do sleep 1; done; for m in $$MODELS; do ollama pull $$m || exit 1; done; ollama list"]
+    entrypoint: ["sh", "-c", "ollama serve > /tmp/log 2>&1 & until ollama list > /dev/null 2>&1; do sleep 1; done; for m in $$MODELS; do ollama pull $$m || ollama show $$m > /dev/null || exit 1; done; ollama list"]
     volumes:
       - omnispace_llm_models:/root/.ollama
     networks:

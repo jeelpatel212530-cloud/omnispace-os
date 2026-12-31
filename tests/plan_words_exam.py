@@ -53,6 +53,8 @@ def run(out: Path, drawings: int, seed: int, shard: Tuple[int, int], twice: bool
     with apart() as pool:
         drawn = pool.map(one, [(seed * 100_000 + k, True) for k in numbers], chunksize=1)
     for k, sheets in zip(numbers, drawn, strict=True):
+        if not sheets:
+            print(f"{k}: NO SHEET. The program could not read this drawing, so no model is asked about it", flush=True)
         for sheet in sheets:
             if left:
                 left -= 1
@@ -118,14 +120,29 @@ def table(sheets: List[Dict[str, Any]]) -> List[str]:
     return lines
 
 
-def verdict(before: List[Dict[str, Any]], after: List[Dict[str, Any]]) -> Tuple[bool, List[str]]:
-    """Whether the trained model may take the place of today's one: clearly more rooms right in all together, and in no group and in nothing else worse."""
-    def same(sheets: List[Dict[str, Any]]) -> List[Any]:
-        return [[s["drawing"], s["how"], [r["wanted"] for r in s["rooms"]]] for s in sorted(sheets, key=lambda s: (s["drawing"], s["rooms"][0]["wanted"], len(s["rooms"])))]
+def _by_sheet(sheets: List[Dict[str, Any]]) -> Dict[Any, Dict[str, Any]]:
+    return {(s["drawing"], s["how"], tuple(r["wanted"] for r in s["rooms"])): s for s in sheets}
 
-    if same(before) != same(after) or not before:
-        return False, ["The two did not answer the same sheets, so nothing can be said."]
-    b, a, why = counted(before, tuple(GROUPS)), counted(after, tuple(GROUPS)), []
+
+def verdict(before: List[Dict[str, Any]], after: List[Dict[str, Any]]) -> Tuple[bool, List[str]]:
+    """
+    Whether the trained model may take the place of today's one: clearly more rooms right in all together, on clearly more drawings, and in no group and in nothing
+    else worse. Only sheets that both have read count. If a few are missing in one of them, that is said; if it are many, nothing can be said.
+    """
+    from tests.assistant_exam import chance
+    one, other, sheets = _by_sheet(before), _by_sheet(after), max(len(before), len(after))
+    both = [k for k in one if k in other]
+    if not both or len(both) < 0.8 * sheets:
+        return False, [f"The two have only {len(both)} of {sheets} sheets in common, so nothing can be said."]
+    before, after, why = [one[k] for k in both], [other[k] for k in both], []
+    b, a = counted(before, tuple(GROUPS)), counted(after, tuple(GROUPS))
+    more: Dict[Any, int] = {}  # the rooms of one drawing have the same font and the same light, so they are one piece of evidence and not twelve
+    for x, y in zip(before, after, strict=True):
+        more[x["drawing"]] = more.get(x["drawing"], 0) + counted([y], tuple(GROUPS))["words"] - counted([x], tuple(GROUPS))["words"]
+    up, down = sum(v > 0 for v in more.values()), sum(v < 0 for v in more.values())
+    unsure = up > down and chance(up, down) >= 0.05
+    if unsure:
+        why.append(f"It read {up} drawings better and {down} worse. By luck alone that comes up in {chance(up, down):.0%} of cases, so ask more drawings before you decide.")
     if a["words"] - b["words"] < 0.02 * b["rooms"]:
         why.append(f"Not clearly better: {b['words']} before, {a['words']} after, of {b['rooms']}.")
     for how, name in GROUPS.items():
@@ -139,7 +156,7 @@ def verdict(before: List[Dict[str, Any]], after: List[Dict[str, Any]]) -> Tuple[
         why.append(f"More rooms with something wrong in them: {b['invented']} before, {a['invented']} after.")
     a = counted(after, TARGET)
     share = a["words"] / (a["rooms"] or 1)
-    return not why, [("Better: the trained model may take the place of today's one." if not why else "Keep today's model."), *why,
+    return not why, [*([f"Only the {len(both)} of {sheets} sheets that both have read are compared."] if len(both) < sheets else []), f"On {up} drawings the trained model read more rooms right, on {down} fewer, on {len(more) - up - down} as many.", ("Better: the trained model may take the place of today's one." if not why else "Probably better, but not certain yet." if unsure and len(why) == 1 else "Keep today's model."), *why,
                      f"Every letter right in {share:.1%} of the rooms with words, without the poor photos. " + ("That is more than 95 %." if share > 0.95 else "That is not more than 95 %.")]
 
 

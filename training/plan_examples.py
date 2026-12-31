@@ -100,8 +100,8 @@ HOW = (("clean", "scan", "photo", "poor photo", "poor photo", "poor photo"), ("c
 def one(job: Tuple[int, bool], together: int = 0) -> List[Dict[str, Any]]:
     """The sheets with cut out rooms of one drawing, and what is written in each room."""
     seed, exam = job
+    from backend import plan_files
     from backend.pictures import jpeg
-    from backend.plan_files import read_plan
     from backend.plan_reading import ON_ONE_SHEET, _cut_out, understood
     together = together or ON_ONE_SHEET
     from backend.prompts import READ_ROOMS
@@ -112,8 +112,9 @@ def one(job: Tuple[int, bool], together: int = 0) -> List[Dict[str, Any]]:
     sizes = luck.random() < 0.35
     style: Dict[str, Any] = {"walls": luck.choice(("solid", "double", "thin")), "scale": luck.choice((22, 24, 28, 32)), "sizes": sizes, "desks": luck.random() < 0.3, "furniture": luck.random() < 0.7, "windows": luck.random() < 0.4, "seed": seed, "font": _font(luck, exam)}
     picture = _made_worse(drawings.draw(layout, floor, **style), how, luck)
+    plan_files.SECONDS = 1200.0  # the app stops after 75. Beside a training, or while a program is built, that is too short, and in Kaggle 5 of 42 drawings were missing from an exam
     try:
-        [sheet] = read_plan("plan.jpg", jpeg(picture))
+        [sheet] = plan_files.read_plan("plan.jpg", jpeg(picture))
     except ValueError:
         return []
     there = drawings.truth(layout, floor)

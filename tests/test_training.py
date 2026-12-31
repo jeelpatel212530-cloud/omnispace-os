@@ -331,10 +331,15 @@ class TestRewardsAndPenalties(unittest.TestCase):
             (plans, "training", ["training goes on from step 70", "rewards", "quantizer", "exam-choice-0", "exam-trained"], ["drawing-plans", "drawing-small-plans", "exam-today"]),
             (plans, "rewards", ["rewards goes on from step 70", "exam-trained"], ["drawing-plans", "exam-today", "training"]),
             (plans, "exam-choice-1", ["merging-omnispace-plans-rewarded", "exam-choice-1", "merging-omnispace-plans", "exam-trained"], ["exam-choice-0", "training", "rewards"]),
+            ((*plans, "--addition", "learned"), "exam-trained", ["merging-omnispace-plans", "exam-trained"], ["drawing-plans", "drawing-small-plans", "training", "rewards", "exam-today"]),
             (plans, "exam-trained", ["merging-omnispace-plans", "exam-trained"], ["exam-choice-0", "exam-choice-1", "merging-omnispace-plans-rewarded", "training"]),
             ((), "training", ["training goes on from step 70", "rewards", "same-answers", "exam-trained-1-1"], ["exam-today-1-1"]),
         ):
             with self.subTest(stop, plans=bool(more)), tempfile.TemporaryDirectory() as t:
+                if "learned" in more:
+                    (Path(t) / "learned" / "addition").mkdir(parents=True)
+                    (Path(t) / "learned" / "training.json").write_text('{"base": ""}')
+                    more = (*more[:-1], f"{t}/learned")
                 self.on_a_card(t, stop, *more)
                 shutil.rmtree(f"{t}/work")
                 begun = self.on_a_card(t, "", *more)
@@ -392,6 +397,16 @@ class TestRewardsAndPenalties(unittest.TestCase):
             asked.clear()
             plan_words_exam.run(out, 2, 9, (1, 1))
             self.assertEqual(len(asked), 4)  # other drawings: from the beginning
+
+    def test_a_drawing_may_take_long_while_the_computer_is_busy(self) -> None:
+        """In Kaggle 5 of 42 drawings were missing from an exam, because reading a plan ends after 75 seconds in the app and another program had all the processors."""
+        from unittest import mock
+        from backend import plan_files
+        from training.plan_examples import one
+        limits: list = []
+        with mock.patch.object(plan_files, "SECONDS", 75.0), mock.patch.object(plan_files, "read_plan", side_effect=lambda *_: limits.append(plan_files.SECONDS) or (_ for _ in ()).throw(ValueError("too slow"))):
+            self.assertEqual(one((200_015, True)), [])
+        self.assertGreater(limits[0], 600)
 
     def test_something_made_up_is_counted_on_its_own(self) -> None:
         from tests import assistant_exam as asking
@@ -492,12 +507,22 @@ class TestTheModelThatReadsPlans(unittest.TestCase):
     def test_a_trained_model_must_be_better_and_nowhere_worse(self) -> None:
         from tests.plan_words_exam import verdict
 
-        def sheet(how: str, right: int, invents: bool = False) -> dict:
+        def sheet(how: str, right: int, invents: bool = False, drawing: int = 1) -> dict:
             rooms = [{"wanted": f"R{n}\nOffice", "kind": "office", "said": f"R{n} Office" if n < right else "", "said_kind": "office"} for n in range(10)]
-            return {"how": how, "drawing": 1, "problem": "", "seconds": 1, "rooms": [*rooms, {"wanted": "", "kind": "", "said": "Hall" if invents else "", "said_kind": ""}]}
+            return {"how": how, "drawing": drawing, "problem": "", "seconds": 1, "rooms": [*rooms, {"wanted": "", "kind": "", "said": "Hall" if invents else "", "said_kind": ""}]}
 
-        before = [sheet("clean", 8), sheet("poor photo", 5)]
-        self.assertTrue(verdict(before, [sheet("clean", 10), sheet("poor photo", 5)])[0])
+        many = range(2, 8)
+        before = [sheet("clean", 8), sheet("poor photo", 5)] + [sheet("photo", 8, drawing=k) for k in many]
+        better = [sheet("clean", 10), sheet("poor photo", 5)] + [sheet("photo", 10, drawing=k) for k in many]
+        self.assertTrue(verdict(before, better)[0])
+        few = verdict(before, better[:4] + before[4:])
+        self.assertFalse(few[0])  # better on three drawings and worse on none: that can be luck
+        self.assertIn("more drawings", " ".join(few[1]))
+        self.assertIn("Probably better", " ".join(few[1]))
+        good, said = verdict(before[:-1], better)  # one sheet is missing: the others are compared all the same
+        self.assertTrue(good)
+        self.assertIn("Only the 7 of 8 sheets", said[0])
+        self.assertIn("only 4 of 8", verdict(before[:4], better)[1][0])
         self.assertFalse(verdict(before, [sheet("clean", 8), sheet("poor photo", 5)])[0])
         self.assertFalse(verdict(before, [sheet("clean", 10), sheet("poor photo", 4)])[0])
         self.assertFalse(verdict(before, [sheet("clean", 10, invents=True), sheet("poor photo", 5)])[0])

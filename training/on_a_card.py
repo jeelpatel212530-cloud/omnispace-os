@@ -123,6 +123,7 @@ def main() -> None:
     args.add_argument("--two-cards", action="store_true", help="Ollama was started on the second card (CUDA_VISIBLE_DEVICES=1), so today's model is examined while the first card trains")
     args.add_argument("--keep", type=Path, help="a folder that is still there after a stop, in Google Drive for example")
     args.add_argument("--ollama", default="ollama", help="how to call Ollama, for a try where it runs in a container")
+    args.add_argument("--addition", type=Path, help="for --plans: what a model has learned before (a folder with addition/ and training.json). It is not trained, only made once more, examined and left in for_ollama")
     args.add_argument("--questions", type=int, default=42, help="for --plans, how many drawings the exam has")
     args.add_argument("--together", type=int, default=0, help="sheets or examples for one step, if not the usual number")
     a = args.parse_args()
@@ -255,7 +256,7 @@ def main() -> None:
         def reads(which: str, model: str, drawings: int, seed: int) -> List[Dict[str, Any]]:
             if not finished(f"exam-{which}"):  # in a new sitting the model has to be made once more, but only if it still has something to read
                 plain = model == new_sees
-                into_ollama(here if plain else here / "rewarded", model, sees, "--sees", "--tidy", last=not plain or not rewarded() or finished("exam-choice-1"))
+                into_ollama(here if plain else here / "rewarded", model, sees, "--sees", "--tidy", *(["--stay"] if a.addition else []), last=not plain or not rewarded() or finished("exam-choice-1"))
             wait(begin(which, model, drawings, seed))
             return reading.load([here / f"{which}.json"])
 
@@ -267,8 +268,16 @@ def main() -> None:
                 (here / f"{name}.new").replace(here / f"{name}.tar")
                 keep()
 
-        draw("drawing-plans", "sheets", "--sheets", str(a.drawings))
-        if a.reward_minutes:
+        if a.addition:
+            for part in ("addition", "rewarded"):
+                if (a.addition / part).is_dir():
+                    shutil.copytree(a.addition / part, here / part, dirs_exist_ok=True)
+            shutil.copyfile(a.addition / "training.json", here / "training.json")
+            for step in ("drawing-plans", "drawing-small-plans", "training", "rewards"):
+                (here / f"{step}.done").touch()
+        else:
+            draw("drawing-plans", "sheets", "--sheets", str(a.drawings))
+        if a.reward_minutes and not a.addition:
             draw("drawing-small-plans", "small_sheets", "--sheets", str(a.drawings // 4), "--seed", "5", "--together", "4")
         first = begin("today", sees, a.questions, a.seed)
         if not a.two_cards:

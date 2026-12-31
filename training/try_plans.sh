@@ -20,3 +20,10 @@ for m in qwen3-vl:2b-instruct omnispace-sees-tiny; do
   LOCAL_VISION_MODEL=$m python -m tests.plan_words_exam run "/tmp/$m.json" --drawings 3 --seed 3
   python -m tests.plan_words_exam show "/tmp/$m.json" | head -30
 done
+# What notebooks/use_plans.ipynb does: the same addition once more, without training it, with the files of the model at the end
+mkdir -p /tmp/learned "$folder/ready" && cp -r "$folder/addition" "$folder/training.json" /tmp/learned/ && rm -rf "${folder:?}/for_ollama"
+python training/on_a_card.py "$folder/ready" --trainer "$python" --plans qwen3-vl:2b-instruct --addition /tmp/learned --questions 3 --seed 3 --ollama "docker exec ollama ollama" --keep /tmp/kept_check
+cat "$folder/ready/result.md"; ls -l "$folder/ready/for_ollama"
+# The way into OmniSpace's own Ollama, as docs/local_model.md says it
+docker compose --env-file deploy/onprem/.env.onprem.example -f docker-compose.onprem.yml --profile llm-load run --rm -v "$folder/ready/for_ollama:/model:ro" --entrypoint sh llm-load -c "ollama serve > /tmp/log 2>&1 & sleep 5; ollama create omnispace-plans -f /model/Modelfile && ollama show omnispace-plans"
+[ -s "$folder/ready/for_ollama/omnispace-plans.gguf" ] && [ -s "$folder/ready/for_ollama/omnispace-plans-sees.gguf" ]

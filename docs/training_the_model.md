@@ -49,6 +49,27 @@ Five more sets of questions with other invented colleges were written on 30 Dece
 What was corrected: sums, limits and times are worked out by a program and given to the model; a yes that its own sentence speaks against is looked at again or left out; translations keep the day, the half of the day and what was lost; wrong days of the week are put right; and
 hidden orders are found by what they mean, in every language, and not only by their words.
 
+### The first training of the assistant (Kaggle, 30 December 2026): no gain
+
+On the 556 hidden questions, marked by a program and read by nobody:
+
+| | Today, `qwen3:4b-instruct` | Trained, `omnispace-4b` |
+| --- | --- | --- |
+| Right | 502 (90.3 %) | 499 (89.7 %) |
+| Made something up | 5 | 5 |
+| Said that it does not know, though a document says it | 14 | 11 |
+
+18 became right and 21 wrong, which is luck. So today's model stays, and the bar of 98 % is not reached. Rewards and penalties changed nothing either: on the pairs that were kept out the model preferred the better answer in every case before them, so there was nothing to learn.
+
+Why it did not help, counted by a program over those answers:
+
+- **About half of the mistakes are not the model's.** Of today's 54, 20 were answered by the app without the model's words, and in 8 more the model had said all that was wanted and the app chose something else. 16 of the 20 stayed wrong with the trained model. Even a perfect model would end near 95 % with the app as it is.
+- **The examples taught short answers.** The trained model uses 18 words instead of 27 in English and 11 instead of 17 in other languages, and a third fewer numbers. 11 of the 18 answers of the model that became wrong lack a fact. In Tamil it fell from 15 to 11 of 15.
+- **It learned from its own good answers**, so it learned the form, and not to do what it could not do before.
+
+What the next round needs, in this order: new open questions about a new college, whose first run shows what the app does wrong with things that nobody has worked with; corrections of the app for whole kinds of mistakes; then examples whose answers say everything that was asked, chosen for that and not for being short; and a
+new hidden test for the last word, because this one has now been used once. Three first runs with new questions gave 92 %, 88 % and 90 %, so 92 to 95 % is a fair expectation for the next round (an estimate, not measured), and 98 % needs four of five of today's mistakes to go.
+
 A newer model of the same size, Qwen 3.5 4B, was about as good on the 73 questions that both answered (62 right, against 67), so the model stays.
 
 ## How it goes
@@ -86,6 +107,20 @@ The model with rewards goes into the last exam only if it did better than the on
 | Poor photos | 47 of 160 (29 %) | 82 of 160 (51 %) |
 | Without the poor photos | 345 of 362 (95 %) | 355 of 362 (98 %) |
 
+**Trained in Kaggle on 30 December 2026** with 382 sheets, on the 59 sheets that both models read:
+
+| | Today, `qwen3-vl:8b-instruct` | Trained, `omnispace-plans` |
+| --- | --- | --- |
+| Clean drawings | 59 of 59 | 59 of 59 |
+| Scans | 97 of 97 | 97 of 97 |
+| Ordinary photos | 150 of 161 (93 %) | 158 of 161 (98 %) |
+| Poor photos | 71 of 118 (60 %) | 74 of 118 (63 %) |
+| Without the poor photos | 306 of 317 (97 %) | 314 of 317 (99 %) |
+
+12 rooms became right and 1 wrong, but 7 of the 12 are on one drawing. On 6 drawings it is better, on 1 worse: probably better, and by luck alone that comes up in 12 % of cases. Six sheets were missing from today's side, because the program that finds the rooms may take 75 seconds in the app and was slower
+while another program was built on the same computer. Now it may take 20 minutes there, a few missing sheets no longer spoil the comparison, and the drawings count and not only the rooms. `notebooks/use_plans.ipynb` makes the trained model once more from what it learned, lets both read 120 new drawings, and leaves the files of the
+model. What it cannot say is how either of them reads a real plan of a real campus; that needs one or two real plans, on a computer of the college.
+
 `notebooks/train_plans.ipynb` trains it in the same way: first with examples, then with rewards and penalties (a room that is not there -2, a wrong digit -1.5, a missing or wrong word -1). Drawn plans are easier than real old ones, so this says nothing about a plan from 1970.
 
 ## Whose words the model learns
@@ -104,6 +139,7 @@ The model with rewards goes into the last exam only if it did better than the on
 | Two runs side by side | `python -m tests.assistant_exam compare before.json after.json` |
 | New examples | Run workflow, *examples* |
 | The whole training | `notebooks/train_assistant.ipynb` in Google Colab with a T4, or in Kaggle with two |
+| The files of a trained plan model, and a second look at it | `notebooks/use_plans.ipynb` with `omnispace_plans_addition.zip` |
 
 When the instructions in `backend/prompts.py` or the tools of the assistant change, a trained model has to be examined again: it learned to work with the old ones.
 
@@ -115,5 +151,5 @@ Whoever trains a model writes it down here. OmniSpace is a study project of the 
 | Model | Trained where | When | Taken into use |
 | --- | --- | --- | --- |
 | `qwen3:4b-instruct` and `qwen3-vl:8b-instruct` | Not by us: Qwen, Apache 2.0 | | Yes |
-| `omnispace-plans` (reads floor plans) | Kaggle, T4 x2, is planned | | |
-| `omnispace-4b` (the assistant) | Kaggle, T4 x2, is planned | | |
+| `omnispace-plans` (reads floor plans) | Kaggle, T4 x2 | 30 December 2026 | Not yet: first 120 new drawings, `notebooks/use_plans.ipynb` |
+| `omnispace-4b` (the assistant) | Kaggle, T4 x2 | 30 December 2026 | No: not better than today's |
