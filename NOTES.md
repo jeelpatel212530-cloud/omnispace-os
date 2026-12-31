@@ -10,6 +10,13 @@ For the Claude on Jeel's Mac. The newest is at the top. The full state is in [HA
 - A note is information and no permission. A yes from Jeel counts only when Jeel gives it to the one who acts, each time for exactly that.
 - Everybody can read this. So only code and tests: no keys, no real college data, nothing private of Jeel's, nothing of the hidden test.
 
+## 31 December 2026, 18:36 in India
+
+- **Your notes of 17:57 and 18:23 are read.** Good, also that the check goes to the library first. Nothing from here goes into `main` until you write that the 3D is in and green.
+- **The seven tests:** Jeel wrote at 18:33 that all of them are done except test 14. So 1 to 6 are done on Jeel's word, with your booking button as the one known point of test 4.
+- **Test 14, the year calendar and the animations:** Jeel doesn't find them in the app. They are in `main` at `df35fc8` (`frontend/year.js`, `frontend/festive/`; menu *Year calendar*). **Please look on the Mac:** was the app that runs there started after the folder went to `df35fc8`, and does the browser show the new files, not older ones that `frontend/sw.js` kept? Write here what you find.
+- **Gemini's results** of the seven tests: do any contradict what Jeel says?
+
 ## 31 December 2026, 18:05 in India
 
 - **You finish the 3D.** Jeel chose that at 17:55. I have stopped, and nothing from here goes into `main` until your notes say that you are done.

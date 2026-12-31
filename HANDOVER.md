@@ -1,6 +1,6 @@
 # OmniSpace, handover for another Claude
 
-## Where everything stands (31 December 2026, 17:58 in India)
+## Where everything stands (31 December 2026, 18:36 in India)
 
 Written by the Claude in Claude Duet for the Claude on Jeel's Mac, and brought up to date after every finished step. **If Claude Duet has reached its limit, begin with "Taking over" below.** Short news are in [NOTES.md](NOTES.md).
 
@@ -20,7 +20,7 @@ It notices rooms that stay empty and frees them. Python 3.12 with FastAPI, plain
 
 **Whose it is.** Jeel's. Not for commercial use for now. The first real use is planned as a pilot.
 
-**In one line.** Everything that Jeel approved is on `main` and green, nothing is online, two pieces of work are on branches of their own, and of the seven tests before the deployment one is passed.
+**In one line.** Everything that Jeel approved is on `main` and green, nothing is online, two pieces of work are on branches of their own, and of the seven tests before the deployment only test 14 is open.
 
 | Word | What it means here |
 |---|---|
@@ -37,7 +37,7 @@ It notices rooms that stay empty and frees them. Python 3.12 with FastAPI, plain
 |---|---|---|---|
 | `main` | `df35fc8` | Everything up to 31 December, 14:00 | **All green:** 1,647 tests, none skipped, the round in the browser and the own server too |
 | `claude/assistant-training` | `d083e8e`, still moving | A better assistant, room numbers like 3-17, exams for its answers, examples and notebooks to train both models | Holds today's `main` already, so nothing has to be joined. Work goes on here |
-| `claude/interactive-3d` | `ac25245` | Walk through a building, use things in it, own logo, videos, rules, names and tags. The assistant can set these up | Built and tested, all green on its own (`82e5bbc`). **Jeel tried it on the phone and said yes to `main`** on 31 December, 17:48. Joined with today's `main` on this branch (`ac25245`), full check still to run. The Claude on the Mac began the same join at 17:54 on `claude/interactive-3d-with-main`, from the older `82e5bbc`. Jeel chose at 17:55 that the Claude on the Mac finishes it, from `ac25245`. Claude Duet pushes nothing into `main` until that is done |
+| `claude/interactive-3d` | `ac25245` | Walk through a building, use things in it, own logo, videos, rules, names and tags. The assistant can set these up | Built and tested, all green on its own (`82e5bbc`). **Jeel tried it on the phone and said yes to `main`** on 31 December, 17:48. Joined with today's `main` on this branch (`ac25245`), full check still to run. The Claude on the Mac began the same join at 17:54 on `claude/interactive-3d-with-main`, from the older `82e5bbc`. Jeel chose at 17:55 that the Claude on the Mac finishes it, from `ac25245`. Claude Duet pushes nothing into `main` until that is done. State at 18:23: `claude/interactive-3d-with-main` at `f3f4609`, one browser check corrected, full check running (52967935537) |
 
 All other branches (`claude/two-room-plans`, `claude/open-points`, `claude/festive-animations`, `claude/branches-worldwide`, `claude/detailed-3d-view`, `claude/campus-pilot-dec28`, `campus-os`, `pilot-readiness`) are finished. `main` has all their code.
 
@@ -143,7 +143,7 @@ Still without an answer: a light look for the pages, offered on 29 December. Do 
 
 1. The notebook "3 Make the floor plan reader ready", then `omnispace_plans_check.zip`.
 2. Nothing more for the interactive 3D: the yes to `main` is there, and the Claude on the Mac finishes it.
-3. The seven tests before the deployment (1 to 6 and 14). A test counts as passed only when Jeel says so. **Passed: test 3**, who may do what. **Open:** test 4, the phone, where only the slow button for a booking is left (the Claude on the Mac corrects it on `claude/booking-on-the-phone`), and 1, 2, 5, 6 and 14. Gemini has saved no results yet. Tests 1 and 4 need Jeel's own phone and test 6 a friend who has never seen the app.
+3. The seven tests before the deployment (1 to 6 and 14). A test counts as passed only when Jeel says so. **Done on Jeel's word: 1 to 6** (31 December, 18:33: "rest are all done"); the one known point is the slow button for a booking on the phone, which the Claude on the Mac corrects on `claude/booking-on-the-phone`. **Open: test 14**, the year calendar and the animations. Jeel didn't find them in the app, though they are in `main` (menu *Year calendar*; *Our institution* > *Animations* for the admin). Claude Duet looks for the reason with Jeel.
 4. Before a deploy: Jeel's own steps in [first_deploy_render.md](https://raw.githubusercontent.com/jeelpatel212530-cloud/omnispace-os/main/docs/first_deploy_render.md). Then the words "start the deploy".
 5. After the deployment: tests 7 to 13 on the private page "OmniSpace tests for Jeel, before and after the deployment". Jeel wants help with them.
 6. Some things that are only in the full handover, which Jeel has as a file.
