@@ -724,6 +724,10 @@ class TestWhatTheModelKnewAndTheAppTookAway(ModelCase):
         self.answers = ["Your boat permit is valid until May 2028."] * 4
         self.assertIn("May 2028", self.ask("I got my boat permit in May 2025. Until when is it valid?")["response"])
 
+    def test_a_short_question_about_people_in_a_room(self) -> None:
+        for question, language in (("Passen 70 Leute in A101?", "de"), ("Caben 70 personas en A101?", "es"), ("Entrent 70 personnes dans A101 ?", "fr"), ("Is Frei Otto Hall free?", "en"), ("Do 70 people fit into A101?", "en")):
+            self.assertEqual((language_of(question), not_english(question)), (language, language != "en"), question)
+
     def test_a_month_and_a_year(self) -> None:
         self.assertEqual(saved("Is the yearly card cheaper than paying every month?", ["The card costs 210 rupees a month or 2,000 rupees a year."]), ["12 months at 210 rupees each are 2520 rupees, and 2000 rupees a year is 520 rupees less."])
         self.add("Boat club. The card of the boat club costs 210 rupees a month or 2,000 rupees a year.")
