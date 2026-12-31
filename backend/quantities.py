@@ -322,6 +322,23 @@ def days_compared(question: str, sources: Sequence[str]) -> List[str]:
     return []
 
 
+_THE_EXCEPTION = re.compile(r"\b(at|until|till|from)\s+(\d\d?:\d\d)[^.;\d]*?,\s*(?:and\s+|but\s+)?on\s+(\w+days?(?:(?:,\s*|\s+and\s+)\w+days?)*)\s+(?:only\s+|already\s+)?(?:at|until|till|from)\s+(\d\d?:\d\d)", re.I)
+
+
+def usual_day(question: str, sources: Sequence[str]) -> List[str]:
+    """ "When does the gate close on Monday?", when "it closes at 22:15, on Fridays and Saturdays at 23:45". `question` in English, `sources` the closest first."""
+    asked = [_WEEK.index(d.lower() + "day") for d in dict.fromkeys(_NAMED_DAYS.findall(question))]
+    if len(asked) != 1 or any(re.search(r"\bclosed\b", s, re.I) and asked[0] in [_WEEK.index(d.lower() + "day") for d in _NAMED_DAYS.findall(s)] for s in sources):
+        return []
+    for sentence in sources:
+        found = _THE_EXCEPTION.search(sentence)
+        if not found or _NAMED_DAYS.search(sentence[: found.start(2)]):
+            continue
+        day, others = _WEEK[asked[0]].title(), [_WEEK.index(d.lower() + "day") for d in _NAMED_DAYS.findall(found[3])]
+        return [f"{day} is {'one' if asked[0] in others else 'none'} of the days that are named there ({found[3]}), so on {day} it is {found[1].lower()} {found[4] if asked[0] in others else found[2]}."]
+    return []
+
+
 def worked_out(question: str, sources: Sequence[str]) -> List[str]:
     """
     Two ways in which prices are written and that a small model gets wrong: "The first set costs 850 rupees and every further set 620 rupees" for three

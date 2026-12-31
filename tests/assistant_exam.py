@@ -404,7 +404,7 @@ def _button(wanted: Tuple[Any, ...], ask: str, suggestion: str, asked: datetime)
         return f"proposed {suggestion}"
     if wanted[0] == "fault":
         return "" if re.search(wanted[2], text, re.I) or ask.strip(" .!?").lower() in suggestion.lower() else f"proposed {suggestion}"
-    when, _ = reading.read_time(reading.rooms_like_times(text, [wanted[1]] if re.fullmatch(r"\d+-\d+", wanted[1]) else []), asked)  # the 3 of room 3-17 is no time
+    when, _ = reading.read_time(reading.rooms_like_times(text, [wanted[1]]) if re.fullmatch(r"\d+-\d+", wanted[1]) else text, asked)  # the 3 of room 3-17 is no time
     right = when and when.end and ((when.start.date() - asked.date()).days, f"{when.start:%H:%M}", f"{when.end:%H:%M}") == wanted[2:5]
     return "" if right else f"proposed another time: {suggestion}"
 

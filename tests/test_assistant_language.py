@@ -15,7 +15,7 @@ from backend.core import campus_timezone, utc_now
 from backend.knowledge import best_sentences, for_readers
 from backend.local_llm import ANSWER_TOKENS, SHORT_TOKENS, LocalModel
 from backend.other_languages import SAY, language_of, weekdays_in, with_its_day, with_its_half, with_its_place, with_right_day, with_what_is_lost, words_for
-from backend.quantities import compared, counted, days_ahead, days_compared, how_long, saved, sums_that_are_right, times_compared, worked_out, years_on
+from backend.quantities import compared, counted, days_ahead, days_compared, how_long, saved, sums_that_are_right, times_compared, usual_day, worked_out, years_on
 from tests.campus_case import COLLEGE
 from tests.test_knowledge import ModelCase
 
@@ -723,6 +723,13 @@ class TestWhatTheModelKnewAndTheAppTookAway(ModelCase):
         self.add("Boat permit. The boat permit is valid for 3 years.")
         self.answers = ["Your boat permit is valid until May 2028."] * 4
         self.assertIn("May 2028", self.ask("I got my boat permit in May 2025. Until when is it valid?")["response"])
+
+    def test_the_usual_time_and_the_one_on_other_days(self) -> None:
+        gate = ["The boathouse closes at 21:35, on Fridays and Sundays at 23:05."]
+        self.assertEqual(usual_day("When does the boathouse close on Monday?", gate), ["Monday is none of the days that are named there (Fridays and Sundays), so on Monday it is at 21:35."])
+        self.assertEqual(usual_day("When does the boathouse close on Sunday?", gate), ["Sunday is one of the days that are named there (Fridays and Sundays), so on Sunday it is at 23:05."])
+        for question, sources in (("When does it close?", gate), ("When does it close on Tuesday?", [*gate, "It is closed on Tuesdays."]), ("Until when is it open on Sunday?", ["It is open from Monday to Friday until 21:10, on Saturdays until 13:00."])):
+            self.assertEqual(usual_day(question, sources), [], question)
 
     def test_a_short_question_about_people_in_a_room(self) -> None:
         for question, language in (("Passen 70 Leute in A101?", "de"), ("Caben 70 personas en A101?", "es"), ("Entrent 70 personnes dans A101 ?", "fr"), ("Is Frei Otto Hall free?", "en"), ("Do 70 people fit into A101?", "en")):
