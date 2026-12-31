@@ -263,6 +263,7 @@ function openSection(id, { focus = false } = {}) {
     else tab.removeAttribute("aria-current");
   });
   document.querySelectorAll(".panel").forEach((panel) => panel.classList.toggle("active", panel.id === id));
+  document.querySelectorAll(".panel:not(.active) dialog:modal").forEach((dialog) => dialog.close()); // left open there it is not seen, and no tap counts any more
   closeMenu();
   if (location.hash.slice(1) !== id) history.pushState(null, "", `#${id}`);
   drawSection();
