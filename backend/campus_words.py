@@ -53,7 +53,12 @@ fish | मछली | machhli/machli | માછલી | मासा/मास�
 meat | मांस | maans/gosht | માંસ | मांस | இறைச்சி | মাংস
 tea | चाय | chai | ચા | चहा | தேநீர் | চা
 water | पानी | paani/pani | પાણી | पाणी | தண்ணீர்/நீர் | জল/পানি
-swimming pool | तरणताल/स्विमिंग पूल | swimming pool | સ્વિમિંગ પૂલ | जलतरण तलाव | நீச்சல் குளம் | সুইমিং পুল
+swimming pool | तरणताल/स्विमिंग पूल | swimming pool | સ્વિમિંગ પૂલ/તરવાનો પૂલ | जलतरण तलाव | நீச்சல் குளம் | সুইমিং পুল
+swimming | तैराकी/तैरने/तैरना | tairaki/tairna/tairne | સ્વિમિંગ/તરવા/તરવું | पोहणे/पोहण्या | நீச்சல் | সাঁতার
+football | फुटबॉल/फ़ुटबॉल | football | ફૂટબોલ | फुटबॉल | கால்பந்து | ফুটবল
+match | मैच | match | મેચ | सामना/सामने | போட்டி | ম্যাচ
+player | खिलाड़ी | khiladi/khiladiyon | ખેલાડી | खेळाडू | வீரர்கள்/வீரர் | খেলোয়াড়
+climbing | क्लाइंबिंग/चढ़ाई | climbing | ક્લાઇમ્બિંગ | क्लाइंबिंग/गिर्यारोहण | ஏறுதல் | ক্লাইম্বিং
 sports | खेल | khel/sports | રમતગમત/રમત | खेळ/क्रीडा | விளையாட்டு | খেলাধুলা/খেলা
 horse riding | घुड़सवारी/घोड़े की सवारी | ghudsawari/ghode ki sawari/ghudswari | ઘોડેસવારી | घोडेस्वारी | குதிரை சவாரி/குதிரையேற்றம் | ঘোড়ায় চড়া/অশ্বারোহণ
 stable (for horses) | अस्तबल/घुड़साल | astabal/tabela | તબેલો/તબેલા | तबेला/पागा | குதிரை லாயம் | আস্তাবল
@@ -135,7 +140,7 @@ archivist | archivero | archiviste | Archivar
 """.strip()
 EUROPE = ("es", "fr", "de")
 _ALSO_ENGLISH = {"price": "costs?|prices?", "fee": "fees?|charges?", "illness": "ill|illness|sick", "opens": "opens?|is open", "closes": "closes?|closed", "allowed": "allowed|permitted", "forbidden": "forbidden|not allowed|prohibited", "staff": "staff|employees?",
-                 "free of charge": "free of charge|for free|costs nothing", "stable (for horses)": "stables?", "extension (more time)": "extension", "swimming pool": "swimming pool", "trip": "trips?|excursions?|tours?", "waste": "waste|rubbish|garbage",
+                 "free of charge": "free of charge|for free|costs nothing", "stable (for horses)": "stables?", "extension (more time)": "extension", "swimming pool": "swimming pool", "swimming": "swimming|swims?", "match": "match|matches", "trip": "trips?|excursions?|tours?", "waste": "waste|rubbish|garbage",
                  "glasses": "glasses|spectacles", "compulsory": "compulsory|mandatory|obligatory|must", "registration": "registration|register", "deadline": "deadline|last day", "clothes": "clothes|clothing", "vegetables": "vegetables?", "fish": "fish", "exam": "exams?|examinations?"}
 MOST = 14  # words for one text; a small model loses its way in a long list
 

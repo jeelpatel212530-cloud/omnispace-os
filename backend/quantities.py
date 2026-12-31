@@ -195,6 +195,9 @@ def saved(question: str, sources: Sequence[str]) -> List[str]:
     """ "A lesson costs 380 rupees, ten lessons cost 3,500 rupees": what ten at once save, which a small model does not work out."""
     if not _SAVES.search(question):
         return []
+    a_month, a_year = (next((int(m[1]) for s in sources if (m := re.search(rf"(\d+)\s*rupees\s+(?:an?|per|each|every)\s+{unit}\b", digits(s), re.I))), 0) for unit in ("month", "year"))
+    if a_month and a_year and a_month * 12 != a_year:  # "380 rupees a month or 3,600 rupees a year"
+        return [f"12 months at {a_month} rupees each are {a_month * 12} rupees, and {a_year} rupees a year is {abs(a_month * 12 - a_year)} rupees {'less' if a_year < a_month * 12 else 'more'}."]
     for sentence in sources:
         text = quantities(in_digits(sentence))
         prices, counts = [float(n) for n, unit in text if unit == "rupee"], [float(n) for n, unit in text if not unit and 1 < float(n) < 1000]
@@ -238,16 +241,16 @@ def days_between(sources: Sequence[str]) -> List[Tuple[str, str, int]]:
     return list(dict.fromkeys(found))
 
 
-_OPERATION = {"+": "+", "plus": "+", "-": "-", "−": "-", "–": "-", "minus": "-", "×": "*", "x": "*", "*": "*", "times": "*"}
-_A_SUM = re.compile(r"(?<![\w.:])\d+(?:\s*(?:rupees|days|nights|hours|minutes|people))?(?:\s*(?:\+|−|–|×|\*|\bplus\b|\bminus\b|\btimes\b|(?<=\s)[-x](?=\s))\s*\d+(?:\s*(?:rupees|days|nights|hours|minutes|people))?)+\s*(?:=|\bequals\b|\bis\b|\bare\b|\bmakes?\b|\bgives?\b)\s*(\d+)(?![\d.:])", re.I)
+_OPERATION = {"+": "+", "plus": "+", "-": "-", "−": "-", "–": "-", "minus": "-", "×": "*", "x": "*", "*": "*", "times": "*", "multiplied by": "*"}
+_A_SUM = re.compile(r"(?<![\w.:])\d+(?:\s*(?:rupees|days|nights|hours|minutes|people))?(?:\s*(?:\+|−|–|×|\*|\bplus\b|\bminus\b|\btimes\b|\bmultiplied\s+by\b|(?<=\s)[-x](?=\s))\s*\d+(?:\s*(?:rupees|days|nights|hours|minutes|people))?)+\s*(?:=|\bequals\b|\bis\b|\bare\b|\bmakes?\b|\bgives?\b)\s*(\d+)(?![\d.:])", re.I)
 
 
 def sums_that_are_right(text: str, known: "set[str]") -> "set[str]":
     """ "6,000 + 2,500 + 2,500 = 11,000", "7,400 minus 500 is 6,900": the results of sums that are written out, right, and made of numbers that are known. Everybody can check them."""
     results: "set[str]" = set()
     for m in _A_SUM.finditer(digits(text)):
-        parts = [p for p in re.findall(r"\d+|\+|−|–|×|\*|\bplus\b|\bminus\b|\btimes\b|(?<=\s)[-x](?=\s)", m[0][:m.start(1) - m.start()], re.I)]
-        numbers, signs = parts[0::2], [_OPERATION.get(p.lower(), "") for p in parts[1::2]]
+        parts = [p for p in re.findall(r"\d+|\+|−|–|×|\*|\bplus\b|\bminus\b|\btimes\b|\bmultiplied\s+by\b|(?<=\s)[-x](?=\s)", m[0][:m.start(1) - m.start()], re.I)]
+        numbers, signs = parts[0::2], [_OPERATION.get(" ".join(p.lower().split()), "") for p in parts[1::2]]
         if len(numbers) != len(signs) + 1 or not all(signs) or not all(n.isdigit() and n in known | results for n in numbers):
             continue
         terms, plus = [int(numbers[0])], ["+"]
@@ -260,6 +263,26 @@ def sums_that_are_right(text: str, known: "set[str]") -> "set[str]":
         if sum(t if s == "+" else -t for s, t in zip(plus, terms)) == int(m[1]):
             results.add(m[1])
     return results
+
+
+def years_on(question: str, sources: Sequence[str]) -> List[str]:
+    """ "I got my certificate in May 2025. Until when is it valid?", when it is valid for 3 years."""
+    then = re.findall(rf"\b(?:(\d{{1,2}})(?:st|nd|rd|th)?\s+(?:of\s+)?)?(?:({'|'.join(_MONTHS)})\s+)?(20\d\d)\b", question, re.I)
+    if len(then) != 1:
+        return []
+    for sentence in sources:
+        if span := re.search(r"\b(?:valid|good|lasts?|runs?|expires?|renewed|repeated)\b[^.;]*?\b(?:for|after|every)\s+(\d{1,2})\s+(years?|months)\b", in_digits(digits(sentence)), re.I):
+            day, month, year = then[0]
+            day = day if month and day and int(day) < 29 else ""
+            if span[2].lower().startswith("year"):
+                until = f"{day + ' ' if day else ''}{month + ' ' if month else ''}{int(year) + int(span[1])}"
+            elif month:
+                count = _MONTHS[month.lower()] - 1 + int(span[1])
+                until = f"{day + ' ' if day else ''}{[m.title() for m in _MONTHS][count % 12]} {int(year) + count // 12}"
+            else:
+                continue
+            return [f"{span[1]} {span[2]} from {' '.join(p for p in (day, month, year) if p)} on is {until}."]
+    return []
 
 
 def how_long(question: str, sources: Sequence[str]) -> List[str]:

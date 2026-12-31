@@ -715,7 +715,7 @@ class AICopilotAgent:
     def _offer_booking(self, a: Asked, answer: Answer, on_screen: Callable[[str], bool]) -> None:
         """One room is free at the time that was asked for: whoever may book it gets the button for it, however they put it."""
         codes = answer.args.get("rooms") or []
-        when = reading.read_time(a.text, a.now)[0] if answer.tool == "room_status" and len(codes) == 1 and not answer.suggestion and not answer.waiting else None
+        when = reading.read_time(a.text, a.now)[0] if answer.tool in ("room_status", "question_guard") and len(codes) == 1 and not answer.suggestion and not answer.waiting else None
         if when and when.end and not when.now and not when.whole_day and when.start.date() == when.end.date() and f"{codes[0]} is free" in answer.text and self._may(a, "book", on_screen):
             answer.suggestion = f"Book {codes[0]} on {when.start.day} {when.start:%B} from {when.start:%H:%M} to {when.end:%H:%M}"
 
@@ -1414,7 +1414,7 @@ class AICopilotAgent:
             text += f" To do it, say '{example[:1].upper()}{example[1:]}'."
         elif code:
             text += f" To do it, say it directly, for example '{examples.format(code)}'."
-        return Answer(text, "question_guard", "READ_ONLY_GUARD")
+        return Answer(text, "question_guard", "READ_ONLY_GUARD", args={"rooms": [code]} if wanted == "book" and named and polite else {})
 
     def _directions(self, a: Asked, rooms: Rooms, text: str) -> Answer:
         named = rooms.named(text)

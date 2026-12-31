@@ -15,7 +15,7 @@ from backend.core import campus_timezone, utc_now
 from backend.knowledge import best_sentences, for_readers
 from backend.local_llm import ANSWER_TOKENS, SHORT_TOKENS, LocalModel
 from backend.other_languages import SAY, language_of, weekdays_in, with_its_day, with_its_half, with_its_place, with_right_day, with_what_is_lost, words_for
-from backend.quantities import compared, counted, days_ahead, days_compared, how_long, saved, sums_that_are_right, times_compared, worked_out
+from backend.quantities import compared, counted, days_ahead, days_compared, how_long, saved, sums_that_are_right, times_compared, worked_out, years_on
 from tests.campus_case import COLLEGE
 from tests.test_knowledge import ModelCase
 
@@ -707,6 +707,28 @@ class TestWhatTheModelKnewAndTheAppTookAway(ModelCase):
         self.answers = ["A101 is free tomorrow from 15:00 to 16:30 and has 60 seats."] * 4
         said = self.ask("We are 25 and would like A101 tomorrow between 15:00 and 16:30 for a rehearsal", self.teacher)
         self.assertRegex(said["suggestion"], r"^Book A101 on .* from 15:00 to 16:30$")
+
+    def test_asking_somebody_to_book_a_room_gives_the_button(self) -> None:
+        said = self.ask("Can you book A101 for me tomorrow from 2 pm to 3:30 pm, team meeting with 18 people", self.teacher)
+        self.assertRegex(said["suggestion"], r"^Book A101 on .* from 14:00 to 15:30$")
+        self.assertTrue(said["response"].startswith("I have not changed anything."), said["response"])
+        self.assertFalse(self.ask("How do I book a room?", self.teacher)["suggestion"])
+
+    def test_until_when_something_is_valid(self) -> None:
+        permit = ["The permit is valid for 3 years."]
+        for question, until in (("I got my permit in May 2025. Until when is it valid?", "3 years from May 2025 on is May 2028."), ("My permit is from 12 November 2025", "3 years from 12 November 2025 on is 12 November 2028."), ("I got it in 2024", "3 years from 2024 on is 2027.")):
+            self.assertEqual(years_on(question, permit), [until])
+        self.assertEqual(years_on("I got it in October 2025", ["It has to be renewed after 6 months."]), ["6 months from October 2025 on is April 2026."])
+        self.assertEqual(years_on("Is it closed between 2025 and 2026?", permit) + years_on("I got it in 2024", ["It takes 3 years."]), [])
+        self.add("Boat permit. The boat permit is valid for 3 years.")
+        self.answers = ["Your boat permit is valid until May 2028."] * 4
+        self.assertIn("May 2028", self.ask("I got my boat permit in May 2025. Until when is it valid?")["response"])
+
+    def test_a_month_and_a_year(self) -> None:
+        self.assertEqual(saved("Is the yearly card cheaper than paying every month?", ["The card costs 210 rupees a month or 2,000 rupees a year."]), ["12 months at 210 rupees each are 2520 rupees, and 2000 rupees a year is 520 rupees less."])
+        self.add("Boat club. The card of the boat club costs 210 rupees a month or 2,000 rupees a year.")
+        self.answers = ["Yes, the yearly card is cheaper: 210 multiplied by 12 is 2,520 rupees, and a year costs 2,000 rupees."] * 4
+        self.assertTrue(self.ask("Is a yearly card of the boat club cheaper than paying every month?")["response"].startswith("Yes, the yearly card"))
 
     def test_a_sewing_room_is_no_free_room(self) -> None:
         self.add("Sewing room. Needles are for sale at 15 rupees each in the sewing room.")
