@@ -527,7 +527,7 @@ jobs:
       LOCAL_LLM_MODEL: ${{ inputs.model }}
       LOCAL_EMBED_MODEL: ${{ inputs.embed }}
       LOCAL_LLM_THINKING: "no"
-      LOCAL_LLM_SECONDS: "400"
+      LOCAL_LLM_SECONDS: ${{ contains(inputs.model, '14b') && '1500' || '400' }}
       RUNS: ${{ inputs.runs }}
     steps:
       - uses: actions/checkout@v4
@@ -559,7 +559,7 @@ jobs:
       LOCAL_LLM_MODEL: ${{ inputs.model }}
       LOCAL_EMBED_MODEL: ${{ inputs.embed }}
       LOCAL_LLM_THINKING: "no"
-      LOCAL_LLM_SECONDS: "400"
+      LOCAL_LLM_SECONDS: ${{ contains(inputs.model, '14b') && '1500' || '400' }}
       PART: ${{ inputs.part }}
       APP: ${{ inputs.app }}
     steps:
@@ -655,7 +655,7 @@ jobs:
       LOCAL_LLM_MODEL: ${{ inputs.model }}
       LOCAL_EMBED_MODEL: ${{ inputs.embed }}
       LOCAL_LLM_THINKING: "no"
-      LOCAL_LLM_SECONDS: "400"
+      LOCAL_LLM_SECONDS: ${{ contains(inputs.model, '14b') && '1500' || '400' }}
       COLLEGES: ${{ inputs.colleges }}
     steps:
       - uses: actions/checkout@v4
