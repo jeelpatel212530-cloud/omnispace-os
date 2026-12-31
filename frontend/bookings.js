@@ -370,11 +370,11 @@
     const r = await send("POST", "/api/v1/etl/sanitize-csv", { csv_text: f.csv_text, first_day: f.first_day, last_day: f.last_day, apply });
     const flagged = (left) => r.anomalies_flagged.filter((a) => a.left_out === left).map((a) => `Line ${a.line}: ${a.detail}`);
     showBox("etlOutput", { html: `<p><strong>${apply ? "Imported." : "This is what would happen:"}</strong> ${plural(r.rows_processed, "line")} read,
-      ${plural(r.classes_to_add, "class", "classes")} ${apply ? "added" : "to add"}, ${r.already_there} already there, ${r.classes_to_cancel} ${apply ? "cancelled" : "to cancel"} because they are no longer in the file.${r.on_days_off ? ` ${plural(r.on_days_off, "more is", "more are")} on days without classes.` : ""}</p>
+      ${plural(r.classes_to_add, "class", "classes")} ${apply ? "added" : "to add"}, ${r.already_there} already there${r.classes_to_change ? ` (${r.classes_to_change} ${apply ? "with corrections" : "to correct"})` : ""}, ${r.classes_to_cancel} ${apply ? "cancelled" : "to cancel"} because they are no longer in the file.${r.on_days_off ? ` ${plural(r.on_days_off, "more is", "more are")} on days without classes.` : ""}</p>
       ${r.dropped_pii_columns.length ? `<p class="muted">Columns with personal details were left out: ${esc(r.dropped_pii_columns.join(", "))}.</p>` : ""}
       ${r.notes.map((n) => `<p class="muted">${esc(n)}</p>`).join("")}${leftOut(r.to_cancel.map((c) => `${c.course} in ${c.room_code}, ${c.times === 1 ? "once" : `${c.times} times`}`), apply ? "Cancelled" : "To be cancelled")}${leftOut(flagged(true), "Lines left out")}${leftOut(flagged(false), "Worth a look")}${overlaps(r.overlaps)}
       ${apply ? "" : '<p class="muted">Nothing has been imported yet.</p>'}` });
-    $("btnApplyCsv").classList.toggle("hidden", apply || !(r.classes_to_add || r.classes_to_cancel));
+    $("btnApplyCsv").classList.toggle("hidden", apply || !(r.classes_to_add || r.classes_to_change || r.classes_to_cancel));
     return r;
   }
   onSubmit("csvForm", async (f) => { await readCsv(f, false); });

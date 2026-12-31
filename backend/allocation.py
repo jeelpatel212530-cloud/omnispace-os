@@ -132,6 +132,9 @@ def _n(count: int, word: str) -> str:
 class RoomPlanner:
     def __init__(self, store: OmniSpaceStore, walk: Callable[[str, str, str], Optional[int]]) -> None:
         self.store, self.walk = store, walk  # minutes on foot between two buildings
+        self.teachers_of: Callable[[str], Callable[[Dict[str, Any]], List[str]]] = lambda _tenant: lambda _ev: []  # who is named for the course of a group. This and the next two are set in backend/deps.py
+        self.rolls: Callable[[str], Dict[str, Set[str]]] = lambda _tenant: {}  # the students of each group
+        self.members: Callable[[str], List[Dict[str, Any]]] = lambda _tenant: []
         self.seconds = SECONDS
 
     # ------------------------------------------------------------------
@@ -845,6 +848,7 @@ class RoomPlanner:
                 in_way |= {f"{name} has {title} at the time of {cls['code']}" for t, title in known.get(g, ()) if _meet(p.times[c], [t])}
         if in_way:
             notes.append(f"Already in the timetable: {_some(sorted(in_way), 5)}.")
+        notes += self._people_twice(tenant_id, p, mine)
         far, unknown = [], False
         for (a, b), pause in self._followers(p).items():
             if a in chosen and b in chosen:
@@ -857,6 +861,53 @@ class RoomPlanner:
             notes.append(f"Little time for the way: {_some(far, 4)}.")
         if unknown:
             notes.append(f"For some buildings nobody has entered how long the way is, so {UNKNOWN_WALK} minutes were counted.")
+        return notes
+
+    def _people_twice(self, tenant_id: str, p: Problem, mine: Set[str]) -> List[str]:
+        """
+        Teachers with two classes at once, and students who are in the groups of two. Whoever plans rooms may not see the lists of students,
+        so a note says how many they are and never who.
+        """
+        teachers_of, rolls = self.teachers_of(tenant_id), self.rolls(tenant_id)
+        names = {str(m["email"]).lower(): str(m.get("display_name") or m["email"]) for m in self.members(tenant_id)}
+
+        def about(ev: Dict[str, Any]) -> Tuple[Set[str], Set[str]]:
+            return {str(who).lower() for who in teachers_of(ev)}, {_key(g) for g in groups_in(ev.get("cohort_id"))}
+
+        def shared(one: Set[str], other: Set[str]) -> int:  # a group that has both is said already
+            return 0 if one & other else len(set().union(*(rolls.get(g, set()) for g in one)) & set().union(*(rolls.get(g, set()) for g in other)))
+
+        people = [about({"cohort_id": ", ".join(cls["groups"]), "course_or_dept_code": cls["code"], "title": cls["title"]}) for cls in p.classes]
+        teaching, sitting = set(), set()
+        for a, b in {(a, b) for some in p.together for a in some for b in some if a < b}:
+            pair = " and ".join(sorted((p.classes[a]["code"], p.classes[b]["code"])))
+            teaching |= {f"{names.get(who, who)} has {pair}" for who in people[a][0] & people[b][0]}
+            both = shared(people[a][1], people[b][1])
+            if both:
+                sitting.add(f"{_n(both, 'student')} of both {pair}")
+        entries = [t for some in p.times for t in some]
+        by_teacher: Dict[str, List[Tuple[Time, str]]] = defaultdict(list)
+        by_group: Dict[str, List[Tuple[Time, str]]] = defaultdict(list)
+        for ev in self.store.classes_between(tenant_id, min(t.start for t in entries), max(t.end for t in entries)):
+            if ev["status"] == "ACTIVE" and ev["event_id"] not in mine:
+                teachers, groups = about(ev)
+                here = (Time(parse_iso(ev["start_time"]), parse_iso(ev["end_time"]), ""), class_title(ev))
+                for who in teachers:
+                    by_teacher[who].append(here)
+                for g in groups:
+                    by_group[g].append(here)
+        for c, cls in enumerate(p.classes):
+            teachers, groups = people[c]
+            teaching |= {f"{names.get(who, who)} has {title} at the time of {cls['code']}" for who in teachers for t, title in by_teacher.get(who, ()) if _meet(p.times[c], [t])}
+            for g in by_group.keys() - groups if rolls else ():
+                both = shared(groups, {g})
+                if both:
+                    sitting |= {f"{_n(both, 'student')} of {cls['code']} {'has' if both == 1 else 'have'} {title} then" for t, title in by_group[g] if _meet(p.times[c], [t])}
+        notes = []
+        if teaching:
+            notes.append(f"A teacher in two classes at the same time: {_some(sorted(teaching), 5)}. One of them needs another time or another teacher.")
+        if sitting:
+            notes.append(f"Students in two classes at the same time: {_some(sorted(sitting), 5)}. One of them needs another time.")
         return notes
 
     @staticmethod

@@ -557,6 +557,12 @@ def timetable_files_are_looked_at_first(browser: Browser) -> None:
     expect(out).to_contain_text("Nothing has been imported yet")
     page.get_by_role("button", name="Import this timetable").click()
     expect(out).to_contain_text("2 classes added")
+    text = form.locator('[name="csv_text"]')
+    text.fill("course_code,room_code,day,start_time,end_time,expected_headcount\nBOT-101,A103,Mon,06:00,07:00,29")  # only the number of people is another one
+    page.get_by_role("button", name="Look at it first").click()
+    expect(out).to_contain_text("2 already there (2 to correct)")
+    page.get_by_role("button", name="Import this timetable").click()
+    expect(out).to_contain_text("2 already there (2 with corrections)")
     page.set_input_files("#icsFile", {"name": "t.ics", "mimeType": "text/calendar", "buffer": (
         "BEGIN:VCALENDAR\nVERSION:2.0\nBEGIN:VEVENT\nUID:e2e-1\nDTSTART:20270601T040000Z\nDTEND:20270601T050000Z\nSUMMARY:Botany\nLOCATION:A103\nEND:VEVENT\n"
         "BEGIN:VEVENT\nUID:e2e-2\nDTSTART:20270601T040000Z\nDTEND:20270601T050000Z\nSUMMARY:Lost\nLOCATION:Room 999\nEND:VEVENT\nEND:VCALENDAR").encode()})

@@ -365,6 +365,7 @@ exam_seats = ExamSeats(store, attendance, exam_planner)
 exam_planner.rolls, exam_planner.needs, exam_planner.seats = exam_seats.rolls, exam_seats.needs, exam_seats.sealed
 attendance.forget_exams, attendance.forget_all_exams = exam_seats.forget, exam_seats.forget_all
 room_planner = RoomPlanner(store, scheduler_engine.get_walk_time)
+room_planner.teachers_of, room_planner.rolls, room_planner.members = attendance.teachers, exam_seats.rolls, governance_engine.members  # not whoever booked it: that may be the admin
 telemetry_engine.live_release.teachers_of = _teachers_of
 telemetry_engine.live_release.ask_by_mail = lambda tenant_id, to, title, message: notification_dispatcher.dispatch(
     tenant_id, "CLASS_NOT_CHECKED_IN", title, message, only_to=to) and None
