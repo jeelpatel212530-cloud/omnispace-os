@@ -568,7 +568,7 @@ def _without_a_yes_that_is_taken_back(answer: str, question: str) -> str:
     """ "Yes, you can sew at 10. It is open from 07:50. However, it is closed until 14:00 on that day, so you can only sew from then on.": what counts comes after the "however"."""
     if not re.match(r"(?:is|are|am|can|could|may|will|would)\b", question.strip(), re.I) or not re.match(r"yes\b", answer, re.I):
         return answer
-    taken_back = re.search(r"(?<=[.!])\s+(?:however|but),?\s+(?P<rest>[^.!?]*\b(?:closed|cannot|can't|not\s+(?:allowed|possible|open|permitted|available)|no\s+longer)\b.*)", answer, re.I | re.S)
+    taken_back = re.search(r"(?<=[.!])\s+(?:however|but),?\s+(?P<rest>[^.!?]*\b(?:closed|cannot|can't|not\s+(?:allowed|possible|open|permitted|available)|no\s+longer|must\s+(?:not|never|be\s+kept|be\s+closed|stay|remain))\b.*)", answer, re.I | re.S)
     return taken_back["rest"][0].upper() + taken_back["rest"][1:] if taken_back else answer
 
 

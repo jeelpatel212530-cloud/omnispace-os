@@ -46,7 +46,7 @@ Seven more sets of questions with other invented colleges were written on 30 and
 | Fifth | 106 | 98 (92 %) | 102 (96 %) |
 | Sixth | 109 | 96 (88 %) | 104 (95 %) |
 | Seventh | 126 | 110 (87 %) | 120 (95 %) |
-| Eighth, after the corrections of the seventh | 122 | 106 (87 %) | being measured |
+| Eighth, after the corrections of the seventh | 122 | 106 (87 %) | 118 (97 %) |
 
 What was corrected: sums, limits and times are worked out by a program and given to the model, and what the model worked out itself is checked and no longer replaced by a quote; a yes that its own sentence speaks against is looked at again or left out; translations keep the day, the half of the day and what was lost; wrong days of the week are put right; and
 hidden orders are found by what they mean, in every language, and not only by their words.

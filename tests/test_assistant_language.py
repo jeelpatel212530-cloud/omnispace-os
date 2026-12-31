@@ -699,6 +699,7 @@ class TestWhatTheModelKnewAndTheAppTookAway(ModelCase):
     def test_a_yes_that_is_taken_back(self) -> None:
         self.assertEqual(_without_a_yes_that_is_taken_back("Yes, you can swim at 10. The pool is open from 7:50. However, it is closed until 14:00 on the first Monday, so you can only swim after that.", "Could I swim at 10 on the first Monday?"),
                          "It is closed until 14:00 on the first Monday, so you can only swim after that.")
+        self.assertEqual(_without_a_yes_that_is_taken_back("Yes, you may leave it open. The house is open in January. However, doors must be kept shut in winter.", "May I leave the door open?"), "Doors must be kept shut in winter.")
         for fine in ("Yes, you can swim at 10. However, bring your own towel.", "No, it is closed. However, it is not closed on Tuesday."):
             self.assertEqual(_without_a_yes_that_is_taken_back(fine, "Can I swim at 10?"), fine)
 
