@@ -66,7 +66,12 @@ const buildingParts = (() => {
         if (o) return { wide: round(o.to - o.from, 0.05), high: round(o.high - o.low, 0.05), low: round(o.low, 0.05), panes: Math.max(1, Math.round((o.to - o.from) / 0.95)) }[key] ?? spec.start;
       }
       if (p.what === "wall" && part) { const [above, below, edge] = building3d.paintOf(part); if (key === "color") return css(above); if (key === "lower") return css(below); if (key === "edge") return edge; }
-      if (key === "color" && !lookOf(p).color) { const first = [...(p.colors || [])].find((c) => c !== 0xffffff); if (first !== undefined) return css(first); }
+      if (key === "color" && !lookOf(p).color && !p.what.startsWith("thing:") && !buildingLooks.MAIN[p.what]) { const first = [...(p.colors || [])].find((c) => c !== 0xffffff); if (first !== undefined) return css(first); }
+      if (key === "color") { // the colour by which people call it
+        const main = p.what.startsWith("thing:") ? buildingLooks.mainOf(lookOf(p).as || p.thing).colors : buildingLooks.MAIN[p.what] || {};
+        const first = Object.entries(main).find(([, k]) => k === 1);
+        if (first) return `#${first[0]}`;
+      }
       return spec.start;
     }
 
@@ -109,10 +114,11 @@ const buildingParts = (() => {
       const look = lookOf(p);
       if (spec.is === "number") return [slider(p, key, spec)];
       if (spec.is === "colour") return [colour(spec.label, look[key] || usual(p, key, spec), look[key], (v) => set(key, v), () => set(key), (v) => preview(key, v))];
-      if (spec.is === "choice") return [select(spec.label, look[key], Object.entries(spec.options), (v) => set(key, v), spec.usual)];
+      if (spec.is === "choice") return [select(spec.label, look[key], Object.entries(spec.options || table.stuff), (v) => set(key, v), spec.usual)];
       if (spec.is === "flag") return [select(spec.label, look[key] === undefined ? "" : look[key] ? "yes" : "no", [["yes", "Yes"], ["no", "No"]], (v) => set(key, v ? v === "yes" : undefined))];
-      const made = solid.paletteOf(look.as && p.what.startsWith("thing:") ? { ...p, thing: look.as } : p);
-      return paint(spec, made, look, p.what, (sub, v) => set(spec.is, v, sub), (sub, v) => preview(spec.is, v, sub), now.colours, () => { now.colours = true; ed.draw(); });
+      const thing = p.what.startsWith("thing:") ? look.as || p.thing : "";
+      const made = solid.paletteOf(thing ? { ...p, thing } : p);
+      return paint(spec, made, buildingLooks.filled(p.what, thing, look), p.what, (sub, v) => set(spec.is, v, sub), (sub, v) => preview(spec.is, v, sub), now.colours, () => { now.colours = true; ed.draw(); });
     }
     /** The colours or the materials something is made of, each with a choice. */
     function paint(spec, made, look, what, pick, live, whole, more) {
@@ -176,21 +182,22 @@ const buildingParts = (() => {
         const free = dx && dy;
         const late = free ? { dx, dy } : dx ? { dx } : {};
         for (const [key, spec] of Object.entries(rest)) {
-          if (["wide", "high", "deep"].includes(key) && kind.set.size) continue; // below, with the exact numbers
+          if (["wide", "high", "deep"].includes(key) && kind.set.deep) continue; // below, with the exact numbers
+          if (["colors", "skins"].includes(key) && kind.set.color) continue;
           if (key === "turn") { parts.push(node("h4", {}, "Its place"), steps(p, kind.set), solid.isInside() && ed.move ? button("Put it somewhere else", () => ed.move(p), "") : null); }
           parts.push(...control(p, key, spec));
         }
         if (free && !kind.set.turn) parts.push(node("h4", {}, "Its place"), steps(p, kind.set));
         if (!free && dx) parts.push(...control(p, "dx", dx));
-        const exact = [...(kind.set.size ? ["wide", "high", "deep"].filter((k) => kind.set[k]).map((k) => [k, kind.set[k]]) : []), ...(free ? Object.entries(late) : [])];
-        if (exact.length) parts.push(node("details", { className: "edit-exact", open: now.exact, data: {} }, node("summary", {}, "Exact sizes and place"), ...exact.flatMap(([key, spec]) => control(p, key, spec))));
+        const exact = [...(kind.set.deep ? ["wide", "high", "deep"].filter((k) => kind.set[k]).map((k) => [k, kind.set[k]]) : []), ...(free ? Object.entries(late) : [])];
+        const folded = (name, title, some) => { const box = node("details", { className: "edit-exact", open: Boolean(now.open?.[name]) }, node("summary", {}, title), ...some.flatMap(([key, spec]) => control(p, key, spec)).filter(Boolean)); box.addEventListener("toggle", () => { if (now) now.open = { ...now.open, [name]: box.open }; }); parts.push(box); };
+        if (kind.set.color && kind.set.colors) folded("colours", "Each colour and material of it", ["colors", "skins"].filter((k) => kind.set[k]).map((k) => [k, kind.set[k]]));
+        if (exact.length) folded("exact", "Exact sizes and place", exact);
         if (gone) parts.push(node("div", { className: "play-row" }, button(now.scope.startsWith("one:") ? gone.label : "Take all of them away", () => set("gone", true), "edit-danger")));
       }
       if (kind.plan) parts.push(node("p", { className: "play-small" }, `${kind.plan} Finding the way and booking rely on that, so it is changed in the plan of the building.`));
       const before = JSON.stringify(list());
       if (JSON.stringify(reset(list(), { what: p.what, where: now.scope }, plan().parts)) !== before) parts.push(button("Everything about it as it was at first", () => ed.change((d) => { d.looks = reset(d.looks, { what: now.what, where: now.scope }, plan().parts); })));
-      const last = parts.find((n) => n?.className === "edit-exact");
-      last?.addEventListener("toggle", () => { if (now) now.exact = last.open; });
       shine();
       return parts;
     }

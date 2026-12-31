@@ -11,6 +11,8 @@ import unittest
 from pathlib import Path
 
 from backend import interior_looks as looks
+from backend import part_words
+from backend.interior_words import COLOURS, wish
 from backend.interiors import EMPTY, catalogue, checked
 from backend.plan_geometry import KINDS, generate, outline
 
@@ -65,6 +67,72 @@ class TestTheChecks(unittest.TestCase):
         self.assertLess(len(json.dumps(catalogue()["looks"])), 30_000)
 
 
+class TestInWords(unittest.TestCase):
+    parts = runpy.run_path(str(ROOT / "scripts" / "make_3d_tryout.py"))["building"]("Science Block", "A three-floor academic building with 4 classrooms for 50 on each floor, 2 computer labs, a library for 80, a seminar room, a canteen for 80, 3 offices, two staircases, a lift")["parts"]
+
+    def said(self, text: str, content: dict | None = None, here: str = "") -> tuple[dict, str]:
+        room = next(p["id"] for p in self.parts if p["code"] == here) if here else ""
+        made = wish(text, content or {}, self.parts, {}, room)
+        return {(one["what"], one["where"]): one["set"] for one in made["content"].get("looks", [])}, made["said"]
+
+    def of(self, kind: str) -> str:
+        return "room:" + next(p["id"] for p in self.parts if p["kind"] == kind)
+
+    def test_what_people_say(self) -> None:
+        for text, wanted in (
+            ("Make all windows on floor 2 wider", {("window", "floor:2"): {"wide": 2.43}}), ("make the windows in the library 3 m wide", {("window", self.of("library")): {"wide": 3.0}}), ("give the library wooden walls", {("wall", self.of("library")): {"surface": "panels"}}),
+            ("make the library windows bigger", {("window", self.of("library")): {"size": 1.35}}), ("make it evening", {("sky", "building"): {"as": "evening"}}), ("make it night outside", {("sky", "building"): {"as": "night"}}), ("remove all posters", {("poster", "building"): {"gone": True}}),
+            ("put grass on the roof", {("roof", "building"): {"surface": "grass"}}), ("make the trees twice as big", {("thing:tree", "building"): {"size": 2.0}}), ("turn the lamps in every classroom #ff0000", {("lamp", "kind:classroom"): {"color": "#ff0000"}}),
+            ("make the outside of the building brick", {("facade", "building"): {"surface": "brick"}}), ("I want glass doors on the second floor", {("door", "floor:2"): {"as": "glass"}}), ("make the tables in the canteen marble", {("thing:canteen_table", self.of("canteen")): {"surface": "marble"}}),
+            ("close the curtains in the seminar room", {("curtain", self.of("seminar_room")): {"shut": 1.0}}), ("replace the chairs in the seminar room with office chairs", {("thing:green_chair", self.of("seminar_room")): {"as": "office_chair"}}),
+            ("make the windows on the north side bigger", {("window", "side:N"): {"size": 1.35}}), ("give every room round lamps", {("lamp", "building"): {"as": "round"}}), ("paint the stairs red", {("stairs", "building"): {"color": COLOURS["red"]}}),
+            ("make the windows on floor 1 wider and paint all doors blue and make it cloudy", {("window", "floor:1"): {"wide": 2.43}, ("door", "building"): {"color": COLOURS["blue"]}, ("sky", "building"): {"as": "cloudy"}}),
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(self.said(text)[0], wanted)
+
+    def test_in_the_room_where_somebody_is(self) -> None:
+        room = "room:" + next(p["id"] for p in self.parts if p["code"] == "101")
+        made, told = self.said("make the chairs red", here="101")
+        self.assertEqual(made, {("thing:desk_for_two", room): {"colors": {"2b67ad": COLOURS["red"]}}, ("thing:teacher_desk", room): {"colors": {"2a3038": COLOURS["red"]}}})
+        self.assertEqual(told, "The chairs in 101, Classroom: in another colour.")
+        self.assertEqual(self.said("make the windows wider", here="101")[1], "The windows in 101, Classroom: width 2.43 m.")
+
+    def test_one_wish_after_the_other(self) -> None:
+        first = wish("make all windows red", {}, self.parts, {})["content"]
+        one = wish("make the windows in room 101 blue", first, self.parts, {})["content"]
+        self.assertEqual([x["set"] for x in one["looks"]], [{"color": COLOURS["red"]}, {"color": COLOURS["blue"]}])
+        self.assertEqual([x["set"] for x in wish("make all windows green", one, self.parts, {})["content"]["looks"]], [{"color": COLOURS["green"]}])  # all means all
+        self.assertNotIn("looks", wish("reset all windows", one, self.parts, {})["content"])
+        gone = wish("remove all posters", {}, self.parts, {})["content"]
+        self.assertNotIn("looks", wish("bring back all posters", gone, self.parts, {})["content"])
+
+    def test_what_cannot_be_is_said(self) -> None:
+        for text, here, says in (("take the sofa away", "101", "there is no sofa in 101"), ("make the door in room 101 wider", "", "comes from the plan"), ("make the lamps on floor 9 blue", "", "no floor 9"), ("make the windows in the swimming pool wider", "", "no room called"),
+                                 ("make the chairs in room 101 bigger", "", "come with their desks")):
+            with self.subTest(text=text), self.assertRaises(ValueError) as caught:
+                self.said(text, here=here)
+            self.assertIn(says, str(caught.exception))
+
+    def test_other_wishes_stay_what_they_were(self) -> None:
+        colour_of = lambda words: next((c for name, c in COLOURS.items() if name in words), "")  # noqa: E731
+        for text in ("paint the walls of the library blue", "make the floor of the library wood", "put a plant in the library", "make the doors always open", "put our logo over the entrance", "paint the library blue", "call the hall \"Main lobby\"",
+                     "when somebody uses the clock show \"Hello\"", "play the welcome video in the hall", "tag the library as quiet", "open the door", "welcome people with good morning"):
+            self.assertIsNone(part_words.step(text, colour_of), text)
+
+    def test_a_model_can_do_no_more_than_a_person(self) -> None:
+        def ask(answer: dict) -> dict:
+            return wish("qwertz zuiop", {}, self.parts, {}, ask=lambda question: ({"steps": [answer]}, "a model"))["content"]
+
+        self.assertEqual(ask({"do": "part", "what": "windows", "where": "the library", "set": {"wide": 2}})["looks"], [_look("window", self.of("library"), wide=2.0)])
+        self.assertEqual(ask({"do": "part", "what": ["lamp"], "where": "", "set": {"color": "#112233", "onclick": "x"}})["looks"], [_look("lamp", color="#112233")])
+        for bad in ({"wide": 500}, {"color": "url(x)"}, {"script": "x"}, {}, "x"):
+            with self.assertRaises(ValueError):
+                ask({"do": "part", "what": "window", "where": "the library", "set": bad})
+        with self.assertRaises(ValueError):
+            ask({"do": "part", "what": "rocket", "where": "", "set": {"wide": 2}})
+
+
 @unittest.skipUnless(NODE, "needs Node")
 class TestTheDrawing(unittest.TestCase):
     def test_every_part_has_an_address_and_every_value_can_be_drawn(self) -> None:
@@ -82,6 +150,12 @@ class TestTheDrawing(unittest.TestCase):
         self.assertEqual(said["mistakes"], [])
         self.assertGreater(said["counts"]["pieces"], 6000)
         self.assertGreater(said["counts"]["changes"], 80)
+        for kind, there in said["rooms"].items():  # what part_words.py believes to be in a room, so that nobody hears of a sofa that was never there
+            for what in there:
+                if what.startswith("thing:") or what in ("board", "curtain", "poster", "sign", "cabin", "liftdoor", "stairs", "entrance"):
+                    self.assertTrue(what in ("thing:switches",) or kind in part_words._THERE.get(what, ()), f"{what} is in a {kind}, and part_words.IN_ROOMS does not know it")
+        for what, seat in part_words.CHAIRS_IN.items():
+            self.assertIn(seat, said["palettes"][what], f"the chair of {what} has another colour")
         made = checked({"looks": said["examples"][:looks.MOST_LOOKS]}, {})["looks"]  # what can be drawn is what the server takes
         self.assertGreater(len(made), 70)
         for what in ("wall", "floor", "ceiling", "skirting", "lamp", "window", "curtain", "door", "entrance", "liftdoor", "cabin", "stairs", "poster", "sign", "board", "facade", "band", "parapet", "roof", "roofhouse", "nameplate", "pipe", "lawn", "apron",

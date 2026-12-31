@@ -23,6 +23,31 @@ const buildingLooks = (() => {
     if (!part) return false;
     return kind === "room" ? part.id === name : kind === "floor" ? String(part.floor) === name : kind === "kind" && part.kind === name;
   }
+  // One colour or one material for a whole thing goes to that part of it by which people call it: the seat of a chair, the wood of a table, the leaves of a tree
+  const MAIN = { window: { "39424d": 1 }, door: { c08a58: 1, "93a3b0": 1, "9c6c42": 0.82 }, entrance: { "39424d": 1 }, liftdoor: { c3cad0: 1 }, stairs: { eae6de: 1 }, cabin: { "98a2aa": 1 }, pipe: { c9c2b4: 1 }, nameplate: { "39424d": 1 } };
+  const MAIN_STUFF = { window: ["metal"], door: ["wood"], entrance: ["metal"], liftdoor: ["steel"], stairs: ["concrete"], cabin: ["steel"], pipe: ["things"] };
+  const CALLED = { shelf: "wood", shelf_2: "wood", shelf_3: "wood", round_table: "wood", exam_desk: "wood", store_shelf: "steel", cycle_stand: "gloss", flowers: "gloss" }; // where the largest surface is not what it is called by
+  const mains = new Map();
+  /** {colors: {hex: how bright it is beside the main one}, skins: [material]} of a thing. */
+  function mainOf(name) {
+    if (!mains.has(name)) {
+      const { colors } = paletteOf(name);
+      const areas = new Map();
+      for (const c of colors) areas.set(c.skin, (areas.get(c.skin) || 0) + c.share);
+      const skin = CALLED[name] || [...areas].sort((a, b) => b[1] - a[1])[0]?.[0];
+      const mine = colors.filter((c) => c.skin === skin);
+      const bright = (hex) => [16, 8, 0].reduce((sum, k) => sum + ((parseInt(hex, 16) >> k) & 255), 1);
+      mains.set(name, { skins: [skin], colors: Object.fromEntries(mine.filter((c) => c.share > mine[0].share * 0.15).map((c) => [c.hex, Math.max(0.7, Math.min(1.2, bright(c.hex) / bright(mine[0].hex)))])) });
+    }
+    return mains.get(name);
+  }
+  const shaded = (hex, k) => `#${[16, 8, 0].map((n) => Math.max(0, Math.min(255, Math.round(((number(hex) >> n) & 255) * k))).toString(16).padStart(2, "0")).join("")}`;
+  /** A look in which the one colour and the one material for the whole thing stand at each of its parts. What was chosen for a single part counts more. */
+  function filled(what, name, look) {
+    if (!look.color && !look.surface) return look;
+    const { colors, skins } = name ? mainOf(name) : { colors: MAIN[what], skins: MAIN_STUFF[what] || [] };
+    return { ...look, ...(look.color ? { colors: { ...Object.fromEntries(Object.entries(colors).map(([hex, k]) => [hex, shaded(look.color, k)])), ...look.colors } } : {}), ...(look.surface ? { skins: { ...Object.fromEntries(skins.map((s) => [s, look.surface])), ...look.skins } } : {}) };
+  }
   /** All changes of a building: of(what, part, one, side) gives them for one part as one object, the most exact one last. */
   function make(list = []) {
     const by = new Map();
@@ -36,7 +61,7 @@ const buildingLooks = (() => {
       if (!known.has(key)) {
         let look = NONE;
         for (const { where, set } of some) if (meets(where, part, one, side)) look = { ...look, ...set, ...(look.colors && set.colors ? { colors: { ...look.colors, ...set.colors } } : {}), ...(look.skins && set.skins ? { skins: { ...look.skins, ...set.skins } } : {}) };
-        known.set(key, look);
+        known.set(key, MAIN[what] ? filled(what, "", look) : look);
       }
       return known.get(key);
     }
@@ -75,9 +100,10 @@ const buildingLooks = (() => {
   /** The things as the institution wants them. What it has taken away goes to `gone`, so that it can be brought back. */
   function dress(part, things, looks, gone = []) {
     return things.flatMap((t) => {
-      const look = t.piece ? looks.of(t.piece.what, part, t.piece.id) : NONE;
-      if (look === NONE) return [t];
-      if (look.gone) { gone.push({ ...t.piece, gone: true }); return []; }
+      const wish = t.piece ? looks.of(t.piece.what, part, t.piece.id) : NONE;
+      if (wish === NONE) return [t];
+      if (wish.gone) { gone.push({ ...t.piece, gone: true }); return []; }
+      const look = filled(t.piece.what, wish.as || t.name, wish);
       const { size = 1, wide = 1, high = 1, deep = 1 } = look;
       return [{ ...t, name: look.as || t.name, x: t.x + (look.dx || 0), y: t.y + (look.dy || 0), high: Math.max(0, (t.high || 0) + (look.up || 0)), turn: t.turn + ((look.turn || 0) * Math.PI) / 180, size: (t.size || 1) * size,
         ...(wide !== 1 || high !== 1 || deep !== 1 ? { stretch: [wide, high, deep] } : {}), ...(look.colors || look.skins ? { colors: look.colors, skins: look.skins } : {}), piece: { ...t.piece, thing: look.as || t.name } }];
@@ -120,9 +146,11 @@ const buildingLooks = (() => {
         if (look.gone) { gone.push({ id: piece.id, what: "window", part: room.id, side: w.side, gone: true }); return []; }
         changed = true;
         const middle = (o.from + o.to) / 2 + (look.dx || 0);
-        const half = (look.wide ?? o.to - o.from) / 2;
-        const low = Math.min(look.low ?? o.low, high - 0.4);
-        return [{ ...o, from: Math.max(w.from + 0.12, middle - half), to: Math.min(w.to - 0.12, middle + half), low, high: Math.min(high - 0.06, low + (look.high ?? o.high - o.low)), look, piece }];
+        const { size = 1 } = look;
+        const half = ((look.wide ?? o.to - o.from) * size) / 2;
+        const tall = (look.high ?? o.high - o.low) * size;
+        const low = Math.max(0, Math.min((look.low ?? o.low) - (size === 1 ? 0 : (tall - tall / size) / 2), high - 0.4)); // it grows from its middle
+        return [{ ...o, from: Math.max(w.from + 0.12, middle - half), to: Math.min(w.to - 0.12, middle + half), low, high: Math.min(high - 0.06, low + tall), look, piece }];
       }).sort((a, b) => a.from - b.from);
       if (!changed) continue;
       const doors = w.openings.filter((o) => o.kind === "door"); // these stay where the plan has them, and no two windows go into each other
@@ -239,5 +267,5 @@ const buildingLooks = (() => {
   /** Everything about these parts as it was made at first. */
   const reset = (list, { what, where }, parts) => (list || []).filter((l) => !(l.what === what && within(where, l.where, parts)));
 
-  return { NONE, OUT, make, meets, apart, tag, dress, boxes, openings, paletteOf, simpler, hitOf, within, change, reset, family, number, hexOf, split };
+  return { NONE, OUT, make, meets, apart, tag, dress, boxes, openings, paletteOf, simpler, mainOf, filled, MAIN, hitOf, within, change, reset, family, number, hexOf, split };
 })();

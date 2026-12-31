@@ -66,6 +66,7 @@ def _o(label: str, options: Mapping[str, str], usual: str = "As before") -> Dict
 
 GONE = {"is": "gone", "label": "Take it away"}
 COLOURS, STUFFS = {"is": "colors", "label": "Colours"}, {"is": "skins", "label": "Materials"}
+WHOLE = {"is": "choice", "label": "Material", "usual": "As before", "options": STUFF}  # of the whole thing: its largest part, frontend/building_looks.js finds it
 SCALE = _n("Size of the pattern", 0.25, 4, 1, 0.05, "×")
 _MOVES = {"dx": _n("Along the plan", -30, 30, 0), "dy": _n("Across the plan", -30, 30, 0), "up": _n("Higher or lower", -5, 10, 0)}
 _SIZES = {"size": _n("Size", 0.2, 5, 1, 0.05, "×"), "wide": _n("Only wider", 0.2, 5, 1, 0.05, "×"), "high": _n("Only higher", 0.2, 5, 1, 0.05, "×"), "deep": _n("Only deeper", 0.2, 5, 1, 0.05, "×")}
@@ -79,14 +80,14 @@ PARTS: Dict[str, Dict[str, Any]] = {  # `plan`: its size and place are in the pl
     "skirting": {"label": "Skirting board", "group": "Room", "set": {"color": _c("Colour", "#8b7a66"), "high": _n("Height", 0.02, 1, 0.1, 0.01), "surface": _o("Material", {k: INNER[k] for k in ("paint", "planks", "marble", "stone", "metal")}), "gone": GONE}},
     "lamp": {"label": "Lamp", "group": "Room", "set": {"as": _o("Kind", {"panel": "Flat panel", "round": "Round", "tube": "Tube", "pendant": "Hanging lamp", "spots": "Four spots"}), "color": _c("Colour of the light", "#fffbef"),
              "bright": _n("How bright", 0, 2, 1, 0.05, "×"), "size": _n("Size", 0.3, 3, 1, 0.05, "×"), "dx": _n("Along the plan", -10, 10, 0), "dy": _n("Across the plan", -10, 10, 0), "gone": GONE}},
-    "window": {"label": "Window", "group": "Room", "set": {"wide": _n("Width", 0.3, 9, 1.8), "high": _n("Height", 0.2, 3.6, 1.35), "low": _n("Where it begins above the floor", 0, 2.6, 0.95), "dx": _n("Along the wall", -8, 8, 0), "panes": _n("Panes side by side", 1, 12, 2, 1, ""),
-               "shade": {"is": "flag", "label": "Sunshade over it, outside"}, "colors": COLOURS, "skins": STUFFS, "gone": GONE}},
+    "window": {"label": "Window", "group": "Room", "set": {"size": _n("Size", 0.3, 3, 1, 0.05, "×"), "wide": _n("Width", 0.3, 9, 1.8), "high": _n("Height", 0.2, 3.6, 1.35), "low": _n("Where it begins above the floor", 0, 2.6, 0.95), "dx": _n("Along the wall", -8, 8, 0), "panes": _n("Panes side by side", 1, 12, 2, 1, ""),
+               "shade": {"is": "flag", "label": "Sunshade over it, outside"}, "color": _c("Colour of the frame", "#39424d"), "colors": COLOURS, "skins": STUFFS, "gone": GONE}},
     "curtain": {"label": "Curtain", "group": "Room", "set": {"color": _c("Colour", "#c7b48c"), "shut": _n("How far it is closed", 0, 1, 0, 0.05, "×"), "gone": GONE}},
-    "door": {"label": "Door", "group": "Room", "plan": "How wide a door is and where it is comes from the plan.", "set": {"as": _o("Kind", {"room": "With panels", "plain": "Plain", "glass": "Glass", "stairs": "With a small window"}), "colors": COLOURS, "skins": STUFFS}},
-    "entrance": {"label": "Entrance", "group": "Room", "plan": "Its size and place come from the plan.", "set": {"colors": COLOURS, "skins": STUFFS}},
-    "liftdoor": {"label": "Door of the lift", "group": "Room", "plan": "Its size and place come from the plan.", "set": {"colors": COLOURS, "skins": STUFFS}},
-    "cabin": {"label": "Inside of the lift", "group": "Room", "set": {"colors": COLOURS, "skins": STUFFS}},
-    "stairs": {"label": "Stairs", "group": "Room", "plan": "Where the stairs are comes from the plan.", "set": {"colors": COLOURS, "skins": STUFFS}},
+    "door": {"label": "Door", "group": "Room", "plan": "How wide a door is and where it is comes from the plan.", "set": {"as": _o("Kind", {"room": "With panels", "plain": "Plain", "glass": "Glass", "stairs": "With a small window"}), "color": _c("Colour", "#c08a58"), "surface": WHOLE, "colors": COLOURS, "skins": STUFFS}},
+    "entrance": {"label": "Entrance", "group": "Room", "plan": "Its size and place come from the plan.", "set": {"color": _c("Colour", "#39424d"), "surface": WHOLE, "colors": COLOURS, "skins": STUFFS}},
+    "liftdoor": {"label": "Door of the lift", "group": "Room", "plan": "Its size and place come from the plan.", "set": {"color": _c("Colour", "#c3cad0"), "surface": WHOLE, "colors": COLOURS, "skins": STUFFS}},
+    "cabin": {"label": "Inside of the lift", "group": "Room", "set": {"color": _c("Colour", "#98a2aa"), "surface": WHOLE, "colors": COLOURS, "skins": STUFFS}},
+    "stairs": {"label": "Stairs", "group": "Room", "plan": "Where the stairs are comes from the plan.", "set": {"color": _c("Colour", "#eae6de"), "surface": WHOLE, "colors": COLOURS, "skins": STUFFS}},
     "poster": {"label": "Poster", "group": "Room", "set": {"as": _o("What it shows", {"planets": "Planets", "table": "Table of elements", "leaf": "Leaf", "chart": "Charts", "keys": "Keyboard", "waves": "Waves", "safety": "Safety", "read": "Reading", "hills": "Hills", "food": "Food", "notices": "Notices"}), **_HANGS, "colors": COLOURS, "gone": GONE}},
     "sign": {"label": "Sign beside a door", "group": "Room", "set": {**_HANGS, "gone": GONE}},
     "board": {"label": "Board", "group": "Room", "set": {"as": _o("What is on it", {"chalk": "Chalk", "marker": "Marker", "slide": "A slide", "none": "Nothing"}), "size": _SIZES["size"], "wide": _SIZES["wide"], "high": _SIZES["high"], "dx": _MOVES["dx"], "dy": _MOVES["dy"], "up": _n("Higher or lower", -2, 3, 0), "color": _c("Colour", "#2f5d4b"), "gone": GONE}},
@@ -95,8 +96,8 @@ PARTS: Dict[str, Dict[str, Any]] = {  # `plan`: its size and place are in the pl
     "parapet": {"label": "Edge of the roof", "group": "Outside", "set": {"color": _c("Colour", "#f1e8d8"), "surface": _o("Material", OUTER), "high": _n("Height", 0.05, 3, 0.75), "gone": GONE}},
     "roof": {"label": "Roof", "group": "Outside", "set": {"surface": _o("Material", TOP), "color": _c("Colour", "#d6d1c6"), "scale": SCALE}},
     "roofhouse": {"label": "House on the roof", "group": "Outside", "set": {"color": _c("Colour", "#ffffff"), "surface": _o("Material", OUTER), "gone": GONE}},
-    "nameplate": {"label": "Name of the building", "group": "Outside", "set": {"colors": COLOURS, "gone": GONE}},
-    "pipe": {"label": "Rain pipe", "group": "Outside", "set": {"colors": COLOURS, "skins": STUFFS, "gone": GONE}},
+    "nameplate": {"label": "Name of the building", "group": "Outside", "set": {"color": _c("Colour", "#39424d"), "colors": COLOURS, "gone": GONE}},
+    "pipe": {"label": "Rain pipe", "group": "Outside", "set": {"color": _c("Colour", "#c9c2b4"), "surface": WHOLE, "colors": COLOURS, "skins": STUFFS, "gone": GONE}},
     "lawn": {"label": "Ground around the building", "group": "Outside", "set": {"surface": _o("Material", GROUND), "color": _c("Colour", "#ffffff"), "scale": SCALE}},
     "apron": {"label": "Pavement along the walls", "group": "Outside", "set": {"surface": _o("Material", GROUND), "color": _c("Colour", "#ffffff"), "scale": SCALE, "gone": GONE}},
     "path": {"label": "Path", "group": "Outside", "set": {"surface": _o("Material", GROUND), "color": _c("Colour", "#f3eee4"), "scale": SCALE, "gone": GONE}},
@@ -111,7 +112,7 @@ def _thing(name: str) -> Dict[str, Any]:
     alike = next((g for g in GROUPS if name in g), ())
     kinds = {k: {**THINGS_THERE, **ALSO}[k] for k in alike if k != name}
     label = THINGS_THERE[name]
-    return {"label": label, "group": "Things", "set": {**({"as": _o("Another kind", kinds)} if kinds else {}), **_SIZES, "turn": _n("Turned", -180, 180, 0, 5, "°"), **_MOVES, "colors": COLOURS, "skins": STUFFS, "gone": GONE}}
+    return {"label": label, "group": "Things", "set": {**({"as": _o("Another kind", kinds)} if kinds else {}), **_SIZES, "color": _c("Colour", "#808080"), "surface": WHOLE, "turn": _n("Turned", -180, 180, 0, 5, "°"), **_MOVES, "colors": COLOURS, "skins": STUFFS, "gone": GONE}}
 
 
 TABLE: Dict[str, Dict[str, Any]] = {**PARTS, **{f"thing:{name}": _thing(name) for name in THINGS_THERE}}

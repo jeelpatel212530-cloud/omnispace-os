@@ -22,6 +22,7 @@ const table = lists.looks;
 const mistakes = [];
 const counts = { pieces: 0, kinds: {}, changes: 0 };
 const examples = [];
+const inRooms = new Map(); // kind of room -> what is in it
 const say = (text) => { if (mistakes.length < 30) mistakes.push(text); };
 let s = seed;
 const chance = () => { s = (s * 16807) % 2147483647; return (s - 1) / 2147483646; };
@@ -62,6 +63,8 @@ for (const { name, layout } of plans) {
     if (!kindOf(p.what)) { say(`${name}, ${key}: nobody can change ${p.what}`); continue; }
     if (all.has(p.id) && all.get(p.id).what !== p.what) say(`${name}: ${p.id} is two things`);
     all.set(p.id, p);
+    const room = layout.parts.find((q) => q.id === p.part);
+    if (room && key.startsWith("inside")) { if (!inRooms.has(room.kind)) inRooms.set(room.kind, new Set()); inRooms.get(room.kind).add(p.what); }
     counts.kinds[p.what] = (counts.kinds[p.what] || 0) + 1;
   }
   counts.pieces += all.size;
@@ -164,4 +167,5 @@ if (!near || Math.abs(near.at - 2) > 1e-6) say(`a press meets the wrong side: ${
 if (hit([0.5, 0.5, 0.5], [0, 0, 1], true)) say("a press meets a wall from behind");
 if (hit([2, 2, -2], [0, 0, 1])) say("a press beside it meets it");
 
-process.stdout.write(JSON.stringify({ mistakes, counts, examples, ids: Object.keys(counts.kinds) }));
+const palettes = Object.fromEntries(Object.keys(table.things).map((n) => [n, looks.paletteOf(n).colors.map((c) => c.hex)]));
+process.stdout.write(JSON.stringify({ mistakes, counts, examples, palettes, rooms: Object.fromEntries([...inRooms].map(([kind, all]) => [kind, [...all].sort()])) }));
