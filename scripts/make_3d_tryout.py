@@ -23,8 +23,8 @@ from backend.plan_words import complete, read_words  # noqa: E402
 from backend.way_inside import NoWay, route  # noqa: E402
 
 HERE = ROOT / "scripts" / "tryout_3d"
-SCRIPTS = ["vendor/three-*.min.js", "building_shapes.js", "building_furniture.js", "building_light.js", "building_fine.js", "building_pictures.js", "building_walk.js", "building_live.js",
-           "building_inside.js", "building_own.js", "building_3d.js", "building_rules.js", "building_play.js", "building_editor.js"]  # as class="for-3d" in index.html
+SCRIPTS = ["vendor/three-*.min.js", "building_shapes.js", "building_furniture.js", "building_light.js", "building_fine.js", "building_looks.js", "building_pictures.js", "building_walk.js", "building_live.js",
+           "building_inside.js", "building_own.js", "building_3d.js", "building_rules.js", "building_play.js", "building_parts.js", "building_editor.js"]  # as class="for-3d" in index.html
 BUILDINGS = {
     "campus": ("Science Block", "A three-floor academic building with 4 classrooms for 50 on each floor, 2 computer labs, 2 chemistry labs, a library for 80, a lecture hall for 120, 3 offices, a meeting room, a canteen for 80, a seminar room, two staircases, a lift and three entrances"),
     "hostel": ("River Hostel", "A four-floor building with 12 hostel rooms on each floor, 2 guest rooms, a study room, a gym, a canteen for 60, two staircases, a lift"),

@@ -1,6 +1,6 @@
 """
 What an institution puts into its buildings in 3D itself: logo, pictures, notices, screens with a video, stands, furniture, the colours of walls
-and floors, names and tags, and what happens when somebody comes in, comes near something or uses it.
+and floors, how each single part looks (backend/interior_looks.py), names and tags, and what happens when somebody comes in, comes near something or uses it.
 
 All of it is data from the fixed lists in this file, checked here whoever sends it: the editor on the page, or the assistant (backend/interior_words.py).
 There is no field for code, HTML or a style. What is not on a list is refused with a sentence that says what is wrong. The page draws it
@@ -17,6 +17,7 @@ from urllib.parse import urlsplit
 from backend.core import ConflictError, OmniSpaceStore, PermissionDeniedError, iso_now
 from backend.extra_rights import ADMIN, role_for
 from backend.institution_parts import look
+from backend.interior_looks import checked_looks, lists, repaint
 from backend.local_llm import LocalModelError
 from backend.own_files import OwnFiles
 from backend.own_tags import checked_tags
@@ -168,6 +169,9 @@ class _Checker:
 
     def _thing(self, item: Dict[str, Any], given: Mapping[str, Any], what: str) -> None:
         item["thing"] = _one_of(given.get("thing"), "The furniture", THINGS)
+        if given.get("size") is not None:
+            item["size"] = _number(given["size"], f"The size of '{what}'", 0.2, 5)
+        item.update(repaint(given, f"'{what}'"))
         self._words(item, {"text": given.get("text")}, what, needed=False)
 
     def _screen(self, item: Dict[str, Any], given: Mapping[str, Any], what: str) -> None:
@@ -304,7 +308,8 @@ def checked(given: Mapping[str, Any], files: Mapping[str, Dict[str, Any]]) -> Di
     for one in listed("rules", MOST_RULES, "rules"):
         rule = check.rule(one, rules)
         rules[rule["id"]] = rule
-    return {"settings": settings, "rooms": by_part(given.get("rooms"), finish), "outside": front, "items": items, "rules": list(rules.values())}
+    looks = checked_looks(given.get("looks"))
+    return {"settings": settings, "rooms": by_part(given.get("rooms"), finish), "outside": front, "items": items, "rules": list(rules.values()), **({"looks": looks} if looks else {})}
 
 
 EMPTY: Dict[str, Any] = checked({}, {})
@@ -319,7 +324,7 @@ def files_in(content: Any) -> List[str]:
 
 def catalogue() -> Dict[str, Any]:
     """The lists for the editor, so that they stand in one place only."""
-    return {"things": THINGS, "surfaces": SURFACES, "kinds": KINDS, "shows": SHOWS, "events": EVENTS, "actions": ACTIONS, "pages": PAGES, "used": USED}
+    return {"things": THINGS, "surfaces": SURFACES, "kinds": KINDS, "shows": SHOWS, "events": EVENTS, "actions": ACTIONS, "pages": PAGES, "used": USED, "looks": lists()}
 
 
 class Interiors:

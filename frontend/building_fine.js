@@ -489,8 +489,9 @@ const buildingFine = (() => {
 
   const made = new Map();
   /** The fine body of a thing, or the usual one where there is none. Made once. */
-  function thing(name) {
-    if (!FINE[name]) return buildingFurniture.thing(name, false);
+  function thing(name, colors = null) {
+    if (!FINE[name]) return buildingFurniture.thing(name, false, colors);
+    if (colors) { const s = new Solids(); buildingFurniture.painted(colors, () => FINE[name](s)); return s; }
     if (!made.has(name)) { const s = new Solids(); FINE[name](s); made.set(name, s); }
     return made.get(name);
   }

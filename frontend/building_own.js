@@ -176,8 +176,10 @@ const buildingOwn = (() => {
       one.group.userData = { floor: spot.floor, outside: Boolean(spot.outside) };
       if (item.kind === "thing") {
         if (!buildingFurniture.THINGS[item.thing] && !buildingFine.FINE[item.thing]) return { ...one, spot: null };
-        const { geometry, material } = scene.bodyOf(item.thing);
+        const { geometry, material, key } = scene.bodyOf(item.thing, item);
         const mesh = new THREE.Mesh(geometry, material);
+        mesh.scale.setScalar(item.size || 1);
+        one.body = key;
         mesh.position.set(spot.x, base, spot.y);
         mesh.rotation.y = spot.turn;
         mesh.castShadow = true; mesh.receiveShadow = true;
@@ -323,7 +325,7 @@ const buildingOwn = (() => {
       isPlaying: (id) => { const o = placed.find((p) => p.item.id === id); return Boolean(o?.video && !o.video.paused); },
       /** For buildingLive.find() and for walking around it. */
       on: (f) => placed.filter((o) => o.spot && !o.spot.outside && o.spot.floor === f).map((o) => ({ item: o.item, spot: o.spot })),
-      standing: () => placed.filter((o) => o.spot && (o.item.kind === "thing" || o.item.kind === "stand")).map((o) => ({ name: o.item.kind === "stand" ? "stand" : o.item.thing, x: o.spot.x, y: o.spot.y, turn: o.spot.turn, floor: o.spot.floor })),
+      standing: () => placed.filter((o) => o.spot && (o.item.kind === "thing" || o.item.kind === "stand")).map((o) => ({ name: o.item.kind === "stand" ? "stand" : o.item.thing, x: o.spot.x, y: o.spot.y, turn: o.spot.turn, size: o.item.size || 1, floor: o.spot.floor })),
       /** The middle of each thing, for what happens near it. */
       places: () => placed.filter((o) => o.spot && !o.spot.outside).map(({ item, spot }) => ({ id: item.id, floor: spot.floor, room: spot.part, x: spot.look ? (spot.along ? (spot.from + spot.to) / 2 : spot.at) : spot.x, y: spot.look ? (spot.along ? spot.at : (spot.from + spot.to) / 2) : spot.y })),
       lost: () => placed.filter((o) => !o.spot).map((o) => o.item.id),

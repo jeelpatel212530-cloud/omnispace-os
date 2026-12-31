@@ -1,4 +1,4 @@
-/* What lies over the detailed 3D view while somebody walks in a building (building_play.js), and the editor for it (building_editor.js). */
+/* What lies over the detailed 3D view while somebody walks in a building (building_play.js), and the editor for it (building_editor.js, building_parts.js). */
 .play { container: play / size; position: absolute; inset: 0; pointer-events: none; overflow: hidden; font-size: 0.95rem; color: #f1f5f9; border-radius: inherit; }
 .play[hidden], .play [hidden] { display: none !important; }
 .play > *, .play-top > * { pointer-events: auto; }
@@ -58,6 +58,17 @@
 .edit-tick { display: flex; align-items: center; gap: 10px; min-height: 44px; }
 .edit-colour { display: flex; align-items: flex-end; gap: 10px; }
 .edit-colour .edit-small { margin-bottom: 8px; }
+.edit-title small { display: block; margin-top: 2px; color: #b6c3d6; font-weight: 400; font-size: 0.88rem; }
+.edit-slider { margin: 10px 0; }
+.edit-slider > div:first-child { display: flex; justify-content: space-between; gap: 10px; color: #cbd5e1; font-size: 0.9rem; }
+.edit-slider output { color: #f8fafc; font-variant-numeric: tabular-nums; }
+.edit-range { display: grid; grid-template-columns: 44px 1fr 44px; align-items: center; gap: 8px; }
+.play-edit .edit-range input[type=range] { width: 100%; min-width: 0; min-height: 44px; padding: 0; background: none; border: 0; accent-color: #60a5fa; touch-action: pan-y; }
+.play-edit .edit-step { justify-content: center; padding: 0; font-size: 1.3rem; }
+.edit-swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 2px 10px; }
+.edit-swatches .edit-colour { flex-wrap: wrap; gap: 4px; }
+.edit-exact { margin: 12px 0; padding: 4px 12px; border: 1px solid #35507f; border-radius: 12px; }
+.edit-exact summary { display: flex; align-items: center; min-height: 44px; cursor: pointer; }
 .play-edit .edit-link { padding: 4px 0; background: none; border: 0; color: #93c5fd; }
 .play-edit .edit-danger { background: #5b1a24; border-color: #f87171; }
 .edit-wish { display: grid; gap: 8px; margin: 10px 0; padding: 10px; background: #0f1b33; border: 1px solid #35507f; border-radius: 12px; }
@@ -67,6 +78,8 @@
 .edit-all img, .edit-kind { display: grid; place-items: center; width: 58px; height: 44px; object-fit: cover; background: #0b1120; border-radius: 8px; }
 .edit-back { position: absolute; left: 50%; top: 66px; transform: translateX(-50%); background: #1d4ed8 !important; z-index: 3; }
 .is-editing .play-where { visibility: hidden; }
+.play.is-outside :is(.play-where, .play-act, .play-stick, .play-says) { display: none; }
+.play.is-outside .play-tools > :not(:last-child) { display: none; } /* only the button to change the building */
 @media (pointer: coarse) {
   .play-stick { display: block; }
   .play-act kbd { display: none; }

@@ -105,6 +105,8 @@ def test_somebody_walks_and_uses_things() -> None:
     files = {n: {"file_id": n, "kind": k, "name": n} for n, k in (("river", "picture"), ("welcome", "video"), ("bell", "sound"), ("open-day", "picture"), ("quad", "picture"))}
     files |= {str(f): {"file_id": str(f), "kind": "picture", "name": str(f)} for item in saved["items"] for f in [item.get("file"), item.get("poster"), *item.get("files", [])] if f and f not in files}
     kept = checked(saved, files)
+    assert said["counts"]["used"] > 35 and said["counts"]["changed"] > 200, said["counts"]  # every kind of part, every control
+    assert checked({"looks": said["looks"]}, {})["looks"] == said["looks"]
     assert [i["id"] for i in kept["items"]] == [i["id"] for i in saved["items"]] and kept["rooms"] == saved["rooms"]
     for before, after in zip(saved["rules"], kept["rules"], strict=True):
         assert after["when"] == before["when"] and [a["do"] for a in after["then"]] == [a["do"] for a in before["then"]]
@@ -113,7 +115,7 @@ def test_somebody_walks_and_uses_things() -> None:
 def test_the_detailed_view_is_loaded_only_when_somebody_opens_it() -> None:
     page = (PAGES / "index.html").read_text(encoding="utf-8")
     later = re.findall(r'<script type="text/plain" class="for-3d" data-src="/static/([^"?]+)', page)
-    assert [Path(f).name.split("-")[0] for f in later] == ["three", "building_shapes.js", "building_furniture.js", "building_light.js", "building_fine.js", "building_pictures.js", "building_walk.js", "building_live.js", "building_inside.js", "building_own.js", "building_3d.js", "building_rules.js", "building_play.js", "building_editor.js"], "in this order, because each needs the one before"
+    assert [Path(f).name.split("-")[0] for f in later] == ["three", "building_shapes.js", "building_furniture.js", "building_light.js", "building_fine.js", "building_looks.js", "building_pictures.js", "building_walk.js", "building_live.js", "building_inside.js", "building_own.js", "building_3d.js", "building_rules.js", "building_play.js", "building_parts.js", "building_editor.js"], "in this order, because each needs the one before"
     for file in later:
         assert (PAGES / file).exists(), file
         assert f'<script src="/static/{file}' not in page
@@ -142,7 +144,7 @@ def test_the_file_to_try_starts(tmp_path: Path) -> None:
 
 
 def test_nothing_comes_from_another_place_and_the_page_says_what_is_made_up() -> None:
-    for name in ("building_shapes.js", "building_furniture.js", "building_light.js", "building_fine.js", "building_pictures.js", "building_walk.js", "building_live.js", "building_inside.js", "building_own.js", "building_3d.js", "building_rules.js", "building_play.js", "building_editor.js", "plan_view.js"):
+    for name in ("building_shapes.js", "building_furniture.js", "building_light.js", "building_fine.js", "building_looks.js", "building_pictures.js", "building_walk.js", "building_live.js", "building_inside.js", "building_own.js", "building_3d.js", "building_rules.js", "building_play.js", "building_parts.js", "building_editor.js", "plan_view.js"):
         text = (PAGES / name).read_text(encoding="utf-8")
         assert not re.search(r"https?://\w|fetch\(|importScripts|\beval\(|new Function", text), name
     assert "Windows, furniture, lamps, pictures, materials and everything around the building are made up" in (PAGES / "plan_view.js").read_text(encoding="utf-8")

@@ -29,12 +29,15 @@ const buildingInside = (scene) => {
       const [things, boxes] = [[], []];
       parts.forEach((p, n) => {
         const what = p.kind === "corridor" ? buildingFurniture.furnishCorridor(p, walls, n) : buildingFurniture.furnish(p, buildingShapes.frameOf(p, buildingShapes.frontOf(p)), plan().storey);
+        const { looks = buildingLooks.make() } = plan();
+        buildingLooks.tag(p, what.things);
+        const placed = buildingLooks.boxes(p, what.boxes, looks);
         buildingLive.makeRoom(p, what, plan().own?.(f) || [], plan().emptied?.has(p.id));
-        things.push(...what.things);
-        boxes.push(...what.boxes);
+        things.push(...buildingLooks.dress(p, what.things, looks));
+        boxes.push(...(what.boxes.length ? placed.map(([b]) => b) : []));
       });
-      things.push(...added.filter((t) => t.floor === f).map((t) => ({ name: t.name, x: t.x, y: t.y, turn: t.turn })));
-      const printOf = (name) => (name === "stand" ? [-0.35, -0.2, 0, 0.2, 0.35].map((x) => ({ x, y: 0, dark: 1 })) : buildingFurniture.THINGS[name] ? buildingLight.printOf(name, buildingFurniture.thing(name, false)) : []);
+      things.push(...added.filter((t) => t.floor === f).map((t) => ({ name: t.name, x: t.x, y: t.y, turn: t.turn, size: t.size })));
+      const printOf = (name) => (name === "stand" ? [-0.35, -0.2, 0, 0.2, 0.35].map((x) => ({ x, y: 0, dark: 1 })) : buildingFurniture.THINGS[name] ? buildingLight.printOf(name, buildingFurniture.thing(name, false)) : buildingFine.FINE[name] ? buildingLight.printOf(name, buildingFine.thing(name)) : []);
       floors.set(f, floorOf({ parts, walls, things, boxes, printOf, storey: plan().storey, up: f < plan().floors, down: f > 1 }));
     }
     return floors.get(f);
@@ -416,6 +419,8 @@ const buildingInside = (scene) => {
     set(own) { Object.assign(rules, own); wants.clear(); again(); },
     /** What the institution has put on the floors: things to walk around, and things to use. */
     own(things, find) { added = things; extra = find; floors.clear(); again(); },
+    /** Things look different or stand elsewhere on these floors, or on all. Who walks there goes on. */
+    relook(which = null) { for (const f of [...floors.keys()]) if (!which || which.has(f)) floors.delete(f); route = null; again(); },
     forget() { floors.clear(); wants.clear(); route = null; riding = null; cabins.clear(); },
   };
 };
