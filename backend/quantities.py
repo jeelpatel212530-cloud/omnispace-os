@@ -416,6 +416,12 @@ def times_compared(question: str, sources: Sequence[str]) -> List[str]:
         if not theirs or any(sentence in other or other in sentence for other in seen):
             continue
         seen.append(sentence)
+        nights = [t for t in dict.fromkeys(theirs) if t < 5 * 60 and re.search(rf"\b(?:until|till|closes\s+at|to)\s+0?{t // 60}:{t % 60:02d}", sentence, re.I)]
+        if nights and any(a > 12 * 60 for a in asked):  # open until 01:30: 23:00 is before that
+            said.append((sentence, [f"{a // 60:02d}:{a % 60:02d} is before {t // 60:02d}:{t % 60:02d} of the next morning, so that is within the limit." for a in dict.fromkeys(asked) if a > 12 * 60 for t in nights][:3]))
+            if len(said) == 2:
+                break
+            continue
         said.append((sentence, [f"{a // 60:02d}:{a % 60:02d} is {'later' if a > t else 'earlier'} than {t // 60:02d}:{t % 60:02d}{_so_at(sentence, f'{t // 60:02d}:{t % 60:02d}', a > t)}." for a in dict.fromkeys(asked) for t in dict.fromkeys(theirs) if a != t][:3]))
         if len(said) == 2:
             break

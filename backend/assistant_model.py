@@ -64,7 +64,7 @@ _YES_AND_NO = re.compile(
     r"|s[íi]\b.*\b(?:no\s+(?:está|se)\s+permit\w+|no\s+(?:se\s+)?puedes?|prohibid\w+)\b|oui\b.*(?:pas\s+(?:permis|autorisé|possible)|interdit|ne\s+p(?:eut|ouvez|eux)\s+pas)"
     r"|(?:जी,?\s?)?(?:हाँ|हां).*(?:अनुमति\s+नहीं|नहीं\s+अनुमत|नहीं\s+(?:\S+\s+){0,3}सकत|मना\s+है|वर्जित)|હા\b.*(?:મંજૂરી\s+નથી|મનાઈ|શકતા\s+નથી)|haa?n\b[^.?!]*\bnah?[iy]n?\b|(?:हो|होय)\b.*(?:परवानगी\s+नाही|शकत\s+नाही|मनाई))", re.I | re.S)
 OVER = "This was worked out and is right: {sizes} So your yes cannot be right. Say your answer once more in the same language, and give the limit."
-_MAY_I = re.compile(r"\b(?:may|can|could|will\s+(?:you|they|i|we)|am\s+i|are\s+we|is\s+it|do\s+(?:i|we)\s+(?:still|get)|allowed|possible|let\s+(?:me|us)|still)\b(?![^?]*\b(?:too\s+(?:late|early|much|many|long|big)|(?:am|are|is)\s+(?:i|we|it|that)\s+(?:already\s+)?(?:late|overdue|over))\b)", re.I)  # "Am I late?" - "Yes, by 2 days" is right
+_MAY_I = re.compile(r"\b(?:may|can|could|will\s+(?:you|they|i|we)|am\s+i|are\s+we|is\s+it|do\s+(?:i|we)\s+(?:still|get)|allowed|possible|let\s+(?:me|us)|still)\b(?!\s+(?:already\s+)?(?:late|overdue|over)\b|[^?]*\btoo\s+(?:late|early|much|many|long|big)\b)", re.I)  # "Am I late?" - "Yes, by 2 days" is right
 _MUST_I = re.compile(r"(?:may|can|must|should|do|does|am|are|is)\s+(?:i|we|my|it\s+(?:allowed|permitted|all\s+right|ok|okay|possible|forbidden))\b(?!\s+(?:have\s+(?:a|an|any)|booked|teach|use\s+(?:it|this)))", re.I)
 _YES = r"\W*(?:yes|ja|s[íi]|oui|haan?|हाँ|हां|જી\s+હા|હા|होय|हो|ஆம்|ஆமாம்|হ্যাঁ)(?![\w\u0900-\u0dff])"
 _NO_FOR = {r"^(?:जी,?\s?)?(?:हाँ|हां)(?=[\s,])": "नहीं", r"^હા(?=[\s,])": "ના", r"^(?:हो|होय)(?=[\s,])": "नाही", r"^(?:ji\s+)?haa?n(?=[\s,])": "Nahi"}  # "हां, ... नहीं अनुमत है"
@@ -375,6 +375,8 @@ def ask_model(
             if results & said and int(ours) > 1:
                 given = given | {ours} | results
         looked_up = looked_up | {n for n in given & said if len(n) < 9} - asked_for()  # "4,800 and 3 nights at 45 are 4,935"
+        if _TOGETHER.search(text):  # "135 rupees for the sleeping bag, 4,935 in total": the price of the trip is not said again
+            given = given | {str(int(worked) + int(n)) for worked in re.findall(r"(\d+) rupees\.", " ".join(sums)) if worked in said for n, unit in quantities(" ".join(sources.values())) if unit == "rupee" and n.isdigit()}
         # "from 18:05 to 20:35, which is 2 hours and 30 minutes"
         for _, _, minutes in lengths([sources_said]):
             length = re.search(rf"\b{minutes // 60} ?(?:hours?|h)\b\D{{0,12}}\b{minutes % 60} ?min|\b{minutes} ?min|\b{minutes / 60:g} ?(?:hours?|h)\b", text, re.I) if minutes >= 60 else re.search(rf"\b{minutes} ?min", text, re.I)

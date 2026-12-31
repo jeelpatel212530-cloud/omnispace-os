@@ -10,7 +10,7 @@ from unittest.mock import Mock, patch
 
 from backend import deps
 from backend.assistant import _claims_a_change
-from backend.assistant_model import _YES_AND_NO, _other_half, _right_english, _without_a_doubtful_yes, _without_the_question, in_simple_english, in_their_language, not_english, numbers_in, still_english, to_translate
+from backend.assistant_model import _MAY_I, _YES_AND_NO, _other_half, _right_english, _without_a_doubtful_yes, _without_the_question, in_simple_english, in_their_language, not_english, numbers_in, still_english, to_translate
 from backend.core import campus_timezone, utc_now
 from backend.knowledge import best_sentences, for_readers
 from backend.local_llm import ANSWER_TOKENS, SHORT_TOKENS, LocalModel
@@ -655,7 +655,7 @@ class TestWhatTheModelKnewAndTheAppTookAway(ModelCase):
 
     def test_nights_and_sums_of_a_sum(self) -> None:
         self.add("The trip to the lake costs 3,200 rupees. A tent can be rented for 150 rupees a night.")
-        for right in ("The trip costs 3,200 rupees and the tent for three nights 450 rupees, so 3,650 rupees in total.",):
+        for right in ("The trip costs 3,200 rupees and the tent for three nights 450 rupees, so 3,650 rupees in total.", "You pay 450 rupees for the tent. The total cost is 3,650 rupees."):
             self.answers = [right] * 4
             self.assertEqual(self.ask("What do I pay for the trip to the lake if I rent a tent for three nights?")["response"], right)
         self.assertIn("3 nights at 150 rupees each are 450 rupees", json.dumps(self.asked))
@@ -674,6 +674,14 @@ class TestWhatTheModelKnewAndTheAppTookAway(ModelCase):
         self.add("A bicycle can be borrowed for 10 days.")
         self.answers = ["Yes, you are late. A bicycle can be borrowed for 10 days, and you have had it for 12 days."] * 4
         self.assertTrue(self.ask("I borrowed a bicycle 12 days ago. Am I late?")["response"].startswith("Yes, you are late."))
+
+        for question, asks_leave in (("Am I late?", False), ("Is it already overdue?", False), ("Am I still allowed to extend it?", True), ("Is it too late?", False), ("May I come late?", True)):
+            self.assertEqual(bool(_MAY_I.search(question)), asks_leave, question)
+
+    def test_open_until_after_midnight(self) -> None:
+        night = ["During the exam weeks the reading room stays open until 01:30."]
+        self.assertEqual(times_compared("Can I get in at 11 pm?", night), ["23:00 is before 01:30 of the next morning, so that is within the limit."])
+        self.assertEqual(times_compared("Can I get in at 2 am?", night), ["02:00 is later than 01:30, so that is over the limit."])
 
     def test_the_sentence_that_asks_is_answered(self) -> None:
         self.add("Whoever finds a purse brings it to the porter. A locker costs 40 rupees a month.")
