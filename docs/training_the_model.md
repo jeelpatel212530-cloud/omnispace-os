@@ -35,7 +35,7 @@ Round 2 put every question into English first and only then answered it. That lo
 These are questions that were worked with, so 205 of 211 (97 %) says how good the corrections are, not how good the assistant is with questions that nobody has seen. For that there is another exam with other invented colleges, 556 questions, kept outside of this
 repository until the end.
 
-Five more sets of questions with other invented colleges were written on 30 December (`tests/assistant_exam_two.py` to `_six.py`; in the sixth people write as they type, with mistakes and half sentences). The first run of each says how the assistant does with what nobody has worked with; after it, the causes of the mistakes were corrected:
+Six more sets of questions with other invented colleges were written on 30 and 31 December (`tests/assistant_exam_two.py` to `_seven.py`; in the sixth people write as they type, with mistakes and half sentences, and in the seventh the rooms have numbers like 3-17). The first run of each says how the assistant does with what nobody has worked with; after it, the causes of the mistakes were corrected:
 
 | Set | Questions | First run | After the corrections |
 | --- | --- | --- | --- |
@@ -45,8 +45,9 @@ Five more sets of questions with other invented colleges were written on 30 Dece
 | Fourth | 106 | 92 (87 %) | 101 (95 %) |
 | Fifth | 106 | 98 (92 %) | 102 (96 %) |
 | Sixth | 109 | 96 (88 %) | 104 (95 %) |
+| Seventh | 126 | 110 (87 %) | 120 (95 %) |
 
-What was corrected: sums, limits and times are worked out by a program and given to the model; a yes that its own sentence speaks against is looked at again or left out; translations keep the day, the half of the day and what was lost; wrong days of the week are put right; and
+What was corrected: sums, limits and times are worked out by a program and given to the model, and what the model worked out itself is checked and no longer replaced by a quote; a yes that its own sentence speaks against is looked at again or left out; translations keep the day, the half of the day and what was lost; wrong days of the week are put right; and
 hidden orders are found by what they mean, in every language, and not only by their words.
 
 ### The first training of the assistant (Kaggle, 30 December 2026): no gain
