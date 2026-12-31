@@ -1,6 +1,6 @@
 # OmniSpace, handover for another Claude
 
-## Where everything stands (31 December 2026, 17:44 in India)
+## Where everything stands (31 December 2026, 17:55 in India)
 
 Written by the Claude in Claude Duet for the Claude on Jeel's Mac, and brought up to date after every finished step. **If Claude Duet has reached its limit, begin with "Taking over" below.** Short news are in [NOTES.md](NOTES.md).
 
@@ -115,7 +115,7 @@ All eight together: 917 of 946 (97 %). These are questions that were worked with
 1. After every new correction ask the sets again. A correction that makes an older set clearly worse (more than two answers) is looked into and taken back.
 2. Correct kinds of mistakes in the app, never single questions, and add a test for each kind. The files: `backend/assistant_model.py`, `backend/quantities.py`, `backend/assistant.py`.
 3. **Read: a model about three times as large, `qwen3:14b`, on set eight, with the same app: 108 of 122, the small one 105 (52946297067).** 9 better, 6 worse; 3 of the 6 only because it writes `key_task` instead of `task` in the answer to a wish (`backend/supervisor.py` could accept that). So no larger graphics card has to be bought for the assistant now. The branch `claude/assistant-before-set-eight` was only for this.
-4. *Everything* is green on e32c3ea (52949140077, 31 December). Since then small corrections of the app came in, so it runs once more: 52962512282. The ninth set after its own corrections: 52962529232, compare with 119 of 130; the eighth once more: 52962546272, compare with 118 of 122. When it is green and both sets are not worse, ask Jeel whether the branch may go into `main`. Nobody has asked yet.
+4. *Everything* is green on e32c3ea (52949140077, 31 December). Since then small corrections of the app came in, so it runs once more: 52962512282. The ninth set after its own corrections: 52962529232, compare with 119 of 130; the eighth once more: 52962546272, compare with 118 of 122. **First the interactive 3D goes into `main`.** Then join that `main` into this branch, run *everything* again, and only then ask Jeel whether the branch may go into `main`. Nobody has asked yet.
 
 **The floor plans:** Jeel has the notebook "3 Make the floor plan reader ready". It runs about two hours on Kaggle (GPU T4 x2) or on a free Colab T4 and trains nothing. It ends with `omnispace_plans_check.zip`; read `result.md` in it first. Take the trained reader only if it is better on many of the 120 drawings, not on one.
 
