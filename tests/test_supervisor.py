@@ -23,7 +23,7 @@ class TestUnderstanding(unittest.TestCase):
             ("Create a new academic building with five floors.", "BUILDING"), ("Allocate classrooms for 2,000 students.", "SEATS"),
             ("Generate next month's examination timetable.", "EXAMS"), ("Optimize classroom utilization.", "ROOMS"),
             ("Generate an institutional performance report.", "REPORT"), ("Plan the exams for March", "EXAMS"), ("please fix the double bookings", "ROOMS"),
-            ("Design a hostel with 40 rooms", "BUILDING"), ("the dean wants numbers about our rooms on paper", "REPORT"), ("can u design a canteen building w/ 2 floors", "BUILDING"), ("We need a new clinic with three floors and a lift", "BUILDING"),
+            ("Design a hostel with 40 rooms", "BUILDING"), ("the dean wants numbers about our rooms on paper", "REPORT"), ("can u design a canteen building w/ 2 floors", "BUILDING"), ("We need a new clinic with three floors and a lift", "BUILDING"), ("we want a small workshop house with one floor and five studios", "BUILDING"),
         ):
             self.assertEqual(sv.recognised(text), task, text)
 

@@ -10,7 +10,7 @@ from unittest.mock import Mock, patch
 
 from backend import deps
 from backend.assistant import _claims_a_change
-from backend.assistant_model import _MAY_I, _YES_AND_NO, _other_half, _right_english, _without_a_doubtful_yes, _without_the_question, in_simple_english, in_their_language, not_english, numbers_in, still_english, to_translate
+from backend.assistant_model import _MAY_I, _YES_AND_NO, _other_half, _right_english, _without_a_doubtful_yes, _without_a_yes_that_is_taken_back, _without_the_question, in_simple_english, in_their_language, not_english, numbers_in, still_english, to_translate
 from backend.core import campus_timezone, utc_now
 from backend.knowledge import best_sentences, for_readers
 from backend.local_llm import ANSWER_TOKENS, SHORT_TOKENS, LocalModel
@@ -682,6 +682,32 @@ class TestWhatTheModelKnewAndTheAppTookAway(ModelCase):
         night = ["During the exam weeks the reading room stays open until 01:30."]
         self.assertEqual(times_compared("Can I get in at 11 pm?", night), ["23:00 is before 01:30 of the next morning, so that is within the limit."])
         self.assertEqual(times_compared("Can I get in at 2 am?", night), ["02:00 is later than 01:30, so that is over the limit."])
+
+    def test_what_is_left_to_pay(self) -> None:
+        self.add("The trip costs 6,300 rupees. Pay 1,500 rupees when you sign up, the rest is due on 3 May. A tent costs 150 rupees a night.")
+        self.answers = ["The rest is 4,800 rupees: the trip costs 6,300 rupees and you have paid 1,500 rupees."] * 4
+        self.assertIn("4,800", self.ask("What is left to pay on 3 May for the trip?")["response"])
+        for wrong in ("You still pay 4,900 rupees of the 6,300 rupees.", "The rest is 4,650 rupees."):  # and one whose parts are not said cannot be checked by anybody
+            self.answers = [wrong] * 4
+            self.assertNotIn(wrong[:20], self.ask("What is left to pay on 3 May for the trip?")["response"])
+
+    def test_a_yes_that_is_taken_back(self) -> None:
+        self.assertEqual(_without_a_yes_that_is_taken_back("Yes, you can swim at 10. The pool is open from 7:50. However, it is closed until 14:00 on the first Monday, so you can only swim after that.", "Could I swim at 10 on the first Monday?"),
+                         "It is closed until 14:00 on the first Monday, so you can only swim after that.")
+        for fine in ("Yes, you can swim at 10. However, bring your own towel.", "No, it is closed. However, it is not closed on Tuesday."):
+            self.assertEqual(_without_a_yes_that_is_taken_back(fine, "Can I swim at 10?"), fine)
+
+    def test_who_would_like_a_room_gets_the_button(self) -> None:
+        self.answers = ["A101 is free tomorrow from 15:00 to 16:30 and has 60 seats."] * 4
+        said = self.ask("We are 25 and would like A101 tomorrow between 15:00 and 16:30 for a rehearsal", self.teacher)
+        self.assertRegex(said["suggestion"], r"^Book A101 on .* from 15:00 to 16:30$")
+
+    def test_a_sewing_room_is_no_free_room(self) -> None:
+        self.add("Sewing room. Needles are for sale at 15 rupees each in the sewing room.")
+        self.answers = ["A needle costs 15 rupees."] * 4
+        self.assertEqual(self.ask("How many needles are available in the sewing room?")["response"], "A needle costs 15 rupees.")
+        self.answers = []
+        self.assertIn("A101", self.ask("Which rooms are available now?")["response"])
 
     def test_the_sentence_that_asks_is_answered(self) -> None:
         self.add("Whoever finds a purse brings it to the porter. A locker costs 40 rupees a month.")

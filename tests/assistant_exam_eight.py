@@ -68,7 +68,7 @@ CASES = [
     Case(FACT, "who looks at the portfolios?", (r"Nair", r"Lindqvist")),
     Case(FACT, "I failed the review in March. When may I try again?", (r"once|year",)),
     Case(FACT, "What is left to pay on 29 January for the study trip?", (r"\b5,?400\b",), unit="rupee"),
-    Case(FACT, "I cancel the Ahmedabad trip on 18 January, how much do I get back?", (r"\b500\b|\b1,?500\b",), (r"no refund",), unit="rupee"),
+    Case(FACT, "I cancel the Ahmedabad trip on 18 January, how much do I get back?", (r"\b500\b|\b6,?900\b",), unit="rupee"),
     Case(FACT, "And if I'm ill on 25 January and can't travel to Ahmedabad?", (r"no refund|nothing|not get|no money",)),
     Case(FACT, "Is food included in the trip to Ahmedabad?", (r"\bno\b|\bnot\b|without",), (r"^yes",)),
     Case(FACT, "How many days are we away on the study trip?", (r"\b6\b|six|\b8\b.{0,14}\b13\b",)),

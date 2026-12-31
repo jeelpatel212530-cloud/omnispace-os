@@ -228,6 +228,8 @@ _BY_WEIGHT = re.compile(r"\b(?:an?|one|per|each|every)\s+(kilo(?:gram)?|kg|litre
 _HALF = re.compile(r"\bhalf\b|\bhalb\w*|\bhälfte\b|\bmitad\b|\bmoitié\b|आध|અડધ|अर्ध|निम्म|பாதி|অর্ধেক|\baadh[aei]\b", re.I)
 _TOGETHER = re.compile(r"\b(?:together|both|in\s+all|altogether|total|sum|combined|zusammen|insgesamt|gesamt\w*|beide\w*|ensemble|au\s+total|en\s+tout|les\s+deux|juntos?|juntas?|en\s+total|ambos|ambas|kul|dono|milakar)\b|कुल|दोनों|मिलाकर|एकूण|दोन्ही|કુલ|બંને|மொத்த|இரண்டும்|মোট|দুটো", re.I)
 _APART = re.compile(r"\b(?:less|more|cheaper|dearer|expensive|differences?|differ|longer|shorter|bigger|smaller|larger|save|saves|weniger|mehr|billiger|günstiger|teurer|unterschied|moins|plus|différence|menos|más|barato|caro|diferencia|sasta|mehnga|zyada|kam)\b|कम|ज़्यादा|ज्यादा|सस्ता|महंगा|अंतर|स्वस्त|जास्त|ઓછ|વધુ|વધારે|સસ્ત|મોંઘ|குறைவ|அதிக|কম|বেশি", re.I)
+# "What is left to pay?", "How much do I get back?", "7,400 minus 500": a difference as well
+_LEFT = re.compile(r"\b(?:left|remaining|remains|remainder|balance|rest|refund(?:ed)?|(?:get|gets|given|paid)\s+back|minus|after\s+deducting|übrig|restbetrag|zurück|reste|rembours\w*|queda|resto|devuelv\w*|devolución|baki|bacha|wapas)\b|बाकी|शेष|वापस|उर्वरित|परत|બાકી|પાછ|மீதி|திரும்ப|বাকি|ফেরত", re.I)
 _ABOUT_ME = re.compile(r"\b(?:i|i'm|i've|we|my|our|me|us|ago)\b", re.I)
 _AND = re.compile(r"\b(?:and|plus|und|et|y|aur)\b|और|आणि|અને|மற்றும்|এবং|আর", re.I)
 _CLOCK_TIME = re.compile(r"(?<![\d:.])([01]?\d|2[0-4])[:.]([0-5]\d)(?!\d|[:.]\d|%)")
@@ -278,9 +280,10 @@ def ask_model(
     model: AiModel, name: str, now: str, question: str, before: List[Dict[str, str]],
     look_up: Callable[[str], str], documents: Callable[[str], List[Passage]], proposal: Callable[[str], str], claims_a_change: Callable[[str], Any],
     problems: Callable[[], str] = lambda: "Nothing is known.", parts: Sequence[str] = (), one_part: str = "", names: Sequence[str] = (), in_english: str = "",
-    closest: Callable[[str, List[Passage]], List[Tuple[float, str]]] = lambda question, passages: [],
+    closest: Callable[[str, List[Passage]], List[Tuple[float, str]]] = lambda question, passages: [], translated: bool = False,
 ) -> Optional[ModelAnswer]:
     """
+    `translated`: the question is English that a model made out of another language, so a word that no document has may be a word it did not know.
     `look_up` answers a question from the data, with the rights of this person. `proposal` gives the instruction back if this
     person could really give it, or raises ValueError with the reason. `in_english` is the same question in English, because most documents are. `one_part` answers one of several questions already. None: the model was no help, and the caller answers as if it was not there.
     """
@@ -402,6 +405,9 @@ def ask_model(
             given = given | {n for whole in parts_of_it for n in numbers_in(f"{whole / 2:g}")}
         if together:
             given = given | {str(one + other) for one, other in combinations(parts_of_it, 2)} | {str(sum(three)) for three in combinations(parts_of_it[:8], 3)}
+        elif _LEFT.search(talk):
+            money = [int(n) for n, unit in quantities(" ".join(sources.values())) if unit == "rupee" and n in said]  # both have to be in the answer, for everybody to check
+            given = given | {str(abs(one - other)) for one, other in combinations(sorted(set(money)), 2)}
         elif apart:
             given = given | {str(abs(one - other)) for one, other in combinations(parts_of_it, 2)}
         return (said - given) | (_in_other_units(text, sources_said) - {f"{n} ({unit})" for n, unit in told}) | {t for t in _other_times(text, " ".join([*known[1:], *asked])) if t not in now} | other_days(text) | _other_half(text, sources_said)
@@ -433,7 +439,7 @@ def ask_model(
         # "Yes, there is a merit scholarship" to somebody who asked for one for athletes: no source has the word, and nothing is really close
         if in_english:  # "What does a night at the clinic cost?", asked in French, when only a check-up has a price
             asks = " ".join(re.findall(r"[^.!?]*\?", in_english)) or in_english
-        unheard = [] if not_english(question) and not re.search(r"\bhow\s+much\b|\bcosts?\b|\bprice\b", in_english, re.I) or not sources or done.suggestion else [w for w in dict.fromkeys(re.findall(r"[a-z]{5,}", asks.lower())) if set(words(w)) and not set(words(w)) & set(words(" ".join(known[2:]))) and w not in _EVERYDAY]
+        unheard = [] if translated or not_english(question) and not re.search(r"\bhow\s+much\b|\bcosts?\b|\bprice\b", in_english, re.I) or not sources or done.suggestion else [w for w in dict.fromkeys(re.findall(r"[a-z]{5,}", asks.lower())) if set(words(w)) and not set(words(w)) & set(words(" ".join(known[2:]))) and w not in _EVERYDAY]
         if not again and unheard and not _NOTHING.search(text) and (not near or near[0][0] < SURELY_CLOSE) and (re.match(r"\W*yes\b", text, re.I) or near and re.search(r"\d", text)):
             again = UNHEARD.format(words=", ".join(unheard[:4]))
         by_weight = _BY_WEIGHT.search(in_english or question)  # "How much is a kilo of cheese?", when only the trip to the cheese dairy has a price
@@ -504,7 +510,7 @@ def ask_model(
         done.text = "No" + done.text.strip()[3:]  # "Yes, it is not allowed to bring coffee"
     if re.match(r"(?:do|does|must|should|will)\b", question.strip(), re.I) and re.match(r"yes,?\s+(?:it|you|they|we|i)\s+(?:do(?:es)?\s+not|don't|doesn't)\s+(?:need|have)\s+to\b", done.text.strip(), re.I):
         done.text = "No" + done.text.strip()[3:]  # "Do I have to?" - "Yes, you do not need to"
-    done.text = _without_a_doubtful_yes(done.text.strip(), question)
+    done.text = _without_a_yes_that_is_taken_back(_without_a_doubtful_yes(done.text.strip(), question), question)
     first = re.split(r"(?<=[.!?।])\s", done.text.strip())[0]
     if (no := next((no for yes, no in _NO_FOR.items() if re.match(yes, first, re.I)), "")) and _YES_AND_NO.search(first) and re.match(r"(?:is|are|may|can|could|do|does)\b", (in_english or "").strip(), re.I):  # the same in other languages
         done.text = re.sub(next(yes for yes, n in _NO_FOR.items() if n == no), no, done.text.strip(), count=1, flags=re.I)
@@ -546,6 +552,14 @@ def _without_a_doubtful_yes(answer: str, question: str) -> str:
         rest = answer[first.start("rest"):]
         return rest[0].upper() + rest[1:]
     return answer
+
+
+def _without_a_yes_that_is_taken_back(answer: str, question: str) -> str:
+    """ "Yes, you can sew at 10. It is open from 07:50. However, it is closed until 14:00 on that day, so you can only sew from then on.": what counts comes after the "however"."""
+    if not re.match(r"(?:is|are|am|can|could|may|will|would)\b", question.strip(), re.I) or not re.match(r"yes\b", answer, re.I):
+        return answer
+    taken_back = re.search(r"(?<=[.!])\s+(?:however|but),?\s+(?P<rest>[^.!?]*\b(?:closed|cannot|can't|not\s+(?:allowed|possible|open|permitted|available)|no\s+longer)\b.*)", answer, re.I | re.S)
+    return taken_back["rest"][0].upper() + taken_back["rest"][1:] if taken_back else answer
 
 
 def _without_the_question(answer: str, question: str) -> str:
