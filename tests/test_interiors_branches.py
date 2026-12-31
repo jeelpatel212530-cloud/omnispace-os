@@ -145,6 +145,57 @@ class TestMoving(Moving, BranchCase):
     def test_it_goes_along_with_its_files(self) -> None:
         self.goes_along()
 
+    def test_an_earlier_picture_survives_a_move_without_appearing_to_guests(self) -> None:
+        old, current = (self.ok(self.send(COLLEGE, self.admin))["file_id"] for _ in range(2))
+        expected = self.file(COLLEGE, old, self.admin).content
+        self.fit_out(COLLEGE, self.admin, self.here, self.part, 0, old, words=f"Reference {old}")
+        self.fit_out(COLLEGE, self.admin, self.here, self.part, 1, current, words="Now")
+        self.renumbered(self.here)
+        self.ok(self.move(self.here))
+        draft = self.ok(self.call("GET", f"/api/v1/interiors/{self.london}/buildings/{self.here}/earlier", self.head_there, version=1))["content"]
+        self.assertEqual([i["kind"] for i in draft["items"]], ["text", "picture"])
+        self.assertEqual(draft["items"][0]["text"], f"Reference {old}")
+        restored = draft["items"][1]["file"]
+        self.assertNotEqual(restored, old)
+        self.assertEqual(self.file(self.london, restored, self.head_there).content, expected)
+        self.assertEqual(self.file(self.london, restored, self.student).status_code, 404)
+        self.assertNotIn(restored, self.ok(self.seen(self.london, self.here, self.student))["files"])
+        self.assertEqual(self.rows(COLLEGE), set())
+        self.assertEqual(len(self.rows(self.london)), 2)
+        self.ok(self.call("PUT", f"/api/v1/interiors/{self.london}/buildings/{self.here}", self.head_there, {"version": 2, "content": draft}))
+        self.assertEqual(self.file(self.london, restored, self.student).content, expected)
+
+    def test_a_picture_kept_in_another_buildings_history_stays_there_too(self) -> None:
+        second, part = self.block(COLLEGE, self.admin, "West Wing")
+        shared = self.ok(self.send(COLLEGE, self.admin))["file_id"]
+        self.fit_out(COLLEGE, self.admin, second, part, 0, shared)
+        self.fit_out(COLLEGE, self.admin, second, part, 1)
+        self.fit_out(COLLEGE, self.admin, self.here, self.part, 0, shared)
+        self.renumbered(self.here)
+        size = self.store.own_files[shared]["bytes"]
+        with patch.dict(os.environ, INTERIOR_FILES_MB_ALL_BRANCHES=str(size * 1.5 / 1_000_000)):
+            self.assertEqual(self.move(self.here).status_code, 409)
+        self.assertEqual((self.rows(COLLEGE), self.rows(self.london)), ({shared}, set()))
+        self.ok(self.move(self.here))
+        draft = self.ok(self.call("GET", f"/api/v1/interiors/{COLLEGE}/buildings/{second}/earlier", self.admin, version=1))["content"]
+        self.assertEqual(draft["items"][1]["file"], shared)
+        self.assertEqual(self.file(COLLEGE, shared, self.admin).status_code, 200)
+        self.assertEqual(len(self.rows(self.london)), 1)
+
+    def test_only_the_history_needs_space_at_the_destination(self) -> None:
+        file = self.ok(self.send(COLLEGE, self.admin))["file_id"]
+        self.fit_out(COLLEGE, self.admin, self.here, self.part, 0, file)
+        self.fit_out(COLLEGE, self.admin, self.here, self.part, 1)
+        self.renumbered(self.here)
+        with patch.dict(os.environ, INTERIOR_FILES_MB="0.00001"):
+            self.assertEqual(self.move(self.here).status_code, 409)
+        self.assertEqual((self.store.buildings[self.here]["tenant_id"], self.rows(COLLEGE), self.rows(self.london)), (COLLEGE, {file}, set()))
+        self.ok(self.call("DELETE", f"/api/v1/interiors/{COLLEGE}/files/{file}", self.admin))
+        self.ok(self.move(self.here))
+        draft = self.ok(self.call("GET", f"/api/v1/interiors/{self.london}/buildings/{self.here}/earlier", self.head_there, version=1))["content"]
+        self.assertEqual([i["kind"] for i in draft["items"]], ["text"])
+        self.assertEqual(self.rows(self.london), set())
+
     def test_nothing_moves_if_the_files_do_not_fit(self) -> None:
         file = self.ok(self.send(COLLEGE, self.admin))["file_id"]
         self.fit_out(COLLEGE, self.admin, self.here, self.part, 0, file)
@@ -167,6 +218,26 @@ class TestNotLoaded(Moving, RestCase):
         self.goes_along()
         self.restart()
         self.assertEqual(self.ok(self.seen(self.london, self.here, self.student))["items"][0]["text"], "Now by the river")
+
+    def test_a_poster_and_a_slide_in_an_earlier_version_share_one_file_after_restart(self) -> None:
+        image = self.ok(self.send(COLLEGE, self.admin))["file_id"]
+        film = self.ok(self.send(COLLEGE, self.admin, FILM, "Welcome.mp4"))["file_id"]
+        saved = self.file(COLLEGE, film, self.admin).content  # the upload removes metadata
+        screens = [
+            {"id": "a", "kind": "screen", "part": self.part, "shows": "video", "file": film, "poster": image},
+            {"id": "b", "kind": "screen", "part": self.part, "shows": "pictures", "files": [image]},
+        ]
+        self.ok(self.call("PUT", f"/api/v1/interiors/{COLLEGE}/buildings/{self.here}", self.admin, {"version": 0, "content": {"items": screens}}))
+        self.fit_out(COLLEGE, self.admin, self.here, self.part, 1)
+        self.renumbered(self.here)
+        self.restart()
+        self.ok(self.move(self.here))
+        self.restart()
+        version = self.ok(self.call("GET", f"/api/v1/interiors/{self.london}/buildings/{self.here}/earlier", self.head_there, version=1))
+        video, slides = version["content"]["items"]
+        self.assertEqual(slides["files"], [video["poster"]])
+        self.assertEqual(self.rows(self.london), {video["poster"], video["file"]})
+        self.assertEqual(self.file(self.london, video["file"], self.head_there).content, saved)
 
     def test_a_guest_opens_a_building_that_is_not_loaded(self) -> None:
         shown = self.ok(self.send(self.london, self.head_there))["file_id"]

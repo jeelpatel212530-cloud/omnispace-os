@@ -40,8 +40,9 @@ Measured numbers: [TEST_REPORT.md](TEST_REPORT.md), "Many branches".
 
 ## How it is built
 
-**Buildings in 3D.** Each branch puts its own logo, pictures, videos and rules into its own buildings ([building_design.md](building_design.md), "Make a building your own"). Guests from another branch walk through them and see what is saved there, but change nothing and get no file that is
-only in a draft. A branch that keeps guests out shows nothing. When a building moves to another branch, all of this goes along; if its files do not fit there, nothing moves. A branch has 20 MB for such files, and all branches together 100 MB (`INTERIOR_FILES_MB`, `INTERIOR_FILES_MB_ALL_BRANCHES`).
+**Buildings in 3D.** Each branch can [customise its buildings](building_design.md#make-a-building-your-own). Guests from another branch can walk through the current saved version and view the files it uses. They cannot edit it, open drafts or browse earlier versions. The branch admin can turn off visits.
+
+When a building moves, its current interior and up to five earlier versions go with it, including the files they still have. A file used by another building or one of its earlier versions also stays in the original branch. Deleted files stay deleted. The move stops before anything changes if the files would exceed either storage limit. The defaults are 20 MB per branch and 100 MB across the organisation (`INTERIOR_FILES_MB`, `INTERIOR_FILES_MB_ALL_BRANCHES`).
 
 A branch **is an institution of its own** in the program, which knows the main branch it belongs to (`group`). That is why every rule, number of a room, clock, right, key and backup is right for each branch without a special case, and why nothing had to be moved for
 organisations that exist already.

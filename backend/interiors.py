@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import re
+from copy import deepcopy
 from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Tuple
 from urllib.parse import urlsplit
 
@@ -310,11 +311,25 @@ def checked(given: Mapping[str, Any], files: Mapping[str, Dict[str, Any]]) -> Di
 EMPTY: Dict[str, Any] = checked({}, {})
 
 
+def _file_fields(content: Any) -> Iterable[Tuple[Any, Any]]:
+    """Yield the container and key of each media reference, leaving text and item names alone."""
+    if isinstance(content, dict):
+        for key, value in content.items():
+            if key in ("file", "poster") and isinstance(value, str):
+                yield content, key
+            elif key == "files" and isinstance(value, list):
+                for index in range(len(value)):
+                    yield value, index
+            else:
+                yield from _file_fields(value)
+    elif isinstance(content, list):
+        for item in content:
+            yield from _file_fields(item)
+
+
 def files_in(content: Any) -> List[str]:
     """The ids of all files that are used in it, wherever they stand."""
-    if isinstance(content, dict):
-        return [v for k, v in content.items() if k in ("file", "poster") and isinstance(v, str)] + [f for k, v in content.items() for f in (v if k == "files" else files_in(v))]
-    return [f for one in content for f in files_in(one)] if isinstance(content, list) else []
+    return [container[key] for container, key in _file_fields(content)]
 
 
 def catalogue() -> Dict[str, Any]:
@@ -407,16 +422,18 @@ class Interiors:
         if not kept:
             return
         known = self._files(start)
-        files = sorted(set(files_in(kept["content"])) & set(known))
-        elsewhere = {f for i in self.store.interiors.values() if i["tenant_id"] == start and i["building_id"] != building_id for f in files_in(i["content"])}
+        # A move includes the retained versions. Guest access above still uses only the current content.
+        files = sorted(set(files_in(kept)) & set(known))
+        elsewhere = {f for i in self.store.interiors.values() if i["tenant_id"] == start and i["building_id"] != building_id for f in files_in(i)}
         try:
             self.files.check_room(goal, sum(known[f]["bytes"] for f in files), len(files), sum(known[f]["bytes"] for f in files if f in elsewhere))
         except ValueError as exc:
             raise ConflictError(f"The pictures, videos and sounds of this building do not fit there. {exc}") from exc
-        text = json.dumps({"content": kept["content"], "before": kept["before"]})
-        for file_id in files:
-            text = text.replace(file_id, self.files.hand_over(file_id, start, goal, file_id in elsewhere))
-        self.store.interiors[building_id] = {**kept, "tenant_id": goal, **json.loads(text)}
+        moved = deepcopy(kept)
+        ids = {f: self.files.hand_over(f, start, goal, f in elsewhere) for f in files}
+        for container, key in _file_fields(moved):
+            container[key] = ids.get(container[key], container[key])
+        self.store.interiors[building_id] = {**moved, "tenant_id": goal}
 
     def parts(self, tenant_id: str, building_id: str) -> List[Dict[str, Any]]:
         """The rooms of the published plan with the names of today. Empty if there is none."""
