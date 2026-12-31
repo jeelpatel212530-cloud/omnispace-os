@@ -2407,6 +2407,27 @@ def an_empty_field_says_so_until_it_is_filled(browser: Browser) -> None:
     assert not a.errors, a.errors
 
 
+def the_window_of_a_room_does_not_block_the_next_page(browser: Browser) -> None:
+    """On a phone the room opens in a window over the page. A button in it that leads to another page left it open there, unseen, and no tap counted any more."""
+    a = Window(browser, "teacher", {"width": 390, "height": 664})
+    page = a.open("tab-command")
+    code = page.evaluate("() => state.data.spaces.find((s) => roomButtons(s).some((b) => b.act === 'bookRoom')).code")
+    for act, there in (("bookRoom", "bookingForm"), ("roomTimetable", "viewTimetable")):
+        page.locator('#tab-command .room[data-act="openRoom"]', has_text=code).first.tap()
+        expect(page.locator("#roomPanel")).to_be_visible()
+        page.locator(f'#roomPanel [data-act="{act}"]').tap()
+        expect(page.locator(f"#{there}")).to_be_visible()
+        page.locator('#bookingViews [data-view="mine"]').tap(timeout=5000)
+        expect(page.locator('#bookingViews [data-view="mine"]')).to_have_attribute("aria-pressed", "true")
+        a.open("tab-command")
+    page.locator('#tab-command .room[data-act="openRoom"]', has_text=code).first.tap()
+    page.locator('#roomPanel [data-act="bookRoom"]').tap()
+    page.locator('#bookingForm [name="title"]').fill("From the room")
+    page.get_by_role("button", name="Book the room").tap()
+    expect(page.locator("#bookingResult")).not_to_be_empty()
+    assert not a.errors, a.errors
+
+
 def the_year_is_there_before_a_day_is_added(browser: Browser) -> None:
     """On a slow line somebody presses "Add a day or an event" before the calendar has arrived: the window still opens."""
     w = Window(browser, "institution-owner")
@@ -2441,7 +2462,7 @@ def the_section_is_called_after_what_is_left(browser: Browser) -> None:
 
 
 CHECKS = [
-    a_booking_on_a_phone_answers_every_tap, an_empty_field_says_so_until_it_is_filled, the_focus_goes_back_to_the_button, the_year_is_there_before_a_day_is_added, the_section_is_called_after_what_is_left,
+    a_booking_on_a_phone_answers_every_tap, an_empty_field_says_so_until_it_is_filled, the_window_of_a_room_does_not_block_the_next_page, the_focus_goes_back_to_the_button, the_year_is_there_before_a_day_is_added, the_section_is_called_after_what_is_left,
     signed_out_shows_and_asks_nothing, every_role_loads_only_its_own_institution, slow_sign_in_still_gives_the_right_page, each_role_sees_what_it_can_use,
     signing_out_leaves_nothing, nothing_is_too_wide_on_a_phone, first_room_is_on_the_first_phone_screen, the_counters_add_up, works_with_the_keyboard,
     teacher_uses_and_frees_a_room, a_room_in_use_is_asked_for, door_code_opens_the_room_on_a_phone, qr_codes_occupy_and_free_a_room, booking_clash_and_cancel, timetable_by_day_and_week, a_holiday_makes_a_pause, rooms_for_many_classes_and_the_admin_approves, a_building_from_words_to_the_campus, a_drawing_becomes_a_building, exams_from_the_list_to_the_timetable, students_have_a_seat_and_more_time, the_assistant_answers_from_a_document_and_asks_before_it_cancels, the_admin_sees_who_changed_what, the_agent_moves_a_class_and_takes_it_back, signing_in_with_a_password_on_an_own_server, timetable_files_are_looked_at_first, own_data_is_found_and_brought_in, every_building_has_the_same_numbers,
