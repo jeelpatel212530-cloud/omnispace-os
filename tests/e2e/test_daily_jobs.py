@@ -1485,7 +1485,7 @@ def extra_rights_count_at_once(browser: Browser) -> None:
 
     def set_alone(w: Window, right: str, effect: str) -> None:
         page.select_option("#crAssignMemberSelect", label=names[w])
-        expect(page.locator("#crEvalTableBody tr")).to_have_count(17)
+        expect(page.locator("#crEvalTableBody tr")).to_have_count(18)
         page.select_option("#crIndivPermKey", label=right)
         page.select_option('#assignForm [name="own_effect"]', label=effect)
         page.get_by_role("button", name="Save for this person").click()
@@ -1578,7 +1578,7 @@ def no_right_opens_a_page_that_is_refused(browser: Browser) -> None:
     for_it = {  # Gemini, 29 December: a right without its section is of no use
         "book_rooms": "tab-scheduler", "move_classes": "tab-scheduler", "manage_timetable": "tab-allocation", "approve_plans": "tab-allocation", "report_faults": "tab-assets", "manage_repairs": "tab-assets",
         "manage_rooms": "tab-building-plans", "ask_visitors": "tab-vertical-ops", "manage_visitors": "tab-vertical-ops", "take_attendance": "tab-attendance", "see_attendance": "tab-attendance",
-        "student_lists": "tab-attendance", "manage_people": "tab-governance", "make_roles": "tab-governance", "see_reports": "tab-foresight", "add_material": "tab-org-vault", "use_assistant": "tab-ai"}
+        "student_lists": "tab-attendance", "manage_people": "tab-governance", "make_roles": "tab-governance", "see_reports": "tab-foresight", "add_material": "tab-org-vault", "use_assistant": "tab-ai", "decorate_buildings": "tab-wayfinding"}
     owner, student, manager = (Window(browser, who) for who in ("institution-owner", "student", "manager"))
     seen = owner.page.evaluate("""async () => { const path = `/api/v1/attendance/${here()}/settings`, before = await api(path);
         await send("PUT", path, { ...before, students: true, staff: true });
