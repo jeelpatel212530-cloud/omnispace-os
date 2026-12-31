@@ -801,7 +801,7 @@ class AICopilotAgent:
         no_place = tool == "campus_places" and answer.text.startswith("There is no")
         no_way = tool == "space_wayfinding" and not answer.ui_action or tool == "days_off" and answer.text.startswith("No days")
         # "I found a kitten behind the canteen. What do I do with it?": the code went by a sentence that asks nothing
-        if own_model and tool in ("campus_places", "space_wayfinding", *_STRAYS) and len(sentences := re.split(r"(?<=[.!?])\s+", a.said[0].strip())) == 2 and sentences[1].endswith("?") and not sentences[0].endswith("?"):
+        if own_model and tool in ("campus_places", "space_wayfinding", "ask_when", *_STRAYS) and len(sentences := re.split(r"(?<=[.!?])\s+", a.said[0].strip())) == 2 and sentences[1].endswith("?") and not sentences[0].endswith("?"):
             alone = replace(a, said=[re.sub(r"^(?:also|and|then|so)\b[\s,]*", "", sentences[1], flags=re.I)], confirmed=None)
             if not _ABOUT_ROOMS.search(alone.text) and not re.search(r"\b(?:where|which|when|there|fit|sit|go)\b", alone.text) and self._answer_question(alone, Rooms(self.store, a.tenant_id), None).tool == "help":
                 return True

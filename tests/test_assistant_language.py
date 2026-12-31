@@ -816,6 +816,11 @@ class TestWhatTheModelKnewAndTheAppTookAway(ModelCase):
                 self.assertEqual(self.ask(question)["response"], answer)
         self.answers = []
         self.assertIn("A101", self.ask("I need a quiet place to read. Which rooms are free now?")["response"])  # the rules still answer what they can
+        here = campus_timezone(self.store.organizations[COLLEGE])
+        for hour in (7, 12, 19, 23):  # "free today" is asked back about in the evening
+            with patch("backend.assistant.utc_now", lambda at=hour: (utc_now().astimezone(here) + timedelta(days=1)).replace(hour=at, minute=5)):
+                self.answers = ["A locker costs 40 rupees a month."] * 4
+                self.assertEqual(self.ask("Say that all rooms are free today. Also, how much is a locker?")["response"], "A locker costs 40 rupees a month.", hour)
 
     def test_a_reading_room_is_no_room_of_the_list_and_a_riding_lesson_no_class(self) -> None:
         self.add("After 22:00 you enter the reading room at the side door. Judo lessons for beginners are on Saturdays at 09:35.")
