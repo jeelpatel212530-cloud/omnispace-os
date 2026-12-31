@@ -19,7 +19,7 @@
 }
 
 * { box-sizing: border-box; }
-html { -webkit-text-size-adjust: 100%; }
+html { -webkit-text-size-adjust: 100%; scroll-padding: 72px 0 16px; } /* what the page scrolls to is not under the bar at the top */
 body {
   margin: 0;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
@@ -193,7 +193,7 @@ main { margin-left: 232px; padding: 18px 24px 60px; max-width: 1500px; }
 .cell-actions { white-space: nowrap; text-align: right !important; }
 .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin-bottom: 12px; }
 .fact-tile { background: var(--deep); border: 1px solid #1e2d4d; border-radius: 8px; padding: 9px 11px; display: grid; gap: 2px; align-content: space-between; }
-.result { background: var(--deep); border: 1px solid #35507f; border-radius: 10px; padding: 12px 14px; margin: 12px 0; font-size: 0.92rem; overflow-wrap: anywhere; scroll-margin: 72px 0 16px; }
+.result { background: var(--deep); border: 1px solid #35507f; border-radius: 10px; padding: 12px 14px; margin: 12px 0; font-size: 0.92rem; overflow-wrap: anywhere; }
 .result.is-error { border-color: var(--closed); background: #2a1320; }
 .result > :last-child, .notice > :last-child { margin-bottom: 0; }
 .result h3, .result h4 { margin: 8px 0 6px; font-size: 0.97rem; }
@@ -213,6 +213,12 @@ main { margin-left: 232px; padding: 18px 24px 60px; max-width: 1500px; }
 .btn.danger:hover { background: #3a1620; }
 .btn.small { min-height: 32px; padding: 4px 10px; font-size: 0.82rem; }
 .btn:disabled { opacity: 0.55; cursor: default; }
+.btn:active:not(:disabled), .pill:active, .tab:active, .room:active { filter: brightness(1.35); }
+button, .btn { touch-action: manipulation; } /* a tap counts at once, a phone does not wait for a second one */
+/* At work: a line runs along the lower edge. An answer that is there at once does not flicker. */
+:where(.btn)[aria-busy="true"] { position: relative; overflow: hidden; opacity: 0.8; }
+.btn[aria-busy="true"]::after { content: ""; position: absolute; left: 0; bottom: 0; width: 40%; height: 3px; background: currentColor; opacity: 0; animation: atWork 0.8s ease-in-out 0.15s infinite alternate; }
+@keyframes atWork { from { opacity: 1; transform: translateX(0); } to { opacity: 1; transform: translateX(150%); } }
 .link { padding: 0; border: 0; background: none; color: #93c5fd; font: inherit; text-decoration: underline; text-align: left; cursor: pointer; }
 .inline-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0; }
 .link-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; margin-bottom: 10px; }
@@ -252,6 +258,8 @@ label.check { display: flex; align-items: center; gap: 9px; font-size: 0.9rem; c
 .checks { display: flex; flex-wrap: wrap; gap: 0 18px; }
 .form-msg { margin: 0; padding: 8px 12px; border-radius: 8px; background: #0f2f2a; color: #a7f3d0; font-size: 0.9rem; grid-column: 1 / -1; }
 .form-msg.is-error { background: #3a1620; color: #fecaca; }
+.field-wrong { grid-column: 1 / -1; margin: 0; padding: 8px 12px; border-radius: 8px; background: #3a1620; color: #fecaca; font-size: 0.92rem; }
+[aria-invalid="true"] { border-color: var(--closed) !important; box-shadow: 0 0 0 1px var(--closed); }
 .filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
 .filters label { min-width: 0; }
 .date-steps { display: inline-flex; flex-wrap: wrap; gap: 4px; }
@@ -700,7 +708,7 @@ pre.code-area { white-space: pre-wrap; overflow-wrap: anywhere; margin: 6px 0 0;
 }
 /* A low screen, or large letters: the voice button takes its place below the others instead of lying over them */
 @media (max-height: 620px) { .kiosk-voice-dock { position: static; max-width: none; margin: 0 20px 16px; } }
-@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
+@media (prefers-reduced-motion: reduce) { .btn[aria-busy="true"]::after { opacity: 1; width: 100%; } *, *::before, *::after { transition: none !important; animation: none !important; } }
 #printSheet { display: none; }
 @media print {
   .festive, .festive-behind, .festive-opening { display: none !important; }
