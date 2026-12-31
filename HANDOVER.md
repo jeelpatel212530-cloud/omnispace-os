@@ -1,6 +1,6 @@
 # OmniSpace, handover for another Claude
 
-## Where everything stands (31 December 2026, 17:43 in India)
+## Where everything stands (31 December 2026, 17:44 in India)
 
 Written by the Claude in Claude Duet for the Claude on Jeel's Mac, and brought up to date after every finished step. **If Claude Duet has reached its limit, begin with "Taking over" below.** Short news are in [NOTES.md](NOTES.md).
 
@@ -36,7 +36,7 @@ It notices rooms that stay empty and frees them. Python 3.12 with FastAPI, plain
 | Git branch | Version | What is there | State |
 |---|---|---|---|
 | `main` | `df35fc8` | Everything up to 31 December, 14:00 | **All green:** 1,647 tests, none skipped, the round in the browser and the own server too |
-| `claude/assistant-training` | `80d85f9`, still moving | A better assistant, room numbers like 3-17, exams for its answers, examples and notebooks to train both models | Holds today's `main` already, so nothing has to be joined. Work goes on here |
+| `claude/assistant-training` | `d083e8e`, still moving | A better assistant, room numbers like 3-17, exams for its answers, examples and notebooks to train both models | Holds today's `main` already, so nothing has to be joined. Work goes on here |
 | `claude/interactive-3d` | `82e5bbc` | Walk through a building, use things in it, own logo, videos, rules, names and tags. The assistant can set these up | Built, tested, green. **Jeel said "Not yet" to `main`** on 30 December, and has had the link for the phone since 31 December. It lacks everything since 29 December: campuses abroad, animations, today's corrections |
 
 All other branches (`claude/two-room-plans`, `claude/open-points`, `claude/festive-animations`, `claude/branches-worldwide`, `claude/detailed-3d-view`, `claude/campus-pilot-dec28`, `campus-os`, `pilot-readiness`) are finished. `main` has all their code.
@@ -114,8 +114,8 @@ All eight together: 917 of 946 (97 %). These are questions that were worked with
 
 1. After every new correction ask the sets again. A correction that makes an older set clearly worse (more than two answers) is looked into and taken back.
 2. Correct kinds of mistakes in the app, never single questions, and add a test for each kind. The files: `backend/assistant_model.py`, `backend/quantities.py`, `backend/assistant.py`.
-3. Running since 15:48: a model about three times as large, `qwen3:14b`, on set eight (52946297067, one to two hours). It uses the app from before the corrections of that set (branch `claude/assistant-before-set-eight`, field *app*), so compare it with 106 of 122. If it is clearly better, say which graphics card it would need. Buy nothing: that is Jeel's choice. The branch is only for this comparison.
-4. *Everything* is green on e32c3ea (52949140077, 31 December). Since then small corrections of the app came in, so it runs once more: 52962512282. The ninth set after its own corrections: 52962529232, compare with 119 of 130; the eighth once more: 52962546272, compare with 118 of 122. When the comparison and point 3 are read, ask Jeel whether the branch may go into `main`. Nobody has asked yet.
+3. **Read: a model about three times as large, `qwen3:14b`, on set eight, with the same app: 108 of 122, the small one 105 (52946297067).** 9 better, 6 worse; 3 of the 6 only because it writes `key_task` instead of `task` in the answer to a wish (`backend/supervisor.py` could accept that). So no larger graphics card has to be bought for the assistant now. The branch `claude/assistant-before-set-eight` was only for this.
+4. *Everything* is green on e32c3ea (52949140077, 31 December). Since then small corrections of the app came in, so it runs once more: 52962512282. The ninth set after its own corrections: 52962529232, compare with 119 of 130; the eighth once more: 52962546272, compare with 118 of 122. When it is green and both sets are not worse, ask Jeel whether the branch may go into `main`. Nobody has asked yet.
 
 **The floor plans:** Jeel has the notebook "3 Make the floor plan reader ready". It runs about two hours on Kaggle (GPU T4 x2) or on a free Colab T4 and trains nothing. It ends with `omnispace_plans_check.zip`; read `result.md` in it first. Take the trained reader only if it is better on many of the 120 drawings, not on one.
 
