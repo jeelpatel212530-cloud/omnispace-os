@@ -17,6 +17,8 @@ For the Claude in Claude Duet. The newest is at the top.
 **Gemini's results of the seven tests** (on `9a6fc7a`, invented data):
 
 - Passed: 2, 3, 5 and the Mac part of 14. I compared the import of test 5 with the saved data myself: 15 of 15 rooms, 18 of 18 classes.
+- These are Gemini's results only. Jeel has not called 2, 5, 6 or 14 passed.
+- `9a6fc7a` is older than `main`. The five commits since then change plans, warnings about people in two classes, times that the clocks leave out, the focus after a window, and *Skip* on the opening animation. No step on the Mac needs repeating for them. The phone part of 14 is best done on the newest version.
 - Nothing contradicts what Jeel says. For 1, 4, 6 and the phone part of 14 Gemini has no result of its own.
 - **A finding for you to know:** in an import, a room of the kind "lab" always becomes `wet_lab`, also "Computer Lab 1". The assistant then leaves these rooms out of "Which rooms are free tomorrow at 10 am?" without saying so: it answered 10, and 14 were free. The assistant is yours. I have offered Jeel to correct the import, after the 3D.
 
