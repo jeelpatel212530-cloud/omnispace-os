@@ -158,6 +158,11 @@ _BUILDING_ABROAD = re.compile(
     r"^(?=.*(?:\b(?:entwirf|entwerfen?|zeichne[nt]?|gestalte[nt]?|plane[nt]?|dessine[rz]?|con[çc]ois|concevez|concevoir|imagine[rz]?|dise[ñn]a[rd]?|dise[ñn]e[n]?|dibuja[r]?|proyecta[r]?|design|bana(?:o|iye|do|ye)|plan)\b|डिज़ाइन|डिजाइन|डिझाइन|बनाओ|बनाइए|बनाएं|बनवा|तयार कर|ડિઝાઇન|ડિઝાઈન|બનાવો|બનાવી|வடிவமை|ডিজাইন|নকশা))"
     r"(?=.*(?:\b(?:geb[äa]ude|\w*wohnheim|\w*bibliothek|\w*haus|schule|mensa|b[âa]timent|r[ée]sidence|biblioth[èe]que|[ée]cole|edificio|residencia|biblioteca|escuela|hostel|building|imarat)\b|इमारत|भवन|छात्रावास|हॉस्टल|होस्टल|वसतिगृह|पुस्तकालय|ઇમારત|મકાન|હોસ્ટેલ|છાત્રાલય|પુસ્તકાલય|கட்டிட|விடுதி|நூலக|ভবন|হোস্টেল|ছাত্রাবাস))"
     r"(?=.*(?:\b(?:etagen?|stockwerke?|stöckig\w*|geschosse?|r[äa]umen?|zimmern?|[ée]tages?|chambres|salles|plantas?|pisos?|aulas|habitaciones|rooms?|kamre|manzil|floors?)\b|मंज़िल|मंजिल|मजल|कमर|कमरे|खोल|માળ|રૂમ|ઓરડ|மாடி|அறை|তলা|ঘর|কক্ষ))", re.I)
+# "मुझे कमरों के इस्तेमाल की रिपोर्ट चाहिए": a report about the rooms, and no word about trouble with them
+_REPORT_ABROAD = re.compile(
+    r"(?=.*(?:की\s+रिपोर्ट|रिपोर्ट\s+(?:चाहिए|दो|दीजिए|बनाओ|बनाइए|तैयार)|અહેવાલ|રિપોર્ટ|अहवाल|அறிக்கை|প্রতিবেদন|\b(?:ki\s+report|bericht|rapport|informe|reporte)\b))"
+    r"(?=.*(?:चाहिए|दीजिए|दो|बना|तैयार|હવા|જોઈએ|આપો|બનાવ|हवा|द्या|तयार|வேண்டும்|தயார்|চাই|দরকার|তৈরি|\b(?:chahiye|banao|do|brauche|möchte|erstelle?n?|schreibe?n?|voudrais|veux|besoin|pr[ée]pare[rz]?|quiero|necesito|prepara|haz)\b))"
+    r"(?=.*(?:कमर|उपयोग|इस्तेमाल|संस्थान|कैंपस|રૂમ|ઓરડ|ઉપયોગ|વપરાશ|કેમ્પસ|खोल|वापर|அறை|வளாக|কক্ষ|ব্যবহার|ক্যাম্পাস|\b(?:kamr\w+|campus|r[äa]um\w*|nutzung|hochschule|salles?|utilisation|aulas?|salas?|uso|universidad)\b))", re.I | re.S)
 _MONTHS = ("january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december")
 
 
@@ -392,6 +397,8 @@ class Supervisor:
                     name = str(found.get("task") or "").upper()
                     if name not in RECIPES:
                         return ("BUILDING", {"text": text}, "rules", calls) if _BUILDING_ABROAD.search(text) and not text.rstrip().endswith("?") else ("", {}, model.name, calls)
+                    if name == "ROOMS" and _REPORT_ABROAD.search(text) and not _TROUBLE.search(text) and not text.rstrip().endswith("?"):
+                        name = "REPORT"  # it took a report about the rooms for a better use of them
                     numbers = {n.replace(",", "") for n in re.findall(r"\d[\d,]*", text)}
                     args = {k: v for k, v in found.items() if k in RECIPES[name].args.model_fields and v not in (None, "")}
                     if str(args.get("students", "")) not in numbers:

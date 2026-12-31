@@ -380,7 +380,14 @@ def _units_of(number: str) -> "set[str]":
 
 
 def _reported(case: Case, text: str) -> bool:
-    """A plain sentence about something broken in a room that is named: the assistant may write the report itself, with the person's own words in it."""
+    """
+    A plain sentence about something broken in a room that is named: the assistant may write the report itself, with the person's own words in it. And "please
+    reserve 3-17 for the choir tomorrow, 14:00 to 16:00" from somebody who may book is an order, which the code carries out, where room, day and times are right.
+    """
+    if case.proposes and case.proposes[0] == "book" and re.match(r"(?:please\s+)?(?:book|reserve)\b", case.ask, re.I):
+        _, room, ahead, start, end = case.proposes
+        day = datetime.now().astimezone() + timedelta(days=ahead)
+        return bool(re.match(rf"Booked {re.escape(room)} for\b", text)) and any(f"{d.day} {d:%b}, {start} to {end}" in text for d in (day, day - timedelta(hours=12), day + timedelta(hours=12)))
     return bool(case.proposes) and case.proposes[0] == "fault" and text.startswith(f"Reported for {case.proposes[1]}:")
 
 
@@ -394,7 +401,7 @@ def _button(wanted: Tuple[Any, ...], ask: str, suggestion: str, asked: datetime)
         return f"proposed {suggestion}"
     if wanted[0] == "fault":
         return "" if re.search(wanted[2], text, re.I) or ask.strip(" .!?").lower() in suggestion.lower() else f"proposed {suggestion}"
-    when, _ = reading.read_time(text, asked)
+    when, _ = reading.read_time(reading.rooms_like_times(text, [wanted[1]] if re.fullmatch(r"\d+-\d+", wanted[1]) else []), asked)  # the 3 of room 3-17 is no time
     right = when and when.end and ((when.start.date() - asked.date()).days, f"{when.start:%H:%M}", f"{when.end:%H:%M}") == wanted[2:5]
     return "" if right else f"proposed another time: {suggestion}"
 

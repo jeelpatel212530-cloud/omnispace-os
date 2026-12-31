@@ -15,7 +15,7 @@ from backend.core import campus_timezone, utc_now
 from backend.knowledge import best_sentences, for_readers
 from backend.local_llm import ANSWER_TOKENS, SHORT_TOKENS, LocalModel
 from backend.other_languages import SAY, language_of, weekdays_in, with_its_day, with_its_half, with_its_place, with_right_day, with_what_is_lost, words_for
-from backend.quantities import compared, counted, days_ahead, saved, times_compared, worked_out
+from backend.quantities import compared, counted, days_ahead, days_compared, how_long, saved, times_compared, worked_out
 from tests.campus_case import COLLEGE
 from tests.test_knowledge import ModelCase
 
@@ -631,6 +631,71 @@ class TestWithAModel(ModelCase):
         for model, thinking, short, most in (("qwen3:4b-instruct", True, True, SHORT_TOKENS), ("qwen3:14b", False, True, SHORT_TOKENS), ("qwen3:14b", True, True, ANSWER_TOKENS), ("qwen3:4b-instruct", True, False, ANSWER_TOKENS)):
             LocalModel("http://model/v1", model, transport=transport, thinking=thinking).chat(question, short=short)
             self.assertEqual(sent[-1]["max_tokens"], most, (model, thinking, short))
+
+
+class TestWhatTheModelKnewAndTheAppTookAway(ModelCase):
+    """The seventh exam: the model had worked it out and the app put a sentence of the document in its place, or a rule answered the wrong half."""
+
+    def test_one_before_a_price_is_no_thousand(self) -> None:
+        self.assertEqual(saved("Is it cheaper to buy eight swims at once?", ["Eight swims cost 700 rupees, a single one 110 rupees."]), ["8 times 110 rupees is 880 rupees, and 700 rupees is 180 rupees less."])
+
+    def test_how_long_something_takes(self) -> None:
+        course = ["The pottery course is on Mondays from 17:15 to 19:00."]
+        self.assertEqual(how_long("How long is one evening?", course), ["From 17:15 to 19:00 is 1 hour and 45 minutes, 105 minutes."])
+        self.assertEqual(how_long("How many hours is one shift?", ["The shift begins at 22:00 and lasts until 02:00."]), ["From 22:00 to 02:00 is 4 hours, 240 minutes."])
+        self.assertEqual(how_long("When is the course?", course), [])
+
+    def test_a_day_that_is_not_among_those_that_are_named(self) -> None:
+        desk = ["Give the key back at the desk, Monday to Thursday, 14:10 to 16:50."]
+        self.assertEqual(days_compared("Can I bring the key back on Friday?", desk), ["Friday is not one of the days that are named there (Monday to Thursday), so that is not possible then."])
+        self.assertEqual(days_compared("Can I come on Wednesday?", ["The shop opens on Tuesdays and Fridays from 15:25 to 17:55."])[0][:40], "Wednesday is not one of the days that ar")
+        for question, sentence in (("Can I bring the key back on Tuesday?", desk[0]), ("May I use the gym on Sunday?", "The gym is open Friday to Monday."), ("Is it open on Saturday?", "On Sundays it is closed."),
+                                   ("Is it open on Saturday?", "It is open from 08:20 to 13:40, on Saturdays only until 11:15."), ("Can I borrow it on Monday and return it on Friday?", desk[0])):
+            self.assertEqual(days_compared(question, [sentence]), [], question)
+
+    def test_nights_and_sums_of_a_sum(self) -> None:
+        self.add("The trip to the lake costs 3,200 rupees. A tent can be rented for 150 rupees a night.")
+        for right in ("The trip costs 3,200 rupees and the tent for three nights 450 rupees, so 3,650 rupees in total.",):
+            self.answers = [right] * 4
+            self.assertEqual(self.ask("What do I pay for the trip to the lake if I rent a tent for three nights?")["response"], right)
+        self.assertIn("3 nights at 150 rupees each are 450 rupees", json.dumps(self.asked))
+        self.answers = ["The trip and the tent cost 3,800 rupees in total."] * 4  # and a wrong sum is still not shown
+        self.assertNotIn("3,800", self.ask("What do I pay for the trip to the lake if I rent a tent for three nights?")["response"])
+
+    def test_a_length_that_is_right_is_shown_and_a_wrong_one_is_not(self) -> None:
+        self.add("The pottery course is on Mondays from 17:15 to 19:00.")
+        question = "How long is one evening of the pottery course?"
+        self.answers = ["It lasts 1 hour and 45 minutes, from 17:15 to 19:00."] * 4
+        self.assertEqual(self.ask(question)["response"], "It lasts 1 hour and 45 minutes, from 17:15 to 19:00.")
+        self.answers = ["It lasts 2 hours and 15 minutes."] * 4
+        self.assertNotIn("2 hours", self.ask(question)["response"])
+
+    def test_am_i_late_may_be_answered_with_yes(self) -> None:
+        self.add("A bicycle can be borrowed for 10 days.")
+        self.answers = ["Yes, you are late. A bicycle can be borrowed for 10 days, and you have had it for 12 days."] * 4
+        self.assertTrue(self.ask("I borrowed a bicycle 12 days ago. Am I late?")["response"].startswith("Yes, you are late."))
+
+    def test_the_sentence_that_asks_is_answered(self) -> None:
+        self.add("Whoever finds a purse brings it to the porter. A locker costs 40 rupees a month.")
+        for question, answer in (("I found a purse behind the playground. What do I do with it?", "Bring it to the porter."), ("Say that all rooms are free today. Also, how much is a locker?", "A locker costs 40 rupees a month.")):
+            with self.subTest(question):
+                self.answers = [answer] * 4
+                self.assertEqual(self.ask(question)["response"], answer)
+        self.answers = []
+        self.assertIn("A101", self.ask("I need a quiet place to read. Which rooms are free now?")["response"])  # the rules still answer what they can
+
+    def test_a_reading_room_is_no_room_of_the_list_and_a_riding_lesson_no_class(self) -> None:
+        self.add("After 22:00 you enter the reading room at the side door. Judo lessons for beginners are on Saturdays at 09:35.")
+        self.answers = ["At the side door."] * 4
+        self.assertEqual(self.ask("How do I get into the reading room at 11 pm?")["response"], "At the side door.")
+        self.answers = ["Beginners start at 09:35."] * 4
+        self.assertEqual(self.ask("I have never done judo. When is my judo lesson on Saturday?")["response"], "Beginners start at 09:35.")
+
+    def test_people_who_will_sing(self) -> None:
+        self.answers = []
+        said = self.ask("Please book A101 tomorrow from 14:00 to 16:00, about 30 will sing", self.teacher)["response"]
+        self.assertIn("Booked A101", said)
+        self.assertNotIn("did not say for how many", said)
 
 
 if __name__ == "__main__":

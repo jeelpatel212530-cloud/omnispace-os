@@ -791,8 +791,17 @@ class AICopilotAgent:
         text, tool, own_model = a.text, answer.tool, self.models.order(a.org)[:1] == ["local"]
         no_place = tool == "campus_places" and answer.text.startswith("There is no")
         no_way = tool == "space_wayfinding" and not answer.ui_action or tool == "days_off" and answer.text.startswith("No days")
+        # "I found a kitten behind the canteen. What do I do with it?": the code went by a sentence that asks nothing
+        if own_model and tool in ("campus_places", "space_wayfinding", *_STRAYS) and len(sentences := re.split(r"(?<=[.!?])\s+", a.said[0].strip())) == 2 and sentences[1].endswith("?") and not sentences[0].endswith("?"):
+            alone = replace(a, said=[re.sub(r"^(?:also|and|then|so)\b[\s,]*", "", sentences[1], flags=re.I)], confirmed=None)
+            if not _ABOUT_ROOMS.search(alone.text) and not re.search(r"\b(?:where|which|when|there|fit|sit|go)\b", alone.text) and self._answer_question(alone, Rooms(self.store, a.tenant_id), None).tool == "help":
+                return True
         if tool not in (*_STRAYS, "question_guard", "ask_which_room", "nothing_changed") and not no_place and not no_way or answer.args.get("min_capacity") or Rooms(self.store, a.tenant_id).named(text):
             return False
+        named = self._things(a) - set(words(" ".join(_ROOM_WORDS)))
+        # "How do I get into the reading room at 11 pm?" and "I have never sat on a horse. When is my lesson on Saturday?": no room and no class is called that, and a document speaks of it
+        if own_model and named and (no_way and answer.text.startswith("Please name a room") or tool == "timetable" and answer.text.startswith("Nothing is booked")) and self._in_documents(a, text, one_word=True):
+            return True
         if no_place or no_way:
             return bool(not _ABOUT_ROOMS.search(text) or _WHERE_PEOPLE_LIVE.search(text)) and self._in_documents(a, text, one_word=True)
         # "Until what time is the practice room open?" asks for hours, "What is the temperature of the cold room?" for a number, and a document has them; no list of rooms that are free now

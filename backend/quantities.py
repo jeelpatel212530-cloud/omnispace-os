@@ -178,6 +178,52 @@ def saved(question: str, sources: Sequence[str]) -> List[str]:
 _PRICE = re.compile(r"\b(?:costs?|price|pay|charged?|fees?|fine|how\s+much|owe|kosten?|kostet|zahlen?|bezahlen?|combien|coûte\w*|paye\w*|payer|cu[aá]nto|cuesta\w*|pag\w+|kitn[aei]|paise)\b|कितन|रुपय|पैसे|किती|કેટલ|રૂપિય|எவ்வளவு|কত|টাকা", re.I)
 
 
+_HOW_LONG = re.compile(r"\bhow\s+(?:long|many\s+(?:hours|minutes))\b|\b(?:duration|length|last|lasts|takes?)\b|\bwie\s+lange?\b|\bdauert?\b|\bcombien\s+de\s+temps\b|\bdure\w*|\bcu[aá]nto\s+(?:tiempo\s+)?dura\w*|\bkitni\s+der\b", re.I)
+
+
+def lengths(sources: Sequence[str]) -> List[Tuple[str, str, int]]:
+    """From when, to when, and how many minutes that is: "from 18:05 to 20:35", "begins at 05:45 and lasts until 07:30"."""
+    found = []
+    for sentence in sources:
+        for h1, m1, h2, m2 in re.findall(r"(?<![\d:])([01]?\d|2[0-3]):([0-5]\d)(?:\s*(?:to|until|till|-|–)\s*|\s+and\s+(?:lasts|ends|goes\s+on|finishes|stops)\s+(?:until|till|at)\s+)([01]?\d|2[0-4]):([0-5]\d)(?![\d:])", sentence):
+            minutes = (int(h2) * 60 + int(m2) - int(h1) * 60 - int(m1)) % (24 * 60)
+            if minutes:
+                found.append((f"{int(h1):02d}:{m1}", f"{int(h2):02d}:{m2}", minutes))
+    return list(dict.fromkeys(found))
+
+
+def how_long(question: str, sources: Sequence[str]) -> List[str]:
+    """ "How long is one evening of the course?", when it is from 18:05 to 20:35."""
+    if not _HOW_LONG.search(question):
+        return []
+    return [f"From {a} to {b} is {f'{n // 60} hours' if n >= 120 else '1 hour' if n >= 60 else ''}{' and ' if n >= 60 and n % 60 else ''}{f'{n % 60} minutes' if n % 60 else ''}{f', {n} minutes' if n > 60 else ''}." for a, b, n in lengths(sources)[:2]]
+
+
+_NAMED_DAYS = re.compile(r"\b(mon|tues|wednes|thurs|fri|satur|sun)days?\b", re.I)
+_NOT_THEN = re.compile(r"\b(?:not|no|never|closed|except|except\s+for|nobody|until|before|after|by|instead)\b|n't\b", re.I)
+
+
+def days_compared(question: str, sources: Sequence[str]) -> List[str]:
+    """ "Can I return it on Friday?", when the store is open Monday to Thursday. `question` in English, `sources` the closest first."""
+    asked = [_WEEK.index(d.lower() + "day") for d in dict.fromkeys(_NAMED_DAYS.findall(question))]
+    if len(asked) != 1:
+        return []
+    for sentence in sources:
+        named = [_WEEK.index(d.lower() + "day") for d in _NAMED_DAYS.findall(sentence)]
+        if not named or _NOT_THEN.search(re.sub(r"(?:from\s+)?\d\d?:\d\d\s+(?:to|until)\s+\d\d?:\d\d|\buntil\s+\d\d?:\d\d", "", sentence)):
+            continue
+        span = re.search(r"\b(\w+day)s?\s*(?:to|until|till|through|-|–)\s*(\w+day)s?\b", sentence, re.I)
+        if span and len(named) == 2:
+            named = [d % 7 for d in range(named[0], named[1] + (1 if named[1] >= named[0] else 8))]
+            said = f"{span[1].title()} to {span[2].title()}"
+        elif re.search(r"\b(?:only|always)\b", sentence, re.I) or re.search(r"\bon\s+(?:\w+days?)(?:,\s*\w+days?)*(?:\s+and\s+\w+days?)?\b", sentence, re.I):
+            said = " and ".join(_WEEK[d].title() for d in dict.fromkeys(named))
+        else:
+            continue
+        return [] if asked[0] in named else [f"{_WEEK[asked[0]].title()} is not one of the days that are named there ({said}), so that is not possible then."]
+    return []
+
+
 def worked_out(question: str, sources: Sequence[str]) -> List[str]:
     """
     Two ways in which prices are written and that a small model gets wrong: "The first set costs 850 rupees and every further set 620 rupees" for three
@@ -189,6 +235,10 @@ def worked_out(question: str, sources: Sequence[str]) -> List[str]:
     asked = quantities(in_digits(question))
     if several := _of_each(in_digits(question), sources):
         return several
+    nights = re.search(r"\b(\d{1,2})\s+nights\b", in_digits(question), re.I)
+    a_night = next((m for s in sources if (m := re.search(r"(\d+)\s*rupees\s+(?:an?|per|each|for\s+(?:an?|each|every))\s+night\b", digits(s), re.I))), None) if nights and int(nights[1]) > 1 else None
+    if nights and a_night:  # "the trip costs 3,200 rupees, a tent 150 rupees a night"
+        return [f"{nights[1]} nights at {a_night[1]} rupees each are {int(nights[1]) * int(a_night[1])} rupees."]
     for sentence in sources:
         text = digits(sentence)
         first = re.search(r"\bfirst\b[^.;]*?(\d+)\s*rupees[^.;]*?\b(?:further|other|additional|more|next|extra)\b[^.;]*?(\d+)\s*rupees", text, re.I)
@@ -312,7 +362,8 @@ def _words() -> Dict[str, int]:
 
 
 _WORDS = _words()
-_WORD = re.compile(r"(?<![\w\u0900-\u0dff-])(?:" + "|".join(re.escape(w) for w in sorted(_WORDS, key=len, reverse=True)) + r")(?![\w\u0900-\u0dff]|-\w)", re.I)
+# "a single one 360 rupees" is not 1360 rupees
+_WORD = re.compile(r"(?<![\w\u0900-\u0dff-])(?!one\s+\d)(?:" + "|".join(re.escape(w) for w in sorted(_WORDS, key=len, reverse=True)) + r")(?![\w\u0900-\u0dff]|-\w)", re.I)
 
 
 _SPANS = ((re.compile(r"\bhalf\s+a\s+year\b", re.I), "6 months"), (re.compile(r"\bhalf\s+an\s+hour\b", re.I), "30 minutes"), (re.compile(r"\ba\s+fortnight\b", re.I), "14 days"),

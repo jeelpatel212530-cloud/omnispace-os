@@ -39,6 +39,12 @@ class TestUnderstanding(unittest.TestCase):
         for text in ("Wie viele Etagen hat das Gebäude?", "¿Dónde está la biblioteca?", "Plane die Klausuren im März", "Raum H12 reservieren", "हॉस्टल में कितने कमरे हैं", "Réserve la salle 12 au premier étage"):
             self.assertFalse(sv._BUILDING_ABROAD.search(text), text)
 
+    def test_a_report_in_another_language(self) -> None:
+        for text in ("हमें कमरों के उपयोग की रिपोर्ट चाहिए", "Ich brauche einen Bericht über die Nutzung der Räume", "mujhe campus ki report chahiye", "Je voudrais un rapport sur les salles"):
+            self.assertTrue(sv._REPORT_ABROAD.search(text) and not sv._TROUBLE.search(text), text)
+        for text in ("A101 में पंखे की रिपोर्ट दो", "कमरों का बेहतर उपयोग करो", "Wir brauchen bessere Räume"):
+            self.assertFalse(sv._REPORT_ABROAD.search(text), text)
+
     def test_periods(self) -> None:
         today = date(2026, 12, 27)
         for text, first, last in (

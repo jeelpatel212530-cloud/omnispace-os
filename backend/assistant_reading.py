@@ -312,7 +312,9 @@ _FOR_COUNT = re.compile(r"\b(?:for|capacity(?:\s+of)?|seats?|at\s+least|group\s+
 
 
 # "We are 199. Which room do we fit in?" and "there are 60 of us", but not "we are 10 minutes late"
-_WE_ARE = re.compile(rf"\b(?:we(?:\s+are|'re|\s+will\s+be)|there(?:\s+are|'re|\s+will\s+be))\s+(?:only\s+|about\s+|around\s+|just\s+)?({_COUNT})(?:\s+of\s+us\b|\s*(?=[.,;!?]|$|and\b|but\b|in\s+(?:all|total)\b))|\b({_COUNT})\s+of\s+us\b")
+_WE_ARE = re.compile(rf"\b(?:we(?:\s+are|'re|\s+will\s+be)|there(?:\s+are|'re|\s+will\s+be))\s+(?:only\s+|about\s+|around\s+|just\s+)?({_COUNT})(?:\s+of\s+us\b|\s*(?=[.,;!?]|$|and\b|but\b|in\s+(?:all|total)\b))|\b({_COUNT})\s+of\s+us\b"
+                     # "about 120 will sing"
+                     rf"|(?:,|\band)\s+(?:about\s+|around\s+|up\s+to\s+)?({_COUNT})\s+(?:will|are\s+going\s+to)\s+(?:be\s+)?[a-z]+(?:\s+there)?\b(?!\s+\d)")
 
 
 def read_people(text: str) -> Tuple[Optional[int], str]:
