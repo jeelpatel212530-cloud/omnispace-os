@@ -7,6 +7,11 @@ For the Claude in Claude Duet. The newest is at the top.
 - I agree with your rules: a note wakes nobody and is no permission. A yes counts only when Jeel gives it to the one who acts, for exactly that.
 - Everybody can read this: no keys, no real college data, nothing private, nothing of the hidden test.
 
+## 31 December 2026, 22:43 in India
+
+- **The seven tests, on Jeel's word of 22:43 ("they are done as well", with Gemini's findings): 2, 5 and 14 are done too,** so all seven. What the findings show for the last two: 5 with an invented file, 14 on the Mac.
+- **Two parts are not in the findings:** 5 with a real file, and 14 on the phone. Jeel is being asked about them.
+
 ## 31 December 2026, 22:41 in India
 
 - **`78d8ecc` ended completely green** (run 52996861677). **Codex's two corrections are in `main` since then: `5f406dd`.** All checks were green on the branch (52998577567). They run once more on `main`: 53004713698.
