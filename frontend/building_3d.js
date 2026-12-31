@@ -1332,7 +1332,7 @@ dark_glass: () => (LEVELS[level].plain ? new THREE.MeshStandardMaterial({ vertex
       const [w, h] = [Math.round(box.width), Math.round(box.height)];
       const sharp = options.ratio || window.devicePixelRatio || 1;
       if (pace?.own !== sharp) begins(sharp);
-      const ratio = options.ratio ? sharp : rests ? buildingSharp.still({ own: sharp, wide: w, high: h, most: small ? 5e6 : 8.5e6, cost: stats.cost, moment: 90 }) : options.fixed ? sharp : pace.ratio();
+      const ratio = options.ratio ? sharp : rests && stats.cost ? buildingSharp.still({ own: sharp, wide: w, high: h, most: small ? 5e6 : 8.5e6, cost: stats.cost, moment: 90 }) : options.fixed ? sharp : pace.ratio();
       if (size.is !== `${w} ${h} ${ratio}`) {
         size.is = `${w} ${h} ${ratio}`;
         renderer.setDrawingBufferSize(w, h, ratio);
@@ -1350,7 +1350,13 @@ dark_glass: () => (LEVELS[level].plain ? new THREE.MeshStandardMaterial({ vertex
     function settle() {
       clearTimeout(settling);
       if (options.still || rests || disposed) return;
-      settling = setTimeout(() => { if (waiting || disposed || !plan) return; rests = true; paint(); }, turning ? 240 : 130);
+      settling = setTimeout(() => {
+        if (waiting || disposed || !plan) return;
+        const lately = pace?.usual() || 0; // inside, a picture can cost more than the first one did
+        if (lately > 20) stats.cost = Math.max(stats.cost, lately / Math.max(0.05, (gl.drawingBufferWidth * gl.drawingBufferHeight) / 1e6));
+        rests = true;
+        paint();
+      }, turning ? 240 : 130);
     }
     function paint() {
       const box = size();
@@ -1667,6 +1673,7 @@ dark_glass: () => (LEVELS[level].plain ? new THREE.MeshStandardMaterial({ vertex
       drawMarks(next);
       where();
       go(first);
+      if (first && options.fixed && !options.still) measure(); // so that it is known how many points a picture can have when nobody moves
       if (first && !options.fixed) { // find out what this device can do, before anybody waits for it
         let took = measure();
         while (took > SLOW && lower(took > 260 ? LEVELS.length - 1 : level + 1)) took = measure();
