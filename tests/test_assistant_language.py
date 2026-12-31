@@ -16,7 +16,7 @@ from backend.core import campus_timezone, utc_now
 from backend.knowledge import best_sentences, for_readers
 from backend.local_llm import ANSWER_TOKENS, SHORT_TOKENS, LocalModel
 from backend.other_languages import SAY, language_of, weekdays_in, with_its_day, with_its_half, with_its_place, with_right_day, with_what_is_lost, words_for
-from backend.quantities import attempts, compared, counted, dates_compared, days_ahead, days_compared, full_marks, how_long, last_of_them, made_of, next_ones, saved, sums_that_are_right, times_compared, usual_day, worked_out, years_on
+from backend.quantities import attempts, compared, counted, dates_compared, days_ahead, days_compared, full_marks, how_long, last_of_them, made_of, next_ones, saved, sums_that_are_right, the_rest, times_compared, usual_day, worked_out, years_on
 from tests.campus_case import COLLEGE
 from tests.test_knowledge import ModelCase
 
@@ -1078,6 +1078,17 @@ class TestWhatTheModelKnewAndTheAppTookAway(ModelCase):
         self.assertIn("together 3420 rupees", self.ask(question)["response"])
         self.answers = ["Four nights cost 4,230 rupees."] + ["Four nights cost 3,420 rupees."] * 3
         self.assertEqual(self.ask(question)["response"], "Four nights cost 3,420 rupees.")
+
+    def test_free_days_the_rest_and_a_price_only_if(self) -> None:
+        camera = ["Students borrow a camera for 3 days free of charge; every further day costs 150 rupees."]
+        self.assertEqual(worked_out("I want a camera for 5 days. How much is that?", camera), ["3 days are free, so 5 days cost 2 times 150 = 300 rupees."])
+        self.assertEqual(the_rest("How much does the report count for the mark?", ["The film counts for 70 percent of the mark, the report for the rest."]), ["The rest is 100 - 70 = 30 percent."])
+        self.assertEqual(the_rest("How much does the film count?", ["The film counts for 70 percent of the mark, the report for the rest."]), [])
+        store = ["Bring them back washed; otherwise the cleaning costs 140 rupees for each costume.", "Costumes are lent for five days, 60 rupees each."]
+        self.assertEqual(worked_out("What do four costumes cost?", store), ["4 times 60 rupees is 240 rupees."])
+        self.add("Costume store. Costumes are lent for five days, 60 rupees each. Bring them back washed; otherwise the cleaning costs 140 rupees for each costume.")
+        self.answers = ["Four costumes cost 560 rupees."] * 4
+        self.assertIn("4 times 60 rupees is 240 rupees", self.ask("What do four costumes cost?")["response"])
 
     def test_tries_and_pets_against_what_is_allowed(self) -> None:
         once = ["The exam may be repeated once, on 29 April."]

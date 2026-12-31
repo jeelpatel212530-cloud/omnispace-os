@@ -327,12 +327,14 @@ def _open_ends(lines: Mask, across: Mask, stops: Mask) -> Tuple[np.ndarray, np.n
     """Gaps along the rows where a wall simply stops, on one side at least: (row, start, end)."""
     rows, starts, ends = _gaps(lines | across)
     width = lines.shape[1] - 1
+    stops = _closed(stops, 4) | stops  # on a poor photo the end of a wall is ragged
     ok = stops[rows, np.maximum(starts - 2, 0)] | stops[rows, np.minimum(ends + 1, width)]
     return rows[ok], starts[ok], ends[ok]
 
 
 def _shut(lines: Mask, across: Mask, stops: Mask, most: int, wall: float, door: float = 0) -> Mask:
     """The lines with these gaps filled, up to this length. A line much thinner than the walls is only closed where it goes on: it may be the line of a measure."""
+    lines = _closed(lines, 3) if wall > 14 else lines
     rows, starts, ends = _open_ends(lines, across, stops)
     if door:  # the door of a small room reaches from corner to corner. A corridor is wider
         r, s, e = _gaps(lines | across)
@@ -668,7 +670,7 @@ def _look(big: Grey, box: Tuple[int, int, int, int], deep: int) -> List[Found]:
         rooms = _inside_the_building(rooms, walls, wall)
         rooms = _inside_the_building(_with_stairs(rooms, ink, level | up, wall, side), walls, wall, rooms)  # the steps in front of the door are no stairs
         rooms = _with_what_is_left(rooms, walls, wall, door)
-        rooms = _without_scraps(_one_room_in_two(rooms, seen, ink, wall, side), wall, side)
+        rooms = _without_scraps(_both_halves(_one_room_in_two(rooms, seen, ink, wall, side), seen, walls, wall, side), wall, side)
     own = big[box[1]:box[3], box[0]:box[2]]
     fine = fitted(own, min(FINE, max(own.shape))) if max(own.shape) > 1.2 * SIDE else None
     return [Found(seen, _once_each(_with_corridors(rooms, level | up, wall, door, side)), wall, door, (float(box[0]), float(box[1]), zoom), fine)]
@@ -774,6 +776,7 @@ def _furniture(lines: Mask, door: float) -> Mask:
     pieces, count = pieces_of(thicker(thicker(lines, 1).T, 1).T)
     free, many = pieces_of(~lines)
     outside, spans, sizes = _inside_out(free), _spans(free, many), np.bincount(free.ravel(), minlength=many + 1)
+    door = min(door, 0.05 * max(lines.shape))  # what was taken for a door can be the width of a small room
     own: Dict[int, List[int]] = {}
     for n in range(1, many + 1):
         if n in outside or sizes[n] < 9:
@@ -788,7 +791,7 @@ def _furniture(lines: Mask, door: float) -> Mask:
     for piece, cells in own.items():
         x0, y0, x1, y1 = all_spans[piece]
         within = [n for n in cells if spans[n, 0] >= x0 and spans[n, 1] >= y0 and spans[n, 2] <= x1 and spans[n, 3] <= y1]
-        drop[piece] = sum(sizes[n] for n in within) > 0.55 * (x1 - x0) * (y1 - y0) and all(sizes[n] < 2.5 * door * door or min(spans[n, 2] - spans[n, 0], spans[n, 3] - spans[n, 1]) < 0.75 * door for n in within)
+        drop[piece] = sum(sizes[n] for n in within) > 0.55 * (x1 - x0) * (y1 - y0) and max(x1 - x0, y1 - y0) < 0.6 * max(lines.shape) and all(sizes[n] < 2.5 * door * door or min(spans[n, 2] - spans[n, 0], spans[n, 3] - spans[n, 1]) < 0.75 * door for n in within)
     return drop[pieces]
 
 
@@ -915,6 +918,49 @@ def _with_stairs(rooms: List[List[Box]], ink: Mask, walls: Mask, wall: float, si
     return rooms
 
 
+def _has_steps(picture: Grey, box: Box, side: int) -> bool:
+    """Whether something repeats at even distances from top to bottom, also when each line alone is too faint to be seen as one."""
+    x, y, w, d = (int(v) for v in box)
+    part = picture[y + 3:y + d - 3, x + 3:x + w - 3].astype(np.float32)
+    if min(part.shape) < 6 or part.shape[0] < 30:
+        return False
+    rows = part.mean(1)
+    rows = rows - np.convolve(np.pad(rows, 10, mode="edge"), np.ones(21) / 21, "valid")
+    whole = float((rows * rows).sum())
+    if whole <= 0 or float(rows.std()) < 1.0:
+        return False
+    alike = [float((rows[k:] * rows[:-k]).sum()) / whole for k in range(1, min(len(rows) // 3, round(0.03 * side)))]
+    best = max(range(4, len(alike)), key=lambda k: alike[k], default=0)
+    return best > 0 and alike[best] > 0.45 and min(alike[:best]) < 0.1
+
+
+def _both_halves(rooms: List[List[Box]], picture: Grey, walls: Mask, wall: float, side: int) -> List[List[Box]]:
+    """Stairs of which only the way up was found: the rail looks like a wall. The way down beside it is as wide, belongs to no room, and ends at a wall."""
+    for turned in (False, True):
+        seen, solid = (picture.T, walls.T) if turned else (picture, walls)
+        for n, room in enumerate(rooms):
+            x, y, w, d = (room[0][1], room[0][0], room[0][3], room[0][2]) if turned else room[0]
+            if len(room) != 1 or not 0.009 * side < w < 0.045 * side or not 2 * w < d < 0.2 * side:
+                continue
+            if not _has_steps(seen, (x, y, w, d), side):
+                continue
+            top, bottom = int(y + 0.15 * d), int(y + 0.85 * d)
+            for way in (-1, 1):
+                begin = x if way < 0 else x + w
+                full = [0 <= round(begin + way * k) < solid.shape[1] and bool(solid[top:bottom, round(begin + way * k)].mean() > 0.6) for k in range(round(2.2 * w + wall))]
+                first = full.index(True) if True in full[:5] else 0
+                free = next((k for k in range(first, len(full)) if not full[k]), 0)  # behind the rail, which is thinner than a wall
+                far = next((k for k in range(free, len(full)) if full[k]), 0)
+                if not free or free > max(6.0, 0.75 * wall) or not 0.55 * w < far - free < 1.7 * w:
+                    continue
+                left, right = (begin - far + 1, x + w) if way < 0 else (x, begin + far - 1)
+                whole = (y, left, d, right - left) if turned else (left, y, right - left, d)
+                if sum(_shared(whole, b) for m, other in enumerate(rooms) if m != n for b in other) < 0.05 * whole[2] * whole[3]:
+                    rooms = [r if m != n else [whole] for m, r in enumerate(rooms)]
+                    break
+    return rooms
+
+
 def _one_room_in_two(rooms: List[List[Box]], picture: Grey, ink: Mask, wall: float, side: int) -> List[List[Box]]:
     """
     A label from wall to wall, the edge of a shadow or a step of the stairs looks like a wall across a small room, and makes two of it. What is between
@@ -937,12 +983,12 @@ def _one_room_in_two(rooms: List[List[Box]], picture: Grey, ink: Mask, wall: flo
         others = [darkest(rows[max(0, int(y) - near):int(y) + 2, left:right], 1), darkest(rows[max(0, int(b + e) - 2):int(b + e) + near, left:right], 1),
                   darkest(rows[top:bottom, max(0, int(x) - near):int(x) + 2], 0), darkest(rows[top:bottom, max(0, int(x + w) - 2):int(x + w) + near], 0)]
         share = darkest(rows[first:last, left:right], 1) / max(1.0, float(np.median(others)))
-        if share < 0.42 or (share < 0.75 and b - y - d > 1.6 * wall):
+        if share < (0.36 if wall > 14 else 0.42) or (share < 0.75 and b - y - d > 1.6 * wall):
             return True
         strip = rows[first:last, int(max(x, a)) + 4:int(min(x + w, a + c)) - 4]
         most = int(strip.mean(1).argmax())
         parts = [part.mean() for part in np.array_split(strip[max(0, most - 1):most + 2].mean(0), 12)]
-        if share < 0.62 and min(parts) < 0.25 * float(np.median(parts)):  # a wall is as dark at its ends as in the middle, a word leaves room there
+        if share < 0.62 and max(parts[0], parts[-1]) < 0.25 * float(np.median(parts)):  # a word leaves room at both ends. A faint wall may have lost one of them
             return True
         strip = lines[first:last, left:right]
         filled = strip.mean(1)

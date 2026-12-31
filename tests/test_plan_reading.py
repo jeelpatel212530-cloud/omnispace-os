@@ -216,6 +216,29 @@ class TestDrawings(DrawingCase):
         self.assertEqual(cut.shape, (374, 1320))
         self.assertGreater(int((cut[50:] < 90).sum()), 400)  # the names are in it
 
+    def test_the_way_down_beside_the_way_up(self) -> None:
+        """Each step alone was too faint on a poor photo. Their even distance is not."""
+        from backend.plan_sight import _both_halves, _has_steps
+        luck = np.random.default_rng(4)
+        picture, walls = luck.normal(200, 12, (400, 900)).clip(0, 255), np.zeros((400, 900), bool)
+        picture[62:180:11, 105:165] -= 14
+        walls[50:190, 88:102] = walls[50:190, 170:186] = walls[60:180, 133:137] = True
+        picture = picture.clip(0, 255).astype(np.uint8)
+        up = (138.0, 55.0, 31.0, 130.0)
+        self.assertTrue(_has_steps(picture, up, 900))
+        self.assertFalse(_has_steps(picture, (300.0, 55.0, 31.0, 130.0), 900))
+        [[(x, _y, w, _d)]] = _both_halves([[up]], picture, walls, 15, 900)
+        self.assertTrue(100 <= x <= 104 and 64 <= w <= 70, (x, w))
+        self.assertEqual(_both_halves([[up], [(102.0, 55.0, 30.0, 130.0)]], picture, walls, 15, 900)[0], [up])  # there is a room already
+
+    def test_a_row_of_rooms_is_no_furniture(self) -> None:
+        from backend.plan_sight import _furniture
+        lines = np.zeros((500, 900), bool)
+        for x in range(50, 851, 160):
+            lines[50:200, x - 2:x + 2] = True
+        lines[48:52, 48:852] = lines[198:202, 48:852] = True
+        self.assertFalse(_furniture(lines, 90).any())  # 90: the width of a small room was taken for a door
+
     def test_a_label_from_wall_to_wall_is_no_wall(self) -> None:
         from backend.plan_sight import _one_room_in_two
         ink = np.zeros((400, 600), bool)

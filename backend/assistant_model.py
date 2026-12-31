@@ -25,7 +25,7 @@ from backend.knowledge import Passage, words
 from backend.local_llm import LocalModelError
 from backend.other_languages import NAMES, language_of, say, surely_foreign, weekdays_in, with_its_day, with_its_half, with_its_place, with_right_day, with_what_is_lost, words_for
 from backend.prompts import CAMPUS, HINDI_WORDS, SAY_IN, TRANSLATE
-from backend.quantities import _PRICE, attempts, compared, counted, dates_compared, days_ahead, days_between, days_compared, full_marks, how_long, in_digits, last_of_them, lengths, made_of, next_ones, quantities, saved, sums_that_are_right, times_compared, usual_day, worked_out, years_on
+from backend.quantities import _PRICE, attempts, compared, counted, dates_compared, days_ahead, days_between, days_compared, full_marks, how_long, in_digits, last_of_them, lengths, made_of, next_ones, quantities, saved, sums_that_are_right, the_rest, times_compared, usual_day, worked_out, years_on
 
 if TYPE_CHECKING:
     from backend.ai_models import AiModel
@@ -150,7 +150,7 @@ def numbers_in(text: str) -> set[str]:
 
 _PAYS_FOR_SEVERAL = re.compile(r"\b(?:how\s+much|what)\b.*\b(?:pay|cost|costs|price|total)\b.*\b(?:with\s+(?:an?|the|two|three|\d+)|and|plus|including|if\s+i\s+(?:also\s+)?(?:need|want|take|bring|have|hire|rent|add)|together|altogether|in\s+total)\b"
                                 r"|\b(?:and|plus|also|as\s+well)\b.*\b(?:how\s+much|what)\b.*\b(?:pay|costs?|owe)\b", re.I | re.S)  # "I lost my card and my key. What does that cost me?"
-_ALSO_ASKS = re.compile(r"\band\s+(?:when|where|who|how\s+(?:long|many|often)|until|from\s+when|on\s+which|which|may|can|is|are|do|does)\b", re.I)  # "What does a room cost and when can we check in?"
+_ALSO_ASKS = re.compile(r"^\W*(?:when|where|who|which|until\s+when|from\s+when|how\s+(?:long|many|often)|on\s+which)\b.*\band\b|\band\s+(?:when|where|who|how\s+(?:long|many|often)|until|from\s+when|on\s+which|which|may|can|is|are|do|does)\b", re.I)  # "What does a room cost and when can we check in?"
 _ON_TOP = re.compile(r"\bon\s+top\s+of\b|\bin\s+addition\s+to\b|\b(?:plus|besides)\s+the\s+(?:regular|usual|normal|standard)\b", re.I)
 ON_TOP = "You named only what comes on top. Say for this person also the price that it comes on top of, and the sum of both with the calculation, like: 40 + 15 = 55 rupees."
 WORKED_OUT = "This was worked out from the documents and is right: {sums} Your answer has another result. Say your answer once more with this result, in one or two whole sentences."
@@ -336,7 +336,7 @@ def ask_model(
             sentences = [*(s for _, s in near), *(s for p in found for s in re.split(r"(?<=[.!?])\s+", p.text))]
             own = worked_out(in_english or question, sentences)
             results[:] = [n for size in own[-1:] for n in re.findall(r"(\d+(?:\.\d+)?) rupees[^\d]*$", size)]
-            sizes = [*compared(question, sentences), *counted(question, sentences), *attempts(in_english or question, sentences), *times_compared(question, sentences), *saved(question, sentences), *own, *days_ahead(in_english or question, now.split(",")[0], sentences), *how_long(in_english or question, sentences), *years_on(in_english or question, sentences), *next_ones(in_english or question, now, sentences), *dates_compared(in_english or question, sentences), *last_of_them(in_english or question, now, sentences), *full_marks(in_english or question, [*sentences, *(p.text for p in found)]), *usual_day(in_english or question, [*(s for _, s in near), *(s for s in sentences if _shares(in_english or question, s))]), *(days_compared(in_english or question, [*(s for _, s in near), *(s for s in sentences if _shares(in_english or question, s))]) if _MAY_I.search(in_english or question) else [])]
+            sizes = [*compared(question, sentences), *counted(question, sentences), *attempts(in_english or question, sentences), *the_rest(in_english or question, sentences), *times_compared(question, sentences), *saved(question, sentences), *own, *days_ahead(in_english or question, now.split(",")[0], sentences), *how_long(in_english or question, sentences), *years_on(in_english or question, sentences), *next_ones(in_english or question, now, sentences), *dates_compared(in_english or question, sentences), *last_of_them(in_english or question, now, sentences), *full_marks(in_english or question, [*sentences, *(p.text for p in found)]), *usual_day(in_english or question, [*(s for _, s in near), *(s for s in sentences if _shares(in_english or question, s))]), *(days_compared(in_english or question, [*(s for _, s in near), *(s for s in sentences if _shares(in_english or question, s))]) if _MAY_I.search(in_english or question) else [])]
             sums[:] = [size for size in sizes if re.search(r"\d rupees", size)]
             limits[:] = [size for size in sizes if re.search(r"over the limit|not enough|too (?:late|early)|not possible then", size)] if sizes and not any("within the limit" in size for size in sizes) else []
             first = "Closest to the question: " + " ".join(s for _, s in near) + "\n" if near else ""
@@ -617,7 +617,7 @@ def ask_model(
         if re.search(r"^\d+ (?:tries are|is) more than (?:the )?\d+ (?:pets?|that there are)\b", limits[0]) and sources:
             done.text, done.sources = f"No. {limits[0]}", list(sources)[:1]
             return done
-    if done.tools and other_price(done.text) and not not_english(question) and not re.match(r"\d+ times \d+ rupees is", sums[0]):  # that one is only a guess of what is counted
+    if done.tools and other_price(done.text) and not not_english(question) and (not re.match(r"\d+ times \d+ rupees is", sums[0]) or not fit(done.text)):  # that one is only a guess of what is counted
         # Twice it worked out something else than the program. Then the sentence with the prices and the sum answer.
         source, sentence = next(((name, s) for name, text in sources.items() for s in re.split(r"(?<=[.!?])\s+", text) if (prices := numbers_in(s) & numbers_in(sums[0])) and "rupee" in s and prices - asked_for()), ("", ""))
         if source:

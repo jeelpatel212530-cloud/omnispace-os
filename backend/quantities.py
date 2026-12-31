@@ -562,6 +562,8 @@ def worked_out(question: str, sources: Sequence[str]) -> List[str]:
                 each = re.search(rf"(\d+)\s*rupees\s+(?:an?|per|each|for\s+(?:an?|each|every))\s+{unit}\b(?!\s+(?:each|for\s+each))", digits(s), re.I)
                 if each and re.search(r"\blater?\b|\boverdue\b", s, re.I):
                     return [f"{n} {unit}s at {each[1]} rupees each are {int(n) * int(each[1])} rupees."]
+    if not _ONLY_IF.search(question):  # "otherwise the cleaning costs 140 rupees" is no price for whoever just asks what it costs
+        sources = [s for s in sources if not _ONLY_IF.search(s)]
     for sentence in sources:
         text = digits(sentence)
         first = re.search(r"\bfirst\b[^.;]*?(\d+)\s*rupees[^.;]*?\b(?:further|other|additional|more|next|extra)\b[^.;]*?(\d+)\s*rupees", text, re.I)
@@ -569,6 +571,11 @@ def worked_out(question: str, sources: Sequence[str]) -> List[str]:
         if first and len(many) == 1:
             one, more, n = int(first[1]), int(first[2]), many[0]
             return [f"{n} of them cost {one} + {n - 1} times {more} = {one + (n - 1) * more} rupees."]
+        for n, unit in asked:  # "3 days free of charge; every further day costs 150 rupees", for 5 days
+            some = re.search(rf"\b(\d+)\s+{unit}s?\s+(?:are\s+|is\s+)?(?:free|for\s+nothing)\b[^.]*?\b(?:further|other|additional|more|next|extra)\s+{unit}\b[^.]*?(\d+)\s*rupees", text, re.I) if unit and n.isdigit() else None
+            if some:
+                left = max(0, int(n) - int(some[1]))
+                return [f"{some[1]} {unit}s are free, so {n} {unit}s cost {left} times {some[2]} = {left * int(some[2])} rupees."]
         free = re.search(r"\b(\d+)\s+(?:[a-z]+\s+){0,4}?free\b(?!\s+(?:rooms?|places|seats))[^.]*?\b(?:further|other|additional|more|next|extra)\b[^.]*?(\d+)\s*rupees", text, re.I)  # "3 free tickets; every further ticket costs 70 rupees"
         if free and len(many) == 1:
             n, none, more = many[0], int(free[1]), int(free[2])
@@ -653,6 +660,19 @@ def _that_many(question: str, n: int, sentence: str) -> bool:
     if not after or re.search(r"\b(?:of\s+(?:us|them|these|those)|people|persons|friends|students|guests|members|copies|pieces|times)\b", after[1]) or re.search(rf"\b(?:we\s+are|team\s+of|group\s+of)\s+{n}\b", in_digits(question).lower()):
         return True
     return any(w.rstrip("s")[:5] in {v.rstrip("s")[:5] for v in re.findall(r"[a-z]{4,}", sentence.lower())} - {"cost", "rupee", "with"} for w in re.findall(r"[a-z]{4,}", after[1]))
+
+
+_ONLY_IF = re.compile(r"\b(?:otherwise|lost|loses?|losing|late|later|overdue|damaged?|dirty|unwashed|broken|penalty|fine|unless|cleaning|clean)\b", re.I)
+
+
+def the_rest(question: str, sources: Sequence[str]) -> List[str]:
+    """ "The film counts for 70 percent of the mark, the report for the rest", when somebody asks for the report."""
+    asked = set(re.findall(r"[a-z]{4,}", question.lower()))
+    for s in sources:
+        part = re.search(r"\b(\d{1,2})\s*(?:percent|%)([^.;]*?)[,;]\s*(?:and\s+)?([^.;,]*?)\b(?:for\s+)?(?:the\s+)?(?:rest|remainder)\b", digits(s), re.I)
+        if part and asked & set(re.findall(r"[a-z]{4,}", part[3].lower())) and not re.search(r"\d", part[3]):
+            return [f"The rest is 100 - {part[1]} = {100 - int(part[1])} percent."]
+    return []
 
 
 def _with_breakfast(question: str, nights: int, said: str, text: str) -> List[str]:
