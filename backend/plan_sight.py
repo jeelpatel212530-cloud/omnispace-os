@@ -821,7 +821,7 @@ def _own_plans(rooms: List[List[Box]], lines: Mask, door: float) -> List[Tuple[i
                     a, b = int(end + third), int(start - third)
                     between = lines[low:high, a:b] if axis == 0 else lines[a:b, low:high].T
                     doors = [*opens_into(first, axis, end, 1, a - int(end)), *opens_into(second, axis, start, -1, int(start) - b)]
-                    if start - end < 3.2 * door and sum(doors) > 0.3 * len(doors):
+                    if start - end < (4.2 if sum(doors) > 0.5 * len(doors) else 3.2) * door and sum(doors) > 0.3 * len(doors):
                         end = max(end, _stop)
                         continue  # a corridor: the rooms on both sides open into it
                     if between.size and min(len(first), len(second)) >= 3 and _closed(between, 6).mean(1).max() < 0.8:
