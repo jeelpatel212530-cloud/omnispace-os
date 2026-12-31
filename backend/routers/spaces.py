@@ -602,7 +602,7 @@ def get_state(tenant_id: str = Query("horizon-univ"), request: Request = None) -
         return {
             "persistence": persistence.status(),
             "ai_copilot": copilot_agent.status(org),
-            "organizations": list(store.organizations.values()) if sees_all_orgs else [org],
+            "organizations": ([{**o, "your_access": governance_engine.access_status(o["tenant_id"], viewer_role)} if signed_in else o for o in store.organizations.values()] if sees_all_orgs else [org]),
             "active_org": org,
             "timezone": campus_timezone_name(org),
             "parts_off": institution_parts.off(org),

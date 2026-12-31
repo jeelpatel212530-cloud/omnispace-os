@@ -234,7 +234,16 @@ def parse_campus_time(value: Any, org: Optional[Dict[str, Any]] = None) -> datet
         dt = datetime.fromisoformat(str(value).strip().replace("Z", "+00:00"))
     except ValueError:
         raise ValueError(f"'{value}' is not a date and time. Write it like 2027-01-05T09:00.") from None
-    return (dt if dt.tzinfo else dt.replace(tzinfo=campus_timezone(org))).astimezone(timezone.utc)
+    if dt.tzinfo:
+        return dt.astimezone(timezone.utc)
+    zone = campus_timezone(org)
+    at = dt.replace(tzinfo=zone).astimezone(timezone.utc)
+    if at.astimezone(zone).replace(tzinfo=None) != dt:  # the hour that is left out when summer time begins. Another hour than the one asked for is not booked in silence
+        later = at
+        while (later - timedelta(minutes=1)).astimezone(zone).utcoffset() == at.astimezone(zone).utcoffset():
+            later -= timedelta(minutes=1)
+        raise ValueError(f"There is no {dt:%H:%M} on {dt.day} {dt:%B}: the clocks go forward then. Choose a time from {later.astimezone(zone):%H:%M}.")
+    return at
 
 
 def campus_when(start: Any, end: Any, org: Optional[Dict[str, Any]] = None) -> str:

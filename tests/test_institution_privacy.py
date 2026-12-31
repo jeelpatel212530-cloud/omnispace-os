@@ -126,6 +126,8 @@ class TestClosedByDefault(InstitutionCase):
         dash = self.call("GET", "/api/v1/governance/master-owner/dashboard", self.owner)
         self.assertEqual(dash.status_code, 200)
         self.assertEqual({o["tenant_id"]: o["your_access"] for o in dash.json()["organisation_registry"]}[OTHER], "CLOSED")
+        shown = self.call("GET", "/api/v1/state", self.team, tenant_id=HOME).json()["organizations"]  # a platform admin has the list from here: "Ask for access", not "Open"
+        self.assertEqual({o["tenant_id"]: o["your_access"] for o in shown}[OTHER], "CLOSED")
         made = self.call("POST", "/api/v1/orgs/provision", self.owner, {"name": "New College", "deployment_tier": "SAAS", "preferred_cloud": "AWS", "admin_email": "head@new.example"})
         self.assertEqual(made.status_code, 200, made.text)
         self.db.update_user_role("owner@example.com", "STANDARD_USER", OTHER)

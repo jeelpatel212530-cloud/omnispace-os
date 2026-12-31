@@ -695,6 +695,8 @@ pre.code-area { white-space: pre-wrap; overflow-wrap: anywhere; margin: 6px 0 0;
   .facts { gap: 5px 10px; }
   .kiosk-voice-dock { position: static; max-width: none; margin: 0 12px 16px; }
 }
+/* A low screen, or large letters: the voice button takes its place below the others instead of lying over them */
+@media (max-height: 620px) { .kiosk-voice-dock { position: static; max-width: none; margin: 0 20px 16px; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
 #printSheet { display: none; }
 @media print {
