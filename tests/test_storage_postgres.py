@@ -128,12 +128,29 @@ class Site:
     def call(self, method: str, path: str, body=None, port: int = 0, who: dict = ADMIN) -> tuple:
         """One request on a connection of its own, so the operating system picks any of the workers."""
         conn = http.client.HTTPConnection("127.0.0.1", port or self.port, timeout=60)
+        try:
+            return self._on(conn, method, path, body, who)
+        finally:
+            conn.close()
+
+    def _on(self, conn: http.client.HTTPConnection, method: str, path: str, body=None, who: dict = ADMIN) -> tuple:
         token = create_jwt({**who, "token_type": "access"}, SETTINGS["JWT_SECRET"])
         conn.request(method, path, None if body is None else json.dumps(body), {"Content-Type": "application/json", "Authorization": f"Bearer {token}"})
         res = conn.getresponse()
         raw = res.read()
-        conn.close()
         return res.status, json.loads(raw) if raw else None
+
+    def state_and_worker(self) -> tuple:
+        """What one worker shows, and which one it was: a connection stays with the worker that took it."""
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=60)
+        try:
+            (status, state), socket_then = self._on(conn, "GET", f"/api/v1/state?tenant_id={HOME}"), conn.sock
+            assert status == 200, state
+            ready = self._on(conn, "GET", "/health/ready")[1]
+            assert conn.sock is socket_then is not None, "the server closed the connection, so this could be another worker"
+            return state, ready["scheduler"]["worker_id"]
+        finally:
+            conn.close()
 
     def ok(self, *args, **kwargs):
         status, answer = self.call(*args, **kwargs)
@@ -173,16 +190,21 @@ def test_40_new_tickets_are_seen_by_every_worker_and_after_a_restart(site) -> No
     ids = {t["ticket_id"] for t in at_once(40, lambda n: site.ok(*ticket(n)))}
     assert len(ids) == 40
 
-    def seen(_n: int) -> bool:
-        return ids <= {w["ticket_id"] for w in site.state()["work_orders"]}
+    def seen(_n: int) -> str:
+        """The worker that answered, after it showed all of them."""
+        state, worker = site.state_and_worker()
+        assert ids <= {w["ticket_id"] for w in state["work_orders"]}, f"{worker} does not show every ticket"
+        return worker
 
-    assert at_once(40, seen) == [True] * 40
-    workers = {site.ok("GET", "/health/ready")["scheduler"]["worker_id"] for _ in range(40)}
+    # The operating system may give one worker everything for a while, so more is asked until a second one has answered too.
+    workers, until = set(at_once(40, seen)), time.time() + 60
+    while len(workers) < 2 and time.time() < until:
+        workers |= set(at_once(40, seen))
     assert len(workers) > 1, "all reads were answered by one worker, so this proved nothing"
 
     site.stop()
     site.start(workers=4)
-    assert at_once(10, seen) == [True] * 10
+    at_once(10, seen)
 
 
 def test_30_edits_at_once_none_is_lost(site) -> None:

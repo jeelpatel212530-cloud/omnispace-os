@@ -18,7 +18,8 @@ python3 -m venv .venv
 ./.venv/bin/python scripts/test_campus.py
 ```
 
-Open http://localhost:8010/test-login. `--fresh` deletes the test data and begins again. Never put this on a server: anybody could be anybody.
+Open http://localhost:8010/test-login. `--fresh` deletes the test data and begins again. `--phone` lets your own phone in the same Wi-Fi in, with an address that holds a code for this start;
+the camera and the position of a phone need https and do not work this way. Never put this on a server: anybody could be anybody.
 
 ## 2. Own server with Docker
 

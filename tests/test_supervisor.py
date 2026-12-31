@@ -184,8 +184,7 @@ class TestTasks(TaskCase):
         task = self.work(self.new("Create a two-floor building called Maple House with 4 classrooms for 40 students on each floor"))
         plan = self.store.building_plans[self.store.tasks[task["task_id"]]["state"]["plan_id"]]
         res = self.call("POST", f"/api/v1/building-plans/{COLLEGE}/{plan['plan_id']}/again", self.admin, {"version": plan["version"], "spec": {**plan["spec"], "floors": 1}})
-        if res.status_code != 200:
-            self.skipTest(res.text)
+        self.assertEqual(res.status_code, 200, res.text)
         self.assertEqual(self.call("POST", f"{BASE}/{task['task_id']}/yes", self.admin, {}).status_code, 409)
 
     def test_exams_from_the_courses_of_the_groups(self) -> None:

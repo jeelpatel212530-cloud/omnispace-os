@@ -60,6 +60,59 @@ h2, h3, h4 { overflow-wrap: anywhere; }
 .sign-in { max-width: 460px; margin: 12vh auto 0; text-align: center; }
 .law-notice { background: #7f1d1d; color: #fff; border: 1px solid #ef4444; border-radius: 10px; padding: 10px 14px; margin-bottom: 14px; font-size: 0.9rem; }
 
+/* ---- festivals and events: a strip with a place of its own, and what is dim behind the page ---- */
+.festive { position: relative; display: flex; align-items: center; gap: 6px; min-height: 150px; margin-left: 232px; padding: 10px 14px 10px 24px; overflow: hidden; background: #101a33; isolation: isolate; cursor: pointer; }
+.festive canvas { position: absolute; inset: 0; z-index: -1; width: 100%; height: 100%; }
+.festive-words { flex: 1 1 auto; min-width: 0; margin: 0; color: #fff; text-shadow: 0 0 3px #000, 0 1px 8px rgb(0 0 0 / 0.9); }
+.festive-words strong { display: block; width: fit-content; max-width: 100%; font-size: 1.5rem; line-height: 1.25; padding: 1px 10px; margin-left: -10px; border-radius: 8px; background: rgb(6 10 24 / 0.5); }
+.festive-words strong:empty, #festiveMore:empty { display: none; }
+#festiveMore { display: grid; width: fit-content; max-width: 100%; margin: 3px 0 0 -10px; padding: 2px 10px; border-radius: 8px; background: rgb(6 10 24 / 0.6); font-size: 0.92rem; }
+.festive-button { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; padding: 0; border: 1px solid rgb(255 255 255 / 0.55); border-radius: 50%; background: rgb(6 10 24 / 0.78); color: #fff; cursor: pointer; }
+.festive-button svg { width: 18px; height: 18px; fill: currentColor; }
+.festive-button .go, .festive-button.is-still .halt { display: none; }
+.festive-button.is-still .go { display: inline; }
+.festive-behind { position: fixed; inset: 0; z-index: -1; width: 100%; height: 100%; pointer-events: none; }
+.signed-out .festive { margin-left: 0; min-height: 168px; }
+/* on the sign-in page the drawing fills the space behind the form */
+.festive.is-whole { background: none; }
+.festive.is-whole canvas { display: none; }
+/* the drawing over the whole page, once a day when somebody opens OmniSpace */
+.festive-opening { position: fixed; inset: 0; z-index: 3000; cursor: pointer; touch-action: none; }
+.festive-opening canvas { display: block; width: 100%; height: 100%; }
+.festive-opening .btn { position: absolute; top: max(14px, env(safe-area-inset-top)); right: 14px; min-height: 44px; min-width: 72px; border-color: rgb(255 255 255 / 0.6); background: rgb(6 10 24 / 0.72); color: #fff; }
+.signed-out .festive:not(.hidden) ~ .sign-in { margin-top: 7vh; }
+#animationsPick { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.scene-choice { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px; margin: 0 0 14px; }
+.scene-choice button { display: grid; gap: 6px; align-content: start; padding: 6px 6px 8px; border: 1px solid #35507f; border-radius: 10px; background: var(--deep); color: var(--text); font: inherit; font-size: 0.84rem; text-align: left; cursor: pointer; }
+.scene-choice button:hover, .scene-choice button[aria-pressed="true"] { border-color: #60a5fa; background: #1d3258; }
+.scene-choice canvas, .scene-look { display: block; width: 100%; height: 62px; border-radius: 7px; background: #101a33; }
+.scene-look { height: 96px; }
+.thing-choice { display: flex; flex-wrap: wrap; gap: 6px; }
+.thing-choice label { display: grid; justify-items: center; gap: 2px; width: 84px; padding: 6px 4px; border: 1px solid #35507f; border-radius: 8px; font-size: 0.74rem; text-align: center; cursor: pointer; }
+.thing-choice label:has(:checked) { border-color: #60a5fa; background: #1d3258; }
+.thing-choice canvas, .thing-choice img { width: 34px; height: 34px; object-fit: contain; }
+.colour-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.colour-row input { width: 46px; padding: 3px; }
+
+/* ---- the year calendar ---- */
+.year-key { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 0 0 12px; padding: 0; list-style: none; font-size: 0.86rem; color: #cbd5e1; }
+.year-key li { display: flex; align-items: center; gap: 7px; }
+.year-key i { width: 22px; height: 20px; border-radius: 5px; }
+.year-months { display: grid; grid-template-columns: repeat(auto-fill, minmax(232px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.year-month { width: 100%; border-collapse: separate; border-spacing: 2px; padding: 8px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; font-size: 0.82rem; text-align: center; }
+.year-month caption { padding: 0 0 4px 4px; font-size: 0.95rem; font-weight: 600; text-align: left; }
+.year-month th { font-weight: 500; color: var(--muted); padding: 2px 0; }
+.year-month td { height: 28px; padding: 0; border-radius: 6px; }
+.year-month td button { width: 100%; height: 100%; min-height: 28px; padding: 0; border: 0; border-radius: 6px; background: none; color: inherit; font: inherit; cursor: pointer; }
+.year-month td button:hover { box-shadow: inset 0 0 0 1px #60a5fa; }
+.year-key .rest, .year-month .rest { background: #1b2740; color: #a9b8cd; }
+.year-key .off, .year-month .off { background: #7a2338; color: #fff; }
+.year-key .work, .year-month .work { background: none; box-shadow: inset 0 0 0 2px #34d399; }
+.year-key .event, .year-month .event { background-image: linear-gradient(#7dd3fc, #7dd3fc); background-size: 14px 3px; background-position: 50% calc(100% - 3px); background-repeat: no-repeat; }
+.year-key .event { background-color: #17233d; }
+.year-month .today { outline: 2px solid #fff; outline-offset: -1px; font-weight: 700; }
+.year-list-month { background: none !important; border: 0 !important; padding: 8px 0 0 !important; font-weight: 600; }
+
 /* ---- menu ---- */
 .side {
   position: fixed; top: 56px; bottom: 0; left: 0; z-index: 40; width: 232px;
@@ -256,6 +309,32 @@ details[open] > summary { margin-bottom: 6px; }
 .room-title-name { font-weight: 400; font-size: 0.95rem; color: #cbd5e1; }
 .more { margin-top: 6px; }
 
+/* ---- branches ---- */
+.branch-button { min-width: 0; flex-shrink: 1; gap: 8px; }
+.branch-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.branch-clock { color: var(--muted); font-variant-numeric: tabular-nums; }
+.branch-map { display: block; width: 100%; height: auto; margin-bottom: 8px; }
+.branch-map .land { fill: #22345a; }
+.branch-dot { cursor: pointer; }
+.branch-dot circle { fill: #fcd34d; stroke: #0b1120; }
+.branch-dot.is-night circle { fill: #818cf8; }
+.branch-dot.is-here circle:not(.branch-touch) { stroke: #fff; }
+.branch-dot .branch-touch { fill: transparent; stroke: none; }
+.branch-dot text { fill: #0b1120; font-weight: 700; pointer-events: none; }
+.branch-dot:hover circle:not(.branch-touch) { stroke: #fff; }
+.branch-dot:focus-visible { outline: none; }
+.branch-dot:focus-visible .branch-touch { fill: none; stroke: var(--focus); stroke-width: 12; }
+.branch-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; }
+.branch-key { width: 12px; height: 12px; border-radius: 50%; background: #fcd34d; margin-left: 10px; }
+.branch-key:first-child { margin-left: 0; }
+.branch-key.is-night { background: #818cf8; }
+.branch-key.is-here { background: none; border: 2px solid #fff; }
+.branch-list { list-style: none; margin: 0 0 12px; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 12px; }
+.branch-card { display: grid; gap: 4px; align-content: start; padding: 14px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; font-size: 0.9rem; min-width: 0; overflow-wrap: anywhere; }
+.branch-card h3 { margin: 0; font-size: 1.05rem; }
+.branch-card.is-here { border-color: #60a5fa; }
+.branch-card .inline-actions { margin: 6px 0 0; align-self: end; }
+
 /* ---- timetable ---- */
 .day { position: relative; }
 .day-hours { position: relative; height: 20px; margin-left: 74px; font-size: 0.75rem; color: var(--muted); }
@@ -325,6 +404,7 @@ body.has-large { overflow: hidden; }
 
 /* ---- windows and messages ---- */
 dialog.window { width: min(560px, calc(100vw - 24px)); max-height: calc(100vh - 32px); overflow-y: auto; padding: 20px; background: var(--surface); color: var(--text); border: 1px solid #35507f; border-radius: 14px; }
+dialog.window.is-wide { width: min(860px, calc(100vw - 24px)); }
 dialog.window h2 { margin: 0 0 10px; font-size: 1.15rem; }
 dialog::backdrop { background: rgb(3 7 18 / 0.72); }
 .secret { display: block; padding: 10px; background: #020617; border-radius: 8px; font-size: 0.85rem; user-select: all; }
@@ -552,6 +632,7 @@ pre.code-area { white-space: pre-wrap; overflow-wrap: anywhere; margin: 6px 0 0;
   .menu-open .side { transform: none; visibility: visible; }
   .menu-open .menu-shade { display: block; position: fixed; inset: 56px 0 0; z-index: 39; background: rgb(3 7 18 / 0.6); }
   main { margin-left: 0; padding: 12px 12px 80px; }
+  .festive { margin-left: 0; min-height: 132px; padding: 10px 12px 10px 20px; }
   .rooms-layout, .grid-2 { grid-template-columns: minmax(0, 1fr); }
   .room-side { position: static; max-height: none; }
   .only-phone { display: block; }
@@ -560,10 +641,12 @@ pre.code-area { white-space: pre-wrap; overflow-wrap: anywhere; margin: 6px 0 0;
   .topbar { padding: 7px 12px; gap: 9px; }
   .btn, .pill, .link, .tab, .choice button, .btn.small, .class, .voice-topbar-btn, select, input:not([type="checkbox"], [type="radio"], [type="range"]) { min-height: 40px; }
   .tab { min-height: 44px; }
+  .year-month td, .year-month td button { height: 40px; min-height: 40px; }
   label.check, details > summary { min-height: 40px; }
   details > summary { padding: 10px 0; }
 }
 @media (pointer: coarse) {
+  .year-month td, .year-month td button { height: 40px; min-height: 40px; }
   .btn, .pill, .tab, .choice button, .btn.small, .class, select, input:not([type="checkbox"], [type="radio"], [type="range"]) { min-height: 40px; }
 }
 @media (max-width: 760px) {
@@ -587,7 +670,12 @@ pre.code-area { white-space: pre-wrap; overflow-wrap: anywhere; margin: 6px 0 0;
   #bookingForm { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   #bookingForm label:has([name="date"], [name="room"]) { grid-column: 1 / -1; }
   .card { padding: 13px; }
+  .festive-words strong { font-size: 1.2rem; }
+  #festiveMore { font-size: 0.86rem; }
+  .signed-out .festive { min-height: 132px; }
+  .year-months { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
   .brand { font-size: 0; gap: 0; }
+  .branch-clock { display: none; }
   .tenant-name { padding-left: 0; border-left: 0; }
   #voiceTopbarStatus { max-width: 88px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #sseLiveBadge { width: 12px; height: 12px; padding: 0; font-size: 0; background: var(--free); }
@@ -607,9 +695,12 @@ pre.code-area { white-space: pre-wrap; overflow-wrap: anywhere; margin: 6px 0 0;
   .facts { gap: 5px 10px; }
   .kiosk-voice-dock { position: static; max-width: none; margin: 0 12px 16px; }
 }
+/* A low screen, or large letters: the voice button takes its place below the others instead of lying over them */
+@media (max-height: 620px) { .kiosk-voice-dock { position: static; max-width: none; margin: 0 20px 16px; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
 #printSheet { display: none; }
 @media print {
+  .festive, .festive-behind, .festive-opening { display: none !important; }
   body.printing { background: #fff; }
   body.printing > :not(#printSheet) { display: none !important; }
   body.printing #printSheet { display: block; color: #000; background: #fff; }

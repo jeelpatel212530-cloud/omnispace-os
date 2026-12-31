@@ -30,6 +30,18 @@ On 29 December all tests on SQLite ran with the clock set to other moments, from
 one from the end of January on, because it had a fixed date, and one whenever the clock showed 35 minutes, because the model may use the numbers of the time it is told. All are corrected. In the app one place took the day in London for the day at the institution: a timetable with a date for each class lost the classes
 of the evening west of London. Corrected; it changed nothing in India.
 
+### 30 December, branches in other places (`claude/branches-worldwide`)
+
+| What | Where | Result |
+|---|---|---|
+| All tests on SQLite | Cloud computer, Linux, Python 3.13 | 1,566 passed, 23 left out because they need another database |
+| The same on PostgreSQL 16 with an ordinary role | The same | 1,584 passed, 5 left out (MariaDB) |
+| The same on PostgreSQL 16 and MariaDB 11.8, with and without encrypted connections (30 December, afternoon) | GitHub, for every push to `main` | none left out; the run fails if one is |
+| Every page of two branches, with everything in memory and with nothing | The same | The same answers |
+| Browser | GitHub, runs 52694064993 and 52696629108 | 6 of 6 scenarios, 54 of 54 daily jobs, every button as each of 11 kinds of people without an error of the server |
+
+Not tested: Render and Neon themselves, a real phone, an organisation with real branches.
+
 ### 29 December, places, own roles and plans from drawings
 
 | What | Where | Result |
@@ -61,6 +73,23 @@ of the evening west of London. Corrected; it changed nothing in India.
 | Each finding of the third round, as a test (`tests/test_findings_round3.py`) | The same | Passed |
 
 A test was written before the code for everything that is new. One test of the afternoon was wrong itself (it looked past the wall between institutions) and was corrected, not switched off.
+
+### 30 December, the year calendar and the animations (from the branch `claude/festive-animations`)
+
+| What | Where | Result |
+|---|---|---|
+| All tests, on SQLite and on PostgreSQL 16 | Cloud computer | Passed |
+| Flashing: all 32 drawings of the new look and two own ones, 9 seconds each with a touch, as a strip and over the whole page. Counted is every spot that changes its brightness by a tenth more than three times a second and back, also when only something moves past it, in the worst third of the picture (WCAG 2.3.1 allows a quarter of it to flash at the same moment) | The same | First count: five drawings trembled for a second after a touch, because their speed changed while they ran (dragon, concert, eggs, harvest, peacock). Corrected, and `b.run()` in `festive/run.js` keeps new ones from it. Now 27 % for the kites that sweep over the page, 21 % for the boats, under 20 % for all others; no part of a picture flashes as a whole more than three times a second |
+| Words over it: muted text over the drawings behind the page | The same | At least 4.5 to 1, except for single points where two snowflakes meet |
+| Browser: from the form to everybody, every page of a student and an admin on a laptop and on phones (390 and 360 wide), exams, attendance, emergency notice, standing still, hidden, off, less motion, own picture, sign-in page, door tablet | GitHub, run 52691719373 | 10 of 10. The run before stopped at three mistakes in the checks themselves |
+| Everything else, version `56a3846` | GitHub, run 52692733432 | All tests on both databases, the Docker image, the 3D view: passed. The browser found two mistakes: the days of the calendar were too small for a finger, and a platform owner who may change things was refused in the calendar. Both corrected, and both have a check |
+| The browser once more, version `b7d36ed` | GitHub, run 52697636910 | Passed: 6 of 6 scenarios, 52 of 52 daily jobs, every button as each of 9 people, the 3D view, the animations 10 of 10 |
+| The new look in the app, joined with the branches of `main`, version `626ca02` | GitHub, run 52721264648 | 13 of 13: also the opening over the whole page once a day, that it stays away from whoever works or asked for less motion, the goddess of the fifth norta, an own animation with its opening. The run before stopped at a mistake of mine: the panel of a room beside the map was taken for an open window, so no opening came on a laptop |
+| Speed of a strip on the screen of a phone, without a graphics chip | The same run | One picture 1.0 thousandths of a second in the middle of all drawings, 2.8 at most. Processor made 6 times slower: 4.1 and 9.5; the page itself goes on drawing at least 26 times a second, and every drawing makes itself simpler |
+| The opening over the whole page, processor made 4 times slower, no graphics chip: worse than phones in use | The same run | All 32 draw without an error, most with 10 to 30 pictures a second. Three to six of them, for example Navratri and Ganesh Chaturthi, end as a still picture that changes softly at a touch. Which ones depends on the computer of the test |
+| What is loaded because of one animation | The same run | 156 KB, about 70 to 90 KB where the server packs it; of the 32 drawings only the one of the day |
+
+A real phone has not been measured yet.
 
 ### Which kinds
 
@@ -185,6 +214,27 @@ that every kind of furniture is made. That the finest setting draws without an e
 | 300 classes, 300 rooms | 600 MB | 232 MB |
 
 Render's free plan has 512 MB.
+
+### Many branches
+
+30 December, `python -m tests.worldwide --branches 60 --size 11`: one invented organisation with 60 branches in as many time zones, 17,820 rooms, 332,640 classes and 13,200 people. SQLite, one worker, a cloud computer with 4 processors.
+Render's free plan has 512 MB and a tenth of a processor, so its times are longer; they were not measured there.
+
+| | Everything in memory, as until now | Only the branches in use (`LOADED_DATA_MB`, 100) |
+|---|---|---|
+| Memory after the start | 1,037 MB | **120 MB** |
+| Memory at most, after opening all 60 one after the other | 1,088 MB | **273 MB** |
+| Start | 5.8 s | 3.6 s |
+| Everything a page of the main campus needs (27 rooms) | 127 ms | 21 ms |
+| A branch with 297 rooms, open already | 202 ms | 89 ms |
+| The same branch, the first to open it | | 192 ms |
+| All branches on one page | 19 ms | 12 ms |
+| A question to the assistant | 392 ms | 41 ms |
+
+With 300 small branches (27 rooms and 504 classes each): 110 MB after the start, 231 MB at most, 31 ms for the page with all of them.
+
+What our server still carries: the records in the database. Those 60 branches need 326 MB in PostgreSQL, about 5.4 MB each. Neon's free plan had 1 GB and 5 GB of transfer a month on 29 December (neon.com/docs/introduction/plans), so by my sum about 180 such
+branches fit, and a sleeping branch can be opened about a thousand times a month before the transfer is used up.
 
 ### Language model
 

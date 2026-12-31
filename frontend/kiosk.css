@@ -1,5 +1,7 @@
 /* The tablet at a door. */
 body { background: #020617; }
+.festive { margin-left: 0; min-height: 120px; }
+.not-set-up .festive { display: none; }
 main.kiosk-wrap { max-width: 920px; margin: 0 auto; padding: 18px 20px 104px; } /* room for the voice button at the bottom */
 .kiosk-top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 14px; }
 .kiosk-hero { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 14px; padding: 24px; background: #0f172a; border: 2px solid #1e293b; border-radius: 16px; }

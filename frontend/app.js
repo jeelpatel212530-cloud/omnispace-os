@@ -59,11 +59,15 @@ function errorText(status, body) {
   return status >= 500 ? "Something went wrong on our side. Please try again." : "That did not work. Please try again.";
 }
 
+/** Not every address says which branch it is about. Without this, something meant for London would be done at home. */
+const isAway = () => Boolean(state.authUser && state.tenantId && !isPlatformRole(state.authUser.role) && state.tenantId !== state.authUser.tenant_id);
+const whichBranch = () => (isAway() ? { "X-Branch": state.tenantId } : {});
+
 async function api(url, opts = {}) {
   const method = String(opts.method || "GET").toUpperCase();
   const res = await fetch(url, {
     credentials: "same-origin",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...whichBranch() },
     ...(method === "GET" ? { cache: "no-store" } : {}),
     ...opts,
   });
@@ -173,7 +177,10 @@ async function refreshState(opts = {}) {
       renderAll();
     }
   } catch (err) {
-    if (err && err.institutionClosed) {
+    if (err && err.status === 403 && isAway()) { // it was closed, or this person was taken off its list
+      toast(err.message, true);
+      setTimeout(() => chooseInstitution(state.authUser.tenant_id)); // after this run is over
+    } else if (err && err.institutionClosed) {
       window.platformAccess?.showClosed();
     } else if (err && err.status === 401 && state.authUser) {
       window.location.reload(); // signed out elsewhere, or the session is over: start again at the sign-in
@@ -228,8 +235,15 @@ async function changed(sentence) {
   return sentence;
 }
 
-/** Why there are no classes on a day: "Uttarayan", or nothing on an ordinary day. */
-const dayOff = (date) => (state.data?.active_org.days_off || []).filter((d) => d.first_day <= date && date <= d.last_day).map((d) => d.name).join(", ");
+/** Why there are no classes on a day: "Uttarayan", or nothing on an ordinary day. The same rule as names_on() in backend/days_off.py. */
+function dayOff(date) {
+  const org = state.data?.active_org || {};
+  const on = (list) => (list || []).filter((d) => d.first_day <= date && date <= d.last_day);
+  if (on(org.work_days).length) return "";
+  const [day, week] = [(new Date(`${date}T12:00:00Z`).getUTCDay() + 6) % 7, Math.ceil(Number(date.slice(8)) / 7)];
+  const rests = (org.rest_days || []).includes(day) || (org.rest_some?.[day] || []).includes(week);
+  return on(org.days_off).map((d) => d.name).join(", ") || (rests ? "weekly day off" : "");
+}
 const roomById = (id) => state.data?.spaces.find((s) => s.space_id === id);
 const buildingById = (id) => state.data?.buildings.find((b) => b.building_id === id);
 const roomOptions = (rooms = state.data.spaces) => rooms.map((s) => [s.space_id, `${s.code}, ${s.name} (${roomSize(s)})`]);
@@ -261,6 +275,7 @@ window.omnispaceSwitchTab = (id) => { // the voice assistant opens a section, al
 };
 
 function drawSection() {
+  window.festive?.place(state.section);
   const needsData = state.section !== "tab-governance" && state.section !== "tab-devops";
   if (needsData && !state.data) return;
   Promise.resolve(sections[state.section]?.()).catch((err) => { if (!err.institutionClosed) toast(err.message, true); });
@@ -297,8 +312,10 @@ window.addEventListener("popstate", () => {
 function renderAll() {
   if (!state.data) return;
   window.platformAccess?.hideClosed();
+  takeRoleHere();
   applyRoles();
   renderInstitutionName();
+  window.drawBranchButton?.();
   renderFirstStep();
   if (!may(state.section) || isClosed(state.section)) openSection("tab-command");
   else drawSection();
@@ -306,6 +323,16 @@ function renderAll() {
   window.platformAccess?.renderCard();
   window.drawRoomWishes?.();
   window.omnispaceVoice?.syncFromState(state.data);
+}
+
+/** Somebody can be the admin of one branch and a visitor in the next. */
+function takeRoleHere() {
+  const there = state.data.branch;
+  if (!there?.several || !state.authUser || isPlatformRole(state.authUser.role) || state.roleOf === state.tenantId) return;
+  state.roleOf = state.tenantId;
+  state.ownRole = state.role = there.my_role;
+  renderRoleSelect();
+  renderAccount();
 }
 
 /** The institution's name. Only the platform's own team can choose another one. */
@@ -320,6 +347,7 @@ function renderInstitutionName() {
   $("tenantName").classList.toggle("hidden", choosing);
   $("tenantName").textContent = state.data?.active_org.name || "";
   window.drawLook?.();
+  window.festive?.load(state.data ? state.tenantId : "");
 }
 
 /** An institution without a building or a room gets one clear next step. */
@@ -369,13 +397,13 @@ function renderAccount() {
   const picture = user.picture
     ? `<img class="user-avatar" src="${esc(user.picture)}" alt="" referrerpolicy="no-referrer" />`
     : `<span class="user-avatar" aria-hidden="true">${esc(label.trim()[0]?.toUpperCase())}</span>`;
-  fill(box, `<div class="user-pill" title="${esc(user.email)}">${picture}<div><div class="user-name">${esc(label)}</div>${formatRoleBadge(user.role)}</div></div>
+  fill(box, `<div class="user-pill" title="${esc(user.email)}">${picture}<div><div class="user-name">${esc(label)}</div>${state.data?.branch?.visiting ? '<span class="role-badge">Visitor in this branch</span>' : formatRoleBadge(state.ownRole || user.role)}</div></div>
     <button type="button" class="btn small" data-act="signOut" id="btnSignOut">Sign out</button>`);
 }
 
 /** Which roles this person may look at the app with: an admin those below them, the platform's team any, in a demo institution. */
 function renderRoleSelect() {
-  const own = state.authUser?.role;
+  const own = state.ownRole || state.authUser?.role;
   const testing = isPlatformRole(own) && state.roleSwitch.enabled;
   const demo = !state.authUser && !state.requireAuth;
   const all = Object.keys(ROLE_NAMES);
@@ -412,6 +440,8 @@ async function chooseInstitution(tenantId) {
   state.hiddenTabs = [];
   state.roleNames = null;
   if (isPlatformRole(state.authUser?.role)) sessionStorage.setItem("omnispace_institution", tenantId);
+  else if (isAway()) sessionStorage.setItem("omnispace_branch", tenantId);
+  else sessionStorage.removeItem("omnispace_branch");
   document.dispatchEvent(new Event("institution-changed")); // each section forgets what it knew
   await findAccess();
   applyRoles();
@@ -465,7 +495,7 @@ for (const id of ["voiceConfigForm", "voiceSimForm"]) {
   });
 }
 document.addEventListener("keydown", (e) => {
-  if (e.altKey && e.key.toLowerCase() === "v" && !window.omnispaceVoice && state.data && may("chat")) loadVoice().then((voice) => voice.togglePushToTalk());
+  if (e.altKey && e.key.toLowerCase() === "v" && !window.omnispaceVoice && state.data && may("voice")) loadVoice().then((voice) => voice.togglePushToTalk());
 });
 window.getOmniSpaceContext = () => ({ tenantId: state.tenantId, role: state.role, spaceId: state.selectedSpaceId });
 
@@ -505,19 +535,25 @@ async function start() {
       $("googleSignIn").classList.toggle("hidden", !me.sign_in_with.google);
     }
     $("signInNotice").classList.remove("hidden");
+    window.festive?.show(me.site);
     return;
   }
   document.body.classList.remove("signed-out");
   if (state.authUser) {
     state.role = state.authUser.role;
     // The platform's team belongs to no institution: they choose one, and find it again after a reload.
-    state.tenantId = isPlatformRole(state.role) ? sessionStorage.getItem("omnispace_institution") || "" : state.authUser.tenant_id;
+    state.tenantId = isPlatformRole(state.role) ? sessionStorage.getItem("omnispace_institution") || "" : sessionStorage.getItem("omnispace_branch") || state.authUser.tenant_id;
   } else { // login is switched off: the demo institution, as its admin
     state.role = "CENTRAL_ADMIN";
     state.tenantId = (await api("/api/v1/state")).active_org.tenant_id;
   }
   const room = asked.get("qr_room");
   const attend = asked.get("attend"); // the code of a class, scanned with the camera of the phone
+  const door = asked.get("tenant"); // a door in another branch of the same organisation opens that branch
+  if (room && door && door !== state.tenantId && state.authUser && !isPlatformRole(state.role)) {
+    const { branches } = await api(`/api/v1/branches/${here()}`).catch(() => ({ branches: [] }));
+    if (branches.some((b) => b.tenant_id === door && b.may_open)) state.tenantId = door;
+  }
   if (room) window.doorScan?.arrive(room, asked.get("tenant"), window.location.href);
   const wanted = location.hash.slice(1);
   if (asked.size) history.replaceState(null, "", window.location.pathname + location.hash);

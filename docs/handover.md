@@ -3,6 +3,35 @@
 Written on 26 December 2026 and kept up to date by each Claude session. For the next one.
 State and order of work are in `progress.md`; this is only what one cannot see from the code.
 
+## 30 December 2026: nothing is left out of the tests any more
+
+Jeel saw five skipped tests and wants all of them done before a deployment. They were the ones for MariaDB. The full run on GitHub now starts two MariaDB servers, one with encrypted connections and one without, and **fails if any test
+was left out** (step "Run it again on PostgreSQL"). So a new `skipTest` needs its condition met there, or the run is red. Without a server (`pytest` alone, SQLite) 23 are still left out, as before.
+`scripts/test_campus.py --phone` is for Jeel's tests with a real phone. *Own server* with the word `port taken` tries what happens where another program has port 443, as on some computers of GitHub.
+The guide with the tests that need Jeel, before and after the deployment, is a Claude Doc, "OmniSpace tests for Jeel, before and after the deployment".
+
+## 30 December 2026: the year calendar and animations, on `main`
+
+Jeel asked for animations for seasons and festivals on the site and in the app that institutions can add to, also for annual functions and special events, for a calendar of the year that each institution keeps itself, with animations linked to it or not, and for a surprise over the whole page when somebody opens the site. After the first version Jeel wanted much better drawings, a goddess for each norta and ordinary houses for Uttarayan; all 32 were drawn anew and Jeel liked them. Built on the branch `claude/festive-animations`; Jeel said yes to `main` on 30 December, 15:23. It is not deployed.
+What it does and how: [year_and_animations.md](year_and_animations.md). "The site" was taken to be the sign-in page, because there is no other public page in this repository.
+- `names_on` in `backend/days_off.py` stays the only place that says whether a day has classes. `dayOff` in `app.js` says the same for the page; change both together (`tests/test_year.py` compares them). The days off of a branch in the list of branches are the same `rest_days`, so choosing them there also lets the classes pause.
+- The drawings are in `frontend/festive/`, one file each, and only the one of the day is loaded. They are functions of time only. To see all of them: `python scripts/festive_look/build_try.py page.html`.
+- Moving festivals have dates for 2027 and 2028 only. Add 2029 in `backend/festive_days.py` from the same sources before the summer of 2028.
+- Browser: *Run workflow*, *animations* (`tests/e2e/test_festive.py` in the app, `tests/e2e/test_festive_look.py` every drawing on slow devices). With invented days of a year: `scripts/make_festive_tryout.py`.
+- It has not been tried on a real phone.
+- **For whoever joins later** (`claude/interactive-3d`, `claude/assistant-training`): `git merge origin/main` first, no force. By hand, as with the branches: the numbers of the version (`scripts/sync_asset_version.py`), `api.md` (`scripts/make_reference.py`), the list of choices in `ci.yml`, `test_access_control.py` (both sides stay). `frontend/festive/` and `backend/festive*.py` are new files that nobody else has.
+
+## 30 December 2026: branches in other cities and countries, on `main`
+
+Jeel asked whether an organisation can have branches around the world, with the heavy work on its own resources. Built on the branch `claude/branches-worldwide`; Jeel said "Put it into main" (12:15). It is not deployed. What it does and how it is built: [branches.md](branches.md).
+Worth knowing before you change something there:
+- A branch is an institution. Whatever is per institution is per branch already. Only what is meant for the whole organisation needs `family()` of `backend/branches.py`: limits of a plan, calls of a language model, an address that may be used once.
+- The role in the token is the one at home. Take role and institution from `_current_session()`, never from the token itself: `_in_branch()` puts in what the person is where they are looking.
+- `store.spaces`, `store.schedules` and the others in `layout.ON_DEMAND` can lack an institution that nobody uses. `store._assert_tenant()` loads it; a job uses `persistence.looking()` or `persistence.change()`; `store.count()` counts without loading. `buildings`, people, repairs and settings are always there.
+- To test that nobody notices, set `LOADED_DATA_MB` to 0: `tests/test_loaded_on_demand.py` does.
+- **For whoever joins later** (`claude/interactive-3d`, `claude/festive-animations`, `claude/assistant-training`): bring `main` into your branch first (`git merge origin/main`, no force), run all tests there, and only then ask about `main`. New collections of an institution belong into `layout.py` as before, and into `ON_DEMAND` there if they can get large; what holds for one campus (days off, a calendar, a look) holds for one branch. What has to be joined by hand, tried on 30 December before anything else changed: `claude/interactive-3d`: `index.html`, `kiosk.html`, `sw.js` and `version.json` (only the numbers of the version: run `scripts/sync_asset_version.py`), `api.md` (run `scripts/make_reference.py`), this file and `test_access_control.py` (both sides stay). `claude/assistant-training`: only the list of choices in `ci.yml`.
+- `scripts/make_branches_tryout.py` makes one file with sixteen invented branches to try without a server.
+
 ## 29 December 2026, night: a detailed 3D view, on `main`
 
 Jeel asked whether 2D and 3D can be drawn in more detail and said yes to a new view with materials, light, doors, windows and furniture, drawn by each person's own device. Built on the branch `claude/detailed-3d-view`; Jeel saw the pictures of the second version and said "Put it into main" (22:50). It is not deployed.

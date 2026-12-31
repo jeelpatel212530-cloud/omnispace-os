@@ -13,7 +13,7 @@ A complete, runnable, 100% free-to-host full-stack web application unifying all 
 
 ## Guides
 
-[What is there and what is not](docs/FEATURE_MATRIX.md) · [How it is built](docs/SYSTEM_ARCHITECTURE.md) · [Installing](docs/installation_guide.md) · [Admins](docs/admin_guide.md) · [Students, teachers, facility managers](docs/user_guide.md) · [Demo data](docs/demo_data.md) · [API](docs/api.md) · [Database](docs/database.md)
+[What is there and what is not](docs/FEATURE_MATRIX.md) · [How it is built](docs/SYSTEM_ARCHITECTURE.md) · [Installing](docs/installation_guide.md) · [Admins](docs/admin_guide.md) · [Branches in other places](docs/branches.md) · [Students, teachers, facility managers](docs/user_guide.md) · [Demo data](docs/demo_data.md) · [API](docs/api.md) · [Database](docs/database.md)
 
 ## Run Locally (Free)
 
@@ -49,6 +49,7 @@ The app refuses to start without the first two, and refuses to start with login 
 | `DATA_ENCRYPTION_SECRET` | Protects each institution's encryption keys. At least 32 random characters. See *Encryption* before changing it. |
 | `BACKUP_KEY` | Encrypts backup files. At least 32 random characters. Without it no backups are made. |
 | `TRUSTED_PROXY_HOPS` | Number of proxies in front of the app: `1` on Render or behind Caddy, `0` if there are none. |
+| `LOADED_DATA_MB` | How much memory rooms, classes and plans of all institutions together may take on this server, about. Above it only those in use are loaded, see [docs/branches.md](docs/branches.md). Default `100`, right for a server with 512 MB; an own server with several GB can take `1000`. |
 | `SOLVE_HERE_UP_TO` | How large a plan of rooms or exams this server works out itself, in variables of the solver. Default `0`: every plan. `deploy/render.yaml` sets `25000`; what is larger needs a computer of the institution, see [docs/campus_computers.md](docs/campus_computers.md). |
 | `RATE_LIMIT_AUTH_RPM` | Sign-in requests one network address may make in a minute. Default `30`, which is about ten people; `deploy/render.yaml` sets `600`, because a campus often has one address for everybody. |
 | `CAMPUS_TIMEZONE` | Time zone for kiosks and staff shifts. Default `Asia/Kolkata`. |

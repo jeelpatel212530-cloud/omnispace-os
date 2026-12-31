@@ -67,12 +67,15 @@ def run_e2e_suite() -> int:
     env["RATE_LIMIT_DEFAULT_RPM"] = "600"
     env["RATE_LIMIT_WRITE_RPM"] = "300"
 
+    # Into a file: nobody reads a pipe here, and once it holds 64 KB the server stands still at its next line.
+    log_path = Path(tmp_dir.name) / "server.log"
+    log = log_path.open("wb")
     proc = subprocess.Popen(
         [sys.executable, "-m", "uvicorn", "backend.main:app", "--host", "127.0.0.1", "--port", str(port)],
         cwd=str(ROOT),
         env=env,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
+        stdout=log,
+        stderr=subprocess.STDOUT,
     )
 
     results = []
@@ -207,18 +210,23 @@ def run_e2e_suite() -> int:
             results.append(("6. Backup, restore & test message", "PASS"))
 
             browser.close()
+    except BaseException:
+        print("The last lines of the server:\n" + "\n".join(log_path.read_text(encoding="utf-8", errors="replace").splitlines()[-40:]))
+        raise
     finally:
         proc.terminate()
         try:
             proc.wait(timeout=5)
         except subprocess.TimeoutExpired:
             proc.kill()
+        log.close()
+        written = log_path.stat().st_size
         tmp_dir.cleanup()
 
     print("\n=== OmniSpace Stage 6 Playwright E2E Summary ===")
     for name, status in results:
         print(f"  [{status}] {name}")
-    print(f"Total: {len(results)}/{len(results)} passed.\n")
+    print(f"Total: {len(results)}/{len(results)} passed. The server wrote {written // 1024} KB of log lines.\n")
     return 0
 
 

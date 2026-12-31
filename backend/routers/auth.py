@@ -12,6 +12,7 @@ from fastapi.responses import JSONResponse, RedirectResponse, Response
 from pydantic import Field
 
 from backend.auth import REFRESH_COOKIE_NAME, REFRESH_COOKIE_PATH, SESSION_COOKIE_NAME, STATE_COOKIE_NAME, AuthError
+from backend.branches import short_name
 from backend.campus_computers import computers
 from backend.core import PermissionDeniedError, TenantIsolationError
 from backend.database import DatabaseUnavailableError
@@ -24,6 +25,8 @@ from backend.deps import (
     _handle_err,
     _resolve_actor,
     auth_manager,
+    branches,
+    festive,
     governance_engine,
     http_logger,
     local_accounts,
@@ -35,6 +38,7 @@ from backend.deps import (
     require_mutation_auth,
     store,
 )
+from backend.layout import PLATFORM
 from backend.local_accounts import LONGEST
 from backend.logging_utils import log_event
 from backend.public_address import is_https, public_address, sender_of
@@ -113,12 +117,28 @@ def sign_in_with_password(req: PasswordReq, request: Request) -> JSONResponse:
     return resp
 
 
+def _may_make_code(request: Request, tenant_id: str, email: str) -> None:
+    """
+    Whoever has a code can sign in as that person, in every branch. So it is made where the person belongs, and only by an admin of the main
+    branch if they are on the list of another branch too: its admin has not agreed that somebody elsewhere can act in their name.
+    """
+    family, home = branches.family_of(tenant_id), auth_manager.home_of(email)
+    lists = [t for t in family if t == home or any(m["email"].lower() == email.lower() for m in governance_engine.members(t))]
+    if home != tenant_id and home in family:
+        raise PermissionDeniedError(f"They belong to {short_name(store.organizations[home])}. Ask the admin there for a code.")
+    session = _current_session(request) or {}
+    if len(lists) > 1 and (session.get("home_tenant_id"), session.get("home_role")) != (family[0], "CENTRAL_ADMIN"):
+        raise PermissionDeniedError("They are in several branches, so only an admin of the main branch can make a code for them.")
+
+
 @router.post("/api/v1/auth/{target_tenant_id}/codes/{member_id}")
 def make_sign_in_code(target_tenant_id: str, member_id: str, req: SignInCodeReq, request: Request) -> Dict[str, Any]:
     """A code with which one person on the list chooses a password. Shown once, never again."""
     try:
         admin = _institution_admin(request, target_tenant_id, req.role)
-        return local_accounts.make_code(store, target_tenant_id, governance_engine.member_by_id(target_tenant_id, member_id), admin)
+        member = governance_engine.member_by_id(target_tenant_id, member_id)
+        _may_make_code(request, target_tenant_id, member["email"])
+        return local_accounts.make_code(store, target_tenant_id, member, admin)
     except Exception as exc:
         _handle_err(exc)
 
@@ -193,7 +213,14 @@ def auth_me(request: Request) -> Dict[str, Any]:
         "sign_in_with": {"google": auth_manager.is_configured(), "password": local_accounts.on},
         "require_auth": auth_manager.require_auth,
         "role_switch": auth_manager.get_role_switch_policy(session),
+        **({} if session else {"site": _site()}),
     }
+
+
+def _site() -> Dict[str, Any]:
+    """What the platform owner has chosen for the sign-in page (backend/festive.py). With this answer, so that a visitor asks nothing else."""
+    found = festive.shown(PLATFORM)
+    return {**found, "own": {r["own"]: festive.own(PLATFORM, r["own"]) for r in found["runs"] if r["own"]}}
 
 
 @router.patch("/api/auth/me/role-switch")

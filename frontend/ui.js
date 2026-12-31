@@ -225,7 +225,7 @@ function lineChart(id, noteId, all, { least = 0, most = Infinity, unit = "", lim
 }
 
 function openDialog(html, label) {
-  const opener = document.activeElement;
+  const opener = document.activeElement === document.body && pressed ? pressed : document.activeElement;
   const dialog = document.createElement("dialog");
   dialog.className = "window";
   dialog.setAttribute("aria-label", label);
@@ -272,13 +272,18 @@ function askForm(title, fields, button, work) {
 }
 
 // ---- one way to run things, so that every action answers ------------
+let pressed = null; // the button that is at work and had the focus: a browser takes it away from a button that is switched off
 async function busy(button, work) {
   if (button?.disabled) return;
+  const focused = button && button === document.activeElement;
+  if (focused) pressed = button;
   if (button) button.disabled = true;
   try {
     return await work();
   } finally {
     if (button) button.disabled = false;
+    if (pressed === button) pressed = null;
+    if (focused && button.isConnected && document.activeElement === document.body) button.focus({ preventScroll: true });
   }
 }
 
@@ -358,7 +363,7 @@ function saveFile(content, filename, type = "application/json") {
 
 /** Download a file from the server. Returns what happened, as a sentence. */
 async function download(url, fallbackName) {
-  const res = await fetch(url, { credentials: "same-origin" });
+  const res = await fetch(url, { credentials: "same-origin", headers: whichBranch() });
   if (!res.ok) throw new Error(errorText(res.status, await res.json().catch(() => ({}))));
   const name = parseFilenameFromDisposition(res.headers.get("Content-Disposition"), fallbackName);
   saveFile(await res.blob(), name);

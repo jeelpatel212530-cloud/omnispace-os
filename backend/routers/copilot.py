@@ -13,6 +13,7 @@ from backend.deps import (
     STAFF_ROLES,
     _authorize,
     _authorize_kiosk,
+    _current_session,
     _handle_err,
     _require_role,
     _resolve_actor,
@@ -95,9 +96,10 @@ class VoiceSpeakReq(Body):
 def copilot_chat(req: CopilotChatReq, request: Request) -> Dict[str, Any]:
     try:
         tenant_id, role = _resolve_actor(request, req.tenant_id, req.role)
+        only_looks = bool(request and (_current_session(request) or {}).get("visiting"))  # somebody of another branch
         return copilot_agent.chat(
-            tenant_id, role, req.prompt, email=_session_email(request), space_id=req.space_id_context,
-            on_screen=lambda path: may_change(request, tenant_id, path) and not switched_off(tenant_id, path), confirms=req.confirms,
+            tenant_id, role, req.prompt, email=_session_email(request), space_id=req.space_id_context, only_read=only_looks,
+            on_screen=lambda path: not only_looks and may_change(request, tenant_id, path) and not switched_off(tenant_id, path), confirms=req.confirms,
         )
     except Exception as exc:
         _handle_err(exc)

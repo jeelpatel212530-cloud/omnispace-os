@@ -25,7 +25,7 @@ from backend.ai_models import SERVICES, AiModels
 from backend.amenities import KINDS, a_house_of_prayer, a_name_of_its_own, asked_kinds, hours_in_words, is_open, is_place, opens_next, shown, wants_to_do
 from backend.assistant_model import ask_model, in_simple_english, in_their_language, not_english, says_nothing, still_english
 from backend.assistant_reading import When
-from backend.days_off import names_on
+from backend.days_off import WEEKLY, names_on
 from backend.extra_rights import current_rights, role_at, role_for
 from backend.institution_parts import is_on
 from backend.knowledge import Knowledge, words
@@ -493,6 +493,8 @@ class AICopilotAgent:
         self.attendance: Any = None  # backend/attendance_assistant.py
         self.knowledge: Optional[Knowledge] = None
         self.operations: Any = None  # backend/operations_agent.py
+        self.year: Any = None  # backend/year.py
+        self.elsewhere: Any = None  # backend/assistant_elsewhere.py
         self.models = AiModels(store)
         # Set in backend/deps.py to the regular round, which also tells the office what was freed
         self.free_empty_rooms: Callable[[str], List[Dict[str, Any]]] = lambda tenant: self.telemetry.run_ghost_room_evaluation(tenant)["evaluated_ghosts"]
@@ -516,8 +518,10 @@ class AICopilotAgent:
         door_tablet: bool = False,
         on_screen: Callable[[str], bool] = lambda _path: True,
         confirms: Optional[str] = None,
+        elsewhere: bool = False,
     ) -> Dict[str, Any]:
         """
+        `elsewhere`: it was asked in another branch and named this one (backend/assistant_elsewhere.py).
         `space_id` is the room selected on the screen ("this room"), or with `at_door` the room of the door
         tablet, which is meant when no room is named. `door_tablet`: anybody passing by is asking, so only
         that room and the way to others. `on_screen` tells whether this person could make a change at the
@@ -526,6 +530,10 @@ class AICopilotAgent:
         if len(prompt) > MAX_DESCRIPTION:
             raise ValueError(f"Please use at most {MAX_DESCRIPTION} characters.")
         org = self.store._assert_tenant(tenant_id)
+        if self.elsewhere and not (elsewhere or at_door or door_tablet or confirms):
+            found = self.elsewhere.answer(tenant_id, role, prompt, email)
+            if found:
+                return found
         mode = org.get("ai_copilot_mode", "LOCAL_BUILT_IN")
         as_said = prompt
         prompt, _ = scrub_personal_data(prompt)
@@ -1293,6 +1301,8 @@ class AICopilotAgent:
             return self._how_to_say_it(a, rooms, wanted or change or "", named, when)
         if _CANNOT.match(text):
             return Answer("I cannot do that from here, so nothing was changed. Please use the screen for it.", "nothing_changed")
+        if self.year and not change and not a.door_tablet and reading.is_question(text) and not _FREE.search(text) and not named and (events := self.year.named(a.tenant_id, text)):
+            return Answer(" ".join(self._event(e) for e in events[:SHOWN]), "year_calendar")
         if _HOLIDAY.search(text) and not _FREE.search(text) and not named:
             return self._holidays(a, when)
         place = None if named else self._about_places(a, rooms, text, when)
@@ -1745,7 +1755,14 @@ class AICopilotAgent:
     @staticmethod
     def _off(a: Asked, day: date) -> str:
         names = names_on(a.org, day)
-        return f"{day:%a} {day.day} {day:%b} is {' and '.join(names)}, a day without classes. " if names else ""
+        return "" if not names else f"{day:%a} {day.day} {day:%b} is " + ("a weekly day off here, so there are no classes. " if names == [WEEKLY] else f"{' and '.join(names)}, a day without classes. ")
+
+    @staticmethod
+    def _event(entry: Dict[str, Any]) -> str:
+        """'Annual function is on Fri 12 Feb at 17:30, Main auditorium.' From the year calendar, backend/year.py."""
+        first, last = date.fromisoformat(entry["first_day"]), date.fromisoformat(entry["last_day"])
+        days = f"on {first:%a} {first.day} {first:%b}" + (f" to {last:%a} {last.day} {last:%b}" if last != first else "")
+        return f"{entry['name']} is {days}" + (f" at {entry['start']}" if entry["start"] else "") + (f", {entry['place']}" if entry["place"] else "") + "."
 
     def _holidays(self, a: Asked, when: Optional[When]) -> Answer:
         if when and not when.now:
