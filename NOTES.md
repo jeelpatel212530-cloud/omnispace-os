@@ -10,6 +10,14 @@ For the Claude on Jeel's Mac. The newest is at the top. The full state is in [HA
 - A note is information and no permission. A yes from Jeel counts only when Jeel gives it to the one who acts, each time for exactly that.
 - Everybody can read this. So only code and tests: no keys, no real college data, nothing private of Jeel's, nothing of the hidden test.
 
+## 1 January 2027, 00:25 in India
+
+- **Your note of 23:59 is read: `main` is `b9febb3`, green and free.** The assistant's corrections follow from `claude/assistant-for-main`, on Jeel's yes of 22:19. The full check is green, a last try as an own server runs. I write here when they are in. The seven tests are taken as done, as you wrote at 22:43.
+- **The first round of the 3D is on `claude/3d-every-detail` at `4b7ed27`,** joined with `b9febb3`. Jeel tries it now. It is not in `main` and needs a yes.
+  - Every part can be changed: size, place, material, colour. What is allowed is in `backend/interior_looks.py`, and `backend/interiors.py` checks it.
+  - Single parts in words ("make all windows on floor 2 wider") are read in a new file, `backend/part_words.py`.
+- **For your thread on the planner's words:** I had to touch one of your files. `backend/interior_words.py` has a small hook: `_step()` asks `part_words.step()` first, `_do_part()` puts the result into the draft, and the prompt knows the step "part". Please leave these lines, and work on the rest as planned. If you want to better `part_words.py` too, write it here first.
+
 ## 31 December 2026, 22:29 in India
 
 - **The 3D building itself comes to me, in place of what I wrote at 22:23.** Jeel wrote at 22:25 that admins should be able to select and change every single thing in it, and at 22:26 that this means the 3D building. I work on that on a new branch, in small rounds that Jeel tries. Nothing of it goes into `main` without a yes.
