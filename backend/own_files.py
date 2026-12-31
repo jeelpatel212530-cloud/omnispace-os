@@ -7,7 +7,7 @@ through without being played: MP4 with H.264, which every phone can play, and th
 not accepted, because they can hold programs.
 
 The content has a table of its own (omnispace_files) and is not held in memory: only what a file is stands in the store. The free database is
-small, so there are limits; an institution with its own server can raise them (INTERIOR_FILES_MB, INTERIOR_VIDEO_MB), or leave large videos at
+small, so there are limits; an institution with its own server can raise them (INTERIOR_FILES_MB, INTERIOR_FILES_MB_ALL_BRANCHES, INTERIOR_VIDEO_MB), or leave large videos at
 an https address of its own.
 """
 
@@ -22,8 +22,9 @@ import struct
 import tempfile
 import time
 from pathlib import Path
-from typing import Any, Dict, Iterator, List, NamedTuple, Tuple
+from typing import Any, Dict, Iterator, List, NamedTuple, Optional, Tuple
 
+from backend.branches import family
 from backend.core import OmniSpaceStore, TenantIsolationError, iso_now
 from backend.file_reading import read_apart
 
@@ -50,6 +51,11 @@ def video_limit() -> int:
 
 def total_limit() -> int:
     return _megabytes("INTERIOR_FILES_MB", 20)
+
+
+def organisation_limit() -> int:
+    """For all branches of an organisation together: they are as many as it likes, and the free database is small."""
+    return _megabytes("INTERIOR_FILES_MB_ALL_BRANCHES", 100)
 
 
 class Film(NamedTuple):
@@ -163,20 +169,35 @@ class OwnFiles:
             picture = read_apart("own", data, "backend.own_files", SECONDS, MEMORY)[0]
             data = base64.b64decode(picture["data"])
             kind, kept_as, more = "picture", _TYPES["picture"], {"w": picture["w"], "h": picture["h"]}
-        self._check_room(tenant_id, len(data))
+        self.check_room(tenant_id, len(data))
+        return self._keep(tenant_id, data, {"name": name, "kind": kind, "type": kept_as, "bytes": len(data), "added_at": iso_now(), **more})
+
+    def check_room(self, tenant_id: str, more: int, files: int = 1, copied: Optional[int] = None) -> None:
+        """`copied`: how much of it is new for the whole organisation, when a building brings its files from another branch."""
+        mine = self._mine(tenant_id)
+        used = sum(f["bytes"] for f in mine)
+        if len(mine) + files > MOST_FILES:
+            raise ValueError(f"There are {len(mine)} files already, and {MOST_FILES} is the most. Delete some that you do not need any more.")
+        if used + more > total_limit():
+            raise ValueError(f"There is no room for this file: {used / 1_000_000:.1f} of {total_limit() / 1_000_000:.0f} MB are used. Delete one, or leave the video at an https address of your institution.")
+        branches = set(family(self.store.organizations, tenant_id))
+        if len(branches) > 1 and sum(f["bytes"] for f in self.store.own_files.values() if f["tenant_id"] in branches) + (more if copied is None else copied) > organisation_limit():
+            raise ValueError(f"There is no room for this file: all branches together have {organisation_limit() / 1_000_000:.0f} MB. Delete one in any branch, or leave the video at an https address of your institution.")
+
+    def hand_over(self, file_id: str, start: str, goal: str, stays: bool) -> str:
+        """The same file for another branch, under a new number. The old one is gone if it was only seen there. check_room() comes before."""
+        about, data = self.one(start, file_id), self.content(start, file_id)
+        new = self._keep(goal, data, {k: v for k, v in about.items() if k not in ("file_id", "tenant_id")})
+        if not stays:
+            self.delete(start, file_id)
+        return str(new["file_id"])
+
+    def _keep(self, tenant_id: str, data: bytes, about: Dict[str, Any]) -> Dict[str, Any]:
         file_id = f"f{secrets.token_hex(8)}"
         with self.persistence.transaction_of(tenant_id) as db:
             db.execute("INSERT INTO omnispace_files (tenant_id, file_id, data) VALUES (?, ?, ?)", (tenant_id, file_id, base64.b64encode(data).decode()))
-        self.store.own_files[file_id] = {"file_id": file_id, "tenant_id": tenant_id, "name": name, "kind": kind, "type": kept_as, "bytes": len(data), "added_at": iso_now(), **more}
+        self.store.own_files[file_id] = {"file_id": file_id, "tenant_id": tenant_id, **about}
         return self.store.own_files[file_id]
-
-    def _check_room(self, tenant_id: str, more: int) -> None:
-        mine = self._mine(tenant_id)
-        used = sum(f["bytes"] for f in mine)
-        if len(mine) >= MOST_FILES:
-            raise ValueError(f"There are {MOST_FILES} files already. Delete some that you do not need any more.")
-        if used + more > total_limit():
-            raise ValueError(f"There is no room for this file: {used / 1_000_000:.1f} of {total_limit() / 1_000_000:.0f} MB are used. Delete one, or leave the video at an https address of your institution.")
 
     def delete(self, tenant_id: str, file_id: str) -> None:
         self.one(tenant_id, file_id)

@@ -71,6 +71,7 @@ for models; there is no authorised data, and 52 weekly numbers do not need it. F
 ## 11. Many institutions
 
 Separation, own settings, roles, 17 single rights, roles that people make for those in their charge and never with more than they have themselves, plans with limits, parts to switch off, own look, own choice of models, import, export, backups, list of who changed what: **yes**.
+**New, 30 December:** branches in other cities and countries, each with its own buildings, departments, people, clock and free days, on one page with a map; see [branches.md](branches.md). One timetable or one report over several branches: no.
 **Partly:** a right for one building or one department alone. Jeel decides whether the pilot needs it. There is no payment in OmniSpace.
 
 ## 12. Cloud and own server
@@ -89,6 +90,16 @@ All twelve named pages exist. Phone, keyboard, screen reader and contrast are ch
 ## 15, 16 and 20. Tests, measurements, documents
 
 [TEST_REPORT.md](TEST_REPORT.md). Every document of the list exists. The demonstration data are described in [demo_data.md](demo_data.md).
+
+## Added after the specification
+
+| Asked for | State |
+|---|---|
+| Animations for festivals and seasons on the sign-in page and in the app; institutions add their own | Built: 32, each with something that happens at a touch, and own ones from drawings, colours and pictures. [year_and_animations.md](year_and_animations.md) |
+| A surprise over the whole page when the site is opened | Built: once a day on each device, with *Skip*, and the admin can leave it off |
+| Navratri with the goddess of each norta and a pandal at a touch, Uttarayan with ordinary houses | Built |
+| Annual functions and special events with name, date and place | Built |
+| A calendar of the year for each institution: days on and off, holidays, events, linked to an animation or not | Built. **Not there:** a day that follows the timetable of another weekday, copying a year into the next |
 
 ## Not proven with the real thing
 

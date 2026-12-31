@@ -345,6 +345,69 @@ def an_institution_makes_a_building_its_own(browser: Browser) -> None:
     assert not w.errors, w.errors
 
 
+A_BRANCH = """async ({ words, name }) => {
+  const at = `/api/v1/branches/${here()}`;
+  await send("PATCH", `${at}/${here()}`, { name: "Ahmedabad", country: "IN", city: "Ahmedabad", timezone: "Asia/Kolkata" });
+  const day = campusParts().date;
+  const festival = () => send("POST", `/api/v1/animations/${here()}/runs`, { scene: "kites", words: "Happy Uttarayan", strip: true, doors: true, opening: true, first_day: day, last_day: day });
+  await festival();
+  const { tenant_id: branch } = await send("POST", at, { name, country: "GB", city: "London" });
+  await openBranch(branch, name);
+  await festival();
+  const plan = await send("POST", `/api/v1/building-plans/${here()}`, { text: words });
+  const { building_id: building } = await send("POST", `/api/v1/building-plans/${here()}/${plan.plan_id}/publish`, { version: plan.version });
+  const c = Object.assign(document.createElement("canvas"), { width: 320, height: 200 });
+  const g = c.getContext("2d");
+  g.fillStyle = "#2563eb"; g.fillRect(0, 0, 320, 200); g.fillStyle = "#fbbf24"; g.fillRect(40, 60, 240, 80);
+  const { file_id: file } = await send("POST", `/api/v1/interiors/${here()}/files`, { name: "River.png", file_base64: c.toDataURL("image/png").split(",")[1] });
+  const part = plan.layout.parts.find((p) => p.kind === "library").id;
+  await send("PUT", `/api/v1/interiors/${here()}/buildings/${building}`, { version: 0, content: { items: [{ id: "a", kind: "picture", part, file, name: "River" }, { id: "b", kind: "text", part, title: "By the river" }] } });
+  return { branch, file };
+}"""
+
+
+def a_building_of_a_branch_abroad_on_a_festival(browser: Browser) -> None:
+    """A branch in London has its own picture in its own building. A guest from the main branch, on a phone and on a day with an animation, walks there and changes nothing."""
+    a = jobs.Window(browser, "institution-owner")
+    made = a.page.evaluate(A_BRANCH, {"words": "Two-floor block called River Wing with 3 classrooms on each floor, a library for 40, a staircase, 1 entrance", "name": "London"})
+    assert not a.errors, a.errors
+    a.close()
+    w = jobs.Window(browser, "student", jobs.PHONE)
+    page = w.page
+    expect(page.locator("#festiveOpening")).to_be_visible(timeout=15000)
+    page.keyboard.press("Escape")
+    expect(page.locator("#festiveOpening")).to_have_count(0)
+    page.evaluate(WANTS_IT)
+    page.evaluate("(id) => openBranch(id, 'London')", made["branch"])
+    expect(page.locator("#branchButton")).to_contain_text("London")
+    w.open("tab-wayfinding")
+    page.locator("#wayfindingBuildingStrip button", has_text="River Wing").click()
+    page.click('#buildingPlan [data-view="3d"]')
+    expect(page.locator("#wayDetail")).to_be_visible(timeout=60000)
+    expect(page.locator("#festive")).to_contain_text("Uttarayan")
+    page.locator("#waySolid [data-does=large]").click()
+    page.locator("#wayMore [data-does=inside]").click()
+    expect(page.locator(".play-tool", has_text="What is here")).to_be_visible(timeout=20000)
+    expect(page.locator(".play-tool", has_text="Change it")).to_be_hidden()
+    on_top = "() => { const r = document.getElementById('wayDetail').getBoundingClientRect(); return !document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest('.festive, .festive-behind'); }"
+    assert page.evaluate(on_top), "the animation lies over the building"
+    page.locator(".play-tool", has_text="What is here").click()
+    page.locator(".play-card .play-list button", has_text="River").first.click()
+    page.wait_for_function("() => !planView.views.way.detailed.live.isFollowing()", timeout=60000)
+    still(page)
+    laid_out(page)
+    picture(page, "branch_guest")
+    assert any(f"/interiors/{made['branch']}/files/{made['file']}" in u for u in w.asked), "the picture of the branch was not fetched"
+    page.keyboard.press("Escape")
+    page.locator("#waySolid [data-does=large]").click()
+    expect(page.locator("#festive")).to_be_visible()
+    page.evaluate("(id) => openBranch(id, 'Ahmedabad')", page.evaluate("() => state.authUser.tenant_id"))
+    w.open("tab-wayfinding")
+    expect(page.locator("#wayfindingBuildingStrip button", has_text="Raman Block")).to_be_visible()
+    expect(page.locator("#wayfindingBuildingStrip button", has_text="River Wing")).to_have_count(0)
+    assert not w.errors, w.errors
+
+
 def a_plan_that_is_being_drawn(browser: Browser) -> None:
     a = jobs.Window(browser, "institution-owner")
     a.page.evaluate(WANTS_IT)
@@ -572,7 +635,7 @@ def speed_without_a_graphics_chip(browser: Browser) -> None:
         w.close()
 
 
-CHECKS = [a_student_looks_at_a_building_and_walks_in_it, the_same_on_a_phone, somebody_walks_and_uses_things, an_institution_makes_a_building_its_own, a_plan_that_is_being_drawn, where_it_cannot_be_the_simple_view_is_there, with_all_details, the_file_to_try, speed_without_a_graphics_chip]
+CHECKS = [a_student_looks_at_a_building_and_walks_in_it, the_same_on_a_phone, somebody_walks_and_uses_things, an_institution_makes_a_building_its_own, a_building_of_a_branch_abroad_on_a_festival, a_plan_that_is_being_drawn, where_it_cannot_be_the_simple_view_is_there, with_all_details, the_file_to_try, speed_without_a_graphics_chip]
 
 
 def main() -> int:

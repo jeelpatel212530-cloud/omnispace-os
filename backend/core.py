@@ -234,7 +234,16 @@ def parse_campus_time(value: Any, org: Optional[Dict[str, Any]] = None) -> datet
         dt = datetime.fromisoformat(str(value).strip().replace("Z", "+00:00"))
     except ValueError:
         raise ValueError(f"'{value}' is not a date and time. Write it like 2027-01-05T09:00.") from None
-    return (dt if dt.tzinfo else dt.replace(tzinfo=campus_timezone(org))).astimezone(timezone.utc)
+    if dt.tzinfo:
+        return dt.astimezone(timezone.utc)
+    zone = campus_timezone(org)
+    at = dt.replace(tzinfo=zone).astimezone(timezone.utc)
+    if at.astimezone(zone).replace(tzinfo=None) != dt:  # the hour that is left out when summer time begins. Another hour than the one asked for is not booked in silence
+        later = at
+        while (later - timedelta(minutes=1)).astimezone(zone).utcoffset() == at.astimezone(zone).utcoffset():
+            later -= timedelta(minutes=1)
+        raise ValueError(f"There is no {dt:%H:%M} on {dt.day} {dt:%B}: the clocks go forward then. Choose a time from {later.astimezone(zone):%H:%M}.")
+    return at
 
 
 def campus_when(start: Any, end: Any, org: Optional[Dict[str, Any]] = None) -> str:
@@ -281,6 +290,10 @@ REPAIR_FOR_STUDENTS = ("ticket_id", "tenant_id", "space_id", "space_code", "asse
 
 def note_outsider(email: Optional[str]) -> None:
     _outsider.set(email)
+
+
+def outsider() -> Optional[str]:
+    return _outsider.get()
 
 
 def class_title(ev: Dict[str, Any]) -> str:
@@ -415,6 +428,9 @@ class OmniSpaceStore:
         self.exam_needs: Dict[str, Dict[str, Any]] = {}
         self.building_plans: Dict[str, Dict[str, Any]] = {}
         self.looks: Dict[str, Dict[str, Any]] = {}  # own logo and colour (backend/institution_parts.py)
+        self.year_events: Dict[str, Dict[str, Any]] = {}  # events of the year calendar, by institution (backend/year.py)
+        self.festive: Dict[str, Dict[str, Any]] = {}  # which animations run when, by institution (backend/festive.py)
+        self.festive_own: Dict[str, Dict[str, Any]] = {}  # animations that an institution has made itself
         self.tasks: Dict[str, Dict[str, Any]] = {}  # tasks of several steps (backend/supervisor.py)
         self.foresight: Dict[str, Dict[str, Any]] = {}  # by institution: finished weeks added up, and forecasts that were made (backend/foresight.py)
         self.building_models: Dict[str, Dict[str, Any]] = {}  # what was published last, backend/way_inside.py
@@ -443,14 +459,43 @@ class OmniSpaceStore:
         work = current_work.get()
         return work.view if work is not None and work.store is self and work.view is not None else self.shared_data
 
+    def peek(self, name: str) -> Any:
+        """A collection only to look at. Nothing is copied for this request, so nothing in it may be changed."""
+        data = self._data()
+        return data.peek(name) if data is not self.shared_data else data[name]
+
     # ------------------------------------------------------------------
     # Tenant-scoped helpers (RLS mirror)
     # ------------------------------------------------------------------
-    def _assert_tenant(self, tenant_id: str) -> Dict[str, Any]:
+    def known(self, tenant_id: str) -> Dict[str, Any]:
+        """The institution itself, without loading its rooms and classes."""
         org = self.organizations.get(tenant_id)
         if not org:
             raise TenantIsolationError("This institution is not known here.")
         return org
+
+    def _assert_tenant(self, tenant_id: str) -> Dict[str, Any]:
+        org = self.known(tenant_id)
+        self.wake(tenant_id)
+        return org
+
+    def wake(self, tenant_id: str) -> None:
+        """See everything of this institution. With very many institutions, those that nobody uses are not kept in memory (backend/persistence.py)."""
+        if self.persistence:
+            work = current_work.get()
+            if work is not None and work.store is self and work.view is not None:
+                work.wake(tenant_id)
+            else:
+                self.persistence.wake(self, tenant_id)
+
+    def count(self, name: str, tenant_id: str) -> int:
+        """How many records a collection has for an institution, without loading them. What was deleted does not count."""
+        work = current_work.get() if self.persistence else None
+        mine = work is not None and work.store is self and work.view is not None
+        resting = self.persistence.resting(self).get(tenant_id) if self.persistence else None
+        if resting is not None and not (mine and tenant_id not in work.view.resting):
+            return resting.get(name, 0)
+        return sum(1 for record in dict.values(self.peek(name)) if record["tenant_id"] == tenant_id and record.get("status") not in ("DELETED", "ARCHIVED"))
 
     def list_by_tenant(self, table: Dict[str, Dict[str, Any]], tenant_id: str) -> List[Dict[str, Any]]:
         self._assert_tenant(tenant_id)

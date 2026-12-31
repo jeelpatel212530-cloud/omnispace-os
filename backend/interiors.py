@@ -401,6 +401,23 @@ class Interiors:
         return [self.store.buildings[i["building_id"]]["name"] for i in self.store.interiors.values()
                 if i["tenant_id"] == tenant_id and file_id in files_in(i["content"]) and i["building_id"] in self.store.buildings]
 
+    def go_along(self, building_id: str, start: str, goal: str) -> None:
+        """The building moves to another branch (backend/branches.py): what was put into it goes too, with its files. A file that another building of the old branch needs is copied."""
+        kept = self.store.interiors.get(building_id)
+        if not kept:
+            return
+        known = self._files(start)
+        files = sorted(set(files_in(kept["content"])) & set(known))
+        elsewhere = {f for i in self.store.interiors.values() if i["tenant_id"] == start and i["building_id"] != building_id for f in files_in(i["content"])}
+        try:
+            self.files.check_room(goal, sum(known[f]["bytes"] for f in files), len(files), sum(known[f]["bytes"] for f in files if f in elsewhere))
+        except ValueError as exc:
+            raise ConflictError(f"The pictures, videos and sounds of this building do not fit there. {exc}") from exc
+        text = json.dumps({"content": kept["content"], "before": kept["before"]})
+        for file_id in files:
+            text = text.replace(file_id, self.files.hand_over(file_id, start, goal, file_id in elsewhere))
+        self.store.interiors[building_id] = {**kept, "tenant_id": goal, **json.loads(text)}
+
     def parts(self, tenant_id: str, building_id: str) -> List[Dict[str, Any]]:
         """The rooms of the published plan with the names of today. Empty if there is none."""
         model: Optional[Dict[str, Any]] = self.ways.model(tenant_id, building_id)["model"]

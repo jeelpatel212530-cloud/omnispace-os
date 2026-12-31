@@ -2,7 +2,7 @@
 
 Made by `scripts/make_reference.py` from the running app. The full description, with every field, is at `/openapi.json` of a server.
 
-346 operations in 58 parts.
+376 operations in 60 parts.
 
 - **Signing in:** the browser gets a cookie after the sign-in. A program sends `Authorization: Bearer <token>`. Sensors send `X-Connector-Key`.
 - **Institution:** `{target_tenant_id}` is the id of the institution. Somebody else's gives `403`.
@@ -124,6 +124,16 @@ Made by `scripts/make_reference.py` from the running app. The full description, 
 | `POST` | `/api/v1/bms/spaces/{space_id}/throttle` | Throttle Bms |
 | `POST` | `/api/v1/bms/unlock` | Unlock Bms |
 
+## Branches
+
+| | Address | What it does |
+|---|---|---|
+| `GET` | `/api/v1/branches/{target_tenant_id}` | All branches of the organisation with their local time, and what the person may do in each. |
+| `POST` | `/api/v1/branches/{target_tenant_id}` | A new branch, empty, with the plan and the settings of the organisation. Whoever is named as its admin gets that role when they sign in. |
+| `POST` | `/api/v1/branches/{target_tenant_id}/move-building` | A building of this branch, with its rooms and drawings, goes to another one. |
+| `PATCH` | `/api/v1/branches/{target_tenant_id}/{branch_id}` | Where a branch is, its time zone, its free days, and who may look around. Its own admin can do that, and the admins of the main branch. |
+| `POST` | `/api/v1/branches/{target_tenant_id}/{branch_id}/closed` | Nobody but the admins of the main branch gets into a closed branch. Nothing is deleted, and it can be opened again. |
+
 ## Building plans
 
 | | Address | What it does |
@@ -164,6 +174,36 @@ Made by `scripts/make_reference.py` from the running app. The full description, 
 | `DELETE` | `/api/v1/interiors/{target_tenant_id}/files/{file_id}` | Delete File |
 | `GET` | `/api/v1/interiors/{target_tenant_id}/files/{file_id}` | The file itself, for everybody of the institution. A player gets a video in parts. |
 | `GET` | `/api/v1/interiors/{target_tenant_id}/lists` | What can be chosen from in the editor. |
+
+## Calendar and animations
+
+| | Address | What it does |
+|---|---|---|
+| `GET` | `/api/v1/animations/{target_tenant_id}` | What is on now and in the next days. Each device draws it itself. |
+| `GET` | `/api/v1/animations/{target_tenant_id}/all` | For whoever decides: all animations with their days, the own ones, and ideas for the coming year with the source of each date. |
+| `POST` | `/api/v1/animations/{target_tenant_id}/own` | An animation of one's own: choices from lists, colours, words and small pictures. |
+| `PUT` | `/api/v1/animations/{target_tenant_id}/own/{own_id}` | Change Own |
+| `DELETE` | `/api/v1/animations/{target_tenant_id}/own/{own_id}` | Remove Own |
+| `GET` | `/api/v1/animations/{target_tenant_id}/own/{own_id}` | One own animation with its pictures. Its address holds when it was changed, so a device keeps it and asks only once. |
+| `POST` | `/api/v1/animations/{target_tenant_id}/runs` | An animation for some days, or one that follows an entry of the year calendar. |
+| `PUT` | `/api/v1/animations/{target_tenant_id}/runs/{run_id}` | Change Run |
+| `PATCH` | `/api/v1/animations/{target_tenant_id}/runs/{run_id}` | Off and on again, without losing what was chosen. |
+| `DELETE` | `/api/v1/animations/{target_tenant_id}/runs/{run_id}` | Remove Run |
+| `GET` | `/api/v1/kiosk/{target_tenant_id}/{space_id}/animations` | The same for the tablet at a door, with what an own animation needs. |
+| `GET` | `/api/v1/site-animations/all` | For whoever decides: all animations with their days, the own ones, and ideas for the coming year with the source of each date. |
+| `POST` | `/api/v1/site-animations/own` | An animation of one's own: choices from lists, colours, words and small pictures. |
+| `PUT` | `/api/v1/site-animations/own/{own_id}` | Change Own Site |
+| `DELETE` | `/api/v1/site-animations/own/{own_id}` | Remove Own Site |
+| `POST` | `/api/v1/site-animations/runs` | An animation for some days, or one that follows an entry of the year calendar. |
+| `PUT` | `/api/v1/site-animations/runs/{run_id}` | Change Run Site |
+| `PATCH` | `/api/v1/site-animations/runs/{run_id}` | Off and on again, without losing what was chosen. |
+| `DELETE` | `/api/v1/site-animations/runs/{run_id}` | Remove Run Site |
+| `GET` | `/api/v1/year/{target_tenant_id}` | The year calendar: days without classes, extra working days, weekly days off and events. |
+| `PUT` | `/api/v1/year/{target_tenant_id}` | In which month the year begins, and the days of the week without classes. |
+| `POST` | `/api/v1/year/{target_tenant_id}/entries` | A holiday, a vacation, an extra working day or an event. |
+| `PUT` | `/api/v1/year/{target_tenant_id}/entries/{day_id}` | Change Entry |
+| `DELETE` | `/api/v1/year/{target_tenant_id}/entries/{day_id}` | Remove Entry |
+| `POST` | `/api/v1/year/{target_tenant_id}/take` | Festivals and holidays from the list with checked dates, many at once. |
 
 ## Campus
 

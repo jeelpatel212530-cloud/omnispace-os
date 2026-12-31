@@ -207,17 +207,19 @@ def through_the_campus(model: str, embed: str, eyes: str, thinking: bool, work: 
     check("result" in done, f"200 classes get rooms, planned by this computer, in {time.monotonic() - began:.1f} s" + ("" if "result" in done else f": {done}"))
 
     note("\n| Question | Answer | Seconds | By | |\n|---|---|---|---|---|")
-    right = by_model = 0
+    right = by_model = wrong = 0  # wrong: said by the model itself
     for question, good in QUESTIONS:
         began = time.monotonic()
         said = admin.ask("POST", "/api/v1/copilot/chat", {"tenant_id": t, "role": "", "prompt": question})
         text, fits, its = str(said.get("response", said)), bool(re.search(good, str(said.get("response", "")), re.I)), said.get("llm_provider") == "local_llm"
-        right, by_model = right + fits, by_model + its
+        right, by_model, wrong = right + fits, by_model + its, wrong + (its and not fits)
         note(f"| {question} | {re.sub(r'[|\n]+', ' ', text)[:300]} | {time.monotonic() - began:.1f} | {'model' if its else 'rules'} | {'right' if fits else '**wrong**'} |")
     note("")
     said = f"questions over the campus: {by_model} of {len(QUESTIONS)} answered by the model, {right} right"
     if by_model < 3 and not fast:
         note(f"- **too slow** without a graphics card: {said}. The others got the answer of the rules")
+    elif by_model < len(QUESTIONS) and not fast:  # some ran out of time: what it did say has to be as good as with a card, one wrong at most
+        check(wrong <= 1, f"{said}, {wrong} wrong by the model. The others needed more than the 90 seconds")
     else:
         check(by_model >= 3 and right >= 4, said)
     c = admin.ask("GET", f"/api/v1/connectors/{t}/computers")["computers"][0]

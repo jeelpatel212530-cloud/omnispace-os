@@ -42,6 +42,13 @@ Google Maps, which then knows what Google Maps knows.
 - Changing needs the right *Change how buildings look in 3D* (the admin, or whoever has it). A model only proposes, a program checks each step, and a person saves.
 - New: videos may come from any https address that the institution names (`media-src https:`). That server then learns the internet address of whoever presses play; the page says so before. Scripts and requests to other places stay forbidden, and the 3D takes no picture from another address.
 
+## The year calendar and the animations, 30 December
+
+- What an institution adds to an animation is choices from lists, colours, words and small pictures (PNG, JPEG, WebP; no SVG). Words are put on the page as text. There is no place for a program or an address.
+- An animation is read only by people of that institution and by its own door tablets. Only who may change how the institution looks can change it; only the platform owner changes the sign-in page.
+- Where an institution allows the platform team to change things, that now covers its year calendar, as it covered the days without classes before. Its animations stay with its own admin.
+- A visitor who has not signed in still causes one question to the server, who is signed in; the answer now also holds what is shown on the sign-in page.
+
 ## Open
 
 - `X-Forwarded-For` behind Render: the owner has to compare the shown address once after the deploy ([first_deploy_render.md](first_deploy_render.md)).

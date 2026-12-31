@@ -126,6 +126,8 @@ class TestClosedByDefault(InstitutionCase):
         dash = self.call("GET", "/api/v1/governance/master-owner/dashboard", self.owner)
         self.assertEqual(dash.status_code, 200)
         self.assertEqual({o["tenant_id"]: o["your_access"] for o in dash.json()["organisation_registry"]}[OTHER], "CLOSED")
+        shown = self.call("GET", "/api/v1/state", self.team, tenant_id=HOME).json()["organizations"]  # a platform admin has the list from here: "Ask for access", not "Open"
+        self.assertEqual({o["tenant_id"]: o["your_access"] for o in shown}[OTHER], "CLOSED")
         made = self.call("POST", "/api/v1/orgs/provision", self.owner, {"name": "New College", "deployment_tier": "SAAS", "preferred_cloud": "AWS", "admin_email": "head@new.example"})
         self.assertEqual(made.status_code, 200, made.text)
         self.db.update_user_role("owner@example.com", "STANDARD_USER", OTHER)
@@ -190,6 +192,15 @@ class TestInstitutionDecides(InstitutionCase):
         self.assertEqual(self.call("POST", "/api/v1/work-orders", self.owner, order).status_code, 403)
         self.allow(can_change=True)
         self.assertEqual(self.call("POST", "/api/v1/work-orders", self.owner, order).status_code, 200)
+
+    def test_the_year_calendar_goes_with_the_timetable_and_the_animations_stay_with_the_admin(self) -> None:
+        entry = {"kind": "event", "name": "Annual function", "first_day": "2027-02-13"}
+        run = {"scene": "stage", "first_day": "2027-02-13", "last_day": "2027-02-13", "strip": True}
+        self.allow(can_change=False)
+        self.assertEqual(self.call("POST", f"/api/v1/year/{OTHER}/entries", self.owner, entry).status_code, 403)
+        self.allow(can_change=True)
+        self.assertEqual(self.call("POST", f"/api/v1/year/{OTHER}/entries", self.owner, entry).status_code, 200)
+        self.assertEqual(self.call("POST", f"/api/v1/animations/{OTHER}/runs", self.owner, run).status_code, 403)
 
     def test_even_full_permission_leaves_people_and_keys_to_the_institution(self) -> None:
         self.allow(can_change=True)

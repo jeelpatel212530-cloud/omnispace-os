@@ -218,11 +218,14 @@ def how_large(sheet: Dict[str, Any], said: Dict[int, Said], length: float = 0.0)
 
 def hard_to_read(sheet: Dict[str, Any], metre: float) -> bool:
     """
-    A building is made of rooms. One or two spaces alone, many that are too small to stand in, or rooms as large as halls all over: then the walls were not understood.
+    A building is made of rooms. One or two spaces alone that leave a part of it open, many that are too small to stand in, or rooms as large as halls all over: then the walls were not understood.
     It finds the worst cases only: the small rooms of a hostel look like pieces of a wall, and a warning that is often wrong is not read.
     """
     areas = sorted(sum(b[2] * b[3] for b in room) / metre ** 2 for room in sheet["rooms"])
-    return len(areas) < 3 or sum(a < 3 for a in areas) >= 0.3 * len(areas) or (len(areas) > 9 and areas[len(areas) // 2] > 100)
+    boxes = [b for room in sheet["rooms"] for b in room]
+    whole = (max(b[0] + b[2] for b in boxes) - min(b[0] for b in boxes)) * (max(b[1] + b[3] for b in boxes) - min(b[1] for b in boxes)) if boxes else 0.0
+    simple = len(areas) == len(boxes) == 2 and sum(b[2] * b[3] for b in boxes) > 0.85 * whole  # two rooms and nothing else
+    return len(areas) < 3 and not simple or sum(a < 3 for a in areas) >= 0.3 * len(areas) or (len(areas) > 9 and areas[len(areas) // 2] > 100)
 
 
 def _snapped(values: Iterable[float], tolerance: float) -> Callable[[float], float]:

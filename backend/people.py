@@ -11,6 +11,7 @@ from __future__ import annotations
 from typing import Any, Dict, List, Optional
 
 from backend import audit_trail
+from backend.branches import family, related
 from backend.auth import MASTER_ROLES, ORG_ASSIGNABLE_ROLES, AuthManager
 from backend.database import DatabaseUnavailableError
 from backend.governance import GovernanceEngine
@@ -51,7 +52,7 @@ class People:
         raise DatabaseUnavailableError("Your account is being changed. Please try again in a moment.")
 
     def check_free(self, email: str, tenant_id: str = "") -> None:
-        """One address belongs to one place: refuse it for `tenant_id` (or the platform team) if it is used elsewhere."""
+        """One address belongs to one organisation: refuse it for `tenant_id` (or the platform team) if it is used elsewhere. In several branches of one it may be."""
         email = email.strip().lower()
         if "@" not in email.strip("@"):
             raise ValueError("Give a valid email address.")
@@ -61,17 +62,21 @@ class People:
             places.add(invitation["tenant_id"])
         if email == self.auth.master_owner_email or self.governance.master_admin_status(email):
             places.add("platform")
-        if places - {tenant_id}:
+        orgs = self.governance.store.peek("organizations")
+        if any(place != tenant_id and not related(orgs, place, tenant_id) for place in places):
             raise ValueError("This address is already used in another institution or by the platform team. Please use a different one.")
 
     def with_joined(self, tenant_id: str, members: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         """Mark who has signed in at least once."""
-        accounts = {u["email"].lower() for u in self.persistence.list_users(tenant_id=tenant_id)}
+        orgs = self.governance.store.peek("organizations")
+        accounts = {u["email"].lower() for branch in family(orgs, tenant_id) for u in self.persistence.list_users(tenant_id=branch)}
         return [{**m, "joined": m["email"].lower() in accounts} for m in members]
 
     def check_an_admin_remains(self, tenant_id: str, email: str) -> None:
         """Refuse a change that would leave the institution with nobody who can manage it."""
         email = email.strip().lower()
+        if self.governance.store.peek("organizations").get(tenant_id, {}).get("group"):
+            return  # the admins of the main branch look after it
         accounts = [u for u in self.persistence.list_users(tenant_id=tenant_id) if u["role"] in ORG_ASSIGNABLE_ROLES]
         # Someone who was invited but never signed in cannot manage anything yet.
         people = accounts or [m for m in self.governance.members(tenant_id) if m.get("status") == "ACTIVE"]

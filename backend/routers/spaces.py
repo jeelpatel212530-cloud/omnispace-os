@@ -26,10 +26,12 @@ from backend.deps import (
     asset_wo_engine,
     attendance,
     bms_engine,
+    branches,
     building_plans,
     cloud_backups,
     copilot_agent,
     days_off,
+    festive,
     etl_engine,
     governance_engine,
     grid_engine,
@@ -602,11 +604,12 @@ def get_state(tenant_id: str = Query("horizon-univ"), request: Request = None) -
         return {
             "persistence": persistence.status(),
             "ai_copilot": copilot_agent.status(org),
-            "organizations": list(store.organizations.values()) if sees_all_orgs else [org],
+            "organizations": ([{**o, "your_access": governance_engine.access_status(o["tenant_id"], viewer_role)} if signed_in else o for o in store.organizations.values()] if sees_all_orgs else [org]),
             "active_org": org,
             "timezone": campus_timezone_name(org),
             "parts_off": institution_parts.off(org),
             "closed_tabs": institution_parts.closed_tabs(org),
+            "branch": branches.for_the_page(tenant_id, _current_session(request) if signed_in else None, viewer_role),
             "adapters": AdapterRegistry.describe_tier(
                 org["deployment_tier"], org["ai_copilot_mode"], org["wifi_polling_enabled"]
             ),
@@ -815,7 +818,9 @@ def add_days_off(req: DayOffReq, request: Request) -> Dict[str, Any]:
 def remove_days_off(day_id: str, request: Request, tenant_id: str = Query(...)) -> Dict[str, Any]:
     try:
         _, role = _authorize(request, tenant_id)
-        return days_off.remove(tenant_id, role, day_id)
+        done = days_off.remove(tenant_id, role, day_id)
+        festive.forget_entry(tenant_id, day_id)  # an animation that followed it
+        return done
     except Exception as exc:
         _handle_err(exc)
 

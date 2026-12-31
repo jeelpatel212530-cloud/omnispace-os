@@ -9,7 +9,8 @@ You run the institution in OmniSpace. Facility managers do much of the daily wor
 3. **People.** *People and permissions*: invite people and give each one a role. Single rights can be given or taken on top of that. A head of department can make roles for their own people, never with more than they may do themselves. [extra_roles.md](extra_roles.md)
 4. **Position and entrance of each building.** *Find your way*, *Change* the building. Stand at its door with your phone and press *Take the position of this device*. After that Google Maps leads people there. *Add another place* there: parking, playground, hostel, cafe, pool and others ([places.md](places.md)).
 5. **A computer of your own, if you like.** *Our institution*, *Computers of our institution*: it works out large plans and can run a language model, so that a small server is enough. [campus_computers.md](campus_computers.md)
-6. **Parts.** *Records and settings*, *Parts and plan*: switch off what you do not need. Nothing is deleted. [parts_and_plans.md](parts_and_plans.md)
+6. **Branches, if you have campuses in other places.** *Our institution*, *Campuses in other places*: each one gets its own buildings, people and local time. [branches.md](branches.md)
+7. **Parts.** *Records and settings*, *Parts and plan*: switch off what you do not need. Nothing is deleted. [parts_and_plans.md](parts_and_plans.md)
 
 ## What only you decide
 
@@ -29,6 +30,10 @@ You can give several of these to somebody else as an extra right.
 ## Jobs with several steps
 
 *Tasks and approvals* prepares a building, an exam timetable, rooms or a report from one sentence. It makes drafts and checks them. Nothing changes on the campus before you say yes. [tasks.md](tasks.md)
+
+## The year, festivals and events
+
+*Year calendar* holds holidays, vacations, weekly days off, extra working days and events with their hours and place. Festivals can be taken from a list with checked dates. An entry can bring an animation along, and you can make your own from drawings, colours and pictures: *Our institution* > *Animations*. It can also fill the whole page for a few seconds, once a day, when somebody opens OmniSpace; you can try that with *See it* and leave it off. Nothing is shown before you choose it. [year_and_animations.md](year_and_animations.md)
 
 ## Every week
 

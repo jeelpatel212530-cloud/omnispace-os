@@ -114,7 +114,7 @@ def slow_sign_in_still_gives_the_right_page(browser: Browser) -> None:
 
 
 def each_role_sees_what_it_can_use(browser: Browser) -> None:
-    everybody = {"tab-command", "tab-qr", "tab-scheduler", "tab-exams", "tab-wayfinding", "tab-assets", "tab-ai", "tab-spatial-stage5", "tab-org-vault"}
+    everybody = {"tab-command", "tab-qr", "tab-scheduler", "tab-year", "tab-exams", "tab-wayfinding", "tab-assets", "tab-ai", "tab-spatial-stage5", "tab-org-vault"}
     want = {
         "student": everybody,
         "teacher": everybody | {"tab-vertical-ops"},
@@ -557,6 +557,12 @@ def timetable_files_are_looked_at_first(browser: Browser) -> None:
     expect(out).to_contain_text("Nothing has been imported yet")
     page.get_by_role("button", name="Import this timetable").click()
     expect(out).to_contain_text("2 classes added")
+    text = form.locator('[name="csv_text"]')
+    text.fill("course_code,room_code,day,start_time,end_time,expected_headcount\nBOT-101,A103,Mon,06:00,07:00,29")  # only the number of people is another one
+    page.get_by_role("button", name="Look at it first").click()
+    expect(out).to_contain_text("2 already there (2 to correct)")
+    page.get_by_role("button", name="Import this timetable").click()
+    expect(out).to_contain_text("2 already there (2 with corrections)")
     page.set_input_files("#icsFile", {"name": "t.ics", "mimeType": "text/calendar", "buffer": (
         "BEGIN:VCALENDAR\nVERSION:2.0\nBEGIN:VEVENT\nUID:e2e-1\nDTSTART:20270601T040000Z\nDTEND:20270601T050000Z\nSUMMARY:Botany\nLOCATION:A103\nEND:VEVENT\n"
         "BEGIN:VEVENT\nUID:e2e-2\nDTSTART:20270601T040000Z\nDTEND:20270601T050000Z\nSUMMARY:Lost\nLOCATION:Room 999\nEND:VEVENT\nEND:VCALENDAR").encode()})
@@ -1741,6 +1747,15 @@ def door_tablet(browser: Browser) -> None:
     tablet.goto(link)  # pasted into the same tab, where only the part after "#" changes
     expect(tablet.locator("#kioskRoomCode")).to_contain_text(code)
     expect(tablet.locator("#kioskStatusPill")).to_have_text("Free")
+    # nothing lies over the buttons, on small tablets and with large letters (Gemini, 31 December: the voice button did at 200 %)
+    for width, height in ((1280, 800), (1024, 600), (800, 1280), (800, 480), (680, 425), (680, 330), (390, 844)):
+        tablet.set_viewport_size({"width": width, "height": height})
+        hidden = tablet.evaluate("""() => [...document.querySelectorAll(".kiosk-actions button, .kiosk-voice-orb")].filter((b) => b.getClientRects().length).filter((b) => {
+          b.scrollIntoView({ block: "nearest" }); const r = b.getBoundingClientRect();
+          return ![0.2, 0.5, 0.8].every((x) => [0.2, 0.5, 0.8].every((y) => b.contains(document.elementFromPoint(r.left + r.width * x, r.top + r.height * y))));
+        }).map((b) => b.id)""")
+        assert not hidden, f"covered at {width} x {height}: {hidden}"
+    tablet.set_viewport_size(LAPTOP)
     # Cancel cancels
     before = m.page.evaluate("() => state.data.work_orders.length")
     tablet.click("#btnKioskFault")
@@ -2175,13 +2190,183 @@ def signing_in_with_a_password_on_an_own_server(browser: Browser) -> None:
             server.wait(timeout=15)
 
 
+# ---- branches in other places ---------------------------------------------------------------
+def a_branch_in_another_country(browser: Browser) -> None:
+    """An admin with one campus adds one in London and one in New York, fills London, and a student looks around there."""
+    admin = Window(browser, "institution-owner")
+    page = admin.page
+    assert "tab-branches" not in admin.sections(), "one campus, and still a section for branches"
+    expect(page.locator("#branchButton")).to_be_hidden()
+    admin.open("tab-org-vault")
+    page.click("#branchStart button")
+    expect(page.locator("#branchesFirst")).to_contain_text("First say where you are")
+    page.click('#branchesFirst [data-act="editBranch"]')
+    form = page.locator("dialog.window form")
+    form.locator("[name=name]").fill("Ahmedabad")
+    form.locator("[name=country]").select_option("IN")
+    assert form.locator("[name=timezone]").input_value() == "Asia/Kolkata", "a country with one time zone, and it was not chosen"
+    form.get_by_role("button", name="Save").click()
+    expect(page.locator("#branchesFirst")).to_contain_text("Add your first branch")
+
+    def add(name: str, country: str, zone: str = "", email: str = "") -> None:
+        page.locator('#tab-branches [data-act="addBranch"]:visible').first.click()
+        form.locator("[name=name]").fill(name)
+        form.locator("[name=country]").select_option(country)
+        if zone:
+            assert form.locator("[name=timezone]").input_value() == "", f"{country} has several time zones, and one was chosen without asking"
+            form.locator("[name=timezone]").select_option(zone)
+        form.locator("[name=admin_email]").fill(email)
+        form.get_by_role("button", name="Add it").click()
+        expect(page.locator("#branchList h3", has_text=name)).to_be_visible(timeout=10000)
+        expect(page.locator("dialog.window")).to_have_count(0)
+
+    add("London", "GB")
+    add("New York", "US", "America/New_York")
+    expect(page.locator("#branchesCount")).to_have_text("3 branches in 3 countries")
+    expect(page.locator("#branchMap .branch-dot")).to_have_count(3)
+    assert "tab-branches" in admin.sections()
+    box = page.locator("#branchMap").bounding_box()
+    dot = page.locator("#branchMap .branch-dot", has=page.locator("title", has_text="London")).locator("circle").last.bounding_box()
+    assert 0.46 < (dot["x"] + dot["width"] / 2 - box["x"]) / box["width"] < 0.54, f"London is not in the middle of the map: {dot} in {box}"
+    london = page.locator(".branch-card", has=page.locator("h3", has_text="London"))
+    there = page.evaluate("() => new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', hour: '2-digit', minute: '2-digit' }).format(new Date())")
+    assert there[:2] in london.inner_text(), f"{there} is not on the card: {london.inner_text()}"
+
+    london.get_by_role("button", name="Open", exact=True).click()
+    expect(page.locator("#branchButton")).to_contain_text("London")
+    expect(page.locator("#firstStep")).to_contain_text("add your first building")
+    page.evaluate("""async () => {
+      const { building } = await send("POST", `/api/v1/campus/${here()}/buildings`, { name: "Thames House", floors_count: 1 });
+      await send("POST", `/api/v1/spatial/${here()}/units`, { building_id: building.building_id, floor_number: 1, code: "T101", name: "River room", capacity: 40 });
+      await refreshState();
+    }""")
+    expect(page.locator("#roomMap .room")).to_have_count(1)
+    assert page.evaluate("() => clock(new Date())")[:2] == there[:2] or there.endswith("59"), "the page does not use London's clock"
+    page.reload()
+    expect(page.locator("#branchButton")).to_contain_text("London", timeout=10000)  # still there after a reload
+    page.click("#branchButton")
+    page.locator(".branch-card", has=page.locator("h3", has_text="Ahmedabad")).get_by_role("button", name="Open", exact=True).click()
+    expect(page.locator("#branchButton")).to_contain_text("Ahmedabad")
+    assert page.locator("#roomMap .room").count() > 5
+    assert not admin.errors, admin.errors
+    admin.close()
+
+    phone = Window(browser, "student", PHONE)
+    page = phone.page
+    phone.open("tab-branches")
+    assert page.evaluate("() => document.documentElement.scrollWidth - innerWidth") <= 1, "the branches are wider than the phone"
+    expect(page.locator("#btnAddBranch")).to_be_hidden()
+    page.locator("#branchMap .branch-dot", has=page.locator("title", has_text="London")).locator("circle").first.tap()
+    expect(page.locator(".branch-card")).to_have_count(1)
+    page.locator(".branch-card").get_by_role("button", name="Open", exact=True).click()
+    expect(page.locator("#roomMap .room strong")).to_have_text("T101")
+    page.click("#btnMenu")
+    expect(page.locator("#authControls")).to_contain_text("Visitor in this branch")
+    page.keyboard.press("Escape")
+    expect(page.locator("#voiceTopbarBtn")).to_be_hidden()  # visitors ask in writing
+    seen = phone.sections()
+    assert set(seen) == {"tab-command", "tab-scheduler", "tab-wayfinding", "tab-ai", "tab-spatial-stage5", "tab-branches"}, seen
+    for section in seen:
+        phone.open(section)
+        page.wait_for_timeout(600)
+        wide, low, bare = (page.evaluate(what) for what in (TOO_WIDE, TOO_LOW, NO_LABEL))
+        assert wide["page"] <= 0 and not wide["found"] and not low and not bare, f"{section}: {wide}, too low {low}, without a label {bare}"
+    phone.open("tab-ai")
+    page.fill("#chatPrompt", "Which rooms are free in Ahmedabad?")
+    page.keyboard.press("Enter")
+    expect(page.locator("#chatHistory")).to_contain_text("Ahmedabad (", timeout=10000)
+    assert not phone.errors, phone.errors
+    phone.close()
+
+    admin = Window(browser, "institution-owner")
+    admin.open("tab-branches")
+    admin.page.locator(".branch-card", has=admin.page.locator("h3", has_text="New York")).get_by_role("button", name="Close", exact=True).click()
+    admin.page.get_by_role("button", name="Close it").click()
+    expect(admin.page.locator(".branch-card", has=admin.page.locator("h3", has_text="New York"))).to_contain_text("Closed")
+    expect(admin.page.locator("#branchMap .branch-dot")).to_have_count(2)
+    assert not admin.errors, admin.errors
+    admin.close()
+
+
+def the_page_to_try_branches(browser: Browser) -> None:
+    """scripts/make_branches_tryout.py: one file, also inside another page that gives it no rights, on a phone."""
+    with tempfile.TemporaryDirectory() as folder:
+        file = Path(folder) / "try.html"
+        subprocess.run([sys.executable, str(ROOT / "scripts" / "make_branches_tryout.py"), str(file)], check=True, env={**os.environ, "PYTHONPATH": str(ROOT)}, timeout=120)
+        for size in (LAPTOP, PHONE):
+            context = browser.new_context(viewport=size, is_mobile=size is PHONE, has_touch=size is PHONE)
+            outer = context.new_page()
+            errors: list[str] = []
+            outer.on("pageerror", lambda e, errors=errors: errors.append(str(e)))
+            outer.on("request", lambda r, errors=errors: errors.append(f"asked for {r.url[:100]}") if r.url.startswith("http") else None)
+            outer.set_content('<style>body{margin:0}iframe{border:0;width:100vw;height:100vh}</style><iframe sandbox="allow-scripts"></iframe>')
+            outer.evaluate("(text) => { document.querySelector('iframe').srcdoc = text; }", file.read_text())
+            inner = outer.frame_locator("iframe")
+            expect(inner.locator("#branchesCount")).to_have_text("16 branches in 14 countries", timeout=20000)
+            assert inner.locator("#branchMap .branch-dot").count() >= 8
+            wide = outer.frames[1].evaluate(TOO_WIDE)
+            assert wide["page"] <= 0 and not wide["found"], wide
+            inner.locator(".branch-card", has=inner.locator("h3", has_text="Tokyo")).get_by_role("button", name="Open", exact=True).click()
+            expect(inner.locator("#branchButton")).to_contain_text("Tokyo")
+            expect(inner.locator("#roomMap .room").first).to_be_visible()
+            unanswered = outer.frames[1].evaluate("() => window.unanswered")
+            assert not unanswered and not errors, f"{unanswered} {errors}"
+            context.close()
+
+
+def the_focus_goes_back_to_the_button(browser: Browser) -> None:
+    """Whoever uses the keyboard goes on where they were when a window closes, and is not sent to the top of the page."""
+    w = Window(browser, "institution-owner")
+    page = w.open("tab-year")
+    at = "() => document.activeElement.dataset.act || document.activeElement.tagName"
+    add = page.locator("#tab-year .section-head [data-act='yearAdd']")
+    for close in ("Escape", "Cancel"):
+        add.focus()
+        page.keyboard.press("Enter")
+        window = page.locator("dialog.window[open]")
+        expect(window).to_be_visible()
+        page.keyboard.press("Tab")
+        page.keyboard.press("Escape") if close == "Escape" else window.get_by_role("button", name="Cancel").press("Enter")
+        expect(window).to_have_count(0)
+        page.wait_for_timeout(200)
+        assert page.evaluate(at) == "yearAdd", f"{close}: {page.evaluate(at)}"
+    # a question that the action waits for
+    page.evaluate("""() => { actions.probeAsk = async () => { await new Promise((r) => setTimeout(r, 100)); await ask("Really?", "", "Yes"); };
+      document.querySelector("#tab-year .section-head").insertAdjacentHTML("beforeend", '<button type="button" data-act="probeAsk">Probe</button>'); }""")
+    page.locator("[data-act='probeAsk']").focus()
+    page.keyboard.press("Enter")
+    expect(page.locator("dialog.window[open]")).to_be_visible()
+    page.keyboard.press("Escape")
+    page.wait_for_timeout(300)
+    assert page.evaluate(at) == "probeAsk", page.evaluate(at)
+    assert not w.errors, w.errors
+
+
+def the_section_is_called_after_what_is_left(browser: Browser) -> None:
+    w = Window(browser, "institution-owner")
+    page = w.page
+    tab, off = page.locator('[data-tab="tab-vertical-ops"]').first, "async (off) => { await send('PUT', `/api/v1/institution/${here()}/parts`, { parts_off: off }); await refreshState(); }"
+    try:
+        page.evaluate(off, ["visitors"])
+        page.reload()
+        expect(tab).to_have_text("Shifts")
+        expect(page.locator("#h-visitors")).to_have_text("Shifts")
+    finally:
+        page.evaluate(off, [])
+    page.reload()
+    expect(tab).to_have_text("Visitors and shifts")
+    w.close()
+
+
 CHECKS = [
+    the_focus_goes_back_to_the_button, the_section_is_called_after_what_is_left,
     signed_out_shows_and_asks_nothing, every_role_loads_only_its_own_institution, slow_sign_in_still_gives_the_right_page, each_role_sees_what_it_can_use,
     signing_out_leaves_nothing, nothing_is_too_wide_on_a_phone, first_room_is_on_the_first_phone_screen, the_counters_add_up, works_with_the_keyboard,
     teacher_uses_and_frees_a_room, a_room_in_use_is_asked_for, door_code_opens_the_room_on_a_phone, qr_codes_occupy_and_free_a_room, booking_clash_and_cancel, timetable_by_day_and_week, a_holiday_makes_a_pause, rooms_for_many_classes_and_the_admin_approves, a_building_from_words_to_the_campus, a_drawing_becomes_a_building, exams_from_the_list_to_the_timetable, students_have_a_seat_and_more_time, the_assistant_answers_from_a_document_and_asks_before_it_cancels, the_admin_sees_who_changed_what, the_agent_moves_a_class_and_takes_it_back, signing_in_with_a_password_on_an_own_server, timetable_files_are_looked_at_first, own_data_is_found_and_brought_in, every_building_has_the_same_numbers,
     attendance_from_the_list_to_the_report, parts_plan_and_look, tasks_of_several_steps, looking_ahead_and_what_if, a_code_in_class_a_correction_and_a_forecast, empty_rooms_are_freed_and_given_back, own_storage_with_a_key_that_does_not_work,
     student_reports_a_fault_and_staff_repair_it, buildings_and_rooms_are_changed_and_deleted, places_are_added_found_and_booked, shifts_equipment_and_walking_times, visitor_from_request_to_leaving, advanced_tools_answer_in_words, admin_runs_the_institution, extra_rights_count_at_once, a_head_makes_roles_for_their_people, no_right_opens_a_page_that_is_refused, the_admin_chooses_who_answers_questions, voice_is_loaded_when_it_is_used,
     everything_has_a_name_for_a_screen_reader, platform_asks_and_the_admin_sees_it_first, new_institution_gets_one_first_step, door_tablet, nothing_from_the_data_runs_as_a_script,
+    a_branch_in_another_country, the_page_to_try_branches,
 ]
 
 

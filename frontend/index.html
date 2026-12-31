@@ -7,8 +7,8 @@
   <link rel="manifest" href="/manifest.json" />
   <meta name="theme-color" content="#111a2e" />
   <link rel="icon" href="/static/badges/shadow-wolf.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="/static/building_play.css?v=b3c046c2c4a3" />
-  <link rel="stylesheet" href="/static/styles.css?v=b3c046c2c4a3" />
+  <link rel="stylesheet" href="/static/building_play.css?v=99f3f76f98d3" />
+  <link rel="stylesheet" href="/static/styles.css?v=99f3f76f98d3" />
 </head>
 <body class="signed-out">
   <a class="skip-link" href="#main">Go to the content</a>
@@ -17,15 +17,24 @@
     <h1 class="brand"><span class="logo-dot" aria-hidden="true"></span>OmniSpace</h1>
     <img id="tenantLogo" class="tenant-logo hidden" alt="" />
     <strong id="tenantName" class="tenant-name hidden"></strong>
+    <button type="button" id="branchButton" class="btn small branch-button hidden" data-act="section" data-tab="tab-branches"></button>
     <label id="tenantPick" class="tenant-pick hidden"><span class="sr-only">Institution</span><select id="tenantSelect"></select></label>
     <span class="topbar-end">
       <button type="button" id="dbBadge" class="badge HEALTHY"></button>
       <span id="sseLiveBadge" class="badge hidden" role="status"></span>
-      <button type="button" id="voiceTopbarBtn" class="voice-topbar-btn voice-state-idle" data-may="chat" title="Ask by voice (Alt+V)">
+      <button type="button" id="voiceTopbarBtn" class="voice-topbar-btn voice-state-idle" data-may="voice" title="Ask by voice (Alt+V)">
         <span class="voice-orb-dot" aria-hidden="true"></span><span id="voiceTopbarStatus">Voice</span>
       </button>
     </span>
   </header>
+
+  <canvas id="festiveBehind" class="festive-behind hidden" aria-hidden="true"></canvas>
+  <aside id="festive" class="festive hidden" aria-label="Today and soon">
+    <canvas id="festiveCanvas" aria-hidden="true"></canvas>
+    <p class="festive-words"><strong id="festiveWords"></strong><span id="festiveMore"></span></p>
+    <button type="button" id="festiveMove" class="festive-button hidden"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="go" d="M8 5l11 7-11 7z" /><path class="halt" d="M7 5h4v14H7zM13 5h4v14h-4z" /></svg></button>
+    <button type="button" id="festiveHide" class="festive-button" aria-label="Hide this for today" title="Hide this for today"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4.6L4.6 6l6 6-6 6L6 19.4l6-6 6 6 1.4-1.4-6-6 6-6L18 4.6l-6 6z" /></svg></button>
+  </aside>
 
   <section id="signInNotice" class="card sign-in hidden" aria-label="Sign in">
     <h2>Sign in to see your campus</h2>
@@ -46,6 +55,7 @@
         <button type="button" class="tab" data-tab="tab-command">Rooms</button>
         <button type="button" class="tab" data-tab="tab-qr">QR codes</button>
         <button type="button" class="tab" data-tab="tab-scheduler">Timetable and booking</button>
+        <button type="button" class="tab" data-tab="tab-year">Year calendar</button>
         <button type="button" class="tab" data-tab="tab-allocation">Rooms for classes</button>
         <button type="button" class="tab" data-tab="tab-exams">Exams</button>
         <button type="button" class="tab" data-tab="tab-wayfinding">Find your way</button>
@@ -62,6 +72,7 @@
         <button type="button" class="tab" data-tab="tab-foresight">Look ahead</button>
       </div>
       <div class="nav-group"><h2>Institution</h2>
+        <button type="button" class="tab" data-tab="tab-branches">Branches</button>
         <button type="button" class="tab" data-tab="tab-org-vault">Our institution</button>
         <button type="button" class="tab" data-tab="tab-governance">People and permissions</button>
       </div>
@@ -73,7 +84,9 @@
     <div class="account">
       <label id="viewAs" class="hidden">See the app as <select id="roleSelect"></select></label>
       <p id="viewAsNote" class="muted small hidden">You are looking with another role. Your own rights have not changed.</p>
-      <button type="button" id="voiceWakeToggleBtn" class="btn small" data-may="chat" title="Listen all the time for “Hey OmniSpace”">Listen for “Hey OmniSpace”</button>
+      <button type="button" id="voiceWakeToggleBtn" class="btn small" data-may="voice" title="Listen all the time for “Hey OmniSpace”">Listen for “Hey OmniSpace”</button>
+      <label id="animationsPick">Animations <select id="animationsSelect"><option value="">Moving</option><option value="still">Standing still</option><option value="off">Switched off</option></select></label>
+      <button type="button" id="festiveAgain" class="btn small hidden">See today's opening again</button>
       <div id="authControls"></div>
     </div>
   </nav>
@@ -329,7 +342,7 @@
           <details><summary>More choices, and who can look after rooms</summary>
             <div class="form-grid"><label>Students for one invigilator <input name="seats_per_invigilator" type="number" min="5" max="500" required /></label>
               <label>Seats in one row, for the seating plan <input name="per_row" type="number" min="1" max="60" required /></label>
-              <label class="check full"><input type="checkbox" name="sundays" /> Exams also on Sundays</label>
+              <label class="check full"><input type="checkbox" name="sundays" /> Exams also on the weekly day off</label>
               <label class="check full"><input type="checkbox" name="only_exam_rooms" /> Only in rooms that are marked for exams</label></div>
             <p class="muted">Choose who can look after a room. If you choose nobody, all teachers can.</p><div id="examTeachers" class="form-grid three"></div>
             <h4>Who is not there on a day</h4><ul id="examAway" class="rows plain"></ul>
@@ -814,7 +827,35 @@
       </div>
     </section>
 
+    <!-- YEAR CALENDAR -->
+    <section id="tab-year" class="panel" aria-labelledby="h-year">
+      <div class="section-head"><h2 id="h-year" tabindex="-1">Year calendar</h2>
+        <div class="inline-actions" data-may="daysOff">
+          <button type="button" class="btn primary" data-act="yearAdd">Add a day or an event</button>
+          <button type="button" class="btn" data-act="yearTake">Add festivals and holidays</button>
+          <button type="button" class="btn" data-act="yearPattern">Weekly days off</button>
+        </div>
+      </div>
+      <div class="filters"><div class="date-steps"><button type="button" class="btn" data-act="yearStep" data-by="-1" aria-label="The year before">‹</button><button type="button" class="btn" data-act="yearStep" data-by="0">This year</button><button type="button" class="btn" data-act="yearStep" data-by="1" aria-label="The year after">›</button></div>
+        <strong id="yearName" role="status"></strong><span id="yearWeek" class="muted"></span></div>
+      <ul class="year-key" aria-label="What the colours mean"><li><i class="off"></i> No classes</li><li><i class="rest"></i> Weekly day off</li><li><i class="work"></i> Extra working day</li><li><i class="event"></i> Event</li></ul>
+      <div id="yearMonths" class="year-months"></div>
+      <section class="card"><h3>What is in this year</h3><ul id="yearList" class="rows"></ul></section>
+    </section>
+
     <!-- OUR INSTITUTION -->
+    <section id="tab-branches" class="panel" aria-labelledby="h-branches">
+      <div class="section-head"><h2 id="h-branches" tabindex="-1">Branches</h2><span id="branchesCount" class="muted"></span>
+        <span class="inline-actions"><button type="button" id="btnMoveBuilding" class="btn hidden" data-act="moveBuilding">Move a building</button><button type="button" id="btnAddBranch" class="btn primary hidden" data-act="addBranch">Add a branch</button></span></div>
+      <div id="branchesFirst"></div>
+      <section id="branchMapCard" class="card hidden" aria-label="Map of the branches">
+        <svg id="branchMap" class="branch-map" viewBox="-1800 -840 3600 1420" role="group" aria-label="World map. Every dot is a branch, and the list below has the same branches"></svg>
+        <p class="muted small branch-legend"><span class="branch-key is-day"></span> Day there <span class="branch-key is-night"></span> Night there <span class="branch-key is-here"></span> You are here</p></section>
+      <div id="branchFilters" class="filters hidden"><label class="search">Search <input id="branchSearch" type="search" placeholder="Name, city or department" /></label><label class="search">Country <select id="branchCountry"></select></label></div>
+      <p id="branchesNear" class="hidden"><button type="button" class="link" data-act="allBranches">Show all branches again</button></p>
+      <ul id="branchList" class="branch-list"></ul><p id="branchesMore" class="muted"></p>
+    </section>
+
     <section id="tab-org-vault" class="panel" aria-labelledby="h-institution">
       <div class="section-head"><h2 id="h-institution" tabindex="-1">Our institution</h2></div>
       <div class="grid-2">
@@ -822,6 +863,7 @@
           <section class="card" data-may="editProfile"><h3>Logo and colour</h3>
             <form id="lookForm" class="form-grid"><label>Logo, 60 KB at most <input name="logo" type="file" accept="image/png,image/jpeg,image/webp" /></label><label>Colour of the buttons <input name="colour" type="color" value="#2563eb" /></label>
               <div class="inline-actions full"><button type="submit" class="btn primary">Save</button><button type="button" class="btn" data-act="lookReset">Back to the look of OmniSpace</button></div></form></section>
+          <section class="card" data-may="editProfile" id="ourAnimations"></section>
           <section class="card"><div id="ovProfilePreview"></div>
             <details data-may="editProfile"><summary>Change this</summary>
               <form id="ovOrgProfileForm" class="form-grid">
@@ -833,6 +875,9 @@
                 <label>X <input name="twitter_x" type="url" /></label><label>Facebook <input name="facebook" type="url" /></label><label>GitHub <input name="github" type="url" /></label>
                 <div class="full"><button type="submit" class="btn primary">Save</button></div></form></details>
           </section>
+          <section id="branchStart" class="card" data-may="addBranches"><h3>Campuses in other places</h3>
+            <p class="muted">Does your institution have branches in other cities or countries? Each one can have its own buildings, departments, people and local time, all under one name.</p>
+            <button type="button" class="btn small" data-act="section" data-tab="tab-branches">Add a branch</button></section>
           <section class="card" data-may="sensorKeys"><h3>Computers of our institution</h3>
             <p class="muted">Your own computers can do the heavy work: plan rooms and exams, and run your own language model on their graphics card. Then OmniSpace itself needs only a small server, and what is asked stays with you. Plans in 3D are drawn by the device that shows them.</p>
             <ul id="campusComputers" class="rows"></ul><p id="campusModelHint" class="notice hidden">One of them has a language model. To let it answer, choose "Language model on our own server" under Records and settings.</p>
@@ -975,6 +1020,7 @@
           <form id="emblemForm" class="form-grid"><label>Change the emblem of <select name="target" id="govBadgeTargetSelect"></select></label><label>Its name <input name="emblem_name" maxlength="60" /></label>
             <label>Picture <input id="govBadgeFileInput" type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" /></label><label>Or its web address <input name="logo_url" /></label>
             <div class="inline-actions full"><button type="submit" class="btn primary">Save the emblem</button><button type="button" class="btn" data-act="emblemReset">Put back the first one</button></div></form></details>
+        <section class="card" data-may="platformOwner" id="siteAnimations"></section>
         <details class="card" data-may="platformOwner"><summary><strong>What happened on the platform</strong></summary><ul id="govPlatformAuditList" class="rows plain"></ul></details>
       </div>
     </section>
@@ -1071,51 +1117,56 @@
     </div>
   </div>
 
-  <script src="/static/roles.js?v=b3c046c2c4a3"></script>
-  <script src="/static/ui.js?v=b3c046c2c4a3"></script>
-  <script src="/static/app.js?v=b3c046c2c4a3"></script>
-  <script src="/static/rooms.js?v=b3c046c2c4a3"></script>
-  <script src="/static/qr.js?v=b3c046c2c4a3"></script>
-  <script src="/static/bookings.js?v=b3c046c2c4a3"></script>
-  <script src="/static/agent.js?v=b3c046c2c4a3"></script>
-  <script src="/static/allocation.js?v=b3c046c2c4a3"></script>
-  <script src="/static/exams.js?v=b3c046c2c4a3"></script>
-  <script src="/static/sources.js?v=b3c046c2c4a3"></script>
+  <script src="/static/roles.js?v=99f3f76f98d3"></script>
+  <script src="/static/ui.js?v=99f3f76f98d3"></script>
+  <script src="/static/app.js?v=99f3f76f98d3"></script>
+  <script src="/static/rooms.js?v=99f3f76f98d3"></script>
+  <script src="/static/qr.js?v=99f3f76f98d3"></script>
+  <script src="/static/bookings.js?v=99f3f76f98d3"></script>
+  <script src="/static/agent.js?v=99f3f76f98d3"></script>
+  <script src="/static/allocation.js?v=99f3f76f98d3"></script>
+  <script src="/static/exams.js?v=99f3f76f98d3"></script>
+  <script src="/static/sources.js?v=99f3f76f98d3"></script>
   <script type="text/plain" class="for-3d" data-src="/static/vendor/three-0.188.0.min.js"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_shapes.js?v=b3c046c2c4a3"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_furniture.js?v=b3c046c2c4a3"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_light.js?v=b3c046c2c4a3"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_fine.js?v=b3c046c2c4a3"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_pictures.js?v=b3c046c2c4a3"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_walk.js?v=b3c046c2c4a3"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_live.js?v=b3c046c2c4a3"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_inside.js?v=b3c046c2c4a3"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_own.js?v=b3c046c2c4a3"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_3d.js?v=b3c046c2c4a3"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_rules.js?v=b3c046c2c4a3"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_play.js?v=b3c046c2c4a3"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_editor.js?v=b3c046c2c4a3"></script>
-  <script src="/static/plan_view.js?v=b3c046c2c4a3"></script>
-  <script src="/static/places.js?v=b3c046c2c4a3"></script>
-  <script src="/static/buildings.js?v=b3c046c2c4a3"></script>
-  <script src="/static/building_plans.js?v=b3c046c2c4a3"></script>
-  <script src="/static/way.js?v=b3c046c2c4a3"></script>
-  <script src="/static/foresight.js?v=b3c046c2c4a3"></script>
-  <script src="/static/tasks.js?v=b3c046c2c4a3"></script>
-  <script src="/static/parts.js?v=b3c046c2c4a3"></script>
-  <script src="/static/attendance.js?v=b3c046c2c4a3"></script>
-  <script src="/static/repairs.js?v=b3c046c2c4a3"></script>
-  <script src="/static/visitors.js?v=b3c046c2c4a3"></script>
-  <script src="/static/assistant.js?v=b3c046c2c4a3"></script>
-  <script src="/static/computers.js?v=b3c046c2c4a3"></script>
-  <script src="/static/institution.js?v=b3c046c2c4a3"></script>
-  <script src="/static/people.js?v=b3c046c2c4a3"></script>
-  <script src="/static/platform.js?v=b3c046c2c4a3"></script>
-  <script src="/static/platform_access.js?v=b3c046c2c4a3"></script>
-  <script src="/static/advanced.js?v=b3c046c2c4a3"></script>
-  <script src="/static/workspace_spatial.js?v=b3c046c2c4a3"></script>
-  <script src="/static/vertical_and_upgrades.js?v=b3c046c2c4a3"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_shapes.js?v=99f3f76f98d3"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_furniture.js?v=99f3f76f98d3"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_light.js?v=99f3f76f98d3"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_fine.js?v=99f3f76f98d3"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_pictures.js?v=99f3f76f98d3"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_walk.js?v=99f3f76f98d3"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_live.js?v=99f3f76f98d3"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_inside.js?v=99f3f76f98d3"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_own.js?v=99f3f76f98d3"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_3d.js?v=99f3f76f98d3"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_rules.js?v=99f3f76f98d3"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_play.js?v=99f3f76f98d3"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_editor.js?v=99f3f76f98d3"></script>
+  <script src="/static/plan_view.js?v=99f3f76f98d3"></script>
+  <script src="/static/places.js?v=99f3f76f98d3"></script>
+  <script src="/static/buildings.js?v=99f3f76f98d3"></script>
+  <script src="/static/building_plans.js?v=99f3f76f98d3"></script>
+  <script src="/static/way.js?v=99f3f76f98d3"></script>
+  <script src="/static/foresight.js?v=99f3f76f98d3"></script>
+  <script src="/static/tasks.js?v=99f3f76f98d3"></script>
+  <script src="/static/parts.js?v=99f3f76f98d3"></script>
+  <script src="/static/festive.js?v=99f3f76f98d3"></script>
+  <script src="/static/festive_edit.js?v=99f3f76f98d3"></script>
+  <script src="/static/year.js?v=99f3f76f98d3"></script>
+  <script src="/static/attendance.js?v=99f3f76f98d3"></script>
+  <script src="/static/repairs.js?v=99f3f76f98d3"></script>
+  <script src="/static/visitors.js?v=99f3f76f98d3"></script>
+  <script src="/static/assistant.js?v=99f3f76f98d3"></script>
+  <script src="/static/computers.js?v=99f3f76f98d3"></script>
+  <script src="/static/branches.js?v=99f3f76f98d3"></script>
+  <script src="/static/institution.js?v=99f3f76f98d3"></script>
+  <script src="/static/people.js?v=99f3f76f98d3"></script>
+  <script src="/static/platform.js?v=99f3f76f98d3"></script>
+  <script src="/static/platform_access.js?v=99f3f76f98d3"></script>
+  <script src="/static/advanced.js?v=99f3f76f98d3"></script>
+  <script src="/static/workspace_spatial.js?v=99f3f76f98d3"></script>
+  <script src="/static/vertical_and_upgrades.js?v=99f3f76f98d3"></script>
   <!-- Loaded by app.js the first time somebody uses the voice assistant. -->
-  <script type="text/plain" id="voiceScript" data-src="/static/voice_assistant.js?v=b3c046c2c4a3"></script>
+  <script type="text/plain" id="festiveScript" data-src="/static/festive_draw.js?v=99f3f76f98d3"></script>
+  <script type="text/plain" id="voiceScript" data-src="/static/voice_assistant.js?v=99f3f76f98d3"></script>
 </body>
 </html>

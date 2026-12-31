@@ -43,6 +43,7 @@ def _raised(*roles: str, to: str) -> Dict[str, str]:
 ORG, SLA, GATE = "/api/v1/governance/org/{target_tenant_id}", "/api/v1/sla/{target_tenant_id}", "/api/v1/gatepasses/{target_tenant_id}"
 CAMPUS, SPATIAL, ATT = "/api/v1/campus/{target_tenant_id}", "/api/v1/spatial/{target_tenant_id}", "/api/v1/attendance/{target_tenant_id}"
 WORK, EXAMS = "/api/v1/org-workspace/{target_tenant_id}", "/api/v1/exams/{target_tenant_id}"
+YEAR = "/api/v1/year/{target_tenant_id}"
 DESIGNS = "/api/v1/building-plans/{target_tenant_id}"
 INSIDE = "/api/v1/interiors/{target_tenant_id}"
 ROOMS = "/api/v1/room-plans/{target_tenant_id}"
@@ -58,10 +59,11 @@ RIGHTS: Tuple[Right, ...] = (
         {}, _raised(MEMBER, TEACHER, MANAGER, to=ADMIN),
         ("POST /api/v1/scheduler/book", "POST /api/v1/scheduler/ask-for-room")),
     Right(
-        "manage_timetable", "Rooms and timetable", "Change the timetable", "Read in a timetable, cancel classes of others, enter days without classes, plan exams, give out rooms. Teachers can read in a calendar file anyway.",
+        "manage_timetable", "Rooms and timetable", "Change the timetable", "Read in a timetable, cancel classes of others, look after the year calendar and the days without classes, plan exams, give out rooms. Teachers can read in a calendar file anyway.",
         {TEACHER: "PART", MANAGER: "YES"}, _raised(MEMBER, TEACHER, to=MANAGER),
         ("POST /api/v1/etl/sanitize-csv", "POST /api/v1/connectors/calendar/ics-import", "POST /api/v1/scheduler/days-off",
          "DELETE /api/v1/scheduler/days-off/{day_id}", "DELETE /api/v1/scheduler/events/{event_id}",
+         f"PUT {YEAR}", f"POST {YEAR}/entries", f"PUT {YEAR}/entries/{{day_id}}", f"DELETE {YEAR}/entries/{{day_id}}", f"POST {YEAR}/take",
          f"GET {EXAMS}", f"GET {EXAMS}/plans/{{plan_id}}/plan.csv", f"POST {EXAMS}/read-file", f"POST {EXAMS}/plans", f"PUT {EXAMS}/plans/{{plan_id}}",
          f"DELETE {EXAMS}/plans/{{plan_id}}", f"POST {EXAMS}/plans/{{plan_id}}/solve", f"POST {EXAMS}/plans/{{plan_id}}/copy", f"POST {EXAMS}/plans/{{plan_id}}/ask-approval", f"POST {EXAMS}/plans/{{plan_id}}/send-back",
          f"GET {ROOMS}", f"POST {ROOMS}/read-file", f"POST {ROOMS}/from-timetable", f"POST {ROOMS}/plans", f"PUT {ROOMS}/plans/{{plan_id}}", f"DELETE {ROOMS}/plans/{{plan_id}}",

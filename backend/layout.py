@@ -70,9 +70,12 @@ class OwnRecords(dict):
     def __getitem__(self, key: str) -> Any:
         value = super().__getitem__(key)
         if key not in self.touched:
-            value = copy_value(value)
+            value = self._own(key, value)
             self[key] = value
         return value
+
+    def _own(self, _key: str, value: Any) -> Any:
+        return copy_value(value)
 
     def __setitem__(self, key: str, value: Any) -> None:
         self.touched[key] = None
@@ -91,7 +94,7 @@ class OwnRecords(dict):
     def _each(self) -> Iterator[Tuple[str, Any]]:
         for key, value in super().items():
             if key not in self.touched:
-                value = copy_value(value)
+                value = self._own(key, value)
                 self[key] = value
             yield key, value
 
@@ -137,6 +140,19 @@ class OwnRecords(dict):
 
     def __reduce__(self) -> Any:
         return dict, (dict(self),)
+
+
+class OwnSections(OwnRecords):
+    """One request's own copy of governance_state. Of the people of other institutions, who can be thousands, nothing is copied."""
+
+    def _own(self, key: str, value: Any) -> Any:
+        return OwnRecords(value) if key in Governance.PER_INSTITUTION else copy_value(value)
+
+    def __deepcopy__(self, _memo: Any) -> Dict[str, Any]:
+        return {key: copy_value(dict(value)) if isinstance(value, OwnRecords) else copy_value(value) for key, value in self.items()}
+
+    def __reduce__(self) -> Any:
+        return dict, (self.__deepcopy__(None),)
 
 
 class _Items(ItemsView):  # type: ignore[type-arg]
@@ -197,6 +213,10 @@ class Records:
                 del data[key]
         return data
 
+    def without(self, data: Dict[str, Any], tenants: Any) -> Dict[str, Any]:
+        """For what is in memory only while it is needed: the data without these institutions."""
+        return {key: record for key, record in data.items() if self.institution(key, record) not in tenants}
+
 
 class Classes(dict):
     """The timetable, with a list of which classes are on which day. Only Timetable.apply() makes one."""
@@ -246,6 +266,12 @@ class Timetable(Records):
         now.by_day = {**old_days, **{slot: frozenset(ids) for slot, ids in days.items()}}
         return now
 
+    @staticmethod
+    def without(data: Dict[str, Any], tenants: Any) -> Dict[str, Any]:
+        kept = Classes({key: record for key, record in data.items() if record["tenant_id"] not in tenants})
+        kept.by_day = {slot: ids for slot, ids in getattr(data, "by_day", {}).items() if slot[0] not in tenants}
+        return kept
+
 
 def class_ids(classes: Dict[str, Any], tenant_id: str, start: datetime, end: datetime) -> Iterable[str]:
     """Ids of all classes that may take place between two times. Some may turn out not to: look at each."""
@@ -262,6 +288,12 @@ def class_ids(classes: Dict[str, Any], tenant_id: str, start: datetime, end: dat
         found.update(dict.fromkeys(shared.by_day.get((tenant_id, day), ())))
     found.update(dict.fromkeys(getattr(classes, "touched", ())))  # made or moved by this very request
     return [key for key in found if key in classes]
+
+
+def of_institutions(name: str, data: Dict[str, Any], tenants: Any) -> Dict[str, Any]:
+    """The records of a collection in ON_DEMAND that belong to these institutions."""
+    owner = COLLECTIONS[name].institution
+    return {key: record for key, record in dict.items(data) if owner(key, record) in tenants}
 
 
 class RecordsWithin:
@@ -369,7 +401,7 @@ class Governance:
         "org_permission_history": ("id", True),
     }
 
-    own = staticmethod(copy_value)
+    own = staticmethod(OwnSections)
 
     def changes(self, old: Dict[str, Any], new: Dict[str, Any]) -> List[Row]:
         rows: List[Row] = []
@@ -508,6 +540,9 @@ COLLECTIONS: Dict[str, Any] = {
     "exam_needs": Records(_by_key),  # backend/exam_seats.py, encrypted
     "tasks": Records(_by_field),  # backend/supervisor.py
     "looks": Records(_by_key),  # backend/institution_parts.py
+    "year_events": Records(_by_key),  # backend/year.py
+    "festive": Records(_by_key),  # backend/festive.py: which animations run when. The platform's own row is for the sign-in page
+    "festive_own": Records(_by_field),  # with their small pictures
     "foresight": Records(_by_key),  # backend/foresight.py
     "building_plans": Records(_by_field),  # backend/building_plans.py
     "building_models": Records(_by_field),  # backend/way_inside.py
@@ -550,6 +585,13 @@ LOGS: Dict[str, Log] = {
 
 PARTS: Dict[str, Any] = {**COLLECTIONS, **LOGS}
 NOT_IN_MEMORY = [name for name, log in LOGS.items() if not log.in_memory]
+
+
+# What is large, and needed only while somebody works with that institution. backend/persistence.py loads it when it is asked for once there is
+# more than fits. Everything else is always in memory, so a branch can be found, counted, signed in to and reminded of late repairs at any time.
+ON_DEMAND = frozenset((
+    "floors", "zones", "spaces", "space_live_state", "schedules", "assets", "exam_plans", "building_plans", "building_models",
+    "building_plan_versions", "building_plan_pictures", "room_plans", "knowledge_documents", "student_groups", "attendance_records", "attendance_totals", "staff_days"))
 
 
 def empty_data() -> Dict[str, Any]:
@@ -615,10 +657,28 @@ def parts_that_differ(old: Dict[str, Any], new: Dict[str, Any]) -> List[str]:
 class Working:
     """The store's data as one request sees it: private copies, made only of the parts it uses."""
 
-    def __init__(self, base: Dict[str, Any], reading: bool = False) -> None:
+    def __init__(self, base: Dict[str, Any], reading: bool = False, resting: Any = frozenset()) -> None:
         self.base = base
         self.reading = reading
         self.mine: Dict[str, Any] = {}
+        self.resting = set(resting)  # institutions of which this request does not see everything
+
+    def add(self, tenant_id: str, shared: Dict[str, Any]) -> None:
+        """What was just loaded for an institution, as if it had been there from the start."""
+        base = dict(self.base)
+        for name in ON_DEMAND:
+            rows = of_institutions(name, shared[name], (tenant_id,))
+            if not rows:
+                continue
+            base[name] = COLLECTIONS[name].apply(base[name], [(tenant_id, key, record) for key, record in rows.items()])
+            mine = self.mine.get(name)
+            if mine is not None:
+                for key, record in rows.items():
+                    if key not in mine and key not in mine.touched:
+                        dict.__setitem__(mine, key, record)
+                mine.shared = base[name]
+        self.base = base
+        self.resting.discard(tenant_id)
 
     def __getitem__(self, name: str) -> Any:
         if name not in self.mine:
@@ -629,6 +689,10 @@ class Working:
 
     def __setitem__(self, name: str, value: Any) -> None:
         self.mine[name] = value
+
+    def peek(self, name: str) -> Any:
+        """Only to look at: with what this request has changed, but without a copy if it has none yet."""
+        return self.mine.get(name, self.base[name])
 
     def changes(self, refused: bool = False) -> Changes:
         return differences(self.base, self.mine, refused)

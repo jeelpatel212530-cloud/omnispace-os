@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import base64
+import os
 from datetime import timedelta
 from unittest.mock import patch
+from zoneinfo import ZoneInfo
 
 from backend import deps
 from backend.aws_probe import HttpResponse
@@ -396,8 +398,12 @@ class TestFollowingTheSource(RoundTwoCase):
 
     def test_a_list_that_begins_tomorrow_says_nothing_about_today(self) -> None:
         now = self.at(0).astimezone(campus_timezone())
-        if now.hour >= 23:
-            self.skipTest("there is no coming class today any more")
+        if now.hour >= 23:  # no class can come today any more, so this campus lies elsewhere, where the day still has hours left
+            elsewhere = next(z for z in ("Asia/Tokyo", "America/New_York", "Europe/London") if self.at(0).astimezone(ZoneInfo(z)).hour < 22)
+            moved = patch.dict(os.environ, {"CAMPUS_TIMEZONE": elsewhere})
+            moved.start()
+            self.addCleanup(moved.stop)
+            now = self.at(0).astimezone(campus_timezone())
         self.connect_dates(1, 2, 3)
         columns = {k: v for k, v in self.plan()["columns"].items() if k != "day"} | {"date": "Day"}
         today = ["Today", "A102", now.date().isoformat(), "23:00", "23:30", ""]

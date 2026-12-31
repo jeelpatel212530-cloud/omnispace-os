@@ -98,5 +98,7 @@ So: a clean PDF, a CAD file or a straight scan of a modern plan gives a good sta
 
 - Every room is a rectangle. A round room, or one with many corners, becomes the largest rectangle inside of it and is marked. Wings at an angle are found badly.
 - Furniture that touches the walls can cut a room in two. Rooms without a wall between them become one.
+- One closed space alone is no plan, because the frame of a page looks the same. Two rooms are enough, also without doors and words. Of 360 bare drawings with two to four rooms (thin and thick walls, double lines, with and without doors) 321 are read as they are drawn (31 December 2026), before 211. Most of the others
+  have words that touch a wall or a door.
 - Upper floors are laid with their upper left corner on that of the ground floor. If a floor is smaller, move it.
 - A photo of a building from outside does not show its rooms. Describe such a building in words.

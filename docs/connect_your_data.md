@@ -64,7 +64,7 @@ before: the preview says which of the two it takes and lets the admin choose. A1
 **A list of rooms for each building.** If the list has no column for the building, the admin says it once for the whole list; a sheet or a file that
 is called "Block C" is suggested. Several sheets of the same kind are read together, and each is the building (or the floor) it is called after.
 
-**Holidays.** The admin or the facility manager enters them under *Timetable > Days without classes* (`backend/days_off.py`). Weekly classes make
+**Holidays.** The admin or the facility manager enters them under *Year calendar*, or under *Timetable > Days without classes* (`backend/days_off.py`, [year_and_animations.md](year_and_animations.md)). Weekly classes make
 a pause on them: rooms are free, attendance is not expected, a timetable that is read later knows the day, and everything comes back when the
 day is taken off the list. What was planned for that very day stays: a booking, an exam, a line with a date, a single event of a calendar.
 Whoever says last when a class takes place decides: a weekly timetable that replaces a list with dates makes the pause again.

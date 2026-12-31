@@ -12,7 +12,8 @@ from fastapi.responses import Response
 from pydantic import Field
 
 from backend import interiors as rules
-from backend.deps import ORG_ADMIN_ROLES, _authorize, _handle_err, interiors, own_files, require_access
+from backend.core import TenantIsolationError
+from backend.deps import ORG_ADMIN_ROLES, _authorize, _current_session, _handle_err, interiors, own_files, require_access
 from backend.routers.body import Body, FileText
 
 router = APIRouter(tags=["buildings in 3D"], dependencies=[Depends(require_access)])
@@ -127,6 +128,8 @@ def file_content(target_tenant_id: str, file_id: str, request: Request) -> Respo
     try:
         _authorize(request, target_tenant_id)
         about = own_files.one(target_tenant_id, file_id)
+        if (_current_session(request) or {}).get("visiting") and not interiors.uses(target_tenant_id, file_id):
+            raise TenantIsolationError("This file is not there any more.")  # a draft of another branch is not theirs to see
         data = own_files.content(target_tenant_id, file_id)
         headers = {"Cache-Control": "private, max-age=604800, immutable", "Accept-Ranges": "bytes", "Content-Security-Policy": "default-src 'none'; sandbox"}
         asked = re.fullmatch(r"bytes=(\d*)-(\d*)", request.headers.get("range", ""))

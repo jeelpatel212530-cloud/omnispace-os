@@ -104,7 +104,7 @@ from place to place without the walk, and sound is off until somebody switches i
 **In your own words.** *Say what you would like*, or tell the assistant "put our logo over the entrance of the Science Block". Simple sentences are read by rules (`backend/interior_words.py`), the others by the model the institution has chosen, if there is one.
 The model only names things from the same lists, a program checks each of them, and the result is a draft that a person looks at and saves. Without any model the editor does everything.
 
-**Files.** Pictures (PNG, JPG, WebP, GIF; made smaller and written anew, so nothing hidden comes along), MP4 videos with H.264 up to 6 MB, MP3 and WAV up to 1.5 MB, together 20 MB for an institution (`INTERIOR_VIDEO_MB`, `INTERIOR_FILES_MB`). No SVG here. Only
+**Files.** Pictures (PNG, JPG, WebP, GIF; made smaller and written anew, so nothing hidden comes along), MP4 videos with H.264 up to 6 MB, MP3 and WAV up to 1.5 MB, together 20 MB for an institution and 100 MB for all branches of an organisation (`INTERIOR_VIDEO_MB`, `INTERIOR_FILES_MB`, `INTERIOR_FILES_MB_ALL_BRANCHES`). No SVG here. Only
 people of the institution can load them. They are kept in the database, because a free server forgets its disk at each restart.
 **Longer videos stay with you:** give the https address of an MP4 file on your own server. It is asked for only when somebody presses play, and the page says from which address it comes, because that server then sees the visitor's internet address. Pages of video
 services (YouTube and others) are not shown inside; a rule can offer them as a link.

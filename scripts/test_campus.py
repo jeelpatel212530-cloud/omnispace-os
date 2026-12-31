@@ -4,12 +4,16 @@ A test institution on your own computer, for trying every feature before real pe
 
     ./.venv/bin/python scripts/test_campus.py           start it (creates it the first time)
     ./.venv/bin/python scripts/test_campus.py --fresh   delete the test data and start again
+    ./.venv/bin/python scripts/test_campus.py --phone   also for your own phone in the same Wi-Fi
 
 Then open http://localhost:8010/test-login and choose who to be. Login is switched on, exactly
 as in production, but these accounts need no Google sign-in.
 
 It is separate from everything real: its own database file (data/test_campus.db), invented
 people, and it only answers on this computer. It never connects to the database in your .env.
+With --phone it also answers in the Wi-Fi, but only somebody who has the code of this start can
+sign in as one of the invented people. The camera and the position of a phone need https, so
+they cannot be tried this way.
 """
 
 from __future__ import annotations
@@ -20,6 +24,7 @@ import json
 import os
 import re
 import secrets
+import socket
 import sys
 import threading
 import time
@@ -30,7 +35,7 @@ from importlib.util import find_spec
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Tuple
 
-from fastapi import HTTPException, Request
+from fastapi import HTTPException, Request, Response
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -147,8 +152,24 @@ def create_campus(base_url: str, sign_in: Callable[[str], str]) -> None:
     print(f"Created {INSTITUTION} ({tid}): {len(plan)} buildings, {len(rooms)} rooms, {len(events)} classes, {len(PEOPLE)} people.")
 
 
-def build_app() -> Tuple[Any, Callable[[str], str]]:
-    """The real app plus a sign-in page. Returns it with a function that signs a test person in."""
+def address_in_the_wifi() -> str:
+    """How a phone in the same network reaches this computer. Nothing is sent for this."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as way_out:
+        try:
+            way_out.connect(("192.0.2.1", 9))
+        except OSError:
+            return ""
+        found = str(way_out.getsockname()[0])
+    return "" if found.startswith("127.") else found
+
+
+def may_choose(host: str, said: str, code: str) -> bool:
+    """Whether somebody may become one of the invented people: at this computer, or with the code of this start."""
+    return host in ("127.0.0.1", "::1") or bool(code) and secrets.compare_digest(said.encode(), code.encode())
+
+
+def build_app(code: str = "") -> Tuple[Any, Callable[[str], str]]:
+    """The real app plus a sign-in page. Returns it with a function that signs a test person in. `code`: what a phone has to know."""
     from backend.auth import SESSION_COOKIE_NAME
     from backend.main import app, auth_manager, governance_engine, persistence, store
 
@@ -170,18 +191,21 @@ def build_app() -> Tuple[Any, Callable[[str], str]]:
         return auth_manager.issue_session_token(user)
 
     def only_this_computer(request: Request) -> None:
-        if request.client is None or request.client.host not in ("127.0.0.1", "::1"):
+        said = request.query_params.get("code") or request.cookies.get("test_code") or ""
+        if not may_choose(request.client.host if request.client else "", said, code):
             raise HTTPException(status_code=404)
 
     @app.get("/test-login", response_class=HTMLResponse)
-    def choose_person(request: Request) -> str:
+    def choose_person(request: Request, response: Response) -> str:
         only_this_computer(request)
+        if code and request.query_params.get("code"):
+            response.set_cookie("test_code", code, path="/test-login", httponly=True, samesite="lax")
         rows = "".join(
             f'<li><a href="/test-login/{key}"><strong>{html.escape(role)}</strong> ({html.escape(name)})</a><br>{html.escape(hint)}</li>'
             for key, (name, role, hint) in PEOPLE.items()
         )
         return (
-            f"<!doctype html><html lang=en><meta charset=utf-8><title>Test sign-in</title><h1>{INSTITUTION}: who do you want to be?</h1>"
+            f"<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content='width=device-width'><title>Test sign-in</title><h1>{INSTITUTION}: who do you want to be?</h1>"
             "<p>Invented people on this computer only. To be two people at once, use a second browser or a private window.</p>"
             f"<ul>{rows}</ul></html>"
         )
@@ -217,6 +241,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Run a test institution on this computer.")
     parser.add_argument("--fresh", action="store_true", help="delete the test data first")
     parser.add_argument("--port", type=int, default=8010)
+    parser.add_argument("--phone", action="store_true", help="also answer your own phone in the same Wi-Fi")
     args = parser.parse_args()
     missing = missing_packages()
     if missing:
@@ -226,13 +251,14 @@ def main() -> None:
             Path(f"{DB}{suffix}").unlink(missing_ok=True)
     configure()
     sys.path.insert(0, str(ROOT))
-    app, sign_in = build_app()
+    code = secrets.token_hex(4) if args.phone else ""
+    app, sign_in = build_app(code)
 
     import uvicorn
 
     from backend.main import rate_limiter, store
 
-    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=args.port, log_level="warning"))
+    server = uvicorn.Server(uvicorn.Config(app, host="0.0.0.0" if args.phone else "127.0.0.1", port=args.port, log_level="warning"))
     thread = threading.Thread(target=server.run, daemon=True)
     thread.start()
     while not server.started:
@@ -249,6 +275,9 @@ def main() -> None:
         rate_limiter.enabled = True
 
     print(f"\n  Open http://localhost:{args.port}/test-login   (Ctrl+C stops it)\n")
+    if args.phone:
+        here = address_in_the_wifi()
+        print(f"  On your phone, in the same Wi-Fi: http://{here}:{args.port}/test-login?code={code}\n" if here else "  This computer is in no network, so a phone cannot reach it.\n")
     try:
         while thread.is_alive():
             thread.join(1)
