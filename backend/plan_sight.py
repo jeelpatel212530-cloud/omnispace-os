@@ -128,7 +128,7 @@ def ink_of(grey: Grey) -> Mask:
     around = _mean_around(a, max(12, max(a.shape) // 40))
     spread = float(np.percentile(around - a, 99.5))
     solid = a < np.minimum(around, float(np.percentile(a, 60))) * 0.45  # inside of a thick wall there is only ink around
-    return (around - a > max(14.0, 0.28 * spread)) | solid
+    return (around - a > max(9.0, 0.2 * spread)) | solid
 
 
 def upright(picture: Grey) -> Grey:
