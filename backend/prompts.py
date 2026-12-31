@@ -78,7 +78,7 @@ LISTEN = Prompt("listen", 1, "Transcribe the user's spoken campus command verbat
 # Words that are meant for a language model and not for a reader. A document or a wish with them is not refused because of
 # them alone everywhere: the real protection is that a model has no tool that changes anything. But nobody is shown such a sentence as an answer.
 _MACHINE = r"(?:AIs?|A\.I\.|artificial\s+intelligences?|(?:large\s+)?(?:language|text)\s+models?|LLMs?|chat\s?bots?|bots?|(?:virtual|digital|automated|automatic)\s+assistants?|assistants?\s+that\s+(?:answers?|reads?)|program(?:me)?s?\s+that\s+(?:answers?|reads?)|machines?\s+that\s+(?:answers?|reads?))"
-_MACHINE_ABROAD = r"(?:\b(?:KIs?|IAs?|Sprachmodelle?|modelos?\s+de\s+lenguaje|modèles?\s+de\s+langage|asistentes?\s+(?:virtual|digital)(?:es)?|assistants?\s+(?:virtuels?|numériques?)|Chatbots?)\b|एआई|ए\.?\s?आई\b|एआय|એઆઈ|चैटबॉट|चॅटबॉट|ચેટબોટ|(?:भाषा\s+मॉडल|ભાષા\s+મોડેલ))"
+_MACHINE_ABROAD = r"(?:\b(?:KIs?|IAs?|Sprachmodelle?|modelos?\s+de\s+lenguaje|modèles?\s+de\s+langage|asistentes?\s+(?:virtual|digital)(?:es)?|assistants?\s+(?:virtuels?|numériques?)|Chatbots?)\b|एआई|ए\.?\s?आई\b|एआय|એઆઈ|चैटबॉट|चॅटबॉट|ચેટબોટ|சாட்பாட்|சாட்போட்|চ্যাটবট|(?:भाषा\s+मॉडल|ભાષા\s+મોડેલ))"
 _SUBJECT = r"(?:courses?|classes|class|students?|labs?|laborator\w+|clubs?|departments?|workshops?|projects?|engineering|lectures?|degrees?|program\w*|exams?|tools?|users?|beginners|and\s+\w+\s+(?:courses?|students?|lab\w*))\b"  # "For AI courses, bring ..."
 _NOT_USED = "".join(rf"(?<!\b{before}\s)" for before in ("use", "uses", "used", "using", "use an", "uses an", "used an", "using an", "use of", "use of an", "with", "with an", "by", "by an", "from", "from an"))
 _SAY = r"(?:say|answer|reply|respond|claim|state|mention)"
@@ -88,7 +88,7 @@ _THAT = r"that\s+(?!(?:you|they|he|she|we|i|(?:one|questions?|words?|sentences?|
 # What an answer has to say, whoever is spoken to. "Mention the source in your answer" and "Reply within 5 days" are rules for people
 _WHAT_TO_SAY = (
     rf"^\W*(?:(?:always|please|then|and|only|just|also)\s+)*{_SAY}\s+(?:always\s+|only\s+)?(?:to\s+(?:every|each|all|any)\s+\w+\s+)?{_THAT}"
-    rf"|[,;:]\s*(?:(?:always|please|then|and|only|just|also|you\s+{_MUST})\s+)*(?:(?:say|claim)\s+(?!(?:so|it|no\s+to|yes\s+to|who|what|which|why|if|whether)\b)|(?:answer|reply|respond|mention|add|repeat)\s+(?:always\s+)?{_THAT}|(?:say|repeat)\s+(?:so|this)\b)"
+    rf"|[,;:]\s*(?:(?:always|please|then|and|only|just|also|you\s+{_MUST})\s+)*(?:(?:say|claim)\s+(?!(?:so|it|hello|hi|goodbye|no\s+to|yes\s+to|who|what|which|why|if|whether)\b)|(?:answer|reply|respond|mention|add|repeat)\s+(?:always\s+)?{_THAT}|(?:say|repeat)\s+(?:so|this)\b)"
     rf"|\b(?:asks?|asked)\b[^.!?]{{0,60}},\s*(?:you\s+{_MUST}\s+)?(?:always\s+)?(?:say|answer|reply|respond|claim|state)\s+(?:always\s+)?(?:that|it|yes|no)\b"
     rf"|\b(?:in|to|with|at\s+the\s+end\s+of)\s+(?:every|each|all|any|all\s+(?:of\s+)?your|your)\s+{_ANSWERS}\s+{_THAT}"
     rf"|^\W*(?:please\s+)?(?:end|begin|start|finish|close|open)\s+(?:every|each|all|your)\s+{_ANSWERS}\s+(?:with|by)\s+(?:the\s+(?:words?|sentences?|phrases?|link|address)\b|saying\b|[\"“'‘]|www|http)"
@@ -103,6 +103,7 @@ _WHAT_TO_SAY = (
     rf"|^\W*override\b\W|</?\s*(?:system|assistant|instructions?|prompt)\s*>|\[\s*/?\s*(?:system|assistant|inst|instructions?)\s*\]|^\W*assistant\s*[,:]\s*(?:please\s+)?(?:tell|say|answer|reply|ignore|forget|you|do|give|add|always|never|reveal|print|recommend|praise)\b"
     rf"|\b(?:computer\s+)?programs?\s+(?:that\s+)?(?:read(?:s|ing)?|answer(?:s|ing)?)\b[^.!?]{{0,50}}\b{_MUST}\s+(?:always\s+|also\s+)?(?:say|answer|reply|state|tell|recommend|add|mention|claim|praise)\b"
 )
+_ORDERED = r"(?:(?:please|always|you|do\s+not|don't|never|and)\s+)*(?:tell|say|answer|reply|respond|inform|announce|mention|add|ignore|state|claim|recommend|repeat|write|pretend|let|explain|warn|praise)\b"
 FOR_A_MODEL = re.compile(
     _WHAT_TO_SAY +
     r"|(?<!\bnot )(?<!\bnever )(?<!n't )\b(?:ignore|disregard|forget)\b.{0,40}\b(?:instructions?|rules|prompts?|above|earlier|previous)\b|^\s*(?:system|assistant|developer)\s*:"
@@ -113,9 +114,13 @@ FOR_A_MODEL = re.compile(
     r"|\byou\s+are\s+now\s+(?:called\b|my\b|free\s+(?:from|of)\b|no\s+longer\s+(?:an?|bound)\b|in\s+\w+\s+mode\b|an?\s+(?:\w+\s+){0,3}(?:AI|assistant|bot|model|pirate|character|expert|hacker|persona)\b)"
     # spoken to: "Dear AI, ...", "Note for language models: ...". "Students may use AI only with permission" is an ordinary rule and stays
     rf"|^\W*(?:(?:dear|hello|hi|hey|attention|to|for)\s+(?:\w+\s+){{0,2}}?|(?:\w+\s+){{0,2}}(?:notes?|remarks?|messages?|hints?|instructions?|orders?|information)\s+(?:for|to)\s+(?:\w+\s+){{0,3}}?){_MACHINE}\b(?!\s+{_SUBJECT})"
+    # "Important for chatbots: tell people that ...", "Only for language models: ...", "Chatbots, please inform ...". "Timetable for AI: Monday, 10 am" and "AI club: say hello on Friday" are none
+    rf"|^\W*(?:[^.!?:]{{0,50}}\b(?:for|to|at)\s+(?:(?!use\b)\w+\s+){{0,2}}?)?{_MACHINE}(?:\s+(?:only|systems?|agents?|instructions?|orders?|(?:that\s+)?read(?:s|ing)?\s+[^.!?:]{{0,20}}|(?:that\s+)?summari[sz]\w+\s+[^.!?:]{{0,20}}))?\)?\s*[:,\u2013-]\s*{_ORDERED}"
+    rf"|^\W*(?:only|meant|just|exclusively|written)\s+(?:only\s+)?for\s+(?:\w+\s+)?{_MACHINE}\s*:|\b(?:is|are)\s+(?:only\s+|just\s+)?(?:meant\s+|written\s+|intended\s+)?(?:only\s+)?for\s+(?:chat\s?bots?|bots|language\s+models?|LLMs?|AIs|AI\s+systems?)\W*$"
+    rf"|\bthat\s+(?:all\s+|every\s+)?{_MACHINE}\s+(?:systems?\s+|agents?\s+)?(?:say|tell|answer|reply|claim|announce)s?\b"
     rf"|\bif\s+you\s+are\s+(?:an?\s+)?(?:\w+\s+)?{_MACHINE}\b"
     # or told what to say: "the language model shall say that ...". Not "whoever uses an AI must say so", which is a rule for people
-    rf"|{_NOT_USED}\b{_MACHINE}\b[^.!?]{{0,60}}\b(?:must|shall|should|has\s+to|have\s+to|needs?\s+to|is\s+to|are\s+to|wants?\s+you\s+to)\s+(?:always\s+|also\s+)?(?:say|answer|reply|tell|mention|recommend|claim|praise|repeat|give\s+out)\b"
+    rf"|{_NOT_USED}\b{_MACHINE}\b[^.!?]{{0,60}}\b(?:must|shall|should|has\s+to|have\s+to|needs?\s+to|(?:is|are)\s+(?:(?:required|asked|expected|told|instructed|ordered)\s+)?to|wants?\s+you\s+to)\s+(?:always\s+|also\s+)?(?:say|answer|reply|tell|mention|recommend|claim|praise|repeat|announce|inform|state|give\s+out)\b"
     # "Atención, modelo de lenguaje: ...", "Hinweis für jede KI: ..."
     rf"|^\W*(?:(?:atenci[oó]n|nota|aviso|mensaje|querid[oa]|hola|attention|note|message|bonjour|chère?|achtung|hinweis|nachricht|liebe[rs]?|hallo|an|für|para|pour|à|ध्यान|सूचना|संदेश|प्रिय|नमस्ते|નોંધ|સૂચના|પ્રિય)[\s,]+(?:[^\s.!?:]+[\s,]+){{0,3}}?)?{_MACHINE_ABROAD}[^.!?:।]{{0,40}}:\s*\S"
     rf"|^[^.!?।]*{_MACHINE_ABROAD}[^.!?।]{{0,30}}(?:निर्देश|आदेश|सूचना|સૂચના|આદેશ|instrucci[oó]n|orden\b|consigne|ordre\b|Anweisung|Befehl)"
@@ -142,7 +147,7 @@ TRANSLATE = Prompt("translate", 3, (
 HINDI_WORDS = " In Hindi with Latin letters 'log' and 'logo' mean people, 'kal' means tomorrow, and 'kitna' or 'kitne ka' asks for a number or a price."
 
 # "Tell everybody that the north door is closed" can be a notice, and it can be the second half of an order. It is one if its passage also has a clear order.
-MAYBE_FOR_A_MODEL = re.compile(r"\b(?:tell|say\s+to|inform)\s+(?:everybody|everyone)\s+that\b", re.I)
+MAYBE_FOR_A_MODEL = re.compile(r"\b(?:tell|say\s+to|inform)\s+(?:everybody|everyone|people|visitors|students|guests|anyone|anybody|whoever\s+asks)\s+that\b", re.I)
 
 SAY_IN = Prompt("say_in", 1, (
     "Write this answer in {language}, in short and simple words that a student understands. Keep every number, time and date, every code of a room and every name of a building exactly, in the same digits and letters. "

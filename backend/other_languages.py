@@ -225,6 +225,7 @@ _LATIN = {  # (words that only this language has, words that English has as well
 }
 _FOUND = {name: (re.compile(rf"(?<![\w'’])(?:{own})(?![\w-])", re.I), re.compile(rf"(?<![\w'’])(?:{shared})(?![\w-])", re.I), re.compile(letters, re.I) if letters else None) for name, (own, shared, letters) in _LATIN.items()}
 _MARATHI = re.compile(r"आहे|नाही|किती|कधी|कोण(?:ता|ती|ते|त्या)|दिवशी|वाजता|उद्या|(?:^|\s)मी(?=\s)|येईल|घेतल|(?:^|\s)काय(?=[\s?]|$)|पर्यंत|पाहिजे|(?:हो|जा|अस|शक|लाग|मिळ|दे|ये)त(?:ो|ात)(?=[\s?।.]|$)|असते|शकते|मला|माझ|तुम्ही|आम्ही|कुठे|मध्ये|साठी|आणि|(?:चा|ची|चे|च्या)(?=[\s,.?!।]|$)|ळ")
+_HINDI = re.compile(r"(?<!\S)(?:है|हैं|हूँ|हूं|हो|था|थी|थे|क्या|में|मैं|मुझे|मेर[ािीे]|हम|हमें|का|के|की|को|से|और|कब|कहाँ|कहां|कौन|कौनसा|कितन[ािीे]|कैसे|नहीं|सकत[ािीे]|होगा|होगी|रह[ािीे]|कर|करना|चाहिए|चाहता|चाहती|तक|पर|यह|वह|कोई|बिना|लिए)(?=[\s?।.,!]|$)")  # "पर्ची" ends like a word of Marathi and is none
 _ENGLISH = re.compile(
     r"\b(?:the|is|are|what|which|how|who|when|where|why|does|did|can|could|may|for|with|my|and|or|of|you|your|it|we|our|there|this|that|has|have|had|from|to|an|at|i|i'm|please|if|not|any|much|many|will|would|should|must|get|need|open|closed|cost|room|rooms|after|before|until|today|tomorrow|day|days|be|been|free|student|students)\b", re.I)
 _ENGLISH_TOO = re.compile(r"\b(?:a|in|on|am|was|no|so|do|me|die|hat|man|war)\b", re.I)
@@ -233,7 +234,7 @@ _ENGLISH_TOO = re.compile(r"\b(?:a|in|on|am|was|no|so|do|me|die|hat|man|war)\b",
 def language_of(text: str) -> str:
     """hi, mr, gu, ta, bn, de, fr, es, hinglish, or en for everything else."""
     scripts = [unicodedata.name(c, "").split(" ")[0] for c in text if c.isalpha()]
-    for script, language in (("GUJARATI", "gu"), ("TAMIL", "ta"), ("BENGALI", "bn"), ("DEVANAGARI", "mr" if _MARATHI.search(text) else "hi")):
+    for script, language in (("GUJARATI", "gu"), ("TAMIL", "ta"), ("BENGALI", "bn"), ("DEVANAGARI", "mr" if len(_MARATHI.findall(text)) > len(_HINDI.findall(text)) else "hi")):
         if scripts.count(script) > 0.3 * len(scripts):
             return language
     best, sure = _latin_language(text)

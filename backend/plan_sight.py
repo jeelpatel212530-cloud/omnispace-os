@@ -166,8 +166,8 @@ def _lines(ink: Mask, least: int) -> Tuple[Mask, Mask]:
     return level(ink), level(ink.T).T
 
 
-def _without_things(ink: Mask, side: int) -> Mask:
-    """The ink without what stands alone and is small: tables, beds, basins, letters. A piece of wall between two doors is a solid bar and stays."""
+def _without_things(ink: Mask, side: int) -> Tuple[Mask, Mask]:
+    """The ink without what stands alone and is small: tables, beds, basins, letters. A piece of wall between two doors is a solid bar and stays. And which small pieces are walls all the same."""
     pieces, count = pieces_of(thicker(thicker(ink, 1).T, 1).T)
     spans = _spans(pieces, count)
     w, d = spans[:, 2] - spans[:, 0], spans[:, 3] - spans[:, 1]
@@ -176,8 +176,51 @@ def _without_things(ink: Mask, side: int) -> Mask:
     for n in np.nonzero(drop & (np.minimum(w, d) <= 0.013 * side) & (np.maximum(w, d) >= side // 55))[0]:
         x0, y0, x1, y1 = spans[n]
         piece = ink[y0:y1, x0:x1] & (pieces[y0:y1, x0:x1] == n)
-        drop[n] = piece.mean(1 if w[n] > d[n] else 0).max() < 0.92
-    return ink & ~drop[pieces]
+        # The outline of a desk has full lines too. A piece of wall is no box that comes up again and again.
+        many = ((np.abs(w - w[n]) <= 2) & (np.abs(d - d[n]) <= 2)).sum() + ((np.abs(w - d[n]) <= 2) & (np.abs(d - w[n]) <= 2)).sum()
+        drop[n] = piece.mean(1 if w[n] > d[n] else 0).max() < 0.92 or many >= 5 and min(w[n], d[n]) > 6 and piece[2:-2, 2:-2].mean() < 0.4
+    # Where small rooms lie beside each other, the wall between two doors is a short T or L. It is as thick as the walls and goes on where one of them stops.
+    kept, small = ink & ~drop[pieces], drop.copy()
+    least = side // 100
+    walls = [m for m in _lines(kept, max(14, side // 55))]
+    if not (walls[0].any() or walls[1].any()):
+        return kept, np.zeros_like(kept)
+    wall = _thickness(ink, *walls)
+    for _ in range(2):  # the second time beside those that came back
+        more = False
+        for n in np.nonzero(drop & (np.maximum(w, d) >= least))[0]:
+            if n == 0:
+                continue
+            x0, y0, x1, y1 = spans[n]
+            piece = ink[y0:y1, x0:x1] & (pieces[y0:y1, x0:x1] == n)
+            if any(_goes_on(piece.T if turned else piece, walls[turned].T if turned else walls[turned], (y0, x0) if turned else (x0, y0), wall, least, side) for turned in (0, 1)):
+                drop[n], more = False, True
+        if not more:
+            break
+        kept = ink & ~drop[pieces]
+        walls = [m for m in _lines(kept, max(14, side // 55))]
+    return kept, (small & ~drop)[pieces]
+
+
+def _goes_on(piece: Mask, walls: Mask, at: Tuple[int, int], wall: float, least: int, side: int) -> bool:
+    """Whether a piece has a level bar in it that is about as thick as the walls and lies in one line with a wall that is not far."""
+    solid, near = np.nonzero(_longest(piece) >= least)[0], round(0.09 * side)
+    if not len(solid) or solid[-1] - solid[0] > 0.02 * side:  # a wall can be two lines, but no more
+        return False
+    for bar in np.split(solid, np.nonzero(np.diff(solid) > 1)[0] + 1):
+        row = at[1] + int(bar[len(bar) // 2])
+        beside = walls[max(0, row - 1):row + 2]
+        if 0.6 * wall <= len(bar) <= 1.7 * wall + 2 and (beside[:, max(0, at[0] - near):at[0]].any() or beside[:, at[0] + piece.shape[1]:at[0] + piece.shape[1] + near].any()):
+            return True
+    return False
+
+
+def _longest(mask: Mask) -> np.ndarray:
+    """The longest run in each row."""
+    longest = np.zeros(mask.shape[0], int)
+    rows, starts, ends = _runs(mask)
+    np.maximum.at(longest, rows, ends - starts)
+    return longest
 
 
 def _pairs_filled(lines: Mask, most: float) -> Mask:
@@ -235,9 +278,13 @@ def _open_ends(lines: Mask, across: Mask, stops: Mask) -> Tuple[np.ndarray, np.n
     return rows[ok], starts[ok], ends[ok]
 
 
-def _shut(lines: Mask, across: Mask, stops: Mask, most: int, wall: float) -> Mask:
+def _shut(lines: Mask, across: Mask, stops: Mask, most: int, wall: float, door: float = 0) -> Mask:
     """The lines with these gaps filled, up to this length. A line much thinner than the walls is only closed where it goes on: it may be the line of a measure."""
     rows, starts, ends = _open_ends(lines, across, stops)
+    if door:  # the door of a small room reaches from corner to corner. A corridor is wider
+        r, s, e = _gaps(lines | across)
+        few = (e - s <= 1.3 * door) & (e - s >= 0.5 * door) & (lines[r, np.maximum(s - 1, 0)] & lines[r, np.minimum(e, lines.shape[1] - 1)])
+        rows, starts, ends = np.concatenate([rows, r[few]]), np.concatenate([starts, s[few]]), np.concatenate([ends, e[few]])
     least = 0.45 * wall
     keep = ends - starts <= most
     filled = _painted(lines.shape, rows[keep], starts[keep], ends[keep])
@@ -521,7 +568,10 @@ def _look(big: Grey, box: Tuple[int, int, int, int], deep: int) -> List[Found]:
 
     side = max(seen.shape)
     ink = ink_of(seen)
-    level, up = _lines(_without_things(ink, side), max(14, side // 55))
+    kept, short = _without_things(ink, side)
+    level, up = _lines(kept, max(14, side // 55))
+    if short.any():  # only there short lines count: elsewhere they are the leaves of doors
+        level, up = (long | few & short for long, few in zip((level, up), _lines(kept, max(12, side // 100)), strict=True))
     framed = _inside_the_frame(level | up)
     if framed is not None:
         x0, y0, x1, y1 = framed
@@ -541,12 +591,30 @@ def _all_rooms(level: Mask, up: Mask, ink: Mask, side: int) -> Tuple[List[List[B
     """(rooms, thickness of the walls, width of the doors)"""
     level, up = _pairs_filled(level, 0.0135 * side), _pairs_filled(up.T, 0.0135 * side).T
     wall = _thickness(ink | level | up, level, up)
+    measures = _measures(level | up, ink, side, wall)
+    level, up = level & ~measures, up & ~measures
     usual = _rooms_with(level, up, ink, side, wall, _door_widths(level, up, side, wall))
     if len(usual[0]) > 1:
         return usual
     # Nothing or one space: a small building on a large sheet, in which a door is a tenth of the whole length and more.
     small = _rooms_with(level, up, ink, side, wall, _door_widths(level, up, side, wall, 0.2))
     return small if 1 < len(small[0]) <= 6 else usual
+
+
+def _measures(lines: Mask, ink: Mask, side: int, wall: float) -> Mask:
+    """Lines with the length of the building, beside it: long, flat and thin, with a tick at each end. A gap closed between such a line and a wall makes a room of the air in between."""
+    pieces, count = pieces_of(thicker(thicker(lines, 1).T, 1).T)
+    spans = _spans(pieces, count)
+    w, d = spans[:, 2] - spans[:, 0], spans[:, 3] - spans[:, 1]
+    amount = np.bincount(pieces.ravel(), weights=(ink & lines).ravel(), minlength=count + 1)
+    long, flat = np.maximum(w, d), np.minimum(w, d)
+    drop, building = np.zeros(count + 1, bool), (flat > 0.06 * side) & (np.arange(count + 1) > 0)
+    if building.any():
+        x0, y0, x1, y1 = spans[building, 0].min(), spans[building, 1].min(), spans[building, 2].max(), spans[building, 3].max()
+        beside = (spans[:, 3] <= y0 + 2) | (spans[:, 1] >= y1 - 2) | (spans[:, 2] <= x0 + 2) | (spans[:, 0] >= x1 - 2)
+        drop = beside & (flat <= 0.06 * side) & (long > 0.1 * side) & (amount <= max(4.0, 0.7 * wall) * long)
+        drop[0] = False
+    return drop[pieces]
 
 
 def _rooms_with(level: Mask, up: Mask, ink: Mask, side: int, wall: float, doors: List[int]) -> Tuple[List[List[Box]], float, float]:
@@ -558,13 +626,14 @@ def _rooms_with(level: Mask, up: Mask, ink: Mask, side: int, wall: float, doors:
     for door in doors or [0]:
         for factor in (1.2, 1.6, 2.1) if door else (1.0,):
             most = max(3, round(door * factor))
-            shut = _shut(level, up, stops[0], most, wall), _shut(up.T, level.T, stops[1], most, wall).T
+            shut = _shut(level, up, stops[0], most, wall, door), _shut(up.T, level.T, stops[1], most, wall, door).T
             rooms, share, wide = _rooms(level, up, *shut, ink, wall, door, side)
             sizes = np.array([sum(b[2] * b[3] for b in r) for r in rooms] or [0.0])
             part = sizes / max(1.0, sizes.sum())
             single = part[[len(r) == 1 for r in rooms] or [False]].sum()  # what goes round corners is mostly several rooms with an open door between them
             # Every gap that is closed has to be worth it: with long ones everything can be closed, also what is open. And one single room is no building.
-            score = share + 0.15 * single + 0.2 * (1 - (part ** 2).sum()) - 0.7 * ((shut[0] | shut[1]) & ~(level | up)).sum() / max(1, (level | up).sum()) - 0.5 * (len(rooms) == 1)
+            # And where one space takes nearly everything, doors are still open: the stairs were closed in, and all the other rooms run into each other.
+            score = share + 0.15 * single + 0.2 * (1 - (part ** 2).sum()) - 0.4 * (len(rooms) > 1 and part.max() > 0.75) - 0.7 * ((shut[0] | shut[1]) & ~(level | up)).sum() / max(1, (level | up).sum()) - 0.5 * (len(rooms) == 1)
             if score > best[0]:
                 best = (score, rooms, wide or float(door))
     # The gaps of a shaky hand are no doors: most rooms are not wider than 14 doors.

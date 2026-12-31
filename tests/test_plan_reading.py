@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import json
+import random
 from unittest.mock import patch
 
 import cv2
@@ -148,6 +149,17 @@ class TestDrawings(DrawingCase):
                 with self.subTest(rooms=rooms, measures=measures, **more):
                     [plan] = find(drawings.bare(rooms, measures=measures, **more), True)
                     self.assertEqual(len(plan.rooms), rooms)  # the strip up to the line of a measure is still no room
+
+    def test_stairs_and_small_rooms_with_a_door_from_corner_to_corner(self) -> None:
+        """Short pieces of wall between two doors, and doors as wide as their room, were left out, so that rooms ran into each other."""
+        from backend.plan_sight import find
+        from training.plan_examples import _layout
+        layout = _layout(random.Random("t2"), False)
+        for how in ({"walls": "double", "windows": True, "desks": True}, {"walls": "solid", "furniture": True}):
+            with self.subTest(**how):
+                [plan] = find(drawings.draw(layout, 1, scale=24, seed=2, **how), True)
+                found = [max(boxes, key=lambda b: b[2] * b[3]) for boxes in plan.rooms]
+                self.assertGreaterEqual(drawings.compared(drawings.truth(layout, 1), [{"x": x, "y": y, "w": w, "d": d} for x, y, w, d in found], 0.5)["right"], 16)  # of 18
 
     def test_a_file_without_rooms_says_what_to_do_with_this_kind_of_file(self) -> None:
         one_line = "75 75 m 700 75 l S"

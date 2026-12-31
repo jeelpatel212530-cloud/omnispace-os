@@ -273,6 +273,35 @@ def sums_that_are_right(text: str, known: "set[str]") -> "set[str]":
     return results
 
 
+_HALF_A_YEAR = re.compile(r"\bhalf\s+a\s+year\b|\bsix\s+months\b|\bhalbe[ns]?\s+jahr\w*|\bmedio\s+año\b|\b(?:une?\s+)?demi-année\b|\bsix\s+mois\b|\baadhe?\s+saal\b|आधे?\s+साल|छह\s+मही|અડધા\s+વર્ષ|અર્ધા?\s+વર્ષ|सहा\s+महि|அரை\s+ஆண்டு|ஆறு\s+மாத|ছয়\s+মাস|আধা?\s+বছর", re.I)
+
+
+_TAKEN_AWAY = re.compile(r"[-−–]\s*\d|\b(?:minus|less|fewer|more|left|remain\w*|difference|cheaper|dearer|save\w*|saving|off|after|before|instead|moins|reste\w*|économi\w*|menos|quedan?|ahorr\w*|weniger|übrig|spar\w*|günstiger|billiger|mehr|bach\w*)\b|बच|कम|शिल्लक|બચ|ઓછ|மீதம்|குறை|বাকি|কম", re.I)
+
+
+def made_of(text: str, known: "set[str]", question: str) -> "set[str]":
+    """
+    Numbers of an answer that can be worked out from others that stand in it, or in the question: "two months' rent at 4,700 a month, so 9,400" and "two halves of 30 minutes and
+    a break of 10, 70 altogether". What they are made of has to be known and to be said, so that everybody can check it.
+    """
+    text = re.sub(r"\b[A-Z]{1,5}-?\d{1,4}[A-Za-z]?\b", " ", text)  # S103 is a room, and not S101 and 2
+    said = {n for n in re.findall(r"\d+", in_digits(digits(text))) if len(n) < 9}
+    asked = {n for n in re.findall(r"\d+", in_digits(digits(question))) if len(n) < 9}
+    if _HALF_A_YEAR.search(question):
+        asked.add("6")
+    parts = sorted({int(n) for n in (said | asked) & (known | asked)} - {0})[:9]
+    left = {int(n) for n in said - known - asked if int(n) > 12}
+    if not left or len(parts) < 2 and not asked:
+        return set()
+    found = {a * b for a in parts for b in parts if a > 1 and b > 1 and (a != b or str(a) in known & asked)}
+    found |= {a + b for a in parts for b in parts if a != b} | ({a - b for a in parts for b in parts} if _TAKEN_AWAY.search(text) else set())
+    products = {(a, b) for a in parts for b in parts if 1 < a < 40 and a <= b}
+    found |= {a * b + c for a, b in products for c in parts} | ({a * b - c for a, b in products for c in parts} if _TAKEN_AWAY.search(text) else set())
+    found |= {a + b + c for a in parts for b in parts for c in parts if a < b < c}
+    apart = {int(n) for n in re.findall(r"(\d+)\s+(?:[^\W\d_]+\s+)?(?:less|fewer|more|cheaper|dearer|weniger|mehr|menos|más|moins|plus)\b", in_digits(digits(text)), re.I)}  # "1,250 rupees less" is a difference and no sum
+    return {str(n) for n in left & found if n not in apart or n in {a - b for a in parts for b in parts}}
+
+
 def years_on(question: str, sources: Sequence[str]) -> List[str]:
     """ "I got my certificate in May 2025. Until when is it valid?", when it is valid for 3 years."""
     then = re.findall(rf"\b(?:(\d{{1,2}})(?:st|nd|rd|th)?\s+(?:of\s+)?)?(?:({'|'.join(_MONTHS)})\s+)?(20\d\d)\b", question, re.I)

@@ -25,7 +25,7 @@ from backend.knowledge import Passage, words
 from backend.local_llm import LocalModelError
 from backend.other_languages import NAMES, language_of, say, surely_foreign, weekdays_in, with_its_day, with_its_half, with_its_place, with_right_day, with_what_is_lost, words_for
 from backend.prompts import CAMPUS, HINDI_WORDS, SAY_IN, TRANSLATE
-from backend.quantities import compared, counted, days_ahead, days_between, days_compared, how_long, in_digits, lengths, quantities, saved, sums_that_are_right, times_compared, usual_day, worked_out, years_on
+from backend.quantities import compared, counted, days_ahead, days_between, days_compared, how_long, in_digits, lengths, made_of, quantities, saved, sums_that_are_right, times_compared, usual_day, worked_out, years_on
 
 if TYPE_CHECKING:
     from backend.ai_models import AiModel
@@ -145,6 +145,11 @@ def numbers_in(text: str) -> set[str]:
     """Numbers as they are meant: '09:00' and '9:00' are the same, and so are '1,200', '1.200', '1200' and '૧,૨૦૦'."""
     text = "".join(str(unicodedata.digit(c)) if c.isdigit() and not c.isascii() else c for c in text)
     return {re.sub(r"^0+(?=\d)", "", n) for n in re.findall(r"\d+", re.sub(r"(?<=\d)[,.\xa0\u202f](?=\d{3}\b)", "", text))}
+
+
+_PAYS_FOR_SEVERAL = re.compile(r"\b(?:how\s+much|what)\b.*\b(?:pay|cost|costs|price|total)\b.*\b(?:with\s+(?:an?|the|two|three|\d+)|and|plus|including|if\s+i\s+(?:also\s+)?(?:need|want|take|bring|have|hire|rent|add)|together)\b", re.I)
+TOGETHER = "You named several prices. Say the sum of those that this person has to pay for what they asked, with the calculation, like: 40 + 15 = 55 rupees. Leave out prices that they did not ask about."
+_THOUSANDS = re.compile(r"(?<=\b\d) (?=\d{3}\s?(?:roupies?|rupias?|rupien|rupees?|₹|euros?|€))|(?<=\b\d\d) (?=\d{3}\s?(?:roupies?|rupias?|rupien|rupees?|₹|euros?|€))|(?<=\b\d\d\d) (?=\d{3}\s?(?:roupies?|rupias?|rupien|rupees?|₹|euros?|€))", re.I)  # "1 900 roupies" is one number
 
 
 def _given(texts: List[str]) -> set[str]:
@@ -395,6 +400,9 @@ def ask_model(
             given = given | {str(one * a + two * b) for a, b in combinations(prices[:12], 2) for one in counts for two in counts}
         calendar = {n for n, word in (("12", "month"), ("7", "week"), ("24", "hour")) if re.search(rf"\b{word}(?:s|ly)?\b", f"{in_english or question} {text}", re.I)} if looked_up else set()
         given = given | sums_that_are_right(text, given | asked_for() | calendar if looked_up else given)  # "6,000 + 2,500 + 2,500 = 11,000"
+        if looked_up:
+            in_words = numbers_in(in_digits(" ".join(sources.values())))  # "two halves of 30 minutes"
+            given = given | made_of(text, given | in_words, question) | ({"6"} if re.search(r"\bhalb|\bhalf\b|\bmedio\b|demi|\bsix\b", f"{question} {in_english}", re.I) else set())
         for _, _, n in days_between([sources_said]):  # "from 8 to 13 February", which are 6 days
             given = given | {m for m in re.findall(rf"\b({n}) days\b|\b({n - 1}) nights\b", text) for m in m if m}
         if looked_up and _ABOUT_ME.search(question):  # "I have 20 pages": "20 pages are too many", "20 is outside of that"
@@ -455,11 +463,15 @@ def ask_model(
         # "Yes, there is a merit scholarship" to somebody who asked for one for athletes: no source has the word, and nothing is really close
         if in_english:  # "What does a night at the clinic cost?", asked in French, when only a check-up has a price
             asks = " ".join(re.findall(r"[^.!?]*\?", in_english)) or in_english
-        unheard = [] if translated or not_english(question) and not re.search(r"\bhow\s+much\b|\bcosts?\b|\bprice\b", in_english, re.I) or not sources or done.suggestion else [w for w in dict.fromkeys(re.findall(r"[a-z]{5,}", asks.lower())) if set(words(w)) and not set(words(w)) & set(words(" ".join(known[2:]))) and w not in _EVERYDAY]
+        unheard = [] if translated or not_english(question) and not re.search(r"\bhow\s+much\b|\bcosts?\b|\bprice\b", in_english, re.I) or not sources or done.suggestion else [w for w in dict.fromkeys(re.findall(r"[a-z]{5,}", asks.lower())) if set(words(w)) and not _heard(w, " ".join(known[2:])) and w not in _EVERYDAY]
         if not again and unheard and not _NOTHING.search(text) and (not near or near[0][0] < SURELY_CLOSE) and (re.match(r"\W*yes\b", text, re.I) or near and re.search(r"\d", text)):
             again = UNHEARD.format(words=", ".join(unheard[:4]))
         if not again and free_unsaid(text):
             again = FREE
+        if not again and sources and not done.suggestion and _PAYS_FOR_SEVERAL.search(in_english or question):  # "a lesson if I need boots": 520 and 25, and nobody has added them up
+            money = sorted({int(n) for n, unit in quantities(text) if unit == "rupee" and n.isdigit()})
+            if 2 <= len(money) <= 4 and not any(sum(some) in money for size in (2, 3) for some in combinations(money, size)) and not any(a * int(n) in money for a in money for n in asked_for() if int(n) > 1):
+                again = TOGETHER
         by_weight = _BY_WEIGHT.search(in_english or question)  # "How much is a kilo of cheese?", when only the trip to the cheese dairy has a price
         if not again and by_weight and sources and not done.suggestion and re.search(r"\d", text) and not _NOTHING.search(text) and not _BY_WEIGHT.search(" ".join(known[2:])):
             again = UNHEARD.format(words=by_weight[1])
@@ -489,12 +501,15 @@ def ask_model(
         """It was asked again because of a word that no source has, says no word about that, and leaves out a number that it had found."""
         if re.match(_YES, first, re.I) and not re.match(_YES, text.strip(), re.I):  # it has taken its yes back
             return False
+        if _THEN.search(question) and _NOTHING.search(text) and not _NOTHING.search(first) and numbers_in(first) and not numbers_in(text):  # two things were asked, and it knew one of them
+            return True
         return not _NOTHING.search(text) and not (not_english(question) and _NOTHING_ABROAD.search(text)) and numbers_in(text) < numbers_in(first)
 
-    second, seen_first, first, doubted = False, sources, "", False
+    second, seen_first, first, doubted, third, kept = False, sources, "", False, False, ""
     try:
         for turn in range(ROUNDS + 2):
             message = model.chat(messages, TOOLS if turn < ROUNDS and not second else None, give_up_at, short=True)
+            message["content"] = _THOUSANDS.sub("\u202f", message["content"] or "")
             if not message["tool_calls"] and not done.tools and turn == 0:  # small models forget it: then the documents are looked through for them
                 if documents(question):
                     ready("search_documents", {"query": question}, use("search_documents", {"query": question})[:TOOL_TEXT])
@@ -502,6 +517,13 @@ def ask_model(
                 messages += [message["raw"], {"role": "user", "content": NO_TOOL_YET.format(question=question)}]
                 continue
             if not message["tool_calls"]:
+                if second and not third and turn < ROUNDS + 1 and fit(message["content"] or "") and _other_language(question, message["content"] or "") and not _other_language(question, first):  # right now, but no longer in the language of the question
+                    third = True
+                    messages += [{"role": "assistant", "content": message["content"]}, {"role": "user", "content": OTHER_LANGUAGE.format(question=question)}]
+                    kept = message["content"]
+                    continue
+                if third and not fit(message["content"] or ""):
+                    message["content"] = kept
                 if second and (not fit(message["content"] or "") or doubted and lost(message["content"] or "")):
                     done.text, sources = first, seen_first  # what it said before was better
                     break
@@ -525,7 +547,10 @@ def ask_model(
     except LocalModelError:
         if not second:
             return None
-        sources = seen_first  # what it said before stays, and it had not seen the documents then
+        if third:
+            done.text = kept
+        else:
+            sources = seen_first  # what it said before stays, and it had not seen the documents then
     if re.match(r"(?:is|are|may|can|could|am|would)\b", question.strip(), re.I) and re.match(r"yes,?\s+(?:it|you|that|this|they|there)\b[^.!?]*\b(?:(?:is|are)\s+not\s+(?:allowed|possible|permitted)|cannot|can't|may\s+not|must\s+not|are\s+not\s+allowed)\b", done.text.strip(), re.I):
         done.text = "No" + done.text.strip()[3:]  # "Yes, it is not allowed to bring coffee"
     if re.match(r"(?:do|does|must|should|will)\b", question.strip(), re.I) and re.match(r"yes,?\s+(?:it|you|they|we|i)\s+(?:do(?:es)?\s+not|don't|doesn't)\s+(?:need|have)\s+to\b", done.text.strip(), re.I):
@@ -580,6 +605,22 @@ def _without_a_yes_that_is_taken_back(answer: str, question: str) -> str:
         return answer
     taken_back = re.search(r"(?<=[.!])\s+(?:however|but),?\s+(?P<rest>[^.!?]*\b(?:closed|cannot|can't|not\s+(?:allowed|possible|open|permitted|available)|no\s+longer|must\s+(?:not|never|be\s+kept|be\s+closed|stay|remain))\b.*)", answer, re.I | re.S)
     return taken_back["rest"][0].upper() + taken_back["rest"][1:] if taken_back else answer
+
+
+_SAME_THING = [frozenset(words(line)) for line in (
+    "hostel dormitory dorm flat flats accommodation residence halls lodging housing", "canteen cafeteria mess dining restaurant", "rent price fee cost charge tariff fare", "physician doctor clinic", "vet veterinary veterinarian",
+    "medicine medicines drug drugs medication pills", "lecture lectures talk talks", "teacher professor lecturer instructor trainer", "exam examination test", "holiday holidays vacation", "bike bicycle cycle",
+    "laundry washing", "fine penalty", "deposit advance", "permit permission licence license pass", "form application", "start begin beginning", "finish end close", "borrow lend loan", "mobile phone cellphone", "salary wages pay",
+)]
+
+
+def _heard(word: str, known: str) -> bool:
+    """Whether the tools spoke of it, also with another word for the same thing: the hostel, where the document has "student flats"."""
+    theirs, ours = set(words(known)), set(words(word))
+    return bool(ours & theirs) or any(ours & same and same & theirs for same in _SAME_THING)
+
+
+_THEN = re.compile(r"[,;]\s*(?:and\s+)?then\b|\band\s+(?:also|then|tell|what|when|where|who|how|which)\b", re.I)
 
 
 def _without_a_loop(answer: str) -> str:

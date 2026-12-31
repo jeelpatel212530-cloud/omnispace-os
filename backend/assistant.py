@@ -888,7 +888,7 @@ class AICopilotAgent:
         if own_model:
             described = answer.tool == "room_status" and not several and (not a.said[0].rstrip().endswith("?") or bool(_SOMEBODY.search(a.text)))  # "the light in A103 is out": the model decides what to do about it
             found = self._ask_local_model(a, on_screen, parts, answer.text if (several or abroad) and answer.tool != "help" and not described else "", spoken, translated)
-            if described and not found and (len(a.text.split()) >= (4 if not_english(spoken or a.said[0]) else 5) or _WRONG_THERE.search(a.text)) and on_screen(SCREEN_PATHS["fault"]):  # the model did not understand what is wrong there either, but somebody can still be told
+            if described and (not found or not found.suggestion and bool(_WRONG_THERE.search(a.text))) and (len(a.text.split()) >= (4 if not_english(spoken or a.said[0]) else 5) or _WRONG_THERE.search(a.text)) and on_screen(SCREEN_PATHS["fault"]):  # the model did not understand what is wrong there either, but somebody can still be told
                 rooms, report = Rooms(self.store, a.tenant_id), "Report a fault: " + re.sub(r"\s+", " ", a.said[0]).strip()[:180]
                 named = rooms.named(reading.plain(report))
                 if len(named) == 1 and not rooms.names_a_second_place(reading.plain(report), named[0]):

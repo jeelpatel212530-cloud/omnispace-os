@@ -164,6 +164,11 @@ class TestTheAssistant(CampusCase):
         self.ask("Which rooms are free tomorrow at 3 pm for 100 people?")
         self.assertIn("do not know that", self.ask("And the day after tomorrow?", self.teacher)["response"])
 
+    def test_hindi_with_an_ending_of_marathi_is_hindi(self) -> None:
+        from backend.other_languages import language_of
+        for text, language in (("क्या मैं बिना पर्ची के दवा ले सकता हूँ?", "hi"), ("बच्चे कब तैर सकते हैं?", "hi"), ("शेतावर किमान किती तास काम करावे लागते?", "mr"), ("परीक्षेची फी किती आहे?", "mr"), ("उद्या कोणती खोली मोकळी आहे?", "mr")):
+            self.assertEqual(language_of(text), language, text)
+
     def test_a_change_is_never_repeated_by_going_on(self) -> None:
         self.ask("Book A101 tomorrow 3 to 4 pm for Physics", self.teacher)
         before = len(self.store.schedules)
