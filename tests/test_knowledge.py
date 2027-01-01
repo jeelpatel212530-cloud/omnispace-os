@@ -282,9 +282,11 @@ class TestTheModel(ModelCase):
         self.assertEqual(self.ask("Do I have to pay for the bus as a student?")["response"], answer)
 
     def test_numbers_that_say_the_same_in_another_way(self) -> None:
-        self.add("Animal clinic. Emergencies are treated at any hour. Milk costs 58 rupees a litre. Students get 10 percent off.")
+        self.add("Animal clinic. Emergencies are treated at any hour. Milk costs 58 rupees a litre. Students get 10 percent off. The bus leaves at 12:40 and takes 25 minutes. The exam has 3 tasks and takes 50 minutes.")
         for question, answer in (("My goat is very ill and it's 2 at night. Can I come to the clinic?", "Yes, the clinic is open 24/7 for emergencies, so you can come at 2 a.m."),
-                                 ("How much is a litre of milk?", "A litre of milk costs 58 rupees. Students get 10 percent off, so they pay 52.2 rupees.")):
+                                 ("How much is a litre of milk?", "A litre of milk costs 58 rupees. Students get 10 percent off, so they pay 52.2 rupees."),
+                                 ("When does the 12:40 bus get there?", "The bus leaves at 12:40 and takes 25 minutes, so it is there at 13:05."),
+                                 ("How much time is there for a task?", "There are 50 minutes for 3 tasks, so about 16.7 minutes for each.")):
             with self.subTest(question):
                 self.answers = [[("search_documents", {"query": question})], answer, "It is 999."]
                 self.assertEqual(self.ask(question)["response"], answer)

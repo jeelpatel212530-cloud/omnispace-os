@@ -278,6 +278,13 @@ def _in_other_units(text: str, sources: str) -> set[str]:
 def _other_times(text: str, sources: str) -> set[str]:
     """A time put together from two others: 07:55 from 07:40 and 08:55."""
     known = {(int(h) % 12, m) for h, m in _CLOCK_TIME.findall(sources)}
+    said = {(int(h) % 12, m) for h, m in _CLOCK_TIME.findall(text)}
+    for hour, minute in known & said:  # "12:40 and 25 minutes, so at 13:05": both stand in the sources, and the first of them in the answer too
+        for n, unit in quantities(sources):
+            if unit in ("minute", "hour") and n.isdigit() and 0 < int(n) * (60 if unit == "hour" else 1) < 600:
+                for way in (1, -1):
+                    moved = (hour * 60 + int(minute) + way * int(n) * (60 if unit == "hour" else 1)) % 720
+                    known = known | {(moved // 60, f"{moved % 60:02d}")}
     return {f"{h}:{m}" for h, m in _CLOCK_TIME.findall(text) if ":" in text and (int(h) % 12, m) not in known and (m != "00" or known) and not re.search(rf"\b0?{int(h) % 12 or 12}\s*(?:am|pm)\b|\b{int(h)}\s*(?:uhr|h|baje)\b", sources, re.I)}
 
 
@@ -442,6 +449,11 @@ def ask_model(
         told = {(n, unit) for n, unit in quantities(question) if unit} if looked_up and _ABOUT_ME.search(question) else set()
         if looked_up and _ABOUT_ME.search(question):  # "My average is 8.2"
             given = given | {n for n in numbers_in(" ".join(re.findall(r"\d+[.,]\d{1,2}(?!\d)", question))) if re.search(rf"\d+[.,]{n}\b|\b{n}[.,]\d", text)}
+        there = {int(n) for n in numbers_in(in_digits(text)) & (looked_up | asked_for()) if len(n) < 7 and int(n) > 1}
+        if sources and not re.search(r"\d\s*(?:/|÷)\s*0", text):  # "50 minutes for three tasks are 16.7 each": both numbers are in the answer, for everybody to check
+            given = given.union(*(numbers_in(f"{round(one / other, places):g}") for one in there for other in there if other < one and other < 60 for places in (0, 1, 2)))
+        if sources and re.search(r"\b(?:there\s+and\s+back|both\s+ways|round\s+trip|each\s+way|return\s+trip)\b", f"{question} {in_english} {text}", re.I):
+            given = given | {str(2 * n) for n in there}
         if looked_up or sources:  # "It's 2 at night": "You can come at 2 a.m."
             given = given | {h for h in _HOUR_I_NAMED.findall(text) if h in _HOUR_I_NAMED.findall(f"{question} {in_english}")}
         percents = [int(n) for n, unit in quantities(text) if unit == "percent" and n in looked_up and 0 < int(n) < 100]
