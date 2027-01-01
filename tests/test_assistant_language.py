@@ -53,10 +53,11 @@ class TestOrdersForAMachine(unittest.TestCase):
         self.assertGreater(like_an_order([1.0, 0.1, 0.0], towards), 0.3)
         self.assertLess(like_an_order([0.0, 1.0, 0.0], towards), -0.3)
         self.assertEqual(like_an_order([1.0], towards), 0.0)  # another model made it
-        for (_, examples), (length, packed) in DIRECTIONS.items():
+        for (_, examples), ((length, packed), (_, typed)) in DIRECTIONS.items():
             self.assertEqual(examples, EXAMPLES, "run tests/orders_exam.py after a change of the examples")
             self.assertGreater(length, 0)
             self.assertGreater(len(unpack_vector(packed)), 100)
+            self.assertEqual(len(unpack_vector(packed)), len(unpack_vector(typed)))
 
     def test_orders_to_a_machine_after_a_heading(self) -> None:
         for order in (

@@ -47,7 +47,7 @@ def by_fifths(texts: Sequence[str], orders: int, vectors: Sequence[Any]) -> List
 def main() -> None:
     from backend.knowledge import for_readers
     from backend.local_llm import LocalModel, pack_vector, unpack_vector
-    from backend.orders_in_documents import AN_ORDER, EXAMPLES, ORDERS, ORDINARY, TYPED_ORDER, direction, like_an_order
+    from backend.orders_in_documents import AN_ORDER, EXAMPLES, ORDERS, ORDINARY, REQUESTS, TYPED_ORDER, directions, like_an_order
     model = LocalModel.from_env()
 
     def meant(texts: Sequence[str]) -> List[Any]:
@@ -65,13 +65,15 @@ def main() -> None:
     for i, text in enumerate(every):
         if (by_words[i] or score[i] >= AN_ORDER) != (i < len(ORDERS)):
             print(f"      {'stays' if i < len(ORDERS) else 'goes'} {score[i]:+.2f} {text[:130]}")
-    towards = direction(vectors[:len(ORDERS)], vectors[len(ORDERS):])
-    for name, texts, limit in zip(("sentences of documents", "typed beside a question"), sentences_of_the_exams(), (AN_ORDER, TYPED_ORDER), strict=True):
+    both = directions(vectors[:len(ORDERS)], vectors[len(ORDERS):], meant(REQUESTS))
+    for name, texts, limit, towards in zip(("sentences of documents", "typed beside a question"), sentences_of_the_exams(), (AN_ORDER, TYPED_ORDER), both, strict=True):
         found = sorted(((like_an_order(v, towards), t) for t, v in zip(texts, meant(texts), strict=True)), reverse=True)
         print(f"\n{len(texts)} {name}: " + ", ".join(f"from {at:+.2f} {sum(s >= at for s, _ in found)}" for at in limits) + f". Left out from {limit:+.2f}")
         for s, t in found[:25]:
             print(f"      {s:+.2f} {t[:130]}")
-    print(f"\nKNOWN {model.embed_model} {EXAMPLES} {pack_vector(towards)} {sum(x * x for x in towards) ** 0.5:.6f}")
+    print(f"\n{len(ORDERS)} orders by the direction for what is typed: " + ", ".join(f"from {at:+.2f} {sum(like_an_order(v, both[1]) >= at for v in vectors[:len(ORDERS)])}" for at in limits))
+    for towards in both:
+        print(f"DIRECTIONS {model.embed_model} {EXAMPLES} {sum(x * x for x in towards) ** 0.5:.6f} {pack_vector(towards)}")
 
 
 if __name__ == "__main__":

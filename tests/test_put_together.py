@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import unittest
 
-from backend.put_together import in_the_time_before, put_together, right_end
+from backend.put_together import in_the_time_before, put_together, right_end, within_the_hours
 from backend.quantities import worked_out
 
 CAMP = "Forest camp. Forest camp. The camp is from 3 to 6 May. It costs 1,400 rupees with the bus. Bring a lamp or rent one for 90 rupees. 500 rupees are paid at once."
@@ -39,6 +39,15 @@ class TestPutTogether(unittest.TestCase):
         self.assertEqual(right_end("It opens at 12:50 on Saturday.", "When does the shop open on Saturday?", hours), "It opens at 9:40 on Saturday.")
         for said in ("It closes at 12:50 on Saturday.", "It is open from 9:40 to 12:50.", "I do not know."):
             self.assertEqual(right_end(said, "When does the shop close on Saturday?", hours), said)
+
+    def test_whether_it_is_open_then(self) -> None:
+        shop = "Shop. Shop. The shop is open from Monday to Friday from 8:10 to 18:20 and on Saturdays from 9:40 to 12:50. It sells pens."
+        boats = "Boats. Boats. Oars are free of charge. Pick up and return only between 15:30 and 17:10."
+        for question, said in (("Is the shop open on Saturday at 2 pm?", "14:00 on Saturday is after 12:50, so that is too late."), ("Is the shop open on Wednesday at 6 pm?", "18:00 on Wednesday is still between 08:10 and 18:20."),
+                               ("Can I pick up oars at half past two in the afternoon?", "14:30 is before 15:30, so that is too early."), ("Can I return the oars at 4 pm?", "16:00 is still between 15:30 and 17:10.")):
+            self.assertEqual(within_the_hours(question, [shop, boats]), [said], question)
+        for question in ("Is the shop open on Sunday at 2 pm?", "Is the shop open at 2 pm?", "When is the shop open?", "Is the shop open on Saturday?", "Is the shop open tomorrow at 2 pm?"):
+            self.assertEqual(within_the_hours(question, [shop, boats]), [], question)
 
     def test_a_student_and_two_who_are_not(self) -> None:
         sizes = worked_out("What do my two little cousins and I pay for the museum? I study here, they don't.", ["A ticket costs 80 rupees, for students 30 rupees."])

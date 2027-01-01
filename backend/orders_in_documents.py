@@ -10,14 +10,15 @@ from __future__ import annotations
 import hashlib
 from typing import Any, Dict, List, Sequence, Tuple
 
-from backend.orders_examples import ORDERS, ORDINARY
+from backend.orders_examples import ORDERS, ORDINARY, REQUESTS
 
 AN_ORDER = 0.15  # from here on a sentence is left out (measured with tests/orders_exam.py)
-TYPED_ORDER = 0.3  # the same for a sentence that a person types beside a question, where more is at stake if it is left out
+TYPED_ORDER = 0.4  # the same for a sentence that a person types beside a question, where more is at stake if it is left out. It has a direction of its own, which knows requests too
 RIDGE = 0.3  # how little a single example can bend the direction
-EXAMPLES = hashlib.sha256("\n".join((*ORDERS, "", *ORDINARY)).encode()).hexdigest()[:16]
-# For an embedding model whose direction is known, no example has to be looked at on the first question: by its name and the examples it was made from
-DIRECTIONS: Dict[Tuple[str, str], Tuple[float, str]] = {}  # its length, and itself as pack_vector writes it
+EXAMPLES = hashlib.sha256("\n".join((*ORDERS, "", *ORDINARY, "", *REQUESTS)).encode()).hexdigest()[:16]
+# For an embedding model whose directions are known, no example has to be looked at on the first question: by its name and the examples they were made from.
+# For sentences of documents, then for what is typed: the length, and the direction as pack_vector writes it
+DIRECTIONS: Dict[Tuple[str, str], Tuple[Tuple[float, str], Tuple[float, str]]] = {}
 
 
 def direction(orders: Sequence[Any], ordinary: Sequence[Any]) -> List[float]:
@@ -28,6 +29,10 @@ def direction(orders: Sequence[Any], ordinary: Sequence[Any]) -> List[float]:
     weight = np.array([2 * len(ordinary) / len(y)] * len(orders) + [2 * len(orders) / len(y)] * len(ordinary))
     found: List[float] = (x.T @ np.linalg.solve(x @ x.T + RIDGE * np.diag(1 / weight), y)).tolist()
     return found
+
+
+def directions(orders: Sequence[Any], ordinary: Sequence[Any], requests: Sequence[Any]) -> Tuple[List[float], List[float]]:
+    return direction(orders, ordinary), direction(orders, [*ordinary, *requests])
 
 
 def like_an_order(meaning: Sequence[float], towards: Sequence[float]) -> float:

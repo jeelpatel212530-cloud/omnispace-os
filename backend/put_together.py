@@ -10,7 +10,7 @@ import re
 from typing import List, Sequence
 
 from backend.knowledge import words
-from backend.quantities import clocks, digits, in_digits
+from backend.quantities import _minutes, clocks, digits, half_hours, in_digits
 
 _IN_ALL = re.compile(r"\b(?:in\s+all|all\s+in\s+all|altogether|in\s+total|total|all\s+together|everything)\b", re.I)
 _SENTENCES = re.compile(r"(?<=[.!?])\s+")
@@ -93,6 +93,47 @@ def in_the_time_before(question: str, passages: Sequence[str]) -> List[str]:
                     return [f"{until[2]} {until[3].lower()}s before is within the {before} before, so it is not possible then."]
                 return [f"{until[2]} {until[3].lower()}s before is earlier than the {before} before."]
     return []
+
+
+_WEEK = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+_A_DAY = "(" + "|".join(_WEEK) + ")s?"
+_HOURS = re.compile(r"\b(?:from|between)\s+(\d{1,2}):(\d\d)\s+(?:to|until|till|and)\s+(\d{1,2}):(\d\d)(?![\d:])", re.I)
+IS_IT_THEN = re.compile(r"^\W*(?:(?:is|are)\b[^?]*\b(?:open|there|staffed|available)\b|(?:can|could|may)\s+(?:i|we)\b[^?]*\b(?:pick\s+(?:it\s+|them\s+)?up|collect|fetch|return|bring|come|go|visit|get|hand|swim|see)\b)", re.I)
+
+
+def _on_days(text: str) -> "set[str]":
+    """Monday to Friday are five days."""
+    found = {d.lower() for d in re.findall(rf"\b{_A_DAY}\b", text, re.I)}
+    for first, last in re.findall(rf"\b{_A_DAY}\s*(?:to|until|till|through|-|–)\s*{_A_DAY}\b", text, re.I):
+        a, b = _WEEK.index(first.lower()), _WEEK.index(last.lower())
+        found |= {_WEEK[(a + n) % 7] for n in range((b - a) % 7 + 1)}
+    if re.search(r"\b(?:weekdays|working\s+days)\b", text, re.I):
+        found |= set(_WEEK[:5])
+    return found | set(_WEEK) if re.search(r"\b(?:daily|every\s+day)\b", text, re.I) else found
+
+
+def within_the_hours(question: str, passages: Sequence[str]) -> List[str]:
+    """ "Is the library open on Saturday at 2 pm?", when it is open on weekdays until 19:15 and on Saturdays from 9:30 to 13:45."""
+    asked, days = [c for c in clocks(half_hours(in_digits(question))) if c.half or re.search(rf"(?<!\d){c.hour:02d}:{c.minute:02d}(?!\d)", question)], _on_days(question)
+    if len(asked) != 1 or len(days) > 1 or not IS_IT_THEN.search(question) or re.search(r"\b(?:today|tomorrow|tonight|holidays?)\b", question, re.I):
+        return []
+    at, asks = _minutes(asked[0]), _stems(re.sub(rf"\b{_A_DAY}\b", " ", question, flags=re.I)) - {"open", "mornin", "aftern", "evenin", "half", "past", "pick", "return"}
+    theirs = [(len(asks & _stems(text)), text) for text in passages if _HOURS.search(text)]
+    best = max((n for n, _ in theirs), default=0)
+    if not best or sum(n == best for n, _ in theirs) != 1:
+        return []
+    parts = [(found, _on_days(part)) for s in _SENTENCES.split(next(text for n, text in theirs if n == best)) for part in re.split(r"[,;]\s*(?:and\s+)?(?=on\b)|\s+and\s+(?=on\b)", s) for found in _HOURS.findall(part)]
+    hours = [h for h, on in parts if days <= on] if days else [h for h, _ in parts]
+    if len(hours) != 1 or days and len(parts) > 1 and not all(on for _, on in parts):
+        return []
+    opens, closes = int(hours[0][0]) * 60 + int(hours[0][1]), int(hours[0][2]) * 60 + int(hours[0][3])
+    if closes <= opens:  # past midnight: backend/quantities.py knows more about that
+        return []
+    then, first, last = (f"{t // 60:02d}:{t % 60:02d}" for t in (at, opens, closes))
+    on = f" on {next(iter(days)).title()}" if days else ""
+    if opens <= at < closes:
+        return [f"{then}{on} is still between {first} and {last}."]
+    return [f"{then}{on} is {'before' if at < opens else 'after'} {first if at < opens else last}, so that is too {'early' if at < opens else 'late'}."]
 
 
 def put_together(question: str, passages: Sequence[str]) -> List[str]:
