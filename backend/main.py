@@ -120,6 +120,7 @@ from backend.routers.tasks import router as tasks_router
 from backend.routers.institution_parts import router as institution_parts_router
 from backend.routers.festive import router as festive_router
 from backend.routers.foresight import router as foresight_router
+from backend.routers.architect import router as architect_router
 from backend.routers.building_plans import router as building_plans_router
 from backend.routers.interiors import router as interiors_router
 from backend.routers.computers import router as computers_router
@@ -248,7 +249,7 @@ app = FastAPI(
 
 # Requests that wait for an outside service (AI, speech, cloud). They must not keep a whole institution
 # waiting, so they run without its turn, and once more with it if its data changed in the meantime.
-SLOW_PATHS = re.compile(r"^/api/v1/(copilot/chat$|voice/|spatial/[^/]+/(generate|extract)|(storage|notifications)/.+/test$|storage/.+/backups$|sources/[^/]+/(look|preview|connect|.+/read)$|exams/[^/]+/plans/[^/]+/solve$|tasks/[^/]+/[^/]+/step$|room-plans/[^/]+/plans/[^/]+/(solve|classes/[^/]+/room)$|building-plans/[^/]+(/drawing|/[^/]+/names)?$|foresight/[^/]+/what-if$|interiors/[^/]+/buildings/[^/]+/wish$|knowledge/[^/]+$)")
+SLOW_PATHS = re.compile(r"^/api/v1/(copilot/chat$|voice/|spatial/[^/]+/(generate|extract)|(storage|notifications)/.+/test$|storage/.+/backups$|sources/[^/]+/(look|preview|connect|.+/read)$|exams/[^/]+/plans/[^/]+/solve$|tasks/[^/]+/[^/]+/step$|room-plans/[^/]+/plans/[^/]+/(solve|classes/[^/]+/room)$|building-plans/[^/]+(/drawing|/[^/]+/names)?$|architect/[^/]+/[^/]+/(drawings|files/[^/]+/done)$|foresight/[^/]+/what-if$|interiors/[^/]+/buildings/[^/]+/wish$|knowledge/[^/]+$)")
 # These open no change of their own here. Signing in makes its change itself, in backend/people.py and backend/local_accounts.py.
 NO_DATA_PATHS = re.compile(
     r"^/(static/.*|sw\.js|manifest\.json|health/live|api/v1/health/live|api/v1/persistence/reset|api/(v1/)?auth/callback|api/v1/auth/password|api/v1/connectors/[^/]+/jobs/(take|[0-9a-f]+/done))?$"
@@ -561,6 +562,7 @@ app.include_router(attendance_router)
 app.include_router(exams_router)
 app.include_router(allocation_router)
 app.include_router(building_plans_router)
+app.include_router(architect_router)
 app.include_router(interiors_router)
 app.include_router(computers_router)
 app.include_router(foresight_router)

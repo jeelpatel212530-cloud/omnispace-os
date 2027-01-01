@@ -550,6 +550,7 @@ COLLECTIONS: Dict[str, Any] = {
     "building_models": Records(_by_field),  # backend/way_inside.py
     "interiors": Records(_by_field),  # backend/interiors.py
     "own_files": Records(_by_field),  # backend/own_files.py, without the content
+    "architect_projects": Records(_by_field),  # backend/architect.py, without the lines of the drawings
     "building_plan_versions": Records(_by_field, shared_with_reads=True),  # one for each change, never changed itself
     "building_plan_pictures": Records(_by_field, shared_with_reads=True),  # the drawing that a floor was read from, backend/plan_reading.py
     "room_plans": Records(_by_field, shared_with_reads=True),  # backend/allocation.py
@@ -593,7 +594,7 @@ NOT_IN_MEMORY = [name for name, log in LOGS.items() if not log.in_memory]
 # more than fits. Everything else is always in memory, so a branch can be found, counted, signed in to and reminded of late repairs at any time.
 ON_DEMAND = frozenset((
     "floors", "zones", "spaces", "space_live_state", "schedules", "assets", "exam_plans", "building_plans", "building_models",
-    "building_plan_versions", "building_plan_pictures", "room_plans", "knowledge_documents", "student_groups", "attendance_records", "attendance_totals", "staff_days"))
+    "building_plan_versions", "building_plan_pictures", "architect_projects", "room_plans", "knowledge_documents", "student_groups", "attendance_records", "attendance_totals", "staff_days"))
 
 
 def empty_data() -> Dict[str, Any]:
