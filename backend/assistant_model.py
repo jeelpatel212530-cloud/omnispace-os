@@ -26,7 +26,7 @@ from backend.local_llm import LocalModelError
 from backend.other_languages import NAMES, language_of, say, surely_foreign, weekdays_in, with_its_day, with_its_half, with_its_place, with_right_day, with_what_is_lost, words_for
 from backend.prompts import CAMPUS, HINDI_WORDS, SAY_IN, TRANSLATE
 from backend.price_list import from_the_list, limits_of_things, waited_long_enough
-from backend.quantities import _PRICE, attempts, compared, counted, dates_compared, days_ahead, days_between, days_compared, full_marks, how_long, in_digits, last_of_them, lengths, made_of, next_ones, part_needed, quantities, saved, sums_corrected, sums_that_are_right, the_rest, times_compared, usual_day, without_it, worked_out, years_on
+from backend.quantities import _PRICE, attempts, can_be_worked_out, compared, counted, dates_compared, days_ahead, days_between, days_compared, digits, full_marks, how_long, in_digits, last_of_them, lengths, made_of, next_ones, part_needed, quantities, saved, sums_corrected, sums_that_are_right, the_rest, times_compared, usual_day, without_it, worked_out, years_on
 from backend.worked_times import at_the_end, worked_times
 
 if TYPE_CHECKING:
@@ -331,6 +331,7 @@ def ask_model(
     limits: List[str] = []  # what the program compared for the model
     sums: List[str] = []  # and what it worked out
     results: List[str] = []  # the price that comes out of that
+    agreed: set[str] = set()  # numbers that no tool gave, that the model stays with, and that can be worked out from those that were given
     near: List[Tuple[float, str]] = []  # the sentences whose meaning is closest to the question
     done = ModelAnswer("")
     # "and for other people?" says nothing without the question before it
@@ -439,9 +440,10 @@ def ask_model(
             given = given | {str(one * a + two * b) for a, b in combinations(prices[:12], 2) for one in counts for two in counts}
         calendar = {n for n, word in (("12", "month"), ("7", "week"), ("24", "hour")) if re.search(rf"\b{word}(?:s|ly)?\b", f"{in_english or question} {text}", re.I)} if looked_up else set()
         given = given | sums_that_are_right(text, given | asked_for() | calendar if looked_up else given)  # "6,000 + 2,500 + 2,500 = 11,000"
-        if looked_up:
+        if sources:
             in_words = numbers_in(in_digits(" ".join(sources.values())))  # "two halves of 30 minutes"
-            given = given | made_of(text, given | in_words, question) | ({"6"} if re.search(r"\bhalb|\bhalf\b|\bmedio\b|demi|\bsix\b", f"{question} {in_english}", re.I) else set())
+            given = given | in_words
+            given = given | made_of(text, given, question) | ({"6"} if re.search(r"\bhalb|\bhalf\b|\bmedio\b|demi|\bsix\b", f"{question} {in_english}", re.I) else set())
         for _, _, n in days_between([sources_said]):  # "from 8 to 13 February", which are 6 days
             given = given | {m for m in re.findall(rf"\b({n}) days\b|\b({n - 1}) nights\b", text) for m in m if m}
         if looked_up and _ABOUT_ME.search(question):  # "I have 20 pages": "20 pages are too many", "20 is outside of that"
@@ -486,7 +488,7 @@ def ask_model(
         other_times = {t for t in _other_times(text, " ".join([*known[1:], *asked]), " ".join(asked)) if t not in now}
         given = given | {str(int(n)) for h, m in _CLOCK_TIME.findall(text) if ":" in text and f"{h}:{m}" not in other_times for n in (h, m)}
         other_units = _in_other_units(text, sources_said) - {f"{n} ({unit})" for n, unit in told} - {f"{n} ({unit})" for n, unit in quantities(text) if apart and shares & said and n in {str(abs(one - other)) for one, other in combinations(parts_of_it, 2)}}
-        return (said - given) | other_units | other_times | other_days(text) | _other_half(text, sources_said)
+        return ((said - given) | other_units | other_times | other_days(text) | _other_half(text, sources_said)) - agreed
 
     def other_days(text: str) -> set[str]:
         """A day of the week that nothing speaks of: Sunday, where the document says Friday."""
@@ -509,6 +511,21 @@ def ask_model(
             return False
         prices = [float(n) for n, unit in quantities(" ".join(sources.values())) if unit == "rupee"]
         return not any(abs(float(n) - float(results[0]) - more) < 0.01 for n in said for more in (0.0, *prices))
+
+    def said_twice(text: str) -> bool:
+        """
+        It was told that no tool gave a number, and it stays with it, and the number comes out of those it names, those of the question and those of the closest
+        sentence: 9 cabins without a piano, of 14 where 5 have one. What a small model makes up is mostly another number each time.
+        """
+        missing = not_given(text)
+        bare = {m.split(" (")[0] for m in missing}
+        told = " ".join([question, in_english, *(s for _, s in near[:1]), re.sub("|".join(rf"(?<![\d:.,]){re.escape(n)}(?![\d:])" for n in sorted(bare, key=len, reverse=True)) or r"(?!)", " ", digits(text))])
+        if _TOGETHER.search(in_english or question) or _APART.search(in_english or question):  # then it is known which sum it has to be
+            return False
+        if not sources or not missing or not missing <= not_given(first) or not all(re.fullmatch(r"[\d:.]+", n) and can_be_worked_out(n, told) for n in bare):
+            return False
+        agreed.update(missing)
+        return True
 
     def once_more(text: str) -> bool:
         """Whether something is told or shown to the model after which it may answer better: numbers it made up, or passages it did not look for."""
@@ -615,6 +632,8 @@ def ask_model(
                     continue
                 if third and not fit(message["content"] or ""):
                     message["content"] = kept
+                if second and not_given(message["content"] or ""):
+                    said_twice(message["content"] or "")
                 if second and (not fit(message["content"] or "") or doubted and lost(message["content"] or "") or made_up_since(message["content"] or "")):
                     done.text, sources = first, seen_first  # what it said before was better
                     break

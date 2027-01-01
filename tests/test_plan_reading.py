@@ -11,7 +11,7 @@ from unittest.mock import patch
 import cv2
 import numpy as np
 
-from backend import plan_geometry
+from backend import plan_geometry, plan_sight
 from backend.plan_files import read_plan
 from backend.plan_reading import hard_to_read, how_large, json_in, understood, words_in
 from tests import drawings, pen
@@ -368,6 +368,20 @@ class TestDrawings(DrawingCase):
         for text in ("One floor with 4 classrooms for 60 students, 1 library, 3 offices", "Two floors, 12 hostel rooms on each floor, 1 canteen, stairs"):
             said = " ".join(n["text"] for n in self.read("clear.png", as_file(drawings.draw(drawings.plan(text), windows=True)))["notes"])
             self.assertNotIn("hard to read", said)
+
+    def test_most_of_three_looks_decide(self) -> None:
+        """A room that two looks see is kept, one that lies across it is not, and one that a single look sees stays where nothing else is."""
+        def look(*rooms: Any, zoom: float = 1.0) -> Any:
+            return [plan_sight.Found(np.zeros((int(100 * zoom), int(200 * zoom)), np.uint8), [[tuple(v * zoom for v in r)] for r in rooms], 4.0, 8.0, (0.0, 0.0, zoom))]
+
+        [found] = plan_sight._agreed([look((0, 0, 50, 50), (50, 0, 50, 50)), look((0, 0, 50, 50), (50, 0, 50, 50), (120, 10, 40, 40)), look((0, 0, 100, 50), zoom=1.5)])
+        self.assertEqual(sorted(room[0] for room in found.rooms), [(0, 0, 50, 50), (50, 0, 50, 50), (120, 10, 40, 40)])
+
+    def test_a_drawing_from_a_program_is_looked_at_once(self) -> None:
+        there = drawings.draw(drawings.plan("A floor with 4 classrooms"))
+        self.assertTrue(plan_sight._has_no_grain(there))
+        self.assertFalse(plan_sight._has_no_grain(drawings.scanned(there)))
+        self.assertFalse(plan_sight._has_no_grain(drawings.photographed(there, poor=True)))
 
     def test_two_floors_close_together_on_one_sheet(self) -> None:
         """What lies between them looks like a corridor, but no door leads into it."""

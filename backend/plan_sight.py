@@ -8,18 +8,21 @@ Works on grey pictures as numpy arrays, white paper and dark lines. Runs in a se
 from __future__ import annotations
 
 import itertools
+import time
 from typing import Dict, List, NamedTuple, Optional, Sequence, Tuple
 
 import numpy as np
 
 from backend.pictures import pieces as pieces_of
-from backend.pictures import resized, rotated, seen_from_above, thicker
+from backend.pictures import most_around, resized, rotated, seen_from_above, softer, thicker
 
 Grey = np.ndarray  # height x width, 0 is black
 Mask = np.ndarray
 Box = Tuple[float, float, float, float]  # x, y, w, d in pixels
 SIDE = 1600  # pixels of the longer side that are looked at
 FINE = 2600  # and what is kept to read the names in, when the picture is that large
+FINER = 1900  # and the same in the look that sees fine lines better
+ENOUGH = 45.0  # seconds after which no further look is begun: backend/plan_files.py stops everything after 75
 BIG = 3600  # and what is kept of a larger picture, to look at a part of it once more
 
 
@@ -42,16 +45,20 @@ def _mean_around(a: np.ndarray, r: int) -> np.ndarray:
 
 def _runs(mask: Mask) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
     """(row, start, end) of every run of True along the rows; the end is not in it."""
-    edge = np.diff(np.pad(mask, ((0, 0), (1, 1))).astype(np.int8), axis=1)
-    rows, starts = np.nonzero(edge == 1)
-    return rows, starts, np.nonzero(edge == -1)[1]
+    h, w = mask.shape
+    edge = np.empty((h, w + 1), bool)
+    edge[:, 0], edge[:, -1] = mask[:, 0], mask[:, -1]
+    np.not_equal(mask[:, 1:], mask[:, :-1], out=edge[:, 1:-1])
+    rows, cols = np.divmod(np.flatnonzero(edge), w + 1)  # a start, its end, the next start
+    return rows[::2], cols[::2], cols[1::2]
 
 
 def _painted(shape: Tuple[int, int], rows: np.ndarray, starts: np.ndarray, ends: np.ndarray) -> Mask:
-    marks = np.zeros((shape[0], shape[1] + 1), np.int32)
-    np.add.at(marks, (rows, starts), 1)
-    np.add.at(marks, (rows, ends), -1)
-    return marks.cumsum(1)[:, :-1] > 0
+    painted = np.zeros(shape, bool)
+    long = np.maximum(0, np.minimum(ends, shape[1]) - starts)
+    first = np.cumsum(long) - long  # where each run begins in the list of all pixels
+    painted.ravel()[np.repeat(rows * shape[1] + starts - first, long) + np.arange(int(long.sum()))] = True
+    return painted
 
 
 def _long(mask: Mask, least: int) -> Mask:
@@ -130,10 +137,19 @@ def _light(grey: Grey) -> np.ndarray:
     return np.clip(light / max(1.0, float(np.percentile(light, 90))), 0.4, 1.0)
 
 
-def ink_of(grey: Grey, in_shadow: bool = False) -> Mask:
-    """Darker than what is around it. `in_shadow`: also what stands out less where there is little light."""
-    a = grey.astype(np.float32)
-    around = _mean_around(a, max(12, max(a.shape) // 40))
+def ink_of(grey: Grey, in_shadow: bool = False, way: str = "") -> Mask:
+    """
+    Darker than what is around it. `in_shadow`: also what stands out less where there is little light. `way`: "soft" evens out the grain first, and "most"
+    goes by the colour that most of the pixels around have: a wall between a dark and a light room is darker than the one it stands in, not than both together.
+    """
+    a = (softer(grey, 1.6) if way == "soft" else grey).astype(np.float32)
+    if way == "most":
+        around = most_around(grey, max(12, max(a.shape) // 40)).astype(np.float32)
+        return _darker(a, around, grey, in_shadow)
+    return _darker(a, _mean_around(a, max(12, max(a.shape) // 40)), grey, in_shadow)
+
+
+def _darker(a: np.ndarray, around: np.ndarray, grey: Grey, in_shadow: bool) -> Mask:
     spread = float(np.percentile(around - a, 99.5))
     solid = a < np.minimum(around, float(np.percentile(a, 60))) * 0.45  # inside of a thick wall there is only ink around
     ink = (around - a > max(9.0, 0.2 * spread)) | solid
@@ -434,12 +450,20 @@ def _rectangles(region: Mask, thin: float) -> List[Box]:
 
 def _largest(mask: Mask) -> Tuple[int, int, int, int]:
     """The largest rectangle of True: (x, y, w, h)."""
-    heights = np.zeros(mask.shape[1] + 1, int)
+    if not mask.any():
+        return 0, 0, 0, 0
+    # Columns that are alike side by side count as one, and a row under which everything goes on cannot be the last one of the largest.
+    first = np.concatenate([[0], np.flatnonzero((mask[:, 1:] != mask[:, :-1]).any(0)) + 1])
+    few, places = mask[:, first], [*first.tolist(), mask.shape[1]]
+    last = np.concatenate([(few[:-1] & ~few[1:]).any(1), [True]])
+    heights = np.zeros(len(first) + 1, int)
     best = (0, 0, 0, 0, 0)
-    for y, row in enumerate(mask):
+    for y, row in enumerate(few):
         heights[:-1] = np.where(row, heights[:-1] + 1, 0)
+        if not last[y]:
+            continue
         stack: List[Tuple[int, int]] = []
-        for x, h in enumerate(heights.tolist()):
+        for x, h in zip(places, heights.tolist(), strict=True):
             start = x
             while stack and stack[-1][1] >= h:
                 start, tall = stack.pop()
@@ -642,10 +666,62 @@ def find(picture: Grey, is_flat: bool = False) -> List[Found]:
         big = upright(flattened(big))
     zoom = big.shape[1] / picture.shape[1]
     whole = (0, 0, big.shape[1], big.shape[0])
-    found = _look(big, whole, 0)
-    if not is_flat and (_light(big[::4, ::4]) < 0.75).any():
-        found = _with_shadows(found, _look(big, whole, 0, True))
+    shadow = not is_flat and bool((_light(big[::4, ::4]) < 0.75).any())
+    looks, begun = [], time.monotonic()
+    clean = is_flat or _has_no_grain(picture)
+    for way in ("",) if clean else ("most", "soft", "finer"):
+        found = _look(big, whole, 0, way=way)
+        looks.append(_with_shadows(found, _look(big, whole, 0, True, way)) if shadow and way in ("", "soft") else found)
+        if time.monotonic() - begun > ENOUGH * len(looks) / (len(looks) + 1):  # a large sheet with several plans: what was seen so far has to do
+            break
+    found = looks[0] if clean else _agreed(looks)
     return [one._replace(place=(one.place[0] / zoom, one.place[1] / zoom, one.place[2] * zoom)) for one in found]
+
+
+def _has_no_grain(picture: Grey) -> bool:
+    """Drawn by a program and never on paper: nearly all of the sheet has one and the same colour, and one look at it is enough."""
+    count = np.bincount(picture[::2, ::2].astype(np.uint8).ravel(), minlength=256)
+    most = int(count.argmax())
+    return bool(count[max(0, most - 2):most + 3].sum() > 0.6 * count.sum())
+
+
+def _agreed(looks: List[List[Found]]) -> List[Found]:
+    """A scan or a photo is looked at in three ways, and each of them goes wrong in another place. What most of them see comes first, then what one alone sees where nothing is yet."""
+    count = sorted(len(look) for look in looks)[len(looks) // 2]
+    looks = [look for look in looks if len(look) == count]
+    plans = []
+    for base in looks[min(1, len(looks) - 1)]:
+        x0, y0, zoom = base.place
+        h, w = (n / zoom for n in base.picture.shape)
+        seen: List[Tuple[int, List[List[Box]]]] = []  # which look saw it first, and how each of them saw it
+        for n, look in enumerate(looks):
+            here = max(look, key=lambda f: _shared((x0, y0, w, h), (f.place[0], f.place[1], f.picture.shape[1] / f.place[2], f.picture.shape[0] / f.place[2])))
+            by = zoom / here.place[2]
+            rooms = [[(x * by + (here.place[0] - x0) * zoom, y * by + (here.place[1] - y0) * zoom, a * by, b * by) for x, y, a, b in room] for room in here.rooms]
+            before = list(seen)
+            for room in rooms:
+                like = [(_alike(room, one[1][0]), k) for k, one in enumerate(before)]
+                if like and max(like)[0] > 0.6:
+                    seen[max(like)[1]][1].append(room)
+                else:
+                    seen.append((n, [room]))
+        middle = [(-len(ways), n, sorted(ways, key=_size)[len(ways) // 2]) for n, ways in seen]
+        kept: List[List[Box]] = []
+        for _, _, room in sorted(middle, key=lambda m: (m[0], m[1], -_size(m[2]))):
+            if sum(_shared(a, b) for a in room for other in kept for b in other) < 0.25 * _size(room):
+                kept.append(room)
+        plans.append(base._replace(rooms=kept))
+    return plans
+
+
+def _size(room: List[Box]) -> float:
+    return sum(b[2] * b[3] for b in room)
+
+
+def _alike(one: List[Box], two: List[Box]) -> float:
+    """What they share, divided by what they take up together."""
+    both = sum(_shared(a, b) for a in one for b in two)
+    return both / max(1e-6, _size(one) + _size(two) - both)
 
 
 def _with_shadows(found: List[Found], again: List[Found]) -> List[Found]:
@@ -690,16 +766,16 @@ def _is_a_title(rooms: List[List[Box]], lines: Mask) -> bool:
     return sum(c > 0.95 for c in closed) >= 0.9 * len(closed)
 
 
-def _look(big: Grey, box: Tuple[int, int, int, int], deep: int, in_shadow: bool = False) -> List[Found]:
+def _look(big: Grey, box: Tuple[int, int, int, int], deep: int, in_shadow: bool = False, way: str = "") -> List[Found]:
     """The plans in this part of the picture. What fills only a part of it is looked at again, larger."""
-    seen = fitted(big[box[1]:box[3], box[0]:box[2]])
+    seen = fitted(big[box[1]:box[3], box[0]:box[2]], FINER if way == "finer" else SIDE)
     zoom = seen.shape[1] / (box[2] - box[0])
 
     def part_of_big(x0: float, y0: float, x1: float, y1: float) -> Tuple[int, int, int, int]:
         return max(box[0], int(box[0] + x0 / zoom)), max(box[1], int(box[1] + y0 / zoom)), min(box[2], int(box[0] + x1 / zoom) + 1), min(box[3], int(box[1] + y1 / zoom) + 1)
 
     side = max(seen.shape)
-    ink = ink_of(seen, in_shadow)
+    ink = ink_of(seen, in_shadow, way)
     kept, short = _without_things(ink, side)
     level, up = _lines(kept, max(14, side // 55))
     if short.any():  # only there short lines count: elsewhere they are the leaves of doors
@@ -711,7 +787,7 @@ def _look(big: Grey, box: Tuple[int, int, int, int], deep: int, in_shadow: bool 
     if framed is not None:
         x0, y0, x1, y1 = framed
         if deep < 6:
-            return _look(big, part_of_big(x0, y0, x1, y1), deep + 1, in_shadow)
+            return _look(big, part_of_big(x0, y0, x1, y1), deep + 1, in_shadow, way)
         level, up = level.copy(), up.copy()
         for lines in (level, up):
             lines[:y0], lines[y1:], lines[:, :x0], lines[:, x1:] = False, False, False, False
@@ -721,10 +797,10 @@ def _look(big: Grey, box: Tuple[int, int, int, int], deep: int, in_shadow: bool 
     if len(parts) > 1:
         plans = [(x0, y0, x1, y1) for x0, y0, x1, y1 in parts if not _is_a_title([r for r in rooms if x0 <= r[0][0] + r[0][2] / 2 <= x1 and y0 <= r[0][1] + r[0][3] / 2 <= y1], level | up)]
         if len(plans) == 1 and deep < 6:
-            return _look(big, part_of_big(*plans[0]), deep + 1, in_shadow)
+            return _look(big, part_of_big(*plans[0]), deep + 1, in_shadow, way)
         parts = plans or parts
     if len(parts) > 1 and deep < 6:
-        return [found for part in parts for found in _look(big, part_of_big(*part), deep + 1, in_shadow)]
+        return [found for part in parts for found in _look(big, part_of_big(*part), deep + 1, in_shadow, way)]
     if len(rooms) > 3:
         walls = _pairs_filled(level, 0.0135 * side) | _pairs_filled(up.T, 0.0135 * side).T
         rooms = _inside_the_building(rooms, walls, wall)

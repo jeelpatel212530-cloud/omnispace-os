@@ -308,6 +308,30 @@ def sums_that_are_right(text: str, known: "set[str]") -> "set[str]":
     return results
 
 
+def can_be_worked_out(number: str, text: str) -> bool:
+    """Whether a number or a time of the day comes out of the numbers of a text in one step or in two: 20:40 from "18:30" and "2 hours and 10 minutes", 10 from "20 lunches for 1,400, one for 80"."""
+    text = in_digits(digits(text))
+    times = {60 * int(h) + int(m) for h, m in re.findall(r"(?<![\d:])([01]?\d|2[0-3]):([0-5]\d)(?![\d:])", text)}
+    bare = re.sub(r"(?<![\d:])\d{1,2}:\d\d(?![\d:])", " ", text)
+    numbers = [n for n in dict.fromkeys(int(n) for n in re.findall(r"(?<![\d.,])\d{1,7}(?![\d]|[.,]\d)", bare)) if n][:8]
+    if clock := re.fullmatch(r"([01]?\d|2[0-3]):([0-5]\d)", number):
+        long = {int(n) * (60 if unit == "hour" else 1) for n, unit in quantities(bare) if unit in ("minute", "hour") and n.isdigit()}
+        long |= {a + b for a in long for b in long if a != b}
+        there = 60 * int(clock[1]) + int(clock[2])
+        return any((t + way * n - there) % 720 == 0 for t in times for n in long for way in (1, -1))
+    if not re.fullmatch(r"\d{1,7}(?:\.\d{1,2})?", number):
+        return False
+    if re.search(r"\b(?:day|week|month|year)\s+(?:before|after|earlier|later)\b|\b(?:previous|next|following)\s+(?:day|week|month|year)\b", text, re.I):
+        numbers.append(1)
+    wanted = float(number)
+
+    def steps(a: float, b: float) -> List[float]:
+        return [a + b, a - b, b - a, a * b, *([a / b] if b else []), *([b / a] if a else [])]
+
+    once = [(r, {k, m}) for k, a in enumerate(numbers) for m, b in enumerate(numbers) if k < m for r in steps(a, b)]
+    return any(abs(r - wanted) < 0.006 for r, _ in once) or len(numbers) <= 6 and any(abs(r - wanted) < 0.006 for one, used in once for k, c in enumerate(numbers) if k not in used for r in steps(one, c))
+
+
 def sums_corrected(text: str, known: "set[str]") -> str:
     """ "400 plus 180 plus 250 plus 180 is 1,060 rupees": the right numbers, and a small model that cannot add. What it really makes is put in, wherever the wrong result stands."""
     before, text = text, digits(text)
