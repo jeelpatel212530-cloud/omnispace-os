@@ -35,7 +35,7 @@ FAINT = float(os.environ.get("FAINT", 0.1))  # less than that between two pieces
 OPEN = float(os.environ.get("OPEN", 0.35))  # of the edge of a room
 LEAST_OPENING = float(os.environ.get("LEAST_OPENING", 0.4))  # of a usual door
 SPECK = float(os.environ.get("SPECK", 3))  # thicknesses of a wall: shorter pieces that stand alone are no walls
-THOUGHT = float(os.environ.get("THOUGHT", 1.5))  # an open border is nowhere drawn, so the net is never as sure of it as of a wall: it counts this much more
+THOUGHT = float(os.environ.get("THOUGHT", 1.0))  # an open border is nowhere drawn, so the net is never as sure of it as of a wall: it counts this much more
 JOIN = float(os.environ.get("JOIN", 0.35))  # of a usual door: gaps in an opening that are closed
 
 

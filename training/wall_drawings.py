@@ -526,8 +526,8 @@ def drawing(seed: int, finish: bool = True) -> Tuple[np.ndarray, np.ndarray]:
             one, two = ((p + ox, c + oy), (q + ox, c + oy)) if e.level else ((c + ox, p + oy), (c + ox, q + oy))
             cv2.rectangle(borders, (round(one[0] - seen * (not e.level)), round(one[1] - seen * e.level)), (round(two[0] + seen * (not e.level)), round(two[1] + seen * e.level)), 1, -1)
             how = luck.random()
-            if how < 0.3:  # the beam above, or where one floor ends
-                s.dashed(one, two, luck.uniform(0.08, 0.3) * px, luck.uniform(0.05, 0.15) * px) if how < 0.24 else s.line(one, two, wide=1)
+            if how < 0.22:  # the beam above, or where one floor ends
+                s.dashed(one, two, luck.uniform(0.08, 0.3) * px, luck.uniform(0.05, 0.15) * px) if how < 0.17 else s.line(one, two, wide=1)
             for u, v in ((a, p), (q, b)):
                 if v - u > 1:
                     box = (u - h, c - h, v, c + h) if e.level else (c - h, u - h, c + h, v)
@@ -898,12 +898,15 @@ def _around(s: Sheet, place: np.ndarray, spans: List[Tuple[slice, slice]], edges
             if len(rows) > 9 and len(cols) > 9 and luck.random() < 0.7:
                 measure(True, luck.uniform(rows[0] + 0.2 * m, rows[-1] - 0.1 * m), [float(cols[0]), float(cols[-1])], ink)
                 measure(False, luck.uniform(cols[0] + 0.2 * m, cols[-1] - 0.1 * m), [float(rows[0]), float(rows[-1])], ink)
-    if luck.random() < 0.15:  # axes through the whole plan, with their letters
+    if luck.random() < 0.28:  # axes through the whole plan, with their letters: along the walls, or the same step everywhere, right through the rooms
+        step, dots, dash = luck.choice((0.0, luck.uniform(1.8, 6))) * m, luck.random() < 0.6, luck.uniform(0.25, 0.7) * m
         for level in (True, False):
-            for n, a in enumerate(sorted({e.at for e in edges if e.level == level})[::luck.choice((1, 2))]):
-                at, r = a * k + (oy if level else ox), 0.9 * small
+            first, last = (top, low) if level else (left, right)
+            along = [a * k + (oy if level else ox) for a in sorted({e.at for e in edges if e.level == level})[::luck.choice((1, 2))]]
+            for n, at in enumerate([first + step * i for i in range(int((last - first) / step) + 1)] if step else along):
+                r = 0.9 * small
                 p, q = ((2 * r, at), (wide - 3, at)) if level else ((at, 2 * r), (at, high - 3))
-                s.dashed(p, q, 0.5 * m, 0.12 * m, ink, dots=True, wide=1)
+                s.dashed(p, q, dash, 0.12 * m, ink, dots=dots, wide=1)
                 x, y = (r + 1, at) if level else (at, r + 1)
                 s.oval(x, y, r, r, fill=255)
                 s.words(str(n + 1) if level else chr(65 + n % 26), x, y, small, font=font)
@@ -964,6 +967,7 @@ def _worse(ink: np.ndarray, answer: np.ndarray, luck: random.Random) -> Tuple[np
     if luck.random() < 0.3:
         ink, answer = ink[:, ::-1].copy(), answer[:, ::-1].copy()
     high, wide = ink.shape
+    clean = ink, answer
     how = luck.choices(("clean", "website", "scan", "photo", "fax"), (22, 28, 25, 17, 8))[0]
     if how in ("scan", "photo") or luck.random() < 0.06:
         angle = luck.gauss(0, 0.8) if luck.random() < 0.9 else luck.uniform(-45, 45)
@@ -999,7 +1003,13 @@ def _worse(ink: np.ndarray, answer: np.ndarray, luck: random.Random) -> Tuple[np
     ink = np.clip(f, 0, 255).astype(np.uint8)
     if how != "clean":
         ink = cv2.imdecode(cv2.imencode(".jpg", ink, [cv2.IMWRITE_JPEG_QUALITY, luck.randint(25, 92)])[1], cv2.IMREAD_GRAYSCALE)
-    return ink, answer
+    return (ink, answer) if _can_be_seen(ink, answer) else clean
+
+
+def _can_be_seen(ink: np.ndarray, answer: np.ndarray) -> bool:
+    """A pale drawing can be white all over after a fax. Nobody can learn walls from that."""
+    wall, room = answer % 8 == WALL, answer % 8 == ROOM
+    return bool(wall.sum() < 50 or room.sum() < 50 or np.median(ink[room]) - np.percentile(ink[wall], 20) > 12)
 
 
 def smaller(answer: np.ndarray, size: Tuple[int, int]) -> np.ndarray:
