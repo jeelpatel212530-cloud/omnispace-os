@@ -380,6 +380,7 @@ def ask_model(
             sizes = [*by_the_clock, *left, *([] if left else waited_long_enough(in_english or question, sentences) or one_more(in_english or question, sentences) or [*compared(question, sentences), *counted(question, sentences)] or limits_of_things(in_english or question, sentences)), *attempts(in_english or question, sentences), *the_rest(in_english or question, sentences), *without_it(in_english or question, sentences), *part_needed(in_english or question, sentences), *([] if by_the_clock else times_compared(question, sentences)), *([] if own and "for one" in own[0] else saved(question, sentences)), *own, *days_ahead(in_english or question, now.split(",")[0], sentences), *how_long(in_english or question, sentences), *([] if by_the_clock else years_on(in_english or question, sentences)), *next_ones(in_english or question, now, sentences), *dates_compared(in_english or question, sentences), *last_of_them(in_english or question, now, sentences), *full_marks(in_english or question, [*sentences, *(p.text for p in found)]), *usual_day(in_english or question, [*(s for _, s in near), *(s for s in sentences if _shares(in_english or question, s))]), *(days_compared(in_english or question, [*(s for _, s in near), *(s for s in sentences if _shares(in_english or question, s))]) if _asks_whether(in_english or question) else [])]
             sums[:] = [size for size in sizes if re.search(r"\d rupees", size)]
             limits[:] = [size for size in sizes if re.search(r"over the limit|not (?:old )?enough|too (?:late|early)|not possible then", size)] if sizes and not any("within the limit" in size for size in sizes) else []
+            limits[:] = [size for size in limits if not _has_an_exception(size, sentences)]
             in_time[:] = [size for size in sizes if "still between" in size]
             first = "Closest to the question: " + " ".join(s for _, s in near) + "\n" if near else ""
             first += "Compared: " + " ".join(sizes) + "\n" if sizes else ""
@@ -584,7 +585,7 @@ def ask_model(
             again = ONLY_ASKED
         if not again and sources and near and _ASKS_BACK.search(text):
             again = READ_AGAIN.format(sentence=near[0][1])
-        if not again and _YES_AND_NO.search(text):
+        if not again and _YES_AND_NO.search(_about_the_asker(text, in_english or question)):
             again = CONTRADICTS
         if not again and limits and _asks_whether(in_english or question) and re.match(_YES, text.strip(), re.I):  # "Yes, 3 weeks are within the 12 days"
             again = OVER.format(sizes=" ".join(limits[:2]))
@@ -830,6 +831,24 @@ _THEN = re.compile(r"[,;]\s*(?:and\s+)?then\b|\band\s+(?:also|then|tell|what|whe
 _WHO_DOES = re.compile(r"\bwho(?:'s|\s+(?:teaches|leads|runs|gives|holds|directs|manages|heads|coaches|trains|organi[sz]es|repairs|cleans|conducts|supervises|looks\s+after|is\s+(?:the|our|in\s+charge|responsible|teaching|leading|running|giving)))\b", re.I)
 _A_ROLE = re.compile(r"\b(?:dr|mr|ms|mrs|prof|professor|teachers?|chef|cook|director|principal|warden|caretaker|staff|team|office|reception\w*|council|committee|nurse|doctor|physician|vet|guard|admin\w*|manager|secretary|librarian|technicians?|instructors?|"
                      r"trainers?|coach|lecturer|assistants?|head|president|dean|captain|company|department|police|volunteers?|members?|she|he|by\s+an?)\b", re.I)
+
+
+def _about_the_asker(answer: str, question: str) -> str:
+    """Without what it says about others: "Yes, you have a key. Visitors are not allowed after 21:45." is no contradiction to somebody who lives there."""
+    asked = question.lower()
+
+    def of_others(sentence: str) -> bool:
+        whom = re.match(r"\W*(?:(?:only|all)\s+)?((?:other|new)\s+[a-z]+|[a-z]+s|nobody\s+else)\s+(?:are|is|may|can|must)\s*(?:not\b|n't\b)", sentence, re.I)
+        return bool(whom) and whom[1].lower() not in ("this", "others") and not re.search(rf"\b{re.escape(whom[1].lower().split()[-1].rstrip('s'))}", asked)  # type: ignore[index]
+
+    first, *rest = re.split(r"(?<=[.!?])\s+", answer.strip())
+    return " ".join([first, *(s for s in rest if not of_others(s))])
+
+
+def _has_an_exception(limit: str, sentences: Sequence[str]) -> bool:
+    """ "00:00 is later than 23:30, so that is too late", when "the door is locked at 23:30; residents have a key": the program can't know whether that helps, the model may."""
+    times = re.findall(r"\d\d:\d\d", limit) if "too late" in limit or "too early" in limit else []
+    return any(re.search(rf"(?<!\d){t.lstrip('0') or '0'}(?!\d)|{t}", s) and re.search(r"\bkeys?\b|\bexcept\b|\bunless\b|\bbut\b|\bbell\b", s, re.I) for t in times[1:] for s in sentences)
 
 
 def _only_lists(answer: str, question: str) -> bool:
