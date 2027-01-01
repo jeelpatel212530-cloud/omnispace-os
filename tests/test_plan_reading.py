@@ -265,6 +265,16 @@ class TestDrawings(DrawingCase):
         other = Found(photo, [corner], 6, 40, (5.0, 0.0, 1.0))  # a different part of the sheet
         self.assertEqual(_with_shadows([Found(photo, [first], 6, 40)], [other])[0].rooms, [first])
 
+    def test_stairs_of_which_one_lane_is_open_to_the_corridor(self) -> None:
+        from backend.plan_sight import _one_room_in_two
+        picture = np.full((700, 1600), 215, np.uint8)
+        for y in range(196, 312, 8):  # the steps, and the rail between the way up and the way down
+            picture[y:y + 2, 150:206] = 120
+        picture[196:300, 176:180] = 40
+        corridor, lane, down, room = (151.0, 320.0, 1303.0, 39.0), (151.0, 194.0, 23.0, 117.0), (180.0, 194.0, 25.0, 116.0), (236.0, 369.0, 194.0, 158.0)
+        found = _one_room_in_two([[corridor, lane], [down], [room]], picture, picture < 150, 18, 1600)
+        self.assertEqual(sorted(found), sorted([[corridor], [(151.0, 194.0, 54.0, 117.0)], [room]]))
+
     def test_a_room_in_crumbs(self) -> None:
         from backend.plan_sight import _without_crumbs
         picture = np.full((400, 900), 220, np.uint8)

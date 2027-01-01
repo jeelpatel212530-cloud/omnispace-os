@@ -1023,18 +1023,23 @@ def _one_room_in_two(rooms: List[List[Box]], picture: Grey, ink: Mask, wall: flo
     def darkest(strip: np.ndarray, along: int) -> float:
         return float(strip.mean(along).max()) if strip.size else 0.0
 
+    def rail(one: Box, two: Box) -> bool:
+        """The way up and the way down with the rail between them."""
+        (_x, y, w, d), (_a, b, c, e) = one, two
+        return bool(max(d, e) < 0.032 * side and min(w, c) > 2.2 * max(d, e) and b - y - d < 0.6 * wall)
+
     def no_wall(rows: np.ndarray, lines: Mask, one: Box, two: Box) -> bool:
         (x, y, w, d), (a, b, c, e) = one, two
         left, right = int(max(x, a) + 0.08 * w), int(min(x + w, a + c) - 0.08 * w)
         first, last, top, bottom = max(0, int(y + d) - 3), int(b) + 4, int(y + 0.1 * d), int(y + 0.9 * d)
         if right - left < 12 or bottom - top < 4:
             return False
-        if max(d, e) < 0.032 * side and min(w, c) > 2.2 * max(d, e) and b - y - d < 0.6 * wall:  # the way up and the way down with the rail between them
+        if rail(one, two):
             return True
         others = [darkest(rows[max(0, int(y) - near):int(y) + 2, left:right], 1), darkest(rows[max(0, int(b + e) - 2):int(b + e) + near, left:right], 1),
                   darkest(rows[top:bottom, max(0, int(x) - near):int(x) + 2], 0), darkest(rows[top:bottom, max(0, int(x + w) - 2):int(x + w) + near], 0)]
         share = darkest(rows[first:last, left:right], 1) / max(1.0, float(np.median(others)))
-        if share < (0.36 if wall > 14 else 0.42) or (share < 0.75 and b - y - d > 1.6 * wall):
+        if share < (0.36 if wall > 14 else 0.42) or share < 0.75 and (b - y - d > 1.6 * wall or wall > 14 and b - y - d < 0.35 * wall and max(d, e) < min(w, c) < 0.07 * side and d + e > 0.95 * max(w, c)):  # higher than a wall, or across a small room and much thinner
             return True
         strip = rows[first:last, int(max(x, a)) + 4:int(min(x + w, a + c)) - 4]
         most = int(strip.mean(1).argmax())
@@ -1067,6 +1072,17 @@ def _one_room_in_two(rooms: List[List[Box]], picture: Grey, ink: Mask, wall: flo
             rooms[m], rooms[n] = [whole], [whole]
     rooms = [room for k, room in enumerate(rooms) if room not in rooms[:k]]
 
+    # One lane of the stairs is open to the corridor and was taken for a part of it
+    for n, one in enumerate(rooms):
+        for lane in one if len(one) > 1 else ():
+            for m, other in enumerate(rooms):
+                if m == n or len(other) != 1 or lane not in rooms[n] or not _has_steps(picture, lane, side):
+                    continue
+                left, right = sorted((turned(lane), turned(other[0])), key=lambda r: r[1])
+                if rail(left, right) and right[1] - left[1] - left[3] > -3 and min(abs(left[0] - right[0]), abs(left[0] + left[2] - right[0] - right[2])) < 0.006 * side and abs(left[2] - right[2]) < 0.2 * max(left[2], right[2]):
+                    x0, x1 = min(left[0], right[0]), max(left[0] + left[2], right[0] + right[2])
+                    rooms[n], rooms[m] = [b for b in rooms[n] if b != lane], [turned((x0, left[1], x1 - x0, right[1] + right[3] - left[1]))]
+
     again = True
     while again:
         again = False
@@ -1075,7 +1091,8 @@ def _one_room_in_two(rooms: List[List[Box]], picture: Grey, ink: Mask, wall: flo
                 continue
             one, two = (turned(rooms[m][0]), turned(rooms[n][0])) if on_its_side else (rooms[m][0], rooms[n][0])
             (x, y, w, d), (a, b, c, e) = one, two
-            if not -3 < b - y - d <= 0.035 * side or abs(x - a) > 0.012 * side or abs(x + w - a - c) > 0.012 * side:
+            ends = sorted((abs(x - a), abs(x + w - a - c)))  # a door at the foot of the stairs takes a piece of one side
+            if not -3 < b - y - d <= 0.035 * side or ends[1] > (0.018 if ends[0] < 0.004 * side and rail(one, two) else 0.012) * side:
                 continue
             if no_wall(dark.T if on_its_side else dark, ink.T if on_its_side else ink, one, two):
                 whole = (min(x, a), y, max(x + w, a + c) - min(x, a), b + e - y)
