@@ -46,6 +46,32 @@ def _by_amount(question: str, sources: Sequence[str]) -> List[str]:
     return []
 
 
+def _packs(question: str, sources: Sequence[str]) -> List[str]:
+    """ "Three blocks of porcelain", when porcelain is 620 rupees a block and clay comes in blocks of 10 kilos at 380 rupees."""
+    asked = re.search(r"\b(\d{1,3}|an?|one)\s+(block|bag|pack|box|sack|can|bottle|roll|tin|bundle)(?:e?s)?\s+of\s+([a-z]{3,})", in_digits(question), re.I)
+    for clause in _clauses(sources) if asked else []:
+        if not _things(asked[3]) & _things(clause):  # type: ignore[index]
+            continue
+        price = re.search(rf"\b{asked[2]}(?:e?s)?\s+of\s+\d+\s*(?:{_OF_AMOUNT})\s+(?:at|for|cost(?:ing)?|each\s+at)\s+(\d+)\s*rupees|\b(\d+)\s*rupees\s+(?:an?|per|each|for\s+(?:an?|each))\s+{asked[2]}\b", clause, re.I)  # type: ignore[index]
+        if price:
+            n, each = int(asked[1]) if asked[1].isdigit() else 1, int(price[1] or price[2])  # type: ignore[index]
+            return [f"{n} times {each} rupees is {n * each} rupees."]
+    return []
+
+
+def _with_what_is_off(question: str, said: List[str], sources: Sequence[str]) -> List[str]:
+    """ "First-years have 5 percent off", for somebody who says so."""
+    who = r"first[\s-]years?(?:\s+students?)?" if re.search(r"\bfirst[\s-]year", question, re.I) else r"students?(?:\s+of\s+the\s+college)?" if re.search(r"\b(?:i'?m|i\s+am|as)\s+a\s+student\b|\bi\s+study\b", question, re.I) else ""
+    total = re.search(r"(\d+(?:\.\d+)?) rupees\.$", said[0]) if said else None
+    for s in sources if who and total else []:
+        off = re.search(rf"\b{who}\s+(?:have|get|pay|receive)\s+(?:(\d{{1,2}})\s*percent|an?\s+(half|third|quarter|fifth|tenth))\s+(?:off|less)\b", digits(s), re.I)
+        if off:
+            share = int(off[1]) / 100 if off[1] else 1 / {"half": 2, "third": 3, "quarter": 4, "fifth": 5, "tenth": 10}[off[2].lower()]
+            less = round(float(total[1]) * (1 - share), 2)  # type: ignore[index]
+            return [f"{said[0][:-1]}, and with {off[1] + ' percent' if off[1] else 'a ' + off[2].lower()} off {less:g} rupees."]
+    return said
+
+
 def _first_and_then(question: str, sources: Sequence[str]) -> List[str]:
     """ "25 rupees for the first day and 10 rupees for each day after that", for four days."""
     for clause in _clauses(sources):
@@ -80,6 +106,8 @@ def _by_size(question: str, sources: Sequence[str]) -> List[str]:
 def _a_part_is_paid(question: str, sources: Sequence[str]) -> List[str]:
     """ "The college pays 60 percent of what you spend, up to 3,000 rupees", "the college keeps 20 percent of every sale"."""
     spent = re.findall(r"\b(\d+)\s*rupees\b", digits(question), re.I)
+    if more := re.search(r"\b(\d+)\s+and\s+(\d+)\s*rupees\b", digits(question), re.I):  # "for 4,000 and 1,500 rupees"
+        spent = [str(int(more[1]) + int(more[2]))]
     for clause in _clauses([s for s in sources]) + [digits(s) for s in sources if "percent" in s and "rupees" not in s]:
         if len(set(spent)) != 1:
             return []
@@ -110,4 +138,4 @@ def by_amount(question: str, sources: Sequence[str]) -> List[str]:
     """All of it, for a question in English."""
     if not _ASKS.search(question) and not re.search(r"\b(?:cheaper|get\s+back|is\s+mine|do\s+i\s+(?:get|keep))\b", question, re.I):
         return []
-    return _by_amount(question, sources) or _first_and_then(question, sources) or _by_size(question, sources) or _a_part_is_paid(question, sources) or _still_to_pay(question, sources)
+    return _with_what_is_off(question, _by_amount(question, sources) or _packs(question, sources), sources) or _first_and_then(question, sources) or _by_size(question, sources) or _a_part_is_paid(question, sources) or _still_to_pay(question, sources)

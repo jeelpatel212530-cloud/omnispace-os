@@ -848,6 +848,9 @@ class AICopilotAgent:
         # "How do I get into the reading room at 11 pm?" and "I have never sat on a horse. When is my lesson on Saturday?": no room and no class is called that, and a document speaks of it
         if own_model and named and (no_way and answer.text.startswith("Please name a room") or tool == "timetable" and answer.text.startswith("Nothing is booked")) and self._in_documents(a, text, one_word=True):
             return True
+        # "When is the last evening of the evening class?" asks for a day that a document knows, not for the classes of today
+        if own_model and tool == "timetable" and re.search(r"\b(?:last|first|final|second|third)\s+(?:evening|lesson|session|meeting|class|day|week)\s+of\s+(?:the|an?|my|our|each|every)\b", text) and self._in_documents(a, text, one_word=True):
+            return True
         if tool == "timetable" and _MAY_THEY.search(text) and self._in_documents(a, text, one_word=True):  # "Can my parents see the animal house on Thursday?" asks for a rule, not for the classes there
             return True
         if no_place or no_way:

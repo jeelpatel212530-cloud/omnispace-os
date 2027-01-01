@@ -122,7 +122,7 @@ def from_my_date(question: str, year: int, passages: Sequence[str]) -> List[str]
 
     found = []
     for title, s in ((re.split(r"[.\n]", passage.strip())[0], part) for passage in passages for s in _each_sentence([passage]) for part in parted(s)):
-        spans = re.findall(rf"\b{_LENGTH}\b(?:\s+(before|ahead|earlier|after|later|from))?", s, re.I)
+        spans = re.findall(rf"\b{_LENGTH}\b(?:\s+(before|ahead|earlier|after|later|from))?", re.sub(r"\b(within\s+\d{1,3}\s+(?:days|weeks|months))\s+of\b", r"\1 after", s, flags=re.I), re.I)  # "within 30 days of buying"
         if len(spans) != 1 or re.search(rf"\b{_DATE}\b", s, re.I):
             continue
         n, unit, side = spans[0]

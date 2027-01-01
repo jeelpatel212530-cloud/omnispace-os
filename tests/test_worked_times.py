@@ -28,6 +28,11 @@ class TestWorkedTimes(unittest.TestCase):
         safety = ["Workshop safety. Before the first time everybody takes a course of two and a half hours; it is held every Wednesday at 13:30 in D11."]
         self.assertEqual(at_the_end("When is the safety course over?", safety), ["13:30 and 150 minutes are 16:00."])
 
+    def test_when_we_arrive(self) -> None:
+        trip = ["We set off on 22 February at 5:40 and reach the works after seven and a half hours."]
+        self.assertEqual(arrival("When do we arrive at the glassworks?", trip), ["05:40 and 7 hours and 30 minutes are 13:10."])
+        self.assertEqual(arrival("When do we leave?", trip), [])
+
     def test_a_quarter_more_time(self) -> None:
         exams = ["Whoever comes more than 30 minutes late is not let in.", "Students with a broken arm or a reading difficulty get a quarter more time."]
         self.assertTrue(with_more_time("My arm is broken. How long may I write in a two-hour exam?", exams)[0].endswith("150 minutes, that is 2 hours and 30 minutes."))

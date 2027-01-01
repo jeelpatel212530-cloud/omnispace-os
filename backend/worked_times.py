@@ -45,6 +45,12 @@ def arrival(question: str, sources: Sequence[str]) -> List[str]:
                 times = [60 * int(h) + int(m) for h, m in re.findall(_A_TIME, leaves[0])]
                 at = [min(times) if first[1].lower() in ("first", "earliest") else max(times)]
                 break
+    if not at and _WHEN.search(question) and _ARRIVES.search(question):  # "We set off at 5:40 and reach the works after seven and a half hours"
+        for s in sources:
+            way = re.search(rf"\b(?:set\s+off|leave|leaves|depart|departs|start|starts|go|goes)\b[^.;]*?\bat\s+{_A_TIME}[^.;]*?\b(?:reach\w*|arrive\w*|get\s+there|are\s+there)\b[^.;]*?\bafter\s+(?:about\s+)?(\d{{1,2}})(\s+and\s+a\s+half)?\s+(hours?|minutes?)\b", in_digits(s), re.I)
+            if way and not first:
+                begins, takes = 60 * int(way[1]) + int(way[2]), _long(way[3], way[5]) + (30 if way[4] else 0)
+                return [f"{_clock(begins)} and {takes // 60} hours{f' and {takes % 60} minutes' if takes % 60 else ''} are {_clock(begins + takes)}."]
     if not at or not _WHEN.search(question) or not _ARRIVES.search(question):
         return []
     there = [s for s in sources if at[0] in {60 * int(h) + int(m) for h, m in re.findall(_A_TIME, s)}]

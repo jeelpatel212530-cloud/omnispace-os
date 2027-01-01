@@ -3,6 +3,7 @@
 import unittest
 
 from backend.by_amount import by_amount
+from backend.put_together import within_the_hours
 from backend.quantities import half_hours, last_of_them
 
 CLAY = ["Clay is sold in blocks of 10 kilos at 380 rupees; porcelain is 620 rupees a block.", "Glaze is 45 rupees per 100 millilitres.", "Tools can be hired: 25 rupees for the first day and 10 rupees for each day after that."]
@@ -16,6 +17,19 @@ class TestByAmount(unittest.TestCase):
         self.assertTrue(by_amount("How many blocks do I need for 40 kilos of clay, and what do they cost?", CLAY)[0].endswith("so 4 times 380 rupees = 1520 rupees."))
         self.assertIn("5 blocks of 10 kilos", by_amount("What do 45 kilos of clay cost?", CLAY)[0])
         self.assertEqual(by_amount("What do 45 kilos of sand cost?", CLAY), [])
+
+    def test_packs_and_what_is_off(self) -> None:
+        off = [*CLAY, "First-years have 5 percent off."]
+        self.assertEqual(by_amount("How much are three blocks of porcelain?", CLAY), ["3 times 620 rupees is 1860 rupees."])
+        self.assertTrue(by_amount("I'm in my first year. What does a block of clay cost me?", off)[0].endswith("with 5 percent off 361 rupees."))
+        self.assertTrue(by_amount("I'm a first-year and need 200 ml of glaze. What does it cost me?", off)[0].endswith("with 5 percent off 85.5 rupees."))
+        self.assertFalse(any("off" in said for said in by_amount("What does a block of clay cost?", off)))
+
+    def test_open_in_the_morning_and_in_the_afternoon(self) -> None:
+        store = ["Clay store. The store is staffed on weekdays, 8:50 to 12:30 and 14:00 to 17:20."]
+        self.assertIn("still between 14:00 and 17:20", within_the_hours("Is the clay store open at 4:45 pm on a Friday?", store)[0])
+        self.assertIn("not possible then", within_the_hours("Can I buy clay at one in the afternoon on a Thursday?", store)[0])
+        self.assertEqual(within_the_hours("Is the clay store open at 11 am on a Sunday?", store), [])
 
     def test_the_first_day_costs_more(self) -> None:
         self.assertEqual(by_amount("I want to hire a tool for four days. What does that come to?", CLAY), ["The first day is 25 rupees, and 3 more at 10 rupees are 30 rupees, together 55 rupees."])
@@ -31,6 +45,7 @@ class TestByAmount(unittest.TestCase):
         self.assertEqual(by_amount("I spent 2,500 rupees on materials. How much does the grant pay?", grant), ["60 percent of 2500 rupees are 1500 rupees."])
         self.assertTrue(by_amount("I spent 6,000 rupees on materials this year. What do I get back?", grant)[0].endswith("so 3000 rupees."))
         self.assertIn("1200 rupees are left", by_amount("I sell a bowl at the show for 1,500 rupees. How much of it is mine?", ["The college keeps 20 percent of every sale."])[0])
+        self.assertIn("percent of 5500 rupees", by_amount("I bought materials for 4,000 and 1,500 rupees. What does the college pay?", grant)[0])
         trip = ["The price is 4,600 rupees, of which 1,500 rupees are due on booking and the remainder by 8 February."]
         self.assertEqual(by_amount("How much is still to be paid for the study trip by 8 February?", trip), ["4600 rupees minus 1500 rupees are 3100 rupees."])
         self.assertEqual(by_amount("What does the study trip cost?", trip), [])

@@ -1346,6 +1346,19 @@ class TestWhatTheModelKnewAndTheAppTookAway(ModelCase):
         self.assertIn("Cloud Hut", said["response"])
         self.assertEqual([s["source"] if isinstance(s, dict) else s for s in said["sources"]][:1], ["Mountain huts.txt"])
 
+    def test_two_teas_with_a_cup_of_ones_own(self) -> None:
+        """14 stands in the document as a time, and so 14 rupees for two teas were taken for a number of something else."""
+        self.add("Canteen. Lunch from 12:10 to 14:20. Tea is 10 rupees, and 7 rupees with a cup of your own.", "Canteen.txt")
+        self.answers = ["Two teas with your own cup cost 14 rupees. Each tea costs 7 rupees."] * 4
+        self.assertIn("14 rupees", self.ask("I brought my own cup. What do two teas cost?")["response"])
+        self.assertNotIn("that no tool gave", json.dumps(self.asked))
+
+    def test_the_last_evening_of_a_class_in_a_document(self) -> None:
+        """ "When is the last evening of the evening class?" got the classes of today."""
+        self.add("Evening classes. Each class has nine evenings of two hours, one a week, beginning on Wednesday, 13 January at 18:30.", "Evening classes.txt")
+        self.answers = ["The last evening of the evening class is on 10 March."]
+        self.assertIn("10 March", self.ask("When is the last evening of the evening class?")["response"])
+
     def test_a_room_for_two_goes_on_about_the_hostel(self) -> None:
         """ "What about a room for two?" after the price of a bed got a list of the rooms that are free now."""
         self.add("Rooms in the hostel. A bed in a room for three costs 2,700 rupees a month, in a room for two 3,600 rupees.", "Rooms in the hostel.txt")

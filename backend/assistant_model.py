@@ -521,6 +521,10 @@ def ask_model(
         other_times = {t for t in _other_times(text, " ".join([*known[1:], *asked]), " ".join(asked)) if t not in now}
         given = given | {str(int(n)) for h, m in _CLOCK_TIME.findall(text) if ":" in text and f"{h}:{m}" not in other_times for n in (h, m)}
         other_units = _in_other_units(text, sources_said) - {f"{n} ({unit})" for n, unit in told} - {f"{n} ({unit})" for n, unit in quantities(text) if apart and shares & said and n in {str(abs(one - other)) for one, other in combinations(parts_of_it, 2)}}
+        # "Two teas cost 14 rupees, 7 each": a number of the question times a price that the answer names too, although the 14 stands in the document as a time
+        prices = {int(n) for n, unit in quantities(" ".join(sources.values())) if unit == "rupee" and n in said and n.isdigit()}
+        products = {many * each for many in {int(n) for n in re.findall(r"(?<![\d:])\d{1,2}(?![\d:])", in_digits(in_english or question))} if 1 < many <= 50 for each in prices}
+        given, other_units = given | {str(n) for n in products}, other_units - {f"{n} (rupee)" for n in products}
         # "The semester begins on 1 January 2027", said on that day: it took the date from the clock, and no source speaks of it
         if (today := re.search(r"\b(\d{1,2}) \w+ (20\d\d)\b", now)) and {today[1], today[2]} <= said and today[2] not in numbers_in(" ".join([*sources.values(), *known[2:], question])) and not _TODAY.search(f"{text} {question}"):
             given = given - {today[2]}
