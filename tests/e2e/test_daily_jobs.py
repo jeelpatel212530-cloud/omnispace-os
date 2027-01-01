@@ -1413,9 +1413,9 @@ def parts_plan_and_look(browser: Browser) -> None:
     owner = Window(browser, "institution-owner")
     page = owner.open("tab-devops")
     boxes = page.locator("#partsList input")
-    expect(boxes).to_have_count(10)
+    expect(boxes).to_have_count(11)
     try:
-        for n in range(10):
+        for n in range(11):
             boxes.nth(n).uncheck()
         page.locator("#partsForm [type=submit]").click()
         expect(page.locator('#phaseTabs [data-tab="tab-exams"]')).to_be_hidden()
