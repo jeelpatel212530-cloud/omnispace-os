@@ -50,7 +50,7 @@ _FORMS = (
     ("largest", re.compile(r"The largest rooms? (?:is|are:?) (?P<rooms>[\w-]+ \(\d+ seats\)).*")), ("smallest", re.compile(r"The smallest rooms? (?:is|are:?) (?P<rooms>[\w-]+ \(\d+ seats\)).*")),
     ("free", re.compile(rf"{_ROOM} is free {_SPAN}\.{_NOTES}")), ("taken", re.compile(rf"{_ROOM} is taken {_SPAN}: (?P<title>[^,;]+?) in [\w-]+, [^;]*?\.{_NOTES}")),
     ("free now", re.compile(rf"{_ROOM} is free now; nothing is booked in the next 24 hours\.")), ("free until", re.compile(rf"{_ROOM} is free now until (?P<end>\d\d:\d\d)(?:, then [^.]+)?\.")),
-    ("in use", re.compile(rf"{_ROOM} is (?:in use|booked) now: (?P<title>[^.;]+?) until (?P<end>\d\d:\d\d)\.{_NOTES}")),
+    ("in use", re.compile(rf"{_ROOM} is (?:in use|booked) now: (?P<title>[^.;]+?) until (?:\w{{3}} \d{{1,2}} \w{{3}}, (?=0[0-5]:))?(?P<end>\d\d:\d\d)\.{_NOTES}")),
     ("free until day", re.compile(rf"{_ROOM} is free now until \w{{3}} (?P<d>\d{{1,2}}) (?P<m>\w{{3}}), (?P<end>\d\d:\d\d)(?:, then [^.]+)?\.")),
     ("rooms in", re.compile(r"\d+ rooms? in (?P<house>[^:.]+): (?P<rooms>[^.]+)\.")), ("no room with", re.compile(r"There is no room with at least (?P<n>\d+) seats\.")), ("rooms with", re.compile(r"\d+ rooms? with at least (?P<n>\d+) seats: (?P<rooms>[^.]+)\.")),
     ("facts", re.compile(r"(?P<sure>Yes, |No, )?(?P<room>[\w-]+) is an? [\w /-]+ for (?P<seats>\d+) people, (?P<projector>with|without) a projector, in (?P<house>[^.,]+), Floor (?P<floor>-?\w+)\.")),

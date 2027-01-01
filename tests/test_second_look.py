@@ -93,6 +93,8 @@ class TestWhenItIsWorthIt(unittest.TestCase):
         self.assertFalse(says_the_same("You pay 810 rupees.", "It is 950 rupees."))
         self.assertFalse(says_the_same("Yes, 6 weeks.", "No, 6 weeks."))
         self.assertFalse(says_the_same("It lasts five Saturdays. The first is on 6 February, so it ends on 13 March.", "It ends on 6 March."))
+        self.assertFalse(says_the_same("Die Reparatur dauert drei Arbeitstage ab Montag.", "Sie ist am Donnerstag fertig, nach drei Arbeitstagen."))
+        self.assertFalse(says_the_same("Empieza el 6 de febrero y termina el 13 de marzo, 6 semanas.", "Termina el 13 de abril, 6 semanas."))
 
     def test_the_computer_of_the_institution_decides(self) -> None:
         with patch.object(campus_program, "_ask_model") as ask:
