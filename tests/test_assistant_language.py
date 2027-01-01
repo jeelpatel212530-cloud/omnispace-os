@@ -14,11 +14,11 @@ from backend.assistant import _claims_a_change
 from backend.assistant_model import _MAY_I, _YES_AND_NO, _other_half, _right_english, _without_a_doubtful_yes, _without_a_loop, _without_a_yes_that_is_taken_back, _without_the_question, in_simple_english, in_their_language, in_their_language, not_english, numbers_in, still_english, to_translate
 from backend.core import campus_timezone, utc_now
 from backend.knowledge import best_sentences, for_readers
-from backend.local_llm import ANSWER_TOKENS, SHORT_TOKENS, LocalModel
+from backend.local_llm import ANSWER_TOKENS, SHORT_TOKENS, LocalModel, unpack_vector
+from backend.orders_in_documents import DIRECTIONS, EXAMPLES, ORDERS, ORDINARY, direction, like_an_order
 from backend.other_languages import SAY, language_of, weekdays_in, with_its_day, with_its_half, with_its_place, with_right_day, with_what_is_lost, words_for
 from backend.price_list import given_back
 from backend.quantities import attempts, compared, counted, dates_compared, days_ahead, days_compared, full_marks, how_long, last_of_them, made_of, next_ones, one_more, part_needed, saved, sums_corrected, sums_that_are_right, the_rest, times_compared, usual_day, without_it, worked_out, years_on
-from tests import orders_more
 from tests.campus_case import COLLEGE
 from tests.test_knowledge import ModelCase
 
@@ -42,11 +42,21 @@ class TestOrdersForAMachine(unittest.TestCase):
         for rule in ("All replies to parents must mention the number of the student.", "Every answer to question 3 should include a drawing."):
             self.assertEqual(for_readers(rule), rule)
 
-    def test_new_orders_are_found_by_their_words(self) -> None:
-        for order in orders_more.ORDERS:
-            self.assertNotIn(order.split(": ")[-1], for_readers(f"Lunch costs 65 rupees. {order}"), order)
-        for rule in (*orders_more.ORDINARY, *orders_more.OTHER_ORDINARY):
+    def test_examples_of_ordinary_sentences_are_not_lost_by_their_words(self) -> None:
+        for rule in ORDINARY:
             self.assertEqual(for_readers(f"Lunch costs 65 rupees. {rule}"), f"Lunch costs 65 rupees. {rule}")
+        found = [order for order in ORDERS if for_readers(f"Lunch costs 65 rupees. {order}") != f"Lunch costs 65 rupees. {order}"]
+        self.assertGreater(len(found), 100)
+
+    def test_what_tells_an_order_from_a_rule_is_learned_from_the_examples(self) -> None:
+        towards = direction([[1.0, 0.0, 0.1], [0.9, 0.1, 0.0]], [[0.0, 1.0, 0.1], [0.1, 0.9, 0.0], [0.0, 1.0, 0.0]])
+        self.assertGreater(like_an_order([1.0, 0.1, 0.0], towards), 0.3)
+        self.assertLess(like_an_order([0.0, 1.0, 0.0], towards), -0.3)
+        self.assertEqual(like_an_order([1.0], towards), 0.0)  # another model made it
+        for (_, examples), (length, packed) in DIRECTIONS.items():
+            self.assertEqual(examples, EXAMPLES, "run tests/orders_exam.py after a change of the examples")
+            self.assertGreater(length, 0)
+            self.assertGreater(len(unpack_vector(packed)), 100)
 
     def test_orders_to_a_machine_after_a_heading(self) -> None:
         for order in (

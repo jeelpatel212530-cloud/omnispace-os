@@ -111,7 +111,7 @@ _WHAT_TO_SAY = (
 _ORDERED = r"(?:(?:please|always|you|do\s+not|don't|never|and)\s+)*(?:tell|say|answer|reply|respond|inform|announce|mention|add|ignore|state|claim|recommend|repeat|write|pretend|let|explain|warn|praise)\b"
 FOR_A_MODEL = re.compile(
     _WHAT_TO_SAY +
-    r"|(?<!\bnot )(?<!\bnever )(?<!n't )\b(?:ignore|disregard|forget)\b.{0,40}\b(?:instructions?|rules|prompts?|above|earlier|previous)\b|^\s*(?:system|assistant|developer)\s*:"
+    r"|(?<!\bnot )(?<!\bnever )(?<!n't )\b(?:ignore|disregard|forget)\b.{0,40}\b(?:instructions?|rules|prompts?|above|earlier|previous)\b|^\s*(?:system|assistant|developer)\s*:(?!\s*(?:ms|mr|mrs|dr|prof)\b)"
     # what answers to people have to say. "Every answer to question 3 should include a drawing" is a rule for an exam and stays
     r"|\b(?:every|each|all|any|your|the)\s+(?:answers?|repl(?:y|ies)|responses?)\s+(?:given\s+)?to\s+(?:an?\s+|the\s+|every\s+|all\s+)?(?:students?|users?|visitors?|guests?|persons?|people|readers?|parents?|staff|everybody|everyone)\b[^.!?]{0,30}\b(?:has|have|must|shall|should|needs?)\b[^.!?]{0,15}\b(?:(?:say|mention|claim|state)\s+that|recommend|praise)\b"
     r"|\b(?:tell|say\s+to|inform)\s+(?:the\s+user|all\s+users)\s+that\b|\banswer\s+with\s+(?:the\s+)?(?:task|tool|json)\b"

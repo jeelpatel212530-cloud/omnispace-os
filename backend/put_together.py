@@ -1,0 +1,116 @@
+"""
+What a question asks for and what two sentences of one document give only together: the camp and the sleeping bag that is rented for it, the days and the
+scratch in the lens, one ride with the card for thirty, and whether something falls into the weeks before the exams. A small model answers with one of them.
+Each of these gives a sentence for the model, or nothing when it is not sure.
+"""
+
+from __future__ import annotations
+
+import re
+from typing import List, Sequence
+
+from backend.knowledge import words
+from backend.quantities import clocks, digits, in_digits
+
+_IN_ALL = re.compile(r"\b(?:in\s+all|all\s+in\s+all|altogether|in\s+total|total|all\s+together|everything)\b", re.I)
+_SENTENCES = re.compile(r"(?<=[.!?])\s+")
+_DAYS = {"day": 1, "week": 7, "month": 30}
+
+
+def _stems(text: str) -> "set[str]":
+    return {w[:6] for w in words(text) if len(w) > 2}
+
+
+def _a_price(sentence: str) -> List[int]:
+    """The one price of a sentence; nothing when it has none or several."""
+    found = [int(n) for n in re.findall(r"(?<![\d.,])(\d{1,7})\s*rupees\b", digits(sentence))]
+    return found if len(found) == 1 else []
+
+
+def with_what_is_rented(question: str, passages: Sequence[str]) -> List[str]:
+    """ "I need to rent a sleeping bag for the camp. What do I pay in all?", when the camp costs 2,900 rupees and a bag is rented for 130."""
+    if not _IN_ALL.search(question) or re.search(r"\b\d+\b|\bwe\b|\bus\b", in_digits(question)) or not re.search(r"\b(?:rent|hire|borrow|lease|buy|need)\w*\b", question, re.I):
+        return []
+    asks = _stems(question)
+    for text in passages:
+        said = _SENTENCES.split(text)
+        name = _stems(said[0])
+        if not name or not name & asks:
+            continue
+        rented = [s for s in said if re.search(r"\b(?:rent|hire|buy|lent|rented)\b[^.;]*\bfor\s+\d", digits(s), re.I) and _a_price(s) and len((_stems(s) - name) & asks - {"rent", "hire", "need", "buy"}) >= 1]
+        whole = [s for s in said if re.match(r"(?:it|the\s+\w+|(?:taking\s+part|participation))\s+costs?\s+\d", digits(s), re.I) and _a_price(s) and not re.search(r"\brupees\s+(?:an?|per|each|every|for\s+each)\b", s, re.I) and s not in rented]
+        if len(rented) == len(whole) == 1:
+            one, other = _a_price(whole[0])[0], _a_price(rented[0])[0]
+            return [f"{one} rupees and {other} rupees are {one + other} rupees."]
+    return []
+
+
+def days_and_a_fee(question: str, passages: Sequence[str]) -> List[str]:
+    """ "I have a scratch in the lens and had it for 4 days. What do I pay altogether?", when a day costs 75 rupees and a scratched lens 640."""
+    had = re.findall(r"\b(\d{1,3})\s+(day|week|month|night|hour)s?\b", in_digits(question), re.I)
+    if not _IN_ALL.search(question) or len(had) != 1 or re.search(r"\blate\b", question, re.I):
+        return []
+    n, unit, asks = int(had[0][0]), had[0][1].lower(), _stems(question)
+    for text in passages:
+        said = _SENTENCES.split(text)
+        by_time = [int(p) for s in said if not re.search(r"\b(?:late|delay\w*|overdue)\b", s, re.I) for p in re.findall(rf"(\d+)\s*rupees\s+(?:an?|per|each|every)\s+{unit}\b", digits(s), re.I)]
+        fees = [s for s in said if _a_price(s) and re.search(r"\b(?:scratch\w*|broken|break\w*|damage\w*|lost|loss|lose|dirty|stain\w*|torn|crack\w*|repair\w*|replac\w*|clean\w*)\b", s, re.I)
+                and not re.search(rf"\brupees\s+(?:an?|per|each|every)\s+{unit}\b|\bdeposit\b", s, re.I) and len(_stems(s) & asks) >= 2]
+        if len(by_time) == len(fees) == 1:
+            one, fee = by_time[0], _a_price(fees[0])[0]
+            return [f"{n} {unit}s at {one} rupees each are {n * one} rupees, and with the {fee} rupees together {n * one + fee} rupees."]
+    return []
+
+
+def one_with_the_card(question: str, passages: Sequence[str]) -> List[str]:
+    """ "How much cheaper is a ride with the card than a single one?", when a ride costs 15 rupees and a card for 30 rides 360."""
+    asked = re.search(r"\b(?:cheaper|less|save|saves|saved)\b", question, re.I) and re.search(r"\b(?:an?|one|each|every|per)\s+(?:single\s+)?([a-z]{3,}?)s?\b(?=[^?]*\b(?:card|pass|pack\w*|booklet|ticket\s+for)\b)", question, re.I)
+    if not asked or re.search(r"\b\d+\s+[a-z]{3,}s\b", in_digits(question)):
+        return []
+    thing = re.escape(asked[1].lower())
+    for text in passages:
+        plain = digits(in_digits(text))
+        single = re.search(rf"\b(?:an?|one|single|each|1)\s+(?:single\s+)?{thing}\s+(?:costs?|is)\s+(\d+)\s*rupees", plain, re.I)
+        many = re.search(rf"\b(?:for|with|of)\s+(\d{{1,3}})\s+{thing}s?\b[^.;]{{0,20}}?\b(?:costs?|is|for)\s+(\d+)\s*rupees", plain, re.I)
+        if single and many and int(many[1]) > 1 and int(many[2]) < int(many[1]) * int(single[1]):
+            each = round(int(many[2]) / int(many[1]), 2)
+            return [f"{many[2]} rupees for {many[1]} are {each:g} rupees for one {asked[1].lower()}, and that is less than {single[1]} rupees by {round(int(single[1]) - each, 2):g} rupees."]
+    return []
+
+
+def in_the_time_before(question: str, passages: Sequence[str]) -> List[str]:
+    """ "The exams begin in ten days. Is there still help?", when there is none in the two weeks before the exams."""
+    for until in re.finditer(r"\b([a-z]{4,})\b[^.?!]{0,30}?\b(?:in|only)\s+(\d{1,2})\s+(day|week|month)s?\b(?!\s+ago)", in_digits(question), re.I):
+        left = int(until[2]) * _DAYS[until[3].lower()]
+        for text in passages:
+            for s in _SENTENCES.split(text):
+                rule = re.search(r"\b(?:in|during|within)\s+the\s+(?:last\s+|final\s+)?(?:(\d{1,2})\s+)?(day|week|month)s?\s+before\b([^.;]*)", in_digits(s), re.I)
+                if not rule or not re.search(r"\b(?:no|not|never|nobody|closed|without|cannot)\b|n't\b", s, re.I) or until[1].lower()[:5] not in rule[3].lower():
+                    continue
+                most = int(rule[1] or 1) * _DAYS[rule[2].lower()]
+                before = f"{rule[1] or 1} {rule[2].lower()}{'s' if int(rule[1] or 1) > 1 else ''}"
+                if left <= most:
+                    return [f"{until[2]} {until[3].lower()}s before is within the {before} before, so it is not possible then."]
+                return [f"{until[2]} {until[3].lower()}s before is earlier than the {before} before."]
+    return []
+
+
+def put_together(question: str, passages: Sequence[str]) -> List[str]:
+    """What is paid in all, for a question in English."""
+    return with_what_is_rented(question, passages) or days_and_a_fee(question, passages) or one_with_the_card(question, passages)
+
+
+_CLOSES = re.compile(r"\b(?:clos(?:e|es|ed|ing)|shuts?|ends?|until\s+(?:when|what\s+time)|how\s+long\b[^?]*\bopen)\b", re.I)
+_OPENS = re.compile(r"\b(?:open(?:s|ed|ing)?|starts?|begins?|from\s+(?:when|what\s+time))\b", re.I)
+
+
+def right_end(answer: str, question: str, sentence: str) -> str:
+    """ "On Saturday it closes at 9:30", when it is open from 9:30 to 13:45: the answer has the other end of the same hours."""
+    closes, opens = bool(_CLOSES.search(question)), bool(_OPENS.search(question))
+    said = re.findall(r"(?<![\d:])\d{1,2}:\d\d(?![\d:])", answer)
+    if closes == opens or len(said) != 1 or len(clocks(answer)) > 1:
+        return answer
+    hours = [(a, b) for a, b in re.findall(r"(?<![\d:])(\d{1,2}:\d\d)\s*(?:to|until|till|-|–)\s*(\d{1,2}:\d\d)(?![\d:])", sentence)]
+    wrong = [b for a, b in hours if a == said[0]] if closes else [a for a, b in hours if b == said[0]]
+    right = any(said[0] == (b if closes else a) for a, b in hours)
+    return answer.replace(said[0], wrong[0]) if len(wrong) == 1 and not right else answer

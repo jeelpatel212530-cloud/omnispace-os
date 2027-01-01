@@ -826,10 +826,10 @@ def _students_and_others(question: str, sources: Sequence[str]) -> List[str]:
     students = re.search(r"\b(\d{1,2})\s+students\b", asks) or re.search(r"\b(?:i\s+study|i'?\s?a?m\s+(?:a\s+)?student)\b(?:\s+here)?()", asks)
     if not students:
         return []
-    if not students[1] and not re.search(r"\b(?:together|both|all|we|us|in\s+total|altogether)\b", asks):
+    if not students[1] and not re.search(r"\b(?:together|both|all|we|us|in\s+total|altogether|and\s+(?:i|me)|(?:i|me)\s+and)\b", asks):
         return []
     rest = asks[:students.start()] + asks[students.end():]
-    others = sum(int(n) for n in re.findall(r"\b(\d{1,2})\s+(?:guests|visitors|adults|teachers|professors|parents|friends)\b(?!\s+who\s+(?:also\s+)?study)", rest))
+    others = sum(int(n) for n in re.findall(r"\b(\d{1,2})\s+(?:guests|visitors|adults|teachers|professors|parents|friends|(?:(?:little|small|young(?:er)?|older|big)\s+)?(?:cousins|brothers|sisters|uncles|aunts|children|kids|nephews|nieces))\b(?!\s+who\s+(?:also\s+)?study)", rest))
     others += sum(n for word, n in _FAMILY.items() if re.search(rf"\b(?:my|our|an?|her|his)\s+(?:\w+\s+)?{word}\b", rest))
     for s in sources if others else []:
         price = re.search(r"(\d+)\s*rupees\b[^.;\d]{0,30}?\bstudents?\b[^.;,\d]{0,20}?(\d+)\s*rupees", digits(s), re.I)

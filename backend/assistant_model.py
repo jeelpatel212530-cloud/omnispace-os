@@ -26,6 +26,7 @@ from backend.local_llm import LocalModelError
 from backend.other_languages import NAMES, language_of, say, surely_foreign, weekdays_in, with_its_day, with_its_half, with_its_place, with_right_day, with_what_is_lost, words_for
 from backend.prompts import CAMPUS, HINDI_WORDS, SAY_IN, TRANSLATE
 from backend.price_list import from_the_list, limits_of_things, waited_long_enough
+from backend.put_together import in_the_time_before, put_together, right_end
 from backend.quantities import _PRICE, attempts, can_be_worked_out, compared, counted, dates_compared, days_ahead, days_between, days_compared, digits, full_marks, how_long, in_digits, last_of_them, lengths, made_of, next_ones, one_more, part_needed, quantities, saved, sums_corrected, sums_that_are_right, the_rest, times_compared, usual_day, without_it, worked_out, years_on
 from backend.worked_times import at_the_end, worked_times
 
@@ -358,10 +359,11 @@ def ask_model(
                     both[sentence] = max(close, both.get(sentence, 0.0))
                 near[:] = sorted(((close, sentence) for sentence, close in both.items()), key=lambda n: -n[0])[:2]
             sentences = [*(s for _, s in near), *(s for p in found for s in re.split(r"(?<=[.!?])\s+", p.text))]
-            own = worked_out(in_english or question, sentences) or from_the_list(in_english or question, sentences)
+            passages = [f"{re.sub(r'[.][a-z]{2,4}$', '', p.source)}. {p.text}" for p in found]
+            own = put_together(in_english or question, passages) or worked_out(in_english or question, sentences) or from_the_list(in_english or question, sentences)
             results[:] = [n for size in own[-1:] for n in re.findall(r"(\d+(?:\.\d+)?) rupees[^\d]*$", size)]
-            by_the_clock = worked_times(in_english or question, now, sentences) or at_the_end(in_english or question, [p.text for p in found])
-            sizes = [*by_the_clock, *(waited_long_enough(in_english or question, sentences) or one_more(in_english or question, sentences) or [*compared(question, sentences), *counted(question, sentences)] or limits_of_things(in_english or question, sentences)), *attempts(in_english or question, sentences), *the_rest(in_english or question, sentences), *without_it(in_english or question, sentences), *part_needed(in_english or question, sentences), *([] if by_the_clock else times_compared(question, sentences)), *saved(question, sentences), *own, *days_ahead(in_english or question, now.split(",")[0], sentences), *how_long(in_english or question, sentences), *([] if by_the_clock else years_on(in_english or question, sentences)), *next_ones(in_english or question, now, sentences), *dates_compared(in_english or question, sentences), *last_of_them(in_english or question, now, sentences), *full_marks(in_english or question, [*sentences, *(p.text for p in found)]), *usual_day(in_english or question, [*(s for _, s in near), *(s for s in sentences if _shares(in_english or question, s))]), *(days_compared(in_english or question, [*(s for _, s in near), *(s for s in sentences if _shares(in_english or question, s))]) if _MAY_I.search(in_english or question) else [])]
+            by_the_clock = worked_times(in_english or question, now, sentences) or in_the_time_before(in_english or question, passages) or at_the_end(in_english or question, [p.text for p in found])
+            sizes = [*by_the_clock, *(waited_long_enough(in_english or question, sentences) or one_more(in_english or question, sentences) or [*compared(question, sentences), *counted(question, sentences)] or limits_of_things(in_english or question, sentences)), *attempts(in_english or question, sentences), *the_rest(in_english or question, sentences), *without_it(in_english or question, sentences), *part_needed(in_english or question, sentences), *([] if by_the_clock else times_compared(question, sentences)), *([] if own and "for one" in own[0] else saved(question, sentences)), *own, *days_ahead(in_english or question, now.split(",")[0], sentences), *how_long(in_english or question, sentences), *([] if by_the_clock else years_on(in_english or question, sentences)), *next_ones(in_english or question, now, sentences), *dates_compared(in_english or question, sentences), *last_of_them(in_english or question, now, sentences), *full_marks(in_english or question, [*sentences, *(p.text for p in found)]), *usual_day(in_english or question, [*(s for _, s in near), *(s for s in sentences if _shares(in_english or question, s))]), *(days_compared(in_english or question, [*(s for _, s in near), *(s for s in sentences if _shares(in_english or question, s))]) if _MAY_I.search(in_english or question) else [])]
             sums[:] = [size for size in sizes if re.search(r"\d rupees", size)]
             limits[:] = [size for size in sizes if re.search(r"over the limit|not (?:old )?enough|too (?:late|early)|not possible then", size)] if sizes and not any("within the limit" in size for size in sizes) else []
             in_time[:] = [size for size in sizes if "still between" in size]
@@ -685,6 +687,8 @@ def ask_model(
     if re.match(r"(?:do|does|must|should|will)\b", question.strip(), re.I) and re.match(r"yes,?\s+(?:it|you|they|we|i)\s+(?:do(?:es)?\s+not|don't|doesn't)\s+(?:need|have)\s+to\b", done.text.strip(), re.I):
         done.text = "No" + done.text.strip()[3:]  # "Do I have to?" - "Yes, you do not need to"
     done.text = _without_a_yes_that_is_taken_back(_without_a_doubtful_yes(done.text.strip(), question), question)
+    if near and near[0][0] >= CLOSE and not done.suggestion:
+        done.text = right_end(done.text, in_english or question, " ".join(s for _, s in near))
     if limits and _MAY_I.search(question) and (yes := re.match(r"yes\b[^.!?]*[.!]\s+(?=[^.!?]*\b(?:will\s+not|won't|cannot|can't|is\s+not|are\s+not|no\s+longer|too\s+late|too\s+early)\b)", done.text, re.I)):
         done.text = "No. " + done.text[yes.end():]  # "Yes, if you order before 20 January. Since it is the 25th, your name will not be put on it"
     if sources and not done.suggestion and not limits and _without_a_no_it_cannot_know(done.text, question, sources):
@@ -705,7 +709,7 @@ def ask_model(
                   if numbers_in(sentence) & numbers_in(limits[0]) and len({w for w in words(question) if len(w) > 3} & set(words(sentence))) >= 2]
         if not theirs and (part := re.match(r"At least (?:half|an? \w+|\d \w+) of", limits[0])):  # "at least half of each group"
             theirs = [(name, sentence) for name, text in sources.items() for sentence in re.split(r"(?<=[.!?])\s+", text) if part[0].lower() in sentence.lower()][:1]
-        close = [(name, sentence.split(": ", 1)[-1]) for c, sentence in near[:1] if c >= CLOSE and (numbers_in(sentence) & numbers_in(limits[0]) or limits[0].endswith("not possible then.") and weekdays_in(sentence))
+        close = [(name, sentence.split(": ", 1)[-1]) for c, sentence in near[:1] if c >= CLOSE and (numbers_in(sentence) & numbers_in(limits[0]) or limits[0].endswith("not possible then.") and (weekdays_in(sentence) or " before, so" in limits[0] and " before " in sentence))
                  for name, text in sources.items() if _bare(sentence.split(": ", 1)[-1]) in _bare(text)]
         if close or len(theirs) == 1:
             source, sentence = (close or theirs)[0]
