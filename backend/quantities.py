@@ -638,12 +638,25 @@ def _in_another_way(question: str, sources: Sequence[str]) -> List[str]:
     return []
 
 
+def places_left(question: str, sources: Sequence[str]) -> List[str]:
+    """ "41 people have signed up. How many places are left?", when there are 48 places."""
+    asks = in_digits(question)
+    taken = re.search(r"\b(\d{1,4})\s+(?:people|persons|students|guests|others|of\s+us|places|seats)?\s*(?:have\s+|has\s+|had\s+|are\s+|were\s+)?(?:already\s+)?(?:signed\s+up|registered|booked|taken|enrolled|got\s+a\s+place)\b", asks, re.I)
+    if not taken or not re.search(r"\bhow\s+many\s+(?:more\s+)?(?:places|seats|spots|people|students)\b[^?]*\b(?:left|free|still|more|remain\w*|can)\b", asks, re.I):
+        return []
+    there = {int(n) for s in sources for n in re.findall(r"\b(?:there\s+are|has|have|only)\s+(?:only\s+)?(\d{1,4})\s+(?:places|seats|spots)\b|\b(\d{1,4})\s+(?:people|students)\s+can\s+(?:come|take\s+part|join)\b", in_digits(s), re.I) for n in n if n}
+    if len(there) != 1:
+        return []
+    left = min(there) - int(taken[1])
+    return [f"{min(there)} places minus {taken[1]} are {left} places that are left."] if left >= 0 else [f"{taken[1]} is more than the {min(there)} places, so none is left."]
+
+
 def worked_out(question: str, sources: Sequence[str]) -> List[str]:
     """
     Two ways in which prices are written and that a small model gets wrong: "The first set costs 850 rupees and every further set 620 rupees" for three
     sets, and "60 rupees for every 15 minutes" for 30 minutes.
     """
-    if other := _in_another_way(question, sources):
+    if other := places_left(question, sources) or _in_another_way(question, sources):
         return other
     if part := _one_part_of_it(question, sources) or _late_for_each(question, sources):
         return part

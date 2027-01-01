@@ -152,6 +152,9 @@ class TestTheSameForEach(unittest.TestCase):
         self.assertTrue(within_the_hours("I want the studio for two hours on Friday from 14:00. Does that work?", studio)[0].endswith("still in time."))
         self.assertEqual(next_ones("When are the pianos tuned in February?", "Friday, 1 January 2027, 14:00", ["All pianos are tuned on the first Monday of each month."]), ["The first Monday of February is Monday, 1 February 2027."])
         self.assertIn("more than 15 minutes", compared("I come 20 minutes late to my cabin. Is it still mine?", ["One booking is for 90 minutes.", "If you are more than 15 minutes late, the cabin is given to somebody else."])[0])
+        yard = ["The bus leaves at 6:45.", "There are 48 places."]
+        self.assertEqual(worked_out("41 people have signed up for the excursion. How many places are left?", yard), ["48 places minus 41 are 7 places that are left."])
+        self.assertEqual(worked_out("How many places are there?", yard), [])
         self.assertEqual(how_long("How many minutes is the club together on a Tuesday?", ["The club meets every Tuesday at 18:15 in S04 and works until 20:45.", "The railway runs for visitors from 11:00 to 15:00."]), ["From 18:15 to 20:45 is 2 hours and 30 minutes, 150 minutes."])
         self.assertEqual(how_long("How long is the library open on a Friday?", [library]), [])
         self.assertTrue(saved("Is it cheaper to buy the card if I climb 11 times?", wall)[0].endswith("the card is cheaper by 50 rupees."))
