@@ -1,6 +1,6 @@
 # OmniSpace, handover for another Claude
 
-## Where everything stands (1 January 2027, 08:52 in India)
+## Where everything stands (1 January 2027, 11:17 in India)
 
 Written by the Claude in Claude Duet for the Claude on Jeel's Mac, and brought up to date after every finished step. **If Claude Duet has reached its limit, begin with "Taking over" below.** Short news are in [NOTES.md](NOTES.md).
 
@@ -36,7 +36,7 @@ It notices rooms that stay empty and frees them. Python 3.12 with FastAPI, plain
 | Git branch | Version | What is there | State |
 |---|---|---|---|
 | `main` | `11f6123` | Everything up to 1 January, 00:51: the interactive 3D, labs called by their name, Codex's corrections for 3D pictures, the booking button, and the assistant's corrections with exams, examples and notebooks for the training | **All green** (run 53024416200) and free |
-| `claude/assistant-training` | `7ff0ad1`, still moving | The next round: above 95 % in every kind of question and of floor plan | Work goes on here. It needs a new yes for `main` |
+| `claude/assistant-training` | `8e2556d`, still moving | The next round: above 95 % in every kind of question and of floor plan | Work goes on here. It needs a new yes for `main` |
 | `claude/3d-every-detail` | `0ce76ee` | Every part of the 3D building can be changed (size, place, material, colour, by hand and in words), sharper, smoother | Holds the newest `main` (`11f6123`), and the full check is all green. Jeel tries it on the private page. It goes into `main` only on Jeel's yes |
 
 All other branches (`claude/assistant-for-main`, `claude/two-room-plans`, `claude/open-points`, `claude/festive-animations`, `claude/branches-worldwide`, `claude/detailed-3d-view`, `claude/campus-pilot-dec28`, `campus-os`, `pilot-readiness`) are finished. `main` has all their code.
@@ -119,18 +119,22 @@ All nine together: 1,043 of 1,076 (97 %). These are questions that were worked w
    | Eleven (`tests/assistant_exam_eleven.py`, hotel work) | 147 of 173 (53036977641) | 167 of 173 (53044348217) |
    | Twelve (`tests/assistant_exam_twelve.py`, film and sound) | 157 of 170, 159 with two marks that were wrong (53051418633) | 147 of the first 149 (53075342592, version `35a2e89`) |
    | Thirteen (`tests/assistant_exam_thirteen.py`, farming) | 155 of 171 (53060479904, version `dd2ed82`) | 162 of 171 (53066951626, version `90e81d9`) |
-   | Fourteen (`tests/assistant_exam_fourteen.py`, nursing) | 155 of 171 (53067239037, version `6cee102`); `gemma4:12b` has 100 of its first 108 at the same version (53075340634, on the helper branch `claude/assistant-before-set-nine`) | being asked with `3acd5de` (53080496280): 22 of the first 22 |
+   | Fourteen (`tests/assistant_exam_fourteen.py`, nursing) | 155 of 171 (53067239037, version `6cee102`); `gemma4:12b` 140 of 150 (53075340634) | 167 of 171 (version `3acd5de`, 53080496280) |
+   | Fifteen (`tests/assistant_exam_fifteen.py`, music) | 122 of 139 (53081864588, version `9ea5c7f`); `gemma4:12b` 125 of 139 (53081866349, same version) | 131 of 139 (version `54eba77`) |
+   | Sixteen (`tests/assistant_exam_sixteen.py`, astronomy) | 120 of 141 (53090795251, version `24bd6e2`) | `gemma4:12b` is being asked with `5062193` (53094995168) |
 
    Corrected last (`165c742`, `8f83b25`): a length right after a time ("at 2 pm, two hours" was booked for one hour), "is the pool open" asks for no classes, a waiting time (`waited_long_enough` in `backend/price_list.py`), a fine for several late things, a yes that a sentence of a document forbids is asked again (`FORBIDS`), 24/7 and a percentage off in words of its own. Then (`35a2e89`, `fc9c134`) a new file, `backend/worked_times.py` (tests: `tests/test_worked_times.py`): when somebody arrives, when to be there, whether something is still valid, a trip there and back, the time for each of several tasks. And a yes for a day that has a rule of its own ("On Sundays only the first bus runs") is asked again. `7ff0ad1`: a sum, a time or a share that the model worked out itself counts when both of its parts stand in the document and in its answer.
 
    Corrected since then: prices made of several parts (`_basket`, `_with_breakfast`, `_students_and_others`, `the_rest`, free days, in `backend/quantities.py`), tries and pets against their limit, dates and deadlines, "who does it" without a name, a "no" that rests on nothing, two questions about one room, a class that somebody wants to hold, a tap that "doesn't stop dripping". **`other_price` in `backend/assistant_model.py`:** when the program has worked out a price and the model names another one twice, the sentence of the document and the program's sum answer. **New file `backend/price_list.py`** (tests: `tests/test_price_list.py`): it reads the prices and limits of a document as a list and does the sum for "6 litres of milk", half price for students, a percentage of the money back before a day, the difference between two prices, ages, weights, credits. Of all that the program works out over the thirteen sets, everything fits the question.
 6. **The strongest free model that fits 8 to 16 GB: `gemma4:12b`** (Apache 2.0, 7.6 GB). Set nine 125 of 130, the same as the small one; set ten 151 of the 156 that it answered; set eleven at first sight 139 of 151, and with the corrected app **150 of 151** (53051043191; it ended as "failure" because GitHub ended the last computer, whose memory the model fills). The small one has 167 of 173 there. It needs a card of 8 to 16 GB, the small one 4 to 6.
-7. **Comparing models:** `training/compare_models.py` and `notebooks/compare_models.ipynb` ask several models of Ollama the same exam, for Kaggle with two T4 or Colab. The rehearsal with both models went through (53064414704). **Jeel has the private notebook for the new hidden test since 1 January, 08:55** ("4 Which model is better", fixed to `7ff0ad1`, about four hours in Kaggle). The result comes as `omnispace_comparison.zip`, with counts only. It decides between the two models. Until then `main` and the settings keep today's one.
-8. Next: the rest of set fourteen, then `gemma4:12b` on it with the same version, twelve again, better training examples (complete answers, more in the other languages), then the decision on the new hidden test, on a graphics card.
+7. **Read on 1 January: `gemma4:12b` is the better one.** Jeel's run in Kaggle on the new hidden test, version `7ff0ad1`: 593 of 625 right (94.9 %), `qwen3:4b-instruct` 575 (92.0 %), and luck gives such a gap in fewer than one of a hundred cases. 6 seconds in the middle against 3. It needs a graphics card with 12 GB, better 16. Training stays online, in Kaggle. Suggested for the pilot, not decided; the small one stays for computers without such a card. Neither has reached the 98 % for the pilot. Details: `docs/training_the_model.md`.
+8. **Corrected on 1 January with the sets fifteen and sixteen:** sums and lengths of time that are spoken of in parts (first and further hours, a fifth off, breakfast for both, a scratch and some days, something that is rented for the camp, one ride with the card for thirty), renewals, weeks between two days, one more than the limit, "is it open on Saturday at 2 pm", "the exams begin in ten days" against "no help in the two weeks before". New: `backend/put_together.py`, `backend/worked_times.py`, `backend/price_list.py`, each with tests. What the model said right is thrown away less often (`what_holds`, `said_twice`, `sums_corrected` in `backend/assistant_model.py`).
+9. **Orders hidden in documents:** by their words (`TOLD_WHAT_TO_ANSWER` in `backend/prompts.py`), and by their meaning with one direction learned from about 660 examples (`backend/orders_examples.py`, `backend/orders_in_documents.py`, ridge regression) instead of the three nearest. `tests/orders_exam.py` measures it. After a change of the examples run it on GitHub (*only* = `try`, *runs* = `tests.orders_exam`, *model* = `qwen3:0.6b`) and put its last two lines into `DIRECTIONS`; a test says when that was forgotten.
+10. Next: the rest of sixteen with `gemma4:12b`, then a shorter notebook with Gemma alone for the hidden test, better training examples (complete answers, more in the other languages).
 
 ### Work in progress: the floor plan reader's round
 
-Jeel wants more than 95 % in every kind here too. `python -m tests.plan_rooms_exam FIRST COUNT [kinds] [files]` counts the rooms at the right place of invented drawings, no model needed; `SHOW=1` names the drawings that lost rooms. Use seeds that nobody has looked at (7000 to 7006, 9400 to 9407, 9500 to 9505, 9600 to 9604, 9700 to 9703, 9800 to 9804, 9900 to 9904 and 10000 to 10004, 20000 to 20012, 30000 to 30020, 31000 to 31007 and 32000 to 32003 are used up). Measured on seeds at first sight:
+Jeel wants more than 95 % in every kind here too. `python -m tests.plan_rooms_exam FIRST COUNT [kinds] [files]` counts the rooms at the right place of invented drawings, no model needed; `SHOW=1` names the drawings that lost rooms. Use seeds that nobody has looked at (7000 to 7006, 9400 to 9407, 9500 to 9505, 9600 to 9604, 9700 to 9703, 9800 to 9804, 9900 to 9904 and 10000 to 10004, 20000 to 20012, 30000 to 30020, 31000 to 31007 and 32000 to 32003 and 33000 to 33007 are used up). Measured on seeds at first sight:
 
 | Rooms found | clean, scan and photo (`39607b2`) | poor photo (`194aef8`, seeds 9900 to 9904) |
 |---|---|---|
@@ -160,23 +164,27 @@ So a larger picture model brings nothing for the plans, and some of the poor pho
 
 **Two new kinds in the exam** (`colours`, `crooked` in `tests/plan_rooms_exam.py`): coloured plans, 275 of 281 rooms at first sight, and houses without a corridor, rooms of all sizes that open into each other. The second is the weakest kind: on fresh seeds 30000 to 30005, at `0a5e647`, scans 110 of 117 (94 %) and poor photos 95 of 117 (81 %). Corrected since then in `backend/plan_sight.py` (`fc9c134`): two rooms with an open door (`_with_open_doors`), the leaf of a door in a small room (`_leaves`), words that stand alone (`_loose`), stubs of a wall beside its door (in `_shut`), and the second look into the dark part of a photo may part a room in two (`_with_shadows`). Then (`3acd5de`) a short wall that is mostly its door (`with_a_door` in `_one_room_in_two`), and a door between two ends of a wall in one line is better closed than open (`_between_two_ends`, in the score of `_rooms_with`).
 
-**All eight kinds on fresh seeds 32000 to 32003, at `3acd5de`:**
+**Three looks that vote (`7db73a3`).** A scan or a photo is looked at in three ways (`find` and `_agreed` in `backend/plan_sight.py`): by the colour that most pixels around have, with the grain evened out, and at 1900 pixels. A room that two of them see is kept, and what one alone sees only where nothing is yet. A drawing without grain (`_has_no_grain`) is looked at once. One look takes less than half the time it did, with the same result (`_largest`, `_runs`, `_painted`), so a photo with two floors takes about 30 seconds. After 45 seconds no further look is begun.
+
+**All eight kinds on 128 fresh drawings, seeds 33000 to 33007, at `7db73a3`, counted once.** (On seeds 32000 to 32003, before the three looks, it was 427 of 441 and 455 of 471, and coloured plans on poor photos had 56 of 62.)
 
 | Rooms found | poor photo | scan |
 |---|---|---|
-| Thin walls | 55 of 56 | 54 of 55 |
-| Double walls | 53 of 53 | 60 of 63 |
-| Thick walls | 49 of 51 | 56 of 57 |
-| Rows of desks | 52 of 53 | 59 of 60 |
-| Windows | 56 of 56 | 61 of 62 |
-| Coloured plans | 56 of 62 | 53 of 56 |
-| Houses without a corridor | 54 of 55 | 50 of 55 |
-| Old buildings | 52 of 55 | 62 of 63 |
-| **Together** | **427 of 441 (97 %)** | **455 of 471 (97 %)** |
+| Thin walls | 111 of 112 | 113 of 115 |
+| Double walls | 110 of 114 | 116 of 116 |
+| Thick walls | 123 of 123 | 120 of 120 |
+| Rows of desks | 111 of 111 | 114 of 121 (94 %) |
+| Windows | 108 of 111 | 128 of 128 |
+| Coloured plans | 116 of 118 | 124 of 124 |
+| Houses without a corridor | 142 of 149 (95 %) | 143 of 149 |
+| Old buildings | 112 of 116 | 126 of 130 |
+| **Together** | **933 of 954 (98 %)** | **984 of 1,003 (98 %)** |
 
-**Real old plans:** 19 of 42 at `fc9c134` (53078123185): dormitory 9 of 12, school 5 of 10 with 42 rooms too many, sketch 3 of 7, coloured house 2 of 13. `tests/plan_switches.py` reads each of them with one step of the reader switched off, to find the step that hurts (53080494554; the run before it switched nothing off, because a file is read in a program of its own). Where a room is found, its name is mostly right (dormitory 6 of 7).
+Rows of desks on scans: stairs were seen in two rooms with a wall between them. Corrected in `d6b1dd4`, and the same drawings have 116 of 121 now. Of a poor photo, the words are still hard: only half of them are kept.
 
-Next: read that run, coloured plans, the names again with every room read twice, a hidden set of drawings for each kind.
+**Real old plans: still 19 of 42** at `7db73a3` (53090299897): dormitory 9 of 12, school 3 of 10 with 22 rooms too many (42 before), sketch 5 of 7, coloured house 2 of 13. `tests/plan_switches.py` showed that no single step of the reader hurts them much (53080494554).
+
+Next: the real old plans, the names with every room read twice, a hidden set of drawings for each kind.
 
 **The floor plans:** Jeel has the notebook "3 Make the floor plan reader ready". It runs about two hours on Kaggle (GPU T4 x2) or on a free Colab T4 and trains nothing. It ends with `omnispace_plans_check.zip`; read `result.md` in it first. Take the trained reader only if it is better on many of the 120 drawings, not on one.
 
@@ -201,12 +209,13 @@ Next: read that run, coloured plans, the names again with every room read twice,
 | The assistant's corrections go into `main` too ("yes all corrections goes in too"): done, `11f6123` | 31 Dec |
 | Who does what: Claude Duet the plan reader, the assistant and the training; the Claude on the Mac the tests in Chrome, the failing browser checks there, preparing the deploy, and last a second sign-in step for admins | 31 Dec |
 | If Claude Duet reaches its limit, the other Claude gets a detailed handover | 31 Dec |
+| The models are trained online (Kaggle so far), and the pilot runs on the campus's own computer | 1 Jan |
 
 Still without an answer: a light look for the pages, offered on 29 December. Do not build it unasked.
 
 ### What waits on Jeel
 
-1. The notebook "3 Make the floor plan reader ready", then `omnispace_plans_check.zip`.
+1. The notebook "3 Make the floor plan reader ready" in Kaggle, then `omnispace_plans_check.zip`. The comparison of the two models came back on 1 January, 10:49: `gemma4:12b` has 593 of 625 right (94.9 %), today's `qwen3:4b-instruct` 575 (92.0 %). Neither reaches the 98 % for the pilot. Claude Duet suggested the larger one for the pilot; Jeel has not decided, and it changes nothing in `main` without a yes. It needs a graphics card of 12 GB or more. A shorter notebook follows once the app's own mistakes are corrected, so nothing has to be run again now.
 2. Trying the new round of the 3D building (`claude/3d-every-detail`) on the private page, and saying what should be better, or yes to `main`.
 3. The seven tests before the deployment (1 to 6 and 14). A test counts as passed only when Jeel says so.
    - **All seven are done, on Jeel's word to the Claude on the Mac** (31 December, 22:43 and 22:44, see `claude/mac-notes`).
