@@ -18,6 +18,7 @@ You run the institution in OmniSpace. Facility managers do much of the daily wor
 |---|---|
 | Put plans for exams or for the rooms of many classes into effect | *Exams*, *Rooms for classes*, or *Tasks and approvals* |
 | Put a planned building into the campus | *Plan a building* |
+| The drawings of an architect with pipes and wiring, a 3D model, pictures to stand in | *From an architect* ([from_an_architect.md](from_an_architect.md)) |
 | How a building looks in 3D: logo, pictures, videos, and what happens when somebody comes | *Find your way*, *3D*, *Stand inside*, *Change it* ([building_design.md](building_design.md)) |
 | Who gets more time in exams | *Exams*, *Students who need more time* |
 | Whether attendance is taken, and how long it is kept | *Attendance*, *Settings* |

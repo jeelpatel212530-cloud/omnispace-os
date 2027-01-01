@@ -3,6 +3,25 @@
 Written on 26 December 2026 and kept up to date by each Claude session. For the next one.
 State and order of work are in `progress.md`; this is only what one cannot see from the code.
 
+## 2 January 2027: an architect's drawings, models and pictures in 3D
+
+Jeel asked that an architect's detailed plans in 2D, with rooms, pipes, wiring and drains, become interactive in 3D, and that 3D designs and pictures that exist already become interactive without losing quality. What it does and how: [from_an_architect.md](from_an_architect.md). Worth knowing before you change something there:
+- It is a page of its own and does not touch the 3D view of planned buildings. `architect_3d.js` has its own file of Three.js with the reader for GLB (`scripts/make_architect_three.sh`), and both are loaded only when the page is opened.
+- Every value keeps where it comes from (`drawing`, `joined`, `you`, `assumed`), and the page shows it. A guess must never be called "from the drawing": `TestIn3D` in `tests/test_architect.py` checks that, after it had happened once.
+- Files are kept byte for byte, in pieces that are encrypted with the key of the institution (`architect_store.py`), in the same table as the pictures for the 3D view.
+- It was tried with an invented house (`scripts/architect_sample.py`, `architect_sample_3d.py`) and with no real architect's file. Names of layers of other offices will be missing in `architect_layers.py`; people can say on the page what a layer is.
+- IFC needs `ifcopenshell`. It is among the packages for the tests (`requirements-dev.txt`) and not among those of a server; there IFC is refused with a sentence about GLB.
+
+## 31 December 2026: every part of the 3D can be changed, and it is sharper and smoother
+
+Jeel: "cook a better modal or modify it, if possible let admins select and dictate every single sand particle in it", meaning the 3D building; and after a look, that it gets pixelated while one moves, that the animation should be better, and that the 3D may use the devices of the people and the institution.
+Jeel's yes for `main` came on 2 January 2027, once everything is checked, together with the part above. It is not deployed. What it does: [building_design.md](building_design.md), "Every single part" and "How it gets fast enough". Worth knowing:
+- Every part has an address, like `p6.window.N0` or `p6.thing:desk_for_two.4` (`piece` in `building_3d.js`, `tag` in `building_looks.js`). They hang on the plan: another plan, other addresses. `tests/building_looks_check.cjs` changes thousands of them by chance.
+- It was pixelated because one slow moment made the picture coarse for good (`lower` never went up again), because surfaces had 256 points for up to three metres, and because pieces of a wall only touched each other, so that points of what is behind them flickered (`LAP`).
+- The levels have other numbers than before: 0 is new, the old 0 to 3 are 1 to 4.
+- `backend/part_words.py` is new and small; `interior_words.py` calls it in one place.
+- Not done yet: adding trees, benches and lamps outside; choosing several parts at once by hand.
+
 ## 30 December 2026: walking, using and customising the 3D, on `main` since 31 December
 
 Jeel asked for a 3D view in which one moves through the floors and uses amenities, and in which an institution, or the assistant in its place, sets logos, videos and how the interaction works; then for own names and tags of buildings; and to play with it on a phone.
@@ -69,6 +88,7 @@ before OpenCV is loaded, so the size is read from the head of the file first. On
 | Own roles, whoever adds somebody is in charge of them | Built, tested, in the browser too. Codex and Gemini tested `0e180b5`, and their findings are corrected | [extra_roles.md](extra_roles.md), `backend/in_charge.py` |
 | Other places on the campus | The same | [places.md](places.md), `backend/amenities.py` |
 | Plans from drawings and photos | Built. 9 of 10 rooms on test drawings, at best a little over half on real old plans, measured on GitHub (*Run workflow*, *plans*). Round 3 of the tests is worked in | [plans_from_drawings.md](plans_from_drawings.md) |
+| From an architect: drawings with pipes and wires as layers in 3D, models and 360° pictures as they came | Built (2 January 2027), tested with an invented house, not with a real architect's files yet. Try it: `scripts/make_architect_tryout.py` | [from_an_architect.md](from_an_architect.md), `backend/architect.py` |
 
 **Gemini, second round (29 December, on `0e180b5`): 33 of 35 rows passed.**
 

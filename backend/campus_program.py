@@ -269,7 +269,9 @@ def do(settings: Dict[str, Any], job: Dict[str, Any]) -> Dict[str, Any]:
     if kind not in ("chat", "embed", "pictures") or not settings.get(kind):
         raise ValueError("This computer does not do that.")
     # The model and the address are those of this computer, whatever the task says.
-    at_once = {"reasoning_effort": "none"} if kind != "embed" and not settings.get("thinking", True) else {}
+    thinking, think_first = settings.get("thinking", True), bool(content.get("think_first"))  # "sums": only when the assistant asks for it
+    content = {k: v for k, v in content.items() if k != "think_first"}
+    at_once = {"reasoning_effort": "none"} if kind != "embed" and (not thinking or thinking == "sums" and not think_first) else {}
     return _ask_model(f"{settings['model_url']}/{'embeddings' if kind == 'embed' else 'chat/completions'}", {**content, **at_once, "model": settings[kind]}, float(job["seconds"]))
 
 

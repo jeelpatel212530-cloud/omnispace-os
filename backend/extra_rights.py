@@ -45,6 +45,7 @@ CAMPUS, SPATIAL, ATT = "/api/v1/campus/{target_tenant_id}", "/api/v1/spatial/{ta
 WORK, EXAMS = "/api/v1/org-workspace/{target_tenant_id}", "/api/v1/exams/{target_tenant_id}"
 YEAR = "/api/v1/year/{target_tenant_id}"
 DESIGNS = "/api/v1/building-plans/{target_tenant_id}"
+ARCHITECT = "/api/v1/architect/{target_tenant_id}"
 INSIDE = "/api/v1/interiors/{target_tenant_id}"
 ROOMS = "/api/v1/room-plans/{target_tenant_id}"
 KNOWS = "/api/v1/knowledge/{target_tenant_id}"
@@ -96,7 +97,9 @@ RIGHTS: Tuple[Right, ...] = (
          f"POST {SPATIAL}/units", f"PATCH {SPATIAL}/units/{{space_id}}", f"DELETE {SPATIAL}/units/{{space_id}}", f"POST {SPATIAL}/generate-from-prompt",
          f"POST {SPATIAL}/extract-blueprint", f"POST {SPATIAL}/publish",
          f"GET {DESIGNS}", f"POST {DESIGNS}", f"GET {DESIGNS}/{{plan_id}}", f"GET {DESIGNS}/{{plan_id}}/plan.{{kind}}", f"POST {DESIGNS}/drawing", f"GET {DESIGNS}/{{plan_id}}/drawing.jpg", f"DELETE {DESIGNS}/{{plan_id}}",
-         *(f"POST {DESIGNS}/{{plan_id}}/{what}" for what in ("change", "go", "again", "names", "publish")))),
+         *(f"POST {DESIGNS}/{{plan_id}}/{what}" for what in ("change", "go", "again", "names", "publish")),
+         f"GET {ARCHITECT}", f"POST {ARCHITECT}", f"GET {ARCHITECT}/{{project_id}}", f"DELETE {ARCHITECT}/{{project_id}}", f"GET {ARCHITECT}/{{project_id}}/sheets/{{sheet_id}}", f"GET {ARCHITECT}/{{project_id}}/files/{{file_id}}",
+         f"PUT {ARCHITECT}/{{project_id}}/files/{{file_id}}/pieces/{{number}}", *(f"POST {ARCHITECT}/{{project_id}}/{what}" for what in ("drawings", "change", "files", "files/{file_id}/done")))),
     Right(
         "decorate_buildings", "Buildings and repairs", "Change how buildings look in 3D", "Put the logo, pictures, videos, texts and furniture into a building in 3D, and set what happens when people use them.",
         {}, _raised(MEMBER, TEACHER, MANAGER, to=ADMIN),

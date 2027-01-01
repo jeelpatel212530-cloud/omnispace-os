@@ -64,8 +64,26 @@ hidden orders are found by what they mean, in every language, and not only by th
 | Seventh, first run | 108 of 126 | 106 with `qwen3:8b` |
 | Eighth, first run | 105 of 122 | 108 with `qwen3:14b`: 9 better, 6 worse, 3 of these 6 only because it wrote the name of a field in another way |
 
-So a larger model may bring a few answers in a hundred, which cannot be told from luck here, and the corrections of the app brought far more. A larger one also needs more: about 6 GB of the graphics card's memory for 8b and 10 to 12 GB for 14b (estimated from the size of the files and the length of a conversation, not measured), beside the
-one that reads the plans. No larger card has to be bought for the assistant as it is now.
+So these larger models bring a few answers in a hundred at most, which cannot be told from luck here, and the corrections of the app brought far more.
+
+**`gemma4:12b` is better, and it is the first one that is** (Google, Apache 2.0, 7.6 GB). On 1 January 2027 both answered the same 625 new questions about four colleges that nobody had worked with, in Kaggle with two T4 cards and the app at `7ff0ad1`:
+
+| | `qwen3:4b-instruct` | `gemma4:12b` |
+| --- | --- | --- |
+| Right | 575 (92.0 %) | 593 (94.9 %) |
+| Seconds for an answer, in the middle and for nine of ten | 2.6 and 7 | 6.0 and 12 |
+
+29 answers were right only with the larger one and 11 only with the small one; luck alone gives that in fewer than one of a hundred such comparisons. These questions stay closed, so nobody corrects the app with them.
+It needs an NVIDIA card with at least 12 GB, better 16, beside the model that reads the plans. Without such a card it takes minutes for an answer, and the small one stays the right choice. Neither has reached the 98 % that were agreed for the pilot. On the evening of the same day, after the app's corrections up to `707f4f5`, `gemma4:12b` had 605 of the same 625 right (96.8 %).
+
+**What the app does with a model's sums.** Most mistakes in the open question sets are sums: a price for several things, a date some days before another one, a time after two parts and a break.
+
+- The program works out what it can read for certain and gives it to the model as a line "Compared: ..." (`backend/quantities.py`, `price_list.py`, `put_together.py`, `over_time.py`, `worked_times.py`, `what_is_left.py`, `by_amount.py`, `one_more_rule.py`). Where the document or the question leaves a doubt, it says nothing.
+- A number that no document holds is not believed from a small model. A model with 10 billion parameters or more keeps it when it follows step by step from the document and the question (`backend/steps.py`). It reckons badly in its head, so for a time or a date it is asked to write every step with its result, and the program corrects a wrong one.
+- **`gemma4:12b` thinks where something has to be worked out** (`backend/second_look.py`, `LOCAL_LLM_THINKING=sums`). On 1 January 2027 it was asked 126 open sums twice, with the documents and nothing else of the app: 98 were right when it answered at once, and 120 when it thought first, with some 400 tokens for it in the middle. So the app lets it answer at once, and has it think whenever a sum, a date or a limit is asked for. Its first answer is not shown to it, and the lines that the program worked out itself are left out then, because in new words they are wrong more often than the model after thinking. What only has to be looked up stays as quick as before.
+- `tests/assistant_exam_sums.py`, `assistant_exam_sums_two.py`, `assistant_exam_sums_three.py` and `assistant_exam_sums_four.py` hold 150 questions about nothing but sums. On the third, in other words than before, `gemma4:12b` had 33 of 42 right at first sight and `qwen3:4b-instruct` 29. On the fourth, with thinking, `gemma4:12b` had 40 of 44.
+- New colleges at first sight, with thinking: `gemma4:12b` had 146 of 148 right on `tests/assistant_exam_twenty_two.py` and 75 of 79 on `assistant_exam_twenty_three.py`, which is nearly all in nine other languages and full of sums. Two of the 75 counted only after marks of ours were corrected. On `assistant_exam_twenty_four.py` it had 80 of the 82 that were asked at once.
+- Where the first answer showed its day step by step, and the day after thinking cannot be reached from any day of the documents, the first answer stays (`showed_its_day`).
 
 ### The first training of the assistant (Kaggle, 30 and 31 December 2026): no gain, twice
 
@@ -157,6 +175,7 @@ model. What it cannot say is how either of them reads a real plan of a real camp
 | The exam with a model on this computer | `LOCAL_LLM_URL=http://127.0.0.1:11434/v1 LOCAL_LLM_MODEL=qwen3:4b-instruct python -m tests.assistant_exam run answers.json` |
 | The exam on GitHub's computers, for free, with any model of Ollama | Actions, OmniSpace CI, Run workflow, *assistant*, name of the model |
 | Two runs side by side | `python -m tests.assistant_exam compare before.json after.json` |
+| Two or more models with the same questions, each kind counted on its own | `notebooks/compare_models.ipynb` in Kaggle or Google Colab, or `python training/compare_models.py folder --exam one.py --model name=address` |
 | New examples | Run workflow, *examples* |
 | The whole training | `notebooks/train_assistant.ipynb` in Google Colab with a T4, or in Kaggle with two |
 | The files of a trained plan model, and a second look at it | `notebooks/use_plans.ipynb` with `omnispace_plans_addition.zip` |
@@ -171,5 +190,6 @@ Whoever trains a model writes it down here. OmniSpace is a study project of the 
 | Model | Trained where | When | Taken into use |
 | --- | --- | --- | --- |
 | `qwen3:4b-instruct` and `qwen3-vl:8b-instruct` | Not by us: Qwen, Apache 2.0 | | Yes |
+| `gemma4:12b` | Not by us: Google, Apache 2.0 | | Suggested for a campus computer with a card of 12 to 16 GB; not decided |
 | `omnispace-plans` (reads floor plans) | Kaggle, T4 x2 | 30 December 2026 | Not yet: first 120 new drawings, `notebooks/use_plans.ipynb` |
 | `omnispace-4b` (the assistant) | Kaggle, T4 x2 | 30 December 2026 | No: not better than today's |

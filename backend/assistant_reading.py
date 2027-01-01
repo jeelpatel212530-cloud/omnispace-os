@@ -35,6 +35,7 @@ _CLOCK_BEFORE = re.compile(r"\b(at|by|around|from|after|since|before|until|till|
 _UNIT = r"(hours?|hrs?|minutes?|mins?)"
 _LENGTH = rf"(half\s+an|an|a|\d+(?:\.\d+)?|{_SMALL}|fifteen|twenty|thirty|forty|sixty|ninety)(\s+and\s+a\s+half)?\s*{_UNIT}"
 _DURATION = re.compile(rf"\bfor\s+(?:the\s+)?(?:next\s+|about\s+)?{_LENGTH}\b(?:\s*(?:and\s+)?(\d+)\s*(?:minutes?|mins?)\b)?")
+_SO_LONG = re.compile(rf"(?:(?<=\d)|(?<=[ap]m)|(?<=noon)|(?<=clock))(?:\s*[,;?.]\s*|\s+)(?:(?:it|we)\s+(?:takes?|lasts?|need)\s+|lasting\s+)?{_LENGTH}\b(?:\s*(?:and\s+)?(\d+)\s*(?:minutes?|mins?)\b)?(?!\s+(?:ago|before|earlier|later|after|from|until|till))")  # "at 2 pm, two hours"
 _IN_A_WHILE = re.compile(rf"\bin\s+(?:about\s+)?{_LENGTH}\b(?:\s+time\b)?")
 _LEADING = r"(?:\b(?:on|for|by)\s+)?(?:\bthe\s+)?"
 _DAY_PATTERNS = (
@@ -171,6 +172,14 @@ def _clock_words(text: str) -> str:
 
     text = re.sub(rf"\b(?:a\s+)?(half\s+past|quarter\s+past|quarter\s+to)\s+(\d{{1,2}}|{_SMALL})\b", shift, text)
     text = re.sub(r"\b([01]\d|2[0-3])([0-5]\d)\s*(?:hours|hrs|h)\b", r"\1:\2", text)
+    text = re.sub(r"\b(from|at|to|until|till|between|and|-|–)(\s*)(\d|1\d|2[0-3])\s?h(?:([0-5]\d))?\b", lambda m: f"{m.group(1)}{m.group(2)}{m.group(3)}:{m.group(4) or '00'}", text)  # "at 9h30"
+    text = re.sub(r"(?<![\w:.])(\d|1\d|2[0-3])\s?h([0-5]\d)?(?=\s*(?:-|–|to|till|until)\s*\d)", lambda m: f"{m.group(1)}:{m.group(2) or '00'}", text)
+    # "an hour and a half" and "one and a half hours" are the same
+    text = re.sub(rf"\b(an|one|\d+|{_SMALL})\s+(hours?|hrs?)\s+and\s+(?:a\s+half|half\s+an\s+hour|30\s+min\w*|thirty\s+min\w*)\b", r"\1 and a half \2", text)
+    text = re.sub(r"\b(?:three\s+quarters|3/4)\s+of\s+an\s+hour\b", "45 minutes", text)
+    text = re.sub(r"\b(?:a\s+)?quarter\s+of\s+an\s+hour\b", "15 minutes", text)
+    text = re.sub(r"(?<![\w:.])(?<!from )(?<!at )(?<!to )(?<!until )(?<!till )(?<!between )(?<!and )(\d)\s?h\s?([0-5]\d)\b(?:\s?min\w*)?", r"\1 hours \2 minutes", text)
+    text = re.sub(r"(?<![\w:.])(?<!from )(?<!at )(?<!to )(?<!until )(?<!till )(?<!between )(?<!and )([1-9](?:\.\d+)?)\s?h\b(?!\s?(?:\d|to\b|till\b|until\b|-|–))", r"\1 hours", text)
     # twelve at night is not noon
     text = re.sub(r"\b(?:12|twelve)\s+at\s+night\b", "midnight", text)
     if re.search(r"\b(?:tonight|night)\b", text):
@@ -228,7 +237,7 @@ def read_time(text: str, now: datetime, day: Optional[date] = None) -> Tuple[Opt
         return found
 
     length: Optional[timedelta] = None
-    m = _DURATION.search(rest)
+    m = _DURATION.search(rest) or _SO_LONG.search(rest)
     if m:
         length = _length(m) + timedelta(minutes=int(m.group(4) or 0))
         rest = f"{rest[:m.start()]} {rest[m.end():]}"
@@ -374,7 +383,7 @@ _WITH_UNIT = re.compile(
     r"\b\d{1,2}:\d{2}\b|\b\d{1,4}\s*(?:minutes?|mins?|hours?|hrs?|seconds?|secs?|seats?|people|persons?|students?|capacity|am|pm|%|percent"
     r"|degrees?|kwh|kw|metres?|meters?|ft|feet|floors?)\b"
 )
-_NOT_A_CODE = frozenset("to in at for room hall lab no num of and or the on by are is am was were be we us you they there of about around only just".split()) | frozenset(MONTHS)
+_NOT_A_CODE = frozenset("to in at for room hall lab no num of and or the on by are is am was were be we us you they there of about around only just used need pay paid cost costs took take have has had got get with plus over under than till until after before from since per each every my your last next these those some all more less rs inr usd eur".split()) | frozenset(MONTHS)
 
 
 def counts(spoken: str) -> List[Tuple[int, int]]:
@@ -433,6 +442,7 @@ _WORKS = r"(?:work|function|respond|turn|switch|start|cool|heat|boot|connect|dis
 FAULT = re.compile(
     r"\b(?:no|without|lost)\s+(?:power|electricity|current|lights?|water|signal|sound|audio|network|internet|wi-?fi|cooling|heating|air\s?con\w*|ac)\b"
     rf"|\b(?:(?<!do )not|(?:is|does|has|did|are|wo|ca|was)n'?t|cannot|never|(?<!please )(?<!just )(?<=\w )(?:don'?t|do\s+not))\s+(?:\w+\s+){{0,2}}?{_WORKS}\b"
+    r"|\b(?:nobody|no\s+one|none\s+of\s+us)\s+(?:can|could|is\s+able\s+to|manage[sd]?\s+to)\s+(?:switch|turn|open|close|shut|lock|unlock|start|stop)\b|\brefus(?:es|ed|ing)\s+to\s+(?:\w+\s+){0,2}?(?:work|open|close|shut|lock|start|stop|switch|turn|go|come)\b"  # "nobody can switch off the light"
     r"|\b(?:broken|faults?|faulty|damaged?|out\s+of\s+order|leak\w*|stuck|dead|jammed|flicker\w*|burnt|burning|smok(?:e|ing)|on\s+fire|spark(?:s|ing)"
     r"|crack(?:ed|s)?|torn|overheat\w*|(?:power|electricity)\s+(?:failure|cut|outage)|failure|failed|malfunction\w*|defect\w*|drip\w*|flood(?:ed|ing)"
     r"|clogged|nothing\s+works|dirty|needs?\s+(?:a\s+)?clean(?:ing)?|smell\w*|too\s+(?:hot|cold|noisy|loud|dark|dim)|(?:problem|issue|trouble)s?\s+with|needs?\s+(?:to\s+be\s+)?(?:fix|repair|replac)\w*|to\s+(?:fix|repair))\b"
@@ -532,7 +542,7 @@ def is_conditional(text: str, change: str) -> bool:
     return bool(CONDITION.search(order))
 
 
-_THING_WILL_NOT = re.compile(r"(?<!\bi )(?<!\bwe )(?<!\byou )\b(?:(?:will|can)\s+not|cannot|won'?t|can'?t|does\s+not|doesn'?t)\s+(?=(?:\w+\s+)?[a-z]+)")
+_THING_WILL_NOT = re.compile(r"(?<!\bi )(?<!\bwe )(?<!\byou )\b(?:(?:will|can)\s+not|cannot|won'?t|can'?t|does\s+not|doesn'?t)\s+(?:stop\s+|cease\s+)?(?=(?:\w+\s+)?[a-z]+)")
 
 
 def is_refused(text: str) -> bool:

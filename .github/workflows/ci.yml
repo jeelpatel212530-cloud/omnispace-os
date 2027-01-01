@@ -299,6 +299,7 @@ jobs:
         part:
           - { name: "Year calendar and animations in the app", file: test_festive.py }
           - { name: "Every animation on a slow laptop and phone", file: test_festive_look.py }
+          - { name: "From an architect", file: test_architect.py, packages: requirements-dev.lock }  # with the one for IFC models
 
     steps:
       - uses: actions/checkout@v4
@@ -308,7 +309,7 @@ jobs:
           cache: "pip"
       - name: Install Python dependencies & Playwright Chromium
         run: |
-          pip install -q --require-hashes -r requirements.lock
+          pip install -q --require-hashes -r ${{ matrix.part.packages || 'requirements.lock' }}
           pip install -q playwright
           python -m playwright install --with-deps chromium > /dev/null
       - name: Try it in a browser
@@ -535,8 +536,8 @@ jobs:
       LOCAL_LLM_URL: http://127.0.0.1:11434/v1
       LOCAL_LLM_MODEL: ${{ inputs.model }}
       LOCAL_EMBED_MODEL: ${{ inputs.embed }}
-      LOCAL_LLM_THINKING: "no"
-      LOCAL_LLM_SECONDS: ${{ contains(inputs.model, '14b') && '1500' || '400' }}
+      LOCAL_LLM_THINKING: ${{ contains(inputs.model, 'gemma4') && 'sums' || 'no' }}
+      LOCAL_LLM_SECONDS: ${{ (contains(inputs.model, '14b') || contains(inputs.model, '12b') || contains(inputs.model, '9b') || contains(inputs.model, 'e4b')) && '1500' || '400' }}
       RUNS: ${{ inputs.runs }}
     steps:
       - uses: actions/checkout@v4
@@ -567,8 +568,8 @@ jobs:
       LOCAL_LLM_URL: http://127.0.0.1:11434/v1
       LOCAL_LLM_MODEL: ${{ inputs.model }}
       LOCAL_EMBED_MODEL: ${{ inputs.embed }}
-      LOCAL_LLM_THINKING: "no"
-      LOCAL_LLM_SECONDS: ${{ contains(inputs.model, '14b') && '1500' || '400' }}
+      LOCAL_LLM_THINKING: ${{ contains(inputs.model, 'gemma4') && 'sums' || 'no' }}
+      LOCAL_LLM_SECONDS: ${{ (contains(inputs.model, '14b') || contains(inputs.model, '12b') || contains(inputs.model, '9b') || contains(inputs.model, 'e4b')) && '1500' || '400' }}
       PART: ${{ inputs.part }}
       APP: ${{ inputs.app }}
     steps:
@@ -663,8 +664,8 @@ jobs:
       LOCAL_LLM_URL: http://127.0.0.1:11434/v1
       LOCAL_LLM_MODEL: ${{ inputs.model }}
       LOCAL_EMBED_MODEL: ${{ inputs.embed }}
-      LOCAL_LLM_THINKING: "no"
-      LOCAL_LLM_SECONDS: ${{ contains(inputs.model, '14b') && '1500' || '400' }}
+      LOCAL_LLM_THINKING: ${{ contains(inputs.model, 'gemma4') && 'sums' || 'no' }}
+      LOCAL_LLM_SECONDS: ${{ (contains(inputs.model, '14b') || contains(inputs.model, '12b') || contains(inputs.model, '9b') || contains(inputs.model, 'e4b')) && '1500' || '400' }}
       COLLEGES: ${{ inputs.colleges }}
     steps:
       - uses: actions/checkout@v4

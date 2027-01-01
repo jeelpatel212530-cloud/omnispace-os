@@ -9,11 +9,30 @@ const buildingLight = (() => {
   const LAMP = [1.0, 0.95, 0.86];
   const DAY = [0.82, 0.93, 1.08];
 
+  const wished = new WeakMap(); // room -> its lamps as the institution wants them
+  let sun = { strong: 1, tint: DAY }; // what comes in through the windows at this time of day
+  /** Changes the lamps of a room: `look(lamp, n)` gives {gone, dx, dy, size, bright, color: 0xrrggbb, as} for each. The usual ones without it. Gives those that were taken away. */
+  function dressLamps(p, look = null) {
+    wished.delete(p);
+    if (!look) return [];
+    const gone = [];
+    const usual = lampsOf(p);
+    const lamps = usual.flatMap((l, n) => {
+      const is = look(l, n);
+      if (is.gone) { gone.push(n); return []; }
+      const keep = (v, a, b) => Math.max(a, Math.min(b, v));
+      return [{ ...l, n, x: keep(l.x + (is.dx || 0), p.x + 0.1, p.x + p.w - 0.1), y: keep(l.y + (is.dy || 0), p.y + 0.1, p.y + p.d - 0.1), half: l.half * (is.size || 1), thin: l.thin * (is.size || 1), size: is.size || 1, bright: is.bright ?? 1, tint: is.color === undefined ? null : buildingFurniture.rgb(is.color), color: is.color, as: is.as || "" }];
+    });
+    lamps.usual = usual.length;
+    wished.set(p, lamps);
+    return gone;
+  }
   /** Where the lamps of a room hang: {x, y, half: along x, thin: along y}. In rows, about three metres apart. */
   function lampsOf(p) {
+    if (wished.has(p)) return wished.get(p);
     const [cols, lines] = [Math.max(1, Math.round(p.w / 3)), Math.max(1, Math.round(p.d / 3))];
     const lamps = [];
-    for (let c = 0; c < cols; c += 1) for (let r = 0; r < lines; r += 1) lamps.push({ x: p.x + (p.w * (c + 0.5)) / cols, y: p.y + (p.d * (r + 0.5)) / lines, half: Math.min(0.6, p.w / 3), thin: Math.min(0.15, p.d / 6) });
+    for (let c = 0; c < cols; c += 1) for (let r = 0; r < lines; r += 1) lamps.push({ x: p.x + (p.w * (c + 0.5)) / cols, y: p.y + (p.d * (r + 0.5)) / lines, half: Math.min(0.6, p.w / 3), thin: Math.min(0.15, p.d / 6), n: lamps.length });
     return lamps;
   }
 
@@ -34,18 +53,23 @@ const buildingLight = (() => {
         windows.push(w.along ? { x: t, h, y: w.at, nx: 0, ny: inward, area } : { x: w.at, h, y: t, nx: inward, ny: 0, area });
       }
     }
-    const strong = 1.5 * Math.sqrt(9 / Math.max(5, (p.w * p.d) / Math.max(1, lamps.length))); // a room is lit as well with few lamps as with many
+    const strong = 1.5 * Math.sqrt(9 / Math.max(5, (p.w * p.d) / Math.max(1, lamps.usual ?? lamps.length))); // a room is lit as well with few lamps as with many
+    const glow = on && lamps.length ? lamps.reduce((sum, l) => sum + (l.bright ?? 1), 0) / Math.max(1, lamps.usual ?? lamps.length) : 0;
+    const top = 1.1 * Math.max(1, Math.min(1.6, glow)); // brighter lamps than usual are allowed to be seen
+    const tinted = lamps.filter((l) => l.tint); // coloured light also comes back coloured from the walls
+    const back = [0, 1, 2].map((c) => 1 + (tinted.length / Math.max(1, lamps.length)) * ((tinted.reduce((sum, l) => sum + l.tint[c], 0) / Math.max(1, tinted.length) || 1) - 1) * 0.55);
     const near = (d) => 1 - 0.42 * Math.exp(-Math.max(0, d) / 0.32); // darker where two surfaces meet
     const [x0, x1, y0, y1] = [p.x, p.x + p.w, p.y, p.y + p.d];
     return (x, h, y, nx, nh, ny) => {
-      let [lamp, day] = [0, 0];
+      let day = 0;
+      const lamp = [0, 0, 0];
       for (const l of lamps) {
         const [dx, dh, dy] = [l.x - x, high - 0.03 - h, l.y - y];
         const far = dx * dx + dh * dh + dy * dy + 0.35;
         if (far > 120) continue;
         const long = Math.sqrt(far);
         const face = (dx * nx + dh * nh + dy * ny) / long;
-        if (face > 0) lamp += (face * Math.max(0, dh / long)) / far;
+        if (face > 0) { const k = (face * Math.max(0, dh / long) * (l.bright ?? 1)) / far; const t = l.tint || LAMP; lamp[0] += k * t[0]; lamp[1] += k * t[1]; lamp[2] += k * t[2]; }
       }
       for (const w of windows) {
         const [dx, dh, dy] = [w.x - x, w.h - h, w.y - y];
@@ -59,10 +83,11 @@ const buildingLight = (() => {
       if (!nh) corner *= near(h) * near(high - h);
       if (!nx) corner *= near(x - x0) * near(x1 - x);
       if (!ny) corner *= near(y - y0) * near(y1 - y);
-      const still = (nh < 0 ? 0.62 : 0.44) * corner * (on ? 1 : windows.length ? 0.42 : 0.2); // what comes back from all the other surfaces
-      const l = Math.min(1.1, lamp * strong) * (0.55 + 0.45 * corner);
-      const d = Math.min(0.75, day * 0.32) * (0.6 + 0.4 * corner);
-      return [0, 1, 2].map((c) => still + l * LAMP[c] + d * DAY[c]);
+      const still = (nh < 0 ? 0.62 : 0.44) * corner * (glow > 0.01 ? 0.35 + 0.65 * Math.min(1.25, glow) : windows.length ? 0.42 : 0.2); // what comes back from all the other surfaces
+      const most = Math.max(lamp[0], lamp[1], lamp[2]) * strong;
+      const l = (most > 0 ? Math.min(top, most) / most : 0) * strong * (0.55 + 0.45 * corner);
+      const d = Math.min(0.75, day * 0.32) * sun.strong * (0.6 + 0.4 * corner);
+      return [0, 1, 2].map((c) => still * back[c] + l * lamp[c] + d * sun.tint[c]);
     };
   }
 
@@ -101,7 +126,11 @@ const buildingLight = (() => {
     const put = (x, y, much) => { const [c, r] = [Math.floor((x - x0) / metres), Math.floor((y - y0) / metres)]; if (c >= 0 && r >= 0 && c < wide && r < deep) { const n = r * wide + c; if (much > dark[n]) dark[n] = much; } };
     for (const t of things) {
       const [s, c] = [Math.sin(t.turn), Math.cos(t.turn)];
-      for (const q of printOf(t.name, solidsOf(t.name))) put(t.x + q.x * c + q.y * s, t.y - q.x * s + q.y * c, q.dark);
+      const [kx, ky] = [(t.size || 1) * (t.stretch?.[0] || 1), (t.size || 1) * (t.stretch?.[2] || 1)];
+      const all = printOf(t.name, solidsOf(t.name));
+      if (kx === 1 && ky === 1) { for (const q of all) put(t.x + q.x * c + q.y * s, t.y - q.x * s + q.y * c, q.dark); continue; }
+      const [mx, my] = [Math.ceil(kx), Math.ceil(ky)]; // a larger thing has no holes in its shadow
+      for (const q of all) for (let i = 0; i < mx; i += 1) for (let j = 0; j < my; j += 1) { const [u, v] = [(q.x + ((i + 0.5) / mx - 0.5) * CELL) * kx, (q.y + ((j + 0.5) / my - 0.5) * CELL) * ky]; put(t.x + u * c + v * s, t.y - u * s + v * c, q.dark); }
     }
     for (const [bx, low, by, bx1, , by1] of boxes) {
       if (low > 1.2) continue;
@@ -191,5 +220,5 @@ const buildingLight = (() => {
     }
     return Float32Array.from(colors, (c, n) => c * shades[Math.floor(n / 3)]);
   }
-  return { lampsOf, lightIn, printOf, contactOf, darkened };
+  return { lampsOf, dressLamps, daylight: (d) => { sun = { strong: d?.strong ?? 1, tint: d?.tint || DAY }; }, lightIn, printOf, contactOf, darkened };
 })();

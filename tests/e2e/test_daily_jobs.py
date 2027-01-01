@@ -119,7 +119,7 @@ def each_role_sees_what_it_can_use(browser: Browser) -> None:
         "student": everybody,
         "teacher": everybody | {"tab-vertical-ops"},
         "manager": everybody | {"tab-tasks", "tab-foresight", "tab-allocation", "tab-agent", "tab-vertical-ops", "tab-telemetry", "tab-devops"},
-        "institution-owner": everybody | {"tab-tasks", "tab-foresight", "tab-allocation", "tab-agent", "tab-vertical-ops", "tab-telemetry", "tab-devops", "tab-governance", "tab-attendance", "tab-building-plans"},
+        "institution-owner": everybody | {"tab-tasks", "tab-foresight", "tab-allocation", "tab-agent", "tab-vertical-ops", "tab-telemetry", "tab-devops", "tab-governance", "tab-attendance", "tab-building-plans", "tab-architect"},
         "platform-owner": {"tab-governance", "tab-devops"},
     }
     for who, sections in want.items():
@@ -1413,9 +1413,9 @@ def parts_plan_and_look(browser: Browser) -> None:
     owner = Window(browser, "institution-owner")
     page = owner.open("tab-devops")
     boxes = page.locator("#partsList input")
-    expect(boxes).to_have_count(10)
+    expect(boxes).to_have_count(11)
     try:
-        for n in range(10):
+        for n in range(11):
             boxes.nth(n).uncheck()
         page.locator("#partsForm [type=submit]").click()
         expect(page.locator('#phaseTabs [data-tab="tab-exams"]')).to_be_hidden()
@@ -1531,7 +1531,8 @@ def looking_ahead_and_what_if(browser: Browser) -> None:
     expect(page.locator("#aheadText")).to_contain_text("The next weeks: probably")
     expect(page.locator("#aheadChart .band")).to_have_count(1)
     expect(page.locator("#aheadWord")).to_contain_text("Do not trust this forecast")
-    page.evaluate("""async () => { const day = addDays(campusParts().date, 7); const room = state.data.spaces.filter((s) => s.live_state === "AVAILABLE").sort((a, b) => b.capacity - a.capacity)[0];
+    # An ordinary room, whichever is free now: a class in a computer lab needs another lab, and the rooms that are added below are none
+    page.evaluate("""async () => { const day = addDays(campusParts().date, 7); const room = state.data.spaces.filter((s) => s.live_state === "AVAILABLE" && ["lecture_hall", "classroom", "seminar_room"].includes(s.type)).sort((a, b) => b.capacity - a.capacity)[0];
         await send("POST", "/api/v1/etl/sanitize-csv", { csv_text: `course_code,room_code,date,start_time,end_time,enrolled,day\nHydraulics,${room.code},${day},06:00,06:50,${room.capacity},`, first_day: day, last_day: day, apply: true }); }""")
     page.fill('#whatIfForm [name="more_students"]', "250")
     page.get_by_role("button", name="Count", exact=True).click()

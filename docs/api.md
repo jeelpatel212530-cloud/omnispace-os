@@ -2,7 +2,7 @@
 
 Made by `scripts/make_reference.py` from the running app. The full description, with every field, is at `/openapi.json` of a server.
 
-383 operations in 61 parts.
+394 operations in 62 parts.
 
 - **Signing in:** the browser gets a cookie after the sign-in. A program sends `Authorization: Bearer <token>`. Sensors send `X-Connector-Key`.
 - **Institution:** `{target_tenant_id}` is the id of the institution. Somebody else's gives `403`.
@@ -279,6 +279,22 @@ Made by `scripts/make_reference.py` from the running app. The full description, 
 | `POST` | `/api/v1/exams/{target_tenant_id}/plans/{plan_id}/solve` | Solve Plan |
 | `POST` | `/api/v1/exams/{target_tenant_id}/plans/{plan_id}/withdraw` | Withdraw Plan |
 | `POST` | `/api/v1/exams/{target_tenant_id}/read-file` | Read File |
+
+## From an architect
+
+| | Address | What it does |
+|---|---|---|
+| `GET` | `/api/v1/architect/{target_tenant_id}` | All Projects |
+| `POST` | `/api/v1/architect/{target_tenant_id}` | New Project |
+| `GET` | `/api/v1/architect/{target_tenant_id}/{project_id}` | One Project |
+| `DELETE` | `/api/v1/architect/{target_tenant_id}/{project_id}` | Delete Project |
+| `POST` | `/api/v1/architect/{target_tenant_id}/{project_id}/change` | What a person says about layers, drawings and floors. |
+| `POST` | `/api/v1/architect/{target_tenant_id}/{project_id}/drawings` | A DXF, PDF or SVG with its layers. |
+| `POST` | `/api/v1/architect/{target_tenant_id}/{project_id}/files` | Says that a model or a picture is coming, and hears in how many pieces. |
+| `GET` | `/api/v1/architect/{target_tenant_id}/{project_id}/files/{file_id}` | The file, byte for byte as it came. Of an IFC the shapes that were built from it, unless the original is asked for. |
+| `POST` | `/api/v1/architect/{target_tenant_id}/{project_id}/files/{file_id}/done` | File Done |
+| `PUT` | `/api/v1/architect/{target_tenant_id}/{project_id}/files/{file_id}/pieces/{number}` | The bytes themselves, and no JSON. |
+| `GET` | `/api/v1/architect/{target_tenant_id}/{project_id}/sheets/{sheet_id}` | Every line of one drawing, in metres. |
 
 ## Gatepasses
 

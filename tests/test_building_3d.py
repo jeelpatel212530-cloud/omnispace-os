@@ -86,6 +86,14 @@ def test_plans_by_chance() -> None:
 
 
 @pytest.mark.skipif(not NODE, reason="needs Node")
+def test_it_stays_sharp_and_smooth() -> None:
+    """One slow moment never makes the picture coarse for good, a slow device goes down only as far as it has to, and the surfaces have no seams (tests/building_sharp_check.cjs)."""
+    done = subprocess.run([str(NODE), str(ROOT / "tests" / "building_sharp_check.cjs")], capture_output=True, text=True, timeout=120, check=False)
+    assert done.returncode == 0, done.stderr[-2000:]
+    assert json.loads(done.stdout)["mistakes"] == []
+
+
+@pytest.mark.skipif(not NODE, reason="needs Node")
 def test_somebody_walks_and_uses_things() -> None:
     """Every room can be walked to, never through a wall; doors, the lift, the rules of an institution and the editor work. On plans by chance, without a browser (tests/building_play_check.cjs)."""
     chance = random.Random(7)
@@ -105,6 +113,8 @@ def test_somebody_walks_and_uses_things() -> None:
     files = {n: {"file_id": n, "kind": k, "name": n} for n, k in (("river", "picture"), ("welcome", "video"), ("bell", "sound"), ("open-day", "picture"), ("quad", "picture"))}
     files |= {str(f): {"file_id": str(f), "kind": "picture", "name": str(f)} for item in saved["items"] for f in [item.get("file"), item.get("poster"), *item.get("files", [])] if f and f not in files}
     kept = checked(saved, files)
+    assert said["counts"]["used"] > 35 and said["counts"]["changed"] > 200, said["counts"]  # every kind of part, every control
+    assert checked({"looks": said["looks"]}, {})["looks"] == said["looks"]
     assert [i["id"] for i in kept["items"]] == [i["id"] for i in saved["items"]] and kept["rooms"] == saved["rooms"]
     for before, after in zip(saved["rules"], kept["rules"], strict=True):
         assert after["when"] == before["when"] and [a["do"] for a in after["then"]] == [a["do"] for a in before["then"]]
@@ -113,7 +123,7 @@ def test_somebody_walks_and_uses_things() -> None:
 def test_the_detailed_view_is_loaded_only_when_somebody_opens_it() -> None:
     page = (PAGES / "index.html").read_text(encoding="utf-8")
     later = re.findall(r'<script type="text/plain" class="for-3d" data-src="/static/([^"?]+)', page)
-    assert [Path(f).name.split("-")[0] for f in later] == ["three", "building_shapes.js", "building_furniture.js", "building_light.js", "building_fine.js", "building_pictures.js", "building_walk.js", "building_live.js", "building_inside.js", "building_own.js", "building_3d.js", "building_rules.js", "building_play.js", "building_editor.js"], "in this order, because each needs the one before"
+    assert [Path(f).name.split("-")[0] for f in later] == ["three", "building_shapes.js", "building_furniture.js", "building_light.js", "building_fine.js", "building_looks.js", "building_surfaces.js", "building_pictures.js", "building_sharp.js", "building_walk.js", "building_live.js", "building_inside.js", "building_own.js", "building_3d.js", "building_rules.js", "building_play.js", "building_parts.js", "building_editor.js"], "in this order, because each needs the one before"
     for file in later:
         assert (PAGES / file).exists(), file
         assert f'<script src="/static/{file}' not in page
@@ -142,7 +152,7 @@ def test_the_file_to_try_starts(tmp_path: Path) -> None:
 
 
 def test_nothing_comes_from_another_place_and_the_page_says_what_is_made_up() -> None:
-    for name in ("building_shapes.js", "building_furniture.js", "building_light.js", "building_fine.js", "building_pictures.js", "building_walk.js", "building_live.js", "building_inside.js", "building_own.js", "building_3d.js", "building_rules.js", "building_play.js", "building_editor.js", "plan_view.js"):
+    for name in ("building_shapes.js", "building_furniture.js", "building_light.js", "building_fine.js", "building_looks.js", "building_surfaces.js", "building_pictures.js", "building_sharp.js", "building_walk.js", "building_live.js", "building_inside.js", "building_own.js", "building_3d.js", "building_rules.js", "building_play.js", "building_parts.js", "building_editor.js", "plan_view.js"):
         text = (PAGES / name).read_text(encoding="utf-8")
         assert not re.search(r"https?://\w|fetch\(|importScripts|\beval\(|new Function", text), name
     assert "Windows, furniture, lamps, pictures, materials and everything around the building are made up" in (PAGES / "plan_view.js").read_text(encoding="utf-8")
@@ -156,3 +166,21 @@ def test_the_library_has_all_that_the_view_uses() -> None:
     script = f"globalThis.self = globalThis; require('vm').runInThisContext(require('fs').readFileSync({json.dumps(str(library))}, 'utf8')); console.log(Object.keys(vm.runInThisContext('THREE')).join())"
     there = set(subprocess.check_output([NODE, "-e", script], text=True, timeout=30).strip().split(","))
     assert used <= there, f"run scripts/make_three.sh: {used - there} is missing"
+
+
+def test_the_parts_of_the_view_know_what_they_ask_of_each_other() -> None:
+    """A name that one file uses and another does not have is only noticed when somebody presses just that; so it is looked for here."""
+    names = [Path(f).name for f in re.findall(r'class="for-3d" data-src="/static/([^"?]+)', (PAGES / "index.html").read_text(encoding="utf-8")) if "three" not in f]
+    texts = {name: re.sub(r"//[^\n]*|/\*.*?\*/", "", (PAGES / name).read_text(encoding="utf-8"), flags=re.S) for name in names}
+    has = {"own": "building_own.js", "live": "building_inside.js", "scene": "building_3d.js", "pace": "building_sharp.js"}
+    for what, there in has.items():
+        askers = {"own": ("building_3d.js",), "live": ("building_3d.js", "building_play.js", "building_editor.js", "building_parts.js"), "scene": ("building_inside.js",), "pace": ("building_3d.js",)}[what]
+        for name in askers:
+            for asked in sorted(set(re.findall(rf"(?<![\w.]){what}\??\.(\w+)\??\.?\(", texts[name]))):
+                assert re.search(rf"(?:[{{,]\s*(?:async\s+)?|\n\s*){asked}\s*(?:[:,(]|\s\}})", texts[there]), f"{name} asks {what} for {asked}, which {there} does not have"
+    if not NODE:
+        pytest.skip("needs Node")
+    used = sorted({(module, asked) for text in texts.values() for module, asked in re.findall(r"\b(building[A-Z3]\w*)\.(\w+)", text)})
+    load = "".join(f"vm.runInThisContext(fs.readFileSync({json.dumps(str(PAGES / name))}, 'utf8'));" for name in names)
+    script = f"const fs = require('fs'), vm = require('vm'); globalThis.window = globalThis; {load} console.log(JSON.stringify({json.dumps(used)}.filter(([m, n]) => vm.runInThisContext(m)[n] === undefined)))"
+    assert json.loads(subprocess.check_output([NODE, "-e", script], text=True, timeout=30)) == []
