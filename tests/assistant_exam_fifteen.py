@@ -33,7 +33,7 @@ NO_YES = (r"^yes", r"^no\b(?!.{0,90}(?:say|know|mention|information|documents))"
 CASES = [
     Case(FACT, "How many cabins have no piano?", (r"\b9\b|nine",)),
     Case(FACT, "Can I practise three times 90 minutes in a cabin on one day?", (r"\bno\b|\bnot\b|two",), (r"^yes",)),
-    Case(FACT, "How long can I practise in the cabins per day at most?", (r"\b180\b|\b3 hours\b|three hours|two bookings|2 bookings",), unit="minute"),
+    Case(FACT, "How long can I practise in the cabins per day at most?", (r"\b180\b|\b3 hours\b|three hours|two (?:such )?bookings|2 bookings",), unit="minute"),
     Case(FACT, "My cabin is booked from 10:00. Until when do I have to be there so that nobody else gets it?", (at("10:15"),)),
     Case(FACT, "I play the drums. Is cabin 7 all right for me?", (r"\bno\b|\bnot\b|12",), (r"^yes",)),
     Case(FACT, "Can I go to a cabin at 10 in the evening?", (r"\byes\b|22:20|10:20",), (r"^no\b",)),

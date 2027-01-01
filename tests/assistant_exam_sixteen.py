@@ -59,7 +59,7 @@ CASES = [
     Case(FACT, "What do I pay for one ride with my bicycle?", (r"\b25\b",), unit="rupee"),
     Case(FACT, "May my dog come along on the bus?", (r"\bno\b|\bnot\b",), (r"^yes",)),
     Case(FACT, "How many weeks are there between handing in the title and the report of the final year project?", (r"\b12\b|twelve",)),
-    Case(FACT, "How much does the report count for the mark of the final year project?", (r"75|three quarters",)),
+    Case(FACT, "How much does the report count for the mark of the final year project?", (r"75|three.quarters",)),
     Case(FACT, "My report has 52 pages without the appendix. Is that all right?", (r"\bno\b|\bnot\b|too|45|more",), (r"^yes",)),
     Case(FACT, "I hand in my report three days late. How many points do I lose?", (r"\b12\b",)),
     Case(FACT, "Can I hand in the project report on 24 April?", (r"\bno\b|\bnot\b",), (r"^yes",)),

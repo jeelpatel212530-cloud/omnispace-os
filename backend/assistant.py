@@ -873,7 +873,7 @@ class AICopilotAgent:
         if button := self._fault_button(a, found, on_screen, spoken):
             return button
         if (found.tool == "local_model" and not found.suggestion or found.tool == "room_status" and found.suggestion.startswith("Report a fault")) and (
-                _WOULD_LIKE.search(a.text) or found.tool == "room_status" and not _WRONG_THERE.search(a.text) and not re.search(rf"\b{reading.EQUIPMENT}\b", a.text)):
+                _WOULD_LIKE.search(a.text) or not reading.is_question(a.text) and not a.said[0].rstrip().endswith("?") and not _WRONG_THERE.search(a.text) or found.tool == "room_status" and not _WRONG_THERE.search(a.text) and not re.search(rf"\b{reading.EQUIPMENT}\b", a.text)):
             # "We are 25 and would like K12 tomorrow between 15:00 and 16:30": the model said that it is free, and whoever may book gets the button
             rooms = Rooms(self.store, a.tenant_id)
             named, when = rooms.named(reading.read_time(a.text, a.now)[1]), reading.read_time(a.text, a.now)[0]

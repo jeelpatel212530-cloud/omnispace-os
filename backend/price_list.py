@@ -179,6 +179,16 @@ def for_so_much(question: str, sources: Sequence[str]) -> List[str]:
 _DAY = rf"(\d{{1,2}})\s+({'|'.join(_MONTHS)})\b"
 
 
+def _fee_beside(sources: Sequence[str], rule: str) -> "set[float]":
+    """The price or the fee that stands closest to a sentence: two documents can each name a fee, and the sentences of one document come one after the other."""
+    found = [(k, {float(n) for n in re.findall(r"\b(?:price|fee)\s+(?:of|is)\s+(\d+)\s*rupees\b|\bcosts\s+(\d+)\s*rupees\b", digits(other).lower()) for n in n if n}) for k, other in enumerate(sources)]
+    there = [(k, prices) for k, prices in found if prices]
+    places = [k for k, other in enumerate(sources) if other == rule or rule.endswith(other) or other.endswith(rule)]
+    if not there or not places:
+        return set()
+    return min(there, key=lambda one: min(abs(one[0] - k) + (0.5 if one[0] > k else 0) for k in places))[1]
+
+
 def given_back(question: str, sources: Sequence[str]) -> List[str]:
     """ "Until 15 February you get 60 percent back", for somebody who withdraws on the 12th from something for 2,950 rupees."""
     asked = re.search(_DAY, question.lower()) or (m := re.search(rf"\b({'|'.join(_MONTHS)})\s+(\d{{1,2}})\b", question.lower())) and re.search(_DAY, f"{m[2]} {m[1]}")
@@ -191,7 +201,7 @@ def given_back(question: str, sources: Sequence[str]) -> List[str]:
         last = (months.index(rule[2]), int(rule[1])) if rule else None
         if rule and last and abs(last[0] - day[0]) <= 6 and day <= last:
             whole = {p.rupees for p in price_list(sources) if not p.unit and p.rupees > 1}
-            named = {float(n) for other in sources for n in re.findall(r"\b(?:price|fee)\s+(?:of|is)\s+(\d+)\s*rupees\b|\bcosts\s+(\d+)\s*rupees\b", digits(other).lower()) for n in n if n}  # and not "pay 1,500 rupees by 29 January"
+            named = _fee_beside(sources, s)  # and not "pay 1,500 rupees by 29 January"
             if len(named) == 1 or len(whole) == 1:
                 price = named.pop() if len(named) == 1 else whole.pop()
                 return [f"{rule[3]} percent of {price:g} rupees are {price * int(rule[3]) / 100:g} rupees."]
@@ -199,7 +209,7 @@ def given_back(question: str, sources: Sequence[str]) -> List[str]:
         most = re.search(rf"\b(?:until|till|before|by|up\s+to)\s+(?:the\s+)?{_DAY}[^.;]*?\b(?:everything|all|(?:the\s+)?(?:whole|full)\s+\w+)\b[^.;]*?\b(?:except|but|minus|less|apart\s+from)\s+(?:for\s+)?(\d+)\s*rupees", digits(s).lower())
         last = (months.index(most[2]), int(most[1])) if most else None
         if most and last and abs(last[0] - day[0]) <= 6 and day <= last:
-            named = {float(n) for other in sources for n in re.findall(r"\b(?:price|fee)\s+(?:of|is)\s+(\d+)\s*rupees\b|\bcosts\s+(\d+)\s*rupees\b", digits(other).lower()) for n in n if n}
+            named = _fee_beside(sources, s)
             if len(named) == 1 and (price := named.pop()) > int(most[3]):
                 return [f"{price:g} rupees minus {most[3]} rupees are {price - int(most[3]):g} rupees."]
     return []

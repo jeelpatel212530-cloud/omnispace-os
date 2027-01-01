@@ -78,6 +78,7 @@ _MAY_I = re.compile(r"\b(?:is\s+there\s+an?(?:other)?\s+(?:second|third|fourth|f
 _MUST_I = re.compile(r"(?:may|can|must|should|do|does|am|are|is)\s+(?:i|we|my|it\s+(?:allowed|permitted|all\s+right|ok|okay|possible|forbidden))\b(?!\s+(?:have\s+(?:a|an|any)|booked|teach|use\s+(?:it|this)))", re.I)
 _YES = r"\W*(?:yes|ja|s[íi]|oui|haan?|हाँ|हां|જી\s+હા|હા|होय|हो|ஆம்|ஆமாம்|হ্যাঁ)(?![\w\u0900-\u0dff])"
 _NO_FOR = {r"^(?:जी,?\s?)?(?:हाँ|हां)(?=[\s,])": "नहीं", r"^હા(?=[\s,])": "ના", r"^(?:हो|होय)(?=[\s,])": "नाही", r"^(?:ji\s+)?haa?n(?=[\s,])": "Nahi", r"^s[íi](?=[\s,])": "No", r"^oui(?=[\s,])": "Non", r"^ja(?=[\s,])": "Nein"}  # "हां, ... नहीं अनुमत है"
+_ASKS_BACK = re.compile(r"\b(?:depends\s+on\s+what\s+you|need\s+to\s+know\s+(?:what|which)|(?:let\s+me\s+know|tell\s+me|please\s+(?:specify|clarify))\s*(?:what|which|whether)?\s+(?:you(?:'re|\s+are)\s+(?:asking|referring)|you\s+mean|specific|service|item))\b", re.I)
 ONLY_ASKED = "That is the question again. Answer it with what the tools said, in the same language."
 CHOOSE = "The tools named rooms that are free. Choose one of them for this person and say in one sentence why, for example because its seats fit the number of people best."
 _NOT_KNOWN = re.compile(r"\b(?:do not|don't|cannot|can't) (?:know|say|tell|choose|recommend)\b", re.I)
@@ -530,6 +531,13 @@ def ask_model(
         agreed.update(missing)
         return True
 
+    def what_holds(text: str) -> str:
+        """Its sentences without those that hold something no tool gave, when the first one holds: "The rehearsal is on 18 March at 16:00. Doors open at 15:30"."""
+        said = re.split(r"(?<=[.!?])\s+", text.strip())
+        good = [s for s in said if not not_given(s)]
+        rest = " ".join(good)
+        return rest if len(said) > 1 and good and good[0] == said[0] and numbers_in(said[0]) and fit(rest) else ""
+
     def once_more(text: str) -> bool:
         """Whether something is told or shown to the model after which it may answer better: numbers it made up, or passages it did not look for."""
         wrong, rooms = not_given(text), _FREE_ROOM.findall(" ".join(known))
@@ -538,6 +546,8 @@ def ask_model(
             again = WORKED_OUT.format(sums=" ".join(sums[:2]))
         if not again and _only_asks(text, question):
             again = ONLY_ASKED
+        if not again and sources and near and _ASKS_BACK.search(text):
+            again = READ_AGAIN.format(sentence=near[0][1])
         if not again and _YES_AND_NO.search(text):
             again = CONTRADICTS
         if not again and limits and _MAY_I.search(in_english or question) and re.match(_YES, text.strip(), re.I):  # "Yes, 3 weeks are within the 12 days"
@@ -706,6 +716,8 @@ def ask_model(
         if source:
             done.text, done.sources = f"From {source}: “{sentence.strip()}” {sums[0][0].upper()}{sums[0][1:]}", [source]
             return done
+    if done.tools and sources and not done.suggestion and not_given(done.text) and (kept := what_holds(done.text)):
+        done.text = kept
     if not done.tools or not fit(done.text):
         # What it said cannot be used. The sentence that is surely about the question can, word for word.
         source = next((name for close, sentence in near[:1] if close >= SURELY_CLOSE for name, text in sources.items() if _bare(sentence.split(": ", 1)[-1]) in _bare(text)), "")

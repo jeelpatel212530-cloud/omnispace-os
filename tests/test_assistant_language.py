@@ -651,6 +651,14 @@ class TestWithAModel(ModelCase):
         self.answers = [look, "You can use 19 lockers."] + ["19 of the 24 lockers work, and 7 are broken."] * 2
         self.assertNotIn("19", self.ask("How many lockers work?")["response"])
 
+    def test_what_holds_of_an_answer_is_kept(self) -> None:
+        self.add("The rehearsal is on 18 March at 16:00. The concert is on 19 March at 18:30.", "Concert.txt")
+        look = [("search_documents", {"query": "rehearsal"})]
+        self.answers = [look] + ["The rehearsal is on 18 March at 16:00. Bring 15 rupees for the locker."] * 3
+        self.assertEqual(self.ask("When is the rehearsal?")["response"], "The rehearsal is on 18 March at 16:00.")
+        self.answers = [look] + ["Bring 15 rupees for the locker. The rehearsal is on 18 March at 16:00."] * 3
+        self.assertNotIn("15 rupees", self.ask("When is the rehearsal?")["response"])
+
     def test_digits_of_other_scripts(self) -> None:
         self.assertEqual(numbers_in("બસ પાસ ૧,૮૫૦ રૂપિયા, ২১ দিন, ०९:०० बजे"), {"1850", "21", "9", "0"})
 
