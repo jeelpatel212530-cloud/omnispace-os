@@ -1,5 +1,5 @@
 """
-Floor plans that never existed, drawn in the many ways of real ones, with the answer for each pixel: outside, room, wall, door or window.
+Floor plans that never existed, drawn in the many ways of real ones, with the answer for each pixel: outside, room, wall, door, window or stairs.
 backend/wall_model.py learns from them (training/train_walls.py). Nothing here comes from anybody's drawing: the layouts are thrown with dice.
 
     python -m training.wall_drawings 12 sheet.png       a look at twelve of them
@@ -15,7 +15,7 @@ from typing import Any, Callable, Dict, List, NamedTuple, Optional, Tuple
 import cv2
 import numpy as np
 
-OUTSIDE, ROOM, WALL, DOOR, WINDOW = range(5)
+OUTSIDE, ROOM, WALL, DOOR, WINDOW, STAIRS = range(6)
 Ink = int
 CELL = 0.1  # metres: all layouts stand on this grid
 NAMES = """BEDROOM;BED ROOM;MASTER BEDROOM;LIVING ROOM;DRAWING;HALL;KITCHEN;DINING;TOILET;WC;BATH;BATHROOM;STORE;STUDY;OFFICE;LOBBY;PASSAGE;FOYER;ENTRANCE;PUJA;UTILITY;WASH;BALCONY;TERRACE;PORCH;VERANDAH;
@@ -136,6 +136,7 @@ def edges_of(grid: np.ndarray) -> List[Edge]:
 class Sheet:
     def __init__(self, high: int, wide: int, px: float, luck: random.Random) -> None:
         self.ink = np.full((high, wide), 255, np.uint8)
+        self.steps = np.zeros((high, wide), np.uint8)  # where stairs are
         self.px, self.luck = px, luck  # pixels for a metre
         self.thin = max(1, round(px * luck.uniform(0.012, 0.03)))
         self.shade = luck.choice((0, 0, 0, 30, 60, 90))
@@ -314,6 +315,16 @@ def _stairs(s: Sheet, x: float, y: float, w: float, d: float) -> None:
     long, wide = (d, w) if upright else (w, d)
     half = wide > 1.9 * m
     count = int(min(long * luck.uniform(0.6, 1), 5 * m) / step)
+    if count < 4:
+        return
+    if min(w, d) > 2.6 * m:  # in a large room they stand at one wall
+        wide = luck.uniform(0.9, 2.4) * m
+        half = wide > 1.9 * m
+        x, y = (x + luck.choice((0.0, w - wide)), y) if upright else (x, y + luck.choice((0.0, d - wide)))
+    cv2.rectangle(s.steps, (round(x), round(y)), (round(x + (wide if upright else count * step)), round(y + (count * step if upright else wide))), 1, -1)
+    if luck.random() < 0.6:
+        s.line((x, y + count * step), (x + wide, y + count * step)) if upright else s.line((x + count * step, y), (x + count * step, y + wide))
+        s.line((x + wide, y), (x + wide, y + count * step)) if upright else s.line((x, y + wide), (x + count * step, y + wide))
 
     def line(t: float, a: float, b: float) -> None:
         s.line((x + a, y + t), (x + b, y + t)) if upright else s.line((x + t, y + a), (x + t, y + b))
@@ -470,11 +481,16 @@ def drawing(seed: int) -> Tuple[np.ndarray, np.ndarray]:
         cv2.rectangle(target, (corner[0], corner[1]), (max(corner[0], corner[2] - 1), max(corner[1], corner[3] - 1)), 1, -1)
         if e.one and e.two:
             cv2.rectangle(inner_only, (corner[0], corner[1]), (max(corner[0], corner[2] - 1), max(corner[1], corner[3] - 1)), 1, -1)
+    for e in luck.sample(edges, min(len(edges), luck.choice((0, 0, 0, 1, 2, 5)))):  # columns and chimneys
+        a, c, r = luck.choice((e.start, e.end)) * k, e.at * k, luck.uniform(0.15, 0.35) * px
+        x, y = (a + ox, c + oy) if e.level else (c + ox, a + oy)
+        cv2.rectangle(thick, (round(x - r), round(y - r * luck.uniform(0.6, 1.6))), (round(x + r), round(y + r)), 1, -1)
     rails[thick > 0] = 0
     _walls(s, thick > 0, inner_only > 0, way)
     _rails(s, rails)
 
     answer = np.where(place > 0, ROOM, OUTSIDE).astype(np.uint8)
+    answer[(s.steps > 0) & (place > 0)] = STAIRS
     answer[(thick > 0) | (rails > 0)] = WALL
     look = (luck.choice(("arc", "arc", "arc", "arc", "line", "gap")), luck.choice((2, 2, 3, 4, 0, 1)))
     for h in holes:
@@ -770,7 +786,7 @@ def main() -> None:
     count, file = int(sys.argv[1]), sys.argv[2]
     first = int(sys.argv[3]) if len(sys.argv) > 3 else 0
     shown: List[Any] = []
-    colours = np.array([[255, 255, 255], [225, 245, 225], [40, 40, 40], [60, 60, 230], [230, 150, 40]], np.uint8)
+    colours = np.array([[255, 255, 255], [225, 245, 225], [40, 40, 40], [60, 60, 230], [230, 150, 40], [200, 90, 200]], np.uint8)
     for seed in range(first, first + count):
         ink, answer = drawing(seed)
         pair = []
