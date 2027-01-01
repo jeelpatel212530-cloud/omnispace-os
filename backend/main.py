@@ -29,6 +29,7 @@ from fastapi import FastAPI, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -530,6 +531,8 @@ async def security_headers_and_rate_limit(request: Request, call_next):
     apply_security_headers(response, is_https=is_https(request))
     return response
 
+
+app.add_middleware(GZipMiddleware, minimum_size=1000, compresslevel=5)  # not pictures, videos, sounds and the live connection
 
 app.add_middleware(RequestLimit)  # last added = outermost: nothing reads a request that is too large
 

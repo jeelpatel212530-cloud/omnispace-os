@@ -14,7 +14,7 @@
   /** All institutions. The owner has an overview; a platform admin finds the list in the demo institution they belong to. */
   async function loadInstitutions() {
     const dash = may("platformOwner") ? await api(`/api/v1/governance/master-owner/dashboard?${q()}`) : null;
-    state.institutions = dash ? dash.organisation_registry : (await api(`/api/v1/state?tenant_id=${encodeURIComponent(state.authUser?.tenant_id || state.tenantId)}`)).organizations;
+    state.institutions = dash ? dash.organisation_registry : (await api(`/api/v1/state?classes=false&tenant_id=${encodeURIComponent(state.authUser?.tenant_id || state.tenantId)}`)).organizations;
     renderInstitutionName();
     return dash;
   }

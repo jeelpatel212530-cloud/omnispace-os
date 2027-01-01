@@ -584,7 +584,7 @@ Made by `scripts/make_reference.py` from the running app. The full description, 
 
 | | Address | What it does |
 |---|---|---|
-| `GET` | `/api/v1/state` | Get State |
+| `GET` | `/api/v1/state` | All that the pages need. `classes=false` leaves out the timetable of two weeks: in a large college that is most of it, and our pages ask for the days they show. |
 
 ## Storage
 

@@ -593,7 +593,8 @@ def _classes_for(tenant_id: str, viewer_role: str, start: datetime, end: datetim
 
 
 @router.get("/api/v1/state")
-def get_state(tenant_id: str = Query("horizon-univ"), request: Request = None) -> Dict[str, Any]:  # type: ignore[assignment]
+def get_state(tenant_id: str = Query("horizon-univ"), classes: bool = Query(True), request: Request = None) -> Dict[str, Any]:  # type: ignore[assignment]
+    """All that the pages need. `classes=false` leaves out the timetable of two weeks: in a large college that is most of it, and our pages ask for the days they show."""
     try:
         _, viewer_role = _authorize(request, tenant_id)
         org = store._assert_tenant(tenant_id)
@@ -622,7 +623,7 @@ def get_state(tenant_id: str = Query("horizon-univ"), request: Request = None) -
             "zones": store.list_by_tenant(store.zones, tenant_id),
             "spaces": store.get_enriched_spaces(tenant_id),
             # From yesterday to two weeks from now. Any other days: /api/v1/scheduler/classes
-            "schedules": _classes_for(tenant_id, viewer_role, utc_now() - timedelta(days=1), utc_now() + timedelta(days=14), _session_email(request)),
+            "schedules": _classes_for(tenant_id, viewer_role, utc_now() - timedelta(days=1), utc_now() + timedelta(days=14), _session_email(request)) if classes else [],
             "assets": store.list_by_tenant(store.assets, tenant_id),
             "work_orders": [repair_shown(w) for w in store.list_by_tenant(store.work_orders, tenant_id)],
             "predictive_alerts": asset_wo_engine.alerts(tenant_id),
