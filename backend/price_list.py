@@ -151,6 +151,18 @@ def apart(question: str, sources: Sequence[str]) -> List[str]:
     return []
 
 
+def for_so_much(question: str, sources: Sequence[str]) -> List[str]:
+    """ "How many eggs can I buy with 70 rupees?" """
+    asks = in_digits(question).lower()
+    hit = re.search(r"\bhow\s+many\s+((?:[a-z]+\s+){0,3}?[a-z]+)\s+(?:can|could|do|would|will)\s+(?:i|we|you|one)\s+(?:buy|get|afford|have|order)\b[^.?]*?\b(\d+)\s*rupees\b", digits(asks))
+    price = _the_price(_things(hit[1]), price_list([s for s in sources if not _ONLY_IF.search(s)]), _asker(asks)) if hit else []
+    if not hit or not price or price[0].rupees <= 0 or int(hit[2]) < price[0].rupees:
+        return []
+    n, each = int(int(hit[2]) // price[0].rupees), price[0].rupees
+    left = int(hit[2]) - n * each
+    return [f"{hit[2]} rupees are enough for {n}, because {n} times {each:g} rupees is {n * each:g} rupees{f', and {left:g} rupees are left' if left else ''}."]
+
+
 _DAY = rf"(\d{{1,2}})\s+({'|'.join(_MONTHS)})\b"
 
 
@@ -238,4 +250,4 @@ def beds(question: str, sources: Sequence[str]) -> List[str]:
 
 def from_the_list(question: str, sources: Sequence[str]) -> List[str]:
     """All of it, for a question in English."""
-    return given_back(question, sources) or half_for(question, sources) or apart(question, sources) or priced(question, sources) or longer(question, sources) or beds(question, sources)
+    return given_back(question, sources) or half_for(question, sources) or apart(question, sources) or for_so_much(question, sources) or priced(question, sources) or longer(question, sources) or beds(question, sources)

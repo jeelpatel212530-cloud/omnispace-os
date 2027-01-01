@@ -1045,6 +1045,8 @@ class TestWhatTheModelKnewAndTheAppTookAway(ModelCase):
         self.add("Wine and service. The wine course is on Mondays from 18:30, there are 16 places for students.")
         self.answers = ["The wine course is on Mondays from 18:30. There are 16 places for students."] * 3
         self.assertIn("not know", self.ask("Who teaches the wine course?")["response"])
+        self.answers = ["Who teaches the wine course?", "Le cours de vin est au laboratoire. Les places sont au nombre de 12."]
+        self.assertIn("ne le sais pas", self.ask("Qui enseigne le cours de vin ?")["response"])
         self.add("Choir. The choir is led by Mira Shah on Tuesdays.", "choir.txt")
         self.answers = ["Mira Shah leads the choir on Tuesdays."] * 3
         self.assertIn("Mira Shah", self.ask("Who leads the choir?")["response"])

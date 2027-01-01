@@ -66,13 +66,13 @@ CLOSE, SURELY_CLOSE = 0.55, 0.7  # how close a sentence has to be to count; wher
 CONTRADICTS = "Your answer begins with yes, and then says that it is not allowed or not possible. Say it once more in the same language, and begin with the word that is right."
 _YES_AND_NO = re.compile(
     r"^\W*(?:yes\b.*\b(?:not\s+(?:allowed|possible|permitted)|cannot|can't|must\s+not|forbidden|not\s+(?:with|in)\s+an?|(?:is|are)\s+not\s+(?:to|for|at)\s+the|however,?\s[^.]*\b(?:only|no|not))\b|yes\b[^.]*\b(?:do(?:es)?\s+not|don't|doesn't)\s+(?:need|have)\s+to\b|ja\b.*\b(?:nicht\s+(?:erlaubt|möglich|gestattet)|darfst?\s+(?:\w+\s+){0,2}nicht|dürfen\s+(?:\w+\s+){0,2}nicht|verboten)\b"
-    r"|s[íi]\b.*\b(?:no\s+(?:está|se)\s+permit\w+|no\s+(?:se\s+)?puedes?|prohibid\w+)\b|oui\b.*(?:pas\s+(?:permis|autorisé|possible)|interdit|ne\s+p(?:eut|ouvez|eux)\s+pas)"
+    r"|s[íi]\b.*\b(?:no\s+(?:está|se)\s+permit\w+|no\s+(?:se\s+)?puedes?|prohibid\w+|(?:y|pero)\s+no\s+se\s+\w+)\b|oui\b.*(?:pas\s+(?:permis|autorisé|possible)|interdit|ne\s+p(?:eut|ouvez|eux)\s+pas)"
     r"|(?:जी,?\s?)?(?:हाँ|हां).*(?:अनुमति\s+नहीं|नहीं\s+अनुमत|नहीं\s+(?:\S+\s+){0,3}सकत|मना\s+है|वर्जित)|હા\b.*(?:મંજૂરી\s+નથી|મનાઈ|શકતા\s+નથી)|haa?n\b[^.?!]*\bnah?[iy]n?\b|(?:हो|होय)\b.*(?:परवानगी\s+नाही|शकत\s+नाही|मनाई))", re.I | re.S)
 OVER = "This was worked out and is right: {sizes} So your yes cannot be right. Say your answer once more in the same language, and give the limit."
 _MAY_I = re.compile(r"\b(?:is\s+there\s+an?(?:other)?\s+(?:second|third|fourth|fifth)?\s*(?:try|attempt|chance)|may|can|could|will\s+(?:you|they|i|we|it|my|this|that)|am\s+i|are\s+we|is\s+(?:it|that)|do\s+(?:i|we)\s+(?:still|get)|allowed|possible|let\s+(?:me|us)|still)\b(?!\s+(?:already\s+)?(?:late|overdue|over)\b|[^?]*\btoo\s+(?:late|early|much|many|long|big)\b)", re.I)  # "Am I late?" - "Yes, by 2 days" is right
 _MUST_I = re.compile(r"(?:may|can|must|should|do|does|am|are|is)\s+(?:i|we|my|it\s+(?:allowed|permitted|all\s+right|ok|okay|possible|forbidden))\b(?!\s+(?:have\s+(?:a|an|any)|booked|teach|use\s+(?:it|this)))", re.I)
 _YES = r"\W*(?:yes|ja|s[íi]|oui|haan?|हाँ|हां|જી\s+હા|હા|होय|हो|ஆம்|ஆமாம்|হ্যাঁ)(?![\w\u0900-\u0dff])"
-_NO_FOR = {r"^(?:जी,?\s?)?(?:हाँ|हां)(?=[\s,])": "नहीं", r"^હા(?=[\s,])": "ના", r"^(?:हो|होय)(?=[\s,])": "नाही", r"^(?:ji\s+)?haa?n(?=[\s,])": "Nahi"}  # "हां, ... नहीं अनुमत है"
+_NO_FOR = {r"^(?:जी,?\s?)?(?:हाँ|हां)(?=[\s,])": "नहीं", r"^હા(?=[\s,])": "ના", r"^(?:हो|होय)(?=[\s,])": "नाही", r"^(?:ji\s+)?haa?n(?=[\s,])": "Nahi", r"^s[íi](?=[\s,])": "No", r"^oui(?=[\s,])": "Non", r"^ja(?=[\s,])": "Nein"}  # "हां, ... नहीं अनुमत है"
 ONLY_ASKED = "That is the question again. Answer it with what the tools said, in the same language."
 CHOOSE = "The tools named rooms that are free. Choose one of them for this person and say in one sentence why, for example because its seats fit the number of people best."
 _NOT_KNOWN = re.compile(r"\b(?:do not|don't|cannot|can't) (?:know|say|tell|choose|recommend)\b", re.I)
@@ -595,7 +595,7 @@ def ask_model(
         done.text = "No. " + done.text[yes.end():]  # "Yes, if you order before 20 January. Since it is the 25th, your name will not be put on it"
     if sources and not done.suggestion and not limits and _without_a_no_it_cannot_know(done.text, question, sources):
         done.text, sources = say("unknown", question), {}
-    if _WHO_DOES.search(question) and sources and not done.suggestion and not _NOTHING.search(done.text) and not _names_somebody(done.text, question):
+    if sources and not done.suggestion and not _NOTHING.search(done.text) and (_WHO_DOES.search(question) and not _names_somebody(done.text, question) or _WHO_ABROAD.search(question) and not _NAME_ABROAD.search(done.text) and not numbers_in(question)):
         done.text, sources = say("unknown", question), {}
     first = re.split(r"(?<=[.!?।])\s", done.text.strip())[0]
     if (no := next((no for yes, no in _NO_FOR.items() if re.match(yes, first, re.I)), "")) and _YES_AND_NO.search(first) and re.match(r"(?:is|are|may|can|could|do|does)\b", (in_english or "").strip(), re.I):  # the same in other languages
@@ -692,6 +692,10 @@ def _without_a_no_it_cannot_know(answer: str, question: str, sources: Dict[str, 
     asked = {w for w in words(question) if len(w) > 2} - _EVERYDAY
     against = (s for text in sources.values() for s in re.split(r"(?<=[.!?])\s+", text) if _HEDGED.search(s))
     return bool(asked) and not any(len(asked & set(words(s))) >= min(2, len(asked)) for s in against)
+
+
+_WHO_ABROAD = re.compile(r"^\W*(?:qui\s+(?:enseigne|dirige|donne|est\s+(?:le|la|responsable))|qui[eé]n\s+(?:enseña|dirige|da|imparte|es\s+(?:el|la|responsable)))\b", re.I)
+_NAME_ABROAD = re.compile(r"(?<=[a-zà-ÿ,(] )[A-ZÀ-Ý][a-zà-ÿ]{2,}|\b(?:professeur\w*|technicien\w*|responsable|secrétaire|gardien\w*|profesor\w*|técnic\w+|encargad\w+|secretari\w+|conserje)\b")  # French and Spanish write only names with a capital letter
 
 
 def _names_somebody(answer: str, question: str) -> bool:

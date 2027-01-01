@@ -25,7 +25,7 @@ from backend.core import ConflictError, OmniSpaceStore, iso_now
 from backend.local_llm import LocalModelError
 from backend.plan_files import read_plan, too_many
 from backend.plan_geometry import KINDS, NOT_CERTIFIED, Layout
-from backend.plan_reading import ON_ONE_SHEET, ask_rooms, ask_twice, describe, finished, floor_of_sheet, floor_parts, hard_to_read, how_large, json_in, understood, words_in
+from backend.plan_reading import ON_ONE_SHEET, ask_rooms, ask_twice, describe, finished, floor_of_sheet, floor_parts, hard_to_read, how_large, json_in, too_blurred, understood, words_in
 from backend.plan_words import check_spec, complete, only_said, read_words
 from backend.prompts import DESIGN
 from backend.spatial_ai import _scrub_training_pii
@@ -224,6 +224,8 @@ class BuildingPlans:
             some, (left, top) = floor_parts(sheet, known, floor, metre, codes)
             if len(some) < min(3, len(sheet["rooms"])) or hard_to_read(sheet, metre):
                 notes.insert(0, {"kind": "unread", "text": f"The walls{f' of floor {floor}' if len(sheets) > 1 else ''} were hard to read, so many rooms are probably wrong. Compare every room, or describe the building in words: that can be quicker."})
+            if too_blurred(sheet):
+                notes.append({"kind": "unread", "text": f"The writing on this photo{f' of floor {floor}' if len(sheets) > 1 else ''} is blurred, so many names will be read wrongly. Take it again from closer and with more light, or check every name."})
             parts += some
             pictures[floor] = sheet["picture"]
             places[str(floor)] = {"x": round(-left / metre, 3), "y": round(-top / metre, 3), "w": round(sheet["size"][0] / metre, 3), "h": round(sheet["size"][1] / metre, 3), "metre": round(metre, 4)}

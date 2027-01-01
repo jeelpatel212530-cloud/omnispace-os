@@ -1,6 +1,6 @@
 import unittest
 
-from backend.price_list import apart, beds, given_back, half_for, limits_of_things, longer, price_list, priced
+from backend.price_list import apart, beds, for_so_much, given_back, half_for, limits_of_things, longer, price_list, priced
 
 SHOP = ["The farm shop sells milk for 58 rupees a litre, eggs for 7 rupees each and honey for 320 rupees a jar.", "Students get 10 percent off everything except honey.", "Orders above 1,000 rupees are brought to your door free of charge."]
 SOIL = ["A soil test takes 6 working days and costs 90 rupees for students and 260 rupees for farmers."]
@@ -42,6 +42,11 @@ class TestPriceList(unittest.TestCase):
         trip = ["The price is 2,950 rupees with the bus, both nights and breakfast.", "Until 15 February you get 60 percent back if you withdraw, after that nothing."]
         self.says(given_back("If I withdraw on 12 February, how much do I get back?", trip), "1770 rupees")
         self.assertEqual(given_back("If I withdraw on 20 February, how much do I get back?", trip), [])
+
+    def test_what_the_money_is_enough_for(self) -> None:
+        self.says(for_so_much("How many eggs can I buy with 70 rupees without a discount?", SHOP), "enough for 10")
+        self.says(for_so_much("How many litres of milk can we get for 200 rupees?", SHOP), "enough for 3", "26 rupees are left")
+        self.assertEqual(for_so_much("How many students can I invite with 70 rupees?", SHOP), [])
 
     def test_limits_without_a_usual_unit(self) -> None:
         self.says(limits_of_things("I'm 17, can I get the licence?", ["You must be at least 18 years old."]), "less than 18", "not old enough")

@@ -160,9 +160,70 @@ def where_words_are(light: Any) -> Optional[Tuple[int, int, int, int, float]]:
         return None
     ys, xs = np.nonzero(np.isin(groups, words))
     more, dark = typical, float(np.percentile(light[ys, xs][light[ys, xs] < ink], 4))
-    x0, x1 = int(xs.min()) - 2 * more, int(xs.max()) + 2 * more
+    begin, end, top_, low = int(xs.min()), int(xs.max()), int(ys.min()) + more // 2, int(ys.max()) - more // 2 + 1
+    # A word that touches a desk below it is one piece with the desk, and was no letter: what goes on in the same line as dark as the letters belongs to the name
+    strong = (light[top_:low] < (dark + min(ink, 0.9)) / 2).sum(0)
+    wall = (light < (dark + ink) / 2).mean(0) > 0.6
+    strong = (strong >= 2) & ~wall & (low - top_ < 7 * typical)  # a higher part has desks in it, and would take in all that stand beside them
+    begin, end, reach = begin + typical // 2, end - typical // 2, max(5, round(1.1 * typical))  # the letters themselves, and as far as the next word
+    while (further := np.nonzero(strong[max(0, begin - reach):begin])[0]).size and begin > 2:
+        begin = max(0, begin - reach) + int(further[0])
+    while (further := np.nonzero(strong[end + 1:end + 1 + reach])[0]).size and end < w - 2:
+        end = end + 1 + int(further[-1])
+    x0, x1 = min(int(xs.min()), begin - typical // 2) - 2 * more, max(int(xs.max()), end + typical // 2) + 2 * more
     x0, x1 = 0 if x0 < 2 * more else x0, w if x1 > w - 2 * more else x1  # the first letter of a long name may touch the wall
     return x0, max(0, int(ys.min()) - more), x1, min(h, int(ys.max()) + more), dark
+
+
+def _clear(crop: Any) -> Tuple[float, float]:
+    """How clear the letters in a room are: how far it goes up and down along a line of words, and how often, next to its height. (0, 0) when there are no words. Blurred letters run together."""
+    import numpy as np
+
+    if min(crop.shape) < 8:
+        return 0.0, 0.0
+    smooth, _ = even_light(crop)
+    part = where_words_are(smooth)
+    if not part:
+        return 0.0, 0.0
+    words, deep, found = smooth[part[1]:part[3], part[0]:part[2]], 1 - part[4], []
+    ink = words < 1 - 0.45 * deep
+    wide = ink.sum(1)
+    edges = np.flatnonzero(np.diff(np.r_[0, (wide > max(3.0, 0.25 * float(np.percentile(wide, 90)))).astype(int), 0]))
+    for top, bottom in zip(edges[::2], edges[1::2], strict=True):  # line by line
+        high, across = bottom - top, np.flatnonzero(ink[top:bottom].any(0))
+        if not 4 <= high <= 40 or across[-1] - across[0] < 2 * high:
+            continue
+        for y in range(top + high // 3, bottom - high // 3):
+            row = words[y, across[0]:across[-1] + 1]
+            step = np.diff(row)
+            step = step[step != 0]
+            turns = np.flatnonzero(np.diff(np.sign(step)) != 0) + 1
+            far = np.abs(np.add.reduceat(step, np.r_[0, turns])) if len(step) else step
+            if (far > 0.12 * deep).sum() > 3:
+                found.append((float(np.median(far[far > 0.12 * deep])) / deep, float((far > 0.3 * deep).sum() * high / len(row))))
+    pale = min(1.0, deep / 0.42)  # blurred strokes are paler than the walls, too
+    return (pale * float(np.median([f for f, _ in found])), float(np.median([o for _, o in found]))) if found else (0.0, 0.0)
+
+
+def too_blurred(sheet: Dict[str, Any], enough: float = 0.62) -> bool:
+    """
+    Whether the names on a photo are too blurred to rely on what a model reads. Measured on 84 drawings: of the poor photos, on which a model reads a third of the names, it
+    finds 25 of 28, and none of the 56 clean drawings, scans and ordinary photos, on which it reads nearly all.
+    """
+    from backend import pictures
+    from backend.plan_sight import SIDE
+
+    if sheet.get("texts"):  # the drawing holds its words itself
+        return False
+    picture = pictures.opened(base64.b64decode(sheet["picture"]))[0]
+    times = max(picture.shape) / SIDE if max(picture.shape) > 1.1 * SIDE else 1.0
+    clear = []
+    for room in sheet["rooms"][:30]:
+        x, y, w, d = (v * times for v in max(room, key=lambda b: b[2] * b[3]))
+        more = times * max(3.0, 0.8 * float(sheet.get("wall") or 0))
+        clear.append(_clear(picture[max(0, round(y - more)):max(1, round(y + d + more)), max(0, round(x - more)):max(1, round(x + w + more))]))
+    far, often = (sorted(c[k] for c in clear if c[0]) for k in (0, 1))
+    return len(far) >= 3 and far[len(far) // 2] * often[len(often) // 2] < enough
 
 
 def _to_show(crop: Any) -> Any:
@@ -239,6 +300,8 @@ def ask_twice(sheet: Dict[str, Any], missing: List[int], ask: Ask, again_within:
     """
     began = monotonic()
     found, by = ask_names(sheet, missing, ask)
+    if found and too_blurred(sheet):  # a model reads such words the same twice and wrong: a person has to look at every one
+        return found, by, [n for n, (words, _) in found.items() if words]
     if not found or monotonic() - began >= again_within:
         return found, by, []
     again, _ = ask_names(sheet, missing[::-1], ask)

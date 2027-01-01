@@ -243,6 +243,29 @@ class TestDrawings(DrawingCase):
         self.assertTrue(100 <= x <= 104 and 64 <= w <= 70, (x, w))
         self.assertEqual(_both_halves([[up], [(102.0, 55.0, 30.0, 130.0)]], picture, walls, 15, 900)[0], [up])  # there is a room already
 
+    def test_writing_that_is_too_blurred(self) -> None:
+        """A model reads blurred names wrongly, and the same way twice, so a person has to look at each of them."""
+        from backend.pictures import jpeg, words
+        from backend.plan_reading import ask_twice, too_blurred
+        from backend.plan_sight import _mean_around
+        picture = np.full((700, 1500), 235, np.uint8)
+        rooms = [[(40.0 + 360 * k, 60.0, 340.0, 260.0)] for k in range(4)]
+        for k, name in enumerate(("Chemistry Lab", "Lecture Room 4", "Server Room", "Staff Toilet")):
+            words(picture, name, 110 + 360 * k, 200, 22, 30)
+        sharp = {"picture": base64.b64encode(jpeg(picture)).decode(), "rooms": rooms, "wall": 6, "texts": [], "size": (1500, 700)}
+        soft = picture
+        for _ in range(3):
+            soft = _mean_around(soft, 3)
+        blurred = {**sharp, "picture": base64.b64encode(jpeg(np.clip(soft, 0, 255).astype(np.uint8))).decode()}
+        self.assertFalse(too_blurred(sharp))
+        self.assertTrue(too_blurred(blurred))
+        self.assertFalse(too_blurred({**blurred, "texts": [("Chemistry Lab", 100, 200, 10)]}))  # a PDF has its words itself
+
+        def ask(prompt: object, content: object) -> "tuple[dict[str, object], str]":
+            return {"rooms": [{"no": k, "text": "Lab", "kind": ""} for k in range(1, 5)]}, "a model"
+        self.assertEqual(len(ask_twice(blurred, [0, 1, 2, 3], ask, 0.0)[2]), 4)
+        self.assertEqual(ask_twice(sharp, [0, 1, 2, 3], ask, 0.0)[2], [])
+
     def test_a_blurred_word_is_no_piece_of_wall(self) -> None:
         """A name of three lines in the middle of a room became bars like the wall between two doors, and cut the room in two."""
         from backend.plan_sight import _blurred_words
