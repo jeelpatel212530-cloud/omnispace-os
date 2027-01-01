@@ -41,6 +41,7 @@ OpenAI, Claude, Gemini, Ollama, vLLM and others with the same form; choice, stan
 | An institution's own logo, pictures, videos, names, tags and interactions in 3D, by an editor or in its own words | **New** (30 December): `interiors.py`, `interior_words.py`, `own_files.py`, `building_editor.js`, `test_interiors`, `test_interior_words`. Each branch has its own, guests only look, and a moved building keeps its inside: `test_interiors_branches` |
 | Export | SVG, DXF, JSON; **new** glTF for Blender and other 3D programs |
 | Import | From a description, DXF, PDF, SVG, scans and photos, with a person who compares it before it counts, and OmniSpace's own JSON. **Not** from DWG, Revit or IFC: `plan_files.py`, `plan_sight.py`, `test_plan_reading`, [plans_from_drawings.md](plans_from_drawings.md) |
+| An architect's drawings with water, drains and wiring as layers in 3D; GLB and IFC models and 360° pictures as they came | **New** (1 January 2027): `architect.py`, `architect_shapes.js`, `architect_3d.js`, `test_architect`, [from_an_architect.md](from_an_architect.md). Heights that the drawing does not say are marked as assumed. **Not** from DWG, RVT, SKP |
 | Shapes | **Partly**: rooms are rectangles |
 | Three.js and others looked at | Yes: canvas without a library was kept, reasons in [building_design.md](building_design.md) and [SYSTEM_ARCHITECTURE.md](SYSTEM_ARCHITECTURE.md) |
 | Says that a plan is no approved architect's plan | Yes, on the page and in the files |

@@ -72,7 +72,7 @@ const architectView = (() => {
         s.scale.set(wide * by, high * by, 1);
         s.position.y = mode === "walk" ? y + 0.9 : y;
         s.material.opacity = mode === "walk" && Math.hypot(s.position.x - feet.x, s.position.z - feet.z) < 1 ? 0 : 1;
-      }
+      } else s.scale.setScalar(mode === "walk" ? 0.4 : Math.max(0.55, eye.far * 0.05)); // large enough for a finger, from far off too
       if (mode === "walk") {
         camera.fov = canvas.clientWidth < canvas.clientHeight ? 78 : 65;
         camera.position.set(feet.x, feet.y + EYE, feet.z);
@@ -141,7 +141,7 @@ const architectView = (() => {
         const mesh = new T.Mesh(shape, RUNS.has(part.how) ? wider(paint) : paint);
         root.add(mesh);
         const key = part.how === "floor" ? "floor_plate" : part.kind;
-        if (["wall", "floor", "column", "stairs", "furniture"].includes(part.how) && shape.attributes.position.count < 400_000) {
+        if (["wall", "column", "stairs", "furniture"].includes(part.how) && shape.attributes.position.count < 400_000) {
           const edges = new T.EdgesGeometry(shape, 30);
           if (part.how === "wall") edges.setAttribute("position", new T.Float32BufferAttribute(withoutSeams(edges.attributes.position.array, part.fills ? null : seams), 3));
           mesh.add(new T.LineSegments(edges, new T.LineBasicMaterial({ color: 0x1f2a3a, transparent: true, opacity: 0.45 })));

@@ -657,6 +657,7 @@ const architectShapes = (() => {
       if (!best) return false;
       const y0 = levelAt.get(best.i).at(best.on.t);
       const size = value(best.i, "size", one.system.size);
+      if (size.from === "drawing") size.from = "joined"; // the words stand beside the other pipe
       if (Math.abs(y0 - goal) < 0.02) return true;
       part.length += Math.abs(y0 - goal);
       owned(part, { what: `${one.system.title}, ${goal < y0 ? "down" : "up"} to: ${what}`, long: Math.abs(y0 - goal), size, high: { value: tidy(goal - floor.at), from: "assumed" } }, () => pipe(part, [[best.on.x, y0, best.on.y], [best.on.x, goal, best.on.y]], size.value, how));

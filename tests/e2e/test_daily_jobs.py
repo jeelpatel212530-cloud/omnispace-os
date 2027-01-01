@@ -119,7 +119,7 @@ def each_role_sees_what_it_can_use(browser: Browser) -> None:
         "student": everybody,
         "teacher": everybody | {"tab-vertical-ops"},
         "manager": everybody | {"tab-tasks", "tab-foresight", "tab-allocation", "tab-agent", "tab-vertical-ops", "tab-telemetry", "tab-devops"},
-        "institution-owner": everybody | {"tab-tasks", "tab-foresight", "tab-allocation", "tab-agent", "tab-vertical-ops", "tab-telemetry", "tab-devops", "tab-governance", "tab-attendance", "tab-building-plans"},
+        "institution-owner": everybody | {"tab-tasks", "tab-foresight", "tab-allocation", "tab-agent", "tab-vertical-ops", "tab-telemetry", "tab-devops", "tab-governance", "tab-attendance", "tab-building-plans", "tab-architect"},
         "platform-owner": {"tab-governance", "tab-devops"},
     }
     for who, sections in want.items():

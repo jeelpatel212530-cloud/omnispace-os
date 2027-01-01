@@ -7,7 +7,10 @@ import functools
 import hashlib
 import importlib.util
 import json
+import shutil
+import subprocess
 import unittest
+from pathlib import Path
 from unittest import mock
 
 import backend.main as main_mod
@@ -16,6 +19,7 @@ from backend.architect import Architect
 from backend.architect_files import read_layers
 from backend.architect_layers import SYSTEMS, from_legend, guess, said_beside, thing_of
 from backend.architect_store import PIECE
+from backend.sealed_records import ChangedOutsideError
 from scripts import architect_sample, architect_sample_3d
 from tests.campus_case import COLLEGE, CampusCase
 
@@ -237,6 +241,27 @@ class TestModelsAndPictures(ArchitectCase):
         self.assertEqual({k: project["files"][0][k] for k in ("format", "triangles", "textures", "kind")}, {"format": "GLB", "triangles": 144, "textures": 2, "kind": "model"})
         self.assertEqual(self.ask("GET", f"/{self.id}/files/{file_id}").content, data)
 
+    def test_whoever_has_only_the_database_sees_nothing(self) -> None:
+        self.draw(GROUND[1])
+        data = small_picture()
+        file_id, _ = self.bring("hall.png", data)
+        store = deps.architect.files
+        with main_mod.persistence.transaction_of(COLLEGE) as db:
+            rows = {row[0]: row[1] for row in db.execute("SELECT file_id, data FROM omnispace_files WHERE tenant_id = ?", (COLLEGE,)).fetchall()}
+        self.assertGreaterEqual(len(rows), 2)
+        for saved in rows.values():
+            self.assertRegex(saved, r"^1\.[A-Za-z0-9+/]+=*$")
+            raw = base64.b64decode(saved[2:])
+            self.assertFalse(any(word in raw for word in (b"lines", b"AFFL", data[:24])))
+        with mock.patch.object(store, "_folder", Path(__file__) / "none"):  # a place that cannot be made, so there is no copy on this computer
+            self.assertEqual(store.piece(COLLEGE, file_id, 0), data)
+            other = next(name for name in rows if not name.startswith(file_id))
+            with main_mod.persistence.transaction_of(COLLEGE) as db:  # one piece in the place of another
+                db.execute("UPDATE omnispace_files SET data = ? WHERE tenant_id = ? AND file_id = ?", (rows[other], COLLEGE, f"{file_id}.0"))
+            self.assertRaises(ChangedOutsideError, store.piece, COLLEGE, file_id, 0)
+        deps.tenant_vault._add_key(deps.tenant_vault.ensure_tenant_vault(COLLEGE), 2)  # a new key does not close what is there
+        self.assertEqual(store.piece(COLLEGE, other.rpartition(".")[0], 0), store._open(COLLEGE, other, rows[other]))
+
     def test_points_join_the_pictures(self) -> None:
         room, _ = self.bring("room.png", small_picture(2000, 1000))
         garden, project = self.bring("garden.png", small_picture())
@@ -297,6 +322,87 @@ class TestLooking(unittest.TestCase):
     def test_without_the_package_an_ifc_is_refused_kindly(self) -> None:
         with mock.patch.dict("sys.modules", {"ifcopenshell": None}), self.assertRaisesRegex(ValueError, "Export the model as GLB"):
             architect_models._ifc(b"ISO-10303-21;")
+
+
+@unittest.skipUnless(shutil.which("node"), "Node is not installed")
+class TestIn3D(ArchitectCase):
+    """What the page raises from the lines of the server, calculated in Node by the same file as in the browser."""
+
+    def raised(self, *names: str) -> dict:
+        for name in names:
+            self.assertEqual(self.draw(name).status_code, 200, name)
+        return self.again()
+
+    def again(self) -> dict:
+        everything = self.ok("GET")
+        project = self.now()
+        asked = {"project": project, "lines": {s["sheet_id"]: self.ok("GET", f"/{self.id}/sheets/{s['sheet_id']}") for s in project["sheets"]}, "systems": everything["systems"], "storey": everything["storey"]}
+        done = subprocess.run(["node", str(Path(__file__).with_name("architect_check.cjs"))], input=json.dumps(asked), capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr[-1500:])
+        made = json.loads(done.stdout)
+        self.assertEqual(made["mistakes"], [])
+        return made
+
+    @staticmethod
+    def things(made: dict, kind: str, level: int = 0) -> list:
+        return [thing for part in made["parts"] if part["kind"] == kind and part["level"] == level for thing in part["things"]]
+
+    def test_two_floors_stand_on_each_other(self) -> None:
+        made = self.raised(GROUND[0], "kingfisher_first_floor_architecture.dxf")
+        self.assertEqual([(f["level"], f["at"], f["from"]) for f in made["floors"]], [(0, 0, "assumed"), (1, 3.2, "assumed")])
+        for level in (0, 1):
+            walls = [t for t in self.things(made, "walls", level) if t["what"] == "Wall"]
+            self.assertAlmostEqual(min(t["low"][1] for t in walls), 3.2 * level, places=2)
+            self.assertAlmostEqual(max(t["high3"][0] for t in walls) - min(t["low"][0] for t in walls), 16.3, delta=0.02)  # as in the drawing
+            self.assertAlmostEqual(max(t["high3"][2] for t in walls) - min(t["low"][2] for t in walls), 10.3, delta=0.02)
+        self.assertLess(max(t["high3"][1] for t in self.things(made, "walls", 0)), 3.2)
+        self.assertEqual(len(self.things(made, "windows")), 12)
+        self.assertTrue(all(t["sill"]["from"] == "assumed" for t in self.things(made, "windows")))  # a plan does not say it
+        self.assertIn(["G01", "Studio"], [n["text"] for n in made["names"]])
+        self.change(do="floor", level=0, storey=4)
+        self.assertEqual([(f["at"], f["from"]) for f in self.again()["floors"]], [(0, "you"), (4, "assumed")])
+
+    def test_pipes_say_what_is_written_and_what_is_assumed(self) -> None:
+        made = self.raised(*GROUND)
+        main = next(t for t in self.things(made, "cold_water") if t.get("said"))
+        self.assertEqual((main["said"], main["size"], main["high"]), ("Ø25 CW AT +2700 AFFL", {"value": 25, "from": "drawing"}, {"value": 2.7, "from": "drawing"}))
+        self.assertAlmostEqual((main["low"][1] + main["high3"][1]) / 2, 2.7, places=2)
+        self.assertEqual({t["size"]["from"] for t in self.things(made, "cold_water") if t.get("size") and not t.get("said")}, {"joined"})
+        self.assertEqual({t["high"]["from"] for t in self.things(made, "power") if t.get("high") and t.get("long")}, {"assumed"})
+        drains = [t for t in self.things(made, "drainage") if t.get("slope")]
+        self.assertTrue(all(t["high3"][1] < 0 for t in drains))  # under the floor, and every one falls towards the manhole outside
+        last = max(drains, key=lambda t: t["long"])
+        self.assertEqual((last["outlet"], last["slope"]["value"]), (True, 80))
+        self.assertAlmostEqual(last["high3"][1] - last["low"][1] - 0.11, last["long"] / 80, delta=0.006)
+        self.assertEqual(min(t["low"][1] for t in drains), last["low"][1])
+        self.assertEqual([p["how"] for p in made["parts"] if p["kind"] == "unknown"], ["flat"])  # what nobody knows is not raised
+
+    def test_a_person_changes_what_is_raised(self) -> None:
+        self.raised(GROUND[2])
+        sheet = self.now()["sheets"][0]
+        number = {one["name"]: n for n, one in enumerate(sheet["layers"])}
+        self.change(do="layer", sheet=sheet["sheet_id"], layer=number["Layer7"], kind="gas", height=1.1, size=32)
+        gas = self.things(self.again(), "gas")
+        self.assertEqual([(t["high"], t["size"]) for t in gas if t.get("high")], [({"value": 1.1, "from": "you"}, {"value": 32, "from": "you"})])
+        self.change(do="layer", sheet=sheet["sheet_id"], layer=number["Layer7"], shown=False)
+        self.assertEqual(self.things(self.again(), "gas"), [])
+
+    def test_a_pdf_and_an_svg_give_the_same_building(self) -> None:
+        for name in ("kingfisher_ground_floor_all.pdf", "kingfisher_ground_floor_all.svg"):
+            with self.subTest(name):
+                self.id = self.ok("POST", "", {"name": name})["project_id"]
+                made = self.raised(name)
+                longest = {kind: round(max(t.get("long", 0) for t in self.things(made, kind)), 1) for kind in ("cold_water", "drainage", "power")}
+                self.assertEqual(longest, {"cold_water": 4.9, "drainage": 10.3 if name.endswith("pdf") else 10.2, "power": 12.2})
+                self.assertEqual((len(self.things(made, "windows")), len(self.things(made, "doors"))), (12, 6))
+
+    def test_where_only_colours_are_known_a_person_says_the_rest(self) -> None:
+        made = self.raised("kingfisher_ground_floor_colours_only.pdf")
+        self.assertEqual(self.things(made, "walls"), [])
+        sheet = self.now()["sheets"][0]
+        most = max((n for n, one in enumerate(sheet["layers"]) if one["kind"] == "unknown"), key=lambda n: sheet["layers"][n]["lines"])
+        self.change(do="layer", sheet=sheet["sheet_id"], layer=most, kind="walls")
+        self.assertGreater(len(self.things(self.again(), "walls")), 20)
 
 
 if __name__ == "__main__":

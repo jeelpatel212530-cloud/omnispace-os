@@ -15,7 +15,7 @@ import json
 import re
 import struct
 import sys
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Tuple
 
 from backend.architect_layers import SYSTEMS, guess
 from backend.file_reading import limit_this_program, read_apart

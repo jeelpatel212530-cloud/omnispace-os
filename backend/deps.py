@@ -371,7 +371,7 @@ copilot_agent.knowledge, copilot_agent.local_model = knowledge, knowledge.model
 ai_models = spatial_ai_engine.models = copilot_agent.models
 foresight = Foresight(store, persistence)
 building_plans = BuildingPlans(store, spatial_ai_engine, ai_models)
-architect = Architect(store, spatial_ai_engine, ArchitectStore(persistence))
+architect = Architect(store, spatial_ai_engine, ArchitectStore(persistence, tenant_vault))
 own_files = OwnFiles(store, persistence)
 interiors = Interiors(store, own_files, Ways(store), ai_models)
 branches.inside_goes_along = interiors.go_along

@@ -859,8 +859,8 @@ pre.code-area { white-space: pre-wrap; overflow-wrap: anywhere; margin: 6px 0 0;
 .is-large .arch-stage { min-height: 62vh; }
 .is-large .arch-stage .model { position: absolute; inset: 0; }
 #archTools .filters { align-items: center; }
-.arch-cut { display: inline-flex; align-items: center; gap: 8px; font-size: 0.9rem; }
-.arch-cut input { width: 150px; min-height: 32px; }
+.arch-cut { display: inline-flex; align-items: center; gap: 8px; font-size: 0.9rem; white-space: nowrap; }
+.arch-cut input { width: 150px; min-width: 90px; flex: 0 1 150px; min-height: 32px; }
 .arch-layers { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 6px 24px; }
 .arch-layers h4 { margin: 8px 0 2px; font-size: 0.85rem; color: var(--muted); }
 .layers { margin: 0; padding: 0; list-style: none; }

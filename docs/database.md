@@ -33,7 +33,7 @@ flowchart LR
 
 ## Collections in `omnispace_records`
 
-63 collections. A new one needs no migration.
+64 collections. A new one needs no migration.
 
 | Collection | Where to read more |
 |---|---|
@@ -87,6 +87,7 @@ flowchart LR
 | `building_models` | backend/way_inside.py |
 | `interiors` | backend/interiors.py |
 | `own_files` | backend/own_files.py, without the content |
+| `architect_projects` | backend/architect.py, without the lines of the drawings |
 | `building_plan_versions` | one for each change, never changed itself |
 | `building_plan_pictures` | the drawing that a floor was read from, backend/plan_reading.py |
 | `room_plans` | backend/allocation.py |

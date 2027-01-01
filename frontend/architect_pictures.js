@@ -216,9 +216,11 @@ const architectPictures = (() => {
         } else turn(dx, dy);
       },
       pointerup(e) {
-        const was = fingers.delete(e.pointerId);
+        fingers.delete(e.pointerId);
         spread = 0;
-        if (!was || moved >= 5 || fingers.size || !choosing) return;
+      },
+      click(e) { // and not when the finger goes up: a phone sends this one afterwards, and it would close the window that has just opened
+        if (!choosing || moved >= 5 || e.target.closest("button")) return;
         const at = under(e.clientX, e.clientY);
         if (at.x >= 0 && at.x <= 1 && at.y >= 0 && at.y <= 1) { choose(false); onPlace(at.x, at.y); }
       },

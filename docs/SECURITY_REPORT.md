@@ -18,7 +18,7 @@ here ran on that day ([TEST_REPORT.md](TEST_REPORT.md)).
 | Files that are too large or dangerous | 15 MB for a request, limits for each text, sheets are read without macros | `test_size_limits`, `test_large_files` |
 | Secrets in the code | All 265 commits were searched for the usual forms of keys: only invented values of tests | Search on 28 December |
 | Weak packages | Pinned with fingerprints; no known weakness on 28 December | `pip-audit`, on every push |
-| Somebody reads the database | Names, attendance, documents, visitors, private notes, keys are encrypted with a key of each institution | `test_sealed_records`, `test_encryption_and_backup` |
+| Somebody reads the database | Names, attendance, documents, visitors, private notes, keys, an architect's drawings, models and pictures are encrypted with a key of each institution | `test_sealed_records`, `test_encryption_and_backup`, `test_architect` |
 | Somebody changes the list of who did what | Each line is chained to the one before | `test_audit_trail` |
 | A backup is stolen | Backups are encrypted, and checked by putting them back | `verify_restore_drill.py` |
 

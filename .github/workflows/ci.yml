@@ -299,6 +299,7 @@ jobs:
         part:
           - { name: "Year calendar and animations in the app", file: test_festive.py }
           - { name: "Every animation on a slow laptop and phone", file: test_festive_look.py }
+          - { name: "From an architect", file: test_architect.py }
 
     steps:
       - uses: actions/checkout@v4

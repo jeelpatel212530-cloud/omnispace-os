@@ -92,8 +92,6 @@
     const isLocal = Boolean(local);
     $("archTitle").textContent = isLocal ? local.name : project.name;
     document.querySelectorAll("#archOne [data-kept]").forEach((el) => el.classList.toggle("hidden", isLocal));
-    $("archNote").textContent = isLocal ? "This file stays on your device. Nothing of it is sent or kept." : project.note || all.note;
-    $("archNote").classList.toggle("hidden", !isLocal && !project.sheets.length);
     if (isLocal) { what = "local"; fill("archWhat", ""); openWhat(); return; }
     const choices = [...(project.sheets.length ? [["drawings", "From the drawings"]] : []), ...ready().map((f) => [f.file_id, f.name, f.kind === "model" ? "3D" : f.around ? "360°" : ""])];
     if (!choices.some(([id]) => id === what)) what = choices[0]?.[0] || "";
@@ -106,6 +104,8 @@
     openWhat();
   }
   function openWhat() {
+    $("archNote").textContent = local ? "This file stays on your device. Nothing of it is sent or kept." : project.note || all.note;
+    $("archNote").classList.toggle("hidden", !local && what !== "drawings");
     const file = fileOf(what);
     const isPicture = file?.kind === "picture";
     $("archCanvas").classList.toggle("hidden", isPicture);
@@ -234,7 +234,7 @@
     const groups = space.groups();
     const isIfc = space.shown.isIfc;
     const known = (g) => all.systems[g.key]?.group || (g.key === "floor_plate" ? "building" : isIfc ? "other" : "own");
-    const row = (g) => `<li><label class="check"><input type="checkbox" data-layer="${esc(g.key)}" ${g.on ? "checked" : ""} /> ${dot(space.shown.drawing || all.systems[g.key] ? all.systems[g.key]?.color || g.color : g.color)} <span>${esc(titleOf(g.key))}</span></label><span class="muted small">${g.length ? `${metres(g.length)} m` : g.things ? plural(g.things, "part") : ""}</span></li>`;
+    const row = (g) => `<li><label class="check"><input type="checkbox" data-layer="${esc(g.key)}" ${g.on ? "checked" : ""} /> ${space.shown.drawing || isIfc ? dot(all.systems[g.key]?.color || g.color) : ""} <span>${esc(titleOf(g.key))}</span></label><span class="muted small">${g.length ? `${metres(g.length)} m` : g.things ? plural(g.things, "part") : ""}</span></li>`;
     const order = Object.keys(all.systems);
     groups.sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key));
     const html = [...GROUPS, ["own", "Parts"]].map(([key, title]) => { const mine = groups.filter((g) => known(g) === key); return mine.length ? `<div><h4>${title}</h4><ul class="layers">${mine.map(row).join("")}</ul></div>` : ""; }).join("");
@@ -273,7 +273,7 @@
     document.body.classList.toggle("has-large", on);
     document.querySelectorAll("[data-act=archLarge]").forEach((b) => { b.textContent = on ? "Close" : "Large"; b.setAttribute("aria-pressed", String(on)); });
   }
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && $("archLook").classList.contains("is-large") && !document.querySelector("dialog[open]")) large(false); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && $("archLook").classList.contains("is-large") && !document.querySelector("dialog:modal")) large(false); });
   $("archLayers").addEventListener("change", (e) => { if (!e.target.dataset.layer) return; forget(); space.setOn(e.target.dataset.layer, e.target.checked); });
   $("archThrough").addEventListener("change", (e) => space?.setThrough(e.target.checked));
   $("archCut").addEventListener("input", (e) => space?.setCut(Number(e.target.value) / 100));
