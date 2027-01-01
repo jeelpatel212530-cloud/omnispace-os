@@ -896,7 +896,7 @@ class SpatialAIEngine:
             })
             if b.get("ground"):  # from the map of the campus: this one is where it really is
                 turned = abs(b["ground"]["turn"]) > 45
-                found[-1]["coords_3d"].update(x=b["origin"]["x"], z=b["origin"]["z"], w=b["ground"]["d" if turned else "w"], d=b["ground"]["w" if turned else "d"])
+                found[-1]["coords_3d"].update(x=b["origin"]["x"], z=b["origin"]["z"], w=b["ground"]["d" if turned else "w"], d=b["ground"]["w" if turned else "d"], outline=b["ground"]["shape"])
         return found
 
     def get_3d_scene(self, tenant_id: str) -> Dict[str, Any]:
@@ -931,7 +931,17 @@ class SpatialAIEngine:
         bldg_w = max(18.0, longest_row * 2.6 + core_w + wc_w + 0.8)
         usable_w = bldg_w - core_w - wc_w - 0.8
 
+        usual = (bldg_w, bldg_d, usable_w)
+        from_map = [b for b in buildings + ground if b.get("ground")]
+        beside_map = max((b["origin"]["x"] + max(b["ground"]["w"], b["ground"]["d"]) / 2 for b in from_map), default=0.0) + 20 + bldg_w if from_map else 0.0
         for idx, b in enumerate(buildings):
+            on_map = b.get("ground")  # from the map of the campus: as large as it is there, and nothing in it that nobody entered
+            furnished = is_sample and not on_map
+            core_w, wc_w = (3.0, 3.6) if furnished else (0.0, 0.0)
+            bldg_w, bldg_d, usable_w = usual
+            if on_map:
+                bldg_w, bldg_d = (max(6.0, on_map[side]) for side in ("dw" if abs(on_map["turn"]) > 45 else "wd"))
+                usable_w = bldg_w - 0.8
             b_floors = sorted(
                 [f for f in floors if f["building_id"] == b["building_id"]],
                 key=lambda fl: resolve_floor_level(fl, 1),
@@ -946,7 +956,10 @@ class SpatialAIEngine:
             else:
                 bx = (idx % 2 - 0.5) * (bldg_w + 10.0)
                 bz = float(-11 + (idx // 2) * 20)
+            if from_map and not on_map:
+                bx += beside_map  # what is not on the map stands beside it, not in the middle of it
 
+            solid = bool(on_map and not b_spaces)  # no rooms to look into yet: the outline of the map, filled
             rooms_3d: List[Dict[str, Any]] = []
             floors_architecture: List[Dict[str, Any]] = []
             total_washrooms = 0
@@ -988,7 +1001,7 @@ class SpatialAIEngine:
                             "furniture_type": _infer_furniture_type(sp["type"], vertical_id),
                             "is_template_room": False,
                         })
-                elif is_sample:
+                elif furnished:
                     presets = v_arch["floor_room_presets"]
                     for p_idx, preset in enumerate(presets):
                         ucat = _infer_unit_category(preset["type"])
@@ -1291,7 +1304,7 @@ class SpatialAIEngine:
                     "floor_name": fl_name,
                     "y_base": y_base,
                     "is_refuge_floor": vertical_id == "high_rise" and flr_idx == len(b_floors) - 1,
-                    "slab_box": {"x": bx, "y": y_base, "z": bz, "w": bldg_w, "h": 0.32, "d": bldg_d},
+                    "slab_box": {"x": bx, "y": y_base, "z": bz, "w": bldg_w, "h": floor_height - 0.3 if solid else 0.32, "d": bldg_d},
                     "corridor_box": {
                         "x": corridor_x,
                         "y": round(y_base + 0.32, 2),
@@ -1301,9 +1314,9 @@ class SpatialAIEngine:
                         "d": corridor_d,
                     },
                     "rooms": floor_rooms_3d,
-                    "washrooms": washrooms if is_sample else [],
-                    "vertical_core": vertical_core if is_sample else [],
-                    "utilities_and_storages": utilities_and_storages if is_sample else [],
+                    "washrooms": washrooms if furnished else [],
+                    "vertical_core": vertical_core if furnished else [],
+                    "utilities_and_storages": utilities_and_storages if furnished else [],
                 })
 
             west_core_x = round(bx - (bldg_w / 2.0) + (core_w / 2.0) + 0.2, 2)
@@ -1318,6 +1331,9 @@ class SpatialAIEngine:
                 "corridor_color": v_arch["corridor_color"],
                 "roof_style": v_arch["roof_style"],
                 "origin": {"x": bx, "z": bz},
+                "outline": on_map["shape"] if solid else None,
+                "title": title_of(b),
+                "kind_color": kind_of(b).color,
                 "footprint": {
                     "w": bldg_w,
                     "d": bldg_d,
@@ -1328,10 +1344,10 @@ class SpatialAIEngine:
                     {"id": "plumbing-main", "code": "PLUMB-STACK", "label": "Plumbing & Drain Stack", "x": east_wc_x, "z": bz, "color": "#06B6D4"},
                     {"id": "mep-elec", "code": "MEP-RISER", "label": "HV/LV Electrical & UPS Riser", "x": west_core_x, "z": round(bz - 0.55, 2), "color": "#A855F7"},
                     {"id": "elv-pit", "code": "ELV-PIT", "label": "Elevator Pit & Core Shaft", "x": west_core_x, "z": round(bz - 3.6, 2), "color": "#94A3B8"},
-                ] if is_sample else [],
+                ] if furnished else [],
                 "floor_count": max(1, len(b_floors)),
                 "floor_numbers": sorted({fa["floor_number"] for fa in floors_architecture}),
-                "washrooms_count": total_washrooms if is_sample else 0,
+                "washrooms_count": total_washrooms if furnished else 0,
                 "rooms": rooms_3d,
                 "floors_architecture": floors_architecture,
             })
@@ -1366,6 +1382,8 @@ class SpatialAIEngine:
                     "h": float(c.get("h", 3.0)),
                 }
                 repositioned_idx += 1
+            if from_map and isinstance(a.get("coords_3d"), dict):
+                a["coords_3d"]["x"] = float(a["coords_3d"].get("x", 0)) + beside_map
 
         areas += self._ground_places(ground, areas, bldg_bounds)
         return {
@@ -1375,6 +1393,7 @@ class SpatialAIEngine:
             "available_floors": sorted(all_floor_numbers) if all_floor_numbers else [1],
             "buildings_3d": bldg_scenes,
             "campus_areas_3d": areas,
+            "roads_3d": copy.deepcopy(self.store.campus_roads.get(tenant_id, {}).get("roads", [])) if from_map else [],
             "disciplines_count": sum(1 for d in self.store.disciplines.values() if d["tenant_id"] == tenant_id),
             "coes_count": sum(1 for c in self.store.centers_of_excellence.values() if c["tenant_id"] == tenant_id),
         }

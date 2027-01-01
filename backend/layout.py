@@ -541,6 +541,7 @@ COLLECTIONS: Dict[str, Any] = {
     "tasks": Records(_by_field),  # backend/supervisor.py
     "looks": Records(_by_key),  # backend/institution_parts.py
     "year_events": Records(_by_key),  # backend/year.py
+    "campus_roads": Records(_by_key),  # backend/campus_maps.py
     "festive": Records(_by_key),  # backend/festive.py: which animations run when. The platform's own row is for the sign-in page
     "festive_own": Records(_by_field),  # with their small pictures
     "foresight": Records(_by_key),  # backend/foresight.py

@@ -755,6 +755,17 @@ pre.code-area { white-space: pre-wrap; overflow-wrap: anywhere; margin: 6px 0 0;
 .way-steps ol { margin: 4px 0; }
 @media (max-width: 700px) { .floor-plan { height: 360px; } }
 
+/* ---- the map of a campus ---- */
+.campus-map { display: block; width: 100%; max-height: 72vh; background: #fff; border-radius: 10px; }
+.campus-map polygon { fill: #2563eb; fill-opacity: 0.28; stroke: #1d4ed8; stroke-width: calc(var(--line) * 1px); cursor: pointer; }
+.campus-map .is-left-out { fill-opacity: 0.05; stroke: #64748b; stroke-dasharray: calc(var(--line) * 3px) calc(var(--line) * 2px); }
+.campus-map .is-chosen { fill: #f59e0b; fill-opacity: 0.55; stroke: #b45309; }
+#campusMapPlaces { max-height: 72vh; }
+#campusMapPlaces th:nth-child(2) { width: 50%; }
+#campusMapPlaces input[name="floors"] { max-width: 64px; }
+.campus-map-north { display: block; max-width: 420px; margin-bottom: 12px; }
+#campusMapPlaces input:not([type="checkbox"]), #campusMapPlaces select { width: 100%; min-width: 70px; }
+
 /* ---- attendance: code in class, compare ---- */
 #codePicture { display: block; width: min(70vh, 100%); margin: 8px auto; background: #fff; border-radius: 10px; }
 #codePicture path { fill: #000; }

@@ -49,6 +49,7 @@ HASHED_ASSETS = [
     "places.js",
     "buildings.js",
     "building_plans.js",
+    "campus_map.js",
     "way.js",
     "foresight.js",
     "tasks.js",

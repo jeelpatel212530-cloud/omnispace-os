@@ -9,6 +9,7 @@
   let s5Zoom = 0.92;     // Camera zoom scale
   let s5PanX = 0;        // Screen-space pan X (Shift+Drag or Right-Drag)
   let s5PanY = 0;        // Screen-space pan Y
+  let s5Fit = { x: 0, z: 0, by: 1, top: 0.96 }; // the middle of a wide campus, how much smaller it is drawn so that all of it can be seen, and the zoom from above
   let s5ActivePreset = "ISO";
   let s5FloorFilter = "ALL";
   let s5MaxFloors = 1;
@@ -26,7 +27,22 @@
   }
 
   function clampZoom(z) {
-    return Math.max(0.55, Math.min(2.4, z));
+    return Math.max(s5Fit.by < 1 ? 0.3 : 0.55, Math.min(2.4 / s5Fit.by, z)); // on a wide campus one comes as close to a building as on a small one
+  }
+
+  /** A few buildings are drawn as they always were. A campus that reaches further is moved to the middle and made smaller. */
+  function fitTo(scene) {
+    const corners = (at, size) => [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => [at.x + a * size.w / 2, at.z + b * size.d / 2]);
+    const points = [...(scene.buildings_3d || []).flatMap((b) => b.outline || corners(b.origin || { x: 0, z: 0 }, b.footprint || { w: 18, d: 12.6 })),
+      ...(scene.campus_areas_3d || []).flatMap((a) => (a.coords_3d ? a.coords_3d.outline || corners(a.coords_3d, a.coords_3d) : []))];
+    const ends = (values) => values.reduce(([low, high], v) => [Math.min(low, v), Math.max(high, v)], [Infinity, -Infinity]);
+    const [west, east] = ends(points.map(([x]) => x));
+    const [north, south] = ends(points.map(([, z]) => z));
+    if (!points.length || Math.max(-west, east, -north, south) <= 60) return { x: 0, z: 0, by: 1, top: 0.96 };
+    const middle = { x: (west + east) / 2, z: (north + south) / 2 };
+    const far = (of) => Math.max(...ends(points.map(([x, z]) => of(x - middle.x, z - middle.z))).map(Math.abs), 1);
+    const by = Math.min(1, 38 / far((x, z) => x * Math.cos(0.62) - z * Math.sin(0.62)), 32 / far((x, z) => x * Math.sin(0.62) + z * Math.cos(0.62))); // at an angle, as the page opens
+    return { ...middle, by, top: Math.min(0.96, 40 / (((east - west) / 2) * by), 20 / (((south - north) / 2) * by)) };
   }
 
   function hexToRgb(hex) {
@@ -77,7 +93,7 @@
     if (preset === "TOP") {
       s5Pitch = 1.48;
       s5Yaw = 0.0;
-      s5Zoom = 0.96;
+      s5Zoom = s5Fit.top;
       // Auto-focus the lowest real floor when switching to Top View from All Floors so multi-floor slabs & labels don't pile up
       if (s5FloorFilter === "ALL" && s5AvailableFloors.length > 1) {
         const firstFloor = String(s5AvailableFloors[0]);
@@ -116,6 +132,7 @@
       may("campusLists") ? api(withRole(`/api/v1/campus/${here()}/overview`)) : null,
     ]);
     s5SceneCache = scene;
+    s5Fit = fitTo(scene);
     populateFloorFilter(scene);
     syncS5ViewButtons();
     render3DCampusCanvas(scene);
@@ -161,10 +178,12 @@
     const sinP = Math.sin(s5Pitch);
 
     // Center slightly vertically around mid-building height
-    const yc = y - 2.6;
+    const yc = (y - 2.6) * s5Fit.by;
+    const xc = (x - s5Fit.x) * s5Fit.by;
+    const zc = (z - s5Fit.z) * s5Fit.by;
     // Rotate around Y axis (yaw)
-    const rx = x * cosY - z * sinY;
-    const rz = x * sinY + z * cosY;
+    const rx = xc * cosY - zc * sinY;
+    const rz = xc * sinY + zc * cosY;
     // Rotate around X axis (pitch: +top, -bottom)
     const ry2 = yc * cosP - rz * sinP;
     const rz2 = yc * sinP + rz * cosP;
@@ -384,6 +403,18 @@
     });
   }
 
+  /** A place from the map of the campus has the outline that it has there: its walls, the far ones first, and its roof. */
+  function drawOutline(ctx, item, cx, cy, scale) {
+    const isSelected = s5SelectedKey && item.hitKey === s5SelectedKey;
+    const line = isSelected ? "#facc15" : (item.stroke || "rgba(226,232,240,0.55)");
+    const ring = (y) => item.outline.map(([x, z]) => project3D(x, y, z, cx, cy, scale));
+    const [low, high] = [ring(item.y), ring(item.y + item.h)];
+    const walls = low.map((a, i) => { const n = (i + 1) % low.length; return { pts: [a, low[n], high[n], high[i]], depth: (a.depth + low[n].depth) / 2, shade: 0.62 + 0.26 * Math.abs(Math.sin(i * 1.7)) }; });
+    walls.sort((a, b) => a.depth - b.depth).forEach((w) => drawQuad(ctx, w.pts, shadeHex(item.color, w.shade, 0.95), line, 0.7));
+    drawQuad(ctx, s5Pitch < 0 ? low : high, shadeHex(item.color, 1.08, item.alphaTop || 0.95), line, isSelected ? 2.2 : 1);
+    return [...low, ...high];
+  }
+
   function drawArchitecturalBox(ctx, item, cx, cy, scale, labelQueue) {
     const { x, y, z, w, h, d, color } = item;
     const hw = w / 2;
@@ -392,7 +423,7 @@
     const cutawayRoom = s5Cutaway && (item.kind === "ROOM" || item.kind === "WASHROOM" || item.kind === "CORE" || item.kind === "STORAGE" || item.kind === "UTILITY");
     const drawH = cutawayRoom ? Math.min(h, 1.35) : h;
 
-    const p = [
+    const p = item.outline ? drawOutline(ctx, item, cx, cy, scale) : [
       project3D(x - hw, y, z - hd, cx, cy, scale),         // 0: bottom-NW
       project3D(x + hw, y, z - hd, cx, cy, scale),         // 1: bottom-NE
       project3D(x + hw, y, z + hd, cx, cy, scale),         // 2: bottom-SE
@@ -420,6 +451,7 @@
       { idx: [3, 0, 4, 7], shade: 0.78, alpha: cutawayRoom ? 0.54 : (bottomSlabAlpha != null ? 0.35 : 0.8), role: "WEST" },
     ];
 
+    if (item.outline) faces.length = 0; // it is drawn already
     faces.forEach((f) => {
       f.avgDepth = (p[f.idx[0]].depth + p[f.idx[1]].depth + p[f.idx[2]].depth + p[f.idx[3]].depth) / 4;
     });
@@ -580,10 +612,22 @@
     // Ground architectural grid (y = 0)
     ctx.strokeStyle = isBottomView ? "rgba(56,189,248,0.18)" : "rgba(51,65,85,0.44)";
     ctx.lineWidth = 1;
+    const { x: mx, z: mz, by } = s5Fit;
     for (let g = -36; g <= 36; g += 6) {
-      drawLine3D(ctx, g, 0, -28, g, 0, 32, cx, cy, scale, ctx.strokeStyle, 1);
-      drawLine3D(ctx, -36, 0, g, 36, 0, g, cx, cy, scale, ctx.strokeStyle, 1);
+      drawLine3D(ctx, mx + g / by, 0, mz - 28 / by, mx + g / by, 0, mz + 32 / by, cx, cy, scale, ctx.strokeStyle, 1);
+      drawLine3D(ctx, mx - 36 / by, 0, mz + g / by, mx + 36 / by, 0, mz + g / by, cx, cy, scale, ctx.strokeStyle, 1);
     }
+
+    // The roads of the map: what lies between them stays free
+    (scene.roads_3d || []).forEach((road) => {
+      ctx.beginPath();
+      [road.line, ...road.holes].forEach((line) => {
+        line.map(([x, z]) => project3D(x, 0, z, cx, cy, scale)).forEach((p, i) => (i ? ctx.lineTo(p.sx, p.sy) : ctx.moveTo(p.sx, p.sy)));
+        ctx.closePath();
+      });
+      ctx.fillStyle = "rgba(148,163,184,0.38)";
+      ctx.fill("evenodd");
+    });
 
     const drawables = [];
     const labelQueue = [];
@@ -614,6 +658,7 @@
         x: c.x, y: c.y || 0, z: c.z, w: c.w, h: c.h || 2, d: c.d,
         color: a.color || "#22C55E",
         label: a.name,
+        outline: c.outline,
       });
     });
 
@@ -632,7 +677,7 @@
       const orig = b.origin || { x: 0, z: 0 };
 
       // Structural Foundation Plinth (translucent x-ray in Bottom View)
-      pushBox({
+      if (!b.outline) pushBox({
         kind: "PLINTH",
         floorOrder: -2,
         clickable: false,
@@ -654,14 +699,18 @@
         pushBox({
           kind: "SLAB",
           floorOrder: flOrd,
-          clickable: false,
+          clickable: Boolean(b.outline),
+          hitKey: `building:${b.building_id}`,
+          meta: b,
+          outline: b.outline,
           x: sb.x, y: sb.y + yLift, z: sb.z, w: sb.w, h: sb.h, d: sb.d,
-          color: fl.is_refuge_floor ? "#7f1d1d" : (b.slab_color || "#334155"),
+          color: fl.is_refuge_floor ? "#7f1d1d" : (b.outline ? b.kind_color : b.slab_color || "#334155"),
           stroke: fl.is_refuge_floor ? "#ef4444" : "#64748b",
           alphaTop: 0.88,
           alphaBottom: 0.9,
         });
 
+        if (b.outline) return; // from the map, and no rooms in it yet
         // Structural Perimeter Columns (realistic RCC architectural pillars)
         const colH = s5Cutaway ? 1.5 : fp.floor_height - 0.32;
         const colOffsetsX = [-sb.w / 2 + 0.35, 0, sb.w / 2 - 0.35];
@@ -776,7 +825,7 @@
         ? fp.total_height + maxExplodeLift + 1.0
         : (matchedFl ? (matchedFl.floor_index + 1) * fp.floor_height + 0.6 : fp.total_height + 0.6);
       buildingHeaders.push({
-        name: b.name,
+        name: s5Fit.by < 1 && s5Zoom * s5Fit.by < 0.5 && b.name.length > 24 ? `${b.name.slice(0, 22).trim()}…` : b.name, // on a wide campus long names would hide the houses
         tags: (buildingById(b.building_id)?.labels || []).slice(0, 4).join(" · "), // the institution's own
         x: orig.x,
         y: isBottomView ? -1.45 : visibleTopY + (isTopView ? 0 : 3.4), // above the rooms, not over their names
@@ -809,6 +858,7 @@
     renderCollisionFreeLabels(ctx, labelQueue, cssW, cssH);
 
     // Building title banners (viewport-clamped so titles never clip off canvas edges)
+    const titles = []; // among many buildings a title that would lie on another one waits until one comes closer
     buildingHeaders.forEach((bh) => {
       const pt = project3D(bh.x, bh.y, bh.z, cx, cy, scale);
       ctx.font = "bold 11.5px system-ui, sans-serif";
@@ -819,6 +869,8 @@
       if (pt.sx < -bw || pt.sx > cssW + bw || pt.sy < -bhPx || pt.sy > cssH + bhPx) return;
       const bx0 = Math.max(10, Math.min(Math.max(10, cssW - bw - 10), pt.sx - bw / 2));
       const by0 = Math.max(42, Math.min(Math.max(42, cssH - bhPx - 8), pt.sy - bhPx / 2));
+      if (s5Fit.by < 1 && titles.some((o) => bx0 < o[0] + o[2] + 2 && o[0] < bx0 + bw + 2 && by0 < o[1] + o[3] + 2 && o[1] < by0 + bhPx + 2)) return;
+      titles.push([bx0, by0, bw, bhPx]);
       ctx.fillStyle = "rgba(15,23,42,0.92)";
       ctx.beginPath();
       ctx.roundRect(bx0, by0, bw, bhPx, 6);
@@ -904,7 +956,7 @@
     showBox("s5SelectedInspector", { html: room
       ? `<strong>${esc(room.code)}</strong> ${esc(room.name)} ${roomStateBadge(room.live_state)}<p class="muted">${esc(place)}, ${roomSize(room)}</p>
         <button type="button" class="btn" data-act="openRoom" data-id="${esc(room.space_id)}">Open the room</button>`
-      : `<strong>${esc(m.name || words(item.kind))}</strong><p class="muted">${esc([place, m.fixtures, m.spec, m.area_type && words(m.area_type), m.capacity && `room for ${m.capacity}`, m.operating_hours].filter(Boolean).join(", "))}</p>` });
+      : `<strong>${esc(m.name || words(item.kind))}</strong><p class="muted">${esc([place, m.kind_color && `${m.title}, ${plural(m.floor_count, "floor")}`, m.fixtures, m.spec, m.area_type && words(m.area_type), m.capacity && `room for ${m.capacity}`, m.operating_hours].filter(Boolean).join(", "))}</p>` });
   }
 
   // ---- turning and looking ----------------------------------------------------
@@ -912,7 +964,7 @@
   actions.view3d = ({ viewPreset }) => applyS5ViewPreset(view[viewPreset]);
   const MOVES = {
     left: () => { s5Yaw -= 0.28; }, right: () => { s5Yaw += 0.28; }, up: () => { s5Pitch = clampPitch(s5Pitch + 0.24); }, down: () => { s5Pitch = clampPitch(s5Pitch - 0.24); },
-    closer: () => { s5Zoom = clampZoom(s5Zoom + 0.16); }, further: () => { s5Zoom = clampZoom(s5Zoom - 0.16); },
+    closer: () => { s5Zoom = clampZoom(s5Zoom + 0.16 * Math.max(1, s5Zoom)); }, further: () => { s5Zoom = clampZoom(s5Zoom - 0.16 * Math.max(1, s5Zoom / 1.16)); },
   };
   function move(name) {
     MOVES[name]();

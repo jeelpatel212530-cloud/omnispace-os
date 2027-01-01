@@ -59,8 +59,40 @@ class TestCampusMap(CampusCase):
                 self.assertAlmostEqual(stands[name][1], (y + d / 2 - 480) / METRE, delta=4)
         [ground] = [a for a in scene["campus_areas_3d"] if a["name"] == "Football Ground"]
         self.assertAlmostEqual(ground["coords_3d"]["w"], 177, delta=5)
-        again = self.read()
-        self.assertTrue(all(p["there"] for p in again["places"]))  # known by their names now
+        [law] = [b for b in scene["buildings_3d"] if b["name"] == "Faculty of Law"]
+        self.assertAlmostEqual(law["footprint"]["w"], 130, delta=4)  # as large as on the map, and no rooms that nobody entered
+        self.assertEqual((law["rooms"], len(law["outline"]) >= 4, law["floor_count"]), ([], True, 3))
+        self.assertEqual(scene["roads_3d"], [])  # this time nobody sent them
+
+    def test_what_the_institution_has_already_moves_to_its_place(self) -> None:
+        new = self.call("POST", f"{self.BASE}/buildings", self.admin, {"tenant_id": COLLEGE, "role": "", "name": "Faculty of Law", "floors_count": 2}).json()["building"]["building_id"]
+        found = self.read()
+        self.assertEqual([p["there"] for p in found["places"] if p["there"]], [new])
+        body = {k: found[k] for k in ("size", "metre", "places", "roads")}
+        # all or nothing: after a mistake further down it still stands where it was
+        self.assertEqual(self.call("POST", f"{self.BASE}/map/add", self.admin, {**body, "places": [*body["places"], {**body["places"][0], "there": "nowhere", "name": "Nowhere"}]}).status_code, 404)
+        self.assertNotIn("ground", self.store.buildings[new])
+        answer = self.call("POST", f"{self.BASE}/map/add", self.admin, {**body, "north": 90}).json()
+        self.assertEqual((answer["added"], answer["moved"]), (len(PLACES) - 1, 1))
+        scene = self.call("GET", f"/api/v1/spatial/{COLLEGE}/scene-3d", self.admin).json()
+        [law] = [b for b in scene["buildings_3d"] if b["building_id"] == new]
+        self.assertEqual(law["floor_count"], 2)  # it keeps everything else
+        # north is on the right of the picture: what is there on the right is at the top here, and what is at the top is on the left
+        self.assertAlmostEqual(law["origin"]["x"], (205 - 480) / METRE, delta=4)
+        self.assertAlmostEqual(law["origin"]["z"], -(690 - 720) / METRE, delta=4)
+        self.assertAlmostEqual(law["footprint"]["d"], 130, delta=4)
+        self.assertEqual(len(scene["roads_3d"]), len(found["roads"]))
+        self.assertGreater(len(found["roads"]), 0)
+
+    def test_places_with_the_same_name_get_a_number(self) -> None:
+        sheet = drawn()
+        for x in (900, 1150):
+            cv2.rectangle(sheet, (x, 760), (x + 200, 850), (200, 150, 220), -1)
+            cv2.rectangle(sheet, (x, 760), (x + 200, 850), (40, 40, 40), 2)
+            cv2.putText(sheet, "Boys Hostel", (x + 14, 813), (20, 20, 20), cv2.FontFace("sans"), 26)
+        found = self.call("POST", f"{self.BASE}/map/read", self.admin, {"filename": "map.png", "file_base64": file_of(sheet)}).json()
+        self.assertEqual(sorted(p["name"] for p in found["places"] if "Boys" in p["name"]), ["Boys Hostel", "Boys Hostel 2", "Boys Hostel 3"])
+        self.assertIn("got a number", " ".join(found["notes"]))
 
     def test_the_width_that_somebody_knows_counts(self) -> None:
         found = self.read(long=1440)

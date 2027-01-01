@@ -28,12 +28,20 @@ class PlaceReq(Body):
     kind_name: str = Field(default="", max_length=60)
     floors: int = Field(default=1, ge=0, le=60)
     shape: List[Tuple[float, float]] = Field(min_length=3, max_length=400)
+    there: str = Field(default="", max_length=80)  # the building of the institution that this is
+
+
+class RoadReq(Body):
+    line: List[Tuple[float, float]] = Field(min_length=3, max_length=5000)
+    holes: List[List[Tuple[float, float]]] = Field(default_factory=list, max_length=500)  # what lies between the roads
 
 
 class AddReq(Body):
     size: Tuple[float, float]
     metre: float = Field(allow_inf_nan=False)
     places: List[PlaceReq] = Field(max_length=MOST_PLACES)
+    roads: List[RoadReq] = Field(default_factory=list, max_length=500)
+    north: float = Field(default=0, ge=0, le=360, allow_inf_nan=False)  # degrees from the upper edge of the picture to the right
 
 
 @router.post(f"{BASE}/read")
@@ -55,6 +63,6 @@ def add_from_campus_map(target_tenant_id: str, req: AddReq, request: Request) ->
     """The places that were left in the list, each where it stands on the map."""
     try:
         actor_tenant, role = _authorize(request, target_tenant_id)
-        return campus_maps.add(target_tenant_id, role, actor_tenant, req.size, req.metre, [p.model_dump() for p in req.places])
+        return campus_maps.add(target_tenant_id, role, actor_tenant, req.size, req.metre, [p.model_dump() for p in req.places], [r.model_dump() for r in req.roads], req.north)
     except Exception as exc:
         _handle_err(exc)

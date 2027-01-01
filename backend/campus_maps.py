@@ -42,6 +42,17 @@ def area_of(shape: Sequence[Point]) -> float:
     return abs(sum(x0 * y1 - x1 * y0 for (x0, y0), (x1, y1) in zip(shape, [*shape[1:], shape[0]], strict=True))) / 2
 
 
+def _is_shape(line: Sequence[Point]) -> bool:
+    return len(line) >= 3 and all(len(c) == 2 and all(math.isfinite(v) for v in c) for c in line)
+
+
+def _in_metres(line: Sequence[Point], size: Sequence[float], metre: float, north: float) -> List[List[float]]:
+    """From the middle of the map: x to the east, z to the south."""
+    c, s = math.cos(math.radians(north)), math.sin(math.radians(north))
+    there = [((x - size[0] / 2) / metre, (y - size[1] / 2) / metre) for x, y in line]
+    return [[round(x * c + y * s, 1), round(y * c - x * s, 1)] for x, y in there]
+
+
 class CampusMaps:
     def __init__(self, store: OmniSpaceStore, spatial: Any) -> None:
         self.store = store
@@ -61,8 +72,20 @@ class CampusMaps:
         metre = wide / long if long else seen["metre"]
         known = {b["name"].strip().casefold(): b["building_id"] for b in self.store.list_by_tenant(self.store.buildings, tenant_id)}
         places = []
+        taken = {p["name"].strip().casefold() for p in seen["places"]}
+        same: Dict[str, int] = {}
+        numbered = False
         for n, p in enumerate(seen["places"][:MOST_PLACES]):
             kind = self._kind(p["kind"], p["name"])
+            word = p["name"].strip().casefold()
+            if word and word in same:  # four houses may all be called Staff quarters
+                while f"{word} {same[word]}" in taken:
+                    same[word] += 1
+                p["name"] = f"{p['name'].strip()} {same[word]}"
+                taken.add(p["name"].casefold())
+                numbered = True
+            elif word:
+                same[word] = 2
             _, _, w, d, _ = _size(p["shape"])
             places.append({
                 "n": n, "name": p["name"], "kind": kind, "title": KINDS[kind].title, "kind_name": _OWN_WORD.get(p["kind"], "") if kind == "other" else "", "shape": p["shape"], "colour": p["colour"],
@@ -70,6 +93,8 @@ class CampusMaps:
                 "sure": round(p["sure"], 2), "there": known.get(p["name"].strip().casefold(), ""),
             })
         notes = ["How many floors a building has is not on the map. The numbers are guesses: correct them."]
+        if numbered:
+            notes.append("Places with the same name got a number.")
         if long:
             notes.append("The size of everything comes from the width that you gave.")
         elif seen["metre_from"] == "houses":
@@ -87,8 +112,14 @@ class CampusMaps:
         own = next((k for k in asked_kinds(name.lower()) if k not in ("building", "other")), "")
         return own if own and KINDS[own].outdoor == KINDS[_KIND[seen]].outdoor or own in ("swimming_pool", "gym", "health_centre", "cash_machine", "bus_stop") else _KIND[seen]
 
-    def add(self, tenant_id: str, role: str, actor_tenant: str, size: Sequence[float], metre: float, places: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
-        """The places that an admin left in the list. All of them or none: a wrong one is named, and nothing is added."""
+    def add(
+        self, tenant_id: str, role: str, actor_tenant: str, size: Sequence[float], metre: float, places: Sequence[Dict[str, Any]],
+        roads: Sequence[Dict[str, Any]] = (), north: float = 0.0,
+    ) -> Dict[str, Any]:
+        """
+        The places that an admin left in the list. All of them or none: a wrong one is named, and nothing is added.
+        `north`: where north is on the picture, in degrees from its upper edge to the right. In the 3D campus north is always at the top.
+        """
         self.spatial._may_edit_campus(role, actor_tenant, tenant_id, "add_building")
         if not places:
             raise ValueError("No place is ticked.")
@@ -106,29 +137,40 @@ class CampusMaps:
             if name.casefold() in names:
                 raise ValueError(f"Two places are called {name}. Give one of them another name.")
             names[name.casefold()] = 1
-            self.store.check_building_name_is_free(tenant_id, name)
-            if len(p["shape"]) < 3 or not all(len(c) == 2 and all(math.isfinite(v) for v in c) for c in p["shape"]):
+            if p.get("there"):
+                self.store.get_by_tenant(self.store.buildings, tenant_id, p["there"])
+            else:
+                self.store.check_building_name_is_free(tenant_id, name)
+            if not _is_shape(p["shape"]):
                 raise ValueError(f"{name}: its shape on the map is missing. Read the map again.")
+        if not all(_is_shape(line) for road in roads for line in (road["line"], *road["holes"])):
+            raise ValueError("The roads did not arrive completely. Read the map again.")
         made: List[str] = []
+        before = {p["there"]: dict(self.store.buildings[p["there"]]) for p in places if p.get("there")}
         try:
             for p in places:
+                if p.get("there"):  # the institution has it already: it keeps everything and only moves to where it is on the map
+                    self.store.buildings[p["there"]].update(self.on_the_ground(p["shape"], size, metre, north))
+                    continue
                 outdoor = KINDS[p["kind"]].outdoor
                 own_word = {"kind_name": p.get("kind_name") or "Place"} if p["kind"] == "other" else {}
                 new = self.spatial.add_building(role, actor_tenant, tenant_id, str(p["name"]).strip(), 1 if outdoor else int(p.get("floors") or 1), kind=p["kind"], **own_word)
                 made.append(new["building"]["building_id"])
-                self.store.buildings[made[-1]].update(self.on_the_ground(p["shape"], size, metre))
+                self.store.buildings[made[-1]].update(self.on_the_ground(p["shape"], size, metre, north))
         except Exception:
             for building_id in made:
                 self.spatial.delete_building(role, actor_tenant, tenant_id, building_id)
+            self.store.buildings.update(before)
             raise
-        return {"added": len(made), "building_ids": made}
+        if roads:
+            self.store.campus_roads[tenant_id] = {"roads": [
+                {"line": _in_metres(road["line"], size, metre, north), "holes": [_in_metres(hole, size, metre, north) for hole in road["holes"]]} for road in roads
+            ]}
+        return {"added": len(made), "moved": len(before), "building_ids": made}
 
     @staticmethod
-    def on_the_ground(shape: Sequence[Point], size: Sequence[float], metre: float) -> Dict[str, Any]:
-        """In metres from the middle of the map, x to the right and z down."""
-        x, y, w, d, turn = _size(shape)
-        cx, cy = size[0] / 2, size[1] / 2
-        return {
-            "origin": {"x": round((x - cx) / metre, 1), "z": round((y - cy) / metre, 1)},
-            "ground": {"w": round(w / metre, 1), "d": round(d / metre, 1), "turn": round(turn, 1), "shape": [[round((a - cx) / metre, 1), round((b - cy) / metre, 1)] for a, b in shape]},
-        }
+    def on_the_ground(shape: Sequence[Point], size: Sequence[float], metre: float, north: float = 0.0) -> Dict[str, Any]:
+        """Where it stands, how large it is, and its outline."""
+        line = _in_metres(shape, size, metre, north)
+        x, z, w, d, turn = (round(v, 1) for v in _size(line))
+        return {"origin": {"x": x, "z": z}, "ground": {"w": w, "d": d, "turn": turn, "shape": line}}
