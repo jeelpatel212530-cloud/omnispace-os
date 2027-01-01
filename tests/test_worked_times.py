@@ -1,7 +1,7 @@
 import unittest
 
 from backend.quantities import in_digits
-from backend.worked_times import arrival, at_the_end, between_two_days, still_valid, there_and_back, there_before, time_for_each, too_late_from, up_and_down, with_renewals, worked_times
+from backend.worked_times import arrival, at_the_end, between_two_days, still_valid, there_and_back, there_before, time_for_each, too_late_from, up_and_down, with_more_time, with_renewals, worked_times
 
 BUS = ["The bus to the city hospital leaves at 5:35, 12:40 and 19:50 from the lake wing and takes 25 minutes.", "Students travel free of charge with their card, others pay 30 rupees for each trip."]
 NOW = "Monday, 4 January 2027, 10:00"
@@ -13,6 +13,12 @@ class TestWorkedTimes(unittest.TestCase):
         course = ["The certificate has to be renewed every two years."]
         for question, end in (("My avalanche certificate is from January 2025. Is it still valid in March 2027?", "not valid then."), ("My avalanche certificate is from January 2026. Is it still valid in March 2027?", "still valid.")):
             self.assertTrue(still_valid(question, "Friday, 1 January 2027, 10:00", course)[0].endswith(end), question)
+
+    def test_a_quarter_more_time(self) -> None:
+        exams = ["Whoever comes more than 30 minutes late is not let in.", "Students with a broken arm or a reading difficulty get a quarter more time."]
+        self.assertTrue(with_more_time("My arm is broken. How long may I write in a two-hour exam?", exams)[0].endswith("150 minutes, that is 2 hours and 30 minutes."))
+        self.assertTrue(worked_times("The exam starts at 10:00, takes two hours, and I get a quarter more time. When do I have to stop?", "Friday 1 January 2027, 14:00", exams)[0].endswith("so from 10:00 until 12:30."))
+        self.assertEqual(with_more_time("How long may I write in a two-hour exam?", exams), [])
 
     def test_the_first_bus_arrives(self) -> None:
         bus = ["The bus leaves Ridge House at 5:50 and at 7:35 and takes 55 minutes.", "On Sundays only the later morning bus runs."]

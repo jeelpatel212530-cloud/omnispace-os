@@ -119,6 +119,9 @@ def compared(question: str, sources: Sequence[str]) -> List[str]:
     """
     question = re.sub(r"\b(?:on|in|for|each|every)\s+(?:one|a\s+single|1)\s+(?:day|evening|week)\b(?=[^.?!]*\b(?:hours?|minutes?)\b|(?<=[a-z]))", " ", question, flags=re.I) if re.search(r"\b(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+(?:hours?|minutes?)\s+(?:on|in)\s+(?:one|a\s+single|1)\s+(?:day|week|evening)\b", question, re.I) else question  # "6 hours on one day": that is about 6 hours
     last = re.split(r"(?<=[.!])\s+", question.strip())[-1]
+    if re.match(r"\W*how\s+(?:often|many\s+times)\b", last, re.I):
+        return []
+    question = re.sub(r"\bof\s+the\s+(?:day|week|month|year)\b", " ", question, flags=re.I)  # "the last run of the day" is no length of one day
     if re.search(r"\b(?:what|how\s+much)\s+(?:does|do|would|will|is|are|must)\b[^?]*\b(?:costs?|pay|paid|price|rent|get|earn)\b", last, re.I) and not re.search(r"\blate\b|\bago\b|\bbefore\b|\bafter\b|\bcancel\w*|\bless\s+than\b|\bmore\s+than\b|\balready\b", question, re.I):
         return []
     said, words = [], _ONE_OF.sub(r"\1 1 \2", re.sub(r"\bhalf\s+an\s+hour\b", "30 minutes", re.sub(r"\b(?:the|one)\s+day\s+before\b", "1 day before", in_digits(question), flags=re.I), flags=re.I))  # "for a month" is a length too, "a month" alone may be a price
@@ -608,11 +611,25 @@ def usual_day(question: str, sources: Sequence[str]) -> List[str]:
 _NTH_NIGHT = {"second": 2, "third": 3, "fourth": 4, "fifth": 5, "sixth": 6, "seventh": 7, "2nd": 2, "3rd": 3, "4th": 4, "5th": 5, "6th": 6, "7th": 7}
 
 
+def _in_another_way(question: str, sources: Sequence[str]) -> List[str]:
+    """ "12 pages in colour": 96 rupees, when "a printed page costs 2 rupees, in colour 8 rupees"."""
+    asked = re.search(r"\b(\d{1,4})\s+(?:printed\s+|whole\s+)?([a-z]{3,}?)s?\s+(?:printed\s+)?in\s+([a-z]{4,})\b", in_digits(question).lower())
+    if not asked or not _PRICE.search(question) or int(asked[1]) < 2:
+        return []
+    for s in sources:
+        text = digits(s).lower()
+        if re.search(rf"\b{re.escape(asked[2])}s?\b", text) and (way := re.search(rf",\s*(?:and\s+|but\s+)?in\s+{re.escape(asked[3])}\s+(?:it\s+(?:costs?|is)\s+)?(\d+)\s*rupees", text)):
+            return [f"{asked[1]} times {way[1]} rupees is {int(asked[1]) * int(way[1])} rupees."]
+    return []
+
+
 def worked_out(question: str, sources: Sequence[str]) -> List[str]:
     """
     Two ways in which prices are written and that a small model gets wrong: "The first set costs 850 rupees and every further set 620 rupees" for three
     sets, and "60 rupees for every 15 minutes" for 30 minutes.
     """
+    if other := _in_another_way(question, sources):
+        return other
     if part := _one_part_of_it(question, sources) or _late_for_each(question, sources):
         return part
     if mine := _less_for_me(question, sources):
@@ -1137,6 +1154,8 @@ def clocks(text: str) -> List[Clock]:
         if not (m[2] or m[3] or m["mark"] or m["half"]) and _A_NUMBER_OF.match(text[m.end():]) and not _AT_A_TIME.search(text[:m.start()]):  # "one tent for four nights"
             continue
         half = (m["half"] or "").lower().replace(".", "").replace(" ", "")
+        if not half and 1 <= hour <= 4 and len(m[1]) == 1 and re.search(r"\blunch\b", text, re.I):  # nobody has lunch at 2:30 in the night
+            half = "pm"
         if not half and hour <= 12:
             sentence = re.split(r"[.!?।;,](?!\d)", text[: m.start()])[-1][-24:] + "|" + re.split(r"[.!?।;,](?!\d)", text[m.end():])[0][:16]
             early, late = bool(_MORNING.search(sentence)), bool(_EVENING.search(sentence))

@@ -55,7 +55,7 @@ def arrival(question: str, sources: Sequence[str]) -> List[str]:
 def there_before(question: str, sources: Sequence[str]) -> List[str]:
     """ "When do I have to be there if my shift begins at 13:15?", when everybody comes 10 minutes before."""
     at = _minute(question)
-    if not at or not _WHEN.search(question) or not re.search(r"\b(?:be|come|arrive|show\s+up|get|leave|turn\s+up)\b", question, re.I) or not re.search(r"\b(?:begins?|starts?|is|leaves?|opens?)\b", question, re.I):
+    if not at or not _WHEN.search(question) or re.search(r"\b(?:stop|finish\w*|end|ends|over|done|hand\s+in)\b", question, re.I) or not re.search(r"\b(?:be|come|arrive|show\s+up|get|leave|turn\s+up)\b", question, re.I) or not re.search(r"\b(?:begins?|starts?|is|leaves?|opens?)\b", question, re.I):
         return []
     early = [_long(n, unit) for s in sources for n, unit in re.findall(r"\b(?:be|come|arrive|there|ready|present|meet)\b[^.;]{0,30}?\b(\d{1,3})\s+(minutes?|hours?)\s+(?:before|early|earlier|ahead)\b", in_digits(s), re.I)]
     return [f"{early[0]} minutes before {_clock(at[0])} is {_clock(at[0] - early[0])}."] if len(set(early)) == 1 else []
@@ -112,10 +112,30 @@ def time_for_each(question: str, sources: Sequence[str]) -> List[str]:
     return []
 
 
+_MORE_TIME = re.compile(r"\b(?:an?\s+)?(quarter|third|half)\s+(?:more\s+time|longer)\b", re.I)
+
+
+def with_more_time(question: str, sources: Sequence[str]) -> List[str]:
+    """ "My arm is broken. How long may I write in a two-hour exam?", when students with a broken arm get a quarter more time."""
+    asks = in_digits(question.replace("-", " ")).lower()
+    takes = re.search(r"\b(?:takes|lasts|is|goes\s+on\s+for)\s+(\d{1,3})\s+(hours?|minutes?)\b", asks) or re.search(r"\b(\d{1,3})\s+(hour|minute)s?\s+(?:long\s+)?(?:exam|paper|test)\b", asks)
+    words = {w[:5] for w in re.findall(r"[a-z]{4,}", asks)} - {"stude", "time", "more", "exam", "exams", "get", "have", "with", "long", "much"}
+    more = _MORE_TIME.search(question) or next((m for s in sources if (m := _MORE_TIME.search(s)) and words & {w[:5] for w in re.findall(r"[a-z]{4,}", s.lower())}), None)
+    if not takes or not more or not re.search(r"\b(?:how\s+(?:long|much\s+time)|when|until|what\s+time)\b", asks):
+        return []
+    long = _long(takes[1], takes[2])
+    extra = long / {"quarter": 4, "third": 3, "half": 2}[more[1].lower()]
+    if extra != int(extra):
+        return []
+    whole, at = long + int(extra), _minute(question)
+    spoken = f"{whole // 60} hours and {whole % 60} minutes" if whole % 60 else f"{whole // 60} hours"
+    return [f"{long} minutes and a {more[1].lower()} more, {int(extra)} minutes, are {whole} minutes, that is {spoken}" + (f", so from {_clock(at[0])} until {_clock(at[0] + whole)}." if at else ".")]
+
+
 def too_late_from(question: str, sources: Sequence[str]) -> List[str]:
     """ "My cabin is booked from 10:00. Until when do I have to be there?", when it is given away after 15 minutes."""
     at = _minute(question)
-    if not at or not re.search(r"\b(?:until\s+when|till\s+when|by\s+when|how\s+long|when|what\s+time|latest|at\s+what\s+time)\b", question, re.I) or not re.search(r"\b(?:booked|booking|reserved|reservation|appointment|slot|begins?|starts?|from)\b", question, re.I):
+    if not at or re.search(r"\b(?:stop|finish\w*|over|done|hand\s+in|more\s+time)\b", question, re.I) or not re.search(r"\b(?:until\s+when|till\s+when|by\s+when|how\s+long|when|what\s+time|latest|at\s+what\s+time)\b", question, re.I) or not re.search(r"\b(?:booked|booking|reserved|reservation|appointment|slot|begins?|starts?|from)\b", question, re.I):
         return []
     late = [_long(n, unit) for s in sources for n, unit in re.findall(r"\b(\d{1,3})\s+(minutes?|hours?)\s+(?:late|after\s+(?:the\s+)?(?:start|beginning|booked\s+time))\b", in_digits(s), re.I)
             if re.search(r"\b(?:given|goes|lost|lose|expires?|free|cancell?ed|released?|passed|let\s+in|admitted)\b", s, re.I)]
@@ -224,4 +244,4 @@ def between_two_days(question: str, sources: Sequence[str]) -> List[str]:
 
 def worked_times(question: str, now: str, sources: Sequence[str]) -> List[str]:
     """All of it, for a question in English."""
-    return arrival(question, sources) or there_before(question, sources) or too_late_from(question, sources) or still_valid(question, now, sources) or there_and_back(question, sources) or time_for_each(question, sources) or with_renewals(question, sources) or between_two_days(question, sources)
+    return with_more_time(question, sources) or arrival(question, sources) or there_before(question, sources) or too_late_from(question, sources) or still_valid(question, now, sources) or there_and_back(question, sources) or time_for_each(question, sources) or with_renewals(question, sources) or between_two_days(question, sources)

@@ -164,4 +164,14 @@ def by_time(question: str, passages: Sequence[str], others: Callable[[str], List
         said = rule(question, passages)
         if said is not None:
             return said
-    return capped(deposit_in_rents(question, passages) or for_a_longer_time(question, passages) or others(question), passages)
+    return _and_the_deposit(question, capped(deposit_in_rents(question, passages) or for_a_longer_time(question, passages) or others(question), passages), passages)
+
+
+def _and_the_deposit(question: str, said: List[str], passages: Sequence[str]) -> List[str]:
+    """ "What does a bed cost for three months with the deposit?": the deposit belongs to the sum."""
+    if not re.search(r"\b(?:with|and|plus|including)\s+(?:the\s+|a\s+)?deposit\b", question, re.I) or len(said) != 1 or "deposit" in said[0]:
+        return said
+    own, paid = re.search(r"(\d+) rupees\.$", said[0]), {int(n) for p in passages for m in re.finditer(r"\bdeposit\s+(?:of|is)\s+(\d+)\s*rupees|(\d+)\s*rupees\s+(?:as\s+)?(?:a\s+)?deposit\b", digits(p), re.I) for n in m.groups() if n}
+    if not own or len(paid) != 1:
+        return []
+    return [f"{said[0][:-1]}, and with the deposit of {min(paid)} rupees together {int(own[1]) + min(paid)} rupees."]

@@ -136,8 +136,14 @@ def _on_days(text: str) -> "set[str]":
 
 _UNTIL_ON = re.compile(r"\bfrom\s+(\d{1,2}:\d\d)\s+to\s+(\d{1,2}:\d\d)\s+on\s+([a-z]+(?:\s+to\s+[a-z]+)?)\s*(?:,\s*|\s+and\s+|,\s*and\s+|\s+but\s+)(?:only\s+)?until\s+(\d{1,2}:\d\d)\s+on\s+([a-z]+days?)\b", re.I)
 _THEN_UNTIL = re.compile(r"\bfrom\s+(\d{1,2}:\d\d)\s+to\s+(\d{1,2}:\d\d)\s*(?:,\s*(?:and\s+|but\s+)?|\s+and\s+|\s+but\s+)on\s+([a-z]+days?)\s+(?:only\s+)?until\s+(\d{1,2}:\d\d)", re.I)
+_CLOSES_AT = re.compile(r"([^.;]*?)\b(?:closes|is\s+(?:closed|locked|shut)|shuts)\s+at\s+(\d{1,2}:\d\d),\s*(?:but\s+|and\s+)?on\s+([a-z]+days?(?:\s+(?:and|to)\s+[a-z]+days?)?)\s+(?:only\s+|already\s+)?at\s+(\d{1,2}:\d\d)", re.I)
 _ONLY_FROM = re.compile(r"\b(?:every\s+day|daily)\s+from\s+(\d{1,2}:\d\d)\s+to\s+(\d{1,2}:\d\d),\s*(?:but\s+|and\s+)?on\s+([a-z]+days?)\s+(?:only\s+)?from\s+(\d{1,2}:\d\d)(?!\s+(?:to|until|till))", re.I)
 _CLOSES_EARLIER = re.compile(r"\bopens\s+at\s+(\d{1,2}:\d\d)\s+and\s+closes\s+at\s+(\d{1,2}:\d\d),\s*(?:but\s+|and\s+)?on\s+([a-z]+days?)\s+(?:already\s+|only\s+)?at\s+(\d{1,2}:\d\d)", re.I)
+
+
+def _minutes_of(clock: str) -> int:
+    hours, minutes = clock.split(":")
+    return int(hours) * 60 + int(minutes)
 
 
 def within_the_hours(question: str, passages: Sequence[str]) -> List[str]:
@@ -146,6 +152,13 @@ def within_the_hours(question: str, passages: Sequence[str]) -> List[str]:
     if len(asked) != 1 or len(days) > 1 or not IS_IT_THEN.search(re.split(r"(?<=[.!])\s+", question.strip())[-1]) or re.search(r"\b(?:today|tomorrow|tonight|holidays?)\b", question, re.I):
         return []
     at, asks = _minutes(asked[0]), _stems(re.sub(rf"\b{_A_DAY}\b", " ", question, flags=re.I)) - {"open", "mornin", "aftern", "evenin", "half", "past", "pick", "return", "quarte", "to", "at", "can", "come", *(w[:6] for w in ("one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "collect", "fetch", "bring", "back"))}
+    if closes := [m for text in passages for m in _CLOSES_AT.finditer(text) if not re.search(r"\bopen", m[1], re.I)]:  # "the gate closes at 22:30, on Fridays and Saturdays at 23:30"
+        shut = closes[0]
+        if len(closes) != 1 or not days or not re.search(r"\b(?:still|back|open|closed|locked|get\s+in|come|return)\b", question, re.I) or not _stems(question) & _stems(shut[1]):
+            return []
+        last = _minutes_of(shut[4] if days <= _on_days(shut[3]) else shut[2])
+        then, end, late = _minutes(asked[0]), f"{last // 60:02d}:{last % 60:02d}", _minutes(asked[0]) >= last
+        return [f"{then // 60:02d}:{then % 60:02d} on {next(iter(days)).title()} is {'after' if late else 'before'} {end}, when it closes{', so that is too late' if late else ', so it is still open then'}."]
     passages = [_UNTIL_ON.sub(r"from \1 to \2 on \3, and on \5 from \1 to \4", text) for text in passages]  # "from 8:30 to 21:00 on weekdays and until 16:00 on Saturdays"
     passages = [_THEN_UNTIL.sub(r"from \1 to \2, and on \3 from \1 to \4", text) for text in passages]  # "from 8:10 to 20:30, on Fridays until 17:00"
     passages = [_ONLY_FROM.sub(r"every day from \1 to \2, and on \3 from \4 to \2", text) for text in passages]  # "every day from 7:45 to 22:30, on Sundays from 11:00"
