@@ -432,6 +432,37 @@ def nothing_from_the_data_runs_as_a_script(browser: Browser) -> None:
 
 
 # ---- timetable and booking --------------------------------------------------------------------
+def classes_at_the_same_time_lie_side_by_side(browser: Browser) -> None:
+    """An imported timetable may put two classes into one room at once. Both can be read and pressed, on a wide screen and on a phone."""
+    w = Window(browser, "institution-owner")
+    page = w.open("tab-scheduler")
+    day = page.evaluate("() => addDays(campusParts().date, 11)")
+    code = page.evaluate("() => state.data.spaces[0].code")
+    times = {"Clash one": "06:00,07:30", "Clash two": "06:30,07:00", "Clash three": "06:00,07:00", "After them": "07:30,08:00"}
+    page.evaluate("""async ([day, code, times]) => {
+        const lines = Object.entries(times).map(([name, time]) => `${name},${code},${day},${time},`);
+        await send("POST", "/api/v1/etl/sanitize-csv", { csv_text: ["course_code,room_code,date,start_time,end_time,day", ...lines].join("\\n"), first_day: day, last_day: day, apply: true }); }""", [day, code, times])
+    for width in (1440, 390):
+        page.set_viewport_size({"width": width, "height": 900})
+        page.fill("#ttDate", day)
+        page.locator("#ttDate").dispatch_event("change")
+        boxes = {}
+        for name in times:
+            one = page.locator("#timetable .class", has_text=name)
+            expect(one).to_have_count(1)
+            boxes[name] = one.bounding_box()
+            one.click()  # nothing lies over it
+            expect(page.locator("dialog.window h2")).to_have_text(name)
+            page.locator("dialog.window").get_by_role("button", name="Close").click()
+        names = list(times)
+        for i, one in enumerate(names):
+            for other in names[i + 1:]:
+                a, b = boxes[one], boxes[other]
+                apart = a["x"] + a["width"] <= b["x"] + 1 or b["x"] + b["width"] <= a["x"] + 1 or a["y"] + a["height"] <= b["y"] + 1 or b["y"] + b["height"] <= a["y"] + 1
+                assert apart, f"{one} and {other} lie over each other at {width}: {a} {b}"
+    assert not w.errors, w.errors
+
+
 def booking_clash_and_cancel(browser: Browser) -> None:
     w = Window(browser, "teacher")
     page = w.open("tab-scheduler")
@@ -471,6 +502,11 @@ def booking_clash_and_cancel(browser: Browser) -> None:
     mine.get_by_role("button", name="Cancel it").click()
     page.get_by_role("button", name="Cancel the booking").click()
     expect(mine).to_have_count(0)
+    # The other one too: at some hours it is in a computer lab, and on some days in the week that looking_ahead_and_what_if counts
+    left = page.locator("#timetable li", has_text="Something else")
+    left.get_by_role("button", name="Cancel it").click()
+    page.get_by_role("button", name="Cancel the booking").click()
+    expect(left).to_have_count(0)
     assert [e for e in w.errors if not e.startswith("400 POST")] == [], w.errors
 
 
@@ -2314,6 +2350,37 @@ def the_page_to_try_branches(browser: Browser) -> None:
             context.close()
 
 
+def a_booking_on_a_phone_answers_every_tap(browser: Browser) -> None:
+    """On a slow line the button shows that it is at work, and the field that is still empty is not hidden under the bar at the top."""
+    a = Window(browser, "teacher", {"width": 390, "height": 844})
+    page = a.open("tab-scheduler")
+    page.locator('#bookingViews [data-view="book"]').click()
+    day = (date.today() + timedelta(days=9)).isoformat()
+    for name, value in {"date": day, "start": "18:00", "end": "19:00", "people": "20"}.items():
+        page.fill(f'#bookingForm [name="{name}"]', value)
+    page.get_by_role("button", name="Show free rooms").tap()
+    first = page.locator('#bookingResult [data-act="bookThis"]').first
+    first.tap()  # nobody has said yet what it is for
+    title = page.locator('#bookingForm [name="title"]')
+    expect(title).to_be_focused()
+    page.wait_for_timeout(400)
+    assert title.evaluate("(e) => { const b = e.getBoundingClientRect(); return document.elementFromPoint(b.left + 20, b.top + 4) === e; }"), "the empty field lies under the bar"
+    title.fill("Slow line")
+    held = []  # the line is slow: the question waits here until it is let go
+    page.route("**/api/v1/scheduler/book", held.append)
+    first.tap()
+    working = page.locator('#bookingResult .btn[aria-busy="true"]')
+    expect(working).to_be_disabled()
+    assert working.evaluate("(e) => getComputedStyle(e, '::after').content") != "none", "nothing shows that the button is at work"
+    held.pop().continue_()
+    expect(page.locator("#bookingResult h3")).to_contain_text("Booked: Slow line")
+    expect(page.locator('[aria-busy="true"]')).to_have_count(0)
+    page.locator('#bookingResult [data-act="cancelBooking"]').tap()
+    page.get_by_role("button", name="Cancel the booking").tap()
+    expect(page.locator("#toast")).to_have_text("The booking is cancelled.")
+    assert not a.errors, a.errors
+
+
 def the_focus_goes_back_to_the_button(browser: Browser) -> None:
     """Whoever uses the keyboard goes on where they were when a window closes, and is not sent to the top of the page."""
     w = Window(browser, "institution-owner")
@@ -2342,6 +2409,78 @@ def the_focus_goes_back_to_the_button(browser: Browser) -> None:
     assert not w.errors, w.errors
 
 
+def an_empty_field_says_so_until_it_is_filled(browser: Browser) -> None:
+    """The browser's own bubble is gone in a moment or not seen on a phone, and then the button seems to do nothing."""
+    a = Window(browser, "teacher", {"width": 390, "height": 664})
+    page = a.open("tab-scheduler")
+    page.locator('#bookingViews [data-view="book"]').click()
+    for name, value in {"date": (date.today() + timedelta(days=9)).isoformat(), "start": "18:00", "end": "19:00", "people": "20"}.items():
+        page.fill(f'#bookingForm [name="{name}"]', value)
+    asked = []
+    page.on("request", lambda r: asked.append(r.url) if r.method == "POST" else None)
+    title, says, book = page.locator('#bookingForm [name="title"]'), page.locator("#bookingForm .field-wrong"), page.get_by_role("button", name="Book the room")
+    for _ in range(2):  # and a second tap does not write it twice
+        book.tap()
+        expect(says).to_have_text("Still empty: What is it for?")
+        expect(says).to_be_in_viewport()
+        expect(title).to_be_focused()
+        expect(title).to_have_attribute("aria-invalid", "true")
+    page.wait_for_timeout(1500)
+    expect(says).to_be_visible()
+    assert not asked, asked
+    title.press_sequentially("Revision")
+    expect(says).to_have_count(0)
+    page.fill('#bookingForm [name="people"]', "0")
+    book.tap()
+    expect(says).to_have_count(1)  # wrong instead of empty: the browser's words
+    expect(says).not_to_contain_text("Still empty")
+    page.fill('#bookingForm [name="people"]', "20")
+    book.tap()
+    expect(page.locator("#bookingResult h3")).to_contain_text("Booked: Revision")
+    page.locator('#bookingResult [data-act="cancelBooking"]').tap()
+    page.get_by_role("button", name="Cancel the booking").tap()
+    expect(page.locator("#toast")).to_have_text("The booking is cancelled.")
+    assert not a.errors, a.errors
+
+
+def the_window_of_a_room_does_not_block_the_next_page(browser: Browser) -> None:
+    """On a phone the room opens in a window over the page. A button in it that leads to another page left it open there, unseen, and no tap counted any more."""
+    a = Window(browser, "teacher", {"width": 390, "height": 664})
+    page = a.open("tab-command")
+    code = page.evaluate("() => state.data.spaces.find((s) => roomButtons(s).some((b) => b.act === 'bookRoom')).code")
+    for act, there in (("bookRoom", "bookingForm"), ("roomTimetable", "viewTimetable")):
+        page.locator('#tab-command .room[data-act="openRoom"]', has_text=code).first.tap()
+        expect(page.locator("#roomPanel")).to_be_visible()
+        page.locator(f'#roomPanel [data-act="{act}"]').tap()
+        expect(page.locator(f"#{there}")).to_be_visible()
+        page.locator('#bookingViews [data-view="mine"]').tap(timeout=5000)
+        expect(page.locator('#bookingViews [data-view="mine"]')).to_have_attribute("aria-pressed", "true")
+        a.open("tab-command")
+    page.locator('#tab-command .room[data-act="openRoom"]', has_text=code).first.tap()
+    page.locator('#roomPanel [data-act="bookRoom"]').tap()
+    page.locator('#bookingForm [name="title"]').fill("From the room")
+    page.get_by_role("button", name="Book the room").tap()
+    expect(page.locator("#bookingResult")).not_to_be_empty()
+    assert not a.errors, a.errors
+
+
+def the_year_is_there_before_a_day_is_added(browser: Browser) -> None:
+    """On a slow line somebody presses "Add a day or an event" before the calendar has arrived: the window still opens."""
+    w = Window(browser, "institution-owner")
+    held = []
+    w.page.route("**/api/v1/year/**", held.append)
+    w.page.click('#phaseTabs [data-tab="tab-year"]')
+    w.page.locator("#tab-year .section-head [data-act='yearAdd']").click()
+    w.page.wait_for_timeout(200)
+    expect(w.page.locator("#toast")).to_be_hidden()
+    while held:
+        held.pop().continue_()
+        w.page.wait_for_timeout(200)
+    expect(w.page.locator("dialog.window[open]")).to_be_visible()
+    expect(w.page.locator("#toast")).to_be_hidden()
+    assert not w.errors, w.errors
+
+
 def the_section_is_called_after_what_is_left(browser: Browser) -> None:
     w = Window(browser, "institution-owner")
     page = w.page
@@ -2359,10 +2498,10 @@ def the_section_is_called_after_what_is_left(browser: Browser) -> None:
 
 
 CHECKS = [
-    the_focus_goes_back_to_the_button, the_section_is_called_after_what_is_left,
+    a_booking_on_a_phone_answers_every_tap, an_empty_field_says_so_until_it_is_filled, the_window_of_a_room_does_not_block_the_next_page, the_focus_goes_back_to_the_button, the_year_is_there_before_a_day_is_added, the_section_is_called_after_what_is_left,
     signed_out_shows_and_asks_nothing, every_role_loads_only_its_own_institution, slow_sign_in_still_gives_the_right_page, each_role_sees_what_it_can_use,
     signing_out_leaves_nothing, nothing_is_too_wide_on_a_phone, first_room_is_on_the_first_phone_screen, the_counters_add_up, works_with_the_keyboard,
-    teacher_uses_and_frees_a_room, a_room_in_use_is_asked_for, door_code_opens_the_room_on_a_phone, qr_codes_occupy_and_free_a_room, booking_clash_and_cancel, timetable_by_day_and_week, a_holiday_makes_a_pause, rooms_for_many_classes_and_the_admin_approves, a_building_from_words_to_the_campus, a_drawing_becomes_a_building, exams_from_the_list_to_the_timetable, students_have_a_seat_and_more_time, the_assistant_answers_from_a_document_and_asks_before_it_cancels, the_admin_sees_who_changed_what, the_agent_moves_a_class_and_takes_it_back, signing_in_with_a_password_on_an_own_server, timetable_files_are_looked_at_first, own_data_is_found_and_brought_in, every_building_has_the_same_numbers,
+    teacher_uses_and_frees_a_room, a_room_in_use_is_asked_for, door_code_opens_the_room_on_a_phone, qr_codes_occupy_and_free_a_room, classes_at_the_same_time_lie_side_by_side, booking_clash_and_cancel, timetable_by_day_and_week, a_holiday_makes_a_pause, rooms_for_many_classes_and_the_admin_approves, a_building_from_words_to_the_campus, a_drawing_becomes_a_building, exams_from_the_list_to_the_timetable, students_have_a_seat_and_more_time, the_assistant_answers_from_a_document_and_asks_before_it_cancels, the_admin_sees_who_changed_what, the_agent_moves_a_class_and_takes_it_back, signing_in_with_a_password_on_an_own_server, timetable_files_are_looked_at_first, own_data_is_found_and_brought_in, every_building_has_the_same_numbers,
     attendance_from_the_list_to_the_report, parts_plan_and_look, tasks_of_several_steps, looking_ahead_and_what_if, a_code_in_class_a_correction_and_a_forecast, empty_rooms_are_freed_and_given_back, own_storage_with_a_key_that_does_not_work,
     student_reports_a_fault_and_staff_repair_it, buildings_and_rooms_are_changed_and_deleted, places_are_added_found_and_booked, shifts_equipment_and_walking_times, visitor_from_request_to_leaving, advanced_tools_answer_in_words, admin_runs_the_institution, extra_rights_count_at_once, a_head_makes_roles_for_their_people, no_right_opens_a_page_that_is_refused, the_admin_chooses_who_answers_questions, voice_is_loaded_when_it_is_used,
     everything_has_a_name_for_a_screen_reader, platform_asks_and_the_admin_sees_it_first, new_institution_gets_one_first_step, door_tablet, nothing_from_the_data_runs_as_a_script,

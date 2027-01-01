@@ -138,7 +138,10 @@
   const FITS = { diwali: "diwali|deepavali|dipavali|festival of lights", holi: "\\bholi\\b|dhuleti|dol ?yatra", kites: "uttarayan|sankranti|kite", dance: "navra(?:t|tr)i|garba|durga|dussehra|dasara|vijaya ?dashami", drums: "ganesh|vinayak", feathers: "janmashtami|krishna", boats: "onam", moon: "\\be?id\\b|ramadan|ramzan|bakrid|zuha|milad", christmas: "christmas|x-?mas|nativity", eggs: "easter", harvest: "pongal|vaisakhi|baisakhi|bihu|vishu|lohri|harvest|thanksgiving", river: "guru ?nanak|gur ?purab|dev deepavali|loy krathong|chhath", lotus: "buddha|vesak|mahavir|paryushan", candles: "hanukk?ah|chanukah", lanterns: "lunar new year|chinese new year|spring festival|\\btet\\b|seollal", fullmoon: "mid-?autumn|chuseok|moon festival", sprouts: "nowruz|navroz|persian new year", newyear: "new year", national: "republic day|independence|national day|constitution day|liberation|statehood", winter: "winter", spring: "spring", summer: "summer", monsoon: "monsoon|rain", autumn: "autumn|\\bfall\\b", stage: "annual (?:function|day|event|gathering)|farewell|talent|drama|theatre|gala|show\\b|prize|award", sports: "sport|athletic|marathon|tournament|cricket|football|games|\\bmatch\\b", tech: "tech|hackathon|robot|coding|science (?:fair|day)|innovation|engineer", music: "cultural|music|concert|dance|choir|festival\\b", caps: "convocation|graduation|commencement|degree", house: "found(?:ing|ation|er)|jubilee|anniversary|alumni|reunion|inauguration", welcome: "welcome|orientation|fresh|induction|open day|admission", talks: "conference|seminar|symposium|workshop|exhibition|book|lecture|summit|expo|meeting" };
   const fitting = (name) => Object.keys(FITS).find((key) => new RegExp(FITS[key], "i").test(name)) || "";
 
-  actions.yearAdd = ({ date }) => edit({ first_day: date || (data.today >= data.first_day && data.today <= data.last_day ? data.today : data.first_day) });
+  actions.yearAdd = async ({ date }) => {
+    if (!data) await draw(); // pressed before the year had arrived
+    edit({ first_day: date || (data.today >= data.first_day && data.today <= data.last_day ? data.today : data.first_day) });
+  };
   actions.yearChange = ({ id }) => edit(data.entries.find((e) => e.day_id === id));
   actions.yearRemove = async ({ id }) => {
     const e = data.entries.find((x) => x.day_id === id);

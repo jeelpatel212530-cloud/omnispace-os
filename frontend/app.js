@@ -161,7 +161,7 @@ async function refreshState(opts = {}) {
   const reqSeq = ++refreshStateSeq;
   const askedFor = state.tenantId;
   try {
-    const nextData = await api(`/api/v1/state?tenant_id=${encodeURIComponent(askedFor)}`);
+    const nextData = await api(`/api/v1/state?classes=false&tenant_id=${encodeURIComponent(askedFor)}`);
     if (reqSeq >= latestAppliedStateSeq && askedFor === state.tenantId) {
       latestAppliedStateSeq = reqSeq;
       refreshStateRetryCount = 0;
@@ -263,6 +263,7 @@ function openSection(id, { focus = false } = {}) {
     else tab.removeAttribute("aria-current");
   });
   document.querySelectorAll(".panel").forEach((panel) => panel.classList.toggle("active", panel.id === id));
+  document.querySelectorAll(".panel:not(.active) dialog:modal").forEach((dialog) => dialog.close()); // left open there it is not seen, and no tap counts any more
   closeMenu();
   if (location.hash.slice(1) !== id) history.pushState(null, "", `#${id}`);
   drawSection();
@@ -545,7 +546,7 @@ async function start() {
     state.tenantId = isPlatformRole(state.role) ? sessionStorage.getItem("omnispace_institution") || "" : sessionStorage.getItem("omnispace_branch") || state.authUser.tenant_id;
   } else { // login is switched off: the demo institution, as its admin
     state.role = "CENTRAL_ADMIN";
-    state.tenantId = (await api("/api/v1/state")).active_org.tenant_id;
+    state.tenantId = (await api("/api/v1/state?classes=false")).active_org.tenant_id;
   }
   const room = asked.get("qr_room");
   const attend = asked.get("attend"); // the code of a class, scanned with the camera of the phone

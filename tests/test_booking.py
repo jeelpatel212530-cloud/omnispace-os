@@ -228,6 +228,23 @@ class TestTimetableByDate(CampusCase):
         self.assertEqual(self.classes(start=39 * day, end=41 * day), ["far"])
         self.assertEqual(self.classes(start=-10 * day, end=41 * day), ["long ago", "now", "soon", "far"])
 
+    def test_our_own_pages_get_no_timetable_with_every_opening(self) -> None:
+        """In a large college it was 4 of 4.3 MB, loaded again after every change, and no page looked at it."""
+        self.add_class("A101", -10, 50, "now")
+        whole = self.call("GET", "/api/v1/state", self.student, tenant_id=COLLEGE).json()
+        small = self.call("GET", "/api/v1/state", self.student, tenant_id=COLLEGE, classes="false").json()
+        self.assertEqual((len(whole["schedules"]), small["schedules"]), (1, []))
+        self.assertEqual(set(whole), set(small))
+        self.assertEqual([s.get("now") for s in whole["spaces"]], [s.get("now") for s in small["spaces"]])  # what is on in a room is still there
+
+    def test_what_is_long_is_sent_compressed(self) -> None:
+        res = self.call("GET", "/api/v1/state", {**self.student, "Accept-Encoding": "gzip"}, tenant_id=COLLEGE)
+        self.assertEqual((res.status_code, res.headers.get("content-encoding")), (200, "gzip"))
+        self.assertIn("Accept-Encoding", res.headers["vary"])
+        plain = self.call("GET", "/api/v1/state", {**self.student, "Accept-Encoding": "identity"}, tenant_id=COLLEGE)
+        self.assertNotIn("content-encoding", plain.headers)
+        self.assertEqual(set(plain.json()), set(res.json()))
+
     def test_one_room_or_only_my_own(self) -> None:
         self.add_class("A101", 5, 50, "Mine", created_by="instructor.north-college@example.com")
         self.add_class("A102", 5, 50, "Somebody else's")

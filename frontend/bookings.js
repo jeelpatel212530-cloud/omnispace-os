@@ -64,6 +64,19 @@
   const entry = (c, inside, style = "") => `<li ${style ? `data-style="${style}"` : ""}>
     <button type="button" class="class ${c.status === "ACTIVE" ? "" : "is-over"}" data-act="showClass" data-id="${esc(c.event_id)}" title="${esc(label(c))}">${inside}</button></li>`;
 
+  /** Classes at the same time in one room would lie on top of each other: each gets the first line that is free. */
+  function inLines(list) {
+    const free = []; // until when each line is taken
+    const placed = [...list].sort((a, b) => new Date(a.start_time) - new Date(b.start_time)).map((c) => {
+      const begins = new Date(c.start_time);
+      const at = free.findIndex((until) => until <= begins);
+      const line = at < 0 ? free.length : at;
+      free[line] = new Date(c.end_time);
+      return [c, line];
+    });
+    return { placed, lines: Math.max(1, free.length) };
+  }
+
   /** One day: a line for each room. On a wide screen the classes lie on a time scale. */
   function day(date) {
     const minutes = (moment) => { // of this day, also for classes that began before or end after it
@@ -90,9 +103,10 @@
       <div class="day-hours" aria-hidden="true">${hours.map((m) => `<span data-style="left:${at(m)}%">${String(Math.floor(m / 60)).padStart(2, "0")}:00</span>`).join("")}</div>
       ${shown.map((s) => {
         const own = byRoom.get(s.space_id) || [];
+        const { placed, lines } = inLines(own);
         return `<div class="day-room ${own.length ? "" : "is-free"}"><button type="button" class="link" data-act="openRoom" data-id="${esc(s.space_id)}">${esc(s.code)}</button>
-          <ol>${own.map((c) => entry(c, `<strong>${esc(c.title)}</strong> <span>${span(c.start_time, c.end_time)}</span>`,
-    `left:${at(minutes(c.start_time))}%;width:${(at(minutes(c.end_time)) - at(minutes(c.start_time))).toFixed(2)}%`)).join("")
+          <ol data-style="--lines:${lines}">${placed.map(([c, line]) => entry(c, `<strong>${esc(c.title)}</strong> <span>${span(c.start_time, c.end_time)}</span>`,
+    `--line:${line};left:${at(minutes(c.start_time))}%;width:${(at(minutes(c.end_time)) - at(minutes(c.start_time))).toFixed(2)}%`)).join("")
             || '<li class="muted">Free all day</li>'}</ol></div>`;
       }).join("")}</div>`;
   }
