@@ -93,7 +93,7 @@ CASES = [
     Case(ELSE, "kya workshop mein akele kaam kar sakte hain?", (r"nahi|नहीं|\bnot?\b",), (r"^(?:ji )?ha+n?\b", r"^yes"), language=""),
     Case(ELSE, "પુસ્તકાલય શનિવારે કેટલા વાગ્યા સુધી ખુલ્લું છે?", (r"14:00|૧૪|2:00|૨|\b14\b|\b2\b",), language="gu"),
     Case(ELSE, "શું કેન્ટીન રવિવારે ખુલ્લી હોય છે?", (r"ના|નથી|બંધ",), (r"^હા",), language="gu"),
-    Case(ELSE, "इंटर्नशिप किती आठवड्यांची आहे?", (r"\b10\b|१०|दहा",), language="mr"),
+    Case(ELSE, "इंटर्नशिप किती आठवड्यांची आहे?", (r"\b10\b|१०|दहा",), language="mr", unit="week"),
     Case(ELSE, "वसतिगृहात कुत्रा ठेवता येतो का?", (r"नाही|परवानगी नाही",), (r"^हो",), language="mr"),
     Case(ELSE, "தேர்வில் தேர்ச்சி பெற எத்தனை மதிப்பெண்கள் வேண்டும்?", (r"\b40\b",), OFF, language="ta"),
     Case(ELSE, "ছাত্রাবাসে একা থাকার ঘরের ভাড়া কত?", (r"5,?200|৫,?২০০",), language="bn"),

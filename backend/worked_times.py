@@ -205,6 +205,25 @@ def at_the_end(question: str, passages: Sequence[str]) -> List[str]:
             if one and one[1].lower() in asked and len(re.findall(_A_TIME, sentence)) == 1:
                 start = 60 * int(one[3]) + int(one[4])
                 return [f"{_clock(start)} and {one[2]} minutes are {_clock(start + int(one[2]))}."]
+        for sentence in re.split(r"(?<=[.!?])\s+", in_digits(text)):  # "everybody takes a course of two and a half hours; it is held every Wednesday at 13:30"
+            one = re.search(rf"\b([a-z]{{4,}})\s+of\s+(\d{{1,3}})(\s+and\s+a\s+half)?\s+(hours?|minutes?)\b[^.;]*;\s*(?:it|this)\s+(?:is|begins|starts|takes\s+place)\b[^.]*?\bat\s+{_A_TIME}", sentence, re.I)
+            if one and one[1].lower() in asked and len(re.findall(_A_TIME, sentence)) == 1:
+                start, long = 60 * int(one[5]) + int(one[6]), _long(one[2], one[4]) + (30 if one[3] else 0)
+                return [f"{_clock(start)} and {long} minutes are {_clock(start + long)}."]
+    return []
+
+
+def until_tomorrow(question: str, now: str, sources: Sequence[str]) -> List[str]:
+    """ "My run is tomorrow at 9. Can I still cancel it this afternoon?", when that is free until 24 hours before."""
+    at, clock = _minute(re.sub(r"\bat\s+(\d{1,2})(?=\s*(?:[.,?!]|$))", r"at \1:00", question)), re.search(r"\b(\d{1,2}):(\d\d)\b", now)
+    if not at or not clock or not re.search(r"\btomorrow\b", question, re.I) or not re.search(r"\b(?:cancel\w*|call\s+(?:it\s+)?off|change|move|put\s+off)\b", question, re.I) or re.search(r"\b(?:yesterday|tonight|this\s+morning|this\s+evening)\b", question, re.I):
+        return []
+    for s in sources:
+        early = re.search(r"\b(\d{1,3})\s+hours\s+(?:before|ahead|in\s+advance|earlier)\b", in_digits(s), re.I)
+        if early and re.search(r"\bcancel\w*|\bchang\w*|\bcall\w*\s+off\b", s, re.I):
+            left = (24 * 60 + at[0] - 60 * int(clock[1]) - int(clock[2])) / 60
+            enough = left >= int(early[1])
+            return [f"From now, {clock[0]} today, until {_clock(at[0])} tomorrow are {left:.0f} hours, and that is {'not less' if enough else 'less'} than {early[1]} hours, so that is {'in time' if enough else 'too late'}."]
     return []
 
 
@@ -257,4 +276,4 @@ def between_two_days(question: str, sources: Sequence[str]) -> List[str]:
 
 def worked_times(question: str, now: str, sources: Sequence[str]) -> List[str]:
     """All of it, for a question in English."""
-    return with_more_time(question, sources) or the_next_turn(question, sources) or arrival(question, sources) or there_before(question, sources) or too_late_from(question, sources) or still_valid(question, now, sources) or there_and_back(question, sources) or time_for_each(question, sources) or with_renewals(question, sources) or between_two_days(question, sources)
+    return until_tomorrow(question, now, sources) or with_more_time(question, sources) or the_next_turn(question, sources) or arrival(question, sources) or there_before(question, sources) or too_late_from(question, sources) or still_valid(question, now, sources) or there_and_back(question, sources) or time_for_each(question, sources) or with_renewals(question, sources) or between_two_days(question, sources)

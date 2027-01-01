@@ -19,6 +19,15 @@ class TestWorkedTimes(unittest.TestCase):
         self.assertEqual(worked_times("My run starts at 14:00. When can the next one start?", "Friday 1 January 2027, 14:00", runs), ["14:00 and 35 minutes are 14:35, and 10 minutes more are 14:45."])
         self.assertEqual(the_next_turn("My run starts at 14:00. When is it over?", runs), [])
 
+    def test_less_than_a_day_before(self) -> None:
+        runs = ["Cancel at least 24 hours before, otherwise the run counts as used."]
+        asks = "My run is tomorrow at 9. Can I still cancel it this afternoon without losing it?"
+        self.assertEqual(worked_times(asks, "Friday 1 January 2027, 14:00", runs), ["From now, 14:00 today, until 09:00 tomorrow are 19 hours, and that is less than 24 hours, so that is too late."])
+        self.assertTrue(worked_times(asks, "Friday 1 January 2027, 08:00", runs)[0].endswith("so that is in time."))
+        self.assertEqual(worked_times("My run is tomorrow at 9. When do I have to be there?", "Friday 1 January 2027, 14:00", runs), [])
+        safety = ["Workshop safety. Before the first time everybody takes a course of two and a half hours; it is held every Wednesday at 13:30 in D11."]
+        self.assertEqual(at_the_end("When is the safety course over?", safety), ["13:30 and 150 minutes are 16:00."])
+
     def test_a_quarter_more_time(self) -> None:
         exams = ["Whoever comes more than 30 minutes late is not let in.", "Students with a broken arm or a reading difficulty get a quarter more time."]
         self.assertTrue(with_more_time("My arm is broken. How long may I write in a two-hour exam?", exams)[0].endswith("150 minutes, that is 2 hours and 30 minutes."))

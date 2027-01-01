@@ -332,7 +332,7 @@ WISHES = [
 
 _ASK_WORDS = {
     "es": r"\b(?:el|la|los|las|de|del|es|una?|que|por|para|hasta|puede|son|en|está|no)\b", "fr": r"\b(?:le|la|les|des?|du|est|une?|que|pour|vous|pouvez|sont|dans|pas|je|elle|il|car|peut|places|salle|avec|au|aux|sur|et|ou|jusqu|ne)\b|\bà\b|\b[ldnjs]['’]",
-    "de": r"\b(?:der|die|das|ist|sind|ein\w*|und|für|Sie|kann|können|bis|um|im|nicht|hat|von|es|kostet)\b", "en": r"\b(?:the|is|are|you|an|of|for|to|in|it|at|can|not|no|from|there|here)\b"}
+    "de": r"\b(?:der|die|das|ist|sind|ein\w*|und|für|Sie|kann|können|bis|um|im|nicht|hat|von|es|kostet|den|dem|keine?n?|wenn|darfst|darf|du)\b", "en": r"\b(?:the|is|are|you|an|of|for|to|in|it|at|can|not|no|from|there|here)\b"}
 _ENGLISH_UNITS = r"\b(?:rupees|minutes|hours|days|weeks|months|years|percent|yes|not|free|closed|open)\b"
 _SCRIPTS = {"hi": "DEVANAGARI", "mr": "DEVANAGARI", "gu": "GUJARATI", "ta": "TAMIL", "bn": "BENGALI"}
 
