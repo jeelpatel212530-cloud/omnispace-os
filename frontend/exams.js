@@ -52,7 +52,10 @@
     }).join("") || `<li class="muted">${shown.may_plan ? "No exams planned yet. Press New exam plan." : "No exams are published yet."}</li>`);
   }
   actions.openExams = ({ id }) => { open = id; edited = false; show(); $("examTitle").focus({ preventScroll: true }); window.scrollTo(0, 0); };
-  actions.newExams = () => actions.openExams({ id: "new" });
+  actions.newExams = async () => {
+    if (shown === NOTHING) shown = await newest() || shown; // what the form begins with comes with the list
+    actions.openExams({ id: "new" });
+  };
   actions.closeExams = async () => {
     if (edited && !await ask("Leave without saving?", "What you have changed in this plan is lost.", "Leave")) return undefined;
     open = "";
