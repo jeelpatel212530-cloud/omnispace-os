@@ -230,9 +230,10 @@
     const all = [...names.same, ...names.others];
     const one = all.find((s) => s.key === key) || all[0];
     if (!one) return;
-    const choice = (list, title) => (list.length ? `<optgroup label="${title}">${list.map((s) => `<option value="${esc(s.key)}" ${s === one ? "selected" : ""}>${esc(s.name)}${s.done ? ", done" : ""}</option>`).join("")}</optgroup>` : "");
+    const choice = (list, title) => (list.length ? `<optgroup label="${title}">${list.map((s) => `<option value="${esc(s.key)}" ${s.key === one.key ? "selected" : ""}>${esc(s.name)}${s.done ? ", done" : ""}</option>`).join("")}</optgroup>` : "");
+    const everyName = () => choice(names.same, "May be two teachers") + choice(names.others, "Other names in the timetable");
     const dialog = openDialog(`<h2>Short names for teachers</h2>
-      <label>Name <select id="sameName">${choice(names.same, "May be two teachers")}${choice(names.others, "Other names in the timetable")}</select></label>
+      <label>Name <select id="sameName">${everyName()}</select></label>
       <p>${one.why ? `${WHY[one.why]} ` : ""}Type a short name for each teacher, for example with their department. The timetable then shows it in place of the name.</p>
       <p class="muted">Is it the same person on several lines? Give those lines the same short name.</p>
       <form id="shortNameForm"><ul class="rows">${one.lines.map((l, n) => `<li><label class="short-name"><span><strong>${esc(l.what)}</strong>${l.when ? ` <span class="muted">first ${esc(l.when)}</span>` : l.account ? ' <span class="muted">account</span>' : ""}</span>
@@ -245,6 +246,7 @@
       drawSameNames();
       const left = names.same.find((s) => s.key === one.key && !s.done);
       if (!left) { dialog.close(); toast(`Saved. ${names.to_do ? `${plural(names.to_do, "name")} left.` : "Every teacher can be told apart now."}`); return undefined; }
+      fill("sameName", everyName()); // the window stays open: what was done may not be done any more
       return "Saved. Some lines have no short name yet.";
     });
   };
@@ -579,14 +581,33 @@
   onSubmit("icsLinkForm", (f) => importCalendar({ ics_url: f.url }));
   actions.exportIcs = () => download(`/api/v1/connectors/calendar/export.ics?tenant_id=${here()}`, "timetable.ics");
 
-  $("csvFile").addEventListener("change", async (e) => { if (e.target.files[0]) $("csvForm").elements.csv_text.value = await readFile(e.target.files[0]); });
+  // What was looked at, and the number of the latest look or change. Only what was looked at can be imported.
+  let [looked, csvTurn] = [null, 0];
+  function forgetCsv() {
+    looked = null;
+    csvTurn += 1;
+    $("etlOutput").classList.add("hidden");
+    $("btnApplyCsv").classList.add("hidden");
+  }
+  $("csvFile").addEventListener("change", async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const text = await readFile(file);
+    if (file !== e.target.files[0]) return; // another file was chosen meanwhile
+    $("csvForm").elements.csv_text.value = text;
+    forgetCsv();
+  });
   actions.csvExample = () => {
     const [a, b] = [...state.data.spaces, ...state.data.spaces];
     saveFile(`course_code,room_code,day,start_time,end_time,expected_headcount,teacher\nPHY-101,${a.code},Mon/Wed,09:00,10:30,${Math.min(a.capacity, 40)},Dr. A. Example\nECO-201,${b.code},Friday,14:00,15:00,${Math.min(b.capacity, 25)},Prof. B. Example\n`, "timetable-example.csv", "text/csv");
     return "Saved timetable-example.csv.";
   };
   async function readCsv(f, apply) {
+    if (!apply) forgetCsv();
+    const turn = csvTurn;
     const r = await send("POST", "/api/v1/etl/sanitize-csv", { csv_text: f.csv_text, first_day: f.first_day, last_day: f.last_day, apply });
+    if (!apply && turn !== csvTurn) return; // the rows were changed meanwhile: this is about the old ones
+    looked = apply ? null : f;
     const flagged = (left) => r.anomalies_flagged.filter((a) => a.left_out === left).map((a) => `Line ${a.line}: ${a.detail}`);
     showBox("etlOutput", { html: `<p><strong>${apply ? "Imported." : "This is what would happen:"}</strong> ${plural(r.rows_processed, "line")} read,
       ${plural(r.classes_to_add, "class", "classes")} ${apply ? "added" : "to add"}, ${r.already_there} already there${r.classes_to_change ? ` (${r.classes_to_change} ${apply ? "with corrections" : "to correct"})` : ""}, ${r.classes_to_cancel} ${apply ? "cancelled" : "to cancel"} because they are no longer in the file.${r.on_days_off ? ` ${plural(r.on_days_off, "more is", "more are")} on days without classes.` : ""}</p>
@@ -594,12 +615,12 @@
       ${r.notes.map((n) => `<p class="muted">${esc(n)}</p>`).join("")}${leftOut(r.to_cancel.map((c) => `${c.course} in ${c.room_code}, ${c.times === 1 ? "once" : `${c.times} times`}`), apply ? "Cancelled" : "To be cancelled")}${leftOut(flagged(true), "Lines left out")}${leftOut(flagged(false), "Worth a look")}${overlaps(r.overlaps)}
       ${apply ? "" : '<p class="muted">Nothing has been imported yet.</p>'}` });
     $("btnApplyCsv").classList.toggle("hidden", apply || !(r.classes_to_add || r.classes_to_change || r.classes_to_cancel));
-    return r;
   }
   onSubmit("csvForm", async (f) => { await readCsv(f, false); });
-  $("csvForm").addEventListener("input", () => $("btnApplyCsv").classList.add("hidden")); // what was looked at is no longer what would be imported
+  $("csvForm").addEventListener("input", forgetCsv);
   actions.applyCsv = async () => {
-    await readCsv(Object.fromEntries(new FormData($("csvForm"))), true);
+    if (!looked) return undefined;
+    await readCsv(looked, true);
     return changed("The timetable is imported.");
   };
 
@@ -608,6 +629,7 @@
     Object.assign(view, { name: "timetable", building: "", room: "", date: "" });
     classes = [];
     $("bookingForm").reset();
+    forgetCsv();
     show("timetable");
   });
 })();

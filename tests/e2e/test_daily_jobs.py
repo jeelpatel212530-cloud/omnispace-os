@@ -498,6 +498,103 @@ def teachers_with_the_same_name(browser: Browser) -> None:
     assert not w.errors and not student.errors, (w.errors, student.errors)
 
 
+def a_cleared_short_name_is_not_done(browser: Browser) -> None:
+    """The window stays open when a line is still without a short name. Its list must then not say "done" any more."""
+    w = Window(browser, "institution-owner")
+    page = w.open("tab-scheduler")
+    day = page.evaluate("() => addDays(campusParts().date, 14)")
+    page.evaluate("""async (day) => { const [a, b] = state.data.spaces.map((s) => s.code);
+        await send("POST", "/api/v1/etl/sanitize-csv", { csv_text: ["course_code,room_code,date,start_time,end_time,teacher", `Tides,${a},${day},09:00,10:00,P. Twice`,
+            `Verse,${b},${day},09:30,10:30,P. Twice`].join("\\n"), first_day: day, last_day: day, apply: true }); await refreshState(); }""", day)
+    dialog = page.locator("dialog.window")
+    chosen = dialog.locator("#sameName option:checked")
+
+    def save(tides: str, verse: str) -> None:
+        for course, short in (("Tides", tides), ("Verse", verse)):
+            dialog.locator("li", has_text=course).locator("input").fill(short)
+        dialog.get_by_role("button", name="Save").click()
+
+    page.locator('#sameNames [data-act="shortNames"]').click()
+    key = dialog.locator("#sameName option", has_text="P. Twice").get_attribute("value")
+
+    def choose() -> None:
+        if dialog.locator("#sameName").input_value() != key:
+            dialog.locator("#sameName").select_option(key)
+            page.wait_for_function("() => document.querySelectorAll('dialog.window').length === 1")  # the other window is closing
+
+    choose()
+    for left in (("", "PT Verse"), ("", "")):  # one line, then all lines
+        save("PT Sea", "PT Verse")
+        expect(dialog).to_have_count(0)
+        page.locator('#sameNames [data-act="shortNames"]').click()
+        choose()
+        expect(chosen).to_have_text("P. Twice, done")
+        save(*left)
+        expect(dialog.locator(".form-msg")).to_contain_text("Some lines have no short name yet")
+        expect(chosen).to_have_text("P. Twice")
+        expect(dialog.locator("#sameName")).to_have_value(key)
+    save("PT Sea", "PT Verse")
+    expect(dialog).to_have_count(0)
+    assert not w.errors, w.errors
+
+
+def a_changed_import_is_looked_at_again(browser: Browser) -> None:
+    """What the page says about an import is about the rows in the form, and only what was looked at can be imported."""
+    w = Window(browser, "institution-owner")
+    page = w.open("tab-scheduler")
+    page.click('[data-view="import"]')
+    form, out = page.locator("#csvForm"), page.locator("#etlOutput")
+    look, go = page.get_by_role("button", name="Look at it first"), page.get_by_role("button", name="Import this timetable")
+    first, last, room = page.evaluate("() => [addDays(campusParts().date, 45), addDays(campusParts().date, 58), state.data.spaces[0].code]")
+    head = "course_code,room_code,day,start_time,end_time\n"
+    good, bad = f"{head}LOOK-1,{room},Mon,06:00,07:00", f"{head}LOOK-2,NOPE,Mon,06:00,07:00"
+
+    def file(text: str) -> dict:
+        return {"name": "t.csv", "mimeType": "text/csv", "buffer": text.encode()}
+
+    form.locator('[name="first_day"]').fill(first)
+    form.locator('[name="last_day"]').fill(last)
+    for change in (lambda: form.locator('[name="csv_text"]').fill(bad), lambda: page.set_input_files("#csvFile", file(bad)), lambda: form.locator('[name="last_day"]').fill(first)):
+        form.locator('[name="last_day"]').fill(last)
+        form.locator('[name="csv_text"]').fill(good)
+        look.click()
+        expect(out).to_contain_text("to add")
+        expect(go).to_be_visible()
+        change()
+        expect(out).to_be_hidden()
+        expect(go).to_be_hidden()
+    # The other way round: the faults of the old rows go too.
+    form.locator('[name="last_day"]').fill(last)
+    form.locator('[name="csv_text"]').fill(bad)
+    look.click()
+    expect(out).to_contain_text("NOPE")
+    page.set_input_files("#csvFile", file(good))
+    expect(out).to_be_hidden()
+    # An answer that comes after the rows were changed is about the old rows.
+    held = []
+    page.route("**/etl/sanitize-csv", held.append)
+    with page.expect_request("**/etl/sanitize-csv"):
+        look.click()
+    form.locator('[name="csv_text"]').fill(bad)
+    page.wait_for_timeout(200)
+    with page.expect_response("**/etl/sanitize-csv"):
+        held[0].continue_()
+    page.wait_for_timeout(300)
+    expect(out).to_be_hidden()
+    expect(go).to_be_hidden()
+    page.unroute_all(behavior="ignoreErrors")
+    # A file that is still being read while the old rows are looked at: its rows were not looked at.
+    form.locator('[name="csv_text"]').fill(good)
+    page.evaluate("() => { const real = File.prototype.arrayBuffer, text = File.prototype.text; const late = (f) => async function () { await new Promise((d) => setTimeout(d, 1200)); return f.call(this); }; File.prototype.arrayBuffer = late(real); File.prototype.text = late(text); const read = FileReader.prototype.readAsText; FileReader.prototype.readAsText = function (...a) { setTimeout(() => read.apply(this, a), 1200); }; }")
+    page.set_input_files("#csvFile", file(bad))
+    look.click()
+    expect(go).to_be_visible()
+    expect(form.locator('[name="csv_text"]')).to_have_value(bad)
+    expect(go).to_be_hidden()
+    expect(out).to_be_hidden()
+    assert not w.errors, w.errors
+
+
 def shifts_and_breaks(browser: Browser) -> None:
     """The admin divides the day; everybody sees each shift with its breaks, also a night shift that goes on after midnight."""
     w = Window(browser, "institution-owner")
@@ -2725,7 +2822,7 @@ CHECKS = [
     a_booking_on_a_phone_answers_every_tap, an_empty_field_says_so_until_it_is_filled, the_window_of_a_room_does_not_block_the_next_page, the_focus_goes_back_to_the_button, the_year_is_there_before_a_day_is_added, the_section_is_called_after_what_is_left,
     signed_out_shows_and_asks_nothing, every_role_loads_only_its_own_institution, slow_sign_in_still_gives_the_right_page, each_role_sees_what_it_can_use,
     signing_out_leaves_nothing, nothing_is_too_wide_on_a_phone, first_room_is_on_the_first_phone_screen, the_counters_add_up, works_with_the_keyboard,
-    teacher_uses_and_frees_a_room, a_room_in_use_is_asked_for, door_code_opens_the_room_on_a_phone, qr_codes_occupy_and_free_a_room, classes_at_the_same_time_lie_side_by_side, teachers_with_the_same_name, shifts_and_breaks, every_subject_has_its_colour, a_late_answer_does_not_hide_a_new_role, extra_roles_wait_for_their_list, booking_clash_and_cancel, timetable_by_day_and_week, a_holiday_makes_a_pause, rooms_for_many_classes_and_the_admin_approves, a_building_from_words_to_the_campus, a_drawing_becomes_a_building, exams_from_the_list_to_the_timetable, students_have_a_seat_and_more_time, the_assistant_answers_from_a_document_and_asks_before_it_cancels, the_admin_sees_who_changed_what, the_agent_moves_a_class_and_takes_it_back, signing_in_with_a_password_on_an_own_server, timetable_files_are_looked_at_first, own_data_is_found_and_brought_in, every_building_has_the_same_numbers,
+    teacher_uses_and_frees_a_room, a_room_in_use_is_asked_for, door_code_opens_the_room_on_a_phone, qr_codes_occupy_and_free_a_room, classes_at_the_same_time_lie_side_by_side, teachers_with_the_same_name, a_cleared_short_name_is_not_done, a_changed_import_is_looked_at_again, shifts_and_breaks, every_subject_has_its_colour, a_late_answer_does_not_hide_a_new_role, extra_roles_wait_for_their_list, booking_clash_and_cancel, timetable_by_day_and_week, a_holiday_makes_a_pause, rooms_for_many_classes_and_the_admin_approves, a_building_from_words_to_the_campus, a_drawing_becomes_a_building, exams_from_the_list_to_the_timetable, students_have_a_seat_and_more_time, the_assistant_answers_from_a_document_and_asks_before_it_cancels, the_admin_sees_who_changed_what, the_agent_moves_a_class_and_takes_it_back, signing_in_with_a_password_on_an_own_server, timetable_files_are_looked_at_first, own_data_is_found_and_brought_in, every_building_has_the_same_numbers,
     attendance_from_the_list_to_the_report, parts_plan_and_look, tasks_of_several_steps, looking_ahead_and_what_if, a_code_in_class_a_correction_and_a_forecast, empty_rooms_are_freed_and_given_back, own_storage_with_a_key_that_does_not_work,
     student_reports_a_fault_and_staff_repair_it, buildings_and_rooms_are_changed_and_deleted, places_are_added_found_and_booked, shifts_equipment_and_walking_times, visitor_from_request_to_leaving, advanced_tools_answer_in_words, admin_runs_the_institution, extra_rights_count_at_once, a_head_makes_roles_for_their_people, no_right_opens_a_page_that_is_refused, the_admin_chooses_who_answers_questions, voice_is_loaded_when_it_is_used,
     everything_has_a_name_for_a_screen_reader, platform_asks_and_the_admin_sees_it_first, new_institution_gets_one_first_step, door_tablet, nothing_from_the_data_runs_as_a_script,
