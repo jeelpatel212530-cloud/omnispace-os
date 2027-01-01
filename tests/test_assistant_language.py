@@ -202,6 +202,22 @@ class TestWithAModel(ModelCase):
         self.assertEqual(self.ask("Is S102 free the day after tomorrow from 11:00 to 12:00?")["suggestion"], "")  # a student may not
         self.assertIn("Booked", self.ask(said["suggestion"], self.teacher)["response"])
 
+    def test_the_steps_of_a_larger_model_are_followed(self) -> None:
+        """A small model guesses such numbers, so it has to keep to those of the document. A larger one shows how it came to them, and they are checked."""
+        text = "The climbing exam has four parts of 35 minutes each and a break of 15 minutes. It starts at 9:30 and costs 1,600 rupees; a repeat costs half."
+        right = "The climbing exam takes 155 minutes: four parts of 35 minutes are 140 minutes, and the break is 15 minutes."
+        wrong = "The climbing exam takes 173 minutes with the break."
+        self.add(text, "Climbing exam.txt")
+        small = deps.copilot_agent.local_model
+        for name, said, stays in (("large:12b", right, True), ("large:12b", wrong, False)):
+            model = LocalModel("http://model/v1", name, "", transport=small._line.transport if hasattr(small._line, "transport") else small._line._transport)
+            self.assertTrue(model.reckons_well)
+            self.use(model)
+            self.answers = [said] * 4
+            self.assertEqual(self.ask("How long does the climbing exam take with the break?")["response"] == said, stays, said)
+        self.assertFalse(LocalModel("http://model/v1", "qwen3:4b-instruct").reckons_well)
+        self.assertTrue(LocalModel("http://model/v1", "gemma4:12b").reckons_well)
+
     def test_facts_that_the_code_knows_are_said_in_the_language_of_the_question(self) -> None:
         right, asks, translated = "Der Science Block hat 180 Plätze in 2 Räumen: S101 (60 Plätze) und S102 (120 Plätze).", "Wie viele Leute passen insgesamt in den Science Block?", "How many people fit in the Science Block all together?"
         self.answers = [translated, right]

@@ -34,6 +34,15 @@ class TestPutTogether(unittest.TestCase):
         for other in ("What does one crossing cost?", "What does a crossing with my dog cost?", "What does the bicycle cost on the ferry?", "What do I pay extra for a crossing with my bicycle?"):
             self.assertEqual(put_together(other, [ferry]), [], other)
 
+    def test_cheaper_from_the_nth_on(self) -> None:
+        cups = "Shop. Shop. Cups cost 50 rupees each, from the fourth on 40 rupees."
+        self.assertEqual(put_together("What do 6 cups cost?", [cups]), ["3 at 50 rupees are 150 rupees, the other 3 at 40 rupees are 120 rupees, together 270 rupees."])
+        self.assertEqual(put_together("What do 2 cups cost?", [cups]), ["2 times 50 rupees is 100 rupees."])
+
+    def test_some_of_each(self) -> None:
+        self.assertIn("together 134 rupees", " ".join(worked_out("What do 40 pages in black and 6 in colour cost?", ["A page in black costs 2 rupees, in colour 9 rupees."])))
+        self.assertNotIn("together", " ".join(worked_out("What do 40 sheets and 6 more with black and with colour cost?", ["A page in black costs 2 rupees, in colour 9 rupees."])))
+
     def test_in_the_weeks_before(self) -> None:
         self.assertEqual(in_the_time_before("My exams begin in 12 days. Is there still help with writing?", [HELP]), ["12 days before is within the 3 weeks before, so it is not possible then."])
         self.assertEqual(in_the_time_before("The exams start in five weeks. Is there help with writing?", [HELP]), ["5 weeks before is earlier than the 3 weeks before."])

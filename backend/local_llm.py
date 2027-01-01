@@ -61,6 +61,12 @@ class LocalModel:
         return bool(self.url and self.model)
 
     @property
+    def reckons_well(self) -> bool:
+        """Ten billion parameters and more, by its name: such a model adds up rightly and says how, where a small one guesses (backend/steps.py)."""
+        size = re.search(r"(?<![\d.])(\d+(?:\.\d+)?)b\b", self.model.lower())
+        return bool(size) and float(size[1]) >= 10
+
+    @property
     def can_embed(self) -> bool:
         return bool(self.url and self.embed_model)
 

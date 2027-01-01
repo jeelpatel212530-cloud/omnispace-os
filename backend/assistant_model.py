@@ -27,6 +27,7 @@ from backend.other_languages import NAMES, language_of, say, surely_foreign, wee
 from backend.prompts import CAMPUS, HINDI_WORDS, SAY_IN, TRANSLATE
 from backend.price_list import from_the_list, limits_of_things, waited_long_enough
 from backend.put_together import IS_IT_THEN, in_the_time_before, put_together, right_end, within_the_hours
+from backend.steps import follows
 from backend.quantities import _PRICE, attempts, can_be_worked_out, compared, counted, dates_compared, days_ahead, days_between, days_compared, digits, full_marks, how_long, in_digits, last_of_them, lengths, made_of, next_ones, one_more, part_needed, quantities, saved, sums_corrected, sums_that_are_right, the_rest, times_compared, usual_day, without_it, worked_out, years_on
 from backend.worked_times import at_the_end, worked_times
 
@@ -341,6 +342,7 @@ def ask_model(
     sums: List[str] = []  # and what it worked out
     results: List[str] = []  # the price that comes out of that
     in_time: List[str] = []  # a time after midnight that is not too late
+    reckons_well = bool(getattr(model, "reckons_well", False))
     agreed: set[str] = set()  # numbers that no tool gave, that the model stays with, and that can be worked out from those that were given
     near: List[Tuple[float, str]] = []  # the sentences whose meaning is closest to the question
     done = ModelAnswer("")
@@ -506,7 +508,11 @@ def ask_model(
         bare = lambda c: re.sub(r"[\s-]", "", c).upper()  # noqa: E731
         rooms_there = bare(" ".join([*known, *asked, question]))  # S103 is no sum of S101 and two rooms
         given = given - {re.sub(r"\D", "", c) for c in _CODE.findall(text) if bare(c) not in rooms_there}
-        return ((said - given) | other_units | other_times | other_days(text) | _other_half(text, sources_said)) - agreed
+        found = ((said - given) | other_units | other_times | other_days(text) | _other_half(text, sources_said)) - agreed
+        used = [t for t in sources.values() if _used(text, t)] if reckons_well and found and not any("(" in m for m in found) else []
+        if used and follows(found, text, " ".join([*used, *asked, in_english or ""])):
+            return set()  # four parts of 35 minutes are 140: no document says so, and it is right
+        return found
 
     def other_days(text: str) -> set[str]:
         """A day of the week that nothing speaks of: Sunday, where the document says Friday."""
@@ -529,6 +535,12 @@ def ask_model(
             return False
         prices = [float(n) for n, unit in quantities(" ".join(sources.values())) if unit == "rupee"]
         return not any(abs(float(n) - float(results[0]) - more) < 0.01 for n in said for more in (0.0, *prices))
+
+    def stays_with_its_sum(text: str, before: str) -> bool:
+        """It was told another result, and says the same once more, with a sum that comes out. A price that was only copied from the document is no such sum."""
+        mine, sooner = ({n for n, unit in quantities(t) if unit == "rupee"} for t in (text, before))
+        worked = mine - numbers_in(" ".join([*sources.values(), *asked]))
+        return reckons_well and bool(worked) and mine == sooner and follows(worked, text, " ".join([*sources.values(), *asked, in_english or ""]))
 
     def said_twice(text: str) -> bool:
         """
@@ -703,6 +715,7 @@ def ask_model(
         done.text, sources = say("unknown", question), {}
     if sources and not done.suggestion and not _NOTHING.search(done.text) and (_WHO_DOES.search(question) and not _names_somebody(done.text, question) or _WHO_ABROAD.search(question) and not _somebody_abroad(done.text, name) and not numbers_in(question)):
         done.text, sources = say("unknown", question), {}
+    sooner = first
     first = re.split(r"(?<=[.!?।])\s", done.text.strip())[0]
     if (no := next((no for yes, no in _NO_FOR.items() if re.match(yes, first, re.I)), "")) and _YES_AND_NO.search(first) and re.match(r"(?:is|are|may|can|could|do|does)\b", (in_english or "").strip(), re.I):  # the same in other languages
         done.text = re.sub(next(yes for yes, n in _NO_FOR.items() if n == no), no, done.text.strip(), count=1, flags=re.I)
@@ -728,7 +741,7 @@ def ask_model(
         if re.search(r"^\d+ (?:tries are|is) more than (?:the )?\d+ (?:pets?|that there are)\b", limits[0]) and sources:
             done.text, done.sources = f"No. {limits[0]}", list(sources)[:1]
             return done
-    if done.tools and other_price(done.text) and not not_english(question) and (not re.match(r"\d+ times \d+ rupees is", sums[0]) or not fit(done.text)):  # that one is only a guess of what is counted
+    if done.tools and other_price(done.text) and not stays_with_its_sum(done.text, sooner) and not not_english(question) and (not re.match(r"\d+ times \d+ rupees is", sums[0]) or not fit(done.text)):  # that one is only a guess of what is counted
         # Twice it worked out something else than the program. Then the sentence with the prices and the sum answer.
         source, sentence = next(((name, s) for name, text in sources.items() for s in re.split(r"(?<=[.!?])\s+", text) if (prices := numbers_in(s) & numbers_in(sums[0])) and "rupee" in s and prices - asked_for()), ("", ""))
         if source:

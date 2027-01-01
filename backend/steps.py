@@ -1,0 +1,102 @@
+"""
+Whether the numbers of an answer follow, one step after the other, from numbers that were given: "four parts of 35 minutes are 140, and with the break of 15 that
+makes 155, so it is over at 12:05". A larger language model reckons well and says how; the app would throw such an answer away, because no document holds 155.
+Only asked when the model stays with its numbers after it was told that no tool gave them (backend/assistant_model.py).
+"""
+
+from __future__ import annotations
+
+import re
+from datetime import date, timedelta
+from typing import Dict, Iterable, List, Optional, Set
+
+from backend.quantities import digits, in_digits
+
+_MONTHS = ("january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december")
+_MONTH = "(" + "|".join(f"{m[:3]}(?:{m[3:]})?" if len(m) > 3 else m for m in _MONTHS) + ")"
+_DATE = re.compile(rf"\b(\d{{1,2}})(?:st|nd|rd|th)?\s+(?:of\s+)?{_MONTH}\b|\b{_MONTH}\s+(\d{{1,2}})(?:st|nd|rd|th)?\b", re.I)
+_WEEK = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+_CLOCK = re.compile(r"(?<![\d:])([01]?\d|2[0-3]):([0-5]\d)(?![\d:])")
+_NUMBER = re.compile(r"(?<![\d:.,])\d{1,7}(?:[.,]\d{1,2})?(?![\d:]|[.,]\d)")
+_WORTH = (("week", 7), ("month", 12), ("year", 12), ("hour", 60), ("minute", 60), ("day", 24), ("percent", 100), ("dozen", 12))
+MOST = 40  # numbers that are looked at
+
+
+def _plain(text: str) -> str:
+    return in_digits(digits(text)).lower()
+
+
+def _numbers(text: str) -> List[float]:
+    return [float(n.replace(",", ".")) for n in _NUMBER.findall(_CLOCK.sub(" ", text))]
+
+
+def _dates(text: str) -> List[date]:
+    found = []
+    for a, one, other, b in _DATE.findall(text):
+        try:
+            found.append(date(2027, next(k for k, m in enumerate(_MONTHS, 1) if m.startswith((one or other).lower()[:3])), int(a or b)))
+        except ValueError:
+            continue
+    return found
+
+
+def _times(text: str) -> List[int]:
+    return [60 * int(h) + int(m) for h, m in _CLOCK.findall(text)]
+
+
+def _one_step(wanted: float, known: Iterable[float], percent: bool) -> bool:
+    there = [k for k in dict.fromkeys(known) if k][:MOST]
+    for i, a in enumerate(there):
+        if percent and any(abs(a * share / 100 - wanted) < 0.006 for b in there if 0 < b <= 100 for share in (b, 100 - b, 100 + b)):
+            return True
+        for b in there[i:]:
+            if any(abs(r - wanted) < 0.006 for r in (a + b, a - b, b - a, a * b, a / b, b / a)):
+                return True
+    return abs(wanted) < 0.006
+
+
+def _value(missing: str, answer: str) -> Optional[float]:
+    """118 and 75 are both 118.75 when the answer says so."""
+    for n in _NUMBER.findall(_CLOCK.sub(" ", answer)):
+        if missing in re.split(r"[.,]", n):
+            return float(n.replace(",", "."))
+    return float(missing) if re.fullmatch(r"\d{1,7}", missing) else None
+
+
+def follows(missing: Set[str], answer: str, given: str) -> bool:
+    """`missing`: what stands in the answer and in nothing that was given; `given`: the documents that were used, and the question."""
+    said, told = _plain(answer), _plain(given)
+    both = f"{said} {told}"
+    bare = {m.split(" (")[0].strip().lower() for m in missing}
+    known = [float(n) for word, n in _WORTH if re.search(rf"\b{word}", both)] + ([2.0] if re.search(r"\bhalf\b|\btwice\b|\bdouble\b|\bboth\b", both) else [])
+    known = list(dict.fromkeys([*_numbers(said), *_numbers(told), *known]))
+    values: Dict[str, Optional[float]] = {m: _value(m, said) for m in bare if ":" not in m and m not in _WEEK}
+    known += [float(a) * float(b) for a, b in re.findall(r"\b(\d{1,3}) [a-z]+ (?:of|at) (\d{1,4})\b", told)]  # "four parts of 35 minutes"
+    known = [k for k in known if k not in values.values() or k in _numbers(told)]
+    times, days = _times(told), _dates(told)
+    left, percent = list(bare), bool(re.search(r"%|per\s?cent", both))
+    for _ in range(4):  # each round may use what the one before has found
+        still = []
+        for m in left:
+            if m in _WEEK:
+                fine = any((_WEEK.index(d) + way * int(n)) % 7 == _WEEK.index(m) for d in _WEEK if re.search(rf"\b{d}s?\b", told) for n in known if n == int(n) and n < 400 for way in (1, -1))
+            elif ":" in m:
+                clock = _times(m)
+                long = [int(n) * f for n in known if n == int(n) and n < 2000 for f in (1, 60)]
+                fine = bool(clock) and any((t + way * n - clock[0]) % 720 == 0 for t in times for way in (1, -1) for n in [*long, *(60 * int(a) + int(b) for a, b in re.findall(r"\b(\d{1,2}) hours? (?:and )?(\d{1,2}) min", both))])
+                times += clock if fine else []
+            else:
+                value = values[m]
+                its_date = [d for d in _dates(said) if value is not None and d.day == value]
+                fine = value is not None and (_one_step(value, known, percent) or any(
+                    abs((d - (start + timedelta(days=way * int(n) * f))).days) <= 1 for d in its_date for start in days for n in known if n == int(n) and n < 400 for f in (1, 7) for way in (1, -1)))
+                if fine and value is not None and not (its_date and len(its_date) == said.count(m)):
+                    known.append(value)
+            if not fine:
+                still.append(m)
+        if len(still) == len(left):
+            return False
+        if not still:
+            return True
+        left = still
+    return False

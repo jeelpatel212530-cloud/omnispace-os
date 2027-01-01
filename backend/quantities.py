@@ -738,12 +738,15 @@ def _basket(question: str, sources: Sequence[str]) -> List[str]:
         before = text
     if len(things) != 2:
         return []
-    said, total = [], 0
+    said, total, counted_in = [], 0, set()
     for noun, (price, unit) in things.items():
-        own = next((int(n) for n in re.findall(rf"\b(\d{{1,2}})\s+(?:more\s+|other\s+|[a-z]+\s+of\s+)?{noun}", asks)), 0)  # "3 sheets of cardboard"
+        own = next((int(n) for n in re.findall(rf"\b(\d{{1,2}})\s+(?:more\s+|other\s+|in\s+|[a-z]+\s+(?:of|in)\s+)?{noun}", asks)), 0)  # "3 sheets of cardboard"
         times = own or next((int(n) for n, u in re.findall(r"\b(\d{1,2})\s+([a-z]+)", asks) if unit and u.rstrip("s") == unit), 1)
+        counted_in.add(times)
         said.append(f"{noun} {price} rupees" if times == 1 else f"{noun} {times} times {price} = {times * price} rupees")
         total += times * price
+    if {int(n) for n in re.findall(r"(?<![\d:.,])(\d{1,4})(?![\d:.,%]|\s*(?:am|pm|rupees|percent|o'clock)\b)", asks)} - counted_in - {1}:  # a number of the question that is in none of it
+        return []
     return [f"{said[0]}, {said[1]}, together {total} rupees."]
 
 

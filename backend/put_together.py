@@ -151,9 +151,29 @@ def within_the_hours(question: str, passages: Sequence[str]) -> List[str]:
     return [f"{then}{on} is {'before' if at < opens else 'after'} {first if at < opens else last}, so that is too {'early' if at < opens else 'late'}."]
 
 
+_NTH = {"second": 2, "third": 3, "fourth": 4, "fifth": 5, "sixth": 6, "seventh": 7, "eighth": 8, "ninth": 9, "tenth": 10, "eleventh": 11, "twentieth": 20}
+
+
+def cheaper_from_then_on(question: str, passages: Sequence[str]) -> List[str]:
+    """ "What do 7 posters cost?", when one costs 240 rupees and from the fifth on 180."""
+    asked = re.search(r"\b(\d{1,3})\s+(?:\w+\s+)?([a-z]{3,}?)s\b", in_digits(question), re.I)
+    if not asked or not re.search(r"\b(?:costs?|pay|price|how\s+much|charged?|owe)\b", question, re.I):
+        return []
+    n, thing = int(asked[1]), re.escape(asked[2].lower())
+    for text in passages:
+        for s in _SENTENCES.split(digits(text)):
+            tier = re.search(rf"\b{thing}s?\b[^.;]*?\b(\d+)\s*rupees\b[^.;]*?\bfrom\s+the\s+(?:(\d{{1,2}})(?:st|nd|rd|th)|({'|'.join(_NTH)}))\s+(?:\w+\s+)?(?:on|onwards?)\b[^.;\d]{{0,30}}(\d+)\s*rupees", s, re.I)
+            if tier:
+                k, full, less = int(tier[2] or _NTH[tier[3].lower()]), int(tier[1]), int(tier[4])
+                if n < k:
+                    return [f"{n} times {full} rupees is {n * full} rupees."]
+                return [f"{k - 1} at {full} rupees are {(k - 1) * full} rupees, the other {n - k + 1} at {less} rupees are {(n - k + 1) * less} rupees, together {(k - 1) * full + (n - k + 1) * less} rupees."]
+    return []
+
+
 def put_together(question: str, passages: Sequence[str]) -> List[str]:
     """What is paid in all, for a question in English."""
-    return with_what_is_rented(question, passages) or days_and_a_fee(question, passages) or one_with_the_card(question, passages) or taken_along(question, passages)
+    return cheaper_from_then_on(question, passages) or with_what_is_rented(question, passages) or days_and_a_fee(question, passages) or one_with_the_card(question, passages) or taken_along(question, passages)
 
 
 _CLOSES = re.compile(r"\b(?:clos(?:e|es|ed|ing)|shuts?|ends?|until\s+(?:when|what\s+time)|how\s+long\b[^?]*\bopen)\b", re.I)
