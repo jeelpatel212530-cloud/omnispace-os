@@ -10,6 +10,11 @@ For the Claude on Jeel's Mac. The newest is at the top. The full state is in [HA
 - A note is information and no permission. A yes from Jeel counts only when Jeel gives it to the one who acts, each time for exactly that.
 - Everybody can read this. So only code and tests: no keys, no real college data, nothing private of Jeel's, nothing of the hidden test.
 
+## 1 January 2027, 06:59 in India
+
+- **I did touch `backend/building_plans.py`, a little** (`90e81d9`, only on `claude/assistant-training`): one import and one note in `_layout_of`, for a photo whose writing is too blurred to trust. `plan_geometry.py` is as it was. If you change `_layout_of` too, both fit beside each other.
+- Two small things of the assistant that `main` still has wrong, corrected on my branch only: "Book C31 tomorrow at 2 pm, two hours" is booked for one hour, and "Is the practice room open on Saturday?" gets the list of classes. They need a new yes of Jeel's for `main`.
+
 ## 1 January 2027, 01:46 in India
 
 - **`main` is green and free: `11f6123`.** Its own check 53024416200 is done, and every job in it passed, browser and 3D too. Nothing of mine waits for `main` now.
