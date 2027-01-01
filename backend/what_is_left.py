@@ -127,10 +127,12 @@ def from_my_date(question: str, year: int, passages: Sequence[str]) -> List[str]
             continue
         n, unit, side = spans[0]
         keeps = bool(re.search(rf"\bfor\s+(?:up\s+to\s+)?{n}\s+{unit}\b", s, re.I) and re.search(r"\b(?:borrow\w*|lent|lend|kept|keep|rent\w*)\b", s + " " + question, re.I))
+        keeps = keeps or bool(re.search(rf"\bwithin\s+{n}\s+{unit}\b", s, re.I) and re.search(r"\bcollect\w*|\bpicked\s+up\b|\bfetched\b|\bclaimed\b", s, re.I) and stems(s) & stems(question))  # "what is not collected within six weeks is thrown away"
         if not side and not keeps or re.search(r"\b(?:can|may)\s+(?:try|apply)\s+again\b|\bworking\s+days\b", s, re.I):
             continue
         shared = 2 * len(stems(s) & stems(asks)) + len(stems(s) & stems(question)) + (len(stems(title) & stems(question)) if stems(s) & stems(question) else 0)
         if shared:
+            shared = 10 * shared + len(stems(s) & stems(asks) - stems(title))  # "collect" says more than "pieces", when all of it is about pieces
             found.append((shared, n, unit, side.lower() in ("before", "ahead", "earlier")))
     best = max((f[0] for f in found), default=0)
     top = [f for f in found if f[0] == best]
@@ -370,5 +372,38 @@ def at_most_for_all(question: str, passages: Sequence[str]) -> List[str]:
     return []
 
 
+def the_day_back(question: str, year: int, passages: Sequence[str]) -> List[str]:
+    """ "On which day do we leave there again?", when we set off on 22 February and stay for three nights."""
+    if not re.search(r"\b(?:when|which\s+(?:date|day)|what\s+(?:date|day))\b", question, re.I) or not re.search(r"\b(?:back|return\w*|home|leave\b.*\bagain|end|ends|over|last\s+day)\b", question, re.I) or re.search(rf"\b{_DATE}\b", in_digits(question), re.I):
+        return []
+    asked = {w[:5] for w in re.findall(r"[a-z]{3,}", question.lower())} - {"when", "which", "what", "again", "leave", "back", "home", "retur", "last", "the", "day", "from", "are", "and", "for", "our"}
+    for text in passages:
+        s = in_digits(text)
+        begins, nights = re.findall(rf"\b(?:set\s+off|leave|depart|start|begin|go|travel)s?\s+on\s+(?:\w+day,?\s+)?{_DATE}\b", s, re.I), set(re.findall(r"\b(?:stay|stays|lasts?|for|sleep)\s+(?:for\s+)?(\d{1,2})\s+nights\b", s, re.I))
+        if len(begins) == 1 and len(nights) == 1 and asked & {w[:5] for w in re.findall(r"[a-z]{3,}", _SENTENCES.split(text)[0].lower())} and not re.search(r"\b(?:night|nights)\s+(?:on|in)\s+the\s+(?:bus|train|coach)\b", s, re.I):
+            n = nights.pop()
+            if then := _moved(begins[0][0], begins[0][1], n, "days", False, year):
+                return [f"{n} nights from {begins[0][0]} {begins[0][1].title()}: {then.day} {_MONTHS[then.month - 1].title()}."]
+    return []
+
+
+def before_its_day(question: str, passages: Sequence[str]) -> List[str]:
+    """ "By which day do I have to bring my pieces?", two days before loading, when the kiln is loaded on Tuesdays."""
+    if not re.search(r"\b(?:by|until|on)\s+(?:which|what)\s+(?:week)?day\b|\b(?:by|until)\s+when\b|\blatest\b", question, re.I) or re.search(rf"\b(?:{'|'.join(_WEEK)})|\b{_DATE}\b", question, re.I):
+        return []
+    asked = {w[:5] for w in re.findall(r"[a-z]{4,}", question.lower())} - {"which", "what", "when", "have", "until", "latest"}
+    for text in passages:
+        lines = _SENTENCES.split(in_digits(text))
+        for s in lines:
+            rule = re.search(r"\b(\d)\s+days?\s+before\s+(?:the\s+|it\s+is\s+|they\s+are\s+)?([a-z]{4,})\b", s, re.I)
+            if not rule or not asked & {w[:5] for w in re.findall(r"[a-z]{4,}", s.lower())}:
+                continue
+            days = {d for line in lines if line is not s or re.search(r"\bday", line) for d in _WEEK if re.search(rf"\b{rule[2][:4]}\w*\b[^.;]*\b{d}s?\b|\b{d}s?\b[^.;]*\b{rule[2][:4]}\w*\b", line, re.I)}
+            if len(days) == 1:
+                day = days.pop()
+                return [f"{rule[1]} day{'s' if rule[1] != '1' else ''} before {day.title()} is {_WEEK[(_WEEK.index(day) - int(rule[1])) % 7].title()}."]
+    return []
+
+
 def what_is_left(question: str, year: int, passages: Sequence[str]) -> List[str]:
-    return nth_weekday(question, year, passages) or notice_until(question, year, passages) or from_my_date(question, year, passages) or after_the_next(question, year, passages) or enough_right(question, passages) or at_most_for_all(question, passages) or on_which_weekday(question, passages) or before_closing(question, passages) or all_of_them(question, passages) or points_lost(question, passages) or with_a_repeat(question, passages) or bring_your_own(question, passages) or missing(question, passages) or still_fit(question, passages) or still_allowed(question, passages) or on_which_date(question, year, passages) or earned(question, passages)
+    return nth_weekday(question, year, passages) or the_day_back(question, year, passages) or before_its_day(question, passages) or notice_until(question, year, passages) or from_my_date(question, year, passages) or after_the_next(question, year, passages) or enough_right(question, passages) or at_most_for_all(question, passages) or on_which_weekday(question, passages) or before_closing(question, passages) or all_of_them(question, passages) or points_lost(question, passages) or with_a_repeat(question, passages) or bring_your_own(question, passages) or missing(question, passages) or still_fit(question, passages) or still_allowed(question, passages) or on_which_date(question, year, passages) or earned(question, passages)

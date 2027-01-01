@@ -346,6 +346,7 @@ def ask_model(
     asked = [question, *(m["content"] for m in before if m["role"] == "user")]
     sources: Dict[str, str] = {}
     limits: List[str] = []  # what the program compared for the model
+    lines: List[str] = []  # all that the program worked out or compared
     sums: List[str] = []  # and what it worked out
     left: List[str] = []  # what is missing, left or earned
     results: List[str] = []  # the price that comes out of that
@@ -382,6 +383,7 @@ def ask_model(
             results[:] = [n for size in (own or left)[-1:] for n in re.findall(r"(\d+(?:\.\d+)?) rupees[^\d]*$", size)]
             by_the_clock = worked_times(in_english or question, now, sentences) or in_the_time_before(in_english or question, passages) or within_the_hours(in_english or question, passages) or at_the_end(in_english or question, [p.text for p in found]) or up_and_down(in_english or question, passages)
             sizes = [*by_the_clock, *left, *in_these_months(in_english or question, passages), *([] if left else waited_long_enough(in_english or question, sentences) or one_more(in_english or question, sentences) or [*compared(question, sentences), *counted(question, sentences)] or limits_of_things(in_english or question, sentences)), *attempts(in_english or question, sentences), *the_rest(in_english or question, sentences), *without_it(in_english or question, sentences), *part_needed(in_english or question, sentences), *([] if by_the_clock else times_compared(question, sentences)), *([] if own and "for one" in own[0] else saved(question, sentences)), *own, *days_ahead(in_english or question, now.split(",")[0], sentences), *how_long(in_english or question, sentences), *([] if by_the_clock else years_on(in_english or question, sentences)), *next_ones(in_english or question, now, sentences), *dates_compared(in_english or question, sentences), *last_of_them(in_english or question, now, sentences), *full_marks(in_english or question, [*sentences, *(p.text for p in found)]), *usual_day(in_english or question, [*(s for _, s in near), *(s for s in sentences if _shares(in_english or question, s))]), *(days_compared(in_english or question, [*(s for _, s in near), *(s for s in sentences if _shares(in_english or question, s))]) if _asks_whether(in_english or question) else [])]
+            lines[:] = sizes
             sums[:] = [size for size in sizes if re.search(r"\d rupees", size)]
             limits[:] = [size for size in sizes if re.search(r"over the limit|not (?:old )?enough|too (?:late|early)|not possible then", size)] if sizes and not any("within the limit" in size for size in sizes) else []
             limits[:] = [size for size in limits if not _has_an_exception(size, sentences)]
@@ -624,7 +626,8 @@ def ask_model(
             again = CODES.format(codes=", ".join(sorted(codes)))
         asks = " ".join(re.findall(r"[^.!?]*\?", question)) or question  # not what the person tells before: "the exam began 40 minutes ago"
         strange = [] if not_english(question) else [w for w in dict.fromkeys(re.findall(r"[a-z]{4,}", asks.lower())) if not numbers_in(in_digits(w)) and w not in _EVERYDAY and set(words(w)) & set(words(text)) and not set(words(w)) & set(words(" ".join(known)))]
-        if not again and strange and not _NOTHING.search(text) and not (reckons_well and re.search(r"\d", text) and not re.match(_YES, text, re.I) and any(_used(text, t) for t in sources.values())):  # the line to the airport, when no source has heard of an airport
+        worked = numbers_in(" ".join(lines)) - numbers_in(" ".join([*sources.values(), *asked]))  # "14 days": worked out from the document that the question is about
+        if not again and strange and not _NOTHING.search(text) and not (worked & numbers_in(text)) and not (reckons_well and re.search(r"\d", text) and not re.match(_YES, text, re.I) and any(_used(text, t) for t in sources.values())):  # the line to the airport, when no source has heard of an airport
             again = NOT_THERE.format(words=", ".join(strange))
         # "Yes, there is a merit scholarship" to somebody who asked for one for athletes: no source has the word, and nothing is really close
         if in_english:  # "What does a night at the clinic cost?", asked in French, when only a check-up has a price

@@ -108,5 +108,17 @@ class TestWhatIsLeft(unittest.TestCase):
         self.assertEqual(what_is_left("I give notice on 20 March. Until when do I pay?", 2027, ["Notice is given six weeks before."]), [])
 
 
+    def test_the_day_on_which_a_trip_ends(self) -> None:
+        trip = "Trip to the dam. We set off on 27 March at 6:10 and get there at noon. We sleep for five nights in tents."
+        self.assertEqual(what_is_left("On which day are we back from the dam?", 2027, [trip]), ["5 nights from 27 March: 1 April."])
+        self.assertEqual(what_is_left("When do we set off to the dam?", 2027, [trip]), [])
+
+    def test_days_before_something_that_has_its_own_day(self) -> None:
+        kiln = "Firing your pieces. The kiln is loaded on Tuesdays at 16:00. Bring pieces at least two days before loading. What is not collected within six weeks is thrown away."
+        self.assertEqual(what_is_left("By which day do I have to bring my pieces?", 2027, [kiln]), ["2 days before Tuesday is Sunday."])
+        self.assertEqual(what_is_left("By which day do I have to bring my pieces?", 2027, [kiln.replace("on Tuesdays", "on Tuesdays and Fridays")]), [])
+        self.assertEqual(what_is_left("They opened it on 6 January. How long may I wait to collect my pieces?", 2027, [kiln]), ["6 weeks after 6 January is 17 February."])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1359,6 +1359,13 @@ class TestWhatTheModelKnewAndTheAppTookAway(ModelCase):
         self.answers = ["The last evening of the evening class is on 10 March."]
         self.assertIn("10 March", self.ask("When is the last evening of the evening class?")["response"])
 
+    def test_a_word_that_the_document_does_not_use(self) -> None:
+        """ "For how many days can visitors see the show?": the 14 days were right, and were thrown away because no document says "visitors"."""
+        self.add("End-of-year show. The show runs from 4 June to 17 June, daily from 11:00 to 19:00.", "End-of-year show.txt")
+        self.answers = ["Visitors can see the end-of-year show for 14 days, from 4 June to 17 June."] * 4
+        self.assertIn("14 days", self.ask("For how many days can visitors see the end-of-year show?")["response"])
+        self.assertNotIn("never used the word", json.dumps(self.asked))
+
     def test_a_room_for_two_goes_on_about_the_hostel(self) -> None:
         """ "What about a room for two?" after the price of a bed got a list of the rooms that are free now."""
         self.add("Rooms in the hostel. A bed in a room for three costs 2,700 rupees a month, in a room for two 3,600 rupees.", "Rooms in the hostel.txt")

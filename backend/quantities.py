@@ -122,6 +122,8 @@ def compared(question: str, sources: Sequence[str]) -> List[str]:
     if re.match(r"\W*how\s+(?:often|many\s+times)\b", last, re.I):
         return []
     question = re.sub(r"\bof\s+the\s+(?:day|week|month|year)\b", " ", question, flags=re.I)  # "the last run of the day" is no length of one day
+    if re.match(r"\W*how\s+much\s+(?:is|are)\b", last, re.I) and not re.search(r"\bago\b|\bbefore\b|\bcancel\w*", question, re.I):
+        return []
     if re.search(r"\b(?:what|how\s+much)\s+(?:does|do|would|will|is|are|must)\b[^?]*\b(?:costs?|pay|paid|price|rent|get|earn|owe|come\s+to)\b", last, re.I) and not re.search(r"\bago\b|\bbefore\b|\bafter\b|\bcancel\w*|\bless\s+than\b|\bmore\s+than\b|\balready\b", question, re.I):
         return []
     said, words = [], _ONE_OF.sub(r"\1 1 \2", re.sub(r"\bhalf\s+an\s+hour\b", "30 minutes", re.sub(r"\b(?:the|one)\s+day\s+before\b", "1 day before", in_digits(question), flags=re.I), flags=re.I))  # "for a month" is a length too, "a month" alone may be a price

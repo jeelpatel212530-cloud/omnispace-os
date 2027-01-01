@@ -118,5 +118,15 @@ class TestWorkedTimes(unittest.TestCase):
             self.assertEqual(in_digits(text), same)
 
 
+    def test_when_it_has_run_and_is_cold(self) -> None:
+        kiln = ["The kiln is loaded on Tuesdays at 16:00, fires for eleven hours and has to cool for 24 hours before it is opened."]
+        self.assertEqual(worked_times("The kiln is loaded on Tuesday at 16:00. When has it finished firing?", "Friday 1 January 2027, 14:00", kiln), ["16:00 and 11 hours are 03:00 on Wednesday."])
+        self.assertTrue(worked_times("When is the kiln opened?", "Friday 1 January 2027, 14:00", kiln)[0].endswith("24 hours later it is 03:00 on Thursday."))
+        self.assertEqual(worked_times("When is the kiln loaded?", "Friday 1 January 2027, 14:00", kiln), [])
+        self.assertEqual(worked_times("When does the library open?", "Friday 1 January 2027, 14:00", kiln), [])
+        taster = ["Glass blowing taster. Tasters are held on Fridays, start at 15:10 and take an hour and a quarter."]
+        self.assertTrue(at_the_end("At what time does the taster finish?", taster)[0].endswith("are 16:25."))
+
+
 if __name__ == "__main__":
     unittest.main()

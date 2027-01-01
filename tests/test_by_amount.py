@@ -56,5 +56,16 @@ class TestByAmount(unittest.TestCase):
         self.assertIn("10 March", last_of_them("When is the last evening of the evening class?", "Friday, 1 January 2027, 14:00", ["Each class has nine evenings of two hours, one a week, beginning on Wednesday, 13 January at 18:30."])[0])
 
 
+    def test_who_joins_late_and_who_gets_something_off(self) -> None:
+        course = ["Dance classes.", "A class has twelve lessons of an hour each.", "The fee is 2,400 rupees.", "Students pay a quarter less.", "Who joins late pays only for the lessons that are left."]
+        self.assertTrue(by_amount("I join the dance class after the first four lessons. What do I pay?", course)[0].endswith("8 times 200 rupees = 1600 rupees."))
+        self.assertEqual(by_amount("I join after the first four lessons. What do I pay?", course[:-1]), [])
+        sale = ["A jacket is 950 rupees.", "Students get 15 percent off.", "An apron is 260 rupees."]
+        self.assertEqual(by_amount("I'm a student. What does a helmet cost me?", sale), [])
+        evening = ["The fee of 3,150 rupees includes 20 kilos of clay.", "Students of the college get a third off."]
+        self.assertEqual(by_amount("I study at the college. What does a class cost me?", evening), ["The price is 3150 rupees, and with a third off 2100 rupees."])
+        self.assertEqual(by_amount("What does a class cost?", evening), [])
+
+
 if __name__ == "__main__":
     unittest.main()

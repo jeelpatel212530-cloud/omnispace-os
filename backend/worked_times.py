@@ -162,7 +162,7 @@ def too_late_from(question: str, sources: Sequence[str]) -> List[str]:
 
 
 _OVER = re.compile(r"\b(?:over|ends?|ending|finish\w*|done|last\s+until|go(?:es)?\s+on\s+until|get\s+out|home|until\s+when|till\s+when|how\s+late)\b", re.I)
-_LASTS = re.compile(r"\b(?:lasts?|takes?|duration(?:\s+(?:is|of))?|goes\s+on\s+for|runs?\s+for)\s+(?:about\s+)?(?:(\d{1,2})\s+hours?(?:\s+(?:and\s+)?(\d{1,2})\s+minutes?)?|(\d{1,3})\s+minutes?)\b", re.I)
+_LASTS = re.compile(r"\b(?:lasts?|takes?|(?:fires?|bakes?|cooks?|burns?|dries|goes|works?|plays?)\s+for|duration(?:\s+(?:is|of))?|goes\s+on\s+for|runs?\s+for)\s+(?:about\s+)?(?:(\d{1,2})\s+hours?(?:\s+(?:and\s+)?(\d{1,2})\s+minutes?)?|(\d{1,3})\s+minutes?)\b", re.I)
 
 
 _SO_LONG = r"(\d{1,2})(\s+and\s+a\s+half)?(?:\s+(hours?|minutes?))?(\s+and\s+a\s+half)?"
@@ -190,6 +190,7 @@ def at_the_end(question: str, passages: Sequence[str]) -> List[str]:
         return []
     if re.search(r"\b(?:season|semester|term|year|holidays?|vacation|exhibition|programme|registration)\b", question, re.I):  # that ends on a day, and not at a time
         return []
+    passages = [re.sub(r"\ban\s+hour\s+and\s+a\s+(quarter|half)\b", lambda m: "75 minutes" if m[1].lower() == "quarter" else "90 minutes", re.sub(r"\bthree\s+quarters\s+of\s+an\s+hour\b", "45 minutes", text, flags=re.I), flags=re.I) for text in passages]
     asked = {w for w in re.findall(r"[a-z]{4,}", question.lower())} - {"when", "what", "time", "does", "over", "ends", "finish", "until", "home"}
     for text in passages:
         begins = re.findall(rf"\b(?:at|begins?|starts?|from)\s+{_A_TIME}", text, re.I)
@@ -216,6 +217,36 @@ def at_the_end(question: str, passages: Sequence[str]) -> List[str]:
             if one and one[1].lower() in asked and len(re.findall(_A_TIME, sentence)) == 1:
                 start, long = 60 * int(one[5]) + int(one[6]), _long(one[2], one[4]) + (30 if one[3] else 0)
                 return [f"{_clock(start)} and {long} minutes are {_clock(start + long)}."]
+    return []
+
+
+def after_it_has_run(question: str, sources: Sequence[str]) -> List[str]:
+    """ "When has the kiln finished firing?", when it is loaded at 16:00, fires for eleven hours and has to cool for 24 hours."""
+    done = re.search(r"\b(?:finish\w*|done|over|ends?)\b", question, re.I)
+    ready = re.search(r"\b(?:open\w*|ready|collect\w*|pick\w*|taken?\s+out|fetch\w*|cold|cool)\b", question, re.I)
+    if not _WHEN.search(question) or not done and not ready:
+        return []
+    for s in map(in_digits, sources):
+        run = re.search(rf"\bat\s+{_A_TIME},?\s+(?:and\s+|it\s+)?(?:\w+\s+)?(?:fires?|bakes?|burns?|runs?|cooks?|dries|washes)\s+for\s+(\d{{1,2}})\s+hours\b", s, re.I)
+        if not run or any(t not in (run[1] + ":" + run[2], f"{int(run[1])}:{run[2]}") for t in re.findall(r"\b\d{1,2}:\d\d\b", question)):
+            continue
+        what = {w[:4] for w in re.findall(r"[a-z]{4,}", question.lower())} & {w[:4] for w in re.findall(r"[a-z]{4,}", s.lower())} - {"open", "when", "that", "cool", "what", "time"}
+        if not what:
+            continue
+        cools = re.search(r"\b(?:cools?|rests?|dry|wait|stand)\s+(?:down\s+)?for\s+(\d{1,2})\s+hours\b", s[run.end():], re.I)
+        begins, runs = 60 * int(run[1]) + int(run[2]), 60 * int(run[3])
+        day = next((d for d in _WEEK_DAYS if re.search(rf"\b{d}", question, re.I)), None) or next((d for d in _WEEK_DAYS if re.search(rf"\b{d}", s[:run.start()], re.I)), None)
+
+        def on(minute: int) -> str:
+            later = minute // 1440
+            name = _WEEK_DAYS[(_WEEK_DAYS.index(day) + later) % 7].title() if day else ("the next day" if later == 1 else f"{later} days later")
+            return _clock(minute) + (f" on {name}" if day else f" {name}" if later else "")
+        says = [f"{_clock(begins)} and {run[3]} hours are {on(begins + runs)}"]
+        if ready and not done:
+            if not cools:
+                return []
+            says.append(f"and {cools[1]} hours later it is {on(begins + runs + 60 * int(cools[1]))}")
+        return [", ".join(says) + "."]
     return []
 
 
@@ -282,4 +313,4 @@ def between_two_days(question: str, sources: Sequence[str]) -> List[str]:
 
 def worked_times(question: str, now: str, sources: Sequence[str]) -> List[str]:
     """All of it, for a question in English."""
-    return until_tomorrow(question, now, sources) or with_more_time(question, sources) or the_next_turn(question, sources) or arrival(question, sources) or there_before(question, sources) or too_late_from(question, sources) or still_valid(question, now, sources) or there_and_back(question, sources) or time_for_each(question, sources) or with_renewals(question, sources) or between_two_days(question, sources)
+    return until_tomorrow(question, now, sources) or after_it_has_run(question, sources) or with_more_time(question, sources) or the_next_turn(question, sources) or arrival(question, sources) or there_before(question, sources) or too_late_from(question, sources) or still_valid(question, now, sources) or there_and_back(question, sources) or time_for_each(question, sources) or with_renewals(question, sources) or between_two_days(question, sources)

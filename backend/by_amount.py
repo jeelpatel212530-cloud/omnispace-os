@@ -72,6 +72,37 @@ def _with_what_is_off(question: str, said: List[str], sources: Sequence[str]) ->
     return said
 
 
+def _a_fee_with_something_off(question: str, sources: Sequence[str]) -> List[str]:
+    """ "I study at the college. What does an evening class cost me?", when the fee is 3,150 rupees and students get a third off."""
+    if not re.search(r"\b(?:me|i|we)\b", question, re.I) or re.search(r"\d", in_digits(re.sub(r"\b(?:an?|one|first)\b", " ", question, flags=re.I))):
+        return []
+    for k, s in enumerate(sources):
+        if not re.search(r"\b(?:off|less)\b", s, re.I) or "rupees" in s:
+            continue
+        before = [digits(one) for one in sources[max(0, k - 2):k] if "rupees" in one]
+        prices = set(re.findall(r"\b(\d+)\s*rupees\b", before[-1])) if before else set()
+        own = {w[:5] for w in re.findall(r"[a-z]{4,}", question.lower())} & {w[:5] for w in re.findall(r"[a-z]{4,}", before[-1].lower())} if before else set()
+        if len(prices) == 1 and (own or re.search(r"\bfee\b", before[-1], re.I)):
+            plain = [f"The price is {min(prices)} rupees."]
+            less = _with_what_is_off(question, plain, [s])
+            if less != plain:
+                return less
+    return []
+
+
+def _what_is_left_of_it(question: str, sources: Sequence[str]) -> List[str]:
+    """ "I join after the first three evenings": whoever joins late pays only for the evenings that are left."""
+    gone = re.search(r"\bafter\s+(?:the\s+first\s+)?(\d{1,2})\s+(evenings|lessons|weeks|sessions|classes|meetings|months)\b", in_digits(question), re.I)
+    text = in_digits(digits(" ".join(sources)))
+    if not gone or not re.search(rf"\bonly\s+for\s+the\s+(?:{gone[2]}\s+)?(?:that\s+are\s+left|remaining\s+{gone[2]}|rest)|\bonly\s+for\s+the\s+{gone[2]}\s+(?:that\s+)?(?:are\s+)?(?:left|remain)", text, re.I):
+        return []
+    many, fee = re.search(rf"\b(\d{{1,2}})\s+{gone[2]}\b", text, re.I), re.findall(r"\b(?:fee|costs?|price)\b[^.;\d]{0,20}?(\d+)\s*rupees", text, re.I)
+    if not many or len(set(fee)) != 1 or not 0 < int(gone[1]) < int(many[1]):
+        return []
+    n, left, whole = int(many[1]), int(many[1]) - int(gone[1]), int(fee[0])
+    return [f"{whole} rupees for {n} {gone[2].lower()} are {whole / n:g} rupees each, and {left} are left, so {left} times {whole / n:g} rupees = {left * whole / n:g} rupees."]
+
+
 def _first_and_then(question: str, sources: Sequence[str]) -> List[str]:
     """ "25 rupees for the first day and 10 rupees for each day after that", for four days."""
     for clause in _clauses(sources):
@@ -138,4 +169,4 @@ def by_amount(question: str, sources: Sequence[str]) -> List[str]:
     """All of it, for a question in English."""
     if not _ASKS.search(question) and not re.search(r"\b(?:cheaper|get\s+back|is\s+mine|do\s+i\s+(?:get|keep))\b", question, re.I):
         return []
-    return _with_what_is_off(question, _by_amount(question, sources) or _packs(question, sources), sources) or _first_and_then(question, sources) or _by_size(question, sources) or _a_part_is_paid(question, sources) or _still_to_pay(question, sources)
+    return _with_what_is_off(question, _by_amount(question, sources) or _packs(question, sources), sources) or _what_is_left_of_it(question, sources) or _a_fee_with_something_off(question, sources) or _first_and_then(question, sources) or _by_size(question, sources) or _a_part_is_paid(question, sources) or _still_to_pay(question, sources)
