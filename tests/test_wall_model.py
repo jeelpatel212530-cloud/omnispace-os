@@ -6,12 +6,12 @@ import numpy as np
 
 from backend import plan_geometry, wall_model
 from backend.plan_reading import finished, floor_parts
-from backend.wall_model import DOOR, OUTSIDE, ROOM, STAIRS, WALL, WINDOW
+from backend.wall_model import BORDER, DOOR, KINDS, OUTSIDE, ROOM, STAIRS, WALL, WINDOW
 
 
 def sure(what: np.ndarray, by: float = 0.9) -> np.ndarray:
     """As if the net were `by` sure of each pixel."""
-    share = np.full((6, *what.shape), (1 - by) / 5, np.float32)
+    share = np.full((KINDS, *what.shape), (1 - by) / (KINDS - 1), np.float32)
     np.put_along_axis(share, what[None].astype(np.int64), by, 0)
     return share
 
@@ -36,6 +36,20 @@ class TestWhatTheNetSees(unittest.TestCase):
         size = (self.seen.rooms == self.left).sum() ** 0.5
         self.assertAlmostEqual(size, 2 * 116, delta=6)
         self.assertEqual((self.seen.inner == self.left).sum(), (2 * 108) ** 2)
+
+    def test_an_open_border_makes_two_rooms_with_a_way_between_them(self) -> None:
+        what = two_rooms_and_a_hall()
+        what[48:156, 156:164] = ROOM  # no wall between the left and the right one any more
+        self.assertEqual(wall_model.understood(sure(what), (640, 640)).count, 2)
+        share = sure(what)
+        share[:, 48:156, 154:166] = 0
+        share[ROOM, 48:156, 154:166], share[BORDER, 48:156, 154:166] = 0.55, 0.45  # nobody can be as sure of it as of a wall
+        seen = wall_model.understood(share, (640, 640))
+        self.assertEqual(seen.count, 3)
+        left, right = (int(seen.inner[200, x]) for x in (200, 440))
+        [border] = [o for o in seen.openings if o.kind == BORDER]
+        self.assertEqual((set(border.between), left != right), ({left, right}, True))
+        self.assertAlmostEqual(abs(border.a[1] - border.b[1]), 216, delta=12)
 
     def test_openings_know_their_rooms(self) -> None:
         doors = {frozenset(o.between): o for o in self.seen.openings if o.kind == DOOR}

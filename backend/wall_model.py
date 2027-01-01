@@ -21,8 +21,8 @@ from backend.plan_files import CORES
 
 Grey = np.ndarray
 Mask = np.ndarray
-OUTSIDE, ROOM, WALL, DOOR, WINDOW, STAIRS = range(6)
-KINDS = 6
+OUTSIDE, ROOM, WALL, DOOR, WINDOW, STAIRS, BORDER = range(7)  # BORDER: one room ends and the next begins without a wall, as between a kitchen and the living room it is open to
+KINDS = 7
 THINGS = ("", "bath", "kitchen", "bed", "seats", "table", "desks", "cupboard")  # what stands in a room tells what it is for
 FILE = Path(os.environ.get("OMNISPACE_WALL_MODEL", "") or Path(__file__).parent / "models" / "walls.onnx")
 SIDE = 1024  # pixels of the longer side that the net looks at
@@ -35,12 +35,13 @@ FAINT = float(os.environ.get("FAINT", 0.1))  # less than that between two pieces
 OPEN = float(os.environ.get("OPEN", 0.35))  # of the edge of a room
 LEAST_OPENING = float(os.environ.get("LEAST_OPENING", 0.4))  # of a usual door
 SPECK = float(os.environ.get("SPECK", 3))  # thicknesses of a wall: shorter pieces that stand alone are no walls
+THOUGHT = float(os.environ.get("THOUGHT", 1.5))  # an open border is nowhere drawn, so the net is never as sure of it as of a wall: it counts this much more
 JOIN = float(os.environ.get("JOIN", 0.35))  # of a usual door: gaps in an opening that are closed
 
 
 class Opening(NamedTuple):
-    """A door or a window: the line in the middle of the wall from one end to the other, in pixels of the picture that was given."""
-    kind: int  # DOOR or WINDOW
+    """A door, a window or an open border: the line in the middle of the wall from one end to the other, in pixels of the picture that was given."""
+    kind: int  # DOOR, WINDOW or BORDER
     a: Tuple[float, float]
     b: Tuple[float, float]
     between: Tuple[int, int]  # the numbers of the rooms on both sides, -1 is outside
@@ -92,7 +93,11 @@ def shares(picture: Grey, side: int = SIDE) -> Optional[np.ndarray]:
     for turn in TURNS:  # the same plan from several sides: what it sees each time is so, and the rest was chance
         said = net.run(None, {"ink": np.ascontiguousarray(np.rot90(small, turn))[None, None].astype(np.float32) / 255})[0][0]
         parts = [np.exp(some - some.max(0)) for some in (said[:KINDS], said[KINDS:]) if len(some)]  # two questions: what kind of place, and what stands there
-        total = total + np.rot90(np.concatenate([some / some.sum(0) for some in parts]), -turn, (1, 2))
+        some = [part / part.sum(0) for part in parts]
+        if len(said) < KINDS + len(THINGS):
+            some = [s_ := np.exp(said[:KINDS - 1] - said[:KINDS - 1].max(0)), s_[:1] * 0, np.exp(said[KINDS - 1:] - said[KINDS - 1:].max(0))]
+            some = [some[0] / some[0].sum(0), some[1], some[2] / some[2].sum(0)]
+        total = total + np.rot90(np.concatenate(some), -turn, (1, 2))
     return total / len(TURNS)
 
 
@@ -105,7 +110,8 @@ def understood(share: np.ndarray, shape: Tuple[int, int]) -> Seen:
     """What the sureness of each kind at each pixel means as rooms and openings."""
     high, wide = share.shape[1:]
     across, down = shape[1] / wide, shape[0] / high  # pixels of the picture for one of the net's
-    closed = share[WALL] + share[DOOR] + share[WINDOW]
+    share = np.concatenate([share[:BORDER], THOUGHT * share[BORDER:KINDS], share[KINDS:]])
+    closed = share[WALL] + share[DOOR] + share[WINDOW] + share[BORDER]
     inside = share[ROOM] + share[STAIRS]
     what = share[:KINDS].argmax(0)
     wall = _thickness(what == WALL)
@@ -115,7 +121,7 @@ def understood(share: np.ndarray, shape: Tuple[int, int]) -> Seen:
     core, count = _parted(free, closed, NECK * door, LEAST_ROOM * free.size)
     core, count = _closed_in(core, count, what == OUTSIDE, wall)
     rooms = _to_the_middle(core, what == OUTSIDE, 0.75 * wall + 3)
-    openings = [o for kind in (DOOR, WINDOW) for o in _openings(_joined(what == kind, wall, door), kind, core, share, wall) if max(abs(o.a[0] - o.b[0]), abs(o.a[1] - o.b[1])) > LEAST_OPENING * door]
+    openings = [o for kind in (DOOR, WINDOW, BORDER) for o in _openings(_joined(what == kind, wall, door), kind, core, share, wall) if max(abs(o.a[0] - o.b[0]), abs(o.a[1] - o.b[1])) > LEAST_OPENING * door]
     stands = share[KINDS:].argmax(0) if len(share) > KINDS else np.zeros_like(what)
     things = [{THINGS[k]: round(n / max(1, int((core == room).sum())), 3) for k, n in enumerate(np.bincount(stands[core == room], minlength=len(THINGS)).tolist()) if k and n} for room in range(count)]
     sure = [float(inside[core == n].mean()) for n in range(count)]

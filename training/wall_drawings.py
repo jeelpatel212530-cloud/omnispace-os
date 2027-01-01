@@ -1,5 +1,6 @@
 """
-Floor plans that never existed, drawn in the many ways of real ones, with the answer for each pixel: outside, room, wall, door, window or stairs, and what stands there.
+Floor plans that never existed, drawn in the many ways of real ones, with the answer for each pixel: outside, room, wall, door, window, stairs
+or the open border between two rooms, and what stands there.
 backend/wall_model.py learns from them (training/train_walls.py). Nothing here comes from anybody's drawing: the layouts are thrown with dice.
 
     python -m training.wall_drawings 12 sheet.png       a look at twelve of them
@@ -15,8 +16,8 @@ from typing import Any, Callable, Dict, List, NamedTuple, Optional, Tuple
 import cv2
 import numpy as np
 
-OUTSIDE, ROOM, WALL, DOOR, WINDOW, STAIRS = range(6)
-KINDS = 6
+OUTSIDE, ROOM, WALL, DOOR, WINDOW, STAIRS, BORDER = range(7)  # BORDER: one room ends and the next begins, and nothing is drawn there
+KINDS = 7
 NOTHING, BATH, KITCHEN, BED, SEATS, TABLE, DESKS, CUPBOARD = range(8)  # what stands in a room tells what it is for
 THINGS = 8
 Ink = int
@@ -83,7 +84,7 @@ def layout(luck: random.Random) -> Tuple[np.ndarray, List[bool]]:
                 boxes += _split(luck, part, small, most)
     else:
         boxes = _split(luck, (0, 0, w, d), small, most)
-    pad = 40
+    pad = 60
     grid = np.zeros((d + 2 * pad, w + 2 * pad), np.int32)
     for n, (x, y, bw, bd) in enumerate(boxes, 1):
         grid[pad + y:pad + y + bd, pad + x:pad + x + bw] = n
@@ -93,7 +94,7 @@ def layout(luck: random.Random) -> Tuple[np.ndarray, List[bool]]:
             if edge and len(np.unique(grid)) > 4:
                 grid[grid == luck.choice(edge)] = 0
         for _ in range(luck.choice((0, 0, 1, 2, 3))):  # rooms with a corner
-            pairs = [e for e in edges_of(grid) if e.one and e.two and e.end - e.start > 9]
+            pairs = [e for e in edges_of(grid) if e.one and e.two and e.end - e.start > 9 and ((grid == e.two).sum() * CELL * CELL < 5 or luck.random() < 0.3)]
             if pairs and len(np.unique(grid)) > 4:
                 e = luck.choice(pairs)
                 grid[grid == e.two] = e.one
@@ -108,7 +109,7 @@ def layout(luck: random.Random) -> Tuple[np.ndarray, List[bool]]:
         long = e.end - e.start
         a = e.start + (0 if luck.random() < 0.6 else luck.randint(0, long // 3))
         b = e.end - (0 if luck.random() < 0.6 else luck.randint(0, long // 3))
-        deep = luck.randint(10, 32)
+        deep = luck.randint(10, 32) if luck.random() < 0.75 else luck.randint(30, 55)  # or a place for the car
         ys, xs = (slice(e.at - deep, e.at) if not e.one else slice(e.at, e.at + deep), slice(a, b)) if e.level else (slice(a, b), slice(e.at - deep, e.at) if not e.one else slice(e.at, e.at + deep))
         if not grid[ys, xs].any():
             outdoor.append(int(grid.max()) + 1)
@@ -506,17 +507,34 @@ def drawing(seed: int, finish: bool = True) -> Tuple[np.ndarray, np.ndarray]:
         return (inner_wall if e.one and e.two and not a and not b else outer_wall) / 2
 
     kinds = [_kind(luck, int((grid == n).sum()) * CELL * CELL, outdoor[n - 1]) for n in range(1, len(outdoor) + 1)]
+    free = _borders(luck, edges, outdoor, kinds, [int((grid == n).sum()) * CELL * CELL for n in range(1, len(outdoor) + 1)]) if luck.random() < 0.65 else {}
     _rooms(s, place, spans, kinds, outdoor, max(outer_wall, inner_wall) / 2)
 
     thick, rails = np.zeros(s.ink.shape, np.uint8), np.zeros(s.ink.shape, np.uint8)
     inner_only = np.zeros(s.ink.shape, np.uint8)
     open_ends = _open_ends(luck, edges, spans, k) if luck.random() < 0.2 else []
-    holes = [h for h in holes if h.edge not in open_ends]
+    holes = [h for h in holes if h.edge not in open_ends and h.edge not in free]
+    borders = np.zeros(s.ink.shape, np.uint8)
     for e in edges:
         if e in open_ends:
             continue
         h = half(e)
         a, b, c = e.start * k, e.end * k, e.at * k
+        if e in free:  # at most a stump of wall at each end, and the line from one to the other is only thought
+            (p, q), seen = free[e], max(h, 0.13 * px)
+            p, q = a + p * px, b - q * px
+            one, two = ((p + ox, c + oy), (q + ox, c + oy)) if e.level else ((c + ox, p + oy), (c + ox, q + oy))
+            cv2.rectangle(borders, (round(one[0] - seen * (not e.level)), round(one[1] - seen * e.level)), (round(two[0] + seen * (not e.level)), round(two[1] + seen * e.level)), 1, -1)
+            how = luck.random()
+            if how < 0.3:  # the beam above, or where one floor ends
+                s.dashed(one, two, luck.uniform(0.08, 0.3) * px, luck.uniform(0.05, 0.15) * px) if how < 0.24 else s.line(one, two, wide=1)
+            for u, v in ((a, p), (q, b)):
+                if v - u > 1:
+                    box = (u - h, c - h, v, c + h) if e.level else (c - h, u - h, c + h, v)
+                    spot = [round(v) for v in (box[0] + ox, box[1] + oy, box[2] + ox, box[3] + oy)]
+                    for target in (thick, inner_only):
+                        cv2.rectangle(target, (spot[0], spot[1]), (max(spot[0], spot[2] - 1), max(spot[1], spot[3] - 1)), 1, -1)
+            continue
         box = (a - h, c - h, b + h, c + h) if e.level else (c - h, a - h, c + h, b + h)
         corner = [round(v) for v in (box[0] + ox, box[1] + oy, box[2] + ox, box[3] + oy)]
         target = rails if h <= rail / 2 + 0.01 and h < inner_wall / 2 else thick
@@ -537,9 +555,17 @@ def drawing(seed: int, finish: bool = True) -> Tuple[np.ndarray, np.ndarray]:
     rails[thick > 0] = 0
     _walls(s, thick > 0, inner_only > 0, way)
     _rails(s, rails)
+    if luck.random() < 0.4:  # a roof on posts
+        post = luck.uniform(0.06, 0.13) * px
+        for e in edges:
+            if bool(e.one) != bool(e.two) and outdoor[e.one + e.two - 1]:
+                for a in np.linspace(e.start, e.end, max(2, round((e.end - e.start) * CELL / 2.5) + 1)) * k:
+                    x, y = (a + ox, e.at * k + oy) if e.level else (e.at * k + ox, a + oy)
+                    s.box(x - post, y - post, 2 * post, 2 * post, fill=luck.choice((255, s.shade)))
 
     answer = np.where(place > 0, ROOM, OUTSIDE).astype(np.uint8)
     answer[(s.steps > 0) & (place > 0)] = STAIRS
+    answer[(borders > 0) & (place > 0)] = BORDER
     answer[(thick > 0) | (rails > 0)] = WALL
     look = (luck.choice(("arc", "arc", "arc", "arc", "arc", "dashed arc", "wedge", "open wedge", "line", "gap")), luck.choice((2, 2, 3, 4, 0, 1)))
     for h in holes:
@@ -549,7 +575,10 @@ def drawing(seed: int, finish: bool = True) -> Tuple[np.ndarray, np.ndarray]:
         area = slice(round(y), max(round(y) + 1, round(y + d))), slice(round(x), max(round(x) + 1, round(x + w)))
         answer[area] = h.kind
         s.ink[area] = 255
-        (_door if h.kind == DOOR else _window)(s, here, t, look)
+        if h.kind == WINDOW:
+            _window(s, here, t, look)
+        elif not _door(s, here, t, look):
+            answer[area] = BORDER
 
     _around(s, place, spans, edges, (ox, oy), k, kinds)
     answer[answer == ROOM] += 8 * s.things[answer == ROOM]  # kind of place + 8 x what stands there
@@ -569,6 +598,30 @@ def drawing(seed: int, finish: bool = True) -> Tuple[np.ndarray, np.ndarray]:
     if finish and luck.random() < 0.35:
         ink, answer = _on_a_sheet(np.ascontiguousarray(ink), np.ascontiguousarray(answer), luck)
     return _worse(np.ascontiguousarray(ink), np.ascontiguousarray(answer), luck) if finish else (ink, answer)
+
+
+def _borders(luck: random.Random, edges: List[Edge], outdoor: List[bool], kinds: List[str], sizes: List[float]) -> Dict[Edge, Tuple[float, float]]:
+    """
+    The kitchen that is open to the living room, the hall that goes over into it. They are rooms of their own for everybody who draws plans: what stands there tells it, and the
+    corners of the walls tell where one ends. For each such border how much wall is left at its two ends, in metres. What stands in both rooms (`kinds`) is chosen anew.
+    """
+    found: Dict[Edge, Tuple[float, float]] = {}
+    able = [e for e in edges if e.one and e.two and not outdoor[e.one - 1] and not outdoor[e.two - 1] and (e.end - e.start) * CELL > 1.1 and min(sizes[e.one - 1], sizes[e.two - 1]) > 3]
+    settled: List[int] = []
+    for _ in range(luck.choice((1, 1, 2, 2, 3, 4))):
+        able = [e for e in able if e not in found]
+        if not able:
+            break
+        near = [e for e in able if e.one in settled or e.two in settled]  # kitchen, table and sofa in one large space
+        e = luck.choice(near) if near and luck.random() < 0.6 else max(luck.sample(able, min(3, len(able))), key=lambda e: e.end - e.start)
+        long = (e.end - e.start) * CELL
+        found[e] = tuple(0.0 if luck.random() < 0.55 else luck.uniform(0.1, 0.32) * long for _ in range(2))  # type: ignore[assignment]
+        small, large = sorted((e.one, e.two), key=lambda n: sizes[n - 1])
+        for n, choice in ((small, ("kitchen", "kitchen", "kitchen", "table", "", "cupboards", "stairs")), (large, ("sofa", "sofa", "sofa", "table", "", "kitchen"))):
+            if n not in settled:
+                kinds[n - 1] = luck.choice(choice)
+                settled.append(n)
+    return found
 
 
 def _open_ends(luck: random.Random, edges: List[Edge], spans: List[Tuple[slice, slice]], k: float) -> List[Edge]:
@@ -640,7 +693,7 @@ _ON_SHEETS = ("PROJECT", "NEW ACADEMIC BLOCK", "DRAWN BY", "DATE", "SCALE 1:100"
 
 def _kind(luck: random.Random, size: float, outdoor: bool) -> str:
     if outdoor:
-        return luck.choice(("", "", "table", "tiles"))
+        return luck.choice(("", "", "table", "tiles", "tiles"))
     if size < 2:
         return luck.choice(("", "cupboards", "bath"))
     if size < 7:
@@ -665,7 +718,7 @@ def _rooms(s: Sheet, place: np.ndarray, spans: List[Tuple[slice, slice]], kinds:
         if filled and luck.random() < 0.8:
             s.ink[part][where] = luck.randint(175, 250)
         if luck.random() < floors or kind == "tiles":
-            _hatch(s, where, luck.choice(("tiles", "tiles", "planks", "planks upright", "dots", "/")), luck.choice((0.12, 0.2, 0.3, 0.45, 0.6)) * m, luck.choice((s.shade, 120, 170, 200)), (part[0].start, part[1].start))
+            _hatch(s, where, luck.choice(("planks", "planks upright", "planks", "planks upright", "tiles") if outdoor[n - 1] else ("tiles", "tiles", "planks", "planks upright", "dots", "/")), luck.choice((0.12, 0.2, 0.3, 0.45, 0.6)) * m, luck.choice((s.shade, 120, 170, 200)), (part[0].start, part[1].start))
         if not furnished:
             continue
         if where.sum() < 0.9 * w * d:  # a room with a corner: its largest half is enough
@@ -719,7 +772,8 @@ def _rails(s: Sheet, rails: np.ndarray) -> None:
         s.ink[(rails > 0) & (core == 0)] = s.shade
 
 
-def _door(s: Sheet, h: Hole, t: float, look: Tuple[str, int]) -> None:
+def _door(s: Sheet, h: Hole, t: float, look: Tuple[str, int]) -> bool:
+    """False where it is only a gap in the wall without a door in it."""
     luck, long = s.luck, h.end - h.start
     for a in (h.start, h.end):  # the ends of the wall
         s.line((a, h.at - t), (a, h.at + t)) if h.level else s.line((h.at - t, a), (h.at + t, a))
@@ -731,11 +785,11 @@ def _door(s: Sheet, h: Hole, t: float, look: Tuple[str, int]) -> None:
             for side in (-t, t):
                 a, b = ((h.start, h.at + side), (h.end, h.at + side)) if h.level else ((h.at + side, h.start), (h.at + side, h.end))
                 s.dashed(a, b, 0.1 * s.px, 0.08 * s.px)  # never two whole lines: that is what a hollow wall looks like
-        return
+        return False
     if how == "sliding":
         for a, b, side in ((h.start, h.start + long * 0.55, -0.4 * t), (h.start + long * 0.45, h.end, 0.4 * t)):
             s.line((a, h.at + side), (b, h.at + side), wide=s.thin + 1) if h.level else s.line((h.at + side, a), (h.at + side, b), wide=s.thin + 1)
-        return
+        return True
     if luck.random() < 0.2:  # the sill
         for side in (-t, t):
             s.line((h.start, h.at + side), (h.end, h.at + side)) if h.level else s.line((h.at + side, h.start), (h.at + side, h.end))
@@ -766,6 +820,7 @@ def _door(s: Sheet, h: Hole, t: float, look: Tuple[str, int]) -> None:
         elif how == "wedge":
             p, q = ((middle[0], middle[1] + side * leaf), (middle[0] + way * leaf, middle[1])) if h.level else ((middle[0] + side * leaf, middle[1]), (middle[0], middle[1] + way * leaf))
             s.line(p, q)
+    return True
 
 
 def _window(s: Sheet, h: Hole, t: float, look: Tuple[str, int]) -> None:
@@ -951,7 +1006,7 @@ def smaller(answer: np.ndarray, size: Tuple[int, int]) -> np.ndarray:
     """Thin walls stay when the picture gets smaller: a place is wall when a good part of it is."""
     way = cv2.INTER_AREA if size[0] < answer.shape[1] else cv2.INTER_LINEAR
     parts = np.stack([cv2.resize((answer % 8 == k).astype(np.float32), size, interpolation=way) for k in range(KINDS)])
-    parts[2:5] *= 1.9
+    parts[[WALL, DOOR, WINDOW, BORDER]] *= 1.9
     kinds = parts.argmax(0).astype(np.uint8)
     return kinds + 8 * cv2.resize(answer // 8, size, interpolation=cv2.INTER_NEAREST) * (kinds == ROOM)
 
@@ -960,7 +1015,7 @@ def main() -> None:
     count, file = int(sys.argv[1]), sys.argv[2]
     first = int(sys.argv[3]) if len(sys.argv) > 3 else 0
     shown: List[Any] = []
-    colours = np.array([[255, 255, 255], [225, 245, 225], [40, 40, 40], [60, 60, 230], [230, 150, 40], [200, 90, 200]], np.uint8)
+    colours = np.array([[255, 255, 255], [225, 245, 225], [40, 40, 40], [60, 60, 230], [230, 150, 40], [200, 90, 200], [0, 170, 255]], np.uint8)
     for seed in range(first, first + count):
         ink, answer = drawing(seed)
         pair = []

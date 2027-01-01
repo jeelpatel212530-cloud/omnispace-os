@@ -111,14 +111,16 @@ def learn(file: Path, hours: float, workers: int, steps: int, rate: float) -> No
             own = {k: v.cpu() for k, v in net.state_dict().items()}
             for some in (kept["net"], mean):
                 for name in ("out.weight", "out.bias"):
-                    some[name] = torch.cat([some[name], 0.1 * own[name][len(some[name]):]])
+                    new = len(own[name]) - len(some[name])  # kinds of places come before the things in them
+                    at = len(own[name]) - 4 * THINGS - new
+                    some[name] = torch.cat([some[name][:at], 0.1 * own[name][at:at + new] - (3 if name == "out.bias" else 0), some[name][at:]])
             last = [n for n, (name, _) in enumerate(net.named_parameters()) if name.startswith("out.")]
             kept["optimizer"]["state"] = {k: v for k, v in kept["optimizer"]["state"].items() if k not in last}
         net.load_state_dict(kept["net"])
         optimizer.load_state_dict(kept["optimizer"])
     mean = {k: v.to(device) for k, v in mean.items()}
     done = int(kept.get("step", 0))
-    weight = torch.tensor([0.6, 0.7, 1.5, 2.0, 1.8, 1.5], device=device)
+    weight = torch.tensor([0.6, 0.7, 1.5, 2.0, 1.8, 1.5, 2.5], device=device)
     loader = iter(torch.utils.data.DataLoader(Drawings(int(kept.get("next", 0))), BATCH, num_workers=workers, prefetch_factor=4))
     begun, told, total, seen = time.time(), time.time(), 0.0, 0
     net.train()
@@ -176,7 +178,7 @@ def check(file: Path, count: int) -> None:
             a, b = (kinds == k, answer % 8 == k) if k < KINDS else ((things == k - KINDS) & (answer % 8 != 0), (answer // 8 == k - KINDS) & (answer % 8 != 0))
             both[k] += (a & b).sum()
             either[k] += (a | b).sum()
-    names = ("outside", "room", "wall", "door", "window", "stairs", "nothing", "bath", "kitchen", "bed", "seats", "table", "desks", "cupboard")
+    names = ("outside", "room", "wall", "door", "window", "stairs", "border", "nothing", "bath", "kitchen", "bed", "seats", "table", "desks", "cupboard")
     print("the same of both:", {name: round(float(a / max(1, b)), 3) for name, a, b in zip(names, both, either)})
 
 

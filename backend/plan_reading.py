@@ -25,7 +25,8 @@ UNITS = (1.0, 0.001, 0.01, 0.0254, 0.3048)  # metres in one step of a drawing: m
 USUAL_ROOM = 50.0  # square metres, half of a floor lies in rooms at least as large; the last thing to go by, when nothing says how large a drawing is
 DOOR = 0.95  # metres; the usual door, when a drawing does not say how large it is
 SURELY_READ = 0.9  # of the names that were read at least that surely, nearly none was wrong (tests/plan_words_exam.py)
-A_DOOR = 3  # the number of a door in backend/wall_model.py
+A_DOOR, A_BORDER = 3, 6  # the numbers of a door, and of two rooms that are open to each other, in backend/wall_model.py
+SURE_BORDER = 0.3
 SURE_DOOR = 0.6  # of the doors that were seen less surely, many are none
 AT_THE_WALL = 0.7  # metres between a door that was seen and the wall it belongs to
 ON_ONE_SHEET = 12  # rooms that a model sees at once
@@ -501,7 +502,7 @@ def floor_parts(sheet: Dict[str, Any], names: Dict[int, Tuple[str, str]], floor:
 def _doors_of_the_drawing(sheet: Dict[str, Any], parts: List[Dict[str, Any]], corner: Tuple[float, float], metre: float) -> None:
     """Each door that was seen goes to the room beside it, or to one of two: the one that is no corridor, and of two rooms the smaller."""
     for kind, x0, y0, x1, y1, sure in sheet.get("openings") or ():
-        if kind != A_DOOR or sure < SURE_DOOR:
+        if sure < {A_DOOR: SURE_DOOR, A_BORDER: SURE_BORDER}.get(kind, 2):
             continue
         x0, x1 = sorted(((x0 - corner[0]) / metre, (x1 - corner[0]) / metre))
         y0, y1 = sorted(((y0 - corner[1]) / metre, (y1 - corner[1]) / metre))
