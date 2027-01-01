@@ -10,7 +10,7 @@ Jeel asked that an architect's detailed plans in 2D, with rooms, pipes, wiring a
 - Every value keeps where it comes from (`drawing`, `joined`, `you`, `assumed`), and the page shows it. A guess must never be called "from the drawing": `TestIn3D` in `tests/test_architect.py` checks that, after it had happened once.
 - Files are kept byte for byte, in pieces that are encrypted with the key of the institution (`architect_store.py`), in the same table as the pictures for the 3D view.
 - It was tried with an invented house (`scripts/architect_sample.py`, `architect_sample_3d.py`) and with no real architect's file. Names of layers of other offices will be missing in `architect_layers.py`; people can say on the page what a layer is.
-- IFC needs `ifcopenshell`, which is not installed by itself. Its browser check is left out where it is missing.
+- IFC needs `ifcopenshell`. It is among the packages for the tests (`requirements-dev.txt`) and not among those of a server; there IFC is refused with a sentence about GLB.
 
 ## 31 December 2026: every part of the 3D can be changed, and it is sharper and smoother
 

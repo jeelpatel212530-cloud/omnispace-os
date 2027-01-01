@@ -6,3 +6,5 @@ ruff
 mypy
 bandit
 pip-audit
+# shows IFC models (docs/from_an_architect.md). Servers do not need it
+ifcopenshell>=0.9,<1
