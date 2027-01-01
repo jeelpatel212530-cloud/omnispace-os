@@ -134,6 +134,8 @@ def _on_days(text: str) -> "set[str]":
     return found | set(_WEEK) if re.search(r"\b(?:daily|every\s+day)\b", text, re.I) else found
 
 
+_UNTIL_ON = re.compile(r"\bfrom\s+(\d{1,2}:\d\d)\s+to\s+(\d{1,2}:\d\d)\s+on\s+([a-z]+(?:\s+to\s+[a-z]+)?)\s*(?:,\s*|\s+and\s+|,\s*and\s+|\s+but\s+)(?:only\s+)?until\s+(\d{1,2}:\d\d)\s+on\s+([a-z]+days?)\b", re.I)
+_ONLY_FROM = re.compile(r"\b(?:every\s+day|daily)\s+from\s+(\d{1,2}:\d\d)\s+to\s+(\d{1,2}:\d\d),\s*(?:but\s+|and\s+)?on\s+([a-z]+days?)\s+(?:only\s+)?from\s+(\d{1,2}:\d\d)(?!\s+(?:to|until|till))", re.I)
 _CLOSES_EARLIER = re.compile(r"\bopens\s+at\s+(\d{1,2}:\d\d)\s+and\s+closes\s+at\s+(\d{1,2}:\d\d),\s*(?:but\s+|and\s+)?on\s+([a-z]+days?)\s+(?:already\s+|only\s+)?at\s+(\d{1,2}:\d\d)", re.I)
 
 
@@ -143,6 +145,8 @@ def within_the_hours(question: str, passages: Sequence[str]) -> List[str]:
     if len(asked) != 1 or len(days) > 1 or not IS_IT_THEN.search(re.split(r"(?<=[.!])\s+", question.strip())[-1]) or re.search(r"\b(?:today|tomorrow|tonight|holidays?)\b", question, re.I):
         return []
     at, asks = _minutes(asked[0]), _stems(re.sub(rf"\b{_A_DAY}\b", " ", question, flags=re.I)) - {"open", "mornin", "aftern", "evenin", "half", "past", "pick", "return", "quarte", "to", "at", "can", "come", *(w[:6] for w in ("one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "collect", "fetch", "bring", "back"))}
+    passages = [_UNTIL_ON.sub(r"from \1 to \2 on \3, and on \5 from \1 to \4", text) for text in passages]  # "from 8:30 to 21:00 on weekdays and until 16:00 on Saturdays"
+    passages = [_ONLY_FROM.sub(r"every day from \1 to \2, and on \3 from \4 to \2", text) for text in passages]  # "every day from 7:45 to 22:30, on Sundays from 11:00"
     passages = [_CLOSES_EARLIER.sub(r"from \1 to \2, and on \3 from \1 to \4", text) for text in passages]  # "opens at 9:40 and closes at 17:20, on Wednesdays already at 13:00"
     theirs = [(len(asks & _stems(text)), text) for text in passages if _HOURS.search(text)]
     best = max((n for n, _ in theirs), default=0)
@@ -153,6 +157,8 @@ def within_the_hours(question: str, passages: Sequence[str]) -> List[str]:
         return []
     parts = [(found, _on_days(part)) for s in lines for part in re.split(r"[,;]\s*(?:and\s+)?(?=on\b)|\s+and\s+(?=on\b)", s) for found in _HOURS.findall(part)]
     hours = [h for h, on in parts if days <= on] if days else [h for h, _ in parts]
+    if len(hours) == 2 and days:  # every day, and another time on this one
+        hours = [h for h, on in parts if on == days] or hours
     if len(hours) != 1 or days and len(parts) > 1 and not all(on for _, on in parts) and not (len(parts) == 2 and not parts[0][1] and parts[0][0][:2] == parts[1][0][:2]):
         return []
     opens, closes = int(hours[0][0]) * 60 + int(hours[0][1]), int(hours[0][2]) * 60 + int(hours[0][3])

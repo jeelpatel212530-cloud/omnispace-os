@@ -104,6 +104,40 @@ def on_which_date(question: str, year: int, passages: Sequence[str]) -> List[str
     return []
 
 
+_NO_WORD = {"when", "what", "which", "date", "until", "does", "must", "have", "last", "days", "weeks", "after", "before", "first", "will", "they", "your", "that", "this", "with", "from", "about"}
+
+
+def from_my_date(question: str, year: int, passages: Sequence[str]) -> List[str]:
+    """ "My internship starts on 1 June. When must the contract be in?", when it is handed in three weeks before you begin; "I borrowed a book on 4 January. When is it due?", when it is for 21 days."""
+    dates = re.findall(rf"\b{_DATE}\b", in_digits(question), re.I)
+    asks = re.split(r"(?<=[.!])\s+", question.strip())[-1]
+    if len(dates) != 1 or re.search(r"\bnotice\b", question, re.I) or not re.search(r"\b(?:when|which\s+(?:date|day)|what\s+(?:date|day)|how\s+long|until|till|by)\b", asks, re.I) or not re.search(r"\b(?:when|which|what|how)\b", asks, re.I):
+        return []
+    def stems(text: str) -> set[str]:
+        return {w.removesuffix("s")[:5] for w in re.findall(r"[a-z]{4,}", text.lower())} - {w.removesuffix("s")[:5] for w in _NO_WORD} - {m[:5] for m in _MONTHS}
+
+    found = []
+    for title, s in ((re.split(r"[.\n]", passage.strip())[0], s) for passage in passages for s in _each_sentence([passage])):
+        spans = re.findall(rf"\b{_LENGTH}\b(?:\s+(before|ahead|earlier|after|later|from))?", s, re.I)
+        if len(spans) != 1 or re.search(rf"\b{_DATE}\b", s, re.I):
+            continue
+        n, unit, side = spans[0]
+        keeps = bool(re.search(rf"\bfor\s+(?:up\s+to\s+)?{n}\s+{unit}\b", s, re.I) and re.search(r"\b(?:borrow\w*|lent|lend|kept|keep|rent\w*)\b", s + " " + question, re.I))
+        if not side and not keeps or re.search(r"\b(?:can|may)\s+(?:try|apply)\s+again\b|\bworking\s+days\b", s, re.I):
+            continue
+        shared = 2 * len(stems(s) & stems(asks)) + len(stems(s) & stems(question)) + (len(stems(title) & stems(question)) if stems(s) & stems(question) else 0)
+        if shared:
+            found.append((shared, n, unit, side.lower() in ("before", "ahead", "earlier")))
+    best = max((f[0] for f in found), default=0)
+    top = [f for f in found if f[0] == best]
+    if len(top) != 1:
+        return []
+    _, n, unit, back = top[0]
+    (day, month), = dates
+    then = _moved(day, month, n, unit, back, year)
+    return [f"{n} {unit} {'before' if back else 'after'} {day} {month.title()} is {then.day} {_MONTHS[then.month - 1].title()}."] if then else []
+
+
 def notice_until(question: str, year: int, passages: Sequence[str]) -> List[str]:
     """ "I give notice on 20 March. Until when do I pay?", when one gives notice by the 15th for the end of the next month: the 15th is over, so it is the end of May."""
     told = re.search(rf"\b{_DATE}\b", in_digits(question), re.I)
@@ -333,4 +367,4 @@ def at_most_for_all(question: str, passages: Sequence[str]) -> List[str]:
 
 
 def what_is_left(question: str, year: int, passages: Sequence[str]) -> List[str]:
-    return nth_weekday(question, year, passages) or notice_until(question, year, passages) or after_the_next(question, year, passages) or enough_right(question, passages) or at_most_for_all(question, passages) or on_which_weekday(question, passages) or before_closing(question, passages) or all_of_them(question, passages) or points_lost(question, passages) or with_a_repeat(question, passages) or bring_your_own(question, passages) or missing(question, passages) or still_fit(question, passages) or still_allowed(question, passages) or on_which_date(question, year, passages) or earned(question, passages)
+    return nth_weekday(question, year, passages) or notice_until(question, year, passages) or from_my_date(question, year, passages) or after_the_next(question, year, passages) or enough_right(question, passages) or at_most_for_all(question, passages) or on_which_weekday(question, passages) or before_closing(question, passages) or all_of_them(question, passages) or points_lost(question, passages) or with_a_repeat(question, passages) or bring_your_own(question, passages) or missing(question, passages) or still_fit(question, passages) or still_allowed(question, passages) or on_which_date(question, year, passages) or earned(question, passages)

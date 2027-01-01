@@ -100,6 +100,9 @@ class TestTheSameForEach(unittest.TestCase):
         self.assertIn("still between", within_the_hours("Is the reading room open on Wednesday at 11 am?", maps)[0])
         self.assertTrue(within_the_hours("It is Wednesday, 2 pm. Is the reading room with the maps still open?", maps)[0].endswith("too late."))
         for question, text, total in (
+            ("How much is one instalment if I pay in four?", "The fee is 34,000 rupees a semester.", "8500 rupees each."),
+            ("I need 300 grams of yarn. What does it cost?", "Yarn costs 90 rupees for 100 grams.", "270 rupees."),
+            ("Three books are five days late. What do I owe?", "Every day late costs 4 rupees a book.", "60 rupees."),
             ("How much is tea if I bring my own cup?", "Whoever brings a cup of their own pays 5 rupees less for tea, which costs 20 rupees.", "15 rupees."),
             ("How much cheaper is half of a flat than a single room?", "A flat for two costs 8,400 rupees a month together, a single room 5,000 rupees.", "800 rupees more."),
         ):
@@ -112,6 +115,12 @@ class TestTheSameForEach(unittest.TestCase):
         ):
             self.assertTrue((worked_out(question, sources) or [""])[0].endswith(total), question)
         self.assertEqual(worked_out("How much is tea?", ["Whoever brings a cup of their own pays 5 rupees less for tea, which costs 20 rupees."]), [])
+        library, studio = ["Library. It is open from 8:30 to 21:00 on weekdays and until 16:00 on Saturdays."], ["Weaving studio. The studio is open every day from 7:45 to 22:30, on Sundays from 11:00."]
+        for question, text, end in (
+            ("Is the library open on Saturday at 5 pm?", library, "too late."), ("Is the library open on Saturday at 3 pm?", library, "and 16:00."), ("Is the library open on Monday at 5 pm?", library, "and 21:00."),
+            ("Is the weaving studio open on Sunday at 10 am?", studio, "too early."), ("Is the weaving studio open on Monday at 10 am?", studio, "and 22:30."),
+        ):
+            self.assertTrue(within_the_hours(question, text)[0].endswith(end), question)
         camp = ["High camp. The camp takes place from 17 to 24 May.", "Whoever withdraws before 1 May gets everything back, after that only half."]
         self.assertIn("after 1 May", dates_compared("I withdraw from the high camp on 5 May. How much do I get back?", camp)[0])  # not "before 24 May, so that is in time"
         self.assertEqual(dates_compared("My certificate is from 2 March. Is it good enough for the camp?", camp[:1]), [])

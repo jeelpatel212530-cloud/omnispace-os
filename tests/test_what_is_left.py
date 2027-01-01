@@ -81,6 +81,17 @@ class TestWhatIsLeft(unittest.TestCase):
         self.assertEqual(in_these_months("What does the heating cost in April?", flats), ["April is not among the months from November to February."])
         self.assertEqual(in_these_months("Is there a bus in April?", flats), [])
 
+    def test_a_day_that_is_counted_from_ones_own_date(self) -> None:
+        library = "Library. Students borrow up to eight books for 21 days. A lost book is paid at its full price."
+        work = "Internship. Every student does an internship of eight weeks after the fourth semester. The contract is handed in three weeks before you begin. The report has 12 pages and is due ten days after the last day."
+        for question, day in (
+            ("I borrowed a book on 4 January. When is it due?", "25 January"), ("My internship starts on 1 June. When must the contract be in?", "11 May"), ("My internship ends on 25 July. When is the report due?", "4 August"),
+            ("The last exam is on 3 May. When do we get our results?", "24 May"),
+        ):
+            self.assertTrue(what_is_left(question, 2027, [library, work, "Exam rules. Results come out 21 days after the last exam."])[0].endswith(f" is {day}."), question)
+        self.assertEqual(what_is_left("I lost a book on 4 January. What do I pay?", 2027, [library]), [])
+        self.assertEqual(what_is_left("The canteen was closed on 4 January. When does it open again?", 2027, [library, work]), [])
+
     def test_until_when_one_pays_after_giving_notice(self) -> None:
         rule = ["Student flats. Whoever wants to leave gives notice by the 15th for the end of the next month."]
         for day, until in (("20 March", "31 May"), ("10 March", "30 April"), ("20 December", "29 February"), ("15 December", "31 January")):

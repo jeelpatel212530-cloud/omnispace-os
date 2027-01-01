@@ -599,6 +599,8 @@ def worked_out(question: str, sources: Sequence[str]) -> List[str]:
     Two ways in which prices are written and that a small model gets wrong: "The first set costs 850 rupees and every further set 620 rupees" for three
     sets, and "60 rupees for every 15 minutes" for 30 minutes.
     """
+    if part := _one_part_of_it(question, sources) or _late_for_each(question, sources):
+        return part
     if mine := _less_for_me(question, sources):
         return mine
     if not _PRICE.search(question) or re.search(r"\b(?:get|money|paid)\s+back\b|\brefund", question, re.I):
@@ -688,9 +690,9 @@ def worked_out(question: str, sources: Sequence[str]) -> List[str]:
         if free and len(many) == 1 and not re.search(r"\bdirty\b|\bunwashed\b|\blost\b|\bbroken\b", question, re.I):
             n, none, more = many[0], int(free[1]), int(free[2])
             return [f"{none} are free, so {n} of them cost {max(0, n - none)} times {more} = {max(0, n - none) * more} rupees."]
-        for price, step, unit in re.findall(r"(\d+)\s*rupees\s+(?:for|per)\s+(?:every|each)?\s*(\d+)\s*(minutes|hours|days|weeks|kilograms|pages|kilometres)", text, re.I):
-            for n, theirs in asked:
-                if theirs == unit_at(unit) and theirs and n.isdigit() and int(step) and int(n) % int(step) == 0 and int(n) > int(step):
+        for price, step, unit in re.findall(r"(\d+)\s*rupees\s+(?:for|per)\s+(?:every|each)?\s*(\d+)\s*(minutes|hours|days|weeks|kilograms|pages|kilometres|grams|metres|litres|sheets)\b", text, re.I):
+            for n, theirs in asked if unit_at(unit) else re.findall(rf"\b(\d{{1,5}})\s+({unit})\b", in_digits(question), re.I):
+                if theirs == (unit_at(unit) or unit) and theirs and n.isdigit() and int(step) and int(n) % int(step) == 0 and int(n) > int(step):
                     return [f"{n} {unit} are {int(n) // int(step)} times {step} {unit}, so {int(n) // int(step)} times {price} rupees = {int(n) // int(step) * int(price)} rupees."]
         # "140 rupees an hour" for three hours, and "Breakfast costs 40 rupees" for three people
         for price, unit, each in re.findall(r"(\d+)\s*rupees\s+(?:an?|per|each|for\s+(?:an?|each|every))\s+(minute|hour|day|week|month|year|kilogram|night)(\s+each\b)?", text, re.I):
@@ -780,6 +782,34 @@ def _half_of_it(question: str, sources: Sequence[str]) -> List[str]:
             if asked[3] and not other:
                 return []
             return [f"Half of {whole[1]} rupees are {half} rupees" + (f", and {other[1]} rupees are {abs(int(other[1]) - half)} rupees {'more' if int(other[1]) > half else 'less'}." if other else ".")]
+    return []
+
+
+def _one_part_of_it(question: str, sources: Sequence[str]) -> List[str]:
+    """ "How much is one instalment if I pay in four?", when the fee is 34,000 rupees."""
+    asks = in_digits(question).lower()
+    if not re.search(r"\b(?:1|one|each|an?|every|per)\s+(?:single\s+)?(?:instal?lments?|parts?|rates?|payments?)\b", asks):
+        return []
+    parts = re.search(r"\b(?:in|into|of)\s+(\d{1,2})\b", asks) or next((m for s in sources if (m := re.search(r"\b(?:in|into)\s+(\d{1,2})\s+(?:equal\s+)?(?:instal?lments?|parts?|rates?|payments?)\b", in_digits(s), re.I))), None)
+    fees = {int(n) for s in sources for n in re.findall(r"\b(?:fee|course|price|trip|rent|it)\s+(?:is|costs?)\s+(\d+)\s*rupees\b", digits(s), re.I)}
+    if not parts or len(fees) != 1 or not 1 < int(parts[1]) < 13:
+        return []
+    fee = fees.pop()
+    return [f"{fee} rupees in {parts[1]} parts are {round(fee / int(parts[1]), 2):g} rupees each."]
+
+
+def _late_for_each(question: str, sources: Sequence[str]) -> List[str]:
+    """ "Three books are five days late. What do I owe?", when every day late costs 4 rupees a book."""
+    asks = in_digits(question).lower()
+    late = re.search(r"\b(\d{1,3})\s+(day|week|hour)s?\s+(?:too\s+)?late\b", asks)
+    if not late:
+        return []
+    for s in sources:
+        each = re.search(rf"\b(?:every|each|an?)\s+{late[2]}\s+(?:too\s+)?late\s+costs?\s+(\d+)\s*rupees(?:\s+(?:an?|per|for\s+each|for\s+every|each)\s+([a-z]{{3,}}))?", digits(s), re.I)
+        if each:
+            many = re.search(rf"\b(\d{{1,3}})\s+(?:[a-z]+\s+)?{each[2]}s\b", asks) if each[2] else None
+            n, one = int(many[1]) if many else 1, int(late[1]) * int(each[1])
+            return [f"{late[1]} {late[2]}s at {each[1]} rupees are {one} rupees" + (f", and for {n} {each[2]}s {n} times {one} = {n * one} rupees." if n > 1 else ".")]
     return []
 
 
