@@ -33,7 +33,7 @@ flowchart LR
 | Tokens, time, cost, limits a day | For each call, without what was asked. The admin sees the sums | `ai_usage_log` |
 | Versions of the instructions | Each has a number; a test notices a changed text without a new one | `prompts.py`, `test_ai_models` |
 | Checked answers | A building goes through `check_spec`, a task through a typed form; a number that nobody said is thrown away; a sentence that claims a booking is not shown | `building_plans.py`, `supervisor.py`, `assistant.py` |
-| Orders hidden in documents | Sentences that give orders to a model are taken out before a model or a reader gets them, and the tools can only read | `knowledge.py`, `test_knowledge` |
+| Orders hidden in documents | Sentences that give orders to a model are taken out before a model or a reader gets them, found by their words (`prompts.py`) and by their meaning, learned from some 660 examples (`orders_in_documents.py`); and the tools can only read | `knowledge.py`, `test_knowledge` |
 | Personal data | Attendance never goes to any model. To a service outside go only sentences whose every word is known to be harmless | `outside_words.py`, `test_assistant`, `test_cloud_choice` |
 | Meaning of texts | Embeddings from the own model, kept encrypted beside the text, compared in memory | `knowledge.py` |
 
