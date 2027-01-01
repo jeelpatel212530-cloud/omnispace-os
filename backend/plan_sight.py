@@ -8,7 +8,6 @@ Works on grey pictures as numpy arrays, white paper and dark lines. Runs in a se
 from __future__ import annotations
 
 import itertools
-import math
 import time
 from typing import Dict, List, NamedTuple, Optional, Sequence, Tuple
 
@@ -27,7 +26,6 @@ Box = Tuple[float, float, float, float]  # x, y, w, d in pixels
 SIDE = 1600  # pixels of the longer side that are looked at
 FINE = 2600  # and what is kept to read the names in, when the picture is that large
 FINER = 1900  # and the same in the look that sees fine lines better
-MANY_MORE = 1.6  # times as many rooms as the net sees, and the rules are no longer asked: on tidy drawings no attempt of theirs finds more than the net
 DOUBT = 0.4  # from here on the net is not asked: it was undecided on 60 to 72 % of two sketches by hand, and on 1 to 22 % of 40 real plans
 ENOUGH = 45.0  # seconds after which no further look is begun: backend/plan_files.py stops everything after 75
 BIG = 3600  # and what is kept of a larger picture, to look at a part of it once more
@@ -693,10 +691,6 @@ def _ring(mask: Mask, by: int) -> Mask:
     return mask & ~inner[by:-by, by:-by]
 
 
-class _Crumbs(Exception):
-    """The rules find far more rooms than the net: they take furniture for walls, and going on would only cost time."""
-
-
 def find(picture: Grey, is_flat: bool = False) -> List[Found]:
     """Each plan on the sheet. `is_flat`: made by a program, so there is no table, shadow or crooked paper."""
     big = fitted(picture, BIG) if max(picture.shape) > BIG else picture
@@ -715,14 +709,7 @@ def find(picture: Grey, is_flat: bool = False) -> List[Found]:
             looks[way] = _with_shadows(found, _look(big, whole, 0, True, way)) if shadow and way in ("", "soft") else found
         return looks[way]
 
-    def rules_are_right(net: List[Found]) -> bool:
-        try:
-            looks["most"] = _look(big, whole, 0, way="most", most=MANY_MORE * sum(len(one.rooms) for one in net) + 4)
-        except _Crumbs:
-            return False
-        return _net_sees_the_same(net, looks["most"]) or _nothing_is_left(looks["most"])
-
-    if by_net and not rules_are_right(by_net):
+    if by_net and not (_has_only_large_pieces(big) and _nothing_is_left(look("most"))):
         found = by_net
     elif (clear := _within_filled_walls(big, whole, look("" if is_flat else "most"))) is not None:
         found = clear
@@ -837,23 +824,11 @@ def _in_the_picture(plans: List[Found]) -> List[List[Box]]:
     return [[((x / p.place[2]) + p.place[0], (y / p.place[2]) + p.place[1], w / p.place[2], h / p.place[2]) for x, y, w, h in room] for p in plans for room in p.rooms]
 
 
-def _net_sees_the_same(by_net: List[Found], by_rules: List[Found]) -> bool:
-    """
-    Whether the drawing is so tidy that the rules can be trusted: then they see every line, also where the net is not sure. What the net takes for one room may be two or three
-    of theirs, if these fill it. On 32 invented drawings both ways were equally good, on 40 real plans the net was three times as good: so nearly all of it must fit.
-    """
-    one, two = _in_the_picture(by_net), _in_the_picture(by_rules)
-    if not one or not two:
-        return False
-    seen = [any(_alike(a, b) > 0.6 for a in one) for b in two]
-    met = 0
-    for a in one:
-        inside = [n for n, b in enumerate(two) if (share := sum(_shared(p, q) for p in a for q in b)) > 0.85 * _size(b) and share > 0.12 * _size(a)]
-        parts = 2 <= len(inside) <= 3 and sum(_size(two[n]) for n in inside) > 0.8 * _size(a)
-        for n in inside if parts else ():
-            seen[n] = True
-        met += parts or any(_alike(a, b) > 0.6 for b in two)
-    return sum(seen) >= 0.85 * len(two) and met >= 0.5 * len(one)
+def _has_only_large_pieces(big: Grey) -> bool:
+    """Whether the lines hang together in a few large pieces, as on a bare sketch. Words and furniture are small pieces of their own. This is quick, and spares most plans the look by the rules."""
+    _, _, facts, _ = cv2.connectedComponentsWithStats(ink_of(big).astype(np.uint8), connectivity=8)
+    sides, sizes = facts[1:, 2:4].max(1), facts[1:, 4]
+    return bool(sizes[sides > 0.1 * max(big.shape)].sum() > 0.97 * sizes.sum() > 0)
 
 
 def _nothing_is_left(by_rules: List[Found]) -> bool:
@@ -967,8 +942,8 @@ def _is_a_title(rooms: List[List[Box]], lines: Mask) -> bool:
     return sum(c > 0.95 for c in closed) >= 0.9 * len(closed)
 
 
-def _look(big: Grey, box: Tuple[int, int, int, int], deep: int, in_shadow: bool = False, way: str = "", most: float = math.inf) -> List[Found]:
-    """The plans in this part of the picture. What fills only a part of it is looked at again, larger. With more than `most` rooms it stops and raises _Crumbs."""
+def _look(big: Grey, box: Tuple[int, int, int, int], deep: int, in_shadow: bool = False, way: str = "") -> List[Found]:
+    """The plans in this part of the picture. What fills only a part of it is looked at again, larger."""
     seen = fitted(big[box[1]:box[3], box[0]:box[2]], FINER if way == "finer" else SIDE)
     zoom = seen.shape[1] / (box[2] - box[0])
 
@@ -992,20 +967,20 @@ def _look(big: Grey, box: Tuple[int, int, int, int], deep: int, in_shadow: bool 
     if framed is not None:
         x0, y0, x1, y1 = framed
         if deep < 6:
-            return _look(big, part_of_big(x0, y0, x1, y1), deep + 1, in_shadow, way, most)
+            return _look(big, part_of_big(x0, y0, x1, y1), deep + 1, in_shadow, way)
         level, up = level.copy(), up.copy()
         for lines in (level, up):
             lines[:y0], lines[y1:], lines[:, :x0], lines[:, x1:] = False, False, False, False
-    rooms, wall, door = _all_rooms(level, up, ink, side, most)
+    rooms, wall, door = _all_rooms(level, up, ink, side)
     rooms = _with_open_doors(rooms, wall, door)
     parts = _own_plans(rooms, level | up, door)  # before the corridors: what lies between two plans looks like one
     if len(parts) > 1:
         plans = [(x0, y0, x1, y1) for x0, y0, x1, y1 in parts if not _is_a_title([r for r in rooms if x0 <= r[0][0] + r[0][2] / 2 <= x1 and y0 <= r[0][1] + r[0][3] / 2 <= y1], level | up)]
         if len(plans) == 1 and deep < 6:
-            return _look(big, part_of_big(*plans[0]), deep + 1, in_shadow, way, most)
+            return _look(big, part_of_big(*plans[0]), deep + 1, in_shadow, way)
         parts = plans or parts
     if len(parts) > 1 and deep < 6:
-        return [found for part in parts for found in _look(big, part_of_big(*part), deep + 1, in_shadow, way, most)]
+        return [found for part in parts for found in _look(big, part_of_big(*part), deep + 1, in_shadow, way)]
     if len(rooms) > 3:
         walls = _pairs_filled(level, 0.0135 * side) | _pairs_filled(up.T, 0.0135 * side).T
         rooms = _inside_the_building(rooms, walls, wall)
@@ -1017,14 +992,14 @@ def _look(big: Grey, box: Tuple[int, int, int, int], deep: int, in_shadow: bool 
     return [Found(seen, _once_each(_with_corridors(rooms, level | up, wall, door, side)), wall, door, (float(box[0]), float(box[1]), zoom), fine)]
 
 
-def _all_rooms(level: Mask, up: Mask, ink: Mask, side: int, most: float = math.inf) -> Tuple[List[List[Box]], float, float]:
+def _all_rooms(level: Mask, up: Mask, ink: Mask, side: int) -> Tuple[List[List[Box]], float, float]:
     """(rooms, thickness of the walls, width of the doors)"""
     level = level & ~_blurred_words(level, up, side)
     level, up = _pairs_filled(level, 0.0135 * side), _pairs_filled(up.T, 0.0135 * side).T
     wall = _thickness(ink | level | up, level, up)
     measures = _measures(level | up, ink, side, wall)
     level, up = level & ~measures, up & ~measures
-    usual = _rooms_with(level, up, ink, side, wall, _door_widths(level, up, side, wall), most)
+    usual = _rooms_with(level, up, ink, side, wall, _door_widths(level, up, side, wall))
     if len(usual[0]) > 1:
         return usual
     # Nothing or one space: a small building on a large sheet, in which a door is a tenth of the whole length and more.
@@ -1146,7 +1121,7 @@ def _leaves(lines: Mask, across: Mask, wall: float, door: float) -> Mask:
     return drop[pieces]
 
 
-def _rooms_with(level: Mask, up: Mask, ink: Mask, side: int, wall: float, doors: List[int], enough: float = math.inf) -> Tuple[List[List[Box]], float, float]:
+def _rooms_with(level: Mask, up: Mask, ink: Mask, side: int, wall: float, doors: List[int]) -> Tuple[List[List[Box]], float, float]:
     if doors:
         things = _furniture(level | up, doors[0])
         things |= _loose((level | up) & ~things, wall, min(doors[0], 0.06 * side))
@@ -1161,8 +1136,6 @@ def _rooms_with(level: Mask, up: Mask, ink: Mask, side: int, wall: float, doors:
             most = max(3, round(door * factor))
             shut = level | _shut(bare[0], up, stops[0] & bare[0], most, wall, door), up | _shut(bare[1].T, level.T, stops[1] & bare[1].T, most, wall, door).T
             rooms, share, wide = _rooms(level, up, *shut, ink, wall, door, side)
-            if len(rooms) > enough:
-                raise _Crumbs
             sizes = np.array([sum(b[2] * b[3] for b in r) for r in rooms] or [0.0])
             part = sizes / max(1.0, sizes.sum())
             single = part[[len(r) == 1 for r in rooms] or [False]].sum()  # what goes round corners is mostly several rooms with an open door between them

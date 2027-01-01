@@ -404,17 +404,6 @@ class TestDrawings(DrawingCase):
                 plan_sight.find(picture, is_flat)
             self.assertEqual({call.args[4] if len(call.args) > 4 else call.kwargs.get("way", "") for call in look.call_args_list}, looks)
 
-    def test_the_rules_or_the_net(self) -> None:
-        """What the net confirms is read by the rules, which see every line of a tidy drawing. Where they take furniture for rooms, the net is right."""
-        def plan(*rooms: Any) -> Any:
-            return [plan_sight.Found(np.zeros((100, 400), np.uint8), [[tuple(map(float, r))] for r in rooms], 4.0, 8.0)]
-
-        four, many = [(n * 50, 0, 50, 50) for n in range(4)], [(n * 50, 0, 50, 50) for n in range(7)]
-        joined = [(0, 0, 100, 50), *four[2:]]  # where the net has missed a wall, two rooms of the rules fill one of its rooms
-        desks = [(n * 9, 60, 8, 8) for n in range(20)]
-        for net, rules, trusted in ((many[:6], many, True), (joined, four, True), (four[:2], four, False), (four, four[:1], False), (four, [*four, *desks], False), (four, [], False)):
-            self.assertEqual(plan_sight._net_sees_the_same(plan(*net), plan(*rules)), trusted)
-
     def test_a_bare_sketch_is_read_by_the_rules(self) -> None:
         """Nothing but walls: the rules explain every line. With a bed in a room something is left over, and then the net is asked what it is."""
         for bed, nothing_left in ((False, True), (True, False)):
@@ -428,6 +417,8 @@ class TestDrawings(DrawingCase):
             walls = [[(63.0, 63.0, 334.0, 474.0)], [(403.0, 63.0, 434.0, 234.0)], [(403.0, 303.0, 434.0, 234.0)]]
             picture = pictures.opened(pictures.jpeg(sheet))[0]
             self.assertEqual(plan_sight._nothing_is_left([plan_sight.Found(picture, walls, 5.0, 0.0)]), nothing_left)
+        self.assertTrue(plan_sight._has_only_large_pieces(picture))  # a bed is larger than a tenth of this sheet
+        self.assertFalse(plan_sight._has_only_large_pieces(drawings.draw(drawings.plan("A floor with 4 classrooms"))))  # words, desks, doors
 
     def test_two_floors_close_together_on_one_sheet(self) -> None:
         """What lies between them looks like a corridor, but no door leads into it."""

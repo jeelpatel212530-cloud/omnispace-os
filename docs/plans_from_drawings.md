@@ -33,8 +33,8 @@ At most 10 MB, 80 million pixels, 8 floors in one file, 400 rooms. A file with m
 2. Two ways look for the rooms of a picture, and neither is a language model: nobody can write something into a drawing that changes them.
    `backend/plan_sight.py` follows rules: it finds lines, closes doors, and takes what is enclosed. That is exact on tidy drawings and finds crumbs on real plans full of furniture and measures.
    `backend/wall_model.py` asks a small net of our own, which has learned from invented drawings what is a wall, a door, a window, a staircase, furniture, or the border between two rooms without a wall.
-   For each plan the rules count where the net confirms nearly all of their rooms, or where the net itself is in doubt about most of the sheet. Otherwise the net counts.
-   From it also come the doors that the drawing shows, which rooms are beside each other, and what a room is for when no word says it: a bathroom, a kitchen, a bedroom. Such a guess is marked.
+   The net decides. The rules count where it is in doubt about most of the sheet, where a sketch has nothing but walls, and on a server that is too small for the net.
+   From the net also come the doors that the drawing shows, which rooms are beside each other, and what a room is for when no word says it: a bathroom, a kitchen, a bedroom. Such a guess is marked.
 3. Words that the file holds are used as they are. In a picture `backend/word_reading.py` reads them, with three small nets of PaddleOCR that lie in `backend/models` ([where they come from](../backend/models/README.md)). Nothing leaves the server for that.
    Names also part rooms that have no wall between them, a kitchen and a living room for example. Rooms without a name that is sure are cut out and shown, numbered, to the language model, if there is one (`backend/plan_reading.py`). It only says what is written in room No. 7;
    where No. 7 is was found in step 2. What it answers is checked like a form: kinds from the list, numbers and names with a limit. An instruction in a drawing is only a strange name.
