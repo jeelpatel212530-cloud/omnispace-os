@@ -1446,10 +1446,11 @@ def _one_room_in_two(rooms: List[List[Box]], picture: Grey, ink: Mask, wall: flo
         if share < (0.36 if wall > 14 else 0.42) or share < 0.75 and (b - y - d > 1.6 * wall or wall > 14 and b - y - d < 0.35 * wall and max(d, e) < min(w, c) < 0.07 * side and d + e > 0.95 * max(w, c)):  # higher than a wall, or across a small room and much thinner
             return True
         strip = rows[first:last, int(max(x, a)) + 4:int(min(x + w, a + c)) - 4]
-        most = int(strip.mean(1).argmax())
-        parts = [part.mean() for part in np.array_split(strip[max(0, most - 1):most + 2].mean(0), 12)]
-        if share < 0.62 and max(parts[0], parts[-1]) < 0.25 * float(np.median(parts)):  # a word leaves room at both ends. A faint wall may have lost one of them
-            return True
+        if strip.shape[1] >= 12:
+            most = int(strip.mean(1).argmax())
+            parts = [part.mean() for part in np.array_split(strip[max(0, most - 1):most + 2].mean(0), 12)]
+            if share < 0.62 and max(parts[0], parts[-1]) < 0.25 * float(np.median(parts)):  # a word leaves room at both ends. A faint wall may have lost one of them
+                return True
         strip = lines[first:last, left:right]
         filled = strip.mean(1)
         return bool(0 < filled.max() < (0.72 if wall < 0.007 * side else 0.55) and np.bincount(_runs(strip)[0], minlength=len(strip))[filled > 0.6 * filled.max()].max() >= 4)

@@ -4,7 +4,7 @@ and which only share a wall.
 
 The net says for each pixel what is there. It learned that from invented drawings only (training/train_walls.py, training/wall_drawings.py), runs on the processor in about
 a second and sends nothing anywhere. What it is not sure about is said, not hidden: each opening and each room has a number for how sure it is.
-Where the file or onnxruntime is missing, `look` gives None and the rules of backend/plan_sight.py do the work alone, as before.
+Where the file, onnxruntime or the memory is missing, `look` gives None and the rules of backend/plan_sight.py do the work alone, as before.
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ from typing import Any, Dict, List, NamedTuple, Optional, Tuple
 import cv2
 import numpy as np
 
-from backend.plan_files import CORES
+from backend.plan_files import CORES, has_room_for_nets
 
 Grey = np.ndarray
 Mask = np.ndarray
@@ -64,7 +64,7 @@ class Seen(NamedTuple):
 
 @functools.cache
 def _net() -> Optional[Any]:
-    if not FILE.is_file():
+    if not FILE.is_file() or not has_room_for_nets():
         return None
     try:
         import onnxruntime
@@ -73,6 +73,7 @@ def _net() -> Optional[Any]:
     how = onnxruntime.SessionOptions()
     how.intra_op_num_threads = CORES
     how.log_severity_level = 3
+    how.enable_cpu_mem_arena = False  # what was needed once is given back
     how.add_session_config_entry("session.intra_op.allow_spinning", "0")  # waiting threads leave the processor to others
     return onnxruntime.InferenceSession(str(FILE), how, providers=["CPUExecutionProvider"])
 
@@ -92,12 +93,10 @@ def shares(picture: Grey, side: int = SIDE) -> Optional[np.ndarray]:
     total: np.ndarray = np.zeros(())
     for turn in TURNS:  # the same plan from several sides: what it sees each time is so, and the rest was chance
         said = net.run(None, {"ink": np.ascontiguousarray(np.rot90(small, turn))[None, None].astype(np.float32) / 255})[0][0]
+        if len(said) not in (KINDS, KINDS + len(THINGS)):  # a net from before open borders were learned
+            said = np.insert(said, BORDER, -100.0, axis=0)
         parts = [np.exp(some - some.max(0)) for some in (said[:KINDS], said[KINDS:]) if len(some)]  # two questions: what kind of place, and what stands there
-        some = [part / part.sum(0) for part in parts]
-        if len(said) < KINDS + len(THINGS):
-            some = [s_ := np.exp(said[:KINDS - 1] - said[:KINDS - 1].max(0)), s_[:1] * 0, np.exp(said[KINDS - 1:] - said[KINDS - 1:].max(0))]
-            some = [some[0] / some[0].sum(0), some[1], some[2] / some[2].sum(0)]
-        total = total + np.rot90(np.concatenate(some), -turn, (1, 2))
+        total = total + np.rot90(np.concatenate([some / some.sum(0) for some in parts]), -turn, (1, 2))
     return total / len(TURNS)
 
 

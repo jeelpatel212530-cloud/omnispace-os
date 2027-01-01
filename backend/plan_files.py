@@ -9,6 +9,7 @@ or made to do harm. `python -m backend.plan_files picture` reads one from its in
 from __future__ import annotations
 
 import base64
+import functools
 import io
 import json
 import math
@@ -16,12 +17,14 @@ import os
 import re
 import sys
 import time
+from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from backend.file_reading import MOST_BYTES, limit_this_program, read_apart
 
 CORES = min(4, os.cpu_count() or 1)  # that the words of a picture are read with (backend/word_reading.py)
-SECONDS, MEMORY = 75.0, 1_800_000_000
+SECONDS, MEMORY = 75.0, 2_500_000_000
+NETS_NEED = 1_000_000_000  # bytes of memory that a server must have for the nets (backend/wall_model.py, backend/word_reading.py) beside the app itself
 MOST_SHEETS = 8
 TIME_FOR_WORDS = 50.0  # seconds after which the words of no further plan are read: then a language model or a person does it
 MOST_SHAPES = 400_000  # lines in a drawing
@@ -41,6 +44,22 @@ _SAVE_AS |= {"heif": _SAVE_AS["heic"], "doc": _SAVE_AS["docx"], "ppt": _SAVE_AS[
 NO_LINES = "There are no lines of a floor plan in this file. Look whether the layer with the walls is switched on, and save it again. Or describe the building in words above."
 Text = Tuple[str, float, float, float]  # words, x and y of the middle, height
 _CUTS = {**dict.fromkeys((b"\x89PNG", b"\xff\xd8\xff", b"RIFF", b"GIF8", b"BM", b"II*\x00", b"MM\x00*"), "picture"), b"%PDF": "pdf"}
+
+
+@functools.cache
+def has_room_for_nets() -> bool:
+    """On a smaller server the system would stop the whole app in the middle of a plan. There plans are read by the rules alone, and names are typed by a person."""
+    most = []
+    for file in ("/sys/fs/cgroup/memory.max", "/sys/fs/cgroup/memory/memory.limit_in_bytes"):  # what a container may use
+        try:
+            most.append(int(Path(file).read_text()))
+        except (OSError, ValueError):  # not in a container, or "max"
+            continue
+    try:
+        most.append(os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES"))
+    except (AttributeError, OSError, ValueError):  # Windows
+        pass
+    return min(most, default=NETS_NEED) >= NETS_NEED
 
 
 def read_plan(name: str, data: bytes) -> List[Dict[str, Any]]:

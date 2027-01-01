@@ -230,6 +230,42 @@ def more_contrast(a: Grey, cut: float = 1.0) -> Grey:
     return a if high <= low else np.clip((a - low) * (255.0 / (high - low)), 0, 255).astype(np.uint8)
 
 
+def scaled(a: Grey, width: int, height: int) -> Grey:
+    """For a net that learned from pictures made larger and smaller in the simple way."""
+    return np.asarray(cv2.resize(a, (width, height), interpolation=cv2.INTER_LINEAR))
+
+
+def straight(a: Grey, corners: np.ndarray) -> Grey:
+    """The piece between four corners (top left, top right, bottom right, bottom left of a word) as a picture of its own. What is higher than wide is turned to the left."""
+    wide, high = (max(1, int(max(np.linalg.norm(corners[i] - corners[j]), np.linalg.norm(corners[k] - corners[m])))) for i, j, k, m in ((0, 1, 2, 3), (0, 3, 1, 2)))
+    change = cv2.getPerspectiveTransform(corners, np.float32([(0, 0), (wide, 0), (wide, high), (0, high)]))  # type: ignore[call-overload, arg-type]
+    own = np.asarray(cv2.warpPerspective(a, change, (wide, high), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE))
+    return np.rot90(own) if high >= 1.5 * wide else own
+
+
+def word_places(share: np.ndarray, sure: float = 0.5) -> List[np.ndarray]:
+    """From a net that says for each pixel how likely it is the core of a word: the four corners of each word, from the top left one around, in reading order."""
+    core = cv2.dilate((share > 0.3).astype(np.uint8), np.ones((2, 2), np.uint8))
+    found = []
+    for edge in cv2.findContours(core, cv2.RETR_LIST, cv2.CHAIN_APPROX_SIMPLE)[0]:
+        middle, (w, h), turned = cv2.minAreaRect(edge)
+        if min(w, h) < 3:
+            continue
+        own = cv2.boxPoints((middle, (w, h), turned))
+        x0, y0 = np.maximum(0, np.floor(own.min(0))).astype(int)
+        x1, y1 = np.minimum((share.shape[1] - 1, share.shape[0] - 1), np.ceil(own.max(0))).astype(int)
+        inside = np.zeros((y1 - y0 + 1, x1 - x0 + 1), np.uint8)
+        cv2.fillPoly(inside, [(own - (x0, y0)).astype(np.int32)], (1,))
+        if cv2.mean(share[y0:y1 + 1, x0:x1 + 1], inside)[0] < sure:
+            continue
+        more = 1.6 * w * h / (w + h)  # the net learned the core only, which is that much smaller than the word
+        corners = cv2.boxPoints((middle, (w + more, h + more), turned))
+        corners = corners[np.argsort(corners[:, 0], kind="stable")]
+        left, right = (two[np.argsort(two[:, 1], kind="stable")] for two in (corners[:2], corners[2:]))
+        found.append(np.float32([left[0], right[0], right[1], left[1]]))
+    return sorted(found, key=lambda c: (c[0][1], c[0][0]))
+
+
 # ---- masks: what is ink and what is not ------------------------------------------------------------------------------
 def softer(a: Grey, by: float) -> Grey:
     """Without the grain of a photo."""
