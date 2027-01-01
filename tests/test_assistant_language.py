@@ -563,6 +563,8 @@ class TestWithAModel(ModelCase):
         self.answers = [[("search_documents", {"query": "studio drinks"})], "Yes, it is not allowed to bring drinks into the studio."]
         self.assertEqual(self.ask("Can I bring drinks into the studio?")["response"], "No, it is not allowed to bring drinks into the studio.")
         look = [("search_documents", {"query": "studio drinks"})]
+        self.assertFalse(_YES_AND_NO.search("Sí, puedes entrar todavía. Sin embargo, no puedes unirte si tienes alergia."))
+        self.assertTrue(_YES_AND_NO.search("Sí, pero no puedes entrar en mayo."))
         self.assertTrue(_YES_AND_NO.search("Yes, you may write in pencil only, not with a pen."))
         self.assertFalse(_YES_AND_NO.search("Yes, you may. It is not expensive."))
         self.assertTrue(_YES_AND_NO.search("Yes, you can pay by card. However, the shop only accepts cash."))

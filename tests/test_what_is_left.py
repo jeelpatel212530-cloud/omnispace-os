@@ -49,6 +49,12 @@ class TestWhatIsLeft(unittest.TestCase):
                                ("Is the copy shop open on Friday?", []), ("When is the copy shop open on Friday?", [])):
             self.assertEqual(what_is_left(question, 2027, [shop]), said, question)
 
+    def test_the_second_sunday_and_all_groups(self) -> None:
+        fair = "Book fair. The fair is on the second Sunday in October, the sale on the last Friday of February. Four clubs get money, up to 5,000 rupees each."
+        for question, said in (("On which date is the book fair?", ["The second Sunday in October 2027 is 10 October."]), ("When is the sale in 2028?", ["The last Friday in February 2028 is 25 February."]),
+                               ("How much money does the book fair give at most?", ["4 times 5000 rupees is 20000 rupees."]), ("How much can our club get from the book fair at most?", [])):
+            self.assertEqual(what_is_left(question, 2027, [fair]), said, question)
+
     def test_nothing_is_said_in_doubt(self) -> None:
         for question in ("When does the swimming exam begin?", "What do I pay for the badge?", "How many people are in the water?", "What do I get for 2 hours after 18:00?", "When is the library open?"):
             self.assertEqual(what_is_left(question, 2027, [POOL, KIOSK]), [], question)

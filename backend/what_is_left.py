@@ -226,5 +226,42 @@ def on_which_weekday(question: str, passages: Sequence[str]) -> List[str]:
     return []
 
 
+_NTH = {"first": 1, "second": 2, "third": 3, "fourth": 4}
+
+
+def nth_weekday(question: str, year: int, passages: Sequence[str]) -> List[str]:
+    """ "On which date is the regatta?", when it is on the second Sunday in October."""
+    if not re.search(r"\b(?:date|when|(?:which|what)\s+day)\b", question, re.I):
+        return []
+    asked = {w[:5] for w in re.findall(r"[a-z]{4,}", question.lower())} - {"when", "which", "what", "date", *(m[:5] for m in _MONTHS), *(d[:5] for d in _WEEK)}
+    said = re.search(r"\b(20\d\d)\b", question)
+    nth = re.compile(rf"\b(?:first|second|third|fourth|last)\s+(?:{'|'.join(_WEEK)})\b", re.I)
+    for s in (part for p in passages for s in _SENTENCES.split(p) for part in (re.split(r",\s*(?:and\s+)?|;\s*", s) if len(nth.findall(s)) > 1 else [s])):
+        hit = re.search(rf"\b(first|second|third|fourth|last)\s+({'|'.join(_WEEK)})\s+(?:in|of)\s+({'|'.join(_MONTHS)})\b", s, re.I)
+        if hit and asked & {w[:5] for w in re.findall(r"[a-z]{4,}", s.lower())}:
+            y, month, day = int(said[1]) if said else year, _MONTHS.index(hit[3].lower()) + 1, _WEEK.index(hit[2].lower())
+            if hit[1].lower() == "last":
+                end = date(y + month // 12, month % 12 + 1, 1) - timedelta(days=1)
+                then = end - timedelta(days=(end.weekday() - day) % 7)
+            else:
+                then = date(y, month, 1) + timedelta(days=(day - date(y, month, 1).weekday()) % 7 + 7 * (_NTH[hit[1].lower()] - 1))
+            return [f"The {hit[1].lower()} {hit[2].title()} in {hit[3].title()} {y} is {then.day} {hit[3].title()}."]
+    return []
+
+
+def at_most_for_all(question: str, passages: Sequence[str]) -> List[str]:
+    """ "How much money can the college give in a year at most?", when five groups get up to 20,000 rupees each."""
+    if not re.search(r"\bhow\s+much\b", question, re.I) or not re.search(r"\b(?:at\s+most|maximum|altogether|in\s+all|in\s+total)\b", question, re.I) or re.search(r"\b(?:we|our|my|i|one\s+group|a\s+group|each)\b", question, re.I):
+        return []
+    asked = {w[:5] for w in re.findall(r"[a-z]{4,}", question.lower())}
+    for passage in passages:
+        text = digits(in_digits(passage))
+        most, many = set(re.findall(r"\bup\s+to\s+(\d{3,7})\s*rupees\b", text, re.I)), set(re.findall(r"\b(\d{1,3})\s+(?:groups|teams|clubs|projects|students|people)\s+(?:get|receive|are\s+given)\b", text, re.I))
+        if len(most) == len(many) == 1 and asked & {w[:5] for w in re.findall(r"[a-z]{4,}", _SENTENCES.split(text)[0].lower())}:
+            n, each = int(many.pop()), int(most.pop())
+            return [f"{n} times {each} rupees is {n * each} rupees."]
+    return []
+
+
 def what_is_left(question: str, year: int, passages: Sequence[str]) -> List[str]:
-    return on_which_weekday(question, passages) or before_closing(question, passages) or all_of_them(question, passages) or points_lost(question, passages) or with_a_repeat(question, passages) or bring_your_own(question, passages) or missing(question, passages) or still_fit(question, passages) or still_allowed(question, passages) or on_which_date(question, year, passages) or earned(question, passages)
+    return nth_weekday(question, year, passages) or at_most_for_all(question, passages) or on_which_weekday(question, passages) or before_closing(question, passages) or all_of_them(question, passages) or points_lost(question, passages) or with_a_repeat(question, passages) or bring_your_own(question, passages) or missing(question, passages) or still_fit(question, passages) or still_allowed(question, passages) or on_which_date(question, year, passages) or earned(question, passages)
