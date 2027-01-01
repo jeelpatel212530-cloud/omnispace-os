@@ -349,7 +349,16 @@ def _shut(lines: Mask, across: Mask, stops: Mask, most: int, wall: float, door: 
     if door:  # the door of a small room reaches from corner to corner. A corridor is wider
         r, s, e = _gaps(lines | across)
         few = (e - s <= 1.3 * door) & (e - s >= 0.5 * door) & (lines[r, np.maximum(s - 1, 0)] & lines[r, np.minimum(e, lines.shape[1] - 1)])
-        rows, starts, ends = np.concatenate([rows, r[few]]), np.concatenate([starts, s[few]]), np.concatenate([ends, e[few]])
+        # What is left of a short wall beside its door is no longer than it is thick: it only sticks out of the walls across, towards the one on the other side.
+        both, (high, wide), by, out = lines | across, lines.shape, max(3, round(1.35 * wall)), max(3, round(0.35 * wall))
+        near = (e - s <= 1.3 * door) & (e - s >= 0.5 * door) & (r >= by) & (r < high - by) & (s > out) & (e < wide - out)
+        r1, s1, e1 = r[near], s[near], e[near]
+
+        def sticks_out(a: int, b: int) -> np.ndarray:
+            return np.asarray(~(both[r1 - by, s1 - a] | both[r1 + by, s1 - a] | both[r1 - by, e1 + b - 1] | both[r1 + by, e1 + b - 1]))
+
+        stub = sticks_out(out, 3) | sticks_out(3, out)
+        rows, starts, ends = np.concatenate([rows, r[few], r1[stub]]), np.concatenate([starts, s[few], s1[stub]]), np.concatenate([ends, e[few], e1[stub]])
     least = (0.3 if wall > 14 else 0.45) * wall  # walls inside an old building are thinner than the outer ones
     keep = ends - starts <= most
     filled = _painted(lines.shape, rows[keep], starts[keep], ends[keep])
@@ -643,6 +652,16 @@ def _with_shadows(found: List[Found], again: List[Found]) -> List[Found]:
             dark = np.mean([light[int(b[1]):int(b[1] + b[3]) + 1, int(b[0]):int(b[0] + b[2]) + 1].mean() for b in room]) < 0.8
             if dark and len(room) == 1 and min(room[0][2:]) > least and sum(_shared(a, b) for a in room for r in one.rooms for b in r) < 0.1 * size:
                 rooms.append(room)
+        # The wall between two rooms was too faint for the first look: the second one sees rooms that fill the same place, side by side.
+        for room in one.rooms:
+            whole = sum(b[2] * b[3] for b in room)
+            parts = [r[0] for r in more.rooms if len(r) == 1 and sum(_shared(r[0], b) for b in room) > 0.88 * r[0][2] * r[0][3]]
+            if len(parts) < 2 or len(parts) < len(room) or sum(p[2] * p[3] for p in parts) < 0.8 * whole or min(min(p[2:]) for p in parts) < 2 * least:
+                continue
+            x, y = min(b[0] for b in room), min(b[1] for b in room)
+            x1, y1 = max(b[0] + b[2] for b in room), max(b[1] + b[3] for b in room)
+            if max(x1 - x, y1 - y) < 6 * min(x1 - x, y1 - y) and light[int(y):int(y1) + 1, int(x):int(x1) + 1].min() < 0.8:
+                rooms = [r for r in rooms if r != room] + [[p] for p in parts]
         both.append(one._replace(rooms=rooms))
     return both
 
@@ -773,12 +792,37 @@ def _measures(lines: Mask, ink: Mask, side: int, wall: float) -> Mask:
     w, d = spans[:, 2] - spans[:, 0], spans[:, 3] - spans[:, 1]
     amount = np.bincount(pieces.ravel(), weights=(ink & lines).ravel(), minlength=count + 1)
     long, flat = np.maximum(w, d), np.minimum(w, d)
-    drop, building = np.zeros(count + 1, bool), (flat > 0.06 * side) & (np.arange(count + 1) > 0)
+    fine = amount <= max(4.0, 0.7 * wall) * long
+    flat_enough = (flat <= 0.06 * side) | (flat <= 0.1 * long) & fine  # of a small building the ticks are as long as elsewhere
+    drop, building = np.zeros(count + 1, bool), ~flat_enough & (np.arange(count + 1) > 0)
     if building.any():
         x0, y0, x1, y1 = spans[building, 0].min(), spans[building, 1].min(), spans[building, 2].max(), spans[building, 3].max()
         beside = (spans[:, 3] <= y0 + 2) | (spans[:, 1] >= y1 - 2) | (spans[:, 2] <= x0 + 2) | (spans[:, 0] >= x1 - 2)
-        drop = beside & (flat <= 0.06 * side) & (long > 0.1 * side) & (amount <= max(4.0, 0.7 * wall) * long)
+        drop = beside & flat_enough & (long > 0.1 * side) & fine
         drop[0] = False
+    return drop[pieces]
+
+
+def _loose(lines: Mask, wall: float, door: float) -> Mask:
+    """
+    What stands alone in a room and is no larger than a word: closed like a door, the gaps beside it would cut the room into pieces. A piece of wall between two doors
+    stands alone too. It is as thick as the walls, without holes, and has walls on both of its sides.
+    """
+    pieces, count = pieces_of(thicker(thicker(lines, 1).T, 1).T)
+    spans = _spans(pieces, count)
+    w, d = spans[:, 2] - spans[:, 0], spans[:, 3] - spans[:, 1]
+    small = (np.maximum(w, d) < 4.5 * door) & (np.minimum(w, d) < 0.85 * door)
+    small[0] = False
+    rest, drop, reach = lines & ~small[pieces], np.zeros(count + 1, bool), int(1.7 * door)
+    for n in np.nonzero(small)[0]:
+        x0, y0, x1, y1 = (int(v) for v in spans[n])
+        near = max(4, round(0.6 * wall))
+        if rest[max(0, y0 - near):y1 + near, max(0, x0 - near):x1 + near].any():  # a hair away from a wall: what is left of one beside a door
+            continue
+        full = float((pieces[y0:y1, x0:x1] == n)[1:-1, 1:-1].mean()) if min(w[n], d[n]) > 2 else 1.0
+        beside = bool(rest[y0:y1, max(0, x0 - reach):x0].any(0).any()) and bool(rest[y0:y1, x1:x1 + reach].any(0).any())
+        above = bool(rest[max(0, y0 - reach):y0, x0:x1].any()) and bool(rest[y1:y1 + reach, x0:x1].any())
+        drop[n] = not (full > 0.85 and 0.55 * wall < min(w[n], d[n]) < 1.6 * wall + 4 and (beside and w[n] >= 0.8 * d[n] or above and d[n] >= 0.8 * w[n]))
     return drop[pieces]
 
 
@@ -815,6 +859,7 @@ def _leaves(lines: Mask, across: Mask, wall: float, door: float) -> Mask:
 def _rooms_with(level: Mask, up: Mask, ink: Mask, side: int, wall: float, doors: List[int]) -> Tuple[List[List[Box]], float, float]:
     if doors:
         things = _furniture(level | up, doors[0])
+        things |= _loose((level | up) & ~things, wall, min(doors[0], 0.06 * side))
         level, up = level & ~things, up & ~things
     stops = _where_walls_stop(level, up, wall), _where_walls_stop(up.T, level.T, wall)
     bare = (level & ~_leaves(level.T, up.T, wall, doors[0]).T, up & ~_leaves(up, level, wall, doors[0])) if doors else (level, up)

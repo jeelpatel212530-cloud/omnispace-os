@@ -67,6 +67,7 @@ CLOSE, SURELY_CLOSE = 0.55, 0.7  # how close a sentence has to be to count; wher
 CONTRADICTS = "Your answer begins with yes, and then says that it is not allowed or not possible. Say it once more in the same language, and begin with the word that is right."
 _FORBIDS = re.compile(r"\b(?:(?:is|are|may|can|must)\s+not|cannot|can't|mustn't|never|nobody|no\s+one|forbidden|prohibited|not\s+allowed|(?:is|are)\s+[a-z]+\s+in\s+the\s+[a-z]+\s+only)\b(?!\s+(?:have|need)\b)", re.I)
 FORBIDS = 'A document says: "{sentence}" Is it allowed after that? Say your answer once more, and begin with yes only if this sentence allows it.'
+FITS = 'A document says: "{sentence}" Does your answer fit that? Say it once more, and begin with yes only if it does.'
 _YES_AND_NO = re.compile(
     r"^\W*(?:yes\b.*\b(?:not\s+(?:allowed|possible|permitted)|cannot|can't|must\s+not|forbidden|not\s+(?:with|in)\s+an?|(?:is|are)\s+not\s+(?:to|for|at)\s+the|however,?\s[^.]*\b(?:only|no|not))\b|yes\b[^.]*\b(?:do(?:es)?\s+not|don't|doesn't)\s+(?:need|have)\s+to\b|ja\b.*\b(?:nicht\s+(?:erlaubt|möglich|gestattet)|darfst?\s+(?:\w+\s+){0,2}nicht|dürfen\s+(?:\w+\s+){0,2}nicht|verboten)\b"
     r"|s[íi]\b.*\b(?:no\s+(?:está|se)\s+permit\w+|no\s+(?:se\s+)?puedes?|prohibid\w+|(?:y|pero)\s+no\s+se\s+\w+)\b|oui\b.*(?:pas\s+(?:permis|autorisé|possible)|interdit|ne\s+p(?:eut|ouvez|eux)\s+pas)"
@@ -503,6 +504,10 @@ def ask_model(
             about = set(words(in_english or question))
             against = next((s for s in [*(s.split(": ", 1)[-1] for _, s in near), *(s for t in sources.values() for s in re.split(r"(?<=[.!?])\s+", t))] if _FORBIDS.search(s) and len(about & set(words(s))) >= max(2, len(about) / 2)), "")
             again = FORBIDS.format(sentence=against) if against else ""
+        day = weekdays_in(in_english or question) if not again and sources and not done.suggestion and re.match(_YES, text.strip(), re.I) else set()
+        if len(day) == 1:  # "Yes, there is a bus on Sunday evening", when on Sundays only the first bus runs
+            only = next((s for t in sources.values() for s in re.split(r"(?<=[.!?])\s+", t) if re.search(r"\bonly\b", s, re.I) and weekdays_in(s) == day and set(words(in_english or question)) & set(words(s))), "")
+            again = FITS.format(sentence=only) if only else ""
         if not again and rooms and _NOT_KNOWN.search(text) and not any(r in text for r in rooms):
             again = CHOOSE
         codes = {c for c in _CODE.findall(" ".join(known)) if re.sub(r"\D", "", c) in numbers_in(text)}

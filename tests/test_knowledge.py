@@ -269,6 +269,12 @@ class TestTheModel(ModelCase):
         self.assertIn("No, uniforms", self.ask("Can I go outside in my uniform?")["response"])
         self.assertIn("Uniforms are not worn outside the campus", self.asked[-1]["messages"][-1]["content"])
 
+    def test_a_yes_for_a_day_that_has_a_rule_of_its_own(self) -> None:
+        self.add("Hospital bus. The bus leaves at 5:35, 12:40 and 19:50. On Sundays only the first bus runs.")
+        self.answers = [[("search_documents", {"query": "bus"})], "Yes, there is a bus on Sunday evening at 19:50.", "No, on Sundays only the first bus runs, at 5:35."]
+        self.assertIn("No, on Sundays", self.ask("Is there a bus on Sunday evening?")["response"])
+        self.assertIn("On Sundays only the first bus runs", self.asked[-1]["messages"][-1]["content"])
+
     def test_not_having_to_pay_is_an_answer(self) -> None:
         self.add("Hospital bus. Students travel free of charge with their card, others pay 30 rupees for each trip.")
         answer = "No, as a student you do not have to pay for the bus."
