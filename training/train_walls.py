@@ -24,12 +24,12 @@ import torch
 from torch import nn
 from torch.nn import functional as F
 
-from training.wall_drawings import drawing
+from training.wall_drawings import KINDS, drawing, smaller
 
 CROP, BATCH = 512, 8
+PIECES = 5  # of each drawing
 HIDDEN = 9_000_000  # drawings from this number on are for checking and never learned from
 WIDTHS = (32, 64, 112, 176, 256)
-KINDS = 6
 
 
 def _two(a: int, b: int) -> nn.Sequential:
@@ -58,7 +58,7 @@ class Net(nn.Module):
 
 
 class Drawings(torch.utils.data.IterableDataset):  # type: ignore[type-arg]
-    """Pieces of new drawings without end: none is seen twice."""
+    """Pieces of new drawings without end, well mixed: no drawing comes back."""
 
     def __init__(self, first: int) -> None:
         self.first = first
@@ -67,6 +67,8 @@ class Drawings(torch.utils.data.IterableDataset):  # type: ignore[type-arg]
         cv2.setNumThreads(1)
         info = torch.utils.data.get_worker_info()
         mine, all_of_them = (info.id, info.num_workers) if info else (0, 1)
+        waiting: List[Tuple[torch.Tensor, torch.Tensor]] = []
+        mix = random.Random(self.first + mine)
         for seed in itertools.count(self.first + mine, all_of_them):
             luck = random.Random(seed)
             try:
@@ -77,18 +79,13 @@ class Drawings(torch.utils.data.IterableDataset):  # type: ignore[type-arg]
             size = max(CROP, round(ink.shape[1] * zoom)), max(CROP, round(ink.shape[0] * zoom))
             ink = cv2.resize(ink, size, interpolation=cv2.INTER_AREA if zoom < 1 else cv2.INTER_LINEAR)
             answer = smaller(answer, size)
-            for _ in range(2):
+            for _ in range(PIECES):
                 y, x = luck.randint(0, ink.shape[0] - CROP), luck.randint(0, ink.shape[1] - CROP)
                 part = answer[y:y + CROP, x:x + CROP]
                 if (part > 0).mean() > 0.1 or luck.random() < 0.2:
-                    yield torch.from_numpy(ink[y:y + CROP, x:x + CROP].copy())[None], torch.from_numpy(part.astype(np.int64))
-
-
-def smaller(answer: np.ndarray, size: Tuple[int, int]) -> np.ndarray:
-    """Thin walls stay when the picture gets smaller: a place is wall when a good part of it is."""
-    parts = np.stack([cv2.resize((answer == k).astype(np.float32), size, interpolation=cv2.INTER_AREA if size[0] < answer.shape[1] else cv2.INTER_LINEAR) for k in range(KINDS)])
-    parts[2:5] *= 1.9
-    return parts.argmax(0).astype(np.uint8)
+                    waiting.append((torch.from_numpy(ink[y:y + CROP, x:x + CROP].copy())[None], torch.from_numpy(part.copy())))
+            while len(waiting) > 40:
+                yield waiting.pop(mix.randrange(len(waiting)))
 
 
 def loss_of(said: torch.Tensor, right: torch.Tensor, weight: torch.Tensor) -> torch.Tensor:
@@ -118,7 +115,7 @@ def learn(file: Path, hours: float, workers: int, steps: int, rate: float) -> No
         for group in optimizer.param_groups:
             group["lr"] = rate * min(1, (done + 1) / 300) * (0.02 + 0.98 * (1 + math.cos(math.pi * done / steps)) / 2)
         ink, right = next(loader)
-        loss = loss_of(net(ink.to(device).float() / 255), right.to(device), weight)
+        loss = loss_of(net(ink.to(device).float() / 255), right.to(device).long(), weight)
         optimizer.zero_grad(set_to_none=True)
         loss.backward()
         nn.utils.clip_grad_norm_(net.parameters(), 1.0)
@@ -131,10 +128,10 @@ def learn(file: Path, hours: float, workers: int, steps: int, rate: float) -> No
                     mean[k] = mean[k].lerp(v, 1 - keep) if v.is_floating_point() else v.clone()
         if done % 20 == 0:
             total, seen = total + float(loss.detach()), seen + 1
-        if done % 200 == 0:
-            print(f"step {done}  loss {total / max(1, seen):.3f}  {200 / (time.time() - told):.2f} steps a second", flush=True)
+        if done % 100 == 0:
+            print(f"step {done}  loss {total / max(1, seen):.3f}  {100 / (time.time() - told):.2f} steps a second", flush=True)
             total, seen, told = 0.0, 0, time.time()
-        if done % 1000 == 0 or done == steps:
+        if done % 500 == 0 or done == steps:
             _keep(file, net, mean, optimizer, done, kept)
     _keep(file, net, mean, optimizer, done, kept)
 
