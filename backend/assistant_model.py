@@ -624,7 +624,7 @@ def ask_model(
         done_abroad = _DONE_ABROAD.search(text) and not re.search(r"\b(?:book|reserv|cancel|report)", " ".join(known), re.I)  # "ist gebucht" is fine where a source says "booked"
         if sources and re.fullmatch(r"\W*[A-Z]{1,4}[- ]?\d{1,4}[A-Z]?\W*", text) and not re.search(r"\b(?:where|which|what|room|hall|lab)\b", in_english or question, re.I):  # "B40", to somebody who asked whether photos are allowed
             return False
-        return bool(text) and not claims_a_change(text) and not done_abroad and not _only_asks(text, question) and not not_given(text) and not free_unsaid(text)
+        return bool(re.search(r"\w", text)) and not claims_a_change(text) and not done_abroad and not _only_asks(text, question) and not not_given(text) and not free_unsaid(text)
 
     def lost(text: str) -> bool:
         """It was asked again because of a word that no source has, says no word about that, and leaves out a number that it had found."""
@@ -744,6 +744,10 @@ def ask_model(
             theirs = set(words(f"{question} {in_english} {done.text}"))
             shared, other = max(((len(theirs & set(words(s))), s) for s in re.split(r"(?<=[.!?])\s+", sources[used[0]])), default=(0, ""))
             source, sentence = (used[0], other.strip()) if shared >= 3 else ("", "")
+        part = re.search(r"\b(?:is|are|was|were)\s+the\s+([a-z]{4,})\s+of\b", in_english or question, re.I)  # "How large is the mirror of the telescope?", and no source has heard of a mirror
+        if source and part and not done.suggestion and part[1].lower() not in _EVERYDAY and not _heard(part[1].lower(), " ".join(known[2:])):
+            done.text, done.sources = say("unknown", question), []
+            return done
         if not source or done.suggestion:
             return None
         done.text, done.sources = f"From {source}: “{sentence}”", [source]
