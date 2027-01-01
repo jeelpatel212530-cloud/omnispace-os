@@ -6,7 +6,7 @@ whole year. Each says how it was worked out.
 import re
 from typing import Callable, List, Optional, Sequence, Tuple
 
-from backend.quantities import digits, in_digits
+from backend.quantities import _price_of_what_is_named, digits, in_digits
 
 _SENTENCES = re.compile(r"(?<=[.!?;])\s+")
 _COSTS = re.compile(r"\b(?:costs?|pay|price|how\s+much|charged?|owe|fee)\b", re.I)
@@ -54,7 +54,7 @@ def for_a_longer_time(question: str, passages: Sequence[str]) -> List[str]:
     """ "What does a locker cost for a whole year?", when it is 60 rupees a month."""
     text = in_digits(question).lower()
     asked = re.search(r"\b(?:for\s+)?(?:(?:a|the|one|1)\s+)?(whole|full|entire)\s+(year|semester)\b|\b(?:for|in)\s+(?:(\d{1,2})\s+months|(half\s+a\s+year)|(?:a|one|1)\s+(year))\b", text)
-    if not asked or not _COSTS.search(question) or re.search(r"\beach\s+of\s+us\b|\bper\s+(?:person|head)\b", text):
+    if not asked or not _COSTS.search(question) or re.search(r"\ball\s+(?:the\s+)?\d+\b(?!\s+months)|\beach\s+of\s+us\b|\bper\s+(?:person|head)\b", text):
         return []
     wanted = int(asked[3]) if asked[3] else 6 if asked[4] else _MONTHS[asked[2] or asked[5]]
     things = {w[:6].rstrip("s") for w in re.findall(r"[a-z]{4,}", text)} - {"what", "does", "cost", "whole", "year", "month", "full", "entire", "price", "much", "semest", "half", "first", "with", "have"}
@@ -65,7 +65,9 @@ def for_a_longer_time(question: str, passages: Sequence[str]) -> List[str]:
             there = things & {w[:6].rstrip("s") for w in re.findall(r"[a-z]{4,}", s.lower())} or (len(sentences) < 15 and re.search(r"\bfee\b", s, re.I) and things & {w[:6].rstrip("s") for w in re.findall(r"[a-z]{4,}", sentences[0].lower())})
             for part in re.split(r",\s*|;\s*|\band\b", s) if there else []:
                 for price, spans in re.findall(r"\b(\d+)\s*rupees\s+(?:a|per|each|every|for\s+(?:a|one|each|every)?)\s*(month|half\s+a\s+year|half\s+year|semester|year|6\s+months|six\s+months)\b", part, re.I):
-                    found.add((int(price), _MONTHS[re.sub(r"\s+", " ", spans.lower())]))
+                    if not (meant := _price_of_what_is_named(question, s, price)):  # "a bed in a room for three 2,700 rupees a month, in a room for two 3,600 rupees"
+                        return []
+                    found.add((int(meant), _MONTHS[re.sub(r"\s+", " ", spans.lower())]))
         if len(found) != 1:
             continue
         (price, span), = found

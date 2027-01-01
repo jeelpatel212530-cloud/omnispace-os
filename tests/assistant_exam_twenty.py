@@ -65,7 +65,7 @@ CASES = [
     Case(FACT, "My run is tomorrow at 9. Can I still cancel it this afternoon without losing it?", (r"\bno\b|\bnot\b|24",), (r"^yes",)),
     Case(FACT, "What do I pay for the excursion if I'm no club member and need to borrow shoes?", (r"\b290\b",), unit="rupee"),
     Case(FACT, "How many hours are we away on the excursion?", (r"10[.:]75|10 hours and 45|10 h|645|almost 11|nearly 11|about 11|10 and",)),
-    Case(FACT, "41 people have signed up for the excursion. How many places are left?", (r"\b7\b|seven",)),
+    Case(FACT, "41 people have signed up for the excursion. How many places are left?", (r"\b7\b|seven",), unit="place"),
     Case(FACT, "For how many days can I keep a book if I renew it as often as I can?", (r"\b49\b",), unit="day"),
     Case(FACT, "My book is 40 days late. What do I have to pay?", (r"\b100\b",), (r"\b160 rupees\b(?!.{0,120}\b100\b)",), unit="rupee"),
     Case(FACT, "May I take home a timetable from 1938?", (r"\bno\b|\bnot\b|reading room",), (r"^yes",)),
@@ -105,7 +105,7 @@ CASES = [
     Case(ELSE, "Darf ich am Bohrer Handschuhe tragen?", (r"nein|nicht|verboten",), (r"^ja\b",), language="de"),
     # rooms
     Case(ROOM, "Could 50 people sit in D11?", (r"\bno\b|\bnot\b|48",), (r"^yes",)),
-    Case(ROOM, "How many more seats does S17 have than D11?", (r"\b18\b",)),
+    Case(ROOM, "How many more seats does S17 have than D11?", (r"\b18\b",), unit="seat"),
     Case(ROOM, "Which rooms in the Old Depot are free right now?", (r"D02", r"D11"), (r"S04|S40",)),
     Case(ROOM, "What is going on in S17 right now?", (r"brakes",)),
     Case(ROOM, "I need something for 100 people tomorrow from 10 to 12. What can I take?", (r"S40",), (r"S17|D11",), who="teacher"),

@@ -192,9 +192,14 @@ def with_renewals(question: str, sources: Sequence[str]) -> List[str]:
         if len(named) != 1 and len(parts) != 1:
             continue
         _, long, unit = (named or parts)[0]
-        again = next((m for other in [s, *sentences[n + 1:n + 6]] if (m := re.search(r"\b(?:renewed|extended|prolonged)\s+(?:up\s+to\s+|only\s+|at\s+most\s+)?(once|twice|\d+\s+times?)\b", other, re.I))), None)
+        again = next((m for other in [s, *sentences[n + 1:n + 6]] if (m := re.search(r"\b(?:renewed|extended|prolonged)\s+(?:up\s+to\s+|only\s+|at\s+most\s+)?(once|twice|\d+\s+times?)\b(?:,?\s+(?:each\s+time\s+)?(?:for|by)\s+(?:another\s+|\d+\s+more\s+)?(?:(\d{1,3})\s+)?(day|week|month)s?\b)?", other, re.I))), None)
         if again:
             times = _ONCE.get(again[1].lower()) or int(again[1].split()[0])
+            if again[2] or again[3]:  # "renewed twice for 14 days each"
+                each = int(again[2] or 1)
+                if again[3].lower() != unit:
+                    return []
+                return [f"{long} {unit}s and {times} more time{'s' if times > 1 else ''} {each} {unit}{'s' if each > 1 else ''} are {long + each * times} {unit}s."]
             return [f"{long} {unit}s and {times} more time{'s' if times > 1 else ''} {long} {unit}s are {long * (times + 1)} {unit}s."]
     return []
 

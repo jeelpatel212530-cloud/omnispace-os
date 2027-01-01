@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import unittest
 
+from backend.over_time import for_a_longer_time
+from backend.price_list import from_the_list
 from backend.put_together import in_the_time_before, put_together, right_end, within_the_hours
-from backend.quantities import dates_compared, saved, worked_out
+from backend.quantities import dates_compared, how_long, saved, worked_out
 from backend.what_is_left import what_is_left
 
 CAMP = "Forest camp. Forest camp. The camp is from 3 to 6 May. It costs 1,400 rupees with the bus. Bring a lamp or rent one for 90 rupees. 500 rupees are paid at once."
@@ -123,6 +125,19 @@ class TestTheSameForEach(unittest.TestCase):
         self.assertTrue(worked_out("I'm a student. What do I pay for an apron?", shop)[0].endswith("221 rupees."))
         self.assertTrue(worked_out("I'm a student. What do two aprons cost?", shop)[0].endswith("= 442 rupees."))
         self.assertFalse(any("percent" in said for said in worked_out("I'm a student. What does a single knife cost?", shop)))
+        trains = ["Members pay 300 rupees a year.", "The model railway runs for visitors from 11:00 to 15:00; children under 10 pay nothing, everybody else 40 rupees."]
+        self.assertEqual(worked_out("We are two adults and a six-year-old. What do we pay to see the model railway?", trains), ["2 of 3 pay 40 rupees each, that is 80 rupees; children under 10 pay nothing."])
+        self.assertEqual(worked_out("What do I pay with my daughter, 12 years old?", trains), ["2 of 2 pay 40 rupees each, that is 80 rupees; children under 10 pay nothing."])
+        hostel = ["A bed in a room for three costs 2,700 rupees a month, in a room for two 3,600 rupees, and a single room 5,200 rupees."]
+        self.assertEqual(for_a_longer_time("What does a room for two cost for six months?", hostel), ["6 months at 3600 rupees each are 21600 rupees."])
+        self.assertEqual(for_a_longer_time("What does a room cost for six months?", hostel), [])
+        pages = ["A printed page costs 2 rupees, in colour 8 rupees."]
+        self.assertEqual(from_the_list("60 pages, ten of them in colour: what does the print cost?", pages), [])
+        self.assertEqual(from_the_list("What would a printed thesis of 60 pages cost?", pages), ["60 times 2 rupees is 120 rupees."])
+        library = "Library. Open from Monday to Thursday from 8:10 to 20:30, on Fridays until 17:00, and on Saturdays from 10:00 to 14:00."
+        self.assertEqual(within_the_hours("I can come to the library at 7 in the evening on a Friday. Is it still open?", [library]), ["19:00 on Friday is after 17:00, so that is too late."])
+        self.assertEqual(how_long("How many minutes is the club together on a Tuesday?", ["The club meets every Tuesday at 18:15 in S04 and works until 20:45.", "The railway runs for visitors from 11:00 to 15:00."]), ["From 18:15 to 20:45 is 2 hours and 30 minutes, 150 minutes."])
+        self.assertEqual(how_long("How long is the library open on a Friday?", [library]), [])
         self.assertTrue(saved("Is it cheaper to buy the card if I climb 11 times?", wall)[0].endswith("the card is cheaper by 50 rupees."))
         self.assertTrue(saved("Is it cheaper to buy the card if I climb 9 times?", wall)[0].endswith("without the card it is cheaper by 90 rupees."))
         self.assertEqual(worked_out("What does the tent deposit and two nights cost me as a student?", [*store, "Each loan needs a deposit of 1,000 rupees."])[:1], [])

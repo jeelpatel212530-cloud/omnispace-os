@@ -79,6 +79,7 @@ class TestWorkedTimes(unittest.TestCase):
         loans = ["A small telescope is lent for 9 days, binoculars for 21 days.", "The telescope costs 75 rupees a day.", "It can be renewed once if nobody has asked for it."]
         self.assertEqual(with_renewals("For how many days can I have the small telescope at most if I renew it?", loans), ["9 days and 1 more time 9 days are 18 days."])
         self.assertEqual(with_renewals("How long is the telescope?", loans), [])
+        self.assertEqual(with_renewals("For how many days can I keep a book if I renew it as often as I can?", ["Books are lent for 21 days and can be renewed twice for 14 days each."]), ["21 days and 2 more times 14 days are 49 days."])
         self.assertEqual(with_renewals("For how long can I keep a score altogether?", ["Scores are lent for 14 days and can be renewed three times."]), ["14 days and 3 more times 14 days are 56 days."])
 
     def test_between_two_days(self) -> None:

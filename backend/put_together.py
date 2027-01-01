@@ -135,6 +135,7 @@ def _on_days(text: str) -> "set[str]":
 
 
 _UNTIL_ON = re.compile(r"\bfrom\s+(\d{1,2}:\d\d)\s+to\s+(\d{1,2}:\d\d)\s+on\s+([a-z]+(?:\s+to\s+[a-z]+)?)\s*(?:,\s*|\s+and\s+|,\s*and\s+|\s+but\s+)(?:only\s+)?until\s+(\d{1,2}:\d\d)\s+on\s+([a-z]+days?)\b", re.I)
+_THEN_UNTIL = re.compile(r"\bfrom\s+(\d{1,2}:\d\d)\s+to\s+(\d{1,2}:\d\d)\s*(?:,\s*(?:and\s+|but\s+)?|\s+and\s+|\s+but\s+)on\s+([a-z]+days?)\s+(?:only\s+)?until\s+(\d{1,2}:\d\d)", re.I)
 _ONLY_FROM = re.compile(r"\b(?:every\s+day|daily)\s+from\s+(\d{1,2}:\d\d)\s+to\s+(\d{1,2}:\d\d),\s*(?:but\s+|and\s+)?on\s+([a-z]+days?)\s+(?:only\s+)?from\s+(\d{1,2}:\d\d)(?!\s+(?:to|until|till))", re.I)
 _CLOSES_EARLIER = re.compile(r"\bopens\s+at\s+(\d{1,2}:\d\d)\s+and\s+closes\s+at\s+(\d{1,2}:\d\d),\s*(?:but\s+|and\s+)?on\s+([a-z]+days?)\s+(?:already\s+|only\s+)?at\s+(\d{1,2}:\d\d)", re.I)
 
@@ -146,6 +147,7 @@ def within_the_hours(question: str, passages: Sequence[str]) -> List[str]:
         return []
     at, asks = _minutes(asked[0]), _stems(re.sub(rf"\b{_A_DAY}\b", " ", question, flags=re.I)) - {"open", "mornin", "aftern", "evenin", "half", "past", "pick", "return", "quarte", "to", "at", "can", "come", *(w[:6] for w in ("one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "collect", "fetch", "bring", "back"))}
     passages = [_UNTIL_ON.sub(r"from \1 to \2 on \3, and on \5 from \1 to \4", text) for text in passages]  # "from 8:30 to 21:00 on weekdays and until 16:00 on Saturdays"
+    passages = [_THEN_UNTIL.sub(r"from \1 to \2, and on \3 from \1 to \4", text) for text in passages]  # "from 8:10 to 20:30, on Fridays until 17:00"
     passages = [_ONLY_FROM.sub(r"every day from \1 to \2, and on \3 from \4 to \2", text) for text in passages]  # "every day from 7:45 to 22:30, on Sundays from 11:00"
     passages = [_CLOSES_EARLIER.sub(r"from \1 to \2, and on \3 from \1 to \4", text) for text in passages]  # "opens at 9:40 and closes at 17:20, on Wednesdays already at 13:00"
     theirs = [(len(asks & _stems(text)), text) for text in passages if _HOURS.search(text)]

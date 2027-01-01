@@ -317,4 +317,6 @@ def waited_long_enough(question: str, sources: Sequence[str]) -> List[str]:
 
 def from_the_list(question: str, sources: Sequence[str]) -> List[str]:
     """All of it, for a question in English."""
+    if re.search(r"\b(?:\d+|two|three|four|five|six|seven|eight|nine|ten|twelve|twenty)\s+of\s+(?:them|these|those|which)\b", question, re.I):  # "60 pages, ten of them in colour": two prices
+        return []
     return given_back(question, sources) or brought_back_dirty(question, sources) or half_for(question, sources) or apart(question, sources) or for_so_much(question, sources) or priced(question, sources) or longer(question, sources) or beds(question, sources)
