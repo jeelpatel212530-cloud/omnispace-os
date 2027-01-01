@@ -27,6 +27,12 @@ SIDE = 1024  # pixels of the longer side that the net looks at
 STEP = 32  # its sizes are multiples of this
 TURNS = tuple(int(t) for t in os.environ.get("OMNISPACE_TURNS", "0"))
 LEAST_ROOM = 0.0012  # of the whole picture
+SHUT = float(os.environ.get("SHUT", 0.5))  # from here on a place is part of a wall, a door or a window
+NECK = float(os.environ.get("NECK", 0.45))  # of a usual door: what hangs together only through something narrower than twice that is two rooms
+FAINT = float(os.environ.get("FAINT", 0.15))  # less than that between two pieces, and they are one room
+LEAST_OPENING = float(os.environ.get("LEAST_OPENING", 0.4))  # of a usual door
+SPECK = float(os.environ.get("SPECK", 3))  # thicknesses of a wall: shorter pieces that stand alone are no walls
+JOIN = float(os.environ.get("JOIN", 0.35))  # of a usual door: gaps in an opening that are closed
 
 
 class Opening(NamedTuple):
@@ -96,17 +102,15 @@ def understood(share: np.ndarray, shape: Tuple[int, int]) -> Seen:
     across, down = shape[1] / wide, shape[0] / high  # pixels of the picture for one of the net's
     closed = share[WALL] + share[DOOR] + share[WINDOW]
     inside = share[ROOM] + share[STAIRS]
-    free = (inside > closed) & (inside > share[OUTSIDE])
-    count, pieces, facts, _ = cv2.connectedComponentsWithStats(free.astype(np.uint8), connectivity=4)
-    kept = [k for k in range(1, count) if facts[k, cv2.CC_STAT_AREA] >= LEAST_ROOM * free.size]
-    number = np.full(count, -1, np.int32)
-    number[kept] = np.arange(len(kept))
-    core = number[pieces]
     what = share.argmax(0)
     wall = _thickness(what == WALL)
+    shut = _without_specks(closed > SHUT, wall)
+    door = _usual_door(what == DOOR, wall)
+    free = ~shut & (inside + closed > share[OUTSIDE])
+    core, count = _parted(free, closed, NECK * door, LEAST_ROOM * free.size)
     rooms = _to_the_middle(core, what == OUTSIDE, 0.75 * wall + 3)
-    openings = [o for kind in (DOOR, WINDOW) for o in _openings(what == kind, kind, core, share, wall)]
-    sure = [float(inside[core == n].mean()) for n in range(len(kept))]
+    openings = [o for kind in (DOOR, WINDOW) for o in _openings(_joined(what == kind, wall, door), kind, core, share, wall) if max(abs(o.a[0] - o.b[0]), abs(o.a[1] - o.b[1])) > LEAST_OPENING * door]
+    sure = [float(inside[core == n].mean()) for n in range(count)]
     steps = (share[STAIRS] > 0.5).astype(np.uint8)
     n_steps, _, facts, _ = cv2.connectedComponentsWithStats(cv2.morphologyEx(steps, cv2.MORPH_OPEN, np.ones((5, 5), np.uint8)), connectivity=4)
     stairs = [(x * across, y * down, w * across, d * down) for x, y, w, d, size in facts[1:n_steps].tolist() if size > 0.5 * LEAST_ROOM * free.size]
@@ -115,11 +119,84 @@ def understood(share: np.ndarray, shape: Tuple[int, int]) -> Seen:
         return np.asarray(cv2.resize(small, (shape[1], shape[0]), interpolation=cv2.INTER_NEAREST))
 
     return Seen(
-        as_given(rooms), as_given(core), as_given(_buildings(what, core, wall)), len(kept),
+        as_given(rooms), as_given(core), as_given(_buildings(what, core, wall)), count,
         [o._replace(a=(o.a[0] * across, o.a[1] * down), b=(o.b[0] * across, o.b[1] * down)) for o in openings],
         {pair: long * (across + down) / 2 for pair, long in _beside(rooms).items()},
         stairs, sure, wall * (across + down) / 2, 2 / (across + down),
     )
+
+
+def _without_specks(shut: Mask, wall: float) -> Mask:
+    """A letter or a tap that was taken for a wall stands alone in a room."""
+    count, pieces, facts, _ = cv2.connectedComponentsWithStats(shut.astype(np.uint8), connectivity=8)
+    large = np.maximum(facts[:, cv2.CC_STAT_WIDTH], facts[:, cv2.CC_STAT_HEIGHT]) >= SPECK * wall
+    large[0] = False
+    return np.asarray(large[pieces])
+
+
+def _usual_door(doors: Mask, wall: float) -> float:
+    """How wide most doors are, in pixels. Pieces of doors count little: half of all that is door lies in doors at least that wide."""
+    count, _, facts, _ = cv2.connectedComponentsWithStats(doors.astype(np.uint8), connectivity=8)
+    long = np.sort(np.maximum(facts[1:, cv2.CC_STAT_WIDTH], facts[1:, cv2.CC_STAT_HEIGHT]).astype(float))[::-1]
+    if not len(long):
+        return 5 * wall
+    return float(np.clip(long[np.searchsorted(long.cumsum(), long.sum() / 2)], 2 * wall, 12 * wall))
+
+
+def _joined(here: Mask, wall: float, door: float) -> Mask:
+    """An opening that was seen in two or three pieces in one line is one."""
+    far = max(3, round(JOIN * door)) | 1
+    thin = max(1, round(0.5 * wall))
+    small = here.astype(np.uint8)
+    level, up = (cv2.morphologyEx(cv2.morphologyEx(small, cv2.MORPH_OPEN, np.ones(one, np.uint8)), cv2.MORPH_CLOSE, np.ones(other, np.uint8)) for one, other in (((1, 2 * thin + 1), (1, far)), ((2 * thin + 1, 1), (far, 1))))
+    return np.asarray((small | level | up) > 0)
+
+
+def _parted(free: Mask, closed: np.ndarray, neck: float, least: float) -> Tuple[np.ndarray, int]:
+    """
+    The rooms: what hangs together, also when a wall or a door between two of them has a hole. Each place starts from the middle of a space and grows until it meets
+    the next one. (number of the room for each pixel or -1, how many)
+    """
+    far = cv2.distanceTransform(np.pad(free, 1).astype(np.uint8), cv2.DIST_L2, 5)[1:-1, 1:-1]
+    count, middles = cv2.connectedComponents((far > neck).astype(np.uint8), connectivity=4)
+    whole, pieces, facts, _ = cv2.connectedComponentsWithStats(free.astype(np.uint8), connectivity=4)
+    with_middle = np.zeros(whole, bool)
+    with_middle[np.unique(pieces[middles > 0])] = True
+    lonely = ~with_middle & (facts[:, cv2.CC_STAT_AREA] >= least)  # narrow all over: a cupboard, a shaft
+    lonely[0] = False
+    number = np.zeros(whole, np.int32)
+    number[lonely] = count + np.arange(int(lonely.sum()))
+    rooms = np.where(middles > 0, middles, number[pieces]).astype(np.int32)
+    near = np.ones((3, 3), np.uint8)
+    for _ in range(round(4 * neck) + 4):
+        open_ = free & (rooms == 0)
+        if not open_.any():
+            break
+        grown = cv2.dilate(rooms.astype(np.float32), near).astype(np.int32)
+        new = open_ & (grown > 0)
+        if not new.any():
+            break
+        rooms[new] = grown[new]
+    rooms = _one_again(rooms, closed)
+    size = np.bincount(rooms.ravel())
+    kept = [k for k in range(1, len(size)) if size[k] >= least]
+    of = np.full(len(size), -1, np.int32)
+    of[kept] = np.arange(len(kept))
+    return np.asarray(of[rooms]), len(kept)
+
+
+def _one_again(rooms: np.ndarray, closed: np.ndarray) -> np.ndarray:
+    """Where two pieces touch and nothing like a wall or a door was seen between them, not even faintly, it was one room with a narrow place."""
+    found: Dict[Tuple[int, int], List[float]] = {}
+    for one, two, faint in ((rooms[:, :-1], rooms[:, 1:], np.maximum(closed[:, :-1], closed[:, 1:])), (rooms[:-1], rooms[1:], np.maximum(closed[:-1], closed[1:]))):
+        at = (one != two) & (one > 0) & (two > 0)
+        for a, b, much in zip(one[at].tolist(), two[at].tolist(), faint[at].tolist(), strict=True):
+            found.setdefault((min(a, b), max(a, b)), []).append(much)
+    of = np.arange(int(rooms.max()) + 1)
+    for (a, b), much in found.items():
+        if float(np.mean(much)) < FAINT:
+            of[of == of[b]] = of[a]
+    return np.asarray(of[rooms])
 
 
 def _buildings(what: np.ndarray, core: np.ndarray, wall: float) -> np.ndarray:
@@ -179,6 +256,8 @@ def _openings(here: Mask, kind: int, core: np.ndarray, share: np.ndarray, wall: 
                 best = (good, way, length, rooms)
         assert best is not None
         _, way, length, rooms = best
+        if rooms[0] == rooms[1]:  # inside of one room, or outside: a table, or an arc in the air
+            continue
         a, b = np.array([cx, cy]) - way * length / 2, np.array([cx, cy]) + way * length / 2
         sure = float(share[kind][y:y + d, x:x + w][pieces[y:y + d, x:x + w] == k].mean())
         found.append(Opening(kind, (float(a[0]), float(a[1])), (float(b[0]), float(b[1])), (rooms[0], rooms[1]), sure))

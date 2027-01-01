@@ -639,13 +639,13 @@ def _door(s: Sheet, h: Hole, t: float, look: Tuple[str, int]) -> None:
         if luck.random() < 0.3:
             for side in (-t, t):
                 a, b = ((h.start, h.at + side), (h.end, h.at + side)) if h.level else ((h.at + side, h.start), (h.at + side, h.end))
-                s.dashed(a, b, 0.1 * s.px, 0.08 * s.px) if luck.random() < 0.5 else s.line(a, b)
+                s.dashed(a, b, 0.1 * s.px, 0.08 * s.px)  # never two whole lines: that is what a hollow wall looks like
         return
     if how == "sliding":
         for a, b, side in ((h.start, h.start + long * 0.55, -0.4 * t), (h.start + long * 0.45, h.end, 0.4 * t)):
             s.line((a, h.at + side), (b, h.at + side), wide=s.thin + 1) if h.level else s.line((h.at + side, a), (h.at + side, b), wide=s.thin + 1)
         return
-    if luck.random() < 0.35:  # the sill
+    if luck.random() < 0.2:  # the sill
         for side in (-t, t):
             s.line((h.start, h.at + side), (h.end, h.at + side)) if h.level else s.line((h.at + side, h.start), (h.at + side, h.end))
     side = luck.choice((-1, 1))
@@ -777,7 +777,7 @@ def _around(s: Sheet, place: np.ndarray, spans: List[Tuple[slice, slice]], edges
             s.dashed((cols[0], rows[0]), (cols[-1], rows[-1]), 0.2 * m, 0.1 * m, ink, wide=1)
             s.dashed((cols[-1], rows[0]), (cols[0], rows[-1]), 0.2 * m, 0.1 * m, ink, wide=1)
     if luck.random() < 0.15:  # a title in the middle of the plan
-        for n, text in enumerate(luck.sample(("2H+K 45.5 m2", "TYPE B", "A11, A18, A25", "3 BHK", "59.0 m2", "FLAT 3"), 2)):
+        for text in luck.sample(("2H+K 45.5 m2", "TYPE B", "A11, A18, A25", "3 BHK", "59.0 m2", "FLAT 3"), 2):
             s.words(text, luck.uniform(left, right), luck.uniform(top, low), 2 * letters, turn, font=font, bold=luck.random() < 0.6)
     for _ in range(luck.choice((0, 0, 2, 8))):  # marks of doors and windows, heights, arrows
         x, y = luck.uniform(left, right), luck.uniform(top, low)
