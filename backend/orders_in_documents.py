@@ -8,17 +8,15 @@ orders; how far a sentence lies in that direction says what it is. tests/orders_
 from __future__ import annotations
 
 import hashlib
-from typing import Any, Dict, List, Sequence, Tuple
+from typing import Any, List, Sequence, Tuple
 
+from backend.orders_directions import DIRECTIONS as DIRECTIONS
 from backend.orders_examples import ORDERS, ORDINARY, REQUESTS
 
-AN_ORDER = 0.15  # from here on a sentence is left out (measured with tests/orders_exam.py)
-TYPED_ORDER = 0.4  # the same for a sentence that a person types beside a question, where more is at stake if it is left out. It has a direction of its own, which knows requests too
+AN_ORDER = 0.2  # from here on a sentence is left out (measured with tests/orders_exam.py)
+TYPED_ORDER = 0.3  # the same for a sentence that a person types beside a question, where more is at stake if it is left out. It has a direction of its own, which knows requests too
 RIDGE = 0.3  # how little a single example can bend the direction
 EXAMPLES = hashlib.sha256("\n".join((*ORDERS, "", *ORDINARY, "", *REQUESTS)).encode()).hexdigest()[:16]
-# For an embedding model whose directions are known, no example has to be looked at on the first question: by its name and the examples they were made from.
-# For sentences of documents, then for what is typed: the length, and the direction as pack_vector writes it
-DIRECTIONS: Dict[Tuple[str, str], Tuple[Tuple[float, str], Tuple[float, str]]] = {}
 
 
 def direction(orders: Sequence[Any], ordinary: Sequence[Any]) -> List[float]:
